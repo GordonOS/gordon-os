@@ -48,7 +48,7 @@ same 215 B run — see [the shared budget](#how-to-work-on-any-item)).
 **Main line**
 
 - [x] [L2](#l2-granim-and-grview-load-gfxlib-and-never-call-it) — `granim` and `grview` stop loading `gfx.lib`
-- [ ] [L6](#l6-edit-calls-stringlib-without-declaring-it) — `edit` declares the `string.lib` it calls
+- [x] [L6](#l6-edit-calls-stringlib-without-declaring-it) — `edit` declares the `string.lib` it calls
 - [ ] [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) — `compact` keeps the font record valid (reproduce first)
 - [ ] [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) — spawn resets the sleep counter (reproduce first)
 - [ ] [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) — skip the switch when the task stays
@@ -313,7 +313,7 @@ key, F-key away and back during playback). `pool` while each runs must show no `
 
 ### L6. `edit` calls `string.lib` without declaring it
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** [edit.inc:3480](../../src/tasks/dynamic/edit.inc#L3480) calls `kByteToHex`,
 a `string.lib` entry, but `edit`'s libMask
