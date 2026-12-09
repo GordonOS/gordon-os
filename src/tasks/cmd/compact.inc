@@ -826,6 +826,29 @@ cmpP2Move:
     :ldC(CMP_PG)
     sec
     jsr kReuDirPageDma
+    //  WARNING: the font's record is a COPY of this entry's data offset, and the
+    //  glyph reader has no other source for it. It must move with the data, inside
+    //  this same SEI window, or every character drawn afterwards is fetched from
+    //  the wrong 8 bytes -- and a stale record survives until a reboot or a
+    //  setfont, which is how a compacted image ends up showing garbage text.
+    //  The compare is against CMP_OFF, not CMP_MSRC: cmpMove advances MSRC and
+    //  MDST as it copies, while OFF and DEST are the originals.
+    lda FONT_REC_LO
+    :cpC(CMP_OFF)
+    bne cmpNoFont
+    lda FONT_REC_MID
+    :cpC(CMP_OFF+1)
+    bne cmpNoFont
+    lda FONT_REC_HI
+    :cpC(CMP_OFF+2)
+    bne cmpNoFont
+    :ldC(CMP_DEST)
+    sta FONT_REC_LO
+    :ldC(CMP_DEST+1)
+    sta FONT_REC_MID
+    :ldC(CMP_DEST+2)
+    sta FONT_REC_HI
+cmpNoFont:
     cli
     ldy #CMP_MOVED
     jsr cmInc16

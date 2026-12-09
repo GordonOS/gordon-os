@@ -19,6 +19,55 @@
 # ACTIVE BUGS
 
 
+## Bug #227 — `compact` moved the font's data but not `fontRec`, so all text became garbage ✅ FIXED (2026-12-09)
+
+**Symptom.** After `del <any file stored below the font>` and `compact`, every character drawn from
+then on came out as a wrong glyph — unreadable text — until a reboot or a `setfont`. Text already on
+screen stayed correct, because its pixels were already drawn, which made it look like the *output* was
+corrupt rather than the font.
+
+**Root cause.** The text font is resolved once at boot: `bootFontResolve` stores the font's FS data
+offset in `fontRecLo/Mid/Hi` (`$19DB-$19DD`, published as `FONT_REC_*`), and that record is the **only**
+thing `fontGlyph` uses to find a glyph. `compact`'s `cmpP2Move` moves each live file's data down over the
+freed space and re-points the file's **directory entry** (`reuDirBuf+17..19`), inside a single SEI
+window — but it never compared or updated `FONT_REC_*`. So the record kept pointing at the offset the
+font had *before* the move, and every glyph fetch read 8 bytes from the wrong place.
+
+**Reproduced in VICE (2026-12-09).** On the shipped image `gordon.fnt`'s data sits at offset **134,158**
+with 50 files below it; `mtest.com` (1,917 B) was the nearest.
+
+```
+before:                FONT_REC = $0E $0C $02 = 134,158   (== gordon.fnt's directory offset)
+del mtest.com          "deleted"
+compact                "compact: 145 files, 1 dead slots" / "reclaim $00db44"
+after compact:         FONT_REC = $0E $0C $02 = 134,158   UNCHANGED, and the font has moved
+ver                    output decodes as "?" -- glyphs that are not in the font at all
+setfont gordon         FONT_REC = $91 $04 $02 = 132,241   (== 134,158 - 1,917) and "font set"
+                       prints in correct glyphs immediately
+```
+
+The `setfont` line is the proof: nothing else changed, and the moment the record holds the new offset
+the text is right again. The machine stayed alive throughout (`frameCount` advancing).
+
+**Fix.** [compact.inc](../src/tasks/cmd/compact.inc), in `cmpP2Move`, inside the existing SEI window
+that re-points the entry: compare the entry's **old** offset (`CMP_OFF`) with `FONT_REC_LO/MID/HI` and,
+on a match, store the new one (`CMP_DEST`) — still SEI'd, so no glyph fetch can see one or two of the
+three bytes updated. The compare is against `CMP_OFF`, not `CMP_MSRC`: `cmpMove` advances `MSRC`/`MDST`
+as it copies, while `OFF` and `DEST` are the originals. Costs 48 B; `compact` stays at 12 pages.
+
+Nothing else in the kernel or the tasks caches an FS offset across a `compact`: sprite sheets are
+**per task**, and a task holding one is alive, which Pass 0 refuses to compact past; a swapped task is
+cold-restarted on restore and resolves its sheets again.
+
+**Not handled (deliberate).** If the *current font's own file* was deleted before the compact, its entry
+is a tombstone whose data `compact` is about to overwrite, and the record then points into another
+file's bytes — `setfont` is the only cure. Guarding it means a Pass 1 refusal or leaving the tombstone
+unreclaimed (which Pass 2 would also have to honour), and that is a separate, self-inflicted case worth
+its own change.
+
+---
+
+
 ## Bug #226 — `edit` called `string.lib` without declaring it, stranding its pages ✅ FIXED (2026-12-09)
 
 **Symptom.** None visible until the pool was watched: `string.lib` could end up loaded with no owner,

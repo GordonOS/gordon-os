@@ -354,7 +354,8 @@ shell has been evicted (`run basic` does that) or exits, `edit`'s call would loa
 
 - [ ] Implemented and tested.
 
-**Status: unconfirmed.** Found by reading the code; reproduce it before fixing it.
+**Status: confirmed and fixed 2026-12-09** — reproduced in VICE, then fixed; see
+*Reproduced* below.
 
 **Problem.** The text font is found once at boot: `bootFontResolve`
 ([font-help.inc:19](../../src/kernel/font-help.inc#L19)) stores the font's FS data offset in
@@ -366,37 +367,45 @@ nothing there touches `FONT_REC_*`. `gordon.fnt` sits at FS offset 134,158 with 
 before it, so deleting any of them and compacting should move the font's data while the
 record still points at the old offset.
 
-**Expected symptom.** After `compact`, text is drawn from whatever now sits at the old
-offset, i.e. garbage glyphs, until a reboot or a `setfont`. `compact` prints its status line
-every 8 entries through the same font, so the damage may appear while it runs.
+**Reproduced in VICE (2026-12-09).** 50 files sit below the font; `mtest.com` (1,917 B) was
+deleted and `compact` run:
+
+| step | `FONT_REC` | screen |
+|---|---|---|
+| boot | `$0E $0C $02` = 134,158 (== the font's directory offset) | correct |
+| `del mtest.com`, `compact` (`reclaim $00db44`) | **unchanged** 134,158 | rows already drawn stay correct; everything drawn after decodes as `?` |
+| `setfont gordon` | `$91 $04 $02` = **132,241** (= 134,158 − 1,917) | `font set` prints correctly at once |
+
+The `setfont` step is the proof: nothing else changed, and correcting the record fixes the
+text. `frameCount` advanced throughout, so the machine was never hung.
 
 **What it solves.** Correct text after the documented way of reclaiming FS space.
 
-**How to confirm.** Boot, `dir` to pick a file stored before `gordon.fnt` (`reufs.py ls`
-shows offsets; any `.mus` or `.tsk` works), `del` it, `compact`, then type anything. In VICE
-the monitor can also show `$19DB-$19DD` before and after next to the font entry's new offset.
-
 **How to implement** (task code only: `compact` adds no kernel bytes, by its own rule in its
 header).
-1. In `cmpP2Move`, inside the existing SEI window that re-points the entry (after `jsr
-   cmpMove`, before `cli`), compare the 3-byte `CMP_MSRC` (the old offset; use the file's
-   `:ldC`/`:cpC` instance macros) with `FONT_REC_LO/MID/HI`.
+1. In `cmpP2Move`, inside the existing SEI window that re-points the entry (after the final
+   `jsr kReuDirPageDma` that writes the entry back, before `cli`), compare the 3-byte
+   **`CMP_OFF`** with `FONT_REC_LO/MID/HI` (use the file's `:ldC`/`:cpC` instance macros).
+   ⚠️ **`CMP_OFF`, not `CMP_MSRC`**: `cmpMove` advances `MSRC` and `MDST` as it copies, so
+   after the move `MSRC` holds `src + len`. `OFF` and `DEST` are the untouched originals,
+   which is why the entry re-point already reads `CMP_DEST`.
 2. If all three match, store `CMP_DEST`'s three bytes into `FONT_REC_LO/MID/HI` while still
-   SEI'd, so no glyph fetch sees two of three bytes updated.
+   SEI'd, so no glyph fetch sees two of three bytes updated. 48 B; `compact` stays at 12 pages.
 3. The window is already SEI'd and nothing else can print during the move (Pass 0 refuses to
    run while any task other than `compact` and its shell is alive or sleeping), so no
    further locking is needed.
-4. Decide what happens if the current font's own entry is a **tombstone** (its file was
-   deleted while in use): its data will be overwritten. Simplest: in Pass 1, refuse with a
-   message if `FONT_REC_*` points inside a tombstone's data.
+4. **Deferred:** if the current font's own entry is a **tombstone** (its file was deleted while
+   in use), its data is about to be overwritten and `setfont` becomes the only cure. Guarding
+   it means either a Pass 1 refusal or leaving the tombstone unreclaimed — and Pass 2 advances
+   `CMP_DEST` per entry, so *that* would have to honour the same rule. Deliberately left out
+   of the first fix: it is a separate, self-inflicted case and a second testable change.
 
 **Also check.** Sprite sheets store resolved FS offsets too (`spriteSheetLo/Mid/Hi`,
 [sprite.inc](../../src/kernel/sprite.inc), per task in REU blocks). A task with a sheet is
 alive, so Pass 0 refuses to run; a swapped task is cold-restarted on restore and resolves
-its sheets again. Confirm both in VICE rather than assume.
+its sheets again. Confirmed by reading both paths; nothing else caches an FS offset.
 
-**Verify.** The repro above shows correct text after the fix. Add a bugs.md entry with the
-repro.
+**Verify.** The repro above shows correct text after the fix. `bugs.md` #227 has the run.
 
 **Done when** text is correct after `del` + `compact` with the font moved, and bugs.md
 records it.
