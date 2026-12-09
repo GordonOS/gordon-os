@@ -9,6 +9,7 @@
 
 ## Contents
 
+- [Progress](#progress)
 - [How to work on any item](#how-to-work-on-any-item)
 - [Overview and order](#overview-and-order)
 - [Pool budget: `basic` and `musedit` keep fitting](#pool-budget-basic-and-musedit-keep-fitting)
@@ -32,7 +33,72 @@
 
 ---
 
+## Progress
+
+**The gate.** One item at a time, **in this exact order**. A box is ticked
+**only after the user has tested that item and said so**; the next item is not
+started until then. Every item carries the same box at its own heading, so tick
+both in the same edit and the list and the record cannot drift apart.
+
+The order is [the suggested one](#overview-and-order), with two orderings forced
+by the code: B1 before 3 (a stale `fontRec` hides a regression in the new glyph
+path), and item 1 before any further core-part-1 item (R2/R3/R4/V1 all want the
+same 215 B run — see [the shared budget](#how-to-work-on-any-item)).
+
+**Main line**
+
+- [ ] [L2](#l2-granim-and-grview-load-gfxlib-and-never-call-it) — `granim` and `grview` stop loading `gfx.lib`
+- [ ] [L6](#l6-edit-calls-stringlib-without-declaring-it) — `edit` declares the `string.lib` it calls
+- [ ] [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) — `compact` keeps the font record valid (reproduce first)
+- [ ] [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) — spawn resets the sleep counter (reproduce first)
+- [ ] [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) — skip the switch when the task stays
+- [ ] [5](#5-check-for-any-key-before-scanning-the-keyboard) — any-key check before the keyboard scan
+- [ ] [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) — glyph DMA straight to the screen (after B1)
+- [ ] [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) — one generic lazy stub, 42 free call slots
+- [ ] [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) — `filesys.lib` splits into read and write halves
+- [ ] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (after L3)
+- [ ] [1](#1-remove-taskstackreulohi) — drop `taskStackReuLo/Hi`
+- [ ] [2](#2-move-the-per-task-readstr-state-out-of-c64-ram) — move the per-task `readStr` state into the kArg DMA
+- [ ] [8](#8-stop-tracking-the-reu-images-in-this-repo) — stop tracking the REU images (needs the decision first)
+
+**Further improvements** — lower priority, and each independent unless its
+item says otherwise. The list follows the table's order, not a priority; R2/R3/R4/V1
+compete for the 215 B run, so read [the shared budget](#how-to-work-on-any-item)
+before starting a second one.
+
+- [ ] [R1](#r1-input-waits-yield-the-cpu) — input waits yield the CPU
+- [ ] [R2](#r2-brk-kills-the-faulting-task) — `BRK` kills the faulting task
+- [ ] [R3](#r3-runstoprestore-breaks-the-focused-task) — RUN/STOP+RESTORE breaks the focused task
+- [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU
+- [ ] [J1](#j1-focus-gated-joystick-read-in-mouselib) — focus-gated joystick read in `mouse.lib`
+- [ ] [J2](#j2-move-joystick-input-to-its-own-joylib) — joystick input in its own `joy.lib`
+- [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
+- [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
+- [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+- [ ] [C1](#c1-ci-builds-the-kernel-and-tasks) — CI builds the kernel and tasks
+- [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
+- [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
+- [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
+- [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
+- [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
+- [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
+- [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
+- [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
+- [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
+- [ ] [F3](#f3-80-column-text) — 80-column text
+- [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
+
+**Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
+[L4](#l4-split-gfxlibs-shapes-out) are not recommended;
+[L5](#l5-dispatchers-for-the-existing-libraries) is not recommended for existing
+libraries but is the right pattern for new ones.
+
+---
+
 ## How to work on any item
+
+**One item at a time.** [Progress](#progress) is the gate: an item is started only
+when the one before it is ticked, and a tick means the user has tested it.
 
 **Build and check.** The build scripts call bare `python` for some checks, so put the repo
 venv first on the PATH (it has `py65`; `docs/development.md` lists the other packages):
@@ -216,6 +282,8 @@ that task's header code size (+5/+6 in `tasks-out/*.bin`) against its next 256-b
 
 ### L2. `granim` and `grview` load `gfx.lib` and never call it
 
+- [ ] Implemented and tested.
+
 **Problem.** Both tasks declare `(1 << LIB_GFX)` in their header libMask
 ([granim.asm:44](../../src/tasks/dynamic/granim.asm#L44),
 [grview.asm:26](../../src/tasks/dynamic/grview.asm#L26)). `gfx.lib` is an **eager**
@@ -245,6 +313,8 @@ key, F-key away and back during playback). `pool` while each runs must show no `
 
 ### L6. `edit` calls `string.lib` without declaring it
 
+- [ ] Implemented and tested.
+
 **Problem.** [edit.inc:3480](../../src/tasks/dynamic/edit.inc#L3480) calls `kByteToHex`,
 a `string.lib` entry, but `edit`'s libMask
 ([edit.asm:18](../../src/tasks/dynamic/edit.asm#L18)) is `(1 << LIB_FILESYS)` only. The
@@ -273,6 +343,8 @@ shell has been evicted (`run basic` does that) or exits, `edit`'s call would loa
 **Done when** `edit` declares what it calls, and (if done) the build check passes on the tree.
 
 ### B1. `compact` moves the font file but never updates `fontRec*`
+
+- [ ] Implemented and tested.
 
 **Status: unconfirmed.** Found by reading the code; reproduce it before fixing it.
 
@@ -322,6 +394,8 @@ repro.
 records it.
 
 ### B2. A newly loaded task can be woken before the loader has finished with it
+
+- [ ] Implemented and tested.
 
 **Status: unconfirmed.** Found by reading the code; reproduce it before fixing it.
 
@@ -382,6 +456,8 @@ while `dlNewTask` (`$5093`) equals that slot.
 ## Speed
 
 ### 4. Don't save and restore a task that is switching to itself
+
+- [ ] Implemented and tested.
 
 **Problem.** `switchTask` ([scheduler.inc:14](../../src/kernel/scheduler.inc#L14)) runs on
 every timer tick (59.2 Hz) from `irqHandler`, and from `sysYield` and `sysSleep`. It saves
@@ -537,6 +613,8 @@ and the gates pass.
 
 ### 5. Check for any key before scanning the keyboard
 
+- [ ] Implemented and tested.
+
 **Problem.** `kbPoll` ([keyboard.inc:6](../../src/kernel/keyboard.inc#L6)) runs on every tick.
 It probes both shift keys (lines 15-22) and then `scanKeyboardHw`
 ([keyboard.inc:363](../../src/kernel/keyboard.inc#L363)) drives each of the 8 columns and
@@ -589,6 +667,8 @@ key), shifted characters, F-keys and shifted F-keys, RUN/STOP in BASIC, `mtest` 
 **Done when** `kbPoll` is under ~100 cycles with no key down and all input behaves as before.
 
 ### 3. Fetch glyphs straight from the font into the screen
+
+- [ ] Implemented and tested.
 
 **Problem.** Printing one character on the displayed screen goes `printChar`
 ([screen-io.inc:108](../../src/kernel/screen-io.inc#L108)) → `blitChar`
@@ -731,6 +811,8 @@ the font helpers still fit before `$5457`.
 
 ### 6. Drop the status poll after the scheduler's fixed-size REU transfers
 
+- [ ] Implemented and tested.
+
 **Problem.** `kArgDma`, `zpDma`, `curRowDma`, `curOnDma`
 ([scheduler.inc:247-325](../../src/kernel/scheduler.inc#L247)) each end in `jmp reuWait`,
 which reads `$DF00` until end-of-block is set. An immediate REU transfer (execute bit set,
@@ -789,6 +871,8 @@ The four tables run `$18CF-$1976`, flush against the pinned `gfxRowLutLo` at `$1
 **all 42 call indices are spent**, and a 43rd would move pinned addresses.
 
 ### L1. Replace the 23 cold stubs with one generic stub
+
+- [ ] Implemented and tested.
 
 **Problem.** Every lazy call costs the kernel 23 bytes (4 B of tables, a 3-byte entry, a
 16-byte stub), the call-index tables are full, and there is no room to add a library call
@@ -915,6 +999,8 @@ constant, all lazy libraries load on first use, and the gates pass.
 
 ### L3. Split `filesys.lib` into a read half and a write half
 
+- [ ] Implemented and tested.
+
 **Problem.** The shell declares `filesys.lib` and calls `kReuDirEntry` while running
 `boot.bat` (the `runbatch` scan, shell.inc ~1470), so the library loads at boot and stays
 resident for the whole session, owned by the shell. The repo's own
@@ -1037,6 +1123,8 @@ resource L1 does not create: fixed jump-entry addresses.
 
 ### 1. Remove `taskStackReuLo/Hi`
 
+- [ ] Implemented and tested.
+
 **Problem.** Two 24-byte tables in kernel data
 ([main.asm:532-536](../../src/main.asm#L532), `$4020-$404F`) hold each task's REU stack
 address. With `REU_STACK_BASE = $0000` ([kernel.inc:21](../../src/kernel/kernel.inc#L21)) the
@@ -1075,6 +1163,8 @@ part 1's run. `stackDma` gets ~10 cycles faster per transfer (~20 per switch).
 **Done when** the tables are gone, the gates pass with the new free totals, and the docs say so.
 
 ### 2. Move the per-task `readStr` state out of C64 RAM
+
+- [ ] Implemented and tested.
 
 **Problem.** `kReadString` keeps six bytes of state in kernel variables (`readStrBuf` (2),
 `readStrLen`, `readStrMax`, `readStrPos`, `readStrStartRow`,
@@ -1149,6 +1239,8 @@ switching, cursor keys/HOME/backspace in both, `edit` and BASIC input.
 ## Repository
 
 ### 8. Stop tracking the REU images in this repo
+
+- [ ] Implemented and tested.
 
 **Problem.**
 - `reu/REU.bin` changed in 32 of the 65 commits; each version adds 0.25–1 MB to the history.
@@ -1321,6 +1413,8 @@ explicitly how it keeps them at 108 and 103 pages.
 
 ### R1. Input waits yield the CPU
 
+- [ ] Implemented and tested.
+
 **Problem.** `readString` ([keyboard.inc:482](../../src/kernel/keyboard.inc#L482)) waits for
 a key by looping `jsr kScanKeyboard / cmp #$ff / beq rsLoop` (lines 496-503), and
 `waitKey` ([keyboard.inc:356](../../src/kernel/keyboard.inc#L356)) does the same with
@@ -1374,6 +1468,8 @@ half the time). Typing, editing keys and the cursor blink at the prompt must be 
 
 ### R2. `BRK` kills the faulting task
 
+- [ ] Implemented and tested.
+
 **Problem.** Already described in [future-improvements.md](../future-improvements.md) §6.
 `irqHandler` ([irq.inc:15](../../src/kernel/irq.inc#L15)) never tests the B flag, so a task
 that runs into zeroed memory (`$00` is `BRK`) is resumed past each `BRK` and keeps running
@@ -1417,6 +1513,8 @@ running `musedit` on another screen is unaffected.
 
 ### R3. RUN/STOP+RESTORE breaks the focused task
 
+- [ ] Implemented and tested.
+
 **Problem.** The NMI vector points at `nmiNull` (an `RTI`, set in
 [init.inc:30-33](../../src/kernel/init.inc#L30)), so RESTORE does nothing. The NMI is the only
 interrupt a task cannot disable, so it is the only way out of a task that has done `sei` and
@@ -1451,6 +1549,8 @@ alone; RUN/STOP+RESTORE with the shell focused. Only the two test tasks are kill
 
 ### R4. Refuse to boot on an REU smaller than 16 MB
 
+- [ ] Implemented and tested.
+
 **Problem.** The size probe is skipped ([init.inc:198-202](../../src/kernel/init.inc#L198):
 "16MB REU default is correct, and the probe … can corrupt REU data on warm reboot"). The
 kernel uses banks up to 250 (per-task workspace in 248-249, IPC frames in 250) and the
@@ -1481,6 +1581,8 @@ With `-reusize 512` and `2048` it stops with the message.
 reboots byte for byte (`reufs.py ls` before and after).
 
 ### J1. Focus-gated joystick read in `mouse.lib`
+
+- [ ] Implemented and tested.
 
 **Problem.** There is no kernel or library call for the joystick. `gortris` and `grknoid`
 each carry their own port-2 reader ([gortris.inc:526](../../src/tasks/dynamic/gortris.inc#L526),
@@ -1516,6 +1618,8 @@ game on a background screen, the stick does nothing. `mtest` and `grpaint` uncha
 games ignore it.
 
 ### J2. Move joystick input to its own `joy.lib`
+
+- [ ] Implemented and tested.
 
 **Problem.** J1 puts joystick code in a library named for the mouse, so a joystick-only task
 loads mouse code, and joystick features (autofire, a second button, paddles, port
@@ -1558,6 +1662,8 @@ the first stick read after a cold boot loads the library.
 
 ### R5. A build with runtime checks
 
+- [ ] Implemented and tested.
+
 **Problem.** Kernel invariants are checked only at assembly time. A stack about to wrap, a
 corrupted kernel zero-page byte or a pool bitmap that disagrees with the residency tables is
 found only when something later misbehaves.
@@ -1585,6 +1691,8 @@ L1 (which frees ~390 B), or put the checks code in the space the release build l
 broken invariant.
 
 ### R6. Interface version in task headers
+
+- [ ] Implemented and tested.
 
 **Problem.** Tasks call the kernel at fixed addresses and read published kernel variables
 (`kernel-data.inc`). Binaries travel between builds through `reufs.py`, `reufs-gui.py` and
@@ -1615,6 +1723,8 @@ binary loads.
 
 ### R7. `compact check`: a read-only filesystem check
 
+- [ ] Implemented and tested.
+
 **Problem.** The host has `check-reu-fs.ps1`; on the machine there is no way to check the
 filesystem short of running `compact`, which rewrites it.
 
@@ -1633,6 +1743,8 @@ two under it, or accept a 13th page, which is fine for a command.
 (`reufs.py` can make one) without changing either.
 
 ### C1. CI builds the kernel and tasks
+
+- [ ] Implemented and tested.
 
 **Problem.** CI runs only the source-level gates
 ([gates.yml](../../.github/workflows/gates.yml) says so in its header). Layout breaks,
@@ -1664,6 +1776,8 @@ path fails CI.
 
 ### C2. py65 functional tests of kernel routines
 
+- [ ] Implemented and tested.
+
 **Problem.** Most of the 225 bugs in [bugs.md](../bugs.md) were found at run time. Many are
 in routines that can run on their own under py65: allocator bookkeeping, FS offset
 arithmetic, the glyph `printChar` writes, scheduler state.
@@ -1681,6 +1795,8 @@ children; after item 4, that a solo switch leaves every saved array untouched. R
 
 ### C3. Headless VICE smoke test
 
+- [ ] Implemented and tested.
+
 **Problem.** Behaviour across the whole system (boot, the shell, commands, display switches)
 is checked by hand.
 
@@ -1697,6 +1813,8 @@ fails it.
 
 ### D1. Kernel symbols in the VICE monitor
 
+- [ ] Implemented and tested.
+
 **Problem.** Debugging in VICE's monitor shows addresses only; nothing loads `main.sym`.
 
 **What it solves.** Breakpoints and disassembly by name.
@@ -1711,6 +1829,8 @@ task's labels into a VICE label file at the address `ps` shows.
 
 ### D2. New-task scaffold
 
+- [ ] Implemented and tested.
+
 **Problem.** Adding a task means a header, an entry, a `tasks.json` row, regenerating the
 pipeline and, for libraries it loads lazily, a `check-pool-budget.ps1` row. It is a recipe
 spread over several docs.
@@ -1724,6 +1844,8 @@ it prints.
 
 ### D3. Docs housekeeping
 
+- [ ] Implemented and tested.
+
 - **bugs.md** is 9,221 lines, nearly all of them fixed bugs. Move fixed entries to
   `docs/bugs-archive.md`, keeping numbers and anchors, and fix the links into it
   (`grep -rn "bugs.md#" docs README.md`); `check-links.py` must pass.
@@ -1732,6 +1854,8 @@ it prints.
 - **README.md** (920 lines): keep the tour and the quick start, and link out for the rest.
 
 ### P1. Overlays for `basic` and `musedit`
+
+- [ ] Implemented and tested.
 
 **Problem.** `basic` has 1 free pool page and 7 B before its code needs another; `musedit`
 has 6 pages and 2 B. Neither can grow, and nothing else in this plan gives them room.
@@ -1762,6 +1886,8 @@ slowdown.
 
 ### P2. Move constant tables out of the two big tasks
 
+- [ ] Implemented and tested.
+
 **Problem and solution.** A cheaper step towards the room P1 would give: find constant
 tables and strings in `basic` and `musedit` that are not on hot paths and move them to REU
 files, read with `kReuOpen`/`kReuReadAt` when needed (`musedit` already does this for its
@@ -1774,6 +1900,8 @@ labels that hold only data), then check each one's readers.
 **Done when** at least one page is freed in each task without a measurable slowdown.
 
 ### F1. Shell history and completion
+
+- [ ] Implemented and tested.
 
 **Problem.** The shell has no command history and no file-name completion.
 
@@ -1795,6 +1923,8 @@ file name.
 
 ### F2. Persistence and clock on the Ultimate
 
+- [ ] Implemented and tested.
+
 **Problem.** On the Ultimate, REU contents are lost at power-off unless the user saves the
 REU from the Ultimate menu ([README "Persistence"](../../README.md)). There is also no
 real-time clock: `time` has to be set by hand.
@@ -1810,6 +1940,8 @@ clock from the RTC at boot (in the boot batch).
 
 ### F3. 80-column text
 
+- [ ] Implemented and tested.
+
 **Problem and idea.** `edit` and the shell would benefit from 80 columns. In the hires
 bitmap, a 4×8 font fits two characters per 8×8 cell.
 
@@ -1821,6 +1953,8 @@ glyphs. Each character's blit must mask a nibble instead of copying a cell. Real
 after L1 frees kernel space, and as a per-surface mode rather than a global one.
 
 ### V1. A vertical-blank callback for the display owner
+
+- [ ] Implemented and tested.
 
 **Problem.** A task that changes a VIC register which affects the whole picture (fine
 scroll in `$D016`/`$D011` bits 0-2, border or background colour, the multicolour
