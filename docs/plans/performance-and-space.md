@@ -49,7 +49,7 @@ same 215 B run — see [the shared budget](#how-to-work-on-any-item)).
 
 - [x] [L2](#l2-granim-and-grview-load-gfxlib-and-never-call-it) — `granim` and `grview` stop loading `gfx.lib`
 - [x] [L6](#l6-edit-calls-stringlib-without-declaring-it) — `edit` declares the `string.lib` it calls
-- [ ] [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) — `compact` keeps the font record valid (reproduce first)
+- [x] [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) — `compact` keeps the font record valid (reproduce first)
 - [ ] [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) — spawn resets the sleep counter (reproduce first)
 - [ ] [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) — skip the switch when the task stays
 - [ ] [5](#5-check-for-any-key-before-scanning-the-keyboard) — any-key check before the keyboard scan
@@ -352,7 +352,7 @@ shell has been evicted (`run basic` does that) or exits, `edit`'s call would loa
 
 ### B1. `compact` moves the font file but never updates `fontRec*`
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Status: confirmed and fixed 2026-12-09** — reproduced in VICE, then fixed; see
 *Reproduced* below.
