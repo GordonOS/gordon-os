@@ -53,7 +53,7 @@ same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) — spawn resets the sleep counter (reproduce first)
 - [x] [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) — skip the switch when the task stays
 - [x] [5](#5-check-for-any-key-before-scanning-the-keyboard) — any-key check before the keyboard scan
-- [ ] [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) — glyph DMA straight to the screen (after B1)
+- [x] [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) — glyph DMA straight to the screen (after B1)
 - [ ] [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) — one generic lazy stub, 42 free call slots
 - [ ] [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) — `filesys.lib` splits into read and write halves
 - [ ] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (after L3)
@@ -837,7 +837,7 @@ key), shifted characters, F-keys and shifted F-keys, RUN/STOP in BASIC, `mtest` 
 
 ### 3. Fetch glyphs straight from the font into the screen
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** Printing one character on the displayed screen goes `printChar`
 ([screen-io.inc:108](../../src/kernel/screen-io.inc#L108)) → `blitChar`
@@ -1006,6 +1006,17 @@ in `FONT_GLYPHS`, and with the font pointed at `$5FFF1` (safe), `$5FFF9`, `$5FFF
 `$5FFFF` (crossing by 7, 5 and 1 bytes) the 8 bytes written match `reu/REU.bin` exactly —
 one transfer for the safe start, two for each crossing one. `blitGlyphFb` (the C64-glyph
 path) is unchanged and still copies with the CPU.
+
+**Verified in VICE** (200% speed, binary monitor only):
+
+| what was driven | what the screen showed |
+|---|---|
+| `dir` (146 files) | every line of ~150 right, including the scrolling — that is ~6,000 glyph DMAs |
+| `type boot.bat` | the file's lines, correct |
+| `setfont c64uppr` then `setfont gordon` | the glyphs changed (1,497 framebuffer bytes) and changed back, and the text was right after the switch — the record is re-read per glyph, so `compact`/`setfont` cannot leave a cached address |
+| `run edit boot.bat` | the file drawn, the blink block over the cursor cell, the reverse-video status bar (`boot.bat l:2 c:0 INS 81`), a scroll, then STOP+Q back to a shell whose screen was intact |
+| `run gortris` + play | the board frame and labels through `kPrintGlyphAt` (the `paNibble` join), and **56 cells changed while the game was switched away** — i.e. it kept drawing into its own REU slot through `blitCharSlot`/`fontGlyph`, and the surface came back correct |
+| `run basic`, `list`, `exit` | the banner, the typed lines and the listing all rendered, and `exit` returned to the shell |
 
 **Done when** text output is visibly identical, `printChar` measures ≤ ~700 cycles (it is
 715 — see the estimate note above), and the font helpers still fit before `$5457` (they end
