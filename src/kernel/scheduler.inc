@@ -9,9 +9,52 @@
 //  reschedule() skips save, used by exit/kill/yield.
 
 // ==========================================
-//  switchTask -- full save + advance + restore
+//  switchTask -- stay on the current task, or move to the next one
 // ==========================================
+//  The tick's ordinary case is a task that stays: nothing else can run, so
+//  nothing it owns is read back before it is written again, and the save and the
+//  restore are both wasted work (1,055 cycles a tick). The gate below decides that
+//  before anything is touched, and simply returns. It only does so when the full
+//  path would have changed nothing:
+//    kbScreenReq = $FF      -- a pending screen switch is applied by kbScreenGate,
+//                              which is on the full path only
+//    curTask = kbFocus      -- a task sharing another task's surface is not the
+//                              focus owner, and its cursor lives in the matrix
+//                              tail that only the save half refreshes
+//    curTask = sprLiveOwner -- i.e. kbFocus = sprLiveOwner, the test sprInstall
+//                              opens with: otherwise it has a hand-over to do
+//  When it does find another task, stNext carries it to svNoReq, which is where
+//  the full path has just finished saving -- so the caller's own frame, and the
+//  resume point sysYield relies on, are untouched. stFull is entered only by the
+//  gate's refusals and clears stNext there, so a decision this path has made is
+//  never mistaken for one that has not been made.
 switchTask:
+    lda kbScreenReq
+    bpl stFull
+    ldx curTask
+    cpx kbFocus
+    bne stFull
+    cpx sprLiveOwner
+    bne stFull
+    dec taskSliceLeft,x
+    bne stStay                  // slices left (priority > 1): keep running
+    lda taskPriority,x
+    sta taskSliceLeft,x
+    stx stPrev
+    jsr findNextAlive           // curTask = the next runnable (may be this one)
+    lda curTask
+    cmp stPrev
+    beq stStay                  // nobody else: keep running
+    sta stNext                  // someone else: the save half runs for stPrev
+    lda stPrev
+    sta curTask
+    jmp stBody                  // past stFull: the decision must survive it
+stStay:
+    rts
+stFull:
+    lda #$ff
+    sta stNext                  // this path decides for itself
+stBody:
     tsx
     stx saveSP
 
@@ -33,10 +76,11 @@ switchTask:
     //  that set it: left standing, the next task to draw would inherit a XOR from a
     //  preview that was interrupted mid-band. Clearing it IS the hand-over -- gfx.lib
     //  re-reads the byte for every pixel, and a task re-asserts its own op each time
-    //  it draws -- so nothing needs saving per slot. A per-slot REU shadow would
-    //  remove the one residue this leaves (a band cut in half by a preemption has its
-    //  tail SET rather than XORed, so erasing it can flip a few pixels of the picture
-    //  underneath. A per-slot REU shadow would remove that, but a
+    //  it draws -- so nothing needs saving per slot. Only a real switch reaches this
+    //  point, so a band cut by a tick that leaves its task running keeps its op and
+    //  XORs its tail correctly. A per-slot REU shadow would remove the residue a real
+    //  switch leaves (a band cut in half by a preemption has its tail SET rather than
+    //  XORed, so erasing it can flip a few pixels of the picture underneath), but a
     //  second 1-byte DMA is ~20 bytes at each of the two sites and the core's headroom
     //  is 15.
     lda #0
@@ -101,6 +145,15 @@ svNoCurSave:
     //      no key asked for anything, which is every tick but the F-key's. ---
     jmp kbScreenGate
 svNoReq:
+    //  the fast path may have chosen the next task already; if it did there is
+    //  nothing left to decide -- the save half has run for the old one
+    lda stNext
+    bmi svDecide                // $ff: no decision pending, decide as before
+    sta curTask
+    lda #$ff
+    sta stNext
+    jmp svRestore
+svDecide:
 
     // --- priority: stay on same task if slices remain ---
     ldx curTask
@@ -180,6 +233,12 @@ svZpRestDone:
     lda taskDataPtrHi,x; sta dataPtr+1
 svRestoreStack:
     jmp restoreStack            // restoreStack's rts goes to irqRet, never returns here
+
+//  The fast path's two bytes. stNext holds a slot from the decision until the save
+//  half has finished, and stFull clears it, so no state from an earlier tick or
+//  session can be read as a decision.
+stPrev:     .byte 0
+stNext:     .byte $ff
 
 // ==========================================
 //  stackDma -- DMA the USED portion of the task stack to/from its REU image

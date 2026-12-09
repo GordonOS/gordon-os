@@ -641,6 +641,9 @@ skOwnFree:
 //  the jmp irqRet below), which pops the
 //  saved registers and RTIs back into the
 //  task at the instruction after JSR syscall.
+//  switchTask takes the same return when
+//  nothing else is runnable, without touching
+//  the frame.
 //
 //  Stack frame built (bottom -> top, $01FA->$01FF):
 //    Y, X, A, SR, PCL, PCH

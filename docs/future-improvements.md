@@ -21,21 +21,21 @@ Every item below is bounded by the same numbers, and they are what separates
 | Budget | Today | What it means |
 |---|---|---|
 | Kernel free runs | **443 B across 28 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | only one of them can hold code |
-| `$0E0C-$0EE2` | **215 B, contiguous** | the room `irq.inc`, `scheduler.inc` and a new syscall handler grow into — it sits immediately after the syscall dispatcher |
+| `$0E57-$0EE2` | **140 B, contiguous** | the room `irq.inc`, `scheduler.inc` and a new syscall handler grow into — it sits immediately after the syscall dispatcher |
 | Core headroom | **10 B** at `$13CA` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **42, full** | a new library call must be a *dispatching* entry (`kMouseCall`, `kFpCall`); otherwise the four scan tables grow and every pinned address behind them moves |
 | Pool | 109 pages, `basic` on **margin 1** | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
-**Cost at a glance.** "Fits" means the code lands in the 215 B run or a named
+**Cost at a glance.** "Fits" means the code lands in the 140 B run or a named
 pocket without moving a pinned address.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
 | **§9 `edit` undo/redo** | ~400 B of `edit` code and ~12 B of instance fields; **0 kernel bytes** | yes — `edit` has margin 26 pool pages | the last editor without history gets it |
 | **§1 IPC wakeup** | (a) a semaphore handshake: syscalls 10/11 exist and release on death — **~40 B of library code, 0 kernel**; (b) or a real `SYS_RECV` plus a wait list — 4 B of table and ~130 B of handler | yes, both | a consumer that blocks instead of polling (up to a jiffy of latency today) |
-| **§6 crash protection** | `irqHandler` already sees every `BRK`; add the status-flag test and a route into the teardown — **~40 B** | yes, in the 215 B run | `BRK` becomes a defined task abort instead of being swallowed (a bad `JMP` or wild store is still undetectable — there is no MMU) |
+| **§6 crash protection** | `irqHandler` already sees every `BRK`; add the status-flag test and a route into the teardown — **~40 B** | yes, in the 140 B run | `BRK` becomes a defined task abort instead of being swallowed (a bad `JMP` or wild store is still undetectable — there is no MMU) |
 | **§8 char cache** | the 1 KB mirror already exists in bank 0, so nothing new is allocated; the cost is the integration — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 17 ABI asserts — plus ~200 B for the rasteriser, dirty mask and rotation | bytes yes | stage 1: a hidden surface keeps scrollback and read-back stops being opt-in; stage 2: bulk output stops paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9, and a test in the yield/sleep path | yes | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey` spinning on a whole quantum |
@@ -98,7 +98,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
 
 **Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
 bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which the
-215 B run holds.
+140 B run holds.
 
 ---
 
@@ -132,7 +132,7 @@ SIG_CHLD would replace that poll; SIG_INT would let a wedged wait be abandoned.
 - **A spinning task cannot see a signal.** `kWaitKey` never yields, so it never reaches a
   scheduler decision — the delivery point only exists for tasks that already yield or sleep.
   That makes §4 (a scheduler-visible wait) a *prerequisite*, not a follow-on.
-- The delivery point is `switchTask`'s resume path, in core part 1 — the 215 B run is the
+- The delivery point is `switchTask`'s resume path, in core part 1 — the 140 B run is the
   only place it can grow, and §4 and §6 want the same bytes.
 - A handler runs on the task's own 256-byte stack, and there is no second stack to give it.
   A handler that needs much (a register save, a longjmp) is out of reach; a handler that sets
@@ -226,10 +226,10 @@ nothing to do.
   without losing the wake.
 - A per-task device table has nowhere to live: the shell's instance is 124 B and full, and
   pool data is on margin 1 for `basic`.
-- §2 (interruptible waits) and §6 (the crash hook) both want the same 215 B run as this item's
+- §2 (interruptible waits) and §6 (the crash hook) both want the same 140 B run as this item's
   `switchTask` change, so they have to be sequenced, not batched.
 
-**Room today.** The state machine fits the 215 B run: a state value, a reason byte per task,
+**Room today.** The state machine fits the 140 B run: a state value, a reason byte per task,
 and a test in `findNextAlive`. Everything else — drivers, a device table, an idle task — does
 not exist.
 
@@ -312,7 +312,7 @@ kill it" is daily work in this tree.
   caught by anything the 6502 offers.
 
 **Room today.** ~40 B at `irqHandler`'s entry plus a route into the teardown — inside the
-215 B run, with room to spare.
+140 B run, with room to spare.
 
 ---
 
@@ -683,7 +683,7 @@ also how a caller currently gets out of step with a concurrent delete), and then
 - Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
   and a flat namespace is what the image format documents.
 
-**Room today.** The path walker (~120 B) fits the 215 B run; the three calls need the pocket
+**Room today.** The path walker (~120 B) fits the 140 B run; the three calls need the pocket
 route; the host tools are part of the change.
 
 ---
@@ -751,16 +751,16 @@ a library and in task code; the pool is the budget that decides whether it is us
 ## Recommended order
 
 Ranked by what it costs today against what it buys — not by ambition. The first
-three are all inside the 215 B run or task code alone.
+three are all inside the 140 B run or task code alone.
 
 | Priority | Idea | Cost today | Why |
 |---|---|---|---|
 | **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 26 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
 | **2** | IPC wakeup (§1) | ~40 B of library code (semaphore handshake) or ~130 B kernel (`SYS_RECV` on slot 8/9) | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
-| **3** | Crash protection, the reachable half (§6) | ~40 B in the 215 B run | `BRK` becomes a defined task abort instead of being swallowed by the tick. A bad `JMP` or wild store still cannot be caught — no MMU |
+| **3** | Crash protection, the reachable half (§6) | ~40 B in the 140 B run | `BRK` becomes a defined task abort instead of being swallowed by the tick. A bad `JMP` or wild store still cannot be caught — no MMU |
 | **4** | Char cache (§8) | the mirror already exists; stage 1 is ~200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
 | **5** | Signals (§2) | 24 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
-| **6** | Blocking I/O (§4) | the state machine fits the 215 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey` spinning a whole quantum |
+| **6** | Blocking I/O (§4) | the state machine fits the 140 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey` spinning a whole quantum |
 | **7** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
 | **8** | REU FS directories (§10) | path walker fits; three new calls need a pocket or dispatcher, one global handle, and every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
 | **9** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
@@ -772,5 +772,5 @@ Two sequencing facts worth keeping in mind. **A single relocation of the four
 (§1), the FS traversal calls (§10) — and costs one commit that moves the pinned
 addresses behind them together with every alias. And **anything that grows the
 core band in two places** (`irq.inc` for §6 and §2, `switchTask` for §4) is
-competing for the same 215 B run, so those changes are best done one at a time,
+competing for the same 140 B run, so those changes are best done one at a time,
 each verified with `tools/verify-map.ps1` before the next.

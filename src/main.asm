@@ -33,7 +33,7 @@
 //                            initTCB (compile-time tasks),
 //                            initTCB_ptr (runtime spawn),
 //                            start CIA timer, enter task1 via RTI
-//    kernel/scheduler.inc -- switchTask (save stack -> TCB,
+//    kernel/scheduler.inc -- switchTask (stay, or save stack -> TCB,
 //                            findNextAlive, restore TCB -> stack),
 //                            restoreStack, reschedule
 //    kernel/irq.inc       -- irqHandler (PHA,TXA:PHA,TYA:PHA,

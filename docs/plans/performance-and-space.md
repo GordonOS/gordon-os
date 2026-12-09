@@ -43,7 +43,7 @@ both in the same edit and the list and the record cannot drift apart.
 The order is [the suggested one](#overview-and-order), with two orderings forced
 by the code: B1 before 3 (a stale `fontRec` hides a regression in the new glyph
 path), and item 1 before any further core-part-1 item (R2/R3/R4/V1 all want the
-same 215 B run — see [the shared budget](#how-to-work-on-any-item)).
+same 140 B run — see [the shared budget](#how-to-work-on-any-item)).
 
 **Main line**
 
@@ -63,7 +63,7 @@ same 215 B run — see [the shared budget](#how-to-work-on-any-item)).
 
 **Further improvements** — lower priority, and each independent unless its
 item says otherwise. The list follows the table's order, not a priority; R2/R3/R4/V1
-compete for the 215 B run, so read [the shared budget](#how-to-work-on-any-item)
+compete for the 140 B run, so read [the shared budget](#how-to-work-on-any-item)
 before starting a second one.
 
 - [ ] [R1](#r1-input-waits-yield-the-cpu) — input waits yield the CPU
@@ -117,11 +117,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
 - The kernel is laid out in chains of code with `.pc` pins between them, and many
   addresses are ABI: tasks and `gfx.lib` hard-code them, and `main.asm` asserts them.
   `tools/verify-map.ps1` rebuilds the kernel and checks every free pocket. It expects
-  **440 B across 28 pockets** today. A change that is meant to move those figures passes
+  **370 B across 28 pockets** today. A change that is meant to move those figures passes
   `-ExpectTotal`/`-ExpectPockets` and updates [memory-map.md](../memory-map.md) in the same
   commit.
 - **Kernel core part 1** (`$0810-$0E0B`: `init`, scheduler, IRQ, syscall dispatcher) is
-  one chain ending at `syscallTbl`. It is followed by a **215 B free run `$0E0C-$0EE2`**
+  one chain ending at `syscallTbl`. It is followed by a **145 B free run `$0E52-$0EE2`**
   (its growth room), then `clearKArgShadow` at `$0EE3`, then the sprite slots at `$0F00`.
   Nothing inside core part 1 is published to tasks, so code there may grow or shrink,
   limited only by `.assert "syscall: table ends below the sprite band"`.
@@ -134,36 +134,36 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
   covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
 
 **The kernel's free space is a shared budget, and the items in this plan over-commit it.**
-[verify-map.ps1](../../tools/verify-map.ps1) reports **440 B across 28 pockets** today, and
-the largest single run is the **215 B** one after core part 1 (`$0E0C-$0EE2`). Six items
+[verify-map.ps1](../../tools/verify-map.ps1) reports **370 B across 28 pockets** today, and
+the largest single run is the **145 B** one after core part 1 (`$0E52-$0EE2`). Six items
 plus item 2's growth of `clearKArgShadow` all want that same run:
 
 | item | code, from the core part 1 run | data, from a pocket |
 |---|---|---|
-| 4 — the switch fast path | ~55 B | 2 B (`stPrev`/`stNext`) |
+| 4 — the switch fast path — **done, 68 B** | 68 B | 2 B (`stPrev`/`stNext`) |
 | R1 — `scanOrYield` | ~15 B | — |
 | R2 — `BRK` kills the task | ~40 B | 3 B |
 | R3 — RUN/STOP+RESTORE | ~45 B | 1 B |
 | R4 — refuse a small REU | ~60 B (it is `init` code) | — |
 | V1 — vertical-blank callback | ~55 B (dispatch + `vblForget`) | 3 B |
 | 2 — `clearKArgShadow`, at the top of the run | grows downward by N | — |
-| **total** | **≈ 270 B against 215 B** | |
+| **total** | **≈ 283 B against 145 B** | |
 
-So **they cannot all land as written**. Item 4 (the plan's own first speed item) takes a
-quarter of the run; whichever of R2/R3/R4/V1 follows it will need a home elsewhere. Treat
-the run as a queue: after item 4, roughly 160 B is left, and any further core-part-1
-addition has to be funded by a relocation or by the ~390 B L1 frees (it sits in the stub
-block and the `$FF7E` block, so moving code there means a `jmp`). Item 1's removal of
-`taskStackReu*` returns 54 B to this same run, so **doing item 1 before the lower-priority
-items is what makes them fit** — the reverse of the "optional" framing item 1 had before
-this note was added.
+So **they cannot all land as written**. Item 4 spent 70 B of the run, leaving 145 B;
+whichever of R2/R3/R4/V1 follows it will need a home elsewhere. Treat the run as a queue:
+after item 4, roughly 145 B is left against the ~200 B the four R items want, and any
+further core-part-1 addition has to be funded by a relocation or by the ~390 B L1 frees (it
+sits in the stub block and the `$FF7E` block, so moving code there means a `jmp`). Item 1's
+removal of `taskStackReu*` returns 54 B to this same run, so **doing item 1 before the
+lower-priority items is what makes them fit** — the reverse of the "optional" framing item 1
+had before this note was added.
 
 **verify-map pins named checks, not just totals.** A size change in a band fails the gate
 through a *specific* check, and `-ExpectTotal`/`-ExpectPockets` do not cover them:
 
 | check | value today | moves when |
 |---|---|---|
-| `free total` / `pocket count` | 440 / 28 | any pocket changes |
+| `free total` / `pocket count` | 370 / 28 | any pocket changes |
 | `chain tail` (room below `$FC3F`) | 95 B | anything in the `$ECDC-$FC3E` chain grows — **item 3** |
 | `core headroom` (after `kernelCoreEnd` `$13CD`) | 7 B | any core part 2 growth |
 | `loader headroom` (after `sprInstall`) | 9 B | **R6** |
@@ -221,7 +221,7 @@ first: it is what lifts the call-slot ceiling), then L3, then 6, 1 and 2.
 ⚠️ **Two orderings are forced on top of the list above.** B1 must come before 3 (a stale
 `fontRec` makes a regression in the new glyph path look identical to the old bug). Item 1
 must come before the lower-priority core items if more than one of them is wanted: it
-returns 54 B to the same 215 B run they all draw on, and without it only about 160 B is
+returns 54 B to the same 140 B run they all draw on, and without it only about 140 B is
 left after item 4 — see [the shared budget](#how-to-work-on-any-item).
 
 ---
@@ -620,9 +620,53 @@ Notes on the sketch:
   improvement.
 
 **Space.** ~45–55 B of code plus 2 bytes of data. `switchTask` is in core part 1, which has
-the 215 B free run `$0E0C-$0EE2` after it, so it fits without relocating anything — but see
+the 140 B free run `$0E57-$0EE2` after it, so it fits without relocating anything — but see
 [the shared budget](#how-to-work-on-any-item): it takes about a quarter of that run, and it
 is the *first* of six items that want it.
+
+**Implemented — 75 B (73 code + 2 data).** The run is now `$0E57-$0EE2` (**140 B**), the free
+total 440 → **365** across the same 28 pockets, `-ExpectTotal` re-pinned to 365, 241 asserts
+green, `core headroom` still 7 B at `$13CD-$13D3` (nothing in core part 2 moved).
+
+Measured with `measure-cycles.py --only switch`:
+
+| path | before | after |
+|---|---|---|
+| one task alive, focused (the stay) | 1,055 | **162** (−893, 6.3% → 1.0% of a PAL C64) |
+| priority 2, slice left | 612 | **38** (−574) |
+| two tasks, focused → background (a real switch) | 1,208 | **1,268** (+60) |
+
+The stay case with a 64-byte ZP window went 1,379 → 162 as well (the window's two DMAs are
+part of the save half). The +60 on a real switch is the gate plus carrying the decision
+through `stNext`; a system where every tick is a real switch therefore pays 0.3% more, which
+is the price of the 4.5% the solo/idle case gets back.
+
+Two things the sketch above got right and the first implementation got wrong, both found by
+the measurement rather than by reading:
+
+- **`stFull` must clear `stNext` on a separate label from `stBody`.** Moving the clear to
+  `stBody` (so that one instruction served both entries) also wiped the decision the fast
+  path had just stored, and `svNoReq` then re-decided: at priority 2 it decremented an
+  already-reloaded slice, took `svSameTask`, and **never switched at all** — the other task
+  was starved for ever. The cost showed up as +82 cycles on the switch row; nothing else
+  did. Keep the two labels.
+- **The priority-2 stay costs 38 cycles, not "the save half".** The `Verify` bullet below
+  said otherwise; the fast path returns before the save half in *both* stay cases, which is
+  the point of the item. What is dropped at priority 2 is the stack restore only, so the
+  gain there is 574 cycles, not 443.
+
+Checked under py65 (`switchTask` run on the stack `irqHandler` leaves, then the task table
+inspected — not committed, it is a session artifact):
+
+```
+A. one task, focused        -> savedSP/taskKPtrLo/taskDataPtrLo untouched, 0 REU transfers
+B. two tasks, focused       -> saved, curTask moved, stNext back to $ff
+C. two tasks, focus elsewhere -> gate refuses, save half ran
+D. stNext pre-loaded with 5 -> curTask is the next ALIVE slot, not 5; stNext cleared
+E. priority 2, slice left   -> 0 REU transfers, taskKPtrLo untouched
+F. sprLiveOwner = $ff       -> gate refuses, save half ran, sprInstall took the owner
+G. priority 2, two tasks    -> curTask per tick = 1, 2, 1, 1 (switch on tick 2, as designed)
+```
 
 **Traps.**
 - Readers of the per-task arrays the save half writes (`taskDataPtrLo/Hi` is read by
@@ -642,9 +686,12 @@ is the *first* of six items that want it.
   `switchTask`'s own header, in the same commit.
 
 **Verify.**
-- Measure `switchTask` for: one task alone (expect ~120–150 cycles instead of 1,055), two
-  tasks at priority 1 (unchanged ±10), priority-2 task with a slice left (expect the save
-  half's cost, not zero — the stack restore is still there).
+- Measure `switchTask` for: one task alone (expect ~120–150 cycles instead of 1,055 → 162), two
+  tasks at priority 1 (a real switch, so +60 cycles), priority-2 task with a slice left (38
+  cycles — the fast path returns before the save half here too).
+- ⚠️ **The same task at priority 2 must still reach the other one.** Run tick after tick with
+  two tasks and `prio 1 2`: `curTask` must read 1, 2, 1, 1 — a fast path that also re-decides
+  on the full path starves the other task for ever (see the `stFull` note above).
 - Confirm the fast path is *not* taken when it should not be: a background-only task (focus
   elsewhere) must still take the full path, and `measure-cycles.py` should show it unchanged.
 - In VICE: `run basic` and a `FOR` loop timing test before/after; `musedit` playback (no
@@ -1160,7 +1207,7 @@ resource L1 does not create: fixed jump-entry addresses.
 ## Space
 
 > Correction to earlier drafts of this plan: the free run after kernel core part 1 is
-> **215 B** (`$0E0C-$0EE2`), not ~10 B (that figure is core part 2's headroom). Item 4 fits
+> **140 B** (`$0E57-$0EE2`), not ~10 B (that figure is core part 2's headroom). Item 4 fits
 > without these items, so 1 and 2 are worth doing for their own gains — but item 1 also
 > **returns 54 B to the run that every later core item needs**, so if more than one of
 > R2/R3/R4/V1 is ever wanted, item 1 is the thing that makes them fit. See
@@ -1248,7 +1295,7 @@ does not get today.
 5. **`switchTask`**: delete the `readStr` save (lines 61-67) and restore (lines 127-134)
    copies.
 6. **`clearKArgShadow`** ([slot-shadow.inc:103](../../src/kernel/slot-shadow.inc#L103), at
-   `$0EE3`): stride 16, length 14. It sits at the top of the 215 B run, so it may grow
+   `$0EE3`): stride 16, length 14. It sits at the top of the 140 B run, so it may grow
    downward; adjust its `.pc = $0F00 - 29` to the new size.
 7. **`main.asm`**: delete the six `taskReadStr*` arrays. The boot task and the descriptors
    after them are not pinned until `libNameLo` at `$CD0C`, so they move down and the 144 B
@@ -1337,7 +1384,9 @@ from the routine's entry to its return; for `switchTask`, to its return into `ir
 to the cycle with the same command, so the table is a usable baseline for the items that
 quote it. The gate figures quoted elsewhere in this document were re-checked at the same
 time — `free total` 440 across 28 pockets, `chain tail` 95, `core headroom` 7,
-`loader headroom` 9, `stub tail 1C6A` 4, and the pool at `basic` 108 / `musedit` 103. Note
+`loader headroom` 9, `stub tail 1C6A` 4, and the pool at `basic` 108 / `musedit` 103. (Item 4
+has since moved the `switchTask` rows and the free total: see its own block — every other row
+here still reproduces.) Note
 that some of the *reference* material contradicts these and is stale: see
 [Where the tree's own notes disagree](#where-the-trees-own-notes-disagree).
 
@@ -1363,6 +1412,12 @@ that some of the *reference* material contradicts these and is stale: see
 **What a quiet tick costs today** (one task, no key, no sleepers): about 531 + 1,055 ≈
 **1,600 cycles, ~9.6% of the CPU**. Items 4 and 5 together would take about 1,240 of that
 away — item 4's share only when the lone task is also the focus owner.
+
+**After item 4** the `switchTask` rows of the table above read **162 / 162 / 38 / 1,268 /
+1,592** (and the 64-byte-window stay is 162 as well, not 1,379). Nothing else in the table
+moved — the fast path is the only path that changed. A quiet tick is now 531 + 162 ≈ **693
+cycles, ~4.2%**: item 4 took 893 of the ~1,240 that item 5's own row does not account for.
+The +60 on a real switch is the gate, and it is charged only on ticks that really switch.
 
 Pool figures are from `tools/check-pool-budget.ps1` on the same tree; library routine sizes
 from `tools/assemble-tasks.sym` after `build-tasks.ps1`.
@@ -1392,7 +1447,7 @@ included.
 | `basic` is "64 code + 27 gfx + 8 fp + 10 filesys = 109 of 109, margin zero" | **108, margin 1** (`gfx.lib` is 26 pages) | `check-pool-budget.ps1` |
 | core headroom "16B `$13C4-$13D3`", and elsewhere "`$13C7-$13D3`, 13B" | **7 B after `$13CD`** (B2 took 3) | `verify-map.ps1` `core headroom` |
 | the code chain "has 6 B of growth room (`$FC39-$FC3E`)" | **95 B** | `verify-map.ps1` `chain tail` |
-| "Free total is 493B across 28 pockets" | **440 B** across 28 (B2 took 3) | `verify-map.ps1` |
+| "Free total is 493B across 28 pockets" | **365 B** across 28 (B2 took 3, item 4 took 75) | `verify-map.ps1` |
 
 ---
 
@@ -1407,8 +1462,9 @@ included.
   multiplexing). Wiring them up is easy: the kernel owns the raster interrupt and could run
   a table of (line, routine) pairs for the display owner for ~80 B. What cannot be had is
   running them **on time**. On PAL a line is 63 cycles, and three things delay interrupts:
-  - the timer tick (IRQ prologue plus `switchTask`, measured 531 + 1,055-1,208 cycles):
-    up to ~27 lines, on about 1 frame in 10, because 59.2 ticks drift against 50.1 frames;
+  - the timer tick (IRQ prologue plus `switchTask`, measured 531 + 162-1,268 cycles):
+    ~11 lines on a tick that stays on the same task, ~29 on one that really switches, on
+    about 1 frame in 10, because 59.2 ticks drift against 50.1 frames;
   - kernel calls that run with interrupts off, e.g. `printChar` for its whole 1,218 cycles:
     up to ~19 lines per character, continuously while any task prints;
   - REU transfers, which halt the CPU so no interrupt is taken: ~32 lines for `granim`'s
@@ -1543,7 +1599,7 @@ assembly tasks an assert/panic instruction.
 3. The shell, in its prompt loop, checks `crashSlot` (published through `kernel-data.inc`):
    if it is not `$FF`, print `task N crashed at $xxxx` and reset it to `$FF`.
 
-**Space.** ~40 B kernel in the 215 B core part 1 run, 3 B of data, ~30 B of shell code (pool;
+**Space.** ~40 B kernel in the 140 B core part 1 run, 3 B of data, ~30 B of shell code (pool;
 the shell has 162 B of slack in its last page, and is not `basic` or `musedit`).
 
 **Traps.** A `BRK` inside kernel code (a kernel bug) also kills the current task, which is

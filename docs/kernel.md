@@ -2585,7 +2585,9 @@ Set a per-task VIC colour register, or the pixel write op.
   entry that writes pixels honours it — `kPlot`, `kLine`, `kBox`, `kFillBox`,
   `kCircle`, `kEllipse` — so a shape drawn twice with the op set comes off the
   picture again. It is **kernel** state, not per-task, and the scheduler clears it
-  on every context switch, so set it, make the drawing call, then clear it.
+  whenever another task takes the CPU over, so set it, make the drawing call, then clear
+  it. A tick that leaves the task running does not clear it, so a band interrupted by the
+  timer continues with the same op instead of finishing in the other mode.
 - **In MC the XOR is on the pixel's 2-bit value, and the value the call carries is
   what is XORed into it** (`v xor k`). The second pass restores `v` exactly, so a
   preview, a caret and a delete are pixel-exact there as well; what the first pass

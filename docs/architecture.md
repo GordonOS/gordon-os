@@ -396,9 +396,10 @@ flowchart TD
 ### IRQ Path (two sources: CIA timer tick · VIC raster)
 
 `irqHandler` serves **two** interrupt sources, and it must first ask *who*
-interrupted it, because the two need **opposite exits**: the timer tick switches
-tasks and never returns, while the raster interrupt must *resume* the code it
-interrupted. A blanket `jsr switchTask` on every interrupt would switch ~50 extra
+interrupted it, because the two need **opposite exits**: the raster interrupt must
+*resume* the code it interrupted, and so must a timer tick that decides the
+running task keeps the CPU, while a tick that really switches tasks never returns
+to it. A blanket `jsr switchTask` on every interrupt would switch ~50 extra
 times a second and destroy the priority-slice scheduler.
 
 ```mermaid
@@ -409,7 +410,7 @@ flowchart TD
     D --> E["jsr rasterCommit<br/>(sprite shadow → $D000-$D02E)"]
     E --> F{"Read $DC0D<br/>Timer A flag set?"}
     C -->|no| F
-    F -->|yes| G["kbPoll + sleep ticks<br/>+ jsr switchTask (never returns)"]
+    F -->|yes| G["kbPoll + sleep ticks<br/>+ jsr switchTask<br/>(returns only to stay)"]
     F -->|no| H["jmp irqRet<br/>(pla→Y, pla→X, pla→A, rti)"]
 ```
 
@@ -437,6 +438,7 @@ sequenceDiagram
     IRQ->>KB: scan keyboard, repeat, blink
     IRQ->>CIA: ack IRQ (read $DC0D)
     IRQ->>S: JSR switchTask
+    Note over S: a tick that stays RTSes straight back<br/>to irqResume -- nothing is saved or restored.<br/>Otherwise the save half below runs.
     S->>S: save SP, store in savedSP[curTask]
     S->>S: save kPtr/srcPtr to per-task arrays
     S->>S: save per-task ZP via REU DMA (if task declares region)

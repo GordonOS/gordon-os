@@ -8,9 +8,12 @@
 //  On entry the 6502 has already pushed
 //  PCH, PCL, SR (hardware). We save the
 //  remaining registers, ack the CIA, and
-//  call the scheduler. The scheduler never
-//  returns to this invocation -- it RTS's
-//  into the NEXT task's irqRet below.
+//  call the scheduler. When the scheduler
+//  moves to another task it does not return
+//  to this invocation -- it RTS's into the
+//  NEXT task's irqRet below. When the task
+//  stays it returns, and this invocation
+//  resumes through irqResume.
 
 irqHandler:
     cld                         // ensure BCD off for kernel math
@@ -57,13 +60,13 @@ irqSleepNext:
     bne irqSleepLp              // always branches (totalTasks <= MAX_TASKS=24)
 
 irqSleepDone:
-    jsr switchTask              // context switch (does NOT return)
+    jsr switchTask              // stay (returns) or move to the next task
 
 // ==========================================
-//  irqResume -- a raster-only interrupt resumes
-//  The interrupted code continues; no context switch. Same epilogue the
-//  scheduler's RTS falls into (section 4.3) -- there is nothing new to write: entry
-//  pushed PCH/PCL/SR (hardware) then A/X/Y (software), so irqRet unwinds it.
+//  irqResume -- the task that was interrupted resumes
+//  Reached two ways, both with the same epilogue: a raster-only interrupt, and
+//  switchTask's RTS when it decides the running task stays. Entry pushed
+//  PCH/PCL/SR (hardware) then A/X/Y (software), so irqRet unwinds it.
 // ==========================================
 irqResume:
     jmp irqRet
