@@ -82,6 +82,30 @@ syscallTbl:
     .word sysSleep             // 13
 
 // ==========================================
+//  kbAnyKey -- is any key down at all?
+// ==========================================
+//  kbPoll's first question, because the answer is "no" for nearly every tick
+//  and the alternative is the shift probes plus an 8-column scan (434 -> 95
+//  cycles). Driving every column low at once and reading the rows answers it in
+//  one port read: $FF means nothing is down.
+//
+//  It lives here, not in the $E11A band beside kbPoll, because every address in
+//  that band is pinned ABI and the band's `$ea` sled pays for exactly the call
+//  site (5 bytes) and no more.
+//
+//  In:  --     Out: A = $DC01 after settling; Z=1 iff no key is down ($FF)
+//  Clobbers: A only. $DC00 is left at $00 (every column low) -- the per-column
+//  scan sets it again before every read, and a port-1 joystick only ever pulls
+//  $DC01 low, which simply falls through to the full scan.
+kbAnyKey:
+    lda #0
+    sta $dc00                   // PA0-PA7 all low: any key pulls a row low
+    lda $dc01
+    lda $dc01                   // the settle the per-column scan also waits for
+    cmp #$ff                    // A stays $FF, so the caller's release path sees it
+    rts
+
+// ==========================================
 //  WARNING: PINNED -- this block does NOT sit in the kernel core's sequential layout.
 //  $0F00-$0FBF must stay FREE for three sprite slots: it is the only
 //  64-byte-aligned space left in VIC bank 0 ($1000-$1FFF is char ROM to the

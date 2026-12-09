@@ -13,6 +13,14 @@ kbPoll:
     // scanKeyboardHw masks the shift keys out, so this flag is the ONLY
     // thing that decides shifted vs. unshifted below.
     lda #0; sta keybShift
+    //  NOTHING DOWN IS THE COMMON CASE, so ask it in one read first: with every
+    //  column low, $DC01 = $FF means no key at all and the shift probes and the
+    //  8-column scan below can both be skipped (434 -> 95 cycles a tick). A
+    //  joystick in port 1 shares $DC01, so it simply falls through to the full
+    //  scan, which is what a joystick did before. `rts` preserves the flags, so
+    //  Z is still kbAnyKey's `cmp #$ff`.
+    jsr kbAnyKey
+    beq kbNotMod                // A = $ff: the release/idle path, as a $ff scan
     lda #$fd; sta $dc00         // PA1 low (LSHIFT column)
     lda $dc01; lda $dc01; and #$80; beq kbShSet   // LSHIFT = PB7 ($80)
     lda #$bf; sta $dc00         // PA6 low (RSHIFT column)
@@ -67,11 +75,12 @@ kbFKey:
     //  and gfx.lib's `ffStk*`/`kCircle*`/`kEll*` scratch addresses sit above the
     //  band, each one asserted in main.asm. The F-key branch above records the
     //  screen instead of switching it, which is one byte shorter, and this sled
-    //  takes that byte back.
+    //  takes that byte back. Five of the seven are now the `jsr kbAnyKey`/`beq`
+    //  pair in kbPoll, which pays for itself many times a tick.
     //  Nothing reaches this run (the `jmp kbDone` above never falls into it) and
     //  `$ea` is a NOP -- `$00` would be a BRK -- so kernel data bytes ride here
     //  for free.
-    .fill 7, $ea
+    .fill 2, $ea
 
 // --- mouseKind -- the pointer device this machine has ---
 //  0 = off, 1 = 1351. The `mouse` command is the only writer; the task that
