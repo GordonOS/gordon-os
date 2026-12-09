@@ -55,6 +55,12 @@ on a match, store the new one (`CMP_DEST`) — still SEI'd, so no glyph fetch ca
 three bytes updated. The compare is against `CMP_OFF`, not `CMP_MSRC`: `cmpMove` advances `MSRC`/`MDST`
 as it copies, while `OFF` and `DEST` are the originals. Costs 48 B; `compact` stays at 12 pages.
 
+**Verified after the fix (same run, reseeded image).** `compact.com` grew 48 B, so the seeder placed
+`gordon.fnt` at **134,206**. `del mtest.com` + `compact` then left `FONT_REC` at **$0204C1 = 132,289**,
+which is exactly 134,206 − 1,917 — and everything drawn *after* the move was correct: `compact`'s own
+trailing status lines (`moved 97, purged 1m …`, `free $b7cb05 (was $b6eff1)`), `ver`'s echo and output,
+and a full `dir` listing. Before the fix the same sequence drew `?` for every one of those.
+
 Nothing else in the kernel or the tasks caches an FS offset across a `compact`: sprite sheets are
 **per task**, and a task holding one is alive, which Pass 0 refuses to compact past; a swapped task is
 cold-restarted on restore and resolves its sheets again.

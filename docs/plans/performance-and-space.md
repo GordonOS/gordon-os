@@ -401,11 +401,17 @@ header).
    of the first fix: it is a separate, self-inflicted case and a second testable change.
 
 **Also check.** Sprite sheets store resolved FS offsets too (`spriteSheetLo/Mid/Hi`,
-[sprite.inc](../../src/kernel/sprite.inc), per task in REU blocks). A task with a sheet is
-alive, so Pass 0 refuses to run; a swapped task is cold-restarted on restore and resolves
-its sheets again. Confirmed by reading both paths; nothing else caches an FS offset.
+[sprite.inc](../../src/kernel/sprite.inc), per task in REU blocks). Pass 0 refuses to run while
+any task other than `compact` and its shell is alive **or sleeping**, so nothing can be
+resolving a sheet during a compact; and a swapped task's pages are freed and it is
+cold-restarted from its entry when it comes back, so it resolves its sheets again. Neither
+path needed a change.
 
-**Verify.** The repro above shows correct text after the fix. `bugs.md` #227 has the run.
+**Verify.** The repro above shows correct text after the fix — and it was re-run on the reseeded
+image: `compact.com` grew 48 B, so `gordon.fnt` moved to **134,206**; `del mtest.com` + `compact` then
+left `FONT_REC` at **132,289** (exactly −1,917), and `compact`'s own trailing status lines, `ver` and a
+full `dir` all printed correctly, where before the fix every one of them drew `?`. `bugs.md` #227 has
+the run.
 
 **Done when** text is correct after `del` + `compact` with the font moved, and bugs.md
 records it.
