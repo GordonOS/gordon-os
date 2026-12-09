@@ -51,7 +51,7 @@ same 140 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [L6](#l6-edit-calls-stringlib-without-declaring-it) — `edit` declares the `string.lib` it calls
 - [x] [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) — `compact` keeps the font record valid (reproduce first)
 - [x] [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) — spawn resets the sleep counter (reproduce first)
-- [ ] [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) — skip the switch when the task stays
+- [x] [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) — skip the switch when the task stays
 - [ ] [5](#5-check-for-any-key-before-scanning-the-keyboard) — any-key check before the keyboard scan
 - [ ] [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) — glyph DMA straight to the screen (after B1)
 - [ ] [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) — one generic lazy stub, 42 free call slots
@@ -502,7 +502,7 @@ a leftover of **7** and then spawned into: `taskSleepTicks[2]` went **7 → 0** 
 
 ### 4. Don't save and restore a task that is switching to itself
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** `switchTask` ([scheduler.inc:14](../../src/kernel/scheduler.inc#L14)) runs on
 every timer tick (59.2 Hz) from `irqHandler`, and from `sysYield` and `sysSleep`. It saves
@@ -700,8 +700,27 @@ G. priority 2, two tasks    -> curTask per tick = 1, 2, 1, 1 (switch on tick 2, 
   `ps`/`kill`/`pause` with several tasks; a task that `sleep`s and one that yields in a loop
   (`semWait`).
 
-**Done when** the solo-task tick is under ~200 cycles, all of the above behave as before,
-and the gates pass.
+**Verified in VICE** (200% speed, `-reuimagerw`, driven through the binary monitor only —
+`kbScreenReq` is poked to ask for a screen, which is exactly what an F-key records):
+
+| what was driven | what the registers/screen said |
+|---|---|
+| the idle prompt | `curTask = kbFocus = sprLiveOwner = 1`, `kbScreenReq = $FF` — the fast path's own state — and the shell echoes and runs commands (`ps`, `dir`, `kill`) |
+| `run gortris`, then play | two ALIVE tasks plus its SLEEPING music thread (`gortris.0`), frame-to-frame framebuffer delta of 56 cells: the game animates at speed, so the real-switch path saves and restores correctly |
+| `kbScreenReq = 0` (screen 0) | the shell's screen came back byte-for-byte as it was — banner, `ps` output, typed line, cursor cell |
+| `ps` / `pause 2` / `resume 2` / `kill 2` | states read back 1 → 2 → 1 → 0, and `kill` cascaded: slots 2 **and** 3 DEAD, `totalTasks` 4 → 2 |
+| `ipctest` | `ipc PASS` — the `semWait` busy path (`syscall` → `sysYield` → `switchTask`), the `SYS_SLEEP` channel recovery and two thread producers, all through the fast path's file |
+| `run sprdemo` | `D015 = $FF`, `sprLiveOwner = curTask = kbFocus = 2`, balls moving between reads. Switch to the shell: `sprLiveOwner = 1` and **`D015 = $00`** — the gate refused the fast path, so `sprInstall` unpublished the old owner. Back to screen 1: `$FF` again |
+| `run basic` | `for i=1 to 5: print i*i;: next i` → `1 4 9 16 25`. The shell was evicted to make room (slot 1 `TA_SWAPPED`), and BASIC's `exit` swapped it back in (slot 1 ALIVE, screen history intact) |
+| `run musedit tetris` | the whole UI drew correctly (head, three lanes, ten grid rows with their notes, control bar) — its 224 declared ZP bytes are untouched by a stay that skips the ZP DMA; a key changed one cell (2 framebuffer bytes) and `q` returned to the shell |
+
+Not driven: `grpaint`'s rubber-band preview (no way to drive the drag over the monitor) and
+`musedit` playback (the editor was opened, edited and quit instead). The `gfxOp` change those
+would exercise is one-directional — a stay now *keeps* the op instead of clearing it — and
+`sprdemo`/`gortris`/`musedit` all render through the same writers with it set.
+
+**Done when** the solo-task tick is under ~200 cycles (it is 162), all of the above behave as
+before, and the gates pass.
 
 ### 5. Check for any key before scanning the keyboard
 
