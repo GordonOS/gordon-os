@@ -50,7 +50,7 @@ same 215 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [L2](#l2-granim-and-grview-load-gfxlib-and-never-call-it) — `granim` and `grview` stop loading `gfx.lib`
 - [x] [L6](#l6-edit-calls-stringlib-without-declaring-it) — `edit` declares the `string.lib` it calls
 - [x] [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) — `compact` keeps the font record valid (reproduce first)
-- [ ] [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) — spawn resets the sleep counter (reproduce first)
+- [x] [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) — spawn resets the sleep counter (reproduce first)
 - [ ] [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) — skip the switch when the task stays
 - [ ] [5](#5-check-for-any-key-before-scanning-the-keyboard) — any-key check before the keyboard scan
 - [ ] [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) — glyph DMA straight to the screen (after B1)
@@ -418,7 +418,7 @@ records it.
 
 ### B2. A newly loaded task can be woken before the loader has finished with it
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Status: confirmed and fixed 2026-12-09.** The wake is demonstrated deterministically
 under py65 (below); the window and the stale counter follow from the code. Not raced in VICE.
