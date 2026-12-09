@@ -570,16 +570,18 @@ same as data - a routine entered only from a jump table appears there as bytes.
 
 ### Auditing the kernel's claims and the pool's state
 
-Two helpers check things the build cannot, both by reading the **built** kernel
+These helpers check things the build cannot, all by reading the **built** kernel
 (`build/gordon-os.prg` and `build/main.sym`) rather than the source alone — so build
 first; the clobber auditor warns when a source file is newer than the PRG it is reading.
-Neither is a build gate: each produces judgement calls a human confirms, and the answer
-is usually a corrected comment rather than changed code.
+None is a build gate: the first two produce judgement calls a human confirms, and the
+answer is usually a corrected comment rather than changed code; the third produces
+numbers to compare before and after a change.
 
 | Tool | What it does |
 |---|---|
 | `audit-clobbers.py` | checks the kernel's X, Y and A preservation claims against the emitted code, with a path-sensitive walk of the control-flow graph; `--all` lists the claims that hold, `--callers` flags a carried register read after a call, `--probe NAME` prints one routine's verdicts, `--selftest` re-checks the analysis itself |
 | `vsf-pool-audit.py` | reads a VICE `.vsf`, prints the pool's owners and cross-checks them against the pool **bitmap**; `--diff A.vsf B.vsf` compares two snapshots, `--list` prints the module directory |
+| `measure-cycles.py` | runs the built kernel under **py65** and counts the cycles of its hot paths: `switchTask` (a task switching to itself, two tasks, with and without a ZP window), the IRQ prologue, `kbPoll`, `findNextAlive`, `printChar`/`blitChar`/`fontGlyph`, `reuWait`. An emulated REU really performs each transfer against a copy of `reu/REU.bin` and charges one stall cycle per byte; kernel state is set by hand per path, not booted. `--only switch\|irq\|text\|reu` runs one group. Run it with the `.venv` python |
 
 **A clobber list is a contract, and the assembler cannot check one** — it sees no
 registers. `audit-clobbers.py` extracts the claims from the headers in `src/kernel/` (X,

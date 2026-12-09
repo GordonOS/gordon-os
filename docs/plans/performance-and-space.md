@@ -1,0 +1,1764 @@
+# Plan — Performance and Space Without Losing Features
+
+> **Status:** proposed, nothing implemented. Written 2026-12-09 from a review of the tree at
+> commit `4d09378`, with cycle counts measured under py65 (see [Measurements](#measurements)).
+> Each item is meant to be picked up on its own in a later session: it says what is wrong,
+> what fixing it buys, where the code is, how to change it, what can go wrong, and how to
+> prove it worked. Line numbers are as of `4d09378`; search for the label if they have
+> drifted.
+
+## Contents
+
+- [How to work on any item](#how-to-work-on-any-item)
+- [Overview and order](#overview-and-order)
+- [Pool budget: `basic` and `musedit` keep fitting](#pool-budget-basic-and-musedit-keep-fitting)
+- Fixes: [L2](#l2-granim-and-grview-load-gfxlib-and-never-call-it) ·
+  [L6](#l6-edit-calls-stringlib-without-declaring-it) ·
+  [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) ·
+  [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it)
+- Speed: [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) ·
+  [5](#5-check-for-any-key-before-scanning-the-keyboard) ·
+  [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) ·
+  [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) ·
+  [7](#7-skip-the-sleep-loop-when-nothing-is-asleep)
+- Libraries: [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) ·
+  [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) ·
+  [L4](#l4-split-gfxlibs-shapes-out) · [L5](#l5-dispatchers-for-the-existing-libraries)
+- Space: [1](#1-remove-taskstackreulohi) · [2](#2-move-the-per-task-readstr-state-out-of-c64-ram)
+- Repository: [8](#8-stop-tracking-the-reu-images-in-this-repo)
+- [Measurements](#measurements) · [Considered and not worth doing](#considered-and-not-worth-doing)
+- [Further improvements (lower priority, optional)](#further-improvements-lower-priority-optional)
+
+---
+
+## How to work on any item
+
+**Build and check.** The build scripts call bare `python` for some checks, so put the repo
+venv first on the PATH (it has `py65`; `docs/development.md` lists the other packages):
+
+```powershell
+$env:PATH = "$PWD\.venv\Scripts;$env:PATH"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-kernel.ps1   # kernel + asserts
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1    # tasks + libraries
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-reu.ps1      # seed reu/REU.bin
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify-map.ps1     # layout gate
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
+```
+
+**The layout rules that bite.**
+
+- The kernel is laid out in chains of code with `.pc` pins between them, and many
+  addresses are ABI: tasks and `gfx.lib` hard-code them, and `main.asm` asserts them.
+  `tools/verify-map.ps1` rebuilds the kernel and checks every free pocket. It expects
+  **443 B across 28 pockets** today. A change that is meant to move those figures passes
+  `-ExpectTotal`/`-ExpectPockets` and updates [memory-map.md](../memory-map.md) in the same
+  commit.
+- **Kernel core part 1** (`$0810-$0E0B`: `init`, scheduler, IRQ, syscall dispatcher) is
+  one chain ending at `syscallTbl`. It is followed by a **215 B free run `$0E0C-$0EE2`**
+  (its growth room), then `clearKArgShadow` at `$0EE3`, then the sprite slots at `$0F00`.
+  Nothing inside core part 1 is published to tasks, so code there may grow or shrink,
+  limited only by `.assert "syscall: table ends below the sprite band"`.
+- **Kernel core part 2** (`$0FCC-$13C9`: `spawnCore`, syscalls) has only **10 B** of
+  headroom before `reuDirBuf` (`kernelCoreEnd <= $13D4`).
+- The **`$E11A` band** (`kernel-vars.inc`, `screen-io.inc`, `keyboard.inc`, …) is pinned:
+  `keyrpt.com` pokes `keybRepeatLda`, and gfx.lib's scratch aliases sit above it. A size
+  change there must be paid back with a NOP/`.fill` sled so later addresses do not move.
+- `src/tasks/kernel-data.inc` is the task-facing copy of kernel addresses. It is **not**
+  covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
+
+**Measuring.** `.venv/Scripts/python tools/measure-cycles.py` (Linux/macOS:
+`.venv/bin/python`) runs the built kernel under py65 and prints the table in
+[Measurements](#measurements). It loads `build/gordon-os.prg` and `build/main.sym`,
+emulates an REU that really performs each transfer against a copy of `reu/REU.bin` and
+charges one stall cycle per byte, makes `$DC01` read `$FF` (no key), sets the kernel state
+each path needs by hand, and counts cycles from entry to return. `--only
+switch|irq|text|reu` runs one group. Run it before and after every speed item and record
+the result in that item's section. If an item renames a label the tool uses, or adds
+state a path depends on (item 4's `stPrev`/`stNext`, for instance), update the tool in the
+same change.
+
+**The pool budget is a hard rule.** Every item must leave `basic` at 108 and `musedit` at
+103 of the pool's 109 pages, or lower; see
+[Pool budget](#pool-budget-basic-and-musedit-keep-fitting).
+
+**Docs to keep in step.** [memory-map.md](../memory-map.md) (any address change),
+[kernel.md](../kernel.md), [dynamic-libraries.md](../dynamic-libraries.md) and
+[limitations.md](../limitations.md) §5 (library items), [bugs.md](../bugs.md) (each
+confirmed bug gets the next number), and the generated call inventories
+(`tools/gen-call-inventory.ps1`, checked by `verify-inventory-docs.ps1` in CI).
+
+---
+
+## Overview and order
+
+| # | Item | Kind | Gain | Effort / risk | Depends on |
+|---|---|---|---|---|---|
+| L2 | `granim`/`grview` stop loading `gfx.lib` | fix | 26 pool pages per run | one line each, low | — |
+| L6 | `edit` declares `string.lib` | fix | removes a stranded-library path | one line, low | — |
+| B1 | `compact` keeps the font record valid | bug | correct text after `compact` | small, low (task code only) | confirm first |
+| B2 | spawn resets the sleep counter | bug | removes a rare early wake | 3 B in core part 2, low | confirm first |
+| 4 | skip the switch when the task stays | speed | ~900 cycles/tick when one task runs (~5.5% CPU) | medium | — |
+| 5 | any-key check before the scan | speed | ~340 cycles/tick with no key (~2% CPU) | small, low | — |
+| 3 | glyph DMA straight to the screen | speed | 566 of 1,218 cycles per character (46%) | medium | B1 |
+| L1 | one generic lazy stub | space + slots | ~390 B kernel, call slots 42 → 84 | medium | — |
+| L3 | split `filesys.lib` read/write | pool | 8 pages free at an idle shell | medium | L1 helps, not required |
+| 6 | no status poll after scheduler DMAs | speed | 36–144 cycles/switch | small, needs C64U test | — |
+| 1 | drop `taskStackReuLo/Hi` | space | 48 B data pocket + 54 B code | small, low | — |
+| 2 | merge `readStr` save into the kArg DMA | space + speed | 144 B + 70 B, ~100 cycles/switch | medium | 1 |
+| 7 | skip the sleep loop | speed | 20 cycles per slot | fragile | **not recommended** |
+| L4 | split `gfx.lib` shapes | pool | only demos benefit | — | **not recommended** |
+| L5 | dispatchers for existing libraries | slots | ≤ 9 slots, costs cycles | — | **not recommended** |
+| 8 | stop tracking REU images | repo | stops ~0.25–1 MB per commit | decision | — |
+
+**Suggested order:** L2 and L6 (trivial), confirm B1/B2 and fix them, then 4 and 5 (the
+biggest CPU wins, both small), then 3, then L1 (if new library calls are needed soon, do L1
+first: it is what lifts the call-slot ceiling), then L3, then 6, 1 and 2.
+
+---
+
+## Pool budget: `basic` and `musedit` keep fitting
+
+`basic` and `musedit` are the two tasks with almost no room left in the 109-page task pool
+(`$5700-$C3FF`, `POOL_BASE`/`POOL_SIZE` in [pool.inc](../../src/kernel/pool.inc)). Their
+live footprint, from `tools/check-pool-budget.ps1` on `4d09378`:
+
+| Task | Code | Libraries | `kMalloc` | Total | Margin | Code bytes left before its next page |
+|---|---:|---|---:|---:|---:|---:|
+| `basic` | 64 | gfx 26 + fp 8 + filesys 10 | — | **108** | 1 | 7 B |
+| `musedit` | 69 | sprite 1 + mouse 2 + filesys 10 + sid 15 | 6 | **103** | 6 | 2 B |
+
+**What the plan changes for them: nothing.** Item by item:
+
+- **Kernel-only items** (1, 2, 3, 4, 5, 6, B2, L1): the kernel is outside the pool. None of
+  them may touch `POOL_BASE`, `POOL_SIZE` or the `$5700-$C3FF` range; all the space they
+  need comes from the free pockets listed in each item. The band just below the pool
+  (`rasterCommit` ends at `$56FD`) is not used by any item.
+- **Items that change other tasks** (L2 `granim`/`grview`, L6 `edit`, B1 `compact`): neither
+  `basic` nor `musedit` is touched, and the touched tasks keep wide margins (`edit` goes from
+  78 to 80 pages with L6; `compact` has 235 B of code slack for B1's ~40 B).
+- **L3 (the `filesys` split) is the only item that touches both**, because both load
+  `filesys.lib`. It was **built as a prototype** (a throwaway worktree, read routines moved
+  unchanged into `fsread.asm`) to check this rather than estimate it:
+
+  | Library | Code | Pages | Bytes left before another page |
+  |---|---:|---:|---:|
+  | `filesys.lib` today | 2,438 B | 10 | 122 B |
+  | `filesys.lib` write half | 1,994 B | 8 | 54 B |
+  | `fsread.lib` read half | 444 B | 2 | 68 B |
+
+  `basic` and `musedit` call both halves, so they hold 8 + 2 = 10 pages: **108 and 103,
+  unchanged**. Their own binaries came out byte-identical in size (20,315 and 21,832 B).
+  Placement cannot get harder either: libraries are placed as contiguous runs from the top
+  of the pool, and any free run that holds 10 pages also holds an 8-page run and a 2-page
+  run. Walking the usual case, `run basic` from an idle shell: the shell is evicted, its
+  `string.lib` (placed just below the shell's filesystem library) frees into the run below
+  it, `basic`'s code goes to the bottom, `gfx` and `fp` come down from the top, and the
+  8-page write half later fits the 9 pages left between them, leaving the same 1 page spare.
+
+**How it stays that way while the plan is implemented.**
+1. `tools/build-tasks.ps1` already runs `check-pool-budget.ps1`, which fails the build if
+   any task's live footprint exceeds 109 pages.
+2. Before and after every item, compare the `basic` and `musedit` lines of
+   `check-pool-budget.ps1`. Any increase is a regression, even if it still fits.
+3. L3 adds size asserts to both halves (see L3) so neither can silently gain a page.
+4. Run `run basic` (with a program that uses the working file) and `run musedit <tune>`
+   from a freshly booted shell after L3 and after any loader change; `pool` must show the
+   same totals as before.
+
+---
+
+## Fixes
+
+### L2. `granim` and `grview` load `gfx.lib` and never call it
+
+**Problem.** Both tasks declare `(1 << LIB_GFX)` in their header libMask
+([granim.asm:44](../../src/tasks/dynamic/granim.asm#L44),
+[grview.asm:26](../../src/tasks/dynamic/grview.asm#L26)). `gfx.lib` is an **eager**
+library (`libEager` in `main.asm`), so the loader brings in all 26 pages (6.5 KB) when either
+task starts. Neither task calls any of its 13 entries: their only library calls are
+`kReuOpen`/`kReuReadAt` (`filesys.lib`). `kSetGfxMode`, which both do call, is resident
+kernel code ([kernel.asm:197](../../src/kernel/kernel.asm#L197)), and nothing in the kernel
+calls into `gfx.lib`.
+
+**What it solves.** `granim` drops from 41 to 15 pool pages and `grview` from 39 to 13
+(`check-pool-budget.ps1`), and each start skips a 6.5 KB library load. On a busy system
+that is the difference between loading next to other tasks and evicting them.
+
+**How to implement.**
+1. In both files change the libMask word to `(1 << LIB_FILESYS)`.
+2. Rebuild tasks and REU.
+
+**Traps.** None known. If a hidden dependency exists, the symptom would be a call through
+an unpatched `jmp libTrap` entry, which returns `C=1` and does nothing; look for a blank
+picture or a missing frame.
+
+**Verify.** `run grview mc`, `run grview hires`, `run granim llama` (play to the end, press a
+key, F-key away and back during playback). `pool` while each runs must show no `gfx` row.
+`check-pool-budget.ps1` shows the new totals.
+
+**Done when** both tasks run as before and `pool` shows no `gfx.lib` while they run.
+
+### L6. `edit` calls `string.lib` without declaring it
+
+**Problem.** [edit.inc:3480](../../src/tasks/dynamic/edit.inc#L3480) calls `kByteToHex`,
+a `string.lib` entry, but `edit`'s libMask
+([edit.asm:18](../../src/tasks/dynamic/edit.asm#L18)) is `(1 << LIB_FILESYS)` only. The
+system's rule is "the declaration is the ownership" ([dynamic-libraries.md](../dynamic-libraries.md)
+§1, `kLibHold`): a library loaded by an undeclared call has refcount 0, cannot be freed, and
+strands its pages until a reboot.
+
+**What it solves.** Today it works only because the shell holds `string.lib` (ref 1). If the
+shell has been evicted (`run basic` does that) or exits, `edit`'s call would load
+`string.lib` with no owner and strand 2 pages for the rest of the session.
+
+**How to implement.**
+1. `edit.asm:18`: `.word (1 << LIB_FILESYS) | (1 << LIB_STRING)`.
+2. Optional but recommended: a build check so this cannot recur. Map each library's entry
+   names (`libJumpLo` rows in `main.asm`) to its id, scan each task's sources (comments
+   stripped; `basic.asm` includes `ehbasic.asm`) for references, and fail if a referenced
+   library is not in the task's libMask. A quick version of this scan found only this
+   case. Its false positives to whitelist: `mouse.com` (writes `mouseKind`, calls nothing),
+   and unused **lazy** declarations (`godzi`/`sidplay` declare `filesys` but `sid.lib`
+   reads files through resident `kReuFindFile`/`kReuDmaRange`; an unused lazy declaration
+   costs nothing at run time). Wire it into `build-tasks.ps1` next to `check-lib-call-args.py`.
+
+**Verify.** `run edit`, open a file, check the title/status area that prints the task id
+(the hex at `ED_TASKID`). `pool` shows `string (ref 2)` while the shell is also running.
+
+**Done when** `edit` declares what it calls, and (if done) the build check passes on the tree.
+
+### B1. `compact` moves the font file but never updates `fontRec*`
+
+**Status: unconfirmed.** Found by reading the code; reproduce it before fixing it.
+
+**Problem.** The text font is found once at boot: `bootFontResolve`
+([font-help.inc:19](../../src/kernel/font-help.inc#L19)) stores the font's FS data offset in
+`fontRecLo/Mid/Hi` (`$19DB-$19DD`, published to tasks as `FONT_REC_*`). `fontGlyph` and
+`gfx.lib`'s `gxChar` read it on every glyph, and `setfont.com` rewrites it. `compact.com`
+moves each live file's data down over freed space and re-points the file's directory entry
+([compact.inc:796-830](../../src/tasks/cmd/compact.inc#L796), the `cmpP2Move` block), but
+nothing there touches `FONT_REC_*`. `gordon.fnt` sits at FS offset 134,158 with many files
+before it, so deleting any of them and compacting should move the font's data while the
+record still points at the old offset.
+
+**Expected symptom.** After `compact`, text is drawn from whatever now sits at the old
+offset, i.e. garbage glyphs, until a reboot or a `setfont`. `compact` prints its status line
+every 8 entries through the same font, so the damage may appear while it runs.
+
+**What it solves.** Correct text after the documented way of reclaiming FS space.
+
+**How to confirm.** Boot, `dir` to pick a file stored before `gordon.fnt` (`reufs.py ls`
+shows offsets; any `.mus` or `.tsk` works), `del` it, `compact`, then type anything. In VICE
+the monitor can also show `$19DB-$19DD` before and after next to the font entry's new offset.
+
+**How to implement** (task code only: `compact` adds no kernel bytes, by its own rule in its
+header).
+1. In `cmpP2Move`, inside the existing SEI window that re-points the entry (after `jsr
+   cmpMove`, before `cli`), compare the 3-byte `CMP_MSRC` (the old offset; use the file's
+   `:ldC`/`:cpC` instance macros) with `FONT_REC_LO/MID/HI`.
+2. If all three match, store `CMP_DEST`'s three bytes into `FONT_REC_LO/MID/HI` while still
+   SEI'd, so no glyph fetch sees two of three bytes updated.
+3. The window is already SEI'd and nothing else can print during the move (Pass 0 refuses to
+   run while any task other than `compact` and its shell is alive or sleeping), so no
+   further locking is needed.
+4. Decide what happens if the current font's own entry is a **tombstone** (its file was
+   deleted while in use): its data will be overwritten. Simplest: in Pass 1, refuse with a
+   message if `FONT_REC_*` points inside a tombstone's data.
+
+**Also check.** Sprite sheets store resolved FS offsets too (`spriteSheetLo/Mid/Hi`,
+[sprite.inc](../../src/kernel/sprite.inc), per task in REU blocks). A task with a sheet is
+alive, so Pass 0 refuses to run; a swapped task is cold-restarted on restore and resolves
+its sheets again. Confirm both in VICE rather than assume.
+
+**Verify.** The repro above shows correct text after the fix. Add a bugs.md entry with the
+repro.
+
+**Done when** text is correct after `del` + `compact` with the font moved, and bugs.md
+records it.
+
+### B2. A newly loaded task can be woken before the loader has finished with it
+
+**Status: unconfirmed.** Found by reading the code; reproduce it before fixing it.
+
+**Problem.** While the loader registers a new task it parks it in `TA_SLEEPING` as a
+"hold", so the scheduler will not run it and eviction will not pick it
+([dynload.inc:775](../../src/kernel/dynload.inc#L775) in `rnSpawnOk`,
+[dynload.inc:873](../../src/kernel/dynload.inc#L873) in `rlSpawnOk`). It sets `TA_ALIVE` at
+`dlRegNoEager` ([dynload.inc:1820](../../src/kernel/dynload.inc#L1820)) once registration
+and the eager library loads are done. But:
+
+- the IRQ's sleep loop ([irq.inc:42-57](../../src/kernel/irq.inc#L42)) decrements
+  `taskSleepTicks` for **every** `TA_SLEEPING` slot and sets it `TA_ALIVE` when the count
+  reaches 0;
+- `taskSleepTicks` is written only by `sysSleep`
+  ([syscall.inc:806](../../src/kernel/syscall.inc#L806)); spawn never resets it, so a slot
+  whose previous task was killed mid-sleep keeps its leftover count;
+- interrupts are not off for the whole hold: `reuFindFile` and `reuDmaRange` return with
+  interrupts enabled (see the comments at dynload.inc ~526/533), and the eager library
+  load (`dlLibEagerLoad`) goes through them.
+
+So with a small leftover count (1 is the worst case) and a tick during the eager load, the
+task becomes `TA_ALIVE` and can run before its registration finishes and before its
+libraries are resident. With a leftover of 0 the counter wraps to `$FF`, which gives 255
+ticks (~4.3 s) of margin; that is why this would be rare.
+
+**What it solves.** A rare, timing-dependent crash or wrong behaviour of a task whose first
+instructions run before its library entries are patched (they would hit `libTrap` and get
+`C=1`) or before its residency record exists.
+
+**How to confirm.** In VICE: start a task that sleeps for long periods, `kill` it mid-sleep,
+then `run` a task with an eager library (e.g. `gfxdemo`) so it lands in the same slot. Set
+a breakpoint on the `sta taskState,x` in `irqSleepLp` (the wake) and check whether it fires
+while `dlNewTask` (`$5093`) equals that slot.
+
+**How to implement.**
+1. In `scSetAlive` ([syscall.inc:331](../../src/kernel/syscall.inc#L331)), A is 0 at the
+   top for the `screenAlloc`/`screenOwner`/`taskShadowFlag` clears. Add
+   `sta taskSleepTicks,x` there. That is 3 bytes in core part 2, which has 10 B of
+   headroom (`kernelCoreEnd <= $13D4`); `verify-map.ps1`'s `core headroom` check will then
+   expect 7.
+   If V1 (the vertical-blank callback) is planned too, it also needs a slot-reuse clear
+   here: put one `jsr slotReset` in `scSetAlive` instead and do both clears in that routine
+   in the core part 1 run (see V1, step 3).
+2. Alternative if core part 2 is needed for something else: zero it in the loader right
+   where the `TA_SLEEPING` hold is set (both sites), which is in the loader band (9 B of
+   headroom).
+3. Stronger (optional): stop the IRQ loop from counting a hold at all, e.g. a distinct
+   `TA_HELD` state that `findNextAlive` skips and the sleep loop ignores. More bytes and more
+   places to update (`ps` shows states, `compact` counts `TA_SLEEPING` as a blocker); only
+   worth it if 255 ticks of margin is not enough.
+
+**Verify.** The repro no longer wakes the held slot early. Add a bugs.md entry.
+
+**Done when** a spawned slot always starts with `taskSleepTicks = 0`, and bugs.md records it.
+
+---
+
+## Speed
+
+### 4. Don't save and restore a task that is switching to itself
+
+**Problem.** `switchTask` ([scheduler.inc:14](../../src/kernel/scheduler.inc#L14)) runs on
+every timer tick (59.2 Hz) from `irqHandler`, and from `sysYield` and `sysSleep`. It saves
+the whole context first, then decides what to run:
+
+1. save SP, `kPtr`/`srcPtr`, `kArg` (8-byte DMA), clear `gfxOp`, save `dataPtr`, ZP window
+   (DMA, if declared), stack (DMA), `readStr` state (6 copies), cursor (copies or 2 DMAs);
+2. `jmp kbScreenGate` → `svNoReq` (line 103): `dec taskSliceLeft,x`; if slices remain,
+   `svSameTask` → `restoreStack` (DMA the stack back in);
+3. otherwise reload the slice, `jsr findNextAlive`, then the full restore at `svRestore`.
+
+When `findNextAlive` returns the same task, the full save **and** full restore run for
+nothing. That is the normal state whenever one task is the only runnable one, e.g. `basic`
+after it pushed the shell out of the pool (the shell becomes `TA_SWAPPED`, which
+`findNextAlive` skips), or any single app while the shell is swapped.
+
+**Measured** (see [Measurements](#measurements)): a task switching to itself costs **1,055
+cycles per tick, 6.3% of a PAL C64**; with a 64-byte ZP window 1,379. The priority-2
+"slice left" case costs 612.
+
+**What it solves.** About **900 cycles per tick (~5.5% CPU)** back for the running task
+whenever it is alone, plus the priority-2+ case. It also stops `gfxOp` being cleared on ticks
+where no other task ran (the comment at scheduler.inc:31-41 describes the half-XOR artefact
+this clearing causes when a band is cut mid-draw).
+
+**How to implement.** Add a fast path at the very top of `switchTask`. Everything the save
+half writes is only read back when this task is restored, so if no other task runs, nothing
+needs saving, and `switchTask` can simply `rts`: its caller is `irqHandler`'s `jsr
+switchTask` (returns to `irqResume` → `irqRet`), `sysYield`'s `jsr switchTask` (followed by
+`jmp irqRet`) or `sysSleep`'s (whose code after the `jsr` is the documented resume point).
+All three are exactly where `restoreStack`'s `rts` lands today.
+
+```asm
+switchTask:
+    lda kbScreenReq             // $FF = no screen switch pending
+    bpl stFull                  //   pending -> the full path applies it
+    ldx curTask
+    cpx kbFocus                 // blink reads the matrix-tail cursor when the
+    bne stFull                  //   running task is NOT the focus owner (keyboard.inc:169-212)
+    cpx sprLiveOwner            // sprite hand-over pending? (sprInstall would act)
+    bne stFull
+    dec taskSliceLeft,x
+    bne stStay                  // slices left (priority > 1): keep running
+    lda taskPriority,x
+    sta taskSliceLeft,x         // reload, as svNoReq does
+    stx stPrev
+    jsr findNextAlive           // curTask = next runnable (may be this one again)
+    lda curTask
+    cmp stPrev
+    beq stStay                  // nobody else: keep running
+    sta stNext                  // someone else: do the full save for the OLD task
+    lda stPrev
+    sta curTask
+    jmp stFullDecided
+stStay:
+    rts                         // nothing saved, nothing to restore
+stFull:
+    lda #$ff
+    sta stNext                  // "not decided yet"
+stFullDecided:
+    // ... the existing save half, unchanged ...
+```
+
+and at `svNoReq` (scheduler.inc:103), before the existing slice logic:
+
+```asm
+svNoReq:
+    lda stNext
+    bmi svDecide                // $FF: decide as today
+    sta curTask                 // the fast path already chose the next task
+    lda #$ff
+    sta stNext
+    jmp svRestore
+svDecide:
+    // existing: ldx curTask / dec taskSliceLeft,x / ...
+```
+
+Notes on the sketch:
+- `stPrev`/`stNext` are two kernel bytes. The fast path runs with interrupts off (IRQ
+  context, or SEI'd syscall paths), so plain globals are safe. Put them in a free pocket.
+- The `curTask == kbFocus` condition matters: when the running task's surface is displayed
+  but it is not the focus owner (screen sharing), the cursor blink reads the cursor
+  position from the matrix tail (keyboard.inc:175-212), and only the save half refreshes
+  that tail. Such tasks take the full path, which stays correct.
+- `sprLiveOwner == kbFocus` (checked above via `curTask`) means `sprInstall` would do
+  nothing. `sprInstall` cannot be called on the fast path because it clobbers `kPtr`/`kArg`
+  before anything is saved.
+- `sysYield` and `sysSleep` set `taskSliceLeft = 1` so the decrement reaches 0. A sleeping
+  caller is no longer `TA_ALIVE`, so `findNextAlive` will not return it: the fast path
+  falls through to the full save, as it must.
+- `findNextAlive` itself is unchanged. It walks every slot up to `totalTasks` (measured 97
+  cycles with 2 slots, **421 with one task alive among 11**), so the saving shrinks when many
+  dead slots sit below the live one. Tightening `totalTasks` on exit is a separate, optional
+  improvement.
+
+**Space.** ~45–55 B of code plus 2 bytes of data. `switchTask` is in core part 1, which has
+the 215 B free run `$0E0C-$0EE2` after it, so it fits without relocating anything.
+
+**Traps.**
+- Readers of the per-task arrays the save half writes (`taskDataPtrLo/Hi` is read by
+  `dynload.inc`, `malloc.inc`, `libstubs.inc`, `syscall.inc`, `warm-boot-reset.inc`;
+  `taskKPtr*`/`taskSrcPtr*` only by the scheduler). Check each one assumes "the value at
+  the last real switch", not "refreshed every tick". The ones checked so far read it for
+  *other* tasks or at spawn/exit, which is fine.
+- `gfxOp` is no longer cleared while the task stays. That is the intended improvement, but
+  confirm `gfx.lib`'s XOR band preview in `grpaint` still erases cleanly.
+
+**Verify.**
+- Measure `switchTask` for: one task alone (expect ~120–150 cycles instead of 1,055), two
+  tasks at priority 1 (unchanged ±10), priority-2 task with a slice left (expect ~30).
+- In VICE: `run basic` and a `FOR` loop timing test before/after; `musedit` playback (no
+  audible change); F-key switching between two tasks (screen switch still applies on the
+  next tick); `grpaint` XOR previews; `sprdemo` + another sprite task, switching displays;
+  `ps`/`kill`/`pause` with several tasks; a task that `sleep`s and one that yields in a loop
+  (`semWait`).
+
+**Done when** the solo-task tick is under ~200 cycles, all of the above behave as before,
+and the gates pass.
+
+### 5. Check for any key before scanning the keyboard
+
+**Problem.** `kbPoll` ([keyboard.inc:6](../../src/kernel/keyboard.inc#L6)) runs on every tick.
+It probes both shift keys (lines 15-22) and then `scanKeyboardHw`
+([keyboard.inc:363](../../src/kernel/keyboard.inc#L363)) drives each of the 8 columns and
+reads the rows. **Measured:** `kbPoll` costs **434 cycles** with nothing pressed, of which
+the scan is 321 and the shift probes ~42.
+
+**What it solves.** About **340 cycles per tick (~2% CPU)** whenever no key is down, which is
+nearly always.
+
+**How to implement.** Driving all 8 columns low at once and reading `$DC01` answers "is any
+key down?" in one read: `$FF` means nothing is pressed.
+
+1. Put the check in a free pocket (it cannot live inline, see Space):
+   ```asm
+   kbAnyKey:                   // Z=1 (A=$FF) iff no key is down
+       lda #$00
+       sta $dc00               // all columns low
+       lda $dc01
+       lda $dc01               // the second read, as scanKeyboardHw does (settle)
+       cmp #$ff
+       rts
+   ```
+2. In `kbPoll`, right after `lda #0; sta keybShift` (line 15), insert:
+   ```asm
+       jsr kbAnyKey
+       beq kbNotMod            // A = $FF: the "no key" path (release, repeat reset)
+   ```
+   `kbNotMod` ($E536) is within branch range. With A = `$FF` it compares against
+   `keybLast` and handles a release exactly as today's scan result `$FF` does.
+3. Leave everything else as is: with a key down, the existing shift probes and scan run
+   and rewrite `$DC00` themselves.
+
+**Space.** `kbPoll` is in the pinned `$E11A` band. The insert is 5 B; the band has a 7-byte
+`$EA` sled at [keyboard.inc:74](../../src/kernel/keyboard.inc#L74) (`.fill 7, $ea`, kept
+exactly for this) — shrink it to `.fill 2, $ea` so nothing after it moves. `kbAnyKey`
+(12 B) goes in any free pocket; the core part 1 run is fine.
+
+**Traps.**
+- A joystick in **port 1** shares `$DC01`; pushing it makes the check fall through to the
+  full scan, which is today's behaviour. Port 2 is on `$DC00` and does not matter here.
+- `$DC00` is now left at `$00` instead of the last column mask when nothing is pressed.
+  `mouse.lib` ([mouse.asm:160-188](../../src/libs/mouse.asm#L160)) and `mtest` save, set and
+  restore `$DC00`/`$DC02` themselves, and the SID's POT select only needs a *change*, which
+  `mouse.lib` makes itself. Test anyway.
+
+**Verify.** Measure `kbPoll` with no key (expect ~95). In VICE: typing, key repeat (hold a
+key), shifted characters, F-keys and shifted F-keys, RUN/STOP in BASIC, `mtest` with the
+1351, `grpaint` with the mouse, a joystick game if one is configured.
+
+**Done when** `kbPoll` is under ~100 cycles with no key down and all input behaves as before.
+
+### 3. Fetch glyphs straight from the font into the screen
+
+**Problem.** Printing one character on the displayed screen goes `printChar`
+([screen-io.inc:108](../../src/kernel/screen-io.inc#L108)) → `blitChar`
+([text-blit.inc:18](../../src/kernel/text-blit.inc#L18)) → `fontGlyph`
+([font-help.inc:42](../../src/kernel/font-help.inc#L42)), which:
+
+- saves four `kArg` bytes to `FONT_C2/C3/C6/C7`, computes `char × 8`, adds it to the 24-bit
+  `fontRec` offset into `reuFsPtr` (`FSAdd16`);
+- calls `reuDmaRange` ([reu-fs.inc:220](../../src/kernel/reu-fs.inc#L220)), the general file
+  reader: `php`/`sei`, pushes, FS-offset → REU address conversion, the bank-splitting loop's
+  tests, `rdrDma` → `kReuToC64` → `reuSetup` → `reuWait`, to DMA 8 bytes into
+  `FONT_GLYPHS` (`$19E2`);
+- restores the four bytes and points `srcPtr` at `FONT_GLYPHS`;
+
+then `blitFbCommon` computes the cell address and copies the 8 bytes with the CPU.
+
+**Measured:** `printChar` **1,218 cycles**; `blitChar` 739 of it (`fontGlyph` 524, address +
+copy 208).
+
+**What it solves.** A prototype that computes the REU address itself and DMAs the 8 bytes
+straight into the screen cell costs **168–173 cycles** (without / with the bank-boundary
+guard; `tools/measure-cycles.py` runs the former) and writes byte-for-byte the same glyph
+(checked against `reu/REU.bin`). That is **566 cycles saved per character, 46% of
+`printChar`**: everything that prints (`dir`, `type`, `edit`, BASIC `LIST`, the shell) gets
+that much faster per character.
+
+**How to implement.**
+1. Write one routine that DMAs glyph A to a C64 address and **replaces `fontGlyph`**
+   (`blitCharSlot` still needs a glyph in `FONT_GLYPHS`, so keep one routine with a
+   destination parameter, not two). Sketch (KickAssembler):
+   ```asm
+   // fontDmaTo -- glyph A (screen code) from the REU font to C64 (X = lo, Y = hi)
+   //  The REU address is computed from FONT_REC_* on every call: setfont.com writes
+   //  the record directly, so a cached address would go stale.
+   //  Clobbers A, X, Y. Leaves kArg untouched (callers rely on kArg+2/+3/+6/+7).
+   fontDmaTo:
+       php
+       sei                         // the REU registers are shared with the scheduler
+       stx $df02
+       sty $df03
+       pha
+       lsr; lsr; lsr; lsr; lsr     // char >> 5 = (char*8) hi
+       sta fontChar                // existing scratch byte ($19EA)
+       pla
+       asl; asl; asl               // (char*8) lo
+       clc
+       adc FONT_REC_LO
+       sta $df04                   // REU lo = O.lo
+       lda fontChar
+       adc FONT_REC_MID
+       tax                         // O.mid (carry kept for O.hi)
+       lda FONT_REC_HI
+       adc #0
+       tay                         // O.hi
+       txa
+       clc
+       adc #$D0                    // data area starts at $05:D000 (FSToReuAddr)
+       sta $df05
+       tya
+       adc #5
+       sta $df06
+       lda #8;  sta $df07
+       lda #0;  sta $df08; sta $df0a
+       lda #$91; sta $df01         // REU -> C64, execute now
+       plp
+       rts
+   ```
+   - `blitChar` keeps its contract (in: A char, X col, Y row; out: X preserved,
+     `kArg+2/+3` = col/row, because `scroll-region.inc:334` reads them afterwards). It
+     stores col/row to `kArg+2/+3` as today, computes the cell address
+     (`gfxRowLutLo/Hi[row] + col*8`, as `blitFbCommon` does) into X/Y, calls `fontDmaTo`,
+     reloads X = col.
+   - `fontGlyph` becomes: `ldx #<FONT_GLYPHS; ldy #>FONT_GLYPHS; jsr fontDmaTo`, then
+     `srcPtr = FONT_GLYPHS`, preserving whatever registers its callers expect
+     (`blitCharSlot` at text-blit.inc:85 relies on X = curTask surviving).
+   - `blitGlyphFb` (custom glyphs from C64 RAM) keeps using the CPU copy in `blitFbCommon`.
+2. **Bank boundary.** The existing reader splits transfers at 64 KB banks on purpose. The
+   font is 2 KB, so a glyph crosses a bank only if the font file straddles one, which a
+   `compact` or a `setfont` to another file could cause. Handle it: if `$df05 = $FF` and
+   `$df04 > $F8`, do two transfers (`$10000 - addr` bytes, then the rest at bank+1,
+   address 0). Do not rely on the REU carrying into the bank register unless VICE **and**
+   the C64 Ultimate are both shown to do it.
+3. Reverse video and hidden surfaces keep the scratch path (`blitCharSlot` must bounce
+   through C64 RAM because the REU cannot copy REU to REU).
+
+**Space.** `font-help.inc` (`$5340`) runs straight into `pool-top.inc`, which ends exactly
+at the pinned `$5457` (`cursor-helpers.inc`): **no slack**. `fontGlyph` is 134 B today; the
+unoptimised prototype is 104 B (115 B with the bank guard) and `fontDmaTo` plus the thin `fontGlyph` wrapper should
+come in under 134 B. If not, move part of it to the core part 1 run and `jmp`.
+`blitFbCommon`'s chain has 95 B of growth room (`chain tail` check in `verify-map.ps1`).
+
+**Traps.**
+- **Fix B1 first**, or test on a freshly built image: with a stale `fontRec`, both the old
+  and new paths draw garbage, which hides regressions.
+- `blitChar` is called with interrupts on from `keyboard.inc:669` (the erase in
+  `kReadString`), so the `php`/`sei` inside `fontDmaTo` is required.
+- `printGlyphAt` joins `printChar`'s tail (`paNibble`, gfx.inc:404) after its own glyph is
+  written; check it still lines up if `blitChar`'s register use changes.
+
+**Verify.** Measure `printChar` (expect ~650) and `blitChar` (expect ~180). In VICE:
+`dir`, `type` on a long file, `edit` (scrolling, insert, reverse-video status bar), BASIC
+`LIST`, `setfont c64uppr` then `setfont gordon`, cursor blink over text, text on a
+background screen (F-key away while `type` runs, then back).
+
+**Done when** text output is visibly identical, `printChar` measures ≤ ~700 cycles, and
+the font helpers still fit before `$5457`.
+
+### 6. Drop the status poll after the scheduler's fixed-size REU transfers
+
+**Problem.** `kArgDma`, `zpDma`, `curRowDma`, `curOnDma`
+([scheduler.inc:247-325](../../src/kernel/scheduler.inc#L247)) each end in `jmp reuWait`,
+which reads `$DF00` until end-of-block is set. An immediate REU transfer (execute bit set,
+`$FF00` trigger off) halts the CPU until it finishes, so the first read always succeeds:
+**measured 21 cycles** of `reuWait` per transfer for nothing.
+
+**What it solves.** ~18 cycles per transfer; the measured switches do 3–8 of them, so 36–144
+cycles per switch. Small; do it after 4 and 5.
+
+**How to implement.** Replace each `jmp reuWait` with `rts`. Keep `reuWait` everywhere the
+status byte is actually used (verify/compare, fault checks). `stackDma` polls inline for its
+own reasons (it is standing on the stack it restores); leave it alone.
+
+**Traps.** This relies on REU hardware behaviour, not on anything this repo documents (its
+[REU guide](../c64_1750_REU_programming_guide.md) only shows polling). The status flags stay
+set until the next read, which is harmless for the following transfers. Test on VICE **and**
+on the C64 Ultimate (`reu/REU-C64U.bin`), including a long session with many switches.
+
+**Done when** both machines run a multi-task session (F-key switching, `musedit` playback,
+`basic`) without corruption.
+
+### 7. Skip the sleep loop when nothing is asleep
+
+**Not recommended.** `irqSleepLp` ([irq.inc:42](../../src/kernel/irq.inc#L42)) costs **20
+cycles per slot** up to `totalTasks` every tick (measured: 531 / 591 / 711 cycles for the
+IRQ prologue at `totalTasks` 2 / 5 / 11). A sleeper count would have to follow **every**
+write of `TA_SLEEPING`, including the loader's hold (B2) and kill/exit of a sleeping task; a
+missed path leaves a task asleep forever. Revisit only if a profile shows many dead slots
+below `totalTasks` in normal use, and then prefer shrinking `totalTasks` on exit (which also
+helps `findNextAlive`, item 4) over a counter.
+
+---
+
+## Libraries
+
+**How they work today** ([dynamic-libraries.md](../dynamic-libraries.md)). Every library call
+has a fixed 3-byte **jump entry** that tasks `jsr` to (mostly in the `$E000` table in
+[kernel.asm](../../src/kernel/kernel.asm); `sid`/`ipc` in the `$FF7E` block at the end of
+[main.asm](../../src/main.asm); `sprite` at `$CDDE`) and one **call index**. The index owns
+one byte in each of four `LIB_CALLS`-wide tables in `main.asm`: `libJumpLo/Hi` (where the
+entry is) and `libInitLo/Hi` (what to write back into it when the library is freed). A
+library's indices are a contiguous block starting at `sum(libEntryCount[0..id-1])`.
+
+- `libLoad` ([lib.inc](../../src/kernel/lib.inc), `$FA79`) patches each of the library's
+  entries to `jmp <routine>` (it writes the `$4C` opcode too, lib.inc:125).
+- `libFree` (lib.inc ~193-210) writes `$4C` + `libInitLo/Hi[index]` back.
+- An **eager** library's entries start as `jmp libTrap` (`sec; rts`) and are patched at spawn.
+- A **lazy** library's entries start as `jmp libStub<Name>`, a 16-byte cold stub in
+  [libstubs.inc](../../src/kernel/libstubs.inc) (19 B in the `$FF7E` block):
+  `jsr libColdSave / lda #id / jsr libLoad / jsr libColdRestore / bcs fail / jmp entry`.
+
+The four tables run `$18CF-$1976`, flush against the pinned `gfxRowLutLo` at `$1977`, so
+**all 42 call indices are spent**, and a 43rd would move pinned addresses.
+
+### L1. Replace the 23 cold stubs with one generic stub
+
+**Problem.** Every lazy call costs the kernel 23 bytes (4 B of tables, a 3-byte entry, a
+16-byte stub), the call-index tables are full, and there is no room to add a library call
+without moving pinned addresses. This is what blocks new libraries today. The 23 stubs
+(`time` 3, `filesys` 9, `string` 7 in `libstubs.inc`; `sid` 2, `ipc` 2 in the `$FF7E` block)
+are identical except for the library id and the entry they jump back to.
+
+**What it solves.**
+
+| Resource | Today | After L1 |
+|---|---|---|
+| Call indices (`LIB_CALLS`) | 42 of 42 used; a 43rd moves pinned addresses | **84** in the same `$18CF-$1976` span, so **42 free** |
+| Library ids (`MAX_LIBS`, 16-bit task `libMask`) | 9 of 16 used | unchanged |
+| Fixed jump-entry addresses | `$E000` table full (1 byte left) | ~395 B of freed stub space can hold new 3-byte entries |
+| Kernel bytes per new call | lazy 23 B; eager 7 B (and no table room either way) | **5 B** (2 B table + 3 B entry), lazy or eager |
+
+Plus about **390 B of kernel freed** overall (removed ~479 B: 319 B of stubs and fail
+trampolines in `libstubs.inc`, 76 B in the `$FF7E` block, 84 B of `libInitLo/Hi`; added
+~85 B). Warm calls are unchanged (still a patched 3-cycle `jmp`); the first call of a lazy
+library costs a few hundred more cycles for a table scan, next to a library load from the REU.
+
+**How to implement.**
+
+1. **One stub for all lazy entries.** Assemble every lazy entry as `jsr libLazy` instead of
+   `jmp libStubX` (same 3 bytes). When a task calls the entry, the stack holds the task's
+   return address (if it used `jsr`) and, on top, the entry's address + 2. `libLazy` uses
+   that to find which call it is:
+   ```asm
+   libLazy:                    // entered by `jsr libLazy` from lazy entry E
+       php                     // stack: P, (E+2).lo, (E+2).hi
+       sei
+       jsr libColdSave         // A/X/Y + kArg[0..7] + kPtr + dataPtr + srcPtr
+       tsx                     // $0101,x = P, $0102,x = lo, $0103,x = hi
+       sec                     // turn E+2 into E, in place
+       lda $0102,x
+       sbc #2
+       sta $0102,x
+       bcs !+
+       dec $0103,x
+   !:  ldy #LIB_CALLS-1        // find the call index whose entry is E
+   lzScan:
+       lda libJumpLo,y
+       cmp $0102,x
+       bne lzNext
+       lda libJumpHi,y
+       cmp $0103,x
+       beq lzFound
+   lzNext:
+       dey
+       bpl lzScan
+       jmp libLoadFail         // not a lazy entry: a build error, report it
+   lzFound:
+       tya                     // A = call index -> library id
+       ldy #0
+   lzId:
+       cmp libEntryCount,y
+       bcc lzGotId             // index < this library's count: found
+       sbc libEntryCount,y     // C = 1 here
+       iny
+       bne lzId
+   lzGotId:
+       tya
+       jsr libLoad             // C=0 loaded (entry E now `jmp <routine>`), C=1 failed
+       bcs lzFail              //   (libLoad stores dlLibId for libLoadFail)
+       tsx                     // E -> E-1 in place, so `rts` lands on E
+       lda $0102,x
+       bne !+
+       dec $0103,x
+   !:  dec $0102,x
+       jsr libColdRestore      // A/X/Y and the pointers, as the caller left them
+       plp                     // the caller's flags (I and C) back
+       rts                     // -> E, now `jmp <routine>`; the task's own return
+                               //    address is still on the stack below
+   lzFail:
+       jmp libLoadFail
+   ```
+   - The entry address stays on the stack, so there are no shared globals beyond
+     `libSaveBuf`, which the current stubs already share.
+   - Restoring the caller's full P is more faithful than today: the current stubs enter
+     the routine with `C=0`, forced by `libLoad`.
+   - A tail call (`jmp kReuOpen`) works the same way: only the entry's `jsr` pushes.
+2. **`libFree`** (lib.inc ~193-210): before the loop, read `libEager[dlLibId]`. In the loop,
+   write `$4C` + `<libTrap`/`>libTrap` for an eager library, or `$20` + `<libLazy`/`>libLazy`
+   for a lazy one, instead of `$4C` + `libInitLo/Hi,x`. These are the tables' only readers
+   (`grep libInit`).
+3. **Delete** `libInitLo/Hi` and their asserts (main.asm:322-356, 899-900), all
+   `libStub*` routines and `libFailTramp*` in `libstubs.inc` (keep `libColdSave`,
+   `libColdRestore`, `libSaveBuf`, `libLoadFail`, `libFailExit`, `msgLibLoadFail`), and the
+   four stubs in the `$FF7E` block (main.asm ~1022-1061). Change the lazy entries in
+   `kernel.asm` (lines 77-123, 176-187) and `main.asm` (1017-1020) to `jsr libLazy`.
+   **Keep every entry at its current address** (tasks call them; several are asserted).
+4. **Reserve the room for growth.** Lay out `libJumpLo` (`LIB_CALLS` bytes), `libJumpHi`
+   (`LIB_CALLS`), then `.fill 168 - 2*LIB_CALLS, 0`, and assert that `gfxRowLutLo` is still
+   `$1977`. Raising `LIB_CALLS` is then a one-constant change up to 84.
+5. **Free space.** The stub block at `$1A1B` keeps its start; whatever it no longer needs
+   becomes a free run before `sysExit` (`$1C6E`). The `$FF7E` block keeps its four entries
+   and the two name strings; the freed bytes go to the run before `$FFF6`. Update
+   `verify-map.ps1` (`lib entries FF7E`, `stub tail 1C6A`, totals) and memory-map.md.
+6. **Tools and docs.** `tools/gen-call-inventory.ps1` and `tools/verify-map.ps1` refer to
+   `libStub`/`libInit`; update them. Rewrite dynamic-libraries.md §2/§4/§7 (the "adding a
+   library" recipe becomes: entry + `libJumpLo/Hi` row + `libEntryCount`; no stub) and
+   limitations.md §5.
+
+**Traps.**
+- `libColdSave` stores A first: `php` before it does not change A, so the order above is
+  fine, but do not move `tsx` before `jsr libColdSave` (its own `jsr` moves SP).
+- The scan assumes every entry address appears once in `libJumpLo/Hi`. It does today;
+  keep it true when adding calls.
+- `libLoadFail` prints with `kPrintString`, which ends with `cli`; that is today's
+  behaviour too.
+- This does **not** change the ownership rules: a library reloaded after `kLibHold`, or
+  through an undeclared call (L6), still ends up with no owner.
+
+**Verify.** Build green with the new asserts. In VICE: first use of each lazy library from a
+cold boot (`time`, `dir`, `del`, `ps`, `sidplay`, `ipctest` — it must print `ipc PASS`), then
+the same again after `kLibHold` released it (`sidplay` releases `filesys`). Force a failed
+lazy load (rename `string.lib` with `reufs.py` and run `ps`): the task must print `could not
+load string.lib` and end, and the shell must survive. Measure free bytes with
+`verify-map.ps1`.
+
+**Done when** no per-call stubs remain, `LIB_CALLS` can be raised to 84 by changing one
+constant, all lazy libraries load on first use, and the gates pass.
+
+### L3. Split `filesys.lib` into a read half and a write half
+
+**Problem.** The shell declares `filesys.lib` and calls `kReuDirEntry` while running
+`boot.bat` (the `runbatch` scan, shell.inc ~1470), so the library loads at boot and stays
+resident for the whole session, owned by the shell. The repo's own
+[pool screenshot](../img/pool.png) shows `filesys (ref 1)`: 10 of the 31 pages in use at an
+idle prompt. The shell only ever **reads** (`DirEntry`, `Open`, `ReadAt`).
+
+**What it solves.** The read calls are self-contained: they use only resident kernel
+routines (`kReuFindFile`, `kReuDmaRange`, `kReuDirPageDma`) and their own local labels, and
+no write routine calls them. Exact sizes from the task build's symbols:
+
+| Call | Bytes | Half | Used by |
+|---|---:|---|---|
+| `Open` (`fsxOpen`) | 48 | read | shell, copy, fstest, basic, edit, grpaint, musedit, granim, grview |
+| `ReadAt` (`fsxReadAt`) | 166 | read | same as `Open` |
+| `DirEntry` (`fsxDirEntry`) | 224 | read | shell, banner, del, dir, type, basic, musedit |
+| `Save` | 787 | write | gortris, grknoid |
+| `Create` | 617 | write | copy, basic, edit, grpaint, musedit |
+| `WriteAt` | 142 | write | copy, fstest, basic, edit, grpaint, musedit |
+| `Delete` | 158 | write | del, basic, edit, gortris, grknoid, grpaint, musedit |
+| `Rename` | 190 | write | rename, edit, musedit |
+| `Format` | 88 | write | format |
+
+The read half is 438 B of code plus a 6-byte entry table: **2 pages**. The write half is
+about 2,000 B: 8 pages. A prototype build confirmed it: `fsread.lib` 444 B (2 pages, 68 B
+spare), `filesys.lib` 1,994 B (8 pages, 54 B spare); see
+[Pool budget](#pool-budget-basic-and-musedit-keep-fitting). An idle shell then holds 2 pages instead of 10, so **8 pages
+return to the pool** for the whole session. Read-only tasks (`type`, `dir`, `banner`,
+`grview`, `granim`) also load 2 pages instead of 10. Tasks that need both halves load the
+same 10 pages as today.
+
+**How to implement.**
+1. **New library** `src/libs/fsread.asm` (id 9, `LIB_FSREAD`, lazy), following
+   dynamic-libraries.md §7: header copied from `filesys.asm`, entry table
+   `.word fsxOpen, fsxReadAt, fsxDirEntry`, then move those three routines (and their local
+   labels and strings, e.g. `fsxdeFreeStr`) out of `filesys.asm` unchanged. Label names
+   stay unique because KickAssembler shares one namespace across the task build.
+2. **`filesys.asm`**: entry table becomes `fsxFormat, fsxSave, fsxDelete, fsxRename,
+   fsxCreate, fsxWriteAt` (6).
+3. **Call indices** (no new indices needed): in `main.asm` reorder the `libJumpLo/Hi` (and,
+   if L1 is not done yet, `libInitLo/Hi`) rows so `filesys`'s block holds its 6 calls and
+   the 3 read calls move to the end, after `kMouseCall`: indices 39-41. `libEntryCount`
+   becomes `3, 6, 13, 1, 7, 2, 2, 4, 1, 3`. Jump-entry **addresses do not change**, so no
+   task's code changes, only libMasks.
+4. **Descriptors**: `LIB_FSREAD = 9` and `LIB_COUNT = 10` in
+   [task-header.inc](../../src/kernel/task-header.inc); `libNameLo/Hi`, `libEager` (0) in
+   `main.asm`; the name string `"fsread.lib"` in a free pocket (11 B).
+5. **Build**: add the library to `tools/tasks.json` (kind `lib`, out `fsreadlib.bin`,
+   fsName `fsread.lib`), then run `tools/gen-task-asm.ps1` to regenerate
+   `assemble-tasks.asm`/`gen-fixups.asm`; `build-reu.ps1` seeds it from `tasks.json`.
+6. **libMasks**: read-only tasks declare `LIB_FSREAD` instead of `LIB_FILESYS`: shell
+   ([shell.asm:51](../../src/tasks/dynamic/shell.asm#L51)), type, dir, banner, grview,
+   granim. Tasks that write declare both: copy, fstest, basic, edit, grpaint, musedit, del
+   (uses `DirEntry` + `Delete`). Write-only tasks keep `LIB_FILESYS`: format, rename,
+   gortris, grknoid (`Save`, `Delete`). Let L6's build check confirm every mask.
+7. **Budget tool**: update `$LiveLazy` in
+   [check-pool-budget.ps1](../../tools/check-pool-budget.ps1) (the task → lazy-libraries
+   map), and drop `filesys.lib` from `godzi`/`sidplay` there while at it (they never call
+   it).
+8. **Size asserts**, so a half cannot silently gain a page and push `basic` over:
+   `.assert "fsread.lib fits 2 pages", (fsreadEnd - fsreadCode) <= 512 ? 1 : 0, 1` at the
+   end of `fsread.asm`, and the same with `2048` (8 pages) in `filesys.asm`.
+9. **Docs**: lib-filesys.md (which calls live where), dynamic-libraries.md §4 index map,
+   limitations.md §5.
+
+**Traps.**
+- A library cannot declare a library. Neither half calls the other, and that must stay
+  true; anything shared should be duplicated rather than called across.
+- The order of `libJumpLo/Hi` rows **is** the index assignment; the library's own entry
+  table must list its routines in the same order as its block.
+- `filesys.lib` is the documented example in several docs and the `kLibHold` text
+  (`sidplay` releases it). Re-read those passages.
+
+**Verify.** `pool` at an idle shell after boot: `fsread` 2 pages, no `filesys`. `dir`,
+`type`, `copy`, `del`, `rename`, `format` (on a scratch image), `edit` save/load, `grpaint`
+save/load, `musedit` save, BASIC `SAVE`/`LOAD`/working file, `gortris` high-score write.
+`check-pool-budget.ps1`: `basic` 108 and `musedit` 103, unchanged (they need both
+halves). From a freshly booted shell, `run basic` with a program that uses the working
+file, and `run musedit <tune>` with a save: both must start and `pool` must show the same
+totals as before.
+
+**Done when** the idle shell holds 2 pages of filesystem code and every file operation
+above works.
+
+### L4. Split `gfx.lib`'s shapes out
+
+**Not recommended.** `gxCircle` (1,014 B), `gxEllipse` (1,492 B) and `gxFloodFill` (478 B)
+are about 3 KB, ~12 of `gfx.lib`'s 26 pages. Only `basic` and `grpaint` call them, and both
+need them, so a split helps only `gfxdemo`, `spirog` and `fpdemo`, which are not short of
+pool. Making them **lazy for `basic`** (108 of 109 pages today) would save ~12 pages for
+programs that never draw a circle, but a lazy load that fails **ends the task**
+([limitations.md](../limitations.md) §5), so a BASIC program reaching `CIRCLE` on a full pool
+would die mid-run. Revisit only if that failure behaviour changes.
+
+### L5. Dispatchers for the existing libraries
+
+**Not recommended for existing libraries; the right pattern for new ones.** A dispatcher
+(`fp.lib`, `mouse.lib`: one entry, opcode in A) needs A free for the opcode:
+
+- **A is free:** 8 of 9 `filesys` calls (not `kReuDirEntry`: A/X = index) and all 3 `time`
+  calls. That is 9 indices at most.
+- **A is an input:** `gfx` (colour or fill byte), `string` (`kByteToHex`, `kHexDigit`,
+  `kNibbleToHex`), `sid` (mode), `ipc` (byte), `sprite` (sprite number or value).
+
+Converting `filesys` and `time` would free 9 indices, which L1 makes unnecessary. It would
+also change every caller (`lda #op` adds 2 B per call site, in pool memory) or need resident
+shims at the old addresses, and add ~30 cycles per call (`fp`'s push-and-`rts` trampoline).
+For a **new** library with many rarely used operations, a dispatcher still saves the one
+resource L1 does not create: fixed jump-entry addresses.
+
+---
+
+## Space
+
+> Correction to earlier drafts of this plan: the free run after kernel core part 1 is
+> **215 B** (`$0E0C-$0EE2`), not ~10 B (that figure is core part 2's headroom). Item 4 fits
+> without these items, so 1 and 2 are worth doing only for their own gains.
+
+### 1. Remove `taskStackReuLo/Hi`
+
+**Problem.** Two 24-byte tables in kernel data
+([main.asm:532-536](../../src/main.asm#L532), `$4020-$404F`) hold each task's REU stack
+address. With `REU_STACK_BASE = $0000` ([kernel.inc:21](../../src/kernel/kernel.inc#L21)) the
+init loop ([init.inc:155-168](../../src/kernel/init.inc#L155)) fills the low table with 0
+and the high table with the task number, so they store nothing that cannot be computed.
+They are read in `stackDma` ([scheduler.inc:209-215](../../src/kernel/scheduler.inc#L209))
+and in the init frame DMA ([init.inc:375-378](../../src/kernel/init.inc#L375)), nowhere else.
+
+**What it solves.** Nothing gets smaller: `taskState` is pinned at `$4050` (asserted, and
+published to tasks), so the 48 bytes become a **free data pocket at `$4020-$404F`** that item
+2 uses. The removed code (init loop 38 B, two address setups 8 B each) frees **54 B** in core
+part 1's run. `stackDma` gets ~10 cycles faster per transfer (~20 per switch).
+
+**How to implement.**
+1. `stackDma`: replace
+   ```asm
+       lda taskStackReuLo,x / clc / adc saveSP / sta $df04
+       lda taskStackReuHi,x / adc #$00 / sta $df05
+   ```
+   with
+   ```asm
+       lda saveSP / sta $df04          // REU lo = base lo (0) + saveSP
+       txa / sta $df05                 // REU hi = task (base hi 0, no carry possible)
+   ```
+   (X is `curTask`, loaded just above.)
+2. Init frame DMA: `lda #$F8 / sta $df04 / txa / sta $df05` (X = `initTaskX`, reloaded
+   just above).
+3. Delete `reuStackLp` and its setup (init.inc:155-168).
+4. `main.asm`: replace the two tables with `.fill 48, 0` (or with item 2's `savedSP`), and
+   add `.assert "REU_STACK_BASE is $0000", REU_STACK_BASE, 0`.
+5. `verify-map.ps1 -ExpectTotal <new> -ExpectPockets <new>`; update memory-map.md (the
+   `$4008-$404F` rows and the core part 1 rows).
+
+**Verify.** Build green; boot; switch tasks; `kill`/`run` several times.
+
+**Done when** the tables are gone, the gates pass with the new free totals, and the docs say so.
+
+### 2. Move the per-task `readStr` state out of C64 RAM
+
+**Problem.** `kReadString` keeps six bytes of state in kernel variables (`readStrBuf` (2),
+`readStrLen`, `readStrMax`, `readStrPos`, `readStrStartRow`,
+[kernel-vars.inc:40-49](../../src/kernel/kernel-vars.inc#L40), contiguous, in the pinned
+`$E11A` band). Because a task can be preempted mid-read, `switchTask` copies them to and from
+six 24-entry arrays (`taskReadStr*`, [main.asm:181-186](../../src/main.asm#L181), 144 B in
+the `$CA99` block): 12 `lda`/`sta abs,x` pairs each way (~54 cycles per direction, ~72 B of
+code). Only the scheduler uses those arrays.
+
+**What it solves.** ~100 cycles per switch, a **144 B free pocket** below `$CD0C`, and ~70 B
+of code out of core part 1. It also gives `readStr` state a clean start on spawn, which it
+does not get today.
+
+**How to implement** (preferred: one DMA for `kArg` and `readStr` together; needs item 1).
+1. **C64 layout of the `$4000` block** (all of it is kernel-internal except `kArg`/`kResult`
+   at `$4000` and the arrays from `$4050`, which stay put):
+   - `$4000-$4007` `kArg`/`kResult` (unchanged)
+   - `$4008-$400D` the six `readStr` bytes (moved here from `kernel-vars.inc`)
+   - `$4020-$4037` `savedSP` (moved from `$4008`, into item 1's hole)
+   - free: `$400E-$401F` and `$4038-$404F`
+2. In `kernel-vars.inc`, replace the six bytes with `.fill 6, 0` so the `$E11A` band does
+   not move; keep `readStrChar` where it is.
+3. **REU shadow**: 16 bytes per task at `REU_KARG_BASE + task × 16` = `$9700-$987F`
+   (REU bank 0; memory-map.md shows `$97C0-$9FFF` free, so this fits).
+4. **`kArgDma`** ([scheduler.inc:247](../../src/kernel/scheduler.inc#L247)): length 14
+   instead of 8, and the address with a carry, since `task × 16` crosses a page:
+   ```asm
+       txa; asl; asl; asl; asl        // A = (task*16) lo; C = (task*16) hi (task < 32)
+       sta $df04
+       lda #>REU_KARG_BASE
+       adc #0
+       sta $df05
+   ```
+   Change the assert "kArg shadow base is page-aligned" (main.asm:775) and the
+   `MAX_TASKS × 8 <= 256` assert to match.
+5. **`switchTask`**: delete the `readStr` save (lines 61-67) and restore (lines 127-134)
+   copies.
+6. **`clearKArgShadow`** ([slot-shadow.inc:103](../../src/kernel/slot-shadow.inc#L103), at
+   `$0EE3`): stride 16, length 14. It sits at the top of the 215 B run, so it may grow
+   downward; adjust its `.pc = $0F00 - 29` to the new size.
+7. **`main.asm`**: delete the six `taskReadStr*` arrays. The boot task and the descriptors
+   after them are not pinned until `libNameLo` at `$CD0C`, so they move down and the 144 B
+   gap opens just below `$CD0C`.
+8. Search for anything else that DMAs the `$4000` block with a hard-coded length of 8, or
+   that reads another task's kArg shadow (today only `kArgDma` and `clearKArgShadow` use
+   `REU_KARG_BASE`).
+
+**Fallback** (if the merge proves impractical): a separate 6-byte DMA per direction for
+`readStr`. Same space saving, but ~120 cycles per switch **slower** than the copies.
+
+**Traps.** `kReadString` keeps running across preemption, so test with two tasks reading
+input at once (two shells on two screens, typing in both, switching mid-line).
+
+**Verify.** Measure `switchTask` (expect ~100 fewer cycles). In VICE: two shells, mid-line
+switching, cursor keys/HOME/backspace in both, `edit` and BASIC input.
+
+**Done when** the arrays are gone, the switch is faster, and line input survives switching.
+
+---
+
+## Repository
+
+### 8. Stop tracking the REU images in this repo
+
+**Problem.**
+- `reu/REU.bin` changed in 32 of the 64 commits; each version adds 0.25–1 MB to the history.
+  The pack is 36 MB, and there are ~53 MB of loose objects locally (`git count-objects -vH`).
+- The README's VICE command mounts `reu/REU.bin` with `-reuimagerw`, so **running the OS
+  writes to the tracked file**, which is why it changes so often and why files saved on the
+  machine end up in commits.
+- `tools/publish-binaries.ps1` already publishes the PRG and REU image to the separate
+  binaries repo, which the README's "No Build? Just Download" section links to.
+- The two images differ in 1,163 bytes; `build-reu.ps1` builds them at speed 200 (VICE) and
+  100 (C64 Ultimate). CI does not use either image (`.github/workflows/gates.yml`).
+
+**What it solves.** Stops history growth, and stops test sessions from leaking into commits.
+
+**Decision needed.** Either stop tracking (generate with `build-reu.ps1`, download from the
+binaries repo), or keep tracking but only commit deliberate updates (e.g. run VICE against a
+copy).
+
+**How to implement (if "stop tracking").**
+1. `git rm --cached reu/REU.bin reu/REU-C64U.bin`; add both to `.gitignore`.
+2. Update every place that assumes the image is in the checkout: README (run command and
+   "No Build? Just Download"), docs/quick-start.md, docs/development.md,
+   `.vscode/launch.json`, `tools/launch-vice.ps1`, `tools/shots.py`, `tools/vice-drive.py`,
+   `tools/reufs.py`/`reufs-gui.py` (default image path), CONTRIBUTING.md and the bug report
+   template. `grep -rl "REU.bin"` lists them all.
+3. Have `launch-vice.ps1` build the image if it is missing.
+4. Optional: rewrite history to drop old images (a force-push; coordinate first).
+5. Locally: `git gc`.
+
+**Done when** a fresh clone builds and runs with the documented commands, and running VICE
+leaves `git status` clean.
+
+---
+
+## Measurements
+
+Reproduce with `tools/measure-cycles.py` (the guarded prototype row was measured once by
+hand). Taken 2026-12-09 with py65 1.2.0 on the committed `build/gordon-os.prg` and
+`build/main.sym` (commit `4d09378`). The REU model performs each transfer against
+`reu/REU.bin` (types 00/01/10, address registers written back when autoload is off) and
+charges 1 stall cycle per byte (2 for a swap). `$DC01` reads `$FF` (no key), `$D019` reads
+0. Each path starts from hand-set kernel state: task 1 alive, focused and displayed,
+priority 1, no sleepers, `kbScreenReq = $FF`, `sprLiveOwner = kbFocus`. Cycles are counted
+from the routine's entry to its return; for `switchTask`, to its return into `irqResume`.
+
+| Path | CPU | DMA stall | Total |
+|---|---:|---:|---:|
+| `switchTask`, one task alive, switches to itself | 1,021 | 34 | **1,055** |
+| — same, 64-byte ZP window | 1,217 | 162 | 1,379 |
+| — priority 2, slice left (`svSameTask`) | 586 | 26 | 612 |
+| — two tasks, focused → background | 1,170 | 38 | 1,208 |
+| — two tasks, 64-byte ZP window | 1,366 | 166 | 1,532 |
+| `irqHandler` up to `jsr switchTask`, `totalTasks` = 2 / 5 / 11 | | | 531 / 591 / 711 |
+| `kbPoll`, no key | | | **434** |
+| — of which `scanKeyboardHw` | | | 321 |
+| `findNextAlive`: 1 of 2 slots / 3 of 4 / 10 of 11 / **1 of 11** | | | 97 / 57 / 57 / **421** |
+| `printChar`, displayed screen, no wrap | 1,210 | 8 | **1,218** |
+| — `blitChar` | 731 | 8 | 739 |
+| — — `fontGlyph` | 516 | 8 | 524 |
+| — — `blitGlyphFb` (address + 8-byte copy) | 208 | 0 | 208 |
+| Prototype direct fetch, no bank guard (104 B, same glyph bytes) | 160 | 8 | **168** |
+| — with the bank-boundary guard (115 B) | 165 | 8 | 173 |
+| `reuWait` on a finished transfer | | | 21 |
+
+**What a quiet tick costs today** (one task, no key, no sleepers): about 531 + 1,055 ≈
+**1,600 cycles, ~9.6% of the CPU**. Items 4 and 5 together would take about 1,240 of that
+away.
+
+Pool figures are from `tools/check-pool-budget.ps1` on the same tree; library routine sizes
+from `tools/assemble-tasks.sym` after `build-tasks.ps1`.
+
+---
+
+## Considered and not worth doing
+
+- **Compressing the relocation tables** (2 B per fixup today). They are read from the REU in
+  128-entry chunks into the header page and never take up task memory. Applying `musedit`'s
+  1,956 fixups costs roughly 0.1 s at load (estimate).
+- **Merging the small `.com` commands into the shell.** It would make the resident shell
+  bigger in task memory to save REU space, which is plentiful.
+- **Raster interrupts for tasks at visible lines** (colour splits, mode splits, sprite
+  multiplexing). Wiring them up is easy: the kernel owns the raster interrupt and could run
+  a table of (line, routine) pairs for the display owner for ~80 B. What cannot be had is
+  running them **on time**. On PAL a line is 63 cycles, and three things delay interrupts:
+  - the timer tick (IRQ prologue plus `switchTask`, measured 531 + 1,055-1,208 cycles):
+    up to ~27 lines, on about 1 frame in 10, because 59.2 ticks drift against 50.1 frames;
+  - kernel calls that run with interrupts off, e.g. `printChar` for its whole 1,218 cycles:
+    up to ~19 lines per character, continuously while any task prints;
+  - REU transfers, which halt the CPU so no interrupt is taken: ~32 lines for `granim`'s
+    2,000-byte chunks, ~160 for a 10 KB screen switch.
+
+  A split would jump by 20-30 lines several times a second; cycle-exact effects are out of
+  the question. Moving context switches into the vertical blank (keeping the CIA only for
+  counting) would remove the first source but break music: the SID player is a task woken
+  on every 59.2 Hz tick, and it would get the CPU at most 50 times a second under load.
+  Items 3-5 only shrink these delays. The one variant that works is a callback in the
+  vertical blank, where lateness does not show: [V1](#v1-a-vertical-blank-callback-for-the-display-owner).
+
+---
+
+## Further improvements (lower priority, optional)
+
+These came out of a final review of the tree. They are **lower priority than everything
+above**, and each can be taken or left on its own. The rules in
+[How to work on any item](#how-to-work-on-any-item) apply unchanged, including the
+[pool budget](#pool-budget-basic-and-musedit-keep-fitting): every item below either
+changes kernel code only, or changes tasks other than `basic` and `musedit`, or says
+explicitly how it keeps them at 108 and 103 pages.
+
+| # | Item | Area | Effort | Depends on |
+|---|---|---|---|---|
+| R1 | input waits yield the CPU | speed | small | — |
+| R2 | `BRK` kills the faulting task | robustness | small | — |
+| R3 | RUN/STOP+RESTORE breaks the focused task | robustness | small–medium | R1 (shell loop) |
+| R4 | refuse to boot on an REU smaller than 16 MB | robustness | small | — |
+| J1 | focus-gated joystick read in `mouse.lib` | input | small | — |
+| J2 | move joystick input to its own `joy.lib` | input | medium | L1 (a call slot) |
+| R5 | a build with runtime checks | robustness | medium | L1 (space) |
+| R6 | interface version in task headers | robustness | small–medium | — |
+| R7 | `compact check`: read-only filesystem check | robustness | small | — |
+| C1 | CI builds the kernel and tasks | testing | medium | — |
+| C2 | py65 functional tests of kernel routines | testing | medium | C1 |
+| C3 | headless VICE smoke test | testing | medium–large | — |
+| D1 | kernel symbols in the VICE monitor | tooling | small | — |
+| D2 | new-task scaffold | tooling | small | — |
+| D3 | docs housekeeping | docs | small | — |
+| P1 | overlays for `basic` and `musedit` | pool | large | L1 (space, a call slot) |
+| P2 | move constant tables out of the two big tasks | pool | medium | — |
+| F1 | shell history and completion | feature | medium | R1 |
+| F2 | persistence and clock on the Ultimate | feature | investigate first | — |
+| F3 | 80-column text | feature | very large | L1 |
+| V1 | vertical-blank callback for the display owner | display | small–medium | — (shares a helper with B2) |
+
+### R1. Input waits yield the CPU
+
+**Problem.** `readString` ([keyboard.inc:482](../../src/kernel/keyboard.inc#L482)) waits for
+a key by looping `jsr kScanKeyboard / cmp #$ff / beq rsLoop` (lines 496-503), and
+`waitKey` ([keyboard.inc:356](../../src/kernel/keyboard.inc#L356)) does the same with
+`scanKeyboard`. Neither yields. The shell waits at its prompt inside `kReadString`
+([shell.inc:141](../../src/tasks/dynamic/shell.inc#L141)), so an idle, focused shell keeps
+its full share of the CPU. With one background job (a BASIC program, `musedit` playing, a
+long `copy`) the job gets about half the machine instead of nearly all of it. Six tasks
+call `kWaitKey` too.
+
+**What it solves.** Roughly doubles background throughput while a shell sits at its prompt.
+The shell stays runnable, so each tick still pays for two switches (worker → shell, which
+yields at once → worker), about 2,300 cycles. The complete fix is a blocking key wait that
+makes the waiting task not runnable at all ([future-improvements.md](../future-improvements.md)
+§4), which would also let item 4's fast path apply.
+
+**How to implement.**
+1. Add a helper in a free pocket (the core part 1 run is fine):
+   ```asm
+   // scanOrYield -- A = next key, or $FF after giving the CPU away once
+   //  Clobbers A, X, Y (the syscall does).
+   scanOrYield:
+       jsr scanKeyboard
+       cmp #$ff
+       bne soyRts
+       lda #SYS_YIELD
+       jsr syscall
+       lda #$ff
+   soyRts:
+       rts
+   ```
+2. In `rsLoop`, replace `jsr kScanKeyboard` with `jsr scanOrYield`. In `waitKey`, replace
+   `jsr scanKeyboard` with `jsr scanOrYield`. Both are 3-byte calls, so the pinned `$E11A`
+   band does not change size.
+3. Check that nothing in `rsLoop` keeps a value in X or Y across that call: the loop
+   reloads Y (`ldy curTask`) at its top, and the maximum length lives in `readStrMax`.
+   `kWaitKey` already documents A, X and Y as clobbered.
+4. Audit tasks that poll `kReadKey`/`kScanKeyboard` in their own loops without yielding
+   (`grep -n "jsr kReadKey\|jsr kScanKeyboard" src/tasks`) and add a yield where the loop
+   only waits. Games that animate between reads must not yield on every empty read; they
+   pace themselves already.
+
+**Traps.** The per-task `readStr` save in `switchTask` is what makes yielding mid-line safe;
+item 2 changes how that state is saved, so re-test R1 after item 2. A yield returns with
+`A = 0`; the helper reloads `$FF`.
+
+**Verify.** On screen 2 run a timed BASIC loop (`T=TI:FOR I=1 TO 3000:NEXT:PRINT TI-T`),
+switch to the shell on screen 1 while it runs, and compare before and after (expect about
+half the time). Typing, editing keys and the cursor blink at the prompt must be unchanged.
+
+**Done when** a background task runs about twice as fast while a shell waits at its prompt.
+
+### R2. `BRK` kills the faulting task
+
+**Problem.** Already described in [future-improvements.md](../future-improvements.md) §6.
+`irqHandler` ([irq.inc:15](../../src/kernel/irq.inc#L15)) never tests the B flag, so a task
+that runs into zeroed memory (`$00` is `BRK`) is resumed past each `BRK` and keeps running
+wild, corrupting whatever it writes.
+
+**What it solves.** A crashed task dies cleanly (slot, surfaces, pages and child threads
+reclaimed by the normal teardown) and the user is told where it crashed. It also gives
+assembly tasks an assert/panic instruction.
+
+**How to implement.**
+1. At the top of `irqHandler`, after `cld` and the three pushes:
+   ```asm
+       tsx
+       lda $0104,x             // the pushed status register (Y, X, A are $0101-$0103)
+       and #$10                // B: set only by BRK (and PHP)
+       bne irqBrk
+   ```
+   (~10 cycles per interrupt.)
+2. `irqBrk`: store `curTask` in a new kernel byte `crashSlot` and the stacked PC minus 2
+   (`$0105,x`/`$0106,x`) in `crashPc`, then end the task through the existing exit teardown.
+   **Confirm first** that `sysExit` can be entered from the IRQ path: it ends in `jmp
+   reschedule`, which abandons the current stack, but check it reads nothing the syscall
+   dispatcher sets up. If it does, set a kill request instead and let the shell perform it
+   (as in R3). Never fall through to the timer path: a task that `BRK`s in a loop would
+   double the tick rate.
+3. The shell, in its prompt loop, checks `crashSlot` (published through `kernel-data.inc`):
+   if it is not `$FF`, print `task N crashed at $xxxx` and reset it to `$FF`.
+
+**Space.** ~40 B kernel in the 215 B core part 1 run, 3 B of data, ~30 B of shell code (pool;
+the shell has 162 B of slack in its last page, and is not `basic` or `musedit`).
+
+**Traps.** A `BRK` inside kernel code (a kernel bug) also kills the current task, which is
+the best available outcome. The register dump is the only clue whether a `BRK` was meant or
+was executed data.
+
+**Verify.** A test command that executes `brk`; a task that jumps into zeroed memory. The
+shell reports both, `ps` no longer lists them, `pool` shows their pages freed, and a
+running `musedit` on another screen is unaffected.
+
+**Done when** both tests end only the faulting task and print where it died.
+
+### R3. RUN/STOP+RESTORE breaks the focused task
+
+**Problem.** The NMI vector points at `nmiNull` (an `RTI`, set in
+[init.inc:30-33](../../src/kernel/init.inc#L30)), so RESTORE does nothing. The NMI is the only
+interrupt a task cannot disable, so it is the only way out of a task that has done `sei` and
+hung, or that simply ignores input. Today the only remedy is a reset.
+
+**What it solves.** A standard C64 escape hatch: hold RUN/STOP, press RESTORE, and the task
+that owns the display is killed and the shell takes over.
+
+**How to implement.**
+1. `nmiHandler` (replaces `nmiNull`): save A/X, save `$DC00`, write `$7F` (column 7) and
+   read `$DC01`; bit 7 = 0 means RUN/STOP is held. Restore `$DC00`. Without RUN/STOP,
+   return (RESTORE alone stays harmless).
+2. With RUN/STOP: set `breakReq = kbFocus` (a new byte, published to tasks). If the stacked
+   status has I set **and** the stacked PC is in the task pool (`$5700-$C3FF`), clear I in
+   the stacked status, so the hung task becomes preemptible after the `RTI`. Never do that
+   for a PC in kernel code: clearing I there would break a kernel critical section.
+3. The shell's prompt loop (which runs again because the hung task is now preemptible, and
+   yields per R1) sees `breakReq`, kills that slot with `SYS_KILL` (the same path as
+   `kill`, which cascades to threads), prints `break`, and resets `breakReq`. If the
+   focused task is a shell, ignore the request.
+
+**Space.** ~45 B kernel (core part 1 run), 1 B data, ~25 B shell.
+
+**Traps.** The NMI can land anywhere, including inside `kbPoll`'s scan, so it must restore
+`$DC00`. RESTORE bounces; the request is idempotent. A hang with interrupts disabled inside
+kernel code cannot be broken this way; document that.
+
+**Verify.** A test task that does `sei` and loops; one that loops without `sei`; RESTORE
+alone; RUN/STOP+RESTORE with the shell focused. Only the two test tasks are killed.
+
+**Done when** both hung test tasks can be broken without a reset.
+
+### R4. Refuse to boot on an REU smaller than 16 MB
+
+**Problem.** The size probe is skipped ([init.inc:198-202](../../src/kernel/init.inc#L198):
+"16MB REU default is correct, and the probe … can corrupt REU data on warm reboot"). The
+kernel uses banks up to 250 (per-task workspace in 248-249, IPC frames in 250) and the
+filesystem spans the rest. On a smaller REU (a real 1750/1764, or VICE without
+`-reusize 16384`) those addresses wrap onto low banks and silently overwrite task stacks and
+files.
+
+**What it solves.** A clear "needs a 16 MB REU" message instead of silent corruption.
+
+**How to implement** (non-destructive, in the `reuFound` path before `reuFsInitBoot`):
+1. For bank `b = 255` down to `0`: DMA one byte from REU `b:$FFF0` into `scratchBuf + b`
+   (`$C400`, free at boot) to save it.
+2. For `b = 255` down to `0`: write the value `b` to `b:$FFF0`.
+3. Read back `255:$FFF0`. On a 16 MB REU it holds 255. On an REU with N banks, every bank
+   number aliases to `b mod N`, and the last write to each physical bank was its lowest
+   alias, so the byte read is `255 mod N`, which is not 255.
+4. Restore: for `b = 255` down to `0`, write `scratchBuf + b` back. Going downward makes the
+   last write to each physical bank the one that belongs to it, so a small REU's real
+   contents are restored too.
+5. If the check failed, print "needs a 16 MB REU" and halt, like `noReu`.
+
+**Space.** ~60 B in `init` (core part 1 run). Boot time: 768 one-byte DMAs, a few ms.
+
+**Verify.** VICE with `-reusize 16384` boots as before (files and a warm reboot intact).
+With `-reusize 512` and `2048` it stops with the message.
+
+**Done when** smaller REUs are refused and a 16 MB REU's contents survive boots and warm
+reboots byte for byte (`reufs.py ls` before and after).
+
+### J1. Focus-gated joystick read in `mouse.lib`
+
+**Problem.** There is no kernel or library call for the joystick. `gortris` and `grknoid`
+each carry their own port-2 reader ([gortris.inc:526](../../src/tasks/dynamic/gortris.inc#L526),
+`gtReadJoy`, marked UNTESTED; `grknoid.inc` ~line 700). Neither checks that it owns the
+display, so a game running in the background still reacts to the stick. Port 1 is not read
+at all.
+
+**What it solves.** One tested reader for both ports, which returns nothing to a task that
+does not own the display, with no call slot needed: `mouse.lib` is already a dispatcher
+(opcode in A, `mouseExec`, [mouse.asm:102](../../src/libs/mouse.asm#L102)).
+
+**How to implement.**
+1. Add `MOUSE_JOY = $03` to [mouse.inc](../../src/libs/mouse.inc). Input: X = port (1 or 2).
+   Output: A = active-high bits (bit 0 up, 1 down, 2 left, 3 right, 4 fire), C = 0; A = 0 if
+   `curTask != kbFocus`; C = 1 for a bad port.
+2. Port 2: inside `php/sei`, save `$DC02`, set it to 0 (inputs), read `$DC00`, restore
+   `$DC02` (the method `gtReadJoy` documents). Port 1: inside `php/sei`, save `$DC00`, write
+   `$FF` (no keyboard column driven), read `$DC01`, restore `$DC00`. Invert and mask to 5
+   bits.
+3. Add `.assert "mouse.lib fits 2 pages", (mouseEnd - mouseCode) <= 512 ? 1 : 0, 1`.
+   `mouse.lib` is 309 B today (203 B spare in its 2 pages) and the opcode needs ~50 B.
+   `musedit` loads `mouse.lib`, so this assert is what keeps it at 103 pages.
+4. Convert `gortris` and `grknoid` to declare `LIB_MOUSE` (eager, +2 pages each: 52 → 54
+   and 48 → 50, well inside the pool) and call `kMouseCall` with `MOUSE_JOY`, deleting their
+   own readers.
+5. Document the opcode in [lib-mouse.md](../lib-mouse.md).
+
+**Verify.** VICE with a joystick mapped to port 2, then port 1: both games respond; with the
+game on a background screen, the stick does nothing. `mtest` and `grpaint` unchanged.
+`check-pool-budget.ps1`: `musedit` still 103.
+
+**Done when** both games use the shared reader on a real or emulated stick, and background
+games ignore it.
+
+### J2. Move joystick input to its own `joy.lib`
+
+**Problem.** J1 puts joystick code in a library named for the mouse, so a joystick-only task
+loads mouse code, and joystick features (autofire, a second button, paddles, port
+detection) would keep growing a library that `musedit` loads.
+
+**What it solves.** A dedicated input library that tasks declare only when they need the
+stick; `mouse.lib` (and so `musedit`) stops carrying joystick code; joystick features can
+grow without touching the mouse path.
+
+**Depends on L1**: it needs one call slot, and all 42 are used today. Do J1 first if the
+stick is wanted before L1 lands, then migrate; otherwise go straight to J2.
+
+**How to implement.**
+1. `src/libs/joy.asm`: header copied from `mouse.asm`, one entry `joyExec` dispatching on A
+   (`JOY_READ = $00` with X = port, as J1's `MOUSE_JOY`; reserve later opcodes), plus
+   `src/libs/joy.inc` for the opcodes. Move J1's reader into it unchanged.
+2. Register it as a library ([dynamic-libraries.md](../dynamic-libraries.md) §7, as
+   simplified by L1): the next free id (`LIB_JOY = 9`, or 10 if L3's `fsread` took 9) in
+   [task-header.inc](../../src/kernel/task-header.inc) with `LIB_COUNT` bumped;
+   `libNameLo/Hi`, `libEager` (0: lazy; a game calls it every frame, so the first call
+   loads it), `libEntryCount` and one `libJumpLo/Hi` row in `main.asm`; the name string
+   `"joy.lib"` in a free pocket; one 3-byte jump entry `kJoyCall` at a fixed address in
+   the space L1 frees (initially `jsr libLazy`), asserted and added to
+   [jumptable.inc](../../src/kernel/jumptable.inc) and `kernel-data.inc`; the library in
+   `tools/tasks.json`, then `tools/gen-task-asm.ps1`.
+3. Remove `MOUSE_JOY` from `mouse.lib` (or keep it as a short-lived alias that forwards, if
+   any binary outside the tree uses it), which shrinks it by the same bytes.
+4. Games declare `LIB_JOY` instead of `LIB_MOUSE` and call `kJoyCall` with `JOY_READ`.
+   Add them to `$LiveLazy` in `check-pool-budget.ps1` (`joy.lib`, 1 page).
+5. Assert that `joy.lib` fits 1 page. Document it in a new `docs/lib-joy.md` and in the
+   library lists of dynamic-libraries.md and limitations.md.
+
+**Pool.** `gortris` and `grknoid` hold 1 page of `joy.lib` instead of 2 of `mouse.lib`.
+`basic` and `musedit` do not declare it; `musedit` is unchanged at 103.
+
+**Verify.** As J1, plus: `pool` while a game runs shows `joy (ref 1)` and no `mouse` row;
+the first stick read after a cold boot loads the library.
+
+**Done when** joystick input lives only in `joy.lib` and `mouse.lib` holds mouse code only.
+
+### R5. A build with runtime checks
+
+**Problem.** Kernel invariants are checked only at assembly time. A stack about to wrap, a
+corrupted kernel zero-page byte or a pool bitmap that disagrees with the residency tables is
+found only when something later misbehaves.
+
+**What it solves.** Faster diagnosis during development, at no cost to the release build.
+
+**How to implement.**
+1. Use a new symbol, **not** `DEBUG`: the VS64-generated build already passes `-define
+   DEBUG`. For example `GORDON_CHECKS`, passed by a `-Checks` switch on
+   `tools/build-kernel.ps1`.
+2. Under `.if (GORDON_CHECKS)`:
+   - in `switchTask`'s save half: if the saved SP is below `$20`, report the task through
+     R2's crash path ("stack nearly full");
+   - on each tick: `curTask < totalTasks <= MAX_TASKS`, and `kbFocus` is `$FF` or a live
+     slot; otherwise halt with a code in the border colour;
+   - after every `dynFree`: the pool bitmap matches the residency and library tables (the
+     same comparison `vsf-pool-audit.py` makes from a snapshot).
+3. `verify-map.ps1` runs the release build only; the checks build is for running, not for
+   layout gating.
+
+**Space.** The checks need ~150-200 B that the release kernel does not have. Do this after
+L1 (which frees ~390 B), or put the checks code in the space the release build leaves free.
+
+**Done when** a checks build boots, runs the usual session, and trips on a deliberately
+broken invariant.
+
+### R6. Interface version in task headers
+
+**Problem.** Tasks call the kernel at fixed addresses and read published kernel variables
+(`kernel-data.inc`). Binaries travel between builds through `reufs.py`, `reufs-gui.py` and
+the binaries repo, but the header ([task-header.inc](../../src/kernel/task-header.inc)) has
+no interface version, so a binary built against another kernel runs and fails in arbitrary
+ways.
+
+**What it solves.** A mismatched binary is refused at load with a message.
+
+**How to implement.**
+1. A `TASK_ABI` constant in `kernel-shared.inc` (start at 1). Bump it whenever a published
+   address or a call's contract in `jumptable.inc` or `kernel-data.inc` changes.
+2. Every task and library header puts `TASK_ABI` in the last byte of its 256-byte header
+   page (offset 255, zero padding today): change each header's
+   `.fill 256 - (* - xBinStart), 0` to stop one byte short and add `.byte TASK_ABI`
+   (a shared macro keeps the ~50 headers in step).
+3. `dynParseHeader` compares the staged header's byte 255 (`scratchBuf + 255`) with
+   `TASK_ABI` and fails the load with a new error code; the shell prints "built for another
+   GordonOS". `libLoad` goes through `dynParseHeader`, so libraries are covered too.
+4. Update `tools/check-task-headers.py` (it requires zero padding) and
+   [writing-relocatable-tasks.md](../writing-relocatable-tasks.md) §4 (the header table).
+
+**Space.** ~8-10 B in the loader band, which has 9 B of headroom (`loader headroom` in
+`verify-map.ps1`). If it does not fit, move a small routine out of the band first.
+
+**Done when** a binary from an older build is refused with a message, and every in-tree
+binary loads.
+
+### R7. `compact check`: a read-only filesystem check
+
+**Problem.** The host has `check-reu-fs.ps1`; on the machine there is no way to check the
+filesystem short of running `compact`, which rewrites it.
+
+**What it solves.** A safe on-device check after a crash or before a `compact`.
+
+**How to implement.** `compact`'s Pass 1 ([compact.inc](../../src/tasks/cmd/compact.inc),
+`cmpMeasure` ~line 419) is already a read-only verify-and-measure. Add an argument: with
+`check`, `compact` runs Pass 0's guard and Pass 1, prints "fs ok: N files, M deleted, K bytes
+reclaimable" or Pass 1's corruption report, and exits before Pass 2. Parse it from
+`cmdArgsBuf` like other commands do, and set `KF_TAKES_ARGS` if it is not already set.
+
+**Pool.** `compact` has 235 B of slack in its last page, shared with B1's change; keep the
+two under it, or accept a 13th page, which is fine for a command.
+
+**Done when** `compact check` reports on a healthy image and on a deliberately corrupted one
+(`reufs.py` can make one) without changing either.
+
+### C1. CI builds the kernel and tasks
+
+**Problem.** CI runs only the source-level gates
+([gates.yml](../../.github/workflows/gates.yml) says so in its header). Layout breaks,
+pool-budget overruns and broken task builds are caught only on a developer's machine. The
+blocker is that `tools/build-kernel.ps1` requires VS64's generated `build/build.ninja`.
+
+**What it solves.** Every push checks the build, `verify-map`, the task build's own checks
+(`check-task-headers.py`, `check-mus-pitch.py`, `check-pool-budget.ps1`) and, with
+thresholds, `measure-cycles.py`.
+
+**How to implement.**
+1. `build-kernel.ps1`: when `build/build.ninja` is missing, run KickAssembler directly with
+   the arguments VS64's rule uses:
+   `java -jar KickAss.jar -odir build -asminfofile build/gordon-os.info -debugdump
+   -asminfo "files|errors" -debug -libdir . -libdir build -define DEBUG -define __kick__
+   -o build/gordon-os.prg src/main.asm`, through `tools/kick.ps1` so failed asserts fail
+   the build, as the Ninja path does.
+2. CI job (ubuntu; pwsh is preinstalled): `actions/setup-java` (Temurin 21), download a
+   pinned KickAssembler release (check that its licence allows automated download; cache
+   it), `pip install py65 Pillow imageio-ffmpeg`, and either write `.vscode/settings.json`
+   from the sample or set `KICKASS_JAR`/`JAVA_EXE` (`toolpaths.ps1` honours them).
+3. Steps: `build-kernel.ps1`, `verify-map.ps1`, `build-tasks.ps1`, `build-reu.ps1` then
+   `check-reu-fs.ps1` on the fresh image, `measure-cycles.py`.
+4. Give `measure-cycles.py` an optional `--max` file of per-path cycle ceilings so a speed
+   regression fails CI.
+
+**Done when** a pull request that breaks a pinned address, overflows the pool or slows a hot
+path fails CI.
+
+### C2. py65 functional tests of kernel routines
+
+**Problem.** Most of the 225 bugs in [bugs.md](../bugs.md) were found at run time. Many are
+in routines that can run on their own under py65: allocator bookkeeping, FS offset
+arithmetic, the glyph `printChar` writes, scheduler state.
+
+**What it solves.** Regressions in those routines caught in seconds, in CI.
+
+**How to implement.** Move `Machine` and the state helpers out of `tools/measure-cycles.py`
+into a shared module (e.g. `tools/py65kernel.py`), then write `tools/test-kernel.py` with
+cases such as: `allocFromPool`/`freeFromPool` and `kMalloc`/`kFree` against the pool bitmap;
+`reuDmaRange` across a bank boundary; the bytes `printChar` writes for every screen code,
+against the font; `findNextAlive` skipping `TA_SWAPPED`, `TA_SLEEPING` and held thread
+children; after item 4, that a solo switch leaves every saved array untouched. Run it in C1.
+
+**Done when** the suite runs in CI and fails when one of those routines is broken on purpose.
+
+### C3. Headless VICE smoke test
+
+**Problem.** Behaviour across the whole system (boot, the shell, commands, display switches)
+is checked by hand.
+
+**What it solves.** An end-to-end regression check that can run nightly.
+
+**How to implement.** Build on `tools/vice-drive.py` (binary monitor, typing) and
+`tools/shots.py` (captures): boot a fresh image, wait for the prompt, run a script of
+commands (`ver`, `ps`, `dir`, `run sprdemo`, F-key switches, `kill`), capture each screen
+and compare with golden images (turn the cursor blink off first, or mask its cell). On
+Linux CI, run VICE under `xvfb-run`.
+
+**Done when** a scripted session passes against goldens and a deliberately broken command
+fails it.
+
+### D1. Kernel symbols in the VICE monitor
+
+**Problem.** Debugging in VICE's monitor shows addresses only; nothing loads `main.sym`.
+
+**What it solves.** Breakpoints and disassembly by name.
+
+**How to implement.** Add KickAssembler's `-vicesymbols` to the kernel build (both the Ninja
+rule that `build-kernel.ps1` already rewrites and C1's direct path), and pass
+`-moncommands build/gordon-os.vs` from `tools/launch-vice.ps1` and the launch
+configurations. Tasks load at a run-time address, so for them a small helper could turn a
+task's labels into a VICE label file at the address `ps` shows.
+
+**Done when** `break switchTask` works in a freshly launched VICE.
+
+### D2. New-task scaffold
+
+**Problem.** Adding a task means a header, an entry, a `tasks.json` row, regenerating the
+pipeline and, for libraries it loads lazily, a `check-pool-budget.ps1` row. It is a recipe
+spread over several docs.
+
+**How to implement.** `tools/new-task.ps1 -Name x -Kind tsk|com [-Libs filesys,string]`:
+copy a minimal template (header, entry, exit), add the `tasks.json` row, run
+`gen-task-asm.ps1`, and print the remaining steps (`build-tasks`, `build-reu`, budget row).
+
+**Done when** a new "hello" task builds, seeds and runs using only the script and the steps
+it prints.
+
+### D3. Docs housekeeping
+
+- **bugs.md** is 9,221 lines, nearly all of them fixed bugs. Move fixed entries to
+  `docs/bugs-archive.md`, keeping numbers and anchors, and fix the links into it
+  (`grep -rn "bugs.md#" docs README.md`); `check-links.py` must pass.
+- **CHANGELOG.md**: the tags `v1.0-beta` to `v1.0-beta9` exist, but there is no changelog.
+  Start one from the tag history.
+- **README.md** (920 lines): keep the tour and the quick start, and link out for the rest.
+
+### P1. Overlays for `basic` and `musedit`
+
+**Problem.** `basic` has 1 free pool page and 7 B before its code needs another; `musedit`
+has 6 pages and 2 B. Neither can grow, and nothing else in this plan gives them room.
+
+**What it solves.** Code that is rarely used is kept in the REU and copied into a small
+window inside the task when needed. A 1 KB copy takes about 1 ms. Moving, say, 4 KB of cold
+code behind a 1 KB window frees 12 pages for that task.
+
+**How to implement** (an outline; it needs its own design document first):
+1. A header flag (e.g. `KF_OVERLAYS`) and an overlay table after the fixup list: per
+   overlay, its file offset, its length and its own fixup list.
+2. The task declares a window at the end of its code. A call into overlay code goes through
+   a stub that checks which overlay is resident and, if needed, asks the kernel to load it.
+3. A kernel call `kOverlay` (A = overlay number) DMAs the segment from the task's file into
+   the window and applies its fixups relative to the task's load address. It needs a call
+   slot and loader space, so it comes after L1.
+4. The loader keeps the file's FS offset for the task's lifetime; `compact` already refuses
+   to run while the task is alive.
+5. Candidates: in `basic`, rarely used statements (graphics wrappers, `LOAD`/`SAVE`, error
+   texts); in `musedit`, the command panel and the save path.
+
+**Traps.** Re-entrant tasks share code between instances, so a shared window needs either
+one window per instance or serialised use. Code in the window must never be on the stack
+(a return address into it) when another overlay is loaded.
+
+**Done when** `basic` or `musedit` gains at least a few pages of margin with no visible
+slowdown.
+
+### P2. Move constant tables out of the two big tasks
+
+**Problem and solution.** A cheaper step towards the room P1 would give: find constant
+tables and strings in `basic` and `musedit` that are not on hot paths and move them to REU
+files, read with `kReuOpen`/`kReuReadAt` when needed (`musedit` already does this for its
+messages, `musedit-msgs.bin`). Tables used on every keystroke or every token (BASIC's
+tokenizer and keyword tables) must stay.
+
+**How to start.** List data blocks by size from `tools/assemble-tasks.sym` (gaps between
+labels that hold only data), then check each one's readers.
+
+**Done when** at least one page is freed in each task without a measurable slowdown.
+
+### F1. Shell history and completion
+
+**Problem.** The shell has no command history and no file-name completion.
+
+**How to implement.**
+1. `readString` gains an opt-in mode (e.g. bit 7 of the maximum length in X) in which
+   cursor up/down return immediately with a status code instead of moving the cursor.
+   Existing callers (`format.com`) do not set it.
+2. The shell keeps a ring of recent lines (e.g. 16 × 80 B) in its own 4 KB REU workspace
+   (`REU_WS_BASE + slot × 4 KB`) and fills the line buffer on up/down.
+3. Completion: a key (the C64 has no Tab; the left-arrow key, for example) completes the
+   current word from the directory using `kReuDirEntry` and `kStrcmp`'s wildcard mode.
+
+**Pool.** The shell grows by ~250-350 B (it has 162 B of slack, so it may take an 18th
+page). That does not affect `basic` or `musedit`, which evict the shell when they need the
+room.
+
+**Done when** up/down recall the last commands across `run`s and completion fills a unique
+file name.
+
+### F2. Persistence and clock on the Ultimate
+
+**Problem.** On the Ultimate, REU contents are lost at power-off unless the user saves the
+REU from the Ultimate menu ([README "Persistence"](../../README.md)). There is also no
+real-time clock: `time` has to be set by hand.
+
+**Investigate first.** The Ultimate's Command Interface (registers at `$DF1C-$DF1F` when
+enabled) offers file access and, on some firmware, the real-time clock. Confirm what the C64
+Ultimate supports, whether it coexists with the REU's registers at `$DF00-$DF0A`, and
+whether a saved file can replace the 16 MB preload image (writing only the used part would
+need the preload to accept a shorter file).
+
+**If it works.** A `sync` command that writes the REU image to USB, and setting the TOD
+clock from the RTC at boot (in the boot batch).
+
+### F3. 80-column text
+
+**Problem and idea.** `edit` and the shell would benefit from 80 columns. In the hires
+bitmap, a 4×8 font fits two characters per 8×8 cell.
+
+**Costs, to weigh before starting.** Colour is per cell, so two neighbouring characters
+share a colour (use monochrome text). The text path (`printChar`, scrolling, the cursor,
+the character shadow) assumes 40 columns and sits in the pinned `$E11A` band. A
+4-pixel-wide font has to be drawn: the `pet80col` ROM in `charsets/` holds 8-pixel-wide
+glyphs. Each character's blit must mask a nibble instead of copying a cell. Realistic only
+after L1 frees kernel space, and as a per-surface mode rather than a global one.
+
+### V1. A vertical-blank callback for the display owner
+
+**Problem.** A task that changes a VIC register which affects the whole picture (fine
+scroll in `$D016`/`$D011` bits 0-2, border or background colour, the multicolour
+registers) needs to change it while the screen is not being drawn, or the frame shows the
+old value above some line and the new one below it. Tasks can see when a frame starts
+(`sprFrameCount`, bumped by `rasterCommit` at line 0), but they poll it from task code, so
+preemption can put the write anywhere in the frame. The kernel owns the raster interrupt
+(`$D012` = line 0, [init.inc:312-317](../../src/kernel/init.inc#L312)), so a task cannot
+install its own.
+
+**What it solves.** One short routine of the display owner's is called once per frame, at
+line 0, right after the sprite commit, so its register writes land before the visible
+picture starts: tear-free fine scrolling and colour changes, and frame-exact pacing without
+polling. General raster splits at visible lines are **not** offered; see
+[Considered and not worth doing](#considered-and-not-worth-doing) for why.
+
+**How to implement.**
+1. **Published state** (three bytes in a free kernel pocket, added to `kernel-data.inc`):
+   `vblOwner` (slot, `$FF` = none) and `vblAddrLo/Hi`. A task registers by writing the
+   address first and `vblOwner` (its own slot, from `SYS_GETTID`) last, inside `sei`/`cli`,
+   and unregisters by writing `$FF` to `vblOwner`. No call slot is needed. After L1 a
+   proper call (`kVblHook`) can replace the direct writes if preferred.
+2. **Dispatch** (`irq.inc`, core part 1 run), right after `jsr rasterCommit` in
+   `irqHandler` (line 30):
+   ```asm
+       ldx vblOwner
+       bmi vblNone                 // $FF: nobody registered
+       cpx kbFocus
+       bne vblNone                 // only the display owner's callback runs
+       lda taskState,x
+       cmp #TA_ALIVE
+       beq vblGo
+       cmp #TA_SLEEPING
+       bne vblNone                 // DEAD, PAUSED, SWAPPED: code may not be there
+   vblGo:
+       lda $d012
+       cmp #VBL_DEADLINE           // late frame (a long DMA or SEI window): skip,
+       bcs vblNone                 //   exactly as rasterCommit skips its commit
+       lda vblAddrLo
+       sta vblJmp+1
+       lda vblAddrHi
+       sta vblJmp+2
+   vblJmp:
+       jsr $0000                   // patched above; the callback ends in rts
+   vblNone:
+   ```
+   (The self-modified `jsr` runs with interrupts off, so nothing can interleave; an
+   indirect `jmp` through a stub would work as well.) `VBL_DEADLINE` around line 40 keeps
+   the callback's writes ahead of the first visible line (51 on PAL).
+3. **Clearing a stale registration.** Two places only, through one helper `vblForget`
+   (X = slot: if `vblOwner == X`, write `$FF`):
+   - `scSetAlive` ([syscall.inc:331](../../src/kernel/syscall.inc#L331)), so a reused slot
+     never inherits the previous task's address. Core part 2 has 10 B of headroom and B2
+     also wants 3 B there, so put one `jsr slotReset` in `scSetAlive` and do both B2's
+     `taskSleepTicks` clear and `vblForget` in that routine, in the core part 1 run.
+   - the swap-out in the loader ([dynload.inc:1333](../../src/kernel/dynload.inc#L1333),
+     `lda #TA_SWAPPED / sta taskState,x`): a swapped task's code is freed, and on restore
+     it may be reloaded elsewhere and is cold-started, so it must register again.
+   Dead and paused slots are already skipped by the state test in step 2.
+4. **Display hand-over.** When the owner loses the display, its callback stops running, but
+   any fine-scroll bits it left in `$D011`/`$D016` would carry over to the next owner. Reset
+   bits 0-2 of both registers (keeping the kernel's bits) on hand-over, next to the sprite
+   hand-over in `sprInstall` ([sprite.inc](../../src/kernel/sprite.inc), `$52DC`; the
+   loader band has 9 B), or document that a callback owner restores them itself on
+   `kbFocus` change.
+5. Document the contract in [kernel.md](../kernel.md) and limitations.md §4 (sprites and
+   the display).
+
+**The callback's contract.**
+- It runs in interrupt context with interrupts off, on whichever task's stack is current,
+  with that task's zero page. So: no kernel or library calls, no zero page, no `kArg`, at
+  most a few bytes of stack, and it must end with `rts`. A, X and Y are saved by
+  `irqHandler`; decimal mode is off (`cld` at entry).
+- Short: a budget of ~300 cycles (about 5 lines), so the commit and the callback finish
+  well before line 51 even when `rasterCommit` runs a full commit.
+- Read-modify-write any shared VIC register: `$D011` bit 7 must stay 0 (the kernel's line-0
+  compare), bit 5 (bitmap mode) and `$D016` bit 4 (multicolour) belong to the kernel's
+  surface mode, and `$D000-$D02E`/`$07F8-$07FF` are written only by `rasterCommit`.
+- It may be skipped on a late frame, so the task must not count calls to measure time;
+  use `sprFrameCount` for that.
+
+**Space.** ~40 B dispatch and ~15 B `vblForget`/`slotReset` in the core part 1 run, 3 B of
+data, a few bytes at the two clear sites. No pool cost: tasks that do not register pay
+nothing, and `basic`/`musedit` are unchanged.
+
+**Traps.**
+- A callback in a re-entrant task's shared code is fine, but its data must not live in the
+  instance buffer (`dataPtr` is the *current* task's, not the owner's): use fixed bytes in
+  the task's own code page or a table indexed by slot.
+- The callback runs for the display owner even when another task is the one running; that
+  is the point, but it means the owner's code must be resident (step 2's state test) and
+  its data consistent at any instant (write multi-byte values the callback reads inside
+  `sei`/`cli`).
+
+**Verify.**
+- A test task that registers a callback which steps `$D016` bits 0-2 every frame and
+  scrolls a pattern: no tearing, smooth motion; with a second task printing continuously
+  and a `granim` film in the background, frames may skip but never tear.
+- F-key away and back: the callback stops and resumes; the other screen shows no leftover
+  scroll offset.
+- `kill` the task, `run` another into the same slot: nothing stale runs. `run basic` to
+  force eviction of the registered task: the callback stops; after restore, the task
+  registers again.
+- `measure-cycles.py`: line-0 path cost with no callback registered rises by under 10
+  cycles.
+
+**Done when** a registered task gets tear-free per-frame register updates, and no slot
+reuse, kill, eviction or display switch can run a stale callback.
