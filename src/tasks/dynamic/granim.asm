@@ -41,7 +41,9 @@ granimBinStart:
     .word $5000                  // +3:  origin (nominal)
     .word granimEnd - granim     // +5:  code size = end - ENTRY LABEL
     .byte GRN_DATA_SIZE, 0, 0    // +7:  data size, ZP base, ZP len (none)
-    .word (1 << LIB_GFX) | (1 << LIB_FILESYS)  // +10: libMask
+    .word (1 << LIB_FILESYS)     // +10: libMask -- filesys only: kSetGfxMode is
+                                 //   resident kernel code, and nothing here calls
+                                 //   a gfx.lib entry
     .byte granimNameEnd - granimName  // +12: name length
 granimName:
     .text "granim"

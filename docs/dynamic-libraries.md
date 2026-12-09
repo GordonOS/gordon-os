@@ -405,7 +405,7 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 |---|---|---|
 | `LIB_TIME` | 0 | `clock`, `time` |
 | `LIB_FILESYS` | 1 | the shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `format`, `fstest`, `godzi`, `gortris`, `granim`, `grknoid`, `grpaint`, `grview`, `rename`, `sidplay`, `type` |
-| `LIB_GFX` | 2 | `basic`, `fpdemo`, `gfxdemo`, `granim`, `grpaint`, `grview`, `spirog` — **eager**, loaded at spawn |
+| `LIB_GFX` | 2 | `basic`, `fpdemo`, `gfxdemo`, `grpaint`, `spirog` — **eager**, loaded at spawn |
 | `LIB_FP` | 3 | `basic`, `fpdemo` — **eager** |
 | `LIB_STRING` | 4 | the shell, `del`, `dir`, `ps` — lazy, loaded on first call |
 | `LIB_SID` | 5 | `godzi`, `gortris`, `grknoid`, `sidplay` — lazy |
