@@ -26,7 +26,8 @@
   [L4](#l4-split-gfxlibs-shapes-out) · [L5](#l5-dispatchers-for-the-existing-libraries)
 - Space: [1](#1-remove-taskstackreulohi) · [2](#2-move-the-per-task-readstr-state-out-of-c64-ram)
 - Repository: [8](#8-stop-tracking-the-reu-images-in-this-repo)
-- [Measurements](#measurements) · [Considered and not worth doing](#considered-and-not-worth-doing)
+- [Measurements](#measurements) · [Where the tree's own notes disagree](#where-the-trees-own-notes-disagree)
+- [Considered and not worth doing](#considered-and-not-worth-doing)
 - [Further improvements (lower priority, optional)](#further-improvements-lower-priority-optional)
 
 ---
@@ -66,6 +67,43 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
 - `src/tasks/kernel-data.inc` is the task-facing copy of kernel addresses. It is **not**
   covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
 
+**The kernel's free space is a shared budget, and the items in this plan over-commit it.**
+[verify-map.ps1](../../tools/verify-map.ps1) reports **443 B across 28 pockets** today, and
+the largest single run is the **215 B** one after core part 1 (`$0E0C-$0EE2`). Six items
+plus item 2's growth of `clearKArgShadow` all want that same run:
+
+| item | code, from the core part 1 run | data, from a pocket |
+|---|---|---|
+| 4 — the switch fast path | ~55 B | 2 B (`stPrev`/`stNext`) |
+| R1 — `scanOrYield` | ~15 B | — |
+| R2 — `BRK` kills the task | ~40 B | 3 B |
+| R3 — RUN/STOP+RESTORE | ~45 B | 1 B |
+| R4 — refuse a small REU | ~60 B (it is `init` code) | — |
+| V1 — vertical-blank callback | ~55 B (dispatch + `vblForget`) | 3 B |
+| 2 — `clearKArgShadow`, at the top of the run | grows downward by N | — |
+| **total** | **≈ 270 B against 215 B** | |
+
+So **they cannot all land as written**. Item 4 (the plan's own first speed item) takes a
+quarter of the run; whichever of R2/R3/R4/V1 follows it will need a home elsewhere. Treat
+the run as a queue: after item 4, roughly 160 B is left, and any further core-part-1
+addition has to be funded by a relocation or by the ~390 B L1 frees (it sits in the stub
+block and the `$FF7E` block, so moving code there means a `jmp`). Item 1's removal of
+`taskStackReu*` returns 54 B to this same run, so **doing item 1 before the lower-priority
+items is what makes them fit** — the reverse of the "optional" framing item 1 had before
+this note was added.
+
+**verify-map pins named checks, not just totals.** A size change in a band fails the gate
+through a *specific* check, and `-ExpectTotal`/`-ExpectPockets` do not cover them:
+
+| check | value today | moves when |
+|---|---|---|
+| `free total` / `pocket count` | 443 / 28 | any pocket changes |
+| `chain tail` (room below `$FC3F`) | 95 B | anything in the `$ECDC-$FC3E` chain grows — **item 3** |
+| `core headroom` (after `kernelCoreEnd` `$13CA`) | 10 B | **B2** (expects 7), and any core part 2 growth |
+| `loader headroom` (after `sprInstall`) | 9 B | **R6** |
+| `stub tail 1C6A` (before `sysExit`) | 4 B | **L1** |
+| `lib entries FF7E` | 104 B + 3 B | **L1** |
+
 **Measuring.** `.venv/Scripts/python tools/measure-cycles.py` (Linux/macOS:
 `.venv/bin/python`) runs the built kernel under py65 and prints the table in
 [Measurements](#measurements). It loads `build/gordon-os.prg` and `build/main.sym`,
@@ -97,9 +135,9 @@ confirmed bug gets the next number), and the generated call inventories
 | L6 | `edit` declares `string.lib` | fix | removes a stranded-library path | one line, low | — |
 | B1 | `compact` keeps the font record valid | bug | correct text after `compact` | small, low (task code only) | confirm first |
 | B2 | spawn resets the sleep counter | bug | removes a rare early wake | 3 B in core part 2, low | confirm first |
-| 4 | skip the switch when the task stays | speed | ~900 cycles/tick when one task runs (~5.5% CPU) | medium | — |
+| 4 | skip the switch when the task stays | speed | ~900 cycles/tick when the focused task is alone (~5.5% CPU) | medium | — |
 | 5 | any-key check before the scan | speed | ~340 cycles/tick with no key (~2% CPU) | small, low | — |
-| 3 | glyph DMA straight to the screen | speed | 566 of 1,218 cycles per character (46%) | medium | B1 |
+| 3 | glyph DMA straight to the screen | speed | 566 of 1,218 cycles per character (46%); costs bytes in two bands (see the item) | medium | B1 |
 | L1 | one generic lazy stub | space + slots | ~390 B kernel, call slots 42 → 84 | medium | — |
 | L3 | split `filesys.lib` read/write | pool | 8 pages free at an idle shell | medium | L1 helps, not required |
 | 6 | no status poll after scheduler DMAs | speed | 36–144 cycles/switch | small, needs C64U test | — |
@@ -114,13 +152,20 @@ confirmed bug gets the next number), and the generated call inventories
 biggest CPU wins, both small), then 3, then L1 (if new library calls are needed soon, do L1
 first: it is what lifts the call-slot ceiling), then L3, then 6, 1 and 2.
 
+⚠️ **Two orderings are forced on top of the list above.** B1 must come before 3 (a stale
+`fontRec` makes a regression in the new glyph path look identical to the old bug). Item 1
+must come before the lower-priority core items if more than one of them is wanted: it
+returns 54 B to the same 215 B run they all draw on, and without it only about 160 B is
+left after item 4 — see [the shared budget](#how-to-work-on-any-item).
+
 ---
 
 ## Pool budget: `basic` and `musedit` keep fitting
 
 `basic` and `musedit` are the two tasks with almost no room left in the 109-page task pool
 (`$5700-$C3FF`, `POOL_BASE`/`POOL_SIZE` in [pool.inc](../../src/kernel/pool.inc)). Their
-live footprint, from `tools/check-pool-budget.ps1` on `4d09378`:
+live footprint, from `tools/check-pool-budget.ps1` on `4d09378`; the code-slack column is
+that task's header code size (+5/+6 in `tasks-out/*.bin`) against its next 256-byte page:
 
 | Task | Code | Libraries | `kMalloc` | Total | Margin | Code bytes left before its next page |
 |---|---:|---|---:|---:|---:|---:|
@@ -348,19 +393,32 @@ the whole context first, then decides what to run:
    `svSameTask` → `restoreStack` (DMA the stack back in);
 3. otherwise reload the slice, `jsr findNextAlive`, then the full restore at `svRestore`.
 
-When `findNextAlive` returns the same task, the full save **and** full restore run for
-nothing. That is the normal state whenever one task is the only runnable one, e.g. `basic`
-after it pushed the shell out of the pool (the shell becomes `TA_SWAPPED`, which
-`findNextAlive` skips), or any single app while the shell is swapped.
+When `findNextAlive` returns the same task, the save has been made for nothing, and so has
+whatever follows — but **how much follows depends on the priority**, and the measurements
+below show it:
+
+- at **priority 1** the slice is always 1, so every tick runs out of slices and takes
+  `svNoReq` → `findNextAlive` → `svRestore`: the full save **and** the full restore, for
+  nothing (the 1,055-cycle row);
+- at **priority 2-5** with slices left the tick takes `svSameTask` → `restoreStack`, which
+  restores the **stack only** — 3 DMAs against the priority-1 path's 4, because the kArg
+  transfer on the restore side does not happen (the 612-cycle row).
+
+The fast path removes the save half in both cases; only the priority-1 case also loses a
+full restore. Do not describe today's stay path as "a full save and a full restore" in
+general — reading it that way doubles the expected gain at priority 2+.
 
 **Measured** (see [Measurements](#measurements)): a task switching to itself costs **1,055
 cycles per tick, 6.3% of a PAL C64**; with a 64-byte ZP window 1,379. The priority-2
 "slice left" case costs 612.
 
 **What it solves.** About **900 cycles per tick (~5.5% CPU)** back for the running task
-whenever it is alone, plus the priority-2+ case. It also stops `gfxOp` being cleared on ticks
-where no other task ran (the comment at scheduler.inc:31-41 describes the half-XOR artefact
-this clearing causes when a band is cut mid-draw).
+whenever it is alone **and focused** — the fast path needs `curTask == kbFocus`, so a
+background task that is the only runnable one gains nothing (it stays on the full path,
+which is the conservative choice, but it is not the case the percentage describes). It also
+stops `gfxOp` being cleared on ticks where no other task ran (the comment at
+scheduler.inc:31-41 describes the half-XOR artefact this clearing causes when a band is cut
+mid-draw).
 
 **How to implement.** Add a fast path at the very top of `switchTask`. Everything the save
 half writes is only read back when this task is restored, so if no other task runs, nothing
@@ -368,6 +426,14 @@ needs saving, and `switchTask` can simply `rts`: its caller is `irqHandler`'s `j
 switchTask` (returns to `irqResume` → `irqRet`), `sysYield`'s `jsr switchTask` (followed by
 `jmp irqRet`) or `sysSleep`'s (whose code after the `jsr` is the documented resume point).
 All three are exactly where `restoreStack`'s `rts` lands today.
+
+⚠️ **That last point is a contract, not a coincidence.** On the slow path the `rts` lands
+at the same address because the *stack* is saved and restored, so the frame each caller set
+up is still there; on the fast path nothing touches the stack, so the frame is still there
+for the same reason. `sysYield` in particular only works because the fake IRQ frame it
+builds is still on the stack when `jmp irqRet` pops it — if that frame ever goes away, the
+fast path resumes a task at a stale PC with no crash to point at it. Write it into
+`sysYield`'s header comment when this item lands.
 
 ```asm
 switchTask:
@@ -433,7 +499,9 @@ Notes on the sketch:
   improvement.
 
 **Space.** ~45–55 B of code plus 2 bytes of data. `switchTask` is in core part 1, which has
-the 215 B free run `$0E0C-$0EE2` after it, so it fits without relocating anything.
+the 215 B free run `$0E0C-$0EE2` after it, so it fits without relocating anything — but see
+[the shared budget](#how-to-work-on-any-item): it takes about a quarter of that run, and it
+is the *first* of six items that want it.
 
 **Traps.**
 - Readers of the per-task arrays the save half writes (`taskDataPtrLo/Hi` is read by
@@ -441,12 +509,23 @@ the 215 B free run `$0E0C-$0EE2` after it, so it fits without relocating anythin
   `taskKPtr*`/`taskSrcPtr*` only by the scheduler). Check each one assumes "the value at
   the last real switch", not "refreshed every tick". The ones checked so far read it for
   *other* tasks or at spawn/exit, which is fine.
+- `savedSP[curTask]` stops being refreshed on a tick that stays. That is safe because its
+  only readers are `restoreStack` (on some task's switch-in, and the save half has run for
+  that task by then) and `initTCB_ptr` (at boot) — but say so in the comment, because
+  "rewritten on every context switch" is exactly what a future reader will assume.
 - `gfxOp` is no longer cleared while the task stays. That is the intended improvement, but
   confirm `gfx.lib`'s XOR band preview in `grpaint` still erases cleanly.
+- **Two comments become false and are not in the docs list above:** `irq.inc:60`'s
+  "context switch (does NOT return)" and `irq.inc`'s header ("The scheduler never returns to
+  this invocation"). With the fast path it does return, into `irqResume`. Fix both, and
+  `switchTask`'s own header, in the same commit.
 
 **Verify.**
 - Measure `switchTask` for: one task alone (expect ~120–150 cycles instead of 1,055), two
-  tasks at priority 1 (unchanged ±10), priority-2 task with a slice left (expect ~30).
+  tasks at priority 1 (unchanged ±10), priority-2 task with a slice left (expect the save
+  half's cost, not zero — the stack restore is still there).
+- Confirm the fast path is *not* taken when it should not be: a background-only task (focus
+  elsewhere) must still take the full path, and `measure-cycles.py` should show it unchanged.
 - In VICE: `run basic` and a `FOR` loop timing test before/after; `musedit` playback (no
   audible change); F-key switching between two tasks (screen switch still applies on the
   next tick); `grpaint` XOR previews; `sprdemo` + another sprite task, switching displays;
@@ -532,9 +611,28 @@ copy 208).
 **What it solves.** A prototype that computes the REU address itself and DMAs the 8 bytes
 straight into the screen cell costs **168–173 cycles** (without / with the bank-boundary
 guard; `tools/measure-cycles.py` runs the former) and writes byte-for-byte the same glyph
-(checked against `reu/REU.bin`). That is **566 cycles saved per character, 46% of
-`printChar`**: everything that prints (`dir`, `type`, `edit`, BASIC `LIST`, the shell) gets
-that much faster per character.
+(checked against `reu/REU.bin`). Everything that prints (`dir`, `type`, `edit`, BASIC
+`LIST`, the shell) gets faster per character.
+
+Two figures to keep straight, because CI (C1) will compare against the tool's: the tool
+prints "**saves 571** per character" (739 − 168, `blitChar` only), while this item's 566
+is the `printChar`-level saving and allows ~5 cycles for the thin `fontGlyph` wrapper that
+replaces the current one (1,218 − 566 ≈ 650). Use the tool's row for the target, not this
+paragraph.
+
+**What it does not fix: scrolling.** `scrollScreen` does not refetch glyphs — it moves whole
+rows, and the displayed half (`scrollScreenFocused`) moves all R rows in **one** transfer
+(R × 320 B through `REU_BOUNCE`) plus an R × 40 matrix move. So a full-screen listing spends
+its scroll time in two large DMAs that this item leaves alone: `dir` and `LIST` gain only
+the 40 characters of the line being written, not the scroll. Two consequences:
+
+- the item helps typing and short output far more than it helps a long listing;
+- the raster-jitter argument in [Considered and not worth doing](#considered-and-not-worth-doing)
+  leans on `printChar`'s interrupts-off window, and `scrollScreen` holds `sei` across a
+  transfer of up to ~6 KB. That window is unmeasured and is almost certainly the larger of
+  the two, so **item 3 does not shrink the worst `sei` window** and should not be sold as
+  doing so. Measure `scrollScreen` before deciding anything that depends on interrupt
+  latency (V1 in particular).
 
 **How to implement.**
 1. Write one routine that DMAs glyph A to a C64 address and **replaces `fontGlyph`**
@@ -595,11 +693,25 @@ that much faster per character.
 3. Reverse video and hidden surfaces keep the scratch path (`blitCharSlot` must bounce
    through C64 RAM because the REU cannot copy REU to REU).
 
-**Space.** `font-help.inc` (`$5340`) runs straight into `pool-top.inc`, which ends exactly
-at the pinned `$5457` (`cursor-helpers.inc`): **no slack**. `fontGlyph` is 134 B today; the
-unoptimised prototype is 104 B (115 B with the bank guard) and `fontDmaTo` plus the thin `fontGlyph` wrapper should
-come in under 134 B. If not, move part of it to the core part 1 run and `jmp`.
-`blitFbCommon`'s chain has 95 B of growth room (`chain tail` check in `verify-map.ps1`).
+**Space — two bands, not one.** This item spends bytes in *both* of the bands it touches,
+and only the first is sized below.
+
+1. **`font-help.inc`** (`$5340`) runs straight into `pool-top.inc`, which ends exactly at the
+   pinned `$5457` (`cursor-helpers.inc`): **no slack**. `fontGlyph` is 134 B today; the
+   unoptimised prototype is 104 B (115 B with the bank guard) and `fontDmaTo` plus the thin
+   `fontGlyph` wrapper should come in under 134 B. If not, move part of it to the core part
+   1 run and `jmp` — which is [the shared budget](#how-to-work-on-any-item) again.
+2. **The code chain has 95 B** of growth room below the `$FC3F` gfx-scratch pin
+   (`verify-map.ps1`'s `chain tail` check, which pins the figure). `blitChar` has to grow
+   there: it must compute the cell address itself (`gfxRowLutLo/Hi[row] + col*8` into X/Y,
+   then reload X = col) because `blitFbCommon` no longer does the fetch for it. That address
+   code is then **duplicated** — `blitFbCommon` keeps its own copy for `blitGlyphFb`, which
+   still copies from C64 RAM. Estimate ~20 B for the duplicate plus the two calls, and note
+   two consequences: the chain's growth room drops to ~75 B, and **`verify-map.ps1`'s
+   `chain tail` constant must change in the same commit** — `-ExpectTotal`/`-ExpectPockets`
+   do not cover it. (The script's own comment at that check still says "2B"; correct it
+   too.) If sharing the address code instead of duplicating it is preferred, that is a `jmp`
+   into `blitFbCommon`'s copy and costs the chain a few bytes less but the band a re-order.
 
 **Traps.**
 - **Fix B1 first**, or test on a freshly built image: with a stale `fontRec`, both the old
@@ -633,9 +745,12 @@ status byte is actually used (verify/compare, fault checks). `stackDma` polls in
 own reasons (it is standing on the stack it restores); leave it alone.
 
 **Traps.** This relies on REU hardware behaviour, not on anything this repo documents (its
-[REU guide](../c64_1750_REU_programming_guide.md) only shows polling). The status flags stay
-set until the next read, which is harmless for the following transfers. Test on VICE **and**
-on the C64 Ultimate (`reu/REU-C64U.bin`), including a long session with many switches.
+[REU guide](../c64_1750_REU_programming_guide.md) only shows polling). **The guide must be
+updated in the same change**, with the evidence, or the next reader has a guide that
+contradicts the kernel (Rule 9). The status flags stay set until the next read, which is
+harmless for the following transfers. Test on VICE **and** on the C64 Ultimate
+(`reu/REU-C64U.bin`), including a long session with many switches — the Ultimate's REU is
+FPGA logic, and "immediate transfer halts the CPU" has to be shown there rather than assumed.
 
 **Done when** both machines run a multi-task session (F-key switching, `musedit` playback,
 `basic`) without corruption.
@@ -772,10 +887,11 @@ library costs a few hundred more cycles for a table scan, next to a library load
    becomes a free run before `sysExit` (`$1C6E`). The `$FF7E` block keeps its four entries
    and the two name strings; the freed bytes go to the run before `$FFF6`. Update
    `verify-map.ps1` (`lib entries FF7E`, `stub tail 1C6A`, totals) and memory-map.md.
-6. **Tools and docs.** `tools/gen-call-inventory.ps1` and `tools/verify-map.ps1` refer to
-   `libStub`/`libInit`; update them. Rewrite dynamic-libraries.md §2/§4/§7 (the "adding a
-   library" recipe becomes: entry + `libJumpLo/Hi` row + `libEntryCount`; no stub) and
-   limitations.md §5.
+6. **Tools and docs.** `libStub`/`libInit` are named in **three** scripts, not two:
+   `tools/gen-call-inventory.ps1`, `tools/verify-map.ps1` **and `tools/check-lib-ids.ps1`**.
+   Update all three (the named checks in step 5 included). Then rewrite
+   dynamic-libraries.md §2/§4/§7 (the "adding a library" recipe becomes: entry +
+   `libJumpLo/Hi` row + `libEntryCount`; no stub) and limitations.md §5.
 
 **Traps.**
 - `libColdSave` stores A first: `php` before it does not change A, so the order above is
@@ -914,7 +1030,10 @@ resource L1 does not create: fixed jump-entry addresses.
 
 > Correction to earlier drafts of this plan: the free run after kernel core part 1 is
 > **215 B** (`$0E0C-$0EE2`), not ~10 B (that figure is core part 2's headroom). Item 4 fits
-> without these items, so 1 and 2 are worth doing only for their own gains.
+> without these items, so 1 and 2 are worth doing for their own gains — but item 1 also
+> **returns 54 B to the run that every later core item needs**, so if more than one of
+> R2/R3/R4/V1 is ever wanted, item 1 is the thing that makes them fit. See
+> [the shared budget](#how-to-work-on-any-item).
 
 ### 1. Remove `taskStackReuLo/Hi`
 
@@ -1002,6 +1121,17 @@ does not get today.
 8. Search for anything else that DMAs the `$4000` block with a hard-coded length of 8, or
    that reads another task's kArg shadow (today only `kArgDma` and `clearKArgShadow` use
    `REU_KARG_BASE`).
+9. **This changes the `$4008` contract, so fix the three places that state it.** `savedSP`
+   moving off `$4008` is what makes "never touch `kArg+8`" true today. The statements that
+   would become wrong: `main.asm:523`'s `$4000` block summary ("`savedSP=24B,
+   taskStackReu*=48B`"), `lib.inc:18` ("never use `kArg+8` (aliases savedSP)"), and the
+   `$4008` paragraph in `.github/copilot-instructions.md` ("`$4008` is `savedSP[0]` …
+   never use `kArg+8` or higher"). After the move `kArg+8..+13` holds `readStr` state
+   (still not a caller scratch) and only `$400E+` is genuinely free, so the rule survives in
+   spirit but not in form; say which path was taken where the contract is written.
+   (`kernel.inc:6-18` and `main.asm:63-64` describe the stack *image*'s layout, not this
+   address, so they stay as they are.) **The fallback below keeps `savedSP` at `$4008`**,
+   in which case none of this applies.
 
 **Fallback** (if the merge proves impractical): a separate 6-byte DMA per direction for
 `readStr`. Same space saving, but ~120 cycles per switch **slower** than the copies.
@@ -1021,8 +1151,10 @@ switching, cursor keys/HOME/backspace in both, `edit` and BASIC input.
 ### 8. Stop tracking the REU images in this repo
 
 **Problem.**
-- `reu/REU.bin` changed in 32 of the 64 commits; each version adds 0.25–1 MB to the history.
-  The pack is 36 MB, and there are ~53 MB of loose objects locally (`git count-objects -vH`).
+- `reu/REU.bin` changed in 32 of the 65 commits; each version adds 0.25–1 MB to the history.
+- The pack is **38.3 MB** and loose objects are **386 MB** (3,536 of them) —
+  `git count-objects -vH`, measured 2026-12-09. The loose figure is far larger than the pack
+  and moves whenever the tree is used, so re-measure rather than quoting these numbers.
 - The README's VICE command mounts `reu/REU.bin` with `-reuimagerw`, so **running the OS
   writes to the tracked file**, which is why it changes so often and why files saved on the
   machine end up in commits.
@@ -1064,6 +1196,14 @@ charges 1 stall cycle per byte (2 for a swap). `$DC01` reads `$FF` (no key), `$D
 priority 1, no sleepers, `kbScreenReq = $FF`, `sprLiveOwner = kbFocus`. Cycles are counted
 from the routine's entry to its return; for `switchTask`, to its return into `irqResume`.
 
+**Re-verified 2026-12-09 on `2bedb91`** (the plan's own commit): every row below reproduces
+to the cycle with the same command, so the table is a usable baseline for the items that
+quote it. The gate figures quoted elsewhere in this document were re-checked at the same
+time — `free total` 443 across 28 pockets, `chain tail` 95, `core headroom` 10,
+`loader headroom` 9, `stub tail 1C6A` 4, and the pool at `basic` 108 / `musedit` 103. Note
+that some of the *reference* material contradicts these and is stale: see
+[Where the tree's own notes disagree](#where-the-trees-own-notes-disagree).
+
 | Path | CPU | DMA stall | Total |
 |---|---:|---:|---:|
 | `switchTask`, one task alive, switches to itself | 1,021 | 34 | **1,055** |
@@ -1085,10 +1225,37 @@ from the routine's entry to its return; for `switchTask`, to its return into `ir
 
 **What a quiet tick costs today** (one task, no key, no sleepers): about 531 + 1,055 ≈
 **1,600 cycles, ~9.6% of the CPU**. Items 4 and 5 together would take about 1,240 of that
-away.
+away — item 4's share only when the lone task is also the focus owner.
 
 Pool figures are from `tools/check-pool-budget.ps1` on the same tree; library routine sizes
 from `tools/assemble-tasks.sym` after `build-tasks.ps1`.
+
+**Not measured yet, and needed.** `scrollScreen` — it holds `sei` across two DMAs of up to
+R × 320 B (R ≤ 19) plus the matrix move, so its interrupts-off window is likely several
+times `printChar`'s 1,218 cycles and it happens on every line that reaches the bottom of
+the band. `measure-cycles.py` has no group for it; add one (`--only scroll`) before any
+item that depends on interrupt latency is judged — item 3's jitter claim and V1's late-frame
+handling both do.
+
+---
+
+## Where the tree's own notes disagree
+
+Four figures in [`.github/copilot-instructions.md`](../../.github/copilot-instructions.md)
+were stated differently from what the gate scripts report. **They have been corrected** to
+the values below, which are the scripts' own (they read the built artefacts). The table is
+kept as a warning: this is exactly the kind of figure that drifts, and a stale one is worse
+than none — a 16 B core budget lets a change be attempted in a 10 B run, and a 6 B chain
+budget rules out item 3's `blitChar` before it is designed. Re-check against
+`verify-map.ps1` and `check-pool-budget.ps1` rather than trusting any document, this one
+included.
+
+| note says | measured today | where |
+|---|---|---|
+| `basic` is "64 code + 27 gfx + 8 fp + 10 filesys = 109 of 109, margin zero" | **108, margin 1** (`gfx.lib` is 26 pages) | `check-pool-budget.ps1` |
+| core headroom "16B `$13C4-$13D3`", and elsewhere "`$13C7-$13D3`, 13B" | **10 B after `$13CA`** | `verify-map.ps1` `core headroom` |
+| the code chain "has 6 B of growth room (`$FC39-$FC3E`)" | **95 B** | `verify-map.ps1` `chain tail` |
+| "Free total is 493B across 28 pockets" | **443 B** across 28 | `verify-map.ps1` |
 
 ---
 
