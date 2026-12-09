@@ -830,7 +830,8 @@ down.
 key), shifted characters, F-keys and shifted F-keys, RUN/STOP in BASIC, `mtest` with the
 1351, `grpaint` with the mouse, a joystick game if one is configured.
 
-**Done when** `kbPoll` is under ~100 cycles with no key down and all input behaves as before.
+**Done when** `kbPoll` is under ~100 cycles with no key down and all input behaves as before
+— it is **97**, and both of the gate's outcomes were confirmed on the machine.
 
 ### 3. Fetch glyphs straight from the font into the screen
 
