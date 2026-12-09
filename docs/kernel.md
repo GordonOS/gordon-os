@@ -2177,9 +2177,9 @@ pinned so downstream addresses stay fixed):
 | Address | Size | Meaning |
 |---|---|---|
 | `FONT_REC_LO/MID/HI` | 3 B | Current font's 24-bit FS data-area offset (the record `fsxOpen` would produce) |
-| `FONT_C2`/`FONT_C3` | 2 B | `fontGlyph` stash for `kArg+2/+3` (col/row) |
-| `FONT_C6`/`FONT_C7` | 2 B | `fontGlyph` stash for `kArg+6/+7` (matrixCell) |
-| `FONT_GLYPHS` | 8 B | Glyph DMA scratch |
+| `FONT_C2`/`FONT_C3` | 2 B | Spare — the block's SIZE is pinned, not its use |
+| `FONT_C6`/`FONT_C7` | 2 B | Spare |
+| `FONT_GLYPHS` | 8 B | Glyph DMA scratch, for the slot blitters and `gfx.lib`'s `gxChar` |
 
 **Flow:**
 
@@ -2188,13 +2188,19 @@ pinned so downstream addresses stay fixed):
    stores the 3-byte offset into `FONT_REC_*`. C=1 (missing/short) halts
    the boot. No `SEI` needed: the boot task is the only task alive, so
    the record write can't be observed torn.
-2. **Blitting** — `fontGlyph` (same file), called by `blitChar`,
-   `blitCharSlot`, `blitGlyphSlot`: computes `reuFsPtr =
-   FONT_REC_* + char*8`, `jsr reuDmaRange` (8 bytes → `FONT_GLYPHS`),
-   sets `srcPtr = FONT_GLYPHS`. Contract: clobbers A, Y, `kArg..kArg+1`,
-   `kArg+4/+5`, `kPtr`, `reuFsPtr`; **preserves X and `kArg+2/+3/+6/+7`**
-   (callers' col/row/matrixCell survive). `gfx.lib`'s `gxChar` inlines
-   the same DMA (it runs under its own `php/sei`).
+2. **Blitting** — `fontDmaTo` (same file) DMAs one 8-byte glyph to a C64
+   address the caller names: it computes the REU address from `FONT_REC_*` +
+   char*8 and calls `reuDma8`, which splits the read at a bank top when the
+   source would cross one. Two callers:
+   - `blitChar` (the displayed surface) points it **straight at the screen
+     cell**, so a character costs one REU transfer and no C64-side copy;
+   - `fontGlyph` wraps it for `blitCharSlot`/`blitGlyphSlot`, which need the
+     glyph in C64 RAM before they can push it into the task's REU slot:
+     destination `FONT_GLYPHS`, then `srcPtr = FONT_GLYPHS`.
+   `fontGlyph`'s contract: clobbers A, Y, `kPtr`; **preserves X and all of
+   `kArg`** (`blitCharSlot` relies on X = `curTask` and on its matrix cell in
+   `kArg+6/+4`). `gfx.lib`'s `gxChar` inlines its own copy of the DMA (it runs
+   under its own `php/sei`) and still uses the `FONT_GLYPHS` scratch.
 3. **Font switch** — `setfont <name>`:
    `kReuFindFile("name.fnt")` → size check → the 3-byte `FONT_REC_*`
    update **inside `sei/cli`** (tasks run with IRQs on, and a torn write
@@ -2204,22 +2210,24 @@ pinned so downstream addresses stay fixed):
 
 - The font must be **seeded in the REU FS** — fonts are never created at
   runtime. `tools/build-reu.ps1` seeds `gordon.fnt`, `c64uppr.fnt`,
-  `c64low.fnt` and **bank-aligns** every `.fnt` (the `$noSplit` flag pads
-  the file to the next 64 KB bank boundary), so a glyph never crosses a
-  bank. Runtime-created files (e.g. `basicwrk`) are NOT bank-aligned —
-  never treat one as a font.
+  `c64low.fnt` and keeps every `.fnt` inside a single 64 KB bank (the
+  `$noSplit` flag), so the common case is one transfer per glyph. The DMA
+  does not *depend* on that: `reuDma8` splits the 8 bytes when the source
+  would cross a bank top, which is what makes a font that `compact` has
+  moved (or a `.fnt` placed with `reufs.py put`) still print correctly.
 - A font must be exactly **2048 bytes** (256 glyphs); `setfont`/boot
   reject anything shorter (a longer file would simply ignore the tail).
-- **Performance:** every printed glyph costs one 8-byte REU DMA
-  (~+80–100 cycles vs. a RAM read). Full-screen scroll (~960
-  cells) is the worst case. The REU serializes with the scheduler's
-  per-tick ZP/stack DMA and BASIC's per-byte REU file I/O — all
-  SEI-windowed, so correctness is unaffected, only latency.
+- **Performance:** printing one character on the displayed surface is
+  `printChar` 715 cycles, of which the glyph `blitChar` 236 (one 8-byte REU
+  transfer into the cell). Full-screen scroll (~960 cells) is the worst case:
+  it moves whole rows and does not re-fetch glyphs. The REU serializes with
+  the scheduler's per-tick ZP/stack DMA and BASIC's per-byte REU file I/O —
+  all SEI-windowed, so correctness is unaffected, only latency.
 - A missing/corrupt `gordon.fnt` at boot halts the boot.
 
 ### `blitChar` — text-blit.inc (internal)
 
-Bitmap-text glyph blitter. Draws glyph A (screencode) into the hires framebuffer cell at (X=col, Y=row): cell address = `$2000 + (row*40+col)*8` (char-cell interleaved layout — 8 contiguous bytes per cell). The font is REU-only: `fontGlyph` (font-help.inc, `$5340` pocket) DMA's the glyph from the REU FS (`fontRecLo/Mid/Hi` record at `$19D7`, set by the boot task's `bootFontResolve`) into the 8-byte `FONT_GLYPHS` scratch.
+Bitmap-text glyph blitter. Draws glyph A (screencode) into the hires framebuffer cell at (X=col, Y=row): cell address = `$2000 + (row*40+col)*8` (char-cell interleaved layout — 8 contiguous bytes per cell). The font is REU-only: `fontDmaTo` (font-help.inc, `$5340` pocket) DMAs the glyph from the REU FS (the `FONT_REC_*` record at `$19DB`, set by the boot task's `bootFontResolve`) **straight into that cell**, so no `FONT_GLYPHS` hop and no CPU copy are involved; `cellAddr` builds the destination for both this and `blitGlyphFb`'s C64-copy path.
 
 | | |
 |---|---|

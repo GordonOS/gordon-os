@@ -106,6 +106,69 @@ kbAnyKey:
     rts
 
 // ==========================================
+//  reuDma8 -- 8 bytes from the REU to a C64 address, split at a bank top
+// ==========================================
+//  The font DMA is one 8-byte read, and a font file need not begin on a bank
+//  boundary (`compact` moves files). The length register is 16 bits and the
+//  bank is a separate register, so a transfer must be clamped to the end of its
+//  bank: an 8-byte read that reached $FFFF would otherwise take those bytes and
+//  then restart at $0000 of the SAME bank, which is a different glyph.
+//  So a source in the last 8 bytes of a bank becomes two transfers: the tail of
+//  this bank, then the rest at address 0 of the next one.
+//
+//  In:  $DF02/$DF03 = C64 destination, $DF04/$DF05 = REU address,
+//       $DF06 = REU bank
+//  Out: 8 bytes written there; $DF01/$DF07/$DF08/$DF0A used
+//  Clobbers: A, X
+//  Callers hold SEI -- the REU registers are shared with the scheduler.
+reuDma8:
+    lda #0
+    sta $df0a                   // increment the REU address (both transfers)
+    sta $df08                   // length hi: neither transfer is a full page
+    lda $df05
+    cmp #$ff
+    bne r8One                   // not the top of a bank
+    lda $df04
+    cmp #$f9
+    bcc r8One                   // $F9-$FF is the only crossing start
+    eor #$ff                    // $FF - lo
+    clc
+    adc #1                      // = $100 - lo: 1..7 bytes to the bank's end
+    tax
+    sta $df07
+    ldy $df06                   // the bank, before the REC can move it
+    lda #$91
+    sta $df01                   // transfer 1
+    //  NO destination arithmetic: the REC advances its own address and length
+    //  registers as the transfer progresses (the 1750 guide, section 15), so
+    //  $DF02/$DF03 already point at the first byte the second transfer writes.
+    //  The BANK is written explicitly instead of incremented: whether a
+    //  transfer that ends exactly at $FFFF carries into the bank register is
+    //  not documented, so the value the routine needs is the one it captured.
+    txa
+    eor #$ff
+    clc
+    adc #9                      // = 8 - the first transfer's length
+    sta $df07
+    lda #0
+    sta $df04                   // the rest starts at the next bank's $0000
+    sta $df05
+    sta $df08
+    tya
+    clc
+    adc #1
+    sta $df06
+    lda #$91
+    sta $df01                   // transfer 2
+    rts
+r8One:
+    lda #8
+    sta $df07
+    lda #$91
+    sta $df01
+    rts
+
+// ==========================================
 //  WARNING: PINNED -- this block does NOT sit in the kernel core's sequential layout.
 //  $0F00-$0FBF must stay FREE for three sprite slots: it is the only
 //  64-byte-aligned space left in VIC bank 0 ($1000-$1FFF is char ROM to the

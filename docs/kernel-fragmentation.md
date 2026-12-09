@@ -26,7 +26,7 @@ splits a block further where it is useful (the per-file split comes from
 |---|---|---|---|
 | `$0801-$080C` | 12B | `main.asm` | BASIC stub |
 | `$0810-$0E0B` | 1532B | `init.inc` + `scheduler.inc` + `irq.inc` + `syscall.inc` (the dispatcher and its 28B jump table, which ends at `$0EFF`) | Kernel core part 1 |
-| `$0E57-$0EE2` | 140B | — | free — the core chain's growth room under the high sprite band |
+| `$0EB8-$0EE2` | 43B | — | free — the core chain's growth room under the high sprite band |
 | `$0EE3-$0EFF` | 29B | `slot-shadow.inc` | `clearKArgShadow` — zeroes a recycled slot's kArg shadow when a task is spawned into it |
 | `$0F00-$0FBF` | 192B | (VIC) | **sprite slots 5-7** — three 64B VIC sprite data blocks the VIC fetches pixels from. Not free, and not kernel RAM |
 | `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` -- the `"mouse.lib"` name string (`libNameLo/Hi[8]` points at it), in the relocation slack above the band |
@@ -55,8 +55,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$52CD-$52DB` | 15B | `kernel.asm` | `dlProbeFit` — asks the allocator whether a free run of X pages exists |
 | `$52DC-$5336` | 91B | `sprite.inc` | `sprInstall` + `sprStateMove`/`sprStateLoad`/`sprDmaSetup` — the per-task sprite hand-over |
 | `$5337-$533F` | 9B | — | free (loader headroom) |
-| `$5340-$53F1` | 178B | `font-help.inc` | REU font helpers (`bootFontResolve` + `fontGlyph`); the `fs-offset.inc` macros it expands live here too |
-| `$53F2-$5456` | 101B | `pool-top.inc` | library pool placement (`dlLibCore`, `allocFromPoolTop`, `dlAllocCode`) + caller-eviction accounting (`dlCallerAddLibs`, `dlCallerLibPages`) |
+| `$5340-$53CE` | 143B | `font-help.inc` | REU font helpers (`bootFontResolve` + `fontDmaTo` + `fontGlyph`); the `fs-offset.inc` macros it expands live here too |
+| `$53CF-$5433` | 101B | `pool-top.inc` | library pool placement (`dlLibCore`, `allocFromPoolTop`, `dlAllocCode`) + caller-eviction accounting (`dlCallerAddLibs`, `dlCallerLibPages`) |
 | `$5457-$5481` | 43B | `cursor-helpers.inc` | `dlFindMaster` (`$5457`) + `dlInstallCursor` (`$546F`) — the four loader-band helpers share one `.pc` chain |
 | `$5482-$54A1` | 32B | `kernel/slot-shadow.inc` | `clearSlotShadows` — zeroes a new task's ZP shadow when its slot is reused |
 | `$54A2-$54AA` | 9B | `sid.asm` + `slot-shadow.inc` | `SID_POS_BLOCK` (`$54A2-$54A7` next-command offsets, `$54A8-$54A9` song jiffies) then `tickCount` at `$54AA` |
@@ -107,7 +107,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$F644-$F923` | 736B | `malloc.inc` | `kMalloc`/`kFree` (page-granular) |
 | `$F92E-$FA72` | 325B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` |
 | `$FA73-$FBDF` | 365B | `lib.inc` | library loader + name strings |
-| `$FBE0-$FC3E` | 95B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
+| `$FBEC-FC3E` | 83B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
+| `$5434-$5456` | 35B | — | free — released by the font helpers when `fontDmaTo` took over the glyph DMA, below the pinned `$5457` |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
 | `$FF7E-$FFE8` | 107B | `main.asm` | `sid.lib` + `ipc.lib` call entries, lazy cold stubs and name strings, plus the `kLibHold` stub at the far end — the block that must stay the last thing assembled. ⚠️ **The gfx scratch band below it ends at `$FF7D` with ZERO slack**: any growth anywhere in the kernel's code band collides with this block and fails the build |
 | `$FFE9-$FFF5` | 13B | `kernel.asm` | `gfxSurfPrep`'s tail (the `cursorRow`/`cursorOn` stores, `jmp`ed to from `$CD5C`) — `$FFF6-$FFF9` is free, the run above the `$FF7E` block
@@ -144,16 +145,17 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  the two chain growth rooms - `$0E57-$0EE2` (140B, after the kernel core, under
-  the high sprite band) and `$FBE0-$FC3E` (95B, the tail of the packed code
-  chain) - then the two below `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E`
-  (18B), `$5676-$567C` (7B, between the scroll code and `rasterCommit`) and the
-  core's growth headroom `$13CA-$13D3` (10B); after those a tail of 9B-or-less
-  remnants, for **443B free in total** across **28 pockets** (`$1844` and `$CA6B`
+  the two chain growth rooms - `$FBEC-FC3E` (83B, the tail of the packed code
+  chain) and `$0EB8-$0EE2` (43B, after the kernel core, under the high sprite
+  band) - then the two below `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E`
+  (18B), `$5434-$5456` (35B, below the loader band's pinned `$5457`),
+  `$5676-$567C` (7B, between the scroll code and `rasterCommit`) and the
+  core's growth headroom `$13CD-$13D3` (7B); after those a tail of 9B-or-less
+  remnants, for **291B free in total** across **29 pockets** (`$1844` and `$CA6B`
   hold `printGlyphAt`) - excluding the 512B of fixed sprite slots
   (`memory-map.md` has the full list). ⚠️ `$02A1-$02BF` and `$020D-$021E` are below `$0801`, so they can
   never hold kernel code, and nothing may occupy the core's growth headroom at
-  `$13CA-$13D3`. `kLibHold` (42B) fills the 43B data-heap pocket at `$1D16`
+  `$13CD-$13D3`. `kLibHold` (42B) fills the 43B data-heap pocket at `$1D16`
   exactly, which is why it was written to size.
   ⚠️ Sprite data can only live in its two bands: `$1000-$1FFF` is char ROM *to the
   VIC* (sprite fetches included), so no address between the bands can hold a

@@ -445,7 +445,7 @@ grows.
   `$E11A` band that 17 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 443 B across 28 pockets and 95 B of gfx-chain room.
+  commit. Outside the band the tree holds 291 B across 29 pockets and 83 B of gfx-chain room.
 
 **Room today.** The 1 KB is already allocated — `$2000-$7FFF` in bank 0 is reserved for 24
 surfaces of 1 KB ([memory-map.md](memory-map.md)), page-aligned per slot, and it needs nothing

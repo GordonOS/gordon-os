@@ -43,7 +43,7 @@ both in the same edit and the list and the record cannot drift apart.
 The order is [the suggested one](#overview-and-order), with two orderings forced
 by the code: B1 before 3 (a stale `fontRec` hides a regression in the new glyph
 path), and item 1 before any further core-part-1 item (R2/R3/R4/V1 all want the
-same 126 B run — see [the shared budget](#how-to-work-on-any-item)).
+same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 
 **Main line**
 
@@ -63,7 +63,7 @@ same 126 B run — see [the shared budget](#how-to-work-on-any-item)).
 
 **Further improvements** — lower priority, and each independent unless its
 item says otherwise. The list follows the table's order, not a priority; R2/R3/R4/V1
-compete for the 126 B run, so read [the shared budget](#how-to-work-on-any-item)
+compete for the 43 B run, so read [the shared budget](#how-to-work-on-any-item)
 before starting a second one.
 
 - [ ] [R1](#r1-input-waits-yield-the-cpu) — input waits yield the CPU
@@ -134,38 +134,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
   covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
 
 **The kernel's free space is a shared budget, and the items in this plan over-commit it.**
-[verify-map.ps1](../../tools/verify-map.ps1) reports **351 B across 28 pockets** today, and
-the largest single run is the **126 B** one after core part 1 (`$0E65-$0EE2`). Six items
-plus item 2's growth of `clearKArgShadow` all want that same run:
+[verify-map.ps1](../../tools/verify-map.ps1) reports **291 B across 29 pockets** today, and
+the largest single run is the **83 B** one at the tail of the code chain (`$FBEC-FC3E`), then
+the **43 B** one after core part 1 (`$0EB8-$0EE2`). Six items plus item 2's growth of
+`clearKArgShadow` all want that core run:
 
 | item | code, from the core part 1 run | data, from a pocket |
 |---|---|---|
 | 4 — the switch fast path — **done, 70 B** | 68 B | 2 B (`stPrev`/`stNext`) |
 | 5 — the any-key check — **done, 14 B** | 14 B (the call site is 5 B, paid by the band's sled) | — |
+| 3 — `reuDma8`, the glyph DMA's bank split — **done, 83 B** | 83 B | — |
 | R1 — `scanOrYield` | ~15 B | — |
 | R2 — `BRK` kills the task | ~40 B | 3 B |
 | R3 — RUN/STOP+RESTORE | ~45 B | 1 B |
 | R4 — refuse a small REU | ~60 B (it is `init` code) | — |
 | V1 — vertical-blank callback | ~55 B (dispatch + `vblForget`) | 3 B |
 | 2 — `clearKArgShadow`, at the top of the run | grows downward by N | — |
-| **total** | **≈ 297 B against 126 B** | |
+| **total** | **≈ 382 B against 43 B** | |
 
-So **they cannot all land as written**. Items 4 and 5 spent 84 B of the run, leaving 126 B;
-whichever of R2/R3/R4/V1 follows them will need a home elsewhere. Treat the run as a queue:
-roughly 126 B is left against the ~200 B the four R items want, and any further core-part-1
-addition has to be funded by a relocation or by the ~390 B L1 frees (it sits in the stub block
-and the `$FF7E` block, so moving code there means a `jmp`). Item 1's removal of
-`taskStackReu*` returns 54 B to this same run, so **doing item 1 before the lower-priority
-items is what makes them fit** — the reverse of the "optional" framing item 1 had before this
-note was added.
+So **they cannot all land as written**. Items 3, 4 and 5 spent 167 B of the run's 210 B,
+leaving 43 B; every one of R2/R3/R4/V1 now needs a home elsewhere. Treat the run as a queue:
+any further core-part-1 addition has to be funded by a relocation or by the ~390 B L1 frees
+(it sits in the stub block and the `$FF7E` block, so moving code there means a `jmp`). Item
+1's removal of `taskStackReu*` returns 54 B to this same run, so **doing item 1 before the
+lower-priority items is what makes them fit** — the reverse of the "optional" framing item 1
+had before this note was added. Item 3 also **released 35 B at `$5434-$5456`** (the font band
+got 35 B shorter), which is the cheapest home for a small routine today.
 
 **verify-map pins named checks, not just totals.** A size change in a band fails the gate
 through a *specific* check, and `-ExpectTotal`/`-ExpectPockets` do not cover them:
 
 | check | value today | moves when |
 |---|---|---|
-| `free total` / `pocket count` | 370 / 28 | any pocket changes |
-| `chain tail` (room below `$FC3F`) | 95 B | anything in the `$ECDC-$FC3E` chain grows — **item 3** |
+| `free total` / `pocket count` | 291 / 29 | any pocket changes |
+| `chain tail` (room below `$FC3F`) | 83 B | anything in the `$ECDC-$FC3E` chain grows |
 | `core headroom` (after `kernelCoreEnd` `$13CD`) | 7 B | any core part 2 growth |
 | `loader headroom` (after `sprInstall`) | 9 B | **R6** |
 | `stub tail 1C6A` (before `sysExit`) | 4 B | **L1** |
@@ -204,7 +206,7 @@ confirmed bug gets the next number), and the generated call inventories
 | B2 | spawn resets the sleep counter | bug | removes a rare early wake | 3 B in core part 2, low | confirm first |
 | 4 | skip the switch when the task stays | speed | ~900 cycles/tick when the focused task is alone (~5.5% CPU) | medium | — |
 | 5 | any-key check before the scan | speed | ~340 cycles/tick with no key (~2% CPU) | small, low | — |
-| 3 | glyph DMA straight to the screen | speed | 566 of 1,218 cycles per character (46%); costs bytes in two bands (see the item) | medium | B1 |
+| 3 | glyph DMA straight to the screen | speed | 503 of 1,218 cycles per character (41%); costs bytes in three bands (see the item) | medium | B1 |
 | L1 | one generic lazy stub | space + slots | ~390 B kernel, call slots 42 → 84 | medium | — |
 | L3 | split `filesys.lib` read/write | pool | 8 pages free at an idle shell | medium | L1 helps, not required |
 | 6 | no status poll after scheduler DMAs | speed | 36–144 cycles/switch | small, needs C64U test | — |
@@ -222,7 +224,7 @@ first: it is what lifts the call-slot ceiling), then L3, then 6, 1 and 2.
 ⚠️ **Two orderings are forced on top of the list above.** B1 must come before 3 (a stale
 `fontRec` makes a regression in the new glyph path look identical to the old bug). Item 1
 must come before the lower-priority core items if more than one of them is wanted: it
-returns 54 B to the same 126 B run they all draw on, and without it only about 140 B is
+returns 54 B to the same 43 B run they all draw on, and without it only about 43 B is
 left after item 4 — see [the shared budget](#how-to-work-on-any-item).
 
 ---
@@ -621,7 +623,7 @@ Notes on the sketch:
   improvement.
 
 **Space.** ~45–55 B of code plus 2 bytes of data. `switchTask` is in core part 1, which has
-the 126 B free run `$0E65-$0EE2` after it, so it fits without relocating anything — but see
+the 43 B free run `$0EB8-$0EE2` after it, so it fits without relocating anything — but see
 [the shared budget](#how-to-work-on-any-item): it takes about a quarter of that run, and it
 is the *first* of six items that want it.
 
@@ -940,25 +942,54 @@ the 40 characters of the line being written, not the scroll. Two consequences:
 3. Reverse video and hidden surfaces keep the scratch path (`blitCharSlot` must bounce
    through C64 RAM because the REU cannot copy REU to REU).
 
-**Space — two bands, not one.** This item spends bytes in *both* of the bands it touches,
-and only the first is sized below.
+**Space — three bands, not one.** This item spends bytes in *all* of the bands it touches.
 
-1. **`font-help.inc`** (`$5340`) runs straight into `pool-top.inc`, which ends exactly at the
-   pinned `$5457` (`cursor-helpers.inc`): **no slack**. `fontGlyph` is 134 B today; the
-   unoptimised prototype is 104 B (115 B with the bank guard) and `fontDmaTo` plus the thin
-   `fontGlyph` wrapper should come in under 134 B. If not, move part of it to the core part
-   1 run and `jmp` — which is [the shared budget](#how-to-work-on-any-item) again.
-2. **The code chain has 95 B** of growth room below the `$FC3F` gfx-scratch pin
-   (`verify-map.ps1`'s `chain tail` check, which pins the figure). `blitChar` has to grow
-   there: it must compute the cell address itself (`gfxRowLutLo/Hi[row] + col*8` into X/Y,
-   then reload X = col) because `blitFbCommon` no longer does the fetch for it. That address
-   code is then **duplicated** — `blitFbCommon` keeps its own copy for `blitGlyphFb`, which
-   still copies from C64 RAM. Estimate ~20 B for the duplicate plus the two calls, and note
-   two consequences: the chain's growth room drops to ~75 B, and **`verify-map.ps1`'s
-   `chain tail` constant must change in the same commit** — `-ExpectTotal`/`-ExpectPockets`
-   do not cover it. (The script's own comment at that check still says "2B"; correct it
-   too.) If sharing the address code instead of duplicating it is preferred, that is a `jmp`
-   into `blitFbCommon`'s copy and costs the chain a few bytes less but the band a re-order.
+1. **`font-help.inc`** (`$5340`) runs straight into the pinned `$5457` band: **no slack**.
+   `fontGlyph` was 134 B; the new `fontDmaTo` (66 B) plus the thin `fontGlyph` wrapper
+   (33 B) came to **99 B**, so the band got **35 B shorter**.
+2. **The code chain** (`chain tail`, 95 B) had to absorb `blitChar`'s new shape and the new
+   `cellAddr` routine: **12 B** (the address code is *shared*, not duplicated —
+   `blitFbCommon` calls `cellAddr` too, which is why this is 12 B rather than ~39). The tail
+   is now 83 B, and `verify-map.ps1`'s `chain tail` check pins the new range and size.
+3. **The core part 1 run** holds `reuDma8`, the bank-split the guard needs: **83 B**, taking
+   that run from 126 B to **43 B**.
+
+**Implemented — the real numbers.**
+
+- `fontDmaTo` (`$536C`, **66 B**) replaces the old `fontGlyph`: it computes the REU address
+  from `FONT_REC_*` and hands the transfer to `reuDma8`. The four `kArg` save/restore pairs
+  the old routine needed (it went through `reuDmaRange`) are gone, which is what pays for
+  the new code: `fontGlyph` is now a **33 B** wrapper that points `kPtr` at `FONT_GLYPHS`.
+- `blitChar` (**24 B**) computes the cell with `cellAddr` (**22 B**, shared with
+  `blitFbCommon`, which lost its own 32 B copy and now calls it) and DMAs the glyph straight
+  into the cell. It no longer clobbers `kArg` or `srcPtr` at all.
+- `reuDma8` (**83 B**, at the head of the core part 1 run) does the 8-byte transfer and
+  splits it at a bank top when the source would cross one.
+
+Measured with `measure-cycles.py --only text`:
+
+| path | before | after |
+|---|---|---|
+| `printChar` (one character, displayed surface) | 1,218 | **715** |
+| — `blitChar` | 739 | **236** |
+| — `fontGlyph` (the slot blitters' path) | 524 | 214 |
+| prototype direct fetch (the target) | 168 | 168 |
+
+So one printed character is **503 cycles cheaper (-41%)**. The plan's ~650 estimate was
+optimistic: it allowed ~5 cycles of wrapper, and the two shared helpers (`cellAddr`,
+`reuDma8`) cost ~65 between them — that is the price of not duplicating the address code in
+the chain and not inlining the bank split in the font band, and both were worth it.
+
+**Two things the tests caught.**
+
+- **The REC advances its own registers** (1750 guide, section 15), so the split must *not*
+  add the first transfer's length to `$DF02/$DF03` again — the first version wrote the
+  second chunk one chunk too far along. Worse, the first version *also* fell back on
+  "the bank carried into the next bank", which is **not** documented: the surviving code
+  captures `$DF06` in Y before the first transfer and writes bank+1 explicitly, so it is
+  right whether or not the hardware carries.
+- **`rts` preserves the flags.** `blitChar` relies on nothing, but `kbAnyKey`'s item-5
+  caller does, which is why the glyph code keeps its `php`/`plp` pairs.
 
 **Traps.**
 - **Fix B1 first**, or test on a freshly built image: with a stale `fontRec`, both the old
@@ -966,15 +997,19 @@ and only the first is sized below.
 - `blitChar` is called with interrupts on from `keyboard.inc:669` (the erase in
   `kReadString`), so the `php`/`sei` inside `fontDmaTo` is required.
 - `printGlyphAt` joins `printChar`'s tail (`paNibble`, gfx.inc:404) after its own glyph is
-  written; check it still lines up if `blitChar`'s register use changes.
+  written; it still lines up — `blitChar` writes the same cell and clobbers a subset of what
+  it used to.
 
-**Verify.** Measure `printChar` (expect ~650) and `blitChar` (expect ~180). In VICE:
-`dir`, `type` on a long file, `edit` (scrolling, insert, reverse-video status bar), BASIC
-`LIST`, `setfont c64uppr` then `setfont gordon`, cursor blink over text, text on a
-background screen (F-key away while `type` runs, then back).
+**Verify.** Measured `printChar` **715** and `blitChar` **236**. Checked under py65 (15
+assertions): the glyph `fontDmaTo` writes is byte-identical to what the old `fontGlyph` put
+in `FONT_GLYPHS`, and with the font pointed at `$5FFF1` (safe), `$5FFF9`, `$5FFFB` and
+`$5FFFF` (crossing by 7, 5 and 1 bytes) the 8 bytes written match `reu/REU.bin` exactly —
+one transfer for the safe start, two for each crossing one. `blitGlyphFb` (the C64-glyph
+path) is unchanged and still copies with the CPU.
 
-**Done when** text output is visibly identical, `printChar` measures ≤ ~700 cycles, and
-the font helpers still fit before `$5457`.
+**Done when** text output is visibly identical, `printChar` measures ≤ ~700 cycles (it is
+715 — see the estimate note above), and the font helpers still fit before `$5457` (they end
+at `$53CF`, 35 B earlier than before).
 
 ### 6. Drop the status poll after the scheduler's fixed-size REU transfers
 
@@ -1283,7 +1318,7 @@ resource L1 does not create: fixed jump-entry addresses.
 ## Space
 
 > Correction to earlier drafts of this plan: the free run after kernel core part 1 is
-> **126 B** (`$0E65-$0EE2`), not ~10 B (that figure is core part 2's headroom). Item 4 fits
+> **43 B** (`$0EB8-$0EE2`), not ~10 B (that figure is core part 2's headroom). Item 4 fits
 > without these items, so 1 and 2 are worth doing for their own gains — but item 1 also
 > **returns 54 B to the run that every later core item needs**, so if more than one of
 > R2/R3/R4/V1 is ever wanted, item 1 is the thing that makes them fit. See
@@ -1371,7 +1406,7 @@ does not get today.
 5. **`switchTask`**: delete the `readStr` save (lines 61-67) and restore (lines 127-134)
    copies.
 6. **`clearKArgShadow`** ([slot-shadow.inc:103](../../src/kernel/slot-shadow.inc#L103), at
-   `$0EE3`): stride 16, length 14. It sits at the top of the 126 B run, so it may grow
+   `$0EE3`): stride 16, length 14. It sits at the top of the 43 B run, so it may grow
    downward; adjust its `.pc = $0F00 - 29` to the new size.
 7. **`main.asm`**: delete the six `taskReadStr*` arrays. The boot task and the descriptors
    after them are not pinned until `libNameLo` at `$CD0C`, so they move down and the 144 B
@@ -1497,6 +1532,9 @@ moved — the fast path is the only path that changed.
 386** for `totalTasks` 2 / 5 / 11, and `kbPoll` **97** (of which the scan is still 321 — it
 is simply not run when nothing is down). `scanKeyboardHw` and every other row are unchanged.
 
+**After item 3** the text rows read `printChar` **715** (was 1,218), `blitChar` **236** (739)
+and `fontGlyph` **214** (524). `blitGlyphFb` (217) and the prototype (168) are unchanged.
+
 A quiet tick (one task, no key, no sleepers) is therefore **197 + 162 ≈ 359 cycles, ~2.2%**,
 against ~1,600 (9.6%) before item 4. The +60 on a real switch is item 4's gate, and it is
 charged only on ticks that really switch.
@@ -1506,7 +1544,7 @@ from `tools/assemble-tasks.sym` after `build-tasks.ps1`.
 
 **Not measured yet, and needed.** `scrollScreen` — it holds `sei` across two DMAs of up to
 R × 320 B (R ≤ 19) plus the matrix move, so its interrupts-off window is likely several
-times `printChar`'s 1,218 cycles and it happens on every line that reaches the bottom of
+times `printChar`'s 715 cycles and it happens on every line that reaches the bottom of
 the band. `measure-cycles.py` has no group for it; add one (`--only scroll`) before any
 item that depends on interrupt latency is judged — item 3's jitter claim and V1's late-frame
 handling both do.
@@ -1547,8 +1585,8 @@ included.
   - the timer tick (IRQ prologue plus `switchTask`, measured 197 + 162-1,268 cycles):
     ~6 lines on a tick that stays on the same task, ~23 on one that really switches, on
     about 1 frame in 10, because 59.2 ticks drift against 50.1 frames;
-  - kernel calls that run with interrupts off, e.g. `printChar` for its whole 1,218 cycles:
-    up to ~19 lines per character, continuously while any task prints;
+  - kernel calls that run with interrupts off, e.g. `printChar` for its whole 715 cycles:
+    up to ~11 lines per character, continuously while any task prints;
   - REU transfers, which halt the CPU so no interrupt is taken: ~32 lines for `granim`'s
     2,000-byte chunks, ~160 for a 10 KB screen switch.
 
@@ -1681,7 +1719,7 @@ assembly tasks an assert/panic instruction.
 3. The shell, in its prompt loop, checks `crashSlot` (published through `kernel-data.inc`):
    if it is not `$FF`, print `task N crashed at $xxxx` and reset it to `$FF`.
 
-**Space.** ~40 B kernel in the 126 B core part 1 run, 3 B of data, ~30 B of shell code (pool;
+**Space.** ~40 B kernel in the 43 B core part 1 run, 3 B of data, ~30 B of shell code (pool;
 the shell has 162 B of slack in its last page, and is not `basic` or `musedit`).
 
 **Traps.** A `BRK` inside kernel code (a kernel bug) also kills the current task, which is

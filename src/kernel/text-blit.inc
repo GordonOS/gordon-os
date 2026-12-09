@@ -1,43 +1,59 @@
 // ==========================================
 //  GordonOS -- Bitmap text blitter
 // ==========================================
-//  CPU glyph blitter for bitmap-backed text. C64 hires layout is
-//  char-cell interleaved: byte = $2000 + (row*40+col)*8 -- each 8x8
-//  cell is 8 contiguous bytes. The font is REU-only:
-//  256 glyphs x 8 bytes live in the REU FS; fontGlyph (kernel
-//  font-help.inc, $5340 pocket) DMA's the current glyph into the
-//  FONT_GLYPHS 8-byte scratch.
+//  Text blitting for bitmap-backed text. C64 hires layout is char-cell
+//  interleaved: byte = $2000 + (row*40+col)*8 -- each 8x8 cell is 8
+//  contiguous bytes. The font is REU-only: 256 glyphs x 8 bytes live in the
+//  REU FS, and fontDmaTo (kernel font-help.inc, $5340 pocket) DMAs one glyph
+//  to a C64 address of the caller's choosing.
 //
-//  Only the displayed-surface path exists: blitChar and blitGlyphFb write
-//  straight into the framebuffer.
+//  The displayed-surface path (blitChar) is a single REU transfer with the
+//  screen cell as its destination -- no C64-side copy. Paths that cannot name
+//  a cell (blitCharSlot, which bounces the glyph through FONT_GLYPHS into the
+//  task's REU slot, and blitGlyphFb, whose glyph is already in C64 RAM) keep
+//  the CPU copy.
 
 // --- blitChar -- draw glyph A at cell (X=col, Y=row) in the framebuffer ---
 //  Input:  A = char (screencode), X = col (0-39), Y = row (0-24)
 //  Output: X preserved
-//  Clobbers: A, Y, kArg..kArg+3, srcPtr, kPtr
+//  Clobbers: A, Y, kArg+2, kArg+3, kPtr
 blitChar:
-    sta kArg                    // char
     stx kArg+2                  // col
     sty kArg+3                  // row
-    jsr fontGlyph               // srcPtr = glyph bytes (8-byte REU DMA)
-blitFbCommon:                   // shared: srcPtr = glyph, kArg+2 = col, kArg+3 = row
-    // kPtr = $2000 + row*320 + col*8
-    ldy kArg+3                  // row
-    lda gfxRowLutLo,y           // $2000 + row*320
-    sta kPtr
+    pha                         // char -- cellAddr clobbers A
+    lda kArg+2
+    ldy kArg+3
+    jsr cellAddr                // kPtr = $2000 + row*320 + col*8
+    pla
+    jsr fontDmaTo               // the 8 glyph bytes go straight into the cell
+    ldx kArg+2                  // restore col (contract: X preserved)
+    rts
+
+// --- cellAddr -- kPtr = the framebuffer cell for (A=col, Y=row) ---
+//  $2000 + row*320 + col*8: gfxRowLutHi[row] + the carry out of col*8, then
+//  gfxRowLutLo[row] + col*8's low byte, with its own carry into the high byte.
+//  Clobbers: A, X, kPtr
+cellAddr:
+    asl
+    asl
+    asl                         // col*8 lo; C = col*8 hi
+    tax
     lda gfxRowLutHi,y
+    adc #0                      // C is still col*8's (tax and lda leave C alone)
     sta kPtr+1
-    lda kArg+2                  // col
-    asl; asl; asl               // col*8 lo, C = col*8 hi
-    bcc bfcLo                   // col*8 hi = 0?
-    inc kPtr+1                  // kPtr_hi += col*8 hi
-bfcLo:
+    txa
     clc
-    adc kPtr                    // kPtr_lo += col*8 lo
+    adc gfxRowLutLo,y
     sta kPtr
-    bcc bfcDone                 // no lo-carry?
-    inc kPtr+1                  // kPtr_hi += lo-carry
-bfcDone:
+    bcc blitCellDone
+    inc kPtr+1
+blitCellDone:
+    rts
+
+blitFbCommon:                   // shared: srcPtr = glyph, kArg+2 = col, kArg+3 = row
+    lda kArg+2
+    ldy kArg+3
+    jsr cellAddr                // kPtr = the cell
     // copy 8 contiguous glyph bytes into the cell
     ldy #0
 bcLoop:
