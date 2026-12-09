@@ -328,14 +328,22 @@ shell has been evicted (`run basic` does that) or exits, `edit`'s call would loa
 
 **How to implement.**
 1. `edit.asm:18`: `.word (1 << LIB_FILESYS) | (1 << LIB_STRING)`.
-2. Optional but recommended: a build check so this cannot recur. Map each library's entry
+2. **`tools/check-pool-budget.ps1`**: `edit`'s `$LiveLazy` row must gain `'string.lib'`. The
+   tool derives a task's lazy loaders from that table, never from the header, so without the
+   row the footprint stays at 78 and **under-counts by the 2 pages the fix makes it own** —
+   which is exactly the under-count the tool's own comment says the gate exists to prevent.
+   With the row: `edit` 78 → **80** pages, margin 29.
+3. Optional but recommended: a build check so this cannot recur. Map each library's entry
    names (`libJumpLo` rows in `main.asm`) to its id, scan each task's sources (comments
    stripped; `basic.asm` includes `ehbasic.asm`) for references, and fail if a referenced
-   library is not in the task's libMask. A quick version of this scan found only this
-   case. Its false positives to whitelist: `mouse.com` (writes `mouseKind`, calls nothing),
-   and unused **lazy** declarations (`godzi`/`sidplay` declare `filesys` but `sid.lib`
-   reads files through resident `kReuFindFile`/`kReuDmaRange`; an unused lazy declaration
-   costs nothing at run time). Wire it into `build-tasks.ps1` next to `check-lib-call-args.py`.
+   library is not in the task's libMask. Wire it into `build-tasks.ps1` next to
+   `check-lib-call-args.py`, into `.github/workflows/gates.yml`, and into the gate table in
+   `development.md` — it reads the tree only, so it belongs in CI too.
+   A scan that flags **used and undeclared** only is not tripped by the two cases that look
+   like false positives: `mouse.com` writes `mouseKind` (a kernel byte) and calls no entry,
+   and an unused **lazy** declaration costs nothing at run time (`godzi`/`sidplay` declare
+   `filesys` but `sid.lib` reads files through resident `kReuFindFile`/`kReuDmaRange`). No
+   whitelist is needed.
 
 **Verify.** `run edit`, open a file, check the title/status area that prints the task id
 (the hex at `ED_TASKID`). `pool` shows `string (ref 2)` while the shell is also running.

@@ -19,6 +19,37 @@
 # ACTIVE BUGS
 
 
+## Bug #226 — `edit` called `string.lib` without declaring it, stranding its pages ✅ FIXED (2026-12-09)
+
+**Symptom.** None visible until the pool was watched: `string.lib` could end up loaded with no owner,
+and its 2 pages were never freed again for the rest of the session. `pool` showed a library at
+refcount 0 that no task could release.
+
+**Root cause.** [edit.inc](../src/tasks/dynamic/edit.inc) calls `kByteToHex` (to print the task id),
+but `edit`'s header declared only `LIB_FILESYS`. A library entry is an address: it starts as
+`jmp libTrap` (eager) or `jsr libLazy` (lazy) and is patched when the library loads, so nothing in the
+build relates a call site to the library it belongs to. The call therefore *worked* — the cold stub
+loaded `string.lib` — but `libLoad` was reached from a call, not from a task's `libMask`, so no
+refcount was taken. While the shell was running it held `string.lib` at ref 1 and hid the problem; the
+shell's own eviction (`run basic`, or a `kLibHold`) released that reference, and `edit`'s next
+`kByteToHex` reloaded the library at refcount 0 — which `libFree` can never be asked for, since every
+free path is refcount-driven.
+
+**Fix.** `edit.asm` declares `(1 << LIB_STRING)` as well. `string.lib` stays lazy, so nothing is loaded
+at spawn; it is simply owned from the first call, and `edit`'s exit releases it. `edit` goes from 78 to
+80 pool pages, which it has room for.
+
+**Guard.** `tools/check-lib-declares.py` builds the entry-to-library map from the kernel's own tables
+(`libJumpLo` for the entries in call order, `libEntryCount` for the per-library counts) and the ids from
+`task-header.inc`, walks each task's `.import source` closure, and fails the build when a task calls an
+entry it does not declare. It is wired into `build-tasks.ps1` next to `check-lib-call-args.py`; before
+the fix it reported exactly this one violation across 41 tasks and 42 entries, and it passes after it.
+Unused declarations are not flagged (they cost nothing at run time), which is why `godzi`/`sidplay`
+declaring `filesys` needs no whitelist.
+
+---
+
+
 ## Bug #225 — the user guide's example typed `TPS 2` for "two semitones up" ✅ FIXED (2026-11-26)
 
 **Symptom.** A `TPS` written above a `CALL`, with the operand the guide's phrase example gave, made no

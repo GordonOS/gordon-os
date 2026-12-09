@@ -90,6 +90,9 @@ jobs:
       - name: every kArg-block argument is written at every call site
         run: python3 tools/check-lib-call-args.py
 
+      - name: every library entry a task calls is in its libMask
+        run: python3 tools/check-lib-declares.py
+
       - name: musedit's generated includes are current
         run: |
           python3 tools/gen-musedit-glyphs.py -Check

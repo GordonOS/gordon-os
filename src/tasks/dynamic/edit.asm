@@ -15,7 +15,10 @@ editBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word editEnd - edit         // +5:  code size
     .byte 208, 0, 0            // +7:  data size, ZP base, ZP len
-    .word (1 << LIB_FILESYS)     // +10: libMask
+    .word (1 << LIB_FILESYS) | (1 << LIB_STRING)  // +10: libMask -- string.lib is
+                                 //   lazy, pulled in by the first kByteToHex, but
+                                 //   it must be OWNED: an undeclared call loads it
+                                 //   at refcount 0 and strands its pages
     .byte editNameEnd - editName // +12: name len
 editName:
     .text "edit"

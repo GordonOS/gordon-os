@@ -69,7 +69,7 @@ $LiveLazy = @{
     # --- resident tasks: the load happens in the startup sequence ---
     'shell'   = @('filesys.lib', 'string.lib')       # the boot target runs "runbatch boot"
     'basic'   = @('filesys.lib')                     # opens its REU working file ("basicwrk")
-    'edit'    = @('filesys.lib')                     # opens the document it was given
+    'edit'    = @('filesys.lib', 'string.lib')       # opens the document; hex task id
     'grview'  = @('filesys.lib')                     # reads the .pic it was given
     'granim'  = @('filesys.lib')                     # opens the film's manifest, streams chunks
     'grpaint' = @('filesys.lib')                     # resolves the band's image ("gpui.bin")

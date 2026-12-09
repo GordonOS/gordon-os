@@ -73,6 +73,15 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & python "$PSScriptRoot/check-lib-call-args.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# Every library entry a task calls must be in that task's libMask. An undeclared
+# call still works -- the entry's cold stub loads the library -- but with no owner,
+# so those pages can never be freed: `edit` called kByteToHex and declared only
+# filesys, and once the shell was evicted string.lib came back at refcount 0 and was
+# stranded for the session. The entry is only an address, so nothing but a source
+# scan can see the mismatch.
+& python "$PSScriptRoot/check-lib-declares.py"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # KickAssembler jar location - see tools/toolpaths.ps1
 . "$PSScriptRoot/toolpaths.ps1"                   # machine paths: $KickAssJar
 $kick = $KickAssJar
