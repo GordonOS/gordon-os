@@ -117,7 +117,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
 - The kernel is laid out in chains of code with `.pc` pins between them, and many
   addresses are ABI: tasks and `gfx.lib` hard-code them, and `main.asm` asserts them.
   `tools/verify-map.ps1` rebuilds the kernel and checks every free pocket. It expects
-  **443 B across 28 pockets** today. A change that is meant to move those figures passes
+  **440 B across 28 pockets** today. A change that is meant to move those figures passes
   `-ExpectTotal`/`-ExpectPockets` and updates [memory-map.md](../memory-map.md) in the same
   commit.
 - **Kernel core part 1** (`$0810-$0E0B`: `init`, scheduler, IRQ, syscall dispatcher) is
@@ -134,7 +134,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
   covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
 
 **The kernel's free space is a shared budget, and the items in this plan over-commit it.**
-[verify-map.ps1](../../tools/verify-map.ps1) reports **443 B across 28 pockets** today, and
+[verify-map.ps1](../../tools/verify-map.ps1) reports **440 B across 28 pockets** today, and
 the largest single run is the **215 B** one after core part 1 (`$0E0C-$0EE2`). Six items
 plus item 2's growth of `clearKArgShadow` all want that same run:
 
@@ -163,9 +163,9 @@ through a *specific* check, and `-ExpectTotal`/`-ExpectPockets` do not cover the
 
 | check | value today | moves when |
 |---|---|---|
-| `free total` / `pocket count` | 443 / 28 | any pocket changes |
+| `free total` / `pocket count` | 440 / 28 | any pocket changes |
 | `chain tail` (room below `$FC3F`) | 95 B | anything in the `$ECDC-$FC3E` chain grows — **item 3** |
-| `core headroom` (after `kernelCoreEnd` `$13CA`) | 10 B | **B2** (expects 7), and any core part 2 growth |
+| `core headroom` (after `kernelCoreEnd` `$13CD`) | 7 B | any core part 2 growth |
 | `loader headroom` (after `sprInstall`) | 9 B | **R6** |
 | `stub tail 1C6A` (before `sysExit`) | 4 B | **L1** |
 | `lib entries FF7E` | 104 B + 3 B | **L1** |
@@ -420,7 +420,8 @@ records it.
 
 - [ ] Implemented and tested.
 
-**Status: unconfirmed.** Found by reading the code; reproduce it before fixing it.
+**Status: confirmed and fixed 2026-12-09.** The wake is demonstrated deterministically
+under py65 (below); the window and the stale counter follow from the code. Not raced in VICE.
 
 **Problem.** While the loader registers a new task it parks it in `TA_SLEEPING` as a
 "hold", so the scheduler will not run it and eviction will not pick it
@@ -453,12 +454,29 @@ then `run` a task with an eager library (e.g. `gfxdemo`) so it lands in the same
 a breakpoint on the `sta taskState,x` in `irqSleepLp` (the wake) and check whether it fires
 while `dlNewTask` (`$5093`) equals that slot.
 
+**Confirmed deterministically instead (2026-12-09, py65).** Racing a real tick is a lottery,
+so the wake itself was run as a unit: `task_state` with slot 1 running, slot 2 `TA_SLEEPING`
+(the loader's hold) and `irqHandler` run once up to `switchTask`:
+
+```
+taskSleepTicks[2] = 1  ->  taskState[2] = 1 (ALIVE)   the hold did not survive one tick
+taskSleepTicks[2] = 0  ->  taskState[2] = 3 (SLEEPING), counter 255
+```
+
+So one tick is enough, and the counter alone decides. The other two facts are read off the
+code: `taskSleepTicks` has exactly one writer, `sysSleep` (`irq.inc` only decrements), and
+the hold spans `dlRegister`, whose FS and DMA calls return with interrupts enabled (the
+loader re-SEIs after each, see `dynload.inc` ~526/533). What remains is the lottery: a tick
+must land in one of those short CLI'd windows while the count is small.
+
 **How to implement.**
 1. In `scSetAlive` ([syscall.inc:331](../../src/kernel/syscall.inc#L331)), A is 0 at the
-   top for the `screenAlloc`/`screenOwner`/`taskShadowFlag` clears. Add
-   `sta taskSleepTicks,x` there. That is 3 bytes in core part 2, which has 10 B of
-   headroom (`kernelCoreEnd <= $13D4`); `verify-map.ps1`'s `core headroom` check will then
-   expect 7.
+   top for the `screenAlloc`/`screenOwner`/`taskShadowFlag` clears, so one more
+   `sta taskSleepTicks,x` rides there. That is 3 bytes in core part 2, which had 10 B of
+   headroom: `kernelCoreEnd` moved `$13CA` → `$13CD`, `verify-map.ps1`'s `core headroom`
+   check now pins 7, and the free total went 443 → **440** (28 pockets). `scSetAlive` is the
+   spawn syscall's slot initialiser, which runs **before** `rnSpawnOk` sets the hold, so the
+   clear lands in time.
    If V1 (the vertical-blank callback) is planned too, it also needs a slot-reuse clear
    here: put one `jsr slotReset` in `scSetAlive` instead and do both clears in that routine
    in the core part 1 run (see V1, step 3).
@@ -470,7 +488,10 @@ while `dlNewTask` (`$5093`) equals that slot.
    places to update (`ps` shows states, `compact` counts `TA_SLEEPING` as a blocker); only
    worth it if 255 ticks of margin is not enough.
 
-**Verify.** The repro no longer wakes the held slot early. Add a bugs.md entry.
+**Verify.** Unit-checked under py65: `scSetAlive` with X = 2 and `taskSleepTicks[2] = 9` now
+leaves 0 (state ALIVE, `screenAlloc` cleared as before). `verify-map.ps1` green at 440 B /
+28 pockets with the 7-byte core run at `$13CD-$13D3`, 241 asserts. `bugs.md` #228 records it.
+The run-time half — a spawned slot always starts at 0 — is what a session in VICE shows.
 
 **Done when** a spawned slot always starts with `taskSleepTicks = 0`, and bugs.md records it.
 
@@ -1314,7 +1335,7 @@ from the routine's entry to its return; for `switchTask`, to its return into `ir
 **Re-verified 2026-12-09 on `2bedb91`** (the plan's own commit): every row below reproduces
 to the cycle with the same command, so the table is a usable baseline for the items that
 quote it. The gate figures quoted elsewhere in this document were re-checked at the same
-time — `free total` 443 across 28 pockets, `chain tail` 95, `core headroom` 10,
+time — `free total` 440 across 28 pockets, `chain tail` 95, `core headroom` 7,
 `loader headroom` 9, `stub tail 1C6A` 4, and the pool at `basic` 108 / `musedit` 103. Note
 that some of the *reference* material contradicts these and is stale: see
 [Where the tree's own notes disagree](#where-the-trees-own-notes-disagree).
@@ -1368,9 +1389,9 @@ included.
 | note says | measured today | where |
 |---|---|---|
 | `basic` is "64 code + 27 gfx + 8 fp + 10 filesys = 109 of 109, margin zero" | **108, margin 1** (`gfx.lib` is 26 pages) | `check-pool-budget.ps1` |
-| core headroom "16B `$13C4-$13D3`", and elsewhere "`$13C7-$13D3`, 13B" | **10 B after `$13CA`** | `verify-map.ps1` `core headroom` |
+| core headroom "16B `$13C4-$13D3`", and elsewhere "`$13C7-$13D3`, 13B" | **7 B after `$13CD`** (B2 took 3) | `verify-map.ps1` `core headroom` |
 | the code chain "has 6 B of growth room (`$FC39-$FC3E`)" | **95 B** | `verify-map.ps1` `chain tail` |
-| "Free total is 493B across 28 pockets" | **443 B** across 28 | `verify-map.ps1` |
+| "Free total is 493B across 28 pockets" | **440 B** across 28 (B2 took 3) | `verify-map.ps1` |
 
 ---
 

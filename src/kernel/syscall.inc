@@ -334,6 +334,14 @@ scSetAlive:
     sta screenAlloc,x
     sta screenOwner,x
     sta taskShadowFlag,x
+    //  WARNING: and the sleep counter, or a slot recycled from a task killed
+    //  mid-sleep hands the loader's own TA_SLEEPING hold a count that expires:
+    //  one tick then flips the new task ALIVE while dlRegister is still patching
+    //  its libraries, and the tick's own switchTask runs it. `sysSleep` is the
+    //  only other writer, so this is the slot's starting state. Zero wraps the
+    //  IRQ's decrement to $FF, which is 255 ticks (4.3 s) -- far longer than any
+    //  load.
+    sta taskSleepTicks,x
     lda #1
     sta taskState,x             // mark ALIVE
     sta taskPriority,x          // initialise priority (A still = 1)

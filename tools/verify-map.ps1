@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '443',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '440',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '28'
 )
 
@@ -169,8 +169,8 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  $1C6E, which main.asm asserts as `libStubsEnd <= $1C6E`.
 $hit = @($runs | Where-Object { $_.Range -eq '1C6A-1C6D' })
 Check 'stub tail 1C6A   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free between libStubsEnd ($1C6A) and sysExit ($1C6E)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '13CA-13D3' })
-Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 10) ('{0} bytes free after kernelCoreEnd ($13CA), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
+Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  The below-pool band's spare run: scrollScreenSlot and the scroll-direction
 #  helpers end at $5675 and sprite.inc places rasterCommit at $567D, so this gap
 #  belongs to neither of them.

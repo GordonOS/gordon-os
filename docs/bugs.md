@@ -19,6 +19,55 @@
 # ACTIVE BUGS
 
 
+## Bug #228 — a spawned task could be woken while the loader was still holding it ✅ FIXED (2026-12-09)
+
+**Symptom.** None at rest: a newly loaded task could start running *before* the loader had
+finished registering it and loading its eager libraries. Its first call into a library would
+reach an entry that is still `jmp libTrap` (`C=1`, nothing happens), and its residency record
+may not exist yet — so the failure reads as a random crash or wrong behaviour in the first
+instructions of a newly run task.
+
+**Root cause.** Three facts compose:
+
+1. The loader parks a new slot in `TA_SLEEPING` as a **hold** (`rnSpawnOk`/`rlSpawnOk`) and
+   only sets `TA_ALIVE` at `dlRegNoEager`, after `dlRegister` has registered the task and
+   loaded its eager libraries.
+2. The IRQ's sleep loop decrements `taskSleepTicks` for **every** `TA_SLEEPING` slot and
+   wakes it at 0 — it cannot tell a real sleeper from the loader's hold.
+3. `taskSleepTicks` was written **only** by `sysSleep`, so a slot recycled from a task killed
+   mid-sleep carried its leftover count into the hold.
+
+The hold spans `dlRegister`, and its FS/DMA calls (`reuFindFile`, `reuDmaRange`) return with
+interrupts **enabled** — the loader re-SEIs after each — so a tick can land inside the hold.
+With a small leftover (1 is the worst) one tick flips the slot `TA_ALIVE`, and that same
+tick's `switchTask` runs it.
+
+**Confirmed (2026-12-09, py65).** `irqHandler` run once, up to `switchTask`, with slot 1
+running and slot 2 held:
+
+```
+taskSleepTicks[2] = 1  ->  taskState[2] = 1 (ALIVE)     the hold did not survive one tick
+taskSleepTicks[2] = 0  ->  taskState[2] = 3 (SLEEPING)  counter wraps to 255
+```
+
+The wake is deterministic once the counter is small; the rarity is only in *whether* a tick
+lands in one of those short CLI'd windows.
+
+**Fix.** [syscall.inc](../src/kernel/syscall.inc), `scSetAlive`: `sta taskSleepTicks,x` joins
+the existing zero-clears, so a slot always starts its life with a counter of 0 — which wraps
+to `$FF` (255 ticks, ~4.3 s) on the IRQ's first decrement, far longer than any load. That is
+3 bytes in core part 2: `kernelCoreEnd` moved `$13CA` → `$13CD`, the core's growth run is now
+7 B (`$13CD-$13D3`), and the free total 443 → **440** across the same 28 pockets.
+
+`scSetAlive` is the spawn syscall's slot initialiser and runs *before* `rnSpawnOk` sets the
+hold, so the clear is in time. py65 unit check: `scSetAlive` on a slot holding 9 now leaves 0.
+
+A stronger fix — a distinct `TA_HELD` state the sleep loop ignores — is not worth the bytes
+while 255 ticks of margin exists.
+
+---
+
+
 ## Bug #227 — `compact` moved the font's data but not `fontRec`, so all text became garbage ✅ FIXED (2026-12-09)
 
 **Symptom.** After `del <any file stored below the font>` and `compact`, every character drawn from
