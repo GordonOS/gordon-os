@@ -47,7 +47,7 @@ same 215 B run — see [the shared budget](#how-to-work-on-any-item)).
 
 **Main line**
 
-- [ ] [L2](#l2-granim-and-grview-load-gfxlib-and-never-call-it) — `granim` and `grview` stop loading `gfx.lib`
+- [x] [L2](#l2-granim-and-grview-load-gfxlib-and-never-call-it) — `granim` and `grview` stop loading `gfx.lib`
 - [ ] [L6](#l6-edit-calls-stringlib-without-declaring-it) — `edit` declares the `string.lib` it calls
 - [ ] [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) — `compact` keeps the font record valid (reproduce first)
 - [ ] [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) — spawn resets the sleep counter (reproduce first)
@@ -282,7 +282,7 @@ that task's header code size (+5/+6 in `tasks-out/*.bin`) against its next 256-b
 
 ### L2. `granim` and `grview` load `gfx.lib` and never call it
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** Both tasks declare `(1 << LIB_GFX)` in their header libMask
 ([granim.asm:44](../../src/tasks/dynamic/granim.asm#L44),
