@@ -489,9 +489,10 @@ must land in one of those short CLI'd windows while the count is small.
    worth it if 255 ticks of margin is not enough.
 
 **Verify.** Unit-checked under py65: `scSetAlive` with X = 2 and `taskSleepTicks[2] = 9` now
-leaves 0 (state ALIVE, `screenAlloc` cleared as before). `verify-map.ps1` green at 440 B /
+leaves 0 (state ALIVE, `screenAlloc` cleared as before). At run time in VICE, slot 2 was given
+a leftover of **7** and then spawned into: `taskSleepTicks[2]` went **7 → 0** with
+`taskState = 1` and `totalTasks` 2 → 3, and `gfxdemo` ran. `verify-map.ps1` green at 440 B /
 28 pockets with the 7-byte core run at `$13CD-$13D3`, 241 asserts. `bugs.md` #228 records it.
-The run-time half — a spawned slot always starts at 0 — is what a session in VICE shows.
 
 **Done when** a spawned slot always starts with `taskSleepTicks = 0`, and bugs.md records it.
 

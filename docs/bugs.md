@@ -62,6 +62,18 @@ to `$FF` (255 ticks, ~4.3 s) on the IRQ's first decrement, far longer than any l
 `scSetAlive` is the spawn syscall's slot initialiser and runs *before* `rnSpawnOk` sets the
 hold, so the clear is in time. py65 unit check: `scSetAlive` on a slot holding 9 now leaves 0.
 
+**Verified at run time (VICE, 2026-12-09).** Slot 2 was given a leftover of **7** — what a task
+killed mid-sleep leaves behind — and then spawned into:
+
+```
+before:  taskSleepTicks[2] = 7   totalTasks = 2
+during:  dlNewTask = 2  taskState = 1 (ALIVE)  taskSleepTicks = 0
+after:   slot 2  taskState = 1  taskSleepTicks = 0  totalTasks = 3
+```
+
+The counter is cleared by the spawn itself, so the loader's hold can never expire on it. With
+0 the IRQ's first decrement gives 255 ticks (~4.3 s), far longer than any load.
+
 A stronger fix — a distinct `TA_HELD` state the sleep loop ignores — is not worth the bytes
 while 255 ticks of margin exists.
 
