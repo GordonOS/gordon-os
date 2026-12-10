@@ -75,8 +75,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$CA8C-$CA98` | 13B | `kernel.asm` | `dlEvMaybeSelf` — caller-self detection for eviction (`dlEvMark`/`dlEvMarkShared`) |
 | `$CA99-$CBE5` | 333B | `main.asm` | dyn task tables + malloc table + per-task buffers |
 | `$CBE6-$CC7B` | 150B | `boot.inc` | boot task |
-| `$CC7C-$CCFE` | 131B | `readstr-resume.inc` | `scanOrYield` + `rsEnter`/`rsLostKeep` + `zeroSwitchShadow` |
-| `$CCFF-$CD0B` | 13B | — | free — below the pinned lib descriptors (`$CD0C`) |
+| `$CC7C-$CCD0` | 85B | `readstr-resume.inc` | `scanOrYield` + `zeroSwitchShadow` |
+| `$CCD1-$CD0B` | 59B | — | free — below the pinned lib descriptors (`$CD0C`) |
 | `$CD0C-$CD4B` | 64B | `main.asm` | lib descriptors |
 | `$CD4C-$CD5B` | 16B | `main.asm` | `dynTaskLibMask` |
 | `$CD5C-$CD6C` | 17B | — | free |
@@ -96,11 +96,12 @@ splits a block further where it is useful (the per-file split comes from
 | `$E105-$E106` | 2B | — | free |
 | `$E107-$E118` | 18B | `kernel.asm` | kStrcmp/kFillMatrix/kSetGfxMode/kFillColorRam/kFpCall/kReuDmaRange |
 | `$E119` | 1B | — | free |
-| `$E11A-$E247` | 302B | `kernel-vars.inc` | cursor/semaphore/keyboard/readString vars |
+| `$E11A-$E247` | 302B | `kernel-vars.inc` | cursor/semaphore/keyboard vars |
 | `$E248-$E4CE` | 647B | `screen-io.inc` | screen + cursor + blit |
-| `$E4CF-$EA70` | 1442B | `keyboard.inc` | keyboard scan + ring buffer + `readRow` |
-| `$EA71-$EC37` | 455B | `scroll-region.inc` (frag 1) | `setScrollRegion`/`scrollScreen`/`scrollScreenFocused`/`blitCharAt`/`blitCharAtRev` |
-| `$ECBA-$ECD8` | 31B | `scroll-region.inc` | `paRoute` — `kPrintCharAt`'s surface router, with 3B free above it (`$ECD9-$ECDB`) |
+| `$E4CF-$E7F0` | 802B | `keyboard.inc` | keyboard scan + ring buffer (the line editor is `string.lib`'s) |
+| `$E7F1-$E9B7` | 455B | `scroll-region.inc` (frag 1) | `slotRegionAddr`/`setScrollRegion`/`scrollScreen`/`scrollScreenFocused`/`blitCharAt`/`blitCharAtRev` |
+| `$EA3A-$EA58` | 31B | `scroll-region.inc` | `paRoute` — `kPrintCharAt`'s surface router |
+| `$EA59-$ECDB` | 643B | — | free — the line editor's old room; the band's unpinned tail slid down to close it |
 | `$ECDC-$F01B` | 320B | `gfx.inc` | bitmap mode switch + surface alloc + `printCharAt`. ⚠️ **`.pc`-anchored at `$ECDC`**: its data addresses are ABI (gfx.lib hardcodes `gfxPixelMasks`/`gfxCol`/`dispIsBitmap`/`kLineX1Lo`/`kBoxColor`), so it must not drift when `scroll-region.inc` changes size |
 | `$F01C-$F13B` | 288B | `text-blit.inc` | glyph blitters: `blitChar`/`blitFbCommon` (framebuffer) + `blitCharSlot`/`blitGlyphSlot` (REU slot); `blitGlyphFb` lives in the `$CDF5` pocket |
 | `$F13C-$F545` | 1034B | `screen-mgmt.inc` | surface alloc/free/share/view + `setGfxMode` |
@@ -127,7 +128,7 @@ splits a block further where it is useful (the per-file split comes from
 | `dynload.inc` | ✅ **1** — `$4310-$529D` (the band continues with `warmSpriteReset`, the free pocket upstream of `dlProbeFit`, and `sprInstall`) |
 | `malloc.inc` | ✅ **1** — `$F644-$F923` |
 | `polevict.inc` | ✅ **1** — `$F92E-$FA72` |
-| `scroll-region.inc` | frag 1 `$EA71-$EC37` + `paRoute` `$ECBA-$ECD8`; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` → `scroll-slot.inc` `$54AB-$5675` |
+| `scroll-region.inc` | frag 1 `$E7F1-$E9B7` + `paRoute` `$EA3A-$EA58`; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` → `scroll-slot.inc` `$54AB-$5675` |
 | `kernel.asm` | jump table `$E000-$E118` (no spare entry left — `kMouseCall` took the last one); `reuCmpName` `$F652`; `blitGlyphFb` `$CDF5`; the gfx.lib working RAM at `$FC3F-$FF7D` (one block) |
 | gfx.lib working RAM | **1** — flood-fill + ellipse + circle all at `$FC3F-$FF7D` |
 | `main.asm` | BASIC stub `$0801`; `reuDirBuf` `$13D4`; static data block `$189F-$1A16` (lib tables + LUTs + font record + taskShadow); `libHold` `$1D16-$1D3F` (the pocket below the data heap, filled exactly); kernel data `$4000-$4303` + `freeList` `$4304`; `scratchBuf` `$C400`; dyn tables `$CA99`; lib descriptors `$CD0C`; `dynTaskLibMask` `$CD4C`; scroll-region data `$CD6D`; sid.lib + ipc.lib entries + stubs + names + `kLibHold` `$FF7E-$FFE8` |

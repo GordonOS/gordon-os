@@ -26,7 +26,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `fsread.lib` | 9 | 3 | lazy | `kReuOpen` / `kReuReadAt` / `kReuDirEntry` | shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `type` |
 | `gfx.lib` | 2 | 13 | eager | `kPlot` / `kLine` / `kBox` / `kFillBox` / `kCircle` / `kEllipse` / `kFloodFill` / `kGetPixel` / `kClearBitmap` / `kSetGfxColor` / `kGfxChar` / `kGfxString` / `kFillMatrix` | `basic`, `fpdemo`, `gfxdemo`, `granim`, `grpaint`, `grview`, `spirog` |
 | `fp.lib` | 3 | 1 | eager | `fpExec` (FADD / FSUB / FMUL / FDIV / FPOW / FNEG / FABS / FINT / FSGN / FSQR / FEXP / FLOG / FSIN / FCOS / FTAN / FATN / FRND / FCMP / F2FX / AYFC / FMUL10 / FDIV10 / FLOAD / FSTORE / FPI / BYTEF) | `basic`, `fpdemo` |
-| `string.lib` | 4 | 7 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` | shell, `dir`, `ps`, `del`, `edit` |
+| `string.lib` | 4 | 8 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` / `kReadString` (the line editor) | shell, `dir`, `ps`, `del`, `edit`, `format` |
 | `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a `.mus` tune, blocking — from RAM in mode 0, or paged out of the REU filesystem in mode 1) / `kSidHush` (silence the SID, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi` and `grknoid` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
 | `ipc.lib` | 6 | 2 | lazy | `kIpcPost` (X = channel, A = byte — push into that channel's ring, blocking while full) / `kIpcPick` (X = channel → A = next byte, `C=1` when empty) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
 | `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
@@ -129,12 +129,12 @@ for programmers writing tasks):
   `kSpritePos` / `kSpriteReg` (all eight VIC sprites, driven by whichever task
   owns the display; the kernel keeps one task's sprite state live and hands it
   over when the display changes hands, so two sprite tasks coexist)
-- [`lib-mouse.md`](lib-mouse.md) — the Commodore **1351** (lib 8, call index 41
+- [`lib-mouse.md`](lib-mouse.md) — the Commodore **1351** (lib 8, call index 39
   `kMouseCall`): the device on control port 2 — the POT registers, the `$DC00`
   multiplexer select, the hold sequence — the `mtest` readout that settles it,
   and the `mouseKind` byte that says whether this machine has one
 - [`lib-joy.md`](lib-joy.md) — the joystick in either control port (lib 10,
-  call index 42 `kJoyCall`): why each port needs its own read around the
+  call index 43 `kJoyCall`): why each port needs its own read around the
   keyboard scan, and the focus gate
 
 ---
@@ -220,17 +220,17 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 | `libRefCount` | 16 | lib id | resident tasks depending on it |
 | `libJumpLo/Hi` | `LIB_CALLS` = 84 (×2 arrays = 168 B) | call index | address of the call's jump entry (read-only) |
 | `libColdOp/Lo/Hi` | 3 B | — | what `libFree` writes into a freed entry, chosen by `libPickCold`: `jsr libLazy` (lazy) or `jmp libTrap` (eager) |
-| free call indices | 41 (43-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
+| free call indices | 40 (44-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
-`LIB_CALLS = 84` (`main.asm`), with 43 in use, and the indices are allocated
+`LIB_CALLS = 84` (`main.asm`), with 44 in use, and the indices are allocated
 `time`=0–2, `fswrite`=3–8, `gfx`=9–21, `fp`=22 (one entry, reached at the
-fixed `kFpCall` jump entry `$E113`), `string`=23–29, `sid`=30–31
-(`kSidPlay`/`kSidHush`), `ipc`=32–33 (`kIpcPost`/`kIpcPick`),
-`sprite`=34–37 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
-`mouse`=38 (`kMouseCall`), `fsread`=39–41 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`),
-`joy`=42 (`kJoyCall`) —
-**indices 43-83 are free, and a further call costs one byte in each table and
+fixed `kFpCall` jump entry `$E113`), `string`=23–30 (`kReadString` is 30), `sid`=31–32
+(`kSidPlay`/`kSidHush`), `ipc`=33–34 (`kIpcPost`/`kIpcPick`),
+`sprite`=35–38 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
+`mouse`=39 (`kMouseCall`), `fsread`=40–42 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`),
+`joy`=43 (`kJoyCall`) —
+**indices 44-83 are free, and a further call costs one byte in each table and
 nothing else** — `LIB_CALLS` = 84 is the width that keeps `gfxRowLutLo`
 and every pinned address behind it from moving. `libJumpLo/Hi` hold the
 jump-entry address for each call index, so the jump entries stay **scattered**
@@ -418,7 +418,7 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | `LIB_FSREAD` | 9 | the shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `type` |
 | `LIB_GFX` | 2 | `basic`, `fpdemo`, `gfxdemo`, `grpaint`, `spirog` — **eager**, loaded at spawn |
 | `LIB_FP` | 3 | `basic`, `fpdemo` — **eager** |
-| `LIB_STRING` | 4 | the shell, `del`, `dir`, `ps` — lazy, loaded on first call |
+| `LIB_STRING` | 4 | the shell, `del`, `dir`, `edit`, `format`, `ps` — lazy, loaded on first call |
 | `LIB_SID` | 5 | `godzi`, `gortris`, `grknoid`, `sidplay` — lazy |
 | `LIB_IPC` | 6 | `ipctest`, and any task pair built on `ipc.lib` — lazy |
 | `LIB_SPRITE` | 7 | `godzi`, `grknoid`, `grpaint`, `sprdemo` — **eager** |

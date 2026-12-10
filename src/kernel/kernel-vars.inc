@@ -35,8 +35,8 @@ taskSrcPtrHi:
 taskSleepTicks:
     .fill MAX_TASKS, 0          // per-task sleep countdown (0=awake)
 
-readStrChar:
-    .byte 0                     // temp for character during kReadString
+    .byte $ea                   // spare: keeps the band's later addresses (the line
+                                //   editor keeps its key byte in string.lib)
 //  ADDRESS-STABILITY SLACK (6B): kReadString's per-task state lives at $4008, beside
 //  kArg, so the scheduler's kArg transfer carries it (main.asm). These bytes keep the
 //  band's later addresses where they are; nothing reads them. `$ea` like the other

@@ -104,7 +104,7 @@ loader does the rest. Nine ship today:
 | `fswrite.lib` | lazy | the REU filesystem, write half: `format`, `save`, `delete`, `rename`, `create`, `writeAt` (8 pool pages) |
 | `gfx.lib` | lazy | the bitmap primitive set (section 7) |
 | `fp.lib` | eager | the EhBASIC floating-point core, usable on its own — `fpdemo` is the demo |
-| `string.lib` | lazy | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, hex/decimal helpers |
+| `string.lib` | lazy | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, hex helpers, and `kReadString` — the line editor the shell's prompt uses |
 | `sid.lib` | lazy | the SID player (section 9) |
 | `ipc.lib` | lazy | the byte channels (section 2) |
 | `sprite.lib` | eager | the sprite API (section 8) |

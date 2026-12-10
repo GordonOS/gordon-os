@@ -16,10 +16,10 @@ Two halves are deliberately separate, and the split is the whole design:
 
 | | where | what |
 |---|---|---|
-| the **device** | `mouse.lib` (lib id 8, call index 41 `kMouseCall`) | reads the hardware and publishes signed deltas against the position it remembers. No policy, and it never reads `mouseKind` |
+| the **device** | `mouse.lib` (lib id 8, call index 39 `kMouseCall`) | reads the hardware and publishes signed deltas against the position it remembers. No policy, and it never reads `mouseKind` |
 | the **policy** | the `mouse` command → the kernel byte `mouseKind` (`$E530`, 0 = off, 1 = 1351) | *whether* this machine has one, which the consuming task reads at start-up |
 
-The library is **one dispatching call** — `kMouseCall` (call index 41), eager,
+The library is **one dispatching call** — `kMouseCall` (call index 39), eager,
 opcode in `A`, the `kFpCall` pattern — because the call-index space is spent: one
 entry leaves the room a later addition needs, and a second would nearly exhaust
 it. The opcodes and the `kArg` field offsets are in `src/libs/mouse.inc`.

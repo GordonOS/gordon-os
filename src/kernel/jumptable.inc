@@ -46,7 +46,7 @@
 .const kViewScreen    = $E057
 .const kShareScreen   = $E05A
 .const kTakeScreenOwnership = $E05D
-.const kReadString    = $E060
+.const kReadString    = $E060   // string.lib call 30 (lazy) -- declare LIB_STRING
 .const kSetTextColor  = $E063
 .const kSetCursorColor = $E066
 .const kReuToC64      = $E069
@@ -108,8 +108,8 @@
 .const kBlitChar       = $E0ED
 .const kBlitCharRev    = $E0F0
 .const kPrintGlyphAt   = $E0F3   // printGlyphAt, reached from the $1844/$CA6B pockets
-.const kMouseCall      = $E0F6   // mouse.lib call 41 (eager) -- the band's slack entry
-.const kJoyCall        = $1C63   // joy.lib call 42 (lazy) -- pinned below sysExit
+.const kMouseCall      = $E0F6   // mouse.lib call 39 (eager) -- the band's slack entry
+.const kJoyCall        = $1C63   // joy.lib call 43 (lazy) -- pinned below sysExit
 .const kReuCreate      = $E0F9   // filesys.lib in-place I/O (lazy)
 .const kReuOpen        = $E0FC
 .const kReuReadAt      = $E0FF

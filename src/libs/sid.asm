@@ -4,8 +4,8 @@
 //  The COMPUTE!'s Enhanced Sidplayer, packaged as a library so a task can play
 //  a tune without carrying a copy of the player:
 //
-//      kSidPlay   call 33 -- play a tune, BLOCKING, at a given speed
-//      kSidHush   call 34 -- silence the SID and stop a running player
+//      kSidPlay   call 31 -- play a tune, BLOCKING, at a given speed
+//      kSidHush   call 32 -- silence the SID and stop a running player
 //
 //  `kSidPlay` has ONE entry but TWO modes, because the call index space has no
 //  room for a third (its tables are flush against the gfx LUTs -- the same reason

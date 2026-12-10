@@ -8,9 +8,9 @@
 //  the library is refcounted, so a ring cannot be freed while a participant
 //  lives. The bytes therefore live in the pool, not in the kernel image.
 //
-//      kIpcPost   call 35 -- X = channel 0..3, A = byte -> push it (yields while full)
+//      kIpcPost   call 33 -- X = channel 0..3, A = byte -> push it (yields while full)
 //                          X = $80+c, A = length, kPtr = source -> a whole frame
-//      kIpcPick   call 36 -- X = channel 0..3 -> A = next byte, C=1 if empty
+//      kIpcPick   call 34 -- X = channel 0..3 -> A = next byte, C=1 if empty
 //                          X = $80+c, kPtr = dest -> A = length, C=1 if empty
 //
 //  WARNING: NO LOCK, AND NONE IS NEEDED. One writer owns `ipcHead`, one reader owns

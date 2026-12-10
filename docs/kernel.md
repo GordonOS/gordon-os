@@ -422,6 +422,11 @@ Block until a key is pressed. While no key is waiting the task is **parked**: it
 
 ### `kReadString` — `$E060`
 
+> **A `string.lib` call** (lib 4, call 30): the line editor is library code, so a task
+> that calls it declares `LIB_STRING` in its `libMask` (the shell and `format` do). The
+> entry stays at `$E060`; the first call loads `string.lib`. Its per-task state stays in
+> the kernel's switch block, and waiting for a key parks the task (`scanOrYield`).
+
 Read a line of keyboard input into a caller-provided buffer. Characters are echoed to the screen as they are typed. Supports **cursor keys** (← → HOME for navigation, mid-line editing), **backspace** (DEL key, including mid-line delete with redraw), and a **blinking white reverse-video cursor**. Once the buffer reaches max length, further characters are silently ignored — the routine continues waiting for RETURN. The buffer is always null-terminated.
 
 | | |
@@ -430,6 +435,7 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 | **Output** | Y = actual length (0 to maxLen), buffer null-terminated |
 | **Clobbers** | A, X, Y |
 | **Modifies** | `kPtr` (advanced past terminator), `kArg` (clobbered by internal `kPrintChar`) |
+| **Declare** | `LIB_STRING` |
 
 ```asm
     lda #<myBuffer

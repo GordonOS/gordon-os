@@ -35,9 +35,9 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
   and `joy.lib`'s one entry (`kJoyCall`) is pinned at `$1C63`, just below
   `sysExit`, with its name string.
 
-This gives **43 library call entry points** across the 11 libraries.
+This gives **44 library call entry points** across the 11 libraries.
 
-**Finding call sites.** Same recipe as the kernel doc: for each of the 43
+**Finding call sites.** Same recipe as the kernel doc: for each of the 44
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
 `jmp <name>`, excluding full-comment lines and the `kName: jmp <target>`
 definition lines themselves. A line may carry more than one call, and every one
@@ -57,14 +57,14 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 ## Summary
 
-- 11 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 43 call entry points
+- 11 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 44 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full.
-- 37 of them have at least one call site in the current source tree; 6 have
+- 38 of them have at least one call site in the current source tree; 6 have
   none.
-- **253 total call sites** found across `src/`.
+- **255 total call sites** found across `src/`.
 
 ## By library
 
@@ -74,7 +74,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 40 |
 | [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 38 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 7 | 18 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 20 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 12 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 57 |
@@ -404,6 +404,7 @@ rejected.
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
+| [`kReadString`](#kreadstring) | `$E060` | 2 | 2 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
 | [`kStrcmp`](#kstrcmp) | `$E107` | 2 | 2 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
@@ -423,6 +424,17 @@ rejected.
 | `src/tasks/cmd/dir.inc` | 5 |
 | `src/tasks/cmd/ps.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 1 |
+
+### kReadString
+
+`$E060` — Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it.
+
+**2 calls** across 2 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kStrcmp
 

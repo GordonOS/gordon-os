@@ -2,14 +2,14 @@
 
 A digital joystick in either control port, behind one dispatching call. It is
 lib id 10, **lazy** (the first call loads it), one page of pool, and call
-index 42. `gortris` and `grknoid` read their stick in port 2 through it.
+index 43. `gortris` and `grknoid` read their stick in port 2 through it.
 
 | | |
 |---|---|
 | Library | `joy.lib` — lib id 10 (`LIB_JOY`), `libMask` bit 10 (`$0400`), lazy |
 | Source | `src/libs/joy.asm`; constants in `src/libs/joy.inc` |
 | Size | 99 bytes of code — 1 pool page |
-| Entry | `kJoyCall` at `$1C63`, call index 42 |
+| Entry | `kJoyCall` at `$1C63`, call index 43 |
 | Consumers | `gortris`, `grknoid` |
 
 ## `kJoyCall` — `$1C63`

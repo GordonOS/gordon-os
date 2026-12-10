@@ -1990,7 +1990,8 @@ Use `kScanKeyboard` for non-blocking key checks. Returns `$FF` when no key is av
 
 ### Reading a full line
 
-Use `kReadString` to read a line of input with echo and backspace support. The routine blocks until RETURN is pressed — but only when the task owns keyboard focus. If the task does not own focus, it returns immediately with `Y = 0` (empty buffer).
+Use `kReadString` to read a line of input with echo and backspace support (it is a
+`string.lib` call: declare `LIB_STRING` in the header's `libMask`). The routine blocks until RETURN is pressed — but only when the task owns keyboard focus. If the task does not own focus, it returns immediately with `Y = 0` (empty buffer).
 
 ```asm
     lda #<lineBuf

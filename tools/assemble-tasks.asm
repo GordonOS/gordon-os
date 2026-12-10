@@ -340,7 +340,7 @@
 .pc = $5000 + SHIFT
 .import source "src/libs/fp.asm"
 
-// --- stringlib - lib 4 (lazy), relocatable ---
+// --- stringlib - lib 4 (lazy), relocatable; strlen/strcpy/strcmp/skipSpaces/byteToHex/hexDigit/nibbleToHex and kReadString, the line editor (call 30) -- the per-task state stays in the kernel switch block (docs/lib-string.md) ---
 .segmentdef stringlibOut [outBin="../tasks-out/temp/stringlib." + variant + ".bin"]
 .segment stringlibOut
 .pc = $5000 + SHIFT
@@ -364,13 +364,13 @@
 .pc = $5000 + SHIFT
 .import source "src/libs/sprite.asm"
 
-// --- mouselib - lib 8 (eager), relocatable; the 1351 reader behind one dispatching entry (kMouseCall, call 41): MOUSE_READ publishes raw x/y and signed deltas in kArg+0..3 with the buttons in A, MOUSE_ENABLE primes, MOUSE_DISABLE refuses. Reads $D419/$D41A with the PRA $DC00 select and DDRA per bit under SEI, and never consults mouseKind (docs/lib-mouse.md) ---
+// --- mouselib - lib 8 (eager), relocatable; the 1351 reader behind one dispatching entry (kMouseCall, call 39): MOUSE_READ publishes raw x/y and signed deltas in kArg+0..3 with the buttons in A, MOUSE_ENABLE primes, MOUSE_DISABLE refuses. Reads $D419/$D41A with the PRA $DC00 select and DDRA per bit under SEI, and never consults mouseKind (docs/lib-mouse.md) ---
 .segmentdef mouselibOut [outBin="../tasks-out/temp/mouselib." + variant + ".bin"]
 .segment mouselibOut
 .pc = $5000 + SHIFT
 .import source "src/libs/mouse.asm"
 
-// --- joylib - lib 10 (lazy), relocatable; the joystick in either control port behind one dispatching entry (kJoyCall, call 42): JOY_READ with X = port returns the held directions and fire active-high in A (JOY_UP/DOWN/LEFT/RIGHT/FIRE), 0 when the caller does not hold the keyboard focus. Port 1 is read with the keyboard rows deselected, both under SEI with $DC00/$DC02 restored (docs/lib-joy.md) ---
+// --- joylib - lib 10 (lazy), relocatable; the joystick in either control port behind one dispatching entry (kJoyCall, call 43): JOY_READ with X = port returns the held directions and fire active-high in A (JOY_UP/DOWN/LEFT/RIGHT/FIRE), 0 when the caller does not hold the keyboard focus. Port 1 is read with the keyboard rows deselected, both under SEI with $DC00/$DC02 restored (docs/lib-joy.md) ---
 .segmentdef joylibOut [outBin="../tasks-out/temp/joylib." + variant + ".bin"]
 .segment joylibOut
 .pc = $5000 + SHIFT

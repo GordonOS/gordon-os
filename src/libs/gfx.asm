@@ -50,8 +50,7 @@
 .const gfxOp            = $ED5D   // 0 = set/clear on gfxColor, 1 = XOR (see gfx.inc)
 .const gfxRowLutLo      = $1977
 .const gfxRowLutHi      = $1990
-.const gfxCellRowLutLo  = $19A9
-.const gfxCellRowLutHi  = $19C2
+// gfxCellRowLutLo/Hi (the video-matrix row bases) come from kernel-data.inc.
 
 .const BMPMODE_STD      = 2
 .const BMPMODE_MC       = 3

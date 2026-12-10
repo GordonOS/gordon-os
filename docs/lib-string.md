@@ -1,46 +1,44 @@
 # `string.lib` — Library Reference
 
-String manipulation + byte formatting library (lib id 4, **lazy**). Shared +
-refcounted like the other `.lib` binaries; loaded on first call by the lazy
-jump-table stubs.
+String manipulation, byte formatting and the line editor (lib id 4, **lazy**). Shared
+and refcounted like the other `.lib` binaries; loaded on the first call through a lazy
+jump-table entry.
 
 | | |
 |---|---|
-| Lib id | 4 |
-| Entries | 7 |
+| Lib id | 4 (`LIB_STRING`, `libMask` `$0010`) |
+| Entries | 8 |
 | Load policy | lazy |
+| Size | 1,006 B of code — 4 pool pages |
 | Source | `src/libs/string.asm` |
-| Kernel entry points | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, `kByteToHex`, `kHexDigit`, `kNibbleToHex` |
+| Kernel entry points | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, `kByteToHex`, `kHexDigit`, `kNibbleToHex`, `kReadString` |
 
-The seven jump-table entries are lazy stubs — the first call cold-loads
-`string.lib` and subsequent calls `jmp` through the resolved vector. The
-signature is the kernel call's own, so a caller is written the same way
-whether the routine is resident or lazily loaded. `kByteToDec` is resident
-in the kernel (used by `syscall.inc` for `"parent.N"` thread names).
+The eight jump-table entries are lazy entries: the first call loads `string.lib` and
+later calls `jmp` straight to the routine. The signature is the kernel call's own, so a
+caller is written the same way whether a routine is resident or in a library.
+`kByteToDec` stays resident (`syscall.inc` uses it for `"parent.N"` thread names).
 
-**Residency note:** the shell, `dir`, `ps`, and `del` declare lib id 4 in
-their header `libMask` (`$0010`, shell/`del` `$0012` with filesys), so `string.lib`
-is refcounted like any other lib and freed when the last declaring task
-exits. `time.lib`/`fswrite.lib` call into it as **undeclared** lib-to-lib
-dependencies (libs carry `libMask = 0`), so after a free the next such
-call cold-reloads it through the lazy stub. It occupies two pool pages
-(512 B) after first use (the wildcard matcher pushed it past one page).
+**Who holds it:** the shell, `dir`, `ps`, `del`, `edit` and `format` declare lib id 4, so
+`string.lib` is refcounted and freed when the last declaring task exits. The shell calls
+`kReadString` at every prompt, so in practice it stays loaded for the shell's whole life.
+A library cannot call another library's entry (`tools/check-lib-declares.py` enforces it).
 
 ---
 
 ## Entry points
 
-Call indices (base 26 = `time` 3 + `filesys` 9 + `gfx` 13 + `fp` 1):
+Call indices (base 23 = `time` 3 + `fswrite` 6 + `gfx` 13 + `fp` 1):
 
 | # | Entry | Signature |
 |---|---|---|
-| 26 | `strlen` | `(kPtr)` → A = length |
-| 27 | `strcpy` | `(kPtr)` → `(srcPtr)`, null-terminated copy |
-| 28 | `strcmp` | `(kPtr)` vs `(srcPtr)` → Z=1 equal/match; `kArg`=0 exact, `kArg`=1 wildcard (`*`/`?`) |
-| 29 | `skipSpaces` | advance `kPtr` past `$20`; A = first non-space, C=1 at EOL |
-| 30 | `byteToHex` | A → 2 hex chars at `(kPtr)` (lib-local `hexChars`) |
-| 31 | `hexDigit` | screen-code hex digit → nibble; C=1 on failure |
-| 32 | `nibbleToHex` | nibble (0–15) → screen-code hex char |
+| 23 | `strlen` | `(kPtr)` → A = length |
+| 24 | `strcpy` | `(kPtr)` → `(srcPtr)`, null-terminated copy |
+| 25 | `strcmp` | `(kPtr)` vs `(srcPtr)` → Z=1 equal/match; `kArg`=0 exact, `kArg`=1 wildcard (`*`/`?`) |
+| 26 | `skipSpaces` | advance `kPtr` past `$20`; A = first non-space, C=1 at EOL |
+| 27 | `byteToHex` | A → 2 hex chars at `(kPtr)` (lib-local `hexChars`) |
+| 28 | `hexDigit` | screen-code hex digit → nibble; C=1 on failure |
+| 29 | `nibbleToHex` | nibble (0–15) → screen-code hex char |
+| 30 | `readString` | `kReadString`, the line editor: `kPtr` = buffer, X = max length → Y = length |
 
 ### `kStrlen` — `$E021`
 
@@ -130,6 +128,27 @@ ignored).
 | **Output** | A = screen code (`'0'`–`'9'` = `$30`–`$39`, `'a'`–`'f'` = `$01`–`$06`) |
 | **Clobbers** | A |
 | **Preserves** | X, Y |
+
+---
+
+## `kReadString` — the line editor
+
+The full contract is in [kernel.md](kernel.md#kreadstring--e060); in short: `kPtr` =
+buffer (`maxLen + 1` bytes), X = max length → Y = length, the buffer null-terminated and
+`kPtr` past the terminator. Cursor keys, HOME, DEL (also mid-line), a blinking cursor.
+A task without the keyboard gets Y = 0 at once; a task that loses it mid-line gets Y = 0
+and the next call **with the same buffer** resumes the line.
+
+It moved here from the resident kernel, where it was 640 B (plus 46 B of resume helpers).
+What stayed resident is what the scheduler and other paths need: the per-task state in the
+switch block (`$4008-$400E`), `scanOrYield` (key waits park the task), and
+`zeroSwitchShadow` (a new task's state starts clean). The editor drives the kernel's own
+cursor, blink and char shadow, through internals `src/tasks/kernel-data.inc` publishes for
+it (`blitChar`, `pcShadowChar`, `scanOrYield`, the cursor bytes, `taskTextColor`, the matrix
+row LUT); `main.asm` asserts each address, so a kernel change that moves one fails the build.
+
+The line starts at column 0 of the row the call began on: HOME and the mid-line delete's
+redraw both assume it.
 
 ---
 

@@ -6,10 +6,10 @@
 //  sprite state LIVE at a time -- the display owner's. So there is no
 //  allocation, no slot translation and nothing to run out of.
 //
-//      call 37  kSpriteSheet  A = sprite, kPtr = FS filename
-//      call 38  kSpriteFrame  A = sprite, X = frame
-//      call 39  kSpritePos    X = sprite, A = x lo, Y = y, C = x high bit
-//      call 40  kSpriteReg    A = value, X = shadow offset (0..SPR_SHD_SIZE-1)
+//      call 35  kSpriteSheet  A = sprite, kPtr = FS filename
+//      call 36  kSpriteFrame  A = sprite, X = frame
+//      call 37  kSpritePos    X = sprite, A = x lo, Y = y, C = x high bit
+//      call 38  kSpriteReg    A = value, X = shadow offset (0..SPR_SHD_SIZE-1)
 //
 //  FOCUS POLICY. Sprites belong to the task whose surface is displayed, so each
 //  of these opens with the same guard -- `curTask` must equal `kbFocus`, else

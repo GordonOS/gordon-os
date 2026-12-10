@@ -193,3 +193,25 @@
 .const libNameHi       = $CD1C
 .const libEntryCount   = $CD2C
 .const libEager        = $CD3C
+
+// --- The line editor's view of the kernel (kReadString lives in string.lib) ---
+//  The editor runs as library code but drives the kernel's own cursor, blink and
+//  char shadow, so it needs these internals. main.asm asserts every one of them:
+//  if the kernel side moves, the build fails until this list is updated.
+.const blitChar          = $F01C   // A = screen code, X = col, Y = row: one glyph, no cursor
+.const pcShadowChar      = $CE93   // mirror kArg+6 into the char shadow at the cursor (SEI held)
+.const scanOrYield       = $CC7C   // the next key, or $FF after parking the task once
+.const cursorCol         = $E11A
+.const cursorRow         = $E11B
+.const blinkTick         = $E22A
+.const cursorVisible     = $E22B
+.const cursorOn          = $E22C
+.const taskTextColor     = $CBB6   // per-task text colour (fg nibble)
+.const gfxCellRowLutLo   = $19A9   // row * 40, lo -- the video-matrix row base
+.const gfxCellRowLutHi   = $19C2
+.const readStrBuf        = $4008   // kReadString's per-task state: the switch block
+.const readStrLen        = $400A
+.const readStrMax        = $400B
+.const readStrPos        = $400C
+.const readStrStartRow   = $400D
+.const readStrLost       = $400E   // 1 = the line was left unfinished on losing focus

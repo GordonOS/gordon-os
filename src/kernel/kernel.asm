@@ -95,7 +95,7 @@ kSwitchView:    jmp switchView
 kViewScreen:    jmp viewScreen
 kShareScreen:   jmp shareScreen
 kTakeScreenOwnership: jmp takeScreenOwnership
-kReadString:    jmp readString
+kReadString:    jsr libLazy        // string.lib call 30 (the line editor)
 kSetTextColor:  jmp setTextColor
 kSetCursorColor: jmp setCursorColor
 kReuToC64:      jmp reuToC64

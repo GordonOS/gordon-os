@@ -47,7 +47,7 @@ constants. Every task imports that file and calls kernel routines by name
   `kIpcPost`, `kIpcPick`, `kSpriteSheet`, `kSpriteFrame`, `kSpritePos`,
   `kSpriteReg`.
 
-That leaves **60 resident kernel entry points** — the `k*` constants in
+That leaves **59 resident kernel entry points** — the `k*` constants in
 `jumptable.inc` whose `kernel.asm` (or `main.asm`) target is a real resident
 label, including the helper entries explicitly marked `(resident)` in the
 source comments (`kReuDirPageDma`, `kReuCmpName`, `kReuFindFile`,
@@ -91,13 +91,13 @@ API surface this document is inventorying.
 
 ## Summary
 
-- 60 resident kernel entry points in scope (the `k*` jump-table
+- 59 resident kernel entry points in scope (the `k*` jump-table
   constants in `src/kernel/jumptable.inc` whose `kernel.asm` target is a real
   resident routine, not a `libLazy`/`libTrap` library dispatch — see
   [Methodology](#methodology)).
-- 52 of them have at least one call site in the current source tree;
+- 51 of them have at least one call site in the current source tree;
   8 have none (listed at the end).
-- **1261 total call sites** found across `src/`.
+- **1259 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -151,7 +151,6 @@ API surface this document is inventorying.
 | [`kReuCmpName`](#kreucmpname) | `$E0B7` | 3 | 1 | Compare one REU-FS directory entry's name against the target filename (internal helper behind `kReuFindFile`). |
 | [`kReuLoad`](#kreuload) | `$E087` | 3 | 3 | Load a named block from the REU filesystem into C64 memory. |
 | [`kSetScrollRegion`](#ksetscrollregion) | `$E0E7` | 3 | 3 | Set the current surface's scroll region (the rows that auto-scroll on print/newline overflow); stored per-surface, survives view switches and eviction. |
-| [`kReadString`](#kreadstring) | `$E060` | 2 | 2 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. |
 | [`kSetCharShadow`](#ksetcharshadow) | `$E09C` | 2 | 1 | Enable/disable the char shadow for the task's surface -- a REU mirror of every printed screen code, so text can be read back exactly (no glyph OCR). |
 | [`kCharAt`](#kcharat) | `$E09F` | 1 | 1 | Read one screen code back from the task's char shadow (exact text read-back); returns a space with C=1 if the shadow isn't enabled. |
 | [`kGetCursorOn`](#kgetcursoron) | `$E099` | 1 | 1 | Read the current cursor-enable state without clobbering X/Y (unlike `kGetCursor`). |
@@ -314,7 +313,7 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/cmd/pause.inc` | 4 |
 | `src/tasks/cmd/prio.inc` | 4 |
 | `src/tasks/cmd/resume.inc` | 4 |
-| `src/kernel/keyboard.inc` | 3 |
+| `src/libs/string.asm` | 3 |
 | `src/tasks/dynamic/ehbasic.asm` | 3 |
 | `src/tasks/cmd/compact.inc` | 2 |
 | `src/tasks/cmd/type.inc` | 2 |
@@ -347,7 +346,7 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 | `src/tasks/dynamic/grknoid.inc` | 8 |
 | `src/tasks/cmd/mousetest.inc` | 4 |
 | `src/tasks/dynamic/basic.asm` | 4 |
-| `src/kernel/keyboard.inc` | 2 |
+| `src/libs/string.asm` | 2 |
 | `src/tasks/cmd/banner.inc` | 2 |
 | `src/tasks/cmd/compact.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
@@ -758,7 +757,7 @@ Read the current kernel cursor position into X (col) and Y (row).
 |---|---:|
 | `src/tasks/dynamic/basicedit.inc` | 6 |
 | `src/tasks/dynamic/basic.asm` | 2 |
-| `src/kernel/keyboard.inc` | 1 |
+| `src/libs/string.asm` | 1 |
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/cmd/mousetest.inc` | 1 |
@@ -881,7 +880,7 @@ Set cursor visibility and sync the surface matrix tail in one call -- the low-le
 
 | File | Calls |
 |---|---:|
-| `src/kernel/keyboard.inc` | 4 |
+| `src/libs/string.asm` | 4 |
 | `src/tasks/dynamic/basicedit.inc` | 3 |
 | `src/kernel/kernel.asm` | 1 |
 
@@ -1072,17 +1071,6 @@ Set the current surface's scroll region (the rows that auto-scroll on print/newl
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
-
-### kReadString
-
-``$E060`` — **2 calls** across 2 file(s)
-
-Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/format.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kSetCharShadow
 

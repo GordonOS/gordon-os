@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '492',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '1178',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '33'
 )
 
@@ -158,8 +158,12 @@ Check 'printGlyphAt tail :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byt
 #  `$FBF3-$FC3E` (76B): blitGlyphFb (9B) sits in the `$CDF5` pocket rather than in
 #  the chain, and what leaves the chain is what the chain can grow by. Growing
 #  past `$FC3E` trips the `.pc = $FC3F` anchor.
-$hit = @($runs | Where-Object { $_.Range -eq 'ECD9-ECDB' })
-Check 'router ECD9      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes free above paRoute, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
+#  `$EA59-$ECDB` (643B): the line editor's old room (kReadString is string.lib's).
+#  The band's tail after it -- blinkReset and scroll-region.inc's first fragment,
+#  which nothing publishes -- slid down to close the gap, so the space collects
+#  here as one run under gfx.inc's `$ECDC` anchor.
+$hit = @($runs | Where-Object { $_.Range -eq 'EA59-ECDB' })
+Check 'band tail EA59   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 643) ('{0} bytes free after scroll-region.inc, under gfx.inc ($ECDC) -- the line editor moved to string.lib' -f ($hit | ForEach-Object { $_.Size }))
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
 $hit = @($runs | Where-Object { $_.Range -eq 'FBF3-FC3E' })
 #  The code-chain growth run below the $FC3F gfx scratch pin: 76B. gfxOp ($ED5D) is one
@@ -206,8 +210,8 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} byt
 $hit = @($runs | Where-Object { $_.Range -eq '4014-401F' })
 Check 'data gap 4014     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 12) ('{0} bytes free after the crash record, breakReq and fnaWaiter, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'taskKeyWait 4038  :' (Occupied 0x4038 0x404F) 'taskKeyWait fills the 24B gap between savedSP and taskState ($4050)'
-$hit = @($runs | Where-Object { $_.Range -eq 'CCFF-CD0B' })
-Check 'boot tail CCFF    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 13) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'CCD1-CD0B' })
+Check 'boot tail CCD1    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 59) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '0AAC-0ACF' })
 Check 'init tail 0AAC    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 36) ('{0} bytes free after initTCB_ptr, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'

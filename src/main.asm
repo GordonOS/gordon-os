@@ -221,7 +221,7 @@ libNameHi:
     .byte >libNameJoy
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 6, 13, 1, 7, 2, 2, 4, 1, 3, 1  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
                                             //   LIB_STRING LIB_SID LIB_IPC
                                             //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
                                             //   LIB_JOY (call-index bases)
@@ -276,20 +276,20 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
 
 //  LIB_CALLS is the width of both scan tables, and it is the ceiling the
 //  library system actually has (docs/dynamic-libraries.md section 4). The
-//  highest index in use is sprite.lib's kSpriteReg (40); 41-83 are free, and
+//  highest index in use is joy.lib's kJoyCall (43); 44-83 are free, and
 //  raising the ceiling is this one constant -- the fill below the tables holds
 //  `gfxRowLutLo` exactly where it is.
 .const LIB_CALLS = 84           // 2 tables x LIB_CALLS = the 168B $18CF-$1976 run
-                                //   time3 + fswrite6 + gfx13 + fp1 + string7
+                                //   time3 + fswrite6 + gfx13 + fp1 + string8
                                 //   + sid2 (kSidPlay/kSidHush)
                                 //   + ipc2 (kIpcPost/kIpcPick)
                                 //   + sprite4 (kSpriteSheet/Frame/Pos/Reg)
                                 //   + mouse1 (kMouseCall) + fsread3
-                                //   + joy1 (kJoyCall) = 43 in use
+                                //   + joy1 (kJoyCall) = 44 in use
                                 //  WARNING: a new call index costs one byte in each
                                 //  table and nothing else; LIB_CALLS is what keeps
                                 //  the pinned tail still.
-.const LIB_CALLS_USED = 43      // call rows actually listed below
+.const LIB_CALLS_USED = 44      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
@@ -302,14 +302,15 @@ libJumpLo:
     .byte <kFpCall                                          // fp 22
     .byte <kStrlen, <kStrcpy, <kStrcmp, <kSkipSpaces        // string 23-29
     .byte <kByteToHex, <kHexDigit, <kNibbleToHex
-    .byte <kSidPlay, <kSidHush                              // 30-31: sid.lib
-    .byte <kIpcPost, <kIpcPick                             // 32-33: ipc.lib
-    .byte <kSpriteSheet, <kSpriteFrame, <kSpritePos        // 34-36: sprite.lib
-    .byte <kSpriteReg                                      // 37: sprite.lib
-    .byte <kMouseCall                                      // 38: mouse.lib (eager)
-    .byte <kReuOpen, <kReuReadAt, <kReuDirEntry            // 39-41: fsread.lib
-    .byte <kJoyCall                                         // 42: joy.lib
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 43-83: unused, see below
+    .byte <kReadString                                      // 30: string.lib, the line editor
+    .byte <kSidPlay, <kSidHush                              // 31-32: sid.lib
+    .byte <kIpcPost, <kIpcPick                             // 33-34: ipc.lib
+    .byte <kSpriteSheet, <kSpriteFrame, <kSpritePos        // 35-37: sprite.lib
+    .byte <kSpriteReg                                      // 38: sprite.lib
+    .byte <kMouseCall                                      // 39: mouse.lib (eager)
+    .byte <kReuOpen, <kReuReadAt, <kReuDirEntry            // 40-42: fsread.lib
+    .byte <kJoyCall                                         // 43: joy.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 44-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
@@ -321,14 +322,15 @@ libJumpHi:
     .byte >kFpCall
     .byte >kStrlen, >kStrcpy, >kStrcmp, >kSkipSpaces
     .byte >kByteToHex, >kHexDigit, >kNibbleToHex
-    .byte >kSidPlay, >kSidHush                              // 30-31: sid.lib
-    .byte >kIpcPost, >kIpcPick                             // 32-33: ipc.lib
-    .byte >kSpriteSheet, >kSpriteFrame, >kSpritePos        // 34-36: sprite.lib
-    .byte >kSpriteReg                                      // 37: sprite.lib
-    .byte >kMouseCall                                      // 38: mouse.lib (eager)
-    .byte >kReuOpen, >kReuReadAt, >kReuDirEntry            // 39-41: fsread.lib
-    .byte >kJoyCall                                         // 42: joy.lib
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 43-83: unused
+    .byte >kReadString                                      // 30: string.lib, the line editor
+    .byte >kSidPlay, >kSidHush                              // 31-32: sid.lib
+    .byte >kIpcPost, >kIpcPick                             // 33-34: ipc.lib
+    .byte >kSpriteSheet, >kSpriteFrame, >kSpritePos        // 35-37: sprite.lib
+    .byte >kSpriteReg                                      // 38: sprite.lib
+    .byte >kMouseCall                                      // 39: mouse.lib (eager)
+    .byte >kReuOpen, >kReuReadAt, >kReuDirEntry            // 40-42: fsread.lib
+    .byte >kJoyCall                                         // 43: joy.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 44-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
 //  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the
@@ -470,6 +472,23 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: the block is sheet/hi/shadow/frames in that order", (spriteSheetHi - sprLiveState), 16
 .assert "kernel-data.inc alias: curTask moved", curTask, $FD
 .assert "kernel-data.inc alias: sprLiveOwner moved", sprLiveOwner, $CFFB
+.assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $F01C
+.assert "kernel-data.inc alias: pcShadowChar moved (string.lib's line editor)", pcShadowChar, $CE93
+.assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC7C
+.assert "kernel-data.inc alias: cursorCol moved (string.lib's line editor)", cursorCol, $E11A
+.assert "kernel-data.inc alias: cursorRow moved (string.lib's line editor)", cursorRow, $E11B
+.assert "kernel-data.inc alias: blinkTick moved (string.lib's line editor)", blinkTick, $E22A
+.assert "kernel-data.inc alias: cursorVisible moved (string.lib's line editor)", cursorVisible, $E22B
+.assert "kernel-data.inc alias: cursorOn moved (string.lib's line editor)", cursorOn, $E22C
+.assert "kernel-data.inc alias: taskTextColor moved (string.lib's line editor)", taskTextColor, $CBB6
+.assert "kernel-data.inc alias: gfxCellRowLutLo moved (string.lib's line editor)", gfxCellRowLutLo, $19A9
+.assert "kernel-data.inc alias: gfxCellRowLutHi moved (string.lib's line editor)", gfxCellRowLutHi, $19C2
+.assert "kernel-data.inc alias: readStrBuf moved (string.lib's line editor)", readStrBuf, $4008
+.assert "kernel-data.inc alias: readStrLen moved (string.lib's line editor)", readStrLen, $400A
+.assert "kernel-data.inc alias: readStrMax moved (string.lib's line editor)", readStrMax, $400B
+.assert "kernel-data.inc alias: readStrPos moved (string.lib's line editor)", readStrPos, $400C
+.assert "kernel-data.inc alias: readStrStartRow moved (string.lib's line editor)", readStrStartRow, $400D
+.assert "kernel-data.inc alias: readStrLost moved (string.lib's line editor)", readStrLost, $400E
 //  Task-side literals that must track the kernel: if the kernel side moves,
 //  the build fails HERE so both sides are updated together (the alias files
 //  are src/tasks/kernel-data.inc and src/tasks/sprite-shadow.inc).

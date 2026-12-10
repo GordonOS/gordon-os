@@ -19,6 +19,33 @@
 # ACTIVE BUGS
 
 
+## Bug #232 — deleting mid-line redrew the rest of the line wrong ✅ FIXED (2026-12-10)
+
+**Symptom.** At a shell prompt type `vxer`, press cursor-left twice and DEL: the line
+runs as `ver`, but the screen shows `vxab` until the cursor next moves over it.
+
+**Root cause.** Two faults in `kReadString`'s mid-line delete (`rsDelMid`), both present
+since the editor's cursor-key support:
+- the redraw loop loaded the character and then did `tya / pha` to save the index, so
+  `kPrintChar` printed the **index** (screen codes 1, 2, ... -- `a`, `b`) instead of the
+  shifted text; and it read the buffer through `kPtr`, which `kPrintChar` overwrites with
+  the colour-matrix address, so a second character would have come from the wrong place;
+- it assumed the cursor stood on the deleted character, but after a mid-line DEL the
+  cursor is one cell to the right of it (at the old position), so the redraw started one
+  column late and left the deleted character on screen.
+
+**Fix** (in `string.lib`, where the editor moved in K1): put the cursor on the deleted
+character's cell first (`slrCurToPos`, the code the routine already used to put the cursor
+back afterwards, now a subroutine), reload `kPtr` from `readStrBuf` on every pass, and save
+the index before loading the character. The bytes were found inside the library by
+sending five copies of "reset the blink, next key" to the one that already existed.
+
+**Verified.** VICE: `vxer` <- <- DEL shows `ver` (sampled across blink phases) and runs it;
+`vexyr` <- DEL DEL, `xver` <-<-<- DEL, `verr` DEL at the end, and `ve` HOME -> -> `r` all
+show and run `ver`. The same keys on the kernel before K1 show `vxab`.
+
+---
+
 ## Bug #231 — a background pixel in the first 256 bytes of a surface went one page below its slot ✅ FIXED (2026-12-10)
 
 **Symptom.** Run `fpdemo`, switch to the shell while it draws and back: the top of the sine

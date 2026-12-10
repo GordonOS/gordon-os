@@ -6,7 +6,7 @@
 //  docs/lib-mouse.md; this file is the reader, and it is DEVICE ONLY -- it never
 //  consults `mouseKind`, which stays the consuming task's business.
 //
-//      kMouseCall   call 41 -- A = opcode
+//      kMouseCall   call 39 -- A = opcode
 //        MOUSE_READ     -> kArg+0..3 = raw x, raw y, signed delta x, signed
 //                          delta y; A = the buttons (PA5..PA0, 1 = released);
 //                          C=0. C=1 = the reader is disabled and nothing moved.
@@ -66,7 +66,7 @@ mouseNameEnd:
     .fill 256 - (* - mouseBinStart), 0
 
 mouseCode:
-    .word mouseExec              // entry table -- 1 entry = call 41 (kMouseCall)
+    .word mouseExec              // entry table -- 1 entry = call 39 (kMouseCall)
 
 // --- the port select, its direction byte, and the button mask ---
 //  PRA bit 7 sets the pot mask that routes control port 2 to the SID's paddles
