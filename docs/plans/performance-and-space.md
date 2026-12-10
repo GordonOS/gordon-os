@@ -69,7 +69,7 @@ before starting a second one.
 - [x] [R2](#r2-brk-kills-the-faulting-task) — `BRK` kills the faulting task
 - [x] [R3](#r3-runstoprestore-breaks-the-focused-task) — RUN/STOP+RESTORE breaks the focused task
 - [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU
-- [ ] [J2](#j2-joystick-input-in-its-own-joylib) — joystick input in its own `joy.lib`
+- [x] [J2](#j2-joystick-input-in-its-own-joylib) — joystick input in its own `joy.lib`
 - [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
 - [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
 - [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
@@ -1934,7 +1934,29 @@ reboots byte for byte (`reufs.py ls` before and after).
 
 ### J2. Joystick input in its own `joy.lib`
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested (a held stick only under py65: VICE's monitor `JOYPORT SET`
+  does not reach the CIA in this setup, so a real press still needs a hand test).
+
+**Result.**
+- `joy.lib` is lib 10, lazy, 99 B of code (1 pool page), call index 42. `JOY_READ` with X =
+  port returns the five bits active-high, with Z/N following A (the restored `plp` would
+  otherwise hand back the caller's flags, and the games `beq` on the result); 0 with C = 0
+  for a task that is not `kbFocus`; C = 1 for a bad port or opcode. X and Y are kept.
+- `kJoyCall` (`jsr libLazy`) and the name string are pinned together at `$1C63-$1C6D`, against
+  `sysExit`, so the entry's address does not depend on libstubs' tail; `libStubsEnd` is now
+  asserted `<= $1C63`. Free total 579 → **568 B** (the 171 B run is 160 B); 253 asserts.
+- `gortris` and `grknoid` call it (port 2) and lost their own readers; the games go to **51**
+  and **47** pages. `basic` 108 and `musedit` 103 are unchanged.
+- **Verified under py65** (`joyExec` with a simulated CIA): both ports, a key held in column 0
+  not read as a port-1 direction, `$DC00`/`$DC02` restored, X/Y kept, Z from the result, the
+  caller's I kept, the focus gate, the bad port and bad opcode.
+- **Verified in VICE:** `gortris` loads the library on its first frame (`kJoyCall` becomes a
+  `jmp`, ref 1); the focused read runs every frame and an idle port reads 0; with the game
+  on a background screen the read stops (a seeded result byte is left alone) and resumes
+  when it comes back; quitting frees it (ref 0, the entry back to `jsr libLazy`). `grknoid`
+  the same, and its keyboard paddle and `q` still work.
+- Docs: `docs/lib-joy.md`, the library tables and counts, the programmers' guide's joystick
+  section (now a `kJoyCall` call), and the call inventories regenerated.
 
 **Problem.** There is no kernel or library call for the joystick. `gortris` and `grknoid`
 each carry their own port-2 reader ([gortris.inc:526](../../src/tasks/dynamic/gortris.inc#L526),
