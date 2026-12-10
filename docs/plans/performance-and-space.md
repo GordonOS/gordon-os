@@ -83,7 +83,6 @@ before starting a second one.
 - [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
 - [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
 - [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-- [ ] [F3](#f3-80-column-text) — 80-column text
 - [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
 - [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 
@@ -1695,7 +1694,6 @@ explicitly how it keeps them at 108 and 103 pages.
 | P2 | move constant tables out of the two big tasks | pool | medium | — |
 | F1 | shell history and completion | feature | medium | R1 |
 | F2 | persistence and clock on the Ultimate | feature | investigate first | — |
-| F3 | 80-column text | feature | very large | L1 |
 | V1 | vertical-blank callback for the display owner | display | small–medium | — (shares a helper with B2) |
 | V2 | raster splits at visible lines through a CIA #2 NMI | display | medium | — (independent of V1; shares its ownership rules) |
 
@@ -2278,20 +2276,6 @@ need the preload to accept a shorter file).
 
 **If it works.** A `sync` command that writes the REU image to USB, and setting the TOD
 clock from the RTC at boot (in the boot batch).
-
-### F3. 80-column text
-
-- [ ] Implemented and tested.
-
-**Problem and idea.** `edit` and the shell would benefit from 80 columns. In the hires
-bitmap, a 4×8 font fits two characters per 8×8 cell.
-
-**Costs, to weigh before starting.** Colour is per cell, so two neighbouring characters
-share a colour (use monochrome text). The text path (`printChar`, scrolling, the cursor,
-the character shadow) assumes 40 columns and sits in the pinned `$E11A` band. A
-4-pixel-wide font has to be drawn: the `pet80col` ROM in `charsets/` holds 8-pixel-wide
-glyphs. Each character's blit must mask a nibble instead of copying a cell. Realistic only
-after L1 frees kernel space, and as a per-surface mode rather than a global one.
 
 ### V1. A vertical-blank callback for the display owner
 
