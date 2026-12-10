@@ -77,7 +77,7 @@ Open, in order:
 2. [x] [K2](#k2-key-waits-block-instead-of-polling) — key waits block instead of polling
 3. [x] [K1](#k1-move-the-line-editor-into-stringlib) — the line editor moves into `string.lib`
 4. [x] [K5](#k5-screen-calls-move-into-screenlib) — `kShareScreen` and four unused screen calls move into a new `screen.lib` (decided 2026-12-10: before K3)
-5. [ ] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
+5. [x] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
 6. [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
 7. [ ] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout
 8. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
@@ -1750,7 +1750,7 @@ explicitly how it keeps them at 108 and 103 pages.
 | V2 | raster splits at visible lines through a CIA #2 NMI | display | medium | — (independent of V1; shares its ownership rules) |
 | K1 | the line editor moves into `string.lib` (+686 B kernel) | space | medium | K2 (recommended first) |
 | K2 | key waits block instead of polling (done: +18% `fpdemo` throughput) | speed | small | R1 (done) |
-| K3 | one shared helper for REU transfer setup (~150-200 B) | space | small–medium | K1 (some sites move) |
+| K3 | one shared helper for REU transfer setup (done: +84 B with the poll removal) | space | small–medium | K1 (some sites move) |
 | K5 | `kShareScreen` + four unused screen calls move into a new `screen.lib` (~340 B kernel) | space | small | K1 (done) |
 | K4 | consolidate the kernel layout | space / layout | small (no ABI change) to large (repack) | K1, K3; R6 before a repack |
 
@@ -2072,7 +2072,44 @@ task behind idle shells gets ~98% of the CPU.
 
 ### K3. One shared helper for REU transfer setup
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested (option C: the helper and the poll removal).
+
+**Result.** A careful survey before coding showed the estimate below was too high: most
+sites compute their C64 address, length or command, so only six fit a shared helper, and the
+helper costs ~70 B. Implemented as two parts (the user chose both):
+- **`reuGo`** (`src/kernel/reu-go.inc`, 71 B at `$FA7C`): the caller sets the REU address,
+  bank and address control, then `jsr reuGo` followed by 5 inline bytes (C64 address, length,
+  command); execution continues after them. Preserves X, Y and the caller's I flag; uses
+  `tmpPtr` under its own SEI (the only other user is the IRQ's blink code, which never calls
+  these routines). Used by `charAt`, `csrSyncTail`, `getTaskName`, `initTCB_ptr`,
+  `zeroSwitchShadow` and `reuFillC64`'s bounce write.
+- **Status polls dropped** where nothing needs them, on the same reasoning as item 6 (every
+  command in the tree is immediate -- checked for kernel, libraries and tasks -- so a transfer
+  has finished when its trigger store retires, and a stale end-of-block bit cannot mislead
+  any later poll): `charAt`, `csrSyncTail`, `readRow`, `getTaskName`, `initTCB_ptr`,
+  `reuDirPageDma` and the four in `rdsProbe`. Kept: the public `kReuToC64`/`kReuFromC64`/
+  `kReuFillReu`/`kReuFillC64` (they return the status in A) and the scheduler's `stackDma`.
+- **Kernel: 1,520 -> 1,604 B free (+84 B)**, 34 pockets (one new run, `$C9FC-$CA1A` 31 B,
+  after `reu.inc`). Init tail 36 -> 62 B, `reu-fs` tail 5 -> 33 B, boot tail 59 -> 74 B, the
+  run below the tune flag 13 -> 33 B; the chain tail 416 -> 380 B (it holds the helper).
+  `blitChar` and `surfFreeSlot` moved down 21 B; their `kernel-data.inc` aliases and asserts
+  follow, and `string.lib`/`screen.lib` are rebuilt against them.
+- **Speed:** hot paths unchanged (`printChar` 715, a task switch 174 cycles). A converted call
+  costs ~100-180 cycles more (`initTCB_ptr` 252 -> 432, once per task start); every site
+  without the helper is a little faster.
+- **Verified under py65, differentially:** each converted routine run on the K5 kernel and on
+  the new one from the same RAM + REU state -- `charAt` (shadow on/off), `csrSyncTail`
+  (background/displayed), `readRow`, `getTaskName` (thread name), `initTCB_ptr`,
+  `zeroSwitchShadow`, `reuFillC64`, `reuDirPageDma` (read/write), `reuDetectSize` (16 MB) --
+  comparing every C64 byte written, the whole 16 MB REU, the REU registers and the contract
+  outputs: identical (the one register that differs holds `zsZero`'s address, which moved,
+  and is compared relative to it). `reuGo` unit-tested with interrupts on and off (inline
+  skip, X/Y/I/SP kept, the data moved). The regression checks (K2, R1/R2, R3, switch block,
+  stack DMA, `initTCB_ptr`, `screen.lib`) pass.
+- **Verified in VICE:** the same scripted session on both kernels gives the same screens:
+  boot (256 REU banks detected), `ver`, `ps`, `dir`, `copy`/`dir`/`del`, a line edited with
+  DEL, `time`, `gortris` with its music thread listed by `ps` (`gortris.0`) and killed,
+  `basic` with lines entered, listed and run.
 
 **Problem.** The kernel programs the REU in 26 places, and most of them inline the whole
 register setup: C64 address (2 B), REU address and bank (3 B), length (2 B), address
