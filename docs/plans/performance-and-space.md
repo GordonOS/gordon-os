@@ -79,21 +79,22 @@ Open, in order:
 4. [x] [K5](#k5-screen-calls-move-into-screenlib) — `kShareScreen` and four unused screen calls move into a new `screen.lib` (decided 2026-12-10: before K3)
 5. [x] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
 6. [x] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
-7. [ ] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout
-8. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
-9. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
-10. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
-11. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
-12. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
-13. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
-14. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
-15. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
-16. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
-17. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-18. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
-19. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
-20. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
-21. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
+7. [x] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout (decided 2026-12-10: a one-time repack, no address restrictions; the pool grows by 4 pages, leaving kernel space for V1, V2, R4 and R5)
+8. [ ] [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu) — the shell's messages move to a file in the REU (decided 2026-12-10: after K4)
+9. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
+10. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
+11. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
+12. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
+13. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+14. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
+15. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
+16. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
+17. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
+18. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
+19. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
+20. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
+21. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
+22. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -1710,6 +1711,15 @@ included.
 - **Compressing the relocation tables** (2 B per fixup today). They are read from the REU in
   128-entry chunks into the header page and never take up task memory. Applying `musedit`'s
   1,956 fixups costs roughly 0.1 s at load (estimate).
+- **The kernel's own messages to the REU** (measured 2026-12-10). The kernel carries only 175 B of
+  text in 17 strings: `"reu required"` (must stay -- it prints when there is no REU),
+  `"gordonOS"`/`"boot"` (read in place), 12 library names (130 B: the loader needs each to find its
+  file, and `pool` reads them through `libNameLo/Hi`) and two messages, `"could not load "` and
+  `"bad library entry"` (34 B). Fetching from the REU needs a known home for the strings (a fixed
+  REU address written by the image build, or a file resolved at boot, ~40 B) and a fetch-and-print
+  routine (~20-25 B) plus ~10 B per call site: for the two messages that is a net loss, for the
+  names perhaps 60-80 B at the cost of a copy before every library load and a change to every
+  `libNameLo/Hi` reader. The shell's messages are the worthwhile case: [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu).
 - **Merging the small `.com` commands into the shell.** It would make the resident shell
   bigger in task memory to save REU space, which is plentiful.
 - **Raster splits through the raster IRQ** -- moved: the analysis and the NMI route that
@@ -1752,7 +1762,8 @@ explicitly how it keeps them at 108 and 103 pages.
 | K2 | key waits block instead of polling (done: +18% `fpdemo` throughput) | speed | small | R1 (done) |
 | K3 | one shared helper for REU transfer setup (done: +84 B with the poll removal) | space | small–medium | K1 (some sites move) |
 | K5 | `kShareScreen` + four unused screen calls move into a new `screen.lib` (~340 B kernel) | space | small | K1 (done) |
-| K4 | consolidate the kernel layout | space / layout | small (no ABI change) to large (repack) | K1, K3; R6 before a repack |
+| S1 | the shell's messages move to a file in the REU (~2-3 pool pages) | pool | medium | K4 (recommended first) |
+| K4 | consolidate the kernel layout; the pool grows 109 -> 113 pages | space / layout | small (no ABI change) to large (repack) | K1, K3; R6 before a repack |
 
 ### Recommended order for the open items
 
@@ -1978,6 +1989,37 @@ harness) or, in VICE, a scratch task that calls `kViewScreen`, `kGetScrollRegion
 
 **Done when** the four calls work from `screen.lib` and the kernel has the bytes back.
 
+### S1. The shell's messages move to a file in the REU
+
+- [ ] Implemented and tested.
+
+**Problem.** The shell is resident almost all the time and is 18 pages since R6. It carries
+**796 bytes of message text in 55 strings** (`shell.inc`'s `.text`s: errors, usage lines,
+help) -- nearly three of those pages -- and its last page uses only 28 B.
+
+**What it gains.** ~2-3 pool pages for as long as a shell is resident (18 -> ~15-16): more
+room for whatever runs beside it. `basic` and `musedit` are not affected either way (they
+run with the shell evicted).
+
+**How to implement (sketch).**
+1. The build writes the messages to a file in the REU filesystem (e.g. `shell.msg`): the
+   strings, NUL-terminated, in a fixed order, plus an offset table -- generated from the same
+   source so the shell and the file cannot drift (a build check compares them).
+2. The shell resolves the file once at start (`kReuOpen`, `fsread.lib`, which it holds
+   anyway) and keeps its record; printing message N reads it with `kReuReadAt` into a small
+   buffer (the longest message, ~40 B) and prints that.
+3. The command-name table stays in the shell: it is needed to parse every line.
+
+**Traps.** A message must print even when the filesystem is the thing that failed (`? no fs`
+and the load errors): keep those few in the shell, or fall back to a number. The buffer is
+per instance (the shell is re-entrant). `compact` moves files: re-resolve after it, as the
+font record is (B1).
+
+**Verify.** Every message the shell prints, before and after, identical (a scripted VICE
+session through each error path); the shell's page count; `check-pool-budget`.
+
+**Done when** the shell is ~15-16 pages and every message reads as before.
+
 ### K2. Key waits block instead of polling
 
 - [x] Implemented and tested.
@@ -2166,7 +2208,31 @@ spawn into a reused slot (#229 shadow clear), a filesystem `dir`, boot.
 
 ### K4. Consolidate the kernel layout
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Done (2026-12-10).**
+- The pool is `$5300-$C3FF`, **113 pages** (109 before). `scroll-slot.inc`, `sprInstall`
+  (now `spr-install.inc`) and `pool-top.inc` fill the band tail after `scroll-region.inc`
+  (`$EA4C-$ECD6`, 5 B left); `rasterCommit` (now `raster-commit.inc`), `font-help.inc`,
+  `cursor-helpers.inc` and `slot-shadow.inc` fill the chain tail after `dphAbiCheck`
+  (`$FAD7-$FC31`, 13 B left). `SID_POS_BLOCK` and `tickCount` are at `$4014-$401C`
+  (`kernel-shared.inc` publishes both; `sid.asm` and `musedit` use the constant). The
+  pool bitmap is 15 bytes, so the malloc tables and the data after them moved up one
+  byte (`kernel-data.inc` and its asserts follow). `sprInstall`'s alias was not asserted;
+  it is now. `TASK_ABI` is 2.
+- **Kernel: 1,587 -> 562 B free, 32 pockets.** Pool budget: `basic` 108 of 113 (margin
+  1 -> 5), `musedit` 103 (margin 6 -> 10).
+- Tests: build, `verify-map` and every gate green; every `kernel-data.inc` and jump-table
+  alias checked against `main.sym` (212); the py65 regression checks; a py65 differential
+  of every relocated routine against the R6 kernel (67 checks: `clearSlotShadows`,
+  `sprInstall` x4, `rasterCommit` x3, `fontDmaTo`, `fontGlyph`, `dlInstallCursor`,
+  `scrollScreenSlot` x2, `scrollRegionDown`, top-down placement relative to the pool, the
+  113-page bound). VICE, the same session on both kernels (every library, `fstest`, `ws`,
+  `sprdemo` with focus changes and a `dir` scrolling behind it, `sidplay`, `gortris`,
+  `grknoid`, `fpdemo`, `grview`, `musedit`, `basic`): identical apart from the pool
+  addresses. **`musedit commodo` now plays**: on the 109-page pool `SPACE` could not load
+  `sid.lib` beside it (the block stayed zero), on 113 pages the player's block advances and
+  stops on `SPACE`.
 
 **Problem.** Free space is **568 B in 34 pockets**: the nine largest hold 476 B, and the
 other **25 pockets are 1-7 B each, 92 B in total**, too small for anything. The
@@ -2212,6 +2278,34 @@ scattered:
 2. Level 1 only, or the repack?
 3. For a repack: which addresses stay fixed regardless (`taskState $4050`, `osName $0AD0`,
    the jump table at `$E000`)?
+
+**Decided 2026-12-10: the repack also grows the pool, by 4 pages, not by the 5 that
+would fit.** The repack can turn the blocks between the loader and the pool (`$52DC-$56FF`)
+into pool pages. The kernel space the open items still need sets how far to go:
+
+| Item | Kernel bytes |
+| --- | --- |
+| V1 vertical-blank callback | ~60 |
+| V2 raster splits (dispatch, init, `stackDma`, data; a line table ~80) | ~55-100 |
+| R4 REU size check at boot | ~60 |
+| R5 runtime checks (debug build; can also take the release build's free space) | ~150-200 |
+| **Total** | **~325-420** |
+
+- **4 pages** (pool `$5300-$C3FF`, 109 -> 113 pages): move `$52DC-$56FF` (1,007 B) into the
+  band tail at `$EA4C` and the chain tail at `$FAD7`. Kernel free **1,587 -> ~563 B**, enough
+  for every item above plus ~140 B of headroom for fixes.
+- **5 pages** (pool `$5200`) would also move the loader's last 237 B (`dlCopyArgs` to the end)
+  and leave **~307 B**, which is short of the items above.
+
+**The pool and the kernel can trade pages later.** Each page is 256 B, and moving the
+boundary costs one `POOL_BASE` change, the R6 interface bump and the `check-pool-budget`
+run:
+
+- once V1, V2, R4 and R5 are in, whatever kernel space is left (at least ~140 B, plus the
+  36 B left below `$5300`) can be **reclaimed for the pool**: a 5th page needs the loader's
+  tail moved (`$5200-$529A` plus the blocks at `$529E-$52DB`, ~215 B in all);
+- if an item needs more kernel space than is left, a pool page can be given back the same
+  way, as long as `basic` (108 pages) and `musedit` (103) still fit.
 
 **Verify.** `verify-map`'s pocket list (the target counts above); the full build and
 gates; a VICE boot and the regression checks (`check_*.py`); for a repack, every task run
