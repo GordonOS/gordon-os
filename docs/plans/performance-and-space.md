@@ -75,7 +75,7 @@ Open, in order:
 
 1. [ ] [C1](#c1-ci-builds-the-kernel-and-tasks) — CI builds the kernel and tasks
 2. [x] [K2](#k2-key-waits-block-instead-of-polling) — key waits block instead of polling
-3. [ ] [K1](#k1-move-the-line-editor-into-stringlib) — the line editor moves into `string.lib`
+3. [x] [K1](#k1-move-the-line-editor-into-stringlib) — the line editor moves into `string.lib`
 4. [ ] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
 5. [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
 6. [ ] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout
@@ -1783,7 +1783,38 @@ Decided 2026-12-10 after a review of the tree with J2 in. The checklist in
 
 ### K1. Move the line editor into `string.lib`
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Result.**
+- **Kernel: 492 -> 1,178 B free** (+686 B), as predicted. The band's unpinned tail
+  (`blinkReset`, `scroll-region.inc`'s first fragment) slid down 640 B, so the space is
+  **one 643 B run at `$EA59-$ECDB`**; the readstr-resume block lost 46 B and its run below
+  the lib descriptors is now **59 B** (`$CCD1-$CD0B`). Still 33 pockets.
+- `kReadString` keeps `$E060`, now a lazy entry (`jsr libLazy`), call **30** -- `string`'s
+  8th entry; `sid`..`joy` moved up one index each (31-43), `LIB_CALLS_USED` 44. `format`
+  declares `LIB_STRING`.
+- **`string.lib` 335 -> 1,006 B, 4 pages** (18 B under the edge). It first came out at 1,032 B
+  (5 pages); trimmed inside the moved code: a `jmp` to the next instruction, two reloads of
+  a zero `A`, two `bne`/`jmp` pairs that could branch, and five copies of "reset the blink,
+  next key" sent to the one that already existed. **Pool:** shell 21 -> 23, `edit` 80 -> 82,
+  `del` 14 -> 16, `dir` 8 -> 10, `ps` 4 -> 6, `format` 9 -> 13; **`basic` 108 and `musedit`
+  103 unchanged.**
+- The editor's kernel internals are published in `src/tasks/kernel-data.inc` (`blitChar`,
+  `pcShadowChar`, `scanOrYield`, the cursor bytes, `blinkTick`, `taskTextColor`, the matrix
+  row LUT, the `readStr*` state) and each is asserted in `main.asm` (271 asserts). `csrBoth`
+  goes through its existing entry `kCsrBoth`; `blinkReset` (two stores) is copied into the
+  library. `gfx.lib`'s own copies of the matrix-row LUT addresses now come from
+  `kernel-data.inc`.
+- **Bug #232 found and fixed** while testing (pre-existing, see `bugs.md`): a mid-line DEL
+  redrew the rest of the line with the index instead of the characters, one column late.
+- **Verified in VICE:** boot to the shell prompt (the first `kReadString` loads
+  `string.lib`, `$E060` becomes `jmp $BF51`); `pool` shows `string` at 4 pages; HOME,
+  cursor left/right, DEL at the end and mid-line all show and run the right line; `format`'s
+  prompt answers `n` -> "cancelled"; an empty RETURN gives a new prompt; the #229 scenario
+  (half a line in shell 1, `fsinfo` in shell 2, finish in shell 1) runs `fsinfo`.
+- py65 regression checks pass (K2, R1/R2, R3, switch block, stack DMA, `initTCB_ptr`);
+  `check_resume.py` tested the resume helpers as kernel routines and does not apply any
+  more -- the #229 VICE scenario covers them.
 
 **Problem.** `readString` -- the shell's line editor, behind `kReadString` (`$E060`) -- is
 resident kernel code: **640 B at `$E7DA-$EA59`** in `keyboard.inc`, plus its resume helpers
