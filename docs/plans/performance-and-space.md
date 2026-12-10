@@ -78,7 +78,7 @@ Open, in order:
 3. [x] [K1](#k1-move-the-line-editor-into-stringlib) — the line editor moves into `string.lib`
 4. [x] [K5](#k5-screen-calls-move-into-screenlib) — `kShareScreen` and four unused screen calls move into a new `screen.lib` (decided 2026-12-10: before K3)
 5. [x] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
-6. [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
+6. [x] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
 7. [ ] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout
 8. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
 9. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
@@ -2554,7 +2554,37 @@ broken invariant.
 
 ### R6. Interface version in task headers
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Result.**
+- `TASK_ABI = 1` and `HDR_ABI = 255` in `src/kernel/task-header.inc` (imported by both builds),
+  with the rule for bumping it. A `HeaderTail(<binStart>)` macro pads the header page and
+  writes `TASK_ABI` in byte 255; all 53 task and library wrappers use it.
+- The task build re-emits every header from its fields (`gen-task-asm.ps1`) and used to
+  zero-pad to 256, which dropped the byte: it now pads to 254 and copies byte 255.
+- `dynParseHeader`'s first instruction is `jsr dphAbiCheck` (20 B in the code chain): a
+  mismatch drops the parser's return address and returns to ITS caller with C=1, kArg = 14.
+  Task loads, restores after eviction and library loads all go through it. **The loader block
+  had no room** (`$4310-$529D`, then `warmSpriteReset` pinned at `$529E`; the plan's "9 B of
+  headroom" was another block's), so the check is out of line, and the fixup-trailer error
+  became a `jmp` to `dphBadMagic` instead of its own copy -- the block is 3 B smaller.
+- The shell prints error 14 as `? built for another gordonOS`; a library from another build
+  gives `could not load <name>`.
+- `check-task-headers.py` now requires zero padding to byte 254 and `TASK_ABI` in byte 255
+  (negative-tested: a cleared byte 255 and a stray padding byte both fail);
+  `check-header-offsets.ps1` accepts exactly `HDR_ABI` at 255.
+- **Costs:** kernel 1,604 -> 1,587 B free (35 pockets: the loader's new 3 B tail); **the shell
+  grows 17 -> 18 pages** (its last page had 12 B spare; the message and dispatch are ~40 B).
+  `basic` 108 and `musedit` 103 unchanged.
+- **Verified under py65** (23 checks): five real headers (a command, the shell, two libraries,
+  `basic`) parse as before; byte 255 = 0, 2 or 255 gives C=1, kArg = 14, back at the caller
+  with the stack balanced; bad magic and a misplaced fixup table still give error 1. The
+  regression checks pass.
+- **Verified in VICE** (scratch image with a `pso.com` and a `time.lib` whose byte 255 is 0):
+  `pso` -> `? built for another gordonOS`; `time` -> `could not load time.lib`; every other
+  library and a spread of tasks load -- `ps`, `dir`, `copy`, `del`, `ipctest` (PASS), `fpdemo`
+  (gfx + fp), `gortris` (sid + joy, its music thread in `ps`), `sprdemo` (sprite), `mtest`
+  (mouse), `basic`.
 
 **Problem.** Tasks call the kernel at fixed addresses and read published kernel variables
 (`kernel-data.inc`). Binaries travel between builds through `reufs.py`, `reufs-gui.py` and
