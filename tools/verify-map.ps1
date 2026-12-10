@@ -164,7 +164,7 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  clearKArgShadow sits at the top of the run, below libNameMouse, so the run stays
 #  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
 $hit = @($runs | Where-Object { $_.Range -eq '0EC0-0F9F' })
-Check 'core run 0EC0     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 224) ('{0} bytes free after core part 2, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
+Check 'core run 0EC0     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 224) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
 Check 'clearKArgShadow   :' (Occupied 0x0FA0 0x0FBF) 'clearKArgShadow (32B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's

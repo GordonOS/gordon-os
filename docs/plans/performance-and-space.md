@@ -43,7 +43,8 @@ both in the same edit and the list and the record cannot drift apart.
 The order is [the suggested one](#overview-and-order), with two orderings forced
 by the code: B1 before 3 (a stale `fontRec` hides a regression in the new glyph
 path), and item 1 before any further core-part-1 item (R2/R3/R4/V1 all want the
-same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
+same core part 1 run — see [the shared budget](#how-to-work-on-any-item)). Items 1,
+R2 and R3 have landed, so that second ordering no longer binds.
 
 **Main line**
 
@@ -126,65 +127,63 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
 - The kernel is laid out in chains of code with `.pc` pins between them, and many
   addresses are ABI: tasks and `gfx.lib` hard-code them, and `main.asm` asserts them.
   `tools/verify-map.ps1` rebuilds the kernel and checks every free pocket. It expects
-  **370 B across 28 pockets** today. A change that is meant to move those figures passes
+  **705 B across 30 pockets** today. A change that is meant to move those figures passes
   `-ExpectTotal`/`-ExpectPockets` and updates [memory-map.md](../memory-map.md) in the same
   commit.
-- **Kernel core part 1** (`$0810-$0E0B`: `init`, scheduler, IRQ, syscall dispatcher) is
-  one chain ending at `syscallTbl`. It is followed by its growth room (**59 B,
-  `$0EA8-$0EE2`** after item 1), then `clearKArgShadow` at `$0EE3`, then the sprite slots
-  at `$0F00`. **One thing inside it is published:** `osName`/`osVersion`, which the shell
-  reads at `$0AD0`/`$0AD9` (asserted). They are now pinned with `.pc = $0AD0`, so `init`
-  can change size freely (its spare room is the pocket `$0AA2-$0ACF` just below them);
-  code after the strings (scheduler, IRQ, dispatcher) can grow or shrink, limited by
-  `.assert "syscall: table ends below the sprite band"`.
-- **Kernel core part 2** (`$0FCC-$13C9`: `spawnCore`, syscalls) has only **10 B** of
+- **Kernel core part 1** (`$0810-$0EBF`: `init`, scheduler, IRQ, the syscall dispatcher and
+  its `syscallTbl` at `$0E43`, then `kbAnyKey` and `reuDma8`) is one chain. Its growth room
+  is the **224 B run `$0EC0-$0F9F`** -- the largest run in the kernel -- and
+  `clearKArgShadow` takes the top of that run at `$0FA0-$0FBF`, growing *downward* into it.
+  **One thing inside core part 1 is published:** `osName`/`osVersion`, which the shell reads
+  at `$0AD0`/`$0AD9` (asserted). They are pinned with `.pc = $0AD0`, so `init` can change
+  size freely (its spare room is the 62 B run `$0A92-$0ACF` just below them); code after
+  the strings (scheduler, IRQ, dispatcher) can grow or shrink, limited by `.assert
+  "syscall: table ends below the sprite band"`. The sprite slots are pages 2-3
+  (`$0200-$03FF`), below the kernel.
+- **Kernel core part 2** (`$0FCC-$13C9`: `spawnCore`, syscalls) has only **7 B** of
   headroom before `reuDirBuf` (`kernelCoreEnd <= $13D4`).
-- The **`$E11A` band** (`kernel-vars.inc`, `screen-io.inc`, `keyboard.inc`, …) is pinned:
+- The **`$E11A` band** (`kernel-vars.inc`, `screen-io.inc`, `keyboard.inc`, ...) is pinned:
   `keyrpt.com` pokes `keybRepeatLda`, and gfx.lib's scratch aliases sit above it. A size
   change there must be paid back with a NOP/`.fill` sled so later addresses do not move.
 - `src/tasks/kernel-data.inc` is the task-facing copy of kernel addresses. It is **not**
   covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
 
-**The kernel's free space is a shared budget, and the items in this plan over-commit it.**
-[verify-map.ps1](../../tools/verify-map.ps1) reports **291 B across 29 pockets** today, and
-the largest single run is the **83 B** one at the tail of the code chain (`$FBEC-FC3E`), then
-the **43 B** one after core part 1 (`$0EB8-$0EE2`). Six items plus item 2's growth of
-`clearKArgShadow` all want that core run:
+**The kernel's free space is a shared budget.** [verify-map.ps1](../../tools/verify-map.ps1)
+reports **705 B across 30 pockets** today, and four runs hold nearly all of it: **224 B** at
+`$0EC0-$0F9F` beside core part 1, **149 B** at `$1BC3-$1C57` (the stub band's tail, below
+`screen.lib`'s pinned name), **73 B** at `$CCC3-$CD0B` (after `readstr-resume.inc`, below the
+pinned `libNameLo`) and **62 B** at `$0A92-$0ACF` (`init`'s tail, below `osName`). Everything
+else is 36 B or smaller, and the `$ECDC` code chain's own tail is **13 B**.
 
-| item | code, from the core part 1 run | data, from a pocket |
+The items below still want kernel code:
+
+| item | code | home |
 |---|---|---|
-| 4 — the switch fast path — **done, 70 B** | 68 B | 2 B (`stPrev`/`stNext`) |
-| 5 — the any-key check — **done, 14 B** | 14 B (the call site is 5 B, paid by the band's sled) | — |
-| 3 — `reuDma8`, the glyph DMA's bank split — **done, 83 B** | 83 B | — |
-| R1 — `scanOrYield` | ~15 B | — |
-| R2 — `BRK` kills the task | ~40 B | 3 B |
-| R3 — RUN/STOP+RESTORE | ~45 B | 1 B |
-| R4 — refuse a small REU | ~60 B (it is `init` code) | — |
-| V1 — vertical-blank callback | ~55 B (dispatch + `vblForget`) | 3 B |
-| V2 — NMI raster splits | ~4 B in `stackDma`; the rest goes to `$FFA5`, init and the `$1BC3` run | a few bytes |
-| 2 — `clearKArgShadow`, at the top of the run | grows downward by N | — |
-| **total** | **≈ 382 B against 43 B** | |
+| R4 -- refuse a small REU | ~60 B | `init` code: the `$0A92` run, or the core run |
+| V1 -- vertical-blank callback | ~55 B (dispatch + `vblForget`) + 3 B data | the core run |
+| V2 -- NMI raster splits | ~4 B in `stackDma`; the rest in `$FFA5`, `init` and the `$1BC3` run | the stub-band tail |
+| R5 -- a build with runtime checks | wraps existing routines, so a chain and not a pocket | -- |
+| **total** | **~120 B against 224 B** | |
 
-So **they cannot all land as written**. Items 3, 4 and 5 spent 167 B of the run's 210 B,
-leaving 43 B; every one of R2/R3/R4/V1 now needs a home elsewhere. Treat the run as a queue:
-any further core-part-1 addition has to be funded by a relocation or by the ~390 B L1 frees
-(it sits in the stub block and the `$FF7E` block, so moving code there means a `jmp`). Item
-1's removal of `taskStackReu*` returns 54 B to this same run, so **doing item 1 before the
-lower-priority items is what makes them fit** — the reverse of the "optional" framing item 1
-had before this note was added. Item 3 also **released 35 B at `$5434-$5456`** (the font band
-got 35 B shorter), which is the cheapest home for a small routine today.
+So those items fit the core run with ~100 B to spare. R1/R2/R3 are already in
+(`scanOrYield` in the boot-tail run at `$CC7D`, the BRK path in the IRQ, the break request
+in the scheduler), item 2's `clearKArgShadow` is the 32 B at the top of the run, and R6
+spent the loader band's headroom (36 B left below `$52DC`). A routine that grows takes bytes
+from a *free run*, never from a pinned band.
 
 **verify-map pins named checks, not just totals.** A size change in a band fails the gate
 through a *specific* check, and `-ExpectTotal`/`-ExpectPockets` do not cover them:
 
 | check | value today | moves when |
 |---|---|---|
-| `free total` / `pocket count` | 291 / 29 | any pocket changes |
-| `chain tail` (room below `$FC3F`) | 83 B | anything in the `$ECDC-$FC3E` chain grows |
+| `free total` / `pocket count` | 705 / 30 | any pocket changes |
+| `core run 0EC0` | 224 B | core part 1 or `clearKArgShadow` grows |
+| `chain tail` (room below `$FC3F`) | 13 B | anything in the `$ECDC-$FC3E` chain grows |
 | `core headroom` (after `kernelCoreEnd` `$13CD`) | 7 B | any core part 2 growth |
-| `loader headroom` (after `sprInstall`) | 9 B | **R6** |
-| `stub tail 1C6A` (before `sysExit`) | 4 B | **L1** |
-| `lib entries FF7E` | 104 B + 3 B | **L1** |
+| `stub tail 1BC3` (before `screen.lib`'s name `$1C58`) | 149 B | the stubs or the library names |
+| `loader headroom` (after `dlProbeFit`, below `$5300`) | 36 B | the loader band |
+| `boot tail CCC3` / `init tail 0A92` | 73 B / 62 B | `readstr-resume.inc` / `init` |
+| `lib entries FF7E` | 39 B | `sid.lib`/`ipc.lib`/`fsread.lib` entries or their names |
 
 **Measuring.** `.venv/Scripts/python tools/measure-cycles.py` (Linux/macOS:
 `.venv/bin/python`) runs the built kernel under py65 and prints the table in
@@ -235,9 +234,9 @@ first: it is what lifts the call-slot ceiling), then L3, then 6, 1 and 2.
 
 ⚠️ **Two orderings are forced on top of the list above.** B1 must come before 3 (a stale
 `fontRec` makes a regression in the new glyph path look identical to the old bug). Item 1
-must come before the lower-priority core items if more than one of them is wanted: it
-returns 54 B to the same 43 B run they all draw on, and without it only about 43 B is
-left after item 4 — see [the shared budget](#how-to-work-on-any-item).
+had to come before the lower-priority core items: it returns 54 B to the core part 1 run
+they all draw on. Item 1, R2 and R3 have landed and that run is 224 B today, so the
+remaining items have room — see [the shared budget](#how-to-work-on-any-item).
 
 ---
 
