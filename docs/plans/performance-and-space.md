@@ -60,31 +60,37 @@ same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [2](#2-move-the-per-task-readstr-state-out-of-c64-ram) — move the per-task `readStr` state into the kArg DMA
 - [x] Bug #229 — a half-typed shell line survives switching screens (found while testing 2; fix rides on its switch block, see [bugs.md](../bugs.md) and [2](#2-move-the-per-task-readstr-state-out-of-c64-ram))
 
-**Further improvements** — lower priority, and each independent unless its
-item says otherwise. The list follows the table's order, not a priority; R2/R3/R4/V1
-compete for the 43 B run, so read [the shared budget](#how-to-work-on-any-item)
-before starting a second one.
+**Further improvements** — lower priority. Done ones first, then the open ones **in the
+recommended order** (decided 2026-12-10, after a review of the tree once J2 was in; the
+reasons are under [Recommended order](#recommended-order-for-the-open-items)).
 
 - [x] [R1](#r1-input-waits-yield-the-cpu) — input waits yield the CPU
 - [x] [R2](#r2-brk-kills-the-faulting-task) — `BRK` kills the faulting task
 - [x] [R3](#r3-runstoprestore-breaks-the-focused-task) — RUN/STOP+RESTORE breaks the focused task
-- [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU
 - [x] [J2](#j2-joystick-input-in-its-own-joylib) — joystick input in its own `joy.lib`
-- [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
-- [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
-- [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
-- [ ] [C1](#c1-ci-builds-the-kernel-and-tasks) — CI builds the kernel and tasks
-- [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
-- [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
-- [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
-- [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
-- [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
-- [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
-- [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
-- [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
-- [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-- [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
-- [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
+
+Open, in order:
+
+1. [ ] [C1](#c1-ci-builds-the-kernel-and-tasks) — CI builds the kernel and tasks
+2. [ ] [K2](#k2-key-waits-block-instead-of-polling) — key waits block instead of polling
+3. [ ] [K1](#k1-move-the-line-editor-into-stringlib) — the line editor moves into `string.lib`
+4. [ ] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
+5. [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
+6. [ ] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout
+7. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
+8. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
+9. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
+10. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
+11. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+12. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
+13. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
+14. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
+15. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
+16. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
+17. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
+18. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
+19. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
+20. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -1696,6 +1702,287 @@ explicitly how it keeps them at 108 and 103 pages.
 | F2 | persistence and clock on the Ultimate | feature | investigate first | — |
 | V1 | vertical-blank callback for the display owner | display | small–medium | — (shares a helper with B2) |
 | V2 | raster splits at visible lines through a CIA #2 NMI | display | medium | — (independent of V1; shares its ownership rules) |
+| K1 | the line editor moves into `string.lib` (+686 B kernel) | space | medium | K2 (recommended first) |
+| K2 | key waits block instead of polling (90% -> ~98%) | speed | small | R1 (done) |
+| K3 | one shared helper for REU transfer setup (~150-200 B) | space | small–medium | K1 (some sites move) |
+| K4 | consolidate the kernel layout | space / layout | small (no ABI change) to large (repack) | K1, K3; R6 before a repack |
+
+### Recommended order for the open items
+
+Decided 2026-12-10 after a review of the tree with J2 in. The checklist in
+[Progress](#progress) follows it.
+
+1. **C1 first.** Every later item changes kernel code; a CI build (kernel, tasks, the
+   gates, `verify-map`, `check-pool-budget`) catches a broken tree on push instead of in
+   the next session.
+2. **K2, then K1.** K2 is small and changes how `scanOrYield` waits; K1 then moves the
+   line editor that calls it. Doing K2 first keeps K2's change in the kernel, where the
+   scheduler states live.
+3. **K1 before everything that needs kernel space.** It returns 686 B -- more than the
+   whole kernel has free today (568 B) -- and V1, V2, R5 and R4 all want space.
+4. **K3 after K1**, because two of its sites (`zeroSwitchShadow`, the editor's own DMA)
+   move or change in K1.
+5. **R6 before K4.** If K4 becomes a full repack that changes published addresses, the
+   interface version is what makes an old task refuse to run instead of crashing.
+6. **K4 after K1/K3**, which reshape the layout it consolidates.
+7. **C2** once the kernel has settled, so its tests are written against the final layout.
+8. **F1 after K1**: history and completion extend the line editor, which by then lives in
+   `string.lib` and costs pool pages instead of kernel bytes.
+9. **V1, V2** -- both have open questions in their sections; answer them first.
+10. **R7, R5, C3** -- robustness and testing that do not change the layout.
+11. **P2, P1** -- pool work for the two big tasks; P1 is large.
+12. **F2** -- investigate first.
+13. **D1, D2** -- tooling.
+14. **R4** -- only if kernel space is left after everything above (the user's call).
+15. **D3 last**, so the docs housekeeping covers everything else.
+
+### K1. Move the line editor into `string.lib`
+
+- [ ] Implemented and tested.
+
+**Problem.** `readString` -- the shell's line editor, behind `kReadString` (`$E060`) -- is
+resident kernel code: **640 B at `$E7DA-$EA59`** in `keyboard.inc`, plus its resume helpers
+`rsEnter`/`rsLostKeep`, **46 B at `$CC8B-$CCB8`** in `readstr-resume.inc`. Only two programs
+call it: the shell and `format` (`gortris`, `basic` and `edit` have their own input loops).
+The kernel has 568 B free in 34 pockets, so the editor alone is bigger than all the free
+space the kernel has.
+
+**What it gains, in concrete terms.**
+- **Kernel: +686 B free, 568 -> ~1,254 B.** Nothing published follows the editor in the
+  `$E11A` band (checked: no `kernel-data.inc` or `jumptable.inc` address lies in
+  `$E7DA-$ECDB`), so `blinkReset` (23 B) and `scroll-region.inc`'s first fragment
+  (`$EA71-$ECD8`, unpinned, `.pc = *`) slide down by 640 B and the space collects at the
+  top as **one run of ~643 B** (`~$EA59-$ECDB`, joining the 3 B pocket at `$ECD9`).
+  `zeroSwitchShadow` slides down over the 46 B and joins the 28 B at `$CCF0`: **one 74 B run.**
+- That run is big enough for every remaining space-hungry item at once: V1 (~55 B), V2
+  (~50 B), R4 (~60 B), R5's checks, and K2 -- with ~400 B still free.
+- **Pool:** `string.lib` grows from 335 B to about **1,023 B** (335 + 686 + a 2 B entry):
+  **4 pages if it stays at or under 1,024 B, 5 if it grows at all** (check the build's
+  `bytes of code` line). Holders: shell 21 -> 23 (or 24), `edit` 80 -> 82 (83), `del`
+  14 -> 16, `dir` 8 -> 10, `ps` 4 -> 6 -- all far inside the 109-page pool.
+  **`basic` (108) and `musedit` (103) are unchanged**: neither declares `string.lib`.
+- **Speed:** the shell already holds `string.lib` for its whole life, so the editor is
+  loaded with it; after the first call, `kReadString` is a patched `jmp` like any library
+  call (3 cycles more than today's resident `jmp`).
+
+**How to implement.**
+1. Move `readString` (with its `rs*` labels) and `rsEnter`/`rsLostKeep` into
+   `src/libs/string.asm`. `kReadString` becomes `string.lib`'s 8th call: the `$E060`
+   jump-table slot keeps its address and becomes a lazy entry (`jsr libLazy`); add the row
+   to `libJumpLo/Hi` (a new call index, L1 left 41 free) -- careful: call indices are
+   contiguous per library, so `string`'s new index means inserting at the end of its range
+   and shifting `sid`..`joy` by one (update the tables and the call-index list in
+   `dynamic-libraries.md`); `libEntryCount[LIB_STRING]` 7 -> 8.
+2. Keep in the kernel what the scheduler and other paths need: the state in the `$4000`
+   switch block (`readStrBuf`..`readStrLost`), `zeroSwitchShadow` (slot reuse),
+   `scanOrYield` (`waitKey` uses it too, and K2 changes it), `blinkReset`.
+3. `format` declares `LIB_STRING` (the shell already does); `check-lib-declares` will flag
+   any other caller.
+4. The editor calls kernel routines that have no jump-table entry -- `blitChar`,
+   `pcShadowChar`, `scanOrYield` -- and some that do (`kPrintChar`, `kSetCursor`,
+   `kGetCursor`, `blinkReset`/`kBlinkReset`, `csrBoth`). Libraries are assembled against
+   the kernel's symbols and rebuilt with it, so internal calls work, but they tie
+   `string.lib` to internal addresses: either route them through jump-table entries
+   (`kBlinkReset` exists; `blitChar`/`pcShadowChar` would need entries, 3 B each in a
+   pocket) or document the dependency next to the `.import`.
+5. Slide the band's tail down (step "What it gains"), and the readstr-resume block.
+6. Update `check-pool-budget.ps1` (the `string.lib` page count follows the build),
+   `verify-map.ps1` (the new runs and totals), the call inventories, `lib-string.md`,
+   `kernel.md` (`kReadString` is now a library call), `memory-map.md`,
+   `kernel-fragmentation.md`.
+
+**Traps.**
+- Bug #229's resume moves with the editor (`rsEnter`/`rsLostKeep`), while the flag and the
+  switch-block state stay in the kernel. Re-run the #229 scenario exactly (half a line,
+  switch, type in the other shell, switch back, finish the word).
+- The editor waits with interrupts on and yields; library code is preemptible like task
+  code, so nothing changes -- but its one `sei` window (`rsDelErase`) must still pair with
+  its `cli` after the move.
+- The 1,024 B page edge: if the lib lands at 1,025 B it costs a fifth page for every
+  holder. Measure before deciding whether to trim (e.g. drop a duplicate redraw loop).
+- A task that calls `kReadString` without declaring `LIB_STRING` now gets the
+  "bad library entry"/load failure path instead of working by accident.
+
+**Verify.** The shell's editing (insert, delete at start/middle/end, cursor left/right,
+home, a full-width line, RETURN, an empty RETURN); `format`'s confirmation prompt; the #229
+scenario; `pool` shows `string` at the new size; `check-pool-budget` shows `basic` 108 and
+`musedit` 103; `verify-map` shows the ~643 B and 74 B runs.
+
+**Done when** the editor runs from `string.lib`, the shell and `format` behave exactly as
+before, and the kernel's free total is ~1,250 B.
+
+### K2. Key waits block instead of polling
+
+- [ ] Implemented and tested.
+
+**Problem.** Since R1, a task waiting for a key runs `scanOrYield`
+([readstr-resume.inc](../../src/kernel/readstr-resume.inc), `$CC7C`): scan the ring, find
+nothing, `SYS_YIELD`, and scan again on its next turn. So an idle shell is still scheduled
+on every round: switched in (~1,100 cycles, interrupts off), scans (~30 cycles), yields,
+switched out (~1,100 cycles). A shell that does not own the display can never receive a key
+-- keys only go to `kbFocus` -- yet it is scheduled just the same.
+
+**What it gains, in concrete terms.**
+- **CPU for busy tasks.** R1 measured `fpdemo` behind one idle shell at **90%** (from 53%).
+  The remaining ~10% is essentially the shell's polling round (~2,300 cycles per round
+  against a ~16,640-cycle tick on PAL). With K2 the shell is never scheduled while it
+  waits, so `fpdemo` keeps everything except the tick's own overhead (~373 cycles per tick
+  with one task, ~2%): **expected ~98%**. Each additional idle shell (one per screen the
+  user opened) costs another ~2,300 cycles per round today and **nothing** after K2.
+- **Fewer interrupts-off windows.** Every polling round is two ~1,100-cycle `sei` switches.
+  Removing them is the single biggest cut in `sei` time available without touching the
+  print path -- which matters for V2's NMI (fewer stack-switch windows) and for the sprite
+  commit's deadline.
+- **Input latency unchanged:** `kbPoll` wakes the focused waiter in the same tick that
+  queues the key, so it runs on the next scheduling decision, as today.
+
+**How to implement.**
+1. A new task state `TA_KEYWAIT = 5` (`kernel-shared.inc`). `findNextAlive` already picks
+   only `TA_ALIVE`, so the new state is skipped without a change there -- confirm.
+2. `scanOrYield`: when the scan finds nothing, set `taskState[curTask] = TA_KEYWAIT` under
+   `sei`, then yield; when it runs again, scan again (a wake is a hint, not a promise).
+3. `kbPoll`, when it queues a key: `ldx kbFocus / lda taskState,x / cmp #TA_KEYWAIT /
+   bne + / lda #TA_ALIVE / sta taskState,x` (~12 B).
+4. A display switch (`kbSwitchToScreen` / `switchView`) wakes the new focus owner the same
+   way, so it rescans: keys typed before the switch may already be in the ring.
+5. Audit every reader and writer of task states: the sleep loop (only `TA_SLEEPING`),
+   `sysKill`, pause/resume (resume must leave a key-waiter ALIVE -- a spurious wake only
+   rescans), swap-out (`TA_SWAPPED` overwrites it; restore cold-starts), `ps`'s state
+   names, the shell's `kill`/`pause` messages, and every task that reads `taskState`
+   (published at `$4050`) -- grep `taskState` under `src/tasks`.
+
+**Space.** ~20 B kernel (the wake in `kbPoll`, the wake on a display switch, the state
+write in `scanOrYield`). No pool change.
+
+**Traps.**
+- R3's break request kills its target "on a tick when it is the task running": a task
+  parked in `TA_KEYWAIT` never runs, so RUN/STOP+RESTORE on a waiting task must also
+  accept it while waiting (or the tick must wake it). Check `irqSleepDone`'s test.
+- A task paused while key-waiting must come back in a state that rescans.
+- `kReadKey`/`kScanKeyboard` polled in a task's own loop do not go through `scanOrYield`
+  and are unaffected (they never block); R1's audit list of such loops still applies.
+- The boot task and anything that waits for a key with interrupts off must not call it.
+
+**Verify.** In VICE with R1's method: `fpdemo`'s share behind one and behind two idle
+shells (expect ~98% for both); typing in a shell echoes immediately; a background shell
+with a half-typed line resumes (#229); `ps` names the new state; RUN/STOP+RESTORE still
+breaks a task waiting at a `kWaitKey` prompt (`grview nosuch`).
+
+**Done when** idle key-waiters are never scheduled, input latency is unchanged, and a busy
+task behind idle shells gets ~98% of the CPU.
+
+### K3. One shared helper for REU transfer setup
+
+- [ ] Implemented and tested.
+
+**Problem.** The kernel programs the REU in 26 places, and most of them inline the whole
+register setup: C64 address (2 B), REU address and bank (3 B), length (2 B), address
+control, command. Counted from the source, each full setup is **44-53 B**. The existing
+`reuSetup` ([reu.inc](../../src/kernel/reu.inc)) takes its arguments in `kArg` and
+`kPtr`, which most of these sites must not clobber (they run inside other calls whose
+arguments are in `kArg`), so they all inline it.
+
+| site | file | full setup today | hot? |
+|---|---|---:|---|
+| `pcShadowChar` | char-shadow.inc | ~48 B | per printed char with the shadow on -- keep inline |
+| `charAt` | char-shadow.inc | ~48 B | no |
+| `csrSyncTail` | gfx.inc | ~49 B | no |
+| `readRow` | gfx.inc | ~50 B | no |
+| `initTCB_ptr` | init.inc | ~47 B | no (spawn) |
+| `zeroSwitchShadow` | readstr-resume.inc | ~44 B | no (spawn) |
+| `rdsProbe` | reu-fs.inc | ~41 B | no (boot) |
+| `reuFillC64` (2 transfers) | reu.inc | ~51 + ~48 B | no |
+| `reuFillReu` | reu.inc | ~53 B | no |
+| `reuDirPageDma` | reu.inc | ~53 B | no |
+| `getTaskName` | task-util.inc | ~49 B | no |
+| `stackDma`, `kArgDma`, `zpDma`, `curRowDma`, `curOnDma` | scheduler.inc | 47-53 B each | **yes -- every switch; keep inline** |
+| `reuDma8` | syscall.inc | 39-44 B | yes -- the glyph path; keep inline |
+
+**What it gains, in concrete terms.** About **150-200 B of kernel** (estimate; measure per
+site): ten non-hot sites at ~48 B each are ~480 B of setup. With the helper, a site keeps
+only its dynamic stores (typically 2-3 values at ~6 B each) plus a 3 B `jsr` and its
+constant fields as inline data (~3-5 B): ~20-25 B, saving ~25 B a site, minus ~35 B for
+the helper. Cost: ~60-80 cycles more per transfer at those sites, none of which runs per
+character or per switch.
+
+**How to implement.**
+1. `reuGo`: the caller first stores its **dynamic** fields straight into the REU registers
+   (`$DF02-$DF08` hold what is written), then `jsr reuGo` followed by inline data: a mask
+   byte saying which of `$DF02-$DF08` to fill, the constant bytes for those, then the
+   command. `reuGo` pulls its return address, walks the data, writes the masked registers
+   and `$DF0A` = 0, triggers, and returns past the data.
+2. Convert one site at a time, rebuild, and keep the old code wherever the bytes do not
+   shrink.
+3. Leave every hot site inline (the table's "keep inline" rows).
+
+**Traps.**
+- The helper must not be used from interrupt context while task-context code is halfway
+  through filling registers (the IRQ's own transfers would overwrite them): every caller
+  either holds `sei` across its stores and the `jsr`, or is interrupt-context itself.
+  Most sites already run under `sei`; check each.
+- Inline data after a `jsr` must stay in the same `.pc` block as the call.
+
+**Verify.** `verify-map`'s free total rises by the measured amount; per converted site:
+char-shadow read-back (`kCharAt`), cursor sync across a screen switch, `ps` task names,
+spawn into a reused slot (#229 shadow clear), a filesystem `dir`, boot.
+
+**Done when** the converted sites behave as before and the bytes are back.
+
+### K4. Consolidate the kernel layout
+
+- [ ] Implemented and tested.
+
+**Problem.** Free space is **568 B in 34 pockets**: the nine largest hold 476 B, and the
+other **25 pockets are 1-7 B each, 92 B in total**, too small for anything. The
+fragmentation is mostly a byproduct of **55 `.pc` pins** that keep published addresses
+fixed (~105 jump-table entries and 93 data labels in
+[`src/tasks/kernel-data.inc`](../../src/tasks/kernel-data.inc)). Related things are
+scattered:
+- library **name strings** in five places: `libNameMouse` `$0FC0` (10 B), `sprite.lib`'s
+  `$1839` (11 B), `libNameSid`/`Ipc`/`Fsread` in the `$FF7E` block (27 B), `libNameJoy`
+  `$1C66` (8 B), and the rest in `lib.inc`;
+- library **call entries** in four: the `$E000` table, `$FF7E` (4 sid/ipc entries),
+  `$CDDE` (sprite), `$1C63` (joy).
+
+**What it gains, in concrete terms.**
+- *Level 1 (no published address moves):*
+  - moving the three stray name blocks (48 B) into the `$1BC3` run turns crumbs into usable
+    runs: `$0FC0-$0FCB` becomes **12 B**, `$1837-$1843` **13 B**, and with `nmiHandler`
+    (63 B, reached only through the `$FFFA` vector) slid down over the freed 27 B, the top
+    of memory gains **one 29 B run** (`$FFC9-$FFE5`, joining the 2 B at `$FFE4`). The
+    `$1BC3` run drops from 160 B to 112 B. Total free unchanged; **6 crumbs become 3
+    usable runs**.
+  - after K1, its 643 B run is already one piece (K1 slides the band's tail).
+  - all names in one block also lets `lib.inc`'s descriptor comments say where they are,
+    instead of the "odd ones out" warnings it carries now.
+- *Level 2 (a one-time repack):* if nothing outside this repo is built against the
+  published addresses, every pin except the hardware ones (vectors, VIC sprite slots, the
+  stack, `$0801` loader) can go. The free space would end up in **2-4 runs** (low RAM, the
+  `$C800` band, the high band) instead of 34 pockets, and the next feature would not need a
+  hunt for a hole. It changes every published address, so every task and the REU image are
+  rebuilt (they are anyway) and R6 must be in first.
+
+**How to implement.**
+- *Level 1:* move the name strings (they are reached only through `libNameLo/Hi`, so only
+  those tables change); let `nmiHandler` follow the freed space; update the `verify-map`
+  pocket checks, `memory-map.md` and `kernel-fragmentation.md`.
+- *Level 2:* define the target layout as a table first (region -> contents), then move one
+  region per commit with the build and `verify-map` green after each; drop the
+  corresponding asserts and pins; bump R6's interface version once at the end.
+
+**Questions to answer before implementing.**
+1. Is anything outside this repo built against the published addresses (an external
+   program, old REU images, a C64 Ultimate copy kept apart)?
+2. Level 1 only, or the repack?
+3. For a repack: which addresses stay fixed regardless (`taskState $4050`, `osName $0AD0`,
+   the jump table at `$E000`)?
+
+**Verify.** `verify-map`'s pocket list (the target counts above); the full build and
+gates; a VICE boot and the regression checks (`check_*.py`); for a repack, every task run
+once and the call inventories regenerated.
+
+**Done when** the free space sits in a few named runs and `verify-map`'s pocket list fits
+on one screen.
 
 ### R1. Input waits yield the CPU
 
