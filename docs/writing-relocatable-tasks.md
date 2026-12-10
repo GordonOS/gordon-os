@@ -643,6 +643,17 @@ after the slots, on a page boundary so a field's offset is `(id - 1) * 4` with t
 page in the high byte -- a table of short, fixed-width words is the other shape
 that pays: nothing else indexable is needed and the read is one DMA per word.
 
+The shell does the same with a 32-byte slot (`shell.msg`,
+`tools/gen-shell-msgs.py`), and it is worth reading for the two decisions that
+move the most: a `printMsg(S_X)` site is one index and one call, 5 bytes, where the
+`block + offset` sequence it replaced was 19, so the text **and** its addressing
+both leave the image (18 pages to 14); and the messages that describe a *filesystem
+failure* stay in the task, because a message read from the filesystem cannot report
+that the filesystem is what failed. A second trap is a task's entry label: the
+code-size field is `end - entry`, so a helper placed BEFORE the entry falls outside
+the declared size and the loader rejects the file -- the shell's reader routines
+live after `shell:` for that reason.
+
 **You are in a multitasking system.** No unbounded blocking without yielding
 or sleeping, no writing outside your granted memory, no assuming you are the
 only writer of a global. Screen output during your timeslice is fine; the

@@ -71,6 +71,7 @@ default `temp/vice-<name>.txt`).
 python tests/vice/session.py --image temp/REU-test.bin
 python tests/vice/musedit.py --image temp/REU-test.bin
 python tests/vice/basic.py   --image temp/REU-test.bin
+python tests/vice/shell.py   --image temp/REU-test.bin
 python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png temp/grknoid.png
 ```
 
@@ -79,6 +80,8 @@ python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png tem
 | `session.py` | shell commands, every library, `fstest`, `ws`, `sprdemo` through display changes with a `dir` scrolling behind it, `sidplay`, `gortris`, `grknoid`, `fpdemo`, `grview`, the pool after them | the `--` probe lines should read True; diff the log against another build's |
 | `musedit.py` | loads a tune (`--tune`, default `commodo`), plays it, stops, quits | the player's block moves, `sid.lib` is loaded, no "no player"/"no sid.lib" |
 | `basic.py` | `basic` from a fresh boot: INPUT, a FOR loop, RUN/STOP breaking a running program | `got hello: True; break in line 10: True` |
+| `shell.py` | every message the shell can reach -- `help`, `ver`, `me`, `run` with no argument and with a missing name, the three `runbatch` refusals, `view 9`, `fsinfo`, `pool` and its press-any-key prompt, then `dir`/`type` | the screen after each step; on two builds the message text must be identical, and the `pool` rows show the shell's page count |
+| `shell-nofile.py` | the same shell on an image with `shell.msg` deleted (see the script header for how to make one) | the shell starts, says `? no msgs` for a message it cannot read, and still reports a filesystem failure from the text it carries itself |
 | `shot.py` | one scene, then an exit screenshot | look at the PNG; compare two builds side by side |
 
 The log holds the screen after each step (`==` lines) and the direct probes (`--`

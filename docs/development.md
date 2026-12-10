@@ -390,7 +390,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-musedit-walk.py` | the host walk model (`mus-sim.py --walk`) against a screen captured from the running editor, line for line — two captures: `immig`'s opening, one command a line, and `katmand`'s, three on a line plus `FLG` and `TEM`. A capture is the grid's 19 rows from a freshly opened tune, so it starts at walk line 1 (the row column is bar-relative); the playhead, the scroll, the split and undo are behaviour, not grid text, and no capture can see them | task build, and CI |
 | `check-musedit-index.py` | that every `(dataPtr),y` access in `musedit.inc` uses a Y set for it: a plain `ldy` within five statements, a computed index (`tay`/`iny`), or a caller-supplied Y in the three routines that take one. The instance buffer is addressed as `(dataPtr),y`, so Y is the index and setting it is half of the access — a half-converted field is a store into the wrong byte, which compiles, passes every other gate, and only shows as a broken screen | task build, and CI |
 | `check-lib-declares.py` | that every library **entry a task calls is declared in its `libMask`**. A library entry is only an address: it starts as `jmp libTrap`/`jsr libLazy` and is patched when the library loads, so nothing in the build ties a call site to the library. An undeclared call still works — `libLazy` loads the library — but with no owner, so `libFree` can never be asked for it and its pages are stranded for the session (`edit` called `kByteToHex` and declared only `filesys`). The entry→library map comes from `libJumpLo` + `libEntryCount` and the ids from `task-header.inc`, and the sources are each task's `.import source` closure. Unused declarations are not flagged (they cost nothing at run time). Libraries get a stricter rule: **a library may call no library entry at all**, because it has no `libMask` and the callee would load with no owner (`fswrite.lib`'s rename once called `kStrlen` and `time.lib` called `kByteToHex`); the libraries come from `tools/tasks.json` | task build, and CI |
-| `gen-musedit-glyphs.py -Check`, `gen-musedit-tables.py -Check`, `gen-musedit-msgs.py -Check` | the three generated includes (`musedit-glyphs.inc`, `musedit-tables.inc`, `musedit-msgs.inc`) and `assets/ui/musedit-msgs.bin` against their sources — `musedit-msgs.txt`, `musedit-mnems.txt`, the piano geometry and `sidplay.inc` — so a hand edit is a failure rather than a silent divergence | task build, and CI |
+| `gen-musedit-glyphs.py -Check`, `gen-musedit-tables.py -Check`, `gen-musedit-msgs.py -Check`, `gen-shell-msgs.py -Check` | the generated includes (`musedit-glyphs.inc`, `musedit-tables.inc`, `musedit-msgs.inc`, `shell-msgs.inc`), the REU files they describe (`assets/ui/musedit-msgs.bin` as `msgs`, `assets/ui/shell-msgs.bin` as `shell.msg`) — so a hand edit is a failure rather than a silent divergence | task build, and CI |
 
 **Run by hand:**
 
@@ -415,14 +415,15 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 `check-header-offsets`, `gen-task-asm -Check`, `verify-jumptable-docs`,
 `verify-inventory-docs`, `check-ascii.py`, `check-links.py`, `check-mus-commands.py`,
 `check-mus-timing.py`, `check-musedit-walk.py`, `check-musedit-index.py`,
-`check-lib-declares.py`, the three `gen-musedit-* -Check` steps, and `scan-history.py`
-as a read-out. `.github/workflows/build.yml` assembles the tree, then checks what came
-out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1` (with every gate
-above that it runs), `build-reu.ps1` on the fresh binaries, `check-reu-fs.ps1`,
-`measure-cycles.py --max tools/cycle-ceilings.json` and `tests/run_py65.py`. A gate
-that reads the tree only belongs in the workflow as well as in the build: a change to
-`musedit`'s command tables, its duration model or one of its generated includes has to
-fail a pull request, not wait for someone to run the task build.
+`check-lib-declares.py`, the three `gen-musedit-* -Check` steps, `gen-shell-msgs.py -Check`,
+and `scan-history.py` as a read-out. `.github/workflows/build.yml` assembles the tree,
+then checks what came out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1`
+(with every gate above that it runs), `build-reu.ps1` on the fresh binaries,
+`check-reu-fs.ps1`, `measure-cycles.py --max tools/cycle-ceilings.json` and
+`tests/run_py65.py`. A gate that reads the tree only belongs in the workflow as well as
+in the build: a change to `musedit`'s command tables, its duration model or one of its
+generated includes has to fail a pull request, not wait for someone to run the task
+build.
 
 The cycle ceilings are what makes "faster" checkable in the other direction: a path
 that got *slower* fails, and raising a number in
@@ -568,7 +569,8 @@ why `docs/img/` is the shared spelling rather than the root.
 library entries (`python tests/run_py65.py`, seconds, no emulator window; `--base DIR`
 also compares against an earlier build, which is how a layout change is shown not to
 change behaviour) and scripted **VICE** sessions (`tests/vice/*.py`: the broad session,
-`musedit` playback, `basic`, screenshots) that boot a copy of a scratch REU image and
+`musedit` playback, `basic`, the shell's printed text with and without `shell.msg`,
+screenshots) that boot a copy of a scratch REU image and
 write a log to diff between two builds.
 
 ### Driving the emulator from a script
@@ -717,6 +719,7 @@ generator lives in `tools/`:
 | Pictures `assets/pics/*.pic` | the source image `assets/pics/*-src.png`, which names its own conversion: `-mc-` before `-src` (or a leading `mc-`) is multicolour, `-dither-` error-diffuses (optionally `-dither45-` for 45%) | `img2pic.py` (Pillow) | `$assets` in `build-reu.ps1` |
 | UI band `assets/ui/gpui.bin`, `gpuimc.bin` | the ASCII art `assets/ui/gpui.txt`: one 16x16 picture a tool, the last two being the MODE tile's two faces | `gen-ui.py --mode std` / `--mode mc` | `$assets` in `build-reu.ps1` |
 | musedit's text `assets/ui/musedit-msgs.bin` + `src/tasks/dynamic/musedit-msgs.inc` | `assets/ui/musedit-msgs.txt`: one quoted string a line, in slot order; and `assets/ui/musedit-mnems.txt`: one quoted mnemonic a line, in id order, whose line number is the id the grid prints it under | `gen-musedit-msgs.py` | `$assets` in `build-reu.ps1`, and `-Check` in `build-tasks.ps1` |
+| the shell's text `assets/ui/shell-msgs.bin` + `src/tasks/dynamic/shell-msgs.inc` | `assets/ui/shell-msgs.txt`: one quoted string a line, in slot order — a message longer than a slot is split across consecutive entries that the shell prints one after the other | `gen-shell-msgs.py` | `$assets` in `build-reu.ps1` (as `shell.msg`), and `-Check` in `build-tasks.ps1` |
 | musedit's piano `src/tasks/dynamic/musedit-glyphs.inc` | one geometry at the top of the generator: eight octaves over the 40-cell width, so a key is 5.7 px wide and every octave edge falls on a cell edge. The cell bytes and the two hit tables are derived from that one geometry, so a glyph and the key it answers cannot disagree | `gen-musedit-glyphs.py` | `-Check` in `build-tasks.ps1` (it is compiled into the task, so nothing is seeded) |
 | musedit's tempo table `src/tasks/dynamic/musedit-tables.inc` | `src/libs/sidplay.inc` — the player's own `DataTempoTable`, **parsed and copied** rather than restated, so the editor's triplet base is the player's byte for byte | `gen-musedit-tables.py` | `-Check` in `build-tasks.ps1` (compiled into the task) |
 | Animation `assets/anim/<film>/*.anm` + `<film>.inf` | a video that is **not** in the tree — see below | `gen-anim.py` (Pillow; the frames are extracted with an FFmpeg first), which is also where the colour / greyscale / tone-curve choice lives | every `assets/anim/*/` `*.anm` and `*.inf` |

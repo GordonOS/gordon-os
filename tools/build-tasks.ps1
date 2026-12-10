@@ -141,6 +141,13 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $PythonExe (Join-Path $PSScriptRoot 'gen-musedit-msgs.py') -Check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# The shell's printed strings: the .inc holds the indices, the REU file
+# `shell.msg` holds the text, both from assets/ui/shell-msgs.txt. A stale pair
+# would print the wrong message for an index -- or a message out of the wrong slot,
+# which reads as text that is simply missing.
+& $PythonExe (Join-Path $PSScriptRoot 'gen-shell-msgs.py') -Check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # The duration arithmetic: the tool re-implements the player's routine, checks it
 # against the published tempo table and against the generated copy above, and
 # sweeps all 8,192 tempo/class/state combinations.

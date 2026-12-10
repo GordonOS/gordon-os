@@ -2082,6 +2082,43 @@ session through each error path); the shell's page count; `check-pool-budget`.
 
 **Done when** the shell is ~15-16 pages and every message reads as before.
 
+**Implemented.** The shell's text is the REU file `shell.msg`: 37 messages,
+`assets/ui/shell-msgs.txt` → `tools/gen-shell-msgs.py` → `assets/ui/shell-msgs.bin`
+(seeded by `$assets` in `build-reu.ps1`) and `src/tasks/dynamic/shell-msgs.inc` (one
+`S_*` index each). The records are 32-byte slots, so a message's file offset is
+`index * 32` and there is no offset table; `shellMsg` sets `kArg`/`kPtr`, calls
+`kReuReadAt` for one slot into `MSGBUF` (a 32-byte field in the instance buffer) and
+prints that. `S_HELP1..3` are one printed line split at a space.
+
+**Bigger than planned, because the addressing left with the text.** An old
+`printMsg(block + offset)` site was 19 bytes; `printMsg(S_X)` is 5 (`lda #idx` /
+`jsr shellMsg`), so ~40 sites gave back ~350 bytes as well as the 796 of text. The
+shell is **14 code pages, 20 live** (14 code + 2 `fsread` + 4 `string`) against 18 and
+24, and `pool` on the machine prints it: 18 → 14 pages, `24 used` → `20 used`.
+
+**The traps, all covered.** The messages that describe a filesystem failure stay IN
+the task (`? no screens available`, `? no fs or not found`, `? not found`, `no fs`)
+plus a `? no msgs` fallback, printed through a second tail (`shellRes`, one immediate
+offset + one call, 5 bytes) — verified on an image with `shell.msg` deleted
+(`tests/vice/shell-nofile.py`). The buffer is per instance (the shell is
+re-entrant). `compact` moves files, so `shellMsgOpen` resolves the record at every
+start, the cold-restart path included. `SHELL_DATA_SIZE` went 124 → 161 (the 5-byte
+record + the 32-byte buffer) and the assert beside the offset block pins it.
+
+⚠️ **The four message routines sit AFTER `shell:`**, not with the other helpers:
+the header's code size is `end - entry`, so a routine placed before the entry falls
+outside the declared size and the loader rejects the file (this item's first build
+failed exactly there, with `fixup_offset 3801 != 256 + code_size`).
+
+**Verified.** Every message identical to a pre-S1 build, from a scripted session
+(`tests/vice/shell.py`, run against both a baseline worktree at `5271671` and this
+build: the only differences in the two logs are the pool rows — 18/24 → 14/20 — and
+where a snapshot window happened to fall). The degraded image starts, prints
+`? no msgs` for a message it cannot read, and still reports `? no fs or not found`
+from its own text. `check-reu-current` and `check-reu-fs` pass on the rebuilt image
+(150 entries); `check-pool-budget`, `verify-map`, the py65 suite and every gate are
+green; `gen-shell-msgs.py -Check` runs in `build-tasks.ps1` and in `gates.yml`.
+
 ### K2. Key waits block instead of polling
 
 - [x] Implemented and tested.

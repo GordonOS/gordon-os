@@ -140,7 +140,13 @@ $assets = @(
     # a string instead of holding it, and its messages cost it no code page. The
     # command mnemonics follow the slots in a four-byte-field block of their own
     # (assets/ui/musedit-mnems.txt), with the same effect on the grid.
-    @{ name = "msgs";        file = "assets/ui/musedit-msgs.bin" }
+    @{ name = "msgs";        file = "assets/ui/musedit-msgs.bin" },
+    # The shell's printed text, written by tools/gen-shell-msgs.py from
+    # assets/ui/shell-msgs.txt: one 32-byte record per message. The shell is
+    # resident almost all the time, so its text is four pool pages it does not pay
+    # for -- and the messages that describe a broken filesystem stay in the task,
+    # because this file would be the thing that failed.
+    @{ name = "shell.msg";   file = "assets/ui/shell-msgs.bin" }
 )
 
 # --- regenerate the generated artefacts from the sources on disk ---

@@ -31,11 +31,14 @@
 .const TSKNAME  = 105    // 2 bytes: target filename pointer, parked across rfSidBusy's FS calls
 .const TSKREC   = 107    // 5 bytes: kReuOpen's file record (size + 24-bit base)
 .const TSKHDR   = 112    // 12 bytes: the target's header, through the libMask hi byte
+.const MSGREC   = 124    // 5 bytes: kReuOpen's record for `shell.msg` (shellMsgOpen)
+.const MSGBUF   = 129    // 32 bytes: one message slot, read out of the file and
+                         //   printed before the next one is read (printMsg)
 
 //  The instance buffer must cover the whole offset block above. This is the
 //  check that keeps SHELL_DATA_SIZE (shell.asm, emitted in the header) honest:
 //  add an offset without enlarging the buffer and the build stops here.
-.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, TSKHDR + HDR_LIBMASK + 2
+.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, MSGBUF + S_MSG_SLOT
 
 //  pcPool's shared-record dedup packs one bit per residency record into the
 //  single-byte POOLRS bitmask (pcPoolDynBit) -- MAX_RESIDENTS must stay <= 8
@@ -48,23 +51,23 @@
 // MAX_MALLOC_BLOCKS, MAX_LIBS, dyn flags: src/kernel/kernel-shared.inc /
 // src/tasks/kernel-data.inc (imported globally)
 
-// --- printMsg(off) -- print the string at cmdsBlock + off ---
-//  Inline macro: computes kPtr from the runtime block base + a
-//  compile-time offset. Zero fixups (every offset is an immediate), so the
-//  table costs no relocation work at load. Clobbers A, X, Y, kPtr, kArg
-//  (kPrintString clobbers X and kArg) -- identical to the
-//  `lda #<x / lda #>x / jsr kPrintString` sequence it replaces.
-.macro printMsg(off) {
-    ldy #CMDBASE
-    lda (dataPtr),y
-    clc
-    adc #<off
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc #>off
-    sta kPtr+1
-    jsr kPrintString
+// --- printRes(off) -- print resident text at cmdsBlock + off ---
+//  Inline: one immediate offset and one call, 5 bytes, against 19 for the
+//  cmdsBlock + offset sequence written at the site. Clobbers A, X, Y, kPtr, kArg
+//  (kPrintString) -- the same as that sequence.
+.macro printRes(off) {
+    lda #(off - cmdsBlock)
+    jsr shellRes
+}
+
+// --- printMsg(idx) -- print one message out of the REU file `shell.msg` ---
+//  Inline: the message's S_* index (shell-msgs.inc) and one call. The text is not
+//  in the task at all, so a message costs no code page. Clobbers A, X, Y, kPtr,
+//  kArg..kArg+7 (kReuReadAt), so it must not be called while a kernel argument
+//  block is live.
+.macro printMsg(idx) {
+    lda #idx
+    jsr shellMsg
 }
 
 shell:
@@ -79,6 +82,10 @@ shell:
     lda #<shell; sta (dataPtr),y
     iny
     lda #>shell; sta (dataPtr),y
+    // The printed text lives in the REU file `shell.msg`, not in this image:
+    // resolve it NOW, because the no-screen error below is one of the messages
+    // and nothing can report a missing file if the attempt is deferred.
+    jsr shellMsgOpen
     // gettid first -- both the fresh-spawn and the restored path need it
     lda #SYS_GETTID; jsr syscall         // gettid -> A
     ldy #DECBUF
@@ -99,7 +106,7 @@ shellAllocScreen:
     // no screens available -- print error and halt this instance
     lda #$00; sta screenBase
     lda #$20; sta screenBase+1       // safe fallback for error print
-    :printMsg(msgNoScreen - cmdsBlock)
+    :printRes(msgNoScreen - cmdsBlock)
 shellHalt:
     lda #SYS_YIELD; jsr syscall               // yield forever
     jmp shellHalt
@@ -169,7 +176,7 @@ shCrashReport:
     pha
     lda #$ff
     sta crashSlot               // taken: a later crash is a new report
-    :printMsg(msgCrashTask - cmdsBlock)   // "task "
+    :printMsg(S_CRASH_TASK)               // "task "
     lda #DECBUF
     jsr scrPtr
     tsx
@@ -178,7 +185,7 @@ shCrashReport:
     lda #0
     sta (kPtr),y
     jsr kPrintString
-    :printMsg(msgCrashAt - cmdsBlock)     // " crashed at $"
+    :printMsg(S_CRASH_AT)                 // " crashed at $"
     lda #DECBUF+2
     jsr scrPtr
     pla                         // PC lo -> DECBUF+2,+3
@@ -353,7 +360,9 @@ pcFgDone:
     rts
 
 pcHelp:
-    :printMsg(msgHelp - cmdsBlock)
+    :printMsg(S_HELP1)
+    :printMsg(S_HELP2)
+    :printMsg(S_HELP3)
     jsr kNewline
     jsr kNewline
     rts
@@ -439,11 +448,11 @@ pcViewGo2:
     ldy #PCSLOT; lda (dataPtr),y; tax
     lda screenAlloc,x
     bne pcViewGo                // has a screen, proceed
-    :printMsg(msgViewNoScr - cmdsBlock)
+    :printMsg(S_VIEW_NO_SCR)
     jsr kNewline; jsr kNewline
     rts
 pcViewGo:
-    :printMsg(msgViewOk - cmdsBlock)
+    :printMsg(S_VIEWING)
     lda #$20; jsr kPrintChar
     ldy #PCSLOT; lda (dataPtr),y; tax
     jsr kGetTaskName; jsr kPrintString
@@ -456,7 +465,7 @@ pcViewBad:
     ldy #BATERR
     lda #1
     sta (dataPtr),y
-    :printMsg(msgViewBad - cmdsBlock)
+    :printMsg(S_VIEW_BAD)
     jsr kNewline; jsr kNewline
     rts
 
@@ -615,7 +624,7 @@ cmdOffTab:
 //  keyboard focus), so the loop yields to the scheduler instead of
 //  busy-spinning. shellMain's waitRelease absorbs the key-up afterwards.
 pcWait:
-    :printMsg(msgPressKey - cmdsBlock)
+    :printMsg(S_PRESS_KEY)
 pcWaitLoop:
     jsr kReadKey
     bne pcWaitKey
@@ -635,7 +644,7 @@ pcFsinfo:
     jmp pcfNoFs
 pcfActive:
     // FS active -- print info
-    :printMsg(msgFsActive - cmdsBlock)
+    :printMsg(S_FS_ACTIVE)
     // Print bank count (16-bit) as 4 hex digits
     lda #'$'; jsr kPrintChar
     lda dataPtr; clc; adc #DECBUF; sta kPtr
@@ -650,7 +659,7 @@ pcfActive:
     lda #0; sta (kPtr),y
     jsr kPrintString
     // Print size
-    :printMsg(msgSize - cmdsBlock)
+    :printMsg(S_SIZE)
     // Get size from slot 0: capacity - nextFreeOffset
     lda dataPtr; clc; adc #LINEBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
@@ -681,7 +690,7 @@ pcfDone:
     jsr kNewline; jsr kNewline
     rts
 pcfNoFs:
-    :printMsg(msgNoFs - cmdsBlock)
+    :printRes(msgNoFs - cmdsBlock)
     jsr kNewline; jsr kNewline
     rts
 
@@ -707,12 +716,12 @@ pcPool:
     lda #$20; jsr kPrintChar
     lda #POOL_PAGES
     jsr pcDecA
-    :printMsg(msgPoolPages - cmdsBlock)
+    :printMsg(S_POOL_PAGES)
     jsr kNewline
     jsr kNewline
-    :printMsg(msgPoolHdr2 - cmdsBlock)
+    :printMsg(S_POOL_HDR2)
     jsr kNewline
-    :printMsg(msgListSep - cmdsBlock)
+    :printMsg(S_LIST_SEP)
     jsr kNewline
     jsr kNewline
     // code regions (dyn tasks)
@@ -868,7 +877,7 @@ pcPoolDone:
     ldy #PCSLOT
     lda (dataPtr),y
     jsr pcDecA
-    :printMsg(msgPoolUsed - cmdsBlock)
+    :printMsg(S_POOL_USED)
     ldy #PCSLOT
     lda (dataPtr),y
     sta kArg+6
@@ -876,7 +885,7 @@ pcPoolDone:
     sec
     sbc kArg+6
     jsr pcDecA
-    :printMsg(msgPoolFree - cmdsBlock)
+    :printMsg(S_POOL_FREE)
     jsr kNewline
     jsr kNewline
     rts
@@ -907,10 +916,10 @@ pcRegLine:
     ldy #POOLM
     lda (dataPtr),y
     bne pcRegMalloc
-    :printMsg(msgPoolType - cmdsBlock)         // "task   "
+    :printMsg(S_POOL_TASK)             // "task   "
     jmp pcRegName
 pcRegMalloc:
-    :printMsg(msgPoolType + 8 - cmdsBlock)     // "malloc "
+    :printMsg(S_POOL_MALLOC)           // "malloc "
 pcRegName:
     ldy #POOLID
     lda (dataPtr),y
@@ -942,7 +951,7 @@ pcRegLib:
     lda (dataPtr),y
     jsr pcDec3                  // len (right-aligned 3)
     lda #$20; jsr kPrintChar
-    :printMsg(msgPoolType + 16 - cmdsBlock)    // "lib    "
+    :printMsg(S_POOL_LIB)              // "lib    "
     ldy #POOLID
     lda (dataPtr),y
     tax                         // X = lib id
@@ -1189,7 +1198,7 @@ rfHasPages:
     sta kArg+2
     jmp rfLoad
 rfBadExt:
-    :printMsg(msgDotC - cmdsBlock)
+    :printMsg(S_DOT_C)
     jsr kNewline; jsr kNewline
     rts
 rfLoad:
@@ -1212,8 +1221,7 @@ rfLoad:
     lda #1
     sta (dataPtr),y
     jsr kEnableCursor          // rfLoad turned it off for the hand-over
-    ldx #<msgDynSidBusy - cmdsBlock
-    ldy #>msgDynSidBusy - cmdsBlock
+    lda #S_DYN_SID_BUSY
     jmp rfPrint
 rfGo:
     jsr kDynLoad
@@ -1230,8 +1238,7 @@ rfGo:
     jmp pcRunOk
 rfLostSpawn:
     jsr kEnableCursor          // rfLoad turned it off for the hand-over
-    ldx #<msgDynNoSpace - cmdsBlock
-    ldy #>msgDynNoSpace - cmdsBlock
+    lda #S_DYN_NO_SPACE
     jmp rfPrint
 rfErr:
     lda kArg
@@ -1271,70 +1278,52 @@ rfErr:
     cmp #14
     beq rfAbi
 rfNofs:
-    ldx #<msgDynNoFs - cmdsBlock
-    ldy #>msgDynNoFs - cmdsBlock
-    jmp rfPrint
+    lda #(msgDynNoFs - cmdsBlock)
+    jmp rfRes                  // no filesystem: the text cannot come from one
 rfFull:
-    ldx #<msgDynFull - cmdsBlock
-    ldy #>msgDynFull - cmdsBlock
+    lda #S_DYN_FULL
     jmp rfPrint
 rfBad:
-    ldx #<msgDynBad - cmdsBlock
-    ldy #>msgDynBad - cmdsBlock
+    lda #S_DYN_BAD
     jmp rfPrint
 rfNoReloc:
-    ldx #<msgDynNoReloc - cmdsBlock
-    ldy #>msgDynNoReloc - cmdsBlock
+    lda #S_DYN_NO_RELOC
     jmp rfPrint
 rfOverlap:
-    ldx #<msgDynOverlap - cmdsBlock
-    ldy #>msgDynOverlap - cmdsBlock
+    lda #S_DYN_OVERLAP
     jmp rfPrint
 rfNoSpace:
-    ldx #<msgDynNoSpace - cmdsBlock
-    ldy #>msgDynNoSpace - cmdsBlock
+    lda #S_DYN_NO_SPACE
     jmp rfPrint
 rfHeap:
-    ldx #<msgDynHeap - cmdsBlock
-    ldy #>msgDynHeap - cmdsBlock
+    lda #S_DYN_HEAP
     jmp rfPrint
 rfTaskSlots:
-    ldx #<msgDynTaskSlots - cmdsBlock
-    ldy #>msgDynTaskSlots - cmdsBlock
+    lda #S_DYN_TASK_SLOTS
     jmp rfPrint
 rfAbi:
-    ldx #<msgDynAbi - cmdsBlock
-    ldy #>msgDynAbi - cmdsBlock
+    lda #S_DYN_ABI
     jmp rfPrint
 rfAlign:
-    ldx #<msgDynAlign - cmdsBlock
-    ldy #>msgDynAlign - cmdsBlock
+    lda #S_DYN_ALIGN
     jmp rfPrint
 rfPages:
-    ldx #<msgDynPages - cmdsBlock
-    ldy #>msgDynPages - cmdsBlock
+    lda #S_DYN_PAGES
     jmp rfPrint
 rfDup:
-    ldx #<msgDynDup - cmdsBlock
-    ldy #>msgDynDup - cmdsBlock
+    lda #S_DYN_DUP
     jmp rfPrint
 rfResFull:
-    ldx #<msgDynResFull - cmdsBlock
-    ldy #>msgDynResFull - cmdsBlock
+    lda #S_DYN_RES_FULL
 rfPrint:
-    // inline printMsg(X,Y = offset) + newlines
-    stx kArg
-    sty kArg+1
-    ldy #CMDBASE
-    lda (dataPtr),y
-    clc
-    adc kArg
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc kArg+1
-    sta kPtr+1
-    jsr kPrintString
+    // A = a message: from the file (rfPrint) or from cmdsBlock (rfRes, for the
+    // messages that describe the filesystem the file is read from), then the two
+    // blank lines an error is followed by.
+    jsr shellMsg
+    jmp rfNewlines
+rfRes:
+    jsr shellRes
+rfNewlines:
     jsr kNewline; jsr kNewline
     rts
 
@@ -1432,7 +1421,7 @@ pcRunBad:
     ldy #BATERR
     lda #1
     sta (dataPtr),y
-    :printMsg(msgRunUse - cmdsBlock)
+    :printMsg(S_RUN_USE)
     jsr kNewline; jsr kNewline
     rts
 
@@ -1748,37 +1737,25 @@ rbExecLine:
 rbCont:
     jmp rbLine
 rbTooLong:
-    ldx #<msgBatLong - cmdsBlock
-    ldy #>msgBatLong - cmdsBlock
+    lda #S_BAT_LONG
     jmp rbPrintErr
 rbBad:
-    ldx #<msgRbUse - cmdsBlock
-    ldy #>msgRbUse - cmdsBlock
+    lda #S_RB_USE
     jmp rbPrintErr
 rbBadExt:
-    ldx #<msgRbExt - cmdsBlock
-    ldy #>msgRbExt - cmdsBlock
+    lda #S_RB_EXT
     jmp rbPrintErr
 rbNoFs:
-    ldx #<msgNoFs - cmdsBlock
-    ldy #>msgNoFs - cmdsBlock
-    jmp rbPrintErr
+    lda #(msgNoFs - cmdsBlock)
+    jmp rbPrintRes
 rbNotFound:
-    ldx #<msgNotFound - cmdsBlock
-    ldy #>msgNotFound - cmdsBlock
+    lda #(msgNotFound - cmdsBlock)
+rbPrintRes:
+    jsr shellRes                // resident text: these describe the filesystem
+    jmp rbErrTail
 rbPrintErr:
-    stx kArg
-    sty kArg+1
-    ldy #CMDBASE
-    lda (dataPtr),y
-    clc
-    adc kArg
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc kArg+1
-    sta kPtr+1
-    jsr kPrintString
+    jsr shellMsg                // A = a message from the file
+rbErrTail:
     jsr kNewline; jsr kNewline
     jmp rbPop
 
@@ -1802,12 +1779,136 @@ waitRelease:
     bne waitRelease
     rts
 
-// --- command strings + messages (screen codes) ---
+// --- shellRes -- print resident text: kPtr = cmdsBlock + A ---
+//  In: A = the text's offset from cmdsBlock. The messages that describe a
+//  filesystem failure live in cmdsBlock because the file they would otherwise be
+//  read from is the thing that failed.
+//  Clobbers A, X, Y, kPtr, kArg (kPrintString).
+shellRes:
+    sta kArg
+    lda #0
+    sta kArg+1
+    ldy #CMDBASE
+    lda (dataPtr),y
+    clc
+    adc kArg
+    sta kPtr
+    iny
+    lda (dataPtr),y
+    adc kArg+1
+    sta kPtr+1
+    jmp kPrintString
+
+// --- shellMsg -- print one message at the cursor ---
+//  In: A = an S_* index. "? no msgs" when there is nothing to read, so a damaged
+//  image says so instead of printing a slot of padding.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+7.
+shellMsg:
+    jsr shellMsgSet             // C=1: no message at that index
+    bcs smNoMsg
+    lda dataPtr
+    clc
+    adc #MSGBUF
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    jmp kPrintString
+smNoMsg:
+    lda #<msgNoMsgs
+    sta kPtr
+    lda #>msgNoMsgs
+    sta kPtr+1
+    jmp kPrintString
+
+// --- shellMsgSet -- DMA one message slot into MSGBUF ---
+//  In: A = an S_* index. Out: C=0 the buffer holds the message, NUL terminated;
+//  C=1 no such message (no file at MSGREC's record, an index past the end of it,
+//  or a read that fell off it).
+//  A slot is S_MSG_SLOT bytes, so a message's file offset is index * S_MSG_SLOT
+//  and there is no offset table to read first.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+7, srcPtr (kReuReadAt).
+shellMsgSet:
+    cmp #S_MSG_COUNT
+    bcs smsFail
+    pha
+    lsr
+    lsr
+    lsr                         // offset hi = index / 8 (eight slots to a page)
+    sta kArg+3
+    pla
+    and #7
+    asl
+    asl
+    asl
+    asl
+    asl                         // ...and its low byte = (index AND 7) * 32
+    sta kArg+2
+    lda dataPtr
+    clc
+    adc #MSGREC
+    sta kArg
+    lda dataPtr+1
+    adc #0
+    sta kArg+1
+    lda dataPtr
+    clc
+    adc #MSGBUF
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    lda #S_MSG_SLOT
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    jsr kReuReadAt
+    bcs smsFail                 // no filesystem (kArg+6 = 6)
+    lda kArg+6
+    ora kArg+7
+    beq smsFail                 // EOF: the file is shorter than this slot
+    ldy #MSGBUF+S_MSG_SLOT-1
+    lda #0
+    sta (dataPtr),y             // a message that fills its slot must still terminate
+    clc
+    rts
+smsFail:
+    sec
+    rts
+
+// --- shellMsgOpen -- resolve the message file, once, before anything is printed ---
+//  Out: C=0 the record at MSGREC is valid; C=1 there is no file (or no filesystem).
+//  Called from the startup path so even the no-screen error can be read.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+7.
+shellMsgOpen:
+    lda dataPtr
+    clc
+    adc #MSGREC
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    lda #<msgFileName
+    sta kArg
+    lda #>msgFileName
+    sta kArg+1
+    jmp kReuOpen
+
+// --- command strings + the messages that must survive a broken filesystem ---
 //  ONE contiguous block: string references are computed at runtime as
-//  cmdsBlock + compile-time offset (printMsg macro / dispatcher), so
-//  this block costs zero fixups. cmd* strings must stay in the first
-//  256 bytes (cmdOffTab holds 1-byte offsets).
+//  cmdsBlock + compile-time offset (printRes / dispatcher), so this block costs
+//  zero fixups. cmd* strings must stay in the first 256 bytes (cmdOffTab holds
+//  1-byte offsets).
+//  Everything else the shell prints is in the REU file `shell.msg`
+//  (assets/ui/shell-msgs.txt, printMsg). These stay HERE because the file they
+//  would be read from is the thing that failed: "? no fs" from `fsinfo`, the
+//  loader's "? no fs or not found", runbatch's "? not found", and the refusal the
+//  startup path prints when it cannot even allocate a screen. "? no msgs" is the
+//  fallback for every other message.
 .encoding "screencode_mixed"
+msgFileName:
+    .text "shell.msg"
+    .byte 0
 cmdsBlock:
 cmdHelp:   .text "help";  .byte 0
 cmdClear:  .text "clear"; .byte 0
@@ -1821,46 +1922,12 @@ cmdPool:    .text "pool";    .byte 0
 cmdVer:     .text "ver";     .byte 0
 cmdMe:      .text "me";      .byte 0
 cmdWait:    .text "wait";    .byte 0
-msgHelp:   .text "help clear view run exit print runbatch fsinfo pool ver me wait"; .byte 0
-msgPaused:   .text " (pau)"; .byte 0
-msgSleeping: .text " (slp)"; .byte 0
-msgViewOk:   .text "viewing"; .byte 0
-msgViewBad:  .text "? view: id"; .byte 0
-msgViewNoScr:.text "? no screen"; .byte 0
-msgNoScreen:.text "? no screens available"; .byte 0
-msgNoFs:      .text "no fs"; .byte 0
-msgCrashTask: .text "task "; .byte 0
-msgCrashAt:   .text " crashed at $"; .byte 0
-msgListHdr: .text "id pri  addr  size name"; .byte 0
-msgListSep: .text "------------------------------"; .byte 0
-msgFsActive:  .text "FS active  banks:"; .byte 0
-msgSize:      .text " size:$"; .byte 0
-msgDynFull:   .text "? no free dyn slots"; .byte 0
-msgDynHeap:   .text "? instance heap full"; .byte 0
-msgDynTaskSlots: .text "? no free task slots"; .byte 0
-msgDynAbi:    .text "? built for another gordonOS"; .byte 0
-msgDynBad:    .text "? bad task file"; .byte 0
-msgDynNoReloc: .text "? not relocatable"; .byte 0
-msgDynOverlap: .text "? address in use"; .byte 0
-msgDynNoSpace: .text "? no space in pool"; .byte 0
-msgDynSidBusy: .text "? sid.lib in use"; .byte 0
+msgNoScreen:  .text "? no screens available"; .byte 0
 msgDynNoFs:   .text "? no fs or not found"; .byte 0
-msgDynAlign:  .text "? origin not aligned"; .byte 0
-msgDynPages:  .text "? pages required"; .byte 0
-msgDynResFull: .text "? too many shared tasks"; .byte 0
-msgDynDup:    .text "? already running"; .byte 0
-msgRunUse:    .text "? run <filename>"; .byte 0
-msgShared:    .text " (shr)"; .byte 0
 msgNotFound:  .text "? not found"; .byte 0
-msgDotC:      .text "? run: no extension"; .byte 0
-msgRbUse:     .text "? runbatch <filename>"; .byte 0
-msgRbExt:     .text "? runbatch: no extension"; .byte 0
-msgBatLong:   .text "? line too long"; .byte 0
-msgPoolPages: .text " pages"; .byte 0
-msgPoolUsed:  .text " used, "; .byte 0
-msgPoolFree:  .text " free"; .byte 0
-msgPoolHdr2:  .text "pg  len type   owner"; .byte 0
-msgPoolType: .text "task   "; .byte 0; .text "malloc "; .byte 0; .text "lib    "; .byte 0
-msgPressKey: .text "press any key to continue..."; .byte 0
+msgNoFs:      .text "no fs"; .byte 0
+msgNoMsgs:    .text "? no msgs"; .byte 0
+msgBlockEnd:
 
 .assert "shell: cmd strings must fit in 256 bytes", (cmdWait - cmdsBlock < 256) ? 1 : 0, 1
+.assert "shell: the resident text fits in 256 bytes", (msgBlockEnd - cmdsBlock < 256) ? 1 : 0, 1

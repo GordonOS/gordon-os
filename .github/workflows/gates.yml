@@ -97,5 +97,8 @@ jobs:
           python3 tools/gen-musedit-tables.py -Check
           python3 tools/gen-musedit-msgs.py -Check
 
+      - name: the shell's message file and its indices are current
+        run: python3 tools/gen-shell-msgs.py -Check
+
       - name: History-flavoured comments (Rule 14) -- advisory read-out
         run: python3 tools/scan-history.py
