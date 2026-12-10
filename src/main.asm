@@ -262,7 +262,7 @@ freeListHi:   .fill FREE_LIST_ENTRIES, 0
 //  Static data block -- lib runtime tables + gfx LUTs + task font/shadow,
 //  in the low-band hole at $189F+.
 //  libStartPage/Pages/RefCount are indexed by lib id (0..15).
-//  libJumpLo/Hi + libInitLo/Hi let libLoad patch each call's 3-byte
+//  libJumpLo/Hi + libColdOp/Lo/Hi let libLoad patch each call's 3-byte
 //  kernel jump entry in place.
 // ==========================================
 .pc = $189F
@@ -270,19 +270,21 @@ libStartPage:  .fill MAX_LIBS, $FF    // $FF = not loaded
 libPages:      .fill MAX_LIBS, 0      // pool pages held
 libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
 
-//  LIB_CALLS is the width of all four scan tables, and it is the ceiling the
-//  library system actually has (docs/dynamic-libraries.md section 4). The last
-//  index is mouse.lib's (41).
-.const LIB_CALLS = 42           // time3 + filesys9 + gfx13 + fp1 + string7
+//  LIB_CALLS is the width of both scan tables, and it is the ceiling the
+//  library system actually has (docs/dynamic-libraries.md section 4). The
+//  highest index in use is sprite.lib's kSpriteReg (40); 41-83 are free, and
+//  raising the ceiling is this one constant -- the fill below the tables holds
+//  `gfxRowLutLo` exactly where it is.
+.const LIB_CALLS = 84           // 2 tables x LIB_CALLS = the 168B $18CF-$1976 run
+                                //   time3 + filesys9 + gfx13 + fp1 + string7
                                 //   + sid2 (kSidPlay/kSidHush)
                                 //   + ipc2 (kIpcPost/kIpcPick)
                                 //   + sprite4 (kSpriteSheet/Frame/Pos/Reg)
-                                //   + mouse1 (kMouseCall)
-                                //  WARNING: this is the ceiling -- the 16-byte
-                                //  growth reservoir below is spent, so the tables
-                                //  end flush against `gfxRowLutLo` again and a
-                                //  further call must be a dispatching entry
-                                //  (fpExec / kFpCall is the pattern).
+                                //   + mouse1 (kMouseCall) = 42 in use
+                                //  WARNING: a new call index costs one byte in each
+                                //  table and nothing else; LIB_CALLS is what keeps
+                                //  the pinned tail still.
+.const LIB_CALLS_USED = 42      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
@@ -301,6 +303,7 @@ libJumpLo:
     .byte <kSpriteSheet, <kSpriteFrame, <kSpritePos        // 37-39: sprite.lib
     .byte <kSpriteReg                                      // 40: sprite.lib
     .byte <kMouseCall                                      // 41: mouse.lib (eager)
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 42-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
@@ -318,56 +321,17 @@ libJumpHi:
     .byte >kSpriteSheet, >kSpriteFrame, >kSpritePos        // 37-39: sprite.lib
     .byte >kSpriteReg                                      // 40: sprite.lib
     .byte >kMouseCall                                      // 41: mouse.lib (eager)
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 42-83: unused
 
-libInitLo:
-    .byte <libStubTimeGet, <libStubTimeSet, <libStubTimePrint
-    .byte <libStubFilesysFormat, <libStubFilesysSave, <libStubFilesysDelete, <libStubFilesysRename
-    .byte <libStubFilesysDirEntry
-    .byte <libStubFilesysCreate, <libStubFilesysOpen, <libStubFilesysReadAt, <libStubFilesysWriteAt
-    .byte <libTrap, <libTrap, <libTrap, <libTrap            // gfx -- eager -> libTrap
-    .byte <libTrap, <libTrap, <libTrap, <libTrap
-    .byte <libTrap, <libTrap, <libTrap, <libTrap
-    .byte <libTrap
-    .byte <libTrap                                          // fp -- eager -> libTrap
-    .byte <libStubStrlen, <libStubStrcpy, <libStubStrcmp, <libStubSkipSpaces
-    .byte <libStubByteToHex, <libStubHexDigit, <libStubNibbleToHex
-    .byte <libStubSidPlay, <libStubSidHush                  // 33-34: sid.lib (lazy)
-    .byte <libStubIpcPost, <libStubIpcPick                  // 35-36: ipc.lib (lazy)
-    .byte <libTrap, <libTrap, <libTrap, <libTrap           // 37-40: sprite.lib
-                                                           //   (eager -> libTrap)
-    .byte <libTrap                                         // 41: mouse.lib (eager)
-libInitHi:
-    .byte >libStubTimeGet, >libStubTimeSet, >libStubTimePrint
-    .byte >libStubFilesysFormat, >libStubFilesysSave, >libStubFilesysDelete, >libStubFilesysRename
-    .byte >libStubFilesysDirEntry
-    .byte >libStubFilesysCreate, >libStubFilesysOpen, >libStubFilesysReadAt, >libStubFilesysWriteAt
-    .byte >libTrap, >libTrap, >libTrap, >libTrap
-    .byte >libTrap, >libTrap, >libTrap, >libTrap
-    .byte >libTrap, >libTrap, >libTrap, >libTrap
-    .byte >libTrap
-    .byte >libTrap
-    .byte >libStubStrlen, >libStubStrcpy, >libStubStrcmp, >libStubSkipSpaces
-    .byte >libStubByteToHex, >libStubHexDigit, >libStubNibbleToHex
-    .byte >libStubSidPlay, >libStubSidHush                  // 33-34: sid.lib (lazy)
-    .byte >libStubIpcPost, >libStubIpcPick                  // 35-36: ipc.lib (lazy)
-    .byte >libTrap, >libTrap, >libTrap, >libTrap           // 37-40: sprite.lib
-    .byte >libTrap                                         // 41: mouse.lib (eager)
-.label libThunkTablesEnd = *
-
-// --- LIB_CALLS growth point (the reservoir is spent) ---
-//  Each extra call index needs 4 bytes -- one in each of the four tables. The
-//  pinned addresses below (`gfxRowLut*`, `FONT_*`, the task shadows, `libstubs`)
-//  sit directly after the tables with no gap, so growing the tables SHIFTS every
-//  one of them 4 bytes up, and the aliased copies in gfx.asm / kernel.inc /
-//  kernel-data.inc have to move with it (the asserts in this file name each one;
-//  docs/kernel-fragmentation.md records the current boundaries).
-//  WARNING: the next call index is not free -- either fund another +4 shift of
-//  this whole tail, or expose it as a dispatching entry the way fp.lib exposes a
-//  single `fpExec`.
-//  WARNING: Keep this point here, above `gfxRowLutLo`. Below the LUTs, growth shifts
-//  `gfxRowLut*` and the whole `FONT_*` block (the asserts in this file are the
-//  only thing that would catch the stale copies in gfx.asm / kernel.inc /
-//  kernel-data.inc).
+//  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
+//  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the
+//  whole pinned tail behind it (`FONT_*`, the task shadows, libstubs.inc), from
+//  moving. The two tables together are the 168-byte $18CF-$1976 run.
+.label libThunkTablesEnd = *// --- The tail below the tables is pinned ---
+//  `gfxRowLutLo` onward is ABI: gfx.asm, kernel.inc and kernel-data.inc each
+//  alias these addresses and main.asm asserts every one, so nothing may be
+//  emitted between `libThunkTablesEnd` and `gfxRowLutLo`. Keeping the two
+//  tables' total at 168 bytes is what does it.
 
 gfxRowLutLo:
     .for (var r = 0; r < 25; r++)
@@ -399,7 +363,7 @@ taskShadowFlag:    .fill MAX_TASKS, 0
 taskShadowHi:      .fill MAX_TASKS, 0
 
     .import source "kernel/char-shadow.inc"   // .pc = $CE00 (free $CDA6-$DFFF)
-    .import source "kernel/libstubs.inc"      // .pc = $1A17 -- lazy call stubs
+    .import source "kernel/libstubs.inc"      // .pc = $1A1B -- the lazy call cold path
     .import source "kernel/scroll-slot.inc"   // .pc = $54AB -- scrollScreenSlot (loader band)
 
 // ==========================================
@@ -411,10 +375,10 @@ taskShadowHi:      .fill MAX_TASKS, 0
 //    $1CC0-$1D3F  sprFrameDma          (128B pocket, below the data heap $1D40)
 //    $567D-$56FF  rasterCommit         (131B pocket, below the pool $5700)
 //    $CFA4-$CFFF  tables + state       (92B pocket, above char-shadow $CE00)
-//  The stubs are NOT in the $FF7E-$FFF9 run: that run is the gfx scratch's
-//  growth headroom. sid.lib's entries, cold stubs and name string hold its
-//  bottom 52B and ipc.lib's the next 52B, so the entry block is $FF7E-$FFE5
-//  (104B), leaving $FFE6-$FFF9 (20B) free.
+//  The call entries are NOT in the $FF7E-$FFF9 run's bottom: that run is the gfx
+//  scratch's growth headroom. sid.lib's two entries and ipc.lib's two, with both
+//  name strings, hold its bottom 28B ($FF7E-$FF99), kLibHold is pinned at $FFE6,
+//  and the gap between them -- $FF9A-$FFE5 (76B) -- is free.
 // ==========================================
     .import source "kernel/sprite.inc"
 
@@ -896,8 +860,10 @@ reuDirBuf:
 //  sprite.lib's four call entries are the $CDDE stubs (sprite.inc); the assert
 //  for them is with the other sprite addresses. Nothing follows kLibHold in the
 //  $FF7E pocket, so $FFE9 stays free.
-.assert "lib jump table fits before lib init table", (libJumpHi + LIB_CALLS <= libInitLo) ? 1 : 0, 1
-.assert "lib thunk tables are exactly LIB_CALLS wide", (((libJumpHi - libJumpLo) == LIB_CALLS) ? 1 : 0) * (((libInitLo - libJumpHi) == LIB_CALLS) ? 1 : 0) * (((libInitHi - libInitLo) == LIB_CALLS) ? 1 : 0), 1
+//  The two tables plus the fill are exactly the distance to the pinned
+//  `gfxRowLutLo`, which is what lets LIB_CALLS grow without moving anything.
+.assert "lib jump tables + fill end at gfxRowLutLo", libThunkTablesEnd, gfxRowLutLo
+.assert "lib thunk tables are exactly LIB_CALLS wide", (((libJumpHi - libJumpLo) == LIB_CALLS) ? 1 : 0) * (((libThunkTablesEnd - libJumpHi) == LIB_CALLS) ? 1 : 0), 1
 .assert "lib descriptors fit below char-shadow", (libEager + MAX_LIBS <= $CE00) ? 1 : 0, 1
 .assert "fp lib call base", (3 + 9 + 13), 25
 .assert "string lib call base", (3 + 9 + 13 + 1), 26
@@ -965,10 +931,10 @@ reuDirBuf:
 //  nothing may be inserted before it), so "sprite.lib" sits in the free pocket
 //  between warmBootReset and the task tables. `libNameLo/Hi[7]` point at it.
 //
-//  WARNING: sprite.lib HAS NO COLD STUB AND NO ENTRY BYTE OUTSIDE THE $CDDE STUB
-//  BLOCK. It is EAGER, so `libInitLo/Hi` gives all four of its call entries the
-//  same `libTrap` target that every eager library uses, `dynLoad` loads it at
-//  spawn, and `libLoad` patches the entries themselves (src/kernel/sprite.inc).
+//  WARNING: sprite.lib HAS NO ENTRY BYTE OUTSIDE THE $CDDE STUB BLOCK. It is
+//  EAGER, so every one of its call entries starts as `jmp libTrap`, `dynLoad`
+//  loads it at spawn, and `libLoad` patches the entries themselves
+//  (src/kernel/sprite.inc).
 .pc = $1839
 libNameSprite:  .text "sprite.lib"; .byte 0
 .label libNameSpriteEnd = *
@@ -981,8 +947,8 @@ libNameSprite:  .text "sprite.lib"; .byte 0
 //  "mouse.lib" is 10 bytes with its NUL, which is what the 12-byte
 //  relocation-slack pocket above the sprite slots ($0FC0-$0FCB) holds. It cannot
 //  join the block in lib.inc, which ends flush at $FF7D, and `libNameLo/Hi[8]`
-//  reach it from anywhere. mouse.lib is EAGER, so `libInitLo/Hi` gives its one
-//  call entry the same `libTrap` target every eager library uses.
+//  reach it from anywhere. mouse.lib is EAGER, so its one call entry starts as
+//  `jmp libTrap` like every eager library's.
 .pc = $0FC0
 libNameMouse:   .text "mouse.lib"; .byte 0
 .label libNameMouseEnd = *
@@ -990,19 +956,16 @@ libNameMouse:   .text "mouse.lib"; .byte 0
 .assert "mouse lib name fits in the $0FC0 pocket", (libNameMouseEnd <= $0FCC) ? 1 : 0, 1
 
 // ==========================================
-//  sid.lib's call entries + lazy stubs -- the $FF7E pocket
+//  sid.lib's and ipc.lib's call entries -- the $FF7E pocket
 // ==========================================
-//  These two 3-byte entries could not go in the $E000 jump table (full: its
-//  only free byte is $E119), and their lazy cold stubs could not go in
-//  libstubs.inc (that block ends at $1C6E, hard against syscall.inc's sysExit
-//  block -- see the note there). So both live in the largest free pocket in the
+//  These four 3-byte entries could not go in the $E000 jump table (full: its
+//  only free byte is $E119). So they live in the largest free pocket in the
 //  map, exactly like the five kSprite* stubs in the $CDDE pocket. Using the
 //  biggest hole rather than a small one keeps the smaller holes available.
 //
 //  `kSidPlay`/`kSidHush` are task-visible through jumptable.inc's consts and are
-//  pinned by the asserts above; `libJumpLo/Hi` points at these entries and
-//  `libInitLo/Hi` at the stubs, so `libLoad` patches the entry and `libFree`
-//  restores it.
+//  pinned by the asserts above; each entry is `jsr libLazy`, which `libLoad`
+//  rewrites to `jmp <routine>` and `libFree` puts back.
 //
 //  WARNING: THIS BLOCK MUST STAY THE LAST THING ASSEMBLED. A `.pc` sets the location
 //  counter, so anything emitted afterwards continues from here -- at the very top
@@ -1010,54 +973,14 @@ libNameMouse:   .text "mouse.lib"; .byte 0
 //  the first attempt at this broke six gfx.asm aliases). Nothing follows these
 //  bytes except the asserts below.
 //
-//  ALL FOUR ENTRIES COME FIRST, then every cold stub, then the name strings --
-//  so each entry address is fixed arithmetic ($FF7E + 3n) and can be pinned by
-//  an assert, rather than depending on the size of a stub above it.
+//  ALL FOUR ENTRIES COME FIRST, then the name strings -- so each entry address
+//  is fixed arithmetic ($FF7E + 3n) and can be pinned by an assert, rather than
+//  depending on the size of anything above it.
 .pc = $FF7E
-kSidPlay:       jmp libStubSidPlay
-kSidHush:       jmp libStubSidHush
-kIpcPost:       jmp libStubIpcPost
-kIpcPick:       jmp libStubIpcPick
-
-libStubSidPlay:
-    jsr libColdSave
-    lda #LIB_SID                // lib id
-    jsr libLoad
-    jsr libColdRestore          // preserves C, and the kArg/kPtr arguments
-    bcs libStubSidPlayFail
-    jmp kSidPlay                // the entry is now 'jmp <sidPlay>'
-libStubSidPlayFail:
-    jmp libLoadFail
-
-libStubSidHush:
-    jsr libColdSave
-    lda #LIB_SID                // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libStubSidHushFail
-    jmp kSidHush                // the entry is now 'jmp <sidHush>'
-libStubSidHushFail:
-    jmp libLoadFail
-
-libStubIpcPost:
-    jsr libColdSave
-    lda #LIB_IPC                // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libStubIpcPostFail
-    jmp kIpcPost                // the entry is now 'jmp <ipcPost>'
-libStubIpcPostFail:
-    jmp libLoadFail
-
-libStubIpcPick:
-    jsr libColdSave
-    lda #LIB_IPC                // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libStubIpcPickFail
-    jmp kIpcPick                // the entry is now 'jmp <ipcPick>'
-libStubIpcPickFail:
-    jmp libLoadFail
+kSidPlay:       jsr libLazy
+kSidHush:       jsr libLazy
+kIpcPost:       jsr libLazy
+kIpcPick:       jsr libLazy
 
 //  The lib name strings live in this pocket rather than beside the other lib
 //  names in lib.inc: that block ends at $FF7D, so more bytes there would consume
@@ -1066,10 +989,12 @@ libStubIpcPickFail:
 libNameSid:     .text "sid.lib"; .byte 0
 libNameIpc:     .text "ipc.lib"; .byte 0
 
-//  kLibHold is NOT a library entry -- it is library-system machinery -- so it sits
-//  at the far end of the pocket instead of joining the entry run above (that run
-//  is $FF7E + 3n by contract, because libJumpLo/Hi index it). Its stub jumps
-//  straight at the routine: no cold-load stub, no libLoad.
+//  kLibHold is NOT a library entry -- it is library-system machinery -- and it
+//  is pinned at $FFE6 (jumptable.inc names it and the assert below holds the
+//  address). It therefore keeps its own `.pc` anchor: the entries above are
+//  `$FF7E + 3n` by contract, the names sit right after them, and the gap between
+//  the names and this entry is the pocket's free space.
+.pc = $FFE6
 kLibHold:       jmp libHold
 
 //  sprite.lib's four call entries are NOT here: they are the first four stubs in

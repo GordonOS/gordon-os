@@ -7,7 +7,7 @@ Real-time clock library (CIA #1 Time-of-Day, 12-hour AM/PM format).
 | Lib ID | 0 |
 | Entries | 3 (`getTime`, `setTime`, `printTime`) |
 | Load policy | **lazy** — auto-loaded on the first call |
-| Call indices | 0–2 (jump entries patched via `libJumpLo/Hi` + `libInitLo/Hi`) |
+| Call indices | 0–2 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kGetTime`, `kSetTime`, `kPrintTime` |
 | Source | `src/libs/time.asm` |
 

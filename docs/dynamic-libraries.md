@@ -74,7 +74,7 @@ last state that was published.
 > again.
 
 > ⚠️ **One-way: do not use a library you have released.** The *code* still works
-> — `libFree` restored the entry to its cold stub, so the next call reloads the
+> — `libFree` puts the entry back to `jsr libLazy`, so the next call reloads the
 > library — but refcounts are taken **once, at spawn, from the binary's
 > `libMask`**, so a reload after a release leaves the library **owned by nobody**
 > (`libRefCount == 0`). A refcount-0 library is *immortal*: the release path
@@ -139,27 +139,32 @@ for programmers writing tasks):
 ## 2. Task ABI is unchanged — self-patching jump entries
 
 Tasks keep calling the **same fixed jump-table addresses** they always have.
-A library call's jump-table entry is a 3-byte `jmp` that `libLoad` patches
+A library call's jump-table entry is a 3-byte `jmp`/`jsr` that `libLoad` patches
 **in place** to the lib routine's real address (and `libFree` restores):
 
 - **Eager** (`jmp libTrap` → patched to `jmp gxPlot`) — patched at spawn;
   the initial `libTrap` (`sec; rts`) is a fail-safe if called unpatched.
-- **Lazy** (`jmp libStubTimeGet` → patched to `jmp getTime`) — the first
+- **Lazy** (`jsr libLazy` → patched to `jmp getTime`) — the first
   call cold-loads the lib, then re-enters through the now-patched entry.
 
 ```
 ; eager (gfx):                          ; lazy (time):
-kPlot:  jmp libTrap                     kGetTime: jmp libStubTimeGet
+kPlot:  jmp libTrap                     kGetTime: jsr libLazy
 ```
 
 Warm dispatch is **one direct 3-cycle `jmp`** for every lib call — no
 `jmp (abs)` indirection, no `bit`/`bmi` flag test, no `jmp (abs)` NMOS
-page-boundary constraint. The lazy cold stub saves `A/X/Y`, `kArg[0..7]`,
-`kPtr`, `dataPtr` and `srcPtr` into `libSaveBuf` (via shared
-`libColdSave`/`libColdRestore` helpers), calls `libLoad`, restores
-everything (the restore is carry-preserving), and `jmp`s through the
-now-patched jump entry. A load that **fails** never returns into the command --
-see *What happens when a lazy load fails* in section 5.
+page-boundary constraint.
+
+**ONE cold stub serves every lazy call** (`libLazy`, `src/kernel/libstubs.inc`).
+It is entered by the entry's own `jsr`, so the call's entry address is on the
+stack: it finds that address in `libJumpLo/Hi`, walks `libEntryCount` to turn
+the call index into a **library id**, and calls `libLoad`. It saves `A/X/Y`,
+`kArg[0..7]`, `kPtr`, `dataPtr` and `srcPtr` into `libSaveBuf` (via the shared
+`libColdSave`/`libColdRestore` helpers), puts the caller's flags back exactly,
+and returns to the entry — which `libLoad` has just made `jmp <routine>`.
+A load that **fails** never returns into the command -- see *What happens when a
+lazy load fails* in section 5.
 
 `libLoad`/`libFree` locate each call's jump entry through the **read-only**
 `libJumpLo/Hi` tables (immutable constants, like `libNameLo/Hi`) and write
@@ -210,60 +215,60 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 | `libStartPage` | 16 | lib id | `$FF` = not loaded, else first pool page |
 | `libPages` | 16 | lib id | pool pages held |
 | `libRefCount` | 16 | lib id | resident tasks depending on it |
-| `libJumpLo/Hi` | `LIB_CALLS` = 42 (×2 arrays = 84 B) | call index | address of the call's jump entry (read-only) |
-| `libInitLo/Hi` | `LIB_CALLS` = 42 (×2 arrays = 84 B) | call index | the entry's initial target — `libTrap` (eager) or the per-call cold stub (lazy) (read-only) |
-| *(spent)* growth point | 0 B | — | no `.fill` follows the four tables: `LIB_CALLS` is at its ceiling, so growing the tables by one index moves every pinned address below them (`gfxRowLut*`, the `FONT_*` block, the task shadows) by 4 bytes |
+| `libJumpLo/Hi` | `LIB_CALLS` = 84 (×2 arrays = 168 B) | call index | address of the call's jump entry (read-only) |
+| `libColdOp/Lo/Hi` | 3 B | — | what `libFree` writes into a freed entry, chosen by `libPickCold`: `jsr libLazy` (lazy) or `jmp libTrap` (eager) |
+| free call indices | 42 (42-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
-`LIB_CALLS = 42` (`main.asm`), and the indices are allocated
+`LIB_CALLS = 84` (`main.asm`), with 42 in use, and the indices are allocated
 `time`=0–2, `filesys`=3–11, `gfx`=12–24, `fp`=25 (one entry, reached at the
 fixed `kFpCall` jump entry `$E113`), `string`=26–32, `sid`=33–34
 (`kSidPlay`/`kSidHush`), `ipc`=35–36 (`kIpcPost`/`kIpcPick`),
 `sprite`=37–40 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
 `mouse`=41 (`kMouseCall`) —
-**all 42 indices are in use, and the tables now end flush against `gfxRowLutLo`,
-so a further call needs a dispatching entry rather than an entry
-per call** (`fpExec`/`kFpCall` is the pattern). `libJumpLo/Hi` hold the
-jump-entry address for each call index and `libInitLo/Hi` its restore target,
-so the jump entries stay **scattered** (`kStrcmp` at `$E107`, `kFillMatrix` at
+**indices 42-83 are free, and a further call costs one byte in each table and
+nothing else** — `LIB_CALLS` = 84 is the width that keeps `gfxRowLutLo`
+and every pinned address behind it from moving. `libJumpLo/Hi` hold the
+jump-entry address for each call index, so the jump entries stay **scattered**
+(`kStrcmp` at `$E107`, `kFillMatrix` at
 `$E10A`, `kFpCall` at `$E113`) — and a new call's entry does not have to sit in
 the `$E000` table at all: that table is full (its only free byte is `$E119`),
 which is why the five `kSprite*` stubs live in the `$CDDE` pocket instead and
 the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 
-> ⚠️ **The call-index space is the ceiling here, and it is spent.** The four
-> scan tables are `LIB_CALLS` wide and carry one index per library **call**, so
-> the cap counts calls, not libraries. **The load policy is irrelevant to it:**
+> ⚠️ **The call-index space is the ceiling here.** The two scan tables are
+> `LIB_CALLS` wide and carry one index per library **call**, so the cap counts
+> calls, not libraries. **The load policy is irrelevant to it:**
 > `libEager` only decides whether a library loads at spawn or on its first call,
 > while an index is consumed per **call**, so an eager and a lazy library need one
 > just the same. The library **IDs** are *not* the constraint — `MAX_LIBS = 16`
 > with ids 0–7 used leaves 8 free, so a library can be declared long before its
 > calls fit.
 >
-> #### A lazy library's cold stubs need a home too
+> #### A lazy call needs an entry and a table row, nothing else
 >
-> A lazy library needs room for its call entries **and** their cold stubs: the
-> `$E000` table is full, and `libstubs.inc` (the cold stubs for every other lazy
-> lib) ends at `$1C6A` (`libStubsEnd`) against `syscall.inc`'s `sysExit` block at
-> `$1C6E` — **4 bytes of headroom**, and the assert is a `<=` rather than an
-> `==` (`libStubsEnd <= $1C6E`), so a new lazy stub has to go into the free block
-> at `$FF7E`,
-> which is also why `libNameSid` is not beside the other lib name strings:
-> `lib.inc`'s string block ends at `$FF7D`, and eight more bytes there would
-> have consumed that pocket. `ipc.lib` followed the same day, and the block now
-> runs **`$FF7E-$FFE5` (104 B)**: four 3-byte entries, four cold stubs, and the
-> two name strings.
+> One cold stub serves them all, so a lazy library needs **no code** beyond its
+> call entries: each entry is a 3-byte `jsr libLazy`, and `libLazy` derives the
+> library id from the entry it was called through (its index in `libJumpLo/Hi`,
+> walked against `libEntryCount`). A new lazy call is therefore one entry plus a
+> byte in each table — and `tools/check-lib-ids.ps1` fails the build if the
+> `libEntryCount` sum and `LIB_CALLS_USED` disagree, because that walk would then
+> land on the wrong library.
+>
+> The entries live wherever there is room: the `$E000` table is full (its only
+> free byte is `$E119`), which is why the five `kSprite*` entries sit in the
+> `$CDDE` pocket and the four `sid.lib`/`ipc.lib` entries went to `$FF7E`. That
+> block now runs **`$FF7E-$FF99` (28 B)**: four 3-byte entries and the two name
+> strings.
 >
 > ⚠️ That block sits at the very top of addressable RAM and is opened with
 > `.pc = $FF7E`, so it **must stay the last thing assembled** — a `.pc` moves the
 > location counter, and anything emitted after it silently walks off the end of
 > memory (that is exactly how the first attempt broke six `gfx.asm` aliases).
 >
-> **Each index costs 4 bytes** (one in each table) and they come out of the
-the **growth reservoir** — the `.fill` directly after the tables in `main.asm`,
-which
-is **spent** (all 42 indices are in use, so the tables end flush against
-`gfxRowLutLo`). Growing the tables shifts
+> **Each index costs 2 bytes** (one in each table) and they come out of the
+> **growth reservoir** — the `.fill` directly after the tables in `main.asm`,
+> which holds 42 free indices. Growing `LIB_CALLS` past 84 shifts
 > `gfxRowLut*` and the whole `FONT_*` block, whose addresses are hard-coded in
 > `gfx.asm`, `kernel.inc` **and** `kernel-data.inc` (the task-facing copy is not
 > covered by any assert — only the kernel build checks it), so a missed copy is
@@ -308,15 +313,15 @@ CLI'd) and must **never** use `kArg+8`+ (it aliases `savedSP`).
 ### `libFree(X = lib id)` — `src/kernel/lib.inc`
 
 `freeFromPool` the pages, clear `libStartPage = $FF`/`libPages = 0`, restore
-every jump entry to its initial target from `libInitLo/Hi` (`libTrap` for
-eager calls, the per-call cold stub for lazy calls).
+every jump entry to what `libPickCold` picks from `libEager` (`jsr libLazy`
+for a lazy call, `jmp libTrap` for an eager one).
 
 ### What happens when a lazy load fails
 
-The stub reports it (`? could not load <name>.lib`) and then leaves through
-`libFailExit` (`src/kernel/libstubs.inc`, at the end of the stub block, reached
-from every stub's shared fail trampoline), because **C cannot
-carry the news**: the stub's C=1 is also an ordinary library result (an empty
+`libLazy` reports it (`? could not load <name>.lib`) and then leaves through
+`libFailExit` (`src/kernel/libstubs.inc`, at the end of the stub block),
+because **C cannot carry the news**: a library call's C=1 is also an ordinary
+library result (an empty
 directory slot, a failed compare, `kReuFormat`'s failure), so a caller reads a
 load failure as data and carries on with the library absent -- printing stale
 buffer contents, or asking for the library again once per call.
@@ -450,8 +455,8 @@ window and must not keep its own persistent state inside `$90-$C5`.
 > ⚠️ **Start with §4.** This section is the mechanical recipe, and its step 4
 > allocates an index (`sum(entryCount[0..id-1]) + entry`). Indices 33/34 are
 > reserved for `sid.lib` and their table rows already exist, so a new library
-> either spends reservoir bytes (§4) or reuses indices freed by collapsing an
-> existing library's calls into one dispatcher entry.
+> takes one of the free indices (§4) — or reuses indices freed by
+> collapsing an existing library's calls into one dispatcher entry.
 
 1. Create `src/libs/<name>.asm` — wrapper + entry table, `.label <name>End`.
    Prefer unique label prefixes (KickAssembler shares one global namespace
@@ -462,9 +467,9 @@ window and must not keep its own persistent state inside `$90-$C5`.
 3. In `main.asm`: extend `libNameLo/Hi`, `libEntryCount`, `libEager` (mind
    `MAX_LIBS`), and the name strings in `lib.inc`.
 4. Turn the relevant `kernel.asm` jump entries into an eager `jmp libTrap`
-   or a lazy `jmp libStub<Name>` stub in `libstubs.inc`, and add their
-   `libJumpLo/Hi` + `libInitLo/Hi` rows in `main.asm` (call index =
-   `sum(entryCount[0..id-1]) + entry`).
+   or a lazy `jsr libLazy`, and add their `libJumpLo/Hi` rows in `main.asm`
+   (call index = `sum(entryCount[0..id-1]) + entry`) plus one to that
+   library's `libEntryCount`.
 5. Set the declaring tasks' `libMask` bit(s).
 6. Rebuild tasks + REU, and update the `.assert` pins.
 

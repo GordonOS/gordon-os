@@ -3,7 +3,7 @@
 > Complete reference for all kernel utility library calls. Jump table at `$E000`.
 
 > ⚠️ **Dynamic kernel libraries:** some cold calls are **lib-backed** — the
-> jump-table entry is an eager `jmp libTrap` or a lazy cold stub that loads a
+> jump-table entry is an eager `jmp libTrap` or a lazy `jsr libLazy` that loads a
 > shared `.lib` binary (`time.lib`, `filesys.lib`, `gfx.lib`, `fp.lib`,
 > `string.lib`, `sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`) and is
 > patched in place to the lib routine's real address. The behavior is
@@ -519,7 +519,7 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 > library in the mask, or nothing it writes takes effect.
 >
 > ⚠️ **One-way.** Do not use a released library again: the code still works (the
-> entry is restored to its cold stub, so the next call reloads it), but refcounts
+> entry is restored to `jsr libLazy`, so the next call reloads it), but refcounts
 > are taken once at spawn from the binary's `libMask`, so the reload is owned by
 > nobody — and a refcount-0 library can never be freed again by the release path,
 > leaking its pages until a reboot (a *warm* reboot reclaims them — see
@@ -545,10 +545,10 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 > reload) stays loaded *and* listed in `pool`; and, worse, the patched
 > `libJumpLo/Hi` call entries still pointed into pool pages the fresh bitmap calls
 > free, so the next task loaded there would be entered through a library entry —
-> into the wrong code, with no cold stub left to trap it.
+> into the wrong code, with nothing left to trap it.
 >
 > It does not reimplement "unload": it calls the loader's own `libFree` (pages
-> back, entries re-pointed at their cold stubs, `libStartPage = $FF`) for **every**
+> back, entries re-pointed at their cold path, `libStartPage = $FF`) for **every**
 > id and clears the refcount. The walk is count-agnostic on purpose — the case it
 > must repair is a *loaded* library with refcount 0 — and it is safe because
 > `libFree` returns immediately for a library that was never loaded. It runs with
@@ -880,7 +880,7 @@ Single-entry floating-point dispatcher, reached through the fixed
 ## Time
 
 > ⚠️ **Lazy lib calls** — `kGetTime`/`kSetTime`/`kPrintTime` are jump-table
-> cold stubs that load `time.lib` (lib 0) on first use, then patch the entry
+> `jsr libLazy` entries that load `time.lib` (lib 0) on first use, then patch the entry
 > to the routine's real address (warm calls are a 3-cycle direct `jmp`).
 > The implementation lives in `src/libs/time.asm`. See
 > [dynamic-libraries.md](dynamic-libraries.md) and the per-call reference

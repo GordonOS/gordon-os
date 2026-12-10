@@ -79,10 +79,11 @@ pattern) or a relocation.
 
 For each routine moved into a lib, update **all** of:
 
-1. Jump-table entry in `src/kernel/kernel.asm` — `jmp routine` → `jmp libStubXxx`.
-2. New stub in `src/kernel/libstubs.inc` (cold path: load lib, patch, tail-call).
+1. Jump-table entry in `src/kernel/kernel.asm` — `jmp routine` → `jsr libLazy`.
+2. No stub: `libLazy` in `src/kernel/libstubs.inc` serves every lazy call (it
+   derives the library id from the entry it was reached through).
 3. `libEntryCount` in `src/main.asm` (the lib's count +1).
-4. `LIB_CALLS`, `libJumpLo/Hi`, `libInitLo/Hi` in `src/main.asm` (+1 entry each, in call order) — ⚠️ `LIB_CALLS` is at its ceiling and the growth reservoir is spent, so this step needs the two `LIB_CALLS` tables relocated (or a dispatching entry, see §1).
+4. `libJumpLo/Hi` in `src/main.asm` (+1 entry each, in call order) and +1 to that library's `libEntryCount` — both from the free rows inside `LIB_CALLS` = 84, so nothing moves.
 5. The lib's source (`src/libs/*.asm`) — receive the routine, wired to its entry index.
 6. `.assert` guards in `src/main.asm` — any alias/address that shifted.
 7. Rebuild libs (`tools/build-tasks.ps1`) + REU (`tools/build-reu.ps1`) + kernel (`ninja -C build`, touch `main.asm`).

@@ -41,8 +41,8 @@
 //  the next tick commits); the SID resamples its pot lines every 512 cycles, so
 //  the wait is not optional -- a shorter one reads an unsettled value.
 //
-//  EAGER, like gfx / fp / sprite: no cold stub, so libInitLo/Hi points the entry
-//  at `libTrap` and dynLoad loads this library at spawn.
+//  EAGER, like gfx / fp / sprite: its call entry stays `jmp libTrap`, so
+//  dynLoad loads this library at spawn.
 //  All labels prefixed mouse* (one global KickAssembler namespace).
 
 .encoding "screencode_mixed"

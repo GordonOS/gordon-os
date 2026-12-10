@@ -13,7 +13,7 @@ straight through this lib.
 | Lib ID | 2 |
 | Entries | 13 (`plot`, `line`, `box`, `fillBox`, `circle`, `ellipse`, `floodFill`, `getPixel`, `clearBitmap`, `setGfxColor`, `char`, `string`, `fillMatrix`) |
 | Load policy | **eager** — declare `libMask` bit 2 (value `$0004`) in your task header |
-| Call indices | 12–24 (jump entries patched via `libJumpLo/Hi` + `libInitLo/Hi`) |
+| Call indices | 12–24 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kPlot` ($E0C3), `kLine` ($E0C6), `kBox` ($E0C9), `kFillBox` ($E0CC), `kCircle` ($E0CF), `kEllipse` ($E0D2), `kFloodFill` ($E0D5), `kGetPixel` ($E0D8), `kClearBitmap` ($E0DB), `kSetGfxColor` ($E0DE), `kGfxChar` ($E0E1), `kGfxString` ($E0E4), `kFillMatrix` ($E10A) |
 | Source | `src/libs/gfx.asm` |
 

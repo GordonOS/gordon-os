@@ -9,7 +9,7 @@ resident helpers remain in the kernel.)
 | Lib ID | 1 |
 | Entries | 9 (`format`, `save`, `delete`, `rename`, `dirEntry`, `create`, `open`, `readAt`, `writeAt`) |
 | Load policy | **lazy** — auto-loaded on the first call |
-| Call indices | 3–11 (jump entries patched via `libJumpLo/Hi` + `libInitLo/Hi`) |
+| Call indices | 3–11 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kReuFormat`, `kReuSave`, `kReuDelete`, `kReuRename`, `kReuDirEntry`, `kReuCreate`, `kReuOpen`, `kReuReadAt`, `kReuWriteAt` |
 | Source | `src/libs/filesys.asm` |
 

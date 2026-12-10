@@ -1,19 +1,22 @@
 // ==========================================
-//  libstubs.inc -- lazy call cold stubs for dynamic libraries
+//  libstubs.inc -- the lazy call cold path
 // ==========================================
-//  Each lazy jump-table entry is `jmp libStubXxx` until the lib is
-//  loaded, when libLoad patches it in place to `jmp <entry>` (3-cycle
-//  warm dispatch -- no bit/bmi/vec test). The cold stub runs once: it
-//  saves A/X/Y + kArg[0..7] + kPtr + dataPtr + srcPtr into libSaveBuf,
-//  loads the lib, restores them, then jmp's through the now-patched jump
-//  entry (C from libLoad survives libColdRestore -- lda/sta/ldx/ldy never
-//  touch C). srcPtr is preserved so string.lib's strcpy/strcmp (which
-//  take srcPtr as INPUT) survive the cold path; taskNamePtr/spawnPtr
-//  are still CLOBBERED (unused by libs).
-//  Lives at $1A1B -- the free pocket right after the static data block
+//  A lazy call entry is `jsr libLazy` until its library is loaded, when
+//  libLoad rewrites the entry in place to `jmp <routine>` (a 3-cycle warm
+//  dispatch -- no bit/bmi/vec test). ONE routine serves every lazy library:
+//  it is entered with the call's own entry address on the stack, which tells it
+//  which call index -- and therefore which library -- was reached.
+//
+//  The cold path saves A/X/Y + kArg[0..7] + kPtr + dataPtr + srcPtr into
+//  libSaveBuf, loads the library, restores them and then returns through the
+//  now-patched entry. srcPtr is preserved because string.lib's strcpy/strcmp
+//  take it as INPUT; taskNamePtr/spawnPtr are still CLOBBERED (no library uses
+//  them). The caller's flags survive too.
+//
+//  Lives at $1A1B -- the pocket right after the static data block
 //  (taskShadowHi) and before the data heap ($1D40). It cannot move back into
 //  the loader band (dynload $4310-$5284, scrollScreenSlot $54AB): the four
-//  filesys in-place I/O stubs alone outgrow what is left there.
+//  filesys in-place I/O entries alone outgrow what is left there.
 
 .pc = $1A1B
 
@@ -61,186 +64,97 @@ libColdRestore:
 libSaveBuf:
     .fill 17, 0
 
-//  Each stub branches to a fail trampoline shared by the stubs around it
-//  (libFailTramp*), instead of carrying its own `bcs fail / fail: jmp
-//  libLoadFail` pair: the pair costs 5 bytes, the shared form 2 plus a third
-//  of a trampoline, and a trampoline sits within 80 bytes of every stub it
-//  serves. Inserting a stub in a group means checking the distances -- the
-//  assembler rejects a branch that is out of range.
+// --- libPickCold -- what a freed library's call entries revert to ---
+//  X = lib id. Writes the 3-byte entry triple libFree copies over each of the
+//  library's call entries: `jsr libLazy` for a LAZY library, which reloads it on
+//  the next call, and `jmp libTrap` (a silent `sec/rts`) for an EAGER one, whose
+//  calls go nowhere until a task that declares it loads it again.
+//  Lives here rather than in lib.inc: it is 37 bytes of one-off work on the
+//  release path, and lib.inc sits in the code chain whose growth room is small.
+//  Clobbers A, Y; X and the flags are preserved.
+libPickCold:
+    lda libEager,x
+    beq lpcLazy
+    lda #$4C                    // jmp
+    ldy #<libTrap
+    sty libColdLo
+    ldy #>libTrap
+    sty libColdHi
+lpcSet:
+    sta libColdOp
+    rts
+lpcLazy:
+    lda #$20                    // jsr
+    ldy #<libLazy
+    sty libColdLo
+    ldy #>libLazy
+    sty libColdHi
+    jmp lpcSet
 
-// --- time lib (lib 0): getTime = call 0, setTime = call 1, printTime = call 2 ---
-libStubTimeGet:
-    jsr libColdSave
-    lda #LIB_TIME               // lib id
-    jsr libLoad                 // C=0 loaded, C=1 failed
-    jsr libColdRestore          // preserves C
-    bcs libFailTrampTime
-    jmp kGetTime                // jump entry now 'jmp getTime'
-
-libStubTimeSet:
-    jsr libColdSave
-    lda #LIB_TIME               // lib id
-    jsr libLoad
+// --- libLazy -- the one cold stub every lazy call entry uses ---
+//  A lazy call entry IS this 3-byte `jsr libLazy`; libLoad rewrites it to
+//  `jmp <routine>`, so the body below runs once per library load.
+//
+//  On entry the entry's own `jsr` has left the entry address + 2 on top of the
+//  stack, with the task's return address below it (or nothing, for a tail
+//  `jmp kXxx`; the stack depth is the same either way). The call is identified
+//  by that ENTRY ADDRESS -- libJumpLo/Hi holds every call entry -- which is how
+//  one routine serves them all: find the entry, then walk libEntryCount to turn
+//  the call index into a library id.
+//
+//  It returns to the ENTRY (E), which libLoad has just made `jmp <routine>`; the
+//  routine's rts then goes to the task exactly as it did before.
+//
+//  Clobbers: nothing the caller can see. libColdSave/libColdRestore preserve
+//  A/X/Y, kArg[0..7], kPtr, dataPtr and srcPtr, and plp restores the caller's
+//  own flags exactly.
+libLazy:
+    php                         // caller flags: stack = P, (E+2).lo, (E+2).hi
+    sei
+    jsr libColdSave             // its own jsr/rts balances: SP is as after php
+    tsx                         // $0101,x = P, $0102,x = (E+2).lo, $0103,x = hi
+    sec                         // E+2 -> E in place, so the scan can match it
+    lda $0102,x
+    sbc #2
+    sta $0102,x
+    bcs lzScan
+    dec $0103,x
+lzScan:
+    ldy #LIB_CALLS-1
+lzNext:
+    lda libJumpLo,y
+    cmp $0102,x
+    bne lzNo
+    lda libJumpHi,y
+    cmp $0103,x
+    beq lzFound
+lzNo:
+    dey
+    bpl lzNext
+    jmp libLoadFail             // not a call entry: a build error, report it
+lzFound:
+    tya                         // A = call index -> library id
+    ldy #0
+lzId:
+    cmp libEntryCount,y
+    bcc lzIdDone                // index < this library's count
+    sbc libEntryCount,y         // C was set by the cmp that failed
+    iny
+    bne lzId
+lzIdDone:
+    tya
+    jsr libLoad                 // C=0 loaded (entry is now `jmp <routine>`)
+    bcs lzFail                  // C=1 failed -- libLoad stored dlLibId for us
+    tsx                         // E -> E-1, so this rts lands on the entry
+    lda $0102,x
+    bne lzDecLo
+    dec $0103,x
+lzDecLo:
+    dec $0102,x
     jsr libColdRestore
-    bcs libFailTrampTime
-    jmp kSetTime                // jump entry now 'jmp setTime'
-
-libStubTimePrint:
-    jsr libColdSave
-    lda #LIB_TIME               // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampTime
-    jmp kPrintTime              // jump entry now 'jmp printTime'
-
-libFailTrampTime:
-    jmp libLoadFail
-
-// --- filesys lib (lib 1): format=call 3, save=call 4, delete=call 5,
-//     rename=call 6, dirEntry=call 7 (base = 3 = time's entry count) ---
-libStubFilesysFormat:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs1
-    jmp kReuFormat              // jump entry now 'jmp fsxFormat'
-
-libStubFilesysSave:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs1
-    jmp kReuSave                // jump entry now 'jmp fsxSave'
-
-libStubFilesysDelete:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs1
-    jmp kReuDelete              // jump entry now 'jmp fsxDelete'
-
-libStubFilesysRename:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs1
-    jmp kReuRename              // jump entry now 'jmp fsxRename'
-
-libStubFilesysDirEntry:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs1
-    jmp kReuDirEntry            // jump entry now 'jmp fsxDirEntry'
-
-libFailTrampFs1:
-    jmp libLoadFail
-
-// filesys lib (lib 1) in-place I/O: create=call 8, open=call 9,
-// readAt=call 10, writeAt=call 11
-libStubFilesysCreate:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs2
-    jmp kReuCreate              // jump entry now 'jmp fsxCreate'
-
-libStubFilesysOpen:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs2
-    jmp kReuOpen                // jump entry now 'jmp fsxOpen'
-
-libStubFilesysReadAt:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs2
-    jmp kReuReadAt              // jump entry now 'jmp fsxReadAt'
-
-libStubFilesysWriteAt:
-    jsr libColdSave
-    lda #LIB_FILESYS            // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampFs2
-    jmp kReuWriteAt             // jump entry now 'jmp fsxWriteAt'
-
-libFailTrampFs2:
-    jmp libLoadFail
-
-// --- string lib (lib 4): strlen=22, strcpy=23, strcmp=24,
-//     skipSpaces=25, byteToHex=26, hexDigit=27, nibbleToHex=28
-//     (base = 22 = time3+filesys5+gfx13+fp1) ---
-libStubStrlen:
-    jsr libColdSave
-    lda #LIB_STRING             // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampStr1
-    jmp kStrlen                 // jump entry now 'jmp stringLibStrlen'
-
-libStubStrcpy:
-    jsr libColdSave
-    lda #LIB_STRING             // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampStr1
-    jmp kStrcpy                 // jump entry now 'jmp stringLibStrcpy'
-
-libStubStrcmp:
-    jsr libColdSave
-    lda #LIB_STRING             // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampStr1
-    jmp kStrcmp                 // jump entry now 'jmp stringLibStrcmp'
-
-libStubSkipSpaces:
-    jsr libColdSave
-    lda #LIB_STRING             // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampStr1
-    jmp kSkipSpaces             // jump entry now 'jmp stringLibSkipSpaces'
-
-libFailTrampStr1:
-    jmp libLoadFail
-
-libStubByteToHex:
-    jsr libColdSave
-    lda #LIB_STRING             // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampStr2
-    jmp kByteToHex              // jump entry now 'jmp stringLibByteToHex'
-
-libStubHexDigit:
-    jsr libColdSave
-    lda #LIB_STRING             // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampStr2
-    jmp kHexDigit               // jump entry now 'jmp stringLibHexDigit'
-
-libStubNibbleToHex:
-    jsr libColdSave
-    lda #LIB_STRING             // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libFailTrampStr2
-    jmp kNibbleToHex            // jump entry now 'jmp stringLibNibbleToHex'
-
-libFailTrampStr2:
+    plp                         // the caller's flags (I included)
+    rts                         // -> E, now `jmp <routine>`
+lzFail:
     jmp libLoadFail
 
 // --- libLoadFail -- a lazy lib load failed: report it, then leave through
@@ -318,7 +232,8 @@ msgLibLoadFail:
 
 .label libStubsEnd = *
 
-//  WARNING: NOTHING MAY BE ADDED AFTER `libStubsEnd`. The block ends 4 bytes below
-//  `$1C6E`, where `syscall.inc`'s sysExit block begins, and those 4 bytes are the
-//  whole margin. New lazy stubs belong in the $FF7E pocket instead, next to the
-//  entries they belong to (see src/main.asm's tail block).
+//  WARNING: NOTHING MAY BE ADDED AFTER `libStubsEnd`. The block ends at $1BA3,
+//  and `$1C6E` -- where `syscall.inc`'s sysExit block begins -- is its limit
+//  (`main.asm` asserts it). There is no per-call stub to add: a new lazy call
+//  needs a 3-byte entry (`jsr libLazy`) and a row in libJumpLo/Hi, both in the
+//  pinned table block, and nothing here.

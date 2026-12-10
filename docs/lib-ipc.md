@@ -16,7 +16,7 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
 | Byte channels | 4 (`0`–`3`), independent, each with its own ring and indices |
 | Block channels | 4 (`$80`–`$83`), each 64 frames of 256 bytes in REU bank 250 |
 | Load policy | **lazy** — the first call cold-loads it; declare `libMask` bit 6 (`$0040`) |
-| Call indices | 35–36 (jump entries patched via `libJumpLo/Hi` + `libInitLo/Hi`) |
+| Call indices | 35–36 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kIpcPost` (`$FF84`), `kIpcPick` (`$FF87`) |
 | Source | `src/libs/ipc.asm` |
 | Pool footprint | **5 pages** (1088 bytes of code, 29 fixups) |
@@ -394,7 +394,7 @@ output points at the index arithmetic.
 ## See also
 
 - [`dynamic-libraries.md`](dynamic-libraries.md) — the library system itself
-  (refcounts, lazy cold stubs, the `LIB_CALLS` ceiling)
+  (refcounts, lazy cold loading, the `LIB_CALLS` ceiling)
 - [`lib-sid.md`](lib-sid.md) — the sibling library, and the opposite extreme:
   13 pool pages and a mandatory ZP contract
 - [`lib-sprite.md`](lib-sprite.md) — the sprite API, whose per-task state lives

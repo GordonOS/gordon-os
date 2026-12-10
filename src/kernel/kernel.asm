@@ -74,16 +74,16 @@ kDisableCursor: jmp disableCursor
 kReadKey:       jmp readKey
 kWaitKey:       jmp waitKey
 kScanKeyboard:  jmp scanKeyboard
-kStrlen:        jmp libStubStrlen
-kStrcpy:        jmp libStubStrcpy
-kByteToHex:     jmp libStubByteToHex
+kStrlen:        jsr libLazy
+kStrcpy:        jsr libLazy
+kByteToHex:     jsr libLazy
 kByteToDec:     jmp byteToDec
 kMul16:         jmp mul16
 kDiv16:         jmp div16
 kRandom:        jmp random
-kGetTime:       jmp libStubTimeGet
-kSetTime:       jmp libStubTimeSet
-kPrintTime:     jmp libStubTimePrint
+kGetTime:       jsr libLazy
+kSetTime:       jsr libLazy
+kPrintTime:     jsr libLazy
 kGetCursor:     jmp getCursor
 kCursorAddr:    jmp cursorAddr
 kLockScreen:    jmp lockScreen
@@ -102,14 +102,14 @@ kReuToC64:      jmp reuToC64
 kReuFromC64:    jmp reuFromC64
 kReuFillC64:    jmp reuFillC64
 kReuFillReu:    jmp reuFillReu
-kSkipSpaces:    jmp libStubSkipSpaces
-kHexDigit:      jmp libStubHexDigit
-kNibbleToHex:   jmp libStubNibbleToHex
-kReuFormat:     jmp libStubFilesysFormat
-kReuDirEntry:   jmp libStubFilesysDirEntry
-kReuSave:       jmp libStubFilesysSave
+kSkipSpaces:    jsr libLazy
+kHexDigit:      jsr libLazy
+kNibbleToHex:   jsr libLazy
+kReuFormat:     jsr libLazy
+kReuDirEntry:   jsr libLazy
+kReuSave:       jsr libLazy
 kReuLoad:       jmp reuLoadAtomic
-kReuDelete:     jmp libStubFilesysDelete
+kReuDelete:     jsr libLazy
 kDynLoad:       jmp dynLoad
 kSyscall:       jmp syscall
 kDynFree:       jmp dynFree
@@ -120,7 +120,7 @@ kCharAt:        jmp charAt
 kReadRow:       jmp readRow
 kPrintCharAt:   jmp printCharAt
 kPrintGlyph:    jmp printGlyph
-kReuRename:     jmp libStubFilesysRename
+kReuRename:     jsr libLazy
 kMalloc:        jmp kMallocImpl
 kFree:          jmp kFreeImpl
 kReuDirPageDma: jmp reuDirPageDma   // filesys.lib helper (resident)
@@ -137,9 +137,10 @@ kBlinkReset:    jmp blinkResetK     // erase live block + fresh ON (edit/basic)
 .pc = $E0C3
 
 // --- Bitmap graphics (geometry + stubs live in gfx.lib, eager) ---
-//  Each entry is patched in place to 'jmp <lib routine>' by libLoad
-//  (initial target libTrap) via libJumpLo/Hi + libInitLo/Hi -- no
-//  libVec indirection. Warm dispatch = one 3-cycle direct jmp.
+//  Each entry is patched in place to 'jmp <lib routine>' by libLoad; it starts
+//  as `jmp libTrap` (eager), which is what libFree restores it to.
+//  libJumpLo/Hi locates every entry -- no libVec indirection. Warm dispatch is
+//  one 3-cycle direct jmp.
 kPlot:          jmp libTrap         // call 12
 kLine:          jmp libTrap         // call 13
 kBox:           jmp libTrap         // call 14
@@ -161,9 +162,9 @@ kBlitCharRev:   jmp blitCharAtRev
 //  two slack entries the band has left ($E0F3-$E0F5).
 kPrintGlyphAt:  jmp printGlyphAt
 
-//  kMouseCall -- mouse.lib's one call entry (eager, so libInitLo/Hi gives it
-//  libTrap until libLoad patches it in place). It takes the band's last slack
-//  entry, $E0F6-$E0F8.
+//  kMouseCall -- mouse.lib's one call entry (eager, so it stays `jmp libTrap`
+//  until libLoad patches it in place). It takes the band's last slack entry,
+//  $E0F6-$E0F8.
 kMouseCall:     jmp libTrap
 
 // ==========================================
@@ -173,10 +174,10 @@ kMouseCall:     jmp libTrap
 //  the end of this file.
 // ==========================================
 .pc = $E0F9
-kReuCreate:     jmp libStubFilesysCreate
-kReuOpen:       jmp libStubFilesysOpen
-kReuReadAt:     jmp libStubFilesysReadAt
-kReuWriteAt:    jmp libStubFilesysWriteAt
+kReuCreate:     jsr libLazy
+kReuOpen:       jsr libLazy
+kReuReadAt:     jsr libLazy
+kReuWriteAt:    jsr libLazy
 
 // ==========================================
 //  kStrcmp -- string.lib compare (call 28). Lives in the vector-block
@@ -184,7 +185,7 @@ kReuWriteAt:    jmp libStubFilesysWriteAt
 //  and kMouseCall).
 // ==========================================
 .pc = $E107
-kStrcmp:        jmp libStubStrcmp
+kStrcmp:        jsr libLazy
 
 //  kFillMatrix -- gfx.lib call 24 (13th entry). Lives in the vector-block
 //  headroom $E10A (the gfx group is full through $E0E6).
@@ -390,8 +391,9 @@ kEllTemp:  .byte 0           // REU RMW buffer
 //  kLine/kBox). It has no .pc pin of its own: it flows straight after
 //  kEllTemp, so the whole gfx.lib scratch -- ff* + kEll* + kCircle* -- is ONE
 //  contiguous block $FC3F-$FF7D (831B). Above it sits the library-entry block:
-//  sid.lib's and ipc.lib's call entries, their cold stubs and both name
-//  strings at $FF7E-$FFE5 (104B), leaving $FFE6-$FFF9 (20B) free. See
+//  sid.lib's and ipc.lib's call entries with both name strings at $FF7E-$FF99
+//  (28B), kLibHold pinned at $FFE6, and the free run $FF9A-$FFE5 (76B) between
+//  them. See
 //  main.asm's tail -- it must stay the last thing assembled.
 //
 //  The addresses are ABI: gfx.lib hardcodes them (see the kCircle* consts

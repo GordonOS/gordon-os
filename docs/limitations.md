@@ -199,10 +199,10 @@ paid once per sprite, not once per frame.
 | | |
 |---|---|
 | Library **ids** available | **16** (`MAX_LIBS`), ids 0-8 in use |
-| Library **call indices** available | **42** (`LIB_CALLS`) — **all 42 in use**, and the tables end flush against the first pinned address below them |
-| Cost of one more index | **4 bytes** (one byte in each of the four scan tables), out of a 16-byte reservoir that is already gone |
+| Library **call indices** available | **84** (`LIB_CALLS`), **42 in use** (0-41) — the tables end flush against the first pinned address below them, and indices 42-83 are the `.fill` inside them |
+| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 42 free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
-| `libstubs.inc` (the lazy cold stubs) | occupies `$1A1B-$1C69`, with `libStubsEnd` asserted `<= $1C6E` — the tail `$1C6A-$1C6D` is **4 bytes**, room for one more call *index* (4 B) and nothing else |
+| `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BA2`, with `libStubsEnd` asserted `<= $1C6E` — the tail `$1BA3-$1C6D` is **203 bytes**, the one large free run a new kernel helper has to live in |
 
 The cap counts **calls**, not libraries, and it is independent of eager vs lazy:
 `libEager` only decides *when* a library loads, while an index is consumed per
@@ -211,15 +211,15 @@ so a library can be declared long before its calls fit.
 
 Related limits that follow from the same squeeze:
 
-- **A lazy library needs room for its call entries *and* their cold stubs.** New
-  entries therefore do not live in the `$E000` table at all: the five `kSprite*`
-  stubs sit in the `$CDDE` pocket and the `sid.lib` and `ipc.lib` entries went
-  into the free block at `$FF7E` — which is opened with `.pc` and must stay the
-  last thing assembled.
+- **A lazy call needs an entry and a table row, not a stub.** One routine
+  (`libLazy`) serves every lazy call, so the entries do not live in the `$E000`
+  table at all: the five `kSprite*` entries sit in the `$CDDE` pocket and the
+  `sid.lib` and `ipc.lib` ones in the free block at `$FF7E` — which is opened
+  with `.pc` and must stay the last thing assembled.
 - **A library cannot declare a library.** A `.lib` has no scheduler slot and
   carries `libMask = 0`, so `time.lib`'s use of `kByteToHex` and `filesys.lib`'s
-  use of `kStrlen` rely on the lazy stub reloading `string.lib` on demand.
-- **An eager library has no cold stub.** Handing one back with `kLibHold` loses
+  use of `kStrlen` rely on the cold path reloading `string.lib` on demand.
+- **An eager library has no cold path.** Handing one back with `kLibHold` loses
   its calls for good (they fall to `jmp libTrap` and return `C=1`) until another
   task loads it — which is why `sprite.lib`'s bit must stay in the keep mask.
 - **A failed lazy load ends the calling task.** That is deliberate: `C=1` is also

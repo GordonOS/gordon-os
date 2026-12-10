@@ -10,7 +10,8 @@
 //  .word addresses, relocated by dlLoadCore's fixup pass (the words
 //  are auto-detected as fixups by the double-assembly pipeline).
 //  libLoad patches each call's 3-byte kernel jump entry in place to
-//  'jmp <entry>' via the read-only libJumpLo/Hi + libInitLo/Hi tables.
+//  'jmp <entry>'; libJumpLo/Hi locates every entry and libColdOp/Lo/Hi holds
+//  what libFree writes back.
 //
 //  Rules (see copilot-instructions.md):
 //    - libLoad/libFree run SEI-atomic; libLoad preserves the caller's I
@@ -30,6 +31,14 @@ dlLibTmp:   .byte 0          // entry count / mask-byte scratch
 libTrap:
     sec
     rts
+
+// --- libColdOp/Lo/Hi -- what libFree writes into a call entry ---
+//  `jsr libLazy` for a lazy library, `jmp libTrap` for an eager one. libFree
+//  picks the triple once per library, before it walks the library's entries, so
+//  the entry loop stays a plain copy.
+libColdOp:  .byte $4C               // jmp libTrap
+libColdLo:  .byte <libTrap
+libColdHi:  .byte >libTrap
 
 // ==========================================
 //  libLoad -- ensure library <A> is resident, patch its jump entries
@@ -186,6 +195,7 @@ libFree:
     ldx dlLibId
     lda #$FF; sta libStartPage,x
     lda #0;   sta libPages,x
+    jsr libPickCold             // X = lib id -> libColdOp/Lo/Hi
     lda libEntryCount,x
     sta dlLibTmp
     jsr libEntryBase            // A = base (clobbers X)
@@ -199,13 +209,13 @@ lfClrLp:
     lda libJumpHi,x
     sta srcPtr+1
     ldy #0
-    lda #$4C
-    sta (srcPtr),y              // 'jmp' opcode
-    lda libInitLo,x             // initial target lo (libTrap / cold stub)
+    lda libColdOp
+    sta (srcPtr),y              // opcode
     iny
+    lda libColdLo
     sta (srcPtr),y
-    lda libInitHi,x
     iny
+    lda libColdHi
     sta (srcPtr),y
     inc dlLibMaskHi
     dec dlLibTmp
@@ -223,8 +233,8 @@ libNameGfx:     .text "gfx.lib";     .byte 0
 libNameFp:      .text "fp.lib";      .byte 0
 libNameString:  .text "string.lib";  .byte 0
 //  WARNING: `libNameSid` and `libNameIpc` are NOT here. This block ends at $FF7D, and
-//  the pocket above it ($FF7E-$FFF9) is the library-entry block -- sid.lib's and
-//  ipc.lib's call entries, cold stubs and name strings. Eight more bytes here
+//  the pocket above it is the library-entry block -- sid.lib's and ipc.lib's call
+//  entries and name strings. Eight more bytes here
 //  would push the block end into that pocket and shift the gfx scratch variables
 //  declared after it (whose addresses are hard-coded in gfx.asm). Both strings
 //  are in src/main.asm's tail block instead.

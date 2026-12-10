@@ -26,12 +26,14 @@ constants. Every task imports that file and calls kernel routines by name
   [`src/main.asm`](../src/main.asm)) `jmp` straight to a routine implemented
   in `src/kernel/*.inc` — always loaded, always resident. These are what this
   document inventories.
-- Second group `jmp libStub*` or `jmp libTrap`. Those are cold dispatch
-  stubs for **libraries** under `src/libs/` (`time`, `filesys`, `gfx`, `fp`,
-  `string`, `sid`, `ipc`, `sprite`) — the routine only exists once the
-  library is paged in, and the jump-table slot gets warm-patched at load
-  time (for an eagerly-loaded library, `libTrap` is the shared "you forgot
-  to declare this library" fail-safe). `sprite.lib`'s four stubs live in
+- Second group `jsr libLazy` or `jmp libTrap`. Those are cold dispatch
+  entries for **libraries** under `src/libs/` (`time`, `filesys`, `gfx`, `fp`,
+  `string`, `sid`, `ipc`, `sprite`, `mouse`) — the routine only exists once
+  the library is paged in, and the jump-table slot gets warm-patched at load
+  time. One routine, `libLazy`, serves every lazy library (it derives the id
+  from the entry it was called through); for an eagerly-loaded library,
+  `libTrap` is the shared "you forgot to declare this library" fail-safe.
+  `sprite.lib`'s four entries live in
   [`src/kernel/sprite.inc`](../src/kernel/sprite.inc) rather than
   `kernel.asm`, because that file owns the shadow block they index. These
   are excluded here because this document inventories resident-kernel calls,
@@ -91,7 +93,7 @@ API surface this document is inventorying.
 
 - 60 resident kernel entry points in scope (the `k*` jump-table
   constants in `src/kernel/jumptable.inc` whose `kernel.asm` target is a real
-  resident routine, not a `libStub*`/`libTrap` library dispatch — see
+  resident routine, not a `libLazy`/`libTrap` library dispatch — see
   [Methodology](#methodology)).
 - 53 of them have at least one call site in the current source tree;
   7 have none (listed at the end).

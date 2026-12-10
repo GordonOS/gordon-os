@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '291',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '29'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '559',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -107,10 +107,18 @@ Check 'PRG starts 01 08   :' ($prg[0] -eq 1 -and $prg[1] -eq 8) ('{0:X2} {1:X2}'
 # silently returns nothing, which is worse than verbose. Every check below is a
 # permanent layout invariant.
 Check 'scratch FC3F-FF7D:' (Occupied 0xfc3f 0xff7d) 'one contiguous gfx.lib scratch block (831B)'
-#  The library-entry block: sid.lib's and ipc.lib's call entries, their lazy
-#  cold stubs and both name strings, $FF7E-$FFE5 (104B). It must stay the LAST
-#  thing assembled in main.asm.
-Check 'lib entries FF7E  :' (Occupied 0xff7e 0xffe8) 'sid.lib + ipc.lib entries + cold stubs + both names (104B) + kLibHold (3B)'
+#  The library-entry block: sid.lib's and ipc.lib's call entries (12B) and both
+#  name strings (16B), $FF7E-$FF99. Every call entry is a 3-byte `jsr libLazy`,
+#  so there is no per-call cold stub to keep here. It must stay the LAST thing
+#  assembled in main.asm.
+Check 'lib entries FF7E  :' (Occupied 0xff7e 0xff99) 'sid.lib + ipc.lib call entries (12B) + both name strings (16B)'
+#  kLibHold is pinned at $FFE6 (its own `.pc` anchor): it is library-system
+#  machinery, not a call entry, and jumptable.inc names its address. The entries
+#  and names sit at the bottom of the band, so the gap between them and this
+#  entry -- `$FF9A-$FFE5`, 76B -- is the pocket that is actually free.
+Check 'kLibHold FFE6    :' (Occupied 0xffe6 0xffe8) 'kLibHold entry stub (3B, jmp libHold) at its pinned address'
+$hit = @($runs | Where-Object { $_.Range -eq 'FF9A-FFE5' })
+Check 'pocket FF9A      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 76) ('{0} bytes between the library entries and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
 #  sprite.lib has no entry here and no cold stub: it is eager, and its four
 #  call entries are the first four stubs in the $CDDE block (sprite.inc).
 #  kScrollRegionDown's 3-byte stub takes $FFF6-$FFF8 -- the $E000 table and the
@@ -146,17 +154,17 @@ Check 'printGlyphAt tail :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byt
 #  A loader change bigger than that free run needs a relocation.
 #  The pocket under gfx.inc's `$ECDC` anchor holds kPrintCharAt's surface router
 #  The code chain's growth room is the run at the top of the chain,
-#  `$FC39-$FC3E` (6B): blitGlyphFb (9B) sits in the `$CDF5` pocket rather than in
+#  `$FBF3-$FC3E` (76B): blitGlyphFb (9B) sits in the `$CDF5` pocket rather than in
 #  the chain, and what leaves the chain is what the chain can grow by. Growing
 #  past `$FC3E` trips the `.pc = $FC3F` anchor.
 $hit = @($runs | Where-Object { $_.Range -eq 'ECD9-ECDB' })
 Check 'router ECD9      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes free above paRoute, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
-$hit = @($runs | Where-Object { $_.Range -eq 'FBEC-FC3E' })
-#  The code-chain growth run below the $FC3F gfx scratch pin: 83B. gfxOp ($ED5D) is one
+$hit = @($runs | Where-Object { $_.Range -eq 'FBF3-FC3E' })
+#  The code-chain growth run below the $FC3F gfx scratch pin: 76B. gfxOp ($ED5D) is one
 #  byte of it -- the pixel write op sits after gfx.inc's pinned data block so that no
 #  address gfx.lib hardcodes moves, which is the one byte of chain room it costs.
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 83) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 76) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
 #  The `$E000` band's own slack: jump table group 2 ends at `$E0F2` and the band
 #  holds two more entries there -- kPrintGlyphAt took `$E0F3` and kMouseCall the
 #  last one, `$E0F6`, before the filesys stubs at `$E0F9`. The band now has no
@@ -165,10 +173,13 @@ Check 'kMouseCall E0F6  :' (Occupied 0xE0F6 0xE0F8) 'kMouseCall fills the band''
 #  The mouse.lib name string spends 10 of the 12 bytes that were the sprite
 #  band's relocation slack.
 Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the $0FC0 slack pocket'
-#  libStubsEnd's own margin: the block ends at $1C6A and sysExit starts at
-#  $1C6E, which main.asm asserts as `libStubsEnd <= $1C6E`.
-$hit = @($runs | Where-Object { $_.Range -eq '1C6A-1C6D' })
-Check 'stub tail 1C6A   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free between libStubsEnd ($1C6A) and sysExit ($1C6E)' -f ($hit | ForEach-Object { $_.Size }))
+#  libStubsEnd's own margin: the block ends at $1BA3 and sysExit starts at
+#  $1C6E, which main.asm asserts as `libStubsEnd <= $1C6E`. ONE cold stub plus
+#  the failure path is all the lazy system has, so this run is the space a new
+#  stub-like helper has to live in -- and the whole point of it being this large
+#  is that the per-call stubs are gone.
+$hit = @($runs | Where-Object { $_.Range -eq '1BA3-1C6D' })
+Check 'stub tail 1BA3   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 203) ('{0} bytes free between libStubsEnd ($1BA3) and sysExit ($1C6E)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  The below-pool band's spare run: scrollScreenSlot and the scroll-direction
@@ -210,7 +221,6 @@ Check 'pocket CA2C-CA2E :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} byte
 #  `$1C6E` -- the start of syscall.inc's sysExit block.
 $hit = @($runs | Where-Object { $_.Range -eq 'CD6C-CD6C' })
 Check 'pocket CD6C      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte (gfxSurfPrep 16B at $CD5C, before the scroll-region data)' -f ($hit | ForEach-Object { $_.Size }))
-Check 'FFBF-FFCC         :' (Occupied 0xffbf 0xffcc) ' (the gfx scratch pin, inside the lib-entry block)'
 
 if ($ExpectTotal -ne '') { Check 'free total         :' ($total -eq [int]$ExpectTotal) ("{0} (expected {1})" -f $total, $ExpectTotal) }
 if ($ExpectPockets -ne '') { Check 'pocket count       :' ($runs.Count -eq [int]$ExpectPockets) ("{0} (expected {1})" -f $runs.Count, $ExpectPockets) }

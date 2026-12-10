@@ -11,7 +11,7 @@ fixups**.
 | Lib ID | 5 |
 | Entries | 2 (`kSidPlay`, `kSidHush`) |
 | Load policy | **lazy** — the first call cold-loads it; declare `libMask` bit 5 (`$0020`) |
-| Call indices | 33–34 (jump entries patched via `libJumpLo/Hi` + `libInitLo/Hi`) |
+| Call indices | 33–34 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kSidPlay` (`$FF7E`), `kSidHush` (`$FF81`) |
 | Source | `src/libs/sid.asm` (player body: `src/libs/sidplay.inc`) |
 | Pool footprint | 15 pages (3,623 bytes of code, 552 fixups) |

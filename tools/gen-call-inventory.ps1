@@ -15,11 +15,10 @@
 #     methodology lists: syscall, csrBoth, kAllocBitmap, kFreeBitmap);
 #   * a line whose first non-space characters are // ; or * is a comment and
 #     is not counted;
-#   * inside a cold stub -- nearest preceding label starts with `libStub` --
-#     the FIRST `jmp k<Name>` is the stub completing its own first (cold)
-#     call, not a caller, and is not counted. 19 in libstubs.inc + 4 in
-#     main.asm = 23; the script asserts that number, so a new stub cannot
-#     silently change the rule.
+#   * a call entry (`kName: jsr libLazy` / `kName: jmp libTrap`) does not match
+#     a call to kName, so it needs no special case -- and there is no per-call
+#     cold stub to skip: every lazy entry shares one `libLazy` body, whose own
+#     `jmp libLoadFail` targets no k* name.
 #   * a `kName: jmp <target>` jump-table definition line names the TARGET, so
 #     it never matches a call to kName and needs no special case.
 #
@@ -55,7 +54,6 @@ $script:Alias = @{
     'kAllocBitmap'  = 'kAllocScreen'
     'kFreeBitmap'   = 'kFreeScreen'
 }
-$script:ColdStubJumps = 0
 
 # The documents are stored with the repository's own line ending (LF), and a
 # Windows checkout of the repo can be CRLF, so nothing here may assume one: the
@@ -82,19 +80,14 @@ function Get-CallCounts {
 
     foreach ($file in $script:SourceFiles) {
         $rel = ($file.Substring((Get-Location).Path.Length) -replace '^[\\/]+', '') -replace '\\', '/'
-        $inStub = $false
-        $stubJumpSeen = $false
         foreach ($line in [System.IO.File]::ReadAllLines($file, [System.Text.Encoding]::UTF8)) {
             $trim = $line.TrimStart()
             if ($trim -eq '' -or $trim.StartsWith('//') -or $trim.StartsWith(';') -or $trim.StartsWith('*')) { continue }
             $code = $line
-            # A label may share its line with the instruction (`kSidPlay: jmp libStubSidPlay`),
+            # A label may share its line with the instruction (`kSidPlay: jsr libLazy`),
             # so strip it and keep looking rather than skipping the line.
             if ($code -match '^\s*([A-Za-z_][A-Za-z0-9_]*):(.*)$') {
-                $label = $Matches[1]
                 $code = $Matches[2]
-                $inStub = $label.StartsWith('libStub')
-                $stubJumpSeen = $false
             }
             # A line may hold more than one call (`jsr kGetTaskName; jsr kPrintString`).
             foreach ($m in [regex]::Matches($code, '\b(jsr|jmp)\s+([A-Za-z_][A-Za-z0-9_]*)')) {
@@ -102,11 +95,6 @@ function Get-CallCounts {
                 $target = $m.Groups[2].Value
                 if ($script:Alias.ContainsKey($target)) { $target = $script:Alias[$target] }
                 if (-not $counts.ContainsKey($target)) { continue }
-                if ($inStub -and $op -eq 'jmp' -and -not $stubJumpSeen) {
-                    $stubJumpSeen = $true
-                    $script:ColdStubJumps++
-                    continue
-                }
                 $counts[$target].Total++
                 if (-not $counts[$target].Files.ContainsKey($rel)) { $counts[$target].Files[$rel] = 0 }
                 $counts[$target].Files[$rel]++
@@ -576,10 +564,6 @@ $rc = 0
 if ($Doc -eq 'All' -or $Doc -eq 'Kernel')  { $rc = [Math]::Max($rc, (Update-KernelDoc -Report:$Check)) }
 if ($Doc -eq 'All' -or $Doc -eq 'Library') { $rc = [Math]::Max($rc, (Update-LibraryDoc -Report:$Check)) }
 
-if ($script:ColdStubJumps -ne 23) {
-    Write-Host ("ERROR: counted {0} cold-stub self-completion jumps, expected 23 -- the rule in this script no longer matches the tree" -f $script:ColdStubJumps)
-    exit 3
-}
 if ($Check -and $rc -ne 0) {
     Write-Host "call inventories are STALE -- run tools/gen-call-inventory.ps1"
 } elseif ($Check) {

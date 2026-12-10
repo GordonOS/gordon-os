@@ -40,9 +40,9 @@ splits a block further where it is useful (the per-file split comes from
 | `$1839-$1843` | 11B | `main.asm` | `sprite.lib`'s name string (`libNameSprite`, `"sprite.lib"`) — the `$FFxx` band has no room for it (`kLibHold` is pinned at `$FFE6`) |
 | `$1844-$186E` | 43B | `kernel.asm` | `printGlyphAt` (40B, `$1844-$186B`) + 4B free -- the `kPrintGlyphAt` fixed-cell glyph writer, a leaf reached from its jump-table entry |
 | `$186F-$189E` | 48B | `tasks.inc` | `taskLo`/`taskHi` |
-| `$189F-$1A1A` | 380B | `main.asm` | lib runtime + `libJumpLo/Hi` + `libInitLo/Hi` (`LIB_CALLS` = 42 wide) + the spent `LIB_CALLS` growth point + gfx LUTs + font record/glyph scratch + `taskShadow`. ⚠️ The four tables end flush against `gfxRowLutLo`, so a further call index shifts this whole tail and every aliased copy of it |
-| `$1A1B-$1C69` | 591B | `libstubs.inc` | lazy call stubs + their shared fail trampolines + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` |
-| `$1C6A-$1C6D` | 4B | — | free (the stub block's tail; `libStubsEnd` is asserted at `$1C6E`) |
+| `$189F-$1A1A` | 380B | `main.asm` | lib runtime + `libJumpLo/Hi` (`LIB_CALLS` = 84 wide, 42 rows free) + `libColdOp/Lo/Hi` + gfx LUTs + font record/glyph scratch + `taskShadow`. ⚠️ The two tables end flush against `gfxRowLutLo`, so growing `LIB_CALLS` shifts this whole tail and every aliased copy of it |
+| `$1A1B-$1BA2` | 392B | `libstubs.inc` | the ONE lazy cold stub `libLazy` + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` |
+| `$1BA3-$1C6D` | 203B | — | free (the stub block's tail; `libStubsEnd` is asserted at `$1C6E`) |
 | `$1C6E-$1CBB` | 78B | `syscall.inc` | `sysExit`+`seClean` — the task-exit path and its cleanup |
 | `$1CC0-$1D15` | 86B | `sprite.inc` | `sprFrameDma` — the frame DMA (called by the library's `kSpriteFrame` and by `sprRestoreFrames`) |
 | `$1D16-$1D3F` | 42B | `main.asm` | `kLibHold` — **fills this pocket exactly** (42B): there are no free bytes here |
@@ -107,10 +107,10 @@ splits a block further where it is useful (the per-file split comes from
 | `$F644-$F923` | 736B | `malloc.inc` | `kMalloc`/`kFree` (page-granular) |
 | `$F92E-$FA72` | 325B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` |
 | `$FA73-$FBDF` | 365B | `lib.inc` | library loader + name strings |
-| `$FBEC-FC3E` | 83B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
+| `$FBF3-FC3E` | 76B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
 | `$5434-$5456` | 35B | — | free — released by the font helpers when `fontDmaTo` took over the glyph DMA, below the pinned `$5457` |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
-| `$FF7E-$FFE8` | 107B | `main.asm` | `sid.lib` + `ipc.lib` call entries, lazy cold stubs and name strings, plus the `kLibHold` stub at the far end — the block that must stay the last thing assembled. ⚠️ **The gfx scratch band below it ends at `$FF7D` with ZERO slack**: any growth anywhere in the kernel's code band collides with this block and fails the build |
+| `$FF7E-$FF99` + `$FFE6-$FFE8` | 31B | `main.asm` | `sid.lib` + `ipc.lib` call entries and name strings, plus the `kLibHold` stub at the far end (`$FF9A-$FFE5` is free between them) — the block that must stay the last thing assembled. ⚠️ **The gfx scratch band below it ends at `$FF7D` with ZERO slack**: any growth anywhere in the kernel's code band collides with this block and fails the build |
 | `$FFE9-$FFF5` | 13B | `kernel.asm` | `gfxSurfPrep`'s tail (the `cursorRow`/`cursorOn` stores, `jmp`ed to from `$CD5C`) — `$FFF6-$FFF9` is free, the run above the `$FF7E` block
 | `$FFFA-$FFFF` | 6B | — | hardware vectors |
 
@@ -145,7 +145,7 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  the two chain growth rooms - `$FBEC-FC3E` (83B, the tail of the packed code
+  the two chain growth rooms - `$FBF3-FC3E` (76B, the tail of the packed code
   chain) and `$0EB8-$0EE2` (43B, after the kernel core, under the high sprite
   band) - then the two below `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E`
   (18B), `$5434-$5456` (35B, below the loader band's pinned `$5457`),

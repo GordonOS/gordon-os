@@ -18,20 +18,20 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 `kernel.asm` initially targets:
 
 - Resident calls `jmp` straight to a routine implemented in `src/kernel/*.inc`.
-- **Library calls** `jmp libStub*` (filesys/string/time: individual cold
-  stubs in `src/kernel/libstubs.inc`) or `jmp libTrap` (gfx/fp/sprite: the shared
+- **Library calls** `jsr libLazy` (one shared cold stub in
+  `src/kernel/libstubs.inc`, for every lazy library: time, filesys, string,
+  sid, ipc) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
   vector-block fail-safe in `src/kernel/lib.inc`, since these libraries are
   loaded eagerly per the caller's declared `libMask` rather than
   patched on first call) — either way, the entry only becomes the real
   routine once the library is resident, at which point `libLoad` patches the
   jump-table slot in place to `jmp <library routine>` (a 3-cycle warm
-  dispatch from then on). `sprite.lib`'s four stubs sit in
+  dispatch from then on). `sprite.lib`'s four entries sit in
   `src/kernel/sprite.inc` (`$CDDE-$DEA`) rather than `kernel.asm`, because that
   file owns the shadow block they index.
 - `sid.lib` and `ipc.lib` don't get `$E000` slots at all — that table is
   full — so their four entries (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`)
-  sit as 3-byte stubs in the free `$FF7E` pocket instead, following the
-  identical cold-stub-then-patch pattern.
+  sit as 3-byte `jsr libLazy` entries in the free `$FF7E` pocket instead.
 
 This gives **42 library call entry points** across the 9 libraries.
 
@@ -43,17 +43,11 @@ is counted, so these are **call sites**, not lines. Library **source** files are
 included as callers where relevant — e.g. `time.lib` calling `string.lib`'s
 `kByteToHex` counts like any other caller.
 
-**Excluded: the cold-stub self-completion jump.** Every lazy entry with an
-individual cold stub (`libstubs.inc`'s filesys/string/time stubs, and the
-sid/ipc cold stubs in `src/main.asm`) ends with a literal
-`jmp kSomething` — a tail call into the entry it just patched, to complete
-the very first (cold) call. That's kernel-internal plumbing, not a caller
-using the API, so — mirroring the kernel doc's exclusion of internal calls
-that bypass the jump table — these 23 self-referential jumps (19 in
-`libstubs.inc`, 4 in `main.asm`) are excluded from the counts below. `gfx.lib`,
-`fp.lib` and `sprite.lib` have no equivalent: their `libTrap` fail-safe is a
-shared "you forgot to declare this library" trap, not a per-call cold-stub
-trampoline, so there's nothing to exclude there.
+**Nothing is excluded.** One `libLazy` body serves every lazy entry, and a
+call entry (`kName: jsr libLazy`) does not match a call to `kName`, so every
+`jsr`/`jmp` to an entry name below is a real call site. The eager libraries'
+`libTrap` fail-safe is a shared "you forgot to declare this library" trap,
+not a per-call trampoline.
 
 No library-call aliases exist (checked the same `.const <name> = k[A-Z]...`
 sweep as the kernel doc — the two aliases it found, `syscall` and

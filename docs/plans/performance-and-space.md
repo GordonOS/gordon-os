@@ -54,7 +54,7 @@ same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) — skip the switch when the task stays
 - [x] [5](#5-check-for-any-key-before-scanning-the-keyboard) — any-key check before the keyboard scan
 - [x] [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) — glyph DMA straight to the screen (after B1)
-- [ ] [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) — one generic lazy stub, 42 free call slots
+- [x] [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) — one generic lazy stub, 42 free call slots
 - [ ] [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) — `filesys.lib` splits into read and write halves
 - [ ] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (after L3)
 - [ ] [1](#1-remove-taskstackreulohi) — drop `taskStackReuLo/Hi`
@@ -207,7 +207,7 @@ confirmed bug gets the next number), and the generated call inventories
 | 4 | skip the switch when the task stays | speed | ~900 cycles/tick when the focused task is alone (~5.5% CPU) | medium | — |
 | 5 | any-key check before the scan | speed | ~340 cycles/tick with no key (~2% CPU) | small, low | — |
 | 3 | glyph DMA straight to the screen | speed | 503 of 1,218 cycles per character (41%); costs bytes in three bands (see the item) | medium | B1 |
-| L1 | one generic lazy stub | space + slots | ~390 B kernel, call slots 42 → 84 | medium | — |
+| L1 | one generic lazy stub | space + slots | **268 B** kernel (free total 291 → 559), call slots 42 → 84 | medium | — |
 | L3 | split `filesys.lib` read/write | pool | 8 pages free at an idle shell | medium | L1 helps, not required |
 | 6 | no status poll after scheduler DMAs | speed | 36–144 cycles/switch | small, needs C64U test | — |
 | 1 | drop `taskStackReuLo/Hi` | space | 48 B data pocket + 54 B code | small, low | — |
@@ -1086,7 +1086,7 @@ The four tables run `$18CF-$1976`, flush against the pinned `gfxRowLutLo` at `$1
 
 ### L1. Replace the 23 cold stubs with one generic stub
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** Every lazy call costs the kernel 23 bytes (4 B of tables, a 3-byte entry, a
 16-byte stub), the call-index tables are full, and there is no room to add a library call
@@ -1103,10 +1103,16 @@ are identical except for the library id and the entry they jump back to.
 | Fixed jump-entry addresses | `$E000` table full (1 byte left) | ~395 B of freed stub space can hold new 3-byte entries |
 | Kernel bytes per new call | lazy 23 B; eager 7 B (and no table room either way) | **5 B** (2 B table + 3 B entry), lazy or eager |
 
-Plus about **390 B of kernel freed** overall (removed ~479 B: 319 B of stubs and fail
-trampolines in `libstubs.inc`, 76 B in the `$FF7E` block, 84 B of `libInitLo/Hi`; added
-~85 B). Warm calls are unchanged (still a patched 3-cycle `jmp`); the first call of a lazy
-library costs a few hundred more cycles for a table scan, next to a library load from the REU.
+**Measured: 268 B of kernel freed** — `verify-map.ps1`'s free total went 291 → **559 B**
+across 29 → **30** pockets (removed ~479 B: 319 B of stubs and fail trampolines in
+`libstubs.inc`, 76 B in the `$FF7E` block, 168 B of `libInitLo/Hi`; added ~84 B of
+`libLazy`, ~37 B of `libPickCold` and 3 B of `libColdOp/Lo/Hi`, plus 42 B of table width
+that the old 42-wide tables did not have). Warm calls are unchanged (still a patched
+3-cycle `jmp`); the first call of a lazy library costs a table scan, next to a library load
+from the REU. The three bands moved as: stub block `$1A1B-$1BA3` (203 B free to `sysExit`),
+the `$FF7E` block down to 28 B with 76 B free above `kLibHold` (`$FFE6`, still pinned), and
+the code chain's growth room 83 → 76 B (libFree gained a 3-byte `jsr libPickCold`, whose
+37 B sit in the stub band rather than the chain).
 
 **How to implement.**
 
@@ -1201,12 +1207,21 @@ library costs a few hundred more cycles for a table scan, next to a library load
 - This does **not** change the ownership rules: a library reloaded after `kLibHold`, or
   through an undeclared call (L6), still ends up with no owner.
 
-**Verify.** Build green with the new asserts. In VICE: first use of each lazy library from a
-cold boot (`time`, `dir`, `del`, `ps`, `sidplay`, `ipctest` — it must print `ipc PASS`), then
-the same again after `kLibHold` released it (`sidplay` releases `filesys`). Force a failed
-lazy load (rename `string.lib` with `reufs.py` and run `ps`): the task must print `could not
-load string.lib` and end, and the shell must survive. Measure free bytes with
-`verify-map.ps1`.
+**Verified.** 241 asserts, `verify-map` 559 B / 30 pockets, `check-lib-ids` green (it now also
+checks that `sum(libEntryCount)` equals `LIB_CALLS_USED` and the `libJumpLo` row count, because
+that walk IS how `libLazy` derives the id). py65: every lazy call index derives its own
+library's id (first and last index of each), the 19 eager entries stay `jmp libTrap`, the
+caller's A/X/Y/`kArg`/`kPtr`/`dataPtr`/`srcPtr` and flags survive to the routine's entry, the
+entry ends as `jmp <routine>` and the second call is warm, and `libPickCold` picks correctly
+for all 9 ids. In VICE, from one boot: `time` (cold time.lib + string.lib, `01:00:00 PM`),
+`dir` (cold filesys.lib), `ipctest` (`ipc PASS` — the `$FF7E` entries), `run sidplay tetris`,
+then `dir` again **after sidplay's `kLibHold` released `filesys.lib`** (reload at refcount 0),
+`run basic` + a `for` loop + `exit` (eager gfx/fp), `ipctest` a second time (a cold reload of
+the ipc entries, `ipc PASS`), and a forced failure by deleting `sid.lib` from the FS:
+`run sidplay tetris` ended the command silently while the shell survived, and `kSidPlay` still
+read `jsr libLazy` afterwards — the entry is only patched by a successful load. `pool` after
+every step showed the freed libraries' entries back at `jsr libLazy`, i.e. `libPickCold`'s lazy
+branch.
 
 **Done when** no per-call stubs remain, `LIB_CALLS` can be raised to 84 by changing one
 constant, all lazy libraries load on first use, and the gates pass.

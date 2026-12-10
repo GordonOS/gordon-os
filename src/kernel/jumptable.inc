@@ -154,8 +154,8 @@
 .const kSidHush         = $FF81
 
 //  ipc.lib (lib 6, lazy) -- the inter-process byte channels. Same story as
-//  sid.lib's pair: the $E000 table is full, so these two 3-byte stubs live in
-//  the $FF7E pocket, with their cold stubs, after the sid pair. See
+//  sid.lib's pair: the $E000 table is full, so these two 3-byte entries live in
+//  the $FF7E pocket, after the sid pair. See
 //  docs/lib-ipc.md.
 //  kIpcPost: X = channel (0-3), A = byte to send -> C=1 = bad channel
 //            (blocks by yielding while that channel's ring is full).
