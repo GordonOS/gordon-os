@@ -282,6 +282,13 @@ the SEI window's consequences. The bytes are not the problem; the timing is.
 
 ### 6. Crash Protection
 
+> **Implemented (the `BRK` half).** `irqHandler` tests the pushed B flag; `irqBrk`
+> (`src/kernel/irq.inc`) records the slot and the address of the `BRK` in
+> `crashSlot`/`crashPcLo`/`crashPcHi` (`$400F-$4011`, published to tasks) and kills the
+> task through `sysKill`; the shell prints `task N crashed at $XXXX` after the next
+> command. The caveats below still stand: a wild jump or store is not caught. The text
+> below is the design as it was written.
+
 **Effort:** Low, once the premise is corrected
 
 **Want.** A fault in one task should kill that task, not the machine.

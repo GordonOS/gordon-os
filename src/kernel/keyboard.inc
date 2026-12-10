@@ -363,7 +363,7 @@ rkDone:
 
 // --- waitKey -- block until keypress ---
 waitKey:
-    jsr scanKeyboard
+    jsr scanOrYield             // yields while nothing is waiting (readstr-resume.inc)
     cmp #$ff
     beq waitKey                 // empty or release, keep waiting
     rts
@@ -510,7 +510,7 @@ rsLoop:
     jmp rsLostKeep              // lost focus mid-line: mark it unfinished, return
                                 //   empty (readstr-resume.inc)
 rsFocused:
-    jsr kScanKeyboard
+    jsr scanOrYield             // the next key, or $FF after yielding once
     cmp #$ff; beq rsLoop        // no key yet
     sta readStrChar             // save key
     // Restore char AND original color under the cursor BEFORE dispatching.

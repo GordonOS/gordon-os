@@ -15,7 +15,29 @@
 //  task is spawned or cold-restored into it (initTCB_ptr), so a flag can never
 //  outlive the line it belongs to.
 //
+//  scanOrYield (below) is the other half of waiting for input well: kReadString and
+//  kWaitKey wait for a key through it, so a task waiting at a prompt gives the CPU
+//  away instead of spinning through its time slice.
+//
 //  Lives in the run after the boot task, below the pinned lib descriptors ($CD0C).
+
+// --- scanOrYield -- the next key, or $FF after giving the CPU away once ---
+//  Replaces `jsr kScanKeyboard` in rsLoop and `jsr scanKeyboard` in waitKey (same
+//  3 bytes, so the pinned $E11A band does not move). With a key waiting it returns
+//  exactly what scanKeyboard returns; with none it yields first, so a task waiting
+//  for input -- the shell at its prompt, above all -- leaves the machine to whatever
+//  runs beside it instead of spinning through its own time slice. Both callers loop on $FF and reload
+//  what they need, so the yield's clobbers do not matter to them.
+//  Out: A = key, or $FF.  Clobbers A, X, Y.
+scanOrYield:
+    jsr scanKeyboard
+    cmp #$ff
+    bne soyRts                  // a key: return it as is
+    lda #SYS_YIELD
+    jsr syscall                 // nothing yet: let the other tasks run
+    lda #$ff
+soyRts:
+    rts
 
 // --- rsEnter -- replaces rsGo's `stx readStrMax` (same 3 bytes, via jsr) ---
 //  In:  X = maxLen, kPtr = the caller's buffer (readString's contract)

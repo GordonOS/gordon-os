@@ -151,6 +151,8 @@ reuCheck4:
     lda $df05; cmp #$78; beq reuFound
     jmp noReu
 reuFound:
+    lda #$ff
+    sta crashSlot               // no crash to report (a warm reboot re-runs this)
 
     // A task's stack image lives at REU_STACK_BASE + task*256, computed where it
     // is used (stackDma, initTCB_ptr) -- the base is $0000, asserted in main.asm.

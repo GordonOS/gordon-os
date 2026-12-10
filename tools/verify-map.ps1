@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '729',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '672',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
 )
 
@@ -195,19 +195,20 @@ Check 'reu-fs tail 1791  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 5) ('{0} byt
 $hit = @($runs | Where-Object { $_.Range -eq '5337-533F' })
 Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} bytes free after sprInstall ($52DC-$5336), before the font helpers' -f ($hit | ForEach-Object { $_.Size }))
 #  Runs held in place by published addresses. The kernel data area keeps its size up to
-#  taskState at $4050 (published to tasks): the switch block ($4000-$400E) and savedSP
-#  ($4020-$4037) leave $400F-$401F and $4038-$404F. $0AA5-$0ACF is the end of init,
-#  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCE1-$CD0B is the run
+#  taskState at $4050 (published to tasks): the switch block ($4000-$400E), the crash record
+#  ($400F-$4011) and savedSP ($4020-$4037) leave $4012-$401F and $4038-$404F. $0AAA-$0ACF
+#  is the end of init,
+#  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCF0-$CD0B is the run
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
 #  kernel-data.inc publishes at $CD0C.
-$hit = @($runs | Where-Object { $_.Range -eq '400F-401F' })
-Check 'data gap 400F     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} bytes free after the switch block, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '4012-401F' })
+Check 'data gap 4012     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 14) ('{0} bytes free after the crash record, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '4038-404F' })
 Check 'data gap 4038     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 24) ('{0} bytes free after savedSP, below taskState ($4050)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq 'CCE1-CD0B' })
-Check 'boot tail CCE1    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 43) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '0AA5-0ACF' })
-Check 'init tail 0AA5    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 43) ('{0} bytes free after nmiNull, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'CCF0-CD0B' })
+Check 'boot tail CCF0    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 28) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '0AAA-0ACF' })
+Check 'init tail 0AAA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 38) ('{0} bytes free after nmiNull, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'
 Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcfff) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes -- 92B'
 #  The tune flag byte takes the TOP of the free run below the sprite state, so the

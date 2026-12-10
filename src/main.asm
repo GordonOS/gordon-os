@@ -512,7 +512,19 @@ readStrLost:
 .assert "kReadString's state follows kResult", readStrBuf, $4008
 .assert "the switch block is KARG_BLOCK_LEN bytes", kArgBlockEnd - kArg, KARG_BLOCK_LEN
 
-// --- $400F-$401F: FREE (17B) ---
+// --- the last crash, for the shell to report (irqBrk writes, shCrashReport reads) ---
+//  Published to tasks (kernel-data.inc). crashSlot = $FF: nothing to report.
+crashSlot:
+    .byte $ff                   // the task BRK killed (set last, so it marks the PC valid)
+crashPcLo:
+    .byte 0                     // the address of its BRK
+crashPcHi:
+    .byte 0
+.assert "kernel-data.inc alias: crashSlot moved", crashSlot, $400F
+.assert "kernel-data.inc alias: crashPcLo moved", crashPcLo, $4010
+.assert "kernel-data.inc alias: crashPcHi moved", crashPcHi, $4011
+
+// --- $4012-$401F: FREE (14B) ---
 .pc = $4020 "savedSP"
 
 // --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---

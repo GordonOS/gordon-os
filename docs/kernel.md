@@ -403,7 +403,7 @@ Pop one key from the buffer. Returns 0 for empty buffer or key release events. U
 
 ### `kWaitKey` — `$E01B`
 
-Block until a key is pressed. Spins reading `kScanKeyboard` until a non-`$FF` value returns.
+Block until a key is pressed. While no key is waiting it **yields** (`SYS_YIELD`) between reads, so a task waiting for a key gives the CPU to the other tasks instead of spinning through its time slice; `kReadString` waits the same way. A task that does not own the keyboard keeps yielding until it gets focus and a key.
 
 | | |
 |---|---|
@@ -3078,7 +3078,7 @@ convention.
 | `kDisableCursor` | ✗ | ✗ | ✗ | ✓ | — | Same as `kEnableCursor` |
 | `kScanKeyboard` | ✗ | ✗ | ✗ | — | — | Returns `$FF` if empty |
 | `kReadKey` | ✗ | ✗ | ✗ | — | — | Returns `0` if empty/release |
-| `kWaitKey` | ✗ | ✗ | ✗ | — | — | Blocks until keypress |
+| `kWaitKey` | ✗ | ✗ | ✗ | — | — | Blocks until keypress, yielding while it waits |
 | `kReadString` | ✗ | ✗ | ✗ | ✗† | — | kPtr advanced past terminator; Y=length |
 | `kSkipSpaces` | ✗ | ✓ | ✓ | ✓ | — | kPtr advanced past spaces; A=char (0 if end); C=1 if end of string |
 | `kStrlen` | ✗ | ✓ | ✗ | — | — | Length → A |

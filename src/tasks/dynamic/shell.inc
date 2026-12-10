@@ -149,7 +149,64 @@ shellHasInput:
     jsr kNewline                // blank line before command output
     jsr processCommand
     jsr waitRelease
+    jsr shCrashReport           // a task the kernel killed for a BRK, if any
     jmp shellMain
+
+// --- shCrashReport -- "task N crashed at $XXXX", once, for the kernel's last BRK ---
+//  irqBrk (irq.inc) kills a task that executes BRK and records its slot and the
+//  address of the BRK in crashSlot/crashPcLo/crashPcHi; this prints it and clears it.
+//  Run after each command, before the next prompt, so a foreground command that
+//  crashes is reported at once and a background task's crash after the next command,
+//  never into the middle of a half-typed line. Clobbers A, X, Y, kPtr.
+shCrashReport:
+    lda crashSlot
+    cmp #$ff
+    beq scrRts                  // nothing to report
+    pha                         // the slot
+    lda crashPcHi
+    pha
+    lda crashPcLo
+    pha
+    lda #$ff
+    sta crashSlot               // taken: a later crash is a new report
+    :printMsg(msgCrashTask - cmdsBlock)   // "task "
+    lda #DECBUF
+    jsr scrPtr
+    tsx
+    lda $0103,x                 // the slot (under PC hi, PC lo)
+    jsr kByteToDec              // decimal at (kPtr), Y = length
+    lda #0
+    sta (kPtr),y
+    jsr kPrintString
+    :printMsg(msgCrashAt - cmdsBlock)     // " crashed at $"
+    lda #DECBUF+2
+    jsr scrPtr
+    pla                         // PC lo -> DECBUF+2,+3
+    jsr kByteToHex
+    lda #DECBUF
+    jsr scrPtr
+    pla                         // PC hi -> DECBUF+0,+1
+    jsr kByteToHex
+    lda #DECBUF
+    jsr scrPtr
+    ldy #4
+    lda #0
+    sta (kPtr),y
+    jsr kPrintString
+    pla                         // drop the slot
+    jmp kNewline
+scrRts:
+    rts
+
+// --- scrPtr -- kPtr = dataPtr + A (an instance-buffer offset). Clobbers A. ---
+scrPtr:
+    clc
+    adc dataPtr
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    rts
 
 // --- processCommand -- interpret line at (dataPtr)+LINEBUF ---
 processCommand:
@@ -1765,6 +1822,8 @@ msgViewBad:  .text "? view: id"; .byte 0
 msgViewNoScr:.text "? no screen"; .byte 0
 msgNoScreen:.text "? no screens available"; .byte 0
 msgNoFs:      .text "no fs"; .byte 0
+msgCrashTask: .text "task "; .byte 0
+msgCrashAt:   .text " crashed at $"; .byte 0
 msgListHdr: .text "id pri  addr  size name"; .byte 0
 msgListSep: .text "------------------------------"; .byte 0
 msgFsActive:  .text "FS active  banks:"; .byte 0

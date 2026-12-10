@@ -23,6 +23,15 @@ irqHandler:
     tya
     pha                         // save Y
 
+    //  BRK comes through this vector too. Its pushed status has B set, which no
+    //  hardware interrupt sets, so a task that executes $00 -- running into zeroed
+    //  memory, or a deliberate panic -- is told apart here and killed (irqBrk),
+    //  instead of being resumed past each BRK to keep running wild.
+    tsx
+    lda $0104,x                 // the status pushed on entry (Y, X, A are $0101-3)
+    and #$10
+    bne irqBrk
+
     // --- Dispatch. Two interrupt sources now: VIC raster + CIA Timer A. ---
     //  $D019 is cleared by WRITING BACK what was read; $DC0D by READING it.
     //  Each ack happens exactly once, and neither may be skipped -- a missing
@@ -84,3 +93,25 @@ irqRet:
     tax
     pla                         // -> A
     rti                         // pop SR, PCL, PCH -> task
+
+// ==========================================
+//  irqBrk -- the running task executed BRK: record where, then kill it
+//  X = the stack index from the entry test. The PC that BRK pushes is its own
+//  address + 2. sysKill on curTask is the forcible teardown (surface, threads,
+//  pages, semaphores) and ends in `jmp reschedule`, so this never returns: the
+//  task's frame is abandoned with the rest of its stack. A hardware interrupt that
+//  was pending as well stays asserted and is taken after the switch. crashSlot is
+//  written last: it is what the shell polls (shCrashReport), and $FF means "none".
+// ==========================================
+irqBrk:
+    sec
+    lda $0105,x
+    sbc #2
+    sta crashPcLo
+    lda $0106,x
+    sbc #0
+    sta crashPcHi
+    lda curTask
+    sta crashSlot
+    tax                         // sysKill's target: the running task itself
+    jmp sysKill
