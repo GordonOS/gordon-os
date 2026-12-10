@@ -24,7 +24,7 @@ psName:
 psNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - psBinStart), 0
+    HeaderTail(psBinStart)
 
 .import source "ps.inc"
 .label psEnd = *

@@ -26,7 +26,7 @@ bannerName:
 bannerNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - bannerBinStart), 0
+    HeaderTail(bannerBinStart)
 
 .import source "banner.inc"
 .label bannerEnd = *

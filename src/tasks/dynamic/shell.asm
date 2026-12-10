@@ -55,7 +55,7 @@ shellName:
 shellNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - shellBinStart), 0
+    HeaderTail(shellBinStart)
 
 .import source "shell.inc"
 .label shellEnd = *

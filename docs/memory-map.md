@@ -3,7 +3,7 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**1604B across 34 pockets**) and asserts the pinned pockets.
+> and their total (**1587B across 35 pockets**) and asserts the pinned pockets.
 > A green build makes **251 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
@@ -151,7 +151,8 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$4050-$42DD` | ~654B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
 | `$42DE-$4303` | 38B | `cmdArgsBuf` | Foreground-command args buffer (shell writes, command tasks read) |
 | `$4304-$430F` | 12B | `freeList` | Orphan free-list — size/lo/hi × 4 entries |
-| `$4310-$529D` | ~4.0KB | `dynload.inc` | Dynamic task loader: `dynLoad`, `dynParseHeader`, `dlRegister`, `dynFree`, `dlEvict`, `dlRestore`, the chunked fixup walk, `dlCopyArgs`, `dlEvLibs`/`dlReLibs`, `dlCallerPages`/`dlSelfEvictOk`/`dlSelfEvictedExit` (the library-top placement + caller-lib accounting helpers live in `pool-top.inc` below) |
+| `$4310-$529A` | ~4.0KB | `dynload.inc` | Dynamic task loader: `dynLoad`, `dynParseHeader`, `dlRegister`, `dynFree`, `dlEvict`, `dlRestore`, the chunked fixup walk, `dlCopyArgs`, `dlEvLibs`/`dlReLibs`, `dlCallerPages`/`dlSelfEvictOk`/`dlSelfEvictedExit` (the library-top placement + caller-lib accounting helpers live in `pool-top.inc` below) |
+| `$529B-$529D` | 3B | | ✓ Free — the loader block's tail, below `warmSpriteReset`, which is pinned at `$529E` |
 | `$52CD-$52DB` | 15B | `kernel.asm` | `dlProbeFit` — asks the allocator whether a free run of X pages exists (trial-allocate, then hand the run straight back). Used by the pre-evict sufficiency test and the caller-sacrifice guard |
 | `$52DC-$5336` | 91B | `sprite.inc` | `sprInstall` + `sprStateMove`/`sprStateLoad`/`sprDmaSetup` — the **per-task sprite hand-over**: saves the live state into the outgoing display owner's REU block, loads the incoming owner's, re-DMAs its frames, sets `sprPubMask` and drops the collision latches. Called from the scheduler's restore path (`switchTask`/`reschedule`, i.e. the timer tick and every yield/sleep/exit/kill — between the save and the reload of the kernel ZP, so its ZP clobber is free) and from the top of every `sprite.lib` setter. A compare and an `rts` when nothing has changed |
 | `$5337-$533F` | 9B | | ✓ Free (loader headroom) |
@@ -261,7 +262,8 @@ but doesn't blank. ~1ms of freeze is tolerable for burst operations.
 | `$F7B7-$F8FB` | 325B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` (the pre-evict loop's sufficiency test lives here) |
 | `$F8FC-$FA68` | 365B | `lib.inc` | Dynamic library loader + lib name strings (⚠️ `libNameSid` and `libNameIpc` are the odd ones out — their strings live in the `$FF7E` block, because more bytes here would have eaten that pocket) |
 | `$FA7C-$FAC2` | 71B | `reu-go.inc` | `reuGo` — the shared setup for the kernel's non-hot REU transfers (C64 address, length and command as 5 inline bytes after the `jsr`) |
-| `$FAC3-$FC3E` | 380B | — | ✓ Free — the code chain's growth room, below the `$FC3F` gfx scratch pin. Growing past `$FC3E` trips that `.pc` anchor |
+| `$FAC3-$FAD6` | 20B | `kernel.asm` | `dphAbiCheck` — `dynParseHeader`'s first step: header byte 255 against `TASK_ABI` (error 14 on a mismatch), out of line because the loader block is full |
+| `$FAD7-$FC3E` | 360B | — | ✓ Free — the code chain's growth room, below the `$FC3F` gfx scratch pin. Growing past `$FC3E` trips that `.pc` anchor |
 | `$FC3F-$FF7D` | 831B | gfx.lib scratch | **One contiguous block** (no `.pc` pin): flood-fill span-seed stacks + working vars + `kEll*` ellipse scratch (`ffStkXLo`..`kEllTemp`, `$FC3F-$FF6F`) **+ `kCircle*` circle scratch (`$FF70-$FF7D`)** |
 | `$FF7E-$FFA4` | 39B | `main.asm` | **`sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings**: `kSidPlay` `$FF7E` / `kSidHush` `$FF81` / `kIpcPost` `$FF84` / `kIpcPick` `$FF87` (four 3-byte `jsr libLazy` entries — they cannot go in the `$E000` table, which is full) + `"sid.lib"` + `"ipc.lib"` + `"fsread.lib"`, all under one `.pc = $FF7E`. The four entries come first, so each address is fixed arithmetic ($FF7E + 3n) and can be pinned by an assert |
 | `$FFA5-$FFE3` | 63B | `main.asm` | **`nmiHandler`** — RUN/STOP+RESTORE: reads RUN/STOP off the matrix (column 7, row 7, `$DC00` put back), records the display owner in `breakReq` unless it is a shell, and clears I in the interrupted status when that code is in the task pool, so a task hung under `SEI` becomes preemptible. RESTORE alone does nothing |
@@ -643,6 +645,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$1CBC-$1CBF` | 4B | Free — above `sysExit`+`seClean` (`sysExitMovedEnd <= $1CC0`) |
 | `$1D14-$1D15` | 2B | Free — the tail of the frame routine's pocket, above `sprFrameDma` (86B) and below `kLibHold` |
 | `$4014-$401F` | 12B | Free — after the crash record, `breakReq` and `fnaWaiter` (`$400F-$4013`), below `savedSP` (`$4020`) |
+| `$529B-$529D` | 3B | Free — the loader block's tail, below the pinned `warmSpriteReset` (`$529E`) |
 | `$52C1-$52CC` | 11B used + 1B free | `kbScreenGate` (11B, `$52C1-$52CB`) — the switch path's entry for a display change the key scan recorded — then 1B free at `$52CC` |
 | `$5337-$533F` | 9B | Free — the loader's growth budget: after `sprInstall` + the state mover (`$52DC-$5336`) and before `font-help.inc` at `$5340` |
 | `$5434-$5456` | 35B | Free — below the pinned `$5457` (`cursor-helpers.inc`), after `pool-top.inc`: the room the font helpers released when `fontDmaTo` replaced `fontGlyph`'s kArg save/restore |
@@ -663,9 +666,9 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$E105-$E106` | 2B | Free (between the gfx table and the filesys stubs) |
 | `$E119` | 1B | Free (vector headroom) |
 | `$ECBA-$ECD8` | 31B | `paRoute` (`scroll-region.inc`) — `kPrintCharAt`'s surface router; **3B free at `$ECD9-$ECDB`** above it, under `gfx.inc`'s anchor |
-| `$FAC3-$FC3E` | 380B | ✓ Free — the code chain's growth room below the `$FC3F` gfx scratch pin |
+| `$FAD7-$FC3E` | 360B | ✓ Free — the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
-| **Total (fixed headroom)** | **1604B across 34 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **1587B across 35 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -722,7 +725,7 @@ pages.
 | `$2000-$3FFF` | Live framebuffer — never general-purpose RAM |
 | `$4000-$4303` | Kernel data (`kArg`/`kResult`, `savedSP`, per-task arrays, REU FS state, `cmdArgsBuf`) |
 | `$4304-$430F` | `freeList` (orphan free-list) |
-| `$4310-$529D` | Dynamic task loader (`dynload.inc` — can grow; `dlProbeFit` and `warmSpriteReset` follow it, then nothing may be pinned directly after it) |
+| `$4310-$529A` | Dynamic task loader (`dynload.inc` — can grow; `dlProbeFit` and `warmSpriteReset` follow it, then nothing may be pinned directly after it) |
 | `$5340-$53CE` | `font-help.inc` (REU font helpers; its `fs-offset.inc` macro expansions live here too) |
 | `$53CF-$5433` | `pool-top.inc` (library pool placement + caller-eviction accounting) |
 | `$54AB-$5675` | `scrollScreenSlot` (background slot scroll, either direction) + `scrollRows` + `scrollRegionDown` |

@@ -45,7 +45,7 @@ joyName:
 joyNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - joyBinStart), 0
+    HeaderTail(joyBinStart)
 
 joyCode:
     .word joyExec                // entry table -- 1 entry = kJoyCall

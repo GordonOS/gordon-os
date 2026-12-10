@@ -2626,7 +2626,7 @@ ipcsendName:
     .text "ipcsend"
 ipcsendNameEnd:
     .word 0                      // fixup_count + fixup_offset (written by the build)
-    .fill 256 - (* - ipcsendBinStart), 0
+    HeaderTail(ipcsendBinStart)
 
 ipcsendMain:                     // first code label = spawn address AND size base
     lda #0
@@ -2661,7 +2661,7 @@ ipcrecvName:
 ipcrecvNameEnd:
     .word 0
     .word 0
-    .fill 256 - (* - ipcrecvBinStart), 0
+    HeaderTail(ipcrecvBinStart)
 
 ipcrecvMain:
     lda #0

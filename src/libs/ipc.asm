@@ -91,7 +91,7 @@ ipcName:
 ipcNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - ipcBinStart), 0
+    HeaderTail(ipcBinStart)
 
 ipcCode:
     // Entry table, in call-index order: base 35, so index 35 = ipcPost and

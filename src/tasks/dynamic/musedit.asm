@@ -35,7 +35,7 @@ museditName:
 museditNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - museditBinStart), 0
+    HeaderTail(museditBinStart)
 
 .import source "musedit-msgs.inc"
 .import source "musedit.inc"

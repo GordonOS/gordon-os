@@ -25,7 +25,7 @@ editName:
 editNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - editBinStart), 0
+    HeaderTail(editBinStart)
 
 .import source "edit.inc"
 .label editEnd = *

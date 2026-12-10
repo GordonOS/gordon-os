@@ -1241,7 +1241,8 @@ rfErr:
     sta kArg
     // error dispatch on kArg (0=slots, 1=magic, 2=not relocatable, 3=overlap,
     // 4=no space, 5=nofs, 8=align, 9=pages required, 10=res full,
-    // 11=already running, 12=instance heap full, 13=no task slots)
+    // 11=already running, 12=instance heap full, 13=no task slots,
+    // 14=built for another interface version -- header byte 255 != TASK_ABI)
     ldy #BATERR
     lda #1
     sta (dataPtr),y
@@ -1267,6 +1268,8 @@ rfErr:
     beq rfHeap
     cmp #13
     beq rfTaskSlots
+    cmp #14
+    beq rfAbi
 rfNofs:
     ldx #<msgDynNoFs - cmdsBlock
     ldy #>msgDynNoFs - cmdsBlock
@@ -1298,6 +1301,10 @@ rfHeap:
 rfTaskSlots:
     ldx #<msgDynTaskSlots - cmdsBlock
     ldy #>msgDynTaskSlots - cmdsBlock
+    jmp rfPrint
+rfAbi:
+    ldx #<msgDynAbi - cmdsBlock
+    ldy #>msgDynAbi - cmdsBlock
     jmp rfPrint
 rfAlign:
     ldx #<msgDynAlign - cmdsBlock
@@ -1831,6 +1838,7 @@ msgSize:      .text " size:$"; .byte 0
 msgDynFull:   .text "? no free dyn slots"; .byte 0
 msgDynHeap:   .text "? instance heap full"; .byte 0
 msgDynTaskSlots: .text "? no free task slots"; .byte 0
+msgDynAbi:    .text "? built for another gordonOS"; .byte 0
 msgDynBad:    .text "? bad task file"; .byte 0
 msgDynNoReloc: .text "? not relocatable"; .byte 0
 msgDynOverlap: .text "? address in use"; .byte 0

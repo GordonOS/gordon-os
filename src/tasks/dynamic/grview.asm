@@ -32,7 +32,7 @@ grviewName:
 grviewNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - grviewBinStart), 0
+    HeaderTail(grviewBinStart)
 
 .import source "grview.inc"
 .label grviewEnd = *

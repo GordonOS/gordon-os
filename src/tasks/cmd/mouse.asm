@@ -29,7 +29,7 @@ mouseCmdName:
 mouseCmdNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - mouseCmdBinStart), 0
+    HeaderTail(mouseCmdBinStart)
 
 .import source "mouse.inc"
 .label mouseCmdEnd = *

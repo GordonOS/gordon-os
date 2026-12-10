@@ -26,7 +26,7 @@ speedName:
 speedNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - speedBinStart), 0
+    HeaderTail(speedBinStart)
 
 .import source "speed.inc"
 .label speedEnd = *

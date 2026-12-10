@@ -40,7 +40,7 @@ compactName:
 compactNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - compactBinStart), 0
+    HeaderTail(compactBinStart)
 
 .import source "compact.inc"
 .label compactEnd = *

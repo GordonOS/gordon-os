@@ -22,7 +22,7 @@ clockName:
 clockNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - clockBinStart), 0
+    HeaderTail(clockBinStart)
 
 .import source "clock.inc"
 .label clockEnd = *

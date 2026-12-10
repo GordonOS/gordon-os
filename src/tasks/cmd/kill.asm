@@ -28,7 +28,7 @@ killName:
 killNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - killBinStart), 0
+    HeaderTail(killBinStart)
 
 .import source "kill.inc"
 .label killEnd = *

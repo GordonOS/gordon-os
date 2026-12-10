@@ -373,20 +373,22 @@ bitMasks:
 //  Header Parser
 // ==========================================
 
-//  dphBadMagic sits BEFORE the entry label so the two magic compares can
-//  branch back to it. Placed after the field block it would be out of range.
+//  dphBadMagic sits BEFORE the entry label so the two magic compares can branch
+//  back to it; the fixup-trailer compares reach it through dphBadFixup's jmp.
 dphBadMagic:
-    lda #1; sta kArg            // error 1: bad magic
-    sec
+    lda #1; sta kArg            // error 1: bad magic, or a fixup table not at
+    sec                         //   256 + code_size
     rts
 
 // --- dynParseHeader -- parse task binary header ---
 //  Input:  kPtr/kPtr+1 = header address (in scratchBuf)
 //  Output: C=0: kArg..kArg+7 + dlFixCountLo/Hi filled, name at (dataPtr)+0 null-term'd
 //          C=1: kArg = 1 (bad magic, or a fixup table not where the header says)
+//               or 14 (built for another interface version: byte 255 != TASK_ABI)
 //  Clobbers: A, X, Y, srcPtr
 dynParseHeader:
-    ldy #0
+    jsr dphAbiCheck             // byte 255 == TASK_ABI, else returns to OUR caller
+                                //   with C=1, kArg = 14; Y = 0 either way
     // Check magic "GO" -- the two halves of HDR_MAGIC, little-endian
     lda (kPtr),y; cmp #<HDR_MAGIC; bne dphBadMagic
     iny
@@ -456,9 +458,7 @@ dphNameEnd:
     clc
     rts
 dphBadFixup:
-    lda #1; sta kArg            // error 1: fixup table not at 256 + code_size
-    sec
-    rts
+    jmp dphBadMagic             // error 1 (too far back for the branches above)
 
 // ==========================================
 //  Dynamic Task Loader -- kDynLoad

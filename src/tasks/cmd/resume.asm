@@ -24,7 +24,7 @@ resumeName:
 resumeNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - resumeBinStart), 0
+    HeaderTail(resumeBinStart)
 
 .import source "resume.inc"
 .label resumeEnd = *

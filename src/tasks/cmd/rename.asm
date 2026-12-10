@@ -23,7 +23,7 @@ renameName:
 renameNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - renameBinStart), 0
+    HeaderTail(renameBinStart)
 
 .import source "rename.inc"
 .label renameEnd = *

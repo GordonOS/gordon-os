@@ -23,7 +23,7 @@ sidrstName:
 sidrstNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - sidrstBinStart), 0
+    HeaderTail(sidrstBinStart)
 
 .import source "sidrst.inc"
 .label sidrstEnd = *

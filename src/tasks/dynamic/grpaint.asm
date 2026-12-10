@@ -472,7 +472,7 @@ grpaintName:
 grpaintNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - grpaintBinStart), 0
+    HeaderTail(grpaintBinStart)
 
 .import source "grpaint.inc"
 .label grpaintEnd = *

@@ -52,7 +52,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$1D40-$1FFF` | 704B | — | data heap |
 | `$4000-$4303` | 772B | `main.asm` | kernel data (kArg, TCB arrays, FS state) |
 | `$4304-$430F` | 12B | `main.asm` | `freeList` |
-| `$4310-$529D` | 3982B | `dynload.inc` | loader + `dlCopyArgs` + lib-lifecycle helpers (nothing may be pinned right after it — it grows) |
+| `$4310-$529A` | 3979B | `dynload.inc` | loader + `dlCopyArgs` + lib-lifecycle helpers (nothing may be pinned right after it — it grows) |
+| `$529B-$529D` | 3B | — | free -- the loader block's tail, below `warmSpriteReset` (`$529E`) |
 | `$529E-$52BF` | 34B | `sprite.inc` | `warmSpriteReset` — a reboot unpublishes the sprite state, forgets `sprLiveOwner` and zeroes every task's REU block; called by `warmBootReset` and by the cold boot |
 | `$52C1-$52CC` | 12B | — | free |
 | `$52CD-$52DB` | 15B | `kernel.asm` | `dlProbeFit` — asks the allocator whether a free run of X pages exists |
@@ -116,7 +117,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$F7B7-$F8FB` | 325B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` |
 | `$F8FC-$FA68` | 365B | `lib.inc` | library loader + name strings |
 | `$FA7C-$FAC2` | 71B | `reu-go.inc` | `reuGo` -- the shared setup for the non-hot REU transfers |
-| `$FAC3-$FC3E` | 380B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
+| `$FAC3-$FAD6` | 20B | `kernel.asm` | `dphAbiCheck` -- the header's interface-version check |
+| `$FAD7-$FC3E` | 360B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
 | `$5434-$5456` | 35B | — | free — released by the font helpers when `fontDmaTo` took over the glyph DMA, below the pinned `$5457` |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
 | `$FF7E-$FF99` + `$FFE6-$FFE8` | 31B | `main.asm` | `sid.lib` + `ipc.lib` call entries and name strings, plus the `kLibHold` stub at the far end (`$FF9A-$FFE5` is free between them) — the block that must stay the last thing assembled. ⚠️ **The gfx scratch band below it ends at `$FF7D` with ZERO slack**: any growth anywhere in the kernel's code band collides with this block and fails the build |
@@ -154,7 +156,7 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  the two chain growth rooms - `$FAC3-$FC3E` (380B, the tail of the packed code
+  the two chain growth rooms - `$FAD7-$FC3E` (360B, the tail of the packed code
   chain) and `$0EC0-$0EDF` (32B, after the kernel core, under the high sprite
   band) - then the two below `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E`
   (18B), `$5434-$5456` (35B, below the loader band's pinned `$5457`),

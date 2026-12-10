@@ -50,7 +50,7 @@ granimName:
 granimNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - granimBinStart), 0
+    HeaderTail(granimBinStart)
 
 .import source "granim.inc"
 .label granimEnd = *

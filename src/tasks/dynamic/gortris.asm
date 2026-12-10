@@ -55,7 +55,7 @@ gortrisName:
 gortrisNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - gortrisBinStart), 0
+    HeaderTail(gortrisBinStart)
 
 .import source "gortris.inc"
 .label gortrisEnd = *

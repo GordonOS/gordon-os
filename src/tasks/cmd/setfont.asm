@@ -26,7 +26,7 @@ setfontName:
 setfontNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - setfontBinStart), 0
+    HeaderTail(setfontBinStart)
 
 .import source "setfont.inc"
 .label setfontEnd = *

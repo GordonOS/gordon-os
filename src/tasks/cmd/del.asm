@@ -25,7 +25,7 @@ delName:
 delNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - delBinStart), 0
+    HeaderTail(delBinStart)
 
 .import source "del.inc"
 .label delEnd = *

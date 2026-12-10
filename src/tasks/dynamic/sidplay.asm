@@ -69,7 +69,7 @@ sidplayName:
 sidplayNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - sidplayBinStart), 0
+    HeaderTail(sidplayBinStart)
 
 // --- Task entry (first label in the code body = spawn address) ---
 sidplayMain:

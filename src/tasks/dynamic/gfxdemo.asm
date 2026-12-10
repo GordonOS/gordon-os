@@ -46,7 +46,7 @@ gfxdemoName:
 gfxdemoNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - gfxdemoBinStart), 0
+    HeaderTail(gfxdemoBinStart)
 
 .import source "gfxdemo.inc"
 .label gfxdemoEnd = *

@@ -82,7 +82,7 @@ godziName:
 godziNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - godziBinStart), 0
+    HeaderTail(godziBinStart)
 
 .import source "godzi.inc"
 .label godziEnd = *

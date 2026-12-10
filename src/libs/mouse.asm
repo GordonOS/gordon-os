@@ -63,7 +63,7 @@ mouseName:
 mouseNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - mouseBinStart), 0
+    HeaderTail(mouseBinStart)
 
 mouseCode:
     .word mouseExec              // entry table -- 1 entry = call 39 (kMouseCall)

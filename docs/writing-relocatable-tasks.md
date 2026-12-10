@@ -316,7 +316,8 @@ are file offsets from the start of the wrapper's `...BinStart` label.
 | +13 | name_len | name | screen codes. Shown by `ps` and used as the shared-code residency key. Keep it ≤ 11 chars. |
 | +13+name_len | 2 | fixup count | 16-bit little-endian; the build writes it |
 | +15+name_len | 2 | fixup offset | the table's own file offset — always `256 + code size`, which the loader asserts |
-| … | — | padding | zeroes up to file offset 256 |
+| … | — | padding | zeroes up to byte 254 |
+| +255 | 1 | interface version | `TASK_ABI` (`HDR_ABI`). **End the header with `HeaderTail(<binStart>)`**, which writes the padding and this byte. The loader refuses a binary whose byte 255 is not this build's `TASK_ABI` (error 14, `? built for another gordonOS`) |
 | +256 | — | code body | |
 | +256+code_size | 2·F | fixup table | F little-endian words of code-body-relative offsets |
 | +256+code_size+2·F | 2 | sentinel | `$FFFF` terminating the fixup list |
@@ -738,7 +739,7 @@ helloName:
     .text "hello"
 helloNameEnd:
     .word 0                      // fixup_count + fixup_offset — written by the build
-    .fill 256 - (* - helloBinStart), 0  // pad the header page: code at offset 256
+    HeaderTail(helloBinStart)  // pad the header page and stamp TASK_ABI in byte 255: code at offset 256
 
 helloBodyStart:
 .import source "hello.inc"
@@ -854,7 +855,7 @@ hiName:
     .text "hi"
 hiNameEnd:
     .word 0                      // fixup_count + fixup_offset — written by the build
-    .fill 256 - (* - hiBinStart), 0
+    HeaderTail(hiBinStart)
 
 .import source "hi.inc"
 .label hiEnd = *

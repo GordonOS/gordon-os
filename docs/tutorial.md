@@ -130,7 +130,7 @@ blinkName:
 blinkNameEnd:
     .word 0                      // fixup_count (written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - blinkBinStart), 0
+    HeaderTail(blinkBinStart)
 
 .import source "blink.inc"
 .label blinkEnd = *
@@ -145,7 +145,8 @@ blinkNameEnd:
 - `.word blinkEnd - blink` is the **code size**, and `blinkEnd` is a label *after*
   the import. Anything you emit before the entry label falls outside this number and
   the loader rejects the file with `? bad task file`.
-- `.fill 256 - (* - blinkBinStart), 0` pads the header page. The code body always
+- `HeaderTail(blinkBinStart)` pads the header page and puts the interface version
+  (`TASK_ABI`) in its last byte; the loader refuses a binary built for another version. The code body always
   starts at file offset 256, which is what makes the loader's maths simple.
 - The two zero words are the fixup count and offset — **the build writes them**. You
   never compute a fixup by hand.
@@ -824,7 +825,7 @@ countName:
 countNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - countBinStart), 0
+    HeaderTail(countBinStart)
 
 .import source "count.inc"
 .label countEnd = *

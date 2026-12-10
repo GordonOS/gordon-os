@@ -39,7 +39,7 @@ mousetestName:
 mousetestNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - mousetestBinStart), 0
+    HeaderTail(mousetestBinStart)
 
 .import source "mousetest.inc"
 .label mousetestEnd = *

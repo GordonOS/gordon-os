@@ -21,7 +21,7 @@ mazeName:
 mazeNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - mazeBinStart), 0
+    HeaderTail(mazeBinStart)
 
 .import source "maze.inc"
 .label mazeEnd = *

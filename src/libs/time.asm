@@ -27,7 +27,7 @@ timeLibName:
 timeLibNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - timeLibBinStart), 0
+    HeaderTail(timeLibBinStart)
 
 timeLibCode:
     .word timeLibGet, timeLibSet, timeLibPrint  // entry table (3 entries)

@@ -49,7 +49,7 @@ taskName:
 name_end:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - basicBinStart), 0  // pad -- code lands at file offset 256
+    HeaderTail(basicBinStart)  // pad -- code lands at file offset 256
 
 // ==========================================
 //  Code body (entry FIRST -- the loader spawns at code_start)

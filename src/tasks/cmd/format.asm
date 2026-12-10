@@ -26,7 +26,7 @@ formatName:
 formatNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - formatBinStart), 0
+    HeaderTail(formatBinStart)
 
 .import source "format.inc"
 .label formatEnd = *

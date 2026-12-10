@@ -31,7 +31,7 @@ fsreadName:
 fsreadNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - fsreadBinStart), 0
+    HeaderTail(fsreadBinStart)
 
 fsreadCode:
     .word fsxOpen, fsxReadAt, fsxDirEntry   // entry table (3 entries)

@@ -34,6 +34,30 @@
 .const HDR_ZP_LEN    = 9    // +9     ZP save region length
 .const HDR_LIBMASK   = 10   // +10/+11 libMask (LIB_* bits), little-endian
 .const HDR_NAME_LEN  = 12   // +12    name length (the name follows at +13)
+.const HDR_ABI       = 255  // +255   the interface version the binary was built for (TASK_ABI)
+
+// --- the interface version ------------------------------------------------
+//  TASK_ABI is the version of everything a binary is built against: the jump
+//  table (jumptable.inc), the published kernel addresses (src/tasks/kernel-data.inc)
+//  and the call contracts. Every task and library header ends with it (byte 255,
+//  written by HeaderTail below), and dynParseHeader refuses a binary whose byte
+//  255 differs -- load error 14, which the shell reports as "built for another
+//  gordonOS". So a binary from another build is refused at load instead of
+//  calling into whatever now lives at the addresses it was built against.
+//  WARNING: BUMP IT whenever a published address or a call's contract changes --
+//  a jumptable.inc or kernel-data.inc value, an entry's registers or flags -- and
+//  rebuild every binary (the REU image does). Leave it alone for changes nothing
+//  outside the kernel can see.
+.const TASK_ABI = 1
+
+// --- HeaderTail -- the end of every header page ----------------------------
+//  Pads the header page to byte 254 with zeros and puts TASK_ABI in byte 255.
+//  Every task and library wrapper ends its header with HeaderTail(<binStart>)
+//  in place of a plain `.fill 256 - (* - <binStart>), 0`.
+.macro HeaderTail(binStart) {
+    .fill HDR_ABI - (* - binStart), 0
+    .byte TASK_ABI
+}
 
 // --- the fixup trailer, immediately after the name -----------------------
 //  +13+name_len  fixup count, 16-bit little-endian

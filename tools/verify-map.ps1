@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '1604',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '1587',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -166,12 +166,12 @@ Check 'printGlyphAt tail :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byt
 $hit = @($runs | Where-Object { $_.Range -eq 'EA4C-ECDB' })
 Check 'band tail EA4C   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 656) ('{0} bytes free after scroll-region.inc, under gfx.inc ($ECDC) -- the line editor and getScrollRegion moved to libraries' -f ($hit | ForEach-Object { $_.Size }))
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
-$hit = @($runs | Where-Object { $_.Range -eq 'FAC3-FC3E' })
+$hit = @($runs | Where-Object { $_.Range -eq 'FAD7-FC3E' })
 #  The code-chain growth run below the $FC3F gfx scratch pin: 416B (76B until
 #  shareScreen, takeScreenOwnership, viewScreen and setCursorColor went to screen.lib). gfxOp ($ED5D) is one
 #  byte of it -- the pixel write op sits after gfx.inc's pinned data block so that no
 #  address gfx.lib hardcodes moves, which is the one byte of chain room it costs.
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 380) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 360) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
 #  The `$E000` band's own slack: jump table group 2 ends at `$E0F2` and the band
 #  holds two more entries there -- kPrintGlyphAt took `$E0F3` and kMouseCall the
 #  last one, `$E0F6`, before the filesys stubs at `$E0F9`. The band now has no
@@ -190,6 +190,11 @@ $hit = @($runs | Where-Object { $_.Range -eq '1BC3-1C57' })
 Check 'stub tail 1BC3   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 149) ('{0} bytes free between libStubsEnd ($1BC3) and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
+#  The loader block's own tail: dynload.inc ends 3 bytes short of warmSpriteReset's
+#  pinned $529E since dynParseHeader's version check went out of line (dphAbiCheck)
+#  and its fixup-trailer error became a jmp to dphBadMagic.
+$hit = @($runs | Where-Object { $_.Range -eq '529B-529D' })
+Check 'loader tail 529B  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes free after dynload.inc, below warmSpriteReset ($529E)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  The below-pool band's spare run: scrollScreenSlot and the scroll-direction

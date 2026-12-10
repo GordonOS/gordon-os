@@ -28,7 +28,7 @@ typeName:
 typeNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - typeBinStart), 0
+    HeaderTail(typeBinStart)
 
 .import source "type.inc"
 .label typeEnd = *

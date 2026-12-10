@@ -2099,7 +2099,16 @@ and is loaded to a pool page address (relocatable path).
 |---|---|
 | `+13+N` | fixup_count (16-bit LE) |
 | `+15+N` | fixup_offset (16-bit LE) — the table's own file offset, validated by the parser as `256 + code_size` (error 1 otherwise) |
-| … | zero padding to file offset 256 |
+| … | zero padding up to byte 254 |
+| `+255` | `TASK_ABI` — the interface version the binary was built for (`HDR_ABI`, written by `HeaderTail`). The parser checks it first and refuses any other value with **error 14** |
+
+**The interface version.** `TASK_ABI` (`src/kernel/task-header.inc`) versions everything a
+binary is built against: the jump table, the published kernel addresses and the call
+contracts. A binary from a build with another version is refused at load -- error 14, which
+the shell prints as `? built for another gordonOS` -- instead of calling into whatever now
+lives at the addresses it was built against. A library is refused the same way (the caller
+then sees `could not load <name>`). **Bump `TASK_ABI` whenever a published address or a
+call's contract changes**, and rebuild every binary.
 
 The +10/+11 field is not a size: it is the 16-bit `libMask` (see
 [dynamic-libraries.md](dynamic-libraries.md)). Program RAM is a runtime-sized
@@ -2174,7 +2183,7 @@ Internal helpers (`dynParseHeader`, `allocFromPool`, `freeFromPool`, `resAddReco
 |---|---|
 | **Input** | `kPtr`/`kPtr+1` = filename (null-term screen codes; optional args string follows the NUL) |
 | **Output** | C=0: task spawned and registered in `dynTaskTable` |
-| | C=1: `kArg` = 0 (no free task slots), 1 (bad magic), 2 (not relocatable), 3 (address overlap), 4 (pool full), 5 (file not found), 8 (origin not page-aligned), 10 (residency table full) |
+| | C=1: `kArg` = 0 (no free task slots), 1 (bad magic), 2 (not relocatable), 3 (address overlap), 4 (pool full), 5 (file not found), 8 (origin not page-aligned), 10 (residency table full), 14 (built for another interface version: header byte 255 != `TASK_ABI`) |
 | **Clobbers** | A, X, Y, kArg block, srcPtr, kPtr, spawnPtr, taskNamePtr |
 | **Interrupts** | Runs internally with SEI (protects scratchBuf); **returns with interrupts enabled on every path** (CLI before every RTS) |
 

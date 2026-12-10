@@ -25,7 +25,7 @@ dirName:
 dirNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - dirBinStart), 0
+    HeaderTail(dirBinStart)
 
 .import source "dir.inc"
 .label dirEnd = *

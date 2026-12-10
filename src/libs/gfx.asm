@@ -133,7 +133,7 @@ gfxName:
 gfxNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - gfxBinStart), 0
+    HeaderTail(gfxBinStart)
 
 gfxCode:
     .word gxPlot, gxLine, gxBox, gxFillBox, gxCircle, gxEllipse, gxFloodFill, gxGetPixel, gxClear, gxSetGfxColor, gxChar, gxString, gxFillMatrix

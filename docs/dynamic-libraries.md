@@ -196,7 +196,7 @@ code. Field +10/+11 (`HDR_LIBMASK`) is a **16-bit little-endian `libMask`**
 +12     name len           .byte <len>
 +13..   name               .text "gfx"
         fixup count+offset .word 0, .word 0              (written by the build)
-        pad to 256         .fill …
+        pad + version      HeaderTail(<binStart>)        (zeroes, then TASK_ABI in byte 255)
 ```
 
 The library body starts with an **entry table** — `.word` pointers to each

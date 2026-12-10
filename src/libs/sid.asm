@@ -120,7 +120,7 @@ sidName:
 sidNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - sidBinStart), 0
+    HeaderTail(sidBinStart)
 
 sidCode:
     // Entry table, in call-index order: base 33, so index 33 = sidPlay and

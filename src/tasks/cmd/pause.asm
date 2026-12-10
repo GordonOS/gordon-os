@@ -25,7 +25,7 @@ pauseName:
 pauseNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - pauseBinStart), 0
+    HeaderTail(pauseBinStart)
 
 .import source "pause.inc"
 .label pauseEnd = *
