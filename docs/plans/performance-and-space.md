@@ -82,7 +82,7 @@ Open, in order:
 6. [x] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
 7. [x] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout (decided 2026-12-10: a one-time repack, no address restrictions; the pool grows by 4 pages, leaving kernel space for V1, V2, R4 and R5)
 8. [x] [K6](#k6-sprite-art-in-one-run) — the eight sprite slots move into one run at `$0200-$03FF`; EhBASIC's page-2 block moves into `basic` (decided 2026-12-10: before S1)
-9. [ ] [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu) — the shell's messages move to a file in the REU (decided 2026-12-10: after K4)
+9. [x] [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu) — the shell's messages move to a file in the REU (decided 2026-12-10: after K4)
 10. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
 11. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
 12. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
@@ -2053,7 +2053,7 @@ the cheaper option if a few cached frames are wanted sooner.
 
 ### S1. The shell's messages move to a file in the REU
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** The shell is resident almost all the time and is 18 pages since R6. It carries
 **796 bytes of message text in 55 strings** (`shell.inc`'s `.text`s: errors, usage lines,
