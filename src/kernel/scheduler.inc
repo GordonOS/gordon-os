@@ -265,13 +265,13 @@ stackDma:
     lda #$01
     sta $df03                   // C64 high = $01
     ldx curTask                 // reload X (caller may have clobbered)
-    lda taskStackReuLo,x
-    clc
-    adc saveSP
-    sta $df04                   // REU low  = base + saveSP
-    lda taskStackReuHi,x
-    adc #$00
-    sta $df05                   // REU high
+    //  The task's image is REU_STACK_BASE + task*256 (bank 0). The base is $0000
+    //  (asserted in main.asm), so the low byte is saveSP and the high byte is the
+    //  task number: no table and no carry.
+    lda saveSP
+    sta $df04                   // REU low  = saveSP
+    txa
+    sta $df05                   // REU high = task
     lda #0
     sta $df06                   // bank 0
     // length = $0100 - saveSP

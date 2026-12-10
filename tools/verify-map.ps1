@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '524',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '626',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '32'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -194,6 +194,13 @@ $hit = @($runs | Where-Object { $_.Range -eq '1791-1795' })
 Check 'reu-fs tail 1791  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 5) ('{0} bytes between clearSlotWorkspace ($1790) and spawnCore ($1796)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '5337-533F' })
 Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} bytes free after sprInstall ($52DC-$5336), before the font helpers' -f ($hit | ForEach-Object { $_.Size }))
+#  Two runs held in place by published addresses. $4020-$404F is the data gap: taskState
+#  is pinned at $4050 (published to tasks), so it keeps its size. $0AA2-$0ACF is the
+#  end of init, below osName/osVersion, which the shell reads at $0AD0/$0AD9.
+$hit = @($runs | Where-Object { $_.Range -eq '4020-404F' })
+Check 'data gap 4020     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 48) ('{0} bytes free below taskState ($4050)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '0AA2-0ACF' })
+Check 'init tail 0AA2    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 46) ('{0} bytes free after nmiNull, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'
 Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcfff) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes -- 92B'
 #  The tune flag byte takes the TOP of the free run below the sprite state, so the

@@ -120,14 +120,12 @@ at `$0000-$17FF` (`REU_STACK_BASE`). Only `savedSP` (1 byte per task,
 
 ### Scheduler Data Arrays (at $4000)
 
-Defined in `main.asm`. Stack images are in REU; only `savedSP` and
-REU base addresses are kept in C64 RAM.
+Defined in `main.asm`. Stack images are in REU at `REU_STACK_BASE + task × 256`
+(`$00:(task)00`, computed where it is used); only `savedSP` is kept in C64 RAM.
 
 | Label | Size | Description |
 |---|---|---|
 | `savedSP` | `MAX_TASKS` | Stack pointer saved per task at preemption |
-| `taskStackReuLo` | `MAX_TASKS` | REU stack base address low byte per task |
-| `taskStackReuHi` | `MAX_TASKS` | REU stack base address high byte per task |
 | `taskLo` | `MAX_TASKS` | Task entry address low byte |
 | `taskHi` | `MAX_TASKS` | Task entry address high byte |
 | `taskNameLo` | `MAX_TASKS` | Task name pointer low byte |
@@ -298,7 +296,6 @@ The boot task's address (`boot` in `boot.inc`) and name (`"boot"` in `init.inc`)
 The kernel writes known test values to REU address registers `$DF02-$DF05` and reads them back. Without an REU, the C64's data bus floats and returns `$FF` for unmapped I/O — the test values won't match. If all four bytes match, the REU is present. Otherwise, the kernel clears the screen, prints `"reu required"`, and halts in an infinite loop.
 
 When REU is found:
-- `taskStackReuLo[x]` and `taskStackReuHi[x]` are set to `REU_STACK_BASE + x×256` for each task slot
 - The initial 8-byte stack frame is DMA'd from `frameBuf` to REU by `initTCB_ptr` (no separate copy step)
 
 **8. Default screen state**

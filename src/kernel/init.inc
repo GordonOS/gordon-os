@@ -152,22 +152,9 @@ reuCheck4:
     jmp noReu
 reuFound:
 
-    // REU found -- initialise per-task stack REU addresses
-    lda #<REU_STACK_BASE
-    sta kArg
-    lda #>REU_STACK_BASE
-    sta kArg+1
-    ldx #0
-reuStackLp:
-    lda kArg; sta taskStackReuLo,x
-    lda kArg+1; sta taskStackReuHi,x
-    lda kArg+1; clc; adc #1    // hi byte += 1 (lo always 0, never carries)
-    sta kArg+1
-    inx
-    cpx #MAX_TASKS
-    bcc reuStackLp
-
-    // Stack frames are now DMA'd directly to REU by initTCB_ptr -- no separate copy step needed.
+    // A task's stack image lives at REU_STACK_BASE + task*256, computed where it
+    // is used (stackDma, initTCB_ptr) -- the base is $0000, asserted in main.asm.
+    // Stack frames are DMA'd directly to REU by initTCB_ptr -- no separate copy step needed.
 
     // Thread name REU addresses are set per-task by sysThreadSpawn -- no boot init needed.
 
@@ -372,10 +359,8 @@ initTCB_ptr:
     ldx initTaskX               // restore task index
     lda #<frameBuf; sta $df02   // C64 addr lo
     lda #>frameBuf; sta $df03   // C64 addr hi
-    lda taskStackReuLo,x
-    clc; adc #$F8; sta $df04    // REU addr lo = base + $F8
-    lda taskStackReuHi,x
-    adc #0; sta $df05           // REU addr hi
+    lda #$F8; sta $df04         // REU addr lo = $F8 (REU_STACK_BASE is $0000)
+    txa; sta $df05              // REU addr hi = task
     lda #0; sta $df06           // bank 0
     lda #8; sta $df07           // length lo = 8
     lda #0; sta $df08           // length hi = 0
@@ -400,6 +385,11 @@ nmiNull:
 // ==========================================
 //  Boot screen strings
 // ==========================================
+//  PINNED at $0AD0: the shell reads osName/osVersion at fixed addresses
+//  (kernel-data.inc), so a change in init's size must not move them. The run
+//  between the end of nmiNull and $0AD0 is free: boot-time init code (an REU size
+//  probe, say) can grow into it without disturbing anything after the strings.
+.pc = $0AD0 "osName (published, pinned)"
 .encoding "screencode_mixed"
 osName:
     .text "gordonOS"

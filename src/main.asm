@@ -485,7 +485,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 // ==========================================
 //  Kernel data at $4000
 // ==========================================
-.pc = $4000                    // kernel data. savedSP=24B, taskStackReu*=48B, per-task arrays ~= 1.0KB. Total ~= 1.1KB ($4000-$445D). Was ~7.6KB with TCB table.
+.pc = $4000                    // kernel data. savedSP=24B, a 48B free gap, per-task arrays ~= 1.0KB. Total ~= 1.1KB ($4000-$445D). Was ~7.6KB with TCB table.
 
 // --- Kernel argument block ---
     .byte 0, 0, 0, 0, 0, 0, 0, 0   // $4000-$4007: kArg(4) + kResult(4)
@@ -494,11 +494,14 @@ taskShadowHi:      .fill MAX_TASKS, 0
 savedSP:
     .fill MAX_TASKS, 0
 
-// --- REU stack base addresses (precomputed at boot) ---
-taskStackReuLo:
-    .fill MAX_TASKS, 0
-taskStackReuHi:
-    .fill MAX_TASKS, 0
+// --- $4020-$404F: FREE (48B) ---
+//  No per-task table of REU stack addresses is kept: REU_STACK_BASE is $0000, so a
+//  task's image is at REU $00:(task)00, and stackDma and initTCB_ptr compute it (low
+//  byte = offset, high byte = task). The gap must stay this size: taskState at $4050
+//  is published to tasks (kernel-data.inc) and asserted below. It is left
+//  unassembled, not filled, so the build map and verify-map see it as free.
+.pc = * + 2 * MAX_TASKS "free: $4020-$404F"
+.assert "REU_STACK_BASE is $0000 (stackDma/initTCB_ptr compute task*256)", REU_STACK_BASE, 0
 
 // --- Task state: 1=ALIVE, 0=DEAD ---
 taskState:

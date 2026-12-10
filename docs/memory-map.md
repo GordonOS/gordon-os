@@ -3,8 +3,8 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**524B across 30 pockets**) and asserts the pinned pockets.
-> A green build makes **239 asserts**.
+> and their total (**626B across 32 pockets**) and asserts the pinned pockets.
+> A green build makes **240 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
 > injection and the system never boots.
@@ -141,7 +141,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | **Kernel Data** — `$4000-$5FFF` | | | |
 | `$4000-$4007` | 8B | | kArg(4) + kResult(4) |
 | `$4008-$401F` | 24B | `savedSP` | Per-task saved stack pointer (only TCB data in C64 RAM) |
-| `$4020-$404F` | 48B | `taskStackReuLo/Hi` | Per-task REU stack base addresses (precomputed at boot) |
+| `$4020-$404F` | 48B | | ✓ Free — a data gap that keeps its size: `taskState` at `$4050` is published to tasks. No table of REU stack addresses is kept: with `REU_STACK_BASE` at `$0000` a task's image is REU `$00:(task)00`, computed by `stackDma` and `initTCB_ptr` (asserted in `main.asm`) |
 | `$4050-$42DD` | ~654B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
 | `$42DE-$4303` | 38B | `cmdArgsBuf` | Foreground-command args buffer (shell writes, command tasks read) |
 | `$4304-$430F` | 12B | `freeList` | Orphan free-list — size/lo/hi × 4 entries |
@@ -347,8 +347,7 @@ C64 RAM. Layout in `main.asm` order:
 |---|---|---|---|
 | `$4000-$4007` | `kArg`/`kResult` | 8B | Kernel argument block (see below) |
 | `$4008-$401F` | `savedSP` | 24B | Per-task saved stack pointer (the ONLY TCB data in C64 RAM) |
-| `$4020-$4037` | `taskStackReuLo` | 24B | Per-task REU stack base lo (precomputed at boot) |
-| `$4038-$404F` | `taskStackReuHi` | 24B | Per-task REU stack base hi |
+| `$4020-$404F` | — | 48B | Free (no stack-address tables: the address is computed from the task number) |
 | `$4050-$4067` | `taskState` | 24B | `0`=DEAD, `1`=ALIVE, `2`=PAUSED, `3`=SLEEPING, `4`=SWAPPED (code evicted; scheduler skips, `resume` refuses) |
 | `$4068` | `totalTasks` | 1B | Runtime scheduler scan range |
 | `$4069-$4080` | `taskNameLo` | 24B | Task name string pointers (lo) |
@@ -456,7 +455,7 @@ data kept in C64 RAM is `savedSP`.
 | Where | Size | Field |
 |---|---|---|
 | C64 `$4008 + index` | 1B | `savedSP` — stack pointer when preempted (`$F7` initially) |
-| REU `taskStackReu + savedSP` | 256B | Stack image — copy of `$0100-$01FF`. Only the used portion (`$0100 - savedSP` bytes) is DMA'd per switch (typically ~9B for idle tasks). |
+| REU `$00:(task)00` + `savedSP` | 256B | Stack image — copy of `$0100-$01FF`. Only the used portion (`$0100 - savedSP` bytes) is DMA'd per switch (typically ~9B for idle tasks). |
 
 ---
 
@@ -614,7 +613,8 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$020D-$021E` | 18B | Free — below the BASIC stub. ⚠️ Never usable for kernel code: KickAssembler writes PRG blocks in ascending address order and VICE's autostart treats the first block as the load base |
 | `$02A1-$02BF` | 31B | Free — the rest of the only free run in pages 2-3 (`$0200-$02A0` is EhBASIC's; see NOT Free); `$02C0-$03FF` is sprite slots 0-4. ⚠️ Below `$0801`, so never usable for kernel code |
 | `$080D-$080F` | 3B | Free — the tail of the BASIC loader block |
-| `$0EB0-$0EE2` | 51B | Free — the core chain's growth room, under the high sprite band (`$0F00-$0FBF` is slots 5-7) |
+| `$0AA2-$0ACF` | 46B | Free — the end of `init`, below `osName`/`osVersion`, which are pinned at `$0AD0`/`$0AD9` because the shell reads them there. Boot-time code (an REU size probe) can grow into it |
+| `$0EA8-$0EE2` | 59B | Free — the core chain's growth room, under the high sprite band (`$0F00-$0FBF` is slots 5-7) |
 | `$0EE3-$0EFF` | 29B | `slot-shadow.inc` — `clearKArgShadow`, the spawn path's clear of a recycled slot's kArg shadow (parked at the top of the run so the room below stays one piece) |
 | `$0FC0-$0FC9` | 10B | `libNameMouse` — the `"mouse.lib"` name string, in the relocation slack above the high band |
 | `$0FCA-$0FCB` | 2B | Free — the rest of that slack. `$0FC0` is deliberately **not** a slot: eight is the VIC's ceiling |
@@ -625,6 +625,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$1BC3-$1C6D` | 171B | Free — the tail of the `$1A1B` stub block, below `sysExit` at `$1C6E` (the block's limit is asserted in `main.asm`) |
 | `$1CBC-$1CBF` | 4B | Free — above `sysExit`+`seClean` (`sysExitMovedEnd <= $1CC0`) |
 | `$1D14-$1D15` | 2B | Free — the tail of the frame routine's pocket, above `sprFrameDma` (86B) and below `kLibHold` |
+| `$4020-$404F` | 48B | Free — the kernel-data gap below `taskState`, which is pinned at `$4050` (published to tasks), so the gap keeps its size |
 | `$52C1-$52CC` | 11B used + 1B free | `kbScreenGate` (11B, `$52C1-$52CB`) — the switch path's entry for a display change the key scan recorded — then 1B free at `$52CC` |
 | `$5337-$533F` | 9B | Free — the loader's growth budget: after `sprInstall` + the state mover (`$52DC-$5336`) and before `font-help.inc` at `$5340` |
 | `$5434-$5456` | 35B | Free — below the pinned `$5457` (`cursor-helpers.inc`), after `pool-top.inc`: the room the font helpers released when `fontDmaTo` replaced `fontGlyph`'s kArg save/restore |
@@ -644,7 +645,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$ECBA-$ECD8` | 31B | `paRoute` (`scroll-region.inc`) — `kPrintCharAt`'s surface router; **3B free at `$ECD9-$ECDB`** above it, under `gfx.inc`'s anchor |
 | `$FBF3-FC3E` | 76B | ✓ Free — the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
-| **Total (fixed headroom)** | **524B across 30 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **626B across 32 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 

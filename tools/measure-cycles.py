@@ -197,9 +197,6 @@ def task_state(m, alive=1, zp_len=0, prio=1, total=None):
         m.poke(S("taskGfxReuHi") + t, (0x28 * t) & 0xFF)
         m.poke(S("taskGfxReuBank") + t, 1 + t // 6)
         m.poke(S("savedSP") + t, 0xF6)
-        if "taskStackReuLo" in m.sym:                             # gone after item 1
-            m.poke(S("taskStackReuLo") + t, 0)
-            m.poke(S("taskStackReuHi") + t, t)
         # every task's REU stack image returns into irqResume from savedSP + 1
         m.reu[t * 256 + 0xF7] = ret & 0xFF
         m.reu[t * 256 + 0xF8] = ret >> 8
