@@ -69,8 +69,7 @@ before starting a second one.
 - [x] [R2](#r2-brk-kills-the-faulting-task) — `BRK` kills the faulting task
 - [x] [R3](#r3-runstoprestore-breaks-the-focused-task) — RUN/STOP+RESTORE breaks the focused task
 - [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU
-- [ ] [J1](#j1-focus-gated-joystick-read-in-mouselib) — focus-gated joystick read in `mouse.lib`
-- [ ] [J2](#j2-move-joystick-input-to-its-own-joylib) — joystick input in its own `joy.lib`
+- [ ] [J2](#j2-joystick-input-in-its-own-joylib) — joystick input in its own `joy.lib`
 - [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
 - [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
 - [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
@@ -1696,8 +1695,7 @@ explicitly how it keeps them at 108 and 103 pages.
 | R2 | `BRK` kills the faulting task | robustness | small | — |
 | R3 | RUN/STOP+RESTORE breaks the focused task | robustness | small–medium | R1 (shell loop) |
 | R4 | refuse to boot on an REU smaller than 16 MB | robustness | small | — |
-| J1 | focus-gated joystick read in `mouse.lib` | input | small | — |
-| J2 | move joystick input to its own `joy.lib` | input | medium | L1 (a call slot) |
+| J2 | joystick input in its own `joy.lib` | input | medium | L1 (done: a call slot) |
 | R5 | a build with runtime checks | robustness | medium | L1 (space) |
 | R6 | interface version in task headers | robustness | small–medium | — |
 | R7 | `compact check`: read-only filesystem check | robustness | small | — |
@@ -1934,7 +1932,7 @@ With `-reusize 512` and `2048` it stops with the message.
 **Done when** smaller REUs are refused and a 16 MB REU's contents survive boots and warm
 reboots byte for byte (`reufs.py ls` before and after).
 
-### J1. Focus-gated joystick read in `mouse.lib`
+### J2. Joystick input in its own `joy.lib`
 
 - [ ] Implemented and tested.
 
@@ -1944,75 +1942,53 @@ each carry their own port-2 reader ([gortris.inc:526](../../src/tasks/dynamic/go
 display, so a game running in the background still reacts to the stick. Port 1 is not read
 at all.
 
-**What it solves.** One tested reader for both ports, which returns nothing to a task that
-does not own the display, with no call slot needed: `mouse.lib` is already a dispatcher
-(opcode in A, `mouseExec`, [mouse.asm:102](../../src/libs/mouse.asm#L102)).
+**What it solves.** One tested reader for both ports, in a library of its own that a task
+declares only when it uses the stick, and that returns nothing to a task that does not own
+the display. Keeping it out of `mouse.lib` means `musedit` (which loads `mouse.lib`) never
+carries joystick code, and joystick features (autofire, a second button, paddles, port
+detection) can grow without touching the mouse path.
+
+**Depends on L1** (done): a library call needs a call slot, and L1 raised the ceiling from
+42 to 84.
 
 **How to implement.**
-1. Add `MOUSE_JOY = $03` to [mouse.inc](../../src/libs/mouse.inc). Input: X = port (1 or 2).
-   Output: A = active-high bits (bit 0 up, 1 down, 2 left, 3 right, 4 fire), C = 0; A = 0 if
-   `curTask != kbFocus`; C = 1 for a bad port.
-2. Port 2: inside `php/sei`, save `$DC02`, set it to 0 (inputs), read `$DC00`, restore
-   `$DC02` (the method `gtReadJoy` documents). Port 1: inside `php/sei`, save `$DC00`, write
-   `$FF` (no keyboard column driven), read `$DC01`, restore `$DC00`. Invert and mask to 5
-   bits.
-3. Add `.assert "mouse.lib fits 2 pages", (mouseEnd - mouseCode) <= 512 ? 1 : 0, 1`.
-   `mouse.lib` is 309 B today (203 B spare in its 2 pages) and the opcode needs ~50 B.
-   `musedit` loads `mouse.lib`, so this assert is what keeps it at 103 pages.
-4. Convert `gortris` and `grknoid` to declare `LIB_MOUSE` (eager, +2 pages each: 52 → 54
-   and 48 → 50, well inside the pool) and call `kMouseCall` with `MOUSE_JOY`, deleting their
-   own readers.
-5. Document the opcode in [lib-mouse.md](../lib-mouse.md).
+1. **The library**, `src/libs/joy.asm` (header copied from `mouse.asm`) with one entry,
+   `joyExec`, dispatching on the opcode in A, and `src/libs/joy.inc` for the opcodes:
+   - `JOY_READ = $00`. Input: X = port (1 or 2). Output: A = active-high bits (bit 0 up,
+     1 down, 2 left, 3 right, 4 fire), C = 0; A = 0 if `curTask != kbFocus` (the display
+     owner alone reads the stick); C = 1 for a bad port. Reserve later opcodes.
+   - Port 2: inside `php/sei`, save `$DC02`, set it to 0 (inputs), read `$DC00`, restore
+     `$DC02` (the method `gtReadJoy` documents: the kernel's keyboard scan drives `$DC00`,
+     so a plain read returns the last column, not the stick). Port 1: inside `php/sei`, save
+     `$DC00`, write `$FF` (no keyboard column driven), read `$DC01`, restore `$DC00`.
+     Invert and mask to 5 bits.
+   - `.assert` that it fits 1 page.
+2. **Register it** ([dynamic-libraries.md](../dynamic-libraries.md) §7, as simplified by L1):
+   - `LIB_JOY = 10` and `LIB_COUNT = 11` in [task-header.inc](../../src/kernel/task-header.inc)
+     (ids 0-9 are taken; `MAX_LIBS` is 16);
+   - `libNameLo/Hi`, `libEager` (0: lazy -- a game reads the stick every frame, so the first
+     read loads it), `libEntryCount` (1) and one `libJumpLo/Hi` row in `main.asm`;
+   - the name string `"joy.lib"` in a free pocket;
+   - one 3-byte jump entry `kJoyCall` (`jsr libLazy`) at a fixed address in a free pocket,
+     asserted and named in [jumptable.inc](../../src/kernel/jumptable.inc) and
+     `kernel-data.inc`;
+   - the library in `tools/tasks.json`, then `tools/gen-task-asm.ps1`.
+3. **The games**: `gortris` and `grknoid` declare `LIB_JOY`, call `kJoyCall` with `JOY_READ`
+   (X = 2, the port they read today), and delete their own readers. Add them to `$LiveLazy`
+   in `check-pool-budget.ps1` (`joy.lib`, 1 page).
+4. **Docs**: a new `docs/lib-joy.md`, and the library lists in dynamic-libraries.md and
+   limitations.md.
+
+**Pool.** `gortris` and `grknoid` each hold 1 page of `joy.lib` (52 → 53 and 48 → 49, well
+inside the pool). `basic` and `musedit` do not declare it and are unchanged at 108 and 103.
 
 **Verify.** VICE with a joystick mapped to port 2, then port 1: both games respond; with the
-game on a background screen, the stick does nothing. `mtest` and `grpaint` unchanged.
-`check-pool-budget.ps1`: `musedit` still 103.
+game on a background screen, the stick does nothing. `pool` while a game runs shows
+`joy (ref 1)`; the first stick read after a cold boot loads the library. `mtest` and
+`grpaint` (`mouse.lib`) unchanged. `check-pool-budget.ps1`: `basic` 108, `musedit` 103.
 
-**Done when** both games use the shared reader on a real or emulated stick, and background
-games ignore it.
-
-### J2. Move joystick input to its own `joy.lib`
-
-- [ ] Implemented and tested.
-
-**Problem.** J1 puts joystick code in a library named for the mouse, so a joystick-only task
-loads mouse code, and joystick features (autofire, a second button, paddles, port
-detection) would keep growing a library that `musedit` loads.
-
-**What it solves.** A dedicated input library that tasks declare only when they need the
-stick; `mouse.lib` (and so `musedit`) stops carrying joystick code; joystick features can
-grow without touching the mouse path.
-
-**Depends on L1**: it needs one call slot, and all 42 are used today. Do J1 first if the
-stick is wanted before L1 lands, then migrate; otherwise go straight to J2.
-
-**How to implement.**
-1. `src/libs/joy.asm`: header copied from `mouse.asm`, one entry `joyExec` dispatching on A
-   (`JOY_READ = $00` with X = port, as J1's `MOUSE_JOY`; reserve later opcodes), plus
-   `src/libs/joy.inc` for the opcodes. Move J1's reader into it unchanged.
-2. Register it as a library ([dynamic-libraries.md](../dynamic-libraries.md) §7, as
-   simplified by L1): the next free id (`LIB_JOY = 9`, or 10 if L3's `fsread` took 9) in
-   [task-header.inc](../../src/kernel/task-header.inc) with `LIB_COUNT` bumped;
-   `libNameLo/Hi`, `libEager` (0: lazy; a game calls it every frame, so the first call
-   loads it), `libEntryCount` and one `libJumpLo/Hi` row in `main.asm`; the name string
-   `"joy.lib"` in a free pocket; one 3-byte jump entry `kJoyCall` at a fixed address in
-   the space L1 frees (initially `jsr libLazy`), asserted and added to
-   [jumptable.inc](../../src/kernel/jumptable.inc) and `kernel-data.inc`; the library in
-   `tools/tasks.json`, then `tools/gen-task-asm.ps1`.
-3. Remove `MOUSE_JOY` from `mouse.lib` (or keep it as a short-lived alias that forwards, if
-   any binary outside the tree uses it), which shrinks it by the same bytes.
-4. Games declare `LIB_JOY` instead of `LIB_MOUSE` and call `kJoyCall` with `JOY_READ`.
-   Add them to `$LiveLazy` in `check-pool-budget.ps1` (`joy.lib`, 1 page).
-5. Assert that `joy.lib` fits 1 page. Document it in a new `docs/lib-joy.md` and in the
-   library lists of dynamic-libraries.md and limitations.md.
-
-**Pool.** `gortris` and `grknoid` hold 1 page of `joy.lib` instead of 2 of `mouse.lib`.
-`basic` and `musedit` do not declare it; `musedit` is unchanged at 103.
-
-**Verify.** As J1, plus: `pool` while a game runs shows `joy (ref 1)` and no `mouse` row;
-the first stick read after a cold boot loads the library.
-
-**Done when** joystick input lives only in `joy.lib` and `mouse.lib` holds mouse code only.
+**Done when** both games read the stick through `joy.lib` on a real or emulated stick, and
+background games ignore it.
 
 ### R5. A build with runtime checks
 
