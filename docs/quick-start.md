@@ -1191,6 +1191,8 @@ view 2                ← switch back to maze's screen (replace 2 with its ID)
 
 **Keyboard shortcut:** **F1**, **Shift+F1**, **F3**, **Shift+F3**, **F5**, **Shift+F5**, **F7**, **Shift+F7** cycle through the owned screens — the same as `view`, but usable from any task (they are intercepted in the IRQ handler and never pollute the keyboard buffer).
 
+**Breaking a hung task:** hold **RUN/STOP** and press **RESTORE** (in VICE: **Esc** + **Page Up**) to kill the task on the screen in front — even one that hangs with interrupts off. The display goes back to a shell. RESTORE on its own does nothing, and a shell is never broken this way (use `exit` or `kill`). The kernel kills the task on its next turn, through the same path as `kill`, so its screen, threads and memory are freed.
+
 ### `exit`
 
 Terminate the current shell task. Since tasks cannot be duplicated, this means you lose your interface — use with care.

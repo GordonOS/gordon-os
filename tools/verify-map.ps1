@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '672',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '579',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
 )
 
@@ -115,11 +115,11 @@ Check 'scratch FC3F-FF7D:' (Occupied 0xfc3f 0xff7d) 'one contiguous gfx.lib scra
 Check 'lib entries FF7E  :' (Occupied 0xff7e 0xffa4) 'sid.lib + ipc.lib call entries (12B) + sid/ipc/fsread name strings (27B)'
 #  kLibHold is pinned at $FFE6 (its own `.pc` anchor): it is library-system
 #  machinery, not a call entry, and jumptable.inc names its address. The entries
-#  and names sit at the bottom of the band, so the gap between them and this
-#  entry -- `$FFA5-$FFE5`, 65B -- is the pocket that is actually free.
+#  and names sit at the bottom of the band, then nmiHandler (RUN/STOP+RESTORE,
+#  $FFA5-$FFE3, 63B), leaving `$FFE4-$FFE5`, 2B, before this entry.
 Check 'kLibHold FFE6    :' (Occupied 0xffe6 0xffe8) 'kLibHold entry stub (3B, jmp libHold) at its pinned address'
-$hit = @($runs | Where-Object { $_.Range -eq 'FFA5-FFE5' })
-Check 'pocket FFA5      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 65) ('{0} bytes between the library entries and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'FFE4-FFE5' })
+Check 'pocket FFE4      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes between nmiHandler and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
 #  sprite.lib has no entry here and no cold stub: it is eager, and its four
 #  call entries are the first four stubs in the $CDDE block (sprite.inc).
 #  kScrollRegionDown's 3-byte stub takes $FFF6-$FFF8 -- the $E000 table and the
@@ -201,14 +201,14 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} byt
 #  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCF0-$CD0B is the run
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
 #  kernel-data.inc publishes at $CD0C.
-$hit = @($runs | Where-Object { $_.Range -eq '4012-401F' })
-Check 'data gap 4012     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 14) ('{0} bytes free after the crash record, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '4013-401F' })
+Check 'data gap 4013     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 13) ('{0} bytes free after the crash record and breakReq, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '4038-404F' })
 Check 'data gap 4038     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 24) ('{0} bytes free after savedSP, below taskState ($4050)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq 'CCF0-CD0B' })
 Check 'boot tail CCF0    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 28) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '0AAA-0ACF' })
-Check 'init tail 0AAA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 38) ('{0} bytes free after nmiNull, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '0AAC-0ACF' })
+Check 'init tail 0AAC    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 36) ('{0} bytes free after initTCB_ptr, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'
 Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcfff) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes -- 92B'
 #  The tune flag byte takes the TOP of the free run below the sprite state, so the

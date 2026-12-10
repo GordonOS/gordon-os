@@ -26,7 +26,7 @@ splits a block further where it is useful (the per-file split comes from
 |---|---|---|---|
 | `$0801-$080C` | 12B | `main.asm` | BASIC stub |
 | `$0810-$0E0B` | 1532B | `init.inc` + `scheduler.inc` + `irq.inc` + `syscall.inc` (the dispatcher and its 28B jump table, which ends at `$0EFF`) | Kernel core part 1 |
-| `$0E81-$0EDF` | 95B | — | free — the core chain's growth room under the high sprite band |
+| `$0E9C-$0EDF` | 68B | — | free — the core chain's growth room under the high sprite band |
 | `$0EE0-$0EFF` | 32B | `slot-shadow.inc` | `clearKArgShadow` — zeroes a recycled slot's switch-block shadow when a task is spawned into it |
 | `$0F00-$0FBF` | 192B | (VIC) | **sprite slots 5-7** — three 64B VIC sprite data blocks the VIC fetches pixels from. Not free, and not kernel RAM |
 | `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` -- the `"mouse.lib"` name string (`libNameLo/Hi[8]` points at it), in the relocation slack above the band |
@@ -148,7 +148,7 @@ splits a block further where it is useful (the per-file split comes from
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
   the two chain growth rooms - `$FBF3-FC3E` (76B, the tail of the packed code
-  chain) and `$0E81-$0EDF` (95B, after the kernel core, under the high sprite
+  chain) and `$0E9C-$0EDF` (68B, after the kernel core, under the high sprite
   band) - then the two below `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E`
   (18B), `$5434-$5456` (35B, below the loader band's pinned `$5457`),
   `$5676-$567C` (7B, between the scroll code and `rasterCommit`) and the

@@ -7,7 +7,7 @@
 //
 //  initTCB     -- build TCB from taskLo/Hi[X]
 //  initTCB_ptr -- build TCB from spawnPtr
-//  nmiNull     -- NMI handler
+//  (the NMI handler, nmiHandler, is in main.asm's $FF7E block)
 
 // ==========================================
 //  Boot entry ($0810)
@@ -27,9 +27,9 @@ start:
 
     // --- Hardware vectors (now writable RAM) ---
     // NMI: just RTI -- prevents crash from RESTORE key
-    lda #<nmiNull
+    lda #<nmiHandler
     sta $fffa
-    lda #>nmiNull
+    lda #>nmiHandler
     sta $fffb
 
     // IRQ: our handler
@@ -153,6 +153,7 @@ reuCheck4:
 reuFound:
     lda #$ff
     sta crashSlot               // no crash to report (a warm reboot re-runs this)
+    sta breakReq                // no RUN/STOP+RESTORE pending
 
     // A task's stack image lives at REU_STACK_BASE + task*256, computed where it
     // is used (stackDma, initTCB_ptr) -- the base is $0000, asserted in main.asm.
@@ -379,19 +380,11 @@ ipWaitDma:
     rts
 
 // ==========================================
-//  NMI handler -- immediately return
-//  Prevents crash if RESTORE key is pressed or
-//  CIA #2 generates an NMI.
-// ==========================================
-nmiNull:
-    rti
-
-// ==========================================
 //  Boot screen strings
 // ==========================================
 //  PINNED at $0AD0: the shell reads osName/osVersion at fixed addresses
 //  (kernel-data.inc), so a change in init's size must not move them. The run
-//  between the end of nmiNull and $0AD0 is free: boot-time init code (an REU size
+//  between the end of initTCB_ptr and $0AD0 is free: boot-time init code (an REU size
 //  probe, say) can grow into it without disturbing anything after the strings.
 .pc = $0AD0 "osName (published, pinned)"
 .encoding "screencode_mixed"

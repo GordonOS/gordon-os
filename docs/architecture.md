@@ -263,7 +263,7 @@ The VIC-II reads character codes from $2000-$23E7 (40×25 grid) and looks up gly
 **4. Hardware vectors**
 
 With KERNAL ROM banked out, `$FFFA-$FFFF` is now writable RAM:
-- `$FFFA-$FFFB` → `nmiNull` (just `RTI` — ignores RESTORE key presses and CIA #2 NMIs)
+- `$FFFA-$FFFB` → `nmiHandler` (`main.asm`, `$FF7E` block): RUN/STOP+RESTORE asks the kernel to kill the task that owns the display (never a shell); the timer tick does it on that task's next turn. RESTORE alone does nothing
 - `$FFFE-$FFFF` → `irqHandler` (the main interrupt handler)
 
 **5. Stack frame initialisation**

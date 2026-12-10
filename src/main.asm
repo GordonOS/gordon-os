@@ -23,7 +23,7 @@
 //             + tcbLo/Hi, taskState, totalTasks, screen arrays,
 //               REU tables, task priorities, data heap
 //    $E000    Kernel utility library (jump table + routines)
-//    $FFFA    NMI vector -> nmiNull (RTI)
+//    $FFFA    NMI vector -> nmiHandler (RUN/STOP+RESTORE breaks the focused task)
 //    $FFFE    IRQ vector -> irqHandler
 //
 //  === SOURCE FILES (import order) ===
@@ -524,7 +524,12 @@ crashPcHi:
 .assert "kernel-data.inc alias: crashPcLo moved", crashPcLo, $4010
 .assert "kernel-data.inc alias: crashPcHi moved", crashPcHi, $4011
 
-// --- $4012-$401F: FREE (14B) ---
+// --- RUN/STOP+RESTORE: the task to break ($FF = none). nmiHandler writes it, the
+//     timer tick (irqSleepDone) kills that task on its next turn and clears it. ---
+breakReq:
+    .byte $ff
+
+// --- $4013-$401F: FREE (13B) ---
 .pc = $4020 "savedSP"
 
 // --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---
@@ -1033,6 +1038,60 @@ kIpcPick:       jsr libLazy
 libNameSid:     .text "sid.lib"; .byte 0
 libNameIpc:     .text "ipc.lib"; .byte 0
 libNameFsread:  .text "fsread.lib"; .byte 0
+
+// ==========================================
+//  nmiHandler -- RUN/STOP+RESTORE breaks the task that owns the display
+// ==========================================
+//  RESTORE raises the NMI, the one interrupt a task cannot mask, so this is the way
+//  out of a task that hangs -- in a loop, or with interrupts disabled. RESTORE on its
+//  own does nothing: RUN/STOP must be held (column 7, row 7 of the matrix).
+//  The handler only RECORDS the request (breakReq = kbFocus); the timer tick kills
+//  that task, through sysKill, when it is the one running (irq.inc, irqSleepDone).
+//  An NMI can land anywhere, kernel critical sections included, so it changes no
+//  kernel state beyond that one byte, and puts $DC00 back for a keyboard scan it may
+//  have interrupted.
+//  A task that hung with interrupts off would never see a tick, so if the interrupted
+//  code is in the task pool and its saved status has I set, I is cleared in that
+//  saved status: the RTI returns with interrupts on and the tick can reach it. Code
+//  outside the pool -- the kernel -- is never changed that way: clearing I there
+//  could break a critical section.
+//  A shell (its parent is the boot slot, the test libFailExit uses) is never broken.
+nmiHandler:
+    pha
+    txa
+    pha
+    lda $dc00
+    pha                         // the column select a keyboard scan may be using
+    lda #$7f
+    sta $dc00                   // column 7
+    lda $dc01
+    lda $dc01                   // the second read, as the scan does (settle)
+    tax
+    pla
+    sta $dc00                   // put the scan's column back
+    txa
+    bmi nmiDone                 // row 7 high: RUN/STOP is not held -- RESTORE alone
+    ldx kbFocus
+    bmi nmiDone                 // nobody owns the display
+    lda taskParent,x
+    beq nmiDone                 // a shell: never broken
+    stx breakReq
+    tsx                         // $0101 X, $0102 A, $0103 P, $0104 PCL, $0105 PCH
+    lda $0105,x
+    cmp #>POOL_BASE
+    bcc nmiDone                 // interrupted in the kernel: leave its I alone
+    cmp #>POOL_END
+    bcs nmiDone
+    lda $0103,x
+    and #%11111011              // clear I: the tick can reach a task hung under SEI
+    sta $0103,x
+nmiDone:
+    pla
+    tax
+    pla
+    rti
+.label nmiHandlerEnd = *
+.assert "nmiHandler fits below kLibHold ($FFE6)", (nmiHandlerEnd <= $FFE6) ? 1 : 0, 1
 
 //  kLibHold is NOT a library entry -- it is library-system machinery -- and it
 //  is pinned at $FFE6 (jumptable.inc names it and the assert below holds the

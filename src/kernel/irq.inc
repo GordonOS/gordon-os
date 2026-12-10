@@ -69,6 +69,23 @@ irqSleepNext:
     bne irqSleepLp              // always branches (totalTasks <= MAX_TASKS=24)
 
 irqSleepDone:
+    //  RUN/STOP+RESTORE (nmiHandler, main.asm) names a task in breakReq; it is killed
+    //  here, through the same sysKill a BRK uses, on a tick when it is the task
+    //  running -- so a task that hangs in a loop is caught on its next turn. A request
+    //  whose task has died meanwhile is dropped, so it cannot hit a later occupant.
+    ldx breakReq
+    bmi irqNoBreak              // $FF: nothing asked for
+    lda taskState,x
+    beq irqBreakDrop            // the task is gone already
+    cpx curTask
+    bne irqNoBreak              // not its turn: catch it when it runs
+    lda #$ff
+    sta breakReq
+    jmp sysKill                 // X = curTask: the forcible teardown, never returns
+irqBreakDrop:
+    lda #$ff
+    sta breakReq
+irqNoBreak:
     jsr switchTask              // stay (returns) or move to the next task
 
 // ==========================================
