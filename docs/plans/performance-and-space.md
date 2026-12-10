@@ -80,21 +80,22 @@ Open, in order:
 5. [x] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
 6. [x] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
 7. [x] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout (decided 2026-12-10: a one-time repack, no address restrictions; the pool grows by 4 pages, leaving kernel space for V1, V2, R4 and R5)
-8. [ ] [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu) — the shell's messages move to a file in the REU (decided 2026-12-10: after K4)
-9. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
-10. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
-11. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
-12. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
-13. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
-14. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
-15. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
-16. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
-17. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
-18. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-19. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
-20. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
-21. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
-22. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
+8. [x] [K6](#k6-sprite-art-in-one-run) — the eight sprite slots move into one run at `$0200-$03FF`; EhBASIC's page-2 block moves into `basic` (decided 2026-12-10: before S1)
+9. [ ] [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu) — the shell's messages move to a file in the REU (decided 2026-12-10: after K4)
+10. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
+11. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
+12. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
+13. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
+14. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+15. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
+16. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
+17. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
+18. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
+19. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
+20. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
+21. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
+22. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
+23. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -1763,6 +1764,7 @@ explicitly how it keeps them at 108 and 103 pages.
 | K3 | one shared helper for REU transfer setup (done: +84 B with the poll removal) | space | small–medium | K1 (some sites move) |
 | K5 | `kShareScreen` + four unused screen calls move into a new `screen.lib` (~340 B kernel) | space | small | K1 (done) |
 | S1 | the shell's messages move to a file in the REU (~2-3 pool pages) | pool | medium | K4 (recommended first) |
+| K6 | the sprite slots in one run at `$0200-$03FF`; EhBASIC's page-2 block inside `basic` | space / layout | small | K4; bumps `TASK_ABI` |
 | K4 | consolidate the kernel layout; the pool grows 109 -> 113 pages | space / layout | small (no ABI change) to large (repack) | K1, K3; R6 before a repack |
 
 ### Recommended order for the open items
@@ -1783,6 +1785,7 @@ Decided 2026-12-10 after a review of the tree with J2 in. The checklist in
 5. **R6 before K4.** If K4 becomes a full repack that changes published addresses, the
    interface version is what makes an old task refuse to run instead of crashing.
 6. **K4 after K1/K3**, which reshape the layout it consolidates.
+   **K6 right after K4**: it frees the kernel core's run that V1, V2 and R4 draw on.
 7. **C2** once the kernel has settled, so its tests are written against the final layout.
 8. **F1 after K1**: history and completion extend the line editor, which by then lives in
    `string.lib` and costs pool pages instead of kernel bytes.
@@ -1988,6 +1991,66 @@ harness) or, in VICE, a scratch task that calls `kViewScreen`, `kGetScrollRegion
 `screen.lib` loaded only while that task runs.
 
 **Done when** the four calls work from `screen.lib` and the kernel has the bytes back.
+
+### K6. Sprite art in one run
+
+- [x] Implemented and tested.
+
+**Done (2026-12-10).**
+- The slots are `$0200 + 64N` (`SPRITE_SLOT0..7`, `SPR_SLOT0..7`; pointers `$08-$0F`).
+  EhBASIC's page-2 variables are `eb2Block` at the end of `basic`'s image: the input
+  buffer first (it starts a page when it would cross one; 7 bytes of padding today),
+  then `ccflag`..`vec_sv`; `basic.asm` sets the vectors by name. The boot task's name
+  buffer is the kernel's `nameBuf`. `clearKArgShadow` is at `$0FA0`, so `$0EC0-$0F9F`
+  (**224 B**) is one run beside the core. `TASK_ABI` is 3.
+- **Kernel: 562 -> 705 B free, 30 pockets**, and all of it can hold code (the 49 B below
+  `$0801` are gone). `basic` is 16,525 bytes, 65 code pages; pool budget 109 of 113
+  (margin 4).
+- Tests, now kept in the tree ([tests/README.md](../../tests/README.md)): the py65
+  suite (`tests/run_py65.py --base` against the K4 build: every check passes, including
+  the 67-check differential and the new slot test -- each frame lands in its slot and
+  nothing else in `$0200-$0FFF` is written, the commit publishes `$08-$0F`); VICE:
+  the broad session (sprites move and are published only while `sprdemo` is displayed,
+  the background scroll, `sidplay`, the games), `musedit` plays, and `basic` takes
+  INPUT and breaks on RUN/STOP.
+
+**Problem.** The eight sprite slots are in two bands: slots 0-4 at `$02C0-$03FF` and slots
+5-7 at `$0F00-$0FBF`. A frame must be a 64-byte-aligned block the VIC can see in bank 0
+(`$0000-$3FFF`), and most of that bank is taken: zero page and the stack, EhBASIC's
+page-2 block (`$0200-$02A0`: the Ctrl-C bytes, the I/O vectors and the 127-byte input
+buffer), the video matrix (`$0400-$07FF`), the kernel core (`$0800-$0FFF`), the character
+ROM the VIC sees at `$1000-$1FFF`, and the framebuffer (`$2000-$3FFF`, saved per surface).
+
+**What it gains, in concrete terms.**
+- Pages 2 and 3 (`$0200-$03FF`) are exactly eight slots. With EhBASIC's block inside
+  `basic`'s own image, all eight slots sit in one run, and `$0F00-$0FBF` (192 B) returns
+  to the kernel next to the core's free run at `$0EC0`: one run of about **224 B** beside
+  the core (with `clearKArgShadow` at the top of it), which is the run V1's dispatch,
+  V2's and R4's init code compete for.
+- Costs: `basic` grows from 64 to 65 code pages (footprint 108 -> 109 of 113, margin 4);
+  the free crumbs at `$020D` (18 B) and `$02A1` (31 B), which are below `$0801` and can
+  only ever hold data, are gone.
+
+**How to implement.**
+1. EhBASIC's page-2 variables (`ccflag`..`vec_sv`, `ibuffs`..`ibuffe`) become labels in
+   `basic`'s image, relocated like the rest of it. The input buffer must not cross a page:
+   it is aligned to 128 bytes.
+2. `SPRITE_SLOT0..7` (`sprite.inc`) and `SPR_SLOT0..7` (`sprite-shadow.inc`) are
+   `$0200 + 64n`; `sprPtrBytes` follows (`$08 + n`).
+3. `clearKArgShadow` moves to the top of the freed run, below `libNameMouse` (`$0FC0`).
+4. Bump `TASK_ABI` (the slot addresses are published, and a task may write a slot's
+   pixels directly); rebuild everything; update the asserts, `verify-map` and the docs.
+
+**Verify.** The build and gates; `check-pool-budget` (`basic` at 109); py65: the sprite
+install and commit against the K4 kernel, and EhBASIC's input path; VICE: `sprdemo`,
+`grknoid` and `grpaint` (the pointer) show their sprites, `basic` runs a program and
+takes input, Ctrl-C/RUN/STOP still breaks a BASIC program.
+
+**Not done here: eight more frames.** Another 512 B of VIC-visible RAM would have to come
+out of the kernel core (2 pool pages back plus a core relocation), and the VIC still
+shows only eight sprites; it pays off only with a multiplexer, after V2. The
+framebuffer's unused tail (`$3F40-$3FFF`, three blocks that travel with each surface) is
+the cheaper option if a few cached frames are wanted sooner.
 
 ### S1. The shell's messages move to a file in the REU
 
