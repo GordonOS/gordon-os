@@ -67,7 +67,7 @@ before starting a second one.
 
 - [x] [R1](#r1-input-waits-yield-the-cpu) — input waits yield the CPU
 - [x] [R2](#r2-brk-kills-the-faulting-task) — `BRK` kills the faulting task
-- [ ] [R3](#r3-runstoprestore-breaks-the-focused-task) — RUN/STOP+RESTORE breaks the focused task
+- [x] [R3](#r3-runstoprestore-breaks-the-focused-task) — RUN/STOP+RESTORE breaks the focused task
 - [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU
 - [ ] [J1](#j1-focus-gated-joystick-read-in-mouselib) — focus-gated joystick read in `mouse.lib`
 - [ ] [J2](#j2-move-joystick-input-to-its-own-joylib) — joystick input in its own `joy.lib`
@@ -1842,7 +1842,32 @@ running `musedit` on another screen is unaffected.
 
 ### R3. RUN/STOP+RESTORE breaks the focused task
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested (the keypress itself only under py65: the VICE monitor cannot
+  hold RUN/STOP in the matrix or press RESTORE).
+
+**Result.** Built differently from the sketch below, so it needs no shell:
+- `nmiHandler` (63 B, in the `$FF7E` band beside the vectors) reads RUN/STOP off the matrix
+  (column 7, row 7) and puts `$DC00` back; with it held it records the display owner in
+  `breakReq` (`$4012`), unless that is a shell (parent = the boot slot); and when the
+  interrupted code is in the task pool with I set, it clears I in the saved status so the
+  task can be preempted. Kernel code is never changed that way. RESTORE alone does nothing.
+- The **timer tick** (27 B at `irqSleepDone`) kills `breakReq`'s task through `sysKill` on a
+  tick when it is the task running, and drops a request whose task has died. Doing the kill
+  in the kernel means it also works when no shell is resident (`basic` running alone).
+- No message is printed: the user pressed the keys, and the display returns to a shell.
+- Space: 92 B of kernel (63 + 27 + 1 data + the boot reset), 1 B back from `nmiNull`. Free
+  total 672 → **579 B**; 251 asserts.
+- **Verified under py65:** RESTORE alone records nothing; RUN/STOP+RESTORE records the
+  display owner, clears I only for a pool PC, never targets a shell or an empty display,
+  and puts `$DC00` back; the tick kills the target only when it is running, keeps a pending
+  request otherwise, and drops one whose task is dead.
+- **Verified in VICE** (doing what the handler does, since the keys cannot be pressed from
+  the monitor): A — `spirog` overwritten with a NOP loop kept spinning while the tune
+  played; with `breakReq` set it was killed on its next turn, the display returned to the
+  shell and the tune kept time. B — `spirog` overwritten with `SEI` + a tight loop froze the
+  whole machine (the tune moved 0 jiffies); with `breakReq` set and I cleared in the CPU
+  status (what the handler's RTI produces), it was killed and the tune resumed at full speed.
+- Worth one manual try in VICE: **Esc** (RUN/STOP) + **Page Up** (RESTORE) on a running demo.
 
 **Problem.** The NMI vector points at `nmiNull` (an `RTI`, set in
 [init.inc:30-33](../../src/kernel/init.inc#L30)), so RESTORE does nothing. The NMI is the only
