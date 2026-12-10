@@ -16,7 +16,8 @@
 - Fixes: [L2](#l2-granim-and-grview-load-gfxlib-and-never-call-it) ·
   [L6](#l6-edit-calls-stringlib-without-declaring-it) ·
   [B1](#b1-compact-moves-the-font-file-but-never-updates-fontrec) ·
-  [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it)
+  [B2](#b2-a-newly-loaded-task-can-be-woken-before-the-loader-has-finished-with-it) ·
+  [B3](#b3-background-drawing-corrupts-the-surface-bugs-230-and-231)
 - Speed: [4](#4-dont-save-and-restore-a-task-that-is-switching-to-itself) ·
   [5](#5-check-for-any-key-before-scanning-the-keyboard) ·
   [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) ·
@@ -58,6 +59,7 @@ same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (VICE-verified; untested on a C64 Ultimate)
 - [x] [1](#1-remove-taskstackreulohi) — drop `taskStackReuLo/Hi`
 - [x] [2](#2-move-the-per-task-readstr-state-out-of-c64-ram) — move the per-task `readStr` state into the kArg DMA
+- [x] [B3](#b3-background-drawing-corrupts-the-surface-bugs-230-and-231) — background drawing no longer corrupts the surface (bugs #230/#231, found after K2)
 - [x] Bug #229 — a half-typed shell line survives switching screens (found while testing 2; fix rides on its switch block, see [bugs.md](../bugs.md) and [2](#2-move-the-per-task-readstr-state-out-of-c64-ram))
 
 **Further improvements** — lower priority. Done ones first, then the open ones **in the
@@ -507,6 +509,49 @@ a leftover of **7** and then spawned into: `taskSleepTicks[2]` went **7 → 0** 
 **Done when** a spawned slot always starts with `taskSleepTicks = 0`, and bugs.md records it.
 
 ---
+
+### B3. Background drawing corrupts the surface (bugs #230 and #231)
+
+- [x] Implemented and tested.
+
+**Problem.** Found after K2, reported by the user: run `fpdemo`, switch to the shell while
+it draws, switch back, and the top of its picture is corrupt -- stray pixels in the top four
+text rows and part of the sine curve missing. Present on the kernel before K2 too; it is
+`gfx.lib`, not the scheduler. Two independent bugs in how `gfx.lib` addresses a surface's REU
+slot when the surface is not displayed:
+- **#230:** `kPlot`'s colour write for a background surface (`gxPiMatrixReu`) handed
+  `gxReuFetch` the address `$2000 + cell`; `gxReuFetch` maps `A` to slot + (`A` - `$2000`),
+  so the read-modify-write landed on the **bitmap's** byte *cell* instead of the slot's
+  matrix at slot + `$2000`. Every background `kPlot` OR'd its colour nibble into one of the
+  bitmap's first 1,000 bytes, and the real matrix byte never got its colour. Introduced by
+  `979c0d9` (2026-11-15).
+- **#231:** five copies of the slot-address arithmetic (`gxPlot`'s REU pixel, `gxReuFetch`,
+  three multicolour paths) let the high byte's `sbc` run on the low byte's *add* carry; slots
+  are page-aligned, so for the first 256 bytes of the bitmap (text row 0, x 0-255) the result
+  was one page low. Writes there missed the slot and landed 256 bytes below it (the colour
+  RAM tail of the next lower slot); reads (`kGetPixel`, flood fill) saw the wrong byte.
+  Present since `GordonOS v1.0 beta`.
+
+**What it solves.** A task that draws while its screen is not displayed -- any `fpdemo`,
+`spirog`, `basic` program or `grpaint` session the user switches away from -- keeps exactly
+the picture it drew, and no longer damages the slot below its own.
+
+**How it was fixed.** #230: pass `$4000 + cell` (the fetch base plus the slot matrix's
+`$2000`); same size. #231: compute the page offset first with its own `sec`, then add the
+slot base so the carries flow low -> high -> bank; all five sites, +4 B each.
+
+**Space.** `gfx.lib` 6,482 -> 6,502 B, still 26 pages: `basic` 108 and `musedit` 103
+unchanged. No kernel change.
+
+**Result.**
+- **Verified in VICE**, same image before and after: `fpdemo` drawn fully on screen as the
+  reference, then with the display on the shell for 4 s and for 12 s, bitmap and matrix
+  dumped. Before: ~100 bytes of the first 1 KB differ (#230, the extra bits all `$10`) and 13
+  bytes of row 0 (#231). After both fixes: **0** differences in both runs; the reference
+  itself is byte-identical to the one before the fix.
+- **Not exercised:** the three multicolour paths carry the same #231 fix, but no test draws
+  in multicolour in the background.
+- Details and root causes: [bugs.md](../bugs.md) #230 and #231.
 
 ## Speed
 
