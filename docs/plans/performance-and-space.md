@@ -1934,8 +1934,8 @@ reboots byte for byte (`reufs.py ls` before and after).
 
 ### J2. Joystick input in its own `joy.lib`
 
-- [x] Implemented and tested (a held stick only under py65: VICE's monitor `JOYPORT SET`
-  does not reach the CIA in this setup, so a real press still needs a hand test).
+- [x] Implemented and tested, including a held stick in VICE (a keyset on port 2, tested by
+  hand: VICE 3.8's monitor `JOYPORT SET` does not reach the CIA, so no script can press it).
 
 **Result.**
 - `joy.lib` is lib 10, lazy, 99 B of code (1 pool page), call index 42. `JOY_READ` with X =
@@ -1954,7 +1954,9 @@ reboots byte for byte (`reufs.py ls` before and after).
   `jmp`, ref 1); the focused read runs every frame and an idle port reads 0; with the game
   on a background screen the read stops (a seeded result byte is left alone) and resumes
   when it comes back; quitting frees it (ref 0, the entry back to `jsr libLazy`). `grknoid`
-  the same, and its keyboard paddle and `q` still work.
+  the same, and its keyboard paddle and `q` still work. By hand, with a keyset on port 2:
+  RIGHT reads `$08` and runs the paddle 45 → 227, LEFT reads `$04` and runs it back to 32,
+  FIRE serves.
 - Docs: `docs/lib-joy.md`, the library tables and counts, the programmers' guide's joystick
   section (now a `kJoyCall` call), and the call inventories regenerated.
 
