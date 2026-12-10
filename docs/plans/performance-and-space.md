@@ -65,8 +65,8 @@ item says otherwise. The list follows the table's order, not a priority; R2/R3/R
 compete for the 43 B run, so read [the shared budget](#how-to-work-on-any-item)
 before starting a second one.
 
-- [ ] [R1](#r1-input-waits-yield-the-cpu) — input waits yield the CPU
-- [ ] [R2](#r2-brk-kills-the-faulting-task) — `BRK` kills the faulting task
+- [x] [R1](#r1-input-waits-yield-the-cpu) — input waits yield the CPU
+- [x] [R2](#r2-brk-kills-the-faulting-task) — `BRK` kills the faulting task
 - [ ] [R3](#r3-runstoprestore-breaks-the-focused-task) — RUN/STOP+RESTORE breaks the focused task
 - [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU
 - [ ] [J1](#j1-focus-gated-joystick-read-in-mouselib) — focus-gated joystick read in `mouse.lib`
@@ -1716,7 +1716,19 @@ explicitly how it keeps them at 108 and 103 pages.
 
 ### R1. Input waits yield the CPU
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Result.** `scanOrYield` (15 B, `src/kernel/readstr-resume.inc`) returns the next key,
+or `$FF` after one `SYS_YIELD`; `rsLoop` and `waitKey` call it in place of their scan (same
+3-byte `jsr`, so the `$E11A` band does not move).
+- **Measured in VICE** (fresh boots, same steps): `run fpdemo`, display straight back to the
+  idle shell, 4 s. Before: the shell ran in 47% of samples, `fpdemo` 53%, and `fpdemo` had
+  drawn 228 framebuffer bytes. After: shell **7%**, `fpdemo` **90%**, **358 bytes** (+57%;
+  `fpdemo` yields after every pixel, which caps it — a task that does not yield gets closer
+  to 2×).
+- **Verified:** py65 — with no key `scanOrYield` calls `syscall` with `A = SYS_YIELD`; with a
+  key it returns it without yielding. VICE — typing and editing at the prompt unchanged;
+  `grview` on a missing file waits in `kWaitKey` and exits on SPACE; `gfxdemo` quits on `q`.
 
 **Problem.** `readString` ([keyboard.inc:482](../../src/kernel/keyboard.inc#L482)) waits for
 a key by looping `jsr kScanKeyboard / cmp #$ff / beq rsLoop` (lines 496-503), and
@@ -1771,7 +1783,21 @@ half the time). Typing, editing keys and the cursor blink at the prompt must be 
 
 ### R2. `BRK` kills the faulting task
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Result.** `irqHandler` tests the pushed B flag (`tsx / lda $0104,x / and #$10`,
+~10 cycles per interrupt); `irqBrk` records `crashPcLo/Hi` (the `BRK`'s address) and
+`crashSlot` (`$400F-$4011`, published in `kernel-data.inc`, `$FF` = none, reset at boot), then
+`ldx curTask / jmp sysKill` — `sysKill` handles a self-kill (`jmp reschedule`) and frees the
+surface, threads, pages and semaphores, so no kill request through the shell was needed.
+The shell's `shCrashReport` prints `task N crashed at $XXXX` after each command (never into a
+half-typed line); the shell stays 17 pages (12 B spare). Kernel free space 729 → **672 B**.
+- **Verified:** py65 — a `BRK` frame in slots 1 and 2 records the right slot and address and
+  reaches `sysKill` with `X = curTask`; a timer interrupt still reaches `switchTask` and leaves
+  `crashSlot` alone. VICE — `spirog` and `sidplay` running, `spirog`'s code overwritten with
+  `$00` through the monitor: `spirog` killed at once (slot 2 dead, `crashPc $6BC2`, inside its
+  code), the tune kept exact time (+60 jiffies a second), `ver` was followed by
+  `task 2 crashed at $6bc2`, and `ps` no longer listed it.
 
 **Problem.** Already described in [future-improvements.md](../future-improvements.md) §6.
 `irqHandler` ([irq.inc:15](../../src/kernel/irq.inc#L15)) never tests the B flag, so a task
