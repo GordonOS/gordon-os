@@ -210,18 +210,10 @@ charAt:
     sta $df05
     lda #0
     sta $df06                   // bank 0
-    lda #<$4006
-    sta $df02
-    lda #>$4006
-    sta $df03                   // C64 dest = kArg+6
-    lda #1
-    sta $df07
-    lda #0
-    sta $df08
-    sta $df0a
-    lda #$91
-    sta $df01                   // REU -> C64
-    jsr reuWait
+    sta $df0a                   // increment mode
+    jsr reuGo                   // the cell's screen code -> kArg+6
+    .word $4006, 1
+    .byte $91
     lda kArg+6
     cli
     clc

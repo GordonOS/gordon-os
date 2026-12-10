@@ -16,17 +16,14 @@ getTaskName:
     sei
     lda taskThreadNameReuLo,x; sta $df04
     lda taskThreadNameReuHi,x; sta $df05
-    lda #<nameBuf; sta $df02
-    sta kPtr
-    lda #>nameBuf; sta $df03
-    sta kPtr+1
+    lda #<nameBuf; sta kPtr
+    lda #>nameBuf; sta kPtr+1
     lda #0
     sta $df06                   // bank 0
-    sta $df08                   // length hi = 0
-    sta $df0a                   // address control = 0
-    lda #16; sta $df07          // length lo = 16
-    lda #$91; sta $df01         // REU->C64, immediate
-    jsr reuWait
+    sta $df0a                   // increment mode
+    jsr reuGo                   // the thread's name -> nameBuf, 16 bytes (X kept)
+    .word nameBuf, 16
+    .byte $91
     plp
     rts
 gtnDirect:

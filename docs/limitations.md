@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **1520 bytes across 33 pockets** |
+| Free space in the kernel's address space | **1604 bytes across 34 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **9 bytes**. The two larger runs (31 B at `$02A1`, 18 B at `$020D`) are below `$0801` and can never be used at all (VICE autostart takes the PRG's first block as the file start), and the 15-byte run after `kernelCoreEnd` is the core's own growth headroom, reserved for core changes |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
@@ -461,7 +461,7 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (1520B / 33 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Kernel address space tight (1604B / 34 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
 | Pool is 27.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

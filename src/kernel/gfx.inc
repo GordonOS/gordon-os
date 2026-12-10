@@ -293,15 +293,10 @@ csrSyncTail:
     lda taskGfxReuBank,x
     adc #0
     sta $df06
-    lda #<cursorOn
-    sta $df02
-    lda #>cursorOn
-    sta $df03
-    lda #1; sta $df07
-    lda #0; sta $df08
-    sta $df0a
-    lda #$90; sta $df01         // C64->REU, immediate
-    jsr reuWait
+    lda #0; sta $df0a           // increment mode
+    jsr reuGo                   // cursorOn -> the slot's matrix tail, 1 byte
+    .word cursorOn, 1
+    .byte $90
 csrNoSurface:
     plp
     rts
@@ -344,9 +339,8 @@ readRow:
     lda #0
     sta $df08
     sta $df0a
-    lda #$91                    // REU -> C64, immediate
+    lda #$91                    // REU -> C64, immediate: done when this store retires
     sta $df01
-    jsr reuWait
     cli
     clc
     rts

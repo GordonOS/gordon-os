@@ -360,17 +360,13 @@ initTCB_ptr:
 
     // DMA the 8-byte frame: frameBuf -> REU_STACK_BASE + x*256 + $F8
     ldx initTaskX               // restore task index
-    lda #<frameBuf; sta $df02   // C64 addr lo
-    lda #>frameBuf; sta $df03   // C64 addr hi
     lda #$F8; sta $df04         // REU addr lo = $F8 (REU_STACK_BASE is $0000)
     txa; sta $df05              // REU addr hi = task
     lda #0; sta $df06           // bank 0
-    lda #8; sta $df07           // length lo = 8
-    lda #0; sta $df08           // length hi = 0
-    lda #0; sta $df0a           // increment mode
-    lda #$90; sta $df01         // C64->REU, immediate
-ipWaitDma:
-    lda $df00; and #$40; beq ipWaitDma
+    sta $df0a                   // increment mode
+    jsr reuGo                   // frameBuf -> the stack image, 8 bytes (X kept)
+    .word frameBuf, 8
+    .byte $90
 
     ldx initTaskX               // restore task index for final writes
     jsr zeroSwitchShadow        // a new or cold-restarted task starts with a clean

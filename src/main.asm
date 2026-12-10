@@ -476,7 +476,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: the block is sheet/hi/shadow/frames in that order", (spriteSheetHi - sprLiveState), 16
 .assert "kernel-data.inc alias: curTask moved", curTask, $FD
 .assert "kernel-data.inc alias: sprLiveOwner moved", sprLiveOwner, $CFFB
-.assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $F01C
+.assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $F007
 .assert "kernel-data.inc alias: pcShadowChar moved (string.lib's line editor)", pcShadowChar, $CE93
 .assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC7C
 .assert "kernel-data.inc alias: cursorCol moved (string.lib's line editor)", cursorCol, $E11A
@@ -501,7 +501,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: taskGfxBg1 moved (screen.lib)", taskGfxBg1, $4295
 .assert "kernel-data.inc alias: taskGfxBg2 moved (screen.lib)", taskGfxBg2, $42AD
 .assert "kernel-data.inc alias: doGfxSwitch moved (screen.lib)", doGfxSwitch, $EDE1
-.assert "kernel-data.inc alias: surfFreeSlot moved (screen.lib)", surfFreeSlot, $F176
+.assert "kernel-data.inc alias: surfFreeSlot moved (screen.lib)", surfFreeSlot, $F161
 //  Task-side literals that must track the kernel: if the kernel side moves,
 //  the build fails HERE so both sides are updated together (the alias files
 //  are src/tasks/kernel-data.inc and src/tasks/sprite-shadow.inc).

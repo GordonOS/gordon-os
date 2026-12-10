@@ -56,17 +56,11 @@ zeroSwitchShadow:
     sta $df05
     lda #0
     sta $df06                   // bank 0
-    sta $df08                   // length hi
-    lda #<zsZero
-    sta $df02
-    lda #>zsZero
-    sta $df03
-    lda #KARG_BLOCK_LEN
-    sta $df07
     lda #$80
     sta $df0a                   // fix the C64 address: the same zero byte each time
-    lda #$90
-    sta $df01                   // C64 -> REU, immediate
+    jsr reuGo                   // zsZero -> the slot's switch block (X kept)
+    .word zsZero, KARG_BLOCK_LEN
+    .byte $90
     lda #0
     sta $df0a                   // leave increment mode, as the other transfers expect
     sta taskKeyWait,x           // a new or restarted task is not waiting for a key

@@ -9,6 +9,8 @@
 //  Writes/reads $A5 at $FFF0 in each bank.
 //  Stores count in reuTotalBanks (0-255).
 //  Clobbers: A, X
+//  Every transfer is immediate, so it has finished when its trigger store
+//  retires; nothing polls $DF00 (see NO STATUS POLL in scheduler.inc).
 //  Non-destructive: each bank's $FFF0 byte is saved and restored, so the
 //  probe never scribbles $A5 over FS data -- the data region reaches $FFF0 of
 //  bank 5+, which is exactly where the probe looks.
@@ -25,19 +27,13 @@ rdsProbe:
     lda #0; sta $df08; sta $df0a
     // Save the original byte at $FFF0
     lda #$91; sta $df01         // REU -> C64
-rdsWait0:
-    lda $df00; and #$40; beq rdsWait0
     lda reuDirBuf
     sta reuDirBuf+1             // stash original byte
     // Write $A5
     lda #$A5; sta reuDirBuf
     lda #$90; sta $df01         // C64 -> REU
-rdsWait1:
-    lda $df00; and #$40; beq rdsWait1
     // Read back
     lda #$91; sta $df01
-rdsWait2:
-    lda $df00; and #$40; beq rdsWait2
     lda reuDirBuf
     cmp #$A5
     bne rdsDone                 // bank absent -- nothing to restore
@@ -45,8 +41,6 @@ rdsWait2:
     lda reuDirBuf+1
     sta reuDirBuf
     lda #$90; sta $df01
-rdsWait3:
-    lda $df00; and #$40; beq rdsWait3
     inx
     cpx #0                      // wrapped? max 256 banks
     bne rdsProbe

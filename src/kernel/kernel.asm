@@ -279,6 +279,7 @@ rcnMatch:
 .import source "malloc.inc"
 .import source "poolevict.inc"
 .import source "lib.inc"
+.import source "reu-go.inc"          // reuGo: the non-hot transfers' shared setup
 
 // ==========================================
 //  dlEvMaybeSelf -- set dlEvictedSelf if the task just swapped is the caller

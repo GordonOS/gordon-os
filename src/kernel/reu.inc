@@ -95,18 +95,13 @@ reuFillC64:
     sta kArg+2                  // save fill byte
     // Step 1: copy fill byte to REU bounce buffer
     lda kArg+2; sta kArg+3      // fill byte -> kArg+3 (C64 temp)
-    lda #<kArg+3; sta $df02
-    lda #>kArg+3; sta $df03
     lda #<REU_BOUNCE; sta $df04
     lda #>REU_BOUNCE; sta $df05
     lda #0; sta $df06            // bank 0
-    lda #1; sta $df07
-    lda #0; sta $df08            // length = 1
-    lda #REU_CTRL_INC
-    sta $df0a
-    lda #REU_EXEC | REU_CMD_C64_TO_REU
-    sta $df01
-    jsr reuWait
+    sta $df0a                    // REU_CTRL_INC
+    jsr reuGo                    // the fill byte -> the REU bounce buffer
+    .word kArg+3, 1
+    .byte REU_EXEC | REU_CMD_C64_TO_REU
     // Step 2: DMA REU -> C64 with fixed REU address
     lda kPtr; sta $df02
     lda kPtr+1; sta $df03
@@ -176,10 +171,8 @@ reuDirPageDma:
     lda #0; sta $df0a
     plp                         // restore C flag
     bcs rdpWrite
-    lda #$91; sta $df01         // REU->C64
-    jmp rdpWait
+    lda #$91; sta $df01         // REU->C64, immediate: done when this store retires
+    rts
 rdpWrite:
-    lda #$90; sta $df01         // C64->REU
-rdpWait:
-    lda $df00; and #$40; beq rdpWait
+    lda #$90; sta $df01         // C64->REU, immediate: done when this store retires
     rts

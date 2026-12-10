@@ -35,6 +35,7 @@
         "src/kernel/malloc.inc",
         "src/kernel/char-shadow.inc",
         "src/kernel/lib.inc",
+        "src/kernel/reu-go.inc",
         "src/kernel/lib-hold.inc",
         "src/kernel/warm-boot-reset.inc",
         "src/kernel/libstubs.inc",
