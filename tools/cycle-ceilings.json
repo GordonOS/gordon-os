@@ -1,0 +1,27 @@
+{
+    "_comment": "Cycle ceilings for tools/measure-cycles.py --max, which CI runs. A total is CPU cycles plus DMA stall for one path, entry to return. Only the total is compared; a path that trades CPU for DMA is not slower. Raising a number here is a deliberate commit: it says this path got slower on purpose, and the reason belongs in the commit message. A key ending in '*' is a label prefix and applies to every row whose label starts with it. A key that matches no row still fails the run when every group is measured, so a renamed case cannot lose its guard in silence.",
+    "_measured": "2026-12 (after K6, on the build in that commit)",
+
+    "one task alive, switches to itself (next: task 1)": 174,
+    "  same, 64-byte ZP window (next: task 1)": 174,
+    "  priority 2, slice left (svSameTask) (next: task 1)": 38,
+    "two tasks, focused -> background (next: task 2)": 1100,
+    "  same, 64-byte ZP window (next: task 2)": 1388,
+
+    "irqHandler up to jsr switchTask, totalTasks=2": 212,
+    "irqHandler up to jsr switchTask, totalTasks=5": 272,
+    "irqHandler up to jsr switchTask, totalTasks=11": 392,
+    "kbPoll": 97,
+    "  of which scanKeyboardHw": 321,
+    "findNextAlive, 1 alive of 2 slots": 109,
+    "findNextAlive, 3 alive of 4 slots": 69,
+    "findNextAlive, 10 alive of 11 slots": 69,
+    "findNextAlive, 1 alive of 11 slots": 433,
+
+    "printChar (screen code $01)": 715,
+    "  blitChar": 236,
+    "    fontGlyph (to its scratch buffer)": 214,
+    "    blitGlyphFb (custom glyph: address + 8-byte CPU copy)": 217,
+
+    "reuWait on a finished transfer": 21
+}

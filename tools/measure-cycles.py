@@ -29,7 +29,10 @@ Needs py65 (`pip install py65`, already in the repo's .venv). Run it from anywhe
     .venv/bin/python tools/measure-cycles.py                 (Linux/macOS)
 
 Options: --prg, --sym, --image to point at other files; --only switch|irq|text|reu to
-run one group. Not a build gate: compare its output before and after a change.
+run one group; --max FILE to check every measured path against a ceiling file (CI
+runs this, see tools/cycle-ceilings.json). `--max` exits 1 on a path over its
+ceiling, and also when a ceiling names no row -- renaming a case must not silently
+drop its guard. Otherwise compare its output before and after a change.
 """
 
 import argparse
@@ -326,6 +329,47 @@ def measure_reu(new):
     row("reuWait on a finished transfer", m.run(m.S("reuWait")), m)
 
 
+# --- ceilings -----------------------------------------------------------------------
+def check_ceilings(path, partial):
+    """Compare every measured row against the ceiling file; return a failure count.
+
+    The file is JSON `{"<label>": <cycles>, ...}`. A key that ends in `*` is a label
+    prefix and applies to every row whose label starts with it, so one entry can
+    cover a group of cases. A key that matches no row is a failure unless the run is
+    partial (`--only`), because a renamed case would otherwise lose its guard in
+    silence.
+
+    Only the total is compared (CPU + DMA stall): a path that trades CPU cycles for a
+    DMA is not slower in the sense a user feels, and both halves are printed anyway.
+    """
+    import json
+    with open(path) as fh:
+        ceilings = json.load(fh)
+    measured = [(lbl, tot) for lbl, cpu, _stall, tot, _dmas in ROWS if cpu is not None]
+    failures = 0
+    checks = 0
+    for key in ceilings:
+        if key.startswith("_"):
+            continue                       # a "// comment" key
+        ceiling = ceilings[key]
+        hits = [(lbl, tot) for lbl, tot in measured
+                if lbl.startswith(key[:-1])] if key.endswith("*") else \
+               [(lbl, tot) for lbl, tot in measured if lbl == key]
+        if not hits:
+            if not partial:
+                print("ceiling: no row matches %r" % key)
+                failures += 1
+            continue
+        for lbl, tot in hits:
+            checks += 1
+            if tot > ceiling:
+                print("ceiling: %s is %d cycles, over the %d ceiling"
+                      % (lbl, tot, ceiling))
+                failures += 1
+    print("\nceilings: %d checked, %d over" % (checks, failures))
+    return failures
+
+
 # --- main ---------------------------------------------------------------------------
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -333,6 +377,8 @@ def main(argv=None):
     ap.add_argument("--sym", default=os.path.join(ROOT, "build", "main.sym"))
     ap.add_argument("--image", default=os.path.join(ROOT, "reu", "REU.bin"))
     ap.add_argument("--only", choices=("switch", "irq", "text", "reu"))
+    ap.add_argument("--max", dest="max_file",
+                    help="JSON file of per-path cycle ceilings (see tools/cycle-ceilings.json)")
     args = ap.parse_args(argv)
 
     for path in (args.prg, args.sym, args.image):
@@ -380,6 +426,9 @@ def main(argv=None):
               % (pc_total, bc_total, "match the font" if not bad else
                  "%d MISMATCH(ES): %s" % (len(bad), ", ".join(bad[:8]))))
         if bad:
+            return 1
+    if args.max_file:
+        if check_ceilings(args.max_file, args.only is not None):
             return 1
     return 0
 

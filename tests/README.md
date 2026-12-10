@@ -12,6 +12,11 @@ Two kinds of test, both run against what the build produced (`build/` and `tasks
 `tools/verify-map.ps1` and the gates in [docs/development.md](../docs/development.md)
 check the build itself; these tests check behaviour.
 
+**The py65 tests run in CI** (`.github/workflows/build.yml`, step "py65 kernel tests"),
+against the build that workflow just made, so a broken routine cannot reach a pull
+request as a green one. The VICE drivers do not: they need an emulator binary, its
+ROMs and a window.
+
 ## Before you run them
 
 1. `.venv` on `PATH` (it has py65), as for the build:

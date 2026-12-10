@@ -1,8 +1,12 @@
-# build-kernel.ps1 - rebuild the kernel through Ninja with assert-safe KickAssembler.
+# build-kernel.ps1 - rebuild the kernel with assert-safe KickAssembler.
 #
-# VS64 generates build/build.ninja and may restore the raw Java/KickAssembler
-# command. Patch the generated asm rule before running Ninja so failed .asserts
-# become a non-zero build result via tools/kick.ps1.
+# Two routes, both ending in the same binary, and both through tools/kick.ps1 so a
+# failed .assert becomes a non-zero build result:
+#   * inside VS Code, through Ninja on VS64's generated build/build.ninja. The
+#     generated asm rule calls Java directly, so it is patched to go through
+#     kick.ps1 before Ninja runs.
+#   * anywhere else (CI, a plain checkout), by invoking KickAssembler directly with
+#     the flags that rule uses. See the fallback below build/build.ninja's test.
 
 $ErrorActionPreference = "Stop"
 
@@ -30,7 +34,30 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $ninjaFile = Join-Path (Get-Location) "build/build.ninja"
 if (-not (Test-Path $ninjaFile)) {
-    throw "Missing build/build.ninja - run VS64 project generation once before building"
+    # No VS64 project generation on this host -- CI has no VS Code. Assemble it
+    # with the same flags the generated asm rule uses, still through kick.ps1 so a
+    # failed .assert fails the build, and clear build/ first for the reason the
+    # Ninja path cleans: a leftover binary must never pass for this build's.
+    # KickAssembler writes build/main.sym beside the output, which every later gate
+    # (verify-map, measure-cycles, check-zp-indirect) reads.
+    if ($KickAssJar -eq "" -or -not (Test-Path $KickAssJar)) {
+        throw "Missing build/build.ninja, and KickAss.jar not found at: $KickAssJar - run VS64 project generation once, or set KICKASS_JAR"
+    }
+    $outDir = Join-Path (Get-Location) "build"
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    foreach ($stale in "gordon-os.prg", "gordon-os.dbg", "gordon-os.info", "main.sym") {
+        Remove-Item (Join-Path $outDir $stale) -Force -ErrorAction SilentlyContinue
+    }
+    & "$PSScriptRoot/kick.ps1" -jar $KickAssJar -odir $outDir `
+        -asminfofile (Join-Path $outDir "gordon-os.info") `
+        -debugdump -asminfo "files|errors" -debug `
+        -libdir (Get-Location).Path -libdir $outDir `
+        -o (Join-Path $outDir "gordon-os.prg") (Join-Path (Get-Location) "src/main.asm")
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if (-not (Test-Path (Join-Path $outDir "main.sym"))) {
+        throw "KickAssembler wrote no build/main.sym - the flags in tools/build-kernel.ps1 no longer match the generated rule"
+    }
+    exit 0
 }
 
 if (-not (Get-Command $NinjaExe -ErrorAction SilentlyContinue) -and -not (Test-Path $NinjaExe)) {

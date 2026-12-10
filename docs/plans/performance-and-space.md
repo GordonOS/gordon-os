@@ -2819,6 +2819,42 @@ thresholds, `measure-cycles.py`.
 4. Give `measure-cycles.py` an optional `--max` file of per-path cycle ceilings so a speed
    regression fails CI.
 
+**Implemented.** `tools/build-kernel.ps1` grew a second route: with no
+`build/build.ninja` it assembles `src/main.asm` directly with the flags the generated
+`asm` rule uses (`-odir build`, `-asminfofile build/gordon-os.info`, `-debugdump`,
+`-asminfo "files|errors"`, `-debug`, `-libdir <root>`, `-libdir build`), through
+`tools/kick.ps1`, after clearing `build/`'s outputs. It produces the same
+`gordon-os.prg` and `main.sym` as the Ninja route, and it fails the build on a failed
+`.assert` both ways one can fail: KickAssembler exiting non-zero, and the exit-0 with
+`Made N asserts, M FAILED!` that only `kick.ps1` sees. The `-define DEBUG -define
+__kick__` in the note above are *not* passed: the generated rule does not use its
+`$defs`, and no source reads them, so the fallback passes exactly what the real build
+passes.
+
+`.github/workflows/build.yml` is the job: checkout, `setup-java` (Temurin 21),
+`setup-python` (3.12) and `cache`, each pinned to a commit; KickAssembler 5.25 from
+the author's own URL with the archive's SHA-256 pinned and the download cached (that
+archive's `KickAss.jar` is byte-identical to the one `.vscode/settings.json` names
+locally, so CI assembles the same bytes); `pip install py65`; then `verify-map.ps1`
+(the kernel build *and* the layout gate), `build-tasks.ps1` (with the gates it runs),
+`build-reu.ps1`, `check-reu-fs.ps1`, `measure-cycles.py --max` and
+`tests/run_py65.py`. `tools/toolpaths.ps1` no longer warns about a missing
+`.vscode/settings.json` when `KICKASS_JAR` is set, which is how CI builds without one.
+`gates.yml` keeps the source-only half and its header now points here for the rest.
+
+`tools/cycle-ceilings.json` holds the ceilings: every measured row's total from this
+build, exact rather than a percentage — py65 is deterministic, so a number that moves
+has a cause, and the plan's own wins are single-digit cycles. `--max` fails on a row
+over its ceiling and on a ceiling that matches no row (a renamed case cannot lose its
+guard in silence); under `--only` an unmatched key is skipped, since the other groups
+were not measured.
+
+Local proof: in a copy of the tree with no `build/` and no `.vscode/settings.json`, the
+fallback produced a byte-identical `gordon-os.prg`, a deliberately failed `.assert`
+failed the build (both ways a failed assert can present), and a ceiling set below a
+measured path's total failed `--max`; on the untouched tree every step passes, and
+`py65`'s differential and library tests still pass.
+
 **Done when** a pull request that breaks a pinned address, overflows the pool or slows a hot
 path fails CI.
 

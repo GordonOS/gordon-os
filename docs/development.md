@@ -23,13 +23,18 @@
 
 Two facts shape everything else:
 
-- **There are two build systems.** The kernel goes through Ninja, from a
-  `build/build.ninja` that VS64 generates out of `project-config.json`. The task and
-  library binaries and the REU images are built by PowerShell scripts that invoke
-  KickAssembler directly. Both routes call `tools/kick.ps1`, so a failed `.assert`
-  fails the build either way.
+- **There are two build systems, and the kernel has two routes through one of them.**
+  Inside VS Code the kernel goes through Ninja, from a `build/build.ninja` that VS64
+  generates out of `project-config.json`. Where there is no VS Code (CI, a plain
+  checkout) `tools/build-kernel.ps1` assembles `src/main.asm` itself, with the flags
+  that generated rule uses, and writes the same `build/gordon-os.prg` and
+  `build/main.sym`. The task and library binaries and the REU images are built by
+  PowerShell scripts that invoke KickAssembler directly. Every route calls
+  `tools/kick.ps1`, so a failed `.assert` fails the build whichever one ran.
 - **Nothing is bundled.** Every tool location is read at build time from
-  `.vscode/settings.json`, which is gitignored.
+  `.vscode/settings.json`, which is gitignored, or from the `KICKASS_JAR` /
+  `JAVA_EXE` / `NINJA_EXE` / `VICE_EXE` environment variables that stand in for it —
+  which is how CI builds without a settings file.
 
 ```mermaid
 flowchart LR
@@ -172,6 +177,13 @@ What it does, in order:
    nor the wrapped one, the script throws rather than build something unchecked.
 3. **`ninja -C build -t clean` then `ninja -C build`** — a full rebuild, there is no
    incremental kernel build. (The PRG is briefly absent while that runs.)
+
+Without `build/build.ninja` — CI, or any checkout that was never opened in VS Code —
+step 2 and 3 are replaced by a single KickAssembler invocation through
+`tools/kick.ps1`, with the flags and `-libdir`s of the generated rule, after clearing
+`build/`'s outputs. It writes the same `gordon-os.prg` and `main.sym`, and it fails the
+build on a failed `.assert` exactly as the Ninja route does. Tool paths then come from
+`KICKASS_JAR` / `JAVA_EXE` rather than from a settings file.
 
 Output, all in `build/`:
 
@@ -392,15 +404,27 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-ascii.py` | any non-ASCII byte in a code file (Rule 19 — the toolchain is CP1252-hostile, and a non-ASCII character inside a `.text` string emits a wrong screen code). Data files (`src/corpus/*.bas`, `charsets/*`, `src/banners/*`, `music/*`, `reference/**/*.md`) are exempt |
 | `check-links.py` | that every relative link in the tracked Markdown resolves. Fenced and inline code are skipped, so a syntax example is not read as a link; the two binaries-repo templates are excluded and are checked by `publish-binaries.ps1` in their published layout |
 
-**Run by CI, on every push and pull request** (`.github/workflows/gates.yml`): `check-fs-offsets`,
-`check-lib-ids`, `check-zp-indirect`, `check-zp-map.py`, `check-header-offsets`,
-`gen-task-asm -Check`, `verify-jumptable-docs`, `verify-inventory-docs`, `check-ascii.py`,
-`check-links.py`, `check-mus-commands.py`, `check-mus-timing.py`, `check-musedit-walk.py`,
-`check-musedit-index.py`, `check-lib-declares.py`, the three `gen-musedit-* -Check` steps, and `scan-history.py` as a read-out — the half of the build that
-needs no assembler and no emulator. The rest need built binaries under `tasks-out/` or `build/`,
-so they run locally after a build. A gate that reads the tree only belongs in the workflow as well
-as in the build: a change to `musedit`'s command tables, its duration model or one of its generated
-includes has to fail a pull request, not wait for someone to run the task build.
+**Run by CI, on every push and pull request.** Two workflows, split by what they need.
+`.github/workflows/gates.yml` is the source-only half — no assembler, no emulator:
+`check-fs-offsets`, `check-lib-ids`, `check-zp-indirect`, `check-zp-map.py`,
+`check-header-offsets`, `gen-task-asm -Check`, `verify-jumptable-docs`,
+`verify-inventory-docs`, `check-ascii.py`, `check-links.py`, `check-mus-commands.py`,
+`check-mus-timing.py`, `check-musedit-walk.py`, `check-musedit-index.py`,
+`check-lib-declares.py`, the three `gen-musedit-* -Check` steps, and `scan-history.py`
+as a read-out. `.github/workflows/build.yml` assembles the tree, then checks what came
+out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1` (with every gate
+above that it runs), `build-reu.ps1` on the fresh binaries, `check-reu-fs.ps1`,
+`measure-cycles.py --max tools/cycle-ceilings.json` and `tests/run_py65.py`. A gate
+that reads the tree only belongs in the workflow as well as in the build: a change to
+`musedit`'s command tables, its duration model or one of its generated includes has to
+fail a pull request, not wait for someone to run the task build.
+
+The cycle ceilings are what makes "faster" checkable in the other direction: a path
+that got *slower* fails, and raising a number in
+[cycle-ceilings.json](../tools/cycle-ceilings.json) is a deliberate commit with its
+reason in the message. The figures are total cycles (CPU plus DMA stall) for one path,
+entry to return, and they are deterministic — py65 executes the code, so a machine
+cannot move them.
 
 > **A check that cannot be shown to fail is not a check.** `tools/probes/` holds the
 > negative fixtures: `check-header-offsets.ps1 -Path tools/probes` must exit 1 and name
@@ -592,7 +616,7 @@ numbers to compare before and after a change.
 |---|---|
 | `audit-clobbers.py` | checks the kernel's X, Y and A preservation claims against the emitted code, with a path-sensitive walk of the control-flow graph; `--all` lists the claims that hold, `--callers` flags a carried register read after a call, `--probe NAME` prints one routine's verdicts, `--selftest` re-checks the analysis itself |
 | `vsf-pool-audit.py` | reads a VICE `.vsf`, prints the pool's owners and cross-checks them against the pool **bitmap**; `--diff A.vsf B.vsf` compares two snapshots, `--list` prints the module directory |
-| `measure-cycles.py` | runs the built kernel under **py65** and counts the cycles of its hot paths: `switchTask` (a task switching to itself, two tasks, with and without a ZP window), the IRQ prologue, `kbPoll`, `findNextAlive`, `printChar`/`blitChar`/`fontGlyph`, `reuWait`. An emulated REU really performs each transfer against a copy of `reu/REU.bin` and charges one stall cycle per byte; kernel state is set by hand per path, not booted. It also checks the text path: `blitChar` and `fontGlyph` are run for all 256 screen codes against the font bytes in the image, and a mismatch exits 1. `--only switch\|irq\|text\|reu` runs one group. Run it with the `.venv` python |
+| `measure-cycles.py` | runs the built kernel under **py65** and counts the cycles of its hot paths: `switchTask` (a task switching to itself, two tasks, with and without a ZP window), the IRQ prologue, `kbPoll`, `findNextAlive`, `printChar`/`blitChar`/`fontGlyph`, `reuWait`. An emulated REU really performs each transfer against a copy of `reu/REU.bin` and charges one stall cycle per byte; kernel state is set by hand per path, not booted. It also checks the text path: `blitChar` and `fontGlyph` are run for all 256 screen codes against the font bytes in the image, and a mismatch exits 1. `--only switch\|irq\|text\|reu` runs one group, and `--max <file>` checks every measured path against a ceiling — that is the CI form (`.github/workflows/build.yml`) and the file is [cycle-ceilings.json](../tools/cycle-ceilings.json): a path over its ceiling, or a ceiling that matches no row, exits 1, and raising a number is a deliberate commit. Run it with the `.venv` python |
 
 **A clobber list is a contract, and the assembler cannot check one** — it sees no
 registers. `audit-clobbers.py` extracts the claims from the headers in `src/kernel/` (X,

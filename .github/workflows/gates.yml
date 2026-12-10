@@ -14,11 +14,9 @@ name: gates
 # silent divergence.
 #
 # What is NOT here, deliberately:
-#   * the kernel and task builds -- they need the VS64-generated
-#     build/build.ninja and a KickAssembler jar, neither of which lives in this
-#     repository (see docs/development.md);
-#   * `verify-map.ps1`, `check-reu-*.ps1` and `check-pool-budget.ps1` -- they
-#     all need built binaries under tasks-out/ or build/.
+#   * the kernel and task builds, `verify-map.ps1`, `check-reu-*.ps1`,
+#     `check-pool-budget.ps1` and `measure-cycles.py` -- they need an assembler and
+#     built binaries. They run in `build.yml`, which assembles the tree first.
 # Run those locally after a build.
 
 on:
