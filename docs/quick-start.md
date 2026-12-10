@@ -787,8 +787,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   reversal, so placing the paddle stays precise while chasing with it is fast:
   **`j`** and
   **`k`** to move, **SPACE** to serve, **`p`** to pause, **`q`** to leave. The
-  port-2 joystick is read through `joy.lib`, but a real stick press **has not been
-  played-tested** — the dev setup has no stick. The bounce angle comes from where the ball met the paddle
+  port-2 joystick, read through `joy.lib`, drives the same controls. The bounce angle comes from where the ball met the paddle
   (floored so it can never climb straight up) plus english from the paddle's own
   movement, so a paddle held against a wall adds nothing. Five lives, a per-level
   launch ramp (level 5 launches at twice level 1), a colour pulse on the ball, and

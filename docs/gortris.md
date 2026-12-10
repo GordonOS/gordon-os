@@ -91,9 +91,8 @@ times a second.
 
 The keyboard is read first; the stick only when the keyboard was empty. The port is read
 through [`joy.lib`](lib-joy.md), which answers only while gortris owns the display, so a stick
-held for another task does not move these pieces. **A real stick press has not been
-played-tested**: the read runs every frame and reads an idle port as no input (checked in
-VICE), but VICE's monitor cannot press the stick, and the development machine has none.
+held for another task does not move these pieces. The library's read was tested by hand in
+VICE with a keyset on port 2 (in `grknoid`, which reads it the same way).
 
 ### Pause, and losing the screen
 
@@ -263,7 +262,6 @@ so no drone is left behind, but the music child is parked rather than reaped gra
 - **Levels can pass 9 in play** (the delay floors at 4, and the two-digit printer handles
   0-99); the select screen still caps the choice at 9.
 - **`tetris.mus` must stay loop-free** — the repetition is the player's.
-- **A joystick press is untested** — the read itself is checked (see [Joystick](#joystick-control-port-2)).
 - **Pace is frame-based**, so the game runs ~19 % faster on an NTSC machine; at 400 % speed a
   fall delay of 70 frames saturates rather than scaling further.
 - **No message if the surface cannot be allocated** — it idles, and `ps` is where you find it.

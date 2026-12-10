@@ -80,10 +80,12 @@ read a released line as 1); the library inverts them once, so a caller tests
   reads an idle port as 0, a game moved to the background stops reading, and
   quitting the game frees the library (ref 0, `kJoyCall` back to
   `jsr libLazy`). The keyboard still drives both games.
-- **Not tested: a held stick.** VICE's binary-monitor `JOYPORT SET` does not
-  reach the CIA in the development setup, and there is no real stick. To
-  check by hand in VICE, map a keyset to control port 2 (Settings → Input →
-  Joystick) and play `gortris`.
+- **A held stick, by hand in VICE** (a keyset mapped to control port 2): in
+  `grknoid`, RIGHT returns `$08` and the paddle runs across, LEFT returns `$04`
+  and it runs back, and FIRE serves the ball.
+- ⚠️ VICE 3.8's binary-monitor `JOYPORT SET` is accepted but does **not** reach
+  the CIA, so a script cannot press the stick: `$DC00` read with DDRA = 0 stays
+  `$FF` whatever value is set. Test the stick with a keyset or a real device.
 
 ## Related
 

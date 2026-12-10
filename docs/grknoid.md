@@ -71,9 +71,8 @@ so `keyrpt` must not be retuned while a game is on.
 
 Left, right and fire, read as three separate bits so left and right are distinguishable
 within one frame. The port is read through [`joy.lib`](lib-joy.md), which answers only while
-grknoid owns the display. As with `gortris`, **a real stick press has not been
-played-tested** — the read runs every frame and an idle port reads as no input, but the
-development machine has no stick.
+grknoid owns the display. Tested by hand in VICE with a keyset on port 2: left and right
+drive the paddle and fire serves.
 
 ### The play screen
 
@@ -288,7 +287,6 @@ switched off per screen, and the kernel swaps the whole per-task sprite state wi
   `sid.lib` + the three tune windows). `tools/check-pool-budget.ps1` reports **47** for it, the
   windows included: 19 code + 1 `sprite.lib` + 8 `fswrite.lib` + 15 `sid.lib` + a 3-page
   `kMalloc`.
-- **A joystick press is untested** — the read through `joy.lib` is checked, a held stick is not.
 - **Five levels, then back to level 1** — there is no win screen.
 - **A tie does not displace a hi score**, and **every hi-score save appends**: the filesystem's
   delete is a tombstone, so each save costs a directory slot and 30 fresh bytes, and only
