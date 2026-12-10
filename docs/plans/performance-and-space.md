@@ -1678,6 +1678,21 @@ included.
   Items 3-5 only shrink these delays. The one variant that works is a callback in the
   vertical blank, where lateness does not show: [V1](#v1-a-vertical-blank-callback-for-the-display-owner).
 
+  **Re-checked after items 6, 1, 2, R1-R3 and J2** (the verdict stands, and is stronger):
+  - a two-task switch is now 1,089 cycles, so a tick that switches still costs ~20 lines;
+  - `printChar` holds `sei` from its first instruction to its last, **including
+    `wrapClamp`'s scroll**: two REU transfers of up to ~6 KB each plus the colour-matrix move,
+    an estimated 15-20k cycles (not yet measured), which is most of a 312-line frame. Any
+    task that prints and scrolls would make a split miss a whole frame, not wobble by a few
+    lines;
+  - REU transfers from tasks (`granim`, file reads) still halt the CPU.
+
+  Making splits work would mean letting the raster interrupt nest inside the tick handler
+  (the tick DMAs the stack page, so nesting is only safe in chosen windows), shortening every
+  `sei` section in the print and scroll paths, and splitting long REU transfers. That is a
+  rework of the scheduler and the screen code, not an item. Only **whole-screen** effects
+  timed from the vertical blank are realistic; see V1's smooth-scrolling notes.
+
 ---
 
 ## Further improvements (lower priority, optional)
@@ -2417,3 +2432,85 @@ nothing, and `basic`/`musedit` are unchanged.
 
 **Done when** a registered task gets tear-free per-frame register updates, and no slot
 reuse, kill, eviction or display switch can run a stale callback.
+
+**Findings from a re-check against the current tree (not implemented yet; do not start
+until the questions below are answered).**
+
+*Corrections to the design above:*
+1. **A `BRK` inside the callback kills the wrong task.** The callback runs inside
+   `irqHandler`, so R2's B-flag test sends it to `irqBrk`, which kills `curTask` -- whichever
+   task was interrupted, not the display owner whose callback crashed. Either set a flag
+   around the `jsr` and have `irqBrk` kill `vblOwner` (and clear the registration) when it is
+   set, or document that a crashing callback takes down the running task.
+2. **RUN/STOP+RESTORE can corrupt the kernel.** R3's `nmiHandler` clears I in the saved
+   status when the interrupted PC is in the task pool. A callback's code IS in the pool but
+   runs in interrupt context, so a callback stuck in a loop would get I cleared, and the next
+   timer tick would enter the scheduler nested inside `irqHandler`. `nmiHandler` must not
+   clear I while a callback runs (the same flag as point 1 serves). That alone leaves a
+   looping callback hanging the machine, and the deadline test cannot help because it runs
+   before the `jsr`. So `nmiHandler` should also drop the registration (`vblOwner = $FF`)
+   when it sees the flag, and get the loop abandoned -- for example by replacing the saved
+   PC with the dispatch's return point, so the RTI leaves the callback.
+3. **The slot-reuse clear needs no new helper.** Step 3's `slotReset` predates item 2:
+   `clearKArgShadow` ([slot-shadow.inc](../../src/kernel/slot-shadow.inc), `$0EE0`) already
+   runs for every recycled slot from `scSetAlive` with X = the slot, so `vblForget` belongs
+   inside it. The swap-out site is still `lda #TA_SWAPPED / sta taskState,x`
+   ([dynload.inc:1332](../../src/kernel/dynload.inc#L1332)).
+4. **Paths and numbers.** The task-facing data file is
+   [`src/tasks/kernel-data.inc`](../../src/tasks/kernel-data.inc). The callback's deadline must
+   lie after the sprite commit's own (`SPR_COMMIT_DEADLINE` = line 30,
+   [sprite.inc](../../src/kernel/sprite.inc)) and before line 51.
+5. **Space is not the blocker.** ~55 B of code fits the 68 B core part 1 run at `$0E9C`, and
+   the 3 data bytes fit the 13 B gap at `$4013`. That run is also R4's most likely home, so
+   decide between them (or put one of them in the 160 B `$1BC3` run behind a `jmp`).
+6. **No task uses it today.** No task writes `$D011`/`$D016` fine scroll; the only colour
+   register write is `basic` setting the border once; the tasks that pace to the frame
+   (`edit`, `godzi`, `ipctest`, `mtest`) poll `frameCount` and work. V1 pays off only with a
+   new consumer -- smooth scrolling is the one worth building it for.
+
+*Smooth scrolling, the consumer V1 would be built for:*
+- The VIC shifts the whole picture by 0-7 pixels (`$D016` bits 0-2 horizontally, `$D011`
+  bits 0-2 vertically). That **fine** part is V1's job: one write per frame in the vertical
+  blank, never torn. Every 8 pixels a **coarse step** moves the bitmap (8,000 B) and the
+  colour matrix (1,000 B) by one cell and resets the fine offset. The coarse step is the hard
+  part.
+- **No double buffer in the current layout.** The VIC shows bank 0 (bitmap `$2000`, matrix
+  `$0400`); the only other bitmap position in that bank is `$0000`, which is zero page and the
+  stack. Drawing into a second buffer and flipping would mean moving the display to another
+  VIC bank -- which is the task pool -- and the kernel's sprite slots would vanish. So the
+  step has to be done in place.
+- **An in-place step through the REU** is two transfers of 8,000 B (out and back), ~16k
+  cycles or ~250 of the frame's 312 lines, plus the matrix. Racing the beam from the bottom
+  border just about fits, but the kernel's only raster interrupt is at line 0, and any task's
+  `sei` window or REU transfer delays the start. Doing the step inside the callback would
+  keep interrupts off for most of a frame and stall the tick (and the music).
+- **Options, cheapest first:**
+  1. *Accept an occasional torn frame.* V1 does the fine scroll; the task does the coarse
+     step itself every 8 frames, in its own context, timed from `frameCount`. Most steps land
+     cleanly; a delayed one tears for one frame. Needs only V1 -- the obvious first demo,
+     and it measures how often a step lands late.
+  2. *A REU "camera".* Keep a picture (or text) larger than the screen in the REU and DMA the
+     visible window in at the new offset on each coarse step. Same cost as option 1, but the
+     task scrolls over a world bigger than the screen -- what a scrolling game wants.
+  3. *Part of the screen only* (a ticker, a game field). Needs a split at a visible line,
+     which the timing analysis in [Considered and not worth doing](#considered-and-not-worth-doing)
+     rules out. Whole-screen only.
+- **Kernel work any option needs, besides V1 and the corrections above:** a rule for the
+  38-column / 24-row bits (`$D016` bit 3, `$D011` bit 3) that hide the ragged edge while
+  scrolling -- the kernel owns these surface bits today; and resetting bits 0-3 of both
+  registers on a display switch (step 4), so another screen never inherits the offset.
+
+*Questions to answer before implementing:*
+1. Horizontal, vertical, or both?
+2. The first demo: a whole-screen text scroller (e.g. horizontal, in 38-column mode), or
+   a bitmap picture?
+3. Is an occasional torn frame acceptable for the first version (option 1), or must it
+   never tear?
+4. Should the REU camera (option 2) be a kernel/library service, or code in the demo task?
+5. Registration: direct writes to the three published bytes, or a call (an inert syscall
+   slot, 8 or 9, or a library entry)?
+6. A crashing or hung callback: kill the display owner (needs the flag in points 1-2), or
+   document it and keep the dispatch smaller?
+7. Core part 1 run: V1 or R4 -- which one gets it, and where does the other go?
+8. Before starting: add `--only scroll` to `measure-cycles.py`, so the scroll's interrupts-off
+   window is measured rather than estimated.
