@@ -1842,8 +1842,7 @@ running `musedit` on another screen is unaffected.
 
 ### R3. RUN/STOP+RESTORE breaks the focused task
 
-- [x] Implemented and tested (the keypress itself only under py65: the VICE monitor cannot
-  hold RUN/STOP in the matrix or press RESTORE).
+- [x] Implemented and tested, including the real keypress in VICE (tested by hand).
 
 **Result.** Built differently from the sketch below, so it needs no shell:
 - `nmiHandler` (63 B, in the `$FF7E` band beside the vectors) reads RUN/STOP off the matrix
@@ -1867,7 +1866,8 @@ running `musedit` on another screen is unaffected.
   shell and the tune kept time. B — `spirog` overwritten with `SEI` + a tight loop froze the
   whole machine (the tune moved 0 jiffies); with `breakReq` set and I cleared in the CPU
   status (what the handler's RTI produces), it was killed and the tune resumed at full speed.
-- Worth one manual try in VICE: **Esc** (RUN/STOP) + **Page Up** (RESTORE) on a running demo.
+- **Verified by hand in VICE:** RUN/STOP+RESTORE (**Esc** + **Page Up**) on a running task
+  works as described — the keypress path the monitor could not drive.
 
 **Problem.** The NMI vector points at `nmiNull` (an `RTI`, set in
 [init.inc:30-33](../../src/kernel/init.inc#L30)), so RESTORE does nothing. The NMI is the only
