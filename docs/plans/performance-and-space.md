@@ -72,7 +72,7 @@ reasons are under [Recommended order](#recommended-order-for-the-open-items)).
 Open, in order:
 
 1. [ ] [C1](#c1-ci-builds-the-kernel-and-tasks) — CI builds the kernel and tasks
-2. [ ] [K2](#k2-key-waits-block-instead-of-polling) — key waits block instead of polling
+2. [x] [K2](#k2-key-waits-block-instead-of-polling) — key waits block instead of polling
 3. [ ] [K1](#k1-move-the-line-editor-into-stringlib) — the line editor moves into `string.lib`
 4. [ ] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
 5. [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
@@ -1703,7 +1703,7 @@ explicitly how it keeps them at 108 and 103 pages.
 | V1 | vertical-blank callback for the display owner | display | small–medium | — (shares a helper with B2) |
 | V2 | raster splits at visible lines through a CIA #2 NMI | display | medium | — (independent of V1; shares its ownership rules) |
 | K1 | the line editor moves into `string.lib` (+686 B kernel) | space | medium | K2 (recommended first) |
-| K2 | key waits block instead of polling (90% -> ~98%) | speed | small | R1 (done) |
+| K2 | key waits block instead of polling (done: +18% `fpdemo` throughput) | speed | small | R1 (done) |
 | K3 | one shared helper for REU transfer setup (~150-200 B) | space | small–medium | K1 (some sites move) |
 | K4 | consolidate the kernel layout | space / layout | small (no ABI change) to large (repack) | K1, K3; R6 before a repack |
 
@@ -1719,7 +1719,7 @@ Decided 2026-12-10 after a review of the tree with J2 in. The checklist in
    line editor that calls it. Doing K2 first keeps K2's change in the kernel, where the
    scheduler states live.
 3. **K1 before everything that needs kernel space.** It returns 686 B -- more than the
-   whole kernel has free today (568 B) -- and V1, V2, R5 and R4 all want space.
+   whole kernel has free today (492 B after K2) -- and V1, V2, R5 and R4 all want space.
 4. **K3 after K1**, because two of its sites (`zeroSwitchShadow`, the editor's own DMA)
    move or change in K1.
 5. **R6 before K4.** If K4 becomes a full repack that changes published addresses, the
@@ -1744,11 +1744,11 @@ Decided 2026-12-10 after a review of the tree with J2 in. The checklist in
 resident kernel code: **640 B at `$E7DA-$EA59`** in `keyboard.inc`, plus its resume helpers
 `rsEnter`/`rsLostKeep`, **46 B at `$CC8B-$CCB8`** in `readstr-resume.inc`. Only two programs
 call it: the shell and `format` (`gortris`, `basic` and `edit` have their own input loops).
-The kernel has 568 B free in 34 pockets, so the editor alone is bigger than all the free
-space the kernel has.
+The kernel has 492 B free in 33 pockets (after K2), so the editor alone is bigger than all
+the free space the kernel has.
 
 **What it gains, in concrete terms.**
-- **Kernel: +686 B free, 568 -> ~1,254 B.** Nothing published follows the editor in the
+- **Kernel: +686 B free, 492 -> ~1,178 B** (after K2). Nothing published follows the editor in the
   `$E11A` band (checked: no `kernel-data.inc` or `jumptable.inc` address lies in
   `$E7DA-$ECDB`), so `blinkReset` (23 B) and `scroll-region.inc`'s first fragment
   (`$EA71-$ECD8`, unpinned, `.pc = *`) slide down by 640 B and the space collects at the
@@ -1809,11 +1809,43 @@ scenario; `pool` shows `string` at the new size; `check-pool-budget` shows `basi
 `musedit` 103; `verify-map` shows the ~643 B and 74 B runs.
 
 **Done when** the editor runs from `string.lib`, the shell and `format` behave exactly as
-before, and the kernel's free total is ~1,250 B.
+before, and the kernel's free total is ~1,178 B.
 
 ### K2. Key waits block instead of polling
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Result.** Built differently from the sketch below: **a per-task flag, not a new task
+state.** A new `TA_KEYWAIT` would have broken every place that treats "alive" as exactly
+`TA_ALIVE` -- eviction (`dlEvict` takes only ALIVE/PAUSED, and `basic` needs the shell
+evicted), `transferFocusAway` (the display would blank when a game exits with every shell
+waiting), sharer inheritance, `childGate`'s `cmp #TA_SWAPPED / bcs`, the shell's spawn
+check, `pause`'s `cmp #1`. With a flag the task stays `TA_ALIVE` and none of them change.
+- `taskKeyWait` (24 B, `$4038-$404F`, the gap below `taskState`) is set by `scanOrYield`
+  around its yield and cleared when the task runs again; `zeroSwitchShadow` clears it for
+  a slot (spawn, cold restore, boot).
+- `findNextAlive` skips a flagged task unless it owns the display and the key ring holds
+  a key, or it is RUN/STOP+RESTORE's target. No wake code is needed anywhere: a key, a
+  display switch or a break request makes it eligible at the next scheduling decision. If
+  nothing else can run, the last flagged task skipped (`fnaWaiter`, `$4013`) runs anyway --
+  that is the idle loop, and it is what stops an all-idle machine from rebooting through
+  `findNextAlive`'s "no alive tasks" path.
+- **Space: 76 B**, not ~20 (the flag table is 24 B, `fnaWaiter` 1, code ~51 of which ~36 in
+  `findNextAlive`). Free total 568 -> **492 B** in 33 pockets; the core part 1 run at `$0EC0`
+  is now 32 B (was 68) and the boot tail at `$CCFF` 13 B (was 28). K1 returns far more.
+- **Cost:** +12 cycles per scheduling decision (a two-task switch 1,089 -> 1,101).
+- **Measured in VICE** (R1's method, fresh boots, same image; `run fpdemo`, display back to
+  the idle shell, 4 s): before **371 / 369** bytes drawn (`fpdemo` in 89-93% of samples),
+  after **438 / 435** (97-100%): **+18%**. `fpdemo` yields after every pixel, which caps
+  it; a task that does not yield gains more.
+- **Verified under py65** (9 checks): a busy task keeps running past two parked shells; a
+  queued key runs the focused shell; a focus change runs the other; a break target runs; an
+  all-parked machine falls back instead of rebooting; an unflagged shell is scheduled as
+  before; a paused task stays skipped; `zeroSwitchShadow` clears only its slot. The earlier
+  regression checks (R1/R2, R3, #229 resume, switch block, stack DMA, `initTCB_ptr`) pass.
+- **Verified in VICE:** `ps` typed with `fpdemo` running behind answers at once; `grview
+  nosuch` parks in `kWaitKey` and SPACE ends it; a break request on the parked `grview`
+  kills it and clears the request.
 
 **Problem.** Since R1, a task waiting for a key runs `scanOrYield`
 ([readstr-resume.inc](../../src/kernel/readstr-resume.inc), `$CC7C`): scan the ring, find
