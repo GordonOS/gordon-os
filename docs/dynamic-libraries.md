@@ -22,10 +22,11 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | Lib | ID | Entries | Load policy | Holds | Consumers |
 |---|---|---|---|---|---|
 | `time.lib` | 0 | 3 | lazy | `kGetTime` / `kSetTime` / `kPrintTime` | `clock`, `time` |
-| `filesys.lib` | 1 | 9 | lazy | `kReuFormat` / `kReuSave` / `kReuDelete` / `kReuRename` / `kReuDirEntry` / `kReuCreate` / `kReuOpen` / `kReuReadAt` / `kReuWriteAt` | shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `format`, `fstest`, `godzi`, `gortris`, `granim`, `grknoid`, `grpaint`, `grview`, `rename`, `sidplay`, `type` |
+| `fswrite.lib` | 1 | 6 | lazy | `kReuFormat` / `kReuSave` / `kReuDelete` / `kReuRename` / `kReuCreate` / `kReuWriteAt` | `basic`, `copy`, `del`, `edit`, `format`, `fstest`, `gortris`, `grknoid`, `grpaint`, `musedit`, `rename` |
+| `fsread.lib` | 9 | 3 | lazy | `kReuOpen` / `kReuReadAt` / `kReuDirEntry` | shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `type` |
 | `gfx.lib` | 2 | 13 | eager | `kPlot` / `kLine` / `kBox` / `kFillBox` / `kCircle` / `kEllipse` / `kFloodFill` / `kGetPixel` / `kClearBitmap` / `kSetGfxColor` / `kGfxChar` / `kGfxString` / `kFillMatrix` | `basic`, `fpdemo`, `gfxdemo`, `granim`, `grpaint`, `grview`, `spirog` |
 | `fp.lib` | 3 | 1 | eager | `fpExec` (FADD / FSUB / FMUL / FDIV / FPOW / FNEG / FABS / FINT / FSGN / FSQR / FEXP / FLOG / FSIN / FCOS / FTAN / FATN / FRND / FCMP / F2FX / AYFC / FMUL10 / FDIV10 / FLOAD / FSTORE / FPI / BYTEF) | `basic`, `fpdemo` |
-| `string.lib` | 4 | 7 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` | shell, `dir`, `ps`, `del`, `time.lib`, `filesys.lib` |
+| `string.lib` | 4 | 7 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` | shell, `dir`, `ps`, `del`, `time.lib`, `fswrite.lib` |
 | `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a `.mus` tune, blocking — from RAM in mode 0, or paged out of the REU filesystem in mode 1) / `kSidHush` (silence the SID, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi` and `grknoid` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
 | `ipc.lib` | 6 | 2 | lazy | `kIpcPost` (X = channel, A = byte — push into that channel's ring, blocking while full) / `kIpcPick` (X = channel → A = next byte, `C=1` when empty) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
 | `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
@@ -81,26 +82,24 @@ last state that was published.
 > refuses to decrement below zero (the underflow guard), so nothing can ever
 > free it again and its pages are stranded — until a reboot, and a **warm** one
 > reclaims them: `warmBootReset` calls the loader's own `libFree` for every id
-> before `jmp start` (`docs/kernel.md`). ≈ 11 pages for
-> `filesys.lib`, 13 for `sid.lib`).
+> before `jmp start` (`docs/kernel.md`). ≈ 10 pages for the two filesystem
+> halves (`fsread.lib` 2 + `fswrite.lib` 8), 13 for `sid.lib`).
 >
 > This is not new with `kLibHold` — it is what already happened if a task called
 > a lazy library's entry **without declaring it**. The system's invariant is
 > **"the declaration is the ownership"**. The upside of the same rule is that an
 > ownerless library can never be freed *under* a task that is using it.
 
-**The reference consumer is `sidplay.tsk`:** it needs `filesys.lib` for the few
-milliseconds it takes to read the tune into RAM, then plays for minutes out of
-`sid.lib`, so it keeps only `sid.lib` across the song. **`gortris` and `grknoid`
-are the other side of that trade**: both also load their tunes, but neither hands
-`filesys.lib` back, because both have to *write* to the REU filesystem later in the
-session and `kLibHold` is one-way (see the `HI SCORES` note in
-`src/tasks/dynamic/gortris.inc`) — `gortris` writes `gortris.hi` at game over, and
-`grknoid` writes `grknoid.hi` while its music child reads a tune file on every mode
-switch. Before this call existed
-those ~11 resident pages of `filesys.lib` were the one real difference from the
-old all-in-one player — and on a loaded system they showed up as the loader
-evicting and restoring other tasks around the player: audible gaps in the music.
+**The reference consumer is `sidplay.tsk`:** it declares only `sid.lib` — it finds
+and pages its tune with the **kernel** entries (`kReuFindFile`, `kReuLoad`, both
+resident), so it never held a filesystem page at all. **`gortris` and `grknoid`
+are the other side of that trade**: both declare `fswrite.lib` and keep it, because
+both have to *write* to the REU filesystem later in the session and `kLibHold` is
+one-way (see the `HI SCORES` note in `src/tasks/dynamic/gortris.inc`) — `gortris`
+writes `gortris.hi` at game over, and `grknoid` writes `grknoid.hi` while its music
+child reads a tune file on every mode switch. On a loaded system those resident
+pages are what the loader evicts and restores other tasks around: audible gaps in
+the music.
 
 See also: [`kLibHold` in `kernel-fragmentation.md`](kernel-fragmentation.md)
 (where its 38 bytes live) and [`lib-sid.md`](lib-sid.md).
@@ -221,11 +220,11 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
 `LIB_CALLS = 84` (`main.asm`), with 42 in use, and the indices are allocated
-`time`=0–2, `filesys`=3–11, `gfx`=12–24, `fp`=25 (one entry, reached at the
-fixed `kFpCall` jump entry `$E113`), `string`=26–32, `sid`=33–34
-(`kSidPlay`/`kSidHush`), `ipc`=35–36 (`kIpcPost`/`kIpcPick`),
-`sprite`=37–40 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
-`mouse`=41 (`kMouseCall`) —
+`time`=0–2, `fswrite`=3–8, `gfx`=9–21, `fp`=22 (one entry, reached at the
+fixed `kFpCall` jump entry `$E113`), `string`=23–29, `sid`=30–31
+(`kSidPlay`/`kSidHush`), `ipc`=32–33 (`kIpcPost`/`kIpcPick`),
+`sprite`=34–37 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
+`mouse`=38 (`kMouseCall`), `fsread`=39–41 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`) —
 **indices 42-83 are free, and a further call costs one byte in each table and
 nothing else** — `LIB_CALLS` = 84 is the width that keeps `gfxRowLutLo`
 and every pinned address behind it from moving. `libJumpLo/Hi` hold the
@@ -351,7 +350,7 @@ refcount-pinned by its own `libMask` for as long as it stays resident, and
 **evictable** task (`edit` ([edit.md](edit.md)), `godzi`, `gortris` and `grknoid` are pinned). `run basic` hands
 the shell's library pages back, and the first `fsinfo`/`run
 <name>.bat` after the swap-in reloads them: `libLoad` sets `dlNoSelfEvict`, so the
-shell can never be its own victim, and 10 contiguous `filesys.lib` pages can still
+shell can never be its own victim, and 2 contiguous `fsread.lib` pages can still
 fail on a fragmented or starved pool. `pool` is not exposed to this -- `pcPool`
 uses no library at all (its columns are decimal, via resident `kByteToDec`).
 
@@ -372,7 +371,7 @@ uses no library at all (its columns are decimal, via resident `kByteToDec`).
   (refcount 0→1) and reloads if the lib is gone.
 
 **Lib-to-lib dependencies:** `time.lib` calls `kByteToHex` and
-`filesys.lib` calls `kStrlen` (both in `string.lib`), but a `.lib` has no
+`fswrite.lib`'s `rename` calls `kStrlen` (both in `string.lib`), but a `.lib` has no
 scheduler slot and carries `libMask = 0` — libs cannot declare lib
 dependencies. The lazy stub reloads `string.lib` on demand if a task's
 exit freed it, so the dependency is safe (a 1-page reload at worst).
@@ -409,7 +408,8 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | Library | Bit | Declared by |
 |---|---|---|
 | `LIB_TIME` | 0 | `clock`, `time` |
-| `LIB_FILESYS` | 1 | the shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `format`, `fstest`, `godzi`, `gortris`, `granim`, `grknoid`, `grpaint`, `grview`, `rename`, `sidplay`, `type` |
+| `LIB_FSWRITE` | 1 | `basic`, `copy`, `del`, `edit`, `format`, `fstest`, `gortris`, `grknoid`, `grpaint`, `musedit`, `rename` |
+| `LIB_FSREAD` | 9 | the shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `type` |
 | `LIB_GFX` | 2 | `basic`, `fpdemo`, `gfxdemo`, `grpaint`, `spirog` — **eager**, loaded at spawn |
 | `LIB_FP` | 3 | `basic`, `fpdemo` — **eager** |
 | `LIB_STRING` | 4 | the shell, `del`, `dir`, `ps` — lazy, loaded on first call |

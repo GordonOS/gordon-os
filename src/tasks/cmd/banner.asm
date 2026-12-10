@@ -19,7 +19,7 @@ bannerBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word bannerEnd - banner     // +5:  code size
     .byte 26, 0, 0               // +7:  data size (26B scratch), ZP base, ZP len
-    .word (1 << LIB_FILESYS)     // +10: libMask
+    .word (1 << LIB_FSREAD)     // +10: libMask
     .byte bannerNameEnd - bannerName // +12: name len
 bannerName:
     .text "banner"

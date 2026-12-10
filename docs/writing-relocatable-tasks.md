@@ -336,7 +336,7 @@ every task and library. Write the names, never the numbers:
 ```asm
     .word HDR_MAGIC              // +0:  magic 'G','O' (LE)
     .byte KF_RELOCATABLE | KF_NOT_EVICTABLE   // +2:  flags
-    .word (1 << LIB_FILESYS)     // +10: libMask
+    .word (1 << LIB_FSWRITE)     // +10: libMask
 ```
 
 Do **not** re-declare any of them in a wrapper: KickAssembler symbols are
@@ -488,7 +488,8 @@ use in the 16-bit `libMask` at `+10`:
 | Bit | Lib | Value | Loading |
 |---|---|---|---|
 | 0 | `time.lib` | `$0001` | lazy |
-| 1 | `filesys.lib` | `$0002` | lazy |
+| 1 | `fswrite.lib` | `$0002` | lazy |
+| 9 | `fsread.lib` | `$0200` | lazy |
 | 2 | `gfx.lib` | `$0004` | eager |
 | 3 | `fp.lib` | `$0008` | eager |
 | 4 | `string.lib` | `$0010` | lazy |

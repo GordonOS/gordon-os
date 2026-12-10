@@ -2579,18 +2579,18 @@ filesys reference, so the task does the `kReuLoad`), and the caller must declare
 ZP itself. `sidplay.tsk` is the reference consumer:
 
 ```asm
-.word (1 << LIB_FILESYS) | (1 << LIB_SID)   // +10: libMask
+.word (1 << LIB_SID)                        // +10: libMask
 .byte 18, SID_ZP_BASE, SID_ZP_LEN           // +8/+9/+10: data_size, ZP base, ZP len
                                             //   (the Sidplayer's scratch is $02-$0A)
 ```
 
 > **`gortris` is the second consumer, and the one that stretches both rules.** It
-> loads its tune once at startup (so it needs `filesys.lib`), plays through a
-> **thread child** it spawns — `kSidPlay` blocks, and the game loop has to keep
-> running — and declares the player's ZP window on that *child*, not on itself.
-> It also keeps `filesys.lib` for the whole session (its hi-score table is
-> written later, and `kLibHold` is one-way), unlike `sidplay.tsk`, which hands it
-> back as soon as the tune is in RAM. See `src/tasks/dynamic/gortris.inc`.
+> loads its tune once at startup (with the kernel's `kReuFindFile`/`kReuLoad`, so no
+> filesystem library is involved), plays through a **thread child** it spawns —
+> `kSidPlay` blocks, and the game loop has to keep running — and declares the
+> player's ZP window on that *child*, not on itself. It also declares
+> `fswrite.lib` and keeps it for the whole session (its hi-score table is written
+> later, and `kLibHold` is one-way). See `src/tasks/dynamic/gortris.inc`.
 
 A tune's `FLG` command is the one thing `sid.lib` publishes for tasks other than
 the player: its operand lands in `sidFlag` (`$CFA3`, named in
@@ -2752,10 +2752,11 @@ channel. That is the whole reason there are four.
 ### Releasing a library you are done with — `kLibHold`
 
 A `libMask` is a **lifetime** declaration: what a task declares stays in the pool
-until that task exits. A task that needs a library only at startup — the classic
-case is `sidplay`, which uses `filesys.lib` for the few milliseconds it takes to
-read a tune and then plays for minutes out of `sid.lib` — can hand the pages back
-immediately:
+until that task exits. A task that needs a library only at startup can hand the
+pages back immediately. `sidplay` used to be the classic case (it declared the
+filesystem to read its tune); today it declares `sid.lib` only, because the tune
+reads are **kernel** entries, so there is nothing to release. The call is still
+there for a task that reads once and then plays for minutes:
 
 ```asm
     lda #(1 << 5)           ; keep sid.lib (id 5) -- a mask, so two bits keep two
@@ -2788,7 +2789,7 @@ never keep its own persistent state inside that window. BASIC is the
 reference consumer:
 
 ```asm
-.word (1 << LIB_FILESYS) | (1 << LIB_GFX) | (1 << LIB_FP)  // +10: libMask
+.word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_GFX) | (1 << LIB_FP)  // +10: libMask
 .byte 12, ZP_BASE, ZP_LEN   // +8/+9/+10: data_size, ZP base $04, ZP len $EC
                             //   ($04-$EF covers the fp window $90-$C5)
 ```

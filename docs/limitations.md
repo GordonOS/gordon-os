@@ -194,11 +194,11 @@ paid once per sprite, not once per frame.
 
 ---
 
-## 5. Libraries: the call-index space is the ceiling, and it is spent
+## 5. Libraries: the call-index space is the ceiling (42 of 84 free)
 
 | | |
 |---|---|
-| Library **ids** available | **16** (`MAX_LIBS`), ids 0-8 in use |
+| Library **ids** available | **16** (`MAX_LIBS`), ids 0-9 in use |
 | Library **call indices** available | **84** (`LIB_CALLS`), **42 in use** (0-41) — the tables end flush against the first pinned address below them, and indices 42-83 are the `.fill` inside them |
 | Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 42 free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
@@ -217,8 +217,8 @@ Related limits that follow from the same squeeze:
   `sid.lib` and `ipc.lib` ones in the free block at `$FF7E` — which is opened
   with `.pc` and must stay the last thing assembled.
 - **A library cannot declare a library.** A `.lib` has no scheduler slot and
-  carries `libMask = 0`, so `time.lib`'s use of `kByteToHex` and `filesys.lib`'s
-  use of `kStrlen` rely on the cold path reloading `string.lib` on demand.
+  carries `libMask = 0`, so `time.lib`'s use of `kByteToHex` and `fswrite.lib`'s
+  `rename` use of `kStrlen` rely on the cold path reloading `string.lib` on demand.
 - **An eager library has no cold path.** Handing one back with `kLibHold` loses
   its calls for good (they fall to `jmp libTrap` and return `C=1`) until another
   task loads it — which is why `sprite.lib`'s bit must stay in the keep mask.
@@ -229,7 +229,7 @@ Related limits that follow from the same squeeze:
   the prompt returns.
 - **Libraries share the 27.25 KB pool** and are freed only when their refcount
   reaches 0. Eviction can release them, which is what lets `run basic` fit — but
-  the reload can then fail on a fragmented or starved pool (`filesys.lib` is ten
+  the reload can then fail on a fragmented or starved pool (`fswrite.lib` needs 8
   contiguous pages).
 
 **Working with it.** Use a **dispatcher entry** instead of an index per call —
@@ -460,7 +460,7 @@ These are designed or planned, not present. Each is documented in
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
 | 8 sprite slots, 2 art bands, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |
 | Sprite/bitmap work only while displayed | `kSwitchView` first; the kernel swaps per-task state for you |
-| Call-index space spent (41/41) | dispatcher entries (`kFpCall` pattern) instead of one index per call |
+| Call-index space 42 of 84 used | a new call costs one byte in each table; a multi-call library can still use a dispatcher entry (`kFpCall` pattern) |
 | Library load can fail on a starved pool | keep the libraries you need held (`kLibHold` mask); keep hot paths on resident calls |
 | No memory protection, no crash guard | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
 | 4 semaphores, no signals, blocking calls stick | sleep instead of spinning; semaphores for mutexes; a thread child for a second activity |

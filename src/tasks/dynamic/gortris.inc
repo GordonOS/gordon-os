@@ -1208,11 +1208,9 @@ gtMusicInit:
 //      .text "fsonata.mus"         ; gtTune2Name (base names stay <= 7 chars)
 //  --------------------------------------------------------------------------
 gtMiHold:
-    //  NOTE: this is where sidplay hands filesys.lib back with kLibHold(5), and
-    //  this task deliberately does NOT. It would be the right thing for a player
-    //  that only reads a tune, but a hi-score table has to be WRITTEN, and
-    //  kLibHold is one-way -- a released library comes back owned by nobody. So
-    //  both declared libraries are held for the session (see the HI SCORES note).
+    //  NOTE: this task holds `fswrite.lib` for the whole session and never calls
+    //  kLibHold: a hi-score table has to be WRITTEN later, and kLibHold is one-way
+    //  -- a released library comes back owned by nobody (see the HI SCORES note).
     lda gtTuneLo                // no tune: no child, and no music
     ora gtTuneHi
     beq gtMiDone

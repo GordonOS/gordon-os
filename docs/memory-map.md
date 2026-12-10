@@ -37,7 +37,7 @@ main.asm  .pc=$0801  →  BASIC loader
           kernel.asm → .pc=$E000 jump table group 1 (65 entries)
                        .pc=$E0C3 group 2 (16 entries, $E0C3-$E0F2)
                        $E0F3 kPrintGlyphAt -- $E0F6 kMouseCall
-                       .pc=$E0F9 filesys.lib in-place I/O stubs
+                       .pc=$E0F9 the in-place I/O entries
                        .pc=$E107/$E10A/$E10D/$E110/$E113/$E116 — the six
                          overflow vectors (kStrcmp, kFillMatrix,
                          kSetGfxMode, kFillColorRam, kFpCall, kReuDmaRange)
@@ -666,7 +666,8 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 | Library | Code | Pool pages |
 |---|---|---|
 | `time.lib` | 213 B | 1 |
-| `filesys.lib` | 2438 B | 10 |
+| `fsread.lib` | 444 B | 2 |
+| `fswrite.lib` | 1994 B | 8 |
 | `gfx.lib` | 6680 B | 27 |
 | `fp.lib` | 2039 B | 8 |
 | `string.lib` | 335 B | 2 |
@@ -718,7 +719,7 @@ pages.
 | `$D000-$DFFF` | I/O region — VIC-II, SID, CIA, Color RAM, REU registers |
 | `$E000-$E0C2` | Kernel jump table group 1 (65 entries, `kClearScreen`..`kBlinkReset`) |
 | `$E0C3-$E0F2` | Kernel jump table group 2 (16 gfx/scroll entries) |
-| `$E0F9-$E104` | filesys.lib in-place I/O stubs (`kReuCreate`/`kReuOpen`/`kReuReadAt`/`kReuWriteAt`) |
+| `$E0F9-$E104` | the in-place I/O entries (`kReuCreate`/`kReuOpen`/`kReuReadAt`/`kReuWriteAt`) |
 | `$E107-$E118` | `kStrcmp`/`kFillMatrix`/`kSetGfxMode`/`kFillColorRam`/`kFpCall`/`kReuDmaRange` |
 | `$E11A-$E247` | Kernel vars (`kernel-vars.inc`) + `kmEvictAlloc` + the cascade root/flag bytes |
 | `$E248-$EA70` | `screen-io.inc` + `keyboard.inc` |

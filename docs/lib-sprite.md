@@ -228,7 +228,7 @@ rather than a crash.
 
 **It does not come back on its own.** `sprite.lib` is an **eager** library, so its
 entry stubs hold the fail-safe `jmp libTrap` — there is no cold stub, and unlike a
-lazy library (`sid.lib`, `filesys.lib`, `time.lib` — all of which reload on the
+lazy library (`sid.lib`, `fsread.lib`, `time.lib` — all of which reload on the
 next call) nothing can reload it. A task that hands it back therefore loses its
 per-frame setters for good: the calls go silent and stay silent, until some other
 task that still declares the library loads it — then `libLoad` re-patches the four
@@ -241,9 +241,9 @@ only hold one of them.
 ## Endnotes
 
 - **The art lives in the REU FS**, so a sprite task ships its `.spr` files with
-  the image (`tools/build-reu.ps1`'s asset array) and declares `filesys.lib` if
+  the image (`tools/build-reu.ps1`'s asset array) and declares `fsread.lib` if
   it wants to read them itself. `kSpriteSheet` uses the resident `kReuFindFile`
-  and needs no `filesys.lib` of its own — a library cannot declare one.
+  and needs no filesystem library of its own — a library cannot declare one.
 - **The eight slots are fixed hardware addresses** (`$02C0`, `$0300`, `$0340`,
   `$0380`, `$03C0`, `$0F00`, `$0F40`, `$0F80`) and the commit re-applies
   `$07F8-$07FF` every frame, because that page travels with the surface. A task

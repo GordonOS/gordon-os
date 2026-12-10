@@ -313,7 +313,7 @@ formatScr:
 - **Exit on every path, including the error path.** The shell is blocked in
   `pcFgWait` until your `taskState` goes to 0. A command that returns with `rts`, or
   loops, hangs the prompt.
-- `format` declares `filesys.lib` (`libMask = (1 << LIB_FILESYS)`) because it calls
+- `format` declares `fswrite.lib` (`libMask = (1 << LIB_FSWRITE)`) because it calls
   `kReuFormat`. **Declare every library you call** or you will `jsr` into a trap stub.
 
 **Try this.** Add a usage line to your `count.com` that prints

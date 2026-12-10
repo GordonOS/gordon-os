@@ -814,7 +814,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   hushes on focus loss). It is **not re-runnable** (a second `run grknoid` gets
   `? already running`) and **pinned** in the pool (`KF_NOT_EVICTABLE`), because it
   owns the display for its whole life and holds the wall and the score table. It
-  also holds `filesys.lib` for the session, because the score file is written at
+  also holds `fswrite.lib` for the session, because the score file is written at
   game over and its child reads a tune file on every switch.
   Full reference: [grknoid.md](grknoid.md)
 - **`musedit`** — the tracker-style **editor for COMPUTE!'s Sidplayer tunes**: `run musedit
@@ -830,7 +830,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   redo, `SHIFT`+`S` saves. `SPACE` starts and stops the tune — one pass, then the score
   rewinds — and `q` leaves. The score is a 64 KB scratch copy in the REU filesystem, so
   a tune may be far longer than the 64 KB the original Sidplayer had to share with its
-  own editor. It declares `filesys.lib` and `sid.lib` and needs the mouse (`mouse 1351`),
+  own editor. It declares `fsread.lib` + `fswrite.lib` and `sid.lib`, and needs the mouse (`mouse 1351`),
   like `grpaint`. Four of the bundled tunes are the archive's own worked examples: `ringmod` and
   `syncmod` are the Sidplayer demonstrations of ring modulation and oscillator sync,
   `layla` uses the software oscillator and `daytrip` modulates one voice from another
@@ -884,11 +884,12 @@ the pool bitmap. What is already mitigated, and the options deliberately not
 taken: [programmers-guide.md](programmers-guide.md) § Pool fragmentation.
 
 **Dynamic libraries:** cold kernel code ships as shared `.lib` binaries —
-`time.lib`, `filesys.lib`, `gfx.lib`, `fp.lib`, `string.lib`, `sid.lib`,
-`ipc.lib`, `sprite.lib`, `mouse.lib` — loaded into the pool on
+`time.lib`, `fsread.lib`, `fswrite.lib`, `gfx.lib`, `fp.lib`, `string.lib`,
+`sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib` — loaded into the pool on
 demand and freed automatically when their last consumer exits. `gfxdemo`
 pulls in `gfx.lib`; `clock`/`time` pull in `time.lib`;
-`save`/`del`/`rename`/`format` and `basic`'s `SAVE` pull in `filesys.lib`;
+`dir`/`type` pull in `fsread.lib`, while `save`/`del`/`rename`/`format` and
+`basic`'s `SAVE` pull in `fswrite.lib` (`basic` needs both halves);
 `basic` also pulls in `fp.lib` (floating point — one `fpExec` entry, lib
 id 3); `sidplay`, `gortris`, `godzi` and `grknoid` pull in `sid.lib` (the Sidplayer — the
 *caller* loads the tune and declares ZP `$02-$0A`); `ipctest` pulls in `ipc.lib`

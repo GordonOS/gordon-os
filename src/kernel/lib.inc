@@ -228,11 +228,11 @@ lfDone:
 //  Library name strings ("<name>.lib\0" -- found via libNameLo/Hi)
 // ==========================================
 libNameTime:    .text "time.lib";    .byte 0
-libNameFilesys: .text "filesys.lib"; .byte 0
+libNameFswrite: .text "fswrite.lib"; .byte 0
 libNameGfx:     .text "gfx.lib";     .byte 0
 libNameFp:      .text "fp.lib";      .byte 0
 libNameString:  .text "string.lib";  .byte 0
-//  WARNING: `libNameSid` and `libNameIpc` are NOT here. This block ends at $FF7D, and
+//  WARNING: `libNameSid`, `libNameIpc` and `libNameFsread` are NOT here. This block ends at $FF7D, and
 //  the pocket above it is the library-entry block -- sid.lib's and ipc.lib's call
 //  entries and name strings. Eight more bytes here
 //  would push the block end into that pocket and shift the gfx scratch variables

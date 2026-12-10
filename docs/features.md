@@ -100,7 +100,8 @@ loader does the rest. Nine ship today:
 | Library | Loading | What it gives you |
 |---|---|---|
 | `time.lib` | eager | the CIA time-of-day clock: `kGetTime`, `kSetTime`, `kPrintTime` |
-| `filesys.lib` | lazy | the REU filesystem: `format`, `save`, `delete`, `rename`, `dirEntry`, `create`, `open`, `readAt`, `writeAt` |
+| `fsread.lib` | lazy | the REU filesystem, read half: `open`, `readAt`, `dirEntry` (2 pool pages) |
+| `fswrite.lib` | lazy | the REU filesystem, write half: `format`, `save`, `delete`, `rename`, `create`, `writeAt` (8 pool pages) |
 | `gfx.lib` | lazy | the bitmap primitive set (section 7) |
 | `fp.lib` | eager | the EhBASIC floating-point core, usable on its own — `fpdemo` is the demo |
 | `string.lib` | lazy | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, hex/decimal helpers |

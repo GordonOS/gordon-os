@@ -27,11 +27,10 @@
 //  libMask bit 5 = sid.lib, called DIRECTLY: kSidPlay (from the music thread the
 //  task spawns -- the call blocks, so the game itself cannot make it) and kSidHush
 //  (from the game, to stop that thread's player when the display is lost). The
-//  task does NOT spawn sidplay.tsk; it loads the tune itself. Unlike sidplay it
-//  does NOT hand filesys.lib back once the tune is in RAM: its hi-score table has
-//  to be WRITTEN, and kLibHold is one-way -- a released library comes back owned by
-//  nobody -- so both declared libraries are held for the session (see the HI SCORES
-//  note in gortris.inc).
+//  task does NOT spawn sidplay.tsk; it loads the tune itself. It declares
+//  `fswrite.lib` and holds it for the session: its hi-score table has to be WRITTEN,
+//  and kLibHold is one-way -- a released library comes back owned by nobody (see the
+//  HI SCORES note in gortris.inc).
 //
 //  WARNING: The task's own ZP is untouched: all of its state is in the code image. The
 //  music THREAD declares ZP $02-$0A (sid.lib's scratch) at spawn time, and the
@@ -47,7 +46,7 @@ gortrisBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word gortrisEnd - gortris   // +5:  code size
     .byte 0, 0, 0                // +7:  data size 0, ZP base, ZP len -- no ZP
-    .word (1 << LIB_FILESYS) | (1 << LIB_SID)  // +10: libMask -- filesys (the
+    .word (1 << LIB_FSWRITE) | (1 << LIB_SID)  // +10: libMask -- filesys (the
                                  //      tune load) + sid (the player + hush)
     .byte gortrisNameEnd - gortrisName  // +12: name len
 gortrisName:

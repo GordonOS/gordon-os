@@ -11,7 +11,7 @@
 | **Input** | a **1351 mouse on control port 2** — without it the program refuses to start |
 | **Display** | its own **bitmap** surface, the whole screen, with the band over the bottom two cell rows |
 | **Files** | `<name>.pic` (10,032 bytes — [pic-format.md](pic-format.md)); the band's own face is `gpui.bin` / `gpuimc.bin` |
-| **Libraries** | `gfx.lib`, `sprite.lib`, `mouse.lib`, `filesys.lib` |
+| **Libraries** | `gfx.lib`, `sprite.lib`, `mouse.lib`, `fsread.lib`, `fswrite.lib` |
 | **Footprint** | **71 of the pool's 109 pages** when running (31 code + 27 gfx + 1 sprite + 2 mouse + 10 filesys) |
 | **Source** | `src/tasks/dynamic/grpaint.inc`, wrapped by `grpaint.asm` |
 

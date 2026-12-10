@@ -133,7 +133,7 @@ All kernel output routines (`printChar`, `printString`, `newline`, `scrollScreen
 
 - **A kernel call clobbers C — capture a carry IMMEDIATELY.** `lda #imm` leaves C alone; a `jsr` almost never does. Anything derived from "the last call's carry" must be tested with `bcc`/`bcs` (into a code-body byte, or `php`) *before* any other call — the routine that produced the carry and the routine you print it with are two different calls, and a test that prints `C=0` whatever the library returned is exactly this bug.
 
-- **The table above is the `$E000` jump-table API — library calls are NOT in it.** Each library (`gfx.lib`, `string.lib`, `fp.lib`, `sid.lib`, `ipc.lib`, `filesys.lib`, `mouse.lib`, `sprite.lib`) documents its own clobbers, and the lazy ones are entered through **ONE cold stub (`libLazy`, `libstubs.inc`) that preserves A, X, Y, `kArg[0..7]`, `kPtr`, `dataPtr` and `srcPtr`** (`libColdSave`/`libColdRestore`) and puts the caller's flags back exactly, so a *cold* call may take its inputs in X. Never assume that of a *warm* call — the library's own header is the contract. `taskNamePtr`/`spawnPtr` are NOT preserved on the cold path. And **a library's variables are shared by every task that declares it** (one copy, in the library's pool pages), so state that belongs to a *caller* must be indexed by the caller (`curTask`) or kept in the caller — a library-private "last sample"/"position" byte is a cross-task race even at 60 Hz. The shared thing is the DEVICE, never the per-reader state.
+- **The table above is the `$E000` jump-table API — library calls are NOT in it.** Each library (`gfx.lib`, `string.lib`, `fp.lib`, `sid.lib`, `ipc.lib`, `fsread.lib`, `fswrite.lib`, `mouse.lib`, `sprite.lib`) documents its own clobbers, and the lazy ones are entered through **ONE cold stub (`libLazy`, `libstubs.inc`) that preserves A, X, Y, `kArg[0..7]`, `kPtr`, `dataPtr` and `srcPtr`** (`libColdSave`/`libColdRestore`) and puts the caller's flags back exactly, so a *cold* call may take its inputs in X. Never assume that of a *warm* call — the library's own header is the contract. `taskNamePtr`/`spawnPtr` are NOT preserved on the cold path. And **a library's variables are shared by every task that declares it** (one copy, in the library's pool pages), so state that belongs to a *caller* must be indexed by the caller (`curTask`) or kept in the caller — a library-private "last sample"/"position" byte is a cross-task race even at 60 Hz. The shared thing is the DEVICE, never the per-reader state.
 
 - **An entry point reached by a `jmp` or a branch must not end in a tail `rts`** unless its own entry was a `jsr` — the `rts` pops the frame of whatever last *called* into that chain and resumes the wrong routine (a key handler that did it re-ran the task's whole init on every keystroke). And **a helper that returns an index must say which register holds it**: a caller that assumed the register its callee "happened to leave behind" indexed a table with the wrong value and locked the machine up.
 
@@ -467,9 +467,15 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
   eager ones its `libMask` names (loaded at spawn) *and* any lazy one its own startup
   touches early. The loader's pre-need sum counts the eager ones only (`dlEagerLibPages`),
   so an over-budget task **loads successfully** and then dies when its code first reaches
-  the lazy library. `basic` is the tight case: 64 code + 26 `gfx.lib` + 8 `fp.lib` + 10
-  `filesys.lib` (its cold start opens a REU working file) = **108 of 109 pages, margin
-  one**, so one extra page anywhere in that chain kills it (`docs/bugs.md` #173).
+  the lazy library. `basic` is the tight case: 64 code + 26 `gfx.lib` + 8 `fp.lib` +
+  2 `fsread.lib` + 8 `fswrite.lib` (its cold start opens a REU working file) = **108 of
+  109 pages, margin one**, so one extra page anywhere in that chain kills it
+  (`docs/bugs.md` #173). The filesystem is **two** libraries so that a read-only task
+  does not hold the write half: `fsread.lib` (open/readAt/dirEntry, 2 pages, call
+  indices 39-41) and `fswrite.lib` (format/save/delete/rename/create/writeAt, 8 pages,
+  indices 3-8). A task declares the half it CALLS — `check-lib-declares.py`
+  enforces it, and the `kReuFindFile`/`kReuLoad`/`kReuDmaRange` entries stay resident
+  so a task that only streams a file needs neither half.
   `tools/check-pool-budget.ps1` runs in `build-tasks.ps1`, fails on an over-budget task and
   warns on an exact fit; `$LiveLazy` in it names the lazy libraries each task's own code
   loads while it is alive (and the gate fails if a row is not in that task's `libMask`),

@@ -20,7 +20,8 @@ Resident cost is a single 3-byte jump stub per call.
 |---|---|---|
 | `string.lib` | lazy | strlen, strcpy, strcmp, skipSpaces, byteToHex, hexDigit, nibbleToHex (7) |
 | `time.lib` | lazy | getTime, setTime, printTime (3) |
-| `filesys.lib` | lazy | format, save, delete, rename, dirEntry, create, open, readAt, writeAt (9) |
+| `fswrite.lib` | lazy | format, save, delete, rename, create, writeAt (6) |
+| `fsread.lib` | lazy | open, readAt, dirEntry (3) |
 | `gfx.lib` | eager | plot, line, box, fillBox, circle, ellipse, floodFill, getPixel, clearBitmap, setGfxColor, gfxChar, gfxString, fillMatrix (13) |
 | `fp.lib` | eager | fpCall (1) |
 | `sid.lib` | lazy | sidPlay, sidHush (2) |
@@ -54,7 +55,7 @@ pattern) or a relocation.
 
 | Routine | Size | Callers | Verdict |
 |---|---|---|---|
-| `reuDirEntry` (`kReuDirEntry`) | ~213B | dir, type, banner, edit, shell `ls`, basic `DIR` | ✅ **Moved → `filesys.lib`** |
+| `reuDirEntry` (`kReuDirEntry`) | ~213B | dir, type, banner, edit, shell `ls`, basic `DIR` | ✅ **Moved → `fsread.lib`** |
 | `readRow`, `printCharAt`, `charAt`, `setCharShadow` | ~275B | editor/basic only | ⚠️ coupled to non-exported internals |
 | `printGlyph` | ~139B | banner, maze, basic | ⚠️ coupled to print path |
 | `setGfxMode` + `fillColorRam` | ~168B | basic only | ⚠️ coupled to screen-mgmt |
@@ -69,7 +70,7 @@ pattern) or a relocation.
 
 | Routine | Decision | Status |
 |---|---|---|
-| `reuDirEntry` → `filesys.lib` | Approved | ✅ done |
+| `reuDirEntry` → `fsread.lib` | Approved | ✅ done |
 
 *(Append rows as each move is planned/done.)*
 

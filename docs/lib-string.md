@@ -21,7 +21,7 @@ in the kernel (used by `syscall.inc` for `"parent.N"` thread names).
 **Residency note:** the shell, `dir`, `ps`, and `del` declare lib id 4 in
 their header `libMask` (`$0010`, shell/`del` `$0012` with filesys), so `string.lib`
 is refcounted like any other lib and freed when the last declaring task
-exits. `time.lib`/`filesys.lib` call into it as **undeclared** lib-to-lib
+exits. `time.lib`/`fswrite.lib` call into it as **undeclared** lib-to-lib
 dependencies (libs carry `libMask = 0`), so after a free the next such
 call cold-reloads it through the lazy stub. It occupies two pool pages
 (512 B) after first use (the wildcard matcher pushed it past one page).

@@ -48,7 +48,7 @@ shellBinStart:
     .byte SHELL_DATA_SIZE         // +7:  data size (per-instance heap)
     .byte 0, 0                   // +8:  ZP base, +9: ZP len (dataPtr is
                                  //      scheduler-saved -- nothing here)
-    .word (1 << LIB_FILESYS) | (1 << LIB_STRING)  // +10: libMask
+    .word (1 << LIB_FSREAD) | (1 << LIB_STRING)  // +10: libMask
     .byte shellNameEnd - shellName // +12: name len
 shellName:
     .text "shell"

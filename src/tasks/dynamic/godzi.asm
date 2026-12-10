@@ -22,9 +22,9 @@
 //  task like any other; `kill` silences the chip itself when the victim (or its
 //  spawner) declared sid.lib, so that path leaves no drone either.
 //
-//  libMask = $0022 -- filesys.lib (bit 1) to load the two tunes and the sprite
-//  sheets at startup, sid.lib (bit 5) for the player. filesys is handed back
-//  with `kLibHold(5)` once both tunes are in RAM (see godzi.inc's MUSIC note).
+//  libMask = $0082 -- sid.lib (bit 5) for the player and sprite.lib (bit 7) for the
+//  sprites. The tunes and the art are found with the KERNEL's kReuFindFile, so no
+//  filesystem library is declared or held (see godzi.inc's MUSIC note).
 
 .encoding "screencode_mixed"
 
@@ -75,7 +75,7 @@ godziBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word godziEnd - godzi       // +5:  code size
     .byte 8, GZ_ZP_BASE, GZ_ZP_LEN  // +7: data size (8 = args buffer), ZP base, ZP len
-    .word (1 << LIB_FILESYS) | (1 << LIB_SID) | (1 << LIB_SPRITE)  // +10: libMask
+    .word (1 << LIB_SID) | (1 << LIB_SPRITE)  // +10: libMask
     .byte godziNameEnd - godziName  // +12: name len
 godziName:
     .text "godzi"

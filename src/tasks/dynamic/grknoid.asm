@@ -75,7 +75,7 @@ grknoidBinStart:
     .word $5000                              // +3:  origin (page-aligned, nominal)
     .word grknoidEnd - grknoid               // +5:  code size
     .byte 0, GK_ZP_BASE, GK_ZP_LEN           // +7:  data size (no args), ZP base/len
-    .word (1 << LIB_SPRITE) | (1 << LIB_FILESYS) | (1 << LIB_SID)  // +10: libMask --
+    .word (1 << LIB_SPRITE) | (1 << LIB_FSWRITE) | (1 << LIB_SID)  // +10: libMask --
                                              //      sprite.lib for the art, filesys.lib
                                              //      because the score table is WRITTEN
                                              //      (the hold is kept all session), and

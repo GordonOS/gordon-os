@@ -43,16 +43,16 @@ from a garbage filesystem offset into them.
 - **Own your tune — as a buffer, or as a file.** `kSidPlay` never allocates and
   never touches the REU filesystem. A library's `libMask` is structurally `0`, so
   a library that called `kReuFindFile`/`kReuLoad` would hold no filesys reference
-  and `filesys.lib` could be freed under a running player. So **you** either load
+  and `fsread.lib` could be freed under a running player. So **you** either load
   the tune into a buffer (`kReuFindFile` → `kMalloc` → `kReuLoad`, mode 0) or just
   find it and hand over its offset plus three windows (mode 1, see *Streaming*
   below). Either way the library references no filesystem entry of its own.
 - **Declare `libMask` bit 5** (`$0020`) so the library is refcounted to your
   task: loaded on demand, freed when the last declared task exits.
-- **If you also needed `filesys.lib` to read the tune, give it back before you
-  play** with `kLibHold(1 << 5)` (`src/libs/sid.asm`'s reference consumer,
-  `sidplay.tsk`, does exactly this). A declared library stays resident until the
-  task *exits*, so holding filesys across a song costs ~11 pool pages for
+- **`kReuFindFile`/`kReuLoad` are kernel entries, so a wrapper needs no library
+  at all** (`sidplay.tsk`, `src/libs/sid.asm`'s reference consumer, declares only
+  `sid.lib`). A declared library stays resident until the task *exits*, so holding
+  one you only used once costs its pages for the whole song
   nothing — enough, on a loaded system, to make the loader evict and restore
   other tasks around the player, which is audible as gaps in the music. Note it
   is **one-way**: see [`dynamic-libraries.md`](dynamic-libraries.md) § *Giving a
@@ -208,8 +208,8 @@ must not move while the tune plays: the player keeps no other record of them.
 
 Two things make this cheap for the caller. The page fetch is `kReuDmaRange`, a
 **kernel** entry that takes the filesystem offset and the destination, so the
-player needs **no library at all** to read the file — `filesys.lib` can be handed
-back with `kLibHold` before the music starts. And nothing is copied up front: the
+player needs **no library at all** to read the file — nothing to hand back with
+`kLibHold` before the music starts. And nothing is copied up front: the
 player reads one page per crossing, so starting a tune is a single 256-byte DMA
 whatever the file's size.
 
@@ -373,8 +373,8 @@ Silence-on-doubt is deliberate: the drone is permanent, the glitch is not.
 |---|---|
 | `sidplay.tsk` | The wrapper: `run sidplay <name> [delay] [repeats] [transpose] [mode]` — finds the `.mus` in the REU FS and then plays it **either way**: up to three pages it `kMalloc`s a buffer sized to the file and loads it (mode 0); bigger than that it streams it through three windows (mode 1), so the RAM cost stops following the tune's length. The fifth argument forces the choice for testing. On failure it takes a screen, prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player`, waits for a key and hands the display back (a task with no screen cannot report anything) |
 | `godzi` | Directly, from a thread child: it looks **both** modes' tunes up at startup (`commodo` and `fsonata`, via `kReuFindFile`, keeping each file's FS offset) and takes one three-page window block that both tunes share, so the child plays whichever the player selected, looping it while the demo owns the display. `1`/`2` switch the tune by rewriting the config's three offset bytes — no re-spawn, no allocation, no gap. `q` sets `gzMusQuit`, tells the child to stop, reaps it and frees the windows. Same `filesys`-held-for-the-session arrangement as `gortris` |
-| `gortris` ([gortris.md](gortris.md)) | Directly, from a thread child: it looks `music/tetris.mus` up at startup (`kReuFindFile`) and takes a three-page window block, and the child calls `kSidPlay` in a loop over that config while the game owns the display. It does **not** give `filesys.lib` back the way the wrapper does — its hi-score table has to be *written*, and `kLibHold` is one-way, so both declared libraries stay held for the session |
-| `grknoid` ([grknoid.md](grknoid.md)) | Directly, from a thread child: three **CGSC** archive tunes (`katmand`/`immig`/`firstdt`) one per mode, **streamed** through one three-page window block taken by the *task* at startup and freed on the way out, **after** the child has been reaped. A mode change rewrites the config's file offset and allocates nothing, so the pool sees one request per session and the RAM cost does not follow the tune's length (`katmand` is 18 pages if it is buffered). A tune that is not in the FS falls back to the attract tune rather than playing stale bytes. The game-over tune is a one-shot: when it ends the child hands the request back to the attract tune and sets `gkMusDone`, which is the cue the game-over screen waits on — so that tune always plays to its end. Two failures are handled separately: a `C=1` refusal **keeps the tune and retries** (the retry costs no FS read and no allocation), while a tune that is missing falls back to the attract tune and does not retry on a timer. `filesys.lib` stays held for the session for the same reason as `gortris` (the score table is written, and the child re-reads a tune on every mode switch) |
+| `gortris` ([gortris.md](gortris.md)) | Directly, from a thread child: it looks `music/tetris.mus` up at startup (`kReuFindFile`) and takes a three-page window block, and the child calls `kSidPlay` in a loop over that config while the game owns the display. It keeps `fswrite.lib` unlike the wrapper — its hi-score table has to be *written*, and `kLibHold` is one-way, so both declared libraries stay held for the session |
+| `grknoid` ([grknoid.md](grknoid.md)) | Directly, from a thread child: three **CGSC** archive tunes (`katmand`/`immig`/`firstdt`) one per mode, **streamed** through one three-page window block taken by the *task* at startup and freed on the way out, **after** the child has been reaped. A mode change rewrites the config's file offset and allocates nothing, so the pool sees one request per session and the RAM cost does not follow the tune's length (`katmand` is 18 pages if it is buffered). A tune that is not in the FS falls back to the attract tune rather than playing stale bytes. The game-over tune is a one-shot: when it ends the child hands the request back to the attract tune and sets `gkMusDone`, which is the cue the game-over screen waits on — so that tune always plays to its end. Two failures are handled separately: a `C=1` refusal **keeps the tune and retries** (the retry costs no FS read and no allocation), while a tune that is missing falls back to the attract tune and does not retry on a timer. `fswrite.lib` stays held for the session for the same reason as `gortris` (the score table is written, and the child re-reads a tune on every mode switch) |
 
 ## Writing a tune
 

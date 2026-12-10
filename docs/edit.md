@@ -9,7 +9,7 @@
 | **Binary** | `edit.tsk` — relocatable, `KF_TAKES_ARGS \| KF_RE_RUNNABLE \| KF_NOT_EVICTABLE` |
 | **Start** | `run edit <file>` (opens or creates it) · `run edit` prints a usage line on the shell's screen and exits |
 | **Screen** | its own hires surface: rows 0-23 are the document window, row 24 is a reverse-video status bar |
-| **Libraries** | `filesys.lib` (the REU FS is the document store) |
+| **Libraries** | `fsread.lib` + `fswrite.lib` (the REU FS is the document store) |
 | **Document** | up to **192 lines × 40 columns**, CR+NUL line endings, filenames of 1-11 characters |
 | **Source** | `src/tasks/dynamic/edit.inc`, wrapped by `edit.asm` |
 

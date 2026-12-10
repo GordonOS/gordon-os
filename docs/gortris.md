@@ -10,7 +10,7 @@
 | **Input** | the keyboard, or a joystick on **control port 2** |
 | **Display** | its own surface, whole screen (row 24 included), own colours |
 | **Files** | `gortris.hi` (3 × 10 bytes); the tune `tetris.mus` |
-| **Libraries** | `filesys.lib` (lazy: the hi-score table) + `sid.lib` (lazy: the music) |
+| **Libraries** | `fswrite.lib` (lazy: the hi-score table) + `sid.lib` (lazy: the music) |
 | **Footprint** | 24 code pages + 10 + 14 + the 3 tune windows ≈ **51 of the pool's 109 pages** |
 | **Source** | `src/tasks/dynamic/gortris.inc`, wrapped by `gortris.asm` |
 
@@ -250,10 +250,10 @@ so no drone is left behind, but the music child is parked rather than reaped gra
 - **Pinned and single-instance.** It owns the display and holds its board, so eviction is not
   an option — the loader's restore would restart it cold. A second `run gortris` gets
   `? already running`.
-- **≈51 of the pool's 109 pages while it is live** (24 code + 10 `filesys.lib` + 14 `sid.lib`
+- **≈50 of the pool's 109 pages while it is live** (24 code + 8 `fswrite.lib` + 15 `sid.lib`
   + the three 256-byte tune windows), and it holds both libraries for the whole session because
   the hi-score table has to be *written* — which is what `tools/check-pool-budget.ps1` reports:
-  **51** (24 code + 10 `filesys.lib` + 14 `sid.lib` + a 3-page window block).
+  **50** (24 code + 8 `fswrite.lib` + 15 `sid.lib` + a 3-page window block).
 - **The tune is streamed**, so its size costs nothing: the file stays in the REU and `sid.lib`
   pages it in, three 256-byte windows for the whole session.
 - **No lives, and no lock delay:** a blocked soft drop locks on the next frame, and a piece

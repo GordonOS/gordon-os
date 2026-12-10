@@ -23,7 +23,7 @@ grviewBinStart:
     .word $5000                  // +3:  origin (nominal)
     .word grviewEnd - grview     // +5:  code size = end - ENTRY LABEL
     .byte GRV_DATA_SIZE, 0, 0    // +7:  data size, ZP base, ZP len (none)
-    .word (1 << LIB_FILESYS)     // +10: libMask -- filesys only: kSetGfxMode is
+    .word (1 << LIB_FSREAD)     // +10: libMask -- fsread only: kSetGfxMode is
                                  //   resident kernel code, and nothing here calls
                                  //   a gfx.lib entry
     .byte grviewNameEnd - grviewName  // +12: name length

@@ -9,9 +9,9 @@
 
 ## Methodology
 
-**Scope: library calls only, not the resident kernel.** GordonOS's 8
-lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `filesys`, `gfx`,
-`fp`, `string`, `sid`, `ipc`, `sprite`) expose their calls through the **same**
+**Scope: library calls only, not the resident kernel.** GordonOS's 10
+lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
+`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -19,8 +19,8 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 
 - Resident calls `jmp` straight to a routine implemented in `src/kernel/*.inc`.
 - **Library calls** `jsr libLazy` (one shared cold stub in
-  `src/kernel/libstubs.inc`, for every lazy library: time, filesys, string,
-  sid, ipc) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
+  `src/kernel/libstubs.inc`, for every lazy library: time, fswrite, fsread,
+  string, sid, ipc) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
   vector-block fail-safe in `src/kernel/lib.inc`, since these libraries are
   loaded eagerly per the caller's declared `libMask` rather than
   patched on first call) — either way, the entry only becomes the real
@@ -33,7 +33,7 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
   full — so their four entries (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`)
   sit as 3-byte `jsr libLazy` entries in the free `$FF7E` pocket instead.
 
-This gives **42 library call entry points** across the 9 libraries.
+This gives **42 library call entry points** across the 10 libraries.
 
 **Finding call sites.** Same recipe as the kernel doc: for each of the 41
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
@@ -55,7 +55,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 ## Summary
 
-- 9 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 42 call entry points
+- 10 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 42 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
@@ -69,7 +69,8 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | Library | Note | Calls | Total call sites |
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, eager | 3 | 3 |
-| [`filesys.lib`](#filesyslib) | lib 1, eager | 9 | 102 |
+| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 40 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 62 |
 | [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 38 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 7 | 21 |
@@ -115,62 +116,22 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 No call sites in the current source tree.
 
-## filesys.lib
+## fswrite.lib
 
-*lib 1, eager — source: `src/libs/filesys.asm`*
+*lib 1, lazy — source: `src/libs/fswrite.asm`*
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kReuReadAt`](#kreureadat) | `$E0FF` | 27 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
-| [`kReuOpen`](#kreuopen) | `$E0FC` | 26 | 9 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuWriteAt`](#kreuwriteat) | `$E102` | 14 | 7 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
 | [`kReuDelete`](#kreudelete) | `$E08A` | 11 | 7 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
-| [`kReuDirEntry`](#kreudirentry) | `$E081` | 9 | 7 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 | [`kReuCreate`](#kreucreate) | `$E0F9` | 8 | 5 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
 | [`kReuRename`](#kreurename) | `$E0AB` | 4 | 3 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
 | [`kReuSave`](#kreusave) | `$E084` | 2 | 2 | Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area. |
-| [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
-
-### kReuReadAt
-
-`$E0FF` — Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
-
-**27 calls** across 10 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/ehbasic.asm` | 8 |
-| `src/tasks/dynamic/musedit.inc` | 6 |
-| `src/tasks/dynamic/grpaint.inc` | 4 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/dynamic/grview.inc` | 2 |
-| `src/tasks/cmd/copy.inc` | 1 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-
-### kReuOpen
-
-`$E0FC` — Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
-
-**26 calls** across 9 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/musedit.inc` | 6 |
-| `src/tasks/dynamic/grpaint.inc` | 5 |
-| `src/tasks/dynamic/basic.asm` | 4 |
-| `src/tasks/dynamic/edit.inc` | 4 |
-| `src/tasks/cmd/copy.inc` | 2 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/dynamic/grview.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
+| [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem â€” zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
 
 ### kReuWriteAt
 
-`$E102` — Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected.
+`$E102` â€” Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected.
 
 **14 calls** across 7 file(s):
 
@@ -186,7 +147,7 @@ No call sites in the current source tree.
 
 ### kReuDelete
 
-`$E08A` — Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away.
+`$E08A` â€” Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away.
 
 **11 calls** across 7 file(s):
 
@@ -200,25 +161,9 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 
-### kReuDirEntry
-
-`$E081` — Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset).
-
-**9 calls** across 7 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/dir.inc` | 2 |
-| `src/tasks/dynamic/shell.inc` | 2 |
-| `src/tasks/cmd/banner.inc` | 1 |
-| `src/tasks/cmd/del.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
-| `src/tasks/dynamic/ehbasic.asm` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
-
 ### kReuCreate
 
-`$E0F9` — Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below).
+`$E0F9` â€” Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below).
 
 **8 calls** across 5 file(s):
 
@@ -232,7 +177,7 @@ No call sites in the current source tree.
 
 ### kReuRename
 
-`$E0AB` — Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused).
+`$E0AB` â€” Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused).
 
 **4 calls** across 3 file(s):
 
@@ -244,7 +189,7 @@ No call sites in the current source tree.
 
 ### kReuSave
 
-`$E084` — Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area.
+`$E084` â€” Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area.
 
 **2 calls** across 2 file(s):
 
@@ -255,7 +200,7 @@ No call sites in the current source tree.
 
 ### kReuFormat
 
-`$E07E` — Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation.
+`$E07E` â€” Format the REU filesystem â€” zeroes the directory and initialises the allocator state. Does not prompt for confirmation.
 
 **1 calls** across 1 file(s):
 
@@ -496,7 +441,7 @@ rejected.
 
 | File | Calls |
 |---|---:|
-| `src/libs/filesys.asm` | 2 |
+| `src/libs/fswrite.asm` | 2 |
 
 ### kHexDigit
 
@@ -675,4 +620,65 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/musedit.inc` | 3 |
 | `src/tasks/cmd/mousetest.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
+## fsread.lib
 
+*lib 9, lazy — source: `src/libs/fsread.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kReuReadAt`](#kreureadat) | `$E0FF` | 27 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
+| [`kReuOpen`](#kreuopen) | `$E0FC` | 26 | 9 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
+| [`kReuDirEntry`](#kreudirentry) | `$E081` | 9 | 7 | Read a single REU-FS directory entry by index (0-511) â€” name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+
+### kReuReadAt
+
+`$E0FF` â€” Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
+
+**27 calls** across 10 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/ehbasic.asm` | 8 |
+| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/grpaint.inc` | 4 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/grview.inc` | 2 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+
+### kReuOpen
+
+`$E0FC` â€” Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
+
+**26 calls** across 9 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/grpaint.inc` | 5 |
+| `src/tasks/dynamic/basic.asm` | 4 |
+| `src/tasks/dynamic/edit.inc` | 4 |
+| `src/tasks/cmd/copy.inc` | 2 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/dynamic/grview.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+
+### kReuDirEntry
+
+`$E081` â€” Read a single REU-FS directory entry by index (0-511) â€” name, size, flags, data offset (slot 0 is the allocator's free-offset).
+
+**9 calls** across 7 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/dir.inc` | 2 |
+| `src/tasks/dynamic/shell.inc` | 2 |
+| `src/tasks/cmd/banner.inc` | 1 |
+| `src/tasks/cmd/del.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/dynamic/ehbasic.asm` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |

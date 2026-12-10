@@ -96,10 +96,9 @@
 //  kept -- and one three-page window block is taken for the player to page them
 //  into, so the RAM cost is the same three pages whatever the tunes' length. A
 //  mode switch is three bytes written into the player's config plus a hush, never
-//  a load and never an allocation. Nothing needs the filesystem after startup, so
-//  `filesys.lib` is handed straight back with `kLibHold` and only `sid.lib` and
-//  `sprite.lib` stay held for the session -- and it is why the art and BOTH tunes
-//  are located before the hold: `kLibHold` is one-way.
+//  a load and never an allocation. Nothing needs the filesystem after startup, and
+//  the finds go through the KERNEL's kReuFindFile, so no filesystem library is
+//  held at all: the demo declares `sid.lib` and `sprite.lib` and keeps both.
 //
 //  WARNING: THE CHILD DECLARES ITS OWN ZP WINDOW ($02-$0A). sid.lib's player runs out
 //  of that range, and the ZP save/restore is gated on the SWITCHING task's own
@@ -626,7 +625,7 @@ gzGodziXY2:
 // ==========================================
 //  See the MUSIC note in the header for the design. The demo calls these; the
 //  child is reached only through spawnPtr:
-//      gzMusicInit   once at startup -- locate both tunes, take the windows, kLibHold,
+//      gzMusicInit   once at startup -- locate both tunes, take the windows,
 //                    spawn the child
 //      gzMusicTune   startup + mode switch -- point the config at a tune and play it
 //      gzMusicStart  ask for music (gzMusicTune's last step)
@@ -649,18 +648,11 @@ gzMusicInit:
     ldx #>gzTune2Name
     jsr gzLoadTune
 gzMiHold:
-    //  WARNING: BOTH tunes are LOCATED, so filesys.lib has done its job -- and a declared
-    //  library stays resident until the task EXITS, which would keep its pages
-    //  (~10 of them) out of the pool for the whole session. kLibHold hands
-    //  everything back except sid.lib and sprite.lib. The SPRITE library has to
-    //  be in the keep mask because the per-frame kSpritePos and kSpriteReg calls
-    //  below are its entries: a released library stops serving the task that gave
-    //  it back, and the demo would sit on screen with nothing moving.
-    //  It is a ONE-WAY call: nothing here may touch the FS afterwards, which is
-    //  exactly why the art (gzLoadArt) and both tunes are located first, and why a
-    //  mode switch only rewrites three bytes of the player's config.
-    lda #(1 << LIB_SID) | (1 << LIB_SPRITE)
-    jsr kLibHold
+    //  BOTH tunes are LOCATED and the art is loaded. This task declares exactly the
+    //  two libraries it uses -- sid.lib (the player) and sprite.lib (the per-frame
+    //  kSpritePos/kSpriteReg calls below) -- so there is nothing to hand back with
+    //  kLibHold. The FS reads above go through the kernel's kReuFindFile, so no
+    //  filesystem library is held at all.
     //  Start the child only if there is something for it to play.
     lda gzTuneOk+0
     ora gzTuneOk+1
@@ -907,9 +899,8 @@ gzGodziName: .text "godzi.spr"
 
 //  ---- the tunes, and the child that plays them ----
 //  Both are LOCATED once, at startup (see gzMusicInit): a mode switch must not
-//  need the filesystem, because filesys.lib is handed back with kLibHold(5) the
-//  moment both are found. The files themselves stay in the REU and sid.lib pages
-//  them in.
+//  touch the filesystem at all. The files themselves stay in the REU and sid.lib
+//  pages them in.
 //
 //  WARNING: THIS STATE IS CODE-IMAGE, PER INSTANCE, AND SHARED WITH THE CHILD -- which
 //  is why none of it is in ZP: ZP is virtualized per task, so the child could not

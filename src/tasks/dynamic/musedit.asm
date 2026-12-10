@@ -27,7 +27,7 @@ museditBinStart:
     .word museditEnd - museditMain // +5: code size (the entry is the first label)
     .byte MU_DATA_SIZE, MU_ZP_BASE, MU_ZP_LEN
                                  // +7:  data size, zero page base and length
-    .word (1 << LIB_FILESYS) | (1 << LIB_SID) | (1 << LIB_SPRITE) | (1 << LIB_MOUSE)
+    .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_SID) | (1 << LIB_SPRITE) | (1 << LIB_MOUSE)
                                  // +10: filesys 10 + sid 13 lazy, sprite 1 + mouse 2 eager
     .byte museditNameEnd - museditName // +12: name length
 museditName:

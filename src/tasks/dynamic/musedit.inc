@@ -10642,12 +10642,12 @@ muQuitDrain:
 //  Called from the exit path AFTER the music child is reaped: the player pages the
 //  same <base>.wrk through its own windows, so it must not be dropped under it.
 //  A delete is a tombstone, so the space is freed by `compact`, not here; the test on
-//  the library matters because kReuDelete's cold stub leaves the task through
-//  libFailExit when filesys.lib cannot load.
+//  the library matters because kReuDelete leaves the task through libFailExit when
+//  fswrite.lib cannot load.
 //  The undo stack is not dropped: it is this slot's REU workspace, which the next
 //  spawn into the slot zeroes, so there is no file to leave behind.
 muScrDrop:
-    lda libStartPage+LIB_FILESYS
+    lda libStartPage+LIB_FSWRITE
     cmp #$ff
     beq muSdRts                 // the library never loaded: there is no file to drop
     jsr muSFArg

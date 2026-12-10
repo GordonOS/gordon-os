@@ -2419,63 +2419,123 @@
     }
     .word $FFFF
 
-// --- filesyslib - lib 1 (lazy), relocatable ---
-.var filesyslibBase     = LoadBinary("../tasks-out/temp/filesyslib.base.bin")
-.var filesyslibShift    = LoadBinary("../tasks-out/temp/filesyslib.shift.bin")
-.var filesyslibCheck    = LoadBinary("../tasks-out/temp/filesyslib.check.bin")
-.var filesyslibNameLen  = filesyslibBase.get(12)
-.var filesyslibCodeSize = filesyslibBase.getSize() - 256
-.var filesyslibFixups   = List()
+// --- fswritelib - lib 1 (lazy), relocatable; the WRITE half of the REU filesystem (format/save/delete/rename/create/writeAt) - split from fsread.lib so a read-only task does not hold write code ---
+.var fswritelibBase     = LoadBinary("../tasks-out/temp/fswritelib.base.bin")
+.var fswritelibShift    = LoadBinary("../tasks-out/temp/fswritelib.shift.bin")
+.var fswritelibCheck    = LoadBinary("../tasks-out/temp/fswritelib.check.bin")
+.var fswritelibNameLen  = fswritelibBase.get(12)
+.var fswritelibCodeSize = fswritelibBase.getSize() - 256
+.var fswritelibFixups   = List()
 
 // scan: a code byte that advanced by exactly one page is a high byte.
 // Mask both operands to 0..255 - LoadBinary returns signed bytes, and
 // an unmasked difference is only correct while no byte crosses $80.
-.for (var i = 256; i < filesyslibBase.getSize(); i++) {
-    .if (((filesyslibShift.get(i) & $FF) - (filesyslibBase.get(i) & $FF)) == 1) {
-        .eval filesyslibFixups.add(i - 256)
+.for (var i = 256; i < fswritelibBase.getSize(); i++) {
+    .if (((fswritelibShift.get(i) & $FF) - (fswritelibBase.get(i) & $FF)) == 1) {
+        .eval fswritelibFixups.add(i - 256)
     }
 }
-.print "filesyslib: " + filesyslibCodeSize + " bytes of code, " + filesyslibFixups.size() + " fixups"
+.print "fswritelib: " + fswritelibCodeSize + " bytes of code, " + fswritelibFixups.size() + " fixups"
 
 // verify fixups: base + 2 pages must equal check.
-.for (var f = 0; f < filesyslibFixups.size(); f++) {
-    .var idx = 256 + filesyslibFixups.get(f)
-    .if ((((filesyslibBase.get(idx) & $FF) + 2) & $FF) != (filesyslibCheck.get(idx) & $FF)) {
-        .error "filesyslib: fixup verify failed at code offset " + filesyslibFixups.get(f)
+.for (var f = 0; f < fswritelibFixups.size(); f++) {
+    .var idx = 256 + fswritelibFixups.get(f)
+    .if ((((fswritelibBase.get(idx) & $FF) + 2) & $FF) != (fswritelibCheck.get(idx) & $FF)) {
+        .error "fswritelib: fixup verify failed at code offset " + fswritelibFixups.get(f)
     }
 }
 
 // verify position independence: every NON-fixup byte must be equal.
-.var filesyslibFi = 0
-.for (var i = 256; i < filesyslibBase.getSize(); i++) {
-    .if ((filesyslibFi < filesyslibFixups.size()) && (i - 256 == filesyslibFixups.get(filesyslibFi))) {
-        .eval filesyslibFi++
+.var fswritelibFi = 0
+.for (var i = 256; i < fswritelibBase.getSize(); i++) {
+    .if ((fswritelibFi < fswritelibFixups.size()) && (i - 256 == fswritelibFixups.get(fswritelibFi))) {
+        .eval fswritelibFi++
     } else {
-        .if ((filesyslibBase.get(i) & $FF) != (filesyslibCheck.get(i) & $FF)) {
-            .error "filesyslib: non-fixup byte changed at code offset " + (i - 256)
+        .if ((fswritelibBase.get(i) & $FF) != (fswritelibCheck.get(i) & $FF)) {
+            .error "fswritelib: non-fixup byte changed at code offset " + (i - 256)
         }
     }
 }
-.print "filesyslib: relocation verification OK"
+.print "fswritelib: relocation verification OK"
 
-.segmentdef filesyslibFinal [outBin="../tasks-out/filesyslib.bin"]
-.segment filesyslibFinal
+.segmentdef fswritelibFinal [outBin="../tasks-out/fswritelib.bin"]
+.segment fswritelibFinal
 
 // magic byte 1 (+0) is shared.
-.fill 2, filesyslibBase.get(i)
+.fill 2, fswritelibBase.get(i)
 
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding to the 256-byte page.
-    .fill 11 + filesyslibNameLen, filesyslibBase.get(2 + i)      // flags..name
-    .word filesyslibFixups.size()                          // fixup count (16-bit)
-    .word 256 + filesyslibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + filesyslibNameLen > 256) {
-        .error "filesyslib: header overflow"
+    .fill 11 + fswritelibNameLen, fswritelibBase.get(2 + i)      // flags..name
+    .word fswritelibFixups.size()                          // fixup count (16-bit)
+    .word 256 + fswritelibCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + fswritelibNameLen > 256) {
+        .error "fswritelib: header overflow"
     }
-    .fill 256 - (17 + filesyslibNameLen), 0                // pad to the 256-byte page
-    .fill filesyslibCodeSize, filesyslibBase.get(256 + i)         // code body
-    .for (var f = 0; f < filesyslibFixups.size(); f++) {
-        .word filesyslibFixups.get(f)
+    .fill 256 - (17 + fswritelibNameLen), 0                // pad to the 256-byte page
+    .fill fswritelibCodeSize, fswritelibBase.get(256 + i)         // code body
+    .for (var f = 0; f < fswritelibFixups.size(); f++) {
+        .word fswritelibFixups.get(f)
+    }
+    .word $FFFF
+
+// --- fsreadlib - lib 9 (lazy), relocatable; the READ half (open/readAt/dirEntry) - what the shell and the read-only commands hold ---
+.var fsreadlibBase     = LoadBinary("../tasks-out/temp/fsreadlib.base.bin")
+.var fsreadlibShift    = LoadBinary("../tasks-out/temp/fsreadlib.shift.bin")
+.var fsreadlibCheck    = LoadBinary("../tasks-out/temp/fsreadlib.check.bin")
+.var fsreadlibNameLen  = fsreadlibBase.get(12)
+.var fsreadlibCodeSize = fsreadlibBase.getSize() - 256
+.var fsreadlibFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < fsreadlibBase.getSize(); i++) {
+    .if (((fsreadlibShift.get(i) & $FF) - (fsreadlibBase.get(i) & $FF)) == 1) {
+        .eval fsreadlibFixups.add(i - 256)
+    }
+}
+.print "fsreadlib: " + fsreadlibCodeSize + " bytes of code, " + fsreadlibFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < fsreadlibFixups.size(); f++) {
+    .var idx = 256 + fsreadlibFixups.get(f)
+    .if ((((fsreadlibBase.get(idx) & $FF) + 2) & $FF) != (fsreadlibCheck.get(idx) & $FF)) {
+        .error "fsreadlib: fixup verify failed at code offset " + fsreadlibFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var fsreadlibFi = 0
+.for (var i = 256; i < fsreadlibBase.getSize(); i++) {
+    .if ((fsreadlibFi < fsreadlibFixups.size()) && (i - 256 == fsreadlibFixups.get(fsreadlibFi))) {
+        .eval fsreadlibFi++
+    } else {
+        .if ((fsreadlibBase.get(i) & $FF) != (fsreadlibCheck.get(i) & $FF)) {
+            .error "fsreadlib: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "fsreadlib: relocation verification OK"
+
+.segmentdef fsreadlibFinal [outBin="../tasks-out/fsreadlib.bin"]
+.segment fsreadlibFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, fsreadlibBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding to the 256-byte page.
+    .fill 11 + fsreadlibNameLen, fsreadlibBase.get(2 + i)      // flags..name
+    .word fsreadlibFixups.size()                          // fixup count (16-bit)
+    .word 256 + fsreadlibCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + fsreadlibNameLen > 256) {
+        .error "fsreadlib: header overflow"
+    }
+    .fill 256 - (17 + fsreadlibNameLen), 0                // pad to the 256-byte page
+    .fill fsreadlibCodeSize, fsreadlibBase.get(256 + i)         // code body
+    .for (var f = 0; f < fsreadlibFixups.size(); f++) {
+        .word fsreadlibFixups.get(f)
     }
     .word $FFFF
 

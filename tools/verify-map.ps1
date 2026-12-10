@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '559',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '548',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
@@ -107,18 +107,19 @@ Check 'PRG starts 01 08   :' ($prg[0] -eq 1 -and $prg[1] -eq 8) ('{0:X2} {1:X2}'
 # silently returns nothing, which is worse than verbose. Every check below is a
 # permanent layout invariant.
 Check 'scratch FC3F-FF7D:' (Occupied 0xfc3f 0xff7d) 'one contiguous gfx.lib scratch block (831B)'
-#  The library-entry block: sid.lib's and ipc.lib's call entries (12B) and both
-#  name strings (16B), $FF7E-$FF99. Every call entry is a 3-byte `jsr libLazy`,
-#  so there is no per-call cold stub to keep here. It must stay the LAST thing
-#  assembled in main.asm.
-Check 'lib entries FF7E  :' (Occupied 0xff7e 0xff99) 'sid.lib + ipc.lib call entries (12B) + both name strings (16B)'
+#  The library-entry block: sid.lib's and ipc.lib's call entries (12B) and the
+#  three name strings that do not fit in lib.inc's block -- sid, ipc and fsread
+#  (27B) -- so $FF7E-$FFA4. Every call entry is a 3-byte `jsr libLazy`, so there
+#  is no per-call cold stub to keep here. It must stay the LAST thing assembled
+#  in main.asm.
+Check 'lib entries FF7E  :' (Occupied 0xff7e 0xffa4) 'sid.lib + ipc.lib call entries (12B) + sid/ipc/fsread name strings (27B)'
 #  kLibHold is pinned at $FFE6 (its own `.pc` anchor): it is library-system
 #  machinery, not a call entry, and jumptable.inc names its address. The entries
 #  and names sit at the bottom of the band, so the gap between them and this
-#  entry -- `$FF9A-$FFE5`, 76B -- is the pocket that is actually free.
+#  entry -- `$FFA5-$FFE5`, 65B -- is the pocket that is actually free.
 Check 'kLibHold FFE6    :' (Occupied 0xffe6 0xffe8) 'kLibHold entry stub (3B, jmp libHold) at its pinned address'
-$hit = @($runs | Where-Object { $_.Range -eq 'FF9A-FFE5' })
-Check 'pocket FF9A      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 76) ('{0} bytes between the library entries and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'FFA5-FFE5' })
+Check 'pocket FFA5      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 65) ('{0} bytes between the library entries and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
 #  sprite.lib has no entry here and no cold stub: it is eager, and its four
 #  call entries are the first four stubs in the $CDDE block (sprite.inc).
 #  kScrollRegionDown's 3-byte stub takes $FFF6-$FFF8 -- the $E000 table and the

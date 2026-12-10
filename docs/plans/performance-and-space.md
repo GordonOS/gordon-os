@@ -55,7 +55,7 @@ same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [5](#5-check-for-any-key-before-scanning-the-keyboard) — any-key check before the keyboard scan
 - [x] [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) — glyph DMA straight to the screen (after B1)
 - [x] [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) — one generic lazy stub, 42 free call slots
-- [ ] [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) — `filesys.lib` splits into read and write halves
+- [x] [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) — `filesys.lib` splits into `fsread.lib` + `fswrite.lib`
 - [ ] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (after L3)
 - [ ] [1](#1-remove-taskstackreulohi) — drop `taskStackReuLo/Hi`
 - [ ] [2](#2-move-the-per-task-readstr-state-out-of-c64-ram) — move the per-task `readStr` state into the kArg DMA
@@ -208,7 +208,7 @@ confirmed bug gets the next number), and the generated call inventories
 | 5 | any-key check before the scan | speed | ~340 cycles/tick with no key (~2% CPU) | small, low | — |
 | 3 | glyph DMA straight to the screen | speed | 503 of 1,218 cycles per character (41%); costs bytes in three bands (see the item) | medium | B1 |
 | L1 | one generic lazy stub | space + slots | **268 B** kernel (free total 291 → 559), call slots 42 → 84 | medium | — |
-| L3 | split `filesys.lib` read/write | pool | 8 pages free at an idle shell | medium | L1 helps, not required |
+| L3 | split `filesys.lib` read/write | pool | **8 pages** free at an idle shell (29 → 21); `sidplay`/`godzi` lost a declaration they never used | medium | L1 helps, not required |
 | 6 | no status poll after scheduler DMAs | speed | 36–144 cycles/switch | small, needs C64U test | — |
 | 1 | drop `taskStackReuLo/Hi` | space | 48 B data pocket + 54 B code | small, low | — |
 | 2 | merge `readStr` save into the kArg DMA | space + speed | 144 B + 70 B, ~100 cycles/switch | medium | 1 |
@@ -1228,7 +1228,7 @@ constant, all lazy libraries load on first use, and the gates pass.
 
 ### L3. Split `filesys.lib` into a read half and a write half
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** The shell declares `filesys.lib` and calls `kReuDirEntry` while running
 `boot.bat` (the `runbatch` scan, shell.inc ~1470), so the library loads at boot and stays
@@ -1259,6 +1259,12 @@ spare), `filesys.lib` 1,994 B (8 pages, 54 B spare); see
 return to the pool** for the whole session. Read-only tasks (`type`, `dir`, `banner`,
 `grview`, `granim`) also load 2 pages instead of 10. Tasks that need both halves load the
 same 10 pages as today.
+
+**Measured** (`check-pool-budget.ps1`, and `pool` in VICE): shell **29 → 21** pages
+(80 → 88 free at an idle prompt), `gortris` 52 → 50, `grknoid` 48 → 46, and two tasks
+lost a `libMask` bit they never used — `sidplay` 31 → 21 and `godzi` 34 → 24 — because
+the tune find/load are **kernel** entries (`kReuFindFile`/`kReuLoad`). `basic` 108 and
+`musedit` 103 are unchanged, as predicted: both write.
 
 **How to implement.**
 1. **New library** `src/libs/fsread.asm` (id 9, `LIB_FSREAD`, lazy), following
@@ -1302,16 +1308,20 @@ same 10 pages as today.
 - `filesys.lib` is the documented example in several docs and the `kLibHold` text
   (`sidplay` releases it). Re-read those passages.
 
-**Verify.** `pool` at an idle shell after boot: `fsread` 2 pages, no `filesys`. `dir`,
-`type`, `copy`, `del`, `rename`, `format` (on a scratch image), `edit` save/load, `grpaint`
-save/load, `musedit` save, BASIC `SAVE`/`LOAD`/working file, `gortris` high-score write.
-`check-pool-budget.ps1`: `basic` 108 and `musedit` 103, unchanged (they need both
-halves). From a freshly booted shell, `run basic` with a program that uses the working
-file, and `run musedit <tune>` with a save: both must start and `pool` must show the same
-totals as before.
+**Verified.** `pool` at an idle prompt: `fsread` 2 pages, no `fswrite`, 21 used / 88 free.
+`dir` and `type boot.bat` then load nothing (the read half is already the shell's).
+`rename buildid buildidx` cold-loads `fswrite` (8 pages) and releases it on exit; the
+rename back works. `run basic`: the library table read over the monitor shows `fsread` 2
++ `fswrite` 8 + `gfx` 26 + `fp` 8 + 64 code = **108**, the budget exactly. `copy buildid
+copyid` → `copied` and `dir` shows it (`Create`+`Open`+`ReadAt`+`WriteAt`, both halves),
+`del copyid` → `deleted`. `run sidplay tetris` shows sidplay's code, its window block and
+`sid` — **no filesystem library at all**. `run gortris` then `q` exits clean. The two
+halves' size asserts hold (444 B ≤ 512, 1,994 B ≤ 2,048) and `check-lib-declares.py`
+proves every call site's library is in its task's mask.
 
 **Done when** the idle shell holds 2 pages of filesystem code and every file operation
-above works.
+above works. — *Done: the shell holds `fsread.lib` (2 pages) and every operation above
+ran in VICE.*
 
 ### L4. Split `gfx.lib`'s shapes out
 

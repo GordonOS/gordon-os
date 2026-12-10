@@ -95,9 +95,9 @@ API surface this document is inventorying.
   constants in `src/kernel/jumptable.inc` whose `kernel.asm` target is a real
   resident routine, not a `libLazy`/`libTrap` library dispatch — see
   [Methodology](#methodology)).
-- 53 of them have at least one call site in the current source tree;
-  7 have none (listed at the end).
-- **1259 total call sites** found across `src/`.
+- 52 of them have at least one call site in the current source tree;
+  8 have none (listed at the end).
+- **1256 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -114,7 +114,7 @@ API surface this document is inventorying.
 | [`kReadKey`](#kreadkey) | `$E018` | 28 | 14 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFillReu`](#kreufillreu) | `$E072` | 28 | 12 | Fill a REU memory region with a constant byte (fixed C64 source address, incrementing REU address). |
 | [`kReuToC64`](#kreutoc64) | `$E069` | 28 | 13 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
-| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 25 | 2 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
+| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 25 | 3 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 24 | 13 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 23 | 23 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
 | [`kShareScreen`](#ksharescreen) | `$E05A` | 23 | 23 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
@@ -132,7 +132,7 @@ API surface this document is inventorying.
 | [`kMalloc`](#kmalloc) | `$E0AE` | 12 | 8 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
 | [`kMul16`](#kmul16) | `$E02D` | 12 | 4 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 12 | 4 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 12 | 8 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 12 | 9 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kFreeScreen`](#kfreescreen) | `$E051` | 11 | 10 | Release the current task's surface back to the free pool; falls back to the shared `$2000` framebuffer if it was the last one. |
 | [`kGetTaskName`](#kgettaskname) | `$E04B` | 10 | 8 | Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy). |
 | [`kCsrBoth`](#kcsrboth) | `$E096` | 8 | 3 | Set cursor visibility and sync the surface matrix tail in one call -- the low-level primitive behind `kEnableCursor`/`kDisableCursor`. |
@@ -146,7 +146,6 @@ API surface this document is inventorying.
 | [`kScrollScreen`](#kscrollscreen) | `$E00F` | 4 | 4 | Scroll the current surface's scroll region up by one row, blanking the bottom row. |
 | [`kDynLoad`](#kdynload) | `$E08D` | 3 | 2 | Load a task binary from the REU filesystem and spawn it, applying relocation fixups as the code streams into a pool page. |
 | [`kFillColorRam`](#kfillcolorram) | `$E110` | 3 | 3 | Fill all 1000 colour-RAM slots with a colour (low nibble only -- the MC bitmap pixel-value-3 colour). |
-| [`kLibHold`](#klibhold) | `$FFE6` | 3 | 2 | Release every library the calling task declared except those in the keep mask -- hands the pool pages back early instead of waiting for task exit. |
 | [`kPrintGlyph`](#kprintglyph) | `$E0A8` | 3 | 3 | Print a custom 8-byte glyph at the cursor and advance it, identical to `kPrintChar` otherwise. |
 | [`kReadRow`](#kreadrow) | `$E0A2` | 3 | 1 | Read a full 40-char screen row back from the task's char shadow in one DMA (the row variant of `kCharAt`). |
 | [`kReuCmpName`](#kreucmpname) | `$E0B7` | 3 | 1 | Compare one REU-FS directory entry's name against the target filename (internal helper behind `kReuFindFile`). |
@@ -394,7 +393,7 @@ DMA-copy a block from C64 memory to the REU (both addresses increment).
 |---|---:|
 | `src/tasks/dynamic/edit.inc` | 4 |
 | `src/kernel/scroll-region.inc` | 3 |
-| `src/libs/filesys.asm` | 3 |
+| `src/libs/fswrite.asm` | 3 |
 | `src/libs/gfx.asm` | 3 |
 | `src/tasks/dynamic/grpaint.inc` | 3 |
 | `src/kernel/char-shadow.inc` | 2 |
@@ -440,7 +439,7 @@ Fill a REU memory region with a constant byte (fixed C64 source address, increme
 | File | Calls |
 |---|---:|
 | `src/kernel/screen-mgmt.inc` | 5 |
-| `src/libs/filesys.asm` | 4 |
+| `src/libs/fswrite.asm` | 4 |
 | `src/libs/gfx.asm` | 4 |
 | `src/kernel/char-shadow.inc` | 2 |
 | `src/kernel/scroll-slot.inc` | 2 |
@@ -476,14 +475,15 @@ DMA-copy a block from the REU to C64 memory (both addresses increment).
 
 ### kReuDirPageDma
 
-``$E0B4`` — **25 calls** across 2 file(s)
+``$E0B4`` — **25 calls** across 3 file(s)
 
 DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
 
 | File | Calls |
 |---|---:|
-| `src/libs/filesys.asm` | 17 |
+| `src/libs/fswrite.asm` | 15 |
 | `src/tasks/cmd/compact.inc` | 8 |
+| `src/libs/fsread.asm` | 2 |
 
 ### kBlinkReset
 
@@ -820,16 +820,17 @@ Write one glyph at an explicit cell without moving the cursor, wrapping, or scro
 
 ### kReuFindFile
 
-``$E0BA`` — **12 calls** across 8 file(s)
+``$E0BA`` — **12 calls** across 9 file(s)
 
 Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
 
 | File | Calls |
 |---|---:|
-| `src/libs/filesys.asm` | 3 |
+| `src/libs/fswrite.asm` | 2 |
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/grknoid.inc` | 2 |
 | `src/kernel/font-help.inc` | 1 |
+| `src/libs/fsread.asm` | 1 |
 | `src/libs/sprite.asm` | 1 |
 | `src/tasks/cmd/setfont.inc` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
@@ -921,7 +922,7 @@ Stream a file range from the REU to C64 memory given a 24-bit FS data offset, wi
 | File | Calls |
 |---|---:|
 | `src/tasks/cmd/banner.inc` | 2 |
-| `src/libs/filesys.asm` | 1 |
+| `src/libs/fsread.asm` | 1 |
 | `src/libs/gfx.asm` | 1 |
 | `src/libs/sidplay.inc` | 1 |
 | `src/tasks/cmd/type.inc` | 1 |
@@ -1016,17 +1017,6 @@ Fill all 1000 colour-RAM slots with a colour (low nibble only -- the MC bitmap p
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 | `src/tasks/dynamic/spirog.inc` | 1 |
 
-### kLibHold
-
-``$FFE6`` — **3 calls** across 2 file(s)
-
-Release every library the calling task declared except the one kept -- hands the pool pages back early instead of waiting for task exit.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/sidplay.asm` | 2 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-
 ### kPrintGlyph
 
 ``$E0A8`` — **3 calls** across 3 file(s)
@@ -1057,7 +1047,7 @@ Compare one REU-FS directory entry's name against the target filename (internal 
 
 | File | Calls |
 |---|---:|
-| `src/libs/filesys.asm` | 3 |
+| `src/libs/fswrite.asm` | 3 |
 
 ### kReuLoad
 
@@ -1135,6 +1125,7 @@ Part of the public API (defined in `jumptable.inc`, implemented in
 | `kDynFree` | `$E093` | Free a dynamic task's table entry and any bitmap pages it reserved; a no-op for statically-compiled tasks. |
 | `kFreeBitmap` | (alias of `kFreeScreen`) | Free the current task's bitmap slot; a no-op if it isn't a bitmap task. |
 | `kGetScrollRegion` | `$E0EA` | Read the current surface's scroll region. |
+| `kLibHold` | `$FFE6` | Release every library the calling task declared except those in the keep mask -- hands the pool pages back early instead of waiting for task exit. Every task now declares exactly the libraries it uses, so nothing calls it. |
 | `kSetCursorColor` | `$E066` | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
 | `kSpriteCollide` | `$CDE7` | Read the frame-latched sprite collision masks, and clear them. |
 | `kTakeScreenOwnership` | `$E05D` | Transfer full ownership of a shared screen from a source task to the current task. |

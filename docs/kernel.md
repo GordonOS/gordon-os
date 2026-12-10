@@ -4,7 +4,7 @@
 
 > ⚠️ **Dynamic kernel libraries:** some cold calls are **lib-backed** — the
 > jump-table entry is an eager `jmp libTrap` or a lazy `jsr libLazy` that loads a
-> shared `.lib` binary (`time.lib`, `filesys.lib`, `gfx.lib`, `fp.lib`,
+> shared `.lib` binary (`time.lib`, `fsread.lib`, `fswrite.lib`, `gfx.lib`, `fp.lib`,
 > `string.lib`, `sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`) and is
 > patched in place to the lib routine's real address. The behavior is
 > identical; only the implementation location differs. A load that **fails**
@@ -499,8 +499,8 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 > ```
 >
 > A `libMask` is a lifetime declaration, so a task that needs a big library for a
-> moment — `sidplay` reads its tune with `filesys.lib` and then plays for minutes
-> out of `sid.lib` — otherwise holds ~11 idle pages for the whole song, and on a
+> moment — `gortris` writes its hi-score table with `fswrite.lib` while it plays for
+> minutes out of `sid.lib` — otherwise holds those idle pages for the whole song, and on a
 > loaded system that is enough to make the loader evict and restore other tasks
 > around it (audible gaps in the music).
 >
@@ -1696,8 +1696,10 @@ Fill a REU memory region with a constant byte. Uses the REU's fixed-C64-address 
 > Flat filesystem on the REU. Files are named blocks of C64 memory saved to/persisted from REU. Root directory only (no subdirectories). **24-bit offsets:** directory = 512 × 32-byte entries at bank 5 `$9000-$CFFF` (16 KB); the data region starts at bank 5 `$D000` and spans banks 5+ with automatic bank-crossing DMA. Capacity is 24-bit — `$3000 + (totalBanks − 10) × $10000` ≈ 15.8 MB at 256 banks. File *size* stays 16-bit (≤ `$FFFF`).
 >
 > ⚠️ **Lazy lib calls** — `kReuFormat`/`kReuSave`/`kReuDelete`/`kReuRename`/
-> `kReuDirEntry` are jump-table stubs that cold-load `filesys.lib` (lib 1)
-> on first use. `kReuLoad` stays resident. See
+> `kReuCreate`/`kReuWriteAt` are jump entries that cold-load `fswrite.lib`
+> (lib 1), and `kReuOpen`/`kReuReadAt`/`kReuDirEntry` cold-load `fsread.lib`
+> (lib 9), both on first use. `kReuFindFile`/`kReuLoad`/`kReuDirPageDma`
+> stay resident. See
 > [dynamic-libraries.md](dynamic-libraries.md) and the per-call reference
 > [lib-filesys.md](lib-filesys.md).
 
@@ -1862,7 +1864,7 @@ three-byte sequences: the carry into `+2` then exists once, and
 `FSToReuAddr` names the `(O + $D000)` wrap rule that is easy to get wrong by
 hand (see the bank-crossing table below).
 
-**`reuFsPtr` is shared scratch, not "the current file".** `filesys.lib` and
+**`reuFsPtr` is shared scratch, not "the current file".** Both filesystem halves and
 `gfx.lib` use it as their working offset too, so any filesystem operation can
 clobber it. Treat it as an argument register: set it, then call the DMA, and
 do not expect it to survive a find, a lib call or a font glyph. The dynamic
@@ -1879,9 +1881,10 @@ issuing its own 16-bit-length DMA.
 
 ---
 
-### In-place file I/O (filesys.lib, lazy) — fixed-size data files
+### In-place file I/O (fsread.lib + fswrite.lib, lazy) — fixed-size data files
 
-Four lazy `filesys.lib` calls for create/open/read/write of **fixed-size**
+Four lazy calls — `kReuOpen`/`kReuReadAt` in `fsread.lib`, `kReuCreate`/
+`kReuWriteAt` in `fswrite.lib` — for create/open/read/write of **fixed-size**
 data files (no append/resize; size ≤ `$FFFF` = 65535 bytes). `kReuOpen`
 resolves the name once and writes a 5-byte **file record** into
 caller-owned memory — `[size lo, size hi, base lo, base mid, base hi]`
@@ -2142,7 +2145,7 @@ without a data buffer are untouched. First user: the shell
 (`run shell ps` spawns a second shell that executes `ps` once at
 startup, then prompts).
 
-**Pool eviction:** when the incoming task doesn't fit in the pool, `kDynLoad` evicts resident dynamic tasks to make room. **Placement:** task code / program RAM / `kMalloc` grow up from the bottom of the pool, while **libraries come down from the top** (`dlAllocHi`; `libLoad` → `dlLibCore` → `dlAllocCode` → `allocFromPoolTop`, see `allocFromPool` above) — a library can then never sit between two task blocks and strand the space. **Sufficiency tests:** the pre-evict loop stops only when the free pages are both **enough** (`free >= dlPreNeed`, a count) and **usable** (`dlProbeFit` finds a contiguous run of that size) — a page count alone cannot say, because free pages split into runs smaller than the request are free space the request cannot use, and `pool`, whose rows come from the tables rather than the bitmap, still reports them as free. **Self-eviction accounting:** sacrificing the caller is authorised only when the space left can host a run of `dlPreNeed` once the caller's pages cover the shortfall — `dlSelfEvictOk` asks `dlProbeFit` for `dlPreNeed - dlCallerPages()`. Refusing matters because the sacrifice is irreversible: the caller's code pages are freed, so a load that fails after it can never return to the caller, and the shell's own `? no space in pool` would be lost. `dlCallerPages` counts the caller's code pages **plus the libraries it is the last holder of** (`dlCallerAddLibs`/`dlCallerLibPages`), because eviction runs `dlEvLibs` and frees exactly those; under-counting them refuses loads that fit (`run basic` = 99 pages: 78 free + 19 code = 97 without the libraries, 109 with them). ⚠️ The pre-need sum counts only the **eager** libraries (`dlEagerLibPages`): a task that opens a **lazy** library at startup needs those pages on top, and nothing in the loader will notice — `basic` adds `filesys.lib` for its REU working file, so its live footprint is `99 + 10 = 109`, the whole pool. `tools/check-pool-budget.ps1` computes that sum for every task in the build, which is the only place it can be seen. It picks the **largest** suspendable task first, frees its code pages, and marks it `TA_SWAPPED` (task state `4`) — the scheduler skips it and `resume` refuses it. When the evicted task is the *calling* task itself (e.g. the shell running `run basic`), the loader reschedules instead of returning into freed code. A shared reentrant record (any refcount) is evicted **all-or-nothing**: every instance linked to it is marked swapped together, so no instance is left running freed code — `run basic` works even with several shells open. `dynFree` (exit/kill) then swaps **every** evicted task back in whose code now fits (`dlRestore`), cold-restarting each at its entry point (scrollback/program state lost — accepted). A task with live **thread children** is *killed*, not swapped: children share its code page and have no dyn entry, so a swap would leave them running freed code. Restore re-loads the binary by name, re-applies fixups at the new address, and re-creates the residency record; a swapped co-instance whose record already exists **attaches** (no code reload, refcount bump). **Restore resets instance data**: `dlRestore` re-zeroes each restored task's instance buffer, so stale state (the shell's last typed line, startup args) can never re-fire. **Display handoff**: a focus-owner exit blanks the display (transferFocusAway runs before the restore, while the victims are still swapped) — `dlRestore` hands the display back to the first restored owner-surface task (only when `kbFocus = $FF`), and `transferFocusAway` itself now also reclaims whenever `kbFocus = $FF` (any exit/kill), so a blanked display can never stick; a *live* focus holder is never stolen. The shell's restore entry prints one newline to re-park the cursor on a fresh row — the eviction froze the surface-tail cursor at the last scheduler preemption, which was mid-command (e.g. right after the typed `run basic` line, visually "right after ps").
+**Pool eviction:** when the incoming task doesn't fit in the pool, `kDynLoad` evicts resident dynamic tasks to make room. **Placement:** task code / program RAM / `kMalloc` grow up from the bottom of the pool, while **libraries come down from the top** (`dlAllocHi`; `libLoad` → `dlLibCore` → `dlAllocCode` → `allocFromPoolTop`, see `allocFromPool` above) — a library can then never sit between two task blocks and strand the space. **Sufficiency tests:** the pre-evict loop stops only when the free pages are both **enough** (`free >= dlPreNeed`, a count) and **usable** (`dlProbeFit` finds a contiguous run of that size) — a page count alone cannot say, because free pages split into runs smaller than the request are free space the request cannot use, and `pool`, whose rows come from the tables rather than the bitmap, still reports them as free. **Self-eviction accounting:** sacrificing the caller is authorised only when the space left can host a run of `dlPreNeed` once the caller's pages cover the shortfall — `dlSelfEvictOk` asks `dlProbeFit` for `dlPreNeed - dlCallerPages()`. Refusing matters because the sacrifice is irreversible: the caller's code pages are freed, so a load that fails after it can never return to the caller, and the shell's own `? no space in pool` would be lost. `dlCallerPages` counts the caller's code pages **plus the libraries it is the last holder of** (`dlCallerAddLibs`/`dlCallerLibPages`), because eviction runs `dlEvLibs` and frees exactly those; under-counting them refuses loads that fit (`run basic` = 99 pages: 78 free + 19 code = 97 without the libraries, 109 with them). ⚠️ The pre-need sum counts only the **eager** libraries (`dlEagerLibPages`): a task that opens a **lazy** library at startup needs those pages on top, and nothing in the loader will notice — `basic` adds `fsread.lib` (2) and `fswrite.lib` (8) for its REU working file, so its live footprint is `99 + 10 = 109`, the whole pool. `tools/check-pool-budget.ps1` computes that sum for every task in the build, which is the only place it can be seen. It picks the **largest** suspendable task first, frees its code pages, and marks it `TA_SWAPPED` (task state `4`) — the scheduler skips it and `resume` refuses it. When the evicted task is the *calling* task itself (e.g. the shell running `run basic`), the loader reschedules instead of returning into freed code. A shared reentrant record (any refcount) is evicted **all-or-nothing**: every instance linked to it is marked swapped together, so no instance is left running freed code — `run basic` works even with several shells open. `dynFree` (exit/kill) then swaps **every** evicted task back in whose code now fits (`dlRestore`), cold-restarting each at its entry point (scrollback/program state lost — accepted). A task with live **thread children** is *killed*, not swapped: children share its code page and have no dyn entry, so a swap would leave them running freed code. Restore re-loads the binary by name, re-applies fixups at the new address, and re-creates the residency record; a swapped co-instance whose record already exists **attaches** (no code reload, refcount bump). **Restore resets instance data**: `dlRestore` re-zeroes each restored task's instance buffer, so stale state (the shell's last typed line, startup args) can never re-fire. **Display handoff**: a focus-owner exit blanks the display (transferFocusAway runs before the restore, while the victims are still swapped) — `dlRestore` hands the display back to the first restored owner-surface task (only when `kbFocus = $FF`), and `transferFocusAway` itself now also reclaims whenever `kbFocus = $FF` (any exit/kill), so a blanked display can never stick; a *live* focus holder is never stolen. The shell's restore entry prints one newline to re-park the cursor on a fresh row — the eviction froze the surface-tail cursor at the last scheduler preemption, which was mid-command (e.g. right after the typed `run basic` line, visually "right after ps").
 
 Internal helpers (`dynParseHeader`, `allocFromPool`, `freeFromPool`, `resAddRecord`, `dlEvict`, `dlRestore`, `blitChar`) are documented in `src/kernel/dynload.inc` / `src/kernel/text-blit.inc` and are not jump-table calls.
 

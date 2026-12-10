@@ -55,27 +55,27 @@ $LiveLazy = @{
     'clock'   = @('time.lib')                        # prints the TOD
     'time'    = @('time.lib')                        # reads and sets the TOD
     'ps'      = @('string.lib')                      # hex fields
-    'dir'     = @('filesys.lib', 'string.lib')       # reads the directory, prints names
-    'type'    = @('filesys.lib')                     # streams a file out
-    'format'  = @('filesys.lib')                     # formats the FS
-    'rename'  = @('filesys.lib')                     # FS work
-    'copy'    = @('filesys.lib')                     # FS work
-    'del'     = @('filesys.lib', 'string.lib')       # FS work, compares names
-    'banner'  = @('filesys.lib')                     # reads the .bnr
-    'fstest'  = @('filesys.lib')                     # its whole job
-    'sidplay' = @('filesys.lib', 'sid.lib')          # loads the tune, then plays it
-    'musedit' = @('filesys.lib', 'sid.lib')          # opens the tune, plays it
+    'dir'     = @('fsread.lib', 'string.lib')        # reads the directory, prints names
+    'type'    = @('fsread.lib')                      # streams a file out
+    'format'  = @('fswrite.lib')                     # formats the FS
+    'rename'  = @('fswrite.lib')                     # FS work
+    'copy'    = @('fsread.lib', 'fswrite.lib')       # FS work, both halves
+    'del'     = @('fsread.lib', 'fswrite.lib', 'string.lib')   # FS work, compares names
+    'banner'  = @('fsread.lib')                      # reads the .bnr
+    'fstest'  = @('fsread.lib', 'fswrite.lib')       # its whole job
+    'sidplay' = @('sid.lib')                         # kReuFindFile/kReuLoad are KERNEL entries
+    'musedit' = @('fsread.lib', 'fswrite.lib', 'sid.lib')     # opens the tune, plays it
     'ipctest' = @('ipc.lib')                         # its whole job
     # --- resident tasks: the load happens in the startup sequence ---
-    'shell'   = @('filesys.lib', 'string.lib')       # the boot target runs "runbatch boot"
-    'basic'   = @('filesys.lib')                     # opens its REU working file ("basicwrk")
-    'edit'    = @('filesys.lib', 'string.lib')       # opens the document; hex task id
-    'grview'  = @('filesys.lib')                     # reads the .pic it was given
-    'granim'  = @('filesys.lib')                     # opens the film's manifest, streams chunks
-    'grpaint' = @('filesys.lib')                     # resolves the band's image ("gpui.bin")
-    'godzi'   = @('filesys.lib', 'sid.lib')          # loads its two tunes, plays through sid.lib
-    'gortris' = @('filesys.lib', 'sid.lib')          # loads the tune + the hi-score table, plays
-    'grknoid' = @('filesys.lib', 'sid.lib')          # loads the hi-score table + three tunes, plays
+    'shell'   = @('fsread.lib', 'string.lib')        # the boot target runs "runbatch boot"
+    'basic'   = @('fsread.lib', 'fswrite.lib')       # opens its REU working file ("basicwrk")
+    'edit'    = @('fsread.lib', 'fswrite.lib', 'string.lib')  # opens the document; hex task id
+    'grview'  = @('fsread.lib')                      # reads the .pic it was given
+    'granim'  = @('fsread.lib')                      # opens the film's manifest, streams chunks
+    'grpaint' = @('fsread.lib', 'fswrite.lib')       # resolves the band's image ("gpui.bin")
+    'godzi'   = @('sid.lib')                         # loads its two tunes, plays through sid.lib
+    'gortris' = @('fswrite.lib', 'sid.lib')          # loads the tune + the hi-score table, plays
+    'grknoid' = @('fswrite.lib', 'sid.lib')          # loads the hi-score table + three tunes, plays
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

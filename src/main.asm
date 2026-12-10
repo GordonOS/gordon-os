@@ -208,23 +208,24 @@ libNameLo:
     //  libMask and libstubs.inc passes them to libLoad, so reordering here
     //  renumbers every task binary in the tree. tools/check-lib-ids.ps1
     //  compares this list against task-header.inc and fails the build on drift.
-    //  ids: LIB_TIME LIB_FILESYS LIB_GFX LIB_FP LIB_STRING LIB_SID LIB_IPC
-    //       LIB_SPRITE LIB_MOUSE
-    .byte <libNameTime, <libNameFilesys, <libNameGfx, <libNameFp, <libNameString
-    .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse
+    //  ids: LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP LIB_STRING LIB_SID LIB_IPC
+    //       LIB_SPRITE LIB_MOUSE LIB_FSREAD
+    .byte <libNameTime, <libNameFswrite, <libNameGfx, <libNameFp, <libNameString
+    .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse, <libNameFsread
     .fill MAX_LIBS - LIB_COUNT, 0
 libNameHi:
-    .byte >libNameTime, >libNameFilesys, >libNameGfx, >libNameFp, >libNameString
-    .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse
+    .byte >libNameTime, >libNameFswrite, >libNameGfx, >libNameFp, >libNameString
+    .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse, >libNameFsread
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 9, 13, 1, 7, 2, 2, 4, 1  // LIB_TIME LIB_FILESYS LIB_GFX LIB_FP
-                                      //   LIB_STRING LIB_SID LIB_IPC
-                                      //   LIB_SPRITE LIB_MOUSE (call-index bases)
+    .byte 3, 6, 13, 1, 7, 2, 2, 4, 1, 3  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+                                         //   LIB_STRING LIB_SID LIB_IPC
+                                         //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
+                                         //   (call-index bases)
     .fill MAX_LIBS - LIB_COUNT, 0
 libEager:
-    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1  // LIB_GFX + LIB_FP + LIB_SPRITE +
-                                     //   LIB_MOUSE eager, the rest lazy
+    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0  // LIB_GFX + LIB_FP + LIB_SPRITE +
+                                        //   LIB_MOUSE eager, the rest lazy
     .fill MAX_LIBS - LIB_COUNT, 0
 
 // --- Per-dyn-slot library mask -- the 16-bit libMask each
@@ -276,11 +277,11 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
 //  raising the ceiling is this one constant -- the fill below the tables holds
 //  `gfxRowLutLo` exactly where it is.
 .const LIB_CALLS = 84           // 2 tables x LIB_CALLS = the 168B $18CF-$1976 run
-                                //   time3 + filesys9 + gfx13 + fp1 + string7
+                                //   time3 + fswrite6 + gfx13 + fp1 + string7
                                 //   + sid2 (kSidPlay/kSidHush)
                                 //   + ipc2 (kIpcPost/kIpcPick)
                                 //   + sprite4 (kSpriteSheet/Frame/Pos/Reg)
-                                //   + mouse1 (kMouseCall) = 42 in use
+                                //   + mouse1 (kMouseCall) + fsread3 = 42 in use
                                 //  WARNING: a new call index costs one byte in each
                                 //  table and nothing else; LIB_CALLS is what keeps
                                 //  the pinned tail still.
@@ -288,27 +289,26 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
-    .byte <kReuFormat, <kReuSave, <kReuDelete, <kReuRename  // filesys 3-6
-    .byte <kReuDirEntry                                     // filesys 7
-    .byte <kReuCreate, <kReuOpen, <kReuReadAt, <kReuWriteAt // filesys 8-11
-    .byte <kPlot, <kLine, <kBox, <kFillBox                  // gfx 12-23
+    .byte <kReuFormat, <kReuSave, <kReuDelete, <kReuRename  // fswrite 3-6
+    .byte <kReuCreate, <kReuWriteAt                         // fswrite 7-8
+    .byte <kPlot, <kLine, <kBox, <kFillBox                  // gfx 9-20
     .byte <kCircle, <kEllipse, <kFloodFill, <kGetPixel
     .byte <kClearBitmap, <kSetGfxColor, <kGfxChar, <kGfxString
-    .byte <kFillMatrix                                      // gfx 24
-    .byte <kFpCall                                          // fp 25
-    .byte <kStrlen, <kStrcpy, <kStrcmp, <kSkipSpaces        // string 26-32
+    .byte <kFillMatrix                                      // gfx 21
+    .byte <kFpCall                                          // fp 22
+    .byte <kStrlen, <kStrcpy, <kStrcmp, <kSkipSpaces        // string 23-29
     .byte <kByteToHex, <kHexDigit, <kNibbleToHex
-    .byte <kSidPlay, <kSidHush                              // 33-34: sid.lib
-    .byte <kIpcPost, <kIpcPick                             // 35-36: ipc.lib
-    .byte <kSpriteSheet, <kSpriteFrame, <kSpritePos        // 37-39: sprite.lib
-    .byte <kSpriteReg                                      // 40: sprite.lib
-    .byte <kMouseCall                                      // 41: mouse.lib (eager)
+    .byte <kSidPlay, <kSidHush                              // 30-31: sid.lib
+    .byte <kIpcPost, <kIpcPick                             // 32-33: ipc.lib
+    .byte <kSpriteSheet, <kSpriteFrame, <kSpritePos        // 34-36: sprite.lib
+    .byte <kSpriteReg                                      // 37: sprite.lib
+    .byte <kMouseCall                                      // 38: mouse.lib (eager)
+    .byte <kReuOpen, <kReuReadAt, <kReuDirEntry            // 39-41: fsread.lib
     .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 42-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
-    .byte >kReuDirEntry
-    .byte >kReuCreate, >kReuOpen, >kReuReadAt, >kReuWriteAt
+    .byte >kReuCreate, >kReuWriteAt
     .byte >kPlot, >kLine, >kBox, >kFillBox
     .byte >kCircle, >kEllipse, >kFloodFill, >kGetPixel
     .byte >kClearBitmap, >kSetGfxColor, >kGfxChar, >kGfxString
@@ -316,11 +316,12 @@ libJumpHi:
     .byte >kFpCall
     .byte >kStrlen, >kStrcpy, >kStrcmp, >kSkipSpaces
     .byte >kByteToHex, >kHexDigit, >kNibbleToHex
-    .byte >kSidPlay, >kSidHush                              // 33-34: sid.lib
-    .byte >kIpcPost, >kIpcPick                             // 35-36: ipc.lib
-    .byte >kSpriteSheet, >kSpriteFrame, >kSpritePos        // 37-39: sprite.lib
-    .byte >kSpriteReg                                      // 40: sprite.lib
-    .byte >kMouseCall                                      // 41: mouse.lib (eager)
+    .byte >kSidPlay, >kSidHush                              // 30-31: sid.lib
+    .byte >kIpcPost, >kIpcPick                             // 32-33: ipc.lib
+    .byte >kSpriteSheet, >kSpriteFrame, >kSpritePos        // 34-36: sprite.lib
+    .byte >kSpriteReg                                      // 37: sprite.lib
+    .byte >kMouseCall                                      // 38: mouse.lib (eager)
+    .byte >kReuOpen, >kReuReadAt, >kReuDirEntry            // 39-41: fsread.lib
     .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 42-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
@@ -988,6 +989,7 @@ kIpcPick:       jsr libLazy
 //  way, so the only cost is that they are not adjacent to their siblings.
 libNameSid:     .text "sid.lib"; .byte 0
 libNameIpc:     .text "ipc.lib"; .byte 0
+libNameFsread:  .text "fsread.lib"; .byte 0
 
 //  kLibHold is NOT a library entry -- it is library-system machinery -- and it
 //  is pinned at $FFE6 (jumptable.inc names it and the assert below holds the

@@ -42,7 +42,7 @@ basicBinStart:
     .byte BASIC_DATA_SIZE        // +7:  instance data size (B/N + ceiling)
     .byte ZP_BASE                // +8:  ZP base
     .byte ZP_LEN                 // +9:  ZP len
-    .word (1 << LIB_FILESYS) | (1 << LIB_GFX) | (1 << LIB_FP)  // +10: libMask
+    .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_GFX) | (1 << LIB_FP)  // +10: libMask
     .byte name_end - taskName    // +12: name len
 taskName:
     .text "basic"                // +13: name (5 chars)

@@ -312,11 +312,17 @@
 .pc = $5000 + SHIFT
 .import source "src/libs/time.asm"
 
-// --- filesyslib - lib 1 (lazy), relocatable ---
-.segmentdef filesyslibOut [outBin="../tasks-out/temp/filesyslib." + variant + ".bin"]
-.segment filesyslibOut
+// --- fswritelib - lib 1 (lazy), relocatable; the WRITE half of the REU filesystem (format/save/delete/rename/create/writeAt) - split from fsread.lib so a read-only task does not hold write code ---
+.segmentdef fswritelibOut [outBin="../tasks-out/temp/fswritelib." + variant + ".bin"]
+.segment fswritelibOut
 .pc = $5000 + SHIFT
-.import source "src/libs/filesys.asm"
+.import source "src/libs/fswrite.asm"
+
+// --- fsreadlib - lib 9 (lazy), relocatable; the READ half (open/readAt/dirEntry) - what the shell and the read-only commands hold ---
+.segmentdef fsreadlibOut [outBin="../tasks-out/temp/fsreadlib." + variant + ".bin"]
+.segment fsreadlibOut
+.pc = $5000 + SHIFT
+.import source "src/libs/fsread.asm"
 
 // --- gfxlib - lib 2 (lazy), relocatable ---
 .segmentdef gfxlibOut [outBin="../tasks-out/temp/gfxlib." + variant + ".bin"]

@@ -2761,11 +2761,12 @@ gkHnStoreIt:
 //  so no tune is ever "too big" for this task.
 //  A failure here is silence with no child at all: the game plays without music and `ps`
 //  shows no child. It is NOT retried, because a kMalloc retry can EVICT another task.
-//  WARNING: NO kLibHold CALL, AND THAT IS THE POINT. filesys.lib is held for the whole
-//  session -- the hi-score table is WRITTEN at game over, and the child READS a tune file
-//  on every switch -- so there is no library left to hand back, and the call would be a
-//  no-op. The child can use those entries because a loaded library's jump entries are
-//  patched for the whole system, not per task.
+//  WARNING: NO kLibHold CALL, AND THAT IS THE POINT. `fswrite.lib` is held for the whole
+//  session -- the hi-score table is WRITTEN at game over -- so there is no library left to
+//  hand back, and the call would be a no-op. The child's tune reads go through the kernel's
+//  kReuFindFile/kReuDmaRange, so no filesystem read library is held; the child can use the
+//  write entries because a loaded library's jump entries are patched for the whole system,
+//  not per task.
 //  Clobbers A, X, Y and kArg.
 gkMusInit:
     lda #GK_MUS_WIN_PAGES

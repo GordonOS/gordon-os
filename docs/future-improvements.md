@@ -40,7 +40,7 @@ pocket without moving a pinned address.
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9, and a test in the yield/sleep path | yes | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey` spinning on a whole quantum |
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
-| **§10 FS directories** | a path parser behind filesys.lib (dispatching — `LIB_CALLS` is full) and a change to **every** consumer, host tool included; one global traversal handle | bytes yes, blast radius large | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
+| **§10 FS directories** | a path parser behind a new call index in `fsread.lib` (42 are free) and a change to **every** consumer, host tool included; one global traversal handle | bytes yes, blast radius large | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
 
@@ -154,7 +154,7 @@ SIG_CHLD would replace that poll; SIG_INT would let a wedged wait be abandoned.
 
 **What already ships.** No stream table, no file-descriptor table — nothing in `src/kernel`,
 `src/libs` or `src/tasks`. The nearest things are the REU filesystem's open record
-(`kReuOpen`/`kReuReadAt`/`kReuWriteAt` in `filesys.lib`) and the kernel's *global* transfer
+(`kReuOpen`/`kReuReadAt` in `fsread.lib`, `kReuWriteAt` in `fswrite.lib`) and the kernel's *global* transfer
 state (`reuFsFile`, `reuFsLen`, `reuFsFlags`, `reuDirBuf`) — global by design, which is why
 a second concurrent reader has to be excluded by convention.
 
@@ -271,8 +271,8 @@ filesystems. From inside an image, nothing: `reufs.py` already moves files in an
   disk model.
 - Two filesystems then coexist, and nothing in the tree can copy between them — that bridge
   is a second project, not a detail.
-- `filesys.lib` (2 438 B, 10 pool pages) is the model for where a driver *would* live: a lazy
-  library. But a driver that runs with the scheduler stopped is nothing like the existing
+- the filesystem libraries (`fsread.lib` 444 B + `fswrite.lib` 1 994 B, 10 pool pages
+  together) are the model for where a driver *would* live: a lazy library. But a driver that runs with the scheduler stopped is nothing like the existing
   libraries, none of which touch interrupt state.
 
 **Room today.** A library, so the pool pays 10-20 pages and the kernel pays nothing except
@@ -710,7 +710,7 @@ cold stub, which is how a libc would have to enter. There is no C toolchain in t
    the kernel's own API, zero page is per task and DMA-preserved, and each task has a 256-byte
    stack. Startup, console I/O and allocation have to be re-expressed on the syscalls
    ([syscall.md](syscall.md)), the screen routines ([kernel.md](kernel.md)), `kMalloc` and
-   [filesys.lib](lib-filesys.md).
+   [fsread.lib + fswrite.lib](lib-filesys.md).
 2. **A relocatable task, not a PRG.** The output must carry the header and be re-linkable at
    the pool's base — which is exactly what the derived-fixup pipeline already requires of
    assembly tasks. A `ld65` configuration plus a `crt0` that ends in the task entry contract

@@ -88,7 +88,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$E0C3-$E0F2` | 48B | `kernel.asm` | jump table group 2 (16 gfx/scroll entries) |
 | `$E0F3-$E0F5` | 3B | `kernel.asm` | `kPrintGlyphAt` -- the `$E000` band's own slack, where jump table group 2 stops |
 | `$E0F6-$E0F8` | 3B | `kernel.asm` | `kMouseCall` -- mouse.lib's one call entry, patched in place by `libLoad` |
-| `$E0F9-$E104` | 12B | `kernel.asm` | filesys.lib in-place I/O stubs (`kReuCreate`/`kReuOpen`/`kReuReadAt`/`kReuWriteAt`) |
+| `$E0F9-$E104` | 12B | `kernel.asm` | the in-place I/O entries (`kReuCreate`/`kReuOpen`/`kReuReadAt`/`kReuWriteAt`) |
 | `$E105-$E106` | 2B | — | free |
 | `$E107-$E118` | 18B | `kernel.asm` | kStrcmp/kFillMatrix/kSetGfxMode/kFillColorRam/kFpCall/kReuDmaRange |
 | `$E119` | 1B | — | free |
@@ -103,7 +103,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$F546-$F57F` | 58B | `semaphore.inc` | `semWait` + `semSignal` |
 | `$F580-$F5AF` | 48B | `screen-lock.inc` | `lockScreen` + `unlockScreen` |
 | `$F5B0-$F5F5` | 70B | `task-util.inc` | `getTaskName` |
-| `$F5F6-$F643` | 78B | `kernel.asm` | `reuCmpName` (filesys.lib helper) |
+| `$F5F6-$F643` | 78B | `kernel.asm` | `reuCmpName` (the name compare both filesystem halves use) |
 | `$F644-$F923` | 736B | `malloc.inc` | `kMalloc`/`kFree` (page-granular) |
 | `$F92E-$FA72` | 325B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` |
 | `$FA73-$FBDF` | 365B | `lib.inc` | library loader + name strings |

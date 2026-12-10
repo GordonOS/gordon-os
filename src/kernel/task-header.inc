@@ -68,7 +68,7 @@
 // --- +11/+12: libMask bits -----------------------------------------------
 //  One bit per library, so a task declares its dependencies as
 //
-//      .word (1 << LIB_FILESYS) | (1 << LIB_STRING)   // +11: libMask
+//      .word (1 << LIB_FSREAD) | (1 << LIB_STRING)    // +11: libMask
 //
 //  A libMask is a LIFETIME declaration: what a task declares stays in the
 //  pool until the task exits (or calls kLibHold) -- see
@@ -81,7 +81,7 @@
 //  reads that order and fails the build when it disagrees with this list,
 //  so the two cannot drift silently -- keep both in step.
 .const LIB_TIME     = 0   // 3 entries
-.const LIB_FILESYS  = 1   // 9 entries
+.const LIB_FSWRITE  = 1   // 6 entries -- the write half of the filesystem
 .const LIB_GFX      = 2   // 13 entries, eager
 .const LIB_FP       = 3   // 1 entry, eager
 .const LIB_STRING   = 4   // 7 entries
@@ -89,4 +89,5 @@
 .const LIB_IPC      = 6   // 2 entries, lazy
 .const LIB_SPRITE   = 7   // 4 entries (sheet/frame/pos/reg), eager
 .const LIB_MOUSE    = 8   // 1 entry, eager
-.const LIB_COUNT    = 9   // libraries the kernel descriptor tables define
+.const LIB_FSREAD   = 9   // 3 entries -- the read half of the filesystem
+.const LIB_COUNT    = 10  // libraries the kernel descriptor tables define

@@ -61,7 +61,7 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
   `sid.lib`.)
 - ⚠️ **A library can declare neither ZP nor a filesys reference** (a library's
   `libMask` is structurally `0`). If a participant needs to read or write the
-  REU FS, that task must declare `filesys.lib` itself.
+  REU FS, that task must declare the filesystem half it calls itself.
 
 ## `kIpcPost` — push a byte into a channel
 
