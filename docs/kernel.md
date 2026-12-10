@@ -403,7 +403,7 @@ Pop one key from the buffer. Returns 0 for empty buffer or key release events. U
 
 ### `kWaitKey` — `$E01B`
 
-Block until a key is pressed. While no key is waiting it **yields** (`SYS_YIELD`) between reads, so a task waiting for a key gives the CPU to the other tasks instead of spinning through its time slice; `kReadString` waits the same way. A task that does not own the keyboard keeps yielding until it gets focus and a key.
+Block until a key is pressed. While no key is waiting the task is **parked**: it yields (`SYS_YIELD`) and the scheduler does not run it again until a key can reach it (it owns the display and the ring holds a key), RUN/STOP+RESTORE names it, or nothing else is runnable. A waiting task therefore costs no task switches; `kReadString` waits the same way. A task that does not own the keyboard stays parked until it gets focus and a key.
 
 | | |
 |---|---|

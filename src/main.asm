@@ -534,7 +534,11 @@ crashPcHi:
 breakReq:
     .byte $ff
 
-// --- $4013-$401F: FREE (13B) ---
+// --- findNextAlive's all-idle fallback: the last key-waiter it skipped ($FF = none) ---
+fnaWaiter:
+    .byte $ff
+
+// --- $4014-$401F: FREE (12B) ---
 .pc = $4020 "savedSP"
 
 // --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---
@@ -545,10 +549,15 @@ savedSP:
     .fill MAX_TASKS, 0
 .assert "REU_STACK_BASE is $0000 (stackDma/initTCB_ptr compute task*256)", REU_STACK_BASE, 0
 
-// --- $4038-$404F: FREE (24B) ---
-//  taskState at $4050 is published to tasks (kernel-data.inc) and asserted below, so
-//  the area up to it keeps its size. Left unassembled, not filled, so the build map
-//  and verify-map see the gaps as free.
+// --- taskKeyWait: 1 = the task is parked in scanOrYield waiting for a key ---
+//  findNextAlive skips such a task unless it can get a key now (it owns the display
+//  and the ring holds one) or RUN/STOP+RESTORE has named it; the task stays TA_ALIVE,
+//  so eviction, focus hand-over, pause and every taskState reader are unaffected.
+//  Cleared for a slot by zeroSwitchShadow (spawn, cold restore, boot).
+taskKeyWait:
+    .fill MAX_TASKS, 0
+.label taskKeyWaitEnd = *
+.assert "taskKeyWait fills the gap below taskState exactly", taskKeyWaitEnd, $4050
 .pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---

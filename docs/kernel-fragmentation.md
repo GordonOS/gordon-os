@@ -25,8 +25,9 @@ splits a block further where it is useful (the per-file split comes from
 | Address | Size | File | What's there |
 |---|---|---|---|
 | `$0801-$080C` | 12B | `main.asm` | BASIC stub |
-| `$0810-$0E0B` | 1532B | `init.inc` + `scheduler.inc` + `irq.inc` + `syscall.inc` (the dispatcher and its 28B jump table, which ends at `$0EFF`) | Kernel core part 1 |
-| `$0E9C-$0EDF` | 68B | — | free — the core chain's growth room under the high sprite band |
+| `$0810-$0E5E` | 1615B | `init.inc` + `scheduler.inc` + `irq.inc` + `syscall.inc` (the dispatcher and its 28B jump table, `$0E43-$0E5E`) | Kernel core part 1 |
+| `$0E5F-$0EBF` | 97B | `kbAnyKey` + `reuDma8` | the any-key check and the glyph DMA's bank split |
+| `$0EC0-$0EDF` | 32B | — | free — the core chain's growth room under the high sprite band |
 | `$0EE0-$0EFF` | 32B | `slot-shadow.inc` | `clearKArgShadow` — zeroes a recycled slot's switch-block shadow when a task is spawned into it |
 | `$0F00-$0FBF` | 192B | (VIC) | **sprite slots 5-7** — three 64B VIC sprite data blocks the VIC fetches pixels from. Not free, and not kernel RAM |
 | `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` -- the `"mouse.lib"` name string (`libNameLo/Hi[8]` points at it), in the relocation slack above the band |
@@ -74,8 +75,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$CA8C-$CA98` | 13B | `kernel.asm` | `dlEvMaybeSelf` — caller-self detection for eviction (`dlEvMark`/`dlEvMarkShared`) |
 | `$CA99-$CBE5` | 333B | `main.asm` | dyn task tables + malloc table + per-task buffers |
 | `$CBE6-$CC7B` | 150B | `boot.inc` | boot task |
-| `$CC7C-$CCEF` | 116B | `readstr-resume.inc` | `scanOrYield` + `rsEnter`/`rsLostKeep` + `zeroSwitchShadow` |
-| `$CCF0-$CD0B` | 28B | — | free — below the pinned lib descriptors (`$CD0C`) |
+| `$CC7C-$CCFE` | 131B | `readstr-resume.inc` | `scanOrYield` + `rsEnter`/`rsLostKeep` + `zeroSwitchShadow` |
+| `$CCFF-$CD0B` | 13B | — | free — below the pinned lib descriptors (`$CD0C`) |
 | `$CD0C-$CD4B` | 64B | `main.asm` | lib descriptors |
 | `$CD4C-$CD5B` | 16B | `main.asm` | `dynTaskLibMask` |
 | `$CD5C-$CD6C` | 17B | — | free |
@@ -149,7 +150,7 @@ splits a block further where it is useful (the per-file split comes from
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
   the two chain growth rooms - `$FBF3-FC3E` (76B, the tail of the packed code
-  chain) and `$0E9C-$0EDF` (68B, after the kernel core, under the high sprite
+  chain) and `$0EC0-$0EDF` (32B, after the kernel core, under the high sprite
   band) - then the two below `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E`
   (18B), `$5434-$5456` (35B, below the loader band's pinned `$5457`),
   `$5676-$567C` (7B, between the scroll code and `rasterCommit`) and the

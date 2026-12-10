@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '568',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '492',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '33'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -203,12 +203,11 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} byt
 #  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCF0-$CD0B is the run
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
 #  kernel-data.inc publishes at $CD0C.
-$hit = @($runs | Where-Object { $_.Range -eq '4013-401F' })
-Check 'data gap 4013     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 13) ('{0} bytes free after the crash record and breakReq, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '4038-404F' })
-Check 'data gap 4038     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 24) ('{0} bytes free after savedSP, below taskState ($4050)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq 'CCF0-CD0B' })
-Check 'boot tail CCF0    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 28) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '4014-401F' })
+Check 'data gap 4014     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 12) ('{0} bytes free after the crash record, breakReq and fnaWaiter, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'taskKeyWait 4038  :' (Occupied 0x4038 0x404F) 'taskKeyWait fills the 24B gap between savedSP and taskState ($4050)'
+$hit = @($runs | Where-Object { $_.Range -eq 'CCFF-CD0B' })
+Check 'boot tail CCFF    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 13) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '0AAC-0ACF' })
 Check 'init tail 0AAC    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 36) ('{0} bytes free after initTCB_ptr, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'

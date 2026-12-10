@@ -29,12 +29,21 @@
 //  runs beside it instead of spinning through its own time slice. Both callers loop on $FF and reload
 //  what they need, so the yield's clobbers do not matter to them.
 //  Out: A = key, or $FF.  Clobbers A, X, Y.
+//  While it is parked in the yield, taskKeyWait marks it: findNextAlive then does not
+//  run it again until it can get a key (or everything else is idle too), so a waiting
+//  task costs no task switches. The mark is cleared as soon as it runs again; the
+//  caller's loop rescans, so a wake that finds nothing just parks it again.
 scanOrYield:
     jsr scanKeyboard
     cmp #$ff
     bne soyRts                  // a key: return it as is
+    ldx curTask
+    inc taskKeyWait,x           // 0 -> 1: park (a key queued meanwhile still wakes it)
     lda #SYS_YIELD
     jsr syscall                 // nothing yet: let the other tasks run
+    ldx curTask
+    lda #0
+    sta taskKeyWait,x           // running again: clear the mark
     lda #$ff
 soyRts:
     rts
@@ -105,6 +114,7 @@ zeroSwitchShadow:
     sta $df01                   // C64 -> REU, immediate
     lda #0
     sta $df0a                   // leave increment mode, as the other transfers expect
+    sta taskKeyWait,x           // a new or restarted task is not waiting for a key
     rts
 zsZero:
     .byte 0                     // never written

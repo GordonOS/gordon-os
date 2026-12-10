@@ -397,7 +397,14 @@ saveStackReu:
 // ==========================================
 //  findNextAlive -- round-robin, skip DEAD
 // ==========================================
+//  A task parked in scanOrYield (taskKeyWait) is skipped unless it can get a key now
+//  -- it owns the display and the ring holds one -- or RUN/STOP+RESTORE named it
+//  (the tick kills a break target only while it runs). If nothing else can run, the
+//  last parked task skipped is run anyway: it rescans and parks again, which is the
+//  idle loop.
 findNextAlive:
+    lda #$ff
+    sta fnaWaiter
     ldy #0
 fnaLoop:
     inc curTask
@@ -411,14 +418,30 @@ fnaChk:
     lda taskState,x
     cmp #TA_ALIVE               // only schedule ALIVE tasks
     bne fnaNext
+    lda taskKeyWait,x
+    bne fnaParked
+fnaGate:
     jsr childGate               // C=1: a thread child whose parent is not running
     bcs fnaNext
 fnaDone:
     rts
+fnaParked:
+    stx fnaWaiter               // the idle fallback, if nothing else can run
+    cpx breakReq
+    beq fnaGate                 // RUN/STOP+RESTORE's target: let the tick catch it
+    cpx kbFocus
+    bne fnaNext                 // no key can reach it
+    lda keybCount
+    bne fnaGate                 // a key is waiting for it
 fnaNext:
     iny
     cpy totalTasks
     bcc fnaLoop
+    ldx fnaWaiter
+    bmi fnaNone                 // nothing parked either
+    stx curTask                 // everything is idle: run a parked task
+    rts
+fnaNone:
     // No alive tasks -- reboot GordonOS.
     //  Through warmBootReset, which drops the state a warm reboot must not carry
     //  over (every library, and the sprite intent) and then `jmp start` -- see
