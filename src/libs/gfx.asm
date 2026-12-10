@@ -250,14 +250,15 @@ gxPiC64Clear:
     // REU pixel (RMW DMA)
 gxPiPixelReu:
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec
-    sbc #<$2000
     clc
     adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x
@@ -337,12 +338,17 @@ gxPimNoHi:
     sta (kPtr),y
     cli; rts
 gxPiMatrixReu:
-    // the matrix byte is addressed from kArg, which holds matrix-$0400 at this point
+    // the matrix byte is addressed from kArg, which holds matrix-$0400 (the cell index)
+    // at this point. gxReuFetch maps a C64 address A to slot + (A - $2000), the way the
+    // bitmap is laid out in the slot, and the slot's matrix is at slot + $2000
+    // (GFX_SLOT_MATRIX in kernel.inc) -- so the address handed over is $4000 + cell.
+    // Handing it $2000 + cell lands on slot + cell, the bitmap's first 1000 bytes, and
+    // every background kPlot then merges its colour nibble into a bitmap byte.
     lda kArg
-    clc; adc #<$2000
+    clc; adc #<$4000            // $2000 (gxReuFetch base) + $2000 (slot matrix)
     sta kPtr
     lda kArg+1
-    adc #>$2000
+    adc #>$4000
     sta kPtr+1
     lda #$0f                    // read mask unused: the merge below keeps the paper nibble
     jsr gxReuFetch
@@ -769,14 +775,15 @@ gxReuPut:
 gxReuFetch:
     sta kArg+6                  // the mask survives the DMA
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec
-    sbc #<$2000
     clc
     adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x
@@ -2763,12 +2770,15 @@ gxPixMcReu:
     ldy kArg+7
     jsr gxMcAddr
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec; sbc #<$2000
-    clc; adc taskGfxReuLo,x
+    clc
+    adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x
@@ -2843,12 +2853,15 @@ gxGpMc:
     rts
 gxGpMcReu:
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec; sbc #<$2000
-    clc; adc taskGfxReuLo,x
+    clc
+    adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x
@@ -2884,12 +2897,15 @@ gxFFReadMc:
     jsr kSurfDisplayed
     bcs gxFFReadMcC64
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec; sbc #<$2000
-    clc; adc taskGfxReuLo,x
+    clc
+    adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x

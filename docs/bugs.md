@@ -19,6 +19,61 @@
 # ACTIVE BUGS
 
 
+## Bug #231 — a background pixel in the first 256 bytes of a surface went one page below its slot ✅ FIXED (2026-12-10)
+
+**Symptom.** Run `fpdemo`, switch to the shell while it draws and back: the top of the sine
+curve that was drawn while it was in the background (text row 0, x 64-103) is missing. Every
+pixel a task plots, reads or tests in **text row 0, x 0-255** of a surface that is not
+displayed goes to the wrong REU address.
+
+**Root cause.** Five copies of the "slot + (C64 address - `$2000`)" arithmetic in `gfx.lib`
+(`gxPlot`'s REU pixel, `gxReuFetch` -- which every other background pixel path uses -- and
+three multicolour paths) did the low byte as `sec / sbc #<$2000 / clc / adc slotLo`, then the
+high byte as `sbc #>$2000 / adc slotHi`, so the high byte's `sbc` ran on the carry of the low
+byte's *add*. Slots start on a page boundary, so that add never carries, and the `sbc` always
+subtracted one extra; above `$20xx` the next `adc` happened to put it back, but for the first
+256 bytes of the bitmap (`$2000-$20FF`) the subtraction borrowed and the result was one page
+low. A write there missed the task's slot and landed 256 bytes below it -- the colour RAM
+tail of the slot below, or the unused end of the bank for the first slot in a bank -- and a
+read (`kGetPixel`, flood fill) saw that byte instead of the pixel. Present since
+`GordonOS v1.0 beta`.
+
+**Fix.** Compute the page offset first, with its own `sec`, then add the slot base so the low
+byte's carry flows into the high byte and the high byte's into the bank: `lda kPtr+1 / sec /
+sbc #>$2000 / sta kArg+1 / lda kPtr / clc / adc slotLo / sta kArg / lda kArg+1 / adc slotHi /
+sta kArg+1`. All five sites; +4 B each, `gfx.lib` 6,482 -> 6,502 B, still 26 pages (`basic`
+108, `musedit` 103 unchanged).
+
+**Verified.** VICE, the same image before and after: `fpdemo` drawn on screen throughout,
+and drawn with the display on the shell for 4 s and for 12 s, then dumped (bitmap + matrix):
+before, 13 bytes of row 0 differ from the reference; after, **0**.
+
+---
+
+## Bug #230 — `kPlot` on a background surface wrote its colour into the bitmap ✅ FIXED (2026-12-10)
+
+**Symptom.** Run `fpdemo`, switch to the shell while it draws and back: stray pixels appear
+in the top four text rows, often on cells the demo had drawn before it was switched away.
+
+**Root cause.** `gxPlot` sets a pixel and then the cell's colour nibble. For a surface that is
+not displayed the colour goes to the slot's video matrix at slot + `$2000`
+(`GFX_SLOT_MATRIX`). `979c0d9` ("fold the matrix slot write onto the shared REU pixel path")
+routed that write through `gxReuFetch`/`gxReuPut`, which map a C64 address `A` to
+slot + (`A` - `$2000`) -- the bitmap's layout -- but handed them `$2000 + cell`, so the
+read-modify-write landed on slot + cell: byte *cell* of the **bitmap**. Every background
+`kPlot` therefore kept the low nibble of one of the bitmap's first 1,000 bytes and OR'd the
+colour into its high nibble (`$03 -> $13`, `$08 -> $18` in the dumps), and the real matrix
+byte never got its colour. `gfxdemo` does not show it because it does not `kPlot` while in
+the background.
+
+**Fix.** Hand `gxReuFetch` `$4000 + cell` (its `$2000` base plus the slot matrix's `$2000`);
+same size.
+
+**Verified.** VICE: before, ~100 bytes of the first 1 KB differ from the reference after a
+4 s switch, the extra bits all `$10`; after this fix and #231's, **0** (bitmap and matrix).
+
+---
+
 ## Bug #229 — a half-typed shell line was lost when the display switched away ✅ FIXED (2026-12-10)
 
 **Symptom.** Type `fsi` in shell 1, switch to shell 2 and run `fsinfo` there, switch back to
