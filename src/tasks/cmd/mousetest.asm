@@ -32,7 +32,7 @@ mousetestBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word mousetestEnd - mousetest  // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
-    .word (1 << LIB_MOUSE)       // +10: libMask -- the 'l' path reads through it
+    .word (1 << LIB_MOUSE) | (1 << LIB_SCREEN)       // +10: libMask -- the 'l' path reads through it
     .byte mousetestNameEnd - mousetestName  // +12: name len
 mousetestName:
     .text "mousetest"

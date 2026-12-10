@@ -498,6 +498,7 @@ use in the 16-bit `libMask` at `+10`:
 | 7 | `sprite.lib` | `$0080` | eager |
 | 8 | `mouse.lib` | `$0100` | eager |
 | 10 | `joy.lib` | `$0400` | lazy |
+| 11 | `screen.lib` | `$0800` | lazy — `kShareScreen` is in it, so **every command that shares the shell's screen declares this bit** |
 
 `gfx.lib`, `fp.lib`, `sprite.lib` and `mouse.lib` load at spawn; the rest are
 pulled in on the first call to one of their entries. The authority is the
@@ -847,7 +848,7 @@ hiBinStart:
     .word hiEnd - hi             // +5:  code size = end - ENTRY LABEL
     .byte 0                      // +7:  data_size (0 = no instance buffer)
     .byte 0, 0                   // +8/+9: no ZP region
-    .word 0                      // +10: libMask = 0 (declare what you call; see §6)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- kShareScreen is a screen.lib call (§6)
     .byte hiNameEnd - hiName     // +12: name length
 hiName:
     .text "hi"

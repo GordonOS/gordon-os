@@ -109,18 +109,6 @@ srrBad:
     sec
     rts
 
-// --- getScrollRegion -- kGetScrollRegion entry ---
-//  Output: A = top, X = bottom, C=0. Y preserved.
-getScrollRegion:
-    ldx curTask
-    lda taskScrollTop,x
-    pha
-    lda taskScrollBottom,x
-    tax
-    pla
-    clc
-    rts
-
 // --- wrapClamp -- cursorCol already reset; cursorRow just incremented ---
 //  Clamps cursorRow to taskScrollBottom[curTask]; if it passed the bottom
 //  on a displayed surface, scrolls. Shared by printChar/printGlyph/newline

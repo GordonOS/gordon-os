@@ -43,7 +43,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$186F-$189E` | 48B | `tasks.inc` | `taskLo`/`taskHi` |
 | `$189F-$1A1A` | 380B | `main.asm` | lib runtime + `libJumpLo/Hi` (`LIB_CALLS` = 84 wide, 42 rows free) + `libColdOp/Lo/Hi` + gfx LUTs + font record/glyph scratch + `taskShadow`. ⚠️ The two tables end flush against `gfxRowLutLo`, so growing `LIB_CALLS` shifts this whole tail and every aliased copy of it |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` |
-| `$1BC3-$1C62` | 160B | — | free (the stub block's tail; `libStubsEnd` is asserted at `$1C63`) |
+| `$1BC3-$1C57` | 149B | — | free (the stub block's tail; `libStubsEnd` is asserted at `$1C58`) |
+| `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` -- screen.lib's name, pinned below `kJoyCall` |
 | `$1C63-$1C6D` | 11B | `main.asm` | `kJoyCall` + `libNameJoy` -- joy.lib's one lazy call entry and its name, pinned below `sysExit` |
 | `$1C6E-$1CBB` | 78B | `syscall.inc` | `sysExit`+`seClean` — the task-exit path and its cleanup |
 | `$1CC0-$1D15` | 86B | `sprite.inc` | `sprFrameDma` — the frame DMA (called by the library's `kSpriteFrame` and by `sprRestoreFrames`) |
@@ -99,20 +100,20 @@ splits a block further where it is useful (the per-file split comes from
 | `$E11A-$E247` | 302B | `kernel-vars.inc` | cursor/semaphore/keyboard vars |
 | `$E248-$E4CE` | 647B | `screen-io.inc` | screen + cursor + blit |
 | `$E4CF-$E7F0` | 802B | `keyboard.inc` | keyboard scan + ring buffer (the line editor is `string.lib`'s) |
-| `$E7F1-$E9B7` | 455B | `scroll-region.inc` (frag 1) | `slotRegionAddr`/`setScrollRegion`/`scrollScreen`/`scrollScreenFocused`/`blitCharAt`/`blitCharAtRev` |
-| `$EA3A-$EA58` | 31B | `scroll-region.inc` | `paRoute` — `kPrintCharAt`'s surface router |
-| `$EA59-$ECDB` | 643B | — | free — the line editor's old room; the band's unpinned tail slid down to close it |
+| `$E7F1-$E9AA` | 442B | `scroll-region.inc` (frag 1) | `slotRegionAddr`/`setScrollRegion`/`scrollScreen`/`scrollScreenFocused`/`blitCharAt`/`blitCharAtRev` |
+| `$EA2D-$EA4B` | 31B | `scroll-region.inc` | `paRoute` — `kPrintCharAt`'s surface router |
+| `$EA4C-$ECDB` | 656B | — | free — the line editor's and `getScrollRegion`'s old room; the band's unpinned tail slid down to close it |
 | `$ECDC-$F01B` | 320B | `gfx.inc` | bitmap mode switch + surface alloc + `printCharAt`. ⚠️ **`.pc`-anchored at `$ECDC`**: its data addresses are ABI (gfx.lib hardcodes `gfxPixelMasks`/`gfxCol`/`dispIsBitmap`/`kLineX1Lo`/`kBoxColor`), so it must not drift when `scroll-region.inc` changes size |
 | `$F01C-$F13B` | 288B | `text-blit.inc` | glyph blitters: `blitChar`/`blitFbCommon` (framebuffer) + `blitCharSlot`/`blitGlyphSlot` (REU slot); `blitGlyphFb` lives in the `$CDF5` pocket |
-| `$F13C-$F545` | 1034B | `screen-mgmt.inc` | surface alloc/free/share/view + `setGfxMode` |
+| `$F13C-$F3F1` | 694B | `screen-mgmt.inc` | surface alloc/free + `switchView` + `setGfxMode` (share/take/view are `screen.lib`'s) |
 | `$F546-$F57F` | 58B | `semaphore.inc` | `semWait` + `semSignal` |
 | `$F580-$F5AF` | 48B | `screen-lock.inc` | `lockScreen` + `unlockScreen` |
 | `$F5B0-$F5F5` | 70B | `task-util.inc` | `getTaskName` |
-| `$F5F6-$F643` | 78B | `kernel.asm` | `reuCmpName` (the name compare both filesystem halves use) |
-| `$F644-$F923` | 736B | `malloc.inc` | `kMalloc`/`kFree` (page-granular) |
-| `$F92E-$FA72` | 325B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` |
-| `$FA73-$FBDF` | 365B | `lib.inc` | library loader + name strings |
-| `$FBF3-FC3E` | 76B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
+| `$F4A2-$F4EF` | 78B | `kernel.asm` | `reuCmpName` (the name compare both filesystem halves use) |
+| `$F4F0-$F7CF` | 736B | `malloc.inc` | `kMalloc`/`kFree` (page-granular) |
+| `$F7DA-$F91E` | 325B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` |
+| `$F91F-$FA8B` | 365B | `lib.inc` | library loader + name strings |
+| `$FA9F-$FC3E` | 416B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
 | `$5434-$5456` | 35B | — | free — released by the font helpers when `fontDmaTo` took over the glyph DMA, below the pinned `$5457` |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
 | `$FF7E-$FF99` + `$FFE6-$FFE8` | 31B | `main.asm` | `sid.lib` + `ipc.lib` call entries and name strings, plus the `kLibHold` stub at the far end (`$FF9A-$FFE5` is free between them) — the block that must stay the last thing assembled. ⚠️ **The gfx scratch band below it ends at `$FF7D` with ZERO slack**: any growth anywhere in the kernel's code band collides with this block and fails the build |
@@ -126,10 +127,10 @@ splits a block further where it is useful (the per-file split comes from
 | File | Fragments |
 |---|---|
 | `dynload.inc` | ✅ **1** — `$4310-$529D` (the band continues with `warmSpriteReset`, the free pocket upstream of `dlProbeFit`, and `sprInstall`) |
-| `malloc.inc` | ✅ **1** — `$F644-$F923` |
-| `polevict.inc` | ✅ **1** — `$F92E-$FA72` |
-| `scroll-region.inc` | frag 1 `$E7F1-$E9B7` + `paRoute` `$EA3A-$EA58`; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` → `scroll-slot.inc` `$54AB-$5675` |
-| `kernel.asm` | jump table `$E000-$E118` (no spare entry left — `kMouseCall` took the last one); `reuCmpName` `$F652`; `blitGlyphFb` `$CDF5`; the gfx.lib working RAM at `$FC3F-$FF7D` (one block) |
+| `malloc.inc` | ✅ **1** — `$F4F0-$F7CF` |
+| `polevict.inc` | ✅ **1** — `$F7DA-$F91E` |
+| `scroll-region.inc` | frag 1 `$E7F1-$E9AA` + `paRoute` `$EA2D-$EA4B`; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` → `scroll-slot.inc` `$54AB-$5675` |
+| `kernel.asm` | jump table `$E000-$E118` (no spare entry left — `kMouseCall` took the last one); `reuCmpName` `$F4AE`; `blitGlyphFb` `$CDF5`; the gfx.lib working RAM at `$FC3F-$FF7D` (one block) |
 | gfx.lib working RAM | **1** — flood-fill + ellipse + circle all at `$FC3F-$FF7D` |
 | `main.asm` | BASIC stub `$0801`; `reuDirBuf` `$13D4`; static data block `$189F-$1A16` (lib tables + LUTs + font record + taskShadow); `libHold` `$1D16-$1D3F` (the pocket below the data heap, filled exactly); kernel data `$4000-$4303` + `freeList` `$4304`; `scratchBuf` `$C400`; dyn tables `$CA99`; lib descriptors `$CD0C`; `dynTaskLibMask` `$CD4C`; scroll-region data `$CD6D`; sid.lib + ipc.lib entries + stubs + names + `kLibHold` `$FF7E-$FFE8` |
 | `warm-boot-reset.inc` | **2 fragments** — `warmBootReset` `$181D-$1838` + `warmClearBufRecs` `$CA1B-$CA2B` |
@@ -150,7 +151,7 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  the two chain growth rooms - `$FBF3-FC3E` (76B, the tail of the packed code
+  the two chain growth rooms - `$FA9F-$FC3E` (416B, the tail of the packed code
   chain) and `$0EC0-$0EDF` (32B, after the kernel core, under the high sprite
   band) - then the two below `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E`
   (18B), `$5434-$5456` (35B, below the loader band's pinned `$5457`),

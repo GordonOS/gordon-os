@@ -215,3 +215,15 @@
 .const readStrPos        = $400C
 .const readStrStartRow   = $400D
 .const readStrLost       = $400E   // 1 = the line was left unfinished on losing focus
+
+// --- screen.lib's view of the kernel (kShareScreen and the other screen calls) ---
+//  Asserted in main.asm like the line editor's list above.
+.const screenOwner       = $40E1   // per-task: $FF = owns its surface, else the owner's slot
+.const taskCursorColor   = $CBCE
+.const taskScrollTop     = $CD6D
+.const taskScrollBottom  = $CD85
+.const taskGfxBg0        = $427D   // (= taskGfxBorder + 24)
+.const taskGfxBg1        = $4295
+.const taskGfxBg2        = $42AD
+.const doGfxSwitch       = $EDE1   // kArg = from task, X = to task: swap the displayed surface
+.const surfFreeSlot      = $F176   // X = owner: release its REU surface slot

@@ -43,12 +43,12 @@
 .const kAllocScreen   = $E04E
 .const kFreeScreen    = $E051
 .const kSwitchView    = $E054
-.const kViewScreen    = $E057
-.const kShareScreen   = $E05A
-.const kTakeScreenOwnership = $E05D
+.const kViewScreen    = $E057   // screen.lib call 46 (lazy) -- declare LIB_SCREEN
+.const kShareScreen   = $E05A   // screen.lib call 44 (lazy) -- declare LIB_SCREEN
+.const kTakeScreenOwnership = $E05D   // screen.lib call 45 (lazy) -- declare LIB_SCREEN
 .const kReadString    = $E060   // string.lib call 30 (lazy) -- declare LIB_STRING
 .const kSetTextColor  = $E063
-.const kSetCursorColor = $E066
+.const kSetCursorColor = $E066   // screen.lib call 48 (lazy) -- declare LIB_SCREEN
 .const kReuToC64      = $E069
 .const kReuFromC64    = $E06C
 .const kReuFillC64    = $E06F
@@ -98,7 +98,7 @@
 .const kAllocBitmap    = kAllocScreen
 .const kFreeBitmap     = kFreeScreen
 .const kSetScrollRegion = $E0E7
-.const kGetScrollRegion = $E0EA
+.const kGetScrollRegion = $E0EA   // screen.lib call 47 (lazy) -- declare LIB_SCREEN
 //  kScrollRegionDown -- scroll the task's region DOWN one row, blanking the top
 //  row: the mirror of kScrollScreen, which only scrolls up. No arguments, like
 //  kScrollScreen (the region is the task's own, and the cursor is left where the

@@ -376,6 +376,12 @@
 .pc = $5000 + SHIFT
 .import source "src/libs/joy.asm"
 
+// --- screenlib - lib 11 (lazy), relocatable; kShareScreen (the call every command makes at start-up to attach to the shell's surface), kTakeScreenOwnership, kViewScreen, kGetScrollRegion, kSetCursorColor -- calls 44-48, moved out of the resident kernel (docs/dynamic-libraries.md) ---
+.segmentdef screenlibOut [outBin="../tasks-out/temp/screenlib." + variant + ".bin"]
+.segment screenlibOut
+.pc = $5000 + SHIFT
+.import source "src/libs/screen.asm"
+
 // --- mousetest - declares LIB_MOUSE - the 1351 protocol readout (docs/lib-mouse.md): reads $D419/$D41A directly, with the PRA $DC00 multiplexer select and DDRA per bit under SEI, and prints the raw POT byte, the position mod 64, the delta since the last sample, the running total and PA5..PA0 of $DC00 on the shell's SHARED screen, refreshed once every 4 displayed frames. 'l' takes the same sample through mouse.lib instead, 'p' switches control port and 'h' cycles the hold; any other key exits. It takes the keyboard focus with kSwitchView (the format pattern) so the key read works, and does not consult mouseKind, so it diagnoses a machine the OS believes has no mouse. fsName is 9 chars: the REU FS caps a filename at 11, and the typed command is the FS name, not `name` ---
 .segmentdef mousetestOut [outBin="../tasks-out/temp/mousetest." + variant + ".bin"]
 .segment mousetestOut

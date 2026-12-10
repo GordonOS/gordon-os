@@ -18,7 +18,7 @@ pauseBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word pauseEnd - pause       // +5:  code size
     .byte 9, 0, 0                // +7:  data size (9B scratch), ZP base, ZP len
-    .word 0                      // +10: libMask = 0 (no libraries)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
     .byte pauseNameEnd - pauseName // +12: name len
 pauseName:
     .text "pause"

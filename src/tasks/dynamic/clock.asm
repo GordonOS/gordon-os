@@ -15,7 +15,7 @@ clockBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word clockEnd - clock       // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
-    .word (1 << LIB_TIME)        // +10: libMask
+    .word (1 << LIB_TIME) | (1 << LIB_SCREEN)        // +10: libMask
     .byte clockNameEnd - clockName // +12: name len
 clockName:
     .text "clock"

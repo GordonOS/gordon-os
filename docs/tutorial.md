@@ -313,8 +313,10 @@ formatScr:
 - **Exit on every path, including the error path.** The shell is blocked in
   `pcFgWait` until your `taskState` goes to 0. A command that returns with `rts`, or
   loops, hangs the prompt.
-- `format` declares `fswrite.lib` (`libMask = (1 << LIB_FSWRITE)`) because it calls
-  `kReuFormat`. **Declare every library you call** or you will `jsr` into a trap stub.
+- `format` declares `fswrite.lib` (`libMask = (1 << LIB_FSWRITE) | ...`) because it calls
+  `kReuFormat`, `string.lib` for `kReadString` and `screen.lib` for `kShareScreen` -- every
+  command that shares the shell's screen declares `LIB_SCREEN`. **Declare every library
+  you call** or the call fails instead of running.
 
 **Try this.** Add a usage line to your `count.com` that prints
 `? count <text>` when there is no argument — and note that you must print two
@@ -665,7 +667,7 @@ to check, in what order.
 | Symptom | Cause |
 |---|---|
 | `? bad task file` | a label before your entry point (code size too small), or the wrong `HDR_MAGIC` |
-| output goes nowhere | a `.com` without the `gettid` → `taskParent` → `kShareScreen` prologue |
+| output goes nowhere | a `.com` without the `gettid` → `taskParent` → `kShareScreen` prologue, or one that does not declare `LIB_SCREEN` (`kShareScreen` is a `screen.lib` call) |
 | `kReadString` returns empty | you do not hold `kbFocus` — call `kSwitchView` first |
 | the shell hangs | a `.com` that returned with `rts` instead of `SYS_EXIT` |
 | "worked alone, corrupt in pairs" | writable state in the code image, plus `KF_REENTRANT` |

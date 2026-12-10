@@ -18,7 +18,7 @@ dirBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word dirEnd - dir           // +5:  code size
     .byte 36, 0, 0               // +7:  data size (36B scratch), ZP base, ZP len
-    .word (1 << LIB_FSREAD) | (1 << LIB_STRING)  // +10: libMask
+    .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask
     .byte dirNameEnd - dirName   // +12: name len
 dirName:
     .text "dir"

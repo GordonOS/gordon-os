@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **1178 bytes across 33 pockets** |
+| Free space in the kernel's address space | **1520 bytes across 33 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **9 bytes**. The two larger runs (31 B at `$02A1`, 18 B at `$020D`) are below `$0801` and can never be used at all (VICE autostart takes the PRG's first block as the file start), and the 15-byte run after `kernelCoreEnd` is the core's own growth headroom, reserved for core changes |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
@@ -194,15 +194,15 @@ paid once per sprite, not once per frame.
 
 ---
 
-## 5. Libraries: the call-index space is the ceiling (40 of 84 free)
+## 5. Libraries: the call-index space is the ceiling (35 of 84 free)
 
 | | |
 |---|---|
-| Library **ids** available | **16** (`MAX_LIBS`), ids 0-10 in use |
-| Library **call indices** available | **84** (`LIB_CALLS`), **44 in use** (0-43) — the tables end flush against the first pinned address below them, and indices 44-83 are the `.fill` inside them |
-| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 40 free |
+| Library **ids** available | **16** (`MAX_LIBS`), ids 0-11 in use |
+| Library **call indices** available | **84** (`LIB_CALLS`), **49 in use** (0-48) — the tables end flush against the first pinned address below them, and indices 49-83 are the `.fill` inside them |
+| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 35 free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
-| `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BC2`, with `libStubsEnd` asserted `<= $1C63` (`kJoyCall`'s pinned entry and name take `$1C63-$1C6D`) — the tail `$1BC3-$1C62` is **160 bytes**, the one large free run a new kernel helper has to live in |
+| `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BC2`, with `libStubsEnd` asserted `<= $1C58` (`screen.lib`'s name takes `$1C58-$1C62`, `kJoyCall`'s entry and name `$1C63-$1C6D`) — the tail `$1BC3-$1C57` is **149 bytes**, a large free run a new kernel helper can live in |
 
 The cap counts **calls**, not libraries, and it is independent of eager vs lazy:
 `libEager` only decides *when* a library loads, while an index is consumed per
@@ -461,7 +461,7 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (1178B / 33 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Kernel address space tight (1520B / 33 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
 | Pool is 27.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

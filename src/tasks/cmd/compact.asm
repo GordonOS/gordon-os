@@ -33,7 +33,7 @@ compactBinStart:
     .word compactEnd - compact   // +5:  code size
     .byte CMP_DATA_SIZE          // +7:  instance buffer size
     .byte 0, 0                   // +8:  ZP base, ZP len
-    .word 0                      // +10: libMask = 0 (no libraries)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
     .byte compactNameEnd - compactName  // +12: name len
 compactName:
     .text "compact"

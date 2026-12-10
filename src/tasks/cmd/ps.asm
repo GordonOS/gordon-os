@@ -17,7 +17,7 @@ psBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word psEnd - ps             // +5:  code size
     .byte 7, 0, 0                // +7:  data size (7B scratch), ZP base, ZP len
-    .word (1 << LIB_STRING)      // +10: libMask
+    .word (1 << LIB_STRING) | (1 << LIB_SCREEN)      // +10: libMask
     .byte psNameEnd - psName     // +12: name len
 psName:
     .text "ps"

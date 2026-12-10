@@ -19,7 +19,7 @@ setfontBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word setfontEnd - setfont   // +5:  code size
     .byte 0, 0, 0                // +7:  data size (0), ZP base, ZP len
-    .word 0                      // +10: libMask = 0 (no libraries)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
     .byte setfontNameEnd - setfontName // +12: name len
 setfontName:
     .text "setfont"

@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '1178',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '1520',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '33'
 )
 
@@ -158,18 +158,20 @@ Check 'printGlyphAt tail :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byt
 #  `$FBF3-$FC3E` (76B): blitGlyphFb (9B) sits in the `$CDF5` pocket rather than in
 #  the chain, and what leaves the chain is what the chain can grow by. Growing
 #  past `$FC3E` trips the `.pc = $FC3F` anchor.
-#  `$EA59-$ECDB` (643B): the line editor's old room (kReadString is string.lib's).
-#  The band's tail after it -- blinkReset and scroll-region.inc's first fragment,
-#  which nothing publishes -- slid down to close the gap, so the space collects
-#  here as one run under gfx.inc's `$ECDC` anchor.
-$hit = @($runs | Where-Object { $_.Range -eq 'EA59-ECDB' })
-Check 'band tail EA59   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 643) ('{0} bytes free after scroll-region.inc, under gfx.inc ($ECDC) -- the line editor moved to string.lib' -f ($hit | ForEach-Object { $_.Size }))
+#  `$EA4C-$ECDB` (656B): the line editor's old room (kReadString is string.lib's)
+#  plus getScrollRegion's (screen.lib's). The band's tail after them --
+#  blinkReset and scroll-region.inc's first fragment, which nothing publishes --
+#  slid down to close the gaps, so the space collects here as one run under
+#  gfx.inc's `$ECDC` anchor.
+$hit = @($runs | Where-Object { $_.Range -eq 'EA4C-ECDB' })
+Check 'band tail EA4C   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 656) ('{0} bytes free after scroll-region.inc, under gfx.inc ($ECDC) -- the line editor and getScrollRegion moved to libraries' -f ($hit | ForEach-Object { $_.Size }))
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
-$hit = @($runs | Where-Object { $_.Range -eq 'FBF3-FC3E' })
-#  The code-chain growth run below the $FC3F gfx scratch pin: 76B. gfxOp ($ED5D) is one
+$hit = @($runs | Where-Object { $_.Range -eq 'FA9F-FC3E' })
+#  The code-chain growth run below the $FC3F gfx scratch pin: 416B (76B until
+#  shareScreen, takeScreenOwnership, viewScreen and setCursorColor went to screen.lib). gfxOp ($ED5D) is one
 #  byte of it -- the pixel write op sits after gfx.inc's pinned data block so that no
 #  address gfx.lib hardcodes moves, which is the one byte of chain room it costs.
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 76) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 416) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
 #  The `$E000` band's own slack: jump table group 2 ends at `$E0F2` and the band
 #  holds two more entries there -- kPrintGlyphAt took `$E0F3` and kMouseCall the
 #  last one, `$E0F6`, before the filesys stubs at `$E0F9`. The band now has no
@@ -178,14 +180,15 @@ Check 'kMouseCall E0F6  :' (Occupied 0xE0F6 0xE0F8) 'kMouseCall fills the band''
 #  The mouse.lib name string spends 10 of the 12 bytes that were the sprite
 #  band's relocation slack.
 Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the $0FC0 slack pocket'
-#  libStubsEnd's own margin: the block ends at $1BC3 and joy.lib's pinned entry +
-#  name block starts at $1C63 (just below sysExit's at $1C6E), which main.asm
-#  asserts as `libStubsEnd <= $1C63`. ONE cold stub plus the failure path is all
+#  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
+#  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
+#  at $1C6E); main.asm asserts `libStubsEnd <= $1C58`. ONE cold stub plus the failure path is all
 #  the lazy system has, so this run is the space a new stub-like helper has to
 #  live in -- and the whole point of it being this large is that the per-call
 #  stubs are gone.
-$hit = @($runs | Where-Object { $_.Range -eq '1BC3-1C62' })
-Check 'stub tail 1BC3   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 160) ('{0} bytes free between libStubsEnd ($1BC3) and kJoyCall ($1C63)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '1BC3-1C57' })
+Check 'stub tail 1BC3   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 149) ('{0} bytes free between libStubsEnd ($1BC3) and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 $hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))

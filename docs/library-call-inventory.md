@@ -9,9 +9,9 @@
 
 ## Methodology
 
-**Scope: library calls only, not the resident kernel.** GordonOS's 11
+**Scope: library calls only, not the resident kernel.** GordonOS's 12
 lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
-`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`) expose their calls through the **same**
+`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -20,7 +20,7 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 - Resident calls `jmp` straight to a routine implemented in `src/kernel/*.inc`.
 - **Library calls** `jsr libLazy` (one shared cold stub in
   `src/kernel/libstubs.inc`, for every lazy library: time, fswrite, fsread,
-  string, sid, ipc, joy) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
+  string, sid, ipc, joy, screen) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
   vector-block fail-safe in `src/kernel/lib.inc`, since these libraries are
   loaded eagerly per the caller's declared `libMask` rather than
   patched on first call) — either way, the entry only becomes the real
@@ -35,9 +35,9 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
   and `joy.lib`'s one entry (`kJoyCall`) is pinned at `$1C63`, just below
   `sysExit`, with its name string.
 
-This gives **44 library call entry points** across the 11 libraries.
+This gives **49 library call entry points** across the 12 libraries.
 
-**Finding call sites.** Same recipe as the kernel doc: for each of the 44
+**Finding call sites.** Same recipe as the kernel doc: for each of the 49
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
 `jmp <name>`, excluding full-comment lines and the `kName: jmp <target>`
 definition lines themselves. A line may carry more than one call, and every one
@@ -57,14 +57,14 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 ## Summary
 
-- 11 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 44 call entry points
+- 12 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 49 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full.
-- 38 of them have at least one call site in the current source tree; 6 have
+- 39 of them have at least one call site in the current source tree; 10 have
   none.
-- **255 total call sites** found across `src/`.
+- **278 total call sites** found across `src/`.
 
 ## By library
 
@@ -81,6 +81,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
 | [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 62 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
+| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 23 |
 
 ## time.lib
 
@@ -712,3 +713,77 @@ No call sites in the current source tree.
 |---|---:|
 | `src/tasks/dynamic/gortris.inc` | 1 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
+
+## screen.lib
+
+*lib 11, lazy — source: `src/libs/screen.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kShareScreen`](#ksharescreen) | `$E05A` | 23 | 23 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
+| [`kGetScrollRegion`](#kgetscrollregion) | `$E0EA` | 0 | 0 | Read the current surface's scroll region. |
+| [`kSetCursorColor`](#ksetcursorcolor) | `$E066` | 0 | 0 | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
+| [`kTakeScreenOwnership`](#ktakescreenownership) | `$E05D` | 0 | 0 | Transfer full ownership of a shared screen from a source task to the current task. |
+| [`kViewScreen`](#kviewscreen) | `$E057` | 0 | 0 | Switch the VIC-II display to another task's screen without taking keyboard focus -- peek without giving up input. |
+
+### kShareScreen
+
+`$E05A` — Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell).
+
+**23 calls** across 23 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/banner.inc` | 1 |
+| `src/tasks/cmd/compact.inc` | 1 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/del.inc` | 1 |
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/cmd/ipctest.inc` | 1 |
+| `src/tasks/cmd/kill.inc` | 1 |
+| `src/tasks/cmd/mouse.inc` | 1 |
+| `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/cmd/pause.inc` | 1 |
+| `src/tasks/cmd/prio.inc` | 1 |
+| `src/tasks/cmd/ps.inc` | 1 |
+| `src/tasks/cmd/rename.inc` | 1 |
+| `src/tasks/cmd/resume.inc` | 1 |
+| `src/tasks/cmd/setfont.inc` | 1 |
+| `src/tasks/cmd/speed.inc` | 1 |
+| `src/tasks/cmd/time.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/cmd/ws.inc` | 1 |
+| `src/tasks/dynamic/clock.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+
+### kGetScrollRegion
+
+`$E0EA` — Read the current surface's scroll region.
+
+No current call sites.
+
+No call sites in the current source tree.
+### kSetCursorColor
+
+`$E066` — Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle.
+
+No current call sites.
+
+
+No call sites in the current source tree.
+### kTakeScreenOwnership
+
+`$E05D` — Transfer full ownership of a shared screen from a source task to the current task.
+
+No current call sites.
+
+No call sites in the current source tree.
+### kViewScreen
+
+`$E057` — Switch the VIC-II display to another task's screen without taking keyboard focus -- peek without giving up input.
+
+No current call sites.
+
+No call sites in the current source tree.

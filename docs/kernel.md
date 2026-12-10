@@ -5,7 +5,7 @@
 > ⚠️ **Dynamic kernel libraries:** some cold calls are **lib-backed** — the
 > jump-table entry is an eager `jmp libTrap` or a lazy `jsr libLazy` that loads a
 > shared `.lib` binary (`time.lib`, `fsread.lib`, `fswrite.lib`, `gfx.lib`, `fp.lib`,
-> `string.lib`, `sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`, `joy.lib`) and is
+> `string.lib`, `sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`, `joy.lib`, `screen.lib`) and is
 > patched in place to the lib routine's real address. The behavior is
 > identical; only the implementation location differs. A load that **fails**
 > does not return into the command: after reporting `? could not load
@@ -1208,6 +1208,9 @@ Invalid (C=1, state unchanged): bottom ≥ 25, or top > bottom.
 
 ### `kGetScrollRegion` — `$E0EA`
 
+> **A `screen.lib` call** (lib 11, call 47): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E0EA`; the first call loads the library.
+
 Read the current surface's scroll region.
 
 | | |
@@ -1263,6 +1266,9 @@ Switch the VIC-II display to another task's screen. Does NOT affect where the cu
 
 ### `kViewScreen` — `$E057`
 
+> **A `screen.lib` call** (lib 11, call 46): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E057`; the first call loads the library.
+
 Switch the VIC-II display to another task's screen **without** changing keyboard focus. The current task keeps keyboard ownership — only the visual display changes. Use this when you want to peek at another screen without giving up input. Falls back to the default `$2000` display if the target has no screen.
 
 | | |
@@ -1279,6 +1285,9 @@ Switch the VIC-II display to another task's screen **without** changing keyboard
 ---
 
 ### `kShareScreen` — `$E05A`
+
+> **A `screen.lib` call** (lib 11, call 44): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E05A`; the first call loads the library.
 
 > ⚠️ **The target must OWN a surface.** `taskParent[me]` gives the task that
 > *spawned* you, which is the surface owner only one level deep — every `.com`
@@ -1307,6 +1316,9 @@ owned a private screen, it is freed. Only the owner can free the buffer.
 ---
 
 ### `kTakeScreenOwnership` — `$E05D`
+
+> **A `screen.lib` call** (lib 11, call 45): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E05D`; the first call loads the library.
 
 Transfer full ownership of a screen from a source task to the current task. The source
 slot is completely cleaned (`screenAlloc=0`, `screenOwner=0`). The current task becomes
@@ -1350,6 +1362,9 @@ already-printed text.
 ---
 
 ### `kSetCursorColor` — `$E066`
+
+> **A `screen.lib` call** (lib 11, call 48): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E066`; the first call loads the library.
 
 Set the cursor color for the current task's surface. Writes to the per-task `taskCursorColor`;
 the blink handler picks it up on the next toggle.

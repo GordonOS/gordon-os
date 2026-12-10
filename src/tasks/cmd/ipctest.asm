@@ -26,7 +26,7 @@ ipctestBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word ipctestEnd - ipctest   // +5:  code size
     .byte 0, 0, 0                // +7:  data size 0, ZP base, ZP len
-    .word (1 << LIB_IPC)         // +10: libMask
+    .word (1 << LIB_IPC) | (1 << LIB_SCREEN)         // +10: libMask
     .byte ipctestNameEnd - ipctestName  // +12: name len
 ipctestName:
     .text "ipctest"

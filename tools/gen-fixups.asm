@@ -3019,6 +3019,66 @@
     }
     .word $FFFF
 
+// --- screenlib - lib 11 (lazy), relocatable; kShareScreen (the call every command makes at start-up to attach to the shell's surface), kTakeScreenOwnership, kViewScreen, kGetScrollRegion, kSetCursorColor -- calls 44-48, moved out of the resident kernel (docs/dynamic-libraries.md) ---
+.var screenlibBase     = LoadBinary("../tasks-out/temp/screenlib.base.bin")
+.var screenlibShift    = LoadBinary("../tasks-out/temp/screenlib.shift.bin")
+.var screenlibCheck    = LoadBinary("../tasks-out/temp/screenlib.check.bin")
+.var screenlibNameLen  = screenlibBase.get(12)
+.var screenlibCodeSize = screenlibBase.getSize() - 256
+.var screenlibFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < screenlibBase.getSize(); i++) {
+    .if (((screenlibShift.get(i) & $FF) - (screenlibBase.get(i) & $FF)) == 1) {
+        .eval screenlibFixups.add(i - 256)
+    }
+}
+.print "screenlib: " + screenlibCodeSize + " bytes of code, " + screenlibFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < screenlibFixups.size(); f++) {
+    .var idx = 256 + screenlibFixups.get(f)
+    .if ((((screenlibBase.get(idx) & $FF) + 2) & $FF) != (screenlibCheck.get(idx) & $FF)) {
+        .error "screenlib: fixup verify failed at code offset " + screenlibFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var screenlibFi = 0
+.for (var i = 256; i < screenlibBase.getSize(); i++) {
+    .if ((screenlibFi < screenlibFixups.size()) && (i - 256 == screenlibFixups.get(screenlibFi))) {
+        .eval screenlibFi++
+    } else {
+        .if ((screenlibBase.get(i) & $FF) != (screenlibCheck.get(i) & $FF)) {
+            .error "screenlib: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "screenlib: relocation verification OK"
+
+.segmentdef screenlibFinal [outBin="../tasks-out/screenlib.bin"]
+.segment screenlibFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, screenlibBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding to the 256-byte page.
+    .fill 11 + screenlibNameLen, screenlibBase.get(2 + i)      // flags..name
+    .word screenlibFixups.size()                          // fixup count (16-bit)
+    .word 256 + screenlibCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + screenlibNameLen > 256) {
+        .error "screenlib: header overflow"
+    }
+    .fill 256 - (17 + screenlibNameLen), 0                // pad to the 256-byte page
+    .fill screenlibCodeSize, screenlibBase.get(256 + i)         // code body
+    .for (var f = 0; f < screenlibFixups.size(); f++) {
+        .word screenlibFixups.get(f)
+    }
+    .word $FFFF
+
 // --- mousetest - declares LIB_MOUSE - the 1351 protocol readout (docs/lib-mouse.md): reads $D419/$D41A directly, with the PRA $DC00 multiplexer select and DDRA per bit under SEI, and prints the raw POT byte, the position mod 64, the delta since the last sample, the running total and PA5..PA0 of $DC00 on the shell's SHARED screen, refreshed once every 4 displayed frames. 'l' takes the same sample through mouse.lib instead, 'p' switches control port and 'h' cycles the hold; any other key exits. It takes the keyboard focus with kSwitchView (the format pattern) so the key read works, and does not consult mouseKind, so it diagnoses a machine the OS believes has no mouse. fsName is 9 chars: the REU FS caps a filename at 11, and the typed command is the FS name, not `name` ---
 .var mousetestBase     = LoadBinary("../tasks-out/temp/mousetest.base.bin")
 .var mousetestShift    = LoadBinary("../tasks-out/temp/mousetest.shift.bin")

@@ -18,7 +18,7 @@ prioBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word prioEnd - prio         // +5:  code size
     .byte 10, 0, 0               // +7:  data size (10B scratch), ZP base, ZP len
-    .word 0                      // +10: libMask = 0 (no libraries)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
     .byte prioNameEnd - prioName // +12: name len
 prioName:
     .text "prio"

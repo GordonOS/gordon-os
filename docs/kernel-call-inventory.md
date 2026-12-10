@@ -47,7 +47,7 @@ constants. Every task imports that file and calls kernel routines by name
   `kIpcPost`, `kIpcPick`, `kSpriteSheet`, `kSpriteFrame`, `kSpritePos`,
   `kSpriteReg`.
 
-That leaves **59 resident kernel entry points** — the `k*` constants in
+That leaves **54 resident kernel entry points** — the `k*` constants in
 `jumptable.inc` whose `kernel.asm` (or `main.asm`) target is a real resident
 label, including the helper entries explicitly marked `(resident)` in the
 source comments (`kReuDirPageDma`, `kReuCmpName`, `kReuFindFile`,
@@ -91,13 +91,13 @@ API surface this document is inventorying.
 
 ## Summary
 
-- 59 resident kernel entry points in scope (the `k*` jump-table
+- 54 resident kernel entry points in scope (the `k*` jump-table
   constants in `src/kernel/jumptable.inc` whose `kernel.asm` target is a real
   resident routine, not a `libLazy`/`libTrap` library dispatch — see
   [Methodology](#methodology)).
-- 51 of them have at least one call site in the current source tree;
-  8 have none (listed at the end).
-- **1259 total call sites** found across `src/`.
+- 50 of them have at least one call site in the current source tree;
+  4 have none (listed at the end).
+- **1236 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -117,7 +117,6 @@ API surface this document is inventorying.
 | [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 25 | 3 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 24 | 13 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 23 | 23 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
-| [`kShareScreen`](#ksharescreen) | `$E05A` | 23 | 23 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 22 | 22 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kAllocScreen`](#kallocscreen) | `$E04E` | 20 | 17 | Allocate a 10KB REU surface slot for the current task, cleared to pixels=0/bg0; colours come from `kArg`. |
 | [`kEnableCursor`](#kenablecursor) | `$E012` | 20 | 8 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
@@ -512,38 +511,6 @@ Erase the live blink cursor block at its saved position and force the next blink
 ``$E045`` — **23 calls** across 23 file(s)
 
 Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/banner.inc` | 1 |
-| `src/tasks/cmd/compact.inc` | 1 |
-| `src/tasks/cmd/copy.inc` | 1 |
-| `src/tasks/cmd/del.inc` | 1 |
-| `src/tasks/cmd/dir.inc` | 1 |
-| `src/tasks/cmd/format.inc` | 1 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/cmd/ipctest.inc` | 1 |
-| `src/tasks/cmd/kill.inc` | 1 |
-| `src/tasks/cmd/mouse.inc` | 1 |
-| `src/tasks/cmd/mousetest.inc` | 1 |
-| `src/tasks/cmd/pause.inc` | 1 |
-| `src/tasks/cmd/prio.inc` | 1 |
-| `src/tasks/cmd/ps.inc` | 1 |
-| `src/tasks/cmd/rename.inc` | 1 |
-| `src/tasks/cmd/resume.inc` | 1 |
-| `src/tasks/cmd/setfont.inc` | 1 |
-| `src/tasks/cmd/speed.inc` | 1 |
-| `src/tasks/cmd/time.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
-| `src/tasks/cmd/ws.inc` | 1 |
-| `src/tasks/dynamic/clock.inc` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-
-### kShareScreen
-
-``$E05A`` — **23 calls** across 23 file(s)
-
-Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell).
 
 | File | Calls |
 |---|---:|
@@ -1112,9 +1079,5 @@ Part of the public API (defined in `jumptable.inc`, implemented in
 | `kCursorAddr` | `$E042` | Compute the screen RAM address at the current cursor position into `kPtr`, without moving the cursor. |
 | `kDynFree` | `$E093` | Free a dynamic task's table entry and any bitmap pages it reserved; a no-op for statically-compiled tasks. |
 | `kFreeBitmap` | (alias of `kFreeScreen`) | Free the current task's bitmap slot; a no-op if it isn't a bitmap task. |
-| `kGetScrollRegion` | `$E0EA` | Read the current surface's scroll region. |
 | `kLibHold` | `$FFE6` | Release every library the calling task declared except those in the keep mask -- hands the pool pages back early instead of waiting for task exit. Every task now declares exactly the libraries it uses, so nothing calls it. |
-| `kSetCursorColor` | `$E066` | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
 | `kSpriteCollide` | `$CDE7` | Read the frame-latched sprite collision masks, and clear them. |
-| `kTakeScreenOwnership` | `$E05D` | Transfer full ownership of a shared screen from a source task to the current task. |
-| `kViewScreen` | `$E057` | Switch the VIC-II display to another task's screen without taking keyboard focus -- peek without giving up input. |

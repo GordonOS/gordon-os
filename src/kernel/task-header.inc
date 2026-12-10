@@ -91,4 +91,6 @@
 .const LIB_MOUSE    = 8   // 1 entry, eager
 .const LIB_FSREAD   = 9   // 3 entries -- the read half of the filesystem
 .const LIB_JOY      = 10  // 1 entry (kJoyCall), lazy -- the joystick in either port
-.const LIB_COUNT    = 11  // libraries the kernel descriptor tables define
+.const LIB_SCREEN   = 11  // 5 entries, lazy -- kShareScreen, kTakeScreenOwnership,
+                          //   kViewScreen, kGetScrollRegion, kSetCursorColor
+.const LIB_COUNT    = 12  // libraries the kernel descriptor tables define

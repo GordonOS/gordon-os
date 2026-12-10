@@ -18,7 +18,7 @@ copyBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word copyEnd - copy         // +5:  code size
     .byte 22, 0, 0               // +7:  data size (22B scratch), ZP base, ZP len
-    .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE)     // +10: libMask
+    .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_SCREEN)     // +10: libMask
     .byte copyNameEnd - copyName // +12: name len
 copyName:
     .text "copy"

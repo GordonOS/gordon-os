@@ -1013,7 +1013,8 @@ This also transfers keyboard focus to the calling task. Use F-keys or the `view`
 
 ### Sharing a Screen
 
-A task can attach itself to another task's surface via `kShareScreen`. Both
+A task can attach itself to another task's surface via `kShareScreen` (a `screen.lib` call:
+declare `LIB_SCREEN`, as every command does). Both
 tasks then write to the same surface — ideal for overlay displays.
 
 ```asm

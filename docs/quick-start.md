@@ -884,7 +884,7 @@ taken: [programmers-guide.md](programmers-guide.md) § Pool fragmentation.
 
 **Dynamic libraries:** cold kernel code ships as shared `.lib` binaries —
 `time.lib`, `fsread.lib`, `fswrite.lib`, `gfx.lib`, `fp.lib`, `string.lib`,
-`sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`, `joy.lib` — loaded into the pool on
+`sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`, `joy.lib`, `screen.lib` — loaded into the pool on
 demand and freed automatically when their last consumer exits. `gfxdemo`
 pulls in `gfx.lib`; `clock`/`time` pull in `time.lib`;
 `dir`/`type` pull in `fsread.lib`, while `save`/`del`/`rename`/`format` and

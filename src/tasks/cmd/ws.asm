@@ -18,7 +18,7 @@ wsBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word wsEnd - ws             // +5:  code size
     .byte 15, 0, 0               // +7:  data size (15B scratch), ZP base, ZP len
-    .word (1 << LIB_STRING)      // +10: libMask (kByteToDec)
+    .word (1 << LIB_STRING) | (1 << LIB_SCREEN)      // +10: libMask (kByteToDec)
     .byte wsNameEnd - wsName     // +12: name len
 wsName:
     .text "ws"

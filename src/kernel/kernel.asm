@@ -92,12 +92,12 @@ kGetTaskName:   jmp getTaskName
 kAllocScreen:   jmp allocScreen
 kFreeScreen:    jmp freeScreen
 kSwitchView:    jmp switchView
-kViewScreen:    jmp viewScreen
-kShareScreen:   jmp shareScreen
-kTakeScreenOwnership: jmp takeScreenOwnership
+kViewScreen:    jsr libLazy        // screen.lib
+kShareScreen:   jsr libLazy        // screen.lib
+kTakeScreenOwnership: jsr libLazy        // screen.lib
 kReadString:    jsr libLazy        // string.lib call 30 (the line editor)
 kSetTextColor:  jmp setTextColor
-kSetCursorColor: jmp setCursorColor
+kSetCursorColor: jsr libLazy        // screen.lib
 kReuToC64:      jmp reuToC64
 kReuFromC64:    jmp reuFromC64
 kReuFillC64:    jmp reuFillC64
@@ -154,7 +154,7 @@ kSetGfxColor:   jmp libTrap         // call 21
 kGfxChar:       jmp libTrap         // call 22
 kGfxString:     jmp libTrap         // call 23
 kSetScrollRegion: jmp setScrollRegion
-kGetScrollRegion: jmp getScrollRegion
+kGetScrollRegion: jsr libLazy        // screen.lib
 kBlitChar:      jmp blitCharAt
 kBlitCharRev:   jmp blitCharAtRev
 

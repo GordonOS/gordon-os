@@ -52,30 +52,41 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 # resident task loads them in its startup sequence.
 $LiveLazy = @{
     # --- one-shot commands: the library loads as the command runs ---
-    'clock'   = @('time.lib')                        # prints the TOD
-    'time'    = @('time.lib')                        # reads and sets the TOD
-    'ps'      = @('string.lib')                      # hex fields
-    'dir'     = @('fsread.lib', 'string.lib')        # reads the directory, prints names
-    'type'    = @('fsread.lib')                      # streams a file out
-    'format'  = @('fswrite.lib', 'string.lib')       # formats the FS, prompts through kReadString
-    'rename'  = @('fswrite.lib')                     # FS work
-    'copy'    = @('fsread.lib', 'fswrite.lib')       # FS work, both halves
-    'del'     = @('fsread.lib', 'fswrite.lib', 'string.lib')   # FS work, compares names
-    'banner'  = @('fsread.lib')                      # reads the .bnr
-    'fstest'  = @('fsread.lib', 'fswrite.lib')       # its whole job
+    'clock'   = @('time.lib', 'screen.lib')                        # prints the TOD
+    'time'    = @('time.lib', 'screen.lib')                        # reads and sets the TOD
+    'ps'      = @('string.lib', 'screen.lib')                      # hex fields
+    'dir'     = @('fsread.lib', 'string.lib', 'screen.lib')        # reads the directory, prints names
+    'type'    = @('fsread.lib', 'screen.lib')                      # streams a file out
+    'format'  = @('fswrite.lib', 'string.lib', 'screen.lib')       # formats the FS, prompts through kReadString
+    'rename'  = @('fswrite.lib', 'screen.lib')                     # FS work
+    'copy'    = @('fsread.lib', 'fswrite.lib', 'screen.lib')       # FS work, both halves
+    'del'     = @('fsread.lib', 'fswrite.lib', 'string.lib', 'screen.lib')   # FS work, compares names
+    'banner'  = @('fsread.lib', 'screen.lib')                      # reads the .bnr
+    'fstest'  = @('fsread.lib', 'fswrite.lib', 'screen.lib')       # its whole job
     'sidplay' = @('sid.lib')                         # kReuFindFile/kReuLoad are KERNEL entries
     'musedit' = @('fsread.lib', 'fswrite.lib', 'sid.lib')     # opens the tune, plays it
-    'ipctest' = @('ipc.lib')                         # its whole job
+    'ipctest' = @('ipc.lib', 'screen.lib')                         # its whole job
     # --- resident tasks: the load happens in the startup sequence ---
     'shell'   = @('fsread.lib', 'string.lib')        # the boot target runs "runbatch boot"
     'basic'   = @('fsread.lib', 'fswrite.lib')       # opens its REU working file ("basicwrk")
-    'edit'    = @('fsread.lib', 'fswrite.lib', 'string.lib')  # opens the document; hex task id
+    'edit'    = @('fsread.lib', 'fswrite.lib', 'string.lib', 'screen.lib')  # opens the document; hex task id
     'grview'  = @('fsread.lib')                      # reads the .pic it was given
     'granim'  = @('fsread.lib')                      # opens the film's manifest, streams chunks
     'grpaint' = @('fsread.lib', 'fswrite.lib')       # resolves the band's image ("gpui.bin")
     'godzi'   = @('sid.lib')                         # loads its two tunes, plays through sid.lib
     'gortris' = @('fswrite.lib', 'sid.lib', 'joy.lib')  # loads the tune + the hi-score table, plays, reads the stick
     'grknoid' = @('fswrite.lib', 'sid.lib', 'joy.lib')  # loads the hi-score table + three tunes, plays, reads the stick
+    # --- commands that only attach to the shell's surface (kShareScreen) ---
+    'compact' = @('screen.lib')                      # kShareScreen at start-up
+    'kill'    = @('screen.lib')                      # kShareScreen at start-up
+    'mouse'   = @('screen.lib')                      # kShareScreen at start-up
+    'mousetest' = @('screen.lib')                      # kShareScreen at start-up
+    'pause'   = @('screen.lib')                      # kShareScreen at start-up
+    'prio'    = @('screen.lib')                      # kShareScreen at start-up
+    'resume'  = @('screen.lib')                      # kShareScreen at start-up
+    'setfont' = @('screen.lib')                      # kShareScreen at start-up
+    'speed'   = @('screen.lib')                      # kShareScreen at start-up
+    'ws'      = @('screen.lib')                      # kShareScreen at start-up
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

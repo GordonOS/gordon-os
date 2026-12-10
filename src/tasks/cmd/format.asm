@@ -18,7 +18,7 @@ formatBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word formatEnd - format     // +5:  code size
     .byte 3, 0, 0                // +7:  data size (3B scratch), ZP base, ZP len
-    .word (1 << LIB_FSWRITE) | (1 << LIB_STRING)  // +10: libMask -- fswrite (the format)
+    .word (1 << LIB_FSWRITE) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask -- fswrite (the format)
                                  //      + string (kReadString, the confirmation prompt)
     .byte formatNameEnd - formatName // +12: name len
 formatName:
