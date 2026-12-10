@@ -57,7 +57,7 @@ same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) — one generic lazy stub, 42 free call slots
 - [x] [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) — `filesys.lib` splits into `fsread.lib` + `fswrite.lib`
 - [x] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (VICE-verified; untested on a C64 Ultimate)
-- [ ] [1](#1-remove-taskstackreulohi) — drop `taskStackReuLo/Hi`
+- [x] [1](#1-remove-taskstackreulohi) — drop `taskStackReuLo/Hi`
 - [ ] [2](#2-move-the-per-task-readstr-state-out-of-c64-ram) — move the per-task `readStr` state into the kArg DMA
 - [ ] [8](#8-stop-tracking-the-reu-images-in-this-repo) — stop tracking the REU images (needs the decision first)
 
@@ -121,10 +121,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
   `-ExpectTotal`/`-ExpectPockets` and updates [memory-map.md](../memory-map.md) in the same
   commit.
 - **Kernel core part 1** (`$0810-$0E0B`: `init`, scheduler, IRQ, syscall dispatcher) is
-  one chain ending at `syscallTbl`. It is followed by a **145 B free run `$0E52-$0EE2`**
-  (its growth room), then `clearKArgShadow` at `$0EE3`, then the sprite slots at `$0F00`.
-  Nothing inside core part 1 is published to tasks, so code there may grow or shrink,
-  limited only by `.assert "syscall: table ends below the sprite band"`.
+  one chain ending at `syscallTbl`. It is followed by its growth room (**59 B,
+  `$0EA8-$0EE2`** after item 1), then `clearKArgShadow` at `$0EE3`, then the sprite slots
+  at `$0F00`. **One thing inside it is published:** `osName`/`osVersion`, which the shell
+  reads at `$0AD0`/`$0AD9` (asserted). They are now pinned with `.pc = $0AD0`, so `init`
+  can change size freely (its spare room is the pocket `$0AA2-$0ACF` just below them);
+  code after the strings (scheduler, IRQ, dispatcher) can grow or shrink, limited by
+  `.assert "syscall: table ends below the sprite band"`.
 - **Kernel core part 2** (`$0FCC-$13C9`: `spawnCore`, syscalls) has only **10 B** of
   headroom before `reuDirBuf` (`kernelCoreEnd <= $13D4`).
 - The **`$E11A` band** (`kernel-vars.inc`, `screen-io.inc`, `keyboard.inc`, …) is pinned:
@@ -1391,7 +1394,27 @@ resource L1 does not create: fixed jump-entry addresses.
 
 ### 1. Remove `taskStackReuLo/Hi`
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Result.** `stackDma` and `initTCB_ptr` compute the address (`lda saveSP` / `lda #$F8` for
+the low byte, `txa` for the high byte); the boot fill loop is gone; `main.asm` leaves
+`$4020-$404F` unassembled and asserts `REU_STACK_BASE == 0`.
+- **The plan was wrong about one thing:** removing `init`'s bytes moved `osName`/`osVersion`,
+  which the shell reads at fixed addresses (`$0AD0`/`$0AD9`, asserted). They are now pinned
+  with `.pc = $0AD0`, so `init`'s 46 freed bytes became the pocket **`$0AA2-$0ACF`** (a good
+  home for boot-time code such as R4's REU size probe) instead of reaching the core run.
+- **Space:** free total 524 → **626 B across 32 pockets** (+102 B): the data gap
+  `$4020-$404F` (48 B), the init pocket (46 B), and the core run `$0EA8-$0EE2` 51 → 59 B
+  (`stackDma`'s 8 B). `verify-map.ps1` pins both new pockets by name.
+- **Speed** (`tools/measure-cycles.py`): two-task switch 1,196 → **1,176** cycles; with a
+  64-byte ZP window 1,484 → **1,464** (−20, two stack transfers × 10).
+- **Verified:** under py65, `initTCB_ptr` writes the right 8-byte frame at `$00:(slot)F8`
+  with `savedSP = $F7` and no stray writes for all 24 slots, and `stackDma` saves and
+  restores correctly for all 24 slots at four stack depths (192 checks). In VICE (scratch
+  image, kernel bytes confirmed against the build): boot, `ipctest` → `ipc PASS`, `fstest`
+  → `fstest: ok`, three resident tasks spawned, two killed and respawned into the freed
+  slots (`ps` correct), and `sidplay tetris` keeping time (+59/+60 jiffies a second) with
+  four other tasks runnable.
 
 **Problem.** Two 24-byte tables in kernel data
 ([main.asm:532-536](../../src/main.asm#L532), `$4020-$404F`) hold each task's REU stack
