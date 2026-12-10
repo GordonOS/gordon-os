@@ -74,7 +74,7 @@ reasons are under [Recommended order](#recommended-order-for-the-open-items)).
 
 Open, in order:
 
-1. [ ] [C1](#c1-ci-builds-the-kernel-and-tasks) — CI builds the kernel and tasks
+1. [x] [C1](#c1-ci-builds-the-kernel-and-tasks) — CI builds the kernel and tasks
 2. [x] [K2](#k2-key-waits-block-instead-of-polling) — key waits block instead of polling
 3. [x] [K1](#k1-move-the-line-editor-into-stringlib) — the line editor moves into `string.lib`
 4. [x] [K5](#k5-screen-calls-move-into-screenlib) — `kShareScreen` and four unused screen calls move into a new `screen.lib` (decided 2026-12-10: before K3)
@@ -2792,7 +2792,7 @@ two under it, or accept a 13th page, which is fine for a command.
 
 ### C1. CI builds the kernel and tasks
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** CI runs only the source-level gates
 ([gates.yml](../../.github/workflows/gates.yml) says so in its header). Layout breaks,
@@ -2855,8 +2855,17 @@ failed the build (both ways a failed assert can present), and a ceiling set belo
 measured path's total failed `--max`; on the untouched tree every step passes, and
 `py65`'s differential and library tests still pass.
 
+**In CI.** Both workflows are green on Linux: `gates` (the source-only half) and `build`,
+which spends about 45 s and reports the same figures as a Windows build — 273 asserts,
+705 B across 30 pockets, `layout OK: 149 entries`, `ceilings: 19 checked, 0 over` with
+identical cycle counts, and every py65 test passing. The first run paid for the workflow
+on its own: it failed on `check-zp-map.py`'s `Path.read_text(newline=...)`, an API that
+only exists from Python 3.13 while the job pins 3.12, so a local `.venv` newer than CI's
+no longer hides a stdlib call the floor does not have.
+
 **Done when** a pull request that breaks a pinned address, overflows the pool or slows a hot
-path fails CI.
+path fails CI — which it does: the job stops at the first failing step, as the first run
+showed.
 
 ### C2. py65 functional tests of kernel routines
 
