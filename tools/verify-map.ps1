@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '516',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '524',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 

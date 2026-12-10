@@ -159,6 +159,26 @@ NotEqual:
 
 Important: status event bits are cleared by reading the status register, so code that needs to preserve status information should save the value immediately.
 
+### When a poll is not needed
+
+An **immediate** command (execute bit set, `$FF00` trigger off — `$90`/`$91`/`$92`)
+starts the transfer as the write to `$DF01` completes, and the REU takes the bus: it holds
+the CPU off until the last byte has moved. From the CPU's side the transfer is
+synchronous — the instruction after `sta $DF01` runs with it finished — so a poll for
+end-of-block can only ever succeed on its first read. The poll is still needed when the
+program wants the status *value*: the verify-fault bit, or a REU interrupt it has enabled
+(`$DF09`), whose pending bit only a status read clears.
+
+GordonOS relies on this. `kArgDma`, `zpDma`, `curRowDma`, `curOnDma`
+(`src/kernel/scheduler.inc`) and `reuDma8` (`src/kernel/syscall.inc`) return straight after
+the trigger; nothing writes `$DF09`, and none of them is a verify. The leftover end-of-block
+bit is harmless to every later poll, because each poll follows its own trigger, which has
+also finished by then. Verified in VICE (`ipctest` PASS, `fstest` ok, a tune keeping time
+while two other tasks force a switch on every tick); see
+[bugs.md](bugs.md) for the earlier finding that removing the scheduler's stack-transfer waits
+changed nothing. Confirm on any new REU implementation (an FPGA REU such as the C64
+Ultimate's) before relying on it there.
+
 ---
 
 # 4. COMMAND — `$DF01`
@@ -820,6 +840,12 @@ plp
 is useful.
 
 ### Waiting for DMA
+
+> On a 1750-style REU, an immediate transfer holds the CPU off the bus until it ends, so
+> no interrupt is taken *during* it: an IRQ that arrives meanwhile is serviced after the
+> last byte (which is why long transfers delay interrupts — see §3, "When a poll is not
+> needed"). The pattern below matters for code that starts a transfer and polls later,
+> or for the `$FF00`-triggered form.
 
 Once the DMA has started, there is generally no reason to keep IRQs disabled.
 

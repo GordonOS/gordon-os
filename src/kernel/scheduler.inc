@@ -296,6 +296,21 @@ sdDone:
     rts
 
 // ==========================================
+//  NO STATUS POLL -- kArgDma, zpDma, curRowDma and curOnDma end at the trigger.
+//  An immediate command (execute set, the $FF00 trigger off: $90/$91) starts the
+//  transfer as the write to $DF01 completes, and the REU holds the CPU off the bus
+//  until the last byte has moved, so the instruction after the store runs with the
+//  transfer finished. A status read could only ever see end-of-block, and reuWait
+//  cost 21 cycles a call for that. Three things make leaving $DF00 unread safe:
+//  nothing enables REU interrupts ($DF09 is never written), so an unread status
+//  cannot hold the IRQ line; no caller looks at A or the flags these return; and
+//  no transfer here is a verify, so there is no fault bit to collect. The stale
+//  end-of-block it leaves is harmless to every later poll (stackDma's included):
+//  each of them follows its own trigger, which has finished by then too.
+//  reuDma8 (syscall.inc) relies on the same behaviour for the glyph path.
+// ==========================================
+
+// ==========================================
 //  kArgDma -- DMA the 8-byte kArg/kResult block for task X to/from its shadow
 //  In:  A = $90 (C64 -> REU) or $91 (REU -> C64); X = task index
 //  The shadow address is `task x 8` at a page-aligned base, so the shift IS the
@@ -315,8 +330,8 @@ kArgDma:
     lda #8; sta $df07
     lda #0; sta $df08; sta $df0a
     pla
-    sta $df01
-    jmp reuWait                 // reuWait's rts returns to our caller
+    sta $df01                   // done when this store retires: see NO STATUS POLL
+    rts
 
 // ==========================================
 //  zpDma -- DMA task X's declared ZP window to/from its REU shadow
@@ -336,8 +351,8 @@ zpDma:
     lda #$00; sta $df08            // length hi (max 240)
     lda #REU_CTRL_INC; sta $df0a   // increment mode
     pla
-    sta $df01
-    jmp reuWait                    // reuWait's rts returns to our caller
+    sta $df01                   // done when this store retires: see NO STATUS POLL
+    rts
 
 // ==========================================
 //  curRowDma -- the surface's cursor column/row (2B) to/from the slot tail
@@ -356,8 +371,8 @@ curRowDma:
     lda #2; sta $df07
     lda #0; sta $df08; sta $df0a
     pla
-    sta $df01
-    jmp reuWait                 // reuWait's rts returns to our caller
+    sta $df01                   // done when this store retires: see NO STATUS POLL
+    rts
 
 // ==========================================
 //  curOnDma -- the surface's cursorOn byte (1B) to/from the slot tail
@@ -380,8 +395,8 @@ curOnDma:
     lda #1; sta $df07
     lda #0; sta $df08; sta $df0a
     pla
-    sta $df01
-    jmp reuWait                 // reuWait's rts returns to our caller
+    sta $df01                   // done when this store retires: see NO STATUS POLL
+    rts
 
 // ==========================================
 //  saveStackReu -- switch-away half of the stack transfer
