@@ -18,7 +18,7 @@
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
-| **Python** | 3.9+ in `.venv` | the generator, gate and publish tools |
+| **Python** | 3.12+ in `.venv` | the generator, gate and publish tools (CI builds and tests on 3.12, so a stdlib call newer than that fails the pull request) |
 | **PowerShell** | 5.1 | every script under `tools/` |
 
 Two facts shape everything else:
@@ -128,6 +128,11 @@ python -m pip install Pillow imageio-ffmpeg py65
 `imageio-ffmpeg` is the recommended FFmpeg because it **vendors a static binary**: there
 is no system package to install and nothing to add to `PATH`. A machine that already has
 an `ffmpeg` works just as well.
+
+**CI builds and tests on Python 3.12** (`.github/workflows/build.yml`), so a stdlib call
+that only exists in a newer release fails there and not in a 3.13 `.venv` — that is how
+`Path.read_text(newline=...)` (3.13+) was caught. Run the venv at the same minor as CI if
+you would rather see those first locally.
 
 ### VS Code extensions
 
