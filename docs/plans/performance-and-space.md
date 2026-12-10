@@ -85,6 +85,7 @@ before starting a second one.
 - [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
 - [ ] [F3](#f3-80-column-text) — 80-column text
 - [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
+- [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -150,6 +151,7 @@ the **43 B** one after core part 1 (`$0EB8-$0EE2`). Six items plus item 2's grow
 | R3 — RUN/STOP+RESTORE | ~45 B | 1 B |
 | R4 — refuse a small REU | ~60 B (it is `init` code) | — |
 | V1 — vertical-blank callback | ~55 B (dispatch + `vblForget`) | 3 B |
+| V2 — NMI raster splits | ~4 B in `stackDma`; the rest goes to `$FFA5`, init and the `$1BC3` run | a few bytes |
 | 2 — `clearKArgShadow`, at the top of the run | grows downward by N | — |
 | **total** | **≈ 382 B against 43 B** | |
 
@@ -876,7 +878,7 @@ its scroll time in two large DMAs that this item leaves alone: `dir` and `LIST` 
 the 40 characters of the line being written, not the scroll. Two consequences:
 
 - the item helps typing and short output far more than it helps a long listing;
-- the raster-jitter argument in [Considered and not worth doing](#considered-and-not-worth-doing)
+- the raster-jitter argument in [V2](#v2-raster-splits-through-a-cia-2-nmi)
   leans on `printChar`'s interrupts-off window, and `scrollScreen` holds `sei` across a
   transfer of up to ~6 KB. That window is unmeasured and is almost certainly the larger of
   the two, so **item 3 does not shrink the worst `sei` window** and should not be sold as
@@ -1659,39 +1661,8 @@ included.
   1,956 fixups costs roughly 0.1 s at load (estimate).
 - **Merging the small `.com` commands into the shell.** It would make the resident shell
   bigger in task memory to save REU space, which is plentiful.
-- **Raster interrupts for tasks at visible lines** (colour splits, mode splits, sprite
-  multiplexing). Wiring them up is easy: the kernel owns the raster interrupt and could run
-  a table of (line, routine) pairs for the display owner for ~80 B. What cannot be had is
-  running them **on time**. On PAL a line is 63 cycles, and three things delay interrupts:
-  - the timer tick (IRQ prologue plus `switchTask`, measured 197 + 162-1,268 cycles):
-    ~6 lines on a tick that stays on the same task, ~23 on one that really switches, on
-    about 1 frame in 10, because 59.2 ticks drift against 50.1 frames;
-  - kernel calls that run with interrupts off, e.g. `printChar` for its whole 715 cycles:
-    up to ~11 lines per character, continuously while any task prints;
-  - REU transfers, which halt the CPU so no interrupt is taken: ~32 lines for `granim`'s
-    2,000-byte chunks, ~160 for a 10 KB screen switch.
-
-  A split would jump by 20-30 lines several times a second; cycle-exact effects are out of
-  the question. Moving context switches into the vertical blank (keeping the CIA only for
-  counting) would remove the first source but break music: the SID player is a task woken
-  on every 59.2 Hz tick, and it would get the CPU at most 50 times a second under load.
-  Items 3-5 only shrink these delays. The one variant that works is a callback in the
-  vertical blank, where lateness does not show: [V1](#v1-a-vertical-blank-callback-for-the-display-owner).
-
-  **Re-checked after items 6, 1, 2, R1-R3 and J2** (the verdict stands, and is stronger):
-  - a two-task switch is now 1,089 cycles, so a tick that switches still costs ~20 lines;
-  - `printChar` holds `sei` from its first instruction to its last, **including
-    `wrapClamp`'s scroll**: two REU transfers of up to ~6 KB each plus the colour-matrix move,
-    an estimated 15-20k cycles (not yet measured), which is most of a 312-line frame. Any
-    task that prints and scrolls would make a split miss a whole frame, not wobble by a few
-    lines;
-  - REU transfers from tasks (`granim`, file reads) still halt the CPU.
-
-  Making splits work would mean letting the raster interrupt nest inside the tick handler
-  (the tick DMAs the stack page, so nesting is only safe in chosen windows), shortening every
-  `sei` section in the print and scroll paths, and splitting long REU transfers. That is a
-  rework of the scheduler and the screen code, not an item. Only **whole-screen** effects
-  timed from the vertical blank are realistic; see V1's smooth-scrolling notes.
+- **Raster splits through the raster IRQ** -- moved: the analysis and the NMI route that
+  replaces it are item [V2](#v2-raster-splits-through-a-cia-2-nmi), which is now planned.
 
 ---
 
@@ -1726,6 +1697,7 @@ explicitly how it keeps them at 108 and 103 pages.
 | F2 | persistence and clock on the Ultimate | feature | investigate first | — |
 | F3 | 80-column text | feature | very large | L1 |
 | V1 | vertical-blank callback for the display owner | display | small–medium | — (shares a helper with B2) |
+| V2 | raster splits at visible lines through a CIA #2 NMI | display | medium | — (independent of V1; shares its ownership rules) |
 
 ### R1. Input waits yield the CPU
 
@@ -2338,7 +2310,8 @@ install its own.
 line 0, right after the sprite commit, so its register writes land before the visible
 picture starts: tear-free fine scrolling and colour changes, and frame-exact pacing without
 polling. General raster splits at visible lines are **not** offered; see
-[Considered and not worth doing](#considered-and-not-worth-doing) for why.
+[V2](#v2-raster-splits-through-a-cia-2-nmi) for why the raster IRQ cannot do them, and for the
+NMI route that can.
 
 **How to implement.**
 1. **Published state** (three bytes in a free kernel pocket, added to `kernel-data.inc`):
@@ -2493,8 +2466,9 @@ until the questions below are answered).**
      visible window in at the new offset on each coarse step. Same cost as option 1, but the
      task scrolls over a world bigger than the screen -- what a scrolling game wants.
   3. *Part of the screen only* (a ticker, a game field). Needs a split at a visible line,
-     which the timing analysis in [Considered and not worth doing](#considered-and-not-worth-doing)
-     rules out. Whole-screen only.
+     which the raster IRQ cannot time. [V2](#v2-raster-splits-through-a-cia-2-nmi)'s NMI
+     splits can, so a fixed status line over a scrolling field becomes possible once V2 is
+     in.
 - **Kernel work any option needs, besides V1 and the corrections above:** a rule for the
   38-column / 24-row bits (`$D016` bit 3, `$D011` bit 3) that hide the ragged edge while
   scrolling -- the kernel owns these surface bits today; and resetting bits 0-3 of both
@@ -2514,3 +2488,170 @@ until the questions below are answered).**
 7. Core part 1 run: V1 or R4 -- which one gets it, and where does the other go?
 8. Before starting: add `--only scroll` to `measure-cycles.py`, so the scroll's interrupts-off
    window is measured rather than estimated.
+
+### V2. Raster splits through a CIA #2 NMI
+
+- [ ] Implemented and tested.
+
+**Problem.** A task cannot change a VIC register at a chosen **visible** line -- a colour
+bar, a status line in another colour, a fixed band over a scrolling field. The kernel owns
+the raster IRQ at line 0, and running further raster IRQs for tasks does not help: an IRQ is
+blocked by every `sei` in the kernel, and those windows are long and frequent. The analysis,
+kept from when this was filed under "not worth doing":
+
+**Raster interrupts for tasks at visible lines** (colour splits, mode splits, sprite
+multiplexing). Wiring them up is easy: the kernel owns the raster interrupt and could run
+a table of (line, routine) pairs for the display owner for ~80 B. What cannot be had is
+running them **on time**. On PAL a line is 63 cycles, and three things delay interrupts:
+- the timer tick (IRQ prologue plus `switchTask`, measured 197 + 162-1,268 cycles):
+  ~6 lines on a tick that stays on the same task, ~23 on one that really switches, on
+  about 1 frame in 10, because 59.2 ticks drift against 50.1 frames;
+- kernel calls that run with interrupts off, e.g. `printChar` for its whole 715 cycles:
+  up to ~11 lines per character, continuously while any task prints;
+- REU transfers, which halt the CPU so no interrupt is taken: ~32 lines for `granim`'s
+  2,000-byte chunks, ~160 for a 10 KB screen switch.
+
+A split would jump by 20-30 lines several times a second; cycle-exact effects are out of
+the question. Moving context switches into the vertical blank (keeping the CIA only for
+counting) would remove the first source but break music: the SID player is a task woken
+on every 59.2 Hz tick, and it would get the CPU at most 50 times a second under load.
+Items 3-5 only shrink these delays. The one variant that works is a callback in the
+vertical blank, where lateness does not show: [V1](#v1-a-vertical-blank-callback-for-the-display-owner).
+
+**Re-checked after items 6, 1, 2, R1-R3 and J2** (the verdict stands, and is stronger):
+- a two-task switch is now 1,089 cycles, so a tick that switches still costs ~20 lines;
+- `printChar` holds `sei` from its first instruction to its last, **including
+  `wrapClamp`'s scroll**: two REU transfers of up to ~6 KB each plus the colour-matrix move,
+  an estimated 15-20k cycles (not yet measured), which is most of a 312-line frame. Any
+  task that prints and scrolls would make a split miss a whole frame, not wobble by a few
+  lines;
+- REU transfers from tasks (`granim`, file reads) still halt the CPU.
+
+Making splits work would mean letting the raster interrupt nest inside the tick handler
+(the tick DMAs the stack page, so nesting is only safe in chosen windows), shortening every
+`sei` section in the print and scroll paths, and splitting long REU transfers. That is a
+rework of the scheduler and the screen code, not an item. With the raster IRQ, only
+**whole-screen** effects timed from the vertical blank are realistic (V1); the NMI below
+sidesteps the `sei` windows instead of shrinking them.
+
+**The keyboard and `sei`, looked at separately** (`measure-cycles.py` on the current tree):
+
+| in the timer tick, interrupts off throughout | cycles | lines |
+|---|---:|---:|
+| `irqHandler` up to `jsr switchTask`, 2 tasks (includes `kbPoll`) | 211 | ~3 |
+| `kbPoll`, no key down (item 5's any-key check) | 97 | ~1.5 |
+| `kbPoll`, a key held (plus `scanKeyboardHw`'s 321) | ~420 | ~7 |
+| `switchTask`, two tasks, a real switch | 1,089 | ~17 |
+
+- **The keyboard is not the problem.** A `cli` around `kbPoll` and the sleep loop would win
+  a few lines at most; the switch cannot run with interrupts on because it swaps the stack
+  page.
+- **`sei` is the kernel's locking scheme.** About 59 sites in the kernel and 33 in the
+  libraries. Most are rare (task load, spawn, `kMalloc`, screen allocation, library load).
+  The continuous ones are text output (`printChar`, `printGlyph`, `printCharAt`, `newline`
+  and the scroll), the REU copy helpers, `fontGlyph` -- and **every syscall**. They exist
+  because kernel code is not re-entrant: `kPtr`, `srcPtr`, the font scratch and the cursor
+  are shared by all tasks. Shrinking the windows means a re-entrant kernel, a different
+  project.
+- **New since R1:** `syscall` sets `sei` on entry and keeps it through the switch, and since
+  R1 every idle shell and key wait yields continuously. So the CPU switches far more often
+  than once per tick, and with a few idle tasks much of each frame is spent in ~1,100-cycle
+  interrupts-off switches. The "~20 lines on about 1 frame in 10" above assumes only the
+  tick switches; it now understates the delay.
+
+**What it solves.** Splits at visible lines that stay on their line while tasks print,
+yield and switch -- which no raster IRQ can do in this kernel. Independent of V1 (whole-screen
+updates in the vertical blank); together they allow smooth scrolling of a field under a fixed
+status line.
+
+**The idea.** `sei` masks IRQs only. CIA #2 drives the **NMI** line, which `sei` cannot
+block. Its timer A, set to one frame (PAL 63 x 312 = 19,656 cycles) and started once at a
+known raster line, then fires at that line every frame whatever the kernel is doing.
+
+**Findings from a first look (to confirm when this is picked up).**
+1. **CIA #2 is free.** `init.inc` only disables its interrupts (`$DD0D`, lines 278-279);
+   nothing writes `$DD00` (the VIC stays in bank 0) or uses its timers, and there is no
+   disk or serial code. Both timers are available.
+2. **No drift.** CIA #2 counts the CPU's own clock, so a timer locked once stays on its line.
+   The lock is a short `sei` wait on `$D012` at boot, then starting the timer.
+3. **Several splits from one timer.** The handler reloads the latch with the period to the
+   next event, the periods summing to one frame ("change at line 120, restore at line 250" is
+   two events). Timer B is spare as well.
+4. **One kernel window to close: `stackDma`'s switch-in half**
+   ([scheduler.inc:271-282](../../src/kernel/scheduler.inc#L271)). After the transfer that
+   brings the new task's stack in, the code polls the REU and then does `ldx saveSP / txs`
+   -- ~15 cycles in which SP still points into the OLD stack, so an NMI pushes 3 bytes inside
+   the new task's live stack. Fix: before the switch-in transfer, park SP low (e.g. `$0F`),
+   so a push lands in bytes no task uses and the transfer does not cover; ~4 B. The other
+   two `txs` (`init.inc` at boot, `lfeRestart` in `libstubs.inc`) are harmless. This also
+   removes the same, rarer risk R3's RESTORE has today.
+5. **The NMI line is edge-triggered.** If CIA #2's interrupt is not acknowledged by reading
+   `$DD0D`, the line stays low and RESTORE goes dead (no new edge). So the handler reads
+   `$DD0D` first, on every NMI: the timer bit means a split; no bit means RESTORE, and only
+   then does R3's RUN/STOP check run.
+6. **Jitter is up to most of a line.** The NMI waits for the current instruction, and on a
+   bad line the VIC holds the CPU for 40-43 cycles. A colour split's edge can therefore move
+   by up to one line: fine for a band that changes in the border or between text rows, not
+   for cycle-exact effects (those need the usual double-interrupt tricks).
+7. **REU transfers still delay it.** The CPU is halted for a whole transfer, so splits glitch
+   during a screen switch (10 KB), a text scroll (~6 KB twice) and large task transfers
+   (`granim`'s 2 KB chunks). A game that does not print or stream is clean.
+8. **No PAL/NTSC detection today.** The kernel assumes PAL (comments only). The usual test
+   (does the raster reach line 311?) is a few bytes of init; NTSC periods are 17,095 cycles
+   (65 x 263), or 16,768 on old NTSC machines (64 x 262).
+9. **Register rules are stricter than V1's.** A split runs mid-frame while the kernel may be
+   changing `$D011`/`$D016`/`$D018` (a screen-mode switch). A split writes only registers the
+   kernel never writes (border, background, the multicolour registers) -- or, if it changes
+   a kernel-owned one, restores the kernel's value in a later event of the same frame.
+
+**How to implement (sketch).**
+1. **Boot:** detect PAL/NTSC, then lock CIA #2 timer A to the frame (wait for the raster line
+   under `sei`, load the latch, start the timer continuous) and enable its NMI (`$DD0D` =
+   `$81`). Init code: ~30 B, which competes with R4 for the 36 B init tail at `$0AAC`.
+2. **NMI dispatch**, in front of R3's handler: read `$DD0D`; timer bit set -> run the display
+   owner's split routine (if registered, the owner resident, as V1's state test) and reload
+   the latch for the next event; otherwise fall into R3's RESTORE code. ~15 B; the pinned
+   `$FFA5` block has 2 B free, so part of R3's code moves to the `$1BC3` run behind a `jmp`.
+3. **`stackDma`:** park SP before the switch-in transfer (finding 4).
+4. **Registration:** a split table (line/period and routine) owned by one slot, cleared on
+   kill, swap-out and slot reuse (`clearKArgShadow`), and inactive while its owner does not
+   hold the display -- the same rules as V1.
+5. **Display switch:** restore every register a split may touch when the display changes
+   hands.
+
+**The split routine's contract** (as V1's callback, stricter): runs in NMI context, possibly
+inside any kernel code including an interrupt handler; touches only VIC registers and its
+own bytes; no kernel calls, no zero page, no `kArg`, no REU registers; a few bytes of stack;
+ends with `rts`; short (a few lines' worth of cycles).
+
+**Space.** ~15 B dispatch, ~30 B init, ~4 B `stackDma`, a few bytes of data and the
+registration clear. Tight but plausible with the `$1BC3` run (160 B).
+
+**Traps.**
+- An NMI can land anywhere, including inside R2/R3's own handlers and the IRQ handler: the
+  routine must not assume any kernel state.
+- A crashing split routine (`BRK` in NMI context) and a looping one need the same handling
+  V1's findings describe -- a "split running" flag consulted by `irqBrk` and the RESTORE path.
+- The RESTORE path must keep working with the timer running (finding 5).
+
+**Questions to answer before implementing.**
+1. Which first use: a colour bar demo, or a status line over V1's scrolling field?
+2. How many events per frame to support (a fixed small table, or one routine that reloads
+   the latch itself)?
+3. Registration: published bytes, an inert syscall slot (8 or 9), or a library entry?
+4. NTSC: detect and support both, or PAL only with a refusal on NTSC?
+5. Who restores split registers on a display switch: the kernel (a fixed register list) or
+   the owner?
+6. Init space: V2's ~30 B or R4 in the `$0AAC` tail, and where does the other go?
+
+**Verify.**
+- A demo task with two splits (background colour at two visible lines): steady, edge wobble
+  of at most one line, while another task prints continuously and two idle shells yield.
+- RESTORE+RUN/STOP still breaks a task with the timer running; RESTORE alone does nothing.
+- F-key away and back: the split stops and resumes; the other screen shows no leftover
+  colour. `kill` the task, `run` another into the slot: nothing stale runs.
+- A stress run of task switches with the timer running: no stack corruption (finding 4).
+
+**Done when** a registered task gets splits at visible lines that hold while other tasks
+print and switch, RESTORE still works, and no slot reuse, kill, eviction or display switch
+can run a stale split.
