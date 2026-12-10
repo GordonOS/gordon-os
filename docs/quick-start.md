@@ -787,8 +787,8 @@ run basic              ← open/create the BASIC working file (basicwrk)
   reversal, so placing the paddle stays precise while chasing with it is fast:
   **`j`** and
   **`k`** to move, **SPACE** to serve, **`p`** to pause, **`q`** to leave. The
-  port-2 joystick path is written but **has not been played-tested** — the dev
-  setup has no stick. The bounce angle comes from where the ball met the paddle
+  port-2 joystick is read through `joy.lib`, but a real stick press **has not been
+  played-tested** — the dev setup has no stick. The bounce angle comes from where the ball met the paddle
   (floored so it can never climb straight up) plus english from the paddle's own
   movement, so a paddle held against a wall adds nothing. Five lives, a per-level
   launch ramp (level 5 launches at twice level 1), a colour pulse on the ball, and
@@ -885,7 +885,7 @@ taken: [programmers-guide.md](programmers-guide.md) § Pool fragmentation.
 
 **Dynamic libraries:** cold kernel code ships as shared `.lib` binaries —
 `time.lib`, `fsread.lib`, `fswrite.lib`, `gfx.lib`, `fp.lib`, `string.lib`,
-`sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib` — loaded into the pool on
+`sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`, `joy.lib` — loaded into the pool on
 demand and freed automatically when their last consumer exits. `gfxdemo`
 pulls in `gfx.lib`; `clock`/`time` pull in `time.lib`;
 `dir`/`type` pull in `fsread.lib`, while `save`/`del`/`rename`/`format` and
@@ -900,6 +900,7 @@ whose *per-task* state lives in the kernel: the library is stateless, and the
 shadow it writes is the display owner's, handed over with the display.
 `grpaint` pulls it in too — its pointer is two sprites — along with `gfx.lib` and
 [`mouse.lib`](lib-mouse.md), and `mtest` pulls in `mouse.lib` for its `l` path.
+`gortris` and `grknoid` read the stick in port 2 through [`joy.lib`](lib-joy.md).
 `gfx.lib` provides the bitmap primitives
 (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/
 `kGetPixel`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text

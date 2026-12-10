@@ -31,6 +31,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `ipc.lib` | 6 | 2 | lazy | `kIpcPost` (X = channel, A = byte — push into that channel's ring, blocking while full) / `kIpcPick` (X = channel → A = next byte, `C=1` when empty) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
 | `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
 | `mouse.lib` | 8 | 1 | eager | `kMouseCall` (`MOUSE_READ` / `MOUSE_ENABLE` / `MOUSE_DISABLE`) — the Commodore **1351** on control port 2, publishing signed deltas against the position it remembers | `grpaint` (its pointer) and `mtest` (the readout). Which pointer this machine has is the kernel's `mouseKind` byte, set by `mouse 1351` — and the library never consults it |
+| `joy.lib` | 10 | 1 | lazy | `kJoyCall` (`JOY_READ`, `X` = port 1 or 2) — the held directions and fire, active-high, and 0 for a task that does not own the display | `gortris`, `grknoid` (port 2) |
 
 > **`ipc.lib` is the first library that is mostly *state* rather than code.**
 > Its four channel rings live in the library's own data, and a library's data is
@@ -132,6 +133,9 @@ for programmers writing tasks):
   `kMouseCall`): the device on control port 2 — the POT registers, the `$DC00`
   multiplexer select, the hold sequence — the `mtest` readout that settles it,
   and the `mouseKind` byte that says whether this machine has one
+- [`lib-joy.md`](lib-joy.md) — the joystick in either control port (lib 10,
+  call index 42 `kJoyCall`): why each port needs its own read around the
+  keyboard scan, and the focus gate
 
 ---
 
@@ -216,16 +220,17 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 | `libRefCount` | 16 | lib id | resident tasks depending on it |
 | `libJumpLo/Hi` | `LIB_CALLS` = 84 (×2 arrays = 168 B) | call index | address of the call's jump entry (read-only) |
 | `libColdOp/Lo/Hi` | 3 B | — | what `libFree` writes into a freed entry, chosen by `libPickCold`: `jsr libLazy` (lazy) or `jmp libTrap` (eager) |
-| free call indices | 42 (42-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
+| free call indices | 41 (43-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
-`LIB_CALLS = 84` (`main.asm`), with 42 in use, and the indices are allocated
+`LIB_CALLS = 84` (`main.asm`), with 43 in use, and the indices are allocated
 `time`=0–2, `fswrite`=3–8, `gfx`=9–21, `fp`=22 (one entry, reached at the
 fixed `kFpCall` jump entry `$E113`), `string`=23–29, `sid`=30–31
 (`kSidPlay`/`kSidHush`), `ipc`=32–33 (`kIpcPost`/`kIpcPick`),
 `sprite`=34–37 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
-`mouse`=38 (`kMouseCall`), `fsread`=39–41 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`) —
-**indices 42-83 are free, and a further call costs one byte in each table and
+`mouse`=38 (`kMouseCall`), `fsread`=39–41 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`),
+`joy`=42 (`kJoyCall`) —
+**indices 43-83 are free, and a further call costs one byte in each table and
 nothing else** — `LIB_CALLS` = 84 is the width that keeps `gfxRowLutLo`
 and every pinned address behind it from moving. `libJumpLo/Hi` hold the
 jump-entry address for each call index, so the jump entries stay **scattered**
@@ -418,6 +423,7 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | `LIB_IPC` | 6 | `ipctest`, and any task pair built on `ipc.lib` — lazy |
 | `LIB_SPRITE` | 7 | `godzi`, `grknoid`, `grpaint`, `sprdemo` — **eager** |
 | `LIB_MOUSE` | 8 | `grpaint`, `mtest` — **eager** |
+| `LIB_JOY` | 10 | `gortris`, `grknoid` — lazy |
 
 `fpdemo` additionally declares ZP `$02`–`$C5` — its per-task state plus the fp
 window (`$90`–`$C5`) — so FP state survives preemption via the scheduler's ZP DMA.

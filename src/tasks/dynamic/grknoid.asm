@@ -8,9 +8,10 @@
 //
 //  Nominal origin $5000 (page-aligned; delta_lo=0 for any pool).
 //
-//  libMask declares sprite.lib (bit 7, eager), filesys.lib (bit 1) and sid.lib
-//  (bit 5, lazy): the paddle and the ball are sprites, the hi-score table is
-//  WRITTEN back to the REU FS, and the three tunes are played through sid.lib.
+//  libMask declares sprite.lib (bit 7, eager), filesys.lib (bit 1), sid.lib
+//  (bit 5, lazy) and joy.lib (bit 10, lazy): the paddle and the ball are sprites,
+//  the hi-score table is WRITTEN back to the REU FS, the three tunes are played
+//  through sid.lib and the stick in port 2 is read through joy.lib.
 //
 //  Controls: 'j' and 'k' move the paddle, SPACE fires, 'p' pauses, 'q' quits;
 //  the joystick in port 2 drives the same bits. The paddle follows the key being
@@ -75,7 +76,7 @@ grknoidBinStart:
     .word $5000                              // +3:  origin (page-aligned, nominal)
     .word grknoidEnd - grknoid               // +5:  code size
     .byte 0, GK_ZP_BASE, GK_ZP_LEN           // +7:  data size (no args), ZP base/len
-    .word (1 << LIB_SPRITE) | (1 << LIB_FSWRITE) | (1 << LIB_SID)  // +10: libMask --
+    .word (1 << LIB_SPRITE) | (1 << LIB_FSWRITE) | (1 << LIB_SID) | (1 << LIB_JOY)  // +10: libMask --
                                              //      sprite.lib for the art, filesys.lib
                                              //      because the score table is WRITTEN
                                              //      (the hold is kept all session), and

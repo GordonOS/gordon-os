@@ -596,6 +596,8 @@ gordon-os/
 │   │   ├── sprite.asm       sprite library — sheet/frame/pos/reg/collide, per-task state
 │   │   ├── mouse.asm        mouse library (lib 8) — the Commodore 1351
 │   │   ├── mouse.inc        mouse.lib's protocol and scratch definitions
+│   │   ├── joy.asm          joystick library (lib 10) — either control port
+│   │   ├── joy.inc          joy.lib's opcode and direction/fire bits
 │   │   └── sidplay.inc      .mus player body — the Sidplayer itself
 │   ├── kernel/
 │   │   ├── kernel.asm     Kernel main file (jump table at $E000)
@@ -850,6 +852,7 @@ gordon-os/
 | [docs/lib-sid.md](docs/lib-sid.md) | `sid.lib` call reference — `kSidPlay`/`kSidHush` (the COMPUTE!'s Enhanced Sidplayer as a library; the caller owns the tune buffer and **must** declare ZP `$02-$0A`) |
 | [docs/lib-ipc.md](docs/lib-ipc.md) | `ipc.lib` call reference — `kIpcPost`/`kIpcPick`, the four byte channels and their 128-byte rings, and the four block channels of 256-byte REU frames |
 | [docs/lib-sprite.md](docs/lib-sprite.md) | `sprite.lib` call reference — `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`, the per-task sprite state, and what happens when the display changes hands |
+| [docs/lib-joy.md](docs/lib-joy.md) | `joy.lib` (lib 10) — the joystick in either control port, read around the keyboard scan, for the task that owns the display |
 | [docs/lib-mouse.md](docs/lib-mouse.md) | `mouse.lib` (lib 8) and the Commodore **1351** — the POT registers, the `$DC00` multiplexer select, the hold sequence, the `mtest` readout that settles them, and `mouseKind` |
 | [docs/pic-format.md](docs/pic-format.md) | The `.pic` picture format — the 10,032-byte layout, both modes, the label, and the host tool that writes one |
 | [docs/c64_1750_REU_programming_guide.md](docs/c64_1750_REU_programming_guide.md) | Work against the REU itself — the 1750 DMA and banking reference |

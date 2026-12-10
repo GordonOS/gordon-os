@@ -497,6 +497,7 @@ use in the 16-bit `libMask` at `+10`:
 | 6 | `ipc.lib` | `$0040` | lazy |
 | 7 | `sprite.lib` | `$0080` | eager |
 | 8 | `mouse.lib` | `$0100` | eager |
+| 10 | `joy.lib` | `$0400` | lazy |
 
 `gfx.lib`, `fp.lib`, `sprite.lib` and `mouse.lib` load at spawn; the rest are
 pulled in on the first call to one of their entries. The authority is the

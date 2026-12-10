@@ -2071,36 +2071,29 @@ A filter written from PETSCII habit — `cmp #$20 / bcc reject` — throws away
 letters explicitly (`$01-$1A` and `$41-$5A`), and reject `$00`, `$1B-$1F` and
 `$80+`; `gtHnLoop` in `gortris.inc` is the worked example.
 
-### Reading the joystick (port 2)
+### Reading the joystick
 
-The joystick is **not** part of the keyboard ring — a task reads it from CIA1
-itself. ⚠️ **It cannot be read with a plain `lda $dc00`**, because that register
-is also the keyboard matrix's column driver: the kernel's scan writes `$dc00` to
-select a column (`scanKeyboardHw`, `src/kernel/keyboard.inc`) and reads the rows
-from `$dc01`, so `$dc00` would hand back the last column the scan drove, not the
-stick. Read it the way the hardware wants, with the port switched to input:
+The joystick is **not** part of the keyboard ring. Read it through
+[`joy.lib`](lib-joy.md): declare `(1 << LIB_JOY)` in the header's `libMask` and
+call `kJoyCall` with the port in `X`:
 
 ```asm
-    php
-    sei                 ; a scan that ran in this window would drive nothing
-    lda $dc02           ; DDRA: the keyboard scan needs it as OUTPUT
-    pha
-    lda #0
-    sta $dc02           ; port A = input => $dc00 is the stick
-    lda $dc00
-    sta joyRaw
-    pla
-    sta $dc02           ; restore DDRA before anything can scan again
-    plp
-    lda joyRaw
-    and #$1f            ; PA5-PA7 are not the stick
-    cmp #$1f            ; all released: the C64's pull-ups read 1
+    lda #JOY_READ
+    ldx #2              ; control port 2 (1 also works)
+    jsr kJoyCall        ; A = JOY_UP/DOWN/LEFT/RIGHT/FIRE held, 1 = pressed
+    beq nothingHeld     ; Z follows A
 ```
 
-The five bits are active **low** — bit 0 up, bit 1 down, bit 2 left, bit 3 right,
-bit 4 fire. The `SEI` window is what makes this safe on a multitasking system:
-the kernel's scan runs from a preemptible context, so it cannot observe the
-port while it is an input, and nothing else in GordonOS writes `$dc02`.
+The bits are active **high** and the call preserves `X` and `Y`. It returns 0
+for a task that does not own the display, so a game in the background does not
+react to a stick held for another one.
+
+⚠️ **Do not read the port with a plain `lda $dc00`.** CIA1's port A is also the
+keyboard matrix's column driver: the kernel's scan writes `$dc00` to select a
+column (`scanKeyboardHw`, `src/kernel/keyboard.inc`), so `$dc00` hands back the
+last column the scan drove, not the stick; and port 1 shares its lines with the
+matrix rows. `joy.lib` does the read around the scan, under `SEI` — see
+[lib-joy.md](lib-joy.md) for how each port is handled.
 
 `gortris` is the worked example (`gtReadJoy` in `src/tasks/dynamic/gortris.inc`) —
 ported from the reference game's own joystick path, which scans the keyboard

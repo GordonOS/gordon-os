@@ -74,8 +74,8 @@ $LiveLazy = @{
     'granim'  = @('fsread.lib')                      # opens the film's manifest, streams chunks
     'grpaint' = @('fsread.lib', 'fswrite.lib')       # resolves the band's image ("gpui.bin")
     'godzi'   = @('sid.lib')                         # loads its two tunes, plays through sid.lib
-    'gortris' = @('fswrite.lib', 'sid.lib')          # loads the tune + the hi-score table, plays
-    'grknoid' = @('fswrite.lib', 'sid.lib')          # loads the hi-score table + three tunes, plays
+    'gortris' = @('fswrite.lib', 'sid.lib', 'joy.lib')  # loads the tune + the hi-score table, plays, reads the stick
+    'grknoid' = @('fswrite.lib', 'sid.lib', 'joy.lib')  # loads the hi-score table + three tunes, plays, reads the stick
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

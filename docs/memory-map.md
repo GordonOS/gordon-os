@@ -3,7 +3,7 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**579B across 34 pockets**) and asserts the pinned pockets.
+> and their total (**568B across 34 pockets**) and asserts the pinned pockets.
 > A green build makes **251 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
@@ -132,7 +132,8 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$186F-$189E` | 48B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
 | `$189F-$1A1A` | 380B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 42 rows of them free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` (with its `lzUnknown` exit for a jump to no known entry) + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` + the two messages. `libStubsEnd` is asserted at `$1C6E`, where `syscall.inc`'s `sysExit` block begins |
-| `$1BC3-$1C6D` | 171B | | ✓ Free — the space the per-call stubs used to take; the block's largest run |
+| `$1BC3-$1C62` | 160B | | ✓ Free — the space the per-call stubs used to take; the block's largest run |
+| `$1C63-$1C6D` | 11B | `main.asm` | `kJoyCall` (`jsr libLazy`, joy.lib's one call entry) + `libNameJoy` (`"joy.lib"`), pinned against `sysExit` so the entry's address does not depend on the stub block |
 | `$1C6E-$1CBF` | 82B | `syscall.inc` | `sysExit` + `seClean` (`$1C6E-$1CBB` used, `$1CBC-$1CBF` free; guarded by the `sysExitMovedEnd <= $1CC0` assert). Safe with no glue: entered from `syscallTbl` by an assemble-time `.word` and it ends in `jmp reschedule` |
 | `$1CC0-$1D3F` | 128B | `sprite.inc` + `main.asm` | `sprFrameDma` (`$1CC0-$1D15`, 86B) then `kLibHold` (42B, `$1D16-$1D3F`) — **no free run left**; guarded by the `sprFrameEnd <= $1D40` assert. The library's `kSpriteFrame` calls it, and so does `sprRestoreFrames` for every sprite on a display hand-over |
 | `$1D40-$1FFF` | 704B | | Per-instance data heap — bump allocator (recycled via same-size slot reuse + orphan free-list) |
@@ -632,7 +633,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$176F-$1790` | 34B | `clearSlotWorkspace` — `reu-fs.inc`, the spawn path's zeroing of a recycled slot's 4KB REU workspace (part of the FS code's tail run) |
 | `$1791-$1795` | 5B | Free — the rest of that tail run, below `spawnCore`'s relocated front half at `$1796` |
 | `$1844-$186E` | 43B | `printGlyphAt` (40B, `$1844-$186B`) + 4B free — above `sprite.lib`'s name string (`$1839-$1843`, 11B) and `warmBootReset` (28B at `$181D-$1838`), below `taskLo` at `$186F` |
-| `$1BC3-$1C6D` | 171B | Free — the tail of the `$1A1B` stub block, below `sysExit` at `$1C6E` (the block's limit is asserted in `main.asm`) |
+| `$1BC3-$1C62` | 160B | Free — the tail of the `$1A1B` stub block, below `kJoyCall`'s pinned block at `$1C63` (the block's limit is asserted in `main.asm`) |
 | `$1CBC-$1CBF` | 4B | Free — above `sysExit`+`seClean` (`sysExitMovedEnd <= $1CC0`) |
 | `$1D14-$1D15` | 2B | Free — the tail of the frame routine's pocket, above `sprFrameDma` (86B) and below `kLibHold` |
 | `$4013-$401F` | 13B | Free — after the crash record and `breakReq` (`$400F-$4012`), below `savedSP` (`$4020`) |
@@ -657,7 +658,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$ECBA-$ECD8` | 31B | `paRoute` (`scroll-region.inc`) — `kPrintCharAt`'s surface router; **3B free at `$ECD9-$ECDB`** above it, under `gfx.inc`'s anchor |
 | `$FBF3-FC3E` | 76B | ✓ Free — the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
-| **Total (fixed headroom)** | **579B across 34 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **568B across 34 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -688,6 +689,7 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 | `ipc.lib` | 638 B | 3 |
 | `sprite.lib` | 224 B | 1 |
 | `mouse.lib` | 309 B | 2 |
+| `joy.lib` | 99 B | 1 |
 
 A task's live footprint is its own code plus whichever of these it holds while it runs — the
 eager ones its `libMask` names at spawn, and any lazy one its startup touches. The pool is 109

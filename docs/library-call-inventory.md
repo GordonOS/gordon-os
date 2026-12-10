@@ -9,9 +9,9 @@
 
 ## Methodology
 
-**Scope: library calls only, not the resident kernel.** GordonOS's 10
+**Scope: library calls only, not the resident kernel.** GordonOS's 11
 lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
-`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`) expose their calls through the **same**
+`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -20,7 +20,7 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 - Resident calls `jmp` straight to a routine implemented in `src/kernel/*.inc`.
 - **Library calls** `jsr libLazy` (one shared cold stub in
   `src/kernel/libstubs.inc`, for every lazy library: time, fswrite, fsread,
-  string, sid, ipc) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
+  string, sid, ipc, joy) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
   vector-block fail-safe in `src/kernel/lib.inc`, since these libraries are
   loaded eagerly per the caller's declared `libMask` rather than
   patched on first call) — either way, the entry only becomes the real
@@ -31,11 +31,13 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
   file owns the shadow block they index.
 - `sid.lib` and `ipc.lib` don't get `$E000` slots at all — that table is
   full — so their four entries (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`)
-  sit as 3-byte `jsr libLazy` entries in the free `$FF7E` pocket instead.
+  sit as 3-byte `jsr libLazy` entries in the free `$FF7E` pocket instead,
+  and `joy.lib`'s one entry (`kJoyCall`) is pinned at `$1C63`, just below
+  `sysExit`, with its name string.
 
-This gives **42 library call entry points** across the 10 libraries.
+This gives **43 library call entry points** across the 11 libraries.
 
-**Finding call sites.** Same recipe as the kernel doc: for each of the 41
+**Finding call sites.** Same recipe as the kernel doc: for each of the 43
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
 `jmp <name>`, excluding full-comment lines and the `kName: jmp <target>`
 definition lines themselves. A line may carry more than one call, and every one
@@ -55,14 +57,14 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 ## Summary
 
-- 10 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 42 call entry points
+- 11 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 43 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full.
-- 37 of them have at least one call site in the current source tree; 5 have
+- 37 of them have at least one call site in the current source tree; 6 have
   none.
-- **254 total call sites** found across `src/`.
+- **253 total call sites** found across `src/`.
 
 ## By library
 
@@ -70,14 +72,15 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, eager | 3 | 3 |
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 40 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 62 |
 | [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 38 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 7 | 21 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 7 | 18 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 12 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 57 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 62 |
+| [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
 
 ## time.lib
 
@@ -400,25 +403,24 @@ rejected.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kByteToHex`](#kbytetohex) | `$E027` | 17 | 5 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
+| [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
 | [`kStrcmp`](#kstrcmp) | `$E107` | 2 | 2 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
-| [`kStrlen`](#kstrlen) | `$E021` | 2 | 1 | Count the characters in a null-terminated string. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
 | [`kSkipSpaces`](#kskipspaces) | `$E075` | 0 | 0 | Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string). |
 | [`kStrcpy`](#kstrcpy) | `$E024` | 0 | 0 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
+| [`kStrlen`](#kstrlen) | `$E021` | 0 | 0 | Count the characters in a null-terminated string. |
 
 ### kByteToHex
 
 `$E027` — Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced).
 
-**17 calls** across 5 file(s):
+**16 calls** across 4 file(s):
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/shell.inc` | 6 |
+| `src/tasks/dynamic/shell.inc` | 8 |
 | `src/tasks/cmd/dir.inc` | 5 |
-| `src/libs/time.asm` | 3 |
 | `src/tasks/cmd/ps.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 
@@ -432,16 +434,6 @@ rejected.
 |---|---:|
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/dir.inc` | 1 |
-
-### kStrlen
-
-`$E021` — Count the characters in a null-terminated string.
-
-**2 calls** across 1 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/libs/fswrite.asm` | 2 |
 
 ### kHexDigit
 
@@ -467,6 +459,13 @@ No call sites in the current source tree.
 `$E024` — Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator.
 
 No call sites in the current source tree.
+
+### kStrlen
+
+`$E021` — Count the characters in a null-terminated string.
+
+**0 calls** across 0 file(s):
+
 
 ## sid.lib
 
@@ -682,3 +681,22 @@ No call sites in the current source tree.
 | `src/tasks/cmd/type.inc` | 1 |
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
+
+## joy.lib
+
+*lib 10, lazy — source: `src/libs/joy.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kJoyCall`](#kjoycall) | `$1C63` | 2 | 2 | The joystick in either control port — one dispatching call (`JOY_READ` in `A`, the port, 1 or 2, in `X`; constants in `src/libs/joy.inc`); returns the held directions and fire active-high in `A`, and 0 when the caller does not own the display. |
+
+### kJoyCall
+
+`$1C63` — The joystick in either control port — one dispatching call (`JOY_READ` in `A`, the port, 1 or 2, in `X`; constants in `src/libs/joy.inc`); returns the held directions and fire active-high in `A`, and 0 when the caller does not own the display.
+
+**2 calls** across 2 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/gortris.inc` | 1 |
+| `src/tasks/dynamic/grknoid.inc` | 1 |

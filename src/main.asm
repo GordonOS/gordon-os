@@ -210,23 +210,25 @@ libNameLo:
     //  renumbers every task binary in the tree. tools/check-lib-ids.ps1
     //  compares this list against task-header.inc and fails the build on drift.
     //  ids: LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP LIB_STRING LIB_SID LIB_IPC
-    //       LIB_SPRITE LIB_MOUSE LIB_FSREAD
+    //       LIB_SPRITE LIB_MOUSE LIB_FSREAD LIB_JOY
     .byte <libNameTime, <libNameFswrite, <libNameGfx, <libNameFp, <libNameString
     .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse, <libNameFsread
+    .byte <libNameJoy
     .fill MAX_LIBS - LIB_COUNT, 0
 libNameHi:
     .byte >libNameTime, >libNameFswrite, >libNameGfx, >libNameFp, >libNameString
     .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse, >libNameFsread
+    .byte >libNameJoy
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 6, 13, 1, 7, 2, 2, 4, 1, 3  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
-                                         //   LIB_STRING LIB_SID LIB_IPC
-                                         //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
-                                         //   (call-index bases)
+    .byte 3, 6, 13, 1, 7, 2, 2, 4, 1, 3, 1  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+                                            //   LIB_STRING LIB_SID LIB_IPC
+                                            //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
+                                            //   LIB_JOY (call-index bases)
     .fill MAX_LIBS - LIB_COUNT, 0
 libEager:
-    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0  // LIB_GFX + LIB_FP + LIB_SPRITE +
-                                        //   LIB_MOUSE eager, the rest lazy
+    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0  // LIB_GFX + LIB_FP + LIB_SPRITE +
+                                           //   LIB_MOUSE eager, the rest lazy
     .fill MAX_LIBS - LIB_COUNT, 0
 
 // --- Per-dyn-slot library mask -- the 16-bit libMask each
@@ -282,11 +284,12 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
                                 //   + sid2 (kSidPlay/kSidHush)
                                 //   + ipc2 (kIpcPost/kIpcPick)
                                 //   + sprite4 (kSpriteSheet/Frame/Pos/Reg)
-                                //   + mouse1 (kMouseCall) + fsread3 = 42 in use
+                                //   + mouse1 (kMouseCall) + fsread3
+                                //   + joy1 (kJoyCall) = 43 in use
                                 //  WARNING: a new call index costs one byte in each
                                 //  table and nothing else; LIB_CALLS is what keeps
                                 //  the pinned tail still.
-.const LIB_CALLS_USED = 42      // call rows actually listed below
+.const LIB_CALLS_USED = 43      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
@@ -305,7 +308,8 @@ libJumpLo:
     .byte <kSpriteReg                                      // 37: sprite.lib
     .byte <kMouseCall                                      // 38: mouse.lib (eager)
     .byte <kReuOpen, <kReuReadAt, <kReuDirEntry            // 39-41: fsread.lib
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 42-83: unused, see below
+    .byte <kJoyCall                                         // 42: joy.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 43-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
@@ -323,7 +327,8 @@ libJumpHi:
     .byte >kSpriteReg                                      // 37: sprite.lib
     .byte >kMouseCall                                      // 38: mouse.lib (eager)
     .byte >kReuOpen, >kReuReadAt, >kReuDirEntry            // 39-41: fsread.lib
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 42-83: unused
+    .byte >kJoyCall                                         // 42: joy.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 43-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
 //  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the
@@ -389,7 +394,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: install helpers fit below the entry stubs ($CDDE)", (sprInstallHelpEnd <= $CDDE) ? 1 : 0, 1
 .assert "sprite: sheet code + stubs fit below char-shadow ($CE00)", (sprStubEnd <= $CE00) ? 1 : 0, 1
 .assert "sprite: char-shadow stays below the tune flag byte ($CFA3)", (charShadowEnd <= $CFA3) ? 1 : 0, 1
-.assert "libstubs must not grow past sysExit's block at $1C6E", (libStubsEnd <= $1C6E) ? 1 : 0, 1
+.assert "libstubs must not grow past kJoyCall's block at $1C63", (libStubsEnd <= $1C63) ? 1 : 0, 1
 .assert "sprite: frame code fits below the data heap ($1D40)", (sprFrameEnd <= $1D40) ? 1 : 0, 1
 .assert "sprite: tables fit below I/O ($D000)", (sprDataEnd <= $D000) ? 1 : 0, 1
 .assert "sprite: raster commit clears scrollScreenSlot", (scrollSlotEnd <= $567D) ? 1 : 0, 1
@@ -1003,6 +1008,20 @@ libNameMouse:   .text "mouse.lib"; .byte 0
 .label libNameMouseEnd = *
 
 .assert "mouse lib name fits in the $0FC0 pocket", (libNameMouseEnd <= $0FCC) ? 1 : 0, 1
+
+// ==========================================
+//  joy.lib's call entry and name -- the top of the $1BC3 run
+// ==========================================
+//  11 bytes pinned against sysExit's block at $1C6E, so `kJoyCall`'s address is
+//  fixed whatever libstubs.inc's tail does; the free run below shrinks from the
+//  top instead. joy.lib is LAZY: the entry starts as `jsr libLazy`.
+.pc = $1C63
+kJoyCall:       jsr libLazy
+libNameJoy:     .text "joy.lib"; .byte 0
+.label joyStubEnd = *
+
+.assert "kJoyCall pinned", kJoyCall, $1C63
+.assert "joy.lib entry + name end at sysExit's block", joyStubEnd, $1C6E
 
 // ==========================================
 //  sid.lib's and ipc.lib's call entries -- the $FF7E pocket

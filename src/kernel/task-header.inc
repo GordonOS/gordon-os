@@ -90,4 +90,5 @@
 .const LIB_SPRITE   = 7   // 4 entries (sheet/frame/pos/reg), eager
 .const LIB_MOUSE    = 8   // 1 entry, eager
 .const LIB_FSREAD   = 9   // 3 entries -- the read half of the filesystem
-.const LIB_COUNT    = 10  // libraries the kernel descriptor tables define
+.const LIB_JOY      = 10  // 1 entry (kJoyCall), lazy -- the joystick in either port
+.const LIB_COUNT    = 11  // libraries the kernel descriptor tables define

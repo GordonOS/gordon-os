@@ -97,8 +97,8 @@
 //  with its own mapping: UP is rotate-CCW
 //  ("we have only one joystick button, so UP is used for rotate CCW"), DOWN is
 //  the soft drop, LEFT/RIGHT move and FIRE is rotate-CW, which is also what
-//  starts a game from the title and select screens. Untested -- see gtReadJoy,
-//  including why the port has to be read through a DDRA window.
+//  starts a game from the title and select screens. See gtReadJoy; the port is
+//  read through joy.lib.
 //
 //  REPEAT is the reference's tuning, ported: a held key or joystick direction is
 //  ignored for INPUTDELAY frames before it repeats, and its DOWN (our drop keys)
@@ -503,7 +503,7 @@ gtKeyAttract:
     jmp gtStartSelect
 
 // ==========================================
-//  JOYSTICK -- port 2, the reference's own source and mapping (UNTESTED)
+//  JOYSTICK -- port 2, the reference's own source and mapping
 // ==========================================
 //  Ported from input.asm's GetJoyInput: the keyboard is read first and the stick
 //  only when the keyboard had nothing, and the codes it produces are the game's
@@ -512,55 +512,36 @@ gtKeyAttract:
 //  CCW"), DOWN is the soft drop, LEFT/RIGHT move, and FIRE is rotate-clockwise --
 //  which is also what starts the game from the title and the select screen,
 //  because those accept the same code.
-//
-//  WARNING: WHY THIS READS THE PORT THE WAY IT DOES. The stick's five lines are
-//  PA0-PA4 of CIA1, and the kernel's keyboard scan WRITES $DC00 to drive the
-//  matrix columns (scanKeyboardHw, src/kernel/keyboard.inc) -- so a plain
-//  `lda $dc00` reads back the column the scan last left driven, not the stick.
-//  The read is therefore: save DDRA ($DC02), set it to 0 so the port is an input,
-//  read $DC00, put DDRA back -- all inside SEI, because a scan that ran inside
-//  that window would drive nothing and see a phantom "no keys". The C64's pull-ups
-//  make a released line read 1, so 0 = pressed.
-//  UNTESTED: there is no joystick in the development setup. The keyboard path is
-//  unaffected either way, because a stick with nothing held reads as no input.
+//  The port is read through joy.lib (docs/lib-joy.md): the bits come back
+//  active-high, and 0 while the game is not on the display, so a stick held for
+//  another task does not move this one's pieces.
 gtReadJoy:
-    php
-    sei
-    lda $dc02
-    pha                         // DDRA: the kernel's scan needs it as output
-    lda #0
-    sta $dc02
-    lda $dc00                   // now this is the stick: PA0-4, active low
-    sta gtJoyRaw
-    pla
-    sta $dc02                   // restore DDRA before anything can scan again
-    plp
-    lda gtJoyRaw
-    and #$1f                    // PA5-7 are not the stick
-    cmp #$1f
-    beq gtJoyNone               // nothing held
+    lda #JOY_READ
+    ldx #2
+    jsr kJoyCall                // A = JOY_* bits held, 1 = pressed
+    beq gtJoyNone               // nothing held (or not our display)
     lsr                         // bit 0: up
-    bcs gtJoy1
+    bcc gtJoy1
     lda #GT_K_CCW
     rts
 gtJoy1:
     lsr                         // bit 1: down
-    bcs gtJoy2
+    bcc gtJoy2
     lda #GT_K_DOWN
     rts
 gtJoy2:
     lsr                         // bit 2: left
-    bcs gtJoy3
+    bcc gtJoy3
     lda #GT_K_LEFT
     rts
 gtJoy3:
     lsr                         // bit 3: right
-    bcs gtJoy4
+    bcc gtJoy4
     lda #GT_K_RIGHT
     rts
 gtJoy4:
     lsr                         // bit 4: fire
-    bcs gtJoyNone
+    bcc gtJoyNone
     lda #GT_K_CW
     rts
 gtJoyNone:
@@ -3447,7 +3428,6 @@ gtRepeat:   .byte 0             // frames between accepted repeats (INPUTDELAY)
 gtRepeatFast: .byte 0           // and for the drop keys (gtSetRepeat)
 gtInLast:   .byte 0             // the last accepted code (gtInputFilter)
 gtInCount:  .byte 0             // frames left before it may repeat
-gtJoyRaw:   .byte 0             // the last joystick read ($DC00, untested)
 
 //  The hi-score table, in the reference's byte order: three BCD score bytes, then
 //  seven name cells, per entry.

@@ -109,6 +109,7 @@
 .const kBlitCharRev    = $E0F0
 .const kPrintGlyphAt   = $E0F3   // printGlyphAt, reached from the $1844/$CA6B pockets
 .const kMouseCall      = $E0F6   // mouse.lib call 41 (eager) -- the band's slack entry
+.const kJoyCall        = $1C63   // joy.lib call 42 (lazy) -- pinned below sysExit
 .const kReuCreate      = $E0F9   // filesys.lib in-place I/O (lazy)
 .const kReuOpen        = $E0FC
 .const kReuReadAt      = $E0FF

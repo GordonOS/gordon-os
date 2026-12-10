@@ -5,7 +5,7 @@
 > ⚠️ **Dynamic kernel libraries:** some cold calls are **lib-backed** — the
 > jump-table entry is an eager `jmp libTrap` or a lazy `jsr libLazy` that loads a
 > shared `.lib` binary (`time.lib`, `fsread.lib`, `fswrite.lib`, `gfx.lib`, `fp.lib`,
-> `string.lib`, `sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`) and is
+> `string.lib`, `sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`, `joy.lib`) and is
 > patched in place to the lib routine's real address. The behavior is
 > identical; only the implementation location differs. A load that **fails**
 > does not return into the command: after reporting `? could not load

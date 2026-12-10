@@ -46,8 +46,9 @@ gortrisBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word gortrisEnd - gortris   // +5:  code size
     .byte 0, 0, 0                // +7:  data size 0, ZP base, ZP len -- no ZP
-    .word (1 << LIB_FSWRITE) | (1 << LIB_SID)  // +10: libMask -- filesys (the
-                                 //      tune load) + sid (the player + hush)
+    .word (1 << LIB_FSWRITE) | (1 << LIB_SID) | (1 << LIB_JOY)  // +10: libMask --
+                                 //      filesys (the tune load) + sid (the
+                                 //      player + hush) + joy (the stick in port 2)
     .byte gortrisNameEnd - gortrisName  // +12: name len
 gortrisName:
     .text "gortris"

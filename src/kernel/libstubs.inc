@@ -250,7 +250,7 @@ msgLibBadEntry:
 .label libStubsEnd = *
 
 //  WARNING: NOTHING MAY BE ADDED AFTER `libStubsEnd`. The block ends at $1BC3,
-//  and `$1C6E` -- where `syscall.inc`'s sysExit block begins -- is its limit
-//  (`main.asm` asserts it). There is no per-call stub to add: a new lazy call
+//  and `$1C63` -- where main.asm's pinned kJoyCall block begins, just below
+//  `syscall.inc`'s sysExit block at $1C6E -- is its limit (`main.asm` asserts it). There is no per-call stub to add: a new lazy call
 //  needs a 3-byte entry (`jsr libLazy`) and a row in libJumpLo/Hi, both in the
 //  pinned table block, and nothing here.

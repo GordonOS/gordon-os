@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '579',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '568',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
 )
 
@@ -174,13 +174,15 @@ Check 'kMouseCall E0F6  :' (Occupied 0xE0F6 0xE0F8) 'kMouseCall fills the band''
 #  The mouse.lib name string spends 10 of the 12 bytes that were the sprite
 #  band's relocation slack.
 Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the $0FC0 slack pocket'
-#  libStubsEnd's own margin: the block ends at $1BC3 and sysExit starts at
-#  $1C6E, which main.asm asserts as `libStubsEnd <= $1C6E`. ONE cold stub plus
-#  the failure path is all the lazy system has, so this run is the space a new
-#  stub-like helper has to live in -- and the whole point of it being this large
-#  is that the per-call stubs are gone.
-$hit = @($runs | Where-Object { $_.Range -eq '1BC3-1C6D' })
-Check 'stub tail 1BC3   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 171) ('{0} bytes free between libStubsEnd ($1BC3) and sysExit ($1C6E)' -f ($hit | ForEach-Object { $_.Size }))
+#  libStubsEnd's own margin: the block ends at $1BC3 and joy.lib's pinned entry +
+#  name block starts at $1C63 (just below sysExit's at $1C6E), which main.asm
+#  asserts as `libStubsEnd <= $1C63`. ONE cold stub plus the failure path is all
+#  the lazy system has, so this run is the space a new stub-like helper has to
+#  live in -- and the whole point of it being this large is that the per-call
+#  stubs are gone.
+$hit = @($runs | Where-Object { $_.Range -eq '1BC3-1C62' })
+Check 'stub tail 1BC3   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 160) ('{0} bytes free between libStubsEnd ($1BC3) and kJoyCall ($1C63)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 $hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  The below-pool band's spare run: scrollScreenSlot and the scroll-direction
