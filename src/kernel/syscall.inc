@@ -119,7 +119,7 @@ kbAnyKey:
 //  In:  $DF02/$DF03 = C64 destination, $DF04/$DF05 = REU address,
 //       $DF06 = REU bank
 //  Out: 8 bytes written there; $DF01/$DF07/$DF08/$DF0A used
-//  Clobbers: A, X
+//  Clobbers: A, X, and Y on the bank-crossing path (it parks the bank there)
 //  Callers hold SEI -- the REU registers are shared with the scheduler.
 reuDma8:
     lda #0

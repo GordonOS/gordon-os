@@ -22,9 +22,18 @@ the counts disagree it fails rather than guess.
 A task's sources are its own file plus the `.import source` closure, so an include
 that makes the call is attributed to the task that ships it.
 
-Exit 1 on a violation, 0 when every task declares what it calls.
+Libraries get the stricter rule: a library calls NO library entry at all. A library
+has no libMask (it cannot declare anything), so any call it makes into another library
+is exactly the undeclared call above, made on behalf of whichever task happens to be
+running -- `fswrite.lib`'s rename once called `kStrlen` and `time.lib` called
+`kByteToHex`, and `rename` or a `musedit` save loaded `string.lib` with no owner. The
+libraries are read from tools/tasks.json (kind "lib"), with their include closure.
+
+Exit 1 on a violation, 0 when every task declares what it calls and no library calls
+a library.
 """
 
+import json
 import os
 import re
 import sys
@@ -32,6 +41,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAIN = os.path.join(ROOT, "src", "main.asm")
 HEADER = os.path.join(ROOT, "src", "kernel", "task-header.inc")
+MANIFEST = os.path.join(ROOT, "tools", "tasks.json")
 TASKS = os.path.join(ROOT, "src", "tasks")
 
 COMMENT_RE = re.compile(r"//.*$")
@@ -147,13 +157,28 @@ def main():
                        % (os.path.relpath(task, ROOT).replace(os.sep, "/"),
                           ", ".join(sorted(required[lib])), names[lib]))
 
+    with open(MANIFEST, encoding="utf-8") as fh:
+        manifest = json.load(fh)["tasks"]
+    libs = sorted(e["source"] for e in manifest if e.get("kind") == "lib")
+    for lib_src in libs:
+        calls = set()
+        for src in sources(os.path.join(ROOT, lib_src)):
+            code = strip_comments(read(src))
+            for entry in entries:
+                if re.search(r"\b" + entry + r"\b", code):
+                    calls.add(entry)
+        if calls:
+            bad.append("%s: a library calls library entries %s -- a library cannot "
+                       "declare a library, so the callee would load with no owner"
+                       % (lib_src, ", ".join(sorted(calls))))
+
     for line in bad:
         print("FAIL " + line)
     if bad:
         print("lib declares: %d violation(s)" % len(bad))
         return 1
-    print("lib declares: OK (%d tasks, %d libraries, %d entries)"
-          % (checked, len(names), len(entries)))
+    print("lib declares: OK (%d tasks, %d libraries, %d entries; no library calls a "
+          "library)" % (checked, len(names), len(entries)))
     return 0
 
 

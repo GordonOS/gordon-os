@@ -84,7 +84,8 @@ jsr kSetTime
   on the **displayed** surface via `kBlitChar` — no cursor advance and no
   char-shadow mirror.
 - **Clobbers:** A, X, Y, `kPtr`, `srcPtr`, and the `kArg` block (it builds
-  the time in `kArg` and calls `kByteToHex`/`kBlitChar`).
+  the time in `kArg`, formats it with its own BCD-digit routine, and calls
+  `kBlitChar`).
 - **Interrupt state:** preserved — it does `php`/`sei` … `plp` so the
   time string can't be torn by preemption.
 - **Notes:** `kBlitChar` writes the displayed framebuffer only, so callers

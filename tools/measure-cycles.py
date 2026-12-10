@@ -18,10 +18,10 @@ pending). The figures therefore describe those code paths, not a whole running s
 Cycles are counted from a routine's entry to its return; for `switchTask`, to its return
 into `irqResume`.
 
-The "prototype direct glyph fetch" row assembles a fetch that DMAs the glyph straight
-from the REU font into the screen cell (no bank-boundary guard) at $C000, and checks
-that it writes the same 8 glyph bytes as `blitChar`. Drop it once the kernel's own
-text path does this.
+The text group also checks correctness, not only cost: `blitChar` is run for all 256
+screen codes and each cell it writes is compared with the font's bytes read straight
+from the REU image (and `fontGlyph`'s scratch copy likewise). A mismatch makes the
+tool exit 1.
 
 Needs py65 (`pip install py65`, already in the repo's .venv). Run it from anywhere:
 
@@ -44,8 +44,6 @@ sys.path.insert(0, HERE)  # reufs.py, for the font's FS offset
 try:
     from py65.devices.mpu6502 import MPU
     from py65.memory import ObservableMemory
-    from py65.assembler import Assembler
-    from py65.utils.addressing import AddressParser
 except ImportError:
     sys.exit("measure-cycles: py65 is not installed -- run it with the repo's .venv "
              "python, or `pip install py65`")
@@ -287,29 +285,8 @@ def measure_irq(new):
     return kb
 
 
-def assemble(m, origin, lines):
-    """Two-pass assemble py65 syntax; 'name:' defines a label, {name} uses one."""
-    asm = Assembler(m.mpu, AddressParser())
-    labels = {}
-    size = 0
-    for final in (False, True):
-        pc = origin
-        for line in lines:
-            line = line.split(";")[0].strip()
-            if not line:
-                continue
-            if line.endswith(":"):
-                labels[line[:-1]] = pc
-                continue
-            text = re.sub(r"\{(\w+)\}", lambda mm: "$%04x" % labels.get(mm.group(1), pc), line)
-            code = asm.assemble(text, pc)
-            if code is None:
-                sys.exit("measure-cycles: cannot assemble %r" % text)
-            if final:
-                m.poke(pc, *code)
-            pc += len(code)
-        size = pc - origin
-    return size
+FS_DATA_BASE = 0x05D000     # the REU address of FS offset 0 (FSToReuAddr)
+FONT_GLYPHS = 0x19E2        # fontGlyph's 8-byte scratch (kernel.inc)
 
 
 def measure_text(new, font_off):
@@ -320,49 +297,29 @@ def measure_text(new, font_off):
     m = new()
     font_state(m, font_off)
     bc_total = row("  blitChar", m.run(m.S("blitChar"), a=0x01, x=5, y=5), m)
-    cell = 0x2000 + 5 * 320 + 5 * 8
-    reference = bytes(m.mem[cell + i] for i in range(8))
     m = new()
     font_state(m, font_off)
-    row("    fontGlyph", m.run(m.S("fontGlyph"), a=0x01), m)
+    row("    fontGlyph (to its scratch buffer)", m.run(m.S("fontGlyph"), a=0x01), m)
     m = new()
     font_state(m, font_off)
     m.poke(0xF9, 0x00, 0xC0)                                      # srcPtr: any 8 bytes
-    row("    blitGlyphFb (address + 8-byte CPU copy)",
+    row("    blitGlyphFb (custom glyph: address + 8-byte CPU copy)",
         m.run(m.S("blitGlyphFb"), x=5, y=5), m)
 
-    # the item-3 prototype: glyph DMA straight from the REU font into the cell
+    # correctness: every screen code, against the font bytes in the image
+    font = m.reu[FS_DATA_BASE + font_off:FS_DATA_BASE + font_off + 2048]
+    cell = 0x2000 + 5 * 320 + 5 * 8
+    bad = []
     m = new()
     font_state(m, font_off)
-    for i in range(8):
-        m.mem[cell + i] = 0
-    S = m.S
-    scratch = 0xC3F0
-    size = assemble(m, 0xC000, [
-        "php", "sei", "pha",
-        "txa", "asl a", "asl a", "asl a", "sta $df02",
-        "lda $%04x,y" % S("gfxRowLutHi"), "adc #$00", "sta $df03",
-        "lda $df02", "clc", "adc $%04x,y" % S("gfxRowLutLo"), "sta $df02",
-        "bcc {nocarry}", "inc $df03",
-        "nocarry:",
-        "pla", "pha",
-        "lsr a", "lsr a", "lsr a", "lsr a", "lsr a", "sta $%04x" % scratch,
-        "pla", "asl a", "asl a", "asl a",
-        "clc", "adc $19db", "sta $df04",
-        "lda $%04x" % scratch, "adc $19dc", "tax",
-        "lda $19dd", "adc #$00", "sta $%04x" % scratch,
-        "txa", "clc", "adc #$d0", "sta $df05",
-        "lda $%04x" % scratch, "adc #$05", "sta $df06",
-        "lda #$08", "sta $df07",
-        "lda #$00", "sta $df08", "sta $df0a",
-        "lda #$91", "sta $df01",
-        "plp", "rts",
-    ])
-    proto = row("  prototype direct glyph fetch (%d B)" % size,
-                m.run(0xC000, a=0x01, x=5, y=5), m)
-    written = bytes(m.mem[cell + i] for i in range(8))
-    same = written == reference and any(reference)
-    return pc_total, bc_total, proto, same, reference
+    for code in range(256):
+        m.run(m.S("blitChar"), a=code, x=5, y=5)
+        if bytes(m.mem[cell + i] for i in range(8)) != font[code * 8:code * 8 + 8]:
+            bad.append("blitChar $%02X" % code)
+        m.run(m.S("fontGlyph"), a=code)
+        if bytes(m.mem[FONT_GLYPHS + i] for i in range(8)) != font[code * 8:code * 8 + 8]:
+            bad.append("fontGlyph $%02X" % code)
+    return pc_total, bc_total, bad
 
 
 def measure_reu(new):
@@ -421,12 +378,11 @@ def main(argv=None):
     if kb is not None:
         print("kbPoll with no key: %d cycles per tick = %.1f%%" % (kb, pct(kb)))
     if text is not None:
-        pc_total, bc_total, proto, same, reference = text
-        print("printChar %d cycles; blitChar %d; prototype fetch %d (saves %d per "
-              "character); glyph %s: %s"
-              % (pc_total, bc_total, proto, bc_total - proto, reference.hex(),
-                 "same bytes" if same else "MISMATCH"))
-        if not same:
+        pc_total, bc_total, bad = text
+        print("printChar %d cycles, blitChar %d; glyphs for all 256 screen codes: %s"
+              % (pc_total, bc_total, "match the font" if not bad else
+                 "%d MISMATCH(ES): %s" % (len(bad), ", ".join(bad[:8]))))
+        if bad:
             return 1
     return 0
 

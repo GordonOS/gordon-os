@@ -7,11 +7,13 @@
 //  Entry order = call-index order: format(0), save(1), delete(2), rename(3),
 //  create(4), writeAt(5).
 //  The routines call the resident FS helpers through fixed jump-table entries
-//  (kReuDirPageDma/kReuCmpName/kReuFindFile/kReuFillReu/kReuFromC64/kStrlen)
+//  (kReuDirPageDma/kReuCmpName/kReuFindFile/kReuFillReu/kReuFromC64)
 //  and read/write kernel FS state (reuFs* / reuDirBuf) at fixed addresses.
-//  A library cannot declare a library, so this half must never call
-//  fsread.lib: `fsxRename`'s kStrlen is the only cross-library dependency
-//  either half has, and it is on this side.
+//  A library cannot declare a library, so this half calls no library entry at
+//  all -- not fsread.lib, and not string.lib: a library-to-library call loads
+//  the callee with no owner when no task holds it, and its pages can then
+//  never be freed. `fsxRename` measures its names with the local fsxStrlen
+//  for that reason.
 //  All labels are prefixed fsx* to avoid the global namespace shared with
 //  the task sources (kernel-data.inc aliases reuFs* are NOT re-declared).
 
@@ -672,13 +674,29 @@ fsxdFail:
     sec; cli; rts
 
 // ==========================================
+//  fsxStrlen -- A = Y = length of the NUL-terminated string at (kPtr), Z set
+//  iff it is empty. string.lib's strlen, kept local: see the file header.
+//  Clobbers A, Y.
+// ==========================================
+fsxStrlen:
+    ldy #0
+fsxSlLoop:
+    lda (kPtr),y
+    beq fsxSlDone
+    iny
+    bne fsxSlLoop
+fsxSlDone:
+    tya
+    rts
+
+// ==========================================
 //  fsxRename -- kReuRename (rename a directory entry)
 // ==========================================
 fsxRename:
     // Validate old name: 1-11 chars
     lda kArg; sta kPtr
     lda kArg+1; sta kPtr+1
-    jsr kStrlen
+    jsr fsxStrlen
     bne fsxrV1
     jmp fsxrBadName               // empty
 fsxrV1:
@@ -689,7 +707,7 @@ fsxrV2:
     // Validate new name
     lda kArg+2; sta kPtr
     lda kArg+3; sta kPtr+1
-    jsr kStrlen
+    jsr fsxStrlen
     bne fsxrV3
     jmp fsxrBadName
 fsxrV3:

@@ -866,8 +866,6 @@ reuDirBuf:
 .assert "lib jump tables + fill end at gfxRowLutLo", libThunkTablesEnd, gfxRowLutLo
 .assert "lib thunk tables are exactly LIB_CALLS wide", (((libJumpHi - libJumpLo) == LIB_CALLS) ? 1 : 0) * (((libThunkTablesEnd - libJumpHi) == LIB_CALLS) ? 1 : 0), 1
 .assert "lib descriptors fit below char-shadow", (libEager + MAX_LIBS <= $CE00) ? 1 : 0, 1
-.assert "fp lib call base", (3 + 9 + 13), 25
-.assert "string lib call base", (3 + 9 + 13 + 1), 26
 .assert "dynTaskLibMask fits below char-shadow", (dynTaskLibMaskHi + MAX_DYN_TASKS <= $CE00) ? 1 : 0, 1
 .assert "lib loader fits below hardware vectors", (libNameString < $FFFA) ? 1 : 0, 1
 //  The loader band really ends at $533F: font-help.inc is pinned at $5340 and

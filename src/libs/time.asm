@@ -5,7 +5,10 @@
 //  Entry-table order = call-index order: getTime(0), setTime(1),
 //  printTime(2). printTime uses a LIB-LOCAL buffer (not the kernel
 //  timeBuf) so it has no fixed-address dependency, and calls the resident
-//  kByteToHex/kBlitChar jump-table entries by their fixed addresses.
+//  kBlitChar jump-table entry by its fixed address. The two digits of each
+//  field come from the local timeLibBcd, not string.lib's kByteToHex: a library
+//  cannot declare a library, so a call into string.lib would load it with no
+//  owner whenever no task held it, and its pages could never be freed.
 //  printTime blits "HH:MM:SS AM/PM" at (X=col, Y=row) with NO cursor
 //  advance and NO char-shadow mirror -- fixed-position output.
 
@@ -62,13 +65,13 @@ timeLibPrint:
     and #$7f                    // mask PM flag for byteToHex
     sta kArg+3                  // store masked hours
     lda #<timeLibBuf; sta kPtr; lda #>timeLibBuf; sta kPtr+1
-    lda kArg+3; jsr kByteToHex  // "12" -> timeLibBuf+0
+    lda kArg+3; jsr timeLibBcd  // "12" -> timeLibBuf+0
     lda #':'; sta timeLibBuf+2
     lda #<(timeLibBuf+3); sta kPtr; lda #>(timeLibBuf+3); sta kPtr+1
-    lda kArg+2; jsr kByteToHex  // "34" -> timeLibBuf+3
+    lda kArg+2; jsr timeLibBcd  // "34" -> timeLibBuf+3
     lda #':'; sta timeLibBuf+5
     lda #<(timeLibBuf+6); sta kPtr; lda #>(timeLibBuf+6); sta kPtr+1
-    lda kArg+1; jsr kByteToHex  // "56" -> timeLibBuf+6
+    lda kArg+1; jsr timeLibBcd  // "56" -> timeLibBuf+6
     // append " AM" or " PM"
     pla                         // original hours (bit 7 = PM flag)
     bpl timeLibPm               // bit 7 clear -> PM (VICE CIA convention)
@@ -108,6 +111,22 @@ timeLibBlit:
     bcc timeLibBlit
 timeLibDone:
     plp                         // restore original interrupt state
+    rts
+
+// --- timeLibBcd -- the two decimal digits of BCD byte A, as screen codes, at
+//     (kPtr) and (kPtr)+1. The TOD registers are BCD, so each nibble is 0-9, and
+//     the screen codes for '0'-'9' are $30-$39. Clobbers A, Y.
+timeLibBcd:
+    pha
+    lsr; lsr; lsr; lsr          // tens
+    ora #$30
+    ldy #0
+    sta (kPtr),y
+    pla
+    and #$0f                    // units
+    ora #$30
+    iny
+    sta (kPtr),y
     rts
 
 timeLibIdx:

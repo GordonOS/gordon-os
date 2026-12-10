@@ -131,7 +131,7 @@ lzNext:
 lzNo:
     dey
     bpl lzNext
-    jmp libLoadFail             // not a call entry: a build error, report it
+    jmp lzUnknown               // not a call entry: a build error, report it
 lzFound:
     tya                         // A = call index -> library id
     ldy #0
@@ -156,10 +156,24 @@ lzDecLo:
     rts                         // -> E, now `jmp <routine>`
 lzFail:
     jmp libLoadFail
+//  The caller jumped to an address no libJumpLo/Hi row names (an entry added
+//  without its row, or a jump into the middle of one). No library was loaded, so
+//  dlLibId names whatever ran last -- report the real problem instead.
+lzUnknown:
+    lda #<msgLibBadEntry
+    sta kPtr
+    lda #>msgLibBadEntry
+    sta kPtr+1
+    jsr kPrintString            // "bad library entry"
+    jmp libFailExit
 
 // --- libLoadFail -- a lazy lib load failed: report it, then leave through
 //     libFailExit. ---
-//  dlLibId holds the lib id (libLoad stores it; libColdRestore preserves it).
+//  dlLibId holds the lib id (libLoad stores it before it can fail).
+//  Reached from libLazy with interrupts OFF (its php/sei) and with the task's
+//  kArg/kPtr/dataPtr/srcPtr as libLoad left them, NOT restored: nothing below
+//  needs them. The first kPrintString turns interrupts back on (printChar ends
+//  in cli), so libFailExit always runs with I clear.
 //  Reporting here and returning would be useless on its own: C cannot carry
 //  the news, because the stub's C=1 is also a perfectly ordinary library
 //  result, so callers read a load failure as "empty slot" / "end of list"
@@ -195,8 +209,8 @@ libLoadFail:
 //  findFreeSlot never hands it to a spawn, so a parent of 0 is the boot
 //  target. dlRegister writes that link once and initTCB_ptr does not touch
 //  it, so it survives eviction and restore and cannot go stale the way a
-//  recycled id can. Re-entering on dataPtr is safe because libColdRestore
-//  has already restored the task's own instance-buffer pointer.
+//  recycled id can. dataPtr is not trusted on this path (libLazy fails
+//  without restoring it); it is reloaded below from the task's own record.
 //
 //  $F7 is the stack a cold-started task gets (initTCB_ptr), so the abandoned
 //  command's frames are dropped instead of leaking one stack frame per abort.
@@ -229,10 +243,13 @@ lfeRestart:
 msgLibLoadFail:
     .text "could not load "
     .byte 0
+msgLibBadEntry:
+    .text "bad library entry"
+    .byte 0
 
 .label libStubsEnd = *
 
-//  WARNING: NOTHING MAY BE ADDED AFTER `libStubsEnd`. The block ends at $1BA3,
+//  WARNING: NOTHING MAY BE ADDED AFTER `libStubsEnd`. The block ends at $1BC3,
 //  and `$1C6E` -- where `syscall.inc`'s sysExit block begins -- is its limit
 //  (`main.asm` asserts it). There is no per-call stub to add: a new lazy call
 //  needs a 3-byte entry (`jsr libLazy`) and a row in libJumpLo/Hi, both in the

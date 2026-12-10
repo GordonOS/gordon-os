@@ -52,15 +52,10 @@ returns through the now-patched jump entry.
   what you need through `kPtr`, or re-derive it afterwards.
 - Every entry checks the FS signature; if the FS is disabled/unformatted,
   the call fails (`C = 1`) without touching the image.
-- The two halves never call each other (a library cannot declare a library).
-  `fswrite.lib`'s `rename` calls `kStrlen` in `string.lib`; `fsread.lib` calls
-  no library at all, which is why a read-only task holds exactly 2 pages.
-- The two halves never call each other (a library cannot declare a library).
-  `fswrite.lib`'s `rename` calls `kStrlen` in `string.lib`; `fsread.lib` calls
-  no library at all, which is why a read-only task holds exactly 2 pages.
-- The two halves never call each other (a library cannot declare a library).
-  `fswrite.lib`'s `rename` calls `kStrlen` in `string.lib`; `fsread.lib` calls
-  no library at all, which is why a read-only task holds exactly 2 pages.
+- Neither half calls any library entry, the other half included: a library
+  cannot declare a library, so the callee would load with no owner.
+  `fswrite.lib`'s `rename` measures names with its own `fsxStrlen` rather than
+  `string.lib`'s `kStrlen`. A read-only task therefore holds exactly 2 pages.
 
 ## Shared conventions
 

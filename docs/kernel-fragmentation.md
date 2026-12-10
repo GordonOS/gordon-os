@@ -41,8 +41,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$1844-$186E` | 43B | `kernel.asm` | `printGlyphAt` (40B, `$1844-$186B`) + 4B free -- the `kPrintGlyphAt` fixed-cell glyph writer, a leaf reached from its jump-table entry |
 | `$186F-$189E` | 48B | `tasks.inc` | `taskLo`/`taskHi` |
 | `$189F-$1A1A` | 380B | `main.asm` | lib runtime + `libJumpLo/Hi` (`LIB_CALLS` = 84 wide, 42 rows free) + `libColdOp/Lo/Hi` + gfx LUTs + font record/glyph scratch + `taskShadow`. ⚠️ The two tables end flush against `gfxRowLutLo`, so growing `LIB_CALLS` shifts this whole tail and every aliased copy of it |
-| `$1A1B-$1BA2` | 392B | `libstubs.inc` | the ONE lazy cold stub `libLazy` + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` |
-| `$1BA3-$1C6D` | 203B | — | free (the stub block's tail; `libStubsEnd` is asserted at `$1C6E`) |
+| `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` |
+| `$1BC3-$1C6D` | 171B | — | free (the stub block's tail; `libStubsEnd` is asserted at `$1C6E`) |
 | `$1C6E-$1CBB` | 78B | `syscall.inc` | `sysExit`+`seClean` — the task-exit path and its cleanup |
 | `$1CC0-$1D15` | 86B | `sprite.inc` | `sprFrameDma` — the frame DMA (called by the library's `kSpriteFrame` and by `sprRestoreFrames`) |
 | `$1D16-$1D3F` | 42B | `main.asm` | `kLibHold` — **fills this pocket exactly** (42B): there are no free bytes here |

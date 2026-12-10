@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **443 bytes across 28 pockets** |
+| Free space in the kernel's address space | **516 bytes across 30 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **9 bytes**. The two larger runs (31 B at `$02A1`, 18 B at `$020D`) are below `$0801` and can never be used at all (VICE autostart takes the PRG's first block as the file start), and the 15-byte run after `kernelCoreEnd` is the core's own growth headroom, reserved for core changes |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
@@ -202,7 +202,7 @@ paid once per sprite, not once per frame.
 | Library **call indices** available | **84** (`LIB_CALLS`), **42 in use** (0-41) — the tables end flush against the first pinned address below them, and indices 42-83 are the `.fill` inside them |
 | Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 42 free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
-| `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BA2`, with `libStubsEnd` asserted `<= $1C6E` — the tail `$1BA3-$1C6D` is **203 bytes**, the one large free run a new kernel helper has to live in |
+| `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BC2`, with `libStubsEnd` asserted `<= $1C6E` — the tail `$1BC3-$1C6D` is **171 bytes**, the one large free run a new kernel helper has to live in |
 
 The cap counts **calls**, not libraries, and it is independent of eager vs lazy:
 `libEager` only decides *when* a library loads, while an index is consumed per
@@ -216,9 +216,11 @@ Related limits that follow from the same squeeze:
   table at all: the five `kSprite*` entries sit in the `$CDDE` pocket and the
   `sid.lib` and `ipc.lib` ones in the free block at `$FF7E` — which is opened
   with `.pc` and must stay the last thing assembled.
-- **A library cannot declare a library.** A `.lib` has no scheduler slot and
-  carries `libMask = 0`, so `time.lib`'s use of `kByteToHex` and `fswrite.lib`'s
-  `rename` use of `kStrlen` rely on the cold path reloading `string.lib` on demand.
+- **A library cannot declare a library**, so a library calls no library entry.
+  A `.lib` has no scheduler slot and carries `libMask = 0`; a call into another
+  library would load it with no owner, and its pages could never be freed. Code a
+  library needs from another (a strlen, a hex digit) is duplicated locally;
+  `tools/check-lib-declares.py` enforces it.
 - **An eager library has no cold path.** Handing one back with `kLibHold` loses
   its calls for good (they fall to `jmp libTrap` and return `C=1`) until another
   task loads it — which is why `sprite.lib`'s bit must stay in the keep mask.
@@ -454,7 +456,7 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space full (443B / 28 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Kernel address space full (516B / 30 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
 | Pool is 27.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

@@ -26,7 +26,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `fsread.lib` | 9 | 3 | lazy | `kReuOpen` / `kReuReadAt` / `kReuDirEntry` | shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `type` |
 | `gfx.lib` | 2 | 13 | eager | `kPlot` / `kLine` / `kBox` / `kFillBox` / `kCircle` / `kEllipse` / `kFloodFill` / `kGetPixel` / `kClearBitmap` / `kSetGfxColor` / `kGfxChar` / `kGfxString` / `kFillMatrix` | `basic`, `fpdemo`, `gfxdemo`, `granim`, `grpaint`, `grview`, `spirog` |
 | `fp.lib` | 3 | 1 | eager | `fpExec` (FADD / FSUB / FMUL / FDIV / FPOW / FNEG / FABS / FINT / FSGN / FSQR / FEXP / FLOG / FSIN / FCOS / FTAN / FATN / FRND / FCMP / F2FX / AYFC / FMUL10 / FDIV10 / FLOAD / FSTORE / FPI / BYTEF) | `basic`, `fpdemo` |
-| `string.lib` | 4 | 7 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` | shell, `dir`, `ps`, `del`, `time.lib`, `fswrite.lib` |
+| `string.lib` | 4 | 7 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` | shell, `dir`, `ps`, `del`, `edit` |
 | `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a `.mus` tune, blocking — from RAM in mode 0, or paged out of the REU filesystem in mode 1) / `kSidHush` (silence the SID, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi` and `grknoid` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
 | `ipc.lib` | 6 | 2 | lazy | `kIpcPost` (X = channel, A = byte — push into that channel's ring, blocking while full) / `kIpcPick` (X = channel → A = next byte, `C=1` when empty) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
 | `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
@@ -370,13 +370,14 @@ uses no library at all (its columns are decimal, via resident `kByteToDec`).
 - **Eviction** — decrements via `dlLibRelease`; the cold restore re-declares
   (refcount 0→1) and reloads if the lib is gone.
 
-**Lib-to-lib dependencies:** `time.lib` calls `kByteToHex` and
-`fswrite.lib`'s `rename` calls `kStrlen` (both in `string.lib`), but a `.lib` has no
-scheduler slot and carries `libMask = 0` — libs cannot declare lib
-dependencies. The lazy stub reloads `string.lib` on demand if a task's
-exit freed it, so the dependency is safe (a 1-page reload at worst).
-`kByteToDec` stays resident (used by `syscall.inc` for `parent.N` thread
-names).
+**No lib-to-lib calls.** A `.lib` has no scheduler slot and carries
+`libMask = 0`, so it cannot declare a dependency. A call from one library into
+another would load the callee through `libLazy` **with no owner** whenever no task
+held it, and an ownerless library can never be freed. So no library calls a library
+entry: `time.lib` formats its BCD digits itself (`timeLibBcd`) and `fswrite.lib`'s
+rename measures names with its own `fsxStrlen`. `tools/check-lib-declares.py`
+enforces it. `kByteToDec` stays resident (used by `syscall.inc` for `parent.N`
+thread names).
 
 **Sharing is per library.** A loaded library is shared by every task whose
 `libMask` names it — `gfx.lib` routinely serves three or four tasks at once. A
