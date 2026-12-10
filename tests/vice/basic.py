@@ -1,0 +1,28 @@
+"""basic from a fresh boot: INPUT, a FOR loop, and RUN/STOP breaking a running
+program (the Ctrl-C check that EhBASIC's ccflag/vec_cc drive).
+
+    python tests/vice/basic.py --image temp/REU-x.bin
+"""
+import time
+
+from vicetest import Session, arg_parser, RETURN, STOP
+
+a = arg_parser(__doc__, "vice-basic.txt").parse_args()
+s = Session(a)
+try:
+    s.cmd("run basic", 10)
+    s.snap("basic started", 6)
+    s.keys(list('10 input a$:print "got ";a$') + [RETURN]); time.sleep(1)
+    s.cmd("run", 2); s.snap("INPUT prompt", 3)
+    s.keys(list("hello") + [RETURN]); time.sleep(1.5); s.snap("INPUT answered", 4)
+    s.keys(list("10 for i=1 to 3:print i*i:next") + [RETURN]); time.sleep(1)
+    s.cmd("run", 3); s.snap("FOR loop", 6)
+    s.keys(list("10 i=i+1:goto 10") + [RETURN]); time.sleep(1)
+    s.cmd("run", 3)
+    s.keys([STOP]); time.sleep(2); s.snap("RUN/STOP breaks the loop", 4)
+    s.keys(list("print i>0") + [RETURN]); time.sleep(1.5); s.snap("the loop ran (-1 = true)", 3)
+    text = " ".join(s.screen()).lower()
+    s.note("got hello: %s; break in line 10: %s" % ("got hello" in text, "break in line 10" in text))
+    s.note("task states: %s" % s.task_states())
+finally:
+    s.close()

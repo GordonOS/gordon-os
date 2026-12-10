@@ -1,0 +1,145 @@
+"""Shared harness for the scripted VICE sessions in tests/vice.
+
+A session boots a kernel PRG with a COPY of an REU image (the copy is what VICE
+writes, so the image you name is never modified), under a scratch VICE config in
+temp/vicetest/ (never the user's own vice.ini, which saves its settings on exit).
+It drives the machine through the binary monitor (tools/shots.py) and writes a
+text log: the screen after each step plus direct probes, so two runs (two kernels,
+or before and after a change) can be compared with diff.
+
+Every address a session reads comes from the kernel's symbol file (--sym), so the
+sessions follow the layout of whatever build they run against.
+"""
+import argparse
+import importlib.util
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import shots  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("vd", ROOT / "tools" / "vice-drive.py")
+vd = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(vd)
+
+RETURN, DEL, STOP = 0x81, 0x80, 0x83
+
+
+def arg_parser(description, default_out):
+    p = argparse.ArgumentParser(description=description)
+    p.add_argument("--image", required=True,
+                   help="REU image to boot (built with tools/build-reu.ps1 -Out temp/...); a copy is used")
+    p.add_argument("--prg", default=str(ROOT / "build" / "gordon-os.prg"), help="kernel PRG (default: build/)")
+    p.add_argument("--sym", default=str(ROOT / "build" / "main.sym"), help="its symbol file (default: build/)")
+    p.add_argument("--port", type=int, default=6510, help="binary monitor port (one per concurrent session)")
+    p.add_argument("--out", default=str(ROOT / "temp" / default_out), help="log file to write")
+    return p
+
+
+def symbols(path):
+    S = {}
+    for line in open(path, encoding="utf-8", errors="replace"):
+        m = re.match(r"\s*\.label\s+(\w+)=\$([0-9a-fA-F]+)", line)
+        if m:
+            S.setdefault(m.group(1), int(m.group(2), 16))
+    return S
+
+
+class Session:
+    def __init__(self, args, extra_vice_args=()):
+        self.S = symbols(args.sym)
+        self.out = Path(args.out)
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        self.log = []
+        work = ROOT / "temp" / "vicetest"
+        work.mkdir(parents=True, exist_ok=True)
+        image = work / ("run-%d.bin" % args.port)
+        shutil.copyfile(args.image, image)
+        config = work / "vice.ini"
+        config.write_text("[Version]\nConfigVersion=3.8\n\n[C64SC]\n")
+        subprocess.Popen([vd.resolve_vice(), "-config", str(config), "-speed", "200",
+                          "-reu", "-reusize", "16384", "-reuimage", str(image), "-reuimagerw",
+                          "-VICIIborders", "3", *shots.rom_args(),
+                          "-binarymonitor", "-binarymonitoraddress", "ip4://127.0.0.1:%d" % args.port,
+                          *extra_vice_args, "-autostartprgmode", "1", str(args.prg)])
+        time.sleep(5)
+        self.m = None
+        for _ in range(60):
+            try:
+                self.m = shots.Monitor(args.port, timeout=5.0)
+                self.m.resume()
+                time.sleep(0.5)
+                if any("shell" in l for l in vd.screen_text(self.m.mem_get(0x2000, 8000)[1])):
+                    return
+            except OSError:
+                time.sleep(0.5)
+        raise SystemExit("VICE did not reach the shell prompt")
+
+    # --- memory ----------------------------------------------------------
+    def rd(self, addr, n=1):
+        v = self.m.mem_get(addr, n)[1]
+        self.m.resume()
+        return v
+
+    def peek(self, name, n=1):
+        return self.rd(self.S[name], n)
+
+    def poke(self, addr, data):
+        self.m.mem_set(addr, bytes(data))
+        self.m.resume()
+
+    # --- log -------------------------------------------------------------
+    def flush(self):
+        self.out.write_text("\n".join(self.log) + "\n")
+
+    def note(self, text):
+        self.log.append("-- " + text)
+        self.flush()
+        print(text, flush=True)
+
+    def screen(self):
+        return [l.rstrip() for l in vd.screen_text(self.rd(0x2000, 8000))]
+
+    def snap(self, tag, n=12):
+        time.sleep(0.4)
+        lines = [l for l in self.screen() if l.strip()]
+        self.log.append("== " + tag)
+        self.log.extend("   " + l for l in lines[-n:])
+        self.flush()
+        print("step:", tag, flush=True)
+
+    # --- input -----------------------------------------------------------
+    def keys(self, seq, gap=0.15):
+        for k in seq:
+            self.m.key(k if isinstance(k, int) else shots.screen_code(k))
+            time.sleep(gap)
+
+    def cmd(self, text, wait=2.0):
+        self.keys(list(text) + [RETURN])
+        time.sleep(wait)
+
+    def focus(self, task):
+        """Switch the display until `task` owns it (what an F-key does)."""
+        for scr in range(8):
+            self.poke(self.S["kbScreenReq"], [scr])
+            time.sleep(0.8)
+            if self.peek("kbFocus")[0] == task:
+                return True
+        return False
+
+    def task_states(self, n=8):
+        return list(self.peek("taskState", n))
+
+    def close(self):
+        try:
+            self.m.resume()
+            self.m.quit()
+        except Exception:
+            pass
+        self.flush()
+        print("wrote", self.out)

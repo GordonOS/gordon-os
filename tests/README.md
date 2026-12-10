@@ -1,0 +1,97 @@
+# Tests
+
+Two kinds of test, both run against what the build produced (`build/` and `tasks-out/`):
+
+- **py65** (`tests/py65`) runs kernel routines and library entries in the
+  [py65](https://github.com/mnaberez/py65) 6502 emulator, with the REU emulated by
+  `tools/measure-cycles.py`. They take seconds and need no emulator window.
+- **VICE** (`tests/vice`) boots the system in VICE and drives it through the binary
+  monitor, the way a user would: commands, tasks, games, BASIC. They take minutes and
+  open a VICE window.
+
+`tools/verify-map.ps1` and the gates in [docs/development.md](../docs/development.md)
+check the build itself; these tests check behaviour.
+
+## Before you run them
+
+1. `.venv` on `PATH` (it has py65), as for the build:
+   `$env:PATH = "$PWD\.venv\Scripts;$env:PATH"` (PowerShell) or
+   `export PATH="$PWD/.venv/Scripts:$PATH"` (Git Bash).
+2. A current build: `tools/build-kernel.ps1`, then `tools/build-tasks.ps1`.
+3. For VICE, a scratch REU image built from that build. **Never boot the tracked
+   `reu/REU.bin` or `reu/REU-C64U.bin`.** Build an image under `temp/`:
+
+   ```powershell
+   powershell -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin
+   ```
+
+   The VICE scripts boot a copy of the image you name (in `temp/vicetest/`), so the
+   image itself is never written, and they use a scratch VICE config there, never your
+   own `vice.ini`. VICE's path comes from `tools/vice-drive.py` (`resolve_vice`).
+
+## py65
+
+```powershell
+python tests/run_py65.py                  # every test against the current build
+python tests/run_py65.py --base temp/base # also compare against an earlier build
+```
+
+`--base DIR` is a directory holding `gordon-os.prg` and `main.sym` of another build.
+Save them from `build/` **before** a change, then run with `--base` after it: that is
+how a layout change (code or data moving) is shown not to change behaviour.
+
+| Test | What it checks |
+|---|---|
+| `key_wait.py` | `findNextAlive` with tasks parked in `scanOrYield` (who runs, who is skipped), `scanOrYield`'s mark, `zeroSwitchShadow`'s clear |
+| `brk_and_input_wait.py` | a `BRK` kills the faulting task and records the crash; a timer IRQ does not; `scanOrYield` with and without a key |
+| `break_request.py` | RUN/STOP+RESTORE: which task the NMI names, and what the next tick does with it |
+| `switch_block.py` | `kArgDma` saves and restores the 15-byte switch block for all 24 slots; `clearKArgShadow` |
+| `stack_dma.py` | `stackDma` save/restore for every slot at four stack depths |
+| `init_tcb.py` | `initTCB_ptr` builds a new task's first stack frame correctly in every slot |
+| `screen_lib.py` | `screen.lib`'s five entries against the kernel tables they use |
+| `header_abi.py` | `dynParseHeader`: every built binary's header parses; a wrong interface version (`TASK_ABI`), bad magic or bad fixup offset is refused with the right error and a balanced stack |
+| `sprite_slots.py` | the eight sprite slots: `sprFrameDma` puts each frame in its slot and nothing else, `sprRestoreFrames` fills all eight, `rasterCommit` publishes the pointer bytes; with `--base`, the same frames give the same bytes on both builds |
+| `diff_relocated.py` | (`--base` only) `clearSlotShadows`, `sprInstall`, `rasterCommit`, `fontDmaTo`, `fontGlyph`, `dlInstallCursor`, `scrollScreenSlot`, `scrollRegionDown` and pool placement give the same result on both builds, comparing writes by symbol, not by address |
+
+Each test also runs on its own: `python tests/py65/<name>.py`. It prints one line per
+check (`ok` or `FAIL` with details) and exits non-zero on a failure.
+
+## VICE
+
+Every script takes `--image` (required), and `--prg`/`--sym` (default: `build/`),
+`--port` (default 6510; give each concurrent run its own) and `--out` (the log file,
+default `temp/vice-<name>.txt`).
+
+```powershell
+python tests/vice/session.py --image temp/REU-test.bin
+python tests/vice/musedit.py --image temp/REU-test.bin
+python tests/vice/basic.py   --image temp/REU-test.bin
+python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png temp/grknoid.png
+```
+
+| Script | What it does | Read the result |
+|---|---|---|
+| `session.py` | shell commands, every library, `fstest`, `ws`, `sprdemo` through display changes with a `dir` scrolling behind it, `sidplay`, `gortris`, `grknoid`, `fpdemo`, `grview`, the pool after them | the `--` probe lines should read True; diff the log against another build's |
+| `musedit.py` | loads a tune (`--tune`, default `commodo`), plays it, stops, quits | the player's block moves, `sid.lib` is loaded, no "no player"/"no sid.lib" |
+| `basic.py` | `basic` from a fresh boot: INPUT, a FOR loop, RUN/STOP breaking a running program | `got hello: True; break in line 10: True` |
+| `shot.py` | one scene, then an exit screenshot | look at the PNG; compare two builds side by side |
+
+The log holds the screen after each step (`==` lines) and the direct probes (`--`
+lines). Comparing two builds:
+
+```powershell
+python tests/vice/session.py --image temp/REU-base.bin --prg temp/base/gordon-os.prg --sym temp/base/main.sym --out temp/base.txt
+python tests/vice/session.py --image temp/REU-test.bin --out temp/new.txt --port 6511
+git diff --no-index temp/base.txt temp/new.txt
+```
+
+Expect differences in pool addresses when the pool moves, and in where a `?` or a
+half-drawn line falls (keys arrive while the machine runs, so timing varies). Anything
+else is a change in behaviour. A baseline image needs the baseline's tasks: build it
+from a checkout of that commit (`git worktree add temp/base-wt <commit>`, copy
+`.vscode/settings.json` into it for the tool paths, build there with `-Out` under
+`temp/`).
+
+`tests/vice/vicetest.py` is the shared harness: boot, the binary monitor, keys,
+screen capture and display switching. It reads every kernel address from the symbol
+file, so the scripts follow the layout of the build they run against.
