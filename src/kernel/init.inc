@@ -370,6 +370,8 @@ ipWaitDma:
     lda $df00; and #$40; beq ipWaitDma
 
     ldx initTaskX               // restore task index for final writes
+    jsr zeroSwitchShadow        // a new or cold-restarted task starts with a clean
+                                //   switch block (no line left unfinished); X kept
     lda #1; sta taskPriority,x
     sta taskSliceLeft,x
     rts

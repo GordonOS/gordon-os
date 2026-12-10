@@ -99,14 +99,8 @@ stBody:
 svZpDone:
 
     jsr saveStackReu
-    // save per-task kReadString state (per-task arrays, not buffer tails)
-    ldx curTask
-    lda readStrBuf; sta taskReadStrBufLo,x
-    lda readStrBuf+1; sta taskReadStrBufHi,x
-    lda readStrLen; sta taskReadStrLen,x
-    lda readStrMax; sta taskReadStrMax,x
-    lda readStrPos; sta taskReadStrPos,x
-    lda readStrStartRow; sta taskReadStrStartRow,x
+    // kReadString's state needs no copy here: it is in the switch block ($4008),
+    // which kArgDma has already saved.
 
     // save per-task cursor to its screen's matrix tail (all-bitmap)
     ldx curTask
@@ -176,14 +170,7 @@ svRestore:
     //  through here (yield, sleep, exit/kill), which is what makes a display
     //  change made inside an interrupt land without a task being involved.
     jsr sprInstall
-    // restore per-task kReadString state
-    ldx curTask
-    lda taskReadStrBufLo,x; sta readStrBuf
-    lda taskReadStrBufHi,x; sta readStrBuf+1
-    lda taskReadStrLen,x; sta readStrLen
-    lda taskReadStrMax,x; sta readStrMax
-    lda taskReadStrPos,x; sta readStrPos
-    lda taskReadStrStartRow,x; sta readStrStartRow
+    // kReadString's state comes back with the switch block (kArgDma, below).
 
     // restore per-task cursor from its screen's matrix tail (all-bitmap)
     ldx curTask
@@ -311,23 +298,25 @@ sdDone:
 // ==========================================
 
 // ==========================================
-//  kArgDma -- DMA the 8-byte kArg/kResult block for task X to/from its shadow
+//  kArgDma -- DMA the switch block ($4000-$400E: kArg/kResult + kReadString's
+//  state, KARG_BLOCK_LEN bytes) for task X to/from its shadow
 //  In:  A = $90 (C64 -> REU) or $91 (REU -> C64); X = task index
-//  The shadow address is `task x 8` at a page-aligned base, so the shift IS the
-//  low byte (MAX_TASKS x 8 <= 256, asserted) -- no add and no carry chain, which
-//  is why REU_KARG_BASE must stay page-aligned.
+//  The shadow address is `REU_KARG_BASE + task x 16`: the base is page-aligned, so
+//  four shifts ARE the low byte and the carry out of the fourth is the high byte's
+//  increment (task < 32, asserted).
 //  Clobbers A
 // ==========================================
 kArgDma:
     pha
-    txa; asl; asl; asl            // task x 8
+    txa; asl; asl; asl; asl       // task x 16: low byte, C = high-byte carry
     sta $df04
     lda #>REU_KARG_BASE
+    adc #0
     sta $df05
     lda #0; sta $df06
     lda #<kArg; sta $df02
     lda #>kArg; sta $df03
-    lda #8; sta $df07
+    lda #KARG_BLOCK_LEN; sta $df07
     lda #0; sta $df08; sta $df0a
     pla
     sta $df01                   // done when this store retires: see NO STATUS POLL

@@ -111,7 +111,7 @@ zero page, which is why the instance buffer is 255 bytes rather than 245). Its *
 
 Stack images (256 bytes per task, 24 tasks = 6KB) are stored in REU bank 0
 at `$0000-$17FF` (`REU_STACK_BASE`). Only `savedSP` (1 byte per task,
-24 bytes total) is kept in C64 RAM at `$4008`.
+24 bytes total) is kept in C64 RAM at `$4020`.
 
 | Location | Size | Field |
 |---|---|---|
@@ -162,7 +162,7 @@ Defined primarily in `main.asm` and `kernel.asm`. Lives in the `$4000+` kernel d
 | `taskKPtrLo/Hi` | `MAX_TASKS` × 2 | Per-task kPtr saved/restored on context switch |
 | `taskSrcPtrLo/Hi` | `MAX_TASKS` × 2 | Per-task srcPtr saved/restored on context switch |
 | `kbFocus` | 1 | Task index that owns keyboard (`$FF` = none) |
-| `readStrBuf`/`readStrLen`/`readStrMax` | 5 | kReadString persistent state |
+| `readStrBuf`/`readStrLen`/`readStrMax`/`readStrPos`/`readStrStartRow`/`readStrLost` | 7 | kReadString persistent state, at `$4008-$400E` in the switch block (`readStrLost` = a line left unfinished on losing focus, resumed on the next call with the same buffer), so `kArgDma` saves and restores it per task with `kArg` |
 | `keybBuffer` | 16 | Keyboard ring buffer |
 | `keybCount`/`keybHead`/`keybTail` | 3 | Ring buffer indices |
 | `cursorOn`/`cursorVisible`/`blinkTick` | 3 | Cursor blink state |

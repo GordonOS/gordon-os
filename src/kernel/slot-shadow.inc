@@ -22,7 +22,7 @@
 //  WARNING: A task with no declared window (taskZpLen = 0) does NO DMA at all -- the
 //  zero-overhead rule the per-task ZP feature was written with.
 //
-//  The kArg shadow (REU_KARG_BASE + slot x 8) has the same per-slot-stale shape
+//  The kArg shadow (REU_KARG_BASE + slot x 16) has the same per-slot-stale shape
 //  and is cleared too -- by clearKArgShadow, in this file's second fragment,
 //  because this pocket has no room for a second fill. `kArg` is a
 //  calling-convention scratch that every kernel call documents as clobbered, so
@@ -81,9 +81,10 @@ sidFlagByte:     .byte 0
 //  `slot-shadow helpers fit below scrollScreenSlot` assert).
 
 // ==========================================
-//  clearKArgShadow -- zero the kArg shadow a recycled slot would hand down
+//  clearKArgShadow -- zero the switch-block shadow a recycled slot would hand down
 // ==========================================
-//  REU_KARG_BASE + slot x 8 is addressed by slot and only ever WRITTEN by
+//  REU_KARG_BASE + slot x 16 (KARG_BLOCK_LEN bytes: kArg/kResult and kReadString's
+//  state) is addressed by slot and only ever WRITTEN by
 //  switchTask's save DMA, while its restore gate is unconditional -- so a task
 //  spawned into a used slot has the previous occupant's kArg/kResult block DMA'd
 //  in on its first switch-in. Zeros are the defined start: no kernel call may
@@ -99,21 +100,23 @@ sidFlagByte:     .byte 0
 //  SEI'd, as the whole spawn path does, so no IRQ can start a competing DMA.
 //
 //  Clobbers: A, kArg..kArg+5 (kReuFillReu stages its fill byte at kArg+5)
-.pc = $0F00 - 29                // 29B, parked at the TOP so the run below stays whole
+.pc = $0F00 - 32                // 32B, parked at the TOP so the run below stays whole
 clearKArgShadow:
     txa
     asl
     asl
-    asl                         // slot x 8: the base is page-aligned, so this IS the
-    sta kArg                    //   low byte (MAX_TASKS x 8 <= 256 is asserted)
+    asl
+    asl                         // slot x 16: the base is page-aligned, so this IS the
+    sta kArg                    //   low byte; C is the high byte's carry (slot < 32)
     lda #>REU_KARG_BASE
+    adc #0
     sta kArg+1
-    lda #8
+    lda #KARG_BLOCK_LEN
     sta kArg+3                  // length lo
     lda #0
     sta kArg+2                  // bank 0 -- the kArg shadow lives in bank 0
     sta kArg+4                  // length hi
-    jsr kReuFillReu             // A = 0: the fill byte, so eight zeros
+    jsr kReuFillReu             // A = 0: the fill byte, so the block is all zeros
     rts
 .label clearKArgShadowEnd = *
 .assert "clearKArgShadow fits the top of the core growth run", (clearKArgShadowEnd <= $0F00) ? 1 : 0, 1

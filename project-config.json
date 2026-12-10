@@ -44,6 +44,7 @@
         "src/kernel/font-help.inc",
         "src/kernel/pool-top.inc",
         "src/kernel/slot-shadow.inc",
+        "src/kernel/readstr-resume.inc",
         "src/kernel/text-blit.inc",
         "src/kernel/sprite.inc",
         "src/tasks/sprite-shadow.inc",

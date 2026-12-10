@@ -37,16 +37,11 @@ taskSleepTicks:
 
 readStrChar:
     .byte 0                     // temp for character during kReadString
-readStrBuf:
-    .word 0                     // saved buffer pointer for kReadString
-readStrLen:
-    .byte 0                     // current length (survives task switches)
-readStrMax:
-    .byte 0                     // max length (survives task switches)
-readStrPos:
-    .byte 0                     // cursor position within buffer (0..len)
-readStrStartRow:
-    .byte 0                     // saved cursor row on entry (for HOME)
+//  ADDRESS-STABILITY SLACK (6B): kReadString's per-task state lives at $4008, beside
+//  kArg, so the scheduler's kArg transfer carries it (main.asm). These bytes keep the
+//  band's later addresses where they are; nothing reads them. `$ea` like the other
+//  sleds in the band.
+    .fill 6, $ea
 
 timeBuf:
     .fill 16, 0                 // time string buffer (16 chars)

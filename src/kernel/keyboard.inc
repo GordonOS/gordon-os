@@ -494,7 +494,8 @@ readString:
     beq rsGo                    // we own the keyboard
     ldy #0; rts                 // not focused, return empty
 rsGo:
-    stx readStrMax              // save maxLen (kPrintChar clobbers X)
+    jsr rsEnter                 // X -> readStrMax, or resume a line left unfinished
+                                //   (readstr-resume.inc; same 3 bytes as the stx)
     lda kPtr; sta readStrBuf    // save buffer pointer (kPtr clobbered by other tasks)
     lda kPtr+1; sta readStrBuf+1
     lda #0; sta readStrLen      // length = 0
@@ -506,7 +507,8 @@ rsLoop:
     ldy curTask
     cpy kbFocus
     beq rsFocused               // still have focus -> continue
-    jmp rsLost                  // lost focus while waiting -- return empty
+    jmp rsLostKeep              // lost focus mid-line: mark it unfinished, return
+                                //   empty (readstr-resume.inc)
 rsFocused:
     jsr kScanKeyboard
     cmp #$ff; beq rsLoop        // no key yet
@@ -761,9 +763,9 @@ rsReturn:
 rsRts:
     rts
 rsLost:
-    // State already saved atomically by switchView when kbFocus changed.
-    // rsLost just returns empty so the caller yields and retries.
-    ldy #0; rts                 // lost focus -- return empty, caller retries
+    // Unused: rsLoop leaves through rsLostKeep (readstr-resume.inc), which also marks
+    // the line unfinished. These 3 bytes stay so the band's later addresses hold.
+    ldy #0; rts
 
 // --- blinkReset -- reset blink state so the next IRQ tick redraws the cursor ---
 //  Clobbers A. Shared by every readString path that moves/erases the cursor.

@@ -19,6 +19,39 @@
 # ACTIVE BUGS
 
 
+## Bug #229 — a half-typed shell line was lost when the display switched away ✅ FIXED (2026-12-10)
+
+**Symptom.** Type `fsi` in shell 1, switch to shell 2 and run `fsinfo` there, switch back to
+shell 1 and type `nfo` + RETURN: shell 1 shows `fsinfo` on screen but answers `? no fs or not
+found`. Only `nfo` reached the command parser.
+
+**Root cause.** `kReadString` returns an empty line when its task loses keyboard focus
+mid-line (`rsLoop` -> `rsLost`, Y = 0), and the shell's prompt loop yields and calls it again
+with the same buffer. Every call entered `rsGo`, which starts a fresh line: length 0,
+position 0, start row taken from the cursor. The typed characters stayed on the screen but
+were no longer in the line. Present since focus-loss handling was added; confirmed on the
+kernel before the switch-block change (`4cb69bd`) with the same steps.
+
+**Fix.** A per-task flag, `readStrLost`, the last byte of the switch block (`$400E`, so
+`kArgDma` saves and restores it with the rest of `kReadString`'s state):
+- `rsLoop` leaves through `rsLostKeep`, which sets the flag and returns empty as before.
+- `rsGo`'s first instruction became `jsr rsEnter` (same 3 bytes, so the pinned `$E11A` band
+  does not move): with the flag set **and** the same buffer in `kPtr`, it resumes the line
+  at `rsLoop` with its length, position and start row intact; any other call starts fresh.
+  Either way the flag is cleared.
+- `initTCB_ptr` clears the slot's saved block (`zeroSwitchShadow`, direct REU registers so
+  the spawn path's `kArg` arguments survive), so a flag cannot outlive its task through a
+  spawn into the same slot or a cold restore after eviction.
+Code in `src/kernel/readstr-resume.inc` (101 B, in the run below the pinned lib descriptors).
+
+**Verified.** py65: `rsEnter` resumes only with the flag set and the same buffer, and then
+drops exactly one return address; `rsLostKeep` sets the flag and returns Y = 0;
+`zeroSwitchShadow` clears exactly one slot's 15 bytes for all 24 slots. VICE: the steps
+above now run `fsinfo`; `fsx`, switch away and back, DEL, `info` ran `fsinfo`; the next line
+(`ver`) started clean; `ipc PASS`, `fstest: ok`.
+
+---
+
 ## Bug #228 — a spawned task could be woken while the loader was still holding it ✅ FIXED (2026-12-09)
 
 **Symptom.** None at rest: a newly loaded task could start running *before* the loader had

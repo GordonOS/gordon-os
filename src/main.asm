@@ -177,13 +177,6 @@ dynTaskNameHi:
 taskTextColor:   .fill MAX_TASKS, 0
 taskCursorColor: .fill MAX_TASKS, 0
 
-// --- Per-task kReadString state ---
-taskReadStrBufLo:   .fill MAX_TASKS, 0
-taskReadStrBufHi:   .fill MAX_TASKS, 0
-taskReadStrLen:     .fill MAX_TASKS, 0
-taskReadStrMax:     .fill MAX_TASKS, 0
-taskReadStrPos:     .fill MAX_TASKS, 0
-taskReadStrStartRow:.fill MAX_TASKS, 0
 
 // ==========================================
 //  Boot task code -- loads the shell from the host-built REU FS.
@@ -193,6 +186,11 @@ taskReadStrStartRow:.fill MAX_TASKS, 0
     .import source "tasks/boot.inc"
 .label bootEnd = *
 
+// --- kReadString's line resume (and the per-slot switch-block clear it needs) ---
+//  In the run after the boot task, below the pinned lib descriptors.
+    .import source "kernel/readstr-resume.inc"
+.assert "readstr-resume.inc fits below the pinned lib descriptors", (readStrResumeEnd <= $CD0C) ? 1 : 0, 1
+
 // ==========================================
 //  Dynamic kernel library descriptors.
 //  Read-only, indexed by lib id. Lives in the free pocket after the
@@ -200,8 +198,11 @@ taskReadStrStartRow:.fill MAX_TASKS, 0
 //  libNameLo/Hi point at "<name>.lib\0" strings in kernel text;
 //  libEntryCount = number of exposed call stubs per lib;
 //  libEager = non-zero -> load at spawn (else lazy, first call).
+//  PINNED at $CD0C: kernel-data.inc publishes libNameLo and libEager to tasks, so a
+//  change in the size of what precedes them must not move them. The run between
+//  bootEnd and $CD0C is free.
 // ==========================================
-.pc = *
+.pc = $CD0C "lib descriptors (published, pinned)"
 libNameLo:
     //  WARNING: THE ORDER OF THESE IS THE LIBRARY ID. It must match the LIB_*
     //  constants in src/kernel/task-header.inc: tasks put those ids in their
@@ -485,23 +486,48 @@ taskShadowHi:      .fill MAX_TASKS, 0
 // ==========================================
 //  Kernel data at $4000
 // ==========================================
-.pc = $4000                    // kernel data. savedSP=24B, a 48B free gap, per-task arrays ~= 1.0KB. Total ~= 1.1KB ($4000-$445D). Was ~7.6KB with TCB table.
+.pc = $4000                    // kernel data: the switch block, savedSP, two free gaps, per-task arrays ~= 1.0KB. Total ~= 1.1KB ($4000-$445D).
 
-// --- Kernel argument block ---
+// --- The SWITCH BLOCK, $4000-$400E: one 15-byte REU transfer per switch direction ---
+//  kArgDma moves exactly these bytes to and from the task's shadow (REU_KARG_BASE +
+//  task x 16), so everything here is per-task state with no copy loop: kArg/kResult,
+//  then kReadString's state, which a task can be preempted in the middle of.
+//  The order is fixed by the asserts below; KARG_BLOCK_LEN is its size.
     .byte 0, 0, 0, 0, 0, 0, 0, 0   // $4000-$4007: kArg(4) + kResult(4)
+readStrBuf:
+    .word 0                     // saved buffer pointer for kReadString
+readStrLen:
+    .byte 0                     // current length (survives task switches)
+readStrMax:
+    .byte 0                     // max length (survives task switches)
+readStrPos:
+    .byte 0                     // cursor position within buffer (0..len)
+readStrStartRow:
+    .byte 0                     // saved cursor row on entry (for HOME)
+readStrLost:
+    .byte 0                     // 1 = the line was left unfinished on losing focus
+                                //   (readstr-resume.inc resumes it)
+.label kArgBlockEnd = *
+.assert "the switch block starts at kArg ($4000)", kArg, $4000
+.assert "kReadString's state follows kResult", readStrBuf, $4008
+.assert "the switch block is KARG_BLOCK_LEN bytes", kArgBlockEnd - kArg, KARG_BLOCK_LEN
 
-// --- savedSP: the ONLY per-task TCB data kept in C64 RAM ---
+// --- $400F-$401F: FREE (17B) ---
+.pc = $4020 "savedSP"
+
+// --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---
+//  No per-task table of REU stack addresses is kept: REU_STACK_BASE is $0000, so a
+//  task's stack image is at REU $00:(task)00, and stackDma and initTCB_ptr compute it
+//  (low byte = offset, high byte = task).
 savedSP:
     .fill MAX_TASKS, 0
-
-// --- $4020-$404F: FREE (48B) ---
-//  No per-task table of REU stack addresses is kept: REU_STACK_BASE is $0000, so a
-//  task's image is at REU $00:(task)00, and stackDma and initTCB_ptr compute it (low
-//  byte = offset, high byte = task). The gap must stay this size: taskState at $4050
-//  is published to tasks (kernel-data.inc) and asserted below. It is left
-//  unassembled, not filled, so the build map and verify-map see it as free.
-.pc = * + 2 * MAX_TASKS "free: $4020-$404F"
 .assert "REU_STACK_BASE is $0000 (stackDma/initTCB_ptr compute task*256)", REU_STACK_BASE, 0
+
+// --- $4038-$404F: FREE (24B) ---
+//  taskState at $4050 is published to tasks (kernel-data.inc) and asserted below, so
+//  the area up to it keeps its size. Left unassembled, not filled, so the build map
+//  and verify-map see the gaps as free.
+.pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---
 taskState:
@@ -736,12 +762,16 @@ reuDirBuf:
 .assert "kernel-data.inc alias: taskShadowFlag moved", taskShadowFlag, $19EB
 .assert "kernel-data.inc alias: taskShadowHi moved", taskShadowHi, $1A03
 .assert "char-shadow region fits under ZP shadows", (SHADOW_BASE + MAX_TASKS*$400 <= REU_ZP_BASE) ? 1 : 0, 1
-//  The scheduler computes the kArg shadow address as `task x 8` with NO add --
-//  that is only the full address because the base is page-aligned and the whole
-//  table fits in one page. Break either and every task silently reads and
-//  writes another task's kArg image.
+//  The scheduler computes the switch-block shadow address as `task x 16` with NO
+//  add: four shifts give the low byte and their carry the high byte's increment.
+//  That is only the full address because the base is page-aligned, the stride is
+//  16 and task < 32. Break any of them and every task silently reads and writes
+//  another task's kArg and line-input state.
 .assert "kArg shadow base is page-aligned", ((REU_KARG_BASE & $FF) == 0) ? 1 : 0, 1
-.assert "kArg shadow table fits one page", (MAX_TASKS*8 <= 256) ? 1 : 0, 1
+.assert "kArg shadow stride holds the switch block", (KARG_BLOCK_LEN <= KARG_STRIDE) ? 1 : 0, 1
+.assert "kArg shadow stride is 16 (kArgDma/clearKArgShadow shift by 4)", KARG_STRIDE, 16
+.assert "kArg shadow index fits a 4-shift + carry (task < 32)", (MAX_TASKS <= 32) ? 1 : 0, 1
+.assert "kArg shadows end inside the free REU run below $A000", ((REU_KARG_BASE + MAX_TASKS * KARG_STRIDE) <= $A000) ? 1 : 0, 1
 //  `sysThreadSpawn` computes the thread-name address as `slot x 16` with NO
 //  add -- the shift's overflow is the high byte's carry -- so the base's low
 //  byte must be zero, and the table must span at most two pages (one carry).

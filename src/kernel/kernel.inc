@@ -138,13 +138,14 @@
 //  Only the DISPLAY OWNER's state is live in kernel RAM (sprite.inc); every
 //  other task's waits here, so the eight slots are shared by number only.
 .const REU_SPR_BASE     = $C400  // per-task sprite shadow + sheet records
-//  Per-task kArg/kResult save area (24 x 8B). WARNING: KEEP IT PAGE-ALIGNED: the
-//  scheduler computes the address as `task x 8`, which is only the LOW byte if
-//  the base's low byte is zero (and `MAX_TASKS x 8 <= 256`, asserted). A
-//  non-aligned base needs `clc / adc #<base` before the store and a
-//  carry-propagating `adc #>base` after it -- 5 extra bytes at each of the two
-//  sites, for arithmetic that alignment does for free.
-.const REU_KARG_BASE    = $9700  // 192B: $9700-$97BF, inside the free $9740-$9FFF run
+//  Per-task save area for the SWITCH BLOCK ($4000-$400E: kArg/kResult, then
+//  kReadString's state), 24 x 16B. The address is `base + task x 16`: four shifts
+//  give the low byte, and the carry out of the fourth is the high byte's increment
+//  (task < 32, asserted). WARNING: KEEP IT PAGE-ALIGNED -- that is what lets the
+//  shifted value BE the low byte with no add (kArgDma, clearKArgShadow).
+.const KARG_BLOCK_LEN   = 15     // bytes in the switch block ($4000-$400E)
+.const KARG_STRIDE      = 16     // bytes per task in the REU save area
+.const REU_KARG_BASE    = $9700  // 384B: $9700-$987F, inside the free $97C0-$9FFF run
 .const REU_ZP_BASE       = $8000  // per-task ZP shadow in REU ($8000 + task x 240)
 .const MAX_ZP_LEN        = 240    // max bytes of ZP a task can declare ($00-$EF)
 .const REU_MALLOC_BANK   = 252    // malloc shadows: banks 252-255 (top 4, 32 KB/slot)

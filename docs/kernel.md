@@ -442,7 +442,7 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
     ; kPtr points past the terminator
 ```
 
-> **Note:** The caller must provide a buffer with at least `maxLen + 1` bytes (for the null terminator). The routine blocks the caller until RETURN is pressed — it returns only when a complete line is available.
+> **Note:** The caller must provide a buffer with at least `maxLen + 1` bytes (for the null terminator). The routine blocks the caller until RETURN is pressed, **except** when the task does not own the keyboard: it then returns at once with Y = 0. If the task loses focus mid-line it also returns Y = 0, and the line is kept: the next call **with the same buffer** resumes it where it was (length, cursor position and start row), so a caller that yields and retries — as the shell's prompt loop does — loses nothing when the user switches screens. Any call with a different buffer starts a fresh line. The state is per task (the switch block at `$4008-$400E`).
 
 > **Keyboard focus:** This routine only reads input when the calling task owns keyboard focus (i.e., the user is viewing its screen via F-keys or `kSwitchView`). If the caller does not own focus, `kReadString` returns immediately with `Y = 0` and an empty buffer. Callers that loop on `kReadString` should handle this gracefully.
 
