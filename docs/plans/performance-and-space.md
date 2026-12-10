@@ -83,7 +83,7 @@ Open, in order:
 7. [x] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout (decided 2026-12-10: a one-time repack, no address restrictions; the pool grows by 4 pages, leaving kernel space for V1, V2, R4 and R5)
 8. [x] [K6](#k6-sprite-art-in-one-run) — the eight sprite slots move into one run at `$0200-$03FF`; EhBASIC's page-2 block moves into `basic` (decided 2026-12-10: before S1)
 9. [x] [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu) — the shell's messages move to a file in the REU (decided 2026-12-10: after K4)
-10. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
+10. [x] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
 11. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
 12. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
 13. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
@@ -2906,7 +2906,7 @@ showed.
 
 ### C2. py65 functional tests of kernel routines
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** Most of the 225 bugs in [bugs.md](../bugs.md) were found at run time. Many are
 in routines that can run on their own under py65: allocator bookkeeping, FS offset
