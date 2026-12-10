@@ -13,7 +13,7 @@
     "  note   - optional; emitted as the block comment in both generated files"
   ],
   "tasks": [
-    { "name": "basic",    "source": "src/tasks/dynamic/basic.asm",    "origin": "$5000", "fsName": "basic.tsk",    "kind": "tsk", "note": "program storage is the REU working file (no pool RAM block); footprint 108/113 -- code 64 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1" },
+    { "name": "basic",    "source": "src/tasks/dynamic/basic.asm",    "origin": "$5000", "fsName": "basic.tsk",    "kind": "tsk", "note": "program storage is the REU working file (no pool RAM block); footprint 109/113 -- code 65 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1" },
     { "name": "maze",     "source": "src/tasks/dynamic/maze.asm",     "origin": "$5000", "fsName": "maze.tsk",     "kind": "tsk", "note": "re-runnable" },
     { "name": "clock",    "source": "src/tasks/dynamic/clock.asm",    "origin": "$5000", "fsName": "clock.tsk",    "kind": "tsk" },
     { "name": "gfxdemo",  "source": "src/tasks/dynamic/gfxdemo.asm",  "origin": "$5000", "fsName": "gfxdemo.tsk",  "kind": "tsk", "note": "declares gfx.lib" },

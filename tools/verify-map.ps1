@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '562',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '32'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '705',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,15 +43,9 @@ foreach ($line in ($out -split "`n")) {
 if ($occ.Count -eq 0) { Write-Host 'FAIL: could not parse the Memory Map'; Pop-Location; exit 1 }
 
 # --- regions the map cannot show (runtime / functional, not kernel pockets) ---
-$occ += , @(0x021f, 0x02a0)   # EhBASIC page-2 block (runtime-loaded task)
 $occ += , @(0x0400, 0x07ff)   # bitmap video matrix
 $occ += , @(0x0800, 0x0800)   # byte below the BASIC stub
-$occ += , @(0x02c0, 0x03ff)   # sprite slots 0-4 (fixed VIC blocks)
-#  Slots 5-7 are three fixed VIC blocks at $0F00/$0F40/$0F80.
-#  $0FC0-$0FCB is the band's relocation slack, 10 bytes of which hold the
-#  mouse.lib name string ($0FC0-$0FC9) -- 2 bytes remain free. The core's last
-#  block ends at $0EFD, so the gap below the band is the run $0EFE-$0EFF.
-$occ += , @(0x0f00, 0x0fbf)   # sprite slots 5-7
+$occ += , @(0x0200, 0x03ff)   # the eight sprite slots (fixed VIC blocks, pages 2-3)
 $occ += , @(0x1d40, 0x1fff)   # data heap
 $occ += , @(0x2000, 0x3fff)   # framebuffer
 $occ += , @(0x5300, 0xc3ff)   # task pool (POOL_BASE $5300, 113 pages)
@@ -60,7 +54,7 @@ $occ += , @(0xfffa, 0xffff)   # hardware vectors
 $occ = $occ | Sort-Object { $_[0] }
 
 # --- free runs ---
-$runs = @(); $total = 0; $cur = 0x020d
+$runs = @(); $total = 0; $cur = 0x0200
 foreach ($b in $occ) {
     if ($b[0] -gt $cur) {
         $size = $b[0] - $cur
@@ -165,7 +159,13 @@ Check 'chain tail code   :' (Occupied 0xFAD7 0xFC31) 'rasterCommit + the font, c
 Check 'kMouseCall E0F6  :' (Occupied 0xE0F6 0xE0F8) 'kMouseCall fills the band''s last slack entry ($E0F6-$E0F8)'
 #  The mouse.lib name string spends 10 of the 12 bytes that were the sprite
 #  band's relocation slack.
-Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the $0FC0 slack pocket'
+Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the $0FC0 pocket'
+#  The kernel core's own growth run: core part 2 (after osName) ends at $0EBF, and
+#  clearKArgShadow sits at the top of the run, below libNameMouse, so the run stays
+#  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
+$hit = @($runs | Where-Object { $_.Range -eq '0EC0-0F9F' })
+Check 'core run 0EC0     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 224) ('{0} bytes free after core part 2, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
+Check 'clearKArgShadow   :' (Occupied 0x0FA0 0x0FBF) 'clearKArgShadow (32B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
 #  at $1C6E); main.asm asserts `libStubsEnd <= $1C58`. ONE cold stub plus the failure path is all

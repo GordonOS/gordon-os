@@ -49,31 +49,25 @@
 //  paged in from an interrupt).
 
 // --- slot addresses: VIC bank 0 ($0000-$3FFF), 64-byte aligned ---
-//  THERE ARE EIGHT -- the hardware maximum. Two bands hold them:
-//    * $02A1-$03FF is the low band (EhBASIC owns $0200-$02A0 below it, the
-//      video matrix starts at $0400 above).
-//    * $0F00-$0FBF is the high band, in the kernel core's old space.
+//  THERE ARE EIGHT -- the hardware maximum -- and they fill pages 2 and 3,
+//  $0200-$03FF, between the stack and the video matrix ($0400). Nothing else
+//  lives there: EhBASIC's page-2 variables are in basic's own image.
 //  $1000-$1FFF CANNOT hold frames: it is a CHARACTER ROM MIRROR in VIC bank 0 --
 //  the VIC reads ROM, not RAM, for every fetch type there, sprite data included.
 //  The same 64B pattern renders correctly in $02C0 but shows font bytes in
 //  $17C0. $2000-$3FFF is the framebuffer, DMA'd wholesale per surface by
 //  surfSave/surfLoad, so its tail is not free either.
 //
-//  Every slot is an ordinary task sprite: slot N is simply address N of the
-//  table below, and there is no reserved one (see SPRITE_TASK_SLOTS). Slot 4 is
-//  $03C0 (the tail of the low band) and slots 5-7 are the high band, so the two
-//  bands are both full.
-.const SPRITE_SLOT0 = $02C0
-.const SPRITE_SLOT1 = $0300
-.const SPRITE_SLOT2 = $0340
-.const SPRITE_SLOT3 = $0380
-.const SPRITE_SLOT4 = $03C0
-//  Slots 5-7 use the high band $0F00-$0FBF. With them the count reaches the
-//  HARDWARE MAXIMUM of 8, so $0FC0 is deliberately NOT a slot: it stays free
-//  as relocation slack for whatever grows next.
-.const SPRITE_SLOT5 = $0F00
-.const SPRITE_SLOT6 = $0F40
-.const SPRITE_SLOT7 = $0F80
+//  Every slot is an ordinary task sprite: slot N is $0200 + 64 x N, and there
+//  is no reserved one (see SPRITE_TASK_SLOTS).
+.const SPRITE_SLOT0 = $0200
+.const SPRITE_SLOT1 = $0240
+.const SPRITE_SLOT2 = $0280
+.const SPRITE_SLOT3 = $02C0
+.const SPRITE_SLOT4 = $0300
+.const SPRITE_SLOT5 = $0340
+.const SPRITE_SLOT6 = $0380
+.const SPRITE_SLOT7 = $03C0
 
 //  ALL EIGHT SLOTS ARE TASK SPRITES -- no slot is reserved. A task that wants a
 //  mouse pointer drives a sprite like any other, which is exactly what the API

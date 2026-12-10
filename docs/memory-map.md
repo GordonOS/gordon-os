@@ -3,7 +3,7 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**562B across 32 pockets**) and asserts the pinned pockets.
+> and their total (**705B across 30 pockets**) and asserts the pinned pockets.
 > A green build makes **277 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
@@ -29,7 +29,7 @@ With HIRAM=0, the entire `$A000-$FFFF` range is RAM. No ROMs are mapped.
 
 Determines the assembled layout. See `main.asm` for details.
 
-```
+```text
 main.asm  .pc=$0801  →  BASIC loader
           .pc=$0810  →  kernel.inc (constants; imports task-header.inc + pool.inc)
                         → init.inc
@@ -101,20 +101,15 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$00FF` | 1B | `kbTemp` | ⛔ Keyboard scan temp (IRQ-only) |
 | **Low RAM** — `$0100-$1FFF` | | | |
 | `$0100-$01FF` | 256B | | ⛔ Stack page — DMA-swapped per task via REU |
-| `$0200-$0204` | 5B | | ⛔ EhBASIC page-2 block — `ccflag`/`ccbyte`/`ccnull`/`vec_cc` (`ehbasic.asm`; `basic.asm` writes `$0205`/`$020B` directly) |
-| `$0205-$020C` | 8B | | ⛔ EhBASIC I/O vectors `vec_in`/`vec_out`/`vec_ld`/`vec_sv` — installed by `basic.asm` at task start |
-| `$020D-$021E` | 18B | | ✓ Free (EhBASIC's reserved irq/nmi gap begins at `$020D`) |
-| `$021F-$0220` | 2B | | Boot task `dataPtr` scratch — the name buffer is 12B at `$021F-$022A`; `kDynLoad` writes the binary name here. ⚠️ its tail (`$0221-$022A`) reaches into `ibuffs`, safe only because the boot task has exited before `basic` runs |
-| `$0221-$02A0` | 127B | `ibuffs` | ⛔ **EhBASIC input buffer** — `ibuffs = vec_sv+$16 = $0221`, `ibuffe = ibuffs+$7F = $02A0` (`ehbasic.asm`). A **fixed page-2 address**, NOT inside the task's data region |
-| `$02A1-$02BF` | 31B | | ✓ Free — the remainder of the only free run in pages 2-3 |
-| `$02C0-$03FF` | 320B | sprite slots 0-4 | 5 × 64B VIC sprite data blocks (`$02C0 $0300 $0340 $0380 $03C0`) — the **low band**. All five are ordinary task sprites — fixed, not allocated |
+| `$0200-$03FF` | 512B | sprite slots 0-7 | 8 × 64B VIC sprite data blocks (`$0200 $0240 $0280 $02C0 $0300 $0340 $0380 $03C0`), slot N at `$0200` + 64 × N. All eight are ordinary task sprites — fixed, not allocated. EhBASIC's page-2 variables (`ccflag`..`vec_sv`, the input buffer `ibuffs`) are labels in `basic`'s own image (`eb2Block`) |
 | `$0400-$07FF` | 1KB | | Bitmap video matrix (VIC-II reads this during bitmap mode) |
 | `$0801-$080C` | 12B | | BASIC loader `"10 SYS 2064"` |
-| `$0810-$0E5E` | ~1.6KB | | **Kernel core part 1**: init + scheduler + irq + the syscall dispatcher and its jump table, then `kbAnyKey` and `reuDma8` (`$0E5F-$0EBF`). ⚠️ The core is not one run — the sprite slot band below splits it |
-| `$0E43-$0E5E` | 28B | `syscall.inc` | `syscallTbl` — 14 handler addresses at 2 bytes each, indexed by syscall number. ⚠️ It must END below `$0F00`: a slot's art is DMA'd over its whole 64 bytes, so art would replace the `SYS_SLEEP` entry's two bytes with pixels and the dispatcher would jump wherever they point. `main.asm` asserts the clearance; the size pad in `init.inc` is what holds the table's address |
-| `$0F00-$0FBF` | 192B | sprite slots 5-7 | ⚠️ **Not free RAM** — 3 × 64B VIC sprite blocks (`$0F00 $0F40 $0F80`, the **high band**). Ordinary task sprites, like every other slot. Carved out of `verify-map.ps1`'s free total |
-| `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` — the `"mouse.lib"` name string, in the relocation slack above the slot band. `$0FC0` is deliberately not a slot: eight is the VIC's ceiling |
-| `$0FCA-$0FCB` | 2B | | ✓ Free — the rest of that slack |
+| `$0810-$0E5E` | ~1.6KB | | **Kernel core part 1**: init + scheduler + irq + the syscall dispatcher and its jump table, then `kbAnyKey` and `reuDma8` (`$0E5F-$0EBF`) |
+| `$0E43-$0E5E` | 28B | `syscall.inc` | `syscallTbl` — 14 handler addresses at 2 bytes each, indexed by syscall number. The size pad in `init.inc` is what holds the table's address |
+| `$0EC0-$0F9F` | 224B | | ✓ Free — the kernel core's growth room |
+| `$0FA0-$0FBF` | 32B | `slot-shadow.inc` | `clearKArgShadow` — the spawn path's clear of a recycled slot's switch-block shadow, at the top of the run so the room below stays one piece |
+| `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` — the `"mouse.lib"` name string |
+| `$0FCA-$0FCB` | 2B | | ✓ Free |
 | `$0FCC-$13C9` | ~1.0KB | | **Kernel core part 2**: `spawnCore`'s remainder (`$0FCC-$10D8`) + `sysSpawn`/`sysKill` and the rest of the syscall API (hard limit is `reuDirBuf` at `$13D4`, guarded by the `kernelCoreEnd` assert) |
 | `$13CD-$13D3` | 7B | | ✓ Free — the kernel core's growth headroom (`kernelCoreEnd` is at `$13CD`; `main.asm` asserts it stays `<= $13D4`) |
 | `$13D4-$14D3` | 256B | `reuDirBuf` | REU directory page buffer |
@@ -416,7 +411,7 @@ C64 RAM. Layout in `main.asm` order:
 > permanently in this range** — all 28 slots are in REU (bank 1+, 10 KB
 > each). Never place permanent code or kernel data here.
 
-```
+```text
 $2000 ┌──────────────────── framebuffer — 8KB pixel data
       │  320×200 hires bitmap; cell N at (row*40+col)*8 bytes
 $3FFF
@@ -495,7 +490,7 @@ Gordon Basic (`basic.tsk`, relocatable) is loaded from the REU FS by
 | Program RAM | Persistent 64 KB REU **working file** `basicwrk` — `run basic` reuses it if present and creates it if absent; deleted on `EXIT` (a crash leaves it for the next run); the 5-byte file record is handed to BASIC in the instance buffer (`dataPtr`) |
 | `ram_base`/`ram_top` | REU working-file offsets `$0000-$FFFF` — no pinned C64 region |
 | `data_size` | 12 (file record + line-buffer control) |
-| Input buffer | `ibuffs` — **pinned page 2**, `$0221-$02A0` (127B): `ibuffs = vec_sv+$16` where `vec_sv = $020B` is a fixed address (`ehbasic.asm:490`). It is **not** derived from the task's data region. Together with `$0200-$020C` this makes `$0200-$02A0` EhBASIC's (see "NOT Free") |
+| Input buffer | `ibuffs` — 127B (+ the end marker) in `basic`'s own image (`eb2Block`, `basic.asm`), with `ccflag`..`vec_sv` after it; relocated with the code, and placed so it does not cross a page |
 | ZP DMA | header declares `zp_base=$04`, `zp_len=$EC` (preserves `$04-$EF` across context switches) |
 
 ---
@@ -618,14 +613,12 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 
 | Range | Size | Notes |
 |---|---|---|
-| `$020D-$021E` | 18B | Free — below the BASIC stub. ⚠️ Never usable for kernel code: KickAssembler writes PRG blocks in ascending address order and VICE's autostart treats the first block as the load base |
-| `$02A1-$02BF` | 31B | Free — the rest of the only free run in pages 2-3 (`$0200-$02A0` is EhBASIC's; see NOT Free); `$02C0-$03FF` is sprite slots 0-4. ⚠️ Below `$0801`, so never usable for kernel code |
 | `$080D-$080F` | 3B | Free — the tail of the BASIC loader block |
 | `$0A92-$0ACF` | 62B | Free — the end of `init`, below `osName`/`osVersion`, which are pinned at `$0AD0`/`$0AD9` because the shell reads them there. Boot-time code (an REU size probe) can grow into it |
-| `$0EC0-$0EDF` | 32B | Free — the core chain's growth room, under the high sprite band (`$0F00-$0FBF` is slots 5-7) |
-| `$0EE0-$0EFF` | 32B | `slot-shadow.inc` — `clearKArgShadow`, the spawn path's clear of a recycled slot's switch-block shadow (parked at the top of the run so the room below stays one piece) |
-| `$0FC0-$0FC9` | 10B | `libNameMouse` — the `"mouse.lib"` name string, in the relocation slack above the high band |
-| `$0FCA-$0FCB` | 2B | Free — the rest of that slack. `$0FC0` is deliberately **not** a slot: eight is the VIC's ceiling |
+| `$0EC0-$0F9F` | 224B | Free — the kernel core's growth room, the largest run that can hold core code |
+| `$0FA0-$0FBF` | 32B | `slot-shadow.inc` — `clearKArgShadow`, the spawn path's clear of a recycled slot's switch-block shadow (at the top of the run so the room below stays one piece) |
+| `$0FC0-$0FC9` | 10B | `libNameMouse` — the `"mouse.lib"` name string |
+| `$0FCA-$0FCB` | 2B | Free |
 | `$13CD-$13D3` | 7B | Free — the kernel core's growth headroom (the core's linear end is `kernelCoreEnd` at `$13CD`). ⚠️ Never park a routine at the bottom of this run: it is the core's only spare space |
 | `$1753-$1774` | 34B | `clearSlotWorkspace` — `reu-fs.inc`, the spawn path's zeroing of a recycled slot's 4KB REU workspace (part of the FS code's tail run) |
 | `$1775-$1795` | 33B | Free — the rest of that tail run, below `spawnCore`'s relocated front half at `$1796` |
@@ -652,7 +645,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$ECBA-$ECD8` | 31B | `paRoute` (`scroll-region.inc`) — `kPrintCharAt`'s surface router; **3B free at `$ECD9-$ECDB`** above it, under `gfx.inc`'s anchor |
 | `$FAD7-$FC31` | 347B | The chain tail: `rasterCommit` (`raster-commit.inc`, `$FAD7-$FB57`), the REU font helpers (`font-help.inc`, `$FB58-$FBE6`), `dlFindMaster`/`dlInstallCursor` (`cursor-helpers.inc`, `$FBE7-$FC11`), `clearSlotShadows` (`slot-shadow.inc`, `$FC12-$FC31`); **13B free at `$FC32-$FC3E`**, the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
-| **Total (fixed headroom)** | **562B across 32 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **705B across 30 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -694,10 +687,8 @@ pages.
 
 | Range | Why |
 |---|---|
-| `$0200-$02A0` | **EhBASIC page-2 block** — `ccflag`/`ccbyte`/`ccnull`/`vec_cc` (`$0200-$0204`), the four `vec_*` I/O vectors (`$0205-$020C`), and `ibuffs` (`$0221-$02A0`, 127B). `basic` only just fits and only after the shell is evicted — do not move or reuse this |
 | `$0400-$07FF` | Bitmap video matrix — VIC-II reads this during bitmap mode |
-| `$02C0-$03FF` | **Sprite slots 0-4** (5 × 64B, the low band) — the VIC fetches sprite pixels from here whenever a sprite is enabled, and a task may write a slot's pixels directly |
-| `$0F00-$0FBF` | **Sprite slots 5-7** (3 × 64B, the high band) — the VIC fetches sprite pixels from here, and a task may write a slot's pixels directly. `$0FC0` is deliberately not a slot |
+| `$0200-$03FF` | **Sprite slots 0-7** (8 × 64B) — the VIC fetches sprite pixels from here whenever a sprite is enabled, and a task may write a slot's pixels directly |
 | `$13D4-$176E` | REU filesystem: `reuDirBuf` (256B) + FS code |
 | `$1796-$181C` | `spawnCore`'s relocated first 132B + the 3-byte `jmp` seam back to the byte-identical remainder at `$0FCC` |
 | `$529E-$52BF` | `warmSpriteReset` (a reboot unpublishes the sprite state, forgets which slot is installed and zeroes every task's REU block; called by `warmBootReset` and by the cold boot) |

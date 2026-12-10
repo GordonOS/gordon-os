@@ -27,10 +27,9 @@ splits a block further where it is useful (the per-file split comes from
 | `$0801-$080C` | 12B | `main.asm` | BASIC stub |
 | `$0810-$0E5E` | 1615B | `init.inc` + `scheduler.inc` + `irq.inc` + `syscall.inc` (the dispatcher and its 28B jump table, `$0E43-$0E5E`) | Kernel core part 1 |
 | `$0E5F-$0EBF` | 97B | `kbAnyKey` + `reuDma8` | the any-key check and the glyph DMA's bank split |
-| `$0EC0-$0EDF` | 32B | — | free — the core chain's growth room under the high sprite band |
-| `$0EE0-$0EFF` | 32B | `slot-shadow.inc` | `clearKArgShadow` — zeroes a recycled slot's switch-block shadow when a task is spawned into it |
-| `$0F00-$0FBF` | 192B | (VIC) | **sprite slots 5-7** — three 64B VIC sprite data blocks the VIC fetches pixels from. Not free, and not kernel RAM |
-| `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` -- the `"mouse.lib"` name string (`libNameLo/Hi[8]` points at it), in the relocation slack above the band |
+| `$0EC0-$0F9F` | 224B | — | free — the kernel core's growth room |
+| `$0FA0-$0FBF` | 32B | `slot-shadow.inc` | `clearKArgShadow` — zeroes a recycled slot's switch-block shadow when a task is spawned into it (at the top of the run, so the room below stays one piece) |
+| `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` -- the `"mouse.lib"` name string (`libNameLo/Hi[8]` points at it) |
 | `$0FCA-$0FCB` | 2B | — | free — the rest of the band's relocation slack |
 | `$0FCC-$13C9` | ~1.0KB | `syscall.inc` | Kernel core part 2 — `spawnCore`'s remainder (its first 132B sit at `$1796`) + the rest of the syscall layer, ending at `kernelCoreEnd` |
 | `$13CA-$13D3` | 10B | — | free — the kernel core's growth headroom (`kernelCoreEnd` is `$13CA`). ⚠️ Never park a routine at the bottom of it: it is the core band's only spare space, and a change larger than it needs a relocation |
@@ -152,22 +151,20 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$1BC3-$1C57` (149B, the stub block's tail), `$CCC3-$CD0B` (73B),
-  `$0A92-$0ACF` (62B), `$52DC-$52FF` (36B, the loader's headroom below the pool),
-  `$1775-$1795` and `$CF82-$CFA2` (33B each), `$0EC0-$0EDF` (32B), the two below
-  `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E` (18B), `$C9FC-$CA1A` (31B), the
-  code chain's growth room `$FC32-$FC3E` (13B) and the core's growth headroom
-  `$13CD-$13D3` (7B); after those a tail of 5B-or-less remnants, for **562B free
-  in total** across **32 pockets** (`$1844` and `$CA6B`
+  `$0EC0-$0F9F` (224B, the kernel core's growth room), `$1BC3-$1C57` (149B, the
+  stub block's tail), `$CCC3-$CD0B` (73B), `$0A92-$0ACF` (62B), `$52DC-$52FF` (36B,
+  the loader's headroom below the pool), `$1775-$1795` and `$CF82-$CFA2` (33B
+  each), `$C9FC-$CA1A` (31B), the code chain's growth room `$FC32-$FC3E` (13B) and
+  the core's growth headroom `$13CD-$13D3` (7B); after those a tail of 5B-or-less
+  remnants, for **705B free in total** across **30 pockets** (`$1844` and `$CA6B`
   hold `printGlyphAt`) - excluding the 512B of fixed sprite slots
-  (`memory-map.md` has the full list). ⚠️ `$02A1-$02BF` and `$020D-$021E` are below `$0801`, so they can
-  never hold kernel code, and nothing may occupy the core's growth headroom at
-  `$13CD-$13D3`. `kLibHold` (42B) fills the 43B data-heap pocket at `$1D16`
+  (`memory-map.md` has the full list). Nothing may occupy the core's growth
+  headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 43B data-heap pocket at `$1D16`
   exactly, which is why it was written to size.
-  ⚠️ Sprite data can only live in its two bands: `$1000-$1FFF` is char ROM *to the
-  VIC* (sprite fetches included), so no address between the bands can hold a
-  frame. `memory-map.md`'s *NOT free* table lists what else reads as free but is
-  not - the EhBASIC page-2 block at `$0221-$02A0` is the largest of them.
+  ⚠️ Sprite data can only live in pages 2 and 3 (`$0200-$03FF`): `$1000-$1FFF` is
+  char ROM *to the VIC* (sprite fetches included), and the rest of bank 0 is the
+  matrix, the kernel core and the framebuffer. `memory-map.md`'s *NOT free* table
+  lists what else reads as free but is not.
 - The loader band `$4310-$529D` grows with the loader: never sit kernel data
   directly after it - the band that follows it is `warmSpriteReset`, `dlProbeFit`
   and `sprInstall`, each pinned by an address assert.

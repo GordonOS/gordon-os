@@ -47,25 +47,15 @@ bootSeedWait:
     jsr bootFontResolve         // C=0: fontRec* = gordon.fnt FS offset
     bcs bootFailed              // font missing/too short -> halt
 
-    // kDynLoad's header parser writes the binary name to (dataPtr) --
-    // point it at a boot-owned scratch buffer. 12 bytes is enough: the
-    // parser copies at most 11 chars + a null (dynload.inc:426).
-    //
-    // WARNING: This buffer ($021F-$022A) OVERLAPS EhBASIC's `ibuffs`
-    // ($0221-$02A0 -- `ibuffs = vec_sv+$16`, ehbasic.asm:490) by 10 bytes.
-    // It is safe, but NOT because tasks get evicted and restored: the boot
-    // task is ONE-SHOT. It runs before any other task exists, is never
-    // respawned, and BASIC cannot start until long after it has exited.
-    // Nothing else points dataPtr here -- every other kDynLoad caller uses
-    // its own instance buffer or a per-slot name buffer (dynload.inc:1561,
-    // :1633). BASIC's own line input DOES use ibuffs from $0221, and it
-    // needs the full 127 bytes.
-    //
-    // If anything ever makes that temporal separation untrue, move this to
-    // $020D (free, 18B, ends before ibuffs) -- a two-immediate change.
-    lda #<$021F
+    // kDynLoad's header parser writes the binary name to (dataPtr): at
+    // most 12 chars + a null (dynParseHeader). The boot task borrows the
+    // kernel's 16-byte nameBuf for it. That is safe because the boot task is
+    // ONE-SHOT: it runs before any other task exists, so no thread spawn
+    // (kSpawnThread) or getTaskName can be using nameBuf at the same time,
+    // and nothing reads the copy after the load.
+    lda #<nameBuf
     sta dataPtr
-    lda #>$021F
+    lda #>nameBuf
     sta dataPtr+1
 
     // --- load the boot target from the REU FS ---

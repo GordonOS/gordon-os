@@ -461,30 +461,18 @@
 .const lab_skff = lab_stak+$ff
                               // flushed stack address
 
-// the following locations are bulk initialized from pg2_tabs at lab_cold
-.const ccflag = $0200     // basic ctrl-c flag, 00 = enabled, 01 = dis
-.const ccbyte = ccflag+1  // basic ctrl-c byte
-.const ccnull = ccbyte+1  // basic ctrl-c byte timeout
-
-.const vec_cc = ccnull+1  // ctrl c check vector
-// end bulk initialize from pg2_tabs at lab_cold
-
-// the following locations are bulk initialized by min_mon.asm from lab_vec at lab_stlp
-.const vec_in = vec_cc+2  // input vector
-.const vec_out = vec_in+2  // output vector
-.const vec_ld = vec_out+2 // load vector
-.const vec_sv = vec_ld+2  // save vector
-// end bulk initialize by min_mon.asm from lab_vec at lab_stlp
+// GordonOS: the "page 2" variables -- ccflag, ccbyte, ccnull, vec_cc (bulk
+// initialized from pg2_tabs at lab_cold), vec_in/vec_out/vec_ld/vec_sv (set by
+// basic.asm's startup) and the input buffer ibuffs..ibuffe -- are labels in
+// basic's own image (basic.asm, eb2Block), relocated with the code. Pages 2 and 3
+// of C64 RAM hold the eight sprite slots.
 
 // ibuffs can now be anywhere in ram, ensure that the max length is < $80,
 // the input buffer must not cross a page boundary and must not overlap with
 // program ram pages!  GordonOS: extended to 127 bytes ($7F) since the
 // old line-editing loop is replaced by kEditLine.
 
-//ibuffs            = irq_vec+$14
-.const ibuffs = vec_sv+$16
-                              // start of input buffer after irq/nmi code
-.const ibuffe = ibuffs+$7F// end of input buffer (127 bytes)
+// ibuffs/ibuffe: see eb2Block in basic.asm.
 
 // ram_base PINNED to $8000 (section 3.7 Option 5 keeps program RAM at $8000-$A7FF).
 // Relocatable code must reference program RAM at a FIXED address -- an
@@ -507,7 +495,7 @@ lab_cold:
                               // byte count-1
 lab_2d13:
       lda   pg2_tabs,y        // get byte
-      sta   ccflag,y          // store in page 2
+      sta   ccflag,y          // store in the page-2 block (eb2Block)
       dey                     // decrement count
       bpl   lab_2d13          // loop if not done
 

@@ -75,19 +75,18 @@
 //  into the slot for you -- but a task MAY write slot pixels directly (that is how
 //  a task would draw art it does not want to keep in the REU FS).
 //  There are EIGHT slots (the hardware maximum), and no slot is reserved for
-//  anything -- a task that wants a mouse pointer drives a sprite like any other. Two bands hold them --
-//  $02C0/$0300/$0340/$0380/$03C0
-//  below the video matrix, and $0F00/$0F40/$0F80 released from the kernel core.
+//  anything -- a task that wants a mouse pointer drives a sprite like any other. They fill
+//  pages 2 and 3 ($0200-$03FF), below the video matrix: slot N is $0200 + 64 x N.
 //  Nothing else in bank 0 can hold frames ($1000-$1FFF is char ROM to the VIC,
 //  $2000-$3FFF is the framebuffer).
-.const SPR_SLOT0 = $02C0
-.const SPR_SLOT1 = $0300
-.const SPR_SLOT2 = $0340
-.const SPR_SLOT3 = $0380
-.const SPR_SLOT4 = $03C0
-.const SPR_SLOT5 = $0F00
-.const SPR_SLOT6 = $0F40
-.const SPR_SLOT7 = $0F80   // all eight are ordinary task sprites
+.const SPR_SLOT0 = $0200
+.const SPR_SLOT1 = $0240
+.const SPR_SLOT2 = $0280
+.const SPR_SLOT3 = $02C0
+.const SPR_SLOT4 = $0300
+.const SPR_SLOT5 = $0340
+.const SPR_SLOT6 = $0380
+.const SPR_SLOT7 = $03C0   // all eight are ordinary task sprites
 
 // --- the fields worth a name; anything else is a kSpriteReg offset ---
 //  Masks are the CALLER's property: the shadow is a sink, never a query -- pass

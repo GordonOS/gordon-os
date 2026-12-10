@@ -91,7 +91,7 @@ sidFlagByte:     .byte 0
 //  SEI'd, as the whole spawn path does, so no IRQ can start a competing DMA.
 //
 //  Clobbers: A, kArg..kArg+5 (kReuFillReu stages its fill byte at kArg+5)
-.pc = $0F00 - 32                // 32B, parked at the TOP so the run below stays whole
+.pc = $0FC0 - 32                // 32B, parked at the TOP (below libNameMouse) so the run below stays whole
 clearKArgShadow:
     txa
     asl
@@ -110,4 +110,4 @@ clearKArgShadow:
     jsr kReuFillReu             // A = 0: the fill byte, so the block is all zeros
     rts
 .label clearKArgShadowEnd = *
-.assert "clearKArgShadow fits the top of the core growth run", (clearKArgShadowEnd <= $0F00) ? 1 : 0, 1
+.assert "clearKArgShadow fits the top of the core growth run", (clearKArgShadowEnd <= $0FC0) ? 1 : 0, 1

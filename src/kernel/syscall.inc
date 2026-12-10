@@ -59,12 +59,8 @@ syscallBad:
     rts
 
 // Jump table -- indexed by syscall number x 2. Order MUST match numbers.
-//  WARNING: THE TABLE MUST END BELOW $0F00, the sprite band's first slot. A slot's
-//  art is DMA'd over its whole 64 bytes, and the SYS_SLEEP entry's lo/hi bytes land
-//  at $0F01/$0F02 -- inside that slot -- so art there replaces the handler address
-//  with sprite pixels and the dispatcher jumps to whatever they leave. main.asm
-//  asserts the clearance; the size pad in init.inc is what holds the table's
-//  address, so its length and SYSCALL_COUNT x 2 have to be kept in step.
+//  The size pad in init.inc is what holds the table's address, so its length
+//  and SYSCALL_COUNT x 2 have to be kept in step.
 syscallTbl:
     .word sysExit              // 0
     .word sysSpawn             // 1
@@ -169,14 +165,12 @@ r8One:
     rts
 
 // ==========================================
-//  WARNING: PINNED -- this block does NOT sit in the kernel core's sequential layout.
-//  $0F00-$0FBF must stay FREE for three sprite slots: it is the only
-//  64-byte-aligned space left in VIC bank 0 ($1000-$1FFF is char ROM to the
-//  VIC, $2000-$3FFF is the framebuffer).
+//  WARNING: PINNED -- this block does NOT sit in the kernel core's sequential layout:
+//  it has its own run at $1C6E.
 //  Relocating it needs no glue: the routine is entered from syscallTbl by an
 //  assemble-time .word, and it ends in `jmp reschedule`, so nothing falls
 //  through into it. 78B into an 82B run ($1CBF is the last byte; $1CC0 is
-//  spriteFrame). $0EFA-$0FCB is free.
+//  spriteFrame).
 .pc = $1C6E
 // ==========================================
 //  sysExit (0) -- terminate current task
@@ -231,9 +225,8 @@ seNoCurFlush:
 .label sysExitMovedEnd = *
 
 // ==========================================
-//  WARNING: PARTLY PINNED -- spawnCore is split. $0F00-$0FBF must stay free for sprite
-//  slots 5-7, so the opening 132B lives at $1796 and is cut at `scFree`, rejoined
-//  with a 3-byte `jmp` (see the SEAM note at the cut).
+//  WARNING: PARTLY PINNED -- spawnCore is split: the opening 132B lives at $1796 and
+//  is cut at `scFree`, rejoined with a 3-byte `jmp` (see the SEAM note at the cut).
 //  The cut point is chosen so the remainder ($0FCC-$10D8) keeps its addresses --
 //  every branch in it targets a label inside it, so nothing downstream shifts and
 //  no +/-128 branch needs converting (Rule 4).

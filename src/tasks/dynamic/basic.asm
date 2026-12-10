@@ -87,14 +87,14 @@ basicHasScreen:
     jsr kPrintString
 
     // --- Set up EhBASIC I/O vectors ---
-    lda #<vecIn; sta $0205     // VEC_IN = vecIn
-    lda #>vecIn; sta $0206
-    lda #<vecOut; sta $0207    // VEC_OUT = vecOut
-    lda #>vecOut; sta $0208
-    lda #<vecLoad; sta $0209   // VEC_LD = vecLoad
-    lda #>vecLoad; sta $020A
-    lda #<vecSave; sta $020B   // VEC_SV = vecSave
-    lda #>vecSave; sta $020C
+    lda #<vecIn; sta vec_in
+    lda #>vecIn; sta vec_in+1
+    lda #<vecOut; sta vec_out
+    lda #>vecOut; sta vec_out+1
+    lda #<vecLoad; sta vec_ld
+    lda #>vecLoad; sta vec_ld+1
+    lda #<vecSave; sta vec_sv
+    lda #>vecSave; sta vec_sv+1
 
     // --- REU working file + line buffer ---
     //  Single fixed workspace file "basicwrk": reused when it exists,
@@ -1309,6 +1309,30 @@ gxDoPen3:
     lda itempl
     jsr kFillColorRam         // fill all 1000 colour-RAM slots with c
     rts
+
+// --- eb2Block: EhBASIC's "page 2" variables, in the image ---
+//  Relocated with the code, so pages 2 and 3 of C64 RAM stay the sprite slots'.
+//  A restored task is re-loaded and cold-started, and lab_cold / the startup
+//  above set every byte again, so nothing here has to survive an eviction.
+//  The input buffer must not cross a page (the interpreter steps through it
+//  with 8-bit index arithmetic): it starts a page when it would otherwise
+//  cross one. The loader relocates by whole pages, so the alignment holds at
+//  any load address.
+.if (((* & $FF) + $80) > $100) {
+    .align $100
+}
+eb2Block:
+ibuffs:     .fill $80, 0        // input buffer, ibuffs..ibuffe (127 bytes + the end marker)
+.label ibuffe = ibuffs + $7F
+ccflag:     .byte 0             // ctrl-c flag, $00 = enabled
+ccbyte:     .byte 0             // ctrl-c byte
+ccnull:     .byte 0             // ctrl-c byte timeout
+vec_cc:     .word 0             // ctrl-c check vector (pg2_tabs)
+vec_in:     .word 0             // input vector
+vec_out:    .word 0             // output vector
+vec_ld:     .word 0             // load vector
+vec_sv:     .word 0             // save vector
+.assert "basic: the input buffer does not cross a page", ((ibuffs >> 8) == (ibuffe >> 8)) ? 1 : 0, 1
 
 // End of code body -- ram_base is pinned in ehbasic.asm.
 ehbasic_end:

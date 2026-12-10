@@ -244,8 +244,8 @@ only hold one of them.
   the image (`tools/build-reu.ps1`'s asset array) and declares `fsread.lib` if
   it wants to read them itself. `kSpriteSheet` uses the resident `kReuFindFile`
   and needs no filesystem library of its own — a library cannot declare one.
-- **The eight slots are fixed hardware addresses** (`$02C0`, `$0300`, `$0340`,
-  `$0380`, `$03C0`, `$0F00`, `$0F40`, `$0F80`) and the commit re-applies
+- **The eight slots are fixed hardware addresses** (`$0200` + 64 × N, so `$0200`
+  to `$03C0`) and the commit re-applies
   `$07F8-$07FF` every frame, because that page travels with the surface. A task
   that wants art no file can describe may write slot pixels directly.
 - **The commit has a deadline.** Past raster line 30 it publishes nothing for

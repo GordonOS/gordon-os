@@ -422,22 +422,14 @@ taskShadowHi:      .fill MAX_TASKS, 0
 //  this build fails.
 .assert "sprite: no slot reaches the char ROM mirror ($1000)", (SPRITE_SLOT7 + 64 <= $1000) ? 1 : 0, 1
 .assert "sprite: all 8 slots are 64-byte aligned", (((SPRITE_SLOT0&63) + (SPRITE_SLOT1&63) + (SPRITE_SLOT2&63) + (SPRITE_SLOT3&63) + (SPRITE_SLOT4&63) + (SPRITE_SLOT5&63) + (SPRITE_SLOT6&63) + (SPRITE_SLOT7&63)) == 0) ? 1 : 0, 1
-.assert "sprite: slots clear EhBASIC vars ($0200-$02A0)", (SPRITE_SLOT0 >= $02A1) ? 1 : 0, 1
-.assert "sprite: slots clear the video matrix ($0400)", (SPRITE_SLOT4 + 64 <= $0400) ? 1 : 0, 1
-.assert "sprite: low band is contiguous ($02C0-$03FF)", ((SPRITE_SLOT4 - SPRITE_SLOT0) == 4*64) ? 1 : 0, 1
-.assert "sprite: high band is contiguous ($0F00-$0FBF)", ((SPRITE_SLOT7 - SPRITE_SLOT5) == 2*64) ? 1 : 0, 1
-.assert "sprite: the two bands do not overlap", (SPRITE_SLOT5 >= SPRITE_SLOT4 + 64) ? 1 : 0, 1
-//  $0F00-$0FBF must stay clear of BOTH
-//  slots-of-other-things and ordinary code. $0FC0 stays free on purpose (8 is the
-//  hardware maximum), and the two asserts below are the tripwires that catch an
-//  edit that moves code into the band.
-.assert "sprite: high band ends before $0FC0", (SPRITE_SLOT7 + 64 <= $0FC0) ? 1 : 0, 1
-.assert "sprite: sysExit stayed out of the sprite band", (sysExit >= $0FC0) ? 1 : 0, 1
-.assert "sprite: spawnCore stayed out of the sprite band", (spawnCore >= $0FC0) ? 1 : 0, 1
-//  The syscall handler table must clear the band as well, and that is not a code
-//  space question: the last entry's two bytes are the handler ADDRESS, so a slot
-//  drawn over them sends the dispatcher anywhere the art happens to point.
-.assert "syscall: table ends below the sprite band", ((syscallTbl + 2*SYSCALL_COUNT) <= SPRITE_SLOT5) ? 1 : 0, 1
+.assert "sprite: slots start above the stack ($0200)", (SPRITE_SLOT0 >= $0200) ? 1 : 0, 1
+.assert "sprite: slots clear the video matrix ($0400)", (SPRITE_SLOT7 + 64 <= $0400) ? 1 : 0, 1
+.assert "sprite: the eight slots are one run ($0200-$03FF)", ((SPRITE_SLOT7 - SPRITE_SLOT0) == 7*64) ? 1 : 0, 1
+.assert "sprite: slots in order, 64 bytes apart", ((SPRITE_SLOT1 - SPRITE_SLOT0 == 64) && (SPRITE_SLOT2 - SPRITE_SLOT1 == 64) && (SPRITE_SLOT3 - SPRITE_SLOT2 == 64) && (SPRITE_SLOT4 - SPRITE_SLOT3 == 64) && (SPRITE_SLOT5 - SPRITE_SLOT4 == 64) && (SPRITE_SLOT6 - SPRITE_SLOT5 == 64)) ? 1 : 0, 1
+//  Nothing of the kernel may sit in the slots: a frame is DMA'd over its whole
+//  64 bytes, so code or a table there (the syscall table's handler addresses, say)
+//  would be replaced by sprite pixels. The kernel starts at $0801.
+.assert "sprite: the kernel starts above the slots", ($0801 >= SPRITE_SLOT7 + 64) ? 1 : 0, 1
 //  No slot is reserved for anything: eight slots, eight task sprites, and the
 //  public calls reject only 8+ (out of range). A task that wants a mouse pointer
 //  drives a sprite like any other.
@@ -506,10 +498,10 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: sprFrameIdx moved", sprFrameIdx, $CFE3
 .assert "kernel-data.inc alias: frameCount moved", sprFrameCount, $CFFF
 .assert "tune flag byte sits at $CFA3", sidFlagByte, $CFA3
-.assert "sprite-shadow.inc alias: SPR_SLOT0 changed", SPRITE_SLOT0, $02C0
-.assert "sprite-shadow.inc alias: SPR_SLOT4 changed", SPRITE_SLOT4, $03C0
-.assert "sprite-shadow.inc alias: SPR_SLOT5 changed", SPRITE_SLOT5, $0F00
-.assert "sprite-shadow.inc alias: SPR_SLOT7 changed", SPRITE_SLOT7, $0F80
+.assert "sprite-shadow.inc alias: SPR_SLOT0 changed", SPRITE_SLOT0, $0200
+.assert "sprite-shadow.inc alias: SPR_SLOT4 changed", SPRITE_SLOT4, $0300
+.assert "sprite-shadow.inc alias: SPR_SLOT5 changed", SPRITE_SLOT5, $0340
+.assert "sprite-shadow.inc alias: SPR_SLOT7 changed", SPRITE_SLOT7, $03C0
 .assert "jumptable.inc alias: SPRITE_TASK_SLOTS changed", SPRITE_TASK_SLOTS, 8
 
 // ==========================================
@@ -1004,7 +996,7 @@ libNameSprite:  .text "sprite.lib"; .byte 0
 //  mouse.lib -- name string
 // ==========================================
 //  "mouse.lib" is 10 bytes with its NUL, which is what the 12-byte
-//  relocation-slack pocket above the sprite slots ($0FC0-$0FCB) holds. It cannot
+//  pocket between clearKArgShadow and spawnCore's remainder ($0FC0-$0FCB) holds. It cannot
 //  join the block in lib.inc, which ends flush at $FF7D, and `libNameLo/Hi[8]`
 //  reach it from anywhere. mouse.lib is EAGER, so its one call entry starts as
 //  `jmp libTrap` like every eager library's.

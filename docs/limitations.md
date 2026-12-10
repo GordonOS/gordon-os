@@ -16,9 +16,9 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **562 bytes across 32 pockets** |
+| Free space in the kernel's address space | **705 bytes across 30 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
-| Largest free pocket that can hold kernel code | **9 bytes**. The two larger runs (31 B at `$02A1`, 18 B at `$020D`) are below `$0801` and can never be used at all (VICE autostart takes the PRG's first block as the file start), and the 15-byte run after `kernelCoreEnd` is the core's own growth headroom, reserved for core changes |
+| Largest free pocket that can hold kernel code | **224 bytes** (`$0EC0-$0F9F`, the kernel core's growth room) |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
@@ -28,12 +28,8 @@ documented call addresses**, nine libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
 
-Three constraints make the last bytes especially awkward:
+Two constraints make the last bytes especially awkward:
 
-- **Two of the biggest free runs can never hold code.** `$02A1-$02BF` (31B) and
-  `$020D-$021E` (18B) sit below `$0801`; KickAssembler writes PRG blocks in
-  ascending address order and VICE's autostart treats the first block as the load
-  base, so a block down there breaks the whole image.
 - **The `$E000` band's labels are ABI.** `keyrpt` pokes addresses inside it and
   `gfx.lib` hardcodes scratch addresses that sit above it, so changing its
   size means updating 17 asserts in `main.asm` and every external consumer in the
@@ -66,7 +62,7 @@ task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 - below it, the loader's band leaves 36 bytes — nowhere near a page.
 
 So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
-the kernel, which has 562 free. What that means in practice:
+the kernel, which has 705 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -159,11 +155,11 @@ trade-off table.
 
 - **Eight sprites is the VIC's ceiling, and none is reserved.** `kSprite*` calls
   reject slot 8+, so the whole budget is yours — but it is the whole budget.
-- **A frame is 64 bytes and the art can only live in two bands.** The slots are
-  fixed hardware addresses (`$02C0-$03FF` for 0-4, `$0F00-$0FBF` for 5-7), and
-  nothing between the bands can hold art: `$1000-$1FFF` is char ROM to the VIC
-  (sprite fetches included), `$2000-$3FFF` is the framebuffer. `$0FC0` is
-  deliberately left free as relocation slack, not as a ninth slot.
+- **A frame is 64 bytes and the art can only live in pages 2 and 3.** The slots
+  are fixed hardware addresses (`$0200-$03FF`, slot N at `$0200` + 64 × N), and
+  nothing else in VIC bank 0 can hold art: `$0400-$07FF` is the matrix,
+  `$0800-$0FFF` the kernel core, `$1000-$1FFF` is char ROM to the VIC (sprite
+  fetches included), `$2000-$3FFF` is the framebuffer.
 - **One colour per sprite** (its own register, plus the two global multicolour
   colours, which are per-task in effect because they are published from the
   shadow, but shared across that task's eight sprites). Expansion is X/Y only —
@@ -462,7 +458,7 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (562B / 32 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Kernel address space tight (705B / 30 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
 | Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

@@ -1163,8 +1163,8 @@ each showing its own art and its own settings.
 ### The model
 
 - **8 slots** — the VIC's maximum, and every one is an ordinary task sprite:
-  `SPR_SLOT0..SPR_SLOT7` = `$02C0 $0300 $0340 $0380 $03C0` (the low band, below
-  the video matrix) and `$0F00 $0F40 $0F80` (the high band). A slot is a fixed
+  `SPR_SLOT0..SPR_SLOT7` = `$0200 $0240 $0280 $02C0 $0300 $0340 $0380 $03C0` (pages 2 and 3, below the video
+  matrix). A slot is a fixed
   64-byte-aligned block in VIC bank 0 holding **exactly one frame**; slots are
   neither allocated nor moved, and nothing can replace them (`$1000-$1FFF` is
   char ROM *to the VIC* — sprite fetches included — and `$2000-$3FFF` is the

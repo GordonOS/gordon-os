@@ -2260,7 +2260,7 @@ pinned so downstream addresses stay fixed):
 
 ### `blitChar` — text-blit.inc (internal)
 
-Bitmap-text glyph blitter. Draws glyph A (screencode) into the hires framebuffer cell at (X=col, Y=row): cell address = `$2000 + (row*40+col)*8` (char-cell interleaved layout — 8 contiguous bytes per cell). The font is REU-only: `fontDmaTo` (font-help.inc, `$5340` pocket) DMAs the glyph from the REU FS (the `FONT_REC_*` record at `$19DB`, set by the boot task's `bootFontResolve`) **straight into that cell**, so no `FONT_GLYPHS` hop and no CPU copy are involved; `cellAddr` builds the destination for both this and `blitGlyphFb`'s C64-copy path.
+Bitmap-text glyph blitter. Draws glyph A (screencode) into the hires framebuffer cell at (X=col, Y=row): cell address = `$2000 + (row*40+col)*8` (char-cell interleaved layout — 8 contiguous bytes per cell). The font is REU-only: `fontDmaTo` (font-help.inc, kernel.asm's chain tail) DMAs the glyph from the REU FS (the `FONT_REC_*` record at `$19DB`, set by the boot task's `bootFontResolve`) **straight into that cell**, so no `FONT_GLYPHS` hop and no CPU copy are involved; `cellAddr` builds the destination for both this and `blitGlyphFb`'s C64-copy path.
 
 | | |
 |---|---|
@@ -2753,18 +2753,14 @@ the display hand-over* below.
 
 | Slot | Address |
 |---|---|
-| 0-4 | `$02C0 $0300 $0340 $0380 $03C0` — sprite N reads slot N |
-| 5-7 | `$0F00 $0F40 $0F80` — the same, from the high band |
+| 0-7 | `$0200 $0240 $0280 $02C0 $0300 $0340 $0380 $03C0` — sprite N reads slot N |
 
-⚠️ **The slots live in TWO bands, and no other address can hold them.**
-`$02A1-$03FF` is the low band (below the video matrix at `$0400`) and
-`$0F00-$0FBF` is the high band.
-In between, **nothing** in VIC bank 0 can hold sprite data: the **character ROM
-is mirrored at `$1000-$1FFF`** and the VIC reads ROM there for *every* fetch
-type — sprite data included (measured: the same 64B pattern renders
-correctly from `$02C0` and as font bytes from `$17C0`) — and `$2000-$3FFF` is the
-framebuffer. `$0FC0` is deliberately **not** a slot: eight is the ceiling, so it
-stays free as relocation slack.
+⚠️ **The slots fill pages 2 and 3 (`$0200-$03FF`), and no other address can hold
+them.** Above them is the video matrix (`$0400`), then the kernel core
+(`$0800-$0FFF`); the **character ROM is mirrored at `$1000-$1FFF`** and the VIC
+reads ROM there for *every* fetch type — sprite data included (measured: the same
+64B pattern renders correctly from `$02C0` and as font bytes from `$17C0`) — and
+`$2000-$3FFF` is the framebuffer. Eight is the VIC's ceiling.
 
 **Every channel has a slot, so the `$D015` publish needs no enable-mask term.**
 `sprOn(%11111111)` enables all eight, and `SPR_ENABLE_MASK` survives only
