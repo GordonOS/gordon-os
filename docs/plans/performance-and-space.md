@@ -76,23 +76,24 @@ Open, in order:
 1. [ ] [C1](#c1-ci-builds-the-kernel-and-tasks) — CI builds the kernel and tasks
 2. [x] [K2](#k2-key-waits-block-instead-of-polling) — key waits block instead of polling
 3. [x] [K1](#k1-move-the-line-editor-into-stringlib) — the line editor moves into `string.lib`
-4. [ ] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
-5. [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
-6. [ ] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout
-7. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
-8. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
-9. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
-10. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
-11. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
-12. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
-13. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
-14. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
-15. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
-16. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-17. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
-18. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
-19. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
-20. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
+4. [x] [K5](#k5-screen-calls-move-into-screenlib) — `kShareScreen` and four unused screen calls move into a new `screen.lib` (decided 2026-12-10: before K3)
+5. [ ] [K3](#k3-one-shared-helper-for-reu-transfer-setup) — one shared helper for REU transfer setup
+6. [ ] [R6](#r6-interface-version-in-task-headers) — interface version in task headers
+7. [ ] [K4](#k4-consolidate-the-kernel-layout) — consolidate the kernel layout
+8. [ ] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
+9. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
+10. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
+11. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
+12. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+13. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
+14. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
+15. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
+16. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
+17. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
+18. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
+19. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
+20. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
+21. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -1750,6 +1751,7 @@ explicitly how it keeps them at 108 and 103 pages.
 | K1 | the line editor moves into `string.lib` (+686 B kernel) | space | medium | K2 (recommended first) |
 | K2 | key waits block instead of polling (done: +18% `fpdemo` throughput) | speed | small | R1 (done) |
 | K3 | one shared helper for REU transfer setup (~150-200 B) | space | small–medium | K1 (some sites move) |
+| K5 | `kShareScreen` + four unused screen calls move into a new `screen.lib` (~340 B kernel) | space | small | K1 (done) |
 | K4 | consolidate the kernel layout | space / layout | small (no ABI change) to large (repack) | K1, K3; R6 before a repack |
 
 ### Recommended order for the open items
@@ -1886,6 +1888,95 @@ scenario; `pool` shows `string` at the new size; `check-pool-budget` shows `basi
 
 **Done when** the editor runs from `string.lib`, the shell and `format` behave exactly as
 before, and the kernel's free total is ~1,178 B.
+
+### K5. Screen calls move into `screen.lib`
+
+- [x] Implemented and tested (parts A and B).
+
+**Result.**
+- **Kernel: 1,178 -> 1,520 B free (+342 B)**, still 33 pockets. The four routines in
+  `screen-mgmt.inc` (340 B) leave the code chain, so its tail run grows **76 -> 416 B**
+  (`$FA9F-$FC3E`); `getScrollRegion` (13 B) leaves the band's scroll fragment, so the band
+  tail grows **643 -> 656 B** (`$EA4C-$ECDB`); the name string takes 11 B of the stub tail
+  (160 -> 149 B, `libNameScreen` pinned at `$1C58`).
+- `screen.lib` is lib 11, lazy, **247 B, 1 page**, calls 44-48 (`kShareScreen`,
+  `kTakeScreenOwnership`, `kViewScreen`, `kGetScrollRegion`, `kSetCursorColor`);
+  `LIB_COUNT` 12, `LIB_CALLS_USED` 49. The five entries keep their `$E0xx` addresses as lazy
+  entries. It first came out at 284 B; brought under the page by sharing the surface-field
+  copy and the "free the caller's own surface first" step between share and take, one
+  failure exit, and a simpler cursor-seed test in share (the target *is* the owner it
+  re-read, and cannot be `$FF`).
+- **23 tasks declare `LIB_SCREEN`** (every command that shares the shell's screen, `clock`,
+  `edit`); `check-pool-budget` lists `screen.lib` for each. Pool: +1 page each while they
+  run (`kill` 2 -> 3, `dir` 10 -> 11, `edit` 82 -> 83 ...); **`basic` 108 and `musedit` 103
+  unchanged.**
+- Published for the library and asserted in `main.asm`: `screenOwner`, `taskCursorColor`,
+  `taskScrollTop`/`Bottom`, `taskGfxBg0`-`2`, `doGfxSwitch`, `surfFreeSlot` (281 asserts).
+- **Verified under py65** (19 checks on the built library with the kernel tables in memory
+  and recording stubs for `surfFreeSlot`/`doGfxSwitch`): share copies the fields, sets the
+  owner, clears the shadow flag, seeds the cursor only when the target is displayed, frees
+  an owned surface first and refuses a target without one; take moves the surface, clears
+  the source and refuses a live or sharing source; view calls `doGfxSwitch` with the focus
+  as the from-task; the scroll region and the cursor colour.
+- **Verified in VICE:** `ver`, `ps`, `time`, `ws`, `speed`, `prio`, `type`, `dir` run and
+  print on the shell's screen; `screen.lib` is resident (1 page, ref 1, `kShareScreen`
+  patched to `jmp $BD0A`) while `clock` runs and freed after each command.
+- Kernel py65 regression checks pass (K2, R1/R2, R3, switch block, stack DMA,
+  `initTCB_ptr`). Docs: `docs/lib-screen.md`, the calls' notes in `kernel.md`, the command
+  prologue in `tutorial.md`/`writing-relocatable-tasks.md`, the library tables, the call
+  inventories, the memory map.
+
+**Problem.** After K1, a survey of every resident jump-table call (who calls it, whether
+the kernel itself calls it, its size) found that almost nothing else can leave the kernel:
+- **the kernel calls it itself:** `kDynFree`, `kReuFindFile`, `kReuDmaRange`,
+  `kSurfDisplayed`, `kReuFillC64` (11 internal callers), `kGetTaskName`, `kScanKeyboard`,
+  `kScrollScreen`, `kReuToC64`/`kReuFromC64`, `kSyscall`;
+- **`basic` or `musedit` calls it** (1 and 6 spare pool pages, so they cannot take on a
+  library): `kMalloc`, `kAllocScreen`, `kFreeScreen`, the print calls, `kClearScreen`,
+  `kReadRow`, `kSetGfxMode`, `kFillColorRam`, `kSetCharShadow`/`kCharAt`, `kBlitChar`/
+  `kBlitCharRev`, `kSetScrollRegion`, the math calls, the cursor and key calls;
+- **`kDynLoad`** (~290 B): the boot task loads the shell with it and libraries are loaded
+  by the loader, and it leans on dozens of loader internals;
+- **`kCursorAddr`** (26 B, unused) sits in `screen-io.inc` just before `keyboard.inc`'s
+  published, asserted data (`mouseKind` `$E530`, `keybRepeatLda` ...), so removing it would
+  need a pad of the same size: no gain;
+- the rest are a few bytes each.
+
+What can go: four calls **nothing in the tree uses** -- `kTakeScreenOwnership` (167 B),
+`kViewScreen` (15), `kGetScrollRegion` (13), `kSetCursorColor` (6): **201 B** of resident
+code kept for API completeness.
+
+**What it gains.** ~190 B of kernel (201 B minus the new library's 11-byte name; its table
+rows fit the reserved `.fill`). No pool or runtime cost today -- no task loads it; a future
+task that calls one of the four loads `screen.lib` (1 page). The calls keep their
+jump-table addresses, so nothing a task sees changes.
+
+**How to implement.**
+1. `src/libs/screen.asm`, lib 11 `screen.lib`, lazy, 4 entries in this order:
+   `takeScreenOwnership`, `viewScreen`, `getScrollRegion`, `setCursorColor`.
+2. Kernel: remove the four routines (`screen-mgmt.inc`, `scroll-region.inc`); their
+   `$E0xx` entries become `jsr libLazy`; `LIB_SCREEN = 11`, `LIB_COUNT = 12`; the name
+   string pinned just below `kJoyCall`'s block (`$1C58`); call indices 44-47,
+   `LIB_CALLS_USED` 48.
+3. Publish what the moved code uses in `kernel-data.inc`, asserted in `main.asm`:
+   `screenOwner`, `taskCursorColor`, `taskScrollTop`/`Bottom`, `taskGfxBg0`-`2`,
+   `doGfxSwitch` (`viewScreen`), `surfFreeSlot` (`takeScreenOwnership`).
+4. Docs: `kernel.md` notes the four as `screen.lib` calls (declare `LIB_SCREEN`); the call
+   inventories move them; library tables; memory map.
+
+**Second part (B, decided 2026-12-10: do it with A):** `kShareScreen` (152 B) joins it.
+23 commands call it at start-up (`banner`, `clock`, `compact`, `copy`, `del`, `dir`, ...), so
+each declares `LIB_SCREEN` and loads the library when it runs: +1 page per command (all have
+wide margins; `basic` and `musedit` do not call it), and one extra REU load per command run.
+Total kernel gain with B: **~340 B**.
+
+**Verify.** Build and gates; `verify-map` shows the chain tail and the band tail grown by
+the removed bytes; py65: call each moved routine through the loaded library (a small
+harness) or, in VICE, a scratch task that calls `kViewScreen`, `kGetScrollRegion`,
+`kSetCursorColor` and `kTakeScreenOwnership` and checks the results; `pool` shows
+`screen.lib` loaded only while that task runs.
+
+**Done when** the four calls work from `screen.lib` and the kernel has the bytes back.
 
 ### K2. Key waits block instead of polling
 
