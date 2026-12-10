@@ -56,7 +56,7 @@ same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [3](#3-fetch-glyphs-straight-from-the-font-into-the-screen) — glyph DMA straight to the screen (after B1)
 - [x] [L1](#l1-replace-the-23-cold-stubs-with-one-generic-stub) — one generic lazy stub, 42 free call slots
 - [x] [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) — `filesys.lib` splits into `fsread.lib` + `fswrite.lib`
-- [ ] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (after L3)
+- [x] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (VICE-verified; untested on a C64 Ultimate)
 - [ ] [1](#1-remove-taskstackreulohi) — drop `taskStackReuLo/Hi`
 - [ ] [2](#2-move-the-per-task-readstr-state-out-of-c64-ram) — move the per-task `readStr` state into the kArg DMA
 - [ ] [8](#8-stop-tracking-the-reu-images-in-this-repo) — stop tracking the REU images (needs the decision first)
@@ -1024,7 +1024,36 @@ at `$53CF`, 35 B earlier than before).
 
 ### 6. Drop the status poll after the scheduler's fixed-size REU transfers
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested **in VICE only**. There is no C64 Ultimate available to test
+  on, so the done-when's second machine is waived, and the risk stays open (see below).
+
+**Status.** The four helpers end in `rts` after the trigger, with the reasoning in a
+`NO STATUS POLL` block above `kArgDma`. Checked before the change: nothing writes `$DF09`
+(REU interrupts stay off, so an unread status cannot hold the IRQ line); no transfer here is
+a verify; no caller of the four reads A or the flags they return; and bugs.md already records
+that removing the scheduler's stack-transfer waits changed nothing ("REU DMA halts the CPU
+(bus takeover)"). `reuDma8` (item 3) has relied on the same behaviour since it landed. The
+REU guide gained a "When a poll is not needed" section and a correction to its "Waiting for
+DMA" advice.
+
+**Measured** (`tools/measure-cycles.py`, before → after on this branch): two tasks,
+focused → background **1,268 → 1,196** cycles (−72, four transfers × 18); with a 64-byte ZP
+window **1,592 → 1,484** (−108, six transfers). A task switching to itself is unchanged at
+162: item 4's fast path does no transfer. Kernel free space 516 → **524 B** (each
+`jmp reuWait` became a one-byte `rts`).
+
+**Verified in VICE** (200%, a scratch image built with `build-reu.ps1 -Out temp/...`, driven
+through the binary monitor): `ipctest` → `ipc PASS` (threads, byte channels and 64 block
+frames through REU bank 250); `fstest` → `fstest: ok`; `spirog` drawing on a background
+screen while the shell ran `ps`, `dir *.lib` and `time` (all output correct), then display
+switches through `kbScreenReq` both ways; and `run sidplay tetris` alongside both, its
+published song clock advancing +59 to +61 jiffies every wall-clock second (the 2:1 against
+`tickCount` that `-speed 200` compensation gives) with all three tasks alive.
+
+**Not tested on a C64 Ultimate** (no hardware available). Its REU is FPGA logic, so "an
+immediate transfer holds the CPU until it ends" is assumed there, not shown. If the Ultimate
+ever misbehaves after a task switch (a task resuming with wrong `kArg`, zero-page or cursor
+state), this item is the first suspect: put `jmp reuWait` back in the four helpers.
 
 **Problem.** `kArgDma`, `zpDma`, `curRowDma`, `curOnDma`
 ([scheduler.inc:247-325](../../src/kernel/scheduler.inc#L247)) each end in `jmp reuWait`,
