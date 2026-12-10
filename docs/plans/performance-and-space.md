@@ -26,7 +26,6 @@
   [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) ·
   [L4](#l4-split-gfxlibs-shapes-out) · [L5](#l5-dispatchers-for-the-existing-libraries)
 - Space: [1](#1-remove-taskstackreulohi) · [2](#2-move-the-per-task-readstr-state-out-of-c64-ram)
-- Repository: [8](#8-stop-tracking-the-reu-images-in-this-repo)
 - [Measurements](#measurements) · [Where the tree's own notes disagree](#where-the-trees-own-notes-disagree)
 - [Considered and not worth doing](#considered-and-not-worth-doing)
 - [Further improvements (lower priority, optional)](#further-improvements-lower-priority-optional)
@@ -58,8 +57,8 @@ same 43 B run — see [the shared budget](#how-to-work-on-any-item)).
 - [x] [L3](#l3-split-filesyslib-into-a-read-half-and-a-write-half) — `filesys.lib` splits into `fsread.lib` + `fswrite.lib`
 - [x] [6](#6-drop-the-status-poll-after-the-schedulers-fixed-size-reu-transfers) — no status poll after the scheduler's DMAs (VICE-verified; untested on a C64 Ultimate)
 - [x] [1](#1-remove-taskstackreulohi) — drop `taskStackReuLo/Hi`
-- [ ] [2](#2-move-the-per-task-readstr-state-out-of-c64-ram) — move the per-task `readStr` state into the kArg DMA
-- [ ] [8](#8-stop-tracking-the-reu-images-in-this-repo) — stop tracking the REU images (needs the decision first)
+- [x] [2](#2-move-the-per-task-readstr-state-out-of-c64-ram) — move the per-task `readStr` state into the kArg DMA
+- [x] Bug #229 — a half-typed shell line survives switching screens (found while testing 2; fix rides on its switch block, see [bugs.md](../bugs.md) and [2](#2-move-the-per-task-readstr-state-out-of-c64-ram))
 
 **Further improvements** — lower priority, and each independent unless its
 item says otherwise. The list follows the table's order, not a priority; R2/R3/R4/V1
@@ -218,7 +217,6 @@ confirmed bug gets the next number), and the generated call inventories
 | 7 | skip the sleep loop | speed | 20 cycles per slot | fragile | **not recommended** |
 | L4 | split `gfx.lib` shapes | pool | only demos benefit | — | **not recommended** |
 | L5 | dispatchers for existing libraries | slots | ≤ 9 slots, costs cycles | — | **not recommended** |
-| 8 | stop tracking REU images | repo | stops ~0.25–1 MB per commit | decision | — |
 
 **Suggested order:** L2 and L6 (trivial), confirm B1/B2 and fix them, then 4 and 5 (the
 biggest CPU wins, both small), then 3, then L1 (if new library calls are needed soon, do L1
@@ -1455,7 +1453,44 @@ part 1's run. `stackDma` gets ~10 cycles faster per transfer (~20 per switch).
 
 ### 2. Move the per-task `readStr` state out of C64 RAM
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Result.** `kReadString`'s six bytes now sit at `$4008-$400D`, right after `kArg`/`kResult`,
+forming a 14-byte **switch block** that `kArgDma` saves and restores per task
+(`KARG_BLOCK_LEN` = 14, `KARG_STRIDE` = 16, shadow `$9700-$987F`). The six `taskReadStr*`
+arrays and both copy blocks in `switchTask` are gone; `savedSP` moved to `$4020`; the
+`$E11A` band keeps its size with a 6-byte `$EA` sled; `clearKArgShadow` (now 32 B at
+`$0EE0`) clears the whole block.
+- **Pinned along the way:** the boot task moved down when the arrays went, taking
+  `libNameLo`/`libEager` (published at `$CD0C`) with it; they are now pinned with
+  `.pc = $CD0C`, so the 144 B became a pocket below them.
+- **Space:** free total 626 → **834 B across 34 pockets** (+208 B): `$CC7C-$CD0B` (144 B),
+  the core run `$0E5F-$0EDF` 59 → **129 B**, and the data area now `$400E-$401F` (18 B) +
+  `$4038-$404F` (24 B). `verify-map.ps1` pins all three by name.
+- **Speed** (`tools/measure-cycles.py`): two-task switch 1,176 → **1,087** cycles; with a
+  64-byte ZP window 1,464 → **1,375** (−89 each).
+- **Follow-up, bug #229** (found in review; it predates this item): a half-typed shell
+  line was lost when the display switched away. Fixed on top of the switch block: a 15th
+  byte, `readStrLost`, marks a line left unfinished, and the next `kReadString` call with the
+  same buffer resumes it (`src/kernel/readstr-resume.inc`, 101 B of the 144 B pocket;
+  `initTCB_ptr` clears a slot's saved block on spawn and cold restore). Free total after
+  both: **729 B across 34 pockets**; two-task switch **1,089** cycles (+2 for the extra
+  byte). See [bugs.md](../bugs.md) #229.
+- **Correction:** the "clean start on spawn" listed below is not a real gain —
+  `kReadString` initialises all six bytes on entry, so stale values never mattered.
+- **Verified under py65:** `kArgDma` saves and restores the 14 bytes for all 24 slots in
+  both directions with no stray REU writes and X preserved; `clearKArgShadow` zeroes exactly
+  one slot's 14 bytes for all 24 slots; a real `switchTask` from task 1 to task 2 saves
+  task 1's `readStr` bytes and brings task 2's back. Item 1's `stackDma` (192 checks) and
+  `initTCB_ptr` (24 slots) checks still pass with `savedSP` at `$4020`.
+- **Verified in VICE** (scratch image, kernel bytes confirmed against the build):
+  `ipc PASS`, `fstest: ok`; with a second shell, `spirog` and `sidplay` running, keys sent one
+  at a time 0.2 s apart (~24 ticks, many switches, between keystrokes): `dir *.libx`, DEL,
+  four LEFTs, four RIGHTs, RETURN ran `dir *.lib` correctly; `tme`, two LEFTs, `i` gave
+  `tie` (the documented overwrite at position 1, so the cursor position and length survived
+  the switches exactly); the second shell took `pss`, DEL, RETURN as `ps` with its own
+  state; back in the first shell `tome`, three LEFTs, `i` ran `time`; and the tune kept time
+  (+60/+61 jiffies a second) under that load.
 
 **Problem.** `kReadString` keeps six bytes of state in kernel variables (`readStrBuf` (2),
 `readStrLen`, `readStrMax`, `readStrPos`, `readStrStartRow`,
@@ -1524,47 +1559,6 @@ input at once (two shells on two screens, typing in both, switching mid-line).
 switching, cursor keys/HOME/backspace in both, `edit` and BASIC input.
 
 **Done when** the arrays are gone, the switch is faster, and line input survives switching.
-
----
-
-## Repository
-
-### 8. Stop tracking the REU images in this repo
-
-- [ ] Implemented and tested.
-
-**Problem.**
-- `reu/REU.bin` changed in 32 of the 65 commits; each version adds 0.25–1 MB to the history.
-- The pack is **38.3 MB** and loose objects are **386 MB** (3,536 of them) —
-  `git count-objects -vH`, measured 2026-12-09. The loose figure is far larger than the pack
-  and moves whenever the tree is used, so re-measure rather than quoting these numbers.
-- The README's VICE command mounts `reu/REU.bin` with `-reuimagerw`, so **running the OS
-  writes to the tracked file**, which is why it changes so often and why files saved on the
-  machine end up in commits.
-- `tools/publish-binaries.ps1` already publishes the PRG and REU image to the separate
-  binaries repo, which the README's "No Build? Just Download" section links to.
-- The two images differ in 1,163 bytes; `build-reu.ps1` builds them at speed 200 (VICE) and
-  100 (C64 Ultimate). CI does not use either image (`.github/workflows/gates.yml`).
-
-**What it solves.** Stops history growth, and stops test sessions from leaking into commits.
-
-**Decision needed.** Either stop tracking (generate with `build-reu.ps1`, download from the
-binaries repo), or keep tracking but only commit deliberate updates (e.g. run VICE against a
-copy).
-
-**How to implement (if "stop tracking").**
-1. `git rm --cached reu/REU.bin reu/REU-C64U.bin`; add both to `.gitignore`.
-2. Update every place that assumes the image is in the checkout: README (run command and
-   "No Build? Just Download"), docs/quick-start.md, docs/development.md,
-   `.vscode/launch.json`, `tools/launch-vice.ps1`, `tools/shots.py`, `tools/vice-drive.py`,
-   `tools/reufs.py`/`reufs-gui.py` (default image path), CONTRIBUTING.md and the bug report
-   template. `grep -rl "REU.bin"` lists them all.
-3. Have `launch-vice.ps1` build the image if it is missing.
-4. Optional: rewrite history to drop old images (a force-push; coordinate first).
-5. Locally: `git gc`.
-
-**Done when** a fresh clone builds and runs with the documented commands, and running VICE
-leaves `git status` clean.
 
 ---
 
