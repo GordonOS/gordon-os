@@ -67,7 +67,7 @@ part. Nothing here is a substitute for the deep documents, which are linked thro
 
 ## 3. Memory: one pool, two directions
 
-- **A single page-granular pool** from `$5700` to `$C400`. Tasks, program RAM and
+- **A single page-granular pool** from `$5300` to `$C400`. Tasks, program RAM and
   `kMalloc` grow up from the bottom; libraries allocate down from the top, so a
   library can never split the task region.
 - **A generic kernel heap.** `kMalloc`/`kFree` hand out task-owned blocks that survive

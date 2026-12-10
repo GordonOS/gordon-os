@@ -48,6 +48,8 @@
         "src/kernel/readstr-resume.inc",
         "src/kernel/text-blit.inc",
         "src/kernel/sprite.inc",
+        "src/kernel/spr-install.inc",
+        "src/kernel/raster-commit.inc",
         "src/tasks/sprite-shadow.inc",
         "src/tasks/dynamic/sprdemo.asm",
         "src/tasks/dynamic/sprdemo.inc",

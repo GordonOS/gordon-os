@@ -4,7 +4,7 @@
 //  Text blitting for bitmap-backed text. C64 hires layout is char-cell
 //  interleaved: byte = $2000 + (row*40+col)*8 -- each 8x8 cell is 8
 //  contiguous bytes. The font is REU-only: 256 glyphs x 8 bytes live in the
-//  REU FS, and fontDmaTo (kernel font-help.inc, $5340 pocket) DMAs one glyph
+//  REU FS, and fontDmaTo (kernel font-help.inc, the chain tail) DMAs one glyph
 //  to a C64 address of the caller's choosing.
 //
 //  The displayed-surface path (blitChar) is a single REU transfer with the

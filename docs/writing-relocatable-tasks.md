@@ -135,7 +135,7 @@ at `$5100`, and the body contains `lda #>msg` where `msg` lands at `$5120`:
 adds with `ADC`, discarding the carry — so a task can also load *below* its
 origin. A task declares its nominal origin in the header — say `$C200` — so its code is assembled at `$C300`
 (`$C200` plus its header page), while the pool it is loaded into sits at
-`$5700-$C3FF`. Placed at `$A900`, say, the delta is `$A9 − $C3 = $E6`
+`$5300-$C3FF`. Placed at `$A900`, say, the delta is `$A9 − $C3 = $E6`
 (−26 in 8 bits); `$C3 + $E6` = `$1A9`, and dropping the carry leaves `$A9`.
 This works as long as the whole image stays inside one 64 KB address space,
 which it always does.
@@ -1175,8 +1175,8 @@ approaches.
 
 | | |
 |---|---|
-| Pool base / size | `POOL_BASE = $5700`, `POOL_PAGES = 109` × 256B = 27,904 bytes |
-| Origin field | **nominal only.** The loader places the code wherever the pool has room and uses `origin` solely to compute the fixup delta — a task may declare `$C200` and still load into the `$5700-$C3FF` pool. |
+| Pool base / size | `POOL_BASE = $5300`, `POOL_PAGES = 113` × 256B = 28,928 bytes |
+| Origin field | **nominal only.** The loader places the code wherever the pool has room and uses `origin` solely to compute the fixup delta — a task may declare `$C200` and still load into the `$5300-$C3FF` pool. |
 | Allocation | **contiguous pages only** — this is why `? no space in pool` can appear with free pages remaining |
 | Placement | **task code/RAM/`kMalloc` grow up from the bottom; libraries come down from the top.** An exiting task's pages always rejoin the contiguous task region, and a library can never sit between two task blocks. Neither kind reserves pages, and both directions make the same fit decision — a load fails only when no run of that size exists |
 | Diagnosing `? no space in pool` | `pool`'s used/free come from the **tables**, so a correct-looking `pool` with a failing load means *placement*, not shortage. Compare the `pg` column with a fresh boot: a library whose `pg` moved (e.g. `19` → `59`) was freed and re-loaded, i.e. its declaring task was evicted. Check the largest free **run** too — `basic` needs 65 contiguous pages for its code alone |

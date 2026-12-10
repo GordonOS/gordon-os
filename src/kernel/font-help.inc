@@ -1,8 +1,7 @@
 // ==========================================
 //  font-help.inc -- REU-only font helpers
 // ==========================================
-//  Pinned by main.asm in the $5340-$54AA loader-headroom pocket (between
-//  the loader's band end at $533F and scrollScreenSlot at $54AB). The
+//  In the chain tail (kernel.asm), after raster-commit.inc. The
 //  font lives in the REU FS (256 glyphs x 8 bytes, screencode order);
 //  bootFontResolve records its FS data-area offset in fontRecLo/Mid/Hi
 //  and fontGlyph DMA's one glyph into FONT_GLYPHS on demand.

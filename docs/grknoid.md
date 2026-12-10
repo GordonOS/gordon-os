@@ -12,7 +12,7 @@
 | **Display** | its own hires bitmap surface, whole screen, border blue |
 | **Files** | `grknoid.hi` (3 × 10 bytes); the sheets `gkpad.spr` / `gkball.spr`; the tunes `katmand.mus`, `immig.mus`, `firstdt.mus` |
 | **Libraries** | `sprite.lib` (eager) + `fswrite.lib` and `sid.lib` (lazy) |
-| **Footprint** | 19 code pages + 1 + 14 + 10 + the 3 tune windows ≈ **47 of the pool's 109 pages** |
+| **Footprint** | 19 code pages + 1 + 14 + 10 + the 3 tune windows ≈ **47 of the pool's 113 pages** |
 | **Source** | `src/tasks/dynamic/grknoid.inc`, wrapped by `grknoid.asm` |
 
 **Provenance.** Unlike `gortris`, nothing here is ported: the game, the art and the chrome
@@ -283,7 +283,7 @@ switched off per screen, and the kernel swaps the whole per-task sprite state wi
 
 - **Pinned and single-instance.** Pinning is the point: an eviction would cold-restart a live
   game. A second `run grknoid` gets `? already running`.
-- **≈46 of the pool's 109 pages at peak** (19 code + 1 `sprite.lib` + 8 `fswrite.lib` + 15
+- **≈46 of the pool's 113 pages at peak** (19 code + 1 `sprite.lib` + 8 `fswrite.lib` + 15
   `sid.lib` + the three tune windows). `tools/check-pool-budget.ps1` reports **47** for it, the
   windows included: 19 code + 1 `sprite.lib` + 8 `fswrite.lib` + 15 `sid.lib` + a 3-page
   `kMalloc`.

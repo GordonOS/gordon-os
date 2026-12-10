@@ -12,10 +12,8 @@
 //                 headroom; four of the five are the library's call entries.
 //    $1CC0-$1D3F  sprFrameDma          86B of a 128B pocket -- below the data
 //                                     heap at $1D40
-//    $52DC-$533F  sprInstall + the state mover, in the loader band
-//    $567D-$56FF  rasterCommit        129B of a 131B pocket -- the free run below
-//                                     the task pool, between scrollScreenSlot
-//                                     and POOL_BASE ($5700)
+//    sprInstall + the state mover   spr-install.inc, kernel.asm's band tail
+//    rasterCommit                   raster-commit.inc, kernel.asm's chain tail
 //    $CFA4-$CFFF  tables + state      92B of a 92B pocket -- after char-shadow
 //
 //  THE MODEL. A sprite's pixels can only be fetched by the VIC from a
@@ -103,7 +101,7 @@
 //  commit entirely rather than split the sprite (see rasterCommit).
 //  PAL-first: NTSC's earliest sprite line is ~Y=20, so an NTSC build would want
 //  ~20 here; the OS targets PAL (VICE), and one const beats a runtime probe.
-.const SPR_COMMIT_DEADLINE = 30
+.label SPR_COMMIT_DEADLINE = 30     // .label: raster-commit.inc is assembled before this file
 
 //  Shadow block length -- the published ABI of the layout in the data block at
 //  the bottom of this file, and what the library's kSpriteReg bound-checks
@@ -117,7 +115,7 @@
 //  indices (8B), and it is spelled out because the live region in the data
 //  block must be exactly this long and in this order: main.asm asserts the two
 //  against each other.
-.const SPR_BLK_LEN = 24 + SPR_SHD_SIZE + 8
+.label SPR_BLK_LEN = 24 + SPR_SHD_SIZE + 8   // .label: spr-install.inc is assembled before this file
 .const SPR_BLK_SHIFT = 7     // 128B per task slot; the block address is a shift
 
 // ==========================================
@@ -379,244 +377,8 @@ warmSpriteReset:
                                 //   rts returns to this routine's caller
 .label warmSpriteResetEnd = *
 
-// ==========================================
-//  sprInstall -- $52DC
-// ==========================================
-//  THE HAND-OVER. All eight slots are shared by NUMBER, so the register set can
-//  describe exactly one task at a time -- the task whose surface is DISPLAYED.
-//  Each task's sprite state waits in its own REU block (sprBlkAddr), and this
-//  is what moves it in and out:
-//
-//      save the live state into the OLD owner's block   (one DMA)
-//      load the NEW owner's block into the live state   (one DMA)
-//      re-DMA the frames its sheet records name         (up to eight DMAs)
-//
-//  The live state holds the sheet records, the shadow and the frame indices in
-//  the block's own order, so the two DMAs are one routine.
-//
-//  WHO CALLS IT, AND WHY BOTH:
-//    * the scheduler's restore path (switchTask/reschedule, i.e. the timer tick
-//      and every yield/sleep/exit/kill) -- so a display change made inside an
-//      interrupt (an F-key screen switch) is honoured with no task involved, and
-//      so an owner that dies without touching a sprite setter stops being
-//      published. That is also the ONE place where clobbering kPtr/kArg is free:
-//      the scheduler has just saved the outgoing task's copies and reloads the
-//      incoming task's a few instructions later, so the swap must NOT be called
-//      anywhere earlier in the tick.
-//    * sprite.lib, at the top of every setter -- so a write can never land in
-//      the PREVIOUS owner's live state: the new owner's first call installs its
-//      own block first, well before the next switch would.
-//
-//  Idempotent, and cheap when nothing changed (a compare and an rts), which is
-//  the common case for both callers.
-//
-//  `sprPubMask` is maintained here rather than by the commit: the commit ANDs
-//  it into the $D015 publish and stays byte-identical, and $00 is what keeps a
-//  stale live state off the screen when there is no display owner at all
-//  (kbFocus = $FF, a blanked display -- sprites draw over the border, so
-//  "nothing is displayed" must mean nothing is published).
-//
-//  Clobbers A, X, Y, kArg..kArg+7, kPtr, reuFsPtr and the FS scratch
-//  sprFrameDma uses (reuFsFile/reuFsLen/reuFsFlags). A CALLER THAT NEEDS kPtr
-//  KEEPS ITS OWN COPY -- kSpriteSheet's filename pointer is the one case.
-.pc = $52DC
-sprInstall:
-    lda kbFocus
-    cmp sprLiveOwner
-    beq sprInsDone              // nothing changed: the common case
-    php
-    sei                         // the swap is up to ten DMAs, and a second
-                                //   install must not interleave with it
-    lda #0                      // the latches are evidence about the sprites
-    sta sprCollSs               //   that were published, so they die with the
-    sta sprCollBg               //   hand-over: the new owner's first
-                                //   kSpriteCollide cannot report the old one's
-    lda sprLiveOwner
-    bmi sprInsLoad              // $FF: nothing installed, nothing to save
-    jsr sprStateMove            // save: live state -> the old owner's block
-sprInsLoad:
-    lda kbFocus
-    sta sprLiveOwner
-    bmi sprInsNone              // no display owner: publish nothing
-    jsr sprStateLoad
-    jsr sprRestoreFrames
-    lda #$ff
-    sta sprPubMask
-    plp
-    rts
-sprInsNone:
-    lda #0
-    sta sprPubMask
-    plp
-sprInsDone:
-    rts
-
-// --- the two halves of the swap -----------------------------------------
-//  Input: A = task slot.
-//  The live state and a task's block are the SAME layout, which is what makes
-//  each half a single DMA: kArg..kArg+2 is the block (sprBlkAddr), kArg+3/+4 the
-//  length, and kPtr the live end.
-//  Clobbers A, X, Y, kArg..kArg+4, kPtr, reuFsPtr.
-sprStateMove:
-    jsr sprBlkAddr
-    jsr sprDmaSetup
-    jmp kReuFromC64             // C64 -> REU
-sprStateLoad:
-    jsr sprBlkAddr
-    jsr sprDmaSetup
-    jmp kReuToC64               // REU -> C64
-sprDmaSetup:
-    lda #SPR_BLK_LEN
-    sta kArg+3
-    lda #0
-    sta kArg+4
-    lda #<sprLiveState
-    sta kPtr
-    lda #>sprLiveState
-    sta kPtr+1
-    rts
-.label sprInstallEnd = *
-
-// ==========================================
-//  rasterCommit -- $567D
-// ==========================================
-//  Called once per frame from irqHandler when the VIC raster flag is set. The
-//  raster compare is at line 0, which is in the vertical blank on BOTH PAL and
-//  NTSC, and before the earliest line a sprite can be visible (PAL Y=31, NTSC
-//  ~Y=20) -- so the whole sprite register set changes between frames and a
-//  task's update is never half-applied. This is what makes every sprite
-//  setter a plain store with no timing rule.
-//
-//  HARD RULES. This code runs with I=1 and can preempt ANY
-//  task or kernel code, including the dynamic loader's CLI windows:
-//    * no CLI -- re-enabling interrupts would let a pending timer tick switch
-//      tasks INSIDE the commit, leaving the shadow half-copied
-//    * no kernel calls, no kernel ZP, no kArg/kPtr/srcPtr
-//    * no REU use at all -- the commit moves no data
-//  It touches only A, X, Y, its own state block, and the VIC. Y is free: the
-//  only caller, irqHandler, has already pushed A/X/Y and irqRet restores them --
-//  and the $D010 loop needs it to read a flag without destroying it.
-.pc = $567D
-rasterCommit:
-    //  FRAME COUNTER -- the one thing here that is not about sprites. It ticks
-    //  once per frame, BEFORE the margin test, because a frame is a frame even
-    //  when the commit skips. Tasks use it to update once per FRAME instead of
-    //  once per scheduler tick: the tick runs at 59.2 Hz and the display samples
-    //  at 50.1 Hz, so a per-tick animation is sampled unevenly (two updates land
-    //  in one frame, none in the next), while a per-frame one is sampled exactly.
-    //  Wrapping is 8-bit and deliberate -- a task only compares it for CHANGE.
-    inc sprFrameCount
-    //  DEADLINE GUARD. The
-    //  commit has a hard deadline: it must finish before the first sprite line is
-    //  reached, or a sprite's X changes part-way DOWN it and the sprite is split
-    //  into two positions. That tear is real and visible -- `sprdemo` mode 7 shows
-    //  it (~8% per provoked ~9,200-cycle burst) -- so a late commit now does
-    //  NOTHING instead: the sprite holds its previous position for that one frame
-    //  and the next frame's on-time commit publishes the accumulated movement. A
-    //  stutter, not a split.
-    //
-    //  WARNING: This is not a "skip if late" that can starve: the test is against a
-    //  FIXED deadline, not against the sprites in use, so only a burst that
-    //  actually straddles line 0 and runs past line 30 is affected. Normally the
-    //  compare fires at line 0 and this code runs a few dozen cycles later -- the
-    //  guard's 7 cycles are the whole cost on a normal frame.
-    //
-    //  Skipping the collision latch below loses nothing: $D01E/$D01F are cleared
-    //  by READING, so they accumulate until the next commit reads them.
-    lda $d012
-    cmp #SPR_COMMIT_DEADLINE
-    bcc rcGo                    // in time -- commit as normal
-    rts                         // too late -- leave it all to the next frame
-rcGo:
-    //  NOTHING TO PUBLISH. $D015 is `sprShEnable & sprPubMask` -- the display
-    //  owner's sprite mask, gated on there being an owner at all. When it is 0
-    //  no sprite can be visible, so every register below it is invisible state
-    //  and this frame's ~560 cycles of copying buy nothing: the 16-byte shadow
-    //  copy, the $D010 assembly, the eight colours, the six register pairs and
-    //  the eight pointer bytes all belong to a picture that cannot be drawn.
-    //  That is the state of every task that never enables a sprite.
-    //
-    //  The collision latch is skipped with them, which loses nothing: $D01E and
-    //  $D01F are cleared by READING and accumulate until the next commit reads
-    //  them, and a machine with every sprite disabled cannot set either one.
-    //  The sprite pointers and $D010 heal on the first enabled frame -- the
-    //  commit rewrites all of them before the first visible line.
-    lda sprShEnable
-    and sprPubMask              // only the DISPLAY OWNER's sprites are published
-    sta $d015                   // WARNING: no `and #SPR_ENABLE_MASK` term: at 8 slots
-                                // it is $FF, because every channel has a slot
-                                // behind it.
-                                // Re-add it if a slot is ever dropped -- the assert
-                                // "enable mask is $FF at eight slots" is the tripwire.
-    bne rcPub
-    rts
-rcPub:
-    ldx #15                     // $D000-$D00F as ONE 16-byte copy: the shadow
-rcPos:                          // mirrors $D000 interleaved (X0,Y0,...,X7,Y7) so
-    lda sprShReg,x              // this is a loop, not 8 unrolled register pairs
-    sta $d000,x
-    dex
-    bpl rcPos
-    //  $D010 (the X high bits) is ASSEMBLED from the per-sprite flags rather
-    //  than mirrored, so kSpritePos can stay a plain store (section 5.2). bitMasks is
-    //  the existing 1<<n table from dynload.inc -- no second copy of it.
-    //
-    //  WARNING: THE FLAGS ARE STATE, NOT A LATCH -- read them, never shift them.
-    //  `lsr sprShXHi,x` is a read-modify-write on MEMORY: it zeroes the flag and
-    //  puts bit 0 in the carry, so the commit would consume what it had just
-    //  published. A sprite at x >= 256 then loses its $D010 bit on the very next
-    //  frame and is drawn at x-256 until the task happens to call kSpritePos
-    //  again. It is invisible while every x stays under 256, where all eight
-    //  flags are 0 and destroying them is a no-op. The flag byte is 0 or 1
-    //  (kSpritePos stores the plain carry), so `beq` is the exact test -- and it
-    //  costs nothing: ldy+beq is the same 5 bytes as lsr+bcc. Do not "optimise"
-    //  this back to a shift.
-    lda #0
-    ldx #7
-rcXhi:
-    ldy sprShXHi,x
-    beq rcXhiNext
-    ora bitMasks,x
-rcXhiNext:
-    dex
-    bpl rcXhi
-    sta $d010
-    ldx #7
-rcCol:
-    lda sprShColour,x
-    sta $d027,x
-    dex
-    bpl rcCol
-    lda sprShYExp;     sta $d017
-    lda sprShPriority; sta $d01b
-    lda sprShMc;       sta $d01c
-    lda sprShXExp;     sta $d01d
-    lda sprShMc0;      sta $d025
-    lda sprShMc1;      sta $d026
-    //  $07F8-$07FF -- the VIC sprite data pointers (slot address / 64). That
-    //  page is INSIDE the per-surface matrix ($0400-$07FF), which surfLoad
-    //  DMAs on every view switch, so the pointers are re-applied here every
-    //  frame rather than hooked into gfx.inc (section 3.3). This also self-heals
-    //  after any surface DMA: whichever surface becomes visible picks up the
-    //  current pointers at once.
-    ldx #7
-rcPtr:
-    lda sprPtrBytes,x
-    sta $07f8,x
-    dex
-    bpl rcPtr
-    //  Collision latch. $D01E/$D01F are read-only and READING CLEARS THEM, so
-    //  this is their only reader (section 5.4): a task cannot steal another task's
-    //  evidence by reading early, and a task that polls every Nth frame still
-    //  sees every collision because the latch survives between polls.
-    lda $d01e
-    ora sprCollSs
-    sta sprCollSs
-    lda $d01f
-    ora sprCollBg
-    sta sprCollBg
-    rts
-.label rasterCommitEnd = *
+//  sprInstall (spr-install.inc) and rasterCommit (raster-commit.inc) are in
+//  kernel.asm's code chains.
 
 // ==========================================
 //  Data -- $CFA4-$CFFF

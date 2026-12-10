@@ -446,7 +446,7 @@ ps
 ```
 id  pri  address  name
 ----------------------------
-2   001  $5700    shell
+2   001  $5300    shell
 ```
 
 A fresh boot lists **one** task, the shell, at slot **2** — the bootstrap shell that
@@ -858,7 +858,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   `TIMEOUT` rather than hanging. See [lib-ipc.md](lib-ipc.md)- **`shell`** — interactive shell (auto-started at boot via `kDynLoad`; **re-entrant**
   each instance allocates its own surface)
 
-**Pool eviction:** the pool is 27.25KB of pool pages (256B each, 109 pages;
+**Pool eviction:** the pool is 28.25KB of pool pages (256B each, 113 pages;
 page size configurable via `src/kernel/pool.inc`). When `run` loads a task
 that doesn't fit, the loader evicts the largest resident task (swaps its
 code out — `ps` marks it `swp`) and restores every evicted task

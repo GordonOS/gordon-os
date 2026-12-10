@@ -1,9 +1,9 @@
 // ==========================================
 //  pool-top.inc -- library pool placement
 // ==========================================
-//  Lives in the free pocket AFTER font-help ($53F2-$54AA, i.e. before
-//  scrollScreenSlot at $54AB) -- deliberately NOT in the pool: the pool keeps
-//  all 109 pages ($5700-$C3FF) available to tasks and libraries alike.
+//  Lives in the band tail (kernel.asm, after spr-install.inc) -- deliberately
+//  NOT in the pool: the pool keeps all its pages available to tasks and
+//  libraries alike.
 //
 //  Why: `allocFromPool` is first-fit from the bottom, so a library that is
 //  RE-loaded (libFree -> libLoad -- what happens when a big load self-evicts the
@@ -20,7 +20,6 @@
 //  byte-for-byte the same decision -- nothing is reserved for libs and no page
 //  becomes unusable for tasks.
 
-.pc = *
 
 // --- dlLibCore -- dlLoadCore for a LIBRARY (highest-fit pool placement) ---
 //  Input / output / contract: identical to dlLoadCore (C = result). Extra

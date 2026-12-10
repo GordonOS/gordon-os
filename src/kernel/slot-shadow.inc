@@ -54,15 +54,6 @@ cssRts:
     rts
 .label slotShadowEnd = *
 
-// --- the scheduler's tick counter, published to tasks ---
-//  One byte AFTER the SID player's published block, incremented once per CIA Timer A
-//  interrupt (src/kernel/irq.inc). It is the clock `kSidPlay` sleeps against -- a
-//  tick per jiffy -- which a display frame count cannot express (50.1 Hz against
-//  59.2). Tasks name it through src/tasks/kernel-data.inc; 8-bit and wrapping, so
-//  subtract two readings for the elapsed ticks.
-.pc = $54AA
-    .byte 0
-
 // --- the tune's flag byte, published to tasks ---
 //  The operand of the last FLG command the running tune executed. The SID player
 //  (src/libs/sidplay.inc) is its only writer and `kSidPlay` zeroes it when it claims

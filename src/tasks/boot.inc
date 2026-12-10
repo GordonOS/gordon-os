@@ -42,8 +42,8 @@ bootSeedWait:
     cpx #8; bcc bootSeedLoop    // slots 0-7
     cli
 
-    // --- resolve the bitmap font (REU-only) -- helper in the $5284
-    //     kernel pocket (the boot box is exactly full). ---
+    // --- resolve the bitmap font (REU-only) -- helper in the kernel's
+    //     chain tail, font-help.inc (the boot box is exactly full). ---
     jsr bootFontResolve         // C=0: fontRec* = gordon.fnt FS offset
     bcs bootFailed              // font missing/too short -> halt
 

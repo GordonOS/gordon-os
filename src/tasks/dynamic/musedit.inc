@@ -325,7 +325,7 @@
 .const MU_MUS_DELAY = 1       // one player tick per jiffy
 .const MU_MUS_REPEATS = 1     // one pass through the tune: the end stops it
 .const MU_MUS_REAP  = 60      // slices to wait for the music child to leave
-.const MU_POS_BLOCK = $54A2   // the SID player's published per-voice position (sid.asm SID_POS_BLOCK)
+.const MU_POS_BLOCK = SID_POS_BLOCK   // the SID player's published per-voice position (kernel-shared.inc)
 .const MU_FOLLOW_CENTER = 8   // lines below the window top the playhead is pinned to
 .const MU_FOLLOW_WALK   = MU_GRID_ROWS-1   // the most lines one pass may walk: the walk
                               //   stops as soon as the playhead's line is on target, so

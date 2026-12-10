@@ -394,11 +394,11 @@ sidFoldHi:   .byte 0             //   (the caller's start row, in the tune's clo
 // tune paged out of the REU), so only the offset means anything in both modes. A
 // reader that walks the image itself holds addresses, and must subtract the image
 // base before comparing -- see musedit's muHistAdd.
-.const SID_POS_BLOCK = $54A2
-// The block is CONTIGUOUS and belongs to the player alone: $54A2-$54A7 hold each
-// voice's next-command offset (lo at +0, hi at +3) and $54A8-$54A9 hold the jiffies
+// SID_POS_BLOCK itself is in src/kernel/kernel-shared.inc (via kernel-data.inc).
+// The block is CONTIGUOUS and belongs to the player alone: +0..+5 hold each
+// voice's next-command offset (lo at +0, hi at +3) and +6..+7 hold the jiffies
 // it has played in this pass. Address it by these offsets, never by arithmetic on the
-// base -- the kernel's tickCount sits immediately after at $54AA, so a reader that
+// base -- the kernel's tickCount sits immediately after at +8, so a reader that
 // counts one field too far reads a free-running counter and a row rate ten times out.
 .const SID_POS_TICK = SID_POS_BLOCK + 6
 

@@ -217,6 +217,10 @@ kReuDmaRange:   jmp reuDmaRange   // 24-bit-offset read DMA (task-side readers)
 .import source "screen-io.inc"
 .import source "keyboard.inc"
 .import source "scroll-region.inc"   // frag 1 (follows keyboard)
+.import source "scroll-slot.inc"     // band tail: scrollScreenSlot
+.import source "spr-install.inc"     // band tail: sprInstall + the swap halves
+.import source "pool-top.inc"        // band tail: pool-top helpers (dlLibCore, ...)
+.label bandTailEnd = *
 .import source "gfx.inc"             // follows scroll-region
 .import source "text-blit.inc"
 .import source "screen-mgmt.inc"
@@ -301,6 +305,13 @@ dacOther:
     lda #14; sta kArg           // error 14: built for another interface version
     sec
     rts
+
+// --- chain tail: the sprite commit, the font, load-cursor and slot-shadow helpers ---
+//  slot-shadow.inc must stay last: its later fragments set their own .pc.
+.import source "raster-commit.inc"
+.import source "font-help.inc"
+.import source "cursor-helpers.inc"
+.import source "slot-shadow.inc"
 
 // ==========================================
 //  dlEvMaybeSelf -- set dlEvictedSelf if the task just swapped is the caller

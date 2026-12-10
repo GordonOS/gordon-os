@@ -2798,7 +2798,7 @@ reference consumer:
 > comes back when space frees. A task that must never be swapped away sets
 > `KF_NOT_EVICTABLE`.
 
-The pool is 27.25KB of pool pages (256B each, 109 pages; page size
+The pool is 28.25KB of pool pages (256B each, 113 pages; page size
 configurable via `src/kernel/pool.inc`). BASIC's code alone can fill most
 of the pool (its program RAM lives in the REU working file), so when an
 incoming task doesn't fit, the loader **evicts** resident dynamic tasks
@@ -2886,7 +2886,7 @@ it is worth at this stage:
 |---|---|
 | Defragment the pool at runtime | Would have to relocate *live* tasks: code (re-applying the hi-byte fixups), ZP, stack, instance data, surfaces and `kMalloc` blocks, with every task frozen. The fixup machinery exists only at load time. It would therefore have to park and cold-restart tasks, non-evictable tasks (the editor) could not be moved at all, and a restart loses the task's data — it would cost more than the fragmentation it repairs. |
 | Non-contiguous allocation (a page list per task) | Every task address computation becomes indirect, plus a per-task page list and a much bigger allocator — effectively a rewrite of `allocFromPool`, `kMalloc` and the loader. |
-| Enlarge the pool | It is boxed: 131B (`$567D-$56FF`, less than one page) below `POOL_BASE`, `scratchBuf` above `POOL_END`, the live framebuffer at `$2000-$3FFF` beneath that. |
+| Enlarge the pool | It is boxed: 36B (`$52DC-$52FF`, less than one page) below `POOL_BASE`, `scratchBuf` above `POOL_END`, the live framebuffer at `$2000-$3FFF` beneath that. |
 | Smaller pages (128B) | Reduces waste *inside* a run, but a 16KB task still needs 64 *adjacent* pages; it doubles the bitmap and adds a shift to every page computation. |
 
 **Practical guidance** — long-lived big tasks permanently cost their pages
@@ -2930,9 +2930,9 @@ tasks.
 
 ### Pools
 
-- **The pool** `$5700–$C3FF` (27.25KB) — all relocatable task code, `.lib`
+- **The pool** `$5300–$C3FF` (28.25KB) — all relocatable task code, `.lib`
   libraries and `kMalloc` blocks load here. Page size is configurable via
-  `src/kernel/pool.inc` (currently 256B = 109 pages).
+  `src/kernel/pool.inc` (currently 256B = 113 pages).
 
 **`kMalloc`/`kFree`** are page-granular kernel heap calls (see kernel.md):
 `jsr kMalloc` with `A = pages` returns a page-aligned block in `kPtr`
@@ -2941,7 +2941,7 @@ tasks.
 Blocks are owned by the allocating task, freed on `exit`/`kill`, and
 preserved across pool eviction via the per-slot REU shadow. The `pool`
 shell command prints the live pool map: a header with the pool range
-and total pages (`$5700-$c3ff, 109 pages`), then one row per allocation
+and total pages (`$5300-$c3ff, 113 pages`), then one row per allocation
 (task code, program-RAM, malloc blocks, libraries — owner, start page,
 length), and the used/free totals at the **bottom**, accumulated from
 the listed rows so the totals always match the listing.

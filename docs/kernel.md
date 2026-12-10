@@ -1955,7 +1955,7 @@ Write `len` bytes at `pos`; writes past the file end are rejected.
 
 ## Dynamic Task Loader
 
-> Pool allocator for dynamic task loading. **Single pool** `$5700-$C3FF` (27.25KB, page-granular — page size configurable via `pool.inc`, currently 256B = 109 pages, hard against the `$C400` loader/scroll scratch page; no C64 RAM is reserved for the font). Every FS binary is relocatable; a binary that wants program RAM sets `KF_MALLOC_RAM` and gets a runtime-sized `kMalloc` block — there is no fixed `data_size_region` field. ⚠️ KickAssembler binds `>` looser than `+` — use the `POOL_END` constant, never `#>POOL_BASE + PAGES*SIZE`.
+> Pool allocator for dynamic task loading. **Single pool** `$5300-$C3FF` (28.25KB, page-granular — page size configurable via `pool.inc`, currently 256B = 113 pages, hard against the `$C400` loader/scroll scratch page; no C64 RAM is reserved for the font). Every FS binary is relocatable; a binary that wants program RAM sets `KF_MALLOC_RAM` and gets a runtime-sized `kMalloc` block — there is no fixed `data_size_region` field. ⚠️ KickAssembler binds `>` looser than `+` — use the `POOL_END` constant, never `#>POOL_BASE + PAGES*SIZE`.
 >
 > **Fragmentation is an accepted limitation.** The pool is contiguous-only: a load
 > needs N **adjacent** free pages, and nothing relocates a live block, so mixed-size
@@ -1996,7 +1996,7 @@ decision: nothing is reserved for either kind and no page becomes unusable.
 
 Entered by `libLoad` through `dlLibCore` (a wrapper that sets the flag, calls
 `dlLoadCore` and always clears it again) and chosen per code block by
-`dlAllocCode` (`pool-top.inc`, `$53F2` pocket): it consumes the flag on success
+`dlAllocCode` (`pool-top.inc`, kernel.asm's band tail): it consumes the flag on success
 so a task's program-RAM block still grows up, and leaves it set on failure so
 `dlLoadCore`'s evict-and-retry keeps the same placement. Task loads never set
 the flag, and the flag always returns to 0.
@@ -2202,7 +2202,7 @@ little-endian), the `KF_*` flag bits and the `LIB_*` libMask bits.
 
 The bitmap text font lives **only** in the REU filesystem as `gordon.fnt`
 (2 KB: 256 glyphs × 8 bytes, screencode order) and occupies no C64 RAM —
-`$5700-$C3FF` is all pool (109 pages).
+`$5300-$C3FF` is all pool (113 pages).
 
 **Kernel state** (main.asm, in the 48-byte font-record block — `fontRecLo` through `taskShadowHi` — whose size is
 pinned so downstream addresses stay fixed):
@@ -2216,7 +2216,7 @@ pinned so downstream addresses stay fixed):
 
 **Flow:**
 
-1. **Boot** — `bootFontResolve` (font-help.inc, `$5340` pocket):
+1. **Boot** — `bootFontResolve` (font-help.inc, kernel.asm's chain tail):
    `kReuFindFile("gordon.fnt")` → verifies the size is ≥ 2048 bytes →
    stores the 3-byte offset into `FONT_REC_*`. C=1 (missing/short) halts
    the boot. No `SEI` needed: the boot task is the only task alive, so
@@ -2827,7 +2827,7 @@ The same 71 bytes exist **per task slot** in the REU, at
 blocks of 128B, `$C400-$CFFF`), in the live order, so a hand-over is one DMA in
 each direction plus one per frame:
 
-- `sprInstall` (`$52DC`) compares `kbFocus` with `sprLiveOwner` (the installed
+- `sprInstall` (`$EC17`) compares `kbFocus` with `sprLiveOwner` (the installed
   slot, `$FF` = none) and, when they differ, saves the live state into the old
   owner's block, loads the new owner's, re-DMAs every frame its sheet records
   name (`sprRestoreFrames` → `sprFrameDma`, `$1CC0`), sets `sprPubMask` and drops
@@ -2936,7 +2936,7 @@ sub-pixel speed still needs a fractional accumulator, or a slow sprite will move
 in visible 1 px jumps. The two together — fractional position,
 sampled once per frame — are what "smooth" means here.
 
-### Frame commit — `rasterCommit` (internal, `$567D`)
+### Frame commit — `rasterCommit` (internal, `$FAD7`)
 
 There is no public call for this: `irqHandler` runs it once per frame, in the
 vertical blank, when the VIC raster flag is set.

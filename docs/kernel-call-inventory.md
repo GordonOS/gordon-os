@@ -400,7 +400,7 @@ DMA-copy a block from C64 memory to the REU (both addresses increment).
 | `src/kernel/text-blit.inc` | 2 |
 | `src/tasks/cmd/ws.inc` | 2 |
 | `src/kernel/gfx.inc` | 1 |
-| `src/kernel/sprite.inc` | 1 |
+| `src/kernel/spr-install.inc` | 1 |
 | `src/kernel/syscall.inc` | 1 |
 | `src/libs/ipc.asm` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
@@ -467,7 +467,7 @@ DMA-copy a block from the REU to C64 memory (both addresses increment).
 | `src/kernel/char-shadow.inc` | 1 |
 | `src/kernel/gfx.inc` | 1 |
 | `src/kernel/reu-fs.inc` | 1 |
-| `src/kernel/sprite.inc` | 1 |
+| `src/kernel/spr-install.inc` | 1 |
 | `src/libs/ipc.asm` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |

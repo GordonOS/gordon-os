@@ -377,7 +377,6 @@ taskShadowHi:      .fill MAX_TASKS, 0
 
     .import source "kernel/char-shadow.inc"   // .pc = $CE00 (free $CDA6-$DFFF)
     .import source "kernel/libstubs.inc"      // .pc = $1A1B -- the lazy call cold path
-    .import source "kernel/scroll-slot.inc"   // .pc = $54AB -- scrollScreenSlot (loader band)
 
 // ==========================================
 //  Sprite support -- sprite.inc sets its own
@@ -386,7 +385,8 @@ taskShadowHi:      .fill MAX_TASKS, 0
 //    $CD9F-$CDFF  sprBlkAddr + sprRestoreFrames, the 5 public stubs and
 //                 sprPtrBytes
 //    $1CC0-$1D3F  sprFrameDma          (128B pocket, below the data heap $1D40)
-//    $567D-$56FF  rasterCommit         (131B pocket, below the pool $5700)
+//    rasterCommit and sprInstall are in kernel.asm's code chains
+//                 (raster-commit.inc, spr-install.inc)
 //    $CFA4-$CFFF  tables + state       (92B pocket, above char-shadow $CE00)
 //  The call entries are NOT in the $FF7E-$FFF9 run's bottom: that run is the gfx
 //  scratch's growth headroom. sid.lib's two entries and ipc.lib's two, with both
@@ -403,14 +403,11 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "libstubs must not grow past screen.lib's name at $1C58", (libStubsEnd <= $1C58) ? 1 : 0, 1
 .assert "sprite: frame code fits below the data heap ($1D40)", (sprFrameEnd <= $1D40) ? 1 : 0, 1
 .assert "sprite: tables fit below I/O ($D000)", (sprDataEnd <= $D000) ? 1 : 0, 1
-.assert "sprite: raster commit clears scrollScreenSlot", (scrollSlotEnd <= $567D) ? 1 : 0, 1
 //  kScrollRegionDown's stub sits in the $FFF6 pocket; the NMI/IRQ vectors begin
 //  at $FFFA, so the stub block must end by then.
 .assert "kernel: kScrollRegionDown stub moved", kScrollRegionDown, $FFF6
 .assert "kernel: kScrollRegionDown stub fits below the vectors ($FFFA)", (kScrollRegionDownEnd <= $FFFA) ? 1 : 0, 1
-.assert "sprite: raster commit fits below the pool ($5700)", (rasterCommitEnd <= $5700) ? 1 : 0, 1
 .assert "sprite: API fits below the pinned dyn tables ($CA99)", (sprApiEnd <= $CA99) ? 1 : 0, 1
-.assert "sprite: install fits the loader band before font-help", (sprInstallEnd <= $5340) ? 1 : 0, 1
 .assert "sprite: warm reset fits the freed $529E pocket", (warmSpriteResetEnd <= $52CD) ? 1 : 0, 1
 .assert "sprite: pointer bytes fit below char-shadow ($CE00)", (sprPtrBytesEnd <= $CE00) ? 1 : 0, 1
 //  The commit's two copy loops use abs,x, and a page crossing costs an extra
@@ -478,13 +475,13 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: sprLiveOwner moved", sprLiveOwner, $CFFB
 .assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $F007
 .assert "kernel-data.inc alias: pcShadowChar moved (string.lib's line editor)", pcShadowChar, $CE93
-.assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC7C
+.assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC7D
 .assert "kernel-data.inc alias: cursorCol moved (string.lib's line editor)", cursorCol, $E11A
 .assert "kernel-data.inc alias: cursorRow moved (string.lib's line editor)", cursorRow, $E11B
 .assert "kernel-data.inc alias: blinkTick moved (string.lib's line editor)", blinkTick, $E22A
 .assert "kernel-data.inc alias: cursorVisible moved (string.lib's line editor)", cursorVisible, $E22B
 .assert "kernel-data.inc alias: cursorOn moved (string.lib's line editor)", cursorOn, $E22C
-.assert "kernel-data.inc alias: taskTextColor moved (string.lib's line editor)", taskTextColor, $CBB6
+.assert "kernel-data.inc alias: taskTextColor moved (string.lib's line editor)", taskTextColor, $CBB7
 .assert "kernel-data.inc alias: gfxCellRowLutLo moved (string.lib's line editor)", gfxCellRowLutLo, $19A9
 .assert "kernel-data.inc alias: gfxCellRowLutHi moved (string.lib's line editor)", gfxCellRowLutHi, $19C2
 .assert "kernel-data.inc alias: readStrBuf moved (string.lib's line editor)", readStrBuf, $4008
@@ -494,7 +491,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: readStrStartRow moved (string.lib's line editor)", readStrStartRow, $400D
 .assert "kernel-data.inc alias: readStrLost moved (string.lib's line editor)", readStrLost, $400E
 .assert "kernel-data.inc alias: screenOwner moved (screen.lib)", screenOwner, $40E1
-.assert "kernel-data.inc alias: taskCursorColor moved (screen.lib)", taskCursorColor, $CBCE
+.assert "kernel-data.inc alias: taskCursorColor moved (screen.lib)", taskCursorColor, $CBCF
 .assert "kernel-data.inc alias: taskScrollTop moved (screen.lib)", taskScrollTop, $CD6D
 .assert "kernel-data.inc alias: taskScrollBottom moved (screen.lib)", taskScrollBottom, $CD85
 .assert "kernel-data.inc alias: taskGfxBg0 moved (screen.lib)", taskGfxBg0, $427D
@@ -570,7 +567,20 @@ breakReq:
 fnaWaiter:
     .byte $ff
 
-// --- $4014-$401F: FREE (12B) ---
+// --- $4014-$401C: the SID player's published block and the tick counter ---
+//  SID_POS_BLOCK (kernel-shared.inc): each voice's next-command offset at +0..+5 and
+//  the song jiffies at +6..+7, one contiguous block sid.lib writes and a reader
+//  (musedit) may trust. tickCount follows: incremented once per CIA Timer A interrupt
+//  (src/kernel/irq.inc), the clock `kSidPlay` sleeps against -- a tick per jiffy --
+//  which a display frame count cannot express (50.1 Hz against 59.2). 8-bit and
+//  wrapping, so subtract two readings for the elapsed ticks.
+sidPosBlock:
+    .fill 8, 0
+tickCountByte:
+    .byte 0
+.assert "SID_POS_BLOCK is the reserved block", sidPosBlock, SID_POS_BLOCK
+.assert "tickCount is the byte after the SID block", tickCountByte, tickCount
+// --- $401D-$401F: FREE (3B) ---
 .pc = $4020 "savedSP"
 
 // --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---
@@ -728,58 +738,11 @@ reuDirBuf:
 .import source "kernel/reu-fs.inc"  // REU filesystem code after reuDirBuf
 
 // ==========================================
-//  REU-only font helpers -- loader-headroom pocket $5340-$54AA (free
-//  between dynload $4310-$533F and scrollScreenSlot $54AB).
+//  Nothing is pinned between the loader band ($4310-$52DB) and the pool at
+//  $5300: the font helpers, pool-top, cursor helpers, slot-shadow,
+//  scrollScreenSlot, sprInstall and rasterCommit live in kernel.asm's band tail
+//  and chain tail. See docs/memory-map.md.
 // ==========================================
-.pc = $5340
-.import source "kernel/font-help.inc"
-
-// ==========================================
-//  Library pool placement -- placed sequentially right after
-//  font-help, i.e. in the rest of the same loader-headroom pocket. Kernel
-//  code only: the 109-page pool is untouched, so nothing is taken from
-//  tasks. See pool-top.inc.
-// ==========================================
-.import source "kernel/pool-top.inc"
-
-// ==========================================
-//  Load-cursor helpers -- loader band, $5457. Placed sequentially right after
-//  pool-top.inc so the three loader-band helpers ($5340 font-help, $53F2
-//  pool-top, $5457 cursor-helpers) stay together and share one .pc chain.
-//
-//  WARNING: They live DOWN here, not in the high region: $FF70-$FFBE is the growth
-//  headroom for the gfx/misc band (lib.inc + gfx.lib scratch), which ends
-//  flush against it at $FF6F. Keeping the helpers in the loader band leaves
-//  that pocket free to merge with $FFCD-$FFF9 into the 124B $FF7E-$FFF9 run --
-//  of which $FF7E-$FFE5 (104B) is the library-entry block (sid.lib, then
-//  ipc.lib), leaving $FFE6-$FFF9 (20B).
-//
-//  Cost: the loader band's high half belongs to these helpers, leaving
-//  $5482-$54AA (41B) for slot-shadow below.
-// ==========================================
-.pc = $5457
-.import source "kernel/cursor-helpers.inc"
-.assert "cursor helpers fit below scrollScreenSlot", (cursorHelpEnd <= $54AB) ? 1 : 0, 1
-.assert "font helpers fit below scrollScreenSlot", (fontHelpEnd <= $54AB) ? 1 : 0, 1
-.assert "pool-top helpers fit below scrollScreenSlot", (poolTopEnd <= $54AB) ? 1 : 0, 1
-
-// ==========================================
-//  Slot-shadow clearing -- the loader band's last free run, $5482-$54AA (41B).
-//  Placed sequentially after cursor-helpers, so the four loader-band helpers
-//  ($5340 font-help, $53F2 pool-top, $5457 cursor-helpers, $5482 slot-shadow)
-//  share one .pc chain and none of them takes anything from the pool or from
-//  the core's growth headroom. See slot-shadow.inc.
-// ==========================================
-.pc = $5482
-.import source "kernel/slot-shadow.inc"
-.assert "slot-shadow helpers fit below scrollScreenSlot", (slotShadowEnd <= $54AB) ? 1 : 0, 1
-
-//  The SID player publishes in the 8 bytes at $54A2 (sid.asm's SID_POS_BLOCK):
-//  each voice's next-command offset at +0..+5 and its song jiffies at +6..+7, one
-//  contiguous block a reader may trust. The kernel's tickCount follows at $54AA.
-//  The slot-shadow code must not reach into either; verify-map.ps1 tracks the run.
-.assert "sid player-position block ($54A2) is free of slot-shadow code", (slotShadowEnd <= $54A2) ? 1 : 0, 1
-.assert "tickCount sits after the player's published block", (tickCount == $54AA) ? 1 : 0, 1
 
 //  The kernel core ($0810+) is bounded by reuDirBuf, pinned at $13D4. Nothing
 //  guarded this before: syscall.inc is the last core file, so if it grew past
@@ -940,13 +903,13 @@ reuDirBuf:
 .assert "kernel-data.inc alias: resPageCount moved", resPageCount, $CAFE
 .assert "kernel-data.inc alias: resRefCount moved", resRefCount, $CB02
 .assert "kernel-data.inc alias: poolBitmap moved", poolBitmap, $CB07
-.assert "kernel-data.inc alias: mallocOwner moved", mallocOwner, $CB15
-.assert "kernel-data.inc alias: mallocStartPage moved", mallocStartPage, $CB1D
-.assert "kernel-data.inc alias: mallocPages moved", mallocPages, $CB25
-.assert "kernel-data.inc alias: mallocSwapped moved", mallocSwapped, $CB2D
-.assert "kernel-data.inc alias: mallocCount moved", mallocCount, $CB35
-.assert "kernel-data.inc alias: dynTaskRamStartPage moved", dynTaskRamStartPage, $CB36
-.assert "kernel-data.inc alias: dynTaskRamPages moved", dynTaskRamPages, $CB3E
+.assert "kernel-data.inc alias: mallocOwner moved", mallocOwner, $CB16
+.assert "kernel-data.inc alias: mallocStartPage moved", mallocStartPage, $CB1E
+.assert "kernel-data.inc alias: mallocPages moved", mallocPages, $CB26
+.assert "kernel-data.inc alias: mallocSwapped moved", mallocSwapped, $CB2E
+.assert "kernel-data.inc alias: mallocCount moved", mallocCount, $CB36
+.assert "kernel-data.inc alias: dynTaskRamStartPage moved", dynTaskRamStartPage, $CB37
+.assert "kernel-data.inc alias: dynTaskRamPages moved", dynTaskRamPages, $CB3F
 .assert "kernel-data.inc alias: libStartPage moved", libStartPage, $189F
 .assert "kernel-data.inc alias: libNameLo moved", libNameLo, $CD0C
 .assert "kernel-data.inc alias: libEager moved", libEager, $CD3C
@@ -964,19 +927,17 @@ reuDirBuf:
 .assert "lib descriptors fit below char-shadow", (libEager + MAX_LIBS <= $CE00) ? 1 : 0, 1
 .assert "dynTaskLibMask fits below char-shadow", (dynTaskLibMaskHi + MAX_DYN_TASKS <= $CE00) ? 1 : 0, 1
 .assert "lib loader fits below hardware vectors", (libNameString < $FFFA) ? 1 : 0, 1
-//  The loader band really ends at $533F: font-help.inc is pinned at $5340 and
-//  lives inside the loader's headroom pocket by design. Asserting against
-//  scrollScreenSlot ($54AB) allowed 165..527 bytes of growth to overwrite
-//  font-help without failing the build.
-.assert "dynload fits before font-help ($5340)", (dlLibsEnd <= $5340) ? 1 : 0, 1
+//  The loader band ends at warmSpriteReset ($529E); the three pinned blocks
+//  after it (warmSpriteReset, kbScreenGate, dlProbeFit) end below POOL_BASE.
+.assert "dynload fits before warmSpriteReset ($529E)", (dlLibsEnd <= $529E) ? 1 : 0, 1
 .assert "libstubs fit below data heap", (libStubsEnd <= $1D40) ? 1 : 0, 1
-.assert "shell.asm alias: POOL_BASE moved", POOL_BASE, $5700
-.assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 109
+.assert "shell.asm alias: POOL_BASE moved", POOL_BASE, $5300
+.assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 113
 .assert "shell.asm alias: POOL_END moved", POOL_END, $C400
 .assert "pool: POOL_PAGE_SIZE = $100 << SHIFT", POOL_PAGE_SIZE, ($0100 << POOL_PAGE_SHIFT)
-.assert "pool: POOL_PAGES derived from SIZE", POOL_PAGES, 109
+.assert "pool: POOL_PAGES derived from SIZE", POOL_PAGES, 113
 .assert "pool: POOL_END derived", POOL_END, $C400
-.assert "pool: bitmap bytes", POOL_BITMAP_BYTES, 14
+.assert "pool: bitmap bytes", POOL_BITMAP_BYTES, 15
 .assert "pool: MAX_MALLOC_PAGES derived", MAX_MALLOC_PAGES, 64
 .assert "jumptable.inc alias: kSetScrollRegion moved", kSetScrollRegion, $E0E7
 .assert "jumptable.inc alias: kGetScrollRegion moved", kGetScrollRegion, $E0EA
@@ -995,7 +956,10 @@ reuDirBuf:
 .assert "printGlyphAt's tail fits the $CA6B pocket (pinned dyn tables at $CA8C)", (printGlyphAtTailEnd <= $CA8C) ? 1 : 0, 1
 .assert "gfxSurfPrep fits the $CD5C pocket (17B, before the scroll-region data)", (gfxSurfPrepEnd <= $CD6D) ? 1 : 0, 1
 .assert "gfxSurfPrep's tail fits the $FFE9 pocket (17B, above kLibHold)", (gfxSurfPrepTailEnd <= $FFFA) ? 1 : 0, 1
-.assert "scrollScreenSlot fits in reclaimed pool bottom", (scrollSlotEnd <= POOL_BASE) ? 1 : 0, 1
+.assert "kernel-data.inc alias: sprInstall moved", sprInstall, $EC17
+.assert "band tail fits below gfx.inc ($ECDC)", (bandTailEnd <= $ECDC) ? 1 : 0, 1
+.assert "chain tail fits below the gfx.lib scratch ($FC3F)", (slotShadowEnd <= $FC3F) ? 1 : 0, 1
+.assert "loader-band blocks stay below the pool", (dlProbeFitEnd <= POOL_BASE) ? 1 : 0, 1
 
 //  kLibHold's routine lives in the $1D16-$1D3F pocket. Imported HERE, right
 //  before the `.pc = $FF7E` below, and nowhere else: a `.pc` takes over the

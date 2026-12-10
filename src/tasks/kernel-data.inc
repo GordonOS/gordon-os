@@ -117,7 +117,7 @@
 //  the top of every setter -- that is what stops a write from landing in the
 //  previous owner's live state. Idempotent and cheap when the display has not
 //  changed. Clobbers A, X, Y, kPtr (callers that need kPtr keep a copy).
-.const sprInstall         = $52DC
+.const sprInstall         = $EC17
 //  Per-frame counter, incremented by the kernel's raster commit at raster line
 //  0. A task updates ONCE PER FRAME by waiting for this byte to change instead
 //  of once per scheduler tick: the tick is 59.2 Hz and the display 50.1 Hz, so
@@ -171,13 +171,13 @@
 .const resStartPage      = $CAFA
 .const resPageCount      = $CAFE
 .const poolBitmap        = $CB07
-.const mallocOwner       = $CB15
-.const mallocStartPage   = $CB1D
-.const mallocPages       = $CB25
-.const mallocSwapped     = $CB2D
-.const mallocCount       = $CB35
-.const dynTaskRamStartPage = $CB36
-.const dynTaskRamPages   = $CB3E
+.const mallocOwner       = $CB16
+.const mallocStartPage   = $CB1E
+.const mallocPages       = $CB26
+.const mallocSwapped     = $CB2E
+.const mallocCount       = $CB36
+.const dynTaskRamStartPage = $CB37
+.const dynTaskRamPages   = $CB3F
 .const FONT_REC_LO     = $19DB   // REU-only font: FS data-area offset (24-bit)
 .const FONT_REC_MID    = $19DC
 .const FONT_REC_HI     = $19DD
@@ -200,13 +200,13 @@
 //  if the kernel side moves, the build fails until this list is updated.
 .const blitChar          = $F007   // A = screen code, X = col, Y = row: one glyph, no cursor
 .const pcShadowChar      = $CE93   // mirror kArg+6 into the char shadow at the cursor (SEI held)
-.const scanOrYield       = $CC7C   // the next key, or $FF after parking the task once
+.const scanOrYield       = $CC7D   // the next key, or $FF after parking the task once
 .const cursorCol         = $E11A
 .const cursorRow         = $E11B
 .const blinkTick         = $E22A
 .const cursorVisible     = $E22B
 .const cursorOn          = $E22C
-.const taskTextColor     = $CBB6   // per-task text colour (fg nibble)
+.const taskTextColor     = $CBB7   // per-task text colour (fg nibble)
 .const gfxCellRowLutLo   = $19A9   // row * 40, lo -- the video-matrix row base
 .const gfxCellRowLutHi   = $19C2
 .const readStrBuf        = $4008   // kReadString's per-task state: the switch block
@@ -219,7 +219,7 @@
 // --- screen.lib's view of the kernel (kShareScreen and the other screen calls) ---
 //  Asserted in main.asm like the line editor's list above.
 .const screenOwner       = $40E1   // per-task: $FF = owns its surface, else the owner's slot
-.const taskCursorColor   = $CBCE
+.const taskCursorColor   = $CBCF
 .const taskScrollTop     = $CD6D
 .const taskScrollBottom  = $CD85
 .const taskGfxBg0        = $427D   // (= taskGfxBorder + 24)

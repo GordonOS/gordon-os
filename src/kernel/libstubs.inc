@@ -15,7 +15,7 @@
 //
 //  Lives at $1A1B -- the pocket right after the static data block
 //  (taskShadowHi) and before the data heap ($1D40). It cannot move back into
-//  the loader band (dynload $4310-$5284, scrollScreenSlot $54AB): the four
+//  the loader band (dynload $4310-$529A, then the pool at $5300): the four
 //  filesys in-place I/O entries alone outgrow what is left there.
 
 .pc = $1A1B

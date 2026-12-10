@@ -5,9 +5,8 @@
 //  build (via tools/assemble-tasks.asm), so POOL_PAGE_SIZE is defined
 //  in exactly one place. Everything below derives from it.
 //
-//  Pool: $5700-$C3FF (109 pages, ~27.25 KB), boxed by the loader/scroll
-//  scratch page at $C400 above and the scrollScreenSlot band ($5400-$56FF)
-//  below. No RAM-resident font: glyphs are DMA'd from the REU FS on demand
+//  Pool: $5300-$C3FF (113 pages, ~28.25 KB), boxed by the loader/scroll
+//  scratch page at $C400 above and the loader's band ($4310-$52FF) below. No RAM-resident font: glyphs are DMA'd from the REU FS on demand
 //  (fontRecLo/Mid/Hi in kernel RAM), which is what lets the pool run all the
 //  way to $C3FF.
 
@@ -18,8 +17,8 @@
     .return ilog2(v >> 1) + 1
 }
 
-.const POOL_BASE      = $5700
-.const POOL_SIZE      = $6D00          // pool range $5700-$C3FF (109 x 256B pages)
+.const POOL_BASE      = $5300
+.const POOL_SIZE      = $7100          // pool range $5300-$C3FF (113 x 256B pages)
 .const POOL_PAGE_SIZE = $0100          // allocation granularity (the knob)
 .const POOL_PAGE_SHIFT = ilog2(POOL_PAGE_SIZE >> 8)
 .const POOL_PAGE_MASK = POOL_PAGE_SIZE - 1

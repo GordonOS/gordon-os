@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **1587 bytes across 35 pockets** |
+| Free space in the kernel's address space | **562 bytes across 32 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **9 bytes**. The two larger runs (31 B at `$02A1`, 18 B at `$020D`) are below `$0801` and can never be used at all (VICE autostart takes the PRG's first block as the file start), and the 15-byte run after `kernelCoreEnd` is the core's own growth headroom, reserved for core changes |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
@@ -55,17 +55,18 @@ protect this surface, so what is there does not drift.
 
 ---
 
-## 2. The task pool is 27.25 KB
+## 2. The task pool is 28.25 KB
 
-The pool is **109 pages of 256 bytes, `$5700-$C3FF`** (configurable in
+The pool is **113 pages of 256 bytes, `$5300-$C3FF`** (configurable in
 `src/kernel/pool.inc`). Everything a task needs from C64 RAM comes out of it —
 task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 
 - `$2000-$3FFF` beneath it is the **live framebuffer**;
 - `$C400` above it is `scratchBuf`;
-- below it, the below-pool band leaves 19 bytes — nowhere near a page.
+- below it, the loader's band leaves 36 bytes — nowhere near a page.
 
-So it cannot simply be made bigger. What that means in practice:
+So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
+the kernel, which has 562 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -74,9 +75,9 @@ So it cannot simply be made bigger. What that means in practice:
   preserved across eviction by a 32 KB REU block per slot in banks 252-255 — four
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
-- **The big tasks dominate.** `basic` needs roughly 65 pages of the 109 and only
+- **The big tasks dominate.** `basic` needs roughly 65 pages of the 113 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
-  `musedit` needs **104 of the 109** — 70 pages of code plus the libraries it
+  `musedit` needs **103 of the 113** — 70 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
 - **`? already running` is per-task, and a second copy costs the full
@@ -229,7 +230,7 @@ Related limits that follow from the same squeeze:
   could not tell a missing library from data. The shell is the exception — it is
   re-entered at its own entry with a fresh stack, so the command is abandoned and
   the prompt returns.
-- **Libraries share the 27.25 KB pool** and are freed only when their refcount
+- **Libraries share the 28.25 KB pool** and are freed only when their refcount
   reaches 0. Eviction can release them, which is what lets `run basic` fit — but
   the reload can then fail on a fragmented or starved pool (`fswrite.lib` needs 8
   contiguous pages).
@@ -461,8 +462,8 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (1587B / 35 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
-| Pool is 27.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
+| Kernel address space tight (562B / 32 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
 | 8 sprite slots, 2 art bands, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |

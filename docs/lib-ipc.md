@@ -239,7 +239,7 @@ which is the same single-owner argument that makes `ipcHead`/`ipcTail` lock-free
   filesystem nothing.
 - **2 extra pool pages** (3 → 5): the frame indices, the length array, and the
   code. That is why the byte rings stay in the pool and the *bulk* path is in
-  REU — a KB-scale byte ring could not be afforded at all (the pool is 109
+  REU — a KB-scale byte ring could not be afforded at all (the pool is 113
   pages).
 
 ### Using it

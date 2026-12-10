@@ -1,14 +1,7 @@
 // ==========================================
 //  cursor-helpers.inc -- load-cursor helpers
 // ==========================================
-//  Pinned by main.asm at $5457, sequentially after font-help.inc ($5340)
-//  and pool-top.inc ($53F2), so all three loader-band helpers share one
-//  .pc chain. 43B, ending at $5481 -- the loader band's leftover is then
-//  $5482-$54AA (41B), guarded by the cursorHelpEnd assert against
-//  scrollScreenSlot's pin at $54AB.
-//
-//  Macro-only files emit nothing; these are real code, hence the explicit
-//  .pc in main.asm.
+//  In the chain tail (kernel.asm), after font-help.inc. 43B.
 //
 //  WHY THESE EXIST -- `reuFsPtr` is a SHARED register: filesys.lib (~30
 //  references) and gfx.lib use it as their working offset too, and anything

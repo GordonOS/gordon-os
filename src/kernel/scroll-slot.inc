@@ -1,10 +1,8 @@
 // ==========================================
-//  scrollScreenSlot -- background slot scroll, below the pool
+//  scrollScreenSlot -- background slot scroll
 // ==========================================
-//  This routine lives at $54AB, right after libstubs.inc, in the pages below
-//  POOL_BASE (`.assert scrollSlotEnd <= POOL_BASE` guards the boundary).
+//  This routine sits in the band tail, right after scroll-region.inc (kernel.asm).
 //  Called via the scrollScreen dispatcher under SEI with cursorOn = 0.
-.pc = $54AB
 
 // --- scrollScreenSlot -- scroll the BACKGROUND surface's slot region ---
 //  Called from scrollScreen under SEI with cursorOn = 0. The slot lives

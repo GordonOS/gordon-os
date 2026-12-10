@@ -55,20 +55,10 @@ splits a block further where it is useful (the per-file split comes from
 | `$4310-$529A` | 3979B | `dynload.inc` | loader + `dlCopyArgs` + lib-lifecycle helpers (nothing may be pinned right after it — it grows) |
 | `$529B-$529D` | 3B | — | free -- the loader block's tail, below `warmSpriteReset` (`$529E`) |
 | `$529E-$52BF` | 34B | `sprite.inc` | `warmSpriteReset` — a reboot unpublishes the sprite state, forgets `sprLiveOwner` and zeroes every task's REU block; called by `warmBootReset` and by the cold boot |
-| `$52C1-$52CC` | 12B | — | free |
+| `$52C1-$52CB` | 11B | `sprite.inc` | `kbScreenGate` — the switch path's entry for a display change the key scan recorded; `$52CC` (1B) free |
 | `$52CD-$52DB` | 15B | `kernel.asm` | `dlProbeFit` — asks the allocator whether a free run of X pages exists |
-| `$52DC-$5336` | 91B | `sprite.inc` | `sprInstall` + `sprStateMove`/`sprStateLoad`/`sprDmaSetup` — the per-task sprite hand-over |
-| `$5337-$533F` | 9B | — | free (loader headroom) |
-| `$5340-$53CE` | 143B | `font-help.inc` | REU font helpers (`bootFontResolve` + `fontDmaTo` + `fontGlyph`); the `fs-offset.inc` macros it expands live here too |
-| `$53CF-$5433` | 101B | `pool-top.inc` | library pool placement (`dlLibCore`, `allocFromPoolTop`, `dlAllocCode`) + caller-eviction accounting (`dlCallerAddLibs`, `dlCallerLibPages`) |
-| `$5457-$5481` | 43B | `cursor-helpers.inc` | `dlFindMaster` (`$5457`) + `dlInstallCursor` (`$546F`) — the four loader-band helpers share one `.pc` chain |
-| `$5482-$54A1` | 32B | `kernel/slot-shadow.inc` | `clearSlotShadows` — zeroes a new task's ZP shadow when its slot is reused |
-| `$54A2-$54AA` | 9B | `sid.asm` + `slot-shadow.inc` | `SID_POS_BLOCK` (`$54A2-$54A7` next-command offsets, `$54A8-$54A9` song jiffies) then `tickCount` at `$54AA` |
-| `$54AB-$5675` | 459B | `scroll-slot.inc` | `scrollScreenSlot` + `sssAddr`/`sssAddrPlane` + the direction data, `scrollRows` and `scrollRegionDown` |
-| `$5676-$567C` | 7B | — | free — the below-pool band's spare run |
-| `$567D-$56FD` | 129B | `sprite.inc` | `rasterCommit` — the vblank sprite commit: shadow → `$D000-$D02E`, `$D010` assembly, sprite pointers, collision latch, `sprPubMask` gate, deadline guard and the `frameCount` increment |
-| `$56FB-$56FF` | 5B | — | free |
-| `$5700-$C3FF` | 27.25KB | — | task pool (109 × 256B pages; tasks grow up, libs come down) |
+| `$52DC-$52FF` | 36B | — | free (loader headroom, below the pool) |
+| `$5300-$C3FF` | 28.25KB | — | task pool (113 × 256B pages; tasks grow up, libs come down) |
 | `$C400-$C7FF` | 1KB | `main.asm` | `scratchBuf` |
 | `$C800-$C945` | 326B | `reu.inc` | DMA routines |
 | `$C946-$C9FB` | 182B | `math.inc` | byteToDec, mul16/div16, random |
@@ -105,7 +95,10 @@ splits a block further where it is useful (the per-file split comes from
 | `$E4CF-$E7F0` | 802B | `keyboard.inc` | keyboard scan + ring buffer (the line editor is `string.lib`'s) |
 | `$E7F1-$E9AA` | 442B | `scroll-region.inc` (frag 1) | `slotRegionAddr`/`setScrollRegion`/`scrollScreen`/`scrollScreenFocused`/`blitCharAt`/`blitCharAtRev` |
 | `$EA2D-$EA4B` | 31B | `scroll-region.inc` | `paRoute` — `kPrintCharAt`'s surface router |
-| `$EA4C-$ECDB` | 656B | — | free — the line editor's and `getScrollRegion`'s old room; the band's unpinned tail slid down to close it |
+| `$EA4C-$EC16` | 459B | `scroll-slot.inc` | `scrollScreenSlot` + `sssAddr`/`sssAddrPlane` + the direction data, `scrollRows` and `scrollRegionDown` |
+| `$EC17-$EC71` | 91B | `spr-install.inc` | `sprInstall` + `sprStateMove`/`sprStateLoad`/`sprDmaSetup` — the per-task sprite hand-over |
+| `$EC72-$ECD6` | 101B | `pool-top.inc` | library pool placement (`dlLibCore`, `allocFromPoolTop`, `dlAllocCode`) + caller-eviction accounting (`dlCallerAddLibs`, `dlCallerLibPages`) |
+| `$ECD7-$ECDB` | 5B | — | free, under `gfx.inc`'s anchor |
 | `$ECDC-$F006` | 299B | `gfx.inc` | bitmap mode switch + surface alloc + `printCharAt`. ⚠️ **`.pc`-anchored at `$ECDC`**: its data addresses are ABI (gfx.lib hardcodes `gfxPixelMasks`/`gfxCol`/`dispIsBitmap`/`kLineX1Lo`/`kBoxColor`), so it must not drift when `scroll-region.inc` changes size |
 | `$F007-$F126` | 288B | `text-blit.inc` | glyph blitters: `blitChar`/`blitFbCommon` (framebuffer) + `blitCharSlot`/`blitGlyphSlot` (REU slot); `blitGlyphFb` lives in the `$CDF5` pocket |
 | `$F127-$F3DC` | 694B | `screen-mgmt.inc` | surface alloc/free + `switchView` + `setGfxMode` (share/take/view are `screen.lib`'s) |
@@ -118,8 +111,11 @@ splits a block further where it is useful (the per-file split comes from
 | `$F8FC-$FA68` | 365B | `lib.inc` | library loader + name strings |
 | `$FA7C-$FAC2` | 71B | `reu-go.inc` | `reuGo` -- the shared setup for the non-hot REU transfers |
 | `$FAC3-$FAD6` | 20B | `kernel.asm` | `dphAbiCheck` -- the header's interface-version check |
-| `$FAD7-$FC3E` | 360B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
-| `$5434-$5456` | 35B | — | free — released by the font helpers when `fontDmaTo` took over the glyph DMA, below the pinned `$5457` |
+| `$FAD7-$FB57` | 129B | `raster-commit.inc` | `rasterCommit` — the vblank sprite commit: shadow → `$D000-$D02E`, `$D010` assembly, sprite pointers, collision latch, `sprPubMask` gate, deadline guard and the `frameCount` increment |
+| `$FB58-$FBE6` | 143B | `font-help.inc` | REU font helpers (`bootFontResolve` + `fontDmaTo` + `fontGlyph`); the `fs-offset.inc` macros it expands live here too |
+| `$FBE7-$FC11` | 43B | `cursor-helpers.inc` | `dlFindMaster` + `dlInstallCursor` |
+| `$FC12-$FC31` | 32B | `kernel/slot-shadow.inc` | `clearSlotShadows` — zeroes a new task's ZP shadow when its slot is reused |
+| `$FC32-$FC3E` | 13B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
 | `$FF7E-$FF99` + `$FFE6-$FFE8` | 31B | `main.asm` | `sid.lib` + `ipc.lib` call entries and name strings, plus the `kLibHold` stub at the far end (`$FF9A-$FFE5` is free between them) — the block that must stay the last thing assembled. ⚠️ **The gfx scratch band below it ends at `$FF7D` with ZERO slack**: any growth anywhere in the kernel's code band collides with this block and fails the build |
 | `$FFE9-$FFF5` | 13B | `kernel.asm` | `gfxSurfPrep`'s tail (the `cursorRow`/`cursorOn` stores, `jmp`ed to from `$CD5C`) — `$FFF6-$FFF9` is free, the run above the `$FF7E` block
@@ -131,15 +127,15 @@ splits a block further where it is useful (the per-file split comes from
 
 | File | Fragments |
 |---|---|
-| `dynload.inc` | ✅ **1** — `$4310-$529D` (the band continues with `warmSpriteReset`, the free pocket upstream of `dlProbeFit`, and `sprInstall`) |
+| `dynload.inc` | ✅ **1** — `$4310-$529A` (the band continues with `warmSpriteReset`, `kbScreenGate` and `dlProbeFit`, then the pool at `$5300`) |
 | `malloc.inc` | ✅ **1** — `$F4CD-$F7AC` |
 | `polevict.inc` | ✅ **1** — `$F7B7-$F8FB` |
-| `scroll-region.inc` | frag 1 `$E7F1-$E9AA` + `paRoute` `$EA2D-$EA4B`; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` → `scroll-slot.inc` `$54AB-$5675` |
+| `scroll-region.inc` | frag 1 `$E7F1-$E9AA` + `paRoute` `$EA2D-$EA4B`; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` are `scroll-slot.inc`, right after it at `$EA4C-$EC16` |
 | `kernel.asm` | jump table `$E000-$E118` (no spare entry left — `kMouseCall` took the last one); `reuCmpName` `$F48B`; `blitGlyphFb` `$CDF5`; the gfx.lib working RAM at `$FC3F-$FF7D` (one block) |
 | gfx.lib working RAM | **1** — flood-fill + ellipse + circle all at `$FC3F-$FF7D` |
 | `main.asm` | BASIC stub `$0801`; `reuDirBuf` `$13D4`; static data block `$189F-$1A16` (lib tables + LUTs + font record + taskShadow); `libHold` `$1D16-$1D3F` (the pocket below the data heap, filled exactly); kernel data `$4000-$4303` + `freeList` `$4304`; `scratchBuf` `$C400`; dyn tables `$CA99`; lib descriptors `$CD0C`; `dynTaskLibMask` `$CD4C`; scroll-region data `$CD6D`; sid.lib + ipc.lib entries + stubs + names + `kLibHold` `$FF7E-$FFE8` |
 | `warm-boot-reset.inc` | **2 fragments** — `warmBootReset` `$181D-$1838` + `warmClearBufRecs` `$CA1B-$CA2B` |
-| `sprite.inc` | **6 fragments** — `sprBlkAddr` + `sprRestoreFrames` + the 5 stubs + `sprPtrBytes` `$CD9F-$CDF4`, `warmSpriteReset` `$529E-$52BF`, `sprInstall` + the state mover `$52DC-$5336`, `sprFrameDma` `$1CC0-$1D15`, `rasterCommit` `$567D-$56FA`, `kSpriteCollide` + `clearSlotSprite` `$CA2F-$CA69`, tables/state `$CFA4-$CFFF`. Deliberate: no free pocket is large enough for two of these together |
+| `sprite.inc` | **5 fragments** — `sprBlkAddr` + `sprRestoreFrames` + the 5 stubs + `sprPtrBytes` `$CD9F-$CDF4`, `warmSpriteReset` `$529E-$52BF`, `sprFrameDma` `$1CC0-$1D15`, `kSpriteCollide` + `clearSlotSprite` `$CA2F-$CA69`, tables/state `$CFA4-$CFFF`; `sprInstall` (`spr-install.inc`, `$EC17`) and `rasterCommit` (`raster-commit.inc`, `$FAD7`) sit in kernel.asm's two code chains |
 | `warm-boot-reset.inc` | **2 fragments** — `warmBootReset` `$181D-$1838` (the warm-reboot entry point: every library released, every task's sprite state forgotten, reached by re-pointing the scheduler's `jmp start`) + `warmClearBufRecs` `$CA1B-$CA2B` |
 | `irq.inc` | `$0E76-$0EA5` — the interrupt dispatch, with two sources (VIC raster + CIA Timer A) |
 
@@ -156,13 +152,13 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  the two chain growth rooms - `$FAD7-$FC3E` (360B, the tail of the packed code
-  chain) and `$0EC0-$0EDF` (32B, after the kernel core, under the high sprite
-  band) - then the two below `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E`
-  (18B), `$5434-$5456` (35B, below the loader band's pinned `$5457`),
-  `$5676-$567C` (7B, between the scroll code and `rasterCommit`) and the
-  core's growth headroom `$13CD-$13D3` (7B); after those a tail of 9B-or-less
-  remnants, for **291B free in total** across **29 pockets** (`$1844` and `$CA6B`
+  `$1BC3-$1C57` (149B, the stub block's tail), `$CCC3-$CD0B` (73B),
+  `$0A92-$0ACF` (62B), `$52DC-$52FF` (36B, the loader's headroom below the pool),
+  `$1775-$1795` and `$CF82-$CFA2` (33B each), `$0EC0-$0EDF` (32B), the two below
+  `$0801`, `$02A1-$02BF` (31B) and `$020D-$021E` (18B), `$C9FC-$CA1A` (31B), the
+  code chain's growth room `$FC32-$FC3E` (13B) and the core's growth headroom
+  `$13CD-$13D3` (7B); after those a tail of 5B-or-less remnants, for **562B free
+  in total** across **32 pockets** (`$1844` and `$CA6B`
   hold `printGlyphAt`) - excluding the 512B of fixed sprite slots
   (`memory-map.md` has the full list). ⚠️ `$02A1-$02BF` and `$020D-$021E` are below `$0801`, so they can
   never hold kernel code, and nothing may occupy the core's growth headroom at

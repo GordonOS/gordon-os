@@ -25,7 +25,7 @@ Every item below is bounded by the same numbers, and they are what separates
 | Core headroom | **10 B** at `$13CA` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **43 of 84** | a new library call must be a *dispatching* entry (`kMouseCall`, `kFpCall`); otherwise the four scan tables grow and every pinned address behind them moves |
-| Pool | 109 pages, `basic` on **margin 1** | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Pool | 113 pages, `basic` on **margin 5** | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in the 140 B run or a named
@@ -707,7 +707,7 @@ behind one `kFpCall` dispatcher — [lib-fp.md](lib-fp.md)); a task ABI with a 2
 and a **derived** fixup table (the pipeline assembles each task at three shifted bases and
 diffs which bytes moved — `tools/assemble-tasks.asm`, `tools/gen-fixups.asm`, and
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md)); a pool budget checker
-(`tools/check-pool-budget.ps1`, 109 pages, `basic` at 108); and lazy library loading with a
+(`tools/check-pool-budget.ps1`, 113 pages, `basic` at 108); and lazy library loading with a
 cold stub, which is how a libc would have to enter. There is no C toolchain in the tree today.
 
 **What is missing.** A compiler plus four pieces of runtime:
