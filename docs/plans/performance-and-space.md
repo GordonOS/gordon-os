@@ -2923,6 +2923,39 @@ children; after item 4, that a solo switch leaves every saved array untouched. R
 
 **Done when** the suite runs in CI and fails when one of those routines is broken on purpose.
 
+**Implemented.** The machine is [tools/py65kernel.py](../../tools/py65kernel.py) —
+`Machine` (PRG + REU + symbols, the REU register model, DMA stall accounting), the
+`task_state`/`font_state` helpers and `load_symbols` — and `measure-cycles.py` imports
+it, so a cycle figure and a test describe the same emulated hardware. The tests live
+where the suite already is, `tests/py65/`, one file per area, and `tests/run_py65.py`
+picks them up (so CI's "py65 kernel tests" step runs them with no workflow change):
+
+| file | what it pins |
+|---|---|
+| `allocator.py` | `allocFromPool`/`freeFromPool` and `kMalloc`/`kFree`/`freeMallocBlocks` against the bitmap: first fit, a hole reused, a free clearing only its own run, the refused requests, top-down placement, the block's table entry and page count, and one owner's blocks freed while another owner's stay |
+| `reu_banks.py` | `reuDmaRange` across a bank boundary: bytes in order, one DMA per bank, `kPtr`/`reuFsPtr`/`reuFsRemain`/the length unchanged, a range ending on a boundary, two bytes straddling it, a 16 KB remainder, a range starting on a boundary, and zero length |
+| `find_alive.py` | `findNextAlive`: `TA_PAUSED`/`TA_SLEEPING`/`TA_DEAD`/`TA_SWAPPED` skipped; a thread child run under an alive, paused or sleeping parent and held under a dead, swapped, `$FF` or `$FE` one; a `kDynLoad`ed child of a dead spawner still runs |
+| `solo_switch.py` | a switch that stays on the task leaves every per-task array, kArg and the whole REU shadow identical; the priority-2 shortcut moves only `taskSliceLeft` and runs no DMA; with two tasks the ZP window travels both ways through each task's own shadow |
+
+The three cases C2 listed that were already covered stay where they were: `printChar`
+against the font is `measure-cycles.py`'s text group (it fails the build on a
+mismatch), and the key-wait and one-task-to-task switch cases are `key_wait.py` and
+`switch_block.py`.
+
+**Every constant is derived, not restated** — the pool's page count from the largest
+request an empty pool grants, `POOL_BASE` from the `kPtr` a block at page 0 returns,
+the block table's size from the gap between `mallocOwner` and `mallocStartPage`, the
+per-owner cap from 64 pages fitting and 65 not — so a change to `pool.inc` fails a
+test rather than silently moving the goalposts. Two facts came out of writing them:
+`zpDma` copies to **bank 0** at the slot's own 16-bit shadow address (all 24 shadows are
+a page apart in one bank, not a 24-bit base), and a `reuDmaRange` of more than 64 KB
+cannot have a RAM destination at all, so the chunk loop is exercised by a range whose
+*remainder* after the split is large rather than by crossing two banks.
+
+**Fails when broken** (the machine's PRG patched in memory, then restored): `freeFromPool`
+→ `RTS` fails 9 checks, `childGate` forced to "always run" fails 5, `zpDma` → `RTS` fails
+4, `reuDmaRange` → `RTS` fails 13.
+
 ### C3. Headless VICE smoke test
 
 - [ ] Implemented and tested.

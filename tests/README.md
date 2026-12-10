@@ -57,9 +57,16 @@ how a layout change (code or data moving) is shown not to change behaviour.
 | `header_abi.py` | `dynParseHeader`: every built binary's header parses; a wrong interface version (`TASK_ABI`), bad magic or bad fixup offset is refused with the right error and a balanced stack |
 | `sprite_slots.py` | the eight sprite slots: `sprFrameDma` puts each frame in its slot and nothing else, `sprRestoreFrames` fills all eight, `rasterCommit` publishes the pointer bytes; with `--base`, the same frames give the same bytes on both builds |
 | `diff_relocated.py` | (`--base` only) `clearSlotShadows`, `sprInstall`, `rasterCommit`, `fontDmaTo`, `fontGlyph`, `dlInstallCursor`, `scrollScreenSlot`, `scrollRegionDown` and pool placement give the same result on both builds, comparing writes by symbol, not by address |
+| `allocator.py` | `allocFromPool`/`freeFromPool` against the bitmap — first fit, a hole reused, a free clearing only its own run, the refused requests (0 pages, more than the pool, the per-owner cap) and the top-down direction — and `kMalloc`/`kFree`: the block's table entry and page count, `kFree` of a non-block, and `freeMallocBlocks` freeing one owner's blocks while another owner's stay. Its constants are derived, not restated: the page count from the largest request an empty pool grants, `POOL_BASE` from a block at page 0, the cap from 64 fitting and 65 not |
+| `reu_banks.py` | `reuDmaRange` across a bank boundary: bytes land in order, one DMA per bank, `kPtr` comes back as it arrived and `reuFsPtr`/`reuFsRemain`/the length are unchanged. Also a range ending exactly on a boundary, two bytes straddling it, a 16 KB remainder after the split, a range starting on a boundary, and a zero length |
+| `find_alive.py` | `findNextAlive`'s gates: `TA_PAUSED`/`TA_SLEEPING`/`TA_DEAD`/`TA_SWAPPED` skipped, a thread child run while its parent is alive/paused/sleeping, and held when the parent is dead, swapped, `$FF` or `$FE` — while a `kDynLoad`ed child of a dead spawner still runs |
+| `solo_switch.py` | a switch that stays on the task leaves every per-task array, the kArg block and the whole REU shadow byte-identical; the priority-2 shortcut moves only `taskSliceLeft` and runs no DMA; and with two tasks the ZP window travels both ways — the outgoing task's bytes to its own shadow, the incoming task's back into ZP |
 
 Each test also runs on its own: `python tests/py65/<name>.py`. It prints one line per
-check (`ok` or `FAIL` with details) and exits non-zero on a failure.
+check (`ok` or `FAIL` with details) and exits non-zero on a failure. The machine they
+run on is [tools/py65kernel.py](../tools/py65kernel.py) — the PRG + REU + symbols
+loader and the REU/DMA emulation that `tools/measure-cycles.py` also measures cycles
+with — so a test and a cycle figure always describe the same emulated hardware.
 
 ## VICE
 
