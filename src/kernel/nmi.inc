@@ -89,14 +89,20 @@ nmiRestore:
 //  set by gfx.lib's kSetGfxColor) is written there: the display owner's
 //  taskGfxBorder/Bg0/Bg1/Bg2 to $D020-$D023, so no visible line shows the old colour
 //  and the next the new one.
-//  Then, every frame, the displayed task's fine scroll and frame hook (frameScroll,
-//  frame-scroll.inc), last, so a hook's time never delays the kernel's writes.
+//  The colours go first: the border is visible from the top border on. Then the
+//  sprite commit (spriteCommit, sprite-commit.inc: the border covers sprites until
+//  the picture starts), then the displayed task's fine scroll and frame hook
+//  (frameScroll, frame-scroll.inc), last, so a hook's time never delays the
+//  kernel's writes.
+//  frameCount counts every frame, first, late or not: a frame is a frame.
 //  The timer counts down the frame, so its high byte says how long ago the NMI was
 //  due: below frmOnTimeHi, an REU transfer held the CPU past the safe window, and
-//  nothing is written that frame (a waiting colour keeps its flag). With no display
-//  owner the colour flag is cleared.
+//  nothing is written that frame (a waiting colour keeps its flag, the sprites
+//  hold their positions for a frame). With no display owner the colour flag is
+//  cleared.
 //  Clobbers A, X, Y.
 frameService:
+    inc sprFrameCount           // frameCount: one per frame (sprite.inc)
     lda $dd05                   // timer A, high byte: the rest of this frame
     cmp frmOnTimeHi
     bcc frsDone                 // late: the next frame applies it all
@@ -112,6 +118,7 @@ frsClear:
     lda #0
     sta gfxColorPending
 frsScroll:
+    jsr spriteCommit            // the sprite shadow -> $D000-$D02E, $07F8-$07FF
     jmp frameScroll             // the fine scroll (or the standard bits), the hook
 frsDone:
     rts

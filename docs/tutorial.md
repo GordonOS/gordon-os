@@ -66,7 +66,7 @@ When something misbehaves, read [the traps table](#the-traps-that-cost-the-most-
 **The jargon.** This system has its own vocabulary, and the C64 adds a hardware one on
 top of it. The tree keeps **one** glossary of record —
 [architecture.md → Glossary](architecture.md#glossary), about fifty terms from `CIA` and
-`RTS` up to `surface`, `fixup` and `raster commit`. Read it once and the rest of the
+`RTS` up to `surface`, `fixup` and `sprite commit`. Read it once and the rest of the
 documentation stops needing footnotes; the chapters below introduce the task-author words
 (`kArg`, `libMask`, the instance buffer) where they are first used.
 

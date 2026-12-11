@@ -2604,9 +2604,9 @@ edDirtyRts:
 //  Cell row R is scanned on rasters 51+8R .. 58+8R (the mapping grknoid
 //  quantises its motion clock with), so row 24 is on rasters 243-250: a
 //  field written while the beam is inside the row is sampled half-done.
-//  rasterCommit bumps frameCount at raster 0, so waiting for it to change
-//  puts the beam at the top of the frame -- 243 rasters (15 ms) before the
-//  row is scanned, which covers the longest field this task rewrites (the
+//  The NMI frame service bumps frameCount below the picture (PAL raster 300),
+//  so waiting for it to change puts the beam under the picture -- over 250
+//  rasters (16 ms) before the row is scanned, which covers the longest field this task rewrites (the
 //  eleven cells of edDrawPos, ~7 ms). No kernel support is needed: reading
 //  $D012 and frameCount is free; WRITING $D012 would move the kernel's
 //  raster interrupt. frameCount is 8-bit and wraps, so the wait compares

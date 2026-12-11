@@ -126,12 +126,13 @@
 //  previous owner's live state. Idempotent and cheap when the display has not
 //  changed. Clobbers A, X, Y, kPtr (callers that need kPtr keep a copy).
 .const sprInstall         = $EC17
-//  Per-frame counter, incremented by the kernel's raster commit at raster line
-//  0. A task updates ONCE PER FRAME by waiting for this byte to change instead
+//  Per-frame counter, incremented by the NMI frame service once per frame, below
+//  the picture (PAL raster line 300, NTSC 13). A task updates ONCE PER FRAME by waiting for this byte to change instead
 //  of once per scheduler tick: the tick is 59.2 Hz and the display 50.1 Hz, so
 //  per-tick animation is sampled unevenly. Compare for CHANGE only -- 8-bit, and
 //  it wraps.
 .const frameCount         = $CFFF
+.const sprBusy            = $CFFD  // kSpritePos raises it around a position's stores (sprite.inc)
 //  The tune's flag byte: the operand of the last FLG command the running tune
 //  executed. Zeroed when a player claims the SID, so a tune always starts at 0.
 //  It is a LEVEL, not a queue -- a reader that polls sees only the newest value,

@@ -50,10 +50,12 @@ sprInstall:
     php
     sei                         // the swap is up to ten DMAs, and a second
                                 //   install must not interleave with it
-    lda #0                      // the latches are evidence about the sprites
-    sta sprCollSs               //   that were published, so they die with the
-    sta sprCollBg               //   hand-over: the new owner's first
-                                //   kSpriteCollide cannot report the old one's
+    lda #0                      // nothing published while the live state is
+    sta sprPubMask              //   half one owner's, half the other's: the NMI
+                                //   commit ignores sei (a frame without sprites
+                                //   during a display switch, which is blanked)
+    lda $d01e                   // the collision latches are evidence about the
+    lda $d01f                   //   old owner's sprites: read away (it clears them)
     lda sprLiveOwner
     bmi sprInsLoad              // $FF: nothing installed, nothing to save
     jsr sprStateMove            // save: live state -> the old owner's block

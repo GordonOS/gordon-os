@@ -289,20 +289,12 @@ reuReady:
     lda #$00
     sta $dc03
 
-    // --- Sprite raster interrupt ---
-    //  rasterCommit publishes the sprite shadow to $D000-$D02E plus the
-    //  $07F8-$07FF data pointers, once per frame, in the vertical blank.
-    //  Line 0 is in vblank on PAL AND NTSC and precedes the earliest line a
-    //  sprite can be visible (PAL Y=31, NTSC ~Y=20), so a task's update is
-    //  never half-applied.
-    //  Enabled HERE, at the end of init, rather than with the VIC mode setup
-    //  above: a raster interrupt must not be able to fire while init is still
-    //  running. WARNING: From now on $D012 is KERNEL-OWNED -- writing it moves this
-    //  interrupt, and $D011 bit 7 must stay 0 for line 0 to mean line 0.
+    // --- No VIC interrupt ---
+    //  The sprite commit and the frame counter run from the NMI frame service
+    //  (nmi.inc, from frmTimerInit's CIA #2 timer above), so every VIC interrupt
+    //  stays off and the CIA #1 tick is the only IRQ.
     lda #0
-    sta $d012                   // raster compare = line 0
-    lda #$01
-    sta $d01a                   // enable the RST (raster) interrupt only
+    sta $d01a
 
     // --- Enter boot task ---
     ldx #$ff

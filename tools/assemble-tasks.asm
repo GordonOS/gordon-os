@@ -70,7 +70,7 @@
 .import source "src/kernel/task-header.inc"
 
 // Sprite shadow ABI (SPR_SHD_* offsets, SPR_SLOT* addresses and the
-// sprOn/sprColour/sprMode/... macros). The offsets are what rasterCommit
+// sprOn/sprColour/sprMode/... macros). The offsets are what spriteCommit
 // publishes to $D000-$D02E once per frame; the kernel side of the
 // contract is src/kernel/sprite.inc and src/main.asm pins both sides.
 .import source "src/tasks/sprite-shadow.inc"

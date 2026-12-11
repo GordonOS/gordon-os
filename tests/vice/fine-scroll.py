@@ -147,7 +147,7 @@ def two_scrollers():
     for target, name, cols38, rows24 in ((ticker, "ticker", True, False), (pan, "pan v", True, True),
                                          (ticker, "ticker", True, False)):
         s.focus(target)
-        time.sleep(0.3)
+        time.sleep(1.5)          # past the display switch (blanked; it may tear)
         ok, regs = borders(name, cols38, rows24)
         first = sample(target)
         time.sleep(2.0)

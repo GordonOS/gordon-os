@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '253',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '29'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '295',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -145,15 +145,15 @@ Check 'printGlyphAt tail :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byt
 #  `.pc = $FC3F` anchor; growing past `$FC3E` trips it.
 #  The band under gfx.inc's `$ECDC` anchor: scroll-region.inc, then
 #  scroll-slot.inc, spr-install.inc and pool-top.inc, leaving 5 bytes.
-$hit = @($runs | Where-Object { $_.Range -eq 'ECD7-ECDB' })
-Check 'band tail ECD7   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 5) ('{0} bytes free after pool-top.inc, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'ECDA-ECDB' })
+Check 'band tail ECDA   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after pool-top.inc, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'band tail code   :' (Occupied 0xEA4C 0xECD6) 'scrollScreenSlot + sprInstall + the pool-top helpers fill the band tail'
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
-$hit = @($runs | Where-Object { $_.Range -eq 'FC23-FC3E' })
+$hit = @($runs | Where-Object { $_.Range -eq 'FC0B-FC3E' })
 #  The code-chain growth run below the $FC3F gfx scratch pin, after the chain tail
-#  (raster-commit.inc, font-help.inc, cursor-helpers.inc, slot-shadow.inc).
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 28) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
-Check 'chain tail code   :' (Occupied 0xFAC8 0xFC22) 'rasterCommit + the font, cursor and slot-shadow helpers'
+#  (sprite-commit.inc, font-help.inc, cursor-helpers.inc, slot-shadow.inc).
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 52) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail code   :' (Occupied 0xFAC8 0xFC0A) 'spriteCommit + the font, cursor and slot-shadow helpers'
 #  The `$E000` band's own slack: jump table group 2 ends at `$E0F2` and the band
 #  holds two more entries there -- kPrintGlyphAt took `$E0F3` and kMouseCall the
 #  last one, `$E0F6`, before the filesys stubs at `$E0F9`. The band now has no
@@ -165,10 +165,10 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  The kernel core's own growth run: core part 2 (after osName) ends at $0EBF, and
 #  clearKArgShadow sits at the top of the run, below libNameMouse, so the run stays
 #  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
-Check 'frame timer 0EC9   :' (Occupied 0x0EC9 0x0F2B) 'frmTimerInit + its tables (99B), the NMI frame timer''s boot set-up at the end of core part 1'
-Check 'reuRun 0F2C        :' (Occupied 0x0F2C 0x0F78) 'reu-run.inc (77B): the REU primitives'' piecewise trigger, after frmTimerInit'
-$hit = @($runs | Where-Object { $_.Range -eq '0F79-0F89' })
-Check 'core run 0F79     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} bytes free after core part 1, below fineResetEv' -f ($hit | ForEach-Object { $_.Size }))
+Check 'frame timer 0EBC   :' (Occupied 0x0EBC 0x0F1E) 'frmTimerInit + its tables (99B), the NMI frame timer''s boot set-up at the end of core part 1'
+Check 'reuRun 0F1F        :' (Occupied 0x0F1F 0x0F6B) 'reu-run.inc (77B): the REU primitives'' piecewise trigger, after frmTimerInit'
+$hit = @($runs | Where-Object { $_.Range -eq '0F6C-0F89' })
+Check 'core run 0F6C     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 30) ('{0} bytes free after core part 1, below fineResetEv' -f ($hit | ForEach-Object { $_.Size }))
 Check 'clearKArgShadow   :' (Occupied 0x0F8A 0x0FBF) 'fineResetEv/fineReset (19B) + clearKArgShadow (35B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
@@ -176,9 +176,9 @@ Check 'clearKArgShadow   :' (Occupied 0x0F8A 0x0FBF) 'fineResetEv/fineReset (19B
 #  the lazy system has, so this run is the space a new stub-like helper has to
 #  live in -- and the whole point of it being this large is that the per-call
 #  stubs are gone.
-Check 'NMI 1BC3          :' (Occupied 0x1BC3 0x1C50) 'nmi.inc (142B): nmiHandler, RUN/STOP+RESTORE and frameService, right after the lazy-call stubs'
-$hit = @($runs | Where-Object { $_.Range -eq '1C51-1C57' })
-Check 'stub tail 1C51   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free between nmi.inc and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'NMI 1BC3          :' (Occupied 0x1BC3 0x1C56) 'nmi.inc (148B): nmiHandler, RUN/STOP+RESTORE and frameService, right after the lazy-call stubs'
+$hit = @($runs | Where-Object { $_.Range -eq '1C57-1C57' })
+Check 'stub tail 1C57   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte free between nmi.inc and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 #  The loader block's own tail: dynload.inc ends exactly at warmSpriteReset's pinned
@@ -207,16 +207,19 @@ Check 'taskKeyWait 4038  :' (Occupied 0x4038 0x404F) 'taskKeyWait fills the 24B 
 Check 'frame scroll CCC3 :' (Occupied 0xCCC3 0xCD09) 'frame-scroll.inc (72B): frameScroll, the displayed task''s fine scroll and frame hook, after readstr-resume.inc'
 $hit = @($runs | Where-Object { $_.Range -eq 'CD0A-CD0B' })
 Check 'boot tail CD0A    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '0A8D-0A9F' })
-Check 'init tail 0A8D    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 19) ('{0} bytes free after initTCB_ptr, below the fine-scroll tables ($0AA0)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '0A88-0A9F' })
+Check 'init tail 0A88    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 24) ('{0} bytes free after initTCB_ptr, below the fine-scroll tables ($0AA0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'fine tables 0AA0  :' (Occupied 0x0AA0 0x0ACF) 'taskFineD011/taskFineD016 (published, 24B each), pinned below osName ($0AD0)'
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'
-Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcfff) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes -- 92B'
+Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcffd) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes, to sprBusy -- 90B'
+Check 'frameCount CFFF   :' (Occupied 0xcfff 0xcfff) 'frameCount (sprFrameCount), pinned; $CFFE is free'
 #  The tune flag byte takes the TOP of the free run below the sprite state, so the
 #  rest of the run stays one piece and a task has a published byte to read.
 Check 'tune flag CFA3   :' (Occupied 0xcfa3 0xcfa3) 'sidFlag -- the FLG command writes it, tasks read it'
 Check 'pocket CF82      :' (($hit = @($runs | Where-Object { $_.Range -eq 'CF82-CFA2' })).Count -eq 1 -and $hit[0].Size -eq 33) ('{0} bytes below the tune flag ($CFA3) and the sprite state ($CFA4)' -f ($hit | ForEach-Object { $_.Size }))
-Check 'sprite API CA2F    :' (Occupied 0xca2f 0xca69) 'kSpriteCollide + clearSlotSprite are 59B above the pinned dyn tables'
+Check 'sprite API CA2F    :' (Occupied 0xca2f 0xca61) 'kSpriteCollide + clearSlotSprite are 51B above the pinned dyn tables'
+$hit = @($runs | Where-Object { $_.Range -eq 'CA62-CA6A' })
+Check 'pocket CA62       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} bytes free after clearSlotSprite, below printGlyphAt''s tail ($CA6B)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'dlEvMaybeSelf     :' (Occupied 0xCA8C 0xCA98) 'dlEvMaybeSelf is 13B at the top of the free run after sprite.inc, not in the core growth headroom'
 #  The REU DMA band's own tail: the routines end at $CA1A and the sprite API
 #  starts at $CA2F, so this run belongs to neither and stays free.

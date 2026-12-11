@@ -1,7 +1,7 @@
 // ==========================================
 //  font-help.inc -- REU-only font helpers
 // ==========================================
-//  In the chain tail (kernel.asm), after raster-commit.inc. The
+//  In the chain tail (kernel.asm), after sprite-commit.inc. The
 //  font lives in the REU FS (256 glyphs x 8 bytes, screencode order);
 //  bootFontResolve records its FS data-area offset in fontRecLo/Mid/Hi
 //  and fontGlyph DMA's one glyph into FONT_GLYPHS on demand.

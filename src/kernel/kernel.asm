@@ -308,7 +308,7 @@ dacOther:
 
 // --- chain tail: the sprite commit, the font, load-cursor and slot-shadow helpers ---
 //  slot-shadow.inc must stay last: its later fragments set their own .pc.
-.import source "raster-commit.inc"
+.import source "sprite-commit.inc"
 .import source "font-help.inc"
 .import source "cursor-helpers.inc"
 .import source "slot-shadow.inc"

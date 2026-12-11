@@ -3,7 +3,7 @@ build and on the current one from the same RAM + REU state. C64 writes are compa
 as (symbol, offset) pairs, so code and data may move between the builds; I/O and REU
 registers are compared by value, with a C64 address in $DF02/$DF03 mapped to its
 symbol. The whole REU is compared. Covered: clearSlotShadows, sprInstall,
-rasterCommit, fontDmaTo, fontGlyph, dlInstallCursor, scrollScreenSlot,
+spriteCommit, fontDmaTo, fontGlyph, dlInstallCursor, scrollScreenSlot,
 scrollRegionDown, and pool placement measured from each kernel's own pool top.
 BASE is a directory holding gordon-os.prg + main.sym of the earlier build (save them
 from build/ before changing anything).
@@ -161,7 +161,7 @@ compare("sprInstall (slot 2 -> slot 5: save + load)", spr_setup(2, 5), "sprInsta
 compare("sprInstall (slot 4 -> no display owner)", spr_setup(4, 0xFF), "sprInstall", spr_out)
 
 
-# ---------------------------------------------------------------- rasterCommit
+# ---------------------------------------------------------------- spriteCommit
 def rc_setup(line, enable, pub):
     def f(m, S):
         m.mem[0xD012] = line
@@ -187,9 +187,9 @@ def rc_out(m, S, p):
             m.mem[S["sprCollSs"]], m.mem[S["sprCollBg"]])
 
 
-compare("rasterCommit (on time, all enabled)", rc_setup(0, 0xFF, 0xFF), "rasterCommit", rc_out)
-compare("rasterCommit (on time, masked off)", rc_setup(0, 0xFF, 0x00), "rasterCommit", rc_out)
-compare("rasterCommit (late: skip)", rc_setup(60, 0xFF, 0xFF), "rasterCommit", rc_out)
+compare("spriteCommit (on time, all enabled)", rc_setup(0, 0xFF, 0xFF), "spriteCommit", rc_out)
+compare("spriteCommit (on time, masked off)", rc_setup(0, 0xFF, 0x00), "spriteCommit", rc_out)
+compare("spriteCommit (late: skip)", rc_setup(60, 0xFF, 0xFF), "spriteCommit", rc_out)
 
 
 # ---------------------------------------------------------------- font helpers

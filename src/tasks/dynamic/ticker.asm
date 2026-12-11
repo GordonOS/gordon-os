@@ -28,7 +28,8 @@
 .const TK_NROWS   = TK_ZP_BASE + 18  // tkChase: the char rows to copy from the slot
 .const TK_FREC    = TK_ZP_BASE + 19  // 5 bytes: gordon.fnt's record (vertical)
 .const TK_DIRTY   = TK_ZP_BASE + 24  // a step stopped when the display went elsewhere
-.const TK_ZP_LEN  = 25
+.const TK_BEAM    = TK_ZP_BASE + 25  // tkBeam: the beam's line, bits 0-7
+.const TK_ZP_LEN  = 26
 
 tickerBinStart:
     .word HDR_MAGIC              // +0:  magic

@@ -29,7 +29,8 @@
 .const PN_MOVED   = PN_ZP_BASE + 23  // the window moved a cell this frame
 .const PN_MODE    = PN_ZP_BASE + 24  // 0 = diagonal, 1 = horizontal only, 2 = vertical only
 .const PN_DIRTY   = PN_ZP_BASE + 25  // a copy stopped when the display went elsewhere
-.const PN_ZP_LEN  = 26
+.const PN_BEAM    = PN_ZP_BASE + 26  // pnBeam: the beam's line, bits 0-7
+.const PN_ZP_LEN  = 27
 
 panBinStart:
     .word HDR_MAGIC              // +0:  magic

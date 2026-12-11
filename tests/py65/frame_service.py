@@ -25,9 +25,9 @@
   and fineResetEv (eviction) put the slot back to the standard values and no hook, and
   leave other slots alone; nmiHandler returns A, X, Y intact after a hook that
   clobbers them.
-* irqHandler reads $D019 bit 0 only (bits 4-6 always read 1): $70 skips the sprite
-  commit, $F1 runs it and acknowledges with $01, and the raster branch applies no
-  colour (that is the NMI's job now).
+* The frame service counts frameCount every frame, late or not, and runs the sprite
+  commit when on time: the shadow is published, a late frame or a raised sprBusy
+  publishes nothing (the fine scroll still applies). irqHandler has no VIC branch.
 * stackDma parks SP at SD_PARK_SP before the switch-in transfer, so an NMI between the
   transfer and the `txs` pushes below every task's stack.
 
@@ -258,8 +258,32 @@ check("an NMI that took a BRK's vector (B set) goes to irqBrk", where == "irqBrk
 check("... after the frame service ran", colours(m) == COLOURS, str(colours(m)))
 
 
-# --- the raster test in irqHandler ---------------------------------------------------
-def dispatch(d019):
+# --- the sprite commit and frameCount, from the frame service (V3) ---------------------
+def commit_run(timer_hi=0x4C, busy=0):
+    m = machine(timer_hi=timer_hi, pending=0)
+    S = m.S
+    m.poke(S("sprShEnable"), 0x01)            # sprite 0 enabled
+    m.poke(S("sprPubMask"), 0xFF)             # a display owner is installed
+    m.poke(S("sprShReg"), 0x55)               # sprite 0's x
+    m.poke(S("sprBusy"), busy)
+    m.poke(S("sprFrameCount"), 7)
+    m.poke(S("taskFineD016") + OWNER, 0x03)
+    m.mem[0xD000], m.mem[0xD015], m.mem[0xD016] = 0xEE, 0, 0xC8
+    m.run(S("frameService"))
+    return m.mem[S("sprFrameCount")], m.mem[0xD000], m.mem[0xD015], m.mem[0xD016]
+
+
+fc, x0, en, d016 = commit_run()
+check("on time: frameCount +1, the shadow published ($D000 = $55, $D015 = $01)",
+      (fc, x0, en) == (8, 0x55, 0x01), "%d $%02X $%02X" % (fc, x0, en))
+fc, x0, en, d016 = commit_run(timer_hi=0x40)
+check("late: frameCount still +1, nothing published", (fc, x0, en) == (8, 0xEE, 0), "%d $%02X $%02X" % (fc, x0, en))
+fc, x0, en, d016 = commit_run(busy=1)
+check("sprBusy set: frameCount +1, the commit skipped, the fine scroll still applied",
+      (fc, x0, en, d016 & 0x0F) == (8, 0xEE, 0, 0x03), "%d $%02X $%02X $%02X" % (fc, x0, en, d016))
+
+
+def irq_path(d019):
     m = machine()
     m.mem.subscribe_to_read([0xD019], lambda a: d019)
     writes = []
@@ -269,21 +293,17 @@ def dispatch(d019):
     for b in (0x12, 0x34, 0x20):
         m.push(b)
     mpu.pc = m.S("irqHandler")
-    stops = {m.S("rasterCommit"): "commit", m.S("irqNotVic"): "not raster"}
+    stops = {m.S("spriteCommit"): "commit", m.S("irqResume"): "resumed"}
     for _ in range(5000):
         if mpu.pc in stops:
-            return stops[mpu.pc], writes, colours(m)
+            return stops[mpu.pc], writes
         mpu.step()
-    return "lost", writes, colours(m)
+    return "lost", writes
 
 
-which, writes, cols = dispatch(0x70)
-check("$D019 = $70 (no raster flag): the raster branch is skipped, $D019 not written",
-      which == "not raster" and writes == [], "%s %s" % (which, writes))
-which, writes, cols = dispatch(0xF1)
-check("$D019 = $F1: the sprite commit runs, the acknowledgement writes $01",
-      which == "commit" and writes == [0x01], "%s %s" % (which, writes))
-check("... and the raster branch applies no colour (the NMI does)", cols == (0xEE,) * 4, str(cols))
+which, writes = irq_path(0xF1)
+check("irqHandler: no VIC branch -- a raster flag neither commits nor is acknowledged",
+      which == "resumed" and writes == [], "%s %s" % (which, writes))
 
 # --- stackDma parks SP for the switch-in transfer --------------------------------------
 m = mc.Machine(prg, reu, sym)

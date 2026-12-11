@@ -202,12 +202,11 @@ room there is — so a film long enough to need a third digit must shorten its b
 
 ### How the player draws a frame
 
-`granim` owns no interrupt and calls nothing raster-specific: the raster belongs to the kernel.
-`rasterCommit` runs from the VIC raster IRQ at raster line 0 and increments `frameCount`
-(`$CFFF`) there — once per displayed frame, and *before* its own deadline guard, so the clock
-ticks even on a frame where the sprite commit is skipped. It is an internal kernel routine, not
-a jump-table entry, so a task cannot call it ([kernel.md](kernel.md) → *Frame commit*), and
-writing `$D012` would move the kernel's compare line. The player therefore **polls**: it compares
+`granim` owns no interrupt and calls nothing raster-specific: the frame belongs to the kernel.
+The NMI frame service increments `frameCount` (`$CFFF`) once per displayed frame, below the
+picture (PAL line 300, NTSC 13), even on a frame where the sprite commit is skipped. It is
+internal to the kernel, not a jump-table entry, so a task cannot call it
+([kernel.md](kernel.md) → *Frame commit*). The player therefore **polls**: it compares
 `frameCount` for change (8-bit, it wraps), never for elapsed time, and steps the film from that.
 
 The poll is cooperative: one look per pass, then `SYS_YIELD` — never a spin on the counter, and

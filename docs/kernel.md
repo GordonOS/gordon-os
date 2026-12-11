@@ -2742,11 +2742,12 @@ What a hook **cannot** do:
   between the pieces of a transfer) or CIA registers (keyboard, timers);
 - use more than **4 bytes of stack** (one `jsr` and a push; the NMI may arrive while the
   stack is parked for a task switch);
-- take long: about **500 cycles** (8 raster lines) keeps its writes ahead of the picture
-  on NTSC when the NMI is late; the kernel cannot stop a hook that loops;
+- take long: about **300 cycles** (5 raster lines) keeps its writes ahead of the
+  picture in the worst case (NTSC, a late NMI, sprites shown, so the sprite commit
+  ran first); the kernel cannot stop a hook that loops;
 - write the sprite registers (`$D000-$D010`, `$D015`, `$D017`, `$D01B-$D01D`,
   `$D027-$D02E`) or pointers: the line-0 sprite commit rewrites them from the kernel's
-  shadow; `$D018`, `$D019/$D01A` and `$DD00` (memory layout, raster interrupt, VIC bank);
+  shadow; `$D018`, `$D019/$D01A` and `$DD00` (memory layout, VIC interrupts, VIC bank);
 - run while its screen is not displayed, or rely on being called: frames are skipped
   while the screen is elsewhere or an REU transfer held the NMI; count frames with
   `frameCount`;
@@ -2772,6 +2773,12 @@ myHook:                   // NMI context: VIC registers and its own bytes only
 `ticker` and `pan` (`src/tasks/dynamic/`) use the fine scroll; their coarse step (moving
 the bitmap a cell) chases the beam in task code and writes the framebuffer only after
 testing, with the write under `sei`, that `kbFocus` is still theirs.
+
+**Reading the beam's line.** It is 9 bits in two registers, `$D011` bit 7 and `$D012`.
+Read separately, a wrap from line 311 to 0 between the two reads gives line 256, so read
+`$D012`, then `$D011`, then `$D012` again, and repeat if it moved (`tkBeam` in
+`ticker.inc`). `frameCount` changes at the NMI's fire line, below the picture (PAL 300,
+NTSC 13), so on PAL lines 300-311 come before the frame's picture.
 
 ### `kGfxChar` — `$E0E1`
 
@@ -2892,27 +2899,15 @@ change cannot silently start masking a channel again. The only term the publish
 carries is the install gate, `sprPubMask` (below). Note that masks are the
 **caller's** property — the shadow is a sink, and nothing reads it back.
 
-✅ **Deadline guard — a sprite cannot be torn by a late commit.**
-The raster commit runs at raster line 0, so a long `SEI` burst defers it; if it
-published a new X after the beam had reached the sprite, the sprite would show
-**two positions at once** for that frame. So `rasterCommit` does the opposite: if
-it finds the raster already past
-`SPR_COMMIT_DEADLINE` (line 30 — the last line at which a sprite at the earliest
-usable Y=31 is still entirely ahead of the beam), it commits **nothing**. The
-sprite holds its previous position for that one frame.
-
-So the artifact is a **one-frame hold**, not a split, and only a burst that both
-exceeds the commit's ~1,180-cycle margin *and* comes from the display owner can
-cause it: another task's burst delays the commit, but what gets published is
-still the display owner's state. The real cases are a task's own
-`kClearScreen`, big REU transfer or FS read, while its sprites are on screen.
-**A sprite that sits in the top border (Y < 31) is still exposed** — the deadline
-is a fixed line, not a per-sprite scan.
-
-**The cheapest mitigation is still task-side:** if you are about to hold `SEI`
-across a long burst, do `sprOn(0)`, wait **≥2 ticks** (33.8 ms at 59.2 Hz, longer
-than one frame, so a commit definitely lands), *then* burst, then re-enable.
-Nothing enabled ⇒ nothing to tear ⇒ not even the held frame.
+✅ **A sprite is never torn by the commit.** The commit runs in the NMI frame
+service below the picture (PAL line 300, NTSC 13), which `sei` cannot hold off, so
+it lands every frame while tasks print, scroll and load. Two cases skip a frame,
+and the sprite holds its previous position for that one frame (a hold, never a
+split):
+- an REU transfer held the NMI past its window (at most one 1 KB piece, so this
+  is rare);
+- `kSpritePos` is writing a position's three bytes (`sprBusy` is raised around
+  them): the commit does not publish half a position.
 
 **A "sheet" is a plain file of consecutive 64-byte frames** — frame N is at
 file offset `N*64`, exactly like the REU font's `glyph = fontRec + char*8`.
@@ -3017,8 +3012,8 @@ order; the kernel-only bytes follow.
 | `spriteSlotLo/Hi[8]` | 16B | sprite index → 64-byte-aligned slot address |
 | `sprLiveOwner` | 1B | the slot whose state is live (`$FF` = none) |
 | `sprPubMask` | 1B | `$FF` = publish the live shadow, `$00` = publish nothing |
-| `sprCollSs` / `sprCollBg` | 2B | the collision latch |
-| `sprFrameCount` | 1B | **`frameCount`** to tasks (`$CFFF`) — the per-frame clock |
+| `sprBusy` | 1B | non-zero while `kSpritePos` writes a position: the commit skips that frame (`$CFFD`, published for `sprite.lib`) |
+| `sprFrameCount` | 1B | **`frameCount`** to tasks (`$CFFF`, pinned) — the per-frame clock |
 | `sprPtrBytes[8]` | 8B | slot address ÷ 64 — the VIC sprite data pointer bytes (`$CDED`) |
 
 `main.asm` asserts that `SPR_BLK_LEN` equals the first three fields' span, so the
@@ -3033,9 +3028,9 @@ good the speed arithmetic is — and it is the reason per-tick animation never
 quite looks right, even with a frame-locked commit (the commit decides *when* a
 position is published, not how often you compute one).
 
-`frameCount` is the display's own clock: `rasterCommit` increments it at raster
-line 0, before the deadline guard, so it ticks once per frame even when a commit
-skips. It is published to tasks in `src/tasks/kernel-data.inc`. Update when it
+`frameCount` is the display's own clock: the NMI frame service increments it once
+per frame, below the picture (PAL line 300, NTSC 13), late or not, so it ticks once
+per frame under any load. It is published to tasks in `src/tasks/kernel-data.inc`. Update when it
 **changes**:
 
 ```asm
@@ -3055,27 +3050,30 @@ sub-pixel speed still needs a fractional accumulator, or a slow sprite will move
 in visible 1 px jumps. The two together — fractional position,
 sampled once per frame — are what "smooth" means here.
 
-### Frame commit — `rasterCommit` (internal, `$FAD7`)
+### Frame commit — `spriteCommit` (internal, `$FAC8`)
 
-There is no public call for this: `irqHandler` runs it once per frame, in the
-vertical blank, when the VIC raster flag is set.
+There is no public call for this: the NMI frame service (`frameService`, `nmi.inc`)
+runs it once per frame, below the picture, after the colours.
 
-- **The VIC raster compare is line 0** (`$D012 = 0`, `$D01A = $01`), enabled at
-  the end of `init.inc`. Line 0 is in vblank on PAL *and* NTSC and precedes the
-  earliest line a sprite can be visible (PAL `Y = 31`, NTSC ≈ `Y = 20`), so the
-  whole sprite register set changes between frames and a task's update is never
-  half-applied. **⚠️ `$D012` is kernel-owned from here on** — writing it moves
-  this interrupt.
+- **Below the picture.** CIA #2's frame timer fires on PAL line 300 / NTSC line 13
+  every frame, and the border covers sprites until the picture starts (line 51),
+  so the whole sprite register set changes between frames and a task's update is
+  never half-applied. The NMI is not held off by `sei`; a frame whose NMI an REU
+  transfer held past its window commits nothing (the next one publishes the
+  accumulated state). Every VIC interrupt is off (`$D01A = 0`).
 - **The shadow is the interface.** It is a plain RAM copy of the live state's
   sprite settings (39B — see the table below). Tasks write the shadow through the
-  library; `rasterCommit` is the **only** writer of `$D000-$D02E`. That is what
+  library; `spriteCommit` is the **only** writer of `$D000-$D02E`. That is what
   makes every setter a plain store with no timing rule, at the price of up to one
-  frame of latency.
+  frame of latency. `kSpritePos`, the one setter that writes several bytes, raises
+  `sprBusy` around them, and the commit skips a frame rather than publish half a
+  position.
 - **It publishes the display owner's state, gated by `sprPubMask`.** The state
   *is* the display owner's (that is what the hand-over maintains) and the mask is
-  `$00` only when there is no display owner at all, so a surviving state can
-  never appear on someone else's screen. The commit itself does not compare task
-  ids at all — that decision was made by `sprInstall` before the frame.
+  `$00` only when there is no display owner at all, or while `sprInstall` swaps the
+  live state, so a surviving state can never appear on someone else's screen. The
+  commit itself does not compare task ids at all — that decision was made by
+  `sprInstall` before the frame.
 
 | Shadow | Size | Commits to |
 |---|---|---|
@@ -3112,23 +3110,24 @@ vertical blank, when the VIC raster flag is set.
   inside the per-surface matrix `$0400-$07FF`, which `surfLoad` DMAs on every
   view switch, so the pointers are re-applied every frame instead of being hooked
   into `gfx.inc` — which also self-heals them after any surface DMA.
-- **Collisions are latched, not shadowed.** `$D01E`/`$D01F` are read-only and
-  *reading clears them*, so the service is their only reader: it ORs them into
-  `sprCollSs`/`sprCollBg`, which a task reads and clears via `kSpriteCollide`.
-  A task cannot steal another task's evidence by reading early, and a
-  task polling every Nth frame still sees every collision. The latch is dropped
-  whenever the display changes hands, so a new owner cannot read the last one's.
-- **Hard rules:** no `CLI`, no kernel calls, no kernel ZP / `kArg` /
-  `kPtr` / `srcPtr`, no REU use. The commit runs with `I = 1` and can preempt any
-  task or kernel code, including the dynamic loader's `CLI` windows.
-- Cost: ~425 cycles/frame (≈2.2% of a frame), 126B of code.
+- **Collisions are the VIC's own latches.** `$D01E`/`$D01F` collect every
+  collision since they were last read and *reading clears them*, so
+  `kSpriteCollide` reads them directly, for the display owner only: a task cannot
+  steal another task's evidence, and a task polling every Nth frame still sees
+  every collision. `sprInstall` reads them away whenever the display changes
+  hands, so a new owner cannot see the last one's.
+- **Hard rules:** no kernel calls, no kernel ZP / `kArg` / `kPtr` / `srcPtr`, no
+  REU use. The commit runs in the NMI and can interrupt any task or kernel code,
+  including `irqHandler` and an REU transfer between its pieces.
+- Cost: ~425 cycles/frame (≈2.2% of a frame) while sprites are shown, ~20
+  otherwise; 105B of code.
 
 ### Sprite priority — `sprShPriority` (`$D01B`)
 
 One bit per sprite: **0 = in front** of the graphics, **1 = behind the
 foreground graphics** (still in front of background pixels). It is an ordinary
 shadow byte, so it is set through `kSpriteReg` — `sprPriority(%00000100)` puts
-sprite 2 behind — and `rasterCommit` publishes it with
+sprite 2 behind — and `spriteCommit` publishes it with
 `lda sprShPriority / sta $d01b` on every frame.
 
 ```text
@@ -3212,7 +3211,7 @@ convention.
 - **Don't assume `taskParent[me]` owns the screen** — it is the task that *spawned* you. That is the surface owner for a `.com` (the shell) but not for a task loaded by another task; share with the first ancestor that actually owns a surface.
 - **Don't write to screen RAM directly** — use `kAllocScreen` or `kShareScreen` so the scheduler tracks your screen.
 - **Don't call `kFreeScreen` on a shared screen if you're not the owner** — it only detaches you. Only `screenOwner=$FF` tasks actually free the buffer.
-- **Don't write `$D000-$D02E` or `$D012`** — the sprite registers belong to `rasterCommit` (write the shadow instead), and `$D012` is the sprite raster interrupt's compare line. Writing either corrupts the frame service or moves the interrupt.
+- **Don't write `$D000-$D02E`** — the sprite registers belong to `spriteCommit` (write the shadow instead); it rewrites them every frame.
 
 | Call | A | X | Y | kPtr | srcPtr | Notes |
 |---|---|---|---|---|---|---|

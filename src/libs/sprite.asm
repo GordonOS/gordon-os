@@ -189,8 +189,8 @@ sprFrameBad:
 // ==========================================
 //  Input:  X = sprite (0-7; 8+ rejected), A = x LOW byte, Y = y, C = x high bit
 //  Output: C=0 applied / C=1 rejected (not the display owner, or sprite 8+)
-//  Writes the SHADOW, never the VIC: the kernel's raster commit publishes it in
-//  vblank, so there is no wrong moment to call this and the effect appears at
+//  Writes the SHADOW, never the VIC: the kernel's sprite commit publishes it in
+//  the NMI frame service, below the picture, so there is no wrong moment to call this and the effect appears at
 //  the next frame boundary (up to one frame of latency).
 //  The x high bit is kept per sprite and the commit assembles those flags into
 //  $D010 -- one byte per sprite, and the derivation costs the service a few
@@ -218,6 +218,8 @@ spritePos:
     cpx #SPRITE_TASK_SLOTS      // bound-check the POPPED sprite -- the check
     bcs sprPosArgBad            //   cannot move above the `rol`: cmp/cpx clobber
                                 //   the carry, which IS the x high bit
+    inc sprBusy                 // the NMI's commit (which ignores sei) skips a
+                                //   frame rather than publish half a position
     pla                         // A = x high bit                     [pop 3]
     sta sprShadow + SPR_SHD_XHI,x
     txa
@@ -227,6 +229,7 @@ spritePos:
     sta sprShadow+1,x
     pla                         // A = x lo                           [pop 1]
     sta sprShadow,x
+    dec sprBusy
     cli                         // the window ends with the last store
     clc
     rts

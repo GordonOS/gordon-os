@@ -13,7 +13,7 @@
 //    $1CC0-$1D3F  sprFrameDma          86B of a 128B pocket -- below the data
 //                                     heap at $1D40
 //    sprInstall + the state mover   spr-install.inc, kernel.asm's band tail
-//    rasterCommit                   raster-commit.inc, kernel.asm's chain tail
+//    spriteCommit                   sprite-commit.inc, kernel.asm's chain tail
 //    $CFA4-$CFFF  tables + state      92B of a 92B pocket -- after char-shadow
 //
 //  THE MODEL. A sprite's pixels can only be fetched by the VIC from a
@@ -87,15 +87,6 @@
 //  the assert fails and the `and` must come back to $d015.
 .const SPR_ENABLE_MASK = (1 << SPRITE_SLOT_COUNT) - 1
 
-//  The commit deadline -- the raster line past which publishing a new X is no
-//  longer safe. A sprite at Y is first displayed on line
-//  Y+1, and the earliest Y a task can usefully use is 31 on PAL (32 on screen,
-//  with the top border above it), so ~line 30 is the last line at which the
-//  whole sprite row is still ahead of the beam. Past this the guard skips the
-//  commit entirely rather than split the sprite (see rasterCommit).
-//  PAL-first: NTSC's earliest sprite line is ~Y=20, so an NTSC build would want
-//  ~20 here; the OS targets PAL (VICE), and one const beats a runtime probe.
-.label SPR_COMMIT_DEADLINE = 30     // .label: raster-commit.inc is assembled before this file
 
 //  Shadow block length -- the published ABI of the layout in the data block at
 //  the bottom of this file, and what the library's kSpriteReg bound-checks
@@ -269,18 +260,15 @@ sprFrameBad:
 //          C=1 rejected (not the display owner) -- masks left untouched.
 //  Clobbers: X, Y.  X is the background mask (an OUTPUT, not a scratch --
 //  a caller that keeps a value in X loses it), Y and A are scratch on the
-//  reject path. The masks are the previous frame's (section 5.4): $D01E/$D01F
-//  are read-and-cleared by hardware, so the SERVICE is their only reader and
-//  these latches are OR-accumulated until someone asks for them.
+//  reject path. $D01E/$D01F latch every collision since they were last read and
+//  clear on reading, so this is their only reader during a task's display: the
+//  hardware is the accumulator (sprInstall reads them away at a hand-over).
 spriteCollide:
     ldy curTask
     cpy kbFocus
     bne sprColBad
-    lda sprCollSs
-    ldx sprCollBg
-    ldy #0
-    sty sprCollSs
-    sty sprCollBg
+    lda $d01e
+    ldx $d01f
     clc
     rts
 sprColBad:
@@ -371,7 +359,7 @@ warmSpriteReset:
                                 //   rts returns to this routine's caller
 .label warmSpriteResetEnd = *
 
-//  sprInstall (spr-install.inc) and rasterCommit (raster-commit.inc) are in
+//  sprInstall (spr-install.inc) and spriteCommit (sprite-commit.inc) are in
 //  kernel.asm's code chains.
 
 // ==========================================
@@ -400,7 +388,7 @@ spriteSheetMid:  .fill SPRITE_SLOT_COUNT, 0
 spriteSheetHi:   .fill SPRITE_SLOT_COUNT, 0     // 0 = unresolved (see above)
 
 // --- the shadow: a plain RAM copy of the whole sprite register set ---
-//  Tasks write THIS; rasterCommit is the only writer of the VIC. The order is
+//  Tasks write THIS; spriteCommit is the only writer of the VIC. The order is
 //  the published ABI for kSpriteReg and lives task-side in sprite-shadow.inc,
 //  so it is part of the interface:
 //    sprShReg     16B   X0,Y0,X1,Y1,...,X7,Y7  -> $D000-$D00F, one copy loop
@@ -445,14 +433,15 @@ sprLiveOwner:    .byte $FF
 sprPubMask:      .byte 0          // $FF while a display owner is installed,
                                   // $00 while there is none. Read by the
                                   // commit's $D015 publish -- never by a task.
-// --- collision latch: NOT shadow, never committed to the VIC (read-only) ---
-// --- collision latch: NOT shadow, never committed to the VIC (read-only) ---
-sprCollSs:       .byte 0          // $D01E sprite-sprite, latched
-sprCollBg:       .byte 0          // $D01F sprite-background, latched
-//  Per-FRAME counter, incremented by the raster commit (see it for why). Not
-//  part of the shadow and not committed to the VIC: it is a clock a task can
+//  Non-zero while sprite.lib's kSpritePos writes a position's three bytes: the
+//  commit runs from the NMI, which `sei` does not hold off, and skips a frame
+//  rather than publish half a position. Published as `sprBusy` (kernel-data.inc).
+sprBusy:         .byte 0
+//  Per-FRAME counter, incremented by the NMI frame service every frame (nmi.inc).
+//  Not part of the shadow and not committed to the VIC: it is a clock a task can
 //  read to align an animation with the display. Published to tasks as
-//  `frameCount` in src/tasks/kernel-data.inc.
+//  `frameCount` in src/tasks/kernel-data.inc, so it is pinned.
+.pc = $CFFF "frameCount (published, pinned)"
 sprFrameCount:   .byte 0
 .label sprDataEnd = *
 

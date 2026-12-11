@@ -3,7 +3,7 @@
 // ==========================================
 //  Zero runtime cost: `.const`s and macros, all expanded at assembly time.
 //  They publish the OFFSETS inside the kernel's sprite shadow block -- the
-//  layout `rasterCommit` copies to `$D000-$D02E` once per frame in the vertical
+//  layout `spriteCommit` copies to `$D000-$D02E` once per frame in the vertical
 //  blank.
 //
 //  The kernel side of this contract is src/kernel/sprite.inc, and the layout is

@@ -213,7 +213,7 @@ def cmd_text(args):
         _, frame = m.mem_get(FB, FB_LEN)
         m.resume()
         time.sleep(0.25)
-        a = m.mem_get(0xCFFF, 1)[1][0]       # frameCount: published by rasterCommit
+        a = m.mem_get(0xCFFF, 1)[1][0]       # frameCount: published by spriteCommit
         m.resume()
         time.sleep(0.25)
         b = m.mem_get(0xCFFF, 1)[1][0]

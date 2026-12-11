@@ -263,7 +263,7 @@ The VIC-II reads character codes from $2000-$23E7 (40×25 grid) and looks up gly
 **4. Hardware vectors**
 
 With KERNAL ROM banked out, `$FFFA-$FFFF` is now writable RAM:
-- `$FFFA-$FFFB` → `nmiHandler` (`nmi.inc`, `$1BC3`), two sources on the one line `sei` cannot mask: CIA #2 timer A, locked at boot to one frame (`frame-timer.inc`: PAL or NTSC detected), fires in the invisible part of every frame (PAL line 300, NTSC 13) and `frameService` applies the display owner's waiting colours there; and RUN/STOP+RESTORE asks the kernel to kill the task that owns the display (never a shell), which the timer tick does on that task's next turn. RESTORE alone does nothing
+- `$FFFA-$FFFB` → `nmiHandler` (`nmi.inc`, `$1BC3`), two sources on the one line `sei` cannot mask: CIA #2 timer A, locked at boot to one frame (`frame-timer.inc`: PAL or NTSC detected), fires in the invisible part of every frame (PAL line 300, NTSC 13) and `frameService` does the per-frame work there (`frameCount`, the colours, the sprite commit, the fine scroll and frame hooks); and RUN/STOP+RESTORE asks the kernel to kill the task that owns the display (never a shell), which the timer tick does on that task's next turn. RESTORE alone does nothing
 - `$FFFE-$FFFF` → `irqHandler` (the main interrupt handler)
 
 **5. Stack frame initialisation**
@@ -335,7 +335,7 @@ a surface.
 - Continuous mode: timer auto-reloads on underflow
 - Φ2 system clock as timebase
 
-CIA #1 Timer A IRQ is enabled (`$DC0D = $81`), CIA #2 interrupts are disabled. The keyboard ports are configured: DDRA = `$FF` (all outputs for column select), DDRB = `$00` (all inputs for row read).
+CIA #1 Timer A IRQ is enabled (`$DC0D = $81`); CIA #2's only interrupt, Timer A's NMI, is enabled by `frmTimerInit` once it has locked the timer to the frame, and every VIC interrupt stays off (`$D01A = 0`). The keyboard ports are configured: DDRA = `$FF` (all outputs for column select), DDRB = `$00` (all inputs for row read).
 
 **11. Entering the boot task**
 
@@ -390,31 +390,23 @@ flowchart TD
 
 ## Context Switch Flow
 
-### IRQ Path (two sources: CIA timer tick · VIC raster)
+### IRQ Path (one source: the CIA timer tick)
 
-`irqHandler` serves **two** interrupt sources, and it must first ask *who*
-interrupted it, because the two need **opposite exits**: the raster interrupt must
-*resume* the code it interrupted, and so must a timer tick that decides the
-running task keeps the CPU, while a tick that really switches tasks never returns
-to it. A blanket `jsr switchTask` on every interrupt would switch ~50 extra
-times a second and destroy the priority-slice scheduler.
+`irqHandler` serves **one** interrupt source, CIA #1 Timer A: the VIC raster
+interrupt is off (`$D01A = 0`), because the per-frame work runs from the NMI frame
+service (below). A tick either *resumes* the task it interrupted, when the scheduler
+keeps it on the CPU, or switches tasks and never returns to it.
 
 ```mermaid
 flowchart TD
-    A["IRQ fires<br/>(VIC or CIA)"] --> B["cld; save A, X, Y"]
-    B --> C{"Read $D019<br/>raster flag set?"}
-    C -->|yes| D["Write it back to clear it"]
-    D --> E["jsr rasterCommit<br/>(sprite shadow → $D000-$D02E)"]
-    E --> F{"Read $DC0D<br/>Timer A flag set?"}
-    C -->|no| F
+    A["IRQ fires<br/>(CIA #1 Timer A)"] --> B["cld; save A, X, Y"]
+    B --> F{"Read $DC0D<br/>Timer A flag set?"}
     F -->|yes| G["kbPoll + sleep ticks<br/>+ jsr switchTask<br/>(returns only to stay)"]
     F -->|no| H["jmp irqRet<br/>(pla→Y, pla→X, pla→A, rti)"]
 ```
 
-**The two reads are the acknowledgements**, so neither may be skipped or
-duplicated: the VIC's `$D019` must be *written back* with the value read, while
-the CIA's `$DC0D` clears on a plain read. Both are masked (`$D019` bit 0 = raster,
-`$DC0D` bit 0 = Timer A) because no other source from either chip is enabled.
+**The read is the acknowledgement**: `$DC0D` clears on a plain read, so it is read
+exactly once, and masked to bit 0 (Timer A) because no other CIA #1 source is enabled.
 
 **The timer branch, after the `and #$01` / `beq irqResume` pair:**
 
@@ -452,23 +444,26 @@ sequenceDiagram
     CPU->>NEXT: enter task
 ```
 
-> The sequence diagram above is the **Timer A branch**. The raster branch is the
-> `jsr rasterCommit` in the flowchart: it copies the sprite shadow to
-> `$D000-$D02E`, assembles `$D010` from the per-sprite X-MSB flags, writes the
-> sprite pointers `$07F8-$07FF`, and latches `$D01E`/`$D01F` — then falls through
-> to the same acknowledgement test and normally leaves via `jmp irqRet`, resuming
-> whatever it interrupted.
->
-> It runs with `I = 1` and can preempt *any* task or kernel code, including the
-> dynamic loader's CLI windows, so it calls nothing, touches no kernel ZP and
-> performs no REU DMA. Cost ≈425 cycles/frame (≈2.2%) for the commit alone. Being the **only**
-> writer of the sprite registers is what makes the sprite API timing-free — see
-> [kernel.md](kernel.md) → *Sprites*.
->
-> ⚠️ **`$D012`/`$D019`/`$D01A` are kernel-owned from this point on**: the compare
-> line is set to 0 and raster interrupts enabled at the end of `init.inc` —
-> deliberately *after* the VIC mode setup and immediately before the boot task is
-> entered, so no raster interrupt can fire while init is still running.
+### NMI Path (the frame service)
+
+CIA #2 Timer A, locked at boot to one frame (`frame-timer.inc`), pulls the NMI on
+the same raster line every frame, in the lines no screen shows (PAL 300, NTSC 13).
+`sei` cannot hold it off, so per-frame work done there is exact under any amount of
+text output. `frameService` (`nmi.inc`):
+
+1. counts `frameCount`, every frame;
+2. if the timer says the NMI is on time (an REU transfer can delay it, never by more
+   than one 1 KB piece): writes the display owner's waiting colours (`$D020-$D023`),
+   then the sprite commit (`spriteCommit`: the shadow → `$D000-$D02E`, `$D010`
+   assembled from the per-sprite X-MSB flags, the pointers `$07F8-$07FF`), then the
+   displayed task's fine scroll and frame hook (`frameScroll`).
+
+The commit can interrupt *any* code, including `irqHandler` and an REU transfer
+between its pieces, so it calls nothing, touches no kernel ZP and performs no REU
+DMA. A setter that writes several shadow bytes raises `sprBusy` around them, and the
+commit skips that frame rather than publish half a position. Being the **only**
+writer of the sprite registers is what makes the sprite API timing-free — see
+[kernel.md](kernel.md) → *Sprites*.
 
 ### Syscall Path (task exit / yield)
 
@@ -617,13 +612,14 @@ GordonOS **requires** a Commodore REU (1700/1750/1764). All context switches use
 | $DC0D | IRQ control/ack |
 | $DC0E | Timer control |
 | $DF00-$DF0F | REU registers (if present) |
-| $D012/$D019/$D01A | VIC raster interrupt — compare line 0, raster flag, enable. **Kernel-owned** (sprite commit), not available to tasks |
-| $D000-$D02E, $07F8-$07FF | Sprite registers + sprite data pointers — written **only** by the raster commit in vblank; tasks use the `kSprite*` calls, which write a shadow |
+| $D019/$D01A | VIC interrupt flags and enable — every VIC interrupt is off (`$D01A = 0`); the per-frame work runs from the CIA #2 NMI |
+| $D000-$D02E, $07F8-$07FF | Sprite registers + sprite data pointers — written **only** by the sprite commit in the NMI frame service, below the picture; tasks use the `kSprite*` calls, which write a shadow |
 | $D025/$D026, $D027-$D02E | Sprite multicolour + per-sprite colours — part of the shadow, committed per frame |
 | $D011/$D016/$D018/$D020-$D023 | VIC mode, scroll, bitmap base, border/background + bitmap MC colours — **per surface**, set by `doGfxSwitch` on a view switch |
 
-**Not used / available for tasks:** CIA #2, SID, all CIA timers except CIA #1 Timer A,
-and the sprite registers directly — a task drives sprites through the `kSprite*`
+**Not used / available for tasks:** SID, CIA #1 Timer B and CIA #2 Timer B (CIA #1
+Timer A is the scheduler tick, CIA #2 Timer A the frame timer behind the NMI). Not
+available: the sprite registers directly — a task drives sprites through the `kSprite*`
 API, never by poking `$D000-$D02E` (the commit would overwrite it within a frame,
 and only the task whose surface is displayed may write the shadow).
 
@@ -653,12 +649,12 @@ and only the task whose surface is displayed may write the shadow).
 | **`libMask`** | Header field: the libraries a task calls | One bit per `LIB_*` id (`src/kernel/task-header.inc`); the loader loads the eager ones at spawn and the lazy ones on the first call. A call to a library the mask does not name lands in a trap stub, so the task silently does nothing. See [dynamic-libraries.md](dynamic-libraries.md). |
 | **LUT** | Look-Up Table | Precomputed array replacing runtime calculations. `kPlot` uses LUTs mapping row→pixel address, col→byte offset, and cell row→matrix offset — yielding a 3.8× speedup over `kMul16` |
 | **Magic** | Magic word / magic number | A fixed value stored at a known offset so a loader can tell it has the right *kind* of thing before trusting any other field. Two are load-bearing here: the **task/lib header** carries `HDR_MAGIC` (`$4F47` = `'G','O'`) at `+0/+1`, checked by `dynParseHeader` and rejected through `dphBadMagic` as error 1; and the **REU filesystem** carries `REU_FS_SIGNATURE` (`$A5`) at slot 0 byte 1, which is what tells the boot that the image is already formatted (absent ⇒ first boot, seed it). ⚠️ Write `.word HDR_MAGIC` from `src/kernel/task-header.inc`, never the literal: `.word` stores little-endian, so `.word $474F` emits `$4F $47` ("OG") and the loader refuses every file built with it. The looser sense — an unexplained numeric literal in code — is what "a magic number" usually means elsewhere |
-| **NMI** | Non-Maskable Interrupt | Higher-priority interrupt (RESTORE key, CIA #2); GordonOS ignores it (RTI) |
+| **NMI** | Non-Maskable Interrupt | The interrupt `sei` cannot mask. Two sources: CIA #2 Timer A, the per-frame frame service (colours, the sprite commit, `frameCount`, the fine scroll and frame hooks), and RUN/STOP+RESTORE |
 | **PC** | Program Counter | 6502 register pointing to the next instruction to execute (16-bit: PCL + PCH) |
 | **PETSCII** | PET Standard Code of Information Interchange | C64 character encoding; "screencode_mixed" is the lowercase variant |
 | **Pool** | Task code pool | `$5300-$C3FF` (28.25KB, page-granular — page size configurable via `src/kernel/pool.inc`, currently 256B = 113 pages) where the loader places relocatable task code and `.lib` libraries; allocated/freed by `allocFromPool`/`freeFromPool`/`kMalloc`/`kFree`. Task code/RAM/`kMalloc` allocate from the **bottom**, libraries from the **top** (`dlAllocHi`), so a library can never split the task region. |
 | **RAM** | Random Access Memory | Read-write memory; C64 has 64KB, all available under GordonOS |
-| **Raster commit** | Per-frame sprite publish | `rasterCommit`, called from `irqHandler` at raster line 0: shadow → `$D000-$D02E`, `$D010` assembled from the per-sprite X-MSB flags, sprite pointers → `$07F8-$07FF`, collision latch from `$D01E`/`$D01F`, and the `$D015` enable masked by display ownership (only the displayed task's sprites show). **It commits nothing at all if it finds the raster already past `SPR_COMMIT_DEADLINE` (line 30)** — the deadline guard — because publishing a new X that late would split an already-visible sprite; the position then holds for one frame instead. |
+| **Sprite commit** | Per-frame sprite publish | `spriteCommit`, called from the NMI frame service below the picture: shadow → `$D000-$D02E`, `$D010` assembled from the per-sprite X-MSB flags, sprite pointers → `$07F8-$07FF`, and the `$D015` enable masked by display ownership (only the displayed task's sprites show). A frame whose NMI an REU transfer held past its window, or in which `kSpritePos` is mid-write (`sprBusy`), commits nothing; the position then holds for one frame. |
 | **Reentrant** | Multi-instance shared code | A task (`KF_REENTRANT`) whose code is shared by name; each instance gets its own `dataPtr` buffer. `ps` shows `shared`. |
 | **Re-runnable** | Repeatable fresh copy | A task (`KF_RE_RUNNABLE`) that may be `run` multiple times; each `run` loads a fresh pool copy (no shared code, no `? already running`). |
 | **Non-reentrant** | Single-instance task | A task without `KF_REENTRANT`/`KF_RE_RUNNABLE`; the loader refuses a second `run` of the same name with error 11 `? already running`. |
@@ -673,10 +669,10 @@ and only the task whose surface is displayed may write the shadow).
 | **SID** | Sound Interface Device | 6581/8580 chip — C64's sound synthesizer (unused by GordonOS, available to tasks) |
 | **Semaphore** | Synchronisation primitive | Counting (0-255). Tasks call `semWait` (syscall 10) to decrement, `semSignal` (syscall 11) to increment. `semOwner` records the last task to make the semaphore unavailable (1→0) for deadlock prevention on task death — best-effort for counting semaphores. Waiting tasks yield their timeslice instead of spinlocking. |
 | **SP** | Stack Pointer | 6502 register pointing to next free byte in the stack ($0100-$01FF) |
-| **Sprite shadow** | RAM mirror of the sprite registers | The live 39B block (`sprShReg` 16B X/Y, `sprShXHi` 8B, `sprShColour` 8B, 7 control bytes) that tasks write through the `sprite.lib` calls. It holds **the display owner's** state: each task's copy (plus its sheet records and frame indices — 71B) waits in its own REU block, and `sprInstall` swaps them when the display changes hands. The raster commit copies the live block to the VIC once per frame, so no task ever writes `$D000-$D02E` and there is no wrong moment to call a setter (up to one frame of latency). |
-| **`frameCount`** | Per-frame clock at `$CFFF` | Incremented by the raster commit at raster line 0, **before** the deadline guard, so it ticks exactly once per displayed frame even when a commit is skipped. Tasks compare it for **change** (8-bit, it wraps) to step an animation once per frame instead of once per 59.2 Hz scheduler tick — the two rates disagree (1.18×), which stutters. Published to tasks by `src/tasks/kernel-data.inc`. |
+| **Sprite shadow** | RAM mirror of the sprite registers | The live 39B block (`sprShReg` 16B X/Y, `sprShXHi` 8B, `sprShColour` 8B, 7 control bytes) that tasks write through the `sprite.lib` calls. It holds **the display owner's** state: each task's copy (plus its sheet records and frame indices — 71B) waits in its own REU block, and `sprInstall` swaps them when the display changes hands. The sprite commit copies the live block to the VIC once per frame, so no task ever writes `$D000-$D02E` and there is no wrong moment to call a setter (up to one frame of latency). |
+| **`frameCount`** | Per-frame clock at `$CFFF` | Incremented by the NMI frame service once per frame, below the picture (PAL line 300, NTSC 13), late or not, so it ticks exactly once per displayed frame under any load. Tasks compare it for **change** (8-bit, it wraps) to step an animation once per frame instead of once per 59.2 Hz scheduler tick — the two rates disagree (1.18×), which stutters. Published to tasks by `src/tasks/kernel-data.inc`. |
 | **`tickCount`** | Scheduler-tick clock at `$401D` | Incremented by the CIA #1 Timer A handler, so it runs at the same 59.2 Hz (PAL) as the scheduler tick and as the Sidplayer's jiffy — not at the display's 50.1 Hz. A task that has to count *time* rather than *frames* uses this. It sits immediately after the SID player's published block (`SID_POS_BLOCK` at `$4014`, whose song-jiffy count ends at `$54A9`), so that block is contiguous and an assert pins the two apart. |
-| **Sprite call group** | The five `kSprite*` calls | `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteCollide`/`kSpriteReg` — their entry stubs sit in a scavenged pocket at `$CDDE-$CDEC` rather than in the `$E000` band (which is full), and **four of the five are `sprite.lib` call entries** (`libLoad` rewrites them in place; `kSpriteCollide` is resident because it reads the kernel's collision latch). A task references them like any other kernel call; the kernel side lives in six `.pc` blocks, each pinned to a band it must sit in |
+| **Sprite call group** | The five `kSprite*` calls | `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteCollide`/`kSpriteReg` — their entry stubs sit in a scavenged pocket at `$CDDE-$CDEC` rather than in the `$E000` band (which is full), and **four of the five are `sprite.lib` call entries** (`libLoad` rewrites them in place; `kSpriteCollide` is resident because it reads the VIC's collision latches for the display owner only). A task references them like any other kernel call; the kernel side lives in six `.pc` blocks, each pinned to a band it must sit in |
 | **Sprite slot** | 64B-aligned sprite data block | One of **eight** fixed blocks — the VIC's maximum — in **one run**, pages 2 and 3 of VIC bank 0: `$0200-$03FF`, slot N at `$0200 + 64 x N`. **All eight are ordinary task sprites** — there is no reserved slot. Each holds exactly one animation frame, DMA'd in from the REU FS on demand — not a cache, no eviction. Nothing else in bank 0 can hold frames: `$0400-$07FF` is the video matrix, `$0800-$0FFF` the kernel core, `$1000-$1FFF` is character ROM to the VIC and `$2000-$3FFF` is the framebuffer |
 | **SR** | Status Register | 6502 flags (N,V,-,B,D,I,Z,C); I=interrupt disable, D=decimal mode |
 | **Surface** | REU screen slot | A 10KB REU slot (pixels + matrix + colors) holding one task's screen; 28 slots, swapped into the `$2000` framebuffer on view switch. |

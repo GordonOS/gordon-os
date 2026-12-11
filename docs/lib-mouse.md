@@ -66,8 +66,8 @@ Three properties matter to a consumer, and each is a deliberate choice:
 by the newest reading: `grpaint` does exactly that over one displayed frame.
 A median or a debounce cannot -- a level noise at half duty
   is indistinguishable from a genuine one-count move.- **A read holds CIA #1 port A for ~570 cycles**, inside `SEI` (the read sequence
-  below). One keyboard scan is skipped, and a raster commit that lands past its
-  deadline misses a frame; both recover on the next tick.
+  below). One keyboard scan is skipped, which recovers on the next tick; the
+  sprite commit runs from the NMI, which `SEI` does not hold off.
 
 `mousetest.asm` exercises both paths: its `l` key switches between the direct read
 above and `mouse.lib`, so the two fill the same fields and a disagreement is

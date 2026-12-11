@@ -35,6 +35,9 @@
 //  The message is uniform white on black, so the colour matrix never moves.
 
 .const TK_MSG_LEN = tkMsgEnd - tkMsg
+//  $D012 at PAL line 300, with $D011 bit 7 set: the low byte from which the frame
+//  is the next one's lead-in, before its picture (NTSC never reaches it).
+.const TK_LEAD_LO = 300 - 256
 
 ticker:
     lda #0                       // mode 0: hires
@@ -319,8 +322,10 @@ tkSlot:
 // --- tkChase -- the picture back from the slot, offset A/X, behind the beam ---
 //  Screen row R (0 .. TK_NROWS-1) comes from slot + offset + 320R, 320 bytes (row
 //  24 312: the slot holds 8000). Char row R starts at line 48 + Y + 8R for Y scroll
-//  Y. It is copied once the beam has drawn it in frame TK_LAST (the raster is at
-//  56 + TK_YOLD + 8R or below) or that frame is over, and is late if the beam has
+//  Y. A frame, as frameCount counts it, starts at the NMI's fire line, below the
+//  picture (PAL 300, NTSC 13), so PAL lines 300-311 come before its picture. Row R
+//  is copied once the beam has drawn it in frame TK_LAST (the raster is at
+//  56 + TK_YOLD + 8R or below, before line 300) or that frame is over, and is late if the beam has
 //  reached it in the next one (line 48 + TK_YNEW + 8R) by the time it is written.
 //  TK_TORN = the first late row ($FF: none). Clobbers A, X, Y, kPtr, kArg..kArg+4.
 tkChase:
@@ -360,12 +365,14 @@ tkChWait:
     lda frameCount
     cmp TK_LAST
     bne tkChGo                   // frame TK_LAST is over: no more waiting
-    lda $d011
-    bmi tkChGo                   // lines 256 and up: below the picture
-    lda TK_LINE
-    cmp $d012
-    beq tkChGo
-    bcs tkChWait                 // the beam is still above the row's end
+    jsr tkBeam                   // A = the line's low byte, C = its bit 8
+    bcc tkChWaitLine
+    cmp #TK_LEAD_LO
+    bcs tkChWait                 // PAL 300-311: this frame's picture is still to come
+    bcc tkChGo                   // 256-299: below the picture
+tkChWaitLine:
+    cmp TK_LINE
+    bcc tkChWait                 // the beam is still above the row's end
 tkChGo:
     lda TK_SRC
     sta kArg
@@ -402,8 +409,12 @@ tkChWrite:
     beq tkChNext
     cmp #1
     bne tkChLate
-    lda $d011
-    bmi tkChLate                 // lines 256 and up: past the whole picture
+    jsr tkBeam
+    bcc tkLateLine
+    cmp #TK_LEAD_LO
+    bcs tkChNext                 // PAL 300-311: the next picture has not begun
+    bcc tkChLate                 // 256-299: past the whole picture
+tkLateLine:
     lda TK_LINE
     sec
     sbc #8
@@ -411,7 +422,7 @@ tkChWrite:
     sbc TK_YOLD
     clc
     adc TK_YNEW                  // the row's first line in the next frame
-    cmp $d012
+    cmp TK_BEAM
     beq tkChLate
     bcs tkChNext                 // the row starts below the beam
 tkChLate:
@@ -451,9 +462,12 @@ tkLineToRow24:
     lda frameCount
     cmp TK_LAST
     bne tkL24Go                  // frame TK_LAST is over
-    lda $d011
-    bmi tkL24Go                  // lines 256 and up: below the picture
-    lda $d012
+    jsr tkBeam
+    bcc tkL24Line
+    cmp #TK_LEAD_LO
+    bcs tkLineToRow24            // PAL 300-311: this frame's picture is still to come
+    bcc tkL24Go                  // 256-299: below the picture
+tkL24Line:
     cmp #248
     bcc tkLineToRow24
 tkL24Go:
@@ -477,6 +491,21 @@ tkL24Hi:
     dex
     bpl tkL24Hi
     plp
+    rts
+
+// --- tkBeam -- the beam's line, read consistently ---
+//  $D011 bit 7 and $D012 are one 9-bit line in two registers: read separately, a
+//  wrap from line 311 to 0 between the reads gives line 256. $D012 is read before
+//  and after $D011, and the read repeats if the line moved.
+//  Output: A = TK_BEAM = bits 0-7, C = bit 8. Clobbers X.
+tkBeam:
+    ldx $d012
+    lda $d011
+    cpx $d012
+    bne tkBeam
+    asl                          // C = bit 8
+    stx TK_BEAM
+    txa
     rts
 
 // --- tkDrawColumn -- horizontal: up to four rows of column 39 (under the border) ---

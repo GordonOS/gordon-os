@@ -1486,18 +1486,14 @@ latency**, and the rule "read back your own state, never `$D000`".
 
 Two boundaries to know:
 
-- **The deadline guard.** If the commit is late — a long `SEI` burst straddling
-  line 0, e.g. a big REU transfer or a screen clear — it publishes **nothing at
-  all** and the sprite holds its previous position for that frame. A hold, not a
-  split, and only under a burst that also comes from the task that *owns* the
-  display.
-- **A sprite in the top border (y < 31) is not covered**, because the beam has
-  already drawn it when the commit runs. The guard is a fixed line, not a
-  per-sprite scan. This is an accepted tear: a design limit, not
-  a bug to file.
+- **The commit is not held off by `SEI`.** It runs from the NMI frame service below
+  the picture (PAL line 300, NTSC 13), so it lands every frame while tasks print
+  and scroll. It skips a frame only when an REU transfer held the NMI past its
+  window, or while `kSpritePos` is writing a position: the sprite holds its
+  previous position for that frame — a hold, never a split.
 
-You cannot go finer than that, so don't try: `$D012`/`$D019`/`$D01A` are
-kernel-owned, and there is **no sprite multiplexing** — one slot is one position
+You cannot go finer than that, so don't try: the VIC's interrupts are off, and
+there is **no sprite multiplexing** — one slot is one position
 per frame. Raster-locked means *per frame*, not *per raster line*.
 
 #### What you must lock: sampling, then quantisation
@@ -1505,8 +1501,8 @@ per frame. Raster-locked means *per frame*, not *per raster line*.
 **1. Sample the display's clock, not the scheduler's.** The tick runs at
 **59.2 Hz** and the display at **50.1 Hz**, so an animation stepped once per tick
 gets **1.18 updates per frame** — some frames show two steps, the next none.
-`frameCount` (`$CFF8`) is incremented by the commit at line 0 *before* the
-deadline guard, so it ticks exactly once per frame even when a commit is skipped.
+`frameCount` (`$CFFF`) is incremented by the NMI frame service once per frame,
+below the picture, so it ticks exactly once per frame even when a commit is skipped.
 Compare it for **change** — it is 8-bit and wraps, so never for frames elapsed:
 
 ```asm
@@ -1569,10 +1565,10 @@ to avoid — a ball that jumps two pixels in one frame and none in the next
   walk-cycle frame is fine), never once per displayed frame for all eight — and
   pre-load frame 0 *before* you enable the sprite, so the first thing on screen
   is complete art.
-- **The commit runs at raster line 0** and has a deadline: a commit that reaches
-  the raster past `SPR_COMMIT_DEADLINE` (line 30) publishes **nothing at all**,
-  because publishing a new X after the beam has reached that sprite splits it.
-  The position then holds for one frame — a hold, not a tear.
+- **The commit runs from the NMI, below the picture** (PAL line 300, NTSC 13).
+  A frame whose NMI an REU transfer held past its window publishes **nothing**,
+  and so does one in which `kSpritePos` is mid-write; the position then holds for
+  one frame — a hold, not a tear.
 - The sprite data pointers (`$07F8-$07FF`) live inside the per-surface video
   matrix (`$0400-$07FF`) that `surfLoad` DMAs on every display switch, so the
   commit re-applies them every frame. That self-heals them after any surface DMA;
@@ -1853,9 +1849,9 @@ On exit, call `kFreeScreen` before `syscall #0`:
 
 | Resource | Status |
 |---|---|
-| VIC-II (graphics, sprites) | Free — no raster IRQ configured |
+| VIC-II (graphics, sprites) | The kernel's: sprites through the `kSprite*` calls, the fine scroll and a per-frame hook through your frame state ([kernel.md](kernel.md#frame-state--fine-scroll-and-frame-hook)); every VIC interrupt is off |
 | SID (sound) | Free |
-| CIA #2 (timers, I/O) | Free |
+| CIA #2 (timers, I/O) | Timer A is the kernel's frame timer (the NMI) and `$DD00`'s low bits select the VIC bank; Timer B is free |
 | CIA #1 Timer B | Free (Timer A used by kernel) |
 | $A000-$BFFF RAM | Free (BASIC ROM banked out; kernel data at $4000-$4FFF) |
 | $4000-$4FFF RAM | Partially used (TCB table at $4000, rest free above kernel data) |
@@ -2420,12 +2416,11 @@ Two measured facts drive this:
   every cursor move, but the document size only after an edit), and remember that
   a pass longer than a frame cannot be hidden by choosing when to start it.
 
-Start the remaining writes where the beam cannot catch them: `rasterCommit` bumps
-`frameCount` at raster 0, so waiting for it to change puts the beam at the top of
-the frame — 243 rasters (15 ms) before row 24 is scanned, which covers a ten-cell
-field. Reading `$D012` and `frameCount` is free; **writing** `$D012` moves the
-kernel's raster interrupt, so a task must never write it. See `edStatusGate`
-(`src/tasks/dynamic/edit.inc`).
+Start the remaining writes where the beam cannot catch them: the NMI frame service
+bumps `frameCount` below the picture (PAL raster 300), so waiting for it to change
+puts the beam under the picture — over 250 rasters (16 ms) before row 24 is scanned,
+which covers a ten-cell field. Reading `$D012` and `frameCount` is free. See
+`edStatusGate` (`src/tasks/dynamic/edit.inc`).
 
 ---
 

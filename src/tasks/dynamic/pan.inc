@@ -31,6 +31,10 @@
 //  The pattern is uniform white on black: the colour matrix is set once, at the
 //  start, and never moves.
 
+//  $D012 at PAL line 300, with $D011 bit 7 set: the low byte from which the frame
+//  is the next one's lead-in, before its picture (NTSC never reaches it).
+.const PN_LEAD_LO = 300 - 256
+
 pan:
     lda #0                       // mode 0: hires
     ldx #6;   stx kArg           // border: blue
@@ -291,10 +295,12 @@ pnYUGo:
     rts
 
 // --- pnCopy -- the window (cells PN_COL .. +39) to the screen, behind the beam ---
-//  Char row R starts at line 48 + Y + 8R for Y scroll Y. Row R is copied once the
-//  beam has drawn it in frame PN_LAST (the raster is at 56 + PN_YOLD + 8R or below)
-//  or that frame is over, and is late if the beam has reached it in the next one
-//  (line 48 + PN_Y + 8R) by the time it is written.
+//  Char row R starts at line 48 + Y + 8R for Y scroll Y. A frame, as frameCount
+//  counts it, starts at the NMI's fire line, below the picture (PAL 300, NTSC 13),
+//  so PAL lines 300-311 come before its picture. Row R is copied once the beam has
+//  drawn it in frame PN_LAST (the raster is at 56 + PN_YOLD + 8R or below, before
+//  line 300) or that frame is over, and is late if the beam has reached it in the
+//  next one (line 48 + PN_Y + 8R) by the time it is written.
 //  The screen is written only while it is displayed (kbFocus = this task, tested
 //  with the write under sei): a display switch stops the copy, leaving PN_DIRTY
 //  set, and the loop copies the whole window again when the screen comes back.
@@ -355,12 +361,14 @@ pnWait:
     lda frameCount
     cmp PN_LAST
     bne pnGo                     // frame PN_LAST is over: no more waiting
-    lda $d011
-    bmi pnGo                     // lines 256 and up: below the picture
-    lda PN_LINE
-    cmp $d012
-    beq pnGo
-    bcs pnWait                   // the beam is still above the row's end
+    jsr pnBeam                   // A = the line's low byte, C = its bit 8
+    bcc pnWaitLine
+    cmp #PN_LEAD_LO
+    bcs pnWait                   // PAL 300-311: this frame's picture is still to come
+    bcc pnGo                     // 256-299: below the picture
+pnWaitLine:
+    cmp PN_LINE
+    bcc pnWait                   // the beam is still above the row's end
 pnGo:
     lda PN_PTR
     sta reuFsPtr
@@ -389,8 +397,12 @@ pnGo:
     beq pnRowNext
     cmp #1
     bne pnRowLate
-    lda $d011
-    bmi pnRowLate                // lines 256 and up: past the whole picture
+    jsr pnBeam
+    bcc pnLateLine
+    cmp #PN_LEAD_LO
+    bcs pnRowNext                // PAL 300-311: the next picture has not begun
+    bcc pnRowLate                // 256-299: past the whole picture
+pnLateLine:
     lda PN_LINE
     sec
     sbc #8
@@ -398,7 +410,7 @@ pnGo:
     sbc PN_YOLD
     clc
     adc PN_Y                     // line 48 + PN_Y + 8R: the row's first line
-    cmp $d012
+    cmp PN_BEAM
     beq pnRowLate
     bcs pnRowNext                // the row starts below the beam
 pnRowLate:
@@ -433,6 +445,21 @@ pnCopyLost:
     plp
     lda #1
     sta PN_DIRTY                 // the whole window again once it is displayed
+    rts
+
+// --- pnBeam -- the beam's line, read consistently ---
+//  $D011 bit 7 and $D012 are one 9-bit line in two registers: read separately, a
+//  wrap from line 311 to 0 between the reads gives line 256. $D012 is read before
+//  and after $D011, and the read repeats if the line moved.
+//  Output: A = PN_BEAM = bits 0-7, C = bit 8. Clobbers X.
+pnBeam:
+    ldx $d012
+    lda $d011
+    cpx $d012
+    bne pnBeam
+    asl                          // C = bit 8
+    stx PN_BEAM
+    txa
     rts
 
 pnName:

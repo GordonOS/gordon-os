@@ -128,8 +128,9 @@ frame after regaining the display shows exactly what you left.
   (`1` when x ≥ 256).
 - **Output:** `C=0` applied. `C=1` rejected (not the display owner, or sprite ≥ 8).
 - **Clobbers:** A, X, Y. All three are inputs, so there is nothing to preserve.
-- **Writes only the shadow.** The raster commit publishes it in the vertical
-  blank, so there is no wrong moment to call this and the effect appears at the
+- **Writes only the shadow.** The kernel's sprite commit publishes it once per
+  frame from the NMI frame service, below the picture, so there is no wrong moment
+  to call this and the effect appears at the
   next frame boundary (up to one frame of latency). No `$D012` polling, no
   waiting.
 - **Coordinates are display-window coordinates**: the 40-column window's left
@@ -219,7 +220,7 @@ positions it left, with its own control bytes — nothing to re-assert.
 
 ## Losing the library
 
-The publish path is **kernel-only by construction**: the raster commit reads the
+The publish path is **kernel-only by construction**: the sprite commit reads the
 kernel's own state and never calls into the library, so a task whose `sprite.lib`
 has been released (`kLibHold`) or evicted keeps its sprites displayed perfectly —
 frozen on the last state that was published. Every setter then calls `libTrap`
@@ -258,7 +259,7 @@ only hold one of them.
 ## See also
 
 - [`kernel.md`](kernel.md) → *Sprites* — the kernel side: the shadow layout, the
-  raster commit, `sprInstall`, the per-task REU block and the warm-boot reset.
+  sprite commit, `sprInstall`, the per-task REU block and the warm-boot reset.
 - [`programmers-guide.md`](programmers-guide.md) → *Sprites* — how to drive
   sprites from a task, with the focus, frame and collision rules.
 - [`kernel-call-inventory.md`](kernel-call-inventory.md) — the full call table.

@@ -32,24 +32,11 @@ irqHandler:
     and #$10
     bne irqBrk
 
-    // --- Dispatch. Two interrupt sources: VIC raster + CIA Timer A. ---
-    //  $D019 bit 0 is the raster flag, cleared by WRITING a 1 to it; $DC0D is
-    //  cleared by READING it. Each ack happens exactly once, and neither may be
-    //  skipped -- a missing VIC ack means the interrupt re-fires forever and the
-    //  machine locks up.
-    //  WARNING: test bit 0, never the whole register: bits 4-6 of $D019 always
-    //  read 1, so `lda $d019 / beq` is never taken, and every CIA tick would run
-    //  the raster branch -- a second sprite commit and frame count 59 times a
-    //  second, mid-frame.
-    lda $d019
-    and #$01
-    beq irqNotVic               // not the raster: the CIA tick alone
-    sta $d019                   // ack the raster flag (writes $01)
-    jsr rasterCommit            // sprite state -> $D000-$D02E in vblank.
-                                // Runs with I=1: no CLI, no kernel calls, no
-                                // kernel ZP.
-
-irqNotVic:
+    // --- Dispatch. One interrupt source: CIA #1 Timer A, the scheduler tick. ---
+    //  The VIC raster interrupt is off ($D01A = 0, init.inc): the per-frame work
+    //  (the sprite commit, the frame counter, the colours, the fine scroll) runs
+    //  from the NMI frame service (nmi.inc), which `sei` cannot hold off.
+    //  $DC0D is cleared by READING it, exactly once.
     lda $dc0d                   // ack CIA #1 Timer A
     and #$01                    // ONLY Timer A may reach the scheduler --
     beq irqResume               // a raster-only interrupt must not switch

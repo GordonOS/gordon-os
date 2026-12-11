@@ -1,6 +1,6 @@
 """py65 test of the eight sprite slots ($0200 + 64N, pages 2-3): sprFrameDma puts each
 frame in its slot and writes nothing else in $0200-$0FFF; sprRestoreFrames fills all
-eight from sprFrameIdx; rasterCommit publishes the pointer bytes ($08..$0F).
+eight from sprFrameIdx; spriteCommit publishes the pointer bytes ($08..$0F).
 With --base DIR (a gordon-os.prg + main.sym of another build), the same frames are
 also loaded on that kernel and must give the same bytes in slot N.
 Usage: python tests/py65/sprite_slots.py [--base DIR] [root]"""
@@ -101,12 +101,12 @@ for k in KERNELS:
     low = sorted(a for a in w if 0x0200 <= a < 0x1000 and not any(addrs[n] <= a < addrs[n] + 64 for n in range(8)))
     check("%s sprRestoreFrames fills all eight slots from sprFrameIdx" % k, ok)
     check("%s sprRestoreFrames writes nothing else in $0200-$0FFF" % k, not low, str([hex(a) for a in low[:6]]))
-    # rasterCommit publishes the pointer bytes
+    # spriteCommit publishes the pointer bytes
     m.mem[0xD012] = 0
     m.poke(S["sprShEnable"], 0xFF)
     m.poke(S["sprPubMask"], 0xFF)
-    call(m, S["rasterCommit"])
-    check("%s rasterCommit publishes $07F8-$07FF = the pointer bytes" % k,
+    call(m, S["spriteCommit"])
+    check("%s spriteCommit publishes $07F8-$07FF = the pointer bytes" % k,
           list(m.mem[0x07F8:0x0800]) == [a // 64 for a in addrs], str(list(m.mem[0x07F8:0x0800])))
 
 if BASE:

@@ -388,8 +388,8 @@ taskShadowHi:      .fill MAX_TASKS, 0
 //    $CD9F-$CDFF  sprBlkAddr + sprRestoreFrames, the 5 public stubs and
 //                 sprPtrBytes
 //    $1CC0-$1D3F  sprFrameDma          (128B pocket, below the data heap $1D40)
-//    rasterCommit and sprInstall are in kernel.asm's code chains
-//                 (raster-commit.inc, spr-install.inc)
+//    spriteCommit and sprInstall are in kernel.asm's code chains
+//                 (sprite-commit.inc, spr-install.inc)
 //    $CFA4-$CFFF  tables + state       (92B pocket, above char-shadow $CE00)
 //  The call entries are NOT in the $FF7E-$FFF9 run's bottom: that run is the gfx
 //  scratch's growth headroom. sid.lib's two entries and ipc.lib's two, with both
@@ -445,10 +445,6 @@ taskShadowHi:      .fill MAX_TASKS, 0
 //  ($186F). The sprite gate is in the loader band; see sprite.inc.
 .assert "sprite: moved sysExit fits below spriteFrame ($1CC0)", (sysExitMovedEnd <= $1CC0) ? 1 : 0, 1
 .assert "sprite: moved spawnCore piece fits below taskLo ($186F)", (spawnPieceEnd <= $186F) ? 1 : 0, 1
-//  The deadline guard only holds if the deadline is BEFORE the first line a
-//  sprite can be visible on: a sprite at Y=31 is displayed from line 32 on PAL,
-//  so a deadline above 31 would skip commits that were still in time.
-.assert "sprite: commit deadline precedes the earliest sprite line", (SPR_COMMIT_DEADLINE <= 31) ? 1 : 0, 1
 // --- sprite: task-facing ABI, mirrored in jumptable.inc ---
 .assert "jumptable.inc alias: kSpriteSheet moved", kSpriteSheet, $CDDE
 .assert "jumptable.inc alias: kSpriteFrame moved", kSpriteFrame, $CDE1
@@ -501,6 +497,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: sprShadow moved", sprShReg, $CFBC
 .assert "kernel-data.inc alias: sprFrameIdx moved", sprFrameIdx, $CFE3
 .assert "kernel-data.inc alias: frameCount moved", sprFrameCount, $CFFF
+.assert "kernel-data.inc alias: sprBusy moved", sprBusy, $CFFD
 .assert "tune flag byte sits at $CFA3", sidFlagByte, $CFA3
 .assert "sprite-shadow.inc alias: SPR_SLOT0 changed", SPRITE_SLOT0, $0200
 .assert "sprite-shadow.inc alias: SPR_SLOT4 changed", SPRITE_SLOT4, $0300
@@ -740,7 +737,7 @@ reuDirBuf:
 // ==========================================
 //  Nothing is pinned between the loader band ($4310-$52DB) and the pool at
 //  $5300: the font helpers, pool-top, cursor helpers, slot-shadow,
-//  scrollScreenSlot, sprInstall and rasterCommit live in kernel.asm's band tail
+//  scrollScreenSlot, sprInstall and spriteCommit live in kernel.asm's band tail
 //  and chain tail. See docs/memory-map.md.
 // ==========================================
 
