@@ -135,52 +135,99 @@ gfxOp:      .byte 0
 //  Input: X = task index (slot from taskGfxReu*); X preserved
 //  The three transfers are the SAME SEQUENCE in both directions: the slot end is
 //  always kArg and the framebuffer end always kPtr, and only the REU command
-//  differs. So the body is shared and each DMA takes its direction from Y.
-//  Clobbers: A, Y, kPtr, kArg..kArg+4
+//  differs. So the blocks are ONE table (`surfBlk`) and one loop, and the
+//  direction lives in `surfDir` -- which leaves Y free to index the loop, and
+//  the kReu* entries preserve Y, so it survives each transfer.
+//  Clobbers: A, Y, kPtr, kArg..kArg+5
+.const SURF_BLKS = 3
 surfSave:
-    ldy #$90                    // framebuffer -> slot
-    jmp surfXfer
+    lda #REU_EXEC | REU_CMD_C64_TO_REU      // framebuffer -> slot
+    bne sxGo                                // always
 surfLoad:
-    ldy #$91                    // slot -> framebuffer
-    jmp surfXfer
+    lda #REU_EXEC | REU_CMD_REU_TO_C64      // slot -> framebuffer
+sxGo:
+    sta surfDir
+    lda #0
+    sta kArg+5                  // the argument block's spare byte stays clear
+    ldy #0
+sxLoop:
+    lda taskGfxReuLo,x          // the slot end: taskGfxReu + this block's offset
+    clc
+    adc surfBlk+0,y
+    sta kArg
+    lda taskGfxReuHi,x
+    adc surfBlk+1,y
+    sta kArg+1
+    lda taskGfxReuBank,x
+    adc #0
+    sta kArg+2
+    lda surfBlk+2,y             // the C64 end
+    sta kPtr
+    lda surfBlk+3,y
+    sta kPtr+1
+    lda surfBlk+4,y             // ...and the length
+    sta kArg+3
+    lda surfBlk+5,y
+    sta kArg+4
+    jsr surfDma
+    tya
+    clc
+    adc #6
+    tay
+    cpy #SURF_BLKS*6
+    bcc sxLoop
+    rts
 
-// --- surfDma -- run one transfer in the direction Y names ---
-//  In: Y = $90 (C64 -> REU) or $91 (REU -> C64), with kPtr/kArg..kArg+4 set
+surfDir:    .byte 0
+//  Per block, six bytes: the slot offset (lo, hi), the C64 address, the length.
+//  The pixels are the whole bitmap: slot+0 against $2000-$3FFF. The matrix and
+//  colour RAM are one $0400 page each, at slot+$2000/$2400 and $0400/$D800.
+surfBlk:
+    .byte $00, $00, $00, $20, $00, $20      // pixels:      slot+$0000 <-> $2000, $2000
+    .byte $00, $20, $00, $04, $00, $04      // matrix:      slot+$2000 <-> $0400, $0400
+    .byte $00, $24, $00, $D8, $00, $04      // colour RAM:  slot+$2400 <-> $D800, $0400
+
+// --- surfDma -- run one transfer in the direction surfDir names ---
+//  In: surfDir = $90 (C64 -> REU) or $91 (REU -> C64), with kPtr/kArg..kArg+4 set
 //  Both kReu* entries preserve X and Y, so a caller's Y survives the transfer.
 //  Clobbers: A
 surfDma:
-    tya
-    and #1                      // $90 -> 0, $91 -> 1
-    bne surfDmaTo
+    lda surfDir
+    lsr                         // $90 -> C=0, $91 -> C=1
+    bcs sdmReu
     jmp kReuFromC64
-surfDmaTo:
+sdmReu:
     jmp kReuToC64
 
-surfXfer:
-    // pixels: $2000-$3FFF <-> slot+0
-    lda taskGfxReuLo,x; sta kArg
-    lda taskGfxReuHi,x; sta kArg+1
-    lda taskGfxReuBank,x; sta kArg+2
-    lda #<$2000; sta kPtr
-    lda #>$2000; sta kPtr+1
-    lda #<$2000; sta kArg+3
-    lda #>$2000; sta kArg+4
-    lda #0; sta kArg+5
-    jsr surfDma
-    // matrix: slot+$2000 <-> $0400-$07FF (kArg lo + kArg+5 survive the DMA)
-    lda taskGfxReuHi,x; clc; adc #>$2000; sta kArg+1
-    lda taskGfxReuBank,x; adc #0; sta kArg+2
-    lda #<$0400; sta kPtr
-    lda #>$0400; sta kPtr+1
-    lda #<$0400; sta kArg+3
-    lda #>$0400; sta kArg+4
-    jsr surfDma
-    // color RAM: slot+$2400 <-> $D800-$DBFF (len $0400 survives too)
-    lda taskGfxReuHi,x; clc; adc #>$2400; sta kArg+1
-    lda taskGfxReuBank,x; adc #0; sta kArg+2
-    lda #<$d800; sta kPtr
-    lda #>$d800; sta kPtr+1
-    jmp surfDma                 // its rts returns to the caller's caller
+// --- nmiMute / nmiUnmute -- the display hand-over holds the NMI off ---
+//  doGfxSwitch moves 20 KB through the REU in six transfers, and every one of
+//  them is a place a task switch could land (the CIA #2 NMI is not masked by
+//  `sei`) -- and a switch moves data through the same registers. Masking the
+//  NMI for the whole hand-over therefore closes the window for ALL of it, not
+//  one transfer at a time, at the cost of a frame counter that stands still for
+//  three frames. $DD0D is the CIA's interrupt control: bit 7 selects set-vs-clear
+//  and the low bits are the per-source masks, so writing $7F (bit 7 clear)
+//  DISABLES every source. `frmTimerInit` finishes by writing $83 -- enable timer
+//  A (the frame) and timer B (the splits), which is the state restored here.
+//  WARNING: ACK BEFORE RE-ARMING. A source that came due while it was masked
+//  has latched its flag, and unmasking with that flag still set re-enters the
+//  NMI handler with nothing to serve -- the read of $DD0D clears the flags.
+//  Clobbers A.
+nmiMute:
+    lda #$7f
+    sta $dd0d
+    rts
+nmiUnmute:
+    lda $dd0d                   // acknowledge what latched while it was masked
+    lda #$83                    // timer A (the frame) + timer B (the splits)
+    sta $dd0d
+    rts
+
+//  SLED. The block above is shorter than the three unrolled copies it replaced,
+//  and doGfxSwitch's address is ABI (screen.lib calls it by name; main.asm pins
+//  it), so the bytes are given back here rather than moving everything after
+//  this point. $EA is NOP -- never $00, which is a BRK.
+.fill $EDE1-*, $ea
 
 // --- doGfxSwitch -- switch VIC display between surfaces (unified) ---
 //  Input: kArg = fromTask index, X = toTask index
@@ -191,6 +238,9 @@ surfXfer:
 doGfxSwitch:
     php                         // save caller's I flag
     sei
+    jsr nmiMute                 // no task switch and no split for the hand-over:
+                                //   every transfer below would otherwise be a
+                                //   place one could land, and it moves data
     // Blank the display for the whole hand-over. The 20 KB of surfSave +
     // surfLoad rewrites the framebuffer while the beam scans it, so without
     // this the switch shows a torn screen. DEN=0 also stops Bad Lines, and
@@ -236,22 +286,24 @@ dgsColors:
     jmp dgsDone
 dgsBlank:
     // no surface -- blank framebuffer, hires bitmap, default colors
-    lda #<$2000; sta kPtr
-    lda #>$2000; sta kPtr+1
-    lda #<$2000; sta kArg
-    lda #>$2000; sta kArg+1
+    //  Each buffer is filled to the same end in the slot and the framebuffer, so
+    //  one load serves both halves of the argument block.
+    lda #<$2000; sta kPtr; sta kArg
+    lda #>$2000; sta kPtr+1; sta kArg+1
     lda #0
     jsr kReuFillC64             // blank pixels
-    lda #<$0400; sta kPtr
-    lda #>$0400; sta kPtr+1
-    lda #<$0400; sta kArg
-    lda #>$0400; sta kArg+1
+    lda #<$0400; sta kPtr; sta kArg
+    lda #>$0400; sta kPtr+1; sta kArg+1
     lda #DEFAULT_BG_COLOR
     jsr kReuFillC64             // blank matrix (bg nibble = default bg)
     lda #<$d800; sta kPtr
     lda #>$d800; sta kPtr+1
     lda #DEFAULT_BG_COLOR       // kArg/kArg+1 = $0400 still (from matrix fill)
     jsr kReuFillC64             // fill color RAM with background color
+    //  ADDRESS-STABILITY SLACK: the two loads above share a store each, and the
+    //  bytes they save are given back here rather than shifting blitChar, whose
+    //  address string.lib links (main.asm pins it). $EA is NOP, never $00 (BRK).
+    .fill 2, $ea
     lda #VIC_D011_BITMAP; sta $d011  // bitmap on, display on, the standard low bits
     lda #VIC_D016_HIRES; sta $d016
     lda #GFX_D018; sta $d018
@@ -264,6 +316,7 @@ dgsDone:
                                 // glyph from the old surface must never
                                 // be restored onto the new one)
     lda blinkRate; sta blinkTick
+    jsr nmiUnmute               // the frame timer and the splits come back
     plp; rts                    // restore caller's I flag
 
 // --- csrSyncTail -- persist cursorOn to the surface's matrix tail ---

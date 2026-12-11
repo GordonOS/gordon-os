@@ -215,22 +215,24 @@ libNameLo:
     //       LIB_SPRITE LIB_MOUSE LIB_FSREAD LIB_JOY LIB_SCREEN
     .byte <libNameTime, <libNameFswrite, <libNameGfx, <libNameFp, <libNameString
     .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse, <libNameFsread
-    .byte <libNameJoy, <libNameScreen
+    .byte <libNameJoy, <libNameScreen, <libNameSprmult
     .fill MAX_LIBS - LIB_COUNT, 0
 libNameHi:
     .byte >libNameTime, >libNameFswrite, >libNameGfx, >libNameFp, >libNameString
     .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse, >libNameFsread
-    .byte >libNameJoy, >libNameScreen
+    .byte >libNameJoy, >libNameScreen, >libNameSprmult
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
                                                //   LIB_STRING LIB_SID LIB_IPC
                                                //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
-                                               //   LIB_JOY LIB_SCREEN (call-index bases)
+                                               //   LIB_JOY LIB_SCREEN LIB_SPRMULT
+                                               //   (call-index bases)
     .fill MAX_LIBS - LIB_COUNT, 0
 libEager:
-    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0  // LIB_GFX + LIB_FP + LIB_SPRITE +
-                                           //   LIB_MOUSE eager, the rest lazy
+    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1  // LIB_GFX + LIB_FP + LIB_SPRITE +
+                                           //   LIB_MOUSE + LIB_SPRMULT eager, the
+                                           //   rest lazy
     .fill MAX_LIBS - LIB_COUNT, 0
 
 // --- Per-dyn-slot library mask -- the 16-bit libMask each
@@ -278,7 +280,7 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
 
 //  LIB_CALLS is the width of both scan tables, and it is the ceiling the
 //  library system actually has (docs/dynamic-libraries.md section 4). The
-//  highest index in use is screen.lib's kSetCursorColor (48); 49-83 are free, and
+//  highest index in use is sprmult.lib's kSpriteVOff (53); 54-83 are free, and
 //  raising the ceiling is this one constant -- the fill below the tables holds
 //  `gfxRowLutLo` exactly where it is.
 .const LIB_CALLS = 84           // 2 tables x LIB_CALLS = the 168B $18CF-$1976 run
@@ -287,11 +289,11 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
                                 //   + ipc2 (kIpcPost/kIpcPick)
                                 //   + sprite4 (kSpriteSheet/Frame/Pos/Reg)
                                 //   + mouse1 (kMouseCall) + fsread3
-                                //   + joy1 (kJoyCall) + screen5 = 49 in use
+                                //   + joy1 (kJoyCall) + screen5 + sprmult5 = 54 in use
                                 //  WARNING: a new call index costs one byte in each
                                 //  table and nothing else; LIB_CALLS is what keeps
                                 //  the pinned tail still.
-.const LIB_CALLS_USED = 49      // call rows actually listed below
+.const LIB_CALLS_USED = 54      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
@@ -314,7 +316,9 @@ libJumpLo:
     .byte <kJoyCall                                         // 43: joy.lib
     .byte <kShareScreen, <kTakeScreenOwnership, <kViewScreen // 44-48: screen.lib
     .byte <kGetScrollRegion, <kSetCursorColor
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 49-83: unused, see below
+    .byte <kSpriteVPos, <kSpriteVLook, <kSpriteVHide        // 49-53: sprmult.lib
+    .byte <kSpriteVUpdate, <kSpriteVOff
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 54-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
@@ -336,6 +340,8 @@ libJumpHi:
     .byte >kJoyCall                                         // 43: joy.lib
     .byte >kShareScreen, >kTakeScreenOwnership, >kViewScreen // 44-48: screen.lib
     .byte >kGetScrollRegion, >kSetCursorColor
+    .byte >kSpriteVPos, >kSpriteVLook, >kSpriteVHide        // 49-53: sprmult.lib
+    .byte >kSpriteVUpdate, >kSpriteVOff
     .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 49-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
@@ -709,6 +715,40 @@ reuFsLen:           .word 0
 reuFsFlags:         .byte 0
 reuFsName:          .word 0
 cmdArgsBuf:         .fill 38, 0  // foreground-command args ( writes, command reads)
+
+// ==========================================
+//  sprmult.lib -- its five call entries and its name
+// ==========================================
+//  The multiplexer's five call entries are `jmp libTrap` stubs that `libLoad`
+//  rewrites in place, like the $CDDE block's four: sprmult.lib is EAGER, because
+//  its own hook routine is an address the task registers (taskHookLo/Hi) and the
+//  NMI jumps to. A lazy library can be released and reloaded at a DIFFERENT pool
+//  address -- dlLibCore takes the highest fit at load time -- which would leave
+//  that hook pointing into pages that now belong to something else. Eager is
+//  loaded once at spawn, nothing reloads it elsewhere, and a release puts these
+//  entries back to the fail-safe `jmp libTrap` instead of quietly reloading.
+//  `libJumpLo/Hi[49..53]` point here, so the address is only an index into that
+//  table.
+//  They take the top of the kernel data block's free run ($429C-$4303), which is
+//  the largest hole in the map after the core's growth room -- the same reasoning
+//  as $FF7E for sid.lib/ipc.lib: spend the biggest hole and leave the small ones
+//  available. The name string follows them, so one block carries both, and
+//  `$FFD6-$FFE5` stays free for the next change.
+.pc = $429C
+kSpriteVPos:    jmp libTrap
+kSpriteVLook:   jmp libTrap
+kSpriteVHide:   jmp libTrap
+kSpriteVUpdate: jmp libTrap
+kSpriteVOff:    jmp libTrap
+libNameSprmult: .text "sprmult.lib"; .byte 0
+.label sprmultEntriesEnd = *
+.assert "sprmult.lib's entries + name fit the $429C run", (sprmultEntriesEnd <= $4304) ? 1 : 0, 1
+
+// ==========================================
+//  reuDma8's bank-crossing half -- the rest of the $429C run
+// ==========================================
+.import source "kernel/reu-dma8-split.inc"
+.assert "r8Cross fits the $429C run", (r8CrossEnd <= $4304) ? 1 : 0, 1
 
 // ==========================================
 //  Scratch text buffer -- 1 KB at $C400-$C7FF

@@ -136,6 +136,24 @@
 .const kSpriteCollide   = $CDE7   // -> A = $D01E mask, X = $D01F mask (then cleared)
 .const kSpriteReg       = $CDEA   // A = value, X = shadow offset (0..SPR_SHD_SIZE-1)
 
+//  sprmult.lib (lib 12, EAGER) -- the virtual-sprite multiplexer's five call
+//  entries: 3-byte `jmp libTrap` stubs that libLoad rewrites in place, which is
+//  what an eager library's entries are (its hook is an absolute address, so
+//  nothing may reload it at a new one). `libJumpLo/Hi[49..53]` point at them;
+//  they sit in the kernel data block's free run at $429C (src/main.asm), pinned
+//  by an assert there.
+//      kSpriteVPos:    X = virtual sprite 0-31, A = x lo, Y = y, C = x high bit
+//      kSpriteVLook:   A = virtual sprite, X = colour, Y = image slot 0-7
+//      kSpriteVHide:   A = virtual sprite -- stops it being drawn
+//      kSpriteVUpdate: kPtr = the task's own frame hook (0 = none); once a frame
+//      kSpriteVOff:    stop multiplexing: the hook comes out and every virtual
+//                      sprite is forgotten
+.const kSpriteVPos      = $429C
+.const kSpriteVLook     = $429F
+.const kSpriteVHide     = $42A2
+.const kSpriteVUpdate   = $42A5
+.const kSpriteVOff      = $42A8
+
 //  sid.lib (lib 5, lazy) -- two more entries that are NOT $E000 table entries:
 //  the table is full, so their 3-byte stubs sit in the free pocket at $FF7E
 //  (src/kernel/lib.inc, pinned by src/main.asm).

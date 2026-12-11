@@ -38,7 +38,8 @@ bootFontBad:
 //  The REU address is recomputed from FONT_REC_* on every call: setfont writes
 //  the record and compact moves the data it names, so a cached address would
 //  go stale. reuDma8 then does the transfer, splitting it if the source would
-//  cross a bank (a font need not start on a bank boundary).
+//  cross a bank (a font need not start on a bank boundary); the bank goes to
+//  it in A, because $DF06 cannot be read back on a REU larger than 512 KB.
 //  Atomic: php/sei wraps the address computation and the DMA -- callers that
 //  run with IRQs enabled (rsDelErase) must not race another task's glyph.
 fontDmaTo:

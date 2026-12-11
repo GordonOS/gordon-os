@@ -117,4 +117,9 @@
 .const LIB_JOY      = 10  // 1 entry (kJoyCall), lazy -- the joystick in either port
 .const LIB_SCREEN   = 11  // 5 entries, lazy -- kShareScreen, kTakeScreenOwnership,
                           //   kViewScreen, kGetScrollRegion, kSetCursorColor
-.const LIB_COUNT    = 12  // libraries the kernel descriptor tables define
+.const LIB_SPRMULT  = 12  // 5 entries, EAGER -- the virtual-sprite multiplexer
+                          //   (kSpriteVPos/Look/Hide/Update/Off). Eager because its
+                          //   frame hook is an absolute address the NMI jumps to:
+                          //   a lazy library can be released and reloaded at a
+                          //   different pool address, which would strand the hook
+.const LIB_COUNT    = 13  // libraries the kernel descriptor tables define

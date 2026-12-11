@@ -3,8 +3,8 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**261B across 32 pockets**) and asserts the pinned pockets.
-> A green build makes **277 asserts**.
+> and their total (**175B across 32 pockets**) and asserts the pinned pockets.
+> A green build makes **300 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
 > injection and the system never boots.
@@ -58,6 +58,8 @@ main.asm  .pc=$0801  →  BASIC loader
                         — sequential after the boot task, i.e. $CD0C
           .pc=*      →  dynTaskLibMask (per-dyn-slot library mask) — $CD4C
           .pc=$CD6D  →  taskScrollTop/Bottom + scrollSeedBuf
+          .pc=$429C  →  sprmult.lib's five call entries + its name, and
+                        reu-dma8-split.inc (r8Cross) after them
           .pc=$4304  →  freeList (orphan free-list)
           dynload.inc → .pc=$4310 (loader + dlCopyArgs + dlEvLibs/dlReLibs)
           .pc=$189F  →  static data (lib runtime + libJump/libInit +
@@ -146,7 +148,9 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$4048-$404F` | 8B | | ✓ Free — between `taskKeyWait` and `taskState` (`$4050`, published and pinned) |
 | `$4050-$4275` | ~550B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
 | `$4276-$429B` | 38B | `cmdArgsBuf` | Foreground-command args buffer (shell writes, command tasks read) |
-| `$429C-$4303` | 104B | | ✓ Free — between `cmdArgsBuf` and the dynamic task tables at `$4310` |
+| `$429C-$42B6` | 27B | `main.asm` | `sprmult.lib`'s five call entries (`kSpriteVPos`/`kSpriteVLook`/`kSpriteVHide`/`kSpriteVUpdate`/`kSpriteVOff`, `jmp libTrap` stubs `libLoad` rewrites in place) + its name string |
+| `$42B7-$42F1` | 59B | `reu-dma8-split.inc` | `r8Cross`, `reuDma8`'s bank-crossing half: the 8-byte glyph read that starts in the last 8 bytes of a bank becomes two transfers, each with its own complete address setup |
+| `$42F2-$4303` | 18B | | ✓ Free — between `r8Cross` and the dynamic task tables at `$4310` |
 | `$4304-$430F` | 12B | `freeList` | Orphan free-list — size/lo/hi × 4 entries |
 | `$4310-$529D` | ~4.0KB | `dynload.inc` | Dynamic task loader: `dynLoad`, `dynParseHeader`, `dlRegister`, `dynFree`, `dlEvict`, `dlRestore`, the chunked fixup walk, `dlCopyArgs`, `dlEvLibs`/`dlReLibs`, `dlCallerPages`/`dlSelfEvictOk`/`dlSelfEvictedExit` (the library-top placement + caller-lib accounting helpers live in `pool-top.inc` below) | — it ends exactly at `warmSpriteReset`'s pin (`$529E`): no free byte
 | `$52CD-$52DB` | 15B | `kernel.asm` | `dlProbeFit` — asks the allocator whether a free run of X pages exists (trial-allocate, then hand the run straight back). Used by the pre-evict sufficiency test and the caller-sacrifice guard |

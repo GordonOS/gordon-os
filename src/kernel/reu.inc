@@ -16,6 +16,15 @@
 //  than REU_CHUNK goes as pieces (reuRun, reu-run.inc), so
 //  the NMI frame timer is never held off longer than one.
 //
+//  WARNING: THE SPLIT GATE COMES BEFORE THE SET-UP, NEVER AFTER IT.
+//  splitGate spins (up to 1,280 cycles) and `sei` does not mask the CIA #2
+//  NMI, so a task switch can land inside it -- and the tick's own path moves
+//  data (the per-task stack image, sprInstall, a surface swap on a screen
+//  change), which leaves $DF02-$DF0A describing THAT transfer. Anything set
+//  before the wait would then be triggered with another transfer's addresses:
+//  a 300-byte DMA aimed at $0100 overwrites the live stack, the sprite blocks
+//  and the saved stack images. A wait with no state pending costs nothing.
+//
 //  Common parameter block (ToC64/FromC64):
 //    kPtr/kPtr+1  = C64 address
 //    kArg/kArg+1  = REU address (16-bit within bank)
@@ -60,14 +69,14 @@ reuSetup:
 reuToC64:
     php
     sei
+    lda kArg+4
+    beq rtcSetup                // under 256 bytes: too short to hold a split back far
+    jsr splitGate               // BEFORE the set-up: see the WARNING at the top
+rtcSetup:
     jsr reuSetup
     lda #REU_CTRL_INC
     sta $df0a
     lda kArg+4
-    beq rtcShort                // under 256 bytes: too short to hold a split back far
-    jsr splitGate               // not across a raster split (frame-scroll.inc)
-    lda kArg+4
-rtcShort:
     cmp #>REU_CHUNK
     lda #REU_EXEC | REU_CMD_REU_TO_C64
     bcs rtcLong                 // one piece or more: reuRun splits it
@@ -87,14 +96,14 @@ rtcWait:
 reuFromC64:
     php
     sei
+    lda kArg+4
+    beq rfcSetup
+    jsr splitGate               // BEFORE the set-up: see the WARNING at the top
+rfcSetup:
     jsr reuSetup
     lda #REU_CTRL_INC
     sta $df0a
     lda kArg+4
-    beq rfcShort                // under 256 bytes: too short to hold a split back far
-    jsr splitGate
-    lda kArg+4
-rfcShort:
     cmp #>REU_CHUNK
     lda #REU_EXEC | REU_CMD_C64_TO_REU
     bcs rfcLong                 // one piece or more: reuRun splits it

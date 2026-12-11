@@ -11,7 +11,7 @@
 > `jsr kSyscall` finds 1 call: `tools/assemble-tasks.asm` defines
 > `.const syscall = kSyscall`, and essentially every task calls it as
 > `jsr syscall`, not `jsr kSyscall`. Folding those in puts `kSyscall` in
-> **first place (230 calls)**. See the aliasing note in Methodology.
+> **first place (234 calls)**. See the aliasing note in Methodology.
 
 ## Methodology
 
@@ -97,28 +97,28 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1283 total call sites** found across `src/`.
+- **1292 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 230 | 52 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kSyscall`](#ksyscall) | `$E090` | 234 | 53 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
 | [`kNewline`](#knewline) | `$E00C` | 143 | 26 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 122 | 33 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 95 | 16 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 56 | 15 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
-| [`kSwitchView`](#kswitchview) | `$E054` | 34 | 21 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
+| [`kSwitchView`](#kswitchview) | `$E054` | 35 | 22 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
+| [`kReadKey`](#kreadkey) | `$E018` | 32 | 18 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 32 | 17 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
-| [`kReadKey`](#kreadkey) | `$E018` | 31 | 17 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuToC64`](#kreutoc64) | `$E069` | 31 | 15 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
+| [`kBlinkReset`](#kblinkreset) | `$E0C0` | 28 | 17 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kReuFillReu`](#kreufillreu) | `$E072` | 28 | 12 | Fill a REU memory region with a constant byte (fixed C64 source address, incrementing REU address). |
-| [`kBlinkReset`](#kblinkreset) | `$E0C0` | 27 | 16 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 25 | 3 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
-| [`kAllocScreen`](#kallocscreen) | `$E04E` | 23 | 20 | Allocate a 10KB REU surface slot for the current task, cleared to pixels=0/bg0; colours come from `kArg`. |
+| [`kAllocScreen`](#kallocscreen) | `$E04E` | 24 | 21 | Allocate a 10KB REU surface slot for the current task, cleared to pixels=0/bg0; colours come from `kArg`. |
+| [`kDisableCursor`](#kdisablecursor) | `$E015` | 23 | 20 | Disable the blinking block cursor for the running task; persisted to the surface's matrix tail. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 23 | 23 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
-| [`kDisableCursor`](#kdisablecursor) | `$E015` | 22 | 19 | Disable the blinking block cursor for the running task; persisted to the surface's matrix tail. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 22 | 22 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kEnableCursor`](#kenablecursor) | `$E012` | 20 | 8 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
@@ -161,7 +161,7 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **230 calls** across 52 file(s)
+``$E090`` — **234 calls** across 53 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
@@ -192,6 +192,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/dynamic/maze.inc` | 4 |
 | `src/tasks/dynamic/spirog.inc` | 4 |
 | `src/tasks/dynamic/sprdemo.inc` | 4 |
+| `src/tasks/dynamic/sprmult.inc` | 4 |
 | `src/tasks/cmd/banner.inc` | 3 |
 | `src/tasks/cmd/compact.inc` | 3 |
 | `src/tasks/cmd/copy.inc` | 3 |
@@ -363,7 +364,7 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 
 ### kSwitchView
 
-``$E054`` — **34 calls** across 21 file(s)
+``$E054`` — **35 calls** across 22 file(s)
 
 Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes.
 
@@ -389,6 +390,34 @@ Switch the VIC-II display to another task's screen -- changes only what's shown,
 | `src/tasks/dynamic/pan.inc` | 1 |
 | `src/tasks/dynamic/spirog.inc` | 1 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
+### kReadKey
+
+``$E018`` — **32 calls** across 18 file(s)
+
+Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@').
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/musedit.inc` | 7 |
+| `src/tasks/dynamic/grknoid.inc` | 4 |
+| `src/tasks/cmd/mousetest.inc` | 2 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/grpaint.inc` | 2 |
+| `src/tasks/dynamic/grview.inc` | 2 |
+| `src/tasks/dynamic/bars.inc` | 1 |
+| `src/tasks/dynamic/fpdemo.inc` | 1 |
+| `src/tasks/dynamic/gfxdemo.inc` | 1 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/maze.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/spirog.inc` | 1 |
+| `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
 ### kReuFromC64
@@ -417,32 +446,6 @@ DMA-copy a block from C64 memory to the REU (both addresses increment).
 | `src/tasks/dynamic/shell.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
-### kReadKey
-
-``$E018`` — **31 calls** across 17 file(s)
-
-Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@').
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/musedit.inc` | 7 |
-| `src/tasks/dynamic/grknoid.inc` | 4 |
-| `src/tasks/cmd/mousetest.inc` | 2 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/dynamic/grpaint.inc` | 2 |
-| `src/tasks/dynamic/grview.inc` | 2 |
-| `src/tasks/dynamic/bars.inc` | 1 |
-| `src/tasks/dynamic/fpdemo.inc` | 1 |
-| `src/tasks/dynamic/gfxdemo.inc` | 1 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/maze.inc` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-| `src/tasks/dynamic/spirog.inc` | 1 |
-| `src/tasks/dynamic/sprdemo.inc` | 1 |
-| `src/tasks/dynamic/ticker.inc` | 1 |
-
 ### kReuToC64
 
 ``$E069`` — **31 calls** across 15 file(s)
@@ -467,6 +470,32 @@ DMA-copy a block from the REU to C64 memory (both addresses increment).
 | `src/tasks/dynamic/musedit.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
+### kBlinkReset
+
+``$E0C0`` — **28 calls** across 17 file(s)
+
+Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/edit.inc` | 6 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/grknoid.inc` | 2 |
+| `src/tasks/dynamic/grpaint.inc` | 2 |
+| `src/tasks/dynamic/grview.inc` | 2 |
+| `src/tasks/dynamic/musedit.inc` | 2 |
+| `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/dynamic/bars.inc` | 1 |
+| `src/tasks/dynamic/basicedit.inc` | 1 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/sidplay.asm` | 1 |
+| `src/tasks/dynamic/spirog.inc` | 1 |
+| `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
 ### kReuFillReu
 
 ``$E072`` — **28 calls** across 12 file(s)
@@ -488,31 +517,6 @@ Fill a REU memory region with a constant byte (fixed C64 source address, increme
 | `src/kernel/screen-io.inc` | 1 |
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
 
-### kBlinkReset
-
-``$E0C0`` — **27 calls** across 16 file(s)
-
-Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/edit.inc` | 6 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/dynamic/grknoid.inc` | 2 |
-| `src/tasks/dynamic/grpaint.inc` | 2 |
-| `src/tasks/dynamic/grview.inc` | 2 |
-| `src/tasks/dynamic/musedit.inc` | 2 |
-| `src/tasks/cmd/mousetest.inc` | 1 |
-| `src/tasks/dynamic/bars.inc` | 1 |
-| `src/tasks/dynamic/basicedit.inc` | 1 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/sidplay.asm` | 1 |
-| `src/tasks/dynamic/spirog.inc` | 1 |
-| `src/tasks/dynamic/sprdemo.inc` | 1 |
-| `src/tasks/dynamic/ticker.inc` | 1 |
-
 ### kReuDirPageDma
 
 ``$E0B4`` — **25 calls** across 3 file(s)
@@ -527,7 +531,7 @@ DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer 
 
 ### kAllocScreen
 
-``$E04E`` — **23 calls** across 20 file(s)
+``$E04E`` — **24 calls** across 21 file(s)
 
 Allocate a 10KB REU surface slot for the current task, cleared to pixels=0/bg0; colours come from `kArg`.
 
@@ -552,6 +556,36 @@ Allocate a 10KB REU surface slot for the current task, cleared to pixels=0/bg0; 
 | `src/tasks/dynamic/sidplay.asm` | 1 |
 | `src/tasks/dynamic/spirog.inc` | 1 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
+### kDisableCursor
+
+``$E015`` — **23 calls** across 20 file(s)
+
+Disable the blinking block cursor for the running task; persisted to the surface's matrix tail.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/grknoid.inc` | 2 |
+| `src/tasks/dynamic/musedit.inc` | 2 |
+| `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/dynamic/bars.inc` | 1 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/fpdemo.inc` | 1 |
+| `src/tasks/dynamic/gfxdemo.inc` | 1 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/granim.inc` | 1 |
+| `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/grview.inc` | 1 |
+| `src/tasks/dynamic/maze.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/spirog.inc` | 1 |
+| `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
 ### kLockScreen
@@ -585,34 +619,6 @@ Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and r
 | `src/tasks/cmd/ws.inc` | 1 |
 | `src/tasks/dynamic/clock.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
-
-### kDisableCursor
-
-``$E015`` — **22 calls** across 19 file(s)
-
-Disable the blinking block cursor for the running task; persisted to the surface's matrix tail.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/grknoid.inc` | 2 |
-| `src/tasks/dynamic/musedit.inc` | 2 |
-| `src/tasks/cmd/mousetest.inc` | 1 |
-| `src/tasks/dynamic/bars.inc` | 1 |
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/fpdemo.inc` | 1 |
-| `src/tasks/dynamic/gfxdemo.inc` | 1 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/granim.inc` | 1 |
-| `src/tasks/dynamic/grpaint.inc` | 1 |
-| `src/tasks/dynamic/grview.inc` | 1 |
-| `src/tasks/dynamic/maze.inc` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-| `src/tasks/dynamic/spirog.inc` | 1 |
-| `src/tasks/dynamic/sprdemo.inc` | 1 |
-| `src/tasks/dynamic/ticker.inc` | 1 |
 
 ### kUnlockScreen
 

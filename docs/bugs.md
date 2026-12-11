@@ -19,6 +19,95 @@
 # ACTIVE BUGS
 
 
+## Bug #233 — a task switched away inside an REU transfer's split wait resumed with another transfer's registers, and its trigger overwrote the stack and the sprite blocks ✅ FIXED (2026-12-11)
+
+**Symptom.** `run pan`, then `run sprmult`, then switch the displayed screen between them
+a few times: eventually the kernel's crash protection reports `task N crashed at $02fe`
+(the address varies around `$02xx`), and pan's picture or the demo stops updating.
+
+**Root cause.** `kReuToC64`/`kReuFromC64` set the REU registers up **and then waited**:
+
+```
+    jsr reuSetup            ; $DF02-$DF08 = C64 addr, REU addr+bank, length
+    sta $df0a               ; the control byte
+    jsr splitGate           ; spins up to 1,280 cycles while a split is armed
+    sta $df01               ; trigger -- with whatever the registers hold NOW
+```
+
+`sei` masks IRQs, not the CIA #2 NMI, and the task switch runs in that NMI. The tick's own
+path moves data — the per-task stack image (256 B at `$0100`), `sprInstall`, and a surface
+swap on a screen change — so a task preempted inside the spin resumed and triggered a
+transfer with **another transfer's addresses**: a transfer aimed at `$0100` overwrote the
+live stack, the sprite blocks at `$0200-$03FF` and the saved stack images, which is why the
+crash address was always in the sprite data (a return address came off a stack that no
+longer held it). `sprmult` is what made it frequent: `splitGate` only spins while a split
+is armed, and the multiplexer arms one per band every frame, so a task doing REU work (pan
+does 25 row transfers per coarse step) spent most of each transfer inside the spin instead
+of the handful of cycles it had been. The wait was added with the raster splits (S2), so
+this is a regression from that work.
+
+**Fix.** The gate now runs **before** the set-up in both primitives (`rtcSetup`/`rfcSetup`):
+a wait with nothing pending cannot damage anything, and after it the registers are set and
+the trigger issued within a handful of cycles. Size-neutral — `reuToC64` and `reuFromC64`
+are both still 40 bytes, so the map (175 B free, 32 pockets) and every assert are unchanged.
+
+**Still exposed.** What is left of the window is the seven register stores between `reuSetup`
+and the trigger (about 30 cycles instead of the ~1,300 the spin spanned), and a transfer of
+`REU_CHUNK` (1 KB) or more, which `reuRun` sends in pieces: there the addresses advance
+inside the hardware and cannot be re-derived after a wait, so a task switched away between
+pieces still loses them. Closing that means keeping the running
+addresses in `kPtr`/`kArg` (both per-task) and re-establishing `$DF02-$DF0A` per piece —
+about 40 bytes in `reu-run.inc`, which sits in a core band with 12 bytes free, so it needs a
+relocation. `kReuDmaRange`'s `reuFsFile`/`reuFsLen`/`reuFsFlags` scratch is shared with
+`sprFrameDma` and the surface DMAs for the same reason: a display change during a long FS
+sequence can corrupt that task's transfer, and that is older than S2.
+
+## Bug #234 — a display change left 48 REU pieces open, so `pan` and the demo crashed each other out ✅ FIXED (2026-12-11)
+
+**Symptom.** With #233 in, `run pan` + `run sprmult` and repeated F-key switching still
+crashed a task at `$02xx` every so often; `view <id>` does the same thing, because both reach
+`doGfxSwitch`.
+
+**Root cause.** The hand-over between two surfaces is six transfers of 8 KB
+(`surfSave` + `surfLoad`, three blocks each), and `REU_CHUNK` is `$0400`, so **one display
+change is 48 `reuRun` pieces**, each with its own `splitGate` wait. Inside `reuRun` the
+hardware has already advanced `$DF02-$DF05`, so a task switch landing in a per-piece wait
+cannot be repaired from `kArg` -- exactly the window #233's fix leaves open, handed to the
+scheduler 48 times in a row.
+
+**Fix.** `doGfxSwitch` masks the CIA #2 NMI for the whole hand-over (`nmiMute`: write `$7F`
+to `$DD0D`, which CLEARS every source's mask bit; bit 7 of that register selects set-vs-clear,
+so `$7F` disables all seven) and restores it at `dgsDone` (`nmiUnmute`: read `$DD0D` to clear
+what latched while masked, then write `$83`, which is what `frmTimerInit` leaves installed --
+timer A and timer B). That closes the window for the six surface transfers, `dgsBlank`'s three
+`kReuFillC64` fills, `loadSlotRegion` and `sprInstall` at once rather than transfer by
+transfer. The display is already blanked (`DEN=0`) for the whole hand-over, so nothing is
+visible while it is held; the cost is that `frameCount` stands still for about three frames,
+which is why the frame service's next tick simply finds itself late and skips that frame.
+
+**Room for it.** The `$ECDC-$FC3E` code chain is full, so the bytes had to come from inside
+it: `surfSave`/`surfLoad` were three unrolled copies of the same six-store set-up and are now
+one `surfBlk` table and one loop (a six-byte descriptor per block: slot offset, C64 address,
+length), which frees ~40 bytes, with 14 given back as an inert sled so `doGfxSwitch` stays at
+its pinned `$EDE1`; the two `jsr`s into the muting helpers cost six of the rest, and
+`dgsBlank`'s three fills share a store each to give two more back. `blitChar` (`$EFF8`) and
+`surfFreeSlot` (`$F152`) do not move, and the free total is unchanged at **175 B / 32
+pockets**.
+
+**Verified without the emulator:** a new py65 test (`tests/py65/surface_xfer.py`) drives
+`surfSave`/`surfLoad` through a real modelled REU -- both directions, page-aligned and
+unaligned slot bases -- and checks the three blocks land at slot+0/+$2000/+$2400 and come
+back byte-exact, that nothing past them is written, that X is preserved and `kArg+5` is left
+clear (20 checks).
+
+**Verified in VICE.** `run pan` and `run sprmult` both alive, then 120 display switches
+(`kbScreenReq`, the byte an F-key records, every switch waited on until the scheduler had
+consumed it): `crashSlot` stayed `$FF` throughout, all three tasks stayed ALIVE, and
+`frameCount` was advancing on the surface behind every switch. The shell's surface also
+survives a round trip intact -- its decoded text before and after is identical, read back
+from the framebuffer.
+
+
 ## Bug #232 — deleting mid-line redrew the rest of the line wrong ✅ FIXED (2026-12-10)
 
 **Symptom.** At a shell prompt type `vxer`, press cursor-left twice and DEL: the line

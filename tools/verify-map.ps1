@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '261',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '175',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '32'
 )
 
@@ -201,15 +201,19 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCFA-$CD0B is the run
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
 #  kernel-data.inc publishes at $CD0C. The per-task colour and filesystem block ends at
-#  $4275, leaving $429C-$4303 free below the dynamic tables ($4310).
+#  $4275, leaving $429C-$4303 free below the dynamic tables ($4310). That run
+#  now holds two blocks: sprmult.lib's five call entries + name ($429C-$42B6) and
+#  reuDma8's bank-crossing half r8Cross ($42B7-$42F1), leaving $42F2-$4303.
 Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
 $hit = @($runs | Where-Object { $_.Range -eq '401E-401F' })
 Check 'data gap 401E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after tickCount, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'taskKeyWait 4034  :' (Occupied 0x4034 0x4047) 'taskKeyWait (20B) fills the gap between savedSP and taskState ($4050)'
 $hit = @($runs | Where-Object { $_.Range -eq '4048-404F' })
 Check 'data gap 4048     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes free between taskKeyWait and taskState' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '429C-4303' })
-Check 'data gap 429C     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 104) ('{0} bytes free after the per-task colour and filesystem block, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'sprmult lib 429C :' (Occupied 0x429C 0x42B6) 'sprmult.lib''s five call entries (jmp libTrap) + its name string, 27B'
+Check 'reu split 42B7   :' (Occupied 0x42B7 0x42F1) 'r8Cross, reuDma8''s bank-crossing half (59B)'
+$hit = @($runs | Where-Object { $_.Range -eq '42F2-4303' })
+Check 'pocket 42F2       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free after r8Cross, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'frame scroll CCBB :' (Occupied 0xCCBB 0xCCF9) 'frame-scroll.inc (63B): frameScroll and splitGate, after readstr-resume.inc'
 $hit = @($runs | Where-Object { $_.Range -eq 'CCFA-CD0B' })
 Check 'boot tail CCFA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
@@ -252,3 +256,4 @@ Pop-Location
 if ($bad) { exit 1 }
 Write-Host ''
 Write-Host 'All checks passed.'
+

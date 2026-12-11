@@ -110,14 +110,20 @@ kbAnyKey:
 //  bank: an 8-byte read that reached $FFFF would otherwise take those bytes and
 //  then restart at $0000 of the SAME bank, which is a different glyph.
 //  So a source in the last 8 bytes of a bank becomes two transfers: the tail of
-//  this bank, then the rest at address 0 of the next one.
+//  this bank, then the rest at address 0 of the next one. r8Cross does that
+//  half; it lives in the kernel data block's free run at $42B7 because the
+//  core has no room to grow.
 //
-//  In:  $DF02/$DF03 = C64 destination, $DF04/$DF05 = REU address,
-//       $DF06 = REU bank
-//  Out: 8 bytes written there; $DF01/$DF07/$DF08/$DF0A used
-//  Clobbers: A, X, and Y on the bank-crossing path (it parks the bank there)
+//  In:  A = the REU bank, $DF02/$DF03 = C64 destination, $DF04/$DF05 = REU
+//       address, $DF06 = the REU bank
+//  Out: 8 bytes written there; $DF01-$DF08/$DF0A used
+//  Clobbers: A, X, Y
+//  The bank is TAKEN IN A, not read back from $DF06: on a REU larger than
+//  512 KB the bank latch's upper five bits read as 1s, so $DF06 gives bank|$F8
+//  and the crossing path's "+1" would leave bank 0.
 //  Callers hold SEI -- the REU registers are shared with the scheduler.
 reuDma8:
+    tay                         // the bank, for the crossing path
     lda #0
     sta $df0a                   // increment the REU address (both transfers)
     sta $df08                   // length hi: neither transfer is a full page
@@ -127,36 +133,10 @@ reuDma8:
     lda $df04
     cmp #$f9
     bcc r8One                   // $F9-$FF is the only crossing start
-    eor #$ff                    // $FF - lo
-    clc
-    adc #1                      // = $100 - lo: 1..7 bytes to the bank's end
-    tax
-    sta $df07
-    ldy $df06                   // the bank, before the REC can move it
-    lda #$91
-    sta $df01                   // transfer 1
-    //  NO destination arithmetic: the REC advances its own address and length
-    //  registers as the transfer progresses (the 1750 guide, section 15), so
-    //  $DF02/$DF03 already point at the first byte the second transfer writes.
-    //  The BANK is written explicitly instead of incremented: whether a
-    //  transfer that ends exactly at $FFFF carries into the bank register is
-    //  not documented, so the value the routine needs is the one it captured.
-    txa
-    eor #$ff
-    clc
-    adc #9                      // = 8 - the first transfer's length
-    sta $df07
-    lda #0
-    sta $df04                   // the rest starts at the next bank's $0000
-    sta $df05
-    sta $df08
-    tya
-    clc
-    adc #1
-    sta $df06
-    lda #$91
-    sta $df01                   // transfer 2
-    rts
+    jmp r8Cross
+    //  r8Cross's bytes are given back here as a sled so this routine keeps its
+    //  size: gfxColorPending and the core end are pinned addresses.
+    .fill 46, $ea
 r8One:
     lda #8
     sta $df07
@@ -1166,3 +1146,5 @@ cgNo:
 kernelCoreEnd:
 
 .encoding "screencode_mixed"
+
+

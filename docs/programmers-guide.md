@@ -1644,9 +1644,10 @@ wide; only the detail is halved.
   surface switch) straddles the commit line: the transfer holds the bus and the
   commit lands late. The deadline guard turns the common case into a one-frame
   hold instead, but the tear is a known limit of the design, not a bug to file.
-- **No sprite multiplexing.** One frame per slot per line, eight slots, no raster
-  splitting. A ninth sprite needs a second slot and a Y-split, which this OS does
-  not provide.
+- **Eight sprites is the kernel's limit; more needs `sprmult.lib`.** One frame per
+  slot per line and eight slots, so a ninth sprite needs a second slot lower down the
+  screen at a raster split. `sprite.lib` does not do that; the separate multiplexer
+  library does — see [More sprites than eight](#more-sprites-than-eight--sprmultlib).
 - **The sprite state of a task that is not displayed is parked, not simulated.** A
   background sprite task's setters all return `C=1` (not the display owner), so its
   sprites do not move while it is off screen; it resumes exactly where it left when
@@ -1663,6 +1664,245 @@ wide; only the detail is halved.
   they are per-task in effect: whichever task is displayed owns the MC palette.
 - **A slot holds one frame**, so scrolling art (a large background sprite) must
   live in one 24×21 frame like everything else.
+
+---
+
+## More sprites than eight — `sprmult.lib`
+
+The VIC has eight sprite slots, and `sprite.lib` publishes them once a frame from
+the shadow. To show **more than eight sprites at once** you have to reuse a slot
+lower down the screen: write it again at a raster line the beam has not reached
+yet. `sprmult.lib` (lib 12, calls 49-53) does exactly that, on top of the kernel's
+raster splits — you give it **virtual sprites** and it decides which hardware slot
+paints each one, when, and what to write.
+
+Use it when a game needs 9-16 independently moving sprites (balls, bullets,
+bugs). Do **not** use it for the sprites an ordinary task has — for eight or
+fewer, `sprite.lib` is cheaper, simpler, and never drops one.
+
+| | |
+|---|---|
+| Library id | 12 (`LIB_SPRMULT`) |
+| Declared | `sprmult` in the task's `libMask`, **eager** — loaded at spawn |
+| Costs | 6 pool pages, several thousand cycles of `kSpriteVUpdate` per frame |
+| Virtual sprites | 16 (`SPRM_VCOUNT`) |
+| Pairs with | `sprite.lib` — the sheet loader and the art |
+
+### The five calls
+
+| Call | Input | Output |
+|---|---|---|
+| `kSpriteVPos` (49) | `X` = virtual 0-15, `A` = x low byte, `Y` = y, `C` = x high bit | `C=0` placed / `C=1` rejected |
+| `kSpriteVLook` (50) | `A` = virtual, `X` = colour 0-15, `Y` = image slot 0-7 | `C=0` / `C=1` |
+| `kSpriteVHide` (51) | `A` = virtual | `C=0` / `C=1` |
+| `kSpriteVUpdate` (52) | `kPtr`/`kPtr+1` = your own frame hook, or 0 | `C=0` / `C=1` |
+| `kSpriteVOff` (53) | — | `C=0` always |
+
+`kSpriteVPos` has `kSpritePos`'s register shape on purpose, so a game moving from
+hardware sprites to virtual ones changes the call name and nothing else. Placing a
+sprite **turns it on**: there is no separate "show" call. `kSpriteVLook` sets the
+colour and picks one of the eight 64-byte image blocks you loaded with
+`kSpriteSheet`/`kSpriteFrame`.
+
+Every call except `kSpriteVOff` is **focus-guarded**: it returns `C=1` and changes
+nothing when the calling task is not the displayed one. That is the design — a
+virtual sprite only exists on the picture its task owns.
+
+`kSpriteVPos`/`kSpriteVLook`/`kSpriteVHide` clobber `A`, `X`, `Y` and `kArg..kArg+7`.
+`kSpriteVUpdate` also clobbers `kPtr` and `reuFsPtr` (it calls `sprInstall`).
+
+### A complete task
+
+```asm
+; ---- once, after the task owns the display (see "Screen Patterns") ----
+    lda #<sheet
+    sta kPtr
+    lda #>sheet
+    sta kPtr+1
+    lda #0                      ; A = the slot to load: image slot 0
+    jsr kSpriteSheet            ; C=1: no art -- show nothing, or exit
+    bcs noArt
+    lda #0                      ; ...the same slot
+    ldx #0                      ; frame 0 of the sheet
+    jsr kSpriteFrame
+
+; ---- once per virtual sprite: its colour and its image ----
+    ldx #0                      ; v = 0
+look:
+    stx keep                    ; kSpriteVLook clobbers X: park the index
+    txa                         ; A = the virtual sprite
+    ldx #1                      ; X = colour (1 = white)
+    ldy #0                      ; Y = image slot 0 -- sixteen may share one
+    jsr kSpriteVLook            ; C=1: not the display owner
+    ldx keep
+    inx
+    cpx #16
+    bcc look
+
+; ---- once per DISPLAYED frame ----
+loop:
+    lda frameCount              ; $CFFF, incremented by the raster service
+    cmp lastFrame
+    beq noStep                  ; same frame as last time: nothing to rebuild
+    sta lastFrame
+    ldx #0
+move:
+    stx keep                    ; kSpriteVPos clobbers X: park the index
+    lda vxHi,x                  ; the ninth x bit ...
+    lsr                         ;   ...into C
+    lda vxLo,x                  ; A = x low byte (LDA leaves C alone)
+    ldy vy,x                    ; Y = y
+    jsr kSpriteVPos             ; X = virtual, A = x lo, Y = y, C = x high
+    ldx keep
+    inx
+    cpx #16
+    bcc move
+    lda #0                      ; no chained hook
+    sta kPtr
+    sta kPtr+1
+    jsr kSpriteVUpdate          ; build the schedule, take the frame hook
+noStep:
+    lda #SYS_YIELD
+    jsr syscall                 ; never starve the scheduler
+    jmp loop
+
+; ---- before exit ----
+    jsr kSpriteVOff             ; hand the frame hook back
+    lda #SYS_EXIT
+    jsr syscall
+```
+
+`keep` is one byte of the task's own instance data (never zero page: ZP belongs
+to whichever task was interrupted). `sprmult` (`src/tasks/dynamic/sprmult.inc`) is
+the full worked example, with eight-byte fractional velocities and wall bounces.
+What matters is the order: **place every sprite, then call `kSpriteVUpdate` once**,
+once per frame.
+
+### Running your own code at every split
+
+`kSpriteVUpdate` takes `kPtr` = *your* frame hook, and the multiplexer chains to it
+at every event: `X = 0` at the frame call, then `1, 2, …` at each split. That is how
+a game draws a status bar at a split's line or counts bands:
+
+```asm
+    lda #<myHook                ; before kSpriteVUpdate
+    sta kPtr
+    lda #>myHook
+    sta kPtr+1
+    jsr kSpriteVUpdate
+
+myHook:                         ; NMI context: no kernel call, no REU, no ZP
+    inc myEvents                ; your own bytes are fine
+    rts
+```
+
+Two rules and one budget: it must **not** write the sprite registers or
+`splitLineLo`/`splitLineHi`, it may use **2 stack bytes** (the library's own call
+takes the other two), and it must live in **your task's code** — not in a library
+that can be released or reloaded, since the NMI jumps straight to that address.
+
+### How the schedule is built — and why a sprite can drop out
+
+Once a frame `kSpriteVUpdate` sorts the placed virtual sprites by `y` and divides
+them into **bands**. A band is a group of sprites written at one raster split, and
+it can hold any subset of the eight slots. The rules that decide the layout, all
+from `src/libs/sprmult.asm`:
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `SPRM_LEAD` | 20 | the split is this many lines above the band's first sprite — the room its publish needs (measured: 14 lines for a full band) |
+| `SPRM_PUB` | 16 | the least distance between two bands, because two publishes must never overlap |
+| `SPRM_MARGIN` | 3 | slack between a slot's previous sprite ending and the band's split line |
+| `SPRM_SPR_H` | 21 | a sprite is 21 lines tall, so a slot is busy until `y + 21` |
+| `SPRM_YMIN` | 64 | the highest `y` that can be scheduled |
+| `SPRM_SPLITS` | 16 | bands per frame |
+
+Consequences you have to design around:
+
+- **A sprite above `y = 64` is not drawn.** The top band is published by the frame
+  call, which runs in the border at about line 47, and the picture starts below the
+  point its writes finish.
+- **Eight on a line is the hardware limit.** A sprite the greedy cannot place — no
+  free slot, no room for another band — is **not drawn that frame**. That is a
+  frame drop, not a crash: it comes back as it moves. A dense cluster shows the
+  eight lowest.
+- **Bands cost lines.** Two sprites closer than 16 lines apart cannot always share
+  one band if they need different slots, so a column of sprites 10 lines apart
+  fills the screen with bands long before it fills the slots.
+- **A virtual sprite's y is one byte, 64-249.** `kSpriteVPos` does not clamp it for
+  you; a sprite that leaves the range simply is not scheduled.
+- **x is 9 bits.** C is the ninth bit, so x can be 0-511; the sprite still hangs
+  over the border outside the window, exactly like a hardware sprite.
+
+### Dos
+
+- **Call `kSpriteVUpdate` once per displayed frame**, gated on `frameCount`
+  changing. It is a full rebuild: calling it twice in a frame wastes thousands of
+  cycles, calling it less often means the schedule lags the positions.
+- **Animate on `frameCount`**, never on the scheduler tick — the tick is 59.2 Hz and
+  the display is 50.1 Hz, so a per-tick animation is sampled 1.18 times per frame.
+- **Load the art once**, with `kSpriteSheet`/`kSpriteFrame`, and share one image
+  block between virtual sprites unless they need different pictures. Eight blocks
+  are loaded once at startup in the demo, which is cheap and cannot be wrong.
+- **Call `kSpriteVOff` before you exit or hand the display away for good.** The
+  frame hook is an address inside the library's pages.
+- **Use `kSpriteVHide`** to take a sprite out of the schedule without losing its
+  position, colour and image; `kSpriteVPos` brings it back where it was.
+- **Keep hires and multicolour virtual sprites in different slot columns** (see the
+  don'ts).
+- **Budget the pool**: the library is eager, so its 6 pages are part of the spawn
+  pre-need sum (`tools/check-pool-budget.ps1` shows the row).
+
+### Don'ts
+
+- **Don't `kLibHold` it, and don't let the last task that declares it die while its
+  hook is registered.** The hook is an absolute address inside the library's pages;
+  freeing them leaves the NMI jumping into whatever the pool hands out next. Being
+  eager means it cannot be *reloaded* behind the hook — its entries fall back to
+  `jmp libTrap` and every call returns `C=1` — but the hook itself is still stale.
+- **Don't write the sprite registers from your chained hook.** The multiplexer is
+  writing them; a hook may change VIC colours and its own bytes, nothing else.
+- **Don't write `splitLineLo`/`splitLineHi` from your chained hook.** The
+  multiplexer asks for its next split *after* your hook returns, so a request
+  written there is lost.
+- **Don't use more than 2 stack bytes in your chained hook** — the library's own
+  call to its publish half takes the other two.
+- **Don't call `kSpriteVUpdate` from the hook.** It is a task-context build.
+- **Don't expect collisions to tell you anything useful.** `kSpriteCollide` reports
+  *hardware slot* bits, and a slot carries several virtual sprites down the screen,
+  so "sprite 3 touched something" cannot be attributed to one of yours. Do your own
+  distance tests on your own coordinates.
+- **Don't mix hires and multicolour virtual sprites in one slot column.** The four
+  control bytes (`$D017`/`$D01B`/`$D01C`/`$D01D`) and the two MC colours are per
+  **hardware slot** (`kSpriteReg`), so every virtual sprite that passes through a
+  slot shares them.
+- **Don't expect a background task's virtual sprites to move.** Every call is
+  focus-guarded; while another task's screen is displayed they return `C=1` and
+  nothing changes. Come back to the screen and call `kSpriteVUpdate` again.
+- **Don't rely on all 16 being visible at once.** Sixteen is the number that
+  *exists*, not a promise: with bands 16 lines apart and 21-line sprites, a dense
+  layout drops the ones that cannot be placed.
+- **Don't treat it as a general sprite API.** For eight or fewer sprites it is
+  strictly worse than `sprite.lib`: more cost, one more failure mode (a dropped
+  band), and a frame hook you must give back.
+
+### What it costs
+
+- **6 pool pages**, eager, charged to the spawn pre-need sum.
+- **Several thousand cycles per frame** in `kSpriteVUpdate`, in task context.
+- **Per band, in the NMI**: about 14 raster lines for a full band of eight. Those
+  lines are stolen from the picture, and the frame service's split chain budgets
+  them (`SPRM_LEAD`/`SPRM_PUB` are sized from the measurement).
+- **Nothing in the kernel**: the splits, the commit and the per-task frame hook
+  were already there.
+
+### See also
+
+- [lib-sprmult.md](lib-sprmult.md) — the library reference: the model, the chain
+  rules, the costs
+- [lib-sprite.md](lib-sprite.md) — the sheet/frame calls and the eight slots
+- [Raster splits](#raster-splits) below, and *Frame state* in
+  [kernel.md](kernel.md) — the hook contract this builds on
 
 ---
 

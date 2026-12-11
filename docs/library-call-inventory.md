@@ -34,10 +34,13 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
   sit as 3-byte `jsr libLazy` entries in the free `$FF7E` pocket instead,
   and `joy.lib`'s one entry (`kJoyCall`) is pinned at `$1C63`, just below
   `sysExit`, with its name string.
+- `sprmult.lib`'s five entries are `jmp libTrap` stubs in the kernel data
+  block's free run at `$429C` (the same in-place rewrite `libLoad` gives the
+  `$CDDE` block), with the library's name string after them.
 
-This gives **49 library call entry points** across the 12 libraries.
+This gives **54 library call entry points** across the 13 libraries.
 
-**Finding call sites.** Same recipe as the kernel doc: for each of the 49
+**Finding call sites.** Same recipe as the kernel doc: for each of the 54
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
 `jmp <name>`, excluding full-comment lines and the `kName: jmp <target>`
 definition lines themselves. A line may carry more than one call, and every one
@@ -57,14 +60,15 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 ## Summary
 
-- 12 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 49 call entry points
+- 13 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 54 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
-  (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full.
-- 40 of them have at least one call site in the current source tree; 9 have
+  (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full —
+  and sprmult.lib's five at `$429C`.
+- 44 of them have at least one call site in the current source tree; 10 have
   none.
-- **286 total call sites** found across `src/`.
+- **292 total call sites** found across `src/`.
 
 ## By library
 
@@ -77,11 +81,12 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 22 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 12 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
-| [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 57 |
+| [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
 | [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 68 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 23 |
+| [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 
 ## time.lib
 
@@ -553,8 +558,8 @@ No call sites in the current source tree.
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kSpriteReg`](#kspritereg) | `$CDEA` | 18 | 6 | Set any of the remaining single-byte sprite shadow fields -- enable, colours, MC colours, priority, MC mode, X/Y expand. |
-| [`kSpriteFrame`](#kspriteframe) | `$CDE1` | 14 | 5 | Load one frame of a sprite slot's bound sheet into the slot. |
-| [`kSpriteSheet`](#kspritesheet) | `$CDDE` | 14 | 5 | Bind a REU FS file to a sprite slot as its animation sheet. |
+| [`kSpriteFrame`](#kspriteframe) | `$CDE1` | 15 | 6 | Load one frame of a sprite slot's bound sheet into the slot. |
+| [`kSpriteSheet`](#kspritesheet) | `$CDDE` | 15 | 6 | Bind a REU FS file to a sprite slot as its animation sheet. |
 | [`kSpritePos`](#kspritepos) | `$CDE4` | 11 | 5 | Place a sprite on screen -- the hot path, called once per sprite per tick. |
 
 ### kSpriteReg
@@ -576,7 +581,7 @@ No call sites in the current source tree.
 
 `$CDE1` — Load one frame of a sprite slot's bound sheet into the slot.
 
-**14 calls** across 5 file(s):
+**15 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
@@ -585,12 +590,13 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/grknoid.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 
 ### kSpriteSheet
 
 `$CDDE` — Bind a REU FS file to a sprite slot as its animation sheet.
 
-**14 calls** across 5 file(s):
+**15 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
@@ -599,6 +605,7 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/grknoid.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 
 ### kSpritePos
 
@@ -786,6 +793,53 @@ No call sites in the current source tree.
 ### kViewScreen
 
 `$E057` — Switch the VIC-II display to another task's screen without taking keyboard focus -- peek without giving up input.
+
+No current call sites.
+
+No call sites in the current source tree.
+## sprmult.lib
+
+*lib 12, eager — source: `src/libs/sprmult.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kSpriteVLook`](#kspritevlook) | `$429F` | 1 | 1 | Set a virtual sprite's colour and image slot (0-7, sharing the eight `$0200` frames). `A` = virtual, `X` = colour, `Y` = image slot. |
+| [`kSpriteVOff`](#kspritevoff) | `$42A8` | 1 | 1 | Stop multiplexing and take the hook out, so the library can be released. |
+| [`kSpriteVPos`](#kspritevpos) | `$429C` | 1 | 1 | Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-31, `A` = x lo, `Y` = y, `C` = x high bit. |
+| [`kSpriteVUpdate`](#kspritevupdate) | `$42A5` | 1 | 1 | Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none). |
+| [`kSpriteVHide`](#kspritevhide) | `$42A2` | 0 | 0 | Stop drawing a virtual sprite; `A` = virtual. |
+
+### kSpriteVLook
+
+`$429F` — Set a virtual sprite's colour and image slot (0-7, sharing the eight `$0200` frames). `A` = virtual, `X` = colour, `Y` = image slot.
+
+No current call sites.
+
+No call sites in the current source tree.
+### kSpriteVOff
+
+`$42A8` — Stop multiplexing and take the hook out, so the library can be released.
+
+No current call sites.
+
+No call sites in the current source tree.
+### kSpriteVPos
+
+`$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-31, `A` = x lo, `Y` = y, `C` = x high bit.
+
+No current call sites.
+
+No call sites in the current source tree.
+### kSpriteVUpdate
+
+`$42A5` — Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none).
+
+No current call sites.
+
+No call sites in the current source tree.
+### kSpriteVHide
+
+`$42A2` — Stop drawing a virtual sprite; `A` = virtual.
 
 No current call sites.
 

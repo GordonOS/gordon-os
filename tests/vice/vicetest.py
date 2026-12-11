@@ -12,6 +12,7 @@ sessions follow the layout of whatever build they run against.
 """
 import argparse
 import importlib.util
+import os
 import re
 import shutil
 import subprocess
@@ -41,6 +42,23 @@ def arg_parser(description, default_out):
     return p
 
 
+def config_version():
+    """The ConfigVersion this VICE expects.
+
+    A scratch config that names any other version makes VICE raise a "settings
+    are wrong" dialog before it boots, so take the version from the emulator in
+    front of us: the user's own vice.ini (the version it saved itself), else the
+    "3.10" in the install directory's name, else no version block at all.
+    """
+    own = Path(os.environ.get("APPDATA", "")) / "vice" / "vice.ini"
+    if own.is_file():
+        m = re.search(r"^ConfigVersion=(.+)$", own.read_text(errors="replace"), re.M)
+        if m:
+            return m.group(1).strip()
+    m = re.search(r"(\d+\.\d+)", str(vd.resolve_vice()))
+    return m.group(1) if m else ""
+
+
 def symbols(path):
     S = {}
     for line in open(path, encoding="utf-8", errors="replace"):
@@ -61,7 +79,9 @@ class Session:
         image = work / ("run-%d.bin" % args.port)
         shutil.copyfile(args.image, image)
         config = work / "vice.ini"
-        config.write_text("[Version]\nConfigVersion=3.8\n\n[C64SC]\n")
+        v = config_version()
+        config.write_text("[C64SC]\n" if not v
+                          else "[Version]\nConfigVersion=%s\n\n[C64SC]\n" % v)
         subprocess.Popen([vd.resolve_vice(), "-config", str(config), "-speed", "200",
                           "-reu", "-reusize", "16384", "-reuimage", str(image), "-reuimagerw",
                           "-VICIIborders", "3", *shots.rom_args(),

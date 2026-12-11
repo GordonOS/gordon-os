@@ -285,6 +285,12 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/sprdemo.asm"
 
+// --- sprmult - libMask $1080 (sprite.lib + sprmult.lib): 32 VIRTUAL sprites on the 8 hardware slots -- the multiplexer demo and bench. Deterministic lattice of 32 coloured balls (index-derived positions and velocities, not kRandom), fixed-point bounce in the display window, one kSpriteVUpdate per displayed frame with a chained task hook that steps the border per event. q exits. docs/lib-sprmult.md ---
+.segmentdef sprmultOut [outBin="../tasks-out/temp/sprmult." + variant + ".bin"]
+.segment sprmultOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/dynamic/sprmult.asm"
+
 // --- godzi - no libs, KF_TAKES_ARGS, single-instance (owns the SID, so a second run is refused) - port of reference/godzi.asm + reference/main.asm: boat walker crosses x=256 (two overlapping layers, black rigging over a light-blue hull), Godzilla flaps between two poses (four slots, REU art boat.spr/godzi.spr, one update per displayed frame); spawns + restarts sidplay for music (commodo 2 in mode 1, fsonata 2 in mode 2), and on q kills it + spawns sidrst (killing a SID player leaves the chip holding its note) ---
 .segmentdef godziOut [outBin="../tasks-out/temp/godzi." + variant + ".bin"]
 .segment godziOut
@@ -399,6 +405,12 @@
 .segment screenlibOut
 .pc = $5000 + SHIFT
 .import source "src/libs/screen.asm"
+
+// --- sprmultlib - lib 12 (EAGER), relocatable; the virtual-sprite multiplexer behind five call entries (pos/look/hide/update/off, calls 49-53) -- up to 32 virtual sprites on the eight hardware slots, scheduled once a frame and published by the task frame hook at raster splits. Eager because its hook is an absolute address: a lazy library can be reloaded at a different pool address. docs/lib-sprmult.md ---
+.segmentdef sprmultlibOut [outBin="../tasks-out/temp/sprmultlib." + variant + ".bin"]
+.segment sprmultlibOut
+.pc = $5000 + SHIFT
+.import source "src/libs/sprmult.asm"
 
 // --- mousetest - declares LIB_MOUSE - the 1351 protocol readout (docs/lib-mouse.md): reads $D419/$D41A directly, with the PRA $DC00 multiplexer select and DDRA per bit under SEI, and prints the raw POT byte, the position mod 64, the delta since the last sample, the running total and PA5..PA0 of $DC00 on the shell's SHARED screen, refreshed once every 4 displayed frames. 'l' takes the same sample through mouse.lib instead, 'p' switches control port and 'h' cycles the hold; any other key exits. It takes the keyboard focus with kSwitchView (the format pattern) so the key read works, and does not consult mouseKind, so it diagnoses a machine the OS believes has no mouse. fsName is 9 chars: the REU FS caps a filename at 11, and the typed command is the FS name, not `name` ---
 .segmentdef mousetestOut [outBin="../tasks-out/temp/mousetest." + variant + ".bin"]

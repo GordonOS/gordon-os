@@ -1,4 +1,4 @@
-# Dynamic Kernel Libraries
+﻿# Dynamic Kernel Libraries
 
 > How GordonOS moves cold kernel code out of resident RAM and loads it on
 > demand as shared, refcounted `.lib` binaries in the task pool.
@@ -33,6 +33,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `mouse.lib` | 8 | 1 | eager | `kMouseCall` (`MOUSE_READ` / `MOUSE_ENABLE` / `MOUSE_DISABLE`) — the Commodore **1351** on control port 2, publishing signed deltas against the position it remembers | `grpaint` (its pointer) and `mtest` (the readout). Which pointer this machine has is the kernel's `mouseKind` byte, set by `mouse 1351` — and the library never consults it |
 | `screen.lib` | 11 | 5 | lazy | `kShareScreen` / `kTakeScreenOwnership` / `kViewScreen` / `kGetScrollRegion` / `kSetCursorColor` -- surface sharing and the screen calls nothing resident needs | every command that shares the shell's screen (`dir`, `ps`, `copy`, `del`, `type`, `time`, ...), `clock`, `edit` |
 | `joy.lib` | 10 | 1 | lazy | `kJoyCall` (`JOY_READ`, `X` = port 1 or 2) — the held directions and fire, active-high, and 0 for a task that does not own the display | `gortris`, `grknoid` (port 2) |
+| `sprmult.lib` | 12 | 5 | eager | `kSpriteVPos` / `kSpriteVLook` / `kSpriteVHide` / `kSpriteVUpdate` / `kSpriteVOff` — more virtual sprites than the VIC's eight slots, drawn by moving the slots down the screen at raster splits | `sprmult` (the 16-ball demo). **Eager on purpose**: its own hook routine is an address the task registers, and a lazy library can be reloaded at a different address |
 
 > **`ipc.lib` is the first library that is mostly *state* rather than code.**
 > Its four channel rings live in the library's own data, and a library's data is
@@ -139,6 +140,9 @@ for programmers writing tasks):
 - [`lib-joy.md`](lib-joy.md) — the joystick in either control port (lib 10,
   call index 43 `kJoyCall`): why each port needs its own read around the
   keyboard scan, and the focus gate
+- [`lib-sprmult.md`](lib-sprmult.md) — sprite multiplexing (lib 12, calls 49-53):
+  the sort-and-publish schedule, the frame hook that serves it, the eager load
+  requirement, and what the eight hardware slots can and cannot show
 
 ---
 
@@ -226,7 +230,7 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 | free call indices | 35 (49-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
-`LIB_CALLS = 84` (`main.asm`), with 49 in use, and the indices are allocated
+`LIB_CALLS = 84` (`main.asm`), with 54 in use, and the indices are allocated
 `time`=0–2, `fswrite`=3–8, `gfx`=9–21, `fp`=22 (one entry, reached at the
 fixed `kFpCall` jump entry `$E113`), `string`=23–30 (`kReadString` is 30), `sid`=31–32
 (`kSidPlay`/`kSidHush`), `ipc`=33–34 (`kIpcPost`/`kIpcPick`),
@@ -428,6 +432,7 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | `LIB_MOUSE` | 8 | `grpaint`, `mtest` — **eager** |
 | `LIB_JOY` | 10 | `gortris`, `grknoid` — lazy |
 | `LIB_SCREEN` | 11 | every command that shares the shell's screen, `clock`, `edit` — lazy |
+| `LIB_SPRMULT` | 12 | `sprmult` — **eager**: its own hook routine is an address the task registers, so the library must never be reloaded somewhere else |
 
 `fpdemo` additionally declares ZP `$02`–`$C5` — its per-task state plus the fp
 window (`$90`–`$C5`) — so FP state survives preemption via the scheduler's ZP DMA.
@@ -521,3 +526,5 @@ font) · the whole text-blit path (`kPrintChar`…`kPrintGlyph`) · keyboard /
 API (`kReuToC64`/`kReuFromC64`/`kReuFillC64`/`kReuFillReu`) ·
 `kAllocScreen`/`kFreeScreen`/`kGetTaskName` · `kMul16`/`kDiv16`/
 `kByteToDec`/`reuCmpName` (kernel-internal callers) · the jump table itself.
+
+

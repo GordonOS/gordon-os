@@ -136,7 +136,7 @@ splits a block further where it is useful (the per-file split comes from
 | `scroll-region.inc` | frag 1 `$E7F1-$E9AA` + `paRoute` `$EA2D-$EA4B`; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` are `scroll-slot.inc`, right after it at `$EA4C-$EC16` |
 | `kernel.asm` | jump table `$E000-$E118` (no spare entry left — `kMouseCall` took the last one); `reuCmpName` `$F48B`; `blitGlyphFb` `$CDF5`; the gfx.lib working RAM at `$FC3F-$FF7D` (one block) |
 | gfx.lib working RAM | **1** — flood-fill + ellipse + circle all at `$FC3F-$FF7D` |
-| `main.asm` | BASIC stub `$0801`; `reuDirBuf` `$13D4`; static data block `$189F-$1A12` (lib tables + LUTs + font record + taskShadow); `libHold` `$1D16-$1D3F` (the pocket below the data heap, filled exactly); kernel data `$4000-$4303` + `freeList` `$4304`; `scratchBuf` `$C400`; dyn tables `$CA99`; lib descriptors `$CD0C`; `dynTaskLibMask` `$CD4C`; scroll-region data `$CD6D`; sid.lib + ipc.lib entries + stubs + names + `kLibHold` `$FF7E-$FFE8` |
+| `main.asm` | BASIC stub `$0801`; `reuDirBuf` `$13D4`; static data block `$189F-$1A12` (lib tables + LUTs + font record + taskShadow); `libHold` `$1D16-$1D3F` (the pocket below the data heap, filled exactly); kernel data `$4000-$4303` + `freeList` `$4304`; sprmult.lib's five call entries + name `$429C-$42B6` and `reu-dma8-split.inc`'s `r8Cross` `$42B7-$42F1`; `scratchBuf` `$C400`; dyn tables `$CA99`; lib descriptors `$CD0C`; `dynTaskLibMask` `$CD4C`; scroll-region data `$CD6D`; sid.lib + ipc.lib entries + stubs + names + `kLibHold` `$FF7E-$FFE8` |
 | `warm-boot-reset.inc` | **2 fragments** — `warmBootReset` `$181D-$1838` + `warmClearBufRecs` `$CA1B-$CA2B` |
 | `sprite.inc` | **5 fragments** — `sprBlkAddr` + `sprRestoreFrames` + the 5 stubs + `sprPtrBytes` `$CD9F-$CDF4`, `warmSpriteReset` `$529E-$52BF`, `sprFrameDma` `$1CC0-$1D15`, `kSpriteCollide` + `clearSlotSprite` `$CA2F-$CA69`, tables/state `$CFA4-$CFFF`; `sprInstall` (`spr-install.inc`, `$EC17`) and `spriteCommit` (`sprite-commit.inc`, `$FAC8`) sit in kernel.asm's two code chains |
 | `warm-boot-reset.inc` | **2 fragments** — `warmBootReset` `$181D-$1838` (the warm-reboot entry point: every library released, every task's sprite state forgotten, reached by re-pointing the scheduler's `jmp start`) + `warmClearBufRecs` `$CA1B-$CA2B` |
@@ -155,11 +155,12 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$429C-$4303` (104B, between `cmdArgsBuf` and the dynamic task tables — the
-  kernel data block's only sizeable pocket), `$CCFA-$CD0B` (18B), `$52EF-$52FF` (17B, the
+  `$CCFA-$CD0B` (18B), `$42F2-$4303` (18B, what is left of the kernel data
+  block's pocket after `sprmult.lib`'s five call entries + name and
+  `r8Cross`), `$52EF-$52FF` (17B, the
   loader's headroom below the pool), `$FFD6-$FFE5` (16B, below `kLibHold`), `$0F7E-$0F89`
   (12B, the kernel core's growth room), `$CA62-$CA6A` (9B) and the core's growth headroom
-  `$13CD-$13D3` (7B); after those a tail of 8B-or-less pockets, for **261B free in total**
+  `$13CD-$13D3` (7B); after those a tail of 8B-or-less pockets, for **175B free in total**
   across **32 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth

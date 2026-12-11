@@ -89,7 +89,7 @@ Open, in order:
 13. [x] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 14. [x] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
 15. [x] [S3](#s3-twenty-task-slots-instead-of-twenty-four) — twenty task slots instead of twenty-four (decided 2026-12-11: before S2, to fund the kernel space S2 and later items will want)
-16. [ ] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing in `sprite.lib`, on V2's raster splits
+16. [ ] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing in `sprite.lib`, on V2's raster splits — **built and working, uncommitted; one open font bug blocks sign-off: read *S2 state at the end of the 2026-12-11 session* first**
 17. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
 18. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
 19. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
@@ -3065,6 +3065,263 @@ can be moved down the screen behind the beam: more "virtual" sprites than 8.
 8-per-line limit). VICE: the demo's sprites at their virtual positions (screenshots), no
 tearing or flicker at the reuse lines, with BASIC printing behind; `sprdemo` and the games
 unchanged.
+
+#### S2 state at the end of the 2026-12-11 session (read this first)
+
+The multiplexer is **built and in the tree, uncommitted**. The demo draws its virtual
+sprites from 8 hardware slots, but it is **not** clean: it still flickers, and some
+virtual sprites appear as garbage, so the "no flicker / 15-16 of 16" claim this section
+made earlier is wrong. That, not the font, is what blocks sign-off now. The missing `e`
+glyph was a kernel font bug and is **fixed** (see *Resolved* below). The S2 box is
+deliberately **not ticked**.
+
+**Decisions taken (all confirmed with the user, superseding the questions above).**
+
+1. Separate new calls `kSpriteVPos/Look/Hide/Update/Off` -- not sprite numbers 8+.
+2. 16 virtual sprites in the shipped demo (the library supports 32: `SPRM_VCOUNT`); the
+   demo was cut to 16 because "I just want to see multiplexing work first".
+3. Sorted schedule, not fixed bands: an insertion sort by Y plus a greedy slot first-fit.
+   Fixed `byY` bands were rejected on paper: a slot can only be reused once the previous
+   use has finished drawing, and adjacent bands can be 1 line apart, so no split line
+   exists between them.
+4. **No collision support** in the multiplexer (the user deferred it). `kSpriteCollide`
+   still reports the raw `$D01E`/`$D01F` masks and cannot attribute them to a virtual
+   sprite.
+5. The library **chains** to the task's own frame hook (`sprVChain`).
+6. A separate **`sprmult.lib`** (lib id 12) rather than adding to `sprite.lib`, so a task
+   that never multiplexes pays nothing for it. The demo (`sprmult`, 7 chars, the maximum
+   for a task name) reuses `sprdemo`'s `ball.spr` art.
+
+**Library id 12 is EAGER, and that is not a preference.** A library's code is relocatable
+and `dlLibCore` gives it the highest fit at load time, so a *lazy* library can be released
+and reloaded at a **different address** -- which would strand the **absolute hook address**
+the task registers in `taskHookLo/Hi` and the NMI jumps to. Eager is loaded once at spawn,
+nothing reloads it elsewhere, and a release puts the five entries back to `jmp libTrap`.
+This was got wrong twice in this session (first `jmp libTrap` declared lazy, then lazy with
+`jsr libLazy`); `docs/lib-sprmult.md` records the reasoning.
+
+**What landed (all building; nothing committed).**
+
+| File | What it is |
+|---|---|
+| `src/kernel/task-header.inc` | `LIB_SPRMULT = 12` (5 entries, eager), `LIB_COUNT = 13` |
+| `src/main.asm` | `$429C` block: five `jmp libTrap` stubs + `libNameSprmult`; descriptor rows; `LIB_CALLS_USED = 54`; five `libJumpLo/Hi` rows at 49-53; assert `sprmultEntriesEnd <= $4304` |
+| `src/kernel/jumptable.inc` | `kSpriteVPos/Look/Hide/Update/Off = $429C/$429F/$42A2/$42A5/$42A8` |
+| `src/libs/sprmult.asm` | the multiplexer, 2041 B file / code size 1355 = **6 pages** |
+| `src/tasks/dynamic/sprmult.asm` + `sprmult.inc` | the demo: code 696 = **3 pages**, + 1 sprite page + 6 lib pages = **10 pool pages** |
+| `tools/tasks.json` | `sprmultlib` (library) and `sprmult` (task) -- 58 entries |
+| `tests/py65/sprmult_lib.py` | schedule/publish model test, loads the lib at `$5000`, stubs `sprInstall` with `rts` -- **0 fails** |
+| `tests/vice/shot.py` | a `sprmult` scene |
+| `docs/lib-sprmult.md` | the five calls, the model, the eager rationale, the chain rules, costs |
+
+**How the shipped implementation works (this is the part a new session must not
+re-derive).**
+
+- **Model**: per-sprite arrays `sprVXLo/XHi/VY/VCol/VSlot/VOn` (16 entries).
+- **`sprVBuild`** (task context, interrupts off): collect enabled sprites with `y >=
+  SPRM_YMIN`; insertion sort by y into `sprVOrder`; then a greedy that walks the sorted
+  list and, for each sprite, takes the **first slot whose previous use is finished before
+  the band's split line**: `sprVReady[slot] + SPRM_MARGIN <= band line`, where
+  `sprVReady` holds `y + SPRM_SPR_H` (the line the slot's sprite stops being drawn on).
+  If no slot qualifies it opens a **new band** at `line = y - SPRM_LEAD` and retries
+  against that line; if that also fails it drops the sprite for the frame (and rolls the
+  empty band back).
+- **Band 0 goes into the shadow** (`sprVShadow`, task context): X lo, Y, ninth-x flag and
+  colour for its members, staged in `sprVSh*` and copied into `sprShadow` under
+  `inc sprBusy`/`dec sprBusy`, with the band's enable mask as the last store. The kernel's
+  commit publishes the shadow at line 0, which is why the top of the screen is reachable at
+  all -- a split cannot be served before the frame service ends (measured at line ~47).
+  The commit's `$07F8-$07FF` bytes come from the fixed `sprPtrBytes`, so band 0 shows the
+  image loaded in each hardware slot's own block.
+- **The hook** (`sprVHookCode`, NMI): checks `sprVOwner == kbFocus`; at event 0 it takes
+  the pending plan (`sprVSwap`) and seeds `sprVMsk` from `sprVShMsk`; at event *k* it
+  publishes **band k**; then asks for the split of band *k+1* (`splitLineLo`/`Hi`).
+- **`sprVPublish`** writes colours/pointers indexed by slot, then x/y + `$D010`, then
+  `$D015 |= this band's slots`. `$D010` is **masked per slot** (`sprVMsk`), never OR-ed
+  across bands: a slot reused lower down must not inherit the ninth-x bit of the use above
+  it (that was the "sprites look slanted to the right" bug).
+- **The plan is double-buffered with a busy flag**: `sprVBuild` sets `sprVBusy`, and
+  `sprVSwap` refuses a plan while it is set. Without it the NMI copied a half-built plan
+  (`nsplit=1` with 16 entries) and published every band as one, rewriting slots while the
+  sprites above were still being drawn -- that was the "flicker in the middle".
+- **Constants, all measured on VICE**: `SPRM_LEAD = 34` (a band's publish costs ~2 lines
+  per sprite + ~10 for the event), `SPRM_SPR_H = 21`, `SPRM_MARGIN = 3`, `SPRM_SPLITS =
+  16`, `SPRM_YMIN = 52`, `SPRM_VCOUNT = 16`.
+
+**How it was verified (and how to verify it again).**
+
+- `tools/build-tasks.ps1` (prints `sprmult 10 pages margin 103`), `tools/build-kernel.ps1`
+  (299 asserts at the time of writing), `tools/build-reu.ps1 -Out temp/vice-reu.bin`.
+- **Symbols for a task/lib build**: `tools/kick.ps1 -cp $KickAssJar kickass.KickAssembler
+  -afo -libdir src -symbolfile tools/assemble-tasks.asm :shift=0` writes
+  `tools/assemble-tasks.sym` (the `-symbolfile` value is the *input* name; the file lands
+  next to the source). That gives exact addresses of `sprVLNSplit`, `sprVLSLine`,
+  `sprVOrder`, `sprVY`, `sprmHkCnt`, &c, and the library's base is `$5300 +
+  libStartPage[12]*256` -- do **not** assume the nominal `$5000`.
+- **Reading a plan at runtime**: read the whole module in ONE `mem_get` (each read resumes
+  the machine, so per-field reads give a torn picture).
+- **Late-write metric**: `sprVPublish` counts a sprite written after the beam passed it
+  (`sprVMissLo/Hi`) and flags the band (`sprVLate`). At the end of this session it reads
+  **0 late writes** and 15-16 of 16 drawn.
+- The VICE harness needed a fix: `tests/vice/vicetest.py` wrote `ConfigVersion=3.8` into its
+  scratch ini, which makes VICE 3.10 raise a settings dialog. It now derives the version
+  (user's `vice.ini`, else the install directory name).
+- **Never judge the demo by ONE screenshot**: a capture shows the registers latched at that
+  instant, so re-used slots appear as a single band. Read the plan arrays and the
+  `$D000-$D00F` dump across frames instead.
+
+**Bugs found and fixed in this session (all in `sprmult.asm` unless noted).**
+
+1. The demo read its velocities from `sprmVxF/sprmVyF` (the zero-filled destination
+   arrays) instead of `sprmVxTab/sprmVyTab` -- nothing ever moved.
+2. `sprShadow + SPR_SHD_ENABLE` was set to `$FF`, so the commit published eight phantom
+   sprites at (0,0) every frame -- the "cluster in the top-left corner". It is 0 now: the
+   bands alone turn slots on.
+3. `$D010` was OR-accumulated across bands, so a slot reused lower down inherited the ninth
+   x bit -- "sprites look slanted to the right".
+4. The plan was rebuilt in task context while the NMI published from it (fixed by the
+   busy-flagged swap described above).
+5. Bands were placed by a fixed reuse margin, so a band's publish often finished after the
+   beam had passed its own sprites (measured: up to 26 lines late). Replaced by the
+   band-line slot rule.
+6. The `bgSlot` carry test originally abandoned all slots on `ready+REUSE` overflow
+   ("loses the bottom of a full column"), and `cpx #SPRM_VCOUNT` destroyed the carry that
+   *is* the ninth x bit -- both found by the py65 test.
+7. Two KickAssembler label collisions inside one namespace (`slBad`, `svOut`), and two
+   Rule 4 branch-range failures (`jmp` stubs needed).
+
+**Resolved -- the missing `e` (was the sign-off blocker).**
+
+*Symptom*: on some builds the shell prompt read `sh=ll`/`sh ll` instead of `shell`; every
+`e` on screen was missing, including a typed `e` echo.
+
+*Measurement (the one this section said to take)*: the framebuffer cell at row 10, col 2
+(the line located by matching the `s`, `h` and `l` glyph patterns, not by assuming the
+row) held `00 00 3C 42 7E 40 00 00` -- the glyph's first **six** bytes correct, the last
+two zero. `FONT_REC` was `$22FD2`, so the glyph sits at REU `$07FFFA` and its last two
+bytes come from `$080000` (bank 8). The first transfer (6 bytes, bank 7) ran; the second
+(2 bytes) did not deliver.
+
+*Root cause*: **`$DF06` cannot be read back on a REU larger than 512 KB.** The bank
+latch's upper five bits read as 1s ("on actual REUs that were modded to contain more
+memory the upper bits can not be read from the latch", VICE `reu.c` `reu_io2_read`), so on
+a 16 MB machine `$DF06` reads `bank|$F8` -- `$FF` for bank 7. `reuDma8` learned the bank
+with `ldy $df06`, so `tya/clc/adc #1` produced **0**, and the second transfer read bank 0
+offset 0 (the per-slot stack images: zeros) instead of bank 8. Bank 0 offset 0 being
+`$00 $00` is why the last two glyph bytes were zeros, and why every experiment in the
+table below "changed nothing": none of them touched the captured bank value.
+Probes that settled it: inside `r8Cross`, `$DF06` read `$FF` at entry while a monitor
+peek (which does not apply the `|$F8`) read `$07`.
+
+*Fix*: the bank is **passed in a register, never read back**. `fontDmaTo` already leaves
+the bank in A, so `reuDma8` starts with `tay` and `r8Cross` uses Y. The crossing half
+moved to `$42B7` (S3's 104 B run, after sprmult.lib's entries + name) as
+[`reu-dma8-split.inc`](../../src/kernel/reu-dma8-split.inc): 59 B, each transfer with its
+own complete address setup (the destination from `kPtr`, which `fontDmaTo` preserves), no
+`$DF06` read, no wait between the transfers (the REU holds the CPU off the bus, as
+`reuRun` already relies on). `reuDma8` keeps its exact size by giving the 49 bytes back as
+a NOP sled, so `frmTimerInit`/`reuRunArg`/`gfxColorPending` and the gfx scratch pins do
+not move. Verified: the prompt renders `shell` and the cell holds
+`00 00 3C 42 7E 40 3C 00`.
+
+*What was DISPROVEN earlier, and why none of it could work* (kept as a warning: the
+diagnosis must start from the measurement, not from a plausible mechanism):
+
+| Hypothesis | Experiment | Result |
+|---|---|---|
+| REU busy when the second transfer is issued | added `jsr reuWait` between the two transfers in `reuDma8` | no change |
+| Second transfer's destination wrong | computed it explicitly (and fixed a LIFO push-order bug: pushing lo first makes it pop last) | no change |
+| Two transfers are unsound at all | replaced the split with eight 1-byte transfers | no change |
+| The bank-crossing split is the cause | **bypassed the split entirely** -- `jmp r8One` so one 8-byte transfer runs across the boundary | **no change** |
+
+All four were reverted before the fix; `syscall.inc` now differs only by the `tay` and the
+sled, and the split lives in its own file.
+
+**Resolved -- the demo itself (`sprmult`).** Four defects, all confirmed from the running
+machine (VICE, library at `libStartPage[12]*256`; read the plan arrays in one `mem_get` so
+one stopped CPU gives one consistent picture, and randomise the delay before each read --
+a fixed phase samples the same instant in every frame and reports it as "always"). All four
+are fixed and re-measured:
+
+1. **The published plan was stale (the colour-change-halfway and the drop-outs).** The plan
+   the splits publish was copied at the frame call *only when the build was not in flight*
+   (`sprVPend` + `sprVBusy`), and the build covers 60-90 % of the demo's CPU: measured
+   `busy = 1` in **238 of 400** random samples. So the bands were published from a plan
+   several frames old while the X/Y written into the registers were read **live**, and a
+   slot whose split line was computed for an older `y` was rewritten while the sprite it was
+   still drawing went past — the ball's lower half took the next sprite's colour — or the
+   sprite had no slot left in the stale list and vanished for a frame.
+   **Fix (final):** the plan is **double-buffered**. The build writes its result into the
+   inactive bank (`sprVLOrder`/`sprVLHw`/`sprVLSLine`/`sprVLSFirst`, 16 entries per bank,
+   one bias of 0 or 16 selects a bank in either array) and flips `sprVBank` as its **last
+   store**, so the frame call latches a bank that was complete before the frame began and
+   every band of that frame reads it. No copy at the frame call at all — a 90-byte copy is
+   11 raster lines, and there is no time for it before the first sprite.
+   **Measured after:** live plan == published plan in every idle sample; the demo's drop-outs
+   fell from "13-16 of 16 drawn, constantly" to **16 of 16** in most plans.
+2. **Band 0 was written into the kernel shadow from task context.** The NMI commit publishes
+   that shadow in the border, so a commit landing inside the write published a half-written
+   band — and the copy's clear-all-ninth-x-flags loop made up to eight balls lose their
+   `$D010` bit for that frame, i.e. **drawn 256 pixels to the left** (the "x jumps"). Measured
+   mid-copy samples held `sprShXHi = 0` while the plan wanted three bits.
+   **Fix (final):** the multiplexer does not use the shadow at all. **Every band, band 0
+   included, is published by the hook**, from the frame call down, off the one latched plan.
+   The commit publishes this task's empty shadow (`$D015 = 0`) and the frame call turns the
+   slots back on in the border where no sprite can show.
+3. **Two publishes could overlap.** A band is written at `y - SPRM_LEAD`, and nothing stopped
+   two bands from being planned 10 lines apart: the second band's writes then landed after
+   the sprites they served, and the first band's slots were rewritten while it was drawn --
+   the residual flip/flicker. Measured cost of one publish: **14 raster lines** for a full
+   band of eight (`sprVTr` = the line the event ran on, `sprVTr2` = the line its publish
+   finished on). **Fix:** `SPRM_PUB = 16` and the greedy refuses a new band closer than that
+   to the last one (the sprite is dropped for that frame instead). The py65 model asserts the
+   invariant.
+4. **The lead was three times what it needed.** `SPRM_LEAD` was 34; every line of lead is a
+   line a slot cannot be reused across, so it sets how many virtual sprites fit. It is now
+   **20** (the measured 14 plus slack), and `SPRM_YMIN` moved **52 -> 64** because band 0 is
+   written at the frame call (about line 47) rather than by the commit at line 0.
+
+Three earlier attempts are recorded here so they are not repeated: an `inc sprBusy`-guarded
+copy makes the commit *skip* (1 frame in 40 with the top band missing); publishing at the
+frame call from a staged band stalled because it gated on `sprVBusy`, which is in flight most
+of the time; and writing band 0 straight into the shadow from task context tears against the
+commit (defect 2).
+
+**Fixed during sign-off, in the kernel: bug #233.** With `pan` and the demo both running, switching the displayed screen a few times crashed one of them at `$02fe`. The cause was S2's own `splitGate`: `kReuToC64`/`kReuFromC64` set the REU registers and *then* waited, `sei` does not mask the CIA #2 NMI, so a task switched away inside the wait resumed and triggered a transfer with the *scheduler's* addresses -- a DMA aimed at `$0100` that overwrote the stack, the sprite blocks and the saved stack images. `sprmult` made it frequent by arming a split every band, which is what `splitGate` spins on. The gate now runs before the set-up, and the change is size-neutral (the map and every assert are unchanged). `reuRun`'s pieces past 1 KB are still exposed -- see the bug entry for what closing that costs.
+
+**Measured after the final design** (60-100 captures each): 0 frames with a band missing;
+1 blob in 1404 moved more than 8 px between captures, and it moved exactly 8; no ±256
+jumps; plan == published every sample. The demo still drops a single sprite for a frame now
+and then -- with 16 balls in a 165-line field, 21 lines tall, and bands at least 16 lines
+apart, the greedy sometimes has no slot for the last one. That is the multiplexer's
+documented limit, and improving the demo is the next piece of work.
+
+**Still to do before S2 can be ticked.**
+
+1. ~~Fix the demo's flicker and garbage sprites~~ -- done, re-measured (`$D015 = $FF` at
+   line 0, 16 of 16 drawn, `sprVMiss = 0`, all eight blocks carry the art). Awaiting the
+   user's eye on the running VICE session.
+2. `tools/verify-map.ps1` is **updated**: `sprmult lib 429C` (27 B), `reu split 42B7`
+   (59 B, `r8Cross`) and `pocket 42F2` (18 B), free total **175**. It passes.
+3. Documentation updates that S2 implies and that are **not yet written**:
+   `docs/kernel.md` (*Frame state* hook contract -- a hook **may** write sprite registers
+   after the frame call; the commit restores the shadow -- and the `reuDma8`/`$DF06`
+   note are done), `docs/memory-map.md` and `docs/kernel-fragmentation.md` (the `$429C`
+   block, `r8Cross`, `sprmult.lib`/`sprmult` sizes -- done), `docs/dynamic-libraries.md`
+   (done), `docs/features.md`, `docs/quick-start.md`, `docs/programmers-guide.md`,
+   `README.md` (docs table), and the call-inventory counts (done: 54 entries, 292 call
+   sites).
+4. Full sweep, which the user has asked for: kernel build, `verify-map`, `build-tasks` +
+   pool budget, the whole py65 suite (17 scripts including the new one), `measure-cycles`,
+   all `gates` steps, then the **full VICE suite** plus a `sprmult` session.
+5. Rebuild `reu/REU.bin`, commit, and only then tick the S2 box.
+
+**Gallery of the numbers** (useful when re-measuring): library code 1355 B = 6 pages, task
+code 696 B = 3 pages, task total 10 pool pages, `basic` still 109 pages / margin 4,
+`LIB_CALLS_USED = 54`, `LIB_COUNT = 13`, free kernel space **175 B across 32 pockets**
+(261 before S2): the `$429C` run is now sprmult.lib's entries + name (27 B) and `r8Cross`
+(59 B), with 18 B left above `freeList`.
+
 
 ### R7. `compact check`: a read-only filesystem check
 

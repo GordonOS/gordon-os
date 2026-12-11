@@ -2189,6 +2189,68 @@
     }
     .word $FFFF
 
+// --- sprmult - libMask $1080 (sprite.lib + sprmult.lib): 32 VIRTUAL sprites on the 8 hardware slots -- the multiplexer demo and bench. Deterministic lattice of 32 coloured balls (index-derived positions and velocities, not kRandom), fixed-point bounce in the display window, one kSpriteVUpdate per displayed frame with a chained task hook that steps the border per event. q exits. docs/lib-sprmult.md ---
+.var sprmultBase     = LoadBinary("../tasks-out/temp/sprmult.base.bin")
+.var sprmultShift    = LoadBinary("../tasks-out/temp/sprmult.shift.bin")
+.var sprmultCheck    = LoadBinary("../tasks-out/temp/sprmult.check.bin")
+.var sprmultNameLen  = sprmultBase.get(12)
+.var sprmultCodeSize = sprmultBase.getSize() - 256
+.var sprmultFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < sprmultBase.getSize(); i++) {
+    .if (((sprmultShift.get(i) & $FF) - (sprmultBase.get(i) & $FF)) == 1) {
+        .eval sprmultFixups.add(i - 256)
+    }
+}
+.print "sprmult: " + sprmultCodeSize + " bytes of code, " + sprmultFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < sprmultFixups.size(); f++) {
+    .var idx = 256 + sprmultFixups.get(f)
+    .if ((((sprmultBase.get(idx) & $FF) + 2) & $FF) != (sprmultCheck.get(idx) & $FF)) {
+        .error "sprmult: fixup verify failed at code offset " + sprmultFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var sprmultFi = 0
+.for (var i = 256; i < sprmultBase.getSize(); i++) {
+    .if ((sprmultFi < sprmultFixups.size()) && (i - 256 == sprmultFixups.get(sprmultFi))) {
+        .eval sprmultFi++
+    } else {
+        .if ((sprmultBase.get(i) & $FF) != (sprmultCheck.get(i) & $FF)) {
+            .error "sprmult: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "sprmult: relocation verification OK"
+
+.segmentdef sprmultFinal [outBin="../tasks-out/sprmult.bin"]
+.segment sprmultFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, sprmultBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + sprmultNameLen, sprmultBase.get(2 + i)      // flags..name
+    .word sprmultFixups.size()                          // fixup count (16-bit)
+    .word 256 + sprmultCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + sprmultNameLen > 255) {
+        .error "sprmult: header overflow"
+    }
+    .fill 255 - (17 + sprmultNameLen), 0                // pad up to the version byte
+    .byte sprmultBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill sprmultCodeSize, sprmultBase.get(256 + i)         // code body
+    .for (var f = 0; f < sprmultFixups.size(); f++) {
+        .word sprmultFixups.get(f)
+    }
+    .word $FFFF
+
 // --- godzi - no libs, KF_TAKES_ARGS, single-instance (owns the SID, so a second run is refused) - port of reference/godzi.asm + reference/main.asm: boat walker crosses x=256 (two overlapping layers, black rigging over a light-blue hull), Godzilla flaps between two poses (four slots, REU art boat.spr/godzi.spr, one update per displayed frame); spawns + restarts sidplay for music (commodo 2 in mode 1, fsonata 2 in mode 2), and on q kills it + spawns sidrst (killing a SID player leaves the chip holding its note) ---
 .var godziBase     = LoadBinary("../tasks-out/temp/godzi.base.bin")
 .var godziShift    = LoadBinary("../tasks-out/temp/godzi.shift.bin")
@@ -3364,6 +3426,68 @@
     .fill screenlibCodeSize, screenlibBase.get(256 + i)         // code body
     .for (var f = 0; f < screenlibFixups.size(); f++) {
         .word screenlibFixups.get(f)
+    }
+    .word $FFFF
+
+// --- sprmultlib - lib 12 (EAGER), relocatable; the virtual-sprite multiplexer behind five call entries (pos/look/hide/update/off, calls 49-53) -- up to 32 virtual sprites on the eight hardware slots, scheduled once a frame and published by the task frame hook at raster splits. Eager because its hook is an absolute address: a lazy library can be reloaded at a different pool address. docs/lib-sprmult.md ---
+.var sprmultlibBase     = LoadBinary("../tasks-out/temp/sprmultlib.base.bin")
+.var sprmultlibShift    = LoadBinary("../tasks-out/temp/sprmultlib.shift.bin")
+.var sprmultlibCheck    = LoadBinary("../tasks-out/temp/sprmultlib.check.bin")
+.var sprmultlibNameLen  = sprmultlibBase.get(12)
+.var sprmultlibCodeSize = sprmultlibBase.getSize() - 256
+.var sprmultlibFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < sprmultlibBase.getSize(); i++) {
+    .if (((sprmultlibShift.get(i) & $FF) - (sprmultlibBase.get(i) & $FF)) == 1) {
+        .eval sprmultlibFixups.add(i - 256)
+    }
+}
+.print "sprmultlib: " + sprmultlibCodeSize + " bytes of code, " + sprmultlibFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < sprmultlibFixups.size(); f++) {
+    .var idx = 256 + sprmultlibFixups.get(f)
+    .if ((((sprmultlibBase.get(idx) & $FF) + 2) & $FF) != (sprmultlibCheck.get(idx) & $FF)) {
+        .error "sprmultlib: fixup verify failed at code offset " + sprmultlibFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var sprmultlibFi = 0
+.for (var i = 256; i < sprmultlibBase.getSize(); i++) {
+    .if ((sprmultlibFi < sprmultlibFixups.size()) && (i - 256 == sprmultlibFixups.get(sprmultlibFi))) {
+        .eval sprmultlibFi++
+    } else {
+        .if ((sprmultlibBase.get(i) & $FF) != (sprmultlibCheck.get(i) & $FF)) {
+            .error "sprmultlib: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "sprmultlib: relocation verification OK"
+
+.segmentdef sprmultlibFinal [outBin="../tasks-out/sprmultlib.bin"]
+.segment sprmultlibFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, sprmultlibBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + sprmultlibNameLen, sprmultlibBase.get(2 + i)      // flags..name
+    .word sprmultlibFixups.size()                          // fixup count (16-bit)
+    .word 256 + sprmultlibCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + sprmultlibNameLen > 255) {
+        .error "sprmultlib: header overflow"
+    }
+    .fill 255 - (17 + sprmultlibNameLen), 0                // pad up to the version byte
+    .byte sprmultlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill sprmultlibCodeSize, sprmultlibBase.get(256 + i)         // code body
+    .for (var f = 0; f < sprmultlibFixups.size(); f++) {
+        .word sprmultlibFixups.get(f)
     }
     .word $FFFF
 

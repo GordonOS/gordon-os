@@ -1277,6 +1277,18 @@ Switch the VIC-II display to another task's screen. Does NOT affect where the cu
 > *within* a call: any kernel call writes it, so a value must not be held across
 > a competing call.
 
+> ⚠️ **The hand-over masks the CIA #2 NMI for its whole length.** The six
+> transfers are 48 `reuRun` pieces, each with a `splitGate` wait, and inside a
+> piece the hardware has already advanced the REU's addresses: a task switch
+> landing there cannot be repaired, so `doGfxSwitch` writes `$7F` to `$DD0D`
+> (`nmiMute` — bit 7 of that register selects set-vs-clear, so `$7F` DISABLES
+> every source) and restores `$83` at `dgsDone` (`nmiUnmute`, which reads `$DD0D`
+> first to clear whatever latched while masked, then re-enables timer A and timer
+> B exactly as `frmTimerInit` leaves them). Nothing is visible meanwhile because
+> `DEN` is already 0, and the cost is a `frameCount` that stands still for about
+> three frames. Both the F-key path and `view <id>` reach this routine, so both
+> get it; a task that calls `kSwitchView` itself gets it too.
+
 | | |
 |---|---|
 | **Input** | X = task index (preserved) |
@@ -1649,6 +1661,15 @@ All REU routines preserve the caller's interrupt state via `php`/`plp`. They pol
 > length and a trigger; with an address fixed (the fills) that side stays fixed. The
 > result is byte-for-byte what one transfer would give. `kReuToC64`/`kReuFromC64`
 > trigger anything under 1 KB directly. X and Y are kept, as they always were.
+>
+> ⚠️ **A transfer waits for an armed raster split BEFORE it sets the registers up, never
+> after.** `splitGate` spins up to 1,280 cycles, and `sei` does not mask the CIA #2 NMI, so
+> a task can be switched away inside the wait — and the tick's own path moves data (the
+> per-task stack image at `$0100`, `sprInstall`, a surface swap on a screen change), which
+> leaves `$DF02-$DF0A` describing *that* transfer. Anything set before the wait would then
+> be triggered with another transfer's addresses (bug #233). Pieces inside `reuRun` are
+> still exposed for the same reason: the hardware advances the addresses between pieces,
+> so a switch in a later wait cannot be repaired from `kArg`.
 
 ### `kReuToC64` — `$E069`
 
@@ -2258,8 +2279,12 @@ pinned so downstream addresses stay fixed):
    the record write can't be observed torn.
 2. **Blitting** — `fontDmaTo` (same file) DMAs one 8-byte glyph to a C64
    address the caller names: it computes the REU address from `FONT_REC_*` +
-   char*8 and calls `reuDma8`, which splits the read at a bank top when the
-   source would cross one. Two callers:
+   char*8 and hands the bank to `reuDma8` in **A**, which splits the read at a
+   bank top when the source would cross one (`r8Cross`,
+   `src/kernel/reu-dma8-split.inc`, in the `$42B7` run). The bank is passed in a
+   register and never read back from `$DF06`: on a REU larger than 512 KB the
+   bank latch's upper five bits read as 1s, so `$DF06` gives `bank|$F8` and the
+   split's `+1` would land in bank 0. Two callers:
    - `blitChar` (the displayed surface) points it **straight at the screen
      cell**, so a character costs one REU transfer and no C64-side copy;
    - `fontGlyph` wraps it for `blitCharSlot`/`blitGlyphSlot`, which need the
@@ -2278,11 +2303,11 @@ pinned so downstream addresses stay fixed):
 
 - The font must be **seeded in the REU FS** — fonts are never created at
   runtime. `tools/build-reu.ps1` seeds `gordon.fnt`, `c64uppr.fnt`,
-  `c64low.fnt` and keeps every `.fnt` inside a single 64 KB bank (the
-  `$noSplit` flag), so the common case is one transfer per glyph. The DMA
-  does not *depend* on that: `reuDma8` splits the 8 bytes when the source
-  would cross a bank top, which is what makes a font that `compact` has
-  moved (or a `.fnt` placed with `reufs.py put`) still print correctly.
+  `c64low.fnt`; the `$noSplit` flag keeps every `.fnt` inside a single 64 KB
+  bank, so the common case is one transfer per glyph. The DMA does not
+  *depend* on that: `reuDma8` splits the 8 bytes when the source would cross a
+  bank top, which is what makes a font that `compact` has moved (or a `.fnt`
+  placed with `reufs.py put`) still print correctly.
 - A font must be exactly **2048 bytes** (256 glyphs); `setfont`/boot
   reject anything shorter (a longer file would simply ignore the tail).
 - **Performance:** printing one character on the displayed surface is
@@ -2746,9 +2771,14 @@ What a hook **cannot** do:
   picture in the worst case (NTSC, a late NMI, sprites shown, so the sprite commit
   ran first); the kernel cannot stop a hook that loops;
 - write the sprite registers (`$D000-$D010`, `$D015`, `$D017`, `$D01B-$D01D`,
-  `$D027-$D02E`) or pointers: the sprite commit, which runs earlier in the same frame
-  service, rewrites every one of them from the kernel's shadow; `$D018`, `$D019/$D01A`
-  and `$DD00` (memory layout, VIC interrupts, VIC bank);
+  `$D027-$D02E`) or pointers at the FRAME call: the sprite commit, which runs earlier
+  in the same frame service, has just written every one of them from the kernel's
+  shadow, so a write there is overwritten next frame and buys nothing. **A split may
+  write them** -- that is what sprite multiplexing is (`sprmult.lib`): a split runs
+  after the commit, and the next frame's commit restores the shadow for the top of the
+  picture. A hook that does this owns every slot it writes: the kernel's shadow is
+  still the frame's opening state, so leave it consistent; `$D018`, `$D019/$D01A`
+  and `$DD00` (memory layout, VIC interrupts, VIC bank) stay off limits;
 - run while its screen is not displayed, or rely on being called: frames are skipped
   while the screen is elsewhere or an REU transfer held the NMI; count frames with
   `frameCount`;

@@ -46,6 +46,7 @@
         "src/kernel/frame-state.inc",
         "src/kernel/frame-split.inc",
         "src/kernel/font-glyph.inc",
+        "src/kernel/reu-dma8-split.inc",
         "src/kernel/cursor-find.inc",
         "src/kernel/scroll-region.inc",
         "src/kernel/scroll-slot.inc",
