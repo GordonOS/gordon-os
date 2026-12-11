@@ -2977,8 +2977,12 @@ limit rather than pinned.
 largest run `$429C-$4303`), `build-tasks` green with the pool budget unchanged (`basic` 109),
 the whole py65 suite, `measure-cycles` 22 ceilings 0 over, and every `gates` step.
 
-**Still to check in VICE.** `ps` lists 20 slots, a spawn into the highest slot, `run`/`exit`/
-`kill`, and the demos unchanged.
+**VICE.** The whole scripted suite ran against a fresh image on this build: `frame-hook`,
+`raster-split`, `fine-scroll`, `shell-compact` and `shell-history` all report *all correct*,
+and the log sessions (`session`, `shell`, `shell-nofile`, `basic`, `musedit`, `shot`) ran to
+the end with every `--` probe reading True. Every task-state probe printed 20 entries, a
+spawn into the high slots (from `sprdemo`, `grtris`, `basic`) works, and `sprdemo`'s eight
+balls render from the per-slot sprite blocks.
 
 **Done when** 20 is the count everywhere it is published, the freed space shows as the
 104 B run plus the smaller pockets in `verify-map`, and nothing reads or writes past slot 19.
