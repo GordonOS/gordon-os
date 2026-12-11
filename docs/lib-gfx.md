@@ -240,9 +240,11 @@ jsr kGetPixel          // A = 0 (clear) or non-zero (set)
 - **Output:** none.
 - **Clobbers:** A, X, Y, `kPtr`.
 - **Notes:** selectors 0-3 write the calling task's
-  `taskGfxBorder`/`Bg0`/`Bg1`/`Bg2` entry (applied by `doGfxSwitch` on view
-  switch). When `curTask == kbFocus` the hardware register is also written
-  immediately. `X=2`/`X=3` require `screenKind[curTask] == BMPMODE_MC`; in std
+  `taskGfxBorder`/`Bg0`/`Bg1`/`Bg2` entry and set `gfxColorPending`: the kernel
+  writes the display owner's colours at the next frame start, so the change
+  never tears (a task that is not displayed changes only its own entry, which
+  `doGfxSwitch` applies on the next view switch; a direct `$D020` write stays
+  until the next colour call or switch). `X=2`/`X=3` require `screenKind[curTask] == BMPMODE_MC`; in std
   mode they are no-ops. **Selector 4 is not a VIC register** — it is the pixel
   write op: `A=0` sets/clears on the colour, non-zero XORs the pixel. It is
   kernel state, not per-task, and the scheduler clears it on every context
@@ -256,7 +258,7 @@ jsr kGetPixel          // A = 0 (clear) or non-zero (set)
 ```asm
 lda #7                // yellow
 ldx #0                // border
-jsr kSetGfxColor      // border ← yellow now (if focused)
+jsr kSetGfxColor      // border ← yellow from the next frame (if displayed)
 ```
 
 ```asm

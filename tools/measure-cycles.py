@@ -28,7 +28,7 @@ Needs py65 (`pip install py65`, already in the repo's .venv). Run it from anywhe
     .venv/Scripts/python tools/measure-cycles.py             (Windows)
     .venv/bin/python tools/measure-cycles.py                 (Linux/macOS)
 
-Options: --prg, --sym, --image to point at other files; --only switch|irq|text|reu to
+Options: --prg, --sym, --image to point at other files; --only switch|irq|text|scroll|reu to
 run one group; --max FILE to check every measured path against a ceiling file (CI
 runs this, see tools/cycle-ceilings.json). `--max` exits 1 on a path over its
 ceiling, and also when a ceiling names no row -- renaming a case must not silently
@@ -147,6 +147,21 @@ def measure_text(new, font_off):
     return pc_total, bc_total, bad
 
 
+def measure_scroll(new, font_off):
+    """printChar wrapping off the last row of the displayed screen: the region scrolls
+    inside printChar's sei, so the whole total is an interrupts-off window (the raster
+    IRQ's line-0 work is late by this much when it collides with one)."""
+    section("text output: a character that wraps off the last row (the region scrolls)")
+    for top, label in ((0, "the full screen (25 rows)"), (12, "13 rows"), (23, "2 rows")):
+        m = new()
+        font_state(m, font_off)
+        m.poke(m.S("taskScrollTop") + MEASURED_TASK, top)
+        m.poke(m.S("taskScrollBottom") + MEASURED_TASK, 24)
+        m.poke(m.S("cursorState"), 39, 24)                         # col 39, last row
+        row("printChar at the last cell, region = %s" % label,
+            m.run(m.S("printChar"), a=0x01, cap=2000000), m)
+
+
 def measure_reu(new):
     section("REU helpers")
     m = new()
@@ -201,7 +216,7 @@ def main(argv=None):
     ap.add_argument("--prg", default=os.path.join(ROOT, "build", "gordon-os.prg"))
     ap.add_argument("--sym", default=os.path.join(ROOT, "build", "main.sym"))
     ap.add_argument("--image", default=os.path.join(ROOT, "reu", "REU.bin"))
-    ap.add_argument("--only", choices=("switch", "irq", "text", "reu"))
+    ap.add_argument("--only", choices=("switch", "irq", "text", "scroll", "reu"))
     ap.add_argument("--max", dest="max_file",
                     help="JSON file of per-path cycle ceilings (see tools/cycle-ceilings.json)")
     args = ap.parse_args(argv)
@@ -228,6 +243,8 @@ def main(argv=None):
         kb = measure_irq(new)
     if args.only in (None, "text"):
         text = measure_text(new, font_off)
+    if args.only in (None, "scroll"):
+        measure_scroll(new, font_off)
     if args.only in (None, "reu"):
         measure_reu(new)
 

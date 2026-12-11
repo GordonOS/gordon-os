@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '704',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '661',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
@@ -147,11 +147,11 @@ $hit = @($runs | Where-Object { $_.Range -eq 'ECD7-ECDB' })
 Check 'band tail ECD7   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 5) ('{0} bytes free after pool-top.inc, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'band tail code   :' (Occupied 0xEA4C 0xECD6) 'scrollScreenSlot + sprInstall + the pool-top helpers fill the band tail'
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
-$hit = @($runs | Where-Object { $_.Range -eq 'FC32-FC3E' })
+$hit = @($runs | Where-Object { $_.Range -eq 'FC23-FC3E' })
 #  The code-chain growth run below the $FC3F gfx scratch pin, after the chain tail
 #  (raster-commit.inc, font-help.inc, cursor-helpers.inc, slot-shadow.inc).
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 13) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
-Check 'chain tail code   :' (Occupied 0xFAD7 0xFC31) 'rasterCommit + the font, cursor and slot-shadow helpers'
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 28) ('{0} bytes of code-chain growth room below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail code   :' (Occupied 0xFAC8 0xFC22) 'rasterCommit + the font, cursor and slot-shadow helpers'
 #  The `$E000` band's own slack: jump table group 2 ends at `$E0F2` and the band
 #  holds two more entries there -- kPrintGlyphAt took `$E0F3` and kMouseCall the
 #  last one, `$E0F6`, before the filesys stubs at `$E0F9`. The band now has no
@@ -163,8 +163,8 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  The kernel core's own growth run: core part 2 (after osName) ends at $0EBF, and
 #  clearKArgShadow sits at the top of the run, below libNameMouse, so the run stays
 #  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
-$hit = @($runs | Where-Object { $_.Range -eq '0EC0-0F9F' })
-Check 'core run 0EC0     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 224) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '0ECA-0F9F' })
+Check 'core run 0ECA     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 214) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
 Check 'clearKArgShadow   :' (Occupied 0x0FA0 0x0FBF) 'clearKArgShadow (32B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
@@ -172,8 +172,9 @@ Check 'clearKArgShadow   :' (Occupied 0x0FA0 0x0FBF) 'clearKArgShadow (32B) at t
 #  the lazy system has, so this run is the space a new stub-like helper has to
 #  live in -- and the whole point of it being this large is that the per-call
 #  stubs are gone.
-$hit = @($runs | Where-Object { $_.Range -eq '1BC3-1C57' })
-Check 'stub tail 1BC3   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 149) ('{0} bytes free between libStubsEnd ($1BC3) and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'frame colours 1BC3:' (Occupied 0x1BC3 0x1BF1) 'gfxColorApply (47B), right after the lazy-call stubs'
+$hit = @($runs | Where-Object { $_.Range -eq '1BF2-1C57' })
+Check 'stub tail 1BF2   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 102) ('{0} bytes free between gfxColorApply and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 #  The loader block's own tail: dynload.inc ends 3 bytes short of warmSpriteReset's

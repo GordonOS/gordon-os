@@ -32,13 +32,23 @@ irqHandler:
     and #$10
     bne irqBrk
 
-    // --- Dispatch. Two interrupt sources now: VIC raster + CIA Timer A. ---
-    //  $D019 is cleared by WRITING BACK what was read; $DC0D by READING it.
-    //  Each ack happens exactly once, and neither may be skipped -- a missing
-    //  VIC ack means the interrupt re-fires forever and the machine locks up.
+    // --- Dispatch. Two interrupt sources: VIC raster + CIA Timer A. ---
+    //  $D019 bit 0 is the raster flag, cleared by WRITING a 1 to it; $DC0D is
+    //  cleared by READING it. Each ack happens exactly once, and neither may be
+    //  skipped -- a missing VIC ack means the interrupt re-fires forever and the
+    //  machine locks up.
+    //  WARNING: test bit 0, never the whole register: bits 4-6 of $D019 always
+    //  read 1, so `lda $d019 / beq` is never taken, and every CIA tick would run
+    //  the raster branch -- a second sprite commit and frame count 59 times a
+    //  second, mid-frame.
     lda $d019
-    beq irqNotVic
-    sta $d019                   // ack raster (also clears any collision flag)
+    and #$01
+    beq irqNotVic               // not the raster: the CIA tick alone
+    sta $d019                   // ack the raster flag (writes $01)
+    lda gfxColorPending
+    beq irqNoColor              // no colour change waiting: the common case
+    jsr gfxColorApply
+irqNoColor:
     jsr rasterCommit            // sprite state -> $D000-$D02E in vblank.
                                 // Runs with I=1: no CLI, no kernel calls, no
                                 // kernel ZP.

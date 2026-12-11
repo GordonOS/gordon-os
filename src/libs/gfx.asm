@@ -2591,8 +2591,10 @@ gxGpReu:
 //         X >= 5 -> no-op: there is no such VIC register and no per-task slot
 //         for it -- the per-task offset is selector*24, so it would leave the
 //         colour block.
-//  Writes taskGfx*[curTask]; if curTask == kbFocus, the hardware
-//  register is updated immediately.
+//  Writes taskGfx*[curTask] and sets gfxColorPending: the kernel writes the
+//  display owner's colours at the next frame start (irq.inc, gfxColorApply), so
+//  the change never tears. A task that is not displayed changes only its own
+//  colour, which the next display switch applies.
 gxSetGfxColor:
     sei
     sta gfxTemp                 // colour
@@ -2634,12 +2636,8 @@ gxGcSet:
     lda gfxTemp
     sta (kPtr),y                // store per-task colour
 
-    lda kbFocus                 // immediate hardware update only when the
-    cmp curTask                 // CALLING task is the focused one
-    bne gxGcDone
-    ldx gfxCol                  // X = selector
-    lda gfxTemp
-    sta $D020,x                 // immediate hardware write
+    lda #1
+    sta gfxColorPending         // applied at the next frame start, never mid-frame
 gxGcDone:
     cli
     rts

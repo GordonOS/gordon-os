@@ -1252,6 +1252,13 @@ Switch the VIC-II display to another task's screen. Does NOT affect where the cu
 > no Bad Lines there are no `c`-accesses — which are the only thing in the machine
 > that reads colour RAM — so the VIC leaves colour RAM to the transfer.
 
+> **The switch writes `$D011` and `$D016` whole.** `$D011` becomes `$3B` (bitmap,
+> display on, 25 rows, Y fine scroll 3) and `$D016` `$08` or `$18` (40 columns, X
+> fine scroll 0, multicolour off or on) — the values every surface is drawn for
+> (`VIC_D011_BITMAP`, `VIC_D016_HIRES`/`_MC` in `kernel.inc`). A fine scroll or a
+> 38-column/24-row setting a task leaves behind therefore never reaches the next
+> display owner. The colours come from the incoming task's `taskGfx*` entries.
+
 > **`kSwitchView` writes the `kArg` block, so the IRQ applies it late.**
 > `doGfxSwitch` stores `fromTask` in `kArg` and parameterises its `kReu*` calls
 > through `kArg+0..+5`, and `kbPoll` runs *before* `switchTask` in the same tick —
@@ -2631,9 +2638,14 @@ Set a per-task VIC colour register, or the pixel write op.
 | X | Selector: 0 = border `$D020`, 1 = background 0 `$D021`, 2 = `$D022`, 3 = `$D023`, 4 = the pixel write op |
 | A | Colour (0-15), or the op value for selector 4 |
 
-- Writes the calling task's `taskGfxBorder`/`Bg0`/`Bg1`/`Bg2` entry
-  (applied by `doGfxSwitch` on view switch). When `curTask == kbFocus` the
-  hardware register is also written immediately.
+- Writes the calling task's `taskGfxBorder`/`Bg0`/`Bg1`/`Bg2` entry and sets
+  `gfxColorPending` (`$0FCA`). The kernel writes the **display owner's** four colours
+  to `$D020-$D023` at the next frame start (`gfxColorApply`, in the raster interrupt,
+  before line 14), so a colour change never shows the old colour above some line
+  and the new one below it; a frame that starts too late keeps the flag for the
+  next one. A task that is not displayed changes only its own entry, which the
+  next display switch (`doGfxSwitch`) applies. A direct write to `$D020-$D023`
+  (BASIC's `POKE 53280,c`) stays until the next colour call or display switch.
 - `X=2`/`X=3` require `screenKind[curTask] == BMPMODE_MC`; in std mode they
   are no-ops. `X >= 5` is rejected (no-op): there is no such VIC register, and
   the per-task offset `selector*24` would leave the four-array colour block.
@@ -2663,7 +2675,7 @@ Set a per-task VIC colour register, or the pixel write op.
 ```asm
 lda #7                // yellow
 ldx #0                // border
-jsr kSetGfxColor      // border ← yellow now (if focused)
+jsr kSetGfxColor      // border ← yellow from the next frame (if displayed)
 ```
 
 ### `kGfxChar` — `$E0E1`

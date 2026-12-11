@@ -39,7 +39,20 @@ try:
     f1 = s.peek("sprFrameCount")[0]; x1 = s.rd(0xD000, 16)
     s.note("sprdemo displayed (focus %s): $D015=%02x, frames advance %s, sprites move %s"
            % (ok, en, ((f1 - f0) & 0xFF) > 20, x0 != x1))
+    # the frame counter counts frames: 50.1 Hz against the 59.2 Hz tick, ~0.85
+    tick = "tickCount" if "tickCount" in S else "tickCountByte"
+    f0 = s.peek("sprFrameCount")[0]; t0 = s.peek(tick)[0]
+    time.sleep(1.5)
+    f1 = s.peek("sprFrameCount")[0]; t1 = s.peek(tick)[0]
+    ratio = ((f1 - f0) & 0xFF) / float(max(1, (t1 - t0) & 0xFF))
+    s.note("frame counter per tick: %.2f (a frame is 0.85 ticks): %s" % (ratio, 0.75 < ratio < 0.95))
+    # the hand-over: fine-scroll and 38-column/24-row bits never reach the next owner
+    s.poke(0xD011, [0x3D])                      # Y fine scroll 5
+    s.poke(0xD016, [0xC3])                      # 38 columns, X fine scroll 3
     s.focus(1)
+    d011, d016 = s.rd(0xD011)[0] & 0x7F, s.rd(0xD016)[0] & 0x1F
+    s.note("after a display switch: $D011 low bits $%02X, $D016 $%02X: %s"
+           % (d011, d016, d011 == 0x3B and d016 == 0x08))
     s.note("shell displayed: $D015=%02x sprLiveOwner=%02x" % (s.rd(0xD015)[0], s.peek("sprLiveOwner")[0]))
     # background scroll: a long dir while sprdemo holds the display
     s.keys(list("dir") + [RETURN]); time.sleep(0.3)

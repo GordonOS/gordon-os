@@ -41,6 +41,7 @@
 //  task that paces itself in displayed frames shifts its own durations by it.
 .const sysSpeedShift    = $E531
 .const kbFocus          = $E1FF
+.const gfxColorPending  = $0FCA    // 1 = apply the display owner's colours at the next frame start
 .const crashSlot        = $4010  // the task BRK killed ($FF = none) -- main.asm
 .const crashPcLo        = $4011  // ...and the address of its BRK
 .const crashPcHi        = $4012
@@ -198,7 +199,7 @@
 //  The editor runs as library code but drives the kernel's own cursor, blink and
 //  char shadow, so it needs these internals. main.asm asserts every one of them:
 //  if the kernel side moves, the build fails until this list is updated.
-.const blitChar          = $F007   // A = screen code, X = col, Y = row: one glyph, no cursor
+.const blitChar          = $EFF8   // A = screen code, X = col, Y = row: one glyph, no cursor
 .const pcShadowChar      = $CE93   // mirror kArg+6 into the char shadow at the cursor (SEI held)
 .const scanOrYield       = $CC7D   // the next key, or $FF after parking the task once
 .const cursorCol         = $E11A
@@ -227,4 +228,4 @@
 .const taskGfxBg1        = $4295
 .const taskGfxBg2        = $42AD
 .const doGfxSwitch       = $EDE1   // kArg = from task, X = to task: swap the displayed surface
-.const surfFreeSlot      = $F161   // X = owner: release its REU surface slot
+.const surfFreeSlot      = $F152   // X = owner: release its REU surface slot

@@ -103,6 +103,16 @@
 .const GFX_SLOT_BASE_BANK = $01    // base bank for bitmap slots (banks 1+)
 .const GFX_SLOT_COUNT     = 28     // maximum bitmap slots
 .const GFX_D018           = $18    // $D018 for bitmap $2000 + matrix $0400 (no overlap)
+//  The low bits of $D011/$D016 every surface is drawn for: 25 rows (RSEL), 40 columns
+//  (CSEL), Y fine scroll 3 and X fine scroll 0 -- the KERNAL's values, which the
+//  picture has always been shown with. The mode switch writes these whole, so a fine
+//  scroll or a 38-column/24-row setting never carries over to the next display owner.
+.const VIC_D011_BITMAP    = $3B    // bit 7 0 (the line-0 compare), BMM, DEN, RSEL, YSCROLL 3
+.const VIC_D016_HIRES     = $08    // CSEL, XSCROLL 0, multicolour off
+.const VIC_D016_MC        = $18    // ... multicolour on
+//  The colours apply only this early in the frame: PAL's first displayed line (the
+//  top border) is 16, so a write at or after it would show the old border above it.
+.const COLOR_DEADLINE     = 14
 .const GFX_MATRIX_BASE_LO = $00
 .const GFX_MATRIX_BASE_HI = $04
 // Matrix tail -- the 24 spare bytes of the 1KB video matrix past the

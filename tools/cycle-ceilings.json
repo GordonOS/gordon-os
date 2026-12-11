@@ -8,9 +8,9 @@
     "two tasks, focused -> background (next: task 2)": 1102,
     "  same, 64-byte ZP window (next: task 2)": 1390,
 
-    "irqHandler up to jsr switchTask, totalTasks=2": 212,
-    "irqHandler up to jsr switchTask, totalTasks=5": 272,
-    "irqHandler up to jsr switchTask, totalTasks=11": 392,
+    "irqHandler up to jsr switchTask, totalTasks=2": 214,
+    "irqHandler up to jsr switchTask, totalTasks=5": 274,
+    "irqHandler up to jsr switchTask, totalTasks=11": 394,
     "kbPoll": 97,
     "  of which scanKeyboardHw": 321,
     "findNextAlive, 1 alive of 2 slots": 109,
@@ -22,6 +22,10 @@
     "  blitChar": 236,
     "    fontGlyph (to its scratch buffer)": 214,
     "    blitGlyphFb (custom glyph: address + 8-byte CPU copy)": 217,
+
+    "printChar at the last cell, region = the full screen (25 rows)": 20006,
+    "printChar at the last cell, region = 13 rows": 11366,
+    "printChar at the last cell, region = 2 rows": 3446,
 
     "reuWait on a finished transfer": 21
 }

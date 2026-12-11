@@ -219,14 +219,14 @@ dgsNoFrom:
     jsr surfLoad                // X preserved (toTask)
     jsr loadSlotRegion          // restore toTask's region ZP (X preserved)
     // VIC mode + colors (DEN comes back on with BMM)
-    lda $d011; ora #$30; sta $d011   // bitmap on, display on
+    lda #VIC_D011_BITMAP; sta $d011  // bitmap on, display on, the standard low bits
     lda screenKind,x            // X = toTask (preserved through both calls)
     cmp #BMPMODE_MC
     bne dgsStd
-    lda $d016; ora #$10; sta $d016   // multicolor on
+    lda #VIC_D016_MC; sta $d016      // multicolor on
     bne dgsColors               // always
 dgsStd:
-    lda $d016; and #$ef; sta $d016   // multicolor off
+    lda #VIC_D016_HIRES; sta $d016   // multicolor off
 dgsColors:
     lda #GFX_D018; sta $d018
     lda taskGfxBorder,x; sta $d020   // X = toTask
@@ -252,8 +252,8 @@ dgsBlank:
     lda #>$d800; sta kPtr+1
     lda #DEFAULT_BG_COLOR       // kArg/kArg+1 = $0400 still (from matrix fill)
     jsr kReuFillC64             // fill color RAM with background color
-    lda $d011; ora #$30; sta $d011   // bitmap on, display on
-    lda $d016; and #$ef; sta $d016
+    lda #VIC_D011_BITMAP; sta $d011  // bitmap on, display on, the standard low bits
+    lda #VIC_D016_HIRES; sta $d016
     lda #GFX_D018; sta $d018
     lda #DEFAULT_BORDER_COLOR; sta $d020
     lda #DEFAULT_BG_COLOR; sta $d021

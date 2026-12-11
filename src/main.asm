@@ -377,6 +377,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 
     .import source "kernel/char-shadow.inc"   // .pc = $CE00 (free $CDA6-$DFFF)
     .import source "kernel/libstubs.inc"      // .pc = $1A1B -- the lazy call cold path
+    .import source "kernel/frame-colors.inc"  // gfxColorApply, right after the stubs
 
 // ==========================================
 //  Sprite support -- sprite.inc sets its own
@@ -401,6 +402,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: sheet code + stubs fit below char-shadow ($CE00)", (sprStubEnd <= $CE00) ? 1 : 0, 1
 .assert "sprite: char-shadow stays below the tune flag byte ($CFA3)", (charShadowEnd <= $CFA3) ? 1 : 0, 1
 .assert "libstubs must not grow past screen.lib's name at $1C58", (libStubsEnd <= $1C58) ? 1 : 0, 1
+.assert "frame-colors.inc fits below screen.lib's name at $1C58", (frameColorsEnd <= $1C58) ? 1 : 0, 1
 .assert "sprite: frame code fits below the data heap ($1D40)", (sprFrameEnd <= $1D40) ? 1 : 0, 1
 .assert "sprite: tables fit below I/O ($D000)", (sprDataEnd <= $D000) ? 1 : 0, 1
 //  kScrollRegionDown's stub sits in the $FFF6 pocket; the NMI/IRQ vectors begin
@@ -465,7 +467,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: the block is sheet/hi/shadow/frames in that order", (spriteSheetHi - sprLiveState), 16
 .assert "kernel-data.inc alias: curTask moved", curTask, $FD
 .assert "kernel-data.inc alias: sprLiveOwner moved", sprLiveOwner, $CFFB
-.assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $F007
+.assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $EFF8
 .assert "kernel-data.inc alias: pcShadowChar moved (string.lib's line editor)", pcShadowChar, $CE93
 .assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC7D
 .assert "kernel-data.inc alias: cursorCol moved (string.lib's line editor)", cursorCol, $E11A
@@ -490,7 +492,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: taskGfxBg1 moved (screen.lib)", taskGfxBg1, $4295
 .assert "kernel-data.inc alias: taskGfxBg2 moved (screen.lib)", taskGfxBg2, $42AD
 .assert "kernel-data.inc alias: doGfxSwitch moved (screen.lib)", doGfxSwitch, $EDE1
-.assert "kernel-data.inc alias: surfFreeSlot moved (screen.lib)", surfFreeSlot, $F161
+.assert "kernel-data.inc alias: surfFreeSlot moved (screen.lib)", surfFreeSlot, $F152
 //  Task-side literals that must track the kernel: if the kernel side moves,
 //  the build fails HERE so both sides are updated together (the alias files
 //  are src/tasks/kernel-data.inc and src/tasks/sprite-shadow.inc).
@@ -1007,6 +1009,13 @@ libNameSprite:  .text "sprite.lib"; .byte 0
 .pc = $0FC0
 libNameMouse:   .text "mouse.lib"; .byte 0
 .label libNameMouseEnd = *
+// --- gfxColorPending: 1 = a colour changed, the next frame start applies it ---
+//  gfx.lib's kSetGfxColor sets it; irqHandler's raster branch (gfxColorApply)
+//  writes the display owner's four colours and clears it. A direct write to
+//  $D020-$D023 is left alone until the next colour call or display switch.
+gfxColorPending: .byte 0
+.assert "kernel-data.inc alias: gfxColorPending moved", gfxColorPending, $0FCA
+.assert "gfxColorPending fits the $0FC0 pocket", (gfxColorPending < $0FCC) ? 1 : 0, 1
 
 .assert "mouse lib name fits in the $0FC0 pocket", (libNameMouseEnd <= $0FCC) ? 1 : 0, 1
 
