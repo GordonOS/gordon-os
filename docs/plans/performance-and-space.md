@@ -3237,20 +3237,13 @@ nothing, and `basic`/`musedit` are unchanged.
   its data consistent at any instant (write multi-byte values the callback reads inside
   `sei`/`cli`).
 
-**Verify.**
-- A test task that registers a callback which steps `$D016` bits 0-2 every frame and
-  scrolls a pattern: no tearing, smooth motion; with a second task printing continuously
-  and a `granim` film in the background, frames may skip but never tear.
-- F-key away and back: the callback stops and resumes; the other screen shows no leftover
-  scroll offset.
-- `kill` the task, `run` another into the same slot: nothing stale runs. `run basic` to
-  force eviction of the registered task: the callback stops; after restore, the task
-  registers again.
-- `measure-cycles.py`: line-0 path cost with no callback registered rises by under 10
-  cycles.
+**Verify.** See *Verification, whichever option is chosen* at the end of this item — the list
+below the findings supersedes the sketch's own.
 
-**Done when** a registered task gets tear-free per-frame register updates, and no slot
-reuse, kill, eviction or display switch can run a stale callback.
+**Done when** a display owner's register updates land at the frame boundary — a `kSetGfxColor`
+border change never tears, a fine-scroll offset never tears and never leaks to the next owner
+— and, for the callback form only, no slot reuse, kill, eviction or display switch can run a
+stale callback.
 
 **Findings from a re-check against the current tree (not implemented yet; do not start
 until the questions below are answered).**
@@ -3271,21 +3264,127 @@ until the questions below are answered).**
    when it sees the flag, and get the loop abandoned -- for example by replacing the saved
    PC with the dispatch's return point, so the RTI leaves the callback.
 3. **The slot-reuse clear needs no new helper.** Step 3's `slotReset` predates item 2:
-   `clearKArgShadow` ([slot-shadow.inc](../../src/kernel/slot-shadow.inc), `$0EE0`) already
+   `clearKArgShadow` ([slot-shadow.inc](../../src/kernel/slot-shadow.inc), `$0FA0`) already
    runs for every recycled slot from `scSetAlive` with X = the slot, so `vblForget` belongs
    inside it. The swap-out site is still `lda #TA_SWAPPED / sta taskState,x`
-   ([dynload.inc:1332](../../src/kernel/dynload.inc#L1332)).
+   ([dynload.inc:1332](../../src/kernel/dynload.inc#L1332)) — but see item 8: that store is
+   *after* the victim's pages are freed, so it is not the only place the registration has to
+   go.
 4. **Paths and numbers.** The task-facing data file is
    [`src/tasks/kernel-data.inc`](../../src/tasks/kernel-data.inc). The callback's deadline must
    lie after the sprite commit's own (`SPR_COMMIT_DEADLINE` = line 30,
    [sprite.inc](../../src/kernel/sprite.inc)) and before line 51.
-5. **Space is not the blocker.** ~55 B of code fits the 68 B core part 1 run at `$0E9C`, and
-   the 3 data bytes fit the 13 B gap at `$4013`. That run is also R4's most likely home, so
-   decide between them (or put one of them in the 160 B `$1BC3` run behind a `jmp`).
-6. **No task uses it today.** No task writes `$D011`/`$D016` fine scroll; the only colour
-   register write is `basic` setting the border once; the tasks that pace to the frame
-   (`edit`, `godzi`, `ipctest`, `mtest`) poll `frameCount` and work. V1 pays off only with a
-   new consumer -- smooth scrolling is the one worth building it for.
+5. **Space is not the blocker, but the numbers have moved.** ~55 B of code fits the **224 B**
+   run beside the core, `$0EC0-$0F9F` (`verify-map`'s `core run 0EC0` check), which is also
+   R4's most likely home, so decide between them (or put one of them in the 149 B `$1BC3`
+   run or the 73 B boot tail at `$CCC3`). The **published data has no 3-byte home left**:
+   `$401E-$401F` is the only hole in the `$4000` block and it is 2 bytes. It is enough — see
+   item 7.
+6. **No task uses it today.** No task writes `$D011`/`$D016` fine scroll, and no task pokes a
+   colour register directly — `kSetGfxColor` is the only path that reaches `$D020-$D023`, and
+   only `basic` uses it (the border, once). The tasks that pace to the frame (`edit`, `godzi`,
+   `ipctest`, `mtest`) poll `frameCount` and work. So the callback option pays off only with a
+   new consumer; the fine scroll is the one worth building, and the colour path (item 12) is
+   already live.
+7. **Two published bytes are enough, and `Hi = 0` is a safe "nobody".** No task's code can
+   live below `$0100` (the pool is `$5300-$C3FF`, a fixed task origin is `$0800` or above,
+   and a callback cannot be ZP), so `vblAddrHi == 0` unambiguously means "not registered".
+   That fits `$401E-$401F` exactly, with the same write discipline the sketch describes
+   (`Lo`, then `Hi`; unregister by clearing `Hi`). Per-task `taskVblLo/Hi` arrays would be
+   architecturally cleaner still — they would kill the slot-reuse hazard outright — but the
+   per-task array block has **no slack**: arrays end at `$42DD`, then `cmdArgsBuf`
+   (`$42DE-$4303`) and `freeList` (`$4304-$430F`), and `dynload` is `.pc`-anchored at
+   `$4310`. Two 24-byte arrays would push the loader band: a relocation for a feature that
+   needs two bytes.
+8. **The eviction path frees the code *before* it says so.** The sketch clears at the
+   `TA_SWAPPED` store, but `dlEvFreeSingle` calls `freeFromPool` at
+   [dynload.inc:1273](../../src/kernel/dynload.inc#L1273), then `dlEvLibs`, then
+   `dlSwapMalloc` (a multi-DMA operation), and only then does `dlEvSwapOrKill` store
+   `TA_SWAPPED` at [dynload.inc:1332](../../src/kernel/dynload.inc#L1332). For that whole
+   stretch `taskState` still reads ALIVE with the pages already free, so `vblForget` has to
+   run **before the free**, not at the state store. (Kill and exit are already safe in this
+   respect: `sysKill` stores `taskState = 0` at
+   [syscall.inc:547](../../src/kernel/syscall.inc#L547), before `dynFree` frees anything in
+   the cascade.)
+9. **A thread child frees nothing, so the `scSetAlive` clear is mandatory.** A thread child
+   has no dyn entry, so `dynFree` returns through `dfNotFound` (`sec`/`rts`) and releases no
+   pages; its registration therefore outlives its death untouched. Without the clear in
+   `clearKArgShadow`, a recycled slot would start ALIVE holding the previous occupant's
+   address.
+10. **A warm reboot must clear it too.** `start:` leaves kernel data alone, so a stale
+    `vblAddr` would point into a pool the fresh bitmap calls free — the same shape as the
+    library-table and instance-buffer resets. `warmBootReset`
+    ([warm-boot-reset.inc](../../src/kernel/warm-boot-reset.inc)) is the place, next to
+    `warmSpriteReset`, and its own run at `$181D` is full, so the clear has to be a `jsr` to
+    another run exactly as `warmClearBufRecs` already is.
+11. **Colours do not leak between owners; the mode and fine-scroll bits do.** Every switch
+    already re-applies the incoming task's `taskGfxBorder`/`Bg0/1/2` and the surface's mode
+    bits ([gfx.inc:222-235](../../src/kernel/gfx.inc#L222)), and re-asserts `$D018`. But
+    **nothing in the tree ever writes bits 0-3 of `$D011` or `$D016`** — the fine scroll *or*
+    the 38-column / 24-row bits a scroller would use to hide the ragged edge. So whatever a
+    callback or shadow leaves in those bits survives into the next owner's picture,
+    permanently, because nothing resets it. The reset is cheaper folded into the
+    read-modify-writes already there than as a new block: `and #$f0` before the `$D011`
+    `ora #$30` (+2 B), `and #$e0` before the `$D016` MC `ora #$10` (+2 B), the standard path's
+    `and #$ef` becomes `and #$e0` (+0 B, and it now clears CSEL too), and the blank path takes
+    both (+4 B) — **~8 B across four sites**, against 16 B for one block at `dgsDone`. ⚠️
+    Clearing bit 3 as well is deliberate: `RSEL`/`CSEL` are 0 on every surface today, so a
+    scroller's 38-column setting must not outlive it.
+12. **The colour half of the problem has no consumer state to add at all.**
+    `kSetGfxColor` already stores the per-task colour byte *and* writes `$D020,x` immediately
+    when the caller owns the display
+    ([gfx.asm:2637-2642](../../src/libs/gfx.asm#L2637)) — so a colour change **tears today**,
+    in the one thing tasks actually do with these registers. The retained "what should be
+    displayed" value is already the per-task array the switch re-applies. See option B1.
+13. **Registering through a call is cheaper to get right than it looks.** `SYS_VBLHOOK = 14`
+    is the next free number after `SYS_SLEEP` (13), so nothing shifts: `SYSCALL_COUNT` 14 →
+    15 and one `.word` in `syscallTbl`. The dispatcher opens with `sei`, so the `Lo`/`Hi` pair
+    is atomic and no ordering rule reaches task authors; the handler takes the slot from
+    `curTask`, so a task cannot register for another or validate its way past the display
+    check. Cost: 2 B of table plus ~20 B of handler, against 0 B for direct writes that move
+    the ordering rule into every caller and validate nothing. (The inert syscall slots 8 and
+    9 are spoken for as ABI placeholders — do not reuse them.)
+
+*Three ways to deliver it* (they share the same dispatch point — inside the raster branch of
+`irqHandler`, after `jsr rasterCommit`, with `I=1` — and differ in what the frame boundary
+applies):
+
+**A. A callback** (the design above). The task registers a code address; the IRQ `jsr`s it.
+
+**B1. Apply the colours the kernel already keeps.** No registration, no new data: at line 0
+the IRQ re-applies `taskGfxBorder`/`Bg0/1/2[kbFocus]` to `$D020-$D023`, ~24 B. Every
+`kSetGfxColor` becomes tear-free with **no task change and no ABI**, and the immediate
+`sta $D020,x` in `gfx.lib` can then go (it becomes redundant one frame later). ⚠️ It changes
+one contract: a task that pokes `$D020` directly would be overridden 50 times a second. No
+task in the tree does (only `kSetGfxColor` paths), and the kernel already owns these
+registers on every switch, so documenting "the kernel owns `$D020-$D023`" is consistent —
+but it is a behaviour change and belongs in `limitations.md`.
+
+**B2. A fine-scroll shadow.** Two published bytes — `vblD011`/`vblD016`, the fine-scroll
+values the owner wants — applied to bits 0-2 at line 0, ~30 B. No code execution, so the
+whole stale-pointer class of hazards (items 1, 2, 8, 9, 10) simply does not exist; the worst
+a stale value can do is shift the picture by up to 7 pixels for one frame. It still needs the
+hand-over reset of item 11, and the shadow must be cleared with it.
+
+| | A. callback | B1. colours | B2. fine scroll |
+|---|---|---|---|
+| New published data | 2 B (`vblAddr`) | none | 2 B (`vblD016`/`vblD011`) |
+| New code | ~8 B inline gate + ~40 B dispatch + ~15 B forget | ~24 B | ~30 B + clear |
+| Can execute freed code | **yes, if any clear is missed** | no | no |
+| Clear sites | 3 + warm reboot + the free-ordering fix (items 8-10) | none | 1 (with item 11's reset) |
+| Interacts with `BRK` and RUN/STOP+RESTORE (items 1-2) | yes, both need new flags | no | no |
+| Covers colour tearing | yes | **yes** | no |
+| Covers fine scroll | yes | no | **yes** |
+| Covers arbitrary work in vblank (band hide, DMA, player step) | **yes** | no | no |
+| Per-frame cost | ~30 gate + up to ~300, and +4 when nobody registered | ~30 every frame with a display owner, +4 with none | ~15 with a shadow set, +4 with none |
+| Needs a new consumer built | yes | no | yes |
+
+**Recommendation.** B1 first: it is the smallest, it has no ABI and no hazard, and it fixes a
+tear that exists today. B2 second: same shape, covers the reason V1 was filed. A only if a
+real consumer needs to *run code* in the blank — and by then the two B halves will have proved
+the dispatch point and the hand-over reset. Note that names should follow the choice: if B1
+and B2 are what ships, this item stops being "a callback" and becomes "a frame-boundary
+service for the display owner".
 
 *Smooth scrolling, the consumer V1 would be built for:*
 - The VIC shifts the whole picture by 0-7 pixels (`$D016` bits 0-2 horizontally, `$D011`
@@ -3315,25 +3414,59 @@ until the questions below are answered).**
      which the raster IRQ cannot time. [V2](#v2-raster-splits-through-a-cia-2-nmi)'s NMI
      splits can, so a fixed status line over a scrolling field becomes possible once V2 is
      in.
-- **Kernel work any option needs, besides V1 and the corrections above:** a rule for the
-  38-column / 24-row bits (`$D016` bit 3, `$D011` bit 3) that hide the ragged edge while
-  scrolling -- the kernel owns these surface bits today; and resetting bits 0-3 of both
-  registers on a display switch (step 4), so another screen never inherits the offset.
+- **Kernel work any option needs, besides V1 and the corrections above:** deciding the rule for
+  the 38-column / 24-row bits (`$D016` bit 3, `$D011` bit 3) that hide the ragged edge while
+  scrolling -- the kernel owns these surface bits today (they are 0 everywhere), so a scroller
+  may either leave them to the kernel or own them through V1; and resetting bits 0-3 of both
+  registers on a display switch (item 11 prices it at ~8 B folded into the read-modify-writes
+  already there), so another screen never inherits the offset.
+
+*Verification, whichever option is chosen:*
+- **py65** (`tests/py65/`): the dispatch is testable without VICE. Poke `kbFocus`, the
+  registration and `taskState`, point `vblAddr` at a hand-built stub in the machine's RAM
+  that bumps a counter and `rts`, set `$D012`/`$D019`/`$DC0D`, `jsr irqHandler`, and assert
+  the stub ran — then that it does **not** run with `Hi = 0`, with `kbFocus` on another slot,
+  with the owner `TA_DEAD`/`TA_SWAPPED`, or with `$D012` past the deadline. For B1/B2 the
+  same harness checks the bytes written to `$D020-$D023` / `$D011-$D016`. Add the
+  `vblForget` cases: a recycled slot, an eviction, a thread child's slot, and a warm reboot.
+- **cycles** (`tools/measure-cycles.py --only irq`): two ceilings, "line-0 path, nothing
+  registered" (must stay within a few cycles of today) and "line-0 path, registration live",
+  plus the `--only scroll` window the questions below ask for.
+- **VICE** (`tests/vice/`): a tear is not measurable from one framebuffer read, so check
+  *behaviour* instead — a callback or an applied shadow should advance a counter at **~50/s,
+  not ~59/s** (the tick's 59.2 against the display's 50.1 is the discriminator); a
+  before/after framebuffer diff proves the register was applied; and a post-`exit` /
+  post-F-key screen compared against a baseline proves the bits were handed back. That last
+  one is the check that catches item 11. Two scenes are worth the run: the demo task (a
+  callback stepping `$D016` bits 0-2 to scroll a pattern, with a second task printing and a
+  `granim` film in the background — frames may skip, never tear) and a `kSetGfxColor` border
+  change, which tears today.
 
 *Questions to answer before implementing:*
-1. Horizontal, vertical, or both?
-2. The first demo: a whole-screen text scroller (e.g. horizontal, in 38-column mode), or
-   a bitmap picture?
-3. Is an occasional torn frame acceptable for the first version (option 1), or must it
-   never tear?
-4. Should the REU camera (option 2) be a kernel/library service, or code in the demo task?
-5. Registration: direct writes to the three published bytes, or a call (an inert syscall
-   slot, 8 or 9, or a library entry)?
-6. A crashing or hung callback: kill the display owner (needs the flag in points 1-2), or
+1. **A, B1, B2, or a combination** (B1 + B2, with A later if a consumer needs code)?
+2. If A: **syscall** (`SYS_VBLHOOK` = 14, `SYSCALL_COUNT` 14 → 15; the dispatcher's `sei`
+   makes the `Lo`/`Hi` write atomic and the kernel can take the slot from `curTask`) or the
+   sketch's **direct byte writes** (smaller, but the ordering rule is the task author's
+   problem and nothing validates the writer)?
+3. **Paused owners**: a paused task keeps its code, so its callback is safe to run — should it
+   (`sysPause` does not free pages, and the picture is still on screen), or only ALIVE and
+   SLEEPING as the sketch says?
+4. Horizontal, vertical, or both? (B2's two bytes suggest both.)
+5. The first demo: a whole-screen text scroller (e.g. horizontal, in 38-column mode), or a
+   bitmap picture?
+6. Is an occasional torn frame acceptable for the first version (option 1), or must it never
+   tear?
+7. Should the REU camera (option 2 in the smooth-scrolling list above) be a kernel/library
+   service, or code in the demo task?
+8. A crashing or hung callback: kill the display owner (needs the flags in items 1-2), or
    document it and keep the dispatch smaller?
-7. Core part 1 run: V1 or R4 -- which one gets it, and where does the other go?
-8. Before starting: add `--only scroll` to `measure-cycles.py`, so the scroll's interrupts-off
-   window is measured rather than estimated.
+9. Core part 1 run (`$0EC0-$0F9F`, 224 B): V1 or R4 — which one gets it, and where does the
+   other go (`$1BC3`'s 149 B, or the `$CCC3` boot tail's 73 B)?
+10. For B1: is overriding a direct `$D020` poke acceptable (the kernel owns the four colour
+    registers, tasks use `kSetGfxColor`), and should the now-redundant immediate write in
+    `gfx.lib` be dropped in the same change?
+11. Before starting: add `--only scroll` to `measure-cycles.py`, so the scroll's interrupts-off
+    window is measured rather than estimated.
 
 ### V2. Raster splits through a CIA #2 NMI
 
