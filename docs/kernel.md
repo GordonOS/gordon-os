@@ -2746,8 +2746,9 @@ What a hook **cannot** do:
   picture in the worst case (NTSC, a late NMI, sprites shown, so the sprite commit
   ran first); the kernel cannot stop a hook that loops;
 - write the sprite registers (`$D000-$D010`, `$D015`, `$D017`, `$D01B-$D01D`,
-  `$D027-$D02E`) or pointers: the line-0 sprite commit rewrites them from the kernel's
-  shadow; `$D018`, `$D019/$D01A` and `$DD00` (memory layout, VIC interrupts, VIC bank);
+  `$D027-$D02E`) or pointers: the sprite commit, which runs earlier in the same frame
+  service, rewrites every one of them from the kernel's shadow; `$D018`, `$D019/$D01A`
+  and `$DD00` (memory layout, VIC interrupts, VIC bank);
 - run while its screen is not displayed, or rely on being called: frames are skipped
   while the screen is elsewhere or an REU transfer held the NMI; count frames with
   `frameCount`;

@@ -136,9 +136,9 @@ splits a block further where it is useful (the per-file split comes from
 | gfx.lib working RAM | **1** — flood-fill + ellipse + circle all at `$FC3F-$FF7D` |
 | `main.asm` | BASIC stub `$0801`; `reuDirBuf` `$13D4`; static data block `$189F-$1A16` (lib tables + LUTs + font record + taskShadow); `libHold` `$1D16-$1D3F` (the pocket below the data heap, filled exactly); kernel data `$4000-$4303` + `freeList` `$4304`; `scratchBuf` `$C400`; dyn tables `$CA99`; lib descriptors `$CD0C`; `dynTaskLibMask` `$CD4C`; scroll-region data `$CD6D`; sid.lib + ipc.lib entries + stubs + names + `kLibHold` `$FF7E-$FFE8` |
 | `warm-boot-reset.inc` | **2 fragments** — `warmBootReset` `$181D-$1838` + `warmClearBufRecs` `$CA1B-$CA2B` |
-| `sprite.inc` | **5 fragments** — `sprBlkAddr` + `sprRestoreFrames` + the 5 stubs + `sprPtrBytes` `$CD9F-$CDF4`, `warmSpriteReset` `$529E-$52BF`, `sprFrameDma` `$1CC0-$1D15`, `kSpriteCollide` + `clearSlotSprite` `$CA2F-$CA69`, tables/state `$CFA4-$CFFF`; `sprInstall` (`spr-install.inc`, `$EC17`) and `rasterCommit` (`raster-commit.inc`, `$FAD7`) sit in kernel.asm's two code chains |
+| `sprite.inc` | **5 fragments** — `sprBlkAddr` + `sprRestoreFrames` + the 5 stubs + `sprPtrBytes` `$CD9F-$CDF4`, `warmSpriteReset` `$529E-$52BF`, `sprFrameDma` `$1CC0-$1D15`, `kSpriteCollide` + `clearSlotSprite` `$CA2F-$CA69`, tables/state `$CFA4-$CFFF`; `sprInstall` (`spr-install.inc`, `$EC17`) and `spriteCommit` (`sprite-commit.inc`, `$FAC8`) sit in kernel.asm's two code chains |
 | `warm-boot-reset.inc` | **2 fragments** — `warmBootReset` `$181D-$1838` (the warm-reboot entry point: every library released, every task's sprite state forgotten, reached by re-pointing the scheduler's `jmp start`) + `warmClearBufRecs` `$CA1B-$CA2B` |
-| `irq.inc` | `$0E76-$0EA5` — the interrupt dispatch, with two sources (VIC raster + CIA Timer A) |
+| `irq.inc` | `$0DAC-$0E22` — the interrupt dispatch, one source (CIA #1 Timer A, the scheduler tick) |
 
 ---
 

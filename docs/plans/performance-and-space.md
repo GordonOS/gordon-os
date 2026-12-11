@@ -3337,7 +3337,11 @@ polling. General raster splits at visible lines are **not** offered; see
 [V2](#v2-raster-splits-through-a-cia-2-nmi) for why the raster IRQ cannot do them, and for the
 NMI route that can.
 
-**How to implement.**
+**How to implement (the original sketch).** The records further down say what shipped; steps
+1-3 are the parts that changed. The registration became four published per-slot tables
+instead of one address plus a slot, and the frame-start work runs from V2's NMI in the
+bottom border instead of at line 0. Steps 4-5 -- the hand-over values and the documentation
+-- are what the sketch asked for, and what the tree has.
 1. **Published state**: `vblAddrLo/Hi` in `$401E-$401F`, the one 2-byte hole left in the
    `$4000` block (finding 7: `Hi = 0` means "nobody"; the owner is `curTask` at
    registration, kept by the handler). Registration goes through `SYS_VBLHOOK` = 14
@@ -3354,7 +3358,7 @@ NMI route that can.
        cmp #TA_ALIVE
        beq vblGo
        cmp #TA_SLEEPING
-       bne vblNone                 // DEAD, PAUSED, SWAPPED: code may not be there
+       bne vblNone                 // narrowed to ALIVE/SLEEPING; PAUSED keeps its code too
    vblGo:
        lda $d012
        cmp #VBL_DEADLINE           // late frame (a long DMA or SEI window): skip,
@@ -3403,10 +3407,13 @@ NMI route that can.
 - It may be skipped on a late frame, so the task must not count calls to measure time;
   use `sprFrameCount` for that.
 
-**Space.** ~40 B dispatch and ~15 B `vblForget` in the core run (`$0EC0-$0F9F`, 224 B;
-finding 5), ~22 B for `SYS_VBLHOOK`, 2 B of data in `$401E-$401F`, a few bytes at the three
-clear sites and ~8 B for the hand-over reset. No pool cost: tasks that do not register pay
-nothing, and `basic`/`musedit` are unchanged.
+**Space** (the sketch's estimate; the *actual* numbers are with each record below). ~40 B
+dispatch and ~15 B `vblForget` in the core run, ~22 B for `SYS_VBLHOOK`, 2 B of data in
+`$401E-$401F`, a few bytes at the three clear sites and ~8 B for the hand-over reset. No
+pool cost: tasks that do not register pay nothing, and `basic`/`musedit` are unchanged. What
+shipped instead: the four tables (96 B + 2), `frameScroll` (`frame-scroll.inc`, 63 B at
+`$CCC3`, with `splitGate`), `fineReset` (19 B) and the frame timer / `reuRun` in the core
+run; `$401E-$401F` is still free.
 
 **Traps.**
 - A callback in a re-entrant task's shared code is fine, but its data must not live in the
@@ -3425,8 +3432,9 @@ never tears; **B2** — a fine-scroll offset never tears and never leaks to the 
 **A** — no slot reuse, kill, eviction, warm reboot or display switch can run a stale callback.
 All of them: frames skipped under load are counted (finding 14), never torn.
 
-**Findings from a re-check against the current tree (not implemented yet; do not start
-until the questions below are answered).**
+**Findings from a re-check against the current tree.** The thirteen corrections and the three
+additions below are what the implementation had to answer; the questions at the end of the
+item record how each was settled.
 
 *Corrections to the design above:*
 1. **A `BRK` inside the callback kills the wrong task.** The callback runs inside
@@ -3641,12 +3649,10 @@ service for the display owner".
 
 *First part, done (2026-12-11): B1, the hand-over values and the measurements.*
 - **B1, applied on change.** `kSetGfxColor` stores the colour and sets `gfxColorPending`
-  (`$0FCA`, published); the raster branch calls `gfxColorApply` (`$1BC3`, 47 B, in the run
-  after the lazy-call stubs, so the core carries only the 8-byte test), which writes the
-  display owner's four colours before `COLOR_DEADLINE` (line 14, the top border starts at
-  16) and never on lines 256+; a late frame keeps the flag. A direct `$D020` write (BASIC's
-  `POKE 53280`) stays until the next colour call or display switch. `gfx.lib`'s immediate
-  write is gone (questions 1 and 10).
+  (`$0FCA`, published); the frame service (`nmi.inc`) writes the display owner's four colours
+  before the picture and clears the flag, and a late frame keeps it. A direct `$D020` write
+  (BASIC's `POKE 53280`) stays until the next colour call or display switch. `gfx.lib`'s
+  immediate write is gone (questions 1 and 10).
 - **Finding 11 was wrong on one point.** The kernel never writes bits 0-3 of `$D011`/`$D016`,
   so they hold the KERNAL's values -- `$D011 = $3B`, `$D016 = $C8` in VICE: 25 rows (RSEL),
   40 columns (CSEL), Y fine scroll **3** -- not 0. Clearing them would have shrunk and
@@ -3667,8 +3673,9 @@ service for the display owner".
   commit (past line 30), 1-2% of raster interrupts lost outright, and **3-6% of CIA ticks
   lost** (one scroll covers more than a tick period, so the music slows slightly while text
   scrolls).
-- Kernel free: 704 -> 661 B (30 pockets): `gfxColorApply` 47, the IRQ test 8 + 2, the flag 1,
-  less the 15 the mode switch saved. `TASK_ABI` 5 (`gfx.lib` needs `gfxColorPending`).
+- Kernel free: 704 -> 661 B (30 pockets): the colour apply 47 (now inside `frameService`),
+  the IRQ test 8 + 2, the flag 1, less the 15 the mode switch saved. `TASK_ABI` 5 (`gfx.lib`
+  needs `gfxColorPending`).
 - Tests: `tests/py65/frame_service.py` (15 checks; fails with the old `$D019` test), the
   broad VICE session (frame counter 0.85 per tick, hand-over values after a switch with
   scroll bits set), `tests/vice/basic.py` (`PEN0` reaches `$D021`, a `POKE 53280` stays).
@@ -3717,27 +3724,39 @@ screens brings each one's own state with it.
   demos, and `ticker` and `pan v` scrolling at once, each keeping its own state across
   switches), `verify-map`, the alias check, the py65 suite, the cycle ceilings.
 
-*Questions to answer before implementing:*
+*Questions to answer before implementing, and how each was settled:*
 1. **A, B1, B2, or a combination** (B1 + B2, with A later if a consumer needs code)?
-   B1 is in (above); B2 and A wait on question 12.
+   **Answered: all three, in the order the item planned them** -- B1 first, then B2 and A (the
+   second and third parts).
 2. If A: **syscall** (`SYS_VBLHOOK` = 14, `SYSCALL_COUNT` 14 → 15; the dispatcher's `sei`
    makes the `Lo`/`Hi` write atomic and the kernel can take the slot from `curTask`) or the
    sketch's **direct byte writes** (smaller, but the ordering rule is the task author's
-   problem and nothing validates the writer)?
+   problem and nothing validates the writer)? **Answered: direct writes**, to the task's own
+   entry in the per-slot tables; the tables made a registration call unnecessary.
 3. **Paused owners**: a paused task keeps its code, so its callback is safe to run — should it
    (`sysPause` does not free pages, and the picture is still on screen), or only ALIVE and
-   SLEEPING as the sketch says?
-4. Horizontal, vertical, or both? (B2's two bytes suggest both.)
+   SLEEPING as the sketch says? **Answered: it should** -- ALIVE, PAUSED and SLEEPING all
+   run; only dead and swapped-out slots are skipped (`hookRun`, `and #%00000011`).
+4. Horizontal, vertical, or both? (B2's two bytes suggest both.) **Answered: both** --
+   `taskFineD011` and `taskFineD016`, and `ticker`/`pan` each demo one axis and both.
 5. The first demo: a whole-screen text scroller (e.g. horizontal, in 38-column mode), or a
-   bitmap picture?
+   bitmap picture? **Answered: both, and more** -- `ticker` (horizontal, then vertical with
+   `v`), `pan` (a 640 × 400 bitmap), and `bars` for splits alone.
 6. Is an occasional torn frame acceptable for the first version (option 1), or must it never
-   tear?
+   tear? **Answered: accepted for the coarse step, and counted** -- the fine scroll and the
+   colours never tear; a coarse step writes each row behind the beam and the demos count the
+   steps that still lose the race (`TK_LATE`, `PN_LATE`).
 7. Should the REU camera (option 2 in the smooth-scrolling list above) be a kernel/library
-   service, or code in the demo task?
+   service, or code in the demo task? **Answered: demo code** -- `pan` reads its own file
+   through `kReuDmaRange`.
 8. A crashing or hung callback: kill the display owner (needs the flags in items 1-2), or
-   document it and keep the dispatch smaller?
+   document it and keep the dispatch smaller? **Answered: documented**, no guard -- a `BRK`
+   in a hook kills whichever task was interrupted and a looping hook hangs the machine
+   (kernel.md, *Frame state*).
 9. Core part 1 run (`$0EC0-$0F9F`, 224 B): V1 or R4 — which one gets it, and where does the
-   other go (`$1BC3`'s 149 B, or the `$CCC3` boot tail's 73 B)?
+   other go (`$1BC3`'s 149 B, or the `$CCC3` boot tail's 73 B)? **Answered: neither** -- the
+   tables took `$0AA0` and the `$FFA5` band, `frameScroll` took `$CCC3`, and the core run
+   itself went to the frame timer and `reuRun`.
 10. For B1: is overriding a direct `$D020` poke acceptable (the kernel owns the four colour
     registers, tasks use `kSetGfxColor`), and should the now-redundant immediate write in
     `gfx.lib` be dropped in the same change? **Answered: apply on change (a POKE stays), and
@@ -3748,7 +3767,8 @@ screens brings each one's own state with it.
 12. Where should B1/B2 run: at line 0 in the raster IRQ (V1 alone, skips frames under
     printing), or from V2's NMI in the bottom border (finding 15: on time, but V2's timer
     comes first)? With the measurements: at line 0, a fine scroll stutters on about one
-    frame in eight while any task scrolls text, and is clean otherwise.
+    frame in eight while any task scrolls text, and is clean otherwise. **Answered: from the
+    NMI** -- B2 and A were built after V2 part 1, and B1's colour apply moved there with them.
 
 ### V2. Raster splits through a CIA #2 NMI
 

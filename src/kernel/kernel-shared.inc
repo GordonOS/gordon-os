@@ -27,6 +27,12 @@
 .const TA_PAUSED = 2          // task suspended (skipped by scheduler)
 .const TA_SLEEPING = 3        // task sleeping (timed block, skipped by scheduler)
 .const TA_SWAPPED = 4         // task evicted from the pool (code not resident; skipped by scheduler)
+//  hookRun (frame-split.inc) asks one question of all five -- `and #%00000011` -- and
+//  calls the task's frame hook only when it is not 0, because a hook is code. DEAD (0)
+//  and SWAPPED must therefore both land on 0, which is what makes SWAPPED 4 and not 5.
+//  A new state whose code is not resident has to clear the same mask: 5, 6 and 7 would
+//  all read as resident.
+.assert "TA_SWAPPED is invisible to hookRun's state mask", (TA_SWAPPED & %00000011), 0
 
 // --- REU bounce buffer -- the scroll's 7680B pixel round-trip, 960B matrix
 // round-trip, and kReuFillC64's 1-byte fill. Lives in the dead
