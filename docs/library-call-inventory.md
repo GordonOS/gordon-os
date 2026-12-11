@@ -64,7 +64,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full.
 - 40 of them have at least one call site in the current source tree; 9 have
   none.
-- **284 total call sites** found across `src/`.
+- **285 total call sites** found across `src/`.
 
 ## By library
 
@@ -79,7 +79,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 57 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 66 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 67 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 23 |
 
@@ -639,9 +639,28 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
+| [`kReuOpen`](#kreuopen) | `$E0FC` | 28 | 10 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuReadAt`](#kreureadat) | `$E0FF` | 28 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
-| [`kReuOpen`](#kreuopen) | `$E0FC` | 27 | 9 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuDirEntry`](#kreudirentry) | `$E081` | 11 | 7 | Read a single REU-FS directory entry by index (0-511) â€” name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+
+### kReuOpen
+
+`$E0FC` â€” Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
+
+**28 calls** across 10 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/grpaint.inc` | 5 |
+| `src/tasks/dynamic/basic.asm` | 4 |
+| `src/tasks/dynamic/edit.inc` | 4 |
+| `src/tasks/cmd/copy.inc` | 2 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/shell.inc` | 2 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/dynamic/grview.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
 
 ### kReuReadAt
 
@@ -661,24 +680,6 @@ No call sites in the current source tree.
 | `src/tasks/cmd/fstest.inc` | 1 |
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
-
-### kReuOpen
-
-`$E0FC` â€” Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
-
-**27 calls** across 9 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/musedit.inc` | 6 |
-| `src/tasks/dynamic/grpaint.inc` | 5 |
-| `src/tasks/dynamic/basic.asm` | 4 |
-| `src/tasks/dynamic/edit.inc` | 4 |
-| `src/tasks/cmd/copy.inc` | 2 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/dynamic/shell.inc` | 2 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/dynamic/grview.inc` | 1 |
 
 ### kReuDirEntry
 

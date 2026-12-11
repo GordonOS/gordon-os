@@ -391,6 +391,130 @@
     }
     .word $FFFF
 
+// --- ticker - B2 demo: a text ticker in the fine X scroll ---
+.var tickerBase     = LoadBinary("../tasks-out/temp/ticker.base.bin")
+.var tickerShift    = LoadBinary("../tasks-out/temp/ticker.shift.bin")
+.var tickerCheck    = LoadBinary("../tasks-out/temp/ticker.check.bin")
+.var tickerNameLen  = tickerBase.get(12)
+.var tickerCodeSize = tickerBase.getSize() - 256
+.var tickerFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < tickerBase.getSize(); i++) {
+    .if (((tickerShift.get(i) & $FF) - (tickerBase.get(i) & $FF)) == 1) {
+        .eval tickerFixups.add(i - 256)
+    }
+}
+.print "ticker: " + tickerCodeSize + " bytes of code, " + tickerFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < tickerFixups.size(); f++) {
+    .var idx = 256 + tickerFixups.get(f)
+    .if ((((tickerBase.get(idx) & $FF) + 2) & $FF) != (tickerCheck.get(idx) & $FF)) {
+        .error "ticker: fixup verify failed at code offset " + tickerFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var tickerFi = 0
+.for (var i = 256; i < tickerBase.getSize(); i++) {
+    .if ((tickerFi < tickerFixups.size()) && (i - 256 == tickerFixups.get(tickerFi))) {
+        .eval tickerFi++
+    } else {
+        .if ((tickerBase.get(i) & $FF) != (tickerCheck.get(i) & $FF)) {
+            .error "ticker: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "ticker: relocation verification OK"
+
+.segmentdef tickerFinal [outBin="../tasks-out/ticker.bin"]
+.segment tickerFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, tickerBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + tickerNameLen, tickerBase.get(2 + i)      // flags..name
+    .word tickerFixups.size()                          // fixup count (16-bit)
+    .word 256 + tickerCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + tickerNameLen > 255) {
+        .error "ticker: header overflow"
+    }
+    .fill 255 - (17 + tickerNameLen), 0                // pad up to the version byte
+    .byte tickerBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill tickerCodeSize, tickerBase.get(256 + i)         // code body
+    .for (var f = 0; f < tickerFixups.size(); f++) {
+        .word tickerFixups.get(f)
+    }
+    .word $FFFF
+
+// --- pan - B2 demo: pans the 640-wide pan.wid; declares filesys.lib ---
+.var panBase     = LoadBinary("../tasks-out/temp/pan.base.bin")
+.var panShift    = LoadBinary("../tasks-out/temp/pan.shift.bin")
+.var panCheck    = LoadBinary("../tasks-out/temp/pan.check.bin")
+.var panNameLen  = panBase.get(12)
+.var panCodeSize = panBase.getSize() - 256
+.var panFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < panBase.getSize(); i++) {
+    .if (((panShift.get(i) & $FF) - (panBase.get(i) & $FF)) == 1) {
+        .eval panFixups.add(i - 256)
+    }
+}
+.print "pan: " + panCodeSize + " bytes of code, " + panFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < panFixups.size(); f++) {
+    .var idx = 256 + panFixups.get(f)
+    .if ((((panBase.get(idx) & $FF) + 2) & $FF) != (panCheck.get(idx) & $FF)) {
+        .error "pan: fixup verify failed at code offset " + panFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var panFi = 0
+.for (var i = 256; i < panBase.getSize(); i++) {
+    .if ((panFi < panFixups.size()) && (i - 256 == panFixups.get(panFi))) {
+        .eval panFi++
+    } else {
+        .if ((panBase.get(i) & $FF) != (panCheck.get(i) & $FF)) {
+            .error "pan: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "pan: relocation verification OK"
+
+.segmentdef panFinal [outBin="../tasks-out/pan.bin"]
+.segment panFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, panBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + panNameLen, panBase.get(2 + i)      // flags..name
+    .word panFixups.size()                          // fixup count (16-bit)
+    .word 256 + panCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + panNameLen > 255) {
+        .error "pan: header overflow"
+    }
+    .fill 255 - (17 + panNameLen), 0                // pad up to the version byte
+    .byte panBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill panCodeSize, panBase.get(256 + i)         // code body
+    .for (var f = 0; f < panFixups.size(); f++) {
+        .word panFixups.get(f)
+    }
+    .word $FFFF
+
 // --- shell - reentrant; boot loads this first ---
 .var shellBase     = LoadBinary("../tasks-out/temp/shell.base.bin")
 .var shellShift    = LoadBinary("../tasks-out/temp/shell.shift.bin")

@@ -128,6 +128,8 @@ $assets = @(
     @{ name = "mc.pic";      file = "assets/pics/mc.pic" },
     @{ name = "alf.pic";     file = "assets/pics/alf.pic" },
     @{ name = "alfgs.pic";   file = "assets/pics/alfgs.pic" },
+    # the pan demo's 640 x 200 test pattern, written by tools/gen-pan-pattern.py
+    @{ name = "pan.wid";     file = "assets/gfx/pan.wid" },
     # grpaint's UI band, written by tools/gen-ui.py from assets/ui/gpui.txt: the
     # palette and the tools as the band's own 640 pixel bytes + 80 matrix bytes, so
     # the task reads the UI instead of holding a picture of it. ONE FILE PER MODE --

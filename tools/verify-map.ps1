@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '450',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '374',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
@@ -102,11 +102,13 @@ Check 'scratch FC3F-FF7D:' (Occupied 0xfc3f 0xff7d) 'one contiguous gfx.lib scra
 Check 'lib entries FF7E  :' (Occupied 0xff7e 0xffa4) 'sid.lib + ipc.lib call entries (12B) + sid/ipc/fsread name strings (27B)'
 #  kLibHold is pinned at $FFE6 (its own `.pc` anchor): it is library-system
 #  machinery, not a call entry, and jumptable.inc names its address. The entries
-#  and names sit at the bottom of the band; the rest of the band, `$FFA5-$FFE5`
-#  (65B), is free up to this entry (the NMI handler is in nmi.inc).
+#  and names sit at the bottom of the band; frame-scroll.inc follows them at
+#  $FFA5 (the published fine-scroll bytes fineOwner/fineD011/fineD016, then
+#  frameScroll: 58B), and the band is free from there up to this entry.
 Check 'kLibHold FFE6    :' (Occupied 0xffe6 0xffe8) 'kLibHold entry stub (3B, jmp libHold) at its pinned address'
-$hit = @($runs | Where-Object { $_.Range -eq 'FFA5-FFE5' })
-Check 'pocket FFA5      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 65) ('{0} bytes between the library names and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
+Check 'fine scroll FFA5 :' (Occupied 0xffa5 0xffde) 'frame-scroll.inc (58B): fineOwner/fineD011/fineD016 (published) + frameScroll'
+$hit = @($runs | Where-Object { $_.Range -eq 'FFDF-FFE5' })
+Check 'pocket FFDF      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes between frame-scroll.inc and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
 #  sprite.lib has no entry here and no cold stub: it is eager, and its four
 #  call entries are the first four stubs in the $CDDE block (sprite.inc).
 #  kScrollRegionDown's 3-byte stub takes $FFF6-$FFF8 -- the $E000 table and the
@@ -163,20 +165,20 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  The kernel core's own growth run: core part 2 (after osName) ends at $0EBF, and
 #  clearKArgShadow sits at the top of the run, below libNameMouse, so the run stays
 #  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
-Check 'frame timer 0EC9   :' (Occupied 0x0EC9 0x0F2B) 'frmTimerInit + its tables (98B), the NMI frame timer''s boot set-up at the end of core part 1'
-Check 'reuRun 0F2C        :' (Occupied 0x0F2C 0x0F78) 'reu-run.inc (77B): the REU primitives'' piecewise trigger, after frmTimerInit'
-$hit = @($runs | Where-Object { $_.Range -eq '0F79-0F9F' })
-Check 'core run 0F79     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 39) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
-Check 'clearKArgShadow   :' (Occupied 0x0FA0 0x0FBF) 'clearKArgShadow (32B) at the top of the core run, below libNameMouse'
+Check 'frame timer 0EC9   :' (Occupied 0x0EC9 0x0F30) 'frmTimerInit + its tables (104B), the NMI frame timer''s boot set-up at the end of core part 1'
+Check 'reuRun 0F31        :' (Occupied 0x0F31 0x0F7D) 'reu-run.inc (77B): the REU primitives'' piecewise trigger, after frmTimerInit'
+$hit = @($runs | Where-Object { $_.Range -eq '0F7E-0F95' })
+Check 'core run 0F7E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 24) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
+Check 'clearKArgShadow   :' (Occupied 0x0F96 0x0FBF) 'clearKArgShadow (42B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
 #  at $1C6E); main.asm asserts `libStubsEnd <= $1C58`. ONE cold stub plus the failure path is all
 #  the lazy system has, so this run is the space a new stub-like helper has to
 #  live in -- and the whole point of it being this large is that the per-call
 #  stubs are gone.
-Check 'NMI 1BC3          :' (Occupied 0x1BC3 0x1C4D) 'nmi.inc (139B): nmiHandler, RUN/STOP+RESTORE and frameService, right after the lazy-call stubs'
-$hit = @($runs | Where-Object { $_.Range -eq '1C4E-1C57' })
-Check 'stub tail 1C4E   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 10) ('{0} bytes free between nmi.inc and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'NMI 1BC3          :' (Occupied 0x1BC3 0x1C50) 'nmi.inc (142B): nmiHandler, RUN/STOP+RESTORE and frameService, right after the lazy-call stubs'
+$hit = @($runs | Where-Object { $_.Range -eq '1C51-1C57' })
+Check 'stub tail 1C51   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free between nmi.inc and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 #  The loader block's own tail: dynload.inc ends 3 bytes short of warmSpriteReset's

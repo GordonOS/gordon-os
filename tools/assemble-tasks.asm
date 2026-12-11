@@ -111,6 +111,18 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/spirog.asm"
 
+// --- ticker - B2 demo: a text ticker in the fine X scroll ---
+.segmentdef tickerOut [outBin="../tasks-out/temp/ticker." + variant + ".bin"]
+.segment tickerOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/dynamic/ticker.asm"
+
+// --- pan - B2 demo: pans the 640-wide pan.wid; declares filesys.lib ---
+.segmentdef panOut [outBin="../tasks-out/temp/pan." + variant + ".bin"]
+.segment panOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/dynamic/pan.asm"
+
 // --- shell - reentrant; boot loads this first ---
 .segmentdef shellOut [outBin="../tasks-out/temp/shell." + variant + ".bin"]
 .segment shellOut

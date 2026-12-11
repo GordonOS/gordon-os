@@ -89,16 +89,19 @@ nmiRestore:
 //  set by gfx.lib's kSetGfxColor) is written there: the display owner's
 //  taskGfxBorder/Bg0/Bg1/Bg2 to $D020-$D023, so no visible line shows the old colour
 //  and the next the new one.
+//  Every frame it also applies the fine scroll (frameScroll, frame-scroll.inc).
 //  The timer counts down the frame, so its high byte says how long ago the NMI was
 //  due: below frmOnTimeHi, an REU transfer held the CPU past the safe window, and
-//  the flag stays set for the next frame. With no display owner the flag is cleared.
+//  nothing is written that frame (a waiting colour keeps its flag). With no display
+//  owner the colour flag is cleared.
 //  Clobbers A, X.
 frameService:
-    lda gfxColorPending
-    beq frsDone                 // nothing waiting: the common case
     lda $dd05                   // timer A, high byte: the rest of this frame
     cmp frmOnTimeHi
-    bcc frsDone                 // late: the next frame applies it
+    bcc frsDone                 // late: the next frame applies it all
+    jsr frameScroll             // the owner's fine scroll, or the standard bits
+    lda gfxColorPending
+    beq frsDone                 // no colour waiting: the common case
     ldx kbFocus
     bmi frsClear                // no display owner
     lda taskGfxBorder,x; sta $d020

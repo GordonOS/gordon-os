@@ -18,6 +18,8 @@
 //  Appended to the kernel core's first part (syscall.inc), called once from init with
 //  interrupts off. Clobbers A, X, Y.
 frmTimerInit:
+    lda #$ff
+    sta fineOwner               // no fine scroll after a boot (frame-scroll.inc)
     lda #$7f
     sta $dd0d                   // no CIA #2 interrupt while it is set up
     lda $dd0d                   // acknowledge anything pending

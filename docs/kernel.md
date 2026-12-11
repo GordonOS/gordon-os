@@ -2687,6 +2687,47 @@ ldx #0                // border
 jsr kSetGfxColor      // border ← yellow from the next frame (if displayed)
 ```
 
+### Fine scroll — `fineOwner` `$FFA5`, `fineD011` `$FFA6`, `fineD016` `$FFA7`
+
+Three published bytes (`src/kernel/frame-scroll.inc`, aliased in
+`src/tasks/kernel-data.inc`), not a call. A task that scrolls smoothly writes the low
+bits of `$D011` and `$D016` it wants, then names itself the owner:
+
+| Byte | Meaning |
+|---|---|
+| `fineD011` | bits 0-2 = Y fine scroll, bit 3 = 25 rows (`RSEL`; 0 = 24 rows) |
+| `fineD016` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
+| `fineOwner` | the owner's slot (`SYS_GETTID`), `$FF` = nobody |
+
+- Every frame the NMI frame service (`frameScroll`, from `frameService` in
+  `nmi.inc`) writes these bits below the picture (PAL line 300, NTSC line 13), so a
+  change never shows halfway down the screen. While the owner is the display owner
+  its bits go in; otherwise the standard ones (25 rows, 40 columns, Y scroll 3,
+  X scroll 0). A switch to another screen therefore shows normal borders at once,
+  and a switch back restores the owner's within one frame. One owner at a time.
+- Each byte is written whole, so no lock is needed, and the values may change every
+  frame. Write the two values before `fineOwner`. An NMI that lands between two
+  stores applies the new value of one and the old of the other for one frame.
+- The rest of each register is kept: `$D011`'s display enable, bitmap and
+  extended-colour bits, `$D016`'s multicolour bit. An NMI that an REU transfer
+  held past the frame's invisible lines writes nothing that frame.
+- Give it up with `fineOwner = $FF` before exit. The kernel also clears it when the
+  owner's slot is reused (`clearKArgShadow`) and at every boot (`frmTimerInit`).
+- **The coarse step is the task's.** Every 8 pixels the picture moves a cell in
+  the bitmap. `ticker` and `pan` (`src/tasks/dynamic/`) chase the beam: in the
+  frame that shows the last fine value they set the other end and copy the
+  picture row by row, each row once the beam has drawn it, so the next frame
+  shows the new cells and the new fine value together. They write the
+  framebuffer only after testing, with the write under `sei`, that `kbFocus` is
+  still theirs: a display switch mid-copy would otherwise land rows on the next
+  owner's screen.
+
+```asm
+lda #7; sta fineD016      // 38 columns, X scroll 7
+lda #$0B; sta fineD011    // 25 rows, Y scroll 3 (the standard)
+lda myTid; sta fineOwner  // applied from the next frame while displayed
+```
+
 ### `kGfxChar` — `$E0E1`
 
 Draw an 8×8 font glyph with its top-left corner at pixel (x, y), plotting

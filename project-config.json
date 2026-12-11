@@ -42,6 +42,7 @@
         "src/kernel/nmi.inc",
         "src/kernel/frame-timer.inc",
         "src/kernel/reu-run.inc",
+        "src/kernel/frame-scroll.inc",
         "src/kernel/scroll-region.inc",
         "src/kernel/scroll-slot.inc",
         "src/kernel/poolevict.inc",

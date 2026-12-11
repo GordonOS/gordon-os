@@ -1078,6 +1078,12 @@ libNameSid:     .text "sid.lib"; .byte 0
 libNameIpc:     .text "ipc.lib"; .byte 0
 libNameFsread:  .text "fsread.lib"; .byte 0
 
+.import source "kernel/frame-scroll.inc"    // B2: the fine scroll, after the names
+.assert "kernel-data.inc alias: fineOwner moved", fineOwner, $FFA5
+.assert "kernel-data.inc alias: fineD011 moved", fineD011, $FFA6
+.assert "kernel-data.inc alias: fineD016 moved", fineD016, $FFA7
+.assert "frame-scroll.inc fits below kLibHold ($FFE6)", (frameScrollEnd <= $FFE6) ? 1 : 0, 1
+
 
 //  kLibHold is NOT a library entry -- it is library-system machinery -- and it
 //  is pinned at $FFE6 (jumptable.inc names it and the assert below holds the

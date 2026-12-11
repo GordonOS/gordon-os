@@ -91,8 +91,13 @@ sidFlagByte:     .byte 0
 //  SEI'd, as the whole spawn path does, so no IRQ can start a competing DMA.
 //
 //  Clobbers: A, kArg..kArg+5 (kReuFillReu stages its fill byte at kArg+5)
-.pc = $0FC0 - 32                // 32B, parked at the TOP (below libNameMouse) so the run below stays whole
+.pc = $0FC0 - 42                // 42B, parked at the TOP (below libNameMouse) so the run below stays whole
 clearKArgShadow:
+    cpx fineOwner               // the slot's previous occupant scrolled finely:
+    bne cksScroll               //   the new task starts with the standard picture
+    lda #$ff
+    sta fineOwner
+cksScroll:
     txa
     asl
     asl

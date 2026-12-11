@@ -12,6 +12,12 @@
   RESTORE with RUN/STOP held marks the display owner in breakReq and clears I in the
   saved status of a task interrupted in the pool; a pushed status with B set (an NMI
   that took a BRK's vector) goes to irqBrk.
+* frameScroll (B2), from frameService every on-time frame: while fineOwner is the display
+  owner, the low four bits of $D011/$D016 come from fineD011/fineD016; otherwise the
+  standard ones ($B / $8). $D011's display enable, bitmap and extended-colour bits and
+  $D016's multicolour bit are kept (the screen switch blanks the display while it works).
+  A late frame writes nothing. clearKArgShadow clears fineOwner when that slot is
+  reused; frmTimerInit clears it at boot.
 * irqHandler reads $D019 bit 0 only (bits 4-6 always read 1): $70 skips the sprite
   commit, $F1 runs it and acknowledges with $01, and the raster branch applies no
   colour (that is the NMI's job now).
@@ -85,6 +91,7 @@ for name, cyc, lines, latch, fire, on_time, std in (
     check("%s: the timer starts continuous on line %d" % (name, fire),
           started and started[-1][0] == 0x11 and started[-1][1] == fire, str(started))
     check("%s: the NMI is enabled on underflow" % name, m.mem[0xDD0D] == 0x81, "$%02X" % m.mem[0xDD0D])
+    check("%s: boot clears fineOwner" % name, m.mem[m.S("fineOwner")] == 0xFF)
 
 # --- frameService --------------------------------------------------------------------
 m = machine(timer_hi=0x4C)
@@ -100,6 +107,36 @@ m.run(m.S("frameService"))
 check("no display owner: nothing is written, the flag is cleared",
       colours(m) == (0xEE,) * 4 and m.mem[m.S("gfxColorPending")] == 0, str(colours(m)))
 
+
+# --- frameScroll (B2) ----------------------------------------------------------------
+def scroll(owner, focus, d011, d016, timer_hi=0x4C):
+    m = machine(timer_hi=timer_hi, focus=focus, pending=0)
+    m.poke(m.S("fineOwner"), owner)
+    m.poke(m.S("fineD011"), 0x05)               # Y fine scroll 5, 24 rows
+    m.poke(m.S("fineD016"), 0x03)               # X fine scroll 3, 38 columns
+    m.mem[0xD011], m.mem[0xD016] = d011, d016
+    m.run(m.S("frameService"))
+    return m.mem[0xD011], m.mem[0xD016]
+
+
+r = scroll(OWNER, OWNER, 0x3B, 0xD8)
+check("the owner displayed: its bits, multicolour and the display kept ($35/$D3)", r == (0x35, 0xD3),
+      "$%02X/$%02X" % r)
+r = scroll(OWNER, OWNER, 0x2B, 0xC8)
+check("... with the display blanked (a switch in progress), it stays blank ($25/$C3)", r == (0x25, 0xC3),
+      "$%02X/$%02X" % r)
+r = scroll(OWNER, 1, 0x3D, 0xC3)
+check("another task displayed: the standard bits ($3B/$C8)", r == (0x3B, 0xC8), "$%02X/$%02X" % r)
+r = scroll(0xFF, OWNER, 0x3D, 0xC3)
+check("nobody scrolls: the standard bits", r == (0x3B, 0xC8), "$%02X/$%02X" % r)
+r = scroll(OWNER, OWNER, 0x3B, 0xC8, timer_hi=0x40)
+check("a late frame writes neither register", r == (0x3B, 0xC8), "$%02X/$%02X" % r)
+for slot, want in ((OWNER, 0xFF), (5, OWNER)):
+    m = machine()
+    m.poke(m.S("fineOwner"), OWNER)
+    m.run(m.S("clearKArgShadow"), x=slot)
+    check("slot %d reused: fineOwner $%02X" % (slot, want), m.mem[m.S("fineOwner")] == want,
+          "$%02X" % m.mem[m.S("fineOwner")])
 
 # --- nmiHandler ----------------------------------------------------------------------
 def nmi(dd0d, status, dc01=0xFF, parent=1):
