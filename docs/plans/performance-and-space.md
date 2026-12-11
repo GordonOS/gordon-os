@@ -87,16 +87,17 @@ Open, in order:
 11. [x] [F1](#f1-shell-history-and-completion) — shell history and completion
 12. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
 13. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
-14. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
-15. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
-16. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
-17. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
-18. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
-19. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-20. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
-21. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
-22. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
-23. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
+14. [ ] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
+15. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+16. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
+17. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
+18. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
+19. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
+20. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
+21. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
+22. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
+23. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
+24. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -1779,6 +1780,7 @@ explicitly how it keeps them at 108 and 103 pages.
 | F2 | persistence and clock on the Ultimate | feature | investigate first | — |
 | V1 | vertical-blank callback for the display owner | display | small–medium | — (shares a helper with B2) |
 | V2 | raster splits at visible lines through a CIA #2 NMI | display | medium | — (independent of V1; shares its ownership rules) |
+| V3 | the sprite commit and the frame counter from the NMI | display | small-medium | V2 parts 1-2 |
 | K1 | the line editor moves into `string.lib` (+686 B kernel) | space | medium | K2 (recommended first) |
 | K2 | key waits block instead of polling (done: +18% `fpdemo` throughput) | speed | small | R1 (done) |
 | K3 | one shared helper for REU transfer setup (done: +84 B with the poll removal) | space | small–medium | K1 (some sites move) |
@@ -2827,6 +2829,45 @@ ways.
 **Done when** a binary from an older build is refused with a message, and every in-tree
 binary loads.
 
+### V3. The sprite commit from the NMI
+
+- [ ] Implemented and tested.
+
+**Problem.** `rasterCommit` (the sprite shadow to `$D000-$D02E`, the pointers, the collision
+latch, `sprFrameCount`) runs from the raster IRQ at line 0, and every `sei` window holds that
+IRQ off. Measured (V1, VICE at 100%): while a task prints and scrolls text, **~13% of frames
+miss the commit's deadline** and 1-2% of raster interrupts are lost outright, so sprites stall
+for a frame and `sprFrameCount` -- the clock every frame-paced task runs on (`gortris`,
+`grknoid`, `godzi`, `granim`, `sprdemo`, ...) -- loses counts.
+
+**What it solves.** The CIA #2 frame timer (V2 part 1) fires once per frame on a fixed line
+that no `sei` delays, and with V2's chunked transfers (part 2) no transfer holds it past the
+invisible lines. Committing the sprites and counting frames there makes both exact under any
+text output.
+
+**How to implement (sketch).**
+1. Call the commit from `frameService` (nmi.inc) instead of the raster branch, in the invisible
+   lines (PAL 300, NTSC 13: before the first line a sprite can show), and count `sprFrameCount`
+   there. The deadline test becomes the timer's on-time test.
+2. **The shadow must never be committed half-written.** `sprite.lib`'s setters write
+   multi-byte state (a position's low byte and its X high flag, a sheet record) under `sei`,
+   and `sprInstall` moves the whole live state in two transfers. An NMI ignores `sei`, so it
+   could publish a torn position for one frame. Either a busy byte the setters and
+   `sprInstall` raise around their writes (the NMI skips the commit while it is set, and the
+   next frame commits), or a staging copy the setters fill and the commit swaps in. The busy
+   byte is a few bytes per writer; count the writers first (`sprite.lib`'s setters,
+   `sprInstall`, `warmSpriteReset`, `clearSlotSprite`).
+3. With nothing left in it, the raster interrupt can be switched off (`$D01A` = 0), leaving the
+   CIA #1 tick as the only IRQ source and removing its test from every tick.
+4. The commit is ~560 cycles at most; with the colour apply it must still finish inside the
+   invisible lines (~1,700 cycles on PAL after the on-time test).
+
+**Questions.** Busy byte or staging copy? Keep the raster IRQ as a fallback, or switch it off?
+
+**Verify.** py65: the commit from the NMI publishes the shadow, skips while the busy byte is
+set, and counts frames; VICE: the late-frame measurement (sprites and `sprFrameCount`) while
+BASIC prints and scrolls -- 0 missed commits -- and the games and `sprdemo` unchanged to watch.
+
 ### R7. `compact check`: a read-only filesystem check
 
 - [ ] Implemented and tested.
@@ -3744,6 +3785,30 @@ pan).
 - Tests: `tests/py65/frame_service.py` (29 checks: the timer on three VICs, the frame
   service's on-time test, the NMI's three paths, the raster test, the SP park); the VICE
   session and `basic.py` (colours through the NMI) pass.
+
+**Part 2, done (2026-12-11): long transfers in pieces (step 6, fixed size).**
+- Decided: **fixed 1 KB pieces** (`REU_CHUNK`), not sized from the timer. The frame service is
+  on time if the NMI runs within ~1,480 cycles of firing; a 1 KB piece halts the CPU for
+  ~1,024 cycles (~1,100 across bad lines), so no piece can make it late. Sizing pieces from
+  CIA #2's countdown matters only for task splits at visible lines, and comes with them. An
+  F-key screen switch may tear: it hands the display from one task to another, and nobody
+  watches that frame.
+- `reu-run.inc` (`reuRun`/`reuRunArg`, 77 B in the core run): a transfer of 1 KB or more goes
+  as pieces of at most 1 KB, relying on the REU leaving its addresses just past each piece.
+  `reuToC64` and `reuFromC64` (the scroll, the screen switch, file reads through
+  `reuDmaRange`) trigger anything shorter directly; the fills always go through `reuRun`.
+  X and Y are kept, as the primitives' callers expect.
+- Cost: a full-screen scroll 20,006 -> 20,832 cycles (+4%: ~40 cycles a piece plus the fills'
+  set-up), a 2-row scroll 3,446 -> 3,594. Kernel free 539 -> 450 B.
+- **Late NMIs measured** (the same counting build, VICE at 100%, 4 s): idle 0%; BASIC printing
+  and scrolling non-stop **0%** (10-11% before).
+- Tests: `tests/py65/reu_chunks.py` (108 checks: four primitives at nine lengths -- data,
+  pieces, X/Y), `reu_banks.py` (a 16 KB range now 17 transfers), the whole py65 suite; VICE:
+  the session, `basic.py`, `musedit.py`, `shell-compact.py`, `shell-history.py`, and `granim`
+  streaming its film.
+- **To check on the C64 Ultimate:** the pieces rely on the REU advancing its addresses between
+  transfers (VICE and the 1750 do). A scroll and a screen switch looking right there confirms
+  it; if not, `reuRun` reloads the addresses per piece (~20 cycles more each).
 
 **Effort.** The timer, dispatch and registration as sketched; step 6 is about a day on top
 for the helper and the six call sites with fixed chunks, and half a day more to size the
