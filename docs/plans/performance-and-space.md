@@ -3482,8 +3482,43 @@ service for the display owner".
   `granim` film in the background — frames may skip, never tear) and a `kSetGfxColor` border
   change, which tears today.
 
+*First part, done (2026-12-11): B1, the hand-over values and the measurements.*
+- **B1, applied on change.** `kSetGfxColor` stores the colour and sets `gfxColorPending`
+  (`$0FCA`, published); the raster branch calls `gfxColorApply` (`$1BC3`, 47 B, in the run
+  after the lazy-call stubs, so the core carries only the 8-byte test), which writes the
+  display owner's four colours before `COLOR_DEADLINE` (line 14, the top border starts at
+  16) and never on lines 256+; a late frame keeps the flag. A direct `$D020` write (BASIC's
+  `POKE 53280`) stays until the next colour call or display switch. `gfx.lib`'s immediate
+  write is gone (questions 1 and 10).
+- **Finding 11 was wrong on one point.** The kernel never writes bits 0-3 of `$D011`/`$D016`,
+  so they hold the KERNAL's values -- `$D011 = $3B`, `$D016 = $C8` in VICE: 25 rows (RSEL),
+  40 columns (CSEL), Y fine scroll **3** -- not 0. Clearing them would have shrunk and
+  shifted the picture. The mode switch now writes `$3B` and `$08`/`$18` whole
+  (`VIC_D011_BITMAP`, `VIC_D016_HIRES`/`_MC`), which also saved 15 B.
+- **A raster bug, fixed.** `irqHandler` tested `lda $d019 / beq`, and bits 4-6 of `$D019`
+  always read 1, so the raster branch ran on every interrupt: every 59.2 Hz CIA tick also ran
+  `rasterCommit` (mid-frame) and bumped `sprFrameCount`, which counted ~109 a second instead
+  of 50. It now tests bit 0 and acknowledges with `$01` (+2 B, +2 cycles on the tick path;
+  the ceilings say why). Every `frameCount` user was written for a true 50.1 Hz frame and
+  now runs at its designed speed; checked in VICE at 200% with `speed 200` (`sprdemo`,
+  `godzi`, `gortris`, `grknoid`, `granim`, `musedit`).
+- **The measurements** (question 11, finding 14). `measure-cycles.py --only scroll`:
+  `printChar` wrapping off the last row keeps interrupts off for **20,006 cycles** with a
+  full-screen region (2,356 CPU + 17,650 REU), more than a whole PAL frame (19,656); 11,366
+  for 13 rows, 3,446 for 2. In VICE at 100%, with the fix, over 4 s: idle shell -- 0 late
+  frames; BASIC printing and scrolling non-stop -- **~13% of frames late** for the sprite
+  commit (past line 30), 1-2% of raster interrupts lost outright, and **3-6% of CIA ticks
+  lost** (one scroll covers more than a tick period, so the music slows slightly while text
+  scrolls).
+- Kernel free: 704 -> 661 B (30 pockets): `gfxColorApply` 47, the IRQ test 8 + 2, the flag 1,
+  less the 15 the mode switch saved. `TASK_ABI` 5 (`gfx.lib` needs `gfxColorPending`).
+- Tests: `tests/py65/frame_service.py` (15 checks; fails with the old `$D019` test), the
+  broad VICE session (frame counter 0.85 per tick, hand-over values after a switch with
+  scroll bits set), `tests/vice/basic.py` (`PEN0` reaches `$D021`, a `POKE 53280` stays).
+
 *Questions to answer before implementing:*
 1. **A, B1, B2, or a combination** (B1 + B2, with A later if a consumer needs code)?
+   B1 is in (above); B2 and A wait on question 12.
 2. If A: **syscall** (`SYS_VBLHOOK` = 14, `SYSCALL_COUNT` 14 → 15; the dispatcher's `sei`
    makes the `Lo`/`Hi` write atomic and the kernel can take the slot from `curTask`) or the
    sketch's **direct byte writes** (smaller, but the ordering rule is the task author's
@@ -3504,12 +3539,15 @@ service for the display owner".
    other go (`$1BC3`'s 149 B, or the `$CCC3` boot tail's 73 B)?
 10. For B1: is overriding a direct `$D020` poke acceptable (the kernel owns the four colour
     registers, tasks use `kSetGfxColor`), and should the now-redundant immediate write in
-    `gfx.lib` be dropped in the same change?
+    `gfx.lib` be dropped in the same change? **Answered: apply on change (a POKE stays), and
+    the immediate write is dropped.**
 11. Before starting: add `--only scroll` to `measure-cycles.py`, so the scroll's interrupts-off
     window is measured rather than estimated -- it sets the skip rate of finding 14.
+    **Done: 20,006 cycles for a full-screen scroll; ~13% of frames late while text scrolls.**
 12. Where should B1/B2 run: at line 0 in the raster IRQ (V1 alone, skips frames under
     printing), or from V2's NMI in the bottom border (finding 15: on time, but V2's timer
-    comes first)?
+    comes first)? With the measurements: at line 0, a fine scroll stutters on about one
+    frame in eight while any task scrolls text, and is clean otherwise.
 
 ### V2. Raster splits through a CIA #2 NMI
 
