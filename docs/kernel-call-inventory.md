@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1243 total call sites** found across `src/`.
+- **1242 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -106,12 +106,12 @@ API surface this document is inventorying.
 | [`kSyscall`](#ksyscall) | `$E090` | 216 | 49 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
 | [`kNewline`](#knewline) | `$E00C` | 143 | 26 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 122 | 33 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
-| [`kPrintChar`](#kprintchar) | `$E003` | 97 | 16 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
+| [`kPrintChar`](#kprintchar) | `$E003` | 95 | 16 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 57 | 4 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 56 | 15 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 31 | 16 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
 | [`kSwitchView`](#kswitchview) | `$E054` | 31 | 18 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
-| [`kReuToC64`](#kreutoc64) | `$E069` | 29 | 14 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
+| [`kReuToC64`](#kreutoc64) | `$E069` | 30 | 14 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
 | [`kReadKey`](#kreadkey) | `$E018` | 28 | 14 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFillReu`](#kreufillreu) | `$E072` | 28 | 12 | Fill a REU memory region with a constant byte (fixed C64 source address, incrementing REU address). |
 | [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 25 | 3 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
@@ -296,7 +296,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 
 ### kPrintChar
 
-``$E003`` — **97 calls** across 16 file(s)
+``$E003`` — **95 calls** across 16 file(s)
 
 Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom.
 
@@ -312,11 +312,11 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/cmd/pause.inc` | 4 |
 | `src/tasks/cmd/prio.inc` | 4 |
 | `src/tasks/cmd/resume.inc` | 4 |
-| `src/libs/string.asm` | 3 |
 | `src/tasks/dynamic/ehbasic.asm` | 3 |
 | `src/tasks/cmd/compact.inc` | 2 |
 | `src/tasks/cmd/type.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 2 |
+| `src/libs/string.asm` | 1 |
 | `src/tasks/cmd/format.inc` | 1 |
 
 ### kSetTextColor
@@ -410,7 +410,7 @@ Switch the VIC-II display to another task's screen -- changes only what's shown,
 
 ### kReuToC64
 
-``$E069`` — **29 calls** across 14 file(s)
+``$E069`` — **30 calls** across 14 file(s)
 
 DMA-copy a block from the REU to C64 memory (both addresses increment).
 
@@ -422,6 +422,7 @@ DMA-copy a block from the REU to C64 memory (both addresses increment).
 | `src/kernel/scroll-region.inc` | 3 |
 | `src/tasks/cmd/ws.inc` | 3 |
 | `src/kernel/scroll-slot.inc` | 2 |
+| `src/tasks/dynamic/shell.inc` | 2 |
 | `src/kernel/char-shadow.inc` | 1 |
 | `src/kernel/gfx.inc` | 1 |
 | `src/kernel/reu-fs.inc` | 1 |
@@ -429,7 +430,6 @@ DMA-copy a block from the REU to C64 memory (both addresses increment).
 | `src/libs/ipc.asm` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kReadKey
 

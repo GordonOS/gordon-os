@@ -60,6 +60,7 @@ how a layout change (code or data moving) is shown not to change behaviour.
 | `allocator.py` | `allocFromPool`/`freeFromPool` against the bitmap — first fit, a hole reused, a free clearing only its own run, the refused requests (0 pages, more than the pool, the per-owner cap) and the top-down direction — and `kMalloc`/`kFree`: the block's table entry and page count, `kFree` of a non-block, and `freeMallocBlocks` freeing one owner's blocks while another owner's stay. Its constants are derived, not restated: the page count from the largest request an empty pool grants, `POOL_BASE` from a block at page 0, the cap from 64 fitting and 65 not |
 | `reu_banks.py` | `reuDmaRange` across a bank boundary: bytes land in order, one DMA per bank, `kPtr` comes back as it arrived and `reuFsPtr`/`reuFsRemain`/the length are unchanged. Also a range ending exactly on a boundary, two bytes straddling it, a 16 KB remainder after the split, a range starting on a boundary, and a zero length |
 | `find_alive.py` | `findNextAlive`'s gates: `TA_PAUSED`/`TA_SLEEPING`/`TA_DEAD`/`TA_SWAPPED` skipped, a thread child run while its parent is alive/paused/sleeping, and held when the parent is dead, swapped, `$FF` or `$FE` — while a `kDynLoad`ed child of a dead spawner still runs |
+| `workspace_bank.py` | `clearSlotWorkspace` for slots 0, 1, 15, 16 and 23: exactly the slot's 4 KB in banks 248-249 is cleared, every other slot's workspace and REU bank 0 are untouched |
 | `solo_switch.py` | a switch that stays on the task leaves every per-task array, the kArg block and the whole REU shadow byte-identical; the priority-2 shortcut moves only `taskSliceLeft` and runs no DMA; and with two tasks the ZP window travels both ways — the outgoing task's bytes to its own shadow, the incoming task's back into ZP |
 
 Each test also runs on its own: `python tests/py65/<name>.py`. It prints one line per
@@ -80,6 +81,7 @@ python tests/vice/musedit.py --image temp/REU-test.bin
 python tests/vice/basic.py   --image temp/REU-test.bin
 python tests/vice/shell.py   --image temp/REU-test.bin
 python tests/vice/shell-history.py --image temp/REU-test.bin
+python tests/vice/shell-compact.py --image temp/REU-test.bin
 python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png temp/grknoid.png
 ```
 
@@ -90,7 +92,8 @@ python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png tem
 | `basic.py` | `basic` from a fresh boot: INPUT, a FOR loop, RUN/STOP breaking a running program | `got hello: True; break in line 10: True` |
 | `shell.py` | every message the shell can reach -- `help`, `ver`, `me`, `run` with no argument and with a missing name, the three `runbatch` refusals, `view 9`, `fsinfo`, `pool` and its press-any-key prompt, then `dir`/`type` | the screen after each step; on two builds the message text must be identical, and the `pool` rows show the shell's page count |
 | `shell-nofile.py` | the same shell on an image with `shell.msg` deleted (see the script header for how to make one) | the shell starts, says `? no msgs` for a message it cannot read, and still reports a filesystem failure from the text it carries itself |
-| `shell-history.py` | the prompt's history and completion: `ver`, `me`, then up-arrow twice and down-arrow to the empty line, then the left arrow on `run gort` (one match) and on `run g` (several) | nine checks print ok: the recalled lines, the oldest/newest bounds and the two completion outcomes; it exits 1 on any failure |
+| `shell-history.py` | the prompt's history and completion: `ver`, `me`, CRSR-up twice and CRSR-down to the empty line (the key codes `keyTable` gives: `$85` up, `$84` down); a line entered twice is kept once; the left arrow on `run gort` (one match), on `run g` (several) and on a line the completion would take past 79 characters; then, with the prompt on the screen's last row, the recall and wipe of a 45-character line and HOME after typing past the last row | sixteen checks print ok; it exits 1 on any failure |
+| `shell-compact.py` | `del basic.tsk` (the image's first file) and `compact`, which moves `shell.msg`; then `help` and `pool` | their text reads correctly after the move (the shell resolves `shell.msg` before each command) |
 | `shot.py` | one scene, then an exit screenshot | look at the PNG; compare two builds side by side |
 
 The log holds the screen after each step (`==` lines) and the direct probes (`--`

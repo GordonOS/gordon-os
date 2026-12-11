@@ -48,7 +48,7 @@
 //  a jumptable.inc or kernel-data.inc value, an entry's registers or flags -- and
 //  rebuild every binary (the REU image does). Leave it alone for changes nothing
 //  outside the kernel can see.
-.const TASK_ABI = 3
+.const TASK_ABI = 4
 
 // --- HeaderTail -- the end of every header page ----------------------------
 //  Pads the header page to byte 254 with zeros and puts TASK_ABI in byte 255.

@@ -13,7 +13,7 @@ must still start, still say "? no msgs" for a message it cannot read, and still
 report a filesystem failure with the text it carries itself ("? no fs", "? not
 found"). Build the stripped image once with:
 
-    python tools/reufs.py rm shell.msg -i temp/REU-nofile.bin
+    python tools/reufs.py -i temp/REU-nofile.bin rm shell.msg
 """
 import time
 

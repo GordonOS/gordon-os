@@ -60,6 +60,13 @@ def screencode(text):
 assert screencode("aZ") == b"\x01\x5a", "screencode does not match screencode_mixed"
 
 
+def mapped(c):
+    """True for the characters screencode() maps as screencode_mixed does: the
+    letters and $20-$3F. '@', '[', '\\', ']', '^', '_' and the rest are not
+    their own codes there ('@' is $00, which would end the message)."""
+    return "a" <= c <= "z" or "A" <= c <= "Z" or 0x20 <= ord(c) <= 0x3F
+
+
 def parse():
     """[(name, text)] in slot order. `//` comments and blank lines are skipped."""
     out = []
@@ -84,6 +91,10 @@ def parse():
                 text.encode("ascii")
             except UnicodeEncodeError:
                 raise SystemExit("%s:%d: %s is not ASCII" % (SRC, n, name))
+            odd = sorted({c for c in text if not mapped(c)})
+            if odd:
+                raise SystemExit("%s:%d: %s uses %s, which screencode() does not map the way "
+                                 "screencode_mixed does" % (SRC, n, name, " ".join(repr(c) for c in odd)))
             seen.add(name)
             out.append((name, text))
     if not out:

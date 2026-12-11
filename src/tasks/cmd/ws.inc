@@ -159,9 +159,9 @@ wsBase:
     asl
     asl
     sta kArg+1
-    lda #>REU_WS_BASE
-    adc #0
-    sta kArg+2
+    lda #REU_WS_BANK            // the workspace's bank (248) ...
+    adc #0                      // ... plus the shift's carry: slots 16-23 are in bank 249
+    sta kArg+2                  // REU bank
     rts
 
 // --- wsLast -- the same, plus the $FFF offset: the window's last byte ---

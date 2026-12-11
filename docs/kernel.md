@@ -456,8 +456,8 @@ With bit 7 of X set, three keys do not edit the line but **return at once** with
 
 | A | Key | Meaning |
 |---|---|---|
-| 1 | up-arrow (`$84`) | the caller's next older line |
-| 2 | down-arrow (`$85`) | the caller's next newer line |
+| 1 | CRSR-up (`$85`, the shifted CRSR key) | the caller's next older line |
+| 2 | CRSR-down (`$84`) | the caller's next newer line |
 | 3 | left-arrow (`$1F`) | complete the line's last word |
 
 The line is **kept** — `readStrLen` and `readStrPos` are untouched and the buffer is terminated at its length — so the caller rewrites the buffer, redraws the row, and calls again with the same buffer, which resumes the line. `maxLen` is the low seven bits of X.

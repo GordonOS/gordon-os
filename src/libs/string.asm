@@ -261,10 +261,10 @@ slibHexChars:
 //  kReadString -- the line editor (call 30, string.lib's 8th entry)
 // ==========================================
 //  Input:  kPtr = the caller's buffer (maxLen + 1 bytes), X = maxLen, and
-//          bit 7 of X asks for the LINE-EDITOR KEYS: up-arrow (next), down-arrow
-//          (previous) and the left-arrow key (complete) leave the routine at once
-//          with C=1 and A = 1, 2 or 3 instead of editing, so the caller can walk
-//          its own history or complete the line. The line is KEPT (see below), so
+//          bit 7 of X asks for the LINE-EDITOR KEYS: CRSR-up ($85, the caller's
+//          older line), CRSR-down ($84, its newer line) and the left-arrow key ($1F,
+//          complete) leave the routine at once with C=1 and A = 1, 2 or 3 instead of
+//          editing, so the caller can walk its own history or complete the line. The line is KEPT (see below), so
 //          the caller redraws it and calls again with the same buffer.
 //          NOTE: CTRL is not scanned (keyTable gives it $00), so CTRL+letter is
 //          just the letter -- the left-arrow key is the only free one.
@@ -362,16 +362,16 @@ slrEraseStore:
     // cursor key dispatch (codes $82-$87)
     cmp #$82; bne slrNotHome; jmp slrHome   // HOME
 slrNotHome:
-    cmp #$84; bne slrNotUp
+    cmp #$84; bne slrNotDown
     ldx readStrMode
-    bne slrReqNext              // v in the mode: the caller's next line
-    jmp slrNoop                 // v -- no-op
-slrNotUp:
-    cmp #$85; bne slrNotDown
-    ldx readStrMode
-    bne slrReqPrev              // ^ in the mode: the caller's previous line
-    jmp slrNoop                 // ^ -- no-op
+    bne slrReqNewer             // CRSR-down in the mode: the caller's newer line
+    jmp slrNoop                 // CRSR-down -- no-op
 slrNotDown:
+    cmp #$85; bne slrNotUp
+    ldx readStrMode
+    bne slrReqOlder             // CRSR-up in the mode: the caller's older line
+    jmp slrNoop                 // CRSR-up -- no-op
+slrNotUp:
     cmp #$86; bne slrNotRight; jmp slrRight // ->
 slrNotRight:
     cmp #$87; bne slrNotLeft; jmp slrLeft   // <-
@@ -403,20 +403,20 @@ slrRoom:
 slrCharDone:
     inc readStrPos
     lda slrChar
-    jsr kPrintChar              // writes char, advances cursor
+    jsr slrPutChar              // writes char, advances cursor
 slrNoop:
     jsr slrBlinkReset
     jmp slrLoop
 
 // --- the mode's request keys: leave the line open for the caller (C=1) ---
-//  A = 1 (up-arrow), 2 (down-arrow) or 3 (the left-arrow key). The line stays as
+//  A = 1 (CRSR-up), 2 (CRSR-down) or 3 (the left-arrow key). The line stays as
 //  it is -- readStrLen and readStrPos are kept and readStrLost marks it -- so the
 //  caller redraws what it wants and calls again with the same buffer, which
 //  resumes it.
-slrReqNext:
+slrReqOlder:
     lda #1
     bne slrRequest              // always
-slrReqPrev:
+slrReqNewer:
     lda #2
     bne slrRequest              // always
 slrReqComp:
@@ -549,16 +549,36 @@ slrDelRedrawLoop:
     lda readStrBuf+1; sta kPtr+1 //   address) as well as Y
     tya; pha                    // the index, saved BEFORE the character is loaded
     lda (kPtr),y                //   (A has to reach kPrintChar as the character)
-    jsr kPrintChar              // writes char, advances cursor (wraps lines itself)
+    jsr slrPutChar              // writes char, advances cursor (wraps lines itself)
     pla; tay
     iny
     bne slrDelRedrawLoop        // always (Y >= 1 here)
 slrDelClearTail:
-    lda #$20; jsr kPrintChar    // blank the cell past the new end of the line
+    lda #$20; jsr slrPutChar    // blank the cell past the new end of the line
     jsr slrCurToPos             // back to readStrPos
     pla
     jsr kCsrBoth                 // restore + tail sync
     jmp slrNoop
+
+// --- slrPutChar -- kPrintChar that keeps readStrStartRow on the line ---
+//  A wrap off the scroll region's last row scrolls the region up one and leaves
+//  the cursor on that row (wrapClamp), so the line's first row has moved up with
+//  the screen: column 0 on the SAME row as before the print means exactly that.
+//  In: A = the character. Clobbers A, X, Y (as kPrintChar does).
+slrPutChar:
+    tax                         // the character
+    lda cursorRow
+    pha                         // the row before the print
+    txa
+    jsr kPrintChar
+    pla
+    ldx cursorCol
+    bne slrPcRts                // no wrap
+    cmp cursorRow
+    bne slrPcRts                // wrapped onto the next row: nothing scrolled
+    dec readStrStartRow         // the region scrolled under the line
+slrPcRts:
+    rts
 
 // --- slrCurToPos -- put the cursor on the cell of readStrPos ---
 //  The line starts at column 0 of readStrStartRow (HOME's assumption too).

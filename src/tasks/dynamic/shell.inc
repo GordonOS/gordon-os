@@ -197,6 +197,8 @@ shCrashReport:
     lda crashSlot
     cmp #$ff
     beq scrRts                  // nothing to report
+    jsr shellMsgOpen            // the command just run may have been `compact`
+    lda crashSlot
     pha                         // the slot
     lda crashPcHi
     pha
@@ -243,8 +245,22 @@ scrPtr:
     sta kPtr+1
     rts
 
+// --- srcPtrAt -- srcPtr = dataPtr + A (scrPtr's twin for the source pointer) ---
+//  Clobbers A.
+srcPtrAt:
+    clc
+    adc dataPtr
+    sta srcPtr
+    lda dataPtr+1
+    adc #0
+    sta srcPtr+1
+    rts
+
 // --- processCommand -- interpret line at (dataPtr)+LINEBUF ---
 processCommand:
+    //  The record at MSGREC is a copy of `shell.msg`'s location, and `compact`
+    //  moves file data: resolve it before anything this command prints.
+    jsr shellMsgOpen
     ldy #LINEBUF
     lda (dataPtr),y
     bne pcNotEmpty
@@ -1536,13 +1552,8 @@ rbScan:
     jmp rbNotFound              // exhausted (idx == 512): not found
 rbScanGo:
     // kPtr = lineBuf+40 (entry-name buffer; our name lives at lineBuf+0)
-    lda dataPtr
-    clc
-    adc #40
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #40
+    jsr scrPtr                  // kPtr = dataPtr + 40
     ldy #BATHI
     lda (dataPtr),y
     tax                         // X = slot hi
@@ -1832,7 +1843,9 @@ shWsInit:
     rts
 
 // --- shHistAddr -- A = a ring entry (0-15) -> kArg..kArg+2 = its REU address ---
-//  An entry is one 256-byte page, so the entry number IS the address's low byte.
+//  Entry e is the workspace's page e, and the address's low byte is e as well
+//  (the 80-byte line sits at offset e of its page, which still fits: 15 + 80 <
+//  256). shHistPush reads the entry back from kArg, so keep the low byte = e.
 //  Clobbers A, Y. X preserved.
 shHistAddr:
     sta kArg
@@ -1847,21 +1860,79 @@ shHistAddr:
     sta kArg+2
     rts
 
+// --- shHistSame -- Z=1 when LINEBUF is the ring's newest entry, byte for byte ---
+//  The entry is read S_MSG_SLOT bytes at a time into MSGBUF (the message slot is
+//  free at the prompt) and compared up to the NUL the two share.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+4, kArg+6, kArg+7.
+shHistSame:
+    ldy #HISTNEXT
+    lda (dataPtr),y
+    sec
+    sbc #1
+    and #15
+    jsr shHistAddr              // kArg..kArg+2 = the newest entry
+    ldx #0                      // X = the chunk's offset in the line
+shHsChunk:
+    lda #MSGBUF
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF
+    lda #S_MSG_SLOT
+    sta kArg+3
+    lda #0
+    sta kArg+4
+    jsr kReuToC64               // one chunk of the entry -> MSGBUF (X kept)
+    stx kArg+7                  // the chunk's offset
+    ldx #0                      // X = the byte within the chunk
+shHsByte:
+    txa
+    clc
+    adc #MSGBUF
+    tay
+    lda (dataPtr),y             // the entry's byte
+    sta kArg+6
+    txa
+    clc
+    adc kArg+7
+    adc #LINEBUF                // (no carry: the offset stays below 96)
+    tay
+    lda (dataPtr),y             // the line's byte
+    cmp kArg+6
+    bne shHsRts                 // Z=0: they differ
+    tay
+    beq shHsRts                 // Z=1: both end here -- the same line
+    inx
+    cpx #S_MSG_SLOT
+    bne shHsByte
+    lda kArg
+    clc
+    adc #S_MSG_SLOT
+    sta kArg                    // the entry's next chunk
+    lda kArg+7
+    clc
+    adc #S_MSG_SLOT
+    tax
+    cpx #3 * S_MSG_SLOT
+    bne shHsChunk
+    lda #0                      // 96 equal bytes: a line is at most 79, so the same
+shHsRts:
+    rts
+
 // --- shHistPush -- keep the line just entered as the newest entry ---
 //  kReadString terminated the buffer at its length, so the copy ends there; the
 //  bytes behind it are stale and every reader stops at the null.
 //  Clobbers A, X, Y, kPtr, kArg..kArg+4.
 shHistPush:
+    ldy #HISTCNT
+    lda (dataPtr),y
+    beq shHpStore               // an empty ring repeats nothing
+    jsr shHistSame              // Z=1: the line is the newest entry already
+    bne shHpStore
+    rts                         // keep one copy: nothing to store
+shHpStore:
     ldy #HISTNEXT
     lda (dataPtr),y
     jsr shHistAddr              // kArg = that entry
-    lda dataPtr
-    clc
-    adc #LINEBUF
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
     lda #80
     sta kArg+3                  // the length: one line buffer
     lda #0
@@ -1891,13 +1962,8 @@ shHistShow:
     cmp #$ff
     beq shHsEmpty
     jsr shHistAddr
-    lda dataPtr
-    clc
-    adc #LINEBUF
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
     lda #80
     sta kArg+3
     lda #0
@@ -1918,8 +1984,9 @@ shHsEmpty:
 //  was popped when kReadString returned.
 //  Clobbers A, X, Y, kPtr, kArg.
 shLineOut:
-    ldy #HTMPV
     lda readStrLen              // the cells the line on screen took
+    pha                         // ...kept for shRowFix after the wipe
+    ldy #HTMPV
     sta (dataPtr),y
     ldx #0
     ldy readStrStartRow
@@ -1935,21 +2002,39 @@ shLoWipe:
     jsr kPrintChar              // blank one cell of the old line
     jmp shLoWipe
 shLoDraw:
+    pla
+    jsr shRowFix                // the wipe may have scrolled the screen
     ldx #0
     ldy readStrStartRow
     jsr kSetCursor              // back to the first cell
-    lda dataPtr
-    clc
-    adc #LINEBUF
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = the line
     jsr kStrlen                 // A = the new line's length
     sta readStrLen
-    sta readStrPos
+    sta readStrPos              // the cursor is after it
     jsr kPrintString            // the line, the cursor left after it
+    lda readStrLen
+    jsr shRowFix                // ...and so may the line
     jmp shRead                  // on screen: resume the prompt
+
+// --- shRowFix -- follow the prompt line up when a print scrolled the screen ---
+//  In: A = the cells just printed from column 0 of readStrStartRow (0-79). They
+//  end on that row, or on the next one from 40 on; a wrap off the scroll region's
+//  last row scrolls the region up and leaves the cursor on that row (wrapClamp),
+//  so a cursor one row short of where the print ends means the line's first row
+//  moved up with the screen. string.lib's editor does the same (slrPutChar).
+//  Clobbers A, X.
+shRowFix:
+    ldx readStrStartRow
+    cmp #40
+    bcc shRfRow                 // under 40 cells: no row crossed
+    inx                         // the print crossed onto the next row
+shRfRow:
+    cpx cursorRow
+    beq shRfRts                 // it ends where it should: nothing scrolled
+    dec readStrStartRow         // the region scrolled under the line
+shRfRts:
+    rts
 
 // --- shPrev -- up-arrow: the next older line ---
 shPrev:
@@ -2006,13 +2091,8 @@ shCompl:
     bne shComplGo
     jmp shComBail               // nothing typed
 shComplGo:
-    lda dataPtr
-    clc
-    adc #LINEBUF
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
     ldy readStrLen
 shComWord:
     dey
@@ -2034,13 +2114,8 @@ shComHaveWord:
     lda kPtr+1
     adc #0
     sta kPtr+1                  // kPtr = the word
-    lda dataPtr
-    clc
-    adc #MSGBUF
-    sta srcPtr
-    lda dataPtr+1
-    adc #0
-    sta srcPtr+1
+    lda #MSGBUF
+    jsr srcPtrAt                // srcPtr = dataPtr + MSGBUF
     ldy #0
 shComPat:
     lda (kPtr),y
@@ -2081,13 +2156,8 @@ shComScan:
     bcs shComNext
     lda #1
     sta kArg                    // wildcard compare
-    lda dataPtr
-    clc
-    adc #MSGBUF
-    sta srcPtr
-    lda dataPtr+1
-    adc #0
-    sta srcPtr+1
+    lda #MSGBUF
+    jsr srcPtrAt                // srcPtr = dataPtr + MSGBUF
     jsr kStrcmp                 // Z=1: the name matches
     bne shComNext
     ldy #HMATCHC
@@ -2129,13 +2199,8 @@ shComFound:
     cmp #1
     bne shComBail              // none, or several: the line stays as it is
     // the one match is the entry HMATCHL holds: read its name and splice it in
-    lda dataPtr
-    clc
-    adc #MSGBUF+16
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #MSGBUF+16
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF+16
     ldy #HMATCHL+1
     lda (dataPtr),y
     tax
@@ -2143,13 +2208,8 @@ shComFound:
     lda (dataPtr),y
     jsr kReuDirEntry
     bcs shComBail              // cannot happen: it was just read
-    lda dataPtr
-    clc
-    adc #MSGBUF+16
-    sta srcPtr
-    lda dataPtr+1
-    adc #0
-    sta srcPtr+1
+    lda #MSGBUF+16
+    jsr srcPtrAt                // srcPtr = dataPtr + MSGBUF+16
     ldy #0
 shComLen:
     lda (srcPtr),y
@@ -2157,9 +2217,24 @@ shComLen:
     iny
     bne shComLen
 shComStrip:
-    jsr shExtStrip              // Y = the length without .tsk / .com / .bat
+    jsr shExtStrip              // the name, without .tsk / .com / .bat
+    ldy #0
+shComNameLen:
+    lda (srcPtr),y
+    beq shComFit
+    iny
+    bne shComNameLen
+shComFit:
+    tya                         // the name's length after the strip
+    ldy #HSTART
+    clc
+    adc (dataPtr),y             // where the completed line would end
+    cmp #80
+    bcs shComBail               // past the 79-character line: leave it as it is
     ldy #HSTART
     lda (dataPtr),y
+    clc
+    adc #LINEBUF                // the word's offset in the instance buffer
     clc
     adc dataPtr
     sta kPtr
@@ -2274,13 +2349,8 @@ shellRes:
 shellMsg:
     jsr shellMsgSet             // C=1: no message at that index
     bcs smNoMsg
-    lda dataPtr
-    clc
-    adc #MSGBUF
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #MSGBUF
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF
     jmp kPrintString
 smNoMsg:
     lda #<msgNoMsgs
@@ -2296,6 +2366,7 @@ smNoMsg:
 //  A slot is S_MSG_SLOT bytes, so a message's file offset is index * S_MSG_SLOT
 //  and there is no offset table to read first.
 //  Clobbers A, X, Y, kPtr, kArg..kArg+7, srcPtr (kReuReadAt).
+.assert "shellMsgSet's offset arithmetic (/8, *32) assumes 32-byte slots", S_MSG_SLOT, 32
 shellMsgSet:
     cmp #S_MSG_COUNT
     bcs smsFail
@@ -2319,13 +2390,8 @@ shellMsgSet:
     lda dataPtr+1
     adc #0
     sta kArg+1
-    lda dataPtr
-    clc
-    adc #MSGBUF
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #MSGBUF
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF
     lda #S_MSG_SLOT
     sta kArg+6
     lda #0
@@ -2349,13 +2415,8 @@ smsFail:
 //  Called from the startup path so even the no-screen error can be read.
 //  Clobbers A, X, Y, kPtr, kArg..kArg+7.
 shellMsgOpen:
-    lda dataPtr
-    clc
-    adc #MSGREC
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #MSGREC
+    jsr scrPtr                  // kPtr = dataPtr + MSGREC
     lda #<msgFileName
     sta kArg
     lda #>msgFileName
