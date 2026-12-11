@@ -1,9 +1,9 @@
 """Item 2 checks under py65, on the built kernel:
- 1. kArgDma saves ($90) and restores ($91) the 14-byte switch block ($4000-$400D) for
+ 1. kArgDma saves ($90) and restores ($91) the 16-byte switch block ($4000-$400F) for
     every slot at REU_KARG_BASE + slot*16, and touches no other REU byte.
- 2. clearKArgShadow zeroes exactly that slot's 14 bytes.
+ 2. clearKArgShadow zeroes exactly that slot's 16 bytes.
  3. switchTask between two tasks carries kReadString's state: the outgoing task's
-    block lands in its shadow, the incoming task's comes back into $4008-$400D."""
+    block lands in its shadow, the incoming task's comes back into $4008-$400F."""
 import importlib.util
 import os
 import sys
@@ -17,8 +17,8 @@ spec.loader.exec_module(mc)
 
 prg = (ROOT / "build" / "gordon-os.prg").read_bytes()
 sym = mc.load_symbols(ROOT / "build" / "main.sym")
-BASE, LEN, STRIDE = 0x9700, 15, 16
-assert sym["readStrBuf"] == 0x4008 and sym["readStrStartRow"] == 0x400D, "layout"
+BASE, LEN, STRIDE = 0x9700, 16, 16
+assert sym["readStrBuf"] == 0x4008 and sym["readStrMode"] == 0x400F, "layout"
 fails = []
 
 
@@ -44,11 +44,11 @@ for slot in range(24):
     m2 = mc.Machine(prg, blank(), sym)
     pat2 = bytes((slot * 17 + i * 11 + 3) & 0xFF for i in range(LEN))
     m2.reu[at:at + LEN] = pat2
-    after_block = m2.mem[0x400F]                 # crashSlot: must not be touched
+    after_block = m2.mem[0x4010]                 # crashSlot: must not be touched
     m2.run(m2.S("kArgDma"), a=0x91, x=slot)
     if bytes(m2.mem[0x4000 + i] for i in range(LEN)) != pat2:
         fails.append("restore slot %d" % slot)
-    if m2.mem[0x400F] != after_block or m2.mem[0x4020 + slot] != 0:
+    if m2.mem[0x4010] != after_block or m2.mem[0x4020 + slot] != 0:
         fails.append("restore slot %d wrote past the block" % slot)
 
 # 2. clearKArgShadow, every slot
@@ -68,8 +68,8 @@ for slot in range(24):
 # 3. a real switch, task 1 -> task 2, carries kReadString's state
 m = mc.Machine(prg, blank(), sym)
 mc.task_state(m, alive=2)
-task1 = bytes([0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x40, 0x5A, 0x07, 0x4F, 0x03, 0x12, 0x01])
-task2 = bytes([0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0x80, 0x6B, 0x15, 0x4F, 0x09, 0x05, 0x00])
+task1 = bytes([0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x40, 0x5A, 0x07, 0x4F, 0x03, 0x12, 0x01, 0x80])
+task2 = bytes([0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0x80, 0x6B, 0x15, 0x4F, 0x09, 0x05, 0x00, 0x80])
 m.poke(0x4000, *task1)
 m.reu[BASE + 2 * STRIDE: BASE + 2 * STRIDE + LEN] = task2
 m.mpu.sp = 0xFF

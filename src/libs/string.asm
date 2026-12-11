@@ -260,13 +260,21 @@ slibHexChars:
 // ==========================================
 //  kReadString -- the line editor (call 30, string.lib's 8th entry)
 // ==========================================
-//  Input:  kPtr = the caller's buffer (maxLen + 1 bytes), X = maxLen
+//  Input:  kPtr = the caller's buffer (maxLen + 1 bytes), X = maxLen, and
+//          bit 7 of X asks for the LINE-EDITOR KEYS: up-arrow (next), down-arrow
+//          (previous) and the left-arrow key (complete) leave the routine at once
+//          with C=1 and A = 1, 2 or 3 instead of editing, so the caller can walk
+//          its own history or complete the line. The line is KEPT (see below), so
+//          the caller redraws it and calls again with the same buffer.
+//          NOTE: CTRL is not scanned (keyTable gives it $00), so CTRL+letter is
+//          just the letter -- the left-arrow key is the only free one.
 //  Output: Y = length, the buffer null-terminated, kPtr past the terminator.
+//          C=1 with A = the request code = a line-editor key (the mode above).
 //          A task that does not own the keyboard gets Y = 0 at once. A task that
 //          loses it mid-line also gets Y = 0, and the line is KEPT: the next call
 //          with the same buffer resumes it (length, position, start row), so a
 //          caller that yields and retries -- the shell's prompt -- loses nothing.
-//  The state is per task in the kernel's switch block ($4008-$400E, kernel-data.inc),
+//  The state is per task in the kernel's switch block ($4008-$400F, kernel-data.inc),
 //  which the scheduler saves and restores; waiting for a key parks the task
 //  (scanOrYield). The editor drives the kernel's own cursor, blink and char shadow
 //  through the internals kernel-data.inc publishes for it.
@@ -354,12 +362,24 @@ slrEraseStore:
     // cursor key dispatch (codes $82-$87)
     cmp #$82; bne slrNotHome; jmp slrHome   // HOME
 slrNotHome:
-    cmp #$84; beq slrNoop       // v -- no-op
-    cmp #$85; beq slrNoop       // ^ -- no-op
+    cmp #$84; bne slrNotUp
+    ldx readStrMode
+    bne slrReqNext              // v in the mode: the caller's next line
+    jmp slrNoop                 // v -- no-op
+slrNotUp:
+    cmp #$85; bne slrNotDown
+    ldx readStrMode
+    bne slrReqPrev              // ^ in the mode: the caller's previous line
+    jmp slrNoop                 // ^ -- no-op
+slrNotDown:
     cmp #$86; bne slrNotRight; jmp slrRight // ->
 slrNotRight:
     cmp #$87; bne slrNotLeft; jmp slrLeft   // <-
 slrNotLeft:
+    cmp #$1f; bne slrNotComp    // <- (the left-arrow key): complete
+    ldx readStrMode
+    bne slrReqComp
+slrNotComp:
     // existing dispatch
     cmp #$81; bne slrNotRet; jmp slrReturn  // RETURN
 slrNotRet:
@@ -387,6 +407,36 @@ slrCharDone:
 slrNoop:
     jsr slrBlinkReset
     jmp slrLoop
+
+// --- the mode's request keys: leave the line open for the caller (C=1) ---
+//  A = 1 (up-arrow), 2 (down-arrow) or 3 (the left-arrow key). The line stays as
+//  it is -- readStrLen and readStrPos are kept and readStrLost marks it -- so the
+//  caller redraws what it wants and calls again with the same buffer, which
+//  resumes it.
+slrReqNext:
+    lda #1
+    bne slrRequest              // always
+slrReqPrev:
+    lda #2
+    bne slrRequest              // always
+slrReqComp:
+    lda #3
+slrRequest:
+    sta slrChar                 // the code, held across the blink reset
+    jsr slrBlinkReset
+    lda readStrBuf; sta kPtr
+    lda readStrBuf+1; sta kPtr+1
+    ldy readStrLen
+    lda #0
+    sta (kPtr),y                // terminate the line where it stands
+    tya; clc; adc kPtr; sta kPtr
+    bcc slrReqTail
+    inc kPtr+1
+slrReqTail:
+    lda #1; sta readStrLost     // the next call with this buffer resumes the line
+    lda slrChar
+    sec                         // C=1 -> A is a request code, not a length
+    rts
 
 // --- slrHome -- move cursor to start of input ---
 slrHome:
@@ -543,9 +593,12 @@ slrRts:
     rts
 
 // --- slrEnter -- the line's start: a fresh line, or the one left unfinished ---
-//  In:  X = maxLen, kPtr = the caller's buffer (kReadString's contract)
-//  Out: fresh line -> readStrMax = X, readStrLost = 0, returns into slrGo
+//  In:  X = maxLen (bit 7 = the line-editor keys are wanted), kPtr = the caller's
+//       buffer (kReadString's contract)
+//  Out: fresh line -> readStrMax = X without bit 7, readStrMode = bit 7, readStrLost
+//       = 0, returns into slrGo
 //       resumed    -> readStrLost = 0, continues at slrLoop with the line as it was
+//       (the mode is the one the fresh call stored: same caller, same buffer)
 //  Clobbers A
 slrEnter:
     lda readStrLost
@@ -564,7 +617,12 @@ slrEnter:
 slreFresh:
     lda #0
     sta readStrLost
-    stx readStrMax
+    txa
+    and #$80
+    sta readStrMode             // the caller wants the line-editor keys
+    txa
+    and #$7f
+    sta readStrMax              // ... and that is not part of the length
     rts
 
 // --- slrLostKeep -- slrLoop's exit when the task loses focus mid-line ---

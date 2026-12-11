@@ -533,6 +533,9 @@ readStrStartRow:
 readStrLost:
     .byte 0                     // 1 = the line was left unfinished on losing focus
                                 //   (readstr-resume.inc resumes it)
+readStrMode:
+    .byte 0                     // bit 7 of the max length: the caller wants the
+                                //   line-editor keys (see string.asm)
 .label kArgBlockEnd = *
 .assert "the switch block starts at kArg ($4000)", kArg, $4000
 .assert "kReadString's state follows kResult", readStrBuf, $4008
@@ -546,9 +549,10 @@ crashPcLo:
     .byte 0                     // the address of its BRK
 crashPcHi:
     .byte 0
-.assert "kernel-data.inc alias: crashSlot moved", crashSlot, $400F
-.assert "kernel-data.inc alias: crashPcLo moved", crashPcLo, $4010
-.assert "kernel-data.inc alias: crashPcHi moved", crashPcHi, $4011
+.assert "kernel-data.inc alias: readStrMode moved", readStrMode, $400F
+.assert "kernel-data.inc alias: crashSlot moved", crashSlot, $4010
+.assert "kernel-data.inc alias: crashPcLo moved", crashPcLo, $4011
+.assert "kernel-data.inc alias: crashPcHi moved", crashPcHi, $4012
 
 // --- RUN/STOP+RESTORE: the task to break ($FF = none). nmiHandler writes it, the
 //     timer tick (irqSleepDone) kills that task on its next turn and clears it. ---
@@ -559,7 +563,7 @@ breakReq:
 fnaWaiter:
     .byte $ff
 
-// --- $4014-$401C: the SID player's published block and the tick counter ---
+// --- $4015-$401D: the SID player's published block and the tick counter ---
 //  SID_POS_BLOCK (kernel-shared.inc): each voice's next-command offset at +0..+5 and
 //  the song jiffies at +6..+7, one contiguous block sid.lib writes and a reader
 //  (musedit) may trust. tickCount follows: incremented once per CIA Timer A interrupt
@@ -572,7 +576,7 @@ tickCountByte:
     .byte 0
 .assert "SID_POS_BLOCK is the reserved block", sidPosBlock, SID_POS_BLOCK
 .assert "tickCount is the byte after the SID block", tickCountByte, tickCount
-// --- $401D-$401F: FREE (3B) ---
+// --- $401E-$401F: FREE (2B) ---
 .pc = $4020 "savedSP"
 
 // --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---

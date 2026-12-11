@@ -7436,7 +7436,7 @@ muWsInit:
     asl
     asl                         // slot x 16 IS the hi byte of slot x REU_WS_SIZE
     sta muUndoHi
-    lda #>REU_WS_BASE
+    lda #REU_WS_BANK
     adc #0                      // the shift's carry: slots past 15 are in the next bank
     sta muUndoBank
     rts

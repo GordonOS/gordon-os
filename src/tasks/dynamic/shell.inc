@@ -34,11 +34,22 @@
 .const MSGREC   = 124    // 5 bytes: kReuOpen's record for `shell.msg` (shellMsgOpen)
 .const MSGBUF   = 129    // 32 bytes: one message slot, read out of the file and
                          //   printed before the next one is read (printMsg)
+//  The prompt line's history and completion (shWsInit &c. at the end of this file).
+.const HISTSCAN = 161    // 1 byte:  which older line the prompt shows (0 = none)
+.const HISTNEXT = 162    // 1 byte:  the ring's next entry to write (0-15)
+.const HISTCNT  = 163    // 1 byte:  entries the ring holds (0-16)
+.const HWSLOT   = 164    // 1 byte:  slot x 16 -- this slot's workspace mid byte
+.const HWSBANK  = 165    // 1 byte:  ...and its bank
+.const HSTART   = 166    // 1 byte:  the completed word's offset in LINEBUF
+.const HTMPV    = 167    // 1 byte:  a count being worked off (cells left to blank)
+.const HMATCHC  = 168    // 1 byte:  directory entries matching the word
+.const HMATCHL  = 169    // 2 bytes: the one matching entry (lo, hi)
+.const HDIRI    = 171    // 2 bytes: the directory entry being read (lo, hi)
 
 //  The instance buffer must cover the whole offset block above. This is the
 //  check that keeps SHELL_DATA_SIZE (shell.asm, emitted in the header) honest:
 //  add an offset without enlarging the buffer and the build stops here.
-.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, MSGBUF + S_MSG_SLOT
+.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, HDIRI + 2
 
 //  pcPool's shared-record dedup packs one bit per residency record into the
 //  single-byte POOLRS bitmask (pcPoolDynBit) -- MAX_RESIDENTS must stay <= 8
@@ -141,17 +152,34 @@ shellKeepScreen:
     jsr kNewline
     jsr kEnableCursor
 shellMain:
+    jsr shWsInit                // this slot's REU workspace, for the history ring
+    ldy #HISTSCAN
+    lda #0
+    sta (dataPtr),y             // no remembered line
+shRead:
     // kPtr = dataPtr + LINEBUF (pointer to line buffer)
     lda dataPtr; clc; adc #LINEBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
-    ldx #79                     // 80-char buffer (2 screen lines)
-    jsr kReadString             // Y = length, buffer null-terminated
+    ldx #$80 + 79               // 80-char buffer, bit 7: the line-editor keys
+    jsr kReadString             // Y = length, or C=1 and A = a request code
+    bcs shRequest
     cpy #0
     bne shellHasInput
     lda #SYS_YIELD
     jsr syscall                 // yield if not focused / empty
-    jmp shellMain
+    jmp shRead
+shRequest:
+    cmp #1
+    bne shReqNot1
+    jmp shPrev
+shReqNot1:
+    cmp #2
+    bne shReqComp
+    jmp shNext
+shReqComp:
+    jmp shCompl                 // 3: the left-arrow key
 shellHasInput:
+    jsr shHistPush              // keep it: up-arrow brings it back
     jsr kNewline
     jsr kNewline                // blank line before command output
     jsr processCommand
@@ -1770,6 +1798,446 @@ dyHex:
     jsr kByteToHex
     lda #0; ldy #2; sta (kPtr),y
     jsr kPrintString
+    rts
+
+// ==========================================
+//  The prompt line: history and completion
+// ==========================================
+//  Up-arrow and down-arrow walk the last 16 lines entered, held in this slot's REU
+//  WORKSPACE (REU_WS_BASE + slot x 4 KB), one line per 256-byte page; the
+//  left-arrow key completes the line's last word from the REU directory, because
+//  CTRL is not scanned (keyTable gives it $00: CTRL+R arrives as the letter r).
+//  kReadString returns the three keys as requests (C=1) and keeps the line, so a
+//  step is: rebuild the line here, draw it, and call kReadString again, which
+//  resumes it in place.
+
+// --- shWsInit -- this slot's workspace base, for the ring's addresses ---
+//  REU_WS_BASE + slot x REU_WS_SIZE. The base is page-aligned, so its low byte is
+//  0, the shifted slot is the mid byte and the shift's carry moves the bank. A
+//  task's slot cannot change while it runs, so the two bytes are kept.
+//  Clobbers A, X, Y.
+shWsInit:
+    lda #SYS_GETTID
+    jsr syscall                 // A = this task's slot
+    asl
+    asl
+    asl
+    asl                         // slot x 16 IS the mid byte of slot x REU_WS_SIZE
+    ldy #HWSLOT
+    sta (dataPtr),y
+    lda #REU_WS_BANK
+    adc #0                      // the shift's carry: slots past 15 are in the next bank
+    ldy #HWSBANK
+    sta (dataPtr),y
+    rts
+
+// --- shHistAddr -- A = a ring entry (0-15) -> kArg..kArg+2 = its REU address ---
+//  An entry is one 256-byte page, so the entry number IS the address's low byte.
+//  Clobbers A, Y. X preserved.
+shHistAddr:
+    sta kArg
+    ldy #HWSLOT
+    lda (dataPtr),y
+    clc
+    adc kArg
+    sta kArg+1
+    ldy #HWSBANK
+    lda (dataPtr),y
+    adc #0
+    sta kArg+2
+    rts
+
+// --- shHistPush -- keep the line just entered as the newest entry ---
+//  kReadString terminated the buffer at its length, so the copy ends there; the
+//  bytes behind it are stale and every reader stops at the null.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+4.
+shHistPush:
+    ldy #HISTNEXT
+    lda (dataPtr),y
+    jsr shHistAddr              // kArg = that entry
+    lda dataPtr
+    clc
+    adc #LINEBUF
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    lda #80
+    sta kArg+3                  // the length: one line buffer
+    lda #0
+    sta kArg+4
+    jsr kReuFromC64
+    lda kArg                    // the entry shHistAddr was given
+    clc
+    adc #1
+    and #15
+    ldy #HISTNEXT
+    sta (dataPtr),y             // the ring's next entry
+    ldy #HISTCNT
+    lda (dataPtr),y
+    cmp #16
+    bcs shHpDone                // full: it holds 16
+    clc
+    adc #1
+    sta (dataPtr),y
+shHpDone:
+    rts
+
+// --- shHistShow -- put entry A ($FF: an empty line) on the prompt line ---
+//  The line stays unfinished in kReadString's state, so the caller's next call
+//  resumes it: what changes here is the buffer, readStrLen and readStrPos.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+4.
+shHistShow:
+    cmp #$ff
+    beq shHsEmpty
+    jsr shHistAddr
+    lda dataPtr
+    clc
+    adc #LINEBUF
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    lda #80
+    sta kArg+3
+    lda #0
+    sta kArg+4
+    jsr kReuToC64
+    jmp shLineOut
+shHsEmpty:
+    ldy #LINEBUF
+    lda #0
+    sta (dataPtr),y             // the prompt with nothing on it
+    jmp shLineOut
+
+// --- shLineOut -- draw LINEBUF on the prompt line, then resume the prompt ---
+//  Wipes the cells the line occupies now (readStrLen: the editor keeps it equal
+//  to what is on screen), so recalling a shorter line does not leave a tail.
+//  readStrLen and readStrPos then become the new line's length.
+//  Entered by jmp and leaves through shRead, never an rts: the prompt's own frame
+//  was popped when kReadString returned.
+//  Clobbers A, X, Y, kPtr, kArg.
+shLineOut:
+    ldy #HTMPV
+    lda readStrLen              // the cells the line on screen took
+    sta (dataPtr),y
+    ldx #0
+    ldy readStrStartRow
+    jsr kSetCursor              // the line's first cell
+shLoWipe:
+    ldy #HTMPV
+    lda (dataPtr),y
+    beq shLoDraw
+    sec
+    sbc #1
+    sta (dataPtr),y             // one cell left to blank
+    lda #$20
+    jsr kPrintChar              // blank one cell of the old line
+    jmp shLoWipe
+shLoDraw:
+    ldx #0
+    ldy readStrStartRow
+    jsr kSetCursor              // back to the first cell
+    lda dataPtr
+    clc
+    adc #LINEBUF
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    jsr kStrlen                 // A = the new line's length
+    sta readStrLen
+    sta readStrPos
+    jsr kPrintString            // the line, the cursor left after it
+    jmp shRead                  // on screen: resume the prompt
+
+// --- shPrev -- up-arrow: the next older line ---
+shPrev:
+    ldy #HISTSCAN
+    lda (dataPtr),y
+    ldy #HISTCNT
+    cmp (dataPtr),y             // shown vs stored
+    bcs shNoChange              // the oldest is already showing
+    ldy #HISTSCAN
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y             // one line further back
+    ldy #HISTNEXT
+    lda (dataPtr),y
+    ldy #HISTSCAN
+    sec
+    sbc (dataPtr),y             // next - shown = the entry to show
+    and #15
+    jsr shHistShow
+    jmp shRead
+// --- shNext -- down-arrow: the next newer line, then the empty line again ---
+shNext:
+    ldy #HISTSCAN
+    lda (dataPtr),y
+    beq shNoChange              // a fresh line is already showing
+    sec
+    sbc #1
+    sta (dataPtr),y
+    beq shHsEmptyLine
+    ldy #HISTNEXT
+    lda (dataPtr),y
+    ldy #HISTSCAN
+    sec
+    sbc (dataPtr),y
+    and #15
+    jsr shHistShow
+    jmp shRead
+shHsEmptyLine:
+    lda #$ff
+    jsr shHistShow
+    jmp shRead
+shNoChange:
+    jmp shRead                  // the line stays exactly as it is
+
+// --- shCompl -- the left-arrow key: complete the line's last word ---
+//  A word completes only when exactly one entry starts with it, and the extension
+//  the shell itself supplies (`.tsk` for `run`, `.bat` for `runbatch`, `.com` for
+//  anything else) is dropped, so completing `run gor` leaves `run gortris` rather
+//  than the doubled `gortris.tsk.tsk`.
+//  Clobbers A, X, Y, kPtr, srcPtr, kArg..kArg+7 (kReuDirEntry, kStrcmp).
+shCompl:
+    lda readStrLen
+    bne shComplGo
+    jmp shComBail               // nothing typed
+shComplGo:
+    lda dataPtr
+    clc
+    adc #LINEBUF
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    ldy readStrLen
+shComWord:
+    dey
+    beq shComStart              // the line's first cell
+    lda (kPtr),y
+    cmp #$20                    // space: the word starts after it
+    bne shComWord
+    iny
+    jmp shComHaveWord
+shComStart:
+    ldy #0
+shComHaveWord:
+    tya
+    ldy #HSTART
+    sta (dataPtr),y             // where the word starts, for the splice
+    clc
+    adc kPtr
+    sta kPtr
+    lda kPtr+1
+    adc #0
+    sta kPtr+1                  // kPtr = the word
+    lda dataPtr
+    clc
+    adc #MSGBUF
+    sta srcPtr
+    lda dataPtr+1
+    adc #0
+    sta srcPtr+1
+    ldy #0
+shComPat:
+    lda (kPtr),y
+    sta (srcPtr),y              // the prefix, into the pattern buffer
+    beq shComStar
+    iny
+    cpy #14                     // no file name is longer: stop before the
+    bcc shComPat                //   pattern buffer reaches the name buffer
+    jmp shComBail
+shComStar:
+    lda #'*'
+    sta (srcPtr),y              // "word*": any run after the prefix
+    iny
+    lda #0
+    sta (srcPtr),y
+    lda #0
+    ldy #HMATCHC
+    sta (dataPtr),y             // matches so far
+    ldy #HDIRI+1
+    sta (dataPtr),y             // index hi
+    lda #1
+    ldy #HDIRI
+    sta (dataPtr),y             // index lo -- entry 0 is the allocator's
+shComScan:
+    lda dataPtr
+    clc
+    adc #MSGBUF+16
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1                  // the name buffer
+    ldy #HDIRI+1
+    lda (dataPtr),y
+    tax                         // X = index hi
+    ldy #HDIRI
+    lda (dataPtr),y             // A = index lo
+    jsr kReuDirEntry            // C=1: past the end, or an empty slot
+    bcs shComNext
+    lda #1
+    sta kArg                    // wildcard compare
+    lda dataPtr
+    clc
+    adc #MSGBUF
+    sta srcPtr
+    lda dataPtr+1
+    adc #0
+    sta srcPtr+1
+    jsr kStrcmp                 // Z=1: the name matches
+    bne shComNext
+    ldy #HMATCHC
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    cmp #2
+    bne shComOne                // still the only match
+    jmp shComBail
+shComOne:
+    // remember it: the count stays 1, so the entry is the answer
+    ldy #HDIRI
+    lda (dataPtr),y
+    ldy #HMATCHL
+    sta (dataPtr),y
+    ldy #HDIRI+1
+    lda (dataPtr),y
+    ldy #HMATCHL+1
+    sta (dataPtr),y
+shComNext:
+    ldy #HDIRI
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    bcc shComScan
+    ldy #HDIRI+1
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    cmp #2
+    beq shComFound              // the whole directory has been read
+    jmp shComScan
+shComFound:
+    ldy #HMATCHC
+    lda (dataPtr),y
+    cmp #1
+    bne shComBail              // none, or several: the line stays as it is
+    // the one match is the entry HMATCHL holds: read its name and splice it in
+    lda dataPtr
+    clc
+    adc #MSGBUF+16
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    ldy #HMATCHL+1
+    lda (dataPtr),y
+    tax
+    ldy #HMATCHL
+    lda (dataPtr),y
+    jsr kReuDirEntry
+    bcs shComBail              // cannot happen: it was just read
+    lda dataPtr
+    clc
+    adc #MSGBUF+16
+    sta srcPtr
+    lda dataPtr+1
+    adc #0
+    sta srcPtr+1
+    ldy #0
+shComLen:
+    lda (srcPtr),y
+    beq shComStrip
+    iny
+    bne shComLen
+shComStrip:
+    jsr shExtStrip              // Y = the length without .tsk / .com / .bat
+    ldy #HSTART
+    lda (dataPtr),y
+    clc
+    adc dataPtr
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1                  // kPtr = where the word starts
+    ldy #0
+shComSplice:
+    lda (srcPtr),y
+    sta (kPtr),y
+    beq shComDraw
+    iny
+    bne shComSplice
+shComDraw:
+    jmp shLineOut               // drawn, and readStrLen/Pos follow it
+shComBail:
+    jmp shRead                  // the line stays exactly as it is
+
+// --- shExtStrip -- drop the extension the shell would add itself ---
+//  In: srcPtr = a file name, Y = its length. Out: Y = the length without a
+//  `.tsk`, `.com` or `.bat` tail (the name is cut there, null terminated).
+//  Clobbers A, Y.
+shExtStrip:
+    cpy #5
+    bcc shExtOut                // too short to carry one
+    tya
+    sec
+    sbc #4
+    tay                         // Y = the dot before the extension
+    lda (srcPtr),y
+    cmp #'.'
+    bne shExtOut
+    iny                         // Y = the extension's first char
+    lda (srcPtr),y
+    cmp #'t'
+    beq shExtTsk
+    cmp #'c'
+    beq shExtCom
+    cmp #'b'
+    beq shExtBat
+shExtOut:
+    rts
+shExtTsk:
+    iny
+    lda (srcPtr),y
+    cmp #'s'
+    bne shExtOut
+    iny
+    lda (srcPtr),y
+    cmp #'k'
+    bne shExtOut
+    jmp shExtCut
+shExtCom:
+    iny
+    lda (srcPtr),y
+    cmp #'o'
+    bne shExtOut
+    iny
+    lda (srcPtr),y
+    cmp #'m'
+    bne shExtOut
+    jmp shExtCut
+shExtBat:
+    iny
+    lda (srcPtr),y
+    cmp #'a'
+    bne shExtOut
+    iny
+    lda (srcPtr),y
+    cmp #'t'
+    bne shExtOut
+shExtCut:
+    tya
+    sec
+    sbc #3                      // the dot's offset: the name's new length
+    tay
+    lda #0
+    sta (srcPtr),y
     rts
 
 // --- waitRelease -- spin until key up ---

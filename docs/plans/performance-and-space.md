@@ -3084,6 +3084,44 @@ room.
 **Done when** up/down recall the last commands across `run`s and completion fills a unique
 file name.
 
+**Implemented.** Three pieces.
+
+1. **`kReadString` has the opt-in mode**: bit 7 of the max length in X. With it set,
+   up-arrow (`$84`), down-arrow (`$85`) and the left-arrow key (`$1F`) return at once with
+   `C=1` and A = 1 (next older line), 2 (next newer) or 3 (complete). The line is **kept**
+   — length, cursor position and buffer intact, terminated at its length — so the caller
+   rewrites the buffer, redraws the row and calls again with the same buffer, which resumes
+   the line through the editor's existing unfinished-line path. The mode is one byte,
+   `readStrMode` (`$400F`), which grew the switch block (`KARG_BLOCK_LEN`) from 15 to 16
+   — so `kArgDma` saves it per task with the rest of the line state — and moved the crash
+   record, `breakReq`, `fnaWaiter`, `SID_POS_BLOCK` and `tickCount` one byte up
+   (`$4010`/`$4013`/`$4014`/`$4015-$401C`/`$401D`); the free run there went from 3 B to 2 B.
+   Callers that do not set bit 7 are unchanged (`format` relies on up/down being no-ops).
+2. **The shell's ring**: 16 lines of 80 bytes, one per 256-byte page of the slot's own
+   **REU workspace** (`REU_WS_BASE + slot × 4 KB`), so it costs the task no pool page, no
+   file and no allocation; the workspace is zeroed at spawn. Up/down copy an entry into
+   `LINEBUF`, wipe the cells the previous line occupied and print the new one; down past
+   the newest gives the empty line again.
+3. **Completion**: the left arrow completes the line's **last word** from the REU directory,
+   and only when exactly one entry starts with it (a wildcard `word*` compare through
+   `kStrcmp`). The extension the shell itself supplies is dropped — `.tsk`, `.com`, `.bat` —
+   so completing `run gort` leaves `run gortris`, not `gortris.tsk.tsk`.
+
+⚠️ **CTRL cannot be the key**, contrary to the sketch above: `keyTable` gives the CTRL and
+C= matrix positions `$00` (`src/kernel/keyboard.inc`), so the scan never reports CTRL — CTRL+R
+arrives as the plain screen code for `r`, and an early build swallowed every `r`. The
+left-arrow key is the one position the editor does not otherwise use. Making CTRL work would
+mean scanning it as a level and composing it with the letter, which changes what every
+other reader sees.
+
+The shell's code went 14 → 17 pages (24 pages live, margin 89) and its instance buffer
+161 → 173 bytes. The two `>REU_WS_BASE` sites that had always addressed **bank 0** were
+fixed in the same pass (`>` selects bits 8-15, which are 0 for `$F80000`); the workspace
+bank now comes from a named `REU_WS_BANK`. Verified by
+[tests/vice/shell-history.py](../../tests/vice/shell-history.py) — nine checks on the
+framebuffer, from a boot: the two recalled lines, the oldest/newest bounds and both
+completion outcomes.
+
 ### F2. Persistence and clock on the Ultimate
 
 - [ ] Implemented and tested.

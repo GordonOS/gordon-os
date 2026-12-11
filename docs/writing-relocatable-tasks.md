@@ -1246,7 +1246,7 @@ for free).
     asl
     asl                         // slot x 16 IS the high byte of slot x $1000
     sta kArg+1
-    lda #>REU_WS_BASE
+    lda #REU_WS_BANK
     adc #0                      // the shift's carry: slots 16-23 are in bank 249
     sta kArg+2
 ```
@@ -1254,8 +1254,14 @@ for free).
 `kArg..kArg+2` is then a ready 24-bit REU address for `kReuToC64` /
 `kReuFromC64` — set `kArg+3/+4` to the length and `kPtr` to the C64 end. The
 `adc #0` is not decoration: with 24 slots × 4KB the region is 96KB, so slots
-16-23 genuinely cross into the next bank, and an `lda #>REU_WS_BASE` without it
-would point them 64KB low.
+16-23 genuinely cross into the next bank, and dropping it would point them 64KB
+low.
+
+> ⚠️ **Take the bank from `REU_WS_BANK`, never from `#>REU_WS_BASE`.** KickAssembler's
+> `>` takes bits 8-15 of the value, so for `$F80000` it yields `$00`, and a task that
+> wrote that into `kArg+2` addressed **bank 0** — 4KB into the REU's low memory, over the
+> FS allocator's neighbourhood — instead of bank 248. `kernel-shared.inc` names the bank
+> byte for exactly this reason.
 
 **The workspace is zeroed when your task is spawned**, by `clearSlotWorkspace`
 in the kernel's spawn path. That costs 4KB of DMA fill (about 4 ms) per spawn, so
@@ -1292,7 +1298,7 @@ gpWsBase:
     asl
     asl                         // slot x 16 IS the hi byte of slot x $1000
     sta kArg+1
-    lda #>REU_WS_BASE
+    lda #REU_WS_BANK
     adc #0                      // the shift's carry: slots past 15 are in bank 249
     sta kArg+2
     rts

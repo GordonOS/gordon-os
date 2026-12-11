@@ -138,12 +138,12 @@
 //  Only the DISPLAY OWNER's state is live in kernel RAM (sprite.inc); every
 //  other task's waits here, so the eight slots are shared by number only.
 .const REU_SPR_BASE     = $C400  // per-task sprite shadow + sheet records
-//  Per-task save area for the SWITCH BLOCK ($4000-$400E: kArg/kResult, then
+//  Per-task save area for the SWITCH BLOCK ($4000-$400F: kArg/kResult, then
 //  kReadString's state), 24 x 16B. The address is `base + task x 16`: four shifts
 //  give the low byte, and the carry out of the fourth is the high byte's increment
 //  (task < 32, asserted). WARNING: KEEP IT PAGE-ALIGNED -- that is what lets the
 //  shifted value BE the low byte with no add (kArgDma, clearKArgShadow).
-.const KARG_BLOCK_LEN   = 15     // bytes in the switch block ($4000-$400E)
+.const KARG_BLOCK_LEN   = 16     // bytes in the switch block ($4000-$400F)
 .const KARG_STRIDE      = 16     // bytes per task in the REU save area
 .const REU_KARG_BASE    = $9700  // 384B: $9700-$987F, inside the free $97C0-$9FFF run
 .const REU_ZP_BASE       = $8000  // per-task ZP shadow in REU ($8000 + task x 240)

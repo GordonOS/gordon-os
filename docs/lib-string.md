@@ -139,9 +139,15 @@ buffer (`maxLen + 1` bytes), X = max length → Y = length, the buffer null-term
 A task without the keyboard gets Y = 0 at once; a task that loses it mid-line gets Y = 0
 and the next call **with the same buffer** resumes the line.
 
+With **bit 7 of X** set, up-arrow, down-arrow and the left-arrow key leave the routine at
+once with `C=1` and A = 1/2/3 — next line, previous line, complete — and the line is kept,
+so the caller redraws the row and calls again to resume it. That is how the shell's history
+and completion work. CTRL is not a candidate: the keyboard scan reports neither CTRL nor
+C= (`keyTable` gives both `$00`), so CTRL+R arrives as the letter `r`.
+
 It moved here from the resident kernel, where it was 640 B (plus 46 B of resume helpers).
 What stayed resident is what the scheduler and other paths need: the per-task state in the
-switch block (`$4008-$400E`), `scanOrYield` (key waits park the task), and
+switch block (`$4008-$400F`), `scanOrYield` (key waits park the task), and
 `zeroSwitchShadow` (a new task's state starts clean). The editor drives the kernel's own
 cursor, blink and char shadow, through internals `src/tasks/kernel-data.inc` publishes for
 it (`blitChar`, `pcShadowChar`, `scanOrYield`, the cursor bytes, `taskTextColor`, the matrix

@@ -427,12 +427,12 @@ Block until a key is pressed. While no key is waiting the task is **parked**: it
 > entry stays at `$E060`; the first call loads `string.lib`. Its per-task state stays in
 > the kernel's switch block, and waiting for a key parks the task (`scanOrYield`).
 
-Read a line of keyboard input into a caller-provided buffer. Characters are echoed to the screen as they are typed. Supports **cursor keys** (← → HOME for navigation, mid-line editing), **backspace** (DEL key, including mid-line delete with redraw), and a **blinking white reverse-video cursor**. Once the buffer reaches max length, further characters are silently ignored — the routine continues waiting for RETURN. The buffer is always null-terminated.
+Read a line of keyboard input into a caller-provided buffer. Characters are echoed to the screen as they are typed. Supports **cursor keys** (← → HOME for navigation, mid-line editing), **backspace** (DEL key, including mid-line delete with redraw), and a **blinking white reverse-video cursor**. Once the buffer reaches max length, further characters are silently ignored — the routine continues waiting for RETURN. The buffer is always null-terminated. With bit 7 of X set, up-arrow, down-arrow and the left-arrow key return at once with `C=1` and a request code instead (see below).
 
 | | |
 |---|---|
-| **Input** | `kPtr` = buffer address, X = max length (1–255) |
-| **Output** | Y = actual length (0 to maxLen), buffer null-terminated |
+| **Input** | `kPtr` = buffer address, X = max length (1–127) plus bit 7 of X for the line-editor keys |
+| **Output** | Y = actual length (0 to maxLen), buffer null-terminated. **C=1 instead: A = a request code** (see below), the line kept for the next call |
 | **Clobbers** | A, X, Y |
 | **Modifies** | `kPtr` (advanced past terminator), `kArg` (clobbered by internal `kPrintChar`) |
 | **Declare** | `LIB_STRING` |
@@ -448,7 +448,23 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
     ; kPtr points past the terminator
 ```
 
-> **Note:** The caller must provide a buffer with at least `maxLen + 1` bytes (for the null terminator). The routine blocks the caller until RETURN is pressed, **except** when the task does not own the keyboard: it then returns at once with Y = 0. If the task loses focus mid-line it also returns Y = 0, and the line is kept: the next call **with the same buffer** resumes it where it was (length, cursor position and start row), so a caller that yields and retries — as the shell's prompt loop does — loses nothing when the user switches screens. Any call with a different buffer starts a fresh line. The state is per task (the switch block at `$4008-$400E`).
+> **Note:** The caller must provide a buffer with at least `maxLen + 1` bytes (for the null terminator). The routine blocks the caller until RETURN is pressed, **except** when the task does not own the keyboard: it then returns at once with Y = 0. If the task loses focus mid-line it also returns Y = 0, and the line is kept: the next call **with the same buffer** resumes it where it was (length, cursor position and start row), so a caller that yields and retries — as the shell's prompt loop does — loses nothing when the user switches screens. Any call with a different buffer starts a fresh line. The state is per task (the switch block at `$4008-$400F`).
+
+#### The line-editor keys (bit 7 of X)
+
+With bit 7 of X set, three keys do not edit the line but **return at once** with `C=1` and A as a request code, so the caller can walk its own history or complete the line:
+
+| A | Key | Meaning |
+|---|---|---|
+| 1 | up-arrow (`$84`) | the caller's next older line |
+| 2 | down-arrow (`$85`) | the caller's next newer line |
+| 3 | left-arrow (`$1F`) | complete the line's last word |
+
+The line is **kept** — `readStrLen` and `readStrPos` are untouched and the buffer is terminated at its length — so the caller rewrites the buffer, redraws the row, and calls again with the same buffer, which resumes the line. `maxLen` is the low seven bits of X.
+
+⚠️ **CTRL cannot be the completion key: the keyboard scan does not report it at all.** `keyTable` gives the CTRL and C= positions `$00` (`src/kernel/keyboard.inc`), so CTRL+R arrives as the plain screen code for `r`. The left-arrow key is the one position the editor does not otherwise use.
+
+A caller that does not set bit 7 is unaffected: up and down remain no-ops there (`format` relies on that).
 
 > **Keyboard focus:** This routine only reads input when the calling task owns keyboard focus (i.e., the user is viewing its screen via F-keys or `kSwitchView`). If the caller does not own focus, `kReadString` returns immediately with `Y = 0` and an empty buffer. Callers that loop on `kReadString` should handle this gracefully.
 

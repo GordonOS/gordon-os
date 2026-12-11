@@ -29,9 +29,9 @@
 
 //  Per-instance buffer size. The header emits it, so it has to be known here --
 //  before shell.inc's offset block is read. This is the ONE place the value is
-//  written: shell.inc asserts it against its highest offset (MSGBUF + S_MSG_SLOT),
+//  written: shell.inc asserts it against its highest offset (HDIRI + 2),
 //  so adding an offset without enlarging the buffer fails the build.
-.const SHELL_DATA_SIZE = 161
+.const SHELL_DATA_SIZE = 173
 // Pool geometry (POOL_*) comes from src/kernel/pool.inc, imported by
 // tools/assemble-tasks.asm before this file -- do not redefine here.
 

@@ -62,9 +62,9 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full.
-- 39 of them have at least one call site in the current source tree; 10 have
+- 40 of them have at least one call site in the current source tree; 9 have
   none.
-- **280 total call sites** found across `src/`.
+- **284 total call sites** found across `src/`.
 
 ## By library
 
@@ -74,12 +74,12 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 40 |
 | [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 38 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 20 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 22 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 12 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 57 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 64 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 66 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 23 |
 
@@ -405,13 +405,13 @@ rejected.
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
+| [`kStrcmp`](#kstrcmp) | `$E107` | 3 | 3 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
 | [`kReadString`](#kreadstring) | `$E060` | 2 | 2 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
-| [`kStrcmp`](#kstrcmp) | `$E107` | 2 | 2 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
+| [`kStrlen`](#kstrlen) | `$E021` | 1 | 1 | Count the characters in a null-terminated string. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
 | [`kSkipSpaces`](#kskipspaces) | `$E075` | 0 | 0 | Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string). |
 | [`kStrcpy`](#kstrcpy) | `$E024` | 0 | 0 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
-| [`kStrlen`](#kstrlen) | `$E021` | 0 | 0 | Count the characters in a null-terminated string. |
 
 ### kByteToHex
 
@@ -426,6 +426,18 @@ rejected.
 | `src/tasks/cmd/ps.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 
+### kStrcmp
+
+`$E107` — Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call.
+
+**3 calls** across 3 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/del.inc` | 1 |
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+
 ### kReadString
 
 `$E060` — Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it.
@@ -437,16 +449,12 @@ rejected.
 | `src/tasks/cmd/format.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
-### kStrcmp
+### kStrlen
 
-`$E107` — Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call.
+`$E021` — Count the characters in a null-terminated string.
 
-**2 calls** across 2 file(s):
+**1 calls** across 1 file(s):
 
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/del.inc` | 1 |
-| `src/tasks/cmd/dir.inc` | 1 |
 
 ### kHexDigit
 
@@ -472,13 +480,6 @@ No call sites in the current source tree.
 `$E024` — Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator.
 
 No call sites in the current source tree.
-
-### kStrlen
-
-`$E021` — Count the characters in a null-terminated string.
-
-**0 calls** across 0 file(s):
-
 
 ## sid.lib
 
@@ -640,7 +641,7 @@ No call sites in the current source tree.
 |---|---|---:|---:|---|
 | [`kReuReadAt`](#kreureadat) | `$E0FF` | 28 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
 | [`kReuOpen`](#kreuopen) | `$E0FC` | 27 | 9 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
-| [`kReuDirEntry`](#kreudirentry) | `$E081` | 9 | 7 | Read a single REU-FS directory entry by index (0-511) â€” name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+| [`kReuDirEntry`](#kreudirentry) | `$E081` | 11 | 7 | Read a single REU-FS directory entry by index (0-511) â€” name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 
 ### kReuReadAt
 
@@ -683,12 +684,12 @@ No call sites in the current source tree.
 
 `$E081` â€” Read a single REU-FS directory entry by index (0-511) â€” name, size, flags, data offset (slot 0 is the allocator's free-offset).
 
-**9 calls** across 7 file(s):
+**11 calls** across 7 file(s):
 
 | File | Calls |
 |---|---:|
+| `src/tasks/dynamic/shell.inc` | 4 |
 | `src/tasks/cmd/dir.inc` | 2 |
-| `src/tasks/dynamic/shell.inc` | 2 |
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/type.inc` | 1 |

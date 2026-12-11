@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '705',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '704',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
@@ -190,16 +190,16 @@ Check 'reu-fs tail 1775  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 33) ('{0} by
 $hit = @($runs | Where-Object { $_.Range -eq '52DC-52FF' })
 Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 36) ('{0} bytes free after dlProbeFit ($52CD-$52DB), below the pool ($5300)' -f ($hit | ForEach-Object { $_.Size }))
 #  Runs held in place by published addresses. The kernel data area keeps its size up to
-#  taskState at $4050 (published to tasks): the switch block ($4000-$400E), the crash record
-#  ($400F-$4011), breakReq, fnaWaiter, the SID player's block and tickCount ($4014-$401C)
-#  and savedSP ($4020-$4037) leave $401D-$401F and $4038-$404F. $0AAA-$0ACF
+#  taskState at $4050 (published to tasks): the switch block ($4000-$400F), the crash record
+#  ($4010-$4012), breakReq, fnaWaiter, the SID player's block and tickCount ($4015-$401D)
+#  and savedSP ($4020-$4037) leave $401E-$401F and $4038-$404F. $0AAA-$0ACF
 #  is the end of init,
 #  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCC3-$CD0B is the run
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
 #  kernel-data.inc publishes at $CD0C.
-Check 'SID block 4014     :' (Occupied 0x4014 0x401C) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
-$hit = @($runs | Where-Object { $_.Range -eq '401D-401F' })
-Check 'data gap 401D     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes free after tickCount, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
+$hit = @($runs | Where-Object { $_.Range -eq '401E-401F' })
+Check 'data gap 401E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after tickCount, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'taskKeyWait 4038  :' (Occupied 0x4038 0x404F) 'taskKeyWait fills the 24B gap between savedSP and taskState ($4050)'
 $hit = @($runs | Where-Object { $_.Range -eq 'CCC3-CD0B' })
 Check 'boot tail CCC3    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 73) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))

@@ -372,7 +372,7 @@ clearSlotWorkspace:
     asl
     asl                         // slot x 16 IS the hi byte of slot x REU_WS_SIZE
     sta kArg+1
-    lda #>REU_WS_BASE
+    lda #REU_WS_BANK
     adc #0                      // the shift's carry: slots past 15 are in the next bank
     sta kArg+2
     lda #>REU_WS_SIZE
@@ -384,6 +384,10 @@ clearSlotWorkspace:
 
 .assert "REU_WS_SIZE is 4KB, which the slot shift in clearSlotWorkspace assumes",
         (REU_WS_SIZE == $1000) ? 1 : 0, 1
+.assert "REU_WS_BASE has no low-16 offset to lose when its bank is taken",
+        (REU_WS_BASE & $FFFF) == 0 ? 1 : 0, 1
+.assert "REU_WS_BANK is the bank of REU_WS_BASE, not bits 8-15 of it (which are 0)",
+        REU_WS_BANK, $F8
 .assert "the workspace fits the banks the FS gives up for it",
         (MAX_TASKS * REU_WS_SIZE) <= $20000 ? 1 : 0, 1
 .assert "clearSlotWorkspace fits the run before spawnCore",

@@ -12,7 +12,7 @@
 //  next-command offset at +0..+5 and the pass's jiffies at +6..+7. The kernel
 //  reserves the bytes (main.asm, the $4000 data block); sid.lib writes them and
 //  musedit reads them.
-.const SID_POS_BLOCK = $4014
+.const SID_POS_BLOCK = $4015
 //  The scheduler's tick counter (src/kernel/irq.inc increments it once per CIA
 //  Timer A interrupt), the byte after the SID block. Published to tasks at a fixed
 //  address -- see src/tasks/kernel-data.inc, which names the same byte for task builds.
@@ -39,6 +39,9 @@
 //  region costs the kernel no call and no table entry. Four banks come off the
 //  top of the FS data region to pay for it -- see reu-fs.inc's capacity comment.
 .const REU_WS_BASE = $F80000  // bank 248
+.const REU_WS_BANK = REU_WS_BASE >> 16  // its bank byte: '>' selects bits 8-15 (which
+                                //   are 0 here), so a site that seats $DF06 must take
+                                //   the bank from this constant, never from '>' BASE
 .const REU_WS_SIZE = $1000    // 4KB per slot: MAX_TASKS x this = $18000 (banks 248-249)
 
 // --- Block IPC frames ---

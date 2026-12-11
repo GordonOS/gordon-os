@@ -130,13 +130,13 @@ main.asm  .pc=$0801  →  BASIC loader
 | **Screen Buffers** — `$2000-$3FFF` | | | ⚠️ live framebuffer — the DISPLAYED surface's pixels |
 | `$2000-$3FFF` | 8KB | — | Framebuffer: pixels of the focused surface (hires bitmap). Swapped via REU DMA with the surface slot on every view switch. All 28 surfaces live in REU (10 KB slots, banks 1+), never here permanently |
 | **Kernel Data** — `$4000-$5FFF` | | | |
-| `$4000-$400E` | 15B | the switch block | kArg(4) + kResult(4), then `kReadString`'s state (`readStrBuf` 2B, `readStrLen`, `readStrMax`, `readStrPos`, `readStrStartRow`, and `readStrLost`, the line-left-unfinished flag). `kArgDma` moves exactly these 15 bytes to/from the task's REU shadow on every real switch, so line input survives preemption with no copy loop (order and size asserted in `main.asm`, `KARG_BLOCK_LEN`) |
-| `$400F-$4011` | 3B | `crashSlot`/`crashPcLo`/`crashPcHi` | The last task the kernel killed for executing `BRK` and the address of that `BRK` (`irqBrk`, `irq.inc`); `crashSlot` = `$FF` means nothing to report. Published to tasks (`kernel-data.inc`); the shell prints and clears it after each command |
-| `$4012` | 1B | `breakReq` | RUN/STOP+RESTORE's target (`$FF` = none): `nmiHandler` writes the display owner (never a shell), the timer tick (`irqSleepDone`) kills it on its next turn through `sysKill` and clears it; a request whose task has died is dropped |
-| `$4013` | 1B | `fnaWaiter` | `findNextAlive`'s idle fallback: the last key-waiter it skipped (`$FF` = none) |
-| `$4014-$401B` | 8B | `SID_POS_BLOCK` (`kernel-shared.inc`) | The SID player's published block: each voice's next-command offset (`WorkNxtCmdLo[3]` then `WorkNxtCmdHi[3]`, `+0..+5`; a reader's playhead maps `(ptr − 2)` to the sounding event's row) and `SID_POS_TICK` (`+6..+7`), the jiffies played in this pass, 16-bit, cleared by `sidInitSong`. Every voice's counter starts at 1 and the count is incremented before the tick is processed, so a reader's grid row is **(count - 1) divided by its row unit**. Written by `sid.lib`, reserved by the kernel |
-| `$401C` | 1B | `tickCount` | Scheduler-tick counter, incremented by the CIA #1 Timer A handler in `irq.inc` — the same 59.2 Hz (PAL) clock the Sidplayer's jiffy uses. Read by tasks through `kernel-shared.inc`; it follows the player's block so that block stays contiguous |
-| `$401D-$401F` | 3B | | ✓ Free |
+| `$4000-$400F` | 16B | the switch block | kArg(4) + kResult(4), then `kReadString`'s state (`readStrBuf` 2B, `readStrLen`, `readStrMax`, `readStrPos`, `readStrStartRow`, `readStrLost` -- the line-left-unfinished flag -- and `readStrMode`, whose bit 7 is the line-editor keys). `kArgDma` moves exactly these 16 bytes to/from the task's REU shadow on every real switch, so line input survives preemption with no copy loop (order and size asserted in `main.asm`, `KARG_BLOCK_LEN`) |
+| `$4010-$4012` | 3B | `crashSlot`/`crashPcLo`/`crashPcHi` | The last task the kernel killed for executing `BRK` and the address of that `BRK` (`irqBrk`, `irq.inc`); `crashSlot` = `$FF` means nothing to report. Published to tasks (`kernel-data.inc`); the shell prints and clears it after each command |
+| `$4013` | 1B | `breakReq` | RUN/STOP+RESTORE's target (`$FF` = none): `nmiHandler` writes the display owner (never a shell), the timer tick (`irqSleepDone`) kills it on its next turn through `sysKill` and clears it; a request whose task has died is dropped |
+| `$4014` | 1B | `fnaWaiter` | `findNextAlive`'s idle fallback: the last key-waiter it skipped (`$FF` = none) |
+| `$4015-$401C` | 8B | `SID_POS_BLOCK` (`kernel-shared.inc`) | The SID player's published block: each voice's next-command offset (`WorkNxtCmdLo[3]` then `WorkNxtCmdHi[3]`, `+0..+5`; a reader's playhead maps `(ptr − 2)` to the sounding event's row) and `SID_POS_TICK` (`+6..+7`), the jiffies played in this pass, 16-bit, cleared by `sidInitSong`. Every voice's counter starts at 1 and the count is incremented before the tick is processed, so a reader's grid row is **(count - 1) divided by its row unit**. Written by `sid.lib`, reserved by the kernel |
+| `$401D` | 1B | `tickCount` | Scheduler-tick counter, incremented by the CIA #1 Timer A handler in `irq.inc` — the same 59.2 Hz (PAL) clock the Sidplayer's jiffy uses. Read by tasks through `kernel-shared.inc`; it follows the player's block so that block stays contiguous |
+| `$401E-$401F` | 2B | | ✓ Free |
 | `$4020-$4037` | 24B | `savedSP` | Per-task saved stack pointer (only TCB data in C64 RAM). No table of REU stack addresses is kept: with `REU_STACK_BASE` at `$0000` a task's image is REU `$00:(task)00`, computed by `stackDma` and `initTCB_ptr` (asserted in `main.asm`) |
 | `$4038-$404F` | 24B | `taskKeyWait` | Per-task "parked in `scanOrYield`" flag: `findNextAlive` skips the task until it can get a key (it owns the display and the ring holds one), RUN/STOP+RESTORE names it, or nothing else can run. Cleared by `zeroSwitchShadow`. Fills the gap up to `taskState` (`$4050`, published) exactly |
 | `$4050-$42DD` | ~654B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
@@ -342,13 +342,13 @@ C64 RAM. Layout in `main.asm` order:
 | Address | Label | Size | Description |
 |---|---|---|---|
 | `$4000-$4007` | `kArg`/`kResult` | 8B | Kernel argument block (see below) |
-| `$4008-$400E` | `readStrBuf`..`readStrLost` | 7B | `kReadString`'s state — the rest of the 15-byte switch block `kArgDma` saves per task |
-| `$400F-$4011` | `crashSlot`/`crashPcLo`/`crashPcHi` | 3B | Last `BRK` crash: slot (`$FF` = none) and the `BRK`'s address |
-| `$4012` | `breakReq` | 1B | RUN/STOP+RESTORE target (`$FF` = none) |
-| `$4013` | `fnaWaiter` | 1B | `findNextAlive`'s idle fallback (last key-waiter skipped, `$FF` = none) |
-| `$4014-$401B` | `SID_POS_BLOCK` | 8B | The SID player's published per-voice position and song jiffies (sid.lib writes it) |
-| `$401C` | `tickCount` | 1B | Scheduler-tick counter (59.2 Hz PAL) |
-| `$401D-$401F` | — | 3B | Free |
+| `$4008-$400F` | `readStrBuf`..`readStrMode` | 8B | `kReadString`'s state — the rest of the 16-byte switch block `kArgDma` saves per task |
+| `$4010-$4012` | `crashSlot`/`crashPcLo`/`crashPcHi` | 3B | Last `BRK` crash: slot (`$FF` = none) and the `BRK`'s address |
+| `$4013` | `breakReq` | 1B | RUN/STOP+RESTORE target (`$FF` = none) |
+| `$4014` | `fnaWaiter` | 1B | `findNextAlive`'s idle fallback (last key-waiter skipped, `$FF` = none) |
+| `$4015-$401C` | `SID_POS_BLOCK` | 8B | The SID player's published per-voice position and song jiffies (sid.lib writes it) |
+| `$401D` | `tickCount` | 1B | Scheduler-tick counter (59.2 Hz PAL) |
+| `$401E-$401F` | — | 2B | Free |
 | `$4020-$4037` | `savedSP` | 24B | Per-task saved stack pointer (the ONLY TCB data in C64 RAM) |
 | `$4038-$404F` | `taskKeyWait` | 24B | 1 = the task is parked waiting for a key; the scheduler skips it until a key can reach it |
 | `$4050-$4067` | `taskState` | 24B | `0`=DEAD, `1`=ALIVE, `2`=PAUSED, `3`=SLEEPING, `4`=SWAPPED (code evicted; scheduler skips, `resume` refuses) |
@@ -512,7 +512,7 @@ Gordon Basic (`basic.tsk`, relocatable) is loaded from the REU FS by
 | REU Offset | Size | Owner |
 |---|---|---|
 | `$008000-$00967F` | ~5.6KB | Per-task ZP shadows (24 × max 240B) |
-| `$009700-$00987F` | 384B | Per-task switch-block shadows (24 × 16B, 15 used: kArg/kResult + `kReadString`'s state) — **page-aligned on purpose** (`$9700`): the scheduler forms the address as `task × 16` with four shifts, whose result IS the low byte and whose carry is the high byte's increment (base alignment, stride and `task < 32` asserted in `main.asm`) |
+| `$009700-$00987F` | 384B | Per-task switch-block shadows (24 × 16B, all 16 used: kArg/kResult + `kReadString`'s state) — **page-aligned on purpose** (`$9700`): the scheduler forms the address as `task × 16` with four shifts, whose result IS the low byte and whose carry is the high byte's increment (base alignment, stride and `task < 32` asserted in `main.asm`) |
 | `$009880-$009FFF` | ~1.9KB | (free) |
 
 ### REU_BOUNCE + dead seed data (bank 0)
@@ -550,7 +550,7 @@ the first scroll clobbers it — harmless.
 | `$001800-$001FFF` | 2KB | (free) |
 | `$002000-$007FFF` | 24KB | Live char shadows (opt-in, 24 × 1KB) |
 | `$008000-$00967F` | ~5.6KB | ZP DMA shadows |
-| `$009700-$00987F` | 384B | switch-block shadows (24 × 16B, 15 used: kArg/kResult + `kReadString`'s state) — page-aligned so the address is `task × 16` by shifts alone |
+| `$009700-$00987F` | 384B | switch-block shadows (24 × 16B, all 16 used: kArg/kResult + `kReadString`'s state) — page-aligned so the address is `task × 16` by shifts alone |
 | `$009880-$009FFF` | ~1.9KB | (free) |
 | `$00A000-$00BDFF` | ~7.5KB | Scroll bounce (7680B) + `kReuFillC64` fill byte |
 | `$00BE00-$00BFFF` | ~0.5KB | (free) |
@@ -626,7 +626,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$1BC3-$1C57` | 149B | Free — the tail of the `$1A1B` stub block, below `screen.lib`'s pinned name at `$1C58` (the block's limit is asserted in `main.asm`) |
 | `$1CBC-$1CBF` | 4B | Free — above `sysExit`+`seClean` (`sysExitMovedEnd <= $1CC0`) |
 | `$1D14-$1D15` | 2B | Free — the tail of the frame routine's pocket, above `sprFrameDma` (86B) and below `kLibHold` |
-| `$401D-$401F` | 3B | Free — after the SID player's block and `tickCount` (`$4014-$401C`), below `savedSP` (`$4020`) |
+| `$401E-$401F` | 2B | Free — after the SID player's block and `tickCount` (`$4015-$401D`), below `savedSP` (`$4020`) |
 | `$529B-$529D` | 3B | Free — the loader block's tail, below the pinned `warmSpriteReset` (`$529E`) |
 | `$52C1-$52CC` | 11B used + 1B free | `kbScreenGate` (11B, `$52C1-$52CB`) — the switch path's entry for a display change the key scan recorded — then 1B free at `$52CC` |
 | `$52DC-$52FF` | 36B | Free — the loader's growth budget: after `dlProbeFit` (`$52CD-$52DB`), below the pool (`$5300`) |
@@ -731,7 +731,7 @@ pages.
 | `$F8FC-$FA68` | `lib.inc` |
 | `$FA7C-$FC31` | `reu-go.inc` + `dphAbiCheck` + `raster-commit.inc` (`rasterCommit`, the per-frame vblank sprite commit) + `font-help.inc` + `cursor-helpers.inc` + `slot-shadow.inc` |
 | `$FC3F-$FF7D` | gfx.lib scratch — flood-fill + `kEll*` + `kCircle*`, one block (no pin) |
-| `$4014-$401B` | `SID_POS_BLOCK` — the SID player's published block: per-voice next-command offsets, then `SID_POS_TICK` (song jiffies, 2B) |
-| `$401C` | `tickCount` — the scheduler-tick counter (59.2 Hz PAL), incremented from `irq.inc` |
+| `$4015-$401C` | `SID_POS_BLOCK` — the SID player's published block: per-voice next-command offsets, then `SID_POS_TICK` (song jiffies, 2B) |
+| `$401D` | `tickCount` — the scheduler-tick counter (59.2 Hz PAL), incremented from `irq.inc` |
 | `$FF70-$FF7D` | gfx.lib circle scratch (`kCircle*`) — part of the `$FC3F-$FF7D` block |
 | `$FFFA-$FFFF` | Hardware vectors |

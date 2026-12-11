@@ -41,9 +41,9 @@
 //  task that paces itself in displayed frames shifts its own durations by it.
 .const sysSpeedShift    = $E531
 .const kbFocus          = $E1FF
-.const crashSlot        = $400F  // the task BRK killed ($FF = none) -- main.asm
-.const crashPcLo        = $4010  // ...and the address of its BRK
-.const crashPcHi        = $4011
+.const crashSlot        = $4010  // the task BRK killed ($FF = none) -- main.asm
+.const crashPcLo        = $4011  // ...and the address of its BRK
+.const crashPcHi        = $4012
 .const keybHeld         = $E214    // the key currently held, $FF = none. A LEVEL: the IRQ
                                    // scan sets it on a press and leaves it until the key
                                    // is released, so a task can test "is this key down" --
@@ -215,6 +215,7 @@
 .const readStrPos        = $400C
 .const readStrStartRow   = $400D
 .const readStrLost       = $400E   // 1 = the line was left unfinished on losing focus
+.const readStrMode       = $400F   // bit 7 of maxLen = the editor keys are wanted
 
 // --- screen.lib's view of the kernel (kShareScreen and the other screen calls) ---
 //  Asserted in main.asm like the line editor's list above.
