@@ -64,6 +64,10 @@ reuToC64:
     lda #REU_CTRL_INC
     sta $df0a
     lda kArg+4
+    beq rtcShort                // under 256 bytes: too short to hold a split back far
+    jsr splitGate               // not across a raster split (frame-scroll.inc)
+    lda kArg+4
+rtcShort:
     cmp #>REU_CHUNK
     lda #REU_EXEC | REU_CMD_REU_TO_C64
     bcs rtcLong                 // one piece or more: reuRun splits it
@@ -87,6 +91,10 @@ reuFromC64:
     lda #REU_CTRL_INC
     sta $df0a
     lda kArg+4
+    beq rfcShort                // under 256 bytes: too short to hold a split back far
+    jsr splitGate
+    lda kArg+4
+rfcShort:
     cmp #>REU_CHUNK
     lda #REU_EXEC | REU_CMD_C64_TO_REU
     bcs rfcLong                 // one piece or more: reuRun splits it

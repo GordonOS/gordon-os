@@ -28,10 +28,10 @@ nmiHandler:
     pha
     tya
     pha                         // $0101 Y, $0102 X, $0103 A, $0104 P, $0105 PCL, $0106 PCH
-    lda $dd0d                   // read once: acknowledges the timer (bit 0)
-    lsr
-    bcc nmiRestore              // no timer flag: RESTORE raised it
-    jsr frameService
+    lda $dd0d                   // read once: acknowledges timer A (bit 0) and B (bit 1)
+    and #%00000011
+    beq nmiRestore              // no timer flag: RESTORE raised it
+    jsr timerNmi                // the frame and the splits (frame-split.inc)
 nmiBrkCheck:
     tsx
     lda $0104,x                 // the status the NMI pushed

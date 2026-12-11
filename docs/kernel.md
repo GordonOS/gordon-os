@@ -2770,9 +2770,54 @@ myHook:                   // NMI context: VIC registers and its own bytes only
     rts
 ```
 
+**Raster splits.** The hook is called again mid-frame at lines it asks for
+(`src/kernel/frame-split.inc`, timed by CIA #2 timer B):
+- It is entered with **X = the event**: 0 at the frame call (below the picture), then
+  1, 2, … at each split.
+- To ask for the next split this frame, it stores the line in `splitLineLo` (`$FFD7`)
+  and 0 in `splitLineHi` (`$FFD8`). The kernel reads the request as the hook returns
+  and clears it, so a hook that asks for nothing gets no further calls this frame.
+- Lines are **0-255** (PAL; **14-255** on NTSC, where the frame call is at line 13),
+  and each must be below the one before. **Consecutive splits need to be at least 8
+  lines apart to be on time**: timer B is started about 4 lines before the line, to
+  cover the NMI's entry and dispatch, and turning the next line into a count takes
+  about 2 more after the hook returns. A line closer than that, or one the beam has
+  already reached, fires at once -- late, but the frame's chain of splits goes on.
+  So ask for lines in order down the frame: a hook that kept asking for a line
+  already passed would be called again at once, without end. Any number of splits
+  per frame; each costs the NMI about 120 cycles plus the hook and `splitArm`'s ~130.
+- The hook starts at the beginning of the line it asked for, give or take a line (the
+  NMI waits for the current instruction, and a bad line stalls it). A write made as
+  soon as the hook runs therefore lands part-way across the line, at a slightly
+  different place each frame: a ragged edge. For a clean edge, ask for the line
+  before and wait in the hook until `$D012` reaches the line, then write: the write
+  lands in the line's first cycles, in the left border (`bars`, `ticker`'s band). REU transfers do
+  not delay it: while a split is armed, each transfer piece waits if the split is less
+  than 1,280 cycles away (`splitGate`).
+- A split's register writes are the task's to undo: a later split puts them back, or
+  the frame call (X = 0) sets the values for the top of the next frame. The kernel
+  applies the task's fine scroll below the picture every frame, so a split that
+  changes `$D011`/`$D016` is undone for the next frame by itself.
+- Splits run only while the task is displayed: a display switch mid-frame ends them.
+
+```asm
+myHook:                   ; X = the event
+    cpx #0
+    bne split
+    lda #0; sta $d020     ; the frame: black border at the top
+    lda #120; sta splitLineLo
+    lda #0;   sta splitLineHi   ; a split at line 120, please
+    rts
+split:
+    lda #2; sta $d020     ; red border from line 120 down
+    rts                   ; no further split this frame
+```
+
 `ticker` and `pan` (`src/tasks/dynamic/`) use the fine scroll; their coarse step (moving
 the bitmap a cell) chases the beam in task code and writes the framebuffer only after
-testing, with the write under `sei`, that `kbFocus` is still theirs.
+testing, with the write under `sei`, that `kbFocus` is still theirs. `ticker`'s
+status band (its bottom three rows) is a split that turns the fine scroll off for
+them, and `bars` draws 17 bands of colour a frame with splits.
 
 **Reading the beam's line.** It is 9 bits in two registers, `$D011` bit 7 and `$D012`.
 Read separately, a wrap from line 311 to 0 between the two reads gives line 256, so read

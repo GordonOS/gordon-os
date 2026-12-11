@@ -123,6 +123,12 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/pan.asm"
 
+// --- bars - V2 demo: colour bars from raster splits ---
+.segmentdef barsOut [outBin="../tasks-out/temp/bars." + variant + ".bin"]
+.segment barsOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/dynamic/bars.asm"
+
 // --- shell - reentrant; boot loads this first ---
 .segmentdef shellOut [outBin="../tasks-out/temp/shell." + variant + ".bin"]
 .segment shellOut

@@ -3,7 +3,7 @@
 * frmTimerInit (boot) measures the last raster line on a simulated PAL, NTSC and first-
   NTSC VIC, loads the matching period (latch = frame cycles - 1), sets the on-time limit,
   and starts the timer (CRA = $11) on the fire line (PAL 300, NTSC 13) with the NMI
-  enabled ($DD0D = $81).
+  enabled with timer B's (the splits) ($DD0D = $83).
 * frameService writes the display owner's four colours (taskGfxBorder/Bg0/Bg1/Bg2) to
   $D020-$D023 and clears gfxColorPending -- only while the timer says the NMI is on
   time ($DD05 >= frmOnTimeHi); late, it writes nothing and leaves the flag. With no
@@ -25,6 +25,13 @@
   and fineResetEv (eviction) put the slot back to the standard values and no hook, and
   leave other slots alone; nmiHandler returns A, X, Y intact after a hook that
   clobbers them.
+* Raster splits (frame-split.inc): splitArm turns the line a hook asked for into a
+  timer B count (A_now - T0 + L x cycles-per-line) on PAL, NTSC and the first NTSC VIC,
+  starts timer B one-shot ($19) and takes the request back ($FF); a line already
+  reached fires at once (count 8), and no request starts nothing. A timer B NMI calls the displayed task's
+  hook with the next event number, and not when the display has changed hands; a
+  frame hook's request arms timer B. splitGate waits while a split is under 1,280
+  cycles away.
 * The frame service counts frameCount every frame, late or not, and runs the sprite
   commit when on time: the shadow is published, a late frame or a raised sprBusy
   publishes nothing (the fine scroll still applies). irqHandler has no VIC branch.
@@ -97,7 +104,7 @@ for name, cyc, lines, latch, fire, on_time, std in (
           "%d $%02X" % (m.mem[m.S("frmStandard")], m.mem[m.S("frmOnTimeHi")]))
     check("%s: the timer starts continuous on line %d" % (name, fire),
           started and started[-1][0] == 0x11 and started[-1][1] == fire, str(started))
-    check("%s: the NMI is enabled on underflow" % name, m.mem[0xDD0D] == 0x81, "$%02X" % m.mem[0xDD0D])
+    check("%s: the NMI is enabled on A's and B's underflows" % name, m.mem[0xDD0D] == 0x83, "$%02X" % m.mem[0xDD0D])
 
 # --- frameService --------------------------------------------------------------------
 m = machine(timer_hi=0x4C)
@@ -207,6 +214,99 @@ for t, want in (("taskFineD011", 0x0B), ("taskFineD016", 0x08), ("taskHookHi", 0
     m = machine()
     vals = set(m.mem[m.S(t) + i] for i in range(24))
     check("frame state: %s starts as $%02X in every slot" % (t, want), vals == {want}, str(vals))
+
+
+# --- raster splits (frame-split.inc) ---------------------------------------------------
+def arm(std, a_now, line, hi=0):
+    m = machine()
+    S = m.S
+    m.poke(S("frmStandard"), std)
+    m.mem.subscribe_to_read([0xDD04], lambda a: a_now & 0xFF)
+    m.mem.subscribe_to_read([0xDD05], lambda a: a_now >> 8)
+    m.poke(S("splitLineLo"), line)
+    m.poke(S("splitLineHi"), hi)
+    m.mem[0xDD06] = m.mem[0xDD07] = m.mem[0xDD0F] = 0
+    m.run(S("splitArm"))
+    return m.mem[0xDD06] | m.mem[0xDD07] << 8, m.mem[0xDD0F], m.mem[S("splitLineHi")]
+
+
+LEAD = 4                                      # FT_SPLIT_LEAD in frame-timer.inc
+for std, cyc, t0, name in ((0, 63, 19655 - 12 * 63, "PAL"), (1, 65, 17094 + 13 * 65, "NTSC"),
+                           (2, 64, 16767 + 13 * 64, "first NTSC")):
+    t0 += LEAD * cyc - 40
+    want = 15000 - t0 + 100 * cyc
+    cnt, crb, hi = arm(std, 15000, 100)
+    check("split: %s, line 100 at timer A 15000 -> timer B %d, started one-shot, request taken"
+          % (name, want), (cnt, crb, hi) == (want, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
+cnt, crb, hi = arm(0, 2000, 100)
+check("split: a line already reached fires at once (timer B 8), so the chain goes on",
+      (cnt, crb, hi) == (8, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
+cnt, crb, hi = arm(0, 15000, 100, hi=0xFF)
+check("split: no request starts nothing", crb == 0, "$%02X" % crb)
+
+EVENT_HOOK = [0x8E, 0x85, 0x61,           # stx $6185 (the event)
+              0xEE, 0x80, 0x61,           # inc $6180
+              0x60]
+
+
+def split_nmi(focus, owner, event):
+    m = machine(focus=focus)
+    S = m.S
+    for i, b in enumerate(EVENT_HOOK):
+        m.poke(HOOK + i, b)
+    m.poke(0x6180, 0); m.poke(0x6185, 0xEE)
+    m.poke(S("taskState") + OWNER, 1)
+    m.poke(S("taskHookLo") + OWNER, HOOK & 0xFF)
+    m.poke(S("taskHookHi") + OWNER, HOOK >> 8)
+    m.poke(S("splitOwner"), owner)
+    m.poke(S("splitEvent"), event)
+    m.mem.subscribe_to_read([0xDD0D], lambda a: 0x02)
+    mpu = m.mpu
+    mpu.sp = 0xFF
+    for b in (RET >> 8, RET & 0xFF, 0x20):
+        m.push(b)
+    mpu.pc = S("nmiHandler")
+    for _ in range(5000):
+        if mpu.pc == RET:
+            break
+        mpu.step()
+    return m.mem[0x6180], m.mem[0x6185], mpu.pc == RET
+
+
+calls, ev, back = split_nmi(OWNER, OWNER, 1)
+check("split NMI: the displayed task's hook, event 2 after 1, and the NMI returns",
+      (calls, ev, back) == (1, 2, True), "%d %d %s" % (calls, ev, back))
+calls, ev, back = split_nmi(1, OWNER, 1)
+check("split NMI: another screen since the frame -- no hook", calls == 0 and back, "%d %s" % (calls, back))
+
+#  The frame hook asks for line 100: timer B starts.
+m = machine(timer_hi=0x4C, focus=OWNER, pending=0)
+ASK = [0xA9, 100, 0x8D, m.S("splitLineLo") & 0xFF, m.S("splitLineLo") >> 8,   # lda #100 / sta splitLineLo
+       0xA9, 0x00, 0x8D, m.S("splitLineHi") & 0xFF, m.S("splitLineHi") >> 8,  # lda #0 / sta splitLineHi
+       0x60]
+for i, b in enumerate(ASK):
+    m.poke(HOOK + i, b)
+m.poke(m.S("taskState") + OWNER, 1)
+m.poke(m.S("taskHookLo") + OWNER, HOOK & 0xFF)
+m.poke(m.S("taskHookHi") + OWNER, HOOK >> 8)
+m.mem.subscribe_to_read([0xDD04], lambda a: 0x98)
+m.mem[0xDD0F] = 0
+m.run(m.S("timerNmi"), a=0x01)
+check("split: a frame hook's request starts timer B", m.mem[0xDD0F] == 0x19, "$%02X" % m.mem[0xDD0F])
+
+#  splitGate: timer B running at 2 x 256 cycles, then 9 x 256: one wait, then on.
+m = machine()
+reads = []
+m.mem.subscribe_to_read([0xDD0F], lambda a: 0x19)
+m.mem.subscribe_to_read([0xDD07], lambda a: reads.append(1) or (0x02 if len(reads) < 3 else 0x09))
+m.run(m.S("splitGate"))
+check("splitGate: waits while the split is under 1,280 cycles away, then goes on", len(reads) == 3, str(len(reads)))
+m = machine()
+reads = []
+m.mem.subscribe_to_read([0xDD0F], lambda a: 0x08)
+m.mem.subscribe_to_read([0xDD07], lambda a: reads.append(1) or 0)
+m.run(m.S("splitGate"))
+check("splitGate: no split armed -- no wait", reads == [], str(len(reads)))
 
 
 # --- nmiHandler ----------------------------------------------------------------------

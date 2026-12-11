@@ -21,6 +21,7 @@
     { "name": "spirog",   "source": "src/tasks/dynamic/spirog.asm",   "origin": "$5000", "fsName": "spirog.tsk",   "kind": "tsk", "note": "integer spirograph; takes args R r d col" },
     { "name": "ticker",   "source": "src/tasks/dynamic/ticker.asm",   "origin": "$5000", "fsName": "ticker.tsk",   "kind": "tsk", "note": "B2 demo: a text ticker in the fine X scroll" },
     { "name": "pan",      "source": "src/tasks/dynamic/pan.asm",      "origin": "$5000", "fsName": "pan.tsk",      "kind": "tsk", "note": "B2 demo: pans the 640-wide pan.wid; declares filesys.lib" },
+    { "name": "bars",     "source": "src/tasks/dynamic/bars.asm",     "origin": "$5000", "fsName": "bars.tsk",     "kind": "tsk", "note": "V2 demo: colour bars from raster splits" },
     { "name": "shell",    "source": "src/tasks/dynamic/shell.asm",    "origin": "$5000", "fsName": "shell.tsk",    "kind": "tsk", "note": "reentrant; boot loads this first" },
     { "name": "ps",       "source": "src/tasks/cmd/ps.asm",           "origin": "$5000", "fsName": "ps.com",       "kind": "com", "note": "declares string.lib" },
     { "name": "dir",      "source": "src/tasks/cmd/dir.asm",          "origin": "$5000", "fsName": "dir.com",      "kind": "com" },

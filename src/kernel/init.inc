@@ -370,8 +370,10 @@ initTCB_ptr:
 // ==========================================
 //  PINNED at $0AD0: the shell reads osName/osVersion at fixed addresses
 //  (kernel-data.inc), so a change in init's size must not move them. The run
-//  between the end of initTCB_ptr and $0AD0 is free: boot-time init code (an REU size
-//  probe, say) can grow into it without disturbing anything after the strings.
+//  between the end of initTCB_ptr and $0AD0 holds dlFindMaster (cursor-find.inc) and
+//  the fine-scroll tables (frame-state.inc, pinned at $0AA0).
+.import source "cursor-find.inc"
+.assert "cursor-find.inc fits below the fine-scroll tables ($0AA0)", (cursorFindEnd <= $0AA0) ? 1 : 0, 1
 .pc = $0AD0 "osName (published, pinned)"
 .encoding "screencode_mixed"
 osName:

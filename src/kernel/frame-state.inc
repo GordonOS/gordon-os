@@ -22,5 +22,14 @@ taskFineD016: .fill MAX_TASKS, VIC_D016_HIRES & $0F
 .pc = $FFA5 "frame state: the hook tables (published, pinned)"
 taskHookLo:   .fill MAX_TASKS, 0
 taskHookHi:   .fill MAX_TASKS, 0
-fscVec:       .word 0           // frameScroll's jump vector (written in the NMI only)
+fscVec:       .word 0           // hookRun's jump vector (written in the NMI only)
+//  Raster splits (frame-split.inc). Published: a hook asks for its next split by
+//  storing the line in splitLineLo and 0 in splitLineHi ($FF = none, set before
+//  each hook call). The rest is the NMI's own.
+splitLineLo:  .byte 0
+splitLineHi:  .byte $ff
+splitEvent:   .byte 0           // the event the hook was last called for (0 = the frame)
+splitOwner:   .byte $ff         // the slot whose frame call armed this frame's splits
+saP:          .word 0           // splitArm: L x cycles-per-line
+saQ:          .byte 0           // splitArm: scratch
 .label frameStateEnd = *

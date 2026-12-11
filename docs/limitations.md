@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **295 bytes across 30 pockets** |
+| Free space in the kernel's address space | **101 bytes across 26 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **73 bytes** (`$CCC3-$CD0B`, after the boot task); the kernel core's own growth room is 39 bytes (`$0F79-$0F9F`) |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
@@ -62,7 +62,7 @@ task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 - below it, the loader's band leaves 36 bytes — nowhere near a page.
 
 So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
-the kernel, which has 295 free. What that means in practice:
+the kernel, which has 101 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -274,6 +274,14 @@ the index map and the full accounting.
   ([kernel.md](kernel.md#frame-state--fine-scroll-and-frame-hook)). The coarse step
   (moving the bitmap a cell every 8 pixels) is the task's own: there is no second
   bitmap to flip to, so it copies in place, chasing the beam (`ticker`, `pan`).
+- **Raster splits are at least 8 lines apart, on lines 0-255.** The hook can ask to
+  be called again at lines further down the frame (colour bars, a status band that
+  does not scroll); each call lands within about a line of the one asked for,
+  whatever the other tasks do, but only if the next split it asks for is at least 8
+  lines further on: a closer one runs late. Lines 256-299 (PAL's lower border) cannot be asked for, nor 0-13 on
+  NTSC, and each split costs the NMI ~120 cycles, so dozens a frame take a visible
+  share of the CPU. There is no sprite multiplexing: the sprite commit runs once per
+  frame.
 
 **Working with it.** Structure a task as "own the display and drive it" — that is
 the model the kernel enforces, and it is why `kSwitchView` exists. Use scroll
@@ -468,7 +476,7 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (295B / 30 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Kernel address space tight (101B / 26 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
 | Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

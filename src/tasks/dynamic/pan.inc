@@ -98,6 +98,15 @@ pnArgDone:
     tax
     jsr kSwitchView              // display it + take kbFocus
     plp
+    //  Priority 5: a scheduler tick that lands during a coarse step's copy (it can
+    //  take most of a frame) keeps this task on the CPU instead of handing a whole
+    //  tick to another task, which would leave the bottom rows late. Every frame's
+    //  work still ends in a yield, so the others run as before.
+    ldx PN_ME
+    lda #5
+    sta kArg+1
+    lda #SYS_SETPRIO
+    jsr syscall
     lda #1
     jsr kSetTextColor            // white pixels on black
     //  A space in every cell: printing sets the cell's colour (the matrix byte is

@@ -23,6 +23,7 @@ frmTimerInit:
     lda $dd0d                   // acknowledge anything pending
     lda #0
     sta $dd0e                   // timer A stopped
+    sta $dd0f                   // timer B (the splits) stopped
     //  The last line's low byte: wait while the line counts up; the first fall is the
     //  wrap to line 0 ($FF -> $00 at line 256 compares negative and keeps waiting).
 ftLine:
@@ -57,8 +58,8 @@ ftWaitLo:
     bmi ftWait                  // the other line with that low byte
     lda #%00010001              // start, continuous, load the latch now
     sta $dd0e
-    lda #$81
-    sta $dd0d                   // NMI on every underflow
+    lda #$83
+    sta $dd0d                   // NMI on every underflow of A, and of B (the splits)
     rts
 
 ftLatchLo:  .byte <19655, <17094, <16767
@@ -67,4 +68,15 @@ ftFireLo:   .byte <300, 13, 13
 ftFireHi:   .byte $80, 0, 0          // $D011 bit 7 = raster bit 8
 ftOnTime:   .byte $47, $3d, $3c
 frmStandard: .byte 0                 // 0 PAL, 1 NTSC, 2 the first NTSC VIC
+//  For raster splits (frame-split.inc): the cycles per line, and T0, timer A's value at
+//  the start of line 0 -- the period less the lines from the fire line round to line
+//  0 (PAL 19,655 - 12 x 63; NTSC 17,094 + 13 x 65; the first NTSC VIC 16,767 + 13 x 64)
+//  -- plus FT_SPLIT_LEAD lines less 40 cycles: the split's NMI, its dispatch and the
+//  timer's phase in the fire line take about that long (measured in VICE), so the
+//  hook starts at the beginning of the line it asked for, give or take the NMI's
+//  wait for the current instruction and a bad line's stall (within a line).
+.const FT_SPLIT_LEAD = 4
+ftCycles:   .byte 63, 65, 64
+ftT0Lo:     .byte <(19655 - 12*63 + FT_SPLIT_LEAD*63 - 40), <(17094 + 13*65 + FT_SPLIT_LEAD*65 - 40), <(16767 + 13*64 + FT_SPLIT_LEAD*64 - 40)
+ftT0Hi:     .byte >(19655 - 12*63 + FT_SPLIT_LEAD*63 - 40), >(17094 + 13*65 + FT_SPLIT_LEAD*65 - 40), >(16767 + 13*64 + FT_SPLIT_LEAD*64 - 40)
 .label frameTimerEnd = *

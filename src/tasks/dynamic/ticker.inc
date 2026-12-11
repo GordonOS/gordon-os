@@ -35,6 +35,13 @@
 //  The message is uniform white on black, so the colour matrix never moves.
 
 .const TK_MSG_LEN = tkMsgEnd - tkMsg
+//  Horizontal: rows TK_BAND-24 are a status band that does not scroll. A raster split
+//  at its first line (51 + 8 x TK_BAND, at Y scroll 3) turns the fine scroll off for
+//  it: tkHook, the frame hook, asks for that line at the frame call (X = 0) and at the
+//  split sets $D016 to 40 columns, X scroll 0. The NMI puts the task's fine scroll
+//  back below the picture, for the next frame's top.
+.const TK_BAND      = 22
+.const TK_BAND_LINE = 51 + 8 * TK_BAND
 //  $D012 at PAL line 300, with $D011 bit 7 set: the low byte from which the frame
 //  is the next one's lead-in, before its picture (NTSC never reaches it).
 .const TK_LEAD_LO = 300 - 256
@@ -97,6 +104,13 @@ tkArgDone:
     tax
     jsr kSwitchView              // display it + take kbFocus
     plp
+    //  Priority 5: a tick during a coarse step's copy keeps this task on the CPU (see
+    //  pan.inc); every frame's work still ends in a yield.
+    ldx TK_ME
+    lda #5
+    sta kArg+1
+    lda #SYS_SETPRIO
+    jsr syscall
     lda #1
     jsr kSetTextColor            // white glyphs
     lda #0
@@ -110,6 +124,12 @@ tkArgDone:
 
 // --- tkStart -- the whole screen at TK_POS, and the scroll cycle from its start ---
 tkStart:
+    ldx #25                      // vertical: every row scrolls
+    lda TK_MODE
+    bne tkStRows
+    ldx #TK_BAND                 // horizontal: the band does not
+tkStRows:
+    stx TK_NROWS
     lda #0
     sta TK_DIRTY
     sta TK_ROW
@@ -127,10 +147,35 @@ tkFillCell:
     bne tkFillCell
     inc TK_ROW
     lda TK_ROW
-    cmp #25
+    cmp TK_NROWS
     bne tkFillRow
     lda TK_MODE
     bne tkVStart
+    // --- horizontal: the status band, in yellow, and the hook that keeps it still ---
+    lda #7
+    jsr kSetTextColor
+    lda #0
+    sta TK_COL
+tkBandLp:                        // the status text on the band's middle row, from column 1
+    ldy TK_COL
+    lda tkBand,y
+    ldx TK_COL
+    inx
+    ldy #TK_BAND + 1
+    jsr kPrintCharAt
+    inc TK_COL
+    lda TK_COL
+    cmp #tkBandEnd - tkBand
+    bne tkBandLp
+    lda #1
+    jsr kSetTextColor            // white again, for column 39
+    ldx TK_ME
+    lda #0
+    sta taskHookHi,x             // no half-written address
+    lda #<tkHook
+    sta taskHookLo,x
+    lda #>tkHook
+    sta taskHookHi,x
     // --- horizontal: 38 columns, X scroll 7, 25 rows as standard ---
     ldy TK_ME
     lda #7
@@ -138,7 +183,7 @@ tkFillCell:
     sta taskFineD016,y           // CSEL 0 + X scroll 7
     lda #$0B                     // 25 rows (RSEL), Y scroll 3: the standard
     sta taskFineD011,y
-    lda #25
+    lda #TK_BAND
     sta TK_DRAW                  // column 39 is drawn
     rts
     // --- vertical: 24 rows, Y scroll 7, 40 columns ---
@@ -196,8 +241,8 @@ tkHFrame:
     lda #3
     sta TK_YOLD                  // Y scroll 3 throughout
     sta TK_YNEW
-    lda #25
-    sta TK_NROWS
+    lda #TK_BAND
+    sta TK_NROWS                 // the band stays
     lda #8                       // one cell on
     ldx #0
     jsr tkChase
@@ -509,9 +554,10 @@ tkBeam:
     rts
 
 // --- tkDrawColumn -- horizontal: up to four rows of column 39 (under the border) ---
+//  Rows 0 .. TK_BAND-1: the band does not scroll.
 tkDrawColumn:
     lda TK_DRAW
-    cmp #25
+    cmp #TK_BAND
     bcs tkDrawRts
     lda #39
     sta TK_COL
@@ -529,7 +575,7 @@ tkDrawLp:
     tax
     inc TK_DRAW
     lda TK_DRAW
-    cmp #25
+    cmp #TK_BAND
     bcs tkDrawRts
     dex
     bne tkDrawLp
@@ -618,6 +664,32 @@ tkCaGo:
     tay
     lda tkMsg,y
     rts
+
+// --- tkHook -- the frame hook (horizontal): X = the event (NMI context) ---
+tkHook:
+    cpx #0
+    bne tkHookBand
+    lda #TK_BAND_LINE - 1        // the frame: the line before the band's, please
+    sta splitLineLo
+    lda #0
+    sta splitLineHi
+    rts
+tkHookBand:
+    lda #TK_BAND_LINE
+tkHookWait:
+    cmp $d012
+    beq tkHookSet
+    bcs tkHookWait               // wait for the band's first line: the write lands
+tkHookSet:                       //   in its first cycles, never part-way across it
+    lda $d016
+    and #$F0
+    ora #$08                     // 40 columns, X scroll 0: the band stands still
+    sta $d016
+    rts
+
+tkBand:
+    .text "the band is a raster split -- q quits"
+tkBandEnd:
 
 tkFontName:
     .text "gordon.fnt"

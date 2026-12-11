@@ -48,7 +48,12 @@ def sample(slot, tries=400):
 
 
 def vic():
-    v = s.rd(0xD011, 6)
+    """$D011 and $D016 read in the picture's scrolling part (lines 51-219): ticker's
+    status band below it is a raster split with its own $D016."""
+    for _ in range(200):
+        v = s.rd(0xD011, 6)
+        if not v[0] & 0x80 and 51 <= v[1] < 220:
+            break
     return v[0], v[5]
 
 

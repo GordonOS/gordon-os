@@ -458,6 +458,13 @@ text output. `frameService` (`nmi.inc`):
    assembled from the per-sprite X-MSB flags, the pointers `$07F8-$07FF`), then the
    displayed task's fine scroll and frame hook (`frameScroll`).
 
+CIA #2 Timer B, a one-shot, times **raster splits**: a frame hook can ask to be called
+again at a line further down (`splitLineLo/Hi`), and `splitArm` (frame-split.inc)
+turns the line into a Timer B count from Timer A's position in the frame. Its NMI calls
+the displayed task's hook with the next event number. While a split is armed, every
+REU transfer piece waits at `splitGate` if the split is less than 1,280 cycles away, so
+no transfer delays it.
+
 The commit can interrupt *any* code, including `irqHandler` and an REU transfer
 between its pieces, so it calls nothing, touches no kernel ZP and performs no REU
 DMA. A setter that writes several shadow bytes raises `sprBusy` around them, and the

@@ -306,12 +306,10 @@ dacOther:
     sec
     rts
 
-// --- chain tail: the sprite commit, the font, load-cursor and slot-shadow helpers ---
-//  slot-shadow.inc must stay last: its later fragments set their own .pc.
+// --- chain tail: the sprite commit, the font helpers and the raster splits ---
 .import source "sprite-commit.inc"
 .import source "font-help.inc"
-.import source "cursor-helpers.inc"
-.import source "slot-shadow.inc"
+.import source "frame-split.inc"
 
 // ==========================================
 //  dlEvMaybeSelf -- set dlEvictedSelf if the task just swapped is the caller
@@ -369,6 +367,8 @@ dlProbeFit:
 dlPfRts:
     rts
 .label dlProbeFitEnd = *
+.import source "cursor-helpers.inc"     // dlInstallCursor, in the loader's growth run
+.assert "cursor-helpers.inc stays below the pool", (cursorHelpEnd <= POOL_BASE) ? 1 : 0, 1
 
 // ==========================================
 //  gfx.lib scratch (grouped right after lib.inc):

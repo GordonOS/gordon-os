@@ -378,6 +378,7 @@ taskShadowFlag:    .fill MAX_TASKS, 0
 taskShadowHi:      .fill MAX_TASKS, 0
 
     .import source "kernel/char-shadow.inc"   // .pc = $CE00 (free $CDA6-$DFFF)
+    .import source "kernel/slot-shadow.inc"   // clearSlotShadows after it; later fragments set their own .pc
     .import source "kernel/libstubs.inc"      // .pc = $1A1B -- the lazy call cold path
     .import source "kernel/nmi.inc"           // the NMI: frame timer + RESTORE, after the stubs
 
@@ -403,6 +404,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: install helpers fit below the entry stubs ($CDDE)", (sprInstallHelpEnd <= $CDDE) ? 1 : 0, 1
 .assert "sprite: sheet code + stubs fit below char-shadow ($CE00)", (sprStubEnd <= $CE00) ? 1 : 0, 1
 .assert "sprite: char-shadow stays below the tune flag byte ($CFA3)", (charShadowEnd <= $CFA3) ? 1 : 0, 1
+.assert "clearSlotShadows stays below the tune flag byte ($CFA3)", (slotShadowEnd <= $CFA3) ? 1 : 0, 1
 .assert "libstubs must not grow past screen.lib's name at $1C58", (libStubsEnd <= $1C58) ? 1 : 0, 1
 .assert "nmi.inc fits below screen.lib's name at $1C58", (nmiEnd <= $1C58) ? 1 : 0, 1
 .assert "sprite: frame code fits below the data heap ($1D40)", (sprFrameEnd <= $1D40) ? 1 : 0, 1
@@ -733,12 +735,14 @@ reuDirBuf:
     .fill REU_DIR_PAGE_SIZE, 0     // $13D4-$14D3: 256B directory page buffer
 
 .import source "kernel/reu-fs.inc"  // REU filesystem code after reuDirBuf
+.import source "kernel/font-glyph.inc"  // fontGlyph, in the run after clearSlotWorkspace
+.assert "font-glyph.inc fits below spawnCore ($1796)", (fontGlyphEnd <= $1796) ? 1 : 0, 1
 
 // ==========================================
 //  Nothing is pinned between the loader band ($4310-$52DB) and the pool at
-//  $5300: the font helpers, pool-top, cursor helpers, slot-shadow,
-//  scrollScreenSlot, sprInstall and spriteCommit live in kernel.asm's band tail
-//  and chain tail. See docs/memory-map.md.
+//  $5300 but dlInstallCursor, after dlProbeFit: the font and pool-top helpers,
+//  scrollScreenSlot, sprInstall, spriteCommit and the raster splits live in
+//  kernel.asm's band tail and chain tail. See docs/memory-map.md.
 // ==========================================
 
 //  The kernel core ($0810+) is bounded by reuDirBuf, pinned at $13D4. Nothing
@@ -955,7 +959,7 @@ reuDirBuf:
 .assert "gfxSurfPrep's tail fits the $FFE9 pocket (17B, above kLibHold)", (gfxSurfPrepTailEnd <= $FFFA) ? 1 : 0, 1
 .assert "kernel-data.inc alias: sprInstall moved", sprInstall, $EC17
 .assert "band tail fits below gfx.inc ($ECDC)", (bandTailEnd <= $ECDC) ? 1 : 0, 1
-.assert "chain tail fits below the gfx.lib scratch ($FC3F)", (slotShadowEnd <= $FC3F) ? 1 : 0, 1
+.assert "chain tail fits below the gfx.lib scratch ($FC3F)", (frameSplitEnd <= $FC3F) ? 1 : 0, 1
 .assert "loader-band blocks stay below the pool", (dlProbeFitEnd <= POOL_BASE) ? 1 : 0, 1
 
 //  kLibHold's routine lives in the $1D16-$1D3F pocket. Imported HERE, right
@@ -1084,6 +1088,8 @@ libNameFsread:  .text "fsread.lib"; .byte 0
 .assert "kernel-data.inc alias: taskFineD016 moved", taskFineD016, $0AB8
 .assert "kernel-data.inc alias: taskHookLo moved", taskHookLo, $FFA5
 .assert "kernel-data.inc alias: taskHookHi moved", taskHookHi, $FFBD
+.assert "kernel-data.inc alias: splitLineLo moved", splitLineLo, $FFD7
+.assert "kernel-data.inc alias: splitLineHi moved", splitLineHi, $FFD8
 .assert "the fine-scroll tables end at osName ($0AD0)", (frameFineEnd == $0AD0) ? 1 : 0, 1
 .assert "frame-state.inc fits below kLibHold ($FFE6)", (frameStateEnd <= $FFE6) ? 1 : 0, 1
 

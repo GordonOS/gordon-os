@@ -49,6 +49,10 @@
 .const taskFineD016     = $0AB8
 .const taskHookLo       = $FFA5
 .const taskHookHi       = $FFBD
+//  Raster splits (src/kernel/frame-split.inc): in a hook, ask for the next split this
+//  frame with the line (0-255; NTSC 14-255) in splitLineLo and 0 in splitLineHi.
+.const splitLineLo      = $FFD7
+.const splitLineHi      = $FFD8
 .const crashSlot        = $4010  // the task BRK killed ($FF = none) -- main.asm
 .const crashPcLo        = $4011  // ...and the address of its BRK
 .const crashPcHi        = $4012

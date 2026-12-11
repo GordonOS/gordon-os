@@ -515,6 +515,68 @@
     }
     .word $FFFF
 
+// --- bars - V2 demo: colour bars from raster splits ---
+.var barsBase     = LoadBinary("../tasks-out/temp/bars.base.bin")
+.var barsShift    = LoadBinary("../tasks-out/temp/bars.shift.bin")
+.var barsCheck    = LoadBinary("../tasks-out/temp/bars.check.bin")
+.var barsNameLen  = barsBase.get(12)
+.var barsCodeSize = barsBase.getSize() - 256
+.var barsFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < barsBase.getSize(); i++) {
+    .if (((barsShift.get(i) & $FF) - (barsBase.get(i) & $FF)) == 1) {
+        .eval barsFixups.add(i - 256)
+    }
+}
+.print "bars: " + barsCodeSize + " bytes of code, " + barsFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < barsFixups.size(); f++) {
+    .var idx = 256 + barsFixups.get(f)
+    .if ((((barsBase.get(idx) & $FF) + 2) & $FF) != (barsCheck.get(idx) & $FF)) {
+        .error "bars: fixup verify failed at code offset " + barsFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var barsFi = 0
+.for (var i = 256; i < barsBase.getSize(); i++) {
+    .if ((barsFi < barsFixups.size()) && (i - 256 == barsFixups.get(barsFi))) {
+        .eval barsFi++
+    } else {
+        .if ((barsBase.get(i) & $FF) != (barsCheck.get(i) & $FF)) {
+            .error "bars: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "bars: relocation verification OK"
+
+.segmentdef barsFinal [outBin="../tasks-out/bars.bin"]
+.segment barsFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, barsBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + barsNameLen, barsBase.get(2 + i)      // flags..name
+    .word barsFixups.size()                          // fixup count (16-bit)
+    .word 256 + barsCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + barsNameLen > 255) {
+        .error "bars: header overflow"
+    }
+    .fill 255 - (17 + barsNameLen), 0                // pad up to the version byte
+    .byte barsBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill barsCodeSize, barsBase.get(256 + i)         // code body
+    .for (var f = 0; f < barsFixups.size(); f++) {
+        .word barsFixups.get(f)
+    }
+    .word $FFFF
+
 // --- shell - reentrant; boot loads this first ---
 .var shellBase     = LoadBinary("../tasks-out/temp/shell.base.bin")
 .var shellShift    = LoadBinary("../tasks-out/temp/shell.shift.bin")

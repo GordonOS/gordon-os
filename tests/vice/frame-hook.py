@@ -1,14 +1,14 @@
 """Frame hooks (docs/kernel.md, Frame state) in a running system.
 
-Two 4-byte hooks -- `inc COUNTER / rts`, one counter each -- go into a free kernel
-pocket: one is the shell's, the other spirog's. A hook must run once per frame while
+Two 4-byte hooks -- `inc COUNTER / rts`, one counter each -- go into gfx.lib's
+scratch block ($FF00, unused while nothing flood-fills): one is the shell's, the
+other spirog's. A hook must run once per frame while
 its own task is displayed (its count keeps pace with frameCount) and not at all while
 the other task's screen is; with taskHookHi = 0 it stops.
 
     python tests/vice/frame-hook.py --image temp/REU-x.bin
 
-The pocket ($1775, free in the kernel's map) is only written in this session's copy
-of the machine.
+The scratch bytes are only written in this session's copy of the machine.
 """
 import sys
 import time
@@ -18,8 +18,8 @@ from vicetest import Session, arg_parser
 a = arg_parser(__doc__, "vice-frame-hook.txt").parse_args()
 s = Session(a)
 fails = []
-HOOK_A, COUNT_A = 0x1775, 0x1790          # the shell's
-HOOK_B, COUNT_B = 0x1779, 0x1791          # spirog's
+HOOK_A, COUNT_A = 0xFF00, 0xFF40          # the shell's
+HOOK_B, COUNT_B = 0xFF04, 0xFF41          # spirog's
 FRAME_COUNT = 0xCFFF
 KB_FOCUS = s.S.get("kbFocus", 0xE1FF)
 HOOK_LO, HOOK_HI = s.S["taskHookLo"], s.S["taskHookHi"]

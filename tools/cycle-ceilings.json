@@ -23,9 +23,9 @@
     "    fontGlyph (to its scratch buffer)": 214,
     "    blitGlyphFb (custom glyph: address + 8-byte CPU copy)": 217,
 
-    "printChar at the last cell, region = the full screen (25 rows)": 20832,
-    "printChar at the last cell, region = 13 rows": 11888,
-    "printChar at the last cell, region = 2 rows": 3594,
+    "printChar at the last cell, region = the full screen (25 rows)": 21340,
+    "printChar at the last cell, region = 13 rows": 12220,
+    "printChar at the last cell, region = 2 rows": 3726,
 
     "reuWait on a finished transfer": 21
 }

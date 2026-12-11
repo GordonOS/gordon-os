@@ -27,9 +27,9 @@ splits a block further where it is useful (the per-file split comes from
 | `$0801-$080C` | 12B | `main.asm` | BASIC stub |
 | `$0810-$0E5A` | 1611B | `init.inc` + `scheduler.inc` + `irq.inc` + `syscall.inc` (the dispatcher and its 28B jump table, `$0E3F-$0E5A`) | Kernel core part 1 |
 | `$0E5B-$0EBB` | 97B | `kbAnyKey` + `reuDma8` | the any-key check and the glyph DMA's bank split |
-| `$0EBC-$0F1E` | 99B | `frame-timer.inc` | `frmTimerInit` -- the NMI frame timer's boot set-up (PAL/NTSC detection, the period, the fire line) |
-| `$0F1F-$0F6B` | 77B | `reu-run.inc` | `reuRun` -- long REU transfers as pieces of at most 1 KB |
-| `$0F6C-$0F89` | 30B | — | free — the kernel core's growth room |
+| `$0EBC-$0F2A` | 111B | `frame-timer.inc` | `frmTimerInit` -- the NMI frame timer's boot set-up (PAL/NTSC detection, the period, the fire line), and the raster splits' per-standard tables |
+| `$0F2B-$0F7D` | 83B | `reu-run.inc` | `reuRun` -- long REU transfers as pieces of at most 1 KB, each through `splitGate` |
+| `$0F7E-$0F89` | 12B | — | free — the kernel core's growth room |
 | `$0F8A-$0FBF` | 54B | `slot-shadow.inc` | `fineResetEv`/`fineReset` (a slot's frame state back to the standard, at spawn and eviction) and `clearKArgShadow` — zeroes a recycled slot's switch-block shadow when a task is spawned into it (at the top of the run, so the room below stays one piece) |
 | `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` -- the `"mouse.lib"` name string (`libNameLo/Hi[8]` points at it) |
 | `$0FCA` | 1B | `main.asm` | `gfxColorPending` -- the frame-start colour apply's flag |
@@ -38,6 +38,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$13CA-$13D3` | 10B | — | free — the kernel core's growth headroom (`kernelCoreEnd` is `$13CA`). ⚠️ Never park a routine at the bottom of it: it is the core band's only spare space, and a change larger than it needs a relocation |
 | `$13D4-$14D3` | 256B | `main.asm` | `reuDirBuf` |
 | `$14D4-$1774` | 673B | `reu-fs.inc` | FS code (assembled after `reuDirBuf`) plus `clearSlotWorkspace` (34B at `$1753-$1790`) — the spawn path's zeroing of a recycled slot's REU workspace; 5B free at `$1791-$1795` |
+| `$1775-$1795` | 33B | `font-glyph.inc` | `fontGlyph` -- one glyph to `FONT_GLYPHS`, filling the run below `spawnCore` |
 | `$1796-$181C` | 132B | `syscall.inc` | `spawnCore`'s relocated front half + the 3B `jmp` seam into the byte-identical remainder at `$0FCC` |
 | `$181D-$1838` | 28B | `warm-boot-reset.inc` | `warmBootReset` — the warm-reboot entry point: releases every library, drops the sprite intent, then `jmp start` |
 | `$1839-$1843` | 11B | `main.asm` | `sprite.lib`'s name string (`libNameSprite`, `"sprite.lib"`) — the `$FFxx` band has no room for it (`kLibHold` is pinned at `$FFE6`) |
@@ -45,8 +46,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$186F-$189E` | 48B | `tasks.inc` | `taskLo`/`taskHi` |
 | `$189F-$1A1A` | 380B | `main.asm` | lib runtime + `libJumpLo/Hi` (`LIB_CALLS` = 84 wide, 42 rows free) + `libColdOp/Lo/Hi` + gfx LUTs + font record/glyph scratch + `taskShadow`. ⚠️ The two tables end flush against `gfxRowLutLo`, so growing `LIB_CALLS` shifts this whole tail and every aliased copy of it |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` |
-| `$1BC3-$1C56` | 148B | `nmi.inc` | `nmiHandler` -- the frame timer (`frameService`: `frameCount`, the colours, the sprite commit, then `frameScroll`: the displayed task's fine scroll and hook) and RUN/STOP+RESTORE |
-| `$1C57` | 1B | — | free (below `screen.lib`'s pinned name at `$1C58`) |
+| `$1BC3-$1C57` | 149B | `nmi.inc` | `nmiHandler` -- the timers (`timerNmi`, frame-split.inc; `frameService`: `frameCount`, the colours, the sprite commit, then `frameScroll`: the displayed task's fine scroll and hook) and RUN/STOP+RESTORE |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` -- screen.lib's name, pinned below `kJoyCall` |
 | `$1C63-$1C6D` | 11B | `main.asm` | `kJoyCall` + `libNameJoy` -- joy.lib's one lazy call entry and its name, pinned below `sysExit` |
 | `$1C6E-$1CBB` | 78B | `syscall.inc` | `sysExit`+`seClean` — the task-exit path and its cleanup |
@@ -59,12 +59,13 @@ splits a block further where it is useful (the per-file split comes from
 | `$529E-$52BF` | 34B | `sprite.inc` | `warmSpriteReset` — a reboot unpublishes the sprite state, forgets `sprLiveOwner` and zeroes every task's REU block; called by `warmBootReset` and by the cold boot |
 | `$52C1-$52CB` | 11B | `sprite.inc` | `kbScreenGate` — the switch path's entry for a display change the key scan recorded; `$52CC` (1B) free |
 | `$52CD-$52DB` | 15B | `kernel.asm` | `dlProbeFit` — asks the allocator whether a free run of X pages exists |
-| `$52DC-$52FF` | 36B | — | free (loader headroom, below the pool) |
+| `$52DC-$52EE` | 19B | `cursor-helpers.inc` | `dlInstallCursor` -- `reuFsPtr` = the loader's cursor |
+| `$52EF-$52FF` | 17B | — | free (loader headroom, below the pool) |
 | `$5300-$C3FF` | 28.25KB | — | task pool (113 × 256B pages; tasks grow up, libs come down) |
 | `$C400-$C7FF` | 1KB | `main.asm` | `scratchBuf` |
-| `$C800-$C945` | 326B | `reu.inc` | DMA routines |
-| `$C946-$C9FB` | 182B | `math.inc` | byteToDec, mul16/div16, random |
-| `$CA08-$CA1A` | 19B | — | free -- below `warmClearBufRecs` |
+| `$C800-$C94D` | 334B | `reu.inc` | DMA routines (the two primitives' short path calls `splitGate` for 256 bytes or more) |
+| `$C94E-$CA17` | 202B | `math.inc` | byteToDec, mul16/div16, random |
+| `$CA18-$CA1A` | 3B | — | free -- below `warmClearBufRecs` |
 | `$CA2F-$CA61` | 51B | `sprite.inc` | `kSpriteCollide` (reads the VIC's collision latches for the display owner) + `clearSlotSprite` (zeroes a recycled slot's sprite block at spawn) |
 | `$CA6B-$CA8B` | 33B | `kernel.asm` | `printGlyphAt`'s tail (32B, `$CA6B-$CA8A`) + 1B free -- the routine is split across two runs by SIZE and its halves are joined by a `jmp` |
 | `$CA8C-$CA98` | 13B | `kernel.asm` | `dlEvMaybeSelf` — caller-self detection for eviction (`dlEvMark`/`dlEvMarkShared`) |
@@ -82,7 +83,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$CDED-$CDF4` | 8B | `sprite.inc` | `sprPtrBytes` (VIC data pointer bytes, one per slot) |
 | `$CDF5-$CDFD` | 9B | `kernel.asm` | `blitGlyphFb` — the framebuffer glyph blitter, kept out of the packed code chain (+ `$CDFE-$CDFF`, 2B free) |
 | `$CE00-$CF81` | 386B | `char-shadow.inc` | char-shadow code |
-| `$CF82-$CFA2` | 33B | — | free |
+| `$CF82-$CFA1` | 32B | `slot-shadow.inc` | `clearSlotShadows` — zeroes a new task's ZP shadow when its slot is reused; `$CFA2` free |
 | `$CFA4-$CFFF` | 92B (1 free, `$CFFE`) | `sprite.inc` | the per-task sprite state — one contiguous 71-byte run (24B sheet records + 39B shadow + 8B frame indices, DMA'd per hand-over) — then the kernel-only bytes: `spriteSlotLo/Hi`, `sprLiveOwner`, `sprPubMask`, the 2B collision latch and `sprFrameCount` (the per-frame clock) |
 | `$E000-$E0C2` | 195B | `kernel.asm` | jump table group 1 (65 entries, `kClearScreen`..`kBlinkReset`) |
 | `$E0C3-$E0F2` | 48B | `kernel.asm` | jump table group 2 (16 gfx/scroll entries) |
@@ -114,12 +115,10 @@ splits a block further where it is useful (the per-file split comes from
 | `$FA6D-$FAB3` | 71B | `reu-go.inc` | `reuGo` -- the shared setup for the non-hot REU transfers |
 | `$FAB4-$FAC7` | 20B | `kernel.asm` | `dphAbiCheck` -- the header's interface-version check |
 | `$FAC8-$FB30` | 105B | `sprite-commit.inc` | `spriteCommit` — the per-frame sprite commit from the NMI frame service: shadow → `$D000-$D02E`, `$D010` assembly, sprite pointers, `sprPubMask` gate, skipped while `sprBusy` is set |
-| `$FB31-$FBBF` | 143B | `font-help.inc` | REU font helpers (`bootFontResolve` + `fontDmaTo` + `fontGlyph`); the `fs-offset.inc` macros it expands live here too |
-| `$FBC0-$FBEA` | 43B | `cursor-helpers.inc` | `dlFindMaster` + `dlInstallCursor` |
-| `$FBEB-$FC0A` | 32B | `kernel/slot-shadow.inc` | `clearSlotShadows` — zeroes a new task's ZP shadow when its slot is reused |
-| `$FC0B-$FC3E` | 52B | — | ✓ Free — the code chain's growth room. Growing past `$FC3E` trips the `$FC3F` anchor |
+| `$FB31-$FB9E` | 110B | `font-help.inc` | REU font helpers (`bootFontResolve` + `fontDmaTo`); the `fs-offset.inc` macros it expands live here too |
+| `$FB9F-$FC3E` | 160B | `frame-split.inc` | the raster splits: `timerNmi`, `hookRun`, `splitArm` -- one block, up to the `$FC3F` anchor (no chain growth room left) |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
-| `$FF7E-$FFD6` + `$FFE6-$FFE8` | 92B | `main.asm` + `frame-state.inc` | `sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings (`$FF7E-$FFA4`), the per-task hook tables and `frameScroll`'s vector (`$FFA5-$FFD6`), plus the `kLibHold` stub at the far end (`$FFD7-$FFE5` is free between them) — the block that must stay the last thing assembled. ⚠️ **The gfx scratch band below it ends at `$FF7D` with ZERO slack**: any growth anywhere in the kernel's code band collides with this block and fails the build |
+| `$FF7E-$FFDD` + `$FFE6-$FFE8` | 99B | `main.asm` + `frame-state.inc` | `sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings (`$FF7E-$FFA4`), the per-task hook tables, `hookRun`'s vector and the split bytes (`$FFA5-$FFDD`), plus the `kLibHold` stub at the far end (`$FFDE-$FFE5` is free between them) — the block that must stay the last thing assembled. ⚠️ **The gfx scratch band below it ends at `$FF7D` with ZERO slack**: any growth anywhere in the kernel's code band collides with this block and fails the build |
 | `$FFE9-$FFF5` | 13B | `kernel.asm` | `gfxSurfPrep`'s tail (the `cursorRow`/`cursorOn` stores, `jmp`ed to from `$CD5C`) — `$FFF6-$FFF9` is free, the run above the `$FF7E` block
 | `$FFFA-$FFFF` | 6B | — | hardware vectors |
 
@@ -154,12 +153,10 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$FC0B-$FC3E` (52B, the code chain's growth room), `$52DC-$52FF` (36B, the
-  loader's headroom below the pool), `$1775-$1795` and `$CF82-$CFA2` (33B each),
-  `$0F6C-$0F89` (30B, the kernel core's growth room), `$0A88-$0A9F` (24B),
-  `$CA08-$CA1A` (19B), `$FFD7-$FFE5` (15B, below `kLibHold`), `$CA62-$CA6A` (9B) and
-  the core's growth headroom `$13CD-$13D3` (7B); after those a tail of 5B-or-less
-  remnants, for **295B free in total** across **30 pockets** (`$1844` and `$CA6B`
+  `$52EF-$52FF` (17B, the loader's headroom below the pool),
+  `$0F7E-$0F89` (12B, the kernel core's growth room), `$CD02-$CD0B` (10B),
+  `$CA62-$CA6A` (9B), `$FFDE-$FFE5` (8B, below `kLibHold`) and the core's growth
+  headroom `$13CD-$13D3` (7B); after those a tail of 4B-or-less remnants, for **101B free in total** across **26 pockets** (`$1844` and `$CA6B`
   hold `printGlyphAt`) - excluding the 512B of fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 43B data-heap pocket at `$1D16`

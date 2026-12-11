@@ -36,6 +36,7 @@ rrPiece:
     sta $df07
     lda #>REU_CHUNK
     sta $df08
+    jsr splitGate               // not across a raster split (frame-split.inc)
     lda rrCmd
     sta $df01                   // one piece; the CPU runs on when it has moved
     tya
@@ -47,6 +48,7 @@ rrLast:
     lda rrLen
     sta $df07
     sty $df08
+    jsr splitGate
     lda rrCmd
     sta $df01
     pla
