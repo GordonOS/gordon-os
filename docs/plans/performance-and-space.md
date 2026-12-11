@@ -1724,6 +1724,27 @@ included.
   bigger in task memory to save REU space, which is plentiful.
 - **Raster splits through the raster IRQ** -- moved: the analysis and the NMI route that
   replaces it are item [V2](#v2-raster-splits-through-a-cia-2-nmi), which is now planned.
+- **Running the scheduler tick on the raster IRQ in the vertical blank** (considered
+  2026-12-11) instead of CIA #1's 59.2 Hz timer.
+  - *Gains:* one interrupt source in a fixed order (the sprite commit always first, never
+    delayed by a tick that lands just before line 0); preemptive switches, with their `sei`
+    time and REU transfers, move off the visible picture; `tickCount` becomes the frame count,
+    so per-tick updates are per-frame updates.
+  - *Costs:* **the music.** The SID player plays one jiffy and then `SYS_SLEEP`s N ticks
+    (`sidLoop` in `sid.asm`) with no catch-up, so its tempo IS the tick rate: at 50 Hz every
+    tune plays 15% slower and `musedit`'s tempo-to-row arithmetic (59.2 Hz jiffies) breaks.
+    Fixing that means a catch-up player (right tempo, notes on a 20 ms grid) or a player
+    stepped from its own interrupt (a redesign of sid.lib). Also: since R1 most switches come
+    from yields, sleeps and key waits, not the tick, so only the preemptive ones would move;
+    the tick rate would differ between PAL (50) and NTSC (60), changing sleeps, key repeat,
+    `blink` and the `speed` scaling; and the raster IRQ is masked by `sei` exactly like the
+    CIA's, so the tick's jitter under load is unchanged.
+  - *A middle ground, if wanted later:* keep the CIA tick for `tickCount`, sleeps and the
+    music, and move only slice expiry (preempting a task that has not yielded) to a raster
+    IRQ in the bottom border. Busy-task preemptions then land in the border; the catch is
+    that a sleeper woken by the CIA tick still needs a switch to run, so either the CIA tick
+    keeps waking and switching (mostly for the SID player) or wakes wait for the border and
+    the music problem returns.
 
 ---
 
@@ -3160,11 +3181,11 @@ polling. General raster splits at visible lines are **not** offered; see
 NMI route that can.
 
 **How to implement.**
-1. **Published state** (three bytes in a free kernel pocket, added to `kernel-data.inc`):
-   `vblOwner` (slot, `$FF` = none) and `vblAddrLo/Hi`. A task registers by writing the
-   address first and `vblOwner` (its own slot, from `SYS_GETTID`) last, inside `sei`/`cli`,
-   and unregisters by writing `$FF` to `vblOwner`. No call slot is needed. After L1 a
-   proper call (`kVblHook`) can replace the direct writes if preferred.
+1. **Published state**: `vblAddrLo/Hi` in `$401E-$401F`, the one 2-byte hole left in the
+   `$4000` block (finding 7: `Hi = 0` means "nobody"; the owner is `curTask` at
+   registration, kept by the handler). Registration goes through `SYS_VBLHOOK` = 14
+   (finding 13), whose `sei` makes the pair atomic and which takes the slot from `curTask`;
+   direct byte writes are the smaller alternative (question 2).
 2. **Dispatch** (`irq.inc`, core part 1 run), right after `jsr rasterCommit` in
    `irqHandler` (line 30):
    ```asm
@@ -3192,22 +3213,23 @@ NMI route that can.
    (The self-modified `jsr` runs with interrupts off, so nothing can interleave; an
    indirect `jmp` through a stub would work as well.) `VBL_DEADLINE` around line 40 keeps
    the callback's writes ahead of the first visible line (51 on PAL).
-3. **Clearing a stale registration.** Two places only, through one helper `vblForget`
-   (X = slot: if `vblOwner == X`, write `$FF`):
-   - `scSetAlive` ([syscall.inc:331](../../src/kernel/syscall.inc#L331)), so a reused slot
-     never inherits the previous task's address. Core part 2 has 10 B of headroom and B2
-     also wants 3 B there, so put one `jsr slotReset` in `scSetAlive` and do both B2's
-     `taskSleepTicks` clear and `vblForget` in that routine, in the core part 1 run.
-   - the swap-out in the loader ([dynload.inc:1333](../../src/kernel/dynload.inc#L1333),
-     `lda #TA_SWAPPED / sta taskState,x`): a swapped task's code is freed, and on restore
-     it may be reloaded elsewhere and is cold-started, so it must register again.
-   Dead and paused slots are already skipped by the state test in step 2.
+3. **Clearing a stale registration**, through one helper `vblForget` (X = slot: if the
+   registration is that slot's, clear `vblAddrHi`), at three places:
+   - **slot reuse:** inside `clearKArgShadow` ([slot-shadow.inc](../../src/kernel/slot-shadow.inc),
+     `$0FA0`), which already runs from `scSetAlive` for every recycled slot with X = the slot
+     (finding 3). It is mandatory: a thread child frees nothing, so its registration
+     outlives it (finding 9).
+   - **eviction:** in `dlEvFreeSingle` **before** `freeFromPool`
+     ([dynload.inc:1273](../../src/kernel/dynload.inc#L1273)), not at the later
+     `TA_SWAPPED` store, because the state still reads ALIVE while the pages are already
+     free (finding 8). Kill and exit store `taskState = 0` before anything is freed.
+   - **warm reboot:** from `warmBootReset`, through a `jsr` to another run (finding 10).
+   Dead, paused and swapped slots are also skipped by the state test in step 2.
 4. **Display hand-over.** When the owner loses the display, its callback stops running, but
-   any fine-scroll bits it left in `$D011`/`$D016` would carry over to the next owner. Reset
-   bits 0-2 of both registers (keeping the kernel's bits) on hand-over, next to the sprite
-   hand-over in `sprInstall` ([sprite.inc](../../src/kernel/sprite.inc), `$52DC`; the
-   loader band has 9 B), or document that a callback owner restores them itself on
-   `kbFocus` change.
+   any fine-scroll or 38-column/24-row bits it left in `$D011`/`$D016` would carry over to the
+   next owner. Clear bits 0-3 of both registers in the mode switch's existing
+   read-modify-writes ([gfx.inc:222-235](../../src/kernel/gfx.inc#L222)), ~8 B across four
+   sites (finding 11).
 5. Document the contract in [kernel.md](../kernel.md) and limitations.md §4 (sprites and
    the display).
 
@@ -3224,8 +3246,9 @@ NMI route that can.
 - It may be skipped on a late frame, so the task must not count calls to measure time;
   use `sprFrameCount` for that.
 
-**Space.** ~40 B dispatch and ~15 B `vblForget`/`slotReset` in the core part 1 run, 3 B of
-data, a few bytes at the two clear sites. No pool cost: tasks that do not register pay
+**Space.** ~40 B dispatch and ~15 B `vblForget` in the core run (`$0EC0-$0F9F`, 224 B;
+finding 5), ~22 B for `SYS_VBLHOOK`, 2 B of data in `$401E-$401F`, a few bytes at the three
+clear sites and ~8 B for the hand-over reset. No pool cost: tasks that do not register pay
 nothing, and `basic`/`musedit` are unchanged.
 
 **Traps.**
@@ -3240,10 +3263,10 @@ nothing, and `basic`/`musedit` are unchanged.
 **Verify.** See *Verification, whichever option is chosen* at the end of this item — the list
 below the findings supersedes the sketch's own.
 
-**Done when** a display owner's register updates land at the frame boundary — a `kSetGfxColor`
-border change never tears, a fine-scroll offset never tears and never leaks to the next owner
-— and, for the callback form only, no slot reuse, kill, eviction or display switch can run a
-stale callback.
+**Done when**, per option shipped: **B1** — a `kSetGfxColor` border or background change
+never tears; **B2** — a fine-scroll offset never tears and never leaks to the next owner;
+**A** — no slot reuse, kill, eviction, warm reboot or display switch can run a stale callback.
+All of them: frames skipped under load are counted (finding 14), never torn.
 
 **Findings from a re-check against the current tree (not implemented yet; do not start
 until the questions below are answered).**
@@ -3263,13 +3286,10 @@ until the questions below are answered).**
    before the `jsr`. So `nmiHandler` should also drop the registration (`vblOwner = $FF`)
    when it sees the flag, and get the loop abandoned -- for example by replacing the saved
    PC with the dispatch's return point, so the RTI leaves the callback.
-3. **The slot-reuse clear needs no new helper.** Step 3's `slotReset` predates item 2:
-   `clearKArgShadow` ([slot-shadow.inc](../../src/kernel/slot-shadow.inc), `$0FA0`) already
-   runs for every recycled slot from `scSetAlive` with X = the slot, so `vblForget` belongs
-   inside it. The swap-out site is still `lda #TA_SWAPPED / sta taskState,x`
-   ([dynload.inc:1332](../../src/kernel/dynload.inc#L1332)) — but see item 8: that store is
-   *after* the victim's pages are freed, so it is not the only place the registration has to
-   go.
+3. **The slot-reuse clear needs no new helper.** `clearKArgShadow`
+   ([slot-shadow.inc](../../src/kernel/slot-shadow.inc), `$0FA0`) already runs for every
+   recycled slot from `scSetAlive` with X = the slot, so `vblForget` belongs inside it
+   (step 3). The eviction clear is a separate site: see item 8.
 4. **Paths and numbers.** The task-facing data file is
    [`src/tasks/kernel-data.inc`](../../src/tasks/kernel-data.inc). The callback's deadline must
    lie after the sprite commit's own (`SPR_COMMIT_DEADLINE` = line 30,
@@ -3283,7 +3303,7 @@ until the questions below are answered).**
 6. **No task uses it today.** No task writes `$D011`/`$D016` fine scroll, and no task pokes a
    colour register directly — `kSetGfxColor` is the only path that reaches `$D020-$D023`, and
    only `basic` uses it (the border, once). The tasks that pace to the frame (`edit`, `godzi`,
-   `ipctest`, `mtest`) poll `frameCount` and work. So the callback option pays off only with a
+   `ipctest`, `mtest`) poll `sprFrameCount` and work. So the callback option pays off only with a
    new consumer; the fine scroll is the one worth building, and the colour path (item 12) is
    already live.
 7. **Two published bytes are enough, and `Hi = 0` is a safe "nobody".** No task's code can
@@ -3344,6 +3364,24 @@ until the questions below are answered).**
     check. Cost: 2 B of table plus ~20 B of handler, against 0 B for direct writes that move
     the ordering rule into every caller and validate nothing. (The inert syscall slots 8 and
     9 are spoken for as ABI placeholders — do not reuse them.)
+14. **Line 0 is not on time either.** The kernel's raster IRQ is masked by the same `sei`
+    windows V2 lists: `printChar` holds interrupts off for its whole 715 cycles, and its
+    scroll for an estimated 15-20k cycles -- most of a frame. While any task prints and
+    scrolls, the line-0 dispatch arrives late, the deadline skips it, and the frame keeps
+    the previous values. Skipping keeps every option tear-free, but B2's fine scroll (and
+    A's callback) **stutter whenever anything prints**; B1 only delays a colour change by a
+    frame. The skip rate under load has to be measured (question 11), and a scroller that
+    prints its own status text will see it.
+15. **B1 and B2 could run from V2's NMI instead.** They only copy bytes into VIC registers --
+    no kernel state, no calls -- so they are safe in NMI context. Timed in the bottom border
+    (lines ~251-311), they would apply on time through every `sei` window, with a longer safe
+    window than "after line 0, before 51"; only REU transfers (CPU halted) would still delay
+    them. That makes V2's frame timer the frame-boundary service, with the raster IRQ keeping
+    the sprite commit alone -- and it reverses the order of the work (V2's timer first). The
+    callback (A) gains nothing from it: its NMI-context rules would be stricter still.
+16. **B2's shadow covers bit 3 as well.** A scroller hides the ragged edge with the
+    38-column (`$D016` bit 3) and 24-row (`$D011` bit 3) settings, so the shadow carries bits
+    0-3, and item 11's hand-over reset clears the same four bits.
 
 *Three ways to deliver it* (they share the same dispatch point — inside the raster branch of
 `irqHandler`, after `jsr rasterCommit`, with `I=1` — and differ in what the frame boundary
@@ -3361,7 +3399,7 @@ registers on every switch, so documenting "the kernel owns `$D020-$D023`" is con
 but it is a behaviour change and belongs in `limitations.md`.
 
 **B2. A fine-scroll shadow.** Two published bytes — `vblD011`/`vblD016`, the fine-scroll
-values the owner wants — applied to bits 0-2 at line 0, ~30 B. No code execution, so the
+and 38-column/24-row values the owner wants — applied to bits 0-3 at line 0 (finding 16), ~30 B. No code execution, so the
 whole stale-pointer class of hazards (items 1, 2, 8, 9, 10) simply does not exist; the worst
 a stale value can do is shift the picture by up to 7 pixels for one frame. It still needs the
 hand-over reset of item 11, and the shadow must be cleared with it.
@@ -3404,7 +3442,7 @@ service for the display owner".
   keep interrupts off for most of a frame and stall the tick (and the music).
 - **Options, cheapest first:**
   1. *Accept an occasional torn frame.* V1 does the fine scroll; the task does the coarse
-     step itself every 8 frames, in its own context, timed from `frameCount`. Most steps land
+     step itself every 8 frames, in its own context, timed from `sprFrameCount`. Most steps land
      cleanly; a delayed one tears for one frame. Needs only V1 -- the obvious first demo,
      and it measures how often a step lands late.
   2. *A REU "camera".* Keep a picture (or text) larger than the screen in the REU and DMA the
@@ -3432,6 +3470,8 @@ service for the display owner".
 - **cycles** (`tools/measure-cycles.py --only irq`): two ceilings, "line-0 path, nothing
   registered" (must stay within a few cycles of today) and "line-0 path, registration live",
   plus the `--only scroll` window the questions below ask for.
+- **skip rate** (finding 14): count applied frames against `sprFrameCount` over a few seconds
+  while another task prints continuously, so the stutter under load is a number, not a guess.
 - **VICE** (`tests/vice/`): a tear is not measurable from one framebuffer read, so check
   *behaviour* instead — a callback or an applied shadow should advance a counter at **~50/s,
   not ~59/s** (the tick's 59.2 against the display's 50.1 is the discriminator); a
@@ -3466,7 +3506,10 @@ service for the display owner".
     registers, tasks use `kSetGfxColor`), and should the now-redundant immediate write in
     `gfx.lib` be dropped in the same change?
 11. Before starting: add `--only scroll` to `measure-cycles.py`, so the scroll's interrupts-off
-    window is measured rather than estimated.
+    window is measured rather than estimated -- it sets the skip rate of finding 14.
+12. Where should B1/B2 run: at line 0 in the raster IRQ (V1 alone, skips frames under
+    printing), or from V2's NMI in the bottom border (finding 15: on time, but V2's timer
+    comes first)?
 
 ### V2. Raster splits through a CIA #2 NMI
 
@@ -3572,9 +3615,18 @@ known raster line, then fires at that line every frame whatever the kernel is do
    bad line the VIC holds the CPU for 40-43 cycles. A colour split's edge can therefore move
    by up to one line: fine for a band that changes in the border or between text rows, not
    for cycle-exact effects (those need the usual double-interrupt tricks).
-7. **REU transfers still delay it.** The CPU is halted for a whole transfer, so splits glitch
-   during a screen switch (10 KB), a text scroll (~6 KB twice) and large task transfers
-   (`granim`'s 2 KB chunks). A game that does not print or stream is clean.
+7. **REU transfers still delay it -- the `sei` windows do not.** The NMI ignores `sei`, so a
+   context switch's ~1,100 interrupts-off cycles cost a split nothing; only the CPU halt of
+   an REU transfer does (the REU holds the bus, and the NMI waits with everything else).
+   - *The switch's own transfers are small:* the used part of the stack page, the 16-byte
+     switch block, the task's declared ZP window (`zpDma`, up to ~240 B -- `basic` declares
+     `$04-$EF`) and two single bytes. At about a byte a cycle that is at most ~4 lines, and
+     only when a switch straddles the split's line.
+   - *The large ones are the problem:* a screen switch (8 KB bitmap + 1 KB matrix, ~160
+     lines), a text scroll (`scrollScreenFocused`: R x 320 B out to the REU bounce buffer and
+     back, up to ~7.7 KB each way, ~120 lines each, plus R x 40 for the matrix), and task
+     streams (`granim`'s 2 KB chunks, ~32 lines; file reads and task loads). A split that
+     falls inside one lands up to 100+ lines late, mid-picture. Step 6 below removes them.
 8. **No PAL/NTSC detection today.** The kernel assumes PAL (comments only). The usual test
    (does the raster reach line 311?) is a few bytes of init; NTSC periods are 17,095 cycles
    (65 x 263), or 16,768 on old NTSC machines (64 x 262).
@@ -3586,25 +3638,56 @@ known raster line, then fires at that line every frame whatever the kernel is do
 **How to implement (sketch).**
 1. **Boot:** detect PAL/NTSC, then lock CIA #2 timer A to the frame (wait for the raster line
    under `sei`, load the latch, start the timer continuous) and enable its NMI (`$DD0D` =
-   `$81`). Init code: ~30 B, which competes with R4 for the 36 B init tail at `$0AAC`.
+   `$81`). Init code: ~30 B, in the 62 B init tail at `$0A92-$0ACF`, which R4 also wants.
 2. **NMI dispatch**, in front of R3's handler: read `$DD0D`; timer bit set -> run the display
    owner's split routine (if registered, the owner resident, as V1's state test) and reload
    the latch for the next event; otherwise fall into R3's RESTORE code. ~15 B; the pinned
    `$FFA5` block has 2 B free, so part of R3's code moves to the `$1BC3` run behind a `jmp`.
 3. **`stackDma`:** park SP before the switch-in transfer (finding 4).
 4. **Registration:** a split table (line/period and routine) owned by one slot, cleared on
-   kill, swap-out and slot reuse (`clearKArgShadow`), and inactive while its owner does not
-   hold the display -- the same rules as V1.
+   slot reuse (`clearKArgShadow`), on eviction **before** the pages are freed (V1 finding 8:
+   `taskState` still reads ALIVE while `dlEvFreeSingle` frees them) and on a warm reboot, and
+   inactive while its owner does not hold the display -- the same rules as V1.
 5. **Display switch:** restore every register a split may touch when the display changes
    hands.
+6. **Transfers that never straddle a split.** Every large transfer goes through a handful of
+   kernel primitives -- `reuToC64`, `reuFromC64`, `reuFillC64`, `reuFillReu`, `reuGo` and
+   `reuDmaRange`'s transfer step -- and the libraries start none of their own (the only task
+   that writes `$DF01` is the boot task). So one shared helper (~35-45 B, replacing each
+   primitive's `sta $df01 / jsr reuWait` tail) can issue a long transfer as chunks:
+   - **Why it is cheap.** With auto-reload off (the kernel's setting) the REU leaves its C64
+     and REU address registers just past the last byte, so a further chunk is only a new
+     length and a trigger, ~10-15 cycles. 256-byte chunks add ~750 cycles to a 7.7 KB scroll
+     transfer (~5%) and cap a single halt at ~256 cycles (~4 lines, a little more across bad
+     lines).
+   - **Sized by the time to the next split.** CIA #2's timer A counts down the cycles to the
+     next split, and its counter (`$DD04/$DD05`) can be read at any time. Before each chunk the
+     helper reads it: far from a split, a full chunk; close to one, a chunk shortened to end
+     before it (with a margin for bad lines), or a wait until the NMI has fired. No transfer
+     ever overlaps a split, so the transfers add no jitter at all -- what is left is the NMI's
+     own wait for the current instruction (at most a line). ~20 B more than fixed chunks.
+   - **Off without splits.** One flag, set while a split table is registered: with none the
+     helper issues a single transfer exactly as today, so the 5% is paid only while splits are
+     live.
+   - **What it does not change.** The scroll still runs inside `printChar`'s `sei`, so the
+     raster IRQ (V1 at line 0) gains nothing; the chunking serves the NMI -- V2's splits, and
+     V1's B1/B2 if they run from the NMI (V1 finding 15).
+   - **The switch's own transfers are left alone:** they are short (finding 7).
 
 **The split routine's contract** (as V1's callback, stricter): runs in NMI context, possibly
 inside any kernel code including an interrupt handler; touches only VIC registers and its
-own bytes; no kernel calls, no zero page, no `kArg`, no REU registers; a few bytes of stack;
+own bytes; no kernel calls, no zero page, no `kArg`, no REU registers (an NMI can now arrive
+between the chunks of a transfer, with the REU registers half set up); a few bytes of stack;
 ends with `rts`; short (a few lines' worth of cycles).
 
-**Space.** ~15 B dispatch, ~30 B init, ~4 B `stackDma`, a few bytes of data and the
-registration clear. Tight but plausible with the `$1BC3` run (160 B).
+**Space.** ~15 B dispatch, ~30 B init, ~4 B `stackDma`, ~55-65 B for the split-aware transfer
+helper (step 6), a few bytes of data and the registration clear. The helper fits the 224 B
+core run or the `$1BC3` run (149 B).
+
+**Effort.** The timer, dispatch and registration as sketched; step 6 is about a day on top
+for the helper and the six call sites with fixed chunks, and half a day more to size the
+chunks from the timer. Build it inside V2, timer first, so the chunking never ships without
+its consumer.
 
 **Traps.**
 - An NMI can land anywhere, including inside R2/R3's own handlers and the IRQ handler: the
@@ -3612,16 +3695,31 @@ registration clear. Tight but plausible with the `$1BC3` run (160 B).
 - A crashing split routine (`BRK` in NMI context) and a looping one need the same handling
   V1's findings describe -- a "split running" flag consulted by `irqBrk` and the RESTORE path.
 - The RESTORE path must keep working with the timer running (finding 5).
+- **The REU's address carry-on must be confirmed on the C64 Ultimate** before step 6 relies on
+  it, not only in VICE. The fallback is to reload the addresses per chunk (~20 cycles more
+  each).
+- **An NMI can swallow a `BRK`.** If the NMI arrives during a `BRK`'s interrupt sequence, the
+  6502 takes the NMI vector with B set in the pushed status, and the handler's `RTI` returns
+  past the `BRK`: R2's crash kill never runs and the task carries on into whatever follows.
+  With 50 NMIs a second it is rare but real; the NMI handler can detect it (B set in the
+  pushed status) and hand over to `irqBrk`. An IRQ hijacked the same way re-fires, because
+  the IRQ line is level-triggered.
+- **The two NMI sources nest.** A split can interrupt the RESTORE handler and the RESTORE edge
+  can interrupt a split. That is safe as long as each reads `$DD0D` once and the two touch
+  disjoint state (VIC registers against `breakReq` and the keyboard matrix).
 
 **Questions to answer before implementing.**
 1. Which first use: a colour bar demo, or a status line over V1's scrolling field?
 2. How many events per frame to support (a fixed small table, or one routine that reloads
    the latch itself)?
-3. Registration: published bytes, an inert syscall slot (8 or 9), or a library entry?
+3. Registration: published bytes, a new syscall (the next free number after V1's
+   `SYS_VBLHOOK`; the inert slots 8 and 9 stay ABI placeholders, V1 finding 13), or a
+   library entry?
 4. NTSC: detect and support both, or PAL only with a refusal on NTSC?
 5. Who restores split registers on a display switch: the kernel (a fixed register list) or
-   the owner?
-6. Init space: V2's ~30 B or R4 in the `$0AAC` tail, and where does the other go?
+   the owner? (With V1's B1 in, the four colour registers are re-applied from the per-task
+   colours at every frame start already, which covers the colour half.)
+6. Init space: V2's ~30 B or R4 in the `$0A92` tail (62 B), and where does the other go?
 
 **Verify.**
 - A demo task with two splits (background colour at two visible lines): steady, edge wobble
@@ -3630,6 +3728,12 @@ registration clear. Tight but plausible with the `$1BC3` run (160 B).
 - F-key away and back: the split stops and resumes; the other screen shows no leftover
   colour. `kill` the task, `run` another into the slot: nothing stale runs.
 - A stress run of task switches with the timer running: no stack corruption (finding 4).
+- **Chunked transfers (step 6), py65:** each primitive gives byte-identical results chunked and
+  whole (C64 to REU, REU to C64, both fills, a bank crossing in `reuDmaRange`), and the
+  longest single halt per primitive is measured (`measure-cycles.py`), with ceilings.
+- **Chunked transfers, VICE:** the two splits hold their line while another task scrolls text
+  past the bottom of the screen and `granim` streams a film, and an F-key screen switch does
+  not move them.
 
 **Done when** a registered task gets splits at visible lines that hold while other tasks
 print and switch, RESTORE still works, and no slot reuse, kill, eviction or display switch
