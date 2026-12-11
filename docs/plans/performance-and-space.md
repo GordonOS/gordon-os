@@ -3557,6 +3557,12 @@ service for the display owner".
   broad VICE session (frame counter 0.85 per tick, hand-over values after a switch with
   scroll bits set), `tests/vice/basic.py` (`PEN0` reaches `$D021`, a `POKE 53280` stays).
 
+*Second part, done (2026-12-11): B2, built as [V2](#v2-raster-splits-through-a-cia-2-nmi)'s
+part 3.* The fine scroll runs from V2's NMI, not at line 0 (question 12); published bytes, not
+a syscall (A is not built: no consumer needs code in the blank yet); both directions
+(question 4); two demos, a text scroller and a bitmap picture (question 5); the coarse step is
+demo code (question 7). V1's box stays open until A is decided.
+
 *Questions to answer before implementing:*
 1. **A, B1, B2, or a combination** (B1 + B2, with A later if a consumer needs code)?
    B1 is in (above); B2 and A wait on question 12.
@@ -3809,6 +3815,55 @@ pan).
 - **To check on the C64 Ultimate:** the pieces rely on the REU advancing its addresses between
   transfers (VICE and the 1750 do). A scroll and a screen switch looking right there confirms
   it; if not, `reuRun` reloads the addresses per piece (~20 cycles more each).
+
+**Part 3, done (2026-12-11): B2's fine scroll and two demos.** Decided: published bytes rather
+than a syscall; both demos, a text ticker and a bitmap pan; a generated test pattern; coarse-step
+tearing accepted and measured (step 7 below decides whether to do more).
+- `frame-scroll.inc` (58 B at `$FFA5`, after the library names): the published `fineOwner`
+  `$FFA5`, `fineD011` `$FFA6`, `fineD016` `$FFA7` (`kernel-data.inc`), then `frameScroll`,
+  which `frameService` calls when the NMI is on time: the owner's low bits of `$D011`/`$D016`
+  while it is the display owner, the standard ones (25 rows, 40 columns, Y 3, X 0) otherwise,
+  keeping the rest of each register. So other screens show normal borders, and switching back
+  restores the owner's within a frame. `clearKArgShadow` (now 42 B, `$0F96`) gives the bytes
+  up when the owner's slot is reused, `frmTimerInit` at boot. `TASK_ABI` 6.
+- **The coarse step chases the beam.** The first versions copied the shifted picture at the
+  start of the next frame, racing ahead of the beam. Pan's 25 `kReuDmaRange` rows could not
+  keep up: the beam overtook the copy on **every** step, at row 4 at the latest. Ticker's
+  single 7,992 B transfer kept up alone but tore on 22% of steps beside `spirog`, which delays
+  the start. Both demos now copy in the frame that still shows the last fine value, each char
+  row only after the beam has drawn it, so the next frame shows the new cells and the new fine
+  value (set below the picture by the NMI) together. Each row then has almost a whole frame
+  to arrive. Ticker moves its 8,000 B save to the slot into the frame before the step, where
+  nothing on screen changes.
+- **Writes only while displayed.** The demos write the framebuffer directly, so each row
+  tests `kbFocus` with the write under `sei`. Without that, a display switch during a copy put
+  rows on the shell's screen (reproduced: the VICE test fails with the guard removed). A
+  stopped copy redraws the whole picture once the screen is back.
+- **The demos.** `ticker` (horizontal, 38 columns; column 39 is always hidden, so the new
+  column is printed there four rows a frame) and `ticker v` (vertical, 24 rows; row 24 is
+  hidden only under Y scroll 7, so the new line is built off screen from `gordon.fnt` glyphs,
+  six a frame, and copied in at the step). `pan` scrolls a 640 x 400 pattern (`pan.wid`,
+  `tools/gen-pan-pattern.py`, 32,000 B) diagonally, bouncing off the edges; `pan h` / `pan v`
+  keep to one axis. At an edge an axis holds for one frame, which keeps both axes stepping in
+  the same frame: without the hold, the first bounce put the X and Y steps on different
+  frames, copies ran back to back and the diagonal tore beside `spirog`. The patterns are
+  white on black, so the colour matrix never moves (pan prints a space in every cell first:
+  `kClearScreen` leaves the matrix at bg0, black on black).
+- **Measured** (`tests/vice/fine-scroll.py`, VICE at 200%, 10 s each): every demo **0 late
+  coarse steps** alone and beside `spirog` (about 12 steps a second, so ~120 each).
+- Kernel free 450 -> 374 B (30 pockets): `frame-scroll.inc` 58, `clearKArgShadow` +10,
+  `frmTimerInit` +5, `nmi.inc` +3.
+- Tests: `tests/py65/frame_service.py` (39 checks: the owner's bits while displayed, display
+  enable kept off when blanked, the standard bits for another screen or no owner, nothing when
+  late, the slot-reuse and boot clears); `tests/vice/fine-scroll.py` (five runs: border modes,
+  late steps alone and beside `spirog`, 8 switches to the shell and back with its screen
+  intact, the hand-over and exit); `verify-map` (374 B), the alias check, the cycle ceilings,
+  the py65 suite, the source gates.
+- **Step 7 (provisional): decide whether coarse-step tearing is worth more work.** With the
+  chase, a step tears only when the demo is held off the CPU for most of a frame mid-copy;
+  measured 0% beside a busy task. Keep as is unless a real scroller shows torn frames. The
+  options if it does: a kernel copy helper that chases the beam itself (no task switch
+  mid-copy), or copying while preemption is held off.
 
 **Effort.** The timer, dispatch and registration as sketched; step 6 is about a day on top
 for the helper and the six call sites with fixed chunks, and half a day more to size the
