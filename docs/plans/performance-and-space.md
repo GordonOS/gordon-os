@@ -88,7 +88,7 @@ Open, in order:
 12. [x] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
 13. [x] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 14. [x] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
-15. [ ] [S3](#s3-twenty-task-slots-instead-of-twenty-four) — twenty task slots instead of twenty-four (decided 2026-12-11: before S2, to fund the kernel space S2 and later items will want)
+15. [x] [S3](#s3-twenty-task-slots-instead-of-twenty-four) — twenty task slots instead of twenty-four (decided 2026-12-11: before S2, to fund the kernel space S2 and later items will want)
 16. [ ] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing in `sprite.lib`, on V2's raster splits
 17. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
 18. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
@@ -130,7 +130,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
 - The kernel is laid out in chains of code with `.pc` pins between them, and many
   addresses are ABI: tasks and `gfx.lib` hard-code them, and `main.asm` asserts them.
   `tools/verify-map.ps1` rebuilds the kernel and checks every free pocket. It expects
-  **705 B across 30 pockets** today. A change that is meant to move those figures passes
+  **261 B across 32 pockets** today. A change that is meant to move those figures passes
   `-ExpectTotal`/`-ExpectPockets` and updates [memory-map.md](../memory-map.md) in the same
   commit.
 - **Kernel core part 1** (`$0810-$0EBF`: `init`, scheduler, IRQ, the syscall dispatcher and
@@ -152,11 +152,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
   covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
 
 **The kernel's free space is a shared budget.** [verify-map.ps1](../../tools/verify-map.ps1)
-reports **705 B across 30 pockets** today, and four runs hold nearly all of it: **224 B** at
-`$0EC0-$0F9F` beside core part 1, **149 B** at `$1BC3-$1C57` (the stub band's tail, below
-`screen.lib`'s pinned name), **73 B** at `$CCC3-$CD0B` (after `readstr-resume.inc`, below the
-pinned `libNameLo`) and **62 B** at `$0A92-$0ACF` (`init`'s tail, below `osName`). Everything
-else is 36 B or smaller, and the `$ECDC` code chain's own tail is **13 B**.
+reports **261 B across 32 pockets** today, and six runs hold nearly all of it: **104 B** at
+`$429C-$4303` (between `cmdArgsBuf` and the dynamic task tables — the kernel data
+block's one sizeable pocket), **18 B** at `$CCFA-$CD0B` (after `frame-scroll.inc`, below the
+pinned `libNameLo`), **17 B** at `$52EF-$52FF` (the loader's headroom), **16 B** at
+`$FFD6-$FFE5` (between the frame state and `kLibHold`), **12 B** at `$0F7E-$0F89` (after
+`reu-run.inc` in core part 1) and **9 B** at `$CA62-$CA6A`. Everything else is 8 B or
+smaller, and the `$ECDC` code chain has **no** growth room left (it ends against the `$FC3F`
+scratch anchor).
 
 The items below still want kernel code:
 
@@ -2911,12 +2914,12 @@ interrupt switched off.
 
 ### S3. Twenty task slots instead of twenty-four
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** Every per-task array is `MAX_TASKS` bytes long and there are **38** of them,
 so the block at `$4050` is 912 B at 24 slots. Four slots that no session has ever used cost
-**152 B**, and the kernel has 101 B free in 26 pockets — none bigger than 17 B, none able to
-hold a routine.
+**152 B**, and the kernel was down to 101 B free in 26 pockets — none bigger than 17 B,
+none able to hold a routine.
 
 **What it solves.** **160 B** (measured: the free total goes 101 B in 26 pockets to 261 B in
 32). The bulk of it lands as **one contiguous run**, `$429C-$4303` (104 B): the per-task
@@ -3042,7 +3045,7 @@ can be moved down the screen behind the beam: more "virtual" sprites than 8.
   the frame hook. The library must stay loaded while its hook is registered: the hook
   address points into it, so the task holds the library (`kLibHold`) for as long as it
   multiplexes, and the hook is taken out before the library can go.
-- **No kernel code** is expected (the kernel has 101 B free): the splits, the commit and
+- **No kernel code** is expected (the kernel has 261 B free): the splits, the commit and
   the per-task hook are all in place.
 - **A demo task:** e.g. 24 bouncing balls in three bands of 8, each band reusing the 8
   hardware sprites; then measure how many hold up under load (the split test's BASIC
