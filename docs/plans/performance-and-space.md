@@ -3722,6 +3722,29 @@ ends with `rts`; short (a few lines' worth of cycles).
 helper (step 6), a few bytes of data and the registration clear. The helper fits the 224 B
 core run or the `$1BC3` run (149 B).
 
+**Part 1, done (2026-12-11): the frame timer and the NMI frame service.** Decided: the
+frame-start work runs from this NMI rather than at line 0 (V1 question 12), PAL and NTSC are
+both detected, task splits come later, and B2 gets two demos (a text ticker and a bitmap
+pan).
+- `frame-timer.inc` (`frmTimerInit`, 99 B at the end of core part 1, `$0EC9`): measures the
+  last raster line (PAL 311, NTSC 262, the first NTSC VIC 261), loads CIA #2 timer A with the
+  frame less one (19,655 / 17,094 / 16,767), starts it continuous on the fire line (PAL 300,
+  NTSC 13 -- the start of the lines no screen shows) and enables its NMI. Measured in VICE:
+  the timer stays locked to its line.
+- `nmi.inc` (139 B at `$1BC3`, replacing the `$FFA5` handler): reads `$DD0D` once; the
+  timer runs `frameService` (B1's colour apply, moved from line 0, on time while the timer's
+  high byte is at least `frmOnTimeHi`); RESTORE keeps R3's behaviour; a pushed status with B
+  set goes to `irqBrk` (the swallowed-`BRK` trap). It builds `irqHandler`'s stack frame.
+- `stackDma` parks SP at `$0F` before the switch-in transfer (finding 4; +13 cycles on a full
+  switch, ceilings raised).
+- Kernel free: 661 -> 539 B (the `$FFA5` block's 65 B are free again).
+- **Late NMIs measured** (temporary counting build, VICE at 100%, 4 s): idle 0%; BASIC
+  printing and scrolling non-stop **10-11%** (against 13% for line 0). The REU transfers hold
+  the CPU for most of each scrolling frame, which is what step 6 is for.
+- Tests: `tests/py65/frame_service.py` (29 checks: the timer on three VICs, the frame
+  service's on-time test, the NMI's three paths, the raster test, the SP park); the VICE
+  session and `basic.py` (colours through the NMI) pass.
+
 **Effort.** The timer, dispatch and registration as sketched; step 6 is about a day on top
 for the helper and the six call sites with fixed chunks, and half a day more to size the
 chunks from the timer. Build it inside V2, timer first, so the chunking never ships without
