@@ -87,7 +87,7 @@ Open, in order:
 11. [x] [F1](#f1-shell-history-and-completion) — shell history and completion
 12. [x] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
 13. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
-14. [ ] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
+14. [x] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
 15. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
 16. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
 17. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
@@ -2831,7 +2831,7 @@ binary loads.
 
 ### V3. The sprite commit from the NMI
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** `rasterCommit` (the sprite shadow to `$D000-$D02E`, the pointers, the collision
 latch, `sprFrameCount`) runs from the raster IRQ at line 0, and every `sei` window holds that
@@ -2867,6 +2867,45 @@ text output.
 **Verify.** py65: the commit from the NMI publishes the shadow, skips while the busy byte is
 set, and counts frames; VICE: the late-frame measurement (sprites and `sprFrameCount`) while
 BASIC prints and scrolls -- 0 missed commits -- and the games and `sprdemo` unchanged to watch.
+
+**Done (2026-12-11).** Decided: a busy byte (only one setter needed it), and the raster
+interrupt switched off.
+- `frameService` (nmi.inc) counts `frameCount` first, every frame, late or not; then, on time,
+  the colours, `spriteCommit` (`sprite-commit.inc`, renamed from `rasterCommit`, 105 B at
+  `$FAC8`), then `frameScroll`. The border covers sprites until line 51, so the commit only has
+  to finish before the picture; the colours stay first because the border itself shows.
+- Torn state: of the writers counted, only `kSpritePos` writes several published bytes. It
+  raises `sprBusy` (`$CFFD`, published for `sprite.lib`) around its three stores and the
+  commit skips that frame. `sprInstall` clears `sprPubMask` while it swaps the live state, so
+  such a frame publishes no sprites (the display switch is blanked anyway). `kSpriteReg`,
+  `warmSpriteReset` and `clearSlotSprite` write single bytes.
+- The collision latch moved to the hardware: `kSpriteCollide` reads `$D01E`/`$D01F` directly
+  (they collect until read and clear on reading), and `sprInstall` reads them away at a
+  hand-over. That removed the commit's read-modify-write of two kernel bytes, which an NMI
+  could have raced with `kSpriteCollide`'s clear.
+- `$D01A = 0`: `irqHandler` has no VIC branch, and the CIA #1 tick is its only source.
+  `frameCount` stays pinned at `$CFFF`; `$CFFE` is free.
+- `frameCount` now changes at the fire line (PAL 300, NTSC 13), below the picture.
+  `ticker` and `pan`'s beam chase treat PAL lines 300-311 as the coming frame's lead-in.
+- **Found with it: the beam's line must be read as one value.** The demos read `$D011` bit 7
+  and then `$D012`; a wrap from line 311 to 0 between the two reads gives line 256. With the
+  lead-in test that read as "below the picture", so a copy could start before the beam had
+  drawn the rows it replaced: visible tearing at the top of `ticker` with `pan v` running
+  behind it (5-7 of ~27 steps late), and none with each read consistent (`tkBeam`/`pnBeam`:
+  `$D012`, `$D011`, `$D012` again, repeat if it moved). kernel.md's *Frame state* states the
+  rule for any task that reads the line.
+- **Measured** (VICE at 200%, a counting build: `inc` at the publish): `sprdemo` displayed
+  with BASIC printing and scrolling non-stop behind it -- the raster-IRQ build missed **31 of
+  1,037** commits (3.0%; its `frameCount` also lost the frames whose interrupt was dropped),
+  the NMI build **0 of 1,040**. Alone, both 0.
+- Kernel free 253 -> 295 B, 30 pockets (the IRQ branch 13, init's raster set-up 5, the
+  commit's collision part and deadline 24, `kSpriteCollide` 8; the NMI +6, `sprInstall` +3).
+  The hook's worst-case budget is now ~300 cycles: the commit runs before it. `TASK_ABI` 8
+  (`sprBusy` is new in `kernel-data.inc`).
+- Tests: `tests/py65/frame_service.py` (frameCount on time and late, the commit publishing,
+  skipped late and while `sprBusy` is set, no VIC branch in `irqHandler`), `sprite_slots.py`,
+  the py65 suite; VICE: `frame-hook.py`, `fine-scroll.py` (the demos on the new frame
+  boundary), the measurement above.
 
 ### R7. `compact check`: a read-only filesystem check
 
