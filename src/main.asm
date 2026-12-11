@@ -23,7 +23,7 @@
 //             + tcbLo/Hi, taskState, totalTasks, screen arrays,
 //               REU tables, task priorities, data heap
 //    $E000    Kernel utility library (jump table + routines)
-//    $FFFA    NMI vector -> nmiHandler (RUN/STOP+RESTORE breaks the focused task)
+//    $FFFA    NMI vector -> nmiHandler (nmi.inc: the frame timer, RUN/STOP+RESTORE)
 //    $FFFE    IRQ vector -> irqHandler
 //
 //  === SOURCE FILES (import order) ===
@@ -377,7 +377,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 
     .import source "kernel/char-shadow.inc"   // .pc = $CE00 (free $CDA6-$DFFF)
     .import source "kernel/libstubs.inc"      // .pc = $1A1B -- the lazy call cold path
-    .import source "kernel/frame-colors.inc"  // gfxColorApply, right after the stubs
+    .import source "kernel/nmi.inc"           // the NMI: frame timer + RESTORE, after the stubs
 
 // ==========================================
 //  Sprite support -- sprite.inc sets its own
@@ -402,7 +402,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: sheet code + stubs fit below char-shadow ($CE00)", (sprStubEnd <= $CE00) ? 1 : 0, 1
 .assert "sprite: char-shadow stays below the tune flag byte ($CFA3)", (charShadowEnd <= $CFA3) ? 1 : 0, 1
 .assert "libstubs must not grow past screen.lib's name at $1C58", (libStubsEnd <= $1C58) ? 1 : 0, 1
-.assert "frame-colors.inc fits below screen.lib's name at $1C58", (frameColorsEnd <= $1C58) ? 1 : 0, 1
+.assert "nmi.inc fits below screen.lib's name at $1C58", (nmiEnd <= $1C58) ? 1 : 0, 1
 .assert "sprite: frame code fits below the data heap ($1D40)", (sprFrameEnd <= $1D40) ? 1 : 0, 1
 .assert "sprite: tables fit below I/O ($D000)", (sprDataEnd <= $D000) ? 1 : 0, 1
 //  kScrollRegionDown's stub sits in the $FFF6 pocket; the NMI/IRQ vectors begin
@@ -1010,7 +1010,7 @@ libNameSprite:  .text "sprite.lib"; .byte 0
 libNameMouse:   .text "mouse.lib"; .byte 0
 .label libNameMouseEnd = *
 // --- gfxColorPending: 1 = a colour changed, the next frame start applies it ---
-//  gfx.lib's kSetGfxColor sets it; irqHandler's raster branch (gfxColorApply)
+//  gfx.lib's kSetGfxColor sets it; the NMI frame service (nmi.inc, frameService)
 //  writes the display owner's four colours and clears it. A direct write to
 //  $D020-$D023 is left alone until the next colour call or display switch.
 gfxColorPending: .byte 0
@@ -1078,59 +1078,6 @@ libNameSid:     .text "sid.lib"; .byte 0
 libNameIpc:     .text "ipc.lib"; .byte 0
 libNameFsread:  .text "fsread.lib"; .byte 0
 
-// ==========================================
-//  nmiHandler -- RUN/STOP+RESTORE breaks the task that owns the display
-// ==========================================
-//  RESTORE raises the NMI, the one interrupt a task cannot mask, so this is the way
-//  out of a task that hangs -- in a loop, or with interrupts disabled. RESTORE on its
-//  own does nothing: RUN/STOP must be held (column 7, row 7 of the matrix).
-//  The handler only RECORDS the request (breakReq = kbFocus); the timer tick kills
-//  that task, through sysKill, when it is the one running (irq.inc, irqSleepDone).
-//  An NMI can land anywhere, kernel critical sections included, so it changes no
-//  kernel state beyond that one byte, and puts $DC00 back for a keyboard scan it may
-//  have interrupted.
-//  A task that hung with interrupts off would never see a tick, so if the interrupted
-//  code is in the task pool and its saved status has I set, I is cleared in that
-//  saved status: the RTI returns with interrupts on and the tick can reach it. Code
-//  outside the pool -- the kernel -- is never changed that way: clearing I there
-//  could break a critical section.
-//  A shell (its parent is the boot slot, the test libFailExit uses) is never broken.
-nmiHandler:
-    pha
-    txa
-    pha
-    lda $dc00
-    pha                         // the column select a keyboard scan may be using
-    lda #$7f
-    sta $dc00                   // column 7
-    lda $dc01
-    lda $dc01                   // the second read, as the scan does (settle)
-    tax
-    pla
-    sta $dc00                   // put the scan's column back
-    txa
-    bmi nmiDone                 // row 7 high: RUN/STOP is not held -- RESTORE alone
-    ldx kbFocus
-    bmi nmiDone                 // nobody owns the display
-    lda taskParent,x
-    beq nmiDone                 // a shell: never broken
-    stx breakReq
-    tsx                         // $0101 X, $0102 A, $0103 P, $0104 PCL, $0105 PCH
-    lda $0105,x
-    cmp #>POOL_BASE
-    bcc nmiDone                 // interrupted in the kernel: leave its I alone
-    cmp #>POOL_END
-    bcs nmiDone
-    lda $0103,x
-    and #%11111011              // clear I: the tick can reach a task hung under SEI
-    sta $0103,x
-nmiDone:
-    pla
-    tax
-    pla
-    rti
-.label nmiHandlerEnd = *
-.assert "nmiHandler fits below kLibHold ($FFE6)", (nmiHandlerEnd <= $FFE6) ? 1 : 0, 1
 
 //  kLibHold is NOT a library entry -- it is library-system machinery -- and it
 //  is pinned at $FFE6 (jumptable.inc names it and the assert below holds the

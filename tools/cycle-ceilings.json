@@ -5,8 +5,8 @@
     "one task alive, switches to itself (next: task 1)": 174,
     "  same, 64-byte ZP window (next: task 1)": 174,
     "  priority 2, slice left (svSameTask) (next: task 1)": 38,
-    "two tasks, focused -> background (next: task 2)": 1102,
-    "  same, 64-byte ZP window (next: task 2)": 1390,
+    "two tasks, focused -> background (next: task 2)": 1115,
+    "  same, 64-byte ZP window (next: task 2)": 1403,
 
     "irqHandler up to jsr switchTask, totalTasks=2": 214,
     "irqHandler up to jsr switchTask, totalTasks=5": 274,

@@ -7,7 +7,7 @@
 //
 //  initTCB     -- build TCB from taskLo/Hi[X]
 //  initTCB_ptr -- build TCB from spawnPtr
-//  (the NMI handler, nmiHandler, is in main.asm's $FF7E block)
+//  (the NMI handler, nmiHandler, is in nmi.inc; its frame timer in frame-timer.inc)
 
 // ==========================================
 //  Boot entry ($0810)
@@ -26,7 +26,7 @@ start:
     sta $01
 
     // --- Hardware vectors (now writable RAM) ---
-    // NMI: just RTI -- prevents crash from RESTORE key
+    // NMI: the frame timer and RUN/STOP+RESTORE (nmi.inc)
     lda #<nmiHandler
     sta $fffa
     lda #>nmiHandler
@@ -273,10 +273,8 @@ reuReady:
     sta $dc0f                   // CRB: clear bit 7 -> TOD read mode
 
     // --- Interrupt control ---
-    // Disable CIA #2 IRQs (not used)
-    lda #$7f
-    sta $dd0d
-    lda $dd0d                   // read to ack any pending
+    // CIA #2 timer A: the NMI frame timer, locked to the frame (frame-timer.inc)
+    jsr frmTimerInit
 
     // Enable CIA #1 Timer A IRQ
     // $DC0D: bit 7=1 (set mask), bit 0=1 (Timer A underflow)

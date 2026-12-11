@@ -263,7 +263,7 @@ The VIC-II reads character codes from $2000-$23E7 (40×25 grid) and looks up gly
 **4. Hardware vectors**
 
 With KERNAL ROM banked out, `$FFFA-$FFFF` is now writable RAM:
-- `$FFFA-$FFFB` → `nmiHandler` (`main.asm`, `$FF7E` block): RUN/STOP+RESTORE asks the kernel to kill the task that owns the display (never a shell); the timer tick does it on that task's next turn. RESTORE alone does nothing
+- `$FFFA-$FFFB` → `nmiHandler` (`nmi.inc`, `$1BC3`), two sources on the one line `sei` cannot mask: CIA #2 timer A, locked at boot to one frame (`frame-timer.inc`: PAL or NTSC detected), fires in the invisible part of every frame (PAL line 300, NTSC 13) and `frameService` applies the display owner's waiting colours there; and RUN/STOP+RESTORE asks the kernel to kill the task that owns the display (never a shell), which the timer tick does on that task's next turn. RESTORE alone does nothing
 - `$FFFE-$FFFF` → `irqHandler` (the main interrupt handler)
 
 **5. Stack frame initialisation**

@@ -164,6 +164,10 @@ r8One:
     sta $df01
     rts
 
+//  The NMI frame timer's boot set-up, at the end of the core's first part.
+.import source "frame-timer.inc"
+.assert "frame-timer.inc fits below clearKArgShadow ($0FA0)", (frameTimerEnd <= $0FA0) ? 1 : 0, 1
+
 // ==========================================
 //  WARNING: PINNED -- this block does NOT sit in the kernel core's sequential layout:
 //  it has its own run at $1C6E.

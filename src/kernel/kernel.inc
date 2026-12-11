@@ -110,9 +110,9 @@
 .const VIC_D011_BITMAP    = $3B    // bit 7 0 (the line-0 compare), BMM, DEN, RSEL, YSCROLL 3
 .const VIC_D016_HIRES     = $08    // CSEL, XSCROLL 0, multicolour off
 .const VIC_D016_MC        = $18    // ... multicolour on
-//  The colours apply only this early in the frame: PAL's first displayed line (the
-//  top border) is 16, so a write at or after it would show the old border above it.
-.const COLOR_DEADLINE     = 14
+//  stackDma parks SP here for the switch-in transfer: an NMI's pushes then land in
+//  $0108-$010F, which no task's stack reaches (EhBASIC keeps 16 bytes free).
+.const SD_PARK_SP         = $0F
 .const GFX_MATRIX_BASE_LO = $00
 .const GFX_MATRIX_BASE_HI = $04
 // Matrix tail -- the 24 spare bytes of the 1KB video matrix past the

@@ -2640,10 +2640,10 @@ Set a per-task VIC colour register, or the pixel write op.
 
 - Writes the calling task's `taskGfxBorder`/`Bg0`/`Bg1`/`Bg2` entry and sets
   `gfxColorPending` (`$0FCA`). The kernel writes the **display owner's** four colours
-  to `$D020-$D023` at the next frame start (`gfxColorApply`, in the raster interrupt,
-  before line 14), so a colour change never shows the old colour above some line
-  and the new one below it; a frame that starts too late keeps the flag for the
-  next one. A task that is not displayed changes only its own entry, which the
+  to `$D020-$D023` in the next frame's invisible lines (`frameService`, from the
+  CIA #2 frame-timer NMI, which no `sei` delays), so a colour change never shows
+  the old colour above some line and the new one below it; an NMI that an REU
+  transfer held past the safe window keeps the flag for the next frame. A task that is not displayed changes only its own entry, which the
   next display switch (`doGfxSwitch`) applies. A direct write to `$D020-$D023`
   (BASIC's `POKE 53280,c`) stays until the next colour call or display switch.
 - `X=2`/`X=3` require `screenKind[curTask] == BMPMODE_MC`; in std mode they

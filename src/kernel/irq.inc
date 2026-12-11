@@ -45,10 +45,6 @@ irqHandler:
     and #$01
     beq irqNotVic               // not the raster: the CIA tick alone
     sta $d019                   // ack the raster flag (writes $01)
-    lda gfxColorPending
-    beq irqNoColor              // no colour change waiting: the common case
-    jsr gfxColorApply
-irqNoColor:
     jsr rasterCommit            // sprite state -> $D000-$D02E in vblank.
                                 // Runs with I=1: no CLI, no kernel calls, no
                                 // kernel ZP.

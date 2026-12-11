@@ -3,7 +3,7 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**661B across 30 pockets**) and asserts the pinned pockets.
+> and their total (**539B across 30 pockets**) and asserts the pinned pockets.
 > A green build makes **277 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
@@ -106,10 +106,11 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$0801-$080C` | 12B | | BASIC loader `"10 SYS 2064"` |
 | `$0810-$0E5E` | ~1.6KB | | **Kernel core part 1**: init + scheduler + irq + the syscall dispatcher and its jump table, then `kbAnyKey` and `reuDma8` (`$0E5F-$0EBF`) |
 | `$0E43-$0E5E` | 28B | `syscall.inc` | `syscallTbl` — 14 handler addresses at 2 bytes each, indexed by syscall number. The size pad in `init.inc` is what holds the table's address |
-| `$0ECA-$0F9F` | 214B | | ✓ Free — the kernel core's growth room |
+| `$0EC9-$0F2B` | 99B | `frame-timer.inc` | `frmTimerInit` (boot): measures the last raster line (PAL 311, NTSC 262 or 261), loads CIA #2 timer A with the frame's length less one, starts it continuous on the fire line (PAL 300, NTSC 13) and enables its NMI; the per-standard tables and `frmStandard` (0 PAL, 1 NTSC, 2 the first NTSC VIC) |
+| `$0F2C-$0F9F` | 116B | | ✓ Free — the kernel core's growth room |
 | `$0FA0-$0FBF` | 32B | `slot-shadow.inc` | `clearKArgShadow` — the spawn path's clear of a recycled slot's switch-block shadow, at the top of the run so the room below stays one piece |
 | `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` — the `"mouse.lib"` name string |
-| `$0FCA` | 1B | `gfxColorPending` | 1 = a colour changed: the next frame start applies the display owner's colours (`gfxColorApply`). Set by `gfx.lib`'s `kSetGfxColor`; published in `kernel-data.inc` |
+| `$0FCA` | 1B | `gfxColorPending` | 1 = a colour changed: the next frame applies the display owner's colours (`frameService`, from the NMI). Set by `gfx.lib`'s `kSetGfxColor`; published in `kernel-data.inc` |
 | `$0FCB` | 1B | | ✓ Free |
 | `$0FCC-$13C9` | ~1.0KB | | **Kernel core part 2**: `spawnCore`'s remainder (`$0FCC-$10D8`) + `sysSpawn`/`sysKill` and the rest of the syscall API (hard limit is `reuDirBuf` at `$13D4`, guarded by the `kernelCoreEnd` assert) |
 | `$13CD-$13D3` | 7B | | ✓ Free — the kernel core's growth headroom (`kernelCoreEnd` is at `$13CD`; `main.asm` asserts it stays `<= $13D4`) |
@@ -122,8 +123,8 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$186F-$189E` | 48B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
 | `$189F-$1A1A` | 380B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 42 rows of them free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` (with its `lzUnknown` exit for a jump to no known entry) + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` + the two messages. `libStubsEnd` is asserted at `$1C6E`, where `syscall.inc`'s `sysExit` block begins |
-| `$1BC3-$1BF1` | 47B | `frame-colors.inc` | `gfxColorApply` — writes the display owner's `taskGfxBorder`/`Bg0`/`Bg1`/`Bg2` to `$D020-$D023` at the frame start when `gfxColorPending` is set, only before `COLOR_DEADLINE` (line 14) and never on lines 256+; too late, the flag waits a frame |
-| `$1BF2-$1C57` | 102B | | ✓ Free — the run below `screen.lib`'s pinned name |
+| `$1BC3-$1C4D` | 139B | `nmi.inc` | **`nmiHandler`** — the NMI, from two sources: CIA #2 timer A (the frame timer, acknowledged by the one `$DD0D` read) runs `frameService`, which writes the display owner's colours when `gfxColorPending` is set and the timer says the NMI is on time (`frmOnTimeHi`); RESTORE with RUN/STOP held records the display owner in `breakReq` unless it is a shell, and clears I in the saved status of a task interrupted in the pool. A pushed status with B set (an NMI that took a BRK's vector) goes to `irqBrk`. It builds `irqHandler`'s stack frame (A, X, Y) and never touches the REU |
+| `$1C4E-$1C57` | 10B | | ✓ Free — the run below `screen.lib`'s pinned name |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` (`"screen.lib"`), pinned just below `kJoyCall`'s block |
 | `$1C63-$1C6D` | 11B | `main.asm` | `kJoyCall` (`jsr libLazy`, joy.lib's one call entry) + `libNameJoy` (`"joy.lib"`), pinned against `sysExit` so the entry's address does not depend on the stub block |
 | `$1C6E-$1CBF` | 82B | `syscall.inc` | `sysExit` + `seClean` (`$1C6E-$1CBB` used, `$1CBC-$1CBF` free; guarded by the `sysExitMovedEnd <= $1CC0` assert). Safe with no glue: entered from `syscallTbl` by an assemble-time `.word` and it ends in `jmp reschedule` |
@@ -250,8 +251,7 @@ but doesn't blank. ~1ms of freeze is tolerable for burst operations.
 | `$FC23-$FC3E` | 28B | — | ✓ Free — the code chain's growth room, below the `$FC3F` gfx scratch pin. Growing past `$FC3E` trips that `.pc` anchor |
 | `$FC3F-$FF7D` | 831B | gfx.lib scratch | **One contiguous block** (no `.pc` pin): flood-fill span-seed stacks + working vars + `kEll*` ellipse scratch (`ffStkXLo`..`kEllTemp`, `$FC3F-$FF6F`) **+ `kCircle*` circle scratch (`$FF70-$FF7D`)** |
 | `$FF7E-$FFA4` | 39B | `main.asm` | **`sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings**: `kSidPlay` `$FF7E` / `kSidHush` `$FF81` / `kIpcPost` `$FF84` / `kIpcPick` `$FF87` (four 3-byte `jsr libLazy` entries — they cannot go in the `$E000` table, which is full) + `"sid.lib"` + `"ipc.lib"` + `"fsread.lib"`, all under one `.pc = $FF7E`. The four entries come first, so each address is fixed arithmetic ($FF7E + 3n) and can be pinned by an assert |
-| `$FFA5-$FFE3` | 63B | `main.asm` | **`nmiHandler`** — RUN/STOP+RESTORE: reads RUN/STOP off the matrix (column 7, row 7, `$DC00` put back), records the display owner in `breakReq` unless it is a shell, and clears I in the interrupted status when that code is in the task pool, so a task hung under `SEI` becomes preemptible. RESTORE alone does nothing |
-| `$FFE4-$FFE5` | 2B | — | ✓ Free — between `nmiHandler` and `kLibHold` |
+| `$FFA5-$FFE5` | 65B | — | ✓ Free — between the library names and `kLibHold` |
 | `$FFE6-$FFE8` | 3B | `main.asm` | **`kLibHold`** — *not* a library entry, it is library-system machinery, so it keeps its own `.pc = $FFE6` anchor at the far end of the pocket. ⚠️ The `$FF7E` block and this stub must stay the **last thing assembled**: a `.pc` moves the location counter, and anything emitted after it continues past `$FFFF` |
 | `$FFE9-$FFF5` | 13B | `kernel.asm` | `gfxSurfPrep`'s tail — the cursorRow/cursorOn stores, reached by `jmp` from `$CD5C` |
 | `$FFF6-$FFF8` | 3B | `kernel.asm` | `kScrollRegionDown` entry stub (`jmp scrollRegionDown`) — the `$E000` table and the `$E107` vector headroom are both full, so a new entry takes the last free bytes of the band. **1B free at `$FFF9`** |
@@ -616,8 +616,8 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | Range | Size | Notes |
 |---|---|---|
 | `$080D-$080F` | 3B | Free — the tail of the BASIC loader block |
-| `$0A92-$0ACF` | 62B | Free — the end of `init`, below `osName`/`osVersion`, which are pinned at `$0AD0`/`$0AD9` because the shell reads them there. Boot-time code (an REU size probe) can grow into it |
-| `$0ECA-$0F9F` | 214B | Free — the kernel core's growth room, the largest run that can hold core code |
+| `$0A8D-$0ACF` | 67B | Free — the end of `init`, below `osName`/`osVersion`, which are pinned at `$0AD0`/`$0AD9` because the shell reads them there. Boot-time code (an REU size probe) can grow into it |
+| `$0F2C-$0F9F` | 116B | Free — the kernel core's growth room, the largest run that can hold core code (`frmTimerInit` takes `$0EC9-$0F2B`) |
 | `$0FA0-$0FBF` | 32B | `slot-shadow.inc` — `clearKArgShadow`, the spawn path's clear of a recycled slot's switch-block shadow (at the top of the run so the room below stays one piece) |
 | `$0FC0-$0FC9` | 10B | `libNameMouse` — the `"mouse.lib"` name string |
 | `$0FCB` | 1B | Free (`gfxColorPending` takes `$0FCA`) |
@@ -625,7 +625,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$1753-$1774` | 34B | `clearSlotWorkspace` — `reu-fs.inc`, the spawn path's zeroing of a recycled slot's 4KB REU workspace (part of the FS code's tail run) |
 | `$1775-$1795` | 33B | Free — the rest of that tail run, below `spawnCore`'s relocated front half at `$1796` |
 | `$1844-$186E` | 43B | `printGlyphAt` (40B, `$1844-$186B`) + 4B free — above `sprite.lib`'s name string (`$1839-$1843`, 11B) and `warmBootReset` (28B at `$181D-$1838`), below `taskLo` at `$186F` |
-| `$1BF2-$1C57` | 102B | Free — after `gfxColorApply` (`$1BC3-$1BF1`, right behind the `$1A1B` stub block), below `screen.lib`'s pinned name at `$1C58` (the block's limit is asserted in `main.asm`) |
+| `$1C4E-$1C57` | 10B | Free — after `nmi.inc` (`$1BC3-$1C4D`, right behind the `$1A1B` stub block), below `screen.lib`'s pinned name at `$1C58` (the block's limit is asserted in `main.asm`) |
 | `$1CBC-$1CBF` | 4B | Free — above `sysExit`+`seClean` (`sysExitMovedEnd <= $1CC0`) |
 | `$1D14-$1D15` | 2B | Free — the tail of the frame routine's pocket, above `sprFrameDma` (86B) and below `kLibHold` |
 | `$401E-$401F` | 2B | Free — after the SID player's block and `tickCount` (`$4015-$401D`), below `savedSP` (`$4020`) |
@@ -647,7 +647,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$ECBA-$ECD8` | 31B | `paRoute` (`scroll-region.inc`) — `kPrintCharAt`'s surface router; **3B free at `$ECD9-$ECDB`** above it, under `gfx.inc`'s anchor |
 | `$FAC8-$FC22` | 347B | The chain tail: `rasterCommit` (`raster-commit.inc`, `$FAC8-$FB48`), the REU font helpers (`font-help.inc`, `$FB49-$FBD7`), `dlFindMaster`/`dlInstallCursor` (`cursor-helpers.inc`, `$FBD8-$FC02`), `clearSlotShadows` (`slot-shadow.inc`, `$FC03-$FC22`); **28B free at `$FC23-$FC3E`**, the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
-| **Total (fixed headroom)** | **661B across 30 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **539B across 30 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 

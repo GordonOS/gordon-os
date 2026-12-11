@@ -269,6 +269,16 @@ stackDma:
     lda #$01
     sbc #$00
     sta $df08                   // length hi (1 if saveSP=0, else 0)
+    //  Switch-in: park SP at the bottom of the page first. Between the end of the
+    //  transfer and the `txs` below, SP would still be the OLD task's, inside the
+    //  image just restored, and an NMI there (nmi.inc: the frame timer, RESTORE)
+    //  would push into the incoming task's live stack. Parked, its pushes land in
+    //  $0108-$010F, below every task's stack and outside the transfer.
+    cpy #$91
+    bne sdGo
+    ldx #SD_PARK_SP
+    txs
+sdGo:
     tya
     sta $df01
 sdWait:

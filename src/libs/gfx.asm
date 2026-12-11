@@ -2592,7 +2592,7 @@ gxGpReu:
 //         for it -- the per-task offset is selector*24, so it would leave the
 //         colour block.
 //  Writes taskGfx*[curTask] and sets gfxColorPending: the kernel writes the
-//  display owner's colours at the next frame start (irq.inc, gfxColorApply), so
+//  display owner's colours at the next frame start (nmi.inc, frameService), so
 //  the change never tears. A task that is not displayed changes only its own
 //  colour, which the next display switch applies.
 gxSetGfxColor:

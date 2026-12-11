@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '661',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '539',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
@@ -102,11 +102,11 @@ Check 'scratch FC3F-FF7D:' (Occupied 0xfc3f 0xff7d) 'one contiguous gfx.lib scra
 Check 'lib entries FF7E  :' (Occupied 0xff7e 0xffa4) 'sid.lib + ipc.lib call entries (12B) + sid/ipc/fsread name strings (27B)'
 #  kLibHold is pinned at $FFE6 (its own `.pc` anchor): it is library-system
 #  machinery, not a call entry, and jumptable.inc names its address. The entries
-#  and names sit at the bottom of the band, then nmiHandler (RUN/STOP+RESTORE,
-#  $FFA5-$FFE3, 63B), leaving `$FFE4-$FFE5`, 2B, before this entry.
+#  and names sit at the bottom of the band; the rest of the band, `$FFA5-$FFE5`
+#  (65B), is free up to this entry (the NMI handler is in nmi.inc).
 Check 'kLibHold FFE6    :' (Occupied 0xffe6 0xffe8) 'kLibHold entry stub (3B, jmp libHold) at its pinned address'
-$hit = @($runs | Where-Object { $_.Range -eq 'FFE4-FFE5' })
-Check 'pocket FFE4      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes between nmiHandler and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'FFA5-FFE5' })
+Check 'pocket FFA5      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 65) ('{0} bytes between the library names and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
 #  sprite.lib has no entry here and no cold stub: it is eager, and its four
 #  call entries are the first four stubs in the $CDDE block (sprite.inc).
 #  kScrollRegionDown's 3-byte stub takes $FFF6-$FFF8 -- the $E000 table and the
@@ -163,8 +163,9 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  The kernel core's own growth run: core part 2 (after osName) ends at $0EBF, and
 #  clearKArgShadow sits at the top of the run, below libNameMouse, so the run stays
 #  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
-$hit = @($runs | Where-Object { $_.Range -eq '0ECA-0F9F' })
-Check 'core run 0ECA     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 214) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
+Check 'frame timer 0EC9   :' (Occupied 0x0EC9 0x0F2B) 'frmTimerInit + its tables (98B), the NMI frame timer''s boot set-up at the end of core part 1'
+$hit = @($runs | Where-Object { $_.Range -eq '0F2C-0F9F' })
+Check 'core run 0F2C     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 116) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
 Check 'clearKArgShadow   :' (Occupied 0x0FA0 0x0FBF) 'clearKArgShadow (32B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
@@ -172,9 +173,9 @@ Check 'clearKArgShadow   :' (Occupied 0x0FA0 0x0FBF) 'clearKArgShadow (32B) at t
 #  the lazy system has, so this run is the space a new stub-like helper has to
 #  live in -- and the whole point of it being this large is that the per-call
 #  stubs are gone.
-Check 'frame colours 1BC3:' (Occupied 0x1BC3 0x1BF1) 'gfxColorApply (47B), right after the lazy-call stubs'
-$hit = @($runs | Where-Object { $_.Range -eq '1BF2-1C57' })
-Check 'stub tail 1BF2   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 102) ('{0} bytes free between gfxColorApply and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'NMI 1BC3          :' (Occupied 0x1BC3 0x1C4D) 'nmi.inc (139B): nmiHandler, RUN/STOP+RESTORE and frameService, right after the lazy-call stubs'
+$hit = @($runs | Where-Object { $_.Range -eq '1C4E-1C57' })
+Check 'stub tail 1C4E   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 10) ('{0} bytes free between nmi.inc and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 #  The loader block's own tail: dynload.inc ends 3 bytes short of warmSpriteReset's
@@ -204,8 +205,8 @@ Check 'data gap 401E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} byt
 Check 'taskKeyWait 4038  :' (Occupied 0x4038 0x404F) 'taskKeyWait fills the 24B gap between savedSP and taskState ($4050)'
 $hit = @($runs | Where-Object { $_.Range -eq 'CCC3-CD0B' })
 Check 'boot tail CCC3    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 73) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '0A92-0ACF' })
-Check 'init tail 0A92    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 62) ('{0} bytes free after initTCB_ptr, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '0A8D-0ACF' })
+Check 'init tail 0A8D    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 67) ('{0} bytes free after initTCB_ptr, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'
 Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcfff) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes -- 92B'
 #  The tune flag byte takes the TOP of the free run below the sprite state, so the
