@@ -140,11 +140,12 @@ def spr_setup(live, focus):
         m.poke(S["sprCollSs"], 0x11)
         m.poke(S["sprCollBg"], 0x22)
         base = S["REU_SPR_BASE"] if "REU_SPR_BASE" in S else 0xC400
-        for t in range(24):
+        sheet = S["sprShXHi"] - S["sprLiveState"]  # the sheet records, before the shadow
+        for t in range(mc.slots(S)):
             for i in range(128):
-                m.reu[base + t * 128 + i] = 0 if i < 24 else (t * 31 + i * 5) & 0xFF   # bank 0: no frame DMAs
+                m.reu[base + t * 128 + i] = 0 if i < sheet else (t * 31 + i * 5) & 0xFF   # bank 0: no frame DMAs
         for i in range(S["sprFrameIdx"] + 8 - S["sprLiveState"]):
-            m.poke(S["sprLiveState"] + i, (i * 3 + 9) & 0xFF if i >= 24 else 0)
+            m.poke(S["sprLiveState"] + i, (i * 3 + 9) & 0xFF if i >= sheet else 0)
         return dict(p=0x20)
     return f
 

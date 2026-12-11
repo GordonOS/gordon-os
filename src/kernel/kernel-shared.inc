@@ -6,7 +6,14 @@
 //  one place -- same pattern as pool.inc for pool geometry.
 
 // --- Task slot limit ---
-.const MAX_TASKS = 24         // change to resize all arrays
+//  38 per-task arrays are this long, so the constant is the whole cost of a slot: four
+//  slots are ~152 B of kernel RAM. Every reader bounds itself with `cpx #MAX_TASKS` and
+//  every table is `.fill MAX_TASKS`, so the arrays follow on their own. Three things are
+//  written per slot by hand and must move with it: gxSetGfxColor's `selector*MAX_TASKS`
+//  stride (gfx.asm, asserted against the array spacing in main.asm), the published
+//  taskGfx*/taskFine*/taskHook* addresses (kernel-data.inc, asserted in main.asm), and
+//  the REU block geometry below (asserted page-whole and below $D000).
+.const MAX_TASKS = 20         // change to resize all arrays
 
 //  The SID player's published position block (8 B, src/libs/sid.asm): each voice's
 //  next-command offset at +0..+5 and the pass's jiffies at +6..+7. The kernel
@@ -48,7 +55,7 @@
 .const REU_WS_BANK = REU_WS_BASE >> 16  // its bank byte: '>' selects bits 8-15 (which
                                 //   are 0 here), so a site that seats $DF06 must take
                                 //   the bank from this constant, never from '>' BASE
-.const REU_WS_SIZE = $1000    // 4KB per slot: MAX_TASKS x this = $18000 (banks 248-249)
+.const REU_WS_SIZE = $1000    // 4KB per slot: MAX_TASKS x this = $14000 (banks 248-249)
 
 // --- Block IPC frames ---
 //  One 64KB bank of 256-byte frames for ipc.lib's block channels: frame n is at

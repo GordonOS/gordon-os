@@ -27,7 +27,7 @@
 //    $FFFE    IRQ vector -> irqHandler
 //
 //  === SOURCE FILES (import order) ===
-//    kernel/kernel.inc    -- MAX_TASKS=24, TCB_SP=0, TCB_STACK=1
+//    kernel/kernel.inc    -- MAX_TASKS=20, TCB_SP=0, TCB_STACK=1
 //                            CIA timer $4100 (~60 Hz), ZP $F1-$FF, GFX_SLOT_COUNT=28
 //    kernel/init.inc      -- boot: bank KERNAL, set vectors,
 //                            initTCB (compile-time tasks),
@@ -469,7 +469,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: sprLiveOwner moved", sprLiveOwner, $CFFB
 .assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $EFF8
 .assert "kernel-data.inc alias: pcShadowChar moved (string.lib's line editor)", pcShadowChar, $CE93
-.assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC7D
+.assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC75
 .assert "kernel-data.inc alias: cursorCol moved (string.lib's line editor)", cursorCol, $E11A
 .assert "kernel-data.inc alias: cursorRow moved (string.lib's line editor)", cursorRow, $E11B
 .assert "kernel-data.inc alias: blinkTick moved (string.lib's line editor)", blinkTick, $E22A
@@ -484,13 +484,13 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: readStrPos moved (string.lib's line editor)", readStrPos, $400C
 .assert "kernel-data.inc alias: readStrStartRow moved (string.lib's line editor)", readStrStartRow, $400D
 .assert "kernel-data.inc alias: readStrLost moved (string.lib's line editor)", readStrLost, $400E
-.assert "kernel-data.inc alias: screenOwner moved (screen.lib)", screenOwner, $40E1
-.assert "kernel-data.inc alias: taskCursorColor moved (screen.lib)", taskCursorColor, $CBCF
+.assert "kernel-data.inc alias: screenOwner moved (screen.lib)", screenOwner, $40C9
+.assert "kernel-data.inc alias: taskCursorColor moved (screen.lib)", taskCursorColor, $CBCB
 .assert "kernel-data.inc alias: taskScrollTop moved (screen.lib)", taskScrollTop, $CD6D
-.assert "kernel-data.inc alias: taskScrollBottom moved (screen.lib)", taskScrollBottom, $CD85
-.assert "kernel-data.inc alias: taskGfxBg0 moved (screen.lib)", taskGfxBg0, $427D
-.assert "kernel-data.inc alias: taskGfxBg1 moved (screen.lib)", taskGfxBg1, $4295
-.assert "kernel-data.inc alias: taskGfxBg2 moved (screen.lib)", taskGfxBg2, $42AD
+.assert "kernel-data.inc alias: taskScrollBottom moved (screen.lib)", taskScrollBottom, $CD81
+.assert "kernel-data.inc alias: taskGfxBg0 moved (screen.lib)", taskGfxBg0, $4221
+.assert "kernel-data.inc alias: taskGfxBg1 moved (screen.lib)", taskGfxBg1, $4235
+.assert "kernel-data.inc alias: taskGfxBg2 moved (screen.lib)", taskGfxBg2, $4249
 .assert "kernel-data.inc alias: doGfxSwitch moved (screen.lib)", doGfxSwitch, $EDE1
 .assert "kernel-data.inc alias: surfFreeSlot moved (screen.lib)", surfFreeSlot, $F152
 //  Task-side literals that must track the kernel: if the kernel side moves,
@@ -598,7 +598,8 @@ savedSP:
 taskKeyWait:
     .fill MAX_TASKS, 0
 .label taskKeyWaitEnd = *
-.assert "taskKeyWait fills the gap below taskState exactly", taskKeyWaitEnd, $4050
+.assert "taskKeyWait ends 8 bytes below taskState", taskKeyWaitEnd, $4048
+// --- $4048-$404F: FREE (8B) ---
 .pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---
@@ -777,17 +778,17 @@ reuDirBuf:
 // shell.asm aliases (relocated shell hardcodes these kernel
 // addresses -- a kernel move must fail this build, not the shell's)
 .assert "shell.asm alias: taskState moved", taskState, $4050
-.assert "shell.asm alias: totalTasks moved", totalTasks, $4068
-.assert "shell.asm alias: taskPriority moved", taskPriority, $4099
-.assert "shell.asm alias: screenAlloc moved", screenAlloc, $40C9
-.assert "kernel-data.inc alias: taskParent moved", taskParent, $4141
-.assert "kernel-data.inc alias: cmdArgsBuf moved", cmdArgsBuf, $42DE
+.assert "shell.asm alias: totalTasks moved", totalTasks, $4064
+.assert "shell.asm alias: taskPriority moved", taskPriority, $408D
+.assert "shell.asm alias: screenAlloc moved", screenAlloc, $40B5
+.assert "kernel-data.inc alias: taskParent moved", taskParent, $4119
+.assert "kernel-data.inc alias: cmdArgsBuf moved", cmdArgsBuf, $4276
 .assert "kernel-data.inc alias: FONT_REC_LO moved", FONT_REC_LO, $19DB
-.assert "kernel-data.inc alias: reuFsDataBaseLo moved", reuFsDataBaseLo, $42C8
-.assert "kernel-data.inc alias: reuFsDataBaseHi moved", reuFsDataBaseHi, $42C9
-.assert "kernel-data.inc alias: reuFsDataBaseBank moved", reuFsDataBaseBank, $42CA
+.assert "kernel-data.inc alias: reuFsDataBaseLo moved", reuFsDataBaseLo, $4260
+.assert "kernel-data.inc alias: reuFsDataBaseHi moved", reuFsDataBaseHi, $4261
+.assert "kernel-data.inc alias: reuFsDataBaseBank moved", reuFsDataBaseBank, $4262
 .assert "kernel-data.inc alias: taskShadowFlag moved", taskShadowFlag, $19EB
-.assert "kernel-data.inc alias: taskShadowHi moved", taskShadowHi, $1A03
+.assert "kernel-data.inc alias: taskShadowHi moved", taskShadowHi, $19FF
 .assert "char-shadow region fits under ZP shadows", (SHADOW_BASE + MAX_TASKS*$400 <= REU_ZP_BASE) ? 1 : 0, 1
 //  The scheduler computes the switch-block shadow address as `task x 16` with NO
 //  add: four shifts give the low byte and their carry the high byte's increment.
@@ -815,32 +816,37 @@ reuDirBuf:
 .assert "sprite block base is page-aligned", ((REU_SPR_BASE & $FF) == 0) ? 1 : 0, 1
 .assert "sprite blocks clear the thread names", (REU_SPR_BASE >= REU_THREAD_NAME + MAX_TASKS*16) ? 1 : 0, 1
 .assert "sprite blocks stay below the $D000 mark", (REU_SPR_BASE + MAX_TASKS*128 <= $D000) ? 1 : 0, 1
-.assert "shell.asm alias: reuFsCapacityLo moved", reuFsCapacityLo, $42CB
-.assert "shell.asm alias: reuFsCapacityHi moved", reuFsCapacityHi, $42CC
-.assert "kernel-data.inc alias: reuFsCapacity2 moved", reuFsCapacity2, $42CD
-.assert "shell.asm alias: reuFsEnabled moved", reuFsEnabled, $42D0
-.assert "shell.asm alias: reuTotalBanks moved", reuTotalBanks, $42CE
-.assert "kernel-data.inc alias: reuFsDirBaseLo moved", reuFsDirBaseLo, $42C5
-.assert "kernel-data.inc alias: reuFsDirBaseHi moved", reuFsDirBaseHi, $42C6
-.assert "kernel-data.inc alias: reuFsDirBaseBank moved", reuFsDirBaseBank, $42C7
-.assert "kernel-data.inc alias: reuFsPtr moved", reuFsPtr, $42D2
-.assert "kernel-data.inc alias: reuFsRemain moved", reuFsRemain, $42D5
-.assert "kernel-data.inc alias: reuFsFile moved", reuFsFile, $42D7
-.assert "kernel-data.inc alias: reuFsLen moved", reuFsLen, $42D9
-.assert "kernel-data.inc alias: reuFsFlags moved", reuFsFlags, $42DB
-.assert "kernel-data.inc alias: reuFsName moved", reuFsName, $42DC
+//  warmSpriteReset fills the whole region with one transfer, and its length is written as
+//  `#>MAX_TASKS*128` -- the high byte alone. A block count that is not a multiple of 2
+//  would truncate that fill to whole pages.
+.assert "the sprite block region is a whole number of pages", (((MAX_TASKS*128) & $FF) == 0) ? 1 : 0, 1
+.assert "shell.asm alias: reuFsCapacityLo moved", reuFsCapacityLo, $4263
+.assert "shell.asm alias: reuFsCapacityHi moved", reuFsCapacityHi, $4264
+.assert "kernel-data.inc alias: reuFsCapacity2 moved", reuFsCapacity2, $4265
+.assert "shell.asm alias: reuFsEnabled moved", reuFsEnabled, $4268
+.assert "shell.asm alias: reuTotalBanks moved", reuTotalBanks, $4266
+.assert "kernel-data.inc alias: reuFsDirBaseLo moved", reuFsDirBaseLo, $425D
+.assert "kernel-data.inc alias: reuFsDirBaseHi moved", reuFsDirBaseHi, $425E
+.assert "kernel-data.inc alias: reuFsDirBaseBank moved", reuFsDirBaseBank, $425F
+.assert "kernel-data.inc alias: reuFsPtr moved", reuFsPtr, $426A
+.assert "kernel-data.inc alias: reuFsRemain moved", reuFsRemain, $426D
+.assert "kernel-data.inc alias: reuFsFile moved", reuFsFile, $426F
+.assert "kernel-data.inc alias: reuFsLen moved", reuFsLen, $4271
+.assert "kernel-data.inc alias: reuFsFlags moved", reuFsFlags, $4273
+.assert "kernel-data.inc alias: reuFsName moved", reuFsName, $4274
 .assert "kernel-data.inc alias: reuDirBuf moved", reuDirBuf, $13D4
 .assert "shell.asm alias: osName moved", osName, $AD0
 .assert "shell.asm alias: osVersion moved", osVersion, $AD9
 .assert "shell.asm alias: taskLo moved", taskLo, $186F
-.assert "shell.asm alias: taskHi moved", taskHi, $1887
-.assert "gfxdemo.asm alias: taskGfxReuLo moved", taskGfxReuLo, $421D
-.assert "gfxdemo.asm alias: taskGfxReuHi moved", taskGfxReuHi, $4235
-.assert "gfxdemo.asm alias: taskGfxReuBank moved", taskGfxReuBank, $424D
-.assert "gfx.asm alias: taskGfxBorder moved", taskGfxBorder, $4265
+.assert "shell.asm alias: taskHi moved", taskHi, $1883
+.assert "gfxdemo.asm alias: taskGfxReuLo moved", taskGfxReuLo, $41D1
+.assert "gfxdemo.asm alias: taskGfxReuHi moved", taskGfxReuHi, $41E5
+.assert "gfxdemo.asm alias: taskGfxReuBank moved", taskGfxReuBank, $41F9
+.assert "gfx.asm alias: taskGfxBorder moved", taskGfxBorder, $420D
+.assert "the per-task colour arrays are MAX_TASKS apart (gxSetGfxColor stride)", (taskGfxBg0 - taskGfxBorder == MAX_TASKS) ? 1 : 0, 1
 .assert "gfx.asm alias: FONT_REC_LO moved", FONT_REC_LO, $19DB
 .assert "gfx.asm alias: FONT_GLYPHS moved", FONT_GLYPHS, $19E2
-.assert "gfx.asm alias: screenKind moved", screenKind, $4205
+.assert "gfx.asm alias: screenKind moved", screenKind, $41BD
 .assert "gfx.asm alias: gfxPixelMasks moved", gfxPixelMasks, $ECE9
 .assert "gfx.asm alias: gfxCol moved", gfxCol, $ED40
 .assert "gfx.asm alias: dispIsBitmap moved", dispIsBitmap, $ED45
@@ -1085,12 +1091,12 @@ libNameFsread:  .text "fsread.lib"; .byte 0
 .import source "kernel/frame-state.inc"     // every task's frame state (two pinned blocks)
 .assert "the library names end below the hook tables ($FFA5)", (libNamesEnd <= $FFA5) ? 1 : 0, 1
 .assert "kernel-data.inc alias: taskFineD011 moved", taskFineD011, $0AA0
-.assert "kernel-data.inc alias: taskFineD016 moved", taskFineD016, $0AB8
+.assert "kernel-data.inc alias: taskFineD016 moved", taskFineD016, $0AB4
 .assert "kernel-data.inc alias: taskHookLo moved", taskHookLo, $FFA5
-.assert "kernel-data.inc alias: taskHookHi moved", taskHookHi, $FFBD
-.assert "kernel-data.inc alias: splitLineLo moved", splitLineLo, $FFD7
-.assert "kernel-data.inc alias: splitLineHi moved", splitLineHi, $FFD8
-.assert "the fine-scroll tables end at osName ($0AD0)", (frameFineEnd == $0AD0) ? 1 : 0, 1
+.assert "kernel-data.inc alias: taskHookHi moved", taskHookHi, $FFB9
+.assert "kernel-data.inc alias: splitLineLo moved", splitLineLo, $FFCF
+.assert "kernel-data.inc alias: splitLineHi moved", splitLineHi, $FFD0
+.assert "the fine-scroll tables end 8 bytes below osName ($0AD0)", frameFineEnd, $0AC8
 .assert "frame-state.inc fits below kLibHold ($FFE6)", (frameStateEnd <= $FFE6) ? 1 : 0, 1
 
 

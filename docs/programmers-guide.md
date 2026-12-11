@@ -1679,9 +1679,9 @@ the worked examples are `ticker`, `pan` and `bars` in `src/tasks/dynamic/`.
 | Table | Address | Your entry (index = your slot, from `SYS_GETTID`) |
 |---|---|---|
 | `taskFineD011` | `$0AA0` | bits 0-2 = Y fine scroll, bit 3 = 25 rows (`RSEL`; 0 = 24 rows) |
-| `taskFineD016` | `$0AB8` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
+| `taskFineD016` | `$0AB4` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
 | `taskHookLo` | `$FFA5` | your frame hook's address... |
-| `taskHookHi` | `$FFBD` | ...high byte; 0 = no hook |
+| `taskHookHi` | `$FFB9` | ...high byte; 0 = no hook |
 
 All four are in `src/tasks/kernel-data.inc`. A new task starts with the standard
 values (`$0B`, `$08`: 25 rows, 40 columns, Y scroll 3, X scroll 0) and no hook; you
@@ -1954,7 +1954,7 @@ All configurable values are in `src/kernel.inc`:
 
 | Constant | Default | Description |
 |---|---|---|
-| `MAX_TASKS` | 24 | Maximum concurrent task slots (slot 0 reserved for boot) |
+| `MAX_TASKS` | 20 | Maximum concurrent task slots (slot 0 reserved for boot) |
 | `GFX_SLOT_COUNT` | 28 | REU surface slots (10 KB each, banks 1+, all-bitmap model). Allocated via `kAllocScreen`; tasks without one render to the shared framebuffer `$2000`. |
 | `MAX_SEMAPHORES` | 4 | Counting semaphores (index 0 is the screen lock; 1-3 free) |
 | `TIMER_LO` | `$00` | CIA Timer A latch low byte (~16640 cycles ≈ 60 Hz) |
@@ -2078,7 +2078,7 @@ On exit, call `kFreeScreen` before `syscall #0`:
 | **`kbFocus` gating** | Only one task reads keyboard at a time. `kReadString`/`kScanKeyboard` return empty if not focused. |
 | **`kSwitchView` takes keyboard focus** | When a new shell spawns, it takes `kbFocus` — the previous shell gets `Y=0` from `kReadString` and yields. |
 | **Stack is per-instance** | Already handled by kernel. JSR/RTS/local variables are safe. |
-| **MAX_TASKS limit** | All instances count toward the 24-slot cap (slot 0 is reserved for boot, so 23 are spawnable). |
+| **MAX_TASKS limit** | All instances count toward the 20-slot cap (slot 0 is reserved for boot, so 19 are spawnable). |
 | **Screen limit** | 28 REU surface slots (banks 1+, all-bitmap model) |
 | **No self-modifying code** | Code is shared between instances. |
 

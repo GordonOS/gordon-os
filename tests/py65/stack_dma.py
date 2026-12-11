@@ -15,7 +15,8 @@ prg = (ROOT / "build" / "gordon-os.prg").read_bytes()
 sym = mc.load_symbols(ROOT / "build" / "main.sym")
 bad = 0
 checks = 0
-for slot in range(24):
+SLOTS = mc.slots(sym)
+for slot in range(SLOTS):
     for sp in (0x00, 0x7F, 0xE0, 0xF6):
         # save half: stack page $0100+sp+1..$01FF -> REU slot*256 + sp+1..
         m = mc.Machine(prg, bytearray(16 * 1024 * 1024), sym)
@@ -48,5 +49,6 @@ for slot in range(24):
         if got != want:
             bad += 1
             print("restore BAD slot %d sp $%02X" % (slot, sp))
-print("stackDma: %d of %d save/restore checks correct (24 slots x 4 depths x 2)" % (checks - bad, checks))
+print("stackDma: %d of %d save/restore checks correct (%d slots x 4 depths x 2)"
+      % (checks - bad, checks, SLOTS))
 sys.exit(1 if bad else 0)

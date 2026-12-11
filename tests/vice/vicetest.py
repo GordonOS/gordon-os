@@ -132,8 +132,13 @@ class Session:
                 return True
         return False
 
-    def task_states(self, n=8):
-        return list(self.peek("taskState", n))
+    @property
+    def slots(self):
+        """MAX_TASKS, read off the taskState table's own extent in the symbol file."""
+        return self.S["totalTasks"] - self.S["taskState"]
+
+    def task_states(self, n=None):
+        return list(self.peek("taskState", self.slots if n is None else n))
 
     def close(self):
         try:

@@ -20,6 +20,7 @@ sym = mc.load_symbols(ROOT / "build" / "main.sym")
 BASE, LEN, STRIDE = 0x9700, 16, 16
 assert sym["readStrBuf"] == 0x4008 and sym["readStrMode"] == 0x400F, "layout"
 fails = []
+SLOTS = mc.slots(sym)
 
 
 def blank():
@@ -27,7 +28,7 @@ def blank():
 
 
 # 1. kArgDma, every slot, both directions
-for slot in range(24):
+for slot in range(SLOTS):
     m = mc.Machine(prg, blank(), sym)
     pat = bytes((slot * 31 + i * 7 + 1) & 0xFF for i in range(LEN))
     m.poke(0x4000, *pat)
@@ -35,7 +36,7 @@ for slot in range(24):
     at = BASE + slot * STRIDE
     if bytes(m.reu[at:at + LEN]) != pat:
         fails.append("save slot %d" % slot)
-    stray = [a for a in range(BASE - 16, BASE + 24 * STRIDE + 16)
+    stray = [a for a in range(BASE - 16, BASE + SLOTS * STRIDE + 16)
              if m.reu[a] and not (at <= a < at + LEN)]
     if stray:
         fails.append("save slot %d wrote outside its shadow at %s" % (slot, [hex(a) for a in stray[:4]]))
@@ -52,15 +53,15 @@ for slot in range(24):
         fails.append("restore slot %d wrote past the block" % slot)
 
 # 2. clearKArgShadow, every slot
-for slot in range(24):
+for slot in range(SLOTS):
     m = mc.Machine(prg, blank(), sym)
-    for a in range(BASE, BASE + 24 * STRIDE):
+    for a in range(BASE, BASE + SLOTS * STRIDE):
         m.reu[a] = 0xA5
     m.run(m.S("clearKArgShadow"), x=slot)
     at = BASE + slot * STRIDE
     if any(m.reu[at:at + LEN]):
         fails.append("clear slot %d left bytes" % slot)
-    others = [a for a in range(BASE, BASE + 24 * STRIDE)
+    others = [a for a in range(BASE, BASE + SLOTS * STRIDE)
               if not (at <= a < at + LEN) and m.reu[a] != 0xA5]
     if others:
         fails.append("clear slot %d touched %s" % (slot, [hex(a) for a in others[:4]]))
@@ -88,8 +89,9 @@ live = bytes(m.mem[0x4000 + i] for i in range(LEN))
 if live[8:] != task2[8:]:
     fails.append("switch did not restore task 2's readStr state (got %s)" % live[8:].hex())
 
-print("switch block: kArgDma 24 slots x 2 directions, clearKArgShadow 24 slots, "
-      "one task-to-task switch: %s" % ("all correct" if not fails else "%d FAILURE(S)" % len(fails)))
+print("switch block: kArgDma %d slots x 2 directions, clearKArgShadow %d slots, "
+      "one task-to-task switch: %s"
+      % (SLOTS, SLOTS, "all correct" if not fails else "%d FAILURE(S)" % len(fails)))
 for f in fails:
     print("  " + f)
 sys.exit(1 if fails else 0)

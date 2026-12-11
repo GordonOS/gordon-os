@@ -1125,7 +1125,7 @@ The shell prints a message per loader error code. What to check:
 | `? too many shared tasks` | 10 | The shared-code residency table (4 records) is full of reentrant binaries. |
 | `? already running` | 11 | Non-reentrant task, second `run`. Add `KF_RE_RUNNABLE` or `KF_REENTRANT`. |
 | `? instance heap full` | 12 | Out of instance-buffer space. Reduce `data_size`. |
-| `? no free task slots` | 13 | All 24 task slots are in use. |
+| `? no free task slots` | 13 | All 20 task slots are in use. |
 | `? no screens available` | — | All 28 REU surface slots are taken (`kAllocScreen` returned carry set). |
 
 Build-time failures you may meet:
@@ -1253,7 +1253,7 @@ for free).
 
 `kArg..kArg+2` is then a ready 24-bit REU address for `kReuToC64` /
 `kReuFromC64` — set `kArg+3/+4` to the length and `kPtr` to the C64 end. The
-`adc #0` is not decoration: with 24 slots × 4KB the region is 96KB, so slots
+`adc #0` is not decoration: with 20 slots × 4KB the region is 80KB, so slots
 16-23 genuinely cross into the next bank, and dropping it would point them 64KB
 low.
 

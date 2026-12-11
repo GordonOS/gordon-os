@@ -249,7 +249,7 @@ jsr kGetPixel          // A = 0 (clear) or non-zero (set)
   write op: `A=0` sets/clears on the colour, non-zero XORs the pixel. It is
   kernel state, not per-task, and the scheduler clears it on every context
   switch, so set it, make the drawing call, and clear it. **`X >= 5` is
-  rejected (no-op)** — the per-task offset `selector*24` would leave the
+  rejected (no-op)** — the per-task offset `selector*MAX_TASKS` would leave the
   four-array colour block. Only `$D020` and `$D021` are read by the VIC in
   bitmap modes — `$D022`/`$D023` are written but never read (extended-colour
   mode, which GordonOS does not use). The multicolor palette is `$D021`

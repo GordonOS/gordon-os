@@ -132,7 +132,7 @@ def run_demo(command, cols38, rows24):
     s.snap(command, 25)
     s.keys(["q"])
     time.sleep(1.0)
-    check("%s: q exits it" % command, s.task_states(24)[slot] == 0, str(s.task_states(24)[slot]))
+    check("%s: q exits it" % command, s.task_states()[slot] == 0, str(s.task_states()[slot]))
     s.focus(SHELL)
     s.cmd("kill %d" % spirog, 2)
     d011, d016 = vic()

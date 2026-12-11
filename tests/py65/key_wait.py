@@ -26,7 +26,7 @@ def fna(states, waits, cur, focus=1, keys=0, brk=0xFF):
     m = mc.Machine(prg, reu, sym)
     S = m.S
     m.poke(S("totalTasks"), len(states))
-    for t in range(24):
+    for t in range(m.slots()):
         m.poke(S("taskState") + t, states[t] if t < len(states) else 0)
         m.poke(S("taskKeyWait") + t, waits[t] if t < len(waits) else 0)
         m.poke(S("taskParent") + t, 0xFF)
@@ -61,7 +61,7 @@ check("a paused task is still skipped; parked fallback instead (%d)" % pick, pic
 # zeroSwitchShadow clears the mark for its slot
 m = mc.Machine(prg, reu, sym)
 S = m.S
-for t in range(24):
+for t in range(m.slots()):
     m.poke(S("taskKeyWait") + t, 1)
 m.run(S("zeroSwitchShadow"), x=5)
 check("zeroSwitchShadow clears slot 5's mark", m.mem[S("taskKeyWait") + 5] == 0)

@@ -49,6 +49,12 @@ def load_symbols(path):
     return sym
 
 
+def slots(sym):
+    """MAX_TASKS, read off the taskState table's own extent: the table runs from
+    taskState to totalTasks, so a slot-count change is followed, not restated."""
+    return sym["totalTasks"] - sym["taskState"]
+
+
 def font_offset(image_path):
     """FS data offset of gordon.fnt -- what bootFontResolve stores in fontRec."""
     try:
@@ -86,6 +92,10 @@ class Machine:
             sys.exit("py65kernel: label %s is not in the symbol file -- "
                      "was it renamed?" % name)
         return self.sym[name]
+
+    def slots(self):
+        """MAX_TASKS for this build (see the module-level slots())."""
+        return slots(self.sym)
 
     def _reu_read(self, addr):
         reg = addr - 0xDF00
@@ -162,7 +172,7 @@ def task_state(m, alive=1, zp_len=0, prio=1, total=None):
     m.poke(0xFD, MEASURED_TASK)                                   # curTask
     m.poke(S("totalTasks"), total if total is not None else alive + 1)
     ret = S("irqResume") - 1
-    for t in range(24):
+    for t in range(m.slots()):
         live = 1 <= t <= alive
         m.poke(S("taskState") + t, 1 if live else 0)
         m.poke(S("taskPriority") + t, 1)

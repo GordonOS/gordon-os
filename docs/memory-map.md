@@ -121,7 +121,8 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$1775-$1795` | 33B | `font-glyph.inc` | `fontGlyph` — one font glyph DMA'd to `FONT_GLYPHS` (the font helpers' scratch-copy call), filling the FS block's tail below `spawnCore`'s relocated front half |
 | `$1796-$1843` | 174B | `syscall.inc` | `spawnCore`'s first 132B + a 3B `jmp` seam back to the remainder at `$0FCC` (`$1796-$181C`, guarded by the `spawnPieceEnd <= $186F` assert), then `warmBootReset` 28B (`$181D-$1838`) and `sprite.lib`'s name string (`$1839-$1843`). **`$1844-$186E` (43B) is free.** See the SEAM note in `syscall.inc` |
 | `$529E-$52CC` | 47B | `sprite.inc` | `warmSpriteReset` 34B (`$529E-$52BF`) + 1B free (`$52C0`) + `kbScreenGate` 11B (`$52C1-$52CB`) + 1B free (`$52CC`). `kbScreenGate` is the switch path's first stop: it applies a display change the key scan recorded, or jumps straight back. It lives here because every band it is reached from is pinned. `warmSpriteReset` is the reboot half. A reboot must forget every task's sprite state — the live copy in kernel RAM, `sprLiveOwner`, and the whole per-task REU block region — or the boot task (slot 0, which never goes through the spawn path) would inherit the last session's sprites. Called by `warmBootReset` and by `init.inc`'s cold boot (the REU image persists) |
-| `$186F-$189E` | 48B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
+| `$186F-$1896` | 40B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
+| `$1897-$189E` | 8B | | ✓ Free — between the task lookup tables and the static data block at `$189F` |
 | `$189F-$1A1A` | 380B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 42 rows of them free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` (with its `lzUnknown` exit for a jump to no known entry) + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` + the two messages. `libStubsEnd` is asserted at `$1C6E`, where `syscall.inc`'s `sysExit` block begins |
 | `$1BC3-$1C57` | 149B | `nmi.inc` | **`nmiHandler`** — the NMI, from two sources: CIA #2's timers (acknowledged by the one `$DD0D` read) go to `timerNmi` (frame-split.inc): timer A, the frame timer, runs `frameService`, and timer B a raster split; which counts `frameCount` every frame and, when the timer says the NMI is on time (`frmOnTimeHi`), writes the display owner's colours if `gfxColorPending` is set, runs the sprite commit (`spriteCommit`), then jumps to `frameScroll` (the displayed task's fine scroll and hook); RESTORE with RUN/STOP held records the display owner in `breakReq` unless it is a shell, and clears I in the saved status of a task interrupted in the pool. A pushed status with B set (an NMI that took a BRK's vector) goes to `irqBrk`. It builds `irqHandler`'s stack frame (A, X, Y) and never touches the REU |
@@ -140,10 +141,12 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$4015-$401C` | 8B | `SID_POS_BLOCK` (`kernel-shared.inc`) | The SID player's published block: each voice's next-command offset (`WorkNxtCmdLo[3]` then `WorkNxtCmdHi[3]`, `+0..+5`; a reader's playhead maps `(ptr − 2)` to the sounding event's row) and `SID_POS_TICK` (`+6..+7`), the jiffies played in this pass, 16-bit, cleared by `sidInitSong`. Every voice's counter starts at 1 and the count is incremented before the tick is processed, so a reader's grid row is **(count - 1) divided by its row unit**. Written by `sid.lib`, reserved by the kernel |
 | `$401D` | 1B | `tickCount` | Scheduler-tick counter, incremented by the CIA #1 Timer A handler in `irq.inc` — the same 59.2 Hz (PAL) clock the Sidplayer's jiffy uses. Read by tasks through `kernel-shared.inc`; it follows the player's block so that block stays contiguous |
 | `$401E-$401F` | 2B | | ✓ Free |
-| `$4020-$4037` | 24B | `savedSP` | Per-task saved stack pointer (only TCB data in C64 RAM). No table of REU stack addresses is kept: with `REU_STACK_BASE` at `$0000` a task's image is REU `$00:(task)00`, computed by `stackDma` and `initTCB_ptr` (asserted in `main.asm`) |
-| `$4038-$404F` | 24B | `taskKeyWait` | Per-task "parked in `scanOrYield`" flag: `findNextAlive` skips the task until it can get a key (it owns the display and the ring holds one), RUN/STOP+RESTORE names it, or nothing else can run. Cleared by `zeroSwitchShadow`. Fills the gap up to `taskState` (`$4050`, published) exactly |
-| `$4050-$42DD` | ~654B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
-| `$42DE-$4303` | 38B | `cmdArgsBuf` | Foreground-command args buffer (shell writes, command tasks read) |
+| `$4020-$4033` | 20B | `savedSP` | Per-task saved stack pointer (only TCB data in C64 RAM). No table of REU stack addresses is kept: with `REU_STACK_BASE` at `$0000` a task's image is REU `$00:(task)00`, computed by `stackDma` and `initTCB_ptr` (asserted in `main.asm`) |
+| `$4034-$4047` | 20B | `taskKeyWait` | Per-task "parked in `scanOrYield`" flag: `findNextAlive` skips the task until it can get a key (it owns the display and the ring holds one), RUN/STOP+RESTORE names it, or nothing else can run. Cleared by `zeroSwitchShadow`. |
+| `$4048-$404F` | 8B | | ✓ Free — between `taskKeyWait` and `taskState` (`$4050`, published and pinned) |
+| `$4050-$4275` | ~550B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
+| `$4276-$429B` | 38B | `cmdArgsBuf` | Foreground-command args buffer (shell writes, command tasks read) |
+| `$429C-$4303` | 104B | | ✓ Free — between `cmdArgsBuf` and the dynamic task tables at `$4310` |
 | `$4304-$430F` | 12B | `freeList` | Orphan free-list — size/lo/hi × 4 entries |
 | `$4310-$529D` | ~4.0KB | `dynload.inc` | Dynamic task loader: `dynLoad`, `dynParseHeader`, `dlRegister`, `dynFree`, `dlEvict`, `dlRestore`, the chunked fixup walk, `dlCopyArgs`, `dlEvLibs`/`dlReLibs`, `dlCallerPages`/`dlSelfEvictOk`/`dlSelfEvictedExit` (the library-top placement + caller-lib accounting helpers live in `pool-top.inc` below) | — it ends exactly at `warmSpriteReset`'s pin (`$529E`): no free byte
 | `$52CD-$52DB` | 15B | `kernel.asm` | `dlProbeFit` — asks the allocator whether a free run of X pages exists (trial-allocate, then hand the run straight back). Used by the pre-evict sufficiency test and the caller-sacrifice guard |
@@ -168,7 +171,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$CD5C-$CD6B` | 16B | `kernel.asm` | `gfxSurfPrep` — the running task's cursor prepared for `surfSave`: `eraseCursor` (so a live block cannot be baked into the outgoing slot) then the cursorCol store. Its tail lives in the `$FFE9` run. **1B free at `$CD6C`**, between `dynTaskLibMask` and the scroll-region data |
 | `$CD6D-$CD9E` | 50B | | `taskScrollTop`/`taskScrollBottom`/`scrollSeedBuf` |
 | `$CD9F-$CDFF` | 97B | `sprite.inc` | `sprBlkAddr` + `sprRestoreFrames` (48B, `$CD9F-$CDCE`) + `kbApplyScreenReq` (14B, `$CDCF-$CDDC`) + `kbScreenReq` (1B at `$CDDD`, the requested screen, `$FF` = none; the routine applies it and jumps to the restore path) + **all 5 public entry stubs** (`$CDDE-$CDEC`, 15B: `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteCollide`/`kSpriteReg`) + `sprPtrBytes` (`$CDED-$CDF4`, 8B) + 9B used by `blitGlyphFb`. The four `kSprite*` setters **are** `sprite.lib`'s call entries (patched in place by `libLoad`); `kSpriteCollide` is resident. Shares its band with the scroll-region data's headroom below it |
-| `$CE00-$CF81` | 386B | char shadows | `setCharShadow` + shadow/print/clear/scroll mirror hooks (bank 0, 24×1KB at `$2000-$7FFF`) |
+| `$CE00-$CF81` | 386B | char shadows | `setCharShadow` + shadow/print/clear/scroll mirror hooks (bank 0, 20×1KB at `$2000-$6FFF`) |
 | `$CF82-$CFA1` | 32B | `slot-shadow.inc` | `clearSlotShadows` — zeroes a slot's per-task ZP shadow when the slot is spawned, so a recycled id cannot inherit the previous occupant's ZP window; 1B free at `$CFA2` |
 | `$CFA3` | 1B | `sidFlag` (`kernel-data.inc`) | **The tune's flag byte**: the operand of the last `FLG` command the running tune executed. Written by the SID player (`sidplay.inc`), read by any task as `sidFlag`; zeroed by `kSidPlay` when it claims the SID. A level, not a queue — a reader that polls sees only the newest value. Nothing in the kernel reads it |
 | `$CFA4-$CFFF` | 92B (1 free) | `sprite.inc` | **The per-task sprite state, then the kernel-only bytes** — one byte free (`$CFFE`). `spriteSheetLo/Mid/Hi` (24B: one 24-bit record per sprite, `Hi = 0` = unresolved), the **shadow** (39B: `sprShReg` 16B X/Y, `sprShXHi` 8B per-sprite X-MSB flags assembled into `$D010` by the commit, `sprShColour` 8B, 7 control bytes) and `sprFrameIdx` (8B) are **one contiguous 71-byte run** — `SPR_BLK_LEN` — that is DMA'd in and out of a task's REU block on every display hand-over. Then the kernel-only bytes: `spriteSlotLo/Hi` (16B), `sprLiveOwner` 1B (the installed slot, `$FF` = none), `sprPubMask` 1B (ANDed into the `$D015` publish), `sprBusy` 1B (`$CFFD`: `kSpritePos` raises it around a position's three stores, and the commit skips that frame), then `sprFrameCount` 1B pinned at `$CFFF` (the per-frame clock a task reads to align an animation with the display). Every array is 8-wide, matching the hardware |
@@ -250,8 +253,8 @@ but doesn't blank. ~1ms of freeze is tolerable for burst operations.
 | `$FB9F-$FC3E` | 160B | `frame-split.inc` | The raster splits: `timerNmi` (the NMI's timer branch: the frame service on timer A, the displayed task's hook again on timer B), `hookRun` (calls a resident task's frame hook with X = the event), `splitArm` (the line a hook asked for → a timer B count, from timer A's position in the frame) — one block, up to the `$FC3F` gfx scratch pin |
 | `$FC3F-$FF7D` | 831B | gfx.lib scratch | **One contiguous block** (no `.pc` pin): flood-fill span-seed stacks + working vars + `kEll*` ellipse scratch (`ffStkXLo`..`kEllTemp`, `$FC3F-$FF6F`) **+ `kCircle*` circle scratch (`$FF70-$FF7D`)** |
 | `$FF7E-$FFA4` | 39B | `main.asm` | **`sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings**: `kSidPlay` `$FF7E` / `kSidHush` `$FF81` / `kIpcPost` `$FF84` / `kIpcPick` `$FF87` (four 3-byte `jsr libLazy` entries — they cannot go in the `$E000` table, which is full) + `"sid.lib"` + `"ipc.lib"` + `"fsread.lib"`, all under one `.pc = $FF7E`. The four entries come first, so each address is fixed arithmetic ($FF7E + 3n) and can be pinned by an assert |
-| `$FFA5-$FFDD` | 57B | `frame-state.inc` | The per-task hook tables, published and pinned — `taskHookLo` `$FFA5`, `taskHookHi` `$FFBD` (24B each; aliased in `kernel-data.inc`, asserted in `main.asm`) — then `fscVec`, `hookRun`'s jump vector, the published split request `splitLineLo`/`splitLineHi` (`$FFD7`/`$FFD8`) and the splits' own bytes |
-| `$FFDE-$FFE5` | 8B | — | ✓ Free — between the frame state and `kLibHold` |
+| `$FFA5-$FFD5` | 49B | `frame-state.inc` | The per-task hook tables, published and pinned — `taskHookLo` `$FFA5`, `taskHookHi` `$FFB9` (20B each; aliased in `kernel-data.inc`, asserted in `main.asm`) — then `fscVec`, `hookRun`'s jump vector, the published split request `splitLineLo`/`splitLineHi` (`$FFCF`/`$FFD0`) and the splits' own bytes |
+| `$FFD6-$FFE5` | 16B | — | ✓ Free — between the frame state and `kLibHold` |
 | `$FFE6-$FFE8` | 3B | `main.asm` | **`kLibHold`** — *not* a library entry, it is library-system machinery, so it keeps its own `.pc = $FFE6` anchor at the far end of the pocket. ⚠️ The `$FF7E` block and this stub must stay the **last thing assembled**: a `.pc` moves the location counter, and anything emitted after it continues past `$FFFF` |
 | `$FFE9-$FFF5` | 13B | `kernel.asm` | `gfxSurfPrep`'s tail — the cursorRow/cursorOn stores, reached by `jmp` from `$CD5C` |
 | `$FFF6-$FFF8` | 3B | `kernel.asm` | `kScrollRegionDown` entry stub (`jmp scrollRegionDown`) — the `$E000` table and the `$E107` vector headroom are both full, so a new entry takes the last free bytes of the band. **1B free at `$FFF9`** |
@@ -320,7 +323,7 @@ Core OS code in low RAM. Task binaries live on the REU FS and are loaded into th
 
 | File | Contents |
 |---|---|
-| `kernel.inc` | `MAX_TASKS=24`, TCB offsets, timer constants, ZP labels, screen tail constants |
+| `kernel.inc` | `MAX_TASKS=20`, TCB offsets, timer constants, ZP labels, screen tail constants |
 | `init.inc` | Boot sequence, `$01=$35`, REU detection, `initTCB`/`initTCB_ptr` |
 | `scheduler.inc` | `switchTask`, REU DMA save/restore, `findNextAlive`, `reschedule` |
 | `irq.inc` | `irqHandler`, `irqRet`, keyboard poll dispatch, sleep tick |
@@ -328,7 +331,7 @@ Core OS code in low RAM. Task binaries live on the REU FS and are loaded into th
 
 ---
 
-## Task Lookup Tables (`$186F-$189E` — 48B)
+## Task Lookup Tables (`$186F-$1896` — 40B)
 
 Runtime lookup tables `taskLo`/`taskHi` (`MAX_TASKS` slots each,
 populated at spawn time).
@@ -351,40 +354,42 @@ C64 RAM. Layout in `main.asm` order:
 | `$4015-$401C` | `SID_POS_BLOCK` | 8B | The SID player's published per-voice position and song jiffies (sid.lib writes it) |
 | `$401D` | `tickCount` | 1B | Scheduler-tick counter (59.2 Hz PAL) |
 | `$401E-$401F` | — | 2B | Free |
-| `$4020-$4037` | `savedSP` | 24B | Per-task saved stack pointer (the ONLY TCB data in C64 RAM) |
-| `$4038-$404F` | `taskKeyWait` | 24B | 1 = the task is parked waiting for a key; the scheduler skips it until a key can reach it |
-| `$4050-$4067` | `taskState` | 24B | `0`=DEAD, `1`=ALIVE, `2`=PAUSED, `3`=SLEEPING, `4`=SWAPPED (code evicted; scheduler skips, `resume` refuses) |
-| `$4068` | `totalTasks` | 1B | Runtime scheduler scan range |
-| `$4069-$4080` | `taskNameLo` | 24B | Task name string pointers (lo) |
-| `$4081-$4098` | `taskNameHi` | 24B | Task name string pointers (hi) |
-| `$4099-$40B0` | `taskPriority` | 24B | Priority 0-5 |
-| `$40B1-$40C8` | `taskSliceLeft` | 24B | Slices remaining this round |
-| `$40C9-$40E0` | `screenAlloc` | 24B | `1` = task has an allocated surface |
-| `$40E1-$40F8` | `screenOwner` | 24B | `$FF`=owns, index=shares another's screen |
-| `$40F9-$4110` | `taskDataPtrLo` | 24B | Per-instance data buffer pointer (lo) |
-| `$4111-$4128` | `taskDataPtrHi` | 24B | Per-instance data buffer pointer (hi) |
-| `$4129-$4140` | `taskDataSize` | 24B | Bytes allocated for this instance |
-| `$4141-$4158` | `taskParent` | 24B | Parent task index (`$FF` = none) |
-| `$4159-$4170` | `taskThreadIdx` | 24B | Counter for `threadSpawn` naming |
-| `$4171-$4188` | `taskThreadNameReuLo` | 24B | Per-task REU address of the generated `parent.N` thread name (lo) |
-| `$4189-$41A0` | `taskThreadNameReuHi` | 24B | … (hi) |
-| `$41A1-$41A2` | `dataHeap` | 2B | Bump allocator pointer into `$1D40-$1FFF` |
-| `$41A3-$41A4` | `dataHeapEnd` | 2B | End of data heap (`$2000`) |
-| `$41A5-$41BC` | `taskZpBase` | 24B | ZP DMA base (0=disabled) |
-| `$41BD-$41D4` | `taskZpLen` | 24B | ZP DMA length |
-| `$41D5-$41EC` | `taskZpReuLo` | 24B | Precomputed REU ZP shadow address (lo) |
-| `$41ED-$4204` | `taskZpReuHi` | 24B | … (hi) |
-| `$4205-$421C` | `screenKind` | 24B | `0`=none, `2`=hires-text, `3`=mc-graphics |
-| `$421D-$4234` | `taskGfxReuLo` | 24B | REU surface-slot address (lo) |
-| `$4235-$424C` | `taskGfxReuHi` | 24B | … (hi) |
-| `$424D-$4264` | `taskGfxReuBank` | 24B | … (bank) |
-| `$4265-$427C` | `taskGfxBorder` | 24B | Per-task bitmap border color |
-| `$427D-$4294` | `taskGfxBg0` | 24B | Per-task bitmap bg0 color |
-| `$4295-$42AC` | `taskGfxBg1` | 24B | Per-task bitmap bg1 color |
-| `$42AD-$42C4` | `taskGfxBg2` | 24B | Per-task bitmap bg2 color |
-| `$42C5-$42D0` | `reuFs*` | 12B | REU FS state: dirBase/dataBase (lo/hi/bank), capacity (lo/hi/2), `reuTotalBanks` (word), `reuFsEnabled` |
-| `$42D1-$42DD` | `reuFs*` | 13B | `reuFsNameTmp`, `reuFsPtr` (3B, 24-bit), `reuFsRemain`, `reuFsFile`, `reuFsLen`, `reuFsFlags`, `reuFsName` |
-| `$42DE-$4303` | `cmdArgsBuf` | 38B | Foreground-command args buffer (shell writes, command tasks read) |
+| `$4020-$4033` | `savedSP` | 20B | Per-task saved stack pointer (the ONLY TCB data in C64 RAM) |
+| `$4034-$4047` | `taskKeyWait` | 20B | 1 = the task is parked waiting for a key; the scheduler skips it until a key can reach it |
+| `$4048-$404F` | — | 8B | Free — between `taskKeyWait` and `taskState` |
+| `$4050-$4063` | `taskState` | 20B | `0`=DEAD, `1`=ALIVE, `2`=PAUSED, `3`=SLEEPING, `4`=SWAPPED (code evicted; scheduler skips, `resume` refuses) |
+| `$4064` | `totalTasks` | 1B | Runtime scheduler scan range |
+| `$4065-$4078` | `taskNameLo` | 20B | Task name string pointers (lo) |
+| `$4079-$408C` | `taskNameHi` | 20B | Task name string pointers (hi) |
+| `$408D-$40A0` | `taskPriority` | 20B | Priority 0-5 |
+| `$40A1-$40B4` | `taskSliceLeft` | 20B | Slices remaining this round |
+| `$40B5-$40C8` | `screenAlloc` | 20B | `1` = task has an allocated surface |
+| `$40C9-$40DC` | `screenOwner` | 20B | `$FF`=owns, index=shares another's screen |
+| `$40DD-$40F0` | `taskDataPtrLo` | 20B | Per-instance data buffer pointer (lo) |
+| `$40F1-$4104` | `taskDataPtrHi` | 20B | Per-instance data buffer pointer (hi) |
+| `$4105-$4118` | `taskDataSize` | 20B | Bytes allocated for this instance |
+| `$4119-$412C` | `taskParent` | 20B | Parent task index (`$FF` = none) |
+| `$412D-$4140` | `taskThreadIdx` | 20B | Counter for `threadSpawn` naming |
+| `$4141-$4154` | `taskThreadNameReuLo` | 20B | Per-task REU address of the generated `parent.N` thread name (lo) |
+| `$4155-$4168` | `taskThreadNameReuHi` | 20B | … (hi) |
+| `$4169-$416A` | `dataHeap` | 2B | Bump allocator pointer into `$1D40-$1FFF` |
+| `$416B-$416C` | `dataHeapEnd` | 2B | End of data heap (`$2000`) |
+| `$416D-$4180` | `taskZpBase` | 20B | ZP DMA base (0=disabled) |
+| `$4181-$4194` | `taskZpLen` | 20B | ZP DMA length |
+| `$4195-$41A8` | `taskZpReuLo` | 20B | Precomputed REU ZP shadow address (lo) |
+| `$41A9-$41BC` | `taskZpReuHi` | 20B | … (hi) |
+| `$41BD-$41D0` | `screenKind` | 20B | `0`=none, `2`=hires-text, `3`=mc-graphics |
+| `$41D1-$41E4` | `taskGfxReuLo` | 20B | REU surface-slot address (lo) |
+| `$41E5-$41F8` | `taskGfxReuHi` | 20B | … (hi) |
+| `$41F9-$420C` | `taskGfxReuBank` | 20B | … (bank) |
+| `$420D-$4220` | `taskGfxBorder` | 20B | Per-task bitmap border color |
+| `$4221-$4234` | `taskGfxBg0` | 20B | Per-task bitmap bg0 color |
+| `$4235-$4248` | `taskGfxBg1` | 20B | Per-task bitmap bg1 color |
+| `$4249-$425C` | `taskGfxBg2` | 20B | Per-task bitmap bg2 color |
+| `$425D-$4268` | `reuFs*` | 12B | REU FS state: dirBase/dataBase (lo/hi/bank), capacity (lo/hi/2), `reuTotalBanks` (word), `reuFsEnabled` |
+| `$4269-$4275` | `reuFs*` | 13B | `reuFsNameTmp`, `reuFsPtr` (3B, 24-bit), `reuFsRemain`, `reuFsFile`, `reuFsLen`, `reuFsFlags`, `reuFsName` |
+| `$4276-$429B` | `cmdArgsBuf` | 38B | Foreground-command args buffer (shell writes, command tasks read) |
+| `$429C-$4303` | — | 104B | ✓ Free — between `cmdArgsBuf` and the dynamic task tables at `$4310` |
 
 ---
 
@@ -502,20 +507,22 @@ Gordon Basic (`basic.tsk`, relocatable) is loaded from the REU FS by
 ### C64 Stack Images (bank 0)
 | REU Offset | Size | Owner |
 |---|---|---|
-| `$000000-$0017FF` | 6KB | Task stack images (24 × 256B) |
-| `$001800-$001FFF` | 2KB | (free) |
+| `$000000-$0013FF` | 5KB | Task stack images (20 × 256B) |
+| `$001400-$001FFF` | 3KB | (free) |
 
 ### Char Shadows (bank 0) — live, opt-in
 | REU Offset | Size | Owner |
 |---|---|---|
-| `$002000-$007FFF` | 24KB | **Live char shadows (opt-in)** — 24 × 1KB screen-code mirrors at `SHADOW_BASE + gfxSlot×$400` (`kSetCharShadow`) |
+| `$002000-$006FFF` | 20KB | **Live char shadows (opt-in)** — 20 × 1KB screen-code mirrors at `SHADOW_BASE + gfxSlot×$400` (`kSetCharShadow`) |
+| `$007000-$007FFF` | 4KB | (free) |
 
 ### ZP DMA Shadows (bank 0)
 | REU Offset | Size | Owner |
 |---|---|---|
-| `$008000-$00967F` | ~5.6KB | Per-task ZP shadows (24 × max 240B) |
-| `$009700-$00987F` | 384B | Per-task switch-block shadows (24 × 16B, all 16 used: kArg/kResult + `kReadString`'s state) — **page-aligned on purpose** (`$9700`): the scheduler forms the address as `task × 16` with four shifts, whose result IS the low byte and whose carry is the high byte's increment (base alignment, stride and `task < 32` asserted in `main.asm`) |
-| `$009880-$009FFF` | ~1.9KB | (free) |
+| `$008000-$0092BF` | 4.8KB | Per-task ZP shadows (20 × max 240B) |
+| `$0092C0-$0096FF` | ~1.1KB | (free) |
+| `$009700-$00983F` | 320B | Per-task switch-block shadows (20 × 16B, all 16 used: kArg/kResult + `kReadString`'s state) — **page-aligned on purpose** (`$9700`): the scheduler forms the address as `task × 16` with four shifts, whose result IS the low byte and whose carry is the high byte's increment (base alignment, stride and `task < 32` asserted in `main.asm`) |
+| `$009840-$009FFF` | ~1.9KB | (free) |
 
 ### REU_BOUNCE + dead seed data (bank 0)
 `$A000-$BDFF` is the `REU_BOUNCE` scroll/fill bounce (max 7680B).
@@ -525,10 +532,10 @@ the first scroll clobbers it — harmless.
 ### Per-task sprite state (bank 0)
 | REU Offset | Size | Owner |
 |---|---|---|
-| `$00C000-$00C17F` | 384B | Thread names (24 × 16B) — the `parent.N` names `ps` prints |
-| `$00C180-$00C3FF` | 640B | (free) |
-| `$00C400-$00CFFF` | 3KB | **Per-task sprite state, 24 × 128B** at `REU_SPR_BASE + slot × 128` — the sheet records, the 39-byte shadow and the frame indices (71B used per block). Page-aligned on purpose: the block address is `slot × 128` with no add, so the base's low byte must be 0 (asserted in `main.asm`). Only the display owner's copy is live in kernel RAM; `sprInstall` swaps them with the display, and `warmSpriteReset` zeroes the region at a warm reboot |
-| `$00D000-$00FFFF` | ~12KB | (free in bank 0) — `grpaint`'s saved UI band lives in the task's own REU workspace (`REU_WS_BASE`), so nothing here claims a fixed address |
+| `$00C000-$00C13F` | 320B | Thread names (20 × 16B) — the `parent.N` names `ps` prints |
+| `$00C140-$00C3FF` | 704B | (free) |
+| `$00C400-$00CDFF` | 2.5KB | **Per-task sprite state, 20 × 128B** at `REU_SPR_BASE + slot × 128` — the sheet records, the 39-byte shadow and the frame indices (71B used per block). Page-aligned on purpose: the block address is `slot × 128` with no add, so the base's low byte must be 0 (asserted in `main.asm`). Only the display owner's copy is live in kernel RAM; `sprInstall` swaps them with the display, and `warmSpriteReset` zeroes the region at a warm reboot |
+| `$00CE00-$00FFFF` | ~12.5KB | (free in bank 0) — `grpaint`'s saved UI band lives in the task's own REU workspace (`REU_WS_BASE`), so nothing here claims a fixed address |
 
 ### Bitmap Slots (banks 1+)
 28 slots × 10KB each at `$010000-$055FFF` (slot N = `$010000 + N×$2800`):
@@ -548,24 +555,25 @@ the first scroll clobbers it — harmless.
 ### REU Full Summary
 | REU Offset | Size | Usage |
 |---|---|---|
-| `$000000-$0017FF` | 6KB | Stack images |
-| `$001800-$001FFF` | 2KB | (free) |
-| `$002000-$007FFF` | 24KB | Live char shadows (opt-in, 24 × 1KB) |
-| `$008000-$00967F` | ~5.6KB | ZP DMA shadows |
-| `$009700-$00987F` | 384B | switch-block shadows (24 × 16B, all 16 used: kArg/kResult + `kReadString`'s state) — page-aligned so the address is `task × 16` by shifts alone |
-| `$009880-$009FFF` | ~1.9KB | (free) |
+| `$000000-$0013FF` | 5KB | Stack images |
+| `$001400-$001FFF` | 3KB | (free) |
+| `$002000-$006FFF` | 20KB | Live char shadows (opt-in, 20 × 1KB) |
+| `$007000-$007FFF` | 4KB | (free) |
+| `$008000-$0092BF` | 4.8KB | ZP DMA shadows |
+| `$0092C0-$0096FF` | ~1.1KB | (free) |
+| `$009700-$00983F` | 320B | switch-block shadows (20 × 16B, all 16 used: kArg/kResult + `kReadString`'s state) — page-aligned so the address is `task × 16` by shifts alone |
+| `$009840-$009FFF` | ~1.9KB | (free) |
 | `$00A000-$00BDFF` | ~7.5KB | Scroll bounce (7680B) + `kReuFillC64` fill byte |
 | `$00BE00-$00BFFF` | ~0.5KB | (free) |
-| `$00C000-$00C17F` | 384B | Thread names (24 × 16B) |
-| `$00C180-$00C3FF` | 640B | (free in bank 0) |
-| `$00C400-$00CFFF` | 3KB | **Per-task sprite state (24 × 128B)** — one block per task slot, swapped with the display |
-| `$00D000-$00D59F` | 1440B | (free in bank 0) — `grpaint`'s saved UI band is in the task's REU workspace |
-| `$00D5A0-$00FFFF` | ~10.6KB | (free in bank 0) |
+| `$00C000-$00C13F` | 320B | Thread names (20 × 16B) |
+| `$00C140-$00C3FF` | 704B | (free in bank 0) |
+| `$00C400-$00CDFF` | 2.5KB | **Per-task sprite state (20 × 128B)** — one block per task slot, swapped with the display |
+| `$00CE00-$00FFFF` | ~12.5KB | (free in bank 0) — `grpaint`'s saved UI band is in the task's REU workspace |
 | `$010000-$055FFF` | 280KB | Bitmap slots (28 × 10KB, banks 1+) |
 | `$056000-$058FFF` | 12KB | (free — gap between bitmap slots and FS) |
 | `$059000-$F7FFFF` | ~15.5MB | REU filesystem (16 KB directory + 24-bit data region, banks 5–247, capacity `$F23000`) — see table below |
-| `$F80000-$F97FFF` | 96KB | **Per-task REU workspace** (`REU_WS_BASE`) — 24 slots × 4KB (`REU_WS_SIZE`), slot *n* at `REU_WS_BASE + n × $1000`, so slots 16–23 cross into bank 249. Zeroed at spawn by `clearSlotWorkspace`. Banks 248–249 |
-| `$F98000-$F9FFFF` | 32KB | (free — the slack above 24 × 4KB inside the two banks the workspace reserved) |
+| `$F80000-$F93FFF` | 80KB | **Per-task REU workspace** (`REU_WS_BASE`) — 20 slots × 4KB (`REU_WS_SIZE`), slot *n* at `REU_WS_BASE + n × $1000`, so slots 16–19 cross into bank 249. Zeroed at spawn by `clearSlotWorkspace`. Banks 248–249 |
+| `$F94000-$F9FFFF` | 48KB | (free — the slack above 20 × 4KB inside the two banks the workspace reserved) |
 | `$FA0000-$FAFFFF` | 64KB | **Block IPC frames** (`REU_IPC_BASE`) — 256 frames of 256 B, four block channels of 64 frames each for `ipc.lib`'s `kIpcPost`/`kIpcPick` block forms ([lib-ipc.md](lib-ipc.md)). A frame index *is* its address high byte: lo 0, hi = frame, bank `$FA`. Held out of the FS data region, so it costs the filesystem nothing. Bank 250 |
 | `$FB0000-$FBFFFF` | 64KB | `grpaint`'s **undo/redo ring** ([gordonpaint.md](gordonpaint.md)) — six 10,240-byte canvas states (a `.pic` payload plus the mode and the palette), bank 251 |
 | `$FC0000-$FFFFFF` | 256KB | Malloc shadow (banks 252–255, 32 KB/slot × 8 dyn slots) |
@@ -617,7 +625,8 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 |---|---|---|
 | `$080D-$080F` | 3B | Free — the tail of the BASIC loader block |
 | `$0A88-$0A9F` | 24B | `cursor-find.inc` — `dlFindMaster`, the loader's file find, filling the end of `init` below the fine-scroll tables |
-| `$0AA0-$0ACF` | 48B | `frame-state.inc` — `taskFineD011` `$0AA0` and `taskFineD016` `$0AB8`, every task's fine-scroll bits (24B each, published, pinned below `osName`/`osVersion` at `$0AD0`/`$0AD9`, which the shell reads there) |
+| `$0AA0-$0AC7` | 40B | `frame-state.inc` — `taskFineD011` `$0AA0` and `taskFineD016` `$0AB4`, every task's fine-scroll bits (20B each, published, pinned below `osName`/`osVersion` at `$0AD0`/`$0AD9`, which the shell reads there) |
+| `$0AC8-$0ACF` | 8B | ✓ Free — between the fine-scroll tables and `osName` (`$0AD0`) |
 | `$0F7E-$0F89` | 12B | Free — the kernel core's growth room (`frmTimerInit` takes `$0EBC-$0F2A`, `reuRun` `$0F2B-$0F7D`) |
 | `$0F8A-$0FBF` | 54B | `slot-shadow.inc` — `fineResetEv`/`fineReset` (a slot's frame state back to the standard) and `clearKArgShadow`, the spawn path's clear of a recycled slot's switch-block shadow (at the top of the run so the room below stays one piece) |
 | `$0FC0-$0FC9` | 10B | `libNameMouse` — the `"mouse.lib"` name string |
@@ -646,7 +655,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$EA2D-$EA4B` | 31B | `paRoute` (`scroll-region.inc`) — `kPrintCharAt`'s surface router, directly below the band tail |
 | `$FAC8-$FC3E` | 375B | The chain tail: `spriteCommit` (`sprite-commit.inc`, `$FAC8-$FB30`), the REU font helpers (`font-help.inc`, `$FB31-$FB9E`), the raster splits (`frame-split.inc`, `$FB9F-$FC3E`) -- up to the `$FC3F` gfx scratch pin, no growth room |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
-| `$FFDE-$FFE5` | 8B | Free — after the frame state (`$FFA5-$FFDD`), below `kLibHold` (`$FFE6`) |
+| `$FFD6-$FFE5` | 16B | Free — after the frame state (`$FFA5-$FFD5`), below `kLibHold` (`$FFE6`) |
 | **Total (fixed headroom)** | **101B across 26 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
@@ -694,7 +703,7 @@ pages.
 | `$13D4-$176E` | REU filesystem: `reuDirBuf` (256B) + FS code |
 | `$1796-$181C` | `spawnCore`'s relocated first 132B + the 3-byte `jmp` seam back to the byte-identical remainder at `$0FCC` |
 | `$529E-$52BF` | `warmSpriteReset` (a reboot unpublishes the sprite state, forgets which slot is installed and zeroes every task's REU block; called by `warmBootReset` and by the cold boot) |
-| `$186F-$189E` | `tasks.inc` — `taskLo`/`taskHi` lookup tables |
+| `$186F-$1896` | `tasks.inc` — `taskLo`/`taskHi` lookup tables |
 | `$189F-$1A16` | Static data — lib tables (+ growth reservoir) + gfx LUTs + task font/shadow |
 | `$1A1B-$1C6D` | `libstubs.inc` (the lazy call cold path) |
 | `$1C6E-$1CBB` | `sysExit` + `seClean` |

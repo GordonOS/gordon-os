@@ -250,7 +250,7 @@ the index map and the full accounting.
 - **"Text" is a glyph layer over the bitmap.** The VIC-II stays in hires bitmap
   mode permanently, which is what lets text and graphics mix on one surface — but
   it also means **there is no character cell to read back cheaply**. `kCharAt`
-  decodes a cell, and a task can opt in to a 1 KB **char shadow** per surface (24
+  decodes a cell, and a task can opt in to a 1 KB **char shadow** per surface (20
   available) if it needs to know what is on a surface it is not displaying.
 - **There is no RAM font.** Glyphs are DMA'd from the REU filesystem on demand,
   so a character costs pixel work every time it is drawn.
@@ -388,9 +388,9 @@ well-behaved citizen — the isolation it needs is the isolation it declares.
 
 ---
 
-## 9. Concurrency: 24 slots, 4 semaphores, no signals
+## 9. Concurrency: 20 slots, 4 semaphores, no signals
 
-- **24 task slots** (`MAX_TASKS`, a build-time constant — changing it resizes
+- **20 task slots** (`MAX_TASKS`, a build-time constant — changing it resizes
   every per-task array and the REU layout). Slot 0 is boot-only. The practical
   limit is usually the pool, not the slots.
 - **Four semaphores.** Index 0 is the screen lock every kernel output routine
@@ -487,7 +487,7 @@ These are designed or planned, not present. Each is documented in
 | No memory protection, no crash guard | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
 | 4 semaphores, no signals, blocking calls stick | sleep instead of spinning; semaphores for mutexes; a thread child for a second activity |
 | IPC is 4 fixed 128-byte SPSC rings | bytes in a ring, or DMA a private REU region for bulk |
-| 24 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
+| 20 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
 | FS flat, 512 entries, 11-char names, 64 KB files | in-place fixed-size I/O; `compact` after deletions; one file per record set |
 | One screen displayed, all-bitmap text | scroll regions, glyphs and `view <id>`; opt in to a char shadow if a task must read its own surface |
 | PAL/NTSC and emulator speed differ | pace on `frameCount`; declare the machine with `speed` |

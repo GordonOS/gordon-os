@@ -2619,20 +2619,27 @@ gxGcNotOp:
     cmp #BMPMODE_MC
     bne gxGcDone                // bg1/bg2 in non-MC -> no-op
 gxGcSet:
-    // per-task byte = taskGfxBorder + selector*24 + curTask (offset < 256)
-    lda gfxCol
-    asl; asl; asl               // selector*8
-    sta gfxRow                  // stash *8
-    asl                         // *16
-    clc; adc gfxRow             // *24
-    sta gfxRow                  // stash *24
-    txa                         // A = curTask
-    clc; adc gfxRow             // + *24 -> offset
-    clc; adc #<taskGfxBorder    // max $65+$5F = $C4, no carry
+    //  per-task byte = taskGfxBorder + selector*MAX_TASKS + curTask. The stride IS the
+    //  slot count, so it is added once per selector rather than shifted into place: a
+    //  shift chain would hard-code the number and go wrong silently when MAX_TASKS moves.
+    ldy gfxCol                  // selector 0-3
+    lda #0
+    cpy #0
+    beq gxGcOff                 // selector 0 -> no add
+gxGcMul:
+    clc
+    adc #MAX_TASKS
+    dey
+    bne gxGcMul
+gxGcOff:
+    clc
+    adc #<taskGfxBorder
     sta kPtr
     lda #>taskGfxBorder
+    adc #0
     sta kPtr+1
-    ldy #0
+    txa
+    tay                         // Y = curTask
     lda gfxTemp
     sta (kPtr),y                // store per-task colour
 

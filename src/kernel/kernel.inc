@@ -140,7 +140,7 @@
 .const BASIC_INBUF_HI     = $1A
 //
 // Per-task ZP save (DMA-based context switch):
-.const REU_THREAD_NAME  = $C000  // per-task thread name storage (24 x 16B)
+.const REU_THREAD_NAME  = $C000  // per-task thread name storage (MAX_TASKS x 16B)
 
 //  Per-task sprite state, one 128-byte block per task slot, so a block is
 //  `slot*128` -- the low byte is `slot&1 ? $80 : 0` and the high byte is
@@ -162,7 +162,7 @@
 //  shifted value BE the low byte with no add (kArgDma, clearKArgShadow).
 .const KARG_BLOCK_LEN   = 16     // bytes in the switch block ($4000-$400F)
 .const KARG_STRIDE      = 16     // bytes per task in the REU save area
-.const REU_KARG_BASE    = $9700  // 384B: $9700-$987F, inside the free $97C0-$9FFF run
+.const REU_KARG_BASE    = $9700  // 384B at 24 slots: MAX_TASKS x KARG_STRIDE, in the free run
 .const REU_ZP_BASE       = $8000  // per-task ZP shadow in REU ($8000 + task x 240)
 .const MAX_ZP_LEN        = 240    // max bytes of ZP a task can declare ($00-$EF)
 .const REU_MALLOC_BANK   = 252    // malloc shadows: banks 252-255 (top 4, 32 KB/slot)
@@ -175,8 +175,8 @@
 // stay while that loop does; the two can be removed together.
 .const REU_CHAR_SHADOW    = $A000  // 8 KB: per-screen-slot text char shadows (bank 0)
 .const SHADOW_BASE       = $2000  // live char shadows (opt-in, kSetCharShadow):
-                                  // 24 x $400 in bank 0 ($2000-$7FFF) --
-                                  // MAX_TASKS=24, so surfaces always fit slots 0-23
+                                  // MAX_TASKS x $400 in bank 0, so every surface
+                                  // fits its own slot
 
 // --- REU Filesystem ---
 .const REU_FS_MIN_START  = $059000    // bank 5, offset $9000

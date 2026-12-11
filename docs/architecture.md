@@ -9,7 +9,7 @@
 GordonOS is a round-robin preemptive multitasking kernel running on bare metal (no KERNAL ROM). Tasks are switched by a CIA hardware timer interrupt at ~60 Hz. Each task gets a 256-byte stack image in REU; only the used portion (from `savedSP` to `$01FF`, typically ~9 bytes for idle tasks) is DMA'd on each context switch, allowing tasks to freely use `JSR`/`RTS`, local variables on stack, and arbitrary call depths.
 
 **Key features:**
-- Up to 24 concurrent tasks (configurable via `MAX_TASKS`)
+- Up to 20 concurrent tasks (configurable via `MAX_TASKS`)
 - Stack copy per context switch via REU DMA — only the used portion (`$0100 - savedSP` bytes)
 - 14 syscalls: `exit`, `spawn`, `kill`, `yield`, `pause`, `resume`, `setprio`, `gettid`, `allocscreen`, `freescreen`, `semWait`, `semSignal`, `threadSpawn`, `sleep`. Two of the numbers are inert: 8/9 (`allocscreen`/`freescreen`) are no-ops, because a task allocates its screen through the `kAllocScreen`/`kFreeScreen` jump-table calls. 10/11 are counting semaphores for task synchronisation; 13 is a timed sleep
 - All-bitmap display: framebuffer `$2000-$3FFF` (hires) + video matrix `$0400-$07FF`; every screen is a 10 KB REU surface slot (28 max, banks 1+); `doGfxSwitch` swaps slots into the framebuffer
@@ -109,9 +109,9 @@ zero page, which is why the instance buffer is 255 bytes rather than 245). Its *
 
 ### Task Stack Images (REU-backed)
 
-Stack images (256 bytes per task, 24 tasks = 6KB) are stored in REU bank 0
+Stack images (256 bytes per task, 20 tasks = 5KB) are stored in REU bank 0
 at `$0000-$17FF` (`REU_STACK_BASE`). Only `savedSP` (1 byte per task,
-24 bytes total) is kept in C64 RAM at `$4020`.
+20 bytes total) is kept in C64 RAM at `$4020`.
 
 | Location | Size | Field |
 |---|---|---|
@@ -503,7 +503,7 @@ Task calls lda #3; jsr syscall
   through to `start:`, re-running the full init sequence. A warm reboot is a full
   re-initialisation *including* the library system: a surviving library
   would leave patched call entries pointing into pages the fresh pool bitmap calls free.
-- **Slot limit:** `MAX_TASKS` (24), enforced by `findFreeSlot`
+- **Slot limit:** `MAX_TASKS` (20), enforced by `findFreeSlot`
 
 ---
 
@@ -640,7 +640,7 @@ and only the task whose surface is displayed may write the shadow).
 | **BCD** | Binary-Coded Decimal | Decimal digits stored 0-9 per nibble (CIA TOD clock uses this) |
 | **Bump allocator** | Instance-data heap | Allocates per-instance data buffers for re-entrant tasks from the 704-byte heap at `$1D40-$1FFF`. No `free()` — a dead slot's buffer is reused on respawn. |
 | **CIA** | Complex Interface Adapter | 6526 chip — two in C64: CIA #1 (keyboard, timer) and CIA #2 (serial, user port) |
-| **Command** | Foreground program (`.com`) | A relocatable binary the shell loads, runs to completion, and waits for. Commands share the shell's screen and read arguments from `cmdArgsBuf` (`$42DE`). |
+| **Command** | Foreground program (`.com`) | A relocatable binary the shell loads, runs to completion, and waits for. Commands share the shell's screen and read arguments from `cmdArgsBuf` (`$4276`). |
 | **dataPtr** | Per-instance data pointer (`$F1-$F2`) | ZP pointer the scheduler saves/restores per task; re-entrant tasks keep mutable state at `(dataPtr),y` offsets. |
 | **DMA** | Direct Memory Access | Hardware-driven memory copy without CPU involvement (REU uses this) |
 | **Dynamic binary** | task/command file | 256-byte paged header (magic/flags/origin/sizes/`libMask`/name, then the fixup count and the table's own file offset), the code body at file offset 256, and the fixup table after it; stored on the REU FS. |

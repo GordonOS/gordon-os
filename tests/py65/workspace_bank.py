@@ -5,7 +5,7 @@ The workspace's address is REU_WS_BASE + slot x REU_WS_SIZE, a 24-bit address wh
 bank byte must come from REU_WS_BANK: KickAssembler's '>' takes bits 8-15, which are
 0 for $F80000, so a site using it aims the transfer at bank 0 -- where the kernel
 keeps the task stack images, the ZP and kArg shadows, the bounce buffer, the thread
-names and the sprite blocks. Slots 0, 1, 15, 16 and 23 cover both
+names and the sprite blocks. Slots 0, 1, 15, 16 and the last one cover both
 sides of the bank carry (slot 16 is the first in bank 249).
 
 Usage: python tests/py65/workspace_bank.py [root]
@@ -34,11 +34,12 @@ def check(name, cond, detail=""):
         fails += 1
 
 
-for slot in (0, 1, 15, 16, 23):
+SLOTS = mc.slots(sym)
+for slot in (0, 1, 15, 16, SLOTS - 1):
     reu = bytearray(16 * 1024 * 1024)
     for a in range(0x000000, 0x010000):               # bank 0: the kernel's own REU data
         reu[a] = MARK
-    for a in range(WS_BASE, WS_BASE + 24 * WS_SIZE):  # every slot's workspace
+    for a in range(WS_BASE, WS_BASE + SLOTS * WS_SIZE):  # every slot's workspace
         reu[a] = MARK
     m = mc.Machine(prg, reu, sym)
     m.run(sym["clearSlotWorkspace"], x=slot, until=None)
@@ -47,7 +48,7 @@ for slot in (0, 1, 15, 16, 23):
     mine = reu[lo:lo + WS_SIZE]
     check("slot %2d: its workspace ($%06X-$%06X) is all zeros" % (slot, lo, lo + WS_SIZE - 1),
           mine == bytes(WS_SIZE), "%d bytes not cleared" % sum(1 for b in mine if b))
-    others = reu[WS_BASE:lo] + reu[lo + WS_SIZE:WS_BASE + 24 * WS_SIZE]
+    others = reu[WS_BASE:lo] + reu[lo + WS_SIZE:WS_BASE + SLOTS * WS_SIZE]
     check("slot %2d: every other slot's workspace is untouched" % slot,
           all(b == MARK for b in others), "%d bytes changed" % sum(1 for b in others if b != MARK))
     bank0 = reu[0x000000:0x010000]

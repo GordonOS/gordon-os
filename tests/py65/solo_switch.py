@@ -7,7 +7,7 @@ Three cases, from the two shortcuts `switchTask` takes and the full path it repl
   * one task alive, its slice spent -- the scheduler finds itself. The whole path
     runs, so everything it saves it also restores: the per-task arrays, the ZP
     shadow in the REU and the kArg block must all come back byte for byte, and the
-    other 23 slots must not be touched at all.
+    every other slot must not be touched at all.
   * priority 2 with slices left -- `svSameTask`, which returns after the slice
     counter and nothing else may move.
   * two tasks, focused -> background -- the full path, where the ZP window is the
@@ -61,9 +61,9 @@ def snapshot(m):
                  "taskGfxReuLo", "taskGfxReuHi", "taskGfxReuBank", "taskState",
                  "taskPriority", "taskSliceLeft", "taskParent", "taskThreadNameReuHi",
                  "taskKeyWait"):
-        out[name] = bytes(m.mem[S[name] + i] for i in range(24))
+        out[name] = bytes(m.mem[S[name] + i] for i in range(m.slots()))
     out["kArg"] = bytes(m.mem[0x4000 + i] for i in range(8))
-    out["reu"] = bytes(m.reu[:24 * 256])               # every slot's shadow block
+    out["reu"] = bytes(m.reu[:m.slots() * 256])        # every slot's shadow block
     return out
 
 
@@ -108,7 +108,7 @@ b_zp = [0x11, 0x22, 0x33, 0x44]
 m = boot(alive=2)
 m.poke(ZP_BASE, *a_zp)                                  # task A's window
 # zpDma copies to bank 0 at the slot's own 16-bit shadow address (REU addr hi:lo),
-# not to a 24-bit address: all 24 shadows sit in one bank, a page each.
+# not to a 24-bit address: every slot's shadow sits in one bank, a page each.
 a_shadow = (m.mem[sym["taskZpReuHi"] + A] << 8) | m.mem[sym["taskZpReuLo"] + A]
 b_shadow = (m.mem[sym["taskZpReuHi"] + B] << 8) | m.mem[sym["taskZpReuLo"] + B]
 m.reu[b_shadow:b_shadow + ZP_LEN] = bytes(b_zp)         # what task B was using

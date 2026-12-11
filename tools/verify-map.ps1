@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '101',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '26'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '261',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '32'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -106,9 +106,9 @@ Check 'lib entries FF7E  :' (Occupied 0xff7e 0xffa4) 'sid.lib + ipc.lib call ent
 #  at $FFA5 (taskHookLo/Hi, published, and frameScroll's vector: 50B), and the band is
 #  free from there up to this entry.
 Check 'kLibHold FFE6    :' (Occupied 0xffe6 0xffe8) 'kLibHold entry stub (3B, jmp libHold) at its pinned address'
-Check 'frame state FFA5 :' (Occupied 0xffa5 0xffdd) 'frame-state.inc (57B): taskHookLo/taskHookHi (published, 24B each), fscVec, the split bytes (splitLineLo/Hi published)'
-$hit = @($runs | Where-Object { $_.Range -eq 'FFDE-FFE5' })
-Check 'pocket FFDE      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes between the frame state and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
+Check 'frame state FFA5 :' (Occupied 0xffa5 0xffd5) 'frame-state.inc (49B): taskHookLo/taskHookHi (published, 20B each), fscVec, the split bytes (splitLineLo/Hi published)'
+$hit = @($runs | Where-Object { $_.Range -eq 'FFD6-FFE5' })
+Check 'pocket FFD6      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 16) ('{0} bytes between the frame state and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
 #  sprite.lib has no entry here and no cold stub: it is eager, and its four
 #  call entries are the first four stubs in the $CDDE block (sprite.inc).
 #  kScrollRegionDown's 3-byte stub takes $FFF6-$FFF8 -- the $E000 table and the
@@ -196,21 +196,28 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  Runs held in place by published addresses. The kernel data area keeps its size up to
 #  taskState at $4050 (published to tasks): the switch block ($4000-$400F), the crash record
 #  ($4010-$4012), breakReq, fnaWaiter, the SID player's block and tickCount ($4015-$401D)
-#  and savedSP ($4020-$4037) leave $401E-$401F and $4038-$404F. $0AAA-$0ACF
+#  and savedSP/taskKeyWait ($4020-$4047) leave $401E-$401F and $4048-$404F. $0AC8-$0ACF
 #  is the end of init,
-#  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCC3-$CD0B is the run
+#  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCFA-$CD0B is the run
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
-#  kernel-data.inc publishes at $CD0C.
+#  kernel-data.inc publishes at $CD0C. The per-task colour and filesystem block ends at
+#  $4275, leaving $429C-$4303 free below the dynamic tables ($4310).
 Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
 $hit = @($runs | Where-Object { $_.Range -eq '401E-401F' })
 Check 'data gap 401E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after tickCount, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
-Check 'taskKeyWait 4038  :' (Occupied 0x4038 0x404F) 'taskKeyWait fills the 24B gap between savedSP and taskState ($4050)'
-Check 'frame scroll CCC3 :' (Occupied 0xCCC3 0xCD01) 'frame-scroll.inc (63B): frameScroll and splitGate, after readstr-resume.inc'
-$hit = @($runs | Where-Object { $_.Range -eq 'CD02-CD0B' })
-Check 'boot tail CD02    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 10) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'taskKeyWait 4034  :' (Occupied 0x4034 0x4047) 'taskKeyWait (20B) fills the gap between savedSP and taskState ($4050)'
+$hit = @($runs | Where-Object { $_.Range -eq '4048-404F' })
+Check 'data gap 4048     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes free between taskKeyWait and taskState' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '429C-4303' })
+Check 'data gap 429C     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 104) ('{0} bytes free after the per-task colour and filesystem block, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'frame scroll CCBB :' (Occupied 0xCCBB 0xCCF9) 'frame-scroll.inc (63B): frameScroll and splitGate, after readstr-resume.inc'
+$hit = @($runs | Where-Object { $_.Range -eq 'CCFA-CD0B' })
+Check 'boot tail CCFA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -like '0A[89]*' })
 Check 'init tail 0A88    :' ($hit.Count -eq 0 -and (Occupied 0x0A88 0x0A9F)) 'dlFindMaster (24B, cursor-find.inc) fills the run after initTCB_ptr, below the fine-scroll tables ($0AA0)'
-Check 'fine tables 0AA0  :' (Occupied 0x0AA0 0x0ACF) 'taskFineD011/taskFineD016 (published, 24B each), pinned below osName ($0AD0)'
+Check 'fine tables 0AA0  :' (Occupied 0x0AA0 0x0AC7) 'taskFineD011/taskFineD016 (published, 20B each), ending 8 bytes below osName ($0AD0)'
+$hit = @($runs | Where-Object { $_.Range -eq '0AC8-0ACF' })
+Check 'pocket 0AC8      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes free between the fine-scroll tables and osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'
 Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcffd) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes, to sprBusy -- 90B'
 Check 'frameCount CFFF   :' (Occupied 0xcfff 0xcfff) 'frameCount (sprFrameCount), pinned; $CFFE is free'

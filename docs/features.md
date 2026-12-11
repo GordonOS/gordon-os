@@ -42,7 +42,7 @@ part. Nothing here is a substitute for the deep documents, which are linked thro
 
 ## 2. Multitasking
 
-- **Up to 24 concurrent tasks**, each with its own 256-byte stack image in REU and its
+- **Up to 20 concurrent tasks**, each with its own 256-byte stack image in REU and its
   own preserved zero page.
 - **Preemptive, priority-driven round-robin.** Six priority levels (0-5), a per-task
   time slice, and a context switch driven by the timer interrupt.

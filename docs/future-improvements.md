@@ -140,7 +140,7 @@ SIG_CHLD would replace that poll; SIG_INT would let a wedged wait be abandoned.
 - One byte per task is eight signals — enough, but there is no queue: two signals of the same
   bit collapse into one.
 
-**Room today.** 24 B of state (one byte per task, and a free run holds it) + 2 B of table and
+**Room today.** 20 B of state (one byte per task, and a free run holds it) + 2 B of table and
 ~60 B of handler on slot 8 or 9.
 
 ---
@@ -454,7 +454,7 @@ grows.
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
   commit. Outside the band the tree holds 291 B across 29 pockets and 83 B of gfx-chain room.
 
-**Room today.** The 1 KB is already allocated — `$2000-$7FFF` in bank 0 is reserved for 24
+**Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
 surfaces of 1 KB ([memory-map.md](memory-map.md)), page-aligned per slot, and it needs nothing
 from the pool or from the per-task workspace. Stage 1 is ~150-200 B of kernel code (dirty mask,
 rotation, rasteriser, switch hook); stage 2 adds the flush rule and a colour decision.
@@ -766,7 +766,7 @@ three are all inside the 140 B run or task code alone.
 | **2** | IPC wakeup (§1) | ~40 B of library code (semaphore handshake) or ~130 B kernel (`SYS_RECV` on slot 8/9) | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
 | **3** | Crash protection, the reachable half (§6) | ~40 B in the 140 B run | `BRK` becomes a defined task abort instead of being swallowed by the tick. A bad `JMP` or wild store still cannot be caught — no MMU |
 | **4** | Char cache (§8) | the mirror already exists; stage 1 is ~200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
-| **5** | Signals (§2) | 24 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
+| **5** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
 | **6** | Blocking I/O (§4) | the state machine fits the 140 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey` spinning a whole quantum |
 | **7** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
 | **8** | REU FS directories (§10) | path walker fits; three new calls need a pocket or dispatcher, one global handle, and every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |

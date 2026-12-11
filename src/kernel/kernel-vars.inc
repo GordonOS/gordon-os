@@ -34,6 +34,17 @@ taskSrcPtrHi:
     .fill MAX_TASKS, 0
 taskSleepTicks:
     .fill MAX_TASKS, 0          // per-task sleep countdown (0=awake)
+//  The band's SHRINK PAD. Every label in this band is a published address (`keyrpt`
+//  pokes two of keyboard.inc's, `kernel-data.inc` names the rest), so a size change here
+//  is an ABI change. The per-task arrays above must therefore keep their TOTAL: they are
+//  KVAR_TASK_ARRAYS long, sized for KVAR_SLOT_ALLOWANCE slots, and this pad gives back
+//  whatever a smaller MAX_TASKS leaves over, so the band stands still. Reclaiming the
+//  bytes means repacking the band and re-pinning every published address with it.
+.const KVAR_TASK_ARRAYS    = 8     // the per-task arrays from screenLockKPtrLo to taskSleepTicks
+.const KVAR_SLOT_ALLOWANCE = 24    // the slot count the band's addresses were laid out for
+.assert "the band's per-task arrays fit its slot allowance", (MAX_TASKS <= KVAR_SLOT_ALLOWANCE) ? 1 : 0, 1
+taskSleepPad:
+    .fill KVAR_TASK_ARRAYS * (KVAR_SLOT_ALLOWANCE - MAX_TASKS), 0
 
     .byte $ea                   // spare: keeps the band's later addresses (the line
                                 //   editor keeps its key byte in string.lib)

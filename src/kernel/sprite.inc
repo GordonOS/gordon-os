@@ -352,7 +352,7 @@ warmSpriteReset:
     sta sprLiveOwner
     lda #>REU_SPR_BASE
     sta kArg+1
-    lda #>MAX_TASKS*128         // $C00: 24 blocks of 128B
+    lda #>MAX_TASKS*128         // the block count's high byte; MAX_TASKS is a whole page's worth
     sta kArg+4
     lda #0
     jmp kReuFillReu             // A = 0 -> every block reads as "no sprites"; its

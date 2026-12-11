@@ -1055,20 +1055,17 @@ stNameCopyDone:
     jsr kByteToDec              // writes digits at (kPtr), Y=count
     lda #0; sta (kPtr),y        // null-terminate
     // compute + store REU address: REU_THREAD_NAME + childSlot * 16
-    //  WARNING: The x16 OVERFLOW rides the CARRY, and `REU_THREAD_NAME`'s low byte
+    //  WARNING: the x16 OVERFLOW rides the CARRY, and `REU_THREAD_NAME`'s low byte
     //  is $00 (asserted in main.asm) -- so there is nothing to add to the low
-    //  byte, and nothing may clear C on the way to the high one. The old
-    //  `clc / adc #<REU_THREAD_NAME` threw that carry away, so slots 16-23 --
-    //  exactly the ones that overflow, since 16 x 16 = $100, and the table is
-    //  sized for MAX_TASKS (24) -- addressed $C0xx instead of $C1xx and wrote
-    //  their name over the child 16 slots earlier, so two live thread children
-    //  showed each other's name in `ps`. STA leaves
-    //  C alone, which is what carries it. (The `clc`-then-`adc #0` idiom just
-    //  above is the other case: `nameBuf` is a C64 address whose low byte is
-    //  real, so there its low add DOES need the clc and its own carry.)
+    //  byte, and nothing may clear C on the way to the high one, or the slots from
+    //  16 up (16 x 16 = $100, and the table holds MAX_TASKS of them) would address
+    //  $C0xx instead of $C1xx and write their name over the child 16 slots
+    //  earlier. STA leaves C alone, which is what carries it. (The `clc`-then-
+    //  `adc #0` idiom just above is the other case: `nameBuf` is a C64 address
+    //  whose low byte is real, so its low add DOES need the clc and its own carry.)
     ldx kArg+2                  // child slot
     txa
-    asl; asl; asl; asl          // x16: A = lo byte, C = bit 8 (slot 23 -> $170)
+    asl; asl; asl; asl          // x16: A = lo byte, C = bit 8 (slot 16 -> $100)
     sta taskThreadNameReuLo,x
     sta kArg                    // REU addr lo (DMA arg)
     lda #>REU_THREAD_NAME

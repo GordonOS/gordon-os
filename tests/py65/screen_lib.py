@@ -15,6 +15,7 @@ for l in open(ROOT + "/src/tasks/kernel-data.inc", encoding="utf-8"):
         K[m.group(1)] = int(m.group(2), 16)
 code = open(ROOT + "/tasks-out/screenlib.bin", "rb").read()
 
+SLOTS = K["totalTasks"] - K["taskState"]      # MAX_TASKS, off the table's own extent
 TABLES = ["screenAlloc", "screenOwner", "taskGfxReuLo", "taskGfxReuHi", "taskGfxReuBank",
           "screenKind", "taskGfxBorder", "taskGfxBg0", "taskGfxBg1", "taskGfxBg2",
           "taskTextColor", "taskCursorColor", "taskScrollTop", "taskScrollBottom",
@@ -40,7 +41,7 @@ def machine():
         mem[a] = 0x60                                      # rts
         mem.subscribe_to_read([a], lambda addr, n=name: (calls.append((n, mpu.x, mem[0x4000])), 0x60)[1])
     for t in TABLES:
-        for s in range(24):
+        for s in range(SLOTS):
             mem[K[t] + s] = 0
     return mpu, mem, calls
 

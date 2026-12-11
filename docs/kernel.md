@@ -2660,7 +2660,7 @@ Set a per-task VIC colour register, or the pixel write op.
   (BASIC's `POKE 53280,c`) stays until the next colour call or display switch.
 - `X=2`/`X=3` require `screenKind[curTask] == BMPMODE_MC`; in std mode they
   are no-ops. `X >= 5` is rejected (no-op): there is no such VIC register, and
-  the per-task offset `selector*24` would leave the four-array colour block.
+  the per-task offset `selector*MAX_TASKS` would leave the four-array colour block.
 - **Selector 4 is not a VIC register** — it is the pixel write op (`gfxOp`,
   `$ED5D`): `A=0` sets or clears on the colour, non-zero XORs the pixel. Every
   entry that writes pixels honours it — `kPlot`, `kLine`, `kBox`, `kFillBox`,
@@ -2702,9 +2702,9 @@ tasks can scroll at once.
 | Table | Address | Entry (index = slot, `SYS_GETTID`) |
 |---|---|---|
 | `taskFineD011` | `$0AA0` | bits 0-2 = Y fine scroll, bit 3 = 25 rows (`RSEL`; 0 = 24 rows) |
-| `taskFineD016` | `$0AB8` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
+| `taskFineD016` | `$0AB4` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
 | `taskHookLo` | `$FFA5` | the task's frame hook address |
-| `taskHookHi` | `$FFBD` | ...high byte; 0 = no hook |
+| `taskHookHi` | `$FFB9` | ...high byte; 0 = no hook |
 
 **Writing them.** A task writes its own entries, at any time, displayed or not. A new
 task starts with the standard values (`$0B`, `$08`) and no hook, and the kernel puts the
@@ -2775,8 +2775,8 @@ myHook:                   // NMI context: VIC registers and its own bytes only
 (`src/kernel/frame-split.inc`, timed by CIA #2 timer B):
 - It is entered with **X = the event**: 0 at the frame call (below the picture), then
   1, 2, … at each split.
-- To ask for the next split this frame, it stores the line in `splitLineLo` (`$FFD7`)
-  and 0 in `splitLineHi` (`$FFD8`). The kernel reads the request as the hook returns
+- To ask for the next split this frame, it stores the line in `splitLineLo` (`$FFCF`)
+  and 0 in `splitLineHi` (`$FFD0`). The kernel reads the request as the hook returns
   and clears it, so a hook that asks for nothing gets no further calls this frame.
 - Lines are **0-255** (PAL; **14-255** on NTSC, where the frame call is at line 13),
   and each must be below the one before. **Consecutive splits need to be at least 8
@@ -2983,8 +2983,8 @@ surface is displayed.** Everything a task says about its sprites is
 | `sprFrameIdx[8]` | 8B | the frame each sprite is showing |
 
 The same 71 bytes exist **per task slot** in the REU, at
-`REU_SPR_BASE + slot × 128` (`REU_SPR_BASE = $C400`, bank 0 — page-aligned, 24
-blocks of 128B, `$C400-$CFFF`), in the live order, so a hand-over is one DMA in
+`REU_SPR_BASE + slot × 128` (`REU_SPR_BASE = $C400`, bank 0 — page-aligned, 20
+blocks of 128B, `$C400-$CDFF`), in the live order, so a hand-over is one DMA in
 each direction plus one per frame:
 
 - `sprInstall` (`$EC17`) compares `kbFocus` with `sprLiveOwner` (the installed

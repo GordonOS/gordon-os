@@ -26,9 +26,9 @@
 .import source "kernel/kernel-shared.inc"
 
 .const taskState         = $4050
-.const totalTasks        = $4068
-.const taskPriority      = $4099
-.const screenAlloc       = $40C9
+.const totalTasks        = $4064
+.const taskPriority      = $408D
+.const screenAlloc       = $40B5
 .const blinkRate        = $F0      // cursor blink interval (runtime-settable via blink.com)
 //  The pointer device this machine has: 0 = off, 1 = 1351. The `mouse` command
 //  is the only writer; the task that talks to the device is the reader, and
@@ -46,13 +46,13 @@
 //  state"), indexed by slot: fine scroll (bits 0-2) and RSEL/CSEL (bit 3), and the
 //  frame hook (Hi = 0: none; set Hi = 0, then Lo, then Hi).
 .const taskFineD011     = $0AA0
-.const taskFineD016     = $0AB8
+.const taskFineD016      = $0AB4
 .const taskHookLo       = $FFA5
-.const taskHookHi       = $FFBD
+.const taskHookHi        = $FFB9
 //  Raster splits (src/kernel/frame-split.inc): in a hook, ask for the next split this
 //  frame with the line (0-255; NTSC 14-255) in splitLineLo and 0 in splitLineHi.
-.const splitLineLo      = $FFD7
-.const splitLineHi      = $FFD8
+.const splitLineLo       = $FFCF
+.const splitLineHi       = $FFD0
 .const crashSlot        = $4010  // the task BRK killed ($FF = none) -- main.asm
 .const crashPcLo        = $4011  // ...and the address of its BRK
 .const crashPcHi        = $4012
@@ -70,7 +70,7 @@
 .const keybBuffer       = $E219
 .const keybRepeatPatch  = $E54A    // operand byte of lda #KEYB_REPEAT (keyboard.inc)
 .const keybInitialPatch = $E55F    // operand byte of lda #KEYB_INITIAL (keyboard.inc)
-.const taskParent        = $4141
+.const taskParent        = $4119
 //  Counting semaphores (kernel.inc MAX_SEMAPHORES = 4). Index 0 is the SCREEN
 //  lock -- never touch it from a task; 1-3 are yours, via syscall 10 (acquire,
 //  X = index, blocks by yielding while the count is 0) and syscall 11 (release,
@@ -82,24 +82,24 @@
 // (MAX_SEMAPHORES comes from kernel-shared.inc, imported above.)
 .const semCount          = $E120   // 4 bytes: 0 = unavailable, 1-255 = free slots
 .const semOwner          = $E124   // 4 bytes: owner task, or $FF for none
-.const cmdArgsBuf       = $42DE
-.const reuFsDirBaseLo   = $42C5
-.const reuFsDirBaseHi   = $42C6
-.const reuFsDirBaseBank = $42C7
-.const reuFsCapacityLo   = $42CB
-.const reuFsCapacityHi   = $42CC
-.const reuFsCapacity2    = $42CD    // 24-bit capacity MSB
-.const reuTotalBanks     = $42CE
-.const reuFsEnabled      = $42D0
-.const reuFsDataBaseLo   = $42C8
-.const reuFsDataBaseHi   = $42C9
-.const reuFsDataBaseBank = $42CA
-.const reuFsPtr          = $42D2    // FS offset (find/save/load scratch) -- 24-bit
-.const reuFsRemain       = $42D5    // FS size (find/save/load scratch)
-.const reuFsFile         = $42D7    // entry page scratch (save/rename)
-.const reuFsLen          = $42D9    // entry index scratch (save/rename)
-.const reuFsFlags        = $42DB    // page counter scratch
-.const reuFsName         = $42DC    // name pointer scratch
+.const cmdArgsBuf        = $4276
+.const reuFsDirBaseLo    = $425D
+.const reuFsDirBaseHi    = $425E
+.const reuFsDirBaseBank  = $425F
+.const reuFsCapacityLo   = $4263
+.const reuFsCapacityHi   = $4264
+.const reuFsCapacity2    = $4265    // 24-bit capacity MSB
+.const reuTotalBanks     = $4266
+.const reuFsEnabled      = $4268
+.const reuFsDataBaseLo   = $4260
+.const reuFsDataBaseHi   = $4261
+.const reuFsDataBaseBank = $4262
+.const reuFsPtr          = $426A    // FS offset (find/save/load scratch) -- 24-bit
+.const reuFsRemain       = $426D    // FS size (find/save/load scratch)
+.const reuFsFile         = $426F    // entry page scratch (save/rename)
+.const reuFsLen          = $4271    // entry index scratch (save/rename)
+.const reuFsFlags        = $4273    // page counter scratch
+.const reuFsName         = $4274    // name pointer scratch
 .const reuDirBuf        = $13D4    // 256B directory page buffer
 .const osName            = $AD0    // kernel string (init.inc)
 .const osVersion         = $AD9    // kernel string (init.inc)
@@ -147,14 +147,14 @@
 .const sidFlag            = $CFA3
 
 .const taskLo            = $186F
-.const taskHi            = $1887
+.const taskHi            = $1883
 .const taskShadowFlag    = $19EB
-.const taskShadowHi      = $1A03
-.const taskGfxReuLo      = $421D   // per-task bitmap REU address (lo)
-.const taskGfxReuHi      = $4235   // per-task bitmap REU address (hi)
-.const taskGfxReuBank    = $424D   // per-task bitmap REU bank
-.const taskGfxBorder     = $4265   // per-task border colour ($D020); bg0/bg1/bg2 follow at +24/+48/+72
-.const screenKind        = $4205   // per-task bitmap mode (0=none, 2=std, 3=mc)
+.const taskShadowHi      = $19FF
+.const taskGfxReuLo      = $41D1   // per-task bitmap REU address (lo)
+.const taskGfxReuHi      = $41E5   // per-task bitmap REU address (hi)
+.const taskGfxReuBank    = $41F9   // per-task bitmap REU bank
+.const taskGfxBorder     = $420D   // per-task border colour ($D020); bg0/bg1/bg2 follow at +20/+40/+60
+.const screenKind        = $41BD   // per-task bitmap mode (0=none, 2=std, 3=mc)
 .const curTask           = $FD     // currently-running task slot (scheduler ZP)
 .const dynTaskOriginLo   = $CA99
 .const dynTaskOriginHi   = $CAA1
@@ -213,7 +213,7 @@
 //  if the kernel side moves, the build fails until this list is updated.
 .const blitChar          = $EFF8   // A = screen code, X = col, Y = row: one glyph, no cursor
 .const pcShadowChar      = $CE93   // mirror kArg+6 into the char shadow at the cursor (SEI held)
-.const scanOrYield       = $CC7D   // the next key, or $FF after parking the task once
+.const scanOrYield       = $CC75   // the next key, or $FF after parking the task once
 .const cursorCol         = $E11A
 .const cursorRow         = $E11B
 .const blinkTick         = $E22A
@@ -232,12 +232,12 @@
 
 // --- screen.lib's view of the kernel (kShareScreen and the other screen calls) ---
 //  Asserted in main.asm like the line editor's list above.
-.const screenOwner       = $40E1   // per-task: $FF = owns its surface, else the owner's slot
-.const taskCursorColor   = $CBCF
+.const screenOwner       = $40C9   // per-task: $FF = owns its surface, else the owner's slot
+.const taskCursorColor   = $CBCB
 .const taskScrollTop     = $CD6D
-.const taskScrollBottom  = $CD85
-.const taskGfxBg0        = $427D   // (= taskGfxBorder + 24)
-.const taskGfxBg1        = $4295
-.const taskGfxBg2        = $42AD
+.const taskScrollBottom  = $CD81
+.const taskGfxBg0        = $4221   // (= taskGfxBorder + 20)
+.const taskGfxBg1        = $4235
+.const taskGfxBg2        = $4249
 .const doGfxSwitch       = $EDE1   // kArg = from task, X = to task: swap the displayed surface
 .const surfFreeSlot      = $F152   // X = owner: release its REU surface slot

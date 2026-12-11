@@ -88,17 +88,18 @@ Open, in order:
 12. [x] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
 13. [x] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 14. [x] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
-15. [ ] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing in `sprite.lib`, on V2's raster splits (decided 2026-12-11: next)
-16. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
-17. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
-18. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
-19. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
-20. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
-21. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-22. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
-23. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
-24. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
-25. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
+15. [ ] [S3](#s3-twenty-task-slots-instead-of-twenty-four) — twenty task slots instead of twenty-four (decided 2026-12-11: before S2, to fund the kernel space S2 and later items will want)
+16. [ ] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing in `sprite.lib`, on V2's raster splits
+17. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+18. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
+19. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
+20. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
+21. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
+22. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
+23. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
+24. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
+25. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
+26. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -2907,6 +2908,80 @@ interrupt switched off.
   skipped late and while `sprBusy` is set, no VIC branch in `irqHandler`), `sprite_slots.py`,
   the py65 suite; VICE: `frame-hook.py`, `fine-scroll.py` (the demos on the new frame
   boundary), the measurement above.
+
+### S3. Twenty task slots instead of twenty-four
+
+- [ ] Implemented and tested.
+
+**Problem.** Every per-task array is `MAX_TASKS` bytes long and there are **38** of them,
+so the block at `$4050` is 912 B at 24 slots. Four slots that no session has ever used cost
+**152 B**, and the kernel has 101 B free in 26 pockets — none bigger than 17 B, none able to
+hold a routine.
+
+**What it solves.** **160 B** (measured: the free total goes 101 B in 26 pockets to 261 B in
+32). The bulk of it lands as **one contiguous run**, `$429C-$4303` (104 B): the per-task
+arrays end just before `cmdArgsBuf`, so shrinking them opens a single block there, the largest
+pocket in the kernel and the only one that could hold code. The rest is smaller: 8 B at
+`$4048-$404F` where `savedSP` and `taskKeyWait` no longer fill the gap up to `taskState`
+(`$4050`, published, does not move), 8 B in the task lookup tables' run, 8 B above the
+fine-scroll tables, 8 B after the static data block, 8 B in the `$CC` band, and the pocket
+below `kLibHold` grows from 8 B to 16 B.
+
+**The one place the space does NOT come back.** Eight of the per-task arrays
+(`screenLockKPtrLo/Hi/KArg`, `taskKPtrLo/Hi`, `taskSrcPtrLo/Hi`, `taskSleepTicks`) live in
+the `$E11A` band, whose published addresses `keyrpt` pokes and `kernel-data.inc` names. Their
+total is therefore ABI: `kernel-vars.inc` pads the 32 B they no longer use with
+`taskSleepPad` (`.fill KVAR_TASK_ARRAYS * (KVAR_SLOT_ALLOWANCE - MAX_TASKS)`), so the band
+stands still and 32 B of the theoretical 152 B is spent on that stability instead.
+
+**Why 20 and not 16.** 16 would free 304 B *and* drop the per-task REU workspace under one
+bank (16 × 4 KB = 64 KB = bank 248 alone), which is what could give the filesystem a bank
+back. 20 frees **no REU at all**: the FS data region is pinned to end at `$F7FFFF` with banks
+248-249 reserved for the workspace, and 20 × 4 KB still needs both. So this is a RAM item
+only; the REU regions shrink (kArg shadows 384 → 320 B, thread names 384 → 320 B, sprite
+blocks 3072 → 2560 B, ZP shadows 5760 → 4800 B, stack pages and workspaces 4 slots each) and
+the space simply goes unused. 16 stays on the table as a later step if a bank is ever worth
+more than four slots.
+
+**What it costs.** Four concurrent task slots. Nothing else measured: every bound is
+`cpx #MAX_TASKS`, every array is `.fill MAX_TASKS`, and the REU strides are asserted `<=` a
+limit rather than pinned.
+
+**What changes.**
+1. `MAX_TASKS` 24 → 20 in `kernel-shared.inc`; the 38 arrays and every bound follow.
+2. **The one hardcoded stride, removed rather than retuned.** `gxSetGfxColor` (`gfx.asm`)
+   computed its selector's byte as `taskGfxBorder + selector*24 + curTask` with a shift chain
+   that had 24 baked into the instruction sequence (`asl` x3, `asl`, `adc`), so a slot-count
+   change would have gone wrong silently. It now adds `MAX_TASKS` once per selector
+   (`ldy gfxCol` / `adc #MAX_TASKS` / `dey` / `bne`), one byte shorter than the chain and
+   derived; a new `main.asm` assert ties the code to the data by requiring
+   `taskGfxBg0 - taskGfxBorder == MAX_TASKS`. The four published addresses move to
+   `$420D/$4221/$4235/$4249` and are asserted there. Every other reader indexes the labels
+   (`,x`), so it is stride-agnostic.
+3. `cmdArgsBuf` moves down to `$4276` and its assert with it; the 104 B it leaves above
+   (`$429C-$4303`) is this item's payoff.
+4. The `$4020` block: `taskKeyWait` now ends at `$4048` and the 8 B below it are free; the
+   assert says so, and `verify-map` gains a check for the gap.
+5. An assert that `MAX_TASKS * 128` — `warmSpriteReset`'s fill length, written as
+   `#>MAX_TASKS*128` — is a whole number of pages. 20 × 128 = 2560 is;
+   an odd `MAX_TASKS` would silently truncate the fill.
+6. Docs: memory-map (per-task rows, REU rows, free runs), kernel.md and architecture.md (the
+   slot count), limitations.md, programmers-guide.md's resources table,
+   kernel-fragmentation.md's block list, and the plan's own free-space figures.
+7. Tests: the py65 scripts and `tests/vice/vicetest.py` derived the slot count instead of
+   restating it — a new `slots(sym)` in `tools/py65kernel.py` (and a `slots`
+   property in `vicetest.py`) reads `totalTasks - taskState`, so the table's own extent is
+   the authority; `workspace_bank`'s `(0, 1, 15, 16, 23)` became `(0, 1, 15, 16, last)`.
+
+**Verified so far.** Build green (298 asserts), `verify-map` green (261 B in 32 pockets, the
+largest run `$429C-$4303`), `build-tasks` green with the pool budget unchanged (`basic` 109),
+the whole py65 suite, `measure-cycles` 22 ceilings 0 over, and every `gates` step.
+
+**Still to check in VICE.** `ps` lists 20 slots, a spawn into the highest slot, `run`/`exit`/
+`kill`, and the demos unchanged.
+
+**Done when** 20 is the count everywhere it is published, the freed space shows as the
+104 B run plus the smaller pockets in `verify-map`, and nothing reads or writes past slot 19.
 
 ### S2. Sprite multiplexing in `sprite.lib`, on raster splits
 

@@ -44,7 +44,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from py65kernel import (Machine, PAL_HZ, TICK_HZ, MEASURED_TASK, SENTINEL,  # noqa: E402
-                        ROOT, font_offset, font_state, load_symbols, task_state)
+                        ROOT, font_offset, font_state, load_symbols, slots, task_state)
 
 # --- reporting --------------------------------------------------------------------
 ROWS = []

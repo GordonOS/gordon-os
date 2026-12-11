@@ -59,7 +59,7 @@ irqSleepLp:
     sta taskState,x             // wake up
 irqSleepNext:
     inx
-    bne irqSleepLp              // always branches (totalTasks <= MAX_TASKS=24)
+    bne irqSleepLp              // always branches (totalTasks <= MAX_TASKS)
 
 irqSleepDone:
     //  RUN/STOP+RESTORE (nmiHandler, main.asm) names a task in breakReq; it is killed

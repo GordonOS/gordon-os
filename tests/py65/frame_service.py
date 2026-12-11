@@ -212,7 +212,7 @@ for label, entry, x, evict in (("slot reuse (clearKArgShadow)", "clearKArgShadow
           "$%02X $%02X $%02X / $%02X" % (got + (m.mem[m.S("taskHookHi") + 5],)))
 for t, want in (("taskFineD011", 0x0B), ("taskFineD016", 0x08), ("taskHookHi", 0)):
     m = machine()
-    vals = set(m.mem[m.S(t) + i] for i in range(24))
+    vals = set(m.mem[m.S(t) + i] for i in range(m.slots()))
     check("frame state: %s starts as $%02X in every slot" % (t, want), vals == {want}, str(vals))
 
 
