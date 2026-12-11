@@ -12,7 +12,9 @@
 //  entire operation (register setup + DMA trigger +
 //  completion polling). The REU competes with the
 //  CPU for the bus -- reuWait polls $DF00 until the
-//  transfer completes before returning.
+//  transfer completes before returning. A transfer longer
+//  than REU_CHUNK goes as pieces (reuRun, reu-run.inc), so
+//  the NMI frame timer is never held off longer than one.
 //
 //  Common parameter block (ToC64/FromC64):
 //    kPtr/kPtr+1  = C64 address
@@ -61,8 +63,15 @@ reuToC64:
     jsr reuSetup
     lda #REU_CTRL_INC
     sta $df0a
+    lda kArg+4
+    cmp #>REU_CHUNK
     lda #REU_EXEC | REU_CMD_REU_TO_C64
-    sta $df01
+    bcs rtcLong                 // one piece or more: reuRun splits it
+    sta $df01                   // under one piece: the registers are set, go
+    bcc rtcWait                 // always
+rtcLong:
+    jsr reuRunArg               // in pieces (reu-run.inc)
+rtcWait:
     jsr reuWait
     plp
     rts
@@ -77,8 +86,15 @@ reuFromC64:
     jsr reuSetup
     lda #REU_CTRL_INC
     sta $df0a
+    lda kArg+4
+    cmp #>REU_CHUNK
     lda #REU_EXEC | REU_CMD_C64_TO_REU
-    sta $df01
+    bcs rfcLong                 // one piece or more: reuRun splits it
+    sta $df01                   // under one piece: the registers are set, go
+    bcc rfcWait                 // always
+rfcLong:
+    jsr reuRunArg               // in pieces (reu-run.inc)
+rfcWait:
     jsr reuWait
     plp
     rts
@@ -108,12 +124,14 @@ reuFillC64:
     lda #<REU_BOUNCE; sta $df04
     lda #>REU_BOUNCE; sta $df05
     lda #0; sta $df06            // bank 0
-    lda kArg; sta $df07          // length lo
-    lda kArg+1; sta $df08        // length hi
     lda #REU_CTRL_FIX_REU
     sta $df0a
+    lda kArg
+    sta rrLen                    // length lo
+    lda kArg+1
+    sta rrLen+1                  // length hi
     lda #REU_EXEC | REU_CMD_REU_TO_C64
-    sta $df01
+    jsr reuRun                   // in pieces (reu-run.inc): fills are rare, no fast path
     jsr reuWait
     plp
     rts
@@ -134,12 +152,10 @@ reuFillReu:
     lda kArg; sta $df04         // REU addr lo
     lda kArg+1; sta $df05       // REU addr hi
     lda kArg+2; sta $df06       // REU bank
-    lda kArg+3; sta $df07       // length lo
-    lda kArg+4; sta $df08       // length hi
     lda #REU_CTRL_FIX_C64
     sta $df0a
     lda #REU_EXEC | REU_CMD_C64_TO_REU
-    sta $df01
+    jsr reuRunArg               // in pieces (reu-run.inc): fills are rare, no fast path
     jsr reuWait
     plp
     rts

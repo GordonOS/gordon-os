@@ -1638,6 +1638,15 @@ All REU routines preserve the caller's interrupt state via `php`/`plp`. They pol
 | `kArg+2` | REU bank |
 | `kArg+3`/`kArg+4` | Length (16-bit; `$0000` = 64KB) |
 
+> **Long transfers go in pieces.** `kReuToC64`, `kReuFromC64`, `kReuFillC64` and
+> `kReuFillReu` send a transfer of `REU_CHUNK` (1 KB) or more as pieces of at most
+> 1 KB (`reuRun`, `reu-run.inc`): a transfer halts the CPU, and the NMI frame timer
+> (`nmi.inc`) waits for it, so no piece may hold the NMI past the frame's invisible
+> lines. The REU leaves both addresses just past each piece, so a piece is only a new
+> length and a trigger; with an address fixed (the fills) that side stays fixed. The
+> result is byte-for-byte what one transfer would give. `kReuToC64`/`kReuFromC64`
+> trigger anything under 1 KB directly. X and Y are kept, as they always were.
+
 ### `kReuToC64` — `$E069`
 
 Copy from REU to C64 memory. Both addresses increment (normal block copy).

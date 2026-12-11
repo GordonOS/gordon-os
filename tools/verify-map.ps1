@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '539',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '450',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
 )
 
@@ -164,8 +164,9 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  clearKArgShadow sits at the top of the run, below libNameMouse, so the run stays
 #  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
 Check 'frame timer 0EC9   :' (Occupied 0x0EC9 0x0F2B) 'frmTimerInit + its tables (98B), the NMI frame timer''s boot set-up at the end of core part 1'
-$hit = @($runs | Where-Object { $_.Range -eq '0F2C-0F9F' })
-Check 'core run 0F2C     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 116) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
+Check 'reuRun 0F2C        :' (Occupied 0x0F2C 0x0F78) 'reu-run.inc (77B): the REU primitives'' piecewise trigger, after frmTimerInit'
+$hit = @($runs | Where-Object { $_.Range -eq '0F79-0F9F' })
+Check 'core run 0F79     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 39) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
 Check 'clearKArgShadow   :' (Occupied 0x0FA0 0x0FBF) 'clearKArgShadow (32B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
@@ -217,8 +218,8 @@ Check 'sprite API CA2F    :' (Occupied 0xca2f 0xca69) 'kSpriteCollide + clearSlo
 Check 'dlEvMaybeSelf     :' (Occupied 0xCA8C 0xCA98) 'dlEvMaybeSelf is 13B at the top of the free run after sprite.inc, not in the core growth headroom'
 #  The REU DMA band's own tail: the routines end at $CA1A and the sprite API
 #  starts at $CA2F, so this run belongs to neither and stays free.
-$hit = @($runs | Where-Object { $_.Range -eq 'C9FC-CA1A' })
-Check 'reu tail C9FC     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 31) ('{0} bytes after reu.inc + math.inc, below warmClearBufRecs ($CA1B)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'CA08-CA1A' })
+Check 'reu tail CA08     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 19) ('{0} bytes after reu.inc + math.inc, below warmClearBufRecs ($CA1B)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq 'CA2C-CA2E' })
 Check 'pocket CA2C-CA2E :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes (warmClearBufRecs 17B at $CA1B)' -f ($hit | ForEach-Object { $_.Size }))
 #  `gfxSurfPrep` fills the `$CD5C` run (free RAM between `dynTaskLibMask` and

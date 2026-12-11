@@ -81,6 +81,11 @@
 .const REU_CTRL_INC       = $00   // both addresses increment
 .const REU_CTRL_FIX_C64   = $80   // fixed C64 addr, REU incs (-> fill REU)
 .const REU_CTRL_FIX_REU   = $40   // fixed REU addr, C64 incs (-> fill C64)
+//  The largest single transfer reuRun issues: a longer one goes as pieces of this
+//  size, so the NMI frame timer (nmi.inc) is never held off by more than one piece
+//  (~1,024 cycles, ~1,100 across bad lines) -- inside the ~1,480 cycles frameService
+//  allows. A multiple of 256: reuRun counts it in the length's high byte.
+.const REU_CHUNK          = $0400
 //
 // REU status bits ($DF00):
 .const REU_ST_EOB         = $40   // bit 6 -- end of block

@@ -28,7 +28,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$0810-$0E5E` | 1615B | `init.inc` + `scheduler.inc` + `irq.inc` + `syscall.inc` (the dispatcher and its 28B jump table, `$0E43-$0E5E`) | Kernel core part 1 |
 | `$0E5F-$0EBF` | 97B | `kbAnyKey` + `reuDma8` | the any-key check and the glyph DMA's bank split |
 | `$0EC9-$0F2B` | 99B | `frame-timer.inc` | `frmTimerInit` -- the NMI frame timer's boot set-up (PAL/NTSC detection, the period, the fire line) |
-| `$0F2C-$0F9F` | 116B | — | free — the kernel core's growth room |
+| `$0F2C-$0F78` | 77B | `reu-run.inc` | `reuRun` -- long REU transfers as pieces of at most 1 KB |
+| `$0F79-$0F9F` | 39B | — | free — the kernel core's growth room |
 | `$0FA0-$0FBF` | 32B | `slot-shadow.inc` | `clearKArgShadow` — zeroes a recycled slot's switch-block shadow when a task is spawned into it (at the top of the run, so the room below stays one piece) |
 | `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` -- the `"mouse.lib"` name string (`libNameLo/Hi[8]` points at it) |
 | `$0FCA` | 1B | `main.asm` | `gfxColorPending` -- the frame-start colour apply's flag |
@@ -64,7 +65,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$C400-$C7FF` | 1KB | `main.asm` | `scratchBuf` |
 | `$C800-$C945` | 326B | `reu.inc` | DMA routines |
 | `$C946-$C9FB` | 182B | `math.inc` | byteToDec, mul16/div16, random |
-| `$C9FC-$CA1A` | 31B | — | free -- below `warmClearBufRecs` |
+| `$CA08-$CA1A` | 19B | — | free -- below `warmClearBufRecs` |
 | `$CA2F-$CA69` | 59B | `sprite.inc` | `kSpriteCollide` (the resident collision reader) + `clearSlotSprite` (zeroes a recycled slot's sprite block at spawn) |
 | `$CA6B-$CA8B` | 33B | `kernel.asm` | `printGlyphAt`'s tail (32B, `$CA6B-$CA8A`) + 1B free -- the routine is split across two runs by SIZE and its halves are joined by a `jmp` |
 | `$CA8C-$CA98` | 13B | `kernel.asm` | `dlEvMaybeSelf` — caller-self detection for eviction (`dlEvMark`/`dlEvMarkShared`) |
@@ -154,12 +155,12 @@ splits a block further where it is useful (the per-file split comes from
   `ffStkXLo`, `ffSeedBit`) — it cannot move without breaking `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$0F2C-$0F9F` (116B, the kernel core's growth room), `$CCC3-$CD0B` (73B),
+  `$CCC3-$CD0B` (73B), `$0F79-$0F9F` (39B, the kernel core's growth room),
   `$0A8D-$0ACF` (67B), `$FFA5-$FFE5` (65B, below `kLibHold`), `$52DC-$52FF` (36B,
   the loader's headroom below the pool), `$1775-$1795` and `$CF82-$CFA2` (33B
-  each), `$C9FC-$CA1A` (31B), the code chain's growth room `$FC23-$FC3E` (28B) and
+  each), `$CA08-$CA1A` (19B), the code chain's growth room `$FC23-$FC3E` (28B) and
   the core's growth headroom `$13CD-$13D3` (7B); after those a tail of 5B-or-less
-  remnants, for **539B free in total** across **30 pockets** (`$1844` and `$CA6B`
+  remnants, for **450B free in total** across **30 pockets** (`$1844` and `$CA6B`
   hold `printGlyphAt`) - excluding the 512B of fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 43B data-heap pocket at `$1D16`

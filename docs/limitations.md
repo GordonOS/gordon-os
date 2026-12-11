@@ -16,9 +16,9 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **539 bytes across 30 pockets** |
+| Free space in the kernel's address space | **450 bytes across 30 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
-| Largest free pocket that can hold kernel code | **116 bytes** (`$0F2C-$0F9F`, the kernel core's growth room) |
+| Largest free pocket that can hold kernel code | **73 bytes** (`$CCC3-$CD0B`, after the boot task); the kernel core's own growth room is 39 bytes (`$0F79-$0F9F`) |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
@@ -62,7 +62,7 @@ task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 - below it, the loader's band leaves 36 bytes — nowhere near a page.
 
 So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
-the kernel, which has 539 free. What that means in practice:
+the kernel, which has 450 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -458,7 +458,7 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (539B / 30 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Kernel address space tight (450B / 30 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
 | Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

@@ -3,7 +3,7 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**539B across 30 pockets**) and asserts the pinned pockets.
+> and their total (**450B across 30 pockets**) and asserts the pinned pockets.
 > A green build makes **277 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
@@ -107,7 +107,8 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$0810-$0E5E` | ~1.6KB | | **Kernel core part 1**: init + scheduler + irq + the syscall dispatcher and its jump table, then `kbAnyKey` and `reuDma8` (`$0E5F-$0EBF`) |
 | `$0E43-$0E5E` | 28B | `syscall.inc` | `syscallTbl` — 14 handler addresses at 2 bytes each, indexed by syscall number. The size pad in `init.inc` is what holds the table's address |
 | `$0EC9-$0F2B` | 99B | `frame-timer.inc` | `frmTimerInit` (boot): measures the last raster line (PAL 311, NTSC 262 or 261), loads CIA #2 timer A with the frame's length less one, starts it continuous on the fire line (PAL 300, NTSC 13) and enables its NMI; the per-standard tables and `frmStandard` (0 PAL, 1 NTSC, 2 the first NTSC VIC) |
-| `$0F2C-$0F9F` | 116B | | ✓ Free — the kernel core's growth room |
+| `$0F2C-$0F78` | 77B | `reu-run.inc` | `reuRun` — the REU primitives' trigger for a transfer of 1 KB or more (`REU_CHUNK`): it goes as pieces of at most 1 KB, so the NMI frame timer is never held off longer than one piece; `reuToC64`/`reuFromC64` trigger anything shorter directly |
+| `$0F79-$0F9F` | 39B | | ✓ Free — the kernel core's growth room |
 | `$0FA0-$0FBF` | 32B | `slot-shadow.inc` | `clearKArgShadow` — the spawn path's clear of a recycled slot's switch-block shadow, at the top of the run so the room below stays one piece |
 | `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` — the `"mouse.lib"` name string |
 | `$0FCA` | 1B | `gfxColorPending` | 1 = a colour changed: the next frame applies the display owner's colours (`frameService`, from the NMI). Set by `gfx.lib`'s `kSetGfxColor`; published in `kernel-data.inc` |
@@ -154,8 +155,8 @@ main.asm  .pc=$0801  →  BASIC loader
 | (REU FS) | 2KB | `fontRecLo/Mid/Hi` = `$19D7-$19D9` | Bitmap text font — 256 glyphs × 8 bytes (lowercase/uppercase), screencode order. Lives in the REU FS (`gordon.fnt`); the boot task resolves the record, the blitter DMA's glyphs on demand |
 | **Scratch** — `$C400-$CFFF` | | | |
 | `$C400-$C7FF` | 1KB | `scratchBuf` | Multi-use C64 scratch: dynamic-loader header staging + char-shadow scroll DMA redirect |
-| `$C800-$C9FB` | 508B | | `reu.inc` + `math.inc` (DMA routines, byteToDec, mul16/div16/random) — `reu.inc` `$C800-$C945`, `math.inc` `$C946-$C9FB` |
-| `$C9FC-$CA1A` | 31B | | ✓ Free — after `math.inc`, below `warmClearBufRecs` at `$CA1B` |
+| `$C800-$CA07` | 520B | | `reu.inc` + `math.inc` (DMA routines, byteToDec, mul16/div16/random) — `reu.inc` `$C800-$C93D`, `math.inc` `$C93E-$CA07` |
+| `$CA08-$CA1A` | 19B | | ✓ Free — after `math.inc`, below `warmClearBufRecs` at `$CA1B` |
 | `$CA2F-$CA8B` | 93B | `sprite.inc` | `kSpriteCollide` + `clearSlotSprite` (59B, `$CA2F-$CA69`) + 1B free (`$CA6A`) + `printGlyphAt`'s tail (32B, `$CA6B-$CA8A`) + 1B free. `kSpriteCollide` is the one sprite call that is **not** a library entry — it reads the collision latches, which are kernel state. `clearSlotSprite` is the spawn hook that zeroes a recycled slot's sprite block and forgets the install if that slot was the live one |
 | `$CA8C-$CA98` | 13B | `dlEvMaybeSelf` | Sets `dlEvictedSelf` when the task just swapped or killed is the caller; called by `dlEvMark`, `dlEvMarkShared` and `dlEvSwapOrKill`'s kill branch (one `jsr`, so its address is not part of any contract) |
 | `$CA99-$CBE5` | 333B | dyn task tables + malloc table + per-task buffers | `dynTaskOriginLo`..`dynTaskCount`, residency records, `poolBitmap`, malloc table, `dynTaskRam*`, per-slot name buffers, `taskTextColor`/`taskCursorColor` |
@@ -617,7 +618,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 |---|---|---|
 | `$080D-$080F` | 3B | Free — the tail of the BASIC loader block |
 | `$0A8D-$0ACF` | 67B | Free — the end of `init`, below `osName`/`osVersion`, which are pinned at `$0AD0`/`$0AD9` because the shell reads them there. Boot-time code (an REU size probe) can grow into it |
-| `$0F2C-$0F9F` | 116B | Free — the kernel core's growth room, the largest run that can hold core code (`frmTimerInit` takes `$0EC9-$0F2B`) |
+| `$0F79-$0F9F` | 39B | Free — the kernel core's growth room (`frmTimerInit` takes `$0EC9-$0F2B`, `reuRun` `$0F2C-$0F78`) |
 | `$0FA0-$0FBF` | 32B | `slot-shadow.inc` — `clearKArgShadow`, the spawn path's clear of a recycled slot's switch-block shadow (at the top of the run so the room below stays one piece) |
 | `$0FC0-$0FC9` | 10B | `libNameMouse` — the `"mouse.lib"` name string |
 | `$0FCB` | 1B | Free (`gfxColorPending` takes `$0FCA`) |
@@ -633,7 +634,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$52C1-$52CC` | 11B used + 1B free | `kbScreenGate` (11B, `$52C1-$52CB`) — the switch path's entry for a display change the key scan recorded — then 1B free at `$52CC` |
 | `$52DC-$52FF` | 36B | Free — the loader's growth budget: after `dlProbeFit` (`$52CD-$52DB`), below the pool (`$5300`) |
 | `$CA1B-$CA2B` | 17B | `warmClearBufRecs` (kernel/warm-boot-reset.inc) — clears every slot's `taskDataSize`/`taskDataPtrLo/Hi` at a warm reboot, `jsr`-ed from `warmBootReset`. Between the REU DMA routines in `reu.inc` (ending `$CA1A`) and the sprite API (`$CA2F`) |
-| `$C9FC-$CA1A` | 31B | Free — after `reu.inc` + `math.inc`, below `warmClearBufRecs` (`$CA1B`) |
+| `$CA08-$CA1A` | 19B | Free — after `reu.inc` + `math.inc`, below `warmClearBufRecs` (`$CA1B`) |
 | `$CA2C-$CA2E` | 3B | Free — the tail of that run |
 | `$CA6B-$CA8B` | 33B | `printGlyphAt`'s tail (32B, `$CA6B-$CA8A`) + 1B free — the pocket after `kSpriteCollide` + `clearSlotSprite` (59B at `$CA2F-$CA69`, then 1B free at `$CA6A`), below `dlEvMaybeSelf` (13B at `$CA8C-$CA98`). The routine is split here by SIZE and its two halves are joined by a `jmp` |
 | `$CD5C-$CD6C` | 17B | `gfxSurfPrep` (16B at `$CD5C-$CD6B`) then **1B free at `$CD6C`** — between `dynTaskLibMask` and the scroll-region data; the library-failure policy lives in the `$1A17` stub block. The routine's tail sits at `$FFE9` and is reached by a `jmp` from here |
@@ -647,7 +648,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$ECBA-$ECD8` | 31B | `paRoute` (`scroll-region.inc`) — `kPrintCharAt`'s surface router; **3B free at `$ECD9-$ECDB`** above it, under `gfx.inc`'s anchor |
 | `$FAC8-$FC22` | 347B | The chain tail: `rasterCommit` (`raster-commit.inc`, `$FAC8-$FB48`), the REU font helpers (`font-help.inc`, `$FB49-$FBD7`), `dlFindMaster`/`dlInstallCursor` (`cursor-helpers.inc`, `$FBD8-$FC02`), `clearSlotShadows` (`slot-shadow.inc`, `$FC03-$FC22`); **28B free at `$FC23-$FC3E`**, the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
-| **Total (fixed headroom)** | **539B across 30 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **450B across 30 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `rasterCommit` 129), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -705,8 +706,8 @@ pages.
 | `$4310-$529A` | Dynamic task loader (`dynload.inc` — can grow; `dlProbeFit` and `warmSpriteReset` follow it, then nothing may be pinned directly after it) |
 | `$5300-$C3FF` | The task pool (113 × 256B pages) |
 | `$C400-$C7FF` | `scratchBuf` |
-| `$C800-$C9FB` | `reu.inc` + `math.inc` |
-| `$C9FC-$CA1A` | Free (31B) |
+| `$C800-$CA07` | `reu.inc` + `math.inc` |
+| `$CA08-$CA1A` | Free (19B) |
 | `$CA2F-$CA6A` | `kSpriteCollide` (the resident collision reader) + `clearSlotSprite` (zeroes a recycled slot's sprite block at spawn) |
 | `$CA99-$CBE5` | Dynamic task tables + malloc table + per-task buffers |
 | `$CBE6-$CC7B` | Boot task code |

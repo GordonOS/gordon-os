@@ -121,10 +121,11 @@ check("  ...in two DMAs", dmas == 2, "%d DMAs" % dmas)
 
 # ---------------------------------------------------------------- a big remainder after the split
 # FS 0x2FF0 -> $FFF0 in bank 5: the first chunk is 16 bytes, the remaining ~16 KB is
-# one DMA in the next bank, which is the loop's other arm
+# the loop's other arm, in the next bank -- and as one transfer of 16,368 bytes it goes
+# as REU_CHUNK pieces (reuRun): 16 of them, so 17 DMAs in all
 m = boot()
 dmas = expect(m, 0x2FF0, 0x4000, "a 16 KB range across one boundary, 16 bytes in the first bank")
-check("  ...in two DMAs", dmas == 2, "%d DMAs" % dmas)
+check("  ...in 17 DMAs (16 bytes, then 16 pieces of at most 1 KB)", dmas == 17, "%d DMAs" % dmas)
 
 # ---------------------------------------------------------------- a range that starts on a bank boundary
 # FS 0x3000 + $5D000 = $60000 -> bank 6 offset 0: the single-DMA shortcut
