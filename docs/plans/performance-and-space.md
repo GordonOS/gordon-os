@@ -84,7 +84,7 @@ Open, in order:
 8. [x] [K6](#k6-sprite-art-in-one-run) — the eight sprite slots move into one run at `$0200-$03FF`; EhBASIC's page-2 block moves into `basic` (decided 2026-12-10: before S1)
 9. [x] [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu) — the shell's messages move to a file in the REU (decided 2026-12-10: after K4)
 10. [x] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
-11. [ ] [F1](#f1-shell-history-and-completion) — shell history and completion
+11. [x] [F1](#f1-shell-history-and-completion) — shell history and completion
 12. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
 13. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 14. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
@@ -3064,7 +3064,7 @@ labels that hold only data), then check each one's readers.
 
 ### F1. Shell history and completion
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** The shell has no command history and no file-name completion.
 
