@@ -86,18 +86,19 @@ Open, in order:
 10. [x] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
 11. [x] [F1](#f1-shell-history-and-completion) — shell history and completion
 12. [x] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
-13. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
+13. [x] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 14. [x] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
-15. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
-16. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
-17. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
-18. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
-19. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
-20. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-21. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
-22. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
-23. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
-24. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
+15. [ ] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing in `sprite.lib`, on V2's raster splits (decided 2026-12-11: next)
+16. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+17. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
+18. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
+19. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
+20. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
+21. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
+22. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
+23. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
+24. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
+25. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -2907,6 +2908,82 @@ interrupt switched off.
   the py65 suite; VICE: `frame-hook.py`, `fine-scroll.py` (the demos on the new frame
   boundary), the measurement above.
 
+### S2. Sprite multiplexing in `sprite.lib`, on raster splits
+
+- [ ] Implemented and tested.
+
+**Decided (2026-12-11):** implement next; the multiplexer goes in `sprite.lib`, so any task
+gets it through the library rather than writing its own.
+
+**Problem.** The VIC has 8 hardware sprites, and the kernel publishes exactly 8 (the
+shadow, committed once per frame). A game with more moving objects (enemies, bullets)
+has no way to show them.
+
+**The idea.** The VIC draws each sprite from wherever its registers say when the beam
+reaches it. Once a sprite's last line (Y + 21) has been drawn, its registers are free to
+use again lower down. V2's raster splits run code at chosen lines, so the hardware sprites
+can be moved down the screen behind the beam: more "virtual" sprites than 8.
+
+**How it works.**
+1. **Every frame, in task context** (the library, not the NMI): sort the virtual sprites
+   by Y. The top 8 go into the shadow as now, so the kernel's sprite commit publishes them
+   at the top of the frame. The rest become a schedule: at line L, hardware sprite n
+   becomes virtual sprite k (X, Y, colour, pointer).
+2. **The frame call** of the frame hook (X = 0) asks for the schedule's first split.
+3. **At each split** the hook writes the reused sprites' registers -- `$D000-$D00F` X/Y,
+   `$D010`'s X high bits (read-modify-write: the commit assembles `$D010` from the
+   per-sprite flags), `$D027-$D02E` colours and the pointers `$07F8-$07FF` -- and asks for
+   the next line. One split can move several sprites.
+4. **Below the picture** the kernel's commit puts the shadow back for the next frame's
+   top, so the multiplexer's frame reset is free.
+
+**The limits** (from V2's measurements).
+- **Spacing.** A hardware sprite can be reused only once its previous use has been drawn
+  (21 lines), plus a margin for a split's one-line jitter; and splits are on time only 8
+  lines apart, so reuses are grouped into splits at least 8 lines apart, each moving every
+  sprite that has come free.
+- **At most 8 sprites on one raster line** -- the VIC's own limit.
+- **Time.** Each split costs the NMI ~250 cycles plus ~30-40 per sprite moved. A reused
+  sprite's registers must be written before the beam reaches its new Y; for registers
+  still visible above the split line (the colour or pointer of a sprite still being
+  drawn), the split must sit between the old use's last line and the new use's first.
+- **Art.** The 8 slots at `$0200-$03FF` are the only sprite memory: virtual sprites share
+  those 8 frames (24 sprites on 8 images -- fine for enemies and bullets of a few kinds).
+- **Collisions.** `$D01E`/`$D01F` latch per hardware sprite, so a collision on a reused
+  sprite does not say which use it was: the library reads the latches at each split and
+  attributes them, or games test overlaps in software.
+
+**What changes.**
+- **The hook contract** (kernel.md, *Frame state*): it says a hook must not write sprite
+  registers because the commit rewrites them. For multiplexing that is the point -- the
+  commit restores the frame's top -- so the rule becomes: a hook may write sprite registers
+  after the frame call; the commit restores the shadow's values for the next frame.
+- **`sprite.lib`** gains the virtual-sprite calls (set a virtual sprite's position,
+  colour and frame; enable; the multiplexer's per-frame sort and schedule) and supplies
+  the frame hook. The library must stay loaded while its hook is registered: the hook
+  address points into it, so the task holds the library (`kLibHold`) for as long as it
+  multiplexes, and the hook is taken out before the library can go.
+- **No kernel code** is expected (the kernel has 101 B free): the splits, the commit and
+  the per-task hook are all in place.
+- **A demo task:** e.g. 24 bouncing balls in three bands of 8, each band reusing the 8
+  hardware sprites; then measure how many hold up under load (the split test's BASIC
+  printing case).
+
+**Questions to answer before implementing.**
+1. The call interface: new `sprite.lib` entries, or the existing calls with sprite numbers
+   8 and up meaning virtual sprites?
+2. How many virtual sprites (a fixed table: 16, 24, 32)?
+3. Sorting every frame (an insertion sort on nearly-sorted Y is cheap) or a fixed band
+   layout the game chooses?
+4. Collisions: per-split latch reads in the hook, or software overlap tests in the library?
+5. A task that also wants its own frame hook (fine scroll, splits): does the library chain
+   to it, or is it one or the other?
+
+**Verify.** py65: the schedule builder (sort, grouping into splits 8+ lines apart, the
+8-per-line limit). VICE: the demo's sprites at their virtual positions (screenshots), no
+tearing or flicker at the reuse lines, with BASIC printing behind; `sprdemo` and the games
+unchanged.
+
 ### R7. `compact check`: a read-only filesystem check
 
 - [ ] Implemented and tested.
@@ -3675,7 +3752,7 @@ screens brings each one's own state with it.
 
 ### V2. Raster splits through a CIA #2 NMI
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Problem.** A task cannot change a VIC register at a chosen **visible** line -- a colour
 bar, a status line in another colour, a fixed band over a scrolling field. The kernel owns
@@ -3938,6 +4015,61 @@ tearing accepted and measured (step 7 below decides whether to do more).
   measured 0% beside a busy task. Keep as is unless a real scroller shows torn frames. The
   options if it does: a kernel copy helper that chases the beam itself (no task switch
   mid-copy), or copying while preemption is held off.
+
+**Part 4, done (2026-12-11): raster splits for tasks.** Decided: the frame hook is called
+again at the lines it asks for (no table, no second address); the line is converted in the
+kernel; transfer pieces wait for a near split (step 6, sized by the timer); two demos, colour
+bars and a status band under `ticker`; a split's register changes are the task's to undo.
+- **The interface.** The hook runs with X = the event (0 at the frame call, then 1, 2, ...).
+  To ask for the next split it stores the line (0-255; NTSC 14-255) in `splitLineLo`/`Hi`
+  (`$FFD7`/`$FFD8`, published); `splitArm` takes the request back as it reads it, and a line
+  already passed asks for nothing. Splits run only for the displayed task, and stop if the
+  display changes hands mid-frame.
+- **Timing.** CIA #2 timer B, one-shot. The line becomes a count through timer A, which counts
+  the frame down from the fire line: count = A_now - T0 + L x cycles-per-line (a shift-and-add
+  multiply; T0 and the cycles per standard, in `frame-timer.inc`). The frame NMI stays on
+  timer A untouched, so a bad request can never cost the frame its sprites, colours or
+  `frameCount`. T0 carries the NMI's measured lead (4 lines less 40 cycles), so the hook
+  starts at the beginning of its line.
+- **Transfers.** `splitGate` (in `reuRun` and the primitives' short path): while timer B runs,
+  a piece waits if the split is under 1,280 cycles away. ~21 cycles a piece with no split
+  armed; the scroll ceilings rose by that (a full-screen scroll 20,832 -> 21,316, +2%).
+- **Space: one 160-byte block, by moving four small routines into pockets that fit them
+  exactly** -- `fontGlyph` to `$1775`, `clearSlotShadows` to `$CF82`, `dlFindMaster` to
+  `$0A88`, `dlInstallCursor` to `$52DC` -- so `frame-split.inc` (`timerNmi`, `hookRun`,
+  `splitArm`) fills `$FB9F-$FC3E` up to the gfx scratch pin. `frameScroll` lost its hook
+  code to `hookRun`, which made room for `splitGate` beside it. Kernel free 295 -> 101 B in
+  26 pockets; the chain tail has no growth room left. `TASK_ABI` 9.
+- **Measured** (VICE, `tests/vice/raster-split.py`): splits asked for at lines 60, 100, 150,
+  200 and 240 reach the hook on that line or the one before, on the idle shell and on BASIC
+  printing and scrolling non-stop. With `splitGate` disabled, about one split in ten under
+  BASIC lands 2-16 lines late.
+- **Splits are on time 8 lines apart or more.** Timer B fires ~4 lines ahead (the NMI's
+  entry and dispatch) and `splitArm`'s multiply takes ~2 more after the hook, so a split
+  asked for closer than ~8 lines to the current one is already due. At first such a line
+  counted as passed and ended the frame's chain (13 splits 8 lines apart a frame, but at 7
+  or less only one; and under BASIC's printing a split delayed by a short, ungated
+  transfer ended the chain on ~1 frame in 10). Now a line already due fires at once
+  (timer B 8), late, and the chain goes on: 13 of 13 every frame under BASIC. The 4 bytes
+  came from letting `timerNmi` fall into `splitArm`.
+- **Demos.** `bars`: a multicolour screen that is all background, 17 splits a frame recolour
+  it and the border in 10-line bands that bounce; each split is asked for a line early and
+  the hook waits for `$D012` to reach its line, so the colour changes in the left border
+  (written as soon as the hook ran, it changed part-way across the line and flickered). `ticker`'s bottom three rows are a status
+  band: a split at row 22 sets 40 columns and X scroll 0, and the NMI restores the fine
+  scroll for the next frame's top.
+- **Found with it: pan's copy had no margin under load.** Beside `spirog`, a scheduler tick
+  during a coarse step's copy handed spirog a whole tick, and the bottom rows finished right
+  at their deadline; `splitGate`'s ~12-21 cycles a row tipped them over (25-40% late). `pan`
+  and `ticker` now run at priority 5 (`SYS_SETPRIO`), so a tick during their copy keeps them
+  on the CPU; every frame's work still ends in a yield. 0 late beside spirog again.
+- `splitGate` is called for transfers of 256 bytes and more only: shorter ones hold the CPU
+  for under 4 lines, like a task switch's own.
+- Tests: `tests/py65/frame_service.py` (the count on three standards, passed and missing
+  requests, the timer B NMI and its owner check, the frame hook's request, `splitGate`),
+  `tests/vice/raster-split.py`, `frame-hook.py` (its hooks moved to `$FF00`), `fine-scroll.py`
+  (reads `$D016` in the scrolling part, above ticker's band), `verify-map`, the alias check,
+  the py65 suite, the cycle ceilings.
 
 **Effort.** The timer, dispatch and registration as sketched; step 6 is about a day on top
 for the helper and the six call sites with fixed chunks, and half a day more to size the
