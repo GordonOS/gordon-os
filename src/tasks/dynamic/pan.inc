@@ -6,7 +6,7 @@
 //  shows cells PN_COL .. PN_COL + 39 of rows PN_RW .. PN_RW + 24, so each char row of
 //  the window is 320 contiguous bytes of the file.
 //
-//  The fine scroll, through the kernel's published fineD016 and fineD011 (38 columns
+//  The fine scroll, through the kernel's published taskFineD016/taskFineD011 (38 columns
 //  and 24 rows: CSEL and RSEL 0, so the border hides the partly scrolled edges),
 //  applied by the NMI frame service at line 300 (PAL; line 13 NTSC), below the
 //  picture. Each axis that moves (both by default; the argument h or v keeps to
@@ -139,11 +139,10 @@ pnColourCell:
     sta PN_LATE                  // the first copy is not a step
     lda #$ff
     sta PN_WORST
+    ldy PN_ME
     lda #7
-    sta fineD016                 // CSEL 0 + X scroll 7
-    sta fineD011                 // RSEL 0 + Y scroll 7
-    lda PN_ME
-    sta fineOwner                // last: the values are in place
+    sta taskFineD016,y           // CSEL 0 + X scroll 7
+    sta taskFineD011,y           // RSEL 0 + Y scroll 7
 pnLoop:
     jsr kReadKey
     cmp #'q'
@@ -170,8 +169,6 @@ pnIdle:
     jsr syscall
     jmp pnLoop
 pnExit:
-    lda #$ff
-    sta fineOwner                // the standard picture from the next frame
     lda #SYS_EXIT
     jsr syscall
 
@@ -191,10 +188,11 @@ pnNoX:
     beq pnNoY                    // horizontal only
     jsr pnAxisY
 pnNoY:
+    ldy PN_ME
     lda PN_X
-    ldx PN_Y
-    sta fineD016                 // the NMI applies them below this frame's picture
-    stx fineD011
+    sta taskFineD016,y           // the NMI applies them below this frame's picture
+    lda PN_Y
+    sta taskFineD011,y
     lda PN_MOVED
     beq pnFrameRts
     jsr pnCopy                   // ...and the new cells arrive behind the beam

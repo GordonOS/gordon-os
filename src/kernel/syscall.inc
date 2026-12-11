@@ -166,10 +166,10 @@ r8One:
 
 //  The NMI frame timer's boot set-up, at the end of the core's first part.
 .import source "frame-timer.inc"
-.assert "frame-timer.inc fits below clearKArgShadow ($0FA0)", (frameTimerEnd <= $0FA0) ? 1 : 0, 1
+.assert "frame-timer.inc fits below clearKArgShadow", frameTimerEnd <= clearKArgShadow, true
 //  The REU primitives' piecewise trigger (reuRun), right after it.
 .import source "reu-run.inc"
-.assert "reu-run.inc fits below clearKArgShadow ($0FA0)", (reuRunEnd <= $0FA0) ? 1 : 0, 1
+.assert "reu-run.inc fits below clearKArgShadow", reuRunEnd <= clearKArgShadow, true
 
 // ==========================================
 //  WARNING: PINNED -- this block does NOT sit in the kernel core's sequential layout:

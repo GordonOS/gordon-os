@@ -42,11 +42,13 @@
 .const sysSpeedShift    = $E531
 .const kbFocus          = $E1FF
 .const gfxColorPending  = $0FCA    // 1 = apply the display owner's colours at the next frame start
-//  B2, the fine scroll (src/kernel/frame-scroll.inc): write fineD011/fineD016, then
-//  fineOwner = your slot; $FF = nobody. Bits 0-2 = fine scroll, bit 3 = RSEL/CSEL.
-.const fineOwner        = $FFA5
-.const fineD011         = $FFA6
-.const fineD016         = $FFA7
+//  Every task's frame state (src/kernel/frame-state.inc, docs/kernel.md "Frame
+//  state"), indexed by slot: fine scroll (bits 0-2) and RSEL/CSEL (bit 3), and the
+//  frame hook (Hi = 0: none; set Hi = 0, then Lo, then Hi).
+.const taskFineD011     = $0AA0
+.const taskFineD016     = $0AB8
+.const taskHookLo       = $FFA5
+.const taskHookHi       = $FFBD
 .const crashSlot        = $4010  // the task BRK killed ($FF = none) -- main.asm
 .const crashPcLo        = $4011  // ...and the address of its BRK
 .const crashPcHi        = $4012

@@ -116,7 +116,9 @@
 .const VIC_D016_HIRES     = $08    // CSEL, XSCROLL 0, multicolour off
 .const VIC_D016_MC        = $18    // ... multicolour on
 //  stackDma parks SP here for the switch-in transfer: an NMI's pushes then land in
-//  $0108-$010F, which no task's stack reaches (EhBASIC keeps 16 bytes free).
+//  $0100-$010F, which no task's stack reaches (EhBASIC keeps 16 bytes free). The NMI
+//  takes 10 of the 16 (its frame, frameService, frameScroll); a frame hook may take
+//  4 more (docs/kernel.md, Frame owner).
 .const SD_PARK_SP         = $0F
 .const GFX_MATRIX_BASE_LO = $00
 .const GFX_MATRIX_BASE_HI = $04

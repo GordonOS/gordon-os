@@ -12,12 +12,19 @@
   RESTORE with RUN/STOP held marks the display owner in breakReq and clears I in the
   saved status of a task interrupted in the pool; a pushed status with B set (an NMI
   that took a BRK's vector) goes to irqBrk.
-* frameScroll (B2), from frameService every on-time frame: while fineOwner is the display
-  owner, the low four bits of $D011/$D016 come from fineD011/fineD016; otherwise the
-  standard ones ($B / $8). $D011's display enable, bitmap and extended-colour bits and
-  $D016's multicolour bit are kept (the screen switch blanks the display while it works).
-  A late frame writes nothing. clearKArgShadow clears fineOwner when that slot is
-  reused; frmTimerInit clears it at boot.
+* frameScroll, from frameService every on-time frame, applies the DISPLAYED task's own
+  frame state (taskFineD011/taskFineD016/taskHookLo/taskHookHi, one entry per slot):
+  the low four bits of $D011/$D016 from its fine-scroll entries (a slot that never set
+  them has the standard ones, $B / $8); with no display owner the standard ones.
+  $D011's display enable, bitmap and extended-colour bits and $D016's multicolour bit
+  are kept. A late frame writes nothing.
+* The frame hook, last in frameService: called while the displayed task is ALIVE,
+  PAUSED or SLEEPING with taskHookHi set, after the colours, with decimal mode off;
+  not without an address, for a dead or swapped task, or on a late frame. Two tasks'
+  hooks: only the displayed one's runs. fineReset (slot reuse, through clearKArgShadow)
+  and fineResetEv (eviction) put the slot back to the standard values and no hook, and
+  leave other slots alone; nmiHandler returns A, X, Y intact after a hook that
+  clobbers them.
 * irqHandler reads $D019 bit 0 only (bits 4-6 always read 1): $70 skips the sprite
   commit, $F1 runs it and acknowledges with $01, and the raster branch applies no
   colour (that is the NMI's job now).
@@ -91,7 +98,6 @@ for name, cyc, lines, latch, fire, on_time, std in (
     check("%s: the timer starts continuous on line %d" % (name, fire),
           started and started[-1][0] == 0x11 and started[-1][1] == fire, str(started))
     check("%s: the NMI is enabled on underflow" % name, m.mem[0xDD0D] == 0x81, "$%02X" % m.mem[0xDD0D])
-    check("%s: boot clears fineOwner" % name, m.mem[m.S("fineOwner")] == 0xFF)
 
 # --- frameService --------------------------------------------------------------------
 m = machine(timer_hi=0x4C)
@@ -108,40 +114,107 @@ check("no display owner: nothing is written, the flag is cleared",
       colours(m) == (0xEE,) * 4 and m.mem[m.S("gfxColorPending")] == 0, str(colours(m)))
 
 
-# --- frameScroll (B2) ----------------------------------------------------------------
-def scroll(owner, focus, d011, d016, timer_hi=0x4C):
+# --- frameScroll: the displayed task's fine scroll -------------------------------------
+def scroll(focus, d011, d016, timer_hi=0x4C, set_slot=OWNER):
     m = machine(timer_hi=timer_hi, focus=focus, pending=0)
-    m.poke(m.S("fineOwner"), owner)
-    m.poke(m.S("fineD011"), 0x05)               # Y fine scroll 5, 24 rows
-    m.poke(m.S("fineD016"), 0x03)               # X fine scroll 3, 38 columns
+    m.poke(m.S("taskFineD011") + set_slot, 0x05)   # Y fine scroll 5, 24 rows
+    m.poke(m.S("taskFineD016") + set_slot, 0x03)   # X fine scroll 3, 38 columns
     m.mem[0xD011], m.mem[0xD016] = d011, d016
     m.run(m.S("frameService"))
     return m.mem[0xD011], m.mem[0xD016]
 
 
-r = scroll(OWNER, OWNER, 0x3B, 0xD8)
-check("the owner displayed: its bits, multicolour and the display kept ($35/$D3)", r == (0x35, 0xD3),
+r = scroll(OWNER, 0x3B, 0xD8)
+check("the task displayed: its bits, multicolour and the display kept ($35/$D3)", r == (0x35, 0xD3),
       "$%02X/$%02X" % r)
-r = scroll(OWNER, OWNER, 0x2B, 0xC8)
+r = scroll(OWNER, 0x2B, 0xC8)
 check("... with the display blanked (a switch in progress), it stays blank ($25/$C3)", r == (0x25, 0xC3),
       "$%02X/$%02X" % r)
-r = scroll(OWNER, 1, 0x3D, 0xC3)
-check("another task displayed: the standard bits ($3B/$C8)", r == (0x3B, 0xC8), "$%02X/$%02X" % r)
-r = scroll(0xFF, OWNER, 0x3D, 0xC3)
-check("nobody scrolls: the standard bits", r == (0x3B, 0xC8), "$%02X/$%02X" % r)
-r = scroll(OWNER, OWNER, 0x3B, 0xC8, timer_hi=0x40)
+r = scroll(1, 0x3D, 0xC3)
+check("another task displayed, which never set its own: the standard bits ($3B/$C8)", r == (0x3B, 0xC8),
+      "$%02X/$%02X" % r)
+r = scroll(0xFF, 0x3D, 0xC3)
+check("nothing displayed: the standard bits", r == (0x3B, 0xC8), "$%02X/$%02X" % r)
+r = scroll(OWNER, 0x3B, 0xC8, timer_hi=0x40)
 check("a late frame writes neither register", r == (0x3B, 0xC8), "$%02X/$%02X" % r)
-for slot, want in ((OWNER, 0xFF), (5, OWNER)):
+
+# --- the frame hook ------------------------------------------------------------------
+HOOK, HOOK2, STUB = 0x6100, 0x6140, 0x6200
+#  The hook: count the call, keep $D020 as it saw it, keep 9 + 1 (decimal: $10), and
+#  clobber A, X and Y.
+HOOK_CODE = [0xEE, 0x80, 0x61,            # inc $6180
+             0xAD, 0x20, 0xD0,            # lda $d020
+             0x8D, 0x81, 0x61,            # sta $6181
+             0xA9, 0x09, 0x18, 0x69, 0x01,  # lda #9 / clc / adc #1
+             0x8D, 0x82, 0x61,            # sta $6182
+             0xA9, 0x00, 0xAA, 0xA8,      # lda #0 / tax / tay
+             0x60]                        # rts
+
+
+def hooked(m, state=1, hi=HOOK >> 8, slot=OWNER):
+    for i, b in enumerate(HOOK_CODE):
+        m.poke(HOOK + i, b)
+    for i, b in enumerate([0xEE, 0x83, 0x61, 0x60]):   # the other task's: inc $6183 / rts
+        m.poke(HOOK2 + i, b)
+    m.poke(0x6180, 0)
+    m.poke(0x6183, 0)
+    m.poke(m.S("taskState") + slot, state)
+    m.poke(m.S("taskHookLo") + slot, HOOK & 0xFF)
+    m.poke(m.S("taskHookHi") + slot, hi)
+    m.poke(m.S("taskState") + 5, 1)                   # slot 5: another task with a hook
+    m.poke(m.S("taskHookLo") + 5, HOOK2 & 0xFF)
+    m.poke(m.S("taskHookHi") + 5, HOOK2 >> 8)
+
+
+def hook_run(state=1, hi=HOOK >> 8, focus=OWNER, timer_hi=0x4C, decimal=False):
+    m = machine(timer_hi=timer_hi, focus=focus)
+    hooked(m, state, hi)
+    for i, b in enumerate([0xF8, 0x4C, m.S("frameService") & 0xFF, m.S("frameService") >> 8]):
+        m.poke(STUB + i, b)                   # sed / jmp frameService
+    m.run(STUB if decimal else m.S("frameService"))
+    return m, m.mem[0x6180]
+
+
+m, n = hook_run(decimal=True)
+check("hook: the displayed task's is called once, the other's not", n == 1 and m.mem[0x6183] == 0,
+      "%d %d" % (n, m.mem[0x6183]))
+check("hook: after the colours (it sees the new border)", m.mem[0x6181] == COLOURS[0], "$%02X" % m.mem[0x6181])
+check("hook: decimal mode off (9 + 1 = $0A)", m.mem[0x6182] == 0x0A, "$%02X" % m.mem[0x6182])
+for state, want in ((2, 1), (3, 1), (0, 0), (4, 0)):
+    m, n = hook_run(state=state)
+    check("hook: task state %d -> %s" % (state, "called" if want else "not called"), n == want, str(n))
+m, n = hook_run(focus=5)
+check("hook: the other task displayed: its hook, not this one's", n == 0 and m.mem[0x6183] == 1,
+      "%d %d" % (n, m.mem[0x6183]))
+m, n = hook_run(hi=0)
+check("hook: not called with taskHookHi = 0", n == 0, str(n))
+m, n = hook_run(timer_hi=0x40)
+check("hook: not called on a late frame", n == 0, str(n))
+for label, entry, x, evict in (("slot reuse (clearKArgShadow)", "clearKArgShadow", OWNER, None),
+                               ("eviction (fineResetEv)", "fineResetEv", 0, OWNER)):
     m = machine()
-    m.poke(m.S("fineOwner"), OWNER)
-    m.run(m.S("clearKArgShadow"), x=slot)
-    check("slot %d reused: fineOwner $%02X" % (slot, want), m.mem[m.S("fineOwner")] == want,
-          "$%02X" % m.mem[m.S("fineOwner")])
+    hooked(m)
+    m.poke(m.S("taskFineD011") + OWNER, 0x05)
+    m.poke(m.S("taskFineD016") + OWNER, 0x03)
+    if evict is not None:
+        m.poke(m.S("dlEvictBest"), evict)
+    m.run(m.S(entry), x=x)
+    got = tuple(m.mem[m.S(t) + OWNER] for t in ("taskFineD011", "taskFineD016", "taskHookHi"))
+    check("frame state: %s resets the slot ($0B, $08, no hook) and keeps slot 5's hook" % label,
+          got == (0x0B, 0x08, 0) and m.mem[m.S("taskHookHi") + 5] == HOOK2 >> 8,
+          "$%02X $%02X $%02X / $%02X" % (got + (m.mem[m.S("taskHookHi") + 5],)))
+for t, want in (("taskFineD011", 0x0B), ("taskFineD016", 0x08), ("taskHookHi", 0)):
+    m = machine()
+    vals = set(m.mem[m.S(t) + i] for i in range(24))
+    check("frame state: %s starts as $%02X in every slot" % (t, want), vals == {want}, str(vals))
+
 
 # --- nmiHandler ----------------------------------------------------------------------
-def nmi(dd0d, status, dc01=0xFF, parent=1):
+def nmi(dd0d, status, dc01=0xFF, parent=1, hook=False):
     m = machine()
     S = m.S
+    if hook:
+        hooked(m)
     m.mem.subscribe_to_read([0xDD0D], lambda a: dd0d)
     m.mem.subscribe_to_read([0xDC01], lambda a: dc01)
     m.poke(S("taskParent") + OWNER, parent)
@@ -165,6 +238,10 @@ check("timer NMI: frameService runs (colours written)", colours(m) == COLOURS, s
 check("timer NMI: returns with A, X, Y and SP as they were",
       where == "returned" and (m.mpu.a, m.mpu.x, m.mpu.y, m.mpu.sp) == (0x11, 0x22, 0x33, 0xFF),
       "%s a=%02x x=%02x y=%02x sp=%02x" % (where, m.mpu.a, m.mpu.x, m.mpu.y, m.mpu.sp))
+where, m = nmi(0x01, 0x20, hook=True)
+check("timer NMI with a hook that clobbers A, X, Y: it ran, and they come back",
+      m.mem[0x6180] == 1 and where == "returned" and (m.mpu.a, m.mpu.x, m.mpu.y, m.mpu.sp) == (0x11, 0x22, 0x33, 0xFF),
+      "%d %s a=%02x x=%02x y=%02x" % (m.mem[0x6180], where, m.mpu.a, m.mpu.x, m.mpu.y))
 where, m = nmi(0x00, 0x24)
 check("RESTORE alone: nothing recorded, colours untouched, returns",
       where == "returned" and m.mem[m.S("breakReq")] == 0xFF and colours(m) == (0xEE,) * 4,

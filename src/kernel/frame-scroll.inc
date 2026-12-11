@@ -1,51 +1,55 @@
 // ==========================================
-//  frame-scroll.inc -- B2: the display owner's fine scroll, applied every frame
+//  frame-scroll.inc -- the displayed task's frame state: fine scroll and frame hook
 // ==========================================
-//  A task that scrolls smoothly publishes the low bits of $D011 and $D016 it wants
-//  and names itself the owner:
-//      fineD011 bits 0-2 = Y fine scroll, bit 3 = 25 rows (RSEL; 0 = 24 rows)
-//      fineD016 bits 0-2 = X fine scroll, bit 3 = 40 columns (CSEL; 0 = 38 columns)
-//      fineOwner = its slot (SYS_GETTID); $FF = nobody
-//  It writes the two values, then fineOwner; every byte is written whole, so no
-//  lock is needed, and it may change the values every frame. frameScroll runs from
-//  the NMI frame service (nmi.inc) in the frame's invisible lines: while the owner
-//  is the display owner its bits go in, otherwise the standard ones (25 rows, 40
-//  columns, Y scroll 3, X scroll 0) -- so a switch to another screen shows normal
-//  borders at once, and a switch back restores the owner's within one frame.
-//  The rest of each register is kept: $D011's display enable (the screen switch
-//  blanks it while it moves the surfaces), bitmap and extended-colour bits, and
-//  $D016's multicolour bit. Bit 7 of $D011 (the raster compare's bit 8) is written 0.
-//  fineOwner is cleared when its slot is reused (clearKArgShadow) and at every boot
-//  (frmTimerInit). Clobbers A, X, Y.
-//  Assembled after the library names in main.asm's $FF7E block.
-// --- published (src/tasks/kernel-data.inc): first, so their addresses do not move ---
-fineOwner:  .byte $ff           // the slot whose fine scroll applies, $FF = nobody
-fineD011:   .byte VIC_D011_BITMAP & $0F
-fineD016:   .byte VIC_D016_HIRES & $0F
-fscBits:    .byte 0
+//  Run every frame by the NMI frame service (nmi.inc), last, in the frame's invisible
+//  lines, when the NMI is on time. Every task has its own frame state, published per
+//  slot (frame-state.inc): taskFineD011/taskFineD016 and taskHookLo/taskHookHi. For
+//  the display owner (kbFocus):
+//    * the fine scroll: the low bits of its taskFineD011/taskFineD016 go into
+//      $D011/$D016 (Y/X fine scroll, 25 rows / 40 columns); with no display owner the
+//      standard ones (25 rows, 40 columns, Y scroll 3, X scroll 0). A task that never
+//      writes them has the standard values (fineReset at spawn). The rest of each
+//      register is kept ($D011's display enable, bitmap and extended-colour bits,
+//      $D016's multicolour bit); $D011 bit 7 (the raster compare's bit 8) is written 0.
+//    * the frame hook: if its taskHookHi is not 0 and it is ALIVE, PAUSED or SLEEPING
+//      (its code is resident), frameScroll jumps to taskHookLo/Hi through fscVec with
+//      decimal mode off; the hook's rts returns to the NMI. Its contract is in
+//      docs/kernel.md (Frame state).
+//  The two masked merges read the register twice and take only the masked bits from
+//  the first read: none of those bits changes between the reads. $D011 bit 7 may (the
+//  raster line), so it is cleared after the merge.
+//  In the run after readstr-resume.inc, below the pinned lib descriptors ($CD0C).
+//  Clobbers A, X, Y.
 frameScroll:
     ldy #VIC_D011_BITMAP & $0F  // the standard low bits
     lda #VIC_D016_HIRES & $0F
-    ldx fineOwner
-    bmi fscGo                   // nobody scrolls
-    cpx kbFocus
-    bne fscGo                   // the owner is not displayed
-    lda fineD011
+    ldx kbFocus
+    bmi fscGo                   // nothing displayed
+    ldy taskFineD011,x
+    lda taskFineD016,x
+    jsr fscGo
+    lda taskState,x             // X = the display owner (fscGo keeps X)
+    beq fscRts                  // dead: its pages may be gone
+    cmp #TA_SWAPPED
+    bcs fscRts                  // swapped out: no code
+    lda taskHookHi,x
+    beq fscRts                  // no hook
+    sta fscVec+1
+    lda taskHookLo,x
+    sta fscVec
+    cld
+    jmp (fscVec)                // the hook's rts returns to frameService's caller
+fscGo:                          // A = $D016 bits, Y = $D011 bits (low nibbles)
+    eor $d016
     and #$0F
-    tay
-    lda fineD016
-    and #$0F
-fscGo:
-    sta fscBits
-    lda $d016
-    and #$F0                    // keep multicolour (and the unused bits)
-    ora fscBits
+    eor $d016                   // A's low nibble over $D016's high one
     sta $d016
-    sty fscBits
-    lda $d011
-    and #$70                    // keep extended colour, bitmap and display enable
-    ora fscBits
+    tya
+    eor $d011
+    and #$0F
+    eor $d011
+    and #$7F                    // the raster compare stays on line 0-255
     sta $d011
+fscRts:
     rts
-
 .label frameScrollEnd = *

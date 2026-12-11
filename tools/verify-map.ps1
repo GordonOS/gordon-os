@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '374',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '30'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '253',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '29'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -102,13 +102,13 @@ Check 'scratch FC3F-FF7D:' (Occupied 0xfc3f 0xff7d) 'one contiguous gfx.lib scra
 Check 'lib entries FF7E  :' (Occupied 0xff7e 0xffa4) 'sid.lib + ipc.lib call entries (12B) + sid/ipc/fsread name strings (27B)'
 #  kLibHold is pinned at $FFE6 (its own `.pc` anchor): it is library-system
 #  machinery, not a call entry, and jumptable.inc names its address. The entries
-#  and names sit at the bottom of the band; frame-scroll.inc follows them at
-#  $FFA5 (the published fine-scroll bytes fineOwner/fineD011/fineD016, then
-#  frameScroll: 58B), and the band is free from there up to this entry.
+#  and names sit at the bottom of the band; frame-state.inc's hook tables follow them
+#  at $FFA5 (taskHookLo/Hi, published, and frameScroll's vector: 50B), and the band is
+#  free from there up to this entry.
 Check 'kLibHold FFE6    :' (Occupied 0xffe6 0xffe8) 'kLibHold entry stub (3B, jmp libHold) at its pinned address'
-Check 'fine scroll FFA5 :' (Occupied 0xffa5 0xffde) 'frame-scroll.inc (58B): fineOwner/fineD011/fineD016 (published) + frameScroll'
-$hit = @($runs | Where-Object { $_.Range -eq 'FFDF-FFE5' })
-Check 'pocket FFDF      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes between frame-scroll.inc and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
+Check 'hook tables FFA5 :' (Occupied 0xffa5 0xffd6) 'frame-state.inc (50B): taskHookLo/taskHookHi (published, 24B each) + fscVec'
+$hit = @($runs | Where-Object { $_.Range -eq 'FFD7-FFE5' })
+Check 'pocket FFD7      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 15) ('{0} bytes between the hook tables and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
 #  sprite.lib has no entry here and no cold stub: it is eager, and its four
 #  call entries are the first four stubs in the $CDDE block (sprite.inc).
 #  kScrollRegionDown's 3-byte stub takes $FFF6-$FFF8 -- the $E000 table and the
@@ -165,11 +165,11 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  The kernel core's own growth run: core part 2 (after osName) ends at $0EBF, and
 #  clearKArgShadow sits at the top of the run, below libNameMouse, so the run stays
 #  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
-Check 'frame timer 0EC9   :' (Occupied 0x0EC9 0x0F30) 'frmTimerInit + its tables (104B), the NMI frame timer''s boot set-up at the end of core part 1'
-Check 'reuRun 0F31        :' (Occupied 0x0F31 0x0F7D) 'reu-run.inc (77B): the REU primitives'' piecewise trigger, after frmTimerInit'
-$hit = @($runs | Where-Object { $_.Range -eq '0F7E-0F95' })
-Check 'core run 0F7E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 24) ('{0} bytes free after core part 1, below clearKArgShadow' -f ($hit | ForEach-Object { $_.Size }))
-Check 'clearKArgShadow   :' (Occupied 0x0F96 0x0FBF) 'clearKArgShadow (42B) at the top of the core run, below libNameMouse'
+Check 'frame timer 0EC9   :' (Occupied 0x0EC9 0x0F2B) 'frmTimerInit + its tables (99B), the NMI frame timer''s boot set-up at the end of core part 1'
+Check 'reuRun 0F2C        :' (Occupied 0x0F2C 0x0F78) 'reu-run.inc (77B): the REU primitives'' piecewise trigger, after frmTimerInit'
+$hit = @($runs | Where-Object { $_.Range -eq '0F79-0F89' })
+Check 'core run 0F79     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} bytes free after core part 1, below fineResetEv' -f ($hit | ForEach-Object { $_.Size }))
+Check 'clearKArgShadow   :' (Occupied 0x0F8A 0x0FBF) 'fineResetEv/fineReset (19B) + clearKArgShadow (35B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
 #  at $1C6E); main.asm asserts `libStubsEnd <= $1C58`. ONE cold stub plus the failure path is all
@@ -181,11 +181,9 @@ $hit = @($runs | Where-Object { $_.Range -eq '1C51-1C57' })
 Check 'stub tail 1C51   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free between nmi.inc and screen.lib''s name ($1C58)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
-#  The loader block's own tail: dynload.inc ends 3 bytes short of warmSpriteReset's
-#  pinned $529E since dynParseHeader's version check went out of line (dphAbiCheck)
-#  and its fixup-trailer error became a jmp to dphBadMagic.
-$hit = @($runs | Where-Object { $_.Range -eq '529B-529D' })
-Check 'loader tail 529B  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes free after dynload.inc, below warmSpriteReset ($529E)' -f ($hit | ForEach-Object { $_.Size }))
+#  The loader block's own tail: dynload.inc ends exactly at warmSpriteReset's pinned
+#  $529E -- dlEvSwapOrKill's frame-owner forget took its last 3 bytes.
+Check 'loader tail 529B  :' (Occupied 0x529B 0x529D) 'dynload.inc fills the loader block up to warmSpriteReset ($529E): no free byte'
 $hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  reu-fs.inc's tail: the FS code ends at $176E and syscall.inc places
@@ -206,10 +204,12 @@ Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.li
 $hit = @($runs | Where-Object { $_.Range -eq '401E-401F' })
 Check 'data gap 401E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after tickCount, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'taskKeyWait 4038  :' (Occupied 0x4038 0x404F) 'taskKeyWait fills the 24B gap between savedSP and taskState ($4050)'
-$hit = @($runs | Where-Object { $_.Range -eq 'CCC3-CD0B' })
-Check 'boot tail CCC3    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 73) ('{0} bytes free after readstr-resume.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '0A8D-0ACF' })
-Check 'init tail 0A8D    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 67) ('{0} bytes free after initTCB_ptr, below the pinned osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'frame scroll CCC3 :' (Occupied 0xCCC3 0xCD09) 'frame-scroll.inc (72B): frameScroll, the displayed task''s fine scroll and frame hook, after readstr-resume.inc'
+$hit = @($runs | Where-Object { $_.Range -eq 'CD0A-CD0B' })
+Check 'boot tail CD0A    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '0A8D-0A9F' })
+Check 'init tail 0A8D    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 19) ('{0} bytes free after initTCB_ptr, below the fine-scroll tables ($0AA0)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'fine tables 0AA0  :' (Occupied 0x0AA0 0x0ACF) 'taskFineD011/taskFineD016 (published, 24B each), pinned below osName ($0AD0)'
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'
 Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcfff) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes -- 92B'
 #  The tune flag byte takes the TOP of the free run below the sprite state, so the

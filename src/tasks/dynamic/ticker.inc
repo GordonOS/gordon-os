@@ -2,11 +2,11 @@
 //  ticker.inc -- text scrolling smoothly across the whole screen
 // ==========================================
 //  Two directions, picked by the argument:
-//    horizontal (`run ticker`): X scroll 7 down to 0 through fineD016, 38 columns
+//    horizontal (`run ticker`): X scroll 7 down to 0 through taskFineD016, 38 columns
 //      (CSEL 0). The incoming column is 39, always under the 38-column border (it
 //      starts at x >= 336, the window ends at 334), so it is drawn at leisure, four
 //      rows a frame with kPrintCharAt.
-//    vertical (`run ticker v`): Y scroll 7 down to 0 through fineD011, 24 rows
+//    vertical (`run ticker v`): Y scroll 7 down to 0 through taskFineD011, 24 rows
 //      (RSEL 0). The incoming row is 24, hidden only while Y scroll is 7 (it starts
 //      at line 247, the window ends at 246), so it is built off screen: six glyphs a
 //      frame are copied from gordon.fnt into tkLineBuf, and the step copies the
@@ -101,8 +101,6 @@ tkArgDone:
     sta TK_STEPS
     sta TK_LATE
     jsr tkStart
-    lda TK_ME
-    sta fineOwner                // last: the values are in place
     lda frameCount
     sta TK_LAST
     jmp tkLoop
@@ -131,21 +129,23 @@ tkFillCell:
     lda TK_MODE
     bne tkVStart
     // --- horizontal: 38 columns, X scroll 7, 25 rows as standard ---
+    ldy TK_ME
     lda #7
     sta TK_X
-    sta fineD016                 // CSEL 0 + X scroll 7
+    sta taskFineD016,y           // CSEL 0 + X scroll 7
     lda #$0B                     // 25 rows (RSEL), Y scroll 3: the standard
-    sta fineD011
+    sta taskFineD011,y
     lda #25
     sta TK_DRAW                  // column 39 is drawn
     rts
     // --- vertical: 24 rows, Y scroll 7, 40 columns ---
 tkVStart:
+    ldy TK_ME
     lda #7
     sta TK_Y
-    sta fineD011                 // RSEL 0 + Y scroll 7
+    sta taskFineD011,y           // RSEL 0 + Y scroll 7
     lda #$08                     // 40 columns (CSEL), X scroll 0: the standard
-    sta fineD016
+    sta taskFineD016,y
     lda #0
     sta TK_DRAW                  // the incoming line is due
     rts
@@ -171,8 +171,6 @@ tkIdle:
     jsr syscall
     jmp tkLoop
 tkExit:
-    lda #$ff
-    sta fineOwner                // the standard picture from the next frame
     lda #SYS_EXIT
     jsr syscall
 
@@ -188,9 +186,10 @@ tkHFrame:
     //  X scroll 0 is on screen: the coarse step. X scroll 7 is set (the NMI applies
     //  it below this frame's picture), and the picture, in the slot since the frame
     //  before, comes back one cell to the left, behind the beam.
+    ldy TK_ME
     lda #7
     sta TK_X
-    sta fineD016
+    sta taskFineD016,y
     lda #3
     sta TK_YOLD                  // Y scroll 3 throughout
     sta TK_YNEW
@@ -208,8 +207,9 @@ tkHFrame:
     jmp tkAdvance
 tkHFine:
     dec TK_X
+    ldy TK_ME
     lda TK_X
-    sta fineD016                 // CSEL 0: the byte is the X scroll
+    sta taskFineD016,y           // CSEL 0: the byte is the X scroll
     bne tkFrameRts
     //  X scroll 0 from the next frame, the coarse step's frame: the picture goes out
     //  to the slot now. Column 39 is complete (4 rows a frame over the 7 frames
@@ -230,7 +230,8 @@ tkVFrame:
     lda #7
     sta TK_Y
     sta TK_YNEW
-    sta fineD011                 // RSEL 0: the byte is the Y scroll
+    ldy TK_ME
+    sta taskFineD011,y           // RSEL 0: the byte is the Y scroll
     lda #24
     sta TK_NROWS
     lda #<320                    // one char row on
@@ -248,8 +249,9 @@ tkVFrame:
     jmp tkAdvance
 tkVFine:
     dec TK_Y
+    ldy TK_ME
     lda TK_Y
-    sta fineD011
+    sta taskFineD011,y
     bne tkFrameRts
     //  Y scroll 0 from the next frame: the picture goes out to the slot now. The
     //  incoming line is in tkLineBuf (6 glyphs a frame over the 7 frames since the

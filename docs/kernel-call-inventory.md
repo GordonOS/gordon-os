@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1268 total call sites** found across `src/`.
+- **1269 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -123,21 +123,21 @@ API surface this document is inventorying.
 | [`kEnableCursor`](#kenablecursor) | `$E012` | 20 | 8 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
 | [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 16 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
-| [`kClearScreen`](#kclearscreen) | `$E000` | 15 | 7 | Fill the screen with spaces and home the cursor to (0,0). |
+| [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 15 | 6 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
 | [`kRandom`](#krandom) | `$E033` | 15 | 4 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
 | [`kByteToDec`](#kbytetodec) | `$E02A` | 14 | 11 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
+| [`kClearScreen`](#kclearscreen) | `$E000` | 14 | 6 | Fill the screen with spaces and home the cursor to (0,0). |
 | [`kGetCursor`](#kgetcursor) | `$E03F` | 14 | 8 | Read the current kernel cursor position into X (col) and Y (row). |
-| [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 14 | 5 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
 | [`kBlitCharRev`](#kblitcharrev) | `$E0F0` | 12 | 2 | Like `kBlitChar` but reverse video -- a solid bar in the text colour with the glyph in bg0. |
 | [`kMalloc`](#kmalloc) | `$E0AE` | 12 | 8 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
 | [`kMul16`](#kmul16) | `$E02D` | 12 | 4 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
 | [`kReuFindFile`](#kreufindfile) | `$E0BA` | 12 | 9 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kFreeScreen`](#kfreescreen) | `$E051` | 11 | 10 | Release the current task's surface back to the free pool; falls back to the shared `$2000` framebuffer if it was the last one. |
 | [`kGetTaskName`](#kgettaskname) | `$E04B` | 10 | 8 | Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy). |
+| [`kReuDmaRange`](#kreudmarange) | `$E116` | 9 | 8 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kCsrBoth`](#kcsrboth) | `$E096` | 8 | 3 | Set cursor visibility and sync the surface matrix tail in one call -- the low-level primitive behind `kEnableCursor`/`kDisableCursor`. |
 | [`kDiv16`](#kdiv16) | `$E030` | 8 | 6 | 16-bit / 16-bit unsigned divide, producing a 16-bit quotient and remainder. |
 | [`kFree`](#kfree) | `$E0B1` | 8 | 5 | Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also happens automatically on task exit/kill). |
-| [`kReuDmaRange`](#kreudmarange) | `$E116` | 8 | 7 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kWaitKey`](#kwaitkey) | `$E01B` | 7 | 6 | Block until a key is pressed, spinning on `kScanKeyboard`. |
 | [`kBlitChar`](#kblitchar) | `$E0ED` | 5 | 3 | Blit one font glyph at an explicit cell without moving the cursor or mirroring the char shadow -- the fixed-position primitive for UI like status bars. |
 | [`kSetGfxMode`](#ksetgfxmode) | `$E10D` | 5 | 3 | Switch the current task's surface between hires and multicolour in place, preserving pixels/matrix/colour RAM and per-task colours. |
@@ -685,21 +685,20 @@ Report whether a task's surface is the one currently shown on the VIC framebuffe
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/granim.inc` | 1 |
 
-### kClearScreen
+### kPrintCharAt
 
-``$E000`` — **15 calls** across 7 file(s)
+``$E0A5`` — **15 calls** across 6 file(s)
 
-Fill the screen with spaces and home the cursor to (0,0).
+Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row.
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/gortris.inc` | 4 |
-| `src/tasks/dynamic/grknoid.inc` | 4 |
-| `src/tasks/dynamic/basic.asm` | 2 |
-| `src/tasks/dynamic/musedit.inc` | 2 |
-| `src/kernel/init.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 7 |
+| `src/tasks/dynamic/basicedit.inc` | 3 |
+| `src/tasks/dynamic/ticker.inc` | 2 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kRandom
 
@@ -734,6 +733,21 @@ Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-ter
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 
+### kClearScreen
+
+``$E000`` — **14 calls** across 6 file(s)
+
+Fill the screen with spaces and home the cursor to (0,0).
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/gortris.inc` | 4 |
+| `src/tasks/dynamic/grknoid.inc` | 4 |
+| `src/tasks/dynamic/basic.asm` | 2 |
+| `src/tasks/dynamic/musedit.inc` | 2 |
+| `src/kernel/init.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+
 ### kGetCursor
 
 ``$E03F`` — **14 calls** across 8 file(s)
@@ -749,20 +763,6 @@ Read the current kernel cursor position into X (col) and Y (row).
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/cmd/mousetest.inc` | 1 |
 | `src/tasks/cmd/time.inc` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-
-### kPrintCharAt
-
-``$E0A5`` — **14 calls** across 5 file(s)
-
-Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/musedit.inc` | 7 |
-| `src/tasks/dynamic/basicedit.inc` | 3 |
-| `src/tasks/dynamic/ticker.inc` | 2 |
-| `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 
 ### kBlitCharRev
@@ -860,6 +860,23 @@ Look up a task's name by index; returns a pointer directly into the kernel's nam
 | `src/tasks/cmd/ps.inc` | 1 |
 | `src/tasks/cmd/resume.inc` | 1 |
 
+### kReuDmaRange
+
+``$E116`` — **9 calls** across 8 file(s)
+
+Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/banner.inc` | 2 |
+| `src/libs/fsread.asm` | 1 |
+| `src/libs/gfx.asm` | 1 |
+| `src/libs/sidplay.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
 ### kCsrBoth
 
 ``$E096`` — **8 calls** across 3 file(s)
@@ -900,22 +917,6 @@ Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also hap
 | `src/tasks/dynamic/gortris.inc` | 1 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
-
-### kReuDmaRange
-
-``$E116`` — **8 calls** across 7 file(s)
-
-Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/banner.inc` | 2 |
-| `src/libs/fsread.asm` | 1 |
-| `src/libs/gfx.asm` | 1 |
-| `src/libs/sidplay.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kWaitKey
 

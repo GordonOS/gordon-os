@@ -86,18 +86,33 @@ sidFlagByte:     .byte 0
 //  a second fill: this is the TOP of the core chain's growth run, so whatever is
 //  left of the run below stays one piece.
 //
+//  It also resets the slot's frame state (fineReset, below): the new task starts with
+//  the standard picture and no frame hook.
+//
 //  Called from scSetAlive (syscall.inc) with X = the new task's slot, after the
 //  ZP shadow's clear -- which leaves X live (kReuFillReu preserves it). Runs
 //  SEI'd, as the whole spawn path does, so no IRQ can start a competing DMA.
 //
 //  Clobbers: A, kArg..kArg+5 (kReuFillReu stages its fill byte at kArg+5)
-.pc = $0FC0 - 42                // 42B, parked at the TOP (below libNameMouse) so the run below stays whole
+.pc = $0FC0 - 54                // 54B, parked at the TOP (below libNameMouse) so the run below stays whole
+
+// --- fineResetEv / fineReset -- a slot's frame state back to the standard (frame-state.inc) ---
+//  fineResetEv: X = dlEvictBest (eviction's victim, from dlEvSwapOrKill), then fineReset.
+//  fineReset: X = slot -- 25 rows, 40 columns, the standard fine scroll, no frame hook.
+//  Keeps X and Y. Clobbers A.
+fineResetEv:
+    ldx dlEvictBest
+fineReset:
+    lda #VIC_D011_BITMAP & $0F
+    sta taskFineD011,x
+    lda #VIC_D016_HIRES & $0F
+    sta taskFineD016,x
+    lda #0
+    sta taskHookHi,x
+    rts
+
 clearKArgShadow:
-    cpx fineOwner               // the slot's previous occupant scrolled finely:
-    bne cksScroll               //   the new task starts with the standard picture
-    lda #$ff
-    sta fineOwner
-cksScroll:
+    jsr fineReset               // the new task: the standard picture, no frame hook
     txa
     asl
     asl

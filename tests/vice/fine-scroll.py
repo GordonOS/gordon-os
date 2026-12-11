@@ -12,7 +12,8 @@ on its own screen all the time.
 It also checks the hand-over -- over 8 switches to the shell and back, the shell's
 screen keeps its lines and does not change while the demo runs behind it -- the demo's fine bits are in $D011/$D016 while it is
 displayed, the standard values ($3B, $C8) while another screen is, and its own again
-when it comes back; `q` gives the fine scroll up (fineOwner $FF).
+when it comes back; `q` exits it. Last, ticker and pan v run at once (`--only two`): switching between
+them, each comes back with its own border modes, stepping with no late steps.
 """
 import sys
 import time
@@ -25,7 +26,7 @@ p.add_argument("--only", help="run only this demo command, e.g. \"pan v\"")
 a = p.parse_args()
 s = Session(a)
 fails = []
-FINE_OWNER, CUR_TASK, KB_FOCUS = 0xFFA5, 0xFD, s.S.get("kbFocus", 0xE1FF)
+CUR_TASK, KB_FOCUS = 0xFD, s.S.get("kbFocus", 0xE1FF)
 SHELL = s.rd(KB_FOCUS)[0]  # the shell has the display at the prompt
 
 
@@ -95,10 +96,10 @@ def borders(name, cols38, rows24):
 
 def run_demo(command, cols38, rows24):
     name = command.split()[0]
-    shell_lines = [l for l in s.screen() if l.strip()]
+    shell_lines = [l for l in s.screen() if l.strip()][:-1]   # not the prompt line (the cursor blinks)
     s.cmd("run " + command, 6)
-    slot = s.rd(FINE_OWNER)[0]
-    check("%s owns the fine scroll" % command, slot != 0xFF and s.rd(KB_FOCUS)[0] == slot, "slot %d" % slot)
+    slot = s.rd(KB_FOCUS)[0]
+    check("%s is displayed" % command, slot not in (0xFF, SHELL), "slot %d" % slot)
     ok, regs = borders(name, cols38, rows24)
     check("%s: its border modes while displayed" % command, ok, regs)
     measure(name, slot, command + " alone")
@@ -126,11 +127,43 @@ def run_demo(command, cols38, rows24):
     s.snap(command, 25)
     s.keys(["q"])
     time.sleep(1.0)
-    check("%s: q gives the fine scroll up" % command, s.rd(FINE_OWNER)[0] == 0xFF)
+    check("%s: q exits it" % command, s.task_states(24)[slot] == 0, str(s.task_states(24)[slot]))
     s.focus(SHELL)
     s.cmd("kill %d" % spirog, 2)
     d011, d016 = vic()
     check("%s: the standard bits after it exits" % command,
+          (d011 & 0x7F) == 0x3B and (d016 & 0x1F) == 0x08, "$D016=%02X $D011=%02X" % (d016, d011))
+
+
+def two_scrollers():
+    """ticker and pan h at once: each keeps its own frame state across switches."""
+    s.cmd("run ticker", 6)
+    ticker = s.rd(KB_FOCUS)[0]
+    s.focus(SHELL)
+    s.cmd("run pan v", 6)
+    pan = s.rd(KB_FOCUS)[0]
+    ok, regs = borders("pan", True, True)
+    check("two scrollers: pan v displayed, its border modes", ok, regs)
+    for target, name, cols38, rows24 in ((ticker, "ticker", True, False), (pan, "pan v", True, True),
+                                         (ticker, "ticker", True, False)):
+        s.focus(target)
+        time.sleep(0.3)
+        ok, regs = borders(name, cols38, rows24)
+        first = sample(target)
+        time.sleep(2.0)
+        last = sample(target)
+        steps = (last[0] - first[0]) & 0xFF if first and last else 0
+        late = (last[1] - first[1]) & 0xFF if first and last else 0
+        check("two scrollers: back to %s -- its own border modes, stepping, 0 late" % name,
+              ok and steps > 0 and late == 0, "%s, %d steps, %d late" % (regs, steps, late))
+    for target in (ticker, pan):
+        s.focus(target)
+        s.keys(["q"])
+        time.sleep(1.0)
+    s.focus(SHELL)
+    time.sleep(0.3)
+    d011, d016 = vic()
+    check("two scrollers: both gone, the shell's standard bits",
           (d011 & 0x7F) == 0x3B and (d016 & 0x1F) == 0x08, "$D016=%02X $D011=%02X" % (d016, d011))
 
 
@@ -140,6 +173,8 @@ try:
                                     ("pan v", True, True)):
         if a.only is None or a.only == command:
             run_demo(command, cols38, rows24)
+    if a.only is None or a.only == "two":
+        two_scrollers()
     s.note("task states: %s" % s.task_states())
 finally:
     s.close()

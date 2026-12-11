@@ -1257,7 +1257,10 @@ Switch the VIC-II display to another task's screen. Does NOT affect where the cu
 > fine scroll 0, multicolour off or on) — the values every surface is drawn for
 > (`VIC_D011_BITMAP`, `VIC_D016_HIRES`/`_MC` in `kernel.inc`). A fine scroll or a
 > 38-column/24-row setting a task leaves behind therefore never reaches the next
-> display owner. The colours come from the incoming task's `taskGfx*` entries.
+> display owner; each task's own
+> [frame state](#frame-state--fine-scroll-and-frame-hook) applies from the next frame
+> while its screen is displayed. The colours
+> come from the incoming task's `taskGfx*` entries.
 
 > **`kSwitchView` writes the `kArg` block, so the IRQ applies it late.**
 > `doGfxSwitch` stores `fromTask` in `kArg` and parameterises its `kReu*` calls
@@ -2687,46 +2690,88 @@ ldx #0                // border
 jsr kSetGfxColor      // border ← yellow from the next frame (if displayed)
 ```
 
-### Fine scroll — `fineOwner` `$FFA5`, `fineD011` `$FFA6`, `fineD016` `$FFA7`
+### Frame state — fine scroll and frame hook
 
-Three published bytes (`src/kernel/frame-scroll.inc`, aliased in
-`src/tasks/kernel-data.inc`), not a call. A task that scrolls smoothly writes the low
-bits of `$D011` and `$D016` it wants, then names itself the owner:
+Four published tables, one byte per slot (`src/kernel/frame-state.inc`, aliased in
+`src/tasks/kernel-data.inc`), not a call. Every task has its own frame state; the
+kernel's NMI frame service applies the **displayed** task's once per frame, below the
+picture (PAL line 300, NTSC line 13), after the colours (`kSetGfxColor`). Switching
+screens therefore brings each task's own scroll and hook with it, and any number of
+tasks can scroll at once.
 
-| Byte | Meaning |
-|---|---|
-| `fineD011` | bits 0-2 = Y fine scroll, bit 3 = 25 rows (`RSEL`; 0 = 24 rows) |
-| `fineD016` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
-| `fineOwner` | the owner's slot (`SYS_GETTID`), `$FF` = nobody |
+| Table | Address | Entry (index = slot, `SYS_GETTID`) |
+|---|---|---|
+| `taskFineD011` | `$0AA0` | bits 0-2 = Y fine scroll, bit 3 = 25 rows (`RSEL`; 0 = 24 rows) |
+| `taskFineD016` | `$0AB8` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
+| `taskHookLo` | `$FFA5` | the task's frame hook address |
+| `taskHookHi` | `$FFBD` | ...high byte; 0 = no hook |
 
-- Every frame the NMI frame service (`frameScroll`, from `frameService` in
-  `nmi.inc`) writes these bits below the picture (PAL line 300, NTSC line 13), so a
-  change never shows halfway down the screen. While the owner is the display owner
-  its bits go in; otherwise the standard ones (25 rows, 40 columns, Y scroll 3,
-  X scroll 0). A switch to another screen therefore shows normal borders at once,
-  and a switch back restores the owner's within one frame. One owner at a time.
-- Each byte is written whole, so no lock is needed, and the values may change every
-  frame. Write the two values before `fineOwner`. An NMI that lands between two
-  stores applies the new value of one and the old of the other for one frame.
-- The rest of each register is kept: `$D011`'s display enable, bitmap and
-  extended-colour bits, `$D016`'s multicolour bit. An NMI that an REU transfer
-  held past the frame's invisible lines writes nothing that frame.
-- Give it up with `fineOwner = $FF` before exit. The kernel also clears it when the
-  owner's slot is reused (`clearKArgShadow`) and at every boot (`frmTimerInit`).
-- **The coarse step is the task's.** Every 8 pixels the picture moves a cell in
-  the bitmap. `ticker` and `pan` (`src/tasks/dynamic/`) chase the beam: in the
-  frame that shows the last fine value they set the other end and copy the
-  picture row by row, each row once the beam has drawn it, so the next frame
-  shows the new cells and the new fine value together. They write the
-  framebuffer only after testing, with the write under `sei`, that `kbFocus` is
-  still theirs: a display switch mid-copy would otherwise land rows on the next
-  owner's screen.
+**Writing them.** A task writes its own entries, at any time, displayed or not. A new
+task starts with the standard values (`$0B`, `$08`) and no hook, and the kernel puts the
+slot back to those when the task is spawned into it and when eviction swaps or kills it
+(a restored task starts again elsewhere, so its old hook address is stale). To set or
+change the hook, write `taskHookHi = 0` first, then `taskHookLo`, then `taskHookHi`, so
+the NMI never sees half an address. Nothing needs undoing at exit.
+
+**The fine scroll.** The displayed task's bits go into `$D011`/`$D016`, with nothing
+displayed the standard ones (25 rows, 40 columns, Y scroll 3, X scroll 0). The rest of
+each register is kept (display enable, bitmap, extended colour, multicolour); `$D011`
+bit 7 is written 0. Each byte is written whole, so the values may change every frame;
+an NMI between the two stores applies the new value of one and the old of the other
+for one frame.
+
+**The frame hook** runs while its task is displayed and its code is resident (ALIVE,
+PAUSED or SLEEPING; not dead or swapped out), on every frame whose NMI is on time -- a
+frame an REU transfer held late is skipped. It is entered with `jmp`, decimal mode off,
+and ends with `rts`.
+
+What a hook **can** do:
+- run something at the same moment of every displayed frame, whichever task the CPU is
+  running: frame-exact pacing without polling `frameCount`, a counter, an animation step,
+  a colour cycle, its own sound driver;
+- write VIC registers whose change must not show mid-picture: `$D011`/`$D016` (over the
+  fine scroll, keeping `$D011` bit 7 = 0, bit 5 and `$D016` bit 4, which belong to the
+  surface mode), `$D020-$D026`;
+- read and write its own bytes at fixed addresses (its code page or its own data), and
+  read any memory and I/O register;
+- write the SID, if no `sid.lib` tune is playing.
+
+What a hook **cannot** do:
+- call the kernel, a library or a syscall; touch zero page (it belongs to whichever task
+  was interrupted), `kArg`, `dataPtr`, the REU registers (`$DF00-$DF0A`: an NMI can land
+  between the pieces of a transfer) or CIA registers (keyboard, timers);
+- use more than **4 bytes of stack** (one `jsr` and a push; the NMI may arrive while the
+  stack is parked for a task switch);
+- take long: about **500 cycles** (8 raster lines) keeps its writes ahead of the picture
+  on NTSC when the NMI is late; the kernel cannot stop a hook that loops;
+- write the sprite registers (`$D000-$D010`, `$D015`, `$D017`, `$D01B-$D01D`,
+  `$D027-$D02E`) or pointers: the line-0 sprite commit rewrites them from the kernel's
+  shadow; `$D018`, `$D019/$D01A` and `$DD00` (memory layout, raster interrupt, VIC bank);
+- run while its screen is not displayed, or rely on being called: frames are skipped
+  while the screen is elsewhere or an REU transfer held the NMI; count frames with
+  `frameCount`;
+- keep per-instance data through `dataPtr`: a re-entrant task's hook runs for the
+  displayed instance only, so its bytes must be fixed or indexed by slot;
+- recover from a crash: a `BRK` in the hook kills whichever task was interrupted, not
+  the hook's, and a hang hangs the machine.
 
 ```asm
-lda #7; sta fineD016      // 38 columns, X scroll 7
-lda #$0B; sta fineD011    // 25 rows, Y scroll 3 (the standard)
-lda myTid; sta fineOwner  // applied from the next frame while displayed
+ldx myTid
+lda #0;           sta taskHookHi,x    // no half-written address
+lda #<myHook;     sta taskHookLo,x
+lda #>myHook;     sta taskHookHi,x    // from the next displayed frame
+...
+myHook:                   // NMI context: VIC registers and its own bytes only
+    inc myFrames
+    lda myFrames
+    and #$0F
+    sta $d020             // the border cycles, never mid-picture
+    rts
 ```
+
+`ticker` and `pan` (`src/tasks/dynamic/`) use the fine scroll; their coarse step (moving
+the bitmap a cell) chases the beam in task code and writes the framebuffer only after
+testing, with the write under `sei`, that `kbFocus` is still theirs.
 
 ### `kGfxChar` — `$E0E1`
 

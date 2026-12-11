@@ -189,7 +189,9 @@ taskCursorColor: .fill MAX_TASKS, 0
 // --- kReadString's line resume (and the per-slot switch-block clear it needs) ---
 //  In the run after the boot task, below the pinned lib descriptors.
     .import source "kernel/readstr-resume.inc"
-.assert "readstr-resume.inc fits below the pinned lib descriptors", (readStrResumeEnd <= $CD0C) ? 1 : 0, 1
+//  The displayed task's per-frame work (fine scroll, frame hook), run from the NMI.
+    .import source "kernel/frame-scroll.inc"
+.assert "frame-scroll.inc fits below the pinned lib descriptors", (frameScrollEnd <= $CD0C) ? 1 : 0, 1
 
 // ==========================================
 //  Dynamic kernel library descriptors.
@@ -1078,11 +1080,15 @@ libNameSid:     .text "sid.lib"; .byte 0
 libNameIpc:     .text "ipc.lib"; .byte 0
 libNameFsread:  .text "fsread.lib"; .byte 0
 
-.import source "kernel/frame-scroll.inc"    // B2: the fine scroll, after the names
-.assert "kernel-data.inc alias: fineOwner moved", fineOwner, $FFA5
-.assert "kernel-data.inc alias: fineD011 moved", fineD011, $FFA6
-.assert "kernel-data.inc alias: fineD016 moved", fineD016, $FFA7
-.assert "frame-scroll.inc fits below kLibHold ($FFE6)", (frameScrollEnd <= $FFE6) ? 1 : 0, 1
+.label libNamesEnd = *
+.import source "kernel/frame-state.inc"     // every task's frame state (two pinned blocks)
+.assert "the library names end below the hook tables ($FFA5)", (libNamesEnd <= $FFA5) ? 1 : 0, 1
+.assert "kernel-data.inc alias: taskFineD011 moved", taskFineD011, $0AA0
+.assert "kernel-data.inc alias: taskFineD016 moved", taskFineD016, $0AB8
+.assert "kernel-data.inc alias: taskHookLo moved", taskHookLo, $FFA5
+.assert "kernel-data.inc alias: taskHookHi moved", taskHookHi, $FFBD
+.assert "the fine-scroll tables end at osName ($0AD0)", (frameFineEnd == $0AD0) ? 1 : 0, 1
+.assert "frame-state.inc fits below kLibHold ($FFE6)", (frameStateEnd <= $FFE6) ? 1 : 0, 1
 
 
 //  kLibHold is NOT a library entry -- it is library-system machinery -- and it

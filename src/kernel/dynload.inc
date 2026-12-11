@@ -1300,6 +1300,7 @@ dlEvDone:
 //  Input: dlEvictBest = task id, dlEvictSlot = dyn slot. Output: C=0 =
 //  swapped; C=1 = killed (dlEvKill's cascade already ran). Clobbers A, X, Y.
 dlEvSwapOrKill:
+    jsr fineResetEv              // its frame hook: restored, it runs elsewhere
     ldy #0
 dlEvSokScan:
     cpy totalTasks
