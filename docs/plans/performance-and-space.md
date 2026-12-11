@@ -85,7 +85,7 @@ Open, in order:
 9. [x] [S1](#s1-the-shells-messages-move-to-a-file-in-the-reu) — the shell's messages move to a file in the REU (decided 2026-12-10: after K4)
 10. [x] [C2](#c2-py65-functional-tests-of-kernel-routines) — py65 tests of kernel routines
 11. [x] [F1](#f1-shell-history-and-completion) — shell history and completion
-12. [ ] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
+12. [x] [V1](#v1-a-vertical-blank-callback-for-the-display-owner) — vertical-blank callback
 13. [ ] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 14. [ ] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
 15. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
@@ -3203,7 +3203,7 @@ clock from the RTC at boot (in the boot batch).
 
 ### V1. A vertical-blank callback for the display owner
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested (B1, B2 and A).
 
 **Problem.** A task that changes a VIC register which affects the whole picture (fine
 scroll in `$D016`/`$D011` bits 0-2, border or background colour, the multicolour
@@ -3559,9 +3559,47 @@ service for the display owner".
 
 *Second part, done (2026-12-11): B2, built as [V2](#v2-raster-splits-through-a-cia-2-nmi)'s
 part 3.* The fine scroll runs from V2's NMI, not at line 0 (question 12); published bytes, not
-a syscall (A is not built: no consumer needs code in the blank yet); both directions
-(question 4); two demos, a text scroller and a bitmap picture (question 5); the coarse step is
-demo code (question 7). V1's box stays open until A is decided.
+a syscall; both directions (question 4); two demos, a text scroller and a bitmap picture
+(question 5); the coarse step is demo code (question 7).
+
+*Third part, done (2026-12-11): A, the frame hook, with every task's frame state its own.*
+B2's fine scroll and A's hook are per task: four published tables, one byte per slot, and
+the NMI applies the **displayed** task's. Any number of tasks scroll at once, and switching
+screens brings each one's own state with it.
+- `frame-state.inc`: `taskFineD011` `$0AA0` and `taskFineD016` `$0AB8` (pinned below
+  `osName`), `taskHookLo` `$FFA5` and `taskHookHi` `$FFBD` (0 = no hook), and `fscVec`.
+  A task writes its own entries at any time; the hook as Hi = 0, Lo, Hi (question 2: direct
+  writes, no syscall).
+- `frameScroll` (`frame-scroll.inc`, 72 B at `$CCC3`): the displayed task's fine bits (the
+  standard ones with nothing displayed), then, if it is ALIVE, PAUSED or SLEEPING (question 3:
+  paused tasks keep their hook, their code is resident) and has a hook, `cld` and a jump
+  through `fscVec`. `frameService` writes the colours first and jumps to `frameScroll` last,
+  so a hook never delays the kernel's writes. The merges into `$D011`/`$D016` use an `eor`
+  mask (no scratch byte), clearing `$D011` bit 7 after it.
+- Stale state: `fineReset` puts a slot back to the standard values and no hook when a task is
+  spawned into it (`clearKArgShadow`) and when eviction swaps or kills it (`dlEvSwapOrKill`,
+  through `fineResetEv`: a restored task starts again elsewhere). Exit and `kill` move the
+  display before freeing code, and the state test skips dead and swapped tasks, so no path
+  calls into freed pages.
+- The tables could not live in the REU: the NMI reads them every frame and must not touch
+  the REU (it can land inside a transfer's set-up or between its pieces). Keeping only the
+  displayed task's copy resident would need a syscall for every change.
+- A crashing hook kills whichever task was interrupted, and a looping one hangs the machine
+  (question 8: documented, no guard -- the smaller dispatch).
+- The contract (kernel.md, *Frame state*): VIC registers and its own bytes; no kernel calls,
+  zero page, `kArg`, REU or CIA; at most 4 bytes of stack; about 500 cycles; skipped on frames
+  the screen is elsewhere or the NMI was late.
+- Found on the way: `syscall.inc` asserted `frame-timer.inc` and `reu-run.inc` against `$0FA0`
+  after `clearKArgShadow` had moved down; they now assert against its label.
+- Kernel free 374 -> 253 B, 29 pockets (the tables 96 + 2, `frameScroll` +14, `fineReset` 19,
+  the loader block's last 3 bytes for the eviction reset). `TASK_ABI` 7.
+- Tests: `tests/py65/frame_service.py` (50 checks: the displayed task's bits and hook only,
+  the five task states, a late frame, decimal mode, the resets leaving other slots alone,
+  every slot standard at load; without the `cld` and the state test the matching checks
+  fail), `tests/vice/frame-hook.py` (the shell's and `spirog`'s hooks, each counting every
+  frame while its task is displayed and none while the other's is), `fine-scroll.py` (the
+  demos, and `ticker` and `pan v` scrolling at once, each keeping its own state across
+  switches), `verify-map`, the alias check, the py65 suite, the cycle ceilings.
 
 *Questions to answer before implementing:*
 1. **A, B1, B2, or a combination** (B1 + B2, with A later if a consumer needs code)?
@@ -3819,13 +3857,10 @@ pan).
 **Part 3, done (2026-12-11): B2's fine scroll and two demos.** Decided: published bytes rather
 than a syscall; both demos, a text ticker and a bitmap pan; a generated test pattern; coarse-step
 tearing accepted and measured (step 7 below decides whether to do more).
-- `frame-scroll.inc` (58 B at `$FFA5`, after the library names): the published `fineOwner`
-  `$FFA5`, `fineD011` `$FFA6`, `fineD016` `$FFA7` (`kernel-data.inc`), then `frameScroll`,
-  which `frameService` calls when the NMI is on time: the owner's low bits of `$D011`/`$D016`
-  while it is the display owner, the standard ones (25 rows, 40 columns, Y 3, X 0) otherwise,
-  keeping the rest of each register. So other screens show normal borders, and switching back
-  restores the owner's within a frame. `clearKArgShadow` (now 42 B, `$0F96`) gives the bytes
-  up when the owner's slot is reused, `frmTimerInit` at boot. `TASK_ABI` 6.
+- `frameScroll` (`frame-scroll.inc`), from `frameService` when the NMI is on time: the
+  displayed task's low bits of `$D011`/`$D016` from its own entries in the published
+  per-slot tables (V1's third part), the standard ones (25 rows, 40 columns, Y 3, X 0) with
+  nothing displayed, keeping the rest of each register.
 - **The coarse step chases the beam.** The first versions copied the shifted picture at the
   start of the next frame, racing ahead of the beam. Pan's 25 `kReuDmaRange` rows could not
   keep up: the beam overtook the copy on **every** step, at row 4 at the latest. Ticker's
