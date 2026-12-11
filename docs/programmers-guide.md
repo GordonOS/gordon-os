@@ -1477,8 +1477,8 @@ scheduler's tick and the display's frame are not the same clock.
 
 #### What is already locked: the publish
 
-The commit writes `$D000-$D02E`, `$D010` and `$07F8-$07FF` **only at raster line
-0**, once per frame, in the vertical blank. A position written at *any* point
+The commit writes `$D000-$D02E`, `$D010` and `$07F8-$07FF` **only below the
+picture**, once per frame, from the NMI frame service. A position written at *any* point
 during frame N therefore appears whole at the start of frame N+1: there is no bad
 moment to call a setter, and no way for your arithmetic to show a sprite in two
 places. That is what "raster-locked" means here — the price is **one frame of
@@ -1492,9 +1492,11 @@ Two boundaries to know:
   window, or while `kSpritePos` is writing a position: the sprite holds its
   previous position for that frame — a hold, never a split.
 
-You cannot go finer than that, so don't try: the VIC's interrupts are off, and
-there is **no sprite multiplexing** — one slot is one position
-per frame. Raster-locked means *per frame*, not *per raster line*.
+For the sprite calls, raster-locked means *per frame*: one slot is one position per
+frame, and there is **no sprite multiplexing** yet (it is planned, in `sprite.lib`,
+on the raster splits below). Code of your own at chosen raster lines is the
+[frame hook and raster splits](#smooth-scrolling-frame-hooks-and-raster-splits)
+chapter's subject.
 
 #### What you must lock: sampling, then quantisation
 
@@ -1545,8 +1547,9 @@ stutter that no amount of speed arithmetic removes; use only the ramp and you ge
 
 **3. Don't reach for the raster yourself.** No `$D012` polling to "wait for the
 frame" (that burns the CPU you were trying to save, and the counter is the same
-information), no reading `$D000`/`$D010` back, no writing sprite registers, no
-attempt to hit a particular raster line. Also remember the sprite arena is the
+information), no reading `$D000`/`$D010` back, no writing sprite registers. To
+act at a particular raster line, use a
+[raster split](#raster-splits) rather than a polling loop. Also remember the sprite arena is the
 display window: **x 24..320, y 50..229** (above), so a "position" you can trust
 is one you computed from your own state.
 
@@ -1662,6 +1665,266 @@ wide; only the detail is halved.
   live in one 24×21 frame like everything else.
 
 ---
+
+## Smooth Scrolling, Frame Hooks and Raster Splits
+
+Three things a task can do with the display that need exact timing -- a fine scroll, a
+routine run once per frame, and changes at chosen raster lines -- all through its own
+**frame state**: four tables in kernel memory, one entry per task slot. The kernel applies
+the **displayed** task's entries from the NMI, which `SEI` cannot hold off, so they are on
+time whatever the other tasks do, and each task's settings come back with its screen.
+The reference is [kernel.md → Frame state](kernel.md#frame-state--fine-scroll-and-frame-hook);
+the worked examples are `ticker`, `pan` and `bars` in `src/tasks/dynamic/`.
+
+| Table | Address | Your entry (index = your slot, from `SYS_GETTID`) |
+|---|---|---|
+| `taskFineD011` | `$0AA0` | bits 0-2 = Y fine scroll, bit 3 = 25 rows (`RSEL`; 0 = 24 rows) |
+| `taskFineD016` | `$0AB8` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
+| `taskHookLo` | `$FFA5` | your frame hook's address... |
+| `taskHookHi` | `$FFBD` | ...high byte; 0 = no hook |
+
+All four are in `src/tasks/kernel-data.inc`. A new task starts with the standard
+values (`$0B`, `$08`: 25 rows, 40 columns, Y scroll 3, X scroll 0) and no hook; you
+never need to undo anything at exit.
+
+### Fine scrolling
+
+The VIC can shift the whole picture by 0-7 pixels in each direction. Write your entry,
+any time, displayed or not; the kernel puts it into `$D011`/`$D016` below the picture
+every frame, so the change never shows half-way down the screen:
+
+```asm
+    ldy myTid               ; from SYS_GETTID at start-up
+    lda #7
+    sta taskFineD016,y      ; 38 columns (CSEL 0), X scroll 7
+    lda #$0B
+    sta taskFineD011,y      ; 25 rows, Y scroll 3: the standard
+```
+
+- **Open the border on the side you scroll.** In 38-column mode the border covers the
+  partly scrolled column at each edge (column 39 is always hidden); in 24-row mode it
+  covers the partly scrolled row. Scroll horizontally in 38 columns, vertically in 24
+  rows.
+- **Step the scroll once per displayed frame**, from `frameCount` (see *Raster-locked,
+  smooth motion* above). `frameCount` changes at the NMI's fire line, **below** the
+  picture (PAL line 300, NTSC 13): when you see it change, the next picture is still to
+  come.
+- **Every 8 pixels, the coarse step.** The fine scroll runs out and the bitmap itself has
+  to move one cell. There is no second bitmap to flip to, so the move is in place, and
+  it is the hard part -- see below.
+
+#### The coarse step: chase the beam
+
+Moving the picture while the VIC draws it tears it. The way that works is to make the
+step in the frame that still shows the last fine value, **behind the beam**:
+
+1. In the frame that shows the last fine value (X scroll 0, say), set your entry to the
+   other end (7). The kernel applies it below this frame's picture.
+2. In the same frame, copy the moved picture in, char row by char row, **each row only
+   after the beam has drawn it** in this frame. Wait for the beam to pass row R (its
+   last line is 56 + Y + 8R at Y scroll Y), then copy it.
+3. The next frame shows the new cells with the new fine scroll, together. A row has
+   almost a whole frame to arrive: from the beam leaving it in this frame to the beam
+   reaching it in the next.
+
+```asm
+copyRow:                        ; row R: wait until the beam has drawn it this frame
+    lda frameCount
+    cmp lastFrame
+    bne go                      ; the frame is over: no more waiting
+    jsr beamLine                ; A = line bits 0-7, C = bit 8 (below)
+    bcc low
+    cmp #300 - 256
+    bcs copyRow                 ; PAL 300-311: this frame's picture is still to come
+    bcc go                      ; 256-299: below the picture
+low:
+    cmp rowEndLine              ; 56 + Y + 8R
+    bcc copyRow                 ; the beam is still above the row's end
+go:
+    ...                         ; copy the row (kReuToC64, or kReuDmaRange from a file)
+```
+
+Four rules make it hold up:
+
+- **Read the beam's line as one value.** It is 9 bits in two registers; read
+  separately, a wrap from line 311 to 0 between the reads gives line 256. Read `$D012`,
+  then `$D011`, then `$D012` again, and repeat if it moved:
+
+  ```asm
+  beamLine:                     ; A = line bits 0-7, C = bit 8. Clobbers X.
+      ldx $d012
+      lda $d011
+      cpx $d012
+      bne beamLine
+      asl                       ; C = bit 8
+      txa
+      rts
+  ```
+
+- **Write the framebuffer only while your screen is displayed.** You are writing
+  `$2000` directly, not through the kernel; if the display switches to another task
+  mid-copy, the rest of your rows would land on its screen. Test `kbFocus` with the
+  write under `SEI` (the switch happens in the timer interrupt), and stop if the screen
+  has gone:
+
+  ```asm
+      php
+      sei
+      lda kbFocus
+      cmp myTid
+      bne lost                  ; not ours any more: stop, redraw when it comes back
+      jsr kReuToC64             ; the row
+      plp
+  ```
+
+  On the way back, redraw the whole screen through the kernel calls (which write your
+  REU slot while it is not displayed), and start the scroll cycle again.
+- **Raise your priority.** A copy can take most of a frame, and a scheduler tick during
+  it would hand the CPU to another task for a whole tick -- long enough for the bottom
+  rows to miss their deadline. At priority 5 a tick keeps you on the CPU; you still
+  yield once every frame, so the others run as before:
+
+  ```asm
+      ldx myTid
+      lda #5
+      sta kArg+1
+      lda #SYS_SETPRIO
+      jsr syscall
+  ```
+
+- **Measure.** Count the rows written after the beam reached them in the next frame
+  (that frame tears); `ticker` and `pan` keep the count in zero page, and
+  `tests/vice/fine-scroll.py` reads it -- 0 late, alone and beside a busy task.
+
+`run ticker` scrolls text left, `run ticker v` up; `run pan` scrolls a 640 x 400 picture
+diagonally, `run pan h` / `run pan v` along one axis. `ticker` copies its own bitmap out
+to its REU slot and back one cell on; `pan` copies the window's rows from a file. The
+colour matrix does not move in either (the pictures are one colour), which is the
+simple case; a coloured picture would move the matrix the same way.
+
+### The frame hook
+
+A short routine of yours that the NMI calls once per displayed frame, below the
+picture, after the kernel's colours and sprites -- whichever task the CPU happens to be
+running. It is for things that must happen at the same moment every frame: a colour
+cycle, an animation step, your own sound driver, frame-exact pacing.
+
+```asm
+    ldx myTid
+    lda #0
+    sta taskHookHi,x        ; no half-written address while the low byte changes
+    lda #<myHook
+    sta taskHookLo,x
+    lda #>myHook
+    sta taskHookHi,x        ; live from the next displayed frame
+    ...
+myHook:                     ; NMI context: X = the event (0 = the frame call)
+    inc myFrames            ; your own bytes, at fixed addresses
+    lda myFrames
+    and #$0F
+    sta $d020               ; the border cycles, never mid-picture
+    rts
+```
+
+It runs while your screen is displayed and your code is in memory (alive, paused or
+sleeping); it does not run while another screen is shown, and a slot that is reused or
+evicted loses its hook. It runs inside the NMI, so it is not ordinary task code:
+
+| A hook may | A hook must not |
+|---|---|
+| write VIC registers whose change must not show mid-picture: `$D011`/`$D016` (keep `$D011` bit 7 = 0, bit 5 and `$D016` bit 4), `$D020-$D026` | call the kernel, a library or a syscall |
+| read and write its own bytes at fixed addresses | touch zero page (it belongs to whatever task was interrupted), `kArg`, `dataPtr`, the REU registers or the CIAs |
+| read any memory or I/O register | use more than **4 bytes of stack**, or more than about **300 cycles** |
+| write the SID, if no `sid.lib` tune is playing | write the sprite registers or pointers (the commit rewrites them every frame), `$D018`, `$D019/$D01A`, `$DD00` |
+
+- **It may be skipped**: on a frame whose NMI a long REU transfer held late, and while
+  your screen is not shown. Do not count calls to measure time; count `frameCount`.
+- **A crash or a loop in the hook is not contained**: a `BRK` kills whichever task was
+  interrupted, and a loop hangs the machine.
+- **Re-entrant tasks**: the hook runs for the displayed instance; keep its bytes fixed
+  or indexed by slot, not in the instance buffer.
+
+### Raster splits
+
+The hook can ask to be called again **at a line further down the same frame**. That is
+a raster split: change the background colour at line 120, give a status band its own
+scroll, draw colour bars.
+
+- The hook is entered with **X = the event**: 0 for the frame call, then 1, 2, ... for
+  each split.
+- To ask for the next split, store the line (**0-255**; NTSC **14-255**) in
+  `splitLineLo` and 0 in `splitLineHi`. The kernel takes the request back as your hook
+  returns; asking for nothing ends the frame's splits.
+- The hook starts at the beginning of the line it asked for, within about a line, under
+  any load: while a split is armed, the kernel's large REU transfers wait for it.
+
+```asm
+myHook:
+    cpx #0
+    bne split
+    lda #0                  ; the frame call: black border at the top
+    sta $d020
+    lda #120
+    sta splitLineLo
+    lda #0
+    sta splitLineHi         ; a split at line 120, please
+    rts
+split:
+    lda #2                  ; red from line 120 down
+    sta $d020
+    rts                     ; nothing more this frame
+```
+
+Three things to get right:
+
+- **For a clean edge, ask a line early and wait.** The NMI starts within a few cycles of
+  the line's start, but how many varies (the instruction it waited for, a bad line's
+  stall). A colour written at once changes part-way across the line, at a different
+  place each frame: a ragged, flickering edge. Ask for the line before, and wait in the
+  hook for `$D012` to reach your line; the write then lands in the line's first cycles,
+  in the left border:
+
+  ```asm
+  split:
+      lda #120                ; asked for 119
+  wait:
+      cmp $d012
+      beq paint
+      bcs wait                ; still on 119
+  paint:
+      lda #2
+      sta $d020
+  ```
+
+- **Keep consecutive splits at least 8 lines apart.** Timer B is started about 4 lines
+  ahead of the line, and turning your next line into a count takes about 2 more after
+  the hook returns. A split asked for closer than that fires at once, late (the frame's
+  chain still goes on). With the ask-a-line-early pattern, keep bars at least 9 lines
+  apart: `bars` uses 10.
+- **Undo your changes.** Splits are the task's business: a register a split changes
+  stays changed until something writes it again. Set the frame's top values in the
+  frame call (X = 0), or change them back in a later split. The kernel re-applies your
+  fine scroll below the picture every frame, so a split that changes `$D016`/`$D011`
+  needs no undoing.
+
+`run bars` draws 16 bouncing colour bands with 17 splits a frame; `run ticker`'s bottom
+three rows are a status band that stands still while the rest scrolls -- one split at
+the band's first line sets 40 columns and X scroll 0. Each split costs the NMI about 250
+cycles plus your hook, so dozens a frame take a visible share of the CPU.
+
+### Dos and Don'ts
+
+| Do | Don't |
+|---|---|
+| Write your own entries (`taskFineD011,y` with `y` = your slot) | Write `$D011`/`$D016` scroll bits from task code -- the kernel rewrites them every frame |
+| Step the scroll from `frameCount` changes | Step it per scheduler tick (59.2 Hz against the display's 50.1) |
+| Copy the coarse step behind the beam, row by row | Copy it all at once at the frame's start (it tears) |
+| Read the beam with `$D012`, `$D011`, `$D012` again | Read `$D011` and `$D012` once each |
+| Test `kbFocus` under `SEI` before each framebuffer write | Assume you are still displayed a moment after you checked |
+| Set priority 5 if a frame's work can run past a tick | Leave a frame-long copy preemptible beside busy tasks |
+| Keep hooks short, in your own bytes, no kernel calls | Use zero page or `kArg` in a hook |
+| Ask splits a line early and wait for `$D012` | Write colours as soon as the split runs |
+| Space splits 8+ lines apart, in order down the frame | Ask for a line you have already passed |
 
 ## Register Usage
 
@@ -1849,9 +2112,9 @@ On exit, call `kFreeScreen` before `syscall #0`:
 
 | Resource | Status |
 |---|---|
-| VIC-II (graphics, sprites) | The kernel's: sprites through the `kSprite*` calls, the fine scroll and a per-frame hook through your frame state ([kernel.md](kernel.md#frame-state--fine-scroll-and-frame-hook)); every VIC interrupt is off |
+| VIC-II (graphics, sprites) | The kernel's: sprites through the `kSprite*` calls; the fine scroll, a per-frame hook and raster splits through your [frame state](#smooth-scrolling-frame-hooks-and-raster-splits); every VIC interrupt is off |
 | SID (sound) | Free |
-| CIA #2 (timers, I/O) | Timer A is the kernel's frame timer (the NMI) and `$DD00`'s low bits select the VIC bank; Timer B is free |
+| CIA #2 (timers, I/O) | The kernel's: Timer A is the frame timer (the NMI), Timer B times raster splits, `$DD00`'s low bits select the VIC bank |
 | CIA #1 Timer B | Free (Timer A used by kernel) |
 | $A000-$BFFF RAM | Free (BASIC ROM banked out; kernel data at $4000-$4FFF) |
 | $4000-$4FFF RAM | Partially used (TCB table at $4000, rest free above kernel data) |
