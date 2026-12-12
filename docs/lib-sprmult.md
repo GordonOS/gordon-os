@@ -175,7 +175,7 @@ Clobbers A, X, Y.
 
 | Input | Description |
 |---|---|
-| `kPtr`/`kPtr+1` | The task's own frame hook, or 0 for none |
+| `kPtr`/`kPtr+1` | The task's own frame hook, or 0 for none. **Pass the same value every frame** — a call that changes it holds the rest of that frame's bands (see *What it costs*) |
 
 Output: `C=0` applied, `C=1` rejected (not the display owner).
 
@@ -259,6 +259,12 @@ Clobbers A, X, Y.
   what `SPRM_PUB` (16) and `SPRM_MIN_LEAD` (14) are sized from — measured, not
   guessed: `sprVTr` (the line the event ran on) to `sprVTr2` (the line its
   publish finished on).
+- **Changing the chain:** one frame's remaining bands are held. The chain is a
+  two-byte word the NMI composes at every event, so a call that changes it takes the
+  frame hook out across the store (a half-written word would be an indirect jump to
+  nowhere) — and the hook is what asks for the split that arms the next band.
+  **Passing the same hook every frame costs nothing**: an idle call writes neither
+  the chain nor the hook.
 - **Kernel:** none. The splits, the commit and the per-task hook were already
   there; the library only uses them.
 

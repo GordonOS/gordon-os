@@ -368,7 +368,9 @@ So the design rules for a multiplexed game:
   priority and expansion bytes are per hardware slot, so they follow the sprite that
   passes through, not the virtual sprite.
 - **`kSpriteVUpdate` costs several thousand cycles** — it is the frame's single biggest
-  cost. Call it once per frame, not twice (a second call in the same frame is skipped).
+  cost. Call it once per frame, not twice (a second call in the same frame is skipped),
+  and pass the **same chain pointer** every time: the multiplexer publishes it only when
+  it changes, and a change holds the rest of that frame's bands.
 - **A chained hook** (yours, called by the multiplexer at every event) must not write
   `splitLineLo/Hi`, must not touch the sprite registers, and has only 2 bytes of stack
   left.

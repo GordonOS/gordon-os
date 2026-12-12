@@ -8,7 +8,9 @@
 //      call 49  kSpriteVPos     X = virtual 0-15, A = x lo, Y = y, C = x high bit
 //      call 50  kSpriteVLook    A = virtual, X = colour, Y = image slot 0-7
 //      call 51  kSpriteVHide    A = virtual -- stops it being drawn
-//      call 52  kSpriteVUpdate  kPtr = the task's own hook (0 = none); once a frame
+//      call 52  kSpriteVUpdate  kPtr = the task's own hook (0 = none); once a frame,
+//                    and the same value every time: it is published only when it
+//                    changes, and a change holds that frame's remaining bands
 //      call 53  kSpriteVOff     stop multiplexing
 //
 //  HOW IT WORKS. Once a frame kSpriteVUpdate sorts the enabled virtual sprites
