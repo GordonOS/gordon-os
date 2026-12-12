@@ -9,6 +9,12 @@ or before and after a change) can be compared with diff.
 
 Every address a session reads comes from the kernel's symbol file (--sym), so the
 sessions follow the layout of whatever build they run against.
+
+Every session boots a machine with TWO SID chips -- a second 6581 at $DE00, the
+address a `.mus` + `.str` pair needs -- unless it asks for `second_sid=False`,
+which is the one-chip machine the mono fallback is tested on. The command line is
+built by `vice_cmd()`, which is also the seam a check can print without starting
+the emulator.
 """
 import argparse
 import importlib.util
@@ -68,8 +74,28 @@ def symbols(path):
     return S
 
 
+SECOND_SID = ("-sidextra", "1", "-sid2address", "0xde00")
+
+
+def vice_cmd(config, image, port, prg, extra_vice_args=(), second_sid=True):
+    """The emulator command line a session runs. Kept separate from Session so a
+    check can print it (and assert a flag's position) without starting VICE.
+
+    -sidextra counts EXTRA chips (1 = two in total) and -sid2address is the second
+    chip's base. Both must precede the PRG: VICE reads anything after the
+    autostart image as a program argument and aborts.
+    """
+    sid = list(SECOND_SID) if second_sid else ["-sidextra", "0"]
+    return [vd.resolve_vice(), "-config", str(config), "-speed", "200",
+            "-reu", "-reusize", "16384", "-reuimage", str(image), "-reuimagerw",
+            "-VICIIborders", "3", *shots.rom_args(),
+            *sid,
+            "-binarymonitor", "-binarymonitoraddress", "ip4://127.0.0.1:%d" % port,
+            *extra_vice_args, "-autostartprgmode", "1", str(prg)]
+
+
 class Session:
-    def __init__(self, args, extra_vice_args=()):
+    def __init__(self, args, extra_vice_args=(), second_sid=True):
         self.S = symbols(args.sym)
         self.out = Path(args.out)
         self.out.parent.mkdir(parents=True, exist_ok=True)
@@ -83,11 +109,8 @@ class Session:
         v = config_version()
         config.write_text("[C64SC]\n" if not v
                           else "[Version]\nConfigVersion=%s\n\n[C64SC]\n" % v)
-        subprocess.Popen([vd.resolve_vice(), "-config", str(config), "-speed", "200",
-                          "-reu", "-reusize", "16384", "-reuimage", str(image), "-reuimagerw",
-                          "-VICIIborders", "3", *shots.rom_args(),
-                          "-binarymonitor", "-binarymonitoraddress", "ip4://127.0.0.1:%d" % args.port,
-                          *extra_vice_args, "-autostartprgmode", "1", str(args.prg)])
+        subprocess.Popen(vice_cmd(config, image, args.port, args.prg,
+                                  extra_vice_args, second_sid))
         time.sleep(5)
         self.m = None
         for _ in range(60):

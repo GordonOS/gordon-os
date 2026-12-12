@@ -135,11 +135,11 @@ it.
 
 | Site | What |
 |---|---|
-| `.vscode/launch.json` | the four REU configurations' `args` |
-| `tools/launch-vice.ps1` | the line it builds (~line 94), plus a `-NoSecondSid` switch |
+| `.vscode/launch.json` | the four `vice` configurations' `args` (the `6502` built-in is VS64's own emulator and accepts no `args`) |
+| `tools/launch-vice.ps1` | one `$argv` shared by `-DryRun` and the launch, plus `-NoSecondSid` |
 | `tools/shots.py` | `launch()`'s `cmd`, plus a `stereo` parameter |
-| `tools/vice-drive.py` | its own `cmd_launch` |
-| `tests/vice/vicetest.py` | `extra_vice_args`, passed by the new session |
+| `tools/vice-drive.py` | its own `cmd_launch`, plus `--no-second-sid` / `--dry-run` |
+| `tests/vice/vicetest.py` | `vice_cmd()`, which every session (and `shot.py`) boots through; `Session(second_sid=False)` is the mono machine |
 
 ---
 
@@ -383,6 +383,11 @@ free pair in that run. The library writes it at play start, clears it at play en
       two (or `-sidextra 0`) before the PRG.
 - [x] `tools/vice-drive.py` `cmd_launch`: same two options before the PRG.
 - [x] `tools/vice-drive.py`: add `--no-second-sid` and `--dry-run` to `launch`.
+- [x] `tests/vice/vicetest.py`: factor the command into `vice_cmd(config, image, port,
+      prg, extra_vice_args=(), second_sid=True)` with a `SECOND_SID` tuple, and have
+      `Session.__init__` call it. **Every scripted session -- and `shot.py` -- boots a
+      two-SID machine from then on**; `Session(..., second_sid=False)` is the mono one.
+      The seam exists so the line can be printed and asserted without an emulator.
 
 **Test**
 
@@ -401,6 +406,13 @@ free pair in that run. The library writes it at play start, clears it at play en
       carries `-sidextra 0` and no `-sid2address`.
 - [x] `powershell -File tools/launch-vice.ps1 -DryRun` and `... -DryRun -NoSecondSid` --
       same two lines (`pwsh` is not installed here; use `powershell`).
+- [x] Every scripted session's line, printed without a launch:
+      `python -c "import sys; sys.path.insert(0,'tests/vice'); import vicetest;
+      print(' '.join(vicetest.vice_cmd('c','i',6540,'p')[1:]))"` -- `-sidextra 1
+      -sid2address 0xde00` before the PRG; `second_sid=False` gives `-sidextra 0`.
+- [x] `grep` proves there is no other VICE spawn site: the only `Popen` calls that start
+      the emulator are `tools/vice-drive.py`, `tools/shots.py` and
+      `tests/vice/vicetest.py`.
 - [ ] Real runs of `launch-vice.ps1` (both variants) to the prompt. The argv is shared
       with the dry run (`$argv`), so this is a formality; do it with the next launch the
       work needs rather than spending a launch on it.
