@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '260',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '258',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -203,7 +203,8 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  Runs held in place by published addresses. The kernel data area keeps its size up to
 #  taskState at $4050 (published to tasks): the switch block ($4000-$400F), the crash record
 #  ($4010-$4012), breakReq, fnaWaiter, the SID player's block and tickCount ($4015-$401D)
-#  and savedSP/taskKeyWait ($4020-$4047) leave $401E-$401F and $4048-$404F. $0AC8-$0ACF
+#  and savedSP/taskKeyWait ($4020-$4047) leave $4048-$404F. $401E-$401F is the second
+#  SID chip's published base ($0AC8-$0ACF
 #  is the end of init,
 #  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCFA-$CD0B is the run
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
@@ -211,8 +212,7 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  $4275, leaving $429C-$4303 free below the dynamic tables ($4310). That run
 #  holds sprmult.lib's five call entries + name ($429C-$42B6), leaving $42B7-$4303.
 Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
-$hit = @($runs | Where-Object { $_.Range -eq '401E-401F' })
-Check 'data gap 401E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after tickCount, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'sidChip2 401E     :' (Occupied 0x401E 0x401F) 'the second SID chip''s published base (sidChip2Lo/Hi)'
 Check 'taskKeyWait 4034  :' (Occupied 0x4034 0x4047) 'taskKeyWait (20B) fills the gap between savedSP and taskState ($4050)'
 $hit = @($runs | Where-Object { $_.Range -eq '4048-404F' })
 Check 'data gap 4048     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes free between taskKeyWait and taskState' -f ($hit | ForEach-Object { $_.Size }))

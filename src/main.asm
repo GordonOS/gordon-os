@@ -585,7 +585,16 @@ tickCountByte:
     .byte 0
 .assert "SID_POS_BLOCK is the reserved block", sidPosBlock, SID_POS_BLOCK
 .assert "tickCount is the byte after the SID block", tickCountByte, tickCount
-// --- $401E-$401F: FREE (2B) ---
+// --- $401E-$401F: the second SID chip's published base ---
+//  sidChip2Lo/Hi (kernel-shared.inc): a dual play writes the chip it drives
+//  ($00,$00 = none) and clears the pair when it ends, so a hush, a reset or a
+//  viewer can reach that chip without holding the player's state.
+sidChip2LoByte:
+    .byte 0
+sidChip2HiByte:
+    .byte 0
+.assert "sidChip2Lo is the byte after tickCount", sidChip2LoByte, sidChip2Lo
+.assert "sidChip2Hi follows it", sidChip2HiByte, sidChip2Hi
 .pc = $4020 "savedSP"
 
 // --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---

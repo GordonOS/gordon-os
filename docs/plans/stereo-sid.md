@@ -485,37 +485,69 @@ mid-tick, not a value difference; check the ticks either side before believing i
 
 **Implement**
 
-- [ ] `SID_SHADOW`, `SID_SHADOW_STREAM` constants; `.assert` the shadow fits one bank.
-- [ ] `sidStateSave` / `sidStateLoad`: two `kReu*` calls each, `kPtr` = C64 address,
-      `kArg+0/+1` = REU offset, `kArg+2` = `$F9`, `kArg+3/+4` = the run length from the
-      labels. Document that they clobber `kArg`, `kPtr`, A, X, Y and must not be called
+- [x] `SID_SHADOW_BANK`/`SID_SHADOW_OFF`/`SID_SHADOW_STREAM` (`$F9`:`$4000`), with an
+      assert that the two runs fit inside the bank. **The first attempt asserted a 24-bit
+      address against `$10000` and failed the build** -- the REU wants a bank and a 16-bit
+      offset, so the constants say that.
+- [x] `sidStateSave` / `sidStateLoad`: two `kReu*` calls each (`$158` then 22 bytes),
+      `kPtr` = C64 address, `kArg+0/+1` = REU offset, `kArg+2` = the bank, `kArg+3/+4` =
+      the run length from the labels. `sidXferDir` picks the direction so the parameter
+      setup is written once. Documented: they clobber `kArg`/`kPtr` and must not be called
       across a `sysSleep`.
-- [ ] `sidChipSelect`: zero `$02-$0A`, copy `SidChipLo/Hi` into `$0B/$0C`.
-- [ ] `sidSwap`: save resident, toggle `sidResident`, load the other, `sidChipSelect`.
-- [ ] `sidTickAll` / `sidAccumStill` / `sidSongInitAll` per 6.7.
-- [ ] Play loop: `jsr sidTickAll` in place of `jsr sidplay.sidTick` (both the fold loop
-      and the main loop); done test on `sidStill`; `sidRestart` -> `sidSongInitAll`.
-- [ ] `sid.asm`: copy the 20-byte config into `sidCfg` at entry; `A = 2` -> `sidPlayDual`
-      (validate, install A, save, install B, init, loop); `A >= 3` -> `sec / rts`.
-- [ ] `sid.asm`: publish `sidChip2Lo/Hi = sidCfg+6/+7` at start, clear at stop.
-- [ ] `sidHush` second-chip path reads `sidCfg+6/+7` (library data), so it works even
-      when the caller has no ZP.
-- [ ] `src/main.asm` + `src/tasks/kernel-data.inc`: `sidChip2Lo/Hi` aliases and asserts.
+- [x] `sidSwap`: save, `eor #1` on `sidResident`, load -- no `sidChipSelect` is needed,
+      because `sidTick` loads `$07` from the state every jiffy.
+- [x] `sidTickAll` / `sidAccumStill`; the fold loop and the main loop call `sidTickAll`,
+      the done test reads `sidStill`, `sidRestart` calls `sidSongInitAll`.
+- [x] `sid.asm`: the 20-byte config copied into `sidCfg`; `A = 2` -> `sidPlayDual`
+      (validate, publish, `sidStreamCount = 2`); `A = 0/1` unchanged; `A >= 3` -> `sec`.
+      **A refused call gives the SID back** (`sidOwner = $FF`) -- otherwise one bad mode
+      would lock the chip out for the session.
+- [x] `sidInstallStream` + `sidSongInitAll`: install A, init, save to the shadow, install
+      B, init -- so the shadow is written before it is ever read.
+- [x] `sidHush` rewritten: all 25 registers on each chip, the second reached by patching a
+      single store's operand inside `php`/`sei`/`plp` (no ZP, so `gortris` can still call
+      `kSidHush`). The "is there a second chip" test reads `sidChip2Hi`, **not the low
+      byte** -- `$DE00`'s low byte is 0.
+- [x] `src/main.asm` + `kernel-shared.inc` + `src/tasks/kernel-data.inc`: `sidChip2Lo/Hi`
+      at `$401E/$401F` with asserts; published by a dual play, cleared at stop.
+- [x] `tools/verify-map.ps1` + `docs/memory-map.md`: that pair is no longer a free run, so
+      the pinned totals move (`260B/35` -> `258B/34`), a map row replaces the "free" row,
+      and the REU map gains the `$F94000-$F941FF` shadow.
+- [x] `tools/gen-call-inventory.ps1`: the library calls `kReuToC64`/`kReuFromC64` once
+      more each, so the kernel-call inventory is regenerated (numbers only).
+- [x] `src/tasks/cmd/sidrst.inc`: both chips, same patched-operand shape. **The first
+      attempt patched `sidrstBase+1/+2` -- the constant `$d400`, i.e. the SID itself --
+      and the register read showed `$D402 = $d4`.** A label on the instruction is the
+      thing to patch, and one instruction re-entered (with a round byte) is what keeps it
+      to one.
 
 **Test**
 
-- [ ] `pwsh -File tools/build-kernel.ps1` -- kernel data moved, no `.assert` failures.
-- [ ] `pwsh -File tools/build-tasks.ps1` -- `sid.lib` still 16 pages.
-- [ ] `pwsh -File tools/verify-map.ps1` -- the `$401E` pair is accounted for.
-- [ ] `run sidplay tetris 1 0` -- **unchanged mono trace** (the dual code is present but
-      not taken), `$DE00` still zero.
-- [ ] `run sidplay tetris 5 3` (mode 5, not defined) -- the call is refused, the task
-      reports a failure and exits; nothing hangs. This proves `A >= 3` refuses.
+- [x] `build-tasks.ps1`: **108 asserts, 0 failed**; `sidlib` **4,071 B -> 16 pages**
+      (25 B spare -- the pair's six windows and the swap cost the one page the plan
+      predicted); every sid row +1: `sidplay` 22, `godzi` 25, `grknoid` 47, `gortris` 52,
+      `musedit` 104.
+- [x] `verify-map.ps1`: 304 asserts, `OK sidChip2 401E`, totals 258/34.
+- [x] `check-ascii`, `check-links`, `check-zp-indirect`, `check-fs-offsets`,
+      `check-lib-ids`, `check-header-offsets`, `gen-task-asm -Check`: clean.
+- [x] Mono trace through `sidTickAll`: **1,313 shared ticks, 14 differ** -- all 14 on
+      ticks whose neighbours match, and all either a control-register gate bit or one
+      frequency byte off by exactly `$0C` (a one-tick vibrato delta): the halt landing
+      between the counter increment and the register writes. Not a value change.
+- [x] `kill` the player: all 25 registers zero (the new hush).
+- [x] `sidrst` with a **poked** published base (`$401E/$401F = $00,$DE`) and both blocks
+      dirtied to `$AA`/`$55`: both come back zero. The second-chip pass is real.
+- [ ] `A >= 3` refusal: **not reachable through `sidplay`** -- the task maps its own mode
+      argument and passes only 0/1, so the plan's "run sidplay tetris 5 3" test was wrong
+      about the route. The path is exercised by step 4's validation failures (same
+      `sidPlayBad` label).
 
-**Done when** mono is still identical and the dual path only needs a caller.
+**Done when** mono is unchanged, both chips hush, and the dual path only needs a caller.
+**Met**, with the refusal deferred to step 4.
 
-**If it fails:** a hang here is usually the swap clobbering `kPtr`/`kArg` around a
-`sysSleep`; the swap must sit entirely between ticks.
+**If it fails:** a register that reads back as a *constant* (`$D402 = $d4`) means a patch
+landed on the hardware address instead of the instruction's operand -- check for a
+`.const` where a label was needed.
 
 ---
 
@@ -833,6 +865,10 @@ python tools/sid-trace.py --compare temp/old.txt temp/new.txt
 - A handful of differing ticks is expected; if they are isolated (neighbours match) and
   differ only in the control registers' gate bit, the sample landed mid-jiffy. A
   difference that persists across many ticks is real.
+- Why it happens at all: the player increments its jiffy counter at the START of a tick
+  and writes the registers later, so a halt in that window records "tick N with tick
+  N-1's registers". It is one sample in ~1% of ticks, and the neighbour test is the
+  discriminator.
 - Validate the method by running the **same** build twice: it must produce 0 differences
   (it does -- 563 common ticks, 0 differ).
 

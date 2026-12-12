@@ -181,20 +181,67 @@ sidClaim:
     sta sidStop                  // a fresh player has nothing to stop for
     sta sidFlag                  // ...and no tune has written its flag yet
     sta sidplay.SidChipLo        // A is 0: the base of chip 1 is $D400 ...
-    lda #$d4                     //   ... and every register write goes through it
+    sta sidChip2Lo               // ...and no second chip is published
+    sta sidChip2Hi
+    lda #1
+    sta sidStreamCount           // until a dual call says otherwise
+    lda #$d4                     // every register write goes through the base
     sta sidplay.SidChipHi
     plp
     pla                          // A = the mode, now that it may be acted on
-    cmp #1                       // ONLY an exact 1 asks for the REU. Anything else -- a
-    beq sidPlayStream            //   caller that never set A included -- takes the RAM
-    lda #0                       //   path, which is what every caller before the mode
-    sta sidplay.StreamMode       //   wanted. A wrong mode here is not a quiet failure: the
-    lda kPtr                     //   stream path reads nine bytes of the TUNE IMAGE as a
-    sta sidTuneLo                //   config block and DMAs 256 bytes from a garbage
-    sta sidplay.SidBaseLo        //   filesystem offset into whatever the size words name,
-    lda kPtr+1                   //   so the safe default is the old behaviour.
+    cmp #2
+    beq sidPlayDual
+    cmp #1
+    beq sidPlayStream
+    cmp #0
+    bne sidPlayBad               // 3+ is a caller error: refuse, do not guess
+    lda #0                       // mode 0: the image is in RAM at kPtr
+    sta sidplay.StreamMode
+    lda kPtr
+    sta sidTuneLo
+    sta sidplay.SidBaseLo
+    lda kPtr+1
     sta sidTuneHi
     sta sidplay.SidBaseHi
+    jmp sidPlayGo
+sidPlayBad:
+    lda #$FF                     // the claim must be given back, or the SID is
+    sta sidOwner                 //   locked out for the rest of the session
+    sec
+    rts
+
+//  A = 2: a .mus + .str pair, BOTH paged out of the REU -- a pair is never
+//  buffered. The caller's 20-byte block is copied into the library first, so a
+//  restart does not depend on kPtr and the hush can reach the second chip's base.
+//  Refused (C=1) when a window is not page-aligned, or the base is not a legal
+//  SID page: $DF belongs to the REU.
+sidPlayDual:
+    ldy #19
+spdCopy:
+    lda (kPtr),y
+    sta sidCfg,y
+    dey
+    bpl spdCopy
+    lda sidCfg+7
+    cmp #$df
+    beq sidPlayBad
+    lda sidCfg+6
+    and #$1f
+    bne sidPlayBad
+    ldx #0
+spdWin:
+    lda sidCfg+8,x               // the six windows are lo,hi pairs and each low
+    bne sidPlayBad               //   byte must be 0: the player addresses a
+    inx                          //   command as winHi:offsetLo, with no arithmetic
+    inx
+    cpx #12
+    bne spdWin
+    lda sidCfg+6
+    sta sidChip2Lo
+    lda sidCfg+7
+    sta sidChip2Hi
+    lda #2
+    sta sidStreamCount
     jmp sidPlayGo
 sidPlayStream:
     lda #1                       // a paged image has no window filled yet (the page
@@ -235,7 +282,7 @@ sidDelayOk:
     jsr sidplay.sidDetectVideo  // which video standard's clock this machine has -- the
                                 //   archive's table is the NTSC one, so a PAL machine needs
                                 //   the PAL copy (measured once, so this is free after it)
-    jsr sidSongInit              // the first play needs INIT_SONG too -- see below
+    jsr sidSongInitAll           // the first play needs INIT_SONG too -- see below
     //  WARNING: The song MUST be initialised BEFORE the first tick. The loop's
     //  `SID_STATUS & 7` test reads the voice state INIT_SONG sets up, so
     //  without this the very first jiffy looks like "all three voices halted"
@@ -258,7 +305,7 @@ sidFold:
     lda #$f0
     sta sidplay.VolMask
 sidFoldJif:
-    jsr sidplay.sidTick          // one jiffy, silently
+    jsr sidplay.sidTickAll       // one jiffy, silently
     lda sidFoldLo
     bne sidFoldDec
     lda sidFoldHi
@@ -273,11 +320,10 @@ sidFoldDone:
 sidLoop:
     lda sidStop
     bne sidStopNow               // hush asked us to stop: do not touch the SID
-    jsr sidplay.sidTick          // one jiffy of the song
+    jsr sidplay.sidTickAll       // one jiffy of the song, every stream
     lda sidStop
     bne sidStopNow
-    lda sidplay.SID_STATUS
-    and #$07
+    lda sidStill                 // set by sidTickAll while each stream is resident
     bne sidSing                  // voices still sounding
     //  The song has finished. One fewer repeat, or round again.
     lda sidRepeats
@@ -285,7 +331,7 @@ sidLoop:
     dec sidRepeats
     beq sidStopNow               // that was the last play
 sidRestart:
-    jsr sidSongInit
+    jsr sidSongInitAll
     jmp sidLoop
 sidSing:
     lda sidDelay
@@ -294,7 +340,10 @@ sidSing:
     jsr syscall                  // never a tight loop -- this also makes the
     jmp sidLoop                  //   ZP contract above load-bearing
 sidStopNow:
-    jsr sidplay.sidHush          // silence, whatever the repeat value was
+    jsr sidplay.sidHush          // silence every chip, whatever the repeat value was
+    lda #0
+    sta sidChip2Lo               // no dual play is running any more
+    sta sidChip2Hi
     lda #$FF
     sta sidOwner                 // released only here, by the player itself
     clc
@@ -327,6 +376,64 @@ sdsDown:
     bcs sdsRet
     lda #1
 sdsRet:
+    rts
+
+//  Start (or restart) every configured stream. Mono is the old path unchanged:
+//  the live stream block already holds the caller's config.
+sidSongInitAll:
+    lda sidStreamCount
+    cmp #2
+    beq siaDual
+    jmp sidSongInit
+siaDual:
+    lda #0                       // the left stream, on $D400
+    sta sidResident
+    ldx #0
+    jsr sidInstallStream
+    jsr sidSongInit
+    jsr sidplay.sidStateSave     // A is now in the shadow ...
+    lda #1
+    sta sidResident
+    ldx #3                       // ... and the right stream becomes resident
+    jsr sidInstallStream
+    jmp sidSongInit
+
+//  sidInstallStream -- X = 0 for the left stream, 3 for the right: copy that
+//  stream's file offset and three windows out of sidCfg into the live stream
+//  block and set the chip it writes. $08/$09 is free here (sidInitSong fills it
+//  when it pages window 0).
+sidInstallStream:
+    txa
+    clc
+    adc #<sidCfg
+    sta $08
+    lda #>sidCfg
+    adc #0
+    sta $09
+    ldy #8
+sisCopy:
+    lda ($08),y
+    sta sidplay.StreamPtrLo,y
+    dey
+    bpl sisCopy
+    lda #0                       // no window is loaded yet, so the first fetch
+    sta sidplay.StreamValid      //   fills all three
+    sta sidplay.StreamValid+1
+    sta sidplay.StreamValid+2
+    lda #1
+    sta sidplay.StreamMode       // both streams are paged out of the REU
+    cpx #0
+    bne sisRight
+    lda #0
+    sta sidplay.SidChipLo
+    lda #$d4
+    sta sidplay.SidChipHi
+    rts
+sisRight:
+    lda sidCfg+6
+    sta sidplay.SidChipLo
+    lda sidCfg+7
+    sta sidplay.SidChipHi
     rts
 
 //  Start (or restart) the song: X/Y = the song's first byte.
@@ -387,6 +494,12 @@ sidDelay:    .byte 1             // ticks slept per jiffy
 sidRepeats:  .byte 1             // 0 = forever, else plays remaining
 sidFoldLo:   .byte 0             // jiffies to play silently before the music starts
 sidFoldHi:   .byte 0             //   (the caller's start row, in the tune's clock)
+sidStreamCount: .byte 1          // 1 = one stream, 2 = a .mus + .str pair
+sidResident: .byte 0             // which stream's state the library holds (0 = the left)
+sidStill:    .byte 0             // non-zero -> a stream still has a voice on
+sidXferDir:  .byte 0             // 0 = live state -> shadow, 1 = shadow -> live state
+sidHushRound: .byte 0            // sidHush: 0 = chip 1's pass, 1 = the second chip's
+sidCfg:      .fill 20, 0         // a dual play's config, kept for restarts and the hush
 
 // The player publishes each voice's next-command pointer here for a playhead:
 // WorkNxtCmdLo[3] at SID_POS_BLOCK, WorkNxtCmdHi[3] at SID_POS_BLOCK+3. A reader

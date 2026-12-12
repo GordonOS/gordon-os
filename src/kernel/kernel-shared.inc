@@ -24,6 +24,11 @@
 //  Timer A interrupt), the byte after the SID block. Published to tasks at a fixed
 //  address -- see src/tasks/kernel-data.inc, which names the same byte for task builds.
 .const tickCount = SID_POS_BLOCK + 8
+//  The second SID chip's base, published by a dual play and cleared when it ends
+//  ($00,$00 = no second chip). A hush or a reset reads it to reach a chip it does
+//  not hold the player's state for. The last free pair in this block.
+.const sidChip2Lo = $401E
+.const sidChip2Hi = $401F
 
 // --- Semaphore pool ---
 .const MAX_SEMAPHORES = 4     // counting semaphores for task synchronisation (0=unavailable, 1-255=available slots)

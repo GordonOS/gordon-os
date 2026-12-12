@@ -560,19 +560,133 @@ sidStreamBegin: {
 }
 
 // -----------------------------------------------------------------
-//              Hush
-//              Silence the three voices and to reset the hardware timer interrupt rate.
+//              Two streams -- the state swap
 // -----------------------------------------------------------------
+//  A dual play keeps ONE stream's state in the library and the other in a fixed
+//  REU slot, and swaps them between jiffies: the resident one is ticked, saved,
+//  replaced by the other, which is ticked. One save and one load per jiffy, and
+//  the pair stays in step because both are ticked inside the same call.
+//
+//  SID_SHADOW is in the 48 KB of slack above the 20-slot per-task workspace, so
+//  nothing else claims it. It is NOT zeroed at boot or at spawn: the library
+//  always writes it before reading it -- sidSongInitAll saves stream A before
+//  stream B is ticked -- which is what makes a stale image harmless.
+.const SID_SHADOW_BANK  = $f9   // bank $F9, offset $4000 = $F94000
+.const SID_SHADOW_OFF   = $4000
+.const SID_SHADOW_STREAM = SID_SHADOW_OFF + (sidStateEnd - SID_STATUS)
+.assert "sidlib: the shadow fits inside its bank",
+         ((SID_SHADOW_STREAM + (sidStreamEnd - StreamMode)) <= $10000) ? 1 : 0, 1
+
+//  sidStateSave / sidStateLoad -- copy the two swapped runs between the library
+//  and the shadow. kArg (0..4) and kPtr are scratch here: the play loop re-latches
+//  everything it needs from library data, so these must never be called across a
+//  sysSleep.
+sidStateSave:           lda #0
+                        jmp ssxGo
+sidStateLoad:           lda #1
+ssxGo:                  sta sidXferDir
+                        lda #<SID_SHADOW_OFF
+                        sta kArg
+                        lda #>SID_SHADOW_OFF
+                        sta kArg+1
+                        lda #SID_SHADOW_BANK
+                        sta kArg+2
+                        lda #<SID_STATUS
+                        sta kPtr
+                        lda #>SID_STATUS
+                        sta kPtr+1
+                        lda #<(sidStateEnd - SID_STATUS)
+                        sta kArg+3
+                        lda #>(sidStateEnd - SID_STATUS)
+                        sta kArg+4
+                        jsr ssxRun
+                        lda #<SID_SHADOW_STREAM
+                        sta kArg
+                        lda #>SID_SHADOW_STREAM
+                        sta kArg+1
+                        lda #<StreamMode
+                        sta kPtr
+                        lda #>StreamMode
+                        sta kPtr+1
+                        lda #<(sidStreamEnd - StreamMode)
+                        sta kArg+3
+                        lda #>(sidStreamEnd - StreamMode)
+                        sta kArg+4
+                        jmp ssxRun              // its rts returns to our caller
+ssxRun:                 lda sidXferDir
+                        bne ssxIn
+                        jmp kReuFromC64         // live state -> shadow
+ssxIn:                  jmp kReuToC64           // shadow -> live state
+
+//  sidSwap -- save the resident stream, take the other one, leave it resident.
+sidSwap:                jsr sidStateSave
+                        lda sidResident
+                        eor #1
+                        sta sidResident
+                        jmp sidStateLoad
+
+//  sidTickAll -- one jiffy of every configured stream. Mono is one call and no
+//  REU traffic; a pair leaves the OTHER stream resident by the end of the call,
+//  so the next jiffy starts with it.
+sidTickAll:             lda #0
+                        sta sidStill
+                        jsr sidTick
+                        jsr sidAccumStill
+                        lda sidStreamCount
+                        cmp #2
+                        bne staRts
+                        jsr sidSwap
+                        jsr sidTick
+                        jsr sidAccumStill
+staRts:                 rts
+
+//  sidAccumStill -- the pair is playing while EITHER stream has a voice on, and
+//  the count has to be taken while a stream is resident: the other one's status
+//  is in the shadow.
+sidAccumStill:          lda SID_STATUS
+                        and #$07
+                        beq sasRts
+                        lda #1
+                        sta sidStill
+sasRts:                 rts
+
+// -----------------------------------------------------------------
+//              Hush
+//              Silence every register of every chip in use.
+// -----------------------------------------------------------------
+//  Both chips get all 25 writeable registers cleared, not just the seven that stop
+//  the voices: a caller asking for silence wants a silent chip, and the next play
+//  re-initialises whatever it needs. The second chip is reached by patching the
+//  store's operand rather than through a zero-page pointer, because kSidHush is
+//  called by tasks that declare no ZP window at all (gortris). The patch exists
+//  only inside this sei window: no task switch can observe it, and the NMI runs no
+//  library code.
+.const sidHushBase = $d400
                         * = *                   "sidHush (silence voices)"
-sidHush:                lda #$00
-                        sta SID.voice1Control
-                        sta SID.voice2Control
-                        sta SID.voice3Control
-                        sta SID.voice1FrequencyHi       //  Voice 1 Frequency Control (high byte)
-                        sta SID.voice2FrequencyHi       //  Voice 2 Frequency Control (high byte)
-                        sta SID.voice3FrequencyHi       //  Voice 3 Frequency Control (high byte)
-                        lda #%00001000
-                        sta SID.filterResonanceControl  //  Filters off on all voices
+sidHush:                php
+                        sei
+                        lda #0
+                        sta sidHushRound
+shAgain:                lda #0
+                        ldx #$18                // $D400..$D418 = 25 writeable registers
+shZero:                 sta sidHushBase,x
+                        dex
+                        bpl shZero
+                        lda sidHushRound
+                        bne shDone
+                        lda sidChip2Hi          // $00 = no second chip configured
+                        beq shDone
+                        lda sidChip2Lo
+                        sta shZero+1
+                        lda sidChip2Hi
+                        sta shZero+2
+                        inc sidHushRound
+                        jmp shAgain
+shDone:                 lda #$00
+                        sta shZero+1            // put $D400 back
+                        lda #$d4
+                        sta shZero+2
+                        plp
                         rts
 // -----------------------------------------------------------------
 // -----------------------------------------------------------------

@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1270 total call sites** found across `src/`.
+- **1272 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -109,9 +109,9 @@ API surface this document is inventorying.
 | [`kPrintChar`](#kprintchar) | `$E003` | 95 | 16 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 56 | 15 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
+| [`kReuFromC64`](#kreufromc64) | `$E06C` | 33 | 18 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
 | [`kReadKey`](#kreadkey) | `$E018` | 32 | 18 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
-| [`kReuFromC64`](#kreufromc64) | `$E06C` | 32 | 17 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
-| [`kReuToC64`](#kreutoc64) | `$E069` | 31 | 15 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
+| [`kReuToC64`](#kreutoc64) | `$E069` | 32 | 16 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 28 | 17 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kReuFillReu`](#kreufillreu) | `$E072` | 28 | 12 | Fill a REU memory region with a constant byte (fixed C64 source address, incrementing REU address). |
 | [`kSwitchView`](#kswitchview) | `$E054` | 28 | 22 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
@@ -362,6 +362,33 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 | `src/tasks/dynamic/grview.inc` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
 
+### kReuFromC64
+
+``$E06C`` — **33 calls** across 18 file(s)
+
+DMA-copy a block from C64 memory to the REU (both addresses increment).
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/edit.inc` | 4 |
+| `src/kernel/scroll-region.inc` | 3 |
+| `src/libs/fswrite.asm` | 3 |
+| `src/libs/gfx.asm` | 3 |
+| `src/tasks/dynamic/grpaint.inc` | 3 |
+| `src/kernel/char-shadow.inc` | 2 |
+| `src/kernel/scroll-slot.inc` | 2 |
+| `src/kernel/text-blit.inc` | 2 |
+| `src/tasks/cmd/ws.inc` | 2 |
+| `src/kernel/gfx.inc` | 1 |
+| `src/kernel/spr-install.inc` | 1 |
+| `src/kernel/syscall.inc` | 1 |
+| `src/libs/ipc.asm` | 1 |
+| `src/libs/sidplay.inc` | 1 |
+| `src/tasks/cmd/compact.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
 ### kReadKey
 
 ``$E018`` — **32 calls** across 18 file(s)
@@ -389,35 +416,9 @@ Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (us
 | `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
-### kReuFromC64
-
-``$E06C`` — **32 calls** across 17 file(s)
-
-DMA-copy a block from C64 memory to the REU (both addresses increment).
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/edit.inc` | 4 |
-| `src/kernel/scroll-region.inc` | 3 |
-| `src/libs/fswrite.asm` | 3 |
-| `src/libs/gfx.asm` | 3 |
-| `src/tasks/dynamic/grpaint.inc` | 3 |
-| `src/kernel/char-shadow.inc` | 2 |
-| `src/kernel/scroll-slot.inc` | 2 |
-| `src/kernel/text-blit.inc` | 2 |
-| `src/tasks/cmd/ws.inc` | 2 |
-| `src/kernel/gfx.inc` | 1 |
-| `src/kernel/spr-install.inc` | 1 |
-| `src/kernel/syscall.inc` | 1 |
-| `src/libs/ipc.asm` | 1 |
-| `src/tasks/cmd/compact.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-| `src/tasks/dynamic/ticker.inc` | 1 |
-
 ### kReuToC64
 
-``$E069`` — **31 calls** across 15 file(s)
+``$E069`` — **32 calls** across 16 file(s)
 
 DMA-copy a block from the REU to C64 memory (both addresses increment).
 
@@ -435,6 +436,7 @@ DMA-copy a block from the REU to C64 memory (both addresses increment).
 | `src/kernel/reu-fs.inc` | 1 |
 | `src/kernel/spr-install.inc` | 1 |
 | `src/libs/ipc.asm` | 1 |
+| `src/libs/sidplay.inc` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
