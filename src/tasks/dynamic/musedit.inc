@@ -404,7 +404,7 @@ muMsgReady:
     jsr muMsgSet
     jmp muFatal
 muSidFree:
-    jsr muParseName             // C=1: no name, or longer than 7 characters
+    jsr muParseName             // C=1: no name, too long, or a '.' in it
     bcs muBadName
     jsr muNameSetup             // <base>.mus, in screen codes
     jsr muPtrInit               // the pointer, or a refusal when there is no mouse
@@ -490,9 +490,11 @@ muScrZero:
     rts
 
 // --- muParseName -- copy the base name out of the argument area ---
-//  Out: C=1 when there is no name or it is 8+ characters. The loader copied the
-//  command line into the instance buffer's first 64 bytes, so it is read before
-//  any field is written.
+//  Out: C=1 when there is no name, it is 8+ characters, or it carries a '.'. The
+//  name is a BASE name: muNameSetup appends .mus/.wrk/.tmp to it, so any extension on
+//  the command line would become a second one (a save would create "x.mus.mus"). The
+//  loader copied the command line into the instance buffer's first 64 bytes, so it
+//  is read before any field is written.
 muParseName:
     ldy #0
 muPnScan:
@@ -500,6 +502,8 @@ muPnScan:
     beq muPnEnd                 // NUL terminator
     cmp #MU_SPACE
     beq muPnEnd                 // first argument ends
+    cmp #'.'
+    beq muPnBad                 // any extension is refused: we add our own
     iny
     cpy #8
     bcc muPnScan

@@ -19,6 +19,33 @@
 # ACTIVE BUGS
 
 
+## Bug #237 — `run musedit commodo.mus` saved to `commodo.mus.mus` ✅ FIXED (2026-12-12)
+
+**Symptom.** A name typed with its extension is accepted as a base name: `run musedit x.mus`
+starts a tune and `SAV` writes `x.mus.mus`. The file the user meant is never touched, and the
+editor carries on editing the empty tune it has just created.
+
+**Root cause.** `muParseName` copied the first argument verbatim and `muNameSetup` appends
+`.mus`, `.wrk` and `.tmp` to whatever it was given. The only checks were "empty" and "7
+characters or more", so a short name carrying a suffix (`x.mus` is five characters) passed
+through and became the base. A longer name (`newfile.mus`) was refused anyway, which is why the
+symptom needs a short one and reads as intermittent.
+
+**Fix.** The parser refuses a `.` **anywhere in the name** exactly as it refuses a name that is
+too long, so the existing refusal screen carries it, and its second line now reads `up to 7
+chars, no extension` — the command line is the only place the file can be named, so getting it
+wrong has to be said out loud. Refusing the character rather than testing for `.mus` is what
+makes it a name rule: `.wrk`, `.tmp` and anything else a user might type are refused alike.
+`grpaint` refuses an explicit `.pic` the same way and `basic`'s `save` refuses a `.`; this is the
+house convention, not a musedit special case.
+
+**Not a bug in the siblings.** `sidplay`, `granim` and `grview` append their suffix to a base
+name too, but they only *read*: a doubled name answers `? not found` and nothing is created.
+`musedit` is the only one whose name becomes a file it writes, which is what made the doubled
+suffix destructive rather than a miss.
+
+---
+
 ## Bug #236 — a task that exited leaked one of the 28 surface slots, and its screen stayed F-key-able ✅ FIXED (2026-12-12)
 
 **Symptom.** `run bars`, press `q`: the task is gone from `ps`, but F1/F3/F5/F7 still
