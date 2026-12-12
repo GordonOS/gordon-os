@@ -3376,10 +3376,11 @@ costs about 30 tests instead of 120. Velocities carry an integer part, so the pi
 update instead of under one. The library changes with it: each band's line is now chosen
 adaptively -- the earliest line that clears the band above and has a slot free for the band's
 first sprite, never less than `SPRM_MIN_LEAD` above that sprite -- so the worst legal layout
-(eight sprites at `y` and eight at `y+38`) is drawn in full. Library code 1432 B = 6 pages, demo
-code 1414 B = 5 pages, task total 13 pool pages. `tests/py65/sprmult_lib.py` models the adaptive
-rule and is green (42 checks), and the py65 harness that loads the demo and the real library
-together runs 2,000 ticks without a fault.
+(eight sprites at `y` and eight at `y+38`) is drawn in full. Library code 1459 B = 6 pages, demo
+code 1424 B = 6 pages, task total 13 pool pages (margin 100). `tests/py65/sprmult_lib.py` models
+the adaptive rule and is green (49 checks), `tests/py65/sprmult_collide.py` covers the collisions
+(9), and the py65 harness that loads the demo and the real library together runs 2,000 ticks
+without a fault.
 
 **The hand-over crash (bug #235, fixed).** Switching screens with `sprmult` and a second
 task alive killed a task at a varying PC. `splitArm` armed timer B to fire 8 cycles on for a

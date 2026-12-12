@@ -1947,10 +1947,12 @@ ball dropped onto another bounces **up** and two side by side bounce **apart**:
 ;             at the difference of their speeds
 ```
 
-The velocity is a signed 8.8 word — `vxL:vxF` in x, `vyI:vyF` in y (every `|v|` is
-under 1 px/frame, so the extra byte is the position's carry and the sign
-extension) — so a relative velocity is one 16-bit `sbc` chain and its sign is the
-top bit of that word. Swapping the velocities is the exact elastic result for
+The velocity is signed fixed point — `vxF:vxL:vxH` in x (fraction byte
+first, then the integer byte, then the sign extension) and `vyF:vyI` in y — so a
+relative velocity is one `sbc` chain over the same bytes and its sign is the top
+bit of the last one. With speeds of one to two pixels an update the integer byte
+is real, so the chain has to run through it: comparing only the fractions gets
+the sign right for speeds under one pixel and wrong above that. Swapping the velocities is the exact elastic result for
 equal masses and keeps every ball at its own speed. The full routine is
 `sprmCollide`/`sprmHit` in `src/tasks/dynamic/sprmult.inc`.
 

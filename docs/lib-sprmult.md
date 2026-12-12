@@ -63,13 +63,12 @@ other, which is exactly what the window rule forbids. With the demo's elastic
 collisions, four different pits of sixteen balls ran **100,000 frames each with
 zero dropped sprites**.
 
-`sprmult` turns that into a guarantee with a **crowd guard**: before placing, it
-counts the balls in every 38-line window, and if any window holds nine or more
-it reverts this frame's `y` to the previous frame's, which was legal by
-induction. Measured over the same four pits the revert fired in 0.09% of frames
-at worst — invisible next to motion at one pixel a frame. A game that prefers a
-different trade (fewer sprites, or sprites kept in lanes by construction) can
-skip the guard; the arithmetic above is all it needs.
+That is the demo's whole strategy: it keeps the balls apart with collisions and
+accepts the occasional frame where one of them cannot be placed — a sprite
+missing for a single frame is invisible next to motion, and it is back as soon as
+the pit shifts. A game that must never lose a sprite at all should either keep
+fewer of them loose (six or seven over the whole play area) or bound the motion
+so the window rule holds by construction; the arithmetic above is all it needs.
 
 If a sprite is dropped anyway, it is one frame of that sprite missing, not a
 crash and not a torn band: the plan is published whole (see *Two plan banks*).
