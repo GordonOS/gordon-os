@@ -9,7 +9,7 @@ GordonOS is a very ambitious from-scratch operating system for C64 hardware with
 
 ![GordonOS booting: the banner, the version line and the shell prompt](docs/img/boot.png)
 
-*A fresh boot: the banner, `gordonOS v1.0b1`, and the shell's first prompt.*
+*A fresh boot: the banner, `gordonOS v1.0bt`, and the shell's first prompt.*
 
 ### What this is for
 
