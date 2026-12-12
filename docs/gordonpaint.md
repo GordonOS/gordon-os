@@ -133,13 +133,15 @@ text pen is down every key is text — including `q`.)
 framebuffer is copied into the shell's saved image and cannot come back as a phantom.
 
 **Only `SYS_EXIT` at the end — never `kFreeScreen`.** `sysExit`'s `transferFocusAway` runs
-while the surface still exists and hands the display to another owner; exiting
-*surfaceless* is the broken state (the display blanks and `kbFocus` goes to `$FF`).
+while the surface still exists and hands the display to another owner, and the exit then
+releases the surface itself; exiting *surfaceless* is the broken state (the display blanks
+and `kbFocus` goes to `$FF`).
 
 A failed allocation is still reported: there are 28 surface slots and the shell holds one,
 so a leak elsewhere makes this reachable — the message goes on the **shell's** screen,
 because our own surface is exactly what could not be taken. A failure *after* the canvas
-exists hands the display back first, for the same reason in reverse.
+exists switches the display back to the shell and frees the canvas first: the report then
+takes a screen of its own, so that free is a free-and-take, not an exit.
 
 ### The pointer
 

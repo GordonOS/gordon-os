@@ -2433,11 +2433,11 @@ myMain:
 
 Each re-entrant instance **must** allocate its own surface. Call `kAllocScreen` at entry. There are 28 REU surface slots. If all are taken, `kAllocScreen` returns carry-set.
 
-On exit, call `kFreeScreen` before `syscall #0`:
+The exit releases the surface, so an instance that ends needs no teardown:
 ```asm
-    jsr kFreeScreen         // release screen (no-op if none allocated)
     lda #0
-    jsr syscall             // exit
+    jsr syscall             // exit -- the kernel hands the display over, then
+                            // frees the surface and the instance's pages
 ```
 
 ### Restrictions and Caveats
@@ -2461,7 +2461,7 @@ On exit, call `kFreeScreen` before `syscall #0`:
 3. Replace `lda myVar` → `ldy #MY_VAR; lda (dataPtr),y`
 4. Remove fixed `.byte`/`.fill` allocations
 5. Set `KF_REENTRANT` and the exact `data_size` in the task's binary header
-6. Add `kAllocScreen` at task entry, `kFreeScreen` at exit
+6. Add `kAllocScreen` at task entry -- `SYS_EXIT` frees the surface for you
 7. Test with 3+ instances
 
 ### Dos and Don'ts

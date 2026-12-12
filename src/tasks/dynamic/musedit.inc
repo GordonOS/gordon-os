@@ -10519,7 +10519,7 @@ muPlNo:
     rts
 
 // --- muMusicBye -- leave the player for good and reap the child ---
-//  Called before kFreeScreen: the child can still be inside kSidPlay holding the
+//  Called before the exit: the child can still be inside kSidPlay holding the
 //  tune pointer, so it must be gone before the surface or the block go.
 muMusicBye:
     lda #1
@@ -10632,8 +10632,6 @@ muQuitDrain:
     lda #MOUSE_DISABLE
     jsr kMouseCall              // stop tracking before the surface goes
     sprOn(0)                    // the pointer goes while we still own the display
-    jsr muGiveDisplay
-    jsr kFreeScreen
     lda #SYS_EXIT
     jsr syscall
     jmp muQuit                  // never reached
@@ -10653,29 +10651,6 @@ muScrDrop:
     jsr muSFArg
     jmp kReuDelete
 muSdRts:
-    rts
-
-// --- muGiveDisplay -- hand the display back BEFORE releasing our surface ---
-//  edit.inc's rule: sysExit's hand-off runs after the task is DEAD, so a dying
-//  task with no surface and no parent can blank the screen.
-//  The switch is bare, like every other task's: the surface being saved here is
-//  ours and kFreeScreen discards it a few instructions later, so a block in it
-//  goes with it. The SEI-wrapped kBlinkReset belongs to TAKING the display, where
-//  the surface that gets saved is the previous owner's and outlives us.
-muGiveDisplay:
-    lda #SYS_GETTID
-    jsr syscall
-    cmp kbFocus
-    bne muGdRts                 // we do not hold the display
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq muGdRts
-    tax
-    lda taskState,x
-    beq muGdRts                 // the parent is dead: let sysExit decide
-    jsr kSwitchView             // display + kbFocus move to the parent
-muGdRts:
     rts
 
 // ==========================================

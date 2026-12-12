@@ -2556,26 +2556,12 @@ gtSayGameOver:
     sta kPtr+1
     jmp kPrintString
 
-//  Hand the display back BEFORE freeing the surface, or the display points at a
-//  surface that is gone (the rule edit/godzi follow). The parent is the shell:
-//  hand it the display if it is still alive, otherwise let
-//  sysExit's own hand-off decide.
 //  The music child goes first: it shares our code page and its tune block is
-//  freed here, so both have to be finished with before we give up the surface.
+//  freed here, so both have to be finished with before the task goes. The display
+//  and the surface are sysExit's: it hands the display over while the surface
+//  still exists, then releases the slot.
 gtExit:
     jsr gtMusicBye
-    lda #SYS_GETTID
-    jsr syscall
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq gtExitFree
-    tax
-    lda taskState,x
-    beq gtExitFree
-    jsr kSwitchView             // X = the shell (X is preserved by this call)
-gtExitFree:
-    jsr kFreeScreen
     lda #SYS_EXIT
     jsr syscall
 

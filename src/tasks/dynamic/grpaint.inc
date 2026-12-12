@@ -493,7 +493,7 @@ gpInitTrk:
 
 // --- gpNoArt -- the pointer's art did not resolve ---
 //  The canvas exists and is on screen, so it goes first: the display back to the
-//  shell (BEFORE the free -- a surfless exit blanks the display, edit's rule),
+//  shell (BEFORE the free -- the display must never point at a freed surface),
 //  then the canvas is freed, and then the report takes a screen of its own like
 //  every other failure.
 gpNoArt:

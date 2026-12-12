@@ -320,10 +320,10 @@ spFreeBuf:
 //  A task with no screen can show nothing, and `libLoadFail`'s message lands
 //  nowhere either, so a silent instant exit is the default -- the player returns
 //  "normally" having played nothing, and the user sees no music and no message.
-//  So a failure takes a screen, says what went wrong, waits for a key and hands
-//  the display back -- edit.inc's edGiveDisplay recipe, plus the rule that the
-//  live blink block must be un-drawn (SEI'd, no syscall in the window) before
-//  kSwitchView takes the display.
+//  So a failure takes a screen, says what went wrong, waits for a key, and exits --
+//  the exit hands the display over and frees the screen. The live blink block must
+//  be un-drawn (SEI'd, no syscall in the window) before kSwitchView takes the
+//  display.
 spFailTune:                      // "? tune <name>"
     lda #<spMsgTune
     sta spMsgLo
@@ -366,7 +366,8 @@ spFailNo2:
     jmp spReport
 
 //  spReport -- show spMsg (+ spMsg2 when non-zero) on a fresh screen, wait for a
-//  key, hand the display back, free the surface and exit. Clobbers everything.
+//  key, then exit -- which hands the display back and frees the screen. Clobbers
+//  everything.
 spReport:
     lda #$0b                     // DEFAULT_BORDER_COLOR (dark grey)
     sta kArg
@@ -411,22 +412,7 @@ spSurfOk:
     jsr kPrintString             // the file name, when there is one
 spReportWait:
     jsr kWaitKey                 // hold the message on screen until acknowledged
-    //  Hand the display back BEFORE freeing our surface (edGiveDisplay).
-    lda #SYS_GETTID
-    jsr syscall
-    cmp kbFocus
-    bne spReportFree             // we do not hold it -- nothing to hand back
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq spReportFree
-    tax
-    lda taskState,x
-    beq spReportFree             // parent is dead -- sysExit's hand-off decides
-    jsr kSwitchView
-spReportFree:
-    jsr kFreeScreen
-    jmp spExit
+    jmp spExit                   // the exit hands the display over and frees the screen
 
 // --- spLoadPtr -- kPtr = the stashed buffer (data+16/+17) ---
 //  A kernel or library call between the kMalloc that returned the buffer and

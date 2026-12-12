@@ -234,11 +234,10 @@ grvExit:
 
 // --- grvRefuse -- report on a screen of our own and exit ---
 //  A task with no surface can show nothing, so a failure takes one: the message
-//  and the name it failed on, held until a key is pressed. Then the display goes
-//  back to the parent BEFORE our surface is freed (a surfless exit blanks the
-//  display), and the live blink block is un-drawn SEI-wrapped first -- the same
-//  handover the viewer itself uses. In: A/X = message lo/hi, and dataPtr is the
-//  name we built.
+//  and the name it failed on, held until a key is pressed, and then the exit hands
+//  the display back and frees the screen. The live blink block is un-drawn
+//  SEI-wrapped before the switch that takes the display -- the viewer's own rule.
+//  In: A/X = message lo/hi, and dataPtr is the name we built.
 grvRefuse:
     ldy #GRV_MSGL
     sta (dataPtr),y              // The message pointer waits in our own buffer: the
@@ -282,21 +281,7 @@ grvRefuse:
     sta kPtr+1
     jsr kPrintString
     jsr kWaitKey                 // hold the message until it is acknowledged
-    lda #SYS_GETTID
-    jsr syscall
-    cmp kbFocus
-    bne grvRefuseFree            // we do not hold the display: nothing to hand back
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq grvRefuseFree            // no parent -- SYS_EXIT's hand-off decides
-    tax
-    lda taskState,x
-    beq grvRefuseFree            // the parent is dead -- same
-    jsr kSwitchView              // X = the parent
-grvRefuseFree:
-    jsr kFreeScreen
-    jmp grvExit
+    jmp grvExit                  // the exit hands the display over and frees the screen
 
 // --- grvCheck -- validate the file and read its header into our buffer ---
 //  In:  kPtr = the file record (kReuOpen just wrote it)

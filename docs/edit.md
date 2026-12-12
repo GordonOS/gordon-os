@@ -132,8 +132,8 @@ Growth is incremental: typing past the 24th line of the last chunk `kMalloc`s th
 a large block. When the pool cannot give 4 contiguous pages the grow **fails with a
 message on row 24** and the document keeps the size it had — you keep typing until you
 run out of room, and `pool` names the owners if you want to see why. At *startup* there is
-no document to fall back to, so the same failure reports, waits for a key, hands the
-display back and exits.
+no document to fall back to, so the same failure reports, waits for a key and exits —
+which hands the display over and releases the surface.
 
 Because the document is unsaved work, `edit` is **`KF_NOT_EVICTABLE`**: `dlEvict` never
 swaps it out (see [dynamic-libraries.md](dynamic-libraries.md)). The consequence is worth

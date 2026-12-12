@@ -272,10 +272,11 @@ Every loop yields.
 
 ### Leaving
 
-Stop and reap the music, free its buffer, hand the display back to the parent, `kFreeScreen`,
-`SYS_EXIT` — the hand-over before the free, because a freed surface that is still the
-displayed one leaves the display pointing at nothing. Sprites need no teardown: they are
-switched off per screen, and the kernel swaps the whole per-task sprite state with the display.
+Stop and reap the music, free its buffer, `SYS_EXIT`. The exit hands the display back to
+another owner while the surface still exists, then releases it — so the quit path frees
+nothing by hand, and a freed surface can never be the displayed one. Sprites need no
+teardown: they are switched off per screen, and the kernel swaps the whole per-task sprite
+state with the display.
 
 ---
 

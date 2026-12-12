@@ -134,12 +134,12 @@ Three rules that come from that prologue:
 - **`kBlinkReset` before `kSwitchView`, inside `SEI`.** The block cursor is drawn into
   the framebuffer pixels, and the switch saves the framebuffer verbatim. Skip it and a
   phantom cursor comes back where the shell's was.
-- **Exit, and you are done.** `SYS_EXIT` hands the display to another owner *and*
-  releases your surface, so a game cannot leak one of the 28 slots by forgetting
-  `kFreeScreen`. Freeing the screen yourself while you still own the display is the
-  case to avoid — the hand-over would save the picture into a surface that has just
-  gone back to the bitmap; a task that really must free early `kSwitchView`s to its
-  parent first.
+- **Exit, and you are done.** `SYS_EXIT` hands the display to another owner while your
+  surface still exists and *then* releases it, so a game cannot leak one of the 28
+  slots — and there is nothing to free on the way out. Do not call `kFreeScreen` at
+  exit: freeing the surface while it is the displayed one leaves the display pointing
+  at a slot that has gone back to the bitmap. A task that must free one early — to
+  take a different screen — `kSwitchView`s away from it first.
 
 **One surface or several?** A game that changes between title, play and map screens can
 allocate up to 8 surfaces for itself and redraw nothing on a change — but each is
@@ -869,8 +869,9 @@ scrolling, `bars` for splits, `grpaint` for pixel work and XOR preview.
    at the first key release.
 8. **`kSpriteFrame` can tear a visible sprite.** Load frames at a boundary, animate by
    position, or accept the one-line artifact.
-9. **Freeing the screen while you own the display blanks it.** Hand the display over
-   first.
+9. **Freeing the screen while you own the display blanks it.** Exit instead: the exit
+   hands the display over first and then frees the surface. A free you make yourself is
+   the case that needs `kSwitchView` away from the surface first.
 10. **`kill` and `pause` exist, and eviction is real.** A game worth keeping on screen
     can declare `KF_NOT_EVICTABLE` (`gortris`, `grknoid`, `godzi` do) — but pinned means
     the pool must always hold it, so only pin what you must.

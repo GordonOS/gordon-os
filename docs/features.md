@@ -180,8 +180,9 @@ entry.
 - **Surfaces are handed over, not shared by accident.** `kAllocScreen` takes one,
   `kSwitchView` displays a task's own screen and takes keyboard focus, `kShareScreen`
   attaches a task to another's screen (which is how the shell's commands print),
-  `kFreeScreen` releases it. The whole screen state — framebuffer, matrix, colours,
-  cursor, char shadow — follows the display.
+  `kFreeScreen` releases it, and an exiting task's surface is released for it. The whole
+  screen state — framebuffer, matrix, colours, cursor, char shadow — follows the
+  display.
 - **Text is a glyph layer**, so it takes the surface's text colour and mixes with
   graphics: `kPrintChar`/`kPrintString`/`kPrintAt` for the text cursor, `kPrintGlyph`
   and `kPrintGlyphAt` for custom glyphs, `kBlitChar`/`kBlitCharRev` to place a

@@ -238,9 +238,9 @@ a real C64, and every wait yields.
 
 ### Leaving
 
-`q` → stop and reap the music, hand the display back to the parent (`kSwitchView`), then
-`kFreeScreen`, then `SYS_EXIT`. **The hand-over must come first** — freeing the surface while
-it is the displayed one leaves the display pointing at a gone screen. `kill gortris` from the
+`q` → stop and reap the music, then `SYS_EXIT`. The exit hands the display back to another
+owner while the surface still exists, then releases the surface — so the quit path frees
+nothing by hand, and a freed surface can never be the displayed one. `kill gortris` from the
 shell is the blunt version: the kill cascade clears the SID for a task that declared `sid.lib`,
 so no drone is left behind, but the music child is parked rather than reaped gracefully.
 

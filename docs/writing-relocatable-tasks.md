@@ -1226,7 +1226,7 @@ approaches.
 | Slots | 28 REU surfaces, 10 KB each |
 | Allocate | `kAllocScreen` (A = mode, `kArg` = colours) |
 | Share | `kShareScreen` (X = target) |
-| Free | `kFreeScreen` — only the owner can free |
+| Free | `kFreeScreen` — only the owner can free; `SYS_EXIT` frees it for you |
 | Display | the focused task's surface; `view <id>` / `kSwitchView` to look at another |
 
 ### Where things live

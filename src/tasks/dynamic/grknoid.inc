@@ -583,29 +583,15 @@ gkPtShow:
     rts
 
 // ==========================================
-//  gkExit -- hand the display back, then leave
+//  gkExit -- leave: the exit hands the display over and frees the screen
 // ==========================================
-//  Hand the display back BEFORE freeing the surface, or the VIC is left pointing
-//  at a freed surface.
-//  The parent is the shell: give it the display if it is still alive, otherwise
-//  leave the hand-off to sysExit.
+//  The display and the surface are sysExit's: it hands the display over while the
+//  surface still exists, then releases the slot.
 gkExit:
     //  Music first: stop the player, reap the child and hand the tune buffer back while our
     //  own pages are still ours to run on (the reap yields, so it cannot happen after
     //  the surface goes or the pool has been told we are leaving).
     jsr gkMusicBye
-    lda #SYS_GETTID
-    jsr syscall
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq gkExitFree
-    tax
-    lda taskState,x
-    beq gkExitFree
-    jsr kSwitchView             // X = the shell (kSwitchView preserves X)
-gkExitFree:
-    jsr kFreeScreen
     lda #SYS_EXIT
     jsr syscall
 

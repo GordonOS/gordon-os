@@ -235,8 +235,6 @@ edNoRoom:
 edInitFail:
     jsr edNoRoom                // say why, on our own screen
     jsr kWaitKey                // ...and hold it until acknowledged
-    jsr edGiveDisplay           // hand the display back before freeing it
-    jsr kFreeScreen
     lda #SYS_EXIT
     jsr syscall
 
@@ -687,38 +685,8 @@ edNaOk:
     sta (dataPtr),y             // len++
     rts
 
-// --- edGiveDisplay -- hand the display back BEFORE releasing our surface ---
-//  `edit` owns the framebuffer while it runs (kSwitchView at startup). If we
-//  free that surface first and then exit, sysExit's transferFocusAway runs
-//  with a surfaceless dying task -- and when nothing else looks ALIVE-owned at
-//  that instant (e.g. the shell is swapped out by a pool eviction) it blanks
-//  the display and leaves kbFocus = $ff. The shell then renders into its REU
-//  slot with nothing on screen ("shell responses are not echoed").
-//  Switching the view to our parent (the shell) BEFORE kFreeScreen moves the
-//  display and kbFocus while both surfaces are still intact, so the hand-off
-//  cannot fail -- it works even when the shell is swapped out, because the
-//  framebuffer decision keys on the SURFACE (surfDisplayed/resolve).
-//  No-op when we do not hold the keyboard focus. Clobbers A, X.
-edGiveDisplay:
-    lda #SYS_GETTID
-    jsr syscall                 // A = own slot
-    cmp kbFocus
-    bne edGdRts                 // we do not hold the display -- nothing to hand back
-    tax
-    lda taskParent,x            // our spawner = the shell
-    cmp #$ff
-    beq edGdRts                 // no parent recorded -- leave it to sysExit's hand-off
-    tax
-    lda taskState,x
-    beq edGdRts                 // parent is dead -- sysExit's hand-off decides
-    jsr kSwitchView             // display + kbFocus move to the parent
-edGdRts:
-    rts
-
 edQuit:
-    jsr edGiveDisplay           // hand the display back before freeing it
     jsr edFreeChunks            // release every document chunk
-    jsr kFreeScreen             // release the surface (clean exit)
     lda #SYS_EXIT
     jsr syscall                 // exit -- never returns
 

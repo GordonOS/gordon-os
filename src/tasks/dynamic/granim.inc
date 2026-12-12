@@ -719,10 +719,10 @@ grnDrainLp:
 
 // --- grnRefuse -- report on a screen of our own and exit ---
 //  A task with no surface can show nothing, so a failure takes one: the message
-//  and the name it failed on, held until a key is pressed. Then the display goes
-//  back to the parent BEFORE our surface is freed (a surfless exit blanks the
-//  display), and the live blink block is un-drawn SEI-wrapped first -- the same
-//  handover the film itself uses. In: A/X = message lo/hi, dataPtr = the name.
+//  and the name it failed on, held until a key is pressed, and then the exit hands
+//  the display back and frees the screen. The live blink block is un-drawn
+//  SEI-wrapped before the switch that takes the display -- the film's own rule.
+//  In: A/X = message lo/hi, dataPtr = the name.
 grnRefuse:
     ldy #GRN_MSGL
     sta (dataPtr),y              // the message pointer waits in our own buffer:
@@ -766,20 +766,6 @@ grnRefuse:
     sta kPtr+1
     jsr kPrintString
     jsr kWaitKey                 // hold the message until it is acknowledged
-    lda #SYS_GETTID
-    jsr syscall
-    cmp kbFocus
-    bne grnRefuseFree            // we do not hold the display: nothing to hand back
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq grnRefuseFree            // no parent -- SYS_EXIT's hand-off decides
-    tax
-    lda taskState,x
-    beq grnRefuseFree            // the parent is dead -- same
-    jsr kSwitchView
-grnRefuseFree:
-    jsr kFreeScreen
 grnRefuseExit:
     lda #SYS_EXIT
     jsr syscall

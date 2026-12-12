@@ -521,7 +521,6 @@ pcClear:
     rts
 
 pcExit:
-    jsr kFreeScreen             // release screen before exit
     lda #SYS_EXIT
     jsr syscall
     // never returns

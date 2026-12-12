@@ -59,6 +59,15 @@ freed, because the transfer copies it to the taker and clears the giver's record
 task that frees its own screen early is unaffected, since the release at exit is a no-op.
 No task has to free its screen now — the ten that forgot are correct as written.
 
+**Follow-through.** The tasks that *did* free one — or that handed the display to their
+parent first, through a per-task copy of the recipe in `edit.inc` — lost those blocks:
+`edit`, `basic`, `gortris`, `grknoid`, `granim`, `grview`, `musedit`, `shell` and `sidplay`
+now just exit, and the five hand-over helpers are gone. What that removes is a real
+hazard, not just code: a hand-over followed by a free leaves a window in which the
+displayed surface is a freed slot, and every task carried its own version of the argument
+about it. `grpaint` keeps one free — `gpNoArt` releases the canvas so that the report can
+take a screen of its own, which is a free-and-take, not an exit.
+
 ---
 
 ## Bug #233 — a task switched away inside an REU transfer's split wait resumed with another transfer's registers, and its trigger overwrote the stack and the sprite blocks ✅ CLOSED: it was #235

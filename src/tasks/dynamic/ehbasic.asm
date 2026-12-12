@@ -9480,9 +9480,9 @@ aa_end_basic:
 // ==========================================
 //  lab_exit -- EXIT command: terminate the BASIC task
 // ==========================================
-//  Deletes the persistent workspace file (basicwrk), frees BASIC's own
-//  screen, then exits via syscall 0 (sysExit -> dynFree releases the
-//  pool code pages + data-region record). sysExit never returns. A
+//  Deletes the persistent workspace file (basicwrk), then exits via syscall 0
+//  (sysExit releases the screen and its slot, and dynFree the pool code pages
+//  and data-region record). sysExit never returns. A
 //  crash bypasses this path, so the workspace file survives to be
 //  reused on the next run.
 lab_exit:
@@ -9491,7 +9491,6 @@ lab_exit:
     lda #>msgWorkName
     sta kArg+1
     jsr kReuDelete
-    jsr kFreeScreen             // free the screen allocated at startup
     lda #SYS_EXIT
     jsr syscall                 // exit -- never returns
     jmp lab_exit                // safety (unreachable)
