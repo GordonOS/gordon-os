@@ -9,8 +9,8 @@
 //  splitLineLo and 0 in splitLineHi, and splitArm starts timer B to fire at the
 //  start of that line; splitArm puts splitLineHi back to $FF (none) as it reads it.
 //  A line too close to time (closer than ~8 lines to the split that asks, or one a
-//  delayed split has already passed) fires at once, late, so the frame's chain of
-//  splits goes on; hooks ask for lines in order down the frame. A split's
+//  delayed split has already passed) fires SA_MIN cycles later, late, so the frame's
+//  chain of splits goes on; hooks ask for lines in order down the frame. A split's
 //  register writes are the hook's business: one that changes a register changes it
 //  back in a later split, or the frame call (X = 0) sets the frame's values.
 //
@@ -63,6 +63,14 @@ tnSplit:
     jsr hookRun                 // ...then on into splitArm, below
 
 // --- splitArm -- timer B for the line the hook asked for (splitLineLo), if any ---
+//  WARNING: TIMER B MUST NOT RUN OUT BEFORE THIS NMI'S RTI. The NMI is taken on an
+//  edge, and `sei` does not hold it off, so a count shorter than the way out
+//  (54 cycles from the trigger to the rti, plus a bad line's 40 and the sprites'
+//  19 the CPU can lose on the way) starts a second NMI on top of this one. During
+//  a task switch-in the NMI runs on the 16 bytes stackDma parks SP in, and a
+//  second frame there wraps onto $01FF: the incoming task's top of stack, its
+//  saved PC among it. SA_MIN is the shortest count armed.
+.const SA_MIN = 128
 splitArm:
     ldy #$ff
     lda splitLineHi
@@ -103,10 +111,14 @@ saRead:                         //  timer A, read consistently: high, low, high 
     tax
     tya
     adc saP+1
-    bpl saArm
-    lda #0                      // the line is reached already (a split delayed, or one
-    ldx #8                      //   asked too close): fire at once, late, so the
-saArm:                          //   frame's chain goes on
+    bmi saSoon                  // the line is reached already
+    bne saArm                   // 256 cycles or more away
+    cpx #SA_MIN
+    bcs saArm
+saSoon:                         // reached, or too close for this NMI to end first:
+    lda #0                      //   fire SA_MIN cycles from now, late, so the
+    ldx #SA_MIN                 //   frame's chain goes on
+saArm:
     stx $dd06
     sta $dd07
     lda #%00011001              // timer B: start, one-shot, load the latch now

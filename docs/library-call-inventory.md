@@ -805,7 +805,7 @@ No call sites in the current source tree.
 |---|---|---:|---:|---|
 | [`kSpriteVLook`](#kspritevlook) | `$429F` | 1 | 1 | Set a virtual sprite's colour and image slot (0-7, sharing the eight `$0200` frames). `A` = virtual, `X` = colour, `Y` = image slot. |
 | [`kSpriteVOff`](#kspritevoff) | `$42A8` | 1 | 1 | Stop multiplexing and take the hook out, so the library can be released. |
-| [`kSpriteVPos`](#kspritevpos) | `$429C` | 1 | 1 | Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-31, `A` = x lo, `Y` = y, `C` = x high bit. |
+| [`kSpriteVPos`](#kspritevpos) | `$429C` | 1 | 1 | Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit. |
 | [`kSpriteVUpdate`](#kspritevupdate) | `$42A5` | 1 | 1 | Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none). |
 | [`kSpriteVHide`](#kspritevhide) | `$42A2` | 0 | 0 | Stop drawing a virtual sprite; `A` = virtual. |
 
@@ -815,28 +815,24 @@ No call sites in the current source tree.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVOff
 
 `$42A8` — Stop multiplexing and take the hook out, so the library can be released.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVPos
 
-`$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-31, `A` = x lo, `Y` = y, `C` = x high bit.
+`$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVUpdate
 
 `$42A5` — Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none).
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVHide
 
 `$42A2` — Stop drawing a virtual sprite; `A` = virtual.

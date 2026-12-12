@@ -17,6 +17,9 @@
 //  Input:  A = char (screencode), X = col (0-39), Y = row (0-24)
 //  Output: X preserved
 //  Clobbers: A, Y, kArg+2, kArg+3, kPtr
+//  Its address is ABI (string.lib's line editor links it; main.asm pins it).
+.assert "gfx.inc fits below blitChar ($EFF8)", (* <= $EFF8) ? 1 : 0, 1
+.pc = $EFF8
 blitChar:
     stx kArg+2                  // col
     sty kArg+3                  // row

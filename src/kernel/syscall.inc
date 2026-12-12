@@ -104,43 +104,59 @@ kbAnyKey:
 // ==========================================
 //  reuDma8 -- 8 bytes from the REU to a C64 address, split at a bank top
 // ==========================================
-//  The font DMA is one 8-byte read, and a font file need not begin on a bank
-//  boundary (`compact` moves files). The length register is 16 bits and the
-//  bank is a separate register, so a transfer must be clamped to the end of its
-//  bank: an 8-byte read that reached $FFFF would otherwise take those bytes and
-//  then restart at $0000 of the SAME bank, which is a different glyph.
-//  So a source in the last 8 bytes of a bank becomes two transfers: the tail of
-//  this bank, then the rest at address 0 of the next one. r8Cross does that
-//  half; it lives in the kernel data block's free run at $42B7 because the
-//  core has no room to grow.
+//  The font DMA is one 8-byte read, and a font file can start at any byte of the
+//  filesystem (files are packed, and `compact` moves them). A transfer must stop
+//  at the end of its bank: an 8-byte read that reached $FFFF would go on at
+//  $0000 of the SAME bank on some REUs, which is a different glyph. So a source
+//  in the last 7 bytes of a bank becomes two transfers: the tail of this bank,
+//  then the rest at $0000 of the next one.
 //
 //  In:  A = the REU bank, $DF02/$DF03 = C64 destination, $DF04/$DF05 = REU
 //       address, $DF06 = the REU bank
 //  Out: 8 bytes written there; $DF01-$DF08/$DF0A used
 //  Clobbers: A, X, Y
-//  The bank is TAKEN IN A, not read back from $DF06: on a REU larger than
-//  512 KB the bank latch's upper five bits read as 1s, so $DF06 gives bank|$F8
-//  and the crossing path's "+1" would leave bank 0.
+//  WARNING: THE BANK IS TAKEN IN A, NEVER READ BACK FROM $DF06. On a REU larger
+//  than 512 KB the bank latch's upper bits read as 1s, so $DF06 gives bank|$F8
+//  and "+1" from it would give bank 0. The second transfer's REU address and
+//  bank are written whole; its C64 address is the one the first transfer left
+//  in $DF02/$DF03 (no autoload: the REU advances it past the bytes it moved --
+//  the same behaviour reuRun's pieces are built on).
 //  Callers hold SEI -- the REU registers are shared with the scheduler.
+//  The tests run in X, so the bank stays in A and the common path pays nothing
+//  for it.
 reuDma8:
-    tay                         // the bank, for the crossing path
-    lda #0
-    sta $df0a                   // increment the REU address (both transfers)
-    sta $df08                   // length hi: neither transfer is a full page
-    lda $df05
-    cmp #$ff
-    bne r8One                   // not the top of a bank
-    lda $df04
-    cmp #$f9
+    ldx #0
+    stx $df0a                   // increment both addresses (both transfers)
+    stx $df08                   // length hi: neither transfer is a full page
+    ldx $df05
+    inx
+    bne r8One                   // not the top of a bank ($FF + 1 = 0)
+    ldx $df04
+    cpx #$f9
     bcc r8One                   // $F9-$FF is the only crossing start
-    jmp r8Cross
-    //  r8Cross's bytes are given back here as a sled so this routine keeps its
-    //  size: gfxColorPending and the core end are pinned addresses.
-    .fill 46, $ea
+    tay                         // the bank
+    txa
+    eor #$ff
+    tax                         // $FF - lo = len1 - 1 (0..6)
+    inx                         // len1: 1..7 bytes to the bank's end
+    stx $df07
+    lda #$91
+    sta $df01                   // transfer 1: the tail of this bank
+    lda #0
+    sta $df04                   // the rest starts at the next bank's $0000
+    sta $df05
+    iny
+    sty $df06                   // the next bank, from the bank passed in
+    txa
+    eor #$ff
+    clc
+    adc #9                      // len2 = 8 - len1: 1..7, never 0
+    bne r8Len                   // always
 r8One:
     lda #8
-    sta $df07
-    lda #$91
+r8Len:
+    sta $df07                   // length lo; hi is 0 (written above, and the
+    lda #$91                    //   REU leaves 0 after transfer 1)
     sta $df01
     rts
 

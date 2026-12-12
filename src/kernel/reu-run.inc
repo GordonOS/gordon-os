@@ -11,12 +11,8 @@
 //  is a length and a trigger. With an address fixed (the fills) the fixed side
 //  simply stays fixed. An NMI between pieces touches no REU register. A length of
 //  0 is 64 KB, as for a single transfer.
-//  WARNING: A TASK SWITCH BETWEEN PIECES IS NOT SURVIVABLE YET. splitGate waits with
-//  the addresses already advanced, and `sei` does not mask the CIA #2 NMI, so a tick
-//  that switches tasks (and a screen change in it moves data) leaves $DF02-$DF0A
-//  describing that other transfer; the next piece then moves the wrong bytes to the
-//  wrong place. Fixing it means keeping the running addresses in kPtr/kArg (both
-//  per-task) and re-establishing the registers per piece (docs/bugs.md #233).
+//  The advanced addresses survive the per-piece splitGate wait because the callers
+//  hold `sei`: no tick, so no task switch, and the NMI uses no REU register.
 //  Clobbers A only: the primitives' callers keep X and Y across a transfer.
 //  Leaves the status unread (the callers' reuWait reads it).
 reuRunArg:

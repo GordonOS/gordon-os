@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **261 bytes across 32 pockets** |
+| Free space in the kernel's address space | **275 bytes across 35 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **73 bytes** (`$CCC3-$CD0B`, after the boot task); the kernel core's own growth room is 39 bytes (`$0F79-$0F9F`) |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
@@ -476,7 +476,7 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (261B / 32 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Kernel address space tight (275B / 35 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
 | Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

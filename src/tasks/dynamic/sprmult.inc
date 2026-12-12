@@ -407,6 +407,8 @@ sprmCiJ:
     bcs sprmCNext
     lda sprmOrd,x
     sta sprmLo
+    tay
+    lda sprmYI,y                 // the lower ball's y
     ldx sprmUp
     sec
     sbc sprmYI,x                 // dy = y_lower - y_upper, either sign (the order
@@ -462,10 +464,9 @@ sprmSoNext:
 //  sprmHit -- separate balls sprmI and sprmJ if their boxes overlap, and swap
 //  their velocities on that axis if they are closing.
 //  Clobbers A, X, Y, SPRM_T0, sprmDx*/sprmDy*/sprmADy/sprmPen/sprmS1..3.
-//  The velocity is a signed 8.8 word -- vxF:vxL:vxH in x, vyF:vyI in y (every
-//  |v| is under 1 px/frame, so the middle byte is the position's carry / the
-//  sign extension) -- so a relative velocity is one 16-bit `sbc` chain and its
-//  sign is the top bit of the second byte of that word.
+//  The velocity is signed fixed point -- vxF:vxL:vxH in x (fraction, integer,
+//  sign extension), vyF:vyI in y -- so a relative velocity is one `sbc` chain
+//  over the same bytes, and its sign is the top bit of the last one.
 sprmHit:
     ldy sprmJ
     ldx sprmI
@@ -512,18 +513,20 @@ sprmHitAbs:
     clc
     adc #SPRM_BW-SPRM_BH         // 3
     cmp sprmDxLo
-    bcc sprmHitVert              // |dx| < |dy|+3: the y overlap is the smaller
+    bcs sprmHitVert              // |dy|+3 >= |dx|: the y overlap is the smaller
     //  --- horizontal: pen = 24 - |dx| ---
     lda #SPRM_BW
     sec
     sbc sprmDxLo
     sta sprmPen
-    //  closing? sign(dx) vs sign(vx_i - vx_j), in the velocity's middle byte
-    lda sprmXF,x
+    //  closing? sign(dx) against sign(vx_i - vx_j): opposite signs close
+    lda sprmVxF,x
     sec
-    sbc sprmXF,y
+    sbc sprmVxF,y
     lda sprmVxL,x
     sbc sprmVxL,y
+    lda sprmVxH,x
+    sbc sprmVxH,y
     eor sprmDxSgn
     bpl sprmHitSepX              // separating: separate, but do not swap
     jsr sprmSwapX
@@ -547,9 +550,9 @@ sprmHitVert:
     sec
     sbc sprmADy
     sta sprmPen
-    lda sprmYF,x                 // the same closing test in y
+    lda sprmVyF,x                // the same closing test in y
     sec
-    sbc sprmYF,y
+    sbc sprmVyF,y
     lda sprmVyI,x
     sbc sprmVyI,y
     eor sprmDySgn
@@ -584,7 +587,7 @@ sprmSplit:
     sta sprmPenB                 // ... the rest to J
     rts
 
-//  Move X's x (16-bit) left by sprmPenA / right by sprmPenA ...
+//  Move X's x (16-bit) right by sprmPenA (Shl: adds) / left (Shr: subtracts) ...
 sprmShlI:
     lda sprmXL,x
     clc

@@ -4,7 +4,7 @@
 // ==========================================
 
 // ==========================================
-//  spriteCommit -- chain tail (kernel.asm, after dphAbiCheck)
+//  spriteCommit -- chain tail (kernel.asm, after reu-go.inc)
 // ==========================================
 //  Called once per frame by the NMI frame service (nmi.inc), in the frame's
 //  invisible lines (PAL line 300, NTSC line 13) and only when the NMI is on time,

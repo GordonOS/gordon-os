@@ -16,14 +16,11 @@
 //  than REU_CHUNK goes as pieces (reuRun, reu-run.inc), so
 //  the NMI frame timer is never held off longer than one.
 //
-//  WARNING: THE SPLIT GATE COMES BEFORE THE SET-UP, NEVER AFTER IT.
-//  splitGate spins (up to 1,280 cycles) and `sei` does not mask the CIA #2
-//  NMI, so a task switch can land inside it -- and the tick's own path moves
-//  data (the per-task stack image, sprInstall, a surface swap on a screen
-//  change), which leaves $DF02-$DF0A describing THAT transfer. Anything set
-//  before the wait would then be triggered with another transfer's addresses:
-//  a 300-byte DMA aimed at $0100 overwrites the live stack, the sprite blocks
-//  and the saved stack images. A wait with no state pending costs nothing.
+//  The primitives run under `sei`, so no task switch can land between the
+//  set-up and the trigger: switches happen only in the IRQ tick (irq.inc). The
+//  NMI is not masked, and is safe because it never touches an REU register
+//  (nmi.inc). splitGate runs before the set-up; a wait with nothing set up
+//  holds no state.
 //
 //  Common parameter block (ToC64/FromC64):
 //    kPtr/kPtr+1  = C64 address

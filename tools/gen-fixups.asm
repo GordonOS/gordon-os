@@ -1941,68 +1941,6 @@
     }
     .word $FFFF
 
-// --- swtest - TEMPORARY bench: asks for screens 0/1/2 every 40 frames so the display hand-over can be exercised with no keyboard and no monitor - delete after the S2 crash investigation ---
-.var swtestBase     = LoadBinary("../tasks-out/temp/swtest.base.bin")
-.var swtestShift    = LoadBinary("../tasks-out/temp/swtest.shift.bin")
-.var swtestCheck    = LoadBinary("../tasks-out/temp/swtest.check.bin")
-.var swtestNameLen  = swtestBase.get(12)
-.var swtestCodeSize = swtestBase.getSize() - 256
-.var swtestFixups   = List()
-
-// scan: a code byte that advanced by exactly one page is a high byte.
-// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
-// an unmasked difference is only correct while no byte crosses $80.
-.for (var i = 256; i < swtestBase.getSize(); i++) {
-    .if (((swtestShift.get(i) & $FF) - (swtestBase.get(i) & $FF)) == 1) {
-        .eval swtestFixups.add(i - 256)
-    }
-}
-.print "swtest: " + swtestCodeSize + " bytes of code, " + swtestFixups.size() + " fixups"
-
-// verify fixups: base + 2 pages must equal check.
-.for (var f = 0; f < swtestFixups.size(); f++) {
-    .var idx = 256 + swtestFixups.get(f)
-    .if ((((swtestBase.get(idx) & $FF) + 2) & $FF) != (swtestCheck.get(idx) & $FF)) {
-        .error "swtest: fixup verify failed at code offset " + swtestFixups.get(f)
-    }
-}
-
-// verify position independence: every NON-fixup byte must be equal.
-.var swtestFi = 0
-.for (var i = 256; i < swtestBase.getSize(); i++) {
-    .if ((swtestFi < swtestFixups.size()) && (i - 256 == swtestFixups.get(swtestFi))) {
-        .eval swtestFi++
-    } else {
-        .if ((swtestBase.get(i) & $FF) != (swtestCheck.get(i) & $FF)) {
-            .error "swtest: non-fixup byte changed at code offset " + (i - 256)
-        }
-    }
-}
-.print "swtest: relocation verification OK"
-
-.segmentdef swtestFinal [outBin="../tasks-out/swtest.bin"]
-.segment swtestFinal
-
-// magic byte 1 (+0) is shared.
-.fill 2, swtestBase.get(i)
-
-// Header: flags..name, then the fixup trailer (16-bit count + the
-// table offset), then zero padding up to byte 255, which carries the
-// interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + swtestNameLen, swtestBase.get(2 + i)      // flags..name
-    .word swtestFixups.size()                          // fixup count (16-bit)
-    .word 256 + swtestCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + swtestNameLen > 255) {
-        .error "swtest: header overflow"
-    }
-    .fill 255 - (17 + swtestNameLen), 0                // pad up to the version byte
-    .byte swtestBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
-    .fill swtestCodeSize, swtestBase.get(256 + i)         // code body
-    .for (var f = 0; f < swtestFixups.size(); f++) {
-        .word swtestFixups.get(f)
-    }
-    .word $FFFF
-
 // --- speed - declares the machine's speed; scales blink/keyrpt and feeds sysSpeedShift ---
 .var speedBase     = LoadBinary("../tasks-out/temp/speed.base.bin")
 .var speedShift    = LoadBinary("../tasks-out/temp/speed.shift.bin")
@@ -2251,7 +2189,7 @@
     }
     .word $FFFF
 
-// --- sprmult - libMask $1080 (sprite.lib + sprmult.lib): 32 VIRTUAL sprites on the 8 hardware slots -- the multiplexer demo and bench. Deterministic lattice of 32 coloured balls (index-derived positions and velocities, not kRandom), fixed-point bounce in the display window, one kSpriteVUpdate per displayed frame with a chained task hook that steps the border per event. q exits. docs/lib-sprmult.md ---
+// --- sprmult - libMask $1080 (sprite.lib + sprmult.lib): 16 VIRTUAL sprites on the 8 hardware slots -- the multiplexer demo and bench. Deterministic lattice of 16 coloured balls (index-derived positions and velocities, not kRandom), fixed-point bounce in the display window, one kSpriteVUpdate per displayed frame with a chained task hook that steps the border per event. q exits. docs/lib-sprmult.md ---
 .var sprmultBase     = LoadBinary("../tasks-out/temp/sprmult.base.bin")
 .var sprmultShift    = LoadBinary("../tasks-out/temp/sprmult.shift.bin")
 .var sprmultCheck    = LoadBinary("../tasks-out/temp/sprmult.check.bin")
@@ -3491,7 +3429,7 @@
     }
     .word $FFFF
 
-// --- sprmultlib - lib 12 (EAGER), relocatable; the virtual-sprite multiplexer behind five call entries (pos/look/hide/update/off, calls 49-53) -- up to 32 virtual sprites on the eight hardware slots, scheduled once a frame and published by the task frame hook at raster splits. Eager because its hook is an absolute address: a lazy library can be reloaded at a different pool address. docs/lib-sprmult.md ---
+// --- sprmultlib - lib 12 (EAGER), relocatable; the virtual-sprite multiplexer behind five call entries (pos/look/hide/update/off, calls 49-53) -- up to 16 virtual sprites on the eight hardware slots, scheduled once a frame and published by the task frame hook at raster splits. Eager because its hook is an absolute address: a lazy library can be reloaded at a different pool address. docs/lib-sprmult.md ---
 .var sprmultlibBase     = LoadBinary("../tasks-out/temp/sprmultlib.base.bin")
 .var sprmultlibShift    = LoadBinary("../tasks-out/temp/sprmultlib.shift.bin")
 .var sprmultlibCheck    = LoadBinary("../tasks-out/temp/sprmultlib.check.bin")

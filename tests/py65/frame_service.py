@@ -28,7 +28,7 @@
 * Raster splits (frame-split.inc): splitArm turns the line a hook asked for into a
   timer B count (A_now - T0 + L x cycles-per-line) on PAL, NTSC and the first NTSC VIC,
   starts timer B one-shot ($19) and takes the request back ($FF); a line already
-  reached fires at once (count 8), and no request starts nothing. A timer B NMI calls the displayed task's
+  reached, or under SA_MIN (128) cycles away, fires 128 cycles on, and no request starts nothing. A timer B NMI calls the displayed task's
   hook with the next event number, and not when the display has changed hands; a
   frame hook's request arms timer B. splitGate waits while a split is under 1,280
   cycles away.
@@ -238,9 +238,19 @@ for std, cyc, t0, name in ((0, 63, 19655 - 12 * 63, "PAL"), (1, 65, 17094 + 13 *
     cnt, crb, hi = arm(std, 15000, 100)
     check("split: %s, line 100 at timer A 15000 -> timer B %d, started one-shot, request taken"
           % (name, want), (cnt, crb, hi) == (want, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
+SA_MIN = 128                                  # frame-split.inc: the shortest count armed
 cnt, crb, hi = arm(0, 2000, 100)
-check("split: a line already reached fires at once (timer B 8), so the chain goes on",
-      (cnt, crb, hi) == (8, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
+check("split: a line already reached fires SA_MIN cycles on (timer B 128), so the chain goes on",
+      (cnt, crb, hi) == (SA_MIN, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
+t0 = 19655 - 12 * 63 + LEAD * 63 - 40
+for ahead in (1, SA_MIN - 1):                 # due before this NMI could reach its rti
+    cnt, crb, hi = arm(0, t0 - 100 * 63 + ahead, 100)
+    check("split: a line %d cycles ahead is held to SA_MIN (no second NMI on top of this one)"
+          % ahead, (cnt, crb, hi) == (SA_MIN, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
+for ahead in (SA_MIN, 255, 256):              # far enough: armed as asked
+    cnt, crb, hi = arm(0, t0 - 100 * 63 + ahead, 100)
+    check("split: a line %d cycles ahead is armed as asked" % ahead,
+          (cnt, crb, hi) == (ahead, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
 cnt, crb, hi = arm(0, 15000, 100, hi=0xFF)
 check("split: no request starts nothing", crb == 0, "$%02X" % crb)
 

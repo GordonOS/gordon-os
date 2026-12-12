@@ -745,12 +745,6 @@ libNameSprmult: .text "sprmult.lib"; .byte 0
 .assert "sprmult.lib's entries + name fit the $429C run", (sprmultEntriesEnd <= $4304) ? 1 : 0, 1
 
 // ==========================================
-//  reuDma8's bank-crossing half -- the rest of the $429C run
-// ==========================================
-.import source "kernel/reu-dma8-split.inc"
-.assert "r8Cross fits the $429C run", (r8CrossEnd <= $4304) ? 1 : 0, 1
-
-// ==========================================
 //  Scratch text buffer -- 1 KB at $C400-$C7FF
 //  When a bitmap is displayed, background text tasks render
 //  here instead of their C64 screen buffer at $2000+slot*$0400.

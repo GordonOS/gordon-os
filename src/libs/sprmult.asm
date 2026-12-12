@@ -5,7 +5,7 @@
 //  slots, drawn by moving the slots down the screen behind the beam with the
 //  kernel's raster splits (frame-split.inc).
 //
-//      call 49  kSpriteVPos     X = virtual 0-31, A = x lo, Y = y, C = x high bit
+//      call 49  kSpriteVPos     X = virtual 0-15, A = x lo, Y = y, C = x high bit
 //      call 50  kSpriteVLook    A = virtual, X = colour, Y = image slot 0-7
 //      call 51  kSpriteVHide    A = virtual -- stops it being drawn
 //      call 52  kSpriteVUpdate  kPtr = the task's own hook (0 = none); once a frame
@@ -170,6 +170,7 @@ sprVNSplit: .byte 0                 // splits this frame
 sprVLNB:    .fill 2, 0              // per bank: the last entry (N + the bank bias)
 sprVLNSplit:.fill 2, 0              // per bank: the band count
 sprVBank:   .byte 0                 // the bank holding the last COMPLETE plan
+sprVLatch:  .byte 0                 // the bank the last frame call latched (NMI)
 sprVBiasTab:.byte 0, SPRM_VCOUNT    // bank -> the bias that selects it
 sprVOwner:  .byte $ff               // the slot that built the schedule ($FF = none)
 sprVSeq:    .byte 0                 // the event the hook is serving (NMI)
@@ -210,7 +211,7 @@ sprVHook:   .word sprVHookCode      // our hook's address, so the call need not 
 // ==========================================
 //  kSpriteVPos -- place a virtual sprite, and turn it on
 // ==========================================
-//  Input:  X = virtual sprite (0-31; 32+ rejected), A = x LOW byte, Y = y,
+//  Input:  X = virtual sprite (0-15; 16+ rejected), A = x LOW byte, Y = y,
 //          C = x high bit
 //  Output: C=0 applied / C=1 rejected (virtual sprite out of range, or not the
 //          display owner)
@@ -264,7 +265,7 @@ spBad:
 // ==========================================
 //  kSpriteVLook -- a virtual sprite's colour and image
 // ==========================================
-//  Input:  A = virtual sprite (0-31), X = colour (0-15), Y = image slot (0-7)
+//  Input:  A = virtual sprite (0-15), X = colour (0-15), Y = image slot (0-7)
 //  Output: C=0 applied / C=1 rejected (an argument out of range, or not the
 //          display owner)
 //  The image slot is one of the eight 64-byte frames the task loaded with
@@ -313,7 +314,7 @@ sprVLookBad:
 // ==========================================
 //  kSpriteVHide -- stop drawing a virtual sprite
 // ==========================================
-//  Input:  A = virtual sprite (0-31)
+//  Input:  A = virtual sprite (0-15)
 //  Output: C=0 applied / C=1 rejected (out of range, or not the display owner)
 //  The position, colour and image are kept, so kSpriteVPos brings it back where
 //  it was. A hidden sprite frees its hardware slot on the next update.
@@ -374,7 +375,16 @@ sprVUpdate:
     sta sprVChain
     lda curTask
     sta sprVOwner               // the schedule is this slot's
+    //  ONE BUILD PER FRAME CALL. The build writes the bank sprVBank is not, and a
+    //  frame call latches sprVBank for the whole picture. Once a build has flipped
+    //  and no frame call has latched it yet, the bank a new build would write IS
+    //  the one this picture's splits read, so the new build waits: the waiting
+    //  plan is used, and the next call after the frame call builds.
+    lda sprVBank
+    cmp sprVLatch
+    bne suBuilt
     jsr sprVBuild
+suBuilt:
     //  The shadow is NOT used: the multiplexer publishes all eight slots itself,
     //  from the hook, every frame. The commit's own publish is therefore empty
     //  ($D015 = 0 at line 0, because this task's sprShEnable is 0), and the
@@ -415,6 +425,12 @@ sprVOff:
     lda #0
     sta taskHookHi,x            // the hook goes first
     sta taskHookLo,x
+    lda sprVOwner               // the shared state is torn down only by its owner
+    bmi soClear                 //   (or when nobody has built a schedule): another
+    cmp curTask                 //   task's call must not blank the displayed one
+    bne soDone
+soClear:
+    lda #0
     sta sprVNSplit
     sta sprVChain
     sta sprVChain+1
@@ -430,6 +446,7 @@ soClr:
     sta sprVOn,x
     dex
     bpl soClr
+soDone:
     cli
     clc
     rts
@@ -564,6 +581,9 @@ bgTake:
     lda sprVTmp1
     clc
     adc #SPRM_SPR_H
+    bcc bgReady
+    lda #$ff                    // drawn past line 255: busy for the rest of the frame
+bgReady:                        //   (a wrapped value would free the slot at once)
     sta sprVReady,x             // the slot is drawn on until this line
     ldy sprVK
     lda sprVTmp0
@@ -699,6 +719,7 @@ shOwner:
     cpx #0
     bne shBand
     ldx sprVBank                // the bank the last complete plan went into
+    stx sprVLatch               // ...is this picture's: no build may write it now
     lda sprVBiasTab,x
     sta sprVHk6                 // this frame's bias (same for both arrays)
     lda sprVLNB,x

@@ -355,5 +355,58 @@ for name, ys in CASES:
           got == sorted((xs[i], ys[i]) for i in range(VCOUNT)),
           "got %s" % (got,))
 
+# ---------------------------------------------------------------------------
+#  A sprite drawn past line 255 keeps its slot busy for the rest of the frame
+# ---------------------------------------------------------------------------
+mpu, mem = machine()
+setup(mem)
+place(mpu, mem, 0, 100, 236)                 # drawn on 236-256: its end wraps a byte
+place(mpu, mem, 1, 140, 250)
+call(mpu, mem, ENT_UPDATE, a=0, x=0, y=0)
+hook = mem[K["taskHookHi"] + 1] << 8 | mem[K["taskHookLo"] + 1]
+drawn, _b = draw_frame(mpu, mem, hook)
+check("y 236 and y 250: both drawn, in two different slots",
+      len(drawn) == 2 and drawn[0][0] != drawn[1][0], drawn)
+
+# ---------------------------------------------------------------------------
+#  kSpriteVOff from a task that does not own the multiplexer leaves it alone
+# ---------------------------------------------------------------------------
+mpu, mem = machine()
+setup(mem)
+for i in range(4):
+    place(mpu, mem, i, 40 + 30 * i, Y0 + 30 * i)
+call(mpu, mem, ENT_UPDATE, a=0, x=0, y=0)
+hook = mem[K["taskHookHi"] + 1] << 8 | mem[K["taskHookLo"] + 1]
+mem[K["taskHookHi"] + 2], mem[K["taskHookLo"] + 2] = 0x12, 0x34
+setup(mem, task=2, focus=1)
+call(mpu, mem, ENT_OFF)
+check("kSpriteVOff from another task: only its own hook comes out",
+      mem[K["taskHookHi"] + 2] == 0 and mem[K["taskHookHi"] + 1] == hook >> 8)
+setup(mem, task=1, focus=1)
+drawn, _b = draw_frame(mpu, mem, hook)
+check("kSpriteVOff from another task: the owner's four sprites are still drawn",
+      len(drawn) == 4, len(drawn))
+call(mpu, mem, ENT_OFF)
+drawn, _b = draw_frame(mpu, mem, hook)
+check("kSpriteVOff from the owner: nothing is drawn", len(drawn) == 0, len(drawn))
+
+# ---------------------------------------------------------------------------
+#  A second kSpriteVUpdate before the frame call does not touch the waiting plan
+# ---------------------------------------------------------------------------
+mpu, mem = machine()
+setup(mem)
+place(mpu, mem, 0, 100, 100)
+call(mpu, mem, ENT_UPDATE, a=0, x=0, y=0)
+place(mpu, mem, 1, 160, 150)                 # a new sprite: only a build schedules it
+carry = call(mpu, mem, ENT_UPDATE, a=0, x=0, y=0).p & 1
+hook = mem[K["taskHookHi"] + 1] << 8 | mem[K["taskHookLo"] + 1]
+drawn, _b = draw_frame(mpu, mem, hook)
+check("two updates before one frame call: C=0, and the frame shows the first plan",
+      not carry and [(d[1], d[2]) for d in drawn] == [(100, 100)], drawn)
+call(mpu, mem, ENT_UPDATE, a=0, x=0, y=0)
+drawn, _b = draw_frame(mpu, mem, hook)
+check("...and the update after that frame call schedules the new sprite",
+      sorted((d[1], d[2]) for d in drawn) == [(100, 100), (160, 150)], drawn)
+
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

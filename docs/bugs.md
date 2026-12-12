@@ -19,7 +19,12 @@
 # ACTIVE BUGS
 
 
-## Bug #233 — a task switched away inside an REU transfer's split wait resumed with another transfer's registers, and its trigger overwrote the stack and the sprite blocks ✅ FIXED (2026-12-11)
+## Bug #233 — a task switched away inside an REU transfer's split wait resumed with another transfer's registers, and its trigger overwrote the stack and the sprite blocks ✅ CLOSED: it was #235
+
+**Status.** The mechanism below cannot happen: `kReuToC64`/`kReuFromC64` run under `sei`, task
+switches happen only in the IRQ tick, and nothing in the NMI touches an REU register. The crash
+was #235. The reordering this entry made (`splitGate` before the set-up) is size-neutral and
+stays.
 
 **Symptom.** `run pan`, then `run sprmult`, then switch the displayed screen between them
 a few times: eventually the kernel's crash protection reports `task N crashed at $02fe`
@@ -62,7 +67,14 @@ relocation. `kReuDmaRange`'s `reuFsFile`/`reuFsLen`/`reuFsFlags` scratch is shar
 `sprFrameDma` and the surface DMAs for the same reason: a display change during a long FS
 sequence can corrupt that task's transfer, and that is older than S2.
 
-## Bug #234 — a display change left 48 REU pieces open, so `pan` and the demo crashed each other out ✅ FIXED (2026-12-11)
+## Bug #234 — a display change left 48 REU pieces open, so `pan` and the demo crashed each other out ✅ CLOSED: it was #235
+
+**Status.** `doGfxSwitch` runs under `sei`, so no task switch can land in its transfers, and the
+NMI uses no REU register: the NMI muting described below was not needed and is removed. The
+`surfBlk` table and loop stay. With the muting's 21 bytes and two sleds gone, the chain holds
+14 B at the top of its tail (`$FC31`), 8 B below `blitChar` (`$EFF0`) and 2 B below
+`doGfxSwitch` (`$EDDF`), after `dphAbiCheck` (20 B) moved from the tail into the run below
+`doGfxSwitch`. The crash was #235.
 
 **Symptom.** With #233 in, `run pan` + `run sprmult` and repeated F-key switching still
 crashed a task at `$02xx` every so often; `view <id>` does the same thing, because both reach
@@ -108,48 +120,39 @@ survives a round trip intact -- its decoded text before and after is identical, 
 from the framebuffer.
 
 
-## Bug #235 — a display switch can kill the running task at a garbage PC ⚠️ OPEN
+## Bug #235 — a display switch can kill the running task at a garbage PC ✅ FIXED (2026-12-12)
 
 **Symptom.** With `sprmult` displayed and another task with its own surface alive (`pan` was
 used), switching the displayed screen repeatedly kills a task. `crashPc` lands at a wildly
-varying address -- `$02FE`, `$D01C`, `$AF00`, `$000E`, `$9998` and `$00FF` have all been seen --
-and `crashSlot` is whichever task was running, `sprmult` most of the time and `pan` once. The
-machine itself keeps running and the surviving tasks carry on.
+varying address -- `$02FE`, `$D01C`, `$D210`, `$AF00`, `$000E`, `$9998` and `$00FF` have all
+been seen -- and `crashSlot` is whichever task was running. The machine itself keeps running.
 
-**How it is reproduced.** A hand-driven F-key session hits it within a few switches. Two things
-that do NOT work have cost a lot of time and are worth writing down: poking the key ring switches
-nothing (F-keys are read by `kbPoll`'s matrix scan, not the ring, so `kbScreenReq` at `$CDDD` has
-to be written directly), and driving the switch from a monitor script perturbs the timing enough
-to hide the fault. The reliable driver is the bench task `swtest` -- a `.com`, so it is TYPED, not
-`run` -- which asks for screens 0/1/2 every 40 frames; the machine is then left alone and
-`temp/bench.py` samples `crashSlot` and `frameCount` every 5 s and prints one RESULT line. With
-the ball-pit rework it dies 4 s in; the committed pair needs 46 s, so a short "clean" run means
-nothing.
+**Root cause: a second NMI on top of the first, while SP is parked.** `splitArm` started timer B
+with a count of 8 when the line a hook asked for was already reached. Timer B then ran out
+before the NMI reached its `rti`, and the NMI is taken on an edge, which `sei` does not hold
+off, so a second NMI started inside the first. On a task's own stack that costs ~25 bytes and
+nothing more. But `stackDma` parks SP at `$0F` for the switch-in transfer, and the CPU is
+halted during that transfer, so an NMI that came due meanwhile is taken with SP parked. Two
+nested NMI frames need more than the 16 bytes there: the inner one's `jsr hookRun` wraps to
+`$01FF`, the incoming task's top of stack, where a task with a shallow stack keeps the frame
+the tick saved it with. The scheduler's `rti` then pops a PC out of NMI data. `sprmult` arms a
+split per band, and its adaptive band lines put bands close together, so a late split is
+common; with a second task alive, task switches are frequent. The display switch itself plays
+no part.
 
-**Measured, 100 switches per variant, committed demo throughout.** The ball-pit library dies at
-4 s; the committed library dies at 46 s; `SPRM_YMIN` 52 against 64 makes no difference; capping
-the bands at 8 makes no difference; disabling `sprRestoreFrames` makes no difference; clamping the
-first band's line to 44 or more makes no difference.
+**Fix.** `splitArm` never arms a count under `SA_MIN` (128 cycles): the way out of the NMI is
+54 cycles, plus a bad line's 40 and the sprites' 19 the CPU can lose on it. A line closer than
+that, or already reached, fires 128 cycles on -- late, as before, and the chain goes on. +6 bytes
+in frame-split.inc. `tests/py65/frame_service.py` checks counts of 1, 127, 128, 255 and 256
+cycles and the reached line.
 
-**What that means.** The failure predates the ball-pit rework -- the committed library fails the
-same way, ten times less often -- and the newer planner (each band's line chosen adaptively)
-makes it far more likely. It is not the library's data handling: under py65 the demo and the real
-library run 2,000 ticks with no fault. It is a hand-over or kernel-context fault.
+**Verified in VICE** (`pan` + `sprmult` + a bench task asking for screens 0/1/2 every 40 frames):
+the kernel before the fix crashed at 5 s (`$02FE`); the fixed kernel with `SA_MIN` set back to 8
+crashed at 5 s (`$D210`); the fixed kernel ran 150 s and 196 s clean, all four tasks alive. The
+raster-split and frame-hook VICE tests pass.
 
-**Ruled out.** NMI nesting (nothing in the NMI path clears I); the frame DMA
-(`sprRestoreFrames` disabled still crashes); band count; the band line; `SPRM_YMIN`.
-
-**Suspect.** `srcPtr` (`$F9`/`$FA`) is per-task kernel ZP, saved and restored on every switch and
-used by the syscall dispatcher for `jmp (srcPtr)`. A corrupted one produces exactly the small,
-varying targets seen (`$000E`, `$00FF`). Unconfirmed.
-
-**Why it is still open.** The evidence that would settle it is the stack at the instant of the
-BRK, and `irqBrk` has nowhere to put it: ~30 bytes of capture code fails
-`reu-run.inc fits below clearKArgShadow` and overlaps a pinned block. Recording the crash needs
-the documented pinned-band procedure -- relocate the ~40-byte tail after `reu.inc`, update the
-addresses and `tools/verify-map.ps1`, then give `irqBrk` a pocket for `$0101..$0110` and its SP.
-After that the 4-second reproduction writes down its own call chain and the routine is named by
-data instead of by guesswork.
+**What it closes.** #233 and #234 were this fault: both were crashes at `$02xx` with `pan` and
+`sprmult` alive, and neither of the mechanisms they name can happen (see each entry).
 
 ## Bug #232 — deleting mid-line redrew the rest of the line wrong ✅ FIXED (2026-12-10)
 

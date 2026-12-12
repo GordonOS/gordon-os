@@ -465,10 +465,9 @@ This corresponds to physical REU address `$51234`.
 > it before the transfer, because the hardware offers no way to read it back.
 >
 > GordonOS follows this everywhere: `reuDma8` (`src/kernel/syscall.inc`) takes the bank
-> **in A** and stores it, and its bank-crossing half (`src/kernel/reu-dma8-split.inc`)
-> keeps the destination and the source in registers rather than re-deriving them from
-> the registers. The kernel's other transfer routines already carry the bank in `kArg+2`
-> and never read `$DF06`.
+> **in A** and keeps it in Y; its bank-crossing path writes the second transfer's REU
+> address and bank (`Y+1`) whole. The kernel's other transfer routines already carry the
+> bank in `kArg+2` and never read `$DF06`.
 
 ---
 
@@ -1504,16 +1503,12 @@ GordonOS:
 > a register or a shadow byte for the whole life of a transfer sequence; a routine that
 > "reads the bank and adds one" gets `$F8-$FF` and wraps to bank 0.
 
-> ⚠️ **"Protect the configuration sequence" includes things `SEI` does not mask.** On a
-> machine with a timer-driven NMI (GordonOS preempts tasks from CIA #2 timer A), a task
-> can be switched away between setting the registers and triggering the transfer, and the
-> code that runs in the NMI may use the REU itself -- leaving `$DF02-$DF0A` describing
-> *its* transfer. A store sequence that is merely `sei`-wrapped is not atomic against
-> that. Either mask the interrupt source that can preempt you for the whole sequence, or
-> set the registers and trigger within a handful of instructions with no wait in between.
-> GordonOS does both: `kReuToC64`/`kReuFromC64` wait for an armed raster split *before*
-> setting anything up, and `doGfxSwitch` masks the CIA #2 NMI across a hand-over that is
-> 48 pieces long.
+> ⚠️ **"Protect the configuration sequence" covers every interrupt that can use the
+> REU.** `SEI` masks the IRQ but not the NMI. A sequence that is `sei`-wrapped is atomic
+> only if no NMI handler touches `$DF00-$DF0A`. GordonOS keeps it that way: tasks are
+> switched in the IRQ tick (masked by the primitives' `sei`), and the CIA #2 NMI (the
+> frame timer and the raster splits) never uses the REU. An NMI that did would have to
+> save and restore every register it writes, or the sequence would have to mask it.
 
 ---
 

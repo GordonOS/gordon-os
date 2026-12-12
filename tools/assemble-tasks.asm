@@ -261,12 +261,6 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/keyrpt.asm"
 
-// --- swtest - TEMPORARY bench: asks for screens 0/1/2 every 40 frames so the display hand-over can be exercised with no keyboard and no monitor - delete after the S2 crash investigation ---
-.segmentdef swtestOut [outBin="../tasks-out/temp/swtest." + variant + ".bin"]
-.segment swtestOut
-.pc = $5000 + SHIFT
-.import source "src/tasks/cmd/swtest.asm"
-
 // --- speed - declares the machine's speed; scales blink/keyrpt and feeds sysSpeedShift ---
 .segmentdef speedOut [outBin="../tasks-out/temp/speed." + variant + ".bin"]
 .segment speedOut
@@ -291,7 +285,7 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/sprdemo.asm"
 
-// --- sprmult - libMask $1080 (sprite.lib + sprmult.lib): 32 VIRTUAL sprites on the 8 hardware slots -- the multiplexer demo and bench. Deterministic lattice of 32 coloured balls (index-derived positions and velocities, not kRandom), fixed-point bounce in the display window, one kSpriteVUpdate per displayed frame with a chained task hook that steps the border per event. q exits. docs/lib-sprmult.md ---
+// --- sprmult - libMask $1080 (sprite.lib + sprmult.lib): 16 VIRTUAL sprites on the 8 hardware slots -- the multiplexer demo and bench. Deterministic lattice of 16 coloured balls (index-derived positions and velocities, not kRandom), fixed-point bounce in the display window, one kSpriteVUpdate per displayed frame with a chained task hook that steps the border per event. q exits. docs/lib-sprmult.md ---
 .segmentdef sprmultOut [outBin="../tasks-out/temp/sprmult." + variant + ".bin"]
 .segment sprmultOut
 .pc = $5000 + SHIFT
@@ -412,7 +406,7 @@
 .pc = $5000 + SHIFT
 .import source "src/libs/screen.asm"
 
-// --- sprmultlib - lib 12 (EAGER), relocatable; the virtual-sprite multiplexer behind five call entries (pos/look/hide/update/off, calls 49-53) -- up to 32 virtual sprites on the eight hardware slots, scheduled once a frame and published by the task frame hook at raster splits. Eager because its hook is an absolute address: a lazy library can be reloaded at a different pool address. docs/lib-sprmult.md ---
+// --- sprmultlib - lib 12 (EAGER), relocatable; the virtual-sprite multiplexer behind five call entries (pos/look/hide/update/off, calls 49-53) -- up to 16 virtual sprites on the eight hardware slots, scheduled once a frame and published by the task frame hook at raster splits. Eager because its hook is an absolute address: a lazy library can be reloaded at a different pool address. docs/lib-sprmult.md ---
 .segmentdef sprmultlibOut [outBin="../tasks-out/temp/sprmultlib." + variant + ".bin"]
 .segment sprmultlibOut
 .pc = $5000 + SHIFT

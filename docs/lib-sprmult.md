@@ -94,6 +94,10 @@ crash and not a torn band: the plan is published whole (see *Two plan banks*).
   if `curTask` is not the task whose surface is displayed the call returns `C=1`
   and changes nothing. Sprites belong to the picture, and the picture belongs to
   one task at a time.
+- **One multiplexing task at a time.** The virtual sprites, the schedule and the
+  chain are one copy in the library's pages, not per task. Two tasks that both
+  multiplex share the sprites, so the second one's `kSpriteVPos` calls move the
+  first one's sprites. Only the owner's `kSpriteVOff` clears them.
 - **Call `kSpriteVUpdate` once a frame**, with the task's own hook address in
   `kPtr` (or 0). It is what builds the schedule and takes the frame hook; a task
   that stops calling it keeps its last schedule and keeps drawing from it, and a
@@ -197,6 +201,12 @@ publishes the newest **complete** plan (never a stale one, however long the
 build took), and no copy is needed at the frame call, where there is no time for
 one.
 
+**One build per frame call.** A second call before the next frame call would
+write the bank this picture's splits are reading, so it skips the build and
+returns `C=0`: the plan already waiting is the one the next frame shows, and the
+next call after that frame call builds. A task that calls more than once a frame
+loses nothing but the extra builds.
+
 **Every band, band 0 included, is published by the hook**, from the frame call
 down. The kernel's sprite commit is not involved: it publishes this task's empty
 shadow (`$D015` = 0) and the frame call turns the slots back on in the border,
@@ -221,10 +231,13 @@ which is why the chain pointer is parked on the caller's stack.
 Output: `C=0` always. It is never refused, so a task can always clear its own
 hook.
 
-Takes the frame hook out first (so no NMI can run into a schedule being torn
-down), then forgets every virtual sprite, the chain and the schedule stamp, and
-empties both plan banks. The slots go dark at the next commit, which publishes
-the empty enable mask.
+Takes the calling task's frame hook out first (so no NMI can run into a schedule
+being torn down). Then, if the calling task owns the multiplexer (it built the
+schedule) or nobody does, it forgets every virtual sprite, the chain and the
+schedule stamp, and empties both plan banks; the slots go dark at the next
+commit, which publishes the empty enable mask. A call from any other task takes
+out only its own hook: the multiplexer's state is one copy, and it belongs to
+the task drawing with it.
 
 Clobbers A, X, Y.
 

@@ -1277,17 +1277,12 @@ Switch the VIC-II display to another task's screen. Does NOT affect where the cu
 > *within* a call: any kernel call writes it, so a value must not be held across
 > a competing call.
 
-> ⚠️ **The hand-over masks the CIA #2 NMI for its whole length.** The six
-> transfers are 48 `reuRun` pieces, each with a `splitGate` wait, and inside a
-> piece the hardware has already advanced the REU's addresses: a task switch
-> landing there cannot be repaired, so `doGfxSwitch` writes `$7F` to `$DD0D`
-> (`nmiMute` — bit 7 of that register selects set-vs-clear, so `$7F` DISABLES
-> every source) and restores `$83` at `dgsDone` (`nmiUnmute`, which reads `$DD0D`
-> first to clear whatever latched while masked, then re-enables timer A and timer
-> B exactly as `frmTimerInit` leaves them). Nothing is visible meanwhile because
-> `DEN` is already 0, and the cost is a `frameCount` that stands still for about
-> three frames. Both the F-key path and `view <id>` reach this routine, so both
-> get it; a task that calls `kSwitchView` itself gets it too.
+> **The hand-over runs under `sei`, and the NMI runs on through it.** The six
+> transfers are 48 `reuRun` pieces, each with a `splitGate` wait; no task switch can
+> land in one, because switches happen only in the IRQ tick. The NMI's frame service
+> and raster splits keep running: they use no REU register, and the fine scroll
+> writes only the low bits of `$D011`, so the display stays blanked (`DEN` = 0) until
+> the mode block turns it back on.
 
 | | |
 |---|---|
@@ -1662,14 +1657,9 @@ All REU routines preserve the caller's interrupt state via `php`/`plp`. They pol
 > result is byte-for-byte what one transfer would give. `kReuToC64`/`kReuFromC64`
 > trigger anything under 1 KB directly. X and Y are kept, as they always were.
 >
-> ⚠️ **A transfer waits for an armed raster split BEFORE it sets the registers up, never
-> after.** `splitGate` spins up to 1,280 cycles, and `sei` does not mask the CIA #2 NMI, so
-> a task can be switched away inside the wait — and the tick's own path moves data (the
-> per-task stack image at `$0100`, `sprInstall`, a surface swap on a screen change), which
-> leaves `$DF02-$DF0A` describing *that* transfer. Anything set before the wait would then
-> be triggered with another transfer's addresses (bug #233). Pieces inside `reuRun` are
-> still exposed for the same reason: the hardware advances the addresses between pieces,
-> so a switch in a later wait cannot be repaired from `kArg`.
+> **A transfer's `splitGate` waits are safe under its `sei`.** The wait before the set-up
+> and the ones between `reuRun`'s pieces all run with the IRQ masked, so no task switch
+> lands in them, and the NMI that does run never touches an REU register.
 
 ### `kReuToC64` — `$E069`
 
@@ -2280,8 +2270,8 @@ pinned so downstream addresses stay fixed):
 2. **Blitting** — `fontDmaTo` (same file) DMAs one 8-byte glyph to a C64
    address the caller names: it computes the REU address from `FONT_REC_*` +
    char*8 and hands the bank to `reuDma8` in **A**, which splits the read at a
-   bank top when the source would cross one (`r8Cross`,
-   `src/kernel/reu-dma8-split.inc`, in the `$42B7` run). The bank is passed in a
+   bank top when the source would cross one (two transfers: the tail of the bank,
+   then the rest at `$0000` of the next). The bank is passed in a
    register and never read back from `$DF06`: on a REU larger than 512 KB the
    bank latch's upper five bits read as 1s, so `$DF06` gives `bank|$F8` and the
    split's `+1` would land in bank 0. Two callers:
@@ -2813,9 +2803,12 @@ myHook:                   // NMI context: VIC registers and its own bytes only
   lines apart to be on time**: timer B is started about 4 lines before the line, to
   cover the NMI's entry and dispatch, and turning the next line into a count takes
   about 2 more after the hook returns. A line closer than that, or one the beam has
-  already reached, fires at once -- late, but the frame's chain of splits goes on.
-  So ask for lines in order down the frame: a hook that kept asking for a line
-  already passed would be called again at once, without end. Any number of splits
+  already reached, fires 128 cycles after `splitArm` -- late, but the frame's chain
+  of splits goes on. Never sooner: a timer B that ran out before the NMI's `rti`
+  would start a second NMI on top of it, and during a task switch-in the NMI runs on
+  the 16 bytes `stackDma` parks SP in, where a second frame overwrites the incoming
+  task's stack. So ask for lines in order down the frame: a hook that kept asking
+  for a line already passed would be called again every 128 cycles, without end. Any number of splits
   per frame; each costs the NMI about 120 cycles plus the hook and `splitArm`'s ~130.
 - The hook starts at the beginning of the line it asked for, give or take a line (the
   NMI waits for the current instruction, and a bad line stalls it). A write made as

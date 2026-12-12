@@ -199,35 +199,13 @@ surfDma:
 sdmReu:
     jmp kReuToC64
 
-// --- nmiMute / nmiUnmute -- the display hand-over holds the NMI off ---
-//  doGfxSwitch moves 20 KB through the REU in six transfers, and every one of
-//  them is a place a task switch could land (the CIA #2 NMI is not masked by
-//  `sei`) -- and a switch moves data through the same registers. Masking the
-//  NMI for the whole hand-over therefore closes the window for ALL of it, not
-//  one transfer at a time, at the cost of a frame counter that stands still for
-//  three frames. $DD0D is the CIA's interrupt control: bit 7 selects set-vs-clear
-//  and the low bits are the per-source masks, so writing $7F (bit 7 clear)
-//  DISABLES every source. `frmTimerInit` finishes by writing $83 -- enable timer
-//  A (the frame) and timer B (the splits), which is the state restored here.
-//  WARNING: ACK BEFORE RE-ARMING. A source that came due while it was masked
-//  has latched its flag, and unmasking with that flag still set re-enters the
-//  NMI handler with nothing to serve -- the read of $DD0D clears the flags.
-//  Clobbers A.
-nmiMute:
-    lda #$7f
-    sta $dd0d
-    rts
-nmiUnmute:
-    lda $dd0d                   // acknowledge what latched while it was masked
-    lda #$83                    // timer A (the frame) + timer B (the splits)
-    sta $dd0d
-    rts
+//  A tenant from the loader: dphAbiCheck has no address contract, and this run
+//  ends at doGfxSwitch's pinned address.
+.import source "abi-check.inc"
+.assert "abi-check.inc fits below doGfxSwitch ($EDE1)", (* <= $EDE1) ? 1 : 0, 1
 
-//  SLED. The block above is shorter than the three unrolled copies it replaced,
-//  and doGfxSwitch's address is ABI (screen.lib calls it by name; main.asm pins
-//  it), so the bytes are given back here rather than moving everything after
-//  this point. $EA is NOP -- never $00, which is a BRK.
-.fill $EDE1-*, $ea
+//  doGfxSwitch's address is ABI (screen.lib calls it by name; main.asm pins it).
+.pc = $EDE1
 
 // --- doGfxSwitch -- switch VIC display between surfaces (unified) ---
 //  Input: kArg = fromTask index, X = toTask index
@@ -237,10 +215,10 @@ nmiUnmute:
 //  Preserves caller's I flag (called from task and IRQ context).
 doGfxSwitch:
     php                         // save caller's I flag
-    sei
-    jsr nmiMute                 // no task switch and no split for the hand-over:
-                                //   every transfer below would otherwise be a
-                                //   place one could land, and it moves data
+    sei                         // no task switch during the hand-over (the tick is
+                                //   an IRQ); the NMI's frame service and splits run
+                                //   on, and touch neither the REU nor the display
+                                //   enable bit
     // Blank the display for the whole hand-over. The 20 KB of surfSave +
     // surfLoad rewrites the framebuffer while the beam scans it, so without
     // this the switch shows a torn screen. DEN=0 also stops Bad Lines, and
@@ -300,10 +278,6 @@ dgsBlank:
     lda #>$d800; sta kPtr+1
     lda #DEFAULT_BG_COLOR       // kArg/kArg+1 = $0400 still (from matrix fill)
     jsr kReuFillC64             // fill color RAM with background color
-    //  ADDRESS-STABILITY SLACK: the two loads above share a store each, and the
-    //  bytes they save are given back here rather than shifting blitChar, whose
-    //  address string.lib links (main.asm pins it). $EA is NOP, never $00 (BRK).
-    .fill 2, $ea
     lda #VIC_D011_BITMAP; sta $d011  // bitmap on, display on, the standard low bits
     lda #VIC_D016_HIRES; sta $d016
     lda #GFX_D018; sta $d018
@@ -316,7 +290,6 @@ dgsDone:
                                 // glyph from the old surface must never
                                 // be restored onto the new one)
     lda blinkRate; sta blinkTick
-    jsr nmiUnmute               // the frame timer and the splits come back
     plp; rts                    // restore caller's I flag
 
 // --- csrSyncTail -- persist cursorOn to the surface's matrix tail ---

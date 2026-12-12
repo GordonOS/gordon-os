@@ -142,12 +142,12 @@
 //  nothing may reload it at a new one). `libJumpLo/Hi[49..53]` point at them;
 //  they sit in the kernel data block's free run at $429C (src/main.asm), pinned
 //  by an assert there.
-//      kSpriteVPos:    X = virtual sprite 0-31, A = x lo, Y = y, C = x high bit
+//      kSpriteVPos:    X = virtual sprite 0-15, A = x lo, Y = y, C = x high bit
 //      kSpriteVLook:   A = virtual sprite, X = colour, Y = image slot 0-7
 //      kSpriteVHide:   A = virtual sprite -- stops it being drawn
 //      kSpriteVUpdate: kPtr = the task's own frame hook (0 = none); once a frame
-//      kSpriteVOff:    stop multiplexing: the hook comes out and every virtual
-//                      sprite is forgotten
+//      kSpriteVOff:    stop multiplexing: the task's hook comes out, and the
+//                      multiplexer's state is forgotten if this task owns it
 .const kSpriteVPos      = $429C
 .const kSpriteVLook     = $429F
 .const kSpriteVHide     = $42A2

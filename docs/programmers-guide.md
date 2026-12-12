@@ -2263,8 +2263,8 @@ Three things to get right:
 
 - **Keep consecutive splits at least 8 lines apart.** Timer B is started about 4 lines
   ahead of the line, and turning your next line into a count takes about 2 more after
-  the hook returns. A split asked for closer than that fires at once, late (the frame's
-  chain still goes on). With the ask-a-line-early pattern, keep bars at least 9 lines
+  the hook returns. A split asked for closer than that fires about 2 lines after your hook
+  returns, late (the frame's chain still goes on). With the ask-a-line-early pattern, keep bars at least 9 lines
   apart: `bars` uses 10.
 - **Undo your changes.** Splits are the task's business: a register a split changes
   stays changed until something writes it again. Set the frame's top values in the

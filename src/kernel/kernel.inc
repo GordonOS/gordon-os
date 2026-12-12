@@ -118,7 +118,8 @@
 //  stackDma parks SP here for the switch-in transfer: an NMI's pushes then land in
 //  $0100-$010F, which no task's stack reaches (EhBASIC keeps 16 bytes free). The NMI
 //  takes 10 of the 16 (its frame, frameService, frameScroll); a frame hook may take
-//  4 more (docs/kernel.md, Frame owner).
+//  4 more (docs/kernel.md, Frame owner). Only one NMI frame fits: splitArm never
+//  arms timer B to run out before the NMI's rti (frame-split.inc, SA_MIN).
 .const SD_PARK_SP         = $0F
 .const GFX_MATRIX_BASE_LO = $00
 .const GFX_MATRIX_BASE_HI = $04
