@@ -130,7 +130,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
 - The kernel is laid out in chains of code with `.pc` pins between them, and many
   addresses are ABI: tasks and `gfx.lib` hard-code them, and `main.asm` asserts them.
   `tools/verify-map.ps1` rebuilds the kernel and checks every free pocket. It expects
-  **275 B across 35 pockets** today. A change that is meant to move those figures passes
+  **263 B across 35 pockets** today. A change that is meant to move those figures passes
   `-ExpectTotal`/`-ExpectPockets` and updates [memory-map.md](../memory-map.md) in the same
   commit.
 - **Kernel core part 1** (`$0810-$0EBF`: `init`, scheduler, IRQ, the syscall dispatcher and
@@ -152,13 +152,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
   covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
 
 **The kernel's free space is a shared budget.** [verify-map.ps1](../../tools/verify-map.ps1)
-reports **275 B across 35 pockets** today, and the largest runs are: **77 B** at
+reports **263 B across 35 pockets** today, and the largest runs are: **77 B** at
 `$42B7-$4303` (after `sprmult.lib`'s entries, below the dynamic task tables), **29 B** at
 `$0F6D-$0F89` (after `reu-run.inc` in core part 1, the core's growth room), **18 B** at
 `$CCFA-$CD0B` (after `frame-scroll.inc`, below the pinned `libNameLo`), **17 B** at
 `$52EF-$52FF` (the loader's headroom), **16 B** at `$FFD6-$FFE5` (between the frame state
-and `kLibHold`), **14 B** at `$FC31-$FC3E` (the `$ECDC` code chain's growth room, below the
-`$FC3F` scratch anchor) and **9 B** at `$CA62-$CA6A`. Everything else is 8 B or smaller.
+and `kLibHold`) and **9 B** at `$CA62-$CA6A`. Everything else is 8 B or smaller; the `$ECDC`
+code chain's growth room is **2 B** at `$FC3D-$FC3E`, below the `$FC3F` scratch anchor.
 
 The items below still want kernel code:
 
@@ -3415,7 +3415,16 @@ overlapped for more than two frames in a row. The physics step costs about 9,100
 read back from `$DF06`; the crossing half is back inside `reuDma8` (the core run after it
 grows to 29 B) and `$42B7-$4303` is one 77 B run. `tests/py65/reu_dma8.py` reads every start
 `$FFF0-$FFFF` in banks 0-8 on an REU whose `$DF06` reads `bank|$F8` and whose address wraps
-inside its bank. The map holds 275 B across 35 pockets.
+inside its bank.
+
+**Near splits run from the same NMI.** For a line under `SA_MIN` cycles away, or already
+reached, `splitArm` arms no timer: it waits in the NMI for the line before it in `$D012` and
+calls the hook with the next event there; on line 256 and on such a line ends the frame's
+chain. A delayed chain of splits catches up at once: `bars`' lower bars ask for lines under
+128 cycles away most frames, and a 128-cycle refire left each later split about 1.5 lines
+late. `bars` and `ticker` ask two lines early, so a bad line during the NMI's entry no longer
+carries the hook into its own line: four VICE screenshots of `bars` show all 17 edges clean.
+`frame-split.inc` is 178 B; the map holds 263 B across 35 pockets.
 
 
 ### R7. `compact check`: a read-only filesystem check
