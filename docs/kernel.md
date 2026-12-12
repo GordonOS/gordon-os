@@ -2528,7 +2528,15 @@ Plot a single pixel. If the caller's surface is displayed — the *surface*, not
 | X | Column low byte (0-255) |
 | Y | Row (0-199) |
 | C | Column high bit (CLC for 0-255, SEC for 256-319 with X=col-256) |
-| A | Hires: 0 = clear pixel, non-zero = set pixel. MC: 0-3 = 2-bit pixel value. Does not write the matrix. |
+| A | Hires: 0 = clear pixel, non-zero = set pixel **and claim the cell's ink** (below). MC: 0-3 = 2-bit pixel value — pixels only. |
+
+**A hires set also writes the cell's matrix byte**, as `(colour << 4) | (the paper nibble
+that was there)`, so a pixel plotted in a new colour recolours its 8×8 cell's ink and
+leaves the paper alone; a clear (`A = 0`) touches pixels only. In multicolour the pixel's
+2-bit value already picks the colour source, so nothing is written to the matrix. **Every
+other drawing entry** (`kLine`, `kBox`, `kFillBox`, `kCircle`, `kEllipse`, `kFloodFill`,
+`kGfxChar`, `kGfxString`) writes pixels only — their colour is whatever the cell's
+nibbles already say, which is why the matrix is pre-filled first.
 
 Clobbers: A, X, Y, kPtr, kArg.
 

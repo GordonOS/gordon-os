@@ -962,3 +962,16 @@ Every path then prints a blank line with the prompt on the next one.
   optional: without it the printer runs on into whatever is next in the buffer.
 - **`countPick` folds its walk's `Y` into `kPtr`** rather than recomputing the address,
   which is how the rest of the tree walks a buffer at a computed offset.
+
+---
+
+## Where to go next
+
+You have a task, a command, and the build loop. The two references that carry on from
+here are:
+
+- **[games.md](games.md)** — writing a game: surfaces and modes, the eight hardware
+  sprites and the multiplexer for sixteen, raster splits, scrolling, input, sound
+  effects on the tune's third voice, the frame and pool budgets, and a skeleton.
+- **[programmers-guide.md](programmers-guide.md)** — the runtime model in depth:
+  syscalls, the task lifecycle, zero page, the REU, music and persistence.

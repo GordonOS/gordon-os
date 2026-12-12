@@ -611,7 +611,7 @@ gordon-os/
 │                          archive's ringmod, syncmod, layla and daytrip, plus grknoid's
 │                          katmand, immig and firstdt)
 ├── docs/                  Design docs -- the Documentation table below indexes
-│                          them: guides (quick-start.md, tutorial.md,
+│                          them: guides (quick-start.md, tutorial.md, games.md,
 │                          architecture.md, development.md, programmers-guide.md,
 │                          writing-relocatable-tasks.md, dynamic-libraries.md),
 │                          references (kernel.md, syscall.md, memory-map.md,
@@ -924,6 +924,7 @@ gordon-os/
 | [docs/features.md](docs/features.md) | See everything the OS offers, subsystem by subsystem |
 | [docs/quick-start.md](docs/quick-start.md) | See commands and example sessions |
 | [docs/tutorial.md](docs/tutorial.md) | Learn to write a task or a command, step by step — it opens with a five-minute build-loop check, and closes with a debugging chapter and a complete reference solution |
+| [docs/games.md](docs/games.md) | Write a game — the screen, the eight sprites and the multiplexer, raster splits, scrolling, input, sound effects, the frame and pool budgets, and the traps |
 | [docs/development.md](docs/development.md) | Set up the toolchain, and build the kernel, the tasks and the REU image |
 | [docs/limitations.md](docs/limitations.md) | Know what the system cannot do, and what to do instead |
 | [docs/architecture.md](docs/architecture.md) | Understand kernel internals and data structures — and the [glossary](docs/architecture.md#glossary) of the system's and the C64's vocabulary |
@@ -945,7 +946,7 @@ gordon-os/
 | [docs/reufs.md](docs/reufs.md) | Move files between your computer and the image — the window, the command line, and every rule the filesystem imposes |
 | [docs/dynamic-libraries.md](docs/dynamic-libraries.md) | Dynamic `.lib` mechanism — load policy, libMask, refcounting |
 | [docs/lib-time.md](docs/lib-time.md) | `time.lib` call reference — `kGetTime` / `kSetTime` / `kPrintTime` |
-| [docs/lib-filesys.md](docs/lib-filesys.md) | `filesys.lib` call reference — `kReuFormat` / `kReuSave` / `kReuDelete` / `kReuRename` / `kReuDirEntry` / `kReuCreate` / `kReuOpen` / `kReuReadAt` / `kReuWriteAt` |
+| [docs/lib-filesys.md](docs/lib-filesys.md) | The filesystem calls — `fsread.lib` (read half) and `fswrite.lib` (write half): `kReuFormat` / `kReuSave` / `kReuDelete` / `kReuRename` / `kReuDirEntry` / `kReuCreate` / `kReuOpen` / `kReuReadAt` / `kReuWriteAt` |
 | [docs/lib-gfx.md](docs/lib-gfx.md) | `gfx.lib` call reference — `kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kGfxChar`/`kGfxString`/`kFillMatrix` (hires + multicolor) |
 | [docs/lib-fp.md](docs/lib-fp.md) | `fp.lib` call reference — `fpExec` and all 26 opcodes |
 | [docs/lib-string.md](docs/lib-string.md) | `string.lib` call reference — `kStrlen`/`kStrcpy`/`kStrcmp`/`kSkipSpaces`/`kByteToHex`/`kHexDigit`/`kNibbleToHex` and `kReadString`, the line editor |

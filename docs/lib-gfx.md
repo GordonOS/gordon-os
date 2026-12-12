@@ -41,10 +41,17 @@ to `jmp <routine>`. There is no lazy stub. That means:
 
 - **X** is 16-bit (`lo`/`hi`) in most calls; 0–319 valid. **Y** is 0–199.
 - **Color** is passed in **A**: `0` clears, `1–15` sets the pixel. The
-  pixel writer does NOT write the matrix — pre-fill the matrix (and colour
-  RAM) first. In standard (hires) mode the pixel is 1 bit, so the *curve*
-  is monochrome; the matrix high nibble colours `1`-bits and the low
+  **shapes** — `kLine`, `kBox`, `kFillBox`, `kCircle`, `kEllipse`,
+  `kFloodFill` and the glyph calls — write **pixels only**: what colour they
+  come out is whatever the cell's nibbles already say, so pre-fill the matrix
+  (and colour RAM) first. In standard (hires) mode the pixel is 1 bit, so the
+  *curve* is monochrome; the matrix high nibble colours `1`-bits and the low
   nibble colours `0`-bits.
+- **`kPlot` is the exception**: a hires *set* also writes the cell's ink
+  nibble as `(colour<<4) | paper`, so plotting in a new colour recolours that
+  8×8 cell while its paper stays; a clear touches pixels only, and in
+  multicolour the pixel value is written with no matrix change — an MC mark
+  in a new colour has to claim the cell's nibble itself.
 - Multi-color mode (`screenKind = BMPMODE_MC`) uses 2-bit values `0–3`:
   `0` → `$D021`, `1` → matrix high nibble, `2` → matrix low nibble,
   `3` → colour RAM (`$D800`). Pre-fill with `kFillMatrix` (packed byte

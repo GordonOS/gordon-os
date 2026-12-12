@@ -18,12 +18,14 @@
 >
 > Learning the ropes by writing code: **[tutorial.md](tutorial.md)** — a guided path
 > from an empty file to a shipped task or command.
+>
+> Building a game: **[games.md](games.md)** — the screen, sprites and the multiplexer,
+> raster splits, scrolling, input, sound effects, the frame and pool budgets, and a
+> skeleton to start from.
 
 Tasks are preempted by the CIA timer, so they do not need to yield — but a task
 with nothing to do should sleep (`syscall 13`) or yield (`syscall 3`) rather
 than spin, and a task must never return with `rts`: it loops or `exit`s.
-
----
 
 ---
 
