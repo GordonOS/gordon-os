@@ -518,6 +518,17 @@ runs — and it is worth knowing by heart:
 x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage <abs>/reu/REU.bin -reuimagerw build/gordon-os.prg
 ```
 
+**Every one of those paths also passes `-sidextra 1 -sid2address 0xde00`**, so the
+machine has two SID chips and the `sid.lib` pair modes can be tested (both options must
+come *before* the PRG — VICE treats anything after the autostart image as a program
+argument). `tools/launch-vice.ps1 -NoSecondSid` and `tools/vice-drive.py launch
+--no-second-sid` build the one-chip machine instead, which is what the mono fallback is
+verified on, and `tools/vice-drive.py` / `tools/shots.py` pin `-sounddev dx` because VICE
+writes its settings back on exit — a run that used the `dump` device or a recorder would
+otherwise leave the next launch with no sound card. The scripted VICE sessions
+(`tests/vice/vicetest.py`) boot two SIDs for the same reason: `Session(second_sid=False)`
+is the one-chip case.
+
 `-reuimage` needs an **absolute** path. `-speed 200` is the speed `REU.bin` declares,
 and on a real C64 Ultimate neither the setting nor that image applies — use
 `REU-C64U.bin`, which declares 100. See [quick-start.md](quick-start.md) → *speed*.

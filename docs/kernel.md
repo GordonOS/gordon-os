@@ -599,7 +599,20 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > the tune image in `kPtr` (including its 2-byte load address), the ticks-per-
 > jiffy delay in `kArg` and the repeat count in `kArg+1` (`0` = forever), blocks
 > by yielding each jiffy, and returns with `C=1` if another task already owns the
-> chip. See [lib-sid.md](lib-sid.md).
+> chip. **`A` is the mode**: `0` = the image is in RAM at `kPtr`, `1` = a 9-byte
+> config block naming the file offset and three REU windows, `2` = a `.mus` +
+> `.str` pair on two chips (a 20-byte config), `3` = mirror — one streamed tune
+> written to both chips, the second chip's base in `kArg+6`/`kArg+7`. `4` and up
+> are refused. See [lib-sid.md](lib-sid.md).
+>
+> **Two chips.** A pair keeps one stream resident and swaps the other through a
+> per-stream REU shadow (`$F9:$4000`, `$F9:$4200` — 512 B each, one 366 B image
+> per stream), ticks both inside the same jiffy, and publishes the second chip's
+> base at `$401E/$401F` so anything without the player's state — `kSidHush`,
+> `sidrst`, `kill` — can still silence it. A mirror play writes each register to
+> both chips through one output routine, so the chips cannot differ in phase at
+> all; a pair's two streams are ticked one after the other, which is audible only
+> when both streams play the *same* tune.
 >
 > **The tune's `FLG` command is published to tasks.** Its operand is written to
 > `sidFlag` (`$CFA3`, named in `src/tasks/kernel-data.inc`), so any task can read

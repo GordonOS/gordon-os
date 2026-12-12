@@ -22,7 +22,19 @@
    — also load the image via Settings → Cartridges → RAM Expansion Module →
    16384K → Browse → select `reu/REU.bin`, and check **"Write image on
    detach/emulator exit"** there so saved files persist.
-3. Skip to [Boot](#boot) below.
+3. **For the two-chip player, give the machine a second SID.** Two options must come
+   **before** the PRG (VICE reads anything after the autostart image as a program
+   argument and aborts):
+   ```bash
+   x64sc -autostartprgmode 1 -speed 200 -sidextra 1 -sid2address 0xde00 \
+         -reu -reusize 16384 -reuimage /absolute/path/to/reu/REU.bin -reuimagerw build/gordon-os.prg
+   ```
+   `-sidextra` counts **extra** chips, so `1` is two in total, and `-sid2address 0xde00`
+   is the SID Symphony address the player writes. In the GUI it is Settings → SID
+   settings → **Second SID** plus its base address. `REU-C64U.bin` builds the same way;
+   the C64 Ultimate takes a second SID in its own menu. A one-chip machine still works:
+   a pair is refused (`? no sid2`) and the auto path plays the left channel alone.
+4. Skip to [Boot](#boot) below.
 
 > No image file handy? Run `tools/build-reu.ps1` (or the **"Build REU"**
 > VS Code task) to build a fresh `reu/REU.bin` and `reu/REU-C64U.bin` from

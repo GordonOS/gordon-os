@@ -574,8 +574,9 @@ the first scroll clobbers it — harmless.
 | `$056000-$058FFF` | 12KB | (free — gap between bitmap slots and FS) |
 | `$059000-$F7FFFF` | ~15.5MB | REU filesystem (16 KB directory + 24-bit data region, banks 5–247, capacity `$F23000`) — see table below |
 | `$F80000-$F93FFF` | 80KB | **Per-task REU workspace** (`REU_WS_BASE`) — 20 slots × 4KB (`REU_WS_SIZE`), slot *n* at `REU_WS_BASE + n × $1000`, so slots 16–19 cross into bank 249. Zeroed at spawn by `clearSlotWorkspace`. Banks 248–249 |
-| `$F94000-$F941FF` | 512B | `sid.lib` — the idle stream's saved state (366B) during a dual `.mus` + `.str` play. The library always writes it before reading it, so a cold or dirty image is harmless |
-| `$F94200-$F9FFFF` | ~47.5KB | (free — the rest of the slack above 20 × 4KB inside the two banks the workspace reserved) |
+| `$F94000-$F941FF` | 512B | `sid.lib` — **stream 0's** saved state (366B) during a two-chip play, the left stream |
+| `$F94200-$F943FF` | 512B | `sid.lib` — **stream 1's** saved state, the right stream. One slot per stream: a save writes the resident stream's slot and the load that follows reads the *other* one, so with a single slot a save would overwrite what the load then restored and the resident stream would be ticked twice a jiffy. The library always writes a slot before reading it (`sidSongInitAll` saves stream 0 before stream 1 is ticked), so a cold or dirty image is harmless |
+| `$F94400-$F9FFFF` | ~47KB | (free — the rest of the slack above 20 × 4KB inside the two banks the workspace reserved) |
 | `$FA0000-$FAFFFF` | 64KB | **Block IPC frames** (`REU_IPC_BASE`) — 256 frames of 256 B, four block channels of 64 frames each for `ipc.lib`'s `kIpcPost`/`kIpcPick` block forms ([lib-ipc.md](lib-ipc.md)). A frame index *is* its address high byte: lo 0, hi = frame, bank `$FA`. Held out of the FS data region, so it costs the filesystem nothing. Bank 250 |
 | `$FB0000-$FBFFFF` | 64KB | `grpaint`'s **undo/redo ring** ([gordonpaint.md](gordonpaint.md)) — six 10,240-byte canvas states (a `.pic` payload plus the mode and the palette), bank 251 |
 | `$FC0000-$FFFFFF` | 256KB | Malloc shadow (banks 252–255, 32 KB/slot × 8 dyn slots) |
@@ -687,7 +688,7 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 | `gfx.lib` | 6486 B | 26 |
 | `fp.lib` | 2039 B | 8 |
 | `string.lib` | 1117 B | 5 |
-| `sid.lib` | 3629 B | 15 |
+| `sid.lib` | 4223 B | 17 |
 | `ipc.lib` | 1088 B | 5 |
 | `sprite.lib` | 230 B | 1 |
 | `mouse.lib` | 293 B | 2 |

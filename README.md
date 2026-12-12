@@ -103,6 +103,17 @@ the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
   plays once and rewinds. The tune is a 64 KB scratch copy in the REU filesystem, so it is far
   larger than the original Sidplayer could hold, and `SHIFT`+`S` writes it back. See
   **[docs/musedit.md](docs/musedit.md)**
+- **Two SID chips** — `sid.lib` plays the two halves of a six-voice Sidplayer tune at once:
+  `<name>.mus` on `$D400` and `<name>.str` on a second chip at `$DE00` (the SID Symphony
+  address), one stream resident and the other waiting in its own REU shadow, swapped between
+  jiffies so both stay in step. `A = 3` is a **mirror** instead: one tune written to both
+  chips from one stream, which is how the same sound goes to two chips with no phase
+  difference. The second chip's base is published at `$401E/$401F`, so `kSidHush`, `sidrst`
+  and `kill` also silence a chip whose player is gone, and `run sidplay axelf` /
+  `run sidplay jmsbnd` play the two bundled pairs. Add `-sidextra 1 -sid2address 0xde00` to
+  the VICE command line (or *SID settings → Second SID*) to give the machine the second chip;
+  a one-chip machine reports `? no sid2` and falls back to the left channel. See
+  **[docs/lib-sid.md](docs/lib-sid.md)**
 - **REU video playback (`granim`)** — a full-screen **animation** played out of the REU filesystem: the bundled film is 360 multicolour frames at 24 fps (15 seconds) in 60 chunks of six frames plus a manifest, and `run granim llama` plays it. Each frame is six `kReuReadAt` calls, so no window holds interrupts off for more than ~2,000 bytes, and they run in the beam's own order — matrix and colour RAM before the pixels — so the rewrite stays ahead of the raster and never shows a seam; the film clock steps on the machine's **declared speed**, so the film is the same length in *real* time on a 200% emulator as on a real C64; and the display is checked before every update, so an F-key switch **pauses** the film instead of drawing into the new owner's screen. See **[docs/pic-format.md](docs/pic-format.md)** → *The `.anm` film container*
 - **Per-task ZP preservation** — tasks declare a ZP region; scheduler DMAs it to/from REU on every switch (zero overhead for non-declaring tasks)
 - **Counting semaphores** — 4 semaphores with yield-based blocking (tasks yield instead of spinning)
@@ -125,6 +136,12 @@ guides to the shell and its applications. From this repository, grab the pre-bui
 ```bash
 x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage /absolute/path/to/reu/REU.bin -reuimagerw build/gordon-os.prg
 ```
+
+**Add `-sidextra 1 -sid2address 0xde00` for two SID chips** (both options before the
+PRG — VICE treats anything after the autostart image as a program argument), which is what
+`run sidplay axelf` and `run sidplay jmsbnd` need to play their two channels. In the GUI
+it is *SID settings* → **Second SID** and its base address. Without a second chip the
+player reports `? no sid2` and the auto path plays the left channel alone.
 
 `-speed 200` runs VICE at **200% of real time**, which is what `reu/REU.bin` is built
 for — **on a C64 Ultimate, use `reu/REU-C64U.bin` instead**, the same image built for a
@@ -384,8 +401,8 @@ runbatch <file>            Run a .bat batch script from the REU filesystem
 pool                       Show the task-pool map (pages, owners, sizes)
 kill <id>                  Terminate a task (cascades to thread-spawned
                            children). A task that declared sid.lib — or whose
-                           spawner did — has the SID silenced too, so a killed
-                           music task cannot leave the chip droning
+                           spawner did — has the SID silenced too, on both chips,
+                           so a killed music task cannot leave a chip droning
 pause <id>                 Suspend a task
 resume <id>                Resume a paused task
 prio <id> <0-5>            Set scheduling priority (0 = paused)
@@ -414,9 +431,10 @@ dir [/w|/p] [pattern]      List files with sizes + free space; /w = two columns,
 type <file>                Print a file's contents to the shell
 setfont <name>             Load <name>.fnt from REU into the font buffer
 banner <file> <row> <col>  Draw a .bnr custom-glyph banner (c×r glyphs)
-sidrst                     Reset the SID (zero all SID registers) — the manual
-                           fallback for a stuck note (kill clears one itself
-                           for a task that declared sid.lib)
+sidrst                     Reset the SID (zero all 25 registers of every chip in
+                           use, the second through the published base) — the
+                           manual fallback for a stuck note (kill clears them
+                           itself for a task that declared sid.lib)
  speed <percent>            Declare the machine's whole-clock speed: 100 =
                             real time, 200 = what VICE runs at here. Scales the
                             kernel's blink/repeat ticks and sid.lib's music
@@ -470,7 +488,7 @@ sidrst                     Reset the SID (zero all SID registers) — the manual
 | gfxdemo | `run gfxdemo [step]` | Spider-web line weave demo — `step` = line interval 1–25 (relocatable, bundled) |
 | fpdemo | `run fpdemo` | `fp.lib` showcase — sine wave edge-to-edge with a cosine superimposed, plotted pixel-by-pixel (relocatable, bundled) |
 | spirog | `run spirog [R r d col \| 1-9 \| 10]` | Integer spirograph — a hypotrochoid traced as a `kLine` polyline from a 256-entry sine table (no floating point), so it closes exactly. `R` ring radius, `r` rolling radius (`R` > `r`), `d` pen offset, `col` 1–15; values over 127 are clamped and the figure is scaled to fit. No arguments draws an 80/35/45 rosette, `1`–`9` picks a preset sized to the full screen height, and `10` uses **multicolour** to draw 25 random presets. `q` exits; **re-runnable** (relocatable, bundled) |
-| sidplay | `run sidplay <name> [delay] [repeats]` | Plays a COMPUTE!'s Enhanced Sidplayer `.mus` song (`commodo`, `fsonata` and ten more bundled — see [docs/musedit.md](docs/musedit.md) and `NOTICE`) through **sid.lib** — single-instance, no screen; `delay` = ticks per jiffy (default 1, raise it to slow down), `repeats` = `0` forever / `1` once (default) / N plays. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` on a temporary screen and waits for a key, instead of exiting silently |
+| sidplay | `run sidplay <name> [delay] [repeats] [transpose] [mode]` | Plays a COMPUTE!'s Enhanced Sidplayer `.mus` song (`commodo`, `fsonata` and twelve more bundled, two of them the six-voice pairs `axelf` and `jmsbnd` — see [docs/musedit.md](docs/musedit.md) and `NOTICE`) through **sid.lib** — single-instance, no screen; `delay` = ticks per jiffy (default 1, raise it to slow down), `repeats` = `0` forever / `1` once (default) / N plays, and `mode` = `0` auto (a `.str` beside the tune means a two-chip pair) / `1` stream / `2` RAM buffer / `3` pair, fail without a `.str` / `4` left channel only / `5` mirror one tune to both chips. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` / `? no .str` / `? no sid2` on a temporary screen and waits for a key, instead of exiting silently |
 | sprdemo | `run sprdemo` | The sprite subsystem's demo: eight coloured balls bouncing off the walls and off each other, one update per displayed frame. `q` exits. Its only asset is the sprite sheet `ball.spr` (relocatable, bundled). **Re-runnable**, and it may run alongside any other sprite task: the kernel keeps one task's sprite state live and swaps it with the display |
 | sprmult | `run sprmult` | **Sprite multiplexing** — sixteen coloured balls on the VIC's eight hardware slots, sorted and re-parked down the screen behind the beam by `sprmult.lib` (relocatable, and re-runnable: the schedule belongs to the displayed task, so several instances coexist) |
 | ticker | `run ticker [v]` | Smooth text scrolled a pixel a frame across the whole screen, with the picture shifted one cell every eighth frame (`v` = vertical) |
@@ -952,7 +970,7 @@ gordon-os/
 | [docs/lib-gfx.md](docs/lib-gfx.md) | `gfx.lib` call reference — `kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kGfxChar`/`kGfxString`/`kFillMatrix` (hires + multicolor) |
 | [docs/lib-fp.md](docs/lib-fp.md) | `fp.lib` call reference — `fpExec` and all 26 opcodes |
 | [docs/lib-string.md](docs/lib-string.md) | `string.lib` call reference — `kStrlen`/`kStrcpy`/`kStrcmp`/`kSkipSpaces`/`kByteToHex`/`kHexDigit`/`kNibbleToHex` and `kReadString`, the line editor |
-| [docs/lib-sid.md](docs/lib-sid.md) | `sid.lib` call reference — `kSidPlay`/`kSidHush` (the COMPUTE!'s Enhanced Sidplayer as a library; the caller owns the tune buffer and **must** declare ZP `$02-$0A`) |
+| [docs/lib-sid.md](docs/lib-sid.md) | `sid.lib` call reference — `kSidPlay`/`kSidHush` (the COMPUTE!'s Enhanced Sidplayer as a library; modes 0-3 for RAM, streamed, a two-chip pair and the mirror; the caller owns the tune buffer and **must** declare ZP `$02-$0A`) |
 | [docs/lib-ipc.md](docs/lib-ipc.md) | `ipc.lib` call reference — `kIpcPost`/`kIpcPick`, the four byte channels and their 128-byte rings, and the four block channels of 256-byte REU frames |
 | [docs/lib-sprite.md](docs/lib-sprite.md) | `sprite.lib` call reference — `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`, the per-task sprite state, and what happens when the display changes hands |
 | [docs/lib-sprmult.md](docs/lib-sprmult.md) | `sprmult.lib` (lib 12) — hardware sprite multiplexing: sixteen virtual sprites on the VIC's eight slots, the sort, the split of overlapping sprites into parts, the per-frame schedule and the frame hook that re-parks the slots at each split; the demo task `run sprmult` |

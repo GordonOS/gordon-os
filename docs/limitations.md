@@ -522,6 +522,8 @@ Performance and Space plan closed without starting.
 | 20 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
 | FS flat, 512 entries, 11-char names, 64 KB files | in-place fixed-size I/O; `compact` after deletions; one file per record set |
 | One screen displayed, all-bitmap text | scroll regions, glyphs and `view <id>`; opt in to a char shadow if a task must read its own surface |
+| A second SID needs a page-aligned base, and **not `$DF00`** | `$DE00` is the SID Symphony address (and what `-sid2address` names); `$DF00` is the REU's own register block, so a mirror or pair base of `$DFxx` is refused |
+| A pair's two streams are ticked one after the other inside a jiffy | use **mirror** (`kSidPlay` `A = 3`, or `run sidplay <tune> 1 0 0 5`) when the *same* tune should be on both chips; a pair is for two *different* halves of a tune, where the few hundred cycles between the two writes mean nothing |
 | PAL/NTSC and emulator speed differ | pace on `frameCount`; declare the machine with `speed` |
 
 ---

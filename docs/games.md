@@ -36,8 +36,9 @@ Contents:
 
 ## 1. What you are working with
 
-A 1 MHz 6510 with both ROMs banked out (all 64 KB is RAM), a 16 MB REU, one SID,
-one VIC-II, and no disk — the REU image *is* the disk. The kernel is preemptive and
+A 1 MHz 6510 with both ROMs banked out (all 64 KB is RAM), a 16 MB REU, one SID (a
+second one optional, at `$DE00`), one VIC-II, and no disk — the REU image *is* the disk.
+The kernel is preemptive and
 round-robin: **your game is one task among twenty**, and it does not own the CPU, the
 screen or the sprites — it borrows them while it is on screen.
 

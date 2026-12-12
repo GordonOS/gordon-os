@@ -33,7 +33,11 @@ What that buys is an OS with **enough in it to carry a serious application**, no
 demo that proves it boots. [The tune editor](docs/musedit.md) is a tracker and editor for
 Sidplayer tunes with a 64 KB score in the REU, and
 [GordonPaint](docs/gordonpaint.md) is a 1351 paint program with thirteen tools and an undo
-ring — both ordinary tasks, using the same calls any new program would use.
+ring — both ordinary tasks, using the same calls any new program would use. The sound
+library plays the two halves of a six-voice tune on **two SID chips at once** — one
+channel per chip, swapped between jiffies through the REU, with the second chip's address
+published so the OS can silence a chip whose player is gone — and it can also mirror one
+tune onto both chips from a single stream.
 
 ## Screenshots
 
@@ -290,6 +294,20 @@ with REU support.
 ```bash
 x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage /absolute/path/to/REU.bin -reuimagerw gordon-os.prg
 ```
+
+**For two SID chips**, add the two SID options **before** the PRG — VICE reads anything
+after the autostart image as a program argument and aborts:
+
+```bash
+x64sc -autostartprgmode 1 -speed 200 -sidextra 1 -sid2address 0xde00 \
+      -reu -reusize 16384 -reuimage /absolute/path/to/REU.bin -reuimagerw gordon-os.prg
+```
+
+`-sidextra` counts **extra** chips (`1` = two in total) and `$DE00` is the SID Symphony
+address the player writes; in the GUI it is *SID settings* → **Second SID** and its base
+address. Then `run sidplay axelf` and `run sidplay jmsbnd` play the two bundled
+six-voice pairs, one channel per chip. A one-chip machine is a supported state too: a
+forced pair reports `? no sid2` and the auto path plays the left channel alone.
 
 > **A black screen, with `AUTOSTART: Entered ROM at $e5d1` in the console, means
 > `-autostartprgmode 1` is missing.** VICE's default autostart loads the PRG through the

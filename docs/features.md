@@ -229,6 +229,14 @@ See [lib-gfx.md](lib-gfx.md).
 
 - **`sid.lib` plays Compute!'s Sidplayer tunes** (`.mus` files) with a single call:
   `kSidPlay` blocks for the length of the tune and `kSidHush` silences the chip.
+- **Two SID chips are supported, in two shapes.** A `.mus` + `.str` **pair** plays the
+  two halves of a six-voice stereo tune on `$D400` and a second chip (`$DE00` for the SID
+  Symphony address): one stream is resident, the other waits in its own REU shadow and
+  they swap between jiffies, so both stay in step and no per-task state doubles. A
+  **mirror** play instead writes one tune to both chips through a single output routine,
+  which is the way to put the same sound on two chips from one stream. The second chip's
+  base is published at `$401E/$401F`, so `kSidHush`, `sidrst` and `kill` reach a chip
+  whose player is gone.
 - **The library owns all machine-speed compensation.** A caller asks for the tune's
   own tempo and transpose; the library derives the ticks-per-jiffy and the pitch shift
   from the machine's declared speed, so the same call is right on any machine.

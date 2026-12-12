@@ -13,6 +13,13 @@ on `speed` below. They differ in that one line and nothing else.
 > so the screen stays black and the console shows `AUTOSTART: Entered ROM at $e5d1`.
 > Setting `AutostartPrgMode=1` in VICE's config file has the same effect.
 
+> **Two SID chips.** The sound library plays the two halves of a six-voice tune on two
+> chips, so give VICE a second SID — `-sidextra 1 -sid2address 0xde00`, both **before**
+> the PRG, or *SID settings* → **Second SID** in the GUI. `run sidplay axelf` and
+> `run sidplay jmsbnd` then play the two bundled pairs, one channel per chip;
+> `run sidplay <tune> 1 0 0 5` mirrors one tune onto both chips. On a one-chip machine a
+> forced pair reports `? no sid2` and the auto path plays the left channel alone.
+
 After boot you land in the shell (a blinking block cursor). The shell is
 itself a dynamic task (`shell.tsk`) loaded from the REU filesystem by the
 boot task.

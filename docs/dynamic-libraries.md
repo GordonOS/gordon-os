@@ -27,7 +27,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `gfx.lib` | 2 | 13 | eager | `kPlot` / `kLine` / `kBox` / `kFillBox` / `kCircle` / `kEllipse` / `kFloodFill` / `kGetPixel` / `kClearBitmap` / `kSetGfxColor` / `kGfxChar` / `kGfxString` / `kFillMatrix` | `basic`, `fpdemo`, `gfxdemo`, `granim`, `grpaint`, `grview`, `spirog` |
 | `fp.lib` | 3 | 1 | eager | `fpExec` (FADD / FSUB / FMUL / FDIV / FPOW / FNEG / FABS / FINT / FSGN / FSQR / FEXP / FLOG / FSIN / FCOS / FTAN / FATN / FRND / FCMP / F2FX / AYFC / FMUL10 / FDIV10 / FLOAD / FSTORE / FPI / BYTEF) | `basic`, `fpdemo` |
 | `string.lib` | 4 | 8 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` / `kReadString` (the line editor) | shell, `dir`, `ps`, `del`, `edit`, `format` |
-| `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a `.mus` tune, blocking — from RAM in mode 0, or paged out of the REU filesystem in mode 1) / `kSidHush` (silence the SID, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi` and `grknoid` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
+| `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a tune, blocking — `A` = `0` from RAM, `1` paged from the REU filesystem, `2` a `.mus` + `.str` pair on two SID chips, `3` mirror: one tune written to both chips) / `kSidHush` (silence the chips, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi` and `grknoid` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
 | `ipc.lib` | 6 | 2 | lazy | `kIpcPost` (X = channel, A = byte — push into that channel's ring, blocking while full) / `kIpcPick` (X = channel → A = next byte, `C=1` when empty) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
 | `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
 | `mouse.lib` | 8 | 1 | eager | `kMouseCall` (`MOUSE_READ` / `MOUSE_ENABLE` / `MOUSE_DISABLE`) — the Commodore **1351** on control port 2, publishing signed deltas against the position it remembers | `grpaint` (its pointer) and `mtest` (the readout). Which pointer this machine has is the kernel's `mouseKind` byte, set by `mouse 1351` — and the library never consults it |
@@ -86,7 +86,8 @@ last state that was published.
 > free it again and its pages are stranded — until a reboot, and a **warm** one
 > reclaims them: `warmBootReset` calls the loader's own `libFree` for every id
 > before `jmp start` (`docs/kernel.md`). ≈ 10 pages for the two filesystem
-> halves (`fsread.lib` 2 + `fswrite.lib` 8), 13 for `sid.lib`).
+> halves (`fsread.lib` 2 + `fswrite.lib` 8), 17 for `sid.lib` — which carries the
+> Sidplayer body, the PAL/NTSC note tables and both streams' worth of player state).
 >
 > This is not new with `kLibHold` — it is what already happened if a task called
 > a lazy library's entry **without declaring it**. The system's invariant is

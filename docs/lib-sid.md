@@ -59,10 +59,11 @@ from a garbage filesystem offset into them.
 - **Pass the image as stored**: a `.mus` file is PRG-like and opens with a
   2-byte load address, so the tune proper starts at image + 2. The library skips
   those two bytes for you — do not pre-adjust the pointer.
-- **One player at a time.** The SID is a single chip and the player's state
-  lives in one copy of the library's data, so the second caller is refused.
+- **One player at a time.** The SID — or a pair of SIDs — is claimed by one task,
+  and the player's state lives in one copy of the library's data, so the second
+  caller is refused.
   `libStartPage` for `LIB_SID` is `$FF` until the library is really loaded, so a
-  page there means a player owns the chip — the shell reads that byte (with the
+  page there means a player owns the chips — the shell reads that byte (with the
   target's `libMask`) and refuses `run` of any task that declares `sid.lib` while
   it is loaded, with `? sid.lib in use`.
   That check needs the target's `libMask`, which is in the binary's header, so
