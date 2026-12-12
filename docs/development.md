@@ -277,7 +277,7 @@ It formats a fresh image and seeds, in this order:
    grpaint's UI
    band (`tools/gen-ui.py`, the file [gordonpaint.md](gordonpaint.md) reads);
 3. every `src/batch/*.bat`, every `src/banners/*.bnr`, every `src/corpus/*.bas`, every
-   `music/*.mus`, each under its own filename (delete a file from those folders and it
+   `music/*.mus` and `music/*.str`, each under its own filename (delete a file from those folders and it
    leaves the image; drop one in and it ships);
 4. `fscross.bin`, the bank-crossing fixture for the `fstest` self-test, placed so its
    test window spans a `$10000` wrap;

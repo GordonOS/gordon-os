@@ -147,6 +147,16 @@ modulates from *another voice's envelope* (`SRC 2`) rather than from the softwar
 oscillator; the guide points at it for that. Its description reads "DAY TRIPPER WRITTEN BY
 LENNON/MC CARTNEY AS PERFORMED BY THE BEATLES SID BY DEEJAY MAS JULY, 1991".
 
+`music/axelf.mus` and `music/axelf.str` are `Nick_Zelinsky/Axel_F.mus` and
+`Nick_Zelinsky/Axel_F.str` from the same collection, byte for byte. They are the
+left and right halves of one six-voice tune, and the file's own description reads:
+
+  AXEL F / FROM "BEVERLY HILLS COP" / SID BY NICK ZELINSKY
+
+The composition is Harold Faltermeyer's "Axel F" from the 1984 film; the
+six-voice SID arrangement is Nick Zelinsky's. The pair is the development sample
+for the two-chip player and is played as published.
+
 Other Sidplayer-era tunes
 -------------------------
 Four further bundled tunes were not written for this repository. They are played as
