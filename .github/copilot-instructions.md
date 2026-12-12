@@ -304,6 +304,17 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
 - **LOOK BEFORE YOU PRESS, and prove the machine is RUNNING.** Every monitor `mem_get` leaves the CPU halted, so a "nothing changed" frame can mean the machine hung -- reported as an unchanged screen, i.e. as success. Two failures this cost, both real: an unchanged frame was read as "the edit was undone" when the editor had hung, and a `q` meant for the editor arrived at the shell prompt instead (`qrun musedit tetris`), because nothing checked which screen was up. `tools/vice-drive.py text` decodes the screen with `charsets/gordon.fnt` **and** reports whether `frameCount` (`$CFFF`) is advancing: decode the screen, confirm it is the one you meant, and only then send a key. Reading `frameCount` twice with a `resume()` between is the liveness test.
 - **Clean up after a run:** no `vice-snapshot-*.vsf` left behind, and `git checkout -- reu/*.bin` if a running emulator rewrote the tracked image (`-reuimagerw` maps it read-write).
 
+## Rule 21: After a push, check CI and attend to it
+
+**A push is not finished when `git push` returns. Two workflows run on every push and pull request -- `gates` (the source-only half) and `build` (assembles the tree, then `verify-map`, `build-tasks`, `build-reu`, `check-reu-fs`, `measure-cycles --max` and `py65`) -- and a red run is a failed delivery, not a notification to ignore.**
+
+- **Check both runs after every push, and before handing the work over.** The GitHub Actions page, `gh run list --branch <branch> -L 4`, or the repo's `github-mcp-server` tools (`list_workflow_runs`, then `get_job_logs` with `failed_only`). A run still `in_progress` has not passed: wait for its conclusion.
+- **Read the failed STEP's log, not the summary.** The gate and the value that broke it are both in the log (`kNewline: 143 -> 145`, `STALE`, `FAILED`, `Process completed with exit code 1`). Fix the cause; do not re-run the workflow and hope it clears.
+- **A stale failure email is not the current state.** GitHub emails per failed run, so an email about an older commit does not mean the branch is red -- compare the run's `head_sha` with what was pushed, and confirm the newest run for that head concluded `success`.
+- **A `cancelled` run is not a success.** Concurrency cancels an older run for the same ref when a newer push arrives, which is expected -- but a cancelled `build` may also mean the new push was interrupted, so check the run for the head commit itself.
+- **Fix it in the tree, not in the workflow**, unless the workflow is what is wrong. A gate failing on a stale document is fixed by regenerating or correcting the document; `continue-on-error`, a deleted step or a silenced check is not a fix.
+- **Run what CI runs before pushing.** The fast half is seconds each: `check-fs-offsets.ps1`, `check-lib-ids.ps1`, `check-zp-indirect.ps1`, `check-zp-map.py`, `check-header-offsets.ps1`, `gen-task-asm.ps1 -Check`, `verify-jumptable-docs.ps1`, `verify-inventory-docs.ps1`, `check-version.py`, `check-links.py`, `check-ascii.py`, the musedit gates and the `gen-* -Check` steps. `tools/build-kernel.ps1` runs the three document gates itself, so a kernel build catches that class -- a stale address, a stale call count, a version string the docs do not quote -- before the push does. A `build` failure needs the assembled tree, so run `tools/build-tasks.ps1` and `tools/build-reu.ps1` locally to reproduce it.
+
 # GordonOS Dynamic Loader and Task-Build Rules
 
 ## Task binary ABI
