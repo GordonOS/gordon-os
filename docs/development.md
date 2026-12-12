@@ -173,9 +173,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-kernel.ps1   # W
 
 What it does, in order:
 
-1. **Four tripwires**, each of which exits non-zero and stops the build:
-   `check-fs-offsets.ps1`, `check-lib-ids.ps1`, `check-zp-indirect.ps1`,
-   `check-header-offsets.ps1` (section 6).
+1. **Six tripwires**, each of which exits non-zero and stops the build:
+   `check-fs-offsets.ps1`, `check-lib-ids.ps1`, `check-header-offsets.ps1`,
+   `verify-jumptable-docs.ps1`, `verify-inventory-docs.ps1` and
+   `check-version.py` (section 6). The last three read the tree alone and take a
+   second; they run here because the drift they catch — a stale address or call count
+   in a document, a version string the docs do not quote — is produced by exactly the
+   kind of change a kernel build is making, and catching it at the build beats
+   catching it in CI after the push.
 2. **Patches the generated `build.ninja`** so its `asm` rule runs
    `tools/kick.ps1` instead of `java -jar KickAss.jar` directly, which is what turns a
    failed `.assert` into a failed build. If the rule is neither the known direct form
@@ -412,7 +417,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `tools/kick.ps1` | a failed `.assert` — KickAssembler prints `Made N asserts, M FAILED!` and still exits 0, so the wrapper turns that into a non-zero exit | every KickAssembler invocation, both builds |
 | `check-fs-offsets.ps1` | 24-bit REU-FS offset arithmetic: a copy of `reuFsPtr` that drops the bank byte, a hard-coded bank byte, or a 24-bit add whose carry never reaches `+2`. A deliberate case is marked `fs-lint: allow` | kernel + task builds |
 | `check-lib-ids.ps1` | the `LIB_*` ids in `task-header.inc` against the positional descriptor tables in `src/main.asm` — a reorder would load the **wrong library silently** | kernel + task builds |
-| `check-zp-indirect.ps1` | an **indirect operand outside zero page**. `(label),y` addresses zero page only, and KickAssembler does not reject a label above it -- it truncates the operand to the label's LOW BYTE, so `lda (muWcPt),y` with `muWcPt` at `$893A` silently reads the pointer at `$3A`. It assembles, every `.assert` passes, and the fault shows up as a logic bug in the routine. Every name in an indirect operand must resolve below `$100` (a zero-page `.const` or `.label` in the sources, an assembled symbol, or a `.const` chain ending at one); a name that cannot be resolved is a failure, because a check that goes quiet on new code goes quiet exactly when it matters. It reads the sources alone, so a fresh clone has everything it needs -- the symbol files it also consults are build output |
+| `check-zp-indirect.ps1` | an **indirect operand outside zero page**. `(label),y` addresses zero page only, and KickAssembler does not reject a label above it -- it truncates the operand to the label's LOW BYTE, so `lda (muWcPt),y` with `muWcPt` at `$893A` silently reads the pointer at `$3A`. It assembles, every `.assert` passes, and the fault shows up as a logic bug in the routine. Every name in an indirect operand must resolve below `$100` (a zero-page `.const` or `.label` in the sources, an assembled symbol, or a `.const` chain ending at one); a name that cannot be resolved is a failure, because a check that goes quiet on new code goes quiet exactly when it matters. It reads the sources alone, so a fresh clone has everything it needs -- the symbol files it also consults are build output | task build, and CI |
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |

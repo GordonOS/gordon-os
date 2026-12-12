@@ -32,6 +32,17 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & "$PSScriptRoot/check-header-offsets.ps1"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# Tripwire for the two documents that count what the kernel and its libraries do.
+# A kernel change that moves a call count (a printChar here, a newline there) leaves
+# docs/*-call-inventory.md stale, and the only place that was caught was the CI gates
+# -- after the push. Both read the tree alone and take a second, so they run here.
+& "$PSScriptRoot/verify-jumptable-docs.ps1"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& "$PSScriptRoot/verify-inventory-docs.ps1"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& python "$PSScriptRoot/check-version.py"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 $ninjaFile = Join-Path (Get-Location) "build/build.ninja"
 if (-not (Test-Path $ninjaFile)) {
     # No VS64 project generation on this host -- CI has no VS Code. Assemble it

@@ -331,8 +331,9 @@ machine's speed at boot and can start tasks before you touch the keyboard.
   the REU images.
 - **The build fails loudly.** Failed `.assert`s fail the build (a wrapper catches
   KickAssembler's exit code), the memory map's pockets and totals are pinned, the REU
-  image's contents are checked against the binaries just built, and three tripwires
-  check offset arithmetic that no assert can see.
+  image's contents are checked against the binaries just built, and tripwires check the
+  offset arithmetic no assert can see -- plus the documents that quote an address, a call
+  count or the version string, so a stale one fails the build rather than the review.
 - **Running it**: `tools/launch-vice.ps1` starts VICE with the REU image and the kernel,
   or use the F5 dropdown — *VICE with REU* to keep the existing image, *VICE with fresh
   REU* to rebuild it first.
