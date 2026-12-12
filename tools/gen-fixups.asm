@@ -267,6 +267,68 @@
     }
     .word $FFFF
 
+// --- hnydemo - multicolour holiday tree; declares gfx.lib ---
+.var hnydemoBase     = LoadBinary("../tasks-out/temp/hnydemo.base.bin")
+.var hnydemoShift    = LoadBinary("../tasks-out/temp/hnydemo.shift.bin")
+.var hnydemoCheck    = LoadBinary("../tasks-out/temp/hnydemo.check.bin")
+.var hnydemoNameLen  = hnydemoBase.get(12)
+.var hnydemoCodeSize = hnydemoBase.getSize() - 256
+.var hnydemoFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < hnydemoBase.getSize(); i++) {
+    .if (((hnydemoShift.get(i) & $FF) - (hnydemoBase.get(i) & $FF)) == 1) {
+        .eval hnydemoFixups.add(i - 256)
+    }
+}
+.print "hnydemo: " + hnydemoCodeSize + " bytes of code, " + hnydemoFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < hnydemoFixups.size(); f++) {
+    .var idx = 256 + hnydemoFixups.get(f)
+    .if ((((hnydemoBase.get(idx) & $FF) + 2) & $FF) != (hnydemoCheck.get(idx) & $FF)) {
+        .error "hnydemo: fixup verify failed at code offset " + hnydemoFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var hnydemoFi = 0
+.for (var i = 256; i < hnydemoBase.getSize(); i++) {
+    .if ((hnydemoFi < hnydemoFixups.size()) && (i - 256 == hnydemoFixups.get(hnydemoFi))) {
+        .eval hnydemoFi++
+    } else {
+        .if ((hnydemoBase.get(i) & $FF) != (hnydemoCheck.get(i) & $FF)) {
+            .error "hnydemo: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "hnydemo: relocation verification OK"
+
+.segmentdef hnydemoFinal [outBin="../tasks-out/hnydemo.bin"]
+.segment hnydemoFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, hnydemoBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + hnydemoNameLen, hnydemoBase.get(2 + i)      // flags..name
+    .word hnydemoFixups.size()                          // fixup count (16-bit)
+    .word 256 + hnydemoCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + hnydemoNameLen > 255) {
+        .error "hnydemo: header overflow"
+    }
+    .fill 255 - (17 + hnydemoNameLen), 0                // pad up to the version byte
+    .byte hnydemoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill hnydemoCodeSize, hnydemoBase.get(256 + i)         // code body
+    .for (var f = 0; f < hnydemoFixups.size(); f++) {
+        .word hnydemoFixups.get(f)
+    }
+    .word $FFFF
+
 // --- fpdemo - declares fp.lib ---
 .var fpdemoBase     = LoadBinary("../tasks-out/temp/fpdemo.base.bin")
 .var fpdemoShift    = LoadBinary("../tasks-out/temp/fpdemo.shift.bin")
