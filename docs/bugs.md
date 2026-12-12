@@ -6530,6 +6530,7 @@ Same pattern as Bug #14 and Bug #17 (both previously fixed in kernel code). The 
 **Location:** `future-improvements.md`
 
 The file described REU as "auto-detected" with a software fallback copy path (`saveStackSw`/`restoreStackSw`), while the code **requires** REU and halts without it. `future-improvements.md` now lists only unbuilt work, so there is nowhere left for an implemented feature to be described wrongly.
+
 ---
 
 ## Bug #59 — `kill` after `run basic` loses the shell; exiting basic lands on an empty screen 🟡 OPEN

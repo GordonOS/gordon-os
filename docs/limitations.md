@@ -465,7 +465,10 @@ be what it is.
 ## 11. Not built yet
 
 These are designed or planned, not present. Each is documented in
-[future-improvements.md](future-improvements.md).
+[future-improvements.md](future-improvements.md), which carries the design, the cost
+and the order they are worth doing in.
+
+**What a program cannot do yet.**
 
 | Missing | Consequence today |
 |---|---|
@@ -475,14 +478,30 @@ These are designed or planned, not present. Each is documented in
 | **Blocking I/O and device drivers** (§4) | no `BLOCKED` task state; waiting is polling or sleeping |
 | **IEC / disk filesystem** (§5) | the REU filesystem is the only filesystem |
 | **RAM disk / sector cache** (§7) | depends on the disk filesystem |
-| **Char cache for text surfaces** (§8) | bulk output and background scrollback pay full glyph cost |
+| **Char cache for text surfaces** (§8) | a hidden surface does not scroll — it clamps at the region bottom and overwrites row 24 — and bulk output pays a font DMA per glyph, so printing to a background surface loses its history and costs ~2 s per 100 lines |
 | **Editor undo/redo** (§9) | `edit` has no undo ([edit.md](edit.md) → *Limits*); `musedit` has undo and redo, but `edit` does not |
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
+| **A C compiler** (§11) | EhBASIC is the only high-level language in the image and everything else is assembly; the task ABI, the fixup pass and `fp.lib` exist so that a retarget is possible, not that one is done |
 
-**Crash protection (§6) is not on this list any more.** The reachable half — a task that
+Crash protection (§6) is not on that list any more. The reachable half — a task that
 executes `BRK` dies, is reported and is torn down — shipped, and the rest cannot exist
-without an MMU (see §8). What remains open there is a *checks build* that catches kernel
-invariants during development, which is a different item.
+without an MMU (§8). What remains open there is the checks build, R5 below.
+
+**What the platform and the toolchain do not have yet.** These are the nine items the
+[Performance and Space plan](plans/performance-and-space.md) closed without starting.
+
+| Missing | Consequence today |
+|---|---|
+| **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
+| **C3. Headless VICE smoke test** | behaviour across the whole system — boot, the shell, commands, display switches — is checked by hand; CI runs the source-only gates and the py65 suite |
+| **P2. Constant tables out of the two big tasks** | `basic` and `musedit` spend code pages on tables the REU could hold |
+| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 115 bytes before a new code page and `musedit` 2, so a feature of any size costs a page that is not there |
+| **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
+| **D1. Kernel symbols in the VICE monitor** | the monitor shows addresses only; `main.sym` is loaded by hand |
+| **D2. New-task scaffold** | a new task is a recipe spread over several documents rather than a command |
+| **R4. Refuse to boot on an REU below 16 MB** | the size probe is skipped, so on a 1750/1764 — or VICE without `-reusize 16384` — high-bank addresses wrap onto low ones and silently overwrite task state |
+| **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |
+
 ---
 
 ## 12. The summary

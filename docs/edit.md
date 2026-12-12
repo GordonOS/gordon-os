@@ -204,6 +204,7 @@ accident).
   32, so `STOP+Y` on everything in the largest document can report `no space` — the copy
   fails, the document is untouched. Boxes smaller than the whole document are never a
   problem.
+
 ---
 
 ## See also

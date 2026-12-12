@@ -1030,8 +1030,9 @@ reboots byte for byte (`reufs.py ls` before and after).
 - **bugs.md** is 9,620 lines, nearly all of them fixed bugs. Move fixed entries to
   `docs/bugs-archive.md`, keeping numbers and anchors, and fix the links into it
   (`grep -rn "bugs.md#" docs README.md`); `check-links.py` must pass.
-- **CHANGELOG.md**: the tags `v1.0-beta` to `v1.0-beta9` exist, but there is no changelog.
-  Start one from the tag history.
+- **CHANGELOG.md**: done — the file exists, started from the tag history, and
+  `tools/check-version.py` keeps it (and both READMEs) quoting the string the kernel
+  prints. What is left here is the other two files.
 - **README.md** (925 lines): keep the tour and the quick start, and link out for the rest.
 
 ---
