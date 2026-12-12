@@ -45,7 +45,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$1844-$186E` | 43B | `kernel.asm` | `printGlyphAt` (40B, `$1844-$186B`) + 4B free -- the `kPrintGlyphAt` fixed-cell glyph writer, a leaf reached from its jump-table entry |
 | `$186F-$1896` | 40B | `tasks.inc` | `taskLo`/`taskHi` |
 | `$1897-$189E` | 8B | — | free, between the task lookup tables and the static data block |
-| `$189F-$1A12` | 372B | `main.asm` | lib runtime + `libJumpLo/Hi` (`LIB_CALLS` = 84 wide, 42 rows free) + `libColdOp/Lo/Hi` + gfx LUTs + font record/glyph scratch + `taskShadow`; `$1A13-$1A1A` (8B) free below `libColdSave`. ⚠️ The two tables end flush against `gfxRowLutLo`, so growing `LIB_CALLS` shifts this whole tail and every aliased copy of it |
+| `$189F-$1A12` | 372B | `main.asm` | lib runtime + `libJumpLo/Hi` (`LIB_CALLS` = 84 wide, 30 rows free) + `libColdOp/Lo/Hi` + gfx LUTs + font record/glyph scratch + `taskShadow`; `$1A13-$1A1A` (8B) free below `libColdSave`. ⚠️ The two tables end flush against `gfxRowLutLo`, so growing `LIB_CALLS` shifts this whole tail and every aliased copy of it |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` |
 | `$1BC3-$1C57` | 149B | `nmi.inc` | `nmiHandler` -- the timers (`timerNmi`, frame-split.inc; `frameService`: `frameCount`, the colours, the sprite commit, then `frameScroll`: the displayed task's fine scroll and hook) and RUN/STOP+RESTORE |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` -- screen.lib's name, pinned below `kJoyCall` |

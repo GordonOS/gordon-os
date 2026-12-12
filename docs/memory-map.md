@@ -124,7 +124,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$529E-$52CC` | 47B | `sprite.inc` | `warmSpriteReset` 34B (`$529E-$52BF`) + 1B free (`$52C0`) + `kbScreenGate` 11B (`$52C1-$52CB`) + 1B free (`$52CC`). `kbScreenGate` is the switch path's first stop: it applies a display change the key scan recorded, or jumps straight back. It lives here because every band it is reached from is pinned. `warmSpriteReset` is the reboot half. A reboot must forget every task's sprite state — the live copy in kernel RAM, `sprLiveOwner`, and the whole per-task REU block region — or the boot task (slot 0, which never goes through the spawn path) would inherit the last session's sprites. Called by `warmBootReset` and by `init.inc`'s cold boot (the REU image persists) |
 | `$186F-$1896` | 40B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
 | `$1897-$189E` | 8B | | ✓ Free — between the task lookup tables and the static data block at `$189F` |
-| `$189F-$1A1A` | 380B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 42 rows of them free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
+| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 54 rows used, 30 free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` (with its `lzUnknown` exit for a jump to no known entry) + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` + the two messages. `libStubsEnd` is asserted at `$1C6E`, where `syscall.inc`'s `sysExit` block begins |
 | `$1BC3-$1C57` | 149B | `nmi.inc` | **`nmiHandler`** — the NMI, from two sources: CIA #2's timers (acknowledged by the one `$DD0D` read) go to `timerNmi` (frame-split.inc): timer A, the frame timer, runs `frameService`, and timer B a raster split; which counts `frameCount` every frame and, when the timer says the NMI is on time (`frmOnTimeHi`), writes the display owner's colours if `gfxColorPending` is set, runs the sprite commit (`spriteCommit`), then jumps to `frameScroll` (the displayed task's fine scroll and hook); RESTORE with RUN/STOP held records the display owner in `breakReq` unless it is a shell, and clears I in the saved status of a task interrupted in the pool. A pushed status with B set (an NMI that took a BRK's vector) goes to `irqBrk`. It builds `irqHandler`'s stack frame (A, X, Y) and never touches the REU |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` (`"screen.lib"`), pinned just below `kJoyCall`'s block |
@@ -680,18 +680,19 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 
 | Library | Code | Pool pages |
 |---|---|---|
-| `time.lib` | 213 B | 1 |
+| `time.lib` | 233 B | 1 |
 | `fsread.lib` | 444 B | 2 |
-| `fswrite.lib` | 1994 B | 8 |
-| `gfx.lib` | 6502 B | 26 |
+| `fswrite.lib` | 2005 B | 8 |
+| `gfx.lib` | 6486 B | 26 |
 | `fp.lib` | 2039 B | 8 |
-| `string.lib` | 1006 B | 4 |
-| `sid.lib` | 3318 B | 13 |
-| `ipc.lib` | 638 B | 3 |
-| `sprite.lib` | 224 B | 1 |
-| `mouse.lib` | 309 B | 2 |
+| `string.lib` | 1117 B | 5 |
+| `sid.lib` | 3629 B | 15 |
+| `ipc.lib` | 1088 B | 5 |
+| `sprite.lib` | 230 B | 1 |
+| `mouse.lib` | 293 B | 2 |
 | `joy.lib` | 99 B | 1 |
 | `screen.lib` | 247 B | 1 |
+| `sprmult.lib` | 1459 B | 6 |
 
 A task's live footprint is its own code plus whichever of these it holds while it runs — the
 eager ones its `libMask` names at spawn, and any lazy one its startup touches. The pool is 113
@@ -707,7 +708,7 @@ pages.
 | `$1796-$181C` | `spawnCore`'s relocated first 132B + the 3-byte `jmp` seam back to the byte-identical remainder at `$0FCC` |
 | `$529E-$52BF` | `warmSpriteReset` (a reboot unpublishes the sprite state, forgets which slot is installed and zeroes every task's REU block; called by `warmBootReset` and by the cold boot) |
 | `$186F-$1896` | `tasks.inc` — `taskLo`/`taskHi` lookup tables |
-| `$189F-$1A16` | Static data — lib tables (+ growth reservoir) + gfx LUTs + task font/shadow |
+| `$189F-$1A12` | Static data — lib tables (+ growth reservoir) + gfx LUTs + task font/shadow |
 | `$1A1B-$1C6D` | `libstubs.inc` (the lazy call cold path) |
 | `$1C6E-$1CBE` | `sysExit` + `seClean` |
 | `$1CC0-$1D15` | `sprFrameDma` (frame-load routine; `$1CC0-$1D3F` is its pocket, shared with `kLibHold`) |

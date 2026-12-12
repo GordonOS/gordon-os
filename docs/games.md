@@ -698,10 +698,10 @@ programs cost:
 
 | Task | Pages | What it holds |
 |---|---|---|
-| `grpaint` | 70 | 31 code + `gfx.lib` 27 + `sprite.lib` 1 + `mouse.lib` 2 + the filesystem halves |
+| `grpaint` | 70 | 31 code + `gfx.lib` 26 + `sprite.lib` 1 + `mouse.lib` 2 + the filesystem halves (2 + 8) |
 | `sprmult` | 13 | 6 code + `sprite.lib` 1 + `sprmult.lib` 6 |
-| `ticker` | 7 | 6 code + `fsread.lib` 1 |
-| `pan` | 3 | 2 code + `fsread.lib` 1 |
+| `ticker` | 7 | 7 code, no library |
+| `pan` | 3 | 3 code, no library |
 | `basic` | 109 | 65 code + eager libraries + a working file — **4 pages of margin** |
 | `musedit` | 103 | — 10 pages of margin |
 

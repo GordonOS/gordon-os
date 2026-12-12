@@ -12,28 +12,31 @@ in the jump table.
 
 ---
 
-## 1. Already in dynamic libraries (42 calls)
+## 1. Already in dynamic libraries (54 calls)
 
-Resident cost is a single 3-byte jump stub per call.
+Resident cost is a single 3-byte jump stub per call; a lazy entry is `jsr libLazy` until
+its library first loads.
 
-| Lib | Mode | Calls |
-|---|---|---|
-| `string.lib` | lazy | strlen, strcpy, strcmp, skipSpaces, byteToHex, hexDigit, nibbleToHex (7) |
-| `time.lib` | lazy | getTime, setTime, printTime (3) |
-| `fswrite.lib` | lazy | format, save, delete, rename, create, writeAt (6) |
-| `fsread.lib` | lazy | open, readAt, dirEntry (3) |
-| `gfx.lib` | eager | plot, line, box, fillBox, circle, ellipse, floodFill, getPixel, clearBitmap, setGfxColor, gfxChar, gfxString, fillMatrix (13) |
-| `fp.lib` | eager | fpCall (1) |
-| `sid.lib` | lazy | sidPlay, sidHush (2) |
-| `ipc.lib` | lazy | ipcPost, ipcPick (2) — `X` = one of 4 channels |
-| `sprite.lib` | eager | spriteSheet, spriteFrame, spritePos, spriteReg (4) — `kSpriteCollide` stays resident (it reads the kernel's collision latch) |
+| Lib | Id | Mode | Calls |
+|---|---|---|---|
+| `time.lib` | 0 | lazy | getTime, setTime, printTime (3) |
+| `fswrite.lib` | 1 | lazy | format, save, delete, rename, create, writeAt (6) |
+| `gfx.lib` | 2 | eager | plot, line, box, fillBox, circle, ellipse, floodFill, getPixel, clearBitmap, setGfxColor, gfxChar, gfxString, fillMatrix (13) |
+| `fp.lib` | 3 | eager | fpCall (1) |
+| `string.lib` | 4 | lazy | strlen, strcpy, strcmp, skipSpaces, byteToHex, hexDigit, nibbleToHex, readString (8) |
+| `sid.lib` | 5 | lazy | sidPlay, sidHush (2) |
+| `ipc.lib` | 6 | lazy | ipcPost, ipcPick (2) — `X` = one of 4 channels |
+| `sprite.lib` | 7 | eager | spriteSheet, spriteFrame, spritePos, spriteReg (4) — `kSpriteCollide` stays resident (it reads the kernel's collision latch) |
+| `mouse.lib` | 8 | eager | mouseCall (1) |
+| `fsread.lib` | 9 | lazy | open, readAt, dirEntry (3) |
+| `joy.lib` | 10 | lazy | joyCall (1) |
+| `screen.lib` | 11 | lazy | shareScreen, takeScreenOwnership, viewScreen, getScrollRegion, setCursorColor (5) |
+| `sprmult.lib` | 12 | eager | vPos, vLook, vHide, vUpdate, vOff (5) — eager because its hook routine is an address the task registers |
 
-`LIB_CALLS = 42`. `libEntryCount` = time 3, filesys 9, gfx 13, fp 1, string 7,
-sid 2, ipc 2, sprite 4, mouse 1
-(42 in use, including 33/34 for `sid.lib`, 35/36 for `ipc.lib`, 37-40 for
-`sprite.lib` and 41 for `mouse.lib`) — the tables are full and end flush against
-`gfxRowLutLo`, so a further entry needs its own dispatching call (`fpExec`/`kFpCall` is the
-pattern) or a relocation.
+`LIB_CALLS` = 84 is the width of both scan tables (`libJumpLo`/`libJumpHi`), and
+`LIB_CALLS_USED` = 54: indices 0-53 are in use and 54-83 are free, so a further lazy entry
+costs one row and one byte per table and no stub of its own. The two tables end flush
+against the pinned `gfxRowLutLo`, so `LIB_CALLS` is what keeps the tail still.
 
 ---
 

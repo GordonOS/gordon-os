@@ -368,7 +368,7 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
   equal `LIB_CALLS_USED` and the rows listed in `libJumpLo`** (a call added without its
   library's count walks to the NEXT library, silently); `tools/check-lib-ids.ps1` enforces
   all three. `LIB_CALLS` = 84 is the table width that keeps the pinned tail still, with
-  indices 49-83 free (0-48 in use) — a new lazy call is one entry plus one byte in each table, and needs
+  indices 54-83 free (0-53 in use) — a new lazy call is one entry plus one byte in each table, and needs
   no stub of its own. What a freed entry reverts to comes from `libPickCold` (`jsr libLazy`
   for a lazy library, `jmp libTrap` for an eager one).
 

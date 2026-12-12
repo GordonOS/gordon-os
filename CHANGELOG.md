@@ -15,10 +15,9 @@ Latest release: `v1.0pr` — the first that is no longer a beta.
 
 ## Unreleased — v1.0pr (preview)
 
-Everything since `v1.0-beta9`, which is 112 commits: the
-[Performance and Space plan](docs/plans/performance-and-space.md) landed whole, then
-sprite multiplexing and the read-only filesystem check on top of it. Package and
-run as before — the binaries are the same names, the image is the same shape.
+Everything since `v1.0-beta9`: the Performance and Space plan landed whole, then sprite
+multiplexing and the read-only filesystem check on top of it. Package and run as before
+— the binaries are the same names, the image is the same shape.
 
 **Scheduler and speed**
 

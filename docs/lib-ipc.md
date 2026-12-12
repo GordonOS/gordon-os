@@ -169,9 +169,9 @@ full test, a store and an index update — about **86 cycles a byte**, so an
 producer. A frame is **one DMA**: 255 bytes in a fraction of a millisecond, with
 no loop at all.
 
-There is no third entry point. `LIB_CALLS` is at its ceiling (see
-[`dynamic-libraries.md`](dynamic-libraries.md) §4 — the four scan tables end
-flush against the pinned `gfxRowLut`), so the **channel code is the sub-op**, the
+There is no third entry point. `LIB_CALLS` has 30 indices free (see
+[`dynamic-libraries.md`](dynamic-libraries.md) §4 — the two scan tables end
+flush against the pinned `gfxRowLut`), but the **channel code is the sub-op** anyway, the
 way `kMouseCall` and `kFpCall` select theirs. The byte channels keep their
 `0`–`3` indices and their behaviour; `$80` + channel selects a block channel, and
 anything else is refused exactly as `X = 4` always was.

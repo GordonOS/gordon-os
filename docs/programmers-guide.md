@@ -1496,10 +1496,11 @@ Two boundaries to know:
   previous position for that frame — a hold, never a split.
 
 For the sprite calls, raster-locked means *per frame*: one slot is one position per
-frame, and there is **no sprite multiplexing** yet (it is planned, in `sprite.lib`,
-on the raster splits below). Code of your own at chosen raster lines is the
-[frame hook and raster splits](#smooth-scrolling-frame-hooks-and-raster-splits)
-chapter's subject.
+frame. More than eight sprites is therefore [`sprmult.lib`](lib-sprmult.md), which moves
+the slots down the screen at raster splits and gives you sixteen virtual ones — see
+[games.md](games.md) §7 and the splits below. Code of your own at chosen raster lines is
+the [frame hook and raster
+splits](#smooth-scrolling-frame-hooks-and-raster-splits) chapter's subject.
 
 #### What you must lock: sampling, then quantisation
 

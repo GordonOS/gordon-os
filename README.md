@@ -625,9 +625,8 @@ gordon-os/
 │                          application guides (gordonbasic.md, gordonpaint.md,
 │                          edit.md, gortris.md, grknoid.md, musedit.md, reufs.md), then
 │                          bugs.md (bug history, symptom and fix), features.md,
-│                          limitations.md, future-improvements.md and LICENSE.md;
-│                          plans/ holds the working plans (performance-and-space.md,
-│                          closed), and img/ the screenshots every doc embeds
+│                          limitations.md, future-improvements.md and LICENSE.md,
+│                          and img/ the screenshots every doc embeds
 ├── reference/             Third-party sources we ported from or measured against,
 │                          kept verbatim: ehbasic-original.asm and
 │                          ehbasic-editline.asm, filesys.asm, minimon.asm,

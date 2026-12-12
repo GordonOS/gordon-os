@@ -355,8 +355,10 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. `docs/plans/` is empty at the
-moment.
+repo carries only plans that still describe work to be done. There is no plan in the repo
+at the moment: the last one, `performance-and-space.md`, closed and lives in
+`Documents/GordonOSPlans/`, and what it left open is in
+[future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -427,6 +429,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-mus-timing.py` | `musedit`'s duration, unit and bar model against `sidplay.inc`'s own duration routine: the tempo chart re-derived, the two tables compared byte for byte, an 8,192-case sweep of legal and refused lengths, and every one of the 256 tempos given a row unit | task build, and CI |
 | `check-musedit-walk.py` | the host walk model (`mus-sim.py --walk`) against a screen captured from the running editor, line for line — two captures: `immig`'s opening, one command a line, and `katmand`'s, three on a line plus `FLG` and `TEM`. A capture is the grid's 19 rows from a freshly opened tune, so it starts at walk line 1 (the row column is bar-relative); the playhead, the scroll, the split and undo are behaviour, not grid text, and no capture can see them | task build, and CI |
 | `check-musedit-index.py` | that every `(dataPtr),y` access in `musedit.inc` uses a Y set for it: a plain `ldy` within five statements, a computed index (`tay`/`iny`), or a caller-supplied Y in the three routines that take one. The instance buffer is addressed as `(dataPtr),y`, so Y is the index and setting it is half of the access — a half-converted field is a store into the wrong byte, which compiles, passes every other gate, and only shows as a broken screen | task build, and CI |
+| `check-lib-call-args.py` | that every call site of an entry with a **`kArg`-block input writes all of it**. `kArg` is shared scratch that any call can clobber, and the assembler cannot see which bytes a routine reads, so a caller that sets only some inputs passes another task's bytes as the rest — a sixth `kSidPlay` input once arrived as garbage and every tune started part-way in |
 | `check-lib-declares.py` | that every library **entry a task calls is declared in its `libMask`**. A library entry is only an address: it starts as `jmp libTrap`/`jsr libLazy` and is patched when the library loads, so nothing in the build ties a call site to the library. An undeclared call still works — `libLazy` loads the library — but with no owner, so `libFree` can never be asked for it and its pages are stranded for the session (`edit` called `kByteToHex` and declared only `filesys`). The entry→library map comes from `libJumpLo` + `libEntryCount` and the ids from `task-header.inc`, and the sources are each task's `.import source` closure. Unused declarations are not flagged (they cost nothing at run time). Libraries get a stricter rule: **a library may call no library entry at all**, because it has no `libMask` and the callee would load with no owner (`fswrite.lib`'s rename once called `kStrlen` and `time.lib` called `kByteToHex`); the libraries come from `tools/tasks.json` | task build, and CI |
 | `gen-musedit-glyphs.py -Check`, `gen-musedit-tables.py -Check`, `gen-musedit-msgs.py -Check`, `gen-shell-msgs.py -Check` | the generated includes (`musedit-glyphs.inc`, `musedit-tables.inc`, `musedit-msgs.inc`, `shell-msgs.inc`), the REU files they describe (`assets/ui/musedit-msgs.bin` as `msgs`, `assets/ui/shell-msgs.bin` as `shell.msg`) — so a hand edit is a failure rather than a silent divergence | task build, and CI |
 
@@ -454,7 +457,8 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 `check-header-offsets`, `gen-task-asm -Check`, `verify-jumptable-docs`,
 `verify-inventory-docs`, `check-ascii.py`, `check-links.py`, `check-mus-commands.py`,
 `check-mus-timing.py`, `check-musedit-walk.py`, `check-musedit-index.py`,
-`check-lib-declares.py`, the three `gen-musedit-* -Check` steps, `gen-shell-msgs.py -Check`,
+`check-lib-declares.py`, `check-lib-call-args.py`, the three `gen-musedit-* -Check` steps,
+`gen-shell-msgs.py -Check`,
 `check-version.py`, and `scan-history.py` as a read-out. `.github/workflows/build.yml` assembles the tree,
 then checks what came out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1`
 (with every gate above that it runs), `build-reu.ps1` on the fresh binaries,

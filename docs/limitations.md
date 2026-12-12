@@ -488,7 +488,7 @@ executes `BRK` dies, is reported and is torn down — shipped, and the rest cann
 without an MMU (§8). What remains open there is the checks build, R5 below.
 
 **What the platform and the toolchain do not have yet.** These are the nine items the
-[Performance and Space plan](plans/performance-and-space.md) closed without starting.
+Performance and Space plan closed without starting.
 
 | Missing | Consequence today |
 |---|---|

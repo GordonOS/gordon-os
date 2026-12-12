@@ -224,7 +224,7 @@ foreach ($entry in $manifest) {
     foreach ($name in $LiveLazy[$entry.name]) {
         $libId = $libOrder.IndexOf($name)
         if ($libId -lt 0) {
-            Write-Error "check-pool-budget: $($entry.name) is listed as loading $name, which is not one of the nine libraries in src/main.asm"
+            Write-Error "check-pool-budget: $($entry.name) is listed as loading $name, which is not one of the libraries in src/main.asm"
             exit 1
         }
         if ((($mask -shr $libId) -band 1) -eq 0) {

@@ -14,10 +14,10 @@
 > [Recommended order](#recommended-order).
 >
 > [Remaining work from the Performance and Space
-> plan](#remaining-work-from-the-performance-and-space-plan) is the tail of
-> [plans/performance-and-space.md](plans/performance-and-space.md), which closed on
-> 2026-12-12 with every other item landed. It keeps that plan's rule: one item at a time,
-> and an item is ticked only once it has been tested on the machine.
+> plan](#remaining-work-from-the-performance-and-space-plan) is the tail of that plan,
+> which closed on 2026-12-12 with every other item landed and now lives outside the repo
+> (`Documents/GordonOSPlans/performance-and-space.md`). It keeps the plan's rule: one item
+> at a time, and an item is ticked only once it has been tested on the machine.
 
 ## The room a change has
 
@@ -86,7 +86,7 @@ pair to *own* a channel, and a consumer that blocks instead of polling.
   `ipcBlkLen` array, not in a frame header, and a zero-length post is rejected.
 - **Kernel semaphores**: four (`MAX_SEMAPHORES`), `semCount` at `$E120` and `semOwner` at
   `$E124`, with the death release in `sysExit`'s `seClean` and `sysKill`'s `skDeadSem` scan.
-- `ipc.lib` owns `LIB_CALL` entries 35 and 36; `LIB_CALLS` is 42 and **full**.
+- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is 84 wide with 30 free.
 
 **What is missing.**
 
@@ -108,8 +108,8 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
   inherits the same hole, and a pair cannot repair it without the kernel.
 - A `SYS_RECV` needs a **death sweep of its wait list** — the same "a missing parent is not
   proof of safety" problem `childGate` already solves for thread children.
-- `LIB_CALLS` is full, so a library semaphore is a *dispatching* entry (the `kFpCall` shape),
-  not a new table slot; that is the one structural cost in the item.
+- `LIB_CALLS` has 30 free indices, so a library semaphore can have its own call entry rather
+  than hide behind a *dispatching* one (the `kFpCall` shape): one row per table, nothing moves.
 - Only `ipctest` uses block channels. Two consumers worth wiring before any design change —
   `grview` taking a picture straight from the task that made it, and `musedit`'s player
   taking its tune over a channel instead of paging its `.wrk` file — are task-side changes
@@ -202,8 +202,9 @@ go" is decided — which is the precondition for any redirection, including to a
 - **A global handle is a trap the FS already demonstrates**: one `kReadString` buffer, one
   directory buffer, and two tasks that want them at once have to take turns. A stream layer
   that repeats that pattern is not worth building.
-- `LIB_CALLS` is full: a stream API is a dispatching entry (`kStreamCall`) or a syscall, and
-  syscall slots 8/9 are also contested by §1 and §2.
+- `LIB_CALLS` has 30 free indices, so a stream API can take one of them; a *single*
+  dispatching entry (`kStreamCall`) is only needed if the whole API must be one call. Syscall
+  slots 8/9 are also contested by §1 and §2.
 
 **Room today.** None of it exists; the table is kernel data, the code is a dispatcher plus a
 couple of hundred bytes, and the work is in deciding what a stream *is* here.
@@ -781,11 +782,11 @@ decides whether it is usable.
 
 ## Remaining work from the Performance and Space plan
 
-[plans/performance-and-space.md](plans/performance-and-space.md) closed on 2026-12-12 with
-every recommended item landed. These nine were never started. They moved here with their
-design notes, and their figures were re-read from the tree at that point. They keep that
-plan's rule: **one at a time, and a box is ticked only after the user has tested the item
-and said so.**
+The Performance and Space plan closed on 2026-12-12 with every recommended item landed; it
+lives outside the repo now (`Documents/GordonOSPlans/performance-and-space.md`). These nine
+were never started. They moved here with their design notes, and their figures were re-read
+from the tree at that point. They keep the plan's rule: **one at a time, and a box is
+ticked only after the user has tested the item and said so.**
 
 ---
 

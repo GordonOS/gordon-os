@@ -40,7 +40,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 > **one copy shared by every task that declares the lib** — the same property
 > that makes `sidOwner` in `sid.lib` work — so the library is a mailbox between
 > task pairs rather than a code-sharing device. It is also the clearest example
-> of what that costs: **638 bytes of code and 18 fixups across 3 pool pages**,
+> of what that costs: **1,088 bytes of code and 29 fixups across 5 pool pages**,
 > of which 512 are the rings themselves. Full reference:
 > [`lib-ipc.md`](lib-ipc.md).
 
@@ -279,7 +279,7 @@ the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 >
 > **Each index costs 2 bytes** (one in each table) and they come out of the
 > **growth reservoir** — the `.fill` directly after the tables in `main.asm`,
-> which holds 42 free indices. Growing `LIB_CALLS` past 84 shifts
+> which holds 30 free indices. Growing `LIB_CALLS` past 84 shifts
 > `gfxRowLut*` and the whole `FONT_*` block, whose addresses are hard-coded in
 > `gfx.asm`, `kernel.inc` **and** `kernel-data.inc` (the task-facing copy is not
 > covered by any assert — only the kernel build checks it), so a missed copy is
