@@ -89,7 +89,7 @@ Open, in order:
 13. [x] [V2](#v2-raster-splits-through-a-cia-2-nmi) — raster splits through a CIA #2 NMI
 14. [x] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
 15. [x] [S3](#s3-twenty-task-slots-instead-of-twenty-four) — twenty task slots instead of twenty-four (decided 2026-12-11: before S2, to fund the kernel space S2 and later items will want)
-16. [ ] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing in `sprite.lib`, on V2's raster splits — **built and working, uncommitted; one open font bug blocks sign-off: read *S2 state at the end of the 2026-12-11 session* first**
+16. [x] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing on V2's raster splits (`sprmult.lib` and the `sprmult` demo)
 17. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
 18. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
 19. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
@@ -130,7 +130,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
 - The kernel is laid out in chains of code with `.pc` pins between them, and many
   addresses are ABI: tasks and `gfx.lib` hard-code them, and `main.asm` asserts them.
   `tools/verify-map.ps1` rebuilds the kernel and checks every free pocket. It expects
-  **261 B across 32 pockets** today. A change that is meant to move those figures passes
+  **275 B across 35 pockets** today. A change that is meant to move those figures passes
   `-ExpectTotal`/`-ExpectPockets` and updates [memory-map.md](../memory-map.md) in the same
   commit.
 - **Kernel core part 1** (`$0810-$0EBF`: `init`, scheduler, IRQ, the syscall dispatcher and
@@ -152,14 +152,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pool-budget.ps1
   covered by the kernel's asserts, so a moved address that it names breaks tasks silently.
 
 **The kernel's free space is a shared budget.** [verify-map.ps1](../../tools/verify-map.ps1)
-reports **261 B across 32 pockets** today, and six runs hold nearly all of it: **104 B** at
-`$429C-$4303` (between `cmdArgsBuf` and the dynamic task tables — the kernel data
-block's one sizeable pocket), **18 B** at `$CCFA-$CD0B` (after `frame-scroll.inc`, below the
-pinned `libNameLo`), **17 B** at `$52EF-$52FF` (the loader's headroom), **16 B** at
-`$FFD6-$FFE5` (between the frame state and `kLibHold`), **12 B** at `$0F7E-$0F89` (after
-`reu-run.inc` in core part 1) and **9 B** at `$CA62-$CA6A`. Everything else is 8 B or
-smaller, and the `$ECDC` code chain has **no** growth room left (it ends against the `$FC3F`
-scratch anchor).
+reports **275 B across 35 pockets** today, and the largest runs are: **77 B** at
+`$42B7-$4303` (after `sprmult.lib`'s entries, below the dynamic task tables), **29 B** at
+`$0F6D-$0F89` (after `reu-run.inc` in core part 1, the core's growth room), **18 B** at
+`$CCFA-$CD0B` (after `frame-scroll.inc`, below the pinned `libNameLo`), **17 B** at
+`$52EF-$52FF` (the loader's headroom), **16 B** at `$FFD6-$FFE5` (between the frame state
+and `kLibHold`), **14 B** at `$FC31-$FC3E` (the `$ECDC` code chain's growth room, below the
+`$FC3F` scratch anchor) and **9 B** at `$CA62-$CA6A`. Everything else is 8 B or smaller.
 
 The items below still want kernel code:
 
@@ -2992,7 +2991,7 @@ balls render from the per-slot sprite blocks.
 
 ### S2. Sprite multiplexing in `sprite.lib`, on raster splits
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
 **Decided (2026-12-11):** implement next; the multiplexer goes in `sprite.lib`, so any task
 gets it through the library rather than writing its own.
@@ -3066,7 +3065,7 @@ can be moved down the screen behind the beam: more "virtual" sprites than 8.
 tearing or flicker at the reuse lines, with BASIC printing behind; `sprdemo` and the games
 unchanged.
 
-#### S2 state at the end of the 2026-12-11 session (read this first)
+#### S2 state at the end of the 2026-12-11 session
 
 The multiplexer is **built and in the tree, uncommitted**. The demo draws its virtual
 sprites from 8 hardware slots, but it is **not** clean: it still flickers, and some
@@ -3214,14 +3213,13 @@ Probes that settled it: inside `r8Cross`, `$DF06` read `$FF` at entry while a mo
 peek (which does not apply the `|$F8`) read `$07`.
 
 *Fix*: the bank is **passed in a register, never read back**. `fontDmaTo` already leaves
-the bank in A, so `reuDma8` starts with `tay` and `r8Cross` uses Y. The crossing half
-moved to `$42B7` (S3's 104 B run, after sprmult.lib's entries + name) as
-[`reu-dma8-split.inc`](../../src/kernel/reu-dma8-split.inc): 59 B, each transfer with its
-own complete address setup (the destination from `kPtr`, which `fontDmaTo` preserves), no
-`$DF06` read, no wait between the transfers (the REU holds the CPU off the bus, as
-`reuRun` already relies on). `reuDma8` keeps its exact size by giving the 49 bytes back as
-a NOP sled, so `frmTimerInit`/`reuRunArg`/`gfxColorPending` and the gfx scratch pins do
-not move. Verified: the prompt renders `shell` and the cell holds
+the bank in A, and `reuDma8` keeps it there through its tests (they run in X) and moves it
+to Y only on the crossing path. The second transfer gets its REU address (`$0000`) and
+bank (`Y+1`) written whole; its C64 address is the one the first transfer left in
+`$DF02/$DF03`, the same advance `reuRun`'s pieces are built on. No `$DF06` read and no wait
+between the transfers (the REU holds the CPU off the bus). `tests/py65/reu_dma8.py` reads
+every start `$FFF0-$FFFF` in banks 0-8 on an REU whose `$DF06` reads `bank|$F8` and whose
+address wraps inside its bank. Verified: the prompt renders `shell` and the cell holds
 `00 00 3C 42 7E 40 3C 00`.
 
 *What was DISPROVEN earlier, and why none of it could work* (kept as a warning: the
@@ -3368,7 +3366,7 @@ code 1180 B = 5 pages, task total 12 pool pages, `basic` still 109 pages / margi
 (261 before S2): the `$429C` run is now sprmult.lib's entries + name (27 B) and `r8Cross`
 (59 B), with 18 B left above `freeList`.
 
-**Latest state: the ball-pit demo is built and signed off except for one open crash.**
+**Latest state: the ball-pit demo is built and signed off, and its hand-over crash is fixed.**
 
 The demo is no longer a lane bench. The balls run loose over the whole play area with 2D elastic
 collisions (all pairs, resolved on the axis of least penetration, the pair separated by the full
@@ -3383,20 +3381,40 @@ code 1414 B = 5 pages, task total 13 pool pages. `tests/py65/sprmult_lib.py` mod
 rule and is green (42 checks), and the py65 harness that loads the demo and the real library
 together runs 2,000 ticks without a fault.
 
-**What is open.** Switching the displayed screen while `sprmult` and a second surface-owning task
-are alive eventually kills one of them, at a PC that varies from run to run. It is NOT introduced
-by this rework: the committed pair fails the same way, just far less often (46 s against 4 s under
-the same driven test), so the newer planner makes a pre-existing hand-over fault about ten times
-more likely rather than causing it. `docs/bugs.md` carries the entry, the measurements, what has
-been ruled out and the next step.
+**The hand-over crash (bug #235, fixed).** Switching screens with `sprmult` and a second
+task alive killed a task at a varying PC. `splitArm` armed timer B to fire 8 cycles on for a
+line already reached, so a second NMI started inside the first; during a task switch-in the NMI
+runs on the 16 bytes `stackDma` parks SP in, and the second frame wrapped onto the incoming
+task's saved PC. `splitArm` now never arms under `SA_MIN` (128 cycles). Under a bench task
+asking for screens 0/1/2 every 40 frames, the old kernel died at 5 s and the fixed one ran
+150 s and 196 s clean. #233 and #234 were the same fault; `doGfxSwitch`'s NMI muting is
+removed.
 
-**The next step, in one line.** Give the kernel's BRK handler somewhere to record the stack -- the
-pinned-band relocation described in that entry -- because that is the only evidence nobody has
-managed to capture, and the 4-second reproduction will then name the routine responsible.
+**Review of `sprmult.lib` (sign-off).** Three faults fixed: a sprite drawn past line 255
+wrapped its slot's busy line and freed the slot at once (clamped to `$FF`); `kSpriteVOff` from a
+task that does not own the multiplexer wiped the owner's plan (it now takes out only its own
+hook); and a second `kSpriteVUpdate` before a frame call wrote the bank that picture's splits
+read (it now skips the build until a frame call takes the waiting plan, `sprVLatch`). The
+library stays 6 pages; `tests/py65/sprmult_lib.py` covers all three (49 checks). Left as they
+are: the build runs under `sei` (several thousand cycles a frame), which is what keeps a
+second task out of the shared arrays mid-build; positions are published live from
+`sprVY`/`sprVXLo`, so a `kSpriteVPos` after the update moves a sprite inside its old band
+rather than rebanding it until the next update.
 
-**The bench is temporary.** `src/tasks/cmd/swtest.asm` (a `.com`: it is TYPED as `swtest`, not
-`run`) asks for screens 0/1/2 every 40 frames, and `temp/bench.py` samples it. Delete the task --
-source, `tools/tasks.json` line and the seeded image entry -- when the crash is closed.
+**The demo's ball-against-ball collisions.** Three faults in `sprmult.inc`: the pair walk
+measured `dy` from the lower ball's id rather than its y, so it almost never reached `sprmHit`;
+the axis test was inverted (side-by-side balls were resolved in y); and the closing test
+subtracted the position fractions instead of the velocities' and left out `sprmVxH`.
+`tests/py65/sprmult_collide.py` runs the demo's own code: four pair cases, the
+velocity-not-position closing test, and 3,000 frames from the start lattice with no pair
+overlapped for more than two frames in a row. The physics step costs about 9,100 cycles a frame
+(median).
+
+**`reuDma8`'s bank crossing is inline again.** The bank still arrives in A and is never
+read back from `$DF06`; the crossing half is back inside `reuDma8` (the core run after it
+grows to 29 B) and `$42B7-$4303` is one 77 B run. `tests/py65/reu_dma8.py` reads every start
+`$FFF0-$FFFF` in banks 0-8 on an REU whose `$DF06` reads `bank|$F8` and whose address wraps
+inside its bank. The map holds 275 B across 35 pockets.
 
 
 ### R7. `compact check`: a read-only filesystem check
