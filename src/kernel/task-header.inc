@@ -108,7 +108,7 @@
 .const LIB_FSWRITE  = 1   // 6 entries -- the write half of the filesystem
 .const LIB_GFX      = 2   // 13 entries, eager
 .const LIB_FP       = 3   // 1 entry, eager
-.const LIB_STRING   = 4   // 7 entries
+.const LIB_STRING   = 4   // 8 entries (the 7 string calls + the line editor)
 .const LIB_SID      = 5   // 2 entries, lazy
 .const LIB_IPC      = 6   // 2 entries, lazy
 .const LIB_SPRITE   = 7   // 4 entries (sheet/frame/pos/reg), eager

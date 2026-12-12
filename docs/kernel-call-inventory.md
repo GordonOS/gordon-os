@@ -97,14 +97,14 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1292 total call sites** found across `src/`.
+- **1294 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kSyscall`](#ksyscall) | `$E090` | 234 | 53 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kNewline`](#knewline) | `$E00C` | 143 | 26 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
+| [`kNewline`](#knewline) | `$E00C` | 145 | 26 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 122 | 33 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 95 | 16 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
@@ -223,14 +223,14 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 
 ### kNewline
 
-``$E00C`` — **143 calls** across 26 file(s)
+``$E00C`` — **145 calls** across 26 file(s)
 
 Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row.
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/shell.inc` | 44 |
-| `src/tasks/cmd/compact.inc` | 13 |
+| `src/tasks/cmd/compact.inc` | 15 |
 | `src/tasks/cmd/type.inc` | 9 |
 | `src/tasks/cmd/dir.inc` | 8 |
 | `src/tasks/cmd/fstest.inc` | 6 |

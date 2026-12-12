@@ -19,11 +19,11 @@ sprite tasks coexist without any of them knowing about the others.
 | Lib ID | 7 (`LIB_SPRITE`) |
 | Entries | 4 (`kSpriteSheet`, `kSpriteFrame`, `kSpritePos`, `kSpriteReg`) |
 | Load policy | **eager** — loaded at spawn; declare `libMask` bit 7 (`$0080`) |
-| Call indices | 37–40 (`libJumpLo/Hi` + `libColdOp/Lo/Hi`) |
+| Call indices | 35–38 (`libJumpLo/Hi` + `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kSpriteSheet` (`$CDDE`), `kSpriteFrame` (`$CDE1`), `kSpritePos` (`$CDE4`), `kSpriteReg` (`$CDEA`) |
 | Resident companion | `kSpriteCollide` (`$CDE7`) — **kernel** code, not part of the library |
 | Source | `src/libs/sprite.asm` |
-| Pool footprint | **1 page** (203 bytes of code, 6 fixups) |
+| Pool footprint | **1 page** (230 bytes of code, 4 fixups) |
 | Caller ZP | **none** — no zero page is needed or claimed |
 | Clobbers | A, X, Y and `kArg..kArg+7`; `kPtr` too, **except** `kSpriteSheet`, which preserves it |
 

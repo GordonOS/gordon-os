@@ -227,7 +227,7 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 | `libRefCount` | 16 | lib id | resident tasks depending on it |
 | `libJumpLo/Hi` | `LIB_CALLS` = 84 (×2 arrays = 168 B) | call index | address of the call's jump entry (read-only) |
 | `libColdOp/Lo/Hi` | 3 B | — | what `libFree` writes into a freed entry, chosen by `libPickCold`: `jsr libLazy` (lazy) or `jmp libTrap` (eager) |
-| free call indices | 35 (49-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
+| free call indices | 30 (54-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
 `LIB_CALLS = 84` (`main.asm`), with 54 in use, and the indices are allocated
@@ -237,7 +237,7 @@ fixed `kFpCall` jump entry `$E113`), `string`=23–30 (`kReadString` is 30), `si
 `sprite`=35–38 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
 `mouse`=39 (`kMouseCall`), `fsread`=40–42 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`),
 `joy`=43 (`kJoyCall`), `screen`=44–48 (`kShareScreen`/`kTakeScreenOwnership`/`kViewScreen`/`kGetScrollRegion`/`kSetCursorColor`) —
-**indices 49-83 are free, and a further call costs one byte in each table and
+**indices 54-83 are free, and a further call costs one byte in each table and
 nothing else** — `LIB_CALLS` = 84 is the width that keeps `gfxRowLutLo`
 and every pinned address behind it from moving. `libJumpLo/Hi` hold the
 jump-entry address for each call index, so the jump entries stay **scattered**

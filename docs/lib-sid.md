@@ -3,7 +3,7 @@
 The COMPUTE!'s Enhanced Sidplayer as a shared library: play a `.mus` tune —
 from a buffer in RAM, or straight out of the REU filesystem — and silence the
 SID. It is the player body that `sidplay.tsk` wraps, so any task can play music
-without carrying a copy of the player — `sidplay.tsk` itself is **740 bytes / 71
+without carrying a copy of the player — `sidplay.tsk` itself is **742 bytes / 71
 fixups**.
 
 | | |
@@ -11,10 +11,10 @@ fixups**.
 | Lib ID | 5 |
 | Entries | 2 (`kSidPlay`, `kSidHush`) |
 | Load policy | **lazy** — the first call cold-loads it; declare `libMask` bit 5 (`$0020`) |
-| Call indices | 33–34 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
+| Call indices | 31–32 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kSidPlay` (`$FF7E`), `kSidHush` (`$FF81`) |
 | Source | `src/libs/sid.asm` (player body: `src/libs/sidplay.inc`) |
-| Pool footprint | 15 pages (3,623 bytes of code, 552 fixups) |
+| Pool footprint | 15 pages (3,629 bytes of code, 552 fixups) |
 
 > The two entry points are **not** in the `$E000` jump table — that table is
 > full (its only free byte is `$E119`). They are ordinary 3-byte stubs in the
@@ -52,11 +52,10 @@ from a garbage filesystem offset into them.
 - **`kReuFindFile`/`kReuLoad` are kernel entries, so a wrapper needs no library
   at all** (`sidplay.tsk`, `src/libs/sid.asm`'s reference consumer, declares only
   `sid.lib`). A declared library stays resident until the task *exits*, so holding
-  one you only used once costs its pages for the whole song
-  nothing — enough, on a loaded system, to make the loader evict and restore
-  other tasks around the player, which is audible as gaps in the music. Note it
-  is **one-way**: see [`dynamic-libraries.md`](dynamic-libraries.md) § *Giving a
-  library back early*.
+  `fsread.lib` you only needed once costs its pages for the whole song — on a
+  loaded system enough to make the loader evict and restore other tasks around the
+  player, which is audible as gaps in the music. Note it is **one-way**: see
+  [`dynamic-libraries.md`](dynamic-libraries.md) § *Giving a library back early*.
 - **Pass the image as stored**: a `.mus` file is PRG-like and opens with a
   2-byte load address, so the tune proper starts at image + 2. The library skips
   those two bytes for you — do not pre-adjust the pointer.

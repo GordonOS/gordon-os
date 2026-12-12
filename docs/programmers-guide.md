@@ -2486,22 +2486,31 @@ On exit, call `kFreeScreen` before `syscall #0`:
 | CIA #2 (timers, I/O) | The kernel's: Timer A is the frame timer (the NMI), Timer B times raster splits, `$DD00`'s low bits select the VIC bank |
 | CIA #1 Timer B | Free (Timer A used by kernel) |
 | $A000-$BFFF RAM | Free (BASIC ROM banked out; kernel data at $4000-$4FFF) |
-| $4000-$4FFF RAM | Partially used (TCB table at $4000, rest free above kernel data) |
-| $D000-$DFFF I/O | Free (except $DC04-$DC0E used by kernel timer) |
+| $4000-$4FFF RAM | The kernel's: published data at `$4000-$4303`, then the dynamic loader's own band `$4310-$529A`, then the task pool from `$5300` |
+| $D000-$DFFF I/O | Mostly the kernel's: `$D000-$D02E` is written only by the per-frame sprite commit, `$D011/$D016/$D018/$D020-$D026` are per surface or per frame (see [kernel.md](kernel.md) *Frame state*), `$DC04-$DC0E` is the scheduler tick, `$DD00`'s low bits pick the VIC bank and `$DD04-$DD0D` is the frame timer and the raster splits. Free: SID `$D400-$D418`, the POT registers, CIA #1 Timer B |
 | $E000-$FFFF RAM | Free (vectors at $FFFA-$FFFF set by kernel) |
 
 ---
 
 ## Building
 
-```bash
-ninja -C build -t clean && ninja -C build
+Build through the tree's own scripts — never raw `ninja` or a bare `java -jar`: they
+wrap KickAssembler so that a failed `.assert` fails the build, and they run the gates
+afterwards.
+
+```powershell
+$env:PATH = "$PWD\.venv\Scripts;$env:PATH"          # py65, for the checks
+powershell -NoProfile -File tools/build-kernel.ps1    # kernel + asserts + layout gate
+powershell -NoProfile -File tools/build-tasks.ps1     # every task and library
+powershell -NoProfile -File tools/build-reu.ps1       # seed reu/REU.bin from both
 ```
 
 Or press F5 in VS Code (pick **Build & Launch with REU** or **Build & Launch
 with fresh REU** in the Run and Debug view).
 
-Output: `build/gordon-os.prg` — load with `LOAD"*",8,1` or drag into VICE.
+Output: `build/gordon-os.prg` — load with `LOAD"*",8,1` or drag into VICE. A task you
+have added or changed reaches the image only after `build-tasks` **and** `build-reu`
+(and that script cannot write the image while a VICE session holds it open).
 
 ---
 
@@ -2513,6 +2522,31 @@ The shell (slot 1) is the interactive shell. Type a command and press RETURN. A 
 |---|---|---|
 | `help` | `help` | List all available commands |
 | `run` | `run <filename>` | Load a task binary from the REU filesystem and spawn it (`kDynLoad`). See [Dynamic tasks](#dynamic-tasks) |
+| `ps` | `ps` | List running tasks: slot ID, priority, entry address, name, code size, and a `shared` marker (paused tasks show `(paused)`) |
+| `kill` | `kill <id>` | Terminate a task and all its children (cascading) |
+| `pause` | `pause <id>` | Suspend a task (scheduler skips it) |
+| `resume` | `resume <id>` | Resume a paused task |
+| `prio` | `prio <id> <0-5>` | Set priority; `0` pauses, `1-5` = CPU weight (values >5 clamp to 5) |
+| `view` | `view <id>` | Switch the display and keyboard focus to a task's screen |
+| `time` | `time` / `time hhmmss[am\|pm]` | Show the clock, or set it (6 digits, optional am/pm) |
+| `clear` | `clear` | Clear the shell screen |
+| `exit` | `exit` | Terminate this shell session (frees its screen) |
+
+**Task addressing: ID only.** `kill`, `pause`, `resume`, `prio` and `view` take the **decimal slot ID** from `ps` and nothing else — `kill 2`, never `kill threads`. There is no name lookup in the task table: the only name-based argument anywhere is `run <filename>`, which resolves a **file** in the REU FS. A `threadSpawn` child gets its own slot and therefore its own ID (`kill 3` stops `godzi.0`); killing the parent cascades to it. An out-of-range or non-ALIVE ID is refused with an error.
+
+```text
+run mytask           → mytask and its thread children start
+ps                   → id  pri  address  name
+                       --------------------------
+                       01  1    $42xx    shell
+                       02  1    $5xxx    mytask
+                       03  1    $5xxx    mytask.0
+                       04  1    $5xxx    mytask.1
+prio 2 3             → task 02 now gets 3× the CPU slices
+pause 3              → child 03 suspended
+resume 3             → child 03 resumes
+kill 2               → parent + both children terminated
+```
 
 ### Reading text back — char shadows
 
@@ -2547,31 +2581,6 @@ the shadow cell with a space, so `kCharAt` read-back shows a blank (used by
 the `maze` task for its custom diagonal glyphs). **A fixed cell is the only
 way to reach the last cell of the last row** of a scroll region: an advancing
 print wraps there and the wrap scrolls the whole surface as it writes the cell.
-| `ps` | `ps` | List running tasks: slot ID, priority, entry address, name, code size, and a `shared` marker (paused tasks show `(paused)`) |
-| `kill` | `kill <id>` | Terminate a task and all its children (cascading) |
-| `pause` | `pause <id>` | Suspend a task (scheduler skips it) |
-| `resume` | `resume <id>` | Resume a paused task |
-| `prio` | `prio <id> <0-5>` | Set priority; `0` pauses, `1-5` = CPU weight (values >5 clamp to 5) |
-| `view` | `view <id>` | Switch the display and keyboard focus to a task's screen |
-| `time` | `time` / `time hhmmss[am\|pm]` | Show the clock, or set it (6 digits, optional am/pm) |
-| `clear` | `clear` | Clear the shell screen |
-| `exit` | `exit` | Terminate this shell session (frees its screen) |
-
-**Task addressing: ID only.** `kill`, `pause`, `resume`, `prio` and `view` take the **decimal slot ID** from `ps` and nothing else — `kill 2`, never `kill threads`. There is no name lookup in the task table: the only name-based argument anywhere is `run <filename>`, which resolves a **file** in the REU FS. A `threadSpawn` child gets its own slot and therefore its own ID (`kill 3` stops `godzi.0`); killing the parent cascades to it. An out-of-range or non-ALIVE ID is refused with an error.
-
-```text
-run mytask           → mytask and its thread children start
-ps                   → id  pri  address  name
-                       --------------------------
-                       01  1    $42xx    shell
-                       02  1    $5xxx    mytask
-                       03  1    $5xxx    mytask.0
-                       04  1    $5xxx    mytask.1
-prio 2 3             → task 02 now gets 3× the CPU slices
-pause 3              → child 03 suspended
-resume 3             → child 03 resumes
-kill 2               → parent + both children terminated
-```
 
 ### Dynamic tasks
 
@@ -2728,6 +2737,292 @@ matrix rows. `joy.lib` does the read around the scan, under `SEI` — see
 `gortris` is the worked example (`gtReadJoy` in `src/tasks/dynamic/gortris.inc`) —
 ported from the reference game's own joystick path, which scans the keyboard
 first and the stick only when the keyboard had nothing.
+
+---
+
+## Music from a task — `sid.lib`
+
+Two ways to get sound, and the second is the one a game needs.
+
+| Want | Use |
+|---|---|
+| play a tune and nothing else | `run sidplay <tune> [delay] [repeats] [transpose] [mode]` — a 3-page wrapper that does all of this for you |
+| music under your own task | call `sid.lib` yourself, from a **thread child** |
+
+The library is the COMPUTE!'s Enhanced Sidplayer; the file format is
+[lib-sid.md](lib-sid.md) § *Writing a tune*, and the API contract is the rest of
+that page.
+
+### What the library needs from you
+
+Four things, and each one is a trap when it is missed:
+
+1. **`libMask` bit 5** (`$0020`) to declare `sid.lib`. It is lazy, so the first call
+   loads it; the bit is what makes it refcounted to your task and released when the
+   last declaring task exits.
+2. **A ZP window `$02-$0A`** — `zp_base` = 2, `zp_len` = 9. The player's scratch is
+   remapped into that range and only a *task header* can declare ZP (a library
+   cannot). The play loop sleeps between jiffies, so the scheduler swaps ZP on every
+   one: with any other region the tune's own state is swapped out from under it.
+   ⚠️ **The window has to be on the CHILD.** The save/restore is gated on the
+   switching task's own region, so a parent that declares `$02-$0A` and a child that
+   does not still loses the tune on its first switch. `SYS_THREADSPAWN` passes the
+   window in `kArg+6`/`kArg+7` for exactly this.
+3. **Your own copy of the tune.** `kSidPlay` never allocates and never opens a file —
+   a library that did would hold no filesystem reference and `fsread.lib` could be
+   freed under a running player. You load a buffer or hand it three REU windows.
+4. **A thread child to call it in.** `kSidPlay` blocks until the tune ends or is
+   hushed, so the task that owns your game loop cannot be the caller.
+
+### The thread-child idiom
+
+`SYS_THREADSPAWN` gives you a task that runs **your code pages**: it costs a stack
+and a TCB, it dies with you (`kill` and `exit` both cascade over it), and it can sit
+inside `kSidPlay` while your loop keeps drawing. That is what `gortris`, `godzi` and
+`grknoid` do, and their shape is worth copying:
+
+```asm
+;  parent: find the tune, take the memory, spawn the player
+    jsr gtLoadTune            ; kReuFindFile + kMalloc + the 9-byte config
+    bcs noMusic               ; missing tune or no pool room: play without it
+    lda #<gtMusicThread
+    sta spawnPtr
+    lda #>gtMusicThread
+    sta spawnPtr+1
+    lda #$02
+    sta kArg+6                ; the child's OWN ZP window for sid.lib
+    lda #9
+    sta kArg+7
+    lda #SYS_THREADSPAWN
+    jsr syscall               ; C=1: no free slot -- run without music
+    stx musSlot               ; X = the child's slot
+
+;  child: rebuild the arguments every pass, play, and look at the flags
+gtMusicThread:
+    lda musQuit
+    bne mtExit                ; the parent asked us to leave
+    lda musOn
+    beq mtIdle                ; muted: yield, do not spin
+    lda tuneLo
+    sta kPtr                  ; kPtr = the 9-byte config (mode 1)
+    lda tuneHi
+    sta kPtr+1
+    lda #1
+    sta kArg                  ; 1 tick per jiffy at 100% = the tune's own tempo
+    lda #0
+    sta kArg+1                ; 0 = the player repeats it at the end
+    sta kArg+2                ; no transpose (the library answers the machine)
+    sta kArg+3
+    sta kArg+4                ; no fast-forward: 0 here and at +5 starts at row 1
+    sta kArg+5
+    lda #1                    ; mode 1: paged from the REU
+    jsr kSidPlay              ; returns when hushed or finished; C=1 = refused
+    bcc gtMusicThread
+    lda #0                    ; refused (someone owns the SID): drop the request
+    sta musOn                 ;   rather than spin; ask again when we get the display
+    jmp gtMusicThread
+mtIdle:
+    lda #SYS_YIELD
+    jsr syscall
+    jmp gtMusicThread
+mtExit:
+    lda #SYS_EXIT
+    jsr syscall
+```
+
+**Stopping** is two steps, in this order: set `musQuit`, then `jsr kSidHush` — the
+child is parked inside the player's sleep loop, and the hush is what breaks it out —
+then wait for its slot to go DEAD and `SYS_KILL` it if it did not (gortris waits 60
+slices). A child that is never reaped is never reclaimed, and it keeps running your
+code pages.
+
+### From RAM, or streamed from the REU
+
+| Mode | `kPtr` points at | RAM cost | Use when |
+|---|---|---|---|
+| `A` = 0 | the `.mus` image in RAM | `ceil(size/256)` pool pages | the tune is small, or you already hold it |
+| `A` = 1 | a 9-byte config: the file's `kReuFindFile` offset (+0/+1/+2) and three 256-byte **page-aligned** window pointers (+3..+8) | **3 pages, always** | anything you ship — the cost stops following the tune's length |
+
+`katmand` is 18 pages buffered, and the filesystem's own 64 KB size field is the
+only ceiling once you stream. The config is 9 bytes of *your* memory and the
+windows must not move while the tune plays: the player keeps no other record of
+them, and it refills a window only when that voice's offset crosses a page
+(`katmand` needs 17 reloads for 142 s of music).
+
+### The arguments, and the ones people forget
+
+| In | Meaning |
+|---|---|
+| `A` | mode: 0 = image at `kPtr`, 1 = config at `kPtr` |
+| `kArg` | scheduler ticks slept per jiffy **on a 100% machine** (`0` is forced to 1). The library multiplies it by `sysSpeedShift`, so `1` is the file's tempo on any machine |
+| `kArg+1` | repeats: `0` = forever, `1` = once, `2`-`255` = that many |
+| `kArg+2` | transpose in **octaves**, and `+1` here is one octave **down** |
+| `kArg+3` | transpose in **semitones**, `-12` is an octave down; keep within one octave |
+| `kArg+4`/`kArg+5` | jiffies to play **silently** first (fast-forward), little-endian; `0`/`0` = start at the first row |
+
+**Set every one of them on every call.** They are per-call scratch, and an unset
+byte is whatever the last kernel call left in the `kArg` block — a tune that starts
+part-way in and transposed, from a bug that is three calls away from where you look.
+
+Out: `C=0` the tune played and the SID was hushed; `C=1` refused, because another
+task already owns the player.
+
+### One player at a time
+
+The SID is one chip and the player's state is one copy in the library's data, so the
+second caller is refused. The shell reads `libStartPage` for `LIB_SID` (with the
+target's `libMask`) and refuses `run` of a task that declares `sid.lib` while it is
+loaded, with `? sid.lib in use`. A refused caller should keep its tune and retry when
+it next takes the display, which is what `gortris` and `grknoid` do — not spin.
+
+**Silencing a chip someone else left sounding:** `sidrst` from the shell zeroes all
+25 writeable registers; `kill` does the same for a task that declared `sid.lib` (or
+whose spawner did), which is why killing a demo whose player is a thread child stops
+the drone.
+
+### Tempo is the tick, not the frame
+
+The player's jiffy is the **59.2 Hz scheduler tick** (`tickCount`), not the 50.1 Hz
+displayed frame — so music does not follow `frameCount`, and a per-frame animation
+does not share its clock. `sysSpeedShift` is the only coupling (see [Machine
+Speed](#machine-speed--code-a-speed-change-cannot-alter)): the library answers both
+the tempo *and* the pitch, which is why callers pass `0` for the transposes.
+
+---
+
+## Persistent data — the REU filesystem from a task
+
+Anything a task saves lives in the REU image, so it survives a reboot and shows up in
+`dir` — and, on a PC, in `tools/reufs.py`. Two shapes cover almost everything, and
+the choice is the whole design:
+
+| Shape | Calls | Costs | Use for |
+|---|---|---|---|
+| **whole file** | `kReuFindFile` + `kReuLoad` to read, `kReuDelete` + `kReuSave` to write | the file in RAM, and one tombstone per save | small tables: hi scores, settings |
+| **fixed-size in place** | `kReuCreate` once, then `kReuOpen` + `kReuReadAt`/`kReuWriteAt` | 5 bytes of record, no tombstone, no RAM | a working file you page through: `basic`'s program RAM, `musedit`'s scratch |
+
+The API contract for every one of those is [lib-filesys.md](lib-filesys.md); what
+follows is the shape of a use and the sharp edges.
+
+### A saved table (what the games do)
+
+`gortris` keeps three high scores in one 30-byte table, `gortris.hi`, held in an
+array in its image:
+
+```asm
+;  read: a missing file is a FIRST SESSION, not an error
+    lda #<hiName
+    sta kArg
+    lda #>hiName
+    sta kArg+1
+    jsr kReuFindFile          ; C=1 -> no file, keep the built-in defaults
+    bcs hlDone
+    lda reuFsRemain           ; the size has to be exactly one table, or the file
+    cmp #HI_LEN               ;   is from an older build and is ignored
+    bne hlDone
+    lda reuFsRemain+1
+    bne hlDone
+    lda #<hiName
+    sta kArg
+    lda #>hiName
+    sta kArg+1
+    lda #<hiTab
+    sta kPtr
+    lda #>hiTab
+    sta kPtr+1
+    jsr kReuLoad              ; the whole file into your array
+
+;  write: there is no "replace", so delete then save
+    ...                       ; kArg/kArg+1 = the name
+    jsr kReuDelete            ; C=1 when there was nothing to delete -- ignore it
+    ...                       ; RE-SET the arguments: the delete clobbers
+                              ;   kArg..kArg+6, and kReuSave wants name
+                              ;   (kArg), source (kPtr) and the END address
+                              ;   (kArg+2/+3, exclusive)
+    jmp kReuSave
+```
+
+⚠️ **Each save leaves a tombstone.** `delete` cannot free the space (the entry keeps
+its extent so `compact` can repack it), so a table saved twenty times leaves twenty
+dead records' worth of old bytes until someone runs `compact` on the machine. That is
+fine for a hi-score table — say so in a comment rather than "fixing" it — and wrong
+for something written every second, which is what the in-place shape is for.
+
+⚠️ **A failed save is not fatal.** The table is still correct in RAM, so the next save
+tries again; the games deliberately ignore the carry.
+
+### A fixed-size working file (what `basic` and `musedit` do)
+
+```asm
+;  once, when the file is absent: name in kArg, size in kArg+2/+3
+    jsr kReuCreate            ; C=0 created and ZEROED; C=1 -> code in kArg+6
+                              ;   (0 duplicate, 1 no space, 2 directory full,
+                              ;    3 name too long, 4 empty, 5 zero size)
+;  it hands back NO record, so open it again -- kReuOpen cannot fail here
+    lda #<myName
+    sta kArg
+    lda #>myName
+    sta kArg+1
+    lda #<myRec               ; a 5-byte record: size lo/hi, base lo/mid/hi
+    sta kPtr
+    lda #>myRec
+    sta kPtr+1
+    jsr kReuOpen              ; C=1 = not found (or no FS)
+
+;  every access after that is a position, not a name: no directory DMA
+    lda #<myRec
+    sta kArg
+    lda #>myRec
+    sta kArg+1
+    lda #<pos
+    sta kArg+2                ; 16-bit position inside the file
+    lda #>pos
+    sta kArg+3
+    lda #<len
+    sta kArg+6                ; 16-bit length
+    lda #>len
+    sta kArg+7
+    lda #<buf
+    sta kPtr
+    lda #>buf
+    sta kPtr+1
+    jsr kReuReadAt            ; C=0, kArg+6/+7 = bytes actually read (0 = EOF)
+```
+
+The rules that shape the code around it:
+
+- **The size is fixed at creation** — no append, no truncate, no resize, 65,535 B
+  ceiling. That is why `basic` gives its program RAM a whole 64 KB file.
+- **`kReuWriteAt` refuses a range past EOF** (code 7) and is all-or-nothing; it never
+  extends the file. `kReuReadAt` clamps instead, and reports how much it read.
+- **The record is valid for the task's life.** `compact` refuses to run while any
+  other task is alive, so nothing moves the file under an open record.
+
+### Names, and which half you declare
+
+- A name is **screen codes** (what the keyboard produces), 1–11 characters **including
+  the extension**, null-terminated. The convention is to append the suffix in code
+  (`<name>.hi`, `<name>.mus`) so the typed argument stays ≤ 7 characters.
+- Reading (`kReuOpen`, `kReuReadAt`, `kReuDirEntry`) is `fsread.lib`; creating and
+  writing (`kReuCreate`, `kReuWriteAt`, `kReuSave`, `kReuDelete`, `kReuRename`,
+  `kReuFormat`) is `fswrite.lib`. **Declare the half you call** — `fsread.lib` if you
+  only read, both if you save — and `tools/check-lib-declares.py` fails the build if
+  you do not.
+- `kReuFindFile`, `kReuLoad`, `kReuDirPageDma`, `kReuCmpName`, `kReuFillReu` and
+  `kReuFromC64` are **kernel** entries: a task that only streams a file needs no
+  filesystem library at all (`sidplay` is the example).
+
+### The social rules
+
+- **One writer at a time, by convention.** Nothing in the kernel locks the filesystem;
+  two tasks saving at once interleave their directory writes. The shell is a single
+  command at a time, which is why this has not bitten.
+- **Deleted space comes back only from `compact` on the machine** (or from a host
+  `reufs.py` change before boot). A task cannot compact: `compact` refuses while
+  another task is alive, for the reason above.
+- **The image is the storage.** `reu/REU.bin` ships as it is, so a file a task wrote
+  is in the repository until the image is rebuilt — which is why the self-tests that
+  write (`fstest`) clean up after themselves.
 
 ---
 
@@ -3618,3 +3913,65 @@ address it, and worked examples from `grpaint` and `musedit`, are in
 | 11 | `? already running` |
 | 12 | `? instance heap full` |
 | 13 | `? no free task slots` |
+
+---
+
+## Debugging a task on the machine
+
+There is no debugger in the kernel, no `printf` and no file to log to. What there is:
+
+### What the machine tells you already
+
+| Signal | Where it comes from |
+|---|---|
+| `task N crashed at $XXXX` after your command | a `BRK` anywhere in the task: `irqHandler` (or the NMI, for a `BRK` it took over) records the slot in `crashSlot` and the address in `crashPcLo/Hi`, kills the task through `sysKill`, and the shell prints it after the next command. A wild `JMP` or store is **not** caught — there is no MMU |
+| `ps` | slot, priority, entry address, name, code size, and state: `(paused)`, `shared`, `swp` |
+| `pool` | every page by owner — the fastest way to see a library you did not mean to hold, or a `kMalloc` you never freed |
+| `dir`, `fsinfo` | what your task actually wrote, and how much FS is left |
+
+A task that dies silently is usually one with **no screen**: it cannot report
+anything. Give it the `sidplay` pattern — allocate a screen of its own, print the
+failure, wait for a key — or make it a command, which shares the shell's screen.
+
+### Watching a value
+
+- `kPrintHexByte`/`kPrintDec` at the cursor, into your own status row.
+- **Never a border colour trace.** `$D020-$D023` belong to the display owner's surface
+  and are re-asserted by the frame service every frame, so a poke from task code is
+  overwritten within one frame and tells you nothing.
+- For anything time-critical, count into a byte and read it from the shell afterwards,
+  rather than printing on the hot path (a `kPrintChar` is a font DMA per glyph).
+
+### Driving VICE from a script
+
+Hand-driving the window is the slowest and least reliable route. The tree already has
+the machinery:
+
+| Tool | What it does |
+|---|---|
+| `tools/vice-drive.py` | `launch` / `type` / `key` / `fb` / `cmp` / `text` — each subcommand a separate step; `launch` shows the window, and `text` decodes the screen with `charsets/gordon.fnt` |
+| `tests/vice/vicetest.py` | the `Session` class the scripted tests use: boot a copy of an image, `cmd()`, `snap()`, `screen()`, `focus()`, `peek()`, `poke()` |
+| `tests/vice/*.py` | one script per behaviour — `session.py`, `shell.py`, `shell-compact.py`, `shell-fscheck.py`, `fine-scroll.py`, `raster-split.py`, `frame-hook.py`, … — each a worked example of asserting on what came back |
+
+Two facts make or break a script:
+
+- **A monitor command halts the CPU**, which is what makes a poke atomic — and also
+  what makes "nothing changed" ambiguous. **Read `frameCount` (`$CFFF`) twice with a
+  `resume()` between** to prove the machine is still running before you conclude
+  anything from a screen that did not change.
+- **Every address comes from `build/main.sym`** (`.label name=$addr`), never a
+  hardcoded number: the layout moves, and a script that pins an address silently
+  watches the wrong byte.
+
+Keyboard input goes in through the kernel's own ring (`keybCount`/`keybHead`/`keybTail`/
+`keybBuffer`), not VICE's `-keybuf` or the monitor's keyboard feed: GordonOS replaces
+the KERNAL and scans the CIA matrix itself, so those two are silently ignored. A
+*shifted* key cannot be faked (shift is read off the matrix), but a task that compares
+the incoming **screen code** can be driven directly with that code.
+
+### When it is the kernel's fault
+
+`BREAK`/RESTORE breaks the task that owns the display, which is the escape hatch when
+your task has hung: the NMI records it and the next tick kills it through `sysKill`,
+even if the task hung with interrupts off. If the display owner is the shell, `kill`
+from a second session is the way back.

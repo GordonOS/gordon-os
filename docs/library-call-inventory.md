@@ -640,6 +640,7 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/musedit.inc` | 3 |
 | `src/tasks/cmd/mousetest.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
+
 ## fsread.lib
 
 *lib 9, lazy — source: `src/libs/fsread.asm`*
@@ -815,24 +816,28 @@ No call sites in the current source tree.
 
 No current call sites.
 
+No call sites in the current source tree.
 ### kSpriteVOff
 
 `$42A8` — Stop multiplexing and take the hook out, so the library can be released.
 
 No current call sites.
 
+No call sites in the current source tree.
 ### kSpriteVPos
 
 `$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit.
 
 No current call sites.
 
+No call sites in the current source tree.
 ### kSpriteVUpdate
 
 `$42A5` — Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none).
 
 No current call sites.
 
+No call sites in the current source tree.
 ### kSpriteVHide
 
 `$42A2` — Stop drawing a virtual sprite; `A` = virtual.

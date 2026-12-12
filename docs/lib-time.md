@@ -20,8 +20,11 @@ now-patched jump entry. On the warm path it's a direct 3-cycle `jmp`.
 
 - If the lib **cannot be loaded** (missing from the FS), the stub returns
   immediately with **C = 1** and nothing else happens.
-- A task that uses the clock does **not** need a `libMask` bit — lazy load
-  covers it. `pool` shows the `time.lib` row while it is resident.
+- **Declare `LIB_TIME`** (`libMask` bit 0, `$0001`). The bit does not gate the
+  lazy load — the stub loads the library on the first call either way — but it is what
+  makes the library refcounted to your task and released when the last declaring
+  task exits, and `tools/check-lib-declares.py` fails the build for a call its
+  mask does not cover. `pool` shows the `time.lib` row while it is resident.
 - **Cold-path caveat:** a lazy load clobbers `srcPtr`, `taskNamePtr` and
   `spawnPtr` (kernel scratch pointers). The lib routines re-set what they
   need; your own code should not hold values in those pointers across a

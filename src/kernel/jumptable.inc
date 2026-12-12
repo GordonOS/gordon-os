@@ -74,9 +74,9 @@
 .const kReuRename     = $E0AB
 .const kMalloc        = $E0AE
 .const kFree          = $E0B1
-.const kReuDirPageDma = $E0B4     // filesys.lib helper (resident)
-.const kReuCmpName    = $E0B7     // filesys.lib helper (resident)
-.const kReuFindFile   = $E0BA     // filesys.lib helper (resident)
+.const kReuDirPageDma = $E0B4     // resident kernel entry (no library)
+.const kReuCmpName    = $E0B7     // resident kernel entry (no library)
+.const kReuFindFile   = $E0BA     // resident kernel entry (no library)
 .const kSurfDisplayed = $E0BD     // gfx.lib helper (resident)
 .const kBlinkReset    = $E0C0     // erase live blink block + fresh ON
 .const kPlot          = $E0C3
@@ -110,15 +110,15 @@
 .const kPrintGlyphAt   = $E0F3   // printGlyphAt, reached from the $1844/$CA6B pockets
 .const kMouseCall      = $E0F6   // mouse.lib call 39 (eager) -- the band's slack entry
 .const kJoyCall        = $1C63   // joy.lib call 43 (lazy) -- pinned below sysExit
-.const kReuCreate      = $E0F9   // filesys.lib in-place I/O (lazy)
+.const kReuCreate      = $E0F9   // fswrite.lib in-place I/O (call 7, lazy)
 .const kReuOpen        = $E0FC
 .const kReuReadAt      = $E0FF
 .const kReuWriteAt     = $E102
-.const kStrcmp         = $E107   // string.lib compare (call 28) -- in vector-block headroom
-.const kFillMatrix     = $E10A   // gfx.lib call 24 (13th entry) -- fill whole matrix
+.const kStrcmp         = $E107   // string.lib compare (call 25) -- in vector-block headroom
+.const kFillMatrix     = $E10A   // gfx.lib call 21 (13th entry) -- fill whole matrix
 .const kSetGfxMode     = $E10D   // screen-mgmt.inc -- switch hires/mc in place
 .const kFillColorRam   = $E110   // screen-mgmt.inc -- fill colour RAM (MC value-3 colour)
-.const kFpCall         = $E113   // fp.lib dispatcher (call 25, eager) -- vector-block headroom
+.const kFpCall         = $E113   // fp.lib dispatcher (call 22, eager) -- vector-block headroom
 .const kReuDmaRange     = $E116   // FS 24-bit-offset read DMA into (kPtr)
 
 //  Sprite support. These are NOT

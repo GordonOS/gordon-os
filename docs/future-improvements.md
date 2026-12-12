@@ -33,7 +33,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
-| `LIB_CALLS` | **49 of 84 used** | a new call is one entry plus one byte in each table — indices 49-83 are free, so nothing has to be relocated first |
+| `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
 | Pool | 113 pages: `basic` **109** (margin 4), `musedit` **103** (margin 10) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 17,662 B (**2 B** before a 70th) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -706,7 +706,7 @@ also how a caller currently gets out of step with a concurrent delete), and then
 - **The blast radius is the cost**: every consumer plus both host tools, in one commit, and
   `del`/`compact` must learn about directory entries or they leak them.
 - **No spare jump-table slot**: the `$E000` table's 91 slots are full (`kMouseCall` at `$E0F6`
-  is the last slack one). Library calls are not a problem — 35 of `LIB_CALLS`'s 84 indices are
+  is the last slack one). Library calls are not a problem — 30 of `LIB_CALLS`'s 84 indices are
   free — so the three calls are three entries in `fsread.lib`; only the walker needs kernel
   space, and a single `kReuDirCall`-style dispatcher is the cheaper shape for that.
 - Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
@@ -1068,7 +1068,7 @@ the ids do not sort.
 and the section says so.
 
 Two sequencing facts worth keeping in mind. **Library calls no longer need the scan-table
-relocation** — 35 of `LIB_CALLS`'s 84 indices are free, so a new call is one entry plus one
+relocation** — 30 of `LIB_CALLS`'s 84 indices are free, so a new call is one entry plus one
 byte in each table. And **anything that grows the core band in two places** (`irq.inc` for
 §2 and §6, `switchTask` for §4) is competing for the same 29 B run, so those changes
 are best done one at a time, each verified with `tools/verify-map.ps1` before the next.

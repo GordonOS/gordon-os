@@ -325,6 +325,31 @@ are file offsets from the start of the wrapper's `...BinStart` label.
 `.encoding "screencode_mixed"` must be active when the wrapper's `.text`
 name is assembled, so the name is emitted as screen codes.
 
+### 4.1 The interface version — `TASK_ABI`
+
+Byte 255 of every header is `TASK_ABI` (`HDR_ABI` in `src/kernel/task-header.inc`),
+written by `HeaderTail(<binStart>)` — so a wrapper that ends with that macro has it,
+and one that hand-rolls its padding does not.
+
+**What it buys.** A binary is built against a *set* of addresses and contracts: the
+`$E000` jump table (`src/kernel/jumptable.inc`), the published kernel addresses
+(`src/tasks/kernel-data.inc`) and every call's registers and flags. `dynParseHeader`
+tests byte 255 **first** (`dphAbiCheck`, `src/kernel/abi-check.inc`), and a binary
+whose byte differs is refused with **load error 14**, which the shell prints as
+`? built for another gordonOS`. Without that check a binary from an older build would
+load happily and then `jsr` into whatever lives at those addresses now.
+
+**When to bump it.** Whenever a published *address* or a call's *contract* changes: a
+value in `jumptable.inc` or `kernel-data.inc`, an entry's registers or flags, or the
+header layout itself. Bump it in the same commit and rebuild everything — the constant
+lives in one `.inc` that both builds import, so the kernel and a task built from the
+same tree can never disagree.
+
+**When you see the message.** The binary and the kernel were built from different
+trees. A `reu/REU.bin` older than the kernel is the usual cause (a task rebuilt but
+never reseeded), and a stale `tasks-out/` after a kernel rebuild is the other. Rebuild
+the tasks and reseed the image; nothing is wrong with the source.
+
 ---
 
 ## 5. Flags
@@ -1126,6 +1151,7 @@ The shell prints a message per loader error code. What to check:
 | `? already running` | 11 | Non-reentrant task, second `run`. Add `KF_RE_RUNNABLE` or `KF_REENTRANT`. |
 | `? instance heap full` | 12 | Out of instance-buffer space. Reduce `data_size`. |
 | `? no free task slots` | 13 | All 20 task slots are in use. |
+| `? built for another gordonOS` | 14 | The binary's byte 255 is not this kernel's `TASK_ABI`: the image (or `tasks-out/`) is older than the kernel. Rebuild the tasks and reseed — see §4.1. |
 | `? no screens available` | — | All 28 REU surface slots are taken (`kAllocScreen` returned carry set). |
 
 Build-time failures you may meet:

@@ -342,7 +342,7 @@ libJumpHi:
     .byte >kGetScrollRegion, >kSetCursorColor
     .byte >kSpriteVPos, >kSpriteVLook, >kSpriteVHide        // 49-53: sprmult.lib
     .byte >kSpriteVUpdate, >kSpriteVOff
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 49-83: unused
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 54-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
 //  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the

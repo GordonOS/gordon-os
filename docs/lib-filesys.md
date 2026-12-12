@@ -10,8 +10,8 @@ runs — the shell's idle filesystem footprint is 2 pages, not 10.
 | Lib ID | 9 | 1 |
 | Entries | 3 (`open`, `readAt`, `dirEntry`) | 6 (`format`, `save`, `delete`, `rename`, `create`, `writeAt`) |
 | Load policy | **lazy** | **lazy** |
-| Call indices | 39–41 | 3–8 |
-| Code | 444 B (2 pool pages) | 1,994 B (8 pool pages) |
+| Call indices | 40–42 | 3–8 |
+| Code | 444 B (2 pool pages) | 2,005 B (8 pool pages) |
 | Source | `src/libs/fsread.asm` | `src/libs/fswrite.asm` |
 
 | Kernel entry points | Library |
@@ -31,7 +31,7 @@ task build when a `libMask` does not cover it.
 
 | Task | Declares |
 |---|---|
-| shell, `banner`, `dir`, `type`, `granim`, `grview` | `fsread.lib` |
+| shell, `banner`, `dir`, `type`, `granim`, `grview`, `pan`, `ticker` | `fsread.lib` |
 | `format`, `rename`, `gortris`, `grknoid` | `fswrite.lib` |
 | `basic`, `copy`, `del`, `edit`, `fstest`, `grpaint`, `musedit` | both |
 

@@ -16,13 +16,13 @@ Two halves are deliberately separate, and the split is the whole design:
 
 | | where | what |
 |---|---|---|
-| the **device** | `mouse.lib` (lib id 8, call index 39 `kMouseCall`) | reads the hardware and publishes signed deltas against the position it remembers. No policy, and it never reads `mouseKind` |
+| the **device** | `mouse.lib` (lib id 8, call index 39 `kMouseCall`, `libMask` bit 8) | reads the hardware and publishes signed deltas against the position it remembers. No policy, and it never reads `mouseKind` |
 | the **policy** | the `mouse` command → the kernel byte `mouseKind` (`$E530`, 0 = off, 1 = 1351) | *whether* this machine has one, which the consuming task reads at start-up |
 
 The library is **one dispatching call** — `kMouseCall` (call index 39), eager,
-opcode in `A`, the `kFpCall` pattern — because the call-index space is spent: one
-entry leaves the room a later addition needs, and a second would nearly exhaust
-it. The opcodes and the `kArg` field offsets are in `src/libs/mouse.inc`.
+opcode in `A`, the `kFpCall` pattern, so the whole device costs one index of the
+84 the call table has (54 are in use, 54–83 free). The opcodes and the `kArg` field
+offsets are in `src/libs/mouse.inc`.
 
 | opcode | out |
 |---|---|
@@ -51,7 +51,8 @@ Three properties matter to a consumer, and each is a deliberate choice:
   pointer where the mouse is rather than where it was when the task lost the screen.
 - **The delta is signed** (−32..+31). The reported position is mod 64, so the
   direction is ambiguous at 32: values 33..63 are one step *back*, folded to
-  −31..−1. `& $3f` recovers the unsigned distance for a display.- **The two axes do not share a handedness.** `MOUSE_DELTA_X` increases to the
+  −31..−1. `& $3f` recovers the unsigned distance for a display.
+- **The two axes do not share a handedness.** `MOUSE_DELTA_X` increases to the
   right, but `MOUSE_DELTA_Y` increases *toward the top* of the picture -- the
   opposite of the screen's row index. A consumer that folds both deltas the same
   way moves its pointer vertically backwards; `grpaint` negates the y one before
@@ -63,9 +64,10 @@ Three properties matter to a consumer, and each is a deliberate choice:
   **odd** byte carries into the position field, so a sample can decode one count
   high. The noise only ever ADDS, so a consumer removes it by taking the
   **smallest** reading over a window and moving by the change in that, rather than
-by the newest reading: `grpaint` does exactly that over one displayed frame.
-A median or a debounce cannot -- a level noise at half duty
-  is indistinguishable from a genuine one-count move.- **A read holds CIA #1 port A for ~570 cycles**, inside `SEI` (the read sequence
+  by the newest reading: `grpaint` does exactly that over one displayed frame.
+  A median or a debounce cannot -- a level noise at half duty is indistinguishable
+  from a genuine one-count move.
+- **A read holds CIA #1 port A for ~570 cycles**, inside `SEI` (the read sequence
   below). One keyboard scan is skipped, which recovers on the next tick; the
   sprite commit runs from the NMI, which `SEI` does not hold off.
 

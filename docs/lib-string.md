@@ -9,7 +9,7 @@ jump-table entry.
 | Lib id | 4 (`LIB_STRING`, `libMask` `$0010`) |
 | Entries | 8 |
 | Load policy | lazy |
-| Size | 1,006 B of code — 4 pool pages |
+| Size | 1,117 B of code — 5 pool pages |
 | Source | `src/libs/string.asm` |
 | Kernel entry points | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, `kByteToHex`, `kHexDigit`, `kNibbleToHex`, `kReadString` |
 
@@ -18,7 +18,7 @@ later calls `jmp` straight to the routine. The signature is the kernel call's ow
 caller is written the same way whether a routine is resident or in a library.
 `kByteToDec` stays resident (`syscall.inc` uses it for `"parent.N"` thread names).
 
-**Who holds it:** the shell, `dir`, `ps`, `del`, `edit` and `format` declare lib id 4, so
+**Who holds it:** the shell, `dir`, `ps`, `del`, `edit`, `format` and `ws` declare lib id 4, so
 `string.lib` is refcounted and freed when the last declaring task exits. The shell calls
 `kReadString` at every prompt, so in practice it stays loaded for the shell's whole life.
 A library cannot call another library's entry (`tools/check-lib-declares.py` enforces it).

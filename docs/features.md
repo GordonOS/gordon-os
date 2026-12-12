@@ -23,7 +23,7 @@ part. Nothing here is a substitute for the deep documents, which are linked thro
 - **The whole 64 KB address space is RAM.** Both ROMs are banked out, so nothing is
   shadowed by the KERNAL or BASIC — but the space is **shared**, not the kernel's:
   the kernel core and its `$E000` call band, the video matrix (`$0400-$07FF`) and the
-  framebuffer (`$2000-$3FFF`), the task pool (about 27 KB of it, sized in
+  framebuffer (`$2000-$3FFF`), the task pool (28.25 KB: 113 pages, sized in
   `src/kernel/pool.inc`) and the byte the CPU port points at all live in it. The pool
   is where task binaries are loaded at run time, so a task's own code and data sit
   inside that same 64 KB. [memory-map.md](memory-map.md) has the byte-level split.
@@ -95,14 +95,15 @@ part. Nothing here is a substitute for the deep documents, which are linked thro
 ## 5. Libraries
 
 Shared code loaded on demand and refcounted, so a task declares what it needs and the
-loader does the rest. Nine ship today:
+loader does the rest. **Thirteen** ship today; five are eager (loaded at spawn) and the
+rest are lazy (loaded by their first call):
 
 | Library | Loading | What it gives you |
 |---|---|---|
-| `time.lib` | eager | the CIA time-of-day clock: `kGetTime`, `kSetTime`, `kPrintTime` |
+| `time.lib` | lazy | the CIA time-of-day clock: `kGetTime`, `kSetTime`, `kPrintTime` |
 | `fsread.lib` | lazy | the REU filesystem, read half: `open`, `readAt`, `dirEntry` (2 pool pages) |
 | `fswrite.lib` | lazy | the REU filesystem, write half: `format`, `save`, `delete`, `rename`, `create`, `writeAt` (8 pool pages) |
-| `gfx.lib` | lazy | the bitmap primitive set (section 7) |
+| `gfx.lib` | eager | the bitmap primitive set (section 7) |
 | `fp.lib` | eager | the EhBASIC floating-point core, usable on its own — `fpdemo` is the demo |
 | `string.lib` | lazy | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, hex helpers, and `kReadString` — the line editor the shell's prompt uses |
 | `sid.lib` | lazy | the SID player (section 9) |
@@ -111,6 +112,7 @@ loader does the rest. Nine ship today:
 | `mouse.lib` | eager | the Commodore **1351** reader: `MOUSE_READ` (raw x/y, signed deltas, the button lines), `MOUSE_ENABLE`, `MOUSE_DISABLE`, behind one dispatching call entry |
 | `screen.lib` | lazy | `kShareScreen` (every command attaches to the shell's screen through it), `kTakeScreenOwnership`, `kViewScreen`, `kGetScrollRegion`, `kSetCursorColor` |
 | `joy.lib` | lazy | the joystick in either control port: `JOY_READ` returns the held directions and fire, active-high, for the task that owns the display, behind one dispatching call entry |
+| `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
 kernel call's own, so `kStrlen` reads the same however the library came to be there.
@@ -121,7 +123,9 @@ entry.
 ## 6. Screens and text
 
 - **Every screen is a 10 KB REU bitmap slot** (28 of them). A task can own several
-  virtual screens with their own cursor, colours and charset.
+  virtual screens with their own cursor and colours. The **font is machine-wide**:
+  `setfont` replaces it for every surface, because a glyph is fetched from one record
+  by the routine that draws it.
 - **Surfaces are handed over, not shared by accident.** `kAllocScreen` takes one,
   `kSwitchView` displays a task's own screen and takes keyboard focus, `kShareScreen`
   attaches a task to another's screen (which is how the shell's commands print),
@@ -146,7 +150,9 @@ entry.
 multicolour mode, in the current graphics colour:
 
 - **Primitives**: `kPlot`, `kLine`, `kBox`, `kFillBox`, `kCircle`, `kEllipse`,
-  `kFloodFill`, `kClearBitmap`, `kSetGfxColor`, `kFillMatrix`, `kFillColorRam`.
+  `kFloodFill`, `kClearBitmap`, `kSetGfxColor`, `kFillMatrix`.
+- **Colour RAM** is filled by `kFillColorRam`, which is **resident** kernel code rather
+  than a `gfx.lib` call (it is what a mode switch needs before the library is resident).
 - **Pixel-positioned text**: `kGfxChar`, `kGfxString`, both hires- and
   multicolour-aware.
 - **Read-back**: `kGetPixel`, `kCharAt`.
@@ -226,13 +232,13 @@ See [lib-gfx.md](lib-gfx.md).
 The shell boots as a task and gives you line editing, cursor keys, mid-line editing
 and a blinking block cursor.
 
-Shell built-ins: `help`, `clear`, `view`, `exit`, `run`, `pool`, `runbatch`, `print`,
-`fsinfo`, `wait`.
+Shell built-ins (12): `help`, `clear`, `run`, `view`, `exit`, `fsinfo`, `print`,
+`runbatch`, `pool`, `ver`, `me`, `wait`.
 
 Command tasks (each a `.com` that runs on the shell's screen and exits):
 `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`,
 `rename`, `copy`, `del`, `compact`, `banner`, `sidrst`, `blink`, `keyrpt`, `speed`,
-`mouse`, `fstest`, `ipctest`, `mtest`.
+`mouse`, `mtest`, `ws`, `fstest`, `ipctest` — 24 in the image.
 
 `edit` is the full-screen text editor: 25×40, insert/overwrite, two-way scrolling with
 content-aware cursor movement, mark/copy/cut/paste and a document that grows on demand.
@@ -247,16 +253,17 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 |---|---|
 | **The system** | `shell` (reentrant), `edit`, `basic` — EhBASIC with bitmap-graphics commands and a persistent 64 KB REU working file |
 | **Games** | `gortris` (Tetris, with attract loop, level select and REU-file hi scores), `grknoid` (Arkanoid: paddle, ball, brick wall, five levels), `godzi` (the two-mode sprite demo). Full reference: [gortris.md](gortris.md) and [grknoid.md](grknoid.md) |
-| **Graphics** | `spirog` (integer spirograph, presets, single shapes or a montage), `gfxdemo`, `fpdemo` (a graphics demo for `fp.lib`: a sine and cosine wave drawn pixel by pixel across the full bitmap), `sprdemo` (eight sprite balls with real collision) |
+| **Graphics** | `spirog` (integer spirograph, presets, single shapes or a montage), `gfxdemo`, `fpdemo` (a graphics demo for `fp.lib`: a sine and cosine wave drawn pixel by pixel across the full bitmap), `sprdemo` (eight sprite balls with real collision), `sprmult` (sixteen virtual sprites on the eight hardware slots, drawn through raster splits), and `ticker`/`pan`/`bars` (the smooth-scroll demos) |
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
 | **Other** | `maze` (re-runnable), `clock`, `sidplay`, `musedit` (the tune editor) |
 | **Animation** | `granim` — a full-screen animation played from the REU filesystem (`.anm` chunks plus a manifest). The bundled film is 360 multicolour frames at 24 fps, 15 seconds, a greyscale conversion of *Caminandes 1: "Llama Drama"* (credit in [../NOTICE](../NOTICE)). `+`/`-` change the rate, SPACE pauses, `q` exits |
-| **Libraries** | the nine in section 5 |
-| **Data** | charsets, sprite sheets, banners, twelve tunes, and the animation chunks under `assets/anim/` |
+| **Libraries** | the thirteen in section 5 |
+| **Data** | charsets, sprite sheets, banners, thirteen tunes in `music/`, and the animation chunks under `assets/anim/` |
 
 ## 13. The kernel interface
 
-- **A jump table of documented entry points** (196 addresses today) — `kPrintChar`,
+- **A jump table of documented entry points** (110 published entries: 56 resident calls and
+  the 54 library calls behind them) — `kPrintChar`,
   `kMalloc`, `kSpritePos`, `kReuToC64` and the rest — plus the `syscall` dispatcher for
   the operations that need a task-slot argument or a block.
 - **Every entry documents its clobbers.** On a 6502 that is the difference between
@@ -298,7 +305,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | Kernel calls and their clobbers | [kernel.md](kernel.md), [kernel-call-inventory.md](kernel-call-inventory.md) |
 | The system calls | [syscall.md](syscall.md) |
 | How it is put together | [architecture.md](architecture.md), [memory-map.md](memory-map.md) |
-| Libraries | [lib-gfx.md](lib-gfx.md), [lib-sid.md](lib-sid.md), [lib-sprite.md](lib-sprite.md), [lib-ipc.md](lib-ipc.md), [lib-filesys.md](lib-filesys.md), [lib-string.md](lib-string.md), [lib-time.md](lib-time.md), [lib-fp.md](lib-fp.md), [lib-mouse.md](lib-mouse.md), [lib-joy.md](lib-joy.md), [lib-screen.md](lib-screen.md) |
+| Libraries | [lib-gfx.md](lib-gfx.md), [lib-sid.md](lib-sid.md), [lib-sprite.md](lib-sprite.md), [lib-sprmult.md](lib-sprmult.md), [lib-ipc.md](lib-ipc.md), [lib-filesys.md](lib-filesys.md), [lib-string.md](lib-string.md), [lib-time.md](lib-time.md), [lib-fp.md](lib-fp.md), [lib-mouse.md](lib-mouse.md), [lib-joy.md](lib-joy.md), [lib-screen.md](lib-screen.md) |
 | Dynamic libraries and the loader | [dynamic-libraries.md](dynamic-libraries.md) |
 | The `.pic` picture format | [pic-format.md](pic-format.md) |
 | Gordon Basic | [gordonbasic.md](gordonbasic.md) |

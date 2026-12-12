@@ -192,19 +192,19 @@ paid once per sprite, not once per frame.
 
 ---
 
-## 5. Libraries: the call-index space is the ceiling (35 of 84 free)
+## 5. Libraries: the call-index space is the ceiling (30 of 84 free)
 
 | | |
 |---|---|
-| Library **ids** available | **16** (`MAX_LIBS`), ids 0-11 in use |
-| Library **call indices** available | **84** (`LIB_CALLS`), **49 in use** (0-48) — the tables end flush against the first pinned address below them, and indices 49-83 are the `.fill` inside them |
-| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 35 free |
+| Library **ids** available | **16** (`MAX_LIBS`), ids 0-12 in use |
+| Library **call indices** available | **84** (`LIB_CALLS`), **54 in use** (0-53) — the tables end flush against the first pinned address below them, and indices 54-83 are the `.fill` inside them |
+| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 30 free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
 | `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BC2`, with `libStubsEnd` asserted `<= $1C58` (`screen.lib`'s name takes `$1C58-$1C62`, `kJoyCall`'s entry and name `$1C63-$1C6D`) — the tail `$1BC3-$1C57` is **149 bytes**, a large free run a new kernel helper can live in |
 
 The cap counts **calls**, not libraries, and it is independent of eager vs lazy:
 `libEager` only decides *when* a library loads, while an index is consumed per
-call either way. The **ids** are not the constraint — 16 exist and 8 are in use,
+call either way. The **ids** are not the constraint — 16 exist and 13 are in use,
 so a library can be declared long before its calls fit.
 
 Related limits that follow from the same squeeze:
@@ -329,14 +329,24 @@ one file, one 64 KB ceiling.
 **There is no MMU, and that is the source of this section.** Without one there is no
 way to give a task its own address space, so every task sees the same flat 64 KB: a
 stray store can hit the kernel, another task's data, the video matrix or the
-framebuffer, and there is no fault — the machine simply misbehaves. Crash
-protection covers exactly one fault, the one a 6510 can report: a task that executes
-`BRK` (most often by running into zeroed memory) is killed by the kernel, its
-resources are freed, and the shell reports `task N crashed at $XXXX` after the next
-command. A bad jump or a wild store is still undetectable
-([future-improvements.md](future-improvements.md) §6), but a task it leaves hanging can be
-broken with **RUN/STOP+RESTORE** (the NMI), even with interrupts off, unless it hung inside
-kernel code.
+framebuffer, and there is no fault — the machine simply misbehaves.
+
+**One fault *is* covered: `BRK`, the only one a 6510 can report.** `irqHandler` tests the
+B flag in the status the CPU pushed, and the NMI does the same for a `BRK` it took over
+(an NMI that arrives mid-`BRK` gets the NMI vector with B set, and its `rti` would
+otherwise return *past* the instruction). Either path lands in `irqBrk`, which records the
+slot in `crashSlot` and the `BRK`'s address in `crashPcLo/Hi`, then kills the task through
+`sysKill`: its surface, its thread children, its pool pages and its malloc blocks are all
+reclaimed, and the shell prints `task N crashed at $XXXX` after the next command. Running
+into zeroed memory is the usual way to execute one, so "the task ran off the end of its
+code" is diagnosed instead of hanging the machine.
+
+**What is left is what no 6502 lets a kernel see.** A wild `JMP`, a stray store or a
+stack overflow writes somewhere legal and simply corrupts it — reading a rogue pointer
+never faults here, and the damage surfaces later, in whatever it landed on. There is no
+MMU (§ below) and no guard page. A task that hangs can still be broken with
+**RUN/STOP+RESTORE** (the NMI), even with interrupts off, unless it hung inside kernel
+code with interrupts disabled, which nothing can preempt.
 
 **GordonOS is in good company, and this is the point of the section.** The
 Commodore Amiga — the multitasking machine of the era, and the usual yardstick for
@@ -464,27 +474,30 @@ These are designed or planned, not present. Each is documented in
 | **Stream abstraction** (§3) | no stdin/stdout abstraction, no shell pipelines |
 | **Blocking I/O and device drivers** (§4) | no `BLOCKED` task state; waiting is polling or sleeping |
 | **IEC / disk filesystem** (§5) | the REU filesystem is the only filesystem |
-| **Crash protection** (§6) | a `BRK` or bad jump takes the whole system down |
 | **RAM disk / sector cache** (§7) | depends on the disk filesystem |
 | **Char cache for text surfaces** (§8) | bulk output and background scrollback pay full glyph cost |
 | **Editor undo/redo** (§9) | `edit` has no undo ([edit.md](edit.md) → *Limits*); `musedit` has undo and redo, but `edit` does not |
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
 
+**Crash protection (§6) is not on this list any more.** The reachable half — a task that
+executes `BRK` dies, is reported and is torn down — shipped, and the rest cannot exist
+without an MMU (see §8). What remains open there is a *checks build* that catches kernel
+invariants during development, which is a different item.
 ---
 
 ## 12. The summary
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (263B / 35 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
+| Kernel address space tight (263B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
 | Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
-| 8 sprite slots, 2 art bands, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |
+| 8 sprite slots, one 512-byte art run, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |
 | Sprite/bitmap work only while displayed | `kSwitchView` first; the kernel swaps per-task state for you |
-| Call-index space 42 of 84 used | a new call costs one byte in each table; a multi-call library can still use a dispatcher entry (`kFpCall` pattern) |
+| Call-index space 54 of 84 used | a new call costs one byte in each table; a multi-call library can still use a dispatcher entry (`kFpCall` pattern) |
 | Library load can fail on a starved pool | keep the libraries you need held (`kLibHold` mask); keep hot paths on resident calls |
-| No memory protection, no crash guard | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
+| No memory protection; `BRK` is the one fault caught | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
 | 4 semaphores, no signals, blocking calls stick | sleep instead of spinning; semaphores for mutexes; a thread child for a second activity |
 | IPC is 4 fixed 128-byte SPSC rings | bytes in a ring, or DMA a private REU region for bulk |
 | 20 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
