@@ -7,6 +7,9 @@
 # Data files are byte-exact and stay that way: never normalised, never diffed as text.
 *.anm binary
 *.prg binary
+*.d64 binary
+*.str binary
+*.wds binary
 *.bin binary
 *.fnt binary
 *.mus binary
