@@ -90,7 +90,7 @@ Open, in order:
 14. [x] [V3](#v3-the-sprite-commit-from-the-nmi) — the sprite commit and the frame counter from the NMI (decided 2026-12-11: after V2's chunked transfers)
 15. [x] [S3](#s3-twenty-task-slots-instead-of-twenty-four) — twenty task slots instead of twenty-four (decided 2026-12-11: before S2, to fund the kernel space S2 and later items will want)
 16. [x] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing on V2's raster splits (`sprmult.lib` and the `sprmult` demo)
-17. [ ] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
+17. [x] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
 18. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
 19. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
 20. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
@@ -3429,7 +3429,7 @@ carries the hook into its own line: four VICE screenshots of `bars` show all 17 
 
 ### R7. `compact check`: a read-only filesystem check
 
-- [ ] Implemented, awaiting the user's test.
+- [x] Implemented and tested.
 
 **Problem.** The host has `check-reu-fs.ps1`; on the machine there is no way to check the
 filesystem short of running `compact`, which rewrites it.
