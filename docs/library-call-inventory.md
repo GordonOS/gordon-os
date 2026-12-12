@@ -136,11 +136,11 @@ No call sites in the current source tree.
 | [`kReuCreate`](#kreucreate) | `$E0F9` | 8 | 5 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
 | [`kReuRename`](#kreurename) | `$E0AB` | 4 | 3 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
 | [`kReuSave`](#kreusave) | `$E084` | 2 | 2 | Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area. |
-| [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem â€” zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
+| [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
 
 ### kReuWriteAt
 
-`$E102` â€” Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected.
+`$E102` — Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected.
 
 **14 calls** across 7 file(s):
 
@@ -156,7 +156,7 @@ No call sites in the current source tree.
 
 ### kReuDelete
 
-`$E08A` â€” Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away.
+`$E08A` — Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away.
 
 **11 calls** across 7 file(s):
 
@@ -172,7 +172,7 @@ No call sites in the current source tree.
 
 ### kReuCreate
 
-`$E0F9` â€” Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below).
+`$E0F9` — Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below).
 
 **8 calls** across 5 file(s):
 
@@ -186,7 +186,7 @@ No call sites in the current source tree.
 
 ### kReuRename
 
-`$E0AB` â€” Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused).
+`$E0AB` — Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused).
 
 **4 calls** across 3 file(s):
 
@@ -198,7 +198,7 @@ No call sites in the current source tree.
 
 ### kReuSave
 
-`$E084` â€” Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area.
+`$E084` — Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area.
 
 **2 calls** across 2 file(s):
 
@@ -209,7 +209,7 @@ No call sites in the current source tree.
 
 ### kReuFormat
 
-`$E07E` â€” Format the REU filesystem â€” zeroes the directory and initialises the allocator state. Does not prompt for confirmation.
+`$E07E` — Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation.
 
 **1 calls** across 1 file(s):
 
@@ -649,11 +649,11 @@ No call sites in the current source tree.
 |---|---|---:|---:|---|
 | [`kReuOpen`](#kreuopen) | `$E0FC` | 29 | 11 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuReadAt`](#kreureadat) | `$E0FF` | 28 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
-| [`kReuDirEntry`](#kreudirentry) | `$E081` | 11 | 7 | Read a single REU-FS directory entry by index (0-511) â€” name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+| [`kReuDirEntry`](#kreudirentry) | `$E081` | 11 | 7 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 
 ### kReuOpen
 
-`$E0FC` â€” Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
+`$E0FC` — Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
 
 **29 calls** across 11 file(s):
 
@@ -673,7 +673,7 @@ No call sites in the current source tree.
 
 ### kReuReadAt
 
-`$E0FF` â€” Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
+`$E0FF` — Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
 
 **28 calls** across 10 file(s):
 
@@ -692,7 +692,7 @@ No call sites in the current source tree.
 
 ### kReuDirEntry
 
-`$E081` â€” Read a single REU-FS directory entry by index (0-511) â€” name, size, flags, data offset (slot 0 is the allocator's free-offset).
+`$E081` — Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset).
 
 **11 calls** across 7 file(s):
 

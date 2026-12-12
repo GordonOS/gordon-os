@@ -11,6 +11,34 @@ GordonOS is a very ambitious from-scratch operating system for C64 hardware with
 
 *A fresh boot: the banner, `gordonOS v1.0b1`, and the shell's first prompt.*
 
+### What this is for
+
+GordonOS **began as a hobby project and is now a fully featured OS that stands comparison
+with almost any preemptive multitasking OS ever written for the C64.** Preemptive
+scheduling with REU-swapped contexts, a relocatable loader with eviction and residency,
+refcounted shared libraries, a persistent filesystem, 28 bitmap surfaces, sprites whose
+state travels with the display, raster splits and hardware sprite multiplexing — all of
+it documented, and all of it reachable from an ordinary task by calling it.
+
+Its **ethos is the complete antithesis of what the C64 is used for today.** The modern C64
+program is usually one hand-rolled effect: a bespoke raster trick, the timing derived from
+scratch, and an "OS" that is a loading screen. Here the kernel owns the machine, and the
+programmer is **expected — and in several places enforced — to use it.** Raster effects go
+through a frame hook and the kernel's raster splits. Sprite multiplexing is
+[`sprmult.lib`](docs/lib-sprmult.md). Sprites are a shadow that the per-frame commit
+publishes, so a task never pokes `$D000-$D02E`. Graphics and text are
+[`gfx.lib`](docs/lib-gfx.md) and the kernel's glyph layer, and scrolling is the kernel's
+too: a scroll band per surface for text output, and the fine-scroll bits it applies
+below the picture once a frame for a whole screen. Reinventing any of it is not clever
+— it is a task fighting the kernel for a register the kernel will overwrite next frame.
+
+What that buys is an OS with **enough in it to carry a serious application**, not just a
+demo that proves it boots. [`musedit`](docs/musedit.md) is a tracker and editor for
+Sidplayer tunes with a 64 KB score in the REU, and **GordonPaint**
+([`grpaint`](docs/gordonpaint.md)) is a 1351 paint program with thirteen tools and an undo
+ring — both ordinary tasks, using the same documented calls any new program would use.
+The full tour is in [docs/features.md](docs/features.md).
+
 ### Screenshots
 
 Every image is a real capture from VICE at the project's own profile
@@ -53,6 +81,12 @@ the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
 - **Hardware sprites** — all **8** VIC-II sprites through **`sprite.lib`** (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`) with the art stored in the REU FS as 64-byte-frame sheets. Tasks write a 39-byte RAM **shadow** and the kernel publishes it to `$D000-$D02E` once per frame in the vertical blank, so nothing can tear from a badly-timed write; collisions come back as frame-latched masks. Each task's sprite state (shadow, sheet records, frame indices) is saved per task and **handed over with the display**, so two sprite tasks coexist. Demos: `run sprdemo` (bouncing balls) and `run godzi` (the ported walker/Godzilla demo). See **[docs/lib-sprite.md](docs/lib-sprite.md)**
+- **A frame hook and hardware raster splits** — a task's own code, run from the NMI: once per displayed frame below the picture (X = 0), and again at every raster line it asks for (X = 1, 2, ...), with no limit on how many. The kernel turns a **line number** into a CIA #2 timer-B count against the beam's own position, so a split is a line rather than a cycle count, and a line the kernel cannot arm in time is called from the same NMI instead of being missed. The hook writes VIC registers — the border and colour registers, `$D011`/`$D016`, and at a split the sprite registers too — inside about 300 cycles and 4 bytes of stack. Demo: `run bars` (17 bands a frame). See **[docs/kernel.md](docs/kernel.md)**
+
+- **Sprite multiplexing (`sprmult.lib`)** — **sixteen** virtual sprites on the VIC's eight hardware slots: the library sorts them, splits those that overlap into parts, and re-parks the slots down the screen behind the beam at the splits it schedules from the frame hook. The art still comes from `sprite.lib`; the schedule belongs to the displayed task alone, so any number of instances may run at once. Demo: `run sprmult`. See **[docs/lib-sprmult.md](docs/lib-sprmult.md)**
+
+- **Per-task fine scroll** — a task sets its own X and Y fine-scroll bits and the kernel applies them once per frame, below the picture, so a screen moves a pixel at a time with no seam; the coarse step (shifting the picture one cell) is task code that waits for the beam to pass. Switching screens brings each task's scroll with it, so several tasks can scroll at once. Demos: `run ticker` (text) and `run pan` (a 640×400 picture panned as a window on its screen). See **[docs/kernel.md](docs/kernel.md)**
+
 - **GordonPaint, and a 1351 mouse** — `mouse.lib` (lib 8) reads the Commodore **1351** through the SID's POT lines behind one dispatching call, and **`grpaint`** is the paint program built on it: a canvas in hires or multicolour, a palette/tool band over the bottom two cell rows, thirteen tools, an undo/redo ring five steps each way, and `<name>.pic` save/load in a documented 10,032-byte format (`grview` is its viewer). Declare the mouse with `mouse 1351`; `mtest` is the readout that settles the protocol on a machine. See **[docs/gordonpaint.md](docs/gordonpaint.md)**, **[docs/pic-format.md](docs/pic-format.md)** and **[docs/lib-mouse.md](docs/lib-mouse.md)**
 - **`musedit`, a tracker and editor for Sidplayer tunes** — `run musedit <tune>` opens a COMPUTE!'s
   Sidplayer `.mus` on its own screen as a three-voice grid in which a note reads as its pitch
@@ -71,7 +105,7 @@ the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
 - **Thread support** — `threadSpawn` creates child tasks that share the parent's memory space; child names are auto-generated as `parent.N`
 - **REU filesystem** — flat named-block storage on the REU: format, save, load, delete, rename, dir commands; a **512-entry** directory (`$9000`, 32 bytes an entry) and a multi-bank data region (`$3000` in bank 5 plus `$10000` per bank above it — 15.1 MB on a 16 MB REU, and one file is at most 65,535 bytes); data persists across reboots; task and command binaries are pre-seeded by `tools/build-reu.ps1` (`basic.tsk`, `maze.tsk`, `clock.tsk`, `gfxdemo.tsk`, `fpdemo.tsk`, `spirog.tsk`, `sprdemo.tsk`, `godzi.tsk`, `gortris.tsk`, `grknoid.tsk`, `grpaint.tsk`, `grview.tsk`, `granim.tsk`, `musedit.tsk`, `shell.tsk`, `edit.tsk`, `sidplay.tsk`, plus the `.com` commands, the REU fonts, the banner, the sprite sheets, bundled `.mus` songs, the `.pic` samples, and the animation chunks under `assets/anim/`). **Files cross to the host**: `tools/reufs-gui.py` (a two-pane window) and `tools/reufs.py` (a command line) list, copy out and copy in from Windows, Linux or macOS, so a tune written on the machine can reach another computer that does not run GordonOS — see [lib-filesys.md](docs/lib-filesys.md)
 - **Generic kernel heap (`kMalloc`/`kFree`)** — page-granular task-owned blocks allocated from the task pool, preserved across pool eviction via per-slot REU shadows (32 KB/slot), freed automatically on `exit`/`kill`; `pool` prints the live pool map
-- **Interactive shell** — command dispatch (help, ps, kill, pause, resume, prio, view, run, runbatch, time, clear, exit, print, format, fsinfo, dir, type, save, load, del, rename, copy, setfont, banner, speed, blink, keyrpt, sidrst, compact, pool, ver, me, wait), line-buffered with cursor keys, mid-line editing, backspace, and blinking cursor
+- **Interactive shell** — command dispatch (`help`, `ver`, `me`, `wait`, `print`, `ps`, `run`, `runbatch`, `pool`, `kill`, `pause`, `resume`, `prio`, `time`, `clear`, `view`, `exit`, `format`, `fsinfo`, `dir`, `type`, `save`, `load`, `del`, `rename`, `copy`, `setfont`, `banner`, `compact` and `compact check`, `speed`, `blink`, `keyrpt`, `sidrst`, `mouse`, `mtest`, `fstest`, `ipctest`, `ws`), line-buffered with cursor keys, mid-line editing, backspace, and blinking cursor
 - **IRQ-driven keyboard** — 16-byte ring buffer with configurable key repeat, F-key screen switching, blinking cursor
 - **14 syscalls** — exit, spawn, kill, yield, pause, resume, setprio, gettid, allocscreen*, freescreen*, semWait, semSignal, threadSpawn, sleep (*inert no-ops — use the `kAllocScreen`/`kFreeScreen` calls)
 
@@ -365,6 +399,9 @@ load <name> <addr>         Load named file from REU to C64 address
 del <pattern>              Delete files matching a wildcard pattern from REU
                            (* = any run, ? = any single char)
 compact                    Pack the FS and reclaim tombstoned slots
+compact check              Verify the FS directory without changing it: file
+                           and deleted counts, plus the reclaimable bytes
+                           (`? fs corrupt at slot N` names a bad entry)
 rename <old> <new>         Rename a file in REU
 copy <src> <dst>           Copy a file to a new name in REU
 dir [/w|/p] [pattern]      List files with sizes + free space; /w = two columns,
@@ -431,6 +468,10 @@ sidrst                     Reset the SID (zero all SID registers) — the manual
 | spirog | `run spirog [R r d col \| 1-9 \| 10]` | Integer spirograph — a hypotrochoid traced as a `kLine` polyline from a 256-entry sine table (no floating point), so it closes exactly. `R` ring radius, `r` rolling radius (`R` > `r`), `d` pen offset, `col` 1–15; values over 127 are clamped and the figure is scaled to fit. No arguments draws an 80/35/45 rosette, `1`–`9` picks a preset sized to the full screen height, and `10` uses **multicolour** to draw 25 random presets. `q` exits; **re-runnable** (relocatable, bundled) |
 | sidplay | `run sidplay <name> [delay] [repeats]` | Plays a COMPUTE!'s Enhanced Sidplayer `.mus` song (`commodo`, `fsonata` and ten more bundled — see [docs/musedit.md](docs/musedit.md) and `NOTICE`) through **sid.lib** — single-instance, no screen; `delay` = ticks per jiffy (default 1, raise it to slow down), `repeats` = `0` forever / `1` once (default) / N plays. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` on a temporary screen and waits for a key, instead of exiting silently |
 | sprdemo | `run sprdemo` | The sprite subsystem's demo: eight coloured balls bouncing off the walls and off each other, one update per displayed frame. `q` exits. Its only asset is the sprite sheet `ball.spr` (relocatable, bundled). **Re-runnable**, and it may run alongside any other sprite task: the kernel keeps one task's sprite state live and swaps it with the display |
+| sprmult | `run sprmult` | **Sprite multiplexing** — sixteen coloured balls on the VIC's eight hardware slots, sorted and re-parked down the screen behind the beam by `sprmult.lib` (relocatable, and re-runnable: the schedule belongs to the displayed task, so several instances coexist) |
+| ticker | `run ticker [v]` | Smooth text scrolled a pixel a frame across the whole screen, with the picture shifted one cell every eighth frame (`v` = vertical) |
+| pan | `run pan [h\|v]` | A 640×400 test pattern in the REU panned one pixel a frame as a window on the picture, bouncing off its edges (default diagonal, `h`/`v` = one axis) |
+| bars | `run bars` | Colour bars from raster splits — the background and border change 17 times a frame, and the bars bounce |
 | godzi | `run godzi [1\|2]` | **Pinned (`KF_NOT_EVICTABLE`)** — pool eviction never swaps it out. A port of the stand-alone demo in `reference/godzi.asm`/`reference/main.asm`: a boat-shaped walker crosses the screen while a "Godzilla" flaps between two poses. Four sprite slots - The walker's two overlapping layers plus the two Godzilla poses — art in `boat.spr`/`godzi.spr`, X-expanded walker (black rigging over a light-blue hull), one update per displayed frame. Its music is its own (`sid.lib` called directly from a thread child, as `gortris` does): it loads `commodo` for mode 1 and `fsonata` for mode 2 at startup and the child plays the selected one, so `1`/`2` switches the song with the look — no re-load, no gap — and `q` hushes the SID, reaps the child and frees both buffers, leaving nothing playing. `1`/`2` switch between the two looks live, `q` exits. Killing it from the shell does not run that path, so `sidrst` is needed to silence the chip. It is relocatable and **single-instance for the SID** — it holds the chip for its whole life, so a second `run godzi` is refused (`? already running`) — while the sprite side needs no guard at all: the per-task sprite state is swapped with the display. It is bundled |
 | gortris | `run gortris` | **Tetris** — the game logic of Wiebo de Wit's `tetris.c64` (MIT license) ported to GordonOS: the piece set, the frame-range rotations, the move-then-test order and the line sweep are its, while the artwork is ours (drawn with the kernel's glyph support, because the original was char-mode and GordonOS is all-bitmap). The 10×20 board lives in the task image, so collision is a board lookup instead of a screen read. Five modes: attract (four screens), level select (levels 0–9 on the original's own grid — `j`/`k` or a digit to choose, ENTER to start, with the hi-score table shown here), play, and the original's game-over animation (the well fills a row a frame, is held full ~3 s, empties, then `game over` / `press key` print inside it). The keys are the original's bar the move pair — `j` `k` move, `a` `s` turn, ENTER soft drop, `p` pause — plus SPACE (hard drop) and `q` (exit); the port-2 joystick works too (UP rotate CCW, DOWN soft drop, LEFT/RIGHT move, FIRE rotate CW, and FIRE starts a game). 10 lines per level, the fall delay drops by 4 per level (floored at 4), a line scores × (level+1), and the level you chose is remembered for the next game. Three hi scores (7-character names) live in the REU FS as `gortris.hi`, typed in on the game-over screen under the kernel's blinking block cursor. The music is `music/tetris.mus`, loaded by the task itself and played through **sid.lib** from a thread child it spawns — not through `sidplay.tsk` — and hushed when the display is lost — the tune is a single pass, so the repetition is the *player's* (`kSidPlay` repeats 0), which is also why `run sidplay tetris` plays it once and stops. `m` mutes it from any screen — the panel says `music off` — and the mute survives losing and regaining the display. **Not re-runnable** (a second `run gortris` gets `? already running`) and pinned in the pool (`KF_NOT_EVICTABLE`), because it owns the display and holds the board (relocatable, bundled). Full reference: **[docs/gortris.md](docs/gortris.md)** |
 | grknoid | `run grknoid` | **Gorkanoid** — an Arkanoid/Breakout game: a paddle sprite (X-expanded 24→48px) under a wall of glyph bricks, with a ball flown in 8.8 fixed point.The wall is a 48-entry byte array in the task image (0 = a gap, 1-3 = the hits to break the brick) and is the **authority** — the drawn cells are presentation, and nothing reads the surface back. The paddle follows the *held* key (`keybHeld` is a level, so `kReadKey`'s event cadence is wrong for it) one step per displayed frame, and that step **accelerates**: it starts at 1 px and gains a gear every 16 frames the *same* direction is held, up to 3 px, dropped straight back by a release or a reversal — so placing the paddle is precise and chasing the ball with it is fast. Keys: `j` `k` move, SPACE serves, `p` pauses, `q` exits; the port-2 joystick drives the same bits (and **has not been played-tested** — the dev setup has no stick). The bounce angle comes from where the ball met the paddle, floored so it can never climb straight up, plus english from the paddle's own movement (a paddle held against a wall contributes nothing); five lives, a per-level launch ramp (level 5 launches at twice level 1), a colour pulse on the ball, and `score`/`bricks`/`lives`/`lev` on the HUD. Four attract screens (title, controls, credits, high scores), and a game-over screen whose tune is its clock: the screen waits for `firstdt` to finish and leaves when it does — or at once on a key. Three hi scores (7-character names) live in the REU FS as `grknoid.hi`, typed in under the kernel's blinking block cursor. Its music is three **Compute's Gazette Sid Collection** tunes (`katmand`, `immig`, `firstdt`) played through **sid.lib** by a thread child it spawns, one per mode, out of **one buffer for the session** — an 18-page `kMalloc` taken at startup (the largest tune's size) and freed on the way out after the child has been reaped, so a mode change makes no pool request at all. A SID another task is holding is retried, and a tune that will not load (missing, or longer than the buffer) falls back to the attract tune instead of blocking the game. **Not re-runnable** (a second `run grknoid` gets `? already running`) and **pinned** in the pool (`KF_NOT_EVICTABLE`), because it owns the display for its whole life and holds the wall and the score table (relocatable, bundled). Full reference: **[docs/grknoid.md](docs/grknoid.md)** |
@@ -541,7 +582,9 @@ gordon-os/
 │                          mode); shipped by the same $assets array. musedit's text
 │                          lives here too: musedit-msgs.txt (every string it prints)
 │                          and musedit-mnems.txt (the 49 command mnemonics) generate
-│                          musedit-msgs.bin, shipped as the REU file `msgs`
+│                          musedit-msgs.bin, shipped as the REU file `msgs`.
+│                          The shell's own text is shell-msgs.txt -> shell-msgs.bin
+│                          (the REU file `shell.msg`) + shell-msgs.inc
 ├── assets/pics/           Picture samples: hires.pic, mc.pic, alf.pic and
 │                          alfgs.pic (a photograph, colour and greyscale) -- the
 │                          .pic format, docs/pic-format.md -- shipped by the same
@@ -556,6 +599,9 @@ gordon-os/
 │                          docs/pic-format.md, and the seeder globs *.anm/*.inf
 │                          here. llama/ is the bundled 360-frame film:
 │                          `run granim llama`
+├── assets/gfx/            Picture sources too wide for a screen: pan.wid, the
+│                          640×400 pattern `run pan` pans across (the seed
+│                          globs it; tools/gen-pan-pattern.py writes it)
 ├── music/                 COMPUTE!'s Enhanced Sidplayer tunes (*.mus, seeded raw
 │                          into the REU FS: commodo, fsonata, seffsng, tambrn, tetris and the
 │                          archive's ringmod, syncmod, layla and daytrip, plus grknoid's
@@ -572,10 +618,16 @@ gordon-os/
 │                          application guides (gordonbasic.md, gordonpaint.md,
 │                          edit.md, gortris.md, grknoid.md, musedit.md, reufs.md), then
 │                          bugs.md (bug history, symptom and fix), features.md,
-│                          limitations.md, future-improvements.md and LICENSE.md
-│                          (img/ holds the screenshots the README and these docs embed)
-├── reference/             Third-party reference sources (EhBASIC + its editline, filesys.asm, minimon.asm, sidobj64.asm, sideditor64.asm and the Sidplayer notes, tetris/)
-├── removed/               Removed source kept for reference (indirectcall, reu-swap-verify, sprdemo-modes)
+│                          limitations.md, future-improvements.md and LICENSE.md;
+│                          plans/ holds the working plans (performance-and-space.md,
+│                          closed), and img/ the screenshots every doc embeds
+├── reference/             Third-party sources we ported from or measured against,
+│                          kept verbatim: ehbasic-original.asm and
+│                          ehbasic-editline.asm, filesys.asm, minimon.asm,
+│                          sidobj64.asm, sideditor64.asm, tetris/ (with its
+│                          UPSTREAM.md) and the two Sidplayer notes
+├── removed/               Source kept for reference: kernel-indirectcall.asm,
+│                          kernel-reu-swap-verify-retrigger.asm, sprdemo-modes.inc
 ├── reu/                   REU.bin (pre-seeded image for VICE at -speed 200) and
 │                          REU-C64U.bin (the same image declaring speed 100, for a
 │                          C64 Ultimate)
@@ -584,22 +636,24 @@ gordon-os/
 │   ├── batch/             Batch scripts seeded into the REU FS (boot.bat + any *.bat you add)
 │   ├── banners/           Custom-glyph banner sources (*.bnr, seeded into the REU FS)
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
-│   ├── libs/              Shared-library sources (time/filesys/gfx/fp/string/sid/ipc/sprite/mouse .lib)
+│   ├── libs/              Shared-library sources -- the thirteen .lib binaries
 │   │   ├── time.asm         clock library
-│   │   ├── filesys.asm      filesystem library (format/save/delete/rename/dirEntry/create/open/readAt/writeAt)
+│   │   ├── fsread.asm       filesystem, read half (find/load/open/readAt/dirEntry)
+│   │   ├── fswrite.asm      filesystem, write half (format/save/delete/rename/create/writeAt)
 │   │   ├── gfx.asm          bitmap graphics library
 │   │   ├── fp.asm           floating-point library
 │   │   ├── fp.inc           fp.lib opcode + scratch definitions
-│   │   ├── string.asm       string/hex library (strlen/strcpy/strcmp exact+wildcard/byteToHex…)
+│   │   ├── string.asm       string/hex library (strlen/strcpy/strcmp exact+wildcard/byteToHex...)
 │   │   ├── sid.asm          Sidplayer library (kSidPlay/kSidHush; imports sidplay.inc)
 │   │   ├── ipc.asm          IPC library (kIpcPost/kIpcPick: byte rings + REU block frames)
-│   │   ├── sprite.asm       sprite library — sheet/frame/pos/reg/collide, per-task state
-│   │   ├── mouse.asm        mouse library (lib 8) — the Commodore 1351
+│   │   ├── sprite.asm       sprite library -- sheet/frame/pos/reg/collide, per-task state
+│   │   ├── sprmult.asm      sprite multiplexing -- sixteen virtual sprites on eight slots
+│   │   ├── mouse.asm        mouse library (lib 8) -- the Commodore 1351
 │   │   ├── mouse.inc        mouse.lib's protocol and scratch definitions
-│   │   ├── joy.asm          joystick library (lib 10) — either control port
-│   │   ├── screen.asm       screen library (lib 11) — kShareScreen and the surface calls
+│   │   ├── joy.asm          joystick library (lib 10) -- either control port
 │   │   ├── joy.inc          joy.lib's opcode and direction/fire bits
-│   │   └── sidplay.inc      .mus player body — the Sidplayer itself
+│   │   ├── screen.asm       screen library (lib 11) -- kShareScreen and the surface calls
+│   │   └── sidplay.inc      .mus player body -- the Sidplayer itself
 │   ├── kernel/
 │   │   ├── kernel.asm     Kernel main file (jump table at $E000)
 │   │   ├── kernel.inc     Constants, zero-page labels, TCB offsets
@@ -611,8 +665,13 @@ gordon-os/
 │   │   ├── warm-boot-reset.inc Warm-reboot entry (reclaims libraries + all sprite state)
 │   │   ├── scheduler.inc  Context switch, round-robin, ZP DMA
 │   │   ├── irq.inc        IRQ handler, keyboard scan
+│   │   ├── nmi.inc        NMI entry + frame service (timer A), the whole chain
 │   │   ├── syscall.inc    Syscall dispatcher + all 14 implementations
 │   │   ├── slot-shadow.inc Per-slot ZP shadow clearing at spawn
+│   │   ├── frame-state.inc Per-task frame state: fine scroll, hook, split request
+│   │   ├── frame-scroll.inc The displayed task's fine scroll + frame hook, splitGate
+│   │   ├── frame-split.inc timerNmi, hookRun and splitArm -- line to timer-B count
+│   │   ├── frame-timer.inc The frame timer: fire line, per-task on/off time
 │   │   ├── screen-io.inc  Clear/print/cursor/scrolling + surfDisplayed
 │   │   ├── keyboard.inc   Keyboard scan, ring buffer, F-keys
 │   │   ├── screen-mgmt.inc Surface allocation/sharing/view switching
@@ -629,16 +688,24 @@ gordon-os/
 │   │   ├── poolevict.inc  Pre-evict (code + RAM + eager libs) — ABI-frozen block
 │   │   ├── pool.inc       Task-pool geometry (single source of truth)
 │   │   ├── task-header.inc Dynamic task/library header ABI (magic, version, flags, libMask bits)
+│   │   ├── abi-check.inc  The header's interface version -- refuse a task built for another
 │   │   ├── pool-top.inc   Library pool placement + caller-eviction accounting
 │   │   ├── malloc.inc     Page-granular heap (kMalloc/kFree)
 │   │   ├── lib.inc        Dynamic library loader (libLoad/libFree)
 │   │   ├── lib-hold.inc   kLibHold — keep one library, release the rest
 │   │   ├── libstubs.inc   Lazy library stub vectors
 │   │   ├── font-help.inc  REU-only font helpers (bootFontResolve/fontGlyph)
+│   │   ├── font-glyph.inc The font's glyph DMA into its one-glyph window
+│   │   ├── readstr-resume.inc readString's resume point (a blocking read is re-entered)
+│   │   ├── reu-go.inc     REU transfer start/complete
+│   │   ├── reu-run.inc    The REU transfer queue's run loop
 │   │   ├── cursor-helpers.inc Load-cursor helpers (kernel.asm chain tail)
+│   │   ├── cursor-find.inc Cursor slot lookup for the per-surface cursor state
 │   │   ├── math.inc       16-bit mul/div
 │   │   ├── gfx.inc        Bitmap plotting, surface alloc/free, mode switch
 │   │   ├── sprite.inc     Sprite shadow, per-frame commit, per-task hand-over
+│   │   ├── sprite-commit.inc The commit itself: shadow -> $D000-$D02E, once a frame
+│   │   ├── spr-install.inc Hand a task's sprite state over with the display
 │   │   └── text-blit.inc  Bitmap glyph blitter (blitChar)
 │   └── tasks/
 │       ├── tasks.inc      taskLo/Hi lookup tables
@@ -674,7 +741,9 @@ gordon-os/
 │       └── dynamic/       Dynamic .tsk task wrappers + bodies
 │           ├── shell.asm    shell task (imports shell.inc)
 │           ├── shell.inc    Interactive shell body (REPL)
-│           ├── basic.asm    EhBASIC dynamic task → basic.bin (imports ehbasic.asm + basicedit.inc)
+│           ├── shell-msgs.inc generated -- the shell's message strings, from
+│           │                assets/ui/shell-msgs.txt (shipped as `shell.msg`)
+│           ├── basic.asm    EhBASIC dynamic task → basic.tsk (imports ehbasic.asm + basicedit.inc)
 │           ├── ehbasic.asm  EhBASIC v2.22p5 interpreter body
 │           ├── basicedit.inc Basic bitmap line-editor body (C64 screen-editor nav)
 │           ├── sidplay.asm   .mus machine-code music player — loads a tune, calls sid.lib
@@ -685,6 +754,14 @@ gordon-os/
 │           ├── gfxdemo.asm  spider-web line weave demo (imports gfxdemo.inc)
 │           ├── fpdemo.asm   fp.lib showcase — sine+cosine wave demo (imports fpdemo.inc)
 │           ├── sprdemo.asm  sprite demo — eight bouncing balls (imports sprdemo.inc)
+│           ├── sprmult.asm  sprite multiplexing -- 16 virtual sprites on 8 slots
+│           ├── sprmult.inc  multiplexer demo body: the balls, the sort, the schedule
+│           ├── ticker.asm   smooth text scroll -- the fine scroll, left or up
+│           ├── ticker.inc   its body: the message, the coarse step, the status band
+│           ├── pan.asm      a picture wider than the screen, panned
+│           ├── pan.inc      its body: the window on pan.wid, the camera, the bounce
+│           ├── bars.asm     colour bars from raster splits
+│           ├── bars.inc     its body: 17 splits a frame, the bounce
 │           ├── sprdemo.inc  sprite demo body: fixed-point physics, ellipse hit
 │           │                table, per-frame animation on the kernel's frameCount
 │           ├── godzi.asm    ported walker/Godzilla demo (imports godzi.inc)
@@ -714,6 +791,14 @@ gordon-os/
 │           ├── spirog.asm   spirograph demo — task wrapper (imports spirog.inc)
 │           └── spirog.inc   demo body: hypotrochoid from a sine table, presets
 ├── tasks-out/             Built task binaries (*.bin) + temp/ (assemble → shift → check scratch; gitignored)
+├── tests/                 The two test suites (README.md: how to run them)
+│   ├── run_py65.py        py65 unit tests -- the kernel's own logic, no emulator
+│   ├── py65/              One file per behaviour: scheduler, DMA, pool, headers, the
+│   │                      frame service, the sprite multiplexer, break request...
+│   └── vice/              VICE integration tests over the binary monitor: vicetest.py
+│   │                      is the harness (launch, type, framebuffer, compare) and each
+│   │                      test is a scenario -- shell, basic, musedit, edit, the four
+│   │                      demos, the filesystem
 ├── tools/
 │   ├── build-kernel.ps1   Kernel build via VS64/Ninja (asm rule routed through kick.ps1)
 │   ├── build-tasks.ps1    Dynamic task build pipeline (assemble → shift → check)
@@ -725,6 +810,8 @@ gordon-os/
 │   ├── gen-fixups.asm     Fixup table generator (generated)
 │   ├── check-fs-offsets.ps1 Lint — 24-bit REU FS offset arithmetic
 │   ├── check-lib-ids.ps1  Lint — LIB_* ids vs the lib descriptor tables
+│   ├── check-lib-declares.py Gate — a task declares the library whose calls it makes
+│   ├── check-lib-call-args.py Gate — a library call's argument registers vs its doc
 │   ├── check-zp-indirect.ps1 Lint — an indirect operand must be zero page
 │   ├── check-zp-map.py    Gate — no two zero-page labels share a byte
 │   ├── check-header-offsets.ps1 Lint — task/lib header fields read by bare offset
@@ -770,6 +857,8 @@ gordon-os/
 │   ├── gen-musedit-glyphs.py The piano's geometry → glyphs + hit tables (an .inc)
 │   ├── gen-musedit-tables.py The player's tempo table → musedit-tables.inc
 │   ├── gen-sprites.py     ASCII art → C64 sprite sheets (assets/sprites/*.txt → *.spr)
+│   ├── gen-pan-pattern.py assets/gfx/pan.wid -- the 640×400 pattern `pan` pans
+│   ├── gen-shell-msgs.py  assets/ui/shell-msgs.txt → shell-msgs.inc
 │   ├── gen-ui.py          ASCII art → grpaint's UI band (assets/ui/gpui.txt → *.bin)
 │   ├── shots.py           Screenshots — drives VICE's binary monitor to type, push a stick
 │   │                      and shoot the display (docs/img/)
@@ -783,7 +872,11 @@ gordon-os/
 │   ├── img2pic.py         PNG → .pic picture file (the format in docs/pic-format.md)
 │   ├── gen-anim.py        Frames → .anm chunks + the film manifest (pic-format.md
 │   │                      has the recipe: colour, greyscale, and the tone curve)
-│   ├── scan-history.py    Lint — history-flavoured content in code comments (Rule 14)
+│   ├── scan-history.py    Lint — history-flavoured content in code comments (Rule 14);
+│   │                      hist_*.txt are the word lists it searches for
+│   ├── measure-cycles.py  Cycle counts of a kernel routine, measured in VICE
+│   ├── py65kernel.py      The kernel's memory layout for the py65 tests
+│   ├── cycle-ceilings.json The cycle budget each measured routine must stay inside
 │   ├── audit-clobbers.py  Audit — the kernel's documented register contracts
 │   ├── dis6502.py         Recursive 6502 disassembler + hardware-touch report (--entry XXXX)
 │   ├── dis6502-linear.py  py65 linear sweep — the cross-check on dis6502.py's opcode table
@@ -853,6 +946,7 @@ gordon-os/
 | [docs/lib-sid.md](docs/lib-sid.md) | `sid.lib` call reference — `kSidPlay`/`kSidHush` (the COMPUTE!'s Enhanced Sidplayer as a library; the caller owns the tune buffer and **must** declare ZP `$02-$0A`) |
 | [docs/lib-ipc.md](docs/lib-ipc.md) | `ipc.lib` call reference — `kIpcPost`/`kIpcPick`, the four byte channels and their 128-byte rings, and the four block channels of 256-byte REU frames |
 | [docs/lib-sprite.md](docs/lib-sprite.md) | `sprite.lib` call reference — `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`, the per-task sprite state, and what happens when the display changes hands |
+| [docs/lib-sprmult.md](docs/lib-sprmult.md) | `sprmult.lib` (lib 12) — hardware sprite multiplexing: sixteen virtual sprites on the VIC's eight slots, the sort, the split of overlapping sprites into parts, the per-frame schedule and the frame hook that re-parks the slots at each split; the demo task `run sprmult` |
 | [docs/lib-screen.md](docs/lib-screen.md) | `screen.lib` (lib 11) — `kShareScreen` and the other surface calls, out of the resident kernel |
 | [docs/lib-joy.md](docs/lib-joy.md) | `joy.lib` (lib 10) — the joystick in either control port, read around the keyboard scan, for the task that owns the display |
 | [docs/lib-mouse.md](docs/lib-mouse.md) | `mouse.lib` (lib 8) and the Commodore **1351** — the POT registers, the `$DC00` multiplexer select, the hold sequence, the `mtest` readout that settles them, and `mouseKind` |
@@ -913,13 +1007,22 @@ For help, suggestions, or code contributions, contact **Besim Atalay** at [besim
 
 ## Work in Progress
 
-> **The areas that are still open, and where each one stands.**
-> GordonOS is still very much a work in progress. Memory allocation is tight, and for
-> useful work beyond demos, considerable architectural changes are still needed.
+> **What is still open, and where each one stands.** GordonOS is finished enough to build
+> real applications on — `musedit` and GordonPaint are exactly that — and it still has room
+> to grow. The pool is tight at the top end (Gordon BASIC's live footprint is 109 of 113
+> pages, four pages of margin), and a set of capabilities is designed but not yet built.
+> None of them changes how a task is written today.
 
 | Area | Status | Description |
 |---|---|---|
-| **High-Level Language Integration** | 🔵 Ongoing | Multi-language strategy: EhBASIC works today, and a native C compiler is being considered. |
-| **Pool Eviction** | 🟡 Mostly implemented | BASIC + shell coexistence: when the pool is full, resident tasks are evicted (largest-first) and restored automatically on free. Thread-spawning tasks are killed, not swapped. |
+| **High-Level Language Integration** | 🔵 Ongoing | EhBASIC works today; a native C compiler is under consideration (see **12. A C compiler**). |
+| **SEND/RECEIVE IPC** | 🟡 Designed | `ipc.lib`'s four byte channels and four REU block channels ship. What is missing is a mutex, channel ownership and a **consumer that blocks** instead of polling. |
+| **Signals** | 🟡 Designed | A pending-signal byte, a handler per task, `SIG_INT` (make a blocking call interruptible) and `SIG_CHLD` (tell a parent its child exited). Nothing is built. |
+| **Blocking I/O and device drivers** | 🟡 Designed | An interrupt that wakes a blocked task rather than a task polling. `TA_SLEEPING` is already the state a blocked task needs. |
+| **IEC / disk filesystem** | 🟡 Analyzed | Real `LOAD`/`SAVE` and the 1541 protocol over the serial bus, beside the REU filesystem. The only item that must stop multitasking. |
+| **Editor undo/redo** | 🟡 Designed | Undo and redo across every `edit` mutation, with the cursor returning to the change. An engine is parked outside the tree. |
+
+**The full list — every item with what it costs, what already exists to build on, and the
+order they are worth doing in — is [docs/future-improvements.md](docs/future-improvements.md).**
 
 **Legend:** 🔵 Ongoing &nbsp; 🟡 Planned/Analyzed &nbsp; 🔴 Not started

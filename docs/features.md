@@ -18,6 +18,57 @@ part. Nothing here is a substitute for the deep documents, which are linked thro
 
 ---
 
+## What this is, and what it is for
+
+GordonOS began as a hobby project. It has grown into a **fully featured preemptive
+multitasking OS that stands comparison with almost any other written for the C64** —
+and the claim is not about size. It is that every hard part is here and documented, and
+that each one is reachable from an ordinary task through a call rather than by writing
+the tricky part again: preemptive scheduling with REU-swapped contexts, a relocatable
+loader with eviction and residency records, refcounted shared libraries, a persistent
+filesystem, 28 bitmap surfaces with per-surface state, sprites whose state travels with
+the display, raster splits timed by the kernel's own timer, and hardware sprite
+multiplexing.
+
+**Its ethos is the complete antithesis of what the C64 is used for today.** The modern
+C64 program is usually a single-purpose piece of work: a hand-rolled raster effect or a
+game-jam toy, the timing re-derived from scratch, and an "operating system" that is a
+loading screen. GordonOS inverts that. The kernel owns the machine, and **the programmer
+is expected — and in several places enforced — to use it:**
+
+- **Raster effects** go through a frame hook and its raster splits. You ask for a line
+  and the kernel converts it to a timer B count against the beam's own position — you
+  never count cycles to it, and a line it cannot arm in time is called from the same
+  NMI rather than dropped.
+- **Sprite multiplexing** is [`sprmult.lib`](lib-sprmult.md): sixteen virtual sprites on
+  the eight hardware slots, sorted and re-parked down the screen every frame.
+- **Sprites** are written to a per-task shadow and published by the per-frame commit in
+  the vertical blank. A task never pokes `$D000-$D02E` — the ABI makes the wrong thing
+  impossible rather than merely discouraged, and the sprite state follows the display so
+  two sprite tasks coexist.
+- **Graphics and text** are [`gfx.lib`](lib-gfx.md) and the kernel's glyph layer over a
+  bitmap surface, so text and drawing mix on any screen.
+- **Scrolling** is per surface and in the kernel: a scroll band the console prints
+  through (`kSetScrollRegion`), and the fine-scroll bits the kernel applies below the
+  picture every frame for a whole screen, so the coarse step is the only part that
+  waits for the beam.
+
+Reinventing any of that is not clever here. It is a task that fights the kernel for a
+register the kernel is going to rewrite next frame, and it is the code most likely to
+break on a different machine speed or a display switch. What a programmer writes instead
+is the part that is actually theirs: the game, the tool, the application.
+
+**And that is the point of the exercise: it is enough to build something serious with.**
+Not "a demo proving the OS runs" — two full applications that could not exist without
+it. [`musedit`](musedit.md) is a tracker and editor for Sidplayer tunes: three voices on
+one grid, a playhead driven by the player's own clock, every effect the format has, and a
+64 KB score held in the REU. **GordonPaint** ([`grpaint`](gordonpaint.md)) is a 1351 paint
+program: a hires or multicolour canvas, thirteen tools, an undo ring, and `.pic` files
+that `grview` can show. Both are ordinary tasks, built from the same documented calls any
+new program would use.
+
+---
+
 ## 1. The machine it makes of a C64
 
 - **The whole 64 KB address space is RAM.** Both ROMs are banked out, so nothing is
