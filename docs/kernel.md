@@ -2802,20 +2802,27 @@ myHook:                   // NMI context: VIC registers and its own bytes only
   and each must be below the one before. **Consecutive splits need to be at least 8
   lines apart to be on time**: timer B is started about 4 lines before the line, to
   cover the NMI's entry and dispatch, and turning the next line into a count takes
-  about 2 more after the hook returns. A line closer than that, or one the beam has
-  already reached, fires 128 cycles after `splitArm` -- late, but the frame's chain
-  of splits goes on. Never sooner: a timer B that ran out before the NMI's `rti`
-  would start a second NMI on top of it, and during a task switch-in the NMI runs on
-  the 16 bytes `stackDma` parks SP in, where a second frame overwrites the incoming
-  task's stack. So ask for lines in order down the frame: a hook that kept asking
-  for a line already passed would be called again every 128 cycles, without end. Any number of splits
-  per frame; each costs the NMI about 120 cycles plus the hook and `splitArm`'s ~130.
+  about 2 more after the hook returns. For a line closer than that (a count under
+  `SA_MIN`, 128 cycles), or one the beam has already reached, `splitArm` arms no
+  timer: it waits in the same NMI until `$D012` reaches the line before it and calls
+  the hook with the next event there, so the hook starts a few dozen cycles into its
+  line and a delayed chain of splits catches up at once. These calls loop inside the
+  one NMI frame and take no more stack. A shorter count is never armed: a timer B
+  that ran out before the NMI's `rti` would start a second NMI on top of it, and
+  during a task switch-in the NMI runs on the 16 bytes `stackDma` parks SP in, where
+  a second frame overwrites the incoming task's stack. On line 256 and on, a near
+  line ends the frame's chain instead. So ask for lines in order down the frame: a
+  hook that kept asking for a line already passed would be called again at once,
+  until line 256. Any number of splits per frame; each costs the NMI about 120 cycles
+  plus the hook and `splitArm`'s ~130.
 - The hook starts at the beginning of the line it asked for, give or take a line (the
   NMI waits for the current instruction, and a bad line stalls it). A write made as
   soon as the hook runs therefore lands part-way across the line, at a slightly
-  different place each frame: a ragged edge. For a clean edge, ask for the line
+  different place each frame: a ragged edge. For a clean edge, ask for a line two
   before and wait in the hook until `$D012` reaches the line, then write: the write
-  lands in the line's first cycles, in the left border (`bars`, `ticker`'s band). REU transfers do
+  lands in the line's first cycles, in the left border (`bars`, `ticker`'s band). Two, not one: a bad
+  line during the NMI's entry costs 40 cycles, which can carry a hook asked one line
+  early into its own line. REU transfers do
   not delay it: while a split is armed, each transfer piece waits if the split is less
   than 1,280 cycles away (`splitGate`).
 - A split's register writes are the task's to undo: a later split puts them back, or

@@ -6,14 +6,16 @@
 //  call it sets the colours for the top of the picture, moves the bars, and asks for
 //  the first split; at each split it sets the next bar's colour and asks for the next
 //  line, BR_BARS of them, BR_HEIGHT lines apart. Consecutive splits must be at least
-//  8 lines apart (docs/kernel.md, Frame state), and each is asked for a line early. The last entry of the colour table is the
+//  8 lines apart to be timed (docs/kernel.md, Frame state), and each is asked for two
+//  lines early. The last entry of the colour table is the
 //  background below the bars.
 //  A split's NMI starts within a few cycles of its line's start, but how many varies
 //  (the current instruction, a bad line's stall), so a colour written as soon as the
 //  hook runs would change part-way across the line, at a different place every frame:
-//  a ragged, flickering edge. So each split is asked for one line early (brLine - 1),
-//  and the hook waits for $D012 to reach brLine before writing: the write lands in
-//  the first cycles of the line, in the left border. In multicolour bitmap mode a 0 pixel is the background
+//  a ragged, flickering edge. So each split is asked for two lines early (brLine - 2:
+//  a bad line in the NMI's entry costs 40 cycles, which can carry a hook asked one
+//  line early into the bar's own line), and the hook waits for $D012 to reach brLine
+//  before writing: the write lands in the first cycles of the line, in the left border. In multicolour bitmap mode a 0 pixel is the background
 //  ($D021), and nothing is drawn, so the whole picture shows it.
 //  The hook keeps to the NMI's rules: VIC registers and this task's own bytes (no
 //  zero page), a few cycles per event.
@@ -113,7 +115,7 @@ brAsk:
     adc brLine                   // x 10 = BR_HEIGHT (C = 0: brIdx < 17)
     adc brBase                   // (C = 0: under 256)
     sta brLine                   // the bar's first line
-    sbc #0                       // C = 0: one line early (brBase >= BR_TOP, so no wrap)
+    sbc #1                       // C = 0: two lines early (brBase >= BR_TOP, so no wrap)
     sta splitLineLo
     lda #0
     sta splitLineHi              // the next split

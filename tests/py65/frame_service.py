@@ -28,7 +28,9 @@
 * Raster splits (frame-split.inc): splitArm turns the line a hook asked for into a
   timer B count (A_now - T0 + L x cycles-per-line) on PAL, NTSC and the first NTSC VIC,
   starts timer B one-shot ($19) and takes the request back ($FF); a line already
-  reached, or under SA_MIN (128) cycles away, fires 128 cycles on, and no request starts nothing. A timer B NMI calls the displayed task's
+  reached, or under SA_MIN (128) cycles away, arms no timer: splitArm waits for the
+  line before it in $D012 and calls the hook with the next event itself; on line 256
+  and on it ends the chain. No request starts nothing. A timer B NMI calls the displayed task's
   hook with the next event number, and not when the display has changed hands; a
   frame hook's request arms timer B. splitGate waits while a split is under 1,280
   cycles away.
@@ -239,14 +241,50 @@ for std, cyc, t0, name in ((0, 63, 19655 - 12 * 63, "PAL"), (1, 65, 17094 + 13 *
     check("split: %s, line 100 at timer A 15000 -> timer B %d, started one-shot, request taken"
           % (name, want), (cnt, crb, hi) == (want, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
 SA_MIN = 128                                  # frame-split.inc: the shortest count armed
-cnt, crb, hi = arm(0, 2000, 100)
-check("split: a line already reached fires SA_MIN cycles on (timer B 128), so the chain goes on",
-      (cnt, crb, hi) == (SA_MIN, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
+NEAR_HOOK = [0x8E, 0x85, 0x61,                # stx $6185 (the event)
+             0xEE, 0x80, 0x61,                # inc $6180
+             0x60]
+
+
+def near(a_now, line, d012_seq, d011=0, event=4):
+    """splitArm for a line too near to arm: the hook from this NMI, or nothing."""
+    m = machine()
+    S = m.S
+    for i, b in enumerate(NEAR_HOOK):
+        m.poke(HOOK + i, b)
+    m.poke(0x6180, 0); m.poke(0x6185, 0xEE)
+    m.poke(S("taskState") + OWNER, 1)
+    m.poke(S("taskHookLo") + OWNER, HOOK & 0xFF)
+    m.poke(S("taskHookHi") + OWNER, HOOK >> 8)
+    m.poke(S("splitOwner"), OWNER)
+    m.poke(S("splitEvent"), event)
+    m.mem.subscribe_to_read([0xDD04], lambda a: a_now & 0xFF)
+    m.mem.subscribe_to_read([0xDD05], lambda a: a_now >> 8)
+    reads = []
+    m.mem.subscribe_to_read([0xD012], lambda a: reads.append(1) or d012_seq[min(len(reads), len(d012_seq)) - 1])
+    m.mem.subscribe_to_read([0xD011], lambda a: d011)
+    m.poke(S("splitLineLo"), line)
+    m.poke(S("splitLineHi"), 0)
+    m.mem[0xDD06] = m.mem[0xDD07] = m.mem[0xDD0F] = 0
+    m.run(S("splitArm"))
+    return m.mem[0x6180], m.mem[0x6185], m.mem[0xDD0F], len(reads)
+
+
 t0 = 19655 - 12 * 63 + LEAD * 63 - 40
+calls, ev, crb, n = near(2000, 100, [120])
+check("split: a line already reached arms no timer; the hook runs from this NMI, event 5 after 4",
+      (calls, ev, crb) == (1, 5, 0), "%d %d $%02X" % (calls, ev, crb))
 for ahead in (1, SA_MIN - 1):                 # due before this NMI could reach its rti
-    cnt, crb, hi = arm(0, t0 - 100 * 63 + ahead, 100)
-    check("split: a line %d cycles ahead is held to SA_MIN (no second NMI on top of this one)"
-          % ahead, (cnt, crb, hi) == (SA_MIN, 0x19, 0xFF), "%d $%02X $%02X" % (cnt, crb, hi))
+    calls, ev, crb, n = near(t0 - 100 * 63 + ahead, 100, [96, 97, 98, 99])
+    check("split: a line %d cycles ahead: no timer (no second NMI on top of this one); waits for "
+          "line 99 in $D012 (the way to the hook takes a line), then the hook, event 5" % ahead,
+          (calls, ev, crb, n) == (1, 5, 0, 4), "%d %d $%02X %d reads" % (calls, ev, crb, n))
+calls, ev, crb, n = near(2000, 100, [100])
+check("split: the line itself in $D012 -- the hook at once", (calls, ev, crb, n) == (1, 5, 0, 1),
+      "%d %d $%02X %d" % (calls, ev, crb, n))
+calls, ev, crb, n = near(2000, 250, [4], d011=0x9B)
+check("split: on line 256 and on, a near line ends the chain (no hook, no timer)",
+      (calls, crb) == (0, 0), "%d $%02X" % (calls, crb))
 for ahead in (SA_MIN, 255, 256):              # far enough: armed as asked
     cnt, crb, hi = arm(0, t0 - 100 * 63 + ahead, 100)
     check("split: a line %d cycles ahead is armed as asked" % ahead,

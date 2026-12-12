@@ -669,7 +669,7 @@ tkCaGo:
 tkHook:
     cpx #0
     bne tkHookBand
-    lda #TK_BAND_LINE - 1        // the frame: the line before the band's, please
+    lda #TK_BAND_LINE - 2        // the frame: two lines before the band's, please
     sta splitLineLo
     lda #0
     sta splitLineHi

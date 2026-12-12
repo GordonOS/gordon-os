@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '275',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '263',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
@@ -151,11 +151,11 @@ Check 'band tail code   :' (Occupied 0xEA4C 0xECD6) 'scrollScreenSlot + sprInsta
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
 $hit = @($runs | Where-Object { $_.Range -like 'FC*' -and $_.Range -notlike 'FC3F*' })
 #  The chain tail runs up to the $FC3F gfx scratch pin: sprite-commit.inc,
-#  font-help.inc and frame-split.inc (the raster splits, one 166-byte block) leave
+#  font-help.inc and frame-split.inc (the raster splits, one 178-byte block) leave
 #  the code chain's growth room at the top, below the pin.
-$hit = @($runs | Where-Object { $_.Range -eq 'FC31-FC3E' })
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 14) ('{0} bytes free after frame-split.inc, below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
-Check 'chain tail code   :' (Occupied 0xFAB4 0xFC30) 'spriteCommit + the font helpers + frame-split.inc (the raster splits, 166B at $FB8B)'
+$hit = @($runs | Where-Object { $_.Range -eq 'FC3D-FC3E' })
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after frame-split.inc, below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail code   :' (Occupied 0xFAB4 0xFC3C) 'spriteCommit + the font helpers + frame-split.inc (the raster splits, 178B at $FB8B)'
 #  Two runs the pinned entries leave in the gfx band: dphAbiCheck (20B, the loader's
 #  ABI check) under doGfxSwitch ($EDE1), and the end of gfx.inc under blitChar ($EFF8).
 $hit = @($runs | Where-Object { $_.Range -eq 'EDDF-EDE0' })

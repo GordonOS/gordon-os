@@ -2244,20 +2244,20 @@ split:
 
 Three things to get right:
 
-- **For a clean edge, ask a line early and wait.** The NMI starts within a few cycles of
-  the line's start, but how many varies (the instruction it waited for, a bad line's
-  stall). A colour written at once changes part-way across the line, at a different
-  place each frame: a ragged, flickering edge. Ask for the line before, and wait in the
-  hook for `$D012` to reach your line; the write then lands in the line's first cycles,
-  in the left border:
+- **For a clean edge, ask two lines early and wait.** The NMI starts within a few cycles
+  of the line's start, but how many varies (the instruction it waited for, a bad line's
+  40-cycle stall during its entry). A colour written at once changes part-way across the
+  line, at a different place each frame: a ragged, flickering edge. Ask for the line two
+  before, and wait in the hook for `$D012` to reach your line; the write then lands in
+  the line's first cycles, in the left border:
 
   ```asm
   split:
-      lda #120                ; asked for 119
+      lda #120                ; asked for 118
   wait:
       cmp $d012
       beq paint
-      bcs wait                ; still on 119
+      bcs wait                ; still on 118 or 119
   paint:
       lda #2
       sta $d020
@@ -2265,9 +2265,11 @@ Three things to get right:
 
 - **Keep consecutive splits at least 8 lines apart.** Timer B is started about 4 lines
   ahead of the line, and turning your next line into a count takes about 2 more after
-  the hook returns. A split asked for closer than that fires about 2 lines after your hook
-  returns, late (the frame's chain still goes on). With the ask-a-line-early pattern, keep bars at least 9 lines
-  apart: `bars` uses 10.
+  the hook returns. A split asked for closer than that, or already passed, is not
+  timed: the kernel waits in the same NMI for the line before it and calls your hook
+  there, a few dozen cycles into its line, so a late chain catches up. With the
+  ask-two-lines-early pattern the wait in your hook absorbs that: `bars` keeps its
+  bars 10 lines apart.
 - **Undo your changes.** Splits are the task's business: a register a split changes
   stays changed until something writes it again. Set the frame's top values in the
   frame call (X = 0), or change them back in a later split. The kernel re-applies your
@@ -2290,7 +2292,7 @@ cycles plus your hook, so dozens a frame take a visible share of the CPU.
 | Test `kbFocus` under `SEI` before each framebuffer write | Assume you are still displayed a moment after you checked |
 | Set priority 5 if a frame's work can run past a tick | Leave a frame-long copy preemptible beside busy tasks |
 | Keep hooks short, in your own bytes, no kernel calls | Use zero page or `kArg` in a hook |
-| Ask splits a line early and wait for `$D012` | Write colours as soon as the split runs |
+| Ask splits two lines early and wait for `$D012` | Write colours as soon as the split runs |
 | Space splits 8+ lines apart, in order down the frame | Ask for a line you have already passed |
 
 ## Register Usage

@@ -72,7 +72,7 @@ sequence can corrupt that task's transfer, and that is older than S2.
 **Status.** `doGfxSwitch` runs under `sei`, so no task switch can land in its transfers, and the
 NMI uses no REU register: the NMI muting described below was not needed and is removed. The
 `surfBlk` table and loop stay. With the muting's 21 bytes and two sleds gone, the chain holds
-14 B at the top of its tail (`$FC31`), 8 B below `blitChar` (`$EFF0`) and 2 B below
+2 B at the top of its tail (`$FC3D`, after the raster splits' near-line path, #235), 8 B below `blitChar` (`$EFF0`) and 2 B below
 `doGfxSwitch` (`$EDDF`), after `dphAbiCheck` (20 B) moved from the tail into the run below
 `doGfxSwitch`. The crash was #235.
 
@@ -141,10 +141,12 @@ common; with a second task alive, task switches are frequent. The display switch
 no part.
 
 **Fix.** `splitArm` never arms a count under `SA_MIN` (128 cycles): the way out of the NMI is
-54 cycles, plus a bad line's 40 and the sprites' 19 the CPU can lose on it. A line closer than
-that, or already reached, fires 128 cycles on -- late, as before, and the chain goes on. +6 bytes
-in frame-split.inc. `tests/py65/frame_service.py` checks counts of 1, 127, 128, 255 and 256
-cycles and the reached line.
+54 cycles, plus a bad line's 40 and the sprites' 19 the CPU can lose on it. For a line closer
+than that, or already reached, it arms no timer: it waits in the same NMI for the line before
+it in `$D012` and calls the hook with the next event there (a loop inside the one NMI frame, no
+deeper stack); on line 256 and on such a line ends the frame's chain. A late chain of splits
+catches up at once (`bars`' edges stay clean). `tests/py65/frame_service.py` checks counts of
+1, 127, 128, 255 and 256 cycles, the reached line, the wait for the line before, and line 256.
 
 **Verified in VICE** (`pan` + `sprmult` + a bench task asking for screens 0/1/2 every 40 frames):
 the kernel before the fix crashed at 5 s (`$02FE`); the fixed kernel with `SA_MIN` set back to 8

@@ -9,8 +9,11 @@
 //  splitLineLo and 0 in splitLineHi, and splitArm starts timer B to fire at the
 //  start of that line; splitArm puts splitLineHi back to $FF (none) as it reads it.
 //  A line too close to time (closer than ~8 lines to the split that asks, or one a
-//  delayed split has already passed) fires SA_MIN cycles later, late, so the frame's
-//  chain of splits goes on; hooks ask for lines in order down the frame. A split's
+//  delayed split has already passed) arms no timer: splitArm waits in this NMI for
+//  the line before it and calls the hook with the next event there, so the hook
+//  starts early in its line (a few dozen cycles later than a timer's), and a delayed
+//  chain of splits catches up at once. Lines 256 and on end the frame's
+//  chain; hooks ask for lines in order down the frame. A split's
 //  register writes are the hook's business: one that changes a register changes it
 //  back in a later split, or the frame call (X = 0) sets the frame's values.
 //
@@ -54,7 +57,8 @@ timerNmi:
 tnSplit:
     pla
     lsr
-    bcc saOut                   // no split this time
+    bcc hrOut                   // no split this time (hookRun's rts)
+tnNext:                         // the next event (splitArm's near lines come here)
     ldx kbFocus
     cpx splitOwner
     bne saOut                   // another screen since the frame: its splits end
@@ -69,13 +73,13 @@ tnSplit:
 //  19 the CPU can lose on the way) starts a second NMI on top of this one. During
 //  a task switch-in the NMI runs on the 16 bytes stackDma parks SP in, and a
 //  second frame there wraps onto $01FF: the incoming task's top of stack, its
-//  saved PC among it. SA_MIN is the shortest count armed.
+//  saved PC among it. SA_MIN is the shortest count armed: a line nearer than that
+//  (or reached) is waited for here, and its hook called from this NMI.
 .const SA_MIN = 128
 splitArm:
-    ldy #$ff
     lda splitLineHi
-    sty splitLineHi             // read once: the next hook asks afresh
     bne saOut                   // nothing asked
+    dec splitLineHi             // $FF, read once: the next hook asks afresh
     ldx frmStandard
     //  P = L x C: shift-and-add, the product's high byte in A, its low in saP
     lda splitLineLo
@@ -111,13 +115,19 @@ saRead:                         //  timer A, read consistently: high, low, high 
     tax
     tya
     adc saP+1
-    bmi saSoon                  // the line is reached already
+    bmi saNear                  // the line's timer would have run out already
     bne saArm                   // 256 cycles or more away
     cpx #SA_MIN
     bcs saArm
-saSoon:                         // reached, or too close for this NMI to end first:
-    lda #0                      //   fire SA_MIN cycles from now, late, so the
-    ldx #SA_MIN                 //   frame's chain goes on
+saNear:                         // reached, or too close for this NMI to end first:
+    bit $d011                   //   no timer; the hook is called from here
+    bmi saOut                   // line 256 and on: the chain ends for this frame
+    ldx splitLineLo
+    dex                         // the line before the one asked for: the way to
+    cpx $d012                   //   the hook takes about a line, so it starts
+    bcc tnNext                  //   early in the line it asked for
+    beq tnNext
+    bne saNear                  // always: not yet
 saArm:
     stx $dd06
     sta $dd07
