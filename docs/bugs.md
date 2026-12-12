@@ -31,15 +31,22 @@ an arbitrary address and could clobber the VIC or wedge the machine.
 every event (`lda sprVChain+1 / beq / jmp (sprVChain)`), and it is already live on a
 repeat call — `sprVOwner` was stamped by the previous frame — so an NMI landing between
 the two stores jumps through (old low, new high). `sei` does not mask the frame NMI, so
-the window cannot be closed that way. The library's own hook registration
-(`taskHookHi` = 0 first) and `kSpriteVOff` (hook out before the state is torn down) both
-already did this correctly.
+the window cannot be closed that way.
 
-**Fix.** The hook is taken out across the publish (`taskHookHi,x` = 0 before the two
-stores) and registered again at the end, which is the same order the registration at
-the end of the routine uses. The pointer may now be changed — including 0 to a hook and
-back — on any call, and no frame can read half of it. 7 bytes in a 6-page library that
-had 77 free; `docs/lib-sprmult.md` states the guarantee.
+**The first fix was worse, and the demo showed it.** Taking the frame hook out across
+the publish (`taskHookHi` = 0) made every sprite in `sprmult` flicker all the time. The
+hook is not just the chain's entry point: it is what asks for the split that arms the
+**next band**, so a hook that is out while the sort and build run does not lose one
+publish, it breaks the band cascade for that frame — and the routine runs once a frame,
+frame-locked, so the same bands were lost every frame.
+
+**Fix.** The chain is published **only when it changes**, so the idle call — once a
+frame with the same hook, which is what every caller does — writes neither the word nor
+the hook, and there is no window to lose. A call that really does change the chain
+takes the hook out for the store and re-registers it at the end: safe, at the cost of
+one frame's remaining bands. `tests/py65/sprmult_lib.py` pins the property by
+single-stepping an idle call and requiring the hook register to stay non-zero (it
+fails on the take-the-hook-out version); `docs/lib-sprmult.md` states it.
 
 ---
 

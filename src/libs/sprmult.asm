@@ -356,26 +356,36 @@ svBad:
 //  hook must NOT write splitLineLo/splitLineHi -- the multiplexer's next split is
 //  asked for after it returns, so its own request would be lost -- and it may
 //  write only what a hook may write plus anything except sprite registers.
+//  The chain is published ONLY when it changes. It is a two-byte store that the
+//  NMI composes at every event, and the hook is what asks for the split that arms
+//  the next band -- so taking the hook out to make that store atomic costs the
+//  rest of the frame's bands, while this routine runs once per frame with the same
+//  chain. Comparing first is what keeps the idle call free of both the store and
+//  the window.
 //  Clobbers: A, X, Y, kArg..kArg+7, kPtr, reuFsPtr (sprInstall).
 sprVUpdate:
     sei
-    lda kPtr                    // the chain pointer survives sprInstall only on
-    pha                         //   the stack: it clobbers kPtr
-    lda kPtr+1
-    pha
     ldy curTask
     cpy kbFocus
     bne suOut
+    lda kPtr+1                  // kPtr is still ours: sprInstall below clobbers it
+    cmp sprVChain+1
+    bne suNewChain
+    lda kPtr
+    cmp sprVChain
+    beq suChainOk               // unchanged: nothing is written and the hook stays in
+suNewChain:
+    ldx curTask
+    lda #0
+    sta taskHookHi,x            // a chain that DOES change: the hook comes out, so no
+    lda kPtr                    //   frame can jump through half the new address
+    sta sprVChain
+    lda kPtr+1
+    sta sprVChain+1
+suChainOk:
     jsr sprInstall              // make OUR sprite state the live one: the commit
                                 //   publishes the live owner's shadow, and ours
                                 //   is empty because the hook draws every slot
-    ldx curTask                 // the chain is a two-byte publish and the frame NMI
-    lda #0                      //   composes it every event, so the hook comes out
-    sta taskHookHi,x            //   for the window -- the publication below puts it
-    pla                         //   back, high byte 0 first
-    sta sprVChain+1
-    pla
-    sta sprVChain
     lda curTask
     sta sprVOwner               // the schedule is this slot's
     //  ONE BUILD PER FRAME CALL. The build writes the bank sprVBank is not, and a
@@ -406,8 +416,6 @@ suBuilt:
     clc
     rts
 suOut:
-    pla
-    pla
     cli
     sec
     rts

@@ -408,5 +408,35 @@ drawn, _b = draw_frame(mpu, mem, hook)
 check("...and the update after that frame call schedules the new sprite",
       sorted((d[1], d[2]) for d in drawn) == [(100, 100), (160, 150)], drawn)
 
+# ---------------------------------------------------------------------------
+#  An idle kSpriteVUpdate must leave the frame hook in
+#    taskHookLo/Hi is what the NMI enters, and the hook itself asks for the split
+#    that arms the next band -- so a hook that is out while the sort runs loses
+#    every band of that frame, not one publish. The routine is called once per
+#    frame with the SAME chain, so that path must touch neither the chain nor the
+#    hook: the only dark window is the registration at the end, a few instructions.
+# ---------------------------------------------------------------------------
+mpu, mem = machine()
+setup(mem)
+place(mpu, mem, 0, 100, 100)
+mem[0xF5], mem[0xF6] = 0x00, 0x40            # kPtr = $4000: the task's own hook
+call(mpu, mem, ENT_UPDATE, a=0, x=0, y=0)    # the chain changes, so it is published
+hook = mem[K["taskHookHi"] + 1] << 8 | mem[K["taskHookLo"] + 1]
+check("VUpdate with a chain: the library hook is registered", hook != 0, hook)
+
+ent = entry(mem, ENT_UPDATE)
+mem[0x0200], mem[0x0201], mem[0x0202], mem[0x0203] = 0x20, ent & 0xFF, ent >> 8, 0xEA
+mpu.pc, mpu.a, mpu.x, mpu.y, mpu.sp, mpu.p = 0x0200, 0, 0, 0, 0xFF, 0x20
+dark = longest = steps = 0
+while mpu.pc != 0x0203:
+    mpu.step()
+    steps += 1
+    if steps > 200000:
+        raise SystemExit("sprmult_lib: the second kSpriteVUpdate did not return")
+    dark = dark + 1 if mem[K["taskHookHi"] + 1] == 0 else 0
+    longest = max(longest, dark)
+check("an unchanged chain never leaves the frame hook out for the sort",
+      longest <= 8, "%d steps out of %d" % (longest, steps))
+
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

@@ -183,16 +183,20 @@ Call once a frame — after `frameCount` changes, or from the chained hook's fra
 call. It costs several thousand cycles (the sort and the slot assignment are the
 bulk of it).
 
-What it does, in order: makes the task's sprite state the live one
-(`sprInstall`), takes the frame hook out and records the chain pointer, stamps the
+What it does, in order: records the chain pointer (only when it changes, see
+below), makes the task's sprite state the live one (`sprInstall`), stamps the
 schedule with the calling slot, builds the schedule, **publishes it into the plan
 bank the hook is not reading and flips that bank in one store**, then registers
 this library's hook in `taskHookLo/Hi` for the calling slot.
 
-The chain pointer is a **two-byte publish the NMI composes every event**, so the
-hook is taken out (`taskHookHi` = 0) for the two stores and put back at the end:
-the pointer may therefore be changed, or moved from 0 to a hook and back, on any
-call, and no frame can jump through half of it.
+**The chain is published only when it changes.** It is a two-byte word that the NMI
+composes at every event, and the hook is what asks for the split that arms the next
+band — so taking the hook out to make that store atomic costs the rest of the
+frame's bands, not one publish. An idle call therefore writes nothing at all, which
+is the normal case: this entry runs once a frame with the same chain. On a call
+that does change it, the hook is taken out (`taskHookHi` = 0) across the store and
+registered again at the end, so no frame can jump through half the new address;
+the cost is that one frame's remaining bands are held.
 
 **Two plan banks.** The build runs in task context and `sei` does not mask the
 sprite NMI, so the arrays it is writing must never be the ones a split reads: a
