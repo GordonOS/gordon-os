@@ -134,9 +134,12 @@ Three rules that come from that prologue:
 - **`kBlinkReset` before `kSwitchView`, inside `SEI`.** The block cursor is drawn into
   the framebuffer pixels, and the switch saves the framebuffer verbatim. Skip it and a
   phantom cursor comes back where the shell's was.
-- **Never call `kFreeScreen` while you are the display owner.** `SYS_EXIT` hands the
-  display to another owner; if you must free the surface first, `kSwitchView` to your
-  parent (or to any owner) before you free.
+- **Exit, and you are done.** `SYS_EXIT` hands the display to another owner *and*
+  releases your surface, so a game cannot leak one of the 28 slots by forgetting
+  `kFreeScreen`. Freeing the screen yourself while you still own the display is the
+  case to avoid — the hand-over would save the picture into a surface that has just
+  gone back to the bitmap; a task that really must free early `kSwitchView`s to its
+  parent first.
 
 **One surface or several?** A game that changes between title, play and map screens can
 allocate up to 8 surfaces for itself and redraw nothing on a change — but each is
@@ -809,7 +812,8 @@ mgQuit:
     sta taskHookHi,x              // no hook while we tear down
     ; multiplexing?  jsr kSpriteVOff here -- and declare sprmult.lib to call it
     lda #SYS_EXIT
-    jsr syscall                   // never returns; the kernel hands the display on
+    jsr syscall                   // never returns: the kernel hands the display on
+                                  // and releases the surface
 
 mgInput:
     lda keybHeld                  // a LEVEL: the key down right now

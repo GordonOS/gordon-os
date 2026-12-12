@@ -87,11 +87,12 @@ Output: never returns
 
 **What it does:**
 1. Marks `taskState[curTask]` = `DEAD`
-2. Calls `transferFocusAway` — if the exiting task owns display or keyboard focus, they're transferred to another task
+2. Calls `transferFocusAway` — if the exiting task owns display or keyboard focus, they're transferred to another task. It runs **while the dying task's surface still exists**, so the hand-over cannot blank the display
 3. Calls `shrinkTotalTasks` to trim the scheduler scan range if the highest-index slots are now dead
 4. Releases semaphores owned by the dying task (mutex case only — see the `kill` note)
 5. Calls `dynFree` on the dying task's GordonOS ID — frees its dynamic task pages, program-RAM block, library refcounts and dyn-table entry, and reclaims any `kMalloc`'d blocks it owns (e.g. the editor's text buffer) by calling `freeMallocBlocks` itself. A thread child has no dyn entry, so only its `kMalloc`'d blocks are released
-6. Jumps to `reschedule` — the next ALIVE/PAUSED task runs immediately
+6. **Releases the task's surface** — the owner's slot goes back to the 28-slot bitmap and its sharers detach; a sharer simply detaches; a task with no surface does nothing. An exit therefore cannot leak a slot, and **no task has to free its own screen**. A surface given away with `kTakeScreenOwnership` is untouched: the transfer copied it to the taker and cleared the giver's record, so there is nothing here to release
+7. Jumps to `reschedule` — the next ALIVE/PAUSED task runs immediately
 
 The task's TCB/stack REU slot stays allocated; a future `spawn` will reuse the slot. Dynamic *code* pages, the program-RAM block and the dyn-table entry are freed by `dynFree`, and `kMalloc`'d blocks by its internal `freeMallocBlocks` call. Display and keyboard focus are automatically transferred by `transferFocusAway`.
 

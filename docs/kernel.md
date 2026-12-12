@@ -1198,6 +1198,13 @@ Release the current task's surface. The REU slot is returned to the free pool. I
     jsr kFreeScreen         ; release this task's screen
 ```
 
+**A task does not have to call this to exit cleanly.** `SYS_EXIT` releases the task's
+surface itself (see [syscall.md](syscall.md) → `exit`), after handing the display
+over — so the exit path can never leak one of the 28 slots. Call this when a task
+wants to give its screen back **while it keeps running**: the release at exit is then
+a no-op. A surface handed to another task with `kTakeScreenOwnership` belongs to the
+taker, and the giver's exit cannot free it.
+
 ### `kSetScrollRegion` — `$E0E7`
 
 Set the current surface's scroll region — the rows that auto-scroll when

@@ -3,7 +3,7 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**263B across 35 pockets**) and asserts the pinned pockets.
+> and their total (**260B across 35 pockets**) and asserts the pinned pockets.
 > A green build makes **300 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
@@ -129,7 +129,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$1BC3-$1C57` | 149B | `nmi.inc` | **`nmiHandler`** — the NMI, from two sources: CIA #2's timers (acknowledged by the one `$DD0D` read) go to `timerNmi` (frame-split.inc): timer A, the frame timer, runs `frameService`, and timer B a raster split; which counts `frameCount` every frame and, when the timer says the NMI is on time (`frmOnTimeHi`), writes the display owner's colours if `gfxColorPending` is set, runs the sprite commit (`spriteCommit`), then jumps to `frameScroll` (the displayed task's fine scroll and hook); RESTORE with RUN/STOP held records the display owner in `breakReq` unless it is a shell, and clears I in the saved status of a task interrupted in the pool. A pushed status with B set (an NMI that took a BRK's vector) goes to `irqBrk`. It builds `irqHandler`'s stack frame (A, X, Y) and never touches the REU |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` (`"screen.lib"`), pinned just below `kJoyCall`'s block |
 | `$1C63-$1C6D` | 11B | `main.asm` | `kJoyCall` (`jsr libLazy`, joy.lib's one call entry) + `libNameJoy` (`"joy.lib"`), pinned against `sysExit` so the entry's address does not depend on the stub block |
-| `$1C6E-$1CBF` | 82B | `syscall.inc` | `sysExit` + `seClean` (`$1C6E-$1CBB` used, `$1CBC-$1CBF` free; guarded by the `sysExitMovedEnd <= $1CC0` assert). Safe with no glue: entered from `syscallTbl` by an assemble-time `.word` and it ends in `jmp reschedule` |
+| `$1C6E-$1CBF` | 82B | `syscall.inc` | `sysExit` + `seClean` (`$1C6E-$1CBE` used, `$1CBF` free; guarded by the `sysExitMovedEnd <= $1CC0` assert). Safe with no glue: entered from `syscallTbl` by an assemble-time `.word` and it ends in `jmp reschedule` |
 | `$1CC0-$1D3F` | 128B | `sprite.inc` + `main.asm` | `sprFrameDma` (`$1CC0-$1D15`, 86B) then `kLibHold` (42B, `$1D16-$1D3F`) — **no free run left**; guarded by the `sprFrameEnd <= $1D40` assert. The library's `kSpriteFrame` calls it, and so does `sprRestoreFrames` for every sprite on a display hand-over |
 | `$1D40-$1FFF` | 704B | | Per-instance data heap — bump allocator (recycled via same-size slot reuse + orphan free-list) |
 | **Screen Buffers** — `$2000-$3FFF` | | | ⚠️ live framebuffer — the DISPLAYED surface's pixels |
@@ -636,7 +636,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$1753-$1774` | 34B | `clearSlotWorkspace` — `reu-fs.inc`, the spawn path's zeroing of a recycled slot's 4KB REU workspace (part of the FS code's tail run) |
 | `$1775-$1795` | 33B | `font-glyph.inc` — `fontGlyph`, filling the FS block's tail below `spawnCore` (`$1796`) |
 | `$1844-$186E` | 43B | `printGlyphAt` (40B, `$1844-$186B`) + 4B free — above `sprite.lib`'s name string (`$1839-$1843`, 11B) and `warmBootReset` (28B at `$181D-$1838`), below `taskLo` at `$186F` |
-| `$1CBC-$1CBF` | 4B | Free — above `sysExit`+`seClean` (`sysExitMovedEnd <= $1CC0`) |
+| `$1CBF` | 1B | Free — above `sysExit`+`seClean` (`sysExitMovedEnd <= $1CC0`) |
 | `$1D14-$1D15` | 2B | Free — the tail of the frame routine's pocket, above `sprFrameDma` (86B) and below `kLibHold` |
 | `$401E-$401F` | 2B | Free — after the SID player's block and `tickCount` (`$4015-$401D`), below `savedSP` (`$4020`) |
 | `$52C1-$52CC` | 11B used + 1B free | `kbScreenGate` (11B, `$52C1-$52CB`) — the switch path's entry for a display change the key scan recorded — then 1B free at `$52CC` |
@@ -659,7 +659,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$FAB4-$FC3E` | 395B | The chain tail: `spriteCommit` (`sprite-commit.inc`, `$FAB4-$FB1C`), the REU font helpers (`font-help.inc`, `$FB1D-$FB8A`), the raster splits (`frame-split.inc`, `$FB8B-$FC3C`), then **2B free at `$FC3D-$FC3E`**, the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
 | `$FFD6-$FFE5` | 16B | Free — after the frame state (`$FFA5-$FFD5`), below `kLibHold` (`$FFE6`) |
-| **Total (fixed headroom)** | **263B across 35 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **260B across 35 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -709,7 +709,7 @@ pages.
 | `$186F-$1896` | `tasks.inc` — `taskLo`/`taskHi` lookup tables |
 | `$189F-$1A16` | Static data — lib tables (+ growth reservoir) + gfx LUTs + task font/shadow |
 | `$1A1B-$1C6D` | `libstubs.inc` (the lazy call cold path) |
-| `$1C6E-$1CBB` | `sysExit` + `seClean` |
+| `$1C6E-$1CBE` | `sysExit` + `seClean` |
 | `$1CC0-$1D15` | `sprFrameDma` (frame-load routine; `$1CC0-$1D3F` is its pocket, shared with `kLibHold`) |
 | `$2000-$3FFF` | Live framebuffer — never general-purpose RAM |
 | `$4000-$4303` | Kernel data (`kArg`/`kResult`, `savedSP`, per-task arrays, REU FS state, `cmdArgsBuf`) |

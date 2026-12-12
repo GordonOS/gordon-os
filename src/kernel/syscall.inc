@@ -183,12 +183,11 @@ r8Len:
 // ==========================================
 sysExit:
     ldx curTask
-    // NOTE: do NOT clear screen fields here. Boot relies on them
-    // surviving exit so shell can take ownership via kTakeScreenOwnership.
-    // Tasks that exit voluntarily should call kFreeScreen themselves.
-    // sysKill handles forcible cleanup.
     lda #0
     sta taskState,x             // mark DEAD
+    //  The display goes first, WHILE OUR SURFACE STILL EXISTS: transferFocusAway
+    //  saves the framebuffer into the outgoing owner's slot, so a task that had
+    //  already freed it would blank the display and leave kbFocus = $FF.
     jsr transferFocusAway       // auto-switch focus+display if needed
     jsr shrinkTotalTasks
     // Release semaphores owned by this task (mutex ownership only)
@@ -224,6 +223,17 @@ seNext:
     lda cursorCol; sta GFX_MATRIX_BASE + GFX_CURSOR_COL
     lda cursorRow; sta GFX_MATRIX_BASE + GFX_CURSOR_ROW
 seNoCurFlush:
+    //  Release the surface we owned, so an exit can never leak one of the 28
+    //  slots: owner -> the slot goes back to the bitmap and our sharers detach,
+    //  sharing -> we detach, no surface -> nothing. This is freeScreen, the same
+    //  path kFreeScreen takes, and it runs AFTER the flush above because that
+    //  flush needs the surface alive.
+    //  A surface GIVEN AWAY is not ours to free: kTakeScreenOwnership copies it to
+    //  the taker and clears the giver's screenAlloc/owner/taskGfxReu*, so there is
+    //  nothing here to find. Nothing else needs the dying task's screen fields:
+    //  boot marks itself DEAD directly (it owns no surface), and no task may read
+    //  another's record across an exit.
+    jsr freeScreen              // clobbers A, X (and kArg..+3 through surfFreeSlot)
     jmp reschedule              // never returns
 .label sysExitMovedEnd = *
 

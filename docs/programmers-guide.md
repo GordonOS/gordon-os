@@ -599,8 +599,9 @@ Two more costs:
 **So every interactive task must end itself** on a key the user can find (the `q`
 key in the demos, `STOP+Q`/`STOP+X` in `edit`, the `exit` command in BASIC), print
 that key somewhere while it runs, and call `SYS_EXIT` on both the quit path and the
-normal completion path. `SYS_EXIT` frees the surface and hands the display back,
-which is also what returns the shell. A deliberately endless task is acceptable
+normal completion path. `SYS_EXIT` hands the display back and frees the surface —
+the exit path releases it whether or not the task called `kFreeScreen` — which is
+also what returns the shell. A deliberately endless task is acceptable
 only when it never takes the display and never pins its pages (`clock`, or
 `sidplay` with an endless repeat count) — see
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md) §7.

@@ -19,6 +19,48 @@
 # ACTIVE BUGS
 
 
+## Bug #236 — a task that exited leaked one of the 28 surface slots, and its screen stayed F-key-able ✅ FIXED (2026-12-12)
+
+**Symptom.** `run bars`, press `q`: the task is gone from `ps`, but F1/F3/F5/F7 still
+cycle onto its last frame, and the surface is still marked used. Run a demo 28 times and
+the surface table is exhausted — after that every `kAllocScreen` fails and each new
+task sits in its "no screen" idle loop.
+
+**Root cause.** Two defects that hid each other.
+
+1. `sysExit` marked the task DEAD and handed the display over, but left the screen
+   fields and the slot untouched — deliberately, on the premise that a parent could
+   inherit the surface ("Boot relies on them surviving exit so shell can take ownership
+   via `kTakeScreenOwnership`") — while `sysKill` frees the victim's slot. So `kill`
+   cleaned up and a voluntary `exit` leaked. Ten tasks never called `kFreeScreen` on the
+   way out (`bars`, `ticker`, `pan`, `sprdemo`, `sprmult`, `godzi`, `maze`, `grpaint`'s
+   canvas, `granim`, `grview`), and five of their comments stated that `SYS_EXIT` freed
+   it for them.
+2. `kbSwitchToScreen` — the F-key path — offered the slot because it tested
+   `screenAlloc` and `screenOwner` and never `taskState`, so a DEAD slot with a surface
+   was a screen. That is also why the leak *looked* selective: `shrinkTotalTasks` drops a
+   dead slot that happens to be the highest index, and the interactive shell sits at a
+   higher slot than the lowest free one, so a demo run from the shell lands *below* a live
+   task and its ghost stays in the scan range.
+
+The premise in the old note was obsolete: `kTakeScreenOwnership` has no caller in the
+tree, and the boot task marks itself DEAD directly (`bootDone`), owning no surface.
+
+**Fix.** `sysExit` releases the surface itself, by calling `freeScreen` — the same path
+`kFreeScreen` takes: an owner's slot goes back to the bitmap and its sharers detach, a
+sharer detaches, a task with no surface does nothing. It runs after
+`transferFocusAway` (which saves the framebuffer into the outgoing surface, so that must
+still exist) and after the cursor-tail flush (which needs it too). Three bytes, taken
+from the four that were free in its pinned run (`$1C6E-$1CBF`), so the kernel's free
+total moved 263 → 260 B.
+
+Two properties the fix keeps: a surface **given away** with `kTakeScreenOwnership` is not
+freed, because the transfer copies it to the taker and clears the giver's record; and a
+task that frees its own screen early is unaffected, since the release at exit is a no-op.
+No task has to free its screen now — the ten that forgot are correct as written.
+
+---
+
 ## Bug #233 — a task switched away inside an REU transfer's split wait resumed with another transfer's registers, and its trigger overwrote the stack and the sprite blocks ✅ CLOSED: it was #235
 
 **Status.** The mechanism below cannot happen: `kReuToC64`/`kReuFromC64` run under `sei`, task

@@ -50,7 +50,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$1BC3-$1C57` | 149B | `nmi.inc` | `nmiHandler` -- the timers (`timerNmi`, frame-split.inc; `frameService`: `frameCount`, the colours, the sprite commit, then `frameScroll`: the displayed task's fine scroll and hook) and RUN/STOP+RESTORE |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` -- screen.lib's name, pinned below `kJoyCall` |
 | `$1C63-$1C6D` | 11B | `main.asm` | `kJoyCall` + `libNameJoy` -- joy.lib's one lazy call entry and its name, pinned below `sysExit` |
-| `$1C6E-$1CBB` | 78B | `syscall.inc` | `sysExit`+`seClean` — the task-exit path and its cleanup |
+| `$1C6E-$1CBE` | 81B | `syscall.inc` | `sysExit`+`seClean` — the task-exit path (hand the display over, free the surface) and its cleanup |
 | `$1CC0-$1D15` | 86B | `sprite.inc` | `sprFrameDma` — the frame DMA (called by the library's `kSpriteFrame` and by `sprRestoreFrames`) |
 | `$1D16-$1D3F` | 42B | `main.asm` | `kLibHold` — **fills this pocket exactly** (42B): there are no free bytes here |
 | `$1D40-$1FFF` | 704B | — | data heap |
@@ -159,7 +159,7 @@ splits a block further where it is useful (the per-file split comes from
   entries + name), `$0F6D-$0F89` (29B, the kernel core's growth room), `$CCFA-$CD0B`
   (18B), `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B,
   below `kLibHold`), `$CA62-$CA6A` (9B) and the core's growth headroom `$13CD-$13D3` (7B); after
-  those a tail of 8B-or-less pockets, for **263B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  those a tail of 8B-or-less pockets, for **260B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 43B data-heap pocket at `$1D16`
