@@ -19,6 +19,30 @@
 # ACTIVE BUGS
 
 
+## Bug #238 — `kSpriteVUpdate` published its chained-hook pointer a byte at a time under a live NMI ✅ FIXED (2026-12-12)
+
+**Symptom.** None in the tree: `sprmult` passes the same constant hook every frame, so
+both stores write identical bytes and the window is invisible. A caller that swapped
+hooks, or went from 0 to a hook while already displayed, would take the frame NMI into
+an arbitrary address and could clobber the VIC or wedge the machine.
+
+**Root cause.** `sprVUpdate` wrote the chain word high byte first, then low
+(`sprVChain+1`, `sprVChain`), copying the pair off the stack. The hook composes it
+every event (`lda sprVChain+1 / beq / jmp (sprVChain)`), and it is already live on a
+repeat call — `sprVOwner` was stamped by the previous frame — so an NMI landing between
+the two stores jumps through (old low, new high). `sei` does not mask the frame NMI, so
+the window cannot be closed that way. The library's own hook registration
+(`taskHookHi` = 0 first) and `kSpriteVOff` (hook out before the state is torn down) both
+already did this correctly.
+
+**Fix.** The hook is taken out across the publish (`taskHookHi,x` = 0 before the two
+stores) and registered again at the end, which is the same order the registration at
+the end of the routine uses. The pointer may now be changed — including 0 to a hook and
+back — on any call, and no frame can read half of it. 7 bytes in a 6-page library that
+had 77 free; `docs/lib-sprmult.md` states the guarantee.
+
+---
+
 ## Bug #237 — `run musedit commodo.mus` saved to `commodo.mus.mus` ✅ FIXED (2026-12-12)
 
 **Symptom.** A name typed with its extension is accepted as a base name: `run musedit x.mus`

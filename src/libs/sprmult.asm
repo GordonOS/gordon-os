@@ -369,7 +369,10 @@ sprVUpdate:
     jsr sprInstall              // make OUR sprite state the live one: the commit
                                 //   publishes the live owner's shadow, and ours
                                 //   is empty because the hook draws every slot
-    pla
+    ldx curTask                 // the chain is a two-byte publish and the frame NMI
+    lda #0                      //   composes it every event, so the hook comes out
+    sta taskHookHi,x            //   for the window -- the publication below puts it
+    pla                         //   back, high byte 0 first
     sta sprVChain+1
     pla
     sta sprVChain

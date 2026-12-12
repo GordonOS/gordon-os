@@ -184,10 +184,15 @@ call. It costs several thousand cycles (the sort and the slot assignment are the
 bulk of it).
 
 What it does, in order: makes the task's sprite state the live one
-(`sprInstall`), records the chain pointer, stamps the schedule with the calling
-slot, builds the schedule, **publishes it into the plan bank the hook is not
-reading and flips that bank in one store**, then registers this library's hook
-in `taskHookLo/Hi` for the calling slot.
+(`sprInstall`), takes the frame hook out and records the chain pointer, stamps the
+schedule with the calling slot, builds the schedule, **publishes it into the plan
+bank the hook is not reading and flips that bank in one store**, then registers
+this library's hook in `taskHookLo/Hi` for the calling slot.
+
+The chain pointer is a **two-byte publish the NMI composes every event**, so the
+hook is taken out (`taskHookHi` = 0) for the two stores and put back at the end:
+the pointer may therefore be changed, or moved from 0 to a hook and back, on any
+call, and no frame can jump through half of it.
 
 **Two plan banks.** The build runs in task context and `sei` does not mask the
 sprite NMI, so the arrays it is writing must never be the ones a split reads: a
