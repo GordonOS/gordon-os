@@ -5,9 +5,10 @@
 //  data region and releases the directory slots held by tombstones, then
 //  sets nextFreeOffset so `dir`'s free figure reflects reality.
 //
-//  Non-reentrant, single-shot command (shell Phase B). Takes no args and
-//  reads nothing from cmdArgsBuf. Owner discovery: gettid ->
-//  taskParent[own] = shell slot -> kShareScreen.
+//  Non-reentrant, single-shot command (shell Phase B). One optional arg,
+//  "check", makes it a read-only verify + measure that stops before Pass 2
+//  (the arg comes from cmdArgsBuf, which the shell fills at spawn).
+//  Owner discovery: gettid -> taskParent[own] = shell slot -> kShareScreen.
 //
 //  HARD CONSTRAINT: all logic lives in compact.inc. There is
 //  no kernel space left -- filesys.lib must not grow (a resident task declares
@@ -33,14 +34,14 @@ compactBinStart:
     .word compactEnd - compact   // +5:  code size
     .byte CMP_DATA_SIZE          // +7:  instance buffer size
     .byte 0, 0                   // +8:  ZP base, ZP len
-    .word 0                      // +10: libMask = 0 (no libraries)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
     .byte compactNameEnd - compactName  // +12: name len
 compactName:
     .text "compact"
 compactNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - compactBinStart), 0
+    HeaderTail(compactBinStart)
 
 .import source "compact.inc"
 .label compactEnd = *

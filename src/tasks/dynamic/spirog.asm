@@ -102,7 +102,7 @@ spirogName:
 spirogNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - spirogBinStart), 0
+    HeaderTail(spirogBinStart)
 
 .import source "spirog.inc"
 .label spirogEnd = *

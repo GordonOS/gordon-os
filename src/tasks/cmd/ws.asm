@@ -18,14 +18,14 @@ wsBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word wsEnd - ws             // +5:  code size
     .byte 15, 0, 0               // +7:  data size (15B scratch), ZP base, ZP len
-    .word (1 << LIB_STRING)      // +10: libMask (kByteToDec)
+    .word (1 << LIB_STRING) | (1 << LIB_SCREEN)      // +10: libMask (kByteToDec)
     .byte wsNameEnd - wsName     // +12: name len
 wsName:
     .text "ws"
 wsNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - wsBinStart), 0
+    HeaderTail(wsBinStart)
 
 .import source "ws.inc"
 .label wsEnd = *

@@ -66,7 +66,7 @@ When something misbehaves, read [the traps table](#the-traps-that-cost-the-most-
 **The jargon.** This system has its own vocabulary, and the C64 adds a hardware one on
 top of it. The tree keeps **one** glossary of record —
 [architecture.md → Glossary](architecture.md#glossary), about fifty terms from `CIA` and
-`RTS` up to `surface`, `fixup` and `raster commit`. Read it once and the rest of the
+`RTS` up to `surface`, `fixup` and `sprite commit`. Read it once and the rest of the
 documentation stops needing footnotes; the chapters below introduce the task-author words
 (`kArg`, `libMask`, the instance buffer) where they are first used.
 
@@ -130,7 +130,7 @@ blinkName:
 blinkNameEnd:
     .word 0                      // fixup_count (written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - blinkBinStart), 0
+    HeaderTail(blinkBinStart)
 
 .import source "blink.inc"
 .label blinkEnd = *
@@ -145,7 +145,8 @@ blinkNameEnd:
 - `.word blinkEnd - blink` is the **code size**, and `blinkEnd` is a label *after*
   the import. Anything you emit before the entry label falls outside this number and
   the loader rejects the file with `? bad task file`.
-- `.fill 256 - (* - blinkBinStart), 0` pads the header page. The code body always
+- `HeaderTail(blinkBinStart)` pads the header page and puts the interface version
+  (`TASK_ABI`) in its last byte; the loader refuses a binary built for another version. The code body always
   starts at file offset 256, which is what makes the loader's maths simple.
 - The two zero words are the fixup count and offset — **the build writes them**. You
   never compute a fixup by hand.
@@ -313,8 +314,10 @@ formatScr:
 - **Exit on every path, including the error path.** The shell is blocked in
   `pcFgWait` until your `taskState` goes to 0. A command that returns with `rts`, or
   loops, hangs the prompt.
-- `format` declares `filesys.lib` (`libMask = (1 << LIB_FILESYS)`) because it calls
-  `kReuFormat`. **Declare every library you call** or you will `jsr` into a trap stub.
+- `format` declares `fswrite.lib` (`libMask = (1 << LIB_FSWRITE) | ...`) because it calls
+  `kReuFormat`, `string.lib` for `kReadString` and `screen.lib` for `kShareScreen` -- every
+  command that shares the shell's screen declares `LIB_SCREEN`. **Declare every library
+  you call** or the call fails instead of running.
 
 **Try this.** Add a usage line to your `count.com` that prints
 `? count <text>` when there is no argument — and note that you must print two
@@ -665,7 +668,7 @@ to check, in what order.
 | Symptom | Cause |
 |---|---|
 | `? bad task file` | a label before your entry point (code size too small), or the wrong `HDR_MAGIC` |
-| output goes nowhere | a `.com` without the `gettid` → `taskParent` → `kShareScreen` prologue |
+| output goes nowhere | a `.com` without the `gettid` → `taskParent` → `kShareScreen` prologue, or one that does not declare `LIB_SCREEN` (`kShareScreen` is a `screen.lib` call) |
 | `kReadString` returns empty | you do not hold `kbFocus` — call `kSwitchView` first |
 | the shell hangs | a `.com` that returned with `rts` instead of `SYS_EXIT` |
 | "worked alone, corrupt in pairs" | writable state in the code image, plus `KF_REENTRANT` |
@@ -822,7 +825,7 @@ countName:
 countNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - countBinStart), 0
+    HeaderTail(countBinStart)
 
 .import source "count.inc"
 .label countEnd = *
@@ -959,3 +962,16 @@ Every path then prints a blank line with the prompt on the next one.
   optional: without it the printer runs on into whatever is next in the buffer.
 - **`countPick` folds its walk's `Y` into `kPtr`** rather than recomputing the address,
   which is how the rest of the tree walks a buffer at a computed offset.
+
+---
+
+## Where to go next
+
+You have a task, a command, and the build loop. The two references that carry on from
+here are:
+
+- **[games.md](games.md)** — writing a game: surfaces and modes, the eight hardware
+  sprites and the multiplexer for sixteen, raster splits, scrolling, input, sound
+  effects on the tune's third voice, the frame and pool budgets, and a skeleton.
+- **[programmers-guide.md](programmers-guide.md)** — the runtime model in depth:
+  syscalls, the task lifecycle, zero page, the REU, music and persistence.

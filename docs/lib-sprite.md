@@ -19,11 +19,11 @@ sprite tasks coexist without any of them knowing about the others.
 | Lib ID | 7 (`LIB_SPRITE`) |
 | Entries | 4 (`kSpriteSheet`, `kSpriteFrame`, `kSpritePos`, `kSpriteReg`) |
 | Load policy | **eager** — loaded at spawn; declare `libMask` bit 7 (`$0080`) |
-| Call indices | 37–40 (`libJumpLo/Hi` + `libInitLo/Hi`) |
+| Call indices | 35–38 (`libJumpLo/Hi` + `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kSpriteSheet` (`$CDDE`), `kSpriteFrame` (`$CDE1`), `kSpritePos` (`$CDE4`), `kSpriteReg` (`$CDEA`) |
 | Resident companion | `kSpriteCollide` (`$CDE7`) — **kernel** code, not part of the library |
 | Source | `src/libs/sprite.asm` |
-| Pool footprint | **1 page** (203 bytes of code, 6 fixups) |
+| Pool footprint | **1 page** (230 bytes of code, 4 fixups) |
 | Caller ZP | **none** — no zero page is needed or claimed |
 | Clobbers | A, X, Y and `kArg..kArg+7`; `kPtr` too, **except** `kSpriteSheet`, which preserves it |
 
@@ -128,8 +128,9 @@ frame after regaining the display shows exactly what you left.
   (`1` when x ≥ 256).
 - **Output:** `C=0` applied. `C=1` rejected (not the display owner, or sprite ≥ 8).
 - **Clobbers:** A, X, Y. All three are inputs, so there is nothing to preserve.
-- **Writes only the shadow.** The raster commit publishes it in the vertical
-  blank, so there is no wrong moment to call this and the effect appears at the
+- **Writes only the shadow.** The kernel's sprite commit publishes it once per
+  frame from the NMI frame service, below the picture, so there is no wrong moment
+  to call this and the effect appears at the
   next frame boundary (up to one frame of latency). No `$D012` polling, no
   waiting.
 - **Coordinates are display-window coordinates**: the 40-column window's left
@@ -219,7 +220,7 @@ positions it left, with its own control bytes — nothing to re-assert.
 
 ## Losing the library
 
-The publish path is **kernel-only by construction**: the raster commit reads the
+The publish path is **kernel-only by construction**: the sprite commit reads the
 kernel's own state and never calls into the library, so a task whose `sprite.lib`
 has been released (`kLibHold`) or evicted keeps its sprites displayed perfectly —
 frozen on the last state that was published. Every setter then calls `libTrap`
@@ -228,7 +229,7 @@ rather than a crash.
 
 **It does not come back on its own.** `sprite.lib` is an **eager** library, so its
 entry stubs hold the fail-safe `jmp libTrap` — there is no cold stub, and unlike a
-lazy library (`sid.lib`, `filesys.lib`, `time.lib` — all of which reload on the
+lazy library (`sid.lib`, `fsread.lib`, `time.lib` — all of which reload on the
 next call) nothing can reload it. A task that hands it back therefore loses its
 per-frame setters for good: the calls go silent and stay silent, until some other
 task that still declares the library loads it — then `libLoad` re-patches the four
@@ -241,11 +242,11 @@ only hold one of them.
 ## Endnotes
 
 - **The art lives in the REU FS**, so a sprite task ships its `.spr` files with
-  the image (`tools/build-reu.ps1`'s asset array) and declares `filesys.lib` if
+  the image (`tools/build-reu.ps1`'s asset array) and declares `fsread.lib` if
   it wants to read them itself. `kSpriteSheet` uses the resident `kReuFindFile`
-  and needs no `filesys.lib` of its own — a library cannot declare one.
-- **The eight slots are fixed hardware addresses** (`$02C0`, `$0300`, `$0340`,
-  `$0380`, `$03C0`, `$0F00`, `$0F40`, `$0F80`) and the commit re-applies
+  and needs no filesystem library of its own — a library cannot declare one.
+- **The eight slots are fixed hardware addresses** (`$0200` + 64 × N, so `$0200`
+  to `$03C0`) and the commit re-applies
   `$07F8-$07FF` every frame, because that page travels with the surface. A task
   that wants art no file can describe may write slot pixels directly.
 - **The commit has a deadline.** Past raster line 30 it publishes nothing for
@@ -258,7 +259,7 @@ only hold one of them.
 ## See also
 
 - [`kernel.md`](kernel.md) → *Sprites* — the kernel side: the shadow layout, the
-  raster commit, `sprInstall`, the per-task REU block and the warm-boot reset.
+  sprite commit, `sprInstall`, the per-task REU block and the warm-boot reset.
 - [`programmers-guide.md`](programmers-guide.md) → *Sprites* — how to drive
   sprites from a task, with the focus, frame and collision rules.
 - [`kernel-call-inventory.md`](kernel-call-inventory.md) — the full call table.

@@ -1,4 +1,4 @@
-# Dynamic Kernel Libraries
+﻿# Dynamic Kernel Libraries
 
 > How GordonOS moves cold kernel code out of resident RAM and loads it on
 > demand as shared, refcounted `.lib` binaries in the task pool.
@@ -22,21 +22,25 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | Lib | ID | Entries | Load policy | Holds | Consumers |
 |---|---|---|---|---|---|
 | `time.lib` | 0 | 3 | lazy | `kGetTime` / `kSetTime` / `kPrintTime` | `clock`, `time` |
-| `filesys.lib` | 1 | 9 | lazy | `kReuFormat` / `kReuSave` / `kReuDelete` / `kReuRename` / `kReuDirEntry` / `kReuCreate` / `kReuOpen` / `kReuReadAt` / `kReuWriteAt` | shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `format`, `fstest`, `godzi`, `gortris`, `granim`, `grknoid`, `grpaint`, `grview`, `rename`, `sidplay`, `type` |
+| `fswrite.lib` | 1 | 6 | lazy | `kReuFormat` / `kReuSave` / `kReuDelete` / `kReuRename` / `kReuCreate` / `kReuWriteAt` | `basic`, `copy`, `del`, `edit`, `format`, `fstest`, `gortris`, `grknoid`, `grpaint`, `musedit`, `rename` |
+| `fsread.lib` | 9 | 3 | lazy | `kReuOpen` / `kReuReadAt` / `kReuDirEntry` | shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `type` |
 | `gfx.lib` | 2 | 13 | eager | `kPlot` / `kLine` / `kBox` / `kFillBox` / `kCircle` / `kEllipse` / `kFloodFill` / `kGetPixel` / `kClearBitmap` / `kSetGfxColor` / `kGfxChar` / `kGfxString` / `kFillMatrix` | `basic`, `fpdemo`, `gfxdemo`, `granim`, `grpaint`, `grview`, `spirog` |
 | `fp.lib` | 3 | 1 | eager | `fpExec` (FADD / FSUB / FMUL / FDIV / FPOW / FNEG / FABS / FINT / FSGN / FSQR / FEXP / FLOG / FSIN / FCOS / FTAN / FATN / FRND / FCMP / F2FX / AYFC / FMUL10 / FDIV10 / FLOAD / FSTORE / FPI / BYTEF) | `basic`, `fpdemo` |
-| `string.lib` | 4 | 7 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` | shell, `dir`, `ps`, `del`, `time.lib`, `filesys.lib` |
+| `string.lib` | 4 | 8 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` / `kReadString` (the line editor) | shell, `dir`, `ps`, `del`, `edit`, `format` |
 | `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a `.mus` tune, blocking — from RAM in mode 0, or paged out of the REU filesystem in mode 1) / `kSidHush` (silence the SID, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi` and `grknoid` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
 | `ipc.lib` | 6 | 2 | lazy | `kIpcPost` (X = channel, A = byte — push into that channel's ring, blocking while full) / `kIpcPick` (X = channel → A = next byte, `C=1` when empty) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
 | `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
 | `mouse.lib` | 8 | 1 | eager | `kMouseCall` (`MOUSE_READ` / `MOUSE_ENABLE` / `MOUSE_DISABLE`) — the Commodore **1351** on control port 2, publishing signed deltas against the position it remembers | `grpaint` (its pointer) and `mtest` (the readout). Which pointer this machine has is the kernel's `mouseKind` byte, set by `mouse 1351` — and the library never consults it |
+| `screen.lib` | 11 | 5 | lazy | `kShareScreen` / `kTakeScreenOwnership` / `kViewScreen` / `kGetScrollRegion` / `kSetCursorColor` -- surface sharing and the screen calls nothing resident needs | every command that shares the shell's screen (`dir`, `ps`, `copy`, `del`, `type`, `time`, ...), `clock`, `edit` |
+| `joy.lib` | 10 | 1 | lazy | `kJoyCall` (`JOY_READ`, `X` = port 1 or 2) — the held directions and fire, active-high, and 0 for a task that does not own the display | `gortris`, `grknoid` (port 2) |
+| `sprmult.lib` | 12 | 5 | eager | `kSpriteVPos` / `kSpriteVLook` / `kSpriteVHide` / `kSpriteVUpdate` / `kSpriteVOff` — more virtual sprites than the VIC's eight slots, drawn by moving the slots down the screen at raster splits | `sprmult` (the 16-ball demo). **Eager on purpose**: its own hook routine is an address the task registers, and a lazy library can be reloaded at a different address |
 
 > **`ipc.lib` is the first library that is mostly *state* rather than code.**
 > Its four channel rings live in the library's own data, and a library's data is
 > **one copy shared by every task that declares the lib** — the same property
 > that makes `sidOwner` in `sid.lib` work — so the library is a mailbox between
 > task pairs rather than a code-sharing device. It is also the clearest example
-> of what that costs: **638 bytes of code and 18 fixups across 3 pool pages**,
+> of what that costs: **1,088 bytes of code and 29 fixups across 5 pool pages**,
 > of which 512 are the rings themselves. Full reference:
 > [`lib-ipc.md`](lib-ipc.md).
 
@@ -74,33 +78,31 @@ last state that was published.
 > again.
 
 > ⚠️ **One-way: do not use a library you have released.** The *code* still works
-> — `libFree` restored the entry to its cold stub, so the next call reloads the
+> — `libFree` puts the entry back to `jsr libLazy`, so the next call reloads the
 > library — but refcounts are taken **once, at spawn, from the binary's
 > `libMask`**, so a reload after a release leaves the library **owned by nobody**
 > (`libRefCount == 0`). A refcount-0 library is *immortal*: the release path
 > refuses to decrement below zero (the underflow guard), so nothing can ever
 > free it again and its pages are stranded — until a reboot, and a **warm** one
 > reclaims them: `warmBootReset` calls the loader's own `libFree` for every id
-> before `jmp start` (`docs/kernel.md`). ≈ 11 pages for
-> `filesys.lib`, 13 for `sid.lib`).
+> before `jmp start` (`docs/kernel.md`). ≈ 10 pages for the two filesystem
+> halves (`fsread.lib` 2 + `fswrite.lib` 8), 13 for `sid.lib`).
 >
 > This is not new with `kLibHold` — it is what already happened if a task called
 > a lazy library's entry **without declaring it**. The system's invariant is
 > **"the declaration is the ownership"**. The upside of the same rule is that an
 > ownerless library can never be freed *under* a task that is using it.
 
-**The reference consumer is `sidplay.tsk`:** it needs `filesys.lib` for the few
-milliseconds it takes to read the tune into RAM, then plays for minutes out of
-`sid.lib`, so it keeps only `sid.lib` across the song. **`gortris` and `grknoid`
-are the other side of that trade**: both also load their tunes, but neither hands
-`filesys.lib` back, because both have to *write* to the REU filesystem later in the
-session and `kLibHold` is one-way (see the `HI SCORES` note in
-`src/tasks/dynamic/gortris.inc`) — `gortris` writes `gortris.hi` at game over, and
-`grknoid` writes `grknoid.hi` while its music child reads a tune file on every mode
-switch. Before this call existed
-those ~11 resident pages of `filesys.lib` were the one real difference from the
-old all-in-one player — and on a loaded system they showed up as the loader
-evicting and restoring other tasks around the player: audible gaps in the music.
+**The reference consumer is `sidplay.tsk`:** it declares only `sid.lib` — it finds
+and pages its tune with the **kernel** entries (`kReuFindFile`, `kReuLoad`, both
+resident), so it never held a filesystem page at all. **`gortris` and `grknoid`
+are the other side of that trade**: both declare `fswrite.lib` and keep it, because
+both have to *write* to the REU filesystem later in the session and `kLibHold` is
+one-way (see the `HI SCORES` note in `src/tasks/dynamic/gortris.inc`) — `gortris`
+writes `gortris.hi` at game over, and `grknoid` writes `grknoid.hi` while its music
+child reads a tune file on every mode switch. On a loaded system those resident
+pages are what the loader evicts and restores other tasks around: audible gaps in
+the music.
 
 See also: [`kLibHold` in `kernel-fragmentation.md`](kernel-fragmentation.md)
 (where its 38 bytes live) and [`lib-sid.md`](lib-sid.md).
@@ -129,37 +131,50 @@ for programmers writing tasks):
   `kSpritePos` / `kSpriteReg` (all eight VIC sprites, driven by whichever task
   owns the display; the kernel keeps one task's sprite state live and hands it
   over when the display changes hands, so two sprite tasks coexist)
-- [`lib-mouse.md`](lib-mouse.md) — the Commodore **1351** (lib 8, call index 41
+- [`lib-mouse.md`](lib-mouse.md) — the Commodore **1351** (lib 8, call index 39
   `kMouseCall`): the device on control port 2 — the POT registers, the `$DC00`
   multiplexer select, the hold sequence — the `mtest` readout that settles it,
   and the `mouseKind` byte that says whether this machine has one
+- [`lib-screen.md`](lib-screen.md) — `kShareScreen` and the other surface calls (lib 11,
+  calls 44-48): what moved out of the kernel and what a command must declare
+- [`lib-joy.md`](lib-joy.md) — the joystick in either control port (lib 10,
+  call index 43 `kJoyCall`): why each port needs its own read around the
+  keyboard scan, and the focus gate
+- [`lib-sprmult.md`](lib-sprmult.md) — sprite multiplexing (lib 12, calls 49-53):
+  the sort-and-publish schedule, the frame hook that serves it, the eager load
+  requirement, and what the eight hardware slots can and cannot show
 
 ---
 
 ## 2. Task ABI is unchanged — self-patching jump entries
 
 Tasks keep calling the **same fixed jump-table addresses** they always have.
-A library call's jump-table entry is a 3-byte `jmp` that `libLoad` patches
+A library call's jump-table entry is a 3-byte `jmp`/`jsr` that `libLoad` patches
 **in place** to the lib routine's real address (and `libFree` restores):
 
 - **Eager** (`jmp libTrap` → patched to `jmp gxPlot`) — patched at spawn;
   the initial `libTrap` (`sec; rts`) is a fail-safe if called unpatched.
-- **Lazy** (`jmp libStubTimeGet` → patched to `jmp getTime`) — the first
+- **Lazy** (`jsr libLazy` → patched to `jmp getTime`) — the first
   call cold-loads the lib, then re-enters through the now-patched entry.
 
 ```
 ; eager (gfx):                          ; lazy (time):
-kPlot:  jmp libTrap                     kGetTime: jmp libStubTimeGet
+kPlot:  jmp libTrap                     kGetTime: jsr libLazy
 ```
 
 Warm dispatch is **one direct 3-cycle `jmp`** for every lib call — no
 `jmp (abs)` indirection, no `bit`/`bmi` flag test, no `jmp (abs)` NMOS
-page-boundary constraint. The lazy cold stub saves `A/X/Y`, `kArg[0..7]`,
-`kPtr`, `dataPtr` and `srcPtr` into `libSaveBuf` (via shared
-`libColdSave`/`libColdRestore` helpers), calls `libLoad`, restores
-everything (the restore is carry-preserving), and `jmp`s through the
-now-patched jump entry. A load that **fails** never returns into the command --
-see *What happens when a lazy load fails* in section 5.
+page-boundary constraint.
+
+**ONE cold stub serves every lazy call** (`libLazy`, `src/kernel/libstubs.inc`).
+It is entered by the entry's own `jsr`, so the call's entry address is on the
+stack: it finds that address in `libJumpLo/Hi`, walks `libEntryCount` to turn
+the call index into a **library id**, and calls `libLoad`. It saves `A/X/Y`,
+`kArg[0..7]`, `kPtr`, `dataPtr` and `srcPtr` into `libSaveBuf` (via the shared
+`libColdSave`/`libColdRestore` helpers), puts the caller's flags back exactly,
+and returns to the entry — which `libLoad` has just made `jmp <routine>`.
+A load that **fails** never returns into the command -- see *What happens when a
+lazy load fails* in section 5.
 
 `libLoad`/`libFree` locate each call's jump entry through the **read-only**
 `libJumpLo/Hi` tables (immutable constants, like `libNameLo/Hi`) and write
@@ -185,7 +200,7 @@ code. Field +10/+11 (`HDR_LIBMASK`) is a **16-bit little-endian `libMask`**
 +12     name len           .byte <len>
 +13..   name               .text "gfx"
         fixup count+offset .word 0, .word 0              (written by the build)
-        pad to 256         .fill …
+        pad + version      HeaderTail(<binStart>)        (zeroes, then TASK_ABI in byte 255)
 ```
 
 The library body starts with an **entry table** — `.word` pointers to each
@@ -210,60 +225,61 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 | `libStartPage` | 16 | lib id | `$FF` = not loaded, else first pool page |
 | `libPages` | 16 | lib id | pool pages held |
 | `libRefCount` | 16 | lib id | resident tasks depending on it |
-| `libJumpLo/Hi` | `LIB_CALLS` = 42 (×2 arrays = 84 B) | call index | address of the call's jump entry (read-only) |
-| `libInitLo/Hi` | `LIB_CALLS` = 42 (×2 arrays = 84 B) | call index | the entry's initial target — `libTrap` (eager) or the per-call cold stub (lazy) (read-only) |
-| *(spent)* growth point | 0 B | — | no `.fill` follows the four tables: `LIB_CALLS` is at its ceiling, so growing the tables by one index moves every pinned address below them (`gfxRowLut*`, the `FONT_*` block, the task shadows) by 4 bytes |
+| `libJumpLo/Hi` | `LIB_CALLS` = 84 (×2 arrays = 168 B) | call index | address of the call's jump entry (read-only) |
+| `libColdOp/Lo/Hi` | 3 B | — | what `libFree` writes into a freed entry, chosen by `libPickCold`: `jsr libLazy` (lazy) or `jmp libTrap` (eager) |
+| free call indices | 30 (54-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
-`LIB_CALLS = 42` (`main.asm`), and the indices are allocated
-`time`=0–2, `filesys`=3–11, `gfx`=12–24, `fp`=25 (one entry, reached at the
-fixed `kFpCall` jump entry `$E113`), `string`=26–32, `sid`=33–34
-(`kSidPlay`/`kSidHush`), `ipc`=35–36 (`kIpcPost`/`kIpcPick`),
-`sprite`=37–40 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
-`mouse`=41 (`kMouseCall`) —
-**all 42 indices are in use, and the tables now end flush against `gfxRowLutLo`,
-so a further call needs a dispatching entry rather than an entry
-per call** (`fpExec`/`kFpCall` is the pattern). `libJumpLo/Hi` hold the
-jump-entry address for each call index and `libInitLo/Hi` its restore target,
-so the jump entries stay **scattered** (`kStrcmp` at `$E107`, `kFillMatrix` at
+`LIB_CALLS = 84` (`main.asm`), with 54 in use, and the indices are allocated
+`time`=0–2, `fswrite`=3–8, `gfx`=9–21, `fp`=22 (one entry, reached at the
+fixed `kFpCall` jump entry `$E113`), `string`=23–30 (`kReadString` is 30), `sid`=31–32
+(`kSidPlay`/`kSidHush`), `ipc`=33–34 (`kIpcPost`/`kIpcPick`),
+`sprite`=35–38 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
+`mouse`=39 (`kMouseCall`), `fsread`=40–42 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`),
+`joy`=43 (`kJoyCall`), `screen`=44–48 (`kShareScreen`/`kTakeScreenOwnership`/`kViewScreen`/`kGetScrollRegion`/`kSetCursorColor`) —
+**indices 54-83 are free, and a further call costs one byte in each table and
+nothing else** — `LIB_CALLS` = 84 is the width that keeps `gfxRowLutLo`
+and every pinned address behind it from moving. `libJumpLo/Hi` hold the
+jump-entry address for each call index, so the jump entries stay **scattered**
+(`kStrcmp` at `$E107`, `kFillMatrix` at
 `$E10A`, `kFpCall` at `$E113`) — and a new call's entry does not have to sit in
 the `$E000` table at all: that table is full (its only free byte is `$E119`),
 which is why the five `kSprite*` stubs live in the `$CDDE` pocket instead and
 the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 
-> ⚠️ **The call-index space is the ceiling here, and it is spent.** The four
-> scan tables are `LIB_CALLS` wide and carry one index per library **call**, so
-> the cap counts calls, not libraries. **The load policy is irrelevant to it:**
+> ⚠️ **The call-index space is the ceiling here.** The two scan tables are
+> `LIB_CALLS` wide and carry one index per library **call**, so the cap counts
+> calls, not libraries. **The load policy is irrelevant to it:**
 > `libEager` only decides whether a library loads at spawn or on its first call,
 > while an index is consumed per **call**, so an eager and a lazy library need one
 > just the same. The library **IDs** are *not* the constraint — `MAX_LIBS = 16`
 > with ids 0–7 used leaves 8 free, so a library can be declared long before its
 > calls fit.
 >
-> #### A lazy library's cold stubs need a home too
+> #### A lazy call needs an entry and a table row, nothing else
 >
-> A lazy library needs room for its call entries **and** their cold stubs: the
-> `$E000` table is full, and `libstubs.inc` (the cold stubs for every other lazy
-> lib) ends at `$1C6A` (`libStubsEnd`) against `syscall.inc`'s `sysExit` block at
-> `$1C6E` — **4 bytes of headroom**, and the assert is a `<=` rather than an
-> `==` (`libStubsEnd <= $1C6E`), so a new lazy stub has to go into the free block
-> at `$FF7E`,
-> which is also why `libNameSid` is not beside the other lib name strings:
-> `lib.inc`'s string block ends at `$FF7D`, and eight more bytes there would
-> have consumed that pocket. `ipc.lib` followed the same day, and the block now
-> runs **`$FF7E-$FFE5` (104 B)**: four 3-byte entries, four cold stubs, and the
-> two name strings.
+> One cold stub serves them all, so a lazy library needs **no code** beyond its
+> call entries: each entry is a 3-byte `jsr libLazy`, and `libLazy` derives the
+> library id from the entry it was called through (its index in `libJumpLo/Hi`,
+> walked against `libEntryCount`). A new lazy call is therefore one entry plus a
+> byte in each table — and `tools/check-lib-ids.ps1` fails the build if the
+> `libEntryCount` sum and `LIB_CALLS_USED` disagree, because that walk would then
+> land on the wrong library.
+>
+> The entries live wherever there is room: the `$E000` table is full (its only
+> free byte is `$E119`), which is why the five `kSprite*` entries sit in the
+> `$CDDE` pocket and the four `sid.lib`/`ipc.lib` entries went to `$FF7E`. That
+> block now runs **`$FF7E-$FF99` (28 B)**: four 3-byte entries and the two name
+> strings.
 >
 > ⚠️ That block sits at the very top of addressable RAM and is opened with
 > `.pc = $FF7E`, so it **must stay the last thing assembled** — a `.pc` moves the
 > location counter, and anything emitted after it silently walks off the end of
 > memory (that is exactly how the first attempt broke six `gfx.asm` aliases).
 >
-> **Each index costs 4 bytes** (one in each table) and they come out of the
-the **growth reservoir** — the `.fill` directly after the tables in `main.asm`,
-which
-is **spent** (all 42 indices are in use, so the tables end flush against
-`gfxRowLutLo`). Growing the tables shifts
+> **Each index costs 2 bytes** (one in each table) and they come out of the
+> **growth reservoir** — the `.fill` directly after the tables in `main.asm`,
+> which holds 30 free indices. Growing `LIB_CALLS` past 84 shifts
 > `gfxRowLut*` and the whole `FONT_*` block, whose addresses are hard-coded in
 > `gfx.asm`, `kernel.inc` **and** `kernel-data.inc` (the task-facing copy is not
 > covered by any assert — only the kernel build checks it), so a missed copy is
@@ -308,15 +324,15 @@ CLI'd) and must **never** use `kArg+8`+ (it aliases `savedSP`).
 ### `libFree(X = lib id)` — `src/kernel/lib.inc`
 
 `freeFromPool` the pages, clear `libStartPage = $FF`/`libPages = 0`, restore
-every jump entry to its initial target from `libInitLo/Hi` (`libTrap` for
-eager calls, the per-call cold stub for lazy calls).
+every jump entry to what `libPickCold` picks from `libEager` (`jsr libLazy`
+for a lazy call, `jmp libTrap` for an eager one).
 
 ### What happens when a lazy load fails
 
-The stub reports it (`? could not load <name>.lib`) and then leaves through
-`libFailExit` (`src/kernel/libstubs.inc`, at the end of the stub block, reached
-from every stub's shared fail trampoline), because **C cannot
-carry the news**: the stub's C=1 is also an ordinary library result (an empty
+`libLazy` reports it (`? could not load <name>.lib`) and then leaves through
+`libFailExit` (`src/kernel/libstubs.inc`, at the end of the stub block),
+because **C cannot carry the news**: a library call's C=1 is also an ordinary
+library result (an empty
 directory slot, a failed compare, `kReuFormat`'s failure), so a caller reads a
 load failure as data and carries on with the library absent -- printing stale
 buffer contents, or asking for the library again once per call.
@@ -346,7 +362,7 @@ refcount-pinned by its own `libMask` for as long as it stays resident, and
 **evictable** task (`edit` ([edit.md](edit.md)), `godzi`, `gortris` and `grknoid` are pinned). `run basic` hands
 the shell's library pages back, and the first `fsinfo`/`run
 <name>.bat` after the swap-in reloads them: `libLoad` sets `dlNoSelfEvict`, so the
-shell can never be its own victim, and 10 contiguous `filesys.lib` pages can still
+shell can never be its own victim, and 2 contiguous `fsread.lib` pages can still
 fail on a fragmented or starved pool. `pool` is not exposed to this -- `pcPool`
 uses no library at all (its columns are decimal, via resident `kByteToDec`).
 
@@ -366,13 +382,14 @@ uses no library at all (its columns are decimal, via resident `kByteToDec`).
 - **Eviction** — decrements via `dlLibRelease`; the cold restore re-declares
   (refcount 0→1) and reloads if the lib is gone.
 
-**Lib-to-lib dependencies:** `time.lib` calls `kByteToHex` and
-`filesys.lib` calls `kStrlen` (both in `string.lib`), but a `.lib` has no
-scheduler slot and carries `libMask = 0` — libs cannot declare lib
-dependencies. The lazy stub reloads `string.lib` on demand if a task's
-exit freed it, so the dependency is safe (a 1-page reload at worst).
-`kByteToDec` stays resident (used by `syscall.inc` for `parent.N` thread
-names).
+**No lib-to-lib calls.** A `.lib` has no scheduler slot and carries
+`libMask = 0`, so it cannot declare a dependency. A call from one library into
+another would load the callee through `libLazy` **with no owner** whenever no task
+held it, and an ownerless library can never be freed. So no library calls a library
+entry: `time.lib` formats its BCD digits itself (`timeLibBcd`) and `fswrite.lib`'s
+rename measures names with its own `fsxStrlen`. `tools/check-lib-declares.py`
+enforces it. `kByteToDec` stays resident (used by `syscall.inc` for `parent.N`
+thread names).
 
 **Sharing is per library.** A loaded library is shared by every task whose
 `libMask` names it — `gfx.lib` routinely serves three or four tasks at once. A
@@ -404,14 +421,18 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | Library | Bit | Declared by |
 |---|---|---|
 | `LIB_TIME` | 0 | `clock`, `time` |
-| `LIB_FILESYS` | 1 | the shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `format`, `fstest`, `godzi`, `gortris`, `granim`, `grknoid`, `grpaint`, `grview`, `rename`, `sidplay`, `type` |
-| `LIB_GFX` | 2 | `basic`, `fpdemo`, `gfxdemo`, `granim`, `grpaint`, `grview`, `spirog` — **eager**, loaded at spawn |
+| `LIB_FSWRITE` | 1 | `basic`, `copy`, `del`, `edit`, `format`, `fstest`, `gortris`, `grknoid`, `grpaint`, `musedit`, `rename` |
+| `LIB_FSREAD` | 9 | the shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `type` |
+| `LIB_GFX` | 2 | `basic`, `fpdemo`, `gfxdemo`, `grpaint`, `spirog` — **eager**, loaded at spawn |
 | `LIB_FP` | 3 | `basic`, `fpdemo` — **eager** |
-| `LIB_STRING` | 4 | the shell, `del`, `dir`, `ps` — lazy, loaded on first call |
+| `LIB_STRING` | 4 | the shell, `del`, `dir`, `edit`, `format`, `ps` — lazy, loaded on first call |
 | `LIB_SID` | 5 | `godzi`, `gortris`, `grknoid`, `sidplay` — lazy |
 | `LIB_IPC` | 6 | `ipctest`, and any task pair built on `ipc.lib` — lazy |
 | `LIB_SPRITE` | 7 | `godzi`, `grknoid`, `grpaint`, `sprdemo` — **eager** |
 | `LIB_MOUSE` | 8 | `grpaint`, `mtest` — **eager** |
+| `LIB_JOY` | 10 | `gortris`, `grknoid` — lazy |
+| `LIB_SCREEN` | 11 | every command that shares the shell's screen, `clock`, `edit` — lazy |
+| `LIB_SPRMULT` | 12 | `sprmult` — **eager**: its own hook routine is an address the task registers, so the library must never be reloaded somewhere else |
 
 `fpdemo` additionally declares ZP `$02`–`$C5` — its per-task state plus the fp
 window (`$90`–`$C5`) — so FP state survives preemption via the scheduler's ZP DMA.
@@ -450,8 +471,8 @@ window and must not keep its own persistent state inside `$90-$C5`.
 > ⚠️ **Start with §4.** This section is the mechanical recipe, and its step 4
 > allocates an index (`sum(entryCount[0..id-1]) + entry`). Indices 33/34 are
 > reserved for `sid.lib` and their table rows already exist, so a new library
-> either spends reservoir bytes (§4) or reuses indices freed by collapsing an
-> existing library's calls into one dispatcher entry.
+> takes one of the free indices (§4) — or reuses indices freed by
+> collapsing an existing library's calls into one dispatcher entry.
 
 1. Create `src/libs/<name>.asm` — wrapper + entry table, `.label <name>End`.
    Prefer unique label prefixes (KickAssembler shares one global namespace
@@ -462,9 +483,9 @@ window and must not keep its own persistent state inside `$90-$C5`.
 3. In `main.asm`: extend `libNameLo/Hi`, `libEntryCount`, `libEager` (mind
    `MAX_LIBS`), and the name strings in `lib.inc`.
 4. Turn the relevant `kernel.asm` jump entries into an eager `jmp libTrap`
-   or a lazy `jmp libStub<Name>` stub in `libstubs.inc`, and add their
-   `libJumpLo/Hi` + `libInitLo/Hi` rows in `main.asm` (call index =
-   `sum(entryCount[0..id-1]) + entry`).
+   or a lazy `jsr libLazy`, and add their `libJumpLo/Hi` rows in `main.asm`
+   (call index = `sum(entryCount[0..id-1]) + entry`) plus one to that
+   library's `libEntryCount`.
 5. Set the declaring tasks' `libMask` bit(s).
 6. Rebuild tasks + REU, and update the `.assert` pins.
 
@@ -505,3 +526,5 @@ font) · the whole text-blit path (`kPrintChar`…`kPrintGlyph`) · keyboard /
 API (`kReuToC64`/`kReuFromC64`/`kReuFillC64`/`kReuFillReu`) ·
 `kAllocScreen`/`kFreeScreen`/`kGetTaskName` · `kMul16`/`kDiv16`/
 `kByteToDec`/`reuCmpName` (kernel-internal callers) · the jump table itself.
+
+

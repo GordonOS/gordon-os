@@ -23,14 +23,16 @@ grviewBinStart:
     .word $5000                  // +3:  origin (nominal)
     .word grviewEnd - grview     // +5:  code size = end - ENTRY LABEL
     .byte GRV_DATA_SIZE, 0, 0    // +7:  data size, ZP base, ZP len (none)
-    .word (1 << LIB_GFX) | (1 << LIB_FILESYS)  // +10: libMask
+    .word (1 << LIB_FSREAD)     // +10: libMask -- fsread only: kSetGfxMode is
+                                 //   resident kernel code, and nothing here calls
+                                 //   a gfx.lib entry
     .byte grviewNameEnd - grviewName  // +12: name length
 grviewName:
     .text "grview"
 grviewNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - grviewBinStart), 0
+    HeaderTail(grviewBinStart)
 
 .import source "grview.inc"
 .label grviewEnd = *

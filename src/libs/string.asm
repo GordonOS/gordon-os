@@ -1,17 +1,16 @@
 // ==========================================
-//  string.asm -- dynamic library "string.lib" (lib 4, 7 entries)
+//  string.asm -- dynamic library "string.lib" (lib 4, 8 entries)
 // ==========================================
 //  strlen / strcpy / strcmp / skipSpaces / byteToHex / hexDigit /
-//  nibbleToHex -- string manipulation and byte formatting, out of the resident
-//  kernel. Entry-table order = call-index
-//  order: strlen(22), strcpy(23), strcmp(24), skipSpaces(25),
-//  byteToHex(26), hexDigit(27), nibbleToHex(28) -- base 22 =
-//  time(3)+filesys(5)+gfx(13)+fp(1).
+//  nibbleToHex -- string manipulation and byte formatting -- and readString, the
+//  line editor behind kReadString. Entry-table order = call-index order:
+//  strlen(23), strcpy(24), strcmp(25), skipSpaces(26), byteToHex(27),
+//  hexDigit(28), nibbleToHex(29), readString(30) -- base 23 =
+//  time(3)+fswrite(6)+gfx(13)+fp(1).
 //  strcmp is dual-mode: kArg=0 exact compare, kArg=1 wildcard match
 //  ('*' any run incl. empty, '?' any single char).
-//  LAZY (lib id 4): time.lib calls kByteToHex and filesys.lib calls
-//  kStrlen, and libs cannot declare lib dependencies (libMask=0), so
-//  this lib must self-load on first call.
+//  LAZY (lib id 4): loaded on the first call; the shell, which calls kReadString
+//  at every prompt, holds it for its whole life.
 //  byteToHex uses a LIB-LOCAL hexChars table (no fixed-address dep),
 //  like time.lib's timeLibBuf.
 
@@ -30,12 +29,13 @@ stringLibName:
 stringLibNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - stringLibBinStart), 0
+    HeaderTail(stringLibBinStart)
 
 stringLibCode:
     .word stringLibStrlen, stringLibStrcpy, stringLibStrcmp
     .word stringLibSkipSpaces, stringLibByteToHex, stringLibHexDigit
-    .word stringLibNibbleToHex   // entry table (7 entries)
+    .word stringLibNibbleToHex
+    .word stringLibReadString    // entry table (8 entries)
 
 // --- strlen -- length of null-terminated string at (kPtr) -> A ---
 stringLibStrlen:
@@ -256,4 +256,412 @@ slibNtDigit:
 
 slibHexChars:
     .text "0123456789abcdef"
+
+// ==========================================
+//  kReadString -- the line editor (call 30, string.lib's 8th entry)
+// ==========================================
+//  Input:  kPtr = the caller's buffer (maxLen + 1 bytes), X = maxLen, and
+//          bit 7 of X asks for the LINE-EDITOR KEYS: CRSR-up ($85, the caller's
+//          older line), CRSR-down ($84, its newer line) and the left-arrow key ($1F,
+//          complete) leave the routine at once with C=1 and A = 1, 2 or 3 instead of
+//          editing, so the caller can walk its own history or complete the line. The line is KEPT (see below), so
+//          the caller redraws it and calls again with the same buffer.
+//          NOTE: CTRL is not scanned (keyTable gives it $00), so CTRL+letter is
+//          just the letter -- the left-arrow key is the only free one.
+//  Output: Y = length, the buffer null-terminated, kPtr past the terminator.
+//          C=1 with A = the request code = a line-editor key (the mode above).
+//          A task that does not own the keyboard gets Y = 0 at once. A task that
+//          loses it mid-line also gets Y = 0, and the line is KEPT: the next call
+//          with the same buffer resumes it (length, position, start row), so a
+//          caller that yields and retries -- the shell's prompt -- loses nothing.
+//  The state is per task in the kernel's switch block ($4008-$400F, kernel-data.inc),
+//  which the scheduler saves and restores; waiting for a key parks the task
+//  (scanOrYield). The editor drives the kernel's own cursor, blink and char shadow
+//  through the internals kernel-data.inc publishes for it.
+.const SLR_COLS     = 40        // cells per row
+.const SLR_LAST_COL = 39
+.const SLR_ROWS     = 25
+
+stringLibReadString:
+    ldy curTask
+    cpy kbFocus
+    beq slrGo                    // we own the keyboard
+    ldy #0; rts                 // not focused, return empty
+slrGo:
+    jsr slrEnter                // X -> readStrMax, or resume a line left unfinished
+    lda kPtr; sta readStrBuf    // save buffer pointer (kPtr clobbered by other tasks)
+    lda kPtr+1; sta readStrBuf+1
+    lda #0; sta readStrLen      // length = 0
+    sta readStrPos              // position = 0
+    jsr kGetCursor              // X=col, Y=row
+    sty readStrStartRow         // save start row for HOME
+slrLoop:
+    ldy curTask
+    cpy kbFocus
+    beq slrFocused               // still have focus -> continue
+    jmp slrLostKeep             // lost focus mid-line: mark it unfinished, return empty
+slrFocused:
+    jsr scanOrYield             // the next key, or $FF after yielding once
+    cmp #$ff; beq slrLoop        // no key yet
+    sta slrChar             // save key
+    // Restore char AND original color under the cursor BEFORE dispatching.
+    // Block the blink IRQ so it can't redraw the cursor mid-restore.
+    // php/plp preserves the original I flag in case the caller already
+    // had IRQs disabled (e.g., from another kernel path).
+    php; sei
+    ldx cursorOn
+    txa
+    pha                         // old cursorOn on stack
+    lda #0; sta cursorOn
+    // Redraw the char under the cursor via blitChar -- overwrites any XOR
+    // cursor block and restores the clean glyph (or space if past end).
+    lda readStrBuf; sta kPtr
+    lda readStrBuf+1; sta kPtr+1
+    ldy readStrPos; cpy readStrLen
+    lda #$20                    // default: space (cursor at end)
+    bcs slrEraseStore            // pos >= len -> use space
+    lda (kPtr),y                // get actual char from buffer
+slrEraseStore:
+    pha                         // char on stack (above old cursorOn)
+    lda cursorCol
+    tax
+    ldy cursorRow
+    pla                         // char
+    jsr blitChar                // X preserved (=col)
+    // Restore the matrix nibble under the cursor: the blink left the fg
+    // nibble at the cursor color, so re-apply the task's text color
+    // (fg<<4) over the preserved bg nibble. (sei held -- blink can't race.)
+    ldx curTask
+    lda taskTextColor,x
+    asl
+    asl
+    asl
+    asl                         // text color << 4
+    sta kArg+7
+    ldy cursorRow
+    lda gfxCellRowLutLo,y
+    clc
+    adc cursorCol
+    sta kPtr
+    lda gfxCellRowLutHi,y
+    adc #>$0400
+    sta kPtr+1
+    ldy #0
+    lda (kPtr),y
+    and #$0f                    // preserve bg nibble
+    ora kArg+7
+    sta (kPtr),y                // matrix byte = (textColor<<4) | bg
+    pla                         // old cursorOn
+    sta cursorOn
+    // Hide the cursor state so the blink redraws fresh at the (possibly
+    // moved) position.
+    lda #0; sta cursorVisible
+    sta blinkTick
+    plp                         // restore original interrupt state
+    lda slrChar
+    // cursor key dispatch (codes $82-$87)
+    cmp #$82; bne slrNotHome; jmp slrHome   // HOME
+slrNotHome:
+    cmp #$84; bne slrNotDown
+    ldx readStrMode
+    bne slrReqNewer             // CRSR-down in the mode: the caller's newer line
+    jmp slrNoop                 // CRSR-down -- no-op
+slrNotDown:
+    cmp #$85; bne slrNotUp
+    ldx readStrMode
+    bne slrReqOlder             // CRSR-up in the mode: the caller's older line
+    jmp slrNoop                 // CRSR-up -- no-op
+slrNotUp:
+    cmp #$86; bne slrNotRight; jmp slrRight // ->
+slrNotRight:
+    cmp #$87; bne slrNotLeft; jmp slrLeft   // <-
+slrNotLeft:
+    cmp #$1f; bne slrNotComp    // <- (the left-arrow key): complete
+    ldx readStrMode
+    bne slrReqComp
+slrNotComp:
+    // existing dispatch
+    cmp #$81; bne slrNotRet; jmp slrReturn  // RETURN
+slrNotRet:
+    cmp #$80; bne slrNotDel; jmp slrDel     // DEL
+slrNotDel:
+    cmp #$80                    // $80+ = special (STOP $83, etc.) -- never echo
+    bcc slrCharOk
+    jmp slrNoop
+slrCharOk:
+    // regular char -- write at readStrPos, overwrite if mid-line
+    ldy readStrPos; cpy readStrMax; bcc slrRoom  // room available
+    jmp slrNoop                                   // at max, no room
+slrRoom:
+    lda readStrBuf; sta kPtr    // restore kPtr (clobbered by cursorAddr)
+    lda readStrBuf+1; sta kPtr+1
+    lda slrChar
+    sta (kPtr),y                // store at current position
+    cpy readStrLen              // pos vs len
+    bcc slrCharDone              // pos < len -> overwrite, don't inc len
+    inc readStrLen              // pos == len -> append
+slrCharDone:
+    inc readStrPos
+    lda slrChar
+    jsr slrPutChar              // writes char, advances cursor
+slrNoop:
+    jsr slrBlinkReset
+    jmp slrLoop
+
+// --- the mode's request keys: leave the line open for the caller (C=1) ---
+//  A = 1 (CRSR-up), 2 (CRSR-down) or 3 (the left-arrow key). The line stays as
+//  it is -- readStrLen and readStrPos are kept and readStrLost marks it -- so the
+//  caller redraws what it wants and calls again with the same buffer, which
+//  resumes it.
+slrReqOlder:
+    lda #1
+    bne slrRequest              // always
+slrReqNewer:
+    lda #2
+    bne slrRequest              // always
+slrReqComp:
+    lda #3
+slrRequest:
+    sta slrChar                 // the code, held across the blink reset
+    jsr slrBlinkReset
+    lda readStrBuf; sta kPtr
+    lda readStrBuf+1; sta kPtr+1
+    ldy readStrLen
+    lda #0
+    sta (kPtr),y                // terminate the line where it stands
+    tya; clc; adc kPtr; sta kPtr
+    bcc slrReqTail
+    inc kPtr+1
+slrReqTail:
+    lda #1; sta readStrLost     // the next call with this buffer resumes the line
+    lda slrChar
+    sec                         // C=1 -> A is a request code, not a length
+    rts
+
+// --- slrHome -- move cursor to start of input ---
+slrHome:
+    lda #0; sta readStrPos
+    ldx #0
+    ldy readStrStartRow
+    jsr kSetCursor
+    jmp slrNoop                 // blink reset, next key
+
+// --- slrRight -- move cursor right within typed text ---
+slrRight:
+    lda readStrPos; cmp readStrLen; bcc slrRightGo  // not at end
+    jmp slrNoop                                      // at end, no-op
+slrRightGo:
+    inc readStrPos
+    inc cursorCol
+    lda cursorCol; cmp #SLR_COLS; bcc slrRightDone  // no wrap needed
+    lda #0; sta cursorCol
+    inc cursorRow
+slrRightDone:
+    jmp slrNoop                 // blink reset, next key
+
+// --- slrLeft -- move cursor left within typed text ---
+slrLeft:
+    lda readStrPos; bne slrLeftGo  // not at start
+    jmp slrNoop                    // at start, no-op
+slrLeftGo:
+    dec readStrPos
+    lda cursorCol; bne slrLeftDec
+    // at column 0 -- reverse-wrap to previous line
+    lda cursorRow; bne slrLeftWrap
+    jmp slrNoop                   // at home, nowhere to go
+slrLeftWrap:
+    dec cursorRow
+    lda #SLR_LAST_COL; sta cursorCol
+    jmp slrNoop                 // blink reset, next key
+slrLeftDec:
+    dec cursorCol
+    jmp slrNoop                 // blink reset, next key
+
+// --- slrDel -- delete character before cursor ---
+slrDel:
+    lda readStrPos; bne slrDelOk  // something before cursor
+    jmp slrNoop                   // nothing before cursor
+slrDelOk:
+    cmp readStrLen              // pos vs len
+    bcc slrDelMid                // pos < len -> delete mid-line
+    // pos == len -> delete last char. Cursor is PAST the last char
+    // (at the next type position), so move back FIRST, then erase.
+    dec readStrLen
+    dec readStrPos
+    lda cursorCol; bne slrDelGo
+    lda cursorRow; bne slrDelWrap
+    jmp slrNoop                   // at home (shouldn't happen: readStrPos > 0)
+slrDelWrap:
+    dec cursorRow; lda #SLR_LAST_COL; sta cursorCol
+    bne slrDelErase
+slrDelGo:
+    dec cursorCol
+slrDelErase:
+    lda cursorOn
+    pha                         // old cursorOn
+    lda #0; jsr kCsrBoth         // disable cursor
+    lda cursorCol
+    tax
+    ldy cursorRow
+    lda #$20
+    jsr blitChar                // erase (blit space glyph)
+    sei                         // atomic: curTask + cursor globals + the
+                                // REU DMA must not interleave with a switch
+    ldx curTask
+    lda taskShadowFlag,x
+    beq slrDelNoShadow
+    lda #$20
+    sta kArg+6
+    jsr pcShadowChar            // mirror the erase too (cursor = erased cell)
+slrDelNoShadow:
+    cli
+    pla
+    jsr kCsrBoth                 // restore cursorOn
+    jmp slrNoop                 // blink reset, next key
+
+// --- slrDelMid -- delete at mid-line, shift buffer left, redraw tail ---
+//  The cursor sits one cell right of the deleted character (at the old position),
+//  so it is put on the deleted cell first; the redraw then writes the shifted tail
+//  over it and blanks the cell past the line's new end.
+slrDelMid:
+    dec readStrPos              // position of char to delete
+    dec readStrLen
+    // shift buffer left: buf[i] = buf[i+1] for i=pos..len-1
+    lda readStrBuf; sta kPtr
+    lda readStrBuf+1; sta kPtr+1
+    ldy readStrPos
+slrDelShiftLoop:
+    cpy readStrLen; bcs slrDelRedraw
+    iny                         // y = i+1
+    lda (kPtr),y               // buf[i+1]
+    dey                         // y = i
+    sta (kPtr),y               // buf[i] = buf[i+1]
+    iny                         // y = i+1 -> next i
+    bne slrDelShiftLoop         // always (Y >= 1 here)
+slrDelRedraw:
+    lda cursorOn; pha           // save cursorOn (kPrintChar clobbers X)
+    lda #0; jsr kCsrBoth         // disable + tail sync
+    jsr slrCurToPos             // onto the deleted character's cell
+    ldy readStrPos
+slrDelRedrawLoop:
+    cpy readStrLen; bcs slrDelClearTail
+    lda readStrBuf; sta kPtr    // every pass: kPrintChar clobbers kPtr (the matrix
+    lda readStrBuf+1; sta kPtr+1 //   address) as well as Y
+    tya; pha                    // the index, saved BEFORE the character is loaded
+    lda (kPtr),y                //   (A has to reach kPrintChar as the character)
+    jsr slrPutChar              // writes char, advances cursor (wraps lines itself)
+    pla; tay
+    iny
+    bne slrDelRedrawLoop        // always (Y >= 1 here)
+slrDelClearTail:
+    lda #$20; jsr slrPutChar    // blank the cell past the new end of the line
+    jsr slrCurToPos             // back to readStrPos
+    pla
+    jsr kCsrBoth                 // restore + tail sync
+    jmp slrNoop
+
+// --- slrPutChar -- kPrintChar that keeps readStrStartRow on the line ---
+//  A wrap off the scroll region's last row scrolls the region up one and leaves
+//  the cursor on that row (wrapClamp), so the line's first row has moved up with
+//  the screen: column 0 on the SAME row as before the print means exactly that.
+//  In: A = the character. Clobbers A, X, Y (as kPrintChar does).
+slrPutChar:
+    tax                         // the character
+    lda cursorRow
+    pha                         // the row before the print
+    txa
+    jsr kPrintChar
+    pla
+    ldx cursorCol
+    bne slrPcRts                // no wrap
+    cmp cursorRow
+    bne slrPcRts                // wrapped onto the next row: nothing scrolled
+    dec readStrStartRow         // the region scrolled under the line
+slrPcRts:
+    rts
+
+// --- slrCurToPos -- put the cursor on the cell of readStrPos ---
+//  The line starts at column 0 of readStrStartRow (HOME's assumption too).
+//  Clobbers A, X, Y.
+slrCurToPos:
+    ldx #0
+    ldy readStrStartRow
+    jsr kSetCursor              // cursor to start of input
+    ldy readStrPos; beq slrCtpDone
+slrCtpAdvance:
+    inc cursorCol
+    lda cursorCol; cmp #SLR_COLS; bcc slrCtpSkip
+    lda #0; sta cursorCol
+    inc cursorRow
+    lda cursorRow; cmp #SLR_ROWS; bcc slrCtpSkip  // clamp to last row
+    dec cursorRow
+slrCtpSkip:
+    dey; bne slrCtpAdvance
+slrCtpDone:
+    rts
+slrReturn:
+    jsr slrBlinkReset               // reset blink for clean restart
+    lda readStrBuf; sta kPtr    // restore buffer pointer
+    lda readStrBuf+1; sta kPtr+1
+    ldy readStrLen              // Y = return value
+    lda #0; sta readStrLen      // clear global so stale state isn't saved by switchView
+    sta (kPtr),y                // null-terminate
+    // advance kPtr past terminator (like kPrintString convention)
+    tya; clc; adc kPtr; sta kPtr
+    bcc slrRts; inc kPtr+1
+slrRts:
+    rts
+
+// --- slrEnter -- the line's start: a fresh line, or the one left unfinished ---
+//  In:  X = maxLen (bit 7 = the line-editor keys are wanted), kPtr = the caller's
+//       buffer (kReadString's contract)
+//  Out: fresh line -> readStrMax = X without bit 7, readStrMode = bit 7, readStrLost
+//       = 0, returns into slrGo
+//       resumed    -> readStrLost = 0, continues at slrLoop with the line as it was
+//       (the mode is the one the fresh call stored: same caller, same buffer)
+//  Clobbers A
+slrEnter:
+    lda readStrLost
+    beq slreFresh                // nothing left unfinished
+    lda #0
+    sta readStrLost             // consumed either way
+    lda kPtr
+    cmp readStrBuf
+    bne slreFresh                // another buffer: a new line
+    lda kPtr+1
+    cmp readStrBuf+1
+    bne slreFresh
+    pla                         // resume: drop the return into slrGo, so slrLoop's
+    pla                         //   eventual rts goes to kReadString's caller
+    jmp slrLoop
+slreFresh:
+    lda #0
+    sta readStrLost
+    txa
+    and #$80
+    sta readStrMode             // the caller wants the line-editor keys
+    txa
+    and #$7f
+    sta readStrMax              // ... and that is not part of the length
+    rts
+
+// --- slrLostKeep -- slrLoop's exit when the task loses focus mid-line ---
+//  Marks the line unfinished, then returns empty (Y = 0): the
+//  caller yields and retries, and the retry with the same buffer resumes.
+slrLostKeep:
+    lda #1
+    sta readStrLost
+    ldy #0
+    rts
+
+// --- slrBlinkReset -- the next blink tick redraws the cursor from scratch ---
+//  The kernel's blinkReset (keyboard.inc), copied: two stores are cheaper than a
+//  published entry. Clobbers A.
+slrBlinkReset:
+    lda #0; sta cursorVisible
+    lda #1; sta blinkTick
+    rts
+
+slrChar:
+    .byte 0                     // the key being handled (re-read after the cursor restore)
 .label stringLibEnd = *

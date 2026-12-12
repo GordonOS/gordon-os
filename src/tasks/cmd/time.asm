@@ -17,14 +17,14 @@ timeBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word timeEnd - time         // +5:  code size
     .byte 0, 0, 0                // +7:  data size (0), ZP base, ZP len
-    .word (1 << LIB_TIME)        // +10: libMask
+    .word (1 << LIB_TIME) | (1 << LIB_SCREEN)        // +10: libMask
     .byte timeNameEnd - timeName // +12: name len
 timeName:
     .text "time"
 timeNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - timeBinStart), 0
+    HeaderTail(timeBinStart)
 
 .import source "time.inc"
 .label timeEnd = *

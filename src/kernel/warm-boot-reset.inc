@@ -13,9 +13,10 @@
 //        * the patched jump entries still point into pool pages the fresh
 //          bitmap calls free. The next task loaded into those pages is entered
 //          through a library entry -- straight into its own code from the wrong
-//          entry point -- with the cold stubs gone, so nothing can re-trap it.
+//          entry point -- and nothing is left to re-trap it.
 //      Fix: call the loader's own `libFree` for EVERY id. libFree returns the
-//      pages, re-points every call entry at its cold stub and sets
+//      pages, re-points every call entry at its cold path (`jsr libLazy`, or
+//      `jmp libTrap` for an eager library) and sets
 //      libStartPage = $FF; for a library that was never loaded it returns at
 //      once. Walking every id rather than the refcounted ones is deliberate:
 //      the case to repair is precisely a LOADED library sitting at refcount 0.
@@ -52,7 +53,7 @@ warmBootReset:
 lraLoop:
     txa
     pha
-    jsr libFree                 // X = lib id: pages back, cold stubs re-pointed
+    jsr libFree                 // X = lib id: pages back, cold entries re-pointed
     pla
     tax
     lda #0

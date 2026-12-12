@@ -583,29 +583,15 @@ gkPtShow:
     rts
 
 // ==========================================
-//  gkExit -- hand the display back, then leave
+//  gkExit -- leave: the exit hands the display over and frees the screen
 // ==========================================
-//  Hand the display back BEFORE freeing the surface, or the VIC is left pointing
-//  at a freed surface.
-//  The parent is the shell: give it the display if it is still alive, otherwise
-//  leave the hand-off to sysExit.
+//  The display and the surface are sysExit's: it hands the display over while the
+//  surface still exists, then releases the slot.
 gkExit:
     //  Music first: stop the player, reap the child and hand the tune buffer back while our
     //  own pages are still ours to run on (the reap yields, so it cannot happen after
     //  the surface goes or the pool has been told we are leaving).
     jsr gkMusicBye
-    lda #SYS_GETTID
-    jsr syscall
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq gkExitFree
-    tax
-    lda taskState,x
-    beq gkExitFree
-    jsr kSwitchView             // X = the shell (kSwitchView preserves X)
-gkExitFree:
-    jsr kFreeScreen
     lda #SYS_EXIT
     jsr syscall
 
@@ -689,55 +675,32 @@ gkKeyHit:
     rts
 
 //  gkJoyBits -- the stick in port 2 as the same bits.
-//  The stick's five lines are PA0-PA4 of CIA #1, and the kernel's keyboard scan
-//  WRITES $DC00 to drive the matrix columns -- so a plain `lda $dc00` reads back
-//  the column the scan last left driven, not the stick. The read is therefore:
-//  save DDRA, make the port an input, read it, put DDRA back -- all inside SEI,
-//  because a scan that ran in that window would drive nothing and see a phantom
-//  "no keys". The C64's pull-ups make a released line read 1, so the port is
-//  ACTIVE LOW and its five bits are inverted once before any test.
-//  The bits are tested INDIVIDUALLY: a paddle needs left and right distinguishable
-//  in the SAME frame, so this is not a priority chain.
+//  joy.lib reads the port (docs/lib-joy.md) and returns it active-high, so every
+//  test below reads "bit set = pressed"; it returns 0 while the game is not on
+//  the display. The bits are tested INDIVIDUALLY: a paddle needs left and right
+//  distinguishable in the SAME frame, so this is not a priority chain.
 gkJoyBits:
-    php
-    sei
-    lda $dc02
-    pha                         // DDRA: the kernel's scan needs it as output
-    lda #0
-    sta $dc02
-    lda $dc00                   // now this is the stick
+    lda #JOY_READ
+    ldx #2
+    jsr kJoyCall                // A = JOY_* bits held, 1 = pressed
     sta GK_JOYRAW
-    pla
-    sta $dc02                   // DDRA back before anything can scan again
-    plp
-    //  WARNING: THE FIVE BITS ARE INVERTED HERE, ONCE. A released line reads 1
-    //  through the C64's pull-ups, so the port is active low; after this every
-    //  test below reads "bit set = pressed". Taking the raw byte as if 1 meant
-    //  pressed latches ALL FIVE bits on an empty port, which sets BOTH
-    //  directions -- and both directions down cancels, so the paddle never moves
-    //  while the keyboard-only bits (the quit edge) keep working, which reads as
-    //  "the directions alone are broken".
-    lda GK_JOYRAW
-    and #%00011111              // PA0-PA4 are the stick; PA5-PA7 are not
-    eor #%00011111
-    sta GK_JOYRAW               // now 1 = pressed
     lda #0
     sta GK_JTMP
     lda GK_JOYRAW
-    and #%00000100              // left (PA2)
+    and #JOY_LEFT
     beq gkJNotLeft
     lda #GK_B_LEFT
     sta GK_JTMP
 gkJNotLeft:
     lda GK_JOYRAW
-    and #%00001000              // right (PA3)
+    and #JOY_RIGHT
     beq gkJNotRight
     lda GK_JTMP
     ora #GK_B_RIGHT
     sta GK_JTMP
 gkJNotRight:
     lda GK_JOYRAW
-    and #%00010000              // fire (PA4)
+    and #JOY_FIRE
     beq gkJNotFire
     lda GK_JTMP
     ora #GK_B_FIRE
@@ -2761,11 +2724,12 @@ gkHnStoreIt:
 //  so no tune is ever "too big" for this task.
 //  A failure here is silence with no child at all: the game plays without music and `ps`
 //  shows no child. It is NOT retried, because a kMalloc retry can EVICT another task.
-//  WARNING: NO kLibHold CALL, AND THAT IS THE POINT. filesys.lib is held for the whole
-//  session -- the hi-score table is WRITTEN at game over, and the child READS a tune file
-//  on every switch -- so there is no library left to hand back, and the call would be a
-//  no-op. The child can use those entries because a loaded library's jump entries are
-//  patched for the whole system, not per task.
+//  WARNING: NO kLibHold CALL, AND THAT IS THE POINT. `fswrite.lib` is held for the whole
+//  session -- the hi-score table is WRITTEN at game over -- so there is no library left to
+//  hand back, and the call would be a no-op. The child's tune reads go through the kernel's
+//  kReuFindFile/kReuDmaRange, so no filesystem read library is held; the child can use the
+//  write entries because a loaded library's jump entries are patched for the whole system,
+//  not per task.
 //  Clobbers A, X, Y and kArg.
 gkMusInit:
     lda #GK_MUS_WIN_PAGES

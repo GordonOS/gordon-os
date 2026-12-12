@@ -8,9 +8,12 @@
 //  On entry the 6502 has already pushed
 //  PCH, PCL, SR (hardware). We save the
 //  remaining registers, ack the CIA, and
-//  call the scheduler. The scheduler never
-//  returns to this invocation -- it RTS's
-//  into the NEXT task's irqRet below.
+//  call the scheduler. When the scheduler
+//  moves to another task it does not return
+//  to this invocation -- it RTS's into the
+//  NEXT task's irqRet below. When the task
+//  stays it returns, and this invocation
+//  resumes through irqResume.
 
 irqHandler:
     cld                         // ensure BCD off for kernel math
@@ -20,18 +23,20 @@ irqHandler:
     tya
     pha                         // save Y
 
-    // --- Dispatch. Two interrupt sources now: VIC raster + CIA Timer A. ---
-    //  $D019 is cleared by WRITING BACK what was read; $DC0D by READING it.
-    //  Each ack happens exactly once, and neither may be skipped -- a missing
-    //  VIC ack means the interrupt re-fires forever and the machine locks up.
-    lda $d019
-    beq irqNotVic
-    sta $d019                   // ack raster (also clears any collision flag)
-    jsr rasterCommit            // sprite state -> $D000-$D02E in vblank.
-                                // Runs with I=1: no CLI, no kernel calls, no
-                                // kernel ZP.
+    //  BRK comes through this vector too. Its pushed status has B set, which no
+    //  hardware interrupt sets, so a task that executes $00 -- running into zeroed
+    //  memory, or a deliberate panic -- is told apart here and killed (irqBrk),
+    //  instead of being resumed past each BRK to keep running wild.
+    tsx
+    lda $0104,x                 // the status pushed on entry (Y, X, A are $0101-3)
+    and #$10
+    bne irqBrk
 
-irqNotVic:
+    // --- Dispatch. One interrupt source: CIA #1 Timer A, the scheduler tick. ---
+    //  The VIC raster interrupt is off ($D01A = 0, init.inc): the per-frame work
+    //  (the sprite commit, the frame counter, the colours, the fine scroll) runs
+    //  from the NMI frame service (nmi.inc), which `sei` cannot hold off.
+    //  $DC0D is cleared by READING it, exactly once.
     lda $dc0d                   // ack CIA #1 Timer A
     and #$01                    // ONLY Timer A may reach the scheduler --
     beq irqResume               // a raster-only interrupt must not switch
@@ -54,16 +59,33 @@ irqSleepLp:
     sta taskState,x             // wake up
 irqSleepNext:
     inx
-    bne irqSleepLp              // always branches (totalTasks <= MAX_TASKS=24)
+    bne irqSleepLp              // always branches (totalTasks <= MAX_TASKS)
 
 irqSleepDone:
-    jsr switchTask              // context switch (does NOT return)
+    //  RUN/STOP+RESTORE (nmiHandler, main.asm) names a task in breakReq; it is killed
+    //  here, through the same sysKill a BRK uses, on a tick when it is the task
+    //  running -- so a task that hangs in a loop is caught on its next turn. A request
+    //  whose task has died meanwhile is dropped, so it cannot hit a later occupant.
+    ldx breakReq
+    bmi irqNoBreak              // $FF: nothing asked for
+    lda taskState,x
+    beq irqBreakDrop            // the task is gone already
+    cpx curTask
+    bne irqNoBreak              // not its turn: catch it when it runs
+    lda #$ff
+    sta breakReq
+    jmp sysKill                 // X = curTask: the forcible teardown, never returns
+irqBreakDrop:
+    lda #$ff
+    sta breakReq
+irqNoBreak:
+    jsr switchTask              // stay (returns) or move to the next task
 
 // ==========================================
-//  irqResume -- a raster-only interrupt resumes
-//  The interrupted code continues; no context switch. Same epilogue the
-//  scheduler's RTS falls into (section 4.3) -- there is nothing new to write: entry
-//  pushed PCH/PCL/SR (hardware) then A/X/Y (software), so irqRet unwinds it.
+//  irqResume -- the task that was interrupted resumes
+//  Reached two ways, both with the same epilogue: a raster-only interrupt, and
+//  switchTask's RTS when it decides the running task stays. Entry pushed
+//  PCH/PCL/SR (hardware) then A/X/Y (software), so irqRet unwinds it.
 // ==========================================
 irqResume:
     jmp irqRet
@@ -81,3 +103,25 @@ irqRet:
     tax
     pla                         // -> A
     rti                         // pop SR, PCL, PCH -> task
+
+// ==========================================
+//  irqBrk -- the running task executed BRK: record where, then kill it
+//  X = the stack index from the entry test. The PC that BRK pushes is its own
+//  address + 2. sysKill on curTask is the forcible teardown (surface, threads,
+//  pages, semaphores) and ends in `jmp reschedule`, so this never returns: the
+//  task's frame is abandoned with the rest of its stack. A hardware interrupt that
+//  was pending as well stays asserted and is taken after the switch. crashSlot is
+//  written last: it is what the shell polls (shCrashReport), and $FF means "none".
+// ==========================================
+irqBrk:
+    sec
+    lda $0105,x
+    sbc #2
+    sta crashPcLo
+    lda $0106,x
+    sbc #0
+    sta crashPcHi
+    lda curTask
+    sta crashSlot
+    tax                         // sysKill's target: the running task itself
+    jmp sysKill

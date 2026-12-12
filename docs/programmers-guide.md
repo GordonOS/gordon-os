@@ -18,12 +18,14 @@
 >
 > Learning the ropes by writing code: **[tutorial.md](tutorial.md)** — a guided path
 > from an empty file to a shipped task or command.
+>
+> Building a game: **[games.md](games.md)** — the screen, sprites and the multiplexer,
+> raster splits, scrolling, input, sound effects, the frame and pool budgets, and a
+> skeleton to start from.
 
 Tasks are preempted by the CIA timer, so they do not need to yield — but a task
 with nothing to do should sleep (`syscall 13`) or yield (`syscall 3`) rather
 than spin, and a task must never return with `rts`: it loops or `exit`s.
-
----
 
 ---
 
@@ -597,8 +599,9 @@ Two more costs:
 **So every interactive task must end itself** on a key the user can find (the `q`
 key in the demos, `STOP+Q`/`STOP+X` in `edit`, the `exit` command in BASIC), print
 that key somewhere while it runs, and call `SYS_EXIT` on both the quit path and the
-normal completion path. `SYS_EXIT` frees the surface and hands the display back,
-which is also what returns the shell. A deliberately endless task is acceptable
+normal completion path. `SYS_EXIT` hands the display back and frees the surface —
+the exit path releases it whether or not the task called `kFreeScreen` — which is
+also what returns the shell. A deliberately endless task is acceptable
 only when it never takes the display and never pins its pages (`clock`, or
 `sidplay` with an endless repeat count) — see
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md) §7.
@@ -1013,7 +1016,8 @@ This also transfers keyboard focus to the calling task. Use F-keys or the `view`
 
 ### Sharing a Screen
 
-A task can attach itself to another task's surface via `kShareScreen`. Both
+A task can attach itself to another task's surface via `kShareScreen` (a `screen.lib` call:
+declare `LIB_SCREEN`, as every command does). Both
 tasks then write to the same surface — ideal for overlay displays.
 
 ```asm
@@ -1162,8 +1166,8 @@ each showing its own art and its own settings.
 ### The model
 
 - **8 slots** — the VIC's maximum, and every one is an ordinary task sprite:
-  `SPR_SLOT0..SPR_SLOT7` = `$02C0 $0300 $0340 $0380 $03C0` (the low band, below
-  the video matrix) and `$0F00 $0F40 $0F80` (the high band). A slot is a fixed
+  `SPR_SLOT0..SPR_SLOT7` = `$0200 $0240 $0280 $02C0 $0300 $0340 $0380 $03C0` (pages 2 and 3, below the video
+  matrix). A slot is a fixed
   64-byte-aligned block in VIC bank 0 holding **exactly one frame**; slots are
   neither allocated nor moved, and nothing can replace them (`$1000-$1FFF` is
   char ROM *to the VIC* — sprite fetches included — and `$2000-$3FFF` is the
@@ -1476,8 +1480,8 @@ scheduler's tick and the display's frame are not the same clock.
 
 #### What is already locked: the publish
 
-The commit writes `$D000-$D02E`, `$D010` and `$07F8-$07FF` **only at raster line
-0**, once per frame, in the vertical blank. A position written at *any* point
+The commit writes `$D000-$D02E`, `$D010` and `$07F8-$07FF` **only below the
+picture**, once per frame, from the NMI frame service. A position written at *any* point
 during frame N therefore appears whole at the start of frame N+1: there is no bad
 moment to call a setter, and no way for your arithmetic to show a sprite in two
 places. That is what "raster-locked" means here — the price is **one frame of
@@ -1485,27 +1489,26 @@ latency**, and the rule "read back your own state, never `$D000`".
 
 Two boundaries to know:
 
-- **The deadline guard.** If the commit is late — a long `SEI` burst straddling
-  line 0, e.g. a big REU transfer or a screen clear — it publishes **nothing at
-  all** and the sprite holds its previous position for that frame. A hold, not a
-  split, and only under a burst that also comes from the task that *owns* the
-  display.
-- **A sprite in the top border (y < 31) is not covered**, because the beam has
-  already drawn it when the commit runs. The guard is a fixed line, not a
-  per-sprite scan. This is an accepted tear: a design limit, not
-  a bug to file.
+- **The commit is not held off by `SEI`.** It runs from the NMI frame service below
+  the picture (PAL line 300, NTSC 13), so it lands every frame while tasks print
+  and scroll. It skips a frame only when an REU transfer held the NMI past its
+  window, or while `kSpritePos` is writing a position: the sprite holds its
+  previous position for that frame — a hold, never a split.
 
-You cannot go finer than that, so don't try: `$D012`/`$D019`/`$D01A` are
-kernel-owned, and there is **no sprite multiplexing** — one slot is one position
-per frame. Raster-locked means *per frame*, not *per raster line*.
+For the sprite calls, raster-locked means *per frame*: one slot is one position per
+frame. More than eight sprites is therefore [`sprmult.lib`](lib-sprmult.md), which moves
+the slots down the screen at raster splits and gives you sixteen virtual ones — see
+[games.md](games.md) §7 and the splits below. Code of your own at chosen raster lines is
+the [frame hook and raster
+splits](#smooth-scrolling-frame-hooks-and-raster-splits) chapter's subject.
 
 #### What you must lock: sampling, then quantisation
 
 **1. Sample the display's clock, not the scheduler's.** The tick runs at
 **59.2 Hz** and the display at **50.1 Hz**, so an animation stepped once per tick
 gets **1.18 updates per frame** — some frames show two steps, the next none.
-`frameCount` (`$CFF8`) is incremented by the commit at line 0 *before* the
-deadline guard, so it ticks exactly once per frame even when a commit is skipped.
+`frameCount` (`$CFFF`) is incremented by the NMI frame service once per frame,
+below the picture, so it ticks exactly once per frame even when a commit is skipped.
 Compare it for **change** — it is 8-bit and wraps, so never for frames elapsed:
 
 ```asm
@@ -1548,8 +1551,9 @@ stutter that no amount of speed arithmetic removes; use only the ramp and you ge
 
 **3. Don't reach for the raster yourself.** No `$D012` polling to "wait for the
 frame" (that burns the CPU you were trying to save, and the counter is the same
-information), no reading `$D000`/`$D010` back, no writing sprite registers, no
-attempt to hit a particular raster line. Also remember the sprite arena is the
+information), no reading `$D000`/`$D010` back, no writing sprite registers. To
+act at a particular raster line, use a
+[raster split](#raster-splits) rather than a polling loop. Also remember the sprite arena is the
 display window: **x 24..320, y 50..229** (above), so a "position" you can trust
 is one you computed from your own state.
 
@@ -1568,10 +1572,10 @@ to avoid — a ball that jumps two pixels in one frame and none in the next
   walk-cycle frame is fine), never once per displayed frame for all eight — and
   pre-load frame 0 *before* you enable the sprite, so the first thing on screen
   is complete art.
-- **The commit runs at raster line 0** and has a deadline: a commit that reaches
-  the raster past `SPR_COMMIT_DEADLINE` (line 30) publishes **nothing at all**,
-  because publishing a new X after the beam has reached that sprite splits it.
-  The position then holds for one frame — a hold, not a tear.
+- **The commit runs from the NMI, below the picture** (PAL line 300, NTSC 13).
+  A frame whose NMI an REU transfer held past its window publishes **nothing**,
+  and so does one in which `kSpritePos` is mid-write; the position then holds for
+  one frame — a hold, not a tear.
 - The sprite data pointers (`$07F8-$07FF`) live inside the per-surface video
   matrix (`$0400-$07FF`) that `surfLoad` DMAs on every display switch, so the
   commit re-applies them every frame. That self-heals them after any surface DMA;
@@ -1644,9 +1648,10 @@ wide; only the detail is halved.
   surface switch) straddles the commit line: the transfer holds the bus and the
   commit lands late. The deadline guard turns the common case into a one-frame
   hold instead, but the tear is a known limit of the design, not a bug to file.
-- **No sprite multiplexing.** One frame per slot per line, eight slots, no raster
-  splitting. A ninth sprite needs a second slot and a Y-split, which this OS does
-  not provide.
+- **Eight sprites is the kernel's limit; more needs `sprmult.lib`.** One frame per
+  slot per line and eight slots, so a ninth sprite needs a second slot lower down the
+  screen at a raster split. `sprite.lib` does not do that; the separate multiplexer
+  library does — see [More sprites than eight](#more-sprites-than-eight--sprmultlib).
 - **The sprite state of a task that is not displayed is parked, not simulated.** A
   background sprite task's setters all return `C=1` (not the display owner), so its
   sprites do not move while it is off screen; it resumes exactly where it left when
@@ -1665,6 +1670,634 @@ wide; only the detail is halved.
   live in one 24×21 frame like everything else.
 
 ---
+
+## More sprites than eight — `sprmult.lib`
+
+The VIC has eight sprite slots, and `sprite.lib` publishes them once a frame from
+the shadow. To show **more than eight sprites at once** you have to reuse a slot
+lower down the screen: write it again at a raster line the beam has not reached
+yet. `sprmult.lib` (lib 12, calls 49-53) does exactly that, on top of the kernel's
+raster splits — you give it **virtual sprites** and it decides which hardware slot
+paints each one, when, and what to write.
+
+Use it when a game needs 9-16 independently moving sprites (balls, bullets,
+bugs). Do **not** use it for the sprites an ordinary task has — for eight or
+fewer, `sprite.lib` is cheaper, simpler, and never drops one.
+
+| | |
+|---|---|
+| Library id | 12 (`LIB_SPRMULT`) |
+| Declared | `sprmult` in the task's `libMask`, **eager** — loaded at spawn |
+| Costs | 6 pool pages, several thousand cycles of `kSpriteVUpdate` per frame |
+| Virtual sprites | 16 (`SPRM_VCOUNT`) |
+| Pairs with | `sprite.lib` — the sheet loader and the art |
+
+### The five calls
+
+| Call | Input | Output |
+|---|---|---|
+| `kSpriteVPos` (49) | `X` = virtual 0-15, `A` = x low byte, `Y` = y, `C` = x high bit | `C=0` placed / `C=1` rejected |
+| `kSpriteVLook` (50) | `A` = virtual, `X` = colour 0-15, `Y` = image slot 0-7 | `C=0` / `C=1` |
+| `kSpriteVHide` (51) | `A` = virtual | `C=0` / `C=1` |
+| `kSpriteVUpdate` (52) | `kPtr`/`kPtr+1` = your own frame hook, or 0 | `C=0` / `C=1` |
+| `kSpriteVOff` (53) | — | `C=0` always |
+
+`kSpriteVPos` has `kSpritePos`'s register shape on purpose, so a game moving from
+hardware sprites to virtual ones changes the call name and nothing else. Placing a
+sprite **turns it on**: there is no separate "show" call. `kSpriteVLook` sets the
+colour and picks one of the eight 64-byte image blocks you loaded with
+`kSpriteSheet`/`kSpriteFrame`.
+
+Every call except `kSpriteVOff` is **focus-guarded**: it returns `C=1` and changes
+nothing when the calling task is not the displayed one. That is the design — a
+virtual sprite only exists on the picture its task owns.
+
+`kSpriteVPos`/`kSpriteVLook`/`kSpriteVHide` clobber `A`, `X`, `Y` and `kArg..kArg+7`.
+`kSpriteVUpdate` also clobbers `kPtr` and `reuFsPtr` (it calls `sprInstall`).
+
+### A complete task
+
+```asm
+; ---- once, after the task owns the display (see "Screen Patterns") ----
+    lda #<sheet
+    sta kPtr
+    lda #>sheet
+    sta kPtr+1
+    lda #0                      ; A = the slot to load: image slot 0
+    jsr kSpriteSheet            ; C=1: no art -- show nothing, or exit
+    bcs noArt
+    lda #0                      ; ...the same slot
+    ldx #0                      ; frame 0 of the sheet
+    jsr kSpriteFrame
+
+; ---- once per virtual sprite: its colour and its image ----
+    ldx #0                      ; v = 0
+look:
+    stx keep                    ; kSpriteVLook clobbers X: park the index
+    txa                         ; A = the virtual sprite
+    ldx #1                      ; X = colour (1 = white)
+    ldy #0                      ; Y = image slot 0 -- sixteen may share one
+    jsr kSpriteVLook            ; C=1: not the display owner
+    ldx keep
+    inx
+    cpx #16
+    bcc look
+
+; ---- once per DISPLAYED frame ----
+loop:
+    lda frameCount              ; $CFFF, incremented by the raster service
+    cmp lastFrame
+    beq noStep                  ; same frame as last time: nothing to rebuild
+    sta lastFrame
+    ldx #0
+move:
+    stx keep                    ; kSpriteVPos clobbers X: park the index
+    lda vxHi,x                  ; the ninth x bit ...
+    lsr                         ;   ...into C
+    lda vxLo,x                  ; A = x low byte (LDA leaves C alone)
+    ldy vy,x                    ; Y = y
+    jsr kSpriteVPos             ; X = virtual, A = x lo, Y = y, C = x high
+    ldx keep
+    inx
+    cpx #16
+    bcc move
+    lda #0                      ; no chained hook
+    sta kPtr
+    sta kPtr+1
+    jsr kSpriteVUpdate          ; build the schedule, take the frame hook
+noStep:
+    lda #SYS_YIELD
+    jsr syscall                 ; never starve the scheduler
+    jmp loop
+
+; ---- before exit ----
+    jsr kSpriteVOff             ; hand the frame hook back
+    lda #SYS_EXIT
+    jsr syscall
+```
+
+`keep` is one byte of the task's own instance data (never zero page: ZP belongs
+to whichever task was interrupted). `sprmult` (`src/tasks/dynamic/sprmult.inc`) is
+the full worked example, with eight-byte fractional velocities and wall bounces.
+What matters is the order: **place every sprite, then call `kSpriteVUpdate` once**,
+once per frame.
+
+### Running your own code at every split
+
+`kSpriteVUpdate` takes `kPtr` = *your* frame hook, and the multiplexer chains to it
+at every event: `X = 0` at the frame call, then `1, 2, …` at each split. That is how
+a game draws a status bar at a split's line or counts bands:
+
+```asm
+    lda #<myHook                ; before kSpriteVUpdate
+    sta kPtr
+    lda #>myHook
+    sta kPtr+1
+    jsr kSpriteVUpdate
+
+myHook:                         ; NMI context: no kernel call, no REU, no ZP
+    inc myEvents                ; your own bytes are fine
+    rts
+```
+
+Two rules and one budget: it must **not** write the sprite registers or
+`splitLineLo`/`splitLineHi`, it may use **2 stack bytes** (the library's own call
+takes the other two), and it must live in **your task's code** — not in a library
+that can be released or reloaded, since the NMI jumps straight to that address.
+
+### How the schedule is built — and why a sprite can drop out
+
+Once a frame `kSpriteVUpdate` sorts the placed virtual sprites by `y` and divides
+them into **bands**. A band is a group of sprites written at one raster split, and
+it can hold any subset of the eight slots. The rules that decide the layout, all
+from `src/libs/sprmult.asm`:
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `SPRM_LEAD` | 20 | the first band of a frame splits this many lines above its first sprite — the room its publish needs (measured: 14 lines for a full band) |
+| `SPRM_MIN_LEAD` | 14 | the least room any later band's publish may have above its first sprite |
+| `SPRM_PUB` | 16 | the least distance between two bands, because two publishes must never overlap |
+| `SPRM_MARGIN` | 3 | slack between a slot's previous sprite ending and the band's split line |
+| `SPRM_SPR_H` | 21 | a sprite is 21 lines tall, so a slot is busy until `y + 21` |
+| `SPRM_YMIN` | 52 | the highest `y` that can be scheduled (the first line a sprite can show on) |
+| `SPRM_SPLITS` | 16 | bands per frame |
+
+Consequences you have to design around:
+
+- **A sprite above `y = 52` is not drawn.** The frame call runs in the bottom
+  border (the hook sees about line 47), so band 0 is published there and the
+  picture starts at line 52.
+- **Eight on a line is the hardware limit, and 38 lines is the reuse distance.**
+  A sprite the planner cannot place — no free slot, no room for another band — is
+  **not drawn that frame**. That is a frame drop, not a crash: it comes back as it
+  moves. A dense cluster shows the eight lowest. Two virtual sprites can share a
+  slot only if their `y` differ by `SPRM_MIN_LEAD` + 21 + `SPRM_MARGIN` = 38 lines,
+  so **at most eight sprites may lie inside any 38-line window** — see
+  *Guaranteeing that nothing is dropped* above for how to keep to it.
+- **A band's line is chosen, not fixed.** After the first band the planner takes
+  the earliest line that clears the band above it *and* has a slot free for the
+  band's first sprite, so a legal but tightly packed layout — eight sprites at `y`
+  and eight at `y+38` — is drawn in full. What it cannot do is give a band less
+  than `SPRM_MIN_LEAD` lines above its sprite, which is where the 38 comes from.
+- **Bands cost lines.** Two sprites closer than 16 lines apart cannot always share
+  one band if they need different slots, so a column of sprites 10 lines apart
+  fills the screen with bands long before it fills the slots.
+- **A virtual sprite's y is one byte, 64-249.** `kSpriteVPos` does not clamp it for
+  you; a sprite that leaves the range simply is not scheduled.
+- **x is 9 bits.** C is the ninth bit, so x can be 0-511; the sprite still hangs
+  over the border outside the window, exactly like a hardware sprite.
+
+### Guaranteeing that nothing is dropped
+
+The reuse distance is the number that matters: a slot can carry another sprite
+only if the second one's `y` is **38 lines** below the first (`SPRM_MIN_LEAD` 14 +
+the sprite's 21 + `SPRM_MARGIN` 3). With eight slots that means **no more than
+eight sprites may lie inside any 38-line window** — a ninth needs a ninth slot, and
+no planner can conjure one.
+
+That is a limit on your motion, not on the library, and it is easy to break: with
+sixteen balls free to roam the whole picture and nothing keeping them apart, 18% of
+frames had a sprite no slot could take (replaying 30,000 frames of `sprmult`'s
+first motion through the planner), with up to 11 sprites in one 38-line window at
+the worst instant.
+
+**Collisions are the natural fix, and they are enough on their own here.** Sprites
+that bounce off each other cannot pile into one band without first pushing through
+each other, so a crowded pit spreads itself out: four different pits of sixteen
+colliding balls ran 100,000 frames each with **no sprite dropped and no guard
+needed** in the measured average case.
+
+To turn that from an observation into a guarantee, `sprmult` adds a **crowd guard**.
+Before placing, it walks the balls and counts, for each one, how many others lie
+within `SPRM_REUSE` (38) lines of it in either direction. Eight others means nine
+balls inside one 38-line span — the pigeonhole, so no plan can draw it, and the
+frame's `y` values go back to the previous frame's copy (kept in `sprmYSnap`),
+which was drawable by induction. The frame you place is then always legal, the
+sprite is never lost, and the cost is invisible: a ball holds its `y` for one
+frame, 0.09% of frames at worst over the four measured pits.
+
+```asm
+; --- the crowd guard: revert y if any ball has eight others within 38 lines ---
+;   sprmYSnap is this frame's copy of every y BEFORE integrating
+sprmCrowd:
+    lda #0
+    sta sprmI                    ; the ball every other one is measured against
+sprmWi:
+    ldx sprmI
+    lda sprmYI,x
+    sta SPRM_T0
+    lda #0
+    sta sprmN
+    ldy #0
+sprmWj:
+    cpy sprmI
+    beq sprmWjNext               ; never count a ball against itself
+    lda sprmYI,y
+    sec
+    sbc SPRM_T0
+    bcs sprmWdy
+    eor #$ff                     ; |y_j - y_i|, both directions
+    sec
+    adc #0
+sprmWdy:
+    cmp #SPRM_REUSE              ; 38
+    bcs sprmWjNext               ; at or past the window: not crowding us
+    inc sprmN
+sprmWjNext:
+    iny
+    cpy #SPRM_BALLS
+    bcc sprmWj
+    lda sprmN
+    cmp #SPRM_SLOTS              ; 8 others = 9 balls there: not drawable
+    bcs sprmCrowdBack
+    inc sprmI
+    lda sprmI
+    cmp #SPRM_BALLS
+    bcc sprmWi
+    rts                          ; every window legal: place as built
+sprmCrowdBack:
+    ldx #SPRM_BALLS-1
+sprmCbLoop:
+    lda sprmYSnap,x              ; keep the last legal frame's y
+    sta sprmYI,x
+    dex
+    bpl sprmCbLoop
+    rts
+```
+
+The bounce and the pair test that go with it are `sprmBounce`, `sprmCollide` and
+`sprmHit` in `src/tasks/dynamic/sprmult.inc`.
+
+### Collisions between virtual sprites
+
+`kSpriteCollide` is **useless here**: it reports hardware-slot bits, and a slot
+carries several virtual sprites down the screen, so "sprite 3 touched something"
+cannot be attributed to one of yours. Do the test yourself — your own
+coordinates are the only thing that names a virtual sprite.
+
+A pit of balls can be anywhere, so there is no neighbour structure to exploit:
+`sprmult` tests all 120 pairs, and `|dy| < 21` rejects almost every pair in about
+a dozen cycles. A pair that overlaps is resolved **on the axis of least
+penetration** — the smaller overlap is the axis the balls actually met on, so a
+ball dropped onto another bounces **up** and two side by side bounce **apart**:
+
+```asm
+; --- the two halves: overlap, then an equal-mass elastic exchange ---
+;   touching: |x_i - x_j| < 24 and |y_i - y_j| < 21 (the VIC's own box)
+;   axis    : the smaller of |dx| and |dy| is the axis they met on
+;   closing : sign(dx) differs from sign(vx_i - vx_j) -- an `eor` of two sign bytes
+;   response: the velocities swap on that one axis, and the pair is pushed apart
+;             by one pixel, because a velocity exchange alone separates them only
+;             at the difference of their speeds
+```
+
+The velocity is signed fixed point — `vxF:vxL:vxH` in x (fraction byte
+first, then the integer byte, then the sign extension) and `vyF:vyI` in y — so a
+relative velocity is one `sbc` chain over the same bytes and its sign is the top
+bit of the last one. With speeds of one to two pixels an update the integer byte
+is real, so the chain has to run through it: comparing only the fractions gets
+the sign right for speeds under one pixel and wrong above that. Swapping the velocities is the exact elastic result for
+equal masses and keeps every ball at its own speed. The full routine is
+`sprmCollide`/`sprmHit` in `src/tasks/dynamic/sprmult.inc`.
+
+Between them the collisions and the crowd guard are what keep a sixteen-ball pit
+drawable: the guard alone would fire constantly without them, because nothing in
+the motion would keep the balls apart (see *Guaranteeing that nothing is
+dropped*).
+
+### Dos
+
+- **Call `kSpriteVUpdate` once per displayed frame**, gated on `frameCount`
+  changing. It is a full rebuild: calling it twice in a frame wastes thousands of
+  cycles, calling it less often means the schedule lags the positions.
+- **Animate on `frameCount`**, never on the scheduler tick — the tick is 59.2 Hz and
+  the display is 50.1 Hz, so a per-tick animation is sampled 1.18 times per frame.
+- **Load the art once**, with `kSpriteSheet`/`kSpriteFrame`, and share one image
+  block between virtual sprites unless they need different pictures. Eight blocks
+  are loaded once at startup in the demo, which is cheap and cannot be wrong.
+- **Call `kSpriteVOff` before you exit or hand the display away for good.** The
+  frame hook is an address inside the library's pages.
+- **Use `kSpriteVHide`** to take a sprite out of the schedule without losing its
+  position, colour and image; `kSpriteVPos` brings it back where it was.
+- **Keep hires and multicolour virtual sprites in different slot columns** (see the
+  don'ts).
+- **Budget the pool**: the library is eager, so its 6 pages are part of the spawn
+  pre-need sum (`tools/check-pool-budget.ps1` shows the row).
+
+### Don'ts
+
+- **Don't `kLibHold` it, and don't let the last task that declares it die while its
+  hook is registered.** The hook is an absolute address inside the library's pages;
+  freeing them leaves the NMI jumping into whatever the pool hands out next. Being
+  eager means it cannot be *reloaded* behind the hook — its entries fall back to
+  `jmp libTrap` and every call returns `C=1` — but the hook itself is still stale.
+- **Don't write the sprite registers from your chained hook.** The multiplexer is
+  writing them; a hook may change VIC colours and its own bytes, nothing else.
+- **Don't write `splitLineLo`/`splitLineHi` from your chained hook.** The
+  multiplexer asks for its next split *after* your hook returns, so a request
+  written there is lost.
+- **Don't use more than 2 stack bytes in your chained hook** — the library's own
+  call to its publish half takes the other two.
+- **Don't call `kSpriteVUpdate` from the hook.** It is a task-context build.
+- **Don't expect collisions to tell you anything useful.** `kSpriteCollide` reports
+  *hardware slot* bits, and a slot carries several virtual sprites down the screen,
+  so "sprite 3 touched something" cannot be attributed to one of yours. Do your own
+  distance tests on your own coordinates.
+- **Don't mix hires and multicolour virtual sprites in one slot column.** The four
+  control bytes (`$D017`/`$D01B`/`$D01C`/`$D01D`) and the two MC colours are per
+  **hardware slot** (`kSpriteReg`), so every virtual sprite that passes through a
+  slot shares them.
+- **Don't expect a background task's virtual sprites to move.** Every call is
+  focus-guarded; while another task's screen is displayed they return `C=1` and
+  nothing changes. Come back to the screen and call `kSpriteVUpdate` again.
+- **Don't rely on all 16 being visible at once.** Sixteen is the number that
+  *exists*, not a promise: with bands 16 lines apart and 21-line sprites, a dense
+  layout drops the ones that cannot be placed.
+- **Don't treat it as a general sprite API.** For eight or fewer sprites it is
+  strictly worse than `sprite.lib`: more cost, one more failure mode (a dropped
+  band), and a frame hook you must give back.
+
+### What it costs
+
+- **6 pool pages**, eager, charged to the spawn pre-need sum.
+- **Several thousand cycles per frame** in `kSpriteVUpdate`, in task context.
+- **Per band, in the NMI**: about 14 raster lines for a full band of eight. Those
+  lines are stolen from the picture, and the frame service's split chain budgets
+  them (`SPRM_LEAD`/`SPRM_PUB` are sized from the measurement).
+- **Nothing in the kernel**: the splits, the commit and the per-task frame hook
+  were already there.
+
+### See also
+
+- [lib-sprmult.md](lib-sprmult.md) — the library reference: the model, the chain
+  rules, the costs
+- [lib-sprite.md](lib-sprite.md) — the sheet/frame calls and the eight slots
+- [Raster splits](#raster-splits) below, and *Frame state* in
+  [kernel.md](kernel.md) — the hook contract this builds on
+
+---
+
+## Smooth Scrolling, Frame Hooks and Raster Splits
+
+Three things a task can do with the display that need exact timing -- a fine scroll, a
+routine run once per frame, and changes at chosen raster lines -- all through its own
+**frame state**: four tables in kernel memory, one entry per task slot. The kernel applies
+the **displayed** task's entries from the NMI, which `SEI` cannot hold off, so they are on
+time whatever the other tasks do, and each task's settings come back with its screen.
+The reference is [kernel.md → Frame state](kernel.md#frame-state--fine-scroll-and-frame-hook);
+the worked examples are `ticker`, `pan` and `bars` in `src/tasks/dynamic/`.
+
+| Table | Address | Your entry (index = your slot, from `SYS_GETTID`) |
+|---|---|---|
+| `taskFineD011` | `$0AA0` | bits 0-2 = Y fine scroll, bit 3 = 25 rows (`RSEL`; 0 = 24 rows) |
+| `taskFineD016` | `$0AB4` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
+| `taskHookLo` | `$FFA5` | your frame hook's address... |
+| `taskHookHi` | `$FFB9` | ...high byte; 0 = no hook |
+
+All four are in `src/tasks/kernel-data.inc`. A new task starts with the standard
+values (`$0B`, `$08`: 25 rows, 40 columns, Y scroll 3, X scroll 0) and no hook; you
+never need to undo anything at exit.
+
+### Fine scrolling
+
+The VIC can shift the whole picture by 0-7 pixels in each direction. Write your entry,
+any time, displayed or not; the kernel puts it into `$D011`/`$D016` below the picture
+every frame, so the change never shows half-way down the screen:
+
+```asm
+    ldy myTid               ; from SYS_GETTID at start-up
+    lda #7
+    sta taskFineD016,y      ; 38 columns (CSEL 0), X scroll 7
+    lda #$0B
+    sta taskFineD011,y      ; 25 rows, Y scroll 3: the standard
+```
+
+- **Open the border on the side you scroll.** In 38-column mode the border covers the
+  partly scrolled column at each edge (column 39 is always hidden); in 24-row mode it
+  covers the partly scrolled row. Scroll horizontally in 38 columns, vertically in 24
+  rows.
+- **Step the scroll once per displayed frame**, from `frameCount` (see *Raster-locked,
+  smooth motion* above). `frameCount` changes at the NMI's fire line, **below** the
+  picture (PAL line 300, NTSC 13): when you see it change, the next picture is still to
+  come.
+- **Every 8 pixels, the coarse step.** The fine scroll runs out and the bitmap itself has
+  to move one cell. There is no second bitmap to flip to, so the move is in place, and
+  it is the hard part -- see below.
+
+#### The coarse step: chase the beam
+
+Moving the picture while the VIC draws it tears it. The way that works is to make the
+step in the frame that still shows the last fine value, **behind the beam**:
+
+1. In the frame that shows the last fine value (X scroll 0, say), set your entry to the
+   other end (7). The kernel applies it below this frame's picture.
+2. In the same frame, copy the moved picture in, char row by char row, **each row only
+   after the beam has drawn it** in this frame. Wait for the beam to pass row R (its
+   last line is 56 + Y + 8R at Y scroll Y), then copy it.
+3. The next frame shows the new cells with the new fine scroll, together. A row has
+   almost a whole frame to arrive: from the beam leaving it in this frame to the beam
+   reaching it in the next.
+
+```asm
+copyRow:                        ; row R: wait until the beam has drawn it this frame
+    lda frameCount
+    cmp lastFrame
+    bne go                      ; the frame is over: no more waiting
+    jsr beamLine                ; A = line bits 0-7, C = bit 8 (below)
+    bcc low
+    cmp #300 - 256
+    bcs copyRow                 ; PAL 300-311: this frame's picture is still to come
+    bcc go                      ; 256-299: below the picture
+low:
+    cmp rowEndLine              ; 56 + Y + 8R
+    bcc copyRow                 ; the beam is still above the row's end
+go:
+    ...                         ; copy the row (kReuToC64, or kReuDmaRange from a file)
+```
+
+Four rules make it hold up:
+
+- **Read the beam's line as one value.** It is 9 bits in two registers; read
+  separately, a wrap from line 311 to 0 between the reads gives line 256. Read `$D012`,
+  then `$D011`, then `$D012` again, and repeat if it moved:
+
+  ```asm
+  beamLine:                     ; A = line bits 0-7, C = bit 8. Clobbers X.
+      ldx $d012
+      lda $d011
+      cpx $d012
+      bne beamLine
+      asl                       ; C = bit 8
+      txa
+      rts
+  ```
+
+- **Write the framebuffer only while your screen is displayed.** You are writing
+  `$2000` directly, not through the kernel; if the display switches to another task
+  mid-copy, the rest of your rows would land on its screen. Test `kbFocus` with the
+  write under `SEI` (the switch happens in the timer interrupt), and stop if the screen
+  has gone:
+
+  ```asm
+      php
+      sei
+      lda kbFocus
+      cmp myTid
+      bne lost                  ; not ours any more: stop, redraw when it comes back
+      jsr kReuToC64             ; the row
+      plp
+  ```
+
+  On the way back, redraw the whole screen through the kernel calls (which write your
+  REU slot while it is not displayed), and start the scroll cycle again.
+- **Raise your priority.** A copy can take most of a frame, and a scheduler tick during
+  it would hand the CPU to another task for a whole tick -- long enough for the bottom
+  rows to miss their deadline. At priority 5 a tick keeps you on the CPU; you still
+  yield once every frame, so the others run as before:
+
+  ```asm
+      ldx myTid
+      lda #5
+      sta kArg+1
+      lda #SYS_SETPRIO
+      jsr syscall
+  ```
+
+- **Measure.** Count the rows written after the beam reached them in the next frame
+  (that frame tears); `ticker` and `pan` keep the count in zero page, and
+  `tests/vice/fine-scroll.py` reads it -- 0 late, alone and beside a busy task.
+
+`run ticker` scrolls text left, `run ticker v` up; `run pan` scrolls a 640 x 400 picture
+diagonally, `run pan h` / `run pan v` along one axis. `ticker` copies its own bitmap out
+to its REU slot and back one cell on; `pan` copies the window's rows from a file. The
+colour matrix does not move in either (the pictures are one colour), which is the
+simple case; a coloured picture would move the matrix the same way.
+
+### The frame hook
+
+A short routine of yours that the NMI calls once per displayed frame, below the
+picture, after the kernel's colours and sprites -- whichever task the CPU happens to be
+running. It is for things that must happen at the same moment every frame: a colour
+cycle, an animation step, your own sound driver, frame-exact pacing.
+
+```asm
+    ldx myTid
+    lda #0
+    sta taskHookHi,x        ; no half-written address while the low byte changes
+    lda #<myHook
+    sta taskHookLo,x
+    lda #>myHook
+    sta taskHookHi,x        ; live from the next displayed frame
+    ...
+myHook:                     ; NMI context: X = the event (0 = the frame call)
+    inc myFrames            ; your own bytes, at fixed addresses
+    lda myFrames
+    and #$0F
+    sta $d020               ; the border cycles, never mid-picture
+    rts
+```
+
+It runs while your screen is displayed and your code is in memory (alive, paused or
+sleeping); it does not run while another screen is shown, and a slot that is reused or
+evicted loses its hook. It runs inside the NMI, so it is not ordinary task code:
+
+| A hook may | A hook must not |
+|---|---|
+| write VIC registers whose change must not show mid-picture: `$D011`/`$D016` (keep `$D011` bit 7 = 0, bit 5 and `$D016` bit 4), `$D020-$D026` | call the kernel, a library or a syscall |
+| read and write its own bytes at fixed addresses | touch zero page (it belongs to whatever task was interrupted), `kArg`, `dataPtr`, the REU registers or the CIAs |
+| read any memory or I/O register | use more than **4 bytes of stack**, or more than about **300 cycles** |
+| write the SID, if no `sid.lib` tune is playing | write the sprite registers or pointers (the commit rewrites them every frame), `$D018`, `$D019/$D01A`, `$DD00` |
+
+- **It may be skipped**: on a frame whose NMI a long REU transfer held late, and while
+  your screen is not shown. Do not count calls to measure time; count `frameCount`.
+- **A crash or a loop in the hook is not contained**: a `BRK` kills whichever task was
+  interrupted, and a loop hangs the machine.
+- **Re-entrant tasks**: the hook runs for the displayed instance; keep its bytes fixed
+  or indexed by slot, not in the instance buffer.
+
+### Raster splits
+
+The hook can ask to be called again **at a line further down the same frame**. That is
+a raster split: change the background colour at line 120, give a status band its own
+scroll, draw colour bars.
+
+- The hook is entered with **X = the event**: 0 for the frame call, then 1, 2, ... for
+  each split.
+- To ask for the next split, store the line (**0-255**; NTSC **14-255**) in
+  `splitLineLo` and 0 in `splitLineHi`. The kernel takes the request back as your hook
+  returns; asking for nothing ends the frame's splits.
+- The hook starts at the beginning of the line it asked for, within about a line, under
+  any load: while a split is armed, the kernel's large REU transfers wait for it.
+
+```asm
+myHook:
+    cpx #0
+    bne split
+    lda #0                  ; the frame call: black border at the top
+    sta $d020
+    lda #120
+    sta splitLineLo
+    lda #0
+    sta splitLineHi         ; a split at line 120, please
+    rts
+split:
+    lda #2                  ; red from line 120 down
+    sta $d020
+    rts                     ; nothing more this frame
+```
+
+Three things to get right:
+
+- **For a clean edge, ask two lines early and wait.** The NMI starts within a few cycles
+  of the line's start, but how many varies (the instruction it waited for, a bad line's
+  40-cycle stall during its entry). A colour written at once changes part-way across the
+  line, at a different place each frame: a ragged, flickering edge. Ask for the line two
+  before, and wait in the hook for `$D012` to reach your line; the write then lands in
+  the line's first cycles, in the left border:
+
+  ```asm
+  split:
+      lda #120                ; asked for 118
+  wait:
+      cmp $d012
+      beq paint
+      bcs wait                ; still on 118 or 119
+  paint:
+      lda #2
+      sta $d020
+  ```
+
+- **Keep consecutive splits at least 8 lines apart.** Timer B is started about 4 lines
+  ahead of the line, and turning your next line into a count takes about 2 more after
+  the hook returns. A split asked for closer than that, or already passed, is not
+  timed: the kernel waits in the same NMI for the line before it and calls your hook
+  there, a few dozen cycles into its line, so a late chain catches up. With the
+  ask-two-lines-early pattern the wait in your hook absorbs that: `bars` keeps its
+  bars 10 lines apart.
+- **Undo your changes.** Splits are the task's business: a register a split changes
+  stays changed until something writes it again. Set the frame's top values in the
+  frame call (X = 0), or change them back in a later split. The kernel re-applies your
+  fine scroll below the picture every frame, so a split that changes `$D016`/`$D011`
+  needs no undoing.
+
+`run bars` draws 16 bouncing colour bands with 17 splits a frame; `run ticker`'s bottom
+three rows are a status band that stands still while the rest scrolls -- one split at
+the band's first line sets 40 columns and X scroll 0. Each split costs the NMI about 250
+cycles plus your hook, so dozens a frame take a visible share of the CPU.
+
+### Dos and Don'ts
+
+| Do | Don't |
+|---|---|
+| Write your own entries (`taskFineD011,y` with `y` = your slot) | Write `$D011`/`$D016` scroll bits from task code -- the kernel rewrites them every frame |
+| Step the scroll from `frameCount` changes | Step it per scheduler tick (59.2 Hz against the display's 50.1) |
+| Copy the coarse step behind the beam, row by row | Copy it all at once at the frame's start (it tears) |
+| Read the beam with `$D012`, `$D011`, `$D012` again | Read `$D011` and `$D012` once each |
+| Test `kbFocus` under `SEI` before each framebuffer write | Assume you are still displayed a moment after you checked |
+| Set priority 5 if a frame's work can run past a tick | Leave a frame-long copy preemptible beside busy tasks |
+| Keep hooks short, in your own bytes, no kernel calls | Use zero page or `kArg` in a hook |
+| Ask splits two lines early and wait for `$D012` | Write colours as soon as the split runs |
+| Space splits 8+ lines apart, in order down the frame | Ask for a line you have already passed |
 
 ## Register Usage
 
@@ -1694,7 +2327,7 @@ All configurable values are in `src/kernel.inc`:
 
 | Constant | Default | Description |
 |---|---|---|
-| `MAX_TASKS` | 24 | Maximum concurrent task slots (slot 0 reserved for boot) |
+| `MAX_TASKS` | 20 | Maximum concurrent task slots (slot 0 reserved for boot) |
 | `GFX_SLOT_COUNT` | 28 | REU surface slots (10 KB each, banks 1+, all-bitmap model). Allocated via `kAllocScreen`; tasks without one render to the shared framebuffer `$2000`. |
 | `MAX_SEMAPHORES` | 4 | Counting semaphores (index 0 is the screen lock; 1-3 free) |
 | `TIMER_LO` | `$00` | CIA Timer A latch low byte (~16640 cycles ≈ 60 Hz) |
@@ -1801,11 +2434,11 @@ myMain:
 
 Each re-entrant instance **must** allocate its own surface. Call `kAllocScreen` at entry. There are 28 REU surface slots. If all are taken, `kAllocScreen` returns carry-set.
 
-On exit, call `kFreeScreen` before `syscall #0`:
+The exit releases the surface, so an instance that ends needs no teardown:
 ```asm
-    jsr kFreeScreen         // release screen (no-op if none allocated)
     lda #0
-    jsr syscall             // exit
+    jsr syscall             // exit -- the kernel hands the display over, then
+                            // frees the surface and the instance's pages
 ```
 
 ### Restrictions and Caveats
@@ -1818,7 +2451,7 @@ On exit, call `kFreeScreen` before `syscall #0`:
 | **`kbFocus` gating** | Only one task reads keyboard at a time. `kReadString`/`kScanKeyboard` return empty if not focused. |
 | **`kSwitchView` takes keyboard focus** | When a new shell spawns, it takes `kbFocus` — the previous shell gets `Y=0` from `kReadString` and yields. |
 | **Stack is per-instance** | Already handled by kernel. JSR/RTS/local variables are safe. |
-| **MAX_TASKS limit** | All instances count toward the 24-slot cap (slot 0 is reserved for boot, so 23 are spawnable). |
+| **MAX_TASKS limit** | All instances count toward the 20-slot cap (slot 0 is reserved for boot, so 19 are spawnable). |
 | **Screen limit** | 28 REU surface slots (banks 1+, all-bitmap model) |
 | **No self-modifying code** | Code is shared between instances. |
 
@@ -1829,7 +2462,7 @@ On exit, call `kFreeScreen` before `syscall #0`:
 3. Replace `lda myVar` → `ldy #MY_VAR; lda (dataPtr),y`
 4. Remove fixed `.byte`/`.fill` allocations
 5. Set `KF_REENTRANT` and the exact `data_size` in the task's binary header
-6. Add `kAllocScreen` at task entry, `kFreeScreen` at exit
+6. Add `kAllocScreen` at task entry -- `SYS_EXIT` frees the surface for you
 7. Test with 3+ instances
 
 ### Dos and Don'ts
@@ -1852,27 +2485,36 @@ On exit, call `kFreeScreen` before `syscall #0`:
 
 | Resource | Status |
 |---|---|
-| VIC-II (graphics, sprites) | Free — no raster IRQ configured |
+| VIC-II (graphics, sprites) | The kernel's: sprites through the `kSprite*` calls; the fine scroll, a per-frame hook and raster splits through your [frame state](#smooth-scrolling-frame-hooks-and-raster-splits); every VIC interrupt is off |
 | SID (sound) | Free |
-| CIA #2 (timers, I/O) | Free |
+| CIA #2 (timers, I/O) | The kernel's: Timer A is the frame timer (the NMI), Timer B times raster splits, `$DD00`'s low bits select the VIC bank |
 | CIA #1 Timer B | Free (Timer A used by kernel) |
 | $A000-$BFFF RAM | Free (BASIC ROM banked out; kernel data at $4000-$4FFF) |
-| $4000-$4FFF RAM | Partially used (TCB table at $4000, rest free above kernel data) |
-| $D000-$DFFF I/O | Free (except $DC04-$DC0E used by kernel timer) |
+| $4000-$4FFF RAM | The kernel's: published data at `$4000-$4303`, then the dynamic loader's own band `$4310-$529A`, then the task pool from `$5300` |
+| $D000-$DFFF I/O | Mostly the kernel's: `$D000-$D02E` is written only by the per-frame sprite commit, `$D011/$D016/$D018/$D020-$D026` are per surface or per frame (see [kernel.md](kernel.md) *Frame state*), `$DC04-$DC0E` is the scheduler tick, `$DD00`'s low bits pick the VIC bank and `$DD04-$DD0D` is the frame timer and the raster splits. Free: SID `$D400-$D418`, the POT registers, CIA #1 Timer B |
 | $E000-$FFFF RAM | Free (vectors at $FFFA-$FFFF set by kernel) |
 
 ---
 
 ## Building
 
-```bash
-ninja -C build -t clean && ninja -C build
+Build through the tree's own scripts — never raw `ninja` or a bare `java -jar`: they
+wrap KickAssembler so that a failed `.assert` fails the build, and they run the gates
+afterwards.
+
+```powershell
+$env:PATH = "$PWD\.venv\Scripts;$env:PATH"          # py65, for the checks
+powershell -NoProfile -File tools/build-kernel.ps1    # kernel + asserts + layout gate
+powershell -NoProfile -File tools/build-tasks.ps1     # every task and library
+powershell -NoProfile -File tools/build-reu.ps1       # seed reu/REU.bin from both
 ```
 
 Or press F5 in VS Code (pick **Build & Launch with REU** or **Build & Launch
 with fresh REU** in the Run and Debug view).
 
-Output: `build/gordon-os.prg` — load with `LOAD"*",8,1` or drag into VICE.
+Output: `build/gordon-os.prg` — load with `LOAD"*",8,1` or drag into VICE. A task you
+have added or changed reaches the image only after `build-tasks` **and** `build-reu`
+(and that script cannot write the image while a VICE session holds it open).
 
 ---
 
@@ -1884,6 +2526,31 @@ The shell (slot 1) is the interactive shell. Type a command and press RETURN. A 
 |---|---|---|
 | `help` | `help` | List all available commands |
 | `run` | `run <filename>` | Load a task binary from the REU filesystem and spawn it (`kDynLoad`). See [Dynamic tasks](#dynamic-tasks) |
+| `ps` | `ps` | List running tasks: slot ID, priority, entry address, name, code size, and a `shared` marker (paused tasks show `(paused)`) |
+| `kill` | `kill <id>` | Terminate a task and all its children (cascading) |
+| `pause` | `pause <id>` | Suspend a task (scheduler skips it) |
+| `resume` | `resume <id>` | Resume a paused task |
+| `prio` | `prio <id> <0-5>` | Set priority; `0` pauses, `1-5` = CPU weight (values >5 clamp to 5) |
+| `view` | `view <id>` | Switch the display and keyboard focus to a task's screen |
+| `time` | `time` / `time hhmmss[am\|pm]` | Show the clock, or set it (6 digits, optional am/pm) |
+| `clear` | `clear` | Clear the shell screen |
+| `exit` | `exit` | Terminate this shell session (frees its screen) |
+
+**Task addressing: ID only.** `kill`, `pause`, `resume`, `prio` and `view` take the **decimal slot ID** from `ps` and nothing else — `kill 2`, never `kill threads`. There is no name lookup in the task table: the only name-based argument anywhere is `run <filename>`, which resolves a **file** in the REU FS. A `threadSpawn` child gets its own slot and therefore its own ID (`kill 3` stops `godzi.0`); killing the parent cascades to it. An out-of-range or non-ALIVE ID is refused with an error.
+
+```text
+run mytask           → mytask and its thread children start
+ps                   → id  pri  address  name
+                       --------------------------
+                       01  1    $42xx    shell
+                       02  1    $5xxx    mytask
+                       03  1    $5xxx    mytask.0
+                       04  1    $5xxx    mytask.1
+prio 2 3             → task 02 now gets 3× the CPU slices
+pause 3              → child 03 suspended
+resume 3             → child 03 resumes
+kill 2               → parent + both children terminated
+```
 
 ### Reading text back — char shadows
 
@@ -1918,31 +2585,6 @@ the shadow cell with a space, so `kCharAt` read-back shows a blank (used by
 the `maze` task for its custom diagonal glyphs). **A fixed cell is the only
 way to reach the last cell of the last row** of a scroll region: an advancing
 print wraps there and the wrap scrolls the whole surface as it writes the cell.
-| `ps` | `ps` | List running tasks: slot ID, priority, entry address, name, code size, and a `shared` marker (paused tasks show `(paused)`) |
-| `kill` | `kill <id>` | Terminate a task and all its children (cascading) |
-| `pause` | `pause <id>` | Suspend a task (scheduler skips it) |
-| `resume` | `resume <id>` | Resume a paused task |
-| `prio` | `prio <id> <0-5>` | Set priority; `0` pauses, `1-5` = CPU weight (values >5 clamp to 5) |
-| `view` | `view <id>` | Switch the display and keyboard focus to a task's screen |
-| `time` | `time` / `time hhmmss[am\|pm]` | Show the clock, or set it (6 digits, optional am/pm) |
-| `clear` | `clear` | Clear the shell screen |
-| `exit` | `exit` | Terminate this shell session (frees its screen) |
-
-**Task addressing: ID only.** `kill`, `pause`, `resume`, `prio` and `view` take the **decimal slot ID** from `ps` and nothing else — `kill 2`, never `kill threads`. There is no name lookup in the task table: the only name-based argument anywhere is `run <filename>`, which resolves a **file** in the REU FS. A `threadSpawn` child gets its own slot and therefore its own ID (`kill 3` stops `godzi.0`); killing the parent cascades to it. An out-of-range or non-ALIVE ID is refused with an error.
-
-```text
-run mytask           → mytask and its thread children start
-ps                   → id  pri  address  name
-                       --------------------------
-                       01  1    $42xx    shell
-                       02  1    $5xxx    mytask
-                       03  1    $5xxx    mytask.0
-                       04  1    $5xxx    mytask.1
-prio 2 3             → task 02 now gets 3× the CPU slices
-pause 3              → child 03 suspended
-resume 3             → child 03 resumes
-kill 2               → parent + both children terminated
-```
 
 ### Dynamic tasks
 
@@ -1990,7 +2632,8 @@ Use `kScanKeyboard` for non-blocking key checks. Returns `$FF` when no key is av
 
 ### Reading a full line
 
-Use `kReadString` to read a line of input with echo and backspace support. The routine blocks until RETURN is pressed — but only when the task owns keyboard focus. If the task does not own focus, it returns immediately with `Y = 0` (empty buffer).
+Use `kReadString` to read a line of input with echo and backspace support (it is a
+`string.lib` call: declare `LIB_STRING` in the header's `libMask`). The routine blocks until RETURN is pressed — but only when the task owns keyboard focus. If the task does not own focus, it returns immediately with `Y = 0` (empty buffer).
 
 ```asm
     lda #<lineBuf
@@ -2071,40 +2714,319 @@ A filter written from PETSCII habit — `cmp #$20 / bcc reject` — throws away
 letters explicitly (`$01-$1A` and `$41-$5A`), and reject `$00`, `$1B-$1F` and
 `$80+`; `gtHnLoop` in `gortris.inc` is the worked example.
 
-### Reading the joystick (port 2)
+### Reading the joystick
 
-The joystick is **not** part of the keyboard ring — a task reads it from CIA1
-itself. ⚠️ **It cannot be read with a plain `lda $dc00`**, because that register
-is also the keyboard matrix's column driver: the kernel's scan writes `$dc00` to
-select a column (`scanKeyboardHw`, `src/kernel/keyboard.inc`) and reads the rows
-from `$dc01`, so `$dc00` would hand back the last column the scan drove, not the
-stick. Read it the way the hardware wants, with the port switched to input:
+The joystick is **not** part of the keyboard ring. Read it through
+[`joy.lib`](lib-joy.md): declare `(1 << LIB_JOY)` in the header's `libMask` and
+call `kJoyCall` with the port in `X`:
 
 ```asm
-    php
-    sei                 ; a scan that ran in this window would drive nothing
-    lda $dc02           ; DDRA: the keyboard scan needs it as OUTPUT
-    pha
-    lda #0
-    sta $dc02           ; port A = input => $dc00 is the stick
-    lda $dc00
-    sta joyRaw
-    pla
-    sta $dc02           ; restore DDRA before anything can scan again
-    plp
-    lda joyRaw
-    and #$1f            ; PA5-PA7 are not the stick
-    cmp #$1f            ; all released: the C64's pull-ups read 1
+    lda #JOY_READ
+    ldx #2              ; control port 2 (1 also works)
+    jsr kJoyCall        ; A = JOY_UP/DOWN/LEFT/RIGHT/FIRE held, 1 = pressed
+    beq nothingHeld     ; Z follows A
 ```
 
-The five bits are active **low** — bit 0 up, bit 1 down, bit 2 left, bit 3 right,
-bit 4 fire. The `SEI` window is what makes this safe on a multitasking system:
-the kernel's scan runs from a preemptible context, so it cannot observe the
-port while it is an input, and nothing else in GordonOS writes `$dc02`.
+The bits are active **high** and the call preserves `X` and `Y`. It returns 0
+for a task that does not own the display, so a game in the background does not
+react to a stick held for another one.
+
+⚠️ **Do not read the port with a plain `lda $dc00`.** CIA1's port A is also the
+keyboard matrix's column driver: the kernel's scan writes `$dc00` to select a
+column (`scanKeyboardHw`, `src/kernel/keyboard.inc`), so `$dc00` hands back the
+last column the scan drove, not the stick; and port 1 shares its lines with the
+matrix rows. `joy.lib` does the read around the scan, under `SEI` — see
+[lib-joy.md](lib-joy.md) for how each port is handled.
 
 `gortris` is the worked example (`gtReadJoy` in `src/tasks/dynamic/gortris.inc`) —
 ported from the reference game's own joystick path, which scans the keyboard
 first and the stick only when the keyboard had nothing.
+
+---
+
+## Music from a task — `sid.lib`
+
+Two ways to get sound, and the second is the one a game needs.
+
+| Want | Use |
+|---|---|
+| play a tune and nothing else | `run sidplay <tune> [delay] [repeats] [transpose] [mode]` — a 3-page wrapper that does all of this for you |
+| music under your own task | call `sid.lib` yourself, from a **thread child** |
+
+The library is the COMPUTE!'s Enhanced Sidplayer; the file format is
+[lib-sid.md](lib-sid.md) § *Writing a tune*, and the API contract is the rest of
+that page.
+
+### What the library needs from you
+
+Four things, and each one is a trap when it is missed:
+
+1. **`libMask` bit 5** (`$0020`) to declare `sid.lib`. It is lazy, so the first call
+   loads it; the bit is what makes it refcounted to your task and released when the
+   last declaring task exits.
+2. **A ZP window `$02-$0A`** — `zp_base` = 2, `zp_len` = 9. The player's scratch is
+   remapped into that range and only a *task header* can declare ZP (a library
+   cannot). The play loop sleeps between jiffies, so the scheduler swaps ZP on every
+   one: with any other region the tune's own state is swapped out from under it.
+   ⚠️ **The window has to be on the CHILD.** The save/restore is gated on the
+   switching task's own region, so a parent that declares `$02-$0A` and a child that
+   does not still loses the tune on its first switch. `SYS_THREADSPAWN` passes the
+   window in `kArg+6`/`kArg+7` for exactly this.
+3. **Your own copy of the tune.** `kSidPlay` never allocates and never opens a file —
+   a library that did would hold no filesystem reference and `fsread.lib` could be
+   freed under a running player. You load a buffer or hand it three REU windows.
+4. **A thread child to call it in.** `kSidPlay` blocks until the tune ends or is
+   hushed, so the task that owns your game loop cannot be the caller.
+
+### The thread-child idiom
+
+`SYS_THREADSPAWN` gives you a task that runs **your code pages**: it costs a stack
+and a TCB, it dies with you (`kill` and `exit` both cascade over it), and it can sit
+inside `kSidPlay` while your loop keeps drawing. That is what `gortris`, `godzi` and
+`grknoid` do, and their shape is worth copying:
+
+```asm
+;  parent: find the tune, take the memory, spawn the player
+    jsr gtLoadTune            ; kReuFindFile + kMalloc + the 9-byte config
+    bcs noMusic               ; missing tune or no pool room: play without it
+    lda #<gtMusicThread
+    sta spawnPtr
+    lda #>gtMusicThread
+    sta spawnPtr+1
+    lda #$02
+    sta kArg+6                ; the child's OWN ZP window for sid.lib
+    lda #9
+    sta kArg+7
+    lda #SYS_THREADSPAWN
+    jsr syscall               ; C=1: no free slot -- run without music
+    stx musSlot               ; X = the child's slot
+
+;  child: rebuild the arguments every pass, play, and look at the flags
+gtMusicThread:
+    lda musQuit
+    bne mtExit                ; the parent asked us to leave
+    lda musOn
+    beq mtIdle                ; muted: yield, do not spin
+    lda tuneLo
+    sta kPtr                  ; kPtr = the 9-byte config (mode 1)
+    lda tuneHi
+    sta kPtr+1
+    lda #1
+    sta kArg                  ; 1 tick per jiffy at 100% = the tune's own tempo
+    lda #0
+    sta kArg+1                ; 0 = the player repeats it at the end
+    sta kArg+2                ; no transpose (the library answers the machine)
+    sta kArg+3
+    sta kArg+4                ; no fast-forward: 0 here and at +5 starts at row 1
+    sta kArg+5
+    lda #1                    ; mode 1: paged from the REU
+    jsr kSidPlay              ; returns when hushed or finished; C=1 = refused
+    bcc gtMusicThread
+    lda #0                    ; refused (someone owns the SID): drop the request
+    sta musOn                 ;   rather than spin; ask again when we get the display
+    jmp gtMusicThread
+mtIdle:
+    lda #SYS_YIELD
+    jsr syscall
+    jmp gtMusicThread
+mtExit:
+    lda #SYS_EXIT
+    jsr syscall
+```
+
+**Stopping** is two steps, in this order: set `musQuit`, then `jsr kSidHush` — the
+child is parked inside the player's sleep loop, and the hush is what breaks it out —
+then wait for its slot to go DEAD and `SYS_KILL` it if it did not (gortris waits 60
+slices). A child that is never reaped is never reclaimed, and it keeps running your
+code pages.
+
+### From RAM, or streamed from the REU
+
+| Mode | `kPtr` points at | RAM cost | Use when |
+|---|---|---|---|
+| `A` = 0 | the `.mus` image in RAM | `ceil(size/256)` pool pages | the tune is small, or you already hold it |
+| `A` = 1 | a 9-byte config: the file's `kReuFindFile` offset (+0/+1/+2) and three 256-byte **page-aligned** window pointers (+3..+8) | **3 pages, always** | anything you ship — the cost stops following the tune's length |
+
+`katmand` is 18 pages buffered, and the filesystem's own 64 KB size field is the
+only ceiling once you stream. The config is 9 bytes of *your* memory and the
+windows must not move while the tune plays: the player keeps no other record of
+them, and it refills a window only when that voice's offset crosses a page
+(`katmand` needs 17 reloads for 142 s of music).
+
+### The arguments, and the ones people forget
+
+| In | Meaning |
+|---|---|
+| `A` | mode: 0 = image at `kPtr`, 1 = config at `kPtr` |
+| `kArg` | scheduler ticks slept per jiffy **on a 100% machine** (`0` is forced to 1). The library multiplies it by `sysSpeedShift`, so `1` is the file's tempo on any machine |
+| `kArg+1` | repeats: `0` = forever, `1` = once, `2`-`255` = that many |
+| `kArg+2` | transpose in **octaves**, and `+1` here is one octave **down** |
+| `kArg+3` | transpose in **semitones**, `-12` is an octave down; keep within one octave |
+| `kArg+4`/`kArg+5` | jiffies to play **silently** first (fast-forward), little-endian; `0`/`0` = start at the first row |
+
+**Set every one of them on every call.** They are per-call scratch, and an unset
+byte is whatever the last kernel call left in the `kArg` block — a tune that starts
+part-way in and transposed, from a bug that is three calls away from where you look.
+
+Out: `C=0` the tune played and the SID was hushed; `C=1` refused, because another
+task already owns the player.
+
+### One player at a time
+
+The SID is one chip and the player's state is one copy in the library's data, so the
+second caller is refused. The shell reads `libStartPage` for `LIB_SID` (with the
+target's `libMask`) and refuses `run` of a task that declares `sid.lib` while it is
+loaded, with `? sid.lib in use`. A refused caller should keep its tune and retry when
+it next takes the display, which is what `gortris` and `grknoid` do — not spin.
+
+**Silencing a chip someone else left sounding:** `sidrst` from the shell zeroes all
+25 writeable registers; `kill` does the same for a task that declared `sid.lib` (or
+whose spawner did), which is why killing a demo whose player is a thread child stops
+the drone.
+
+### Tempo is the tick, not the frame
+
+The player's jiffy is the **59.2 Hz scheduler tick** (`tickCount`), not the 50.1 Hz
+displayed frame — so music does not follow `frameCount`, and a per-frame animation
+does not share its clock. `sysSpeedShift` is the only coupling (see [Machine
+Speed](#machine-speed--code-a-speed-change-cannot-alter)): the library answers both
+the tempo *and* the pitch, which is why callers pass `0` for the transposes.
+
+---
+
+## Persistent data — the REU filesystem from a task
+
+Anything a task saves lives in the REU image, so it survives a reboot and shows up in
+`dir` — and, on a PC, in `tools/reufs.py`. Two shapes cover almost everything, and
+the choice is the whole design:
+
+| Shape | Calls | Costs | Use for |
+|---|---|---|---|
+| **whole file** | `kReuFindFile` + `kReuLoad` to read, `kReuDelete` + `kReuSave` to write | the file in RAM, and one tombstone per save | small tables: hi scores, settings |
+| **fixed-size in place** | `kReuCreate` once, then `kReuOpen` + `kReuReadAt`/`kReuWriteAt` | 5 bytes of record, no tombstone, no RAM | a working file you page through: `basic`'s program RAM, `musedit`'s scratch |
+
+The API contract for every one of those is [lib-filesys.md](lib-filesys.md); what
+follows is the shape of a use and the sharp edges.
+
+### A saved table (what the games do)
+
+`gortris` keeps three high scores in one 30-byte table, `gortris.hi`, held in an
+array in its image:
+
+```asm
+;  read: a missing file is a FIRST SESSION, not an error
+    lda #<hiName
+    sta kArg
+    lda #>hiName
+    sta kArg+1
+    jsr kReuFindFile          ; C=1 -> no file, keep the built-in defaults
+    bcs hlDone
+    lda reuFsRemain           ; the size has to be exactly one table, or the file
+    cmp #HI_LEN               ;   is from an older build and is ignored
+    bne hlDone
+    lda reuFsRemain+1
+    bne hlDone
+    lda #<hiName
+    sta kArg
+    lda #>hiName
+    sta kArg+1
+    lda #<hiTab
+    sta kPtr
+    lda #>hiTab
+    sta kPtr+1
+    jsr kReuLoad              ; the whole file into your array
+
+;  write: there is no "replace", so delete then save
+    ...                       ; kArg/kArg+1 = the name
+    jsr kReuDelete            ; C=1 when there was nothing to delete -- ignore it
+    ...                       ; RE-SET the arguments: the delete clobbers
+                              ;   kArg..kArg+6, and kReuSave wants name
+                              ;   (kArg), source (kPtr) and the END address
+                              ;   (kArg+2/+3, exclusive)
+    jmp kReuSave
+```
+
+⚠️ **Each save leaves a tombstone.** `delete` cannot free the space (the entry keeps
+its extent so `compact` can repack it), so a table saved twenty times leaves twenty
+dead records' worth of old bytes until someone runs `compact` on the machine. That is
+fine for a hi-score table — say so in a comment rather than "fixing" it — and wrong
+for something written every second, which is what the in-place shape is for.
+
+⚠️ **A failed save is not fatal.** The table is still correct in RAM, so the next save
+tries again; the games deliberately ignore the carry.
+
+### A fixed-size working file (what `basic` and `musedit` do)
+
+```asm
+;  once, when the file is absent: name in kArg, size in kArg+2/+3
+    jsr kReuCreate            ; C=0 created and ZEROED; C=1 -> code in kArg+6
+                              ;   (0 duplicate, 1 no space, 2 directory full,
+                              ;    3 name too long, 4 empty, 5 zero size)
+;  it hands back NO record, so open it again -- kReuOpen cannot fail here
+    lda #<myName
+    sta kArg
+    lda #>myName
+    sta kArg+1
+    lda #<myRec               ; a 5-byte record: size lo/hi, base lo/mid/hi
+    sta kPtr
+    lda #>myRec
+    sta kPtr+1
+    jsr kReuOpen              ; C=1 = not found (or no FS)
+
+;  every access after that is a position, not a name: no directory DMA
+    lda #<myRec
+    sta kArg
+    lda #>myRec
+    sta kArg+1
+    lda #<pos
+    sta kArg+2                ; 16-bit position inside the file
+    lda #>pos
+    sta kArg+3
+    lda #<len
+    sta kArg+6                ; 16-bit length
+    lda #>len
+    sta kArg+7
+    lda #<buf
+    sta kPtr
+    lda #>buf
+    sta kPtr+1
+    jsr kReuReadAt            ; C=0, kArg+6/+7 = bytes actually read (0 = EOF)
+```
+
+The rules that shape the code around it:
+
+- **The size is fixed at creation** — no append, no truncate, no resize, 65,535 B
+  ceiling. That is why `basic` gives its program RAM a whole 64 KB file.
+- **`kReuWriteAt` refuses a range past EOF** (code 7) and is all-or-nothing; it never
+  extends the file. `kReuReadAt` clamps instead, and reports how much it read.
+- **The record is valid for the task's life.** `compact` refuses to run while any
+  other task is alive, so nothing moves the file under an open record.
+
+### Names, and which half you declare
+
+- A name is **screen codes** (what the keyboard produces), 1–11 characters **including
+  the extension**, null-terminated. The convention is to append the suffix in code
+  (`<name>.hi`, `<name>.mus`) so the typed argument stays ≤ 7 characters.
+- Reading (`kReuOpen`, `kReuReadAt`, `kReuDirEntry`) is `fsread.lib`; creating and
+  writing (`kReuCreate`, `kReuWriteAt`, `kReuSave`, `kReuDelete`, `kReuRename`,
+  `kReuFormat`) is `fswrite.lib`. **Declare the half you call** — `fsread.lib` if you
+  only read, both if you save — and `tools/check-lib-declares.py` fails the build if
+  you do not.
+- `kReuFindFile`, `kReuLoad`, `kReuDirPageDma`, `kReuCmpName`, `kReuFillReu` and
+  `kReuFromC64` are **kernel** entries: a task that only streams a file needs no
+  filesystem library at all (`sidplay` is the example).
+
+### The social rules
+
+- **One writer at a time, by convention.** Nothing in the kernel locks the filesystem;
+  two tasks saving at once interleave their directory writes. The shell is a single
+  command at a time, which is why this has not bitten.
+- **Deleted space comes back only from `compact` on the machine** (or from a host
+  `reufs.py` change before boot). A task cannot compact: `compact` refuses while
+  another task is alive, for the reason above.
+- **The image is the storage.** `reu/REU.bin` ships as it is, so a file a task wrote
+  is in the repository until the image is rebuilt — which is why the self-tests that
+  write (`fstest`) clean up after themselves.
 
 ---
 
@@ -2425,12 +3347,11 @@ Two measured facts drive this:
   every cursor move, but the document size only after an edit), and remember that
   a pass longer than a frame cannot be hidden by choosing when to start it.
 
-Start the remaining writes where the beam cannot catch them: `rasterCommit` bumps
-`frameCount` at raster 0, so waiting for it to change puts the beam at the top of
-the frame — 243 rasters (15 ms) before row 24 is scanned, which covers a ten-cell
-field. Reading `$D012` and `frameCount` is free; **writing** `$D012` moves the
-kernel's raster interrupt, so a task must never write it. See `edStatusGate`
-(`src/tasks/dynamic/edit.inc`).
+Start the remaining writes where the beam cannot catch them: the NMI frame service
+bumps `frameCount` below the picture (PAL raster 300), so waiting for it to change
+puts the beam under the picture — over 250 rasters (16 ms) before row 24 is scanned,
+which covers a ten-cell field. Reading `$D012` and `frameCount` is free. See
+`edStatusGate` (`src/tasks/dynamic/edit.inc`).
 
 ---
 
@@ -2579,18 +3500,18 @@ filesys reference, so the task does the `kReuLoad`), and the caller must declare
 ZP itself. `sidplay.tsk` is the reference consumer:
 
 ```asm
-.word (1 << LIB_FILESYS) | (1 << LIB_SID)   // +10: libMask
+.word (1 << LIB_SID)                        // +10: libMask
 .byte 18, SID_ZP_BASE, SID_ZP_LEN           // +8/+9/+10: data_size, ZP base, ZP len
                                             //   (the Sidplayer's scratch is $02-$0A)
 ```
 
 > **`gortris` is the second consumer, and the one that stretches both rules.** It
-> loads its tune once at startup (so it needs `filesys.lib`), plays through a
-> **thread child** it spawns — `kSidPlay` blocks, and the game loop has to keep
-> running — and declares the player's ZP window on that *child*, not on itself.
-> It also keeps `filesys.lib` for the whole session (its hi-score table is
-> written later, and `kLibHold` is one-way), unlike `sidplay.tsk`, which hands it
-> back as soon as the tune is in RAM. See `src/tasks/dynamic/gortris.inc`.
+> loads its tune once at startup (with the kernel's `kReuFindFile`/`kReuLoad`, so no
+> filesystem library is involved), plays through a **thread child** it spawns —
+> `kSidPlay` blocks, and the game loop has to keep running — and declares the
+> player's ZP window on that *child*, not on itself. It also declares
+> `fswrite.lib` and keeps it for the whole session (its hi-score table is written
+> later, and `kLibHold` is one-way). See `src/tasks/dynamic/gortris.inc`.
 
 A tune's `FLG` command is the one thing `sid.lib` publishes for tasks other than
 the player: its operand lands in `sidFlag` (`$CFA3`, named in
@@ -2631,7 +3552,7 @@ ipcsendName:
     .text "ipcsend"
 ipcsendNameEnd:
     .word 0                      // fixup_count + fixup_offset (written by the build)
-    .fill 256 - (* - ipcsendBinStart), 0
+    HeaderTail(ipcsendBinStart)
 
 ipcsendMain:                     // first code label = spawn address AND size base
     lda #0
@@ -2666,7 +3587,7 @@ ipcrecvName:
 ipcrecvNameEnd:
     .word 0
     .word 0
-    .fill 256 - (* - ipcrecvBinStart), 0
+    HeaderTail(ipcrecvBinStart)
 
 ipcrecvMain:
     lda #0
@@ -2752,10 +3673,11 @@ channel. That is the whole reason there are four.
 ### Releasing a library you are done with — `kLibHold`
 
 A `libMask` is a **lifetime** declaration: what a task declares stays in the pool
-until that task exits. A task that needs a library only at startup — the classic
-case is `sidplay`, which uses `filesys.lib` for the few milliseconds it takes to
-read a tune and then plays for minutes out of `sid.lib` — can hand the pages back
-immediately:
+until that task exits. A task that needs a library only at startup can hand the
+pages back immediately. `sidplay` used to be the classic case (it declared the
+filesystem to read its tune); today it declares `sid.lib` only, because the tune
+reads are **kernel** entries, so there is nothing to release. The call is still
+there for a task that reads once and then plays for minutes:
 
 ```asm
     lda #(1 << 5)           ; keep sid.lib (id 5) -- a mask, so two bits keep two
@@ -2788,7 +3710,7 @@ never keep its own persistent state inside that window. BASIC is the
 reference consumer:
 
 ```asm
-.word (1 << LIB_FILESYS) | (1 << LIB_GFX) | (1 << LIB_FP)  // +10: libMask
+.word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_GFX) | (1 << LIB_FP)  // +10: libMask
 .byte 12, ZP_BASE, ZP_LEN   // +8/+9/+10: data_size, ZP base $04, ZP len $EC
                             //   ($04-$EF covers the fp window $90-$C5)
 ```
@@ -2802,7 +3724,7 @@ reference consumer:
 > comes back when space frees. A task that must never be swapped away sets
 > `KF_NOT_EVICTABLE`.
 
-The pool is 27.25KB of pool pages (256B each, 109 pages; page size
+The pool is 28.25KB of pool pages (256B each, 113 pages; page size
 configurable via `src/kernel/pool.inc`). BASIC's code alone can fill most
 of the pool (its program RAM lives in the REU working file), so when an
 incoming task doesn't fit, the loader **evicts** resident dynamic tasks
@@ -2890,7 +3812,7 @@ it is worth at this stage:
 |---|---|
 | Defragment the pool at runtime | Would have to relocate *live* tasks: code (re-applying the hi-byte fixups), ZP, stack, instance data, surfaces and `kMalloc` blocks, with every task frozen. The fixup machinery exists only at load time. It would therefore have to park and cold-restart tasks, non-evictable tasks (the editor) could not be moved at all, and a restart loses the task's data — it would cost more than the fragmentation it repairs. |
 | Non-contiguous allocation (a page list per task) | Every task address computation becomes indirect, plus a per-task page list and a much bigger allocator — effectively a rewrite of `allocFromPool`, `kMalloc` and the loader. |
-| Enlarge the pool | It is boxed: 131B (`$567D-$56FF`, less than one page) below `POOL_BASE`, `scratchBuf` above `POOL_END`, the live framebuffer at `$2000-$3FFF` beneath that. |
+| Enlarge the pool | It is boxed: 36B (`$52DC-$52FF`, less than one page) below `POOL_BASE`, `scratchBuf` above `POOL_END`, the live framebuffer at `$2000-$3FFF` beneath that. |
 | Smaller pages (128B) | Reduces waste *inside* a run, but a 16KB task still needs 64 *adjacent* pages; it doubles the bitmap and adds a shift to every page computation. |
 
 **Practical guidance** — long-lived big tasks permanently cost their pages
@@ -2934,9 +3856,9 @@ tasks.
 
 ### Pools
 
-- **The pool** `$5700–$C3FF` (27.25KB) — all relocatable task code, `.lib`
+- **The pool** `$5300–$C3FF` (28.25KB) — all relocatable task code, `.lib`
   libraries and `kMalloc` blocks load here. Page size is configurable via
-  `src/kernel/pool.inc` (currently 256B = 109 pages).
+  `src/kernel/pool.inc` (currently 256B = 113 pages).
 
 **`kMalloc`/`kFree`** are page-granular kernel heap calls (see kernel.md):
 `jsr kMalloc` with `A = pages` returns a page-aligned block in `kPtr`
@@ -2945,7 +3867,7 @@ tasks.
 Blocks are owned by the allocating task, freed on `exit`/`kill`, and
 preserved across pool eviction via the per-slot REU shadow. The `pool`
 shell command prints the live pool map: a header with the pool range
-and total pages (`$5700-$c3ff, 109 pages`), then one row per allocation
+and total pages (`$5300-$c3ff, 113 pages`), then one row per allocation
 (task code, program-RAM, malloc blocks, libraries — owner, start page,
 length), and the used/free totals at the **bottom**, accumulated from
 the listed rows so the totals always match the listing.
@@ -2995,3 +3917,65 @@ address it, and worked examples from `grpaint` and `musedit`, are in
 | 11 | `? already running` |
 | 12 | `? instance heap full` |
 | 13 | `? no free task slots` |
+
+---
+
+## Debugging a task on the machine
+
+There is no debugger in the kernel, no `printf` and no file to log to. What there is:
+
+### What the machine tells you already
+
+| Signal | Where it comes from |
+|---|---|
+| `task N crashed at $XXXX` after your command | a `BRK` anywhere in the task: `irqHandler` (or the NMI, for a `BRK` it took over) records the slot in `crashSlot` and the address in `crashPcLo/Hi`, kills the task through `sysKill`, and the shell prints it after the next command. A wild `JMP` or store is **not** caught — there is no MMU |
+| `ps` | slot, priority, entry address, name, code size, and state: `(paused)`, `shared`, `swp` |
+| `pool` | every page by owner — the fastest way to see a library you did not mean to hold, or a `kMalloc` you never freed |
+| `dir`, `fsinfo` | what your task actually wrote, and how much FS is left |
+
+A task that dies silently is usually one with **no screen**: it cannot report
+anything. Give it the `sidplay` pattern — allocate a screen of its own, print the
+failure, wait for a key — or make it a command, which shares the shell's screen.
+
+### Watching a value
+
+- `kPrintHexByte`/`kPrintDec` at the cursor, into your own status row.
+- **Never a border colour trace.** `$D020-$D023` belong to the display owner's surface
+  and are re-asserted by the frame service every frame, so a poke from task code is
+  overwritten within one frame and tells you nothing.
+- For anything time-critical, count into a byte and read it from the shell afterwards,
+  rather than printing on the hot path (a `kPrintChar` is a font DMA per glyph).
+
+### Driving VICE from a script
+
+Hand-driving the window is the slowest and least reliable route. The tree already has
+the machinery:
+
+| Tool | What it does |
+|---|---|
+| `tools/vice-drive.py` | `launch` / `type` / `key` / `fb` / `cmp` / `text` — each subcommand a separate step; `launch` shows the window, and `text` decodes the screen with `charsets/gordon.fnt` |
+| `tests/vice/vicetest.py` | the `Session` class the scripted tests use: boot a copy of an image, `cmd()`, `snap()`, `screen()`, `focus()`, `peek()`, `poke()` |
+| `tests/vice/*.py` | one script per behaviour — `session.py`, `shell.py`, `shell-compact.py`, `shell-fscheck.py`, `fine-scroll.py`, `raster-split.py`, `frame-hook.py`, … — each a worked example of asserting on what came back |
+
+Two facts make or break a script:
+
+- **A monitor command halts the CPU**, which is what makes a poke atomic — and also
+  what makes "nothing changed" ambiguous. **Read `frameCount` (`$CFFF`) twice with a
+  `resume()` between** to prove the machine is still running before you conclude
+  anything from a screen that did not change.
+- **Every address comes from `build/main.sym`** (`.label name=$addr`), never a
+  hardcoded number: the layout moves, and a script that pins an address silently
+  watches the wrong byte.
+
+Keyboard input goes in through the kernel's own ring (`keybCount`/`keybHead`/`keybTail`/
+`keybBuffer`), not VICE's `-keybuf` or the monitor's keyboard feed: GordonOS replaces
+the KERNAL and scans the CIA matrix itself, so those two are silently ignored. A
+*shifted* key cannot be faked (shift is read off the matrix), but a task that compares
+the incoming **screen code** can be driven directly with that code.
+
+### When it is the kernel's fault
+
+`BREAK`/RESTORE breaks the task that owns the display, which is the escape hatch when
+your task has hung: the NMI records it and the next tick kills it through `sysKill`,
+even if the task hung with interrupts off. If the display owner is the shell, `kill`
+from a second session is the way back.

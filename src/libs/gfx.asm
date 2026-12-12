@@ -50,8 +50,7 @@
 .const gfxOp            = $ED5D   // 0 = set/clear on gfxColor, 1 = XOR (see gfx.inc)
 .const gfxRowLutLo      = $1977
 .const gfxRowLutHi      = $1990
-.const gfxCellRowLutLo  = $19A9
-.const gfxCellRowLutHi  = $19C2
+// gfxCellRowLutLo/Hi (the video-matrix row bases) come from kernel-data.inc.
 
 .const BMPMODE_STD      = 2
 .const BMPMODE_MC       = 3
@@ -134,7 +133,7 @@ gfxName:
 gfxNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - gfxBinStart), 0
+    HeaderTail(gfxBinStart)
 
 gfxCode:
     .word gxPlot, gxLine, gxBox, gxFillBox, gxCircle, gxEllipse, gxFloodFill, gxGetPixel, gxClear, gxSetGfxColor, gxChar, gxString, gxFillMatrix
@@ -250,14 +249,15 @@ gxPiC64Clear:
     // REU pixel (RMW DMA)
 gxPiPixelReu:
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec
-    sbc #<$2000
     clc
     adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x
@@ -337,12 +337,17 @@ gxPimNoHi:
     sta (kPtr),y
     cli; rts
 gxPiMatrixReu:
-    // the matrix byte is addressed from kArg, which holds matrix-$0400 at this point
+    // the matrix byte is addressed from kArg, which holds matrix-$0400 (the cell index)
+    // at this point. gxReuFetch maps a C64 address A to slot + (A - $2000), the way the
+    // bitmap is laid out in the slot, and the slot's matrix is at slot + $2000
+    // (GFX_SLOT_MATRIX in kernel.inc) -- so the address handed over is $4000 + cell.
+    // Handing it $2000 + cell lands on slot + cell, the bitmap's first 1000 bytes, and
+    // every background kPlot then merges its colour nibble into a bitmap byte.
     lda kArg
-    clc; adc #<$2000
+    clc; adc #<$4000            // $2000 (gxReuFetch base) + $2000 (slot matrix)
     sta kPtr
     lda kArg+1
-    adc #>$2000
+    adc #>$4000
     sta kPtr+1
     lda #$0f                    // read mask unused: the merge below keeps the paper nibble
     jsr gxReuFetch
@@ -769,14 +774,15 @@ gxReuPut:
 gxReuFetch:
     sta kArg+6                  // the mask survives the DMA
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec
-    sbc #<$2000
     clc
     adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x
@@ -2585,8 +2591,10 @@ gxGpReu:
 //         X >= 5 -> no-op: there is no such VIC register and no per-task slot
 //         for it -- the per-task offset is selector*24, so it would leave the
 //         colour block.
-//  Writes taskGfx*[curTask]; if curTask == kbFocus, the hardware
-//  register is updated immediately.
+//  Writes taskGfx*[curTask] and sets gfxColorPending: the kernel writes the
+//  display owner's colours at the next frame start (nmi.inc, frameService), so
+//  the change never tears. A task that is not displayed changes only its own
+//  colour, which the next display switch applies.
 gxSetGfxColor:
     sei
     sta gfxTemp                 // colour
@@ -2611,29 +2619,32 @@ gxGcNotOp:
     cmp #BMPMODE_MC
     bne gxGcDone                // bg1/bg2 in non-MC -> no-op
 gxGcSet:
-    // per-task byte = taskGfxBorder + selector*24 + curTask (offset < 256)
-    lda gfxCol
-    asl; asl; asl               // selector*8
-    sta gfxRow                  // stash *8
-    asl                         // *16
-    clc; adc gfxRow             // *24
-    sta gfxRow                  // stash *24
-    txa                         // A = curTask
-    clc; adc gfxRow             // + *24 -> offset
-    clc; adc #<taskGfxBorder    // max $65+$5F = $C4, no carry
+    //  per-task byte = taskGfxBorder + selector*MAX_TASKS + curTask. The stride IS the
+    //  slot count, so it is added once per selector rather than shifted into place: a
+    //  shift chain would hard-code the number and go wrong silently when MAX_TASKS moves.
+    ldy gfxCol                  // selector 0-3
+    lda #0
+    cpy #0
+    beq gxGcOff                 // selector 0 -> no add
+gxGcMul:
+    clc
+    adc #MAX_TASKS
+    dey
+    bne gxGcMul
+gxGcOff:
+    clc
+    adc #<taskGfxBorder
     sta kPtr
     lda #>taskGfxBorder
+    adc #0
     sta kPtr+1
-    ldy #0
+    txa
+    tay                         // Y = curTask
     lda gfxTemp
     sta (kPtr),y                // store per-task colour
 
-    lda kbFocus                 // immediate hardware update only when the
-    cmp curTask                 // CALLING task is the focused one
-    bne gxGcDone
-    ldx gfxCol                  // X = selector
-    lda gfxTemp
-    sta $D020,x                 // immediate hardware write
+    lda #1
+    sta gfxColorPending         // applied at the next frame start, never mid-frame
 gxGcDone:
     cli
     rts
@@ -2763,12 +2774,15 @@ gxPixMcReu:
     ldy kArg+7
     jsr gxMcAddr
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec; sbc #<$2000
-    clc; adc taskGfxReuLo,x
+    clc
+    adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x
@@ -2843,12 +2857,15 @@ gxGpMc:
     rts
 gxGpMcReu:
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec; sbc #<$2000
-    clc; adc taskGfxReuLo,x
+    clc
+    adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x
@@ -2884,12 +2901,15 @@ gxFFReadMc:
     jsr kSurfDisplayed
     bcs gxFFReadMcC64
     ldx curTask
+    lda kPtr+1                  // slot + (kPtr - $2000): the page offset first, with
+    sec                         //   its own borrow, so the low byte's add carries into
+    sbc #>$2000                 //   the high byte (subtracting after the add borrowed
+    sta kArg+1                  //   for the first 256 bytes and missed the slot by a page)
     lda kPtr
-    sec; sbc #<$2000
-    clc; adc taskGfxReuLo,x
+    clc
+    adc taskGfxReuLo,x
     sta kArg
-    lda kPtr+1
-    sbc #>$2000
+    lda kArg+1
     adc taskGfxReuHi,x
     sta kArg+1
     lda taskGfxReuBank,x

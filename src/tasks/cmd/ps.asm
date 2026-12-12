@@ -17,14 +17,14 @@ psBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word psEnd - ps             // +5:  code size
     .byte 7, 0, 0                // +7:  data size (7B scratch), ZP base, ZP len
-    .word (1 << LIB_STRING)      // +10: libMask
+    .word (1 << LIB_STRING) | (1 << LIB_SCREEN)      // +10: libMask
     .byte psNameEnd - psName     // +12: name len
 psName:
     .text "ps"
 psNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - psBinStart), 0
+    HeaderTail(psBinStart)
 
 .import source "ps.inc"
 .label psEnd = *

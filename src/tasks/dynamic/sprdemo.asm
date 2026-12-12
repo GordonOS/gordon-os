@@ -51,7 +51,7 @@ sprdemoName:
 sprdemoNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - sprdemoBinStart), 0
+    HeaderTail(sprdemoBinStart)
 
 .import source "sprdemo.inc"
 .label sprdemoEnd = *

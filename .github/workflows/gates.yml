@@ -14,11 +14,9 @@ name: gates
 # silent divergence.
 #
 # What is NOT here, deliberately:
-#   * the kernel and task builds -- they need the VS64-generated
-#     build/build.ninja and a KickAssembler jar, neither of which lives in this
-#     repository (see docs/development.md);
-#   * `verify-map.ps1`, `check-reu-*.ps1` and `check-pool-budget.ps1` -- they
-#     all need built binaries under tasks-out/ or build/.
+#   * the kernel and task builds, `verify-map.ps1`, `check-reu-*.ps1`,
+#     `check-pool-budget.ps1` and `measure-cycles.py` -- they need an assembler and
+#     built binaries. They run in `build.yml`, which assembles the tree first.
 # Run those locally after a build.
 
 on:
@@ -75,6 +73,9 @@ jobs:
       - name: Relative links in the documentation resolve
         run: python3 tools/check-links.py
 
+      - name: the version string, its width, and the docs that quote it
+        run: python3 tools/check-version.py
+
       - name: musedit's command tables agree with the generator (30k pairs)
         run: python3 tools/check-mus-commands.py
 
@@ -90,11 +91,17 @@ jobs:
       - name: every kArg-block argument is written at every call site
         run: python3 tools/check-lib-call-args.py
 
+      - name: every library entry a task calls is in its libMask
+        run: python3 tools/check-lib-declares.py
+
       - name: musedit's generated includes are current
         run: |
           python3 tools/gen-musedit-glyphs.py -Check
           python3 tools/gen-musedit-tables.py -Check
           python3 tools/gen-musedit-msgs.py -Check
+
+      - name: the shell's message file and its indices are current
+        run: python3 tools/gen-shell-msgs.py -Check
 
       - name: History-flavoured comments (Rule 14) -- advisory read-out
         run: python3 tools/scan-history.py

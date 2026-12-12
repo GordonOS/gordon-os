@@ -9,9 +9,52 @@
 //  reschedule() skips save, used by exit/kill/yield.
 
 // ==========================================
-//  switchTask -- full save + advance + restore
+//  switchTask -- stay on the current task, or move to the next one
 // ==========================================
+//  The tick's ordinary case is a task that stays: nothing else can run, so
+//  nothing it owns is read back before it is written again, and the save and the
+//  restore are both wasted work (1,055 cycles a tick). The gate below decides that
+//  before anything is touched, and simply returns. It only does so when the full
+//  path would have changed nothing:
+//    kbScreenReq = $FF      -- a pending screen switch is applied by kbScreenGate,
+//                              which is on the full path only
+//    curTask = kbFocus      -- a task sharing another task's surface is not the
+//                              focus owner, and its cursor lives in the matrix
+//                              tail that only the save half refreshes
+//    curTask = sprLiveOwner -- i.e. kbFocus = sprLiveOwner, the test sprInstall
+//                              opens with: otherwise it has a hand-over to do
+//  When it does find another task, stNext carries it to svNoReq, which is where
+//  the full path has just finished saving -- so the caller's own frame, and the
+//  resume point sysYield relies on, are untouched. stFull is entered only by the
+//  gate's refusals and clears stNext there, so a decision this path has made is
+//  never mistaken for one that has not been made.
 switchTask:
+    lda kbScreenReq
+    bpl stFull
+    ldx curTask
+    cpx kbFocus
+    bne stFull
+    cpx sprLiveOwner
+    bne stFull
+    dec taskSliceLeft,x
+    bne stStay                  // slices left (priority > 1): keep running
+    lda taskPriority,x
+    sta taskSliceLeft,x
+    stx stPrev
+    jsr findNextAlive           // curTask = the next runnable (may be this one)
+    lda curTask
+    cmp stPrev
+    beq stStay                  // nobody else: keep running
+    sta stNext                  // someone else: the save half runs for stPrev
+    lda stPrev
+    sta curTask
+    jmp stBody                  // past stFull: the decision must survive it
+stStay:
+    rts
+stFull:
+    lda #$ff
+    sta stNext                  // this path decides for itself
+stBody:
     tsx
     stx saveSP
 
@@ -33,10 +76,11 @@ switchTask:
     //  that set it: left standing, the next task to draw would inherit a XOR from a
     //  preview that was interrupted mid-band. Clearing it IS the hand-over -- gfx.lib
     //  re-reads the byte for every pixel, and a task re-asserts its own op each time
-    //  it draws -- so nothing needs saving per slot. A per-slot REU shadow would
-    //  remove the one residue this leaves (a band cut in half by a preemption has its
-    //  tail SET rather than XORed, so erasing it can flip a few pixels of the picture
-    //  underneath. A per-slot REU shadow would remove that, but a
+    //  it draws -- so nothing needs saving per slot. Only a real switch reaches this
+    //  point, so a band cut by a tick that leaves its task running keeps its op and
+    //  XORs its tail correctly. A per-slot REU shadow would remove the residue a real
+    //  switch leaves (a band cut in half by a preemption has its tail SET rather than
+    //  XORed, so erasing it can flip a few pixels of the picture underneath), but a
     //  second 1-byte DMA is ~20 bytes at each of the two sites and the core's headroom
     //  is 15.
     lda #0
@@ -55,14 +99,8 @@ switchTask:
 svZpDone:
 
     jsr saveStackReu
-    // save per-task kReadString state (per-task arrays, not buffer tails)
-    ldx curTask
-    lda readStrBuf; sta taskReadStrBufLo,x
-    lda readStrBuf+1; sta taskReadStrBufHi,x
-    lda readStrLen; sta taskReadStrLen,x
-    lda readStrMax; sta taskReadStrMax,x
-    lda readStrPos; sta taskReadStrPos,x
-    lda readStrStartRow; sta taskReadStrStartRow,x
+    // kReadString's state needs no copy here: it is in the switch block ($4008),
+    // which kArgDma has already saved.
 
     // save per-task cursor to its screen's matrix tail (all-bitmap)
     ldx curTask
@@ -101,6 +139,15 @@ svNoCurSave:
     //      no key asked for anything, which is every tick but the F-key's. ---
     jmp kbScreenGate
 svNoReq:
+    //  the fast path may have chosen the next task already; if it did there is
+    //  nothing left to decide -- the save half has run for the old one
+    lda stNext
+    bmi svDecide                // $ff: no decision pending, decide as before
+    sta curTask
+    lda #$ff
+    sta stNext
+    jmp svRestore
+svDecide:
 
     // --- priority: stay on same task if slices remain ---
     ldx curTask
@@ -123,14 +170,7 @@ svRestore:
     //  through here (yield, sleep, exit/kill), which is what makes a display
     //  change made inside an interrupt land without a task being involved.
     jsr sprInstall
-    // restore per-task kReadString state
-    ldx curTask
-    lda taskReadStrBufLo,x; sta readStrBuf
-    lda taskReadStrBufHi,x; sta readStrBuf+1
-    lda taskReadStrLen,x; sta readStrLen
-    lda taskReadStrMax,x; sta readStrMax
-    lda taskReadStrPos,x; sta readStrPos
-    lda taskReadStrStartRow,x; sta readStrStartRow
+    // kReadString's state comes back with the switch block (kArgDma, below).
 
     // restore per-task cursor from its screen's matrix tail (all-bitmap)
     ldx curTask
@@ -181,6 +221,12 @@ svZpRestDone:
 svRestoreStack:
     jmp restoreStack            // restoreStack's rts goes to irqRet, never returns here
 
+//  The fast path's two bytes. stNext holds a slot from the decision until the save
+//  half has finished, and stFull clears it, so no state from an earlier tick or
+//  session can be read as a decision.
+stPrev:     .byte 0
+stNext:     .byte $ff
+
 // ==========================================
 //  stackDma -- DMA the USED portion of the task stack to/from its REU image
 //  In:  Y = $90 (C64 -> REU, switch-away) or $91 (REU -> C64, switch-in)
@@ -206,13 +252,13 @@ stackDma:
     lda #$01
     sta $df03                   // C64 high = $01
     ldx curTask                 // reload X (caller may have clobbered)
-    lda taskStackReuLo,x
-    clc
-    adc saveSP
-    sta $df04                   // REU low  = base + saveSP
-    lda taskStackReuHi,x
-    adc #$00
-    sta $df05                   // REU high
+    //  The task's image is REU_STACK_BASE + task*256 (bank 0). The base is $0000
+    //  (asserted in main.asm), so the low byte is saveSP and the high byte is the
+    //  task number: no table and no carry.
+    lda saveSP
+    sta $df04                   // REU low  = saveSP
+    txa
+    sta $df05                   // REU high = task
     lda #0
     sta $df06                   // bank 0
     // length = $0100 - saveSP
@@ -223,6 +269,16 @@ stackDma:
     lda #$01
     sbc #$00
     sta $df08                   // length hi (1 if saveSP=0, else 0)
+    //  Switch-in: park SP at the bottom of the page first. Between the end of the
+    //  transfer and the `txs` below, SP would still be the OLD task's, inside the
+    //  image just restored, and an NMI there (nmi.inc: the frame timer, RESTORE)
+    //  would push into the incoming task's live stack. Parked, its pushes land in
+    //  $0108-$010F, below every task's stack and outside the transfer.
+    cpy #$91
+    bne sdGo
+    ldx #SD_PARK_SP
+    txs
+sdGo:
     tya
     sta $df01
 sdWait:
@@ -237,27 +293,44 @@ sdDone:
     rts
 
 // ==========================================
-//  kArgDma -- DMA the 8-byte kArg/kResult block for task X to/from its shadow
+//  NO STATUS POLL -- kArgDma, zpDma, curRowDma and curOnDma end at the trigger.
+//  An immediate command (execute set, the $FF00 trigger off: $90/$91) starts the
+//  transfer as the write to $DF01 completes, and the REU holds the CPU off the bus
+//  until the last byte has moved, so the instruction after the store runs with the
+//  transfer finished. A status read could only ever see end-of-block, and reuWait
+//  cost 21 cycles a call for that. Three things make leaving $DF00 unread safe:
+//  nothing enables REU interrupts ($DF09 is never written), so an unread status
+//  cannot hold the IRQ line; no caller looks at A or the flags these return; and
+//  no transfer here is a verify, so there is no fault bit to collect. The stale
+//  end-of-block it leaves is harmless to every later poll (stackDma's included):
+//  each of them follows its own trigger, which has finished by then too.
+//  reuDma8 (syscall.inc) relies on the same behaviour for the glyph path.
+// ==========================================
+
+// ==========================================
+//  kArgDma -- DMA the switch block ($4000-$400E: kArg/kResult + kReadString's
+//  state, KARG_BLOCK_LEN bytes) for task X to/from its shadow
 //  In:  A = $90 (C64 -> REU) or $91 (REU -> C64); X = task index
-//  The shadow address is `task x 8` at a page-aligned base, so the shift IS the
-//  low byte (MAX_TASKS x 8 <= 256, asserted) -- no add and no carry chain, which
-//  is why REU_KARG_BASE must stay page-aligned.
+//  The shadow address is `REU_KARG_BASE + task x 16`: the base is page-aligned, so
+//  four shifts ARE the low byte and the carry out of the fourth is the high byte's
+//  increment (task < 32, asserted).
 //  Clobbers A
 // ==========================================
 kArgDma:
     pha
-    txa; asl; asl; asl            // task x 8
+    txa; asl; asl; asl; asl       // task x 16: low byte, C = high-byte carry
     sta $df04
     lda #>REU_KARG_BASE
+    adc #0
     sta $df05
     lda #0; sta $df06
     lda #<kArg; sta $df02
     lda #>kArg; sta $df03
-    lda #8; sta $df07
+    lda #KARG_BLOCK_LEN; sta $df07
     lda #0; sta $df08; sta $df0a
     pla
-    sta $df01
-    jmp reuWait                 // reuWait's rts returns to our caller
+    sta $df01                   // done when this store retires: see NO STATUS POLL
+    rts
 
 // ==========================================
 //  zpDma -- DMA task X's declared ZP window to/from its REU shadow
@@ -277,8 +350,8 @@ zpDma:
     lda #$00; sta $df08            // length hi (max 240)
     lda #REU_CTRL_INC; sta $df0a   // increment mode
     pla
-    sta $df01
-    jmp reuWait                    // reuWait's rts returns to our caller
+    sta $df01                   // done when this store retires: see NO STATUS POLL
+    rts
 
 // ==========================================
 //  curRowDma -- the surface's cursor column/row (2B) to/from the slot tail
@@ -297,8 +370,8 @@ curRowDma:
     lda #2; sta $df07
     lda #0; sta $df08; sta $df0a
     pla
-    sta $df01
-    jmp reuWait                 // reuWait's rts returns to our caller
+    sta $df01                   // done when this store retires: see NO STATUS POLL
+    rts
 
 // ==========================================
 //  curOnDma -- the surface's cursorOn byte (1B) to/from the slot tail
@@ -321,8 +394,8 @@ curOnDma:
     lda #1; sta $df07
     lda #0; sta $df08; sta $df0a
     pla
-    sta $df01
-    jmp reuWait                 // reuWait's rts returns to our caller
+    sta $df01                   // done when this store retires: see NO STATUS POLL
+    rts
 
 // ==========================================
 //  saveStackReu -- switch-away half of the stack transfer
@@ -334,7 +407,14 @@ saveStackReu:
 // ==========================================
 //  findNextAlive -- round-robin, skip DEAD
 // ==========================================
+//  A task parked in scanOrYield (taskKeyWait) is skipped unless it can get a key now
+//  -- it owns the display and the ring holds one -- or RUN/STOP+RESTORE named it
+//  (the tick kills a break target only while it runs). If nothing else can run, the
+//  last parked task skipped is run anyway: it rescans and parks again, which is the
+//  idle loop.
 findNextAlive:
+    lda #$ff
+    sta fnaWaiter
     ldy #0
 fnaLoop:
     inc curTask
@@ -348,14 +428,30 @@ fnaChk:
     lda taskState,x
     cmp #TA_ALIVE               // only schedule ALIVE tasks
     bne fnaNext
+    lda taskKeyWait,x
+    bne fnaParked
+fnaGate:
     jsr childGate               // C=1: a thread child whose parent is not running
     bcs fnaNext
 fnaDone:
     rts
+fnaParked:
+    stx fnaWaiter               // the idle fallback, if nothing else can run
+    cpx breakReq
+    beq fnaGate                 // RUN/STOP+RESTORE's target: let the tick catch it
+    cpx kbFocus
+    bne fnaNext                 // no key can reach it
+    lda keybCount
+    bne fnaGate                 // a key is waiting for it
 fnaNext:
     iny
     cpy totalTasks
     bcc fnaLoop
+    ldx fnaWaiter
+    bmi fnaNone                 // nothing parked either
+    stx curTask                 // everything is idle: run a parked task
+    rts
+fnaNone:
     // No alive tasks -- reboot GordonOS.
     //  Through warmBootReset, which drops the state a warm reboot must not carry
     //  over (every library, and the sprite intent) and then `jmp start` -- see

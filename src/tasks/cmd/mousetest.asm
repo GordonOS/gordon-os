@@ -32,14 +32,14 @@ mousetestBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word mousetestEnd - mousetest  // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
-    .word (1 << LIB_MOUSE)       // +10: libMask -- the 'l' path reads through it
+    .word (1 << LIB_MOUSE) | (1 << LIB_SCREEN)       // +10: libMask -- the 'l' path reads through it
     .byte mousetestNameEnd - mousetestName  // +12: name len
 mousetestName:
     .text "mousetest"
 mousetestNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - mousetestBinStart), 0
+    HeaderTail(mousetestBinStart)
 
 .import source "mousetest.inc"
 .label mousetestEnd = *

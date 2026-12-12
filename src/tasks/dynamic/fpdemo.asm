@@ -55,7 +55,7 @@ fpdemoName:
 fpdemoNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - fpdemoBinStart), 0
+    HeaderTail(fpdemoBinStart)
 
 .import source "fpdemo.inc"
 .label fpdemoEnd = *

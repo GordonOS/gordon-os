@@ -2,7 +2,8 @@
 
 > System call API — the interface between tasks and the GordonOS kernel
 
-**Syscalls** (`JSR syscall` with A=call number) are the scheduler-aware task API (spawn, sleep, kill, etc.). **Kernel calls** are direct `JSR` to fixed jump table addresses — these are the low-level primitives (screen I/O, math, string utils, REU DMA, REU filesystem). See [`kernel.md`](kernel.md) for the full kernel call reference. The REU filesystem calls (`kReuSave`, `kReuLoad`, `kReuDelete`, `kReuRename`, `kReuDirEntry`, `kReuFormat`, `kReuCreate`, `kReuOpen`, `kReuReadAt`, `kReuWriteAt`) are kernel calls, not syscalls; most are lazy `filesys.lib` jump-table calls, while `kReuLoad` and helper calls stay resident (see [dynamic-libraries.md](dynamic-libraries.md)).
+**Syscalls** (`JSR syscall` with A=call number) are the scheduler-aware task API (spawn, sleep, kill, etc.). **Kernel calls** are direct `JSR` to fixed jump table addresses — these are the low-level primitives (screen I/O, math, string utils, REU DMA, REU filesystem). See [`kernel.md`](kernel.md) for the full kernel call reference. The REU filesystem calls (`kReuSave`, `kReuLoad`, `kReuDelete`, `kReuRename`, `kReuDirEntry`, `kReuFormat`, `kReuCreate`, `kReuOpen`, `kReuReadAt`, `kReuWriteAt`) are kernel calls, not syscalls; six are lazy `fswrite.lib` calls and three are lazy `fsread.lib` calls, while `kReuFindFile`,
+`kReuLoad` and the helper calls stay resident (see [dynamic-libraries.md](dynamic-libraries.md)).
 
 The five **sprite** calls (`kSpriteSheet`, `kSpriteFrame`, `kSpritePos`, `kSpriteCollide`, `kSpriteReg`) have their entry stubs in a scavenged pocket at `$CDDE-$CDEC` rather than in the `$E000` band (which is full), because the sprite feature owns its own `.pc` blocks. **Four of them are `sprite.lib` call entries** (`libLoad` rewrites each stub in place), and `kSpriteCollide` is resident kernel code because it reads the collision latch. A task references them exactly like any other kernel call — see [lib-sprite.md](lib-sprite.md) for the calls and [programmers-guide.md](programmers-guide.md) → *Sprites* for how to drive them.
 
@@ -17,7 +18,7 @@ Tasks invoke kernel services through a single entry point: `syscall` in `syscall
     jsr syscall
 ```
 
-The dispatcher captures the caller's status register (`PHP`/`PLA`), disables interrupts (`SEI`), then dispatches through a **jump table** (`syscallTbl`) indexed by the syscall number — constant-time regardless of how many syscalls exist. Out-of-range numbers (`N ≥ 14`) fall through to `CLI`/`RTS`, a no-op return. ⚠️ **The table must end below `$0F00`**, the sprite band's first slot: a slot's art is DMA'd over its whole 64 bytes, so art would replace the `SYS_SLEEP` entry's two bytes with sprite pixels and the dispatcher would jump wherever they point. `main.asm` asserts the clearance, and it is `init.inc`'s size pad that holds the table's address — the two have to stay in step.
+The dispatcher captures the caller's status register (`PHP`/`PLA`), disables interrupts (`SEI`), then dispatches through a **jump table** (`syscallTbl`) indexed by the syscall number — constant-time regardless of how many syscalls exist. Out-of-range numbers (`N ≥ 14`) fall through to `CLI`/`RTS`, a no-op return. It is `init.inc`'s size pad that holds the table's address, so the pad and `SYSCALL_COUNT` have to stay in step.
 
 **Register safety:** The table is indexed via **Y** (`N×2`), never X. This is deliberate: `kill`, `pause`, `resume`, `setprio`, `semWait`, and `semSignal` pass their target index **in X**, so the dispatcher must leave X untouched for the handler. Y is not part of the syscall calling convention (inputs are X plus the `kArg` scratch bytes), so it is the safe index register. **`srcPtr` does not survive a syscall:** the dispatcher loads the handler address into it for `jmp (srcPtr)`. Park a pointer you need afterwards in the task's own instance buffer, not in the shared zero page.
 
@@ -86,11 +87,12 @@ Output: never returns
 
 **What it does:**
 1. Marks `taskState[curTask]` = `DEAD`
-2. Calls `transferFocusAway` — if the exiting task owns display or keyboard focus, they're transferred to another task
+2. Calls `transferFocusAway` — if the exiting task owns display or keyboard focus, they're transferred to another task. It runs **while the dying task's surface still exists**, so the hand-over cannot blank the display
 3. Calls `shrinkTotalTasks` to trim the scheduler scan range if the highest-index slots are now dead
 4. Releases semaphores owned by the dying task (mutex case only — see the `kill` note)
 5. Calls `dynFree` on the dying task's GordonOS ID — frees its dynamic task pages, program-RAM block, library refcounts and dyn-table entry, and reclaims any `kMalloc`'d blocks it owns (e.g. the editor's text buffer) by calling `freeMallocBlocks` itself. A thread child has no dyn entry, so only its `kMalloc`'d blocks are released
-6. Jumps to `reschedule` — the next ALIVE/PAUSED task runs immediately
+6. **Releases the task's surface** — the owner's slot goes back to the 28-slot bitmap and its sharers detach; a sharer simply detaches; a task with no surface does nothing. An exit therefore cannot leak a slot, and **no task has to free its own screen**. A surface given away with `kTakeScreenOwnership` is untouched: the transfer copied it to the taker and cleared the giver's record, so there is nothing here to release
+7. Jumps to `reschedule` — the next ALIVE/PAUSED task runs immediately
 
 The task's TCB/stack REU slot stays allocated; a future `spawn` will reuse the slot. Dynamic *code* pages, the program-RAM block and the dyn-table entry are freed by `dynFree`, and `kMalloc`'d blocks by its internal `freeMallocBlocks` call. Display and keyboard focus are automatically transferred by `transferFocusAway`.
 

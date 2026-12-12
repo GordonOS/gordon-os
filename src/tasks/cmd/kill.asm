@@ -21,14 +21,14 @@ killBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word killEnd - kill         // +5:  code size
     .byte 9, 0, 0                // +7:  data size (9B scratch), ZP base, ZP len
-    .word 0                      // +10: libMask = 0 (no libraries)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
     .byte killNameEnd - killName // +12: name len
 killName:
     .text "kill"
 killNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - killBinStart), 0
+    HeaderTail(killBinStart)
 
 .import source "kill.inc"
 .label killEnd = *

@@ -34,6 +34,30 @@
 .const HDR_ZP_LEN    = 9    // +9     ZP save region length
 .const HDR_LIBMASK   = 10   // +10/+11 libMask (LIB_* bits), little-endian
 .const HDR_NAME_LEN  = 12   // +12    name length (the name follows at +13)
+.const HDR_ABI       = 255  // +255   the interface version the binary was built for (TASK_ABI)
+
+// --- the interface version ------------------------------------------------
+//  TASK_ABI is the version of everything a binary is built against: the jump
+//  table (jumptable.inc), the published kernel addresses (src/tasks/kernel-data.inc)
+//  and the call contracts. Every task and library header ends with it (byte 255,
+//  written by HeaderTail below), and dynParseHeader refuses a binary whose byte
+//  255 differs -- load error 14, which the shell reports as "built for another
+//  gordonOS". So a binary from another build is refused at load instead of
+//  calling into whatever now lives at the addresses it was built against.
+//  WARNING: BUMP IT whenever a published address or a call's contract changes --
+//  a jumptable.inc or kernel-data.inc value, an entry's registers or flags -- and
+//  rebuild every binary (the REU image does). Leave it alone for changes nothing
+//  outside the kernel can see.
+.const TASK_ABI = 9
+
+// --- HeaderTail -- the end of every header page ----------------------------
+//  Pads the header page to byte 254 with zeros and puts TASK_ABI in byte 255.
+//  Every task and library wrapper ends its header with HeaderTail(<binStart>)
+//  in place of a plain `.fill 256 - (* - <binStart>), 0`.
+.macro HeaderTail(binStart) {
+    .fill HDR_ABI - (* - binStart), 0
+    .byte TASK_ABI
+}
 
 // --- the fixup trailer, immediately after the name -----------------------
 //  +13+name_len  fixup count, 16-bit little-endian
@@ -68,7 +92,7 @@
 // --- +11/+12: libMask bits -----------------------------------------------
 //  One bit per library, so a task declares its dependencies as
 //
-//      .word (1 << LIB_FILESYS) | (1 << LIB_STRING)   // +11: libMask
+//      .word (1 << LIB_FSREAD) | (1 << LIB_STRING)    // +11: libMask
 //
 //  A libMask is a LIFETIME declaration: what a task declares stays in the
 //  pool until the task exits (or calls kLibHold) -- see
@@ -81,12 +105,21 @@
 //  reads that order and fails the build when it disagrees with this list,
 //  so the two cannot drift silently -- keep both in step.
 .const LIB_TIME     = 0   // 3 entries
-.const LIB_FILESYS  = 1   // 9 entries
+.const LIB_FSWRITE  = 1   // 6 entries -- the write half of the filesystem
 .const LIB_GFX      = 2   // 13 entries, eager
 .const LIB_FP       = 3   // 1 entry, eager
-.const LIB_STRING   = 4   // 7 entries
+.const LIB_STRING   = 4   // 8 entries (the 7 string calls + the line editor)
 .const LIB_SID      = 5   // 2 entries, lazy
 .const LIB_IPC      = 6   // 2 entries, lazy
 .const LIB_SPRITE   = 7   // 4 entries (sheet/frame/pos/reg), eager
 .const LIB_MOUSE    = 8   // 1 entry, eager
-.const LIB_COUNT    = 9   // libraries the kernel descriptor tables define
+.const LIB_FSREAD   = 9   // 3 entries -- the read half of the filesystem
+.const LIB_JOY      = 10  // 1 entry (kJoyCall), lazy -- the joystick in either port
+.const LIB_SCREEN   = 11  // 5 entries, lazy -- kShareScreen, kTakeScreenOwnership,
+                          //   kViewScreen, kGetScrollRegion, kSetCursorColor
+.const LIB_SPRMULT  = 12  // 5 entries, EAGER -- the virtual-sprite multiplexer
+                          //   (kSpriteVPos/Look/Hide/Update/Off). Eager because its
+                          //   frame hook is an absolute address the NMI jumps to:
+                          //   a lazy library can be released and reloaded at a
+                          //   different pool address, which would strand the hook
+.const LIB_COUNT    = 13  // libraries the kernel descriptor tables define

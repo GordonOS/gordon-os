@@ -73,6 +73,15 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & python "$PSScriptRoot/check-lib-call-args.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# Every library entry a task calls must be in that task's libMask. An undeclared
+# call still works -- the entry's cold stub loads the library -- but with no owner,
+# so those pages can never be freed: `edit` called kByteToHex and declared only
+# filesys, and once the shell was evicted string.lib came back at refcount 0 and was
+# stranded for the session. The entry is only an address, so nothing but a source
+# scan can see the mismatch.
+& python "$PSScriptRoot/check-lib-declares.py"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # KickAssembler jar location - see tools/toolpaths.ps1
 . "$PSScriptRoot/toolpaths.ps1"                   # machine paths: $KickAssJar
 $kick = $KickAssJar
@@ -130,6 +139,13 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # assets/ui/musedit-mnems.txt. A stale pair would print one message -- or one
 # mnemonic -- where another was meant.
 & $PythonExe (Join-Path $PSScriptRoot 'gen-musedit-msgs.py') -Check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# The shell's printed strings: the .inc holds the indices, the REU file
+# `shell.msg` holds the text, both from assets/ui/shell-msgs.txt. A stale pair
+# would print the wrong message for an index -- or a message out of the wrong slot,
+# which reads as text that is simply missing.
+& $PythonExe (Join-Path $PSScriptRoot 'gen-shell-msgs.py') -Check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # The duration arithmetic: the tool re-implements the player's routine, checks it

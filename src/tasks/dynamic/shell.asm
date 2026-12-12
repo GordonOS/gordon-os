@@ -29,9 +29,9 @@
 
 //  Per-instance buffer size. The header emits it, so it has to be known here --
 //  before shell.inc's offset block is read. This is the ONE place the value is
-//  written: shell.inc asserts it against its highest offset (POOLRS + 1), so
-//  adding an offset without enlarging the buffer fails the build.
-.const SHELL_DATA_SIZE = 124
+//  written: shell.inc asserts it against its highest offset (HDIRI + 2),
+//  so adding an offset without enlarging the buffer fails the build.
+.const SHELL_DATA_SIZE = 173
 // Pool geometry (POOL_*) comes from src/kernel/pool.inc, imported by
 // tools/assemble-tasks.asm before this file -- do not redefine here.
 
@@ -48,14 +48,15 @@ shellBinStart:
     .byte SHELL_DATA_SIZE         // +7:  data size (per-instance heap)
     .byte 0, 0                   // +8:  ZP base, +9: ZP len (dataPtr is
                                  //      scheduler-saved -- nothing here)
-    .word (1 << LIB_FILESYS) | (1 << LIB_STRING)  // +10: libMask
+    .word (1 << LIB_FSREAD) | (1 << LIB_STRING)  // +10: libMask
     .byte shellNameEnd - shellName // +12: name len
 shellName:
     .text "shell"
 shellNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - shellBinStart), 0
+    HeaderTail(shellBinStart)
 
+.import source "shell-msgs.inc"
 .import source "shell.inc"
 .label shellEnd = *

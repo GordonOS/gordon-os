@@ -25,7 +25,7 @@ fpName:
 fpNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - fpBinStart), 0
+    HeaderTail(fpBinStart)
 
 fpCode:
     .word fp.fpExec             // entry table -- 1 entry

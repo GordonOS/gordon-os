@@ -43,12 +43,12 @@
 .const kAllocScreen   = $E04E
 .const kFreeScreen    = $E051
 .const kSwitchView    = $E054
-.const kViewScreen    = $E057
-.const kShareScreen   = $E05A
-.const kTakeScreenOwnership = $E05D
-.const kReadString    = $E060
+.const kViewScreen    = $E057   // screen.lib call 46 (lazy) -- declare LIB_SCREEN
+.const kShareScreen   = $E05A   // screen.lib call 44 (lazy) -- declare LIB_SCREEN
+.const kTakeScreenOwnership = $E05D   // screen.lib call 45 (lazy) -- declare LIB_SCREEN
+.const kReadString    = $E060   // string.lib call 30 (lazy) -- declare LIB_STRING
 .const kSetTextColor  = $E063
-.const kSetCursorColor = $E066
+.const kSetCursorColor = $E066   // screen.lib call 48 (lazy) -- declare LIB_SCREEN
 .const kReuToC64      = $E069
 .const kReuFromC64    = $E06C
 .const kReuFillC64    = $E06F
@@ -74,9 +74,9 @@
 .const kReuRename     = $E0AB
 .const kMalloc        = $E0AE
 .const kFree          = $E0B1
-.const kReuDirPageDma = $E0B4     // filesys.lib helper (resident)
-.const kReuCmpName    = $E0B7     // filesys.lib helper (resident)
-.const kReuFindFile   = $E0BA     // filesys.lib helper (resident)
+.const kReuDirPageDma = $E0B4     // resident kernel entry (no library)
+.const kReuCmpName    = $E0B7     // resident kernel entry (no library)
+.const kReuFindFile   = $E0BA     // resident kernel entry (no library)
 .const kSurfDisplayed = $E0BD     // gfx.lib helper (resident)
 .const kBlinkReset    = $E0C0     // erase live blink block + fresh ON
 .const kPlot          = $E0C3
@@ -98,7 +98,7 @@
 .const kAllocBitmap    = kAllocScreen
 .const kFreeBitmap     = kFreeScreen
 .const kSetScrollRegion = $E0E7
-.const kGetScrollRegion = $E0EA
+.const kGetScrollRegion = $E0EA   // screen.lib call 47 (lazy) -- declare LIB_SCREEN
 //  kScrollRegionDown -- scroll the task's region DOWN one row, blanking the top
 //  row: the mirror of kScrollScreen, which only scrolls up. No arguments, like
 //  kScrollScreen (the region is the task's own, and the cursor is left where the
@@ -108,16 +108,17 @@
 .const kBlitChar       = $E0ED
 .const kBlitCharRev    = $E0F0
 .const kPrintGlyphAt   = $E0F3   // printGlyphAt, reached from the $1844/$CA6B pockets
-.const kMouseCall      = $E0F6   // mouse.lib call 41 (eager) -- the band's slack entry
-.const kReuCreate      = $E0F9   // filesys.lib in-place I/O (lazy)
+.const kMouseCall      = $E0F6   // mouse.lib call 39 (eager) -- the band's slack entry
+.const kJoyCall        = $1C63   // joy.lib call 43 (lazy) -- pinned below sysExit
+.const kReuCreate      = $E0F9   // fswrite.lib in-place I/O (call 7, lazy)
 .const kReuOpen        = $E0FC
 .const kReuReadAt      = $E0FF
 .const kReuWriteAt     = $E102
-.const kStrcmp         = $E107   // string.lib compare (call 28) -- in vector-block headroom
-.const kFillMatrix     = $E10A   // gfx.lib call 24 (13th entry) -- fill whole matrix
+.const kStrcmp         = $E107   // string.lib compare (call 25) -- in vector-block headroom
+.const kFillMatrix     = $E10A   // gfx.lib call 21 (13th entry) -- fill whole matrix
 .const kSetGfxMode     = $E10D   // screen-mgmt.inc -- switch hires/mc in place
 .const kFillColorRam   = $E110   // screen-mgmt.inc -- fill colour RAM (MC value-3 colour)
-.const kFpCall         = $E113   // fp.lib dispatcher (call 25, eager) -- vector-block headroom
+.const kFpCall         = $E113   // fp.lib dispatcher (call 22, eager) -- vector-block headroom
 .const kReuDmaRange     = $E116   // FS 24-bit-offset read DMA into (kPtr)
 
 //  Sprite support. These are NOT
@@ -134,6 +135,24 @@
 .const kSpritePos       = $CDE4   // X = sprite 0-7, A = x lo, Y = y, C = x high bit
 .const kSpriteCollide   = $CDE7   // -> A = $D01E mask, X = $D01F mask (then cleared)
 .const kSpriteReg       = $CDEA   // A = value, X = shadow offset (0..SPR_SHD_SIZE-1)
+
+//  sprmult.lib (lib 12, EAGER) -- the virtual-sprite multiplexer's five call
+//  entries: 3-byte `jmp libTrap` stubs that libLoad rewrites in place, which is
+//  what an eager library's entries are (its hook is an absolute address, so
+//  nothing may reload it at a new one). `libJumpLo/Hi[49..53]` point at them;
+//  they sit in the kernel data block's free run at $429C (src/main.asm), pinned
+//  by an assert there.
+//      kSpriteVPos:    X = virtual sprite 0-15, A = x lo, Y = y, C = x high bit
+//      kSpriteVLook:   A = virtual sprite, X = colour, Y = image slot 0-7
+//      kSpriteVHide:   A = virtual sprite -- stops it being drawn
+//      kSpriteVUpdate: kPtr = the task's own frame hook (0 = none); once a frame
+//      kSpriteVOff:    stop multiplexing: the task's hook comes out, and the
+//                      multiplexer's state is forgotten if this task owns it
+.const kSpriteVPos      = $429C
+.const kSpriteVLook     = $429F
+.const kSpriteVHide     = $42A2
+.const kSpriteVUpdate   = $42A5
+.const kSpriteVOff      = $42A8
 
 //  sid.lib (lib 5, lazy) -- two more entries that are NOT $E000 table entries:
 //  the table is full, so their 3-byte stubs sit in the free pocket at $FF7E
@@ -154,8 +173,8 @@
 .const kSidHush         = $FF81
 
 //  ipc.lib (lib 6, lazy) -- the inter-process byte channels. Same story as
-//  sid.lib's pair: the $E000 table is full, so these two 3-byte stubs live in
-//  the $FF7E pocket, with their cold stubs, after the sid pair. See
+//  sid.lib's pair: the $E000 table is full, so these two 3-byte entries live in
+//  the $FF7E pocket, after the sid pair. See
 //  docs/lib-ipc.md.
 //  kIpcPost: X = channel (0-3), A = byte to send -> C=1 = bad channel
 //            (blocks by yielding while that channel's ring is full).

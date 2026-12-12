@@ -6,7 +6,7 @@
 //  docs/lib-mouse.md; this file is the reader, and it is DEVICE ONLY -- it never
 //  consults `mouseKind`, which stays the consuming task's business.
 //
-//      kMouseCall   call 41 -- A = opcode
+//      kMouseCall   call 39 -- A = opcode
 //        MOUSE_READ     -> kArg+0..3 = raw x, raw y, signed delta x, signed
 //                          delta y; A = the buttons (PA5..PA0, 1 = released);
 //                          C=0. C=1 = the reader is disabled and nothing moved.
@@ -41,8 +41,8 @@
 //  the next tick commits); the SID resamples its pot lines every 512 cycles, so
 //  the wait is not optional -- a shorter one reads an unsettled value.
 //
-//  EAGER, like gfx / fp / sprite: no cold stub, so libInitLo/Hi points the entry
-//  at `libTrap` and dynLoad loads this library at spawn.
+//  EAGER, like gfx / fp / sprite: its call entry stays `jmp libTrap`, so
+//  dynLoad loads this library at spawn.
 //  All labels prefixed mouse* (one global KickAssembler namespace).
 
 .encoding "screencode_mixed"
@@ -63,10 +63,10 @@ mouseName:
 mouseNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - mouseBinStart), 0
+    HeaderTail(mouseBinStart)
 
 mouseCode:
-    .word mouseExec              // entry table -- 1 entry = call 41 (kMouseCall)
+    .word mouseExec              // entry table -- 1 entry = call 39 (kMouseCall)
 
 // --- the port select, its direction byte, and the button mask ---
 //  PRA bit 7 sets the pot mask that routes control port 2 to the SID's paddles

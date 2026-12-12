@@ -235,8 +235,6 @@ edNoRoom:
 edInitFail:
     jsr edNoRoom                // say why, on our own screen
     jsr kWaitKey                // ...and hold it until acknowledged
-    jsr edGiveDisplay           // hand the display back before freeing it
-    jsr kFreeScreen
     lda #SYS_EXIT
     jsr syscall
 
@@ -687,38 +685,8 @@ edNaOk:
     sta (dataPtr),y             // len++
     rts
 
-// --- edGiveDisplay -- hand the display back BEFORE releasing our surface ---
-//  `edit` owns the framebuffer while it runs (kSwitchView at startup). If we
-//  free that surface first and then exit, sysExit's transferFocusAway runs
-//  with a surfaceless dying task -- and when nothing else looks ALIVE-owned at
-//  that instant (e.g. the shell is swapped out by a pool eviction) it blanks
-//  the display and leaves kbFocus = $ff. The shell then renders into its REU
-//  slot with nothing on screen ("shell responses are not echoed").
-//  Switching the view to our parent (the shell) BEFORE kFreeScreen moves the
-//  display and kbFocus while both surfaces are still intact, so the hand-off
-//  cannot fail -- it works even when the shell is swapped out, because the
-//  framebuffer decision keys on the SURFACE (surfDisplayed/resolve).
-//  No-op when we do not hold the keyboard focus. Clobbers A, X.
-edGiveDisplay:
-    lda #SYS_GETTID
-    jsr syscall                 // A = own slot
-    cmp kbFocus
-    bne edGdRts                 // we do not hold the display -- nothing to hand back
-    tax
-    lda taskParent,x            // our spawner = the shell
-    cmp #$ff
-    beq edGdRts                 // no parent recorded -- leave it to sysExit's hand-off
-    tax
-    lda taskState,x
-    beq edGdRts                 // parent is dead -- sysExit's hand-off decides
-    jsr kSwitchView             // display + kbFocus move to the parent
-edGdRts:
-    rts
-
 edQuit:
-    jsr edGiveDisplay           // hand the display back before freeing it
     jsr edFreeChunks            // release every document chunk
-    jsr kFreeScreen             // release the surface (clean exit)
     lda #SYS_EXIT
     jsr syscall                 // exit -- never returns
 
@@ -2604,9 +2572,9 @@ edDirtyRts:
 //  Cell row R is scanned on rasters 51+8R .. 58+8R (the mapping grknoid
 //  quantises its motion clock with), so row 24 is on rasters 243-250: a
 //  field written while the beam is inside the row is sampled half-done.
-//  rasterCommit bumps frameCount at raster 0, so waiting for it to change
-//  puts the beam at the top of the frame -- 243 rasters (15 ms) before the
-//  row is scanned, which covers the longest field this task rewrites (the
+//  The NMI frame service bumps frameCount below the picture (PAL raster 300),
+//  so waiting for it to change puts the beam under the picture -- over 250
+//  rasters (16 ms) before the row is scanned, which covers the longest field this task rewrites (the
 //  eleven cells of edDrawPos, ~7 ms). No kernel support is needed: reading
 //  $D012 and frameCount is free; WRITING $D012 would move the kernel's
 //  raster interrupt. frameCount is 8-bit and wraps, so the wait compares

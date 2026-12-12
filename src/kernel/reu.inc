@@ -12,7 +12,15 @@
 //  entire operation (register setup + DMA trigger +
 //  completion polling). The REU competes with the
 //  CPU for the bus -- reuWait polls $DF00 until the
-//  transfer completes before returning.
+//  transfer completes before returning. A transfer longer
+//  than REU_CHUNK goes as pieces (reuRun, reu-run.inc), so
+//  the NMI frame timer is never held off longer than one.
+//
+//  The primitives run under `sei`, so no task switch can land between the
+//  set-up and the trigger: switches happen only in the IRQ tick (irq.inc). The
+//  NMI is not masked, and is safe because it never touches an REU register
+//  (nmi.inc). splitGate runs before the set-up; a wait with nothing set up
+//  holds no state.
 //
 //  Common parameter block (ToC64/FromC64):
 //    kPtr/kPtr+1  = C64 address
@@ -58,11 +66,22 @@ reuSetup:
 reuToC64:
     php
     sei
+    lda kArg+4
+    beq rtcSetup                // under 256 bytes: too short to hold a split back far
+    jsr splitGate               // BEFORE the set-up: see the WARNING at the top
+rtcSetup:
     jsr reuSetup
     lda #REU_CTRL_INC
     sta $df0a
+    lda kArg+4
+    cmp #>REU_CHUNK
     lda #REU_EXEC | REU_CMD_REU_TO_C64
-    sta $df01
+    bcs rtcLong                 // one piece or more: reuRun splits it
+    sta $df01                   // under one piece: the registers are set, go
+    bcc rtcWait                 // always
+rtcLong:
+    jsr reuRunArg               // in pieces (reu-run.inc)
+rtcWait:
     jsr reuWait
     plp
     rts
@@ -74,11 +93,22 @@ reuToC64:
 reuFromC64:
     php
     sei
+    lda kArg+4
+    beq rfcSetup
+    jsr splitGate               // BEFORE the set-up: see the WARNING at the top
+rfcSetup:
     jsr reuSetup
     lda #REU_CTRL_INC
     sta $df0a
+    lda kArg+4
+    cmp #>REU_CHUNK
     lda #REU_EXEC | REU_CMD_C64_TO_REU
-    sta $df01
+    bcs rfcLong                 // one piece or more: reuRun splits it
+    sta $df01                   // under one piece: the registers are set, go
+    bcc rfcWait                 // always
+rfcLong:
+    jsr reuRunArg               // in pieces (reu-run.inc)
+rfcWait:
     jsr reuWait
     plp
     rts
@@ -95,30 +125,27 @@ reuFillC64:
     sta kArg+2                  // save fill byte
     // Step 1: copy fill byte to REU bounce buffer
     lda kArg+2; sta kArg+3      // fill byte -> kArg+3 (C64 temp)
-    lda #<kArg+3; sta $df02
-    lda #>kArg+3; sta $df03
     lda #<REU_BOUNCE; sta $df04
     lda #>REU_BOUNCE; sta $df05
     lda #0; sta $df06            // bank 0
-    lda #1; sta $df07
-    lda #0; sta $df08            // length = 1
-    lda #REU_CTRL_INC
-    sta $df0a
-    lda #REU_EXEC | REU_CMD_C64_TO_REU
-    sta $df01
-    jsr reuWait
+    sta $df0a                    // REU_CTRL_INC
+    jsr reuGo                    // the fill byte -> the REU bounce buffer
+    .word kArg+3, 1
+    .byte REU_EXEC | REU_CMD_C64_TO_REU
     // Step 2: DMA REU -> C64 with fixed REU address
     lda kPtr; sta $df02
     lda kPtr+1; sta $df03
     lda #<REU_BOUNCE; sta $df04
     lda #>REU_BOUNCE; sta $df05
     lda #0; sta $df06            // bank 0
-    lda kArg; sta $df07          // length lo
-    lda kArg+1; sta $df08        // length hi
     lda #REU_CTRL_FIX_REU
     sta $df0a
+    lda kArg
+    sta rrLen                    // length lo
+    lda kArg+1
+    sta rrLen+1                  // length hi
     lda #REU_EXEC | REU_CMD_REU_TO_C64
-    sta $df01
+    jsr reuRun                   // in pieces (reu-run.inc): fills are rare, no fast path
     jsr reuWait
     plp
     rts
@@ -139,12 +166,10 @@ reuFillReu:
     lda kArg; sta $df04         // REU addr lo
     lda kArg+1; sta $df05       // REU addr hi
     lda kArg+2; sta $df06       // REU bank
-    lda kArg+3; sta $df07       // length lo
-    lda kArg+4; sta $df08       // length hi
     lda #REU_CTRL_FIX_C64
     sta $df0a
     lda #REU_EXEC | REU_CMD_C64_TO_REU
-    sta $df01
+    jsr reuRunArg               // in pieces (reu-run.inc): fills are rare, no fast path
     jsr reuWait
     plp
     rts
@@ -176,10 +201,8 @@ reuDirPageDma:
     lda #0; sta $df0a
     plp                         // restore C flag
     bcs rdpWrite
-    lda #$91; sta $df01         // REU->C64
-    jmp rdpWait
+    lda #$91; sta $df01         // REU->C64, immediate: done when this store retires
+    rts
 rdpWrite:
-    lda #$90; sta $df01         // C64->REU
-rdpWait:
-    lda $df00; and #$40; beq rdpWait
+    lda #$90; sta $df01         // C64->REU, immediate: done when this store retires
     rts

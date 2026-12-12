@@ -135,52 +135,77 @@ gfxOp:      .byte 0
 //  Input: X = task index (slot from taskGfxReu*); X preserved
 //  The three transfers are the SAME SEQUENCE in both directions: the slot end is
 //  always kArg and the framebuffer end always kPtr, and only the REU command
-//  differs. So the body is shared and each DMA takes its direction from Y.
-//  Clobbers: A, Y, kPtr, kArg..kArg+4
+//  differs. So the blocks are ONE table (`surfBlk`) and one loop, and the
+//  direction lives in `surfDir` -- which leaves Y free to index the loop, and
+//  the kReu* entries preserve Y, so it survives each transfer.
+//  Clobbers: A, Y, kPtr, kArg..kArg+5
+.const SURF_BLKS = 3
 surfSave:
-    ldy #$90                    // framebuffer -> slot
-    jmp surfXfer
+    lda #REU_EXEC | REU_CMD_C64_TO_REU      // framebuffer -> slot
+    bne sxGo                                // always
 surfLoad:
-    ldy #$91                    // slot -> framebuffer
-    jmp surfXfer
+    lda #REU_EXEC | REU_CMD_REU_TO_C64      // slot -> framebuffer
+sxGo:
+    sta surfDir
+    lda #0
+    sta kArg+5                  // the argument block's spare byte stays clear
+    ldy #0
+sxLoop:
+    lda taskGfxReuLo,x          // the slot end: taskGfxReu + this block's offset
+    clc
+    adc surfBlk+0,y
+    sta kArg
+    lda taskGfxReuHi,x
+    adc surfBlk+1,y
+    sta kArg+1
+    lda taskGfxReuBank,x
+    adc #0
+    sta kArg+2
+    lda surfBlk+2,y             // the C64 end
+    sta kPtr
+    lda surfBlk+3,y
+    sta kPtr+1
+    lda surfBlk+4,y             // ...and the length
+    sta kArg+3
+    lda surfBlk+5,y
+    sta kArg+4
+    jsr surfDma
+    tya
+    clc
+    adc #6
+    tay
+    cpy #SURF_BLKS*6
+    bcc sxLoop
+    rts
 
-// --- surfDma -- run one transfer in the direction Y names ---
-//  In: Y = $90 (C64 -> REU) or $91 (REU -> C64), with kPtr/kArg..kArg+4 set
+surfDir:    .byte 0
+//  Per block, six bytes: the slot offset (lo, hi), the C64 address, the length.
+//  The pixels are the whole bitmap: slot+0 against $2000-$3FFF. The matrix and
+//  colour RAM are one $0400 page each, at slot+$2000/$2400 and $0400/$D800.
+surfBlk:
+    .byte $00, $00, $00, $20, $00, $20      // pixels:      slot+$0000 <-> $2000, $2000
+    .byte $00, $20, $00, $04, $00, $04      // matrix:      slot+$2000 <-> $0400, $0400
+    .byte $00, $24, $00, $D8, $00, $04      // colour RAM:  slot+$2400 <-> $D800, $0400
+
+// --- surfDma -- run one transfer in the direction surfDir names ---
+//  In: surfDir = $90 (C64 -> REU) or $91 (REU -> C64), with kPtr/kArg..kArg+4 set
 //  Both kReu* entries preserve X and Y, so a caller's Y survives the transfer.
 //  Clobbers: A
 surfDma:
-    tya
-    and #1                      // $90 -> 0, $91 -> 1
-    bne surfDmaTo
+    lda surfDir
+    lsr                         // $90 -> C=0, $91 -> C=1
+    bcs sdmReu
     jmp kReuFromC64
-surfDmaTo:
+sdmReu:
     jmp kReuToC64
 
-surfXfer:
-    // pixels: $2000-$3FFF <-> slot+0
-    lda taskGfxReuLo,x; sta kArg
-    lda taskGfxReuHi,x; sta kArg+1
-    lda taskGfxReuBank,x; sta kArg+2
-    lda #<$2000; sta kPtr
-    lda #>$2000; sta kPtr+1
-    lda #<$2000; sta kArg+3
-    lda #>$2000; sta kArg+4
-    lda #0; sta kArg+5
-    jsr surfDma
-    // matrix: slot+$2000 <-> $0400-$07FF (kArg lo + kArg+5 survive the DMA)
-    lda taskGfxReuHi,x; clc; adc #>$2000; sta kArg+1
-    lda taskGfxReuBank,x; adc #0; sta kArg+2
-    lda #<$0400; sta kPtr
-    lda #>$0400; sta kPtr+1
-    lda #<$0400; sta kArg+3
-    lda #>$0400; sta kArg+4
-    jsr surfDma
-    // color RAM: slot+$2400 <-> $D800-$DBFF (len $0400 survives too)
-    lda taskGfxReuHi,x; clc; adc #>$2400; sta kArg+1
-    lda taskGfxReuBank,x; adc #0; sta kArg+2
-    lda #<$d800; sta kPtr
-    lda #>$d800; sta kPtr+1
-    jmp surfDma                 // its rts returns to the caller's caller
+//  A tenant from the loader: dphAbiCheck has no address contract, and this run
+//  ends at doGfxSwitch's pinned address.
+.import source "abi-check.inc"
+.assert "abi-check.inc fits below doGfxSwitch ($EDE1)", (* <= $EDE1) ? 1 : 0, 1
+
+//  doGfxSwitch's address is ABI (screen.lib calls it by name; main.asm pins it).
+.pc = $EDE1
 
 // --- doGfxSwitch -- switch VIC display between surfaces (unified) ---
 //  Input: kArg = fromTask index, X = toTask index
@@ -190,7 +215,10 @@ surfXfer:
 //  Preserves caller's I flag (called from task and IRQ context).
 doGfxSwitch:
     php                         // save caller's I flag
-    sei
+    sei                         // no task switch during the hand-over (the tick is
+                                //   an IRQ); the NMI's frame service and splits run
+                                //   on, and touch neither the REU nor the display
+                                //   enable bit
     // Blank the display for the whole hand-over. The 20 KB of surfSave +
     // surfLoad rewrites the framebuffer while the beam scans it, so without
     // this the switch shows a torn screen. DEN=0 also stops Bad Lines, and
@@ -219,14 +247,14 @@ dgsNoFrom:
     jsr surfLoad                // X preserved (toTask)
     jsr loadSlotRegion          // restore toTask's region ZP (X preserved)
     // VIC mode + colors (DEN comes back on with BMM)
-    lda $d011; ora #$30; sta $d011   // bitmap on, display on
+    lda #VIC_D011_BITMAP; sta $d011  // bitmap on, display on, the standard low bits
     lda screenKind,x            // X = toTask (preserved through both calls)
     cmp #BMPMODE_MC
     bne dgsStd
-    lda $d016; ora #$10; sta $d016   // multicolor on
+    lda #VIC_D016_MC; sta $d016      // multicolor on
     bne dgsColors               // always
 dgsStd:
-    lda $d016; and #$ef; sta $d016   // multicolor off
+    lda #VIC_D016_HIRES; sta $d016   // multicolor off
 dgsColors:
     lda #GFX_D018; sta $d018
     lda taskGfxBorder,x; sta $d020   // X = toTask
@@ -236,24 +264,22 @@ dgsColors:
     jmp dgsDone
 dgsBlank:
     // no surface -- blank framebuffer, hires bitmap, default colors
-    lda #<$2000; sta kPtr
-    lda #>$2000; sta kPtr+1
-    lda #<$2000; sta kArg
-    lda #>$2000; sta kArg+1
+    //  Each buffer is filled to the same end in the slot and the framebuffer, so
+    //  one load serves both halves of the argument block.
+    lda #<$2000; sta kPtr; sta kArg
+    lda #>$2000; sta kPtr+1; sta kArg+1
     lda #0
     jsr kReuFillC64             // blank pixels
-    lda #<$0400; sta kPtr
-    lda #>$0400; sta kPtr+1
-    lda #<$0400; sta kArg
-    lda #>$0400; sta kArg+1
+    lda #<$0400; sta kPtr; sta kArg
+    lda #>$0400; sta kPtr+1; sta kArg+1
     lda #DEFAULT_BG_COLOR
     jsr kReuFillC64             // blank matrix (bg nibble = default bg)
     lda #<$d800; sta kPtr
     lda #>$d800; sta kPtr+1
     lda #DEFAULT_BG_COLOR       // kArg/kArg+1 = $0400 still (from matrix fill)
     jsr kReuFillC64             // fill color RAM with background color
-    lda $d011; ora #$30; sta $d011   // bitmap on, display on
-    lda $d016; and #$ef; sta $d016
+    lda #VIC_D011_BITMAP; sta $d011  // bitmap on, display on, the standard low bits
+    lda #VIC_D016_HIRES; sta $d016
     lda #GFX_D018; sta $d018
     lda #DEFAULT_BORDER_COLOR; sta $d020
     lda #DEFAULT_BG_COLOR; sta $d021
@@ -293,15 +319,10 @@ csrSyncTail:
     lda taskGfxReuBank,x
     adc #0
     sta $df06
-    lda #<cursorOn
-    sta $df02
-    lda #>cursorOn
-    sta $df03
-    lda #1; sta $df07
-    lda #0; sta $df08
-    sta $df0a
-    lda #$90; sta $df01         // C64->REU, immediate
-    jsr reuWait
+    lda #0; sta $df0a           // increment mode
+    jsr reuGo                   // cursorOn -> the slot's matrix tail, 1 byte
+    .word cursorOn, 1
+    .byte $90
 csrNoSurface:
     plp
     rts
@@ -344,9 +365,8 @@ readRow:
     lda #0
     sta $df08
     sta $df0a
-    lda #$91                    // REU -> C64, immediate
+    lda #$91                    // REU -> C64, immediate: done when this store retires
     sta $df01
-    jsr reuWait
     cli
     clc
     rts

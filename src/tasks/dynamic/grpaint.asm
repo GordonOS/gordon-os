@@ -462,7 +462,7 @@ grpaintBinStart:
     .word grpaintEnd - grpaint   // +5:  code size = end - ENTRY LABEL
     .byte GP_DATA_SIZE, 0, 0     // +7:  data size (the pointer's state), ZP base,
                                  //      ZP len (none)
-    .word (1 << LIB_SPRITE) | (1 << LIB_MOUSE) | (1 << LIB_GFX) | (1 << LIB_FILESYS)
+    .word (1 << LIB_SPRITE) | (1 << LIB_MOUSE) | (1 << LIB_GFX) | (1 << LIB_FSREAD) | (1 << LIB_FSWRITE)
                                  // +10: the pointer, its device, kPlot for the
                                  //      stroke itself, and the file the UI band
                                  //      is read out of
@@ -472,7 +472,7 @@ grpaintName:
 grpaintNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - grpaintBinStart), 0
+    HeaderTail(grpaintBinStart)
 
 .import source "grpaint.inc"
 .label grpaintEnd = *

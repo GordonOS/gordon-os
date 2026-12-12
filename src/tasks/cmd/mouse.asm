@@ -22,14 +22,14 @@ mouseCmdBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word mouseCmdEnd - mouse    // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
-    .word 0                      // +10: libMask = 0 (no libraries)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
     .byte mouseCmdNameEnd - mouseCmdName  // +12: name len
 mouseCmdName:
     .text "mouse"
 mouseCmdNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - mouseCmdBinStart), 0
+    HeaderTail(mouseCmdBinStart)
 
 .import source "mouse.inc"
 .label mouseCmdEnd = *

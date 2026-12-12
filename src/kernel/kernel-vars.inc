@@ -34,19 +34,25 @@ taskSrcPtrHi:
     .fill MAX_TASKS, 0
 taskSleepTicks:
     .fill MAX_TASKS, 0          // per-task sleep countdown (0=awake)
+//  The band's SHRINK PAD. Every label in this band is a published address (`keyrpt`
+//  pokes two of keyboard.inc's, `kernel-data.inc` names the rest), so a size change here
+//  is an ABI change. The per-task arrays above must therefore keep their TOTAL: they are
+//  KVAR_TASK_ARRAYS long, sized for KVAR_SLOT_ALLOWANCE slots, and this pad gives back
+//  whatever a smaller MAX_TASKS leaves over, so the band stands still. Reclaiming the
+//  bytes means repacking the band and re-pinning every published address with it.
+.const KVAR_TASK_ARRAYS    = 8     // the per-task arrays from screenLockKPtrLo to taskSleepTicks
+.const KVAR_SLOT_ALLOWANCE = 24    // the slot count the band's addresses were laid out for
+.assert "the band's per-task arrays fit its slot allowance", (MAX_TASKS <= KVAR_SLOT_ALLOWANCE) ? 1 : 0, 1
+taskSleepPad:
+    .fill KVAR_TASK_ARRAYS * (KVAR_SLOT_ALLOWANCE - MAX_TASKS), 0
 
-readStrChar:
-    .byte 0                     // temp for character during kReadString
-readStrBuf:
-    .word 0                     // saved buffer pointer for kReadString
-readStrLen:
-    .byte 0                     // current length (survives task switches)
-readStrMax:
-    .byte 0                     // max length (survives task switches)
-readStrPos:
-    .byte 0                     // cursor position within buffer (0..len)
-readStrStartRow:
-    .byte 0                     // saved cursor row on entry (for HOME)
+    .byte $ea                   // spare: keeps the band's later addresses (the line
+                                //   editor keeps its key byte in string.lib)
+//  ADDRESS-STABILITY SLACK (6B): kReadString's per-task state lives at $4008, beside
+//  kArg, so the scheduler's kArg transfer carries it (main.asm). These bytes keep the
+//  band's later addresses where they are; nothing reads them. `$ea` like the other
+//  sleds in the band.
+    .fill 6, $ea
 
 timeBuf:
     .fill 16, 0                 // time string buffer (16 chars)

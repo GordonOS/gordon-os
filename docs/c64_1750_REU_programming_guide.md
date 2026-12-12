@@ -159,6 +159,26 @@ NotEqual:
 
 Important: status event bits are cleared by reading the status register, so code that needs to preserve status information should save the value immediately.
 
+### When a poll is not needed
+
+An **immediate** command (execute bit set, `$FF00` trigger off — `$90`/`$91`/`$92`)
+starts the transfer as the write to `$DF01` completes, and the REU takes the bus: it holds
+the CPU off until the last byte has moved. From the CPU's side the transfer is
+synchronous — the instruction after `sta $DF01` runs with it finished — so a poll for
+end-of-block can only ever succeed on its first read. The poll is still needed when the
+program wants the status *value*: the verify-fault bit, or a REU interrupt it has enabled
+(`$DF09`), whose pending bit only a status read clears.
+
+GordonOS relies on this. `kArgDma`, `zpDma`, `curRowDma`, `curOnDma`
+(`src/kernel/scheduler.inc`) and `reuDma8` (`src/kernel/syscall.inc`) return straight after
+the trigger; nothing writes `$DF09`, and none of them is a verify. The leftover end-of-block
+bit is harmless to every later poll, because each poll follows its own trigger, which has
+also finished by then. Verified in VICE (`ipctest` PASS, `fstest` ok, a tune keeping time
+while two other tasks force a switch on every tick); see
+[bugs.md](bugs.md) for the earlier finding that removing the scheduler's stack-transfer waits
+changed nothing. Confirm on any new REU implementation (an FPGA REU such as the C64
+Ultimate's) before relying on it there.
+
 ---
 
 # 4. COMMAND — `$DF01`
@@ -419,6 +439,35 @@ For example:
 ```
 
 This corresponds to physical REU address `$51234`.
+
+> ⚠️ **`$DF06` is WRITE-ONLY IN EFFECT on a REU with more than 512 KB -- never read the
+> bank back.** The latch is only five bits wide, and the hardware drives the three high
+> bits of a read as ones, so a read returns `bank | $F8`, not the bank you wrote. VICE
+> implements exactly that (`reu_io2_read`, `src/reu/reu.c`):
+>
+> ```c
+> case REU_REG_RW_BANK:
+>     retval = ((reu->bank & 0x1f) | ((reu->regs[REU_REG_RW_BANK] & 0xe0)));
+>     /* on actual REUs that were modded to contain more memory
+>        the upper bits can not be read from the latch */
+>     retval |= 0xf8;
+> ```
+>
+> So `lda $DF06` gives `$FF` for bank 7, `$F8` for bank 0, `$FB` for bank 3 -- and any
+> arithmetic built on it is wrong: `bank+1` becomes `$00` after a `$FF` read, so a
+> routine that "reads the bank, adds one, writes it back" silently wraps to bank 0 and
+> transfers the wrong memory (all zeros, if bank 0 holds nothing). This bit GordonOS's
+> font loader: a glyph straddling a bank boundary was fetched by a second transfer into
+> bank 0, and the glyph rendered with its last two rows blank.
+>
+> **Write-only discipline:** keep the bank in a register or a shadow byte and pass it
+> with the address. If a routine needs the bank *after* a transfer, it must have saved
+> it before the transfer, because the hardware offers no way to read it back.
+>
+> GordonOS follows this everywhere: `reuDma8` (`src/kernel/syscall.inc`) takes the bank
+> **in A** and keeps it in Y; its bank-crossing path writes the second transfer's REU
+> address and bank (`Y+1`) whole. The kernel's other transfer routines already carry the
+> bank in `kArg+2` and never read `$DF06`.
 
 ---
 
@@ -820,6 +869,12 @@ plp
 is useful.
 
 ### Waiting for DMA
+
+> On a 1750-style REU, an immediate transfer holds the CPU off the bus until it ends, so
+> no interrupt is taken *during* it: an IRQ that arrives meanwhile is serviced after the
+> last byte (which is why long transfers delay interrupts — see §3, "When a poll is not
+> needed"). The pattern below matters for code that starts a transfer and polls later,
+> or for the `$FF00`-triggered form.
 
 Once the DMA has started, there is generally no reason to keep IRQs disabled.
 
@@ -1440,6 +1495,20 @@ A production REU library should also decide:
 8. Whether processor flags should be preserved.
 9. Whether the routine should detect a missing/wrong REU.
 10. Whether the program runs under KERNAL, a custom IRQ system, or a cartridge environment.
+
+Two of these bite in ways that are easy to miss, and both were learned the hard way in
+GordonOS:
+
+> ⚠️ **The bank register cannot be read back** (section 9). Plan for the bank to live in
+> a register or a shadow byte for the whole life of a transfer sequence; a routine that
+> "reads the bank and adds one" gets `$F8-$FF` and wraps to bank 0.
+
+> ⚠️ **"Protect the configuration sequence" covers every interrupt that can use the
+> REU.** `SEI` masks the IRQ but not the NMI. A sequence that is `sei`-wrapped is atomic
+> only if no NMI handler touches `$DF00-$DF0A`. GordonOS keeps it that way: tasks are
+> switched in the IRQ tick (masked by the primitives' `sei`), and the CIA #2 NMI (the
+> frame timer and the raster splits) never uses the REU. An NMI that did would have to
+> save and restore every register it writes, or the sequence would have to mask it.
 
 ---
 

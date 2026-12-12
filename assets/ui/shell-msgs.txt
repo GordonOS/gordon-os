@@ -1,0 +1,49 @@
+// The shell's printed text, one message per line: the name the shell refers to it
+// by, then the message in quotes. tools/gen-shell-msgs.py turns this into the REU
+// file `shell.msg` (one 32-byte slot per line, in this order, screen codes and a
+// NUL) and src/tasks/dynamic/shell-msgs.inc (the S_* index of each).
+//
+// A slot holds 31 characters plus its NUL, so a longer line has to be split into
+// consecutive entries that are printed one after the other -- S_HELP1..S_HELP3 are
+// one printed line, and each keeps the space the next one starts after.
+//
+// These are printed as they are: a letter is a screen code, so lower case here is
+// lower case on the screen. Nothing is trimmed, indented or re-ordered.
+
+S_HELP1        "help clear view run exit print "
+S_HELP2        "runbatch fsinfo pool "
+S_HELP3        "ver me wait"
+S_VIEWING      "viewing"
+S_VIEW_BAD     "? view: id"
+S_VIEW_NO_SCR  "? no screen"
+S_CRASH_TASK   "task "
+S_CRASH_AT     " crashed at $"
+S_LIST_SEP     "------------------------------"
+S_FS_ACTIVE    "FS active  banks:"
+S_SIZE         " size:$"
+S_DYN_FULL     "? no free dyn slots"
+S_DYN_HEAP     "? instance heap full"
+S_DYN_TASK_SLOTS "? no free task slots"
+S_DYN_ABI      "? built for another gordonOS"
+S_DYN_BAD      "? bad task file"
+S_DYN_NO_RELOC "? not relocatable"
+S_DYN_OVERLAP  "? address in use"
+S_DYN_NO_SPACE "? no space in pool"
+S_DYN_SID_BUSY "? sid.lib in use"
+S_DYN_ALIGN    "? origin not aligned"
+S_DYN_PAGES    "? pages required"
+S_DYN_RES_FULL "? too many shared tasks"
+S_DYN_DUP      "? already running"
+S_RUN_USE      "? run <filename>"
+S_DOT_C        "? run: no extension"
+S_RB_USE       "? runbatch <filename>"
+S_RB_EXT       "? runbatch: no extension"
+S_BAT_LONG     "? line too long"
+S_POOL_PAGES   " pages"
+S_POOL_USED    " used, "
+S_POOL_FREE    " free"
+S_POOL_HDR2    "pg  len type   owner"
+S_POOL_TASK    "task   "
+S_POOL_MALLOC  "malloc "
+S_POOL_LIB     "lib    "
+S_PRESS_KEY    "press any key to continue..."

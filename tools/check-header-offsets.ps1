@@ -104,7 +104,13 @@ foreach ($off in ($fields.Keys | Sort-Object)) {
     if ($off -le $prev) { Write-Host "FAIL: HDR_* offsets are not strictly increasing at $off"; exit 1 }
     $prev = $off
 }
-$maxOff = ($fields.Keys | Measure-Object -Maximum).Maximum
+# The one field outside the run is the interface version in the page's LAST byte
+# (HDR_ABI = 255, written by task-header.inc's HeaderTail): it must have exactly
+# that name, and nothing else may sit past the run.
+if ($fields.ContainsKey(255) -and $fields[255] -ne 'HDR_ABI') {
+    Write-Host "FAIL: byte 255 of the header page is $($fields[255]); only HDR_ABI may live there"; exit 1
+}
+$maxOff = ($fields.Keys | Where-Object { $_ -ne 255 } | Measure-Object -Maximum).Maximum
 if ($maxOff -gt 20) { Write-Host "FAIL: HDR_* offset $maxOff is past the 256-byte header page's field run"; exit 1 }
 
 Write-Host ("header offsets ok: {0} files scanned, {1} HDR_* constants" -f $scanned, $fields.Count)

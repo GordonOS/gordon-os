@@ -16,7 +16,7 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
 | Byte channels | 4 (`0`–`3`), independent, each with its own ring and indices |
 | Block channels | 4 (`$80`–`$83`), each 64 frames of 256 bytes in REU bank 250 |
 | Load policy | **lazy** — the first call cold-loads it; declare `libMask` bit 6 (`$0040`) |
-| Call indices | 35–36 (jump entries patched via `libJumpLo/Hi` + `libInitLo/Hi`) |
+| Call indices | 33–34 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kIpcPost` (`$FF84`), `kIpcPick` (`$FF87`) |
 | Source | `src/libs/ipc.asm` |
 | Pool footprint | **5 pages** (1088 bytes of code, 29 fixups) |
@@ -61,7 +61,7 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
   `sid.lib`.)
 - ⚠️ **A library can declare neither ZP nor a filesys reference** (a library's
   `libMask` is structurally `0`). If a participant needs to read or write the
-  REU FS, that task must declare `filesys.lib` itself.
+  REU FS, that task must declare the filesystem half it calls itself.
 
 ## `kIpcPost` — push a byte into a channel
 
@@ -169,9 +169,9 @@ full test, a store and an index update — about **86 cycles a byte**, so an
 producer. A frame is **one DMA**: 255 bytes in a fraction of a millisecond, with
 no loop at all.
 
-There is no third entry point. `LIB_CALLS` is at its ceiling (see
-[`dynamic-libraries.md`](dynamic-libraries.md) §4 — the four scan tables end
-flush against the pinned `gfxRowLut`), so the **channel code is the sub-op**, the
+There is no third entry point. `LIB_CALLS` has 30 indices free (see
+[`dynamic-libraries.md`](dynamic-libraries.md) §4 — the two scan tables end
+flush against the pinned `gfxRowLut`), but the **channel code is the sub-op** anyway, the
 way `kMouseCall` and `kFpCall` select theirs. The byte channels keep their
 `0`–`3` indices and their behaviour; `$80` + channel selects a block channel, and
 anything else is refused exactly as `X = 4` always was.
@@ -239,7 +239,7 @@ which is the same single-owner argument that makes `ipcHead`/`ipcTail` lock-free
   filesystem nothing.
 - **2 extra pool pages** (3 → 5): the frame indices, the length array, and the
   code. That is why the byte rings stay in the pool and the *bulk* path is in
-  REU — a KB-scale byte ring could not be afforded at all (the pool is 109
+  REU — a KB-scale byte ring could not be afforded at all (the pool is 113
   pages).
 
 ### Using it
@@ -394,9 +394,9 @@ output points at the index arithmetic.
 ## See also
 
 - [`dynamic-libraries.md`](dynamic-libraries.md) — the library system itself
-  (refcounts, lazy cold stubs, the `LIB_CALLS` ceiling)
+  (refcounts, lazy cold loading, the `LIB_CALLS` ceiling)
 - [`lib-sid.md`](lib-sid.md) — the sibling library, and the opposite extreme:
-  13 pool pages and a mandatory ZP contract
+  15 pool pages and a mandatory ZP contract
 - [`lib-sprite.md`](lib-sprite.md) — the sprite API, whose per-task state lives
   in the *kernel* rather than the library: the shadow belongs to whichever task
   owns the display, and the kernel hands it over when the display changes hands

@@ -1,0 +1,127 @@
+# Tests
+
+Two kinds of test, both run against what the build produced (`build/` and `tasks-out/`):
+
+- **py65** (`tests/py65`) runs kernel routines and library entries in the
+  [py65](https://github.com/mnaberez/py65) 6502 emulator, with the REU emulated by
+  `tools/measure-cycles.py`. They take seconds and need no emulator window.
+- **VICE** (`tests/vice`) boots the system in VICE and drives it through the binary
+  monitor, the way a user would: commands, tasks, games, BASIC. They take minutes and
+  open a VICE window.
+
+`tools/verify-map.ps1` and the gates in [docs/development.md](../docs/development.md)
+check the build itself; these tests check behaviour.
+
+**The py65 tests run in CI** (`.github/workflows/build.yml`, step "py65 kernel tests"),
+against the build that workflow just made, so a broken routine cannot reach a pull
+request as a green one. The VICE drivers do not: they need an emulator binary, its
+ROMs and a window.
+
+## Before you run them
+
+1. `.venv` on `PATH` (it has py65), as for the build:
+   `$env:PATH = "$PWD\.venv\Scripts;$env:PATH"` (PowerShell) or
+   `export PATH="$PWD/.venv/Scripts:$PATH"` (Git Bash).
+2. A current build: `tools/build-kernel.ps1`, then `tools/build-tasks.ps1`.
+3. For VICE, a scratch REU image built from that build. **Never boot the tracked
+   `reu/REU.bin` or `reu/REU-C64U.bin`.** Build an image under `temp/`:
+
+   ```powershell
+   powershell -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin
+   ```
+
+   The VICE scripts boot a copy of the image you name (in `temp/vicetest/`), so the
+   image itself is never written, and they use a scratch VICE config there, never your
+   own `vice.ini`. VICE's path comes from `tools/vice-drive.py` (`resolve_vice`).
+
+## py65
+
+```powershell
+python tests/run_py65.py                  # every test against the current build
+python tests/run_py65.py --base temp/base # also compare against an earlier build
+```
+
+`--base DIR` is a directory holding `gordon-os.prg` and `main.sym` of another build.
+Save them from `build/` **before** a change, then run with `--base` after it: that is
+how a layout change (code or data moving) is shown not to change behaviour.
+
+| Test | What it checks |
+|---|---|
+| `key_wait.py` | `findNextAlive` with tasks parked in `scanOrYield` (who runs, who is skipped), `scanOrYield`'s mark, `zeroSwitchShadow`'s clear |
+| `brk_and_input_wait.py` | a `BRK` kills the faulting task and records the crash; a timer IRQ does not; `scanOrYield` with and without a key |
+| `break_request.py` | RUN/STOP+RESTORE: which task the NMI names, and what the next tick does with it |
+| `switch_block.py` | `kArgDma` saves and restores the 15-byte switch block for all 24 slots; `clearKArgShadow` |
+| `stack_dma.py` | `stackDma` save/restore for every slot at four stack depths |
+| `init_tcb.py` | `initTCB_ptr` builds a new task's first stack frame correctly in every slot |
+| `screen_lib.py` | `screen.lib`'s five entries against the kernel tables they use |
+| `header_abi.py` | `dynParseHeader`: every built binary's header parses; a wrong interface version (`TASK_ABI`), bad magic or bad fixup offset is refused with the right error and a balanced stack |
+| `sprite_slots.py` | the eight sprite slots: `sprFrameDma` puts each frame in its slot and nothing else, `sprRestoreFrames` fills all eight, `spriteCommit` publishes the pointer bytes; with `--base`, the same frames give the same bytes on both builds |
+| `diff_relocated.py` | (`--base` only) `clearSlotShadows`, `sprInstall`, `spriteCommit`, `fontDmaTo`, `fontGlyph`, `dlInstallCursor`, `scrollScreenSlot`, `scrollRegionDown` and pool placement give the same result on both builds, comparing writes by symbol, not by address |
+| `allocator.py` | `allocFromPool`/`freeFromPool` against the bitmap — first fit, a hole reused, a free clearing only its own run, the refused requests (0 pages, more than the pool, the per-owner cap) and the top-down direction — and `kMalloc`/`kFree`: the block's table entry and page count, `kFree` of a non-block, and `freeMallocBlocks` freeing one owner's blocks while another owner's stay. Its constants are derived, not restated: the page count from the largest request an empty pool grants, `POOL_BASE` from a block at page 0, the cap from 64 fitting and 65 not |
+| `reu_banks.py` | `reuDmaRange` across a bank boundary: bytes land in order, one DMA per bank, `kPtr` comes back as it arrived and `reuFsPtr`/`reuFsRemain`/the length are unchanged. Also a range ending exactly on a boundary, two bytes straddling it, a 16 KB remainder after the split, a range starting on a boundary, and a zero length |
+| `find_alive.py` | `findNextAlive`'s gates: `TA_PAUSED`/`TA_SLEEPING`/`TA_DEAD`/`TA_SWAPPED` skipped, a thread child run while its parent is alive/paused/sleeping, and held when the parent is dead, swapped, `$FF` or `$FE` — while a `kDynLoad`ed child of a dead spawner still runs |
+| `frame_service.py` | the NMI frame service: `frmTimerInit` on simulated PAL, NTSC and first-NTSC VICs (period, fire line, on-time limit, NMI enabled); `frameService` writes the owner's colours only while the timer says the NMI is on time; `nmiHandler`'s three paths (timer, RUN/STOP+RESTORE with the pool task's I cleared, a swallowed `BRK` to `irqBrk`); `frameCount` counts every frame, late or not, and the sprite commit publishes the shadow when on time and nothing when late or while `sprBusy` is set (the fine scroll still applies); `irqHandler` has no VIC branch; `splitArm` turns a requested line into timer B's count on PAL, NTSC and the first NTSC VIC, consumes the request and arms nothing for a line already passed, a timer B NMI calls the displayed task's hook with the next event (not after a display switch), a frame hook's request arms timer B, and `splitGate` waits only while a split is under 1,280 cycles away; `stackDma` parks SP before the switch-in transfer; `frameScroll` puts the displayed task's own fine-scroll bits into `$D011`/`$D016` (keeping display enable off when the screen is blanked) and the standard ones for a task that never set its own or nothing displayed, a late NMI writes nothing; the frame hook runs after the colours with decimal mode off for the displayed task only, while it is resident (not dead or swapped, not without an address or on a late frame); slot reuse and eviction reset a slot's frame state and leave the others alone; every slot starts standard; the NMI returns A, X, Y intact after a hook that clobbers them |
+| `reu_chunks.py` | `reuToC64`, `reuFromC64`, `reuFillC64` and `reuFillReu` at nine lengths (1 to 8,192 bytes, under, at and over one 1 KB piece): the data is what one transfer moves and nothing past it changes, every piece is at most 1 KB and they add up, and X and Y come back as they went in |
+| `workspace_bank.py` | `clearSlotWorkspace` for slots 0, 1, 15, 16 and 23: exactly the slot's 4 KB in banks 248-249 is cleared, every other slot's workspace and REU bank 0 are untouched |
+| `solo_switch.py` | a switch that stays on the task leaves every per-task array, the kArg block and the whole REU shadow byte-identical; the priority-2 shortcut moves only `taskSliceLeft` and runs no DMA; and with two tasks the ZP window travels both ways — the outgoing task's bytes to its own shadow, the incoming task's back into ZP |
+
+Each test also runs on its own: `python tests/py65/<name>.py`. It prints one line per
+check (`ok` or `FAIL` with details) and exits non-zero on a failure. The machine they
+run on is [tools/py65kernel.py](../tools/py65kernel.py) — the PRG + REU + symbols
+loader and the REU/DMA emulation that `tools/measure-cycles.py` also measures cycles
+with — so a test and a cycle figure always describe the same emulated hardware.
+
+## VICE
+
+Every script takes `--image` (required), and `--prg`/`--sym` (default: `build/`),
+`--port` (default 6510; give each concurrent run its own) and `--out` (the log file,
+default `temp/vice-<name>.txt`).
+
+```powershell
+python tests/vice/session.py --image temp/REU-test.bin
+python tests/vice/musedit.py --image temp/REU-test.bin
+python tests/vice/basic.py   --image temp/REU-test.bin
+python tests/vice/shell.py   --image temp/REU-test.bin
+python tests/vice/shell-history.py --image temp/REU-test.bin
+python tests/vice/shell-compact.py --image temp/REU-test.bin
+python tests/vice/shell-fscheck.py  --image temp/REU-test.bin
+python tests/vice/fine-scroll.py --image temp/REU-test.bin --seconds 10
+python tests/vice/frame-hook.py --image temp/REU-test.bin
+python tests/vice/raster-split.py --image temp/REU-test.bin
+python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png temp/grknoid.png
+```
+
+| Script | What it does | Read the result |
+|---|---|---|
+| `session.py` | shell commands, every library, `fstest`, `ws`, `sprdemo` through display changes with a `dir` scrolling behind it, `sidplay`, `gortris`, `grknoid`, `fpdemo`, `grview`, the pool after them | the `--` probe lines should read True; diff the log against another build's |
+| `musedit.py` | loads a tune (`--tune`, default `commodo`), plays it, stops, quits | the player's block moves, `sid.lib` is loaded, no "no player"/"no sid.lib" |
+| `basic.py` | `basic` from a fresh boot: INPUT, a FOR loop, RUN/STOP breaking a running program | `got hello: True; break in line 10: True` |
+| `shell.py` | every message the shell can reach -- `help`, `ver`, `me`, `run` with no argument and with a missing name, the three `runbatch` refusals, `view 9`, `fsinfo`, `pool` and its press-any-key prompt, then `dir`/`type` | the screen after each step; on two builds the message text must be identical, and the `pool` rows show the shell's page count |
+| `shell-nofile.py` | the same shell on an image with `shell.msg` deleted (see the script header for how to make one) | the shell starts, says `? no msgs` for a message it cannot read, and still reports a filesystem failure from the text it carries itself |
+| `shell-history.py` | the prompt's history and completion: `ver`, `me`, CRSR-up twice and CRSR-down to the empty line (the key codes `keyTable` gives: `$85` up, `$84` down); a line entered twice is kept once; the left arrow on `run gort` (one match), on `run g` (several) and on a line the completion would take past 79 characters; then, with the prompt on the screen's last row, the recall and wipe of a 45-character line and HOME after typing past the last row | sixteen checks print ok; it exits 1 on any failure |
+| `shell-compact.py` | `del basic.tsk` (the image's first file) and `compact`, which moves `shell.msg`; then `help` and `pool` | their text reads correctly after the move (the shell resolves `shell.msg` before each command) |
+| `shell-fscheck.py` | `compact check` on two images built from the one you name: one with a file deleted, one with an entry's data offset moved below the packed size (`reufs.py`'s `corrupt_offset`). For each it boots a copy, runs the command and compares the filesystem half of the copy VICE wrote with the image it booted | the healthy run reports its file and deleted counts and the reclaimable bytes, the damaged one names the corrupt slot, and both leave the filesystem byte-identical; it exits 1 on any failure |
+| `fine-scroll.py` | the B2 demos -- `ticker`, `ticker v`, `pan`, `pan h`, `pan v` -- each alone and beside `spirog`, which draws all the time; between the two, 8 switches to the shell and back; `q`. `--only "pan v"` runs one, `--seconds` sets each measurement's length | the coarse steps per measurement and how many were late (a row written after the beam reached it: that frame tears) -- 0 on a working build; the demo's border modes while displayed, the standard bits on the shell's screen, and the shell's screen keeping its lines; then `ticker` and `pan v` at once, each keeping its own border modes and stepping across switches (`--only two`); it exits 1 on any failure |
+| `frame-hook.py` | two 4-byte frame hooks (`inc` a counter each) in gfx.lib's scratch block (`$FF00`), the shell's and `spirog`'s; `help`; `run spirog`; back to the shell; the shell's `taskHookHi = 0` | each hook's calls against `frameCount`: equal while its task is displayed, 0 while the other's is, 0 for both once the hooks are cleared |
+| `raster-split.py` | a probe hook (`$FF00`) asks for a split at lines 60, 100, 150, 200 and 240 and records the line it runs on -- on the idle shell, then on BASIC printing and scrolling non-stop | every split reaches the hook on its line or the one before; it exits 1 on any failure (with `splitGate` disabled, BASIC's transfers make about one split in ten land 2-16 lines late) |
+| `shot.py` | one scene, then an exit screenshot | look at the PNG; compare two builds side by side |
+
+The log holds the screen after each step (`==` lines) and the direct probes (`--`
+lines). Comparing two builds:
+
+```powershell
+python tests/vice/session.py --image temp/REU-base.bin --prg temp/base/gordon-os.prg --sym temp/base/main.sym --out temp/base.txt
+python tests/vice/session.py --image temp/REU-test.bin --out temp/new.txt --port 6511
+git diff --no-index temp/base.txt temp/new.txt
+```
+
+Expect differences in pool addresses when the pool moves, and in where a `?` or a
+half-drawn line falls (keys arrive while the machine runs, so timing varies). Anything
+else is a change in behaviour. A baseline image needs the baseline's tasks: build it
+from a checkout of that commit (`git worktree add temp/base-wt <commit>`, copy
+`.vscode/settings.json` into it for the tool paths, build there with `-Out` under
+`temp/`).
+
+`tests/vice/vicetest.py` is the shared harness: boot, the binary monitor, keys,
+screen capture and display switching. It reads every kernel address from the symbol
+file, so the scripts follow the layout of the build they run against.

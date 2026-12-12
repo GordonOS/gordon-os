@@ -3,9 +3,9 @@
 > Complete reference for all kernel utility library calls. Jump table at `$E000`.
 
 > ⚠️ **Dynamic kernel libraries:** some cold calls are **lib-backed** — the
-> jump-table entry is an eager `jmp libTrap` or a lazy cold stub that loads a
-> shared `.lib` binary (`time.lib`, `filesys.lib`, `gfx.lib`, `fp.lib`,
-> `string.lib`, `sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`) and is
+> jump-table entry is an eager `jmp libTrap` or a lazy `jsr libLazy` that loads a
+> shared `.lib` binary (`time.lib`, `fsread.lib`, `fswrite.lib`, `gfx.lib`, `fp.lib`,
+> `string.lib`, `sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`, `joy.lib`, `screen.lib`) and is
 > patched in place to the lib routine's real address. The behavior is
 > identical; only the implementation location differs. A load that **fails**
 > does not return into the command: after reporting `? could not load
@@ -403,7 +403,7 @@ Pop one key from the buffer. Returns 0 for empty buffer or key release events. U
 
 ### `kWaitKey` — `$E01B`
 
-Block until a key is pressed. Spins reading `kScanKeyboard` until a non-`$FF` value returns.
+Block until a key is pressed. While no key is waiting the task is **parked**: it yields (`SYS_YIELD`) and the scheduler does not run it again until a key can reach it (it owns the display and the ring holds a key), RUN/STOP+RESTORE names it, or nothing else is runnable. A waiting task therefore costs no task switches; `kReadString` waits the same way. A task that does not own the keyboard stays parked until it gets focus and a key.
 
 | | |
 |---|---|
@@ -422,14 +422,20 @@ Block until a key is pressed. Spins reading `kScanKeyboard` until a non-`$FF` va
 
 ### `kReadString` — `$E060`
 
-Read a line of keyboard input into a caller-provided buffer. Characters are echoed to the screen as they are typed. Supports **cursor keys** (← → HOME for navigation, mid-line editing), **backspace** (DEL key, including mid-line delete with redraw), and a **blinking white reverse-video cursor**. Once the buffer reaches max length, further characters are silently ignored — the routine continues waiting for RETURN. The buffer is always null-terminated.
+> **A `string.lib` call** (lib 4, call 30): the line editor is library code, so a task
+> that calls it declares `LIB_STRING` in its `libMask` (the shell and `format` do). The
+> entry stays at `$E060`; the first call loads `string.lib`. Its per-task state stays in
+> the kernel's switch block, and waiting for a key parks the task (`scanOrYield`).
+
+Read a line of keyboard input into a caller-provided buffer. Characters are echoed to the screen as they are typed. Supports **cursor keys** (← → HOME for navigation, mid-line editing), **backspace** (DEL key, including mid-line delete with redraw), and a **blinking white reverse-video cursor**. Once the buffer reaches max length, further characters are silently ignored — the routine continues waiting for RETURN. The buffer is always null-terminated. With bit 7 of X set, up-arrow, down-arrow and the left-arrow key return at once with `C=1` and a request code instead (see below).
 
 | | |
 |---|---|
-| **Input** | `kPtr` = buffer address, X = max length (1–255) |
-| **Output** | Y = actual length (0 to maxLen), buffer null-terminated |
+| **Input** | `kPtr` = buffer address, X = max length (1–127) plus bit 7 of X for the line-editor keys |
+| **Output** | Y = actual length (0 to maxLen), buffer null-terminated. **C=1 instead: A = a request code** (see below), the line kept for the next call |
 | **Clobbers** | A, X, Y |
 | **Modifies** | `kPtr` (advanced past terminator), `kArg` (clobbered by internal `kPrintChar`) |
+| **Declare** | `LIB_STRING` |
 
 ```asm
     lda #<myBuffer
@@ -442,7 +448,23 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
     ; kPtr points past the terminator
 ```
 
-> **Note:** The caller must provide a buffer with at least `maxLen + 1` bytes (for the null terminator). The routine blocks the caller until RETURN is pressed — it returns only when a complete line is available.
+> **Note:** The caller must provide a buffer with at least `maxLen + 1` bytes (for the null terminator). The routine blocks the caller until RETURN is pressed, **except** when the task does not own the keyboard: it then returns at once with Y = 0. If the task loses focus mid-line it also returns Y = 0, and the line is kept: the next call **with the same buffer** resumes it where it was (length, cursor position and start row), so a caller that yields and retries — as the shell's prompt loop does — loses nothing when the user switches screens. Any call with a different buffer starts a fresh line. The state is per task (the switch block at `$4008-$400F`).
+
+#### The line-editor keys (bit 7 of X)
+
+With bit 7 of X set, three keys do not edit the line but **return at once** with `C=1` and A as a request code, so the caller can walk its own history or complete the line:
+
+| A | Key | Meaning |
+|---|---|---|
+| 1 | CRSR-up (`$85`, the shifted CRSR key) | the caller's next older line |
+| 2 | CRSR-down (`$84`) | the caller's next newer line |
+| 3 | left-arrow (`$1F`) | complete the line's last word |
+
+The line is **kept** — `readStrLen` and `readStrPos` are untouched and the buffer is terminated at its length — so the caller rewrites the buffer, redraws the row, and calls again with the same buffer, which resumes the line. `maxLen` is the low seven bits of X.
+
+⚠️ **CTRL cannot be the completion key: the keyboard scan does not report it at all.** `keyTable` gives the CTRL and C= positions `$00` (`src/kernel/keyboard.inc`), so CTRL+R arrives as the plain screen code for `r`. The left-arrow key is the one position the editor does not otherwise use.
+
+A caller that does not set bit 7 is unaffected: up and down remain no-ops there (`format` relies on that).
 
 > **Keyboard focus:** This routine only reads input when the calling task owns keyboard focus (i.e., the user is viewing its screen via F-keys or `kSwitchView`). If the caller does not own focus, `kReadString` returns immediately with `Y = 0` and an empty buffer. Callers that loop on `kReadString` should handle this gracefully.
 
@@ -468,7 +490,7 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 > own 128-byte ring in the library's **own data** (`X` selects the channel):
 > the kernel pays nothing for IPC at all, because there is no syscall, no kernel
 > buffer and no resident code beyond the two 3-byte stubs, and the rings sit in
-> the pool with the library (it is 638 bytes / 18 fixups, so **3 pool pages**).
+> the pool with the library (it is 1,088 bytes / 29 fixups, so **5 pool pages**).
 >
 > ⚠️ **One producer and one consumer *per channel*, by contract.** `kIpcPost` is
 > the only writer of that channel's `ipcHead` and `kIpcPick` the only writer of
@@ -499,8 +521,8 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 > ```
 >
 > A `libMask` is a lifetime declaration, so a task that needs a big library for a
-> moment — `sidplay` reads its tune with `filesys.lib` and then plays for minutes
-> out of `sid.lib` — otherwise holds ~11 idle pages for the whole song, and on a
+> moment — `gortris` writes its hi-score table with `fswrite.lib` while it plays for
+> minutes out of `sid.lib` — otherwise holds those idle pages for the whole song, and on a
 > loaded system that is enough to make the loader evict and restore other tasks
 > around it (audible gaps in the music).
 >
@@ -519,7 +541,7 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 > library in the mask, or nothing it writes takes effect.
 >
 > ⚠️ **One-way.** Do not use a released library again: the code still works (the
-> entry is restored to its cold stub, so the next call reloads it), but refcounts
+> entry is restored to `jsr libLazy`, so the next call reloads it), but refcounts
 > are taken once at spawn from the binary's `libMask`, so the reload is owned by
 > nobody — and a refcount-0 library can never be freed again by the release path,
 > leaking its pages until a reboot (a *warm* reboot reclaims them — see
@@ -545,10 +567,10 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 > reload) stays loaded *and* listed in `pool`; and, worse, the patched
 > `libJumpLo/Hi` call entries still pointed into pool pages the fresh bitmap calls
 > free, so the next task loaded there would be entered through a library entry —
-> into the wrong code, with no cold stub left to trap it.
+> into the wrong code, with nothing left to trap it.
 >
 > It does not reimplement "unload": it calls the loader's own `libFree` (pages
-> back, entries re-pointed at their cold stubs, `libStartPage = $FF`) for **every**
+> back, entries re-pointed at their cold path, `libStartPage = $FF`) for **every**
 > id and clears the refcount. The walk is count-agnostic on purpose — the case it
 > must repair is a *loaded* library with refcount 0 — and it is safe because
 > `libFree` returns immediately for a library that was never loaded. It runs with
@@ -880,7 +902,7 @@ Single-entry floating-point dispatcher, reached through the fixed
 ## Time
 
 > ⚠️ **Lazy lib calls** — `kGetTime`/`kSetTime`/`kPrintTime` are jump-table
-> cold stubs that load `time.lib` (lib 0) on first use, then patch the entry
+> `jsr libLazy` entries that load `time.lib` (lib 0) on first use, then patch the entry
 > to the routine's real address (warm calls are a 3-cycle direct `jmp`).
 > The implementation lives in `src/libs/time.asm`. See
 > [dynamic-libraries.md](dynamic-libraries.md) and the per-call reference
@@ -1176,6 +1198,13 @@ Release the current task's surface. The REU slot is returned to the free pool. I
     jsr kFreeScreen         ; release this task's screen
 ```
 
+**A task does not have to call this to exit cleanly.** `SYS_EXIT` releases the task's
+surface itself (see [syscall.md](syscall.md) → `exit`), after handing the display
+over — so the exit path can never leak one of the 28 slots. Call this when a task
+wants to give its screen back **while it keeps running**: the release at exit is then
+a no-op. A surface handed to another task with `kTakeScreenOwnership` belongs to the
+taker, and the giver's exit cannot free it.
+
 ### `kSetScrollRegion` — `$E0E7`
 
 Set the current surface's scroll region — the rows that auto-scroll when
@@ -1202,6 +1231,9 @@ Invalid (C=1, state unchanged): bottom ≥ 25, or top > bottom.
 
 ### `kGetScrollRegion` — `$E0EA`
 
+> **A `screen.lib` call** (lib 11, call 47): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E0EA`; the first call loads the library.
+
 Read the current surface's scroll region.
 
 | | |
@@ -1227,6 +1259,16 @@ Switch the VIC-II display to another task's screen. Does NOT affect where the cu
 > no Bad Lines there are no `c`-accesses — which are the only thing in the machine
 > that reads colour RAM — so the VIC leaves colour RAM to the transfer.
 
+> **The switch writes `$D011` and `$D016` whole.** `$D011` becomes `$3B` (bitmap,
+> display on, 25 rows, Y fine scroll 3) and `$D016` `$08` or `$18` (40 columns, X
+> fine scroll 0, multicolour off or on) — the values every surface is drawn for
+> (`VIC_D011_BITMAP`, `VIC_D016_HIRES`/`_MC` in `kernel.inc`). A fine scroll or a
+> 38-column/24-row setting a task leaves behind therefore never reaches the next
+> display owner; each task's own
+> [frame state](#frame-state--fine-scroll-and-frame-hook) applies from the next frame
+> while its screen is displayed. The colours
+> come from the incoming task's `taskGfx*` entries.
+
 > **`kSwitchView` writes the `kArg` block, so the IRQ applies it late.**
 > `doGfxSwitch` stores `fromTask` in `kArg` and parameterises its `kReu*` calls
 > through `kArg+0..+5`, and `kbPoll` runs *before* `switchTask` in the same tick —
@@ -1242,6 +1284,13 @@ Switch the VIC-II display to another task's screen. Does NOT affect where the cu
 > *within* a call: any kernel call writes it, so a value must not be held across
 > a competing call.
 
+> **The hand-over runs under `sei`, and the NMI runs on through it.** The six
+> transfers are 48 `reuRun` pieces, each with a `splitGate` wait; no task switch can
+> land in one, because switches happen only in the IRQ tick. The NMI's frame service
+> and raster splits keep running: they use no REU register, and the fine scroll
+> writes only the low bits of `$D011`, so the display stays blanked (`DEN` = 0) until
+> the mode block turns it back on.
+
 | | |
 |---|---|
 | **Input** | X = task index (preserved) |
@@ -1256,6 +1305,9 @@ Switch the VIC-II display to another task's screen. Does NOT affect where the cu
 ---
 
 ### `kViewScreen` — `$E057`
+
+> **A `screen.lib` call** (lib 11, call 46): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E057`; the first call loads the library.
 
 Switch the VIC-II display to another task's screen **without** changing keyboard focus. The current task keeps keyboard ownership — only the visual display changes. Use this when you want to peek at another screen without giving up input. Falls back to the default `$2000` display if the target has no screen.
 
@@ -1273,6 +1325,9 @@ Switch the VIC-II display to another task's screen **without** changing keyboard
 ---
 
 ### `kShareScreen` — `$E05A`
+
+> **A `screen.lib` call** (lib 11, call 44): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E05A`; the first call loads the library.
 
 > ⚠️ **The target must OWN a surface.** `taskParent[me]` gives the task that
 > *spawned* you, which is the surface owner only one level deep — every `.com`
@@ -1301,6 +1356,9 @@ owned a private screen, it is freed. Only the owner can free the buffer.
 ---
 
 ### `kTakeScreenOwnership` — `$E05D`
+
+> **A `screen.lib` call** (lib 11, call 45): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E05D`; the first call loads the library.
 
 Transfer full ownership of a screen from a source task to the current task. The source
 slot is completely cleaned (`screenAlloc=0`, `screenOwner=0`). The current task becomes
@@ -1344,6 +1402,9 @@ already-printed text.
 ---
 
 ### `kSetCursorColor` — `$E066`
+
+> **A `screen.lib` call** (lib 11, call 48): declare `LIB_SCREEN` in `libMask`. The entry
+> stays at `$E066`; the first call loads the library.
 
 Set the cursor color for the current task's surface. Writes to the per-task `taskCursorColor`;
 the blink handler picks it up on the next toggle.
@@ -1594,6 +1655,19 @@ All REU routines preserve the caller's interrupt state via `php`/`plp`. They pol
 | `kArg+2` | REU bank |
 | `kArg+3`/`kArg+4` | Length (16-bit; `$0000` = 64KB) |
 
+> **Long transfers go in pieces.** `kReuToC64`, `kReuFromC64`, `kReuFillC64` and
+> `kReuFillReu` send a transfer of `REU_CHUNK` (1 KB) or more as pieces of at most
+> 1 KB (`reuRun`, `reu-run.inc`): a transfer halts the CPU, and the NMI frame timer
+> (`nmi.inc`) waits for it, so no piece may hold the NMI past the frame's invisible
+> lines. The REU leaves both addresses just past each piece, so a piece is only a new
+> length and a trigger; with an address fixed (the fills) that side stays fixed. The
+> result is byte-for-byte what one transfer would give. `kReuToC64`/`kReuFromC64`
+> trigger anything under 1 KB directly. X and Y are kept, as they always were.
+>
+> **A transfer's `splitGate` waits are safe under its `sei`.** The wait before the set-up
+> and the ones between `reuRun`'s pieces all run with the IRQ masked, so no task switch
+> lands in them, and the NMI that does run never touches an REU register.
+
 ### `kReuToC64` — `$E069`
 
 Copy from REU to C64 memory. Both addresses increment (normal block copy).
@@ -1696,8 +1770,10 @@ Fill a REU memory region with a constant byte. Uses the REU's fixed-C64-address 
 > Flat filesystem on the REU. Files are named blocks of C64 memory saved to/persisted from REU. Root directory only (no subdirectories). **24-bit offsets:** directory = 512 × 32-byte entries at bank 5 `$9000-$CFFF` (16 KB); the data region starts at bank 5 `$D000` and spans banks 5+ with automatic bank-crossing DMA. Capacity is 24-bit — `$3000 + (totalBanks − 10) × $10000` ≈ 15.8 MB at 256 banks. File *size* stays 16-bit (≤ `$FFFF`).
 >
 > ⚠️ **Lazy lib calls** — `kReuFormat`/`kReuSave`/`kReuDelete`/`kReuRename`/
-> `kReuDirEntry` are jump-table stubs that cold-load `filesys.lib` (lib 1)
-> on first use. `kReuLoad` stays resident. See
+> `kReuCreate`/`kReuWriteAt` are jump entries that cold-load `fswrite.lib`
+> (lib 1), and `kReuOpen`/`kReuReadAt`/`kReuDirEntry` cold-load `fsread.lib`
+> (lib 9), both on first use. `kReuFindFile`/`kReuLoad`/`kReuDirPageDma`
+> stay resident. See
 > [dynamic-libraries.md](dynamic-libraries.md) and the per-call reference
 > [lib-filesys.md](lib-filesys.md).
 
@@ -1862,7 +1938,7 @@ three-byte sequences: the carry into `+2` then exists once, and
 `FSToReuAddr` names the `(O + $D000)` wrap rule that is easy to get wrong by
 hand (see the bank-crossing table below).
 
-**`reuFsPtr` is shared scratch, not "the current file".** `filesys.lib` and
+**`reuFsPtr` is shared scratch, not "the current file".** Both filesystem halves and
 `gfx.lib` use it as their working offset too, so any filesystem operation can
 clobber it. Treat it as an argument register: set it, then call the DMA, and
 do not expect it to survive a find, a lib call or a font glyph. The dynamic
@@ -1879,9 +1955,10 @@ issuing its own 16-bit-length DMA.
 
 ---
 
-### In-place file I/O (filesys.lib, lazy) — fixed-size data files
+### In-place file I/O (fsread.lib + fswrite.lib, lazy) — fixed-size data files
 
-Four lazy `filesys.lib` calls for create/open/read/write of **fixed-size**
+Four lazy calls — `kReuOpen`/`kReuReadAt` in `fsread.lib`, `kReuCreate`/
+`kReuWriteAt` in `fswrite.lib` — for create/open/read/write of **fixed-size**
 data files (no append/resize; size ≤ `$FFFF` = 65535 bytes). `kReuOpen`
 resolves the name once and writes a 5-byte **file record** into
 caller-owned memory — `[size lo, size hi, base lo, base mid, base hi]`
@@ -1931,7 +2008,7 @@ Write `len` bytes at `pos`; writes past the file end are rejected.
 
 ## Dynamic Task Loader
 
-> Pool allocator for dynamic task loading. **Single pool** `$5700-$C3FF` (27.25KB, page-granular — page size configurable via `pool.inc`, currently 256B = 109 pages, hard against the `$C400` loader/scroll scratch page; no C64 RAM is reserved for the font). Every FS binary is relocatable; a binary that wants program RAM sets `KF_MALLOC_RAM` and gets a runtime-sized `kMalloc` block — there is no fixed `data_size_region` field. ⚠️ KickAssembler binds `>` looser than `+` — use the `POOL_END` constant, never `#>POOL_BASE + PAGES*SIZE`.
+> Pool allocator for dynamic task loading. **Single pool** `$5300-$C3FF` (28.25KB, page-granular — page size configurable via `pool.inc`, currently 256B = 113 pages, hard against the `$C400` loader/scroll scratch page; no C64 RAM is reserved for the font). Every FS binary is relocatable; a binary that wants program RAM sets `KF_MALLOC_RAM` and gets a runtime-sized `kMalloc` block — there is no fixed `data_size_region` field. ⚠️ KickAssembler binds `>` looser than `+` — use the `POOL_END` constant, never `#>POOL_BASE + PAGES*SIZE`.
 >
 > **Fragmentation is an accepted limitation.** The pool is contiguous-only: a load
 > needs N **adjacent** free pages, and nothing relocates a live block, so mixed-size
@@ -1972,7 +2049,7 @@ decision: nothing is reserved for either kind and no page becomes unusable.
 
 Entered by `libLoad` through `dlLibCore` (a wrapper that sets the flag, calls
 `dlLoadCore` and always clears it again) and chosen per code block by
-`dlAllocCode` (`pool-top.inc`, `$53F2` pocket): it consumes the flag on success
+`dlAllocCode` (`pool-top.inc`, kernel.asm's band tail): it consumes the flag on success
 so a task's program-RAM block still grows up, and leaves it set on failure so
 `dlLoadCore`'s evict-and-retry keeps the same placement. Task loads never set
 the flag, and the flag always returns to 0.
@@ -2075,7 +2152,16 @@ and is loaded to a pool page address (relocatable path).
 |---|---|
 | `+13+N` | fixup_count (16-bit LE) |
 | `+15+N` | fixup_offset (16-bit LE) — the table's own file offset, validated by the parser as `256 + code_size` (error 1 otherwise) |
-| … | zero padding to file offset 256 |
+| … | zero padding up to byte 254 |
+| `+255` | `TASK_ABI` — the interface version the binary was built for (`HDR_ABI`, written by `HeaderTail`). The parser checks it first and refuses any other value with **error 14** |
+
+**The interface version.** `TASK_ABI` (`src/kernel/task-header.inc`) versions everything a
+binary is built against: the jump table, the published kernel addresses and the call
+contracts. A binary from a build with another version is refused at load -- error 14, which
+the shell prints as `? built for another gordonOS` -- instead of calling into whatever now
+lives at the addresses it was built against. A library is refused the same way (the caller
+then sees `could not load <name>`). **Bump `TASK_ABI` whenever a published address or a
+call's contract changes**, and rebuild every binary.
 
 The +10/+11 field is not a size: it is the 16-bit `libMask` (see
 [dynamic-libraries.md](dynamic-libraries.md)). Program RAM is a runtime-sized
@@ -2142,7 +2228,7 @@ without a data buffer are untouched. First user: the shell
 (`run shell ps` spawns a second shell that executes `ps` once at
 startup, then prompts).
 
-**Pool eviction:** when the incoming task doesn't fit in the pool, `kDynLoad` evicts resident dynamic tasks to make room. **Placement:** task code / program RAM / `kMalloc` grow up from the bottom of the pool, while **libraries come down from the top** (`dlAllocHi`; `libLoad` → `dlLibCore` → `dlAllocCode` → `allocFromPoolTop`, see `allocFromPool` above) — a library can then never sit between two task blocks and strand the space. **Sufficiency tests:** the pre-evict loop stops only when the free pages are both **enough** (`free >= dlPreNeed`, a count) and **usable** (`dlProbeFit` finds a contiguous run of that size) — a page count alone cannot say, because free pages split into runs smaller than the request are free space the request cannot use, and `pool`, whose rows come from the tables rather than the bitmap, still reports them as free. **Self-eviction accounting:** sacrificing the caller is authorised only when the space left can host a run of `dlPreNeed` once the caller's pages cover the shortfall — `dlSelfEvictOk` asks `dlProbeFit` for `dlPreNeed - dlCallerPages()`. Refusing matters because the sacrifice is irreversible: the caller's code pages are freed, so a load that fails after it can never return to the caller, and the shell's own `? no space in pool` would be lost. `dlCallerPages` counts the caller's code pages **plus the libraries it is the last holder of** (`dlCallerAddLibs`/`dlCallerLibPages`), because eviction runs `dlEvLibs` and frees exactly those; under-counting them refuses loads that fit (`run basic` = 99 pages: 78 free + 19 code = 97 without the libraries, 109 with them). ⚠️ The pre-need sum counts only the **eager** libraries (`dlEagerLibPages`): a task that opens a **lazy** library at startup needs those pages on top, and nothing in the loader will notice — `basic` adds `filesys.lib` for its REU working file, so its live footprint is `99 + 10 = 109`, the whole pool. `tools/check-pool-budget.ps1` computes that sum for every task in the build, which is the only place it can be seen. It picks the **largest** suspendable task first, frees its code pages, and marks it `TA_SWAPPED` (task state `4`) — the scheduler skips it and `resume` refuses it. When the evicted task is the *calling* task itself (e.g. the shell running `run basic`), the loader reschedules instead of returning into freed code. A shared reentrant record (any refcount) is evicted **all-or-nothing**: every instance linked to it is marked swapped together, so no instance is left running freed code — `run basic` works even with several shells open. `dynFree` (exit/kill) then swaps **every** evicted task back in whose code now fits (`dlRestore`), cold-restarting each at its entry point (scrollback/program state lost — accepted). A task with live **thread children** is *killed*, not swapped: children share its code page and have no dyn entry, so a swap would leave them running freed code. Restore re-loads the binary by name, re-applies fixups at the new address, and re-creates the residency record; a swapped co-instance whose record already exists **attaches** (no code reload, refcount bump). **Restore resets instance data**: `dlRestore` re-zeroes each restored task's instance buffer, so stale state (the shell's last typed line, startup args) can never re-fire. **Display handoff**: a focus-owner exit blanks the display (transferFocusAway runs before the restore, while the victims are still swapped) — `dlRestore` hands the display back to the first restored owner-surface task (only when `kbFocus = $FF`), and `transferFocusAway` itself now also reclaims whenever `kbFocus = $FF` (any exit/kill), so a blanked display can never stick; a *live* focus holder is never stolen. The shell's restore entry prints one newline to re-park the cursor on a fresh row — the eviction froze the surface-tail cursor at the last scheduler preemption, which was mid-command (e.g. right after the typed `run basic` line, visually "right after ps").
+**Pool eviction:** when the incoming task doesn't fit in the pool, `kDynLoad` evicts resident dynamic tasks to make room. **Placement:** task code / program RAM / `kMalloc` grow up from the bottom of the pool, while **libraries come down from the top** (`dlAllocHi`; `libLoad` → `dlLibCore` → `dlAllocCode` → `allocFromPoolTop`, see `allocFromPool` above) — a library can then never sit between two task blocks and strand the space. **Sufficiency tests:** the pre-evict loop stops only when the free pages are both **enough** (`free >= dlPreNeed`, a count) and **usable** (`dlProbeFit` finds a contiguous run of that size) — a page count alone cannot say, because free pages split into runs smaller than the request are free space the request cannot use, and `pool`, whose rows come from the tables rather than the bitmap, still reports them as free. **Self-eviction accounting:** sacrificing the caller is authorised only when the space left can host a run of `dlPreNeed` once the caller's pages cover the shortfall — `dlSelfEvictOk` asks `dlProbeFit` for `dlPreNeed - dlCallerPages()`. Refusing matters because the sacrifice is irreversible: the caller's code pages are freed, so a load that fails after it can never return to the caller, and the shell's own `? no space in pool` would be lost. `dlCallerPages` counts the caller's code pages **plus the libraries it is the last holder of** (`dlCallerAddLibs`/`dlCallerLibPages`), because eviction runs `dlEvLibs` and frees exactly those; under-counting them refuses loads that fit (`run basic` = 99 pages: 78 free + 19 code = 97 without the libraries, 109 with them). ⚠️ The pre-need sum counts only the **eager** libraries (`dlEagerLibPages`): a task that opens a **lazy** library at startup needs those pages on top, and nothing in the loader will notice — `basic` adds `fsread.lib` (2) and `fswrite.lib` (8) for its REU working file, so its live footprint is `99 + 10 = 109`, the whole pool. `tools/check-pool-budget.ps1` computes that sum for every task in the build, which is the only place it can be seen. It picks the **largest** suspendable task first, frees its code pages, and marks it `TA_SWAPPED` (task state `4`) — the scheduler skips it and `resume` refuses it. When the evicted task is the *calling* task itself (e.g. the shell running `run basic`), the loader reschedules instead of returning into freed code. A shared reentrant record (any refcount) is evicted **all-or-nothing**: every instance linked to it is marked swapped together, so no instance is left running freed code — `run basic` works even with several shells open. `dynFree` (exit/kill) then swaps **every** evicted task back in whose code now fits (`dlRestore`), cold-restarting each at its entry point (scrollback/program state lost — accepted). A task with live **thread children** is *killed*, not swapped: children share its code page and have no dyn entry, so a swap would leave them running freed code. Restore re-loads the binary by name, re-applies fixups at the new address, and re-creates the residency record; a swapped co-instance whose record already exists **attaches** (no code reload, refcount bump). **Restore resets instance data**: `dlRestore` re-zeroes each restored task's instance buffer, so stale state (the shell's last typed line, startup args) can never re-fire. **Display handoff**: a focus-owner exit blanks the display (transferFocusAway runs before the restore, while the victims are still swapped) — `dlRestore` hands the display back to the first restored owner-surface task (only when `kbFocus = $FF`), and `transferFocusAway` itself now also reclaims whenever `kbFocus = $FF` (any exit/kill), so a blanked display can never stick; a *live* focus holder is never stolen. The shell's restore entry prints one newline to re-park the cursor on a fresh row — the eviction froze the surface-tail cursor at the last scheduler preemption, which was mid-command (e.g. right after the typed `run basic` line, visually "right after ps").
 
 Internal helpers (`dynParseHeader`, `allocFromPool`, `freeFromPool`, `resAddRecord`, `dlEvict`, `dlRestore`, `blitChar`) are documented in `src/kernel/dynload.inc` / `src/kernel/text-blit.inc` and are not jump-table calls.
 
@@ -2150,7 +2236,7 @@ Internal helpers (`dynParseHeader`, `allocFromPool`, `freeFromPool`, `resAddReco
 |---|---|
 | **Input** | `kPtr`/`kPtr+1` = filename (null-term screen codes; optional args string follows the NUL) |
 | **Output** | C=0: task spawned and registered in `dynTaskTable` |
-| | C=1: `kArg` = 0 (no free task slots), 1 (bad magic), 2 (not relocatable), 3 (address overlap), 4 (pool full), 5 (file not found), 8 (origin not page-aligned), 10 (residency table full) |
+| | C=1: `kArg` = 0 (no free task slots), 1 (bad magic), 2 (not relocatable), 3 (address overlap), 4 (pool full), 5 (file not found), 8 (origin not page-aligned), 10 (residency table full), 14 (built for another interface version: header byte 255 != `TASK_ABI`) |
 | **Clobbers** | A, X, Y, kArg block, srcPtr, kPtr, spawnPtr, taskNamePtr |
 | **Interrupts** | Runs internally with SEI (protects scratchBuf); **returns with interrupts enabled on every path** (CLI before every RTS) |
 
@@ -2169,7 +2255,7 @@ little-endian), the `KF_*` flag bits and the `LIB_*` libMask bits.
 
 The bitmap text font lives **only** in the REU filesystem as `gordon.fnt`
 (2 KB: 256 glyphs × 8 bytes, screencode order) and occupies no C64 RAM —
-`$5700-$C3FF` is all pool (109 pages).
+`$5300-$C3FF` is all pool (113 pages).
 
 **Kernel state** (main.asm, in the 48-byte font-record block — `fontRecLo` through `taskShadowHi` — whose size is
 pinned so downstream addresses stay fixed):
@@ -2177,24 +2263,34 @@ pinned so downstream addresses stay fixed):
 | Address | Size | Meaning |
 |---|---|---|
 | `FONT_REC_LO/MID/HI` | 3 B | Current font's 24-bit FS data-area offset (the record `fsxOpen` would produce) |
-| `FONT_C2`/`FONT_C3` | 2 B | `fontGlyph` stash for `kArg+2/+3` (col/row) |
-| `FONT_C6`/`FONT_C7` | 2 B | `fontGlyph` stash for `kArg+6/+7` (matrixCell) |
-| `FONT_GLYPHS` | 8 B | Glyph DMA scratch |
+| `FONT_C2`/`FONT_C3` | 2 B | Spare — the block's SIZE is pinned, not its use |
+| `FONT_C6`/`FONT_C7` | 2 B | Spare |
+| `FONT_GLYPHS` | 8 B | Glyph DMA scratch, for the slot blitters and `gfx.lib`'s `gxChar` |
 
 **Flow:**
 
-1. **Boot** — `bootFontResolve` (font-help.inc, `$5340` pocket):
+1. **Boot** — `bootFontResolve` (font-help.inc, kernel.asm's chain tail):
    `kReuFindFile("gordon.fnt")` → verifies the size is ≥ 2048 bytes →
    stores the 3-byte offset into `FONT_REC_*`. C=1 (missing/short) halts
    the boot. No `SEI` needed: the boot task is the only task alive, so
    the record write can't be observed torn.
-2. **Blitting** — `fontGlyph` (same file), called by `blitChar`,
-   `blitCharSlot`, `blitGlyphSlot`: computes `reuFsPtr =
-   FONT_REC_* + char*8`, `jsr reuDmaRange` (8 bytes → `FONT_GLYPHS`),
-   sets `srcPtr = FONT_GLYPHS`. Contract: clobbers A, Y, `kArg..kArg+1`,
-   `kArg+4/+5`, `kPtr`, `reuFsPtr`; **preserves X and `kArg+2/+3/+6/+7`**
-   (callers' col/row/matrixCell survive). `gfx.lib`'s `gxChar` inlines
-   the same DMA (it runs under its own `php/sei`).
+2. **Blitting** — `fontDmaTo` (same file) DMAs one 8-byte glyph to a C64
+   address the caller names: it computes the REU address from `FONT_REC_*` +
+   char*8 and hands the bank to `reuDma8` in **A**, which splits the read at a
+   bank top when the source would cross one (two transfers: the tail of the bank,
+   then the rest at `$0000` of the next). The bank is passed in a
+   register and never read back from `$DF06`: on a REU larger than 512 KB the
+   bank latch's upper five bits read as 1s, so `$DF06` gives `bank|$F8` and the
+   split's `+1` would land in bank 0. Two callers:
+   - `blitChar` (the displayed surface) points it **straight at the screen
+     cell**, so a character costs one REU transfer and no C64-side copy;
+   - `fontGlyph` wraps it for `blitCharSlot`/`blitGlyphSlot`, which need the
+     glyph in C64 RAM before they can push it into the task's REU slot:
+     destination `FONT_GLYPHS`, then `srcPtr = FONT_GLYPHS`.
+   `fontGlyph`'s contract: clobbers A, Y, `kPtr`; **preserves X and all of
+   `kArg`** (`blitCharSlot` relies on X = `curTask` and on its matrix cell in
+   `kArg+6/+4`). `gfx.lib`'s `gxChar` inlines its own copy of the DMA (it runs
+   under its own `php/sei`) and still uses the `FONT_GLYPHS` scratch.
 3. **Font switch** — `setfont <name>`:
    `kReuFindFile("name.fnt")` → size check → the 3-byte `FONT_REC_*`
    update **inside `sei/cli`** (tasks run with IRQs on, and a torn write
@@ -2204,22 +2300,24 @@ pinned so downstream addresses stay fixed):
 
 - The font must be **seeded in the REU FS** — fonts are never created at
   runtime. `tools/build-reu.ps1` seeds `gordon.fnt`, `c64uppr.fnt`,
-  `c64low.fnt` and **bank-aligns** every `.fnt` (the `$noSplit` flag pads
-  the file to the next 64 KB bank boundary), so a glyph never crosses a
-  bank. Runtime-created files (e.g. `basicwrk`) are NOT bank-aligned —
-  never treat one as a font.
+  `c64low.fnt`; the `$noSplit` flag keeps every `.fnt` inside a single 64 KB
+  bank, so the common case is one transfer per glyph. The DMA does not
+  *depend* on that: `reuDma8` splits the 8 bytes when the source would cross a
+  bank top, which is what makes a font that `compact` has moved (or a `.fnt`
+  placed with `reufs.py put`) still print correctly.
 - A font must be exactly **2048 bytes** (256 glyphs); `setfont`/boot
   reject anything shorter (a longer file would simply ignore the tail).
-- **Performance:** every printed glyph costs one 8-byte REU DMA
-  (~+80–100 cycles vs. a RAM read). Full-screen scroll (~960
-  cells) is the worst case. The REU serializes with the scheduler's
-  per-tick ZP/stack DMA and BASIC's per-byte REU file I/O — all
-  SEI-windowed, so correctness is unaffected, only latency.
+- **Performance:** printing one character on the displayed surface is
+  `printChar` 715 cycles, of which the glyph `blitChar` 236 (one 8-byte REU
+  transfer into the cell). Full-screen scroll (~960 cells) is the worst case:
+  it moves whole rows and does not re-fetch glyphs. The REU serializes with
+  the scheduler's per-tick ZP/stack DMA and BASIC's per-byte REU file I/O —
+  all SEI-windowed, so correctness is unaffected, only latency.
 - A missing/corrupt `gordon.fnt` at boot halts the boot.
 
 ### `blitChar` — text-blit.inc (internal)
 
-Bitmap-text glyph blitter. Draws glyph A (screencode) into the hires framebuffer cell at (X=col, Y=row): cell address = `$2000 + (row*40+col)*8` (char-cell interleaved layout — 8 contiguous bytes per cell). The font is REU-only: `fontGlyph` (font-help.inc, `$5340` pocket) DMA's the glyph from the REU FS (`fontRecLo/Mid/Hi` record at `$19D7`, set by the boot task's `bootFontResolve`) into the 8-byte `FONT_GLYPHS` scratch.
+Bitmap-text glyph blitter. Draws glyph A (screencode) into the hires framebuffer cell at (X=col, Y=row): cell address = `$2000 + (row*40+col)*8` (char-cell interleaved layout — 8 contiguous bytes per cell). The font is REU-only: `fontDmaTo` (font-help.inc, kernel.asm's chain tail) DMAs the glyph from the REU FS (the `FONT_REC_*` record at `$19DB`, set by the boot task's `bootFontResolve`) **straight into that cell**, so no `FONT_GLYPHS` hop and no CPU copy are involved; `cellAddr` builds the destination for both this and `blitGlyphFb`'s C64-copy path.
 
 | | |
 |---|---|
@@ -2437,7 +2535,15 @@ Plot a single pixel. If the caller's surface is displayed — the *surface*, not
 | X | Column low byte (0-255) |
 | Y | Row (0-199) |
 | C | Column high bit (CLC for 0-255, SEC for 256-319 with X=col-256) |
-| A | Hires: 0 = clear pixel, non-zero = set pixel. MC: 0-3 = 2-bit pixel value. Does not write the matrix. |
+| A | Hires: 0 = clear pixel, non-zero = set pixel **and claim the cell's ink** (below). MC: 0-3 = 2-bit pixel value — pixels only. |
+
+**A hires set also writes the cell's matrix byte**, as `(colour << 4) | (the paper nibble
+that was there)`, so a pixel plotted in a new colour recolours its 8×8 cell's ink and
+leaves the paper alone; a clear (`A = 0`) touches pixels only. In multicolour the pixel's
+2-bit value already picks the colour source, so nothing is written to the matrix. **Every
+other drawing entry** (`kLine`, `kBox`, `kFillBox`, `kCircle`, `kEllipse`, `kFloodFill`,
+`kGfxChar`, `kGfxString`) writes pixels only — their colour is whatever the cell's
+nibbles already say, which is why the matrix is pre-filled first.
 
 Clobbers: A, X, Y, kPtr, kArg.
 
@@ -2574,18 +2680,25 @@ Set a per-task VIC colour register, or the pixel write op.
 | X | Selector: 0 = border `$D020`, 1 = background 0 `$D021`, 2 = `$D022`, 3 = `$D023`, 4 = the pixel write op |
 | A | Colour (0-15), or the op value for selector 4 |
 
-- Writes the calling task's `taskGfxBorder`/`Bg0`/`Bg1`/`Bg2` entry
-  (applied by `doGfxSwitch` on view switch). When `curTask == kbFocus` the
-  hardware register is also written immediately.
+- Writes the calling task's `taskGfxBorder`/`Bg0`/`Bg1`/`Bg2` entry and sets
+  `gfxColorPending` (`$0FCA`). The kernel writes the **display owner's** four colours
+  to `$D020-$D023` in the next frame's invisible lines (`frameService`, from the
+  CIA #2 frame-timer NMI, which no `sei` delays), so a colour change never shows
+  the old colour above some line and the new one below it; an NMI that an REU
+  transfer held past the safe window keeps the flag for the next frame. A task that is not displayed changes only its own entry, which the
+  next display switch (`doGfxSwitch`) applies. A direct write to `$D020-$D023`
+  (BASIC's `POKE 53280,c`) stays until the next colour call or display switch.
 - `X=2`/`X=3` require `screenKind[curTask] == BMPMODE_MC`; in std mode they
   are no-ops. `X >= 5` is rejected (no-op): there is no such VIC register, and
-  the per-task offset `selector*24` would leave the four-array colour block.
+  the per-task offset `selector*MAX_TASKS` would leave the four-array colour block.
 - **Selector 4 is not a VIC register** — it is the pixel write op (`gfxOp`,
   `$ED5D`): `A=0` sets or clears on the colour, non-zero XORs the pixel. Every
   entry that writes pixels honours it — `kPlot`, `kLine`, `kBox`, `kFillBox`,
   `kCircle`, `kEllipse` — so a shape drawn twice with the op set comes off the
   picture again. It is **kernel** state, not per-task, and the scheduler clears it
-  on every context switch, so set it, make the drawing call, then clear it.
+  whenever another task takes the CPU over, so set it, make the drawing call, then clear
+  it. A tick that leaves the task running does not clear it, so a band interrupted by the
+  timer continues with the same op instead of finishing in the other mode.
 - **In MC the XOR is on the pixel's 2-bit value, and the value the call carries is
   what is XORed into it** (`v xor k`). The second pass restores `v` exactly, so a
   preview, a caret and a delete are pixel-exact there as well; what the first pass
@@ -2604,8 +2717,159 @@ Set a per-task VIC colour register, or the pixel write op.
 ```asm
 lda #7                // yellow
 ldx #0                // border
-jsr kSetGfxColor      // border ← yellow now (if focused)
+jsr kSetGfxColor      // border ← yellow from the next frame (if displayed)
 ```
+
+### Frame state — fine scroll and frame hook
+
+Four published tables, one byte per slot (`src/kernel/frame-state.inc`, aliased in
+`src/tasks/kernel-data.inc`), not a call. Every task has its own frame state; the
+kernel's NMI frame service applies the **displayed** task's once per frame, below the
+picture (PAL line 300, NTSC line 13), after the colours (`kSetGfxColor`). Switching
+screens therefore brings each task's own scroll and hook with it, and any number of
+tasks can scroll at once.
+
+| Table | Address | Entry (index = slot, `SYS_GETTID`) |
+|---|---|---|
+| `taskFineD011` | `$0AA0` | bits 0-2 = Y fine scroll, bit 3 = 25 rows (`RSEL`; 0 = 24 rows) |
+| `taskFineD016` | `$0AB4` | bits 0-2 = X fine scroll, bit 3 = 40 columns (`CSEL`; 0 = 38 columns) |
+| `taskHookLo` | `$FFA5` | the task's frame hook address |
+| `taskHookHi` | `$FFB9` | ...high byte; 0 = no hook |
+
+**Writing them.** A task writes its own entries, at any time, displayed or not. A new
+task starts with the standard values (`$0B`, `$08`) and no hook, and the kernel puts the
+slot back to those when the task is spawned into it and when eviction swaps or kills it
+(a restored task starts again elsewhere, so its old hook address is stale). To set or
+change the hook, write `taskHookHi = 0` first, then `taskHookLo`, then `taskHookHi`, so
+the NMI never sees half an address. Nothing needs undoing at exit.
+
+**The fine scroll.** The displayed task's bits go into `$D011`/`$D016`, with nothing
+displayed the standard ones (25 rows, 40 columns, Y scroll 3, X scroll 0). The rest of
+each register is kept (display enable, bitmap, extended colour, multicolour); `$D011`
+bit 7 is written 0. Each byte is written whole, so the values may change every frame;
+an NMI between the two stores applies the new value of one and the old of the other
+for one frame.
+
+**The frame hook** runs while its task is displayed and its code is resident (ALIVE,
+PAUSED or SLEEPING; not dead or swapped out), on every frame whose NMI is on time -- a
+frame an REU transfer held late is skipped. It is entered with `jmp`, decimal mode off,
+and ends with `rts`.
+
+What a hook **can** do:
+- run something at the same moment of every displayed frame, whichever task the CPU is
+  running: frame-exact pacing without polling `frameCount`, a counter, an animation step,
+  a colour cycle, its own sound driver;
+- write VIC registers whose change must not show mid-picture: `$D011`/`$D016` (over the
+  fine scroll, keeping `$D011` bit 7 = 0, bit 5 and `$D016` bit 4, which belong to the
+  surface mode), `$D020-$D026`;
+- read and write its own bytes at fixed addresses (its code page or its own data), and
+  read any memory and I/O register;
+- write the SID, if no `sid.lib` tune is playing.
+
+What a hook **cannot** do:
+- call the kernel, a library or a syscall; touch zero page (it belongs to whichever task
+  was interrupted), `kArg`, `dataPtr`, the REU registers (`$DF00-$DF0A`: an NMI can land
+  between the pieces of a transfer) or CIA registers (keyboard, timers);
+- use more than **4 bytes of stack** (one `jsr` and a push; the NMI may arrive while the
+  stack is parked for a task switch);
+- take long: about **300 cycles** (5 raster lines) keeps its writes ahead of the
+  picture in the worst case (NTSC, a late NMI, sprites shown, so the sprite commit
+  ran first); the kernel cannot stop a hook that loops;
+- write the sprite registers (`$D000-$D010`, `$D015`, `$D017`, `$D01B-$D01D`,
+  `$D027-$D02E`) or pointers at the FRAME call: the sprite commit, which runs earlier
+  in the same frame service, has just written every one of them from the kernel's
+  shadow, so a write there is overwritten next frame and buys nothing. **A split may
+  write them** -- that is what sprite multiplexing is (`sprmult.lib`): a split runs
+  after the commit, and the next frame's commit restores the shadow for the top of the
+  picture. A hook that does this owns every slot it writes: the kernel's shadow is
+  still the frame's opening state, so leave it consistent; `$D018`, `$D019/$D01A`
+  and `$DD00` (memory layout, VIC interrupts, VIC bank) stay off limits;
+- run while its screen is not displayed, or rely on being called: frames are skipped
+  while the screen is elsewhere or an REU transfer held the NMI; count frames with
+  `frameCount`;
+- keep per-instance data through `dataPtr`: a re-entrant task's hook runs for the
+  displayed instance only, so its bytes must be fixed or indexed by slot;
+- recover from a crash: a `BRK` in the hook kills whichever task was interrupted, not
+  the hook's, and a hang hangs the machine.
+
+```asm
+ldx myTid
+lda #0;           sta taskHookHi,x    // no half-written address
+lda #<myHook;     sta taskHookLo,x
+lda #>myHook;     sta taskHookHi,x    // from the next displayed frame
+...
+myHook:                   // NMI context: VIC registers and its own bytes only
+    inc myFrames
+    lda myFrames
+    and #$0F
+    sta $d020             // the border cycles, never mid-picture
+    rts
+```
+
+**Raster splits.** The hook is called again mid-frame at lines it asks for
+(`src/kernel/frame-split.inc`, timed by CIA #2 timer B):
+- It is entered with **X = the event**: 0 at the frame call (below the picture), then
+  1, 2, … at each split.
+- To ask for the next split this frame, it stores the line in `splitLineLo` (`$FFCF`)
+  and 0 in `splitLineHi` (`$FFD0`). The kernel reads the request as the hook returns
+  and clears it, so a hook that asks for nothing gets no further calls this frame.
+- Lines are **0-255** (PAL; **14-255** on NTSC, where the frame call is at line 13),
+  and each must be below the one before. **Consecutive splits need to be at least 8
+  lines apart to be on time**: timer B is started about 4 lines before the line, to
+  cover the NMI's entry and dispatch, and turning the next line into a count takes
+  about 2 more after the hook returns. For a line closer than that (a count under
+  `SA_MIN`, 128 cycles), or one the beam has already reached, `splitArm` arms no
+  timer: it waits in the same NMI until `$D012` reaches the line before it and calls
+  the hook with the next event there, so the hook starts a few dozen cycles into its
+  line and a delayed chain of splits catches up at once. These calls loop inside the
+  one NMI frame and take no more stack. A shorter count is never armed: a timer B
+  that ran out before the NMI's `rti` would start a second NMI on top of it, and
+  during a task switch-in the NMI runs on the 16 bytes `stackDma` parks SP in, where
+  a second frame overwrites the incoming task's stack. On line 256 and on, a near
+  line ends the frame's chain instead. So ask for lines in order down the frame: a
+  hook that kept asking for a line already passed would be called again at once,
+  until line 256. Any number of splits per frame; each costs the NMI about 120 cycles
+  plus the hook and `splitArm`'s ~130.
+- The hook starts at the beginning of the line it asked for, give or take a line (the
+  NMI waits for the current instruction, and a bad line stalls it). A write made as
+  soon as the hook runs therefore lands part-way across the line, at a slightly
+  different place each frame: a ragged edge. For a clean edge, ask for a line two
+  before and wait in the hook until `$D012` reaches the line, then write: the write
+  lands in the line's first cycles, in the left border (`bars`, `ticker`'s band). Two, not one: a bad
+  line during the NMI's entry costs 40 cycles, which can carry a hook asked one line
+  early into its own line. REU transfers do
+  not delay it: while a split is armed, each transfer piece waits if the split is less
+  than 1,280 cycles away (`splitGate`).
+- A split's register writes are the task's to undo: a later split puts them back, or
+  the frame call (X = 0) sets the values for the top of the next frame. The kernel
+  applies the task's fine scroll below the picture every frame, so a split that
+  changes `$D011`/`$D016` is undone for the next frame by itself.
+- Splits run only while the task is displayed: a display switch mid-frame ends them.
+
+```asm
+myHook:                   ; X = the event
+    cpx #0
+    bne split
+    lda #0; sta $d020     ; the frame: black border at the top
+    lda #120; sta splitLineLo
+    lda #0;   sta splitLineHi   ; a split at line 120, please
+    rts
+split:
+    lda #2; sta $d020     ; red border from line 120 down
+    rts                   ; no further split this frame
+```
+
+`ticker` and `pan` (`src/tasks/dynamic/`) use the fine scroll; their coarse step (moving
+the bitmap a cell) chases the beam in task code and writes the framebuffer only after
+testing, with the write under `sei`, that `kbFocus` is still theirs. `ticker`'s
+status band (its bottom three rows) is a split that turns the fine scroll off for
+them, and `bars` draws 17 bands of colour a frame with splits.
+
+**Reading the beam's line.** It is 9 bits in two registers, `$D011` bit 7 and `$D012`.
+Read separately, a wrap from line 311 to 0 between the two reads gives line 256, so read
+`$D012`, then `$D011`, then `$D012` again, and repeat if it moved (`tkBeam` in
+`ticker.inc`). `frameCount` changes at the NMI's fire line, below the picture (PAL 300,
+NTSC 13), so on PAL lines 300-311 come before the frame's picture.
 
 ### `kGfxChar` — `$E0E1`
 
@@ -2710,18 +2974,14 @@ the display hand-over* below.
 
 | Slot | Address |
 |---|---|
-| 0-4 | `$02C0 $0300 $0340 $0380 $03C0` — sprite N reads slot N |
-| 5-7 | `$0F00 $0F40 $0F80` — the same, from the high band |
+| 0-7 | `$0200 $0240 $0280 $02C0 $0300 $0340 $0380 $03C0` — sprite N reads slot N |
 
-⚠️ **The slots live in TWO bands, and no other address can hold them.**
-`$02A1-$03FF` is the low band (below the video matrix at `$0400`) and
-`$0F00-$0FBF` is the high band.
-In between, **nothing** in VIC bank 0 can hold sprite data: the **character ROM
-is mirrored at `$1000-$1FFF`** and the VIC reads ROM there for *every* fetch
-type — sprite data included (measured: the same 64B pattern renders
-correctly from `$02C0` and as font bytes from `$17C0`) — and `$2000-$3FFF` is the
-framebuffer. `$0FC0` is deliberately **not** a slot: eight is the ceiling, so it
-stays free as relocation slack.
+⚠️ **The slots fill pages 2 and 3 (`$0200-$03FF`), and no other address can hold
+them.** Above them is the video matrix (`$0400`), then the kernel core
+(`$0800-$0FFF`); the **character ROM is mirrored at `$1000-$1FFF`** and the VIC
+reads ROM there for *every* fetch type — sprite data included (measured: the same
+64B pattern renders correctly from `$02C0` and as font bytes from `$17C0`) — and
+`$2000-$3FFF` is the framebuffer. Eight is the VIC's ceiling.
 
 **Every channel has a slot, so the `$D015` publish needs no enable-mask term.**
 `sprOn(%11111111)` enables all eight, and `SPR_ENABLE_MASK` survives only
@@ -2730,27 +2990,15 @@ change cannot silently start masking a channel again. The only term the publish
 carries is the install gate, `sprPubMask` (below). Note that masks are the
 **caller's** property — the shadow is a sink, and nothing reads it back.
 
-✅ **Deadline guard — a sprite cannot be torn by a late commit.**
-The raster commit runs at raster line 0, so a long `SEI` burst defers it; if it
-published a new X after the beam had reached the sprite, the sprite would show
-**two positions at once** for that frame. So `rasterCommit` does the opposite: if
-it finds the raster already past
-`SPR_COMMIT_DEADLINE` (line 30 — the last line at which a sprite at the earliest
-usable Y=31 is still entirely ahead of the beam), it commits **nothing**. The
-sprite holds its previous position for that one frame.
-
-So the artifact is a **one-frame hold**, not a split, and only a burst that both
-exceeds the commit's ~1,180-cycle margin *and* comes from the display owner can
-cause it: another task's burst delays the commit, but what gets published is
-still the display owner's state. The real cases are a task's own
-`kClearScreen`, big REU transfer or FS read, while its sprites are on screen.
-**A sprite that sits in the top border (Y < 31) is still exposed** — the deadline
-is a fixed line, not a per-sprite scan.
-
-**The cheapest mitigation is still task-side:** if you are about to hold `SEI`
-across a long burst, do `sprOn(0)`, wait **≥2 ticks** (33.8 ms at 59.2 Hz, longer
-than one frame, so a commit definitely lands), *then* burst, then re-enable.
-Nothing enabled ⇒ nothing to tear ⇒ not even the held frame.
+✅ **A sprite is never torn by the commit.** The commit runs in the NMI frame
+service below the picture (PAL line 300, NTSC 13), which `sei` cannot hold off, so
+it lands every frame while tasks print, scroll and load. Two cases skip a frame,
+and the sprite holds its previous position for that one frame (a hold, never a
+split):
+- an REU transfer held the NMI past its window (at most one 1 KB piece, so this
+  is rare);
+- `kSpritePos` is writing a position's three bytes (`sprBusy` is raised around
+  them): the commit does not publish half a position.
 
 **A "sheet" is a plain file of consecutive 64-byte frames** — frame N is at
 file offset `N*64`, exactly like the REU font's `glyph = fontRec + char*8`.
@@ -2780,11 +3028,11 @@ surface is displayed.** Everything a task says about its sprites is
 | `sprFrameIdx[8]` | 8B | the frame each sprite is showing |
 
 The same 71 bytes exist **per task slot** in the REU, at
-`REU_SPR_BASE + slot × 128` (`REU_SPR_BASE = $C400`, bank 0 — page-aligned, 24
-blocks of 128B, `$C400-$CFFF`), in the live order, so a hand-over is one DMA in
+`REU_SPR_BASE + slot × 128` (`REU_SPR_BASE = $C400`, bank 0 — page-aligned, 20
+blocks of 128B, `$C400-$CDFF`), in the live order, so a hand-over is one DMA in
 each direction plus one per frame:
 
-- `sprInstall` (`$52DC`) compares `kbFocus` with `sprLiveOwner` (the installed
+- `sprInstall` (`$EC17`) compares `kbFocus` with `sprLiveOwner` (the installed
   slot, `$FF` = none) and, when they differ, saves the live state into the old
   owner's block, loads the new owner's, re-DMAs every frame its sheet records
   name (`sprRestoreFrames` → `sprFrameDma`, `$1CC0`), sets `sprPubMask` and drops
@@ -2855,8 +3103,8 @@ order; the kernel-only bytes follow.
 | `spriteSlotLo/Hi[8]` | 16B | sprite index → 64-byte-aligned slot address |
 | `sprLiveOwner` | 1B | the slot whose state is live (`$FF` = none) |
 | `sprPubMask` | 1B | `$FF` = publish the live shadow, `$00` = publish nothing |
-| `sprCollSs` / `sprCollBg` | 2B | the collision latch |
-| `sprFrameCount` | 1B | **`frameCount`** to tasks (`$CFFF`) — the per-frame clock |
+| `sprBusy` | 1B | non-zero while `kSpritePos` writes a position: the commit skips that frame (`$CFFD`, published for `sprite.lib`) |
+| `sprFrameCount` | 1B | **`frameCount`** to tasks (`$CFFF`, pinned) — the per-frame clock |
 | `sprPtrBytes[8]` | 8B | slot address ÷ 64 — the VIC sprite data pointer bytes (`$CDED`) |
 
 `main.asm` asserts that `SPR_BLK_LEN` equals the first three fields' span, so the
@@ -2871,9 +3119,9 @@ good the speed arithmetic is — and it is the reason per-tick animation never
 quite looks right, even with a frame-locked commit (the commit decides *when* a
 position is published, not how often you compute one).
 
-`frameCount` is the display's own clock: `rasterCommit` increments it at raster
-line 0, before the deadline guard, so it ticks once per frame even when a commit
-skips. It is published to tasks in `src/tasks/kernel-data.inc`. Update when it
+`frameCount` is the display's own clock: the NMI frame service increments it once
+per frame, below the picture (PAL line 300, NTSC 13), late or not, so it ticks once
+per frame under any load. It is published to tasks in `src/tasks/kernel-data.inc`. Update when it
 **changes**:
 
 ```asm
@@ -2893,27 +3141,30 @@ sub-pixel speed still needs a fractional accumulator, or a slow sprite will move
 in visible 1 px jumps. The two together — fractional position,
 sampled once per frame — are what "smooth" means here.
 
-### Frame commit — `rasterCommit` (internal, `$567D`)
+### Frame commit — `spriteCommit` (internal, `$FAC8`)
 
-There is no public call for this: `irqHandler` runs it once per frame, in the
-vertical blank, when the VIC raster flag is set.
+There is no public call for this: the NMI frame service (`frameService`, `nmi.inc`)
+runs it once per frame, below the picture, after the colours.
 
-- **The VIC raster compare is line 0** (`$D012 = 0`, `$D01A = $01`), enabled at
-  the end of `init.inc`. Line 0 is in vblank on PAL *and* NTSC and precedes the
-  earliest line a sprite can be visible (PAL `Y = 31`, NTSC ≈ `Y = 20`), so the
-  whole sprite register set changes between frames and a task's update is never
-  half-applied. **⚠️ `$D012` is kernel-owned from here on** — writing it moves
-  this interrupt.
+- **Below the picture.** CIA #2's frame timer fires on PAL line 300 / NTSC line 13
+  every frame, and the border covers sprites until the picture starts (line 51),
+  so the whole sprite register set changes between frames and a task's update is
+  never half-applied. The NMI is not held off by `sei`; a frame whose NMI an REU
+  transfer held past its window commits nothing (the next one publishes the
+  accumulated state). Every VIC interrupt is off (`$D01A = 0`).
 - **The shadow is the interface.** It is a plain RAM copy of the live state's
   sprite settings (39B — see the table below). Tasks write the shadow through the
-  library; `rasterCommit` is the **only** writer of `$D000-$D02E`. That is what
+  library; `spriteCommit` is the **only** writer of `$D000-$D02E`. That is what
   makes every setter a plain store with no timing rule, at the price of up to one
-  frame of latency.
+  frame of latency. `kSpritePos`, the one setter that writes several bytes, raises
+  `sprBusy` around them, and the commit skips a frame rather than publish half a
+  position.
 - **It publishes the display owner's state, gated by `sprPubMask`.** The state
   *is* the display owner's (that is what the hand-over maintains) and the mask is
-  `$00` only when there is no display owner at all, so a surviving state can
-  never appear on someone else's screen. The commit itself does not compare task
-  ids at all — that decision was made by `sprInstall` before the frame.
+  `$00` only when there is no display owner at all, or while `sprInstall` swaps the
+  live state, so a surviving state can never appear on someone else's screen. The
+  commit itself does not compare task ids at all — that decision was made by
+  `sprInstall` before the frame.
 
 | Shadow | Size | Commits to |
 |---|---|---|
@@ -2950,23 +3201,24 @@ vertical blank, when the VIC raster flag is set.
   inside the per-surface matrix `$0400-$07FF`, which `surfLoad` DMAs on every
   view switch, so the pointers are re-applied every frame instead of being hooked
   into `gfx.inc` — which also self-heals them after any surface DMA.
-- **Collisions are latched, not shadowed.** `$D01E`/`$D01F` are read-only and
-  *reading clears them*, so the service is their only reader: it ORs them into
-  `sprCollSs`/`sprCollBg`, which a task reads and clears via `kSpriteCollide`.
-  A task cannot steal another task's evidence by reading early, and a
-  task polling every Nth frame still sees every collision. The latch is dropped
-  whenever the display changes hands, so a new owner cannot read the last one's.
-- **Hard rules:** no `CLI`, no kernel calls, no kernel ZP / `kArg` /
-  `kPtr` / `srcPtr`, no REU use. The commit runs with `I = 1` and can preempt any
-  task or kernel code, including the dynamic loader's `CLI` windows.
-- Cost: ~425 cycles/frame (≈2.2% of a frame), 126B of code.
+- **Collisions are the VIC's own latches.** `$D01E`/`$D01F` collect every
+  collision since they were last read and *reading clears them*, so
+  `kSpriteCollide` reads them directly, for the display owner only: a task cannot
+  steal another task's evidence, and a task polling every Nth frame still sees
+  every collision. `sprInstall` reads them away whenever the display changes
+  hands, so a new owner cannot see the last one's.
+- **Hard rules:** no kernel calls, no kernel ZP / `kArg` / `kPtr` / `srcPtr`, no
+  REU use. The commit runs in the NMI and can interrupt any task or kernel code,
+  including `irqHandler` and an REU transfer between its pieces.
+- Cost: ~425 cycles/frame (≈2.2% of a frame) while sprites are shown, ~20
+  otherwise; 105B of code.
 
 ### Sprite priority — `sprShPriority` (`$D01B`)
 
 One bit per sprite: **0 = in front** of the graphics, **1 = behind the
 foreground graphics** (still in front of background pixels). It is an ordinary
 shadow byte, so it is set through `kSpriteReg` — `sprPriority(%00000100)` puts
-sprite 2 behind — and `rasterCommit` publishes it with
+sprite 2 behind — and `spriteCommit` publishes it with
 `lda sprShPriority / sta $d01b` on every frame.
 
 ```text
@@ -3050,7 +3302,7 @@ convention.
 - **Don't assume `taskParent[me]` owns the screen** — it is the task that *spawned* you. That is the surface owner for a `.com` (the shell) but not for a task loaded by another task; share with the first ancestor that actually owns a surface.
 - **Don't write to screen RAM directly** — use `kAllocScreen` or `kShareScreen` so the scheduler tracks your screen.
 - **Don't call `kFreeScreen` on a shared screen if you're not the owner** — it only detaches you. Only `screenOwner=$FF` tasks actually free the buffer.
-- **Don't write `$D000-$D02E` or `$D012`** — the sprite registers belong to `rasterCommit` (write the shadow instead), and `$D012` is the sprite raster interrupt's compare line. Writing either corrupts the frame service or moves the interrupt.
+- **Don't write `$D000-$D02E`** — the sprite registers belong to `spriteCommit` (write the shadow instead); it rewrites them every frame.
 
 | Call | A | X | Y | kPtr | srcPtr | Notes |
 |---|---|---|---|---|---|---|
@@ -3065,7 +3317,7 @@ convention.
 | `kDisableCursor` | ✗ | ✗ | ✗ | ✓ | — | Same as `kEnableCursor` |
 | `kScanKeyboard` | ✗ | ✗ | ✗ | — | — | Returns `$FF` if empty |
 | `kReadKey` | ✗ | ✗ | ✗ | — | — | Returns `0` if empty/release |
-| `kWaitKey` | ✗ | ✗ | ✗ | — | — | Blocks until keypress |
+| `kWaitKey` | ✗ | ✗ | ✗ | — | — | Blocks until keypress, yielding while it waits |
 | `kReadString` | ✗ | ✗ | ✗ | ✗† | — | kPtr advanced past terminator; Y=length |
 | `kSkipSpaces` | ✗ | ✓ | ✓ | ✓ | — | kPtr advanced past spaces; A=char (0 if end); C=1 if end of string |
 | `kStrlen` | ✗ | ✓ | ✗ | — | — | Length → A |

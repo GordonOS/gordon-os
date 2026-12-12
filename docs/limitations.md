@@ -16,9 +16,9 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **443 bytes across 28 pockets** |
+| Free space in the kernel's address space | **260 bytes across 35 pockets** |
 | The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
-| Largest free pocket that can hold kernel code | **9 bytes**. The two larger runs (31 B at `$02A1`, 18 B at `$020D`) are below `$0801` and can never be used at all (VICE autostart takes the PRG's first block as the file start), and the 15-byte run after `kernelCoreEnd` is the core's own growth headroom, reserved for core changes |
+| Largest free pocket that can hold kernel code | **73 bytes** (`$CCC3-$CD0B`, after the boot task); the kernel core's own growth room is 39 bytes (`$0F79-$0F9F`) |
 | The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
@@ -28,12 +28,8 @@ documented call addresses**, nine libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
 
-Three constraints make the last bytes especially awkward:
+Two constraints make the last bytes especially awkward:
 
-- **Two of the biggest free runs can never hold code.** `$02A1-$02BF` (31B) and
-  `$020D-$021E` (18B) sit below `$0801`; KickAssembler writes PRG blocks in
-  ascending address order and VICE's autostart treats the first block as the load
-  base, so a block down there breaks the whole image.
 - **The `$E000` band's labels are ABI.** `keyrpt` pokes addresses inside it and
   `gfx.lib` hardcodes scratch addresses that sit above it, so changing its
   size means updating 17 asserts in `main.asm` and every external consumer in the
@@ -55,17 +51,18 @@ protect this surface, so what is there does not drift.
 
 ---
 
-## 2. The task pool is 27.25 KB
+## 2. The task pool is 28.25 KB
 
-The pool is **109 pages of 256 bytes, `$5700-$C3FF`** (configurable in
+The pool is **113 pages of 256 bytes, `$5300-$C3FF`** (configurable in
 `src/kernel/pool.inc`). Everything a task needs from C64 RAM comes out of it —
 task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 
 - `$2000-$3FFF` beneath it is the **live framebuffer**;
 - `$C400` above it is `scratchBuf`;
-- below it, the below-pool band leaves 19 bytes — nowhere near a page.
+- below it, the loader's band leaves 36 bytes — nowhere near a page.
 
-So it cannot simply be made bigger. What that means in practice:
+So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
+the kernel, which has 101 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -74,9 +71,9 @@ So it cannot simply be made bigger. What that means in practice:
   preserved across eviction by a 32 KB REU block per slot in banks 252-255 — four
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
-- **The big tasks dominate.** `basic` needs roughly 65 pages of the 109 and only
+- **The big tasks dominate.** `basic` needs roughly 65 pages of the 113 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
-  `musedit` needs **104 of the 109** — 70 pages of code plus the libraries it
+  `musedit` needs **103 of the 113** — 70 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
 - **`? already running` is per-task, and a second copy costs the full
@@ -158,11 +155,11 @@ trade-off table.
 
 - **Eight sprites is the VIC's ceiling, and none is reserved.** `kSprite*` calls
   reject slot 8+, so the whole budget is yours — but it is the whole budget.
-- **A frame is 64 bytes and the art can only live in two bands.** The slots are
-  fixed hardware addresses (`$02C0-$03FF` for 0-4, `$0F00-$0FBF` for 5-7), and
-  nothing between the bands can hold art: `$1000-$1FFF` is char ROM to the VIC
-  (sprite fetches included), `$2000-$3FFF` is the framebuffer. `$0FC0` is
-  deliberately left free as relocation slack, not as a ninth slot.
+- **A frame is 64 bytes and the art can only live in pages 2 and 3.** The slots
+  are fixed hardware addresses (`$0200-$03FF`, slot N at `$0200` + 64 × N), and
+  nothing else in VIC bank 0 can hold art: `$0400-$07FF` is the matrix,
+  `$0800-$0FFF` the kernel core, `$1000-$1FFF` is char ROM to the VIC (sprite
+  fetches included), `$2000-$3FFF` is the framebuffer.
 - **One colour per sprite** (its own register, plus the two global multicolour
   colours, which are per-task in effect because they are published from the
   shadow, but shared across that task's eight sprites). Expansion is X/Y only —
@@ -175,9 +172,10 @@ trade-off table.
   *someone*", so identifying the pair is a heuristic unless exactly two sprites
   are enabled. There is no geometry, the latches accumulate until read, and a
   disabled sprite cannot collide.
-- **The commit has a deadline.** Past raster line 30 the kernel publishes nothing
-  for that frame rather than split a visible sprite — a one-frame hold, not a
-  lost update.
+- **The commit is once per frame, below the picture.** It runs from the NMI, so
+  printing, scrolling and loading do not delay it; a frame whose NMI an REU
+  transfer held past its window, or in which `kSpritePos` is mid-write, publishes
+  nothing — a one-frame hold, not a lost update.
 - **Sprite state is per task and swapped with the display.** That is what lets
   several sprite tasks coexist, but it also means **a task drives sprites only
   while its surface is displayed**: every setter returns `C=1` having written
@@ -194,32 +192,34 @@ paid once per sprite, not once per frame.
 
 ---
 
-## 5. Libraries: the call-index space is the ceiling, and it is spent
+## 5. Libraries: the call-index space is the ceiling (30 of 84 free)
 
 | | |
 |---|---|
-| Library **ids** available | **16** (`MAX_LIBS`), ids 0-8 in use |
-| Library **call indices** available | **42** (`LIB_CALLS`) — **all 42 in use**, and the tables end flush against the first pinned address below them |
-| Cost of one more index | **4 bytes** (one byte in each of the four scan tables), out of a 16-byte reservoir that is already gone |
+| Library **ids** available | **16** (`MAX_LIBS`), ids 0-12 in use |
+| Library **call indices** available | **84** (`LIB_CALLS`), **54 in use** (0-53) — the tables end flush against the first pinned address below them, and indices 54-83 are the `.fill` inside them |
+| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 30 free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
-| `libstubs.inc` (the lazy cold stubs) | occupies `$1A1B-$1C69`, with `libStubsEnd` asserted `<= $1C6E` — the tail `$1C6A-$1C6D` is **4 bytes**, room for one more call *index* (4 B) and nothing else |
+| `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BC2`, with `libStubsEnd` asserted `<= $1C58` (`screen.lib`'s name takes `$1C58-$1C62`, `kJoyCall`'s entry and name `$1C63-$1C6D`) — the tail `$1BC3-$1C57` is **149 bytes**, a large free run a new kernel helper can live in |
 
 The cap counts **calls**, not libraries, and it is independent of eager vs lazy:
 `libEager` only decides *when* a library loads, while an index is consumed per
-call either way. The **ids** are not the constraint — 16 exist and 8 are in use,
+call either way. The **ids** are not the constraint — 16 exist and 13 are in use,
 so a library can be declared long before its calls fit.
 
 Related limits that follow from the same squeeze:
 
-- **A lazy library needs room for its call entries *and* their cold stubs.** New
-  entries therefore do not live in the `$E000` table at all: the five `kSprite*`
-  stubs sit in the `$CDDE` pocket and the `sid.lib` and `ipc.lib` entries went
-  into the free block at `$FF7E` — which is opened with `.pc` and must stay the
-  last thing assembled.
-- **A library cannot declare a library.** A `.lib` has no scheduler slot and
-  carries `libMask = 0`, so `time.lib`'s use of `kByteToHex` and `filesys.lib`'s
-  use of `kStrlen` rely on the lazy stub reloading `string.lib` on demand.
-- **An eager library has no cold stub.** Handing one back with `kLibHold` loses
+- **A lazy call needs an entry and a table row, not a stub.** One routine
+  (`libLazy`) serves every lazy call, so the entries do not live in the `$E000`
+  table at all: the five `kSprite*` entries sit in the `$CDDE` pocket and the
+  `sid.lib` and `ipc.lib` ones in the free block at `$FF7E` — which is opened
+  with `.pc` and must stay the last thing assembled.
+- **A library cannot declare a library**, so a library calls no library entry.
+  A `.lib` has no scheduler slot and carries `libMask = 0`; a call into another
+  library would load it with no owner, and its pages could never be freed. Code a
+  library needs from another (a strlen, a hex digit) is duplicated locally;
+  `tools/check-lib-declares.py` enforces it.
+- **An eager library has no cold path.** Handing one back with `kLibHold` loses
   its calls for good (they fall to `jmp libTrap` and return `C=1`) until another
   task loads it — which is why `sprite.lib`'s bit must stay in the keep mask.
 - **A failed lazy load ends the calling task.** That is deliberate: `C=1` is also
@@ -227,9 +227,9 @@ Related limits that follow from the same squeeze:
   could not tell a missing library from data. The shell is the exception — it is
   re-entered at its own entry with a fresh stack, so the command is abandoned and
   the prompt returns.
-- **Libraries share the 27.25 KB pool** and are freed only when their refcount
+- **Libraries share the 28.25 KB pool** and are freed only when their refcount
   reaches 0. Eviction can release them, which is what lets `run basic` fit — but
-  the reload can then fail on a fragmented or starved pool (`filesys.lib` is ten
+  the reload can then fail on a fragmented or starved pool (`fswrite.lib` needs 8
   contiguous pages).
 
 **Working with it.** Use a **dispatcher entry** instead of an index per call —
@@ -250,7 +250,7 @@ the index map and the full accounting.
 - **"Text" is a glyph layer over the bitmap.** The VIC-II stays in hires bitmap
   mode permanently, which is what lets text and graphics mix on one surface — but
   it also means **there is no character cell to read back cheaply**. `kCharAt`
-  decodes a cell, and a task can opt in to a 1 KB **char shadow** per surface (24
+  decodes a cell, and a task can opt in to a 1 KB **char shadow** per surface (20
   available) if it needs to know what is on a surface it is not displaying.
 - **There is no RAM font.** Glyphs are DMA'd from the REU filesystem on demand,
   so a character costs pixel work every time it is drawn.
@@ -265,6 +265,23 @@ the index map and the full accounting.
   as a phantom block: `kBlinkReset` under `SEI` before `kSwitchView`, with no
   syscall inside that window — the recipe is in programmers-guide.md, under
   *Bitmap Graphics → Switching views*.
+- **Smooth scrolling and per-frame code follow the display.** Each task has its own
+  frame state -- fine scroll (24 rows / 38 columns, the 0-7 pixel offsets) and a frame
+  hook (a short routine the NMI runs once per frame) -- and only the displayed task's
+  applies; any number of tasks can scroll at once. The hook runs in NMI context: VIC
+  registers and its own bytes only -- no kernel calls, zero page, REU or CIA, at most
+  4 bytes of stack and about 300 cycles
+  ([kernel.md](kernel.md#frame-state--fine-scroll-and-frame-hook)). The coarse step
+  (moving the bitmap a cell every 8 pixels) is the task's own: there is no second
+  bitmap to flip to, so it copies in place, chasing the beam (`ticker`, `pan`).
+- **Raster splits are at least 8 lines apart, on lines 0-255.** The hook can ask to
+  be called again at lines further down the frame (colour bars, a status band that
+  does not scroll); each call lands within about a line of the one asked for,
+  whatever the other tasks do, but only if the next split it asks for is at least 8
+  lines further on: a closer one runs late. Lines 256-299 (PAL's lower border) cannot be asked for, nor 0-13 on
+  NTSC, and each split costs the NMI ~120 cycles, so dozens a frame take a visible
+  share of the CPU. There is no sprite multiplexing: the sprite commit runs once per
+  frame.
 
 **Working with it.** Structure a task as "own the display and drive it" — that is
 the model the kernel enforces, and it is why `kSwitchView` exists. Use scroll
@@ -312,9 +329,24 @@ one file, one 64 KB ceiling.
 **There is no MMU, and that is the source of this section.** Without one there is no
 way to give a task its own address space, so every task sees the same flat 64 KB: a
 stray store can hit the kernel, another task's data, the video matrix or the
-framebuffer, and there is no fault — the machine simply misbehaves. There is also
-**no crash protection**: a `BRK` or a bad jump takes the system down rather than
-killing the task ([future-improvements.md](future-improvements.md) §6).
+framebuffer, and there is no fault — the machine simply misbehaves.
+
+**One fault *is* covered: `BRK`, the only one a 6510 can report.** `irqHandler` tests the
+B flag in the status the CPU pushed, and the NMI does the same for a `BRK` it took over
+(an NMI that arrives mid-`BRK` gets the NMI vector with B set, and its `rti` would
+otherwise return *past* the instruction). Either path lands in `irqBrk`, which records the
+slot in `crashSlot` and the `BRK`'s address in `crashPcLo/Hi`, then kills the task through
+`sysKill`: its surface, its thread children, its pool pages and its malloc blocks are all
+reclaimed, and the shell prints `task N crashed at $XXXX` after the next command. Running
+into zeroed memory is the usual way to execute one, so "the task ran off the end of its
+code" is diagnosed instead of hanging the machine.
+
+**What is left is what no 6502 lets a kernel see.** A wild `JMP`, a stray store or a
+stack overflow writes somewhere legal and simply corrupts it — reading a rogue pointer
+never faults here, and the damage surfaces later, in whatever it landed on. There is no
+MMU (§ below) and no guard page. A task that hangs can still be broken with
+**RUN/STOP+RESTORE** (the NMI), even with interrupts off, unless it hung inside kernel
+code with interrupts disabled, which nothing can preempt.
 
 **GordonOS is in good company, and this is the point of the section.** The
 Commodore Amiga — the multitasking machine of the era, and the usual yardstick for
@@ -366,9 +398,9 @@ well-behaved citizen — the isolation it needs is the isolation it declares.
 
 ---
 
-## 9. Concurrency: 24 slots, 4 semaphores, no signals
+## 9. Concurrency: 20 slots, 4 semaphores, no signals
 
-- **24 task slots** (`MAX_TASKS`, a build-time constant — changing it resizes
+- **20 task slots** (`MAX_TASKS`, a build-time constant — changing it resizes
   every per-task array and the REU layout). Slot 0 is boot-only. The practical
   limit is usually the pool, not the slots.
 - **Four semaphores.** Index 0 is the screen lock every kernel output routine
@@ -433,7 +465,10 @@ be what it is.
 ## 11. Not built yet
 
 These are designed or planned, not present. Each is documented in
-[future-improvements.md](future-improvements.md).
+[future-improvements.md](future-improvements.md), which carries the design, the cost
+and the order they are worth doing in.
+
+**What a program cannot do yet.**
 
 | Missing | Consequence today |
 |---|---|
@@ -442,11 +477,30 @@ These are designed or planned, not present. Each is documented in
 | **Stream abstraction** (§3) | no stdin/stdout abstraction, no shell pipelines |
 | **Blocking I/O and device drivers** (§4) | no `BLOCKED` task state; waiting is polling or sleeping |
 | **IEC / disk filesystem** (§5) | the REU filesystem is the only filesystem |
-| **Crash protection** (§6) | a `BRK` or bad jump takes the whole system down |
 | **RAM disk / sector cache** (§7) | depends on the disk filesystem |
-| **Char cache for text surfaces** (§8) | bulk output and background scrollback pay full glyph cost |
+| **Char cache for text surfaces** (§8) | a hidden surface does not scroll — it clamps at the region bottom and overwrites row 24 — and bulk output pays a font DMA per glyph, so printing to a background surface loses its history and costs ~2 s per 100 lines |
 | **Editor undo/redo** (§9) | `edit` has no undo ([edit.md](edit.md) → *Limits*); `musedit` has undo and redo, but `edit` does not |
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
+| **A C compiler** (§11) | EhBASIC is the only high-level language in the image and everything else is assembly; the task ABI, the fixup pass and `fp.lib` exist so that a retarget is possible, not that one is done |
+
+Crash protection (§6) is not on that list any more. The reachable half — a task that
+executes `BRK` dies, is reported and is torn down — shipped, and the rest cannot exist
+without an MMU (§8). What remains open there is the checks build, R5 below.
+
+**What the platform and the toolchain do not have yet.** These are the nine items the
+Performance and Space plan closed without starting.
+
+| Missing | Consequence today |
+|---|---|
+| **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
+| **C3. Headless VICE smoke test** | behaviour across the whole system — boot, the shell, commands, display switches — is checked by hand; CI runs the source-only gates and the py65 suite |
+| **P2. Constant tables out of the two big tasks** | `basic` and `musedit` spend code pages on tables the REU could hold |
+| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 115 bytes before a new code page and `musedit` 2, so a feature of any size costs a page that is not there |
+| **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
+| **D1. Kernel symbols in the VICE monitor** | the monitor shows addresses only; `main.sym` is loaded by hand |
+| **D2. New-task scaffold** | a new task is a recipe spread over several documents rather than a command |
+| **R4. Refuse to boot on an REU below 16 MB** | the size probe is skipped, so on a 1750/1764 — or VICE without `-reusize 16384` — high-bank addresses wrap onto low ones and silently overwrite task state |
+| **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |
 
 ---
 
@@ -454,18 +508,18 @@ These are designed or planned, not present. Each is documented in
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space full (443B / 28 pockets) | put new capability in a library; reuse the 102 calls that exist; a resident addition is a planned relocation |
-| Pool is 27.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
+| Kernel address space tight (260B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
+| Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
-| 8 sprite slots, 2 art bands, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |
+| 8 sprite slots, one 512-byte art run, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |
 | Sprite/bitmap work only while displayed | `kSwitchView` first; the kernel swaps per-task state for you |
-| Call-index space spent (41/41) | dispatcher entries (`kFpCall` pattern) instead of one index per call |
+| Call-index space 54 of 84 used | a new call costs one byte in each table; a multi-call library can still use a dispatcher entry (`kFpCall` pattern) |
 | Library load can fail on a starved pool | keep the libraries you need held (`kLibHold` mask); keep hot paths on resident calls |
-| No memory protection, no crash guard | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
+| No memory protection; `BRK` is the one fault caught | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
 | 4 semaphores, no signals, blocking calls stick | sleep instead of spinning; semaphores for mutexes; a thread child for a second activity |
 | IPC is 4 fixed 128-byte SPSC rings | bytes in a ring, or DMA a private REU region for bulk |
-| 24 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
+| 20 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
 | FS flat, 512 entries, 11-char names, 64 KB files | in-place fixed-size I/O; `compact` after deletions; one file per record set |
 | One screen displayed, all-bitmap text | scroll regions, glyphs and `view <id>`; opt in to a char shadow if a task must read its own surface |
 | PAL/NTSC and emulator speed differ | pace on `frameCount`; declare the machine with `speed` |

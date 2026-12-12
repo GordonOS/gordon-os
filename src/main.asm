@@ -23,17 +23,17 @@
 //             + tcbLo/Hi, taskState, totalTasks, screen arrays,
 //               REU tables, task priorities, data heap
 //    $E000    Kernel utility library (jump table + routines)
-//    $FFFA    NMI vector -> nmiNull (RTI)
+//    $FFFA    NMI vector -> nmiHandler (nmi.inc: the frame timer, RUN/STOP+RESTORE)
 //    $FFFE    IRQ vector -> irqHandler
 //
 //  === SOURCE FILES (import order) ===
-//    kernel/kernel.inc    -- MAX_TASKS=24, TCB_SP=0, TCB_STACK=1
+//    kernel/kernel.inc    -- MAX_TASKS=20, TCB_SP=0, TCB_STACK=1
 //                            CIA timer $4100 (~60 Hz), ZP $F1-$FF, GFX_SLOT_COUNT=28
 //    kernel/init.inc      -- boot: bank KERNAL, set vectors,
 //                            initTCB (compile-time tasks),
 //                            initTCB_ptr (runtime spawn),
 //                            start CIA timer, enter task1 via RTI
-//    kernel/scheduler.inc -- switchTask (save stack -> TCB,
+//    kernel/scheduler.inc -- switchTask (stay, or save stack -> TCB,
 //                            findNextAlive, restore TCB -> stack),
 //                            restoreStack, reschedule
 //    kernel/irq.inc       -- irqHandler (PHA,TXA:PHA,TYA:PHA,
@@ -177,13 +177,6 @@ dynTaskNameHi:
 taskTextColor:   .fill MAX_TASKS, 0
 taskCursorColor: .fill MAX_TASKS, 0
 
-// --- Per-task kReadString state ---
-taskReadStrBufLo:   .fill MAX_TASKS, 0
-taskReadStrBufHi:   .fill MAX_TASKS, 0
-taskReadStrLen:     .fill MAX_TASKS, 0
-taskReadStrMax:     .fill MAX_TASKS, 0
-taskReadStrPos:     .fill MAX_TASKS, 0
-taskReadStrStartRow:.fill MAX_TASKS, 0
 
 // ==========================================
 //  Boot task code -- loads the shell from the host-built REU FS.
@@ -193,6 +186,13 @@ taskReadStrStartRow:.fill MAX_TASKS, 0
     .import source "tasks/boot.inc"
 .label bootEnd = *
 
+// --- kReadString's line resume (and the per-slot switch-block clear it needs) ---
+//  In the run after the boot task, below the pinned lib descriptors.
+    .import source "kernel/readstr-resume.inc"
+//  The displayed task's per-frame work (fine scroll, frame hook), run from the NMI.
+    .import source "kernel/frame-scroll.inc"
+.assert "frame-scroll.inc fits below the pinned lib descriptors", (frameScrollEnd <= $CD0C) ? 1 : 0, 1
+
 // ==========================================
 //  Dynamic kernel library descriptors.
 //  Read-only, indexed by lib id. Lives in the free pocket after the
@@ -200,31 +200,39 @@ taskReadStrStartRow:.fill MAX_TASKS, 0
 //  libNameLo/Hi point at "<name>.lib\0" strings in kernel text;
 //  libEntryCount = number of exposed call stubs per lib;
 //  libEager = non-zero -> load at spawn (else lazy, first call).
+//  PINNED at $CD0C: kernel-data.inc publishes libNameLo and libEager to tasks, so a
+//  change in the size of what precedes them must not move them. The run between
+//  bootEnd and $CD0C is free.
 // ==========================================
-.pc = *
+.pc = $CD0C "lib descriptors (published, pinned)"
 libNameLo:
     //  WARNING: THE ORDER OF THESE IS THE LIBRARY ID. It must match the LIB_*
     //  constants in src/kernel/task-header.inc: tasks put those ids in their
     //  libMask and libstubs.inc passes them to libLoad, so reordering here
     //  renumbers every task binary in the tree. tools/check-lib-ids.ps1
     //  compares this list against task-header.inc and fails the build on drift.
-    //  ids: LIB_TIME LIB_FILESYS LIB_GFX LIB_FP LIB_STRING LIB_SID LIB_IPC
-    //       LIB_SPRITE LIB_MOUSE
-    .byte <libNameTime, <libNameFilesys, <libNameGfx, <libNameFp, <libNameString
-    .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse
+    //  ids: LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP LIB_STRING LIB_SID LIB_IPC
+    //       LIB_SPRITE LIB_MOUSE LIB_FSREAD LIB_JOY LIB_SCREEN
+    .byte <libNameTime, <libNameFswrite, <libNameGfx, <libNameFp, <libNameString
+    .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse, <libNameFsread
+    .byte <libNameJoy, <libNameScreen, <libNameSprmult
     .fill MAX_LIBS - LIB_COUNT, 0
 libNameHi:
-    .byte >libNameTime, >libNameFilesys, >libNameGfx, >libNameFp, >libNameString
-    .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse
+    .byte >libNameTime, >libNameFswrite, >libNameGfx, >libNameFp, >libNameString
+    .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse, >libNameFsread
+    .byte >libNameJoy, >libNameScreen, >libNameSprmult
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 9, 13, 1, 7, 2, 2, 4, 1  // LIB_TIME LIB_FILESYS LIB_GFX LIB_FP
-                                      //   LIB_STRING LIB_SID LIB_IPC
-                                      //   LIB_SPRITE LIB_MOUSE (call-index bases)
+    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+                                               //   LIB_STRING LIB_SID LIB_IPC
+                                               //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
+                                               //   LIB_JOY LIB_SCREEN LIB_SPRMULT
+                                               //   (call-index bases)
     .fill MAX_LIBS - LIB_COUNT, 0
 libEager:
-    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1  // LIB_GFX + LIB_FP + LIB_SPRITE +
-                                     //   LIB_MOUSE eager, the rest lazy
+    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1  // LIB_GFX + LIB_FP + LIB_SPRITE +
+                                           //   LIB_MOUSE + LIB_SPRMULT eager, the
+                                           //   rest lazy
     .fill MAX_LIBS - LIB_COUNT, 0
 
 // --- Per-dyn-slot library mask -- the 16-bit libMask each
@@ -262,7 +270,7 @@ freeListHi:   .fill FREE_LIST_ENTRIES, 0
 //  Static data block -- lib runtime tables + gfx LUTs + task font/shadow,
 //  in the low-band hole at $189F+.
 //  libStartPage/Pages/RefCount are indexed by lib id (0..15).
-//  libJumpLo/Hi + libInitLo/Hi let libLoad patch each call's 3-byte
+//  libJumpLo/Hi + libColdOp/Lo/Hi let libLoad patch each call's 3-byte
 //  kernel jump entry in place.
 // ==========================================
 .pc = $189F
@@ -270,42 +278,51 @@ libStartPage:  .fill MAX_LIBS, $FF    // $FF = not loaded
 libPages:      .fill MAX_LIBS, 0      // pool pages held
 libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
 
-//  LIB_CALLS is the width of all four scan tables, and it is the ceiling the
-//  library system actually has (docs/dynamic-libraries.md section 4). The last
-//  index is mouse.lib's (41).
-.const LIB_CALLS = 42           // time3 + filesys9 + gfx13 + fp1 + string7
+//  LIB_CALLS is the width of both scan tables, and it is the ceiling the
+//  library system actually has (docs/dynamic-libraries.md section 4). The
+//  highest index in use is sprmult.lib's kSpriteVOff (53); 54-83 are free, and
+//  raising the ceiling is this one constant -- the fill below the tables holds
+//  `gfxRowLutLo` exactly where it is.
+.const LIB_CALLS = 84           // 2 tables x LIB_CALLS = the 168B $18CF-$1976 run
+                                //   time3 + fswrite6 + gfx13 + fp1 + string8
                                 //   + sid2 (kSidPlay/kSidHush)
                                 //   + ipc2 (kIpcPost/kIpcPick)
                                 //   + sprite4 (kSpriteSheet/Frame/Pos/Reg)
-                                //   + mouse1 (kMouseCall)
-                                //  WARNING: this is the ceiling -- the 16-byte
-                                //  growth reservoir below is spent, so the tables
-                                //  end flush against `gfxRowLutLo` again and a
-                                //  further call must be a dispatching entry
-                                //  (fpExec / kFpCall is the pattern).
+                                //   + mouse1 (kMouseCall) + fsread3
+                                //   + joy1 (kJoyCall) + screen5 + sprmult5 = 54 in use
+                                //  WARNING: a new call index costs one byte in each
+                                //  table and nothing else; LIB_CALLS is what keeps
+                                //  the pinned tail still.
+.const LIB_CALLS_USED = 54      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
-    .byte <kReuFormat, <kReuSave, <kReuDelete, <kReuRename  // filesys 3-6
-    .byte <kReuDirEntry                                     // filesys 7
-    .byte <kReuCreate, <kReuOpen, <kReuReadAt, <kReuWriteAt // filesys 8-11
-    .byte <kPlot, <kLine, <kBox, <kFillBox                  // gfx 12-23
+    .byte <kReuFormat, <kReuSave, <kReuDelete, <kReuRename  // fswrite 3-6
+    .byte <kReuCreate, <kReuWriteAt                         // fswrite 7-8
+    .byte <kPlot, <kLine, <kBox, <kFillBox                  // gfx 9-20
     .byte <kCircle, <kEllipse, <kFloodFill, <kGetPixel
     .byte <kClearBitmap, <kSetGfxColor, <kGfxChar, <kGfxString
-    .byte <kFillMatrix                                      // gfx 24
-    .byte <kFpCall                                          // fp 25
-    .byte <kStrlen, <kStrcpy, <kStrcmp, <kSkipSpaces        // string 26-32
+    .byte <kFillMatrix                                      // gfx 21
+    .byte <kFpCall                                          // fp 22
+    .byte <kStrlen, <kStrcpy, <kStrcmp, <kSkipSpaces        // string 23-29
     .byte <kByteToHex, <kHexDigit, <kNibbleToHex
-    .byte <kSidPlay, <kSidHush                              // 33-34: sid.lib
-    .byte <kIpcPost, <kIpcPick                             // 35-36: ipc.lib
-    .byte <kSpriteSheet, <kSpriteFrame, <kSpritePos        // 37-39: sprite.lib
-    .byte <kSpriteReg                                      // 40: sprite.lib
-    .byte <kMouseCall                                      // 41: mouse.lib (eager)
+    .byte <kReadString                                      // 30: string.lib, the line editor
+    .byte <kSidPlay, <kSidHush                              // 31-32: sid.lib
+    .byte <kIpcPost, <kIpcPick                             // 33-34: ipc.lib
+    .byte <kSpriteSheet, <kSpriteFrame, <kSpritePos        // 35-37: sprite.lib
+    .byte <kSpriteReg                                      // 38: sprite.lib
+    .byte <kMouseCall                                      // 39: mouse.lib (eager)
+    .byte <kReuOpen, <kReuReadAt, <kReuDirEntry            // 40-42: fsread.lib
+    .byte <kJoyCall                                         // 43: joy.lib
+    .byte <kShareScreen, <kTakeScreenOwnership, <kViewScreen // 44-48: screen.lib
+    .byte <kGetScrollRegion, <kSetCursorColor
+    .byte <kSpriteVPos, <kSpriteVLook, <kSpriteVHide        // 49-53: sprmult.lib
+    .byte <kSpriteVUpdate, <kSpriteVOff
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 54-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
-    .byte >kReuDirEntry
-    .byte >kReuCreate, >kReuOpen, >kReuReadAt, >kReuWriteAt
+    .byte >kReuCreate, >kReuWriteAt
     .byte >kPlot, >kLine, >kBox, >kFillBox
     .byte >kCircle, >kEllipse, >kFloodFill, >kGetPixel
     .byte >kClearBitmap, >kSetGfxColor, >kGfxChar, >kGfxString
@@ -313,61 +330,29 @@ libJumpHi:
     .byte >kFpCall
     .byte >kStrlen, >kStrcpy, >kStrcmp, >kSkipSpaces
     .byte >kByteToHex, >kHexDigit, >kNibbleToHex
-    .byte >kSidPlay, >kSidHush                              // 33-34: sid.lib
-    .byte >kIpcPost, >kIpcPick                             // 35-36: ipc.lib
-    .byte >kSpriteSheet, >kSpriteFrame, >kSpritePos        // 37-39: sprite.lib
-    .byte >kSpriteReg                                      // 40: sprite.lib
-    .byte >kMouseCall                                      // 41: mouse.lib (eager)
+    .byte >kReadString                                      // 30: string.lib, the line editor
+    .byte >kSidPlay, >kSidHush                              // 31-32: sid.lib
+    .byte >kIpcPost, >kIpcPick                             // 33-34: ipc.lib
+    .byte >kSpriteSheet, >kSpriteFrame, >kSpritePos        // 35-37: sprite.lib
+    .byte >kSpriteReg                                      // 38: sprite.lib
+    .byte >kMouseCall                                      // 39: mouse.lib (eager)
+    .byte >kReuOpen, >kReuReadAt, >kReuDirEntry            // 40-42: fsread.lib
+    .byte >kJoyCall                                         // 43: joy.lib
+    .byte >kShareScreen, >kTakeScreenOwnership, >kViewScreen // 44-48: screen.lib
+    .byte >kGetScrollRegion, >kSetCursorColor
+    .byte >kSpriteVPos, >kSpriteVLook, >kSpriteVHide        // 49-53: sprmult.lib
+    .byte >kSpriteVUpdate, >kSpriteVOff
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 54-83: unused
 
-libInitLo:
-    .byte <libStubTimeGet, <libStubTimeSet, <libStubTimePrint
-    .byte <libStubFilesysFormat, <libStubFilesysSave, <libStubFilesysDelete, <libStubFilesysRename
-    .byte <libStubFilesysDirEntry
-    .byte <libStubFilesysCreate, <libStubFilesysOpen, <libStubFilesysReadAt, <libStubFilesysWriteAt
-    .byte <libTrap, <libTrap, <libTrap, <libTrap            // gfx -- eager -> libTrap
-    .byte <libTrap, <libTrap, <libTrap, <libTrap
-    .byte <libTrap, <libTrap, <libTrap, <libTrap
-    .byte <libTrap
-    .byte <libTrap                                          // fp -- eager -> libTrap
-    .byte <libStubStrlen, <libStubStrcpy, <libStubStrcmp, <libStubSkipSpaces
-    .byte <libStubByteToHex, <libStubHexDigit, <libStubNibbleToHex
-    .byte <libStubSidPlay, <libStubSidHush                  // 33-34: sid.lib (lazy)
-    .byte <libStubIpcPost, <libStubIpcPick                  // 35-36: ipc.lib (lazy)
-    .byte <libTrap, <libTrap, <libTrap, <libTrap           // 37-40: sprite.lib
-                                                           //   (eager -> libTrap)
-    .byte <libTrap                                         // 41: mouse.lib (eager)
-libInitHi:
-    .byte >libStubTimeGet, >libStubTimeSet, >libStubTimePrint
-    .byte >libStubFilesysFormat, >libStubFilesysSave, >libStubFilesysDelete, >libStubFilesysRename
-    .byte >libStubFilesysDirEntry
-    .byte >libStubFilesysCreate, >libStubFilesysOpen, >libStubFilesysReadAt, >libStubFilesysWriteAt
-    .byte >libTrap, >libTrap, >libTrap, >libTrap
-    .byte >libTrap, >libTrap, >libTrap, >libTrap
-    .byte >libTrap, >libTrap, >libTrap, >libTrap
-    .byte >libTrap
-    .byte >libTrap
-    .byte >libStubStrlen, >libStubStrcpy, >libStubStrcmp, >libStubSkipSpaces
-    .byte >libStubByteToHex, >libStubHexDigit, >libStubNibbleToHex
-    .byte >libStubSidPlay, >libStubSidHush                  // 33-34: sid.lib (lazy)
-    .byte >libStubIpcPost, >libStubIpcPick                  // 35-36: ipc.lib (lazy)
-    .byte >libTrap, >libTrap, >libTrap, >libTrap           // 37-40: sprite.lib
-    .byte >libTrap                                         // 41: mouse.lib (eager)
-.label libThunkTablesEnd = *
-
-// --- LIB_CALLS growth point (the reservoir is spent) ---
-//  Each extra call index needs 4 bytes -- one in each of the four tables. The
-//  pinned addresses below (`gfxRowLut*`, `FONT_*`, the task shadows, `libstubs`)
-//  sit directly after the tables with no gap, so growing the tables SHIFTS every
-//  one of them 4 bytes up, and the aliased copies in gfx.asm / kernel.inc /
-//  kernel-data.inc have to move with it (the asserts in this file name each one;
-//  docs/kernel-fragmentation.md records the current boundaries).
-//  WARNING: the next call index is not free -- either fund another +4 shift of
-//  this whole tail, or expose it as a dispatching entry the way fp.lib exposes a
-//  single `fpExec`.
-//  WARNING: Keep this point here, above `gfxRowLutLo`. Below the LUTs, growth shifts
-//  `gfxRowLut*` and the whole `FONT_*` block (the asserts in this file are the
-//  only thing that would catch the stale copies in gfx.asm / kernel.inc /
-//  kernel-data.inc).
+//  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
+//  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the
+//  whole pinned tail behind it (`FONT_*`, the task shadows, libstubs.inc), from
+//  moving. The two tables together are the 168-byte $18CF-$1976 run.
+.label libThunkTablesEnd = *// --- The tail below the tables is pinned ---
+//  `gfxRowLutLo` onward is ABI: gfx.asm, kernel.inc and kernel-data.inc each
+//  alias these addresses and main.asm asserts every one, so nothing may be
+//  emitted between `libThunkTablesEnd` and `gfxRowLutLo`. Keeping the two
+//  tables' total at 168 bytes is what does it.
 
 gfxRowLutLo:
     .for (var r = 0; r < 25; r++)
@@ -399,8 +384,9 @@ taskShadowFlag:    .fill MAX_TASKS, 0
 taskShadowHi:      .fill MAX_TASKS, 0
 
     .import source "kernel/char-shadow.inc"   // .pc = $CE00 (free $CDA6-$DFFF)
-    .import source "kernel/libstubs.inc"      // .pc = $1A17 -- lazy call stubs
-    .import source "kernel/scroll-slot.inc"   // .pc = $54AB -- scrollScreenSlot (loader band)
+    .import source "kernel/slot-shadow.inc"   // clearSlotShadows after it; later fragments set their own .pc
+    .import source "kernel/libstubs.inc"      // .pc = $1A1B -- the lazy call cold path
+    .import source "kernel/nmi.inc"           // the NMI: frame timer + RESTORE, after the stubs
 
 // ==========================================
 //  Sprite support -- sprite.inc sets its own
@@ -409,12 +395,13 @@ taskShadowHi:      .fill MAX_TASKS, 0
 //    $CD9F-$CDFF  sprBlkAddr + sprRestoreFrames, the 5 public stubs and
 //                 sprPtrBytes
 //    $1CC0-$1D3F  sprFrameDma          (128B pocket, below the data heap $1D40)
-//    $567D-$56FF  rasterCommit         (131B pocket, below the pool $5700)
+//    spriteCommit and sprInstall are in kernel.asm's code chains
+//                 (sprite-commit.inc, spr-install.inc)
 //    $CFA4-$CFFF  tables + state       (92B pocket, above char-shadow $CE00)
-//  The stubs are NOT in the $FF7E-$FFF9 run: that run is the gfx scratch's
-//  growth headroom. sid.lib's entries, cold stubs and name string hold its
-//  bottom 52B and ipc.lib's the next 52B, so the entry block is $FF7E-$FFE5
-//  (104B), leaving $FFE6-$FFF9 (20B) free.
+//  The call entries are NOT in the $FF7E-$FFF9 run's bottom: that run is the gfx
+//  scratch's growth headroom. sid.lib's two entries and ipc.lib's two, with both
+//  name strings, hold its bottom 28B ($FF7E-$FF99), kLibHold is pinned at $FFE6,
+//  and the gap between them -- $FF9A-$FFE5 (76B) -- is free.
 // ==========================================
     .import source "kernel/sprite.inc"
 
@@ -423,17 +410,16 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: install helpers fit below the entry stubs ($CDDE)", (sprInstallHelpEnd <= $CDDE) ? 1 : 0, 1
 .assert "sprite: sheet code + stubs fit below char-shadow ($CE00)", (sprStubEnd <= $CE00) ? 1 : 0, 1
 .assert "sprite: char-shadow stays below the tune flag byte ($CFA3)", (charShadowEnd <= $CFA3) ? 1 : 0, 1
-.assert "libstubs must not grow past sysExit's block at $1C6E", (libStubsEnd <= $1C6E) ? 1 : 0, 1
+.assert "clearSlotShadows stays below the tune flag byte ($CFA3)", (slotShadowEnd <= $CFA3) ? 1 : 0, 1
+.assert "libstubs must not grow past screen.lib's name at $1C58", (libStubsEnd <= $1C58) ? 1 : 0, 1
+.assert "nmi.inc fits below screen.lib's name at $1C58", (nmiEnd <= $1C58) ? 1 : 0, 1
 .assert "sprite: frame code fits below the data heap ($1D40)", (sprFrameEnd <= $1D40) ? 1 : 0, 1
 .assert "sprite: tables fit below I/O ($D000)", (sprDataEnd <= $D000) ? 1 : 0, 1
-.assert "sprite: raster commit clears scrollScreenSlot", (scrollSlotEnd <= $567D) ? 1 : 0, 1
 //  kScrollRegionDown's stub sits in the $FFF6 pocket; the NMI/IRQ vectors begin
 //  at $FFFA, so the stub block must end by then.
 .assert "kernel: kScrollRegionDown stub moved", kScrollRegionDown, $FFF6
 .assert "kernel: kScrollRegionDown stub fits below the vectors ($FFFA)", (kScrollRegionDownEnd <= $FFFA) ? 1 : 0, 1
-.assert "sprite: raster commit fits below the pool ($5700)", (rasterCommitEnd <= $5700) ? 1 : 0, 1
 .assert "sprite: API fits below the pinned dyn tables ($CA99)", (sprApiEnd <= $CA99) ? 1 : 0, 1
-.assert "sprite: install fits the loader band before font-help", (sprInstallEnd <= $5340) ? 1 : 0, 1
 .assert "sprite: warm reset fits the freed $529E pocket", (warmSpriteResetEnd <= $52CD) ? 1 : 0, 1
 .assert "sprite: pointer bytes fit below char-shadow ($CE00)", (sprPtrBytesEnd <= $CE00) ? 1 : 0, 1
 //  The commit's two copy loops use abs,x, and a page crossing costs an extra
@@ -448,22 +434,14 @@ taskShadowHi:      .fill MAX_TASKS, 0
 //  this build fails.
 .assert "sprite: no slot reaches the char ROM mirror ($1000)", (SPRITE_SLOT7 + 64 <= $1000) ? 1 : 0, 1
 .assert "sprite: all 8 slots are 64-byte aligned", (((SPRITE_SLOT0&63) + (SPRITE_SLOT1&63) + (SPRITE_SLOT2&63) + (SPRITE_SLOT3&63) + (SPRITE_SLOT4&63) + (SPRITE_SLOT5&63) + (SPRITE_SLOT6&63) + (SPRITE_SLOT7&63)) == 0) ? 1 : 0, 1
-.assert "sprite: slots clear EhBASIC vars ($0200-$02A0)", (SPRITE_SLOT0 >= $02A1) ? 1 : 0, 1
-.assert "sprite: slots clear the video matrix ($0400)", (SPRITE_SLOT4 + 64 <= $0400) ? 1 : 0, 1
-.assert "sprite: low band is contiguous ($02C0-$03FF)", ((SPRITE_SLOT4 - SPRITE_SLOT0) == 4*64) ? 1 : 0, 1
-.assert "sprite: high band is contiguous ($0F00-$0FBF)", ((SPRITE_SLOT7 - SPRITE_SLOT5) == 2*64) ? 1 : 0, 1
-.assert "sprite: the two bands do not overlap", (SPRITE_SLOT5 >= SPRITE_SLOT4 + 64) ? 1 : 0, 1
-//  $0F00-$0FBF must stay clear of BOTH
-//  slots-of-other-things and ordinary code. $0FC0 stays free on purpose (8 is the
-//  hardware maximum), and the two asserts below are the tripwires that catch an
-//  edit that moves code into the band.
-.assert "sprite: high band ends before $0FC0", (SPRITE_SLOT7 + 64 <= $0FC0) ? 1 : 0, 1
-.assert "sprite: sysExit stayed out of the sprite band", (sysExit >= $0FC0) ? 1 : 0, 1
-.assert "sprite: spawnCore stayed out of the sprite band", (spawnCore >= $0FC0) ? 1 : 0, 1
-//  The syscall handler table must clear the band as well, and that is not a code
-//  space question: the last entry's two bytes are the handler ADDRESS, so a slot
-//  drawn over them sends the dispatcher anywhere the art happens to point.
-.assert "syscall: table ends below the sprite band", ((syscallTbl + 2*SYSCALL_COUNT) <= SPRITE_SLOT5) ? 1 : 0, 1
+.assert "sprite: slots start above the stack ($0200)", (SPRITE_SLOT0 >= $0200) ? 1 : 0, 1
+.assert "sprite: slots clear the video matrix ($0400)", (SPRITE_SLOT7 + 64 <= $0400) ? 1 : 0, 1
+.assert "sprite: the eight slots are one run ($0200-$03FF)", ((SPRITE_SLOT7 - SPRITE_SLOT0) == 7*64) ? 1 : 0, 1
+.assert "sprite: slots in order, 64 bytes apart", ((SPRITE_SLOT1 - SPRITE_SLOT0 == 64) && (SPRITE_SLOT2 - SPRITE_SLOT1 == 64) && (SPRITE_SLOT3 - SPRITE_SLOT2 == 64) && (SPRITE_SLOT4 - SPRITE_SLOT3 == 64) && (SPRITE_SLOT5 - SPRITE_SLOT4 == 64) && (SPRITE_SLOT6 - SPRITE_SLOT5 == 64)) ? 1 : 0, 1
+//  Nothing of the kernel may sit in the slots: a frame is DMA'd over its whole
+//  64 bytes, so code or a table there (the syscall table's handler addresses, say)
+//  would be replaced by sprite pixels. The kernel starts at $0801.
+.assert "sprite: the kernel starts above the slots", ($0801 >= SPRITE_SLOT7 + 64) ? 1 : 0, 1
 //  No slot is reserved for anything: eight slots, eight task sprites, and the
 //  public calls reject only 8+ (out of range). A task that wants a mouse pointer
 //  drives a sprite like any other.
@@ -475,10 +453,6 @@ taskShadowHi:      .fill MAX_TASKS, 0
 //  ($186F). The sprite gate is in the loader band; see sprite.inc.
 .assert "sprite: moved sysExit fits below spriteFrame ($1CC0)", (sysExitMovedEnd <= $1CC0) ? 1 : 0, 1
 .assert "sprite: moved spawnCore piece fits below taskLo ($186F)", (spawnPieceEnd <= $186F) ? 1 : 0, 1
-//  The deadline guard only holds if the deadline is BEFORE the first line a
-//  sprite can be visible on: a sprite at Y=31 is displayed from line 32 on PAL,
-//  so a deadline above 31 would skip commits that were still in time.
-.assert "sprite: commit deadline precedes the earliest sprite line", (SPR_COMMIT_DEADLINE <= 31) ? 1 : 0, 1
 // --- sprite: task-facing ABI, mirrored in jumptable.inc ---
 .assert "jumptable.inc alias: kSpriteSheet moved", kSpriteSheet, $CDDE
 .assert "jumptable.inc alias: kSpriteFrame moved", kSpriteFrame, $CDE1
@@ -499,17 +473,44 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: the block is sheet/hi/shadow/frames in that order", (spriteSheetHi - sprLiveState), 16
 .assert "kernel-data.inc alias: curTask moved", curTask, $FD
 .assert "kernel-data.inc alias: sprLiveOwner moved", sprLiveOwner, $CFFB
+.assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $EFF8
+.assert "kernel-data.inc alias: pcShadowChar moved (string.lib's line editor)", pcShadowChar, $CE93
+.assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC75
+.assert "kernel-data.inc alias: cursorCol moved (string.lib's line editor)", cursorCol, $E11A
+.assert "kernel-data.inc alias: cursorRow moved (string.lib's line editor)", cursorRow, $E11B
+.assert "kernel-data.inc alias: blinkTick moved (string.lib's line editor)", blinkTick, $E22A
+.assert "kernel-data.inc alias: cursorVisible moved (string.lib's line editor)", cursorVisible, $E22B
+.assert "kernel-data.inc alias: cursorOn moved (string.lib's line editor)", cursorOn, $E22C
+.assert "kernel-data.inc alias: taskTextColor moved (string.lib's line editor)", taskTextColor, $CBB7
+.assert "kernel-data.inc alias: gfxCellRowLutLo moved (string.lib's line editor)", gfxCellRowLutLo, $19A9
+.assert "kernel-data.inc alias: gfxCellRowLutHi moved (string.lib's line editor)", gfxCellRowLutHi, $19C2
+.assert "kernel-data.inc alias: readStrBuf moved (string.lib's line editor)", readStrBuf, $4008
+.assert "kernel-data.inc alias: readStrLen moved (string.lib's line editor)", readStrLen, $400A
+.assert "kernel-data.inc alias: readStrMax moved (string.lib's line editor)", readStrMax, $400B
+.assert "kernel-data.inc alias: readStrPos moved (string.lib's line editor)", readStrPos, $400C
+.assert "kernel-data.inc alias: readStrStartRow moved (string.lib's line editor)", readStrStartRow, $400D
+.assert "kernel-data.inc alias: readStrLost moved (string.lib's line editor)", readStrLost, $400E
+.assert "kernel-data.inc alias: screenOwner moved (screen.lib)", screenOwner, $40C9
+.assert "kernel-data.inc alias: taskCursorColor moved (screen.lib)", taskCursorColor, $CBCB
+.assert "kernel-data.inc alias: taskScrollTop moved (screen.lib)", taskScrollTop, $CD6D
+.assert "kernel-data.inc alias: taskScrollBottom moved (screen.lib)", taskScrollBottom, $CD81
+.assert "kernel-data.inc alias: taskGfxBg0 moved (screen.lib)", taskGfxBg0, $4221
+.assert "kernel-data.inc alias: taskGfxBg1 moved (screen.lib)", taskGfxBg1, $4235
+.assert "kernel-data.inc alias: taskGfxBg2 moved (screen.lib)", taskGfxBg2, $4249
+.assert "kernel-data.inc alias: doGfxSwitch moved (screen.lib)", doGfxSwitch, $EDE1
+.assert "kernel-data.inc alias: surfFreeSlot moved (screen.lib)", surfFreeSlot, $F152
 //  Task-side literals that must track the kernel: if the kernel side moves,
 //  the build fails HERE so both sides are updated together (the alias files
 //  are src/tasks/kernel-data.inc and src/tasks/sprite-shadow.inc).
 .assert "kernel-data.inc alias: sprShadow moved", sprShReg, $CFBC
 .assert "kernel-data.inc alias: sprFrameIdx moved", sprFrameIdx, $CFE3
 .assert "kernel-data.inc alias: frameCount moved", sprFrameCount, $CFFF
+.assert "kernel-data.inc alias: sprBusy moved", sprBusy, $CFFD
 .assert "tune flag byte sits at $CFA3", sidFlagByte, $CFA3
-.assert "sprite-shadow.inc alias: SPR_SLOT0 changed", SPRITE_SLOT0, $02C0
-.assert "sprite-shadow.inc alias: SPR_SLOT4 changed", SPRITE_SLOT4, $03C0
-.assert "sprite-shadow.inc alias: SPR_SLOT5 changed", SPRITE_SLOT5, $0F00
-.assert "sprite-shadow.inc alias: SPR_SLOT7 changed", SPRITE_SLOT7, $0F80
+.assert "sprite-shadow.inc alias: SPR_SLOT0 changed", SPRITE_SLOT0, $0200
+.assert "sprite-shadow.inc alias: SPR_SLOT4 changed", SPRITE_SLOT4, $0300
+.assert "sprite-shadow.inc alias: SPR_SLOT5 changed", SPRITE_SLOT5, $0340
+.assert "sprite-shadow.inc alias: SPR_SLOT7 changed", SPRITE_SLOT7, $03C0
 .assert "jumptable.inc alias: SPRITE_TASK_SLOTS changed", SPRITE_TASK_SLOTS, 8
 
 // ==========================================
@@ -520,20 +521,92 @@ taskShadowHi:      .fill MAX_TASKS, 0
 // ==========================================
 //  Kernel data at $4000
 // ==========================================
-.pc = $4000                    // kernel data. savedSP=24B, taskStackReu*=48B, per-task arrays ~= 1.0KB. Total ~= 1.1KB ($4000-$445D). Was ~7.6KB with TCB table.
+.pc = $4000                    // kernel data: the switch block, savedSP, two free gaps, per-task arrays ~= 1.0KB. Total ~= 1.1KB ($4000-$445D).
 
-// --- Kernel argument block ---
+// --- The SWITCH BLOCK, $4000-$400E: one 15-byte REU transfer per switch direction ---
+//  kArgDma moves exactly these bytes to and from the task's shadow (REU_KARG_BASE +
+//  task x 16), so everything here is per-task state with no copy loop: kArg/kResult,
+//  then kReadString's state, which a task can be preempted in the middle of.
+//  The order is fixed by the asserts below; KARG_BLOCK_LEN is its size.
     .byte 0, 0, 0, 0, 0, 0, 0, 0   // $4000-$4007: kArg(4) + kResult(4)
+readStrBuf:
+    .word 0                     // saved buffer pointer for kReadString
+readStrLen:
+    .byte 0                     // current length (survives task switches)
+readStrMax:
+    .byte 0                     // max length (survives task switches)
+readStrPos:
+    .byte 0                     // cursor position within buffer (0..len)
+readStrStartRow:
+    .byte 0                     // saved cursor row on entry (for HOME)
+readStrLost:
+    .byte 0                     // 1 = the line was left unfinished on losing focus
+                                //   (readstr-resume.inc resumes it)
+readStrMode:
+    .byte 0                     // bit 7 of the max length: the caller wants the
+                                //   line-editor keys (see string.asm)
+.label kArgBlockEnd = *
+.assert "the switch block starts at kArg ($4000)", kArg, $4000
+.assert "kReadString's state follows kResult", readStrBuf, $4008
+.assert "the switch block is KARG_BLOCK_LEN bytes", kArgBlockEnd - kArg, KARG_BLOCK_LEN
 
-// --- savedSP: the ONLY per-task TCB data kept in C64 RAM ---
+// --- the last crash, for the shell to report (irqBrk writes, shCrashReport reads) ---
+//  Published to tasks (kernel-data.inc). crashSlot = $FF: nothing to report.
+crashSlot:
+    .byte $ff                   // the task BRK killed (set last, so it marks the PC valid)
+crashPcLo:
+    .byte 0                     // the address of its BRK
+crashPcHi:
+    .byte 0
+.assert "kernel-data.inc alias: readStrMode moved", readStrMode, $400F
+.assert "kernel-data.inc alias: crashSlot moved", crashSlot, $4010
+.assert "kernel-data.inc alias: crashPcLo moved", crashPcLo, $4011
+.assert "kernel-data.inc alias: crashPcHi moved", crashPcHi, $4012
+
+// --- RUN/STOP+RESTORE: the task to break ($FF = none). nmiHandler writes it, the
+//     timer tick (irqSleepDone) kills that task on its next turn and clears it. ---
+breakReq:
+    .byte $ff
+
+// --- findNextAlive's all-idle fallback: the last key-waiter it skipped ($FF = none) ---
+fnaWaiter:
+    .byte $ff
+
+// --- $4015-$401D: the SID player's published block and the tick counter ---
+//  SID_POS_BLOCK (kernel-shared.inc): each voice's next-command offset at +0..+5 and
+//  the song jiffies at +6..+7, one contiguous block sid.lib writes and a reader
+//  (musedit) may trust. tickCount follows: incremented once per CIA Timer A interrupt
+//  (src/kernel/irq.inc), the clock `kSidPlay` sleeps against -- a tick per jiffy --
+//  which a display frame count cannot express (50.1 Hz against 59.2). 8-bit and
+//  wrapping, so subtract two readings for the elapsed ticks.
+sidPosBlock:
+    .fill 8, 0
+tickCountByte:
+    .byte 0
+.assert "SID_POS_BLOCK is the reserved block", sidPosBlock, SID_POS_BLOCK
+.assert "tickCount is the byte after the SID block", tickCountByte, tickCount
+// --- $401E-$401F: FREE (2B) ---
+.pc = $4020 "savedSP"
+
+// --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---
+//  No per-task table of REU stack addresses is kept: REU_STACK_BASE is $0000, so a
+//  task's stack image is at REU $00:(task)00, and stackDma and initTCB_ptr compute it
+//  (low byte = offset, high byte = task).
 savedSP:
     .fill MAX_TASKS, 0
+.assert "REU_STACK_BASE is $0000 (stackDma/initTCB_ptr compute task*256)", REU_STACK_BASE, 0
 
-// --- REU stack base addresses (precomputed at boot) ---
-taskStackReuLo:
+// --- taskKeyWait: 1 = the task is parked in scanOrYield waiting for a key ---
+//  findNextAlive skips such a task unless it can get a key now (it owns the display
+//  and the ring holds one) or RUN/STOP+RESTORE has named it; the task stays TA_ALIVE,
+//  so eviction, focus hand-over, pause and every taskState reader are unaffected.
+//  Cleared for a slot by zeroSwitchShadow (spawn, cold restore, boot).
+taskKeyWait:
     .fill MAX_TASKS, 0
-taskStackReuHi:
-    .fill MAX_TASKS, 0
+.label taskKeyWaitEnd = *
+.assert "taskKeyWait ends 8 bytes below taskState", taskKeyWaitEnd, $4048
+// --- $4048-$404F: FREE (8B) ---
+.pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---
 taskState:
@@ -644,6 +717,34 @@ reuFsName:          .word 0
 cmdArgsBuf:         .fill 38, 0  // foreground-command args ( writes, command reads)
 
 // ==========================================
+//  sprmult.lib -- its five call entries and its name
+// ==========================================
+//  The multiplexer's five call entries are `jmp libTrap` stubs that `libLoad`
+//  rewrites in place, like the $CDDE block's four: sprmult.lib is EAGER, because
+//  its own hook routine is an address the task registers (taskHookLo/Hi) and the
+//  NMI jumps to. A lazy library can be released and reloaded at a DIFFERENT pool
+//  address -- dlLibCore takes the highest fit at load time -- which would leave
+//  that hook pointing into pages that now belong to something else. Eager is
+//  loaded once at spawn, nothing reloads it elsewhere, and a release puts these
+//  entries back to the fail-safe `jmp libTrap` instead of quietly reloading.
+//  `libJumpLo/Hi[49..53]` point here, so the address is only an index into that
+//  table.
+//  They take the top of the kernel data block's free run ($429C-$4303), which is
+//  the largest hole in the map after the core's growth room -- the same reasoning
+//  as $FF7E for sid.lib/ipc.lib: spend the biggest hole and leave the small ones
+//  available. The name string follows them, so one block carries both, and
+//  `$FFD6-$FFE5` stays free for the next change.
+.pc = $429C
+kSpriteVPos:    jmp libTrap
+kSpriteVLook:   jmp libTrap
+kSpriteVHide:   jmp libTrap
+kSpriteVUpdate: jmp libTrap
+kSpriteVOff:    jmp libTrap
+libNameSprmult: .text "sprmult.lib"; .byte 0
+.label sprmultEntriesEnd = *
+.assert "sprmult.lib's entries + name fit the $429C run", (sprmultEntriesEnd <= $4304) ? 1 : 0, 1
+
+// ==========================================
 //  Scratch text buffer -- 1 KB at $C400-$C7FF
 //  When a bitmap is displayed, background text tasks render
 //  here instead of their C64 screen buffer at $2000+slot*$0400.
@@ -669,60 +770,15 @@ reuDirBuf:
     .fill REU_DIR_PAGE_SIZE, 0     // $13D4-$14D3: 256B directory page buffer
 
 .import source "kernel/reu-fs.inc"  // REU filesystem code after reuDirBuf
+.import source "kernel/font-glyph.inc"  // fontGlyph, in the run after clearSlotWorkspace
+.assert "font-glyph.inc fits below spawnCore ($1796)", (fontGlyphEnd <= $1796) ? 1 : 0, 1
 
 // ==========================================
-//  REU-only font helpers -- loader-headroom pocket $5340-$54AA (free
-//  between dynload $4310-$533F and scrollScreenSlot $54AB).
+//  Nothing is pinned between the loader band ($4310-$52DB) and the pool at
+//  $5300 but dlInstallCursor, after dlProbeFit: the font and pool-top helpers,
+//  scrollScreenSlot, sprInstall, spriteCommit and the raster splits live in
+//  kernel.asm's band tail and chain tail. See docs/memory-map.md.
 // ==========================================
-.pc = $5340
-.import source "kernel/font-help.inc"
-
-// ==========================================
-//  Library pool placement -- placed sequentially right after
-//  font-help, i.e. in the rest of the same loader-headroom pocket. Kernel
-//  code only: the 109-page pool is untouched, so nothing is taken from
-//  tasks. See pool-top.inc.
-// ==========================================
-.import source "kernel/pool-top.inc"
-
-// ==========================================
-//  Load-cursor helpers -- loader band, $5457. Placed sequentially right after
-//  pool-top.inc so the three loader-band helpers ($5340 font-help, $53F2
-//  pool-top, $5457 cursor-helpers) stay together and share one .pc chain.
-//
-//  WARNING: They live DOWN here, not in the high region: $FF70-$FFBE is the growth
-//  headroom for the gfx/misc band (lib.inc + gfx.lib scratch), which ends
-//  flush against it at $FF6F. Keeping the helpers in the loader band leaves
-//  that pocket free to merge with $FFCD-$FFF9 into the 124B $FF7E-$FFF9 run --
-//  of which $FF7E-$FFE5 (104B) is the library-entry block (sid.lib, then
-//  ipc.lib), leaving $FFE6-$FFF9 (20B).
-//
-//  Cost: the loader band's high half belongs to these helpers, leaving
-//  $5482-$54AA (41B) for slot-shadow below.
-// ==========================================
-.pc = $5457
-.import source "kernel/cursor-helpers.inc"
-.assert "cursor helpers fit below scrollScreenSlot", (cursorHelpEnd <= $54AB) ? 1 : 0, 1
-.assert "font helpers fit below scrollScreenSlot", (fontHelpEnd <= $54AB) ? 1 : 0, 1
-.assert "pool-top helpers fit below scrollScreenSlot", (poolTopEnd <= $54AB) ? 1 : 0, 1
-
-// ==========================================
-//  Slot-shadow clearing -- the loader band's last free run, $5482-$54AA (41B).
-//  Placed sequentially after cursor-helpers, so the four loader-band helpers
-//  ($5340 font-help, $53F2 pool-top, $5457 cursor-helpers, $5482 slot-shadow)
-//  share one .pc chain and none of them takes anything from the pool or from
-//  the core's growth headroom. See slot-shadow.inc.
-// ==========================================
-.pc = $5482
-.import source "kernel/slot-shadow.inc"
-.assert "slot-shadow helpers fit below scrollScreenSlot", (slotShadowEnd <= $54AB) ? 1 : 0, 1
-
-//  The SID player publishes in the 8 bytes at $54A2 (sid.asm's SID_POS_BLOCK):
-//  each voice's next-command offset at +0..+5 and its song jiffies at +6..+7, one
-//  contiguous block a reader may trust. The kernel's tickCount follows at $54AA.
-//  The slot-shadow code must not reach into either; verify-map.ps1 tracks the run.
-.assert "sid player-position block ($54A2) is free of slot-shadow code", (slotShadowEnd <= $54A2) ? 1 : 0, 1
-.assert "tickCount sits after the player's published block", (tickCount == $54AA) ? 1 : 0, 1
 
 //  The kernel core ($0810+) is bounded by reuDirBuf, pinned at $13D4. Nothing
 //  guarded this before: syscall.inc is the last core file, so if it grew past
@@ -756,24 +812,28 @@ reuDirBuf:
 // shell.asm aliases (relocated shell hardcodes these kernel
 // addresses -- a kernel move must fail this build, not the shell's)
 .assert "shell.asm alias: taskState moved", taskState, $4050
-.assert "shell.asm alias: totalTasks moved", totalTasks, $4068
-.assert "shell.asm alias: taskPriority moved", taskPriority, $4099
-.assert "shell.asm alias: screenAlloc moved", screenAlloc, $40C9
-.assert "kernel-data.inc alias: taskParent moved", taskParent, $4141
-.assert "kernel-data.inc alias: cmdArgsBuf moved", cmdArgsBuf, $42DE
+.assert "shell.asm alias: totalTasks moved", totalTasks, $4064
+.assert "shell.asm alias: taskPriority moved", taskPriority, $408D
+.assert "shell.asm alias: screenAlloc moved", screenAlloc, $40B5
+.assert "kernel-data.inc alias: taskParent moved", taskParent, $4119
+.assert "kernel-data.inc alias: cmdArgsBuf moved", cmdArgsBuf, $4276
 .assert "kernel-data.inc alias: FONT_REC_LO moved", FONT_REC_LO, $19DB
-.assert "kernel-data.inc alias: reuFsDataBaseLo moved", reuFsDataBaseLo, $42C8
-.assert "kernel-data.inc alias: reuFsDataBaseHi moved", reuFsDataBaseHi, $42C9
-.assert "kernel-data.inc alias: reuFsDataBaseBank moved", reuFsDataBaseBank, $42CA
+.assert "kernel-data.inc alias: reuFsDataBaseLo moved", reuFsDataBaseLo, $4260
+.assert "kernel-data.inc alias: reuFsDataBaseHi moved", reuFsDataBaseHi, $4261
+.assert "kernel-data.inc alias: reuFsDataBaseBank moved", reuFsDataBaseBank, $4262
 .assert "kernel-data.inc alias: taskShadowFlag moved", taskShadowFlag, $19EB
-.assert "kernel-data.inc alias: taskShadowHi moved", taskShadowHi, $1A03
+.assert "kernel-data.inc alias: taskShadowHi moved", taskShadowHi, $19FF
 .assert "char-shadow region fits under ZP shadows", (SHADOW_BASE + MAX_TASKS*$400 <= REU_ZP_BASE) ? 1 : 0, 1
-//  The scheduler computes the kArg shadow address as `task x 8` with NO add --
-//  that is only the full address because the base is page-aligned and the whole
-//  table fits in one page. Break either and every task silently reads and
-//  writes another task's kArg image.
+//  The scheduler computes the switch-block shadow address as `task x 16` with NO
+//  add: four shifts give the low byte and their carry the high byte's increment.
+//  That is only the full address because the base is page-aligned, the stride is
+//  16 and task < 32. Break any of them and every task silently reads and writes
+//  another task's kArg and line-input state.
 .assert "kArg shadow base is page-aligned", ((REU_KARG_BASE & $FF) == 0) ? 1 : 0, 1
-.assert "kArg shadow table fits one page", (MAX_TASKS*8 <= 256) ? 1 : 0, 1
+.assert "kArg shadow stride holds the switch block", (KARG_BLOCK_LEN <= KARG_STRIDE) ? 1 : 0, 1
+.assert "kArg shadow stride is 16 (kArgDma/clearKArgShadow shift by 4)", KARG_STRIDE, 16
+.assert "kArg shadow index fits a 4-shift + carry (task < 32)", (MAX_TASKS <= 32) ? 1 : 0, 1
+.assert "kArg shadows end inside the free REU run below $A000", ((REU_KARG_BASE + MAX_TASKS * KARG_STRIDE) <= $A000) ? 1 : 0, 1
 //  `sysThreadSpawn` computes the thread-name address as `slot x 16` with NO
 //  add -- the shift's overflow is the high byte's carry -- so the base's low
 //  byte must be zero, and the table must span at most two pages (one carry).
@@ -790,32 +850,40 @@ reuDirBuf:
 .assert "sprite block base is page-aligned", ((REU_SPR_BASE & $FF) == 0) ? 1 : 0, 1
 .assert "sprite blocks clear the thread names", (REU_SPR_BASE >= REU_THREAD_NAME + MAX_TASKS*16) ? 1 : 0, 1
 .assert "sprite blocks stay below the $D000 mark", (REU_SPR_BASE + MAX_TASKS*128 <= $D000) ? 1 : 0, 1
-.assert "shell.asm alias: reuFsCapacityLo moved", reuFsCapacityLo, $42CB
-.assert "shell.asm alias: reuFsCapacityHi moved", reuFsCapacityHi, $42CC
-.assert "kernel-data.inc alias: reuFsCapacity2 moved", reuFsCapacity2, $42CD
-.assert "shell.asm alias: reuFsEnabled moved", reuFsEnabled, $42D0
-.assert "shell.asm alias: reuTotalBanks moved", reuTotalBanks, $42CE
-.assert "kernel-data.inc alias: reuFsDirBaseLo moved", reuFsDirBaseLo, $42C5
-.assert "kernel-data.inc alias: reuFsDirBaseHi moved", reuFsDirBaseHi, $42C6
-.assert "kernel-data.inc alias: reuFsDirBaseBank moved", reuFsDirBaseBank, $42C7
-.assert "kernel-data.inc alias: reuFsPtr moved", reuFsPtr, $42D2
-.assert "kernel-data.inc alias: reuFsRemain moved", reuFsRemain, $42D5
-.assert "kernel-data.inc alias: reuFsFile moved", reuFsFile, $42D7
-.assert "kernel-data.inc alias: reuFsLen moved", reuFsLen, $42D9
-.assert "kernel-data.inc alias: reuFsFlags moved", reuFsFlags, $42DB
-.assert "kernel-data.inc alias: reuFsName moved", reuFsName, $42DC
+//  warmSpriteReset fills the whole region with one transfer, and its length is written as
+//  `#>MAX_TASKS*128` -- the high byte alone. A block count that is not a multiple of 2
+//  would truncate that fill to whole pages.
+.assert "the sprite block region is a whole number of pages", (((MAX_TASKS*128) & $FF) == 0) ? 1 : 0, 1
+.assert "shell.asm alias: reuFsCapacityLo moved", reuFsCapacityLo, $4263
+.assert "shell.asm alias: reuFsCapacityHi moved", reuFsCapacityHi, $4264
+.assert "kernel-data.inc alias: reuFsCapacity2 moved", reuFsCapacity2, $4265
+.assert "shell.asm alias: reuFsEnabled moved", reuFsEnabled, $4268
+.assert "shell.asm alias: reuTotalBanks moved", reuTotalBanks, $4266
+.assert "kernel-data.inc alias: reuFsDirBaseLo moved", reuFsDirBaseLo, $425D
+.assert "kernel-data.inc alias: reuFsDirBaseHi moved", reuFsDirBaseHi, $425E
+.assert "kernel-data.inc alias: reuFsDirBaseBank moved", reuFsDirBaseBank, $425F
+.assert "kernel-data.inc alias: reuFsPtr moved", reuFsPtr, $426A
+.assert "kernel-data.inc alias: reuFsRemain moved", reuFsRemain, $426D
+.assert "kernel-data.inc alias: reuFsFile moved", reuFsFile, $426F
+.assert "kernel-data.inc alias: reuFsLen moved", reuFsLen, $4271
+.assert "kernel-data.inc alias: reuFsFlags moved", reuFsFlags, $4273
+.assert "kernel-data.inc alias: reuFsName moved", reuFsName, $4274
 .assert "kernel-data.inc alias: reuDirBuf moved", reuDirBuf, $13D4
 .assert "shell.asm alias: osName moved", osName, $AD0
 .assert "shell.asm alias: osVersion moved", osVersion, $AD9
+//  The version string is 6 characters ("v1.0pr") on purpose: osName/osVersion are
+//  published and pinned, so a longer or shorter VERSION moves every byte after them.
+.assert "VERSION is 6 characters (osVersion ends at $0AE0)", osVersionEnd, $AE0
 .assert "shell.asm alias: taskLo moved", taskLo, $186F
-.assert "shell.asm alias: taskHi moved", taskHi, $1887
-.assert "gfxdemo.asm alias: taskGfxReuLo moved", taskGfxReuLo, $421D
-.assert "gfxdemo.asm alias: taskGfxReuHi moved", taskGfxReuHi, $4235
-.assert "gfxdemo.asm alias: taskGfxReuBank moved", taskGfxReuBank, $424D
-.assert "gfx.asm alias: taskGfxBorder moved", taskGfxBorder, $4265
+.assert "shell.asm alias: taskHi moved", taskHi, $1883
+.assert "gfxdemo.asm alias: taskGfxReuLo moved", taskGfxReuLo, $41D1
+.assert "gfxdemo.asm alias: taskGfxReuHi moved", taskGfxReuHi, $41E5
+.assert "gfxdemo.asm alias: taskGfxReuBank moved", taskGfxReuBank, $41F9
+.assert "gfx.asm alias: taskGfxBorder moved", taskGfxBorder, $420D
+.assert "the per-task colour arrays are MAX_TASKS apart (gxSetGfxColor stride)", (taskGfxBg0 - taskGfxBorder == MAX_TASKS) ? 1 : 0, 1
 .assert "gfx.asm alias: FONT_REC_LO moved", FONT_REC_LO, $19DB
 .assert "gfx.asm alias: FONT_GLYPHS moved", FONT_GLYPHS, $19E2
-.assert "gfx.asm alias: screenKind moved", screenKind, $4205
+.assert "gfx.asm alias: screenKind moved", screenKind, $41BD
 .assert "gfx.asm alias: gfxPixelMasks moved", gfxPixelMasks, $ECE9
 .assert "gfx.asm alias: gfxCol moved", gfxCol, $ED40
 .assert "gfx.asm alias: dispIsBitmap moved", dispIsBitmap, $ED45
@@ -879,13 +947,13 @@ reuDirBuf:
 .assert "kernel-data.inc alias: resPageCount moved", resPageCount, $CAFE
 .assert "kernel-data.inc alias: resRefCount moved", resRefCount, $CB02
 .assert "kernel-data.inc alias: poolBitmap moved", poolBitmap, $CB07
-.assert "kernel-data.inc alias: mallocOwner moved", mallocOwner, $CB15
-.assert "kernel-data.inc alias: mallocStartPage moved", mallocStartPage, $CB1D
-.assert "kernel-data.inc alias: mallocPages moved", mallocPages, $CB25
-.assert "kernel-data.inc alias: mallocSwapped moved", mallocSwapped, $CB2D
-.assert "kernel-data.inc alias: mallocCount moved", mallocCount, $CB35
-.assert "kernel-data.inc alias: dynTaskRamStartPage moved", dynTaskRamStartPage, $CB36
-.assert "kernel-data.inc alias: dynTaskRamPages moved", dynTaskRamPages, $CB3E
+.assert "kernel-data.inc alias: mallocOwner moved", mallocOwner, $CB16
+.assert "kernel-data.inc alias: mallocStartPage moved", mallocStartPage, $CB1E
+.assert "kernel-data.inc alias: mallocPages moved", mallocPages, $CB26
+.assert "kernel-data.inc alias: mallocSwapped moved", mallocSwapped, $CB2E
+.assert "kernel-data.inc alias: mallocCount moved", mallocCount, $CB36
+.assert "kernel-data.inc alias: dynTaskRamStartPage moved", dynTaskRamStartPage, $CB37
+.assert "kernel-data.inc alias: dynTaskRamPages moved", dynTaskRamPages, $CB3F
 .assert "kernel-data.inc alias: libStartPage moved", libStartPage, $189F
 .assert "kernel-data.inc alias: libNameLo moved", libNameLo, $CD0C
 .assert "kernel-data.inc alias: libEager moved", libEager, $CD3C
@@ -896,26 +964,24 @@ reuDirBuf:
 //  sprite.lib's four call entries are the $CDDE stubs (sprite.inc); the assert
 //  for them is with the other sprite addresses. Nothing follows kLibHold in the
 //  $FF7E pocket, so $FFE9 stays free.
-.assert "lib jump table fits before lib init table", (libJumpHi + LIB_CALLS <= libInitLo) ? 1 : 0, 1
-.assert "lib thunk tables are exactly LIB_CALLS wide", (((libJumpHi - libJumpLo) == LIB_CALLS) ? 1 : 0) * (((libInitLo - libJumpHi) == LIB_CALLS) ? 1 : 0) * (((libInitHi - libInitLo) == LIB_CALLS) ? 1 : 0), 1
+//  The two tables plus the fill are exactly the distance to the pinned
+//  `gfxRowLutLo`, which is what lets LIB_CALLS grow without moving anything.
+.assert "lib jump tables + fill end at gfxRowLutLo", libThunkTablesEnd, gfxRowLutLo
+.assert "lib thunk tables are exactly LIB_CALLS wide", (((libJumpHi - libJumpLo) == LIB_CALLS) ? 1 : 0) * (((libThunkTablesEnd - libJumpHi) == LIB_CALLS) ? 1 : 0), 1
 .assert "lib descriptors fit below char-shadow", (libEager + MAX_LIBS <= $CE00) ? 1 : 0, 1
-.assert "fp lib call base", (3 + 9 + 13), 25
-.assert "string lib call base", (3 + 9 + 13 + 1), 26
 .assert "dynTaskLibMask fits below char-shadow", (dynTaskLibMaskHi + MAX_DYN_TASKS <= $CE00) ? 1 : 0, 1
 .assert "lib loader fits below hardware vectors", (libNameString < $FFFA) ? 1 : 0, 1
-//  The loader band really ends at $533F: font-help.inc is pinned at $5340 and
-//  lives inside the loader's headroom pocket by design. Asserting against
-//  scrollScreenSlot ($54AB) allowed 165..527 bytes of growth to overwrite
-//  font-help without failing the build.
-.assert "dynload fits before font-help ($5340)", (dlLibsEnd <= $5340) ? 1 : 0, 1
+//  The loader band ends at warmSpriteReset ($529E); the three pinned blocks
+//  after it (warmSpriteReset, kbScreenGate, dlProbeFit) end below POOL_BASE.
+.assert "dynload fits before warmSpriteReset ($529E)", (dlLibsEnd <= $529E) ? 1 : 0, 1
 .assert "libstubs fit below data heap", (libStubsEnd <= $1D40) ? 1 : 0, 1
-.assert "shell.asm alias: POOL_BASE moved", POOL_BASE, $5700
-.assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 109
+.assert "shell.asm alias: POOL_BASE moved", POOL_BASE, $5300
+.assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 113
 .assert "shell.asm alias: POOL_END moved", POOL_END, $C400
 .assert "pool: POOL_PAGE_SIZE = $100 << SHIFT", POOL_PAGE_SIZE, ($0100 << POOL_PAGE_SHIFT)
-.assert "pool: POOL_PAGES derived from SIZE", POOL_PAGES, 109
+.assert "pool: POOL_PAGES derived from SIZE", POOL_PAGES, 113
 .assert "pool: POOL_END derived", POOL_END, $C400
-.assert "pool: bitmap bytes", POOL_BITMAP_BYTES, 14
+.assert "pool: bitmap bytes", POOL_BITMAP_BYTES, 15
 .assert "pool: MAX_MALLOC_PAGES derived", MAX_MALLOC_PAGES, 64
 .assert "jumptable.inc alias: kSetScrollRegion moved", kSetScrollRegion, $E0E7
 .assert "jumptable.inc alias: kGetScrollRegion moved", kGetScrollRegion, $E0EA
@@ -934,7 +1000,10 @@ reuDirBuf:
 .assert "printGlyphAt's tail fits the $CA6B pocket (pinned dyn tables at $CA8C)", (printGlyphAtTailEnd <= $CA8C) ? 1 : 0, 1
 .assert "gfxSurfPrep fits the $CD5C pocket (17B, before the scroll-region data)", (gfxSurfPrepEnd <= $CD6D) ? 1 : 0, 1
 .assert "gfxSurfPrep's tail fits the $FFE9 pocket (17B, above kLibHold)", (gfxSurfPrepTailEnd <= $FFFA) ? 1 : 0, 1
-.assert "scrollScreenSlot fits in reclaimed pool bottom", (scrollSlotEnd <= POOL_BASE) ? 1 : 0, 1
+.assert "kernel-data.inc alias: sprInstall moved", sprInstall, $EC17
+.assert "band tail fits below gfx.inc ($ECDC)", (bandTailEnd <= $ECDC) ? 1 : 0, 1
+.assert "chain tail fits below the gfx.lib scratch ($FC3F)", (frameSplitEnd <= $FC3F) ? 1 : 0, 1
+.assert "loader-band blocks stay below the pool", (dlProbeFitEnd <= POOL_BASE) ? 1 : 0, 1
 
 //  kLibHold's routine lives in the $1D16-$1D3F pocket. Imported HERE, right
 //  before the `.pc = $FF7E` below, and nowhere else: a `.pc` takes over the
@@ -965,10 +1034,10 @@ reuDirBuf:
 //  nothing may be inserted before it), so "sprite.lib" sits in the free pocket
 //  between warmBootReset and the task tables. `libNameLo/Hi[7]` point at it.
 //
-//  WARNING: sprite.lib HAS NO COLD STUB AND NO ENTRY BYTE OUTSIDE THE $CDDE STUB
-//  BLOCK. It is EAGER, so `libInitLo/Hi` gives all four of its call entries the
-//  same `libTrap` target that every eager library uses, `dynLoad` loads it at
-//  spawn, and `libLoad` patches the entries themselves (src/kernel/sprite.inc).
+//  WARNING: sprite.lib HAS NO ENTRY BYTE OUTSIDE THE $CDDE STUB BLOCK. It is
+//  EAGER, so every one of its call entries starts as `jmp libTrap`, `dynLoad`
+//  loads it at spawn, and `libLoad` patches the entries themselves
+//  (src/kernel/sprite.inc).
 .pc = $1839
 libNameSprite:  .text "sprite.lib"; .byte 0
 .label libNameSpriteEnd = *
@@ -979,30 +1048,58 @@ libNameSprite:  .text "sprite.lib"; .byte 0
 //  mouse.lib -- name string
 // ==========================================
 //  "mouse.lib" is 10 bytes with its NUL, which is what the 12-byte
-//  relocation-slack pocket above the sprite slots ($0FC0-$0FCB) holds. It cannot
+//  pocket between clearKArgShadow and spawnCore's remainder ($0FC0-$0FCB) holds. It cannot
 //  join the block in lib.inc, which ends flush at $FF7D, and `libNameLo/Hi[8]`
-//  reach it from anywhere. mouse.lib is EAGER, so `libInitLo/Hi` gives its one
-//  call entry the same `libTrap` target every eager library uses.
+//  reach it from anywhere. mouse.lib is EAGER, so its one call entry starts as
+//  `jmp libTrap` like every eager library's.
 .pc = $0FC0
 libNameMouse:   .text "mouse.lib"; .byte 0
 .label libNameMouseEnd = *
+// --- gfxColorPending: 1 = a colour changed, the next frame start applies it ---
+//  gfx.lib's kSetGfxColor sets it; the NMI frame service (nmi.inc, frameService)
+//  writes the display owner's four colours and clears it. A direct write to
+//  $D020-$D023 is left alone until the next colour call or display switch.
+gfxColorPending: .byte 0
+.assert "kernel-data.inc alias: gfxColorPending moved", gfxColorPending, $0FCA
+.assert "gfxColorPending fits the $0FC0 pocket", (gfxColorPending < $0FCC) ? 1 : 0, 1
 
 .assert "mouse lib name fits in the $0FC0 pocket", (libNameMouseEnd <= $0FCC) ? 1 : 0, 1
 
 // ==========================================
-//  sid.lib's call entries + lazy stubs -- the $FF7E pocket
+//  screen.lib's name -- pinned just below joy.lib's block
 // ==========================================
-//  These two 3-byte entries could not go in the $E000 jump table (full: its
-//  only free byte is $E119), and their lazy cold stubs could not go in
-//  libstubs.inc (that block ends at $1C6E, hard against syscall.inc's sysExit
-//  block -- see the note there). So both live in the largest free pocket in the
+//  Its five call entries are the $E000 table's own (kShareScreen ...), so only
+//  the name needs a home; libNameLo/Hi[11] reach it.
+.pc = $1C58
+libNameScreen:  .text "screen.lib"; .byte 0
+.label libNameScreenEnd = *
+.assert "screen.lib name ends at kJoyCall's block", libNameScreenEnd, $1C63
+
+// ==========================================
+//  joy.lib's call entry and name -- the top of the $1BC3 run
+// ==========================================
+//  11 bytes pinned against sysExit's block at $1C6E, so `kJoyCall`'s address is
+//  fixed whatever libstubs.inc's tail does; the free run below shrinks from the
+//  top instead. joy.lib is LAZY: the entry starts as `jsr libLazy`.
+.pc = $1C63
+kJoyCall:       jsr libLazy
+libNameJoy:     .text "joy.lib"; .byte 0
+.label joyStubEnd = *
+
+.assert "kJoyCall pinned", kJoyCall, $1C63
+.assert "joy.lib entry + name end at sysExit's block", joyStubEnd, $1C6E
+
+// ==========================================
+//  sid.lib's and ipc.lib's call entries -- the $FF7E pocket
+// ==========================================
+//  These four 3-byte entries could not go in the $E000 jump table (full: its
+//  only free byte is $E119). So they live in the largest free pocket in the
 //  map, exactly like the five kSprite* stubs in the $CDDE pocket. Using the
 //  biggest hole rather than a small one keeps the smaller holes available.
 //
 //  `kSidPlay`/`kSidHush` are task-visible through jumptable.inc's consts and are
-//  pinned by the asserts above; `libJumpLo/Hi` points at these entries and
-//  `libInitLo/Hi` at the stubs, so `libLoad` patches the entry and `libFree`
-//  restores it.
+//  pinned by the asserts above; each entry is `jsr libLazy`, which `libLoad`
+//  rewrites to `jmp <routine>` and `libFree` puts back.
 //
 //  WARNING: THIS BLOCK MUST STAY THE LAST THING ASSEMBLED. A `.pc` sets the location
 //  counter, so anything emitted afterwards continues from here -- at the very top
@@ -1010,54 +1107,14 @@ libNameMouse:   .text "mouse.lib"; .byte 0
 //  the first attempt at this broke six gfx.asm aliases). Nothing follows these
 //  bytes except the asserts below.
 //
-//  ALL FOUR ENTRIES COME FIRST, then every cold stub, then the name strings --
-//  so each entry address is fixed arithmetic ($FF7E + 3n) and can be pinned by
-//  an assert, rather than depending on the size of a stub above it.
+//  ALL FOUR ENTRIES COME FIRST, then the name strings -- so each entry address
+//  is fixed arithmetic ($FF7E + 3n) and can be pinned by an assert, rather than
+//  depending on the size of anything above it.
 .pc = $FF7E
-kSidPlay:       jmp libStubSidPlay
-kSidHush:       jmp libStubSidHush
-kIpcPost:       jmp libStubIpcPost
-kIpcPick:       jmp libStubIpcPick
-
-libStubSidPlay:
-    jsr libColdSave
-    lda #LIB_SID                // lib id
-    jsr libLoad
-    jsr libColdRestore          // preserves C, and the kArg/kPtr arguments
-    bcs libStubSidPlayFail
-    jmp kSidPlay                // the entry is now 'jmp <sidPlay>'
-libStubSidPlayFail:
-    jmp libLoadFail
-
-libStubSidHush:
-    jsr libColdSave
-    lda #LIB_SID                // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libStubSidHushFail
-    jmp kSidHush                // the entry is now 'jmp <sidHush>'
-libStubSidHushFail:
-    jmp libLoadFail
-
-libStubIpcPost:
-    jsr libColdSave
-    lda #LIB_IPC                // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libStubIpcPostFail
-    jmp kIpcPost                // the entry is now 'jmp <ipcPost>'
-libStubIpcPostFail:
-    jmp libLoadFail
-
-libStubIpcPick:
-    jsr libColdSave
-    lda #LIB_IPC                // lib id
-    jsr libLoad
-    jsr libColdRestore
-    bcs libStubIpcPickFail
-    jmp kIpcPick                // the entry is now 'jmp <ipcPick>'
-libStubIpcPickFail:
-    jmp libLoadFail
+kSidPlay:       jsr libLazy
+kSidHush:       jsr libLazy
+kIpcPost:       jsr libLazy
+kIpcPick:       jsr libLazy
 
 //  The lib name strings live in this pocket rather than beside the other lib
 //  names in lib.inc: that block ends at $FF7D, so more bytes there would consume
@@ -1065,11 +1122,27 @@ libStubIpcPickFail:
 //  way, so the only cost is that they are not adjacent to their siblings.
 libNameSid:     .text "sid.lib"; .byte 0
 libNameIpc:     .text "ipc.lib"; .byte 0
+libNameFsread:  .text "fsread.lib"; .byte 0
 
-//  kLibHold is NOT a library entry -- it is library-system machinery -- so it sits
-//  at the far end of the pocket instead of joining the entry run above (that run
-//  is $FF7E + 3n by contract, because libJumpLo/Hi index it). Its stub jumps
-//  straight at the routine: no cold-load stub, no libLoad.
+.label libNamesEnd = *
+.import source "kernel/frame-state.inc"     // every task's frame state (two pinned blocks)
+.assert "the library names end below the hook tables ($FFA5)", (libNamesEnd <= $FFA5) ? 1 : 0, 1
+.assert "kernel-data.inc alias: taskFineD011 moved", taskFineD011, $0AA0
+.assert "kernel-data.inc alias: taskFineD016 moved", taskFineD016, $0AB4
+.assert "kernel-data.inc alias: taskHookLo moved", taskHookLo, $FFA5
+.assert "kernel-data.inc alias: taskHookHi moved", taskHookHi, $FFB9
+.assert "kernel-data.inc alias: splitLineLo moved", splitLineLo, $FFCF
+.assert "kernel-data.inc alias: splitLineHi moved", splitLineHi, $FFD0
+.assert "the fine-scroll tables end 8 bytes below osName ($0AD0)", frameFineEnd, $0AC8
+.assert "frame-state.inc fits below kLibHold ($FFE6)", (frameStateEnd <= $FFE6) ? 1 : 0, 1
+
+
+//  kLibHold is NOT a library entry -- it is library-system machinery -- and it
+//  is pinned at $FFE6 (jumptable.inc names it and the assert below holds the
+//  address). It therefore keeps its own `.pc` anchor: the entries above are
+//  `$FF7E + 3n` by contract, the names sit right after them, and the gap between
+//  the names and this entry is the pocket's free space.
+.pc = $FFE6
 kLibHold:       jmp libHold
 
 //  sprite.lib's four call entries are NOT here: they are the first four stubs in

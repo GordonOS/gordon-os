@@ -15,7 +15,8 @@ Checks (any failure exits 1):
   * magic is HDR_MAGIC, not the byte-swapped literal
   * size == 256 + code_size + 2*fixup_count + 2
   * the trailer's fixup_offset word == 256 + code_size
-  * the header page is zero from the end of the trailer to byte 255
+  * the header page is zero from the end of the trailer to byte 254, and
+    byte 255 is this build's TASK_ABI (the loader refuses any other value)
   * every fixup offset is < code_size and the table is strictly increasing
   * the table is terminated by the $FFFF sentinel
   * origin is page-aligned
@@ -71,6 +72,7 @@ def main():
 
     c = parse_consts(HDR_INC)
     magic = c["HDR_MAGIC"]
+    abi, abi_at = c["TASK_ABI"], c["HDR_ABI"]
     off_flags = c["HDR_FLAGS"]
     off_origin = c["HDR_ORIGIN"]
     off_code = c["HDR_CODE_SIZE"]
@@ -126,8 +128,10 @@ def main():
             bad(f"name '{name}' is {namelen} chars; the ABI caps names at 11")
         if (name_start + namelen + 4) > PAGE:
             bad("name + fixup trailer does not fit the header page")
-        if any(b[trailer + 4:PAGE]):
+        if any(b[trailer + 4:abi_at]):
             bad("header page is not zero-padded after the fixup trailer")
+        if b[abi_at] != abi:
+            bad(f"byte {abi_at} is {b[abi_at]}, not TASK_ABI ({abi}): the loader would refuse it")
         if fixoff != PAGE + code:
             bad(f"fixup_offset {fixoff} != 256 + code_size ({PAGE + code})")
         if len(b) != PAGE + code + 2 * fixcount + 2:

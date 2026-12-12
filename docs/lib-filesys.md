@@ -1,33 +1,61 @@
-# `filesys.lib` — Library Reference
+# `fsread.lib` + `fswrite.lib` — Library Reference
 
-REU filesystem: format, save, delete, rename, dirEntry, and the in-place
-I/O primitives create/open/readAt/writeAt. (Only `kReuLoad` and the
-resident helpers remain in the kernel.)
+The REU filesystem is **two libraries**: the read half and the write half.
+They are split because a task that only reads (the shell, `dir`, `type`,
+`banner`, `grview`, `granim`) should not hold 8 pages of write code while it
+runs — the shell's idle filesystem footprint is 2 pages, not 10.
 
-| | |
+| | `fsread.lib` | `fswrite.lib` |
+|---|---|---|
+| Lib ID | 9 | 1 |
+| Entries | 3 (`open`, `readAt`, `dirEntry`) | 6 (`format`, `save`, `delete`, `rename`, `create`, `writeAt`) |
+| Load policy | **lazy** | **lazy** |
+| Call indices | 40–42 | 3–8 |
+| Code | 444 B (2 pool pages) | 2,005 B (8 pool pages) |
+| Source | `src/libs/fsread.asm` | `src/libs/fswrite.asm` |
+
+| Kernel entry points | Library |
 |---|---|
-| Lib ID | 1 |
-| Entries | 9 (`format`, `save`, `delete`, `rename`, `dirEntry`, `create`, `open`, `readAt`, `writeAt`) |
-| Load policy | **lazy** — auto-loaded on the first call |
-| Call indices | 3–11 (jump entries patched via `libJumpLo/Hi` + `libInitLo/Hi`) |
-| Kernel entry points | `kReuFormat`, `kReuSave`, `kReuDelete`, `kReuRename`, `kReuDirEntry`, `kReuCreate`, `kReuOpen`, `kReuReadAt`, `kReuWriteAt` |
-| Source | `src/libs/filesys.asm` |
+| `kReuOpen`, `kReuReadAt`, `kReuDirEntry` | `fsread.lib` |
+| `kReuFormat`, `kReuSave`, `kReuDelete`, `kReuRename`, `kReuCreate`, `kReuWriteAt` | `fswrite.lib` |
+
+Only `kReuFindFile`, `kReuLoad`, `kReuDirPageDma`, `kReuCmpName`, `kReuFillReu`
+and `kReuFromC64` remain in the kernel, and they are resident: a task that
+calls only those (e.g. `sidplay` streaming a tune) needs no filesystem library
+at all.
+
+**Declare what you call.** A task that only reads declares `LIB_FSREAD`; one
+that only writes declares `LIB_FSWRITE`; one that does both declares both.
+`tools/check-lib-declares.py` maps every call site to its library and fails the
+task build when a `libMask` does not cover it.
+
+| Task | Declares |
+|---|---|
+| shell, `banner`, `dir`, `type`, `granim`, `grview`, `pan`, `ticker` | `fsread.lib` |
+| `format`, `rename`, `gortris`, `grknoid` | `fswrite.lib` |
+| `basic`, `copy`, `del`, `edit`, `fstest`, `grpaint`, `musedit` | both |
 
 ## Calling
 
-Call the kernel entry points from any task. Each is a lazy cold stub: on the
-cold path it saves your registers + `kArg` block + `kPtr` + `dataPtr` +
-`srcPtr`, loads `filesys.lib`, restores them, then jumps through the
-now-patched jump entry.
+Call the kernel entry points from any task. Each is a lazy entry (`jsr
+libLazy`): on the cold path it saves your registers + `kArg` block + `kPtr` +
+`dataPtr` + `srcPtr`, loads the half the entry belongs to, restores them, then
+returns through the now-patched jump entry.
 
-- If the lib **cannot be loaded**, the stub returns immediately with
-  **C = 1**.
+- If the lib **cannot be loaded**, the command ends: `could not load
+  <name>.lib` is printed and the task leaves through `libFailExit` (see
+  [dynamic-libraries.md](dynamic-libraries.md) — *What happens when a lazy
+  load fails*).
 - **Scratch ZP caveat:** a lazy load clobbers `srcPtr`, `taskNamePtr` and
   `spawnPtr` -- and so do the routines themselves, which walk file names and
   records with `srcPtr`. Don't hold a value in them across these calls: address
   what you need through `kPtr`, or re-derive it afterwards.
 - Every entry checks the FS signature; if the FS is disabled/unformatted,
   the call fails (`C = 1`) without touching the image.
+- Neither half calls any library entry, the other half included: a library
+  cannot declare a library, so the callee would load with no owner.
+  `fswrite.lib`'s `rename` measures names with its own `fsxStrlen` rather than
+  `string.lib`'s `kStrlen`. A read-only task therefore holds exactly 2 pages.
 
 ## Shared conventions
 

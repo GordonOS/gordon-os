@@ -7,7 +7,7 @@ Real-time clock library (CIA #1 Time-of-Day, 12-hour AM/PM format).
 | Lib ID | 0 |
 | Entries | 3 (`getTime`, `setTime`, `printTime`) |
 | Load policy | **lazy** — auto-loaded on the first call |
-| Call indices | 0–2 (jump entries patched via `libJumpLo/Hi` + `libInitLo/Hi`) |
+| Call indices | 0–2 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kGetTime`, `kSetTime`, `kPrintTime` |
 | Source | `src/libs/time.asm` |
 
@@ -20,8 +20,11 @@ now-patched jump entry. On the warm path it's a direct 3-cycle `jmp`.
 
 - If the lib **cannot be loaded** (missing from the FS), the stub returns
   immediately with **C = 1** and nothing else happens.
-- A task that uses the clock does **not** need a `libMask` bit — lazy load
-  covers it. `pool` shows the `time.lib` row while it is resident.
+- **Declare `LIB_TIME`** (`libMask` bit 0, `$0001`). The bit does not gate the
+  lazy load — the stub loads the library on the first call either way — but it is what
+  makes the library refcounted to your task and released when the last declaring
+  task exits, and `tools/check-lib-declares.py` fails the build for a call its
+  mask does not cover. `pool` shows the `time.lib` row while it is resident.
 - **Cold-path caveat:** a lazy load clobbers `srcPtr`, `taskNamePtr` and
   `spawnPtr` (kernel scratch pointers). The lib routines re-set what they
   need; your own code should not hold values in those pointers across a
@@ -84,7 +87,8 @@ jsr kSetTime
   on the **displayed** surface via `kBlitChar` — no cursor advance and no
   char-shadow mirror.
 - **Clobbers:** A, X, Y, `kPtr`, `srcPtr`, and the `kArg` block (it builds
-  the time in `kArg` and calls `kByteToHex`/`kBlitChar`).
+  the time in `kArg`, formats it with its own BCD-digit routine, and calls
+  `kBlitChar`).
 - **Interrupt state:** preserved — it does `php`/`sei` … `plp` so the
   time string can't be torn by preemption.
 - **Notes:** `kBlitChar` writes the displayed framebuffer only, so callers

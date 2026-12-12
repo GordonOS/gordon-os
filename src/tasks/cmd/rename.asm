@@ -16,14 +16,14 @@ renameBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word renameEnd - rename     // +5:  code size
     .byte 4, 0, 0                // +7:  data size (4B scratch), ZP base, ZP len
-    .word (1 << LIB_FILESYS)     // +10: libMask
+    .word (1 << LIB_FSWRITE) | (1 << LIB_SCREEN)     // +10: libMask
     .byte renameNameEnd - renameName // +12: name len
 renameName:
     .text "rename"
 renameNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - renameBinStart), 0
+    HeaderTail(renameBinStart)
 
 .import source "rename.inc"
 .label renameEnd = *

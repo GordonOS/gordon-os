@@ -9,33 +9,38 @@
 
 ## Methodology
 
-**Scope: library calls only, not the resident kernel.** GordonOS's 8
-lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `filesys`, `gfx`,
-`fp`, `string`, `sid`, `ipc`, `sprite`) expose their calls through the **same**
+**Scope: library calls only, not the resident kernel.** GordonOS's 12
+lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
+`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
 `kernel.asm` initially targets:
 
 - Resident calls `jmp` straight to a routine implemented in `src/kernel/*.inc`.
-- **Library calls** `jmp libStub*` (filesys/string/time: individual cold
-  stubs in `src/kernel/libstubs.inc`) or `jmp libTrap` (gfx/fp/sprite: the shared
+- **Library calls** `jsr libLazy` (one shared cold stub in
+  `src/kernel/libstubs.inc`, for every lazy library: time, fswrite, fsread,
+  string, sid, ipc, joy, screen) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
   vector-block fail-safe in `src/kernel/lib.inc`, since these libraries are
   loaded eagerly per the caller's declared `libMask` rather than
   patched on first call) — either way, the entry only becomes the real
   routine once the library is resident, at which point `libLoad` patches the
   jump-table slot in place to `jmp <library routine>` (a 3-cycle warm
-  dispatch from then on). `sprite.lib`'s four stubs sit in
+  dispatch from then on). `sprite.lib`'s four entries sit in
   `src/kernel/sprite.inc` (`$CDDE-$DEA`) rather than `kernel.asm`, because that
   file owns the shadow block they index.
 - `sid.lib` and `ipc.lib` don't get `$E000` slots at all — that table is
   full — so their four entries (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`)
-  sit as 3-byte stubs in the free `$FF7E` pocket instead, following the
-  identical cold-stub-then-patch pattern.
+  sit as 3-byte `jsr libLazy` entries in the free `$FF7E` pocket instead,
+  and `joy.lib`'s one entry (`kJoyCall`) is pinned at `$1C63`, just below
+  `sysExit`, with its name string.
+- `sprmult.lib`'s five entries are `jmp libTrap` stubs in the kernel data
+  block's free run at `$429C` (the same in-place rewrite `libLoad` gives the
+  `$CDDE` block), with the library's name string after them.
 
-This gives **42 library call entry points** across the 9 libraries.
+This gives **54 library call entry points** across the 13 libraries.
 
-**Finding call sites.** Same recipe as the kernel doc: for each of the 41
+**Finding call sites.** Same recipe as the kernel doc: for each of the 54
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
 `jmp <name>`, excluding full-comment lines and the `kName: jmp <target>`
 definition lines themselves. A line may carry more than one call, and every one
@@ -43,17 +48,11 @@ is counted, so these are **call sites**, not lines. Library **source** files are
 included as callers where relevant — e.g. `time.lib` calling `string.lib`'s
 `kByteToHex` counts like any other caller.
 
-**Excluded: the cold-stub self-completion jump.** Every lazy entry with an
-individual cold stub (`libstubs.inc`'s filesys/string/time stubs, and the
-sid/ipc cold stubs in `src/main.asm`) ends with a literal
-`jmp kSomething` — a tail call into the entry it just patched, to complete
-the very first (cold) call. That's kernel-internal plumbing, not a caller
-using the API, so — mirroring the kernel doc's exclusion of internal calls
-that bypass the jump table — these 23 self-referential jumps (19 in
-`libstubs.inc`, 4 in `main.asm`) are excluded from the counts below. `gfx.lib`,
-`fp.lib` and `sprite.lib` have no equivalent: their `libTrap` fail-safe is a
-shared "you forgot to declare this library" trap, not a per-call cold-stub
-trampoline, so there's nothing to exclude there.
+**Nothing is excluded.** One `libLazy` body serves every lazy entry, and a
+call entry (`kName: jsr libLazy`) does not match a call to `kName`, so every
+`jsr`/`jmp` to an entry name below is a real call site. The eager libraries'
+`libTrap` fail-safe is a shared "you forgot to declare this library" trap,
+not a per-call trampoline.
 
 No library-call aliases exist (checked the same `.const <name> = k[A-Z]...`
 sweep as the kernel doc — the two aliases it found, `syscall` and
@@ -61,28 +60,33 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 ## Summary
 
-- 9 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 42 call entry points
+- 13 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 54 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
-  (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full.
-- 37 of them have at least one call site in the current source tree; 5 have
+  (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full —
+  and sprmult.lib's five at `$429C`.
+- 44 of them have at least one call site in the current source tree; 10 have
   none.
-- **254 total call sites** found across `src/`.
+- **292 total call sites** found across `src/`.
 
 ## By library
 
 | Library | Note | Calls | Total call sites |
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, eager | 3 | 3 |
-| [`filesys.lib`](#filesyslib) | lib 1, eager | 9 | 102 |
+| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 40 |
 | [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 38 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 7 | 21 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 22 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 12 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
-| [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 57 |
+| [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 68 |
+| [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
+| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 23 |
+| [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 
 ## time.lib
 
@@ -121,58 +125,18 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 No call sites in the current source tree.
 
-## filesys.lib
+## fswrite.lib
 
-*lib 1, eager — source: `src/libs/filesys.asm`*
+*lib 1, lazy — source: `src/libs/fswrite.asm`*
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kReuReadAt`](#kreureadat) | `$E0FF` | 27 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
-| [`kReuOpen`](#kreuopen) | `$E0FC` | 26 | 9 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuWriteAt`](#kreuwriteat) | `$E102` | 14 | 7 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
 | [`kReuDelete`](#kreudelete) | `$E08A` | 11 | 7 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
-| [`kReuDirEntry`](#kreudirentry) | `$E081` | 9 | 7 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 | [`kReuCreate`](#kreucreate) | `$E0F9` | 8 | 5 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
 | [`kReuRename`](#kreurename) | `$E0AB` | 4 | 3 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
 | [`kReuSave`](#kreusave) | `$E084` | 2 | 2 | Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area. |
 | [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
-
-### kReuReadAt
-
-`$E0FF` — Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
-
-**27 calls** across 10 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/ehbasic.asm` | 8 |
-| `src/tasks/dynamic/musedit.inc` | 6 |
-| `src/tasks/dynamic/grpaint.inc` | 4 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/dynamic/grview.inc` | 2 |
-| `src/tasks/cmd/copy.inc` | 1 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-
-### kReuOpen
-
-`$E0FC` — Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
-
-**26 calls** across 9 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/musedit.inc` | 6 |
-| `src/tasks/dynamic/grpaint.inc` | 5 |
-| `src/tasks/dynamic/basic.asm` | 4 |
-| `src/tasks/dynamic/edit.inc` | 4 |
-| `src/tasks/cmd/copy.inc` | 2 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/dynamic/grview.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kReuWriteAt
 
@@ -205,22 +169,6 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/gortris.inc` | 1 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
-
-### kReuDirEntry
-
-`$E081` — Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset).
-
-**9 calls** across 7 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/dir.inc` | 2 |
-| `src/tasks/dynamic/shell.inc` | 2 |
-| `src/tasks/cmd/banner.inc` | 1 |
-| `src/tasks/cmd/del.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
-| `src/tasks/dynamic/ehbasic.asm` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kReuCreate
 
@@ -461,9 +409,10 @@ rejected.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kByteToHex`](#kbytetohex) | `$E027` | 17 | 5 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
-| [`kStrcmp`](#kstrcmp) | `$E107` | 2 | 2 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
-| [`kStrlen`](#kstrlen) | `$E021` | 2 | 1 | Count the characters in a null-terminated string. |
+| [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
+| [`kStrcmp`](#kstrcmp) | `$E107` | 3 | 3 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
+| [`kReadString`](#kreadstring) | `$E060` | 2 | 2 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
+| [`kStrlen`](#kstrlen) | `$E021` | 1 | 1 | Count the characters in a null-terminated string. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
 | [`kSkipSpaces`](#kskipspaces) | `$E075` | 0 | 0 | Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string). |
@@ -473,13 +422,12 @@ rejected.
 
 `$E027` — Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced).
 
-**17 calls** across 5 file(s):
+**16 calls** across 4 file(s):
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/shell.inc` | 6 |
+| `src/tasks/dynamic/shell.inc` | 8 |
 | `src/tasks/cmd/dir.inc` | 5 |
-| `src/libs/time.asm` | 3 |
 | `src/tasks/cmd/ps.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 
@@ -487,22 +435,31 @@ rejected.
 
 `$E107` — Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call.
 
-**2 calls** across 2 file(s):
+**3 calls** across 3 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+
+### kReadString
+
+`$E060` — Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it.
+
+**2 calls** across 2 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kStrlen
 
 `$E021` — Count the characters in a null-terminated string.
 
-**2 calls** across 1 file(s):
+**1 calls** across 1 file(s):
 
-| File | Calls |
-|---|---:|
-| `src/libs/filesys.asm` | 2 |
 
 ### kHexDigit
 
@@ -601,8 +558,8 @@ No call sites in the current source tree.
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kSpriteReg`](#kspritereg) | `$CDEA` | 18 | 6 | Set any of the remaining single-byte sprite shadow fields -- enable, colours, MC colours, priority, MC mode, X/Y expand. |
-| [`kSpriteFrame`](#kspriteframe) | `$CDE1` | 14 | 5 | Load one frame of a sprite slot's bound sheet into the slot. |
-| [`kSpriteSheet`](#kspritesheet) | `$CDDE` | 14 | 5 | Bind a REU FS file to a sprite slot as its animation sheet. |
+| [`kSpriteFrame`](#kspriteframe) | `$CDE1` | 15 | 6 | Load one frame of a sprite slot's bound sheet into the slot. |
+| [`kSpriteSheet`](#kspritesheet) | `$CDDE` | 15 | 6 | Bind a REU FS file to a sprite slot as its animation sheet. |
 | [`kSpritePos`](#kspritepos) | `$CDE4` | 11 | 5 | Place a sprite on screen -- the hot path, called once per sprite per tick. |
 
 ### kSpriteReg
@@ -624,7 +581,7 @@ No call sites in the current source tree.
 
 `$CDE1` — Load one frame of a sprite slot's bound sheet into the slot.
 
-**14 calls** across 5 file(s):
+**15 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
@@ -633,12 +590,13 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/grknoid.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 
 ### kSpriteSheet
 
 `$CDDE` — Bind a REU FS file to a sprite slot as its animation sheet.
 
-**14 calls** across 5 file(s):
+**15 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
@@ -647,6 +605,7 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/grknoid.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 
 ### kSpritePos
 
@@ -682,3 +641,203 @@ No call sites in the current source tree.
 | `src/tasks/cmd/mousetest.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 
+## fsread.lib
+
+*lib 9, lazy — source: `src/libs/fsread.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kReuOpen`](#kreuopen) | `$E0FC` | 29 | 11 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
+| [`kReuReadAt`](#kreureadat) | `$E0FF` | 28 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
+| [`kReuDirEntry`](#kreudirentry) | `$E081` | 11 | 7 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+
+### kReuOpen
+
+`$E0FC` — Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
+
+**29 calls** across 11 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/grpaint.inc` | 5 |
+| `src/tasks/dynamic/basic.asm` | 4 |
+| `src/tasks/dynamic/edit.inc` | 4 |
+| `src/tasks/cmd/copy.inc` | 2 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/shell.inc` | 2 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/dynamic/grview.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
+### kReuReadAt
+
+`$E0FF` — Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
+
+**28 calls** across 10 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/ehbasic.asm` | 8 |
+| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/grpaint.inc` | 4 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/grview.inc` | 2 |
+| `src/tasks/dynamic/shell.inc` | 2 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+
+### kReuDirEntry
+
+`$E081` — Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset).
+
+**11 calls** across 7 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/shell.inc` | 4 |
+| `src/tasks/cmd/dir.inc` | 2 |
+| `src/tasks/cmd/banner.inc` | 1 |
+| `src/tasks/cmd/del.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/dynamic/ehbasic.asm` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
+
+## joy.lib
+
+*lib 10, lazy — source: `src/libs/joy.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kJoyCall`](#kjoycall) | `$1C63` | 2 | 2 | The joystick in either control port — one dispatching call (`JOY_READ` in `A`, the port, 1 or 2, in `X`; constants in `src/libs/joy.inc`); returns the held directions and fire active-high in `A`, and 0 when the caller does not own the display. |
+
+### kJoyCall
+
+`$1C63` — The joystick in either control port — one dispatching call (`JOY_READ` in `A`, the port, 1 or 2, in `X`; constants in `src/libs/joy.inc`); returns the held directions and fire active-high in `A`, and 0 when the caller does not own the display.
+
+**2 calls** across 2 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/gortris.inc` | 1 |
+| `src/tasks/dynamic/grknoid.inc` | 1 |
+
+## screen.lib
+
+*lib 11, lazy — source: `src/libs/screen.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kShareScreen`](#ksharescreen) | `$E05A` | 23 | 23 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
+| [`kGetScrollRegion`](#kgetscrollregion) | `$E0EA` | 0 | 0 | Read the current surface's scroll region. |
+| [`kSetCursorColor`](#ksetcursorcolor) | `$E066` | 0 | 0 | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
+| [`kTakeScreenOwnership`](#ktakescreenownership) | `$E05D` | 0 | 0 | Transfer full ownership of a shared screen from a source task to the current task. |
+| [`kViewScreen`](#kviewscreen) | `$E057` | 0 | 0 | Switch the VIC-II display to another task's screen without taking keyboard focus -- peek without giving up input. |
+
+### kShareScreen
+
+`$E05A` — Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell).
+
+**23 calls** across 23 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/banner.inc` | 1 |
+| `src/tasks/cmd/compact.inc` | 1 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/del.inc` | 1 |
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/cmd/ipctest.inc` | 1 |
+| `src/tasks/cmd/kill.inc` | 1 |
+| `src/tasks/cmd/mouse.inc` | 1 |
+| `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/cmd/pause.inc` | 1 |
+| `src/tasks/cmd/prio.inc` | 1 |
+| `src/tasks/cmd/ps.inc` | 1 |
+| `src/tasks/cmd/rename.inc` | 1 |
+| `src/tasks/cmd/resume.inc` | 1 |
+| `src/tasks/cmd/setfont.inc` | 1 |
+| `src/tasks/cmd/speed.inc` | 1 |
+| `src/tasks/cmd/time.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/cmd/ws.inc` | 1 |
+| `src/tasks/dynamic/clock.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+
+### kGetScrollRegion
+
+`$E0EA` — Read the current surface's scroll region.
+
+No current call sites.
+
+No call sites in the current source tree.
+### kSetCursorColor
+
+`$E066` — Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle.
+
+No current call sites.
+
+
+No call sites in the current source tree.
+### kTakeScreenOwnership
+
+`$E05D` — Transfer full ownership of a shared screen from a source task to the current task.
+
+No current call sites.
+
+No call sites in the current source tree.
+### kViewScreen
+
+`$E057` — Switch the VIC-II display to another task's screen without taking keyboard focus -- peek without giving up input.
+
+No current call sites.
+
+No call sites in the current source tree.
+## sprmult.lib
+
+*lib 12, eager — source: `src/libs/sprmult.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kSpriteVLook`](#kspritevlook) | `$429F` | 1 | 1 | Set a virtual sprite's colour and image slot (0-7, sharing the eight `$0200` frames). `A` = virtual, `X` = colour, `Y` = image slot. |
+| [`kSpriteVOff`](#kspritevoff) | `$42A8` | 1 | 1 | Stop multiplexing and take the hook out, so the library can be released. |
+| [`kSpriteVPos`](#kspritevpos) | `$429C` | 1 | 1 | Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit. |
+| [`kSpriteVUpdate`](#kspritevupdate) | `$42A5` | 1 | 1 | Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none). |
+| [`kSpriteVHide`](#kspritevhide) | `$42A2` | 0 | 0 | Stop drawing a virtual sprite; `A` = virtual. |
+
+### kSpriteVLook
+
+`$429F` — Set a virtual sprite's colour and image slot (0-7, sharing the eight `$0200` frames). `A` = virtual, `X` = colour, `Y` = image slot.
+
+No current call sites.
+
+### kSpriteVOff
+
+`$42A8` — Stop multiplexing and take the hook out, so the library can be released.
+
+No current call sites.
+
+### kSpriteVPos
+
+`$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit.
+
+No current call sites.
+
+### kSpriteVUpdate
+
+`$42A5` — Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none).
+
+No current call sites.
+
+### kSpriteVHide
+
+`$42A2` — Stop drawing a virtual sprite; `A` = virtual.
+
+No current call sites.
+
+No call sites in the current source tree.

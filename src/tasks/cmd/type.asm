@@ -21,14 +21,14 @@ typeBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word typeEnd - type         // +5:  code size
     .byte 95, 0, 0               // +7:  data size (95B scratch), ZP base, ZP len
-    .word (1 << LIB_FILESYS)     // +10: libMask
+    .word (1 << LIB_FSREAD) | (1 << LIB_SCREEN)     // +10: libMask
     .byte typeNameEnd - typeName // +12: name len
 typeName:
     .text "type"
 typeNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - typeBinStart), 0
+    HeaderTail(typeBinStart)
 
 .import source "type.inc"
 .label typeEnd = *

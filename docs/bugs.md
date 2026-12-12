@@ -19,6 +19,514 @@
 # ACTIVE BUGS
 
 
+## Bug #238 — `kSpriteVUpdate` published its chained-hook pointer a byte at a time under a live NMI ✅ FIXED (2026-12-12)
+
+**Symptom.** None in the tree: `sprmult` passes the same constant hook every frame, so
+both stores write identical bytes and the window is invisible. A caller that swapped
+hooks, or went from 0 to a hook while already displayed, would take the frame NMI into
+an arbitrary address and could clobber the VIC or wedge the machine.
+
+**Root cause.** `sprVUpdate` wrote the chain word high byte first, then low
+(`sprVChain+1`, `sprVChain`), copying the pair off the stack. The hook composes it
+every event (`lda sprVChain+1 / beq / jmp (sprVChain)`), and it is already live on a
+repeat call — `sprVOwner` was stamped by the previous frame — so an NMI landing between
+the two stores jumps through (old low, new high). `sei` does not mask the frame NMI, so
+the window cannot be closed that way.
+
+**The first fix was worse, and the demo showed it.** Taking the frame hook out across
+the publish (`taskHookHi` = 0) made every sprite in `sprmult` flicker all the time. The
+hook is not just the chain's entry point: it is what asks for the split that arms the
+**next band**, so a hook that is out while the sort and build run does not lose one
+publish, it breaks the band cascade for that frame — and the routine runs once a frame,
+frame-locked, so the same bands were lost every frame.
+
+**Fix.** The chain is published **only when it changes**, so the idle call — once a
+frame with the same hook, which is what every caller does — writes neither the word nor
+the hook, and there is no window to lose. A call that really does change the chain
+takes the hook out for the store and re-registers it at the end: safe, at the cost of
+one frame's remaining bands. `tests/py65/sprmult_lib.py` pins the property by
+single-stepping an idle call and requiring the hook register to stay non-zero (it
+fails on the take-the-hook-out version); `docs/lib-sprmult.md` states it.
+
+---
+
+## Bug #237 — `run musedit commodo.mus` saved to `commodo.mus.mus` ✅ FIXED (2026-12-12)
+
+**Symptom.** A name typed with its extension is accepted as a base name: `run musedit x.mus`
+starts a tune and `SAV` writes `x.mus.mus`. The file the user meant is never touched, and the
+editor carries on editing the empty tune it has just created.
+
+**Root cause.** `muParseName` copied the first argument verbatim and `muNameSetup` appends
+`.mus`, `.wrk` and `.tmp` to whatever it was given. The only checks were "empty" and "7
+characters or more", so a short name carrying a suffix (`x.mus` is five characters) passed
+through and became the base. A longer name (`newfile.mus`) was refused anyway, which is why the
+symptom needs a short one and reads as intermittent.
+
+**Fix.** The parser refuses a `.` **anywhere in the name** exactly as it refuses a name that is
+too long, so the existing refusal screen carries it, and its second line now reads `up to 7
+chars, no extension` — the command line is the only place the file can be named, so getting it
+wrong has to be said out loud. Refusing the character rather than testing for `.mus` is what
+makes it a name rule: `.wrk`, `.tmp` and anything else a user might type are refused alike.
+`grpaint` refuses an explicit `.pic` the same way and `basic`'s `save` refuses a `.`; this is the
+house convention, not a musedit special case.
+
+**Not a bug in the siblings.** `sidplay`, `granim` and `grview` append their suffix to a base
+name too, but they only *read*: a doubled name answers `? not found` and nothing is created.
+`musedit` is the only one whose name becomes a file it writes, which is what made the doubled
+suffix destructive rather than a miss.
+
+---
+
+## Bug #236 — a task that exited leaked one of the 28 surface slots, and its screen stayed F-key-able ✅ FIXED (2026-12-12)
+
+**Symptom.** `run bars`, press `q`: the task is gone from `ps`, but F1/F3/F5/F7 still
+cycle onto its last frame, and the surface is still marked used. Run a demo 28 times and
+the surface table is exhausted — after that every `kAllocScreen` fails and each new
+task sits in its "no screen" idle loop.
+
+**Root cause.** Two defects that hid each other.
+
+1. `sysExit` marked the task DEAD and handed the display over, but left the screen
+   fields and the slot untouched — deliberately, on the premise that a parent could
+   inherit the surface ("Boot relies on them surviving exit so shell can take ownership
+   via `kTakeScreenOwnership`") — while `sysKill` frees the victim's slot. So `kill`
+   cleaned up and a voluntary `exit` leaked. Ten tasks never called `kFreeScreen` on the
+   way out (`bars`, `ticker`, `pan`, `sprdemo`, `sprmult`, `godzi`, `maze`, `grpaint`'s
+   canvas, `granim`, `grview`), and five of their comments stated that `SYS_EXIT` freed
+   it for them.
+2. `kbSwitchToScreen` — the F-key path — offered the slot because it tested
+   `screenAlloc` and `screenOwner` and never `taskState`, so a DEAD slot with a surface
+   was a screen. That is also why the leak *looked* selective: `shrinkTotalTasks` drops a
+   dead slot that happens to be the highest index, and the interactive shell sits at a
+   higher slot than the lowest free one, so a demo run from the shell lands *below* a live
+   task and its ghost stays in the scan range.
+
+The premise in the old note was obsolete: `kTakeScreenOwnership` has no caller in the
+tree, and the boot task marks itself DEAD directly (`bootDone`), owning no surface.
+
+**Fix.** `sysExit` releases the surface itself, by calling `freeScreen` — the same path
+`kFreeScreen` takes: an owner's slot goes back to the bitmap and its sharers detach, a
+sharer detaches, a task with no surface does nothing. It runs after
+`transferFocusAway` (which saves the framebuffer into the outgoing surface, so that must
+still exist) and after the cursor-tail flush (which needs it too). Three bytes, taken
+from the four that were free in its pinned run (`$1C6E-$1CBF`), so the kernel's free
+total moved 263 → 260 B.
+
+Two properties the fix keeps: a surface **given away** with `kTakeScreenOwnership` is not
+freed, because the transfer copies it to the taker and clears the giver's record; and a
+task that frees its own screen early is unaffected, since the release at exit is a no-op.
+No task has to free its screen now — the ten that forgot are correct as written.
+
+**Follow-through.** The tasks that *did* free one — or that handed the display to their
+parent first, through a per-task copy of the recipe in `edit.inc` — lost those blocks:
+`edit`, `basic`, `gortris`, `grknoid`, `granim`, `grview`, `musedit`, `shell` and `sidplay`
+now just exit, and the five hand-over helpers are gone. What that removes is a real
+hazard, not just code: a hand-over followed by a free leaves a window in which the
+displayed surface is a freed slot, and every task carried its own version of the argument
+about it. `grpaint` keeps one free — `gpNoArt` releases the canvas so that the report can
+take a screen of its own, which is a free-and-take, not an exit.
+
+---
+
+## Bug #233 — a task switched away inside an REU transfer's split wait resumed with another transfer's registers, and its trigger overwrote the stack and the sprite blocks ✅ CLOSED: it was #235
+
+**Status.** The mechanism below cannot happen: `kReuToC64`/`kReuFromC64` run under `sei`, task
+switches happen only in the IRQ tick, and nothing in the NMI touches an REU register. The crash
+was #235. The reordering this entry made (`splitGate` before the set-up) is size-neutral and
+stays.
+
+**Symptom.** `run pan`, then `run sprmult`, then switch the displayed screen between them
+a few times: eventually the kernel's crash protection reports `task N crashed at $02fe`
+(the address varies around `$02xx`), and pan's picture or the demo stops updating.
+
+**Root cause.** `kReuToC64`/`kReuFromC64` set the REU registers up **and then waited**:
+
+```
+    jsr reuSetup            ; $DF02-$DF08 = C64 addr, REU addr+bank, length
+    sta $df0a               ; the control byte
+    jsr splitGate           ; spins up to 1,280 cycles while a split is armed
+    sta $df01               ; trigger -- with whatever the registers hold NOW
+```
+
+`sei` masks IRQs, not the CIA #2 NMI, and the task switch runs in that NMI. The tick's own
+path moves data — the per-task stack image (256 B at `$0100`), `sprInstall`, and a surface
+swap on a screen change — so a task preempted inside the spin resumed and triggered a
+transfer with **another transfer's addresses**: a transfer aimed at `$0100` overwrote the
+live stack, the sprite blocks at `$0200-$03FF` and the saved stack images, which is why the
+crash address was always in the sprite data (a return address came off a stack that no
+longer held it). `sprmult` is what made it frequent: `splitGate` only spins while a split
+is armed, and the multiplexer arms one per band every frame, so a task doing REU work (pan
+does 25 row transfers per coarse step) spent most of each transfer inside the spin instead
+of the handful of cycles it had been. The wait was added with the raster splits (S2), so
+this is a regression from that work.
+
+**Fix.** The gate now runs **before** the set-up in both primitives (`rtcSetup`/`rfcSetup`):
+a wait with nothing pending cannot damage anything, and after it the registers are set and
+the trigger issued within a handful of cycles. Size-neutral — `reuToC64` and `reuFromC64`
+are both still 40 bytes, so the map (175 B free, 32 pockets) and every assert are unchanged.
+
+**Still exposed.** What is left of the window is the seven register stores between `reuSetup`
+and the trigger (about 30 cycles instead of the ~1,300 the spin spanned), and a transfer of
+`REU_CHUNK` (1 KB) or more, which `reuRun` sends in pieces: there the addresses advance
+inside the hardware and cannot be re-derived after a wait, so a task switched away between
+pieces still loses them. Closing that means keeping the running
+addresses in `kPtr`/`kArg` (both per-task) and re-establishing `$DF02-$DF0A` per piece —
+about 40 bytes in `reu-run.inc`, which sits in a core band with 12 bytes free, so it needs a
+relocation. `kReuDmaRange`'s `reuFsFile`/`reuFsLen`/`reuFsFlags` scratch is shared with
+`sprFrameDma` and the surface DMAs for the same reason: a display change during a long FS
+sequence can corrupt that task's transfer, and that is older than S2.
+
+## Bug #234 — a display change left 48 REU pieces open, so `pan` and the demo crashed each other out ✅ CLOSED: it was #235
+
+**Status.** `doGfxSwitch` runs under `sei`, so no task switch can land in its transfers, and the
+NMI uses no REU register: the NMI muting described below was not needed and is removed. The
+`surfBlk` table and loop stay. With the muting's 21 bytes and two sleds gone, the chain holds
+2 B at the top of its tail (`$FC3D`, after the raster splits' near-line path, #235), 8 B below `blitChar` (`$EFF0`) and 2 B below
+`doGfxSwitch` (`$EDDF`), after `dphAbiCheck` (20 B) moved from the tail into the run below
+`doGfxSwitch`. The crash was #235.
+
+**Symptom.** With #233 in, `run pan` + `run sprmult` and repeated F-key switching still
+crashed a task at `$02xx` every so often; `view <id>` does the same thing, because both reach
+`doGfxSwitch`.
+
+**Root cause.** The hand-over between two surfaces is six transfers of 8 KB
+(`surfSave` + `surfLoad`, three blocks each), and `REU_CHUNK` is `$0400`, so **one display
+change is 48 `reuRun` pieces**, each with its own `splitGate` wait. Inside `reuRun` the
+hardware has already advanced `$DF02-$DF05`, so a task switch landing in a per-piece wait
+cannot be repaired from `kArg` -- exactly the window #233's fix leaves open, handed to the
+scheduler 48 times in a row.
+
+**Fix.** `doGfxSwitch` masks the CIA #2 NMI for the whole hand-over (`nmiMute`: write `$7F`
+to `$DD0D`, which CLEARS every source's mask bit; bit 7 of that register selects set-vs-clear,
+so `$7F` disables all seven) and restores it at `dgsDone` (`nmiUnmute`: read `$DD0D` to clear
+what latched while masked, then write `$83`, which is what `frmTimerInit` leaves installed --
+timer A and timer B). That closes the window for the six surface transfers, `dgsBlank`'s three
+`kReuFillC64` fills, `loadSlotRegion` and `sprInstall` at once rather than transfer by
+transfer. The display is already blanked (`DEN=0`) for the whole hand-over, so nothing is
+visible while it is held; the cost is that `frameCount` stands still for about three frames,
+which is why the frame service's next tick simply finds itself late and skips that frame.
+
+**Room for it.** The `$ECDC-$FC3E` code chain is full, so the bytes had to come from inside
+it: `surfSave`/`surfLoad` were three unrolled copies of the same six-store set-up and are now
+one `surfBlk` table and one loop (a six-byte descriptor per block: slot offset, C64 address,
+length), which frees ~40 bytes, with 14 given back as an inert sled so `doGfxSwitch` stays at
+its pinned `$EDE1`; the two `jsr`s into the muting helpers cost six of the rest, and
+`dgsBlank`'s three fills share a store each to give two more back. `blitChar` (`$EFF8`) and
+`surfFreeSlot` (`$F152`) do not move, and the free total is unchanged at **175 B / 32
+pockets**.
+
+**Verified without the emulator:** a new py65 test (`tests/py65/surface_xfer.py`) drives
+`surfSave`/`surfLoad` through a real modelled REU -- both directions, page-aligned and
+unaligned slot bases -- and checks the three blocks land at slot+0/+$2000/+$2400 and come
+back byte-exact, that nothing past them is written, that X is preserved and `kArg+5` is left
+clear (20 checks).
+
+**Verified in VICE.** `run pan` and `run sprmult` both alive, then 120 display switches
+(`kbScreenReq`, the byte an F-key records, every switch waited on until the scheduler had
+consumed it): `crashSlot` stayed `$FF` throughout, all three tasks stayed ALIVE, and
+`frameCount` was advancing on the surface behind every switch. The shell's surface also
+survives a round trip intact -- its decoded text before and after is identical, read back
+from the framebuffer.
+
+
+## Bug #235 — a display switch can kill the running task at a garbage PC ✅ FIXED (2026-12-12)
+
+**Symptom.** With `sprmult` displayed and another task with its own surface alive (`pan` was
+used), switching the displayed screen repeatedly kills a task. `crashPc` lands at a wildly
+varying address -- `$02FE`, `$D01C`, `$D210`, `$AF00`, `$000E`, `$9998` and `$00FF` have all
+been seen -- and `crashSlot` is whichever task was running. The machine itself keeps running.
+
+**Root cause: a second NMI on top of the first, while SP is parked.** `splitArm` started timer B
+with a count of 8 when the line a hook asked for was already reached. Timer B then ran out
+before the NMI reached its `rti`, and the NMI is taken on an edge, which `sei` does not hold
+off, so a second NMI started inside the first. On a task's own stack that costs ~25 bytes and
+nothing more. But `stackDma` parks SP at `$0F` for the switch-in transfer, and the CPU is
+halted during that transfer, so an NMI that came due meanwhile is taken with SP parked. Two
+nested NMI frames need more than the 16 bytes there: the inner one's `jsr hookRun` wraps to
+`$01FF`, the incoming task's top of stack, where a task with a shallow stack keeps the frame
+the tick saved it with. The scheduler's `rti` then pops a PC out of NMI data. `sprmult` arms a
+split per band, and its adaptive band lines put bands close together, so a late split is
+common; with a second task alive, task switches are frequent. The display switch itself plays
+no part.
+
+**Fix.** `splitArm` never arms a count under `SA_MIN` (128 cycles): the way out of the NMI is
+54 cycles, plus a bad line's 40 and the sprites' 19 the CPU can lose on it. For a line closer
+than that, or already reached, it arms no timer: it waits in the same NMI for the line before
+it in `$D012` and calls the hook with the next event there (a loop inside the one NMI frame, no
+deeper stack); on line 256 and on such a line ends the frame's chain. A late chain of splits
+catches up at once (`bars`' edges stay clean). `tests/py65/frame_service.py` checks counts of
+1, 127, 128, 255 and 256 cycles, the reached line, the wait for the line before, and line 256.
+
+**Verified in VICE** (`pan` + `sprmult` + a bench task asking for screens 0/1/2 every 40 frames):
+the kernel before the fix crashed at 5 s (`$02FE`); the fixed kernel with `SA_MIN` set back to 8
+crashed at 5 s (`$D210`); the fixed kernel ran 150 s and 196 s clean, all four tasks alive. The
+raster-split and frame-hook VICE tests pass.
+
+**What it closes.** #233 and #234 were this fault: both were crashes at `$02xx` with `pan` and
+`sprmult` alive, and neither of the mechanisms they name can happen (see each entry).
+
+## Bug #232 — deleting mid-line redrew the rest of the line wrong ✅ FIXED (2026-12-10)
+
+**Symptom.** At a shell prompt type `vxer`, press cursor-left twice and DEL: the line
+runs as `ver`, but the screen shows `vxab` until the cursor next moves over it.
+
+**Root cause.** Two faults in `kReadString`'s mid-line delete (`rsDelMid`), both present
+since the editor's cursor-key support:
+- the redraw loop loaded the character and then did `tya / pha` to save the index, so
+  `kPrintChar` printed the **index** (screen codes 1, 2, ... -- `a`, `b`) instead of the
+  shifted text; and it read the buffer through `kPtr`, which `kPrintChar` overwrites with
+  the colour-matrix address, so a second character would have come from the wrong place;
+- it assumed the cursor stood on the deleted character, but after a mid-line DEL the
+  cursor is one cell to the right of it (at the old position), so the redraw started one
+  column late and left the deleted character on screen.
+
+**Fix** (in `string.lib`, where the editor moved in K1): put the cursor on the deleted
+character's cell first (`slrCurToPos`, the code the routine already used to put the cursor
+back afterwards, now a subroutine), reload `kPtr` from `readStrBuf` on every pass, and save
+the index before loading the character. The bytes were found inside the library by
+sending five copies of "reset the blink, next key" to the one that already existed.
+
+**Verified.** VICE: `vxer` <- <- DEL shows `ver` (sampled across blink phases) and runs it;
+`vexyr` <- DEL DEL, `xver` <-<-<- DEL, `verr` DEL at the end, and `ve` HOME -> -> `r` all
+show and run `ver`. The same keys on the kernel before K1 show `vxab`.
+
+---
+
+## Bug #231 — a background pixel in the first 256 bytes of a surface went one page below its slot ✅ FIXED (2026-12-10)
+
+**Symptom.** Run `fpdemo`, switch to the shell while it draws and back: the top of the sine
+curve that was drawn while it was in the background (text row 0, x 64-103) is missing. Every
+pixel a task plots, reads or tests in **text row 0, x 0-255** of a surface that is not
+displayed goes to the wrong REU address.
+
+**Root cause.** Five copies of the "slot + (C64 address - `$2000`)" arithmetic in `gfx.lib`
+(`gxPlot`'s REU pixel, `gxReuFetch` -- which every other background pixel path uses -- and
+three multicolour paths) did the low byte as `sec / sbc #<$2000 / clc / adc slotLo`, then the
+high byte as `sbc #>$2000 / adc slotHi`, so the high byte's `sbc` ran on the carry of the low
+byte's *add*. Slots start on a page boundary, so that add never carries, and the `sbc` always
+subtracted one extra; above `$20xx` the next `adc` happened to put it back, but for the first
+256 bytes of the bitmap (`$2000-$20FF`) the subtraction borrowed and the result was one page
+low. A write there missed the task's slot and landed 256 bytes below it -- the colour RAM
+tail of the slot below, or the unused end of the bank for the first slot in a bank -- and a
+read (`kGetPixel`, flood fill) saw that byte instead of the pixel. Present since
+`GordonOS v1.0 beta`.
+
+**Fix.** Compute the page offset first, with its own `sec`, then add the slot base so the low
+byte's carry flows into the high byte and the high byte's into the bank: `lda kPtr+1 / sec /
+sbc #>$2000 / sta kArg+1 / lda kPtr / clc / adc slotLo / sta kArg / lda kArg+1 / adc slotHi /
+sta kArg+1`. All five sites; +4 B each, `gfx.lib` 6,482 -> 6,502 B, still 26 pages (`basic`
+108, `musedit` 103 unchanged).
+
+**Verified.** VICE, the same image before and after: `fpdemo` drawn on screen throughout,
+and drawn with the display on the shell for 4 s and for 12 s, then dumped (bitmap + matrix):
+before, 13 bytes of row 0 differ from the reference; after, **0**.
+
+---
+
+## Bug #230 — `kPlot` on a background surface wrote its colour into the bitmap ✅ FIXED (2026-12-10)
+
+**Symptom.** Run `fpdemo`, switch to the shell while it draws and back: stray pixels appear
+in the top four text rows, often on cells the demo had drawn before it was switched away.
+
+**Root cause.** `gxPlot` sets a pixel and then the cell's colour nibble. For a surface that is
+not displayed the colour goes to the slot's video matrix at slot + `$2000`
+(`GFX_SLOT_MATRIX`). `979c0d9` ("fold the matrix slot write onto the shared REU pixel path")
+routed that write through `gxReuFetch`/`gxReuPut`, which map a C64 address `A` to
+slot + (`A` - `$2000`) -- the bitmap's layout -- but handed them `$2000 + cell`, so the
+read-modify-write landed on slot + cell: byte *cell* of the **bitmap**. Every background
+`kPlot` therefore kept the low nibble of one of the bitmap's first 1,000 bytes and OR'd the
+colour into its high nibble (`$03 -> $13`, `$08 -> $18` in the dumps), and the real matrix
+byte never got its colour. `gfxdemo` does not show it because it does not `kPlot` while in
+the background.
+
+**Fix.** Hand `gxReuFetch` `$4000 + cell` (its `$2000` base plus the slot matrix's `$2000`);
+same size.
+
+**Verified.** VICE: before, ~100 bytes of the first 1 KB differ from the reference after a
+4 s switch, the extra bits all `$10`; after this fix and #231's, **0** (bitmap and matrix).
+
+---
+
+## Bug #229 — a half-typed shell line was lost when the display switched away ✅ FIXED (2026-12-10)
+
+**Symptom.** Type `fsi` in shell 1, switch to shell 2 and run `fsinfo` there, switch back to
+shell 1 and type `nfo` + RETURN: shell 1 shows `fsinfo` on screen but answers `? no fs or not
+found`. Only `nfo` reached the command parser.
+
+**Root cause.** `kReadString` returns an empty line when its task loses keyboard focus
+mid-line (`rsLoop` -> `rsLost`, Y = 0), and the shell's prompt loop yields and calls it again
+with the same buffer. Every call entered `rsGo`, which starts a fresh line: length 0,
+position 0, start row taken from the cursor. The typed characters stayed on the screen but
+were no longer in the line. Present since focus-loss handling was added; confirmed on the
+kernel before the switch-block change (`4cb69bd`) with the same steps.
+
+**Fix.** A per-task flag, `readStrLost`, the last byte of the switch block (`$400E`, so
+`kArgDma` saves and restores it with the rest of `kReadString`'s state):
+- `rsLoop` leaves through `rsLostKeep`, which sets the flag and returns empty as before.
+- `rsGo`'s first instruction became `jsr rsEnter` (same 3 bytes, so the pinned `$E11A` band
+  does not move): with the flag set **and** the same buffer in `kPtr`, it resumes the line
+  at `rsLoop` with its length, position and start row intact; any other call starts fresh.
+  Either way the flag is cleared.
+- `initTCB_ptr` clears the slot's saved block (`zeroSwitchShadow`, direct REU registers so
+  the spawn path's `kArg` arguments survive), so a flag cannot outlive its task through a
+  spawn into the same slot or a cold restore after eviction.
+Code in `src/kernel/readstr-resume.inc` (101 B, in the run below the pinned lib descriptors).
+
+**Verified.** py65: `rsEnter` resumes only with the flag set and the same buffer, and then
+drops exactly one return address; `rsLostKeep` sets the flag and returns Y = 0;
+`zeroSwitchShadow` clears exactly one slot's 15 bytes for all 24 slots. VICE: the steps
+above now run `fsinfo`; `fsx`, switch away and back, DEL, `info` ran `fsinfo`; the next line
+(`ver`) started clean; `ipc PASS`, `fstest: ok`.
+
+---
+
+## Bug #228 — a spawned task could be woken while the loader was still holding it ✅ FIXED (2026-12-09)
+
+**Symptom.** None at rest: a newly loaded task could start running *before* the loader had
+finished registering it and loading its eager libraries. Its first call into a library would
+reach an entry that is still `jmp libTrap` (`C=1`, nothing happens), and its residency record
+may not exist yet — so the failure reads as a random crash or wrong behaviour in the first
+instructions of a newly run task.
+
+**Root cause.** Three facts compose:
+
+1. The loader parks a new slot in `TA_SLEEPING` as a **hold** (`rnSpawnOk`/`rlSpawnOk`) and
+   only sets `TA_ALIVE` at `dlRegNoEager`, after `dlRegister` has registered the task and
+   loaded its eager libraries.
+2. The IRQ's sleep loop decrements `taskSleepTicks` for **every** `TA_SLEEPING` slot and
+   wakes it at 0 — it cannot tell a real sleeper from the loader's hold.
+3. `taskSleepTicks` was written **only** by `sysSleep`, so a slot recycled from a task killed
+   mid-sleep carried its leftover count into the hold.
+
+The hold spans `dlRegister`, and its FS/DMA calls (`reuFindFile`, `reuDmaRange`) return with
+interrupts **enabled** — the loader re-SEIs after each — so a tick can land inside the hold.
+With a small leftover (1 is the worst) one tick flips the slot `TA_ALIVE`, and that same
+tick's `switchTask` runs it.
+
+**Confirmed (2026-12-09, py65).** `irqHandler` run once, up to `switchTask`, with slot 1
+running and slot 2 held:
+
+```
+taskSleepTicks[2] = 1  ->  taskState[2] = 1 (ALIVE)     the hold did not survive one tick
+taskSleepTicks[2] = 0  ->  taskState[2] = 3 (SLEEPING)  counter wraps to 255
+```
+
+The wake is deterministic once the counter is small; the rarity is only in *whether* a tick
+lands in one of those short CLI'd windows.
+
+**Fix.** [syscall.inc](../src/kernel/syscall.inc), `scSetAlive`: `sta taskSleepTicks,x` joins
+the existing zero-clears, so a slot always starts its life with a counter of 0 — which wraps
+to `$FF` (255 ticks, ~4.3 s) on the IRQ's first decrement, far longer than any load. That is
+3 bytes in core part 2: `kernelCoreEnd` moved `$13CA` → `$13CD`, the core's growth run is now
+7 B (`$13CD-$13D3`), and the free total 443 → **440** across the same 28 pockets.
+
+`scSetAlive` is the spawn syscall's slot initialiser and runs *before* `rnSpawnOk` sets the
+hold, so the clear is in time. py65 unit check: `scSetAlive` on a slot holding 9 now leaves 0.
+
+**Verified at run time (VICE, 2026-12-09).** Slot 2 was given a leftover of **7** — what a task
+killed mid-sleep leaves behind — and then spawned into:
+
+```
+before:  taskSleepTicks[2] = 7   totalTasks = 2
+during:  dlNewTask = 2  taskState = 1 (ALIVE)  taskSleepTicks = 0
+after:   slot 2  taskState = 1  taskSleepTicks = 0  totalTasks = 3
+```
+
+The counter is cleared by the spawn itself, so the loader's hold can never expire on it. With
+0 the IRQ's first decrement gives 255 ticks (~4.3 s), far longer than any load.
+
+A stronger fix — a distinct `TA_HELD` state the sleep loop ignores — is not worth the bytes
+while 255 ticks of margin exists.
+
+---
+
+
+## Bug #227 — `compact` moved the font's data but not `fontRec`, so all text became garbage ✅ FIXED (2026-12-09)
+
+**Symptom.** After `del <any file stored below the font>` and `compact`, every character drawn from
+then on came out as a wrong glyph — unreadable text — until a reboot or a `setfont`. Text already on
+screen stayed correct, because its pixels were already drawn, which made it look like the *output* was
+corrupt rather than the font.
+
+**Root cause.** The text font is resolved once at boot: `bootFontResolve` stores the font's FS data
+offset in `fontRecLo/Mid/Hi` (`$19DB-$19DD`, published as `FONT_REC_*`), and that record is the **only**
+thing `fontGlyph` uses to find a glyph. `compact`'s `cmpP2Move` moves each live file's data down over the
+freed space and re-points the file's **directory entry** (`reuDirBuf+17..19`), inside a single SEI
+window — but it never compared or updated `FONT_REC_*`. So the record kept pointing at the offset the
+font had *before* the move, and every glyph fetch read 8 bytes from the wrong place.
+
+**Reproduced in VICE (2026-12-09).** On the shipped image `gordon.fnt`'s data sits at offset **134,158**
+with 50 files below it; `mtest.com` (1,917 B) was the nearest.
+
+```
+before:                FONT_REC = $0E $0C $02 = 134,158   (== gordon.fnt's directory offset)
+del mtest.com          "deleted"
+compact                "compact: 145 files, 1 dead slots" / "reclaim $00db44"
+after compact:         FONT_REC = $0E $0C $02 = 134,158   UNCHANGED, and the font has moved
+ver                    output decodes as "?" -- glyphs that are not in the font at all
+setfont gordon         FONT_REC = $91 $04 $02 = 132,241   (== 134,158 - 1,917) and "font set"
+                       prints in correct glyphs immediately
+```
+
+The `setfont` line is the proof: nothing else changed, and the moment the record holds the new offset
+the text is right again. The machine stayed alive throughout (`frameCount` advancing).
+
+**Fix.** [compact.inc](../src/tasks/cmd/compact.inc), in `cmpP2Move`, inside the existing SEI window
+that re-points the entry: compare the entry's **old** offset (`CMP_OFF`) with `FONT_REC_LO/MID/HI` and,
+on a match, store the new one (`CMP_DEST`) — still SEI'd, so no glyph fetch can see one or two of the
+three bytes updated. The compare is against `CMP_OFF`, not `CMP_MSRC`: `cmpMove` advances `MSRC`/`MDST`
+as it copies, while `OFF` and `DEST` are the originals. Costs 48 B; `compact` stays at 12 pages.
+
+**Verified after the fix (same run, reseeded image).** `compact.com` grew 48 B, so the seeder placed
+`gordon.fnt` at **134,206**. `del mtest.com` + `compact` then left `FONT_REC` at **$0204C1 = 132,289**,
+which is exactly 134,206 − 1,917 — and everything drawn *after* the move was correct: `compact`'s own
+trailing status lines (`moved 97, purged 1m …`, `free $b7cb05 (was $b6eff1)`), `ver`'s echo and output,
+and a full `dir` listing. Before the fix the same sequence drew `?` for every one of those.
+
+Nothing else in the kernel or the tasks caches an FS offset across a `compact`: sprite sheets are
+**per task**, and a task holding one is alive, which Pass 0 refuses to compact past; a swapped task is
+cold-restarted on restore and resolves its sheets again.
+
+**Not handled (deliberate).** If the *current font's own file* was deleted before the compact, its entry
+is a tombstone whose data `compact` is about to overwrite, and the record then points into another
+file's bytes — `setfont` is the only cure. Guarding it means a Pass 1 refusal or leaving the tombstone
+unreclaimed (which Pass 2 would also have to honour), and that is a separate, self-inflicted case worth
+its own change.
+
+---
+
+
+## Bug #226 — `edit` called `string.lib` without declaring it, stranding its pages ✅ FIXED (2026-12-09)
+
+**Symptom.** None visible until the pool was watched: `string.lib` could end up loaded with no owner,
+and its 2 pages were never freed again for the rest of the session. `pool` showed a library at
+refcount 0 that no task could release.
+
+**Root cause.** [edit.inc](../src/tasks/dynamic/edit.inc) calls `kByteToHex` (to print the task id),
+but `edit`'s header declared only `LIB_FILESYS`. A library entry is an address: it starts as
+`jmp libTrap` (eager) or `jsr libLazy` (lazy) and is patched when the library loads, so nothing in the
+build relates a call site to the library it belongs to. The call therefore *worked* — the cold stub
+loaded `string.lib` — but `libLoad` was reached from a call, not from a task's `libMask`, so no
+refcount was taken. While the shell was running it held `string.lib` at ref 1 and hid the problem; the
+shell's own eviction (`run basic`, or a `kLibHold`) released that reference, and `edit`'s next
+`kByteToHex` reloaded the library at refcount 0 — which `libFree` can never be asked for, since every
+free path is refcount-driven.
+
+**Fix.** `edit.asm` declares `(1 << LIB_STRING)` as well. `string.lib` stays lazy, so nothing is loaded
+at spawn; it is simply owned from the first call, and `edit`'s exit releases it. `edit` goes from 78 to
+80 pool pages, which it has room for.
+
+**Guard.** `tools/check-lib-declares.py` builds the entry-to-library map from the kernel's own tables
+(`libJumpLo` for the entries in call order, `libEntryCount` for the per-library counts) and the ids from
+`task-header.inc`, walks each task's `.import source` closure, and fails the build when a task calls an
+entry it does not declare. It is wired into `build-tasks.ps1` next to `check-lib-call-args.py`; before
+the fix it reported exactly this one violation across 41 tasks and 42 entries, and it passes after it.
+Unused declarations are not flagged (they cost nothing at run time), which is why `godzi`/`sidplay`
+declaring `filesys` needs no whitelist.
+
+---
+
+
 ## Bug #225 — the user guide's example typed `TPS 2` for "two semitones up" ✅ FIXED (2026-11-26)
 
 **Symptom.** A `TPS` written above a `CALL`, with the operand the guide's phrase example gave, made no
@@ -6131,6 +6639,7 @@ Same pattern as Bug #14 and Bug #17 (both previously fixed in kernel code). The 
 **Location:** `future-improvements.md`
 
 The file described REU as "auto-detected" with a software fallback copy path (`saveStackSw`/`restoreStackSw`), while the code **requires** REU and halts without it. `future-improvements.md` now lists only unbuilt work, so there is nowhere left for an implemented feature to be described wrongly.
+
 ---
 
 ## Bug #59 — `kill` after `run basic` loses the shell; exiting basic lands on an empty screen 🟡 OPEN

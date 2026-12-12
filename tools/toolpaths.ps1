@@ -11,6 +11,7 @@
 # then edit the four vs64.* paths. Without it every path below comes out empty
 # and the build stops with "KickAss.jar not found at: " (empty), which is the
 # confusing part -- see docs/quick-start.md -> "Option 2: Build from source".
+# The env vars above stand in for the file, which is how CI builds without one.
 
 $settingsJson = Join-Path $PSScriptRoot "../.vscode/settings.json"
 $vs64 = $null
@@ -18,12 +19,14 @@ if (Test-Path $settingsJson) {
     $raw = Get-Content $settingsJson -Raw
     $raw = $raw -replace '(?m)//[^\r\n]*', ''      # strip // comments (JSON5)
     $vs64 = $raw | ConvertFrom-Json
-} else {
+} elseif (-not $env:KICKASS_JAR) {
     Write-Warning (".vscode/settings.json not found - tool paths are unset. " +
                    "Create it from the bundled sample and edit the four vs64.* paths:`n" +
                    "    cp .vscode/settings.json.sample .vscode/settings.json          (Linux/macOS)`n" +
                    "    Copy-Item .vscode\settings.json.sample .vscode\settings.json   (Windows)`n" +
-                   "See docs/quick-start.md -> 'Option 2: Build from source'.")
+                   "See docs/quick-start.md -> 'Option 2: Build from source'. " +
+                   "KICKASS_JAR / JAVA_EXE / NINJA_EXE / VICE_EXE stand in for the file, " +
+                   "which is how CI builds without a settings file.")
 }
 
 $ViceExe = if ($env:VICE_EXE) { $env:VICE_EXE }

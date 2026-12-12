@@ -10,6 +10,7 @@
 #   assets/ui/gpui.bin    <- assets/ui/gpui.txt               tools/gen-ui.py
 #   assets/ui/musedit-msgs.bin <- assets/ui/musedit-msgs.txt,
 #                                 assets/ui/musedit-mnems.txt  tools/gen-musedit-msgs.py
+#   assets/ui/shell-msgs.bin   <- assets/ui/shell-msgs.txt    tools/gen-shell-msgs.py
 #   assets/pics/*.pic     <- assets/pics/*-src.png            tools/img2pic.py
 #   src/corpus/*.bas      <- the program text inside gen-corpus.py
 #
@@ -98,6 +99,14 @@ if (-not $havePy) {
         & $py "tools/gen-musedit-msgs.py"
         if ($LASTEXITCODE -eq 0) { $done += "assets/ui/musedit-msgs.bin" }
         else { $failed += "gen-musedit-msgs.py (assets/ui/musedit-msgs.bin)" }
+    }
+
+    # --- the shell's printed text: assets/ui/shell-msgs.txt -> the REU file
+    #  `shell.msg`, and the .inc the shell reads its indices from ---
+    if (Test-Path "assets/ui/shell-msgs.txt") {
+        & $py "tools/gen-shell-msgs.py"
+        if ($LASTEXITCODE -eq 0) { $done += "assets/ui/shell-msgs.bin" }
+        else { $failed += "gen-shell-msgs.py (assets/ui/shell-msgs.bin)" }
     }
 
     # --- pictures: assets/pics/*-src.png -> the .pic beside each ---

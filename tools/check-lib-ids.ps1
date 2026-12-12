@@ -3,7 +3,8 @@
 # A library's ID *is* its index in the positional descriptor tables in
 # src/main.asm (libNameLo/Hi, libEntryCount, libEager, libStartPage, libPages,
 # libRefCount). The LIB_* constants in src/kernel/task-header.inc are what a
-# task writes in its libMask and what libstubs.inc passes to libLoad.
+# task writes in its libMask, and libEntryCount is what `libLazy` walks to turn
+# a call index into the id it passes to libLoad.
 #
 # If the two disagree the assembler is silent and the runtime is silent: a task
 # whose libMask names bit 4 gets whatever occupies slot 4, and a stub that loads
@@ -75,6 +76,39 @@ foreach ($name in $ids.Keys) {
     if ($order -notcontains $name) {
         $problems += "'$name' is declared in $headerPath but missing from libNameLo"
     }
+}
+
+# --- the call-index -> library-id walk -------------------------------------
+# `libLazy` identifies a cold call by its entry address, turns that into a call
+# index via libJumpLo/Hi, and then walks libEntryCount until the index falls
+# inside a library -- that walk IS how the library id is derived, so the counts
+# must cover exactly the listed call indices, in the library order. Add a call
+# row without bumping its library's count and the walk lands on the NEXT
+# library: the wrong code runs, silently.
+$usedMatch = [regex]::Match($main, '(?m)^\s*\.const\s+LIB_CALLS_USED\s*=\s*(\d+)')
+if (-not $usedMatch.Success) { throw "LIB_CALLS_USED is not declared in $mainPath" }
+$callsUsed = [int]$usedMatch.Groups[1].Value
+
+$countsBlock = [regex]::Match($main, '(?s)libEntryCount:\s*(.*?)\.fill')
+if (-not $countsBlock.Success) { throw "cannot find the libEntryCount table in $mainPath" }
+$countList = @()
+foreach ($m in [regex]::Matches(($countsBlock.Groups[1].Value -replace '//[^\r\n]*', ''), '\d+')) {
+    $countList += [int]$m.Value
+}
+if ($countList.Count -ne $declaredCount) {
+    $problems += "libEntryCount lists $($countList.Count) counts but LIB_COUNT is $declaredCount"
+}
+$countSum = 0
+foreach ($c in $countList) { $countSum += $c }
+if ($countSum -ne $callsUsed) {
+    $problems += "libEntryCount sums to $countSum but LIB_CALLS_USED is $callsUsed -- libLazy would derive the wrong library id"
+}
+
+$jumpBlock = [regex]::Match($main, '(?s)libJumpLo:\s*(.*?)\.fill')
+if (-not $jumpBlock.Success) { throw "cannot find the libJumpLo table in $mainPath" }
+$rows = @([regex]::Matches(($jumpBlock.Groups[1].Value -replace '//[^\r\n]*', ''), '<k[A-Za-z0-9]+'))
+if ($rows.Count -ne $callsUsed) {
+    $problems += "libJumpLo lists $($rows.Count) call entries but LIB_CALLS_USED is $callsUsed"
 }
 
 # --- report ----------------------------------------------------------------

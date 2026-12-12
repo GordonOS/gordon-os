@@ -31,11 +31,25 @@
 .const TSKNAME  = 105    // 2 bytes: target filename pointer, parked across rfSidBusy's FS calls
 .const TSKREC   = 107    // 5 bytes: kReuOpen's file record (size + 24-bit base)
 .const TSKHDR   = 112    // 12 bytes: the target's header, through the libMask hi byte
+.const MSGREC   = 124    // 5 bytes: kReuOpen's record for `shell.msg` (shellMsgOpen)
+.const MSGBUF   = 129    // 32 bytes: one message slot, read out of the file and
+                         //   printed before the next one is read (printMsg)
+//  The prompt line's history and completion (shWsInit &c. at the end of this file).
+.const HISTSCAN = 161    // 1 byte:  which older line the prompt shows (0 = none)
+.const HISTNEXT = 162    // 1 byte:  the ring's next entry to write (0-15)
+.const HISTCNT  = 163    // 1 byte:  entries the ring holds (0-16)
+.const HWSLOT   = 164    // 1 byte:  slot x 16 -- this slot's workspace mid byte
+.const HWSBANK  = 165    // 1 byte:  ...and its bank
+.const HSTART   = 166    // 1 byte:  the completed word's offset in LINEBUF
+.const HTMPV    = 167    // 1 byte:  a count being worked off (cells left to blank)
+.const HMATCHC  = 168    // 1 byte:  directory entries matching the word
+.const HMATCHL  = 169    // 2 bytes: the one matching entry (lo, hi)
+.const HDIRI    = 171    // 2 bytes: the directory entry being read (lo, hi)
 
 //  The instance buffer must cover the whole offset block above. This is the
 //  check that keeps SHELL_DATA_SIZE (shell.asm, emitted in the header) honest:
 //  add an offset without enlarging the buffer and the build stops here.
-.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, TSKHDR + HDR_LIBMASK + 2
+.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, HDIRI + 2
 
 //  pcPool's shared-record dedup packs one bit per residency record into the
 //  single-byte POOLRS bitmask (pcPoolDynBit) -- MAX_RESIDENTS must stay <= 8
@@ -48,23 +62,23 @@
 // MAX_MALLOC_BLOCKS, MAX_LIBS, dyn flags: src/kernel/kernel-shared.inc /
 // src/tasks/kernel-data.inc (imported globally)
 
-// --- printMsg(off) -- print the string at cmdsBlock + off ---
-//  Inline macro: computes kPtr from the runtime block base + a
-//  compile-time offset. Zero fixups (every offset is an immediate), so the
-//  table costs no relocation work at load. Clobbers A, X, Y, kPtr, kArg
-//  (kPrintString clobbers X and kArg) -- identical to the
-//  `lda #<x / lda #>x / jsr kPrintString` sequence it replaces.
-.macro printMsg(off) {
-    ldy #CMDBASE
-    lda (dataPtr),y
-    clc
-    adc #<off
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc #>off
-    sta kPtr+1
-    jsr kPrintString
+// --- printRes(off) -- print resident text at cmdsBlock + off ---
+//  Inline: one immediate offset and one call, 5 bytes, against 19 for the
+//  cmdsBlock + offset sequence written at the site. Clobbers A, X, Y, kPtr, kArg
+//  (kPrintString) -- the same as that sequence.
+.macro printRes(off) {
+    lda #(off - cmdsBlock)
+    jsr shellRes
+}
+
+// --- printMsg(idx) -- print one message out of the REU file `shell.msg` ---
+//  Inline: the message's S_* index (shell-msgs.inc) and one call. The text is not
+//  in the task at all, so a message costs no code page. Clobbers A, X, Y, kPtr,
+//  kArg..kArg+7 (kReuReadAt), so it must not be called while a kernel argument
+//  block is live.
+.macro printMsg(idx) {
+    lda #idx
+    jsr shellMsg
 }
 
 shell:
@@ -79,6 +93,10 @@ shell:
     lda #<shell; sta (dataPtr),y
     iny
     lda #>shell; sta (dataPtr),y
+    // The printed text lives in the REU file `shell.msg`, not in this image:
+    // resolve it NOW, because the no-screen error below is one of the messages
+    // and nothing can report a missing file if the attempt is deferred.
+    jsr shellMsgOpen
     // gettid first -- both the fresh-spawn and the restored path need it
     lda #SYS_GETTID; jsr syscall         // gettid -> A
     ldy #DECBUF
@@ -99,7 +117,7 @@ shellAllocScreen:
     // no screens available -- print error and halt this instance
     lda #$00; sta screenBase
     lda #$20; sta screenBase+1       // safe fallback for error print
-    :printMsg(msgNoScreen - cmdsBlock)
+    :printRes(msgNoScreen - cmdsBlock)
 shellHalt:
     lda #SYS_YIELD; jsr syscall               // yield forever
     jmp shellHalt
@@ -134,25 +152,115 @@ shellKeepScreen:
     jsr kNewline
     jsr kEnableCursor
 shellMain:
+    jsr shWsInit                // this slot's REU workspace, for the history ring
+    ldy #HISTSCAN
+    lda #0
+    sta (dataPtr),y             // no remembered line
+shRead:
     // kPtr = dataPtr + LINEBUF (pointer to line buffer)
     lda dataPtr; clc; adc #LINEBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
-    ldx #79                     // 80-char buffer (2 screen lines)
-    jsr kReadString             // Y = length, buffer null-terminated
+    ldx #$80 + 79               // 80-char buffer, bit 7: the line-editor keys
+    jsr kReadString             // Y = length, or C=1 and A = a request code
+    bcs shRequest
     cpy #0
     bne shellHasInput
     lda #SYS_YIELD
     jsr syscall                 // yield if not focused / empty
-    jmp shellMain
+    jmp shRead
+shRequest:
+    cmp #1
+    bne shReqNot1
+    jmp shPrev
+shReqNot1:
+    cmp #2
+    bne shReqComp
+    jmp shNext
+shReqComp:
+    jmp shCompl                 // 3: the left-arrow key
 shellHasInput:
+    jsr shHistPush              // keep it: up-arrow brings it back
     jsr kNewline
     jsr kNewline                // blank line before command output
     jsr processCommand
     jsr waitRelease
+    jsr shCrashReport           // a task the kernel killed for a BRK, if any
     jmp shellMain
+
+// --- shCrashReport -- "task N crashed at $XXXX", once, for the kernel's last BRK ---
+//  irqBrk (irq.inc) kills a task that executes BRK and records its slot and the
+//  address of the BRK in crashSlot/crashPcLo/crashPcHi; this prints it and clears it.
+//  Run after each command, before the next prompt, so a foreground command that
+//  crashes is reported at once and a background task's crash after the next command,
+//  never into the middle of a half-typed line. Clobbers A, X, Y, kPtr.
+shCrashReport:
+    lda crashSlot
+    cmp #$ff
+    beq scrRts                  // nothing to report
+    jsr shellMsgOpen            // the command just run may have been `compact`
+    lda crashSlot
+    pha                         // the slot
+    lda crashPcHi
+    pha
+    lda crashPcLo
+    pha
+    lda #$ff
+    sta crashSlot               // taken: a later crash is a new report
+    :printMsg(S_CRASH_TASK)               // "task "
+    lda #DECBUF
+    jsr scrPtr
+    tsx
+    lda $0103,x                 // the slot (under PC hi, PC lo)
+    jsr kByteToDec              // decimal at (kPtr), Y = length
+    lda #0
+    sta (kPtr),y
+    jsr kPrintString
+    :printMsg(S_CRASH_AT)                 // " crashed at $"
+    lda #DECBUF+2
+    jsr scrPtr
+    pla                         // PC lo -> DECBUF+2,+3
+    jsr kByteToHex
+    lda #DECBUF
+    jsr scrPtr
+    pla                         // PC hi -> DECBUF+0,+1
+    jsr kByteToHex
+    lda #DECBUF
+    jsr scrPtr
+    ldy #4
+    lda #0
+    sta (kPtr),y
+    jsr kPrintString
+    pla                         // drop the slot
+    jmp kNewline
+scrRts:
+    rts
+
+// --- scrPtr -- kPtr = dataPtr + A (an instance-buffer offset). Clobbers A. ---
+scrPtr:
+    clc
+    adc dataPtr
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    rts
+
+// --- srcPtrAt -- srcPtr = dataPtr + A (scrPtr's twin for the source pointer) ---
+//  Clobbers A.
+srcPtrAt:
+    clc
+    adc dataPtr
+    sta srcPtr
+    lda dataPtr+1
+    adc #0
+    sta srcPtr+1
+    rts
 
 // --- processCommand -- interpret line at (dataPtr)+LINEBUF ---
 processCommand:
+    //  The record at MSGREC is a copy of `shell.msg`'s location, and `compact`
+    //  moves file data: resolve it before anything this command prints.
+    jsr shellMsgOpen
     ldy #LINEBUF
     lda (dataPtr),y
     bne pcNotEmpty
@@ -296,7 +404,9 @@ pcFgDone:
     rts
 
 pcHelp:
-    :printMsg(msgHelp - cmdsBlock)
+    :printMsg(S_HELP1)
+    :printMsg(S_HELP2)
+    :printMsg(S_HELP3)
     jsr kNewline
     jsr kNewline
     rts
@@ -382,11 +492,11 @@ pcViewGo2:
     ldy #PCSLOT; lda (dataPtr),y; tax
     lda screenAlloc,x
     bne pcViewGo                // has a screen, proceed
-    :printMsg(msgViewNoScr - cmdsBlock)
+    :printMsg(S_VIEW_NO_SCR)
     jsr kNewline; jsr kNewline
     rts
 pcViewGo:
-    :printMsg(msgViewOk - cmdsBlock)
+    :printMsg(S_VIEWING)
     lda #$20; jsr kPrintChar
     ldy #PCSLOT; lda (dataPtr),y; tax
     jsr kGetTaskName; jsr kPrintString
@@ -399,7 +509,7 @@ pcViewBad:
     ldy #BATERR
     lda #1
     sta (dataPtr),y
-    :printMsg(msgViewBad - cmdsBlock)
+    :printMsg(S_VIEW_BAD)
     jsr kNewline; jsr kNewline
     rts
 
@@ -411,7 +521,6 @@ pcClear:
     rts
 
 pcExit:
-    jsr kFreeScreen             // release screen before exit
     lda #SYS_EXIT
     jsr syscall
     // never returns
@@ -558,7 +667,7 @@ cmdOffTab:
 //  keyboard focus), so the loop yields to the scheduler instead of
 //  busy-spinning. shellMain's waitRelease absorbs the key-up afterwards.
 pcWait:
-    :printMsg(msgPressKey - cmdsBlock)
+    :printMsg(S_PRESS_KEY)
 pcWaitLoop:
     jsr kReadKey
     bne pcWaitKey
@@ -578,7 +687,7 @@ pcFsinfo:
     jmp pcfNoFs
 pcfActive:
     // FS active -- print info
-    :printMsg(msgFsActive - cmdsBlock)
+    :printMsg(S_FS_ACTIVE)
     // Print bank count (16-bit) as 4 hex digits
     lda #'$'; jsr kPrintChar
     lda dataPtr; clc; adc #DECBUF; sta kPtr
@@ -593,7 +702,7 @@ pcfActive:
     lda #0; sta (kPtr),y
     jsr kPrintString
     // Print size
-    :printMsg(msgSize - cmdsBlock)
+    :printMsg(S_SIZE)
     // Get size from slot 0: capacity - nextFreeOffset
     lda dataPtr; clc; adc #LINEBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
@@ -624,7 +733,7 @@ pcfDone:
     jsr kNewline; jsr kNewline
     rts
 pcfNoFs:
-    :printMsg(msgNoFs - cmdsBlock)
+    :printRes(msgNoFs - cmdsBlock)
     jsr kNewline; jsr kNewline
     rts
 
@@ -650,12 +759,12 @@ pcPool:
     lda #$20; jsr kPrintChar
     lda #POOL_PAGES
     jsr pcDecA
-    :printMsg(msgPoolPages - cmdsBlock)
+    :printMsg(S_POOL_PAGES)
     jsr kNewline
     jsr kNewline
-    :printMsg(msgPoolHdr2 - cmdsBlock)
+    :printMsg(S_POOL_HDR2)
     jsr kNewline
-    :printMsg(msgListSep - cmdsBlock)
+    :printMsg(S_LIST_SEP)
     jsr kNewline
     jsr kNewline
     // code regions (dyn tasks)
@@ -811,7 +920,7 @@ pcPoolDone:
     ldy #PCSLOT
     lda (dataPtr),y
     jsr pcDecA
-    :printMsg(msgPoolUsed - cmdsBlock)
+    :printMsg(S_POOL_USED)
     ldy #PCSLOT
     lda (dataPtr),y
     sta kArg+6
@@ -819,7 +928,7 @@ pcPoolDone:
     sec
     sbc kArg+6
     jsr pcDecA
-    :printMsg(msgPoolFree - cmdsBlock)
+    :printMsg(S_POOL_FREE)
     jsr kNewline
     jsr kNewline
     rts
@@ -850,10 +959,10 @@ pcRegLine:
     ldy #POOLM
     lda (dataPtr),y
     bne pcRegMalloc
-    :printMsg(msgPoolType - cmdsBlock)         // "task   "
+    :printMsg(S_POOL_TASK)             // "task   "
     jmp pcRegName
 pcRegMalloc:
-    :printMsg(msgPoolType + 8 - cmdsBlock)     // "malloc "
+    :printMsg(S_POOL_MALLOC)           // "malloc "
 pcRegName:
     ldy #POOLID
     lda (dataPtr),y
@@ -885,7 +994,7 @@ pcRegLib:
     lda (dataPtr),y
     jsr pcDec3                  // len (right-aligned 3)
     lda #$20; jsr kPrintChar
-    :printMsg(msgPoolType + 16 - cmdsBlock)    // "lib    "
+    :printMsg(S_POOL_LIB)              // "lib    "
     ldy #POOLID
     lda (dataPtr),y
     tax                         // X = lib id
@@ -1132,7 +1241,7 @@ rfHasPages:
     sta kArg+2
     jmp rfLoad
 rfBadExt:
-    :printMsg(msgDotC - cmdsBlock)
+    :printMsg(S_DOT_C)
     jsr kNewline; jsr kNewline
     rts
 rfLoad:
@@ -1155,8 +1264,7 @@ rfLoad:
     lda #1
     sta (dataPtr),y
     jsr kEnableCursor          // rfLoad turned it off for the hand-over
-    ldx #<msgDynSidBusy - cmdsBlock
-    ldy #>msgDynSidBusy - cmdsBlock
+    lda #S_DYN_SID_BUSY
     jmp rfPrint
 rfGo:
     jsr kDynLoad
@@ -1173,8 +1281,7 @@ rfGo:
     jmp pcRunOk
 rfLostSpawn:
     jsr kEnableCursor          // rfLoad turned it off for the hand-over
-    ldx #<msgDynNoSpace - cmdsBlock
-    ldy #>msgDynNoSpace - cmdsBlock
+    lda #S_DYN_NO_SPACE
     jmp rfPrint
 rfErr:
     lda kArg
@@ -1184,7 +1291,8 @@ rfErr:
     sta kArg
     // error dispatch on kArg (0=slots, 1=magic, 2=not relocatable, 3=overlap,
     // 4=no space, 5=nofs, 8=align, 9=pages required, 10=res full,
-    // 11=already running, 12=instance heap full, 13=no task slots)
+    // 11=already running, 12=instance heap full, 13=no task slots,
+    // 14=built for another interface version -- header byte 255 != TASK_ABI)
     ldy #BATERR
     lda #1
     sta (dataPtr),y
@@ -1210,67 +1318,55 @@ rfErr:
     beq rfHeap
     cmp #13
     beq rfTaskSlots
+    cmp #14
+    beq rfAbi
 rfNofs:
-    ldx #<msgDynNoFs - cmdsBlock
-    ldy #>msgDynNoFs - cmdsBlock
-    jmp rfPrint
+    lda #(msgDynNoFs - cmdsBlock)
+    jmp rfRes                  // no filesystem: the text cannot come from one
 rfFull:
-    ldx #<msgDynFull - cmdsBlock
-    ldy #>msgDynFull - cmdsBlock
+    lda #S_DYN_FULL
     jmp rfPrint
 rfBad:
-    ldx #<msgDynBad - cmdsBlock
-    ldy #>msgDynBad - cmdsBlock
+    lda #S_DYN_BAD
     jmp rfPrint
 rfNoReloc:
-    ldx #<msgDynNoReloc - cmdsBlock
-    ldy #>msgDynNoReloc - cmdsBlock
+    lda #S_DYN_NO_RELOC
     jmp rfPrint
 rfOverlap:
-    ldx #<msgDynOverlap - cmdsBlock
-    ldy #>msgDynOverlap - cmdsBlock
+    lda #S_DYN_OVERLAP
     jmp rfPrint
 rfNoSpace:
-    ldx #<msgDynNoSpace - cmdsBlock
-    ldy #>msgDynNoSpace - cmdsBlock
+    lda #S_DYN_NO_SPACE
     jmp rfPrint
 rfHeap:
-    ldx #<msgDynHeap - cmdsBlock
-    ldy #>msgDynHeap - cmdsBlock
+    lda #S_DYN_HEAP
     jmp rfPrint
 rfTaskSlots:
-    ldx #<msgDynTaskSlots - cmdsBlock
-    ldy #>msgDynTaskSlots - cmdsBlock
+    lda #S_DYN_TASK_SLOTS
+    jmp rfPrint
+rfAbi:
+    lda #S_DYN_ABI
     jmp rfPrint
 rfAlign:
-    ldx #<msgDynAlign - cmdsBlock
-    ldy #>msgDynAlign - cmdsBlock
+    lda #S_DYN_ALIGN
     jmp rfPrint
 rfPages:
-    ldx #<msgDynPages - cmdsBlock
-    ldy #>msgDynPages - cmdsBlock
+    lda #S_DYN_PAGES
     jmp rfPrint
 rfDup:
-    ldx #<msgDynDup - cmdsBlock
-    ldy #>msgDynDup - cmdsBlock
+    lda #S_DYN_DUP
     jmp rfPrint
 rfResFull:
-    ldx #<msgDynResFull - cmdsBlock
-    ldy #>msgDynResFull - cmdsBlock
+    lda #S_DYN_RES_FULL
 rfPrint:
-    // inline printMsg(X,Y = offset) + newlines
-    stx kArg
-    sty kArg+1
-    ldy #CMDBASE
-    lda (dataPtr),y
-    clc
-    adc kArg
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc kArg+1
-    sta kPtr+1
-    jsr kPrintString
+    // A = a message: from the file (rfPrint) or from cmdsBlock (rfRes, for the
+    // messages that describe the filesystem the file is read from), then the two
+    // blank lines an error is followed by.
+    jsr shellMsg
+    jmp rfNewlines
+rfRes:
+    jsr shellRes
+rfNewlines:
     jsr kNewline; jsr kNewline
     rts
 
@@ -1368,7 +1464,7 @@ pcRunBad:
     ldy #BATERR
     lda #1
     sta (dataPtr),y
-    :printMsg(msgRunUse - cmdsBlock)
+    :printMsg(S_RUN_USE)
     jsr kNewline; jsr kNewline
     rts
 
@@ -1455,13 +1551,8 @@ rbScan:
     jmp rbNotFound              // exhausted (idx == 512): not found
 rbScanGo:
     // kPtr = lineBuf+40 (entry-name buffer; our name lives at lineBuf+0)
-    lda dataPtr
-    clc
-    adc #40
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
+    lda #40
+    jsr scrPtr                  // kPtr = dataPtr + 40
     ldy #BATHI
     lda (dataPtr),y
     tax                         // X = slot hi
@@ -1684,37 +1775,25 @@ rbExecLine:
 rbCont:
     jmp rbLine
 rbTooLong:
-    ldx #<msgBatLong - cmdsBlock
-    ldy #>msgBatLong - cmdsBlock
+    lda #S_BAT_LONG
     jmp rbPrintErr
 rbBad:
-    ldx #<msgRbUse - cmdsBlock
-    ldy #>msgRbUse - cmdsBlock
+    lda #S_RB_USE
     jmp rbPrintErr
 rbBadExt:
-    ldx #<msgRbExt - cmdsBlock
-    ldy #>msgRbExt - cmdsBlock
+    lda #S_RB_EXT
     jmp rbPrintErr
 rbNoFs:
-    ldx #<msgNoFs - cmdsBlock
-    ldy #>msgNoFs - cmdsBlock
-    jmp rbPrintErr
+    lda #(msgNoFs - cmdsBlock)
+    jmp rbPrintRes
 rbNotFound:
-    ldx #<msgNotFound - cmdsBlock
-    ldy #>msgNotFound - cmdsBlock
+    lda #(msgNotFound - cmdsBlock)
+rbPrintRes:
+    jsr shellRes                // resident text: these describe the filesystem
+    jmp rbErrTail
 rbPrintErr:
-    stx kArg
-    sty kArg+1
-    ldy #CMDBASE
-    lda (dataPtr),y
-    clc
-    adc kArg
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc kArg+1
-    sta kPtr+1
-    jsr kPrintString
+    jsr shellMsg                // A = a message from the file
+rbErrTail:
     jsr kNewline; jsr kNewline
     jmp rbPop
 
@@ -1731,6 +1810,510 @@ dyHex:
     jsr kPrintString
     rts
 
+// ==========================================
+//  The prompt line: history and completion
+// ==========================================
+//  Up-arrow and down-arrow walk the last 16 lines entered, held in this slot's REU
+//  WORKSPACE (REU_WS_BASE + slot x 4 KB), one line per 256-byte page; the
+//  left-arrow key completes the line's last word from the REU directory, because
+//  CTRL is not scanned (keyTable gives it $00: CTRL+R arrives as the letter r).
+//  kReadString returns the three keys as requests (C=1) and keeps the line, so a
+//  step is: rebuild the line here, draw it, and call kReadString again, which
+//  resumes it in place.
+
+// --- shWsInit -- this slot's workspace base, for the ring's addresses ---
+//  REU_WS_BASE + slot x REU_WS_SIZE. The base is page-aligned, so its low byte is
+//  0, the shifted slot is the mid byte and the shift's carry moves the bank. A
+//  task's slot cannot change while it runs, so the two bytes are kept.
+//  Clobbers A, X, Y.
+shWsInit:
+    lda #SYS_GETTID
+    jsr syscall                 // A = this task's slot
+    asl
+    asl
+    asl
+    asl                         // slot x 16 IS the mid byte of slot x REU_WS_SIZE
+    ldy #HWSLOT
+    sta (dataPtr),y
+    lda #REU_WS_BANK
+    adc #0                      // the shift's carry: slots past 15 are in the next bank
+    ldy #HWSBANK
+    sta (dataPtr),y
+    rts
+
+// --- shHistAddr -- A = a ring entry (0-15) -> kArg..kArg+2 = its REU address ---
+//  Entry e is the workspace's page e, and the address's low byte is e as well
+//  (the 80-byte line sits at offset e of its page, which still fits: 15 + 80 <
+//  256). shHistPush reads the entry back from kArg, so keep the low byte = e.
+//  Clobbers A, Y. X preserved.
+shHistAddr:
+    sta kArg
+    ldy #HWSLOT
+    lda (dataPtr),y
+    clc
+    adc kArg
+    sta kArg+1
+    ldy #HWSBANK
+    lda (dataPtr),y
+    adc #0
+    sta kArg+2
+    rts
+
+// --- shHistSame -- Z=1 when LINEBUF is the ring's newest entry, byte for byte ---
+//  The entry is read S_MSG_SLOT bytes at a time into MSGBUF (the message slot is
+//  free at the prompt) and compared up to the NUL the two share.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+4, kArg+6, kArg+7.
+shHistSame:
+    ldy #HISTNEXT
+    lda (dataPtr),y
+    sec
+    sbc #1
+    and #15
+    jsr shHistAddr              // kArg..kArg+2 = the newest entry
+    ldx #0                      // X = the chunk's offset in the line
+shHsChunk:
+    lda #MSGBUF
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF
+    lda #S_MSG_SLOT
+    sta kArg+3
+    lda #0
+    sta kArg+4
+    jsr kReuToC64               // one chunk of the entry -> MSGBUF (X kept)
+    stx kArg+7                  // the chunk's offset
+    ldx #0                      // X = the byte within the chunk
+shHsByte:
+    txa
+    clc
+    adc #MSGBUF
+    tay
+    lda (dataPtr),y             // the entry's byte
+    sta kArg+6
+    txa
+    clc
+    adc kArg+7
+    adc #LINEBUF                // (no carry: the offset stays below 96)
+    tay
+    lda (dataPtr),y             // the line's byte
+    cmp kArg+6
+    bne shHsRts                 // Z=0: they differ
+    tay
+    beq shHsRts                 // Z=1: both end here -- the same line
+    inx
+    cpx #S_MSG_SLOT
+    bne shHsByte
+    lda kArg
+    clc
+    adc #S_MSG_SLOT
+    sta kArg                    // the entry's next chunk
+    lda kArg+7
+    clc
+    adc #S_MSG_SLOT
+    tax
+    cpx #3 * S_MSG_SLOT
+    bne shHsChunk
+    lda #0                      // 96 equal bytes: a line is at most 79, so the same
+shHsRts:
+    rts
+
+// --- shHistPush -- keep the line just entered as the newest entry ---
+//  kReadString terminated the buffer at its length, so the copy ends there; the
+//  bytes behind it are stale and every reader stops at the null.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+4.
+shHistPush:
+    ldy #HISTCNT
+    lda (dataPtr),y
+    beq shHpStore               // an empty ring repeats nothing
+    jsr shHistSame              // Z=1: the line is the newest entry already
+    bne shHpStore
+    rts                         // keep one copy: nothing to store
+shHpStore:
+    ldy #HISTNEXT
+    lda (dataPtr),y
+    jsr shHistAddr              // kArg = that entry
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
+    lda #80
+    sta kArg+3                  // the length: one line buffer
+    lda #0
+    sta kArg+4
+    jsr kReuFromC64
+    lda kArg                    // the entry shHistAddr was given
+    clc
+    adc #1
+    and #15
+    ldy #HISTNEXT
+    sta (dataPtr),y             // the ring's next entry
+    ldy #HISTCNT
+    lda (dataPtr),y
+    cmp #16
+    bcs shHpDone                // full: it holds 16
+    clc
+    adc #1
+    sta (dataPtr),y
+shHpDone:
+    rts
+
+// --- shHistShow -- put entry A ($FF: an empty line) on the prompt line ---
+//  The line stays unfinished in kReadString's state, so the caller's next call
+//  resumes it: what changes here is the buffer, readStrLen and readStrPos.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+4.
+shHistShow:
+    cmp #$ff
+    beq shHsEmpty
+    jsr shHistAddr
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
+    lda #80
+    sta kArg+3
+    lda #0
+    sta kArg+4
+    jsr kReuToC64
+    jmp shLineOut
+shHsEmpty:
+    ldy #LINEBUF
+    lda #0
+    sta (dataPtr),y             // the prompt with nothing on it
+    jmp shLineOut
+
+// --- shLineOut -- draw LINEBUF on the prompt line, then resume the prompt ---
+//  Wipes the cells the line occupies now (readStrLen: the editor keeps it equal
+//  to what is on screen), so recalling a shorter line does not leave a tail.
+//  readStrLen and readStrPos then become the new line's length.
+//  Entered by jmp and leaves through shRead, never an rts: the prompt's own frame
+//  was popped when kReadString returned.
+//  Clobbers A, X, Y, kPtr, kArg.
+shLineOut:
+    lda readStrLen              // the cells the line on screen took
+    pha                         // ...kept for shRowFix after the wipe
+    ldy #HTMPV
+    sta (dataPtr),y
+    ldx #0
+    ldy readStrStartRow
+    jsr kSetCursor              // the line's first cell
+shLoWipe:
+    ldy #HTMPV
+    lda (dataPtr),y
+    beq shLoDraw
+    sec
+    sbc #1
+    sta (dataPtr),y             // one cell left to blank
+    lda #$20
+    jsr kPrintChar              // blank one cell of the old line
+    jmp shLoWipe
+shLoDraw:
+    pla
+    jsr shRowFix                // the wipe may have scrolled the screen
+    ldx #0
+    ldy readStrStartRow
+    jsr kSetCursor              // back to the first cell
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = the line
+    jsr kStrlen                 // A = the new line's length
+    sta readStrLen
+    sta readStrPos              // the cursor is after it
+    jsr kPrintString            // the line, the cursor left after it
+    lda readStrLen
+    jsr shRowFix                // ...and so may the line
+    jmp shRead                  // on screen: resume the prompt
+
+// --- shRowFix -- follow the prompt line up when a print scrolled the screen ---
+//  In: A = the cells just printed from column 0 of readStrStartRow (0-79). They
+//  end on that row, or on the next one from 40 on; a wrap off the scroll region's
+//  last row scrolls the region up and leaves the cursor on that row (wrapClamp),
+//  so a cursor one row short of where the print ends means the line's first row
+//  moved up with the screen. string.lib's editor does the same (slrPutChar).
+//  Clobbers A, X.
+shRowFix:
+    ldx readStrStartRow
+    cmp #40
+    bcc shRfRow                 // under 40 cells: no row crossed
+    inx                         // the print crossed onto the next row
+shRfRow:
+    cpx cursorRow
+    beq shRfRts                 // it ends where it should: nothing scrolled
+    dec readStrStartRow         // the region scrolled under the line
+shRfRts:
+    rts
+
+// --- shPrev -- up-arrow: the next older line ---
+shPrev:
+    ldy #HISTSCAN
+    lda (dataPtr),y
+    ldy #HISTCNT
+    cmp (dataPtr),y             // shown vs stored
+    bcs shNoChange              // the oldest is already showing
+    ldy #HISTSCAN
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y             // one line further back
+    ldy #HISTNEXT
+    lda (dataPtr),y
+    ldy #HISTSCAN
+    sec
+    sbc (dataPtr),y             // next - shown = the entry to show
+    and #15
+    jsr shHistShow
+    jmp shRead
+// --- shNext -- down-arrow: the next newer line, then the empty line again ---
+shNext:
+    ldy #HISTSCAN
+    lda (dataPtr),y
+    beq shNoChange              // a fresh line is already showing
+    sec
+    sbc #1
+    sta (dataPtr),y
+    beq shHsEmptyLine
+    ldy #HISTNEXT
+    lda (dataPtr),y
+    ldy #HISTSCAN
+    sec
+    sbc (dataPtr),y
+    and #15
+    jsr shHistShow
+    jmp shRead
+shHsEmptyLine:
+    lda #$ff
+    jsr shHistShow
+    jmp shRead
+shNoChange:
+    jmp shRead                  // the line stays exactly as it is
+
+// --- shCompl -- the left-arrow key: complete the line's last word ---
+//  A word completes only when exactly one entry starts with it, and the extension
+//  the shell itself supplies (`.tsk` for `run`, `.bat` for `runbatch`, `.com` for
+//  anything else) is dropped, so completing `run gor` leaves `run gortris` rather
+//  than the doubled `gortris.tsk.tsk`.
+//  Clobbers A, X, Y, kPtr, srcPtr, kArg..kArg+7 (kReuDirEntry, kStrcmp).
+shCompl:
+    lda readStrLen
+    bne shComplGo
+    jmp shComBail               // nothing typed
+shComplGo:
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
+    ldy readStrLen
+shComWord:
+    dey
+    beq shComStart              // the line's first cell
+    lda (kPtr),y
+    cmp #$20                    // space: the word starts after it
+    bne shComWord
+    iny
+    jmp shComHaveWord
+shComStart:
+    ldy #0
+shComHaveWord:
+    tya
+    ldy #HSTART
+    sta (dataPtr),y             // where the word starts, for the splice
+    clc
+    adc kPtr
+    sta kPtr
+    lda kPtr+1
+    adc #0
+    sta kPtr+1                  // kPtr = the word
+    lda #MSGBUF
+    jsr srcPtrAt                // srcPtr = dataPtr + MSGBUF
+    ldy #0
+shComPat:
+    lda (kPtr),y
+    sta (srcPtr),y              // the prefix, into the pattern buffer
+    beq shComStar
+    iny
+    cpy #14                     // no file name is longer: stop before the
+    bcc shComPat                //   pattern buffer reaches the name buffer
+    jmp shComBail
+shComStar:
+    lda #'*'
+    sta (srcPtr),y              // "word*": any run after the prefix
+    iny
+    lda #0
+    sta (srcPtr),y
+    lda #0
+    ldy #HMATCHC
+    sta (dataPtr),y             // matches so far
+    ldy #HDIRI+1
+    sta (dataPtr),y             // index hi
+    lda #1
+    ldy #HDIRI
+    sta (dataPtr),y             // index lo -- entry 0 is the allocator's
+shComScan:
+    lda dataPtr
+    clc
+    adc #MSGBUF+16
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1                  // the name buffer
+    ldy #HDIRI+1
+    lda (dataPtr),y
+    tax                         // X = index hi
+    ldy #HDIRI
+    lda (dataPtr),y             // A = index lo
+    jsr kReuDirEntry            // C=1: past the end, or an empty slot
+    bcs shComNext
+    lda #1
+    sta kArg                    // wildcard compare
+    lda #MSGBUF
+    jsr srcPtrAt                // srcPtr = dataPtr + MSGBUF
+    jsr kStrcmp                 // Z=1: the name matches
+    bne shComNext
+    ldy #HMATCHC
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    cmp #2
+    bne shComOne                // still the only match
+    jmp shComBail
+shComOne:
+    // remember it: the count stays 1, so the entry is the answer
+    ldy #HDIRI
+    lda (dataPtr),y
+    ldy #HMATCHL
+    sta (dataPtr),y
+    ldy #HDIRI+1
+    lda (dataPtr),y
+    ldy #HMATCHL+1
+    sta (dataPtr),y
+shComNext:
+    ldy #HDIRI
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    bcc shComScan
+    ldy #HDIRI+1
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    cmp #2
+    beq shComFound              // the whole directory has been read
+    jmp shComScan
+shComFound:
+    ldy #HMATCHC
+    lda (dataPtr),y
+    cmp #1
+    bne shComBail              // none, or several: the line stays as it is
+    // the one match is the entry HMATCHL holds: read its name and splice it in
+    lda #MSGBUF+16
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF+16
+    ldy #HMATCHL+1
+    lda (dataPtr),y
+    tax
+    ldy #HMATCHL
+    lda (dataPtr),y
+    jsr kReuDirEntry
+    bcs shComBail              // cannot happen: it was just read
+    lda #MSGBUF+16
+    jsr srcPtrAt                // srcPtr = dataPtr + MSGBUF+16
+    ldy #0
+shComLen:
+    lda (srcPtr),y
+    beq shComStrip
+    iny
+    bne shComLen
+shComStrip:
+    jsr shExtStrip              // the name, without .tsk / .com / .bat
+    ldy #0
+shComNameLen:
+    lda (srcPtr),y
+    beq shComFit
+    iny
+    bne shComNameLen
+shComFit:
+    tya                         // the name's length after the strip
+    ldy #HSTART
+    clc
+    adc (dataPtr),y             // where the completed line would end
+    cmp #80
+    bcs shComBail               // past the 79-character line: leave it as it is
+    ldy #HSTART
+    lda (dataPtr),y
+    clc
+    adc #LINEBUF                // the word's offset in the instance buffer
+    clc
+    adc dataPtr
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1                  // kPtr = where the word starts
+    ldy #0
+shComSplice:
+    lda (srcPtr),y
+    sta (kPtr),y
+    beq shComDraw
+    iny
+    bne shComSplice
+shComDraw:
+    jmp shLineOut               // drawn, and readStrLen/Pos follow it
+shComBail:
+    jmp shRead                  // the line stays exactly as it is
+
+// --- shExtStrip -- drop the extension the shell would add itself ---
+//  In: srcPtr = a file name, Y = its length. Out: Y = the length without a
+//  `.tsk`, `.com` or `.bat` tail (the name is cut there, null terminated).
+//  Clobbers A, Y.
+shExtStrip:
+    cpy #5
+    bcc shExtOut                // too short to carry one
+    tya
+    sec
+    sbc #4
+    tay                         // Y = the dot before the extension
+    lda (srcPtr),y
+    cmp #'.'
+    bne shExtOut
+    iny                         // Y = the extension's first char
+    lda (srcPtr),y
+    cmp #'t'
+    beq shExtTsk
+    cmp #'c'
+    beq shExtCom
+    cmp #'b'
+    beq shExtBat
+shExtOut:
+    rts
+shExtTsk:
+    iny
+    lda (srcPtr),y
+    cmp #'s'
+    bne shExtOut
+    iny
+    lda (srcPtr),y
+    cmp #'k'
+    bne shExtOut
+    jmp shExtCut
+shExtCom:
+    iny
+    lda (srcPtr),y
+    cmp #'o'
+    bne shExtOut
+    iny
+    lda (srcPtr),y
+    cmp #'m'
+    bne shExtOut
+    jmp shExtCut
+shExtBat:
+    iny
+    lda (srcPtr),y
+    cmp #'a'
+    bne shExtOut
+    iny
+    lda (srcPtr),y
+    cmp #'t'
+    bne shExtOut
+shExtCut:
+    tya
+    sec
+    sbc #3                      // the dot's offset: the name's new length
+    tay
+    lda #0
+    sta (srcPtr),y
+    rts
+
 // --- waitRelease -- spin until key up ---
 waitRelease:
     jsr kScanKeyboard
@@ -1738,12 +2321,122 @@ waitRelease:
     bne waitRelease
     rts
 
-// --- command strings + messages (screen codes) ---
+// --- shellRes -- print resident text: kPtr = cmdsBlock + A ---
+//  In: A = the text's offset from cmdsBlock. The messages that describe a
+//  filesystem failure live in cmdsBlock because the file they would otherwise be
+//  read from is the thing that failed.
+//  Clobbers A, X, Y, kPtr, kArg (kPrintString).
+shellRes:
+    sta kArg
+    lda #0
+    sta kArg+1
+    ldy #CMDBASE
+    lda (dataPtr),y
+    clc
+    adc kArg
+    sta kPtr
+    iny
+    lda (dataPtr),y
+    adc kArg+1
+    sta kPtr+1
+    jmp kPrintString
+
+// --- shellMsg -- print one message at the cursor ---
+//  In: A = an S_* index. "? no msgs" when there is nothing to read, so a damaged
+//  image says so instead of printing a slot of padding.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+7.
+shellMsg:
+    jsr shellMsgSet             // C=1: no message at that index
+    bcs smNoMsg
+    lda #MSGBUF
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF
+    jmp kPrintString
+smNoMsg:
+    lda #<msgNoMsgs
+    sta kPtr
+    lda #>msgNoMsgs
+    sta kPtr+1
+    jmp kPrintString
+
+// --- shellMsgSet -- DMA one message slot into MSGBUF ---
+//  In: A = an S_* index. Out: C=0 the buffer holds the message, NUL terminated;
+//  C=1 no such message (no file at MSGREC's record, an index past the end of it,
+//  or a read that fell off it).
+//  A slot is S_MSG_SLOT bytes, so a message's file offset is index * S_MSG_SLOT
+//  and there is no offset table to read first.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+7, srcPtr (kReuReadAt).
+.assert "shellMsgSet's offset arithmetic (/8, *32) assumes 32-byte slots", S_MSG_SLOT, 32
+shellMsgSet:
+    cmp #S_MSG_COUNT
+    bcs smsFail
+    pha
+    lsr
+    lsr
+    lsr                         // offset hi = index / 8 (eight slots to a page)
+    sta kArg+3
+    pla
+    and #7
+    asl
+    asl
+    asl
+    asl
+    asl                         // ...and its low byte = (index AND 7) * 32
+    sta kArg+2
+    lda dataPtr
+    clc
+    adc #MSGREC
+    sta kArg
+    lda dataPtr+1
+    adc #0
+    sta kArg+1
+    lda #MSGBUF
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF
+    lda #S_MSG_SLOT
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    jsr kReuReadAt
+    bcs smsFail                 // no filesystem (kArg+6 = 6)
+    lda kArg+6
+    ora kArg+7
+    beq smsFail                 // EOF: the file is shorter than this slot
+    ldy #MSGBUF+S_MSG_SLOT-1
+    lda #0
+    sta (dataPtr),y             // a message that fills its slot must still terminate
+    clc
+    rts
+smsFail:
+    sec
+    rts
+
+// --- shellMsgOpen -- resolve the message file, once, before anything is printed ---
+//  Out: C=0 the record at MSGREC is valid; C=1 there is no file (or no filesystem).
+//  Called from the startup path so even the no-screen error can be read.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+7.
+shellMsgOpen:
+    lda #MSGREC
+    jsr scrPtr                  // kPtr = dataPtr + MSGREC
+    lda #<msgFileName
+    sta kArg
+    lda #>msgFileName
+    sta kArg+1
+    jmp kReuOpen
+
+// --- command strings + the messages that must survive a broken filesystem ---
 //  ONE contiguous block: string references are computed at runtime as
-//  cmdsBlock + compile-time offset (printMsg macro / dispatcher), so
-//  this block costs zero fixups. cmd* strings must stay in the first
-//  256 bytes (cmdOffTab holds 1-byte offsets).
+//  cmdsBlock + compile-time offset (printRes / dispatcher), so this block costs
+//  zero fixups. cmd* strings must stay in the first 256 bytes (cmdOffTab holds
+//  1-byte offsets).
+//  Everything else the shell prints is in the REU file `shell.msg`
+//  (assets/ui/shell-msgs.txt, printMsg). These stay HERE because the file they
+//  would be read from is the thing that failed: "? no fs" from `fsinfo`, the
+//  loader's "? no fs or not found", runbatch's "? not found", and the refusal the
+//  startup path prints when it cannot even allocate a screen. "? no msgs" is the
+//  fallback for every other message.
 .encoding "screencode_mixed"
+msgFileName:
+    .text "shell.msg"
+    .byte 0
 cmdsBlock:
 cmdHelp:   .text "help";  .byte 0
 cmdClear:  .text "clear"; .byte 0
@@ -1757,43 +2450,12 @@ cmdPool:    .text "pool";    .byte 0
 cmdVer:     .text "ver";     .byte 0
 cmdMe:      .text "me";      .byte 0
 cmdWait:    .text "wait";    .byte 0
-msgHelp:   .text "help clear view run exit print runbatch fsinfo pool ver me wait"; .byte 0
-msgPaused:   .text " (pau)"; .byte 0
-msgSleeping: .text " (slp)"; .byte 0
-msgViewOk:   .text "viewing"; .byte 0
-msgViewBad:  .text "? view: id"; .byte 0
-msgViewNoScr:.text "? no screen"; .byte 0
-msgNoScreen:.text "? no screens available"; .byte 0
-msgNoFs:      .text "no fs"; .byte 0
-msgListHdr: .text "id pri  addr  size name"; .byte 0
-msgListSep: .text "------------------------------"; .byte 0
-msgFsActive:  .text "FS active  banks:"; .byte 0
-msgSize:      .text " size:$"; .byte 0
-msgDynFull:   .text "? no free dyn slots"; .byte 0
-msgDynHeap:   .text "? instance heap full"; .byte 0
-msgDynTaskSlots: .text "? no free task slots"; .byte 0
-msgDynBad:    .text "? bad task file"; .byte 0
-msgDynNoReloc: .text "? not relocatable"; .byte 0
-msgDynOverlap: .text "? address in use"; .byte 0
-msgDynNoSpace: .text "? no space in pool"; .byte 0
-msgDynSidBusy: .text "? sid.lib in use"; .byte 0
+msgNoScreen:  .text "? no screens available"; .byte 0
 msgDynNoFs:   .text "? no fs or not found"; .byte 0
-msgDynAlign:  .text "? origin not aligned"; .byte 0
-msgDynPages:  .text "? pages required"; .byte 0
-msgDynResFull: .text "? too many shared tasks"; .byte 0
-msgDynDup:    .text "? already running"; .byte 0
-msgRunUse:    .text "? run <filename>"; .byte 0
-msgShared:    .text " (shr)"; .byte 0
 msgNotFound:  .text "? not found"; .byte 0
-msgDotC:      .text "? run: no extension"; .byte 0
-msgRbUse:     .text "? runbatch <filename>"; .byte 0
-msgRbExt:     .text "? runbatch: no extension"; .byte 0
-msgBatLong:   .text "? line too long"; .byte 0
-msgPoolPages: .text " pages"; .byte 0
-msgPoolUsed:  .text " used, "; .byte 0
-msgPoolFree:  .text " free"; .byte 0
-msgPoolHdr2:  .text "pg  len type   owner"; .byte 0
-msgPoolType: .text "task   "; .byte 0; .text "malloc "; .byte 0; .text "lib    "; .byte 0
-msgPressKey: .text "press any key to continue..."; .byte 0
+msgNoFs:      .text "no fs"; .byte 0
+msgNoMsgs:    .text "? no msgs"; .byte 0
+msgBlockEnd:
 
 .assert "shell: cmd strings must fit in 256 bytes", (cmdWait - cmdsBlock < 256) ? 1 : 0, 1
+.assert "shell: the resident text fits in 256 bytes", (msgBlockEnd - cmdsBlock < 256) ? 1 : 0, 1

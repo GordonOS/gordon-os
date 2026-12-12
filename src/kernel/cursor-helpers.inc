@@ -1,14 +1,8 @@
 // ==========================================
 //  cursor-helpers.inc -- load-cursor helpers
 // ==========================================
-//  Pinned by main.asm at $5457, sequentially after font-help.inc ($5340)
-//  and pool-top.inc ($53F2), so all three loader-band helpers share one
-//  .pc chain. 43B, ending at $5481 -- the loader band's leftover is then
-//  $5482-$54AA (41B), guarded by the cursorHelpEnd assert against
-//  scrollScreenSlot's pin at $54AB.
-//
-//  Macro-only files emit nothing; these are real code, hence the explicit
-//  .pc in main.asm.
+//  dlInstallCursor sits after dlProbeFit in the loader band ($52CD, kernel.asm);
+//  dlFindMaster, its partner, in init.inc's tail (cursor-find.inc).
 //
 //  WHY THESE EXIST -- `reuFsPtr` is a SHARED register: filesys.lib (~30
 //  references) and gfx.lib use it as their working offset too, and anything
@@ -27,17 +21,6 @@
 //      touches the filesystem (a find, a lib call, a font glyph).
 //    - hold a long-lived offset in your own variable and use
 //      `dlInstallCursor` (or the macro) before each use.
-
-// --- dlFindMaster -- find a file and make it the loader's cursor ---
-//  Input: kArg/kArg+1 = name. Output: C=0 found / C=1 not found.
-//  reuFsPtr is left as reuFindFile set it (the file start) -- that is what a
-//  header-page DMA needs immediately afterwards. Clobbers A, Y, kArg.
-dlFindMaster:
-    jsr reuFindFile
-    bcs dlFmRts
-    :FSCopy(reuFsPtr, dlFsSave)
-dlFmRts:
-    rts
 
 // --- dlInstallCursor -- reuFsPtr = the loader's cursor ---
 //  Call immediately before every DMA the loader issues. Clobbers A.

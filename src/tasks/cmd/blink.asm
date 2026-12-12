@@ -24,7 +24,7 @@ blinkName:
 blinkNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - blinkBinStart), 0
+    HeaderTail(blinkBinStart)
 
 .import source "blink.inc"
 .label blinkEnd = *

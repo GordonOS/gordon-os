@@ -325,7 +325,7 @@
 .const MU_MUS_DELAY = 1       // one player tick per jiffy
 .const MU_MUS_REPEATS = 1     // one pass through the tune: the end stops it
 .const MU_MUS_REAP  = 60      // slices to wait for the music child to leave
-.const MU_POS_BLOCK = $54A2   // the SID player's published per-voice position (sid.asm SID_POS_BLOCK)
+.const MU_POS_BLOCK = SID_POS_BLOCK   // the SID player's published per-voice position (kernel-shared.inc)
 .const MU_FOLLOW_CENTER = 8   // lines below the window top the playhead is pinned to
 .const MU_FOLLOW_WALK   = MU_GRID_ROWS-1   // the most lines one pass may walk: the walk
                               //   stops as soon as the playhead's line is on target, so
@@ -404,7 +404,7 @@ muMsgReady:
     jsr muMsgSet
     jmp muFatal
 muSidFree:
-    jsr muParseName             // C=1: no name, or longer than 7 characters
+    jsr muParseName             // C=1: no name, too long, or a '.' in it
     bcs muBadName
     jsr muNameSetup             // <base>.mus, in screen codes
     jsr muPtrInit               // the pointer, or a refusal when there is no mouse
@@ -490,9 +490,11 @@ muScrZero:
     rts
 
 // --- muParseName -- copy the base name out of the argument area ---
-//  Out: C=1 when there is no name or it is 8+ characters. The loader copied the
-//  command line into the instance buffer's first 64 bytes, so it is read before
-//  any field is written.
+//  Out: C=1 when there is no name, it is 8+ characters, or it carries a '.'. The
+//  name is a BASE name: muNameSetup appends .mus/.wrk/.tmp to it, so any extension on
+//  the command line would become a second one (a save would create "x.mus.mus"). The
+//  loader copied the command line into the instance buffer's first 64 bytes, so it
+//  is read before any field is written.
 muParseName:
     ldy #0
 muPnScan:
@@ -500,6 +502,8 @@ muPnScan:
     beq muPnEnd                 // NUL terminator
     cmp #MU_SPACE
     beq muPnEnd                 // first argument ends
+    cmp #'.'
+    beq muPnBad                 // any extension is refused: we add our own
     iny
     cpy #8
     bcc muPnScan
@@ -7436,7 +7440,7 @@ muWsInit:
     asl
     asl                         // slot x 16 IS the hi byte of slot x REU_WS_SIZE
     sta muUndoHi
-    lda #>REU_WS_BASE
+    lda #REU_WS_BANK
     adc #0                      // the shift's carry: slots past 15 are in the next bank
     sta muUndoBank
     rts
@@ -10519,7 +10523,7 @@ muPlNo:
     rts
 
 // --- muMusicBye -- leave the player for good and reap the child ---
-//  Called before kFreeScreen: the child can still be inside kSidPlay holding the
+//  Called before the exit: the child can still be inside kSidPlay holding the
 //  tune pointer, so it must be gone before the surface or the block go.
 muMusicBye:
     lda #1
@@ -10632,8 +10636,6 @@ muQuitDrain:
     lda #MOUSE_DISABLE
     jsr kMouseCall              // stop tracking before the surface goes
     sprOn(0)                    // the pointer goes while we still own the display
-    jsr muGiveDisplay
-    jsr kFreeScreen
     lda #SYS_EXIT
     jsr syscall
     jmp muQuit                  // never reached
@@ -10642,40 +10644,17 @@ muQuitDrain:
 //  Called from the exit path AFTER the music child is reaped: the player pages the
 //  same <base>.wrk through its own windows, so it must not be dropped under it.
 //  A delete is a tombstone, so the space is freed by `compact`, not here; the test on
-//  the library matters because kReuDelete's cold stub leaves the task through
-//  libFailExit when filesys.lib cannot load.
+//  the library matters because kReuDelete leaves the task through libFailExit when
+//  fswrite.lib cannot load.
 //  The undo stack is not dropped: it is this slot's REU workspace, which the next
 //  spawn into the slot zeroes, so there is no file to leave behind.
 muScrDrop:
-    lda libStartPage+LIB_FILESYS
+    lda libStartPage+LIB_FSWRITE
     cmp #$ff
     beq muSdRts                 // the library never loaded: there is no file to drop
     jsr muSFArg
     jmp kReuDelete
 muSdRts:
-    rts
-
-// --- muGiveDisplay -- hand the display back BEFORE releasing our surface ---
-//  edit.inc's rule: sysExit's hand-off runs after the task is DEAD, so a dying
-//  task with no surface and no parent can blank the screen.
-//  The switch is bare, like every other task's: the surface being saved here is
-//  ours and kFreeScreen discards it a few instructions later, so a block in it
-//  goes with it. The SEI-wrapped kBlinkReset belongs to TAKING the display, where
-//  the surface that gets saved is the previous owner's and outlives us.
-muGiveDisplay:
-    lda #SYS_GETTID
-    jsr syscall
-    cmp kbFocus
-    bne muGdRts                 // we do not hold the display
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq muGdRts
-    tax
-    lda taskState,x
-    beq muGdRts                 // the parent is dead: let sysExit decide
-    jsr kSwitchView             // display + kbFocus move to the parent
-muGdRts:
     rts
 
 // ==========================================

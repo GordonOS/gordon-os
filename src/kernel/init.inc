@@ -7,7 +7,7 @@
 //
 //  initTCB     -- build TCB from taskLo/Hi[X]
 //  initTCB_ptr -- build TCB from spawnPtr
-//  nmiNull     -- NMI handler
+//  (the NMI handler, nmiHandler, is in nmi.inc; its frame timer in frame-timer.inc)
 
 // ==========================================
 //  Boot entry ($0810)
@@ -26,10 +26,10 @@ start:
     sta $01
 
     // --- Hardware vectors (now writable RAM) ---
-    // NMI: just RTI -- prevents crash from RESTORE key
-    lda #<nmiNull
+    // NMI: the frame timer and RUN/STOP+RESTORE (nmi.inc)
+    lda #<nmiHandler
     sta $fffa
-    lda #>nmiNull
+    lda #>nmiHandler
     sta $fffb
 
     // IRQ: our handler
@@ -151,23 +151,13 @@ reuCheck4:
     lda $df05; cmp #$78; beq reuFound
     jmp noReu
 reuFound:
+    lda #$ff
+    sta crashSlot               // no crash to report (a warm reboot re-runs this)
+    sta breakReq                // no RUN/STOP+RESTORE pending
 
-    // REU found -- initialise per-task stack REU addresses
-    lda #<REU_STACK_BASE
-    sta kArg
-    lda #>REU_STACK_BASE
-    sta kArg+1
-    ldx #0
-reuStackLp:
-    lda kArg; sta taskStackReuLo,x
-    lda kArg+1; sta taskStackReuHi,x
-    lda kArg+1; clc; adc #1    // hi byte += 1 (lo always 0, never carries)
-    sta kArg+1
-    inx
-    cpx #MAX_TASKS
-    bcc reuStackLp
-
-    // Stack frames are now DMA'd directly to REU by initTCB_ptr -- no separate copy step needed.
+    // A task's stack image lives at REU_STACK_BASE + task*256, computed where it
+    // is used (stackDma, initTCB_ptr) -- the base is $0000, asserted in main.asm.
+    // Stack frames are DMA'd directly to REU by initTCB_ptr -- no separate copy step needed.
 
     // Thread name REU addresses are set per-task by sysThreadSpawn -- no boot init needed.
 
@@ -283,10 +273,8 @@ reuReady:
     sta $dc0f                   // CRB: clear bit 7 -> TOD read mode
 
     // --- Interrupt control ---
-    // Disable CIA #2 IRQs (not used)
-    lda #$7f
-    sta $dd0d
-    lda $dd0d                   // read to ack any pending
+    // CIA #2 timer A: the NMI frame timer, locked to the frame (frame-timer.inc)
+    jsr frmTimerInit
 
     // Enable CIA #1 Timer A IRQ
     // $DC0D: bit 7=1 (set mask), bit 0=1 (Timer A underflow)
@@ -301,20 +289,12 @@ reuReady:
     lda #$00
     sta $dc03
 
-    // --- Sprite raster interrupt ---
-    //  rasterCommit publishes the sprite shadow to $D000-$D02E plus the
-    //  $07F8-$07FF data pointers, once per frame, in the vertical blank.
-    //  Line 0 is in vblank on PAL AND NTSC and precedes the earliest line a
-    //  sprite can be visible (PAL Y=31, NTSC ~Y=20), so a task's update is
-    //  never half-applied.
-    //  Enabled HERE, at the end of init, rather than with the VIC mode setup
-    //  above: a raster interrupt must not be able to fire while init is still
-    //  running. WARNING: From now on $D012 is KERNEL-OWNED -- writing it moves this
-    //  interrupt, and $D011 bit 7 must stay 0 for line 0 to mean line 0.
+    // --- No VIC interrupt ---
+    //  The sprite commit and the frame counter run from the NMI frame service
+    //  (nmi.inc, from frmTimerInit's CIA #2 timer above), so every VIC interrupt
+    //  stays off and the CIA #1 tick is the only IRQ.
     lda #0
-    sta $d012                   // raster compare = line 0
-    lda #$01
-    sta $d01a                   // enable the RST (raster) interrupt only
+    sta $d01a
 
     // --- Enter boot task ---
     ldx #$ff
@@ -370,36 +350,31 @@ initTCB_ptr:
 
     // DMA the 8-byte frame: frameBuf -> REU_STACK_BASE + x*256 + $F8
     ldx initTaskX               // restore task index
-    lda #<frameBuf; sta $df02   // C64 addr lo
-    lda #>frameBuf; sta $df03   // C64 addr hi
-    lda taskStackReuLo,x
-    clc; adc #$F8; sta $df04    // REU addr lo = base + $F8
-    lda taskStackReuHi,x
-    adc #0; sta $df05           // REU addr hi
+    lda #$F8; sta $df04         // REU addr lo = $F8 (REU_STACK_BASE is $0000)
+    txa; sta $df05              // REU addr hi = task
     lda #0; sta $df06           // bank 0
-    lda #8; sta $df07           // length lo = 8
-    lda #0; sta $df08           // length hi = 0
-    lda #0; sta $df0a           // increment mode
-    lda #$90; sta $df01         // C64->REU, immediate
-ipWaitDma:
-    lda $df00; and #$40; beq ipWaitDma
+    sta $df0a                   // increment mode
+    jsr reuGo                   // frameBuf -> the stack image, 8 bytes (X kept)
+    .word frameBuf, 8
+    .byte $90
 
     ldx initTaskX               // restore task index for final writes
+    jsr zeroSwitchShadow        // a new or cold-restarted task starts with a clean
+                                //   switch block (no line left unfinished); X kept
     lda #1; sta taskPriority,x
     sta taskSliceLeft,x
     rts
 
 // ==========================================
-//  NMI handler -- immediately return
-//  Prevents crash if RESTORE key is pressed or
-//  CIA #2 generates an NMI.
-// ==========================================
-nmiNull:
-    rti
-
-// ==========================================
 //  Boot screen strings
 // ==========================================
+//  PINNED at $0AD0: the shell reads osName/osVersion at fixed addresses
+//  (kernel-data.inc), so a change in init's size must not move them. The run
+//  between the end of initTCB_ptr and $0AD0 holds dlFindMaster (cursor-find.inc) and
+//  the fine-scroll tables (frame-state.inc, pinned at $0AA0).
+.import source "cursor-find.inc"
+.assert "cursor-find.inc fits below the fine-scroll tables ($0AA0)", (cursorFindEnd <= $0AA0) ? 1 : 0, 1
+.pc = $0AD0 "osName (published, pinned)"
 .encoding "screencode_mixed"
 osName:
     .text "gordonOS"
@@ -407,6 +382,7 @@ osName:
 osVersion:
     .text VERSION
     .byte 0
+osVersionEnd:
 
 .encoding "screencode_mixed"
 nameBoot:

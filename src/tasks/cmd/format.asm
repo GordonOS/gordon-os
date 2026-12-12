@@ -18,14 +18,15 @@ formatBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word formatEnd - format     // +5:  code size
     .byte 3, 0, 0                // +7:  data size (3B scratch), ZP base, ZP len
-    .word (1 << LIB_FILESYS)     // +10: libMask
+    .word (1 << LIB_FSWRITE) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask -- fswrite (the format)
+                                 //      + string (kReadString, the confirmation prompt)
     .byte formatNameEnd - formatName // +12: name len
 formatName:
     .text "format"
 formatNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - formatBinStart), 0
+    HeaderTail(formatBinStart)
 
 .import source "format.inc"
 .label formatEnd = *

@@ -18,18 +18,23 @@
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
-| **Python** | 3.9+ in `.venv` | the generator, gate and publish tools |
+| **Python** | 3.12+ in `.venv` | the generator, gate and publish tools (CI builds and tests on 3.12, so a stdlib call newer than that fails the pull request) |
 | **PowerShell** | 5.1 | every script under `tools/` |
 
 Two facts shape everything else:
 
-- **There are two build systems.** The kernel goes through Ninja, from a
-  `build/build.ninja` that VS64 generates out of `project-config.json`. The task and
-  library binaries and the REU images are built by PowerShell scripts that invoke
-  KickAssembler directly. Both routes call `tools/kick.ps1`, so a failed `.assert`
-  fails the build either way.
+- **There are two build systems, and the kernel has two routes through one of them.**
+  Inside VS Code the kernel goes through Ninja, from a `build/build.ninja` that VS64
+  generates out of `project-config.json`. Where there is no VS Code (CI, a plain
+  checkout) `tools/build-kernel.ps1` assembles `src/main.asm` itself, with the flags
+  that generated rule uses, and writes the same `build/gordon-os.prg` and
+  `build/main.sym`. The task and library binaries and the REU images are built by
+  PowerShell scripts that invoke KickAssembler directly. Every route calls
+  `tools/kick.ps1`, so a failed `.assert` fails the build whichever one ran.
 - **Nothing is bundled.** Every tool location is read at build time from
-  `.vscode/settings.json`, which is gitignored.
+  `.vscode/settings.json`, which is gitignored, or from the `KICKASS_JAR` /
+  `JAVA_EXE` / `NINJA_EXE` / `VICE_EXE` environment variables that stand in for it —
+  which is how CI builds without a settings file.
 
 ```mermaid
 flowchart LR
@@ -124,6 +129,11 @@ python -m pip install Pillow imageio-ffmpeg py65
 is no system package to install and nothing to add to `PATH`. A machine that already has
 an `ffmpeg` works just as well.
 
+**CI builds and tests on Python 3.12** (`.github/workflows/build.yml`), so a stdlib call
+that only exists in a newer release fails there and not in a 3.13 `.venv` — that is how
+`Path.read_text(newline=...)` (3.13+) was caught. Run the venv at the same minor as CI if
+you would rather see those first locally.
+
 ### VS Code extensions
 
 `.vscode/extensions.json` lists what VS Code offers under *Recommended* the first time
@@ -163,15 +173,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-kernel.ps1   # W
 
 What it does, in order:
 
-1. **Four tripwires**, each of which exits non-zero and stops the build:
-   `check-fs-offsets.ps1`, `check-lib-ids.ps1`, `check-zp-indirect.ps1`,
-   `check-header-offsets.ps1` (section 6).
+1. **Six tripwires**, each of which exits non-zero and stops the build:
+   `check-fs-offsets.ps1`, `check-lib-ids.ps1`, `check-header-offsets.ps1`,
+   `verify-jumptable-docs.ps1`, `verify-inventory-docs.ps1` and
+   `check-version.py` (section 6). The last three read the tree alone and take a
+   second; they run here because the drift they catch — a stale address or call count
+   in a document, a version string the docs do not quote — is produced by exactly the
+   kind of change a kernel build is making, and catching it at the build beats
+   catching it in CI after the push.
 2. **Patches the generated `build.ninja`** so its `asm` rule runs
    `tools/kick.ps1` instead of `java -jar KickAss.jar` directly, which is what turns a
    failed `.assert` into a failed build. If the rule is neither the known direct form
    nor the wrapped one, the script throws rather than build something unchecked.
 3. **`ninja -C build -t clean` then `ninja -C build`** — a full rebuild, there is no
    incremental kernel build. (The PRG is briefly absent while that runs.)
+
+Without `build/build.ninja` — CI, or any checkout that was never opened in VS Code —
+step 2 and 3 are replaced by a single KickAssembler invocation through
+`tools/kick.ps1`, with the flags and `-libdir`s of the generated rule, after clearing
+`build/`'s outputs. It writes the same `gordon-os.prg` and `main.sym`, and it fails the
+build on a failed `.assert` exactly as the Ninja route does. Tool paths then come from
+`KICKASS_JAR` / `JAVA_EXE` rather than from a settings file.
 
 Output, all in `build/`:
 
@@ -324,6 +346,7 @@ Each of these is the one place a fact is written down; everything else reads it.
 | `src/kernel/fs-offset.inc` | the REU-FS 24-bit offset macros | the kernel (via `main.asm`) and the task build (via `kernel-data.inc`) |
 | `src/libs/fp.inc` | the `fp.lib` opcode and scratch layout | `fp.lib` and its callers |
 | `src/libs/mouse.inc` | the `mouse.lib` opcodes and the `kArg` result map | `mouse.lib` and its callers |
+| `src/libs/joy.inc` | the `joy.lib` opcode and the `JOY_*` direction/fire bits | `joy.lib` and its callers |
 
 **Generated — never hand-edited:** `tools/assemble-tasks.asm`, `tools/gen-fixups.asm`
 (from `tasks.json`), the call counts in the two `*-call-inventory.md` documents
@@ -332,8 +355,10 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. `docs/plans/` is empty at the
-moment.
+repo carries only plans that still describe work to be done. There is no plan in the repo
+at the moment: the last one, `performance-and-space.md`, closed and lives in
+`Documents/GordonOSPlans/`, and what it left open is in
+[future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -346,6 +371,39 @@ release asset, not deleting the images — the no-toolchain quick start depends 
 them. Nothing enforces that the committed pair matches the sources:
 `check-reu-current.ps1` checks the image against `tasks-out/`, and only a rebuild
 refreshes both.
+
+### The version string, tags and the changelog
+
+The version is one constant — `VERSION` in `src/kernel/kernel.inc` — emitted as the
+screencode string `osVersion` at `$0AD9` and printed by the boot banner and by `ver`.
+It is **exactly six characters**: `v<major>.<minor>` plus a two-letter stage, so
+`v1.0pr` reads "1.0 preview", `v1.0rc` "release candidate" and `v1.0ga` the final
+build. The width is not cosmetic: `osName`/`osVersion` are published
+(`src/tasks/kernel-data.inc`, read by the shell at fixed addresses) and the band around
+them is pinned, so a longer or shorter string moves every address after it — and the
+two-letter stage is what lets the string change without changing its length. Two gates
+make that structural rather than remembered: `.assert "VERSION is 6 characters
+(osVersion ends at $0AE0)"` in `src/main.asm` pins the label `osVersionEnd`, and
+[`tools/check-version.py`](../tools/check-version.py) checks the width, the shape, and
+that the documents quoting the string quote *this* one.
+
+**Cutting a release**, in this order:
+
+1. Bump `VERSION` if the stage changed. A `pr` build and its successor tag share the
+   string; a different *string* is a different stage.
+2. Make `CHANGELOG.md`'s newest heading carry the string, with the delta under it.
+3. Rebuild, then re-shoot the boot screenshot — the banner *is* the screenshot
+   (`tools/shots.py boot`).
+4. Tag `v1.0-pr` (`git tag -a …`, then `git push --tags`).
+
+Tags are `v<major>.<minor>-<stage>` for the first build of a stage and
+`-<stage><n>` after it (`v1.0-pr`, `v1.0-pr2`, `v1.0-rc`), which is why one machine
+string can cover several tagged builds of a stage. The betas worked the other way
+round — one string, `v1.0bt`, for nine tags — which is why `CHANGELOG.md` lists the
+tags *and* says what the machine printed.
+
+A version change alone never needs a `TASK_ABI` bump: it moves no published address.
+Widening the string would, which is exactly what the assert prevents.
 
 ---
 
@@ -361,23 +419,25 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `tools/kick.ps1` | a failed `.assert` — KickAssembler prints `Made N asserts, M FAILED!` and still exits 0, so the wrapper turns that into a non-zero exit | every KickAssembler invocation, both builds |
 | `check-fs-offsets.ps1` | 24-bit REU-FS offset arithmetic: a copy of `reuFsPtr` that drops the bank byte, a hard-coded bank byte, or a 24-bit add whose carry never reaches `+2`. A deliberate case is marked `fs-lint: allow` | kernel + task builds |
 | `check-lib-ids.ps1` | the `LIB_*` ids in `task-header.inc` against the positional descriptor tables in `src/main.asm` — a reorder would load the **wrong library silently** | kernel + task builds |
-| `check-zp-indirect.ps1` | an **indirect operand outside zero page**. `(label),y` addresses zero page only, and KickAssembler does not reject a label above it -- it truncates the operand to the label's LOW BYTE, so `lda (muWcPt),y` with `muWcPt` at `$893A` silently reads the pointer at `$3A`. It assembles, every `.assert` passes, and the fault shows up as a logic bug in the routine. Every name in an indirect operand must resolve below `$100` (a zero-page `.const` or `.label` in the sources, an assembled symbol, or a `.const` chain ending at one); a name that cannot be resolved is a failure, because a check that goes quiet on new code goes quiet exactly when it matters. It reads the sources alone, so a fresh clone has everything it needs -- the symbol files it also consults are build output |
+| `check-zp-indirect.ps1` | an **indirect operand outside zero page**. `(label),y` addresses zero page only, and KickAssembler does not reject a label above it -- it truncates the operand to the label's LOW BYTE, so `lda (muWcPt),y` with `muWcPt` at `$893A` silently reads the pointer at `$3A`. It assembles, every `.assert` passes, and the fault shows up as a logic bug in the routine. Every name in an indirect operand must resolve below `$100` (a zero-page `.const` or `.label` in the sources, an assembled symbol, or a `.const` chain ending at one); a name that cannot be resolved is a failure, because a check that goes quiet on new code goes quiet exactly when it matters. It reads the sources alone, so a fresh clone has everything it needs -- the symbol files it also consults are build output | task build, and CI |
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
-| `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, page-aligned origin | end of the task build |
+| `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
 | `check-mus-commands.py` | `musedit`'s command encoder tables against `gen-mus.py`'s decoder over every pair the format can hold — 30,695 of them, 49 mnemonics — so the editor and the tool that writes test tunes cannot disagree about which bits carry a value, or about the wide phrase encodings | task build, and CI |
 | `check-mus-timing.py` | `musedit`'s duration, unit and bar model against `sidplay.inc`'s own duration routine: the tempo chart re-derived, the two tables compared byte for byte, an 8,192-case sweep of legal and refused lengths, and every one of the 256 tempos given a row unit | task build, and CI |
 | `check-musedit-walk.py` | the host walk model (`mus-sim.py --walk`) against a screen captured from the running editor, line for line — two captures: `immig`'s opening, one command a line, and `katmand`'s, three on a line plus `FLG` and `TEM`. A capture is the grid's 19 rows from a freshly opened tune, so it starts at walk line 1 (the row column is bar-relative); the playhead, the scroll, the split and undo are behaviour, not grid text, and no capture can see them | task build, and CI |
 | `check-musedit-index.py` | that every `(dataPtr),y` access in `musedit.inc` uses a Y set for it: a plain `ldy` within five statements, a computed index (`tay`/`iny`), or a caller-supplied Y in the three routines that take one. The instance buffer is addressed as `(dataPtr),y`, so Y is the index and setting it is half of the access — a half-converted field is a store into the wrong byte, which compiles, passes every other gate, and only shows as a broken screen | task build, and CI |
-| `gen-musedit-glyphs.py -Check`, `gen-musedit-tables.py -Check`, `gen-musedit-msgs.py -Check` | the three generated includes (`musedit-glyphs.inc`, `musedit-tables.inc`, `musedit-msgs.inc`) and `assets/ui/musedit-msgs.bin` against their sources — `musedit-msgs.txt`, `musedit-mnems.txt`, the piano geometry and `sidplay.inc` — so a hand edit is a failure rather than a silent divergence | task build, and CI |
+| `check-lib-call-args.py` | that every call site of an entry with a **`kArg`-block input writes all of it**. `kArg` is shared scratch that any call can clobber, and the assembler cannot see which bytes a routine reads, so a caller that sets only some inputs passes another task's bytes as the rest — a sixth `kSidPlay` input once arrived as garbage and every tune started part-way in |
+| `check-lib-declares.py` | that every library **entry a task calls is declared in its `libMask`**. A library entry is only an address: it starts as `jmp libTrap`/`jsr libLazy` and is patched when the library loads, so nothing in the build ties a call site to the library. An undeclared call still works — `libLazy` loads the library — but with no owner, so `libFree` can never be asked for it and its pages are stranded for the session (`edit` called `kByteToHex` and declared only `filesys`). The entry→library map comes from `libJumpLo` + `libEntryCount` and the ids from `task-header.inc`, and the sources are each task's `.import source` closure. Unused declarations are not flagged (they cost nothing at run time). Libraries get a stricter rule: **a library may call no library entry at all**, because it has no `libMask` and the callee would load with no owner (`fswrite.lib`'s rename once called `kStrlen` and `time.lib` called `kByteToHex`); the libraries come from `tools/tasks.json` | task build, and CI |
+| `gen-musedit-glyphs.py -Check`, `gen-musedit-tables.py -Check`, `gen-musedit-msgs.py -Check`, `gen-shell-msgs.py -Check` | the generated includes (`musedit-glyphs.inc`, `musedit-tables.inc`, `musedit-msgs.inc`, `shell-msgs.inc`), the REU files they describe (`assets/ui/musedit-msgs.bin` as `msgs`, `assets/ui/shell-msgs.bin` as `shell.msg`) — so a hand edit is a failure rather than a silent divergence | task build, and CI |
 
 **Run by hand:**
 
 | Gate | Checks |
 |---|---|
-| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (443 bytes across 28 pockets). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
+| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (260 bytes across 35 pockets). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
 | `verify-jumptable-docs.ps1` | two things: every address in `kernel.md`'s section headings against `jumptable.inc`, and that every entry is headable in **some** doc — `kernel.md`, its owning `lib-*.md`, or an inventory. An entry no document heads is a gap and fails the gate; an entry documented outside `kernel.md` is reported, not failed |
 | `verify-inventory-docs.ps1` | every address quoted in `kernel-call-inventory.md` and `library-call-inventory.md` against `jumptable.inc`, and — through `gen-call-inventory.ps1 -Check` — every call count in them against the tree |
 | `gen-call-inventory.ps1` | the **numbers** in those two documents: totals, per-file breakdowns and the summary figures. `-Check` reports drift and writes nothing; a rewrite touches no prose and no address, and refuses to write if the result is a different shape |
@@ -389,16 +449,31 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `scan-history.py` | history-flavoured comment content in code files: bug numbers, dates, phase markers, change narration (Rule 14 categories). It reports per category and skips `docs/`, `reference/`, the generated folders and the vendored ports (`ehbasic.asm`, `sidplay.inc`, `basicedit.inc`, `filesys.asm`), whose comments are their upstream author's. Its report files (`tools/hist_*.txt`) are gitignored |
 | `check-ascii.py` | any non-ASCII byte in a code file (Rule 19 — the toolchain is CP1252-hostile, and a non-ASCII character inside a `.text` string emits a wrong screen code). Data files (`src/corpus/*.bas`, `charsets/*`, `src/banners/*`, `music/*`, `reference/**/*.md`) are exempt |
 | `check-links.py` | that every relative link in the tracked Markdown resolves. Fenced and inline code are skipped, so a syntax example is not read as a link; the two binaries-repo templates are excluded and are checked by `publish-binaries.ps1` in their published layout |
+| `check-version.py` | the version string: that `VERSION` is defined once, is exactly 6 characters, has the `v<major>.<minor><stage>` shape, and that `README.md`, `tools/README.binaries.md` and `CHANGELOG.md`'s newest release heading quote *that* string. `--list` prints the string and where it is quoted; the width rule and the release steps are in [§5](#the-version-string-tags-and-the-changelog) |
 
-**Run by CI, on every push and pull request** (`.github/workflows/gates.yml`): `check-fs-offsets`,
-`check-lib-ids`, `check-zp-indirect`, `check-zp-map.py`, `check-header-offsets`,
-`gen-task-asm -Check`, `verify-jumptable-docs`, `verify-inventory-docs`, `check-ascii.py`,
-`check-links.py`, `check-mus-commands.py`, `check-mus-timing.py`, `check-musedit-walk.py`,
-`check-musedit-index.py`, the three `gen-musedit-* -Check` steps, and `scan-history.py` as a read-out — the half of the build that
-needs no assembler and no emulator. The rest need built binaries under `tasks-out/` or `build/`,
-so they run locally after a build. A gate that reads the tree only belongs in the workflow as well
-as in the build: a change to `musedit`'s command tables, its duration model or one of its generated
-includes has to fail a pull request, not wait for someone to run the task build.
+**Run by CI, on every push and pull request.** Two workflows, split by what they need.
+`.github/workflows/gates.yml` is the source-only half — no assembler, no emulator:
+`check-fs-offsets`, `check-lib-ids`, `check-zp-indirect`, `check-zp-map.py`,
+`check-header-offsets`, `gen-task-asm -Check`, `verify-jumptable-docs`,
+`verify-inventory-docs`, `check-ascii.py`, `check-links.py`, `check-mus-commands.py`,
+`check-mus-timing.py`, `check-musedit-walk.py`, `check-musedit-index.py`,
+`check-lib-declares.py`, `check-lib-call-args.py`, the three `gen-musedit-* -Check` steps,
+`gen-shell-msgs.py -Check`,
+`check-version.py`, and `scan-history.py` as a read-out. `.github/workflows/build.yml` assembles the tree,
+then checks what came out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1`
+(with every gate above that it runs), `build-reu.ps1` on the fresh binaries,
+`check-reu-fs.ps1`, `measure-cycles.py --max tools/cycle-ceilings.json` and
+`tests/run_py65.py`. A gate that reads the tree only belongs in the workflow as well as
+in the build: a change to `musedit`'s command tables, its duration model or one of its
+generated includes has to fail a pull request, not wait for someone to run the task
+build.
+
+The cycle ceilings are what makes "faster" checkable in the other direction: a path
+that got *slower* fails, and raising a number in
+[cycle-ceilings.json](../tools/cycle-ceilings.json) is a deliberate commit with its
+reason in the message. The figures are total cycles (CPU plus DMA stall) for one path,
+entry to return, and they are deterministic — py65 executes the code, so a machine
+cannot move them.
 
 > **A check that cannot be shown to fail is not a check.** `tools/probes/` holds the
 > negative fixtures: `check-header-offsets.ps1 -Path tools/probes` must exit 1 and name
@@ -531,6 +606,16 @@ doc states the fact in its own words instead of linking it. Relative links are t
 trap: a root-level file and a guide under `docs/` address the same image differently, which is
 why `docs/img/` is the shared spelling rather than the root.
 
+### The test suites
+
+[tests/README.md](../tests/README.md) covers both: **py65** tests of kernel routines and
+library entries (`python tests/run_py65.py`, seconds, no emulator window; `--base DIR`
+also compares against an earlier build, which is how a layout change is shown not to
+change behaviour) and scripted **VICE** sessions (`tests/vice/*.py`: the broad session,
+`musedit` playback, `basic`, the shell's printed text with and without `shell.msg`,
+screenshots) that boot a copy of a scratch REU image and
+write a log to diff between two builds.
+
 ### Driving the emulator from a script
 
 `tools/` carries four VICE automation helpers for checking behaviour without typing at
@@ -581,7 +666,7 @@ numbers to compare before and after a change.
 |---|---|
 | `audit-clobbers.py` | checks the kernel's X, Y and A preservation claims against the emitted code, with a path-sensitive walk of the control-flow graph; `--all` lists the claims that hold, `--callers` flags a carried register read after a call, `--probe NAME` prints one routine's verdicts, `--selftest` re-checks the analysis itself |
 | `vsf-pool-audit.py` | reads a VICE `.vsf`, prints the pool's owners and cross-checks them against the pool **bitmap**; `--diff A.vsf B.vsf` compares two snapshots, `--list` prints the module directory |
-| `measure-cycles.py` | runs the built kernel under **py65** and counts the cycles of its hot paths: `switchTask` (a task switching to itself, two tasks, with and without a ZP window), the IRQ prologue, `kbPoll`, `findNextAlive`, `printChar`/`blitChar`/`fontGlyph`, `reuWait`. An emulated REU really performs each transfer against a copy of `reu/REU.bin` and charges one stall cycle per byte; kernel state is set by hand per path, not booted. `--only switch\|irq\|text\|reu` runs one group. Run it with the `.venv` python |
+| `measure-cycles.py` | runs the built kernel under **py65** and counts the cycles of its hot paths: `switchTask` (a task switching to itself, two tasks, with and without a ZP window), the IRQ prologue, `kbPoll`, `findNextAlive`, `printChar`/`blitChar`/`fontGlyph`, `reuWait`. An emulated REU really performs each transfer against a copy of `reu/REU.bin` and charges one stall cycle per byte; kernel state is set by hand per path, not booted. It also checks the text path: `blitChar` and `fontGlyph` are run for all 256 screen codes against the font bytes in the image, and a mismatch exits 1. `--only switch\|irq\|text\|reu` runs one group, and `--max <file>` checks every measured path against a ceiling — that is the CI form (`.github/workflows/build.yml`) and the file is [cycle-ceilings.json](../tools/cycle-ceilings.json): a path over its ceiling, or a ceiling that matches no row, exits 1, and raising a number is a deliberate commit. The emulated machine itself -- the PRG + REU + symbols loader, the REU/DMA model and the kernel-state helpers it and `tests/py65/*` both use -- lives in [py65kernel.py](../tools/py65kernel.py), so a cycle figure and a test always describe the same hardware. Run it with the `.venv` python |
 
 **A clobber list is a contract, and the assembler cannot check one** — it sees no
 registers. `audit-clobbers.py` extracts the claims from the headers in `src/kernel/` (X,
@@ -677,6 +762,8 @@ generator lives in `tools/`:
 | Pictures `assets/pics/*.pic` | the source image `assets/pics/*-src.png`, which names its own conversion: `-mc-` before `-src` (or a leading `mc-`) is multicolour, `-dither-` error-diffuses (optionally `-dither45-` for 45%) | `img2pic.py` (Pillow) | `$assets` in `build-reu.ps1` |
 | UI band `assets/ui/gpui.bin`, `gpuimc.bin` | the ASCII art `assets/ui/gpui.txt`: one 16x16 picture a tool, the last two being the MODE tile's two faces | `gen-ui.py --mode std` / `--mode mc` | `$assets` in `build-reu.ps1` |
 | musedit's text `assets/ui/musedit-msgs.bin` + `src/tasks/dynamic/musedit-msgs.inc` | `assets/ui/musedit-msgs.txt`: one quoted string a line, in slot order; and `assets/ui/musedit-mnems.txt`: one quoted mnemonic a line, in id order, whose line number is the id the grid prints it under | `gen-musedit-msgs.py` | `$assets` in `build-reu.ps1`, and `-Check` in `build-tasks.ps1` |
+| the shell's text `assets/ui/shell-msgs.bin` + `src/tasks/dynamic/shell-msgs.inc` | `assets/ui/shell-msgs.txt`: one quoted string a line, in slot order — a message longer than a slot is split across consecutive entries that the shell prints one after the other | `gen-shell-msgs.py` | `$assets` in `build-reu.ps1` (as `shell.msg`), and `-Check` in `build-tasks.ps1` |
+| `pan`'s test pattern `assets/gfx/pan.wid` | the generator itself: a 640 x 400 grid with diagonals and each 64 x 80 block labelled with its column and row digits, in the hires bitmap's cell order 80 cells wide | `gen-pan-pattern.py` (`-Check` says whether the file is current) | `$assets` in `build-reu.ps1` |
 | musedit's piano `src/tasks/dynamic/musedit-glyphs.inc` | one geometry at the top of the generator: eight octaves over the 40-cell width, so a key is 5.7 px wide and every octave edge falls on a cell edge. The cell bytes and the two hit tables are derived from that one geometry, so a glyph and the key it answers cannot disagree | `gen-musedit-glyphs.py` | `-Check` in `build-tasks.ps1` (it is compiled into the task, so nothing is seeded) |
 | musedit's tempo table `src/tasks/dynamic/musedit-tables.inc` | `src/libs/sidplay.inc` — the player's own `DataTempoTable`, **parsed and copied** rather than restated, so the editor's triplet base is the player's byte for byte | `gen-musedit-tables.py` | `-Check` in `build-tasks.ps1` (compiled into the task) |
 | Animation `assets/anim/<film>/*.anm` + `<film>.inf` | a video that is **not** in the tree — see below | `gen-anim.py` (Pillow; the frames are extracted with an FFmpeg first), which is also where the colour / greyscale / tone-curve choice lives | every `assets/anim/*/` `*.anm` and `*.inf` |

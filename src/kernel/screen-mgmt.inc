@@ -160,114 +160,8 @@ asReuse:
     jsr loadSlotRegion          // restore region from slot tail (X=curTask)
     clc; cli; rts
 
-// --- shareScreen -- attach curTask to target X's surface ---
-//  Input:  X = target task (must have a surface)
-//  Output: C=1 if target has no surface
-//  Clobbers: A, Y. X preserved (the target slot) -- a caller holding a
-//  task index across this call keeps it.
-shareScreen:
-    sei
-    lda screenAlloc,x
-    bne shGo
-    sec; cli; rts
-shGo:
-    ldy curTask
-    lda screenAlloc,y
-    beq shCopy
-    // curTask already owns a surface -- free its slot first
-    lda screenOwner,y
-    cmp #$ff
-    bne shCopy
-    tya; pha                    // save curTask
-    txa; pha                    // save target
-    tya; tax                    // X = curTask (owner)
-    jsr surfFreeSlot
-    pla; tax                    // restore target
-    pla; tay                    // restore curTask
-shCopy:
-    txa; sta screenOwner,y      // curTask shares target
-    lda #1; sta screenAlloc,y
-    lda taskGfxReuLo,x; sta taskGfxReuLo,y
-    lda taskGfxReuHi,x; sta taskGfxReuHi,y
-    lda taskGfxReuBank,x; sta taskGfxReuBank,y
-    lda screenKind,x; sta screenKind,y
-    lda taskGfxBorder,x; sta taskGfxBorder,y
-    lda taskGfxBg0,x; sta taskGfxBg0,y
-    lda taskGfxBg1,x; sta taskGfxBg1,y
-    lda taskGfxBg2,x; sta taskGfxBg2,y
-    lda taskTextColor,x; sta taskTextColor,y
-    lda taskCursorColor,x; sta taskCursorColor,y
-    lda taskScrollTop,x; sta taskScrollTop,y
-    lda taskScrollBottom,x; sta taskScrollBottom,y
-    lda #0; sta taskShadowFlag,y   // surface changed -- shadow is stale
-    // Seed the global cursor from the framebuffer tail if the shared
-    // surface is displayed -- prevents stale cursor from the previous
-    // task corrupting the first svCurSave for this sharer.
-    lda kbFocus
-    cmp #$ff
-    beq shDone
-    lda screenOwner,y           // = X (just set by shCopy)
-    cmp kbFocus                 // X == kbFocus? (common case: ps shares shell)
-    bne shDone
-    lda GFX_MATRIX_BASE + GFX_CURSOR_COL; sta cursorCol
-    lda GFX_MATRIX_BASE + GFX_CURSOR_ROW; sta cursorRow
-shDone:
-    clc; cli; rts
-
-// --- takeScreenOwnership -- transfer source X's surface to curTask ---
-//  Input:  X = source task (must own: screenAlloc=1, screenOwner=$FF)
-//  Output: C=1 if source has no owned surface
-//  Clobbers: A, Y. X preserved (the source slot)
-takeScreenOwnership:
-    sei
-    lda taskState,x
-    beq tsoOk                   // DEAD -> OK
-    jmp tsoFail
-tsoOk:
-    lda screenAlloc,x
-    bne tsoHasAlloc
-    jmp tsoFail
-tsoHasAlloc:
-    lda screenOwner,x
-    cmp #$ff
-    beq tsoHasOwn               // source owns -- continue
-    jmp tsoFail                 // source doesn't own -- fail (far: jmp)
-tsoHasOwn:
-    ldy curTask
-    lda screenAlloc,y; beq tsoCopy
-    lda screenOwner,y; cmp #$ff; bne tsoCopy
-    // taker owns a surface -- free its slot
-    tya; pha                    // save curTask
-    txa; pha                    // save source
-    tya; tax                    // X = curTask (taker)
-    jsr surfFreeSlot
-    pla; tax                    // restore source
-    pla; tay                    // restore curTask
-tsoCopy:
-    lda taskGfxReuLo,x; sta taskGfxReuLo,y
-    lda taskGfxReuHi,x; sta taskGfxReuHi,y
-    lda taskGfxReuBank,x; sta taskGfxReuBank,y
-    lda screenKind,x; sta screenKind,y
-    lda taskGfxBorder,x; sta taskGfxBorder,y
-    lda taskGfxBg0,x; sta taskGfxBg0,y
-    lda taskGfxBg1,x; sta taskGfxBg1,y
-    lda taskGfxBg2,x; sta taskGfxBg2,y
-    lda taskTextColor,x; sta taskTextColor,y
-    lda taskCursorColor,x; sta taskCursorColor,y
-    lda taskScrollTop,x; sta taskScrollTop,y
-    lda taskScrollBottom,x; sta taskScrollBottom,y
-    lda #1; sta screenAlloc,y
-    lda #$ff; sta screenOwner,y
-    lda #0; sta taskShadowFlag,y   // surface changed -- shadow is stale
-    lda #0; sta screenAlloc,x
-    sta screenOwner,x
-    sta screenKind,x
-    sta taskGfxReuLo,x
-    sta taskGfxReuHi,x
-    sta taskGfxReuBank,x
-    clc; cli; rts
-tsoFail:
-    sec; cli; rts
+// shareScreen, takeScreenOwnership, viewScreen and setCursorColor are screen.lib's
+// (src/libs/screen.asm); their jump-table entries load it on first use.
 
 // --- setTextColor -- set current surface's text (foreground) color ---
 //  Input: A = color (0-15)
@@ -275,15 +169,6 @@ tsoFail:
 setTextColor:
     ldx curTask
     sta taskTextColor,x
-    rts
-
-// --- setCursorColor -- set current surface's cursor color (stored; the
-//  XOR block cursor ignores it for now) ---
-//  Input: A = color (0-15)
-//  Clobbers: A, X (X = curTask)
-setCursorColor:
-    ldx curTask
-    sta taskCursorColor,x
     rts
 
 // --- freeScreen -- release curTask's surface ---
@@ -319,15 +204,6 @@ fsDetach:
 fsDone:
     cli
     rts
-
-// --- viewScreen -- switch VIC display to X's surface (kbFocus unchanged) ---
-//  Input: X = task index (preserved)
-viewScreen:
-    lda kbFocus; sta kArg       // fromTask = current focus
-    txa; pha                    // save toTask
-    jsr doGfxSwitch             // unified surface switch
-    pla; tax                    // restore X (toTask)
-    clc; rts
 
 // --- switchView -- change what VIC displays + transfer kbFocus ---
 //  Input: X = target task index (preserved)

@@ -59,12 +59,8 @@ syscallBad:
     rts
 
 // Jump table -- indexed by syscall number x 2. Order MUST match numbers.
-//  WARNING: THE TABLE MUST END BELOW $0F00, the sprite band's first slot. A slot's
-//  art is DMA'd over its whole 64 bytes, and the SYS_SLEEP entry's lo/hi bytes land
-//  at $0F01/$0F02 -- inside that slot -- so art there replaces the handler address
-//  with sprite pixels and the dispatcher jumps to whatever they leave. main.asm
-//  asserts the clearance; the size pad in init.inc is what holds the table's
-//  address, so its length and SYSCALL_COUNT x 2 have to be kept in step.
+//  The size pad in init.inc is what holds the table's address, so its length
+//  and SYSCALL_COUNT x 2 have to be kept in step.
 syscallTbl:
     .word sysExit              // 0
     .word sysSpawn             // 1
@@ -82,14 +78,102 @@ syscallTbl:
     .word sysSleep             // 13
 
 // ==========================================
-//  WARNING: PINNED -- this block does NOT sit in the kernel core's sequential layout.
-//  $0F00-$0FBF must stay FREE for three sprite slots: it is the only
-//  64-byte-aligned space left in VIC bank 0 ($1000-$1FFF is char ROM to the
-//  VIC, $2000-$3FFF is the framebuffer).
+//  kbAnyKey -- is any key down at all?
+// ==========================================
+//  kbPoll's first question, because the answer is "no" for nearly every tick
+//  and the alternative is the shift probes plus an 8-column scan (434 -> 95
+//  cycles). Driving every column low at once and reading the rows answers it in
+//  one port read: $FF means nothing is down.
+//
+//  It lives here, not in the $E11A band beside kbPoll, because every address in
+//  that band is pinned ABI and the band's `$ea` sled pays for exactly the call
+//  site (5 bytes) and no more.
+//
+//  In:  --     Out: A = $DC01 after settling; Z=1 iff no key is down ($FF)
+//  Clobbers: A only. $DC00 is left at $00 (every column low) -- the per-column
+//  scan sets it again before every read, and a port-1 joystick only ever pulls
+//  $DC01 low, which simply falls through to the full scan.
+kbAnyKey:
+    lda #0
+    sta $dc00                   // PA0-PA7 all low: any key pulls a row low
+    lda $dc01
+    lda $dc01                   // the settle the per-column scan also waits for
+    cmp #$ff                    // A stays $FF, so the caller's release path sees it
+    rts
+
+// ==========================================
+//  reuDma8 -- 8 bytes from the REU to a C64 address, split at a bank top
+// ==========================================
+//  The font DMA is one 8-byte read, and a font file can start at any byte of the
+//  filesystem (files are packed, and `compact` moves them). A transfer must stop
+//  at the end of its bank: an 8-byte read that reached $FFFF would go on at
+//  $0000 of the SAME bank on some REUs, which is a different glyph. So a source
+//  in the last 7 bytes of a bank becomes two transfers: the tail of this bank,
+//  then the rest at $0000 of the next one.
+//
+//  In:  A = the REU bank, $DF02/$DF03 = C64 destination, $DF04/$DF05 = REU
+//       address, $DF06 = the REU bank
+//  Out: 8 bytes written there; $DF01-$DF08/$DF0A used
+//  Clobbers: A, X, Y
+//  WARNING: THE BANK IS TAKEN IN A, NEVER READ BACK FROM $DF06. On a REU larger
+//  than 512 KB the bank latch's upper bits read as 1s, so $DF06 gives bank|$F8
+//  and "+1" from it would give bank 0. The second transfer's REU address and
+//  bank are written whole; its C64 address is the one the first transfer left
+//  in $DF02/$DF03 (no autoload: the REU advances it past the bytes it moved --
+//  the same behaviour reuRun's pieces are built on).
+//  Callers hold SEI -- the REU registers are shared with the scheduler.
+//  The tests run in X, so the bank stays in A and the common path pays nothing
+//  for it.
+reuDma8:
+    ldx #0
+    stx $df0a                   // increment both addresses (both transfers)
+    stx $df08                   // length hi: neither transfer is a full page
+    ldx $df05
+    inx
+    bne r8One                   // not the top of a bank ($FF + 1 = 0)
+    ldx $df04
+    cpx #$f9
+    bcc r8One                   // $F9-$FF is the only crossing start
+    tay                         // the bank
+    txa
+    eor #$ff
+    tax                         // $FF - lo = len1 - 1 (0..6)
+    inx                         // len1: 1..7 bytes to the bank's end
+    stx $df07
+    lda #$91
+    sta $df01                   // transfer 1: the tail of this bank
+    lda #0
+    sta $df04                   // the rest starts at the next bank's $0000
+    sta $df05
+    iny
+    sty $df06                   // the next bank, from the bank passed in
+    txa
+    eor #$ff
+    clc
+    adc #9                      // len2 = 8 - len1: 1..7, never 0
+    bne r8Len                   // always
+r8One:
+    lda #8
+r8Len:
+    sta $df07                   // length lo; hi is 0 (written above, and the
+    lda #$91                    //   REU leaves 0 after transfer 1)
+    sta $df01
+    rts
+
+//  The NMI frame timer's boot set-up, at the end of the core's first part.
+.import source "frame-timer.inc"
+.assert "frame-timer.inc fits below clearKArgShadow", frameTimerEnd <= clearKArgShadow, true
+//  The REU primitives' piecewise trigger (reuRun), right after it.
+.import source "reu-run.inc"
+.assert "reu-run.inc fits below clearKArgShadow", reuRunEnd <= clearKArgShadow, true
+
+// ==========================================
+//  WARNING: PINNED -- this block does NOT sit in the kernel core's sequential layout:
+//  it has its own run at $1C6E.
 //  Relocating it needs no glue: the routine is entered from syscallTbl by an
 //  assemble-time .word, and it ends in `jmp reschedule`, so nothing falls
 //  through into it. 78B into an 82B run ($1CBF is the last byte; $1CC0 is
-//  spriteFrame). $0EFA-$0FCB is free.
+//  spriteFrame).
 .pc = $1C6E
 // ==========================================
 //  sysExit (0) -- terminate current task
@@ -99,12 +183,11 @@ syscallTbl:
 // ==========================================
 sysExit:
     ldx curTask
-    // NOTE: do NOT clear screen fields here. Boot relies on them
-    // surviving exit so shell can take ownership via kTakeScreenOwnership.
-    // Tasks that exit voluntarily should call kFreeScreen themselves.
-    // sysKill handles forcible cleanup.
     lda #0
     sta taskState,x             // mark DEAD
+    //  The display goes first, WHILE OUR SURFACE STILL EXISTS: transferFocusAway
+    //  saves the framebuffer into the outgoing owner's slot, so a task that had
+    //  already freed it would blank the display and leave kbFocus = $FF.
     jsr transferFocusAway       // auto-switch focus+display if needed
     jsr shrinkTotalTasks
     // Release semaphores owned by this task (mutex ownership only)
@@ -140,13 +223,23 @@ seNext:
     lda cursorCol; sta GFX_MATRIX_BASE + GFX_CURSOR_COL
     lda cursorRow; sta GFX_MATRIX_BASE + GFX_CURSOR_ROW
 seNoCurFlush:
+    //  Release the surface we owned, so an exit can never leak one of the 28
+    //  slots: owner -> the slot goes back to the bitmap and our sharers detach,
+    //  sharing -> we detach, no surface -> nothing. This is freeScreen, the same
+    //  path kFreeScreen takes, and it runs AFTER the flush above because that
+    //  flush needs the surface alive.
+    //  A surface GIVEN AWAY is not ours to free: kTakeScreenOwnership copies it to
+    //  the taker and clears the giver's screenAlloc/owner/taskGfxReu*, so there is
+    //  nothing here to find. Nothing else needs the dying task's screen fields:
+    //  boot marks itself DEAD directly (it owns no surface), and no task may read
+    //  another's record across an exit.
+    jsr freeScreen              // clobbers A, X (and kArg..+3 through surfFreeSlot)
     jmp reschedule              // never returns
 .label sysExitMovedEnd = *
 
 // ==========================================
-//  WARNING: PARTLY PINNED -- spawnCore is split. $0F00-$0FBF must stay free for sprite
-//  slots 5-7, so the opening 132B lives at $1796 and is cut at `scFree`, rejoined
-//  with a 3-byte `jmp` (see the SEAM note at the cut).
+//  WARNING: PARTLY PINNED -- spawnCore is split: the opening 132B lives at $1796 and
+//  is cut at `scFree`, rejoined with a 3-byte `jmp` (see the SEAM note at the cut).
 //  The cut point is chosen so the remainder ($0FCC-$10D8) keeps its addresses --
 //  every branch in it targets a label inside it, so nothing downstream shifts and
 //  no +/-128 branch needs converting (Rule 4).
@@ -334,6 +427,14 @@ scSetAlive:
     sta screenAlloc,x
     sta screenOwner,x
     sta taskShadowFlag,x
+    //  WARNING: and the sleep counter, or a slot recycled from a task killed
+    //  mid-sleep hands the loader's own TA_SLEEPING hold a count that expires:
+    //  one tick then flips the new task ALIVE while dlRegister is still patching
+    //  its libraries, and the tick's own switchTask runs it. `sysSleep` is the
+    //  only other writer, so this is the slot's starting state. Zero wraps the
+    //  IRQ's decrement to $FF, which is 255 ticks (4.3 s) -- far longer than any
+    //  load.
+    sta taskSleepTicks,x
     lda #1
     sta taskState,x             // mark ALIVE
     sta taskPriority,x          // initialise priority (A still = 1)
@@ -633,6 +734,9 @@ skOwnFree:
 //  the jmp irqRet below), which pops the
 //  saved registers and RTIs back into the
 //  task at the instruction after JSR syscall.
+//  switchTask takes the same return when
+//  nothing else is runnable, without touching
+//  the frame.
 //
 //  Stack frame built (bottom -> top, $01FA->$01FF):
 //    Y, X, A, SR, PCL, PCH
@@ -957,20 +1061,17 @@ stNameCopyDone:
     jsr kByteToDec              // writes digits at (kPtr), Y=count
     lda #0; sta (kPtr),y        // null-terminate
     // compute + store REU address: REU_THREAD_NAME + childSlot * 16
-    //  WARNING: The x16 OVERFLOW rides the CARRY, and `REU_THREAD_NAME`'s low byte
+    //  WARNING: the x16 OVERFLOW rides the CARRY, and `REU_THREAD_NAME`'s low byte
     //  is $00 (asserted in main.asm) -- so there is nothing to add to the low
-    //  byte, and nothing may clear C on the way to the high one. The old
-    //  `clc / adc #<REU_THREAD_NAME` threw that carry away, so slots 16-23 --
-    //  exactly the ones that overflow, since 16 x 16 = $100, and the table is
-    //  sized for MAX_TASKS (24) -- addressed $C0xx instead of $C1xx and wrote
-    //  their name over the child 16 slots earlier, so two live thread children
-    //  showed each other's name in `ps`. STA leaves
-    //  C alone, which is what carries it. (The `clc`-then-`adc #0` idiom just
-    //  above is the other case: `nameBuf` is a C64 address whose low byte is
-    //  real, so there its low add DOES need the clc and its own carry.)
+    //  byte, and nothing may clear C on the way to the high one, or the slots from
+    //  16 up (16 x 16 = $100, and the table holds MAX_TASKS of them) would address
+    //  $C0xx instead of $C1xx and write their name over the child 16 slots
+    //  earlier. STA leaves C alone, which is what carries it. (The `clc`-then-
+    //  `adc #0` idiom just above is the other case: `nameBuf` is a C64 address
+    //  whose low byte is real, so its low add DOES need the clc and its own carry.)
     ldx kArg+2                  // child slot
     txa
-    asl; asl; asl; asl          // x16: A = lo byte, C = bit 8 (slot 23 -> $170)
+    asl; asl; asl; asl          // x16: A = lo byte, C = bit 8 (slot 16 -> $100)
     sta taskThreadNameReuLo,x
     sta kArg                    // REU addr lo (DMA arg)
     lda #>REU_THREAD_NAME
@@ -1071,3 +1172,5 @@ cgNo:
 kernelCoreEnd:
 
 .encoding "screencode_mixed"
+
+

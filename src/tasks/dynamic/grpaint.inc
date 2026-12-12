@@ -493,7 +493,7 @@ gpInitTrk:
 
 // --- gpNoArt -- the pointer's art did not resolve ---
 //  The canvas exists and is on screen, so it goes first: the display back to the
-//  shell (BEFORE the free -- a surfless exit blanks the display, edit's rule),
+//  shell (BEFORE the free -- the display must never point at a freed surface),
 //  then the canvas is freed, and then the report takes a screen of its own like
 //  every other failure.
 gpNoArt:
@@ -3536,7 +3536,7 @@ gpWsBase:
     asl
     asl                          // slot x 16 IS the hi byte of slot x 4KB
     sta kArg+1
-    lda #>REU_WS_BASE
+    lda #REU_WS_BANK
     adc #0                       // the shift's carry: slots past 15 are in the next bank
     sta kArg+2
     rts

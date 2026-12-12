@@ -41,10 +41,10 @@
 //  loader copies the code per instance, so those bytes are per-instance RAM.
 //
 //  sid.lib drives the Sidplayer out of ZP $02-$0A, so this task declares the
-//  ZP window SID_ZP_BASE/SID_ZP_LEN. libMask: filesys (bit 1) for the find/load
-//  above and sid (bit 5) for the player. The filesys reference is dropped with
-//  kLibHold as soon as the tune is found or in RAM, so playing costs sid.lib's
-//  pages only -- the streamed player reads the REU through a kernel entry.
+//  ZP window SID_ZP_BASE/SID_ZP_LEN. libMask: sid (bit 5) only -- the find and the
+//  load above are KERNEL entries (kReuFindFile/kReuLoad), and so is the streamed
+//  player's page fetch (kReuDmaRange), so playing costs sid.lib's pages and no
+//  filesystem page at all.
 
 .encoding "screencode_mixed"
 
@@ -62,14 +62,14 @@ sidplayBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word sidplayEnd - sidplayMain  // +5: code size
     .byte 27, SID_ZP_BASE, SID_ZP_LEN  // +7: data size, ZP base, ZP len
-    .word (1 << LIB_FILESYS) | (1 << LIB_SID)  // +10: libMask
+    .word (1 << LIB_SID)  // +10: libMask
     .byte sidplayNameEnd - sidplayName  // +12: name len
 sidplayName:
     .text "sidplay"
 sidplayNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - sidplayBinStart), 0
+    HeaderTail(sidplayBinStart)
 
 // --- Task entry (first label in the code body = spawn address) ---
 sidplayMain:
@@ -173,8 +173,8 @@ spAlloc:
 spDoMalloc:
     jsr kMalloc
     bcc spMemOk
-    jmp spFailMem                // no space -> say so, then exit (long branch:
-spMemOk:                         //   the kLibHold call below pushed it past 127)
+    jmp spFailMem                // no space -> say so, then exit (a long branch:
+spMemOk:                         //   the setup below pushes the target out of range)
     ldy #16
     lda kPtr
     sta (dataPtr),y              // stash buffer lo
@@ -197,13 +197,8 @@ spMemOk:                         //   the kLibHold call below pushed it past 127
     jmp spFailLoad               // unreadable -> free, say so, exit
 spLoaded:
 
-    //  The tune is in RAM and filesys.lib has done its job -- but a declared lib
-    //  stays resident until the task EXITS, so it would sit in the pool for the
-    //  whole song (~11 pages) and make the loader evict/restore other tasks
-    //  around the player: the gaps in the music that the inline player never had.
-    //  Hold only sid.lib and hand the rest back now.
-    lda #(1 << LIB_SID)          // lib 5 = sid.lib (the one we still need)
-    jsr kLibHold
+    //  The tune is in RAM. This task declares sid.lib and nothing else, because
+    //  kReuFindFile/kReuLoad are KERNEL entries: there is no library to hand back.
 
     // Hand the tune to sid.lib: kPtr = image, kArg = delay, kArg+1 = repeats.
     // kSidPlay blocks until the tune has played its repeats (0 = forever) and
@@ -288,9 +283,6 @@ spStrMemOk:
     adc #2
     sta (dataPtr),y              // window 2
 
-    lda #(1 << LIB_SID)          // sid.lib only: the pager is the kernel's
-    jsr kLibHold
-
     lda dataPtr                  // kPtr = the config block
     clc
     adc #18
@@ -328,10 +320,10 @@ spFreeBuf:
 //  A task with no screen can show nothing, and `libLoadFail`'s message lands
 //  nowhere either, so a silent instant exit is the default -- the player returns
 //  "normally" having played nothing, and the user sees no music and no message.
-//  So a failure takes a screen, says what went wrong, waits for a key and hands
-//  the display back -- edit.inc's edGiveDisplay recipe, plus the rule that the
-//  live blink block must be un-drawn (SEI'd, no syscall in the window) before
-//  kSwitchView takes the display.
+//  So a failure takes a screen, says what went wrong, waits for a key, and exits --
+//  the exit hands the display over and frees the screen. The live blink block must
+//  be un-drawn (SEI'd, no syscall in the window) before kSwitchView takes the
+//  display.
 spFailTune:                      // "? tune <name>"
     lda #<spMsgTune
     sta spMsgLo
@@ -374,7 +366,8 @@ spFailNo2:
     jmp spReport
 
 //  spReport -- show spMsg (+ spMsg2 when non-zero) on a fresh screen, wait for a
-//  key, hand the display back, free the surface and exit. Clobbers everything.
+//  key, then exit -- which hands the display back and frees the screen. Clobbers
+//  everything.
 spReport:
     lda #$0b                     // DEFAULT_BORDER_COLOR (dark grey)
     sta kArg
@@ -419,22 +412,7 @@ spSurfOk:
     jsr kPrintString             // the file name, when there is one
 spReportWait:
     jsr kWaitKey                 // hold the message on screen until acknowledged
-    //  Hand the display back BEFORE freeing our surface (edGiveDisplay).
-    lda #SYS_GETTID
-    jsr syscall
-    cmp kbFocus
-    bne spReportFree             // we do not hold it -- nothing to hand back
-    tax
-    lda taskParent,x
-    cmp #$ff
-    beq spReportFree
-    tax
-    lda taskState,x
-    beq spReportFree             // parent is dead -- sysExit's hand-off decides
-    jsr kSwitchView
-spReportFree:
-    jsr kFreeScreen
-    jmp spExit
+    jmp spExit                   // the exit hands the display over and frees the screen
 
 // --- spLoadPtr -- kPtr = the stashed buffer (data+16/+17) ---
 //  A kernel or library call between the kMalloc that returned the buffer and

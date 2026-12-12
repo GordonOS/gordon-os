@@ -6,12 +6,24 @@
 //  one place -- same pattern as pool.inc for pool geometry.
 
 // --- Task slot limit ---
-.const MAX_TASKS = 24         // change to resize all arrays
+//  38 per-task arrays are this long, so the constant is the whole cost of a slot: four
+//  slots are ~152 B of kernel RAM. Every reader bounds itself with `cpx #MAX_TASKS` and
+//  every table is `.fill MAX_TASKS`, so the arrays follow on their own. Three things are
+//  written per slot by hand and must move with it: gxSetGfxColor's `selector*MAX_TASKS`
+//  stride (gfx.asm, asserted against the array spacing in main.asm), the published
+//  taskGfx*/taskFine*/taskHook* addresses (kernel-data.inc, asserted in main.asm), and
+//  the REU block geometry below (asserted page-whole and below $D000).
+.const MAX_TASKS = 20         // change to resize all arrays
 
+//  The SID player's published position block (8 B, src/libs/sid.asm): each voice's
+//  next-command offset at +0..+5 and the pass's jiffies at +6..+7. The kernel
+//  reserves the bytes (main.asm, the $4000 data block); sid.lib writes them and
+//  musedit reads them.
+.const SID_POS_BLOCK = $4015
 //  The scheduler's tick counter (src/kernel/irq.inc increments it once per CIA
-//  Timer A interrupt). Published to tasks at a fixed address -- see
-//  src/tasks/kernel-data.inc, which names the same byte for task builds.
-.const tickCount = $54AA
+//  Timer A interrupt), the byte after the SID block. Published to tasks at a fixed
+//  address -- see src/tasks/kernel-data.inc, which names the same byte for task builds.
+.const tickCount = SID_POS_BLOCK + 8
 
 // --- Semaphore pool ---
 .const MAX_SEMAPHORES = 4     // counting semaphores for task synchronisation (0=unavailable, 1-255=available slots)
@@ -22,6 +34,12 @@
 .const TA_PAUSED = 2          // task suspended (skipped by scheduler)
 .const TA_SLEEPING = 3        // task sleeping (timed block, skipped by scheduler)
 .const TA_SWAPPED = 4         // task evicted from the pool (code not resident; skipped by scheduler)
+//  hookRun (frame-split.inc) asks one question of all five -- `and #%00000011` -- and
+//  calls the task's frame hook only when it is not 0, because a hook is code. DEAD (0)
+//  and SWAPPED must therefore both land on 0, which is what makes SWAPPED 4 and not 5.
+//  A new state whose code is not resident has to clear the same mask: 5, 6 and 7 would
+//  all read as resident.
+.assert "TA_SWAPPED is invisible to hookRun's state mask", (TA_SWAPPED & %00000011), 0
 
 // --- REU bounce buffer -- the scroll's 7680B pixel round-trip, 960B matrix
 // round-trip, and kReuFillC64's 1-byte fill. Lives in the dead
@@ -34,7 +52,10 @@
 //  region costs the kernel no call and no table entry. Four banks come off the
 //  top of the FS data region to pay for it -- see reu-fs.inc's capacity comment.
 .const REU_WS_BASE = $F80000  // bank 248
-.const REU_WS_SIZE = $1000    // 4KB per slot: MAX_TASKS x this = $18000 (banks 248-249)
+.const REU_WS_BANK = REU_WS_BASE >> 16  // its bank byte: '>' selects bits 8-15 (which
+                                //   are 0 here), so a site that seats $DF06 must take
+                                //   the bank from this constant, never from '>' BASE
+.const REU_WS_SIZE = $1000    // 4KB per slot: MAX_TASKS x this = $14000 (banks 248-249)
 
 // --- Block IPC frames ---
 //  One 64KB bank of 256-byte frames for ipc.lib's block channels: frame n is at

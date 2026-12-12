@@ -446,7 +446,7 @@ ps
 ```
 id  pri  address  name
 ----------------------------
-2   001  $5700    shell
+2   001  $5300    shell
 ```
 
 A fresh boot lists **one** task, the shell, at slot **2** — the bootstrap shell that
@@ -741,6 +741,24 @@ run basic              ← open/create the BASIC working file (basicwrk)
 - **`spirog`** — integer spirograph: a hypotrochoid traced segment by segment with `kLine` from a 256-entry sine table and four 8x8 multiplies per point (no floating point), so it draws quickly and **closes exactly**. `run spirog <R> <r> <d> [col]` gives the ring radius, the rolling circle's radius (`R` must exceed `r`) and the pen offset; colour 1-15. `R`, `r` and `d` above 127 are clamped, and the figure is scaled down to fit the bitmap, so nothing ever draws off-screen. No arguments draws an 80/35/45 rosette, and `run spirog 1`-`9` picks one of nine presets, each sized to use the full screen height. `run spirog 10` switches to **multicolour** and draws **25 random presets** at random sizes and positions, each in one of three colours picked at random for the whole screen, then idles. **`q` exits**, from the drawing or once idle; **re-runnable**
 - **`fpdemo`** — the fp.lib showcase: a sine wave drawn edge to edge with a cosine wave superimposed, computed **pixel by pixel** from the fp.lib (`FSIN`/`FCOS` + arithmetic) and plotted with `kPlot`; peaks and troughs touch the top/bottom of the screen. Slow by design (one pixel at a time, yielding every pixel), then idles with the bitmap on screen, and **`q` exits** from either state; **re-runnable**
 - **`sprdemo`** — the sprite subsystem's demo: eight coloured balls bouncing off the walls and off each other, forever (`q` exits, or `kill` it from the shell). No text, and one asset (`ball.spr`) — it drives all eight sprite slots, so it exercises the library (`sprite.lib`, lib 7), both VIC slot bands, the ninth X bit as balls cross x=256, and per-sprite colour. It animates **once per displayed frame** (the kernel's `frameCount`) with fractional positions, so the motion is smooth rather than stuttering. See [lib-sprite.md](lib-sprite.md) for the calls and [programmers-guide.md](programmers-guide.md) → *Sprites* for how to drive one yourself; the source is `src/tasks/dynamic/sprdemo.inc`. The nine sprite **test-vector modes** it can also carry (mode `7` is the sprite-tear procedure) are parked unbuilt in `removed/sprdemo-modes.inc`; import that file to bring them back. It is **re-runnable**, and it may run **alongside any other sprite task**: each task's shadow, sheet records and frame indices are saved with it and swapped with the display, so two sprite tasks never share a live register set
+- **`sprmult`** — the sprite **multiplexer**: sixteen coloured balls on the VIC's eight
+  hardware slots. `sprmult.lib` sorts them, splits the ones that overlap into parts, and
+  re-parks the slots down the screen at raster splits it schedules from the task's frame
+  hook, so twice the VIC's sprites move with no flicker. Re-runnable with nothing to guard:
+  the schedule belongs to the **displayed** task alone, so any number of instances may run,
+  only the one on screen shows, and each comes back to its own. `q` exits.
+  See [lib-sprmult.md](lib-sprmult.md).
+- **`ticker`** — smooth scrolling: a long message fills the screen and moves **one pixel a
+  frame** on the per-task fine scroll, with the picture shifted one cell every eighth frame.
+  `run ticker` scrolls left in 38 columns, `run ticker v` upwards in 24 rows, and a raster
+  split turns the fine scroll off for the status band at the bottom. `q` exits.
+  See the fine scroll in [kernel.md](kernel.md).
+- **`pan`** — a **picture wider than the screen**: `pan.wid` (640×400, `assets/gfx/`) in the
+  REU filesystem, with the screen a window on it that moves a pixel a frame and bounces off
+  the edges. `run pan` diagonally, `run pan h` horizontally, `run pan v` vertically. `q` exits.
+- **`bars`** — colour bars from **raster splits**: a multicolour screen with nothing drawn on
+  it, whose frame hook changes the background and the border every 8 lines in 17 splits a
+  frame, with the bars bouncing. `q` exits.
 - **`godzi`** (pinned — `KF_NOT_EVICTABLE`, so pool eviction never swaps it out) — a port of the stand-alone demo in `reference/godzi.asm` / `reference/main.asm`: a black boat-shaped walker crosses the screen (its 9-bit x walks through the x=256 boundary, which is what the reference's `$D010` phase did) while a black "Godzilla" flaps between two poses. Four sprite slots — the reference's own layout, the walker being two overlapping, X-expanded layers (black rigging over a light-blue hull: `$D028`, the colour register both reference files forgot to write) — art from `boat.spr`/`godzi.spr`, and one update per **displayed frame**. Its music is its own: it declares `sid.lib` and calls `kSidPlay` **directly** from a thread child — the arrangement `gortris` uses, with no `sidplay` and no `sidrst` involved — and it **streams** *both* tunes from the REU (it looks up `commodo` for mode 1 and `fsonata` for mode 2 at startup and shares one three-page window block between them), so `1`/`2` switching the look switches the song with it by rewriting three bytes of the player's config: no re-load, no allocation, no gap in the music. `q` sets the child's quit flag, hushes the SID, reaps the child and frees the window pages, so nothing is left playing. `1`/`2` switch between the two reference looks live (`run godzi 2` starts in mode 2 — the airborne, shimmering Godzilla), `q` exits. It is deliberately **single-instance for the SID**: a second `run godzi` gets `? already running`, because it holds the chip — the library's claim *and* the SID registers — for its whole life. (The sprite side needs no guard: `godzi` may run beside `sprdemo`.) (`kill`ing it from the shell skips the hush, but `kill` silences the chip itself for a task that declared `sid.lib` — so a killed demo leaves no drone either.) See `src/tasks/dynamic/godzi.inc` for the full source
 - **`sidplay`** — plays a COMPUTE!'s Enhanced Sidplayer `.mus` song from the REU FS (`run sidplay commodo` / `run sidplay fsonata` / `run sidplay tetris`) through **`sid.lib`** (the player body lives in the library; the task is a 740-byte wrapper that finds the tune and calls `kSidPlay`, streaming it from the REU when it is bigger than three pages — so a tune of any size up to the filesystem's 64 KB plays). Single-instance, no screen. Optional `delay` arg slows it down (`run sidplay commodo 2` = half speed) to compensate for VICE warp, and an optional `repeats` arg decides how many times it plays: `0` = forever (until killed), `1` = once (the default), `2`-`255` = that many. Download thousands more songs at https://www.c64music.co.uk/ — drop a `.mus` (base name ≤ 7 chars) into `music/`, rebuild the REU image, then `run sidplay <name>`. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` on a temporary screen and waits for a key rather than exiting silently. Twelve tunes ship in all: `commodo`, `fsonata`, `seffsng`, `tambrn`
   and `tetris`, plus seven from the Compute's Gazette Sid Collection — `katmand`,
@@ -787,8 +805,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   reversal, so placing the paddle stays precise while chasing with it is fast:
   **`j`** and
   **`k`** to move, **SPACE** to serve, **`p`** to pause, **`q`** to leave. The
-  port-2 joystick path is written but **has not been played-tested** — the dev
-  setup has no stick. The bounce angle comes from where the ball met the paddle
+  port-2 joystick, read through `joy.lib`, drives the same controls. The bounce angle comes from where the ball met the paddle
   (floored so it can never climb straight up) plus english from the paddle's own
   movement, so a paddle held against a wall adds nothing. Five lives, a per-level
   launch ramp (level 5 launches at twice level 1), a colour pulse on the ball, and
@@ -814,12 +831,13 @@ run basic              ← open/create the BASIC working file (basicwrk)
   hushes on focus loss). It is **not re-runnable** (a second `run grknoid` gets
   `? already running`) and **pinned** in the pool (`KF_NOT_EVICTABLE`), because it
   owns the display for its whole life and holds the wall and the score table. It
-  also holds `filesys.lib` for the session, because the score file is written at
+  also holds `fswrite.lib` for the session, because the score file is written at
   game over and its child reads a tune file on every switch.
   Full reference: [grknoid.md](grknoid.md)
 - **`musedit`** — the tracker-style **editor for COMPUTE!'s Sidplayer tunes**: `run musedit
-  immig` opens a `.mus` from the REU FS on a screen of its own, with the tune as a
-  three-voice grid, one row per grid step, a hand-over of the display it owns while it
+  immig` opens a `.mus` from the REU FS on a screen of its own (the name is a base name
+  of up to 7 characters with no extension — a `.` is refused, because the editor adds
+  `.mus` itself), with the tune as a three-voice grid, one row per grid step, a hand-over of the display it owns while it
   runs, and the same player `sidplay` uses, so what plays is what ships. A note reads as
   its pitch and its duration on one row (`C-4 16`), the window follows the music a line
   at a time, and three coloured dots on the eight-octave piano show what each voice is
@@ -830,7 +848,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   redo, `SHIFT`+`S` saves. `SPACE` starts and stops the tune — one pass, then the score
   rewinds — and `q` leaves. The score is a 64 KB scratch copy in the REU filesystem, so
   a tune may be far longer than the 64 KB the original Sidplayer had to share with its
-  own editor. It declares `filesys.lib` and `sid.lib` and needs the mouse (`mouse 1351`),
+  own editor. It declares `fsread.lib` + `fswrite.lib` and `sid.lib`, and needs the mouse (`mouse 1351`),
   like `grpaint`. Four of the bundled tunes are the archive's own worked examples: `ringmod` and
   `syncmod` are the Sidplayer demonstrations of ring modulation and oscillator sync,
   `layla` uses the software oscillator and `daytrip` modulates one voice from another
@@ -859,7 +877,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   `TIMEOUT` rather than hanging. See [lib-ipc.md](lib-ipc.md)- **`shell`** — interactive shell (auto-started at boot via `kDynLoad`; **re-entrant**
   each instance allocates its own surface)
 
-**Pool eviction:** the pool is 27.25KB of pool pages (256B each, 109 pages;
+**Pool eviction:** the pool is 28.25KB of pool pages (256B each, 113 pages;
 page size configurable via `src/kernel/pool.inc`). When `run` loads a task
 that doesn't fit, the loader evicts the largest resident task (swaps its
 code out — `ps` marks it `swp`) and restores every evicted task
@@ -884,11 +902,12 @@ the pool bitmap. What is already mitigated, and the options deliberately not
 taken: [programmers-guide.md](programmers-guide.md) § Pool fragmentation.
 
 **Dynamic libraries:** cold kernel code ships as shared `.lib` binaries —
-`time.lib`, `filesys.lib`, `gfx.lib`, `fp.lib`, `string.lib`, `sid.lib`,
-`ipc.lib`, `sprite.lib`, `mouse.lib` — loaded into the pool on
+`time.lib`, `fsread.lib`, `fswrite.lib`, `gfx.lib`, `fp.lib`, `string.lib`,
+`sid.lib`, `ipc.lib`, `sprite.lib`, `mouse.lib`, `joy.lib`, `screen.lib` — loaded into the pool on
 demand and freed automatically when their last consumer exits. `gfxdemo`
 pulls in `gfx.lib`; `clock`/`time` pull in `time.lib`;
-`save`/`del`/`rename`/`format` and `basic`'s `SAVE` pull in `filesys.lib`;
+`dir`/`type` pull in `fsread.lib`, while `save`/`del`/`rename`/`format` and
+`basic`'s `SAVE` pull in `fswrite.lib` (`basic` needs both halves);
 `basic` also pulls in `fp.lib` (floating point — one `fpExec` entry, lib
 id 3); `sidplay`, `gortris`, `godzi` and `grknoid` pull in `sid.lib` (the Sidplayer — the
 *caller* loads the tune and declares ZP `$02-$0A`); `ipctest` pulls in `ipc.lib`
@@ -899,6 +918,7 @@ whose *per-task* state lives in the kernel: the library is stateless, and the
 shadow it writes is the display owner's, handed over with the display.
 `grpaint` pulls it in too — its pointer is two sprites — along with `gfx.lib` and
 [`mouse.lib`](lib-mouse.md), and `mtest` pulls in `mouse.lib` for its `l` path.
+`gortris` and `grknoid` read the stick in port 2 through [`joy.lib`](lib-joy.md).
 `gfx.lib` provides the bitmap primitives
 (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/
 `kGetPixel`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text
@@ -1070,11 +1090,34 @@ runs, so it can take a few seconds on a large filesystem. Run against an
 already-compact filesystem it prints `already compact - nothing to
 reclaim` and writes nothing.
 
+`compact check` is the same verify-and-measure without the rewrite: it runs
+Pass 0 (the busy check) and Pass 1, prints what it found, and stops before
+anything is moved.
+
+```
+compact check
+```
+
+```
+fs ok: 59 files, 12 deleted
+reclaimable: $1A8000
+```
+
+`files` and `deleted` are what the directory holds and `reclaimable` is the
+space a `compact` would hand back to `dir`'s free figure. On a damaged
+directory it prints the same `? fs corrupt at slot N` report a compaction
+would stop at instead. Either way nothing in the filesystem is written, so
+it is safe after a crash, and a way to see what a `compact` would do before
+you run one.
+
 **It refuses to start while any other task is alive**, printing
 `? busy - N task(s) must be killed` and listing up to six of them (then
 `... and N more (see ps)`). Kill them and re-run. The reason: a task
 saving a file mid-compaction would allocate from the very allocator
 pointer compaction is lowering, and the next save would overwrite it.
+`compact check` applies the same rule even though it writes nothing --
+it reads the directory through a buffer a library lookup also uses, so
+another task running mid-pass would corrupt what it reads.
 `compact` never kills anything itself. The same rule covers the editor —
 an open `edit` session holds a file record whose offset compaction would
 move.
@@ -1189,6 +1232,8 @@ view 2                ← switch back to maze's screen (replace 2 with its ID)
 ```
 
 **Keyboard shortcut:** **F1**, **Shift+F1**, **F3**, **Shift+F3**, **F5**, **Shift+F5**, **F7**, **Shift+F7** cycle through the owned screens — the same as `view`, but usable from any task (they are intercepted in the IRQ handler and never pollute the keyboard buffer).
+
+**Breaking a hung task:** hold **RUN/STOP** and press **RESTORE** (in VICE: **Esc** + **Page Up**) to kill the task on the screen in front — even one that hangs with interrupts off. The display goes back to a shell. RESTORE on its own does nothing, and a shell is never broken this way (use `exit` or `kill`). The kernel kills the task on its next turn, through the same path as `kill`, so its screen, threads and memory are freed.
 
 ### `exit`
 

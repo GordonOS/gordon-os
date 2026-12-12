@@ -25,8 +25,11 @@ SPAN = re.compile(r"(\d+)\s*bytes?\b")
 def spans(path, base):
     """[(offset, length, name, lineno)] for every name based on `base`."""
     out = []
-    for lineno, line in enumerate(path.read_text(encoding="utf-8",
-                                                 newline="").splitlines(), 1):
+    #  open(), not Path.read_text(newline=...): that keyword arrived in Python 3.13
+    #  and this tree's floor is lower, so the newer call raises on an older host.
+    with path.open(encoding="utf-8", newline="") as fh:
+        lines = fh.read().splitlines()
+    for lineno, line in enumerate(lines, 1):
         m = LABEL.match(line)
         if not m or m.group(2) != base:
             continue

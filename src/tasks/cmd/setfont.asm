@@ -19,14 +19,14 @@ setfontBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word setfontEnd - setfont   // +5:  code size
     .byte 0, 0, 0                // +7:  data size (0), ZP base, ZP len
-    .word 0                      // +10: libMask = 0 (no libraries)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
     .byte setfontNameEnd - setfontName // +12: name len
 setfontName:
     .text "setfont"
 setfontNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - setfontBinStart), 0
+    HeaderTail(setfontBinStart)
 
 .import source "setfont.inc"
 .label setfontEnd = *

@@ -18,14 +18,14 @@ dirBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word dirEnd - dir           // +5:  code size
     .byte 36, 0, 0               // +7:  data size (36B scratch), ZP base, ZP len
-    .word (1 << LIB_FILESYS) | (1 << LIB_STRING)  // +10: libMask
+    .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask
     .byte dirNameEnd - dirName   // +12: name len
 dirName:
     .text "dir"
 dirNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - dirBinStart), 0
+    HeaderTail(dirBinStart)
 
 .import source "dir.inc"
 .label dirEnd = *

@@ -32,7 +32,9 @@
 .const FREE_LIST_ENTRIES = 4  // mismatched-size dead buffers pushed here; data at $4304
 
 // --- OS version (shown in boot banner) ---
-.const VERSION = "v1.0bt"
+//  Any length would move osName/osVersion ($0AD0/$0AD9, published and pinned) and
+//  every byte after them: keep it exactly 6 characters, and bump it only with a tag.
+.const VERSION = "v1.0pr"
 
 // --- CIA #1 Timer A latch (~16640 cycles ~= 60 Hz) ---
 .const TIMER_LO  = $00
@@ -81,6 +83,11 @@
 .const REU_CTRL_INC       = $00   // both addresses increment
 .const REU_CTRL_FIX_C64   = $80   // fixed C64 addr, REU incs (-> fill REU)
 .const REU_CTRL_FIX_REU   = $40   // fixed REU addr, C64 incs (-> fill C64)
+//  The largest single transfer reuRun issues: a longer one goes as pieces of this
+//  size, so the NMI frame timer (nmi.inc) is never held off by more than one piece
+//  (~1,024 cycles, ~1,100 across bad lines) -- inside the ~1,480 cycles frameService
+//  allows. A multiple of 256: reuRun counts it in the length's high byte.
+.const REU_CHUNK          = $0400
 //
 // REU status bits ($DF00):
 .const REU_ST_EOB         = $40   // bit 6 -- end of block
@@ -103,6 +110,20 @@
 .const GFX_SLOT_BASE_BANK = $01    // base bank for bitmap slots (banks 1+)
 .const GFX_SLOT_COUNT     = 28     // maximum bitmap slots
 .const GFX_D018           = $18    // $D018 for bitmap $2000 + matrix $0400 (no overlap)
+//  The low bits of $D011/$D016 every surface is drawn for: 25 rows (RSEL), 40 columns
+//  (CSEL), Y fine scroll 3 and X fine scroll 0 -- the KERNAL's values, which the
+//  picture has always been shown with. The mode switch writes these whole, so a fine
+//  scroll or a 38-column/24-row setting never carries over to the next display owner.
+.const VIC_D011_BITMAP    = $3B    // bit 7 0 (the line-0 compare), BMM, DEN, RSEL, YSCROLL 3
+.const VIC_D016_HIRES     = $08    // CSEL, XSCROLL 0, multicolour off
+.const VIC_D016_MC        = $18    // ... multicolour on
+//  stackDma parks SP here for the switch-in transfer: an NMI's pushes then land in
+//  $0100-$010F, which no task's stack reaches (EhBASIC keeps 16 bytes free). The NMI
+//  takes 10 of the 16 (its frame, frameService, frameScroll); a frame hook may take
+//  4 more (docs/kernel.md, Frame owner). Only one NMI frame fits: splitArm never
+//  arms timer B to run out before the NMI's rti; a nearer split's hook is called
+//  from the same NMI frame (frame-split.inc, SA_MIN).
+.const SD_PARK_SP         = $0F
 .const GFX_MATRIX_BASE_LO = $00
 .const GFX_MATRIX_BASE_HI = $04
 // Matrix tail -- the 24 spare bytes of the 1KB video matrix past the
@@ -123,7 +144,7 @@
 .const BASIC_INBUF_HI     = $1A
 //
 // Per-task ZP save (DMA-based context switch):
-.const REU_THREAD_NAME  = $C000  // per-task thread name storage (24 x 16B)
+.const REU_THREAD_NAME  = $C000  // per-task thread name storage (MAX_TASKS x 16B)
 
 //  Per-task sprite state, one 128-byte block per task slot, so a block is
 //  `slot*128` -- the low byte is `slot&1 ? $80 : 0` and the high byte is
@@ -138,13 +159,14 @@
 //  Only the DISPLAY OWNER's state is live in kernel RAM (sprite.inc); every
 //  other task's waits here, so the eight slots are shared by number only.
 .const REU_SPR_BASE     = $C400  // per-task sprite shadow + sheet records
-//  Per-task kArg/kResult save area (24 x 8B). WARNING: KEEP IT PAGE-ALIGNED: the
-//  scheduler computes the address as `task x 8`, which is only the LOW byte if
-//  the base's low byte is zero (and `MAX_TASKS x 8 <= 256`, asserted). A
-//  non-aligned base needs `clc / adc #<base` before the store and a
-//  carry-propagating `adc #>base` after it -- 5 extra bytes at each of the two
-//  sites, for arithmetic that alignment does for free.
-.const REU_KARG_BASE    = $9700  // 192B: $9700-$97BF, inside the free $9740-$9FFF run
+//  Per-task save area for the SWITCH BLOCK ($4000-$400F: kArg/kResult, then
+//  kReadString's state), 24 x 16B. The address is `base + task x 16`: four shifts
+//  give the low byte, and the carry out of the fourth is the high byte's increment
+//  (task < 32, asserted). WARNING: KEEP IT PAGE-ALIGNED -- that is what lets the
+//  shifted value BE the low byte with no add (kArgDma, clearKArgShadow).
+.const KARG_BLOCK_LEN   = 16     // bytes in the switch block ($4000-$400F)
+.const KARG_STRIDE      = 16     // bytes per task in the REU save area
+.const REU_KARG_BASE    = $9700  // 384B at 24 slots: MAX_TASKS x KARG_STRIDE, in the free run
 .const REU_ZP_BASE       = $8000  // per-task ZP shadow in REU ($8000 + task x 240)
 .const MAX_ZP_LEN        = 240    // max bytes of ZP a task can declare ($00-$EF)
 .const REU_MALLOC_BANK   = 252    // malloc shadows: banks 252-255 (top 4, 32 KB/slot)
@@ -157,8 +179,8 @@
 // stay while that loop does; the two can be removed together.
 .const REU_CHAR_SHADOW    = $A000  // 8 KB: per-screen-slot text char shadows (bank 0)
 .const SHADOW_BASE       = $2000  // live char shadows (opt-in, kSetCharShadow):
-                                  // 24 x $400 in bank 0 ($2000-$7FFF) --
-                                  // MAX_TASKS=24, so surfaces always fit slots 0-23
+                                  // MAX_TASKS x $400 in bank 0, so every surface
+                                  // fits its own slot
 
 // --- REU Filesystem ---
 .const REU_FS_MIN_START  = $059000    // bank 5, offset $9000

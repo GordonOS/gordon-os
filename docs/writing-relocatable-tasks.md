@@ -135,7 +135,7 @@ at `$5100`, and the body contains `lda #>msg` where `msg` lands at `$5120`:
 adds with `ADC`, discarding the carry — so a task can also load *below* its
 origin. A task declares its nominal origin in the header — say `$C200` — so its code is assembled at `$C300`
 (`$C200` plus its header page), while the pool it is loaded into sits at
-`$5700-$C3FF`. Placed at `$A900`, say, the delta is `$A9 − $C3 = $E6`
+`$5300-$C3FF`. Placed at `$A900`, say, the delta is `$A9 − $C3 = $E6`
 (−26 in 8 bits); `$C3 + $E6` = `$1A9`, and dropping the carry leaves `$A9`.
 This works as long as the whole image stays inside one 64 KB address space,
 which it always does.
@@ -316,13 +316,39 @@ are file offsets from the start of the wrapper's `...BinStart` label.
 | +13 | name_len | name | screen codes. Shown by `ps` and used as the shared-code residency key. Keep it ≤ 11 chars. |
 | +13+name_len | 2 | fixup count | 16-bit little-endian; the build writes it |
 | +15+name_len | 2 | fixup offset | the table's own file offset — always `256 + code size`, which the loader asserts |
-| … | — | padding | zeroes up to file offset 256 |
+| … | — | padding | zeroes up to byte 254 |
+| +255 | 1 | interface version | `TASK_ABI` (`HDR_ABI`). **End the header with `HeaderTail(<binStart>)`**, which writes the padding and this byte. The loader refuses a binary whose byte 255 is not this build's `TASK_ABI` (error 14, `? built for another gordonOS`) |
 | +256 | — | code body | |
 | +256+code_size | 2·F | fixup table | F little-endian words of code-body-relative offsets |
 | +256+code_size+2·F | 2 | sentinel | `$FFFF` terminating the fixup list |
 
 `.encoding "screencode_mixed"` must be active when the wrapper's `.text`
 name is assembled, so the name is emitted as screen codes.
+
+### 4.1 The interface version — `TASK_ABI`
+
+Byte 255 of every header is `TASK_ABI` (`HDR_ABI` in `src/kernel/task-header.inc`),
+written by `HeaderTail(<binStart>)` — so a wrapper that ends with that macro has it,
+and one that hand-rolls its padding does not.
+
+**What it buys.** A binary is built against a *set* of addresses and contracts: the
+`$E000` jump table (`src/kernel/jumptable.inc`), the published kernel addresses
+(`src/tasks/kernel-data.inc`) and every call's registers and flags. `dynParseHeader`
+tests byte 255 **first** (`dphAbiCheck`, `src/kernel/abi-check.inc`), and a binary
+whose byte differs is refused with **load error 14**, which the shell prints as
+`? built for another gordonOS`. Without that check a binary from an older build would
+load happily and then `jsr` into whatever lives at those addresses now.
+
+**When to bump it.** Whenever a published *address* or a call's *contract* changes: a
+value in `jumptable.inc` or `kernel-data.inc`, an entry's registers or flags, or the
+header layout itself. Bump it in the same commit and rebuild everything — the constant
+lives in one `.inc` that both builds import, so the kernel and a task built from the
+same tree can never disagree.
+
+**When you see the message.** The binary and the kernel were built from different
+trees. A `reu/REU.bin` older than the kernel is the usual cause (a task rebuilt but
+never reseeded), and a stale `tasks-out/` after a kernel rebuild is the other. Rebuild
+the tasks and reseed the image; nothing is wrong with the source.
 
 ---
 
@@ -336,7 +362,7 @@ every task and library. Write the names, never the numbers:
 ```asm
     .word HDR_MAGIC              // +0:  magic 'G','O' (LE)
     .byte KF_RELOCATABLE | KF_NOT_EVICTABLE   // +2:  flags
-    .word (1 << LIB_FILESYS)     // +10: libMask
+    .word (1 << LIB_FSWRITE)     // +10: libMask
 ```
 
 Do **not** re-declare any of them in a wrapper: KickAssembler symbols are
@@ -488,7 +514,8 @@ use in the 16-bit `libMask` at `+10`:
 | Bit | Lib | Value | Loading |
 |---|---|---|---|
 | 0 | `time.lib` | `$0001` | lazy |
-| 1 | `filesys.lib` | `$0002` | lazy |
+| 1 | `fswrite.lib` | `$0002` | lazy |
+| 9 | `fsread.lib` | `$0200` | lazy |
 | 2 | `gfx.lib` | `$0004` | eager |
 | 3 | `fp.lib` | `$0008` | eager |
 | 4 | `string.lib` | `$0010` | lazy |
@@ -496,6 +523,8 @@ use in the 16-bit `libMask` at `+10`:
 | 6 | `ipc.lib` | `$0040` | lazy |
 | 7 | `sprite.lib` | `$0080` | eager |
 | 8 | `mouse.lib` | `$0100` | eager |
+| 10 | `joy.lib` | `$0400` | lazy |
+| 11 | `screen.lib` | `$0800` | lazy — `kShareScreen` is in it, so **every command that shares the shell's screen declares this bit** |
 
 `gfx.lib`, `fp.lib`, `sprite.lib` and `mouse.lib` load at spawn; the rest are
 pulled in on the first call to one of their entries. The authority is the
@@ -639,6 +668,17 @@ after the slots, on a page boundary so a field's offset is `(id - 1) * 4` with t
 page in the high byte -- a table of short, fixed-width words is the other shape
 that pays: nothing else indexable is needed and the read is one DMA per word.
 
+The shell does the same with a 32-byte slot (`shell.msg`,
+`tools/gen-shell-msgs.py`), and it is worth reading for the two decisions that
+move the most: a `printMsg(S_X)` site is one index and one call, 5 bytes, where the
+`block + offset` sequence it replaced was 19, so the text **and** its addressing
+both leave the image (18 pages to 14); and the messages that describe a *filesystem
+failure* stay in the task, because a message read from the filesystem cannot report
+that the filesystem is what failed. A second trap is a task's entry label: the
+code-size field is `end - entry`, so a helper placed BEFORE the entry falls outside
+the declared size and the loader rejects the file -- the shell's reader routines
+live after `shell:` for that reason.
+
 **You are in a multitasking system.** No unbounded blocking without yielding
 or sleeping, no writing outside your granted memory, no assuming you are the
 only writer of a global. Screen output during your timeslice is fine; the
@@ -735,7 +775,7 @@ helloName:
     .text "hello"
 helloNameEnd:
     .word 0                      // fixup_count + fixup_offset — written by the build
-    .fill 256 - (* - helloBinStart), 0  // pad the header page: code at offset 256
+    HeaderTail(helloBinStart)  // pad the header page and stamp TASK_ABI in byte 255: code at offset 256
 
 helloBodyStart:
 .import source "hello.inc"
@@ -845,13 +885,13 @@ hiBinStart:
     .word hiEnd - hi             // +5:  code size = end - ENTRY LABEL
     .byte 0                      // +7:  data_size (0 = no instance buffer)
     .byte 0, 0                   // +8/+9: no ZP region
-    .word 0                      // +10: libMask = 0 (declare what you call; see §6)
+    .word (1 << LIB_SCREEN)      // +10: libMask -- kShareScreen is a screen.lib call (§6)
     .byte hiNameEnd - hiName     // +12: name length
 hiName:
     .text "hi"
 hiNameEnd:
     .word 0                      // fixup_count + fixup_offset — written by the build
-    .fill 256 - (* - hiBinStart), 0
+    HeaderTail(hiBinStart)
 
 .import source "hi.inc"
 .label hiEnd = *
@@ -1110,7 +1150,8 @@ The shell prints a message per loader error code. What to check:
 | `? too many shared tasks` | 10 | The shared-code residency table (4 records) is full of reentrant binaries. |
 | `? already running` | 11 | Non-reentrant task, second `run`. Add `KF_RE_RUNNABLE` or `KF_REENTRANT`. |
 | `? instance heap full` | 12 | Out of instance-buffer space. Reduce `data_size`. |
-| `? no free task slots` | 13 | All 24 task slots are in use. |
+| `? no free task slots` | 13 | All 20 task slots are in use. |
+| `? built for another gordonOS` | 14 | The binary's byte 255 is not this kernel's `TASK_ABI`: the image (or `tasks-out/`) is older than the kernel. Rebuild the tasks and reseed — see §4.1. |
 | `? no screens available` | — | All 28 REU surface slots are taken (`kAllocScreen` returned carry set). |
 
 Build-time failures you may meet:
@@ -1171,8 +1212,8 @@ approaches.
 
 | | |
 |---|---|
-| Pool base / size | `POOL_BASE = $5700`, `POOL_PAGES = 109` × 256B = 27,904 bytes |
-| Origin field | **nominal only.** The loader places the code wherever the pool has room and uses `origin` solely to compute the fixup delta — a task may declare `$C200` and still load into the `$5700-$C3FF` pool. |
+| Pool base / size | `POOL_BASE = $5300`, `POOL_PAGES = 113` × 256B = 28,928 bytes |
+| Origin field | **nominal only.** The loader places the code wherever the pool has room and uses `origin` solely to compute the fixup delta — a task may declare `$C200` and still load into the `$5300-$C3FF` pool. |
 | Allocation | **contiguous pages only** — this is why `? no space in pool` can appear with free pages remaining |
 | Placement | **task code/RAM/`kMalloc` grow up from the bottom; libraries come down from the top.** An exiting task's pages always rejoin the contiguous task region, and a library can never sit between two task blocks. Neither kind reserves pages, and both directions make the same fit decision — a load fails only when no run of that size exists |
 | Diagnosing `? no space in pool` | `pool`'s used/free come from the **tables**, so a correct-looking `pool` with a failing load means *placement*, not shortage. Compare the `pg` column with a fresh boot: a library whose `pg` moved (e.g. `19` → `59`) was freed and re-loaded, i.e. its declaring task was evicted. Check the largest free **run** too — `basic` needs 65 contiguous pages for its code alone |
@@ -1185,7 +1226,7 @@ approaches.
 | Slots | 28 REU surfaces, 10 KB each |
 | Allocate | `kAllocScreen` (A = mode, `kArg` = colours) |
 | Share | `kShareScreen` (X = target) |
-| Free | `kFreeScreen` — only the owner can free |
+| Free | `kFreeScreen` — only the owner can free; `SYS_EXIT` frees it for you |
 | Display | the focused task's surface; `view <id>` / `kSwitchView` to look at another |
 
 ### Where things live
@@ -1231,16 +1272,22 @@ for free).
     asl
     asl                         // slot x 16 IS the high byte of slot x $1000
     sta kArg+1
-    lda #>REU_WS_BASE
+    lda #REU_WS_BANK
     adc #0                      // the shift's carry: slots 16-23 are in bank 249
     sta kArg+2
 ```
 
 `kArg..kArg+2` is then a ready 24-bit REU address for `kReuToC64` /
 `kReuFromC64` — set `kArg+3/+4` to the length and `kPtr` to the C64 end. The
-`adc #0` is not decoration: with 24 slots × 4KB the region is 96KB, so slots
-16-23 genuinely cross into the next bank, and an `lda #>REU_WS_BASE` without it
-would point them 64KB low.
+`adc #0` is not decoration: with 20 slots × 4KB the region is 80KB, so slots
+16-23 genuinely cross into the next bank, and dropping it would point them 64KB
+low.
+
+> ⚠️ **Take the bank from `REU_WS_BANK`, never from `#>REU_WS_BASE`.** KickAssembler's
+> `>` takes bits 8-15 of the value, so for `$F80000` it yields `$00`, and a task that
+> wrote that into `kArg+2` addressed **bank 0** — 4KB into the REU's low memory, over the
+> FS allocator's neighbourhood — instead of bank 248. `kernel-shared.inc` names the bank
+> byte for exactly this reason.
 
 **The workspace is zeroed when your task is spawned**, by `clearSlotWorkspace`
 in the kernel's spawn path. That costs 4KB of DMA fill (about 4 ms) per spawn, so
@@ -1277,7 +1324,7 @@ gpWsBase:
     asl
     asl                         // slot x 16 IS the hi byte of slot x $1000
     sta kArg+1
-    lda #>REU_WS_BASE
+    lda #REU_WS_BANK
     adc #0                      // the shift's carry: slots past 15 are in bank 249
     sta kArg+2
     rts

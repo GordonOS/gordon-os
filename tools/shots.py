@@ -36,6 +36,7 @@ Usage:
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import socket
@@ -55,6 +56,15 @@ except ImportError:  # pragma: no cover
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "img"
 REU = ROOT / "reu" / "REU.bin"
+
+#  VICE is not on PATH on a Windows install, and a bare "x64sc" then fails with a
+#  FileNotFoundError that reads like a missing ROM. vice-drive.py resolves it the
+#  way tools/toolpaths.ps1 does ($VICE_EXE, vs64.viceExecutable, then PATH).
+_vd = None
+_spec = importlib.util.spec_from_file_location("vd", ROOT / "tools" / "vice-drive.py")
+_vd = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_vd)
+VICE = _vd.resolve_vice()
 
 # --- kernel data the pokes use (src/tasks/kernel-data.inc) -------------------
 KEY_COUNT = 0xE216          # 16-entry ring, IRQ-owned
@@ -288,7 +298,7 @@ def rom_args():
 
 
 def launch(shot_png, port, extra=()):
-    cmd = ["x64sc",
+    cmd = [VICE,
            "-speed", "200", "-reu", "-reusize", "16384",
            "-reuimage", str(REU), "-VICIIborders", "3",
            *rom_args(),
@@ -415,6 +425,29 @@ def shot_sprdemo(m):
     m.type("run sprdemo"); m.enter(); time.sleep(6.0)
 
 
+def shot_sprmult(m):
+    m.resume(); time.sleep(BOOT_SETTLE)
+    m.type("run sprmult"); m.enter(); time.sleep(6.0)
+
+
+def shot_ticker(m):
+    m.resume(); time.sleep(BOOT_SETTLE)
+    m.type("run ticker"); m.enter(); time.sleep(7.0)
+
+
+def shot_pan(m):
+    #  `pan h`: horizontal only, so the vertical offset stays 0 and the pattern's
+    #  own labels stay legible -- the shot is about the picture being wider than
+    #  the screen, not about a half-cell vertical cut.
+    m.resume(); time.sleep(BOOT_SETTLE)
+    m.type("run pan h"); m.enter(); time.sleep(7.0)
+
+
+def shot_bars(m):
+    m.resume(); time.sleep(BOOT_SETTLE)
+    m.type("run bars"); m.enter(); time.sleep(5.0)
+
+
 def shot_gfxdemo(m):
     m.resume(); time.sleep(BOOT_SETTLE)
     m.type("run gfxdemo"); m.enter(); time.sleep(12.0)   # draws once, then idles
@@ -531,7 +564,7 @@ SHOTS = {
     "granim-gif":     ("the film playing (a looping GIF, not a PNG)", None),
     "boot":            ("the boot screen: the banner and the shell prompt", shot_boot),
     "shell-session":   ("a typed session: ver, dir, ps", shot_shell),
-    "pool":            ("ps and pool: the 109-page map", shot_pool),
+    "pool":            ("ps and pool: the 113-page map", shot_pool),
     "edit":            ("the editor with a document open", shot_edit),
     "grpaint":         ("GordonPaint showing a loaded picture", shot_grpaint),
     "grpaint-new":     ("GordonPaint on a new, blank canvas", shot_grpaint_new),
@@ -543,6 +576,10 @@ SHOTS = {
     "grview-mc":       ("grview showing mc.pic", shot_grview_mc),
     "basic":           ("Gordon BASIC running a line", shot_basic),
     "sprdemo":         ("eight sprite balls with collision", shot_sprdemo),
+    "sprmult":         ("sixteen sprite balls on eight hardware slots", shot_sprmult),
+    "ticker":          ("the fine scroll on a scrolling message", shot_ticker),
+    "pan":             ("a 640x400 picture panned as a window", shot_pan),
+    "bars":            ("17 colour bands a frame from raster splits", shot_bars),
     "gfxdemo":         ("gfxdemo's line weave", shot_gfxdemo),
     "spirog":          ("the spirograph on a bitmap", shot_spirog),
     "musedit":         ("the editor with commodo open", shot_musedit),

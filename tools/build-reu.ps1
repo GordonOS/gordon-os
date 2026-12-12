@@ -128,6 +128,8 @@ $assets = @(
     @{ name = "mc.pic";      file = "assets/pics/mc.pic" },
     @{ name = "alf.pic";     file = "assets/pics/alf.pic" },
     @{ name = "alfgs.pic";   file = "assets/pics/alfgs.pic" },
+    # the pan demo's 640 x 200 test pattern, written by tools/gen-pan-pattern.py
+    @{ name = "pan.wid";     file = "assets/gfx/pan.wid" },
     # grpaint's UI band, written by tools/gen-ui.py from assets/ui/gpui.txt: the
     # palette and the tools as the band's own 640 pixel bytes + 80 matrix bytes, so
     # the task reads the UI instead of holding a picture of it. ONE FILE PER MODE --
@@ -140,7 +142,13 @@ $assets = @(
     # a string instead of holding it, and its messages cost it no code page. The
     # command mnemonics follow the slots in a four-byte-field block of their own
     # (assets/ui/musedit-mnems.txt), with the same effect on the grid.
-    @{ name = "msgs";        file = "assets/ui/musedit-msgs.bin" }
+    @{ name = "msgs";        file = "assets/ui/musedit-msgs.bin" },
+    # The shell's printed text, written by tools/gen-shell-msgs.py from
+    # assets/ui/shell-msgs.txt: one 32-byte record per message. The shell is
+    # resident almost all the time, so its text is four pool pages it does not pay
+    # for -- and the messages that describe a broken filesystem stay in the task,
+    # because this file would be the thing that failed.
+    @{ name = "shell.msg";   file = "assets/ui/shell-msgs.bin" }
 )
 
 # --- regenerate the generated artefacts from the sources on disk ---

@@ -18,14 +18,14 @@ copyBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word copyEnd - copy         // +5:  code size
     .byte 22, 0, 0               // +7:  data size (22B scratch), ZP base, ZP len
-    .word (1 << LIB_FILESYS)     // +10: libMask
+    .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_SCREEN)     // +10: libMask
     .byte copyNameEnd - copyName // +12: name len
 copyName:
     .text "copy"
 copyNameEnd:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)
-    .fill 256 - (* - copyBinStart), 0
+    HeaderTail(copyBinStart)
 
 .import source "copy.inc"
 .label copyEnd = *
