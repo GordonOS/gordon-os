@@ -19,6 +19,36 @@
 # ACTIVE BUGS
 
 
+## Bug #239 — A chip-page load in `sidInitSong` destroyed the work-memory clear, so every tune played with a broken LFO ✅ FIXED (2026-12-12)
+
+**Symptom.** Every tune played through `sid.lib` sounded wrong from the first notes:
+pitches, pulse widths and filter cutoff wandered, and the voices ramped instead of
+holding a note. Control registers, ADSR, resonance and volume were all correct, which
+made it look like a modulation-only fault.
+
+**Root cause.** `sidInitSong` establishes `A = 0` and then clears the work block with two
+loops that *store A* (`clearWorkMemLoop`, `clearWorkMemLoop2`). A load of the SID chip's
+page — `lda SidChipHi / sta $05`, added so the register pointer could name a second chip —
+was inserted between `lda #$00` and those loops. It replaced `A` with `$D4`, so all 344
+bytes of work memory were initialised to `$D4` instead of zero: `WorkLFORampUp`,
+`WorkLFORampDown`, the phrase call stacks, the phrase tables, every per-voice counter. The
+LFO therefore ramped from the first jiffy of every song. The registers that looked right
+are right because `sidInitSong` re-stores `SID.voice*Control`, the ADSR bytes and the
+volume explicitly after the clear.
+
+**Fix.** Load the page *before* `lda #$00`, so the clear loops still see `A = 0`.
+
+**How it was found.** The mono-regression oracle (`tools/sid-trace.py`) compares register
+state per **song tick**, not by wall clock, so two runs of a looping tune are comparable.
+It reported all 1,350 shared ticks differing, with exactly the control, ADSR, resonance
+and volume bytes matching — the modulated values were the ones fed by the work block. Two
+runs of the *unchanged* build agreed on every shared tick (563, 0 differ), which is what
+made the comparison trustworthy rather than noise.
+
+**Lesson.** An insertion into a routine with a live accumulator must be audited for `A`,
+`X`, `Y` and the flags — not just for the bytes it writes. `A = 0` set once above a
+long clear loop is live state, and any `lda` between them silently becomes the fill value.
+
 ## Bug #238 — `kSpriteVUpdate` published its chained-hook pointer a byte at a time under a live NMI ✅ FIXED (2026-12-12)
 
 **Symptom.** None in the tree: `sprmult` passes the same constant hook every frame, so

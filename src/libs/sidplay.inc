@@ -143,6 +143,9 @@ PhraseDefLo:            .fill 24,0                      // Lo Byte of the stored
 PhraseDefHi:            .fill 24,0                      // Hi Byte of the stored address where the phrase notes are located
 WorkCallStkState:       .fill 15,0                      // END OF WORK MEMORY
 WorkPhraseUnknown:      .fill 24,0                      // Initialized with 24 $FFs when a song starts
+sidStateEnd:                                            // END OF THE SWAPPED WORK MEMORY (see
+                                                        //   SidChipLo below: a second stream's
+                                                        //   copy of this run lives in the REU)
                         
 
                          * = *     "User Defined Auxiliary Routine"
@@ -258,6 +261,23 @@ StreamVoice:            .byte 0                          // scratch: the voice d
 //  fast-forwarded, so the pass runs silently. It belongs HERE, outside the work
 //  window sidInitSong clears, and every play resets it.
 VolMask:                .byte $ff
+//  The chip this stream writes, as a base address: lo/hi. Chip 1 is $D400 and a
+//  second chip is whatever the caller named ($DE00 for the SID Symphony address).
+//  It belongs in the stream block because two streams write two different chips,
+//  and it is loaded into ZP $05 (INIT) and $07 (tick) -- the page those pointers
+//  already carried as the constant $d4. The base's LOW byte is added into the
+//  voice offset ($06/$04) when it is not zero, which is what makes $D420 work as
+//  well as a page-aligned $DE00.
+SidChipLo:              .byte 0
+SidChipHi:              .byte 0
+sidStreamEnd:                                           // END OF THE SWAPPED STREAM BLOCK
+//  The two runs above are what a second stream costs and what a swap copies. A new
+//  MUTABLE byte anywhere below sidStateEnd joins run 1; one below sidStreamEnd joins
+//  run 2. Mutable per-tune state goes in one of them, never between them.
+.assert "sidlib: the swapped work memory is 344 bytes",
+         ((sidStateEnd - SID_STATUS) == $158) ? 1 : 0, 1
+.assert "sidlib: the swapped stream block is 22 bytes",
+         ((sidStreamEnd - StreamMode) == 22) ? 1 : 0, 1
 .assert "sidlib: sidInitSong's two clear loops stop short of the video flag",
          (((SID_STATUS + $bc) < DataVideoStd) && ((WorkPhraseCallStack + 2 + $72) < DataVideoStd)) ? 1 : 0, 1
 
@@ -335,8 +355,10 @@ sddDone:
 //              computes the three voice data pointers.
 // -----------------------------------------------------------------
 sidInitSong: {
-                        lda #$00
-                        sta SID_STATUS                  // Turn off all voices
+                        lda SidChipHi                   // the chip's page is also the high byte of
+                        sta $05                         //   the register pointer built below ...
+                        lda #$00                        // ... and A must be 0 here: every store in
+                        sta SID_STATUS                  //   the two clear loops below writes A
                         stx $02                         // Store lo,hi of address of music in zero page
                         sty $03
                         ldy #$bc
@@ -348,16 +370,23 @@ clearWorkMemLoop2:      sta WorkPhraseCallStack + 2,y
                         dey
                         bne clearWorkMemLoop2
 
-                        sta SID.filterCutoffLo          // Clear Filter Cutoff Frequency lo
-                        sta SID.filterCutoffHi          // Clear Filter Cutoff Frequency hi
+                        lda #$15                        // $04/$05 = this chip's filter block:
+                        sta $04                         //   $15 cutoff lo, $16 cutoff hi,
+                        ldy #$00                        //   $17 resonance, $18 volume+filter
+                        tya                             // A = 0 here: clear the cutoff,
+                        sta ($04),y                     //   Clear Filter Cutoff Frequency lo
+                        iny
+                        sta ($04),y                     //   Clear Filter Cutoff Frequency hi
                         sta WorkSongTicks               // A is 0 here: the published jiffy count
                         sta WorkSongTicks+1             //   restarts with the pass, so a
                                                         //   repeat begins at row 0
                         lda #%00001000
                         sta WorkFilterControl
-                        sta SID.filterResonanceControl  // Filters off on all voices.   Enable processing an external audio signal which is brought in through pin 5 of the Audio/Video P6rt.
+                        iny
+                        sta ($04),y                     // Filters off on all voices.   Enable processing an external audio signal which is brought in through pin 5 of the Audio/Video P6rt.
                         sta WorkVolAndFilter
-                        sta SID.filterVolumeAndFilter   // Set volume to 8 out of 15 and turn off all filters
+                        iny
+                        sta ($04),y                     // Set volume to 8 out of 15 and turn off all filters
                         lda #$90
                         sta WorkTempo
                         lda #$60
@@ -366,8 +395,6 @@ clearWorkMemLoop2:      sta WorkPhraseCallStack + 2,y
                         sta WorkUTLValue
                         lda #$ff
                         sta WorkMaxModulation
-                        lda #$d4                        // Use ZP $D3,$D4 to write to SID Register $D4xx
-                        sta $05
 
                         ldx #$02
 setInitVoiceValuesLoop: lda #$ff
@@ -388,6 +415,8 @@ setInitVoiceValuesLoop: lda #$ff
 //                      lda #$5b
 //                      sta WorkTPSC,x
                         lda SIDVoiceRegsLo,x
+                        clc
+                        adc SidChipLo                   // $20 for a second chip at $D420; 0 at $D400
                         sta $04
                         lda #$00
                         tay
@@ -574,6 +603,8 @@ sidJifPub:              lda WorkSongTicks
                         sta SID_POS_TICK+1
                         cld
                         sty SID_STATUS                  // bit 7 on + whatever voices are already on
+                        lda SidChipHi                   // this stream's chip page: the high byte of
+                        sta $07                         //   every register pointer below
                         lda WorkFilterSweepState
                         clc
                         adc WorkGlobalDSTA
@@ -592,15 +623,22 @@ sidJifPub:              lda WorkSongTicks
                         ror
                         clc
                         adc WorkFilterCutOff
-                        sty SID.filterCutoffLo          // Lo Byte of Filter Cutoff Frequency
-                        sta SID.filterCutoffHi          // Hi Byte of Filter Cutoff Frequency
+                        pha                             // the cutoff hi byte, while Y moves to A
+                        lda #$15                        // $06/$07 = this chip's filter block
+                        sta $06
+                        tya
+                        ldy #$00
+                        sta ($06),y                     // Lo Byte of Filter Cutoff Frequency
+                        iny
+                        pla
+                        sta ($06),y                     // Hi Byte of Filter Cutoff Frequency
                         lda WorkFilterControl
-                        sta SID.filterResonanceControl
+                        iny
+                        sta ($06),y                     // filter resonance control
                         lda WorkVolAndFilter
                         and VolMask                     // $F0 while a pass is fast-forwarded
-                        sta SID.filterVolumeAndFilter   // Volume and Filter Select Register
-                        lda #$d4
-                        sta $07
+                        iny
+                        sta ($06),y                     // Volume and Filter Select Register
                         ldx #$00                        // fb,fc will be used to quickly set $d400 (Start of SID voice Registers) in the next section
                                                         // X is now also 0 which is used to index data by voice
 
@@ -610,6 +648,8 @@ applyToSIDRegsLoop:     lda SID_STATUS                  // Loop for each voice (
                         and DataVoiceBitMask,x          // Check to see if voice x is on
                         beq goToNextVoice
                         lda SIDVoiceRegsLo,x
+                        clc
+                        adc SidChipLo                   // $20 for a second chip at $D420; 0 at $D400
                         sta $06                         // fb,fc is now setup for voice x registers ($D400=Voice 0, $D407=Voice 1, $D40E=Voice 2)
                         lda WorkTargetNoteFreqLo,x
                         clc
@@ -654,12 +694,17 @@ goToNextVoice:          inx
                         cpx #$03
                         bne applyToSIDRegsLoop
 
-                        ldy WorkVc1Control              //Set all three voices control register at once.  These registers...
-                        ldx WorkVc2Control              //    start/stop sound
-                        lda WorkVc3Control              //    Select Wave Forms (Triangle, Noise, Sawtooth, Pulse, noise and combinations of each)
-                        sty SID.voice1Control
-                        stx SID.voice2Control           //    Ring modulate with oscillators 1 and 3
-                        sta SID.voice3Control           //    Disable oscillator 1
+                        lda #$04                        // Set all three voices control register at once.
+                        sta $06                         //   They are $04, $0B and $12 of the block.
+                        lda WorkVc1Control              //    These registers start/stop sound,
+                        ldy #$00
+                        sta ($06),y
+                        lda WorkVc2Control              //    select wave forms (triangle, noise,
+                        ldy #$07                        //    sawtooth, pulse and combinations)
+                        sta ($06),y                     //    Ring modulate with oscillators 1 and 3
+                        lda WorkVc3Control
+                        ldy #$0e
+                        sta ($06),y                     //    Disable oscillator 1
 }
 
                                                 // (CIA timer untouched -- the scheduler is the jiffy clock)
@@ -668,9 +713,14 @@ goToNextVoice:          inx
 //  in the DST path, and WorkEnvGenOutputVoice3 is source 2. A voice whose SRC names
 //  either one modulates from the chip's own oscillator 3 or envelope 3.
 //  Reading $d41b/$d41c has no side effect on the chip.
-                        lda $d41b                       //   Read Oscillator Voice 3 / Random Number Generator
+                        lda #$1b                        // Read Oscillator Voice 3 / Random Number Generator
+                        sta $06
+                        ldy #$00
+                        lda ($06),y
                         sta WorkOscillatorVoice3
-                        lda $d41c                       //   Envelope Generator Voice 3 Output
+                        lda #$1c                        // Envelope Generator Voice 3 Output
+                        sta $06
+                        lda ($06),y                     // Y is still 0
                         sta WorkEnvGenOutputVoice3
                         // This calls a subroutine to process each voice.
                         // It will pull in the next command, run it and do so until it a note plays or it hits end of song for the voice

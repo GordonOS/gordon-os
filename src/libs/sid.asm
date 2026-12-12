@@ -180,6 +180,9 @@ sidClaim:
     lda #0
     sta sidStop                  // a fresh player has nothing to stop for
     sta sidFlag                  // ...and no tune has written its flag yet
+    sta sidplay.SidChipLo        // A is 0: the base of chip 1 is $D400 ...
+    lda #$d4                     //   ... and every register write goes through it
+    sta sidplay.SidChipHi
     plp
     pla                          // A = the mode, now that it may be acted on
     cmp #1                       // ONLY an exact 1 asks for the REU. Anything else -- a

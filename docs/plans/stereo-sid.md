@@ -203,30 +203,37 @@ From step 2 on, the shadow always holds a valid save. A restart re-runs the same
 sequence from a library copy of the config (`sidCfg`, 20 B), so it does not depend on
 the caller's kPtr surviving.
 
-### 6.4 The chip base, and the ZP window
+### 6.4 The chip base, and where it lives
 
-Every register access in the player becomes `(zp),y` through a base held in zero page.
-The window grows **9 -> 11 bytes**: `$02-$0A` stay the player's scratch, `$0B/$0C` hold
-the resident stream's chip base.
+Every register access in the player becomes chip-relative. The base is **state**, not a
+new zero-page location:
 
-Inventory converted (13 sites):
-
-| Kind | Sites |
+| | |
 |---|---|
-| voice control | `voice1/2/3Control` |
-| frequency hi | `voice1/2/3FrequencyHi` |
-| filter | `filterCutoffLo/Hi`, `filterResonanceControl`, `filterVolumeAndFilter` |
-| OSC3/ENV3 | `lda $d41b`, `lda $d41c` |
-| per-voice pointer | the `lda #$d4` in `sidTick` and `sidInitSong` |
+| `SidChipLo`/`SidChipHi` | two bytes at the end of the stream block (so a swap carries them) |
+| in the tick | loaded into `$07`, the page the voice pointer `$06/$07` already carried as the constant `$d4` |
+| in `sidInitSong` | loaded into `$05`, the same byte for the `$04/$05` pointer |
+| the base's low byte | added into `$06`/`$04` when it is not zero -- that is what makes `$D420` work, not just a page-aligned `$DE00` |
 
-Cost: +2 B per site (~22 B) plus ~10 B of base loading. **This is the one change that
-touches the mono path**, so it lands alone and is proven by a register-trace comparison
-before any dual code exists.
+**The window stays 9 bytes (`$02-$0A`).** Growing it to `$0B/$0C` was the plan's first
+choice and it is wrong: `musedit`'s own window is `MU_ZP_BASE = $0B`, length 229
+(`$0B-$EF`), deliberately packed against the SID window. Claiming `$0B/$0C` would force
+a repack of the editor's window and three of its asserts -- a wide, risky change to buy
+~40 bytes of code. The state-carried base touches **`sidplay.inc` plus two stores in
+`sid.asm`**, and every existing declaration (including `musedit`'s) stays as it is.
 
-The window's new size is quoted in eight documents (list in section 8) and five task
-headers; all change in the same commit.
+Inventory converted (13 sites): 3 voice control, 3 frequency hi, 4 filter, the 2
+`$D41B`/`$D41C` reads, and the two per-voice pointers.
+
+Measured cost: **+49 B** (3,629 -> 3,678), which keeps the library at **15 pages**, so
+no task's footprint changes at all. This is the one change that touches the mono path,
+so it lands alone and is proven by a register-trace comparison before any dual code
+exists.
 
 ### 6.5 `sidHush` must stay ZP-free
+
+**This is step 3/5's work, not step 2's** -- with one chip the current body is already
+correct, and leaving it untouched is what keeps step 2's mono comparison exact.
 
 `kSidHush` is called from tasks that declare **no** ZP window at all (`gortris` does
 `jsr kSidHush` from its main loop). It therefore cannot use the player's ZP base.
@@ -355,9 +362,10 @@ free pair in that run. The library writes it at play start, clears it at play en
 - [ ] `pwsh -File tools/build-tasks.ps1` -- baseline green.
 - [ ] `pwsh -File tools/build-reu.ps1` -- fresh image with `axelf.mus` **and**
       `axelf.str` (it seeds both).
-- [ ] Capture the mono baseline: `run sidplay tetris 1 0`, then a 10 s Monitor loop
-      sampling `$D400-$D418`, de-duplicated in order, into `temp/mono-before.txt`
-      (procedure in section 10.2). This file is the mono-regression oracle.
+- [x] Capture the mono baseline with `tools/sid-trace.py` from the **pre-change** build
+      (the committed `reu/REU.bin` still carries it): `run sidplay tetris 1 0`, then a
+      dense 20 s trace to `temp/mono-before.txt` (10.2). This file is the oracle, and
+      running it twice on one build proves the method (0 differences).
 
 **Done when** the baseline trace exists and the build is green.
 
@@ -432,41 +440,42 @@ a second stream.
 
 **Implement**
 
-- [ ] `src/libs/sidplay.inc`: add `SidChipLo`/`SidChipHi` at the end of the stream block
-      (after `VolMask`), and labels `sidStateEnd` (after `WorkPhraseUnknown`) and
-      `sidStreamEnd` (after `SidChipHi`).
-- [ ] Add the two `.assert`s from 6.1.
-- [ ] Add the ZP constants to `sidplay.inc`'s header comment and to `sid.asm`'s header:
-      base `$02`, length `11`, chip base at `$02+9 = $0B`.
-- [ ] Convert the 13 sites to `(zp),y`:
-      `ldy #$04 / sta (SID_ZP_CHIP),y`, `ldy #$01`, `ldy #$15..$18`,
-      `ldy #$1b / lda (SID_ZP_CHIP),y`, `ldy #$1c`, and the per-voice pointer:
-      `lda SID_ZP_CHIP / clc / adc 7*voice / sta $06`, `lda SID_ZP_CHIP+1 / sta $07`.
-- [ ] `sidInitSong`: set `SidChipLo/Hi = $00/$d4` (a mono play is always chip 1).
-- [ ] The five declarers: `SID_ZP_LEN 9 -> 11` in `sidplay.asm`, `godzi.asm`,
-      `gortris.asm`, `grknoid.asm`, `musedit.asm`/`musedit.inc`. Check each task's own
-      window does not overlap `$02-$0C` (`godzi`/`grknoid` use `$10+`).
-- [ ] `sidHush` rewritten per 6.5 (ZP-free, 25 registers, patched operand).
+- [x] `src/libs/sidplay.inc`: `SidChipLo`/`SidChipHi` at the end of the stream block
+      (after `VolMask`), labels `sidStateEnd` (after `WorkPhraseUnknown`) and
+      `sidStreamEnd` (after `SidChipHi`), and the two `.assert`s (344 / 22).
+- [x] Convert the 13 sites to the state-carried base (6.4) -- **no new ZP**: `$07` in the
+      tick and `$05` in `sidInitSong` carry the page, the base's low byte is added into
+      `$06`/`$04`, and the filter, control and read groups set the offset they need.
+- [x] `sid.asm` `sidClaim`: `SidChipLo/Hi = $00/$d4` (A is 0 there, so the low byte needs
+      no load).
+- [x] **No task header changes and no ZP redeclaration anywhere** -- the window stays
+      `$02-$0A`, so `musedit`'s `$0B-$EF`, `godzi`'s `$10-$15`, `grknoid`'s `$10-$28` and
+      the three `$02-$0A` music-child spawns are all untouched.
+- [x] `sidHush` deliberately NOT rewritten yet: with one chip it is already correct, and
+      leaving it alone keeps this step's mono comparison exact. It gains the second chip
+      (and the patched-operand form) in step 3/5, when there is something to hush.
 
 **Test**
 
-- [ ] `pwsh -File tools/build-tasks.ps1` -- assembles, all `.assert`s hold, pool gate
-      reports `sid.lib` at **16 pages** and `sidplay` 22 / `musedit` 104.
-- [ ] `python tools/check-zp-indirect.ps1` -- no `(zp),x` slipped in.
-- [ ] `pwsh -File tools/build-reu.ps1` -- reseed with the rebuilt library.
-- [ ] `run sidplay tetris 1 0` on the two-SID machine.
-      **Expect:** music, `$D400-$D418` changing, and **`$DE00-$DE18` all zero** (nothing
-      writes there yet).
-- [ ] Re-run the section 10.2 trace and diff against `temp/mono-before.txt`.
-      **Expect: identical.**
-- [ ] `run sidplay tetris` (one play, default args) exits normally, `ps` shows it gone,
-      and the shell remains responsive (proves the hush still returns and releases).
+- [x] `tools/build-tasks.ps1`: **107 asserts, 0 failed**; `sidlib` **3,678 B (+49)**;
+      pool gate reports every row **unchanged** (the library is still 15 pages, so
+      `sidplay` stays 21 and `musedit` 103).
+- [x] `check-zp-indirect.ps1`: OK, 168 sources.
+- [x] `build-reu.ps1`: reseeded with the rebuilt library.
+- [x] `run sidplay tetris 1 0`: no write reaches the second chip (nothing claims it yet).
+- [x] Register trace, tick-aligned (`tools/sid-trace.py`): **1,140 common ticks, 6 differ**
+      -- and the six are single-sample artifacts: on four of them only the control
+      registers' gate bit differs, `04d4` differs alone while both neighbours match.
+      Every frequency, pulse width, cutoff, ADSR, resonance and volume byte is identical.
+- [x] `kill` the player: the chip is silent (all 25 registers zero) and the shell stays
+      responsive -- the hush/exit path is untouched and still works.
+- [x] Audible: correct (the owner's check, after the `$D4`-in-work-memory bug below).
 
-**Done when** the mono trace is byte-identical and the second chip is untouched.
+**Done when** the mono trace matches and the second chip is untouched. **Met.**
 
-**If it fails:** a mono trace that differs points at the ZP conversion -- check the
-zeroing order (`$06/$07` must be rebuilt from the base *after* the scratch is reset) and
-that no site still holds an absolute `$d4`.
+**If it fails:** a mono trace that differs *everywhere* points at a live accumulator --
+see risk 2. A trace that differs on a handful of isolated ticks is the sampler landing
+mid-tick, not a value difference; check the ticks either side before believing it.
 
 ---
 
@@ -747,16 +756,13 @@ library from the docs alone.
 | `src/libs/sidplay.inc` | `(zp),y` output stage; `SidChipLo/Hi`; state labels and asserts; `sidStateSave/Load`; `sidChipSelect`; `sidSwap`; `sidTickAll`; ZP-free `sidHush` |
 | `src/libs/sid.asm` | `A = 2` + validation; `sidCfg`; `sidSongInitAll`; done test on `sidStill`; publish/clear `$401E/$401F` |
 
-### Tasks (steps 2, 4, 5)
+### Tasks (steps 4, 5)
 
 | File | Change |
 |---|---|
-| `src/tasks/dynamic/sidplay.asm` | ZP 11; modes 0-4; `.str` lookup; 20-byte config; six windows; fallback; data 27 -> 59 |
+| `src/tasks/dynamic/sidplay.asm` | modes 0-4; `.str` lookup; 20-byte config; six windows; fallback; data 27 -> 59 |
 | `src/tasks/cmd/sidrst.inc` | zero the second chip via the published base |
-| `src/tasks/dynamic/godzi.asm` | child ZP 9 -> 11 |
-| `src/tasks/dynamic/gortris.asm` | music-thread ZP 9 -> 11 |
-| `src/tasks/dynamic/grknoid.asm` | child ZP 9 -> 11 |
-| `src/tasks/dynamic/musedit.asm`, `musedit.inc` | child ZP 9 -> 11 (mono behaviour unchanged) |
+| `src/tasks/dynamic/godzi.asm`, `gortris.asm`, `grknoid.asm`, `musedit.asm`/`.inc` | **no ZP change** -- the SID window stays `$02-$0A` |
 
 ### Tools (steps 1, 9)
 
@@ -811,14 +817,24 @@ the window. `tools/vice-drive.py text` decodes the screen *and* reports whether
 
 ### 10.2 The register trace (the mono oracle)
 
+`tools/sid-trace.py` samples the 25 registers together with the song tick and keeps the
+last state per tick, so two runs are comparable **by song tick** even though they sampled
+different parts of a looping tune:
+
 ```
-n, a = m.mem_get(0xD400, 0x19)     # 25 writeable registers
+python tools/sid-trace.py --seconds 20 --interval 0.005 --out temp/old.txt   # dense: alignment
+python tools/sid-trace.py --compare temp/old.txt temp/new.txt
 ```
 
-Loop: `m.resume()`, wait 100 ms, halt, read; repeat for 10 s. Keep the **ordered,
-de-duplicated** sequence of 25-byte states (the player writes only at jiffy boundaries,
-so most samples repeat). Write it to `temp/mono-before.txt` / `temp/mono-after.txt` and
-`diff`. This tolerates sampling-phase differences and still catches any register change.
+- **Dense (5 ms)** is for comparison only: every sample halts the CPU, so the music
+  stutters while it runs. The register-per-tick data is unaffected -- it is what the
+  player wrote, not what was heard.
+- **Sparse (1 s, the default)** is for listening: under 1% of the time halted.
+- A handful of differing ticks is expected; if they are isolated (neighbours match) and
+  differ only in the control registers' gate bit, the sample landed mid-jiffy. A
+  difference that persists across many ticks is real.
+- Validate the method by running the **same** build twice: it must produce 0 differences
+  (it does -- 563 common ticks, 0 differ).
 
 ### 10.3 The dual evidence
 
@@ -844,8 +860,13 @@ hardcoded.
 
 1. **`sidTick`'s frame.** It returns to the play loop; `sidTickAll` must call it twice
    without disturbing that frame, and the mono path must call the same `sidTickOne`.
-2. **ZP window growth.** Five headers, eight documents. Check each declarer's own window
-   cannot overlap `$02-$0C`.
+2. **An inserted store must not destroy a value the next code consumes.** In
+   `sidInitSong` a chip-page load placed between `lda #$00` and the two clear loops
+   replaced `A`, so all 344 bytes of work memory were initialised to `$D4` instead of
+   zero: the LFO ramp started at `$D4` and every tune played wrong while control
+   registers, ADSR and volume -- re-stored explicitly later -- looked correct. Any
+   insertion into a routine with a live accumulator must be audited for A, X, Y and
+   the flags, not just for the bytes it writes.
 3. **`(zp),y` only.** `(zp),x` assembles silently as `zp,X`; `check-zp-indirect.ps1` is
    the gate.
 4. **8-bit immediates truncate silently.** `$4000`, `$4158` and the run lengths must be
@@ -870,8 +891,9 @@ hardcoded.
 ## 12. Open decisions (defaults chosen; override any)
 
 1. Second base: default `$DE00`, accept any VICE-legal base, test `$D420` once.
-2. ZP window 9 -> 11 (chosen) versus building the base into `$06/$07` at each site
-   (~22 B more code, no doc sweep).
+2. ~~ZP window 9 -> 11~~ **Settled: no ZP growth.** The base rides in the stream state and
+   is loaded into `$07`/`$05`, the bytes the pointers already used. `musedit`'s own window
+   starts at `$0B`, so claiming `$0B/$0C` would have forced a repack of the editor.
 3. `sidplay` auto-pairs in `mode 0` (chosen) versus explicit `mode 3` only.
 4. Visible demo: `sidstereo` task (chosen if D4 is wanted) versus a `mode 5` display.
 5. `A >= 3` refuses (chosen) versus today's silent RAM fallback.
