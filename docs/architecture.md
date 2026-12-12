@@ -576,8 +576,8 @@ multiplexing: 8 sprite slots, but a new set of positions at each split.
 ```mermaid
 sequenceDiagram
     participant V as VIC raster
-    participant TA as CIA #2 timer A
-    participant TB as CIA #2 timer B
+    participant TA as CIA 2 timer A
+    participant TB as CIA 2 timer B
     participant N as NMI handler
     participant H as frame hook
 
@@ -586,14 +586,14 @@ sequenceDiagram
     N->>N: frameCount, colours, spriteCommit, fine scroll
     N->>H: event 0
     H-->>N: splitLineLo = 120, splitLineHi = 0
-    N->>N: splitArm: count = timer A now − T0 + 120 × ftCycles
-    N->>TB: $DD0F = %00011001 (start, one-shot)
-    Note over N,H: the NMI returns; the CPU resumes whatever it was running
+    N->>N: splitArm turns line 120 into a timer B count
+    N->>TB: write the timer B latch (start, one-shot)
+    Note over N,H: the NMI returns and the CPU resumes whatever it was running
     V->>TB: line 120 reached
     TB->>N: timer B NMI
     N->>H: event 1
     H-->>N: asks for nothing
-    Note over N: the chain ends — the next timer A starts a new frame
+    Note over N: the chain ends -- the next timer A starts a new frame
 ```
 
 `splitArm` is where the arithmetic and the one hard rule live: **timer B must not run out
@@ -614,7 +614,7 @@ flowchart TD
     E -->|yes| ARM["write the timer B latch<br/>$DD0F = %00011001"]
     E -->|no| F{"count ≥ SA_MIN (128)?"}
     F -->|yes| ARM
-    F -->|no| NEAR["too close: no timer"]
+    F -->|no| NEAR["too close, or the line has passed: no timer"]
     NEAR --> G{"line 256 or beyond?<br/>($D011 bit 7)"}
     G -->|yes| OUT
     G -->|no| H["spin on $D012 until the line<br/>before the one asked for"]
