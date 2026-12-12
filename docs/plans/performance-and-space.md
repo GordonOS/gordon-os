@@ -1,8 +1,14 @@
 # Plan — Performance and Space Without Losing Features
 
-> **Status:** proposed, nothing implemented. Written 2026-12-09 from a review of the tree at
-> commit `4d09378`, with cycle counts measured under py65 (see [Measurements](#measurements)).
-> Each item is meant to be picked up on its own in a later session: it says what is wrong,
+> **Status: implemented and closed (2026-12-12).** Every recommended item below has
+> landed, and this document is kept as the record of how: what was wrong, what changed,
+> what it measured, and how it was proved. Nine items were never started. They moved,
+> with their boxes and their design notes, to
+> [future-improvements.md](../future-improvements.md), and their sections here are
+> pointers to it.
+>
+> Written 2026-12-09 from a review of the tree at commit `4d09378`, with cycle counts
+> measured under py65 (see [Measurements](#measurements)). Each item says what is wrong,
 > what fixing it buys, where the code is, how to change it, what can go wrong, and how to
 > prove it worked. Line numbers are as of `4d09378`; search for the label if they have
 > drifted.
@@ -30,6 +36,10 @@
 - [Measurements](#measurements) · [Where the tree's own notes disagree](#where-the-trees-own-notes-disagree)
 - [Considered and not worth doing](#considered-and-not-worth-doing)
 - [Further improvements (lower priority, optional)](#further-improvements-lower-priority-optional)
+
+The nine items that were never started moved to
+[future-improvements.md](../future-improvements.md#remaining-work-from-the-performance-and-space-plan),
+which is where the open work lives now.
 
 ---
 
@@ -91,15 +101,12 @@ Open, in order:
 15. [x] [S3](#s3-twenty-task-slots-instead-of-twenty-four) — twenty task slots instead of twenty-four (decided 2026-12-11: before S2, to fund the kernel space S2 and later items will want)
 16. [x] [S2](#s2-sprite-multiplexing-in-spritelib-on-raster-splits) — sprite multiplexing on V2's raster splits (`sprmult.lib` and the `sprmult` demo)
 17. [x] [R7](#r7-compact-check-a-read-only-filesystem-check) — `compact check`
-18. [ ] [R5](#r5-a-build-with-runtime-checks) — a build with runtime checks
-19. [ ] [C3](#c3-headless-vice-smoke-test) — headless VICE smoke test
-20. [ ] [P2](#p2-move-constant-tables-out-of-the-two-big-tasks) — move constant tables out of the two big tasks
-21. [ ] [P1](#p1-overlays-for-basic-and-musedit) — overlays for `basic` and `musedit`
-22. [ ] [F2](#f2-persistence-and-clock-on-the-ultimate) — Ultimate persistence and clock
-23. [ ] [D1](#d1-kernel-symbols-in-the-vice-monitor) — kernel symbols in the VICE monitor
-24. [ ] [D2](#d2-new-task-scaffold) — new-task scaffold
-25. [ ] [R4](#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb) — refuse to boot on a small REU (only if space is left after the rest)
-26. [ ] [D3](#d3-docs-housekeeping) — docs housekeeping
+
+**That was the last item.** Seventeen of the twenty-six landed, and the nine that were
+never started now live in
+[future-improvements.md](../future-improvements.md#remaining-work-from-the-performance-and-space-plan)
+with their own checklist, in the order this list had them: R5, C3, P2, P1, F2, D1, D2, R4
+and D3. Nothing in this plan is open.
 
 **Not steps, no box:** [7](#7-skip-the-sleep-loop-when-nothing-is-asleep) and
 [L4](#l4-split-gfxlibs-shapes-out) are not recommended;
@@ -1756,7 +1763,9 @@ included.
 ## Further improvements (lower priority, optional)
 
 These came out of a final review of the tree. They are **lower priority than everything
-above**, and each can be taken or left on its own. The rules in
+above**, and each can be taken or left on its own. Nine of the rows below were never
+started: R5, C3, P2, P1, F2, D1, D2, R4 and D3 are tracked, with the rest of the unbuilt
+work, in [future-improvements.md](../future-improvements.md#remaining-work-from-the-performance-and-space-plan). The rules in
 [How to work on any item](#how-to-work-on-any-item) apply unchanged, including the
 [pool budget](#pool-budget-basic-and-musedit-keep-fitting): every item below either
 changes kernel code only, or changes tasks other than `basic` and `musedit`, or says
@@ -1795,8 +1804,9 @@ explicitly how it keeps them at 108 and 103 pages.
 
 ### Recommended order for the open items
 
-Decided 2026-12-10 after a review of the tree with J2 in. The checklist in
-[Progress](#progress) follows it.
+Decided 2026-12-10 after a review of the tree with J2 in, and the order this plan was
+worked in. Keep it for the reasoning; the nine items that are still open are ordered, with
+the rest, in [future-improvements.md](../future-improvements.md#recommended-order).
 
 1. **C1 first.** Every later item changes kernel code; a CI build (kernel, tasks, the
    gates, `verify-map`, `check-pool-budget`) catches a broken tree on push instead of in
@@ -2629,36 +2639,9 @@ alone; RUN/STOP+RESTORE with the shell focused. Only the two test tasks are kill
 
 ### R4. Refuse to boot on an REU smaller than 16 MB
 
-- [ ] Implemented and tested.
-
-**Problem.** The size probe is skipped ([init.inc:198-202](../../src/kernel/init.inc#L198):
-"16MB REU default is correct, and the probe … can corrupt REU data on warm reboot"). The
-kernel uses banks up to 250 (per-task workspace in 248-249, IPC frames in 250) and the
-filesystem spans the rest. On a smaller REU (a real 1750/1764, or VICE without
-`-reusize 16384`) those addresses wrap onto low banks and silently overwrite task stacks and
-files.
-
-**What it solves.** A clear "needs a 16 MB REU" message instead of silent corruption.
-
-**How to implement** (non-destructive, in the `reuFound` path before `reuFsInitBoot`):
-1. For bank `b = 255` down to `0`: DMA one byte from REU `b:$FFF0` into `scratchBuf + b`
-   (`$C400`, free at boot) to save it.
-2. For `b = 255` down to `0`: write the value `b` to `b:$FFF0`.
-3. Read back `255:$FFF0`. On a 16 MB REU it holds 255. On an REU with N banks, every bank
-   number aliases to `b mod N`, and the last write to each physical bank was its lowest
-   alias, so the byte read is `255 mod N`, which is not 255.
-4. Restore: for `b = 255` down to `0`, write `scratchBuf + b` back. Going downward makes the
-   last write to each physical bank the one that belongs to it, so a small REU's real
-   contents are restored too.
-5. If the check failed, print "needs a 16 MB REU" and halt, like `noReu`.
-
-**Space.** ~60 B in `init` (core part 1 run). Boot time: 768 one-byte DMAs, a few ms.
-
-**Verify.** VICE with `-reusize 16384` boots as before (files and a warm reboot intact).
-With `-reusize 512` and `2048` it stops with the message.
-
-**Done when** smaller REUs are refused and a 16 MB REU's contents survive boots and warm
-reboots byte for byte (`reufs.py ls` before and after).
+**Moved** to
+[future-improvements.md](../future-improvements.md#r4-refuse-to-boot-on-an-reu-smaller-than-16-mb)
+— never started while this plan was open; its box and its design notes are there.
 
 ### J2. Joystick input in its own `joy.lib`
 
@@ -2744,33 +2727,9 @@ background games ignore it.
 
 ### R5. A build with runtime checks
 
-- [ ] Implemented and tested.
-
-**Problem.** Kernel invariants are checked only at assembly time. A stack about to wrap, a
-corrupted kernel zero-page byte or a pool bitmap that disagrees with the residency tables is
-found only when something later misbehaves.
-
-**What it solves.** Faster diagnosis during development, at no cost to the release build.
-
-**How to implement.**
-1. Use a new symbol, **not** `DEBUG`: the VS64-generated build already passes `-define
-   DEBUG`. For example `GORDON_CHECKS`, passed by a `-Checks` switch on
-   `tools/build-kernel.ps1`.
-2. Under `.if (GORDON_CHECKS)`:
-   - in `switchTask`'s save half: if the saved SP is below `$20`, report the task through
-     R2's crash path ("stack nearly full");
-   - on each tick: `curTask < totalTasks <= MAX_TASKS`, and `kbFocus` is `$FF` or a live
-     slot; otherwise halt with a code in the border colour;
-   - after every `dynFree`: the pool bitmap matches the residency and library tables (the
-     same comparison `vsf-pool-audit.py` makes from a snapshot).
-3. `verify-map.ps1` runs the release build only; the checks build is for running, not for
-   layout gating.
-
-**Space.** The checks need ~150-200 B that the release kernel does not have. Do this after
-L1 (which frees ~390 B), or put the checks code in the space the release build leaves free.
-
-**Done when** a checks build boots, runs the usual session, and trips on a deliberately
-broken invariant.
+**Moved** to
+[future-improvements.md](../future-improvements.md#r5-a-build-with-runtime-checks)
+— never started while this plan was open; its box and its design notes are there.
 
 ### R6. Interface version in task headers
 
@@ -3612,109 +3571,39 @@ cannot have a RAM destination at all, so the chunk loop is exercised by a range 
 
 ### C3. Headless VICE smoke test
 
-- [ ] Implemented and tested.
-
-**Problem.** Behaviour across the whole system (boot, the shell, commands, display switches)
-is checked by hand.
-
-**What it solves.** An end-to-end regression check that can run nightly.
-
-**How to implement.** Build on `tools/vice-drive.py` (binary monitor, typing) and
-`tools/shots.py` (captures): boot a fresh image, wait for the prompt, run a script of
-commands (`ver`, `ps`, `dir`, `run sprdemo`, F-key switches, `kill`), capture each screen
-and compare with golden images (turn the cursor blink off first, or mask its cell). On
-Linux CI, run VICE under `xvfb-run`.
-
-**Done when** a scripted session passes against goldens and a deliberately broken command
-fails it.
+**Moved** to
+[future-improvements.md](../future-improvements.md#c3-headless-vice-smoke-test)
+— never started while this plan was open; its box and its design notes are there.
 
 ### D1. Kernel symbols in the VICE monitor
 
-- [ ] Implemented and tested.
-
-**Problem.** Debugging in VICE's monitor shows addresses only; nothing loads `main.sym`.
-
-**What it solves.** Breakpoints and disassembly by name.
-
-**How to implement.** Add KickAssembler's `-vicesymbols` to the kernel build (both the Ninja
-rule that `build-kernel.ps1` already rewrites and C1's direct path), and pass
-`-moncommands build/gordon-os.vs` from `tools/launch-vice.ps1` and the launch
-configurations. Tasks load at a run-time address, so for them a small helper could turn a
-task's labels into a VICE label file at the address `ps` shows.
-
-**Done when** `break switchTask` works in a freshly launched VICE.
+**Moved** to
+[future-improvements.md](../future-improvements.md#d1-kernel-symbols-in-the-vice-monitor)
+— never started while this plan was open; its box and its design notes are there.
 
 ### D2. New-task scaffold
 
-- [ ] Implemented and tested.
-
-**Problem.** Adding a task means a header, an entry, a `tasks.json` row, regenerating the
-pipeline and, for libraries it loads lazily, a `check-pool-budget.ps1` row. It is a recipe
-spread over several docs.
-
-**How to implement.** `tools/new-task.ps1 -Name x -Kind tsk|com [-Libs filesys,string]`:
-copy a minimal template (header, entry, exit), add the `tasks.json` row, run
-`gen-task-asm.ps1`, and print the remaining steps (`build-tasks`, `build-reu`, budget row).
-
-**Done when** a new "hello" task builds, seeds and runs using only the script and the steps
-it prints.
+**Moved** to
+[future-improvements.md](../future-improvements.md#d2-new-task-scaffold)
+— never started while this plan was open; its box and its design notes are there.
 
 ### D3. Docs housekeeping
 
-- [ ] Implemented and tested.
-
-- **bugs.md** is 9,221 lines, nearly all of them fixed bugs. Move fixed entries to
-  `docs/bugs-archive.md`, keeping numbers and anchors, and fix the links into it
-  (`grep -rn "bugs.md#" docs README.md`); `check-links.py` must pass.
-- **CHANGELOG.md**: the tags `v1.0-beta` to `v1.0-beta9` exist, but there is no changelog.
-  Start one from the tag history.
-- **README.md** (920 lines): keep the tour and the quick start, and link out for the rest.
+**Moved** to
+[future-improvements.md](../future-improvements.md#d3-docs-housekeeping)
+— never started while this plan was open; its box and its design notes are there.
 
 ### P1. Overlays for `basic` and `musedit`
 
-- [ ] Implemented and tested.
-
-**Problem.** `basic` has 1 free pool page and 7 B before its code needs another; `musedit`
-has 6 pages and 2 B. Neither can grow, and nothing else in this plan gives them room.
-
-**What it solves.** Code that is rarely used is kept in the REU and copied into a small
-window inside the task when needed. A 1 KB copy takes about 1 ms. Moving, say, 4 KB of cold
-code behind a 1 KB window frees 12 pages for that task.
-
-**How to implement** (an outline; it needs its own design document first):
-1. A header flag (e.g. `KF_OVERLAYS`) and an overlay table after the fixup list: per
-   overlay, its file offset, its length and its own fixup list.
-2. The task declares a window at the end of its code. A call into overlay code goes through
-   a stub that checks which overlay is resident and, if needed, asks the kernel to load it.
-3. A kernel call `kOverlay` (A = overlay number) DMAs the segment from the task's file into
-   the window and applies its fixups relative to the task's load address. It needs a call
-   slot and loader space, so it comes after L1.
-4. The loader keeps the file's FS offset for the task's lifetime; `compact` already refuses
-   to run while the task is alive.
-5. Candidates: in `basic`, rarely used statements (graphics wrappers, `LOAD`/`SAVE`, error
-   texts); in `musedit`, the command panel and the save path.
-
-**Traps.** Re-entrant tasks share code between instances, so a shared window needs either
-one window per instance or serialised use. Code in the window must never be on the stack
-(a return address into it) when another overlay is loaded.
-
-**Done when** `basic` or `musedit` gains at least a few pages of margin with no visible
-slowdown.
+**Moved** to
+[future-improvements.md](../future-improvements.md#p1-overlays-for-basic-and-musedit)
+— never started while this plan was open; its box and its design notes are there.
 
 ### P2. Move constant tables out of the two big tasks
 
-- [ ] Implemented and tested.
-
-**Problem and solution.** A cheaper step towards the room P1 would give: find constant
-tables and strings in `basic` and `musedit` that are not on hot paths and move them to REU
-files, read with `kReuOpen`/`kReuReadAt` when needed (`musedit` already does this for its
-messages, `musedit-msgs.bin`). Tables used on every keystroke or every token (BASIC's
-tokenizer and keyword tables) must stay.
-
-**How to start.** List data blocks by size from `tools/assemble-tasks.sym` (gaps between
-labels that hold only data), then check each one's readers.
-
-**Done when** at least one page is freed in each task without a measurable slowdown.
+**Moved** to
+[future-improvements.md](../future-improvements.md#p2-move-constant-tables-out-of-the-two-big-tasks)
+— never started while this plan was open; its box and its design notes are there.
 
 ### F1. Shell history and completion
 
@@ -3778,20 +3667,9 @@ completion outcomes.
 
 ### F2. Persistence and clock on the Ultimate
 
-- [ ] Implemented and tested.
-
-**Problem.** On the Ultimate, REU contents are lost at power-off unless the user saves the
-REU from the Ultimate menu ([README "Persistence"](../../README.md)). There is also no
-real-time clock: `time` has to be set by hand.
-
-**Investigate first.** The Ultimate's Command Interface (registers at `$DF1C-$DF1F` when
-enabled) offers file access and, on some firmware, the real-time clock. Confirm what the C64
-Ultimate supports, whether it coexists with the REU's registers at `$DF00-$DF0A`, and
-whether a saved file can replace the 16 MB preload image (writing only the used part would
-need the preload to accept a shorter file).
-
-**If it works.** A `sync` command that writes the REU image to USB, and setting the TOD
-clock from the RTC at boot (in the boot batch).
+**Moved** to
+[future-improvements.md](../future-improvements.md#f2-persistence-and-clock-on-the-ultimate)
+— never started while this plan was open; its box and its design notes are there.
 
 ### V1. A vertical-blank callback for the display owner
 
