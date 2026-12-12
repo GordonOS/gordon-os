@@ -111,7 +111,7 @@ is at the user's own discretion with respect to it.
 
 Compute's Gazette Sid Collection (CGSC) tunes
 ---------------------------------------------
-Seven of the bundled tunes come from the Compute's Gazette Sid Collection (CGSC)
+Nine of the bundled tunes come from the Compute's Gazette Sid Collection (CGSC)
 -- the archive of songs written for Compute's Gazette's Sidplayer, which is the
 same music system as the Enhanced SID Player this repository ports (see the entry
 above). They are played as published: a `.mus` file is already a Sidplayer score,
@@ -156,6 +156,22 @@ left and right halves of one six-voice tune, and the file's own description read
 The composition is Harold Faltermeyer's "Axel F" from the 1984 film; the
 six-voice SID arrangement is Nick Zelinsky's. The pair is the development sample
 for the two-chip player and is played as published.
+
+`music/jmsbnd.mus` and `music/jmsbnd.str` are `Nick_Zelinsky/James_Bond.mus` and
+`Nick_Zelinsky/James_Bond.str` from the same collection, byte for byte -- the second
+six-voice pair, renamed to the seven-character base name a tune gets here. The
+`.mus` half carries its own credit, quoted exactly as the file holds it:
+
+  THE JAMES BOND THEME
+  FROM THE MOVIE "DR NO"
+  SID BY NICK ZELINKSY
+
+The composition is Monty Norman's "James Bond Theme" from the 1962 film; the SID
+arrangement is credited in the file to the same arranger as the pair above (the
+surname is spelled `ZELINKSY` inside the file and is reproduced as it stands). The
+`.str` half carries the title line only. `run sidplay axelf` and `run sidplay jmsbnd`
+play either pair on two chips; `run sidplay <name> 1 0 0 4` plays the left channel
+alone.
 
 Other Sidplayer-era tunes
 -------------------------

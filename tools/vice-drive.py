@@ -101,6 +101,10 @@ def cmd_launch(args):
            "-reuimage", str(ROOT / "reu" / "REU.bin"),
            "-reuimagerw",                       # tasks are loaded into the image
            "-VICIIborders", "3",
+           #  Pinned, because VICE writes its settings back on exit: a run that used
+           #  the `dump` or a recorder device would otherwise leave the next launch
+           #  with no sound card.
+           "-sounddev", "dx",
            *shots.rom_args(),
            #  A second SID at $DE00 -- -sidextra counts EXTRA chips (1 = two in
            #  total), and both options must precede the PRG or VICE aborts with

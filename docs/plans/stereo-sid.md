@@ -595,6 +595,24 @@ landed on the hardware address instead of the instruction's operand -- check for
 chip base is patched but a volume or filter write still goes to `$D4`); silence with a
 static `$DE00` means stream B never ticks (check `sidStreamCount` and the swap order).
 
+**Results (measured).** The pair plays, both chips tick, `$D400-$D418` and
+`$DE00-$DE18` are non-zero and differ, the published base is `$00,$DE`, a `kill`
+zeroes both blocks, and a restart heals the owner. Two defects were found and fixed
+on the way: the state shadow needed **two slots** (one per stream -- with one, the
+save overwrote what the load then restored, so the resident stream was ticked twice
+per jiffy and the pair ran at double tempo), and `kill` had its own `$D400`-only
+silence routine, so a killed pair left chip 2 holding a stuck note.
+
+**The one thing the pair cannot do.** Ticking two streams one after the other inside
+a jiffy means chip 2 is always written a few hundred cycles after chip 1. Playing the
+*same* tune on both chips then sums two identical voices at different phases, which is
+audible as a small difference between them (the register values are equal, so it is not
+a pitch error). `A = 3` -- **mirror** -- streams one tune and writes each register to
+both chips through `sidOut`, four instructions apart, and that measures and sounds
+identical. A pair of two *different* tunes has nothing to compare and is unaffected.
+Note this was chased the long way: `$DE00` read-back IS per-address in VICE (an
+unmapped `$DF20` returns a constant), so the register traces above are trustworthy.
+
 ---
 
 ### 7.2 D2 -- robust

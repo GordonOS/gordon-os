@@ -102,7 +102,8 @@ $LiveMallocMusic = @{
 $LiveMallocFixed = @{
     # The stream windows: one 256-byte, page-aligned window per voice, so a
     # player's tune cost is three pages whatever the tune's length.
-    'sidplay' = 3    # ...and a tune of three pages or less is buffered, not paged
+    'sidplay' = 6    # ...and a tune of three pages or less is buffered, not paged;
+    #   six when a .str beside it makes it a two-chip pair (three windows each)
     'gortris' = 3    # one tune (tetris)
     'godzi'   = 3    # both tunes share the one window set
     'grknoid' = 3    # three tunes, one config rewritten per switch

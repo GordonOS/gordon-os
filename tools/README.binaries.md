@@ -225,9 +225,11 @@ Key features:
   rests, row insert across all three voices, a command panel covering every effect
   the format has, jumps by bar, undo/redo — and `SHIFT`+`S` writes the tune back.
   The score is a 64 KB scratch copy in the REU filesystem, so it can be far longer
-  than the 64 KB the original Sidplayer had to share with its own editor. Twelve
-  tunes ship to try it on, including `ringmod`, `syncmod`, `layla` and `daytrip`;
-  `run sidplay <tune>` plays any of them without the editor — see
+  than the 64 KB the original Sidplayer had to share with its own editor. Fourteen
+  tunes ship to try it on, including `ringmod`, `syncmod`, `layla` and `daytrip`,
+  and two six-voice pairs — `axelf` and `jmsbnd`, each with its `.str` right
+  channel — which `run sidplay <tune>` plays on **two SID chips**. `run sidplay
+  <tune>` plays any of them without the editor — see
   the [tune editor guide](docs/musedit.md)
 - **GordonPaint** - `run grpaint <name>` is the paint program the mouse exists
   for: a canvas in hires (320x200) or multicolour (160x200), a palette and tool

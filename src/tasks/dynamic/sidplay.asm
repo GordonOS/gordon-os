@@ -18,8 +18,13 @@
 //                  sysSpeedShift. Use it for the music's own reasons (a tune
 //                  written for another register, a deliberate octave); the
 //                  emulator's pitch shift is not the caller's to answer.
-//      [mode]      0 = decide by size (default), 1 = force streaming,
-//                  2 = force a RAM buffer. Only a test switch.
+//      [mode]      0 = auto (default): a "<name>.str" beside the tune means a
+//                  two-SID pair, else the size decides which mono path;
+//                  1 = force streaming, 2 = force a RAM buffer,
+//                  3 = a pair, and fail without a .str,
+//                  4 = one tune even when a .str exists,
+//                  5 = MIRROR: one tune, every register write going to BOTH chips,
+//                  so the second chip cannot drift from the first at all.
 //
 //  This task is only a WRAPPER around sid.lib (lib 5): the player body lives
 //  there, behind kSidPlay (call 33) and kSidHush (call 34). The wrapper does
@@ -39,6 +44,19 @@
 //  block the player wants lives at offset 18..26 of the same data. The parse
 //  scratch (spDelay/spRepeats/spMode/spTmp) lives in the code image instead: the
 //  loader copies the code per instance, so those bytes are per-instance RAM.
+//
+//  A PAIR IS ALWAYS STREAMED. `run sidplay <name>` plays `<name>.mus` on $D400
+//  and `<name>.str` on a second SID at $DE00, from six windows (three per
+//  channel) and a 20-byte config at data+27. The five ways to play are the fifth
+//  argument:
+//      0  auto -- a .str beside the tune means a pair, else the size decides
+//      1  one tune, streamed        2  one tune, in a RAM buffer
+//      3  a pair, and fail without a .str      4  one tune, ignore a .str
+//  The pair is refused (C=1) when there is no second chip; the auto path then
+//  plays the left channel alone rather than playing nothing.
+//
+//  The typed base name is kept at data+47 (11 chars + NUL): the .str probe needs
+//  it after the command line has been turned into "<name>.mus".
 //
 //  sid.lib drives the Sidplayer out of ZP $02-$0A, so this task declares the
 //  ZP window SID_ZP_BASE/SID_ZP_LEN. libMask: sid (bit 5) only -- the find and the
@@ -61,7 +79,7 @@ sidplayBinStart:
     .byte KF_RELOCATABLE | KF_TAKES_ARGS  // +2:  flags
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word sidplayEnd - sidplayMain  // +5: code size
-    .byte 27, SID_ZP_BASE, SID_ZP_LEN  // +7: data size, ZP base, ZP len
+    .byte 59, SID_ZP_BASE, SID_ZP_LEN  // +7: data size, ZP base, ZP len
     .word (1 << LIB_SID)  // +10: libMask
     .byte sidplayNameEnd - sidplayName  // +12: name len
 sidplayName:
@@ -116,6 +134,73 @@ spModeSet:
     sta spPitch                  //   tune the wrong way
 spPitchOk:
 
+    //  Keep the typed base name at data+47 and probe for a ".str" beside the
+    //  tune. THE PROBE RUNS FIRST because kReuFindFile's answer is the only one
+    //  there is: the .mus find overwrites reuFsPtr/reuFsRemain, so the pair's
+    //  right-hand offset has to be taken now and the .mus result has to be the
+    //  live one -- every mono path reads it straight after.
+    stx spNameLen
+    lda dataPtr
+    clc
+    adc #47
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    lda #0
+    sta spHasStr
+    ldy #0
+    cpx #0
+    beq spNameNul
+spNameCp:
+    lda (dataPtr),y
+    sta (kPtr),y
+    iny
+    dex
+    bne spNameCp
+spNameNul:
+    lda #0
+    sta (kPtr),y
+    lda spMode                   // only the auto path and a forced pair want it
+    beq spProbe
+    cmp #3
+    bne spNoProbe
+spProbe:
+    ldy spNameLen                // "<name>.str", built in the copy
+    lda #$2e                     // '.'
+    sta (kPtr),y
+    iny
+    lda #$13                     // 's'
+    sta (kPtr),y
+    iny
+    lda #$14                     // 't'
+    sta (kPtr),y
+    iny
+    lda #$12                     // 'r'
+    sta (kPtr),y
+    iny
+    lda #0
+    sta (kPtr),y
+    lda kPtr
+    sta kArg
+    lda kPtr+1
+    sta kArg+1
+    jsr kReuFindFile
+    bcs spNoProbe                // no right channel beside this tune
+    ldy #36                      // the pair's right offset (config +9)
+    lda reuFsPtr
+    sta (dataPtr),y
+    iny
+    lda reuFsPtr+1
+    sta (dataPtr),y
+    iny
+    lda reuFsPtr+2
+    sta (dataPtr),y
+    lda #1
+    sta spHasStr
+spNoProbe:
+    ldx spNameLen                // the .mus append needs the length back
+
     // Append ".mus" + null to the name (X = name length).
     txa
     tay
@@ -144,14 +229,36 @@ spPitchOk:
     jmp spFailTune               // not found -> say which file, then exit
 spFound:
 
-    //  Which way to play it. Streaming the file costs three fixed pages of
-    //  windows and no buffer at all, so it wins on any tune bigger than the
-    //  windows; the fourth argument forces the choice (1 = stream, 2 = RAM).
+    //  Which way to play it. A ".str" beside the tune is what says "two SIDs"
+    //  (mode 0), and mode 3 demands one. Modes 1 and 2 force the mono paths, and
+    //  mode 4 forces mono even though a right channel exists. The pair's code is
+    //  at the end of the body, so those two hops are absolute jumps.
     lda spMode
     cmp #1
-    beq spStream
+    bne spNotStream
+    jmp spStream                 // the streamed path is past the buffer path
+spNotStream:
     cmp #2
     beq spRamPlay
+    cmp #4
+    beq spSizeChoice
+    cmp #5
+    beq spMirrorGo
+    cmp #3
+    bne spModeAuto
+    lda spHasStr
+    bne spDualGo
+    jmp spFailStr                // mode 3 and no right channel
+spMirrorGo:
+    lda #1                       // one stream, written to both chips
+    sta spMirror
+    jmp spStream
+spModeAuto:
+    lda spHasStr
+    beq spSizeChoice
+spDualGo:
+    jmp spDual
+spSizeChoice:
     lda reuFsRemain+1            // size >= 4 pages -> stream it
     cmp #4
     bcs spStream
@@ -290,6 +397,12 @@ spStrMemOk:
     lda dataPtr+1
     adc #0
     sta kPtr+1
+    lda #1                       // sid.lib mode: paged from the REU, one chip --
+    ldy spMirror                 //   and 3 for mirror mode, which writes every
+    beq spCallPick               //   register to the second chip as well
+    lda #3
+spCallPick:
+    sta spCallMode
     lda spDelay
     sta kArg
     lda spRepeats
@@ -300,13 +413,114 @@ spStrMemOk:
     sta kArg+2                   //   kArg+4/+5 is how many jiffies kSidPlay plays
     sta kArg+4                   //   silently before the music is heard, so an unset
     sta kArg+5                   //   pair starts the tune part-way in
-    lda #1                       // mode: paged from the REU
+    sta kArg+6                   // mirror mode's second chip: $DE00, page-aligned
+    lda #$de                     //   (sid.lib shares the register offset between the
+    sta kArg+7                   //   two chips, so the low byte must be zero)
+    lda spCallMode
     jsr kSidPlay
     bcs spStrFail
     jmp spFreeExit
 spStrFail:
     jmp spFailPlayer
 
+
+// ==========================================
+//  spDual -- play "<name>.mus" and "<name>.str" on two chips
+// ==========================================
+//  Both files stay in the REU: six page-aligned windows, three per channel, and a
+//  20-byte config at data+27. Each stream's nine bytes are CONTIGUOUS, because
+//  sidInstallStream copies them straight into the player's stream block:
+//      +0..8    the left stream: 3-byte FS offset, then three windows (lo, hi)
+//      +9..17   the right stream, the same shape
+//      +18/+19  the second chip's base
+//  sid.lib owns both chips from the call until it returns. C=1 means no second
+//  chip: mode 3 says so and exits, and the auto path drops to the left channel
+//  rather than playing nothing.
+spDual:
+    ldy #27                      // the left offset, straight from the .mus find
+    lda reuFsPtr
+    sta (dataPtr),y
+    iny
+    lda reuFsPtr+1
+    sta (dataPtr),y
+    iny
+    lda reuFsPtr+2
+    sta (dataPtr),y
+    ldy #45                      // the second chip: the SID Symphony address
+    lda #0
+    sta (dataPtr),y
+    iny
+    lda #$de
+    sta (dataPtr),y
+    lda #6                       // three windows per channel
+    jsr kMalloc
+    bcc spDualMem
+    jmp spFailMem
+spDualMem:
+    ldy #16
+    lda kPtr
+    sta (dataPtr),y
+    iny
+    lda kPtr+1
+    sta (dataPtr),y
+    //  The block is contiguous and page-aligned, so the six windows are its six
+    //  pages: the low byte is the block's own and the high byte walks up by one.
+    //  The left three sit at data+30, the right three at data+39 (the right
+    //  stream's offset is what separates them).
+    ldy #30
+    ldx #3
+spDualWinL:
+    lda kPtr
+    sta (dataPtr),y
+    iny
+    lda kPtr+1
+    sta (dataPtr),y
+    iny
+    inc kPtr+1
+    dex
+    bne spDualWinL
+    ldy #39
+    ldx #3
+spDualWinR:
+    lda kPtr
+    sta (dataPtr),y
+    iny
+    lda kPtr+1
+    sta (dataPtr),y
+    iny
+    inc kPtr+1
+    dex
+    bne spDualWinR
+
+    lda dataPtr                  // kPtr = the config block
+    clc
+    adc #27
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    lda spDelay
+    sta kArg
+    lda spRepeats
+    sta kArg+1
+    lda spPitch
+    sta kArg+3
+    lda #0                       // no octave term, no fast-forward
+    sta kArg+2
+    sta kArg+4
+    sta kArg+5
+    lda #2                       // mode: a pair, both paged from the REU
+    jsr kSidPlay
+    bcs spDualRefused
+    jmp spFreeExit
+spDualRefused:
+    lda spMode                   // refused: a forced pair says why, auto drops
+    cmp #3                       //   to the left channel alone
+    bne spDualFallback
+    jmp spFailSid2
+spDualFallback:
+    jsr spFreeBuf
+    jmp spSizeChoice
 
 // --- spFreeBuf -- release the tune buffer (pointer stashed at data+16/+17) ---
 spFreeBuf:
@@ -364,6 +578,21 @@ spFailNo2:
     sta spMsg2Lo
     sta spMsg2Hi
     jmp spReport
+
+spFailStr:                       // "? no .str" (mode 3 asked for a pair)
+    lda #<spMsgStr
+    sta spMsgLo
+    lda #>spMsgStr
+    sta spMsgHi
+    jmp spFailNo2
+
+spFailSid2:                      // "? no sid2" (a pair was refused)
+    jsr spFreeBuf                // the six windows are still ours
+    lda #<spMsgSid2
+    sta spMsgLo
+    lda #>spMsgSid2
+    sta spMsgHi
+    jmp spFailNo2
 
 //  spReport -- show spMsg (+ spMsg2 when non-zero) on a fresh screen, wait for a
 //  key, then exit -- which hands the display back and frees the screen. Clobbers
@@ -496,7 +725,11 @@ spNextNone:
 spDelay:   .byte 1               // ticks slept per jiffy AT 100% (0 -> 1 in sid.lib)
 spRepeats: .byte 1               // 0 = forever, else plays remaining
 spPitch:   .byte 0               // transpose in semitones, -12..+12
-spMode:    .byte 0               // 0 = by size, 1 = force streaming, 2 = force RAM
+spMode:    .byte 0               // 0 = auto, 1 = stream, 2 = RAM, 3 = pair, 4 = mono
+spNameLen: .byte 0               // the typed base name's length
+spHasStr:  .byte 0               // 1 = a ".str" was found beside this tune
+spMirror:  .byte 0               // 1 = mode 5: write the same tune to both chips
+spCallMode: .byte 1              // the sid.lib mode the streamed path passes
 spTmp:     .byte 0               // decimal accumulator
 spMsgLo:   .byte 0               // failure report: message pointer
 spMsgHi:   .byte 0
@@ -507,5 +740,7 @@ spMsgTune:   .text "? tune ";     .byte 0
 spMsgLoad:   .text "? load ";     .byte 0
 spMsgMem:    .text "? no memory"; .byte 0
 spMsgPlayer: .text "? no player"; .byte 0
+spMsgStr:    .text "? no .str";   .byte 0
+spMsgSid2:   .text "? no sid2";   .byte 0
 
 .label sidplayEnd = *

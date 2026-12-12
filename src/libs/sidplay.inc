@@ -231,6 +231,13 @@ DataNoteFreqHiPal:      .byte $45,$49,$4E,$52
 //  re-measure -- one measurement per library load.
 DataVideoStd:           .byte $FF
 
+//  MIRROR mode: the page of a second chip that receives the SAME values as this
+//  stream's chip, written four instructions later by sidOut. $00 = one chip only,
+//  which is every other mode. It is library data, not per-stream state: a pair has
+//  no mirror, and mirror mode has one stream. The base must be page-aligned, since
+//  sidOut reuses the offset for both chips.
+SidMirrorHi:            .byte 0
+
 //  ---- STREAMED IMAGE ----------------------------------------------------
 //  The player addresses the song by FILE OFFSET, and turns an offset into an
 //  address where it fetches a command:
@@ -270,8 +277,7 @@ VolMask:                .byte $ff
 //  well as a page-aligned $DE00.
 SidChipLo:              .byte 0
 SidChipHi:              .byte 0
-sidStreamEnd:                                           // END OF THE SWAPPED STREAM BLOCK
-//  The two runs above are what a second stream costs and what a swap copies. A new
+sidStreamEnd:                                           // END OF THE SWAPPED STREAM BLOCK//  The two runs above are what a second stream costs and what a swap copies. A new
 //  MUTABLE byte anywhere below sidStateEnd joins run 1; one below sidStreamEnd joins
 //  run 2. Mutable per-tune state goes in one of them, never between them.
 .assert "sidlib: the swapped work memory is 344 bytes",
@@ -356,7 +362,7 @@ sddDone:
 // -----------------------------------------------------------------
 sidInitSong: {
                         lda SidChipHi                   // the chip's page is also the high byte of
-                        sta $05                         //   the register pointer built below ...
+                        sta $07                         //   the register pointer built below ...
                         lda #$00                        // ... and A must be 0 here: every store in
                         sta SID_STATUS                  //   the two clear loops below writes A
                         stx $02                         // Store lo,hi of address of music in zero page
@@ -370,23 +376,23 @@ clearWorkMemLoop2:      sta WorkPhraseCallStack + 2,y
                         dey
                         bne clearWorkMemLoop2
 
-                        lda #$15                        // $04/$05 = this chip's filter block:
-                        sta $04                         //   $15 cutoff lo, $16 cutoff hi,
+                        lda #$15                        // $06/$07 = this chip's filter block:
+                        sta $06                         //   $15 cutoff lo, $16 cutoff hi,
                         ldy #$00                        //   $17 resonance, $18 volume+filter
                         tya                             // A = 0 here: clear the cutoff,
-                        sta ($04),y                     //   Clear Filter Cutoff Frequency lo
+                        jsr sidOut                       //   Clear Filter Cutoff Frequency lo
                         iny
-                        sta ($04),y                     //   Clear Filter Cutoff Frequency hi
+                        jsr sidOut                       //   Clear Filter Cutoff Frequency hi
                         sta WorkSongTicks               // A is 0 here: the published jiffy count
                         sta WorkSongTicks+1             //   restarts with the pass, so a
                                                         //   repeat begins at row 0
                         lda #%00001000
                         sta WorkFilterControl
                         iny
-                        sta ($04),y                     // Filters off on all voices.   Enable processing an external audio signal which is brought in through pin 5 of the Audio/Video P6rt.
+                        jsr sidOut                       // Filters off on all voices.   Enable processing an external audio signal which is brought in through pin 5 of the Audio/Video P6rt.
                         sta WorkVolAndFilter
                         iny
-                        sta ($04),y                     // Set volume to 8 out of 15 and turn off all filters
+                        jsr sidOut                       // Set volume to 8 out of 15 and turn off all filters
                         lda #$90
                         sta WorkTempo
                         lda #$60
@@ -417,32 +423,32 @@ setInitVoiceValuesLoop: lda #$ff
                         lda SIDVoiceRegsLo,x
                         clc
                         adc SidChipLo                   // $20 for a second chip at $D420; 0 at $D400
-                        sta $04
+                        sta $06
                         lda #$00
                         tay
-                        sta ($04),y
+                        jsr sidOut  
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         lda #$08
                         sta WorkPulseWidth2Hi,x
                         sta WorkPulseWidthHi,x
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         lda #$40
                         sta WorkVc1Control,x
-                        sta ($04),y
+                        jsr sidOut  
                         lda #$20
                         sta WorkAttackDecays,x
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         lda #$f5
                         sta WorkSusRelease,x
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         dex
                         bpl setInitVoiceValuesLoop
 
@@ -567,27 +573,49 @@ sidStreamBegin: {
 //  replaced by the other, which is ticked. One save and one load per jiffy, and
 //  the pair stays in step because both are ticked inside the same call.
 //
-//  SID_SHADOW is in the 48 KB of slack above the 20-slot per-task workspace, so
-//  nothing else claims it. It is NOT zeroed at boot or at spawn: the library
-//  always writes it before reading it -- sidSongInitAll saves stream A before
-//  stream B is ticked -- which is what makes a stale image harmless.
-.const SID_SHADOW_BANK  = $f9   // bank $F9, offset $4000 = $F94000
+//  SID_SHADOW holds TWO 512-byte slots, one per stream: a save writes the
+//  resident stream's slot, and the load that follows reads the OTHER one. One
+//  slot is not enough -- saving and loading the same slot just restores what
+//  was saved, so the resident stream is ticked twice per jiffy and the tune
+//  plays at double tempo.
+//
+//  The slots are in the 48 KB of slack above the 20-slot per-task workspace, so
+//  nothing else claims them. They are NOT zeroed at boot or at spawn: the
+//  library always writes a slot before reading it -- sidSongInitAll saves stream
+//  A into slot 0 before stream B is ticked -- which is what makes a stale image
+//  harmless.
+.const SID_SHADOW_BANK  = $f9   // bank $F9: slot 0 at $4000, slot 1 at $4200
 .const SID_SHADOW_OFF   = $4000
-.const SID_SHADOW_STREAM = SID_SHADOW_OFF + (sidStateEnd - SID_STATUS)
-.assert "sidlib: the shadow fits inside its bank",
-         ((SID_SHADOW_STREAM + (sidStreamEnd - StreamMode)) <= $10000) ? 1 : 0, 1
+.const SID_SLOT_LEN     = $200
+.assert "sidlib: both shadow slots fit inside the bank",
+         ((SID_SHADOW_OFF + 2*SID_SLOT_LEN + (sidStateEnd - SID_STATUS) +
+           (sidStreamEnd - StreamMode)) <= $10000) ? 1 : 0, 1
+
+//  sidSlot -- A = the slot (0 or 1) -> sidSlotLo/Hi = that slot's REU address.
+sidSlot:                sta sidSlotIdx
+                        lda #>SID_SHADOW_OFF
+                        ldx sidSlotIdx
+                        beq sidSlotOne
+                        clc
+                        adc #2                  // $200 a slot, so the page moves by 2
+sidSlotOne:             sta sidSlotHi
+                        lda #<SID_SHADOW_OFF
+                        sta sidSlotLo
+                        rts
 
 //  sidStateSave / sidStateLoad -- copy the two swapped runs between the library
-//  and the shadow. kArg (0..4) and kPtr are scratch here: the play loop re-latches
-//  everything it needs from library data, so these must never be called across a
-//  sysSleep.
-sidStateSave:           lda #0
+//  and the slot named in A. kArg (0..4) and kPtr are scratch here: the play loop
+//  re-latches everything it needs from library data, so these must never be
+//  called across a sysSleep.
+sidStateSave:           jsr sidSlot
+                        lda #0
                         jmp ssxGo
-sidStateLoad:           lda #1
+sidStateLoad:           jsr sidSlot
+                        lda #1
 ssxGo:                  sta sidXferDir
-                        lda #<SID_SHADOW_OFF
+                        lda sidSlotLo
                         sta kArg
-                        lda #>SID_SHADOW_OFF
+                        lda sidSlotHi
                         sta kArg+1
                         lda #SID_SHADOW_BANK
                         sta kArg+2
@@ -600,9 +628,12 @@ ssxGo:                  sta sidXferDir
                         lda #>(sidStateEnd - SID_STATUS)
                         sta kArg+4
                         jsr ssxRun
-                        lda #<SID_SHADOW_STREAM
+                        lda sidSlotLo           // the stream block follows run 1
+                        clc
+                        adc #<(sidStateEnd - SID_STATUS)
                         sta kArg
-                        lda #>SID_SHADOW_STREAM
+                        lda sidSlotHi
+                        adc #>(sidStateEnd - SID_STATUS)
                         sta kArg+1
                         lda #<StreamMode
                         sta kPtr
@@ -615,15 +646,18 @@ ssxGo:                  sta sidXferDir
                         jmp ssxRun              // its rts returns to our caller
 ssxRun:                 lda sidXferDir
                         bne ssxIn
-                        jmp kReuFromC64         // live state -> shadow
-ssxIn:                  jmp kReuToC64           // shadow -> live state
+                        jmp kReuFromC64         // live state -> the slot
+ssxIn:                  jmp kReuToC64           // the slot -> live state
 
-//  sidSwap -- save the resident stream, take the other one, leave it resident.
-sidSwap:                jsr sidStateSave
+//  sidSwap -- save the resident stream into its own slot, then take the other
+//  stream from ITS slot and leave it resident.
+sidSwap:                lda sidResident
+                        jsr sidStateSave
                         lda sidResident
                         eor #1
                         sta sidResident
-                        jmp sidStateLoad
+                        jsr sidStateLoad        // A = the new resident, so its slot
+                        rts
 
 //  sidTickAll -- one jiffy of every configured stream. Mono is one call and no
 //  REU traffic; a pair leaves the OTHER stream resident by the end of the call,
@@ -649,6 +683,32 @@ sidAccumStill:          lda SID_STATUS
                         lda #1
                         sta sidStill
 sasRts:                 rts
+
+// -----------------------------------------------------------------
+//              The output stage: one register, one or two chips
+// -----------------------------------------------------------------
+//  Every register write in the player goes through here with $06 = the register
+//  offset (plus the chip's own base low byte) and $07 = that chip's page. In
+//  MIRROR mode `SidMirrorHi` names a second chip's page: the same value is then
+//  written to it at the same offset, four instructions later, so the two chips
+//  cannot drift apart. A pair does NOT use this -- its two streams write their own
+//  chips from their own state, hundreds of cycles apart.
+//
+//  A, X and Y come back exactly as the caller left them: the callers hold the
+//  register value in A across a store (the init loop clears eight registers from
+//  one load of 0) and the register offset in Y.
+sidOut:                 pha                             // the value, for the second chip
+                        lda SidMirrorHi                 // $00 = one chip only
+                        beq soRts
+                        sta $07                         // the mirror chip: same offset, other page
+                        pla
+                        pha
+                        jsr sidSt
+                        lda SidChipHi                   // back to the stream's own chip
+                        sta $07
+soRts:                  pla                             // A = the value, as it arrived
+sidSt:                  sta ($06),y
+                        rts
 
 // -----------------------------------------------------------------
 //              Hush
@@ -742,17 +802,17 @@ sidJifPub:              lda WorkSongTicks
                         sta $06
                         tya
                         ldy #$00
-                        sta ($06),y                     // Lo Byte of Filter Cutoff Frequency
+                        jsr sidOut                       // Lo Byte of Filter Cutoff Frequency
                         iny
                         pla
-                        sta ($06),y                     // Hi Byte of Filter Cutoff Frequency
+                        jsr sidOut                       // Hi Byte of Filter Cutoff Frequency
                         lda WorkFilterControl
                         iny
-                        sta ($06),y                     // filter resonance control
+                        jsr sidOut                       // filter resonance control
                         lda WorkVolAndFilter
                         and VolMask                     // $F0 while a pass is fast-forwarded
                         iny
-                        sta ($06),y                     // Volume and Filter Select Register
+                        jsr sidOut                       // Volume and Filter Select Register
                         ldx #$00                        // fb,fc will be used to quickly set $d400 (Start of SID voice Registers) in the next section
                                                         // X is now also 0 which is used to index data by voice
 
@@ -776,11 +836,11 @@ applyToSIDRegsLoop:     lda SID_STATUS                  // Loop for each voice (
                         clc
                         adc WorkVoiceDSTA,x
                         ldy #$00
-                        sta ($06),y                     // $D400,$D407, $D40E Voice x Frequency Control (Lo byte)
+                        jsr sidOut                       // $D400,$D407, $D40E Voice x Frequency Control (Lo byte)
                         pla
                         adc WorkVoiceDSTB,x
                         iny
-                        sta ($06),y                     // $D401,$D408, $D40F Voice x Frequency Control (Hi byte)
+                        jsr sidOut                       // $D401,$D408, $D40F Voice x Frequency Control (Hi byte)
                         lda WorkPulseWidth2Lo,x
                         clc
                         adc WorkPVDC,x
@@ -792,18 +852,18 @@ applyToSIDRegsLoop:     lda SID_STATUS                  // Loop for each voice (
                         clc
                         adc WorkVoiceDSTC,x
                         iny
-                        sta ($06),y                     // $D402,$D409, $D410 Voice x Pulse Waveform Width (Lo byte)
+                        jsr sidOut                       // $D402,$D409, $D410 Voice x Pulse Waveform Width (Lo byte)
                         pla
                         adc WorkVoiceDSTD,x
                         iny
-                        sta ($06),y                     // $D403,$D40A, $D411 Voice x Pulse Waveform Width (Hi byte)
+                        jsr sidOut                       // $D403,$D40A, $D411 Voice x Pulse Waveform Width (Hi byte)
                         lda WorkAttackDecays,x
                         iny
                         iny
-                        sta ($06),y                     // $D405,$D40C, $D413 Voice x Attack/Decay Register
+                        jsr sidOut                       // $D405,$D40C, $D413 Voice x Attack/Decay Register
                         lda WorkSusRelease,x
                         iny
-                        sta ($06),y                     // $D406,$D40D, $D414 Voice x Sustain/Release Control Register
+                        jsr sidOut                       // $D406,$D40D, $D414 Voice x Sustain/Release Control Register
 goToNextVoice:          inx
                         cpx #$03
                         bne applyToSIDRegsLoop
@@ -812,13 +872,13 @@ goToNextVoice:          inx
                         sta $06                         //   They are $04, $0B and $12 of the block.
                         lda WorkVc1Control              //    These registers start/stop sound,
                         ldy #$00
-                        sta ($06),y
+                        jsr sidOut  
                         lda WorkVc2Control              //    select wave forms (triangle, noise,
                         ldy #$07                        //    sawtooth, pulse and combinations)
-                        sta ($06),y                     //    Ring modulate with oscillators 1 and 3
+                        jsr sidOut                       //    Ring modulate with oscillators 1 and 3
                         lda WorkVc3Control
                         ldy #$0e
-                        sta ($06),y                     //    Disable oscillator 1
+                        jsr sidOut                       //    Disable oscillator 1
 }
 
                                                 // (CIA timer untouched -- the scheduler is the jiffy clock)

@@ -308,6 +308,10 @@ def launch(shot_png, port, extra=(), stereo=True):
     cmd = [VICE,
            "-speed", "200", "-reu", "-reusize", "16384",
            "-reuimage", str(REU), "-VICIIborders", "3",
+           #  The sound device is pinned: VICE writes its settings back on exit, so
+           #  a run that used the `dump` or a recorder device would otherwise leave
+           #  the next launch silent.
+           "-sounddev", "dx",
            *rom_args(),
            *sid,
            "-binarymonitor", "-binarymonitoraddress", "ip4://127.0.0.1:%d" % port,

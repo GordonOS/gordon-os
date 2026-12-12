@@ -68,7 +68,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C`.
 - 44 of them have at least one call site in the current source tree; 10 have
   none.
-- **292 total call sites** found across `src/`.
+- **293 total call sites** found across `src/`.
 
 ## By library
 
@@ -79,7 +79,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 38 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 22 |
-| [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 12 |
+| [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 13 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
@@ -492,8 +492,22 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
+| [`kSidPlay`](#ksidplay) | `$FF7E` | 7 | 5 | Play a SID tune image (`kPtr`, delay in `kArg`, repeat count in `kArg+1`), blocking by yielding each jiffy; C=1 if another task already owns the chip. |
 | [`kSidHush`](#ksidhush) | `$FF81` | 6 | 4 | Silence the SID and stop a running player, from any task, at any time. |
-| [`kSidPlay`](#ksidplay) | `$FF7E` | 6 | 5 | Play a SID tune image (`kPtr`, delay in `kArg`, repeat count in `kArg+1`), blocking by yielding each jiffy; C=1 if another task already owns the chip. |
+
+### kSidPlay
+
+`$FF7E` — Play a SID tune image (`kPtr`, delay in `kArg`, repeat count in `kArg+1`), blocking by yielding each jiffy; C=1 if another task already owns the chip.
+
+**7 calls** across 5 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/sidplay.asm` | 3 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/gortris.inc` | 1 |
+| `src/tasks/dynamic/grknoid.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kSidHush
 
@@ -506,20 +520,6 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/grknoid.inc` | 2 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
-
-### kSidPlay
-
-`$FF7E` — Play a SID tune image (`kPtr`, delay in `kArg`, repeat count in `kArg+1`), blocking by yielding each jiffy; C=1 if another task already owns the chip.
-
-**6 calls** across 5 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/sidplay.asm` | 2 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/gortris.inc` | 1 |
-| `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 
 ## ipc.lib
@@ -816,28 +816,24 @@ No call sites in the current source tree.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVOff
 
 `$42A8` — Stop multiplexing and take the hook out, so the library can be released.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVPos
 
 `$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVUpdate
 
 `$42A5` — Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none).
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVHide
 
 `$42A2` — Stop drawing a virtual sprite; `A` = virtual.

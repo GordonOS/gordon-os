@@ -14,7 +14,7 @@ fixups**.
 | Call indices | 31–32 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kSidPlay` (`$FF7E`), `kSidHush` (`$FF81`) |
 | Source | `src/libs/sid.asm` (player body: `src/libs/sidplay.inc`) |
-| Pool footprint | 15 pages (3,629 bytes of code, 552 fixups) |
+| Pool footprint | 17 pages (4,223 bytes of code, 662 fixups) |
 
 > The two entry points are **not** in the `$E000` jump table — that table is
 > full (its only free byte is `$E119`). They are ordinary 3-byte stubs in the
@@ -74,8 +74,11 @@ from a garbage filesystem offset into them.
 ## `kSidPlay` — play a tune at a given speed
 
 - **Input:** `A` = mode — `0` = `kPtr` is the `.mus` image in RAM, `1` = `kPtr`
-  is the 9-byte config block described under *Streaming* below; `kPtr`/`kPtr+1`
-  = that pointer; `kArg` = delay, the
+  is the 9-byte config block described under *Streaming* below, `2` = a `.mus` +
+  `.str` pair on two chips (a 20-byte config, see *Two chips*), `3` = **mirror**:
+  one streamed tune whose every register write also goes to the chip named in
+  `kArg+6`/`kArg+7` (page-aligned, `$DE` for `$DE00`); `4` and up are refused.
+  `kPtr`/`kPtr+1` = that pointer; `kArg` = delay, the
   scheduler ticks slept per jiffy **on a machine at 100%** (`0` is forced to `1`,
   because a delay of 0 would be a tight loop — the library scales it by the machine's
   speed); `kArg+1` = repeats, `0` = repeat forever, `1` = play
@@ -227,6 +230,31 @@ voice* is required: **one shared window would reload 1,724 times** across
 `katmand` instead of 17, because the three streams start pages apart and every
 jiffy reads all three.
 
+## Two chips — a pair, and the mirror
+
+`kSidPlay` with `A = 2` plays a **pair**: `<name>.mus` on `$D400` and
+`<name>.str` on a second SID, both paged from the REU. The caller's config block is
+**nine contiguous bytes per stream** — the 3-byte filesystem offset, then that
+stream's three windows as lo,hi — the left stream first, then the right, then the
+second chip's base at `+18/+19`; `sidInstallStream` copies a stream in one go, so a
+layout that is not 9+9+2 hands the player a window pointer it will DMA from.
+
+The player keeps **one** stream resident; the other waits in a per-stream REU
+shadow (`$F9:$4000` and `$F9:$4200`) and is swapped in for its own tick, so the two
+voices stay in step and no task-visible state doubles. Only one task may play at a
+time, and the second chip's base is published at `$401E/$401F` so `kSidHush`,
+`sidrst` and `kill` can silence a chip whose player is gone.
+
+⚠️ **A pair ticks its two streams one after the other inside a jiffy**, so chip 2 is
+always written a few hundred cycles after chip 1. When both streams play the *same*
+tune that offset is audible as a small phase difference between two otherwise
+identical voices — no pitch difference (the register values are equal), but a
+different sum. `A = 3` is the answer for that case: **mirror** mode streams one
+tune and writes every register to both chips through `sidOut`, four instructions
+apart, so the two chips receive identical values *and* identical timing. It takes
+the second chip's base in `kArg+6`/`kArg+7` and refuses a base whose low byte is not
+zero, because the mirror reuses the same register offset for both chips.
+
 ## Tuning
 
 **The machine's speed is declared once, not compensated per call.** `speed <percent>`
@@ -370,7 +398,7 @@ Silence-on-doubt is deliberate: the drone is permanent, the glitch is not.
 
 | Caller | What it does |
 |---|---|
-| `sidplay.tsk` | The wrapper: `run sidplay <name> [delay] [repeats] [transpose] [mode]` — finds the `.mus` in the REU FS and then plays it **either way**: up to three pages it `kMalloc`s a buffer sized to the file and loads it (mode 0); bigger than that it streams it through three windows (mode 1), so the RAM cost stops following the tune's length. The fifth argument forces the choice for testing. On failure it takes a screen, prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player`, waits for a key and hands the display back (a task with no screen cannot report anything) |
+| `sidplay.tsk` | The wrapper: `run sidplay <name> [delay] [repeats] [transpose] [mode]` — finds the `.mus` in the REU FS and then plays it **either way**: up to three pages it `kMalloc`s a buffer sized to the file and loads it (mode 0); bigger than that it streams it through three windows (mode 1), so the RAM cost stops following the tune's length. The last argument selects the path for testing: `0` auto, `1` stream, `2` buffer, `3` a `.str` pair on two chips, `4` the left channel alone, `5` mirror one tune to both chips. `axelf` and `jmsbnd` are the two bundled six-voice pairs, and `run sidplay axelf` takes the pair path by itself. On failure it takes a screen, prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` / `? no .str` / `? no sid2`, waits for a key and hands the display back (a task with no screen cannot report anything) |
 | `godzi` | Directly, from a thread child: it looks **both** modes' tunes up at startup (`commodo` and `fsonata`, via `kReuFindFile`, keeping each file's FS offset) and takes one three-page window block that both tunes share, so the child plays whichever the player selected, looping it while the demo owns the display. `1`/`2` switch the tune by rewriting the config's three offset bytes — no re-spawn, no allocation, no gap. `q` sets `gzMusQuit`, tells the child to stop, reaps it and frees the windows. Same `filesys`-held-for-the-session arrangement as `gortris` |
 | `gortris` ([gortris.md](gortris.md)) | Directly, from a thread child: it looks `music/tetris.mus` up at startup (`kReuFindFile`) and takes a three-page window block, and the child calls `kSidPlay` in a loop over that config while the game owns the display. It keeps `fswrite.lib` unlike the wrapper — its hi-score table has to be *written*, and `kLibHold` is one-way, so both declared libraries stay held for the session |
 | `grknoid` ([grknoid.md](grknoid.md)) | Directly, from a thread child: three **CGSC** archive tunes (`katmand`/`immig`/`firstdt`) one per mode, **streamed** through one three-page window block taken by the *task* at startup and freed on the way out, **after** the child has been reaped. A mode change rewrites the config's file offset and allocates nothing, so the pool sees one request per session and the RAM cost does not follow the tune's length (`katmand` is 18 pages if it is buffered). A tune that is not in the FS falls back to the attract tune rather than playing stale bytes. The game-over tune is a one-shot: when it ends the child hands the request back to the attract tune and sets `gkMusDone`, which is the cue the game-over screen waits on — so that tune always plays to its end. Two failures are handled separately: a `C=1` refusal **keeps the tune and retries** (the retry costs no FS read and no allocation), while a tune that is missing falls back to the attract tune and does not retry on a timer. `fswrite.lib` stays held for the session for the same reason as `gortris` (the score table is written, and the child re-reads a tune on every mode switch) |

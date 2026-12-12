@@ -76,6 +76,9 @@ if ($NoSecondSid) { $sidArgs = @("-sidextra", "0") }
 #  what runs.
 $argv = @($vice) + $viceArgList + @(
     "-autostartprgmode", "1", "-speed", "$ViceSpeed",
+    #  Pinned: VICE writes its settings back on exit, so a session that used the
+    #  `dump` or a recorder device would otherwise leave the next launch silent.
+    "-sounddev", "dx",
     "-reu", "-reusize", "16384", "-reuimage", $reuImage, "-reuimagerw") +
     $sidArgs + $mouseArgs + @("build/gordon-os.prg")
 

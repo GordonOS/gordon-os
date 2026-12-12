@@ -133,9 +133,15 @@ sidCode:
 // ==========================================
 //  Input:  A           = mode: 0 = the image is in RAM at kPtr
 //                        1 = kPtr points at the 9-byte REU-file config block
+//                        2 = a .mus + .str pair, both paged from the REU (see
+//                            sidPlayDual for the 20-byte block)
+//                        3 = MIRROR: one paged tune, every register write going
+//                            to this stream's chip AND to the chip named in
+//                            kArg+6/+7 (page-aligned; $DF00 is the REU). 4 and up
+//                            are refused.
 //          kPtr/kPtr+1 = mode 0: the .mus image, INCLUDING its 2-byte load
 //                        address (the song proper starts at +2)
-//                        mode 1: the config block described in the header
+//                        mode 1/3: the config block described in the header
 //          kArg        = delay: scheduler ticks slept per jiffy AT 100% (0 -> 1)
 //                        -- this library scales it by the machine's speed
 //          kArg+1      = repeats: 0 = forever, 1 = once, 2-255 = that many
@@ -149,6 +155,8 @@ sidCode:
 //                        with the volume masked -- a caller that does not want that
 //                        MUST write 0 to both. Unset, they hold whatever the last
 //                        kernel call left in the block, and the tune starts part-way in
+//          kArg+6      = mode 3: the mirrored chip's base, low byte (must be 0)
+//          kArg+7      = mode 3: ... and its page ($DE for $DE00)
 //  Output: C = 0 the tune was played and the SID hushed
 //          C = 1 refused -- another task is already playing
 //  Clobbers: A, X, Y, kArg+0/+1 (the loop sleeps through kArg+1)
@@ -183,6 +191,7 @@ sidClaim:
     sta sidplay.SidChipLo        // A is 0: the base of chip 1 is $D400 ...
     sta sidChip2Lo               // ...and no second chip is published
     sta sidChip2Hi
+    sta sidplay.SidMirrorHi      // ...and one chip is written until a mode says otherwise
     lda #1
     sta sidStreamCount           // until a dual call says otherwise
     lda #$d4                     // every register write goes through the base
@@ -192,9 +201,15 @@ sidClaim:
     cmp #2
     beq sidPlayDual
     cmp #1
-    beq sidPlayStream
+    bne spNotMono1
+    jmp sidPlayStream            // past the mirror handler, out of branch range
+spNotMono1:
+    cmp #3
+    bne spNotMirror
+    jmp sidPlayMirror
+spNotMirror:
     cmp #0
-    bne sidPlayBad               // 3+ is a caller error: refuse, do not guess
+    bne sidPlayBad               // 4+ is a caller error: refuse, do not guess
     lda #0                       // mode 0: the image is in RAM at kPtr
     sta sidplay.StreamMode
     lda kPtr
@@ -213,6 +228,9 @@ sidPlayBad:
 //  A = 2: a .mus + .str pair, BOTH paged out of the REU -- a pair is never
 //  buffered. The caller's 20-byte block is copied into the library first, so a
 //  restart does not depend on kPtr and the hush can reach the second chip's base.
+//  Layout: each stream is NINE CONTIGUOUS bytes (its 3-byte FS offset, then its
+//  three windows as lo,hi), the left stream first, then the right, then the
+//  second chip's base at +18/+19 -- sidInstallStream copies a stream in one go.
 //  Refused (C=1) when a window is not page-aligned, or the base is not a legal
 //  SID page: $DF belongs to the REU.
 sidPlayDual:
@@ -222,27 +240,55 @@ spdCopy:
     sta sidCfg,y
     dey
     bpl spdCopy
-    lda sidCfg+7
+    lda sidCfg+19
     cmp #$df
     beq sidPlayBad
-    lda sidCfg+6
+    lda sidCfg+18
     and #$1f
     bne sidPlayBad
     ldx #0
-spdWin:
-    lda sidCfg+8,x               // the six windows are lo,hi pairs and each low
-    bne sidPlayBad               //   byte must be 0: the player addresses a
-    inx                          //   command as winHi:offsetLo, with no arithmetic
+spdWinL:
+    lda sidCfg+3,x               // the left stream's three windows
+    bne sidPlayBad
     inx
-    cpx #12
-    bne spdWin
-    lda sidCfg+6
+    inx
+    cpx #6
+    bne spdWinL
+    ldx #0
+spdWinR:
+    lda sidCfg+12,x              // ... and the right stream's
+    bne sidPlayBad
+    inx
+    inx
+    cpx #6
+    bne spdWinR
+    lda sidCfg+18
     sta sidChip2Lo
-    lda sidCfg+7
+    lda sidCfg+19
     sta sidChip2Hi
     lda #2
     sta sidStreamCount
     jmp sidPlayGo
+//  A = 3: MIRROR -- ONE streamed tune written to BOTH chips. The stream's own chip
+//  is $D400 as always and kArg+6/+7 name the second chip's base, which must be
+//  page-aligned (sidOut reuses the register offset for both chips) and is refused
+//  otherwise; $DF00 is the REU. The two chips are then written four instructions
+//  apart, so unlike a pair they cannot differ in phase or pitch at all -- which is
+//  what makes this the mode to prove a pair against. Everything else is the mode-1
+//  path: a mirrored play is always paged, never buffered.
+sidPlayMirror:
+    lda kArg+6
+    bne sidPlayBad               // page-aligned bases only
+    lda kArg+7
+    beq sidPlayBad               // no second chip named
+    cmp #$df
+    beq sidPlayBad               // $DF00 belongs to the REU
+    sta sidplay.SidMirrorHi
+    lda kArg+6
+    sta sidChip2Lo
+    lda kArg+7
+    sta sidChip2Hi
+    jmp sidPlayStream
 sidPlayStream:
     lda #1                       // a paged image has no window filled yet (the page
     sta sidplay.StreamMode       //   tag alone cannot say that: every value 0-255 is a
@@ -391,17 +437,18 @@ siaDual:
     ldx #0
     jsr sidInstallStream
     jsr sidSongInit
-    jsr sidplay.sidStateSave     // A is now in the shadow ...
+    lda #0                       // ... saved into stream A's own shadow slot
+    jsr sidplay.sidStateSave
     lda #1
     sta sidResident
-    ldx #3                       // ... and the right stream becomes resident
+    ldx #9                       // the right stream is sidCfg's second nine bytes
     jsr sidInstallStream
     jmp sidSongInit
 
-//  sidInstallStream -- X = 0 for the left stream, 3 for the right: copy that
-//  stream's file offset and three windows out of sidCfg into the live stream
-//  block and set the chip it writes. $08/$09 is free here (sidInitSong fills it
-//  when it pages window 0).
+//  sidInstallStream -- X = 0 for the left stream, 9 for the right: copy that
+//  stream's nine bytes -- its FS offset and three windows -- out of sidCfg into
+//  the live stream block and set the chip it writes. $08/$09 is free here
+//  (sidInitSong fills it when it pages window 0).
 sidInstallStream:
     txa
     clc
@@ -430,9 +477,9 @@ sisCopy:
     sta sidplay.SidChipHi
     rts
 sisRight:
-    lda sidCfg+6
+    lda sidCfg+18
     sta sidplay.SidChipLo
-    lda sidCfg+7
+    lda sidCfg+19
     sta sidplay.SidChipHi
     rts
 
@@ -498,6 +545,9 @@ sidStreamCount: .byte 1          // 1 = one stream, 2 = a .mus + .str pair
 sidResident: .byte 0             // which stream's state the library holds (0 = the left)
 sidStill:    .byte 0             // non-zero -> a stream still has a voice on
 sidXferDir:  .byte 0             // 0 = live state -> shadow, 1 = shadow -> live state
+sidSlotIdx:  .byte 0             // sidSlot: the shadow slot being addressed (0 = left, 1 = right)
+sidSlotLo:   .byte 0             // ... and its REU address
+sidSlotHi:   .byte 0
 sidHushRound: .byte 0            // sidHush: 0 = chip 1's pass, 1 = the second chip's
 sidCfg:      .fill 20, 0         // a dual play's config, kept for restarts and the hush
 
