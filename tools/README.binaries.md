@@ -217,7 +217,8 @@ Key features:
 - Dynamic loading of charsets as .fnt files
 - Sprite sheets as .spr files (64-byte frames, frame *N* at file offset *N*×64)
 - **SID Music editor** - `run musedit <tune>` opens a Sidplayer `.mus` from the REU
-  filesystem as a three-voice grid: a note reads as its pitch and its duration on
+  filesystem as a three-voice grid (`<tune>` is a base name of up to 7 characters
+  with no extension: a `.` is refused, since the editor adds `.mus` itself): a note reads as its pitch and its duration on
   one row (`C-4 16`), a playhead driven by the player's own jiffy clock follows the
   music a line at a time, and three coloured dots on an eight-octave piano show
   what each voice is sounding. Editing is by cursor — note keys, armed durations,

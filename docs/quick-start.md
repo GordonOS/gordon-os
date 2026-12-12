@@ -835,8 +835,9 @@ run basic              ← open/create the BASIC working file (basicwrk)
   game over and its child reads a tune file on every switch.
   Full reference: [grknoid.md](grknoid.md)
 - **`musedit`** — the tracker-style **editor for COMPUTE!'s Sidplayer tunes**: `run musedit
-  immig` opens a `.mus` from the REU FS on a screen of its own, with the tune as a
-  three-voice grid, one row per grid step, a hand-over of the display it owns while it
+  immig` opens a `.mus` from the REU FS on a screen of its own (the name is a base name
+  of up to 7 characters with no extension — a `.` is refused, because the editor adds
+  `.mus` itself), with the tune as a three-voice grid, one row per grid step, a hand-over of the display it owns while it
   runs, and the same player `sidplay` uses, so what plays is what ships. A note reads as
   its pitch and its duration on one row (`C-4 16`), the window follows the music a line
   at a time, and three coloured dots on the eight-octave piano show what each voice is
