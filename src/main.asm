@@ -871,6 +871,9 @@ reuDirBuf:
 .assert "kernel-data.inc alias: reuDirBuf moved", reuDirBuf, $13D4
 .assert "shell.asm alias: osName moved", osName, $AD0
 .assert "shell.asm alias: osVersion moved", osVersion, $AD9
+//  The version string is 6 characters ("v1.0pr") on purpose: osName/osVersion are
+//  published and pinned, so a longer or shorter VERSION moves every byte after them.
+.assert "VERSION is 6 characters (osVersion ends at $0AE0)", osVersionEnd, $AE0
 .assert "shell.asm alias: taskLo moved", taskLo, $186F
 .assert "shell.asm alias: taskHi moved", taskHi, $1883
 .assert "gfxdemo.asm alias: taskGfxReuLo moved", taskGfxReuLo, $41D1

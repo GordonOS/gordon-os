@@ -382,6 +382,7 @@ osName:
 osVersion:
     .text VERSION
     .byte 0
+osVersionEnd:
 
 .encoding "screencode_mixed"
 nameBoot:

@@ -1,6 +1,6 @@
 # GordonOS
 
-> Preemptive multitasking kernel for the Commodore 64 with REU — **v1.0 beta**
+> Preemptive multitasking kernel for the Commodore 64 with REU — **v1.0pr** (preview)
 
 [![gates](https://github.com/GordonOS/gordon-os/actions/workflows/gates.yml/badge.svg)](https://github.com/GordonOS/gordon-os/actions/workflows/gates.yml)
 [![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE)
@@ -9,7 +9,7 @@ GordonOS is a very ambitious from-scratch operating system for C64 hardware with
 
 ![GordonOS booting: the banner, the version line and the shell prompt](docs/img/boot.png)
 
-*A fresh boot: the banner, `gordonOS v1.0bt`, and the shell's first prompt.*
+*A fresh boot: the banner, `gordonOS v1.0pr`, and the shell's first prompt.*
 
 ### What this is for
 
@@ -373,7 +373,7 @@ All task management commands use numeric IDs (shown by `ps`).
 
 ```
 help                       List all commands
-ver                        Show OS name + version (gordonOS v1.0bt)
+ver                        Show OS name + version (gordonOS v1.0pr)
 me                         Show your own task ID, priority and name
 wait                       Print "press any key to continue..." and wait
 print <text>               Print text to the shell
@@ -837,6 +837,7 @@ gordon-os/
 │   │                      libraries it holds) vs the 113-page pool
 │   ├── check-links.py     Lint — relative links in the tracked Markdown resolve
 │   ├── check-ascii.py     Lint — every code file is plain 7-bit ASCII (Rule 19)
+│   ├── check-version.py   Gate — VERSION is 6 characters and every doc quotes it
 │   ├── check-mus-commands.py Gate — musedit's encoder tables vs gen-mus.py's
 │   │                      decoder, over every command the format can hold
 │   ├── check-mus-pitch.py Gate — the editor's pitch split vs the host model
@@ -892,6 +893,7 @@ gordon-os/
 │   ├── publish.py         F5 "Publish binaries" debug target (forwards to publish-binaries.ps1)
 │   ├── README.binaries.md Published README for the binaries repo
 │   └── quickstart.binaries.md Published quick-start for the binaries repo
+├── CHANGELOG.md          Every release: the string the machine prints, and what changed
 ├── project-config.json    The VS64 project: the sources array that drives the kernel rebuild
 ├── NOTICE                 Third-Party Notices — every vendored source and its licence
 ├── LICENSE                GPL v2 (the full text)

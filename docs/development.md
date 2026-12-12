@@ -365,6 +365,39 @@ them. Nothing enforces that the committed pair matches the sources:
 `check-reu-current.ps1` checks the image against `tasks-out/`, and only a rebuild
 refreshes both.
 
+### The version string, tags and the changelog
+
+The version is one constant — `VERSION` in `src/kernel/kernel.inc` — emitted as the
+screencode string `osVersion` at `$0AD9` and printed by the boot banner and by `ver`.
+It is **exactly six characters**: `v<major>.<minor>` plus a two-letter stage, so
+`v1.0pr` reads "1.0 preview", `v1.0rc` "release candidate" and `v1.0ga` the final
+build. The width is not cosmetic: `osName`/`osVersion` are published
+(`src/tasks/kernel-data.inc`, read by the shell at fixed addresses) and the band around
+them is pinned, so a longer or shorter string moves every address after it — and the
+two-letter stage is what lets the string change without changing its length. Two gates
+make that structural rather than remembered: `.assert "VERSION is 6 characters
+(osVersion ends at $0AE0)"` in `src/main.asm` pins the label `osVersionEnd`, and
+[`tools/check-version.py`](../tools/check-version.py) checks the width, the shape, and
+that the documents quoting the string quote *this* one.
+
+**Cutting a release**, in this order:
+
+1. Bump `VERSION` if the stage changed. A `pr` build and its successor tag share the
+   string; a different *string* is a different stage.
+2. Make `CHANGELOG.md`'s newest heading carry the string, with the delta under it.
+3. Rebuild, then re-shoot the boot screenshot — the banner *is* the screenshot
+   (`tools/shots.py boot`).
+4. Tag `v1.0-pr` (`git tag -a …`, then `git push --tags`).
+
+Tags are `v<major>.<minor>-<stage>` for the first build of a stage and
+`-<stage><n>` after it (`v1.0-pr`, `v1.0-pr2`, `v1.0-rc`), which is why one machine
+string can cover several tagged builds of a stage. The betas worked the other way
+round — one string, `v1.0bt`, for nine tags — which is why `CHANGELOG.md` lists the
+tags *and* says what the machine printed.
+
+A version change alone never needs a `TASK_ABI` bump: it moves no published address.
+Widening the string would, which is exactly what the assert prevents.
+
 ---
 
 ## 6. The gates
@@ -408,6 +441,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `scan-history.py` | history-flavoured comment content in code files: bug numbers, dates, phase markers, change narration (Rule 14 categories). It reports per category and skips `docs/`, `reference/`, the generated folders and the vendored ports (`ehbasic.asm`, `sidplay.inc`, `basicedit.inc`, `filesys.asm`), whose comments are their upstream author's. Its report files (`tools/hist_*.txt`) are gitignored |
 | `check-ascii.py` | any non-ASCII byte in a code file (Rule 19 — the toolchain is CP1252-hostile, and a non-ASCII character inside a `.text` string emits a wrong screen code). Data files (`src/corpus/*.bas`, `charsets/*`, `src/banners/*`, `music/*`, `reference/**/*.md`) are exempt |
 | `check-links.py` | that every relative link in the tracked Markdown resolves. Fenced and inline code are skipped, so a syntax example is not read as a link; the two binaries-repo templates are excluded and are checked by `publish-binaries.ps1` in their published layout |
+| `check-version.py` | the version string: that `VERSION` is defined once, is exactly 6 characters, has the `v<major>.<minor><stage>` shape, and that `README.md`, `tools/README.binaries.md` and `CHANGELOG.md`'s newest release heading quote *that* string. `--list` prints the string and where it is quoted; the width rule and the release steps are in [§5](#the-version-string-tags-and-the-changelog) |
 
 **Run by CI, on every push and pull request.** Two workflows, split by what they need.
 `.github/workflows/gates.yml` is the source-only half — no assembler, no emulator:
@@ -416,7 +450,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 `verify-inventory-docs`, `check-ascii.py`, `check-links.py`, `check-mus-commands.py`,
 `check-mus-timing.py`, `check-musedit-walk.py`, `check-musedit-index.py`,
 `check-lib-declares.py`, the three `gen-musedit-* -Check` steps, `gen-shell-msgs.py -Check`,
-and `scan-history.py` as a read-out. `.github/workflows/build.yml` assembles the tree,
+`check-version.py`, and `scan-history.py` as a read-out. `.github/workflows/build.yml` assembles the tree,
 then checks what came out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1`
 (with every gate above that it runs), `build-reu.ps1` on the fresh binaries,
 `check-reu-fs.ps1`, `measure-cycles.py --max tools/cycle-ceilings.json` and

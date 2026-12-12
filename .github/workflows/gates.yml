@@ -73,6 +73,9 @@ jobs:
       - name: Relative links in the documentation resolve
         run: python3 tools/check-links.py
 
+      - name: the version string, its width, and the docs that quote it
+        run: python3 tools/check-version.py
+
       - name: musedit's command tables agree with the generator (30k pairs)
         run: python3 tools/check-mus-commands.py
 

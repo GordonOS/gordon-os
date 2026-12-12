@@ -32,7 +32,9 @@
 .const FREE_LIST_ENTRIES = 4  // mismatched-size dead buffers pushed here; data at $4304
 
 // --- OS version (shown in boot banner) ---
-.const VERSION = "v1.0bt"
+//  Any length would move osName/osVersion ($0AD0/$0AD9, published and pinned) and
+//  every byte after them: keep it exactly 6 characters, and bump it only with a tag.
+.const VERSION = "v1.0pr"
 
 // --- CIA #1 Timer A latch (~16640 cycles ~= 60 Hz) ---
 .const TIMER_LO  = $00
