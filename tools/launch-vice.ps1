@@ -21,8 +21,17 @@
 #               read released (see docs/lib-mouse.md). Off by default, because
 #               grabbing the pointer and taking port 2 away from the joystick is
 #               not what every other task wants.
+#
+#  -NoSecondSid : launch with ONE SID chip (-sidextra 0) instead of two. The
+#               default is a second chip at $DE00 (-sidextra 1 -sid2address
+#               0xde00), which is what a .mus + .str pair needs; this switch is
+#               the machine the mono fallback is tested on.
+#
+#  -DryRun    : print the command line and stop. It is the only way to check a
+#               flag's position without starting the emulator, and it does not
+#               touch the REU images even for "Scratch + rebuild REU".
 
-param([string]$Mode = "Use existing REU", [switch]$Mouse1351)
+param([string]$Mode = "Use existing REU", [switch]$Mouse1351, [switch]$NoSecondSid, [switch]$DryRun)
 
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)   # project root (tools/..)
@@ -53,6 +62,27 @@ if ($Mouse1351) { $mouseArgs = @("-controlport2device", "1351", "-mouse") }
 #  docs\quick-start.md: the kernel's cursor blink and keyboard repeat defaults are
 #  tuned for THIS speed, so a different one needs `blink`/`keyrpt` adjusted to match.
 $ViceSpeed = 200
+
+#  A second SID chip at $DE00, the address the Stereo SID Player and the SID
+#  Symphony cartridge use. -sidextra counts EXTRA chips (so 1 = two in total) and
+#  -sid2address is the second chip's base. BOTH MUST PRECEDE THE PRG: VICE reads
+#  anything after the autostart image as a program argument and aborts with
+#  "Extra arguments on command-line". $DE00 is also where a pair's right channel
+#  plays -- see docs/lib-sid.md.
+$sidArgs = @("-sidextra", "1", "-sid2address", "0xde00")
+if ($NoSecondSid) { $sidArgs = @("-sidextra", "0") }
+
+#  One argv for both the dry run and the launch, so what -DryRun prints is exactly
+#  what runs.
+$argv = @($vice) + $viceArgList + @(
+    "-autostartprgmode", "1", "-speed", "$ViceSpeed",
+    "-reu", "-reusize", "16384", "-reuimage", $reuImage, "-reuimagerw") +
+    $sidArgs + $mouseArgs + @("build/gordon-os.prg")
+
+if ($DryRun) {
+    Write-Host ("dry run: " + ($argv -join " "))
+    exit 0
+}
 
 if ($Mode -like "*Scratch*") {
     & "$PSScriptRoot/build-reu.ps1"
@@ -91,4 +121,4 @@ if ($Mode -like "*Scratch*") {
 #  the machine stops on a black screen and the console shows "AUTOSTART: Entered
 #  ROM at $e5d1". Never rely on AutostartPrgMode in vicerc -- a fresh install
 #  has neither, which is exactly how a new user meets the black screen.
-& $vice @viceArgList -autostartprgmode 1 -speed $ViceSpeed -reu -reusize 16384 -reuimage $reuImage -reuimagerw @mouseArgs build/gordon-os.prg
+& $argv

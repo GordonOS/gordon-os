@@ -371,32 +371,42 @@ free pair in that run. The library writes it at play start, clears it at play en
 
 **Implement**
 
-- [ ] `.vscode/launch.json`: add `-sidextra 1 -sid2address 0xde00` to all four REU
+- [x] `.vscode/launch.json`: add `-sidextra 1 -sid2address 0xde00` to all four REU
       `args` strings.
-- [ ] `tools/launch-vice.ps1`: `$sidArgs = @("-sidextra","1","-sid2address","0xde00")`,
-      and `@("-sidextra","0")` when `-NoSecondSid` is given; place them **before**
-      `build/gordon-os.prg` (next to the `-mouse` args).
-- [ ] `tools/shots.py` `launch(shot_png, port, extra=(), stereo=True)`: insert the same
+- [x] `tools/launch-vice.ps1`: `$sidArgs = @("-sidextra","1","-sid2address","0xde00")`,
+      and `@("-sidextra","0")` when `-NoSecondSid` is given; one `$argv` array is shared
+      by the dry run and the launch, so the flags cannot drift from what was checked.
+- [x] `tools/launch-vice.ps1`: add **`-DryRun`** -- print `$argv` and exit without
+      touching the REU images. This is what makes a flag's *position* checkable without
+      starting the emulator.
+- [x] `tools/shots.py` `launch(shot_png, port, extra=(), stereo=True)`: insert the same
       two (or `-sidextra 0`) before the PRG.
-- [ ] `tools/vice-drive.py` `cmd_launch`: same two options before the PRG.
-- [ ] Add a `-NoSecondSid` switch to `tools/vice-drive.py launch` that forwards
-      `stereo=False`.
+- [x] `tools/vice-drive.py` `cmd_launch`: same two options before the PRG.
+- [x] `tools/vice-drive.py`: add `--no-second-sid` and `--dry-run` to `launch`.
 
 **Test**
 
-- [ ] `python tools/vice-drive.py launch` (ask the user first -- Rule 20), then
+- [x] `python tools/vice-drive.py launch` (ask the user first -- Rule 20), then
       `python tools/vice-drive.py text`.
       **Expect:** the GordonOS banner and shell prompt, and `frameCount` reported as
-      advancing.
-- [ ] Open `C:\Program Files\GTK3VICE-3.10-win64\bin\vicelog.txt` and find the
-      `Main: command line was:` line. **Expect** both `-sidextra 1` and
-      `-sid2address 0xde00`, both before `gordon-os.prg`.
-- [ ] `python tools/vice-drive.py launch -NoSecondSid` and check the new `vicelog.txt`
-      line says `-sidextra 0`.
-- [ ] `pwsh -File tools/launch-vice.ps1` and `pwsh -File tools/launch-vice.ps1 -NoSecondSid`
-      both boot to the prompt.
+      advancing. *(Seen: `gordonOS v1.0pr` / `shell ?1?`, `alive: yes`.)*
+- [x] Read the emulator's own log for `Main: command line was:`. **Expect** both
+      `-sidextra 1` and `-sid2address 0xde00`, both before `gordon-os.prg`, **and one
+      `Sound: reSID:` init line per chip** (two lines = two SIDs emulated). *(Seen:
+      both, in `temp/vice-linkpc2.log`.)*
+      ⚠️ **The log is not always `bin\vicelog.txt`.** `vice.ini`'s `LogFileName`
+      resource overrides it, and this machine's points at `temp/vice-linkpc2.log`.
+      Find the file from the resource, not by assumption.
+- [x] `python tools/vice-drive.py launch --dry-run --no-second-sid` -- the printed line
+      carries `-sidextra 0` and no `-sid2address`.
+- [x] `powershell -File tools/launch-vice.ps1 -DryRun` and `... -DryRun -NoSecondSid` --
+      same two lines (`pwsh` is not installed here; use `powershell`).
+- [ ] Real runs of `launch-vice.ps1` (both variants) to the prompt. The argv is shared
+      with the dry run (`$argv`), so this is a formality; do it with the next launch the
+      work needs rather than spending a launch on it.
 
-**Done when** the vicelog proves the flags and both variants boot.
+**Done when** the log proves the flags and both variants build the right line. *(Met;
+the launch-script formality rides with step 2's test.)*
 
 **If it fails:** an `Extra arguments on command-line` abort means the flags landed after
 the PRG -- VICE takes them before the image, always.

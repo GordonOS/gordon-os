@@ -297,11 +297,19 @@ def rom_args():
     return []
 
 
-def launch(shot_png, port, extra=()):
+def launch(shot_png, port, extra=(), stereo=True):
+    #  Two SID chips: -sidextra counts EXTRA chips (1 = two in total) and
+    #  -sid2address is the second chip's base (VICE's own default is $DE00). Both
+    #  must precede the PRG -- VICE reads anything after the autostart image as a
+    #  program argument and aborts. stereo=False is the one-chip machine the mono
+    #  fallback is tested on.
+    sid = (["-sidextra", "1", "-sid2address", "0xde00"] if stereo
+           else ["-sidextra", "0"])
     cmd = [VICE,
            "-speed", "200", "-reu", "-reusize", "16384",
            "-reuimage", str(REU), "-VICIIborders", "3",
            *rom_args(),
+           *sid,
            "-binarymonitor", "-binarymonitoraddress", "ip4://127.0.0.1:%d" % port,
            "-exitscreenshot", str(shot_png),
            *extra,
