@@ -57,6 +57,10 @@ Every image is a real capture from VICE at the project's own profile
 | **gfxdemo**: a spider-web weave drawn with `kLine` | **spirog**: a hypotrochoid from an integer sine table |
 | ![sprdemo](docs/img/sprdemo.png) | ![dir *.com](docs/img/dir-com.png) |
 | **sprdemo**: eight sprite balls, per-pixel collision | `dir *.com`: the commands in the image |
+| ![sprmult](docs/img/sprmult.png) | ![ticker](docs/img/ticker.png) |
+| **sprmult**: sixteen balls on the eight hardware slots | **ticker**: the fine scroll moving a message a pixel a frame |
+| ![pan](docs/img/pan.png) | ![bars](docs/img/bars.png) |
+| **pan**: a 640×400 picture as a window on the screen | **bars**: 17 colour bands a frame from raster splits |
 | ![Gordon Basic](docs/img/basic.png) | ![granim](docs/img/granim.gif) |
 | **Gordon Basic** running a line | **granim**: 360 frames at 24 fps out of the REU |
 
