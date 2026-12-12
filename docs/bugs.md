@@ -108,6 +108,49 @@ survives a round trip intact -- its decoded text before and after is identical, 
 from the framebuffer.
 
 
+## Bug #235 — a display switch can kill the running task at a garbage PC ⚠️ OPEN
+
+**Symptom.** With `sprmult` displayed and another task with its own surface alive (`pan` was
+used), switching the displayed screen repeatedly kills a task. `crashPc` lands at a wildly
+varying address -- `$02FE`, `$D01C`, `$AF00`, `$000E`, `$9998` and `$00FF` have all been seen --
+and `crashSlot` is whichever task was running, `sprmult` most of the time and `pan` once. The
+machine itself keeps running and the surviving tasks carry on.
+
+**How it is reproduced.** A hand-driven F-key session hits it within a few switches. Two things
+that do NOT work have cost a lot of time and are worth writing down: poking the key ring switches
+nothing (F-keys are read by `kbPoll`'s matrix scan, not the ring, so `kbScreenReq` at `$CDDD` has
+to be written directly), and driving the switch from a monitor script perturbs the timing enough
+to hide the fault. The reliable driver is the bench task `swtest` -- a `.com`, so it is TYPED, not
+`run` -- which asks for screens 0/1/2 every 40 frames; the machine is then left alone and
+`temp/bench.py` samples `crashSlot` and `frameCount` every 5 s and prints one RESULT line. With
+the ball-pit rework it dies 4 s in; the committed pair needs 46 s, so a short "clean" run means
+nothing.
+
+**Measured, 100 switches per variant, committed demo throughout.** The ball-pit library dies at
+4 s; the committed library dies at 46 s; `SPRM_YMIN` 52 against 64 makes no difference; capping
+the bands at 8 makes no difference; disabling `sprRestoreFrames` makes no difference; clamping the
+first band's line to 44 or more makes no difference.
+
+**What that means.** The failure predates the ball-pit rework -- the committed library fails the
+same way, ten times less often -- and the newer planner (each band's line chosen adaptively)
+makes it far more likely. It is not the library's data handling: under py65 the demo and the real
+library run 2,000 ticks with no fault. It is a hand-over or kernel-context fault.
+
+**Ruled out.** NMI nesting (nothing in the NMI path clears I); the frame DMA
+(`sprRestoreFrames` disabled still crashes); band count; the band line; `SPRM_YMIN`.
+
+**Suspect.** `srcPtr` (`$F9`/`$FA`) is per-task kernel ZP, saved and restored on every switch and
+used by the syscall dispatcher for `jmp (srcPtr)`. A corrupted one produces exactly the small,
+varying targets seen (`$000E`, `$00FF`). Unconfirmed.
+
+**Why it is still open.** The evidence that would settle it is the stack at the instant of the
+BRK, and `irqBrk` has nowhere to put it: ~30 bytes of capture code fails
+`reu-run.inc fits below clearKArgShadow` and overlaps a pinned block. Recording the crash needs
+the documented pinned-band procedure -- relocate the ~40-byte tail after `reu.inc`, update the
+addresses and `tools/verify-map.ps1`, then give `irqBrk` a pocket for `$0101..$0110` and its SP.
+After that the 4-second reproduction writes down its own call chain and the routine is named by
+data instead of by guesswork.
+
 ## Bug #232 — deleting mid-line redrew the rest of the line wrong ✅ FIXED (2026-12-10)
 
 **Symptom.** At a shell prompt type `vxer`, press cursor-left twice and DEL: the line

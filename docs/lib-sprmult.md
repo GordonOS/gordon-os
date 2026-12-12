@@ -19,17 +19,60 @@ already run code at chosen lines. So a task registers up to 16 **virtual**
 sprites, and once a frame the library sorts them by `y` and gives each one the
 lowest hardware slot that is free by the split line of the band it lands in —
 free meaning its previous occupant's 21 lines plus `SPRM_MARGIN` (3) have
-passed. A band is published at `SPRM_LEAD` (20) lines above its first sprite,
-which is the room its publish needs, and no two bands are closer than
-`SPRM_PUB` (16) lines, because two publishes cannot overlap: the second one's
-writes would land after the sprites they serve. A publish writes that band's
-`$D000-$D00F`, `$D010`, `$D027-$D02E` and `$07F8-$07FF` directly, so every band
-— the top one included — reaches the VIC without using the sprite shadow at all.
+passed. A band's split line is **chosen, not fixed**: the earliest line that is
+at least `SPRM_PUB` (16) below the band above it and at least `SPRM_MARGIN` (3)
+below the last use of the slot its first sprite takes, and never less than
+`SPRM_MIN_LEAD` (14) above that sprite — a publish writes `$D000-$D00F`,
+`$D010`, `$D027-$D02E` and `$07F8-$07FF` for the whole band, and the beam must
+not reach the sprite while it does. The first band of a frame has no band above
+it and uses `y - SPRM_LEAD` (20), the room a publish needs with nothing else
+competing for the line. No two bands are closer than `SPRM_PUB`, because two
+publishes cannot overlap: the second one's writes would land after the sprites
+they serve. A publish writes to the VIC directly, so every band — the top one
+included — reaches it without using the sprite shadow at all.
 
 **Eight on a line is the hardware limit**, so a sprite that no slot can take is
 simply not drawn that frame — a dense cluster shows the eight lowest, and the
 rest come back as they spread out. Up to 16 bands a frame; the count follows
 from the positions.
+
+### Guaranteeing that nothing is dropped
+
+A game that must never lose a sprite has to respect one number: two virtual
+sprites can share a hardware slot only if their `y` differ by the reuse distance
+— `SPRM_MIN_LEAD` (14) above the lower sprite, plus its 21 lines, plus
+`SPRM_MARGIN` (3), **38 lines**. So **at most eight sprites may lie within any
+38-line window**. A ninth cannot be drawn by any plan, because it would need a
+ninth slot: this is the pigeonhole, not a limitation of the planner.
+
+The planner does not insist on a fixed lead. It takes the earliest line that
+clears the band above and finds a slot free for the band's first sprite, so the
+worst *legal* layout — eight sprites at `y` and eight at `y+38` — is drawn in
+full; a fixed lead cannot place the second band at all, because at that line all
+eight slots are still busy.
+
+That leaves the constraint on the task's *motion*. Measured on `sprmult`'s
+original full-screen motion, replaying 30,000 frames through the planner: **18%
+of frames had a sprite that no slot could take**, the worst instant with 11
+sprites inside one 38-line window — the ball positions were the problem, not the
+plan.
+
+**Collisions are what make sixteen loose sprites drawable.** Balls that bounce
+off each other cannot gather into one band without first pushing through each
+other, which is exactly what the window rule forbids. With the demo's elastic
+collisions, four different pits of sixteen balls ran **100,000 frames each with
+zero dropped sprites**.
+
+`sprmult` turns that into a guarantee with a **crowd guard**: before placing, it
+counts the balls in every 38-line window, and if any window holds nine or more
+it reverts this frame's `y` to the previous frame's, which was legal by
+induction. Measured over the same four pits the revert fired in 0.09% of frames
+at worst — invisible next to motion at one pixel a frame. A game that prefers a
+different trade (fewer sprites, or sprites kept in lanes by construction) can
+skip the guard; the arithmetic above is all it needs.
+
+If a sprite is dropped anyway, it is one frame of that sprite missing, not a
+crash and not a torn band: the plan is published whole (see *Two plan banks*).
 
 ## Before you call
 
@@ -75,7 +118,7 @@ from the positions.
 |---|---|
 | X | Virtual sprite, 0-15 (16+ returns `C=1`) |
 | A | X position, low byte |
-| Y | Y position (`SPRM_YMIN` 64 to 249; a sprite above 64 is not scheduled) |
+| Y | Y position (`SPRM_YMIN` 52 to 249; a sprite above 52 is not scheduled) |
 | C | X position, high bit (x ≥ 256) |
 
 Output: `C=0` applied, `C=1` rejected (out of range, or not the display owner).
@@ -192,7 +235,7 @@ Clobbers A, X, Y.
 - **Per frame, task context:** several thousand cycles for 16 virtual sprites in
   `kSpriteVUpdate`; a few dozen for each position change.
 - **Per band, NMI:** about 14 raster lines for a full band of eight, which is
-  what `SPRM_LEAD` (20) and `SPRM_PUB` (16) are sized from — measured, not
+  what `SPRM_PUB` (16) and `SPRM_MIN_LEAD` (14) are sized from — measured, not
   guessed: `sprVTr` (the line the event ran on) to `sprVTr2` (the line its
   publish finished on).
 - **Kernel:** none. The splits, the commit and the per-task hook were already

@@ -1941,6 +1941,68 @@
     }
     .word $FFFF
 
+// --- swtest - TEMPORARY bench: asks for screens 0/1/2 every 40 frames so the display hand-over can be exercised with no keyboard and no monitor - delete after the S2 crash investigation ---
+.var swtestBase     = LoadBinary("../tasks-out/temp/swtest.base.bin")
+.var swtestShift    = LoadBinary("../tasks-out/temp/swtest.shift.bin")
+.var swtestCheck    = LoadBinary("../tasks-out/temp/swtest.check.bin")
+.var swtestNameLen  = swtestBase.get(12)
+.var swtestCodeSize = swtestBase.getSize() - 256
+.var swtestFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < swtestBase.getSize(); i++) {
+    .if (((swtestShift.get(i) & $FF) - (swtestBase.get(i) & $FF)) == 1) {
+        .eval swtestFixups.add(i - 256)
+    }
+}
+.print "swtest: " + swtestCodeSize + " bytes of code, " + swtestFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < swtestFixups.size(); f++) {
+    .var idx = 256 + swtestFixups.get(f)
+    .if ((((swtestBase.get(idx) & $FF) + 2) & $FF) != (swtestCheck.get(idx) & $FF)) {
+        .error "swtest: fixup verify failed at code offset " + swtestFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var swtestFi = 0
+.for (var i = 256; i < swtestBase.getSize(); i++) {
+    .if ((swtestFi < swtestFixups.size()) && (i - 256 == swtestFixups.get(swtestFi))) {
+        .eval swtestFi++
+    } else {
+        .if ((swtestBase.get(i) & $FF) != (swtestCheck.get(i) & $FF)) {
+            .error "swtest: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "swtest: relocation verification OK"
+
+.segmentdef swtestFinal [outBin="../tasks-out/swtest.bin"]
+.segment swtestFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, swtestBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + swtestNameLen, swtestBase.get(2 + i)      // flags..name
+    .word swtestFixups.size()                          // fixup count (16-bit)
+    .word 256 + swtestCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + swtestNameLen > 255) {
+        .error "swtest: header overflow"
+    }
+    .fill 255 - (17 + swtestNameLen), 0                // pad up to the version byte
+    .byte swtestBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill swtestCodeSize, swtestBase.get(256 + i)         // code body
+    .for (var f = 0; f < swtestFixups.size(); f++) {
+        .word swtestFixups.get(f)
+    }
+    .word $FFFF
+
 // --- speed - declares the machine's speed; scales blink/keyrpt and feeds sysSpeedShift ---
 .var speedBase     = LoadBinary("../tasks-out/temp/speed.base.bin")
 .var speedShift    = LoadBinary("../tasks-out/temp/speed.shift.bin")

@@ -261,6 +261,12 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/keyrpt.asm"
 
+// --- swtest - TEMPORARY bench: asks for screens 0/1/2 every 40 frames so the display hand-over can be exercised with no keyboard and no monitor - delete after the S2 crash investigation ---
+.segmentdef swtestOut [outBin="../tasks-out/temp/swtest." + variant + ".bin"]
+.segment swtestOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/swtest.asm"
+
 // --- speed - declares the machine's speed; scales blink/keyrpt and feeds sysSpeedShift ---
 .segmentdef speedOut [outBin="../tasks-out/temp/speed." + variant + ".bin"]
 .segment speedOut

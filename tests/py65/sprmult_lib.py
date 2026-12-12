@@ -40,9 +40,17 @@ VCOUNT, HW = C["SPRM_VCOUNT"], C["SPRM_HW"]
 SPLITS, LEAD, MARGIN = C["SPRM_SPLITS"], C["SPRM_LEAD"], C["SPRM_MARGIN"]
 SPR_H, YMIN = C["SPRM_SPR_H"], C["SPRM_YMIN"]
 PUB = C["SPRM_PUB"]
+MIN_LEAD = C["SPRM_MIN_LEAD"]
 ENT_POS, ENT_LOOK, ENT_HIDE, ENT_UPDATE, ENT_OFF = range(5)
 Y0 = YMIN + 8
 Y1 = Y0 + 100
+
+# the demo's starting lattice and its crowded-but-legal limit, from its source
+DEMO = open(ROOT + "/src/tasks/dynamic/sprmult.inc", encoding="utf-8").read()
+D = {m.group(1): int(m.group(2))
+     for m in re.finditer(r"^\.const\s+(SPRM_\w+)\s*=\s*(\d+)", DEMO, re.M)}
+LATTICE = [int(v) for v in re.findall(r"\d+", DEMO.split("sprmYTab:")[1].split("\n\n")[0])]
+REUSE = D["SPRM_REUSE"]
 
 image = open(ROOT + "/tasks-out/sprmultlib.bin", "rb").read()
 ORIGIN = 0x5000
@@ -121,6 +129,23 @@ def event(mpu, mem, hook, ev):
     return drawn, asked
 
 
+def draw_frame(mpu, mem, hook, cap=SPLITS + 1):
+    """Run the frame call and every split it asks for.
+
+    Returns the drawn list (slot, x, y, colour, pointer) and the band count. A
+    hook asks for the next split by writing splitLineLo and clearing
+    splitLineHi, so "nothing asked" is the end of the chain.
+    """
+    drawn, ev = [], 0
+    while ev < cap:
+        d, asked = event(mpu, mem, hook, ev)
+        drawn += d
+        ev += 1
+        if asked is None:
+            break
+    return drawn, ev
+
+
 def model(ys):
     """What sprVBuild must decide, rule for rule (sprmult.asm, `bgLoop`)."""
     ready = [0] * HW
@@ -150,19 +175,26 @@ def model(ys):
                     first.pop()
                     vi += 1
                     break
-            if lines and (y - LEAD) <= lines[-1] + PUB:
-                if made:                        # bgNo: roll the empty band back
-                    lines.pop()
-                    first.pop()
-                vi += 1                         # bgNo: too close to the last band's
-                break                           #   publish
             if len(lines) >= SPLITS:            # bgNo: no split left
                 if made:
                     lines.pop()
                     first.pop()
                 vi += 1
                 break
-            lines.append(y - LEAD)              # bgMake
+            #  bgMake: the first band gets y - LEAD; a later one the earliest line
+            #  that both clears the band above (PUB) and has a slot free
+            #  (min(ready) + MARGIN), and never less than MIN_LEAD above its sprite
+            if lines:
+                want = max(lines[-1] + PUB, min(ready) + MARGIN)
+                if want > y - MIN_LEAD:
+                    if made:
+                        lines.pop()
+                        first.pop()
+                    vi += 1
+                    break
+            else:
+                want = y - LEAD
+            lines.append(want)
             first.append(vk)
             made = True
     return lines, first, placed
@@ -205,11 +237,14 @@ place(mpu, mem, HW, 150, Y1)                     # the ninth needs a band of its
 call(mpu, mem, ENT_LOOK, a=HW, x=9, y=0)         # colour 9, image 0
 call(mpu, mem, ENT_UPDATE, a=0, x=0, y=0)
 hook = mem[K["taskHookHi"] + 1] << 8 | mem[K["taskHookLo"] + 1]
-split1 = Y1 - LEAD
+#  the second band's line is the earliest that clears band 0's publish AND has a
+#  free slot: eight sprites at Y0 keep every slot busy until Y0 + SPR_H
+split1 = max((Y0 - LEAD) + PUB, Y0 + SPR_H + MARGIN)
 drawn, asked = event(mpu, mem, hook, 0)
 check("frame call: band 0's eight sprites are drawn",
       sorted((x, y) for (_s, x, y, _c, _p) in drawn) == [(100, Y0)] * 8, drawn)
-check("two bands: band 1's split is asked at y - LEAD", asked == split1, asked)
+check("two bands: band 1's split is the earliest line that has a free slot",
+      asked == split1, (asked, split1))
 
 drawn, asked = event(mpu, mem, hook, 1)
 check("split 1: the ninth sprite's x is written", drawn and drawn[0][1] == 150, drawn)
@@ -259,7 +294,7 @@ for ev in range(len(lines)):                      # only the events it armed
 check("the splits asked for are the model's lines", asked_all[:-1] == lines[1:],
       "got %s want %s" % (asked_all[:-1], lines[1:]))
 check("no two bands' publishes overlap: every line is clear of the one before",
-      all(b - a > PUB for a, b in zip(lines, lines[1:])), lines)
+      all(b - a >= PUB for a, b in zip(lines, lines[1:])), lines)
 check("the chain ends after the last split", asked_all[-1] is None, asked_all)
 
 got = sorted((x, y) for (_s, x, y, _c, _p) in drawn)
@@ -276,6 +311,49 @@ for ev, band in enumerate(per_band):
     want = sorted((s, 24 + 8 * v, ys[v]) for (v, s) in band)
     check("band %d's slots and positions are the model's" % ev, got == want,
           "got %s\n     want %s" % (got, want))
+
+# ---------------------------------------------------------------------------
+# 5. the demo's own layouts, and the limit its guard keeps it inside
+#    The multiplexer cannot draw nine sprites inside one 38-line window (eight
+#    slots is the hardware limit and a slot cannot be reused sooner), so the demo
+#    checks for that and falls back. These are the shapes it can be in: its
+#    starting lattice, and the worst legal one -- eight on one line and eight on
+#    another, which must come out as two bands of eight.
+# ---------------------------------------------------------------------------
+#  the demo starts in two rows of eight, staggered in x, so no two balls begin
+#  inside one another's box -- a pit that started interpenetrated would spend its
+#  first frames separating instead of bouncing
+LAT_X = [int(v) for v in re.findall(r"\d+", DEMO.split("sprmXTab:")[1].split("\n")[0])]
+check("the demo's lattice is 16 balls inside the play area",
+      len(LATTICE) == VCOUNT and len(LAT_X) == 8
+      and min(LATTICE) >= YMIN and max(LATTICE) <= 229, LATTICE)
+check("no two balls start inside one another's box",
+      all(abs(LAT_X[i % 8] + 18 * (i // 8) - LAT_X[j % 8] - 18 * (j // 8)) >= D["SPRM_BW"]
+          or abs(LATTICE[i] - LATTICE[j]) >= D["SPRM_BH"]
+          for i in range(VCOUNT) for j in range(i + 1, VCOUNT)))
+
+CASES = [
+    ("start lattice", LATTICE),
+    ("eight and eight, 40 lines apart",
+     [YMIN] * 8 + [YMIN + 40] * 8),
+    ("eight and eight, exactly one window apart",
+     [YMIN] * 8 + [YMIN + REUSE] * 8),
+]
+for name, ys in CASES:
+    mpu, mem = machine()
+    setup(mem)
+    xs = [24 + 16 * i for i in range(VCOUNT)]
+    for i, y in enumerate(ys):
+        place(mpu, mem, i, xs[i] & 0xFF, y, xhi=(xs[i] >> 8) & 1)
+    call(mpu, mem, ENT_UPDATE, a=0, x=0, y=0)
+    hook = mem[K["taskHookHi"] + 1] << 8 | mem[K["taskHookLo"] + 1]
+    drawn, bands = draw_frame(mpu, mem, hook)
+    check("%s: all %d sprites drawn, in %d bands" % (name, VCOUNT, bands),
+          len(drawn) == VCOUNT, len(drawn))
+    got = sorted((x, y) for (_s, x, y, _c, _p) in drawn)
+    check("%s: every one at its own position" % name,
+          got == sorted((xs[i], ys[i]) for i in range(VCOUNT)),
+          "got %s" % (got,))
 
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

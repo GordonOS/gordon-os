@@ -1,10 +1,9 @@
 // ==========================================
-//  sprmult.asm -- 32 virtual sprites on 8 hardware slots (relocatable + re-runnable)
+//  sprmult.asm -- 16 virtual sprites on 8 hardware slots (relocatable + re-runnable)
 // ==========================================
-//  Wraps sprmult.inc -- 32 coloured balls: four times the VIC's eight sprites,
-//  drawn by moving the hardware slots down the screen behind the beam with the
-//  kernel's raster splits. Nominal origin $5000 (page-aligned; delta_lo = 0 for
-//  any pool).
+//  Wraps sprmult.inc -- 16 coloured balls: twice the VIC's eight sprites, drawn
+//  by moving the hardware slots down the screen behind the beam with the kernel's
+//  raster splits. Nominal origin $5000 (page-aligned; delta_lo = 0 for any pool).
 //
 //  libMask = $1080 -- sprite.lib (bit 7, eager) for the sheet and the frames,
 //  sprmult.lib (bit 12, EAGER) for the virtual sprites. Both are required: a

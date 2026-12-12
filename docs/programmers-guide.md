@@ -1810,22 +1810,31 @@ from `src/libs/sprmult.asm`:
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `SPRM_LEAD` | 20 | the split is this many lines above the band's first sprite — the room its publish needs (measured: 14 lines for a full band) |
+| `SPRM_LEAD` | 20 | the first band of a frame splits this many lines above its first sprite — the room its publish needs (measured: 14 lines for a full band) |
+| `SPRM_MIN_LEAD` | 14 | the least room any later band's publish may have above its first sprite |
 | `SPRM_PUB` | 16 | the least distance between two bands, because two publishes must never overlap |
 | `SPRM_MARGIN` | 3 | slack between a slot's previous sprite ending and the band's split line |
 | `SPRM_SPR_H` | 21 | a sprite is 21 lines tall, so a slot is busy until `y + 21` |
-| `SPRM_YMIN` | 64 | the highest `y` that can be scheduled |
+| `SPRM_YMIN` | 52 | the highest `y` that can be scheduled (the first line a sprite can show on) |
 | `SPRM_SPLITS` | 16 | bands per frame |
 
 Consequences you have to design around:
 
-- **A sprite above `y = 64` is not drawn.** The top band is published by the frame
-  call, which runs in the border at about line 47, and the picture starts below the
-  point its writes finish.
-- **Eight on a line is the hardware limit.** A sprite the greedy cannot place — no
-  free slot, no room for another band — is **not drawn that frame**. That is a
-  frame drop, not a crash: it comes back as it moves. A dense cluster shows the
-  eight lowest.
+- **A sprite above `y = 52` is not drawn.** The frame call runs in the bottom
+  border (the hook sees about line 47), so band 0 is published there and the
+  picture starts at line 52.
+- **Eight on a line is the hardware limit, and 38 lines is the reuse distance.**
+  A sprite the planner cannot place — no free slot, no room for another band — is
+  **not drawn that frame**. That is a frame drop, not a crash: it comes back as it
+  moves. A dense cluster shows the eight lowest. Two virtual sprites can share a
+  slot only if their `y` differ by `SPRM_MIN_LEAD` + 21 + `SPRM_MARGIN` = 38 lines,
+  so **at most eight sprites may lie inside any 38-line window** — see
+  *Guaranteeing that nothing is dropped* above for how to keep to it.
+- **A band's line is chosen, not fixed.** After the first band the planner takes
+  the earliest line that clears the band above it *and* has a slot free for the
+  band's first sprite, so a legal but tightly packed layout — eight sprites at `y`
+  and eight at `y+38` — is drawn in full. What it cannot do is give a band less
+  than `SPRM_MIN_LEAD` lines above its sprite, which is where the 38 comes from.
 - **Bands cost lines.** Two sprites closer than 16 lines apart cannot always share
   one band if they need different slots, so a column of sprites 10 lines apart
   fills the screen with bands long before it fills the slots.
@@ -1833,6 +1842,122 @@ Consequences you have to design around:
   you; a sprite that leaves the range simply is not scheduled.
 - **x is 9 bits.** C is the ninth bit, so x can be 0-511; the sprite still hangs
   over the border outside the window, exactly like a hardware sprite.
+
+### Guaranteeing that nothing is dropped
+
+The reuse distance is the number that matters: a slot can carry another sprite
+only if the second one's `y` is **38 lines** below the first (`SPRM_MIN_LEAD` 14 +
+the sprite's 21 + `SPRM_MARGIN` 3). With eight slots that means **no more than
+eight sprites may lie inside any 38-line window** — a ninth needs a ninth slot, and
+no planner can conjure one.
+
+That is a limit on your motion, not on the library, and it is easy to break: with
+sixteen balls free to roam the whole picture and nothing keeping them apart, 18% of
+frames had a sprite no slot could take (replaying 30,000 frames of `sprmult`'s
+first motion through the planner), with up to 11 sprites in one 38-line window at
+the worst instant.
+
+**Collisions are the natural fix, and they are enough on their own here.** Sprites
+that bounce off each other cannot pile into one band without first pushing through
+each other, so a crowded pit spreads itself out: four different pits of sixteen
+colliding balls ran 100,000 frames each with **no sprite dropped and no guard
+needed** in the measured average case.
+
+To turn that from an observation into a guarantee, `sprmult` adds a **crowd guard**.
+Before placing, it walks the balls and counts, for each one, how many others lie
+within `SPRM_REUSE` (38) lines of it in either direction. Eight others means nine
+balls inside one 38-line span — the pigeonhole, so no plan can draw it, and the
+frame's `y` values go back to the previous frame's copy (kept in `sprmYSnap`),
+which was drawable by induction. The frame you place is then always legal, the
+sprite is never lost, and the cost is invisible: a ball holds its `y` for one
+frame, 0.09% of frames at worst over the four measured pits.
+
+```asm
+; --- the crowd guard: revert y if any ball has eight others within 38 lines ---
+;   sprmYSnap is this frame's copy of every y BEFORE integrating
+sprmCrowd:
+    lda #0
+    sta sprmI                    ; the ball every other one is measured against
+sprmWi:
+    ldx sprmI
+    lda sprmYI,x
+    sta SPRM_T0
+    lda #0
+    sta sprmN
+    ldy #0
+sprmWj:
+    cpy sprmI
+    beq sprmWjNext               ; never count a ball against itself
+    lda sprmYI,y
+    sec
+    sbc SPRM_T0
+    bcs sprmWdy
+    eor #$ff                     ; |y_j - y_i|, both directions
+    sec
+    adc #0
+sprmWdy:
+    cmp #SPRM_REUSE              ; 38
+    bcs sprmWjNext               ; at or past the window: not crowding us
+    inc sprmN
+sprmWjNext:
+    iny
+    cpy #SPRM_BALLS
+    bcc sprmWj
+    lda sprmN
+    cmp #SPRM_SLOTS              ; 8 others = 9 balls there: not drawable
+    bcs sprmCrowdBack
+    inc sprmI
+    lda sprmI
+    cmp #SPRM_BALLS
+    bcc sprmWi
+    rts                          ; every window legal: place as built
+sprmCrowdBack:
+    ldx #SPRM_BALLS-1
+sprmCbLoop:
+    lda sprmYSnap,x              ; keep the last legal frame's y
+    sta sprmYI,x
+    dex
+    bpl sprmCbLoop
+    rts
+```
+
+The bounce and the pair test that go with it are `sprmBounce`, `sprmCollide` and
+`sprmHit` in `src/tasks/dynamic/sprmult.inc`.
+
+### Collisions between virtual sprites
+
+`kSpriteCollide` is **useless here**: it reports hardware-slot bits, and a slot
+carries several virtual sprites down the screen, so "sprite 3 touched something"
+cannot be attributed to one of yours. Do the test yourself — your own
+coordinates are the only thing that names a virtual sprite.
+
+A pit of balls can be anywhere, so there is no neighbour structure to exploit:
+`sprmult` tests all 120 pairs, and `|dy| < 21` rejects almost every pair in about
+a dozen cycles. A pair that overlaps is resolved **on the axis of least
+penetration** — the smaller overlap is the axis the balls actually met on, so a
+ball dropped onto another bounces **up** and two side by side bounce **apart**:
+
+```asm
+; --- the two halves: overlap, then an equal-mass elastic exchange ---
+;   touching: |x_i - x_j| < 24 and |y_i - y_j| < 21 (the VIC's own box)
+;   axis    : the smaller of |dx| and |dy| is the axis they met on
+;   closing : sign(dx) differs from sign(vx_i - vx_j) -- an `eor` of two sign bytes
+;   response: the velocities swap on that one axis, and the pair is pushed apart
+;             by one pixel, because a velocity exchange alone separates them only
+;             at the difference of their speeds
+```
+
+The velocity is a signed 8.8 word — `vxL:vxF` in x, `vyI:vyF` in y (every `|v|` is
+under 1 px/frame, so the extra byte is the position's carry and the sign
+extension) — so a relative velocity is one 16-bit `sbc` chain and its sign is the
+top bit of that word. Swapping the velocities is the exact elastic result for
+equal masses and keeps every ball at its own speed. The full routine is
+`sprmCollide`/`sprmHit` in `src/tasks/dynamic/sprmult.inc`.
+
+Between them the collisions and the crowd guard are what keep a sixteen-ball pit
+drawable: the guard alone would fire constantly without them, because nothing in
+the motion would keep the balls apart (see *Guaranteeing that nothing is
+dropped*).
 
 ### Dos
 

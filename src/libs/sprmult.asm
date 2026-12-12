@@ -93,32 +93,39 @@ sprVCode:
 .const SPRM_SPLITS   = 16    // splits per frame (the kernel refuses a split closer
                              //   than 8 lines to the last, and every sprite that
                              //   cannot start its own joins the one before it)
-.const SPRM_LEAD     = 20    // lines between a split and the first sprite it serves.
-                             //   WARNING: the band's publish must finish before the
-                             //   beam reaches that sprite, or the sprite is not drawn
-                             //   that frame. Measured: a full band of eight costs 14
-                             //   raster lines from the split to the last register
-                             //   write, so 20 leaves six lines of slack -- and every
-                             //   line of lead is a line a slot cannot be reused
-                             //   across, which is what fixes how many virtual sprites
-                             //   fit on the screen at once
+.const SPRM_LEAD     = 20    // lines between a split and the first sprite it serves,
+                             //   for the FIRST band of a frame. A later band takes
+                             //   the earliest line that clears the band above and has
+                             //   a free slot, so this is the most lead any band gets.
+                             //   WARNING: a band's publish must finish before the beam
+                             //   reaches its sprite, or that sprite is not drawn that
+                             //   frame: measured 14 raster lines from the split to the
+                             //   last register write of a full band, so a band is
+                             //   never given less than SPRM_MIN_LEAD
 .const SPRM_SPR_H    = 21    // a sprite is 21 lines tall, so a slot is busy until
                              //   y + SPRM_SPR_H
 .const SPRM_MARGIN   = 3     // lines of slack between a slot's previous use ending
                              //   and the band's split line: the split must never
                              //   fire while the sprite this slot is drawing is
                              //   still on the beam
+.const SPRM_MIN_LEAD = 14    // the least room a band's publish can have between its
+                             //   split and its first sprite: measured fourteen
+                             //   lines for a full band of eight (sprVTr2 - sprVTr).
+                             //   A later band of a frame is pushed down to its
+                             //   earliest usable line, and this is the floor
 .const SPRM_PUB      = 16    // raster lines one band's publish occupies: measured
                              //   fourteen for a full band of eight, plus the event's
                              //   own entry. Two bands closer together than this
                              //   overlap, and the later one's writes land after the
                              //   sprites they serve (sprVTr2 - sprVTr)
-.const SPRM_YMIN     = 64    // the first line a virtual sprite can be placed on:
-                             //   band 0 is written by the frame call, which runs at
-                             //   about line 47, and a full band's fourteen lines of
-                             //   writes have to be in before the beam reaches the
-                             //   sprite, so the picture starts a dozen lines lower
-                             //   than the first line the VIC can show one on
+.const SPRM_YMIN     = 52    // the first line a virtual sprite can be placed on.
+                             //   Band 0 is published by the frame call, which runs
+                             //   from the frame timer in the BOTTOM border -- PAL
+                             //   raster 300, which $D012 reports as 44 -- so its
+                             //   fourteen lines of writes finish before line 51 of
+                             //   the next frame, the first line a sprite can show
+                             //   on. 52 keeps one line of margin for the event's
+                             //   own entry, and it is the top of the picture.
 
 // the sprites, one array per field (X = virtual sprite for every read)
 sprVXLo:    .fill SPRM_VCOUNT, 0
@@ -183,6 +190,7 @@ sprVTmp1:   .byte 0
 sprVTmp2:   .byte 0
 sprVTmp3:   .byte 0
 sprVTmp4:   .byte 0
+sprVTmp5:   .byte 0                 // the line a new band is being given
 sprVHk0:    .byte 0                 // the hook's own (NMI only)
 sprVHk1:    .byte 0
 sprVHk2:    .byte 0
@@ -566,26 +574,53 @@ bgTake:
     inc sprVI
     jmp bgLoop
 bgMake:
-    //  A band of its own, written at the line this sprite needs. It is retried
-    //  against that line rather than assumed to fit: the sprites just above it may
-    //  still be drawn on every slot, and then it cannot be placed this frame.
+    //  A band of its own. Its line is NOT simply y - LEAD: it has to be clear of
+    //  the band above (SPRM_PUB, or two publishes overlap) AND late enough that a
+    //  slot has finished with its previous sprite (ready + SPRM_MARGIN) -- and it
+    //  still has to be SPRM_MIN_LEAD above the sprite, or its publish would land
+    //  after the beam. Taking the earliest line that satisfies all three is what
+    //  makes the tight case work: eight sprites in one band's window and eight in
+    //  the next, where y - LEAD is a line at which every slot is still busy.
+    //  The first band of a frame has no predecessor and uses y - SPRM_LEAD.
     ldx sprVNSplit
-    beq bgMakeFit
-    lda sprVSLine-1,x           // the band before this one
+    beq bgMakeFirst
+    cpx #SPRM_SPLITS
+    bcs bgMakeFullJ
+    //  candidate = the band above's line + SPRM_PUB
+    lda sprVTmp4                // (the line the band being filled is written on)
     clc
     adc #SPRM_PUB
-    cmp sprVTmp2
-    bcc bgMakeFit               // clear of it
-    jmp bgNo                    // WARNING: too close. Two publishes cannot overlap
-                                //   -- this band's writes would land after the
-                                //   sprites they serve, and the slots of the band
-                                //   above would be rewritten while it is drawn
-bgMakeFit:
-    cpx #SPRM_SPLITS
-    bcc bgMakeOk
-    jmp bgNo                    // out of splits: not drawn this frame
-bgMakeOk:
+    sta sprVTmp5
+    //  candidate = max(candidate, the earliest slot that will be free)
+    lda #$ff
+    ldy #0
+bgMakeMin:
+    cmp sprVReady,y
+    bcc bgMakeMinNext
+    lda sprVReady,y
+bgMakeMinNext:
+    iny
+    cpy #SPRM_HW
+    bcc bgMakeMin
+    clc
+    adc #SPRM_MARGIN
+    cmp sprVTmp5
+    bcc bgMakeChk
+    sta sprVTmp5
+bgMakeChk:
+    lda sprVTmp2                // y - SPRM_MIN_LEAD, the latest usable line
+    clc
+    adc #SPRM_LEAD-SPRM_MIN_LEAD
+    cmp sprVTmp5
+    bcc bgMakeLateJ             // the earliest usable line is already too late
+    lda sprVTmp5
+    jmp bgMakeSet
+bgMakeLateJ:
+    jmp bgNo
+bgMakeFirst:
+    ldx sprVNSplit
     lda sprVTmp2
+bgMakeSet:
     sta sprVSLine,x
     lda sprVK
     sta sprVSFirst,x
@@ -593,6 +628,8 @@ bgMakeOk:
     lda #1
     sta sprVTmp3
     jmp bgRetry
+bgMakeFullJ:
+    jmp bgNo                    // out of splits: not drawn this frame
 bgDone:
     lda sprVK
     sta sprVN                   // the number of sprites actually drawn

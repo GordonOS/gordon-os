@@ -3108,7 +3108,7 @@ This was got wrong twice in this session (first `jmp libTrap` declared lazy, the
 | `src/main.asm` | `$429C` block: five `jmp libTrap` stubs + `libNameSprmult`; descriptor rows; `LIB_CALLS_USED = 54`; five `libJumpLo/Hi` rows at 49-53; assert `sprmultEntriesEnd <= $4304` |
 | `src/kernel/jumptable.inc` | `kSpriteVPos/Look/Hide/Update/Off = $429C/$429F/$42A2/$42A5/$42A8` |
 | `src/libs/sprmult.asm` | the multiplexer, 2041 B file / code size 1355 = **6 pages** |
-| `src/tasks/dynamic/sprmult.asm` + `sprmult.inc` | the demo: code 696 = **3 pages**, + 1 sprite page + 6 lib pages = **10 pool pages** |
+| `src/tasks/dynamic/sprmult.asm` + `sprmult.inc` | the demo: code 1180 = **5 pages**, + 1 sprite page + 6 lib pages = **12 pool pages** |
 | `tools/tasks.json` | `sprmultlib` (library) and `sprmult` (task) -- 58 entries |
 | `tests/py65/sprmult_lib.py` | schedule/publish model test, loads the lib at `$5000`, stubs `sprInstall` with `rts` -- **0 fails** |
 | `tests/vice/shot.py` | a `sprmult` scene |
@@ -3291,10 +3291,56 @@ commit (defect 2).
 
 **Measured after the final design** (60-100 captures each): 0 frames with a band missing;
 1 blob in 1404 moved more than 8 px between captures, and it moved exactly 8; no ±256
-jumps; plan == published every sample. The demo still drops a single sprite for a frame now
-and then -- with 16 balls in a 165-line field, 21 lines tall, and bands at least 16 lines
-apart, the greedy sometimes has no slot for the last one. That is the multiplexer's
-documented limit, and improving the demo is the next piece of work.
+jumps; plan == published every sample.
+
+**The demo, reworked (no flicker by construction, and collisions).** The residual
+"a ball flips or flickers now and then" was not a race: it was **geometry**. Two
+virtual sprites can share a slot only if their `y` differ by the whole reuse
+distance (`SPRM_MIN_LEAD` 14 + 21 + `SPRM_MARGIN` 3 = 38), so a plan exists only
+while **at most eight sprites lie inside any 38-line window** -- a ninth needs a
+ninth slot. Replaying the demo's exact fixed-point physics through the planner
+model for 30,000 frames: **18% of frames had a sprite no slot could take**, with up
+to 11 sprites in one window at the worst instant. No planner can fix that (it is
+pigeonhole), so the motion had to change.
+
+Two things make sixteen loose balls drawable, and the first one also fills the
+picture the way a ball pit should:
+
+- **Balls bounce off each other.** All 120 pairs: `|dy| < 21` rejects almost every
+  one in a dozen cycles, and a pair that overlaps is resolved on the **axis of
+  least penetration** (a ball dropped onto another bounces up, two side by side
+  bounce apart) with a 1-pixel nudge, because the velocity exchange alone
+  separates them only at the difference of their speeds. Collisions are what keeps
+  the pit spread -- balls cannot gather into one band without first pushing
+  through each other. Measured with no other help: **0 dropped sprites in 100,000
+  frames on four different pits**. `kSpriteCollide` cannot help here: it reports
+  hardware slots, and a slot carries several virtual sprites down the screen.
+- **A crowd guard makes that a guarantee.** Before placing, the demo counts, for
+  each ball, how many others lie within 38 lines of it; eight others means nine in
+  one window, which no plan can draw, so the frame's `y` values revert to the
+  previous frame's copy (`sprmYSnap`) and only `x` moves. The placed frame is
+  legal by induction, a sprite is never lost, and the revert is invisible: 0.09%
+  of frames at worst, 0 on the calmest pit.
+- **`SPRM_YMIN` back to 52.** It had been raised to 64 on a misread `$D012`: the
+  frame call runs from the frame timer in the **bottom** border (PAL raster 300,
+  which `$D012` reports as 44, and the hook sees ~47), so band 0's fourteen lines
+  of writes finish long before line 51 of the next frame, where the first sprite
+  can show.
+- **The planner chooses a band's line instead of fixing it.** The demo's measure
+  turned up a layout it could not draw although it is legal: eight sprites at `y`
+  and eight at `y+38`. At `y - SPRM_LEAD` every slot is still busy (the eight below
+  are 20 lines away, inside the 38-line reuse distance), so the second band was
+  refused. `bgMake` now takes the earliest line that clears the band above
+  (`SPRM_PUB` 16) *and* has a slot free for the band's first sprite, and only then
+  checks it is at least `SPRM_MIN_LEAD` (14) above that sprite. The first band of
+  a frame still uses `y - SPRM_LEAD`.
+  Library code 1432 B = 6 pages, demo code 1180 B = 5 pages, task total 12 pool
+  pages (margin 101).
+
+The py65 test's case 5 now covers the demo's launch lattice plus both limit
+layouts (8 and 8 forty lines apart, and exactly one window apart), and the
+"band 1's split" expectation compares against the adaptive line rather than
+`y - LEAD` (42 checks).
 
 **Still to do before S2 can be ticked.**
 
@@ -3316,11 +3362,41 @@ documented limit, and improving the demo is the next piece of work.
    all `gates` steps, then the **full VICE suite** plus a `sprmult` session.
 5. Rebuild `reu/REU.bin`, commit, and only then tick the S2 box.
 
-**Gallery of the numbers** (useful when re-measuring): library code 1355 B = 6 pages, task
-code 696 B = 3 pages, task total 10 pool pages, `basic` still 109 pages / margin 4,
+**Gallery of the numbers** (useful when re-measuring): library code 1432 B = 6 pages, task
+code 1180 B = 5 pages, task total 12 pool pages, `basic` still 109 pages / margin 4,
 `LIB_CALLS_USED = 54`, `LIB_COUNT = 13`, free kernel space **175 B across 32 pockets**
 (261 before S2): the `$429C` run is now sprmult.lib's entries + name (27 B) and `r8Cross`
 (59 B), with 18 B left above `freeList`.
+
+**Latest state: the ball-pit demo is built and signed off except for one open crash.**
+
+The demo is no longer a lane bench. The balls run loose over the whole play area with 2D elastic
+collisions (all pairs, resolved on the axis of least penetration, the pair separated by the full
+overlap whether or not it is still closing, which is what stopped balls sliding through each
+other), the crowd guard is gone, and the pair walk is ordered by y through one bubble pass so it
+costs about 30 tests instead of 120. Velocities carry an integer part, so the pit moves 1-2 px an
+update instead of under one. The library changes with it: each band's line is now chosen
+adaptively -- the earliest line that clears the band above and has a slot free for the band's
+first sprite, never less than `SPRM_MIN_LEAD` above that sprite -- so the worst legal layout
+(eight sprites at `y` and eight at `y+38`) is drawn in full. Library code 1432 B = 6 pages, demo
+code 1414 B = 5 pages, task total 13 pool pages. `tests/py65/sprmult_lib.py` models the adaptive
+rule and is green (42 checks), and the py65 harness that loads the demo and the real library
+together runs 2,000 ticks without a fault.
+
+**What is open.** Switching the displayed screen while `sprmult` and a second surface-owning task
+are alive eventually kills one of them, at a PC that varies from run to run. It is NOT introduced
+by this rework: the committed pair fails the same way, just far less often (46 s against 4 s under
+the same driven test), so the newer planner makes a pre-existing hand-over fault about ten times
+more likely rather than causing it. `docs/bugs.md` carries the entry, the measurements, what has
+been ruled out and the next step.
+
+**The next step, in one line.** Give the kernel's BRK handler somewhere to record the stack -- the
+pinned-band relocation described in that entry -- because that is the only evidence nobody has
+managed to capture, and the 4-second reproduction will then name the routine responsible.
+
+**The bench is temporary.** `src/tasks/cmd/swtest.asm` (a `.com`: it is TYPED as `swtest`, not
+`run`) asks for screens 0/1/2 every 40 frames, and `temp/bench.py` samples it. Delete the task --
+source, `tools/tasks.json` line and the seeded image entry -- when the crash is closed.
 
 
 ### R7. `compact check`: a read-only filesystem check
