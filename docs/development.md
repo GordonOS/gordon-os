@@ -394,13 +394,15 @@ that the documents quoting the string quote *this* one.
 2. Make `CHANGELOG.md`'s newest heading carry the string, with the delta under it.
 3. Rebuild, then re-shoot the boot screenshot — the banner *is* the screenshot
    (`tools/shots.py boot`).
-4. Tag `v1.0-pr` (`git tag -a …`, then `git push --tags`).
+4. Tag it: `git tag -a v1.0-preview-2 -m …` for the next preview, then
+   `git push --tags`.
 
-Tags are `v<major>.<minor>-<stage>` for the first build of a stage and
-`-<stage><n>` after it (`v1.0-pr`, `v1.0-pr2`, `v1.0-rc`), which is why one machine
-string can cover several tagged builds of a stage. The betas worked the other way
-round — one string, `v1.0bt`, for nine tags — which is why `CHANGELOG.md` lists the
-tags *and* says what the machine printed.
+A tag spells the stage out and counts the build — `v<major>.<minor>-<stage>-<n>`, so
+`v1.0-preview-1` is the first build of the preview stage and `v1.0-preview-2` the next.
+The machine string is the **six-character** form of that stage (`v1.0pr`), so one string
+covers every tag of a stage and changes only when the stage does (`v1.0rc`, `v1.0ga`).
+The betas were the other way round: nine tags, `v1.0-beta` to `v1.0-beta9`, all printing
+`v1.0bt`. That is why `CHANGELOG.md` lists the tags *and* says what the machine printed.
 
 A version change alone never needs a `TASK_ABI` bump: it moves no published address.
 Widening the string would, which is exactly what the assert prevents.

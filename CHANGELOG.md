@@ -13,7 +13,7 @@ Latest release: `v1.0pr` — the first that is no longer a beta.
 
 ---
 
-## Unreleased — v1.0pr (preview)
+## v1.0pr — 2026-12-12 (preview release)
 
 Everything since `v1.0-beta9`: the Performance and Space plan landed whole, then sprite
 multiplexing and the read-only filesystem check on top of it. Package and run as before
@@ -92,8 +92,9 @@ multiplexing and the read-only filesystem check on top of it. Package and run as
 
 ## Release history
 
-Tags before `v1.0pr` were all betas; the string the machine printed was `v1.0bt`
-throughout, so the tag is what distinguished one build from the next.
+The betas all printed the same string, `v1.0bt`, so the tag is what told one beta from
+another. From `v1.0-preview-1` on, the string the machine prints carries the stage too,
+so the tag and the banner agree.
 
 | Tag | Date | What it was |
 |---|---|---|
@@ -106,5 +107,6 @@ throughout, so the tag is what distinguished one build from the next.
 | `v1.0-beta7` | 2026-11-22 | dotted lengths, note entry and the 64th's mark |
 | `v1.0-beta8` | 2026-11-22 | a freshly seeded REU image |
 | `v1.0-beta9` | 2026-11-26 | a freshly seeded REU image |
+| `v1.0-preview-1` | 2026-12-12 | the first preview: the Performance and Space plan, sprite multiplexing, the frame service and `compact check`; `ver` prints `v1.0pr` |
 
 Before `v1.0-beta` the project carried no tags.
