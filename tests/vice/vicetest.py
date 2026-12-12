@@ -78,6 +78,7 @@ class Session:
         work.mkdir(parents=True, exist_ok=True)
         image = work / ("run-%d.bin" % args.port)
         shutil.copyfile(args.image, image)
+        self.image = image          # the copy VICE writes: what a run left behind
         config = work / "vice.ini"
         v = config_version()
         config.write_text("[C64SC]\n" if not v

@@ -207,7 +207,9 @@ See [lib-gfx.md](lib-gfx.md).
   same API serves the shell's `dir`/`type`/`fsinfo`, the editor's
   documents, the games' hi-score tables and BASIC's working file.
 - **`format` gives you an empty one, `compact` reclaims the holes, `fstest` proves the
-  bank boundary.** See [lib-filesys.md](lib-filesys.md).
+  bank boundary.** `compact check` is the same verify-and-measure shortened to a
+  report -- it runs `compact`'s own Pass 1 and stops before any write, so a damaged
+  directory is diagnosed without touching it. See [lib-filesys.md](lib-filesys.md).
 - **Files cross to the host through the image.** `tools/reufs.py` (command line) and
   `tools/reufs-gui.py` (a two-pane window) read and write the filesystem **inside the
   image** from Windows, Linux or macOS — so a tune written on the C64 can reach another

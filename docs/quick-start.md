@@ -1071,11 +1071,34 @@ runs, so it can take a few seconds on a large filesystem. Run against an
 already-compact filesystem it prints `already compact - nothing to
 reclaim` and writes nothing.
 
+`compact check` is the same verify-and-measure without the rewrite: it runs
+Pass 0 (the busy check) and Pass 1, prints what it found, and stops before
+anything is moved.
+
+```
+compact check
+```
+
+```
+fs ok: 59 files, 12 deleted
+reclaimable: $1A8000
+```
+
+`files` and `deleted` are what the directory holds and `reclaimable` is the
+space a `compact` would hand back to `dir`'s free figure. On a damaged
+directory it prints the same `? fs corrupt at slot N` report a compaction
+would stop at instead. Either way nothing in the filesystem is written, so
+it is safe after a crash, and a way to see what a `compact` would do before
+you run one.
+
 **It refuses to start while any other task is alive**, printing
 `? busy - N task(s) must be killed` and listing up to six of them (then
 `... and N more (see ps)`). Kill them and re-run. The reason: a task
 saving a file mid-compaction would allocate from the very allocator
 pointer compaction is lowering, and the next save would overwrite it.
+`compact check` applies the same rule even though it writes nothing --
+it reads the directory through a buffer a library lookup also uses, so
+another task running mid-pass would corrupt what it reads.
 `compact` never kills anything itself. The same rule covers the editor —
 an open `edit` session holds a file record whose offset compaction would
 move.

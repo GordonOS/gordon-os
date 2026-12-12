@@ -7,6 +7,13 @@
 //  Pass 2  per entry: move the data, then re-point that entry -- so every
 //          prefix of the work leaves a valid filesystem
 //
+//  `compact check` runs Pass 0 and Pass 1 and then stops, reporting
+//  "fs ok: <files> files, <deleted> deleted" and the bytes a compaction would
+//  reclaim. Nothing is written in that mode -- Pass 1 is a pure read -- so it
+//  is safe on any image, including one a crash left behind. It still runs
+//  Pass 0's guard: Pass 1 DMAs through reuDirBuf, which another task's library
+//  lookup also uses.
+//
 //  HARD CONSTRAINT: all logic lives in this file. There is no
 //  kernel space left -- filesys.lib must not grow (a resident task declares it
 //  and then holds its pages for the session) -- so this adds no kernel call,
@@ -91,7 +98,8 @@
                             //     Pass 0 keeps its scan slot in CMP_T0, and
                             //     cmpPrintBlocker prints the id via cmpDec16,
                             //     so a clobber there truncates the "? busy" list
-.const CMP_END      = 239
+.const CMP_CHK      = 239   // 1B: 1 = `compact check` (stop after Pass 1)
+.const CMP_END      = 240
 
 .assert "compact: instance layout exceeds CMP_DATA_SIZE", (CMP_END <= CMP_DATA_SIZE) ? 1 : 0, 1
 
@@ -168,6 +176,7 @@
 //  Entry -- screen, then Pass 0
 // ==========================================
 compact:
+    jsr cmpParseArgs
     lda #SYS_GETTID
     jsr syscall                 // gettid -> A = own slot
     :stC(CMP_SELF)
@@ -237,6 +246,43 @@ cmpBlkTest:
     rts
 cmpBlkNo:
     clc
+    rts
+
+// ==========================================
+//  Args -- "check" selects the read-only pass
+// ==========================================
+//  The shell copies the command line into cmdArgsBuf before it spawns us
+//  (pcFgPs) and then waits for us to exit, so the byte string is still ours
+//  and nothing else can rewrite it meanwhile -- no KF_TAKES_ARGS is needed
+//  for that, and that flag would overwrite the bounce buffer at offset 0.
+//  pcFgPs has already stripped the leading spaces, so the word starts at 0.
+//  Anything that is not exactly "check" (a trailing space or end of line is
+//  fine) runs a normal compaction.
+//  Clobbers A, Y, kPtr.
+cmpParseArgs:
+    lda #0
+    :stC(CMP_CHK)
+    lda #<msgCheck
+    sta kPtr
+    lda #>msgCheck
+    sta kPtr+1
+    ldy #0
+cpaLp:
+    lda (kPtr),y                // "check" char
+    beq cpaTail
+    cmp cmdArgsBuf,y            // same Y for both (Rule 5)
+    bne cpaRts
+    iny
+    jmp cpaLp
+cpaTail:
+    lda cmdArgsBuf,y            // the char right after the word
+    beq cpaYes
+    cmp #$20
+    bne cpaRts
+cpaYes:
+    lda #1
+    :stC(CMP_CHK)
+cpaRts:
     rts
 
 // ==========================================
@@ -488,6 +534,10 @@ cmpM1Next:
     jmp cmpM1Lp
 
 cmpM1Done:
+    :ldC(CMP_CHK)
+    beq cmpM1Norm               // normal compaction (branch back at cmpChkOk is far)
+    jmp cmpChkOk                // check mode: report and stop, before any write
+cmpM1Norm:
     // no-op fast path: nothing to move and no tombstone to purge
     :ldC(CMP_DEST)
     :cpC(CMP_OLD)
@@ -527,6 +577,54 @@ cmpNoop:
     :cmpMsg(msgNoop)
     jsr kNewline
     jmp cmpExit
+
+// --- cmpChkOk -- check mode: report and stop, having written nothing ---
+//  Pass 1 measured the same layout Pass 2 would build, so OLD - DEST is
+//  exactly what a `compact` would hand back. Reached only when Pass 1 found
+//  no corruption; a corrupt image exits through cmpM1Corrupt instead.
+cmpChkOk:
+    :cmpMsg(msgChkOk)           // "fs ok: "
+    jsr cmpCounts
+    :cmpMsg(msgChkDead)         // " deleted"
+    jsr kNewline
+    :cmpMsg(msgChkRec)          // "reclaimable: $"
+    jsr cmpReclaim
+    ldx #CMP_MSRC
+    jsr cmpPrintHex24
+    jsr kNewline
+    jmp cmpExit
+
+// --- cmpCounts -- "<files> files, <deleted>" at the cursor ---
+//  Both reports count the same thing -- a live entry is a file, a tombstone
+//  with a size is a deleted one. Clobbers A, X, Y.
+cmpCounts:
+    :ldC(CMP_FILES)
+    pha
+    :ldCX(CMP_FILES+1)
+    pla
+    jsr cmpPrintDec16
+    :cmpMsg(msgFiles)           // " files, "
+    :ldC(CMP_DEAD)
+    pha
+    :ldCX(CMP_DEAD+1)
+    pla
+    jmp cmpPrintDec16
+
+// --- cmpReclaim -- CMP_MSRC = CMP_OLD - CMP_DEST (24-bit) ---
+//  The bytes a compaction would reclaim: the shift of nextFreeOffset, which
+//  is the deleted files' space plus the gaps they left. Clobbers A, Y.
+cmpReclaim:
+    sec
+    :ldC(CMP_OLD)
+    :sbC(CMP_DEST)
+    :stC(CMP_MSRC)
+    :ldC(CMP_OLD+1)
+    :sbC(CMP_DEST+1)
+    :stC(CMP_MSRC+1)
+    :ldC(CMP_OLD+2)
+    :sbC(CMP_DEST+2)
+    :stC(CMP_MSRC+2)
+    rts
 
 // --- cmpOffGeDest -- C=1 iff CMP_OFF >= CMP_DEST (24-bit). Clobbers A, Y ---
 cmpOffGeDest:
@@ -713,30 +811,11 @@ cleName:
 // ==========================================
 cmpPreFlight:
     :cmpMsg(msgPre1)            // "compact: "
-    :ldC(CMP_FILES)
-    pha
-    :ldCX(CMP_FILES+1)
-    pla
-    jsr cmpPrintDec16
-    :cmpMsg(msgPre1b)           // " files, "
-    :ldC(CMP_DEAD)
-    pha
-    :ldCX(CMP_DEAD+1)
-    pla
-    jsr cmpPrintDec16
+    jsr cmpCounts
     :cmpMsg(msgPre1c)           // " dead slots"
     jsr kNewline
     :cmpMsg(msgPre2)            // "reclaim $"
-    sec
-    :ldC(CMP_OLD)
-    :sbC(CMP_DEST)
-    :stC(CMP_MSRC)
-    :ldC(CMP_OLD+1)
-    :sbC(CMP_DEST+1)
-    :stC(CMP_MSRC+1)
-    :ldC(CMP_OLD+2)
-    :sbC(CMP_DEST+2)
-    :stC(CMP_MSRC+2)
+    jsr cmpReclaim
     ldx #CMP_MSRC
     jsr cmpPrintHex24
     jsr kNewline
@@ -1308,8 +1387,15 @@ msgCorrupt2:  .text "off $"; .byte 0
 msgCorrupt3:  .text " < $"; .byte 0
 msgNoop:      .text "already compact - nothing to reclaim"; .byte 0
 
+// `compact check` -- the read-only report. msgCheck is compared against
+// cmdArgsBuf, so it must stay screencode_mixed like every other string here.
+msgCheck:     .text "check"; .byte 0
+msgChkOk:     .text "fs ok: "; .byte 0
+msgChkDead:   .text " deleted"; .byte 0
+msgChkRec:    .text "reclaimable: $"; .byte 0
+
 msgPre1:      .text "compact: "; .byte 0
-msgPre1b:     .text " files, "; .byte 0
+msgFiles:     .text " files, "; .byte 0
 msgPre1c:     .text " dead slots"; .byte 0
 msgPre2:      .text "reclaim $"; .byte 0
 

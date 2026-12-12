@@ -3429,7 +3429,7 @@ carries the hook into its own line: four VICE screenshots of `bars` show all 17 
 
 ### R7. `compact check`: a read-only filesystem check
 
-- [ ] Implemented and tested.
+- [ ] Implemented, awaiting the user's test.
 
 **Problem.** The host has `check-reu-fs.ps1`; on the machine there is no way to check the
 filesystem short of running `compact`, which rewrites it.
@@ -3447,6 +3447,39 @@ two under it, or accept a 13th page, which is fine for a command.
 
 **Done when** `compact check` reports on a healthy image and on a deliberately corrupted one
 (`reufs.py` can make one) without changing either.
+
+**Implemented.** `cmpParseArgs` reads one optional word from `cmdArgsBuf`, the channel every
+`.com` uses, and sets `CMP_CHK`; `cmpM1Done` tests it before the no-op compare and branches to
+`cmpChkOk`, so nothing between the entry and the report writes to the REU. `KF_TAKES_ARGS` is
+deliberately **not** set: that flag copies the command line into the instance buffer's first 64
+bytes, which is `compact`'s bounce buffer, and it is not what feeds a `.com`'s arguments. Pass
+0's guard still runs — Pass 1 DMAs the directory through `reuDirBuf`, which a library lookup
+also uses, so another live task would corrupt what it reads.
+
+The report is two lines rather than one, because the one-line wording wraps mid-figure at the
+shell's 40 columns:
+
+```
+fs ok: 155 files, 1 deleted
+reclaimable: $00795d
+```
+
+`files` and `deleted` are what Pass 1 counted, and `reclaimable` is `nextFreeOffset` minus the
+packed size — exactly the shift a compaction makes, so it equals `reclaim` and `free - was`
+in `compact`'s own report. The two reports share `cmpCounts` and `cmpReclaim`, and the
+pre-flight now calls them too, so they cannot diverge; that refactor paid for the addition:
+`compact.com` is 3040 B, 12 code pages, task total 13 pages with 100 free — the 13th page
+the note above allowed.
+
+**Verified in VICE** (`tests/vice/shell-fscheck.py`). A copy of the seeded image with
+`basic.tsk` deleted printed `fs ok: 155 files, 1 deleted` / `reclaimable: $00795d`, which are
+the two figures a real `compact` printed on that same image (`compact: 155 files, 1 dead
+slots` / `reclaim $00795d`). A second copy, with `buildid`'s data offset moved to 0 through
+`reufs.py`'s new `corrupt_offset`, printed `? fs corrupt at slot 156` / `off $000000 <
+$3ac69b`. In both runs the filesystem half of the image VICE wrote back (directory page plus
+the declared capacity, which stops at the start of the task-workspace banks) was byte-identical
+to the image it booted, so the check wrote nothing at all. `tests/vice/shell-compact.py` still
+passes against the refactored pre-flight.
 
 ### C1. CI builds the kernel and tasks
 

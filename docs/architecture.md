@@ -73,7 +73,7 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 | `tasks/cmd/rename.asm` | `rename <old> <new>` command — renames a file in the REU FS |
 | `tasks/cmd/copy.asm` | `copy <src> <dst>` command — copies a file to a new name in the REU FS |
 | `tasks/cmd/del.asm` | `del <pattern>` command — deletes files matching a wildcard (`*` = any run, `?` = any single character) |
-| `tasks/cmd/compact.asm` | `compact` command — packs the FS and reclaims tombstoned slots |
+| `tasks/cmd/compact.asm` | `compact` command — packs the FS and reclaims tombstoned slots; `compact check` reports the same measurement read-only |
 | `tasks/cmd/fstest.asm` | `fstest` command — the REU FS self-test that crosses the bank boundary; the file its window spans is seeded by `build-reu.ps1` |
 | `tasks/cmd/ipctest.asm` | `ipctest` command — the `ipc.lib` self-test: two thread producers (channels 1 and 3) consumed interleaved, which exercises the backpressure wait too; prints `ipc PASS` |
 | `tasks/cmd/banner.asm` | `banner` command — draws `.bnr` custom-glyph banner files (`banner <file> <row> <col>`) |

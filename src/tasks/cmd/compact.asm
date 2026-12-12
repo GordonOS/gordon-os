@@ -5,9 +5,10 @@
 //  data region and releases the directory slots held by tombstones, then
 //  sets nextFreeOffset so `dir`'s free figure reflects reality.
 //
-//  Non-reentrant, single-shot command (shell Phase B). Takes no args and
-//  reads nothing from cmdArgsBuf. Owner discovery: gettid ->
-//  taskParent[own] = shell slot -> kShareScreen.
+//  Non-reentrant, single-shot command (shell Phase B). One optional arg,
+//  "check", makes it a read-only verify + measure that stops before Pass 2
+//  (the arg comes from cmdArgsBuf, which the shell fills at spawn).
+//  Owner discovery: gettid -> taskParent[own] = shell slot -> kShareScreen.
 //
 //  HARD CONSTRAINT: all logic lives in compact.inc. There is
 //  no kernel space left -- filesys.lib must not grow (a resident task declares
