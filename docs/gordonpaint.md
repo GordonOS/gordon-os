@@ -12,7 +12,7 @@
 | **Display** | its own **bitmap** surface, the whole screen, with the band over the bottom two cell rows |
 | **Files** | `<name>.pic` (10,032 bytes — [pic-format.md](pic-format.md)); the band's own face is `gpui.bin` / `gpuimc.bin` |
 | **Libraries** | `gfx.lib`, `sprite.lib`, `mouse.lib`, `fsread.lib`, `fswrite.lib` |
-| **Footprint** | **70 of the pool's 113 pages** when running (31 code + `gfx.lib` 26 + `sprite.lib` 1 + `mouse.lib` 2 + `fsread.lib` 2 + `fswrite.lib` 8) |
+| **Footprint** | **70 of the pool's 115 pages** when running (31 code + `gfx.lib` 26 + `sprite.lib` 1 + `mouse.lib` 2 + `fsread.lib` 2 + `fswrite.lib` 8) |
 | **Source** | `src/tasks/dynamic/grpaint.inc`, wrapped by `grpaint.asm` |
 
 ![GordonPaint on a new, blank canvas: the palette and tool band along the bottom](img/grpaint-new.png)
@@ -234,7 +234,7 @@ read back as a colour or a mode.
 
 - **A 1351 is the only drawing input, by decision** — with no mouse declared the program
   refuses to start rather than offer a joystick or a keyboard cursor.
-- **Single-instance, and 70 of 113 pages while it runs.** A second copy would have to
+- **Single-instance, and 70 of 115 pages while it runs.** A second copy would have to
   evict the one you are drawing in, which is why the binary does not set `KF_RE_RUNNABLE`.
 - **The history needs the REU's top full bank**; without it everything else works and there
   is simply no undo.

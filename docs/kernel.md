@@ -2032,7 +2032,7 @@ Write `len` bytes at `pos`; writes past the file end are rejected.
 
 ## Dynamic Task Loader
 
-> Pool allocator for dynamic task loading. **Single pool** `$5300-$C3FF` (28.25KB, page-granular — page size configurable via `pool.inc`, currently 256B = 113 pages, hard against the `$C400` loader/scroll scratch page; no C64 RAM is reserved for the font). Every FS binary is relocatable; a binary that wants program RAM sets `KF_MALLOC_RAM` and gets a runtime-sized `kMalloc` block — there is no fixed `data_size_region` field. ⚠️ KickAssembler binds `>` looser than `+` — use the `POOL_END` constant, never `#>POOL_BASE + PAGES*SIZE`.
+> Pool allocator for dynamic task loading. **Single pool** `$5300-$C5FF` (28.75KB, page-granular — page size configurable via `pool.inc`, currently 256B = 115 pages, hard against the `$C600` loader/scroll scratch page; no C64 RAM is reserved for the font). Every FS binary is relocatable; a binary that wants program RAM sets `KF_MALLOC_RAM` and gets a runtime-sized `kMalloc` block — there is no fixed `data_size_region` field. ⚠️ KickAssembler binds `>` looser than `+` — use the `POOL_END` constant, never `#>POOL_BASE + PAGES*SIZE`.
 >
 > **Fragmentation is an accepted limitation.** The pool is contiguous-only: a load
 > needs N **adjacent** free pages, and nothing relocates a live block, so mixed-size
@@ -2279,7 +2279,7 @@ little-endian), the `KF_*` flag bits and the `LIB_*` libMask bits.
 
 The bitmap text font lives **only** in the REU filesystem as `gordon.fnt`
 (2 KB: 256 glyphs × 8 bytes, screencode order) and occupies no C64 RAM —
-`$5300-$C3FF` is all pool (113 pages).
+`$5300-$C5FF` is all pool (115 pages).
 
 **Kernel state** (main.asm, in the 48-byte font-record block — `fontRecLo` through `taskShadowHi` — whose size is
 pinned so downstream addresses stay fixed):

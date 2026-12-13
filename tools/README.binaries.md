@@ -47,7 +47,7 @@ what you get by following the [quick start](quickstart.binaries.md).
 | | |
 |---|---|
 | ![the shell](docs/img/shell-session.png) | ![the task pool](docs/img/pool.png) |
-| `ver`, `me` and `ps` at the shell | `pool`: 113 pool pages, the libraries at the top |
+| `ver`, `me` and `ps` at the shell | `pool`: 115 pool pages, the libraries at the top |
 | ![GordonPaint on a new canvas](docs/img/grpaint-new.png) | ![the editor](docs/img/edit.png) |
 | **GordonPaint**, a new canvas with the band up | the **editor**, status bar and all |
 | ![musedit](docs/img/musedit.png) | ![musedit playing](docs/img/musedit-play.png) |
@@ -253,7 +253,7 @@ Key features:
   fixed 10,032-byte format. `run grview <name>` is its viewer, and
   `hires.pic`, `mc.pic`, `alf.pic` and `alfgs.pic` ship as samples. It is
   mouse-only and single-instance: its live footprint
-  is 70 of the pool's 113 pages, so a second `run grpaint` gets
+  is 70 of the pool's 115 pages, so a second `run grpaint` gets
   `? already running` rather than evicting the copy being drawn in.
 - **GordonAnim** - `run granim llama` plays a **full-screen animation** out of the
   REU filesystem: 360 multicolour frames at 24 fps (15 seconds), stored as 60

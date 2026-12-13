@@ -893,7 +893,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   `TIMEOUT` rather than hanging. See [lib-ipc.md](lib-ipc.md)- **`shell`** — interactive shell (auto-started at boot via `kDynLoad`; **re-entrant**
   each instance allocates its own surface)
 
-**Pool eviction:** the pool is 28.25KB of pool pages (256B each, 113 pages;
+**Pool eviction:** the pool is 28.75KB of pool pages (256B each, 115 pages;
 page size configurable via `src/kernel/pool.inc`). When `run` loads a task
 that doesn't fit, the loader evicts the largest resident task (swaps its
 code out — `ps` marks it `swp`) and restores every evicted task

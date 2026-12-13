@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '263',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '269',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
@@ -48,7 +48,7 @@ $occ += , @(0x0800, 0x0800)   # byte below the BASIC stub
 $occ += , @(0x0200, 0x03ff)   # the eight sprite slots (fixed VIC blocks, pages 2-3)
 $occ += , @(0x1d40, 0x1fff)   # data heap
 $occ += , @(0x2000, 0x3fff)   # framebuffer
-$occ += , @(0x5300, 0xc3ff)   # task pool (POOL_BASE $5300, 113 pages)
+$occ += , @(0x5300, 0xc5ff)   # task pool (POOL_BASE $5300, 115 pages)
 $occ += , @(0xd000, 0xdfff)   # I/O
 $occ += , @(0xfffa, 0xffff)   # hardware vectors
 $occ = $occ | Sort-Object { $_[0] }
@@ -238,7 +238,7 @@ Check 'frameCount CFFF   :' (Occupied 0xcfff 0xcfff) 'frameCount (sprFrameCount)
 #  The tune flag byte takes the TOP of the free run below the sprite state, so the
 #  rest of the run stays one piece and a task has a published byte to read.
 Check 'tune flag CFA3   :' (Occupied 0xcfa3 0xcfa3) 'sidFlag -- the FLG command writes it, tasks read it'
-Check 'pocket CF82      :' (Occupied 0xCF82 0xCFA1) 'clearSlotShadows (32B, slot-shadow.inc) below the tune flag ($CFA3); $CFA2 is free'
+Check 'pocket CF7C      :' (Occupied 0xCF7C 0xCF9B) 'clearSlotShadows (32B, slot-shadow.inc) below the tune flag ($CFA3); $CF9C-$CFA2 is free'
 Check 'sprite API CA2F    :' (Occupied 0xca2f 0xca61) 'kSpriteCollide + clearSlotSprite are 51B above the pinned dyn tables'
 $hit = @($runs | Where-Object { $_.Range -eq 'CA62-CA6A' })
 Check 'pocket CA62       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} bytes free after clearSlotSprite, below printGlyphAt''s tail ($CA6B)' -f ($hit | ForEach-Object { $_.Size }))

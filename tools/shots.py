@@ -576,7 +576,7 @@ SHOTS = {
     "granim-gif":     ("the film playing (a looping GIF, not a PNG)", None),
     "boot":            ("the boot screen: the banner and the shell prompt", shot_boot),
     "shell-session":   ("a typed session: ver, dir, ps", shot_shell),
-    "pool":            ("ps and pool: the 113-page map", shot_pool),
+    "pool":            ("ps and pool: the 115-page map", shot_pool),
     "edit":            ("the editor with a document open", shot_edit),
     "grpaint":         ("GordonPaint showing a loaded picture", shot_grpaint),
     "grpaint-new":     ("GordonPaint on a new, blank canvas", shot_grpaint_new),

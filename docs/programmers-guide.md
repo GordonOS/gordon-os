@@ -1098,7 +1098,7 @@ re-enables IRQs):
 This is a mitigation: `doGfxSwitch` is shared by every display-taking task, so the
 bake can happen outside the sprite demos too.
 
-**Text/bitmap coexistence:** Every surface — text or graphics — lives in its own 10 KB REU slot (pixels + matrix + MC color RAM). Only the focused surface occupies the framebuffer. `$C400-$C7FF` scratch belongs to the dynamic loader, not to display.
+**Text/bitmap coexistence:** Every surface — text or graphics — lives in its own 10 KB REU slot (pixels + matrix + MC color RAM). Only the focused surface occupies the framebuffer. `$C600-$C7FF` scratch belongs to the dynamic loader, not to display.
 
 **Clearing:** `kClearBitmap` fills the bitmap surface: pixels are filled with the byte in A (`$00`=clear, `$FF`=all set) and the video matrix (and MC color RAM, if applicable) is cleared to `$00` via REU DMA. When the surface is displayed the framebuffer is filled directly; otherwise the REU slot is filled.
 
@@ -3735,7 +3735,7 @@ reference consumer:
 > comes back when space frees. A task that must never be swapped away sets
 > `KF_NOT_EVICTABLE`.
 
-The pool is 28.25KB of pool pages (256B each, 113 pages; page size
+The pool is 28.75KB of pool pages (256B each, 115 pages; page size
 configurable via `src/kernel/pool.inc`). BASIC's code alone can fill most
 of the pool (its program RAM lives in the REU working file), so when an
 incoming task doesn't fit, the loader **evicts** resident dynamic tasks
@@ -3867,9 +3867,9 @@ tasks.
 
 ### Pools
 
-- **The pool** `$5300–$C3FF` (28.25KB) — all relocatable task code, `.lib`
+- **The pool** `$5300–$C5FF` (28.75KB) — all relocatable task code, `.lib`
   libraries and `kMalloc` blocks load here. Page size is configurable via
-  `src/kernel/pool.inc` (currently 256B = 113 pages).
+  `src/kernel/pool.inc` (currently 256B = 115 pages).
 
 **`kMalloc`/`kFree`** are page-granular kernel heap calls (see kernel.md):
 `jsr kMalloc` with `A = pages` returns a page-aligned block in `kPtr`
@@ -3878,7 +3878,7 @@ tasks.
 Blocks are owned by the allocating task, freed on `exit`/`kill`, and
 preserved across pool eviction via the per-slot REU shadow. The `pool`
 shell command prints the live pool map: a header with the pool range
-and total pages (`$5300-$c3ff, 113 pages`), then one row per allocation
+and total pages (`$5300-$c5ff, 115 pages`), then one row per allocation
 (task code, program-RAM, malloc blocks, libraries — owner, start page,
 length), and the used/free totals at the **bottom**, accumulated from
 the listed rows so the totals always match the listing.

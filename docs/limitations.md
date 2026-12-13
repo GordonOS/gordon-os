@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **263 bytes across 35 pockets** |
+| Free space in the kernel's address space | **269 bytes across 35 pockets** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **77 bytes** (`$42B7-$4303`, after `sprmult.lib`'s entries); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
 | The `$ECDC-$FC3E` code chain's growth room | **2 bytes** |
@@ -51,18 +51,18 @@ protect this surface, so what is there does not drift.
 
 ---
 
-## 2. The task pool is 28.25 KB
+## 2. The task pool is 28.75 KB
 
-The pool is **113 pages of 256 bytes, `$5300-$C3FF`** (configurable in
+The pool is **115 pages of 256 bytes, `$5300-$C5FF`** (configurable in
 `src/kernel/pool.inc`). Everything a task needs from C64 RAM comes out of it —
 task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 
 - `$2000-$3FFF` beneath it is the **live framebuffer**;
-- `$C400` above it is `scratchBuf`;
+- `$C600` above it is `scratchBuf`;
 - below it, the loader's band leaves 17 bytes — nowhere near a page.
 
 So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
-the kernel, which has 263 free. What that means in practice:
+the kernel, which has 269 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -71,9 +71,9 @@ the kernel, which has 263 free. What that means in practice:
   preserved across eviction by a 32 KB REU block per slot in banks 252-255 — four
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
-- **The big tasks dominate.** `basic` needs roughly 65 pages of the 113 and only
+- **The big tasks dominate.** `basic` needs roughly 65 pages of the 115 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
-  `musedit` needs **108 of the 113** — 72 pages of code plus the libraries it
+  `musedit` needs **108 of the 115** — 72 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
 - **`? already running` is per-task, and a second copy costs the full
@@ -145,7 +145,7 @@ Keep large tasks out of the way of large loads. And note the other two
 fragmentations in the system: the **REU data area** fragments as files are
 deleted (deletion tombstones an entry, `compact` reclaims the space, and
 `build-reu.ps1` deliberately leaves one gap for the `fscross.bin` bank-crossing
-test), and the **kernel's** 263 free bytes are pockets rather than a region
+test), and the **kernel's** 269 free bytes are pockets rather than a region
 (section 1).
 
 **A play that cannot place `sid.lib` is silent.** A lazy library load that cannot
@@ -243,7 +243,7 @@ Related limits that follow from the same squeeze:
   could not tell a missing library from data. The shell is the exception — it is
   re-entered at its own entry with a fresh stack, so the command is abandoned and
   the prompt returns.
-- **Libraries share the 28.25 KB pool** and are freed only when their refcount
+- **Libraries share the 28.75 KB pool** and are freed only when their refcount
   reaches 0. Eviction can release them, which is what lets `run basic` fit — but
   the reload can then fail on a fragmented or starved pool (`fswrite.lib` needs 8
   contiguous pages).
@@ -524,8 +524,8 @@ Performance and Space plan closed without starting.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (263B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
-| Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
+| Kernel address space tight (269B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
+| Pool is 28.75 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
 | 8 sprite slots, one 512-byte art run, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |

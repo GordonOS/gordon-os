@@ -531,14 +531,14 @@ dlFoundFile:
     // Step 0.5: DMA the 256-byte header page to scratchBuf
     lda #0; sta kArg+6
     lda #1; sta kArg+7
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr reuDmaRange
     sei                         // reuDmaRange returns CLI'd -- keep load atomic
 
     // Step 1: Parse header from scratchBuf
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr dynParseHeader
     bcc dlHdrOk
     jmp dlRts                    // kArg already set (1=bad magic, 2=bad ver)
@@ -1050,18 +1050,18 @@ dlcFixPartial:
     sta kArg+6
     lda #0; sta kArg+7
 dlcFixDma:
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr dlInstallCursor         // reuFsPtr = dlFsSave (see the helpers)
-    jsr reuDmaRange             // fixup chunk -> $C400
+    jsr reuDmaRange             // fixup chunk -> scratchBuf
     sei                         // reuDmaRange returns CLI'd -- stay atomic
     // advance the load cursor by the chunk byte length (kArg+6/+7 survive)
     :FSAdd16(dlFsSave, dlFsSave, kArg+6, kArg+7)
     // reload kPtr = load_addr from scratch (chunk DMA clobbered it)
     lda dlcLoadLo; sta kPtr
     lda dlcLoadHi; sta kPtr+1
-    lda #<$C400; sta srcPtr
-    lda #>$C400; sta srcPtr+1   // srcPtr = current chunk
+    lda #<scratchBuf; sta srcPtr
+    lda #>scratchBuf; sta srcPtr+1   // srcPtr = current chunk
 dlcFixApply:
     lda dlChunkCnt
     beq dlcFixLoop              // chunk exhausted -> next chunk
@@ -1582,11 +1582,11 @@ dlrFound:
     sei                         // reuFindFile returns CLI'd
     lda #0; sta kArg+6
     lda #1; sta kArg+7
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr reuDmaRange
     sei
-    lda #<$C400; sta kPtr
+    lda #<scratchBuf; sta kPtr
     lda #>scratchBuf; sta kPtr+1
     jsr dynParseHeader
     bcc dlrHdrOk

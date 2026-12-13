@@ -31,12 +31,12 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **263 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **77 B** at `$42B7-$4303` — there is no long run left |
+| Kernel free runs | **269 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **77 B** at `$42B7-$4303` — there is no long run left |
 | Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
-| Pool | 113 pages: `basic` **109** (margin 4), `musedit` **108** (margin 5) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Pool | 115 pages: `basic` **109** (margin 6), `musedit` **108** (margin 7) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 18,234 B (**198 B** before a 73rd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
@@ -119,7 +119,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
 
 **Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
 bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which
-does not fit one run today (263 B in total, 77 B in the largest) and would need a
+does not fit one run today (269 B in total, 77 B in the largest) and would need a
 relocation to place.
 
 ---
@@ -476,7 +476,7 @@ grows.
   `$E11A` band that 17 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 263 B across 35 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 269 B across 35 pockets, and the `$ECDC` code
 chain's own growth room is 2 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -593,7 +593,7 @@ be maintained incrementally across a restore; it is recounted from the line leng
 `2 × ED_LINES` the status bar adds for the CR+NUL pairs.
 
 **Room today:** 0 kernel bytes. The engine is `edit`'s own code — `edit` sits at 84 of the
-pool's 113 pages, **margin 29**, so a few KB of code is affordable; the log is the per-slot 4 KB workspace `grpaint` and `musedit` already use, and the
+pool's 115 pages, **margin 29**, so a few KB of code is affordable; the log is the per-slot 4 KB workspace `grpaint` and `musedit` already use, and the
 bindings are two free screencodes.
 
 **Prerequisites — both were live bugs the first engine exposed, and both are fixed.**
@@ -733,7 +733,7 @@ behind one `kFpCall` dispatcher — [lib-fp.md](lib-fp.md)); a task ABI with a 2
 and a **derived** fixup table (the pipeline assembles each task at three shifted bases and
 diffs which bytes moved — `tools/assemble-tasks.asm`, `tools/gen-fixups.asm`, and
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md)); a pool budget checker
-(`tools/check-pool-budget.ps1`, 113 pages, `basic` at 109); and lazy library loading with a
+(`tools/check-pool-budget.ps1`, 115 pages, `basic` at 109); and lazy library loading with a
 cold stub, which is how a libc would have to enter. There is no C toolchain in the tree today.
 
 **What is missing.** A compiler plus four pieces of runtime:
@@ -777,7 +777,7 @@ agrees with BASIC instead of a second soft-float implementation.
   equivalent — otherwise the toolchain is a hobby, not a capability.
 
 **Room today.** Zero kernel bytes. The work is a host toolchain plus a runtime that lives in
-a library and in task code; the pool — 113 pages, with `basic` on margin 4 — is the budget that
+a library and in task code; the pool — 115 pages, with `basic` on margin 6 — is the budget that
 decides whether it is usable.
 
 ---
@@ -1001,7 +1001,7 @@ files.
 `jsr reuFsInitBoot` that follows the size-detection comment):
 1. For bank `b = 255` down to `0`: DMA one byte from REU `b:$FFF0` into `saveBuf + b` to save
    it. The 256 bytes need RAM nothing has written yet at that point in `init`; `scratchBuf`
-   (`$C400`, the 1 KB background-text buffer the scheduler DMAs to and from the REU shadow
+   (`$C600`, the 512B background-text buffer the scheduler DMAs to and from the REU shadow
    on a switch) is the obvious place, and at that moment no task exists to use it.
 2. For `b = 255` down to `0`: write the value `b` to `b:$FFF0`.
 3. Read back `255:$FFF0`. On a 16 MB REU it holds 255. On an REU with N banks, every bank
@@ -1046,46 +1046,53 @@ reboots byte for byte (`reufs.py ls` before and after).
 > that choosing one disturbs neither list. Every figure is read from the built tree —
 > `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
 > `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
-> rather than recalled. None is implemented, and none is in
+> rather than recalled. O1 is implemented; the rest are not, and none is in
 > [Recommended order](#recommended-order) until one is chosen.
 
 ### O1. Grow the pool by two pages from `scratchBuf`
 
 - [ ] Implemented and tested.
 
+**Status:** implemented on the `o1-scratchbuf-pool` branch, with the differential test
+green; the checkbox stays open until a VICE run confirms a full-screen `basic` scroll with
+`kSetCharShadow` on.
+
 **Effort:** Small to medium.
 
-**Problem.** The pool is 113 pages, and the two big tasks leave little margin: `basic` 109
-(margin 4) and `musedit` 108 (margin 5). The 1 KB immediately above the pool is
-`scratchBuf` at `$C400-$C7FF`, and its comment describes background text rendering
-that the all-bitmap system does not do. Its real users are the loader's 256-byte header and
-fixup chunks, `lib.inc`'s 256-byte header page, `scroll-slot`'s 320-byte pixel row, and
-`pcShadowScroll`'s 960-byte shadow move.
+**Why.** The two big tasks have little margin: `basic` **109** pages and `musedit` **108**,
+against a 115-page pool. The 512 B above the pool is `scratchBuf` at `$C600-$C7FF`, and its
+real users fit it: the loader's 256-byte header and fixup chunks, `lib.inc`'s 256-byte header
+page, `scroll-slot`'s 320-byte pixel row, and `pcShadowScroll`'s shadow rows. The boot
+char-shadow seed reads 1 KB, but that data is dead and exists only for its boot-time length.
 
-**What it buys.** 115 pages instead of 113 with no task or library byte changed: `basic`
-margin 4 → 6, `musedit` 5 → 7, and two more pages at the top of the pool where libraries are
-placed.
+**What it buys.** Two pages at the top of the pool where libraries are placed, with no task
+or library byte changed: `basic` has margin 6 and `musedit` 7.
 
-**How.**
+**How it is done.**
 
-1. Move `scratchBuf` to `$C600-$C7FF` (512 B) and set `POOL_SIZE` to `$7300` (`POOL_END`
-   `$C600`) in [pool.inc](../src/kernel/pool.inc).
-2. Replace the hardcoded `$C400` operands in [dynload.inc](../src/kernel/dynload.inc),
-   [char-shadow.inc](../src/kernel/char-shadow.inc),
-   [scroll-slot.inc](../src/kernel/scroll-slot.inc) and [lib.inc](../src/kernel/lib.inc) with
-   `#<scratchBuf`/`#>scratchBuf` — a size-neutral change.
-3. `pcShadowScroll` is the only user above 512 B: move the shadow's R×40 bytes in pieces of
-   at most 12 rows. A downward move must process the last piece first, or a destination
-   overwrites an unread source.
-4. Update the pool asserts in [main.asm](../src/main.asm) (113 → 115, `$C400` → `$C600`),
-   `verify-map.ps1`'s carve (`$C3FF` → `$C5FF`), `tests/py65/diff_relocated.py`'s scratch
-   carve, and every doc that quotes the pool size.
+1. `scratchBuf` is 512 B at `$C600-$C7FF`; `POOL_SIZE` is `$7300` (`POOL_END` `$C600`) in
+   [pool.inc](../src/kernel/pool.inc). `POOL_BITMAP_BYTES` stays 15 bytes at 115 pages, so
+   the `$CA99` block does not shift.
+2. Every C64 scratch operand is `#<scratchBuf`/`#>scratchBuf` in
+   [dynload.inc](../src/kernel/dynload.inc), [lib.inc](../src/kernel/lib.inc),
+   [scroll-slot.inc](../src/kernel/scroll-slot.inc) and
+   [char-shadow.inc](../src/kernel/char-shadow.inc). The boot seed keeps its 1 KB source at
+   `$C400-$C7FF` (the pool's top 512 B and then `scratchBuf`) because its content is dead
+   and its length is the timing device; its constants are `BOOT_SEED_SRC_LO/HI` and its
+   `$C7FE/$C7FF` tail lands at shadow offset `$3FE/$3FF`.
+3. `pcShadowScroll` moves one 40-byte row at a time through the 512 B buffer, walking from
+   the far end of the move towards the vacated row so a source row is always read before a
+   move can overwrite it. It blanks the vacated row through the same address helper. The
+   routine is 113 B, the char-shadow block ends at `$CF7B`, and the tree has 269 B free.
+4. The pool asserts in [main.asm](../src/main.asm) are 115/`$C600`, `verify-map.ps1`'s
+   carve is `$5300-$C5FF`, and `diff_relocated.py` maps the scratch by symbol instead of a
+   fixed range.
 
-**Room and cost.** The 512 B becomes pool, so the kernel's free-run total does not change,
-and `POOL_BITMAP_BYTES` stays 15 bytes at 115 pages, so the `$CA99` block does not shift.
-The split adds ~20 B to a routine whose block fills its pocket (`char-shadow` ends at
-`$CF81`, below `clearSlotShadows`), so the extra bytes must live in a free run reached by a
-`jmp`.
+**Room and cost.** The 512 B is pool, and the shadow routine is 113 B, so the tree has
+**269 B across 35 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
+row instead of two for the whole region, so a full-screen scroll of a task that has a char
+shadow costs roughly 5k more cycles. Only tasks that call `kSetCharShadow` pay it, and the
+scroll is already ~21k cycles.
 
 **Done when** `pool` reports 115 pages, `check-pool-budget.ps1` shows the two margins, and
 `run basic` scrolls a full screen with `kSetCharShadow` on, matching the current build.
@@ -1144,7 +1151,7 @@ both match. A hit is safe across tasks because the buffer is global and the gene
 changes on any directory DMA. Audit any path that DMAs the directory without going through
 `reuDirPageDma`, and bump the generation there too.
 
-**Room.** ~6 B of kernel code and one byte of kernel data (263 B free; the free byte at
+**Room.** ~6 B of kernel code and one byte of kernel data (269 B free; the free byte at
 `$404F` or the 77-byte run at `$42B7`), plus ~4 B of `fsread.lib`'s 68 B of slack.
 
 **Done when** a new `measure-cycles.py --only dir` group shows the saving and `dir`, `del`

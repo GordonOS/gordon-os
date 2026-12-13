@@ -82,8 +82,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$52CD-$52DB` | 15B | `kernel.asm` | `dlProbeFit` |
 | `$52DC-$52EE` | 19B | `kernel.asm` + `cursor-helpers.inc` | `dlInstallCursor` (18B) + 1B |
 | `$52EF-$52FF` | 17B | — | free — the loader's headroom below the pool |
-| `$5300-$C3FF` | 113 pages | — | task pool (113 × 256B) |
-| `$C400-$C7FF` | 1KB | `main.asm` | `scratchBuf` |
+| `$5300-$C5FF` | 115 pages | — | task pool (115 × 256B) |
+| `$C600-$C7FF` | 512B | `main.asm` | `scratchBuf` |
 | `$C800-$C94D` | 334B | `reu.inc` | DMA routines |
 | `$C94E-$CA17` | 202B | `math.inc` | `byteToDec`, `mul16`/`div16`, `random` |
 | `$CA18-$CA1A` | 3B | — | free |
@@ -111,9 +111,9 @@ splits a block further where it is useful (the per-file split comes from
 | `$CDED-$CDF4` | 8B | `sprite.inc` | `sprPtrBytes` |
 | `$CDF5-$CDFD` | 9B | `kernel.asm` | `blitGlyphFb` |
 | `$CDFE-$CDFF` | 2B | — | free |
-| `$CE00-$CF81` | 386B | `char-shadow.inc` | char-shadow code |
-| `$CF82-$CFA1` | 32B | `slot-shadow.inc` | `clearSlotShadows` |
-| `$CFA2` | 1B | — | free |
+| `$CE00-$CF7B` | 380B | `char-shadow.inc` | char-shadow code |
+| `$CF7C-$CF9B` | 32B | `slot-shadow.inc` | `clearSlotShadows` |
+| `$CF9C-$CFA2` | 7B | — | free |
 | `$CFA3` | 1B | `slot-shadow.inc` | `sidFlag` (the tune flag a task reads) |
 | `$CFA4-$CFFD` | 90B | `sprite.inc` | the per-task sprite state + the kernel-only sprite bytes |
 | `$CFFE` | 1B | — | free |
@@ -175,7 +175,7 @@ splits a block further where it is useful (the per-file split comes from
 | `scroll-region.inc` | ✅ **1** — `$E7F1-$EA4B` (603B), with `paRoute` as its last 31B; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` are `scroll-slot.inc`, right after it at `$EA4C-$EC16` |
 | `kernel.asm` | jump table `$E000-$E118` (no spare entry left — `kMouseCall` took the last one); `printGlyphAt` `$1844-$186A` + `$CA6B-$CA8A`; `reuCmpName` `$F47C-$F4C9`; `blitGlyphFb` `$CDF5`; `dlEvMaybeSelf` `$CA8C`; the gfx.lib working RAM at `$FC3F-$FF7D` (one block) |
 | gfx.lib working RAM | **1** — flood-fill + ellipse + circle all at `$FC3F-$FF7D` |
-| `main.asm` | BASIC stub `$0801`; `reuDirBuf` `$13D4`; static data block `$189F-$1A12` (lib tables + LUTs + font record + taskShadow); kernel data `$4000-$4303` + `freeList` `$4304-$430F`; sprmult.lib's five call entries + name `$429C-$42B6`; `scratchBuf` `$C400`; dyn tables `$CA99`; lib descriptors `$CD0C`; `dynTaskLibMask` `$CD4C`; scroll-region data `$CD6D`; sid.lib + ipc.lib entries + names `$FF7E-$FFA4`; `kLibHold` `$FFE6-$FFE8` |
+| `main.asm` | BASIC stub `$0801`; `reuDirBuf` `$13D4`; static data block `$189F-$1A12` (lib tables + LUTs + font record + taskShadow); kernel data `$4000-$4303` + `freeList` `$4304-$430F`; sprmult.lib's five call entries + name `$429C-$42B6`; `scratchBuf` `$C600`; dyn tables `$CA99`; lib descriptors `$CD0C`; `dynTaskLibMask` `$CD4C`; scroll-region data `$CD6D`; sid.lib + ipc.lib entries + names `$FF7E-$FFA4`; `kLibHold` `$FFE6-$FFE8` |
 | `lib-hold.inc` | ✅ **1** — `kLibHold` `$1D16-$1D3F` (the 42B pocket below the data heap, filled exactly) |
 | `warm-boot-reset.inc` | **2 fragments** — `warmBootReset` `$181D-$1836` (the warm-reboot entry point: every library released, every task's sprite state forgotten, reached by re-pointing the scheduler's `jmp start`) + `warmClearBufRecs` `$CA1B-$CA2B` |
 | `sprite.inc` | **5 fragments** — `sprBlkAddr` + `sprRestoreFrames` + the 5 stubs + `sprPtrBytes` `$CD9F-$CDF4`, `warmSpriteReset` `$529E-$52BF`, `sprFrameDma` `$1CC0-$1D13`, `kSpriteCollide` + `clearSlotSprite` `$CA2F-$CA61`, tables/state `$CFA4-$CFFF`; `sprInstall` (`spr-install.inc`, `$EC17`) and `spriteCommit` (`sprite-commit.inc`, `$FAB4`) sit in kernel.asm's two code chains |
@@ -200,7 +200,7 @@ splits a block further where it is useful (the per-file split comes from
   entries + name), `$0F6D-$0F89` (29B, the kernel core's growth room), `$CCFA-$CD0B`
   (18B), `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B,
   below `kLibHold`), `$CA62-$CA6A` (9B) and the core's growth headroom `$13CD-$13D3` (7B); after
-  those a tail of 8B-or-less pockets, for **263B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  those a tail of 8B-or-less pockets, for **269B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

@@ -50,7 +50,7 @@ life, holds the board in its own image and plays its own music, so a second
 score table
 
 `grpaint` (the 1351 paint program) is **not re-runnable** either — one canvas and one
-pointer, and its live footprint is 70 of the pool's 113 pages, so two copies plus the shell
+pointer, and its live footprint is 70 of the pool's 115 pages, so two copies plus the shell
 are the whole pool: a second `run grpaint` gets `? already running` instead of evicting the
 copy that already holds the display.
 

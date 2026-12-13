@@ -310,7 +310,7 @@ flag), and `cli` on all error paths:
 
 1. `libStartPage[id] != $FF` → already loaded, return `C=0`.
 2. Locate `"<name>.lib"` via `reuFindFile`.
-3. DMA the 256-byte header into `scratchBuf` (`$C400`), parse with
+3. DMA the 256-byte header into `scratchBuf` (`$C600`), parse with
    `dynParseHeader` (**`dataPtr` must point at a valid buffer — it writes the
    name**).
 4. Relocate + copy the code into the pool with the **shared** `dlLoadCore`

@@ -690,7 +690,7 @@ number goes.
 
 ## 15. The pool budget
 
-The pool is **113 pages** (`$5300-$C3FF`, 256 bytes each) and it holds everything:
+The pool is **115 pages** (`$5300-$C5FF`, 256 bytes each) and it holds everything:
 task code, library code, `kMalloc` blocks. Libraries load from the top down, tasks
 from the bottom up.
 

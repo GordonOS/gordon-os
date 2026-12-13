@@ -775,14 +775,16 @@ libNameSprmult: .text "sprmult.lib"; .byte 0
 .assert "sprmult.lib's entries + name fit the $429C run", (sprmultEntriesEnd <= $4304) ? 1 : 0, 1
 
 // ==========================================
-//  Scratch text buffer -- 1 KB at $C400-$C7FF
+//  Scratch text buffer -- 512B at $C600-$C7FF
 //  When a bitmap is displayed, background text tasks render
 //  here instead of their C64 screen buffer at $2000+slot*$0400.
 //  The scheduler DMAs this <-> REU char shadow on each context switch.
+//  Every user of it fits one 512B block: the loader's 256B header page,
+//  a 320B pixel row + 40B matrix row, and the char-shadow scroll's rows.
 // ==========================================
-.pc = $C400
+.pc = $C600
 scratchBuf:
-    .fill $0400, 0              // 1 KB scratch text buffer (right before I/O)
+    .fill $0200, 0              // 512B scratch text buffer (right before I/O)
 
 // ==========================================
 //  Task registry at $186F -- the free pocket after the REU FS block, so the
@@ -1006,11 +1008,11 @@ reuDirBuf:
 .assert "dynload fits before warmSpriteReset ($529E)", (dlLibsEnd <= $529E) ? 1 : 0, 1
 .assert "libstubs fit below data heap", (libStubsEnd <= $1D40) ? 1 : 0, 1
 .assert "shell.asm alias: POOL_BASE moved", POOL_BASE, $5300
-.assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 113
-.assert "shell.asm alias: POOL_END moved", POOL_END, $C400
+.assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 115
+.assert "shell.asm alias: POOL_END moved", POOL_END, $C600
 .assert "pool: POOL_PAGE_SIZE = $100 << SHIFT", POOL_PAGE_SIZE, ($0100 << POOL_PAGE_SHIFT)
-.assert "pool: POOL_PAGES derived from SIZE", POOL_PAGES, 113
-.assert "pool: POOL_END derived", POOL_END, $C400
+.assert "pool: POOL_PAGES derived from SIZE", POOL_PAGES, 115
+.assert "pool: POOL_END derived", POOL_END, $C600
 .assert "pool: bitmap bytes", POOL_BITMAP_BYTES, 15
 .assert "pool: MAX_MALLOC_PAGES derived", MAX_MALLOC_PAGES, 64
 .assert "jumptable.inc alias: kSetScrollRegion moved", kSetScrollRegion, $E0E7
