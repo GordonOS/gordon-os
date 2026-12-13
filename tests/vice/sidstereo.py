@@ -114,6 +114,16 @@ def play(s, mode, wait=4.0):
     check("mode %d: the player is running" % mode, sid_id(s) is not None)
 
 
+def clocks(s):
+    """Both published play clocks, read while the CPU is halted: stream 0's is
+    inside the position block (SID_POS_TICK), stream 1's is the pair's own two
+    bytes. One instant, so a difference is a difference and not two reads apart."""
+    block = s.m.mem_get(s.S["sidPosBlock"], 8)[1]
+    second = s.m.mem_get(s.S["sidPosTick2Byte"], 2)[1]
+    s.m.resume()
+    return (block[6] | (block[7] << 8)), (second[0] | (second[1] << 8))
+
+
 def base(s):
     return list(s.peek("sidChip2LoByte", 2))
 
@@ -136,6 +146,7 @@ try:
     check("mode 4: the second chip is untouched", not moves(one2),
           "saw %d distinct samples" % len(set(map(bytes, one2))))
     check("mode 4 publishes no second base", base(s) == [0, 0], "publishes %s" % base(s))
+    check("A1: a mono play leaves stream 1's clock at zero", clocks(s)[1] == 0, str(clocks(s)))
     s.snap("one tune on chip 1", 3)
     kill_sidplay(s)
 
@@ -148,6 +159,14 @@ try:
     check("mode 3: both volumes are set", pair1[-1][VOL] != 0 and pair2[-1][VOL] != 0,
           "chip1 $18=%02x chip2 $18=%02x" % (pair1[-1][VOL], pair2[-1][VOL]))
     check("mode 3 publishes the second base", base(s) == [0x00, 0xDE], "plays %s" % base(s))
+
+    # A1: each stream publishes its own play clock
+    k0 = clocks(s)
+    time.sleep(1.5)
+    k1 = clocks(s)
+    check("A1: stream 0's clock advances", k0[0] != k1[0], "%s -> %s" % k0)
+    check("A1: stream 1's clock advances", k0[1] != k1[1], "%s -> %s" % k1)
+    print("pair clocks: %s then %s (equal is correct: one jiffy each)" % (k0, k1), flush=True)
     s.snap("a pair on both chips", 3)
 
     # --- the kill must reach both blocks: it is the player that hushes them ---

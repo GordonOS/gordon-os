@@ -144,7 +144,8 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$401E-$401F` | 2B | `sidChip2Lo`, `sidChip2Hi` | The second SID chip's base, published by a dual `kSidPlay` (`$00,$00` = none) and cleared when the play ends. A hush, `sidrst` or a viewer reads it to reach a chip it holds no player state for |
 | `$4020-$4033` | 20B | `savedSP` | Per-task saved stack pointer (only TCB data in C64 RAM). No table of REU stack addresses is kept: with `REU_STACK_BASE` at `$0000` a task's image is REU `$00:(task)00`, computed by `stackDma` and `initTCB_ptr` (asserted in `main.asm`) |
 | `$4034-$4047` | 20B | `taskKeyWait` | Per-task "parked in `scanOrYield`" flag: `findNextAlive` skips the task until it can get a key (it owns the display and the ring holds one), RUN/STOP+RESTORE names it, or nothing else can run. Cleared by `zeroSwitchShadow`. |
-| `$4048-$404F` | 8B | | ✓ Free — between `taskKeyWait` and `taskState` (`$4050`, published and pinned) |
+| `$4048-$4049` | 2B | `sidPosTick2` (`kernel-shared.inc`) | The **second stream's** play clock. A pair's two streams tick in lockstep but each counts a jiffy only while it has a voice on, so `SID_POS_TICK` (stream 0) cannot serve both: stream 1 publishes its 16-bit count here. Written by `sid.lib` |
+| `$404A-$404F` | 6B | | ✓ Free — between `sidPosTick2` and `taskState` (`$4050`, published and pinned) |
 | `$4050-$4275` | ~550B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
 | `$4276-$429B` | 38B | `cmdArgsBuf` | Foreground-command args buffer (shell writes, command tasks read) |
 | `$429C-$42B6` | 27B | `main.asm` | `sprmult.lib`'s five call entries (`kSpriteVPos`/`kSpriteVLook`/`kSpriteVHide`/`kSpriteVUpdate`/`kSpriteVOff`, `jmp libTrap` stubs `libLoad` rewrites in place) + its name string |
@@ -357,7 +358,8 @@ C64 RAM. Layout in `main.asm` order:
 | `$401E-$401F` | `sidChip2Lo`/`sidChip2Hi` | 2B | The second SID chip's published base (`$00,$00` = none) |
 | `$4020-$4033` | `savedSP` | 20B | Per-task saved stack pointer (the ONLY TCB data in C64 RAM) |
 | `$4034-$4047` | `taskKeyWait` | 20B | 1 = the task is parked waiting for a key; the scheduler skips it until a key can reach it |
-| `$4048-$404F` | — | 8B | Free — between `taskKeyWait` and `taskState` |
+| `$4048-$4049` | `sidPosTick2` | 2B | The second stream's play clock (a pair's stream 1; stream 0's is `SID_POS_TICK`) |
+| `$404A-$404F` | — | 6B | Free — between `sidPosTick2` and `taskState` |
 | `$4050-$4063` | `taskState` | 20B | `0`=DEAD, `1`=ALIVE, `2`=PAUSED, `3`=SLEEPING, `4`=SWAPPED (code evicted; scheduler skips, `resume` refuses) |
 | `$4064` | `totalTasks` | 1B | Runtime scheduler scan range |
 | `$4065-$4078` | `taskNameLo` | 20B | Task name string pointers (lo) |

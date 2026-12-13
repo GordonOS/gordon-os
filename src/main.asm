@@ -614,7 +614,14 @@ taskKeyWait:
     .fill MAX_TASKS, 0
 .label taskKeyWaitEnd = *
 .assert "taskKeyWait ends 8 bytes below taskState", taskKeyWaitEnd, $4048
-// --- $4048-$404F: FREE (8B) ---
+// --- $4048-$404E: the pair's published second-stream state ---
+//  sidPosTick2 (kernel-shared.inc): stream 1's played jiffies, because SID_POS_TICK
+//  inside the block at $4015 belongs to stream 0. sid.lib writes it; a reader
+//  following the right-hand half of a pair reads it.
+sidPosTick2Byte:
+    .byte 0, 0
+.assert "sidPosTick2 is the reserved run above taskState", sidPosTick2Byte, sidPosTick2
+// --- $404A-$404F: FREE (6B) ---
 .pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---

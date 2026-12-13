@@ -37,19 +37,19 @@ Three items. The first two are gaps in the pair support itself rather than mused
 task watching a pair's playhead or its `FLG` cannot tell the halves apart -- so either could
 land on `stereo-sid` first. The third is what selective play needs.
 
-- [ ] **A1 -- publish the play clock per stream**
-  - *What*: `sidTick` publishes the played-jiffy count and the three next-command pointers
-    for the stream it is ticking, and a pair ticks both streams, so the last one wins the
-    block. Add a second set of the same shape at `SID_POS_BLOCK+8`, written by the stream
-    whose index is 1, so a reader can follow either half. The first set stays where it is,
-    because the mono play reads it.
-  - *Where*: `src/libs/sidplay.inc` (`sidTick`, `sidSwap`, the block-layout comment),
-    `src/libs/sid.asm` (`SID_POS_*`), the `main.asm` assert pinning the block, then
-    `docs/memory-map.md` and `docs/lib-sid.md`.
-  - *Test*: `tests/vice/sidstereo.py` gains a pair play that reads both blocks: each must
-    advance, and their next-command pointers must differ (two files, so they cannot match).
-    A mono play must leave the second block at zero.
-  - *Size*: ~20 B of library code, 8 B of kernel data, one assert.
+- [x] **A1 -- publish the play clock per stream**
+  - *What*: `sidTick` publishes the played-jiffy count for the stream it is ticking, and a
+    pair ticks both streams, so the last one wins a single count. Stream 0 keeps the block's
+    own `SID_POS_TICK` (`+6..+7`) and stream 1 publishes a 16-bit count of its own at
+    `sidPosTick2` (`$4048`, kernel data). The three next-command offsets are **not**
+    duplicated: nothing reads them for stream 0 either, and a count is what a playhead needs.
+  - *Where*: `src/libs/sidplay.inc` (`sidTick` reads `sidResident`), `src/kernel/kernel-shared.inc`
+    (the constant), `main.asm` (reserves and asserts the bytes), `docs/memory-map.md` (both
+    tables), `docs/lib-sid.md` (*Two chips*).
+  - *Test*: `tests/vice/sidstereo.py` -- a pair play advances both clocks (they read equal,
+    which is right: one jiffy each), and a mono play leaves stream 1's at zero. Passed, and
+    `tests/vice/musedit.py` still plays mono with the published block moving.
+  - *Size*: measured **+20 B** (4,245 -> 4,265), still 17 pages, 87 spare.
 
 - [ ] **A2 -- publish the tune flag per stream**
   - *What*: `FLG` writes its operand to `sidFlag`, one byte, and a pair's two streams both

@@ -779,11 +779,18 @@ sidTick:                lda SID_STATUS
                         inc WorkSongTicks               // one jiffy of the song, published
                         bne sidJifPub                   //   for a reader's playhead
                         inc WorkSongTicks+1
-sidJifPub:              lda WorkSongTicks
-                        sta SID_POS_TICK
-                        lda WorkSongTicks+1
+sidJifPub:              lda sidResident                 // stream 0 publishes the block's own
+                        bne sidJifPub2                  //   count; stream 1 publishes its own,
+                        lda WorkSongTicks               //   because the two count only while
+                        sta SID_POS_TICK                //   each has a voice on and would
+                        lda WorkSongTicks+1             //   overwrite each other in one byte pair
                         sta SID_POS_TICK+1
-                        cld
+                        jmp sidJifDone
+sidJifPub2:             lda WorkSongTicks
+                        sta sidPosTick2
+                        lda WorkSongTicks+1
+                        sta sidPosTick2+1
+sidJifDone:             cld
                         sty SID_STATUS                  // bit 7 on + whatever voices are already on
                         lda SidChipHi                   // this stream's chip page: the high byte of
                         sta $07                         //   every register pointer below

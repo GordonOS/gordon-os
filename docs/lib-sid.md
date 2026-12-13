@@ -246,6 +246,12 @@ voices stay in step and no task-visible state doubles. Only one task may play at
 time, and the second chip's base is published at `$401E/$401F` so `kSidHush`,
 `sidrst` and `kill` can silence a chip whose player is gone.
 
+**Each stream publishes its own play clock.** `SID_POS_TICK` (the position block's
+`+6..+7`) counts stream 0's jiffies and `sidPosTick2` (`$4048`, `kernel-shared.inc`)
+counts stream 1's: the two tick in lockstep but each counts only while it has a voice
+on, so a single 16-bit count cannot follow both. A reader that wants the right-hand
+half reads the second; a mono play leaves it at zero.
+
 ⚠️ **A pair ticks its two streams one after the other inside a jiffy**, so chip 2 is
 always written a few hundred cycles after chip 1. When both streams play the *same*
 tune that offset is audible as a small phase difference between two otherwise

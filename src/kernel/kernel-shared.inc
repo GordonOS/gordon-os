@@ -29,6 +29,12 @@
 //  not hold the player's state for. The last free pair in this block.
 .const sidChip2Lo = $401E
 .const sidChip2Hi = $401F
+//  The second stream's play clock. The two streams of a pair tick in lockstep but each
+//  counts a jiffy only while it has a voice on, so the block above carries stream 0's
+//  count (SID_POS_TICK) and stream 1 publishes its own pair here -- a reader following
+//  the right-hand half reads this, and one following the left reads the block. In the
+//  free run above taskState (main.asm reserves and asserts it). Written by sid.lib.
+.const sidPosTick2 = $4048
 
 // --- Semaphore pool ---
 .const MAX_SEMAPHORES = 4     // counting semaphores for task synchronisation (0=unavailable, 1-255=available slots)
