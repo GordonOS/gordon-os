@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '269',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '252',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
@@ -160,8 +160,8 @@ Check 'chain tail code   :' (Occupied 0xFAB4 0xFC3C) 'spriteCommit + the font he
 #  ABI check) under doGfxSwitch ($EDE1), and the end of gfx.inc under blitChar ($EFF8).
 $hit = @($runs | Where-Object { $_.Range -eq 'EDDF-EDE0' })
 Check 'pocket EDDF       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after dphAbiCheck, below doGfxSwitch ($EDE1)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq 'EFF0-EFF7' })
-Check 'pocket EFF0       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes free after gfx.inc, below blitChar ($EFF8)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'EFF4-EFF7' })
+Check 'pocket EFF4       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free after gfx.inc, below blitChar ($EFF8)' -f ($hit | ForEach-Object { $_.Size }))
 #  The `$E000` band's own slack: jump table group 2 ends at `$E0F2` and the band
 #  holds two more entries there -- kPrintGlyphAt took `$E0F3` and kMouseCall the
 #  last one, `$E0F6`, before the filesys stubs at `$E0F9`. The band now has no
@@ -211,7 +211,7 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
 #  kernel-data.inc publishes at $CD0C. The per-task colour and filesystem block ends at
 #  $4275, leaving $429C-$4303 free below the dynamic tables ($4310). That run
-#  holds sprmult.lib's five call entries + name ($429C-$42B6), leaving $42B7-$4303.
+#  holds sprmult.lib's five call entries + name ($429C-$42B6), leaving $42B7-$4303; curSyncTail takes the first 20B of it.
 Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
 Check 'sidChip2 401E     :' (Occupied 0x401E 0x401F) 'the second SID chip''s published base (sidChip2Lo/Hi)'
 Check 'taskKeyWait 4034  :' (Occupied 0x4034 0x4047) 'taskKeyWait (20B) fills the gap between savedSP and taskState ($4050)'
@@ -222,8 +222,8 @@ Check 'sidMeasure2 404D  :' (Occupied 0x404D 0x404E) 'the measure stream 1 last 
 $hit = @($runs | Where-Object { $_.Range -eq '404F-404F' })
 Check 'data gap 404F     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte free between sidMeasure2 and taskState' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprmult lib 429C :' (Occupied 0x429C 0x42B6) 'sprmult.lib''s five call entries (jmp libTrap) + its name string, 27B'
-$hit = @($runs | Where-Object { $_.Range -eq '42B7-4303' })
-Check 'pocket 42B7       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 77) ('{0} bytes free after sprmult.lib''s entries, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '42CB-4303' })
+Check 'pocket 42C8       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 57) ('{0} bytes free after curSyncTail, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'frame scroll CCBB :' (Occupied 0xCCBB 0xCCF9) 'frame-scroll.inc (63B): frameScroll and splitGate, after readstr-resume.inc'
 $hit = @($runs | Where-Object { $_.Range -eq 'CCFA-CD0B' })
 Check 'boot tail CCFA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
@@ -256,8 +256,8 @@ Check 'pocket CA2C-CA2E :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} byte
 #  The library failure path (`libLoadFail` + `libFailExit`) lives inside
 #  the `$1A1B` stub block instead, whose growth limit `main.asm` asserts at
 #  `$1C6E` -- the start of syscall.inc's sysExit block.
-$hit = @($runs | Where-Object { $_.Range -eq 'CD6C-CD6C' })
-Check 'pocket CD6C      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte (gfxSurfPrep 16B at $CD5C, before the scroll-region data)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'CD65-CD6C' })
+Check 'pocket CD65      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes (gfxSurfPrep 9B at $CD5C, before the scroll-region data)' -f ($hit | ForEach-Object { $_.Size }))
 
 if ($ExpectTotal -ne '') { Check 'free total         :' ($total -eq [int]$ExpectTotal) ("{0} (expected {1})" -f $total, $ExpectTotal) }
 if ($ExpectPockets -ne '') { Check 'pocket count       :' ($runs.Count -eq [int]$ExpectPockets) ("{0} (expected {1})" -f $runs.Count, $ExpectPockets) }

@@ -494,31 +494,22 @@ pgaFb:
 .label printGlyphAtTailEnd = *
 
 // ==========================================
-//  gfxSurfPrep -- prepare the running task's cursor for surfSave
+//  gfxSurfPrep -- persist the running task's cursor for surfSave
 // ==========================================
 //  doGfxSwitch calls this for the RUNNING task only, immediately before
-//  surfSave, and both jobs have to finish before the framebuffer is copied
-//  out:
-//    1. un-draw a live blink block -- surfSave copies the framebuffer
-//       verbatim, so a block drawn at this instant is baked into the
-//       outgoing surface's slot, and dgsDone then clears cursorVisible,
-//       leaving a phantom cursor where the previous owner's block was;
-//    2. persist cursorCol/Row/On into the surface's matrix tail.
-//  The caller holds SEI, and eraseCursor restores at the block's SAVED
-//  position, so this is a no-op when no block is drawn.
-//  X (fromTask -- surfSave's argument) is parked across the call:
-//  eraseCursor clobbers A, X, Y, kPtr and kArg+7.
+//  surfSave: cursorCol/Row/On are the running task's live values, and they have
+//  to reach the surface's matrix tail before the framebuffer and matrix are
+//  copied out, or the restored surface comes back at a stale position.
+//  The outgoing block is already un-drawn by doGfxSwitch itself (eraseCursor,
+//  before it decides whether the owner is running) -- that erase is not
+//  conditional because surfSave copies the framebuffer verbatim.
+//  X (fromTask -- surfSave's argument) survives untouched.
 //  Split across two pockets by SIZE -- one run is 17 B -- so the tail is
 //  jumped to, the same shape as printGlyphAt above.
 // ==========================================
 .pc = $CD5C
 
 gfxSurfPrep:
-    txa
-    pha                         // park fromTask
-    jsr eraseCursor
-    pla
-    tax                         // fromTask back, for surfSave
     lda cursorCol
     sta GFX_MATRIX_BASE + GFX_CURSOR_COL
     jmp gfxSurfPrepTail

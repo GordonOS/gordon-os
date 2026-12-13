@@ -353,7 +353,12 @@ When REU is found:
 Per-surface state lives in each REU slot's matrix tail (`slot+$23E8`:
 cursor col/row, cursor enable, saved-glyph nibble, scroll-region top/
 bottom at `slot+$23EE`/`+$23EF`) and is mirrored in the framebuffer
-matrix tail while a surface is displayed.
+matrix tail while a surface is displayed. **The mirror is only as good as its
+last write**, and only the live bytes move while the owner prints: `printChar`
+and `newline` end in `curSyncTail`, which copies `cursorCol`/`cursorRow` into the
+framebuffer tail whenever the printing task is the focus owner. A display
+hand-over restores the cursor from that tail, so a surface saved without the sync
+came back at whichever cell the last sync left.
 
 Colors are per-surface: `taskGfxBorder/Bg0/Bg1/Bg2` (set by
 `kAllocScreen`'s `kArg` colors) are applied to `$D020-$D023` by

@@ -19,6 +19,56 @@
 # ACTIVE BUGS
 
 
+## Bug #243 — a surface came back from `run basic` at a stale cursor cell with a phantom block left one row up ✅ FIXED (2026-12-13)
+
+**Symptom.** Boot, `run basic` (which evicts the shell), then `exit`: the shell is restored
+with its cursor several lines above the true prompt, and a solid block sits where the cursor
+used to be. Measured in VICE with the block pumped out of the framebuffer: live cursor
+`(0,9)` while the prompt row was 15, and a solid cell at `(0,14)`.
+
+**Root cause, two independent halves.** A surface carries its cursor only in its video-matrix
+tail (`$07E8` col, `$07E9` row, `$07EA` on), and a display hand-over restores the cursor from
+there — nothing else knows the position once the owner has stopped running.
+
+1. **The tail was not kept in step with the live cursor.** The scheduler writes it at every
+   switch-out of a *displayed* owner (`svSaveCurDisplayed`), but the swap/evict path a big
+   task installs does not go through that write, so the tail kept whichever cell the last
+   save left. Proven by poking `RTS` over the new sync ($42B7): the live cursor and the tail
+   then diverge — `(0,16)` against `(0,15)` — and the restored surface comes back a row high.
+2. **The outgoing block was baked into the saved pixels.** `doGfxSwitch` erased it only when
+   the outgoing owner was the *running* task (`fromTask == curTask`), because `gfxSurfPrep`
+   was the only erase site. `run basic` is the other case: BASIC drives the switch, so
+   `fromTask` is the shell and `curTask` is BASIC. `surfSave` then copied the framebuffer
+   verbatim, block included, and `dgsDone` cleared `cursorVisible` — so the cell could never be
+   restored and the block was permanent. The earlier kernel-path fix recorded below assumed
+   the running owner was *"the only one whose block can be in the framebuffer"*; that is false
+   for exactly this path.
+
+**Fix.** Two changes, both in the print/switch path rather than in the scheduler:
+
+- `curSyncTail` (`main.asm`, 20 B at `$42B7`, below `sprmult.lib`'s entries): every
+  printing path ends in it — `printChar` and `newline` `jmp` to it in place of their `rts` —
+  and it copies `cursorCol`/`cursorRow` into the framebuffer matrix tail when `curTask` is
+  `kbFocus`, i.e. when this task's surface is the displayed one. A task rendering into its own
+  REU slot must not touch the displayed record, so the test is required.
+- `doGfxSwitch` calls `eraseCursor` **unconditionally** before `surfSave` (SEI held, DEN
+  already off, and eraseCursor restores at the block's SAVED position, so it is a no-op when
+  nothing is drawn). `gfxSurfPrep` is then only the running task's `cursorCol` store; the
+  erase that used to live there moved out, which is what paid for the call — the routine is
+  9 B at `$CD5C` now (8 B free after it) and the room in `gfx.inc`'s band went 8 B → 4 B.
+
+**Verified (VICE, binary monitor).** `run basic` → `exit`: live cursor `(0,15)`, tail
+`(0,15)`, the only solid cell at `(0,15)` (the live block) and row 14 blank. With
+`curSyncTail` poked out to `RTS`, the same run leaves `tail (0,15)` against `live (0,16)` and
+the prompt one row high — the position half is that routine's, the baked block is not (it
+stays gone), so the two changes are independent and both needed.
+
+**Cost.** The sync runs per printed character: `printChar` 715 → 740 cycles, so the four
+`printChar` rows in `tools/cycle-ceilings.json` were raised (715/21340/12220/3726 →
+740/21343/12231/3729). Kernel free total 269 B → 252 B across 35 pockets and the largest run
+77 B → 57 B (`$42CB-$4303`), with `verify-map.ps1`'s pins updated; 308 asserts green, all 22
+cycle ceilings green, `py65` suite green.
+
 ## Bug #242 — a task that exits or kills while something is swapped out poisons its own instance-buffer record, so the NEXT spawn into that slot zeroes the shell's line buffer ✅ FIXED (2026-12-13)
 
 **Symptom.** `run musedit commodo`, play a tune, `q`, then `run musedit axelf`: the second
@@ -4119,6 +4169,12 @@ cursorCol/Row/On exactly as before. Two facts worth keeping:
 **Verified:** 228 asserts green, PRG starts `$01 08`, `tools/verify-map.ps1` green with the two new
 pocket pins. ⚠️ **Documentation drift:** the code chain shifted, so `docs/memory-map.md`'s section
 spans from roughly `$EE3B` upward still need re-deriving from the build's Memory Map block.
+
+**⚠️ The premise above is wrong for a third-party switch**, which is #243: when a *different*
+task drives the hand-over (`run basic` calls `kSwitchView` while `curTask` is BASIC), the block
+in the framebuffer is still the outgoing owner's, so *not only* the running task's block can be
+in it. #243 moved the erase out of `gfxSurfPrep` and made `doGfxSwitch` call `eraseCursor` for
+every switch, running owner or not.
 
 ### The hand-back needs no erase, and musedit had one that could not fire
 

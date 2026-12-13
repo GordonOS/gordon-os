@@ -338,9 +338,10 @@ restored cell behind — and it is the call that guarantees no block is left dra
 on a surface that is about to be copied or handed over: the framebuffer copy is
 verbatim, so a live block would be baked into the outgoing surface.
 
-The kernel's own switch path already does this for the running task
-(`gfxSurfPrep`, called from `doGfxSwitch` immediately before `surfSave`), so a
-task does not have to protect an F-key switch itself.
+The kernel's own switch path does this for **every** display change, whoever asks for
+it: `doGfxSwitch` calls `eraseCursor` immediately before `surfSave`, because the
+block drawn in the framebuffer belongs to the outgoing owner whether or not that
+owner is still the running task. A task never has to protect a switch itself.
 
 | | |
 |---|---|

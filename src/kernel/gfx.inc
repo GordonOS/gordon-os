@@ -228,16 +228,25 @@ doGfxSwitch:
     lda $d011
     and #$ef                    // DEN=0
     sta $d011
-    stx kArg+6                  // toTask (gfxSurfPrep's eraseCursor clobbers kArg+7)
+    stx kArg+6                  // toTask (eraseCursor clobbers kArg+7)
     ldy kArg                    // fromTask
     cpy #MAX_TASKS
     bcs dgsNoFrom               // no/invalid focus ($FF) -- nothing to save
     lda screenAlloc,y
     beq dgsNoFrom
-    tya; tax                    // X = fromTask (surfSave contract)
-    cpy curTask
-    bne dgsNoCurSave            // running task keeps its cursor (already synced)
-    jsr gfxSurfPrep             // un-draw the live block, then save cursor state
+    //  Un-draw the outgoing owner's blink block BEFORE the copy, whichever task
+    //  asked for the switch: the block is drawn into the framebuffer, surfSave
+    //  copies that verbatim, and dgsDone then clears cursorVisible -- so a block
+    //  baked into the slot can never be restored, and returns as a phantom
+    //  cursor. The saved position, glyph and nibble it restores from are in the
+    //  DISPLAYED surface's matrix tail, so this erases the outgoing owner's
+    //  block even when another task drives the switch. Safe when none is drawn
+    //  (eraseCursor returns), and it clears cursorVisible for the incoming one.
+    jsr eraseCursor             // clobbers A, X, Y, kPtr, kArg+7
+    ldx kArg                    // X = fromTask (surfSave contract)
+    cpx curTask
+    bne dgsNoCurSave            // not running: its tail is its own, already current
+    jsr gfxSurfPrep             // running: persist the live cursor into the tail
 dgsNoCurSave:
     jsr surfSave                // X preserved
 dgsNoFrom:

@@ -71,7 +71,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$404F` | 1B | — | free |
 | `$4050-$429B` | 588B | `main.asm` | `taskState` and the per-task arrays |
 | `$429C-$42B6` | 27B | `main.asm` | sprmult.lib's five call entries + its name |
-| `$42B7-$4303` | 77B | — | free — the kernel's largest run |
+| `$42B7-$42CA` | 20B | `main.asm` | `curSyncTail` — keeps the displayed surface's cursor record in step |
 | `$4304-$430F` | 12B | `main.asm` | `freeList` |
 | `$4310-$5291` | 3970B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
 | `$5292-$529D` | 12B | — | free — the loader band's growth run |
@@ -101,8 +101,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$CCFA-$CD0B` | 18B | — | free — below the pinned lib descriptors |
 | `$CD0C-$CD4B` | 64B | `main.asm` | lib descriptors |
 | `$CD4C-$CD5B` | 16B | `main.asm` | `dynTaskLibMask` |
-| `$CD5C-$CD6B` | 16B | `kernel.asm` | `gfxSurfPrep` |
-| `$CD6C` | 1B | — | free |
+| `$CD5C-$CD64` | 9B | `kernel.asm` | `gfxSurfPrep` |
+| `$CD65-$CD6C` | 8B | — | free |
 | `$CD6D-$CD96` | 42B | `main.asm` | scroll-region data |
 | `$CD97-$CD9E` | 8B | — | free |
 | `$CD9F-$CDCE` | 48B | `sprite.inc` | `sprBlkAddr` + `sprRestoreFrames` |
@@ -137,8 +137,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$ECDC-$EDCA` | 239B | `gfx.inc` | bitmap mode switch + surface alloc (⚠️ `.pc`-anchored at `$ECDC`: its data addresses are ABI) |
 | `$EDCB-$EDDE` | 20B | `abi-check.inc` | `dphAbiCheck` |
 | `$EDDF-$EDE0` | 2B | — | free |
-| `$EDE1-$EFEF` | 527B | `gfx.inc` | `doGfxSwitch` + `printCharAt` |
-| `$EFF0-$EFF7` | 8B | — | free |
+| `$EDE1-$EFF3` | 531B | `gfx.inc` | `doGfxSwitch` + `printCharAt` |
+| `$EFF4-$EFF7` | 4B | — | free |
 | `$EFF8-$F123` | 300B | `text-blit.inc` | `blitChar` + the framebuffer/slot blitters |
 | `$F124-$F3D9` | 694B | `screen-mgmt.inc` | surface alloc/free + `switchView` + `setGfxMode` |
 | `$F3DA-$F413` | 58B | `semaphore.inc` | `semWait` + `semSignal` |
@@ -196,11 +196,11 @@ splits a block further where it is useful (the per-file split comes from
   breaks `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$42B7-$4303` (77B, the kernel data block's run after `sprmult.lib`'s five call
+  `$42CB-$4303` (57B, the kernel data block's run after `curSyncTail`)
   entries + name), `$0F6D-$0F89` (29B, the kernel core's growth room), `$CCFA-$CD0B`
   (18B), `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B,
   below `kLibHold`), `$CA62-$CA6A` (9B) and the core's growth headroom `$13CD-$13D3` (7B); after
-  those a tail of 8B-or-less pockets, for **269B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  those a tail of 8B-or-less pockets, for **252B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

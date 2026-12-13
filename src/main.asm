@@ -775,6 +775,32 @@ libNameSprmult: .text "sprmult.lib"; .byte 0
 .assert "sprmult.lib's entries + name fit the $429C run", (sprmultEntriesEnd <= $4304) ? 1 : 0, 1
 
 // ==========================================
+//  curSyncTail -- keep the displayed surface's cursor record in step
+// ==========================================
+//  A surface carries its cursor in the video-matrix tail ($07E8 column,
+//  $07E9 row) and a display hand-over restores it from there, so the tail has
+//  to agree with the cursor that is really on screen. Only the live bytes move
+//  while the owner prints, so every printing path ends here: without it a
+//  surface saved later carries whichever position the last hand-over left in
+//  the tail, and the restore puts the cursor back at that stale cell.
+//  A task that is not the focus renders into its own slot, so its writes must
+//  not touch the displayed surface's record; `curTask == kbFocus` is the cheap
+//  sufficient test for "this task's surface is the displayed one".
+//  Clobbers A. Preserves X and Y (setCursor's contract).
+.pc = $42B7
+curSyncTail:
+    lda curTask
+    cmp kbFocus
+    bne csTailDone
+    lda cursorCol
+    sta GFX_MATRIX_BASE + GFX_CURSOR_COL
+    lda cursorRow
+    sta GFX_MATRIX_BASE + GFX_CURSOR_ROW
+csTailDone:
+    rts
+.label curSyncTailEnd = *
+
+// ==========================================
 //  Scratch text buffer -- 512B at $C600-$C7FF
 //  When a bitmap is displayed, background text tasks render
 //  here instead of their C64 screen buffer at $2000+slot*$0400.

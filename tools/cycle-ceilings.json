@@ -18,14 +18,14 @@
     "findNextAlive, 10 alive of 11 slots": 69,
     "findNextAlive, 1 alive of 11 slots": 433,
 
-    "printChar (screen code $01)": 715,
+    "printChar (screen code $01)": 740,
     "  blitChar": 236,
     "    fontGlyph (to its scratch buffer)": 214,
     "    blitGlyphFb (custom glyph: address + 8-byte CPU copy)": 217,
 
-    "printChar at the last cell, region = the full screen (25 rows)": 21340,
-    "printChar at the last cell, region = 13 rows": 12220,
-    "printChar at the last cell, region = 2 rows": 3726,
+    "printChar at the last cell, region = the full screen (25 rows)": 21343,
+    "printChar at the last cell, region = 13 rows": 12231,
+    "printChar at the last cell, region = 2 rows": 3729,
 
     "reuWait on a finished transfer": 21
 }
