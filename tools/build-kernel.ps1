@@ -38,8 +38,19 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # -- after the push. Both read the tree alone and take a second, so they run here.
 & "$PSScriptRoot/verify-jumptable-docs.ps1"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# The call inventories derive their NUMBERS from src/, so any change that adds a call
+# site (a task that starts using kGfxChar, say) leaves them stale and stops the build.
+# That must never block F5: rewrite the numbers and verify again. The generator touches
+# numbers only -- never an address, never prose -- and CI's own verify step still fails
+# a commit that was pushed without running it.
 & "$PSScriptRoot/verify-inventory-docs.ps1"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "call inventories are stale -- rewriting the numbers, then verifying again"
+    & "$PSScriptRoot/gen-call-inventory.ps1"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & "$PSScriptRoot/verify-inventory-docs.ps1"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 & python "$PSScriptRoot/check-version.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

@@ -180,7 +180,12 @@ What it does, in order:
    second; they run here because the drift they catch — a stale address or call count
    in a document, a version string the docs do not quote — is produced by exactly the
    kind of change a kernel build is making, and catching it at the build beats
-   catching it in CI after the push.
+   catching it in CI after the push. The one exception is the **call-count numbers**:
+   they are derived from `src/`, so any new call site makes them stale, and a build
+   must never be blocked by a number it can recompute. When
+   `verify-inventory-docs.ps1` reports them stale, the build runs
+   `gen-call-inventory.ps1` (numbers only, never an address or a line of prose) and
+   verifies again; CI's own `gates` step still fails a commit pushed without that run.
 2. **Patches the generated `build.ninja`** so its `asm` rule runs
    `tools/kick.ps1` instead of `java -jar KickAss.jar` directly, which is what turns a
    failed `.assert` into a failed build. If the rule is neither the known direct form
