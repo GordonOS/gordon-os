@@ -44,7 +44,7 @@ Branch: `stereo-sid` (local; nothing is pushed until asked).
 **Out**
 
 - `musedit`: the two-line grid, the right-channel playhead, 6-lane editing, its window
-  count and pool margin.
+  count and pool margin -- the one-half-at-a-time route is sketched in section 13.
 - A separate `sidstr.lib` (rejected in section 3).
 - The Stereo Editor's *stereo/extended-stereo* note-mapping modes. We implement
   **6-voice = two independent 3-voice streams**, which is what `.mus` + `.str` is.
@@ -186,7 +186,7 @@ follows reads the *other* one, so with a single slot a save would overwrite exac
 the load then restored and the resident stream would be ticked twice a jiffy (measured:
 the tune ran at double tempo with chip 1 never ticking).
 
-Two saves and two loads per jiffy, 366 B each way, four `kReu*` calls each — ~1,800
+Two saves and two loads per jiffy, 366 B each way, four `kReu*` calls each â€” ~1,800
 cycles of a 19,700-cycle jiffy. The slots are outside the per-slot workspace and are not
 zeroed at boot, so they must never be read before they are written (6.3).
 
@@ -368,7 +368,7 @@ Real gaps, not verification. Each needs a decision before it can be closed.
 1. **Nothing can tell whether the machine HAS a second chip, so `? no sid2` never fires.**
    The library refuses a *malformed config* (a `$DFxx` base, an unaligned window, a
    non-zero offset byte) and nothing else: `sidPlayDual` never looks at the hardware,
-   because there is nothing to look at — a SID is write-only. On a genuine one-chip machine
+   because there is nothing to look at â€” a SID is write-only. On a genuine one-chip machine
    a pair therefore plays "successfully" with a silent right channel, while **five
    documents promise `? no sid2`** (`README.md`, `quick-start.md`, `lib-sid.md`,
    `README.binaries.md`, `quickstart.binaries.md`). Two ways out:
@@ -380,7 +380,7 @@ Real gaps, not verification. Each needs a decision before it can be closed.
      is driving.
 2. **A pair of *identical* files does not sound like a mono play.** The two streams are
    ticked one after the other, so the second chip is written a few hundred cycles late and
-   the same voice sums at two phases. Not a pitch error — the register values are equal —
+   the same voice sums at two phases. Not a pitch error â€” the register values are equal â€”
    but audible, and `A = 3` (mirror) is the documented answer. A pair keeps it by
    construction.
 3. **Real hardware is untested.** Every measurement is VICE's. The base is a
@@ -390,20 +390,20 @@ Real gaps, not verification. Each needs a decision before it can be closed.
 4. **`musedit` cannot see the right half of a pair.** It opens `<name>.mus` only, so it
    edits and plays the left channel of `axelf`/`jmsbnd` and is blind to the `.str`; and
    because every entry point appends `.mus`, nothing can play a `.str` on its own. Out of
-   scope by decision (§2), but a user-visible gap.
+   scope by decision (Â§2), but a user-visible gap.
 5. **Nothing in CI runs the player.** The pair path rests on `tests/vice/sidstereo.py`,
    which is a script somebody has to start; no workflow boots VICE.
 6. **`$D420` is accepted but never exercised.** `sidPlayDual` admits any 32-byte-aligned
    base and every register offset carries the base's low byte, so a non-page-aligned second
-   chip addresses its own registers — but no caller passes one (`sidplay` always sends
+   chip addresses its own registers â€” but no caller passes one (`sidplay` always sends
    `$00,$DE`), so nothing proves it. Either a caller must be able to name a base (a `sid2`
    declaration would give one), or `sidPlayDual` should require a page-aligned base and the
    design reference stop claiming `$D420`.
 7. **A killed player leaves its base published.** A play that reaches its last repeat
    hushes both chips and clears `$401E/$401F`; one that is `kill`ed is hushed by the
    command instead, and the publication keeps reading `$00,$DE` with nothing playing. No
-   reader is hurt today — `kill`, `sidrst` and `sidHush` only poke the address, and the
-   next mono play overwrites it — but the state says a second chip is in use when no task
+   reader is hurt today â€” `kill`, `sidrst` and `sidHush` only poke the address, and the
+   next mono play overwrites it â€” but the state says a second chip is in use when no task
    is. Clearing it in `kill` needs a test `kill` cannot make: "was the victim the SID
    owner" lives in `sidOwner`, which is sid.lib's data and `kill` declares no library. So
    the choice is to clear it on the hush heuristic (and accept that killing an unrelated
@@ -539,7 +539,7 @@ Same loop on both blocks:
 
 ## 11. Constraints the two-chip player must keep
 
-1. **Every register offset includes the chip base's low byte** — the filter block, the
+1. **Every register offset includes the chip base's low byte** â€” the filter block, the
    gated control block and the OSC3/ENV3 read-backs as much as the voice block. A bare
    offset with `$07` = the chip page only works for a page-aligned base.
 2. **A save must not overwrite the slot the load then reads.** The shadow is per stream,
@@ -549,14 +549,14 @@ Same loop on both blocks:
    `beq` on `sidChip2Lo` is always taken for `$DE00`. Every reader (`sidHush`, `sidrst`,
    `kill`) tests `sidChip2Hi`.
 4. **The published base is the only route to a chip whose player is gone**, and the
-   player clears it as it stops — so a silence that runs *after* the clear cannot reach
+   player clears it as it stops â€” so a silence that runs *after* the clear cannot reach
    the second chip. `kill`, `sidrst` and `sidHush` therefore read `$401E/$401F`, and none
    of them may fall back to `$D400` alone.
-5. **Patching a store's operand means a label on the instruction**, never `const+1` — the
+5. **Patching a store's operand means a label on the instruction**, never `const+1` â€” the
    `$d400` the constant names is the SID, not the code. `kill` leaves its patched operand
    at the published base on purpose, which is what the next call rewrites anyway.
 6. **The swap clobbers `kArg`/`kPtr`**, so it happens between ticks and never across a
-   `sysSleep` — the play loop re-latches everything it needs from library data after the
+   `sysSleep` â€” the play loop re-latches everything it needs from library data after the
    sleep for exactly this reason.
 7. **The mirror reuses the register offset for both chips**, so its base must be
    page-aligned; `$DF00` can never be one (it is the REU), and a low byte that is not zero
@@ -570,7 +570,7 @@ Same loop on both blocks:
     The mode therefore goes into a byte first and the call follows the stores directly.
 11. **Play-global state does not belong in the swapped stream block.** `VolMask` is written
     once per pass by `sidFold`, so as a stream byte it masks one channel and leaves the
-    other audible — and a stored `$F0` returns with the next swap.
+    other audible â€” and a stored `$F0` returns with the next swap.
 
 ---
 
@@ -586,4 +586,214 @@ Same loop on both blocks:
    17 pool pages, one page more than the mono library after its two shadow slots.
 5. **No demo task.** The pair is verified through the monitor and the mirror covers the
    same-tune case; `sidplay` is the visible end of it.
+
+---
+
+## 13. `musedit` on a pair -- the shape of the next plan
+
+`musedit` edits one `.mus` image at a time and is blind to a `.str`, so a pair can be
+played but not written. The cheapest way in keeps that: **one editor, two halves, one half
+on screen at a time.** The other shape in circulation -- six lanes, one grid, both chips
+drawn together -- is rejected in section 2, and this section is the case for not needing
+it.
+
+### 13.1 The model
+
+The score on screen IS one stream and every key works on it, because each half of a pair
+is an ordinary `.mus` image, which is all the editor has ever walked. Pointing the editor
+at the other half is therefore a change of *which image*, not a change of *what the
+editor is*: no second grid, no six-lane layout, no new way to enter a note.
+
+- **`v` trades halves** -- the free letter, and the shell's own `view` does the same job,
+  so the key reads as "look at the other one". The **same three read windows** are pointed
+  at the other scratch -- the held page per voice is forgotten (`muWinReset`) and refetched
+  from the new file -- and the band is walked again; the score on screen is the other
+  chip's music. Editing a pair costs no window.
+- **Row 0 carries the half**: `commodo 1  TEM 160  BAR 1 R0`, and the marker is a button
+  like `OVR`/`INS` on row 1, so the pointer can trade halves too.
+- **Play is what the marker says**: `b` cycles `1 -> 2 -> 1+2`, spelled in the head. With
+  no `<base>.str` beside the tune the marker stays `1` and `b` reports `? no .str`; `v` is
+  what offers to start one (13.2), and until it is taken the editor is the editor it is
+  today.
+- **Two scratches**, the same shape as the one it has: `<base>.wrk` for the `.mus` and
+  `<base>.wrs` for the `.str`, both 255 pages, both deleted at quit. `? no scratch` now
+  needs two of them.
+
+### 13.2 Starting a tune, and deciding it is a pair
+
+A new tune today is `run musedit <base>` on a name that does not exist: three voices
+holding nothing but their `HLT`, an empty description and the load address. Two things
+have to stay true when a name can also start a pair:
+
+- **The files are the truth, not a mode.** `<base>.str` beside `<base>.mus` is what makes a
+  tune a pair, which is the same test `sidplay`'s auto mode makes. So opening a name that
+  already has a `.str` is opening a pair -- the editor cannot be told to see half of one --
+  and there is no second flag to keep in step with the filesystem.
+- **Mono stays one word.** `run musedit commodo` means exactly what it means now, with no
+  question to answer first.
+
+**Making a pair**, either way, is one explicit act:
+
+| how | what it does |
+|---|---|
+| `run musedit mysong 2` | a name that does not exist opens as a pair: half 1 gets the new-tune template, half 2 a scratch of its own, and the first save writes `mysong.mus` and `mysong.str` |
+| `v` on a mono tune | `? make 2 chips - y`, and half 2 opens empty; the save writes the `.str` |
+
+The usage line grows to `? name - run musedit <name> [2]`. The alternative -- no argument,
+and a startup prompt asking 1 or 2 only when the name is missing -- asks the question at
+the one moment it is genuinely unknown, but it costs a keypress on every new mono tune, so
+the argument is the better default and the prompt is the fallback if the usage line is to
+stay single-argument.
+
+**Half 2 starts empty, not as a copy of half 1.** A copy *is* the doubled tune -- the same
+stream on two chips, which lands at two phases (7.2 issue 2) and sounds like one unison
+while hiding the part nobody wrote. What it does inherit is the **load address and the
+description**, and the left half's opening `TEM` if lifting it is cheap: two halves written
+at different tempos drift, and nothing on screen would say why.
+
+**What a save writes.** The `.str` is written when the second half has been touched, so a
+mono tune never leaves a stray empty `.str` behind -- a stray one turns every later play of
+that tune into a pair with a silent right channel, because auto-pairing tests for the
+file's existence. A pair whose second half is emptied and saved is therefore a mono tune
+again, and `sidplay` plays it that way.
+
+### 13.3 What needs no work
+
+- **The walk.** It is already per image: a second half is a different file base for the
+  same walker, and the tick table (`muLnTick`) belongs to the band on screen rather than
+  to the half, so switching halves re-walks and nothing has to be kept twice.
+- **Command entry, undo, insert/delete, the piano.** Each half is a well-formed image, so
+  the existing checks that refuse an illegal edit apply unchanged, and the piano dots come
+  from the editor's own walk rather than from the player -- they follow whichever half is
+  drawn without the library's help.
+- **Save.** `SHIFT+S` writes the `.mus` and the `.str` from their two scratches; the
+  left-to-right pairing is the same one `sidplay` probes for.
+
+### 13.4 What the library has to add
+
+1. **A per-stream play clock.** `SID_POS_TICK` (with the per-voice next-command pointers
+   beside it) is written by whichever stream ticked last, and a stream counts only while
+   it has a voice on, so the two halves' counts drift apart. Following the half on screen
+   needs the count **per stream** -- two counters, written by the stream that just ticked.
+   Without it the playhead can follow the left half only, and a pair play is better off
+   leaving the cursor where it is than chasing a count that belongs to the other chip.
+2. **A one-stream play on a named chip.** The mono modes always drive `$D400` and
+   `sidPlayDual` fixes stream 0 there, so "play SID 2 only" is a mode of its own: one
+   streamed file, `SidChipLo/Hi` from the config, `sidStreamCount = 1`. A few bytes and
+   one mode number -- without it, playing the right half alone would put it on the wrong
+   chip and it would not sound like itself.
+
+### 13.5 Play from the cursor, for a pair
+
+The silent fast-forward counts jiffies of the play, and each half's own tempo decides
+which row those jiffies reach, so a pair written at one tempo lines up and one that is not
+lands each half where its own tempo puts it -- which is what the music does anyway.
+
+### 13.6 Costs and open questions
+
+- **Three more windows, and every one of them is the player's.** The window service is six
+  256-byte windows today -- 1,536 bytes -- and nine for a pair, 2,304. The editor's three are
+  one per *voice* -- each lane's stream pointer sits on its own page, which is why three
+  cover a whole score -- and they are shared between the halves, so nothing about editing a
+  pair asks for a fourth window. What grows is playback: `kSidPlay` mode 2 pages three
+  windows per stream, and both streams tick in lockstep, so six pages must be resident at
+  once -- 3-5 today, 3-8 for a pair. Six pages become nine, and `musedit`'s row in
+  `check-pool-budget.ps1` goes from **105 of 113 (margin 8)** to 108, margin 5 -- before the
+  editor's own new code and before the per-stream clock if that costs `sid.lib` a page. The
+  row is `code 69 + sprite 1 + mouse 2 + fsread 2 + fswrite 8 + sid 17 + malloc 6`: twenty-
+  seven of those pages are the libraries the editor needs while it edits, so 8 is the whole
+  margin, not the twenty the raw count suggests.
+  - **Why 256 bytes.** The REU transfer length is a parameter and the pool's page size is
+    only its allocation granularity, so a window of any length would DMA. 256 is simply the
+    size that makes the addressing free: a command's place in the file is two numbers the
+    player already holds -- the offset's high byte is *which* page, its low byte is *where in
+    the page* -- and with the window sitting on a page boundary the address is the window's
+    page with that low byte. The byte that remembers which page a window holds is enough for
+    the same reason: a 64K file is exactly 256 pages.
+  - **A smaller window is a trade, not a rule -- and a cheap trade.** At 128 bytes the player
+    would remember two things per voice instead of one (which 128-byte block a window holds,
+    and which half of the pool page it sits in) and compute a command's address from `$12B4`
+    (window 37, byte `$34`) instead of copying it out of the offset. Counted off the
+    instruction listing, `sidWinSeat` goes from **43 cycles to about 62**: a second comparison
+    for the half, and `and #$7f` plus an `ora` to build the address. The player seats a window
+    for every command it reads -- call it six a jiffy, three voices at two events each -- so
+    that is about **115 of the 16,667 cycles a jiffy has, 0.7%**, plus roughly 20 bytes of
+    code and three bytes of library data, and page fetches twice as frequent at half the
+    size. For scale, the pair's own shadow swap is two saves and two loads of 366 bytes every
+    jiffy: about **9%**.
+  - **So why not take it?** Because it buys nothing yet. It is the lever to pull if the pair
+    does not fit -- 13.7 is that route, worked out.
+  - **A larger one does not pay either**: at 512 bytes, three windows are the same 1,536
+    bytes as six of 256, so the resident cost is identical and the offset-to-address
+    identity is lost.
+  - **They cannot be lent to the editor's three.** The editor keeps drawing and walking
+    *during* a pass (the playhead scrolls by fetching new lines), and the player needs both
+    halves resident while the score shows one -- a window is a page each side writes.
+  - **They cannot be shared between the streams.** Three windows hold the three voices'
+    current pages, and a pair needs both sets at the same instant; re-paging one set through
+    the other would cost three fetches per stream per jiffy (about 1.5 KB of DMA every
+    16,600 cycles) plus a player mode of its own, to save three pool pages the editor has.
+  - Take them at startup or on the first pair play; the lazy route spends them only when a
+    pair is actually played, and a full pool then costs the pair rather than the editor.
+- **One more scratch file**: another 65,280 bytes of REU filesystem while a pair is open.
+- **Code**: a second FS record, a half flag, the window re-seat, a 20-byte pair config,
+  two keys and the head marker -- a page or two, which the pool has.
+- **Undo across a switch**: a record that names its half, or a stack that clears on the
+  switch and says so.
+
+### 13.7 If the pool runs out: 128-byte windows
+
+**The trigger.** `musedit` sits at 105 of 113 with margin 8, and a pair spends it: +3 for the
+second stream's windows, +1 or 2 for the half-switch round, and +1 of `sid.lib` if the
+per-stream clock costs a page. Two pages of margin is too thin for a task still being
+written, so the answer is to halve the windows: nine 128-byte windows are 1,152 bytes, **five
+pool pages where six 256-byte ones take six** -- a pair then costs one page *less* than the
+mono editor does today.
+
+**What changes -- all of it in one go**, so the library and the editor speak one block size:
+
+| where | what |
+|---|---|
+| `sidplay.inc` data | `StreamPage` (3 B, the offset's high byte) keeps its job; add `StreamHalf: .byte 0,0,0` for the low byte's top bit -- together they are the 9-bit block number a 64K file needs at 128 bytes a block |
+| `sidWinSeat` | compare the high byte **and** the half; the address is `win page OR (lo AND $80)` : `lo AND $7F` |
+| `sidWinFetch` | fetch 128 bytes (`kArg+6/7` = `$80/$00`) from `StreamPtr + block * 128` -- `StreamPtrMid + StreamPage`, with `StreamHalf` choosing `$00` or `$80` in the low byte |
+| `musedit` window service | the same two changes in `muWinSeat`/`muWinFill`: index and compare in 128-byte blocks |
+| `check-pool-budget.ps1` | `$LiveMallocFixed['musedit']` 6 -> 5 |
+
+**The price, counted.** `sidWinSeat` 43 -> about 62 cycles; six seats a jiffy makes that
+~0.7% of a jiffy. Page fetches twice as often at half the size, so the DMA volume is
+unchanged and only the per-call setup doubles. Roughly 20 bytes of code in each of the
+library and the editor, and three bytes of library data.
+
+**It changes no behaviour** -- same file, same events, same registers -- so
+`tests/vice/sidstereo.py` and `tests/vice/session.py` are the regression test as they stand;
+what to watch is the pair's own tempo, which is where a window bug would show first.
+
+### 13.8 If the windows stay 256 bytes: does the rest fit?
+
+**Pages.** `musedit` is 105 of 113 today, and the work lands as:
+
+| item | pages |
+|---|---|
+| `musedit` as it stands | 105 |
+| six player windows, nine in all | +3 |
+| the editor's own work -- two more name buffers (`<base>.str`, `<base>.wrs`), the 20-byte pair config, the two keys, the half switch, the second save, about 400 bytes | +2 |
+| `sid.lib`, if the per-stream clock and the one-stream mode tip it from 17 to 18 | +1 |
+| **total** | **111 of 113, margin 2** |
+
+So yes, it fits -- with two pages to spare, which is only enough if three things hold.
+
+1. **Nothing new in zero page.** The window is 229 bytes, `$0B`-`$EF`, and asserted at both
+   ends, so it is exactly full. The half, the play set and the second file record go where
+   the editor already keeps such state: the **code image** (copied per instance by the
+   loader, direct addressing, 1 byte each) and the **instance buffer**, which has some 70
+   bytes spare between the logged-command arrays ending at 173 and the head's scalars at 245.
+2. **The pair path reuses the mono path.** Two pages is about 500 bytes, which is enough for
+   a config builder, a mode byte and two keys -- not for a second copy of the play loop. The
+   second stream is another 9 bytes in `sidCfg`, not another routine.
+3. **`sid.lib` stays at 17 pages.** Its two additions (the per-stream clock, the one-stream
+   mode) land first, `check-pool-budget.ps1` is run, and only then does the editor work
+   start. If it reads 18, or the editor's 500 bytes overrun, 13.7 is the answer: 128-byte
+   windows put the pair at five pages instead of nine and hand back four.
+
 
