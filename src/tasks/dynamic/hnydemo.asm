@@ -15,6 +15,15 @@
 //  identically and costs three pages instead of six.
 .const HNY_REAP = 60             // yields to wait for the child to leave
 
+//  The snow: asterisks drawn with kGfxChar (a doubled MC glyph, 16x16 pixels), each
+//  with its own countdown so they come and go out of step. They are drawn and erased
+//  by the SAME call: the kernel's pixel op inverts what is under the glyph, so the
+//  tree comes back untouched. The op is kernel state that the scheduler clears on
+//  every switch, so setting it, the glyph and clearing it are one SEI'd run.
+.const HNY_GFXOP   = $ED5D      // the kernel's gfxOp: 1 = XOR
+.const HNY_SNOW    = 10         // flakes at once, each on its own timer
+.const HNY_SNOW_INK = 3         // MC pixel value 3: the colour-RAM nibble, white
+
 hnydemoBinStart:
     .word HDR_MAGIC
     .byte KF_RELOCATABLE | KF_RE_RUNNABLE
@@ -46,8 +55,9 @@ hnyAllocated:
     jsr kClearBitmap
     lda #$57
     jsr kFillMatrix
-    lda #2
-    jsr kFillColorRam
+    lda #1
+    jsr kFillColorRam            // colour 1, white: MC pixel value 3 (the presents,
+                                 //   and the snow) takes this nibble
     lda #SYS_GETTID
     jsr syscall
     tax
@@ -117,6 +127,7 @@ hnyCheckEnd:
     sta HNY_FRAME
     lda #16
     sta HNY_TICKS
+    jsr hnySnowInit              // the flakes' countdowns, all off to begin with
 hnyIdle:
     jsr kReadKey
     cmp #'q'
@@ -125,6 +136,7 @@ hnyIdle:
     cmp HNY_FRAME
     beq hnyYield
     sta HNY_FRAME
+    jsr hnySnowTick              // the flakes come and go on their own timers
     dec HNY_TICKS
     bne hnyYield
     lda #16
@@ -132,10 +144,12 @@ hnyIdle:
     lda HNY_PHASE
     eor #1
     sta HNY_PHASE
+    jsr hnySnowAll               // XORed away before the boxes are repainted ...
     lda #30
     sta HNY_INDEX
     jsr hnyShapes
-hnyYield:
+    jsr hnySnowAll               // ... and put back afterwards, so a flake can never
+hnyYield:                        //   land on a fresh box and stay there
     lda #SYS_YIELD
     jsr syscall
     jmp hnyIdle
@@ -325,6 +339,126 @@ hnyShapeDraw:
     jmp hnyShapes
 hnyShapesDone:
     rts
+
+// ==========================================
+//  SNOW -- asterisks that come and go, drawn with the kernel's XOR pixel op
+// ==========================================
+//  hnySnowInit -- every flake off, with a countdown of its own so they never move
+//  in step.
+hnySnowInit:
+    ldx #0
+hnySiLoop:
+    lda #0
+    sta hnySnOn,x
+    jsr hnySnReset
+    inx
+    cpx #HNY_SNOW
+    bcc hnySiLoop
+    rts
+
+//  hnySnowTick -- one frame of the snowfall: a flake whose countdown has run out
+//  toggles -- off where it stands, or on somewhere new -- and counts down again.
+hnySnowTick:
+    ldx #0
+hnySnLoop:
+    dec hnySnT,x
+    bne hnySnNext
+    lda hnySnOn,x
+    eor #1
+    sta hnySnOn,x
+    bne hnySnOnNow
+    jsr hnySnBlit                // it is going out: the XOR takes it away
+    jmp hnySnReload
+hnySnOnNow:
+    jsr hnySnPlace               // it is coming in: somewhere new
+    jsr hnySnBlit
+hnySnReload:
+    jsr hnySnReset
+hnySnNext:
+    inx
+    cpx #HNY_SNOW
+    bcc hnySnLoop
+    rts
+
+//  hnySnReset -- a fresh countdown for flake X (20..83 frames). kRandom keeps X.
+hnySnReset:
+    jsr kRandom
+    and #$3f
+    clc
+    adc #20
+    sta hnySnT,x
+    rts
+
+//  hnySnPlace -- a new position for flake X: a multiple of the glyph's width and
+//  height, brought back inside the canvas when the mask runs past it.
+hnySnPlace:
+    stx hnySnIx
+    jsr kRandom
+    and #$1f
+    asl
+    asl
+    asl                         // 0..248, a multiple of 8
+    cmp #160
+    bcc hnySpX
+    sbc #96                     // 0..152: the last column a glyph fits in
+hnySpX:
+    ldy hnySnIx
+    sta hnySnX,y
+    jsr kRandom
+    and #$0f
+    asl
+    asl
+    asl
+    asl                         // 0..240, a multiple of 16
+    cmp #184
+    bcc hnySpY
+    sbc #64                     // 0..176: the glyph is 16 lines tall
+hnySpY:
+    sta hnySnY,y
+    rts
+
+//  hnySnBlit -- XOR the flake's glyph at its position. Called to draw and to erase:
+//  the op inverts what is under it, so the tree comes back exactly as it was.
+hnySnBlit:
+    stx hnySnIx
+    php
+    sei
+    lda #1
+    sta HNY_GFXOP               // XOR -- kernel state, and a switch clears it
+    lda hnySnX,x
+    sta kArg
+    lda #0
+    sta kArg+1
+    lda hnySnY,x
+    sta kArg+2
+    lda #HNY_SNOW_INK
+    ldx #'*'
+    jsr kGfxChar
+    lda #0
+    sta HNY_GFXOP
+    plp
+    ldx hnySnIx
+    rts
+
+//  hnySnowAll -- XOR every flake that is up. Twice over is a no-op, which is why one
+//  routine serves both the take-it-away and the put-it-back around the lights.
+hnySnowAll:
+    ldx #0
+hnySaLoop:
+    lda hnySnOn,x
+    beq hnySaNext
+    jsr hnySnBlit
+hnySaNext:
+    inx
+    cpx #HNY_SNOW
+    bcc hnySaLoop
+    rts
+
+hnySnX:     .fill HNY_SNOW, 0
+hnySnY:     .fill HNY_SNOW, 0
+hnySnT:     .fill HNY_SNOW, 0
+hnySnOn:    .fill HNY_SNOW, 0
+hnySnIx:    .byte 0
 
 hnyBoxes:
     .byte 76, 159, 9, 18, 2

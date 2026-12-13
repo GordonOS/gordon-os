@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1293 total call sites** found across `src/`.
+- **1296 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -121,10 +121,10 @@ API surface this document is inventorying.
 | [`kLockScreen`](#klockscreen) | `$E045` | 23 | 23 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 22 | 22 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kEnableCursor`](#kenablecursor) | `$E012` | 20 | 8 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
+| [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 16 | 6 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
 | [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 16 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
-| [`kRandom`](#krandom) | `$E033` | 15 | 4 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
 | [`kReuFindFile`](#kreufindfile) | `$E0BA` | 15 | 10 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kByteToDec`](#kbytetodec) | `$E02A` | 14 | 11 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
 | [`kClearScreen`](#kclearscreen) | `$E000` | 14 | 6 | Fill the screen with spaces and home the cursor to (0,0). |
@@ -676,6 +676,20 @@ Enable the blinking block cursor for the running task; persisted to the surface'
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 
+### kRandom
+
+``$E033`` — **18 calls** across 5 file(s)
+
+Generate a pseudo-random byte from a Galois LFSR (`randomSeed`).
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/sprdemo.inc` | 9 |
+| `src/tasks/dynamic/hnydemo.asm` | 3 |
+| `src/tasks/dynamic/spirog.inc` | 3 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/maze.inc` | 1 |
+
 ### kReuFillC64
 
 ``$E06F`` — **17 calls** across 7 file(s)
@@ -719,19 +733,6 @@ Report whether a task's surface is the one currently shown on the VIC framebuffe
 | `src/tasks/dynamic/clock.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/granim.inc` | 1 |
-
-### kRandom
-
-``$E033`` — **15 calls** across 4 file(s)
-
-Generate a pseudo-random byte from a Galois LFSR (`randomSeed`).
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/sprdemo.inc` | 9 |
-| `src/tasks/dynamic/spirog.inc` | 3 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/maze.inc` | 1 |
 
 ### kReuFindFile
 
