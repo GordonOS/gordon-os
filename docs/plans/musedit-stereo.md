@@ -229,21 +229,50 @@ between.
   - *Decide by*: done -- on-demand catch-up of a *whole tune* is rejected (2-3 ms/row);
     keeping the view and following forward is chosen, which is C5's shape.
 
-- [ ] **C1 -- nine windows and the pair config -- NOT AFFORDABLE, measured**
-  - *What was tried*: nine windows (0-2 editor, 3-5 and 6-8 the two player streams) and
-    mode 2's 20-byte pair block in `muSidCfgB`, so that `SPACE` could play both halves at once.
-  - *Why it cannot land*: with the three extra pages taken, `musedit` holds 111 of the pool's
-    113 and the **largest free run is 9 pages**, so `sid.lib`'s **17 cannot load**: the library
-    load exits the calling task and the editor reports `? no player` -- for a mono tune as well,
-    because the load happens whichever mode is asked for. Reverting the windows brings the free
-    runs back to 12/5/5/4 and 107 pages held, which is where it works.
-  - *The measurement*: after `run musedit commodo`, `poolBitmap` reads **26 free pages in runs
-    of 9, 5, 5 and 7**; `musedit` holding six windows instead reads 29 free with a 12-page run,
-    and `sid.lib` loads.
-  - *What would make it affordable*: five pages of code, or three library pages, or a smart
-    place for the second stream's windows. None of those is free today (the pool margin is 6).
-  - *Consequence*: `SPACE` plays the half on screen -- `L` through mode 1 on `$D400`, `R`
-    through mode 4 on `$DE00` -- and `tests/vice/musedit.py` checks both.
+- [ ] **C1 -- nine windows and the pair config -- built, measured, still blocked**
+  - *What it is*: nine windows (0-2 the editor's, 3-5 the left stream's, 6-8 the right's) and
+    mode 2's 20-byte pair block in `muSidCfgB`, so `SPACE` plays both halves at once.
+  - *The measured map* (`run musedit axelf`; `poolBitmap` and the loader's own tables read out
+    of memory, because `pool` is a shell command and the editor has the shell swapped out):
+    - cold boot -- **24 held, 89 free in one run**: shell code 0-16, `string.lib` 106-110,
+      `fsread.lib` 111-112.
+    - **six windows** (what ships) -- **112 held, 1 free** (page 94): shell 0-16 | `musedit`
+      code 17-87 | windows 88-93 | 1 free | `fswrite.lib` 95-102 | `mouse.lib` 103-104 |
+      `sprite.lib` 105 | `string.lib` 106-110 | `fsread.lib` 111-112. The first play puts
+      `sid.lib` on **0-16** -- it evicts the shell, and `string.lib`'s five pages go with it:
+      107 held, 6 free. That eviction is why a play works at all.
+    - **nine windows** -- footprint 111 pages (margin 2, so it spawns), but the editor no
+      longer fits WITH the shell, so the shell is evicted during startup instead: **94 held,
+      19 free in runs of 9, 5 and 5** (0-8, 98-102, 106-110), with `fswrite.lib` on 9-16 --
+      it lands there because the freed shell block 0-16 is the topmost run when it loads.
+      `sid.lib` needs 17 *contiguous* pages, so the library load exits the music child and
+      `SPACE` does **nothing at all, silently**: the parent has no message for a child that
+      died inside `kSidPlay` (C6).
+  - *The arithmetic*: 72 code + 9 windows + 2 `mouse` + 1 `sprite` + 8 `fswrite` + 17 `sid` +
+    17 shell + 5 `string` + 2 `fsread` = 133 pages against 113. Six windows are still over
+    (130) and work only because the play evicts the shell and takes its block whole; nine
+    windows destroy that block at startup, and the eviction then buys nothing.
+  - *What would make it work* -- each is a decision, none is free:
+    - **three pages off the editor's code** (768 bytes), so it fits WITH the shell and a play
+      evicts the shell as a whole block: the six-window path, unchanged
+    - **release `fswrite.lib` around a play** -- 8 pages rejoin 0-8 into a 17-page run for
+      `sid.lib`, and the editor reloads `fswrite` afterwards; every play and save then thrashes
+      the two libraries past each other
+    - **one window set for both streams**, re-fetched on `sidSwap` (three 256-byte DMAs a
+      jiffy, about 5% of a tick): the pair stops costing three pages, and a pair play becomes
+      the six-window play that already works
+  - *Consequence of it not landing*: `SPACE` plays the half on screen -- `L` through mode 1 on
+    `$D400`, `R` through mode 4 on `$DE00` -- and `tests/vice/musedit.py` checks both.
+
+- [ ] **C6 -- a play that cannot load `sid.lib` says nothing**
+  - *What*: `kSidPlay`'s library load exits the calling task when the pages cannot be found, so
+    the music child dies without ever returning; the parent only reports `? no player` when the
+    child SLOT is missing (`muPtNoChild`), which is a different thing.
+  - *Symptom*: `SPACE` appears to do nothing -- no music, no message, the grid unchanged.
+  - *Shape*: the parent already reads `muSidOk`/`muPlayRefd` for the two failures it can see;
+    a child that registers its request and then never plays needs a timeout or a liveness check
+    (for example the child clearing `muSidOk` before the call and setting a "loaded" byte after
+    it, which the parent can test a second later).
 
 - [x] **C2 -- play one half, on its own chip**
   - *What*: `SPACE` plays the half on screen. `L` goes through mode 1 to `$D400`; `R` goes
