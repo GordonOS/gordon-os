@@ -238,6 +238,14 @@ DataVideoStd:           .byte $FF
 //  sidOut reuses the offset for both chips.
 SidMirrorHi:            .byte 0
 
+//  The volume nibble mask: $FF normally, $F0 while a caller's start jiffy is being
+//  fast-forwarded, so the pass runs silently. It is LIBRARY data, not stream state:
+//  the fold counter that drives it (`sidFoldLo/Hi` in sid.asm) belongs to the pass,
+//  so a per-stream copy would leave the stream that is not resident unmasked -- the
+//  silent region would play out loud on one channel, and a stored $F0 would then
+//  mute that channel for the rest of the tune. Every play resets it.
+VolMask:                .byte $ff
+
 //  ---- STREAMED IMAGE ----------------------------------------------------
 //  The player addresses the song by FILE OFFSET, and turns an offset into an
 //  address where it fetches a command:
@@ -264,26 +272,24 @@ StreamWin:              .fill 6, 0                       // one 256-byte, page-a
 StreamPage:             .byte 0,0,0                      // the file page each window holds
 StreamValid:            .byte 0,0,0                      // 1 = that window has been filled
 StreamVoice:            .byte 0                          // scratch: the voice during a fetch
-//  The volume nibble mask: $FF normally, $F0 while a caller's start jiffy is being
-//  fast-forwarded, so the pass runs silently. It belongs HERE, outside the work
-//  window sidInitSong clears, and every play resets it.
-VolMask:                .byte $ff
 //  The chip this stream writes, as a base address: lo/hi. Chip 1 is $D400 and a
 //  second chip is whatever the caller named ($DE00 for the SID Symphony address).
 //  It belongs in the stream block because two streams write two different chips,
 //  and it is loaded into ZP $05 (INIT) and $07 (tick) -- the page those pointers
-//  already carried as the constant $d4. The base's LOW byte is added into the
-//  voice offset ($06/$04) when it is not zero, which is what makes $D420 work as
-//  well as a page-aligned $DE00.
+//  already carried as the constant $d4. The base's LOW byte is part of EVERY
+//  register offset, filter and voice-control blocks included, which is what makes
+//  $D420 work as well as a page-aligned $DE00.
 SidChipLo:              .byte 0
 SidChipHi:              .byte 0
-sidStreamEnd:                                           // END OF THE SWAPPED STREAM BLOCK//  The two runs above are what a second stream costs and what a swap copies. A new
+sidStreamEnd:                                           // END OF THE SWAPPED STREAM BLOCK
+
+//  The two runs above are what a second stream costs and what a swap copies. A new
 //  MUTABLE byte anywhere below sidStateEnd joins run 1; one below sidStreamEnd joins
 //  run 2. Mutable per-tune state goes in one of them, never between them.
 .assert "sidlib: the swapped work memory is 344 bytes",
          ((sidStateEnd - SID_STATUS) == $158) ? 1 : 0, 1
-.assert "sidlib: the swapped stream block is 22 bytes",
-         ((sidStreamEnd - StreamMode) == 22) ? 1 : 0, 1
+.assert "sidlib: the swapped stream block is 21 bytes",
+         ((sidStreamEnd - StreamMode) == 21) ? 1 : 0, 1
 .assert "sidlib: sidInitSong's two clear loops stop short of the video flag",
          (((SID_STATUS + $bc) < DataVideoStd) && ((WorkPhraseCallStack + 2 + $72) < DataVideoStd)) ? 1 : 0, 1
 
@@ -377,8 +383,10 @@ clearWorkMemLoop2:      sta WorkPhraseCallStack + 2,y
                         bne clearWorkMemLoop2
 
                         lda #$15                        // $06/$07 = this chip's filter block:
-                        sta $06                         //   $15 cutoff lo, $16 cutoff hi,
-                        ldy #$00                        //   $17 resonance, $18 volume+filter
+                        clc                             //   $15 cutoff lo, $16 cutoff hi,
+                        adc SidChipLo                   //   $17 resonance, $18 volume+filter.
+                        sta $06                         //   The base's low byte is part of the
+                        ldy #$00                        //   offset ($D420 is a legal base)
                         tya                             // A = 0 here: clear the cutoff,
                         jsr sidOut                       //   Clear Filter Cutoff Frequency lo
                         iny
@@ -798,7 +806,9 @@ sidJifPub:              lda WorkSongTicks
                         clc
                         adc WorkFilterCutOff
                         pha                             // the cutoff hi byte, while Y moves to A
-                        lda #$15                        // $06/$07 = this chip's filter block
+                        lda #$15                        // $06/$07 = this chip's filter block --
+                        clc                             //   the base's low byte is part of
+                        adc SidChipLo                   //   every offset, not just the voices'
                         sta $06
                         tya
                         ldy #$00
@@ -869,7 +879,9 @@ goToNextVoice:          inx
                         bne applyToSIDRegsLoop
 
                         lda #$04                        // Set all three voices control register at once.
-                        sta $06                         //   They are $04, $0B and $12 of the block.
+                        clc                             //   They are $04, $0B and $12 of the block,
+                        adc SidChipLo                   //   plus this chip's own base low byte.
+                        sta $06
                         lda WorkVc1Control              //    These registers start/stop sound,
                         ldy #$00
                         jsr sidOut  
@@ -888,11 +900,15 @@ goToNextVoice:          inx
 //  either one modulates from the chip's own oscillator 3 or envelope 3.
 //  Reading $d41b/$d41c has no side effect on the chip.
                         lda #$1b                        // Read Oscillator Voice 3 / Random Number Generator
-                        sta $06
+                        clc                             // $06/$07 = this chip's read-back pair,
+                        adc SidChipLo                   //   so a second-stream voice modulates from
+                        sta $06                         //   ITS oscillator 3, not chip 1's
                         ldy #$00
                         lda ($06),y
                         sta WorkOscillatorVoice3
                         lda #$1c                        // Envelope Generator Voice 3 Output
+                        clc
+                        adc SidChipLo
                         sta $06
                         lda ($06),y                     // Y is still 0
                         sta WorkEnvGenOutputVoice3

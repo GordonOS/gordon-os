@@ -1,17 +1,18 @@
-# Two-SID (stereo) player support -- implementation plan
+# Two-SID (stereo) player support -- design and open work
 
 Playing a Sidplayer **`.mus` + `.str` pair** on a machine with two SID chips, plus a
-mirror mode that puts one tune on both chips. **Section 7 is the state of the work**:
-what is done with its evidence, what is left, and what the measurements made obsolete.
-Sections 4-6 and 9-12 are the reference that outlived the steps (hardware model, design,
-gates, landmines, decisions).
+mirror mode that puts one tune on both chips.
 
-| # | Deliverable | State |
+**Section 7 is the open work**: what still needs running, and the gaps that need a
+decision. Sections 3-6 and 9-12 are the reference: what the code does, the hardware
+model, the gates, the constraints it must keep and the decisions behind it. No section
+records history -- `docs/bugs.md` does that.
+
+| # | Deliverable | Accepted when |
 |---|---|---|
-| **D1** | `run sidplay axelf` plays the pair on a two-SID VICE | **met** -- both blocks change, differ, and the published base is `$00,$DE` |
-| **D2** | it is robust | `kill` and `sidrst` cover both chips, mono is proven unchanged, the mirror is identical. The one-chip fallback checks are left (7.2) |
-| **D3** | it is proven and documented | docs done (7.1); every gate green; the scripted `tests/vice/sidstereo.py` is **not written** |
-| **D4** | *(optional)* a visible demo | **dropped** -- the monitor is the evidence and the mirror covers the same-tune case |
+| **D1** | `run sidplay axelf` plays the pair on a two-SID VICE | both register blocks change, differ, and the published base reads `$00,$DE` |
+| **D2** | it is robust | `kill` and `sidrst` cover both chips, mono output is unchanged, the mirror writes both chips identically |
+| **D3** | it is proven and documented | every gate green, and `tests/vice/sidstereo.py` asserts the pair |
 
 Branch: `stereo-sid` (local; nothing is pushed until asked).
 
@@ -19,7 +20,7 @@ Branch: `stereo-sid` (local; nothing is pushed until asked).
 
 ---
 
-## 1. What was already in place
+## 1. Inputs
 
 - `tools/build-reu.ps1` seeds `music/*.str` beside `music/*.mus`.
 - `music/axelf.mus` + `music/axelf.str`, byte-identical to the CGSC pair.
@@ -52,19 +53,19 @@ Branch: `stereo-sid` (local; nothing is pushed until asked).
 
 ---
 
-## 3. The decision, and what it costs
+## 3. The shape, and what it costs
 
-The pre-change library was **3,629 B of code in 15 pool pages**, 211 B spare. It is now
-**4,223 B in 17 pages**: the second stream, the two REU shadow slots and the mirror cost
-two pages, and every `sid.lib` caller already paid one of them for the player body.
+`sid.lib` is **4,245 B of code in 17 pool pages**: the second stream, the two REU shadow
+slots and the mirror account for two pages, and every `sid.lib` caller already pays one of
+them for the player body.
 
 | Shape | Verdict |
 |---|---|
-| Mirror one stream to both chips | **taken as well** -- `A = 3`, cheap once every store went through `sidOut` |
+| Mirror one stream to both chips | **yes** -- `A = 3`, ~40 B once every store goes through `sidOut` |
 | **One core, second state swapped through the REU** | **chosen** -- 17 pages |
-| One core, second state in RAM | rejected: +366 B of library data and a third page |
-| 6-voice single-pass rewrite | rejected: it touches the gated timing |
-| Duplicate the whole player | rejected: 28-29 pages, does not fit `musedit` |
+| One core, second state in RAM | no: +366 B of library data and a third page |
+| 6-voice single-pass rewrite | no: it would touch the gated timing |
+| Duplicate the whole player | no: 28-29 pages, does not fit `musedit` |
 
 Why one library rather than a second `sidstr.lib`: one shared copy (the extra pages are
 paid once, not per task); no `LIB_SID`/`LIB_CALLS` churn; no second body to keep in step
@@ -213,30 +214,25 @@ new zero-page location:
 | `SidChipLo`/`SidChipHi` | two bytes at the end of the stream block (so a swap carries them) |
 | in the tick | loaded into `$07`, the page the voice pointer `$06/$07` already carried as the constant `$d4` |
 | in `sidInitSong` | loaded into `$05`, the same byte for the `$04/$05` pointer |
-| the base's low byte | added into `$06`/`$04` when it is not zero -- that is what makes `$D420` work, not just a page-aligned `$DE00` |
+| the base's low byte | added into every register offset (`$04`, `$06`, `$0B`, `$12`, `$15`-`$18`, `$1B`/`$1C`), so a chip is addressed chip-relative; a page-aligned base adds zero |
 
-**The window stays 9 bytes (`$02-$0A`).** Growing it to `$0B/$0C` was the plan's first
-choice and it is wrong: `musedit`'s own window is `MU_ZP_BASE = $0B`, length 229
-(`$0B-$EF`), deliberately packed against the SID window. Claiming `$0B/$0C` would force
-a repack of the editor's window and three of its asserts -- a wide, risky change to buy
-~40 bytes of code. The state-carried base touches **`sidplay.inc` plus two stores in
+**The window stays 9 bytes (`$02-$0A`).** `musedit`'s own window is
+`MU_ZP_BASE = $0B`, length 229 (`$0B-$EF`), deliberately packed against the SID window.
+Claiming `$0B/$0C` would force a repack of the editor's window and three of its asserts
+-- a wide, risky change to buy ~40 bytes of code. The state-carried base touches **`sidplay.inc` plus two stores in
 `sid.asm`**, and every existing declaration (including `musedit`'s) stays as it is.
 
-Inventory converted (13 sites): 3 voice control, 3 frequency hi, 4 filter, the 2
-`$D41B`/`$D41C` reads, and the two per-voice pointers.
-
-Measured cost: **+49 B** (3,629 -> 3,678), which keeps the library at **15 pages**, so
-no task's footprint changes at all. This is the one change that touches the mono path,
-so it lands alone and is proven by a register-trace comparison before any dual code
-exists.
+Cost: **13 sites** (3 voice control, 3 frequency hi, 4 filter, the 2
+`$D41B`/`$D41C` reads, and the two per-voice pointers), no ZP window change, and
+`sid.lib` stands at **4,245 B in 17 pages** with the second stream, the two shadow slots
+and the mirror. It is the one part of the work the mono play runs through, so a mono
+register trace is what proves it unchanged.
 
 ### 6.5 `sidHush` must stay ZP-free
 
-**This is step 3/5's work, not step 2's** -- with one chip the current body is already
-correct, and leaving it untouched is what keeps step 2's mono comparison exact.
-
-`kSidHush` is called from tasks that declare **no** ZP window at all (`gortris` does
-`jsr kSidHush` from its main loop). It therefore cannot use the player's ZP base.
+Its one-chip path is a single absolute indexed store at `$D400` and must stay exactly
+that: `kSidHush` is called from tasks that declare **no** ZP window at all (`gortris`
+does `jsr kSidHush` from its main loop), so it cannot use the player's ZP base.
 
 The body becomes one absolute indexed store whose operand is patched for the second
 chip, inside `php`/`sei`/`plp` so no task switch can observe the patched state (the NMI
@@ -350,90 +346,22 @@ free pair in that run. The library writes it at play start, clears it at play en
 
 ---
 
-## 7. State of the work
+## 7. Open work
 
-Everything below is either **done** (with the evidence that settled it), **left** (a
-concrete check nobody has run yet), or **dropped** (a line the work disproved or made
-unnecessary). The steps as originally written are gone: two of them were based on
-assumptions the measurements killed, and keeping them would only mislead the next reader.
+Two lists: checks that still have to be run, and gaps that need a decision before they can
+be closed.
 
-### 7.1 Done
+### 7.1 Verification still to run
 
-**VICE plays two chips.** `-sidextra 1 -sid2address 0xde00` in `.vscode/launch.json`
-(all four REU flows), `tools/launch-vice.ps1` (`-NoSecondSid` and `-DryRun` to print the
-line without launching), `tools/shots.py` and `tools/vice-drive.py` (`--no-second-sid`,
-`--dry-run`), and `tests/vice/vicetest.py` (`vice_cmd(...)`, `Session(second_sid=True)`)
-so every scripted session boots the two-chip machine. Confirmed in VICE's own log: both
-options before the PRG, and **two** `Sound: reSID:` init lines. Those launch paths now
-also pin `-sounddev dx` — VICE writes its settings back on exit, and a run that used the
-`dump` device left the next launch with no sound card (twice).
-
-**The chip base is state, not a new ZP location.** Every register write in the player is
-chip-relative: the base rides in the stream block and is loaded into `$07` (tick) and
-`$05` (init), the bytes those pointers already carried as the constant `$d4`. **No task
-header changed and no ZP window moved** — `musedit` keeps `$0B-$EF`, `godzi` `$10-$15`,
-`grknoid` `$10-$28`, and the three music children keep `$02-$0A`. Mono output was held
-against a pre-change tick-aligned trace: 1,140 shared ticks, 6 differ, all single-sample
-(a gate bit, or one `$0C` vibrato step) with matching neighbours.
-
-**Two streams, two shadow slots.** `SID_SHADOW_BANK`/`SID_SHADOW_OFF` (`$F9`:`$4000`),
-one 512-byte slot per stream, `sidStateSave`/`sidStateLoad`/`sidSwap`, `sidTickAll`, the
-`A = 2` config (9+9+2 bytes, six windows), `sidInstallStream`/`sidSongInitAll`,
-`sidHush` clearing all 25 registers of both chips through a patched operand (no ZP, so
-`gortris` can still call `kSidHush`), `sidrst` the same shape, and `sidChip2Lo/Hi`
-published at `$401E/$401F` with asserts and a memory-map row.
-
-**The pair plays and can be talked to.** `sidplay` grew modes `0` auto / `1` stream /
-`2` RAM / `3` pair / `4` mono / `5` mirror, an instance-data map (`+47` base name), the
-`.str` probe, `? no .str` and `? no sid2`, and the auto fallback to the left channel.
-
-**A mirror mode, for the same tune on both chips.** `A = 3` in `kSidPlay`: `sidOut`
-writes each register to the stream's chip and to a second chip named in `kArg+6/+7`
-(page-aligned; `$DF00` refused as the REU), four instructions apart.
-
-**Three defects found and fixed.** The state shadow needed two slots (with one, the save
-overwrote what the load restored, so the resident stream was ticked twice a jiffy — the
-pair ran at double tempo and chip 1 never ticked); `kill` had its own `$D400`-only silence
-routine, so a killed pair left chip 2 holding a stuck note under the next tune; and a
-chip-page load inserted between `lda #$00` and `sidInitSong`'s clear loops initialised all
-344 bytes of work memory to `$D4`, so every tune played wrong while the registers
-re-stored later looked correct (`docs/bugs.md` #239).
-
-**Measured, not assumed.** Both chips receive identical values over 888 sampled song
-ticks for a pair of identical files; `$DE00` read-back IS per-address in VICE (an
-unmapped `$DF20` returns a constant), so those traces mean what they say; a fixed note
-recorded from each chip measures 0.7 cents apart; `kill` leaves both blocks zero; mono
-leaves chip 2 at all zeros; the mirror writes both chips at the same volume and sounds
-identical (the owner's check).
-
-**Documented.** `lib-sid.md` (mode table, a *Two chips* section), `kernel.md` (the
-`kSidPlay` modes), `dynamic-libraries.md`, `memory-map.md` (both shadow slots, the
-published base, 17 pages), `features.md`, `limitations.md` (the `$DF00` and phase limits),
-`programmers-guide.md`, `quick-start.md` and both binaries documents (the two-SID launch
-line, fourteen tunes), `development.md` (the flags, `-NoSecondSid`, `-sounddev dx`), and
-`NOTICE` (nine CGSC tunes; `axelf` and `jmsbnd` credited separately as the two six-voice
-pairs).
-
-### 7.2 Left
-
-- **The pair on a one-chip machine**: `run sidplay axelf 1 0 0 3` and `run sidplay axelf`
-  (auto) with `tools/vice-drive.py launch --no-second-sid`. ⚠️ **Expect the right channel
-  to be silent rather than `? no sid2`** — see 7.3 issue 1; this check is what proves the
-  gap, and it is the one to run *after* that decision is made.
-- **`? no .str` on the hardware**: `run sidplay tetris 1 1 0 3` → verified once; worth
-  repeating after any change to the mode dispatch.
-- **`sidrst` and `kill` on a *live* pair**: both blocks zero, then a restart plays from
-  the top on both chips. `sidrst` with a poked base was verified in step 3; the
-  restart-after-`sidrst` case has not been.
 - **The left stream against the host model**: `python tools/mus-sim.py music/axelf.mus
   --walk 20` compared with `$4015`'s published offsets.
-- **`jmsbnd` on two chips**: seeded and playable, but never measured — only listened to.
-- **A scripted stereo session** (`tests/vice/sidstereo.py`): boot, play a pair, sample
-  both blocks for 5 s, assert both change and differ; a second session with one SID
-  asserting the fallback. The seam (`Session(second_sid=False)`) exists; the script does
-  not.
+- **A run of `tools/measure-cycles.py --max`** with a pair playing, so the swap's cost is
+  measured rather than argued (two saves and two loads of 366 B per jiffy).
 
-### 7.3 Open issues
+`tests/vice/sidstereo.py` covers the rest: one tune, a pair, a pair killed while it
+plays, a restart, mirror mode, and a one-chip machine in a second session.
+
+### 7.2 Open issues
 
 Real gaps, not verification. Each needs a decision before it can be closed.
 
@@ -455,7 +383,7 @@ Real gaps, not verification. Each needs a decision before it can be closed.
    the same voice sums at two phases. Not a pitch error — the register values are equal —
    but audible, and `A = 3` (mirror) is the documented answer. A pair keeps it by
    construction.
-3. **No real hardware has been tried.** Every measurement is VICE's. The base is a
+3. **Real hardware is untested.** Every measurement is VICE's. The base is a
    parameter, so the risk is concentrated: whether `$DE00` decodes as a second SID on a
    cartridge or a C64 Ultimate, and whether that machine's SID answers writes at a
    non-`$D400` base as the emulator does.
@@ -463,23 +391,24 @@ Real gaps, not verification. Each needs a decision before it can be closed.
    edits and plays the left channel of `axelf`/`jmsbnd` and is blind to the `.str`; and
    because every entry point appends `.mus`, nothing can play a `.str` on its own. Out of
    scope by decision (§2), but a user-visible gap.
-5. **No scripted test.** The pair path rests on hand-run monitor probes and one trace
-   comparison; nothing in CI would notice if it broke.
-
-### 7.4 Dropped
-
-- **Re-declaring ZP windows in every task that uses `sid.lib`.** The plan expected the
-  player's window to grow. It did not: the chip base became *state*, so `$02-$0A` stands
-  and no task header or doc-ZP note changed.
-- **`A >= 3` as "the refusal"** and the "run sidplay tetris 5 3" test: `A = 3` is the
-  mirror now, `4` and up are refused, and `sidplay` maps its own argument — the refusal is
-  reached through a bad mode, not a bad `A` from a task.
-- **A separate `sidstr.lib`.** The library absorbed the second stream instead: 17 pool
-  pages, which every `sid.lib` caller already paid a page of.
-- **The visible two-column demo (`D4`).** `sidplay` already reports what the pair is
-  doing through the monitor, and the mirror covers the "same tune on both chips" case
-  without a demo task.
-- **`SID_SHADOW_STREAM`**, the single-shadow layout, and the "~900 cycles" swap estimate.
+5. **Nothing in CI runs the player.** The pair path rests on `tests/vice/sidstereo.py`,
+   which is a script somebody has to start; no workflow boots VICE.
+6. **`$D420` is accepted but never exercised.** `sidPlayDual` admits any 32-byte-aligned
+   base and every register offset carries the base's low byte, so a non-page-aligned second
+   chip addresses its own registers — but no caller passes one (`sidplay` always sends
+   `$00,$DE`), so nothing proves it. Either a caller must be able to name a base (a `sid2`
+   declaration would give one), or `sidPlayDual` should require a page-aligned base and the
+   design reference stop claiming `$D420`.
+7. **A killed player leaves its base published.** A play that reaches its last repeat
+   hushes both chips and clears `$401E/$401F`; one that is `kill`ed is hushed by the
+   command instead, and the publication keeps reading `$00,$DE` with nothing playing. No
+   reader is hurt today — `kill`, `sidrst` and `sidHush` only poke the address, and the
+   next mono play overwrites it — but the state says a second chip is in use when no task
+   is. Clearing it in `kill` needs a test `kill` cannot make: "was the victim the SID
+   owner" lives in `sidOwner`, which is sid.lib's data and `kill` declares no library. So
+   the choice is to clear it on the hush heuristic (and accept that killing an unrelated
+   task that declares `sid.lib` also drops a live player's publication) or to leave it and
+   document that the base stands until the next play.
 
 ## 8. File-by-file map
 
@@ -519,6 +448,7 @@ What the two-chip work actually touched.
 | `tools/shots.py` | flags, the `stereo` parameter, `-sounddev dx` |
 | `tools/vice-drive.py` | flags, `--no-second-sid`, `--dry-run`, `-sounddev dx` |
 | `tests/vice/vicetest.py` | `vice_cmd()`, `Session(second_sid=True)` |
+| `tests/vice/sidstereo.py` | the scripted session: one tune, a pair, a killed pair, a restart, mirror, and a one-chip machine |
 | `tools/check-pool-budget.ps1` | `$LiveMallocFixed['sidplay'] = 6` |
 | `tools/sid-trace.py` | the tick-aligned register oracle (`--base` takes a second chip) |
 | `tools/gen-call-inventory.ps1` | regenerates the two inventories (numbers only) |
@@ -603,49 +533,44 @@ Same loop on both blocks:
 | `$D418`, `$DE18` | non-zero |
 | `$4015-$401C` | advances (left stream's voice offsets) |
 | `$401E/$401F` | `$00,$DE` |
-| after `kill` | both blocks zero, then `$401E/$401F` = `$00,$00` |
-
-Then a second run with `-sid2address 0xd420`: the writes must land at `$D424-$D43F`
-(base `$D420`, so `base_lo + 4 = $24`) -- proof the base is a parameter, not `$DE`
-hardcoded.
+| after `kill` | both blocks zero (the published base is a separate question -- 7.2 issue 7) |
 
 ---
 
-## 11. Landmines this work found
+## 11. Constraints the two-chip player must keep
 
-Only the ones specific to the two-chip player. The generic 6502 rules it also tripped
-(`(zp),y` versus `(zp),x`, 8-bit immediate truncation, branch distance) live in the
-coding instructions and `check-zp-indirect.ps1` — repeating them here would make them look
-like stereo problems.
-
-1. **A save must not overwrite the slot the load then reads.** The shadow is per stream,
-   and `sidSongInitAll` writes slot 0 before stream 1 is ever ticked. Getting this wrong
-   is not a crash: the resident stream is ticked twice a jiffy, the tune runs at double
-   tempo, and the second chip never plays at all.
-2. **The second chip's low byte is 0, so "is there a second chip" tests the HIGH byte.**
+1. **Every register offset includes the chip base's low byte** — the filter block, the
+   gated control block and the OSC3/ENV3 read-backs as much as the voice block. A bare
+   offset with `$07` = the chip page only works for a page-aligned base.
+2. **A save must not overwrite the slot the load then reads.** The shadow is per stream,
+   and `sidSongInitAll` writes slot 0 before stream 1 is ever ticked. A single slot ticks
+   the resident stream twice a jiffy: double tempo, and the second chip never plays.
+3. **The second chip's low byte is 0, so "is there a second chip" tests the HIGH byte.**
    `beq` on `sidChip2Lo` is always taken for `$DE00`. Every reader (`sidHush`, `sidrst`,
    `kill`) tests `sidChip2Hi`.
-3. **The published base is the only route to a chip whose player is gone** — and the
-   player clears it as it stops. A hush that runs *after* the clear cannot reach the
-   second chip, which is why `kill` had to be fixed separately: it poked `$D400` only and
-   a killed pair left chip 2 holding a stuck note under the next tune.
-4. **Patching a store's operand means a label on the instruction**, never `const+1` — the
-   `$d400` the constant names is the SID, not the code. This cost two attempts (`sidHush`,
-   then `sidrst`), and `kill` deliberately leaves its patched operand at the published
-   base, which is what the next call rewrites anyway.
-5. **The swap clobbers `kArg`/`kPtr`**, so it happens between ticks and never across a
+4. **The published base is the only route to a chip whose player is gone**, and the
+   player clears it as it stops — so a silence that runs *after* the clear cannot reach
+   the second chip. `kill`, `sidrst` and `sidHush` therefore read `$401E/$401F`, and none
+   of them may fall back to `$D400` alone.
+5. **Patching a store's operand means a label on the instruction**, never `const+1` — the
+   `$d400` the constant names is the SID, not the code. `kill` leaves its patched operand
+   at the published base on purpose, which is what the next call rewrites anyway.
+6. **The swap clobbers `kArg`/`kPtr`**, so it happens between ticks and never across a
    `sysSleep` — the play loop re-latches everything it needs from library data after the
    sleep for exactly this reason.
-6. **The mirror reuses the register offset for both chips**, so its base must be
+7. **The mirror reuses the register offset for both chips**, so its base must be
    page-aligned; `$DF00` can never be one (it is the REU), and a low byte that is not zero
    would shift every register on the second chip.
-7. **PAL/NTSC is one library byte** (`DataVideoStd`), so both streams read the same note
+8. **PAL/NTSC is one library byte** (`DataVideoStd`), so both streams read the same note
    table: a pair whose files disagree is undefined, and no per-chip correction exists or
    should be added.
-8. **`sidFlag`** (`$CFA3`) is one published byte; in a pair the last `FLG` wins.
-9. **`check-lib-call-args.py` scans back from `jsr kSidPlay` to the nearest label**, so a
-   label between the `kArg` stores and the call reads as "the caller wrote none of them".
-   The mode therefore goes into a byte first and the call follows the stores directly.
+9. **`sidFlag`** (`$CFA3`) is one published byte; in a pair the last `FLG` wins.
+10. **`check-lib-call-args.py` scans back from `jsr kSidPlay` to the nearest label**, so a
+    label between the `kArg` stores and the call reads as "the caller wrote none of them".
+    The mode therefore goes into a byte first and the call follows the stores directly.
+11. **Play-global state does not belong in the swapped stream block.** `VolMask` is written
+    once per pass by `sidFold`, so as a stream byte it masks one channel and leaves the
+    other audible — and a stored `$F0` returns with the next swap.
 
 ---
 

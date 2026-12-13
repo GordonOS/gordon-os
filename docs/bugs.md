@@ -19,6 +19,59 @@
 # ACTIVE BUGS
 
 
+## Bug #241 — `sid.lib` made only the *voice* registers chip-relative, so a second chip at a non-page-aligned base was silent and corrupted chip 1 ✅ FIXED (2026-12-12)
+
+**Symptom.** None on the shipped configuration (a page-aligned `$DE00`), which is why it
+survived four rounds of measurement: it appears only for a base whose low byte is not
+zero — `$D420`, which `sidPlayDual` deliberately admits and the design notes call out as
+supported.
+
+**Root cause.** The player addresses a register as `$07:$06` — page, then offset. Moving
+the chip base into the state meant adding `SidChipLo` into that offset, and that was done
+at the three **voice** register sites only. The filter block (`$15-$18`), the gated
+voice-control block (`$04/$0B/$12` and the init loop that mirrors it) and the OSC3/ENV3
+read-backs (`$1B/$1C`) kept the bare offset, so with `$D420` they addressed `$D415-$D418`,
+`$D404/$D40B/$D412` and `$D41B/$D41C` — **chip 1's** registers, written with the *right*
+stream's values every jiffy. Chip 2's volume register was never written at all, so the
+right channel was silent, and chip 1's volume, filter and gate bits were overwritten with
+the other stream's data. The SRC 1/SRC 2 modulations on the right channel also read chip
+1's oscillator 3 and envelope 3.
+
+**Fix.** `clc / adc SidChipLo` before each of those seven stores, so every offset is
+chip-relative. A reader should treat "the base's low byte is part of the offset" as a
+rule about *every* register access, not about the voice block.
+
+**Also fixed with it.** `sidPlayDual` accepted a second-chip base whose high byte was
+`$00` (only `$DF` was refused), which would write a stream into zero page and the stack
+while `sidHush`, `sidrst` and `kill` all read `sidChip2Hi == 0` as "no second chip" and so
+could never clean it up. `beq sidPlayBad` on the high byte now matches what mirror mode
+already did.
+
+**How it was found.** A code review of the branch (it is not reachable from `sidplay`,
+which always passes `$00,$DE`, and the register traces were all taken on that base).
+
+## Bug #240 — `VolMask` was per-stream state written from outside the stream, so a pair's silent fast-forward played one channel and could mute the other for the rest of the tune ✅ FIXED (2026-12-12)
+
+**Symptom.** With a non-zero start jiffy (`kArg+4/+5`) on a `.mus` + `.str` pair: the
+region the caller asked to be skipped played out loud on one channel, and — after an odd
+number of fold jiffies — one channel could stay silent for the rest of the tune, surviving
+a restart.
+
+**Root cause.** `VolMask` (the volume-nibble mask that silences a pass being
+fast-forwarded) lived inside the swapped stream block, so each stream had its own copy,
+but `sidFold` wrote it **once** per pass, on whichever stream happened to be resident: the
+other stream kept the `$FF` it was saved with. The same applied to the clear at
+`sidFoldDone`, so a stream left holding `$F0` was reloaded with it on the next swap and its
+volume stayed masked.
+
+**Fix.** `VolMask` is library data now, beside `SidMirrorHi` — the fold counter that drives
+it (`sidFoldLo/Hi`) is play-global, so the mask is too, and the swapped stream block is 21
+bytes instead of 22 (the `.assert` moved with it).
+
+**Lesson.** The stream block is for state that *differs* between streams. A byte a single
+play-global routine writes belongs outside it — inside, "write it once" silently means
+"write one stream's copy".
+
 ## Bug #239 — A chip-page load in `sidInitSong` destroyed the work-memory clear, so every tune played with a broken LFO ✅ FIXED (2026-12-12)
 
 **Symptom.** Every tune played through `sid.lib` sounded wrong from the first notes:

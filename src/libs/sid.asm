@@ -241,8 +241,9 @@ spdCopy:
     dey
     bpl spdCopy
     lda sidCfg+19
+    beq sidPlayBad               // $00xx is zero page and the stack, not a chip
     cmp #$df
-    beq sidPlayBad
+    beq sidPlayBad               // $DF00 belongs to the REU
     lda sidCfg+18
     and #$1f
     bne sidPlayBad

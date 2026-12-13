@@ -3966,7 +3966,7 @@ the machinery:
 |---|---|
 | `tools/vice-drive.py` | `launch` / `type` / `key` / `fb` / `cmp` / `text` — each subcommand a separate step; `launch` shows the window, and `text` decodes the screen with `charsets/gordon.fnt` |
 | `tests/vice/vicetest.py` | the `Session` class the scripted tests use: boot a copy of an image, `cmd()`, `snap()`, `screen()`, `focus()`, `peek()`, `poke()` |
-| `tests/vice/*.py` | one script per behaviour — `session.py`, `shell.py`, `shell-compact.py`, `shell-fscheck.py`, `fine-scroll.py`, `raster-split.py`, `frame-hook.py`, … — each a worked example of asserting on what came back |
+| `tests/vice/*.py` | one script per behaviour — `session.py`, `shell.py`, `shell-compact.py`, `shell-fscheck.py`, `sidstereo.py`, `fine-scroll.py`, `raster-split.py`, `frame-hook.py`, … — each a worked example of asserting on what came back |
 
 Two facts make or break a script:
 
