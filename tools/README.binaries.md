@@ -237,6 +237,15 @@ Key features:
   channel — which `run sidplay <tune>` plays on **two SID chips**. `run sidplay
   <tune>` plays any of them without the editor — see
   the [tune editor guide](docs/musedit.md)
+- **Two SID chips** - `sid.lib` plays the two halves of a six-voice tune at once:
+  `<name>.mus` on `$D400` and `<name>.str` on a second chip at `$DE00`, one stream
+  resident and the other waiting in its own REU shadow, swapped between jiffies so
+  both stay in step. `run sidplay <tune>` picks a pair up automatically (three ship:
+  `axelf`, `jmsbnd`, `fuguegm`), `1 0 0 5` **mirrors** one tune onto both chips from
+  a single stream, and `1 0 0 6` plays a pair's right half on the second chip alone.
+  On a one-chip machine a forced pair reports `? no sid2` and the auto path plays the
+  left channel. `run hnydemo` shows it off: a holiday tree with asterisk snow and a
+  greeting, playing the bundled `fuguegm` fugue one half per chip
 - **GordonPaint** - `run grpaint <name>` is the paint program the mouse exists
   for: a canvas in hires (320x200) or multicolour (160x200), a palette and tool
   band over the bottom two cell rows (thirteen tiles plus the four multicolour

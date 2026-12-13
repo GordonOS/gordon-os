@@ -61,6 +61,8 @@ Every image is a real capture from VICE at the project's own profile
 | **sprmult**: sixteen balls on the eight hardware slots | **ticker**: the fine scroll moving a message a pixel a frame |
 | ![pan](docs/img/pan.png) | ![bars](docs/img/bars.png) |
 | **pan**: a 640×400 picture as a window on the screen | **bars**: 17 colour bands a frame from raster splits |
+| ![hnydemo](docs/img/hnydemo.png) | |
+| **hnydemo**: the holiday tree, asterisk snowfall and greeting, playing a two-chip fugue | |
 | ![Gordon Basic](docs/img/basic.png) | ![granim](docs/img/granim.gif) |
 | **Gordon Basic** running a line | **granim**: 360 frames at 24 fps out of the REU |
 
@@ -111,7 +113,9 @@ the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
   chips from one stream, which is how the same sound goes to two chips with no phase
   difference. The second chip's base is published at `$401E/$401F`, so `kSidHush`, `sidrst`
   and `kill` also silence a chip whose player is gone, and `run sidplay axelf` /
-  `run sidplay jmsbnd` play the two bundled pairs. Add `-sidextra 1 -sid2address 0xde00` to
+  `run sidplay jmsbnd` / `run sidplay fuguegm` play the three bundled pairs. `run hnydemo`
+  is the same player in a game-sized task: a holiday tree with asterisk snow and a greeting,
+  playing the `fuguegm` fugue one half per chip. Add `-sidextra 1 -sid2address 0xde00` to
   the VICE command line (or *SID settings → Second SID*) to give the machine the second chip;
   a one-chip machine reports `? no sid2` and falls back to the left channel. See
   **[docs/lib-sid.md](docs/lib-sid.md)**
