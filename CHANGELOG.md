@@ -13,6 +13,68 @@ Latest release: `v1.0pr` — the first that is no longer a beta.
 
 ---
 
+## v1.0pr — 2026-12-13 (preview release 2)
+
+Everything since `v1.0-preview-1`: the two-chip player, the editor's pairs, and the
+holiday demo with its tune. `ver` still prints `v1.0pr`, and the binaries and the image
+keep their names.
+
+**Two SID chips**
+
+- `sid.lib` plays a `<name>.mus` and its `<name>.str` as a **pair**, one half per chip,
+  each with its own play clock (`$4048` for the second), its own `FLG` and its own `MS#`
+- one stream is resident and the other waits in a per-stream REU shadow, swapped in for
+  its own tick, so both halves stay in step and no task-visible state doubles
+- the chip a stream writes is a base it carries, so `$D400` and `$DE00` are the same
+  player; `$DF00` is refused, because that is the REU's own register block
+- `kSidPlay` takes the mode in `A`: `0` a `.mus` image in RAM, `1` streamed from the REU,
+  `2` a **pair** on two chips (a 20-byte config), `3` **mirror** (one stream written to
+  both chips), `4` one stream on the second chip alone
+- a running pair publishes the second chip's base at `$401E/$401F`, so `kSidHush`,
+  `sidrst` and `kill` silence a chip whose player is gone
+- a pair may name the **same three windows for both streams**: the player records which
+  stream filled each, so a shared set plays identically and costs three pages, not six
+
+**`sidplay`**
+
+- modes `3` (a pair), `4` (the left channel alone), `5` (mirror) and `6` (the right half
+  on the second chip), with `? no .str` / `? no sid2` when the machine or the filesystem
+  cannot give it what it asked for
+- new guide, [`docs/sidplay.md`](docs/sidplay.md), with every argument and mode
+
+**`musedit` on a pair**
+
+- `run musedit <name> 2` opens a tune as a pair, and a `<name>.str` beside a `.mus` makes
+  the pair on the next run
+- `V` trades halves and keeps the row, so switching and switching back does not lose the
+  place; the half on screen is the one the head marks, the one `SPACE` plays and the one
+  a save starts from
+- one `SHIFT`+`S` writes both halves, a quit warns about both, and undo/redo is per half
+- a pair names one three-page window set for the editor, so a play still fits with the
+  editor up — the play evicts the shell and takes its 17 pages for `sid.lib`
+
+**The holiday demo, and a new tune**
+
+- `run hnydemo`: a multicolour tree revealed a row a frame, colour-changing lights,
+  asterisk snowfall drawn through `kGfxChar` under the kernel's XOR pixel op, and
+  "Season's Greetings" across the bottom two rows
+- it plays `fuguegm` — J. S. Bach's Fugue in G minor (BWV 578), six voices, SID by
+  James E. Grant — as a pair, one half per chip, from a thread child
+- `music/fuguegm.mus` and `.str` join the image, credited in `NOTICE`; fifteen tunes
+  ship now, three of them pairs
+
+**Tools, tests and the build**
+
+- `tools/sid-trace.py`: a tick-aligned register trace, the oracle the mono output is
+  compared against
+- `tests/vice/sidstereo.py` (the two-chip player) and `tests/vice/musedit-pair.py` (the
+  editor on a pair, seventeen checks), both exiting non-zero on a failure
+- `tools/build-kernel.ps1` rewrites the call-count numbers and verifies again, so a new
+  call site can never stop a local build; CI's own gate still fails a push that skipped it
+- `hnydemo` is single-instance, because it holds `sid.lib`
+
+---
+
 ## v1.0pr — 2026-12-12 (preview release)
 
 Everything since `v1.0-beta9`: the Performance and Space plan landed whole, then sprite
@@ -108,5 +170,6 @@ so the tag and the banner agree.
 | `v1.0-beta8` | 2026-11-22 | a freshly seeded REU image |
 | `v1.0-beta9` | 2026-11-26 | a freshly seeded REU image |
 | `v1.0-preview-1` | 2026-12-12 | the first preview: the Performance and Space plan, sprite multiplexing, the frame service and `compact check`; `ver` prints `v1.0pr` |
+| `v1.0-preview-2` | 2026-12-13 | the two-chip player (`sid.lib` pairs, `sidplay` modes, `musedit` on a pair) and the holiday demo with `fuguegm`; `ver` still prints `v1.0pr` |
 
 Before `v1.0-beta` the project carried no tags.
