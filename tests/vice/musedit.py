@@ -195,6 +195,41 @@ try:
     s.note("and its second half is still there: %r" % s.screen()[0])
     s.keys(["q"]); time.sleep(3)
 
+    # --- C2: SPACE plays the half on screen, on its own chip ---
+    def chips(n=8, gap=0.3):
+        """n samples of each SID's register block, read while the CPU is halted so one
+        sample is one instant: two chips can only be compared that way."""
+        out = [[], []]
+        for _ in range(n):
+            out[0].append(s.m.mem_get(0xD400, 0x19)[1])
+            out[1].append(s.m.mem_get(0xDE00, 0x19)[1])
+            s.m.resume()
+            time.sleep(gap)
+        return out
+
+    def moved(series):
+        return any(x != y for x, y in zip(series, series[1:]))
+
+    s.cmd("run musedit commodo", 12)
+    s.keys([" "]); time.sleep(2.5)                  # SPACE: a mono tune, $D400 only
+    one, two = chips()
+    s.note("mono play: chip 1 moves %s, chip 2 moves %s, child alive %s" %
+           (moved(one), moved(two), s.task_states()[3] != 0))
+    s.keys([" "]); time.sleep(2.0)
+    s.keys(["q"]); time.sleep(3)
+    s.cmd("run musedit axelf", 12)
+    s.keys(["v"]); time.sleep(2.5)                  # half R on screen
+    s.keys([" "]); time.sleep(2.5)                  # plays it on the second chip
+    one, two = chips()
+    s.note("half R play: chip 1 silent %s, chip 2 moves %s, child alive %s" %
+           (set(x for sample in one for x in sample) == {0}, moved(two),
+            s.task_states()[3] != 0))
+    s.keys(["v"]); time.sleep(0.6)
+    s.note("V while the music runs: %r -- still half R: %s" %
+           (s.screen()[0], "axelf R" in s.screen()[0]))
+    s.keys([" "]); time.sleep(2.0)
+    s.keys(["q"]); time.sleep(3)
+
     # --- B2: a mono tune has no second half ---
     s.cmd("run musedit commodo", 12)
     s.keys(["v"])

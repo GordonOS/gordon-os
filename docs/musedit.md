@@ -130,7 +130,7 @@ DUR 16 TIE PLY RST INS DEL CMD UND SAV Q      <- row 24: the control bar
 
 `commodo  TEM 160  BAR 1 R0` is the tune's name, the **tempo in force at the cursor's row** in
 decimal, and the bar and row the cursor is on. A tune that has a second half says which half is on
-screen with a `1` or a `2` right after the name — `axelf 1 TEM 112 BAR 1 R0` — see
+screen with an `L` or an `R` right after the name — `axelf L TEM 112 BAR 1 R0` — see
 [A tune in two halves](#a-tune-in-two-halves). When the music is playing those last two are what
 the playhead is following, so they are the fastest way to tell where you are in a long tune. When
 the pointer is over a piano key, or the cursor stands on a note, the right-hand end of the row also
@@ -648,11 +648,11 @@ nothing that can disagree with the filesystem. A tune with no `<base>.str` is an
 single-chip tune and the editor treats it exactly as it always has.
 
 When the tune is a pair, **`V` puts the other half on screen**, and the head says which one you are
-looking at:
+looking at — `L` for the left channel, `R` for the right:
 
 ```
-axelf 1 TEM 112 BAR 1 R0      the left channel's music
-axelf 2 TEM 112 BAR 1 R0      the right channel's
+axelf L TEM 112 BAR 1 R0      the left channel's music, on the first SID
+axelf R TEM 112 BAR 1 R0      the right channel's
 ```
 
 That is the whole of it: after `V` the grid, the cursor, every key, `SPACE` and `SHIFT`+`S` all act
@@ -669,8 +669,19 @@ Two things follow from "the half on screen is the tune":
   the two. A half you have not touched has no file written for it, which is why a
   single-chip tune never grows a `.str` of its own.
 - **`SPACE` plays the half you are looking at** through the same player, so you can work on one
-  channel at a time. `V` is refused while the music runs (`? stop first`): the player is reading the
-  working copy the switch would exchange.
+  channel at a time. `V` is refused while the music runs (`? stop first`): the player is reading
+  the working copy the switch would exchange.
+
+The right half (`R`) is played on the **second SID chip at `$DE00`** — the SID Symphony address
+every GordonOS player uses — so hearing it needs a machine with two chips (what VICE is given
+here) and a tune whose `R` half has something in it. The left half always plays on `$D400`.
+
+**While the music plays, `V` is refused** (`? stop first`): `SPACE` plays the half on
+screen, so a switch under it would leave the music on a half you can no longer see. A pair
+that plays *both* channels at once would make the switch a matter of the view alone, but
+that needs six player windows where the editor can hold three, and with nine taken the pool
+has no 17-page run left for `sid.lib` (the play dies with `? no player`); the plan carries
+the measurement.
 
 `Q` knows about both halves too: leaving with unsaved changes on the half that is *not* on
 screen warns exactly as it does for the one that is.

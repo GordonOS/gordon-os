@@ -48,8 +48,8 @@
 .const M_NO_CMD     = 35
 .const M_UNDONE     = 36
 .const M_BAD_TEMPO  = 37
-.const M_SID1       = 38
-.const M_SID2       = 39
+.const M_SIDL       = 38
+.const M_SIDR       = 39
 .const M_NOSTR      = 40
 
 // The length of each message, for a layout that depends on it: the bar's
@@ -94,8 +94,8 @@
 .const M_NO_CMD_LEN = 25
 .const M_UNDONE_LEN = 27
 .const M_BAD_TEMPO_LEN = 15
-.const M_SID1_LEN   = 2
-.const M_SID2_LEN   = 2
+.const M_SIDL_LEN   = 2
+.const M_SIDR_LEN   = 2
 .const M_NOSTR_LEN  = 9
 .const MU_MSG_MAX_LEN = 40
 

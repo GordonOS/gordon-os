@@ -39,6 +39,12 @@
 //  two streams that can each set their own, so stream 1's FLG operand lands here.
 //  Both are zeroed when a player claims the SID. Reserved by main.asm.
 .const sidFlag2 = $404A
+//  The measure each stream last declared with MS#: a plain 16-bit 0-999 value, stream
+//  0 first. The command declares where the music was placed, and nothing advances it,
+//  so this is not a position -- SID_POS_TICK/sidPosTick2 are the played count. Both
+//  are zeroed when a player claims the SID. Reserved by main.asm.
+.const sidMeasure = $404B
+.const sidMeasure2 = $404D
 
 // --- Semaphore pool ---
 .const MAX_SEMAPHORES = 4     // counting semaphores for task synchronisation (0=unavailable, 1-255=available slots)

@@ -108,6 +108,7 @@ $LiveMallocFixed = @{
     'godzi'   = 3    # both tunes share the one window set
     'grknoid' = 3    # three tunes, one config rewritten per switch
     'musedit' = 6    # the window service: three 256-byte read windows for the editor
+                     #   and three for the player (they cannot be nine: see the plan)
                      #   and three more handed to the music child in kSidPlay's mode-1
                      #   config. The tune itself is PAGED out of <base>.wrk, so its
                      #   length is not a pool question.

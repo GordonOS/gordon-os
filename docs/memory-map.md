@@ -146,7 +146,9 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$4034-$4047` | 20B | `taskKeyWait` | Per-task "parked in `scanOrYield`" flag: `findNextAlive` skips the task until it can get a key (it owns the display and the ring holds one), RUN/STOP+RESTORE names it, or nothing else can run. Cleared by `zeroSwitchShadow`. |
 | `$4048-$4049` | 2B | `sidPosTick2` (`kernel-shared.inc`) | The **second stream's** play clock. A pair's two streams tick in lockstep but each counts a jiffy only while it has a voice on, so `SID_POS_TICK` (stream 0) cannot serve both: stream 1 publishes its 16-bit count here. Written by `sid.lib` |
 | `$404A` | 1B | `sidFlag2` (`kernel-shared.inc`) | The **second stream's** tune flag: a `FLG` executed while stream 1 is resident writes here, so each half of a pair has its own byte (`$CFA3` is stream 0's). Zeroed when a player claims the SID |
-| `$404B-$404F` | 5B | | ✓ Free — between `sidFlag2` and `taskState` (`$4050`, published and pinned) |
+| `$404B-$404C` | 2B | `sidMeasure` (`kernel-shared.inc`) | The measure **stream 0 last declared** with `MS#`, as a plain 0-999 value. A declaration, not a position: the tune sets it and nothing advances it, so `SID_POS_TICK` stays the played count. Zeroed when a player claims the SID |
+| `$404D-$404E` | 2B | `sidMeasure2` (`kernel-shared.inc`) | The same for stream 1, so each half of a pair declares its own. Written by `sid.lib` |
+| `$404F` | 1B | | ✓ Free — between `sidMeasure2` and `taskState` (`$4050`, published and pinned) |
 | `$4050-$4275` | ~550B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
 | `$4276-$429B` | 38B | `cmdArgsBuf` | Foreground-command args buffer (shell writes, command tasks read) |
 | `$429C-$42B6` | 27B | `main.asm` | `sprmult.lib`'s five call entries (`kSpriteVPos`/`kSpriteVLook`/`kSpriteVHide`/`kSpriteVUpdate`/`kSpriteVOff`, `jmp libTrap` stubs `libLoad` rewrites in place) + its name string |
@@ -361,7 +363,9 @@ C64 RAM. Layout in `main.asm` order:
 | `$4034-$4047` | `taskKeyWait` | 20B | 1 = the task is parked waiting for a key; the scheduler skips it until a key can reach it |
 | `$4048-$4049` | `sidPosTick2` | 2B | The second stream's play clock (a pair's stream 1; stream 0's is `SID_POS_TICK`) |
 | `$404A` | `sidFlag2` | 1B | Stream 1's tune flag (a pair's right-hand half; `sidFlag` is stream 0's) |
-| `$404B-$404F` | — | 5B | Free — between `sidFlag2` and `taskState` |
+| `$404B-$404C` | `sidMeasure` | 2B | The measure stream 0 declared with `MS#` (a declaration, not a count) |
+| `$404D-$404E` | `sidMeasure2` | 2B | The measure stream 1 declared with `MS#` |
+| `$404F` | — | 1B | Free — between `sidMeasure2` and `taskState` |
 | `$4050-$4063` | `taskState` | 20B | `0`=DEAD, `1`=ALIVE, `2`=PAUSED, `3`=SLEEPING, `4`=SWAPPED (code evicted; scheduler skips, `resume` refuses) |
 | `$4064` | `totalTasks` | 1B | Runtime scheduler scan range |
 | `$4065-$4078` | `taskNameLo` | 20B | Task name string pointers (lo) |

@@ -379,6 +379,30 @@ build:
   operand and `sidFlag2` (`$404A`) stream 1's, so each half of a pair has its own and a
   reader picks the chip it cares about. Both are zeroed when a player claims the SID.
 
+## The measure a tune declares — `MS#`, published to tasks
+
+`MS#` says where the music has been placed, and the player publishes it: **`sidMeasure`**
+at `$404B` (stream 0) and **`sidMeasure2`** at `$404D` (stream 1), each a plain 16-bit
+`0-999` value, both named in `src/tasks/kernel-data.inc` for every task build:
+
+```asm
+        lda sidMeasure          ; the measure the tune declared
+        lda sidMeasure+1
+```
+
+- ⚠️ **It is a DECLARATION, not a position.** A `.mus` file issues `MS#` to state which
+  measure the stream is starting; the player stores that operand and **nothing advances
+  it**. A driver that wants "how far in" reads `SID_POS_TICK`/`sidPosTick2` (the played
+  jiffies) and its own tempo, not this.
+- **The operand is decoded, not copied.** The command byte carries the measure's high
+  part in its two top bits (`aa011110`), so the published word is
+  `(aa << 8) | operand` — a number a reader can use as it stands.
+- **Both are zeroed when a player claims the SID**, for the same reason `sidFlag` is: a
+  reader must not see the previous tune's declaration. They are not cleared when the
+  tune ends.
+- **A pair declares one measure per stream**, so a pair written in step says the same
+  thing twice and a pair whose halves disagree says each in its own word.
+
 ## Ownership, and why a stale owner heals
 
 `sidOwner` holds the slot of the playing task (`$FF` = free) and `sidStop` is

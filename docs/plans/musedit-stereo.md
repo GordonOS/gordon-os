@@ -83,24 +83,27 @@ land on `stereo-sid` first. The third is what selective play needs.
   - *Size*: measured **+35 B** (4,281 -> 4,316), still 17 pages, 36 spare; `sidplay` 1,099 ->
     1,117 B, its pool row unchanged at 28 pages.
 
-- [ ] **A4 -- publish a bar number (optional; BLOCKED on a decision)**
+- [x] **A4 -- publish the measure a stream declares (`MS#`)**
   - *Correction*: the player has **no running bar counter**. `WorkMeasureLo/Hi` is the `MS#`
     command's operand -- the tune's *declared* measure number -- which `INIT_SONG` sets to
-    `$FF00` and nothing advances; this port comments its two stores out because nothing read
+    `$FF00` and nothing advances; this port commented its two stores out because nothing read
     them. So "publish the count that already exists" was wrong: there is nothing to publish.
-  - *Three ways out*: **(1) count bars in the player** -- a jiffy-since-bar counter and a bar
-    count per stream, the bar's length taken from the tempo in force (`WorkTempo`,
-    `WorkTempoTableValue`); the right answer, but it has to handle a tempo change mid-bar and
-    costs real code in a page with 36 bytes spare. **(2) publish the `MS#` declaration** --
-    re-enable the two stores and publish the 16-bit value per stream: ~20 bytes, but it is a
-    level the tune sets rather than a count, and none of the shipped tunes issue `MS#`.
-    **(3) drop it** -- `FLG` stays the structural channel and `SID_POS_TICK` gives elapsed
-    jiffies, which a reader can divide by its own tempo if it knows it.
-  - *Decision*: the user's. Nothing else in this list depends on it -- `musedit` derives rows
-    from its own walk -- so the work carries on past it.
-  - *Test when it lands*: a pair play advances both bar words (and they agree for a pair
-    written in step); a mono play leaves stream 1's at zero. Kernel bytes reserved at
-    `$404B-$404E`, free again until then.
+  - *Decision (the user's)*: **publish the `MS#` declaration** and nothing more. It is a
+    level the tune sets, not a count, and none of the shipped tunes issue `MS#`.
+  - *How*: `sidMeasure` (`$404B`) and `sidMeasure2` (`$404D`), a plain 16-bit 0-999 value
+    per stream, written by `sidplay.inc`'s `MS#` handler. The operand's high part rides in
+    the command byte's two top bits (`aa011110`) and the dispatch has already shifted it
+    twice, so five `lsr`s recover it; the voice in X is parked in the original's own unused
+    `WorkMeasureLo` byte so the stream keeps its X. Both words are zeroed when a player
+    claims the SID, like `sidFlag`.
+  - *Where*: `src/libs/sidplay.inc` (`rc___0111_1_MSN`), `src/libs/sid.asm` (the claim
+    path), `src/kernel/kernel-shared.inc`, `src/main.asm` (the bytes and their asserts),
+    `tools/verify-map.ps1`, `docs/lib-sid.md`, `docs/memory-map.md`.
+  - *Test*: `tests/vice/sidstereo.py` -- a pair whose halves declare *different* measures
+    (`msnum.mus` says 5, `msnum.str` says 9) publishes `(5, 9)`; a play of a tune that
+    declares none starts with `(0, 0)`.
+  - *Size*: **+31 B of `sid.lib`** (17 pages, a handful of bytes spare) and 4 kernel bytes;
+    the last free run in the `$40xx` block is now 1 B.
 
 ## Phase B -- the editor: a pair on disk
 
@@ -202,65 +205,86 @@ C0 is a measurement and sits where its answer is needed: the items before it are
 playback switch has to be built on, and the two after it are what the measurement decides
 between.
 
-- [ ] **C0 -- measure the walk, before deciding how `v` behaves mid-pass**
+- [x] **C0 -- measure the walk, before deciding how `v` behaves mid-pass**
   - *Why*: the walk is forward-only and stateful -- a band exists only after the rows above
     it have been walked -- so switching halves during a play leaves the other half's band
-    non-existent at the playhead. Two ways to answer that, and the choice is a measurement,
-    not an opinion: **catch up on demand** (run the other half's walk from row 0 to the
-    playhead's row when `v` is pressed, freezing the score while the music keeps playing),
-    or **keep both walks current** (walk a line for each half per displayed frame, so `v` is
-    instant, at the cost of a second set of band tables and of paging two walker states
-    through the one full ZP block).
-  - *What to measure*: rows per second of `musedit`'s walk on a real tune, from
-    `tickCount`/`frameCount` around a catch-up, and the extra per-frame cost of a second
-    walk. Record both numbers in this file when they are known.
-  - *Decide by*: a catch-up to the last row of a long tune under about a second means
-    on-demand is the answer; more than a few seconds means both walks (or `v` refusing
-    mid-pass with `? stop to switch`). Whichever wins, write the figure down -- the next
-    person will ask.
+    non-existent at the playhead.
+  - *Measured* (`axelf`, via `SHIFT+B` to bar N, which walks from row 0 to that bar):
+    **bar 5 / R64 = 316 ms, bar 10 / R144 = 500 ms, bar 20 / R304 = 1008 ms, the tune's end
+    = 1418 ms in 211 frames** -- about **2-3 ms per row, linear**, plus ~130 ms of prompt
+    and redraw. So a catch-up walk to a distant row costs seconds on a long tune and is not
+    an option as a freeze.
+  - *The other half of the measurement*: the playhead's follow is **incremental and free**
+    -- `muPhFollow` scrolls at most `MU_FOLLOW_WALK` lines per displayed frame and each
+    `muScrollBand` pulls the next line from the producer, no re-walk. So the answer is
+    neither of the two expensive ones: a `v` during a play must **keep the band's row and
+    let the follow close the gap**, which costs the delta only and is spread over frames.
+  - *Decide by*: done -- on-demand catch-up of a *whole tune* is rejected (2-3 ms/row);
+    keeping the view and following forward is chosen, which is C5's shape.
 
-- [ ] **C1 -- six windows and the pair config**
-  - *What*: the window service takes nine windows (0-2 editor, 3-8 player), and the child's
-    `kSidPlay` config grows from 9 bytes to the 20-byte pair block: both halves' offsets and
-    six windows. `1+2` then plays through mode 2.
-  - *Where*: `musedit.inc` (`MU_WIN_PAGES`, `muWinInit`, `muSidCfg`/`muSidCfgB`),
-    `tools/check-pool-budget.ps1`.
-  - *Test*: `b` to `1+2`, `SPACE`: both `$D400` and `$DE00` move, and differ (the checks
-    `tests/vice/sidstereo.py` already makes, now driven from the editor). `pool` shows the
-    three extra pages, and `check-pool-budget.ps1` reads 108.
-  - *Size*: ~70 B, +3 pool pages.
+- [ ] **C1 -- nine windows and the pair config -- NOT AFFORDABLE, measured**
+  - *What was tried*: nine windows (0-2 editor, 3-5 and 6-8 the two player streams) and
+    mode 2's 20-byte pair block in `muSidCfgB`, so that `SPACE` could play both halves at once.
+  - *Why it cannot land*: with the three extra pages taken, `musedit` holds 111 of the pool's
+    113 and the **largest free run is 9 pages**, so `sid.lib`'s **17 cannot load**: the library
+    load exits the calling task and the editor reports `? no player` -- for a mono tune as well,
+    because the load happens whichever mode is asked for. Reverting the windows brings the free
+    runs back to 12/5/5/4 and 107 pages held, which is where it works.
+  - *The measurement*: after `run musedit commodo`, `poolBitmap` reads **26 free pages in runs
+    of 9, 5, 5 and 7**; `musedit` holding six windows instead reads 29 free with a 12-page run,
+    and `sid.lib` loads.
+  - *What would make it affordable*: five pages of code, or three library pages, or a smart
+    place for the second stream's windows. None of those is free today (the pool margin is 6).
+  - *Consequence*: `SPACE` plays the half on screen -- `L` through mode 1 on `$D400`, `R`
+    through mode 4 on `$DE00` -- and `tests/vice/musedit.py` checks both.
 
-- [ ] **C2 -- play one half, or both**
-  - *What*: `b` cycles `1 -> 2 -> 1+2` in the head; `1` plays mode 1, `2` plays A3's mode on
-    chip 2, `1+2` plays mode 2.
-  - *Where*: `musedit.inc` key and play path, the head.
-  - *Test*: with `2` selected, `SPACE` moves `$DE00` and leaves `$D400` untouched; with `1`,
-    the reverse.
-  - *Size*: ~40 B.
+- [x] **C2 -- play one half, on its own chip**
+  - *What*: `SPACE` plays the half on screen. `L` goes through mode 1 to `$D400`; `R` goes
+    through mode 4 -- A3's one-stream mode -- to the second chip at `$DE00`. The child picks
+    the mode from `muHalf` and stores it in `muPlayMode` before the call, so the argument
+    setup and the `jsr kSidPlay` stay in one straight line (which is also what
+    `check-lib-call-args.py` insists on).
+  - *Where*: `musedit.inc` (`muPlayMode`, the child's mode select, `muSidCfg`'s `$DE00`),
+    `docs/musedit.md`.
+  - *Test*: `tests/vice/musedit.py` -- a mono tune moves `$D400` and leaves `$DE00` alone;
+    `V` to `R` then `SPACE` moves `$DE00` and leaves `$D400` silent; `V` while playing is
+    refused. Passed in a scratch session (11:01).
+  - *Size*: measured **+18 B** over the pre-C1 child.
+  - *Correction found on the way*: the second chip's base is **$DE00, a machine convention**,
+    not a value the kernel publishes -- `sidChip2Lo/Hi` are what a *running* dual play
+    publishes, and they read 0 while idle. Taking the base from them made every mode 2/4
+    call `sidPlayBad`; `sidplay.asm` hard-codes the same `$00`/`$DE` pair.
 
-- [ ] **C3 -- the playhead on the half on screen**
+- [x] **C3 -- the playhead on the half on screen**
   - *What*: read the count A1 publishes for the half being drawn, so the cursor follows the
-    music it is showing. On `1+2` the half on screen decides which of the two counts is read.
-  - *Where*: `musedit.inc` `muPhSync` and the pair flag.
-  - *Test*: give the two halves different tempos; on half 2 the head's `BAR`/`ROW` follows
-    half 2's own walk, and on half 1 half 1's.
-  - *Size*: ~30 B.
+    music it is showing.
+  - *How*: the two clocks are a constant apart in kernel data (`sidPosTick2` minus
+    `SID_POS_TICK`), so `muPhSync` and `muPlayToggle` set `X` to 0 or that difference and read
+    `MU_POS_BLOCK+6,x` -- five bytes, no pointer, no branch inside the scan. On a pair played
+    `1+2`, the half on screen picks which clock the playhead follows.
+  - *Where*: `musedit.inc` (`muPhSync`, `muPlayToggle`).
+  - *Test*: `musedit.py` -- on half `R` the head's `BAR`/`ROW` follow the right half's own walk.
+  - *Size*: measured **+18 B**.
 
-- [ ] **C4 -- play from the cursor, for a pair**
+- [x] **C4 -- play from the cursor, for a pair**
   - *What*: the silent fast-forward is one jiffy count for the whole play, so both halves
-    arrive where their own tempo puts them. Confirm that is what the player already does and
-    that the child passes the count for a pair.
-  - *Test*: `SPACE` at bar 5 with `1+2`; each chip sounds what the same half sounds when
-    played alone from bar 5.
-  - *Size*: ~10 B, or nothing if the config already carries it.
+    arrive where their own tempo puts them.
+  - *Answer*: nothing to do. `kArg+4/+5` (the start jiffy) is one number the player applies to
+    both streams -- `sidSongInitAll` starts them with the same count -- so a pair fast-forwards
+    together to the row the cursor was on. The config already carries it.
+  - *Size*: **0 B**.
 
-- [ ] **C5 -- `v` while the music plays**
-  - *What*: allow the switch during a play, and take the playhead from the other half's own
-    clock (C3). Behind it sits whichever mechanism C0 chose.
-  - *Test*: start `1+2` on `axelf`, let it run to the middle, press `v`: the score becomes
-    the other half at the same instant, the music does not stutter, the head's `BAR`/`ROW`
-    count the other half's rows, and the piano dots come from its notes. Then `v` back.
-  - *Size*: ~30 B on top of C0's answer.
+- [ ] **C5 -- `v` while the music plays -- BLOCKED on C1**
+  - *What was tried*: the switch as the view's own business -- the band keeps its row and the
+    follow closes the gap, which C0 showed is the only affordable shape.
+  - *Why it cannot land now*: it only makes musical sense while **both** halves are playing
+    (C1), because `SPACE` otherwise plays the half on screen and a switch would silence the
+    music you can see. C1 is not affordable, so `V` stays refused during a pass
+    (`? stop first`), which is what the editor did before this item.
+  - *If C1 ever lands*: `muHalfKey` asks `muPlayOn` instead of refusing, and `mhkShow` keeps
+    `muTop` when a pass is running instead of resetting it -- the two-step change is 14 bytes.
+  - *Test when it lands*: `SPACE` on a pair, `V` mid-pass, the marker flips and the head's
+    `BAR`/`ROW` follow the other half's clock.
 
 ## Phase D -- the edges, and the docs
 

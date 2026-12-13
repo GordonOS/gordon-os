@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '267',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '263',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
@@ -217,8 +217,10 @@ Check 'sidChip2 401E     :' (Occupied 0x401E 0x401F) 'the second SID chip''s pub
 Check 'taskKeyWait 4034  :' (Occupied 0x4034 0x4047) 'taskKeyWait (20B) fills the gap between savedSP and taskState ($4050)'
 Check 'sidPosTick2 4048  :' (Occupied 0x4048 0x4049) 'the second stream''s play clock (2B, sid.lib writes it)'
 Check 'sidFlag2 404A     :' (Occupied 0x404A 0x404A) 'the second stream''s tune flag (1B, sid.lib writes it)'
-$hit = @($runs | Where-Object { $_.Range -eq '404B-404F' })
-Check 'data gap 404B     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 5) ('{0} bytes free between sidFlag2 and taskState' -f ($hit | ForEach-Object { $_.Size }))
+Check 'sidMeasure 404B   :' (Occupied 0x404B 0x404C) 'the measure stream 0 last declared with MS# (2B, sid.lib writes it)'
+Check 'sidMeasure2 404D  :' (Occupied 0x404D 0x404E) 'the measure stream 1 last declared (2B, sid.lib writes it)'
+$hit = @($runs | Where-Object { $_.Range -eq '404F-404F' })
+Check 'data gap 404F     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte free between sidMeasure2 and taskState' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprmult lib 429C :' (Occupied 0x429C 0x42B6) 'sprmult.lib''s five call entries (jmp libTrap) + its name string, 27B'
 $hit = @($runs | Where-Object { $_.Range -eq '42B7-4303' })
 Check 'pocket 42B7       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 77) ('{0} bytes free after sprmult.lib''s entries, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))

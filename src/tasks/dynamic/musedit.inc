@@ -349,7 +349,13 @@
                                //   windows -- 0-2 are the editor's, one per voice, and
                                //   3-5 are the player's, handed over in kSidPlay's
                                //   config block so the child pages the same file the
-                               //   editor edits (see muWinSeat)
+                               //   editor edits (see muWinSeat, muSidCfg).
+                               //   WARNING: a pair played from the editor would need three
+                               //   more (one set per stream) and they cannot be had -- with
+                               //   them taken, the pool's largest free run is 9 pages and
+                               //   sid.lib's 17 can never load, so the play dies with
+                               //   "? no player". docs/plans/musedit-stereo.md carries the
+                               //   measurement.
 .const MU_SCR_PAGES  = 255     // <base>.wrk holds this many 256-byte pages: 65280
                                //   bytes is the whole of a 16-bit file size, and a
                                //   write past EOF is refused, so the image must have
@@ -967,8 +973,8 @@ muHalfKey:
     lda #M_NOSTR
     jmp muMsgGo
 mhkGo:
-    jsr muPlaying
-    bcs mhkRts
+    jsr muPlaying               // the music is the half on screen's own, so a switch
+    bcs mhkRts                  //   under it would leave the other half silent: stop first
     lda muHalf
     eor #1
     sta muHalf
@@ -989,7 +995,7 @@ mhkGo:
     jmp muStatus                // MU_STR is the reason
 mhkShow:
     jsr muTuneView
-    lda #0
+    lda #0                      // a look at a stopped tune starts at its top
     sta muTop
     sta muTop+1
     sta muToff
@@ -3016,7 +3022,7 @@ muDrawHead:
     beq mdhNoMark               //   has only one, so the row stays as it was
     lda muHalf                  //   the two markers are adjacent ids, one per half
     clc
-    adc #M_SID1
+    adc #M_SIDL
     jsr muMsg
 mdhNoMark:
     lda #M_TEM2
@@ -9647,7 +9653,11 @@ mbisRts:
 //  costs no RAM however long it is: the child reads the same file the editor edits,
 //  so an edit is heard on the next pass with no copy at all.
 
-// --- muSidCfg -- the 9-byte kSidPlay config: the file's offset, then three windows ---
+// --- muSidCfg -- the child's kSidPlay config: a stream's file offset, then windows 3-5 ---
+//  Nine bytes, the block both paged modes read: mode 1 takes the file's offset and three
+//  windows and plays them on $D400, mode 4 takes the same nine and writes them to the chip
+//  it is given in kArg+6/+7. The editor records the half on screen in `muSFrec`, so what is
+//  configured is always the half the keys are on.
 muSidCfg:
     lda muSFrec+2               // the working file's filesystem offset, lo/mid/hi
     sta muSidCfgB
@@ -9721,7 +9731,12 @@ muPtStart:
     lda #0
     sta muPlayHush              // arm a fresh stop
     jsr muPlayBase              // the tick the cursor's row starts at
-    lda MU_POS_BLOCK+6          // the published count is the last pass's until the
+    ldx #0                      // the published count is the half on screen's own clock
+    lda muHalf                  //   -- the same one muPhSync follows
+    beq muPsOld
+    ldx #(sidPosTick2 - (MU_POS_BLOCK+6))
+muPsOld:
+    lda MU_POS_BLOCK+6,x        // the published count is the last pass's until the
     sta muPhOld                 //   player restarts it, so the playhead holds the
     lda #1                      //   cursor's row until the music reaches it
     sta muPhWait
@@ -9894,11 +9909,16 @@ muPlayhead:
 //  voice's counter at 1 and increments before it processes.
 //  Clobbers A, X, Y and kArg.
 muPhSync:
-    lda MU_POS_BLOCK+6          // SID_POS_TICK = MU_POS_BLOCK + 6: the block is
+    ldx #0                      // the half on screen's own clock: stream 0's count is
+    lda muHalf                  //   in the position block, stream 1's is its own pair
+    beq muPsClock               //   of bytes (kernel-shared.inc), and the two differ
+    ldx #(sidPosTick2 - (MU_POS_BLOCK+6))   //   by a constant, so X indexes the read
+muPsClock:
+    lda MU_POS_BLOCK+6,x        // SID_POS_TICK = MU_POS_BLOCK + 6: the block is
     sec                         //   contiguous, so the low byte is +6 and the high +7
     sbc #1
     sta kArg
-    lda MU_POS_BLOCK+7
+    lda MU_POS_BLOCK+7,x
     sbc #0
     cmp #$ff                    // a count of zero wraps: no jiffy has played yet
     bne muPsPub
@@ -9908,7 +9928,7 @@ muPsPub:
     sta kArg+1
     lda muPhWait                // the count belongs to ONE pass, and a stop leaves it
     beq muPsLook                //   where the music stopped: until the player publishes
-    lda MU_POS_BLOCK+6          //   a different value the view must not chase it. The
+    lda MU_POS_BLOCK+6,x        //   a different value the view must not chase it. The
     cmp muPhOld                 //   published byte, against the one recorded at the
     beq muPsRts                 //   start -- the adjusted low byte below is a different
     lda kArg+1                  //   number and would never match. Then the player is
@@ -10820,13 +10840,30 @@ muMbDone:
 //  page and never run at once.
 muMusicThread:
     lda muPlayQuit
-    bne muMtExit
+    beq mtNoQuit
+    jmp muMtExit                // the parent is going: the exit is out of branch range
+mtNoQuit:
     lda muPlayOn
-    beq muMtIdle
-    lda #<muSidCfgB               // mode 1: this is the 9-byte config, not the tune
+    bne mtPlayOn
+    jmp muMtIdle                // nothing asked for: the idle loop is out of range
+mtPlayOn:
+    lda #<muSidCfgB             // the stream config modes 1 and 4 read
     sta kPtr
     lda #>muSidCfgB
     sta kPtr+1
+    lda muHalf                  // mode 1 plays the left half on $D400; with the right
+    bne mtRight                  //   half on screen that music belongs to the second chip
+    lda #1
+    sta muPlayMode
+    jmp mtSetup
+mtRight:
+    lda #0                      // mode 4's chip: the SID Symphony address, $DE00 -- a
+    sta kArg+6                  //   machine convention, which is why sidplay writes the
+    lda #$de                    //   same pair. The register offset is shared between the
+    sta kArg+7                  //   chips, so the low byte must be zero.
+    lda #4
+    sta muPlayMode
+mtSetup:
     lda #MU_MUS_DELAY
     sta kArg                    // ticks per jiffy
     lda #MU_MUS_REPEATS
@@ -10839,12 +10876,14 @@ muMusicThread:
     lda muPhBaseHi
     sta kArg+5
     lda #1                      // a play attempt is made: kSidHush from the parent
-    sta muSidOk                 //   is only safe once sid.lib has loaded. A stays 1:
-    jsr kSidPlay                //   mode 1 = <base>.wrk paged through windows 3-5; a
-                                //   wrong mode reads the config as a tune image
+    sta muSidOk                 //   is only safe once sid.lib has loaded
+    lda muPlayMode
+    jsr kSidPlay
     bcs muMtRefused             // refused: another task owns the SID
     lda muPlayOn
-    beq muMusicThread           // we were hushed: the parent asked for the stop
+    bne mtStillOn               // we were hushed: the parent asked for the stop, and the
+    jmp muMusicThread           //   loop's top is out of branch range
+mtStillOn:
     lda #0                      // the tune ran to its last row: stop here and let
     sta muPlayOn                //   the parent rewind the score
     lda #1
@@ -11013,11 +11052,12 @@ muSsEnd:
 muTmpName:  .fill 12, 0         // <base>.tmp, the name a replacement is built under
 muPair:     .byte 0             // 1 = a <base>.str is there: the tune has two halves
 muWant2:    .byte 0             // 1 = the command line asked for a two-chip tune
+muPlayMode: .byte 0             // the kSidPlay mode the child's next play uses
 muHalf:     .byte 0             // the half on screen: 0 = the left one, 1 = the right
 muDirtyB:   .byte 0             // the half that is NOT on screen has unsaved edits
 muLen2:     .fill 4, 0          // the other half's MU_LEN/MU_FLEN, while it waits
 .assert "the length words are adjacent", MU_FLEN == MU_LEN+2 ? 1 : 0, 1
-.assert "the half markers are adjacent ids", M_SID2 == M_SID1+1 ? 1 : 0, 1
+.assert "the half markers are adjacent ids", M_SIDR == M_SIDL+1 ? 1 : 0, 1
 //  (the state that lives in zero page is declared at the top of this file)
 muScrCnt:   .byte 0             // ...and a counter for it
 muScrLen:   .word 0             // ...and its length (256 is stored as a high byte of 1)
@@ -11252,7 +11292,8 @@ muPlaySlot: .byte $ff           // the child's slot, $ff = no child
 muPlayRefd: .byte 0             // the child sets this when the SID is busy
 muSidOk:    .byte 0             // a play attempt was made (sid.lib may be loaded)
 muReapCnt:  .byte 0             // countdown while waiting for the child to exit
-muSidCfgB:  .fill 9, 0          // kSidPlay mode 1: the file's FS offset, then windows 3-5
+muSidCfgB:  .fill 9, 0          // kSidPlay modes 1 and 4: the file's FS offset, then
+                                //   windows 3-5. Mode 4 adds the chip's base in kArg+6/7
 // --- the playhead: the player publishes its own count, the walk rings the dots ---
 muPhFrame:  .byte 0             // frameCount at the last playhead update
 muPhOld:    .byte 0             // ...the count the pass started with, to tell them apart
@@ -11294,6 +11335,7 @@ muUndoBank: .byte 0             // ...and its bank
 //  cursor page names a real page of it.
 .assert "the undo stack fits this slot's REU workspace", MU_UNDO_SIZE <= REU_WS_SIZE ? 1 : 0, 1
 .assert "the undo stack is whole pages", (MU_UNDO_SIZE / 256) * 256 == MU_UNDO_SIZE ? 1 : 0, 1
+
 
 
 

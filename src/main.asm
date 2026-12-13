@@ -626,7 +626,16 @@ sidPosTick2Byte:
 sidFlag2Byte:
     .byte 0
 .assert "sidFlag2 follows sidPosTick2", sidFlag2Byte, sidFlag2
-// --- $404B-$404F: FREE (5B) ---
+//  sidMeasure/sidMeasure2 (kernel-shared.inc): the measure number each stream last
+//  declared with MS#, a plain 0-999 value. A tune declares it and never advances it,
+//  so it says where the music has been placed, not where it has reached.
+sidMeasureByte:
+    .byte 0, 0
+.assert "sidMeasure follows sidFlag2", sidMeasureByte, sidMeasure
+sidMeasure2Byte:
+    .byte 0, 0
+.assert "sidMeasure2 follows sidMeasure", sidMeasure2Byte, sidMeasure2
+// --- $404F: FREE (1B) ---
 .pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---

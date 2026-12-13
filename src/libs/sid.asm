@@ -191,6 +191,10 @@ sidClaim:
     sta sidStop                  // a fresh player has nothing to stop for
     sta sidFlag                  // ...and no tune has written its flag yet
     sta sidFlag2                 //   ...in either stream's byte
+    sta sidMeasure               // ...and no measure has been declared yet, in either
+    sta sidMeasure+1             //   stream: a reader must not see the last tune's
+    sta sidMeasure2
+    sta sidMeasure2+1
     sta sidResident              // ...and the play starts on the left stream, so a
                                  //   mono tune's FLG lands in sidFlag, not sidFlag2
     sta sidplay.SidChipLo        // A is 0: the base of chip 1 is $D400 ...

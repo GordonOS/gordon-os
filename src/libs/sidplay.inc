@@ -1621,13 +1621,25 @@ rc____11110:            lsr
                         // 01 011110    $00-$FF   MS#  Measure # (256-511)
                         // 10 011110    $00-$FF   MS#  Measure # (512-767)
                         // 11 011110    $00-$E7   MS#  Measure # (768-999)
-//  The measure number is display state in the original player, and nothing in this
-//  port reads WorkMeasureLo/Hi, so the two stores are commented out. The decode is
-//  kept: `pla` still consumes the option byte, so the stream advances as before and
-//  a reader that wants the number reads it from the .mus image, not from here.
-rc___0111_1_MSN:        pla
-//                      sta WorkMeasureHi,x
-//                      sta WorkMeasureLo,x
+//  The original kept the number in its own work array for its host program's screen;
+//  here it is PUBLISHED, so a task driving the player can read where the music was
+//  placed. The two bytes are a plain 0-999 value: the high part arrives in the
+//  command byte's two top bits (pattern aa011110), shifted right twice by the
+//  dispatch, so five shifts leave it in bits 1-0. The voice in X is parked across the
+//  store -- the stream continues with it -- in the first byte of the original's own
+//  measure array, which nothing reads in this port.
+rc___0111_1_MSN:        lsr                             // A = the measure's high part
+                        lsr
+                        lsr
+                        lsr
+                        lsr
+                        stx WorkMeasureLo
+                        ldx sidResident
+                        asl                             // x = 0 or 2: the stream's own word
+                        sta sidMeasure+1,x
+                        pla                             // the operand is the low byte
+                        sta sidMeasure,x
+                        ldx WorkMeasureLo
                         rts
 
                         // Command: JIF Command (-200 to 757) Adjusts WorkCiaTimerA altering the length of a jiffy (no longer 1/60 second)

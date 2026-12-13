@@ -39,12 +39,30 @@ def make_test_pair(image):
     """A copy of the image with `katmand.str` beside `katmand.mus` -- the same tune
     as both halves, so each stream executes the same FLG and the two published flag
     bytes must both take its value. Written to a copy: the image named on the
-    command line is never touched."""
+    command line is never touched.
+
+    It also writes `msnum.mus`/`msnum.str`: `katmand` with `MS# 5` (the pair
+    `1E 05`) put at the head of voice 1 of the left half and `MS# 9` (`1E 09`) at the
+    head of the right half's, so a play declares a different measure in each stream
+    and the two published words have something exact -- and independent -- to report.
+    The length word grows by the two bytes; the other two voices follow it, so their
+    offsets move by themselves."""
     import reufs
     out = ROOT / "temp" / "sidstereo-image.bin"
     shutil.copyfile(image, out)
     img = reufs.ReuImage(out)
-    img.put("katmand.str", img.get("katmand.mus"))
+    tune = img.get("katmand.mus")
+
+    def declared(measure):
+        assert tune[8:10] != b"\x1e\x05", "the tune already declares a measure"
+        voice1 = (tune[2] | (tune[3] << 8)) + 2
+        return (bytes(tune[:2])
+                + bytes([voice1 & 0xFF, voice1 >> 8, tune[4], tune[5], tune[6], tune[7]])
+                + bytes([0x1E, measure]) + bytes(tune[8:]))
+
+    img.put("msnum.mus", declared(5))
+    img.put("msnum.str", declared(9))
+    img.put("katmand.str", tune)
     img.save()
     return str(out)
 
@@ -152,6 +170,14 @@ def base(s):
     return list(s.peek("sidChip2LoByte", 2))
 
 
+def measures(s):
+    """Both published MS# declarations at one instant: stream 0's word and stream 1's."""
+    one = s.m.mem_get(s.S["sidMeasureByte"], 2)[1]
+    two = s.m.mem_get(s.S["sidMeasure2Byte"], 2)[1]
+    s.m.resume()
+    return one[0] | (one[1] << 8), two[0] | (two[1] << 8)
+
+
 # =====================================================================
 #  Two chips
 # =====================================================================
@@ -249,6 +275,24 @@ try:
     kill_sidplay(s)
     hushed = set(x for sample in trace(s, (CHIP2,), n=2)[0] for x in sample)
     check("A3: killing mode 6 hushes the second chip", hushed == {0}, str(sorted(hushed)))
+    s.cmd("sidrst", 2)
+
+    # --- A4: the measure each stream declares ---
+    s.cmd("run sidplay msnum 1 0 0 3", 4)     # a pair: the left declares 5, the right 9
+    check("A4: the player is running", sid_id(s) is not None)
+    seen = set()
+    for _ in range(24):
+        seen.add(measures(s))
+        time.sleep(0.25)
+    check("A4: each stream publishes its own MS# declaration", (5, 9) in seen,
+          str(sorted(seen)))
+    print("msnum pair measures: %s" % sorted(seen), flush=True)
+    kill_sidplay(s)
+    s.cmd("sidrst", 2)
+    s.cmd("run sidplay axelf 1 0 0 4", 4)     # a tune that declares no measure
+    check("A4: a new play starts with both measures at zero", measures(s) == (0, 0),
+          str(measures(s)))
+    kill_sidplay(s)
     s.cmd("sidrst", 2)
 finally:
     s.close()
