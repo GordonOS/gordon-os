@@ -994,11 +994,18 @@ mhkGo:
     jmp muStatus                // MU_STR is the reason
 mhkShow:
     jsr muTuneView
-    lda #0                      // a look at a stopped tune starts at its top
-    sta muTop
+    jsr muRedrawAll             // the window keeps its row and its offset: a switch
+    ldx #MU_GRID_TOP            //   shows the other half where the first one was,
+    lda muLnTbHi,x              //   so pressing V twice comes back to the same place
+    cmp #$ff
+    bne mhkDone
+    lda #0                      // the other half ends above that row, so its top is
+    sta muTop                   //   all it has to show
     sta muTop+1
     sta muToff
     jmp muRedrawAll
+mhkDone:
+    jmp muKeyIdle
 mhkRts:
     rts
 

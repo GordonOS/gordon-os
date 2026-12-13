@@ -289,6 +289,21 @@ try:
     s.keys([" "]); time.sleep(2.0)
     s.keys(["q"]); time.sleep(3)
 
+    # --- V keeps the place: the other half opens at the same TICK ---
+    s.cmd("run musedit axelf", 12)
+    s.keys([" "]); time.sleep(4.0)                  # play into the tune
+    s.keys([" "]); time.sleep(1.5)                  # stop: the cursor stays on that row
+    before = s.screen()[0]
+    s.keys(["v"]); time.sleep(3.0)                  # the other half, at the same tick
+    after = s.screen()[0]
+    s.keys(["v"]); time.sleep(3.0)                  # and back again
+    back = s.screen()[0]
+    s.note("half switch keeps the tick: %r -> %r -> back to %r (same as before: %s)"
+           % (before, after, back, back == before))
+    s.note("the switch did NOT start at the top: %s" % ("BAR 1 R" not in after))
+    s.snap("musedit after a half switch", 10)
+    s.keys(["q"]); time.sleep(3)
+
     # --- B2: a mono tune has no second half ---
     s.cmd("run musedit commodo", 12)
     s.keys(["v"])

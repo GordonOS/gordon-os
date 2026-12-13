@@ -662,6 +662,12 @@ copy (`<base>.wrk` and `<base>.wrs`), so switching away and back does not lose w
 saved yet. Both working copies are opened when the tune is, so the first `SPACE` plays the pair
 whether or not you have looked at the right half yet.
 
+**A switch keeps your place**: `V` shows the other half at the same row, with the cursor on the
+same line, so pressing it twice puts you back exactly where you were — the two channels of a pair
+are read against each other, and a switch that jumped to the top would lose the comparison. The
+only exception is a half that ends above the row you are on: it has nothing there to show, so it
+opens at its own top instead.
+
 Two things follow from "the half on screen is the tune you edit":
 
 - **A save writes both halves**: the one you are looking at, and the other one as well if

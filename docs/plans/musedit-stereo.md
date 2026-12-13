@@ -311,17 +311,24 @@ between.
     together to the row the cursor was on. The config already carries it.
   - *Size*: **0 B**.
 
-- [ ] **C5 -- `v` while the music plays -- BLOCKED on C1**
-  - *What was tried*: the switch as the view's own business -- the band keeps its row and the
-    follow closes the gap, which C0 showed is the only affordable shape.
-  - *Why it cannot land now*: it only makes musical sense while **both** halves are playing
-    (C1), because `SPACE` otherwise plays the half on screen and a switch would silence the
-    music you can see. C1 is not affordable, so `V` stays refused during a pass
-    (`? stop first`), which is what the editor did before this item.
-  - *If C1 ever lands*: `muHalfKey` asks `muPlayOn` instead of refusing, and `mhkShow` keeps
-    `muTop` when a pass is running instead of resetting it -- the two-step change is 14 bytes.
-  - *Test when it lands*: `SPACE` on a pair, `V` mid-pass, the marker flips and the head's
-    `BAR`/`ROW` follow the other half's clock.
+- [x] **C5 -- `v` while the music plays -- stays refused; the place is kept instead**
+  - *Decision (the user's)*: `V` keeps refusing during a pass (`? stop first`). Switching the
+    view under a running pair would have to re-point the playhead and the walk at the other
+    half mid-jiffy, and the editor's own windows are what the band is drawn from, so the
+    refusal stays.
+  - *What changed instead*: **a switch keeps your place.** `mhkShow` no longer resets the
+    window to row 0 -- `muTop`, the line offset and the cursor's screen line survive the
+    exchange -- so the other half is walked to the same row and pressing `V` twice comes back
+    to exactly the row you left. The head's `BAR`/`ROW` follow, which is what "where I am"
+    means on screen. If the other half ends above that row, the view falls back to its top
+    rather than drawing an empty band (the band's first line has no table entry).
+  - *Why not the tick*: a first attempt anchored the switch on the tick of the cursor's row and
+    seeked the walk to it. It hangs when the walk's row tick does not advance, and a tick the
+    other half never reaches lands past its end -- an empty band. Rows are what the grid and
+    the head are drawn in, they cannot run past the tune, and the halves of a pair are the
+    same music in the same row units, so the row is both the cheaper and the safer anchor.
+  - *Test*: `tests/vice/musedit.py` -- play into `axelf`, stop at `BAR 2 R31`, `V` shows
+    `axelf R ... BAR 2 R31`, `V` again returns to `axelf L ... BAR 2 R31` exactly.
 
 ## Phase D -- the edges, and the docs
 
