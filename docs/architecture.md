@@ -1,4 +1,4 @@
-﻿# GordonOS Architecture
+# GordonOS Architecture
 
 > Preemptive multitasking kernel for the Commodore 64
 
