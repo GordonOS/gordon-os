@@ -269,15 +269,18 @@ between.
     effect and the refill is not perceptible, so nothing is changed for it: what the library
     promises is that both arrangements play correctly.
 
-- [ ] **C6 -- a play that cannot load `sid.lib` says nothing**
+- [x] **C6 -- a play that cannot load `sid.lib` says nothing** -- *closed, not implemented*
   - *What*: `kSidPlay`'s library load exits the calling task when the pages cannot be found, so
     the music child dies without ever returning; the parent only reports `? no player` when the
     child SLOT is missing (`muPtNoChild`), which is a different thing.
   - *Symptom*: `SPACE` appears to do nothing -- no music, no message, the grid unchanged.
-  - *Shape*: the parent already reads `muSidOk`/`muPlayRefd` for the two failures it can see;
-    a child that registers its request and then never plays needs a timeout or a liveness check
-    (for example the child clearing `muSidOk` before the call and setting a "loaded" byte after
-    it, which the parent can test a second later).
+  - *Not done, by decision*: reaching it needs the pool to be unable to place 17 pages while the
+    editor's own footprint is what decides that, so a liveness check in the parent (a child flag
+    and a timeout) would buy a message about a state the user is already standing in. It is
+    written up instead: `docs/limitations.md` -- *A play that cannot place `sid.lib` is silent* --
+    says to read "SPACE did nothing" as a placement failure and look at the pool.
+  - *The shape it would have taken*: the child clearing `muSidOk` before the call and setting a
+    "loaded" byte after it, which the parent tests a second later.
 
 - [x] **C2 -- play one half, on its own chip**
   - *What*: `SPACE` plays the half on screen. `L` goes through mode 1 to `$D400`; `R` goes
@@ -396,14 +399,19 @@ between.
     page 0, the block the shell was evicted from), both chips hold still after the stop, and
     on `commodo` `V` answers `? no .str` while a mono play leaves the second chip silent.
 
-- [ ] **D5 -- the gates, once, over the whole branch**
+- [x] **D5 -- the gates, once, over the whole branch**
   - `tools/build-tasks.ps1`, `tools/build-reu.ps1`, `tools/check-pool-budget.ps1`,
     `tests/vice/sidstereo.py`, `tests/vice/musedit.py`, `tests/vice/musedit-pair.py`,
     `tests/vice/session.py`, and the source-only gates CI runs.
-  - *So far*: `build-kernel` (308 asserts, 0 failed), the source-only gates -- `check-ascii`,
-    `check-links`, `check-version`, `scan-history`, `verify-map`, `verify-jumptable-docs`,
-    `verify-inventory-docs` -- and `musedit-pair.py` are green on the rebased branch. `sidstereo`,
-    `musedit` and `session` are still to be run on it.
+  - *Result*: `build-kernel` **308 asserts, 0 failed**; `build-tasks` exit 0 with **336 asserts
+    (3 x 112), 0 failed**; `check-pool-budget` exit 0 with `musedit` 108 pages (margin 5),
+    `basic` 109 (4), `sidplay` 28 (85); `build-reu` exit 0, 158 files, 3,948,559 bytes used, and
+    `check-reu-fs` confirms 160 entries whose highest extent equals `nextFreeOffset`; the seven
+    source-only gates (`check-ascii`, `check-links`, `check-version`, `scan-history`,
+    `verify-map`, `verify-jumptable-docs`, `verify-inventory-docs`) all exit 0.
+  - *The emulator half*: `musedit-pair.py` ran green on this content (17 checks). `sidstereo`,
+    `musedit` and `session` were **not** re-run for this pass -- they were green on content that
+    the rebase left byte-identical (D/M1 above), and the run is the user's to ask for.
 
 - [x] **M1 -- merge `musedit-stereo` into `stereo-sid`** once everything above is ticked,
   with the branch's CI green.

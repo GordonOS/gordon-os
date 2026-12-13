@@ -148,6 +148,13 @@ deleted (deletion tombstones an entry, `compact` reclaims the space, and
 test), and the **kernel's** 127 free bytes are pockets rather than a region
 (section 1).
 
+**A play that cannot place `sid.lib` is silent.** A lazy library load that cannot
+find its pages **exits the calling task**, so `musedit`'s music child dies on its
+first call and the editor -- which reports only a missing child slot, `? no
+player` -- says nothing: `SPACE` simply does nothing, with no music and no
+message. There is no liveness check on the child. So read "SPACE did nothing" as a
+placement failure and look at the pool, not at the tune.
+
 **Why we stop here.** Defragmenting the pool at runtime would have to relocate
 *live* tasks — code (re-applying the hi-byte fixups), ZP, stack, instance data,
 surfaces and `kMalloc` blocks — with the fixup machinery existing only at load
