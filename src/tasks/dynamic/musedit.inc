@@ -407,6 +407,7 @@ muSidFree:
     jsr muParseName             // C=1: no name, too long, or a '.' in it
     bcs muBadName
     jsr muNameSetup             // <base>.mus, in screen codes
+    jsr muPairProbe             // a <base>.str beside the tune makes it a pair
     jsr muPtrInit               // the pointer, or a refusal when there is no mouse
     jsr muWinInit               // the three read windows, taken once for the session
     bcc muWinTaken
@@ -530,10 +531,13 @@ muPnBad:
     sec
     rts
 
-// --- muNameSetup -- the FS names: the base name with .mus, .wrk and .tmp on the end ---
+// --- muNameSetup -- the FS names: the base name with .mus, .wrk, .tmp and .str on the end ---
 //  FS names are SCREEN CODES, so the letters come from character literals under
 //  the file's encoding, not from a PETSCII string. A 7-character base reaches
-//  exactly the 11 the filesystem allows, so all three names fit.
+//  exactly the 11 the filesystem allows, so all four names fit.
+//  The extensions are one string of three letters per name, in name order, so Y is
+//  the LETTER position and muExtTab+0, +3, +6 and +9 are the four rows -- one Y
+//  addresses all four names and the three letters are one loop, not twelve stores.
 muNameSetup:
     ldx #0
 muNsLp:
@@ -543,6 +547,7 @@ muNsLp:
     sta muFsName,x
     sta muSFName,x
     sta muTmpName,x
+    sta muStName,x
     inx
     bne muNsLp                  // a 7-character name ends the loop, never wraps
 muNsExt:
@@ -550,29 +555,33 @@ muNsExt:
     sta muFsName,x
     sta muSFName,x
     sta muTmpName,x
-    lda #'m'
-    sta muFsName+1,x
-    lda #'w'
-    sta muSFName+1,x
-    lda #'t'
-    sta muTmpName+1,x
-    lda #'u'
-    sta muFsName+2,x
-    lda #'r'
-    sta muSFName+2,x
-    lda #'m'
-    sta muTmpName+2,x
-    lda #'s'
-    sta muFsName+3,x
-    lda #'k'
-    sta muSFName+3,x
-    lda #'p'
-    sta muTmpName+3,x
+    sta muStName,x
+    inx
+    ldy #0
+muNsCh:
+    lda muExtTab,y              // '.mus': m, u, s by letter position
+    sta muFsName,x
+    lda muExtTab+3,y            // '.wrk'
+    sta muSFName,x
+    lda muExtTab+6,y            // '.tmp'
+    sta muTmpName,x
+    lda muExtTab+9,y            // '.str'
+    sta muStName,x
+    inx
+    iny
+    cpy #3
+    bne muNsCh
     lda #0
-    sta muFsName+4,x
-    sta muSFName+4,x
-    sta muTmpName+4,x
+    sta muFsName,x
+    sta muSFName,x
+    sta muTmpName,x
+    sta muStName,x
     rts
+
+//  muExtTab -- the four extensions, three letters each in name order, so Y is the
+//  LETTER position and the rows sit at +0, +3, +6 and +9.
+muExtTab:
+    .text "muswrktmpstr"        // .mus, .wrk, .tmp, .str
 
 // ==========================================
 //  The tune image
@@ -788,6 +797,26 @@ muWinFlush:
     jsr muWinPtr
     jsr kReuWriteAt
     jmp muWinOut
+
+// --- muPairProbe -- is there a <base>.str beside the tune? ---
+//  The right-hand half's file is what makes a tune a pair, the same test
+//  sidplay's auto mode makes, so the editor keeps no mode of its own that could
+//  disagree with the filesystem. Absent means a mono tune: one image, and the
+//  half keys have nothing to act on. It runs BEFORE muLoad, which is what lets it
+//  borrow muFrecPt's pointer -- muLoad overwrites that record immediately -- and
+//  muPair needs no clearing: the image is copied per instance, so it starts at 0.
+muPairProbe:
+    lda #<muStName
+    sta kArg
+    lda #>muStName
+    sta kArg+1
+    jsr muFrecPt
+    jsr kReuOpen
+    bcs mppRts
+    lda #1
+    sta muPair
+mppRts:
+    rts
 
 // ==========================================
 //  The scratch file
@@ -2783,6 +2812,11 @@ muDrawAll:
 muDrawHead:
     jsr muClearRow0
     jsr muNameAt
+    lda muPair                  // a pair says which half is on screen; a mono tune
+    beq mdhNoMark               //   has only one, so the row stays as it was
+    lda #M_SID1
+    jsr muMsg
+mdhNoMark:
     lda #M_TEM2
     jsr muMsg
     jsr muCurTem               // the tempo in force at the cursor's own row: a tune
@@ -10729,6 +10763,8 @@ muNewTuneEnd:
 muFsName:   .fill 12, 0         // <base>.mus in screen codes + NUL
 muSFName:   .fill 12, 0         // <base>.wrk, the working image
 muTmpName:  .fill 12, 0         // <base>.tmp, the name a replacement is built under
+muStName:   .fill 12, 0         // <base>.str, the right-hand half of a pair
+muPair:     .byte 0             // 1 = a .str is there: the tune has two halves
 muSFrec:    .fill 5, 0          // its record: size lo/hi, base lo/mid/hi
 //  (the state that lives in zero page is declared at the top of this file)
 muScrCnt:   .byte 0             // ...and a counter for it

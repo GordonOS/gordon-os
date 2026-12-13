@@ -106,17 +106,23 @@ land on `stereo-sid` first. The third is what selective play needs.
 
 No playback in this phase, so a failure here cannot be a SID fault.
 
-- [ ] **B1 -- open a pair**
-  - *What*: at startup probe `<base>.str`. Present means a pair: take a second scratch
-    `<base>.wrs` beside `<base>.wrk` and set the pair flag; the head then reads
-    `commodo 1  TEM 160  BAR 1 R0`. Absent means the editor is what it is today and `v`/`b`
-    answer `? no .str`.
-  - *Where*: `src/tasks/dynamic/musedit.inc` (the open path and the head), a 12-byte
-    `<base>.str` / `<base>.wrs` name buffer pair in the code image,
-    `assets/ui/musedit-msgs.txt` for the message.
-  - *Test*: `run musedit axelf` shows the marker and `dir *.wrs` shows the second scratch
-    while it runs; `run musedit commodo`, then `v`, prints `? no .str`.
-  - *Size*: ~60 B of code, 24 B of image data.
+- [x] **B1 -- open a pair**
+  - *What*: at startup probe `<base>.str`. Present means a pair: set the pair flag and the
+    head reads `commodo 1  TEM 160  BAR 1 R0`. Absent means the editor is what it is today.
+  - *Where*: `src/tasks/dynamic/musedit.inc` -- `muPairProbe` (called from `muMainGo`), a
+    fourth name in `muNameSetup` (`<base>.str`), the marker in `muDrawHead`;
+    `assets/ui/musedit-msgs.txt` gains `M_SID1` and (for B2) `M_NOSTR`.
+  - *Test*: `tests/vice/musedit.py` -- `run musedit axelf` shows `axelf 1` and
+    `run musedit commodo` shows no marker. Passed, on a fresh boot and after a play.
+  - *Size*: measured **+1 page** (`musedit` 105 -> 106, margin 7), 24 B of image data.
+  - *Deferred*: the second scratch `<base>.wrs` and the `.str` → `.wrs` copy move to B2,
+    where the half swap lives -- B1 needs neither to draw a marker, and the copy is the
+    same page loop `muLdCopy` already runs.
+  - *Kernel bug surfaced by this item*: the second `run` in a session came up with no
+    argument at all -- `dynFree` left the killer's `dataPtr` pointing into the loader's
+    name buffer, which the next spawn into that slot adopted as its instance buffer. Fixed
+    in `dfClearDone`; it hit the games and any task that exits while something is swapped
+    out, not musedit alone. Written up in the bug list.
 
 - [ ] **B2 -- `v` trades halves**
   - *What*: forget the held page per voice (`muWinReset`), point the window service at the

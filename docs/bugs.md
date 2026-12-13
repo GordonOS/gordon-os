@@ -19,6 +19,48 @@
 # ACTIVE BUGS
 
 
+## Bug #242 — a task that exits or kills while something is swapped out poisons its own instance-buffer record, so the NEXT spawn into that slot zeroes the shell's line buffer ✅ FIXED (2026-12-13)
+
+**Symptom.** `run musedit commodo`, play a tune, `q`, then `run musedit axelf`: the second
+editor comes up on its usage screen (`? name - run musedit <name>`) as if it had been given
+no name at all, and one more attempt later shows no editor at all while the shell stops
+responding to typed lines. Anything with two halves (`axelf`, `jmsbnd`) looked like it had
+lost its pair support; it happened with any name. It needs a *play* (or any other task big
+enough to force an eviction) earlier in the session, which is what made it look random.
+
+**Root cause.** `taskDataPtrLo/Hi[slot]` carries two meanings. `scAlloc` writes a task's
+**instance-buffer base** there when it spawns it, and `switchTask` writes the task's **live
+`dataPtr`** there every time it is switched away. Those are the same value only while the
+task never moves `dataPtr` — and `dynFree`, which runs on every exit and every kill, calls
+`dlRestore`, whose name setup points `dataPtr` at the restored task's buffer or at the
+loader's own name buffer. `dynFree` protected `kArg..+2` around that call (because
+`dlRestore` clobbers them) but never `dataPtr`, so a task that exited with something
+swapped out walked into the scheduler with a moved `dataPtr`; the scheduler saved it, and
+the slot's record then pointed at `$1D40` — the heap base, which is inside the *shell's*
+instance buffer. The next spawn into that slot matched the stale size (255), took
+`scAlloc`'s reuse path, and `scZeroBuf` zeroed the shell's `LINEBUF` before
+`dlCopyArgs` wrote the new task's argument bytes into it. So the editor started with an
+empty command line and the shell lost the line it was about to re-read.
+
+**Fix.** `dfClearDone` parks `dataPtr`/`dataPtr+1` across `jsr dlRestore` instead of
+`kArg..+2`. Nothing needs the `kArg` half any more: the kill cascade keeps its root in
+`dlCascadeRoot`/`dlCascadeFlag` and says so, and both callers (`sysKill`, `sysExit`)
+clobber `kArg` immediately afterwards. 24 bytes of park out, 12 in, so the loader band
+gains a 12-byte growth run at `$5292-$529D` (`tools/verify-map.ps1` now checks it).
+
+**Verified.** Voice 1 plays, the pair marker shows, and the same session then survives:
+`musedit` play → quit → `musedit axelf` (record stays `07:1e`, its own buffer);
+`gortris` (music child) → quit → `musedit`; `grknoid` killed from outside by
+RUN/STOP+RESTORE → `musedit`; and `musedit`'s own refusal screen (`run musedit commodo.mus`)
+→ any key → `musedit commodo` — the editor comes up each time and the shell keeps working.
+
+**Transferable rule.** An array that is both an allocator record and a saved-register slot
+must be written by whoever knows the *authoritative* value: a kernel routine that runs
+inside a task's call and moves a saved register (`dataPtr`, `kPtr`, `srcPtr`) has to put it
+back before returning, or every later save stores the clobber. Before adding a park to a
+task, check who else reads the value afterwards — here the `kArg` park was already dead,
+which is what paid for the correct one.
+
 ## Bug #241 — `sid.lib` made only the *voice* registers chip-relative, so a second chip at a non-page-aligned base was silent and corrupted chip 1 ✅ FIXED (2026-12-12)
 
 **Symptom.** None on the shipped configuration (a page-aligned `$DE00`), which is why it

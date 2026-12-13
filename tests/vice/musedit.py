@@ -53,5 +53,16 @@ try:
     s.cmd("pool", 3)
     s.snap("pool after musedit", 10)
     s.note("task states at the end: %s" % s.task_states())
+
+    # --- B1: the head says which half is on screen, and only a pair has one ---
+    s.cmd("run musedit axelf", 12)
+    pair_head = s.screen()[0]
+    s.note("pair head: %r -- half marker: %s" % (pair_head, "axelf 1" in pair_head))
+    s.snap("musedit on a pair", 4)
+    s.keys(["q"]); time.sleep(2)
+    s.cmd("run musedit commodo", 12)
+    mono_head = s.screen()[0]
+    s.note("mono head: %r -- no marker: %s" % (mono_head, "commodo 1" not in mono_head))
+    s.keys(["q"]); time.sleep(2)
 finally:
     s.close()
