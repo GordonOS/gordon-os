@@ -173,6 +173,28 @@ try:
     s.note("one save from half 1: %r" % said)
     s.keys(["q"]); time.sleep(3)
 
+    # --- B4: a new tune asked for as a pair ---
+    s.cmd("run musedit zzsong 2", 12)
+    s.note("a new pair's head: %r" % s.screen()[0])
+    s.keys(["v"]); time.sleep(2.5)
+    s.note("its second half: %r" % s.screen()[0])
+    s.keys(["i"]); time.sleep(0.8)                  # a row of silence, so it is not blank
+    s.keys(["v"]); time.sleep(2.5)
+    s.keys([0x53])                                  # one save: both files come into being
+    said = ""
+    for _ in range(20):
+        time.sleep(0.15)
+        said = s.screen()[0]
+        if "saved" in said:
+            break
+    s.note("saving the new pair: %r" % said)
+    s.keys(["q"]); time.sleep(3)
+    s.cmd("run musedit zzsong", 12)
+    s.note("the tune is a pair on the next run: %r" % s.screen()[0])
+    s.keys(["v"]); time.sleep(2.5)
+    s.note("and its second half is still there: %r" % s.screen()[0])
+    s.keys(["q"]); time.sleep(3)
+
     # --- B2: a mono tune has no second half ---
     s.cmd("run musedit commodo", 12)
     s.keys(["v"])
@@ -201,6 +223,9 @@ s.note("a save from half 1 wrote <base>.mus too: %s" % (fshash(s.image, "axelf.m
                                                         != fshash(a.image, "axelf.mus")))
 s.note("a mono tune's save made no <base>.str: %s" % ("commodo.str" not in names
                                                       and "commodo.mus" in names))
+s.note("the pair a new tune asked for: %s" % (["zzsong.mus", "zzsong.str"] ==
+                                              sorted(n for n in names
+                                                     if n.startswith("zzsong"))))
 s.note("both are still in the directory: %s" % ("axelf.mus" in names
                                                 and "axelf.str" in names))
 s.flush()

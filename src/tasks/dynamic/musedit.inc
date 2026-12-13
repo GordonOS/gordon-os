@@ -420,6 +420,8 @@ muWinTaken:
     bcc muMainGo
     jmp muPtrRefuse             // muLoad left the reason in MU_STR
 muMainGo:
+    jsr muPairNew               // `2` on the command line: the second half exists too
+    php                         // its answer, across the rest of the setup
     jsr muTuneView              // the image's own windows, player and row unit
     jsr muMusicInit             // spawn the music child
     lda #$18                    // the armed length: a 16th until the bar says
@@ -427,6 +429,12 @@ muMainGo:
     lda #4
     sta muKbdOct                // the note keys start at the middle octave
     jsr muDrawAll
+    plp
+    bcc muKeyGo
+    lda #M_NO_SCR               // that half's working copy could not be made: the tune
+    jsr muMsgSet                //   starts as the single-chip one it was
+    jsr muStatus
+muKeyGo:
     jmp muKeyLoop
 muBadName:
     jsr muDrawRefuse
@@ -484,7 +492,8 @@ muScrZero:
 //  name is a BASE name: muNameSetup appends .mus/.wrk/.tmp to it, so any extension on
 //  the command line would become a second one (a save would create "x.mus.mus"). The
 //  loader copied the command line into the instance buffer's first 64 bytes, so it
-//  is read before any field is written.
+//  is read before any field is written. A `2` after the name asks for a two-chip
+//  tune, which muPairNew builds when there is no <base>.str to be the pair already.
 muParseName:
     ldy #0
 muPnScan:
@@ -514,6 +523,20 @@ muPnCopy:
 muPnDone:
     lda #0
     sta muName,y
+    ldy muNameLen               // and whatever follows the name, for the pair request
+muPpLp:
+    lda (dataPtr),y
+    beq muPnRts
+    cmp #'2'
+    beq muPpYes
+    iny
+    cpy #24                     // the loader's argument area is 64 bytes long
+    bcc muPpLp
+muPnRts:
+    clc
+    rts
+muPpYes:
+    inc muWant2                 // `run musedit <name> 2`: a two-chip tune
     clc
     rts
 muPnBad:
@@ -972,6 +995,43 @@ mhkShow:
     sta muToff
     jmp muRedrawAll
 mhkRts:
+    rts
+
+// --- muPairNew -- `run musedit <name> 2`: make the second half exist ---
+//  A pair is normally the two files being there, but a tune that does not exist yet
+//  has neither, so the request is what creates them: half two's working copy is filled
+//  with the same blank tune half one starts from, and the pair flag is what makes V
+//  act. Saving half two is what writes its <base>.str.
+//  Out: C=0 a pair (or one chip was asked for); C=1 half two's working copy could not
+//  be made, and the tune starts as the single-chip one it was.
+muPairNew:
+    lda muWant2
+    bne mpnGo
+    clc
+    rts
+mpnGo:
+    lda muPair
+    bne mpnOk                   // <base>.str is there: the pair is real already
+    jsr muHalfSwap              // the names block becomes half two's
+    lda #1
+    sta muHalf
+    jsr muScrOpen
+    bcs mpnBack
+    jsr muLnGo                  // the blank tune, into half two's working copy
+    bcs mpnBack
+    clc
+mpnBack:
+    php                         // the answer, across the exchange back
+    jsr muHalfSwap
+    lda #0
+    sta muHalf
+    plp
+    bcc mpnMade
+    rts
+mpnMade:
+    inc muPair
+mpnOk:
+    clc
     rts
 
 // --- muSidCheck -- C=1 when another task is using sid.lib ---
@@ -1482,9 +1542,10 @@ muSvThisDone:
     sta muDirty
     sta muWarn
     lda muDirtyB                // the other half goes too when it has edits of its own:
-    bne muSvOther               //   a save that left it behind would be lost to a quit
-    lda #M_SAVED                //   that had already been told nothing was unsaved
-    jmp muMsgGo
+    ora muWant2                 //   a pair asked for on the command line keeps BOTH its
+    bne muSvOther               //   files in existence, and a save that left it behind
+    lda #M_SAVED                //   would be lost to a quit that had already been told
+    jmp muMsgGo                 //   nothing was unsaved
 muSvOther:
     jsr muHalfSwap              // the other half becomes the one a save works on
     jsr muSaveNow
@@ -10951,6 +11012,7 @@ muSsEnd:
 .assert "the two half blocks are the same size", (muSsB - muSsA) == (muSsEnd - muSsB) ? 1 : 0, 1
 muTmpName:  .fill 12, 0         // <base>.tmp, the name a replacement is built under
 muPair:     .byte 0             // 1 = a <base>.str is there: the tune has two halves
+muWant2:    .byte 0             // 1 = the command line asked for a two-chip tune
 muHalf:     .byte 0             // the half on screen: 0 = the left one, 1 = the right
 muDirtyB:   .byte 0             // the half that is NOT on screen has unsaved edits
 muLen2:     .fill 4, 0          // the other half's MU_LEN/MU_FLEN, while it waits

@@ -173,15 +173,28 @@ No playback in this phase, so a failure here cannot be a SID fault.
     The page is the cost of the second half's save path; it is the last page the pool can
     spare (see `tools/check-pool-budget.ps1`).
 
-- [ ] **B4 -- `run musedit <name> 2` starts a pair**
+- [x] **B4 -- `run musedit <name> 2` starts a pair**
   - *What*: accept the second argument, and for a name that does not exist create both
     scratches: half 1 with the new-tune template, half 2 empty (load address, description
     and three `HLT`, with the left half's opening `TEM` carried over if lifting it is cheap).
     Usage line becomes `? name - run musedit <name> [2]`.
-  - *Where*: `musedit.inc` argument parse and the new-tune path, `musedit-msgs.txt`.
-  - *Test*: `run musedit zzsong 2`, write a note on half 2, save, `dir zzsong.*` shows both
-    files, and `run sidplay zzsong` auto-pairs with the right half silent-but-present.
-  - *Size*: ~90 B.
+  - *How*: `muParseName` looks past the name for a `2` and sets `muWant2`; `muPairNew` (the
+    first thing `muMainGo` does, before the windows are configured) exchanges the names
+    block in, builds half two's working copy from the same `muLnGo` template half one
+    starts from, and exchanges back -- so the second half is materialized without a
+    `<base>.str` existing yet. `muPair` is set, so `V` and the marker work from the first
+    moment. A save of such a session always writes both halves (`muWant2` joins the
+    "worth writing" test), which is what creates `<base>.str` even when nothing has been
+    put in it yet. If the working copy cannot be made the tune starts as the single-chip
+    one it was, with `? no scratch` on the status line. The opening `TEM` was not carried
+    over: half two's tempo is the player's default until it writes its own.
+  - *Where*: `musedit.inc` -- `muWant2`, `muParseName`, `muPairNew`, `muSaveTry`;
+    `assets/ui/musedit-msgs.txt` -- the usage line; `docs/musedit.md`.
+  - *Test*: `tests/vice/musedit.py` -- `run musedit zzsong 2` shows `zzsong 1`, `V` shows
+    `zzsong 2`, one `SHIFT+S` says `? saved` and the image the session leaves has both
+    `zzsong.mus` and `zzsong.str`; a plain `run musedit zzsong` afterwards is a pair and
+    `V` still switches. Passed.
+  - *Size*: measured **+88 B** (`musedit` 17,973 -> 18,061, still 107 pages, margin 6).
 
 ## Phase C -- playing
 

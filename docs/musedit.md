@@ -74,7 +74,7 @@ run musedit toolongnm
 run musedit commodo.mus
 ```
 
-are refused on a screen of their own with the usage line, `? name - run musedit <name>`, and
+are refused on a screen of their own with the usage line, `? name - run musedit <name> [2]`, and
 `up to 7 chars, no extension` on the next line. Press any key to go back to the shell. The `.` is
 refused rather than stripped because the suffix is added by the editor: telling it
 `commodo.mus` would otherwise save to `commodo.mus.mus`, and open a *new* tune while the file
@@ -679,6 +679,12 @@ Undo is per half as well: the history belongs to the image the edits were made i
 other half with an empty one and `Z` never patches the wrong tune.
 
 On a single-chip tune `V` answers `? no .str` and changes nothing.
+
+**To start a pair from nothing**, ask for one: `run musedit mysong 2` builds *both* halves —
+half `1` with the blank tune a new name always gets, half `2` with an empty one — and the
+pair exists as files from the first save. (`run musedit mysong` on a name with no files
+starts an ordinary single-chip tune, and a `<base>.str` that appears beside an existing
+`<base>.mus` makes that tune a pair the next time it is opened, whichever way it was made.)
 
 ## Playing
 
@@ -1918,7 +1924,7 @@ Every message the editor can print, and what to do about it:
 
 | message | meaning |
 |---|---|
-| `? name - run musedit <name>` | no name given, the name is too long, or it carries a `.` — any extension is refused (`up to 7 chars, no extension` on the next line) |
+| `? name - run musedit <name> [2]` | no name given, the name is too long, or it carries a `.` — any extension is refused (`up to 7 chars, no extension` on the next line) |
 | `? already running` | another `musedit` is resident |
 | `? sid.lib in use` | another task has `sid.lib` loaded (a player is running) — printed by the shell before `musedit` starts; stop the player first |
 | `? no space` | the pool cannot hold the tune's new size; nothing was changed |
