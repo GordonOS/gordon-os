@@ -695,6 +695,12 @@ again, and `sidplay` plays it that way.
    streamed file, `SidChipLo/Hi` from the config, `sidStreamCount = 1`. A few bytes and
    one mode number -- without it, playing the right half alone would put it on the wrong
    chip and it would not sound like itself.
+4. **Not for the editor, but worth doing in the same pass: a bar counter.** `FLG` is the
+   player's only structural channel today, and it is a convention each tune invents. The
+   count already exists per voice (`WorkMeasureLo/Hi`); publishing one per stream beside the
+   play clock is about ten bytes and gives a task the tune's position with no convention at
+   all. The row *inside* a bar is a separate question -- a bar is 8 to 64 rows depending on
+   the tempo, so a reader needs the tempo published too (the work list carries both).
 
 ### 13.5 Play from the cursor, for a pair
 

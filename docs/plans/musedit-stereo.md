@@ -77,6 +77,27 @@ land on `stereo-sid` first. The third is what selective play needs.
     reads `$00,$DE`. Added to `tests/vice/sidstereo.py`.
   - *Size*: ~20 B of library code, ~25 B of `sidplay`.
 
+- [ ] **A4 -- publish the bar number (optional, and useful to tasks)**
+  - *What*: a task that wants to follow the music structurally has only `FLG` today, and
+    `FLG` is a convention each tune invents. The player already counts bars per voice in
+    `WorkMeasureLo/Hi`, so publishing the bar number per stream -- 16-bit, beside A1's clock,
+    read from voice 1 (a stream's three voices advance their bars together) -- gives a task
+    the tune's position with no convention at all. Cheap enough to do while A1's site is open.
+  - *What it does not include*: the row **inside** a bar. A bar is 8, 16, 32 or 64 rows
+    depending on the tempo in force, so turning jiffies into a row needs the tempo, which the
+    player holds (`WorkTempo`) and does not publish. If a consumer needs the row, publish a
+    per-stream tempo byte as well and say so; `SID_POS_TICK` plus the bar word already give
+    "which bar, and how long into it".
+  - *Where*: `src/libs/sidplay.inc` (`sidTick`, the same site as A1), `src/libs/sid.asm`
+    (constants), `src/tasks/kernel-data.inc`, `docs/lib-sid.md` (its `FLG` section gains the
+    bar counter beside it), `docs/memory-map.md`.
+  - *Test*: `tests/vice/sidstereo.py` -- play a pair and sample both bar words over five
+    seconds: each advances, neither stays zero, and they agree for a pair written in step. A
+    mono play publishes stream 0's and leaves the other at zero.
+  - *Size*: ~10 B of library code, 4 B of kernel data, inside A1's page.
+  - *Optional*: nothing in `musedit` reads it -- the editor's own walk gives it rows -- so
+    skipping this blocks nothing else.
+
 ## Phase B -- the editor: a pair on disk
 
 No playback in this phase, so a failure here cannot be a SID fault.
