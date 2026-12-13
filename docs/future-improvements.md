@@ -1100,8 +1100,10 @@ scroll is already ~21k cycles.
 
 - [ ] Implemented and tested.
 
-**Status:** `mouse.lib` is 251 B of code and **1 page**; `gfx.lib`, `string.lib`, `ipc.lib`
-and `sid.lib` are unchanged.
+**Status:** `mouse.lib` is 251 B of code and **1 page**; `gfx.lib`, `ipc.lib` and `sid.lib`
+are unchanged. `string.lib` is 1,202 B and still **5 pages**: its `strcmp` was rewritten for
+speed first — the wildcard walk now costs a third of what it did — which added 85 B, so its
+page now needs another **178 B** (see *What string.lib would still need* below).
 
 **Effort:** Small per library; finding the bytes is the work.
 
@@ -1121,6 +1123,27 @@ holds them:
 button byte on the reader's own stack across the interrupts-on axis loop, and the merged
 enable/disable shares one record-index tail. The code is 251 B and the old build's outputs
 (A, C, `kArg+0..3`, both port registers, stack balance) are unchanged.
+
+**What `string.lib` would still need.** Its 1,202 B sit 178 B above the 4-page boundary, and
+the editor is 780 B of it. The bytes are identified, in falling order of payoff:
+
+1. **An index-based wildcard walk** (~115 B, and no slower). The walk keeps `kPtr`/`srcPtr`
+   and moves them with 16-bit increments; keeping `nameIdx`/`patIdx`/`starNameIdx`/
+   `starPatIdx` in `kArg+2..+5` instead makes every advance and every backtrack a one-byte
+   `inc`/`sta`. This is the same walk `*.*` takes today.
+2. **Unify DEL's two paths** (~38 B). The end-of-line delete and the mid-line delete both
+   end with the cursor on the deleted cell and one space past the new end; the mid-line
+   path's shift-and-redraw does that with zero iterations, so the short path can go.
+3. **Merge the return and request tails** (~24 B). Both restore `kPtr`, write the
+   terminator at `readStrLen` and advance `kPtr` past it; only the return code differs.
+4. **Merged `skipSpaces` tails** (7 B), **`byteToHex` through `nibbleToHex`** instead of its
+   own table (10 B), a closer `slrLostKeep` (3 B).
+
+That is ~197 B, and the cost is the **suffix fast path** (`*.tsk`/`*.com` answered as a
+suffix compare, item 3 of the speed work): it is 84 B, and it is what took `dir *.tsk` from
+1,083 to 388 cycles. So the page and that fast path are alternatives unless the editor is
+rewritten further; every item above except the DEL unification is measurable in py65
+against the current build, and the DEL change needs a run in VICE.
 
 **The shell/`sid.lib` pairing.** A `musedit` play works by evicting the shell and taking its
 **17-page** code block for `sid.lib`. A 16-page `sid.lib` still fits inside that block with
