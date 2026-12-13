@@ -1,10 +1,10 @@
 # GordonOS - Binaries
 
-> Preemptive multitasking kernel for the Commodore 64 with REU — **v1.0pr** (preview)
+> Preemptive multitasking kernel for the Commodore 64 with REU — **v1.1pr** (preview)
 
 ![GordonOS booting, banner and shell prompt](docs/img/boot.png)
 
-*A fresh boot: the banner, `gordonOS v1.0pr`, and the shell's first prompt.*
+*A fresh boot: the banner, `gordonOS v1.1pr`, and the shell's first prompt.*
 
 Prebuilt binaries for **GordonOS**, a preemptive multitasking operating
 system kernel for the Commodore 64 with a RAM Expansion Unit (REU). This
@@ -231,7 +231,7 @@ Key features:
   rests, row insert across all three voices, a command panel covering every effect
   the format has, jumps by bar, undo/redo — and `SHIFT`+`S` writes the tune back.
   The score is a 64 KB scratch copy in the REU filesystem, so it can be far longer
-  than the 64 KB the original Sidplayer had to share with its own editor. Fifteen
+  than the 64 KB the original Sidplayer had to share with its own editor. Sixteen
   tunes ship to try it on, including `ringmod`, `syncmod`, `layla` and `daytrip`,
   and three six-voice pairs — `axelf`, `jmsbnd` and `fuguegm`, each with its `.str` right
   channel — which `run sidplay <tune>` plays on **two SID chips**. `run sidplay

@@ -323,7 +323,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | **Other** | `maze` (re-runnable), `clock`, `sidplay`, `musedit` (the tune editor) |
 | **Animation** | `granim` — a full-screen animation played from the REU filesystem (`.anm` chunks plus a manifest). The bundled film is 360 multicolour frames at 24 fps, 15 seconds, a greyscale conversion of *Caminandes 1: "Llama Drama"* (credit in [../NOTICE](../NOTICE)). `+`/`-` change the rate, SPACE pauses, `q` exits |
 | **Libraries** | the thirteen in section 5 |
-| **Data** | charsets, sprite sheets, banners, thirteen tunes in `music/`, and the animation chunks under `assets/anim/` |
+| **Data** | charsets, sprite sheets, banners, sixteen tunes in `music/`, and the animation chunks under `assets/anim/` |
 
 ## 13. The kernel interface
 

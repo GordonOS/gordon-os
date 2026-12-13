@@ -111,7 +111,7 @@ nothing.
 
 ## The tunes that ship
 
-`music/` holds fifteen Sidplayer tunes, all in the filesystem: `axelf`, `jmsbnd` and
+`music/` holds sixteen Sidplayer tunes, all in the filesystem: `axelf`, `jmsbnd` and
 `fuguegm` are the three that have a `.str` right channel and so play as pairs, and the rest
 are single-chip.
 `run sidplay <name>` needs only the base name — the suffix is added for you. Any tune in the

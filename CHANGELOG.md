@@ -9,15 +9,16 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.0pr` — the first that is no longer a beta.
+Latest release: `v1.1pr` — the second preview.
 
 ---
 
-## v1.0pr — 2026-12-13 (preview release 2)
+## v1.1pr — 2026-12-13 (preview release 2)
 
 Everything since `v1.0-preview-1`: the two-chip player, the editor's pairs, and the
-holiday demo with its tune. `ver` still prints `v1.0pr`, and the binaries and the image
-keep their names.
+holiday demo with its tune. `ver` prints `v1.1pr`, because the task interface moved
+(`TASK_ABI` 4 to 9) and a binary built for the first preview is refused; the binaries
+and the image keep their names.
 
 **Two SID chips**
 
@@ -60,7 +61,7 @@ keep their names.
   "Season's Greetings" across the bottom two rows
 - it plays `fuguegm` — J. S. Bach's Fugue in G minor (BWV 578), six voices, SID by
   James E. Grant — as a pair, one half per chip, from a thread child
-- `music/fuguegm.mus` and `.str` join the image, credited in `NOTICE`; fifteen tunes
+- `music/fuguegm.mus` and `.str` join the image, credited in `NOTICE`; sixteen tunes
   ship now, three of them pairs
 
 **Tools, tests and the build**
@@ -170,6 +171,6 @@ so the tag and the banner agree.
 | `v1.0-beta8` | 2026-11-22 | a freshly seeded REU image |
 | `v1.0-beta9` | 2026-11-26 | a freshly seeded REU image |
 | `v1.0-preview-1` | 2026-12-12 | the first preview: the Performance and Space plan, sprite multiplexing, the frame service and `compact check`; `ver` prints `v1.0pr` |
-| `v1.0-preview-2` | 2026-12-13 | the two-chip player (`sid.lib` pairs, `sidplay` modes, `musedit` on a pair) and the holiday demo with `fuguegm`; `ver` still prints `v1.0pr` |
+| `v1.1-preview-1` | 2026-12-13 | the two-chip player (`sid.lib` pairs, `sidplay` modes, `musedit` on a pair) and the holiday demo with `fuguegm`; `ver` prints `v1.1pr` |
 
 Before `v1.0-beta` the project carried no tags.

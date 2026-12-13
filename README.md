@@ -1,6 +1,6 @@
 # GordonOS
 
-> Preemptive multitasking kernel for the Commodore 64 with REU — **v1.0pr** (preview)
+> Preemptive multitasking kernel for the Commodore 64 with REU — **v1.1pr** (preview)
 
 [![gates](https://github.com/GordonOS/gordon-os/actions/workflows/gates.yml/badge.svg)](https://github.com/GordonOS/gordon-os/actions/workflows/gates.yml)
 [![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE)
@@ -9,7 +9,7 @@ GordonOS is a very ambitious from-scratch operating system for C64 hardware with
 
 ![GordonOS booting: the banner, the version line and the shell prompt](docs/img/boot.png)
 
-*A fresh boot: the banner, `gordonOS v1.0pr`, and the shell's first prompt.*
+*A fresh boot: the banner, `gordonOS v1.1pr`, and the shell's first prompt.*
 
 ### What this is for
 
@@ -395,7 +395,7 @@ All task management commands use numeric IDs (shown by `ps`).
 
 ```
 help                       List all commands
-ver                        Show OS name + version (gordonOS v1.0pr)
+ver                        Show OS name + version (gordonOS v1.1pr)
 me                         Show your own task ID, priority and name
 wait                       Print "press any key to continue..." and wait
 print <text>               Print text to the shell
