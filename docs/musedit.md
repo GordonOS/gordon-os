@@ -655,33 +655,31 @@ axelf L TEM 112 BAR 1 R0      the left channel's music, on the first SID
 axelf R TEM 112 BAR 1 R0      the right channel's
 ```
 
-That is the whole of it: after `V` the grid, the cursor, every key, `SPACE` and `SHIFT`+`S` all act
-on the half you can see. The two halves are independent tunes in the same three-voice format — they
-can differ in length, tempo and content — and each keeps its own working copy (`<base>.wrk` and
-`<base>.wrs`), so switching away and back does not lose what you have not saved yet. A half you
-have not looked at yet is built from its own file the first time you press `V`, which is why the
-first switch to it takes a moment on a long tune.
+That is the whole of it: after `V` the grid, the cursor, every key and `SHIFT`+`S` act on the half
+you can see — but `SPACE` acts on the pair. The two halves are independent tunes in the same
+three-voice format — they can differ in length, tempo and content — and each keeps its own working
+copy (`<base>.wrk` and `<base>.wrs`), so switching away and back does not lose what you have not
+saved yet. Both working copies are opened when the tune is, so the first `SPACE` plays the pair
+whether or not you have looked at the right half yet.
 
-Two things follow from "the half on screen is the tune":
+Two things follow from "the half on screen is the tune you edit":
 
 - **A save writes both halves**: the one you are looking at, and the other one as well if
   it has changes that are not on disk yet — so one `SHIFT`+`S` is enough however you left
   the two. A half you have not touched has no file written for it, which is why a
   single-chip tune never grows a `.str` of its own.
-- **`SPACE` plays the half you are looking at** through the same player, so you can work on one
-  channel at a time. `V` is refused while the music runs (`? stop first`): the player is reading
-  the working copy the switch would exchange.
+- **`SPACE` plays both channels of a pair at once** — the left on `$D400`, the right on the
+  second chip — so what you hear is the tune as a listener will, whichever half you happen
+  to be editing. A single-chip tune plays on `$D400` alone. `V` is refused while the music
+  runs (`? stop first`): the player is paging the working copies, and a switch rebuilds the
+  view the playhead is following.
 
-The right half (`R`) is played on the **second SID chip at `$DE00`** — the SID Symphony address
-every GordonOS player uses — so hearing it needs a machine with two chips (what VICE is given
-here) and a tune whose `R` half has something in it. The left half always plays on `$D400`.
-
-**While the music plays, `V` is refused** (`? stop first`): `SPACE` plays the half on
-screen, so a switch under it would leave the music on a half you can no longer see. A pair
-that plays *both* channels at once would make the switch a matter of the view alone, but
-that needs six player windows where the editor can hold three, and with nine taken the pool
-has no 17-page run left for `sid.lib` (the play dies with `? no player`); the plan carries
-the measurement.
+The right channel is played on the **second SID chip at `$DE00`** — the SID Symphony address
+every GordonOS player uses — so hearing the pair needs a machine with two chips (what VICE is
+given here) and a tune whose `R` half has something in it. The left channel always plays on
+`$D400`. Because a pair plays from windows the editor shares with its own player, the second
+stream refills them after each swap of the two: the music costs three pages of pool, not six,
+which is what makes it affordable while the editor is running.
 
 `Q` knows about both halves too: leaving with unsaved changes on the half that is *not* on
 screen warns exactly as it does for the one that is.

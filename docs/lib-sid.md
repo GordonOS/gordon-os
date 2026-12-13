@@ -242,6 +242,18 @@ stream's three windows as lo,hi — the left stream first, then the right, then 
 second chip's base at `+18/+19`; `sidInstallStream` copies a stream in one go, so a
 layout that is not 9+9+2 hands the player a window pointer it will DMA from.
 
+**The two streams may name the same three windows, and the caller chooses by what it
+writes there.** Three windows per stream is the cheaper of the two: a page stays in
+its window until the voice it belongs to crosses into another one. Naming the same
+three for both streams costs three pages less and, in exchange, one page DMA per
+voice whenever a voice reads a new command after a swap — the player records which
+stream filled each window (`WinFilledBy`) and refills a window that belongs to the
+other stream. **A task that can spare the pages should give each stream its own
+three**, which is what `sidplay` does; a task that cannot — `musedit`, whose pool is
+full while it edits — shares them. Nothing in the config or the API distinguishes
+the two cases, so neither can be got wrong: windows a stream filled itself still
+hold its own pages whatever has run since.
+
 The player keeps **one** stream resident; the other waits in a per-stream REU
 shadow (`$F9:$4000` and `$F9:$4200`) and is swapped in for its own tick, so the two
 voices stay in step and no task-visible state doubles. Only one task may play at a

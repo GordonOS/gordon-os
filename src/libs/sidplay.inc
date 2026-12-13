@@ -41,15 +41,8 @@ SID_STATUS:             .byte 0                         // bit 0-2  Enable/Disab
                                                         // Bit 5    END reached, but no DEF
                                                         // Bit 6    ?
                                                         // Bit 7    IRQ In progress.  This makes sure that the IRQ Cannot run on top of itself while the IRQ is already running
-FLAG_STATUS:            .byte 0                         // START OF WORK MEMORY. The original kept
-                                                        //   the FLG operand here for its own screen;
-                                                        //   this port publishes it as `sidFlag`
-                                                        //   instead, so this byte is padding that
-                                                        //   keeps the work area's origin stable
 WorkTypeOctNote:        .byte 0,0,0
 WorkNoteDuration:       .byte 0,0,0
-WorkMeasureLo:          .byte 0,0,0
-WorkMeasureHi:          .byte 0,0,0
 WorkTargetNoteFreqLo:   .byte 0,0,0                     //  Frequency Portamento is sliding towards (Command: POR)
 WorkTargetNoteFreqHi:   .byte 0,0,0
 WorkPulseWidth2Lo:      .byte 0,0,0
@@ -67,8 +60,6 @@ WorkTempo:              .byte 0                         // $90  default values i
 WorkTempoTableValue:    .byte 0                         // $60  See CommandTem, this is the va;ie looked up value from DataTempoTable for $90
 WorkUTLValue:           .byte 0                         // $0c
 WorkUTVValues:          .byte 0,0,0
-WorkCiaTimerA:          .byte 0,0                       // Lo/Hi of adjusted CIA Timer A countdown clock. See DATA_CIA_TIMER_A for more info.
-WorkCurrentVoice:       .byte 0                         // Is set once, but doesn't appear to be referenced after being set
 WorkNoteJiffiesLeft:    .byte 0,0,0                     // Jiffys remaining until this note is done playing. See chart on Page 122 of Compute Book
 WorkSongTicks:          .fill 2,0                       // jiffies played in this pass, published to SID_SONG_TICK
 WorkVoiceForCallPhrase: .byte 0,0,0
@@ -283,11 +274,19 @@ SidChipLo:              .byte 0
 SidChipHi:              .byte 0
 sidStreamEnd:                                           // END OF THE SWAPPED STREAM BLOCK
 
+//  Which stream last filled each window, index by voice. NOT in the swapped block:
+//  it describes the WINDOW, which outlives a stream's turn. A pair may give each
+//  stream its own three windows (nothing to do after a swap) or name the same three
+//  for both -- and then the pages the other stream left in them are not this one's,
+//  so the seat below has to fetch again. The two cases need no flag: a window a
+//  stream filled itself still holds its pages whatever has run since.
+WinFilledBy:            .byte 0,0,0
+
 //  The two runs above are what a second stream costs and what a swap copies. A new
 //  MUTABLE byte anywhere below sidStateEnd joins run 1; one below sidStreamEnd joins
 //  run 2. Mutable per-tune state goes in one of them, never between them.
-.assert "sidlib: the swapped work memory is 344 bytes",
-         ((sidStateEnd - SID_STATUS) == $158) ? 1 : 0, 1
+.assert "sidlib: the swapped work memory is 334 bytes",
+         ((sidStateEnd - SID_STATUS) == $14E) ? 1 : 0, 1
 .assert "sidlib: the swapped stream block is 21 bytes",
          ((sidStreamEnd - StreamMode) == 21) ? 1 : 0, 1
 .assert "sidlib: sidInitSong's two clear loops stop short of the video flag",
@@ -504,6 +503,8 @@ sidWinFetch: {
                         php
                         sei
                         stx StreamVoice
+                        lda sidResident              // this stream now owns the window, so
+                        sta WinFilledBy,x            //   the other one must fetch again
                         txa
                         asl
                         tay                          // y = voice * 2: its window's entry
@@ -535,7 +536,10 @@ sidWinSeat: {
                         ldy StreamValid,x            // a page number cannot say "never
                         beq sWsFetch                 //   filled": 0-255 are all real pages
                         cmp StreamPage,x             // same page as the window holds?
-                        beq sWsSeated
+                        bne sWsFetch
+                        ldy WinFilledBy,x            // ...and filled by THIS stream? A pair
+                        cpy sidResident              //   that shares one window set finds the
+                        beq sWsSeated                //   other stream's pages here
 sWsFetch:               sta StreamPage,x
                         lda #1
                         sta StreamValid,x
@@ -924,9 +928,6 @@ goToNextVoice:          inx
 processVoiceLoop:       lda SID_STATUS
                         and DataVoiceBitMask,x
                         beq goToNextVoice
-//  WorkCurrentVoice is set here and read nowhere (its own vendor comment says so),
-//  so the store is commented out; ProcessVoice takes the voice in X.
-//                      stx WorkCurrentVoice            // Even though it is set here, nothing else in the code appears to ever read this.
                         jsr ProcessVoice
                         lda SID_STATUS
                         and #%01111000                  // Are any of the error status bits set?
@@ -1642,7 +1643,7 @@ rc___0111_1_MSN:        lsr                     // A = the measure's high part
                         sta sidMeasure,y
                         rts
 
-                        // Command: JIF Command (-200 to 757) Adjusts WorkCiaTimerA altering the length of a jiffy (no longer 1/60 second)
+                        // Command: JIF Command (-200 to 757) -- accepted and ignored
                         // Pattern: aa111110
                         // aa = New CIA Timer A lo byte
                         // Stack hsa the hi byte for CIA Timer A
@@ -1650,16 +1651,8 @@ rc___0111_1_MSN:        lsr                     // A = the measure's high part
 //  JIF's only effect in the original is the CIA timer's reload value -- the length of
 //  a jiffy. That cannot exist here: a jiffy IS the scheduler tick, driven once by the
 //  kernel's IRQ for EVERY task, so no tune may own its length and there is no timer to
-//  reload. The work bytes it wrote are read by nothing regardless, so the decode below
-//  only consumes the option byte and returns.
+//  reload. The decode below only consumes the option byte and returns.
 rc___111110_JIF:        pla                             //  This is the passed in option value
-//                      lsr                             //  A = 00000001 c=1
-//                      ror                             //  A = 10000000 C=1
-//                      ror                             //  A = 11000000  (Carry is now clear for addition below)
-//                      adc #$00                        // (no CIA timer base -- jiffy is the scheduler tick)
-//                      sta WorkCiaTimerA               //  Store it in our WorkCiaTimerA which will get loaded on the CIA A Timer
-//                      adc #$00
-//                      sta WorkCiaTimerA + 1
                         rts
 
 rc_____0110:            lsr

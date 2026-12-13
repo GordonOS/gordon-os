@@ -16,6 +16,35 @@ from vicetest import ROOT, Session, arg_parser
 p = arg_parser(__doc__, "vice-musedit.txt")
 p.add_argument("--tune", default="commodo")
 a = p.parse_args()
+
+#  A CONTROLLED pair, written into a copy of the image BEFORE the session boots (the
+#  filesystem the machine sees lives in the emulator's REU, so a file added later is
+#  not there for it): tetris twice, each half with one MS# at the head of voice 1, so
+#  the two published words say which stream is which. Sharing windows 3-5 between the
+#  streams is what makes a pair affordable while the editor is up.
+sys.path.insert(0, str(ROOT / "tools"))
+import shutil
+
+import reufs
+
+_pair = ROOT / "temp" / ("musedit-pair-%s.bin" % Path(a.image).stem)
+shutil.copyfile(a.image, _pair)
+_r = reufs.ReuImage(_pair)
+_t = _r.get("tetris.mus")
+
+
+def declared(base, measure):
+    voice1 = (base[2] | (base[3] << 8)) + 2
+    return (bytes(base[:2])
+            + bytes([voice1 & 0xFF, voice1 >> 8, base[4], base[5], base[6], base[7]])
+            + bytes([0x1E, measure]) + bytes(base[8:]))
+
+
+_r.put("msnum.mus", declared(_t, 5))
+_r.put("msnum.str", declared(_t, 9))
+_r.save()
+a.image = str(_pair)
+
 s = Session(a)
 S = s.S
 LIB_SID = 5
@@ -83,12 +112,12 @@ try:
     # --- B1: the head says which half is on screen, and only a pair has one ---
     s.cmd("run musedit axelf", 12)
     pair_head = s.screen()[0]
-    s.note("pair head: %r -- half marker: %s" % (pair_head, "axelf 1" in pair_head))
+    s.note("pair head: %r -- half marker: %s" % (pair_head, "axelf L" in pair_head))
     s.snap("musedit on a pair", 4)
     s.keys(["q"]); time.sleep(2)
     s.cmd("run musedit commodo", 12)
     mono_head = s.screen()[0]
-    s.note("mono head: %r -- no marker: %s" % (mono_head, "commodo 1" not in mono_head))
+    s.note("mono head: %r -- no marker: %s" % (mono_head, "commodo L" not in mono_head and "commodo R" not in mono_head))
     s.keys(["q"]); time.sleep(2)
 
     # --- B2: V trades halves, and the half on screen is the one that is saved ---
@@ -100,11 +129,11 @@ try:
     s.cmd("run musedit axelf", 12)
     half1 = s.screen()[0]
     grid1 = grid()
-    s.note("half 1 head: %r -- marker: %s" % (half1, "axelf 1" in half1))
+    s.note("half 1 head: %r -- marker: %s" % (half1, "axelf L" in half1))
     s.keys(["v"]); time.sleep(2.5)
     half2 = s.screen()[0]
     grid2 = grid()
-    s.note("half 2 head: %r -- marker: %s" % (half2, "axelf 2" in half2))
+    s.note("half 2 head: %r -- marker: %s" % (half2, "axelf R" in half2))
     s.note("the grid is the other half's music: %s" % (grid1 != grid2))
     s.snap("musedit on half 2", 22)
     s.keys([" "]); time.sleep(2.5)                  # SPACE: the half on screen plays
@@ -195,7 +224,7 @@ try:
     s.note("and its second half is still there: %r" % s.screen()[0])
     s.keys(["q"]); time.sleep(3)
 
-    # --- C2: SPACE plays the half on screen, on its own chip ---
+    # --- C2: SPACE plays BOTH halves of a pair, one chip each ---
     def chips(n=8, gap=0.3):
         """n samples of each SID's register block, read while the CPU is halted so one
         sample is one instant: two chips can only be compared that way."""
@@ -210,23 +239,53 @@ try:
     def moved(series):
         return any(x != y for x, y in zip(series, series[1:]))
 
+    def silence(series):
+        return set(x for sample in series for x in sample) == {0}
+
+    def measures():
+        """The MS# each stream declares -- A4's two published words."""
+        one = bytes(s.m.mem_get(S["sidMeasureByte"], 2)[1])
+        two = bytes(s.m.mem_get(S["sidMeasure2Byte"], 2)[1])
+        s.m.resume()
+        return one[0] | (one[1] << 8), two[0] | (two[1] << 8)
+
     s.cmd("run musedit commodo", 12)
     s.keys([" "]); time.sleep(2.5)                  # SPACE: a mono tune, $D400 only
     one, two = chips()
-    s.note("mono play: chip 1 moves %s, chip 2 moves %s, child alive %s" %
-           (moved(one), moved(two), s.task_states()[3] != 0))
+    s.note("mono play: chip 1 moves %s, chip 2 silent %s, child alive %s" %
+           (moved(one), silence(two), s.task_states()[3] != 0))
     s.keys([" "]); time.sleep(2.0)
     s.keys(["q"]); time.sleep(3)
+
+    #  A CONTROLLED pair: the same tune twice, each half declaring a different measure,
+    #  so which stream is which is visible in the published words.
+    s.cmd("run musedit msnum", 12)
+    s.keys([" "]); time.sleep(3.0)
+    one, two = chips(10, 0.35)
+    said = bad_text()
+    s.note("pair play: chip 1 moves %s, chip 2 moves %s, blocks differ %s, child alive %s" %
+           (moved(one), moved(two),
+            sum(1 for x, y in zip(one, two) if x != y), s.task_states()[3] != 0))
+    s.note("pair play: measures %s (left 5, right 9), error text %r, head %r" %
+           (measures(), said, s.screen()[0]))
+    s.snap("musedit playing a pair", 25)
+    s.keys([" "]); time.sleep(2.0)
+    s.keys(["v"]); time.sleep(1.5)                  # half R on screen
+    s.keys([" "]); time.sleep(3.0)                  # the same pair, from the other view
+    s.note("pair play from half R: measures %s (still left 5, right 9), head %r" %
+           (measures(), s.screen()[0]))
+    s.keys([" "]); time.sleep(2.0)
+    s.keys(["q"]); time.sleep(3)
+
+    # --- and a REAL pair: axelf's two different tunes, one per chip ---
     s.cmd("run musedit axelf", 12)
-    s.keys(["v"]); time.sleep(2.5)                  # half R on screen
-    s.keys([" "]); time.sleep(2.5)                  # plays it on the second chip
-    one, two = chips()
-    s.note("half R play: chip 1 silent %s, chip 2 moves %s, child alive %s" %
-           (set(x for sample in one for x in sample) == {0}, moved(two),
-            s.task_states()[3] != 0))
-    s.keys(["v"]); time.sleep(0.6)
-    s.note("V while the music runs: %r -- still half R: %s" %
-           (s.screen()[0], "axelf R" in s.screen()[0]))
+    s.keys([" "]); time.sleep(3.0)
+    one, two = chips(8, 0.35)
+    s.note("axelf pair: chip 1 moves %s, chip 2 moves %s, blocks differ %d/8, child alive %s" %
+           (moved(one), moved(two),
+            sum(1 for x, y in zip(one, two) if x != y), s.task_states()[3] != 0))
+    s.note("axelf pair: error text %r, head %r" % (bad_text(), s.screen()[0]))
+    s.snap("musedit playing axelf as a pair", 25)
     s.keys([" "]); time.sleep(2.0)
     s.keys(["q"]); time.sleep(3)
 

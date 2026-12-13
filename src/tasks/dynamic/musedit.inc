@@ -348,14 +348,12 @@
 .const MU_WIN_PAGES  = 6       // the window service: SIX 256-byte, page-aligned
                                //   windows -- 0-2 are the editor's, one per voice, and
                                //   3-5 are the player's, handed over in kSidPlay's
-                               //   config block so the child pages the same file the
+                               //   config block so the child pages the same files the
                                //   editor edits (see muWinSeat, muSidCfg).
-                               //   WARNING: a pair played from the editor would need three
-                               //   more (one set per stream) and they cannot be had -- with
-                               //   them taken, the pool's largest free run is 9 pages and
-                               //   sid.lib's 17 can never load, so the play dies with
-                               //   "? no player". docs/plans/musedit-stereo.md carries the
-                               //   measurement.
+                               //   A PAIR names 3-5 for BOTH of its streams: a set of
+                               //   three per stream is three pages the pool cannot
+                               //   spare while the editor is up, so the player refills
+                               //   the shared windows after a swap instead.
 .const MU_SCR_PAGES  = 255     // <base>.wrk holds this many 256-byte pages: 65280
                                //   bytes is the whole of a 16-bit file size, and a
                                //   write past EOF is refused, so the image must have
@@ -428,6 +426,7 @@ muWinTaken:
 muMainGo:
     jsr muPairNew               // `2` on the command line: the second half exists too
     php                         // its answer, across the rest of the setup
+    jsr muPairB                 // and a pair has BOTH working files before any play
     jsr muTuneView              // the image's own windows, player and row unit
     jsr muMusicInit             // spawn the music child
     lda #$18                    // the armed length: a 16th until the bar says
@@ -1003,7 +1002,32 @@ mhkShow:
 mhkRts:
     rts
 
-// --- muPairNew -- `run musedit <name> 2`: make the second half exist ---
+// --- muPairB -- a pair's second half is opened at startup ---
+//  SPACE plays both halves, so both working files have to exist before the first
+//  play. Half two's is built here exactly as the V switch builds it, and the blocks
+//  are exchanged back so the editor still edits half one. A half whose record is
+//  already set has its working file -- `run musedit <name> 2` made it, or an earlier
+//  session did -- so it is left alone.
+//  Out: C=1 half two's working copy could not be made (the tune stays one half).
+muPairB:
+    lda muPair
+    beq mpbClc                  // one half: nothing to open
+    lda muHalf
+    bne mpbClc                  // (the editor only ever starts on the left half)
+    jsr muHalfSwap              // the names and records become half two's
+    lda muSFrec+3               // the working file's filesystem base: 0 means this
+    ora muSFrec+4               //   half has never had a working copy
+    bne mpbBack
+    jsr muWrsMake               // build it from <base>.str
+mpbBack:
+    php                         // its answer, across the exchange back
+    jsr muHalfSwap
+    plp
+    rts
+mpbClc:
+    clc
+    rts
+
 //  A pair is normally the two files being there, but a tune that does not exist yet
 //  has neither, so the request is what creates them: half two's working copy is filled
 //  with the same blank tune half one starts from, and the pair flag is what makes V
@@ -9648,36 +9672,64 @@ mbisRts:
 // ==========================================
 //  The music runs in a thread CHILD. It shares this code page, so it reads the
 //  parent's bytes (muPlayOn, muPlayQuit, muSidCfgB) and never the instance buffer --
-//  a thread child does not share dataPtr. kSidPlay is asked for MODE 1, so the child
-//  pages <base>.wrk through windows 3-5 (which the editor never seats) and a tune
-//  costs no RAM however long it is: the child reads the same file the editor edits,
-//  so an edit is heard on the next pass with no copy at all.
+//  a thread child does not share dataPtr. A tune with a second half is asked for as
+//  MODE 2, so the child plays BOTH halves out of windows 3-5, which it refills after
+//  every stream swap; a single-chip tune is MODE 1 on the same three. Either way a
+//  tune costs no RAM however long it is, and the child reads the same files the
+//  editor edits, so an edit is heard on the next pass with no copy at all.
 
-// --- muSidCfg -- the child's kSidPlay config: a stream's file offset, then windows 3-5 ---
-//  Nine bytes, the block both paged modes read: mode 1 takes the file's offset and three
-//  windows and plays them on $D400, mode 4 takes the same nine and writes them to the chip
-//  it is given in kArg+6/+7. The editor records the half on screen in `muSFrec`, so what is
-//  configured is always the half the keys are on.
+// --- muSidCfg -- the child's kSidPlay config: mode 2's pair block ---
+//  Twenty bytes: the LEFT half's stream (its working file's filesystem offset at
+//  +0..2, then windows 3-5 at +3..8), the RIGHT half's (+9..11, and the SAME three
+//  windows at +12..17), then the second chip's base at +18/+19. The halves' records
+//  are exchanged by muHalfSwap, so which block holds the left half depends on the
+//  half on screen. Mode 1 reads the first nine bytes on their own, so a single-chip
+//  tune plays the left stream out of this same block.
 muSidCfg:
-    lda muSFrec+2               // the working file's filesystem offset, lo/mid/hi
-    sta muSidCfgB
-    lda muSFrec+3
-    sta muSidCfgB+1
-    lda muSFrec+4
-    sta muSidCfgB+2
-    ldx #6                      // windows 3, 4, 5: muWin is lo/hi pairs, so x = 6, 8, 10
-    ldy #3
-muScLp:
-    lda muWin,x
-    sta muSidCfgB,y
-    iny
-    lda muWin+1,x
-    sta muSidCfgB,y
-    iny
+    lda muHalf
+    beq muScLeft
+    lda #(muSsB - muSsA)        // the right half is on screen, so block A holds the
+    bne muScGo                  //   RIGHT stream and the left one waits in block B
+muScLeft:
+    lda #0
+muScGo:
+    sta muSrc                   // where the LEFT stream's record starts
+    tax
+    ldy #0
+    lda #3
+    sta muLim
+    jsr muScOff                 // the left stream's offset -> +0, X advanced by three
+    lda muSrc                   // A copy of the base, because muScOff advances X and
+    eor #(muSsB - muSsA)        //   X is not the base any more: the other block is the
+    tax                         //   same distance the other way (0 <-> 29)
+    ldy #9
+    lda #12
+    sta muLim
+    jsr muScOff                 // the right stream's offset -> +9
+    ldx #0
+muScWinLp:
+    lda muWin+6,x               // windows 3-5, named by BOTH streams
+    sta muSidCfgB+3,x
+    sta muSidCfgB+12,x
     inx
+    cpx #6
+    bne muScWinLp
+    lda #$00                    // the second chip: $DE00, the SID Symphony address by
+    sta muSidCfgB+18            //   machine convention, page-aligned as mode 2 requires
+    lda #$de
+    sta muSidCfgB+19
+    rts
+
+// --- muScOff -- a record's three FS-offset bytes: muSFrec+2+X -> muSidCfgB+Y ---
+//  In: X = the record's offset in the two half blocks, Y = the destination, muLim =
+//  the destination to stop at. Clobbers A; X and Y come back advanced.
+muScOff:
+    lda muSFrec+2,x
+    sta muSidCfgB,y
     inx
-    cpx #12
-    bne muScLp
+    iny
+    cpy muLim
+    bne muScOff
     rts
 
 // --- muTuneView -- point the editor at the image in the working file ---
@@ -10847,21 +10899,17 @@ mtNoQuit:
     bne mtPlayOn
     jmp muMtIdle                // nothing asked for: the idle loop is out of range
 mtPlayOn:
-    lda #<muSidCfgB             // the stream config modes 1 and 4 read
-    sta kPtr
+    lda #<muSidCfgB             // the config: a pair's twenty bytes, or the left
+    sta kPtr                    //   stream's first nine of them for one tune
     lda #>muSidCfgB
     sta kPtr+1
-    lda muHalf                  // mode 1 plays the left half on $D400; with the right
-    bne mtRight                  //   half on screen that music belongs to the second chip
-    lda #1
+    lda muPair
+    beq mtMono                  // one half: the left stream, on $D400
+    lda #2                      // a pair: both halves, one chip each
     sta muPlayMode
     jmp mtSetup
-mtRight:
-    lda #0                      // mode 4's chip: the SID Symphony address, $DE00 -- a
-    sta kArg+6                  //   machine convention, which is why sidplay writes the
-    lda #$de                    //   same pair. The register offset is shared between the
-    sta kArg+7                  //   chips, so the low byte must be zero.
-    lda #4
+mtMono:
+    lda #1
     sta muPlayMode
 mtSetup:
     lda #MU_MUS_DELAY
@@ -11292,8 +11340,12 @@ muPlaySlot: .byte $ff           // the child's slot, $ff = no child
 muPlayRefd: .byte 0             // the child sets this when the SID is busy
 muSidOk:    .byte 0             // a play attempt was made (sid.lib may be loaded)
 muReapCnt:  .byte 0             // countdown while waiting for the child to exit
-muSidCfgB:  .fill 9, 0          // kSidPlay modes 1 and 4: the file's FS offset, then
-                                //   windows 3-5. Mode 4 adds the chip's base in kArg+6/7
+muSidCfgB:  .fill 20, 0         // kSidPlay mode 2's pair block: the left stream (its FS
+                                //   offset, then windows 3-5), the right stream (+9, the
+                                //   same windows), then the second chip's base. Mode 1
+                                //   reads the first nine of them on their own
+muLim:      .byte 0             // muScOff's destination limit
+muSrc:      .byte 0             // muSidCfg: where the LEFT stream's record starts
 // --- the playhead: the player publishes its own count, the walk rings the dots ---
 muPhFrame:  .byte 0             // frameCount at the last playhead update
 muPhOld:    .byte 0             // ...the count the pass started with, to tell them apart
