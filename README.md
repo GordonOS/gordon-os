@@ -61,10 +61,10 @@ Every image is a real capture from VICE at the project's own profile
 | **sprmult**: sixteen balls on the eight hardware slots | **ticker**: the fine scroll moving a message a pixel a frame |
 | ![pan](docs/img/pan.png) | ![bars](docs/img/bars.png) |
 | **pan**: a 640×400 picture as a window on the screen | **bars**: 17 colour bands a frame from raster splits |
-| ![hnydemo](docs/img/hnydemo.png) | |
-| **hnydemo**: the holiday tree, asterisk snowfall and greeting, playing a two-chip fugue | |
 | ![Gordon Basic](docs/img/basic.png) | ![granim](docs/img/granim.gif) |
 | **Gordon Basic** running a line | **granim**: 360 frames at 24 fps out of the REU |
+| ![hnydemo](docs/img/hnydemo.png) | |
+| **hnydemo**: the holiday tree, asterisk snowfall and greeting, playing a two-chip fugue | |
 
 The rest, one per subsystem, sit in the docs they belong to: the `dir` options in
 [quick-start.md](docs/quick-start.md), each game in its own guide
