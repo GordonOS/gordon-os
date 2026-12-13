@@ -109,14 +109,12 @@ $LiveMallocFixed = @{
     'godzi'   = 3    # both tunes share the one window set
     'hnydemo' = 3    # the fuguegm pair shares one window set between its two streams
     'grknoid' = 3    # three tunes, one config rewritten per switch
-    'musedit' = 6    # the window service: three 256-byte read windows for the editor
-                     #   and three for the player, handed to the music child in
-                     #   kSidPlay's config. A PAIR names those same three for BOTH of
-                     #   its streams -- a set per stream is three pages the pool
-                     #   cannot spare while the editor is up -- so the player refills
-                     #   them after every stream swap. The tunes themselves are PAGED
-                     #   out of <base>.wrk and <base>.wrs, so their length is not a
-                     #   pool question.
+    'musedit' = 9    # the window service: three 256-byte read windows for the editor
+                     #   and three per player stream, handed to the music child in
+                     #   kSidPlay's config (3-5 left, 6-8 right), so a stream swap
+                     #   does not make either half re-fetch the other's pages. The
+                     #   tunes themselves are PAGED out of <base>.wrk and <base>.wrs,
+                     #   so their length is not a pool question.
     'edit'   = 32    # the document: MAX_CHUNKS x CHUNK_PAGES (8 chunks of 4 pages).
                      # The clipboard is NOT here: it is transient, and a select-all
                      # copy of a full document asks for ~32 more pages, which the

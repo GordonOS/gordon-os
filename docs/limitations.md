@@ -131,13 +131,12 @@ a small task is unusable by a bigger one until something of that size — or a
 neighbour's eviction — reclaims it.
 
 **A worked case is the music player.** `sid.lib` is 17 pages and has to load as
-*one run*, so a play from `musedit` succeeds only by evicting the shell and taking
-its 17-page block whole: with the editor up the map is 112 pages held and **one**
-free, and the only 17-page run that can appear is the shell's own. Three more pages
-in the editor and the shell goes at startup instead, `fswrite.lib` lands inside that
-block, and no 17-page run exists at all. A pair's second stream therefore shares the
-editor's three windows rather than taking three of its own — a page DMA per voice
-after each swap, paid in time instead of in pages.
+*one run*, so a play from `musedit` succeeds only in space nothing else holds: the
+editor is **110 of the pool's 115 pages with the library loaded**, and the 17-page run
+comes from what the shell's eviction leaves free — libraries take the top of the pool,
+the editor's code and its window block the bottom, so the middle stays one hole. A pair
+also costs **six** windows here, three for each player stream, rather than sharing one
+set of three: six separate windows mean a swap between the streams needs no page fetch.
 
 **Working with it.** Treat `? no space in pool` as a *placement* problem: `kill`
 what you do not need, or reboot to reset the bitmap. Prefer tasks that exit.

@@ -345,15 +345,14 @@
 .const MQ_WIDE      = MU_MN_COUNT // where mqOptB's second block starts: one per id
 .assert "every id has a menu entry", MU_MN_LAST == MU_MN_COUNT ? 1 : 0, 1
 .assert "the mnemonic block fits one page of the file", (MU_MN_COUNT * MU_MN_FIELD) <= 256 ? 1 : 0, 1
-.const MU_WIN_PAGES  = 6       // the window service: SIX 256-byte, page-aligned
-                               //   windows -- 0-2 are the editor's, one per voice, and
-                               //   3-5 are the player's, handed over in kSidPlay's
+.const MU_WIN_PAGES  = 9       // the window service: NINE 256-byte, page-aligned
+                               //   windows -- 0-2 are the editor's, one per voice,
+                               //   3-5 are the player's for its left stream and 6-8
+                               //   for its right one, handed over in kSidPlay's
                                //   config block so the child pages the same files the
                                //   editor edits (see muWinSeat, muSidCfg).
-                               //   A PAIR names 3-5 for BOTH of its streams: a set of
-                               //   three per stream is three pages the pool cannot
-                               //   spare while the editor is up, so the player refills
-                               //   the shared windows after a swap instead.
+                               //   Each stream keeps its own set, so a swap does not
+                               //   make either stream re-fetch the other's pages.
 .const MU_SCR_PAGES  = 255     // <base>.wrk holds this many 256-byte pages: 65280
                                //   bytes is the whole of a 16-bit file size, and a
                                //   write past EOF is refused, so the image must have
@@ -9693,17 +9692,17 @@ mbisRts:
 //  The music runs in a thread CHILD. It shares this code page, so it reads the
 //  parent's bytes (muPlayOn, muPlayQuit, muSidCfgB) and never the instance buffer --
 //  a thread child does not share dataPtr. A tune with a second half is asked for as
-//  MODE 2, so the child plays BOTH halves out of windows 3-5, which it refills after
-//  every stream swap; a single-chip tune is MODE 1 on the same three. Either way a
+//  MODE 2, so the child plays each half out of its own windows (3-5 and 6-8); a
+//  single-chip tune is MODE 1 on 3-5. Either way a
 //  tune costs no RAM however long it is, and the child reads the same files the
 //  editor edits, so an edit is heard on the next pass with no copy at all.
 
 // --- muSidCfg -- the child's kSidPlay config: mode 2's pair block ---
 //  Twenty bytes: the LEFT half's stream (its working file's filesystem offset at
-//  +0..2, then windows 3-5 at +3..8), the RIGHT half's (+9..11, and the SAME three
-//  windows at +12..17), then the second chip's base at +18/+19. The halves' records
-//  are exchanged by muHalfSwap, so which block holds the left half depends on the
-//  half on screen. Mode 1 reads the first nine bytes on their own, so a single-chip
+//  +0..2, then windows 3-5 at +3..8), the RIGHT half's (+9..11, and its OWN three
+//  windows 6-8 at +12..17), then the second chip's base at +18/+19. The halves'
+//  records are exchanged by muHalfSwap, so which block holds the left half depends on
+//  the half on screen. Mode 1 reads the first nine bytes on their own, so a single-chip
 //  tune plays the left stream out of this same block.
 muSidCfg:
     lda muHalf
@@ -9728,8 +9727,9 @@ muScGo:
     jsr muScOff                 // the right stream's offset -> +9
     ldx #0
 muScWinLp:
-    lda muWin+6,x               // windows 3-5, named by BOTH streams
+    lda muWin+6,x               // the LEFT stream: windows 3-5
     sta muSidCfgB+3,x
+    lda muWin+12,x              // the RIGHT stream: its own windows, 6-8
     sta muSidCfgB+12,x
     inx
     cpx #6
@@ -11289,9 +11289,9 @@ muFoldN:    .byte 0
 // --- the grid's state: the window, and each voice's place in the walk ---
 // --- the window service. Code-image state: the music child never reads it, and
 //     the windows outlive any one tune, so a set is taken once (muWinInit).
-muWin:      .fill 12, 0         // the six window pointers, lo/hi interleaved
-muWinPg:    .fill 6, 0          // the page each window holds
-muWinOk:    .fill 6, 0          // 1 = that window has been filled
+muWin:      .fill 18, 0         // the nine window pointers, lo/hi interleaved
+muWinPg:    .fill 9, 0          // the page each window holds
+muWinOk:    .fill 9, 0          // 1 = that window has been filled
 muWinOfs:   .word 0             // muWinSeat in: the offset wanted
 
 muTop:      .word 0             // the timeline row at the top of the window

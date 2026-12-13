@@ -14,7 +14,7 @@ fixups**, five of its own pages.
 | Call indices | 31–32 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kSidPlay` (`$FF7E`), `kSidHush` (`$FF81`) |
 | Source | `src/libs/sid.asm` (player body: `src/libs/sidplay.inc`) |
-| Pool footprint | 17 pages (4,223 bytes of code, 662 fixups) |
+| Pool footprint | 17 pages (4,350 bytes of code, 683 fixups) |
 
 > The two entry points are **not** in the `$E000` jump table — that table is
 > full (its only free byte is `$E119`). They are ordinary 3-byte stubs in the
@@ -242,14 +242,16 @@ stream's three windows as lo,hi — the left stream first, then the right, then 
 second chip's base at `+18/+19`; `sidInstallStream` copies a stream in one go, so a
 layout that is not 9+9+2 hands the player a window pointer it will DMA from.
 
-**The two streams may name the same three windows, and either arrangement plays.** The
-player records which stream filled each window (`WinFilledBy`) and a seat that finds a
-different stream's mark refills before trusting it, so nothing can be read from the
-wrong file. The mark is per voice rather than per window, so a pair a swap apart
-refills either way: naming the same three for both streams costs **three pages less**
-and behaves identically, while giving each stream its own three keeps those pages to
-itself — which is what `sidplay` does with its six. `musedit`, whose pool is full while
-it edits, names one set for both.
+**The two streams may name the same three windows, or six different ones.** The player
+records which stream filled each window (`WinFilledBy`), and a seat that finds a
+different stream's mark decides from the config: when both streams name the *same* three
+the window was overwritten, so it refills before trusting it; when they name six
+different windows the one this stream names still holds its page, so the seat is taken
+and no DMA happens. A shared set therefore costs **three pages less** and one page DMA
+per voice after every swap, while six separate windows cost that DMA only when a voice
+crosses into another page. The two sets must be identical or disjoint — the check reads
+the first voice's window page out of `sidCfg`, so a half-shared pair is read as disjoint.
+`sidplay` names six, and so does `musedit` (windows 3-5 and 6-8).
 
 The player keeps **one** stream resident; the other waits in a per-stream REU
 shadow (`$F9:$4000` and `$F9:$4200`) and is swapped in for its own tick, so the two

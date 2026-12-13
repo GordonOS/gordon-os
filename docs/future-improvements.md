@@ -36,7 +36,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
-| Pool | 115 pages: `basic` **109** (margin 6), `musedit` **107** (margin 8) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Pool | 115 pages: `basic` **109** (margin 6), `musedit` **110** (margin 5) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 18,234 B (**198 B** before a 73rd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
@@ -1058,14 +1058,14 @@ reboots byte for byte (`reufs.py ls` before and after).
 
 **Effort:** Small to medium.
 
-**Why.** The two big tasks have little margin: `basic` **109** pages and `musedit` **107**,
+**Why.** The two big tasks have little margin: `basic` **109** pages and `musedit` **110**,
 against a 115-page pool. The 512 B above the pool is `scratchBuf` at `$C600-$C7FF`, and its
 real users fit it: the loader's 256-byte header and fixup chunks, `lib.inc`'s 256-byte header
 page, `scroll-slot`'s 320-byte pixel row, and `pcShadowScroll`'s shadow rows. The boot
 char-shadow seed reads 1 KB, but that data is dead and exists only for its boot-time length.
 
 **What it buys.** Two pages at the top of the pool where libraries are placed, with no task
-or library byte changed: `basic` has margin 6 and `musedit` 7.
+or library byte changed: `basic` has margin 6 and `musedit` 5.
 
 **How it is done.**
 
@@ -1212,18 +1212,16 @@ does not drift. Keep the ROWS labels stable — the ceiling file matches on them
 
 **Effort:** Medium.
 
-**Problem.** `musedit`'s six `kMalloc` pages are three editor read windows plus three player
-windows; a pair reuses the player's three. All six are allocated at startup, so the task
-carries the player's set while it is only editing.
+**Problem.** `musedit`'s nine `kMalloc` pages are three editor read windows plus three for
+each player stream. All nine are allocated at startup, so the task carries the player's six
+while it is only editing.
 
-**What it buys.** Three pages at rest (`musedit` 107 → 104 if the budget models the resting
-footprint; the play-time peak is unchanged), which is the state the editor is in almost all
-the time. A play already evicts the shell, so the allocation happens in the loosest pool the
-editor ever sees.
+**What it buys.** Six pages at rest (`musedit` 110 → 104; the play-time peak is unchanged),
+which is the state the editor is in almost all the time. A play already evicts the shell, so
+the allocation happens in the loosest pool the editor ever sees.
 
-**How.** Allocate the player's three windows when a play starts (in the music child's setup)
-and free them when it stops. The editor's own three stay. Keep the pair's shared-set rule:
-a pair names the same three for both streams.
+**How.** Allocate the player's six windows when a play starts (in the music child's setup)
+and free them when it stops. The editor's own three stay. Each stream names its own three.
 
 **Traps.** A play that cannot allocate must report. `musedit` currently reports a missing
 child slot as `? no player` with no cause; that message must distinguish "no child" from
@@ -1303,7 +1301,7 @@ check it.
   `kSpriteCollide`). At most ~50 B, at the cost of published API.
 - **Skipping the sleep scan or an ALIVE bitmask.** The counter is fragile state across eight
   transitions; `findNextAlive`'s 433-cycle worst case is the sparse case only.
-- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,059
+- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,054
   fixups but drops validation of the one input the loader cannot trust.
 
 ---

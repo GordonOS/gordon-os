@@ -607,13 +607,13 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > by itself. `5` and up are refused.
 >
 > **A pair may name its windows twice.** Each stream's nine bytes carry three
-> REU windows, and the caller chooses what that costs by what it writes there: three
-> per stream keep their pages until the voice they belong to crosses into another
-> one, while naming the same three for both streams costs three pages less and one
-> page DMA per voice whenever a voice reads a new command after a swap. The player
-> records which stream filled each window (`WinFilledBy`) and refills one that
-> belongs to the other, so neither arrangement can be got wrong. See
-> [lib-sid.md](lib-sid.md).
+> REU windows, and the caller chooses what that costs by what it writes there: six
+> different windows cost no DMA until a voice crosses into another page, while naming
+> the same three for both streams costs three pages less and one page DMA per voice
+> whenever a voice reads a new command after a swap. The player records which stream
+> filled each window (`WinFilledBy`) and compares the pair's window pages to tell a page
+> that was overwritten from one that is still loaded, so neither arrangement can be got
+> wrong. The two sets must be identical or disjoint. See [lib-sid.md](lib-sid.md).
 >
 > **Two chips.** A pair keeps one stream resident and swaps the other through a
 > per-stream REU shadow (`$F9:$4000`, `$F9:$4200` — 512 B each, one 355 B image
