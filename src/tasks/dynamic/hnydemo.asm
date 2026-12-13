@@ -473,9 +473,9 @@ hnySnReset:
 
 //  hnySnPlace -- a new position for flake X, anywhere a glyph fits: x 0..159 and
 //  y 0..184 (the glyph is 16 lines tall, so 184 is the last top line). kRandom gives a
-//  whole byte, so the range is folded back with ONE subtraction. Taking the low bits
-//  with a mask, as this did, reaches only every eighth column and is the weakest part
-//  of an LFSR.
+//  whole byte, so the range is folded back with ONE subtraction. A mask of the low bits
+//  is what to avoid: it is the weakest end of an LFSR, and multiplying it reaches only
+//  every eighth column.
 hnySnPlace:
     stx hnySnIx
     jsr kRandom
