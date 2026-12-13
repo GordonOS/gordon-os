@@ -2490,7 +2490,7 @@ The exit releases the surface, so an instance that ends needs no teardown:
 | CIA #2 (timers, I/O) | The kernel's: Timer A is the frame timer (the NMI), Timer B times raster splits, `$DD00`'s low bits select the VIC bank |
 | CIA #1 Timer B | Free (Timer A used by kernel) |
 | $A000-$BFFF RAM | Free (BASIC ROM banked out; kernel data at $4000-$4FFF) |
-| $4000-$4FFF RAM | The kernel's: published data at `$4000-$4303`, then the dynamic loader's own band `$4310-$529A`, then the task pool from `$5300` |
+| $4000-$4FFF RAM | The kernel's: published data at `$4000-$4303`, then the dynamic loader's own band `$4310-$5291`, then the task pool from `$5300` |
 | $D000-$DFFF I/O | Mostly the kernel's: `$D000-$D02E` is written only by the per-frame sprite commit, `$D011/$D016/$D018/$D020-$D026` are per surface or per frame (see [kernel.md](kernel.md) *Frame state*), `$DC04-$DC0E` is the scheduler tick, `$DD00`'s low bits pick the VIC bank and `$DD04-$DD0D` is the frame timer and the raster splits. Free: SID `$D400-$D418`, the POT registers, CIA #1 Timer B |
 | $E000-$FFFF RAM | Free (vectors at $FFFA-$FFFF set by kernel) |
 

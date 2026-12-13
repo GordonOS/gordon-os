@@ -579,7 +579,7 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 >
 > It lives at `$181D-$1838`, between `spawnCore`'s relocated half and
 > `sprite.lib`'s name string at `$1839` — **not** in the kernel core's growth headroom, which is
-> reserved for core growth (`$13CA-$13D3`). Reached by one re-pointed `jmp`,
+> reserved for core growth (`$13CD-$13D3`). Reached by one re-pointed `jmp`,
 > so it is free to live anywhere and this pocket costs the core band nothing.
 > Bounded by asserts in `main.asm` and by `tools/verify-map.ps1`.
 
@@ -3165,7 +3165,7 @@ sub-pixel speed still needs a fractional accumulator, or a slow sprite will move
 in visible 1 px jumps. The two together — fractional position,
 sampled once per frame — are what "smooth" means here.
 
-### Frame commit — `spriteCommit` (internal, `$FAC8`)
+### Frame commit — `spriteCommit` (internal, `$FAB4`)
 
 There is no public call for this: the NMI frame service (`frameService`, `nmi.inc`)
 runs it once per frame, below the picture, after the colours.

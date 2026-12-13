@@ -11,7 +11,9 @@
 > just the work in progress — is [limitations.md](limitations.md).
 >
 > Section numbers are document order, not priority — see
-> [Recommended order](#recommended-order).
+> [Recommended order](#recommended-order). Candidates that are in neither the roadmap
+> nor the closed plan's tail are in
+> [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above).
 >
 > [Remaining work from the Performance and Space
 > plan](#remaining-work-from-the-performance-and-space-plan) is the tail of that plan,
@@ -24,18 +26,18 @@
 Every item below is bounded by the same numbers, and they are what separates
 "possible" from "a project". All of them are read out of the built tree by the
 gate scripts (`tools/verify-map.ps1`, `tools/check-pool-budget.ps1` and the task
-build) rather than recalled, on 2026-12-12; [kernel-fragmentation.md](kernel-fragmentation.md)
+build) rather than recalled; [kernel-fragmentation.md](kernel-fragmentation.md)
 holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **260 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **77 B** at `$42B7-$4303` — there is no long run left |
+| Kernel free runs | **263 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **77 B** at `$42B7-$4303` — there is no long run left |
 | Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
-| Pool | 113 pages: `basic` **109** (margin 4), `musedit` **103** (margin 10) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 17,662 B (**2 B** before a 70th) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Pool | 113 pages: `basic` **109** (margin 4), `musedit` **108** (margin 5) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 18,234 B (**198 B** before a 73rd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -53,7 +55,7 @@ pinned address — and today that means **77 B or less**, reached by `jmp`.
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
-| **P2 constant tables** | 141 B out of `basic`'s code, 254 B out of `musedit`'s | yes — task code only | a whole code page for each |
+| **P2 constant tables** | 141 B out of `basic`'s code, 58 B out of `musedit`'s | yes — task code only | a whole code page for each |
 | **C3 headless VICE** | no kernel bytes; a golden-image comparison and a workflow | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
@@ -117,7 +119,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
 
 **Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
 bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which
-does not fit one run today (260 B in total, 77 B in the largest) and would need a
+does not fit one run today (263 B in total, 77 B in the largest) and would need a
 relocation to place.
 
 ---
@@ -474,7 +476,7 @@ grows.
   `$E11A` band that 17 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 260 B across 35 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 263 B across 35 pockets, and the `$ECDC` code
 chain's own growth room is 2 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -868,8 +870,8 @@ keystroke or every token (BASIC's tokenizer and keyword tables) must stay.
 
 **What it buys.** A whole code page, which is what neither task can find on its own:
 `basic`'s code is 16,525 B in 65 pages and must shed **141 B** to reach 64; `musedit`'s is
-17,662 B in 69 pages and must shed **254 B** to reach 68. Either is far more than the few
-bytes of slack each has left (115 B and 2 B).
+18,234 B in 72 pages and must shed **58 B** to reach 71. Either is more than the slack each
+has before another page (115 B and 198 B).
 
 **How to start.** List data blocks by size from `tools/assemble-tasks.sym` (gaps between
 labels that hold only data), then check each one's readers.
@@ -885,9 +887,9 @@ labels that hold only data), then check each one's readers.
 **Effort:** Large — it needs its own design document before any code.
 
 **Problem.** Neither big task can grow: `basic`'s code has 115 B before a new page and
-`musedit`'s 2 B, so a feature of any size costs a page that is not there. The pool itself is
-no longer the constraint — `basic` has four pages spare and `musedit` ten — the binaries
-are.
+`musedit`'s 198 B, so a feature of any size costs a page that is not there. The pool itself
+is no longer the constraint — `basic` has four pages spare and `musedit` five — the
+binaries are.
 
 **What it solves.** Code that is rarely used is kept in the REU and copied into a small
 window inside the task when needed. A 1 KB copy takes about 1 ms. Moving, say, 4 KB of cold
@@ -1038,6 +1040,265 @@ reboots byte for byte (`reufs.py ls` before and after).
 
 ---
 
+## Optimisation candidates (proposed, not in either list above)
+
+> Candidates that are in neither the roadmap nor the closed plan's tail, kept separate so
+> that choosing one disturbs neither list. Every figure is read from the built tree —
+> `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
+> `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
+> rather than recalled. None is implemented, and none is in
+> [Recommended order](#recommended-order) until one is chosen.
+
+### O1. Grow the pool by two pages from `scratchBuf`
+
+- [ ] Implemented and tested.
+
+**Effort:** Small to medium.
+
+**Problem.** The pool is 113 pages, and the two big tasks leave little margin: `basic` 109
+(margin 4) and `musedit` 108 (margin 5). The 1 KB immediately above the pool is
+`scratchBuf` at `$C400-$C7FF`, and its comment describes background text rendering
+that the all-bitmap system does not do. Its real users are the loader's 256-byte header and
+fixup chunks, `lib.inc`'s 256-byte header page, `scroll-slot`'s 320-byte pixel row, and
+`pcShadowScroll`'s 960-byte shadow move.
+
+**What it buys.** 115 pages instead of 113 with no task or library byte changed: `basic`
+margin 4 → 6, `musedit` 5 → 7, and two more pages at the top of the pool where libraries are
+placed.
+
+**How.**
+
+1. Move `scratchBuf` to `$C600-$C7FF` (512 B) and set `POOL_SIZE` to `$7300` (`POOL_END`
+   `$C600`) in [pool.inc](../src/kernel/pool.inc).
+2. Replace the hardcoded `$C400` operands in [dynload.inc](../src/kernel/dynload.inc),
+   [char-shadow.inc](../src/kernel/char-shadow.inc),
+   [scroll-slot.inc](../src/kernel/scroll-slot.inc) and [lib.inc](../src/kernel/lib.inc) with
+   `#<scratchBuf`/`#>scratchBuf` — a size-neutral change.
+3. `pcShadowScroll` is the only user above 512 B: move the shadow's R×40 bytes in pieces of
+   at most 12 rows. A downward move must process the last piece first, or a destination
+   overwrites an unread source.
+4. Update the pool asserts in [main.asm](../src/main.asm) (113 → 115, `$C400` → `$C600`),
+   `verify-map.ps1`'s carve (`$C3FF` → `$C5FF`), `tests/py65/diff_relocated.py`'s scratch
+   carve, and every doc that quotes the pool size.
+
+**Room and cost.** The 512 B becomes pool, so the kernel's free-run total does not change,
+and `POOL_BITMAP_BYTES` stays 15 bytes at 115 pages, so the `$CA99` block does not shift.
+The split adds ~20 B to a routine whose block fills its pocket (`char-shadow` ends at
+`$CF81`, below `clearSlotShadows`), so the extra bytes must live in a free run reached by a
+`jmp`.
+
+**Done when** `pool` reports 115 pages, `check-pool-budget.ps1` shows the two margins, and
+`run basic` scrolls a full screen with `kSetCharShadow` on, matching the current build.
+
+### O2. Shave one page off the libraries that gate the big tasks
+
+- [ ] Implemented and tested.
+
+**Effort:** Small per library; finding the bytes is the work.
+
+**Problem and solution.** A library's footprint is its code rounded up to 256-byte pages.
+Five are close enough to a boundary that a small shave frees a page for every task that
+holds them:
+
+| Library | Code | Pages | Shed to drop a page | Gains |
+|---|---:|---:|---:|---|
+| `mouse.lib` | 293 B | 2 | **37 B** | `musedit` 108 → 107, `grpaint` 70 → 69, `mousetest` 9 → 8 |
+| `gfx.lib` | 6,486 B | 26 | **86 B** | `basic` 109 → 108, `grpaint`, `hnydemo`, every gfx demo |
+| `string.lib` | 1,117 B | 5 | **93 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
+| `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
+| `sid.lib` | 4,339 B | 17 | **243 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 51 → 50 |
+
+`mouse.lib` is the cheapest structural case: 80 of its 293 bytes are the per-task record
+(`MAX_TASKS × 4`). The button byte is needed only until the end of the read (the task's own
+stack survives the interrupts-on axis loop), and the two 6-bit positions leave four spare
+bits for the flags, so the record can shed 20-40 B; the rest is code.
+
+**The shell/`sid.lib` pairing.** A `musedit` play works by evicting the shell and taking its
+**17-page** code block for `sid.lib`. A 16-page `sid.lib` still fits inside that block with
+a page spare, so shrinking `sid.lib` is safe. Shrinking the **shell** to 16 pages while
+`sid.lib` is 17 would remove the only 17-page run and break playback; the two must move
+together, or `sid.lib` first.
+
+**Done when** `check-pool-budget.ps1` shows the lower page counts and each affected task
+runs, including a mono and a pair play.
+
+### O3. Cache the directory page in `fsread.lib`
+
+- [ ] Implemented and tested.
+
+**Effort:** Small.
+
+**Problem.** `fsxDirEntry` calls `kReuDirPageDma` for **every entry**, although eight
+32-byte entries share one 256-byte page ([fsread.asm](../src/libs/fsread.asm)). The resident
+`reuFindFile` already scans page-at-a-time; the task-facing reader does not.
+
+**What it buys.** Up to eight times fewer directory DMAs in every consumer that walks the
+table — `dir`, `del`, `compact`, `banner`, `shell ls`, `basic`'s `DIR`. A page costs about
+350 cycles (setup plus 256 bytes of stall), so eight entries cost ~2,800 cycles today and
+~455 with a hit; a 51-entry listing saves ~16 k cycles and a full 512-slot scan ~150 k
+(~150 ms).
+
+**How.** Add one generation byte to the kernel, bumped by `reuDirPageDma` in both directions.
+`fsxDirEntry` keeps `(generation, page)` in the library's own bytes and skips the DMA when
+both match. A hit is safe across tasks because the buffer is global and the generation
+changes on any directory DMA. Audit any path that DMAs the directory without going through
+`reuDirPageDma`, and bump the generation there too.
+
+**Room.** ~6 B of kernel code and one byte of kernel data (263 B free; the free byte at
+`$404F` or the 77-byte run at `$42B7`), plus ~4 B of `fsread.lib`'s 68 B of slack.
+
+**Done when** a new `measure-cycles.py --only dir` group shows the saving and `dir`, `del`
+and `compact` behave identically.
+
+### O4. A run-based `kPrintString`
+
+- [ ] Implemented and tested.
+
+**Effort:** Medium.
+
+**Problem.** `printChar` costs **715 cycles**, of which `blitChar` is only **236**. The other
+~480 is per-character prologue: `sei`/`cli`, cursor save/restore, the shadow check, the
+`taskTextColor` reload, `surfDisplayed`, `eraseCursor`, the row-LUT cell address, the matrix
+read-modify-write and `wrapClamp`. `kPrintString` has 122 call sites.
+
+**What it buys.** A run loop can hoist all of that to once per string, increment the cell
+pointer by 8 and the matrix pointer by 1, handle `col == 39` by calling the existing
+`printChar` for that character, and fall back entirely for a background surface or an
+enabled char shadow. The estimate is **15-20 % off bulk text** — `dir`, `type`, shell
+messages and help text. This is not §8: there is no char mirror and no deferred
+rasterising; semantics stay identical.
+
+**How.** Put the loop in the **149 B run at `$1BC3-$1C57`** (the `libstubs` tail the layout
+notes reserve for a new kernel helper) and repoint the `kPrintString` entry at it. On any
+slow condition, restore `cursorOn` and `jmp printString` so the existing routine finishes
+the string. No bytes leave the ABI-pinned `$E11A` band.
+
+**Done when** a new `measure-cycles.py --only string` group shows the saving, screen output
+is byte-identical for the existing test sessions, and the new ceilings are in
+`tools/cycle-ceilings.json`.
+
+### O5. Cycle groups and ceilings for the paths that have none
+
+- [ ] Implemented and tested.
+
+**Effort:** Small to medium.
+
+**Problem.** `tools/measure-cycles.py` measures `switch`, `irq`, `text`, `scroll` and `reu`.
+There is no group for the NMI frame service, the loader/evict path, `printString`, or a
+directory scan — which are exactly the paths O2-O4 and O6 touch.
+
+**What it buys.** Every candidate above becomes provable before and after, and CI's
+`--max tools/cycle-ceilings.json` guards it from then on. `tests/py65/frame_service.py`
+already shows how to set the NMI state the harness needs.
+
+**How.** Add `--only frame|load|string|dir` groups, a row per path in
+`tools/cycle-ceilings.json`, and (for `load`) a fixed fixture binary so the measured task
+does not drift. Keep the ROWS labels stable — the ceiling file matches on them.
+
+**Done when** the new groups reproduce from a clean build and a renamed case fails `--max`.
+
+### O6. `musedit`: the player's windows on demand
+
+- [ ] Implemented and tested.
+
+**Effort:** Medium.
+
+**Problem.** `musedit`'s six `kMalloc` pages are three editor read windows plus three player
+windows; a pair reuses the player's three. All six are allocated at startup, so the task
+carries the player's set while it is only editing.
+
+**What it buys.** Three pages at rest (`musedit` 108 → 105 if the budget models the resting
+footprint; the play-time peak is unchanged), which is the state the editor is in almost all
+the time. A play already evicts the shell, so the allocation happens in the loosest pool the
+editor ever sees.
+
+**How.** Allocate the player's three windows when a play starts (in the music child's setup)
+and free them when it stops. The editor's own three stay. Keep the pair's shared-set rule:
+a pair names the same three for both streams.
+
+**Traps.** A play that cannot allocate must report. `musedit` currently reports a missing
+child slot as `? no player` with no cause; that message must distinguish "no child" from
+"no pool pages".
+
+**Done when** `pool` shows the lower resting footprint, a mono and a pair play both work
+from a crowded pool, and a deliberately starved pool reports the failure.
+
+### O7. The cheapest task page-sheds
+
+- [ ] Implemented and tested.
+
+**Effort:** Small per task.
+
+**What it buys.** A task's code is rounded up to a page, so a small shave can free one. The
+exact `code − (pages−1)×256` figures today:
+
+| Task | Code | Pages | Shed to drop a page |
+|---|---:|---:|---:|
+| `godzi` | 1,039 B | 5 | 15 B |
+| `gortris` | 5,911 B | 24 | 23 B |
+| `hnydemo` | 1,054 B | 5 | 30 B |
+| `ticker` | 1,568 B | 7 | 32 B |
+| `grpaint` | 7,712 B | 31 | 32 B |
+| `edit` | 9,010 B | 36 | 50 B |
+| `musedit` | 18,234 B | 72 | **58 B** |
+| `grview` | 577 B | 3 | 65 B |
+| `basic` | 16,525 B | 65 | **141 B** |
+
+Only `musedit` and `basic` change what can coexist in the pool; the rest lower a task's
+footprint without clearing a placement that fails today. A page saved in `musedit` is the
+cheaper half of P2's target.
+
+**Done when** `check-pool-budget.ps1` and `ps` agree with the new page count and the task
+still runs its own test session.
+
+### O8. Optional, and larger
+
+- **A per-task `surfDisplayed` cache.** `printChar`, `printGlyph`, `scrollScreen`,
+  `wrapClamp` and `paRoute` each recompute `surfDisplayed` (about 30-50 cycles per call). A
+  per-task displayed byte would replace it with one compare, but it must be invalidated on
+  every focus transfer, share/take, surface alloc/free, view switch and F-key path — a stale
+  byte writes to the wrong surface. Worth it only if O4 is not enough.
+- **One 3-byte cursor DMA.** The scheduler saves the cursor row/col (2 B) and `cursorOn`
+  (1 B) in two transfers because the C64 side is not contiguous. Moving `cursorOn` beside
+  `cursorState`, and updating its published alias and `string.lib`, turns them into one
+  transfer and saves a DMA setup (~40 cycles) per direction on background-surface switches.
+- **A `text.lib` cluster move.** `printGlyph`, `printCharAt`, `readRow`, `charAt`,
+  `setCharShadow` and `kCursorAddr` are ~450-700 B of resident code whose only callers are
+  tasks. Moving them as one library, with the four to six internals they need exported
+  through the `$E107` vector headroom and a `$FFxx` pocket, frees more resident code than
+  the tree has free today. It needs a `TASK_ABI` bump and an alias/assert sweep; see
+  [kernel-to-lib-survey.md](kernel-to-lib-survey.md).
+
+### O9. Directory high-water mark (further)
+
+**Effort:** Medium, and a format decision.
+
+`kReuFindFile` scans all 64 directory pages because the table has no high-water slot; a name
+lookup that misses costs a full scan (~20 k cycles) even on an almost-empty filesystem. A
+high-water entry index in slot 0, advanced on save and reclaimed by `compact`, would let a
+miss stop early. It changes the directory format and both host tools:
+`tools/reufs.py` and `tools/reufs-gui.py` must write the field, and `check-reu-fs.ps1` must
+check it.
+
+### Considered and rejected for these candidates
+
+- **A glyph cache in C64 RAM.** A cache hit is a CPU copy (`blitGlyphFb`, 217 cycles) against
+  the DMA path (`blitChar`, 236), so it saves ~20 cycles a character for 512 B that could be
+  two pool pages.
+- **Chunking scroll or `clearScreen` to shorten the `sei` window.** A display switch could
+  land between pieces unless a deferral flag is added; the row-offset/char-cache design is
+  the sanctioned fix for the same cost.
+- **Moving `gfx.lib`'s 831-byte scratch out of the kernel.** It would cost four library
+  pages, against `basic`'s margin of four.
+- **Removing the four zero-call API entries** (`kCursorAddr`, `kDynFree`, `kLibHold`,
+  `kSpriteCollide`). At most ~50 B, at the cost of published API.
+- **Skipping the sleep scan or an ALIVE bitmask.** The counter is fragile state across eight
+  transitions; `findNextAlive`'s 433-cycle worst case is the sparse case only.
+- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,059
+  fixups but drops validation of the one input the loader cannot trust.
+
+---
+
 ## Recommended order
 
 Ranked by what it costs today against what it buys — not by ambition. The list mixes the
@@ -1065,6 +1326,9 @@ the ids do not sort.
 | **17** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
 | **18** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
 | **19** | Docs housekeeping (D3) | none | Last, so it covers everything the other eighteen changed |
+
+Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
+is in this ranking until one is chosen.
 
 §6's reachable half has shipped, so it is not ranked: what remains of it needs an MMU,
 and the section says so.

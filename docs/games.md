@@ -706,7 +706,7 @@ programs cost:
 | `ticker` | 7 | 7 code, no library |
 | `pan` | 3 | 3 code, no library |
 | `basic` | 109 | 65 code + eager libraries + a working file — **4 pages of margin** |
-| `musedit` | 103 | — 10 pages of margin |
+| `musedit` | 108 | — 5 pages of margin |
 
 So a game with `gfx.lib` (27), the filesystem halves (10), `sprite.lib` (1) and
 `sprmult.lib` (6) has spent **44 pages before writing a line of its own** — leaving

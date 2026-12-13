@@ -16,14 +16,14 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **260 bytes across 35 pockets** |
-| The kernel core's growth headroom | **10 bytes** (`$13CA-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
-| Largest free pocket that can hold kernel code | **73 bytes** (`$CCC3-$CD0B`, after the boot task); the kernel core's own growth room is 39 bytes (`$0F79-$0F9F`) |
-| The `$ECDC-$FC3E` code chain's growth room | **5 bytes** |
+| Free space in the kernel's address space | **263 bytes across 35 pockets** |
+| The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
+| Largest free pocket that can hold kernel code | **77 bytes** (`$42B7-$4303`, after `sprmult.lib`'s entries); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
+| The `$ECDC-$FC3E` code chain's growth room | **2 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
 
-The space is spent on features, not on waste: **102 jump-table entries**, **196
+The space is spent on features, not on waste: **110 jump-table entries**, **213
 documented call addresses**, nine libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
@@ -59,10 +59,10 @@ task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 
 - `$2000-$3FFF` beneath it is the **live framebuffer**;
 - `$C400` above it is `scratchBuf`;
-- below it, the loader's band leaves 36 bytes — nowhere near a page.
+- below it, the loader's band leaves 17 bytes — nowhere near a page.
 
 So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
-the kernel, which has 101 free. What that means in practice:
+the kernel, which has 263 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -73,7 +73,7 @@ the kernel, which has 101 free. What that means in practice:
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
 - **The big tasks dominate.** `basic` needs roughly 65 pages of the 113 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
-  `musedit` needs **103 of the 113** — 70 pages of code plus the libraries it
+  `musedit` needs **108 of the 113** — 72 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
 - **`? already running` is per-task, and a second copy costs the full
@@ -145,7 +145,7 @@ Keep large tasks out of the way of large loads. And note the other two
 fragmentations in the system: the **REU data area** fragments as files are
 deleted (deletion tombstones an entry, `compact` reclaims the space, and
 `build-reu.ps1` deliberately leaves one gap for the `fscross.bin` bank-crossing
-test), and the **kernel's** 127 free bytes are pockets rather than a region
+test), and the **kernel's** 263 free bytes are pockets rather than a region
 (section 1).
 
 **A play that cannot place `sid.lib` is silent.** A lazy library load that cannot
@@ -524,7 +524,7 @@ Performance and Space plan closed without starting.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (260B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
+| Kernel address space tight (263B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
 | Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
