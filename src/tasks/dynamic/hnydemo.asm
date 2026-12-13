@@ -6,32 +6,22 @@
 .const HNY_FRAME = $05
 .const HNY_TICKS = $06
 .const HNY_PHASE = $07
-.const HNY_ME = $08
 
-//  The scrolling band, one row above the bottom: a doubled multicolour glyph is 8
-//  pixels wide and 16 lines tall, so the band is the bitmap's last 16 lines and the
-//  message is 20 characters across. The X scroll is PER TASK and the kernel applies
-//  it to the whole picture once a frame, which would drag the tree along with the
-//  text -- so it reaches the band through a raster split at the band's first line
-//  (the hook below), and the frame call's own 40-columns/no-scroll value covers the
-//  top of the next frame.
-.const HNY_BAND_Y    = 184        // the band's first raster line
-.const HNY_BAND_TOP  = 182        // the split is asked for two lines early
-.const HNY_BAND_ROWS = 16
-.const HNY_BAND_FB   = $2000 + HNY_BAND_Y * 40
-.const HNY_CHARS     = 20         // 8 pixels a character across a 160-pixel row
-.const HNY_INC_X     = (HNY_CHARS - 1) * 8
-.const HNY_INK       = 1          // MC pixel value 1: the matrix's high nibble
-.const HNY_COLS      = $08        // $D016: 40 columns, no X scroll
-.const HNY_MSG_LEN   = 61         // asserted against the message itself at the end
+//  The music: `fuguegm.mus` + `fuguegm.str` as a PAIR, one half per SID chip, played
+//  by a thread child through sid.lib. The config is the 20 bytes mode 2 takes: the
+//  left file's FS offset, its three windows, the right file's offset, its three
+//  windows, then the second chip's base. Both halves name the SAME three pages --
+//  the player records which stream filled a window, so a shared set plays
+//  identically and costs three pages instead of six.
+.const HNY_REAP = 60             // yields to wait for the child to leave
 
 hnydemoBinStart:
     .word HDR_MAGIC
     .byte KF_RELOCATABLE | KF_RE_RUNNABLE
     .word $5000
     .word hnydemoEnd - hnydemoStart
-    .byte 0, HNY_ROW, 7
-    .word (1 << LIB_GFX)
+    .byte 0, HNY_ROW, 6
+    .word (1 << LIB_GFX) | (1 << LIB_SID)
     .byte hnydemoNameEnd - hnydemoName
 hnydemoName:
     .text "hnydemo"
@@ -60,7 +50,6 @@ hnyAllocated:
     jsr kFillColorRam
     lda #SYS_GETTID
     jsr syscall
-    sta HNY_ME
     tax
     php
     sei
@@ -71,6 +60,8 @@ hnyAllocated:
     tax
     jsr kSwitchView
     plp
+
+    jsr hnyMusic                 // the tune starts with the demo
 
     lda #40
     sta HNY_ROW
@@ -122,22 +113,6 @@ hnyCheckEnd:
     sta HNY_INDEX
     sta HNY_PHASE
     jsr hnyShapes
-
-    // --- the scrolling band: its fine scroll, the hook, and the first screenful ---
-    lda #0
-    sta hnyFine
-    sta hnyPos
-    ldx HNY_ME
-    lda #HNY_COLS
-    sta taskFineD016,x           // 40 columns, no scroll, for the top of every frame
-    lda #0
-    sta taskHookHi,x             // no half-written address
-    lda #<hnyHook
-    sta taskHookLo,x
-    lda #>hnyHook
-    sta taskHookHi,x             // from the next displayed frame
-    jsr hnyBandFill
-
     lda frameCount
     sta HNY_FRAME
     lda #16
@@ -150,7 +125,6 @@ hnyIdle:
     cmp HNY_FRAME
     beq hnyYield
     sta HNY_FRAME
-    jsr hnyBandTick
     dec HNY_TICKS
     bne hnyYield
     lda #16
@@ -166,8 +140,155 @@ hnyYield:
     jsr syscall
     jmp hnyIdle
 hnyExit:
+    jsr hnyMusicBye              // hush, reap the child, hand the windows back
     lda #SYS_EXIT
     jsr syscall
+
+// ==========================================
+//  MUSIC -- sid.lib called directly, from a thread child
+// ==========================================
+//  hnyMusic -- locate both halves, take the three windows, start the child.
+//  Every failure is simply "no music": the demo is already on screen, and a tune is
+//  not worth an error the viewer has to dismiss. kReuFindFile and kMalloc clobber
+//  kPtr and kArg, so each name is set in kArg just before its call.
+hnyMusic:
+    lda #<hnyMusName
+    sta kArg
+    lda #>hnyMusName
+    sta kArg+1
+    jsr kReuFindFile             // C=1: not in the FS, so no music at all
+    bcs hnyMuDone
+    ldx #0
+hnyMuLeft:
+    lda reuFsPtr,x
+    sta hnyCfg,x                 // config +0..+2: the left half's offset
+    inx
+    cpx #3
+    bne hnyMuLeft
+    lda #<hnyStrName
+    sta kArg
+    lda #>hnyStrName
+    sta kArg+1
+    jsr kReuFindFile             // no right half: a pair is not half a tune
+    bcs hnyMuDone
+    ldx #0
+hnyMuRight:
+    lda reuFsPtr,x
+    sta hnyCfg+9,x               // config +9..+11: the right half's offset
+    inx
+    cpx #3
+    bne hnyMuRight
+    lda #3                       // three pages, shared by both streams
+    jsr kMalloc
+    bcs hnyMuDone
+    lda kPtr
+    sta hnyWinLo
+    lda kPtr+1
+    sta hnyWinHi
+    ldy #3                       // the left stream's windows: +3..+8
+    jsr hnyMuWinSet
+    ldy #12                      // the right stream names the same three: +12..+17
+    jsr hnyMuWinSet
+    lda #0
+    sta hnyCfg+18                // the second chip: $DE00
+    lda #$de
+    sta hnyCfg+19
+    lda #<hnyMusicThread
+    sta spawnPtr
+    lda #>hnyMusicThread
+    sta spawnPtr+1
+    lda #$02
+    sta kArg+6                   // the CHILD's ZP window: sid.lib's scratch range
+    lda #9
+    sta kArg+7
+    lda #SYS_THREADSPAWN
+    jsr syscall
+    bcs hnyMuDone                // no free slot: the demo runs silent
+    stx hnySlot
+hnyMuDone:
+    rts
+
+//  hnyMuWinSet -- config +Y..+Y+5 := the three window pages, lo/hi interleaved.
+//  The block is page-aligned, so every low byte is its own and the high bytes count
+//  up from it. Clobbers A, X, Y.
+hnyMuWinSet:
+    ldx #0
+hnyMuWinLoop:
+    lda hnyWinLo
+    sta hnyCfg,y
+    iny
+    txa
+    clc
+    adc hnyWinHi
+    sta hnyCfg,y
+    iny
+    inx
+    cpx #3
+    bne hnyMuWinLoop
+    rts
+
+//  hnyMusicThread -- the child: the pair, for ever, until kSidHush ends it.
+hnyMusicThread:
+    lda #<hnyCfg
+    sta kPtr
+    lda #>hnyCfg
+    sta kPtr+1
+    lda #1
+    sta kArg                     // delay: one tick a jiffy at 100%
+    lda #0
+    sta kArg+1                   // 0 = repeat for ever
+    sta kArg+2                   // transpose: none, octaves and semitones
+    sta kArg+3
+    sta kArg+4                   // no silent jiffies: start at the first row
+    sta kArg+5
+    lda #2                       // a .mus + .str pair, one chip each
+    jsr kSidPlay                 // returns when the hush ends the loop
+    lda #SYS_EXIT
+    jsr syscall
+
+//  hnyMusicBye -- the exit: hush the chips (which ends the player loop), wait for
+//  the child to go, and only then hand the windows back -- it may still be reading
+//  them. A THREAD child shares this code, so it must not outlive the demo: sysExit
+//  does not reap one (only `kill` cascades), hence the wait and the kill.
+hnyMusicBye:
+    lda hnySlot
+    cmp #$ff
+    beq hnyMbDone                // no child: nothing playing, nothing to free
+    jsr kSidHush
+    ldy #HNY_REAP
+hnyMbWait:
+    ldx hnySlot
+    lda taskState,x
+    beq hnyMbFree                // DEAD: it has left
+    lda #SYS_YIELD
+    jsr syscall
+    dey
+    bne hnyMbWait
+    ldx hnySlot                  // it will not leave: take it out
+    lda #SYS_KILL
+    jsr syscall
+hnyMbFree:
+    lda hnyWinLo
+    ora hnyWinHi
+    beq hnyMbDone
+    lda hnyWinLo
+    sta kPtr
+    lda hnyWinHi
+    sta kPtr+1
+    jsr kFree
+hnyMbDone:
+    rts
+
+hnyCfg:     .fill 20, 0          // the pair's config block (mode 2)
+hnyWinLo:   .byte 0
+hnyWinHi:   .byte 0
+hnySlot:    .byte $ff            // the music child's slot ($FF: none)
+hnyMusName:
+    .text "fuguegm.mus"
+    .byte 0
+hnyStrName:
+    .text "fuguegm.str"
+    .byte 0
 
 hnyShapes:
     ldx HNY_INDEX
@@ -204,163 +325,6 @@ hnyShapeDraw:
     jmp hnyShapes
 hnyShapesDone:
     rts
-
-// --- hnyBandFill -- draw the band's HNY_CHARS characters, from hnyPos ---
-hnyBandFill:
-    lda #0
-    sta hnyCol
-hnyBfLoop:
-    lda hnyPos
-    clc
-    adc hnyCol
-    jsr hnyMsgChar               // A = the message character there
-    sta hnyChar
-    lda hnyCol
-    asl
-    asl
-    asl                          // x = the column * 8 pixels
-    sta kArg
-    lda #0
-    sta kArg+1
-    lda #HNY_BAND_Y
-    sta kArg+2
-    lda #HNY_INK
-    ldx hnyChar
-    jsr kGfxChar
-    inc hnyCol
-    lda hnyCol
-    cmp #HNY_CHARS
-    bcc hnyBfLoop
-    rts
-
-// --- hnyBandTick -- one frame of the band: the fine scroll, then the coarse step ---
-hnyBandTick:
-    inc hnyFine
-    lda hnyFine
-    cmp #8
-    bcc hnyBtDone
-    lda #0
-    sta hnyFine                  // the split shows 0 while the picture steps
-    jsr hnyBandStep
-hnyBtDone:
-    rts
-
-// --- hnyBandStep -- one character further on: shift the band, draw what enters ---
-//  The band is HNY_BAND_ROWS rows of 40 bytes and a character is 8 MC pixels, two
-//  bytes, so the shift is a two-byte slide of every row. It runs at the top of a
-//  frame with the beam below the picture, so the step is never seen half drawn.
-hnyBandStep:
-    lda hnyPos
-    clc
-    adc #1
-    cmp #HNY_MSG_LEN
-    bcc hnyBsPos
-    sbc #HNY_MSG_LEN             // the message runs round
-hnyBsPos:
-    sta hnyPos
-    lda #<HNY_BAND_FB
-    sta kPtr
-    lda #>HNY_BAND_FB
-    sta kPtr+1                   // the band's first row
-    lda kPtr
-    clc
-    adc #2
-    sta srcPtr
-    lda kPtr+1
-    adc #0
-    sta srcPtr+1                 // ...two bytes on: the same row, one character
-    ldx #HNY_BAND_ROWS
-hnyBsRow:
-    ldy #0
-hnyBsByte:
-    lda (srcPtr),y
-    sta (kPtr),y
-    iny
-    cpy #38
-    bcc hnyBsByte
-    lda #0
-    sta (kPtr),y                 // the two bytes the shift left behind
-    iny
-    sta (kPtr),y
-    clc
-    lda kPtr
-    adc #40
-    sta kPtr
-    bcc hnyBsK
-    inc kPtr+1
-hnyBsK:
-    clc
-    lda srcPtr
-    adc #40
-    sta srcPtr
-    bcc hnyBsS
-    inc srcPtr+1
-hnyBsS:
-    dex
-    bne hnyBsRow
-    lda hnyPos
-    clc
-    adc #(HNY_CHARS - 1)         // the column the shift opened
-    jsr hnyMsgChar
-    tax
-    lda #HNY_INC_X
-    sta kArg
-    lda #0
-    sta kArg+1
-    lda #HNY_BAND_Y
-    sta kArg+2
-    lda #HNY_INK
-    jsr kGfxChar
-    rts
-
-// --- hnyMsgChar -- A = an index -> A = that character of the message, wrapped ---
-//  The largest index asked for is HNY_MSG_LEN - 1 + HNY_CHARS, so one subtract
-//  is enough.
-hnyMsgChar:
-    cmp #HNY_MSG_LEN
-    bcc hnyMcGet
-    sbc #HNY_MSG_LEN
-hnyMcGet:
-    tax
-    lda hnyMsg,x
-    rts
-
-// --- hnyHook -- the frame hook: X = 0 at the frame call, 1 at the band's split ---
-//  The fine scroll has to reach $D016 for the band's 16 lines only. The frame call
-//  asks for a split two lines above the band; the split waits for the band's own
-//  line and writes the value there, so the edge is clean. The kernel's frame call
-//  puts 40 columns and no scroll back for the top of the next frame, so none of the
-//  band's scroll reaches the tree. 38 columns (bit 3 clear) is what keeps the partly
-//  scrolled column in the border.
-hnyHook:
-    cpx #0
-    bne hnyHookSplit
-    lda #HNY_BAND_TOP
-    sta splitLineLo
-    lda #0
-    sta splitLineHi
-    rts
-hnyHookSplit:
-    lda #HNY_BAND_Y
-hnyHookWait:
-    cmp $d012
-    beq hnyHookPaint
-    bcs hnyHookWait              // the beam is above the line: wait for it
-hnyHookPaint:
-    lda hnyFine                  // 38 columns + the X scroll, multicolour kept
-    ora #$10
-    sta $d016
-    rts
-
-hnyFine:    .byte 0              // the band's X scroll, 0..7 (the hook reads it)
-hnyPos:     .byte 0              // the message index at the band's first column
-hnyCol:     .byte 0
-hnyChar:    .byte 0
-hnyMsg:
-    .text "GordonOS wishes you have Merry Christmas and a Happy New Year"
-hnyMsgEnd:
-.assert "hnydemo: HNY_MSG_LEN is the message's real length",
-         (hnyMsgEnd - hnyMsg) == HNY_MSG_LEN ? 1 : 0, 1
 
 hnyBoxes:
     .byte 76, 159, 9, 18, 2

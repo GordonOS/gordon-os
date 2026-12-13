@@ -11,7 +11,7 @@
 > `jsr kSyscall` finds 1 call: `tools/assemble-tasks.asm` defines
 > `.const syscall = kSyscall`, and essentially every task calls it as
 > `jsr syscall`, not `jsr kSyscall`. Folding those in puts `kSyscall` in
-> **first place (232 calls)**. See the aliasing note in Methodology.
+> **first place (236 calls)**. See the aliasing note in Methodology.
 
 ## Methodology
 
@@ -97,13 +97,13 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1285 total call sites** found across `src/`.
+- **1293 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 232 | 54 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kSyscall`](#ksyscall) | `$E090` | 236 | 54 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
 | [`kNewline`](#knewline) | `$E00C` | 145 | 26 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 122 | 33 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 95 | 16 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
@@ -125,18 +125,18 @@ API surface this document is inventorying.
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 16 | 6 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
 | [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 16 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
 | [`kRandom`](#krandom) | `$E033` | 15 | 4 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 15 | 10 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kByteToDec`](#kbytetodec) | `$E02A` | 14 | 11 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
 | [`kClearScreen`](#kclearscreen) | `$E000` | 14 | 6 | Fill the screen with spaces and home the cursor to (0,0). |
 | [`kGetCursor`](#kgetcursor) | `$E03F` | 14 | 8 | Read the current kernel cursor position into X (col) and Y (row). |
-| [`kMalloc`](#kmalloc) | `$E0AE` | 13 | 8 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 13 | 9 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
+| [`kMalloc`](#kmalloc) | `$E0AE` | 14 | 9 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
 | [`kBlitCharRev`](#kblitcharrev) | `$E0F0` | 12 | 2 | Like `kBlitChar` but reverse video -- a solid bar in the text colour with the glyph in bg0. |
 | [`kMul16`](#kmul16) | `$E02D` | 12 | 4 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
 | [`kGetTaskName`](#kgettaskname) | `$E04B` | 10 | 8 | Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy). |
+| [`kFree`](#kfree) | `$E0B1` | 9 | 6 | Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also happens automatically on task exit/kill). |
 | [`kReuDmaRange`](#kreudmarange) | `$E116` | 9 | 8 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kCsrBoth`](#kcsrboth) | `$E096` | 8 | 3 | Set cursor visibility and sync the surface matrix tail in one call -- the low-level primitive behind `kEnableCursor`/`kDisableCursor`. |
 | [`kDiv16`](#kdiv16) | `$E030` | 8 | 6 | 16-bit / 16-bit unsigned divide, producing a 16-bit quotient and remainder. |
-| [`kFree`](#kfree) | `$E0B1` | 8 | 5 | Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also happens automatically on task exit/kill). |
 | [`kWaitKey`](#kwaitkey) | `$E01B` | 7 | 6 | Block until a key is pressed, spinning on `kScanKeyboard`. |
 | [`kBlitChar`](#kblitchar) | `$E0ED` | 5 | 3 | Blit one font glyph at an explicit cell without moving the cursor or mirroring the char shadow -- the fixed-position primitive for UI like status bars. |
 | [`kSetGfxMode`](#ksetgfxmode) | `$E10D` | 5 | 3 | Switch the current task's surface between hires and multicolour in place, preserving pixels/matrix/colour RAM and per-task colours. |
@@ -161,7 +161,7 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **232 calls** across 54 file(s)
+``$E090`` — **236 calls** across 54 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
@@ -172,6 +172,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/cmd/ipctest.inc` | 13 |
 | `src/tasks/dynamic/grknoid.inc` | 10 |
 | `src/tasks/dynamic/godzi.inc` | 9 |
+| `src/tasks/dynamic/hnydemo.asm` | 9 |
 | `src/tasks/dynamic/shell.inc` | 9 |
 | `src/tasks/dynamic/edit.inc` | 7 |
 | `src/tasks/cmd/mousetest.inc` | 6 |
@@ -180,7 +181,6 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/dynamic/granim.inc` | 6 |
 | `src/tasks/dynamic/grpaint.inc` | 6 |
 | `src/tasks/dynamic/grview.inc` | 5 |
-| `src/tasks/dynamic/hnydemo.asm` | 5 |
 | `src/tasks/dynamic/pan.inc` | 5 |
 | `src/tasks/dynamic/ticker.inc` | 5 |
 | `src/tasks/cmd/dir.inc` | 4 |
@@ -733,6 +733,25 @@ Generate a pseudo-random byte from a Galois LFSR (`randomSeed`).
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/maze.inc` | 1 |
 
+### kReuFindFile
+
+``$E0BA`` — **15 calls** across 10 file(s)
+
+Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
+
+| File | Calls |
+|---|---:|
+| `src/libs/fswrite.asm` | 2 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/grknoid.inc` | 2 |
+| `src/tasks/dynamic/hnydemo.asm` | 2 |
+| `src/tasks/dynamic/sidplay.asm` | 2 |
+| `src/kernel/font-help.inc` | 1 |
+| `src/libs/fsread.asm` | 1 |
+| `src/libs/sprite.asm` | 1 |
+| `src/tasks/cmd/setfont.inc` | 1 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+
 ### kByteToDec
 
 ``$E02A`` — **14 calls** across 11 file(s)
@@ -787,7 +806,7 @@ Read the current kernel cursor position into X (col) and Y (row).
 
 ### kMalloc
 
-``$E0AE`` — **13 calls** across 8 file(s)
+``$E0AE`` — **14 calls** across 9 file(s)
 
 Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright.
 
@@ -800,25 +819,8 @@ Reserve A contiguous pool pages and return the page-aligned block address in `kP
 | `src/tasks/dynamic/godzi.inc` | 1 |
 | `src/tasks/dynamic/gortris.inc` | 1 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
-
-### kReuFindFile
-
-``$E0BA`` — **13 calls** across 9 file(s)
-
-Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
-
-| File | Calls |
-|---|---:|
-| `src/libs/fswrite.asm` | 2 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/grknoid.inc` | 2 |
-| `src/tasks/dynamic/sidplay.asm` | 2 |
-| `src/kernel/font-help.inc` | 1 |
-| `src/libs/fsread.asm` | 1 |
-| `src/libs/sprite.asm` | 1 |
-| `src/tasks/cmd/setfont.inc` | 1 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
 
 ### kBlitCharRev
 
@@ -860,6 +862,21 @@ Look up a task's name by index; returns a pointer directly into the kernel's nam
 | `src/tasks/cmd/prio.inc` | 1 |
 | `src/tasks/cmd/ps.inc` | 1 |
 | `src/tasks/cmd/resume.inc` | 1 |
+
+### kFree
+
+``$E0B1`` — **9 calls** across 6 file(s)
+
+Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also happens automatically on task exit/kill).
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/edit.inc` | 4 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/gortris.inc` | 1 |
+| `src/tasks/dynamic/grknoid.inc` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
+| `src/tasks/dynamic/sidplay.asm` | 1 |
 
 ### kReuDmaRange
 
@@ -904,20 +921,6 @@ Set cursor visibility and sync the surface matrix tail in one call -- the low-le
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/gfxdemo.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
-
-### kFree
-
-``$E0B1`` — **8 calls** across 5 file(s)
-
-Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also happens automatically on task exit/kill).
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/edit.inc` | 4 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/gortris.inc` | 1 |
-| `src/tasks/dynamic/grknoid.inc` | 1 |
-| `src/tasks/dynamic/sidplay.asm` | 1 |
 
 ### kWaitKey
 
