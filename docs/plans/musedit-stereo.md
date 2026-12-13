@@ -1,0 +1,223 @@
+# `musedit` on a pair -- the work, item by item
+
+Each item is one change that can be built, run and tested on its own. Tick it **when it is
+implemented and the test named with it has been run**, not when the code is written.
+
+The design and the reasoning behind it are section 13 of `stereo-sid.md`; this file is the
+order to do it in.
+
+Branch: `musedit-stereo`, cut from `stereo-sid` and merged back into it when the list is
+ticked.
+
+## Ground rules
+
+- **The pool is the budget.** `musedit` is 105 of 113 pages today: 8 spare, of which the
+  pair's windows take 3. Run `tools/check-pool-budget.ps1` after every item and watch that
+  one row.
+- **Zero page is full.** `$0B-$EF`, asserted at both ends. New state goes in the code image
+  (the loader copies it per instance, so it is per-task RAM) or in the instance buffer
+  (some 70 bytes spare between the logged-command arrays ending at 173 and the head's
+  scalars at 245).
+- **The pair path reuses the mono path.** A second stream is another 9 bytes in `sidCfg`,
+  never a second play loop.
+- **`sid.lib` must stay at 17 pages.** If an item cannot keep it there, stop and take 13.7
+  (128-byte windows) rather than squeeze.
+
+Sizes below are estimates; replace them with the measured figure when the item is done.
+
+---
+
+## Phase A -- what `sid.lib` must add
+
+Three items. The first two are gaps in the pair support itself rather than musedit's -- a
+task watching a pair's playhead or its `FLG` cannot tell the halves apart -- so either could
+land on `stereo-sid` first. The third is what selective play needs.
+
+- [ ] **A1 -- publish the play clock per stream**
+  - *What*: `sidTick` publishes the played-jiffy count and the three next-command pointers
+    for the stream it is ticking, and a pair ticks both streams, so the last one wins the
+    block. Add a second set of the same shape at `SID_POS_BLOCK+8`, written by the stream
+    whose index is 1, so a reader can follow either half. The first set stays where it is,
+    because the mono play reads it.
+  - *Where*: `src/libs/sidplay.inc` (`sidTick`, `sidSwap`, the block-layout comment),
+    `src/libs/sid.asm` (`SID_POS_*`), the `main.asm` assert pinning the block, then
+    `docs/memory-map.md` and `docs/lib-sid.md`.
+  - *Test*: `tests/vice/sidstereo.py` gains a pair play that reads both blocks: each must
+    advance, and their next-command pointers must differ (two files, so they cannot match).
+    A mono play must leave the second block at zero.
+  - *Size*: ~20 B of library code, 8 B of kernel data, one assert.
+
+- [ ] **A2 -- publish the tune flag per stream**
+  - *What*: `FLG` writes its operand to `sidFlag`, one byte, and a pair's two streams both
+    write it, so it carries the last writer and a task cannot tell which chip asked. Add a
+    second byte beside it -- `sidFlag` keeps its address so mono readers are untouched --
+    written by stream 1, and zero both in the pair's claim path, as the mono claim zeroes
+    the one.
+  - *Where*: `src/libs/sidplay.inc` (the `FLG` handler, `sidTick`'s stream index),
+    `src/libs/sid.asm` (the claim/free path and the constant), `src/tasks/kernel-data.inc`,
+    `docs/lib-sid.md` (its `FLG` section states the one-byte behaviour today),
+    `docs/memory-map.md`.
+  - *Test*: a pair built for the test -- or `music/` pair with each half's `FLG` differing --
+    played while the monitor samples: the second byte follows the right half's value, the
+    first the left's. Mono: the second byte stays 0 and `sidFlag` behaves as it does now.
+  - *Size*: ~10 B of library code, 1 B of kernel data.
+
+- [ ] **A3 -- a one-stream play on a named chip (`kSidPlay` `A = 4`)**
+  - *What*: the mono path with `SidChipLo/Hi` taken from the config and `sidStreamCount = 1`,
+    so the right half can be heard on its own chip. Refuse a `$DFxx` base and a `$00` high
+    byte, as the pair mode does.
+  - *Where*: `src/libs/sid.asm` (dispatch + validation), `src/libs/sidplay.inc` (the mode-1
+    body already does the work), and `src/tasks/dynamic/sidplay.asm` gains task mode `6` so
+    the mode has a caller the scripts can drive.
+  - *Test*: `run sidplay axelf 1 0 0 6` -- `$DE00` moves, `$D400` does not, `$401E/$401F`
+    reads `$00,$DE`. Added to `tests/vice/sidstereo.py`.
+  - *Size*: ~20 B of library code, ~25 B of `sidplay`.
+
+## Phase B -- the editor: a pair on disk
+
+No playback in this phase, so a failure here cannot be a SID fault.
+
+- [ ] **B1 -- open a pair**
+  - *What*: at startup probe `<base>.str`. Present means a pair: take a second scratch
+    `<base>.wrs` beside `<base>.wrk` and set the pair flag; the head then reads
+    `commodo 1  TEM 160  BAR 1 R0`. Absent means the editor is what it is today and `v`/`b`
+    answer `? no .str`.
+  - *Where*: `src/tasks/dynamic/musedit.inc` (the open path and the head), a 12-byte
+    `<base>.str` / `<base>.wrs` name buffer pair in the code image,
+    `assets/ui/musedit-msgs.txt` for the message.
+  - *Test*: `run musedit axelf` shows the marker and `dir *.wrs` shows the second scratch
+    while it runs; `run musedit commodo`, then `v`, prints `? no .str`.
+  - *Size*: ~60 B of code, 24 B of image data.
+
+- [ ] **B2 -- `v` trades halves**
+  - *What*: forget the held page per voice (`muWinReset`), point the window service at the
+    other half's file record, re-walk the band, redraw, flip the marker. The score on screen
+    then IS the other chip's music, and every key works on it.
+  - *Where*: `musedit.inc` -- the key loop, the file record the window service and the walk
+    read, the head's marker.
+  - *Test*: enter a note on half 1 row 1, press `v`, confirm the grid is the other half,
+    press `v` again and the note is back; the head's tempo and bar follow the half, and the
+    note is still there after a save and a re-open.
+  - *Size*: ~80 B.
+
+- [ ] **B3 -- a save writes both halves, and only what exists**
+  - *What*: `SHIFT+S` writes `<base>.mus` from `.wrk` and `<base>.str` from `.wrs`, but the
+    `.str` only when half 2 has been touched -- a stray empty `.str` would turn every later
+    play of the tune into a pair with a silent right channel. One dirty flag per half.
+    Emptied half 2 saved is a mono tune again.
+  - *Where*: `musedit.inc` save path, the instance buffer's second file record (5 B), the
+    per-half dirty flag.
+  - *Test*: edit half 1 and save -- `dir` shows `.mus` only; edit half 2 and save -- `.str`
+    appears; re-open and both halves hold their edits; then `run sidplay <name>` plays a pair.
+  - *Size*: ~70 B of code, 5 B of instance data.
+
+- [ ] **B4 -- `run musedit <name> 2` starts a pair**
+  - *What*: accept the second argument, and for a name that does not exist create both
+    scratches: half 1 with the new-tune template, half 2 empty (load address, description
+    and three `HLT`, with the left half's opening `TEM` carried over if lifting it is cheap).
+    Usage line becomes `? name - run musedit <name> [2]`.
+  - *Where*: `musedit.inc` argument parse and the new-tune path, `musedit-msgs.txt`.
+  - *Test*: `run musedit zzsong 2`, write a note on half 2, save, `dir zzsong.*` shows both
+    files, and `run sidplay zzsong` auto-pairs with the right half silent-but-present.
+  - *Size*: ~90 B.
+
+## Phase C -- playing
+
+C0 is a measurement and sits where its answer is needed: the items before it are what a
+playback switch has to be built on, and the two after it are what the measurement decides
+between.
+
+- [ ] **C0 -- measure the walk, before deciding how `v` behaves mid-pass**
+  - *Why*: the walk is forward-only and stateful -- a band exists only after the rows above
+    it have been walked -- so switching halves during a play leaves the other half's band
+    non-existent at the playhead. Two ways to answer that, and the choice is a measurement,
+    not an opinion: **catch up on demand** (run the other half's walk from row 0 to the
+    playhead's row when `v` is pressed, freezing the score while the music keeps playing),
+    or **keep both walks current** (walk a line for each half per displayed frame, so `v` is
+    instant, at the cost of a second set of band tables and of paging two walker states
+    through the one full ZP block).
+  - *What to measure*: rows per second of `musedit`'s walk on a real tune, from
+    `tickCount`/`frameCount` around a catch-up, and the extra per-frame cost of a second
+    walk. Record both numbers in this file when they are known.
+  - *Decide by*: a catch-up to the last row of a long tune under about a second means
+    on-demand is the answer; more than a few seconds means both walks (or `v` refusing
+    mid-pass with `? stop to switch`). Whichever wins, write the figure down -- the next
+    person will ask.
+
+- [ ] **C1 -- six windows and the pair config**
+  - *What*: the window service takes nine windows (0-2 editor, 3-8 player), and the child's
+    `kSidPlay` config grows from 9 bytes to the 20-byte pair block: both halves' offsets and
+    six windows. `1+2` then plays through mode 2.
+  - *Where*: `musedit.inc` (`MU_WIN_PAGES`, `muWinInit`, `muSidCfg`/`muSidCfgB`),
+    `tools/check-pool-budget.ps1`.
+  - *Test*: `b` to `1+2`, `SPACE`: both `$D400` and `$DE00` move, and differ (the checks
+    `tests/vice/sidstereo.py` already makes, now driven from the editor). `pool` shows the
+    three extra pages, and `check-pool-budget.ps1` reads 108.
+  - *Size*: ~70 B, +3 pool pages.
+
+- [ ] **C2 -- play one half, or both**
+  - *What*: `b` cycles `1 -> 2 -> 1+2` in the head; `1` plays mode 1, `2` plays A3's mode on
+    chip 2, `1+2` plays mode 2.
+  - *Where*: `musedit.inc` key and play path, the head.
+  - *Test*: with `2` selected, `SPACE` moves `$DE00` and leaves `$D400` untouched; with `1`,
+    the reverse.
+  - *Size*: ~40 B.
+
+- [ ] **C3 -- the playhead on the half on screen**
+  - *What*: read the count A1 publishes for the half being drawn, so the cursor follows the
+    music it is showing. On `1+2` the half on screen decides which of the two counts is read.
+  - *Where*: `musedit.inc` `muPhSync` and the pair flag.
+  - *Test*: give the two halves different tempos; on half 2 the head's `BAR`/`ROW` follows
+    half 2's own walk, and on half 1 half 1's.
+  - *Size*: ~30 B.
+
+- [ ] **C4 -- play from the cursor, for a pair**
+  - *What*: the silent fast-forward is one jiffy count for the whole play, so both halves
+    arrive where their own tempo puts them. Confirm that is what the player already does and
+    that the child passes the count for a pair.
+  - *Test*: `SPACE` at bar 5 with `1+2`; each chip sounds what the same half sounds when
+    played alone from bar 5.
+  - *Size*: ~10 B, or nothing if the config already carries it.
+
+- [ ] **C5 -- `v` while the music plays**
+  - *What*: allow the switch during a play, and take the playhead from the other half's own
+    clock (C3). Behind it sits whichever mechanism C0 chose.
+  - *Test*: start `1+2` on `axelf`, let it run to the middle, press `v`: the score becomes
+    the other half at the same instant, the music does not stutter, the head's `BAR`/`ROW`
+    count the other half's rows, and the piano dots come from its notes. Then `v` back.
+  - *Size*: ~30 B on top of C0's answer.
+
+## Phase D -- the edges, and the docs
+
+- [ ] **D1 -- the messages**
+  - *What*: `? no .str`, `? make 2 chips`, and `? no scratch` (which now needs two).
+  - *Where*: `assets/ui/musedit-msgs.txt` and the print sites.
+  - *Test*: the three appear in a scripted session where each condition is provoked.
+
+- [ ] **D2 -- undo across a switch**
+  - *What*: decide whether an undo record names its half, or the stack clears on the switch
+    and says so. Write the chosen one down in the plan before the code.
+  - *Test*: edit, `v`, `Z` -- the documented behaviour, whichever it is.
+
+- [ ] **D3 -- the docs**
+  - *What*: `docs/musedit.md` (a pair section: the marker, `v`, `b`, the two scratches, how
+    a tune starts as a pair, what a save writes), `docs/lib-sid.md` (A = 4 and the per-stream
+    clock), `docs/memory-map.md` (the new published bytes), `docs/features.md`,
+    `docs/limitations.md` and `docs/plans/stereo-sid.md` 7.2 issue 4 (the editor was blind to
+    the right half), and the shipping docs if they promise otherwise.
+  - *Test*: `check-links.py`, `check-ascii.py`, `verify-jumptable-docs.ps1`,
+    `verify-inventory-docs.ps1` (call counts change with A = 4).
+
+- [ ] **D4 -- a scripted session**
+  - *What*: `tests/vice/musedit-pair.py`: boot, open `axelf` as a pair, `v`, edit a note on
+    half 2, save, `dir`, play `1+2` sampling both chips, stop, quit; then a mono tune for the
+    `? no .str` path.
+  - *Test*: the script itself, exit 0.
+
+- [ ] **D5 -- the gates, once, over the whole branch**
+  - `tools/build-tasks.ps1`, `tools/build-reu.ps1`, `tools/check-pool-budget.ps1`,
+    `tests/vice/sidstereo.py`, `tests/vice/musedit.py`, `tests/vice/musedit-pair.py`,
+    `tests/vice/session.py`, and the source-only gates CI runs.
+
+- [ ] **M1 -- merge `musedit-stereo` into `stereo-sid`** once everything above is ticked,
+  with the branch's CI green.

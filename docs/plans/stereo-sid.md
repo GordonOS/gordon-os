@@ -399,8 +399,7 @@ Real gaps, not verification. Each needs a decision before it can be closed.
    `$00,$DE`), so nothing proves it. Either a caller must be able to name a base (a `sid2`
    declaration would give one), or `sidPlayDual` should require a page-aligned base and the
    design reference stop claiming `$D420`.
-7. **A killed player leaves its base published.** A play that reaches its last repeat
-   hushes both chips and clears `$401E/$401F`; one that is `kill`ed is hushed by the
+7. **A killed player leaves its base published.** A play that reaches its last repeat   hushes both chips and clears `$401E/$401F`; one that is `kill`ed is hushed by the
    command instead, and the publication keeps reading `$00,$DE` with nothing playing. No
    reader is hurt today â€” `kill`, `sidrst` and `sidHush` only poke the address, and the
    next mono play overwrites it â€” but the state says a second chip is in use when no task
@@ -409,6 +408,12 @@ Real gaps, not verification. Each needs a decision before it can be closed.
    the choice is to clear it on the hush heuristic (and accept that killing an unrelated
    task that declares `sid.lib` also drops a live player's publication) or to leave it and
    document that the base stands until the next play.
+8. **A pair has one `FLG` byte for two streams.** `FLG` publishes its operand to `sidFlag`
+    (`$CFA3`), and both halves of a pair write it, so a reader gets whichever stream
+    executed `FLG` last and cannot tell which chip asked. A tune whose halves signal the
+    same thing at the same point is unaffected; anything finer needs a published byte per
+    stream, beside the second stream's play clock. `musedit` does not read it, so the editor
+    work is not blocked by this.
 
 ## 8. File-by-file map
 
@@ -609,6 +614,10 @@ editor is*: no second grid, no six-lane layout, no new way to enter a note.
   at the other scratch -- the held page per voice is forgotten (`muWinReset`) and refetched
   from the new file -- and the band is walked again; the score on screen is the other
   chip's music. Editing a pair costs no window.
+- **`v` works during a play too.** The score then follows the other half's own clock, which
+  is the reason the clock has to be published per stream (13.4). What a switch *costs*
+  mid-pass is a question for the work list: the walk is forward-only, so the band around
+  the playhead only exists for a half whose walk has already run up to it.
 - **Row 0 carries the half**: `commodo 1  TEM 160  BAR 1 R0`, and the marker is a button
   like `OVR`/`INS` on row 1, so the pointer can trade halves too.
 - **Play is what the marker says**: `b` cycles `1 -> 2 -> 1+2`, spelled in the head. With
@@ -677,7 +686,11 @@ again, and `sidplay` plays it that way.
    needs the count **per stream** -- two counters, written by the stream that just ticked.
    Without it the playhead can follow the left half only, and a pair play is better off
    leaving the cursor where it is than chasing a count that belongs to the other chip.
-2. **A one-stream play on a named chip.** The mono modes always drive `$D400` and
+2. **A tune flag per stream.** `FLG` publishes its operand to the one `sidFlag` byte
+   (`$CFA3`), and a pair's two streams both write it, so a reader gets the last writer and
+   cannot tell which chip asked. A second byte beside the first gives each half its own --
+   the pair's claim path zeroes both, the mono path keeps using the first.
+3. **A one-stream play on a named chip.** The mono modes always drive `$D400` and
    `sidPlayDual` fixes stream 0 there, so "play SID 2 only" is a mode of its own: one
    streamed file, `SidChipLo/Hi` from the config, `sidStreamCount = 1`. A few bytes and
    one mode number -- without it, playing the right half alone would put it on the wrong
