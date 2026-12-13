@@ -41,27 +41,27 @@ def make_test_pair(image):
     bytes must both take its value. Written to a copy: the image named on the
     command line is never touched.
 
-    It also writes `msnum.mus`/`msnum.str`: `katmand` with `MS# 5` (the pair
-    `1E 05`) put at the head of voice 1 of the left half and `MS# 9` (`1E 09`) at the
-    head of the right half's, so a play declares a different measure in each stream
-    and the two published words have something exact -- and independent -- to report.
-    The length word grows by the two bytes; the other two voices follow it, so their
-    offsets move by themselves."""
+    It also writes `msnum.mus`/`msnum.str`: `tetris` -- which declares no measure in
+    any voice -- with `MS# 5` at the head of the left half's voice 1 and `MS# 9` at
+    the head of the right half's. The two halves are otherwise the same tune, so a
+    word shared between the streams would read the same number twice, and neither
+    stream can declare again to hide it."""
     import reufs
     out = ROOT / "temp" / "sidstereo-image.bin"
     shutil.copyfile(image, out)
     img = reufs.ReuImage(out)
     tune = img.get("katmand.mus")
 
-    def declared(measure):
-        assert tune[8:10] != b"\x1e\x05", "the tune already declares a measure"
-        voice1 = (tune[2] | (tune[3] << 8)) + 2
-        return (bytes(tune[:2])
-                + bytes([voice1 & 0xFF, voice1 >> 8, tune[4], tune[5], tune[6], tune[7]])
-                + bytes([0x1E, measure]) + bytes(tune[8:]))
+    def declared(base, measure):
+        assert base[8:10] != bytes([0x1E, measure]), "the tune already declares it"
+        voice1 = (base[2] | (base[3] << 8)) + 2
+        return (bytes(base[:2])
+                + bytes([voice1 & 0xFF, voice1 >> 8, base[4], base[5], base[6], base[7]])
+                + bytes([0x1E, measure]) + bytes(base[8:]))
 
-    img.put("msnum.mus", declared(5))
-    img.put("msnum.str", declared(9))
+    tetris = img.get("tetris.mus")
+    img.put("msnum.mus", declared(tetris, 5))
+    img.put("msnum.str", declared(tetris, 9))
     img.put("katmand.str", tune)
     img.save()
     return str(out)
@@ -284,7 +284,7 @@ try:
     for _ in range(24):
         seen.add(measures(s))
         time.sleep(0.25)
-    check("A4: each stream publishes its own MS# declaration", (5, 9) in seen,
+    check("A4: each stream publishes its own declaration", seen == {(5, 9)},
           str(sorted(seen)))
     print("msnum pair measures: %s" % sorted(seen), flush=True)
     kill_sidplay(s)

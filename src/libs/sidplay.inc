@@ -411,9 +411,7 @@ clearWorkMemLoop2:      sta WorkPhraseCallStack + 2,y
                         sta WorkMaxModulation
 
                         ldx #$02
-setInitVoiceValuesLoop: lda #$ff
-                        sta WorkMeasureHi,x
-                        lda #$01
+setInitVoiceValuesLoop: lda #$01
                         sta WorkNoteJiffiesLeft,x
                         sta WorkUTVValues,x
                         txa
@@ -1621,25 +1619,27 @@ rc____11110:            lsr
                         // 01 011110    $00-$FF   MS#  Measure # (256-511)
                         // 10 011110    $00-$FF   MS#  Measure # (512-767)
                         // 11 011110    $00-$E7   MS#  Measure # (768-999)
-//  The original kept the number in its own work array for its host program's screen;
-//  here it is PUBLISHED, so a task driving the player can read where the music was
-//  placed. The two bytes are a plain 0-999 value: the high part arrives in the
-//  command byte's two top bits (pattern aa011110), shifted right twice by the
-//  dispatch, so five shifts leave it in bits 1-0. The voice in X is parked across the
-//  store -- the stream continues with it -- in the first byte of the original's own
-//  measure array, which nothing reads in this port.
-rc___0111_1_MSN:        lsr                             // A = the measure's high part
+//  The number is PUBLISHED, so a task driving the player can read where the music
+//  was placed: a plain 0-999 value any task can read, `sidMeasure` for stream 0
+//  (mono included) and `sidMeasure2` for stream 1, because a pair plays two
+//  streams that each declare their own. The two are adjacent, so Y picks the word
+//  and one store site serves both. The high part arrives in the command byte's two
+//  top bits (pattern aa011110), shifted right twice by the dispatch, so five shifts
+//  leave it in bits 1-0 -- A carries the command byte, which is why the resident
+//  flag is loaded into Y and never into A.
+rc___0111_1_MSN:        lsr                     // A = the measure's high part
                         lsr
                         lsr
                         lsr
                         lsr
-                        stx WorkMeasureLo
-                        ldx sidResident
-                        asl                             // x = 0 or 2: the stream's own word
-                        sta sidMeasure+1,x
-                        pla                             // the operand is the low byte
-                        sta sidMeasure,x
-                        ldx WorkMeasureLo
+                        pha                     // parked while Y is formed
+                        lda sidResident         // y = 0 for the left, 2 for the right
+                        asl
+                        tay
+                        pla
+                        sta sidMeasure+1,y      // the high byte of this stream's word
+                        pla                     // the operand is the low byte
+                        sta sidMeasure,y
                         rts
 
                         // Command: JIF Command (-200 to 757) Adjusts WorkCiaTimerA altering the length of a jiffy (no longer 1/60 second)

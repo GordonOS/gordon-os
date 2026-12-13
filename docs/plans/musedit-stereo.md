@@ -93,17 +93,24 @@ land on `stereo-sid` first. The third is what selective play needs.
   - *How*: `sidMeasure` (`$404B`) and `sidMeasure2` (`$404D`), a plain 16-bit 0-999 value
     per stream, written by `sidplay.inc`'s `MS#` handler. The operand's high part rides in
     the command byte's two top bits (`aa011110`) and the dispatch has already shifted it
-    twice, so five `lsr`s recover it; the voice in X is parked in the original's own unused
-    `WorkMeasureLo` byte so the stream keeps its X. Both words are zeroed when a player
+    twice, so five `lsr`s recover it. Those shifts run on `A`, which *is* the command byte
+    and the only place its two top bits survive, so the stream index is formed in `Y`
+    (`lda sidResident` / `asl` / `tay`) and one store site serves both words:
+    `sta sidMeasure,y` and `sta sidMeasure+1,y` with Y = 0 or 2. The voice in `X` is
+    untouched, because the stream continues with it. Both words are zeroed when a player
     claims the SID, like `sidFlag`.
   - *Where*: `src/libs/sidplay.inc` (`rc___0111_1_MSN`), `src/libs/sid.asm` (the claim
     path), `src/kernel/kernel-shared.inc`, `src/main.asm` (the bytes and their asserts),
     `tools/verify-map.ps1`, `docs/lib-sid.md`, `docs/memory-map.md`.
-  - *Test*: `tests/vice/sidstereo.py` -- a pair whose halves declare *different* measures
-    (`msnum.mus` says 5, `msnum.str` says 9) publishes `(5, 9)`; a play of a tune that
-    declares none starts with `(0, 0)`.
-  - *Size*: **+31 B of `sid.lib`** (17 pages, a handful of bytes spare) and 4 kernel bytes;
-    the last free run in the `$40xx` block is now 1 B.
+  - *Test*: `tests/vice/sidstereo.py` -- `msnum.mus` and `msnum.str` are both `tetris`,
+    which declares no measure in any voice, each with one `MS#` inserted at the head of
+    voice 1 (5 and 9): playing the pair reports exactly `(5, 9)` in 24 samples, so a word
+    shared between the streams could not pass. A play of a tune that declares none starts
+    with `(0, 0)`.
+  - *Size*: **+31 B of `sid.lib`** for the feature as a whole, less the 19 B the handler
+    costs against the first cut's 30 -- the library is **4,337 B, 17 pages**, 15 bytes
+    spare, with the dead `WorkMeasureHi` store in `INIT_SONG` gone and the claim's four
+    `sta`s folded into one indexed loop.
 
 ## Phase B -- the editor: a pair on disk
 
