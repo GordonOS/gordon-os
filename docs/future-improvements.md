@@ -1051,11 +1051,10 @@ reboots byte for byte (`reufs.py ls` before and after).
 
 ### O1. Grow the pool by two pages from `scratchBuf`
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
-**Status:** implemented on the `o1-scratchbuf-pool` branch, with the differential test
-green; the checkbox stays open until a VICE run confirms a full-screen `basic` scroll with
-`kSetCharShadow` on.
+**Status:** implemented on the `o1-scratchbuf-pool` branch; a full-screen `basic` scroll and
+`scrollby -24` ran with `kSetCharShadow` on, with the machine alive.
 
 **Effort:** Small to medium.
 
