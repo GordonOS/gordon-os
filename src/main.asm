@@ -585,7 +585,16 @@ tickCountByte:
     .byte 0
 .assert "SID_POS_BLOCK is the reserved block", sidPosBlock, SID_POS_BLOCK
 .assert "tickCount is the byte after the SID block", tickCountByte, tickCount
-// --- $401E-$401F: FREE (2B) ---
+// --- $401E-$401F: the second SID chip's published base ---
+//  sidChip2Lo/Hi (kernel-shared.inc): a dual play writes the chip it drives
+//  ($00,$00 = none) and clears the pair when it ends, so a hush, a reset or a
+//  viewer can reach that chip without holding the player's state.
+sidChip2LoByte:
+    .byte 0
+sidChip2HiByte:
+    .byte 0
+.assert "sidChip2Lo is the byte after tickCount", sidChip2LoByte, sidChip2Lo
+.assert "sidChip2Hi follows it", sidChip2HiByte, sidChip2Hi
 .pc = $4020 "savedSP"
 
 // --- savedSP: the per-task saved SP, the only TCB data kept in C64 RAM ---
@@ -605,7 +614,28 @@ taskKeyWait:
     .fill MAX_TASKS, 0
 .label taskKeyWaitEnd = *
 .assert "taskKeyWait ends 8 bytes below taskState", taskKeyWaitEnd, $4048
-// --- $4048-$404F: FREE (8B) ---
+// --- $4048-$404E: the pair's published second-stream state ---
+//  sidPosTick2 (kernel-shared.inc): stream 1's played jiffies, because SID_POS_TICK
+//  inside the block at $4015 belongs to stream 0. sid.lib writes it; a reader
+//  following the right-hand half of a pair reads it.
+sidPosTick2Byte:
+    .byte 0, 0
+.assert "sidPosTick2 is the reserved run above taskState", sidPosTick2Byte, sidPosTick2
+//  sidFlag2 (kernel-shared.inc): stream 1's tune flag, because $CFA3 belongs to
+//  stream 0. sid.lib writes it; any task can read it.
+sidFlag2Byte:
+    .byte 0
+.assert "sidFlag2 follows sidPosTick2", sidFlag2Byte, sidFlag2
+//  sidMeasure/sidMeasure2 (kernel-shared.inc): the measure number each stream last
+//  declared with MS#, a plain 0-999 value. A tune declares it and never advances it,
+//  so it says where the music has been placed, not where it has reached.
+sidMeasureByte:
+    .byte 0, 0
+.assert "sidMeasure follows sidFlag2", sidMeasureByte, sidMeasure
+sidMeasure2Byte:
+    .byte 0, 0
+.assert "sidMeasure2 follows sidMeasure", sidMeasure2Byte, sidMeasure2
+// --- $404F: FREE (1B) ---
 .pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---

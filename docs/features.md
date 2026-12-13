@@ -229,6 +229,14 @@ See [lib-gfx.md](lib-gfx.md).
 
 - **`sid.lib` plays Compute!'s Sidplayer tunes** (`.mus` files) with a single call:
   `kSidPlay` blocks for the length of the tune and `kSidHush` silences the chip.
+- **Two SID chips are supported, in two shapes.** A `.mus` + `.str` **pair** plays the
+  two halves of a six-voice stereo tune on `$D400` and a second chip (`$DE00` for the SID
+  Symphony address): one stream is resident, the other waits in its own REU shadow and
+  they swap between jiffies, so both stay in step and no per-task state doubles. A
+  **mirror** play instead writes one tune to both chips through a single output routine,
+  which is the way to put the same sound on two chips from one stream. The second chip's
+  base is published at `$401E/$401F`, so `kSidHush`, `sidrst` and `kill` reach a chip
+  whose player is gone.
 - **The library owns all machine-speed compensation.** A caller asks for the tune's
   own tempo and transpose; the library derives the ticks-per-jiffy and the pitch shift
   from the machine's declared speed, so the same call is right on any machine.
@@ -239,6 +247,11 @@ See [lib-gfx.md](lib-gfx.md).
   change its palette or switch a screen at a chosen point in the music. It is zeroed
   when a player claims the SID, and it is a level rather than a queue — a reader sees
   the newest value, not every change.
+- **A tune can be stereo.** A `.mus` beside its own `.str` is a *pair*: two
+  independent streams played at once, one per SID chip — the first at `$D400`, the second
+  at `$DE00` — each with its own clock, its own `FLG` and its own `MS#`. `run sidplay
+  axelf` plays the bundled pairs (`axelf`, `jmsbnd` and `fuguegm`), and `musedit` edits and auditions both halves of one,
+  with `V` switching halves and keeping your place.
 - **`musedit` edits those tunes on the machine**: a three-voice grid with the note and its
   duration on one row, a playhead that follows the music line by line through the kernel's
   REU row scroll, three coloured dots on an eight-octave piano showing what each voice is
@@ -364,6 +377,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | Gordon Basic | [gordonbasic.md](gordonbasic.md) |
 | The text editor | [edit.md](edit.md) |
 | The tune editor | [musedit.md](musedit.md) |
+| The music player | [sidplay.md](sidplay.md) |
 | GordonPaint | [gordonpaint.md](gordonpaint.md) |
 | The games | [gortris.md](gortris.md), [grknoid.md](grknoid.md) |
 | What could come next | [future-improvements.md](future-improvements.md) |

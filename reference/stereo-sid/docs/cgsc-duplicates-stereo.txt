@@ -1,0 +1,20 @@
+Source: CGSC_v147/CGSC/00_Documents/duplicates.txt (excerpt)
+
+Additional Stereo
+=================
+When there are two versions, one mono and one stereo, with the mus file the same in both, then usually only the stereo version is kept.
+However, when the stereo file is an addition by a different author than the original mono then both versions have been kept.
+
+Kenneth_Barsky\Battlestar_Galactica.mus+str   Brian_M_Szepatowski\Battlestar_Galactica_A.mus       
+Jerry_Roth_-Dr_J-\Long_Tall_Sally_B.mus+str   Jerry_Roth_-Dr_J-\Long_Tall_Sally_A.mus
+
+
+
+Tune same but Stereo different
+==============================
+These have the same mus tune but the str stereo tune is different.
+
+David_Strauss_-Li_Dave-\Led_Zeppelin\Babe_Im_Gonna_Leave_You_A.mus    David_Strauss_-Li_Dave-\Led_Zeppelin\Babe_Im_Gonna_Leave_You_B.mus
+Jerry_Roth_-Dr_J-\Wild_Weekend_A.mus    Jerry_Roth_-Dr_J-\Wild_Weekend_B.mus
+
+

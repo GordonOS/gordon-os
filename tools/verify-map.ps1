@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '260',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '263',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
@@ -189,9 +189,10 @@ $hit = @($runs | Where-Object { $_.Range -like '1C5*' })
 Check 'stub tail 1C58   :' ($hit.Count -eq 0) 'nmi.inc fills its run to screen.lib''s name ($1C58)'
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
-#  The loader block's own tail: dynload.inc ends exactly at warmSpriteReset's pinned
-#  $529E -- dlEvSwapOrKill's frame-owner forget took its last 3 bytes.
-Check 'loader tail 529B  :' (Occupied 0x529B 0x529D) 'dynload.inc fills the loader block up to warmSpriteReset ($529E): no free byte'
+#  The loader block's own tail ends at $5292, so the band carries a 12B growth
+#  run below warmSpriteReset's pinned $529E.
+$hit = @($runs | Where-Object { $_.Range -eq '5292-529D' })
+Check 'loader tail 5292  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 12) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  reu-fs.inc's tail: the FS code ends at $176E and syscall.inc places
@@ -203,7 +204,8 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  Runs held in place by published addresses. The kernel data area keeps its size up to
 #  taskState at $4050 (published to tasks): the switch block ($4000-$400F), the crash record
 #  ($4010-$4012), breakReq, fnaWaiter, the SID player's block and tickCount ($4015-$401D)
-#  and savedSP/taskKeyWait ($4020-$4047) leave $401E-$401F and $4048-$404F. $0AC8-$0ACF
+#  and savedSP/taskKeyWait ($4020-$4047) leave $4048-$404F. $401E-$401F is the second
+#  SID chip's published base ($0AC8-$0ACF
 #  is the end of init,
 #  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCFA-$CD0B is the run
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
@@ -211,11 +213,14 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  $4275, leaving $429C-$4303 free below the dynamic tables ($4310). That run
 #  holds sprmult.lib's five call entries + name ($429C-$42B6), leaving $42B7-$4303.
 Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
-$hit = @($runs | Where-Object { $_.Range -eq '401E-401F' })
-Check 'data gap 401E     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after tickCount, below savedSP ($4020)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'sidChip2 401E     :' (Occupied 0x401E 0x401F) 'the second SID chip''s published base (sidChip2Lo/Hi)'
 Check 'taskKeyWait 4034  :' (Occupied 0x4034 0x4047) 'taskKeyWait (20B) fills the gap between savedSP and taskState ($4050)'
-$hit = @($runs | Where-Object { $_.Range -eq '4048-404F' })
-Check 'data gap 4048     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes free between taskKeyWait and taskState' -f ($hit | ForEach-Object { $_.Size }))
+Check 'sidPosTick2 4048  :' (Occupied 0x4048 0x4049) 'the second stream''s play clock (2B, sid.lib writes it)'
+Check 'sidFlag2 404A     :' (Occupied 0x404A 0x404A) 'the second stream''s tune flag (1B, sid.lib writes it)'
+Check 'sidMeasure 404B   :' (Occupied 0x404B 0x404C) 'the measure stream 0 last declared with MS# (2B, sid.lib writes it)'
+Check 'sidMeasure2 404D  :' (Occupied 0x404D 0x404E) 'the measure stream 1 last declared (2B, sid.lib writes it)'
+$hit = @($runs | Where-Object { $_.Range -eq '404F-404F' })
+Check 'data gap 404F     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte free between sidMeasure2 and taskState' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprmult lib 429C :' (Occupied 0x429C 0x42B6) 'sprmult.lib''s five call entries (jmp libTrap) + its name string, 27B'
 $hit = @($runs | Where-Object { $_.Range -eq '42B7-4303' })
 Check 'pocket 42B7       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 77) ('{0} bytes free after sprmult.lib''s entries, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))

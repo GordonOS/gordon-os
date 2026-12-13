@@ -80,6 +80,7 @@ default `temp/vice-<name>.txt`).
 ```powershell
 python tests/vice/session.py --image temp/REU-test.bin
 python tests/vice/musedit.py --image temp/REU-test.bin
+python tests/vice/musedit-pair.py --image temp/REU-test.bin
 python tests/vice/basic.py   --image temp/REU-test.bin
 python tests/vice/shell.py   --image temp/REU-test.bin
 python tests/vice/shell-history.py --image temp/REU-test.bin
@@ -95,6 +96,8 @@ python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png tem
 |---|---|---|
 | `session.py` | shell commands, every library, `fstest`, `ws`, `sprdemo` through display changes with a `dir` scrolling behind it, `sidplay`, `gortris`, `grknoid`, `fpdemo`, `grview`, the pool after them | the `--` probe lines should read True; diff the log against another build's |
 | `musedit.py` | loads a tune (`--tune`, default `commodo`), plays it, stops, quits | the player's block moves, `sid.lib` is loaded, no "no player"/"no sid.lib" |
+| `musedit-pair.py` | the editor on a stereo pair end to end: `axelf` opened as a pair, `V` to half 2, a note entered, `SHIFT`+`S`, `dir`, then `SPACE` playing 1+2 with both chips sampled at the same instant, stop, quit; and a mono tune's `V` refusal plus a mono play that leaves chip 2 silent | seventeen checks print ok, and the pair's play differs in 8 of 8 sampled blocks; it exits 1 on any failure |
+| `sidstereo.py` | the two-chip player on its own: a controlled `.mus`+`.str` pair through mode 4 (one chip), mode 3 (a pair, both blocks moving and differing), a kill mid-play (both chips hushed) and mode 5 (the two blocks agreeing register for register), then a one-chip machine with the same pair | every check prints ok and the run ends `all correct`; it exits 1 on any failure |
 | `basic.py` | `basic` from a fresh boot: INPUT, a FOR loop, RUN/STOP breaking a running program | `got hello: True; break in line 10: True` |
 | `shell.py` | every message the shell can reach -- `help`, `ver`, `me`, `run` with no argument and with a missing name, the three `runbatch` refusals, `view 9`, `fsinfo`, `pool` and its press-any-key prompt, then `dir`/`type` | the screen after each step; on two builds the message text must be identical, and the `pool` rows show the shell's page count |
 | `shell-nofile.py` | the same shell on an image with `shell.msg` deleted (see the script header for how to make one) | the shell starts, says `? no msgs` for a message it cannot read, and still reports a filesystem failure from the text it carries itself |

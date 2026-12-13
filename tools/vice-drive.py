@@ -93,19 +93,32 @@ def cmd_launch(args):
         if not Path(exe).exists():
             raise SystemExit("vice-drive: no emulator at %s -- set VICE_EXE or "
                              "vs64.viceExecutable in .vscode/settings.json" % exe)
+    sid = (["-sidextra", "0"] if args.no_second_sid
+           else ["-sidextra", "1", "-sid2address", "0xde00"])
     cmd = [exe,
            "-speed", "200",          # the project speed: the SID player compensates tempo and pitch for it
            "-reu", "-reusize", "16384",
            "-reuimage", str(ROOT / "reu" / "REU.bin"),
            "-reuimagerw",                       # tasks are loaded into the image
            "-VICIIborders", "3",
+           #  Pinned, because VICE writes its settings back on exit: a run that used
+           #  the `dump` or a recorder device would otherwise leave the next launch
+           #  with no sound card.
+           "-sounddev", "dx",
            *shots.rom_args(),
+           #  A second SID at $DE00 -- -sidextra counts EXTRA chips (1 = two in
+           #  total), and both options must precede the PRG or VICE aborts with
+           #  "Extra arguments on command-line".
+           *sid,
            "-binarymonitor",
            "-binarymonitoraddress", "ip4://127.0.0.1:%d" % args.port,
            "-autostartprgmode", "1",            # inject the PRG; the KERNAL loader
                                                 #   cannot place kernel data
            str(ROOT / "build" / "gordon-os.prg")]
     print("launching: %s" % " ".join(cmd[1:]))
+    if args.dry_run:
+        print("dry run: nothing started")
+        return 0
     #  No DEVNULL: a visible window, and any complaint reaches the console. NOT
     #  DETACHED_PROCESS either -- that starts the emulator without its window, which
     #  reads as "VICE is not visible". A one-shot caller that needs it to outlive the
@@ -243,6 +256,10 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("launch", help="start VICE visibly and leave it running")
+    p.add_argument("--no-second-sid", action="store_true",
+                   help="one SID chip (-sidextra 0): the machine the mono fallback is tested on")
+    p.add_argument("--dry-run", action="store_true",
+                   help="print the command line and stop, without starting the emulator")
     p.set_defaults(func=cmd_launch)
 
     p = sub.add_parser("type", help="type one or more command lines")

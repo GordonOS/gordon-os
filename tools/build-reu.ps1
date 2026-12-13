@@ -307,14 +307,18 @@ foreach ($bas in $basFiles) {
     Seed-File $bas.Name ([IO.File]::ReadAllBytes($bas.FullName))
 }
 
-# --- seed every *.mus file from music/ ---
-# Raw bytes (no encoding): .mus files are PRG-like with a 2-byte load
-# address the sidplay task skips. Base names must stay <= 7 chars so the
-# task-appended ".mus" stays within the 11-char FS name limit.
+# --- seed every *.mus and *.str file from music/ ---
+# Raw bytes (no encoding): both are PRG-like with a 2-byte load address the
+# player skips. A .str is the right-channel half of a 6-voice tune and is
+# seeded beside its .mus partner under the name the player appends. Base
+# names must stay <= 7 chars so ".mus"/".str" stays within the 11-char FS
+# name limit.
 $musDir = Join-Path (Get-Location) "music"
 $musFiles = @()
 if (Test-Path $musDir) {
-    $musFiles = @(Get-ChildItem -Path $musDir -Filter *.mus | Sort-Object Name)
+    $musFiles = @(Get-ChildItem -Path $musDir -File |
+                  Where-Object { $_.Extension -eq ".mus" -or $_.Extension -eq ".str" } |
+                  Sort-Object Name)
 }
 foreach ($mus in $musFiles) {
     Seed-File $mus.Name ([IO.File]::ReadAllBytes($mus.FullName))

@@ -41,15 +41,8 @@ SID_STATUS:             .byte 0                         // bit 0-2  Enable/Disab
                                                         // Bit 5    END reached, but no DEF
                                                         // Bit 6    ?
                                                         // Bit 7    IRQ In progress.  This makes sure that the IRQ Cannot run on top of itself while the IRQ is already running
-FLAG_STATUS:            .byte 0                         // START OF WORK MEMORY. The original kept
-                                                        //   the FLG operand here for its own screen;
-                                                        //   this port publishes it as `sidFlag`
-                                                        //   instead, so this byte is padding that
-                                                        //   keeps the work area's origin stable
 WorkTypeOctNote:        .byte 0,0,0
 WorkNoteDuration:       .byte 0,0,0
-WorkMeasureLo:          .byte 0,0,0
-WorkMeasureHi:          .byte 0,0,0
 WorkTargetNoteFreqLo:   .byte 0,0,0                     //  Frequency Portamento is sliding towards (Command: POR)
 WorkTargetNoteFreqHi:   .byte 0,0,0
 WorkPulseWidth2Lo:      .byte 0,0,0
@@ -67,8 +60,6 @@ WorkTempo:              .byte 0                         // $90  default values i
 WorkTempoTableValue:    .byte 0                         // $60  See CommandTem, this is the va;ie looked up value from DataTempoTable for $90
 WorkUTLValue:           .byte 0                         // $0c
 WorkUTVValues:          .byte 0,0,0
-WorkCiaTimerA:          .byte 0,0                       // Lo/Hi of adjusted CIA Timer A countdown clock. See DATA_CIA_TIMER_A for more info.
-WorkCurrentVoice:       .byte 0                         // Is set once, but doesn't appear to be referenced after being set
 WorkNoteJiffiesLeft:    .byte 0,0,0                     // Jiffys remaining until this note is done playing. See chart on Page 122 of Compute Book
 WorkSongTicks:          .fill 2,0                       // jiffies played in this pass, published to SID_SONG_TICK
 WorkVoiceForCallPhrase: .byte 0,0,0
@@ -143,6 +134,9 @@ PhraseDefLo:            .fill 24,0                      // Lo Byte of the stored
 PhraseDefHi:            .fill 24,0                      // Hi Byte of the stored address where the phrase notes are located
 WorkCallStkState:       .fill 15,0                      // END OF WORK MEMORY
 WorkPhraseUnknown:      .fill 24,0                      // Initialized with 24 $FFs when a song starts
+sidStateEnd:                                            // END OF THE SWAPPED WORK MEMORY (see
+                                                        //   SidChipLo below: a second stream's
+                                                        //   copy of this run lives in the REU)
                         
 
                          * = *     "User Defined Auxiliary Routine"
@@ -228,6 +222,21 @@ DataNoteFreqHiPal:      .byte $45,$49,$4E,$52
 //  re-measure -- one measurement per library load.
 DataVideoStd:           .byte $FF
 
+//  MIRROR mode: the page of a second chip that receives the SAME values as this
+//  stream's chip, written four instructions later by sidOut. $00 = one chip only,
+//  which is every other mode. It is library data, not per-stream state: a pair has
+//  no mirror, and mirror mode has one stream. The base must be page-aligned, since
+//  sidOut reuses the offset for both chips.
+SidMirrorHi:            .byte 0
+
+//  The volume nibble mask: $FF normally, $F0 while a caller's start jiffy is being
+//  fast-forwarded, so the pass runs silently. It is LIBRARY data, not stream state:
+//  the fold counter that drives it (`sidFoldLo/Hi` in sid.asm) belongs to the pass,
+//  so a per-stream copy would leave the stream that is not resident unmasked -- the
+//  silent region would play out loud on one channel, and a stored $F0 would then
+//  mute that channel for the rest of the tune. Every play resets it.
+VolMask:                .byte $ff
+
 //  ---- STREAMED IMAGE ----------------------------------------------------
 //  The player addresses the song by FILE OFFSET, and turns an offset into an
 //  address where it fetches a command:
@@ -254,10 +263,33 @@ StreamWin:              .fill 6, 0                       // one 256-byte, page-a
 StreamPage:             .byte 0,0,0                      // the file page each window holds
 StreamValid:            .byte 0,0,0                      // 1 = that window has been filled
 StreamVoice:            .byte 0                          // scratch: the voice during a fetch
-//  The volume nibble mask: $FF normally, $F0 while a caller's start jiffy is being
-//  fast-forwarded, so the pass runs silently. It belongs HERE, outside the work
-//  window sidInitSong clears, and every play resets it.
-VolMask:                .byte $ff
+//  The chip this stream writes, as a base address: lo/hi. Chip 1 is $D400 and a
+//  second chip is whatever the caller named ($DE00 for the SID Symphony address).
+//  It belongs in the stream block because two streams write two different chips,
+//  and it is loaded into ZP $05 (INIT) and $07 (tick) -- the page those pointers
+//  already carried as the constant $d4. The base's LOW byte is part of EVERY
+//  register offset, filter and voice-control blocks included, which is what makes
+//  $D420 work as well as a page-aligned $DE00.
+SidChipLo:              .byte 0
+SidChipHi:              .byte 0
+sidStreamEnd:                                           // END OF THE SWAPPED STREAM BLOCK
+
+//  Which stream last filled each window, index by voice. NOT in the swapped block:
+//  it describes the WINDOW, which outlives a stream's turn. A pair may give each
+//  stream its own three windows or name the same three for both; either way the
+//  other stream's tick leaves its own mark here, so a seat that finds a different
+//  stream's tag fetches again before trusting the window. The tag is per VOICE, not
+//  per window address, so the same refill happens in both arrangements: naming one
+//  set for both streams buys three pages, not the DMAs.
+WinFilledBy:            .byte 0,0,0
+
+//  The two runs above are what a second stream costs and what a swap copies. A new
+//  MUTABLE byte anywhere below sidStateEnd joins run 1; one below sidStreamEnd joins
+//  run 2. Mutable per-tune state goes in one of them, never between them.
+.assert "sidlib: the swapped work memory is 334 bytes",
+         ((sidStateEnd - SID_STATUS) == $14E) ? 1 : 0, 1
+.assert "sidlib: the swapped stream block is 21 bytes",
+         ((sidStreamEnd - StreamMode) == 21) ? 1 : 0, 1
 .assert "sidlib: sidInitSong's two clear loops stop short of the video flag",
          (((SID_STATUS + $bc) < DataVideoStd) && ((WorkPhraseCallStack + 2 + $72) < DataVideoStd)) ? 1 : 0, 1
 
@@ -335,8 +367,10 @@ sddDone:
 //              computes the three voice data pointers.
 // -----------------------------------------------------------------
 sidInitSong: {
-                        lda #$00
-                        sta SID_STATUS                  // Turn off all voices
+                        lda SidChipHi                   // the chip's page is also the high byte of
+                        sta $07                         //   the register pointer built below ...
+                        lda #$00                        // ... and A must be 0 here: every store in
+                        sta SID_STATUS                  //   the two clear loops below writes A
                         stx $02                         // Store lo,hi of address of music in zero page
                         sty $03
                         ldy #$bc
@@ -348,16 +382,25 @@ clearWorkMemLoop2:      sta WorkPhraseCallStack + 2,y
                         dey
                         bne clearWorkMemLoop2
 
-                        sta SID.filterCutoffLo          // Clear Filter Cutoff Frequency lo
-                        sta SID.filterCutoffHi          // Clear Filter Cutoff Frequency hi
+                        lda #$15                        // $06/$07 = this chip's filter block:
+                        clc                             //   $15 cutoff lo, $16 cutoff hi,
+                        adc SidChipLo                   //   $17 resonance, $18 volume+filter.
+                        sta $06                         //   The base's low byte is part of the
+                        ldy #$00                        //   offset ($D420 is a legal base)
+                        tya                             // A = 0 here: clear the cutoff,
+                        jsr sidOut                       //   Clear Filter Cutoff Frequency lo
+                        iny
+                        jsr sidOut                       //   Clear Filter Cutoff Frequency hi
                         sta WorkSongTicks               // A is 0 here: the published jiffy count
                         sta WorkSongTicks+1             //   restarts with the pass, so a
                                                         //   repeat begins at row 0
                         lda #%00001000
                         sta WorkFilterControl
-                        sta SID.filterResonanceControl  // Filters off on all voices.   Enable processing an external audio signal which is brought in through pin 5 of the Audio/Video P6rt.
+                        iny
+                        jsr sidOut                       // Filters off on all voices.   Enable processing an external audio signal which is brought in through pin 5 of the Audio/Video P6rt.
                         sta WorkVolAndFilter
-                        sta SID.filterVolumeAndFilter   // Set volume to 8 out of 15 and turn off all filters
+                        iny
+                        jsr sidOut                       // Set volume to 8 out of 15 and turn off all filters
                         lda #$90
                         sta WorkTempo
                         lda #$60
@@ -366,13 +409,9 @@ clearWorkMemLoop2:      sta WorkPhraseCallStack + 2,y
                         sta WorkUTLValue
                         lda #$ff
                         sta WorkMaxModulation
-                        lda #$d4                        // Use ZP $D3,$D4 to write to SID Register $D4xx
-                        sta $05
 
                         ldx #$02
-setInitVoiceValuesLoop: lda #$ff
-                        sta WorkMeasureHi,x
-                        lda #$01
+setInitVoiceValuesLoop: lda #$01
                         sta WorkNoteJiffiesLeft,x
                         sta WorkUTVValues,x
                         txa
@@ -388,32 +427,34 @@ setInitVoiceValuesLoop: lda #$ff
 //                      lda #$5b
 //                      sta WorkTPSC,x
                         lda SIDVoiceRegsLo,x
-                        sta $04
+                        clc
+                        adc SidChipLo                   // $20 for a second chip at $D420; 0 at $D400
+                        sta $06
                         lda #$00
                         tay
-                        sta ($04),y
+                        jsr sidOut  
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         lda #$08
                         sta WorkPulseWidth2Hi,x
                         sta WorkPulseWidthHi,x
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         lda #$40
                         sta WorkVc1Control,x
-                        sta ($04),y
+                        jsr sidOut  
                         lda #$20
                         sta WorkAttackDecays,x
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         lda #$f5
                         sta WorkSusRelease,x
                         iny
-                        sta ($04),y
+                        jsr sidOut  
                         dex
                         bpl setInitVoiceValuesLoop
 
@@ -463,6 +504,8 @@ sidWinFetch: {
                         php
                         sei
                         stx StreamVoice
+                        lda sidResident              // this stream now owns the window, so
+                        sta WinFilledBy,x            //   the other one must fetch again
                         txa
                         asl
                         tay                          // y = voice * 2: its window's entry
@@ -494,7 +537,10 @@ sidWinSeat: {
                         ldy StreamValid,x            // a page number cannot say "never
                         beq sWsFetch                 //   filled": 0-255 are all real pages
                         cmp StreamPage,x             // same page as the window holds?
-                        beq sWsSeated
+                        bne sWsFetch
+                        ldy WinFilledBy,x            // ...and filled by THIS stream? A pair
+                        cpy sidResident              //   that shares one window set finds the
+                        beq sWsSeated                //   other stream's pages here
 sWsFetch:               sta StreamPage,x
                         lda #1
                         sta StreamValid,x
@@ -531,19 +577,187 @@ sidStreamBegin: {
 }
 
 // -----------------------------------------------------------------
-//              Hush
-//              Silence the three voices and to reset the hardware timer interrupt rate.
+//              Two streams -- the state swap
 // -----------------------------------------------------------------
+//  A dual play keeps ONE stream's state in the library and the other in a fixed
+//  REU slot, and swaps them between jiffies: the resident one is ticked, saved,
+//  replaced by the other, which is ticked. One save and one load per jiffy, and
+//  the pair stays in step because both are ticked inside the same call.
+//
+//  SID_SHADOW holds TWO 512-byte slots, one per stream: a save writes the
+//  resident stream's slot, and the load that follows reads the OTHER one. One
+//  slot is not enough -- saving and loading the same slot just restores what
+//  was saved, so the resident stream is ticked twice per jiffy and the tune
+//  plays at double tempo.
+//
+//  The slots are in the 48 KB of slack above the 20-slot per-task workspace, so
+//  nothing else claims them. They are NOT zeroed at boot or at spawn: the
+//  library always writes a slot before reading it -- sidSongInitAll saves stream
+//  A into slot 0 before stream B is ticked -- which is what makes a stale image
+//  harmless.
+.const SID_SHADOW_BANK  = $f9   // bank $F9: slot 0 at $4000, slot 1 at $4200
+.const SID_SHADOW_OFF   = $4000
+.const SID_SLOT_LEN     = $200
+.assert "sidlib: both shadow slots fit inside the bank",
+         ((SID_SHADOW_OFF + 2*SID_SLOT_LEN + (sidStateEnd - SID_STATUS) +
+           (sidStreamEnd - StreamMode)) <= $10000) ? 1 : 0, 1
+
+//  sidSlot -- A = the slot (0 or 1) -> sidSlotLo/Hi = that slot's REU address.
+sidSlot:                sta sidSlotIdx
+                        lda #>SID_SHADOW_OFF
+                        ldx sidSlotIdx
+                        beq sidSlotOne
+                        clc
+                        adc #2                  // $200 a slot, so the page moves by 2
+sidSlotOne:             sta sidSlotHi
+                        lda #<SID_SHADOW_OFF
+                        sta sidSlotLo
+                        rts
+
+//  sidStateSave / sidStateLoad -- copy the two swapped runs between the library
+//  and the slot named in A. kArg (0..4) and kPtr are scratch here: the play loop
+//  re-latches everything it needs from library data, so these must never be
+//  called across a sysSleep.
+sidStateSave:           jsr sidSlot
+                        lda #0
+                        jmp ssxGo
+sidStateLoad:           jsr sidSlot
+                        lda #1
+ssxGo:                  sta sidXferDir
+                        lda sidSlotLo
+                        sta kArg
+                        lda sidSlotHi
+                        sta kArg+1
+                        lda #SID_SHADOW_BANK
+                        sta kArg+2
+                        lda #<SID_STATUS
+                        sta kPtr
+                        lda #>SID_STATUS
+                        sta kPtr+1
+                        lda #<(sidStateEnd - SID_STATUS)
+                        sta kArg+3
+                        lda #>(sidStateEnd - SID_STATUS)
+                        sta kArg+4
+                        jsr ssxRun
+                        lda sidSlotLo           // the stream block follows run 1
+                        clc
+                        adc #<(sidStateEnd - SID_STATUS)
+                        sta kArg
+                        lda sidSlotHi
+                        adc #>(sidStateEnd - SID_STATUS)
+                        sta kArg+1
+                        lda #<StreamMode
+                        sta kPtr
+                        lda #>StreamMode
+                        sta kPtr+1
+                        lda #<(sidStreamEnd - StreamMode)
+                        sta kArg+3
+                        lda #>(sidStreamEnd - StreamMode)
+                        sta kArg+4
+                        jmp ssxRun              // its rts returns to our caller
+ssxRun:                 lda sidXferDir
+                        bne ssxIn
+                        jmp kReuFromC64         // live state -> the slot
+ssxIn:                  jmp kReuToC64           // the slot -> live state
+
+//  sidSwap -- save the resident stream into its own slot, then take the other
+//  stream from ITS slot and leave it resident.
+sidSwap:                lda sidResident
+                        jsr sidStateSave
+                        lda sidResident
+                        eor #1
+                        sta sidResident
+                        jsr sidStateLoad        // A = the new resident, so its slot
+                        rts
+
+//  sidTickAll -- one jiffy of every configured stream. Mono is one call and no
+//  REU traffic; a pair leaves the OTHER stream resident by the end of the call,
+//  so the next jiffy starts with it.
+sidTickAll:             lda #0
+                        sta sidStill
+                        jsr sidTick
+                        jsr sidAccumStill
+                        lda sidStreamCount
+                        cmp #2
+                        bne staRts
+                        jsr sidSwap
+                        jsr sidTick
+                        jsr sidAccumStill
+staRts:                 rts
+
+//  sidAccumStill -- the pair is playing while EITHER stream has a voice on, and
+//  the count has to be taken while a stream is resident: the other one's status
+//  is in the shadow.
+sidAccumStill:          lda SID_STATUS
+                        and #$07
+                        beq sasRts
+                        lda #1
+                        sta sidStill
+sasRts:                 rts
+
+// -----------------------------------------------------------------
+//              The output stage: one register, one or two chips
+// -----------------------------------------------------------------
+//  Every register write in the player goes through here with $06 = the register
+//  offset (plus the chip's own base low byte) and $07 = that chip's page. In
+//  MIRROR mode `SidMirrorHi` names a second chip's page: the same value is then
+//  written to it at the same offset, four instructions later, so the two chips
+//  cannot drift apart. A pair does NOT use this -- its two streams write their own
+//  chips from their own state, hundreds of cycles apart.
+//
+//  A, X and Y come back exactly as the caller left them: the callers hold the
+//  register value in A across a store (the init loop clears eight registers from
+//  one load of 0) and the register offset in Y.
+sidOut:                 pha                             // the value, for the second chip
+                        lda SidMirrorHi                 // $00 = one chip only
+                        beq soRts
+                        sta $07                         // the mirror chip: same offset, other page
+                        pla
+                        pha
+                        jsr sidSt
+                        lda SidChipHi                   // back to the stream's own chip
+                        sta $07
+soRts:                  pla                             // A = the value, as it arrived
+sidSt:                  sta ($06),y
+                        rts
+
+// -----------------------------------------------------------------
+//              Hush
+//              Silence every register of every chip in use.
+// -----------------------------------------------------------------
+//  Both chips get all 25 writeable registers cleared, not just the seven that stop
+//  the voices: a caller asking for silence wants a silent chip, and the next play
+//  re-initialises whatever it needs. The second chip is reached by patching the
+//  store's operand rather than through a zero-page pointer, because kSidHush is
+//  called by tasks that declare no ZP window at all (gortris). The patch exists
+//  only inside this sei window: no task switch can observe it, and the NMI runs no
+//  library code.
+.const sidHushBase = $d400
                         * = *                   "sidHush (silence voices)"
-sidHush:                lda #$00
-                        sta SID.voice1Control
-                        sta SID.voice2Control
-                        sta SID.voice3Control
-                        sta SID.voice1FrequencyHi       //  Voice 1 Frequency Control (high byte)
-                        sta SID.voice2FrequencyHi       //  Voice 2 Frequency Control (high byte)
-                        sta SID.voice3FrequencyHi       //  Voice 3 Frequency Control (high byte)
-                        lda #%00001000
-                        sta SID.filterResonanceControl  //  Filters off on all voices
+sidHush:                php
+                        sei
+                        lda #0
+                        sta sidHushRound
+shAgain:                lda #0
+                        ldx #$18                // $D400..$D418 = 25 writeable registers
+shZero:                 sta sidHushBase,x
+                        dex
+                        bpl shZero
+                        lda sidHushRound
+                        bne shDone
+                        lda sidChip2Hi          // $00 = no second chip configured
+                        beq shDone
+                        lda sidChip2Lo
+                        sta shZero+1
+                        lda sidChip2Hi
+                        sta shZero+2
+                        inc sidHushRound
+                        jmp shAgain
+shDone:                 lda #$00
+                        sta shZero+1            // put $D400 back
+                        lda #$d4
+                        sta shZero+2
+                        plp
                         rts
 // -----------------------------------------------------------------
 // -----------------------------------------------------------------
@@ -568,12 +782,21 @@ sidTick:                lda SID_STATUS
                         inc WorkSongTicks               // one jiffy of the song, published
                         bne sidJifPub                   //   for a reader's playhead
                         inc WorkSongTicks+1
-sidJifPub:              lda WorkSongTicks
-                        sta SID_POS_TICK
-                        lda WorkSongTicks+1
+sidJifPub:              lda sidResident                 // stream 0 publishes the block's own
+                        bne sidJifPub2                  //   count; stream 1 publishes its own,
+                        lda WorkSongTicks               //   because the two count only while
+                        sta SID_POS_TICK                //   each has a voice on and would
+                        lda WorkSongTicks+1             //   overwrite each other in one byte pair
                         sta SID_POS_TICK+1
-                        cld
+                        jmp sidJifDone
+sidJifPub2:             lda WorkSongTicks
+                        sta sidPosTick2
+                        lda WorkSongTicks+1
+                        sta sidPosTick2+1
+sidJifDone:             cld
                         sty SID_STATUS                  // bit 7 on + whatever voices are already on
+                        lda SidChipHi                   // this stream's chip page: the high byte of
+                        sta $07                         //   every register pointer below
                         lda WorkFilterSweepState
                         clc
                         adc WorkGlobalDSTA
@@ -592,15 +815,24 @@ sidJifPub:              lda WorkSongTicks
                         ror
                         clc
                         adc WorkFilterCutOff
-                        sty SID.filterCutoffLo          // Lo Byte of Filter Cutoff Frequency
-                        sta SID.filterCutoffHi          // Hi Byte of Filter Cutoff Frequency
+                        pha                             // the cutoff hi byte, while Y moves to A
+                        lda #$15                        // $06/$07 = this chip's filter block --
+                        clc                             //   the base's low byte is part of
+                        adc SidChipLo                   //   every offset, not just the voices'
+                        sta $06
+                        tya
+                        ldy #$00
+                        jsr sidOut                       // Lo Byte of Filter Cutoff Frequency
+                        iny
+                        pla
+                        jsr sidOut                       // Hi Byte of Filter Cutoff Frequency
                         lda WorkFilterControl
-                        sta SID.filterResonanceControl
+                        iny
+                        jsr sidOut                       // filter resonance control
                         lda WorkVolAndFilter
                         and VolMask                     // $F0 while a pass is fast-forwarded
-                        sta SID.filterVolumeAndFilter   // Volume and Filter Select Register
-                        lda #$d4
-                        sta $07
+                        iny
+                        jsr sidOut                       // Volume and Filter Select Register
                         ldx #$00                        // fb,fc will be used to quickly set $d400 (Start of SID voice Registers) in the next section
                                                         // X is now also 0 which is used to index data by voice
 
@@ -610,6 +842,8 @@ applyToSIDRegsLoop:     lda SID_STATUS                  // Loop for each voice (
                         and DataVoiceBitMask,x          // Check to see if voice x is on
                         beq goToNextVoice
                         lda SIDVoiceRegsLo,x
+                        clc
+                        adc SidChipLo                   // $20 for a second chip at $D420; 0 at $D400
                         sta $06                         // fb,fc is now setup for voice x registers ($D400=Voice 0, $D407=Voice 1, $D40E=Voice 2)
                         lda WorkTargetNoteFreqLo,x
                         clc
@@ -622,11 +856,11 @@ applyToSIDRegsLoop:     lda SID_STATUS                  // Loop for each voice (
                         clc
                         adc WorkVoiceDSTA,x
                         ldy #$00
-                        sta ($06),y                     // $D400,$D407, $D40E Voice x Frequency Control (Lo byte)
+                        jsr sidOut                       // $D400,$D407, $D40E Voice x Frequency Control (Lo byte)
                         pla
                         adc WorkVoiceDSTB,x
                         iny
-                        sta ($06),y                     // $D401,$D408, $D40F Voice x Frequency Control (Hi byte)
+                        jsr sidOut                       // $D401,$D408, $D40F Voice x Frequency Control (Hi byte)
                         lda WorkPulseWidth2Lo,x
                         clc
                         adc WorkPVDC,x
@@ -638,28 +872,35 @@ applyToSIDRegsLoop:     lda SID_STATUS                  // Loop for each voice (
                         clc
                         adc WorkVoiceDSTC,x
                         iny
-                        sta ($06),y                     // $D402,$D409, $D410 Voice x Pulse Waveform Width (Lo byte)
+                        jsr sidOut                       // $D402,$D409, $D410 Voice x Pulse Waveform Width (Lo byte)
                         pla
                         adc WorkVoiceDSTD,x
                         iny
-                        sta ($06),y                     // $D403,$D40A, $D411 Voice x Pulse Waveform Width (Hi byte)
+                        jsr sidOut                       // $D403,$D40A, $D411 Voice x Pulse Waveform Width (Hi byte)
                         lda WorkAttackDecays,x
                         iny
                         iny
-                        sta ($06),y                     // $D405,$D40C, $D413 Voice x Attack/Decay Register
+                        jsr sidOut                       // $D405,$D40C, $D413 Voice x Attack/Decay Register
                         lda WorkSusRelease,x
                         iny
-                        sta ($06),y                     // $D406,$D40D, $D414 Voice x Sustain/Release Control Register
+                        jsr sidOut                       // $D406,$D40D, $D414 Voice x Sustain/Release Control Register
 goToNextVoice:          inx
                         cpx #$03
                         bne applyToSIDRegsLoop
 
-                        ldy WorkVc1Control              //Set all three voices control register at once.  These registers...
-                        ldx WorkVc2Control              //    start/stop sound
-                        lda WorkVc3Control              //    Select Wave Forms (Triangle, Noise, Sawtooth, Pulse, noise and combinations of each)
-                        sty SID.voice1Control
-                        stx SID.voice2Control           //    Ring modulate with oscillators 1 and 3
-                        sta SID.voice3Control           //    Disable oscillator 1
+                        lda #$04                        // Set all three voices control register at once.
+                        clc                             //   They are $04, $0B and $12 of the block,
+                        adc SidChipLo                   //   plus this chip's own base low byte.
+                        sta $06
+                        lda WorkVc1Control              //    These registers start/stop sound,
+                        ldy #$00
+                        jsr sidOut  
+                        lda WorkVc2Control              //    select wave forms (triangle, noise,
+                        ldy #$07                        //    sawtooth, pulse and combinations)
+                        jsr sidOut                       //    Ring modulate with oscillators 1 and 3
+                        lda WorkVc3Control
+                        ldy #$0e
+                        jsr sidOut                       //    Disable oscillator 1
 }
 
                                                 // (CIA timer untouched -- the scheduler is the jiffy clock)
@@ -668,9 +909,18 @@ goToNextVoice:          inx
 //  in the DST path, and WorkEnvGenOutputVoice3 is source 2. A voice whose SRC names
 //  either one modulates from the chip's own oscillator 3 or envelope 3.
 //  Reading $d41b/$d41c has no side effect on the chip.
-                        lda $d41b                       //   Read Oscillator Voice 3 / Random Number Generator
+                        lda #$1b                        // Read Oscillator Voice 3 / Random Number Generator
+                        clc                             // $06/$07 = this chip's read-back pair,
+                        adc SidChipLo                   //   so a second-stream voice modulates from
+                        sta $06                         //   ITS oscillator 3, not chip 1's
+                        ldy #$00
+                        lda ($06),y
                         sta WorkOscillatorVoice3
-                        lda $d41c                       //   Envelope Generator Voice 3 Output
+                        lda #$1c                        // Envelope Generator Voice 3 Output
+                        clc
+                        adc SidChipLo
+                        sta $06
+                        lda ($06),y                     // Y is still 0
                         sta WorkEnvGenOutputVoice3
                         // This calls a subroutine to process each voice.
                         // It will pull in the next command, run it and do so until it a note plays or it hits end of song for the voice
@@ -679,9 +929,6 @@ goToNextVoice:          inx
 processVoiceLoop:       lda SID_STATUS
                         and DataVoiceBitMask,x
                         beq goToNextVoice
-//  WorkCurrentVoice is set here and read nowhere (its own vendor comment says so),
-//  so the store is commented out; ProcessVoice takes the voice in X.
-//                      stx WorkCurrentVoice            // Even though it is set here, nothing else in the code appears to ever read this.
                         jsr ProcessVoice
                         lda SID_STATUS
                         and #%01111000                  // Are any of the error status bits set?
@@ -1374,16 +1621,28 @@ rc____11110:            lsr
                         // 01 011110    $00-$FF   MS#  Measure # (256-511)
                         // 10 011110    $00-$FF   MS#  Measure # (512-767)
                         // 11 011110    $00-$E7   MS#  Measure # (768-999)
-//  The measure number is display state in the original player, and nothing in this
-//  port reads WorkMeasureLo/Hi, so the two stores are commented out. The decode is
-//  kept: `pla` still consumes the option byte, so the stream advances as before and
-//  a reader that wants the number reads it from the .mus image, not from here.
-rc___0111_1_MSN:        pla
-//                      sta WorkMeasureHi,x
-//                      sta WorkMeasureLo,x
+//  The number is PUBLISHED, so a task driving the player can read where the music
+//  was placed: a plain 0-999 value any task can read, `sidMeasure` for stream 0
+//  (mono included) and `sidMeasure2` for stream 1, because a pair plays two
+//  streams that each declare their own. The two are adjacent, so Y picks the word
+//  and one store site serves both.
+//  A ALREADY HOLDS THE HIGH PART when this label is reached: the dispatch shifts the
+//  command byte six times in total (one here in RouteCommand and five along the
+//  chain), which turns `aa011110` into `000000aa` -- the two bits the label names.
+//  Shifting again would clear them, and every measure over 255 would be published
+//  256 too low. A is the only place those bits exist, which is why the resident flag
+//  is loaded into Y and never into A.
+rc___0111_1_MSN:        pha                     // the high part, parked while Y is formed
+                        lda sidResident         // y = 0 for the left, 2 for the right
+                        asl
+                        tay
+                        pla
+                        sta sidMeasure+1,y      // the high byte of this stream's word
+                        pla                     // the operand is the low byte
+                        sta sidMeasure,y
                         rts
 
-                        // Command: JIF Command (-200 to 757) Adjusts WorkCiaTimerA altering the length of a jiffy (no longer 1/60 second)
+                        // Command: JIF Command (-200 to 757) -- accepted and ignored
                         // Pattern: aa111110
                         // aa = New CIA Timer A lo byte
                         // Stack hsa the hi byte for CIA Timer A
@@ -1391,16 +1650,8 @@ rc___0111_1_MSN:        pla
 //  JIF's only effect in the original is the CIA timer's reload value -- the length of
 //  a jiffy. That cannot exist here: a jiffy IS the scheduler tick, driven once by the
 //  kernel's IRQ for EVERY task, so no tune may own its length and there is no timer to
-//  reload. The work bytes it wrote are read by nothing regardless, so the decode below
-//  only consumes the option byte and returns.
+//  reload. The decode below only consumes the option byte and returns.
 rc___111110_JIF:        pla                             //  This is the passed in option value
-//                      lsr                             //  A = 00000001 c=1
-//                      ror                             //  A = 10000000 C=1
-//                      ror                             //  A = 11000000  (Carry is now clear for addition below)
-//                      adc #$00                        // (no CIA timer base -- jiffy is the scheduler tick)
-//                      sta WorkCiaTimerA               //  Store it in our WorkCiaTimerA which will get loaded on the CIA A Timer
-//                      adc #$00
-//                      sta WorkCiaTimerA + 1
                         rts
 
 rc_____0110:            lsr
@@ -1443,12 +1694,18 @@ rc__1000110:            lsr
                         // Command: FLG Flag
                         // Pattern: 01000110
                         // Stack has the Flag Value
-//  The flag is this player's one channel out to a task: the operand lands in the
-//  published byte `sidFlag` (src/tasks/kernel-data.inc), which any task can read.
+//  The flag is this player's one channel out to a task: the operand lands in a
+//  published byte any task can read -- `sidFlag` for stream 0 (mono included) and
+//  `sidFlag2` for stream 1, because a pair plays two streams that each set their own.
 //  In the original the value was polled by the host program running alongside the
 //  tune (the original's own screen used FLG 1 to print the next line of the tune's
-//  .wds words file). Zeroed when a player claims the SID, so a tune starts at 0.
-rc_01000110_FLG:        pla
+//  .wds words file). Both are zeroed when a player claims the SID, so a tune starts at 0.
+rc_01000110_FLG:        lda sidResident
+                        beq rcFlgOne
+                        pla                     // stream 1's byte takes the operand
+                        sta sidFlag2
+                        rts
+rcFlgOne:               pla
                         sta sidFlag
                         rts
 

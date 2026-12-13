@@ -130,6 +130,15 @@ What is still a limitation: **nothing relocates a live block**, so a hole left b
 a small task is unusable by a bigger one until something of that size — or a
 neighbour's eviction — reclaims it.
 
+**A worked case is the music player.** `sid.lib` is 17 pages and has to load as
+*one run*, so a play from `musedit` succeeds only by evicting the shell and taking
+its 17-page block whole: with the editor up the map is 112 pages held and **one**
+free, and the only 17-page run that can appear is the shell's own. Three more pages
+in the editor and the shell goes at startup instead, `fswrite.lib` lands inside that
+block, and no 17-page run exists at all. A pair's second stream therefore shares the
+editor's three windows rather than taking three of its own — a page DMA per voice
+after each swap, paid in time instead of in pages.
+
 **Working with it.** Treat `? no space in pool` as a *placement* problem: `kill`
 what you do not need, or reboot to reset the bitmap. Prefer tasks that exit.
 Keep large tasks out of the way of large loads. And note the other two
@@ -138,6 +147,13 @@ deleted (deletion tombstones an entry, `compact` reclaims the space, and
 `build-reu.ps1` deliberately leaves one gap for the `fscross.bin` bank-crossing
 test), and the **kernel's** 127 free bytes are pockets rather than a region
 (section 1).
+
+**A play that cannot place `sid.lib` is silent.** A lazy library load that cannot
+find its pages **exits the calling task**, so `musedit`'s music child dies on its
+first call and the editor -- which reports only a missing child slot, `? no
+player` -- says nothing: `SPACE` simply does nothing, with no music and no
+message. There is no liveness check on the child. So read "SPACE did nothing" as a
+placement failure and look at the pool, not at the tune.
 
 **Why we stop here.** Defragmenting the pool at runtime would have to relocate
 *live* tasks — code (re-applying the hi-byte fixups), ZP, stack, instance data,
@@ -522,6 +538,8 @@ Performance and Space plan closed without starting.
 | 20 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
 | FS flat, 512 entries, 11-char names, 64 KB files | in-place fixed-size I/O; `compact` after deletions; one file per record set |
 | One screen displayed, all-bitmap text | scroll regions, glyphs and `view <id>`; opt in to a char shadow if a task must read its own surface |
+| A second SID needs a page-aligned base, and **not `$DF00`** | `$DE00` is the SID Symphony address (and what `-sid2address` names); `$DF00` is the REU's own register block, so a mirror or pair base of `$DFxx` is refused |
+| A pair's two streams are ticked one after the other inside a jiffy | use **mirror** (`kSidPlay` `A = 3`, or `run sidplay <tune> 1 0 0 5`) when the *same* tune should be on both chips; a pair is for two *different* halves of a tune, where the few hundred cycles between the two writes mean nothing |
 | PAL/NTSC and emulator speed differ | pace on `frameCount`; declare the machine with `speed` |
 
 ---

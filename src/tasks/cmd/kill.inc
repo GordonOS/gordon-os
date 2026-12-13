@@ -265,12 +265,17 @@ ksdNo:
     clc
     rts
 
-// killSidSilence -- zero all 25 writeable SID registers.
+// killSidSilence -- zero all 25 writeable registers of every chip in use.
 //  The same write set as the hush inside `kSidHush`/`kSidPlay`:
 //  $D400-$D418 (voice freq/pulse/control, ADSR, filter, volume). $D419-$D41C
 //  are read-only (pots/OSC3/ENV3) and are never written. This pokes the chip
 //  itself rather than the library, so it works with the player's state gone
 //  and sid.lib possibly unloaded (the kill released the victim's refcount).
+//  The second chip is found through the kernel's published base
+//  (`sidChip2Lo/Hi`, $00 = none), and it is reached by patching the operand of
+//  a second loop: kill declares no zero-page window, so an indirect store is
+//  not available. The patched operand needs no restore -- the published base is
+//  what it should hold, and the next call rewrites it from the same source.
 killSidSilence:
     ldx #0
     lda #0
@@ -279,6 +284,20 @@ kssLoop:
     inx
     cpx #25                     // $D400..$D418 = 25 writeable registers
     bcc kssLoop
+    lda sidChip2Hi
+    beq kssRts                  // no second chip
+    lda sidChip2Lo
+    sta kssTwo+1
+    lda sidChip2Hi
+    sta kssTwo+2
+    ldx #0
+    lda #0
+kssTwo:
+    sta $de00,x                 // absolute,X -- operand comes from the published base
+    inx
+    cpx #25
+    bcc kssTwo
+kssRts:
     rts
 
 .encoding "screencode_mixed"

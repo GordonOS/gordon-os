@@ -3,8 +3,8 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**260B across 35 pockets**) and asserts the pinned pockets.
-> A green build makes **300 asserts**.
+> and their total (**263B across 35 pockets**) and asserts the pinned pockets.
+> A green build makes **308 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
 > injection and the system never boots.
@@ -141,10 +141,14 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$4014` | 1B | `fnaWaiter` | `findNextAlive`'s idle fallback: the last key-waiter it skipped (`$FF` = none) |
 | `$4015-$401C` | 8B | `SID_POS_BLOCK` (`kernel-shared.inc`) | The SID player's published block: each voice's next-command offset (`WorkNxtCmdLo[3]` then `WorkNxtCmdHi[3]`, `+0..+5`; a reader's playhead maps `(ptr − 2)` to the sounding event's row) and `SID_POS_TICK` (`+6..+7`), the jiffies played in this pass, 16-bit, cleared by `sidInitSong`. Every voice's counter starts at 1 and the count is incremented before the tick is processed, so a reader's grid row is **(count - 1) divided by its row unit**. Written by `sid.lib`, reserved by the kernel |
 | `$401D` | 1B | `tickCount` | Scheduler-tick counter, incremented by the CIA #1 Timer A handler in `irq.inc` — the same 59.2 Hz (PAL) clock the Sidplayer's jiffy uses. Read by tasks through `kernel-shared.inc`; it follows the player's block so that block stays contiguous |
-| `$401E-$401F` | 2B | | ✓ Free |
+| `$401E-$401F` | 2B | `sidChip2Lo`, `sidChip2Hi` | The second SID chip's base, published by a dual `kSidPlay` (`$00,$00` = none) and cleared when the play ends. A hush, `sidrst` or a viewer reads it to reach a chip it holds no player state for |
 | `$4020-$4033` | 20B | `savedSP` | Per-task saved stack pointer (only TCB data in C64 RAM). No table of REU stack addresses is kept: with `REU_STACK_BASE` at `$0000` a task's image is REU `$00:(task)00`, computed by `stackDma` and `initTCB_ptr` (asserted in `main.asm`) |
 | `$4034-$4047` | 20B | `taskKeyWait` | Per-task "parked in `scanOrYield`" flag: `findNextAlive` skips the task until it can get a key (it owns the display and the ring holds one), RUN/STOP+RESTORE names it, or nothing else can run. Cleared by `zeroSwitchShadow`. |
-| `$4048-$404F` | 8B | | ✓ Free — between `taskKeyWait` and `taskState` (`$4050`, published and pinned) |
+| `$4048-$4049` | 2B | `sidPosTick2` (`kernel-shared.inc`) | The **second stream's** play clock. A pair's two streams tick in lockstep but each counts a jiffy only while it has a voice on, so `SID_POS_TICK` (stream 0) cannot serve both: stream 1 publishes its 16-bit count here. Written by `sid.lib` |
+| `$404A` | 1B | `sidFlag2` (`kernel-shared.inc`) | The **second stream's** tune flag: a `FLG` executed while stream 1 is resident writes here, so each half of a pair has its own byte (`$CFA3` is stream 0's). Zeroed when a player claims the SID |
+| `$404B-$404C` | 2B | `sidMeasure` (`kernel-shared.inc`) | The measure **stream 0 last declared** with `MS#`, as a plain 0-999 value. A declaration, not a position: the tune sets it and nothing advances it, so `SID_POS_TICK` stays the played count. Zeroed when a player claims the SID |
+| `$404D-$404E` | 2B | `sidMeasure2` (`kernel-shared.inc`) | The same for stream 1, so each half of a pair declares its own. Written by `sid.lib` |
+| `$404F` | 1B | | ✓ Free — between `sidMeasure2` and `taskState` (`$4050`, published and pinned) |
 | `$4050-$4275` | ~550B | | Per-task arrays: taskState, priority, surface, ZP DMA, data heap, thread name REU addrs, gfx colors (`taskGfxBorder`/`Bg0`/`Bg1`/`Bg2`), REU FS state (dirBase, dataBase, 24-bit capacity, totalBanks, enabled, name, 24-bit ptr, remain, file, len, flags) |
 | `$4276-$429B` | 38B | `cmdArgsBuf` | Foreground-command args buffer (shell writes, command tasks read) |
 | `$429C-$42B6` | 27B | `main.asm` | `sprmult.lib`'s five call entries (`kSpriteVPos`/`kSpriteVLook`/`kSpriteVHide`/`kSpriteVUpdate`/`kSpriteVOff`, `jmp libTrap` stubs `libLoad` rewrites in place) + its name string |
@@ -354,10 +358,14 @@ C64 RAM. Layout in `main.asm` order:
 | `$4014` | `fnaWaiter` | 1B | `findNextAlive`'s idle fallback (last key-waiter skipped, `$FF` = none) |
 | `$4015-$401C` | `SID_POS_BLOCK` | 8B | The SID player's published per-voice position and song jiffies (sid.lib writes it) |
 | `$401D` | `tickCount` | 1B | Scheduler-tick counter (59.2 Hz PAL) |
-| `$401E-$401F` | — | 2B | Free |
+| `$401E-$401F` | `sidChip2Lo`/`sidChip2Hi` | 2B | The second SID chip's published base (`$00,$00` = none) |
 | `$4020-$4033` | `savedSP` | 20B | Per-task saved stack pointer (the ONLY TCB data in C64 RAM) |
 | `$4034-$4047` | `taskKeyWait` | 20B | 1 = the task is parked waiting for a key; the scheduler skips it until a key can reach it |
-| `$4048-$404F` | — | 8B | Free — between `taskKeyWait` and `taskState` |
+| `$4048-$4049` | `sidPosTick2` | 2B | The second stream's play clock (a pair's stream 1; stream 0's is `SID_POS_TICK`) |
+| `$404A` | `sidFlag2` | 1B | Stream 1's tune flag (a pair's right-hand half; `sidFlag` is stream 0's) |
+| `$404B-$404C` | `sidMeasure` | 2B | The measure stream 0 declared with `MS#` (a declaration, not a count) |
+| `$404D-$404E` | `sidMeasure2` | 2B | The measure stream 1 declared with `MS#` |
+| `$404F` | — | 1B | Free — between `sidMeasure2` and `taskState` |
 | `$4050-$4063` | `taskState` | 20B | `0`=DEAD, `1`=ALIVE, `2`=PAUSED, `3`=SLEEPING, `4`=SWAPPED (code evicted; scheduler skips, `resume` refuses) |
 | `$4064` | `totalTasks` | 1B | Runtime scheduler scan range |
 | `$4065-$4078` | `taskNameLo` | 20B | Task name string pointers (lo) |
@@ -574,7 +582,9 @@ the first scroll clobbers it — harmless.
 | `$056000-$058FFF` | 12KB | (free — gap between bitmap slots and FS) |
 | `$059000-$F7FFFF` | ~15.5MB | REU filesystem (16 KB directory + 24-bit data region, banks 5–247, capacity `$F23000`) — see table below |
 | `$F80000-$F93FFF` | 80KB | **Per-task REU workspace** (`REU_WS_BASE`) — 20 slots × 4KB (`REU_WS_SIZE`), slot *n* at `REU_WS_BASE + n × $1000`, so slots 16–19 cross into bank 249. Zeroed at spawn by `clearSlotWorkspace`. Banks 248–249 |
-| `$F94000-$F9FFFF` | 48KB | (free — the slack above 20 × 4KB inside the two banks the workspace reserved) |
+| `$F94000-$F941FF` | 512B | `sid.lib` — **stream 0's** saved state (366B) during a two-chip play, the left stream |
+| `$F94200-$F943FF` | 512B | `sid.lib` — **stream 1's** saved state, the right stream. One slot per stream: a save writes the resident stream's slot and the load that follows reads the *other* one, so with a single slot a save would overwrite what the load then restored and the resident stream would be ticked twice a jiffy. The library always writes a slot before reading it (`sidSongInitAll` saves stream 0 before stream 1 is ticked), so a cold or dirty image is harmless |
+| `$F94400-$F9FFFF` | ~47KB | (free — the rest of the slack above 20 × 4KB inside the two banks the workspace reserved) |
 | `$FA0000-$FAFFFF` | 64KB | **Block IPC frames** (`REU_IPC_BASE`) — 256 frames of 256 B, four block channels of 64 frames each for `ipc.lib`'s `kIpcPost`/`kIpcPick` block forms ([lib-ipc.md](lib-ipc.md)). A frame index *is* its address high byte: lo 0, hi = frame, bank `$FA`. Held out of the FS data region, so it costs the filesystem nothing. Bank 250 |
 | `$FB0000-$FBFFFF` | 64KB | `grpaint`'s **undo/redo ring** ([gordonpaint.md](gordonpaint.md)) — six 10,240-byte canvas states (a `.pic` payload plus the mode and the palette), bank 251 |
 | `$FC0000-$FFFFFF` | 256KB | Malloc shadow (banks 252–255, 32 KB/slot × 8 dyn slots) |
@@ -638,7 +648,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$1844-$186E` | 43B | `printGlyphAt` (40B, `$1844-$186B`) + 4B free — above `sprite.lib`'s name string (`$1839-$1843`, 11B) and `warmBootReset` (28B at `$181D-$1838`), below `taskLo` at `$186F` |
 | `$1CBF` | 1B | Free — above `sysExit`+`seClean` (`sysExitMovedEnd <= $1CC0`) |
 | `$1D14-$1D15` | 2B | Free — the tail of the frame routine's pocket, above `sprFrameDma` (86B) and below `kLibHold` |
-| `$401E-$401F` | 2B | Free — after the SID player's block and `tickCount` (`$4015-$401D`), below `savedSP` (`$4020`) |
+| `$401E-$401F` | 2B | **Occupied** — `sidChip2Lo`/`sidChip2Hi`, the second SID chip's published base, between `tickCount` (`$401D`) and `savedSP` (`$4020`) |
 | `$52C1-$52CC` | 11B used + 1B free | `kbScreenGate` (11B, `$52C1-$52CB`) — the switch path's entry for a display change the key scan recorded — then 1B free at `$52CC` |
 | `$52EF-$52FF` | 17B | Free — the loader's growth budget: after `dlProbeFit` and `dlInstallCursor` (`$52CD-$52EE`), below the pool (`$5300`) |
 | `$CA1B-$CA2B` | 17B | `warmClearBufRecs` (kernel/warm-boot-reset.inc) — clears every slot's `taskDataSize`/`taskDataPtrLo/Hi` at a warm reboot, `jsr`-ed from `warmBootReset`. Between the REU DMA routines in `reu.inc` (ending `$CA1A`) and the sprite API (`$CA2F`) |
@@ -659,7 +669,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 291
 | `$FAB4-$FC3E` | 395B | The chain tail: `spriteCommit` (`sprite-commit.inc`, `$FAB4-$FB1C`), the REU font helpers (`font-help.inc`, `$FB1D-$FB8A`), the raster splits (`frame-split.inc`, `$FB8B-$FC3C`), then **2B free at `$FC3D-$FC3E`**, the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
 | `$FFD6-$FFE5` | 16B | Free — after the frame state (`$FFA5-$FFD5`), below `kLibHold` (`$FFE6`) |
-| **Total (fixed headroom)** | **260B across 35 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **258B across 34 pockets** | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 91 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 59 + `sprFrameDma` 86 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -686,7 +696,7 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 | `gfx.lib` | 6486 B | 26 |
 | `fp.lib` | 2039 B | 8 |
 | `string.lib` | 1117 B | 5 |
-| `sid.lib` | 3629 B | 15 |
+| `sid.lib` | 4223 B | 17 |
 | `ipc.lib` | 1088 B | 5 |
 | `sprite.lib` | 230 B | 1 |
 | `mouse.lib` | 293 B | 2 |
@@ -747,6 +757,7 @@ pages.
 | `$FA6D-$FC3E` | `reu-go.inc` + `sprite-commit.inc` (`spriteCommit`, the per-frame sprite commit, from the NMI) + `font-help.inc` + `frame-split.inc` (the raster splits) |
 | `$FC3F-$FF7D` | gfx.lib scratch — flood-fill + `kEll*` + `kCircle*`, one block (no pin) |
 | `$4015-$401C` | `SID_POS_BLOCK` — the SID player's published block: per-voice next-command offsets, then `SID_POS_TICK` (song jiffies, 2B) |
+| `$401E-$401F` | `sidChip2Lo`/`sidChip2Hi` — the second SID chip's published base (`$00,$00` = none) |
 | `$401D` | `tickCount` — the scheduler-tick counter (59.2 Hz PAL), incremented from `irq.inc` |
 | `$FF70-$FF7D` | gfx.lib circle scratch (`kCircle*`) — part of the `$FC3F-$FF7D` block |
 | `$FFFA-$FFFF` | Hardware vectors |

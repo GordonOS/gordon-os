@@ -24,6 +24,27 @@
 //  Timer A interrupt), the byte after the SID block. Published to tasks at a fixed
 //  address -- see src/tasks/kernel-data.inc, which names the same byte for task builds.
 .const tickCount = SID_POS_BLOCK + 8
+//  The second SID chip's base, published by a dual play and cleared when it ends
+//  ($00,$00 = no second chip). A hush or a reset reads it to reach a chip it does
+//  not hold the player's state for. The last free pair in this block.
+.const sidChip2Lo = $401E
+.const sidChip2Hi = $401F
+//  The second stream's play clock. The two streams of a pair tick in lockstep but each
+//  counts a jiffy only while it has a voice on, so the block above carries stream 0's
+//  count (SID_POS_TICK) and stream 1 publishes its own pair here -- a reader following
+//  the right-hand half reads this, and one following the left reads the block. In the
+//  free run above taskState (main.asm reserves and asserts it). Written by sid.lib.
+.const sidPosTick2 = $4048
+//  The second stream's tune flag: stream 0's is `sidFlag` ($CFA3), and a pair plays
+//  two streams that can each set their own, so stream 1's FLG operand lands here.
+//  Both are zeroed when a player claims the SID. Reserved by main.asm.
+.const sidFlag2 = $404A
+//  The measure each stream last declared with MS#: a plain 16-bit 0-999 value, stream
+//  0 first. The command declares where the music was placed, and nothing advances it,
+//  so this is not a position -- SID_POS_TICK/sidPosTick2 are the played count. Both
+//  are zeroed when a player claims the SID. Reserved by main.asm.
+.const sidMeasure = $404B
+.const sidMeasure2 = $404D
 
 // --- Semaphore pool ---
 .const MAX_SEMAPHORES = 4     // counting semaphores for task synchronisation (0=unavailable, 1-255=available slots)

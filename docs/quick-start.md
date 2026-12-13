@@ -22,7 +22,19 @@
    — also load the image via Settings → Cartridges → RAM Expansion Module →
    16384K → Browse → select `reu/REU.bin`, and check **"Write image on
    detach/emulator exit"** there so saved files persist.
-3. Skip to [Boot](#boot) below.
+3. **For the two-chip player, give the machine a second SID.** Two options must come
+   **before** the PRG (VICE reads anything after the autostart image as a program
+   argument and aborts):
+   ```bash
+   x64sc -autostartprgmode 1 -speed 200 -sidextra 1 -sid2address 0xde00 \
+         -reu -reusize 16384 -reuimage /absolute/path/to/reu/REU.bin -reuimagerw build/gordon-os.prg
+   ```
+   `-sidextra` counts **extra** chips, so `1` is two in total, and `-sid2address 0xde00`
+   is the SID Symphony address the player writes. In the GUI it is Settings → SID
+   settings → **Second SID** plus its base address. `REU-C64U.bin` builds the same way;
+   the C64 Ultimate takes a second SID in its own menu. A one-chip machine still works:
+   a pair is refused (`? no sid2`) and the auto path plays the left channel alone.
+4. Skip to [Boot](#boot) below.
 
 > No image file handy? Run `tools/build-reu.ps1` (or the **"Build REU"**
 > VS Code task) to build a fresh `reu/REU.bin` and `reu/REU-C64U.bin` from
@@ -239,7 +251,7 @@ sprite sheets, the UI band, the pictures and the BASIC corpus, via
 `tools/build-assets.ps1` — so the image always matches the art on disk.
 
 ⚠️ **The animation chunks are not regenerated**, and that is deliberate: like
-`music/*.mus`, a film's source is a video that is not in the tree, so the committed chunks
+the tunes in `music/`, a film's source is a video that is not in the tree, so the committed chunks
 ship as they stand. Regenerating one is a host-side job with `tools/gen-anim.py` after
 an FFmpeg has extracted the frames, and the recipe is in
 [pic-format.md](pic-format.md).
@@ -663,8 +675,9 @@ archive's own, played as shipped on PAL and NTSC alike (see
 [lib-sid.md → Tuning](lib-sid.md)). `kSidPlay`'s `delay` is
 therefore **the tempo at 100%** — 1 is the file's own tempo, 2 is half speed — and
 `gortris`, `godzi` and `grknoid` all pass 1.
-`run sidplay <tune>` follows the same rule, and its optional `transpose` argument is an
-*extra* offset on top of the compensation (a tune written for another register, or a
+`run sidplay <tune>` follows the same rule — [sidplay.md](sidplay.md) has the whole of it —
+and its optional `transpose` argument is an *extra* offset on top of the compensation (a
+tune written for another register, or a
 deliberate octave), not an answer to the emulator.
 
 The **games** need no table either, for the same reason: each writes its timings in its own
@@ -738,7 +751,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   Full reference: [edit.md](edit.md)
 - **`maze`** / **`clock`** — relocatable demo tasks; **maze** is re-runnable and exits on `q`. **clock** only displays the CIA #1 TOD, so run `time hh:mm[:ss] [am|pm]` first; it is accurate only at 100% emulation speed, and it loses time under REU load — see [lib-time.md](lib-time.md)
 - **`gfxdemo`** — spider-web line weave (four symmetric corner fans of `kLine`), drawn once then idling, yielding every frame so the OS stays responsive; **re-runnable**, and **`q` exits** (it polls the keyboard on every yield, so the key is picked up promptly — a background demo cannot steal your keystrokes, because the poll is focus-guarded). Takes an optional step arg: `run gfxdemo 3` = tight weave, `run gfxdemo 20` = loose (default 5)
-- **`hnydemo`** — `run hnydemo` draws a multicolour holiday tree with a diamond topper and colour-changing lights; `q` exits. Re-runnable.
+- **`hnydemo`** — `run hnydemo` draws a multicolour holiday tree with a diamond topper and colour-changing lights, with asterisks for snow drifting in and out at random, then writes "Season's Greetings" across the bottom two rows once the tree is up. It plays the bundled `fuguegm` pair — Bach's G minor fugue, one half on each SID chip, from a thread child — while it is up; `q` exits. Single instance — it holds `sid.lib` and the machine has one player, so a second `run hnydemo` is refused.
 - **`spirog`** — integer spirograph: a hypotrochoid traced segment by segment with `kLine` from a 256-entry sine table and four 8x8 multiplies per point (no floating point), so it draws quickly and **closes exactly**. `run spirog <R> <r> <d> [col]` gives the ring radius, the rolling circle's radius (`R` must exceed `r`) and the pen offset; colour 1-15. `R`, `r` and `d` above 127 are clamped, and the figure is scaled down to fit the bitmap, so nothing ever draws off-screen. No arguments draws an 80/35/45 rosette, and `run spirog 1`-`9` picks one of nine presets, each sized to use the full screen height. `run spirog 10` switches to **multicolour** and draws **25 random presets** at random sizes and positions, each in one of three colours picked at random for the whole screen, then idles. **`q` exits**, from the drawing or once idle; **re-runnable**
 - **`fpdemo`** — the fp.lib showcase: a sine wave drawn edge to edge with a cosine wave superimposed, computed **pixel by pixel** from the fp.lib (`FSIN`/`FCOS` + arithmetic) and plotted with `kPlot`; peaks and troughs touch the top/bottom of the screen. Slow by design (one pixel at a time, yielding every pixel), then idles with the bitmap on screen, and **`q` exits** from either state; **re-runnable**
 - **`sprdemo`** — the sprite subsystem's demo: eight coloured balls bouncing off the walls and off each other, forever (`q` exits, or `kill` it from the shell). No text, and one asset (`ball.spr`) — it drives all eight sprite slots, so it exercises the library (`sprite.lib`, lib 7), both VIC slot bands, the ninth X bit as balls cross x=256, and per-sprite colour. It animates **once per displayed frame** (the kernel's `frameCount`) with fractional positions, so the motion is smooth rather than stuttering. See [lib-sprite.md](lib-sprite.md) for the calls and [programmers-guide.md](programmers-guide.md) → *Sprites* for how to drive one yourself; the source is `src/tasks/dynamic/sprdemo.inc`. The nine sprite **test-vector modes** it can also carry (mode `7` is the sprite-tear procedure) are parked unbuilt in `removed/sprdemo-modes.inc`; import that file to bring them back. It is **re-runnable**, and it may run **alongside any other sprite task**: each task's shadow, sheet records and frame indices are saved with it and swapped with the display, so two sprite tasks never share a live register set
@@ -761,11 +774,13 @@ run basic              ← open/create the BASIC working file (basicwrk)
   it, whose frame hook changes the background and the border every 8 lines in 17 splits a
   frame, with the bars bouncing. `q` exits.
 - **`godzi`** (pinned — `KF_NOT_EVICTABLE`, so pool eviction never swaps it out) — a port of the stand-alone demo in `reference/godzi.asm` / `reference/main.asm`: a black boat-shaped walker crosses the screen (its 9-bit x walks through the x=256 boundary, which is what the reference's `$D010` phase did) while a black "Godzilla" flaps between two poses. Four sprite slots — the reference's own layout, the walker being two overlapping, X-expanded layers (black rigging over a light-blue hull: `$D028`, the colour register both reference files forgot to write) — art from `boat.spr`/`godzi.spr`, and one update per **displayed frame**. Its music is its own: it declares `sid.lib` and calls `kSidPlay` **directly** from a thread child — the arrangement `gortris` uses, with no `sidplay` and no `sidrst` involved — and it **streams** *both* tunes from the REU (it looks up `commodo` for mode 1 and `fsonata` for mode 2 at startup and shares one three-page window block between them), so `1`/`2` switching the look switches the song with it by rewriting three bytes of the player's config: no re-load, no allocation, no gap in the music. `q` sets the child's quit flag, hushes the SID, reaps the child and frees the window pages, so nothing is left playing. `1`/`2` switch between the two reference looks live (`run godzi 2` starts in mode 2 — the airborne, shimmering Godzilla), `q` exits. It is deliberately **single-instance for the SID**: a second `run godzi` gets `? already running`, because it holds the chip — the library's claim *and* the SID registers — for its whole life. (The sprite side needs no guard: `godzi` may run beside `sprdemo`.) (`kill`ing it from the shell skips the hush, but `kill` silences the chip itself for a task that declared `sid.lib` — so a killed demo leaves no drone either.) See `src/tasks/dynamic/godzi.inc` for the full source
-- **`sidplay`** — plays a COMPUTE!'s Enhanced Sidplayer `.mus` song from the REU FS (`run sidplay commodo` / `run sidplay fsonata` / `run sidplay tetris`) through **`sid.lib`** (the player body lives in the library; the task is a 740-byte wrapper that finds the tune and calls `kSidPlay`, streaming it from the REU when it is bigger than three pages — so a tune of any size up to the filesystem's 64 KB plays). Single-instance, no screen. Optional `delay` arg slows it down (`run sidplay commodo 2` = half speed) to compensate for VICE warp, and an optional `repeats` arg decides how many times it plays: `0` = forever (until killed), `1` = once (the default), `2`-`255` = that many. Download thousands more songs at https://www.c64music.co.uk/ — drop a `.mus` (base name ≤ 7 chars) into `music/`, rebuild the REU image, then `run sidplay <name>`. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` on a temporary screen and waits for a key rather than exiting silently. Twelve tunes ship in all: `commodo`, `fsonata`, `seffsng`, `tambrn`
-  and `tetris`, plus seven from the Compute's Gazette Sid Collection — `katmand`,
-  `immig` and `firstdt` (which `grknoid` plays), and `ringmod`, `syncmod`, `layla` and
-  `daytrip`, the archive's own examples of the player's modulation features. Each source
-  is credited in `NOTICE`.
+- **`sidplay`** — plays a COMPUTE!'s Enhanced Sidplayer `.mus` song from the REU FS (`run sidplay commodo` / `run sidplay fsonata` / `run sidplay tetris`) through **`sid.lib`** (the player body lives in the library; the task is a 740-byte wrapper that finds the tune and calls `kSidPlay`, streaming it from the REU when it is bigger than three pages — so a tune of any size up to the filesystem's 64 KB plays). Single-instance, no screen. Optional `delay` arg slows it down (`run sidplay commodo 2` = half speed) to compensate for VICE warp, and an optional `repeats` arg decides how many times it plays: `0` = forever (until killed), `1` = once (the default), `2`-`255` = that many. Download thousands more songs at https://www.c64music.co.uk/ — drop a `.mus` (base name ≤ 7 chars) into `music/`, rebuild the REU image, then `run sidplay <name>`. A `.str` with the same base name is seeded beside it; that is the right-channel half of a two-chip tune, and `sidplay` plays a pair on both chips when one is present — mode `3` forces it, mode `4` plays the left channel alone, and mode `5` mirrors the `.mus` to both chips. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` on a temporary screen and waits for a key rather than exiting silently. Fifteen tunes ship in all: `commodo`, `fsonata`, `seffsng`, `tambrn`
+  and `tetris`, plus ten from the Compute's Gazette Sid Collection — `katmand`,
+  `immig` and `firstdt` (which `grknoid` plays), `ringmod`, `syncmod`, `layla` and
+  `daytrip`, the archive's own examples of the player's modulation features, and
+  `axelf`, `jmsbnd` and `fuguegm`, the three six-voice pairs that ship with their `.str` right
+  channels for the two-chip player.
+  Each source is credited in `NOTICE`.
 - **`gortris`** — **Tetris**, a port of the game logic of Wiebo de Wit's `tetris.c64`
   (MIT; the art is ours, drawn with the kernel's glyphs, because the reference is
   char-mode and GordonOS is all-bitmap). The 10×20 board lives in the task image and

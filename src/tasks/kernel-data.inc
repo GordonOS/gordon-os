@@ -137,13 +137,15 @@
 //  it wraps.
 .const frameCount         = $CFFF
 .const sprBusy            = $CFFD  // kSpritePos raises it around a position's stores (sprite.inc)
-//  The tune's flag byte: the operand of the last FLG command the running tune
-//  executed. Zeroed when a player claims the SID, so a tune always starts at 0.
+//  The tune's flag byte: the operand of the last FLG command a stream executed.
+//  Zeroed when a player claims the SID, so a tune always starts at 0.
 //  It is a LEVEL, not a queue -- a reader that polls sees only the newest value,
 //  and two changes between polls collapse into one. Nothing in the kernel reads
 //  it; a task reads it to follow the music (change the border, start an
 //  animation, switch a screen) exactly as the original player's host programs
-//  did. Only one tune plays at a time, so the byte is never ambiguous.
+//  did. This byte is stream 0's -- a mono tune is stream 0 -- and a pair's second
+//  stream writes `sidFlag2` instead (`kernel-shared.inc`), so the two halves cannot
+//  overwrite each other's flag.
 .const sidFlag            = $CFA3
 
 .const taskLo            = $186F

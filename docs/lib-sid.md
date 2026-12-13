@@ -3,8 +3,8 @@
 The COMPUTE!'s Enhanced Sidplayer as a shared library: play a `.mus` tune —
 from a buffer in RAM, or straight out of the REU filesystem — and silence the
 SID. It is the player body that `sidplay.tsk` wraps, so any task can play music
-without carrying a copy of the player — `sidplay.tsk` itself is **742 bytes / 71
-fixups**.
+without carrying a copy of the player — `sidplay.tsk` itself is **1,117 bytes / 107
+fixups**, five of its own pages.
 
 | | |
 |---|---|
@@ -14,7 +14,7 @@ fixups**.
 | Call indices | 31–32 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kSidPlay` (`$FF7E`), `kSidHush` (`$FF81`) |
 | Source | `src/libs/sid.asm` (player body: `src/libs/sidplay.inc`) |
-| Pool footprint | 15 pages (3,629 bytes of code, 552 fixups) |
+| Pool footprint | 17 pages (4,223 bytes of code, 662 fixups) |
 
 > The two entry points are **not** in the `$E000` jump table — that table is
 > full (its only free byte is `$E119`). They are ordinary 3-byte stubs in the
@@ -59,10 +59,11 @@ from a garbage filesystem offset into them.
 - **Pass the image as stored**: a `.mus` file is PRG-like and opens with a
   2-byte load address, so the tune proper starts at image + 2. The library skips
   those two bytes for you — do not pre-adjust the pointer.
-- **One player at a time.** The SID is a single chip and the player's state
-  lives in one copy of the library's data, so the second caller is refused.
+- **One player at a time.** The SID — or a pair of SIDs — is claimed by one task,
+  and the player's state lives in one copy of the library's data, so the second
+  caller is refused.
   `libStartPage` for `LIB_SID` is `$FF` until the library is really loaded, so a
-  page there means a player owns the chip — the shell reads that byte (with the
+  page there means a player owns the chips — the shell reads that byte (with the
   target's `libMask`) and refuses `run` of any task that declares `sid.lib` while
   it is loaded, with `? sid.lib in use`.
   That check needs the target's `libMask`, which is in the binary's header, so
@@ -74,8 +75,13 @@ from a garbage filesystem offset into them.
 ## `kSidPlay` — play a tune at a given speed
 
 - **Input:** `A` = mode — `0` = `kPtr` is the `.mus` image in RAM, `1` = `kPtr`
-  is the 9-byte config block described under *Streaming* below; `kPtr`/`kPtr+1`
-  = that pointer; `kArg` = delay, the
+  is the 9-byte config block described under *Streaming* below, `2` = a `.mus` +
+  `.str` pair on two chips (a 20-byte config, see *Two chips*), `3` = **mirror**:
+  one streamed tune whose every register write also goes to the chip named in
+  `kArg+6`/`kArg+7` (page-aligned, `$DE` for `$DE00`), `4` = **one streamed tune on
+  that same chip alone**, so the right half of a pair can be heard on its own chip
+  (`$D400` is left untouched); `5` and up are refused.
+  `kPtr`/`kPtr+1` = that pointer; `kArg` = delay, the
   scheduler ticks slept per jiffy **on a machine at 100%** (`0` is forced to `1`,
   because a delay of 0 would be a tight loop — the library scales it by the machine's
   speed); `kArg+1` = repeats, `0` = repeat forever, `1` = play
@@ -227,6 +233,54 @@ voice* is required: **one shared window would reload 1,724 times** across
 `katmand` instead of 17, because the three streams start pages apart and every
 jiffy reads all three.
 
+## Two chips — a pair, and the mirror
+
+`kSidPlay` with `A = 2` plays a **pair**: `<name>.mus` on `$D400` and
+`<name>.str` on a second SID, both paged from the REU. The caller's config block is
+**nine contiguous bytes per stream** — the 3-byte filesystem offset, then that
+stream's three windows as lo,hi — the left stream first, then the right, then the
+second chip's base at `+18/+19`; `sidInstallStream` copies a stream in one go, so a
+layout that is not 9+9+2 hands the player a window pointer it will DMA from.
+
+**The two streams may name the same three windows, and either arrangement plays.** The
+player records which stream filled each window (`WinFilledBy`) and a seat that finds a
+different stream's mark refills before trusting it, so nothing can be read from the
+wrong file. The mark is per voice rather than per window, so a pair a swap apart
+refills either way: naming the same three for both streams costs **three pages less**
+and behaves identically, while giving each stream its own three keeps those pages to
+itself — which is what `sidplay` does with its six. `musedit`, whose pool is full while
+it edits, names one set for both.
+
+The player keeps **one** stream resident; the other waits in a per-stream REU
+shadow (`$F9:$4000` and `$F9:$4200`) and is swapped in for its own tick, so the two
+voices stay in step and no task-visible state doubles. Only one task may play at a
+time, and the second chip's base is published at `$401E/$401F` so `kSidHush`,
+`sidrst` and `kill` can silence a chip whose player is gone.
+
+**Each stream publishes its own play clock.** `SID_POS_TICK` (the position block's
+`+6..+7`) counts stream 0's jiffies and `sidPosTick2` (`$4048`, `kernel-shared.inc`)
+counts stream 1's: the two tick in lockstep but each counts only while it has a voice
+on, so a single 16-bit count cannot follow both. A reader that wants the right-hand
+half reads the second; a mono play leaves it at zero.
+
+⚠️ **A pair ticks its two streams one after the other inside a jiffy**, so chip 2 is
+always written a few hundred cycles after chip 1. When both streams play the *same*
+tune that offset is audible as a small phase difference between two otherwise
+identical voices — no pitch difference (the register values are equal), but a
+different sum. `A = 3` is the answer for that case: **mirror** mode streams one
+tune and writes every register to both chips through `sidOut`, four instructions
+apart, so the two chips receive identical values *and* identical timing. It takes
+the second chip's base in `kArg+6`/`kArg+7` and refuses a base whose low byte is not
+zero, because the mirror reuses the same register offset for both chips.
+
+**One stream on the second chip alone is `A = 4`**: the same 9-byte config as `A = 1`,
+the same page-aligned base in `kArg+6`/`kArg+7`, and every register write goes to that
+chip while `$D400` is left untouched. The base is published at `$401E/$401F` exactly as
+a dual play publishes it, so `kSidHush`, `sidrst` and `kill` can still reach the chip
+once the player has gone. A caller that hands it the `.str`'s filesystem offset plays the
+right half of a pair on its own; `sidplay`'s mode `6` is that caller with `<name>.mus`, so
+it plays the *left* channel through the second chip.
+
 ## Tuning
 
 **The machine's speed is declared once, not compensated per call.** `speed <percent>`
@@ -331,6 +385,33 @@ build:
   point in the tune" it is exact; for "do this for every note" it is not.
 - ⚠️ **It is not "a tune is playing".** `sidOwner` is the authority for that, and it
   is not published. A stale flag left by a stopped tune looks like a live one.
+- **A pair publishes one flag per stream.** `sidFlag` (`$CFA3`) carries stream 0's
+  operand and `sidFlag2` (`$404A`) stream 1's, so each half of a pair has its own and a
+  reader picks the chip it cares about. Both are zeroed when a player claims the SID.
+
+## The measure a tune declares — `MS#`, published to tasks
+
+`MS#` says where the music has been placed, and the player publishes it: **`sidMeasure`**
+at `$404B` (stream 0) and **`sidMeasure2`** at `$404D` (stream 1), each a plain 16-bit
+`0-999` value, both named in `src/tasks/kernel-data.inc` for every task build:
+
+```asm
+        lda sidMeasure          ; the measure the tune declared
+        lda sidMeasure+1
+```
+
+- ⚠️ **It is a DECLARATION, not a position.** A `.mus` file issues `MS#` to state which
+  measure the stream is starting; the player stores that operand and **nothing advances
+  it**. A driver that wants "how far in" reads `SID_POS_TICK`/`sidPosTick2` (the played
+  jiffies) and its own tempo, not this.
+- **The operand is decoded, not copied.** The command byte carries the measure's high
+  part in its two top bits (`aa011110`), so the published word is
+  `(aa << 8) | operand` — a number a reader can use as it stands.
+- **Both are zeroed when a player claims the SID**, for the same reason `sidFlag` is: a
+  reader must not see the previous tune's declaration. They are not cleared when the
+  tune ends.
+- **A pair declares one measure per stream**, so a pair written in step says the same
+  thing twice and a pair whose halves disagree says each in its own word.
 
 ## Ownership, and why a stale owner heals
 
@@ -370,7 +451,7 @@ Silence-on-doubt is deliberate: the drone is permanent, the glitch is not.
 
 | Caller | What it does |
 |---|---|
-| `sidplay.tsk` | The wrapper: `run sidplay <name> [delay] [repeats] [transpose] [mode]` — finds the `.mus` in the REU FS and then plays it **either way**: up to three pages it `kMalloc`s a buffer sized to the file and loads it (mode 0); bigger than that it streams it through three windows (mode 1), so the RAM cost stops following the tune's length. The fifth argument forces the choice for testing. On failure it takes a screen, prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player`, waits for a key and hands the display back (a task with no screen cannot report anything) |
+| `sidplay.tsk` | The wrapper: `run sidplay <name> [delay] [repeats] [transpose] [mode]` — finds the `.mus` in the REU FS and then plays it **either way**: up to three pages it `kMalloc`s a buffer sized to the file and loads it (mode 0); bigger than that it streams it through three windows (mode 1), so the RAM cost stops following the tune's length. The last argument selects the path for testing: `0` auto, `1` stream, `2` buffer, `3` a `.str` pair on two chips, `4` the left channel alone, `5` mirror one tune to both chips, `6` one tune on the second chip alone (the right half heard by itself). `axelf` and `jmsbnd` are the two bundled six-voice pairs, and `run sidplay axelf` takes the pair path by itself. On failure it takes a screen, prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` / `? no .str` / `? no sid2`, waits for a key and hands the display back (a task with no screen cannot report anything). Full reference: [sidplay.md](sidplay.md) |
 | `godzi` | Directly, from a thread child: it looks **both** modes' tunes up at startup (`commodo` and `fsonata`, via `kReuFindFile`, keeping each file's FS offset) and takes one three-page window block that both tunes share, so the child plays whichever the player selected, looping it while the demo owns the display. `1`/`2` switch the tune by rewriting the config's three offset bytes — no re-spawn, no allocation, no gap. `q` sets `gzMusQuit`, tells the child to stop, reaps it and frees the windows. Same `filesys`-held-for-the-session arrangement as `gortris` |
 | `gortris` ([gortris.md](gortris.md)) | Directly, from a thread child: it looks `music/tetris.mus` up at startup (`kReuFindFile`) and takes a three-page window block, and the child calls `kSidPlay` in a loop over that config while the game owns the display. It keeps `fswrite.lib` unlike the wrapper — its hi-score table has to be *written*, and `kLibHold` is one-way, so both declared libraries stay held for the session |
 | `grknoid` ([grknoid.md](grknoid.md)) | Directly, from a thread child: three **CGSC** archive tunes (`katmand`/`immig`/`firstdt`) one per mode, **streamed** through one three-page window block taken by the *task* at startup and freed on the way out, **after** the child has been reaped. A mode change rewrites the config's file offset and allocates nothing, so the pool sees one request per session and the RAM cost does not follow the tune's length (`katmand` is 18 pages if it is buffered). A tune that is not in the FS falls back to the attract tune rather than playing stale bytes. The game-over tune is a one-shot: when it ends the child hands the request back to the attract tune and sets `gkMusDone`, which is the cue the game-over screen waits on — so that tune always plays to its end. Two failures are handled separately: a `C=1` refusal **keeps the tune and retries** (the retry costs no FS read and no allocation), while a tune that is missing falls back to the attract tune and does not retry on a timer. `fswrite.lib` stays held for the session for the same reason as `gortris` (the score table is written, and the child re-reads a tune on every mode switch) |

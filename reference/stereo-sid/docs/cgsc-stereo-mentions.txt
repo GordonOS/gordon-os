@@ -1,0 +1,127 @@
+Curated matches from the CGSC text documents (file:line: text).
+Source tree: CGSC_v147/CGSC/00_Documents/.
+
+--- UPDATE_BAT_112.txt
+17: REM Bad Stereo File
+
+--- UPDATE_BAT_113.txt
+237: DEL 00_Commodore64\StereoA.d64
+238: DEL 00_Commodore64\StereoB.d64
+243: MOVE Stereo_Player_080.d64 00_Commodore64\Stereo_Player_080.d64
+244: MOVE Stereo_Player_103.d64 00_Commodore64\Stereo_Player_103.d64
+
+--- UPDATE_BAT_147.txt
+81: : Should only be 3 voice version, not stereo
+
+--- Whats_new_in_v103.txt
+45: Carl_Benton\WTC_Stereo
+47: Carl_Benton\WTC_Stereo\WTC_Bk2-Prelude_and_Fugue_No13.mus
+48: Carl_Benton\WTC_Stereo\WTC_Bk2-Prelude_and_Fugue_No13.str
+
+--- Whats_new_in_v115.txt
+99: 00_Commodore64\Stereo_Player_070.d64
+
+--- Whats_new_in_v116.txt
+133: Carl_Benton\WTC_Stereo
+138: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No10.mus
+139: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No10.str
+140: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No11.mus
+141: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No11.str
+142: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No12.mus
+143: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No12.str
+144: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No13.mus
+145: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No13.str
+146: Carl_Benton\WTC_Stereo\WTC_Bk2-Prelude_and_Fugue_No11.mus
+147: Carl_Benton\WTC_Stereo\WTC_Bk2-Prelude_and_Fugue_No11.str
+148: Carl_Benton\WTC_Stereo\WTC_Bk2-Prelude_and_Fugue_No12.mus
+149: Carl_Benton\WTC_Stereo\WTC_Bk2-Prelude_and_Fugue_No12.str
+2681: 00_Commodore64\Stereo_Player_102.d64
+
+--- Whats_new_in_v122.txt
+174: Carl_Benton\WTC_Stereo\WTC_Bk2-Prelude_and_Fugue_No01.mus
+175: Carl_Benton\WTC_Stereo\WTC_Bk2-Prelude_and_Fugue_No01.str
+3903: Whole_Note\Stereo_Test.mus
+3904: Whole_Note\Stereo_Test.str
+3905: Whole_Note\Stereo_Test.wds
+
+--- Whats_new_in_v123.txt
+281: Keith_Fulkerson\Stereo_Vision.mus
+282: Keith_Fulkerson\Stereo_Vision.str
+
+--- Whats_new_in_v125.txt
+110: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No01.mus
+111: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No01.str
+112: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No02.mus
+113: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No02.str
+114: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No06.mus
+115: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No06.str
+116: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No09.mus
+117: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No09.str
+118: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No14.mus
+119: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No14.str
+120: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No15.mus
+121: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No15.str
+122: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No16.mus
+123: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No16.str
+124: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No17.mus
+125: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No17.str
+126: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No18.mus
+127: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No18.str
+128: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No19.mus
+129: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No19.str
+130: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No20.mus
+131: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No20.str
+132: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No21.mus
+133: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No21.str
+134: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No22.mus
+135: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No22.str
+136: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No23.mus
+137: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No23.str
+138: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No24.mus
+139: Carl_Benton\WTC_Stereo\WTC_Bk1-Prelude_and_Fugue_No24.str
+1484: 00_Commodore64\Stereo_Player_030.d64
+
+--- Whats_new_in_v129.txt
+27: SIDfest '88 (Philadelphia, PA) -- Commemorative Stereo Album Side A.d64
+28: SIDfest '88 (Philadelphia, PA) -- Commemorative Stereo Album Side B.d64
+40: SIDfest '90 (Valley Forge, PA) -- Classical SIDs Side B (stereo).d64
+42: SIDfest '90 (Valley Forge, PA) -- Commemorative Collection -- Las Vegas retrospective Side B (stereo).d64
+44: SIDfest '90 (Valley Forge, PA) -- Commemorative Collection Side B (stereo).d64
+46: SIDfest '90 (Valley Forge, PA) -- New Orleans Classical Side B (stereo).d64
+48: SIDfest '90 (Valley Forge, PA) -- Original SIDs Side B (stereo).d64
+50: SIDfest '90 (Valley Forge, PA) -- Spotlight on DocJM Side B (stereo).d64
+52: SIDfest '90 (Valley Forge, PA) -- Spotlight on DrJ5 Side B (stereo).d64
+54: SIDfest '90 (Valley Forge, PA) -- Spotlight on Jabba Hutt Side B (stereo).d64
+56: SIDfest '90 (Valley Forge, PA) -- Spotlight on SylviaL Side B (stereo).d64
+58: SIDfest '90 (Valley Forge, PA) -- Spotlight on Whole Note Side B (stereo).d64
+
+--- Whats_new_in_v136.txt
+14: Misc\Anon_Blank\Stereo_Editor_Sample1.mus
+15: Misc\Anon_Blank\Stereo_Editor_Sample2.mus
+87: 00_Commodore64\Stereo_Editor_10
+
+--- Whats_new_in_v137.txt
+22: 00_Commodore64\Stereo_Player_040.d64
+23: 00_Commodore64\Stereo_Player_100.D64
+32: 00_SIDfests\SIDfest '92 (Columbus, OH) -- Stereo Side 1.d64
+33: 00_SIDfests\SIDfest '92 (Columbus, OH) -- Stereo Side 2.d64
+
+--- Whats_new_in_v143.txt
+223: Columbus92_Stereo1.sda
+224: Columbus92_Stereo2.sda
+225: LasVegas90_Stereo1.sda
+226: LasVegas90_Stereo2.sda
+227: LasVegas90_Stereo3.sda
+229: Miami91_ClassicalStereo1.sda
+230: Miami91_ClassicalStereo2.sda
+236: NewOrleans89_ClassicalStereo3.sda
+237: NewOrleans89_ClassicalStereo4.sda
+
+--- Whats_new_in_v147.txt
+181: Misc\O\Stereo_Sid_Test_Song.mus
+182: Misc\O\Stereo_Sid_Test_Song.str
+275: Sgeo made a tool to simplify playing stereo tunes via the Vice emulator.
+276: You can see the github site at https://github.com/Sgeo/stereo_player_launcher if it's of interest to you.
+
+--- cg_sids.txt
+68: and Stereo SidPlayer.

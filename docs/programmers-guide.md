@@ -2873,16 +2873,27 @@ task already owns the player.
 
 ### One player at a time
 
-The SID is one chip and the player's state is one copy in the library's data, so the
-second caller is refused. The shell reads `libStartPage` for `LIB_SID` (with the
-target's `libMask`) and refuses `run` of a task that declares `sid.lib` while it is
-loaded, with `? sid.lib in use`. A refused caller should keep its tune and retry when
-it next takes the display, which is what `gortris` and `grknoid` do — not spin.
+The SID — or a pair of SIDs — is claimed by one task, and the player's state is one copy
+in the library's data, so the second caller is refused. The shell reads `libStartPage`
+for `LIB_SID` (with the target's `libMask`) and refuses `run` of a task that declares
+`sid.lib` while it is loaded, with `? sid.lib in use`. A refused caller should keep its
+tune and retry when it next takes the display, which is what `gortris` and `grknoid`
+do — not spin.
+
+**Two chips.** `kSidPlay`'s `A` selects where the tune comes from and how many chips it
+drives: `0` an image in RAM, `1` a tune paged from the REU filesystem, `2` a `.mus` +
+`.str` pair on `$D400` and a second chip, `3` mirror — one tune written to both chips.
+A pair keeps one stream resident and swaps the other through its own REU shadow between
+jiffies, and the second chip's base is published at `$401E/$401F` so a hush, `sidrst` or
+`kill` can reach a chip whose player is gone. Use the mirror when both chips should play
+the *same* tune: it writes each register to both chips in one pass, while a pair ticks
+its two streams a few hundred cycles apart. See [lib-sid.md](lib-sid.md).
 
 **Silencing a chip someone else left sounding:** `sidrst` from the shell zeroes all
-25 writeable registers; `kill` does the same for a task that declared `sid.lib` (or
-whose spawner did), which is why killing a demo whose player is a thread child stops
-the drone.
+25 writeable registers of every chip in use, and `kill` does the same for a task that
+declared `sid.lib` (or whose spawner did) — both find the second chip through the
+published base, which is why killing a demo whose player is a thread child stops the
+drone.
 
 ### Tempo is the tick, not the frame
 
@@ -3955,7 +3966,7 @@ the machinery:
 |---|---|
 | `tools/vice-drive.py` | `launch` / `type` / `key` / `fb` / `cmp` / `text` — each subcommand a separate step; `launch` shows the window, and `text` decodes the screen with `charsets/gordon.fnt` |
 | `tests/vice/vicetest.py` | the `Session` class the scripted tests use: boot a copy of an image, `cmd()`, `snap()`, `screen()`, `focus()`, `peek()`, `poke()` |
-| `tests/vice/*.py` | one script per behaviour — `session.py`, `shell.py`, `shell-compact.py`, `shell-fscheck.py`, `fine-scroll.py`, `raster-split.py`, `frame-hook.py`, … — each a worked example of asserting on what came back |
+| `tests/vice/*.py` | one script per behaviour — `session.py`, `shell.py`, `shell-compact.py`, `shell-fscheck.py`, `sidstereo.py`, `fine-scroll.py`, `raster-split.py`, `frame-hook.py`, … — each a worked example of asserting on what came back |
 
 Two facts make or break a script:
 

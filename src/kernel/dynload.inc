@@ -350,15 +350,19 @@ dfClearRamSwapped:
     sta dynTaskRamPages,y
     sta dynTaskRamStartPage,y
 dfClearDone:
-    lda kArg; pha
-    lda kArg+1; pha
-    lda kArg+2; pha             // dlRestore clobbers kArg..+7 -- the dynFree
-                                // contract keeps kArg..+2 (sysKill reads
-                                // kArg afterwards for kill-self)
+    //  dataPtr rides the stack across dlRestore, which moves it (to the restored
+    //  task's buffer, or to the loader's name buffer) while the caller here is a
+    //  LIVE task. The scheduler saves dataPtr into this slot's instance-buffer
+    //  record on the next switch, and that record IS the buffer base a later
+    //  spawn into the slot adopts -- moved, it points into the heap base (inside
+    //  the shell's own buffer), so the next spawn zeroes THAT and starts with no
+    //  argument at all. kArg..+2 needs no such park: the kill cascade keeps its
+    //  root in dlCascadeRoot, and every other caller clobbers kArg immediately.
+    lda dataPtr; pha
+    lda dataPtr+1; pha
     jsr dlRestore               // Phase D: try to swap a task back in
-    pla; sta kArg+2
-    pla; sta kArg+1
-    pla; sta kArg
+    pla; sta dataPtr+1
+    pla; sta dataPtr
     clc
     rts
 

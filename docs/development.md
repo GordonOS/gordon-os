@@ -180,7 +180,12 @@ What it does, in order:
    second; they run here because the drift they catch — a stale address or call count
    in a document, a version string the docs do not quote — is produced by exactly the
    kind of change a kernel build is making, and catching it at the build beats
-   catching it in CI after the push.
+   catching it in CI after the push. The one exception is the **call-count numbers**:
+   they are derived from `src/`, so any new call site makes them stale, and a build
+   must never be blocked by a number it can recompute. When
+   `verify-inventory-docs.ps1` reports them stale, the build runs
+   `gen-call-inventory.ps1` (numbers only, never an address or a line of prose) and
+   verifies again; CI's own `gates` step still fails a commit pushed without that run.
 2. **Patches the generated `build.ninja`** so its `asm` rule runs
    `tools/kick.ps1` instead of `java -jar KickAss.jar` directly, which is what turns a
    failed `.assert` into a failed build. If the rule is neither the known direct form
@@ -277,7 +282,7 @@ It formats a fresh image and seeds, in this order:
    grpaint's UI
    band (`tools/gen-ui.py`, the file [gordonpaint.md](gordonpaint.md) reads);
 3. every `src/batch/*.bat`, every `src/banners/*.bnr`, every `src/corpus/*.bas`, every
-   `music/*.mus`, each under its own filename (delete a file from those folders and it
+   `music/*.mus` and `music/*.str`, each under its own filename (delete a file from those folders and it
    leaves the image; drop one in and it ships);
 4. `fscross.bin`, the bank-crossing fixture for the `fstest` self-test, placed so its
    test window spans a `$10000` wrap;
@@ -518,6 +523,17 @@ runs — and it is worth knowing by heart:
 x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage <abs>/reu/REU.bin -reuimagerw build/gordon-os.prg
 ```
 
+**Every one of those paths also passes `-sidextra 1 -sid2address 0xde00`**, so the
+machine has two SID chips and the `sid.lib` pair modes can be tested (both options must
+come *before* the PRG — VICE treats anything after the autostart image as a program
+argument). `tools/launch-vice.ps1 -NoSecondSid` and `tools/vice-drive.py launch
+--no-second-sid` build the one-chip machine instead, which is what the mono fallback is
+verified on, and `tools/vice-drive.py` / `tools/shots.py` pin `-sounddev dx` because VICE
+writes its settings back on exit — a run that used the `dump` device or a recorder would
+otherwise leave the next launch with no sound card. The scripted VICE sessions
+(`tests/vice/vicetest.py`) boot two SIDs for the same reason: `Session(second_sid=False)`
+is the one-chip case.
+
 `-reuimage` needs an **absolute** path. `-speed 200` is the speed `REU.bin` declares,
 and on a real C64 Ultimate neither the setting nor that image applies — use
 `REU-C64U.bin`, which declares 100. See [quick-start.md](quick-start.md) → *speed*.
@@ -550,7 +566,7 @@ GitHub write access is the enforcement, and `-SkipPush` still allows a local com
 testing.
 
 `publish-binaries.ps1` copies the artifacts, the two text files that describe them, and the
-seven guides (the six application guides plus the file-transfer reference).
+eight guides (the seven application guides plus the file-transfer reference).
 
 | In the binaries repo | Copied from | Note |
 |---|---|---|
@@ -560,7 +576,7 @@ seven guides (the six application guides plus the file-transfer reference).
 | `quickstart.binaries.md` | `tools/quickstart.binaries.md` | at the root |
 | `NOTICE` | `NOTICE` | |
 | `LICENSE.md` | `docs/LICENSE.md` | moved to the root |
-| `docs/*.md` | `docs/` | the six application guides, and nothing else — see below |
+| `docs/*.md` | `docs/` | the seven application guides, and nothing else — see below |
 | `docs/img/` | `docs/img/` | the screenshots — addressed as `docs/img/<name>` by the two root-level files and as `img/<name>` by a guide under `docs/` |
 | `reufs.py` | `tools/reufs.py` | the host-side file transfer, at the root beside the images it edits |
 | `reufs-gui.py` | `tools/reufs-gui.py` | its two-pane window; finds `reufs.py` and the image beside itself |
@@ -581,8 +597,8 @@ The PRG and the two REU images are written with `Split-Path -Leaf`, so all three
 the binaries repo's **root** — the `build/` and `reu/` directories exist only in the source
 repo, and the published text names them without a directory for that reason.
 
-**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the seven
-(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `musedit`) — the programs this image
+**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the eight
+(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `musedit`, `sidplay`) — the programs this image
 carries plus the language reference. The kernel reference, `memory-map.md`, `syscall.md`, the build
 notes and the tutorial are developer material and do not travel. `docs/` is *replaced* on each
 publish, never merged, for the same reason `docs/img/` is: a doc that leaves the set must not
@@ -600,7 +616,7 @@ neutralised are printed on the way past.
 `gordonOS-demo.mp4` sits in the clone but is not in this list. Publishing commits whatever
 the clone holds (`git add -A`), so a file placed there by hand survives a publish untouched.
 
-⚠️ **A guide's link may only point at something that ships.** That set is the six guides,
+⚠️ **A guide's link may only point at something that ships.** That set is the seven guides,
 `docs/img/`, `../NOTICE` and `LICENSE.md` at the root. A
 link to any other `.md` is neutralised at publish time rather than broken, and every other
 relative link is resolved — the publish exits with the list. So a guide that cites a developer

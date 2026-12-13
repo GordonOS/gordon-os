@@ -19,6 +19,131 @@
 # ACTIVE BUGS
 
 
+## Bug #242 — a task that exits or kills while something is swapped out poisons its own instance-buffer record, so the NEXT spawn into that slot zeroes the shell's line buffer ✅ FIXED (2026-12-13)
+
+**Symptom.** `run musedit commodo`, play a tune, `q`, then `run musedit axelf`: the second
+editor comes up on its usage screen (`? name - run musedit <name>`) as if it had been given
+no name at all, and one more attempt later shows no editor at all while the shell stops
+responding to typed lines. Anything with two halves (`axelf`, `jmsbnd`) looked like it had
+lost its pair support; it happened with any name. It needs a *play* (or any other task big
+enough to force an eviction) earlier in the session, which is what made it look random.
+
+**Root cause.** `taskDataPtrLo/Hi[slot]` carries two meanings. `scAlloc` writes a task's
+**instance-buffer base** there when it spawns it, and `switchTask` writes the task's **live
+`dataPtr`** there every time it is switched away. Those are the same value only while the
+task never moves `dataPtr` — and `dynFree`, which runs on every exit and every kill, calls
+`dlRestore`, whose name setup points `dataPtr` at the restored task's buffer or at the
+loader's own name buffer. `dynFree` protected `kArg..+2` around that call (because
+`dlRestore` clobbers them) but never `dataPtr`, so a task that exited with something
+swapped out walked into the scheduler with a moved `dataPtr`; the scheduler saved it, and
+the slot's record then pointed at `$1D40` — the heap base, which is inside the *shell's*
+instance buffer. The next spawn into that slot matched the stale size (255), took
+`scAlloc`'s reuse path, and `scZeroBuf` zeroed the shell's `LINEBUF` before
+`dlCopyArgs` wrote the new task's argument bytes into it. So the editor started with an
+empty command line and the shell lost the line it was about to re-read.
+
+**Fix.** `dfClearDone` parks `dataPtr`/`dataPtr+1` across `jsr dlRestore` instead of
+`kArg..+2`. Nothing needs the `kArg` half any more: the kill cascade keeps its root in
+`dlCascadeRoot`/`dlCascadeFlag` and says so, and both callers (`sysKill`, `sysExit`)
+clobber `kArg` immediately afterwards. 24 bytes of park out, 12 in, so the loader band
+gains a 12-byte growth run at `$5292-$529D` (`tools/verify-map.ps1` now checks it).
+
+**Verified.** Voice 1 plays, the pair marker shows, and the same session then survives:
+`musedit` play → quit → `musedit axelf` (record stays `07:1e`, its own buffer);
+`gortris` (music child) → quit → `musedit`; `grknoid` killed from outside by
+RUN/STOP+RESTORE → `musedit`; and `musedit`'s own refusal screen (`run musedit commodo.mus`)
+→ any key → `musedit commodo` — the editor comes up each time and the shell keeps working.
+
+**Transferable rule.** An array that is both an allocator record and a saved-register slot
+must be written by whoever knows the *authoritative* value: a kernel routine that runs
+inside a task's call and moves a saved register (`dataPtr`, `kPtr`, `srcPtr`) has to put it
+back before returning, or every later save stores the clobber. Before adding a park to a
+task, check who else reads the value afterwards — here the `kArg` park was already dead,
+which is what paid for the correct one.
+
+## Bug #241 — `sid.lib` made only the *voice* registers chip-relative, so a second chip at a non-page-aligned base was silent and corrupted chip 1 ✅ FIXED (2026-12-12)
+
+**Symptom.** None on the shipped configuration (a page-aligned `$DE00`), which is why it
+survived four rounds of measurement: it appears only for a base whose low byte is not
+zero — `$D420`, which `sidPlayDual` deliberately admits and the design notes call out as
+supported.
+
+**Root cause.** The player addresses a register as `$07:$06` — page, then offset. Moving
+the chip base into the state meant adding `SidChipLo` into that offset, and that was done
+at the three **voice** register sites only. The filter block (`$15-$18`), the gated
+voice-control block (`$04/$0B/$12` and the init loop that mirrors it) and the OSC3/ENV3
+read-backs (`$1B/$1C`) kept the bare offset, so with `$D420` they addressed `$D415-$D418`,
+`$D404/$D40B/$D412` and `$D41B/$D41C` — **chip 1's** registers, written with the *right*
+stream's values every jiffy. Chip 2's volume register was never written at all, so the
+right channel was silent, and chip 1's volume, filter and gate bits were overwritten with
+the other stream's data. The SRC 1/SRC 2 modulations on the right channel also read chip
+1's oscillator 3 and envelope 3.
+
+**Fix.** `clc / adc SidChipLo` before each of those seven stores, so every offset is
+chip-relative. A reader should treat "the base's low byte is part of the offset" as a
+rule about *every* register access, not about the voice block.
+
+**Also fixed with it.** `sidPlayDual` accepted a second-chip base whose high byte was
+`$00` (only `$DF` was refused), which would write a stream into zero page and the stack
+while `sidHush`, `sidrst` and `kill` all read `sidChip2Hi == 0` as "no second chip" and so
+could never clean it up. `beq sidPlayBad` on the high byte now matches what mirror mode
+already did.
+
+**How it was found.** A code review of the branch (it is not reachable from `sidplay`,
+which always passes `$00,$DE`, and the register traces were all taken on that base).
+
+## Bug #240 — `VolMask` was per-stream state written from outside the stream, so a pair's silent fast-forward played one channel and could mute the other for the rest of the tune ✅ FIXED (2026-12-12)
+
+**Symptom.** With a non-zero start jiffy (`kArg+4/+5`) on a `.mus` + `.str` pair: the
+region the caller asked to be skipped played out loud on one channel, and — after an odd
+number of fold jiffies — one channel could stay silent for the rest of the tune, surviving
+a restart.
+
+**Root cause.** `VolMask` (the volume-nibble mask that silences a pass being
+fast-forwarded) lived inside the swapped stream block, so each stream had its own copy,
+but `sidFold` wrote it **once** per pass, on whichever stream happened to be resident: the
+other stream kept the `$FF` it was saved with. The same applied to the clear at
+`sidFoldDone`, so a stream left holding `$F0` was reloaded with it on the next swap and its
+volume stayed masked.
+
+**Fix.** `VolMask` is library data now, beside `SidMirrorHi` — the fold counter that drives
+it (`sidFoldLo/Hi`) is play-global, so the mask is too, and the swapped stream block is 21
+bytes instead of 22 (the `.assert` moved with it).
+
+**Lesson.** The stream block is for state that *differs* between streams. A byte a single
+play-global routine writes belongs outside it — inside, "write it once" silently means
+"write one stream's copy".
+
+## Bug #239 — A chip-page load in `sidInitSong` destroyed the work-memory clear, so every tune played with a broken LFO ✅ FIXED (2026-12-12)
+
+**Symptom.** Every tune played through `sid.lib` sounded wrong from the first notes:
+pitches, pulse widths and filter cutoff wandered, and the voices ramped instead of
+holding a note. Control registers, ADSR, resonance and volume were all correct, which
+made it look like a modulation-only fault.
+
+**Root cause.** `sidInitSong` establishes `A = 0` and then clears the work block with two
+loops that *store A* (`clearWorkMemLoop`, `clearWorkMemLoop2`). A load of the SID chip's
+page — `lda SidChipHi / sta $05`, added so the register pointer could name a second chip —
+was inserted between `lda #$00` and those loops. It replaced `A` with `$D4`, so all 344
+bytes of work memory were initialised to `$D4` instead of zero: `WorkLFORampUp`,
+`WorkLFORampDown`, the phrase call stacks, the phrase tables, every per-voice counter. The
+LFO therefore ramped from the first jiffy of every song. The registers that looked right
+are right because `sidInitSong` re-stores `SID.voice*Control`, the ADSR bytes and the
+volume explicitly after the clear.
+
+**Fix.** Load the page *before* `lda #$00`, so the clear loops still see `A = 0`.
+
+**How it was found.** The mono-regression oracle (`tools/sid-trace.py`) compares register
+state per **song tick**, not by wall clock, so two runs of a looping tune are comparable.
+It reported all 1,350 shared ticks differing, with exactly the control, ADSR, resonance
+and volume bytes matching — the modulated values were the ones fed by the work block. Two
+runs of the *unchanged* build agreed on every shared tick (563, 0 differ), which is what
+made the comparison trustworthy rather than noise.
+
+**Lesson.** An insertion into a routine with a live accumulator must be audited for `A`,
+`X`, `Y` and the flags — not just for the bytes it writes. `A = 0` set once above a
+long clear loop is live state, and any `lda` between them silently becomes the fill value.
+
 ## Bug #238 — `kSpriteVUpdate` published its chained-hook pointer a byte at a time under a live NMI ✅ FIXED (2026-12-12)
 
 **Symptom.** None in the tree: `sprmult` passes the same constant hook every frame, so
