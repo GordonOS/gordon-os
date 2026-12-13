@@ -23,10 +23,17 @@
 .const HNY_GFXOP   = $ED5D      // the kernel's gfxOp: 1 = XOR
 .const HNY_SNOW    = 10         // flakes at once, each on its own timer
 .const HNY_SNOW_INK = 3         // MC pixel value 3: the colour-RAM nibble, white
+//  The greeting sits in the bottom two cell rows, which is exactly one doubled glyph
+//  (16 lines): 18 characters at 8 MC pixels each is 144 of the 160, so 8 centres it.
+.const HNY_GREET_Y  = 184
+.const HNY_GREET_X  = 8
 
 hnydemoBinStart:
     .word HDR_MAGIC
-    .byte KF_RELOCATABLE | KF_RE_RUNNABLE
+    //  ONE INSTANCE: the demo plays through sid.lib and the machine has one player, so
+    //  a second `run hnydemo` is refused at the loader rather than loaded and left
+    //  silent -- and the pool is never asked for a second copy of sid.lib.
+    .byte KF_RELOCATABLE
     .word $5000
     .word hnydemoEnd - hnydemoStart
     .byte 0, HNY_ROW, 6
@@ -123,6 +130,7 @@ hnyCheckEnd:
     sta HNY_INDEX
     sta HNY_PHASE
     jsr hnyShapes
+    jsr hnyGreeting              // the tree is up: the greeting goes in at the bottom
     lda frameCount
     sta HNY_FRAME
     lda #16
@@ -309,29 +317,24 @@ hnyShapes:
     lda hnyBoxes,x
     cmp #$ff
     beq hnyShapesDone
-    sta kArg
-    lda #0
-    sta kArg+1
-    sta kArg+5
+    sta hnyBx
     lda hnyBoxes+1,x
-    sta kArg+2
+    sta hnyBy
     lda hnyBoxes+2,x
-    sta kArg+4
+    sta hnyBw
     lda hnyBoxes+3,x
-    sta kArg+6
-    cpx #30
-    bcc hnyShapeColor
-    cpx #95
-    bcs hnyShapeColor
+    sta hnyBh
     lda hnyBoxes+4,x
+    cpx #30
+    bcc hnyShapeDraw
+    cpx #95
+    bcs hnyShapeDraw
     ldy HNY_PHASE
     beq hnyShapeDraw
-    eor #1
-    bne hnyShapeDraw
-hnyShapeColor:
-    lda hnyBoxes+4,x
+    eor #1                       // the lights the phase toggles
 hnyShapeDraw:
-    jsr kFillBox
+    sta hnyBc
+    jsr hnyBox
     lda HNY_INDEX
     clc
     adc #5
@@ -340,10 +343,86 @@ hnyShapeDraw:
 hnyShapesDone:
     rts
 
+// --- hnyBox -- fill a box one 2-bit pixel at a time, through kPlot ---
+//  In: hnyBx (left, MC pixels), hnyBy (top line), hnyBw, hnyBh, hnyBc (colour 0-3).
+//  kFillBox holds SEI for its whole loop, and thirteen boxes of it every repaint is a
+//  stretch the scheduler cannot preempt -- the music child misses jiffies and the tune
+//  stutters. kPlot takes its interrupt window one pixel at a time, so the scheduler
+//  gets in between, and it writes the task's REU slot when the surface is not displayed,
+//  which is why nothing here touches the framebuffer itself.
+hnyBox:
+    lda hnyBy
+    sta hnyRow
+    lda hnyBh
+    sta hnyRows
+hnyBoxRow:
+    lda hnyBx
+    sta hnyCol
+    lda hnyBw
+    sta hnyBn
+hnyBoxPix:
+    lda hnyBc
+    ldx hnyCol
+    ldy hnyRow
+    clc                         // the column's high bit: a box is under 160 wide
+    jsr kPlot
+    inc hnyCol
+    dec hnyBn
+    bne hnyBoxPix
+    inc hnyRow
+    dec hnyRows
+    bne hnyBoxRow
+    rts
+
+hnyBx:      .byte 0
+hnyBy:      .byte 0
+hnyBw:      .byte 0
+hnyBh:      .byte 0
+hnyBc:      .byte 0
+hnyBn:      .byte 0
+hnyRow:     .byte 0
+hnyCol:     .byte 0
+hnyRows:    .byte 0
+
+// --- hnyGreeting -- the greeting in the bottom two rows, one doubled glyph at a time
+//  kGfxChar takes 8 MC pixels a glyph and clobbers Y, so the index lives in memory
+//  and each position is the index times eight, offset to centre the line.
+hnyGreeting:
+    lda #0
+    sta hnyGrIx
+hnyGrLoop:
+    ldy hnyGrIx
+    lda hnyGreet,y
+    beq hnyGrDone
+    sta hnyGrCh
+    tya
+    asl
+    asl
+    asl                         // x = the character * 8 pixels
+    clc
+    adc #HNY_GREET_X
+    sta kArg
+    lda #0
+    sta kArg+1
+    lda #HNY_GREET_Y
+    sta kArg+2
+    lda #HNY_SNOW_INK           // white, like the snow
+    ldx hnyGrCh
+    jsr kGfxChar
+    inc hnyGrIx
+    jmp hnyGrLoop
+hnyGrDone:
+    rts
+
+hnyGrIx:    .byte 0
+hnyGrCh:    .byte 0
+hnyGreet:
+    .text "Season's Greetings"
+    .byte 0
+
 // ==========================================
 //  SNOW -- asterisks that come and go, drawn with the kernel's XOR pixel op
-// ==========================================
-//  hnySnowInit -- every flake off, with a countdown of its own so they never move
+// ==========================================//  hnySnowInit -- every flake off, with a countdown of its own so they never move
 //  in step.
 hnySnowInit:
     ldx #0
@@ -406,14 +485,14 @@ hnySpX:
     sta hnySnX,y
     jsr kRandom
     and #$0f
+    cmp #10
+    bcc hnySpRow
+    sbc #6                      // 0..9 rows: a flake never lands on the greeting
+hnySpRow:
     asl
     asl
     asl
-    asl                         // 0..240, a multiple of 16
-    cmp #184
-    bcc hnySpY
-    sbc #64                     // 0..176: the glyph is 16 lines tall
-hnySpY:
+    asl                         // 0..144, a multiple of 16
     sta hnySnY,y
     rts
 
