@@ -99,6 +99,12 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/gfxdemo.asm"
 
+// --- hnydemo - multicolour holiday tree; declares gfx.lib ---
+.segmentdef hnydemoOut [outBin="../tasks-out/temp/hnydemo." + variant + ".bin"]
+.segment hnydemoOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/dynamic/hnydemo.asm"
+
 // --- fpdemo - declares fp.lib ---
 .segmentdef fpdemoOut [outBin="../tasks-out/temp/fpdemo." + variant + ".bin"]
 .segment fpdemoOut

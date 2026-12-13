@@ -68,7 +68,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C`.
 - 44 of them have at least one call site in the current source tree; 10 have
   none.
-- **292 total call sites** found across `src/`.
+- **296 total call sites** found across `src/`.
 
 ## By library
 
@@ -76,7 +76,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, eager | 3 | 3 |
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 40 |
-| [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 38 |
+| [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 42 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 22 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 12 |
@@ -223,16 +223,16 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kLine`](#kline) | `$E0C6` | 6 | 3 | Bresenham line between two points (framebuffer if displayed, else the REU slot); colour/args in A/`kArg`. |
-| [`kFillMatrix`](#kfillmatrix) | `$E10A` | 5 | 3 | Fill all 1000 video-matrix slots with a raw byte (MC bitmap packs both pixel-value nibbles); framebuffer if displayed, else the REU slot. |
+| [`kLine`](#kline) | `$E0C6` | 7 | 4 | Bresenham line between two points (framebuffer if displayed, else the REU slot); colour/args in A/`kArg`. |
+| [`kFillMatrix`](#kfillmatrix) | `$E10A` | 6 | 4 | Fill all 1000 video-matrix slots with a raw byte (MC bitmap packs both pixel-value nibbles); framebuffer if displayed, else the REU slot. |
 | [`kSetGfxColor`](#ksetgfxcolor) | `$E0DE` | 5 | 2 | Set a per-task VIC colour register (`X` = 0-3), or the pixel write op (`X` = 4, `A` = 0 set/clear, non-zero XOR); `X >= 5` is rejected. |
 | [`kBox`](#kbox) | `$E0C9` | 3 | 2 | Draw a rectangle outline (framebuffer if displayed, else the REU slot). |
+| [`kClearBitmap`](#kclearbitmap) | `$E0DB` | 3 | 3 | Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved. |
+| [`kFillBox`](#kfillbox) | `$E0CC` | 3 | 3 | Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop. |
 | [`kGfxChar`](#kgfxchar) | `$E0E1` | 3 | 2 | Draw an 8x8 font glyph at pixel (x,y), plotting only the glyph's set pixels (transparent background, OR-only). |
 | [`kPlot`](#kplot) | `$E0C3` | 3 | 3 | Plot a single pixel — framebuffer if the caller's surface is displayed, else the caller's REU slot via RMW DMA. |
 | [`kCircle`](#kcircle) | `$E0CF` | 2 | 2 | Midpoint circle with 8-way symmetry (hires); off-screen pixels are clipped. |
-| [`kClearBitmap`](#kclearbitmap) | `$E0DB` | 2 | 2 | Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved. |
 | [`kEllipse`](#kellipse) | `$E0D2` | 2 | 2 | Midpoint ellipse with 4-way symmetry (hires); off-screen pixels are clipped. |
-| [`kFillBox`](#kfillbox) | `$E0CC` | 2 | 2 | Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop. |
 | [`kFloodFill`](#kfloodfill) | `$E0D5` | 2 | 2 | Scanline flood fill (hires) — fills the contiguous region matching the seed pixel's bit. |
 | [`kGfxString`](#kgfxstring) | `$E0E4` | 2 | 1 | Print a null-terminated string via `kGfxChar`, one glyph per 8-pixel horizontal pitch. |
 | [`kGetPixel`](#kgetpixel) | `$E0D8` | 1 | 1 | Read back a pixel's value (hires) — for collision detection or readback. |
@@ -241,25 +241,27 @@ No call sites in the current source tree.
 
 `$E0C6` — Bresenham line between two points (framebuffer if displayed, else the REU slot); colour/args in A/`kArg`.
 
-**6 calls** across 3 file(s):
+**7 calls** across 4 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/gfxdemo.inc` | 4 |
 | `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/spirog.inc` | 1 |
 
 ### kFillMatrix
 
 `$E10A` — Fill all 1000 video-matrix slots with a raw byte (MC bitmap packs both pixel-value nibbles); framebuffer if displayed, else the REU slot.
 
-**5 calls** across 3 file(s):
+**6 calls** across 4 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/spirog.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
 
 ### kSetGfxColor
 
@@ -285,6 +287,30 @@ rejected.
 |---|---:|
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 1 |
+
+### kClearBitmap
+
+`$E0DB` — Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved.
+
+**3 calls** across 3 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
+| `src/tasks/dynamic/spirog.inc` | 1 |
+
+### kFillBox
+
+`$E0CC` — Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop.
+
+**3 calls** across 3 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
 
 ### kGfxChar
 
@@ -320,31 +346,9 @@ rejected.
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 
-### kClearBitmap
-
-`$E0DB` — Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved.
-
-**2 calls** across 2 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/grpaint.inc` | 1 |
-| `src/tasks/dynamic/spirog.inc` | 1 |
-
 ### kEllipse
 
 `$E0D2` — Midpoint ellipse with 4-way symmetry (hires); off-screen pixels are clipped.
-
-**2 calls** across 2 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/grpaint.inc` | 1 |
-
-### kFillBox
-
-`$E0CC` — Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop.
 
 **2 calls** across 2 file(s):
 
@@ -816,24 +820,28 @@ No call sites in the current source tree.
 
 No current call sites.
 
+No call sites in the current source tree.
 ### kSpriteVOff
 
 `$42A8` — Stop multiplexing and take the hook out, so the library can be released.
 
 No current call sites.
 
+No call sites in the current source tree.
 ### kSpriteVPos
 
 `$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit.
 
 No current call sites.
 
+No call sites in the current source tree.
 ### kSpriteVUpdate
 
 `$42A5` — Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none).
 
 No current call sites.
 
+No call sites in the current source tree.
 ### kSpriteVHide
 
 `$42A2` — Stop drawing a virtual sprite; `A` = virtual.
