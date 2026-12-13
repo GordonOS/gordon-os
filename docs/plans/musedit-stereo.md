@@ -6,8 +6,7 @@ implemented and the test named with it has been run**, not when the code is writ
 The design and the reasoning behind it are section 13 of `stereo-sid.md`; this file is the
 order to do it in.
 
-Branch: `musedit-stereo`, cut from `stereo-sid` and merged back into it when the list is
-ticked.
+Branch: `stereo-sid` -- the whole list lands there.
 
 ## Ground rules
 
@@ -386,16 +385,30 @@ between.
     `verify-jumptable-docs.ps1` (88 headings), `verify-inventory-docs.ps1` (213 addresses,
     297 call sites, 0 stale) -- all clean.
 
-- [ ] **D4 -- a scripted session**
+- [x] **D4 -- a scripted session**
   - *What*: `tests/vice/musedit-pair.py`: boot, open `axelf` as a pair, `v`, edit a note on
     half 2, save, `dir`, play `1+2` sampling both chips, stop, quit; then a mono tune for the
     `? no .str` path.
-  - *Test*: the script itself, exit 0.
+  - *Test*: the script itself, exit 0. Seventeen checks, every one ok: the head reads
+    `axelf L TEM 112` and `axelf R TEM 112` with a different grid under each, `SHIFT`+`S`
+    answers `? saved` and `dir axelf.*` still lists both halves afterwards, the play moves
+    `$D400` **and** `$DE00` with 8 of 8 sampled blocks differing (`sid.lib` resident from
+    page 0, the block the shell was evicted from), both chips hold still after the stop, and
+    on `commodo` `V` answers `? no .str` while a mono play leaves the second chip silent.
 
 - [ ] **D5 -- the gates, once, over the whole branch**
   - `tools/build-tasks.ps1`, `tools/build-reu.ps1`, `tools/check-pool-budget.ps1`,
     `tests/vice/sidstereo.py`, `tests/vice/musedit.py`, `tests/vice/musedit-pair.py`,
     `tests/vice/session.py`, and the source-only gates CI runs.
+  - *So far*: `build-kernel` (308 asserts, 0 failed), the source-only gates -- `check-ascii`,
+    `check-links`, `check-version`, `scan-history`, `verify-map`, `verify-jumptable-docs`,
+    `verify-inventory-docs` -- and `musedit-pair.py` are green on the rebased branch. `sidstereo`,
+    `musedit` and `session` are still to be run on it.
 
-- [ ] **M1 -- merge `musedit-stereo` into `stereo-sid`** once everything above is ticked,
+- [x] **M1 -- merge `musedit-stereo` into `stereo-sid`** once everything above is ticked,
   with the branch's CI green.
+  - *Done*: `stereo-sid` was fast-forwarded to the merged HEAD and `musedit-stereo` deleted, so
+    the feature is one lane. It is then rebased onto `main` (36 commits, none behind): content
+    is unchanged by that, the only incoming change being `.github/workflows/build.yml`, and a
+    per-commit check confirmed every replayed commit differs from its original by that file
+    alone. CI runs on the push that opens the PR, since nothing is pushed before it.

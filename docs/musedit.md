@@ -3,7 +3,10 @@
 `musedit` is GordonOS's music editor. It writes and edits COMPUTE!'s Enhanced Sidplayer
 tunes — the `.mus` files that [`sidplay`](sidplay.md), `godzi`, `gortris` and `grknoid` play — and it auditions
 them through the very same player those tasks use, so what you hear while you work is what will
-ship.
+ship. **Stereo SID is supported as well**: a tune can be a *pair*, a `.mus` half and a `.str` half
+played together, one on each of the machine's two SID chips, and `musedit` edits both halves and
+auditions the pair exactly as it will be heard — see
+[A tune in two halves](#a-tune-in-two-halves).
 
 The file is never converted. `musedit` opens the `.mus` image exactly as it is, works out when each
 event plays, and draws that as a three-lane tracker grid: the tune's own time running down the
