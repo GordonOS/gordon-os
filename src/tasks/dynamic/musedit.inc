@@ -427,6 +427,7 @@ muMainGo:
     jsr muPairNew               // `2` on the command line: the second half exists too
     php                         // its answer, across the rest of the setup
     jsr muPairB                 // and a pair has BOTH working files before any play
+    php                         // its answer too, above muPairNew's
     jsr muTuneView              // the image's own windows, player and row unit
     jsr muMusicInit             // spawn the music child
     lda #$18                    // the armed length: a 16th until the bar says
@@ -434,6 +435,12 @@ muMainGo:
     lda #4
     sta muKbdOct                // the note keys start at the middle octave
     jsr muDrawAll
+    plp
+    bcc muPairOk
+    lda #M_NO_SCR               // half two's working copy could not be made, so the
+    jsr muMsgSet                //   tune is the single-chip one it was
+    jsr muStatus
+muPairOk:
     plp
     bcc muKeyGo
     lda #M_NO_SCR               // that half's working copy could not be made: the tune
@@ -1018,23 +1025,27 @@ mhkRts:
 //  Out: C=1 half two's working copy could not be made (the tune stays one half).
 muPairB:
     lda muPair
-    beq mpbClc                  // one half: nothing to open
+    beq mpbOk                   // one half: nothing to open
     lda muHalf
-    bne mpbClc                  // (the editor only ever starts on the left half)
+    bne mpbOk                   // (the editor only ever starts on the left half)
     jsr muHalfSwap              // the names and records become half two's
     lda muSFrec+3               // the working file's filesystem base: 0 means this
     ora muSFrec+4               //   half has never had a working copy
     bne mpbBack
-    jsr muWrsMake               // build it from <base>.str
-mpbBack:
+    jsr muWrsMake               // build it from <base>.str (C=1 when it cannot)
+    bcc mpbBack
+    lda #0                      // it could not be made: this is one half after all, so
+    sta muPair                  //   V refuses and SPACE plays what there is. LDA/STA
+mpbBack:                        //   leave the carry alone, so it still says "failed"
     php                         // its answer, across the exchange back
     jsr muHalfSwap
     plp
     rts
-mpbClc:
+mpbOk:
     clc
     rts
 
+// --- muPairNew -- `run musedit <name> 2`: make the second half exist ---
 //  A pair is normally the two files being there, but a tune that does not exist yet
 //  has neither, so the request is what creates them: half two's working copy is filled
 //  with the same blank tune half one starts from, and the pair flag is what makes V

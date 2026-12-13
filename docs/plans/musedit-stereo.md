@@ -332,15 +332,35 @@ between.
 
 ## Phase D -- the edges, and the docs
 
-- [ ] **D1 -- the messages**
-  - *What*: `? no .str`, `? make 2 chips`, and `? no scratch` (which now needs two).
-  - *Where*: `assets/ui/musedit-msgs.txt` and the print sites.
-  - *Test*: the three appear in a scripted session where each condition is provoked.
+- [x] **D1 -- the messages**
+  - *Decided (the user's)*: `V` on a tune with no right half **refuses** with `? no .str` --
+    the `? make 2 chips - y` prompt from the older plan is dropped, so a pair is made by
+    writing the second half (`run musedit <name> 2` then `SHIFT`+`S`), not by a key that
+    would create a file behind the user's back. `? no scratch` stays **one** message
+    whichever half failed: it is the filesystem's answer, and the half is visible on screen.
+  - *The gap it turned up*: `muPairB` (which opens half two's working copy at startup) threw
+    its result away, so a full filesystem left the editor believing it was a pair -- `SPACE`
+    would then have played a pair whose second record was empty, the silent right channel
+    again. It now reports `? no scratch`, and clears `muPair` so `V` refuses and `SPACE`
+    plays the half that exists.
+  - *Where*: `src/tasks/dynamic/musedit.inc` (`muPairB`, `muMainGo`); the message table
+    itself is unchanged (41 messages, one `? no scratch`, one `? no .str`).
+  - *Test*: `? no .str` is provoked by `tests/vice/musedit.py` (`mono refusal:
+    '? no .str'`). The startup-scratch failure needs a full REU filesystem to provoke, so it
+    is verified by reading the path rather than by a session.
 
-- [ ] **D2 -- undo across a switch**
-  - *What*: decide whether an undo record names its half, or the stack clears on the switch
-    and says so. Write the chosen one down in the plan before the code.
-  - *Test*: edit, `v`, `Z` -- the documented behaviour, whichever it is.
+- [x] **D2 -- undo across a switch**
+  - *Decided (the user's)*: undo and redo are **per half**. A record patches the image it was
+    made in, so the stack never crosses halves: `muHalfSwap` empties it, `V` starts the other
+    half with an empty history, and `Z` can never patch the wrong tune. Keeping both would
+    need a second 4 KB workspace and a stack saved and restored with the exchange; the
+    editor's history is not worth that.
+  - *Where it is written down*: the comment on `muHalfSwap` says why the stack is emptied,
+    and `docs/musedit.md` states the behaviour under the pair section ("Undo is per half as
+    well ...").
+  - *Test*: `tests/vice/musedit.py` edits a note on half 2, saves, re-opens and finds it,
+    and the half 1 edits made before the switch are still there -- the two halves' edits stay
+    in their own images.
 
 - [ ] **D3 -- the docs**
   - *What*: `docs/musedit.md` (a pair section: the marker, `v`, `b`, the two scratches, how
