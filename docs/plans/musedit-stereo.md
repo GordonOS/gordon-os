@@ -262,8 +262,13 @@ between.
     left half and `MS# 9` on the right) plays `(5, 9)` from a fresh open of half `L`
     and again from half `R`, with both chips' register blocks moving; a mono tune moves
     chip 1 and leaves chip 2 silent.
-  - *Size*: `sid.lib` 4,344 B (17 pages, 8 spare) after reclaiming ten bytes of dead
+  - *Size*: `sid.lib` 4,339 B (17 pages, 13 spare) after reclaiming ten bytes of dead
     work memory; `musedit` 108 pages, margin 5.
+  - *Decided (the user's)*: the window-owner byte is kept as it is. It is tagged per voice,
+    so a pair refills after every swap in **either** arrangement -- giving each stream its
+    own three windows buys no DMAs, only keeps those pages to itself. A swap has no visible
+    effect and the refill is not perceptible, so nothing is changed for it: what the library
+    promises is that both arrangements play correctly.
 
 - [ ] **C6 -- a play that cannot load `sid.lib` says nothing**
   - *What*: `kSidPlay`'s library load exits the calling task when the pages cannot be found, so
