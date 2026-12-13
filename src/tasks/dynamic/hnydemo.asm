@@ -58,7 +58,6 @@ hnyAllocated:
     lda #0
     sta HNY_RADIUS
 hnyTree:
-    sei
     lda #80
     sec
     sbc HNY_RADIUS
@@ -139,7 +138,6 @@ hnyShapes:
     lda hnyBoxes,x
     cmp #$ff
     beq hnyShapesDone
-    sei
     sta kArg
     lda #0
     sta kArg+1
