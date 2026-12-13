@@ -21,7 +21,7 @@
 //  tree comes back untouched. The op is kernel state that the scheduler clears on
 //  every switch, so setting it, the glyph and clearing it are one SEI'd run.
 .const HNY_GFXOP   = $ED5D      // the kernel's gfxOp: 1 = XOR
-.const HNY_SNOW    = 10         // flakes at once, each on its own timer
+.const HNY_SNOW    = 15         // flakes at once, each on its own timer
 .const HNY_SNOW_INK = 3         // MC pixel value 3: the colour-RAM nibble, white
 //  The greeting sits in the bottom two cell rows, which is exactly one doubled glyph
 //  (16 lines): 18 characters at 8 MC pixels each is 144 of the 160, so 8 centres it.
@@ -459,40 +459,37 @@ hnySnNext:
     bcc hnySnLoop
     rts
 
-//  hnySnReset -- a fresh countdown for flake X (20..83 frames). kRandom keeps X.
+//  hnySnReset -- a fresh countdown for flake X (20..83 frames). It takes the byte's
+//  top six bits rather than a low mask, for the same reason the position does. kRandom
+//  keeps X.
 hnySnReset:
     jsr kRandom
-    and #$3f
+    lsr
+    lsr
     clc
     adc #20
     sta hnySnT,x
     rts
 
-//  hnySnPlace -- a new position for flake X: a multiple of the glyph's width and
-//  height, brought back inside the canvas when the mask runs past it.
+//  hnySnPlace -- a new position for flake X, anywhere a glyph fits: x 0..159 and
+//  y 0..184 (the glyph is 16 lines tall, so 184 is the last top line). kRandom gives a
+//  whole byte, so the range is folded back with ONE subtraction. Taking the low bits
+//  with a mask, as this did, reaches only every eighth column and is the weakest part
+//  of an LFSR.
 hnySnPlace:
     stx hnySnIx
     jsr kRandom
-    and #$1f
-    asl
-    asl
-    asl                         // 0..248, a multiple of 8
     cmp #160
     bcc hnySpX
-    sbc #96                     // 0..152: the last column a glyph fits in
+    sbc #160                    // 160..255 -> 0..95
 hnySpX:
     ldy hnySnIx
     sta hnySnX,y
     jsr kRandom
-    and #$0f
-    cmp #10
-    bcc hnySpRow
-    sbc #6                      // 0..9 rows: a flake never lands on the greeting
-hnySpRow:
-    asl
-    asl
-    asl
-    asl                         // 0..144, a multiple of 16
+    cmp #185
+    bcc hnySpY
+    sbc #185                    // 185..255 -> 0..70
+hnySpY:
     sta hnySnY,y
     rts
 
