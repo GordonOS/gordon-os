@@ -83,26 +83,24 @@ land on `stereo-sid` first. The third is what selective play needs.
   - *Size*: measured **+35 B** (4,281 -> 4,316), still 17 pages, 36 spare; `sidplay` 1,099 ->
     1,117 B, its pool row unchanged at 28 pages.
 
-- [ ] **A4 -- publish the bar number (optional, and useful to tasks)**
-  - *What*: a task that wants to follow the music structurally has only `FLG` today, and
-    `FLG` is a convention each tune invents. The player already counts bars per voice in
-    `WorkMeasureLo/Hi`, so publishing the bar number per stream -- 16-bit, beside A1's clock,
-    read from voice 1 (a stream's three voices advance their bars together) -- gives a task
-    the tune's position with no convention at all. Cheap enough to do while A1's site is open.
-  - *What it does not include*: the row **inside** a bar. A bar is 8, 16, 32 or 64 rows
-    depending on the tempo in force, so turning jiffies into a row needs the tempo, which the
-    player holds (`WorkTempo`) and does not publish. If a consumer needs the row, publish a
-    per-stream tempo byte as well and say so; `SID_POS_TICK` plus the bar word already give
-    "which bar, and how long into it".
-  - *Where*: `src/libs/sidplay.inc` (`sidTick`, the same site as A1), `src/libs/sid.asm`
-    (constants), `src/tasks/kernel-data.inc`, `docs/lib-sid.md` (its `FLG` section gains the
-    bar counter beside it), `docs/memory-map.md`.
-  - *Test*: `tests/vice/sidstereo.py` -- play a pair and sample both bar words over five
-    seconds: each advances, neither stays zero, and they agree for a pair written in step. A
-    mono play publishes stream 0's and leaves the other at zero.
-  - *Size*: ~10 B of library code, 4 B of kernel data, inside A1's page.
-  - *Optional*: nothing in `musedit` reads it -- the editor's own walk gives it rows -- so
-    skipping this blocks nothing else.
+- [ ] **A4 -- publish a bar number (optional; BLOCKED on a decision)**
+  - *Correction*: the player has **no running bar counter**. `WorkMeasureLo/Hi` is the `MS#`
+    command's operand -- the tune's *declared* measure number -- which `INIT_SONG` sets to
+    `$FF00` and nothing advances; this port comments its two stores out because nothing read
+    them. So "publish the count that already exists" was wrong: there is nothing to publish.
+  - *Three ways out*: **(1) count bars in the player** -- a jiffy-since-bar counter and a bar
+    count per stream, the bar's length taken from the tempo in force (`WorkTempo`,
+    `WorkTempoTableValue`); the right answer, but it has to handle a tempo change mid-bar and
+    costs real code in a page with 36 bytes spare. **(2) publish the `MS#` declaration** --
+    re-enable the two stores and publish the 16-bit value per stream: ~20 bytes, but it is a
+    level the tune sets rather than a count, and none of the shipped tunes issue `MS#`.
+    **(3) drop it** -- `FLG` stays the structural channel and `SID_POS_TICK` gives elapsed
+    jiffies, which a reader can divide by its own tempo if it knows it.
+  - *Decision*: the user's. Nothing else in this list depends on it -- `musedit` derives rows
+    from its own walk -- so the work carries on past it.
+  - *Test when it lands*: a pair play advances both bar words (and they agree for a pair
+    written in step); a mono play leaves stream 1's at zero. Kernel bytes reserved at
+    `$404B-$404E`, free again until then.
 
 ## Phase B -- the editor: a pair on disk
 
