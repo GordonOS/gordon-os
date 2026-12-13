@@ -366,10 +366,9 @@ build:
   point in the tune" it is exact; for "do this for every note" it is not.
 - ⚠️ **It is not "a tune is playing".** `sidOwner` is the authority for that, and it
   is not published. A stale flag left by a stopped tune looks like a live one.
-- ⚠️ **A pair has one flag byte for two streams.** Both halves of a `.mus` + `.str`
-  pair write `sidFlag`, so it holds whichever stream executed `FLG` last and a
-  reader cannot tell which chip asked. That is exact enough for a tune whose halves
-  signal the same thing at the same point, and nothing finer.
+- **A pair publishes one flag per stream.** `sidFlag` (`$CFA3`) carries stream 0's
+  operand and `sidFlag2` (`$404A`) stream 1's, so each half of a pair has its own and a
+  reader picks the chip it cares about. Both are zeroed when a player claims the SID.
 
 ## Ownership, and why a stale owner heals
 

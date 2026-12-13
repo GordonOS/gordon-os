@@ -143,8 +143,9 @@
 //  and two changes between polls collapse into one. Nothing in the kernel reads
 //  it; a task reads it to follow the music (change the border, start an
 //  animation, switch a screen) exactly as the original player's host programs
-//  did. A pair plays two streams and both write this one byte, so it carries
-//  whichever stream executed FLG last.
+//  did. This byte is stream 0's -- a mono tune is stream 0 -- and a pair's second
+//  stream writes `sidFlag2` instead (`kernel-shared.inc`), so the two halves cannot
+//  overwrite each other's flag.
 .const sidFlag            = $CFA3
 
 .const taskLo            = $186F

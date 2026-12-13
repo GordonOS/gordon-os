@@ -51,20 +51,21 @@ land on `stereo-sid` first. The third is what selective play needs.
     `tests/vice/musedit.py` still plays mono with the published block moving.
   - *Size*: measured **+20 B** (4,245 -> 4,265), still 17 pages, 87 spare.
 
-- [ ] **A2 -- publish the tune flag per stream**
+- [x] **A2 -- publish the tune flag per stream**
   - *What*: `FLG` writes its operand to `sidFlag`, one byte, and a pair's two streams both
-    write it, so it carries the last writer and a task cannot tell which chip asked. Add a
-    second byte beside it -- `sidFlag` keeps its address so mono readers are untouched --
-    written by stream 1, and zero both in the pair's claim path, as the mono claim zeroes
-    the one.
-  - *Where*: `src/libs/sidplay.inc` (the `FLG` handler, `sidTick`'s stream index),
-    `src/libs/sid.asm` (the claim/free path and the constant), `src/tasks/kernel-data.inc`,
-    `docs/lib-sid.md` (its `FLG` section states the one-byte behaviour today),
-    `docs/memory-map.md`.
-  - *Test*: a pair built for the test -- or `music/` pair with each half's `FLG` differing --
-    played while the monitor samples: the second byte follows the right half's value, the
-    first the left's. Mono: the second byte stays 0 and `sidFlag` behaves as it does now.
-  - *Size*: ~10 B of library code, 1 B of kernel data.
+    write it, so it carries the last writer and a task cannot tell which chip asked. Stream 0
+    keeps `sidFlag` (`$CFA3`, mono included) and stream 1 writes `sidFlag2` (`$404A`), chosen
+    by `sidResident` in the `FLG` handler; the claim path zeroes both, and now also zeroes
+    `sidResident` so a mono play cannot land in stream 1's byte.
+  - *Where*: `src/libs/sidplay.inc` (`rc_01000110_FLG`), `src/libs/sid.asm` (the claim path),
+    `src/kernel/kernel-shared.inc` (the constant), `main.asm` (reserve + assert),
+    `src/tasks/kernel-data.inc`, `docs/lib-sid.md` (its `FLG` section), `docs/memory-map.md`.
+  - *Test*: `tests/vice/sidstereo.py` builds a pair whose two halves are the same tune
+    (`katmand`, which sets `FLG 1`), plays it and watches both bytes: they read `(1,1)`, so
+    each stream's flag reaches its own byte -- and after a fresh mono play both are `(0,0)`.
+    Passed. The mono arm was found first: `katmand` alone sets `sidFlag` to 1 and leaves
+    `sidFlag2` at 0, while `axelf`, `jmsbnd`, `commodo` and the rest never set it.
+  - *Size*: measured **+16 B** (4,265 -> 4,281), still 17 pages, 71 spare; 1 B of kernel data.
 
 - [ ] **A3 -- a one-stream play on a named chip (`kSidPlay` `A = 4`)**
   - *What*: the mono path with `SidChipLo/Hi` taken from the config and `sidStreamCount = 1`,

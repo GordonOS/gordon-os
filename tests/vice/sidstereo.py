@@ -17,6 +17,7 @@ read back, which is why the one-chip session expects no message.
 Every address comes from --sym, so the session follows the build it runs against.
 """
 import re
+import shutil
 import sys
 import time
 
@@ -32,6 +33,20 @@ VOL = 0x18
 
 a = arg_parser(__doc__, "vice-sidstereo.txt").parse_args()
 fails = []
+
+
+def make_test_pair(image):
+    """A copy of the image with `katmand.str` beside `katmand.mus` -- the same tune
+    as both halves, so each stream executes the same FLG and the two published flag
+    bytes must both take its value. Written to a copy: the image named on the
+    command line is never touched."""
+    import reufs
+    out = ROOT / "temp" / "sidstereo-image.bin"
+    shutil.copyfile(image, out)
+    img = reufs.ReuImage(out)
+    img.put("katmand.str", img.get("katmand.mus"))
+    img.save()
+    return str(out)
 
 
 def check(tag, ok, detail=""):
@@ -124,6 +139,15 @@ def clocks(s):
     return (block[6] | (block[7] << 8)), (second[0] | (second[1] << 8))
 
 
+def flags(s):
+    """Both published tune flags at one instant: `sidFlag` (stream 0) and
+    `sidFlag2` (stream 1). A pair plays two streams that each set their own."""
+    one = s.m.mem_get(s.S["sidFlagByte"], 1)[1]
+    two = s.m.mem_get(s.S["sidFlag2Byte"], 1)[1]
+    s.m.resume()
+    return one[0], two[0]
+
+
 def base(s):
     return list(s.peek("sidChip2LoByte", 2))
 
@@ -131,6 +155,7 @@ def base(s):
 # =====================================================================
 #  Two chips
 # =====================================================================
+a.image = make_test_pair(a.image)
 s = Session(a)
 tick = "tickCount" if "tickCount" in s.S else "tickCountByte"
 try:
@@ -193,6 +218,24 @@ try:
           agree >= len(mir1) - 1, "a persistent difference is the fault; one sample may straddle a write")
     check("mode 5 publishes the second base", base(s) == [0x00, 0xDE], "plays %s" % base(s))
     s.snap("mirror on both chips", 3)
+    kill_sidplay(s)
+    s.cmd("sidrst", 2)
+
+    # --- A2: each stream's FLG lands in its own byte ---
+    s.cmd("run sidplay katmand", 4)          # katmand.str makes it a pair
+    seen = set()
+    for _ in range(48):
+        seen.add(flags(s))
+        time.sleep(0.25)
+    left = [f[0] for f in seen if f[0]]
+    right = [f[1] for f in seen if f[1]]
+    check("A2: stream 0's FLG reaches sidFlag", bool(left), str(sorted(seen)))
+    check("A2: stream 1's FLG reaches sidFlag2", bool(right), str(sorted(seen)))
+    print("katmand pair flags: %s" % sorted(seen), flush=True)
+    kill_sidplay(s)
+    s.cmd("sidrst", 2)
+    s.cmd("run sidplay axelf 1 0 0 4", 4)     # a mono tune that sets no FLG
+    check("A2: a new play starts with both flags at zero", flags(s) == (0, 0), str(flags(s)))
     kill_sidplay(s)
     s.cmd("sidrst", 2)
 finally:

@@ -621,7 +621,12 @@ taskKeyWait:
 sidPosTick2Byte:
     .byte 0, 0
 .assert "sidPosTick2 is the reserved run above taskState", sidPosTick2Byte, sidPosTick2
-// --- $404A-$404F: FREE (6B) ---
+//  sidFlag2 (kernel-shared.inc): stream 1's tune flag, because $CFA3 belongs to
+//  stream 0. sid.lib writes it; any task can read it.
+sidFlag2Byte:
+    .byte 0
+.assert "sidFlag2 follows sidPosTick2", sidFlag2Byte, sidFlag2
+// --- $404B-$404F: FREE (5B) ---
 .pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---

@@ -188,6 +188,9 @@ sidClaim:
     lda #0
     sta sidStop                  // a fresh player has nothing to stop for
     sta sidFlag                  // ...and no tune has written its flag yet
+    sta sidFlag2                 //   ...in either stream's byte
+    sta sidResident              // ...and the play starts on the left stream, so a
+                                 //   mono tune's FLG lands in sidFlag, not sidFlag2
     sta sidplay.SidChipLo        // A is 0: the base of chip 1 is $D400 ...
     sta sidChip2Lo               // ...and no second chip is published
     sta sidChip2Hi

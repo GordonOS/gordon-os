@@ -35,6 +35,10 @@
 //  the right-hand half reads this, and one following the left reads the block. In the
 //  free run above taskState (main.asm reserves and asserts it). Written by sid.lib.
 .const sidPosTick2 = $4048
+//  The second stream's tune flag: stream 0's is `sidFlag` ($CFA3), and a pair plays
+//  two streams that can each set their own, so stream 1's FLG operand lands here.
+//  Both are zeroed when a player claims the SID. Reserved by main.asm.
+.const sidFlag2 = $404A
 
 // --- Semaphore pool ---
 .const MAX_SEMAPHORES = 4     // counting semaphores for task synchronisation (0=unavailable, 1-255=available slots)

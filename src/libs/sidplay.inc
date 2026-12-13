@@ -1690,12 +1690,18 @@ rc__1000110:            lsr
                         // Command: FLG Flag
                         // Pattern: 01000110
                         // Stack has the Flag Value
-//  The flag is this player's one channel out to a task: the operand lands in the
-//  published byte `sidFlag` (src/tasks/kernel-data.inc), which any task can read.
+//  The flag is this player's one channel out to a task: the operand lands in a
+//  published byte any task can read -- `sidFlag` for stream 0 (mono included) and
+//  `sidFlag2` for stream 1, because a pair plays two streams that each set their own.
 //  In the original the value was polled by the host program running alongside the
 //  tune (the original's own screen used FLG 1 to print the next line of the tune's
-//  .wds words file). Zeroed when a player claims the SID, so a tune starts at 0.
-rc_01000110_FLG:        pla
+//  .wds words file). Both are zeroed when a player claims the SID, so a tune starts at 0.
+rc_01000110_FLG:        lda sidResident
+                        beq rcFlgOne
+                        pla                     // stream 1's byte takes the operand
+                        sta sidFlag2
+                        rts
+rcFlgOne:               pla
                         sta sidFlag
                         rts
 
