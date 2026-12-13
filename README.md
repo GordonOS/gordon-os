@@ -68,7 +68,8 @@ The rest, one per subsystem, sit in the docs they belong to: the `dir` options i
 [quick-start.md](docs/quick-start.md), each game in its own guide
 ([gortris](docs/gortris.md), [grknoid](docs/grknoid.md), [gordonpaint](docs/gordonpaint.md)),
 the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
-[musedit.md](docs/musedit.md), and the 1351 readout in [lib-mouse.md](docs/lib-mouse.md).
+[musedit.md](docs/musedit.md), the music player in [sidplay.md](docs/sidplay.md), and the
+1351 readout in [lib-mouse.md](docs/lib-mouse.md).
 
 **Key features currently implemented and working:**
 

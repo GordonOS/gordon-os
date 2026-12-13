@@ -675,8 +675,9 @@ archive's own, played as shipped on PAL and NTSC alike (see
 [lib-sid.md → Tuning](lib-sid.md)). `kSidPlay`'s `delay` is
 therefore **the tempo at 100%** — 1 is the file's own tempo, 2 is half speed — and
 `gortris`, `godzi` and `grknoid` all pass 1.
-`run sidplay <tune>` follows the same rule, and its optional `transpose` argument is an
-*extra* offset on top of the compensation (a tune written for another register, or a
+`run sidplay <tune>` follows the same rule — [sidplay.md](sidplay.md) has the whole of it —
+and its optional `transpose` argument is an *extra* offset on top of the compensation (a
+tune written for another register, or a
 deliberate octave), not an answer to the emulator.
 
 The **games** need no table either, for the same reason: each writes its timings in its own

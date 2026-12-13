@@ -561,7 +561,7 @@ GitHub write access is the enforcement, and `-SkipPush` still allows a local com
 testing.
 
 `publish-binaries.ps1` copies the artifacts, the two text files that describe them, and the
-seven guides (the six application guides plus the file-transfer reference).
+eight guides (the seven application guides plus the file-transfer reference).
 
 | In the binaries repo | Copied from | Note |
 |---|---|---|
@@ -571,7 +571,7 @@ seven guides (the six application guides plus the file-transfer reference).
 | `quickstart.binaries.md` | `tools/quickstart.binaries.md` | at the root |
 | `NOTICE` | `NOTICE` | |
 | `LICENSE.md` | `docs/LICENSE.md` | moved to the root |
-| `docs/*.md` | `docs/` | the six application guides, and nothing else — see below |
+| `docs/*.md` | `docs/` | the seven application guides, and nothing else — see below |
 | `docs/img/` | `docs/img/` | the screenshots — addressed as `docs/img/<name>` by the two root-level files and as `img/<name>` by a guide under `docs/` |
 | `reufs.py` | `tools/reufs.py` | the host-side file transfer, at the root beside the images it edits |
 | `reufs-gui.py` | `tools/reufs-gui.py` | its two-pane window; finds `reufs.py` and the image beside itself |
@@ -592,8 +592,8 @@ The PRG and the two REU images are written with `Split-Path -Leaf`, so all three
 the binaries repo's **root** — the `build/` and `reu/` directories exist only in the source
 repo, and the published text names them without a directory for that reason.
 
-**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the seven
-(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `musedit`) — the programs this image
+**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the eight
+(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `musedit`, `sidplay`) — the programs this image
 carries plus the language reference. The kernel reference, `memory-map.md`, `syscall.md`, the build
 notes and the tutorial are developer material and do not travel. `docs/` is *replaced* on each
 publish, never merged, for the same reason `docs/img/` is: a doc that leaves the set must not
@@ -611,7 +611,7 @@ neutralised are printed on the way past.
 `gordonOS-demo.mp4` sits in the clone but is not in this list. Publishing commits whatever
 the clone holds (`git add -A`), so a file placed there by hand survives a publish untouched.
 
-⚠️ **A guide's link may only point at something that ships.** That set is the six guides,
+⚠️ **A guide's link may only point at something that ships.** That set is the seven guides,
 `docs/img/`, `../NOTICE` and `LICENSE.md` at the root. A
 link to any other `.md` is neutralised at publish time rather than broken, and every other
 relative link is resolved — the publish exits with the list. So a guide that cites a developer

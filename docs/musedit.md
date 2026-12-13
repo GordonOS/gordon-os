@@ -1,7 +1,7 @@
 # `musedit` — writing music on GordonOS
 
 `musedit` is GordonOS's music editor. It writes and edits COMPUTE!'s Enhanced Sidplayer
-tunes — the `.mus` files that `sidplay`, `godzi`, `gortris` and `grknoid` play — and it auditions
+tunes — the `.mus` files that [`sidplay`](sidplay.md), `godzi`, `gortris` and `grknoid` play — and it auditions
 them through the very same player those tasks use, so what you hear while you work is what will
 ship.
 

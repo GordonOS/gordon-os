@@ -372,6 +372,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | Gordon Basic | [gordonbasic.md](gordonbasic.md) |
 | The text editor | [edit.md](edit.md) |
 | The tune editor | [musedit.md](musedit.md) |
+| The music player | [sidplay.md](sidplay.md) |
 | GordonPaint | [gordonpaint.md](gordonpaint.md) |
 | The games | [gortris.md](gortris.md), [grknoid.md](grknoid.md) |
 | What could come next | [future-improvements.md](future-improvements.md) |
