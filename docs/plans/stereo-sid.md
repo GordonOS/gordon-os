@@ -759,9 +759,13 @@ lands each half where its own tempo puts it -- which is what the music does anyw
 **The trigger.** `musedit` sits at 105 of 113 with margin 8, and a pair spends it: +3 for the
 second stream's windows, +1 or 2 for the half-switch round, and +1 of `sid.lib` if the
 per-stream clock costs a page. Two pages of margin is too thin for a task still being
-written, so the answer is to halve the windows: nine 128-byte windows are 1,152 bytes, **five
-pool pages where six 256-byte ones take six** -- a pair then costs one page *less* than the
-mono editor does today.
+written.
+
+**Before this, shrink.** The cheapest page is the one the change does not need: a shared
+path, a duplicate dropped, a rarely-taken branch living in an existing page's free run.
+This section is what comes after that, and it is worth knowing the numbers before taking it:
+nine 128-byte windows are 1,152 bytes, **five pool pages where six 256-byte ones take six**
+-- so a pair then costs one page *less* than the mono editor does today.
 
 **What changes -- all of it in one go**, so the library and the editor speak one block size:
 
@@ -804,9 +808,10 @@ So yes, it fits -- with two pages to spare, which is only enough if three things
 2. **The pair path reuses the mono path.** Two pages is about 500 bytes, which is enough for
    a config builder, a mode byte and two keys -- not for a second copy of the play loop. The
    second stream is another 9 bytes in `sidCfg`, not another routine.
-3. **`sid.lib` stays at 17 pages.** Its two additions (the per-stream clock, the one-stream
-   mode) land first, `check-pool-budget.ps1` is run, and only then does the editor work
-   start. If it reads 18, or the editor's 500 bytes overrun, 13.7 is the answer: 128-byte
-   windows put the pair at five pages instead of nine and hand back four.
+3. **`sid.lib` stays at 17 pages.** Its three additions (the play clock, the tune flag and
+   the one-stream mode) are about 50 bytes and the library's last page has some 107 spare,
+   so they fit without a page. If a later item does need one, the first answer is to make
+   the item smaller -- share the path, drop a duplicate, let a rarely-taken branch sit in the
+   free run of an existing page -- and 13.7 is what comes after that, not instead of it.
 
 

@@ -20,8 +20,12 @@ ticked.
   scalars at 245).
 - **The pair path reuses the mono path.** A second stream is another 9 bytes in `sidCfg`,
   never a second play loop.
-- **`sid.lib` must stay at 17 pages.** If an item cannot keep it there, stop and take 13.7
-  (128-byte windows) rather than squeeze.
+- **Pages are earned before they are spent.** `sid.lib` is 4,245 bytes in 17 pages, so its
+  last page has about **107 bytes spare** -- the three Phase A items together are ~50, which
+  fits there without a new page. When an item does need one, the order is: make the change
+  smaller (share the path, drop a duplicate, let a rarely-taken branch live in the free run
+  of an existing page), and only then take 13.7's 128-byte windows, which return four pages
+  for ~0.7% of a jiffy. The page count is never the thing to size the feature against.
 
 Sizes below are estimates; replace them with the measured figure when the item is done.
 
