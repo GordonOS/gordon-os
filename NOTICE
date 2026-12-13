@@ -111,7 +111,7 @@ is at the user's own discretion with respect to it.
 
 Compute's Gazette Sid Collection (CGSC) tunes
 ---------------------------------------------
-Nine of the bundled tunes come from the Compute's Gazette Sid Collection (CGSC)
+Ten of the bundled tunes come from the Compute's Gazette Sid Collection (CGSC)
 -- the archive of songs written for Compute's Gazette's Sidplayer, which is the
 same music system as the Enhanced SID Player this repository ports (see the entry
 above). They are played as published: a `.mus` file is already a Sidplayer score,
@@ -172,6 +172,20 @@ surname is spelled `ZELINKSY` inside the file and is reproduced as it stands). T
 `.str` half carries the title line only. `run sidplay axelf` and `run sidplay jmsbnd`
 play either pair on two chips; `run sidplay <name> 1 0 0 4` plays the left channel
 alone.
+
+`music/fuguegm.mus` and `music/fuguegm.str` are `James_E_Grant/Fugue_in_G_Minor_BWV578.mus`
+and `James_E_Grant/Fugue_in_G_Minor_BWV578.str` from the same collection, byte for byte --
+the third six-voice pair, renamed to the seven-character base name a tune gets here. Both
+halves carry the same credit, quoted exactly as the files hold it:
+
+  FUGUE IN G MINOR (BWV 578)
+  J. S. BACH
+  SID BY JAMES E. GRANT
+  11/5/88
+
+The composition is J. S. Bach's Fugue in G minor, BWV 578; the six-voice SID arrangement is
+James E. Grant's, and the date is the one the file itself records. The pair is played as
+published, and `run sidplay fuguegm` plays it on two chips.
 
 Other Sidplayer-era tunes
 -------------------------

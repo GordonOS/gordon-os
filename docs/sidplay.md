@@ -111,8 +111,9 @@ nothing.
 
 ## The tunes that ship
 
-`music/` holds fourteen Sidplayer tunes, all in the filesystem: `axelf` and `jmsbnd` are the
-two that have a `.str` right channel and so play as pairs, and the rest are single-chip.
+`music/` holds fifteen Sidplayer tunes, all in the filesystem: `axelf`, `jmsbnd` and
+`fuguegm` are the three that have a `.str` right channel and so play as pairs, and the rest
+are single-chip.
 `run sidplay <name>` needs only the base name — the suffix is added for you. Any tune in the
 filesystem works the same way, including one you have just written with
 [musedit.md](musedit.md), whose score is a file in the same place (see
