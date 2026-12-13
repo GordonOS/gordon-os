@@ -151,16 +151,27 @@ No playback in this phase, so a failure here cannot be a SID fault.
   - *Size*: measured **+226 B** (`musedit` 17,691 -> 17,917, still 70 code pages, 106 in the
     pool, margin 7), of which 24 B is the fifth name buffer and 5 B the second record.
 
-- [ ] **B3 -- a save writes both halves, and only what exists**
+- [x] **B3 -- a save writes both halves, and only what exists**
   - *What*: `SHIFT+S` writes `<base>.mus` from `.wrk` and `<base>.str` from `.wrs`, but the
     `.str` only when half 2 has been touched -- a stray empty `.str` would turn every later
     play of the tune into a pair with a silent right channel. One dirty flag per half.
     Emptied half 2 saved is a mono tune again.
-  - *Where*: `musedit.inc` save path, the instance buffer's second file record (5 B), the
-    per-half dirty flag.
-  - *Test*: edit half 1 and save -- `dir` shows `.mus` only; edit half 2 and save -- `.str`
-    appears; re-open and both halves hold their edits; then `run sidplay <name>` plays a pair.
-  - *Size*: ~70 B of code, 5 B of instance data.
+  - *How*: `muDirty` (the ZP byte every edit already sets) is the half on screen's flag and
+    `muDirtyB` is the waiting one's; `muHalfSwap` exchanges them along with everything else,
+    so no edit site changed. `muSaveTry` saves the half on screen, then the other one if its
+    flag is set, by swapping it in, saving, and swapping back -- and re-running `muWinReset`
+    and `muSidCfg` because window 0 and the player's config both followed the swap. `Q`'s
+    warning tests both flags, so unsaved work in the half you are not looking at still
+    asks before it goes.
+  - *Where*: `musedit.inc` -- `muDirtyB`, `muHalfSwap`, `muSaveTry`, `muQuitChk`;
+    `docs/musedit.md` -- *A tune in two halves*.
+  - *Test*: `tests/vice/musedit.py` -- an edit on half 2, a `V` back, and `Q` warns
+    (`? unsaved - q again`) although the half on screen is clean; then one `SHIFT+S` from
+    half 1 says `? saved` and the image the session leaves has **both** `.mus` and `.str`
+    rewritten; a mono tune's save leaves no `commodo.str` behind. Passed.
+  - *Size*: measured **+56 B** (`musedit` 17,917 -> 17,973, now **107 pages**, pool margin 6).
+    The page is the cost of the second half's save path; it is the last page the pool can
+    spare (see `tools/check-pool-budget.ps1`).
 
 - [ ] **B4 -- `run musedit <name> 2` starts a pair**
   - *What*: accept the second argument, and for a name that does not exist create both

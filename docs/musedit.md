@@ -664,11 +664,16 @@ first switch to it takes a moment on a long tune.
 
 Two things follow from "the half on screen is the tune":
 
-- **A save writes the half you are looking at** and leaves the other file untouched. `SHIFT`+`S` on
-  half `2` rewrites `<base>.str`; half `1`'s `<base>.mus` is exactly as it was.
+- **A save writes both halves**: the one you are looking at, and the other one as well if
+  it has changes that are not on disk yet — so one `SHIFT`+`S` is enough however you left
+  the two. A half you have not touched has no file written for it, which is why a
+  single-chip tune never grows a `.str` of its own.
 - **`SPACE` plays the half you are looking at** through the same player, so you can work on one
   channel at a time. `V` is refused while the music runs (`? stop first`): the player is reading the
   working copy the switch would exchange.
+
+`Q` knows about both halves too: leaving with unsaved changes on the half that is *not* on
+screen warns exactly as it does for the one that is.
 
 Undo is per half as well: the history belongs to the image the edits were made in, so `V` starts the
 other half with an empty one and `Z` never patches the wrong tune.

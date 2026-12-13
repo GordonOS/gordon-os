@@ -149,6 +149,30 @@ try:
     s.keys(["q"]); time.sleep(2)                    # the unsaved warning
     s.keys(["q"]); time.sleep(3)                    # discard and leave
 
+    # --- B3: a save writes both halves, and a quit warns about both ---
+    s.cmd("run musedit axelf", 12)
+    s.keys(["v"]); time.sleep(2.5)                  # edit half 2 ...
+    s.keys(["i"]); time.sleep(0.8)                  #   a row of silence: always a change
+    s.keys(["v"]); time.sleep(2.5)                  # ... and leave half 1 clean
+    s.keys(["q"])
+    said = ""
+    for _ in range(20):
+        time.sleep(0.15)
+        said = s.screen()[0]
+        if "unsaved" in said:
+            break
+    s.note("the quit warns about the half that is not on screen: %r" % said)
+    s.keys(["i"]); time.sleep(0.8)                  # an edit of half 1's own
+    s.keys([0x53])                                  # one save, from half 1
+    said = ""
+    for _ in range(20):
+        time.sleep(0.15)
+        said = s.screen()[0]
+        if "saved" in said:
+            break
+    s.note("one save from half 1: %r" % said)
+    s.keys(["q"]); time.sleep(3)
+
     # --- B2: a mono tune has no second half ---
     s.cmd("run musedit commodo", 12)
     s.keys(["v"])
@@ -160,7 +184,9 @@ try:
             break
     s.note("mono refusal: %r" % said)
     s.snap("mono tune after V", 4)
-    s.keys(["q"]); time.sleep(2)
+    s.keys(["i"]); time.sleep(0.8)                  # a change, so the save has work
+    s.keys([0x53]); time.sleep(1.5)                 # SHIFT+S
+    s.keys(["q"]); time.sleep(3)
 finally:
     s.close()
 
@@ -171,8 +197,10 @@ s.note("the working files are gone: %s" % (not [n for n in names
                                                if n.endswith((".wrk", ".wrs"))]))
 s.note("the save wrote <base>.str: %s" % (fshash(s.image, "axelf.str")
                                           != fshash(a.image, "axelf.str")))
-s.note("the save left <base>.mus alone: %s" % (fshash(s.image, "axelf.mus")
-                                               == fshash(a.image, "axelf.mus")))
+s.note("a save from half 1 wrote <base>.mus too: %s" % (fshash(s.image, "axelf.mus")
+                                                        != fshash(a.image, "axelf.mus")))
+s.note("a mono tune's save made no <base>.str: %s" % ("commodo.str" not in names
+                                                      and "commodo.mus" in names))
 s.note("both are still in the directory: %s" % ("axelf.mus" in names
                                                 and "axelf.str" in names))
 s.flush()

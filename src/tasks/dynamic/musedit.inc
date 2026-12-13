@@ -864,7 +864,9 @@ muSoRts:
 //  The editor edits ONE half at a time, and every routine that opens, pages or saves
 //  a tune reads block A -- so a half switch is one exchange and none of them needs to
 //  know there are two. The length words go with it: MU_LEN is the image's own, kept
-//  up to date by every edit, so a half that waits must be handed back its own.
+//  up to date by every edit, so a half that waits must be handed back its own. So
+//  does the unsaved-changes flag: muDirty is the half on screen's and muDirtyB the
+//  waiting one's, which is what lets a save write both and a quit warn about both.
 //  The undo stack is emptied: a record patches the image the edit was made in, which
 //  is the other half's now.
 //  Clobbers A, X, Y.
@@ -893,6 +895,12 @@ mhsLen:
     inx
     cpx #4
     bne mhsLen
+    lda muDirty                 // the edits belong to the half that was made in it
+    pha
+    lda muDirtyB
+    sta muDirty
+    pla
+    sta muDirtyB
     ldx #3
     lda #0
 mhsClr:
@@ -1467,11 +1475,30 @@ muSaveTry:
     jsr muPlaying               // a save sets kArg up around its own REU transfers, and
     bcs muSvRts                 //   the player's window refill writes the same block from
     jsr muSaveNow               //   the other task: stop first (? stop first)
-    bcc muSvTold
+    bcc muSvThisDone
     jmp muStatus                // MU_STR is the reason
-muSvTold:
-    lda #0                      // a saved tune is clean again
+muSvThisDone:
+    lda #0                      // a saved half is clean again
     sta muDirty
+    sta muWarn
+    lda muDirtyB                // the other half goes too when it has edits of its own:
+    bne muSvOther               //   a save that left it behind would be lost to a quit
+    lda #M_SAVED                //   that had already been told nothing was unsaved
+    jmp muMsgGo
+muSvOther:
+    jsr muHalfSwap              // the other half becomes the one a save works on
+    jsr muSaveNow
+    php                         // muWinReset and muSidCfg take the flags
+    lda #0
+    sta muDirty
+    jsr muHalfSwap
+    jsr muWinReset              // window 0 holds the other half's page now
+    jsr muSidCfg                // and the player's config names this half's file again
+    plp
+    bcc muSvBothOk
+    jmp muStatus                // MU_STR says why, and that half stays dirty
+muSvBothOk:
+    lda #0
     sta muWarn
     lda #M_SAVED
     jmp muMsgGo
@@ -10786,6 +10813,7 @@ muQuit:
     rts
 muQuitChk:
     lda muDirty                 // unsaved changes warn once; the next Q discards
+    ora muDirtyB                //   the half that is not on screen counts too
     beq muQuitGo
     lda muWarn
     bne muQuitGo
@@ -10924,6 +10952,7 @@ muSsEnd:
 muTmpName:  .fill 12, 0         // <base>.tmp, the name a replacement is built under
 muPair:     .byte 0             // 1 = a <base>.str is there: the tune has two halves
 muHalf:     .byte 0             // the half on screen: 0 = the left one, 1 = the right
+muDirtyB:   .byte 0             // the half that is NOT on screen has unsaved edits
 muLen2:     .fill 4, 0          // the other half's MU_LEN/MU_FLEN, while it waits
 .assert "the length words are adjacent", MU_FLEN == MU_LEN+2 ? 1 : 0, 1
 .assert "the half markers are adjacent ids", M_SID2 == M_SID1+1 ? 1 : 0, 1

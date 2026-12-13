@@ -164,7 +164,15 @@ class Session:
             time.sleep(gap)
 
     def cmd(self, text, wait=2.0):
-        self.keys(list(text) + [RETURN])
+        """Type a command, then RETURN on its own.
+
+        The kernel's key queue holds 16 entries and refuses the 17th, so a command
+        typed as one burst while the shell is a moment away can lose its RETURN and
+        leave the line unterminated -- every later key then appends to it. Typing the
+        text, pausing, and pressing RETURN separately keeps the queue shallow."""
+        self.keys(list(text))
+        time.sleep(0.25)
+        self.keys([RETURN])
         time.sleep(wait)
 
     def focus(self, task):
