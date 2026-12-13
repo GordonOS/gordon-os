@@ -25,8 +25,9 @@
 //                  4 = one tune even when a .str exists,
 //                  5 = MIRROR: one tune, every register write going to BOTH chips,
 //                  so the second chip cannot drift from the first at all,
-//                  6 = the RIGHT half on its own chip: one tune, every register
-//                  write going to the second SID at $DE00 and nothing to $D400.
+//                  6 = one tune on the second chip alone: `<name>.mus` written to the
+//                  second SID at $DE00 and nothing to $D400 (the right channel is a
+//                  pair's alone -- only modes 0/3 ever read the .str).
 //
 //  This task is only a WRAPPER around sid.lib (lib 5): the player body lives
 //  there, behind kSidPlay (call 33) and kSidHush (call 34). The wrapper does

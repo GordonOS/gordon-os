@@ -3,8 +3,8 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**258B across 34 pockets**) and asserts the pinned pockets.
-> A green build makes **300 asserts**.
+> and their total (**263B across 35 pockets**) and asserts the pinned pockets.
+> A green build makes **308 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
 > injection and the system never boots.

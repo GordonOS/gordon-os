@@ -280,8 +280,9 @@ zero, because the mirror reuses the same register offset for both chips.
 the same page-aligned base in `kArg+6`/`kArg+7`, and every register write goes to that
 chip while `$D400` is left untouched. The base is published at `$401E/$401F` exactly as
 a dual play publishes it, so `kSidHush`, `sidrst` and `kill` can still reach the chip
-once the player has gone. It is what plays the right half of a pair on its own -- and
-`sidplay`'s mode `6` is the caller that does it.
+once the player has gone. A caller that hands it the `.str`'s filesystem offset plays the
+right half of a pair on its own; `sidplay`'s mode `6` is that caller with `<name>.mus`, so
+it plays the *left* channel through the second chip.
 
 ## Tuning
 

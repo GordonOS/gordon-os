@@ -276,10 +276,11 @@ sidStreamEnd:                                           // END OF THE SWAPPED ST
 
 //  Which stream last filled each window, index by voice. NOT in the swapped block:
 //  it describes the WINDOW, which outlives a stream's turn. A pair may give each
-//  stream its own three windows (nothing to do after a swap) or name the same three
-//  for both -- and then the pages the other stream left in them are not this one's,
-//  so the seat below has to fetch again. The two cases need no flag: a window a
-//  stream filled itself still holds its pages whatever has run since.
+//  stream its own three windows or name the same three for both; either way the
+//  other stream's tick leaves its own mark here, so a seat that finds a different
+//  stream's tag fetches again before trusting the window. The tag is per VOICE, not
+//  per window address, so the same refill happens in both arrangements: naming one
+//  set for both streams buys three pages, not the DMAs.
 WinFilledBy:            .byte 0,0,0
 
 //  The two runs above are what a second stream costs and what a swap copies. A new
@@ -1624,16 +1625,14 @@ rc____11110:            lsr
 //  was placed: a plain 0-999 value any task can read, `sidMeasure` for stream 0
 //  (mono included) and `sidMeasure2` for stream 1, because a pair plays two
 //  streams that each declare their own. The two are adjacent, so Y picks the word
-//  and one store site serves both. The high part arrives in the command byte's two
-//  top bits (pattern aa011110), shifted right twice by the dispatch, so five shifts
-//  leave it in bits 1-0 -- A carries the command byte, which is why the resident
-//  flag is loaded into Y and never into A.
-rc___0111_1_MSN:        lsr                     // A = the measure's high part
-                        lsr
-                        lsr
-                        lsr
-                        lsr
-                        pha                     // parked while Y is formed
+//  and one store site serves both.
+//  A ALREADY HOLDS THE HIGH PART when this label is reached: the dispatch shifts the
+//  command byte six times in total (one here in RouteCommand and five along the
+//  chain), which turns `aa011110` into `000000aa` -- the two bits the label names.
+//  Shifting again would clear them, and every measure over 255 would be published
+//  256 too low. A is the only place those bits exist, which is why the resident flag
+//  is loaded into Y and never into A.
+rc___0111_1_MSN:        pha                     // the high part, parked while Y is formed
                         lda sidResident         // y = 0 for the left, 2 for the right
                         asl
                         tay

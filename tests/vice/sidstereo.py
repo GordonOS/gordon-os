@@ -42,10 +42,12 @@ def make_test_pair(image):
     command line is never touched.
 
     It also writes `msnum.mus`/`msnum.str`: `tetris` -- which declares no measure in
-    any voice -- with `MS# 5` at the head of the left half's voice 1 and `MS# 9` at
+    any voice -- with `MS# 300` at the head of the left half's voice 1 and `MS# 700` at
     the head of the right half's. The two halves are otherwise the same tune, so a
     word shared between the streams would read the same number twice, and neither
-    stream can declare again to hide it."""
+    stream can declare again to hide it. **Both are above 255 on purpose**: the
+    measure's high part rides in the command byte's two top bits, and a small value
+    has a zero high byte whichever way the decoder is written."""
     import reufs
     out = ROOT / "temp" / "sidstereo-image.bin"
     shutil.copyfile(image, out)
@@ -53,15 +55,18 @@ def make_test_pair(image):
     tune = img.get("katmand.mus")
 
     def declared(base, measure):
-        assert base[8:10] != bytes([0x1E, measure]), "the tune already declares it"
-        voice1 = (base[2] | (base[3] << 8)) + 2
+        """The tune with one `MS# measure` at the head of voice 1. The measure's high
+        part rides in the command byte's two top bits, so a value ABOVE 255 is what
+        proves the decoder keeps it -- 5 and 9 have a zero high part either way."""
+        head = bytes([0x1E | ((measure >> 8) << 6), measure & 0xFF])
+        voice1 = (base[2] | (base[3] << 8)) + len(head)
         return (bytes(base[:2])
                 + bytes([voice1 & 0xFF, voice1 >> 8, base[4], base[5], base[6], base[7]])
-                + bytes([0x1E, measure]) + bytes(base[8:]))
+                + head + bytes(base[8:]))
 
     tetris = img.get("tetris.mus")
-    img.put("msnum.mus", declared(tetris, 5))
-    img.put("msnum.str", declared(tetris, 9))
+    img.put("msnum.mus", declared(tetris, 300))
+    img.put("msnum.str", declared(tetris, 700))
     img.put("katmand.str", tune)
     img.save()
     return str(out)
@@ -278,13 +283,13 @@ try:
     s.cmd("sidrst", 2)
 
     # --- A4: the measure each stream declares ---
-    s.cmd("run sidplay msnum 1 0 0 3", 4)     # a pair: the left declares 5, the right 9
+    s.cmd("run sidplay msnum 1 0 0 3", 4)     # a pair: the left declares 300, the right 700
     check("A4: the player is running", sid_id(s) is not None)
     seen = set()
     for _ in range(24):
         seen.add(measures(s))
         time.sleep(0.25)
-    check("A4: each stream publishes its own declaration", seen == {(5, 9)},
+    check("A4: each stream publishes its own declaration", seen == {(300, 700)},
           str(sorted(seen)))
     print("msnum pair measures: %s" % sorted(seen), flush=True)
     kill_sidplay(s)

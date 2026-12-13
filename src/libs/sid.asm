@@ -7,17 +7,17 @@
 //      kSidPlay   call 31 -- play a tune, BLOCKING, at a given speed
 //      kSidHush   call 32 -- silence the SID and stop a running player
 //
-//  `kSidPlay` has ONE entry but TWO modes, because the call index space has no
-//  room for a third (its tables are flush against the gfx LUTs -- the same reason
-//  fp.lib is a single dispatching entry): `A` selects where the tune comes from.
-//       A = 0   kPtr = the `.mus` image in RAM
-//       A = 1   kPtr = a 9-byte config block naming an image in the REU filesystem
+//  `kSidPlay` has ONE entry and FIVE modes, because the call index space has no
+//  room for another (its tables are flush against the gfx LUTs -- the same reason
+//  fp.lib is a single dispatching entry): `A` selects where the tune comes from and
+//  which chip it goes to. `sidPlay`'s header lists all five; `5` and up are refused.
 //
-//  WARNING: ONLY AN EXACT 1 ASKS FOR THE REU; every other value takes the RAM path. That is
-//  not leniency, it is the safe default: the stream path reads nine bytes of whatever kPtr
-//  points at as a config block and then DMA's 256 bytes from the "filesystem offset" it finds
-//  there into the addresses the next six bytes name -- so a caller that forgot to set A would
-//  scatter writes across RAM, not merely play nothing. Set A on EVERY call.
+//  WARNING: DO SET A ON EVERY CALL. An unknown mode is refused rather than guessed at,
+//  but a caller that leaves whatever the last call left in A can still ask for a REAL
+//  mode it did not mean -- the paged modes read nine bytes of whatever kPtr points at
+//  as a config block and DMA 256 bytes from the "filesystem offset" it finds there into
+//  the addresses the next six bytes name, so the wrong mode scatters writes across RAM
+//  instead of merely playing nothing.
 //
 //  The player body itself is `sidplay.inc`, which
 //  is why the entry points are thin: this file owns the *policy* -- who may play,

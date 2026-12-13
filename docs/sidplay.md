@@ -47,7 +47,7 @@ it.
 | `3` | `.mus` + `.str` | `$D400` + `$DE00` | a pair, and **fail** (`? no .str`) if the right channel is not there |
 | `4` | `.mus` | `$D400` | one tune even when a `.str` exists |
 | `5` | `.mus` | both, same writes | **mirror**: one stream, every register write going to *both* chips a few instructions apart, so the second chip cannot drift from the first at all. For a tune that is not really stereo but should come out of two chips identically |
-| `6` | `.mus` | `$DE00` only | one tune on the second chip alone — the right half of a pair heard by itself, with `$D400` left untouched |
+| `6` | `.mus` | `$DE00` only | one tune on the second chip alone — the `.mus` you name, written to `$DE00` with `$D400` left untouched. It plays the tune's left channel through the second chip, **not** the `.str`: the pair's right channel is read only by mode `3`/`0` |
 
 The pair is refused when the machine has no second chip. Mode `3` then says so
 (`? no sid2`); the auto path drops to the left channel on its own rather than playing

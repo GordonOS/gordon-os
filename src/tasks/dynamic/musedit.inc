@@ -998,13 +998,15 @@ mhkGo:
     lda muHalf
     eor #1
     sta muHalf
-    jmp muStatus                // MU_STR is the reason
+    jsr muWinReset              // muWrsMake filled a window from the OTHER half's file,
+    jmp muStatus                //   and the page tag it left would serve those bytes to
+                                //   this half: forget every window's contents
 mhkShow:
     jsr muTuneView
     jsr muRedrawAll             // the window keeps its row and its offset: a switch
-    ldx #MU_GRID_TOP            //   shows the other half where the first one was,
-    lda muLnTbHi,x              //   so pressing V twice comes back to the same place
-    cmp #$ff
+    ldx #0                      //   shows the other half where the first one was,
+    lda muLnTbHi,x              //   so pressing V twice comes back to the same place.
+    cmp #$ff                    //   MU_LNTB is indexed by band line, 0 = the top one
     bne mhkDone
     lda #0                      // the other half ends above that row, so its top is
     sta muTop                   //   all it has to show
