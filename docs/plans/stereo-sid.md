@@ -387,10 +387,12 @@ Real gaps, not verification. Each needs a decision before it can be closed.
    parameter, so the risk is concentrated: whether `$DE00` decodes as a second SID on a
    cartridge or a C64 Ultimate, and whether that machine's SID answers writes at a
    non-`$D400` base as the emulator does.
-4. **`musedit` cannot see the right half of a pair.** It opens `<name>.mus` only, so it
-   edits and plays the left channel of `axelf`/`jmsbnd` and is blind to the `.str`; and
-   because every entry point appends `.mus`, nothing can play a `.str` on its own. Out of
-   scope by decision (Â§2), but a user-visible gap.
+4. **`musedit` sees both halves now.** It opens `<name>.mus` **and** `<name>.str`, keeps a
+   working copy of each (`<base>.wrk`, `<base>.wrs`), switches between them with `V`, saves
+   both with one `SHIFT`+`S`, and plays the pair on two chips. The gap this item described --
+   an editor blind to the right half, and no entry point that could play a `.str` on its
+   own -- is closed by `sid.lib` mode `4` (one tune on the second chip) and by the editor's
+   pair block. See `docs/musedit.md` and `docs/plans/musedit-stereo.md`.
 5. **Nothing in CI runs the player.** The pair path rests on `tests/vice/sidstereo.py`,
    which is a script somebody has to start; no workflow boots VICE.
 6. **`$D420` is accepted but never exercised.** `sidPlayDual` admits any 32-byte-aligned

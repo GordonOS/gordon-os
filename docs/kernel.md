@@ -602,12 +602,23 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > chip. **`A` is the mode**: `0` = the image is in RAM at `kPtr`, `1` = a 9-byte
 > config block naming the file offset and three REU windows, `2` = a `.mus` +
 > `.str` pair on two chips (a 20-byte config), `3` = mirror — one streamed tune
-> written to both chips, the second chip's base in `kArg+6`/`kArg+7`. `4` and up
-> are refused. See [lib-sid.md](lib-sid.md).
+> written to both chips, the second chip's base in `kArg+6`/`kArg+7`, `4` = one
+> streamed tune on the second chip alone, which is the right half of a pair heard
+> by itself. `5` and up are refused.
+>
+> **A pair may name its windows twice.** Each stream's nine bytes carry three
+> REU windows, and the caller chooses what that costs by what it writes there: three
+> per stream keep their pages until the voice they belong to crosses into another
+> one, while naming the same three for both streams costs three pages less and one
+> page DMA per voice whenever a voice reads a new command after a swap. The player
+> records which stream filled each window (`WinFilledBy`) and refills one that
+> belongs to the other, so neither arrangement can be got wrong. See
+> [lib-sid.md](lib-sid.md).
 >
 > **Two chips.** A pair keeps one stream resident and swaps the other through a
-> per-stream REU shadow (`$F9:$4000`, `$F9:$4200` — 512 B each, one 366 B image
-> per stream), ticks both inside the same jiffy, and publishes the second chip's
+> per-stream REU shadow (`$F9:$4000`, `$F9:$4200` — 512 B each, one 355 B image
+> per stream: 334 B of work memory and the 21-byte stream block), ticks both inside
+> the same jiffy, and publishes the second chip's
 > base at `$401E/$401F` so anything without the player's state — `kSidHush`,
 > `sidrst`, `kill` — can still silence it. A mirror play writes each register to
 > both chips through one output routine, so the chips cannot differ in phase at

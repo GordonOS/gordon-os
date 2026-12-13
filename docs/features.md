@@ -247,6 +247,11 @@ See [lib-gfx.md](lib-gfx.md).
   change its palette or switch a screen at a chosen point in the music. It is zeroed
   when a player claims the SID, and it is a level rather than a queue — a reader sees
   the newest value, not every change.
+- **A tune can be stereo.** A `.mus` beside its own `.str` is a *pair*: two
+  independent streams played at once, one per SID chip — the first at `$D400`, the second
+  at `$DE00` — each with its own clock, its own `FLG` and its own `MS#`. `run sidplay
+  axelf` plays the bundled pairs, and `musedit` edits and auditions both halves of one,
+  with `V` switching halves and keeping your place.
 - **`musedit` edits those tunes on the machine**: a three-voice grid with the note and its
   duration on one row, a playhead that follows the music line by line through the kernel's
   REU row scroll, three coloured dots on an eight-octave piano showing what each voice is

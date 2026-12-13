@@ -3,8 +3,8 @@
 The COMPUTE!'s Enhanced Sidplayer as a shared library: play a `.mus` tune —
 from a buffer in RAM, or straight out of the REU filesystem — and silence the
 SID. It is the player body that `sidplay.tsk` wraps, so any task can play music
-without carrying a copy of the player — `sidplay.tsk` itself is **742 bytes / 71
-fixups**.
+without carrying a copy of the player — `sidplay.tsk` itself is **1,117 bytes / 107
+fixups**, five of its own pages.
 
 | | |
 |---|---|

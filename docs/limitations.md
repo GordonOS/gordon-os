@@ -130,6 +130,16 @@ What is still a limitation: **nothing relocates a live block**, so a hole left b
 a small task is unusable by a bigger one until something of that size — or a
 neighbour's eviction — reclaims it.
 
+**A worked case is the music player.** `sid.lib` is 17 pages and has to load as
+*one run*, so a play from `musedit` succeeds only by evicting the shell and taking
+its 17-page block whole: with the editor up the map is 112 pages held and **one**
+free, and the only 17-page run that can appear is the shell's own. Three more pages
+in the editor and the shell goes at startup instead, `fswrite.lib` lands inside that
+block, and no 17-page run exists at all. A pair's second stream therefore shares the
+editor's three windows rather than taking three of its own — a page DMA per voice
+after each swap, paid in time instead of in pages. The measured maps are in
+`docs/plans/musedit-stereo.md`.
+
 **Working with it.** Treat `? no space in pool` as a *placement* problem: `kill`
 what you do not need, or reboot to reset the bitmap. Prefer tasks that exit.
 Keep large tasks out of the way of large loads. And note the other two

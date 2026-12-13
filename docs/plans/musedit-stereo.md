@@ -362,14 +362,24 @@ between.
     and the half 1 edits made before the switch are still there -- the two halves' edits stay
     in their own images.
 
-- [ ] **D3 -- the docs**
-  - *What*: `docs/musedit.md` (a pair section: the marker, `v`, `b`, the two scratches, how
-    a tune starts as a pair, what a save writes), `docs/lib-sid.md` (A = 4 and the per-stream
-    clock), `docs/memory-map.md` (the new published bytes), `docs/features.md`,
-    `docs/limitations.md` and `docs/plans/stereo-sid.md` 7.2 issue 4 (the editor was blind to
-    the right half), and the shipping docs if they promise otherwise.
-  - *Test*: `check-links.py`, `check-ascii.py`, `verify-jumptable-docs.ps1`,
-    `verify-inventory-docs.ps1` (call counts change with A = 4).
+- [x] **D3 -- the docs**
+  - *What was refreshed*: `docs/lib-sid.md` (the `sidplay` wrapper's real size, mode `4`, the
+    pair's optional shared window set), `docs/kernel.md` (the mode list, the shared-window
+    paragraph, the 355-byte swapped image per stream), `docs/dynamic-libraries.md` (mode `4`
+    was missing from the entry list), `docs/architecture.md` (the editor's real code size,
+    footprint and window arrangement; the `sidplay` row links its guide), `docs/features.md`
+    (a "a tune can be stereo" bullet), `docs/limitations.md` (the 17-page run as the worked
+    fragmentation case, and why a pair shares windows instead of taking pages), and
+    `docs/plans/stereo-sid.md` 7.2 issue 4 (the editor is no longer blind to the right half).
+    `docs/memory-map.md`, `docs/musedit.md` and `docs/sidplay.md` already described the
+    finished behaviour.
+  - *Found on the way*: an earlier PowerShell rewrite of `docs/architecture.md` had round-
+    tripped the file through CP1252 and left 276 mojibake lead bytes; the file is restored
+    from before that edit and both changes re-applied, so it is byte-clean (0 lead bytes,
+    170 real em dashes, LF endings).
+  - *Test*: `check-links.py` (58 files, 0 unresolved), `check-ascii.py`,
+    `verify-jumptable-docs.ps1` (88 headings), `verify-inventory-docs.ps1` (213 addresses,
+    297 call sites, 0 stale) -- all clean.
 
 - [ ] **D4 -- a scripted session**
   - *What*: `tests/vice/musedit-pair.py`: boot, open `axelf` as a pair, `v`, edit a note on
