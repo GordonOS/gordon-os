@@ -124,16 +124,32 @@ No playback in this phase, so a failure here cannot be a SID fault.
     in `dfClearDone`; it hit the games and any task that exits while something is swapped
     out, not musedit alone. Written up in the bug list.
 
-- [ ] **B2 -- `v` trades halves**
+- [x] **B2 -- `v` trades halves**
   - *What*: forget the held page per voice (`muWinReset`), point the window service at the
     other half's file record, re-walk the band, redraw, flip the marker. The score on screen
     then IS the other chip's music, and every key works on it.
-  - *Where*: `musedit.inc` -- the key loop, the file record the window service and the walk
-    read, the head's marker.
-  - *Test*: enter a note on half 1 row 1, press `v`, confirm the grid is the other half,
-    press `v` again and the note is back; the head's tempo and bar follow the half, and the
-    note is still there after a save and a re-open.
-  - *Size*: ~80 B.
+  - *How*: the half's names, working record and length words live in two interchangeable
+    29-byte blocks and `muHalfSwap` exchanges them (`muSsA`/`muSsB`), so every routine that
+    opens, pages or saves a tune -- `muFsArg`, `muSFArg`, `muSFrecArg`, the save's rename
+    target -- keeps working on the half on screen with no branch of its own. A half's working
+    file is built from its own file the first time it is visited (`muWrsMake`, which reuses
+    `muLdPull` and `muLdCheck` from the load path) and reused after that, so unsaved edits
+    survive a switch. The undo stack is emptied on a switch: its records patch the image the
+    edit was made in. `muTuneView` (the windows, the player's config, the row unit) is the
+    startup block, now shared by startup and a switch.
+  - *Where*: `musedit.inc` -- `muHalfSwap`, `muWrsMake`, `muHalfKey` (the `v` key), `muSsA`/
+    `muSsB`, `muLen2`, `muHalf`, `muLdPull` (extracted from `muLdOpen`), `muTuneView`
+    (extracted from `muMainGo`), `muScrDrop` (drops both working files);
+    `assets/ui/musedit-msgs.txt` gains `M_SID2`; `docs/musedit.md` gains *A tune in two
+    halves*.
+  - *Test*: `tests/vice/musedit.py` -- `axelf` shows `axelf 1`, `v` shows `axelf 2` with the
+    other half's music, a note entered there saves with `? saved` and is still there after a
+    re-open, `v` back finds half 1 unchanged, `v` is refused while the music runs, half 1's
+    unsaved edit survives a trip to half 2 and back, `commodo` answers `? no .str`, and the
+    image the session leaves has `.str` rewritten, `.mus` untouched and no working files.
+    Passed.
+  - *Size*: measured **+226 B** (`musedit` 17,691 -> 17,917, still 70 code pages, 106 in the
+    pool, margin 7), of which 24 B is the fifth name buffer and 5 B the second record.
 
 - [ ] **B3 -- a save writes both halves, and only what exists**
   - *What*: `SHIFT+S` writes `<base>.mus` from `.wrk` and `<base>.str` from `.wrs`, but the

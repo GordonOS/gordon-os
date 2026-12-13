@@ -68,14 +68,14 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C`.
 - 44 of them have at least one call site in the current source tree; 10 have
   none.
-- **294 total call sites** found across `src/`.
+- **297 total call sites** found across `src/`.
 
 ## By library
 
 | Library | Note | Calls | Total call sites |
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, eager | 3 | 3 |
-| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 40 |
+| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
 | [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 38 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 22 |
@@ -83,7 +83,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 69 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 70 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 23 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
@@ -132,7 +132,7 @@ No call sites in the current source tree.
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kReuWriteAt`](#kreuwriteat) | `$E102` | 14 | 7 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
-| [`kReuDelete`](#kreudelete) | `$E08A` | 11 | 7 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
+| [`kReuDelete`](#kreudelete) | `$E08A` | 13 | 7 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
 | [`kReuCreate`](#kreucreate) | `$E0F9` | 8 | 5 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
 | [`kReuRename`](#kreurename) | `$E0AB` | 4 | 3 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
 | [`kReuSave`](#kreusave) | `$E084` | 2 | 2 | Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area. |
@@ -158,11 +158,11 @@ No call sites in the current source tree.
 
 `$E08A` — Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away.
 
-**11 calls** across 7 file(s):
+**13 calls** across 7 file(s):
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/musedit.inc` | 4 |
+| `src/tasks/dynamic/musedit.inc` | 6 |
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
@@ -647,7 +647,7 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kReuOpen`](#kreuopen) | `$E0FC` | 30 | 11 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
+| [`kReuOpen`](#kreuopen) | `$E0FC` | 31 | 11 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuReadAt`](#kreureadat) | `$E0FF` | 28 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
 | [`kReuDirEntry`](#kreudirentry) | `$E081` | 11 | 7 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 
@@ -655,11 +655,11 @@ No call sites in the current source tree.
 
 `$E0FC` — Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
 
-**30 calls** across 11 file(s):
+**31 calls** across 11 file(s):
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/musedit.inc` | 7 |
+| `src/tasks/dynamic/musedit.inc` | 8 |
 | `src/tasks/dynamic/grpaint.inc` | 5 |
 | `src/tasks/dynamic/basic.asm` | 4 |
 | `src/tasks/dynamic/edit.inc` | 4 |
@@ -816,28 +816,24 @@ No call sites in the current source tree.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVOff
 
 `$42A8` — Stop multiplexing and take the hook out, so the library can be released.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVPos
 
 `$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVUpdate
 
 `$42A5` — Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none).
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSpriteVHide
 
 `$42A2` — Stop drawing a virtual sprite; `A` = virtual.

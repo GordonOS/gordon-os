@@ -8,7 +8,7 @@
 //  each NUL terminated. muMsg DMAs the front of a record (MU_MSG_BUF
 //  bytes, in musedit.inc) into its buffer and points the text at it, so a
 //  string costs no code page at all.
-.const MU_MSG_COUNT = 40
+.const MU_MSG_COUNT = 41
 .const MU_MSG_SLOT = 64
 .const M_LANES      = 0
 .const M_TEM2       = 1
@@ -49,7 +49,8 @@
 .const M_UNDONE     = 36
 .const M_BAD_TEMPO  = 37
 .const M_SID1       = 38
-.const M_NOSTR      = 39
+.const M_SID2       = 39
+.const M_NOSTR      = 40
 
 // The length of each message, for a layout that depends on it: the bar's
 // labels sit in fixed cells, so their width is not decoration. The longest
@@ -94,13 +95,14 @@
 .const M_UNDONE_LEN = 27
 .const M_BAD_TEMPO_LEN = 15
 .const M_SID1_LEN   = 2
+.const M_SID2_LEN   = 2
 .const M_NOSTR_LEN  = 9
 .const MU_MSG_MAX_LEN = 40
 
 // The command mnemonics, appended to the same file after the slots and on a
 // page boundary: a field is MU_MN_FIELD bytes and id N sits at (N - 1) * 4,
 // so the read's offset is that and its page is M_MN_BASE's own.
-.const M_MN_BASE = 2560
+.const M_MN_BASE = 2816
 .const MU_MN_COUNT = 49
 .const MU_MN_FIELD = 4
 .const MU_MN_TEM    = 1

@@ -420,18 +420,7 @@ muWinTaken:
     bcc muMainGo
     jmp muPtrRefuse             // muLoad left the reason in MU_STR
 muMainGo:
-    jsr muWinReset              // the windows outlived the last image: forget it
-    jsr muSidCfg                // the child's kSidPlay config: the file and its windows
-    jsr muFindTempo             // the tempo the first note will hear
-    jsr muUnitNow               // the row unit that tempo falls into
-    jsr muTrScan                // a triplet or second dot anywhere means the rows
-    bcc muUnitAuto              //   must be thirds, or the onsets fall between them
-    lda #2
-    sta muUnitRef
-    jsr muUcValid
-    bcs muUnitAuto              // this tempo's plain unit does not divide by three
-    jsr muUnitApply
-muUnitAuto:
+    jsr muTuneView              // the image's own windows, player and row unit
     jsr muMusicInit             // spawn the music child
     lda #$18                    // the armed length: a 16th until the bar says
     sta muDurArm                //   otherwise
@@ -531,13 +520,16 @@ muPnBad:
     sec
     rts
 
-// --- muNameSetup -- the FS names: the base name with .mus, .wrk, .tmp and .str on the end ---
+// --- muNameSetup -- the FS names: the base name with .mus, .wrk, .tmp, .str and
+//     .wrs on the end ---
 //  FS names are SCREEN CODES, so the letters come from character literals under
 //  the file's encoding, not from a PETSCII string. A 7-character base reaches
-//  exactly the 11 the filesystem allows, so all four names fit.
+//  exactly the 11 the filesystem allows, so all five names fit; the byte after a
+//  name is the NUL and is never written, because a shorter name never reaches it
+//  and the buffers are zeroed image data.
 //  The extensions are one string of three letters per name, in name order, so Y is
-//  the LETTER position and muExtTab+0, +3, +6 and +9 are the four rows -- one Y
-//  addresses all four names and the three letters are one loop, not twelve stores.
+//  the LETTER position and muExtTab+0, +3, +6, +9 and +12 are the five rows -- one
+//  Y addresses all five names and the three letters are one loop, not fifteen stores.
 muNameSetup:
     ldx #0
 muNsLp:
@@ -547,7 +539,8 @@ muNsLp:
     sta muFsName,x
     sta muSFName,x
     sta muTmpName,x
-    sta muStName,x
+    sta muFsName2,x
+    sta muSFName2,x
     inx
     bne muNsLp                  // a 7-character name ends the loop, never wraps
 muNsExt:
@@ -555,7 +548,8 @@ muNsExt:
     sta muFsName,x
     sta muSFName,x
     sta muTmpName,x
-    sta muStName,x
+    sta muFsName2,x
+    sta muSFName2,x
     inx
     ldy #0
 muNsCh:
@@ -566,22 +560,19 @@ muNsCh:
     lda muExtTab+6,y            // '.tmp'
     sta muTmpName,x
     lda muExtTab+9,y            // '.str'
-    sta muStName,x
+    sta muFsName2,x
+    lda muExtTab+12,y           // '.wrs'
+    sta muSFName2,x
     inx
     iny
     cpy #3
     bne muNsCh
-    lda #0
-    sta muFsName,x
-    sta muSFName,x
-    sta muTmpName,x
-    sta muStName,x
     rts
 
-//  muExtTab -- the four extensions, three letters each in name order, so Y is the
-//  LETTER position and the rows sit at +0, +3, +6 and +9.
+//  muExtTab -- the five extensions, three letters each in name order, so Y is the
+//  LETTER position and the rows sit at +0, +3, +6, +9 and +12.
 muExtTab:
-    .text "muswrktmpstr"        // .mus, .wrk, .tmp, .str
+    .text "muswrktmpstrwrs"     // .mus, .wrk, .tmp, .str, .wrs
 
 // ==========================================
 //  The tune image
@@ -802,13 +793,13 @@ muWinFlush:
 //  The right-hand half's file is what makes a tune a pair, the same test
 //  sidplay's auto mode makes, so the editor keeps no mode of its own that could
 //  disagree with the filesystem. Absent means a mono tune: one image, and the
-//  half keys have nothing to act on. It runs BEFORE muLoad, which is what lets it
+//  half key has nothing to act on. It runs BEFORE muLoad, which is what lets it
 //  borrow muFrecPt's pointer -- muLoad overwrites that record immediately -- and
 //  muPair needs no clearing: the image is copied per instance, so it starts at 0.
 muPairProbe:
-    lda #<muStName
+    lda #<muFsName2
     sta kArg
-    lda #>muStName
+    lda #>muFsName2
     sta kArg+1
     jsr muFrecPt
     jsr kReuOpen
@@ -869,6 +860,112 @@ muScrOpen:
     jsr kReuOpen
 muSoRts:
     rts
+// --- muHalfSwap -- the two halves' names, records and lengths change places ---
+//  The editor edits ONE half at a time, and every routine that opens, pages or saves
+//  a tune reads block A -- so a half switch is one exchange and none of them needs to
+//  know there are two. The length words go with it: MU_LEN is the image's own, kept
+//  up to date by every edit, so a half that waits must be handed back its own.
+//  The undo stack is emptied: a record patches the image the edit was made in, which
+//  is the other half's now.
+//  Clobbers A, X, Y.
+muHalfSwap:
+    ldx #0
+mhsLp:
+    lda muSsA,x
+    pha
+    lda muSsB,x
+    sta muSsA,x
+    pla
+    sta muSsB,x
+    inx
+    cpx #(muSsB - muSsA)
+    bne mhsLp
+    ldx #0
+    ldy #MU_LEN                 // MU_LEN, MU_LEN+1, MU_FLEN, MU_FLEN+1, in order
+mhsLen:
+    lda (dataPtr),y
+    pha
+    lda muLen2,x
+    sta (dataPtr),y
+    pla
+    sta muLen2,x
+    iny
+    inx
+    cpx #4
+    bne mhsLen
+    ldx #3
+    lda #0
+mhsClr:
+    sta muUndoTop,x
+    dex
+    bpl mhsClr
+    rts
+
+// --- muWrsMake -- the half on screen's working file, built from its own file ---
+//  Called with the swap already done, so the name and record it uses belong to the
+//  half on screen. A stale working file goes first: an earlier session's image is
+//  not this half's music.
+//  Out: C=0 the working file holds the image; C=1 MU_STR holds the reason.
+muWrsMake:
+    jsr muSFArg
+    jsr kReuDelete
+    jsr muFsArg
+    jsr muFrecPt
+    jsr kReuOpen
+    bcs mwmNoStr
+    jsr muLdPull
+    bcs mwmRts
+    jmp muLdCheck               // it has to be a tune before the walk reads it
+mwmRts:
+    rts
+mwmNoStr:
+    lda #M_NOSTR
+    jsr muMsgSet
+    sec
+    rts
+
+// --- muHalfKey -- V: the other half of a pair, on screen and under the keys ---
+//  A pair is one tune in two files and the editor edits one at a time: the exchange
+//  puts the other half's names, record and lengths in place, its working file is
+//  built on the first visit and reused after it (so edits made before a switch are
+//  still its own), and the view is re-derived and redrawn from the top of the tune.
+//  A mono tune has no second half, and the music cannot be switched under the player.
+muHalfKey:
+    lda muPair
+    bne mhkGo
+    lda #M_NOSTR
+    jmp muMsgGo
+mhkGo:
+    jsr muPlaying
+    bcs mhkRts
+    lda muHalf
+    eor #1
+    sta muHalf
+    jsr muHalfSwap
+    lda muHalf
+    beq mhkShow                 // the left half's working file has been there all along
+    ldy #MU_LEN                 // and a length of 0 says this half was never built
+    lda (dataPtr),y
+    iny
+    ora (dataPtr),y
+    bne mhkShow
+    jsr muWrsMake
+    bcc mhkShow
+    jsr muHalfSwap              // no working file: back to the half that has one
+    lda muHalf
+    eor #1
+    sta muHalf
+    jmp muStatus                // MU_STR is the reason
+mhkShow:
+    jsr muTuneView
+    lda #0
+    sta muTop
+    sta muTop+1
+    sta muToff
+    jmp muRedrawAll
+mhkRts:
+    rts
+
 // --- muSidCheck -- C=1 when another task is using sid.lib ---
 //  libStartPage is $FF until the library is actually LOADED, and only a load
 //  puts pages there; musedit declares sid.lib but does not call it until it
@@ -924,6 +1021,20 @@ muLdTry:
     bcc muLdOpen
     jmp muLdNew                 // not there: a new tune
 muLdOpen:
+    jsr muLdPull                // the opened record's file becomes the working image
+    bcs muLdBad
+    jmp muLdCheck
+muLdBad:
+    sec
+    rts
+
+// --- muLdPull -- the opened record's file becomes the working image ---
+//  In: the tune file's record is the instance buffer's (muFrecPt's), and nothing
+//  depends on the working file's contents. Out: C=0 the working file holds the
+//  image; C=1 MU_STR holds the reason.
+//  The whole file is the image, so its record's size is both the length and what
+//  is on disk; the copy fills the working file from it.
+muLdPull:
     //  --- the file's size is the record's first two bytes ---
     jsr muFrecPt
     ldy #0
@@ -947,7 +1058,8 @@ muLdOpen:
     bcs muLdNoScr
     jsr muLdCopy                // the tune's pages -> the working file
     bcs muLdNoScr
-    jmp muLdCheck
+    clc
+    rts
 muLdNoScr:
     lda #M_NO_SCR
     jsr muMsgSet
@@ -2814,7 +2926,9 @@ muDrawHead:
     jsr muNameAt
     lda muPair                  // a pair says which half is on screen; a mono tune
     beq mdhNoMark               //   has only one, so the row stays as it was
-    lda #M_SID1
+    lda muHalf                  //   the two markers are adjacent ids, one per half
+    clc
+    adc #M_SID1
     jsr muMsg
 mdhNoMark:
     lda #M_TEM2
@@ -4932,6 +5046,11 @@ muKeyNotDelBar:
     jsr muInsToggle
     jmp muKeyIdle
 muKeyNotMode:
+    cmp #'v'                    // V: the other half of a pair
+    bne muKeyNotHalf
+    jsr muHalfKey
+    jmp muKeyIdle
+muKeyNotHalf:
     cmp #MU_SPACE               // SPACE: toggle play/stop
     bne muKeyNotSpace
     jsr muPlayToggle
@@ -9463,6 +9582,26 @@ muScLp:
     bne muScLp
     rts
 
+// --- muTuneView -- point the editor at the image in the working file ---
+//  Every path that changes WHICH image is under the keys comes through here: the
+//  windows forget the previous image's pages, the player is pointed at the half's
+//  own file, and the row unit is re-derived from the tempo the first note will hear.
+//  Clobbers A, X, Y, kPtr and whatever the routines it calls do.
+muTuneView:
+    jsr muWinReset              // the windows outlived the last image: forget it
+    jsr muSidCfg                // the child's kSidPlay config: the file and its windows
+    jsr muFindTempo             // the tempo the first note will hear
+    jsr muUnitNow               // the row unit that tempo falls into
+    jsr muTrScan                // a triplet or second dot anywhere means the rows
+    bcc muTvRts                 //   must be thirds, or the onsets fall between them
+    lda #2
+    sta muUnitRef
+    jsr muUcValid
+    bcs muTvRts                 // this tempo's plain unit does not divide by three
+    jmp muUnitApply
+muTvRts:
+    rts
+
 // --- muMusicInit -- spawn the child once, at startup ---
 muMusicInit:
     lda #<muMusicThread
@@ -10674,9 +10813,13 @@ muQuitDrain:
     jsr syscall
     jmp muQuit                  // never reached
 
-// --- muScrDrop -- remove the working file, which the next load rebuilds ---
-//  Called from the exit path AFTER the music child is reaped: the player pages the
-//  same <base>.wrk through its own windows, so it must not be dropped under it.
+// --- muScrDrop -- remove the working files, which the next load rebuilds ---
+//  Both halves' go: the pair's two working names are always <base>.wrk and
+//  <base>.wrs, in one order or the other, so deleting the block A name and the block
+//  B name covers them whichever half is on screen (a delete of a file that was never
+//  built fails harmlessly).
+//  Called from the exit path AFTER the music child is reaped: the player pages
+//  the same working file through its own windows, so it must not be dropped under it.
 //  A delete is a tombstone, so the space is freed by `compact`, not here; the test on
 //  the library matters because kReuDelete leaves the task through libFailExit when
 //  fswrite.lib cannot load.
@@ -10687,6 +10830,11 @@ muScrDrop:
     cmp #$ff
     beq muSdRts                 // the library never loaded: there is no file to drop
     jsr muSFArg
+    jsr kReuDelete
+    lda #<muSFName2             // and the other half's, whichever half is on screen
+    sta kArg
+    lda #>muSFName2
+    sta kArg+1
     jmp kReuDelete
 muSdRts:
     rts
@@ -10760,12 +10908,25 @@ muNewTune:
 muNewTuneEnd:
 .assert "the new-tune image", (muNewTuneEnd - muNewTune) == 15 ? 1 : 0, 1
 
-muFsName:   .fill 12, 0         // <base>.mus in screen codes + NUL
-muSFName:   .fill 12, 0         // <base>.wrk, the working image
+//  The half's own files, in two interchangeable blocks: muHalfSwap exchanges them, so
+//  every routine that opens, pages or saves a tune works on the half on screen and
+//  never has to know there are two. Block A is the half on screen.
+muSsA:
+muFsName:   .fill 12, 0         // <base>.mus (or .str): the tune the half holds
+muSFName:   .fill 12, 0         // <base>.wrk (or .wrs): its working image
+muSFrec:    .fill 5, 0          // the working image's record: size lo/hi, base lo/mid/hi
+muSsB:
+muFsName2:  .fill 12, 0         // the other half's, waiting for the swap
+muSFName2:  .fill 12, 0
+muSFrec2:   .fill 5, 0
+muSsEnd:
+.assert "the two half blocks are the same size", (muSsB - muSsA) == (muSsEnd - muSsB) ? 1 : 0, 1
 muTmpName:  .fill 12, 0         // <base>.tmp, the name a replacement is built under
-muStName:   .fill 12, 0         // <base>.str, the right-hand half of a pair
-muPair:     .byte 0             // 1 = a .str is there: the tune has two halves
-muSFrec:    .fill 5, 0          // its record: size lo/hi, base lo/mid/hi
+muPair:     .byte 0             // 1 = a <base>.str is there: the tune has two halves
+muHalf:     .byte 0             // the half on screen: 0 = the left one, 1 = the right
+muLen2:     .fill 4, 0          // the other half's MU_LEN/MU_FLEN, while it waits
+.assert "the length words are adjacent", MU_FLEN == MU_LEN+2 ? 1 : 0, 1
+.assert "the half markers are adjacent ids", M_SID2 == M_SID1+1 ? 1 : 0, 1
 //  (the state that lives in zero page is declared at the top of this file)
 muScrCnt:   .byte 0             // ...and a counter for it
 muScrLen:   .word 0             // ...and its length (256 is stored as a high byte of 1)
@@ -11017,6 +11178,7 @@ muHistRHi:  .fill 3*MU_HIST, 0
 // --- the undo stack and the dirty guard ---
 muUndoTop:  .word 0             // the next free byte in the stack (the stack top)
 muUndoLim:  .word 0             // the redo limit: actions undone are redoable to here
+.assert "the undo bounds are adjacent", muUndoLim == muUndoTop+2 ? 1 : 0, 1
 muRecOff:   .word 0             // the record being built/applied: image offset...
 muRecOld:   .byte 0, 0          // ...and the old bytes (oldN is 0 or 2)
 muRecStart: .word 0             // the record being undone starts here
