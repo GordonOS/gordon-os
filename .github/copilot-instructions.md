@@ -480,7 +480,7 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
   so an over-budget task **loads successfully** and then dies when its code first reaches
   the lazy library. `basic` is the tight case: 65 code + 26 `gfx.lib` + 8 `fp.lib` +
   2 `fsread.lib` + 8 `fswrite.lib` (its cold start opens a REU working file) = **109 of
-  115 pages, margin six** (`musedit` is 108, margin seven), so an extra page anywhere in
+  115 pages, margin six** (`musedit` is 107, margin eight), so an extra page anywhere in
   that chain eats most of what is left
   (`docs/bugs.md` #173). The filesystem is **two** libraries so that a read-only task
   does not hold the write half: `fsread.lib` (open/readAt/dirEntry, 2 pages, call

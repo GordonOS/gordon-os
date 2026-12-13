@@ -36,7 +36,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
-| Pool | 115 pages: `basic` **109** (margin 6), `musedit` **108** (margin 7) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Pool | 115 pages: `basic` **109** (margin 6), `musedit` **107** (margin 8) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 18,234 B (**198 B** before a 73rd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
@@ -1058,7 +1058,7 @@ reboots byte for byte (`reufs.py ls` before and after).
 
 **Effort:** Small to medium.
 
-**Why.** The two big tasks have little margin: `basic` **109** pages and `musedit` **108**,
+**Why.** The two big tasks have little margin: `basic` **109** pages and `musedit` **107**,
 against a 115-page pool. The 512 B above the pool is `scratchBuf` at `$C600-$C7FF`, and its
 real users fit it: the loader's 256-byte header and fixup chunks, `lib.inc`'s 256-byte header
 page, `scroll-slot`'s 320-byte pixel row, and `pcShadowScroll`'s shadow rows. The boot
@@ -1100,6 +1100,9 @@ scroll is already ~21k cycles.
 
 - [ ] Implemented and tested.
 
+**Status:** `mouse.lib` is 251 B of code and **1 page**; `gfx.lib`, `string.lib`, `ipc.lib`
+and `sid.lib` are unchanged.
+
 **Effort:** Small per library; finding the bytes is the work.
 
 **Problem and solution.** A library's footprint is its code rounded up to 256-byte pages.
@@ -1108,16 +1111,16 @@ holds them:
 
 | Library | Code | Pages | Shed to drop a page | Gains |
 |---|---:|---:|---:|---|
-| `mouse.lib` | 293 B | 2 | **37 B** | `musedit` 108 → 107, `grpaint` 70 → 69, `mousetest` 9 → 8 |
+| `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 69, `mousetest` 8 |
 | `gfx.lib` | 6,486 B | 26 | **86 B** | `basic` 109 → 108, `grpaint`, `hnydemo`, every gfx demo |
 | `string.lib` | 1,117 B | 5 | **93 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
 | `sid.lib` | 4,339 B | 17 | **243 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 51 → 50 |
 
-`mouse.lib` is the cheapest structural case: 80 of its 293 bytes are the per-task record
-(`MAX_TASKS × 4`). The button byte is needed only until the end of the read (the task's own
-stack survives the interrupts-on axis loop), and the two 6-bit positions leave four spare
-bits for the flags, so the record can shed 20-40 B; the rest is code.
+`mouse.lib` is done: the per-task record is 3 bytes (flags, x, y), the sample parks the
+button byte on the reader's own stack across the interrupts-on axis loop, and the merged
+enable/disable shares one record-index tail. The code is 251 B and the old build's outputs
+(A, C, `kArg+0..3`, both port registers, stack balance) are unchanged.
 
 **The shell/`sid.lib` pairing.** A `musedit` play works by evicting the shell and taking its
 **17-page** code block for `sid.lib`. A 16-page `sid.lib` still fits inside that block with
@@ -1213,7 +1216,7 @@ does not drift. Keep the ROWS labels stable — the ceiling file matches on them
 windows; a pair reuses the player's three. All six are allocated at startup, so the task
 carries the player's set while it is only editing.
 
-**What it buys.** Three pages at rest (`musedit` 108 → 105 if the budget models the resting
+**What it buys.** Three pages at rest (`musedit` 107 → 104 if the budget models the resting
 footprint; the play-time peak is unchanged), which is the state the editor is in almost all
 the time. A play already evicts the shell, so the allocation happens in the loosest pool the
 editor ever sees.

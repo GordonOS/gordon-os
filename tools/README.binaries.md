@@ -253,7 +253,7 @@ Key features:
   fixed 10,032-byte format. `run grview <name>` is its viewer, and
   `hires.pic`, `mc.pic`, `alf.pic` and `alfgs.pic` ship as samples. It is
   mouse-only and single-instance: its live footprint
-  is 70 of the pool's 115 pages, so a second `run grpaint` gets
+  is 69 of the pool's 115 pages, so a second `run grpaint` gets
   `? already running` rather than evicting the copy being drawn in.
 - **GordonAnim** - `run granim llama` plays a **full-screen animation** out of the
   REU filesystem: 360 multicolour frames at 24 fps (15 seconds), stored as 60

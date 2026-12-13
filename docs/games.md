@@ -80,7 +80,7 @@ Four properties shape every design decision:
 | A title screen | a `.bnr` custom-glyph banner, `banner <file> <row> <col>` | drawn once | [quick-start.md](quick-start.md) |
 | Keyboard | `kReadKey` (edge), `keybHeld` (level), `kReadString` | cheap — but see the drain rule | [programmers-guide.md](programmers-guide.md) → *Keyboard Input* |
 | Joystick | `joy.lib` — `kJoyCall`, `X` = port | 1 pool page, 99 bytes | [lib-joy.md](lib-joy.md) |
-| A mouse pointer | `mouse.lib` (1351) — see `grpaint` | 2 pool pages | [lib-mouse.md](lib-mouse.md) |
+| A mouse pointer | `mouse.lib` (1351) — see `grpaint` | 1 pool page | [lib-mouse.md](lib-mouse.md) |
 | Music | `sid.lib` — `kSidPlay` (blocking), `kSidHush` | 15 pool pages | [lib-sid.md](lib-sid.md) |
 | Sound effects | voice 3 of a `.mus` tune, left HLT, driven by the game | none | §12 below |
 | Level data, tile sets, long tunes | the REU filesystem (whole-file or fixed-size in place) | pool pages only for the buffers you hold | [kernel.md](kernel.md) → *REU Filesystem* |
@@ -701,12 +701,12 @@ programs cost:
 
 | Task | Pages | What it holds |
 |---|---|---|
-| `grpaint` | 70 | 31 code + `gfx.lib` 26 + `sprite.lib` 1 + `mouse.lib` 2 + the filesystem halves (2 + 8) |
+| `grpaint` | 69 | 31 code + `gfx.lib` 26 + `sprite.lib` 1 + `mouse.lib` 1 + the filesystem halves (2 + 8) |
 | `sprmult` | 13 | 6 code + `sprite.lib` 1 + `sprmult.lib` 6 |
 | `ticker` | 7 | 7 code, no library |
 | `pan` | 3 | 3 code, no library |
 | `basic` | 109 | 65 code + eager libraries + a working file — **4 pages of margin** |
-| `musedit` | 108 | — 5 pages of margin |
+| `musedit` | 107 | — 8 pages of margin |
 
 So a game with `gfx.lib` (27), the filesystem halves (10), `sprite.lib` (1) and
 `sprmult.lib` (6) has spent **44 pages before writing a line of its own** — leaving

@@ -37,9 +37,10 @@ its own instance data.
 Three properties matter to a consumer, and each is a deliberate choice:
 
 - **The state is PER TASK.** A library's `.byte` variables are one copy for every task
-  that declares it, so the reader keeps one 4-byte record per task, indexed by
-  `curTask`: the flags, the last position each axis was sampled at, and the button byte
-  that sample read. That is what lets **two tasks read the mouse at once** — a pot
+  that declares it, so the reader keeps one 3-byte record per task, indexed by
+  `curTask`: the flags, then the last position each axis was sampled at. The button byte
+  the sample reads rides the reader's own stack until the deltas are done, so it needs no
+  record slot. That is what lets **two tasks read the mouse at once** — a pot
   reports an ABSOLUTE position, so each reader differences against its own last sample
   and neither one consumes the other's movement. The device is still one stream: two
   readers see the same travel, which is the truth of one mouse. A consumer that wants
@@ -67,7 +68,7 @@ Three properties matter to a consumer, and each is a deliberate choice:
   by the newest reading: `grpaint` does exactly that over one displayed frame.
   A median or a debounce cannot -- a level noise at half duty is indistinguishable
   from a genuine one-count move.
-- **A read holds CIA #1 port A for ~570 cycles**, inside `SEI` (the read sequence
+- **A read holds CIA #1 port A for ~550 cycles**, inside `SEI` (the read sequence
   below). One keyboard scan is skipped, which recovers on the next tick; the
   sprite commit runs from the NMI, which `SEI` does not hold off.
 

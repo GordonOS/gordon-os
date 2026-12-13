@@ -700,7 +700,7 @@ while alive â€” the eager ones its `libMask` names plus the lazy ones it loads â
 | `sid.lib` | 4223 B | 17 |
 | `ipc.lib` | 1088 B | 5 |
 | `sprite.lib` | 230 B | 1 |
-| `mouse.lib` | 293 B | 2 |
+| `mouse.lib` | 251 B | 1 |
 | `joy.lib` | 99 B | 1 |
 | `screen.lib` | 247 B | 1 |
 | `sprmult.lib` | 1459 B | 6 |

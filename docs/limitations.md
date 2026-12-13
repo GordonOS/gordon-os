@@ -73,7 +73,7 @@ the kernel, which has 269 free. What that means in practice:
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
 - **The big tasks dominate.** `basic` needs roughly 65 pages of the 115 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
-  `musedit` needs **108 of the 115** — 72 pages of code plus the libraries it
+  `musedit` needs **107 of the 115** — 72 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
 - **`? already running` is per-task, and a second copy costs the full

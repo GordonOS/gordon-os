@@ -17,12 +17,13 @@
 //      Anything else in A: C=1, nothing changed.
 //
 //  THE STATE IS PER TASK. A library's `.byte` variables are one copy for every task
-//  that declares it, so the reader's record -- the flags, the last position each axis
-//  was sampled at, and the button byte that sample read -- is one 4-byte record PER
-//  TASK, indexed by `curTask`. That is what lets two tasks read the mouse at once: a
-//  pot reports an ABSOLUTE position, so each reader differences against its OWN last
-//  sample and neither one consumes the other's movement. The stream is still one
-//  device -- two readers see the same travel, which is the truth of one mouse.
+//  that declares it, so the reader's record -- the flags and the last position each
+//  axis was sampled at -- is one 3-byte record PER TASK, indexed by `curTask`. That
+//  is what lets two tasks read the mouse at once: a pot reports an ABSOLUTE position,
+//  so each reader differences against its OWN last sample and neither one consumes
+//  the other's movement. The button byte the sample reads rides the reader's own
+//  stack until the deltas are done, so it needs no record slot. The stream is still
+//  one device -- two readers see the same travel, which is the truth of one mouse.
 //  A consumer that needs its own 16-bit total still integrates the deltas itself
 //  (which is what lets it clamp), exactly as `mousetest` does.
 //
@@ -84,14 +85,22 @@ mouseCode:
 .const MOUSE_DDRA      = %11000000
 .const MOUSE_BTN_MASK  = %00111111
 
-// --- the wait after the select, in `dey`/`bne` iterations of 5 cycles each ---
+// --- the wait after the select, in `dex`/`bne` iterations of 5 cycles each ---
 //  110 x 5 = 550 cycles: past the 512-cycle resample the pot lines are latched
 //  on, and the shortest wait that is enough.
 .const MOUSE_HOLD = 110
 
 // --- the per-task record's flag bits ---
+//  The whole record is 3 bytes -- flags, then x, then y -- so both flags live in
+//  the first byte and the axes stay clean 6-bit positions.
 .const MOUSE_FLAG_ON     = %00000001  // this task is tracking
 .const MOUSE_FLAG_PRIMED = %00000010  // ...and has a previous sample to difference
+
+// --- mouseRefuse -- unknown opcode, or MOUSE_READ while disabled ---
+//  C=1 and nothing changed. A is not part of the contract.
+mouseRefuse:
+    sec
+    rts
 
 // ==========================================
 //  mouseExec -- kMouseCall: the library's one call entry
@@ -100,37 +109,32 @@ mouseCode:
 //  which is what tells a wrong libMask from a wrong opcode: a task that never
 //  declared LIB_MOUSE reaches `libTrap` instead, and this entry is never patched.
 mouseExec:
-    cmp #MOUSE_READ
+    tay                          // Y = opcode; MOUSE_READ = 0 sets Z
     beq mouseRead
-    cmp #MOUSE_ENABLE
+    cpy #MOUSE_ENABLE
     beq mouseEnable
-    cmp #MOUSE_DISABLE
-    beq mouseDisable
-    sec                          // unknown opcode: refuse
-    rts
-
-// --- mouseEnable -- start tracking THIS task ---
-mouseEnable:
-    ldx curTask
-    txa
-    asl
-    asl                          // curTask * 4: this task's record
-    tay
-    lda #MOUSE_FLAG_ON           // the priming bit stays CLEAR: the next read records
-    sta mouseState,y             //   the position and reports a zero delta
-    clc
-    rts
+    cpy #MOUSE_DISABLE
+    bne mouseRefuse              // not 0/1/2: refuse
+    // MOUSE_DISABLE: fall through
 
 // --- mouseDisable -- stop tracking THIS task ---
 //  Nothing is uninstalled: a read takes the CIA port for itself each time and
 //  hands it back, so there is no state outside this library to put right.
 mouseDisable:
-    ldx curTask
-    txa
+    ldx #0                       // the whole flags byte: off, and not primed
+    beq mouseSet                 // always
+
+// --- mouseEnable -- start tracking THIS task ---
+mouseEnable:
+    ldx #MOUSE_FLAG_ON           // the priming bit stays CLEAR: the next read records
+                                 //   the position and reports a zero delta
+mouseSet:
+    lda curTask
     asl
-    asl
+    clc
+    adc curTask                  // curTask * 3: this task's record
     tay
-    lda #0
+    txa
     sta mouseState,y
     clc
     rts
@@ -146,13 +150,12 @@ mouseRead:
     ldy curTask
     tya
     asl
-    asl                          // curTask * 4: this task's record
+    clc
+    adc curTask                  // curTask * 3: this task's record
     tay
-    lda mouseState,y
+    lda mouseState,y             // the flags
     and #MOUSE_FLAG_ON
-    bne mouseSample              // this task is tracking
-    sec                          // disabled: read nothing, publish nothing
-    rts
+    beq mouseRefuse              // disabled: read nothing, publish nothing
 
 mouseSample:
     php
@@ -167,28 +170,26 @@ mouseSample:
     sta $dc00                    //   resample its pot lines, so select the other
     lda #MOUSE_SEL_PORT2         //   port first and then the one wanted
     sta $dc00
-    jsr mouseHold                // let the SID complete a conversion
+    ldx #MOUSE_HOLD              // let the SID complete a conversion
+mouseHoldLp:
+    dex
+    bne mouseHoldLp
     lda $d419                    // POTX -- the selected port's x axis
     sta kArg                     // ...published as it is read: the raw pair IS the
     lda $d41a                    //   caller's kArg+0/+1
     sta kArg+1
-    //  The buttons go into this task's OWN record, because the axes below run with
-    //  the interrupts on and a shared byte could be rewritten under them.
-    ldy curTask
-    tya
-    asl
-    asl
-    tay                          // this task's record
     lda $dc00                    // the buttons, PA5..PA0, active low
     and #MOUSE_BTN_MASK
-    sta mouseState+3,y
+    tax                          // parked in X across the port restore
     pla
     sta $dc00                    // both registers back as they were found
     pla
     sta $dc02
     plp
+    txa
+    pha                          // the buttons ride this task's stack over the axes
 
-    lda mouseState,y             // the flags
+    lda mouseState,y             // the flags (Y is still this task's record)
     and #MOUSE_FLAG_PRIMED
     beq mouseFirst               // no previous sample yet: record it, report a zero
 
@@ -217,7 +218,7 @@ mouseStored:
     inx
     cpx #2
     bcc mouseAxis
-    lda mouseState,y             // the buttons (Y is the record's last byte by now)
+    pla                          // the buttons the sample parked
     clc
     rts
 
@@ -240,31 +241,17 @@ mouseFirst:
     lda #0
     sta kArg+MOUSE_DELTA_X
     sta kArg+MOUSE_DELTA_Y
-    lda mouseState+3,y           // the buttons the sample read
+    pla                          // the buttons the sample parked
     clc
-    rts
-
-// --- mouseHold -- burn the >512 cycles a settled conversion needs ---
-//  WARNING: this runs inside the read's SEI window, so the kernel's tick is held
-//  for the whole of it (~570 cycles including the call overhead): one keyboard
-//  scan is skipped, and a raster commit that lands past its deadline skips a
-//  frame. Both are recovered on the next tick, and the wait is what buys a
-//  settled ADC value.
-mouseHold:
-    ldy #MOUSE_HOLD
-mouseHoldLp:
-    dey
-    bne mouseHoldLp
     rts
 
 // ==========================================
 //  the reader's state -- ONE record PER TASK
 // ==========================================
-//  4 bytes a task, indexed by curTask: +0 the flags, +1 the x position mod 64, +2 the
-//  y position, +3 the buttons the last sample read. Per TASK rather than one shared
-//  copy because a pot reports an ABSOLUTE position: each reader differences against its
-//  own last sample, so two tasks reading the mouse at once each see the whole of the
-//  movement instead of taking turns at it.
-mouseState: .fill MAX_TASKS * 4, 0
+//  3 bytes a task, indexed by curTask: +0 the flags, +1 the x position mod 64, +2 the
+//  y position. Per TASK rather than one shared copy because a pot reports an ABSOLUTE
+//  position: each reader differences against its own last sample, so two tasks reading
+//  the mouse at once each see the whole of the movement instead of taking turns at it.
+mouseState: .fill MAX_TASKS * 3, 0
 
 mouseEnd:
