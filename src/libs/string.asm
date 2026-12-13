@@ -11,8 +11,8 @@
 //  ('*' any run incl. empty, '?' any single char).
 //  LAZY (lib id 4): loaded on the first call; the shell, which calls kReadString
 //  at every prompt, holds it for its whole life.
-//  byteToHex uses a LIB-LOCAL hexChars table (no fixed-address dep),
-//  like time.lib's timeLibBuf.
+//  byteToHex formats both digits through nibbleToHex, so the library carries no
+//  hex table of its own.
 
 .encoding "screencode_mixed"
 
@@ -231,47 +231,38 @@ stringLibSkipSpaces:
     ldy #0
 slibSkLoop:
     lda (kPtr),y
-    beq slibSkEnd               // null
+    beq slibSkDone              // null -> kPtr to the terminator, C=1
     cmp #$20
-    bne slibSkFound             // non-space
+    bne slibSkDone              // non-space -> kPtr to it, C=0
     iny
     bne slibSkLoop
-slibSkFound:
+slibSkDone:
     tya
     clc
-    adc kPtr                    // kPtr += Y
+    adc kPtr
     sta kPtr
     bcc slibSkReload
     inc kPtr+1
 slibSkReload:
     ldy #0
-    lda (kPtr),y
+    lda (kPtr),y                // the character kPtr now names
+    beq slibSkNull
     clc                         // C=0: non-space found
     rts
-slibSkEnd:
-    tya
-    clc
-    adc kPtr                    // kPtr += Y (to terminator)
-    sta kPtr
-    bcc slibSkEndR
-    inc kPtr+1
-slibSkEndR:
-    lda #0
+slibSkNull:
     sec                         // C=1: hit null
     rts
 
-// --- byteToHex -- A -> 2 hex chars at (kPtr) (lib-local hexChars) ---
+// --- byteToHex -- A -> 2 hex chars at (kPtr) ---
+//  Both digits go through nibbleToHex, so the library holds no hex table.
 stringLibByteToHex:
     pha
     lsr; lsr; lsr; lsr          // high nibble
-    tax
-    lda slibHexChars,x
+    jsr stringLibNibbleToHex
     ldy #0
     sta (kPtr),y
     pla
-    and #$0f                    // low nibble
-    tax
-    lda slibHexChars,x
+    jsr stringLibNibbleToHex    // ignores the upper nibble
     iny
     sta (kPtr),y
     rts
@@ -316,9 +307,6 @@ stringLibNibbleToHex:
 slibNtDigit:
     clc; adc #$30               // 0 -> '0', 9 -> '9'
     rts
-
-slibHexChars:
-    .text "0123456789abcdef"
 
 // ==========================================
 //  kReadString -- the line editor (call 30, string.lib's 8th entry)
@@ -471,7 +459,7 @@ slrNoop:
     jsr slrBlinkReset
     jmp slrLoop
 
-// --- the mode's request keys: leave the line open for the caller (C=1) ---
+// --- slrReqOlder/Newer/Comp -- the mode's request keys ---
 //  A = 1 (CRSR-up), 2 (CRSR-down) or 3 (the left-arrow key). The line stays as
 //  it is -- readStrLen and readStrPos are kept and readStrLost marks it -- so the
 //  caller redraws what it wants and calls again with the same buffer, which
@@ -487,15 +475,7 @@ slrReqComp:
 slrRequest:
     sta slrChar                 // the code, held across the blink reset
     jsr slrBlinkReset
-    lda readStrBuf; sta kPtr
-    lda readStrBuf+1; sta kPtr+1
-    ldy readStrLen
-    lda #0
-    sta (kPtr),y                // terminate the line where it stands
-    tya; clc; adc kPtr; sta kPtr
-    bcc slrReqTail
-    inc kPtr+1
-slrReqTail:
+    jsr slrTerminate
     lda #1; sta readStrLost     // the next call with this buffer resumes the line
     lda slrChar
     sec                         // C=1 -> A is a request code, not a length
@@ -664,15 +644,25 @@ slrCtpDone:
     rts
 slrReturn:
     jsr slrBlinkReset               // reset blink for clean restart
-    lda readStrBuf; sta kPtr    // restore buffer pointer
+    jsr slrTerminate                // Y = readStrLen
+    lda #0
+    sta readStrLen              // clear global so stale state isn't saved by switchView
+    clc
+    rts
+
+// --- slrTerminate -- null-terminate the line, kPtr past the terminator ---
+//  Out: buffer[readStrLen] = 0, kPtr = that cell + 1, Y = readStrLen.
+//  Clobbers A. X and Y: Y is the length.
+slrTerminate:
+    lda readStrBuf; sta kPtr
     lda readStrBuf+1; sta kPtr+1
-    ldy readStrLen              // Y = return value
-    lda #0; sta readStrLen      // clear global so stale state isn't saved by switchView
-    sta (kPtr),y                // null-terminate
-    // advance kPtr past terminator (like kPrintString convention)
+    ldy readStrLen
+    lda #0
+    sta (kPtr),y
     tya; clc; adc kPtr; sta kPtr
-    bcc slrRts; inc kPtr+1
-slrRts:
+    bcc slrTermDone
+    inc kPtr+1
+slrTermDone:
     rts
 
 // --- slrEnter -- the line's start: a fresh line, or the one left unfinished ---

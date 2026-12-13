@@ -9,7 +9,7 @@ jump-table entry.
 | Lib id | 4 (`LIB_STRING`, `libMask` `$0010`) |
 | Entries | 8 |
 | Load policy | lazy |
-| Size | 1,202 B of code — 5 pool pages |
+| Size | 1,155 B of code — 5 pool pages |
 | Source | `src/libs/string.asm` |
 | Kernel entry points | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, `kByteToHex`, `kHexDigit`, `kNibbleToHex`, `kReadString` |
 
@@ -35,7 +35,7 @@ Call indices (base 23 = `time` 3 + `fswrite` 6 + `gfx` 13 + `fp` 1):
 | 24 | `strcpy` | `(kPtr)` → `(srcPtr)`, null-terminated copy |
 | 25 | `strcmp` | `(kPtr)` vs `(srcPtr)` → Z=1 equal/match; `kArg`=0 exact, `kArg`=1 wildcard (`*`/`?`) |
 | 26 | `skipSpaces` | advance `kPtr` past `$20`; A = first non-space, C=1 at EOL |
-| 27 | `byteToHex` | A → 2 hex chars at `(kPtr)` (lib-local `hexChars`) |
+| 27 | `byteToHex` | A → 2 hex chars at `(kPtr)` (both digits via `nibbleToHex`) |
 | 28 | `hexDigit` | screen-code hex digit → nibble; C=1 on failure |
 | 29 | `nibbleToHex` | nibble (0–15) → screen-code hex char |
 | 30 | `readString` | `kReadString`, the line editor: `kPtr` = buffer, X = max length → Y = length |
@@ -101,15 +101,15 @@ Advance `kPtr` past leading space characters (`$20`).
 
 ### `kByteToHex` — `$E027`
 
-Convert a byte to two hex digit characters at `(kPtr)` (not advanced). Uses
-a **lib-local** `hexChars` table, so there is no fixed-address dependency on
-kernel data.
+Convert a byte to two hex digit characters at `(kPtr)` (not advanced). Both
+digits go through `nibbleToHex`, so the library holds no hex table.
 
 | | |
 |---|---|
 | **Input** | A = byte, `kPtr` = 2-byte destination |
-| **Output** | — |
-| **Clobbers** | A, X, Y |
+| **Output** | Y = 1 |
+| **Clobbers** | A, Y |
+| **Preserves** | X |
 
 ### `kHexDigit` — `$E078`
 

@@ -1101,9 +1101,14 @@ scroll is already ~21k cycles.
 - [ ] Implemented and tested.
 
 **Status:** `mouse.lib` is 251 B of code and **1 page**; `gfx.lib`, `ipc.lib` and `sid.lib`
-are unchanged. `string.lib` is 1,202 B and still **5 pages**: its `strcmp` was rewritten for
-speed first — the wildcard walk now costs a third of what it did — which added 85 B, so its
-page now needs another **178 B** (see *What string.lib would still need* below).
+are unchanged. `string.lib` is 1,155 B and still **5 pages**: its `strcmp` was rewritten for
+speed (the wildcard walk now costs a third of what it did) and then shaved back, so its page
+is **131 B** away — see *What string.lib would still need* below.
+
+**Where the value is.** `basic` and `musedit` — the two tasks that gate the pool — call
+nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 84 → 83, `dir`,
+`ps`, `del`, `format` and `ws`, which all have 30 pages of margin or more. `gfx.lib`'s 86 B
+lowers **`basic`** and every gfx task, so that is the row worth doing first.
 
 **Effort:** Small per library; finding the bytes is the work.
 
@@ -1115,7 +1120,7 @@ holds them:
 |---|---:|---:|---:|---|
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 69, `mousetest` 8 |
 | `gfx.lib` | 6,486 B | 26 | **86 B** | `basic` 109 → 108, `grpaint`, `hnydemo`, every gfx demo |
-| `string.lib` | 1,202 B | 5 | **178 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
+| `string.lib` | 1,155 B | 5 | **131 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
 | `sid.lib` | 4,339 B | 17 | **243 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 51 → 50 |
 
@@ -1124,26 +1129,26 @@ button byte on the reader's own stack across the interrupts-on axis loop, and th
 enable/disable shares one record-index tail. The code is 251 B and the old build's outputs
 (A, C, `kArg+0..3`, both port registers, stack balance) are unchanged.
 
-**What `string.lib` would still need.** Its 1,202 B sit 178 B above the 4-page boundary, and
-the editor is 780 B of it. The bytes are identified, in falling order of payoff:
+**What `string.lib` would still need.** Its 1,155 B sit **131 B** above the 4-page boundary.
+Three things were already done while measuring: `byteToHex` formats through `nibbleToHex`
+(its own 16-byte `hexChars` table is gone), `skipSpaces` has one exit tail, and `kReadString`
+has one terminate tail shared by RETURN and the mode's request keys. What is left:
 
-1. **An index-based wildcard walk** (~115 B, and no slower). The walk keeps `kPtr`/`srcPtr`
-   and moves them with 16-bit increments; keeping `nameIdx`/`patIdx`/`starNameIdx`/
-   `starPatIdx` in `kArg+2..+5` instead makes every advance and every backtrack a one-byte
-   `inc`/`sta`. This is the same walk `*.*` takes today.
-2. **Unify DEL's two paths** (~38 B). The end-of-line delete and the mid-line delete both
-   end with the cursor on the deleted cell and one space past the new end; the mid-line
-   path's shift-and-redraw does that with zero iterations, so the short path can go.
-3. **Merge the return and request tails** (~24 B). Both restore `kPtr`, write the
-   terminator at `readStrLen` and advance `kPtr` past it; only the return code differs.
-4. **Merged `skipSpaces` tails** (7 B), **`byteToHex` through `nibbleToHex`** instead of its
-   own table (10 B), a closer `slrLostKeep` (3 B).
+1. **An index-based wildcard walk** (~45 B). The walk keeps `kPtr`/`srcPtr` and moves them
+   with 16-bit increments; holding `patIdx`/`nameIdx`/`starPatIdx`/`starNameIdx` in
+   `kArg+2..+5` makes every advance and every backtrack a one-byte `inc`/`sta`. It costs
+   about 3 cycles a character, because each access then needs its own `ldy`.
+2. **One DEL path instead of two** (~19 B). The mid-line delete's shift-and-redraw already
+   does what the end-of-line delete does when `readStrPos == readStrLen`; it is slower per
+   keystroke, though, because the redraw walks the cursor into place from the line's start.
+3. **A dispatch table for the cursor keys** (~38 B) instead of the eight-way compare chain,
+   which needs an indirect `jmp` and so a zero-page pair the library may not own.
 
-That is ~197 B, and the cost is the **suffix fast path** (`*.tsk`/`*.com` answered as a
-suffix compare, item 3 of the speed work): it is 84 B, and it is what took `dir *.tsk` from
-1,083 to 388 cycles. So the page and that fast path are alternatives unless the editor is
-rewritten further; every item above except the DEL unification is measurable in py65
-against the current build, and the DEL change needs a run in VICE.
+Even all three leave it a few bytes short, and item 3 is the risky one. The bigger lever is
+the **suffix fast path** (`*.tsk`/`*.com` answered as a suffix compare): it is 84 B and it
+is what took `dir *.tsk` from 1,083 to 388 cycles, so the page and that fast path are
+alternatives, not additions. Given what the page is worth (see *Where the value is*), the
+fast path is the better half of the trade.
 
 **The shell/`sid.lib` pairing.** A `musedit` play works by evicting the shell and taking its
 **17-page** code block for `sid.lib`. A 16-page `sid.lib` still fits inside that block with
