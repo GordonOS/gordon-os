@@ -67,16 +67,21 @@ land on `stereo-sid` first. The third is what selective play needs.
     `sidFlag2` at 0, while `axelf`, `jmsbnd`, `commodo` and the rest never set it.
   - *Size*: measured **+16 B** (4,265 -> 4,281), still 17 pages, 71 spare; 1 B of kernel data.
 
-- [ ] **A3 -- a one-stream play on a named chip (`kSidPlay` `A = 4`)**
-  - *What*: the mono path with `SidChipLo/Hi` taken from the config and `sidStreamCount = 1`,
-    so the right half can be heard on its own chip. Refuse a `$DFxx` base and a `$00` high
-    byte, as the pair mode does.
-  - *Where*: `src/libs/sid.asm` (dispatch + validation), `src/libs/sidplay.inc` (the mode-1
-    body already does the work), and `src/tasks/dynamic/sidplay.asm` gains task mode `6` so
-    the mode has a caller the scripts can drive.
-  - *Test*: `run sidplay axelf 1 0 0 6` -- `$DE00` moves, `$D400` does not, `$401E/$401F`
-    reads `$00,$DE`. Added to `tests/vice/sidstereo.py`.
-  - *Size*: ~20 B of library code, ~25 B of `sidplay`.
+- [x] **A3 -- a one-stream play on a named chip (`kSidPlay` `A = 4`)**
+  - *What*: the mono path with `SidChipLo/Hi` taken from `kArg+6`/`kArg+7` and
+    `sidStreamCount = 1`, so the right half can be heard on its own chip. Refuses a base
+    whose low byte is not zero (the register offset is shared), a `$00` page and `$DF`, as
+    the pair mode does. The base is published at `$401E/$401F` like a dual play's, so a
+    hush after the player has gone still reaches the chip.
+  - *Where*: `src/libs/sid.asm` (`sidPlayOneChip` + the dispatch), and
+    `src/tasks/dynamic/sidplay.asm` gains task mode `6` (a second `spMirror` value, so the
+    streamed path passes `A = 4`), `docs/lib-sid.md` (both mode lists and *Two chips*),
+    `docs/architecture.md`.
+  - *Test*: `tests/vice/sidstereo.py` -- `run sidplay axelf 1 0 0 6` moves `$DE00`, leaves
+    every `$D400` register at zero, publishes `$00,$DE`, and a `kill` then hushes the second
+    chip through that published base. Passed.
+  - *Size*: measured **+35 B** (4,281 -> 4,316), still 17 pages, 36 spare; `sidplay` 1,099 ->
+    1,117 B, its pool row unchanged at 28 pages.
 
 - [ ] **A4 -- publish the bar number (optional, and useful to tasks)**
   - *What*: a task that wants to follow the music structurally has only `FLG` today, and

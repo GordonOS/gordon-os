@@ -137,8 +137,10 @@ sidCode:
 //                            sidPlayDual for the 20-byte block)
 //                        3 = MIRROR: one paged tune, every register write going
 //                            to this stream's chip AND to the chip named in
-//                            kArg+6/+7 (page-aligned; $DF00 is the REU). 4 and up
-//                            are refused.
+//                            kArg+6/+7 (page-aligned; $DF00 is the REU)
+//                        4 = one paged tune written to the chip named in
+//                            kArg+6/+7 alone (page-aligned), so the right half of a
+//                            pair can be heard on its own chip. 5 and up are refused.
 //          kPtr/kPtr+1 = mode 0: the .mus image, INCLUDING its 2-byte load
 //                        address (the song proper starts at +2)
 //                        mode 1/3: the config block described in the header
@@ -211,8 +213,10 @@ spNotMono1:
     bne spNotMirror
     jmp sidPlayMirror
 spNotMirror:
+    cmp #4
+    beq sidPlayOneChip
     cmp #0
-    bne sidPlayBad               // 4+ is a caller error: refuse, do not guess
+    bne sidPlayBad               // 5+ is a caller error: refuse, do not guess
     lda #0                       // mode 0: the image is in RAM at kPtr
     sta sidplay.StreamMode
     lda kPtr
@@ -222,6 +226,25 @@ spNotMirror:
     sta sidTuneHi
     sta sidplay.SidBaseHi
     jmp sidPlayGo
+
+//  A = 4: ONE paged tune, written to the chip the caller names in kArg+6/+7 -- the
+//  mode that lets a task play the right half of a pair on its own chip. The base is
+//  published like a dual play's, so a hush, `sidrst` or `kill` can still reach the
+//  chip after the player is gone. Page-aligned only: the register offset is shared
+//  between the base's page and the tune's windows. $DF00 is the REU.
+sidPlayOneChip:
+    lda kArg+6
+    bne sidPlayBad               // page-aligned bases only
+    lda kArg+7
+    beq sidPlayBad               // no chip named
+    cmp #$df
+    beq sidPlayBad               // $DF00 belongs to the REU
+    sta sidplay.SidChipHi
+    sta sidChip2Hi               // published, so a hush can find it
+    lda #0
+    sta sidplay.SidChipLo        // the base's low byte is zero
+    sta sidChip2Lo
+    jmp sidPlayStream
 sidPlayBad:
     lda #$FF                     // the claim must be given back, or the SID is
     sta sidOwner                 //   locked out for the rest of the session

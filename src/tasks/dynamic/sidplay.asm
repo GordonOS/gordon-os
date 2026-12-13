@@ -24,7 +24,9 @@
 //                  3 = a pair, and fail without a .str,
 //                  4 = one tune even when a .str exists,
 //                  5 = MIRROR: one tune, every register write going to BOTH chips,
-//                  so the second chip cannot drift from the first at all.
+//                  so the second chip cannot drift from the first at all,
+//                  6 = the RIGHT half on its own chip: one tune, every register
+//                  write going to the second SID at $DE00 and nothing to $D400.
 //
 //  This task is only a WRAPPER around sid.lib (lib 5): the player body lives
 //  there, behind kSidPlay (call 33) and kSidHush (call 34). The wrapper does
@@ -244,6 +246,12 @@ spNotStream:
     beq spSizeChoice
     cmp #5
     beq spMirrorGo
+    cmp #6
+    bne spNotChip2
+    lda #2                       // one stream, written to the second chip alone
+    sta spMirror
+    jmp spStream
+spNotChip2:
     cmp #3
     bne spModeAuto
     lda spHasStr
@@ -398,9 +406,12 @@ spStrMemOk:
     adc #0
     sta kPtr+1
     lda #1                       // sid.lib mode: paged from the REU, one chip --
-    ldy spMirror                 //   and 3 for mirror mode, which writes every
-    beq spCallPick               //   register to the second chip as well
+    ldy spMirror                 //   3 for mirror mode (every register to both chips),
+    beq spCallPick               //   and 4 for the second chip alone
     lda #3
+    cpy #2
+    bne spCallPick
+    lda #4
 spCallPick:
     sta spCallMode
     lda spDelay
@@ -728,7 +739,8 @@ spPitch:   .byte 0               // transpose in semitones, -12..+12
 spMode:    .byte 0               // 0 = auto, 1 = stream, 2 = RAM, 3 = pair, 4 = mono
 spNameLen: .byte 0               // the typed base name's length
 spHasStr:  .byte 0               // 1 = a ".str" was found beside this tune
-spMirror:  .byte 0               // 1 = mode 5: write the same tune to both chips
+spMirror:  .byte 0               // 0 = one chip, 1 = mode 5 (both chips), 2 = mode 6
+                                 //   (the second chip alone)
 spCallMode: .byte 1              // the sid.lib mode the streamed path passes
 spTmp:     .byte 0               // decimal accumulator
 spMsgLo:   .byte 0               // failure report: message pointer

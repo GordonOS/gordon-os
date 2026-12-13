@@ -238,6 +238,18 @@ try:
     check("A2: a new play starts with both flags at zero", flags(s) == (0, 0), str(flags(s)))
     kill_sidplay(s)
     s.cmd("sidrst", 2)
+
+    # --- A3: the right half alone, on the second chip ($D400 untouched) ---
+    s.cmd("run sidplay axelf 1 0 0 6", 4)
+    solo1, solo2 = trace(s, (CHIP1, CHIP2), n=10, gap=0.3)
+    check("A3: mode 6 moves the second chip", moves(solo2))
+    quiet = set(x for sample in solo1 for x in sample)
+    check("A3: mode 6 leaves the first chip silent", quiet == {0}, str(sorted(quiet)))
+    check("A3: mode 6 publishes the second base", base(s) == [0x00, 0xDE], "plays %s" % base(s))
+    kill_sidplay(s)
+    hushed = set(x for sample in trace(s, (CHIP2,), n=2)[0] for x in sample)
+    check("A3: killing mode 6 hushes the second chip", hushed == {0}, str(sorted(hushed)))
+    s.cmd("sidrst", 2)
 finally:
     s.close()
 
