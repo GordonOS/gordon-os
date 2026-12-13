@@ -1113,7 +1113,7 @@ holds them:
 |---|---:|---:|---:|---|
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 69, `mousetest` 8 |
 | `gfx.lib` | 6,486 B | 26 | **86 B** | `basic` 109 → 108, `grpaint`, `hnydemo`, every gfx demo |
-| `string.lib` | 1,117 B | 5 | **93 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
+| `string.lib` | 1,202 B | 5 | **178 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
 | `sid.lib` | 4,339 B | 17 | **243 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 51 → 50 |
 

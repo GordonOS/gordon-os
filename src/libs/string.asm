@@ -78,12 +78,13 @@ slibSmExact:
     ldy #0
 slibSmLoop:
     lda (kPtr),y
+    beq slibSmEnd               // this string ends here: equal iff the other does
     cmp (srcPtr),y
     bne slibSmDone              // differ -> Z=0
-    lda (kPtr),y
-    beq slibSmDone              // both NUL (equal) -> Z=1
     iny
     bne slibSmLoop
+slibSmEnd:
+    cmp (srcPtr),y              // A = 0, so Z=1 exactly when the other ends too
 slibSmDone:
     rts
 
@@ -91,6 +92,79 @@ slibSmWild:
     lda #$ff
     sta kArg+4                  // hasStar = $ff (none)
     ldy #0
+    lda (srcPtr),y
+    cmp #'*'
+    bne slibWmWalk              // no leading star: the walk handles it
+    // --- a leading '*': if the rest of the pattern is literal, the name matches
+    //     exactly when it ENDS with that suffix, which is what `dir *.com` and
+    //     `del *.tsk` ask -- and that is a compare, not a backtracking walk ---
+    iny
+slibWmSufScan:
+    lda (srcPtr),y
+    beq slibWmSufMatch          // end of pattern: the suffix is literal
+    cmp #'*'
+    beq slibWmWalk
+    cmp #'?'
+    beq slibWmWalk
+    iny
+    bne slibWmSufScan
+slibWmWalk:
+    ldy #0                      // the walk advances the POINTERS, so Y stays 0
+    jmp slibWmLoop
+
+slibWmSufMatch:
+    dey                         // the scan left Y past the leading '*'
+    beq slibWmSufYes            // a bare '*' matches anything
+    sty kArg+5                  // the suffix's length (>= 1)
+    ldy #0                      // ...and now the name's
+slibWmLenLoop:
+    lda (kPtr),y
+    beq slibWmLenDone
+    iny
+    bne slibWmLenLoop
+slibWmLenDone:
+    cpy kArg+5
+    bcc slibWmSufNo             // a name shorter than the suffix cannot end with it
+    tya
+    sec
+    sbc kArg+5                  // nameLen - suffixLen
+    clc
+    adc kPtr
+    sta kPtr                    // kPtr = the name's last suffixLen chars
+    bcc slibWmSufGo
+    inc kPtr+1
+slibWmSufGo:
+    inc srcPtr                  // srcPtr = the suffix itself
+    bne slibWmSufLp
+    inc srcPtr+1
+slibWmSufLp:
+    ldy #0
+slibWmSufCmp:
+    lda (srcPtr),y
+    cmp (kPtr),y
+    bne slibWmSufNo
+    iny
+    dec kArg+5
+    bne slibWmSufCmp
+slibWmSufYes:
+    lda #0                      // Z=1: the name ends with the suffix
+    rts
+slibWmSufNo:
+    lda #1                      // Z=0
+    rts
+
+// --- the walker's step: a matched character moves both pointers ---
+//  Inline rather than a jsr, and falling into the loop, because this is the
+//  one step every matched character of every entry in a directory scan takes.
+slibWmAdv:
+    inc srcPtr
+    bne slibWmAdvK
+    inc srcPtr+1
+slibWmAdvK:
+    inc kPtr
+    bne slibWmLoop
+    inc kPtr+1
+
 slibWmLoop:
     lda (srcPtr),y              // pattern char
     beq slibWmPatEnd
@@ -99,32 +173,7 @@ slibWmLoop:
     cmp #'?'
     beq slibWmQ
     cmp (kPtr),y                // literal vs name char
-    bne slibWmBack
-slibWmAdv:
-    jsr slibIncK
-    jsr slibIncSrc
-    jmp slibWmLoop
-slibWmQ:
-    lda (kPtr),y                // '?' must consume one name char
-    beq slibWmBack
-    jmp slibWmAdv
-slibWmStar:
-    lda kPtr;   sta kArg+2      // starName = kPtr
-    lda kPtr+1; sta kArg+6
-    lda srcPtr
-    clc
-    adc #1
-    sta kArg+3                  // starPat = srcPtr + 1
-    lda srcPtr+1
-    adc #0
-    sta kArg+7
-    lda #0
-    sta kArg+4                  // hasStar = 0 (yes)
-    jsr slibIncSrc              // advance pattern past '*'
-    jmp slibWmLoop
-slibWmPatEnd:
-    lda (kPtr),y                // name must end too
-    beq slibWmYes
+    beq slibWmAdv
 slibWmBack:
     lda kArg+4
     bne slibWmFail              // no star -> fail
@@ -132,31 +181,45 @@ slibWmBack:
     lda kArg+6; sta kPtr+1
     lda (kPtr),y                // name ended at starName -> can't extend
     beq slibWmFail
-    jsr slibIncK                // kPtr = starName + 1
+    inc kPtr                    // starName = starName + 1
+    bne slibWmBackK
+    inc kPtr+1
+slibWmBackK:
     lda kPtr;   sta kArg+2      // starName = kPtr (extended)
     lda kPtr+1; sta kArg+6
     lda kArg+3; sta srcPtr      // srcPtr = starPat
     lda kArg+7; sta srcPtr+1
     jmp slibWmLoop
+slibWmQ:
+    lda (kPtr),y                // '?' must consume one name char
+    beq slibWmBack
+    bne slibWmAdv
+slibWmStar:
+    lda kPtr;   sta kArg+2      // starName = kPtr
+    lda kPtr+1; sta kArg+6
+    lda srcPtr
+    clc
+    adc #1
+    sta srcPtr                  // pattern past the '*'
+    sta kArg+3                  // starPat = srcPtr + 1
+    lda srcPtr+1
+    adc #0
+    sta srcPtr+1
+    sta kArg+7
+    lda #0
+    sta kArg+4                  // hasStar = 0 (yes)
+    lda (srcPtr),y              // the pattern ends at this star, so it absorbs
+    beq slibWmYes               //   whatever is left of the name
+    jmp slibWmLoop
+slibWmPatEnd:
+    lda (kPtr),y                // name must end too
+    beq slibWmYes
+    bne slibWmBack              // always
 slibWmFail:
     lda #1                      // Z=0
     rts
 slibWmYes:
     lda #0                      // Z=1
-    rts
-
-// --- 16-bit pointer increments (X and Y preserved) ---
-slibIncK:
-    inc kPtr
-    bne slibIncKDone
-    inc kPtr+1
-slibIncKDone:
-    rts
-slibIncSrc:
-    inc srcPtr
-    bne slibIncSDone
-    inc srcPtr+1
-slibIncSDone:
     rts
 
 // --- skipSpaces -- advance kPtr past space characters ($20) ---
