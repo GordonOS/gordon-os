@@ -28,8 +28,10 @@ Needs py65 (`pip install py65`, already in the repo's .venv). Run it from anywhe
     .venv/Scripts/python tools/measure-cycles.py             (Windows)
     .venv/bin/python tools/measure-cycles.py                 (Linux/macOS)
 
-Options: --prg, --sym, --image to point at other files; --only switch|irq|text|scroll|reu to
-run one group; --max FILE to check every measured path against a ceiling file (CI
+Options: --prg, --sym, --image to point at other files; --only switch|irq|text|scroll|reu|dir
+to run one group (dir runs fsread.lib's kReuDirEntry from tasks-out/fsreadlib.bin against a
+full directory it writes into the REU copy: every slot used, every name 11 characters, the
+worst case, so the figures do not move when files are added to the image); --max FILE to check every measured path against a ceiling file (CI
 runs this, see tools/cycle-ceilings.json). `--max` exits 1 on a path over its
 ceiling, and also when a ceiling names no row -- renaming a case must not silently
 drop its guard. Otherwise compare its output before and after a change.
@@ -169,6 +171,61 @@ def measure_reu(new):
     row("reuWait on a finished transfer", m.run(m.S("reuWait")), m)
 
 
+# --- the directory reader (fsread.lib) ---------------------------------------------
+DIR_BASE = 0x059000             # reuFsDirBase (512 entries x 32 B)
+DATA_BASE = 0x05D000            # reuFsDataBase
+LIB_ORIGIN = 0x5000             # libraries are assembled here; the entry table is at +256
+
+
+class Sum:
+    """Totals of several runs, shaped like a Machine for row()."""
+    def __init__(self):
+        self.cpu = self.stall = self.dmas = 0
+
+    def add(self, m, cpu):
+        self.cpu += cpu
+        self.stall += m.stall
+        self.dmas += m.dmas
+
+
+def measure_dir(new):
+    section("directory: kReuDirEntry (fsread.lib), every slot used, 11-character names")
+    path = os.path.join(ROOT, "tasks-out", "fsreadlib.bin")
+    if not os.path.isfile(path):
+        sys.exit("measure-cycles: %s is missing -- build the tasks first" % path)
+    lib = open(path, "rb").read()
+
+    def dir_machine():
+        m = new()
+        S = m.S
+        for i, b in enumerate(lib):
+            m.mem[LIB_ORIGIN + i] = b
+        m.poke(S("reuFsDirBaseLo"), DIR_BASE & 0xFF, DIR_BASE >> 8 & 0xFF, DIR_BASE >> 16)
+        m.poke(S("reuFsDataBaseLo"), DATA_BASE & 0xFF, DATA_BASE >> 8 & 0xFF, DATA_BASE >> 16)
+        m.poke(S("reuFsEnabled"), 0xA5)
+        m.poke(S("kPtr"), 0x00, 0x60)                       # the 12-byte name buffer
+        for slot in range(1, 512):                          # flags 0, an 11-char name, size, offset
+            e = DIR_BASE + slot * 32
+            name = [0x06, 0x09, 0x0C, 0x05, 0x30 + slot // 100, 0x30 + slot // 10 % 10,
+                    0x30 + slot % 10, 0x2E, 0x14, 0x13, 0x0B]  # "file###.tsk" in screen codes
+            m.reu[e:e + 32] = bytes([0] + name + [0x20] * 5 + [0, slot & 0xFF, slot >> 8, 0x00, 0x04]
+                                    + [0] * 10)
+        return m, m.mem[LIB_ORIGIN + 260] | m.mem[LIB_ORIGIN + 261] << 8
+
+    m, entry = dir_machine()
+    row("kReuDirEntry, a slot on a page the buffer does not hold", m.run(entry, a=9), m)
+    row("kReuDirEntry, a slot on the page the buffer holds", m.run(entry, a=10), m)
+    for label, clear in (("kReuDirEntry, all 512 slots", False),
+                         ("  the same walk, reuDirPage cleared before each call", True)):
+        m, entry = dir_machine()
+        s = Sum()
+        for slot in range(512):
+            if clear:
+                m.poke(m.S("reuDirPage"), 0xFF)
+            s.add(m, m.run(entry, a=slot & 0xFF, x=slot >> 8))
+        row(label, s.cpu, s)
+
+
 # --- ceilings -----------------------------------------------------------------------
 def check_ceilings(path, partial):
     """Compare every measured row against the ceiling file; return a failure count.
@@ -216,7 +273,7 @@ def main(argv=None):
     ap.add_argument("--prg", default=os.path.join(ROOT, "build", "gordon-os.prg"))
     ap.add_argument("--sym", default=os.path.join(ROOT, "build", "main.sym"))
     ap.add_argument("--image", default=os.path.join(ROOT, "reu", "REU.bin"))
-    ap.add_argument("--only", choices=("switch", "irq", "text", "scroll", "reu"))
+    ap.add_argument("--only", choices=("switch", "irq", "text", "scroll", "reu", "dir"))
     ap.add_argument("--max", dest="max_file",
                     help="JSON file of per-path cycle ceilings (see tools/cycle-ceilings.json)")
     args = ap.parse_args(argv)
@@ -247,6 +304,8 @@ def main(argv=None):
         measure_scroll(new, font_off)
     if args.only in (None, "reu"):
         measure_reu(new)
+    if args.only in (None, "dir"):
+        measure_dir(new)
 
     print("%-58s %6s %6s %6s %5s" % ("path", "cpu", "stall", "total", "DMAs"))
     for label, cpu, stall, total, dmas in ROWS:

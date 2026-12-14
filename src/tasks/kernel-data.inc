@@ -101,6 +101,7 @@
 .const reuFsFlags        = $4273    // page counter scratch
 .const reuFsName         = $4274    // name pointer scratch
 .const reuDirBuf        = $13D4    // 256B directory page buffer
+.const reuDirPage       = $404F    // the directory page reuDirBuf holds ($40+: none)
 .const osName            = $AD0    // kernel string (init.inc)
 .const osVersion         = $AD9    // kernel string (init.inc)
 //  The sprite shadow base (kernel label sprShReg) -- the block the raster

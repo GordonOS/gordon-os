@@ -27,5 +27,9 @@
     "printChar at the last cell, region = 13 rows": 12259,
     "printChar at the last cell, region = 2 rows": 3757,
 
-    "reuWait on a finished transfer": 21
+    "reuWait on a finished transfer": 21,
+
+    "kReuDirEntry, a slot on a page the buffer does not hold": 854,
+    "kReuDirEntry, a slot on the page the buffer holds": 513,
+    "kReuDirEntry, all 512 slots": 281627
 }

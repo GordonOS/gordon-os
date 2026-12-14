@@ -1822,6 +1822,8 @@ Example:
 
 Read a single directory entry by index (0–511). For slot 0, returns the allocator's `nextFreeOffset` (24-bit). For slots 1–511, returns file name, size, flags, and 24-bit data offset. Deleted entries (b7 set) are treated as empty (C=1).
 
+Eight entries share a 256-byte directory page. `reuDirPage` (`$404F`, in `kernel-data.inc`) names the page `reuDirBuf` holds, and the call skips its page DMA when that is the page it needs, so a walk of all 512 slots makes 64 transfers. `kReuDirPageDma` keeps the byte true by itself; code that puts anything else in `reuDirBuf` must store `$FF` (no page) in `reuDirPage` under the same `sei`, and code that changes the buffer in place must write it back with `kReuDirPageDma` before it lets go of `sei`.
+
 | | |
 |---|---|
 | **Input** | A = entry index lo, X = entry index hi (0/1), `kPtr` = C64 buffer for name (≥12 bytes) |

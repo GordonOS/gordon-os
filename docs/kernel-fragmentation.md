@@ -68,7 +68,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$1D40-$1FFF` | 704B | — | data heap |
 | `$4000-$401F` | 32B | `main.asm` | the switch block, the crash record and the SID published block |
 | `$4020-$404E` | 47B | `main.asm` | `savedSP`, `taskKeyWait`, the second stream's clocks/flags |
-| `$404F` | 1B | — | free |
+| `$404F` | 1B | `main.asm` | `reuDirPage` — the directory page `reuDirBuf` holds (published) |
 | `$4050-$429B` | 588B | `main.asm` | `taskState` and the per-task arrays |
 | `$429C-$42B6` | 27B | `main.asm` | sprmult.lib's five call entries + its name |
 | `$42B7-$42DB` | 37B | `main.asm` | `curSyncTail`/`curSyncSet` — keep the displayed surface's cursor record in step |
@@ -84,9 +84,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$52EF-$52FF` | 17B | — | free — the loader's headroom below the pool |
 | `$5300-$C5FF` | 115 pages | — | task pool (115 × 256B) |
 | `$C600-$C7FF` | 512B | `main.asm` | `scratchBuf` |
-| `$C800-$C94D` | 334B | `reu.inc` | DMA routines |
-| `$C94E-$CA17` | 202B | `math.inc` | `byteToDec`, `mul16`/`div16`, `random` |
-| `$CA18-$CA1A` | 3B | — | free |
+| `$C800-$C950` | 337B | `reu.inc` | DMA routines |
+| `$C951-$CA1A` | 202B | `math.inc` | `byteToDec`, `mul16`/`div16`, `random` |
 | `$CA1B-$CA2B` | 17B | `warm-boot-reset.inc` | `warmClearBufRecs` |
 | `$CA2C-$CA2E` | 3B | — | free |
 | `$CA2F-$CA61` | 51B | `sprite.inc` | `kSpriteCollide` + `clearSlotSprite` |
@@ -200,7 +199,7 @@ splits a block further where it is useful (the per-file split comes from
   entries + name), `$0F6D-$0F89` (29B, the kernel core's growth room), `$CCFA-$CD0B`
   (18B), `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B,
   below `kLibHold`), `$CA62-$CA6A` (9B) and the core's growth headroom `$13CD-$13D3` (7B); after
-  those a tail of 8B-or-less pockets, for **235B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  those a tail of 8B-or-less pockets, for **231B free in total** across **33 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

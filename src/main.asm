@@ -635,7 +635,16 @@ sidMeasureByte:
 sidMeasure2Byte:
     .byte 0, 0
 .assert "sidMeasure2 follows sidMeasure", sidMeasure2Byte, sidMeasure2
-// --- $404F: FREE (1B) ---
+// --- reuDirPage ($404F, published) -- the directory page reuDirBuf holds ---
+//  reuDirPageDma writes the page number on every transfer, read or write: after
+//  either one the buffer equals that page. A path that fills reuDirBuf any other
+//  way writes a value of 64 or more first (dlPeekLibPages: $D4), and a path that
+//  changes the buffer in place writes it back through reuDirPageDma before it
+//  lets go of SEI. fsread.lib skips its page DMA when this byte names the page it
+//  wants. $FF at boot: no page.
+reuDirPage:
+    .byte $ff
+.assert "reuDirPage is at $404F", reuDirPage, $404F
 .pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---
@@ -951,6 +960,7 @@ reuDirBuf:
 .assert "kernel-data.inc alias: reuFsFlags moved", reuFsFlags, $4273
 .assert "kernel-data.inc alias: reuFsName moved", reuFsName, $4274
 .assert "kernel-data.inc alias: reuDirBuf moved", reuDirBuf, $13D4
+.assert "kernel-data.inc alias: reuDirPage moved", reuDirPage, $404F
 .assert "shell.asm alias: osName moved", osName, $AD0
 .assert "shell.asm alias: osVersion moved", osVersion, $AD9
 //  The version string is 6 characters ("v1.0pr") on purpose: osName/osVersion are

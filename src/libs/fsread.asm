@@ -132,6 +132,9 @@ fsxraFail:
 //                      file entries; slot 0 returns nextFreeOffset there)
 //          C=1 empty/deleted slot, entry >= 512, or FS disabled
 //  Clobbers: A, X, Y, kArg+2..kArg+7
+//  Eight entries share a page: when reuDirPage (kernel, $404F) already names the
+//  page, the buffer holds it and the DMA is skipped, so a walk of all 512 slots
+//  makes 64 page transfers. The test and the reads run under one SEI.
 fsxDirEntry:
     sei
     stx kArg+7                  // entry hi (0/1)
@@ -175,7 +178,10 @@ fsxdeNormal:
     lda kArg+6
     lsr; lsr; lsr               // lo >> 3 (0..31)
     ora kArg+7                  // page (0..63)
+    cmp reuDirPage
+    beq fsxdeHavePage           // the buffer holds it already (SEI held since entry)
     clc; jsr kReuDirPageDma
+fsxdeHavePage:
     // in-page offset = (entryLo & 7) << 5
     lda kArg+6
     and #$07

@@ -31,7 +31,7 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **235 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **40 B** at `$42DC-$4303` — there is no long run left |
+| Kernel free runs | **231 B across 33 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **40 B** at `$42DC-$4303` — there is no long run left |
 | Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
@@ -119,7 +119,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
 
 **Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
 bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which
-does not fit one run today (235 B in total, 40 B in the largest) and would need a
+does not fit one run today (231 B in total, 40 B in the largest) and would need a
 relocation to place.
 
 ---
@@ -476,7 +476,7 @@ grows.
   `$E11A` band that 17 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 235 B across 35 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 231 B across 33 pockets, and the `$ECDC` code
 chain's own growth room is 2 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -1046,7 +1046,7 @@ reboots byte for byte (`reufs.py ls` before and after).
 > that choosing one disturbs neither list. Every figure is read from the built tree —
 > `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
 > `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
-> rather than recalled. O1 is implemented; the rest are not, and none is in
+> rather than recalled. O1 and O3 are implemented; the rest are not, and none is in
 > [Recommended order](#recommended-order) until one is chosen.
 
 ### O1. Grow the pool by two pages from `scratchBuf`
@@ -1082,13 +1082,13 @@ or library byte changed: `basic` has margin 6 and `musedit` 5.
 3. `pcShadowScroll` moves one 40-byte row at a time through the 512 B buffer, walking from
    the far end of the move towards the vacated row so a source row is always read before a
    move can overwrite it. It blanks the vacated row through the same address helper. The
-   routine is 113 B, the char-shadow block ends at `$CF7B`, and the tree has 235 B free.
+   routine is 113 B, the char-shadow block ends at `$CF7B`, and the tree has 231 B free.
 4. The pool asserts in [main.asm](../src/main.asm) are 115/`$C600`, `verify-map.ps1`'s
    carve is `$5300-$C5FF`, and `diff_relocated.py` maps the scratch by symbol instead of a
    fixed range.
 
 **Room and cost.** The 512 B is pool, and the shadow routine is 113 B, so the tree has
-**235 B across 35 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
+**231 B across 33 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
 row instead of two for the whole region, so a full-screen scroll of a task that has a char
 shadow costs roughly 5k more cycles. Only tasks that call `kSetCharShadow` pay it, and the
 scroll is already ~21k cycles.
@@ -1161,31 +1161,54 @@ runs, including a mono and a pair play.
 
 ### O3. Cache the directory page in `fsread.lib`
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Status:** implemented on the `o1-scratchbuf-pool` branch.
 
 **Effort:** Small.
 
-**Problem.** `fsxDirEntry` calls `kReuDirPageDma` for **every entry**, although eight
-32-byte entries share one 256-byte page ([fsread.asm](../src/libs/fsread.asm)). The resident
-`reuFindFile` already scans page-at-a-time; the task-facing reader does not.
+**Why.** Eight 32-byte entries share one 256-byte directory page, and `fsxDirEntry`
+([fsread.asm](../src/libs/fsread.asm)) is called once per slot: `dir`, `del`, `shell`'s Tab
+completion and batch lookup, `basic`'s `DIR` and `musedit` walk all 512 slots, and a walk that
+DMAs a page per slot moves 128 KB to read 16 KB.
 
-**What it buys.** Up to eight times fewer directory DMAs in every consumer that walks the
-table — `dir`, `del`, `compact`, `banner`, `shell ls`, `basic`'s `DIR`. A page costs about
-350 cycles (setup plus 256 bytes of stall), so eight entries cost ~2,800 cycles today and
-~455 with a hit; a 51-entry listing saves ~16 k cycles and a full 512-slot scan ~150 k
-(~150 ms).
+**How it is done.** One published kernel byte, `reuDirPage` (`$404F`), names the directory page
+`reuDirBuf` holds:
 
-**How.** Add one generation byte to the kernel, bumped by `reuDirPageDma` in both directions.
-`fsxDirEntry` keeps `(generation, page)` in the library's own bytes and skips the DMA when
-both match. A hit is safe across tasks because the buffer is global and the generation
-changes on any directory DMA. Audit any path that DMAs the directory without going through
-`reuDirPageDma`, and bump the generation there too.
+1. `reuDirPageDma` ([reu.inc](../src/kernel/reu.inc)) writes the page into it on every
+   transfer, read or write: after either one the buffer equals that page. It starts as `$FF`.
+2. `fsxDirEntry` skips the DMA when `reuDirPage` already names the page it needs. The test and
+   the reads run under one `sei`.
+3. Every other writer of `reuDirBuf` keeps the byte true. `dlPeekLibPages`
+   ([poolevict.inc](../src/kernel/poolevict.inc)) puts a library header through the buffer
+   during the load path's eviction preflight, so it writes `$D4` (no page) first, under the
+   load path's `sei`; its 3 bytes came out of that block's NOP padding, so no pinned address
+   moved. `fswrite.lib` and `compact` change the buffer in place and always write it back
+   through `reuDirPageDma` before they let go of `sei`; at every boot, cold or warm,
+   `reuFsInitBoot` reads page 0 through `reuDirPageDma`, so the byte that survives a warm
+   reboot is rewritten with the buffer.
 
-**Room.** ~6 B of kernel code and one byte of kernel data (235 B free; the free byte at
-`$404F` or the 40-byte run at `$42DC`), plus ~4 B of `fsread.lib`'s 68 B of slack.
+A tag rather than a generation counter: a counter wraps, and after 256 transfers it would
+match again with another page in the buffer.
 
-**Done when** a new `measure-cycles.py --only dir` group shows the saving and `dir`, `del`
-and `compact` behave identically.
+**Measured** (`measure-cycles.py --only dir`, a full directory with 11-character names, the
+worst case): a walk of all 512 slots is **281,627** cycles and 64 page DMAs, against 440,219
+and 512 with the tag cleared before every call; on the shipped image's directory (163 files)
+it is 141,975 against 300,567, so a Tab completion takes about 0.14 s instead of 0.30 s. A read
+on the page already held is 513 cycles, one that moves its page 854. The three rows have
+ceilings in `tools/cycle-ceilings.json`.
+
+**Room and cost.** 3 B in `reuDirPageDma` (the run after `math.inc` is full), 3 B in
+`dlPeekLibPages` from its block's padding, the data byte at `$404F`, and 6 B of `fsread.lib`
+(449 B, still 2 pages). The kernel has **231 B across 33 pockets**.
+
+**Tests.** `tests/py65/dir_page_tag.py` walks all 512 slots of `reu/REU.bin` and compares
+every result with the image's directory, counts 64 DMAs, checks both directions of
+`reuDirPageDma`, and runs `dlPeekLibPages` and then reads the slot on the page `reuFindFile`
+left behind (without the invalidation, `fsread.lib`'s own entry reads back as an empty slot).
+In VICE: `dir` lists 163 files, `run gortris` (three declared libraries, the eviction
+preflight), `dir` 163, `del ws.com`, `dir` 162, and after `compact` (with `compact`'s bank clamp
+fixed, `docs/bugs.md` #244) `dir` lists the 162 files with the new free figure.
 
 ### O4. A run-based `kPrintString`
 

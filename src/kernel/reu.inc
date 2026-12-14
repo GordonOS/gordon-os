@@ -182,6 +182,8 @@ reuFillReu:
 //  x 32B = 16KB = 64 pages; callers loop the page counter 0..63 and derive
 //  the page from the entry index as (entryHi << 5) | (entryLo >> 3).
 //  Caller must SEI (all FS kernel calls wrap in SEI/CLI)
+//  Writes reuDirPage = the page, in both directions (main.asm, $404F): a reader
+//  that finds its page there skips the transfer.
 reuDirPageDma:
     php                         // save C flag (read/write direction) FIRST
     pha                         // save page index
@@ -190,6 +192,7 @@ reuDirPageDma:
     lda #>REU_DIR_BUF; sta $df03
     // REU addr = reuFsDirBaseLo/Hi + page (page x 256 always has lo=0)
     pla                         // restore page index
+    sta reuDirPage              // the buffer holds this page once the transfer is done
     clc
     adc reuFsDirBaseHi          // page + base hi -> REU addr hi
     sta $df05

@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '235',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '231',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '33'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -219,8 +219,7 @@ Check 'sidPosTick2 4048  :' (Occupied 0x4048 0x4049) 'the second stream''s play 
 Check 'sidFlag2 404A     :' (Occupied 0x404A 0x404A) 'the second stream''s tune flag (1B, sid.lib writes it)'
 Check 'sidMeasure 404B   :' (Occupied 0x404B 0x404C) 'the measure stream 0 last declared with MS# (2B, sid.lib writes it)'
 Check 'sidMeasure2 404D  :' (Occupied 0x404D 0x404E) 'the measure stream 1 last declared (2B, sid.lib writes it)'
-$hit = @($runs | Where-Object { $_.Range -eq '404F-404F' })
-Check 'data gap 404F     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte free between sidMeasure2 and taskState' -f ($hit | ForEach-Object { $_.Size }))
+Check 'reuDirPage 404F   :' (Occupied 0x404F 0x404F) 'the directory page reuDirBuf holds (1B, published), below taskState'
 Check 'sprmult lib 429C :' (Occupied 0x429C 0x42B6) 'sprmult.lib''s five call entries (jmp libTrap) + its name string, 27B'
 Check 'cursor sync 42B7 :' (Occupied 0x42B7 0x42DB) 'curSyncTail + curSyncSet + csSync, the cursor-record sync (37B)'
 $hit = @($runs | Where-Object { $_.Range -eq '42DC-4303' })
@@ -246,8 +245,7 @@ Check 'pocket CA62       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} byt
 Check 'dlEvMaybeSelf     :' (Occupied 0xCA8C 0xCA98) 'dlEvMaybeSelf is 13B at the top of the free run after sprite.inc, not in the core growth headroom'
 #  The REU DMA band's own tail: the routines end at $CA1A and the sprite API
 #  starts at $CA2F, so this run belongs to neither and stays free.
-$hit = @($runs | Where-Object { $_.Range -eq 'CA18-CA1A' })
-Check 'reu tail CA18     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes after reu.inc + math.inc, below warmClearBufRecs ($CA1B)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'reu tail CA18     :' (Occupied 0xCA18 0xCA1A) 'reu.inc + math.inc fill their run up to warmClearBufRecs ($CA1B)'
 $hit = @($runs | Where-Object { $_.Range -eq 'CA2C-CA2E' })
 Check 'pocket CA2C-CA2E :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes (warmClearBufRecs 17B at $CA1B)' -f ($hit | ForEach-Object { $_.Size }))
 #  `gfxSurfPrep` fills the `$CD5C` run (free RAM between `dynTaskLibMask` and
