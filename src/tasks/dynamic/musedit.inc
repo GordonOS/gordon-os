@@ -872,12 +872,7 @@ muSFrecArg:
 // --- muScrOpen -- kReuOpen <base>.wrk, creating it the first time ---
 //  Out: C=0 muSFrec holds its record; C=1 it is not there and could not be made.
 muScrOpen:
-    jsr muSFArg
-    lda #<muSFrec
-    sta kPtr
-    lda #>muSFrec
-    sta kPtr+1
-    jsr kReuOpen
+    jsr muSoOpen
     bcc muSoRts                 // it is there: reuse it, at whatever size it has
     jsr muSFArg
     lda #0
@@ -886,12 +881,14 @@ muScrOpen:
     sta kArg+3                  // size = pages x 256
     jsr kReuCreate
     bcs muSoRts                 // no room, or the FS refused it
-    jsr muSFArg                 // kReuCreate hands back no record, so open it again
+                                // kReuCreate hands back no record, so open it again:
+muSoOpen:                       // kReuOpen the scratch file into muSFrec; C as it returns
+    jsr muSFArg
     lda #<muSFrec
     sta kPtr
     lda #>muSFrec
     sta kPtr+1
-    jsr kReuOpen
+    jmp kReuOpen
 muSoRts:
     rts
 // --- muHalfSwap -- the two halves' names, records and lengths change places ---
@@ -1128,10 +1125,7 @@ muLoad:
     lda reuFsEnabled            // kReuOpen's code 6 means not found OR no FS, so
     cmp #REU_FS_SIGNATURE       // presence has to be its own test -- otherwise every
     beq muLdTry                 // new tune would be refused as a missing filesystem
-    lda #M_NO_FS
-    jsr muMsgSet
-    sec
-    rts
+    jmp muSvNoFs                // M_NO_FS, C=1
 muLdTry:
     jsr muFsArg
     jsr muFrecPt
@@ -1448,10 +1442,7 @@ muSvInPlace:
     clc
     rts
 muSvWriteBad:
-    lda #M_NO_WRITE
-    jsr muMsgSet
-    sec
-    rts
+    jmp muSvNoWrite             // M_NO_WRITE, C=1
 
 muSvCreate:
     //  --- pages for the image; and the room for them BEFORE anything is written ---
@@ -1522,32 +1513,31 @@ muSvRoom:
 muSvScrBad:
     jsr muTmpArg                // the half-made replacement goes; the tune is intact
     jsr kReuDelete
-    jmp muSvWriteBad
+    jmp muSvNoWrite
 muSvCreateBad:
     lda kArg+6
     cmp #1
     beq muSvNoRoom
     cmp #2
     beq muSvDirFull
+//  The save's refusals share one tail: each entry loads its message and skips the
+//  next entry's `lda #` with a `bit abs` ($2C), whose operand is that lda's two
+//  bytes -- a read of $xxA9, harmless while every message id is below $D0 (no I/O).
+muSvNoWrite:
     lda #M_NO_WRITE
-    jsr muMsgSet
-    sec
-    rts
+    .byte $2c
 muSvNoFs:
     lda #M_NO_FS
-    jsr muMsgSet
-    sec
-    rts
+    .byte $2c
 muSvNoRoom:
     lda #M_NO_ROOM
-    jsr muMsgSet
-    sec
-    rts
+    .byte $2c
 muSvDirFull:
     lda #M_DIR_FULL
     jsr muMsgSet
     sec
     rts
+.assert "musedit: the save refusals' bit-skip reads RAM, not I/O", (M_NO_FS < $D0) && (M_NO_ROOM < $D0) && (M_DIR_FULL < $D0), true
 
 // --- muFreeSpace -- capacity - nextFreeOffset, as far as a page count can tell ---
 //  A delete frees neither slot nor data, so what a new file can use is the
@@ -2618,9 +2608,11 @@ muCmCall:
     adc #MU_FRAMES
     cmp muDep,x
     bne muCmCallGo
+muCmStkFull:                    // muCmDef's full stack lands here too
     lda #MU_ERR_STK             // the call stack is full: the PLAYER flags it
     sta muErr                   //   (MaxInnerCallsError) and drops the call, so the
-    jmp muStepRun               //   voice simply carries on
+    jmp muStepRun               //   voice simply carries on (a DEF's body is then
+                                //   played inline)
 muCmCallGo:
     //  --- the return frame is pushed BEFORE the phrase is looked at, which is what
     //      the player does: it stores the return address, and only then finds out
@@ -2675,10 +2667,7 @@ muCmDef:
     clc
     adc #MU_FRAMES
     cmp muDep,x
-    bne muCmDefGo
-    lda #MU_ERR_STK             // the call stack is full: the PLAYER flags it
-    sta muErr                   //   (MaxInnerCallsError) and goes on without the
-    jmp muStepRun               //   frame, so the body is still played inline
+    beq muCmStkFull             // full: flagged, and the body is played inline
 muCmDefGo:
     lda muDep,x
     tay
@@ -3648,7 +3637,7 @@ muPhTick:
     lda #0
     sta muPhPend
     lda #M_IN_PHRASE
-    jsr muSay
+    jsr muMsgGo
     jmp muPhNum
 muPtDone:
     rts
@@ -3657,7 +3646,7 @@ muPtDone:
 //  In: MU_PHBAD = the phrase, + 1. Returns with the status line showing it.
 muPhRefuse:
     lda #M_BAD_PHRASE
-    jsr muSay
+    jsr muMsgGo
 // --- muPhNum -- " n x c" at the text cursor, for MU_PHBAD ---
 //  muStatus leaves the cursor right after its message, so the numbers simply follow
 //  it; muNum16 already prints at the text cursor and squashes a leading zero.
@@ -4178,10 +4167,10 @@ muRrClrLp:
     lda muClrRow
     cmp muGdTo
     bcc muRrClrLp
-    jsr muDrawGrid
-    jsr muDrawHead              // the length moved, so the bar and the tempo under
-    jmp muCursorShow            //   the cursor may have: the head reads both from
-                                //   the walk. Its rts balances the jsr that entered
+    jmp muRedrawAll             // grid, head and cursor: the length moved, so the bar
+                                //   and the tempo under the cursor may have: the head
+                                //   reads both from the walk. Its rts balances the
+                                //   jsr that entered
 
 // --- muCurSettle -- leave the cursor on row A/X's own line after a repaint ---
 //  The cursor is a SCREEN row, and an edit changes how many lines the rows above it
@@ -6556,6 +6545,7 @@ muRestKey:
     jsr muSeek
     lda muSekKind
     beq muRkGo
+muRkNoEvent:                    // muDelKey's "no event" lands here too
     lda #M_NO_EVENT
     jmp muMsgGo
 muRkGo:
@@ -6600,9 +6590,7 @@ muDelPair:
 muDelKey:
     jsr muSeek
     lda muSekKind
-    beq muDkGo
-    lda #M_NO_EVENT
-    jmp muMsgGo
+    bne muRkNoEvent
 muDkGo:
     jsr muPhHere                // a body's timing is every call site's timing
     bcs muDkPhrase
@@ -6733,11 +6721,8 @@ muDelKey2:
     cpy #MU_GRID_ROWS
     bcs mdkEvent
     lda muLnKind,y
-    bne mdkEvent                // the row's own line: the event's own delete
-    jsr muBandRebuild           // a command line another lane owns: nothing here
-    lda #M_NO_EVENT
-    jmp muMsgGo
-mdkEvent:
+    beq mdkGone                 // a command line another lane owns: nothing here
+mdkEvent:                       // the row's own line: the event's own delete
     jmp muDelKey
 mdkKeep:
     lda #M_KEEP_HLT
@@ -6779,9 +6764,7 @@ mdkCmd:
     ldx muCmdRow+1
     jmp muCurSettle
 mdkGone:
-    jsr muBandRebuild
-    lda #M_NO_EVENT
-    jmp muMsgGo
+    jmp mqGone                  // rebuild the band, then "no event"
 
 // ==========================================
 //  Command lines -- create, replace and remove
@@ -6918,14 +6901,8 @@ moaHave:
     sta muSekLo
     lda muObjLo+1
     sta muSekHi
-    lda #MU_MN_TEM
-    sta muObjId
-    lda #0
-    sta muObjVal
-    sta muObjValHi
     lda #2                      // 2 = a pair to ADD at MU_SEKLO
-    sta muObjKind
-    jmp mqPick
+    bne mqObjSet                // always: the rest is mqObjNew's
 moaNoCmd:
     jsr muBandRebuild
     lda #M_NO_CMD
@@ -6963,12 +6940,14 @@ mqObjTail:
     lda muSekKind
     bne mqRefuse
 mqObjNew:
+    lda #0                      // 0 = a pair to be added at the boundary
+mqObjSet:                       // A = the kind (moaHave comes in with 2)
+    sta muObjKind
     lda #MU_MN_TEM
     sta muObjId
     lda #0
     sta muObjVal
     sta muObjValHi
-    sta muObjKind               // 0 = a pair to be added at the boundary
     jmp mqPick
 mqNoCmd:
     jsr muBandRebuild           // muCmdHere walked the producer to find out
@@ -7478,10 +7457,9 @@ mqfLp:
     bcs mqfGo
     dec muObjHi
 mqfGo:
-    lda muObjHi                 // the image starts at 8: there is nothing before it
-    cmp #>8
-    bcc mqfNo
-    bne mqfRead
+    lda muObjHi                 // the image starts at 8: there is nothing before it,
+    bne mqfRead                 //   and 8's high byte is 0, so any high byte is past it
+.assert "musedit: mqfGo's offset test assumes the image starts below $100", >8, 0
     lda muObjLo
     cmp #8
     bcc mqfNo
@@ -8350,10 +8328,7 @@ muImgRoom:
     lda muNeedLo
     beq muIrOk              // exactly to the end of the file
 muIrBad:
-    lda #M_NO_ROOM
-    jsr muMsgSet
-    sec
-    rts
+    jmp muSvNoRoom              // M_NO_ROOM, C=1
 muIrOk:
     clc
     rts
@@ -9047,14 +9022,7 @@ muNoArt:
 muPtrRefuse:
     jsr muClearRow0
     jsr muTextAt
-muRefuseWait:
-    jsr kReadKey
-    beq muRefuseNext
-    jmp muQuit                  // out of branch range: invert and jump
-muRefuseNext:
-    lda #SYS_YIELD
-    jsr syscall
-    jmp muRefuseWait
+    jmp muRefWait               // any key leaves (muRefWait's loop)
 
 // --- muPointerTick -- one update per DISPLAYED frame ---
 //  The display's clock, not the scheduler tick: the two differ (50.1 Hz against
@@ -9500,7 +9468,7 @@ muClkNotModeRow:
     ldx muXl                    // the bar: one code per column
     lda muBarMap,x
     bne muClkHave               // a blank cell answers nothing
-    jmp muClkRts
+    rts
 muClkHave:
     cmp #MU_BAR_SAVE
     beq muBarSave
@@ -9934,7 +9902,7 @@ muPtLost:
 muPtNoPlayer:
     jsr muBarPlayOff            // nothing is playing: the redraw below drops it
     lda #M_NO_PLAYER
-    jsr muSay
+    jsr muMsgGo
     jmp muRedrawAll             // the kernel's load-failure text landed in our grid
 muPtPlaying:
     lda frameCount              // playing: move the playhead once per displayed frame
@@ -10860,16 +10828,11 @@ muHistAdd:
     sta muHistOpt,y
     rts
 
-// --- muSay -- A = a message id -> the status line, cursor left after the text ---
-muSay:
-    jsr muMsgSet
-    jmp muStatus
-
 // --- muPlaying -- C=1 and a "? stop first" status when the player is on ---
 muPlaying:    lda muPlayOn
     beq muPlNo
     lda #M_STOP_FIRST
-    jsr muSay
+    jsr muMsgGo
     sec
     rts
 muPlNo:

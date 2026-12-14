@@ -36,8 +36,8 @@ holds the pocket-by-pocket survey these figures come from.
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
-| Pool | 115 pages: `basic` **109** (margin 6), `musedit` **110** (margin 5) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 18,234 B (**198 B** before a 73rd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Pool | 115 pages: `basic` **109** (margin 6), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -55,7 +55,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
-| **P2 constant tables** | 141 B out of `basic`'s code, 58 B out of `musedit`'s | yes — task code only | a whole code page for each |
+| **P2 constant tables** | 141 B out of `basic`'s code, 227 B out of `musedit`'s | yes — task code only | a whole code page for each |
 | **C3 headless VICE** | no kernel bytes; a golden-image comparison and a workflow | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
@@ -870,8 +870,8 @@ keystroke or every token (BASIC's tokenizer and keyword tables) must stay.
 
 **What it buys.** A whole code page, which is what neither task can find on its own:
 `basic`'s code is 16,525 B in 65 pages and must shed **141 B** to reach 64; `musedit`'s is
-18,234 B in 72 pages and must shed **58 B** to reach 71. Either is more than the slack each
-has before another page (115 B and 198 B).
+18,147 B in 71 pages and must shed **227 B** to reach 70. Either is more than the slack each
+has before another page (115 B and 29 B).
 
 **How to start.** List data blocks by size from `tools/assemble-tasks.sym` (gaps between
 labels that hold only data), then check each one's readers.
@@ -1059,7 +1059,7 @@ boots, lists 163 files, warm-reboots through `exit` and lists them again, and
 
 **Effort:** Small to medium.
 
-**Why.** The two big tasks have little margin: `basic` **109** pages and `musedit` **110**,
+**Why.** The two big tasks have little margin: `basic` **109** pages and `musedit` **109**,
 against a 115-page pool. The 512 B above the pool is `scratchBuf` at `$C600-$C7FF`, and its
 real users fit it: the loader's 256-byte header and fixup chunks, `lib.inc`'s 256-byte header
 page, `scroll-slot`'s 320-byte pixel row, and `pcShadowScroll`'s shadow rows. The boot
@@ -1268,7 +1268,7 @@ does not drift. Keep the ROWS labels stable — the ceiling file matches on them
 each player stream. All nine are allocated at startup, so the task carries the player's six
 while it is only editing.
 
-**What it buys.** Six pages at rest (`musedit` 110 → 104; the play-time peak is unchanged),
+**What it buys.** Six pages at rest (`musedit` 109 → 103; the play-time peak is unchanged),
 which is the state the editor is in almost all the time. A play already evicts the shell, so
 the allocation happens in the loosest pool the editor ever sees.
 
@@ -1286,6 +1286,8 @@ from a crowded pool, and a deliberately starved pool reports the failure.
 
 - [ ] Implemented and tested.
 
+**Status:** `musedit` is done: it is 71 pages. Code that repeated another routine's exit now shares it (the walk's full-stack exit, the "no event" exits, the save refusals, the scratch-file open, the object pair's set-up), one routine that copied another is gone, and a dead `cmp #0`/`bcc` pair is dropped; no hot path got slower. The rest of the table is open.
+
 **Effort:** Small per task.
 
 **What it buys.** A task's code is rounded up to a page, so a small shave can free one. The
@@ -1299,7 +1301,7 @@ exact `code − (pages−1)×256` figures today:
 | `ticker` | 1,568 B | 7 | 32 B |
 | `grpaint` | 7,712 B | 31 | 32 B |
 | `edit` | 9,010 B | 36 | 50 B |
-| `musedit` | 18,234 B | 72 | **58 B** |
+| `musedit` | 18,147 B | 71 | 227 B |
 | `grview` | 577 B | 3 | 65 B |
 | `basic` | 16,525 B | 65 | **141 B** |
 
@@ -1440,7 +1442,7 @@ of `musedit` and a library-declaring task still run.
 
 **Effort:** Small to medium.
 
-**What it buys.** About 90 cycles per fixup today, so `musedit`'s 2,054 fixups take
+**What it buys.** About 90 cycles per fixup today, so `musedit`'s 2,037 fixups take
 ~0.19 s of its load. The loop moves `srcPtr` by 2 with a 16-bit add, adds the offset's high
 byte into `kPtr+1` and subtracts it back for every fixup, and decrements a 16-bit count
 with a branch. Indexing the chunk with Y (two bytes per fixup, a new chunk every 128) and
@@ -1497,7 +1499,7 @@ are lowered to the new figures.
   `kSpriteCollide`). At most ~50 B, at the cost of published API.
 - **Skipping the sleep scan or an ALIVE bitmask.** The counter is fragile state across eight
   transitions; `findNextAlive`'s 433-cycle worst case is the sparse case only.
-- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,054
+- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,037
   fixups but drops validation of the one input the loader cannot trust.
 
 ---

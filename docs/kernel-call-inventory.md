@@ -11,7 +11,7 @@
 > `jsr kSyscall` finds 1 call: `tools/assemble-tasks.asm` defines
 > `.const syscall = kSyscall`, and essentially every task calls it as
 > `jsr syscall`, not `jsr kSyscall`. Folding those in puts `kSyscall` in
-> **first place (236 calls)**. See the aliasing note in Methodology.
+> **first place (235 calls)**. See the aliasing note in Methodology.
 
 ## Methodology
 
@@ -97,20 +97,20 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1294 total call sites** found across `src/`.
+- **1292 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 236 | 54 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kSyscall`](#ksyscall) | `$E090` | 235 | 54 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
 | [`kNewline`](#knewline) | `$E00C` | 145 | 26 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 121 | 32 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 95 | 16 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 56 | 15 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
-| [`kReadKey`](#kreadkey) | `$E018` | 33 | 19 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 33 | 18 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
+| [`kReadKey`](#kreadkey) | `$E018` | 32 | 19 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuToC64`](#kreutoc64) | `$E069` | 32 | 16 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 29 | 18 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kSwitchView`](#kswitchview) | `$E054` | 29 | 23 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
@@ -161,14 +161,14 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **236 calls** across 54 file(s)
+``$E090`` — **235 calls** across 54 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/musedit.inc` | 15 |
 | `src/tasks/dynamic/gortris.inc` | 14 |
+| `src/tasks/dynamic/musedit.inc` | 14 |
 | `src/tasks/cmd/ipctest.inc` | 13 |
 | `src/tasks/dynamic/grknoid.inc` | 10 |
 | `src/tasks/dynamic/godzi.inc` | 9 |
@@ -362,34 +362,6 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 | `src/tasks/dynamic/grview.inc` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
 
-### kReadKey
-
-``$E018`` — **33 calls** across 19 file(s)
-
-Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@').
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/musedit.inc` | 7 |
-| `src/tasks/dynamic/grknoid.inc` | 4 |
-| `src/tasks/cmd/mousetest.inc` | 2 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/dynamic/grpaint.inc` | 2 |
-| `src/tasks/dynamic/grview.inc` | 2 |
-| `src/tasks/dynamic/bars.inc` | 1 |
-| `src/tasks/dynamic/fpdemo.inc` | 1 |
-| `src/tasks/dynamic/gfxdemo.inc` | 1 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/hnydemo.asm` | 1 |
-| `src/tasks/dynamic/maze.inc` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-| `src/tasks/dynamic/spirog.inc` | 1 |
-| `src/tasks/dynamic/sprdemo.inc` | 1 |
-| `src/tasks/dynamic/sprmult.inc` | 1 |
-| `src/tasks/dynamic/ticker.inc` | 1 |
-
 ### kReuFromC64
 
 ``$E06C`` — **33 calls** across 18 file(s)
@@ -415,6 +387,34 @@ DMA-copy a block from C64 memory to the REU (both addresses increment).
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
+### kReadKey
+
+``$E018`` — **32 calls** across 19 file(s)
+
+Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@').
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/grknoid.inc` | 4 |
+| `src/tasks/cmd/mousetest.inc` | 2 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/grpaint.inc` | 2 |
+| `src/tasks/dynamic/grview.inc` | 2 |
+| `src/tasks/dynamic/bars.inc` | 1 |
+| `src/tasks/dynamic/fpdemo.inc` | 1 |
+| `src/tasks/dynamic/gfxdemo.inc` | 1 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
+| `src/tasks/dynamic/maze.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/spirog.inc` | 1 |
+| `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
 ### kReuToC64

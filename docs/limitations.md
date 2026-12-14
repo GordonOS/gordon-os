@@ -73,7 +73,7 @@ the kernel, which has 252 free. What that means in practice:
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
 - **The big tasks dominate.** `basic` needs roughly 65 pages of the 115 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
-  `musedit` needs **107 of the 115** — 72 pages of code plus the libraries it
+  `musedit` needs **109 of the 115** — 71 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
 - **`? already running` is per-task, and a second copy costs the full
@@ -132,7 +132,7 @@ neighbour's eviction — reclaims it.
 
 **A worked case is the music player.** `sid.lib` is 17 pages and has to load as
 *one run*, so a play from `musedit` succeeds only in space nothing else holds: the
-editor is **110 of the pool's 115 pages with the library loaded**, and the 17-page run
+editor is **109 of the pool's 115 pages with the library loaded**, and the 17-page run
 comes from what the shell's eviction leaves free — libraries take the top of the pool,
 the editor's code and its window block the bottom, so the middle stays one hole. A pair
 also costs **six** windows here, three for each player stream, rather than sharing one
