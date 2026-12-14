@@ -144,13 +144,12 @@ fsxDirEntry:
     beq fsxdeOk
     jmp fsxdeFail
 fsxdeOk:
-    // out of range (entry >= 512)?
-    lda kArg+7
-    cmp #2
+    // out of range (entry >= 512)? X still holds the entry hi
+    cpx #2
     bcc fsxdeInRange            // hi < 2 -> 0..511
     jmp fsxdeSkip
 fsxdeInRange:
-    lda kArg+7
+    txa
     bne fsxdeNormal             // hi == 1 -> entries 256..511
     lda kArg+6
     bne fsxdeNormal             // lo != 0
@@ -171,22 +170,21 @@ fsxdeFreeDone:
     clc; cli; rts
 
 fsxdeNormal:
-    // page = (entryHi << 5) | (entryLo >> 3)
-    lda kArg+7
-    asl; asl; asl; asl; asl     // hi << 5 (0 or 32)
-    sta kArg+7
+    // page = (entryHi << 5) | (entryLo >> 3); X still holds the hi (0 or 1)
     lda kArg+6
     lsr; lsr; lsr               // lo >> 3 (0..31)
-    ora kArg+7                  // page (0..63)
+    cpx #0
+    beq fsxdePage
+    ora #32                     // hi = 1: pages 32..63
+fsxdePage:
     cmp reuDirPage
     beq fsxdeHavePage           // the buffer holds it already (SEI held since entry)
     clc; jsr kReuDirPageDma
 fsxdeHavePage:
-    // in-page offset = (entryLo & 7) << 5
+    // in-page offset = (entryLo & 7) << 5: the five shifts drop lo's top bits
     lda kArg+6
-    and #$07
     asl; asl; asl; asl; asl
-    tay                         // Y = offset in reuDirBuf
+    tay                         // Y = offset in reuDirBuf, for every read below
 
     // Check size != 0
     lda reuDirBuf+20,y; bne fsxdeNotFree
@@ -195,36 +193,32 @@ fsxdeHavePage:
 fsxdeSkip:
     sec; cli; rts
 fsxdeNotFree:
-    // Check deleted flag (b7)
-    lda reuDirBuf,y; and #$80
-    bne fsxdeSkip               // deleted -> treat as empty
+    lda reuDirBuf,y             // flags; b7 = deleted
+    bmi fsxdeSkip               // deleted -> treat as empty
 
 fsxdeHasEntry:
-    // Copy name (11 bytes from offset+1, space-trimmed -> null-term)
-    tya; clc; adc #1            // offset + 1 = name start
-    tax                         // X = source offset in reuDirBuf
-    ldy #0
-fsxdeNameLp:
-    cpy #11; bcs fsxdeNameDone
-    lda reuDirBuf,x
-    cmp #$20; beq fsxdeNameDone // stop at first space
-    sta (kPtr),y
-    inx; iny
-    bne fsxdeNameLp
-fsxdeNameDone:
-    lda #0; sta (kPtr),y        // null-terminate
-
-    // Read flags, size, and 24-bit data offset
-    lda kArg+6
-    and #$07
-    asl; asl; asl; asl; asl
-    tay
-    lda reuDirBuf,y; sta kArg+2 // flags
+    // Flags, size and 24-bit data offset, while Y is the offset
+    sta kArg+2                  // flags
     lda reuDirBuf+20,y; sta kArg   // size lo
     lda reuDirBuf+21,y; sta kArg+1 // size hi
     lda reuDirBuf+17,y; sta kArg+3 // data offset lo
     lda reuDirBuf+18,y; sta kArg+4 // data offset mid
     lda reuDirBuf+19,y; sta kArg+5 // data offset hi
+
+    // Copy name (11 bytes from offset+1, space-trimmed -> null-term).
+    // Y starts at 0, under the bound, so the bound is tested after each byte.
+    tya
+    tax                         // X = offset; the name starts at reuDirBuf+1,x
+    ldy #0
+fsxdeNameLp:
+    lda reuDirBuf+1,x
+    cmp #$20; beq fsxdeNameDone // stop at first space
+    sta (kPtr),y
+    inx; iny
+    cpy #11
+    bne fsxdeNameLp
+fsxdeNameDone:
+    lda #0; sta (kPtr),y        // null-terminate
     clc; cli; rts
 
 fsxdeFail:

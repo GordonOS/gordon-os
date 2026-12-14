@@ -692,7 +692,7 @@ while alive â€” the eager ones its `libMask` names plus the lazy ones it loads â
 | Library | Code | Pool pages |
 |---|---|---|
 | `time.lib` | 233 B | 1 |
-| `fsread.lib` | 444 B | 2 |
+| `fsread.lib` | 413 B | 2 |
 | `fswrite.lib` | 2005 B | 8 |
 | `gfx.lib` | 6486 B | 26 |
 | `fp.lib` | 2039 B | 8 |

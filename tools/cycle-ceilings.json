@@ -29,7 +29,7 @@
 
     "reuWait on a finished transfer": 21,
 
-    "kReuDirEntry, a slot on a page the buffer does not hold": 854,
-    "kReuDirEntry, a slot on the page the buffer holds": 513,
-    "kReuDirEntry, all 512 slots": 281627
+    "kReuDirEntry, a slot on a page the buffer does not hold": 774,
+    "kReuDirEntry, a slot on the page the buffer holds": 432,
+    "kReuDirEntry, all 512 slots": 240357
 }

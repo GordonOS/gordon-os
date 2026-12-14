@@ -295,7 +295,7 @@ filesystems. From inside an image, nothing: `reufs.py` already moves files in an
   disk model.
 - Two filesystems then coexist, and nothing in the tree can copy between them — that bridge
   is a second project, not a detail.
-- the filesystem libraries (`fsread.lib` 444 B + `fswrite.lib` 1 994 B, 10 pool pages
+- the filesystem libraries (`fsread.lib` 413 B + `fswrite.lib` 1 994 B, 10 pool pages
   together) are the model for where a driver *would* live: a lazy library. But a driver that runs with the scheduler stopped is nothing like the existing
   libraries, none of which touch interrupt state.
 
@@ -1046,7 +1046,7 @@ boots, lists 163 files, warm-reboots through `exit` and lists them again, and
 > that choosing one disturbs neither list. Every figure is read from the built tree —
 > `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
 > `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
-> rather than recalled. O1, O3, O10, O11, O12 and O13 are implemented; the rest
+> rather than recalled. O1, O3, O10, O11, O12, O13 and O15 are implemented; the rest
 > are not, and none is in
 > [Recommended order](#recommended-order) until one is chosen.
 
@@ -1193,15 +1193,15 @@ A tag rather than a generation counter: a counter wraps, and after 256 transfers
 match again with another page in the buffer.
 
 **Measured** (`measure-cycles.py --only dir`, a full directory with 11-character names, the
-worst case): a walk of all 512 slots is **281,627** cycles and 64 page DMAs, against 440,219
-and 512 with the tag cleared before every call; on the shipped image's directory (163 files)
-it is 141,975 against 300,567, so a Tab completion takes about 0.14 s instead of 0.30 s. A read
-on the page already held is 513 cycles, one that moves its page 854. The three rows have
-ceilings in `tools/cycle-ceilings.json`.
+worst case, with O15's per-entry trim in): a walk of all 512 slots is **240,357** cycles and
+64 page DMAs, against 398,949 and 512 with the tag cleared before every call; on the shipped
+image's directory (163 files) it is 120,949 against 279,541, so a Tab completion takes about
+0.12 s instead of 0.28 s. A read on the page already held is 432 cycles, one that moves its
+page 774. The three rows have ceilings in `tools/cycle-ceilings.json`.
 
 **Room and cost.** 3 B in `reuDirPageDma` (the run after `math.inc` is full), 3 B in
 `dlPeekLibPages` from its block's padding, the data byte at `$404F`, and 6 B of `fsread.lib`
-(449 B, still 2 pages).
+(413 B with O15, still 2 pages).
 
 **Tests.** `tests/py65/dir_page_tag.py` walks all 512 slots of `reu/REU.bin` and compares
 every result with the image's directory, counts 64 DMAs, checks both directions of
@@ -1457,18 +1457,31 @@ task still loads (`diff_relocated.py` against the previous build).
 
 ### O15. Trim `kReuDirEntry`'s per-entry work
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Status:** implemented on the `o1-scratchbuf-pool` branch, in `fsxDirEntry`
+([fsread.asm](../src/libs/fsread.asm)):
+
+- the range and slot-0 tests use the X the caller passed;
+- the page is `lo >> 3`, with `ora #32` when the hi is 1;
+- the in-page offset is computed once, as `lo << 5` (the shifts drop the bits `and #7` cleared);
+- flags, size and data offset are read while Y still holds that offset, and the deleted test is a `bmi` on the flags byte it stores;
+- the name copy tests its 11-character bound at the bottom of the loop.
 
 **Effort:** Small.
 
-**What it buys.** A read on the page already held (O3) costs 513 cycles. `fsxDirEntry`
-computes the in-page offset (`(lo & 7) << 5`) twice, and copies the name with a bounds
-compare and a space compare per byte. Keeping the offset in a register across the copy
-and ending the copy on the space should save 100-150 cycles an entry: up to ~60 k cycles
-on a full 512-slot walk, on top of O3. Small next to the printing in `dir`; felt only in
-Tab completion.
+**What it buys.** Measured with `measure-cycles.py --only dir` (11-character names, the
+worst case): a read on the page already held went from 513 cycles to **432**, one that moves
+its page from 854 to 774, and a walk of all 512 slots from 281,627 to **240,357** (-15 %).
+On the shipped image's directory (163 files) a walk is 120,949 cycles, down from 141,975: a
+Tab completion takes about 0.12 s. `fsread.lib` shrank from 449 B to 413 B (still 2 pages).
 
-**Room.** Inside `fsread.lib`'s two pages (449 B of 512).
+**Tests.** `tests/py65/dir_page_tag.py` compares every slot of `reu/REU.bin` with the
+image's own directory bytes. It also writes crafted entries on pages 31 and 63 and reads them back:
+an 11-character name, 1-character and spaced names, a deleted entry with a size, size 0,
+the size in the high byte only, flag bits, and a leading space. With the bound broken
+(`cpy #10`) both checks fail. The three directory ceilings in `tools/cycle-ceilings.json`
+are lowered to the new figures.
 
 ### Considered and rejected for these candidates
 

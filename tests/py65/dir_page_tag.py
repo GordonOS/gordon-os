@@ -139,5 +139,45 @@ check("the next read of a slot on the page reuFindFile ended on (%d, page %d) DM
       "and returns fsread.lib's entry, not header bytes" % (LIBSLOT, LIBSLOT >> 3),
       dmas == 1 and got == model(LIBSLOT), (dmas, got))
 
+# --- crafted entries: the name copy's bounds and the empty/deleted tests ---------------------
+#  Written into the machine's REU copy and the model's image alike, on a page in each half
+#  (slots 248-255, page 31, and 504-511, page 63), so both page computations are used.
+CRAFTED = [
+    (0x00, b"abcdefghijk", 0x0123),   # 11 characters, no space: the bound ends the copy
+    (0x00, b"a          ", 0x0001),   # one character
+    (0x01, b"ab cdefghij", 0x0100),   # space inside: the name ends there; size in the hi byte only
+    (0x80, b"deleted    ", 0x0040),   # deleted (b7), size set: empty
+    (0x00, b"zerosize   ", 0x0000),   # size 0: empty
+    (0x7F, b"flags7f    ", 0xFFFF),   # every flag bit but b7
+    (0x00, b" lead      ", 0x0002),   # leading space: an empty name
+    (0x02, b"xyz0123456z", 0x8000),
+]
+
+
+def craft(slot, flags, name, size):
+    e = bytearray(32)
+    e[0] = flags
+    e[1:12] = bytes(sc(name.decode("latin-1")), "latin-1")
+    off = 0x012345 + slot
+    e[17], e[18], e[19] = off & 0xFF, off >> 8 & 0xFF, off >> 16
+    e[20], e[21] = size & 0xFF, size >> 8
+    for i, b in enumerate(e):
+        reu[DIR_BASE + slot * 32 + i] = b
+        m.reu[DIR_BASE + slot * 32 + i] = b
+
+
+for base in (248, 504):
+    for i, (flags, name, size) in enumerate(CRAFTED):
+        craft(base + i, flags, name, size)
+m.poke(TAG, 0xFF)                                          # the buffer holds none of them
+wrong = []
+for base in (248, 504):
+    for i in range(len(CRAFTED)):
+        got, _ = read(base + i)
+        if got != model(base + i):
+            wrong.append((base + i, got, model(base + i)))
+check("crafted entries on pages 31 and 63: 11-character, 1-character and spaced names, "
+      "deleted, size 0, flag bits, a leading space", not wrong, wrong[:3])
+
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)
