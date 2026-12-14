@@ -775,20 +775,42 @@ libNameSprmult: .text "sprmult.lib"; .byte 0
 .assert "sprmult.lib's entries + name fit the $429C run", (sprmultEntriesEnd <= $4304) ? 1 : 0, 1
 
 // ==========================================
-//  curSyncTail -- keep the displayed surface's cursor record in step
+//  curSyncTail / curSyncSet -- keep the displayed surface's cursor record in step
 // ==========================================
 //  A surface carries its cursor in the video-matrix tail ($07E8 column,
 //  $07E9 row) and a display hand-over restores it from there, so the tail has
 //  to agree with the cursor that is really on screen. Only the live bytes move
-//  while the owner prints, so every printing path ends here: without it a
-//  surface saved later carries whichever position the last hand-over left in
-//  the tail, and the restore puts the cursor back at that stale cell.
+//  while the owner prints or places its cursor, so every path that moves the
+//  cursor ends here: without it a surface saved later carries whichever
+//  position the last hand-over left in the tail, and the restore puts the
+//  cursor back at that stale cell.
 //  A task that is not the focus renders into its own slot, so its writes must
 //  not touch the displayed surface's record; `curTask == kbFocus` is the cheap
 //  sufficient test for "this task's surface is the displayed one".
-//  Clobbers A. Preserves X and Y (setCursor's contract).
+//  WARNING: THE TEST AND THE WRITES RUN UNDER SEI. An F-key display switch runs
+//  in the IRQ tick; one landing between the test and the writes would put this
+//  task's cursor into the record of the surface just switched in.
+//  curSyncTail: the end of printChar, newline and printGlyph, which jmp here in
+//    place of their `cli; rts` -- the cli is this routine's.
+//  curSyncSet: the end of setCursor, which keeps its caller's interrupt state.
+//  Both preserve A, X, Y and the flags their callers returned before the sync
+//  (curSyncTail then clears I): `lda #ch / jsr kSetCursor / jsr kPrintChar` is
+//  how tasks call them.
 .pc = $42B7
 curSyncTail:
+    sei
+    jsr csSync
+    cli
+    rts
+curSyncSet:
+    php
+    sei
+    jsr csSync
+    plp
+    rts
+csSync:
+    php
+    pha
     lda curTask
     cmp kbFocus
     bne csTailDone
@@ -797,6 +819,8 @@ curSyncTail:
     lda cursorRow
     sta GFX_MATRIX_BASE + GFX_CURSOR_ROW
 csTailDone:
+    pla
+    plp
     rts
 .label curSyncTailEnd = *
 

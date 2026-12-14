@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '252',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '235',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
@@ -211,7 +211,7 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
 #  kernel-data.inc publishes at $CD0C. The per-task colour and filesystem block ends at
 #  $4275, leaving $429C-$4303 free below the dynamic tables ($4310). That run
-#  holds sprmult.lib's five call entries + name ($429C-$42B6), leaving $42B7-$4303; curSyncTail takes the first 20B of it.
+#  holds sprmult.lib's five call entries + name ($429C-$42B6), leaving $42B7-$4303; the cursor-record sync (curSyncTail, curSyncSet, csSync) takes the first 37B of it.
 Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
 Check 'sidChip2 401E     :' (Occupied 0x401E 0x401F) 'the second SID chip''s published base (sidChip2Lo/Hi)'
 Check 'taskKeyWait 4034  :' (Occupied 0x4034 0x4047) 'taskKeyWait (20B) fills the gap between savedSP and taskState ($4050)'
@@ -222,8 +222,9 @@ Check 'sidMeasure2 404D  :' (Occupied 0x404D 0x404E) 'the measure stream 1 last 
 $hit = @($runs | Where-Object { $_.Range -eq '404F-404F' })
 Check 'data gap 404F     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte free between sidMeasure2 and taskState' -f ($hit | ForEach-Object { $_.Size }))
 Check 'sprmult lib 429C :' (Occupied 0x429C 0x42B6) 'sprmult.lib''s five call entries (jmp libTrap) + its name string, 27B'
-$hit = @($runs | Where-Object { $_.Range -eq '42CB-4303' })
-Check 'pocket 42C8       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 57) ('{0} bytes free after curSyncTail, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'cursor sync 42B7 :' (Occupied 0x42B7 0x42DB) 'curSyncTail + curSyncSet + csSync, the cursor-record sync (37B)'
+$hit = @($runs | Where-Object { $_.Range -eq '42DC-4303' })
+Check 'pocket 42DC       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 40) ('{0} bytes free after the cursor-record sync, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'frame scroll CCBB :' (Occupied 0xCCBB 0xCCF9) 'frame-scroll.inc (63B): frameScroll and splitGate, after readstr-resume.inc'
 $hit = @($runs | Where-Object { $_.Range -eq 'CCFA-CD0B' })
 Check 'boot tail CCFA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))

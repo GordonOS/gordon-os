@@ -46,11 +46,20 @@ there — nothing else knows the position once the owner has stopped running.
 
 **Fix.** Two changes, both in the print/switch path rather than in the scheduler:
 
-- `curSyncTail` (`main.asm`, 20 B at `$42B7`, below `sprmult.lib`'s entries): every
-  printing path ends in it — `printChar` and `newline` `jmp` to it in place of their `rts` —
-  and it copies `cursorCol`/`cursorRow` into the framebuffer matrix tail when `curTask` is
-  `kbFocus`, i.e. when this task's surface is the displayed one. A task rendering into its own
-  REU slot must not touch the displayed record, so the test is required.
+- The cursor-record sync (`main.asm`, 37 B at `$42B7`, below `sprmult.lib`'s entries): every
+  path that moves the cursor ends in it. `printChar`, `newline` and `printGlyph` `jmp` to
+  `curSyncTail` in place of their `cli; rts`, and `setCursor` `jmp`s to `curSyncSet`. Both
+  copy `cursorCol`/`cursorRow` into the framebuffer matrix tail when `curTask` is `kbFocus`,
+  i.e. when this task's surface is the displayed one; a task rendering into its own REU slot
+  must not touch the displayed record, so the test is required. The test and the writes run
+  under `sei`: an F-key display switch runs in the IRQ tick, and one landing between them
+  would write this task's cursor into the record of the surface just switched in.
+  `curSyncTail` then clears I (the `cli` the print paths gave up); `curSyncSet` puts back the
+  caller's interrupt state. Both keep A, X, Y and the flags, so `lda #ch / jsr kSetCursor /
+  jsr kPrintChar` still prints `ch`. The two `jmp`s that are longer than the `rts` they
+  replace take one byte of `keyboard.inc`'s address-stability sled, so every pinned address
+  in the `$E11A` band stays put. `tests/py65/cursor_sync.py` checks all four paths, the focus
+  test, the registers and flags, and that every write to the record is made with I set.
 - `doGfxSwitch` calls `eraseCursor` **unconditionally** before `surfSave` (SEI held, DEN
   already off, and eraseCursor restores at the block's SAVED position, so it is a no-op when
   nothing is drawn). `gfxSurfPrep` is then only the running task's `cursorCol` store; the
@@ -63,11 +72,11 @@ there — nothing else knows the position once the owner has stopped running.
 the prompt one row high — the position half is that routine's, the baked block is not (it
 stays gone), so the two changes are independent and both needed.
 
-**Cost.** The sync runs per printed character: `printChar` 715 → 740 cycles, so the four
-`printChar` rows in `tools/cycle-ceilings.json` were raised (715/21340/12220/3726 →
-740/21343/12231/3729). Kernel free total 269 B → 252 B across 35 pockets and the largest run
-77 B → 57 B (`$42CB-$4303`), with `verify-map.ps1`'s pins updated; 308 asserts green, all 22
-cycle ceilings green, `py65` suite green.
+**Cost.** The sync runs per printed character: `printChar` is 768 cycles, and the four
+`printChar` rows in `tools/cycle-ceilings.json` are 768/21371/12259/3757. The kernel has 235 B
+free across 35 pockets, the largest run 40 B (`$42DC-$4303`), pinned by `verify-map.ps1`.
+After `run basic` → `exit`, three times over in VICE, the live cursor and the displayed record
+agree at every step.
 
 ## Bug #242 — a task that exits or kills while something is swapped out poisons its own instance-buffer record, so the NEXT spawn into that slot zeroes the shell's line buffer ✅ FIXED (2026-12-13)
 

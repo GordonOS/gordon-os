@@ -71,7 +71,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$404F` | 1B | — | free |
 | `$4050-$429B` | 588B | `main.asm` | `taskState` and the per-task arrays |
 | `$429C-$42B6` | 27B | `main.asm` | sprmult.lib's five call entries + its name |
-| `$42B7-$42CA` | 20B | `main.asm` | `curSyncTail` — keeps the displayed surface's cursor record in step |
+| `$42B7-$42DB` | 37B | `main.asm` | `curSyncTail`/`curSyncSet` — keep the displayed surface's cursor record in step |
 | `$4304-$430F` | 12B | `main.asm` | `freeList` |
 | `$4310-$5291` | 3970B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
 | `$5292-$529D` | 12B | — | free — the loader band's growth run |
@@ -127,8 +127,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$E107-$E118` | 18B | `kernel.asm` | `kStrcmp`/`kFillMatrix`/`kSetGfxMode`/`kFillColorRam`/`kFpCall`/`kReuDmaRange` |
 | `$E119` | 1B | — | free |
 | `$E11A-$E247` | 302B | `kernel-vars.inc` | cursor/semaphore/keyboard vars |
-| `$E248-$E4CE` | 647B | `screen-io.inc` | screen + cursor + blit |
-| `$E4CF-$E7F0` | 802B | `keyboard.inc` | keyboard scan + ring buffer |
+| `$E248-$E4CF` | 648B | `screen-io.inc` | screen + cursor + blit |
+| `$E4D0-$E7F0` | 801B | `keyboard.inc` | keyboard scan + ring buffer |
 | `$E7F1-$EA4B` | 603B | `scroll-region.inc` | `setScrollRegion`/`scrollScreen`/`blitCharAt` + `paRoute` (the last 31B) |
 | `$EA4C-$EC16` | 459B | `scroll-slot.inc` | `scrollScreenSlot` + `scrollRows` + the direction data |
 | `$EC17-$EC74` | 94B | `spr-install.inc` | `sprInstall` + the state mover |
@@ -196,11 +196,11 @@ splits a block further where it is useful (the per-file split comes from
   breaks `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$42CB-$4303` (57B, the kernel data block's run after `curSyncTail`)
+  `$42DC-$4303` (40B, the kernel data block's run after the cursor-record sync)
   entries + name), `$0F6D-$0F89` (29B, the kernel core's growth room), `$CCFA-$CD0B`
   (18B), `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B,
   below `kLibHold`), `$CA62-$CA6A` (9B) and the core's growth headroom `$13CD-$13D3` (7B); after
-  those a tail of 8B-or-less pockets, for **252B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  those a tail of 8B-or-less pockets, for **235B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

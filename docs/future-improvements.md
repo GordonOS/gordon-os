@@ -31,7 +31,7 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **252 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **57 B** at `$42CB-$4303` — there is no long run left |
+| Kernel free runs | **235 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **40 B** at `$42DC-$4303` — there is no long run left |
 | Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
@@ -41,7 +41,7 @@ holds the pocket-by-pocket survey these figures come from.
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
-pinned address — and today that means **57 B or less**, reached by `jmp`.
+pinned address — and today that means **40 B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
@@ -59,7 +59,7 @@ pinned address — and today that means **57 B or less**, reached by `jmp`.
 | **C3 headless VICE** | no kernel bytes; a golden-image comparison and a workflow | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
-| **R4 REU size check** | ~60 B in `init` | not in the 29 B core run — it needs the 57 B run | a clear message instead of silent corruption on a small REU |
+| **R4 REU size check** | ~60 B in `init` | no — the largest run is 40 B, so it needs a relocation | a clear message instead of silent corruption on a small REU |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **P1 overlays** | a header flag, a kernel call (~100 B) and loader work | no — the kernel call has to be found first | ~12 code pages for a task that has none |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
@@ -119,7 +119,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
 
 **Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
 bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which
-does not fit one run today (252 B in total, 57 B in the largest) and would need a
+does not fit one run today (235 B in total, 40 B in the largest) and would need a
 relocation to place.
 
 ---
@@ -343,7 +343,7 @@ kill it" is daily work in this tree.
   caught by anything the 6502 offers.
 
 **Room today.** ~40 B at `irqHandler`'s entry plus a route into the teardown — it fits the
-57 B run, which a `jmp` reaches from the IRQ.
+40 B run, with nothing to spare, which a `jmp` reaches from the IRQ.
 
 ---
 
@@ -476,7 +476,7 @@ grows.
   `$E11A` band that 17 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 252 B across 35 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 235 B across 35 pockets, and the `$ECDC` code
 chain's own growth room is 2 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -715,7 +715,7 @@ also how a caller currently gets out of step with a concurrent delete), and then
 - Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
   and a flat namespace is what the image format documents.
 
-**Room today.** The path walker (~120 B) does not fit one run (57 B is the largest), so it
+**Room today.** The path walker (~120 B) does not fit one run (40 B is the largest), so it
 needs a relocation or a chain of `jmp`s; the three calls are free indices in `fsread.lib`; the
 host tools are part of the change.
 
@@ -820,7 +820,7 @@ found only when something later misbehaves.
    layout gating.
 
 **Room today.** The checks wrap existing routines, so they need contiguous room in the chains
-they sit in, not a pocket — and the largest run in the kernel is 57 B. The ~150-200 B has to
+they sit in, not a pocket — and the largest run in the kernel is 40 B. The ~150-200 B has to
 be found: a `.if`-guarded block in a free run reached by `jmp`, a checks build whose layout is
 allowed to differ (its own outputs and its own symbol file, since nothing gates it), or both.
 
@@ -1013,8 +1013,8 @@ files.
 5. If the check failed, print "needs a 16 MB REU" and halt, like `noReu`.
 
 **Room today.** ~60 B, and it runs in `init` — where the core run is 29 B. So either the
-probe lives in a free run elsewhere and `init` `jmp`s into it (the 57 B at `$42CB` is the
-obvious tenant) or `init` gives the bytes back. Boot time: 768 one-byte DMAs, a few ms.
+probe lives in a free run elsewhere and `init` `jmp`s into it (the largest, 40 B at `$42DC`,
+is too small, so a relocation has to make the room) or `init` gives the bytes back. Boot time: 768 one-byte DMAs, a few ms.
 
 **Verify.** VICE with `-reusize 16384` boots as before (files and a warm reboot intact).
 With `-reusize 512` and `2048` it stops with the message.
@@ -1082,13 +1082,13 @@ or library byte changed: `basic` has margin 6 and `musedit` 5.
 3. `pcShadowScroll` moves one 40-byte row at a time through the 512 B buffer, walking from
    the far end of the move towards the vacated row so a source row is always read before a
    move can overwrite it. It blanks the vacated row through the same address helper. The
-   routine is 113 B, the char-shadow block ends at `$CF7B`, and the tree has 252 B free.
+   routine is 113 B, the char-shadow block ends at `$CF7B`, and the tree has 235 B free.
 4. The pool asserts in [main.asm](../src/main.asm) are 115/`$C600`, `verify-map.ps1`'s
    carve is `$5300-$C5FF`, and `diff_relocated.py` maps the scratch by symbol instead of a
    fixed range.
 
 **Room and cost.** The 512 B is pool, and the shadow routine is 113 B, so the tree has
-**252 B across 35 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
+**235 B across 35 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
 row instead of two for the whole region, so a full-screen scroll of a task that has a char
 shadow costs roughly 5k more cycles. Only tasks that call `kSetCharShadow` pay it, and the
 scroll is already ~21k cycles.
@@ -1181,8 +1181,8 @@ both match. A hit is safe across tasks because the buffer is global and the gene
 changes on any directory DMA. Audit any path that DMAs the directory without going through
 `reuDirPageDma`, and bump the generation there too.
 
-**Room.** ~6 B of kernel code and one byte of kernel data (252 B free; the free byte at
-`$404F` or the 57-byte run at `$42CB`), plus ~4 B of `fsread.lib`'s 68 B of slack.
+**Room.** ~6 B of kernel code and one byte of kernel data (235 B free; the free byte at
+`$404F` or the 40-byte run at `$42DC`), plus ~4 B of `fsread.lib`'s 68 B of slack.
 
 **Done when** a new `measure-cycles.py --only dir` group shows the saving and `dir`, `del`
 and `compact` behave identically.

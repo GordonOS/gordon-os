@@ -76,11 +76,12 @@ kbFKey:
     //  band, each one asserted in main.asm. The F-key branch above records the
     //  screen instead of switching it, which is one byte shorter, and this sled
     //  takes that byte back. Five of the seven are now the `jsr kbAnyKey`/`beq`
-    //  pair in kbPoll, which pays for itself many times a tick.
+    //  pair in kbPoll, which pays for itself many times a tick, and one is the
+    //  cursor-record sync at the end of setCursor and printGlyph (screen-io.inc).
     //  Nothing reaches this run (the `jmp kbDone` above never falls into it) and
     //  `$ea` is a NOP -- `$00` would be a BRK -- so kernel data bytes ride here
     //  for free.
-    .fill 2, $ea
+    .fill 1, $ea
 
 // --- mouseKind -- the pointer device this machine has ---
 //  0 = off, 1 = 1351. The `mouse` command is the only writer; the task that
