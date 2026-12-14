@@ -1337,22 +1337,25 @@ cmvSaRts:
 //  inBank = (offset.lo, offset.mid + DBHI); if inBank == 0 there is a full
 //  64KB left so no clamp is needed, otherwise chunk = min(chunk, -inBank).
 //  Clobbers A, Y. Preserves X.
+//  WARNING: Y IS THE FIELD POINTER ONLY UNTIL THE NEXT :ldC/:stC. Those macros
+//  load Y with their own offset, so the field's bytes are read before anything
+//  is stored. A clamp that misses lets a chunk cross a bank, and the REU's
+//  counter does not carry out of bank 7, 15, 23, ...: the rest of that chunk
+//  lands 512 KB lower (docs/c64_1750_REU_programming_guide.md, section 9).
 cmvBank:
     txa
-    :stC(CMP_T0)
-    :ldCY(CMP_T0)
-    lda (dataPtr),y             // inBank lo
-    :stC(CMP_T1)
+    tay                         // Y = the field
     iny
     lda (dataPtr),y             // offset mid
     ldy #CMP_DBHI
     clc
     adc (dataPtr),y             // inBank hi
     :stC(CMP_T2)
-    :ldC(CMP_T1)
-    :stC(CMP_T0)                // (T0 reused -- the field offset is done with)
-    :ldC(CMP_T2)
-    :orC(CMP_T0)
+    txa
+    tay
+    lda (dataPtr),y             // inBank lo = offset lo (the data base's lo is 0)
+    :stC(CMP_T0)
+    :orC(CMP_T2)
     beq cmvBkRts                // inBank == 0 -> no clamp
     // -inBank (16-bit)
     sec

@@ -19,6 +19,41 @@
 # ACTIVE BUGS
 
 
+## Bug #244 — `compact`'s bank clamp read a scratch byte as the offset, so chunks crossed banks and data at every 512 KB step landed 512 KB lower ✅ FIXED (2026-12-14)
+
+**Symptom.** After `del ws.com` and `compact`, every command loaded from disk did nothing: `dir`, `ps`
+and `type` printed no output and left no task, while the shell's built-in `ver` still worked. No crash
+was recorded. The same happened on the kernel before O3, so the directory page tag played no part.
+
+**What the image showed.** Comparing every file of the image VICE wrote back with the original, nine
+had changed while `compact` moved them: `screen.lib`, `sprmult.lib` and seven `llama*.anm`. `dir`,
+`ps` and `type` all use `screen.lib`, which is why they failed. Every damaged byte sat within ~`$360`
+bytes of a 512 KB step of the REU (`$080000`, `$100000`, ... `$400000`), and each region held the data
+meant for the matching offset at the next step: `$080000` held what belonged at `$100000` (100 of 101
+bytes), `$180000` what belonged at `$200000` (36 of 36). Plain 64 KB bank steps were clean.
+
+**Root cause.** `cmvBank` ([compact.inc](../src/tasks/cmd/compact.inc)) clamps each 128-byte chunk so
+no transfer crosses a bank. It read the field's low byte, stored it with `:stC(CMP_T1)`, then did
+`iny` to read the offset's middle byte, but `:stC` loads Y with its own offset, so `iny` read field
+`CMP_T1+1` (`CMP_T2`, a stale scratch byte). The bank position it computed was garbage, the clamp
+almost never applied, and chunks crossed banks. The REU's address counter carries a crossing into
+the next bank at a plain step, so those moves came out right; at a 512 KB step it does not carry out
+of bank 7, 15, 23, ..., and the rest of the chunk was read from or written to the same offset 512 KB
+lower. That is the hardware limit behind the font-glyph fix in `reuDmaRange`/`reuDma8`
+([c64_1750_REU_programming_guide.md](c64_1750_REU_programming_guide.md), section 9).
+
+**Fix.** `cmvBank` reads both of the field's bytes before it stores anything: the middle byte with Y
+at the field, then the low byte with Y set back from X. It is 18 bytes shorter; `compact` stays at 12
+pages. A WARNING in the routine names the macro hazard.
+
+**Tests.** `tests/py65/compact_move.py` runs `compact`'s own `cmpMove` on the built kernel with an REU
+model whose counter wraps inside its 512 KB like VICE's: moves across the `$080000`, `$100000` and
+`$400000` steps with six shifts, plain bank steps, and a 60,192-byte file across `$100000`. It checks
+that no transfer crosses a bank and that the moved bytes are right. The original `cmvBank` fails 11 of
+the 23 cases. In VICE: `del ws.com`, `compact` (`moved 137, purged 1`, free `$b6d3d2` was `$b5eff1`),
+then `dir` lists 162 files with the new free figure, `ps` runs, and every file of the written-back
+image equals the original byte for byte.
+
 ## Bug #243 — a surface came back from `run basic` at a stale cursor cell with a phantom block left one row up ✅ FIXED (2026-12-13)
 
 **Symptom.** Boot, `run basic` (which evicts the shell), then `exit`: the shell is restored

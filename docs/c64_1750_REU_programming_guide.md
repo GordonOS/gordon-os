@@ -469,6 +469,16 @@ This corresponds to physical REU address `$51234`.
 > address and bank (`Y+1`) whole. The kernel's other transfer routines already carry the
 > bank in `kArg+2` and never read `$DF06`.
 
+> ⚠️ **Never let one transfer cross a bank boundary.** The same three bits decide where a
+> transfer goes when its REU address runs past `$FFFF`: the counter carries into the next
+> bank inside a 512 KB block, but not out of bank 7, 15, 23, ... -- there the rest of the
+> transfer goes to the same offset 512 KB lower. So a crossing at `$30000` comes out right
+> and one at `$80000` lands at `$00000`, which makes the fault look like it depends on the
+> data. Clamp every transfer to the end of its bank and start the next one with its bank
+> written whole. GordonOS clamps at the primitive (`reuDmaRange`, `fsxWriteRange`,
+> `fsxCreateZero`, `reuDma8`) and in `compact`'s move (`cmvBank`); `docs/bugs.md` #244 is
+> what one missed clamp did to every file sitting across a 512 KB step.
+
 ---
 
 # 10. Transfer length
