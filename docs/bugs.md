@@ -19,24 +19,27 @@
 # ACTIVE BUGS
 
 
-## Bug #245 — with no REU, the "reu required" message never appears 🟢
+## Bug #245 — with no REU, the "reu required" message never appears 🟢 ✅ FIXED (2026-12-14)
 
-**Symptom.** Booting with no REU attached leaves the BASIC start-up screen as it was: no
-message, and the machine is halted.
+**Symptom.** Booting with no REU attached left the BASIC start-up screen as it was: no
+message, and the machine halted.
 
-**Root cause.** `noReu` ([init.inc](../src/kernel/init.inc)) calls `kClearScreen` and
+**Root cause.** `noReu` ([init.inc](../src/kernel/init.inc)) called `kClearScreen` and
 `kPrintString`, which draw into the bitmap at `screenBase`. At that point in `init` VIC is
 still in text mode showing `$0400` (bitmap mode is set at `reuReady`, after the REU checks),
 `screenBase` has not been set, and the font is a file in the REU filesystem, which a
 machine without an REU cannot have.
 
-**Seen.** In VICE with `+reu`: the screen keeps `READY.` / `RUN:` and `$0400` holds only
-spaces. The size check that follows it (`reuDetectSize`, R4) writes its "needs a 16mb reu"
-as screen codes into `$0400`, and that message does show.
+**Fix.** `noReu` is one `jmp rdsSmall`: the size check's refusal (`reuDetectSize`, R4), which
+copies "needs a 16mb reu" as screen codes into `$0400` and halts. No REU and a small one are
+the same refusal. The four presence checks branch to it with `bne`, and the old print path,
+its string and `jmp reuReady` are gone, so `init` is 42 B shorter: `dlFindMaster` moved down
+to `$0A5E` and the tail of `init` (`$0A76-$0A9F`) is a free run, the kernel's second-largest
+(free total 371 B across 35 pockets).
 
-**Fix (not done).** Do what the size check does: copy the message as screen codes into
-`$0400`. The copy loop is 11 bytes, but `init` has no free byte, so either `noReu` jumps to a routine that shows a message given in X/Y, or `init`
-gives bytes back.
+**Tests.** In VICE with `+reu` the start-up screen shows "NEEDS A 16MB REU" on its first row,
+as it does with `-reusize 512`; with `-reusize 16384` boot, `dir`, a warm reboot through
+`exit` and `dir` again behave as before.
 
 ## Bug #244 — `compact`'s bank clamp read a scratch byte as the offset, so chunks crossed banks and data at every 512 KB step landed 512 KB lower ✅ FIXED (2026-12-14)
 

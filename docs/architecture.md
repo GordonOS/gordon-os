@@ -13,7 +13,7 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 - Stack copy per context switch via REU DMA — only the used portion (`$0100 - savedSP` bytes)
 - 14 syscalls: `exit`, `spawn`, `kill`, `yield`, `pause`, `resume`, `setprio`, `gettid`, `allocscreen`, `freescreen`, `semWait`, `semSignal`, `threadSpawn`, `sleep`. Two of the numbers are inert: 8/9 (`allocscreen`/`freescreen`) are no-ops, because a task allocates its screen through the `kAllocScreen`/`kFreeScreen` jump-table calls. 10/11 are counting semaphores for task synchronisation; 13 is a timed sleep
 - All-bitmap display: framebuffer `$2000-$3FFF` (hires) + video matrix `$0400-$07FF`; every screen is a 10 KB REU surface slot (28 max, banks 1+); `doGfxSwitch` swaps slots into the framebuffer
-- REU required — boot halts if RAM Expansion Unit is not present
+- 16 MB REU required — boot halts with "needs a 16mb reu" if there is none or it is smaller
 - IRQ-driven keyboard ring buffer with key repeat
 - Kernel-managed blinking cursor (`kEnableCursor`/`kDisableCursor`)
 - Interactive shell console with 12 built-in words (`help`, `clear`, `run`, `view`,
@@ -339,7 +339,7 @@ The boot task's address (`boot` in `boot.inc`) and name (`"boot"` in `init.inc`)
 
 **7. REU detection**
 
-The kernel writes known test values to REU address registers `$DF02-$DF05` and reads them back. Without an REU, the C64's data bus floats and returns `$FF` for unmapped I/O — the test values won't match. If all four bytes match, the REU is present. Otherwise, the kernel calls `kClearScreen` and `kPrintString` with `"reu required"` and halts in an infinite loop; the message does not appear, because nothing has put VIC in bitmap mode or loaded a font yet (bug #245 in [bugs.md](bugs.md)).
+The kernel writes known test values to REU address registers `$DF02-$DF05` and reads them back. Without an REU, the C64's data bus floats and returns `$FF` for unmapped I/O — the test values won't match. If all four bytes match, the REU is present. Otherwise `noReu` jumps to `rdsSmall`, the size check's refusal (below): no REU and a small one get the same message.
 
 When REU is found:
 - The initial 8-byte stack frame is DMA'd from `frameBuf` to REU by `initTCB_ptr` (no separate copy step)
@@ -427,11 +427,10 @@ flowchart TD
     B --> C["SEI, CLD, bank ROMs out, set vectors"]
     C --> D["Build stack frame, DMA to REU via initTCB_ptr"]
     D --> E{"REU detected?"}
-    E -->|no| F["Clear screen, print 'reu required'"]
-    F --> G["HALT (infinite loop)"]
+    E -->|no| F2["'needs a 16mb reu' at $0400"]
+    F2 --> G["HALT (infinite loop)"]
     E -->|yes| E2{"16 MB?"}
-    E2 -->|no| F2["'needs a 16mb reu' at $0400"]
-    F2 --> G
+    E2 -->|no| F2
     E2 -->|yes| H["Clear screen, init CIA timer, enable IRQs"]
     H --> I["Push boot address onto real stack, CLI, RTI"]
     I --> J["Boot task"]
@@ -746,7 +745,7 @@ stateDiagram-v2
 
 ## REU DMA (RAM Expansion Unit)
 
-GordonOS **requires** a 16 MB REU (the Ultimate's, or VICE with `-reusize 16384`); a 1700/1750/1764 is too small. All context switches use hardware DMA transfers (~256 cycles). Boot halts if no REU is detected, and halts with "needs a 16mb reu" on a smaller one.
+GordonOS **requires** a 16 MB REU (the Ultimate's, or VICE with `-reusize 16384`); a 1700/1750/1764 is too small. All context switches use hardware DMA transfers (~256 cycles). Boot halts with "needs a 16mb reu" if no REU is detected or it is smaller.
 
 **REU register layout ($DF00-$DF0F):**
 

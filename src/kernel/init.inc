@@ -139,17 +139,17 @@ fontInitLp:
     sta $df04
     lda #$78
     sta $df05
-    lda $df02; cmp #$12; beq reuCheck2
-    jmp noReu
-reuCheck2:
-    lda $df03; cmp #$34; beq reuCheck3
-    jmp noReu
-reuCheck3:
-    lda $df04; cmp #$56; beq reuCheck4
-    jmp noReu
-reuCheck4:
+    lda $df02; cmp #$12; bne noReu
+    lda $df03; cmp #$34; bne noReu
+    lda $df04; cmp #$56; bne noReu
     lda $df05; cmp #$78; beq reuFound
-    jmp noReu
+noReu:
+    // No REU: the same refusal as a small one. rdsSmall (reu-fs.inc) writes
+    // "needs a 16mb reu" as screen codes into the text matrix at $0400 and
+    // halts -- VIC still shows that matrix with the character ROM here, and
+    // kPrintString cannot draw: the bitmap is not on yet and the font is a
+    // file in the REU.
+    jmp rdsSmall
 reuFound:
     lda #$ff
     sta crashSlot               // no crash to report (a warm reboot re-runs this)
@@ -190,23 +190,6 @@ reuZpInitLp:
     // falls into reuFsInitBoot (FS base/data/capacity/enabled). It saves and
     // restores the two bytes it probes, so a warm reboot loses nothing.
     jsr reuDetectSize
-
-    jmp reuReady
-
-noReu:
-    // REU not found -- clear screen, print message, halt
-    jsr kClearScreen
-    lda #<msgNoReu; sta kPtr
-    lda #>msgNoReu; sta kPtr+1
-    jsr kPrintString
-    // fall into the halt loop below
-haltNoReu:
-    jmp haltNoReu
-
-.encoding "screencode_mixed"
-msgNoReu:
-    .text "reu required"
-    .byte 0
 
 reuReady:
 

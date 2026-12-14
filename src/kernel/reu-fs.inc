@@ -22,6 +22,8 @@
 //  text mode with the character ROM, and kPrintString has no font to draw with.
 //  reuTotalBanks keeps its assembled 256, which reuFsInitBoot's constants are for.
 //  Clobbers: A, X, Y (and what reuFsInitBoot clobbers)
+//  rdsSmall is also init's refusal when there is no REU at all (noReu jumps here):
+//  it needs nothing from the REU and touches only X, A and $0400.
 .encoding "screencode_mixed"
 rdsSmall:
     ldx #RDS_MSG_LEN - 1

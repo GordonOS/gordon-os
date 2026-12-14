@@ -26,8 +26,9 @@ splits a block further where it is useful (the per-file split comes from
 |---|---|---|---|
 | `$0801-$080C` | 12B | `main.asm` | BASIC stub |
 | `$080D-$080F` | 3B | — | free — the tail of the BASIC loader block |
-| `$0810-$0A87` | 632B | `init.inc` | boot, vectors, `initTCB` |
-| `$0A88-$0A9F` | 24B | `cursor-find.inc` | `dlFindMaster`, the loader's file find (its `fs-offset.inc` macro expansions live inside it) |
+| `$0810-$0A5D` | 590B | `init.inc` | boot, vectors, `initTCB` |
+| `$0A5E-$0A75` | 24B | `cursor-find.inc` | `dlFindMaster`, the loader's file find (its `fs-offset.inc` macro expansions live inside it) |
+| `$0A76-$0A9F` | 42B | — | free — the tail of `init`, below the fine-scroll tables |
 | `$0AA0-$0AC7` | 40B | `frame-state.inc` | `taskFineD011`/`taskFineD016` (published, pinned) |
 | `$0AC8-$0ACF` | 8B | — | free |
 | `$0AD0-$0AE4` | 21B | `init.inc` | `osName`/`osVersion` (published) |
@@ -197,11 +198,11 @@ splits a block further where it is useful (the per-file split comes from
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
   `$1758-$1795` (62B, after `fontGlyph`, below `spawnCore`), `$526F-$529D` (47B, the loader band's
-  growth run), `$42DC-$4303` (40B, the kernel data block's run after the cursor-record sync)
+  growth run), `$0A76-$0A9F` (42B, the tail of `init`), `$42DC-$4303` (40B, the kernel data block's run after the cursor-record sync)
   entries + name), `$0F6D-$0F89` (29B, the kernel core's growth room), `$CCFA-$CD0B`
   (18B), `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B,
   below `kLibHold`), `$CA62-$CA6A` (9B) and the core's growth headroom `$13CD-$13D3` (7B); after
-  those a tail of 8B-or-less pockets, for **329B free in total** across **34 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  those a tail of 8B-or-less pockets, for **371B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

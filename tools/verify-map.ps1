@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '329',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '371',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -240,8 +240,8 @@ Check 'pocket 42DC       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 40) ('{0} by
 Check 'frame scroll CCBB :' (Occupied 0xCCBB 0xCCF9) 'frame-scroll.inc (63B): frameScroll and splitGate, after readstr-resume.inc'
 $hit = @($runs | Where-Object { $_.Range -eq 'CCFA-CD0B' })
 Check 'boot tail CCFA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -like '0A[89]*' })
-Check 'init tail 0A88    :' ($hit.Count -eq 0 -and (Occupied 0x0A88 0x0A9F)) 'dlFindMaster (24B, cursor-find.inc) fills the run after initTCB_ptr, below the fine-scroll tables ($0AA0)'
+$hit = @($runs | Where-Object { $_.Range -eq '0A76-0A9F' })
+Check 'init tail 0A76    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 42 -and (Occupied 0x0A5E 0x0A75)) ('{0} bytes free after dlFindMaster (24B, cursor-find.inc, after initTCB_ptr), below the fine-scroll tables ($0AA0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'fine tables 0AA0  :' (Occupied 0x0AA0 0x0AC7) 'taskFineD011/taskFineD016 (published, 20B each), ending 8 bytes below osName ($0AD0)'
 $hit = @($runs | Where-Object { $_.Range -eq '0AC8-0ACF' })
 Check 'pocket 0AC8      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes free between the fine-scroll tables and osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
