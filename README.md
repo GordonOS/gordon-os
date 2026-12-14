@@ -615,7 +615,9 @@ gordon-os/
 │                          and musedit-mnems.txt (the 49 command mnemonics) generate
 │                          musedit-msgs.bin, shipped as the REU file `msgs`.
 │                          The shell's own text is shell-msgs.txt -> shell-msgs.bin
-│                          (the REU file `shell.msg`) + shell-msgs.inc
+│                          (the REU file `shell.msg`) + shell-msgs.inc, and
+│                          BASIC's basic-msgs.txt -> basic-msgs.bin (the REU
+│                          file `basic.msg`) + basic-msgs.inc
 ├── assets/pics/           Picture samples: hires.pic, mc.pic, alf.pic and
 │                          alfgs.pic (a photograph, colour and greyscale) -- the
 │                          .pic format, docs/pic-format.md -- shipped by the same
@@ -773,6 +775,8 @@ gordon-os/
 │           ├── shell.inc    Interactive shell body (REPL)
 │           ├── shell-msgs.inc generated -- the shell's message strings, from
 │           │                assets/ui/shell-msgs.txt (shipped as `shell.msg`)
+│           ├── basic-msgs.inc generated -- BASIC's message strings, from
+│           │                assets/ui/basic-msgs.txt (shipped as `basic.msg`)
 │           ├── basic.asm    EhBASIC dynamic task → basic.tsk (imports ehbasic.asm + basicedit.inc)
 │           ├── ehbasic.asm  EhBASIC v2.22p5 interpreter body
 │           ├── basicedit.inc Basic bitmap line-editor body (C64 screen-editor nav)
@@ -1042,8 +1046,8 @@ For help, suggestions, or code contributions, contact **Besim Atalay** at [besim
 
 > **What is still open, and where each one stands.** GordonOS is finished enough to build
 > real applications on — `musedit` and GordonPaint are exactly that — and it still has room
-> to grow. The pool is tight at the top end (Gordon BASIC's live footprint is 108 of 115
-> pages, seven pages of margin), and a set of capabilities is designed but not yet built.
+> to grow. The pool is tight at the top end (Gordon BASIC's live footprint is 106 of 115
+> pages, nine pages of margin), and a set of capabilities is designed but not yet built.
 > None of them changes how a task is written today.
 
 | Area | Status | Description |

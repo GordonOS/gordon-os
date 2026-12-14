@@ -669,7 +669,9 @@ page in the high byte -- a table of short, fixed-width words is the other shape
 that pays: nothing else indexable is needed and the read is one DMA per word.
 
 The shell does the same with a 32-byte slot (`shell.msg`,
-`tools/gen-shell-msgs.py`), and it is worth reading for the two decisions that
+`tools/gen-shell-msgs.py`), and so does BASIC (`basic.msg`, `tools/gen-basic-msgs.py`:
+two code pages, and an error code is twice its message's slot, so no table is left
+behind). The shell's is worth reading for the two decisions that
 move the most: a `printMsg(S_X)` site is one index and one call, 5 bytes, where the
 `block + offset` sequence it replaced was 19, so the text **and** its addressing
 both leave the image (18 pages to 14); and the messages that describe a *filesystem

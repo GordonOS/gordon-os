@@ -1,0 +1,52 @@
+// BASIC's printed text, one message per line: the name basic refers to it by, then
+// the message in quotes. tools/gen-basic-msgs.py turns this into the REU file
+// `basic.msg` (one 32-byte slot per line, in this order, NUL terminated) and
+// src/tasks/dynamic/basic-msgs.inc (the index of each).
+//
+// Two encodings, chosen by the name:
+//   B_*   ASCII, as EhBASIC assembles its text (.encoding "ascii"), printed through
+//         lab_18c3; \r and \n are the bytes $0D and $0A.
+//   BS_*  screen codes, as .text under "screencode_mixed" emits them, printed with
+//         kPrintString by basic's own SAVE/LOAD code and the banner.
+//
+// The error messages come first and in EhBASIC's error-code order: an error code is
+// twice its message's index ($00 next without for ... $24 illegal quantity), which is
+// what lets lab_xerr turn the code into an index with one shift.
+//
+// A slot holds 31 characters plus its NUL, so the sign-on is two entries printed one
+// after the other.
+
+B_ERR_NF       "next without for"
+B_ERR_SN       "syntax"
+B_ERR_RG       "return without gosub"
+B_ERR_OD       "out of data"
+B_ERR_FC       "function call"
+B_ERR_OV       "overflow"
+B_ERR_OM       "out of memory"
+B_ERR_US       "undefined statement"
+B_ERR_BS       "array bounds"
+B_ERR_DD       "double dimension"
+B_ERR_D0       "divide by zero"
+B_ERR_ID       "illegal direct"
+B_ERR_TM       "type mismatch"
+B_ERR_LS       "string too long"
+B_ERR_ST       "string too complex"
+B_ERR_CN       "can't continue"
+B_ERR_UF       "undefined function"
+B_ERR_LD       "loop without do"
+B_ERR_IQ       "illegal quantity"
+B_BREAK        "\r\nbreak"
+B_ERROR        " error"
+B_IN_LINE      " in line "
+B_READY        "\r\nready\r\n"
+B_EXTRA        " extra ignored\r\n"
+B_REDO         " redo from start\r\n"
+B_FREE         " bytes free\r\n\n"
+B_SIGNON       "enhanced basic 3.0\n"
+BS_BANNER      "gordon basic (ehbasic) v1.5"
+BS_SAVED       "saved"
+BS_EXISTS      "? exists"
+BS_NO_SPACE    "? no space"
+BS_DIR_FULL    "? dir full"
+BS_BAD_NAME    "? bad name"
+BS_NOT_FOUND   "? not found"

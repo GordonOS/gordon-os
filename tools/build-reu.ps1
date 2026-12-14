@@ -148,7 +148,12 @@ $assets = @(
     # resident almost all the time, so its text is four pool pages it does not pay
     # for -- and the messages that describe a broken filesystem stay in the task,
     # because this file would be the thing that failed.
-    @{ name = "shell.msg";   file = "assets/ui/shell-msgs.bin" }
+    @{ name = "shell.msg";   file = "assets/ui/shell-msgs.bin" },
+    # BASIC's printed text, written by tools/gen-basic-msgs.py from
+    # assets/ui/basic-msgs.txt: one 32-byte record per message -- the error
+    # messages, the prompts, the sign-on and its SAVE/LOAD replies -- read only when
+    # one is printed, so they cost basic's code image nothing.
+    @{ name = "basic.msg";   file = "assets/ui/basic-msgs.bin" }
 )
 
 # --- regenerate the generated artefacts from the sources on disk ---

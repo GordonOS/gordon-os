@@ -568,8 +568,11 @@ tabloop:
       lda   ememh             // get end of mem high byte
       sbc   smemh             // subtract start of mem high byte
       jsr   lab_295e          // print xa as unsigned integer (bytes free)
-      lda   #<lab_smsg        // point to sign-on message (low addr)
-      ldy   #>lab_smsg        // point to sign-on message (high addr)
+      lda   #B_FREE           // " bytes free": the sign-on is two messages
+      jsr   bmMsgAY           // a/y = the message
+      jsr   lab_18c3          // print null terminated string from memory
+      lda   #B_SIGNON         // "enhanced basic 3.0"
+      jsr   bmMsgAY           // a/y = the message
       jsr   lab_18c3          // print null terminated string from memory
       lda   #<lab_1274        // warm start vector low byte
       ldy   #>lab_1274        // warm start vector high byte
@@ -767,13 +770,14 @@ lab_omer:
 lab_xerr:
       jsr   lab_crlf          // print cr/lf
 
-      lda   lab_baer,x        // get error message pointer low byte
-      ldy   lab_baer+1,x      // get error message pointer high byte
+      txa                     // error code = 2 x its message's index (basic.msg)
+      lsr
+      jsr   bmMsgAY           // a/y = the message
       jsr   lab_18c3          // print null terminated string from memory
 
       jsr   lab_1491          // flush stack and clear continue flag
-      lda   #<lab_emsg        // point to " error" low addr
-      ldy   #>lab_emsg        // point to " error" high addr
+      lda   #B_ERROR          // " error"
+      jsr   bmMsgAY           // a/y = the message
 lab_1269:
       jsr   lab_18c3          // print null terminated string from memory
       ldy   clineh            // get current line high byte
@@ -787,8 +791,8 @@ lab_1269:
 // wait for basic command
 
 lab_1274:
-      lda   #<lab_rmsg        // point to "ready" message low byte
-      ldy   #>lab_rmsg        // point to "ready" message high byte
+      lda   #B_READY          // "ready"
+      jsr   bmMsgAY           // a/y = the message
 
       jsr   lab_18c3          // go do print string
 
@@ -1684,8 +1688,8 @@ lab_1651:
       bcc   lab_165e          // if was program end just do warm start
 
                               // else ..
-      lda   #<lab_bmsg        // point to "break" low byte
-      ldy   #>lab_bmsg        // point to "break" high byte
+      lda   #B_BREAK          // "break"
+      jsr   bmMsgAY           // a/y = the message
       jmp   lab_1269          // print "break" and do warm start
 
 lab_165e:
@@ -2662,8 +2666,8 @@ lab_1910:
 
                               // mode was input
 lab_1913:
-      lda   #<lab_redo        // point to redo message (low addr)
-      ldy   #>lab_redo        // point to redo message (high addr)
+      lda   #B_REDO           // " redo from start"
+      jsr   bmMsgAY           // a/y = the message
       jsr   lab_18c3          // print null terminated string from memory
       lda   cpntrl            // get continue pointer low byte
       ldy   cpntrh            // get continue pointer high byte
@@ -2856,8 +2860,8 @@ lab_1a0e:
 
                               // user typed too much
 lab_1a1b:
-      lda   #<lab_imsg        // point to extra ignored message (low addr)
-      ldy   #>lab_imsg        // point to extra ignored message (high addr)
+      lda   #B_EXTRA          // " extra ignored"
+      jsr   bmMsgAY           // a/y = the message
       jmp   lab_18c3          // print null terminated string from memory and return
 
 // search the stack for for activity
@@ -6629,8 +6633,8 @@ lab_2942:
 // print " in line [line #]"
 
 lab_2953:
-      lda   #<lab_lmsg        // point to " in line " message low byte
-      ldy   #>lab_lmsg        // point to " in line " message high byte
+      lda   #B_IN_LINE        // " in line "
+      jsr   bmMsgAY           // a/y = the message
       jsr   lab_18c3          // print null terminated string from memory
 
                               // print basic line #
@@ -8161,17 +8165,7 @@ garbDom:  .byte 0         // domain of descriptor selected for GC move
 fac2Dom:  .byte 1         // domain stashed with the fac push (lab_1b5b)
 fioBuf:   .fill 256, 0    // block-move bounce buffer
 
-lab_smsg:
-      .text " bytes free"
-
-.byte $0d
-
-.byte $0a
-
-.byte $0a
-      .text "enhanced basic 3.0"
-      .byte $0a
-      .byte $00
+//  The sign-on text is in basic.msg (B_FREE, B_SIGNON).
 
 // numeric constants and series
 
@@ -9365,115 +9359,9 @@ lab_keyt:
       .byte 4,'p'
       .word lbb_pen3           // pen3
 
-// basic messages, mostly error messages
-
-lab_baer:
-      .word err_nf            //$00 next without for
-      .word err_sn            //$02 syntax
-      .word err_rg            //$04 return without gosub
-      .word err_od            //$06 out of data
-      .word err_fc            //$08 function call
-      .word err_ov            //$0a overflow
-      .word err_om            //$0c out of memory
-      .word err_us            //$0e undefined statement
-      .word err_bs            //$10 array bounds
-      .word err_dd            //$12 double dimension array
-      .word err_d0            //$14 divide by 0
-      .word err_id            //$16 illegal direct
-      .word err_tm            //$18 type mismatch
-      .word err_ls            //$1a long string
-      .word err_st            //$1c string too complex
-      .word err_cn            //$1e continue error
-      .word err_uf            //$20 undefined function
-      .word err_ld            //$22 loop without do
-      .word err_iq            //$24 illegal quantity
-
-// i may implement these two errors to force definition of variables and
-// dimensioning of arrays before use.
-
-//     .word err_uv            //$24 undefined variable
-
-// the above error works (see the code and comments below lab_1d8b)
-
-//     .word err_ua            //$26 undimensioned array
-err_nf:      .text "next without for"
-
-.byte $00
-err_sn:      .text "syntax"
-
-.byte $00
-err_rg:      .text "return without gosub"
-.byte $00
-err_od:      .text "out of data"
-.byte $00
-err_fc:      .text "function call"
-.byte $00
-err_ov:      .text "overflow"
-.byte $00
-err_om:      .text "out of memory"
-.byte $00
-err_us:      .text "undefined statement"
-.byte $00
-err_bs:      .text "array bounds"
-.byte $00
-err_dd:      .text "double dimension"
-.byte $00
-err_d0:      .text "divide by zero"
-.byte $00
-err_id:      .text "illegal direct"
-.byte $00
-err_tm:      .text "type mismatch"
-.byte $00
-err_ls:      .text "string too long"
-.byte $00
-err_st:      .text "string too complex"
-.byte $00
-err_cn:      .text "can't continue"
-.byte $00
-err_uf:      .text "undefined function"
-.byte $00
-err_ld:      .text "loop without do"
-.byte $00
-err_iq:      .text "illegal quantity"
-.byte $00
-
-//err_uv     .byte "undefined variable",$00
-
-// the above error works (see the code and comments below lab_1d8b)
-
-//err_ua     .byte "undimensioned array",$00
-lab_bmsg:    .byte $0d
-
-.byte $0a
-
-.text "break"
-
-.byte $00
-lab_emsg:    .text " error"
-
-.byte $00
-lab_lmsg:    .text " in line "
-.byte $00
-lab_rmsg:    .byte $0d
-.byte $0a
-.text "ready"
-.byte $0d
-.byte $0a
-.byte $00
-lab_imsg:    .text " extra ignored"
-
-.byte $0d
-
-.byte $0a
-
-.byte $00
-lab_redo:    .text " redo from start"
-
-.byte $0d
-
-.byte $0a
-
-.byte $00
+//  The error messages and the prompts are in basic.msg, read when one is printed
+//  (bmMsgAY): error code = 2 x the index of its B_ERR_* message, B_ERR_NF..B_ERR_IQ.
+.assert "basic.msg: error $24 (illegal quantity) is message $12", B_ERR_IQ, $24 / 2
 
 aa_end_basic:
 

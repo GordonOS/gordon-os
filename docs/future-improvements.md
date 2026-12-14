@@ -36,8 +36,8 @@ holds the pocket-by-pocket survey these figures come from.
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
-| Pool | 115 pages: `basic` **108** (margin 7), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Pool | 115 pages: `basic` **106** (margin 9), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Task code | `basic` 16,127 B (**1 B** before a 64th page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -55,7 +55,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
-| **P2 constant tables** | 141 B out of `basic`'s code, 227 B out of `musedit`'s | yes — task code only | a whole code page for each |
+| **P2 constant tables** | **done for `basic`** (65 → 63 code pages); `musedit` has no cold table near its 227 B | task code only | `basic`'s two pages |
 | **C3 headless VICE** | no kernel bytes; a golden-image comparison and a workflow | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
@@ -733,7 +733,7 @@ behind one `kFpCall` dispatcher — [lib-fp.md](lib-fp.md)); a task ABI with a 2
 and a **derived** fixup table (the pipeline assembles each task at three shifted bases and
 diffs which bytes moved — `tools/assemble-tasks.asm`, `tools/gen-fixups.asm`, and
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md)); a pool budget checker
-(`tools/check-pool-budget.ps1`, 115 pages, `basic` at 108); and lazy library loading with a
+(`tools/check-pool-budget.ps1`, 115 pages, `basic` at 106); and lazy library loading with a
 cold stub, which is how a libc would have to enter. There is no C toolchain in the tree today.
 
 **What is missing.** A compiler plus four pieces of runtime:
@@ -859,7 +859,28 @@ fails it.
 
 ### P2. Move constant tables out of the two big tasks
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
+
+**Status:** done for `basic`, which is **63 code pages** (16,127 B, from 16,525 B in 65) and
+**106** of the pool's 115 with its libraries. Every string it printed from its code -- the
+nineteen error messages and their pointer table, `ready`, `break`, ` error`, ` in line `,
+the two `INPUT` complaints, the sign-on, the banner and its SAVE/LOAD replies -- is in the
+REU file `basic.msg` (`assets/ui/basic-msgs.txt`, `tools/gen-basic-msgs.py`): 32-byte
+slots, ASCII for EhBASIC's own text and screen codes for `kPrintString`'s. `bmMsgAY` reads
+one slot into the instance buffer (which grows by 37 B, from the kernel's data heap, not
+the pool) and hands lab_18c3 or `kPrintString` a pointer; an error code is twice its
+message's index, so `lab_xerr` needs no table. A message is only ever printed on the way
+out of a statement or a command, so no program runs slower. With no `basic.msg` each
+message prints as `?` and BASIC otherwise runs. Its SAVE/LOAD refusals moved too, unlike the
+shell's filesystem-failure messages: BASIC cannot start without the filesystem (its program
+is the REU working file), so the file its messages are read from is always there to read. In VICE, 26 steps that print every kind of
+message (13 errors, `in line`, `INPUT`'s two, `break`, the sign-on, all five SAVE/LOAD
+replies) give the same screens on the old and the new build, line for line.
+`musedit` is not done: its messages were already in the REU, and its constant data is 872 B
+spread over 162 small tables, most of them read while the grid, the piano and the status
+line draw. The cold part, the command panel's four tables, is 205 B -- short of the 227 B a
+page needs, and it would want a RAM buffer `musedit` does not have (its instance buffer is
+at its 255-byte limit and its nine windows are in use).
 
 **Effort:** Medium.
 
@@ -890,9 +911,9 @@ needed. The sketch below is the starting point that plan replaces.
 
 **Effort:** Large.
 
-**Problem.** Neither big task can grow: `basic`'s code has 115 B before a new page and
-`musedit`'s 198 B, so a feature of any size costs a page that is not there. The pool itself
-is no longer the constraint — `basic` has four pages spare and `musedit` five — the
+**Problem.** Neither big task can grow: `basic`'s code has 1 B before a new page and
+`musedit`'s 29 B, so a feature of any size costs a page that is not there. The pool itself
+is no longer the constraint — `basic` has nine pages spare and `musedit` six — the
 binaries are.
 
 **What it solves.** Code that is rarely used is kept in the REU and copied into a small
@@ -1059,7 +1080,7 @@ boots, lists 163 files, warm-reboots through `exit` and lists them again, and
 
 **Effort:** Small to medium.
 
-**Why.** The two big tasks have little margin: `basic` **108** pages and `musedit` **109**,
+**Why.** The two big tasks have little margin: `basic` **106** pages and `musedit` **109**,
 against a 115-page pool. The 512 B above the pool is `scratchBuf` at `$C600-$C7FF`, and its
 real users fit it: the loader's 256-byte header and fixup chunks, `lib.inc`'s 256-byte header
 page, `scroll-slot`'s 320-byte pixel row, and `pcShadowScroll`'s shadow rows. The boot
@@ -1127,7 +1148,7 @@ holds them:
 | Library | Code | Pages | Shed to drop a page | Gains |
 |---|---:|---:|---:|---|
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
-| `gfx.lib` | 6,314 B | **25** | done | `basic` 108, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
+| `gfx.lib` | 6,314 B | **25** | done | `basic` 106, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
 | `string.lib` | 1,155 B | 5 | **131 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
 | `sid.lib` | 4,339 B | 17 | **243 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
@@ -1310,7 +1331,7 @@ exact `code − (pages−1)×256` figures today:
 | `edit` | 9,010 B | 36 | 50 B |
 | `musedit` | 18,147 B | 71 | 227 B |
 | `grview` | 577 B | 3 | 65 B |
-| `basic` | 16,525 B | 65 | **141 B** |
+| `basic` | 16,127 B | 63 | 255 B |
 
 Only `musedit` and `basic` change what can coexist in the pool; the rest lower a task's
 footprint without clearing a placement that fails today. A page saved in `musedit` is the
@@ -1365,7 +1386,7 @@ so this item is closed with the 31 B it delivered.
 | `reuDetectSize` ([reu-fs.inc](../src/kernel/reu-fs.inc)) | `$14D4-$1537` | 100 B | **in use**: R4's size check, called from `init` |
 
 `basic` has a third dead routine, `gxTodo` (3 B, a `jmp lab_sner` stub nothing jumps to),
-too small to move its page count (O7: `basic` needs 141 B).
+too small to move its page count (O7: `basic` needs 255 B).
 
 ### O11. Fold `reuFsInitBoot`'s capacity code to constants
 

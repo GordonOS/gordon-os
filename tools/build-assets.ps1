@@ -11,6 +11,7 @@
 #   assets/ui/musedit-msgs.bin <- assets/ui/musedit-msgs.txt,
 #                                 assets/ui/musedit-mnems.txt  tools/gen-musedit-msgs.py
 #   assets/ui/shell-msgs.bin   <- assets/ui/shell-msgs.txt    tools/gen-shell-msgs.py
+#   assets/ui/basic-msgs.bin   <- assets/ui/basic-msgs.txt    tools/gen-basic-msgs.py
 #   assets/pics/*.pic     <- assets/pics/*-src.png            tools/img2pic.py
 #   src/corpus/*.bas      <- the program text inside gen-corpus.py
 #
@@ -107,6 +108,14 @@ if (-not $havePy) {
         & $py "tools/gen-shell-msgs.py"
         if ($LASTEXITCODE -eq 0) { $done += "assets/ui/shell-msgs.bin" }
         else { $failed += "gen-shell-msgs.py (assets/ui/shell-msgs.bin)" }
+    }
+
+    # --- BASIC's printed text: assets/ui/basic-msgs.txt -> the REU file
+    #  `basic.msg`, and the .inc basic reads its indices from ---
+    if (Test-Path "assets/ui/basic-msgs.txt") {
+        & $py "tools/gen-basic-msgs.py"
+        if ($LASTEXITCODE -eq 0) { $done += "assets/ui/basic-msgs.bin" }
+        else { $failed += "gen-basic-msgs.py (assets/ui/basic-msgs.bin)" }
     }
 
     # --- pictures: assets/pics/*-src.png -> the .pic beside each ---

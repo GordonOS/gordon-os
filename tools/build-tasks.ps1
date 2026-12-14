@@ -148,6 +148,12 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $PythonExe (Join-Path $PSScriptRoot 'gen-shell-msgs.py') -Check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# BASIC's printed strings: the .inc holds the indices, the REU file `basic.msg`
+# holds the text, both from assets/ui/basic-msgs.txt. A stale pair would print one
+# message where another was meant -- an error code reads its message by index.
+& $PythonExe (Join-Path $PSScriptRoot 'gen-basic-msgs.py') -Check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # The duration arithmetic: the tool re-implements the player's routine, checks it
 # against the published tempo table and against the generated copy above, and
 # sweeps all 8,192 tempo/class/state combinations.

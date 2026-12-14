@@ -71,7 +71,7 @@ the kernel, which has 252 free. What that means in practice:
   preserved across eviction by a 32 KB REU block per slot in banks 252-255 — four
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
-- **The big tasks dominate.** `basic` needs roughly 65 pages of the 115 and only
+- **The big tasks dominate.** `basic` needs roughly 63 pages of the 115 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
   `musedit` needs **109 of the 115** — 71 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
