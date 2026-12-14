@@ -30,8 +30,8 @@
 #
 # Layout mirrored from src/kernel/reu-fs.inc:
 #   bank 5, offset $9000 -> 512 x 32-byte directory entries
-#   entry: byte 0 flags (bit 7 = deleted), 1-16 name (screen codes, space
-#          padded), 17-19 data offset (24-bit), 20-21 size
+#   entry: byte 0 flags (bit 7 = deleted, bit 6 = read-only), 1-16 name
+#          (screen codes, space padded), 17-19 data offset (24-bit), 20-21 size
 
 param([string]$Image = 'reu/REU.bin')
 

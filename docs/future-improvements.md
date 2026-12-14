@@ -55,7 +55,6 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
-| **§12 read-only files** | one bit in an entry's flags byte, a refusal in `fsxDelete`/`fsxSave`, the carry through `compact`, the two host tools | yes — no geometry change; `fswrite.lib` has 43 B spare, so a message may cost a page (`basic` margin 9) | the image's own files — the font, sprite art, `basic.msg`, `msgs` — stop being one stray `del` from gone |
 | **C3 headless VICE** | no kernel bytes; a golden-image comparison and a workflow | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
@@ -782,51 +781,6 @@ agrees with BASIC instead of a second soft-float implementation.
 **Room today.** Zero kernel bytes. The work is a host toolchain plus a runtime that lives in
 a library and in task code; the pool — 115 pages, with `basic` on margin 9 — is the budget that
 decides whether it is usable.
-
----
-
-### 12. Read-only files — the files the system owns
-
-**Effort:** Small to medium.
-
-**Want.** `del basic.msg`, `del gordon.fnt`, `format` — today every one of them succeeds,
-and the machine has lost something a task or the kernel itself needs. The filesystem has
-no permissions at all (`reufs.md`: "No timestamps or permissions — name, offset and size is
-all an entry holds"), so a file the image was built with is as deletable as a user's
-picture: BASIC's messages in `basic.msg`, the tune editor's `msgs`, the font `gordon.fnt`,
-the sprite art in `*.spr`, the banners and the corpus. A read-only bit makes the rule
-visible and stops the accidental `del`.
-
-**Where the bit goes.** An entry's first byte is its flags and only bit 7 is used (the
-delete tombstone), so bit 6 is free: no geometry changes, the same 512 × 32 B table, the
-same capacity, the same image format. The host tools read and write the same byte.
-
-**What has to change.**
-
-- `fsxDelete` (`fswrite.lib`, `kReuDelete` at `$E08A`) refuses a flagged entry and names it
-  instead of tombstoning it, and `fsxSave` refuses to overwrite one. `fsxFormat` clears the
-  directory anyway — a deliberate act, and the way back from a wrong flag — so it stays.
-- `compact` rewrites offsets in place and must carry the flag with the entry, or a compact
-  would silently unlock every system file.
-- `dir` and `tools/reufs.py ls` mark a read-only entry, so a user can see why `del` said no.
-- `tools/build-reu.ps1` sets the flag on the files it seeds as system files (an explicit
-  list, not a heuristic), and `tools/reufs.py` gains the same flag on `put` and the same
-  refusal on delete, so the host path cannot undo what the machine enforces.
-
-**Caveats.**
-
-- **A lock, not a guarantee.** Anything that writes the directory page (the host tools, a
-  task that pokes it) can clear the bit. The point is the accident, not a hostile task.
-- **This is one bit, not ownership.** A per-task owner field — "this file belongs to
-  `basic`" — is a different design and is not needed for any of the files above.
-- **Space.** `fswrite.lib` is 2,005 B in 8 pages (43 B spare), so the refusal and its
-  message may cost a page; `basic` has margin 9 and `musedit` margin 6, so that is
-  affordable. `fsread.lib` is 413 B in 2 pages (99 B spare) — the natural home for a
-  "read-only?" helper.
-
-**Room today.** No kernel bytes: the check belongs in `fswrite.lib` (an existing call
-index), the `dir` marker and any helper in `fsread.lib`, and the seed list in the host
-tools.
 
 ---
 

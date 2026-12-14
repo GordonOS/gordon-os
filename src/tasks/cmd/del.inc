@@ -8,7 +8,9 @@
 //  kReuDelete's each match. Prints "deleted" (>=1 match) or
 //  "? not found" (none). A pattern with no wildcards deletes exactly
 //  that file (kStrcmp wildcard does exact matching when '*'/'?' are
-//  absent).
+//  absent). A read-only file is refused by the kernel (kArg+6 = 8) and
+//  reported as "? <name> is read-only" -- one line per file, and the
+//  footer then says nothing else.
 //  taskParent/reuFsEnabled/cmdArgsBuf come from src/tasks/kernel-data.inc
 //  (imported globally by tools/assemble-tasks.asm).
 
@@ -17,6 +19,7 @@
 .const DEL_IDXHI = 13   // 1 byte:  directory scan index hi
 .const DEL_CNT   = 14   // 1 byte:  deleted count
 .const DEL_PAT   = 15   // 12 bytes: wildcard pattern + null
+.const DEL_RO    = 27   // 1 byte:  read-only refusals (so the footer stays quiet)
 
 del:
     // owner = taskParent[own slot] (the shell)
@@ -82,6 +85,8 @@ delCopyDone:
     ldy #DEL_CNT
     lda #0
     sta (dataPtr),y              // count = 0
+    ldy #DEL_RO
+    sta (dataPtr),y              // read-only refusals = 0
 delLoop:
     ldy #DEL_IDXHI
     lda (dataPtr),y
@@ -113,6 +118,31 @@ delMatch:
     lda dataPtr; clc; adc #DEL_NAM; sta kArg
     lda dataPtr+1; adc #0; sta kArg+1
     jsr kReuDelete
+    bcc delCounted
+    lda kArg+6
+    cmp #8
+    bne delCounted               // some other refusal: treated as before
+    //  A read-only file: say which, and leave it be. The name is still in
+    //  DEL_NAM (kReuDirEntry wrote it there and kReuDelete leaves it).
+    lda #<delRo1
+    sta kPtr
+    lda #>delRo1
+    sta kPtr+1
+    jsr kPrintString
+    lda dataPtr; clc; adc #DEL_NAM; sta kPtr
+    lda dataPtr+1; adc #0; sta kPtr+1
+    jsr kPrintString
+    lda #<delRo2
+    sta kPtr
+    lda #>delRo2
+    sta kPtr+1
+    jsr kPrintString
+    jsr kNewline
+    ldy #DEL_RO
+    lda #1
+    sta (dataPtr),y
+    jmp delNext
+delCounted:
     ldy #DEL_CNT
     lda (dataPtr),y
     clc
@@ -132,18 +162,24 @@ delNext:
 delDone:
     ldy #DEL_CNT
     lda (dataPtr),y
-    beq delNotFound
+    beq delNoDel
     lda #<delOk
     sta kPtr
     lda #>delOk
     sta kPtr+1
     jmp delExit
-delNotFound:
+delNoDel:
+    ldy #DEL_RO
+    lda (dataPtr),y
+    bne delRefused               // refusals were printed as they happened
     lda #<delNf
     sta kPtr
     lda #>delNf
     sta kPtr+1
     jmp delExit
+delRefused:
+    jsr kNewline                 // the usual blank line before the prompt
+    jmp delUnlock
 delBad:
     lda #<delBadStr
     sta kPtr
@@ -165,3 +201,5 @@ delOk:     .text "deleted";     .byte 0
 delNf:     .text "? not found"; .byte 0
 delBadStr: .text "? bad name";  .byte 0
 delNoFs:   .text "no fs";       .byte 0
+delRo1:    .text "? ";          .byte 0
+delRo2:    .text " is read-only"; .byte 0

@@ -88,6 +88,14 @@
 // --- REU filesystem format signature (slot 0, byte 1) ---
 .const REU_FS_SIGNATURE = $A5
 
+// --- REU filesystem directory entry flags (byte 0 of a 32-byte entry) ---
+//  The only flags there are: a tombstone keeps its extent for compact, and a
+//  read-only entry is one the image was built with -- kReuDelete and kReuRename
+//  refuse it, so the files a task or the kernel reads cannot be deleted by
+//  accident. tools/build-reu.ps1 sets it at seeding; nothing on the machine does.
+.const REU_FS_F_DELETED  = $80
+.const REU_FS_F_READONLY = $40
+
 // --- Dynamic task loader ---
 .const MAX_DYN_TASKS     = 8
 .const MAX_MALLOC_BLOCKS = 8   // kMalloc block-table entries

@@ -4,9 +4,9 @@
 //  Lists REU-FS directory on the shell's shared screen, then exits.
 //  Non-reentrant, single-shot command.
 //  Owner discovery: gettid -> taskParent[own] = shell slot -> kShareScreen.
-//  Scratch: 36-byte instance buffer at (dataPtr) -- DIR_IDX, DIR_LINEBUF
+//  Scratch: 38-byte instance buffer at (dataPtr) -- DIR_IDX, DIR_LINEBUF
 //  (12), DIR_DECBUF (6), DIR_PAD (1), DIR_SZLO/DIR_SZHI (2), DIR_MODE,
-//  DIR_LINES, DIR_PATTERN (12).
+//  DIR_LINES, DIR_PATTERN (12), DIR_IDXHI (1), DIR_RO (1).
 
 .encoding "screencode_mixed"
 
@@ -17,7 +17,7 @@ dirBinStart:
     .byte KF_RELOCATABLE        // +2:  flags
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word dirEnd - dir           // +5:  code size
-    .byte 36, 0, 0               // +7:  data size (36B scratch), ZP base, ZP len
+    .byte 38, 0, 0               // +7:  data size (38B scratch), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask
     .byte dirNameEnd - dirName   // +12: name len
 dirName:

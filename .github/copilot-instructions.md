@@ -414,6 +414,18 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
   emulator on the old copy), and `git checkout -- reu/REU.bin` is how a session played
   with through the GUI is discarded — an image left dirty ships verbatim, because
   `publish-binaries.ps1` copies it as-is.
+- **A directory entry's flags byte has two bits, not one: bit 7 is the tombstone and bit 6
+  is read-only (`REU_FS_F_READONLY`, `src/kernel/kernel-shared.inc`).** `kReuDelete` and
+  `kReuRename` refuse a bit-6 entry with `kArg+6 = 8` and leave it untouched; `kReuSave`
+  and `kReuCreate` still answer a duplicate with 0 (the delete a task does first is where
+  the bit refuses). `tools/build-reu.ps1` sets it on everything it seeds except the tunes
+  (`musedit` saves over those), `attrib.com` is the machine's toggle and edits the entry
+  through `kReuDirPageDma` under SEI — the same read-modify-write window `compact` uses,
+  because `reuDirBuf` is shared and the scheduler drives the REU registers — and
+  `dir`/`reufs.py ls` mark the entry. `kReuWriteAt` takes a file record and never reads
+  the directory, so it does not consult the bit: an in-place write is out of its reach.
+  `compact` re-points offsets only, so a flag survives it — do not start rewriting the
+  flags byte there.
 
 ## Task build pipeline
 

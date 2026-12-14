@@ -6,7 +6,7 @@
 //  command (shell Phase B).
 //  Owner discovery: gettid -> taskParent[own] = shell slot -> kShareScreen.
 //  Args come from cmdArgsBuf (shell's pcFgPs copies them).
-//  Scratch: 27-byte instance buffer at (dataPtr).
+//  Scratch: 28-byte instance buffer at (dataPtr).
 
 .encoding "screencode_mixed"
 
@@ -17,7 +17,7 @@ delBinStart:
     .byte KF_RELOCATABLE        // +2:  flags
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word delEnd - del           // +5:  code size
-    .byte 27, 0, 0               // +7:  data size (27B scratch), ZP base, ZP len
+    .byte 28, 0, 0               // +7:  data size (28B scratch), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask
     .byte delNameEnd - delName   // +12: name len
 delName:

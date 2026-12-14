@@ -68,7 +68,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C`.
 - 44 of them have at least one call site in the current source tree; 10 have
   none.
-- **306 total call sites** found across `src/`.
+- **309 total call sites** found across `src/`.
 
 ## By library
 
@@ -78,14 +78,14 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
 | [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 44 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 22 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 23 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 71 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 72 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
-| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 23 |
+| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 24 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 
 ## time.lib
@@ -415,7 +415,7 @@ rejected.
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
-| [`kStrcmp`](#kstrcmp) | `$E107` | 3 | 3 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
+| [`kStrcmp`](#kstrcmp) | `$E107` | 4 | 4 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
 | [`kReadString`](#kreadstring) | `$E060` | 2 | 2 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
 | [`kStrlen`](#kstrlen) | `$E021` | 1 | 1 | Count the characters in a null-terminated string. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
@@ -440,10 +440,11 @@ rejected.
 
 `$E107` — Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call.
 
-**3 calls** across 3 file(s):
+**4 calls** across 4 file(s):
 
 | File | Calls |
 |---|---:|
+| `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/dir.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
@@ -656,7 +657,7 @@ No call sites in the current source tree.
 |---|---|---:|---:|---|
 | [`kReuOpen`](#kreuopen) | `$E0FC` | 31 | 11 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuReadAt`](#kreureadat) | `$E0FF` | 29 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
-| [`kReuDirEntry`](#kreudirentry) | `$E081` | 11 | 7 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+| [`kReuDirEntry`](#kreudirentry) | `$E081` | 12 | 8 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 
 ### kReuOpen
 
@@ -701,12 +702,13 @@ No call sites in the current source tree.
 
 `$E081` — Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset).
 
-**11 calls** across 7 file(s):
+**12 calls** across 8 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/shell.inc` | 4 |
 | `src/tasks/cmd/dir.inc` | 2 |
+| `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/type.inc` | 1 |
@@ -738,7 +740,7 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kShareScreen`](#ksharescreen) | `$E05A` | 23 | 23 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
+| [`kShareScreen`](#ksharescreen) | `$E05A` | 24 | 24 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
 | [`kGetScrollRegion`](#kgetscrollregion) | `$E0EA` | 0 | 0 | Read the current surface's scroll region. |
 | [`kSetCursorColor`](#ksetcursorcolor) | `$E066` | 0 | 0 | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
 | [`kTakeScreenOwnership`](#ktakescreenownership) | `$E05D` | 0 | 0 | Transfer full ownership of a shared screen from a source task to the current task. |
@@ -748,10 +750,11 @@ No call sites in the current source tree.
 
 `$E05A` — Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell).
 
-**23 calls** across 23 file(s):
+**24 calls** across 24 file(s):
 
 | File | Calls |
 |---|---:|
+| `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/cmd/copy.inc` | 1 |

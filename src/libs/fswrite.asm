@@ -624,6 +624,8 @@ fsxwaFail:
 // ==========================================
 //  fsxDelete -- kReuDelete (mark named entry deleted)
 // ==========================================
+//  Output: C=0 deleted (flags bit 7 set, name blanked); C=1 error with
+//          kArg+6 = 0 not found, 6 FS disabled, 8 read-only (entry untouched).
 fsxDelete:
     sei
     lda reuFsEnabled; cmp #REU_FS_SIGNATURE
@@ -658,6 +660,9 @@ fsxdPageNext:
 fsxdFound:
     // Set deleted flag, clear name to spaces
     lda kArg+6; asl; asl; asl; asl; asl; tay
+    lda reuDirBuf,y
+    and #REU_FS_F_READONLY      // a file the image was built with is not deletable
+    bne fsxdReadOnly
     lda reuDirBuf,y; ora #$80; sta reuDirBuf,y  // set b7
     tya; clc; adc #1; tax        // X = name offset
     ldy #0; lda #$20
@@ -669,8 +674,14 @@ fsxdClrDone:
     // Write page back
     lda reuFsFlags; sec; jsr kReuDirPageDma
     clc; cli; rts
+fsxdReadOnly:
+    lda #8; sta kArg+6          // error: read-only (the entry is untouched)
+    sec; cli; rts
 fsxdNotFound:
+    lda #0; sta kArg+6          // error: not found
+    sec; cli; rts
 fsxdFail:
+    lda #6; sta kArg+6          // error: FS disabled
     sec; cli; rts
 
 // ==========================================
@@ -692,6 +703,8 @@ fsxSlDone:
 // ==========================================
 //  fsxRename -- kReuRename (rename a directory entry)
 // ==========================================
+//  Output: C=1 with kArg+6 = 0 old not found, 1 new name exists, 2 bad name,
+//          8 old name is read-only (entry untouched).
 fsxRename:
     // Validate old name: 1-11 chars
     lda kArg; sta kPtr
@@ -744,11 +757,14 @@ fsxrOldFound:
 fsxrNewFree:
     // (still SEI'd from fsxrAtomic)
     lda reuFsFile; clc; jsr kReuDirPageDma
-    // X = name field offset within the page
+    //  A read-only entry is not renamed: the flag is on the entry being moved.
     lda reuFsLen
     asl; asl; asl; asl; asl
-    clc; adc #1
-    tax
+    tax                         // X = entry offset (its flags byte is +0)
+    lda reuDirBuf,x
+    and #REU_FS_F_READONLY
+    bne fsxrReadOnly
+    inx                         // X = name field offset within the page
     lda kArg+2; sta srcPtr
     lda kArg+3; sta srcPtr+1
     ldy #0
@@ -772,6 +788,10 @@ fsxrCopyDone:
     clc; rts
 fsxrNoop:
     clc; rts
+fsxrReadOnly:
+    lda #8; sta kArg+6          // read-only (entry untouched)
+    plp
+    sec; rts
 fsxrBadName:
     lda #2; sta kArg+6          // bad name
     sec; rts

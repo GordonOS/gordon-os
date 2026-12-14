@@ -101,6 +101,10 @@ returns through the now-patched jump entry.
   code lands in `kArg+6`). The directory scan detects a duplicate name
   explicitly (error 0) and at the same time latches the first free slot.
 - **Notes:** the block is copied to the REU via DMA; sizes are byte-exact.
+  Saving over an existing name never overwrites it — a read-only one included —
+  because the duplicate test (code 0) is the same for every live entry: the
+  overwrite a task does by hand is a `kReuDelete` then a save, and the delete is
+  where the read-only bit refuses.
 
 ```asm
 lda #<filename          // "myfile" in screen codes
@@ -122,8 +126,15 @@ bcs saveFailed          // kArg+6 = reason
 ### `kReuDelete` — delete a file
 
 - **Input:** `kArg`/`kArg+1` = filename pointer (screen codes).
-- **Output:** C = 0 deleted (entry flagged + name cleared). C = 1 not
-  found or FS disabled.
+- **Output:** C = 0 deleted (entry flagged + name cleared). C = 1 error,
+  code in `kArg+6`:
+
+  | Code | Meaning |
+  |---|---|
+  | 0 | not found |
+  | 6 | FS disabled |
+  | 8 | read-only (the entry is untouched) |
+
 - **Clobbers:** A, X, Y, `kArg`+0…+6 (scratch); `reuFsName`/`reuFsFlags`
   (kernel FS state, safe to ignore).
 - **Notes:** deletion is a **tombstone** — bit 7 of the flags byte is set,
@@ -137,6 +148,11 @@ bcs saveFailed          // kArg+6 = reason
   after 511 delete cycles the directory reports "dir full" even with an
   empty data area. Nothing is erased: contents remain readable through any
   file record obtained before the delete.
+- **Read-only:** an entry whose flags byte has **bit 6** set is refused with
+  code 8 and left exactly as it was. That is how a file an image was built
+  with (the binaries, the fonts, the letter art, `basic.msg`/`msgs`/`shell.msg`)
+  is protected from an accidental `del`; the shell's `attrib` command sets and
+  clears the bit (see [quick-start.md](quick-start.md)).
 
 ### `kReuRename` — rename a file
 
@@ -150,11 +166,13 @@ bcs saveFailed          // kArg+6 = reason
   | 0 | old name not found |
   | 1 | new name already exists |
   | 2 | bad name (empty or >11 chars) |
+  | 8 | old name is read-only (the entry is untouched) |
 
 - **Clobbers:** A, X, Y, `kPtr`, `srcPtr`, `kArg`+0…+6; `reuFsName`,
   `reuFsFlags`, `reuFsFile`, `reuFsLen` (kernel FS state).
 - **Notes:** renaming a file to the same name is a no-op that returns
-  C = 0.
+  C = 0. A read-only entry is refused (code 8) so that a rename cannot take a
+  system file out from under its task.
 
 ### `kReuDirEntry` — read a single directory entry
 
@@ -164,7 +182,8 @@ bcs saveFailed          // kArg+6 = reason
 - **Output:** C = 0 success — buffer filled, `kArg`/`kArg+1` = size,
   `kArg+2` = flags, `kArg+3`/`kArg+4`/`kArg+5` = data offset lo/mid/hi
   (24-bit, file entries). C = 1 entry ≥ 512, empty slot (size 0), or FS
-  disabled.
+  disabled. A live entry's flags byte is `$00` or **`$40` = read-only**
+  (bit 7 is the tombstone, and a tombstone is never returned).
 - **Clobbers:** A, X, Y, `kArg`+2…+7.
 - **Notes:** entry 0 is the allocator info slot — it returns the
   allocator's `nextFreeOffset` (24-bit) in `kArg+3`/`+4`/`+5` and writes
@@ -294,6 +313,9 @@ have written itself:
   repack it. Space therefore comes back only when `compact` runs **on the
   machine** — the host tools never compact, and a `put` onto a full directory
   says so.
+- **A read-only entry is refused, as `del` refuses it.** `rm` and a `put` that
+  would replace one raise the same code 8; `--force` is the host's way past it,
+  and `put --readonly` sets the bit. `ls` and the window's file list mark it.
 
 Writes are atomic: the image is changed in memory and written to a sibling
 temporary file that is then renamed over the original, so a failed write cannot

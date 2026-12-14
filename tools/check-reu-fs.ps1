@@ -16,8 +16,8 @@
 # Layout mirrored from src/kernel/reu-fs.inc:
 #   bank 5, offset $9000 -> 512 x 32-byte directory entries
 #   bank 5, offset $D000 -> file data
-#   entry: byte 0 flags (bit 7 = deleted), 1-16 name (screen codes, space
-#          padded), 17-19 data offset (24-bit), 20-21 size
+#   entry: byte 0 flags (bit 7 = deleted, bit 6 = read-only), 1-16 name
+#          (screen codes, space padded), 17-19 data offset (24-bit), 20-21 size
 #
 # -Extract <fsName> -Out <path> writes one file's bytes out of the image, so a
 # file a task SAVED can be hashed against the source it came from (the round trip
@@ -107,6 +107,7 @@ $extentEnd = 0
 $bad = 0
 $gaps = 0
 $gapBytes = 0
+$ro = 0
 for ($slot = 1; $slot -lt 512; $slot++) {
     $e = $DirBase + $slot * $entrySize
     # A tombstone still owns its extent until `compact` repacks it, and delete
@@ -117,9 +118,18 @@ for ($slot = 1; $slot -lt 512; $slot++) {
     $off = [int]$img[$e + 17] + ([int]$img[$e + 18] -shl 8) + ([int]$img[$e + 19] -shl 16)
     $size = [int]$img[$e + 20] + ([int]$img[$e + 21] -shl 8)
     if ($size -ne 0 -and ($off + $size) -gt $extentEnd) { $extentEnd = $off + $size }
-    if ($img[$e] -band 0x80) { continue }              # deleted
+    $flags = [int]$img[$e]
+    if ($flags -band 0x80) { continue }              # deleted
     $name = Decode-Name $e
     if ($name.Length -eq 0) { continue }
+    # A live entry's flags are 0 or the read-only bit (0x40): anything else is
+    # a corrupt byte, and the kernel's kReuDirEntry would hand it to a task.
+    if ($flags -ne 0 -and $flags -ne 0x40) {
+        $bad++
+        "  ! FLAGS: $name carries unknown flag bits ($('{0:x2}' -f $flags))"
+    }
+    $isRo = ($flags -band 0x40) -ne 0
+    if ($isRo) { $ro++ }
     $count++
     if ($off -lt $lastEnd) {
         $bad++
@@ -130,10 +140,10 @@ for ($slot = 1; $slot -lt 512; $slot++) {
         "  . gap of $($off - $lastEnd) bytes before $name ($lastEnd -> $off)"
     }
     $lastEnd = $off + $size
-    "{0,-14} size={1,-7} end={2}" -f $name, $size, $lastEnd
+    "{0,-14} size={1,-7} end={2}{3}" -f $name, $size, $lastEnd, $(if ($isRo) { "  ro" } else { "" })
 }
 
-"total entries: $count"
+"total entries: $count ($ro read-only)"
 if ($gaps -gt 0) {
     # A gap is not proof of a bug: fscross.bin is placed at the next $10000 bank
     # boundary + $1FF8 on purpose (tools/build-reu.ps1, "bank-crossing test
