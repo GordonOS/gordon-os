@@ -45,12 +45,12 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
-| **§9 `edit` undo/redo** | ~400 B of `edit` code and ~12 B of instance fields; **0 kernel bytes** | yes — `edit` has margin 29 pool pages | the last editor without history gets it |
-| **§1 IPC wakeup** | (a) a semaphore handshake: syscalls 10/11 exist and release on death — **~40 B of library code, 0 kernel**; (b) or a real `SYS_RECV` plus a wait list — 4 B of table and ~130 B of handler | (a) yes; (b) no longer fits one run | a consumer that blocks instead of polling |
+| **§9 `edit` undo/redo** | ~400 B of `edit` code and ~12 B of instance fields; **0 kernel bytes** | yes — `edit` has margin 31 pool pages | the last editor without history gets it |
+| **§1 IPC wakeup** | (a) a semaphore handshake: syscalls 10/11 exist and release on death — **~40 B of library code, 0 kernel**; (b) or a real `SYS_RECV` plus a wait list — 2 B of table and ~130 B of handler | (a) yes; (b) no longer fits one run | a consumer that blocks instead of polling |
 | **§6 crash protection** | **shipped** — `irqHandler` gates the `BRK` path and the task dies through `sysKill`; what is left (a wild `JMP` or store) needs an MMU | not a budget question | a `BRK` is a defined task abort with the slot, the address and the teardown (see the caveats in the section) |
-| **§8 char cache** | the 1 KB mirror already exists in bank 0, so nothing new is allocated; the cost is the integration — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 17 ABI asserts — plus ~200 B for the rasteriser, dirty mask and rotation | bytes yes, but not contiguously | stage 1: a hidden surface keeps scrollback and read-back stops being opt-in; stage 2: bulk output stops paying a pixel blit per character |
+| **§8 char cache** | the 1 KB mirror already exists in bank 0, so nothing new is allocated; the cost is the integration — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts — plus ~200 B for the rasteriser, dirty mask and rotation | bytes yes, but not contiguously | stage 1: a hidden surface keeps scrollback and read-back stops being opt-in; stage 2: bulk output stops paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
-| **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey` spinning on a whole quantum |
+| **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
@@ -77,7 +77,7 @@ blocker, not the bytes)
 **Want.** Three things the primitive does not have: a mutex inside the library, a way for a
 pair to *own* a channel, and a consumer that blocks instead of polling.
 
-**What already ships** ([lib-ipc.md](lib-ipc.md), calls 35/36):
+**What already ships** ([lib-ipc.md](lib-ipc.md), calls 33/34):
 
 - **Byte channels**, four of them (`X` = 0-3): 128-byte rings in the library's own data,
   127 usable slots (one stays empty so full and empty differ), single-producer /
@@ -141,7 +141,7 @@ constant anywhere in `src`.
 | Call | How it waits | Cancellable |
 |---|---|---|
 | `semWait` (syscall 10) | `SYS_YIELD`, then retry the test | no |
-| `kWaitKey` | **spins** on `scanKeyboard` — no yield at all | no |
+| `kWaitKey` | `scanOrYield`: scans, then yields and parks (`taskKeyWait`) when empty | no |
 | `kIpcPost` on a full channel | `SYS_SLEEP` one tick, then retry | no |
 | `SYS_SLEEP` (13) | timed: the IRQ counts down, wakes at zero | n/a (timed) |
 
@@ -151,9 +151,10 @@ SIG_CHLD would replace that poll; SIG_INT would let a wedged wait be abandoned.
 
 **Caveats.**
 
-- **A spinning task cannot see a signal.** `kWaitKey` never yields, so it never reaches a
-  scheduler decision — the delivery point only exists for tasks that already yield or sleep.
-  That makes §4 (a scheduler-visible wait) a *prerequisite*, not a follow-on.
+- **A yield-and-rescan wait cannot be abandoned.** `kWaitKey` yields on every empty scan
+  (`scanOrYield`, parking through `taskKeyWait`), so it reaches the scheduler — but it re-scans
+  on resume, so a signal has nothing to interrupt. That makes §4 (a scheduler-visible wait) a
+  *prerequisite*, not a follow-on.
 - The delivery point is `switchTask`'s resume path, in core part 1 — the 29 B run after
   it is all the room there is, and §4 and §6 want the same bytes.
 - A handler runs on the task's own 256-byte stack, and there is no second stack to give it.
@@ -197,9 +198,9 @@ go" is decided — which is the precondition for any redirection, including to a
   what the shell already does, at a yield per retry — so the abstraction would buy syntax and
   lose nothing else.
 - **The pipe buffer has to live in REU.** A 256-byte pipe per end is pool *data*, and
-  `basic` has only four pool pages spare. The slot's 4 KB workspace (or a bank like the IPC frames) is the only
+  `basic` has nine pool pages spare. The slot's 4 KB workspace (or a bank like the IPC frames) is the only
   affordable home, which means a pipe is a DMA per refill, not a ring in RAM.
-- **The shell cannot hold it.** Its instance buffer is 124 B and fully used (line buffer plus
+- **The shell cannot hold it.** Its instance buffer is 174 B and fully used (line buffer plus
   the task header fields), so stream handles are kernel state or nothing.
 - **A global handle is a trap the FS already demonstrates**: one `kReadString` buffer, one
   directory buffer, and two tasks that want them at once have to take turns. A stream layer
@@ -235,7 +236,7 @@ swallow every task turns "everything is waiting" into a reboot. A blocking desig
 needs one of: a guaranteed-runnable idle task, or a rule that the last blocked task is forced
 runnable. Neither exists today.
 
-**What it buys.** Removes the spin: `kWaitKey` burns a whole time slice per scan today, and
+**What it buys.** Removes the polling: `kWaitKey` rescans through a yield today, and
 `semWait` costs a context save and restore per retry. A blocked task costs the scheduler one
 skipped slot, and — with an idle task — the machine stops burning cycles when there is
 nothing to do.
@@ -247,8 +248,8 @@ nothing to do.
 - Every blocked state needs a timeout story, or one dead device wedges a task forever — and
   the only existing timeout mechanism is the sleep countdown, which a device wait cannot use
   without losing the wake.
-- A per-task device table has nowhere to live: the shell's instance is 124 B and full, and
-  `basic` has only four pool pages spare.
+- A per-task device table has nowhere to live: the shell's instance is 174 B and full, and
+  `basic` has nine pool pages spare.
 - §2 (interruptible waits) and §6 (the crash hook) both want the same bytes as this item's
   `switchTask` change — the 29 B run after core part 1 — so they have to be sequenced, not
   batched.
@@ -271,8 +272,9 @@ the serial bus.
 bytes, with open/read/write/delete/rename/compact and a host-side editor (`reufs.py`, which
 `reufs-gui.py` imports) that keeps the image and the C64 in step.
 
-**What is not there.** Any IEC code at all — no references to the CIA2 port, ATN, CLOCK or
-DATA anywhere in the tree. The KERNAL is not available either: startup writes `$35` to `$01`
+**What is not there.** Any IEC code at all: the CIA #2 timer registers are in use by the NMI
+frame timer and splits, but there is no serial-port use of CIA #2 (`$dd00`, ATN, CLOCK or
+DATA) in `src`. The KERNAL is not available either: startup writes `$35` to `$01`
 (HIRAM=0), so `$E000-$FFFF` is RAM holding this kernel and its vectors. Every `$FFxx` vector
 the ROM would have provided is gone, so the driver has to be written from scratch.
 
@@ -295,7 +297,7 @@ filesystems. From inside an image, nothing: `reufs.py` already moves files in an
   disk model.
 - Two filesystems then coexist, and nothing in the tree can copy between them — that bridge
   is a second project, not a detail.
-- the filesystem libraries (`fsread.lib` 413 B + `fswrite.lib` 1 994 B, 10 pool pages
+- the filesystem libraries (`fsread.lib` 413 B + `fswrite.lib` 2 005 B, 10 pool pages
   together) are the model for where a driver *would* live: a lazy library. But a driver that runs with the scheduler stopped is nothing like the existing
   libraries, none of which touch interrupt state.
 
@@ -343,7 +345,7 @@ kill it" is daily work in this tree.
   caught by anything the 6502 offers.
 
 **Room today.** ~40 B at `irqHandler`'s entry plus a route into the teardown — it fits the
-47 B or 62 B run, which a `jmp` reaches from the IRQ.
+42 B or 62 B run, which a `jmp` reaches from the IRQ.
 
 ---
 
@@ -399,8 +401,8 @@ exists.
 2. **Bulk output whose cost follows the screen, not the volume printed.** Every printed
    character costs a font-glyph REU DMA (`fontGlyph`, 8 B) plus an 8-byte blit — to the
    framebuffer when displayed, to the REU slot when hidden (`blitCharSlot`) — plus the video
-   matrix nibble. A scroll moves ~8.3 KB through `REU_BOUNCE` (23 × 320 pixels + 23 × 40
-   matrix). 100 lines of `dir` is ~4 000 characters + 100 scrolls ≈ 2 M cycles ≈ 2 s at 1 MHz.
+   matrix nibble. A scroll moves ~8.4 KB through `REU_BOUNCE` (24 × 320 pixels + 24 × 40
+   matrix). 100 lines of `dir` is ~4 000 characters + 100 scrolls ≈ 5 M cycles ≈ 5 s at 1 MHz.
 
 **What already ships.** The 1 KB per-surface char mirror exists, and it is the half that is
 hard to get right: `kSetCharShadow` (opt-in), 1 KB per surface at
@@ -473,11 +475,11 @@ grows.
   cost"; an 8-cell staging buffer is what would make the per-character cost small enough to
   stop paying the font DMA as well.
 - **The integration is the budget, not the bytes.** `printChar` and `wrapClamp` live in the
-  `$E11A` band that 17 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
+  `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
   commit. Outside the band the tree holds 330 B across 35 pockets, and the `$ECDC` code
-chain's own growth room is 2 B.
+chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
 surfaces of 1 KB ([memory-map.md](memory-map.md)), page-aligned per slot, and it needs nothing
@@ -576,7 +578,8 @@ storage proportional to the *change*, not to the document.
   which is the redo tail falling away.
 - **Instance fields.** ~12 B: `ULAST` (2, the most recent record's offset), `UPOS` (2, the undo
   position), `UTOP` (2, the append offset), `UREC` (2), `UHDR` (2), and the `UGRP`/`UREST`/`UDIR`
-  guards. `data_size` is already 223 for today's engine and has room.
+  guards. `edit`'s `data_size` is 208 in the tree (its fields end at 207); the parked engine's
+  fields run 208-222 and raise it to 223 on the `edit-undo` branch.
 - **Overflow.** When a record will not fit, the whole history is dropped at an action boundary and
   the next undo reports "no history". Evicting the oldest action instead needs a compaction pass
   through the bounce buffer, and is a later refinement.
@@ -593,20 +596,21 @@ be maintained incrementally across a restore; it is recounted from the line leng
 `2 × ED_LINES` the status bar adds for the CR+NUL pairs.
 
 **Room today:** 0 kernel bytes. The engine is `edit`'s own code — `edit` sits at 84 of the
-pool's 115 pages, **margin 29**, so a few KB of code is affordable; the log is the per-slot 4 KB workspace `grpaint` and `musedit` already use, and the
+pool's 115 pages, **margin 31**, so a few KB of code is affordable; the log is the per-slot 4 KB workspace `grpaint` and `musedit` already use, and the
 bindings are two free screencodes.
 
-**Prerequisites — both were live bugs the first engine exposed, and both are fixed.**
+**Prerequisites — both were live bugs the first engine exposed.**
 
 - **The workspace bank byte.** `REU_WS_BASE` is `$F80000`, and `<`/`>` take bytes of the *low 16
   bits*, so `#>REU_WS_BASE` assembles to `$00`, not `$F8`. Every workspace DMA — this feature,
   `musedit`'s undo stack, `grpaint`'s band and the kernel's `clearSlotWorkspace` — was aimed at
   **bank 0**, over the stack images, char shadows and ZP shadows. `REU_WS_BANK =
   REU_WS_BASE >> 16` in `kernel-shared.inc`, with two asserts, and the five sites now load it;
-  verified in VICE (`ED_UBANK` reads `$F8`).
-- **`edit`'s `data_size`.** The header declared 208 B while the engine's fields ran to 222 — an
-  instance-buffer overrun. The constant now lives in `edit.asm` beside the header
-  (`ED_DATA_SIZE = 223`) and the body asserts its fields fit inside it.
+  on the branch, `ED_UBANK` reads `$F8` (verified in VICE).
+- **`edit`'s `data_size`.** The tree's header declares 208 B and its fields end at 207
+  (`ED_PAD`). The parked engine's 15 fields run 208-222; on the `edit-undo` branch,
+  `ED_DATA_SIZE = 223` sits beside the header in `edit.asm`, and the body asserts its fields
+  fit inside it.
 
 **Status — parked.** What the branch carries, and what it does.
 
@@ -772,12 +776,12 @@ agrees with BASIC instead of a second soft-float implementation.
   so linking its runtime into a task is permitted but makes that task GPL-3.0 — a decision,
   not a detail. llvm-mos is the most capable and by far the largest. SubC has no 6502 back
   end, so choosing it means writing one.
-- A libc in the pool competes with `basic`'s four-page margin: it must be **lazy**, and the
+- A libc in the pool competes with `basic`'s nine-page margin: it must be **lazy**, and the
   first thing to prove is that a compiled hello-world is smaller than the assembly
   equivalent — otherwise the toolchain is a hobby, not a capability.
 
 **Room today.** Zero kernel bytes. The work is a host toolchain plus a runtime that lives in
-a library and in task code; the pool — 115 pages, with `basic` on margin 6 — is the budget that
+a library and in task code; the pool — 115 pages, with `basic` on margin 9 — is the budget that
 decides whether it is usable.
 
 ---
@@ -890,9 +894,9 @@ not on hot paths and move them to REU files, read with `kReuOpen`/`kReuReadAt` w
 keystroke or every token (BASIC's tokenizer and keyword tables) must stay.
 
 **What it buys.** A whole code page, which is what neither task can find on its own:
-`basic`'s code is 16,525 B in 65 pages and must shed **141 B** to reach 64; `musedit`'s is
+`basic`'s code is 16,127 B in 63 pages and must shed **255 B** to reach 62; `musedit`'s is
 18,147 B in 71 pages and must shed **227 B** to reach 70. Either is more than the slack each
-has before another page (115 B and 29 B).
+has before another page (1 B and 29 B).
 
 **How to start.** List data blocks by size from `tools/assemble-tasks.sym` (gaps between
 labels that hold only data), then check each one's readers.
@@ -927,7 +931,7 @@ code behind a 1 KB window frees 12 pages *for code* in that task.
    a stub that checks which overlay is resident and, if needed, asks the kernel to load it.
 3. A kernel call `kOverlay` (A = overlay number) DMAs the segment from the task's file into
    the window and applies its fixups relative to the task's load address. It needs a call
-   index — 35 of the 84 are free — and resident code, which is the hard part.
+   index — 30 of the 84 are free — and resident code, which is the hard part.
 4. The loader keeps the file's FS offset for the task's lifetime; `compact` already refuses
    to run while the task is alive, and `compact check` reports without moving anything, so an
    overlay's source cannot shift underneath it.
@@ -1051,13 +1055,13 @@ boots, lists 163 files, warm-reboots through `exit` and lists them again, and
 
 **Effort:** Small.
 
-- **bugs.md** is 9,620 lines, nearly all of them fixed bugs. Move fixed entries to
+- **bugs.md** is long, nearly all of it fixed bugs. Move fixed entries to
   `docs/bugs-archive.md`, keeping numbers and anchors, and fix the links into it
   (`grep -rn "bugs.md#" docs README.md`); `check-links.py` must pass.
 - **CHANGELOG.md**: done — the file exists, started from the tag history, and
   `tools/check-version.py` keeps it (and both READMEs) quoting the string the kernel
   prints. What is left here is the other two files.
-- **README.md** (925 lines): keep the tour and the quick start, and link out for the rest.
+- **README.md**: keep the tour and the quick start, and link out for the rest.
 
 ---
 
@@ -1067,8 +1071,8 @@ boots, lists 163 files, warm-reboots through `exit` and lists them again, and
 > that choosing one disturbs neither list. Every figure is read from the built tree —
 > `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
 > `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
-> rather than recalled. O1, O3, O10, O11, O12, O13 and O15 are implemented; the rest
-> are not, and none is in
+> rather than recalled. O1, O3, O10, O11, O12, O13 and O15 are implemented; O2, O5 and O7
+> are partly landed (see each item); the rest are not, and none is in
 > [Recommended order](#recommended-order) until one is chosen.
 
 ### O1. Grow the pool by two pages from `scratchBuf`
@@ -1087,7 +1091,7 @@ page, `scroll-slot`'s 320-byte pixel row, and `pcShadowScroll`'s shadow rows. Th
 char-shadow seed reads 1 KB, but that data is dead and exists only for its boot-time length.
 
 **What it buys.** Two pages at the top of the pool where libraries are placed, with no task
-or library byte changed: `basic` has margin 6 and `musedit` 5.
+or library byte changed: `basic` has margin 9 and `musedit` 6.
 
 **How it is done.**
 
@@ -1120,7 +1124,7 @@ scroll is already ~21k cycles.
 
 ### O2. Shave one page off the libraries that gate the big tasks
 
-- [ ] Implemented and tested.
+- [ ] Partly implemented and tested — see below.
 
 **Status:** `mouse.lib` is 251 B of code and **1 page**. `gfx.lib` is 6,314 B and **25 pages**:
 the ellipse plotted through a byte-for-byte copy of the circle's pixel writer, which differed
@@ -1151,7 +1155,7 @@ holds them:
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 106, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
 | `string.lib` | 1,155 B | 5 | **131 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
-| `sid.lib` | 4,339 B | 17 | **243 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
+| `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
 `mouse.lib` is done: the per-task record is 3 bytes (flags, x, y), the sample parks the
 button byte on the reader's own stack across the interrupts-on axis loop, and the merged
@@ -1245,10 +1249,10 @@ fixed, `docs/bugs.md` #244) `dir` lists the 162 files with the new free figure.
 
 **Effort:** Medium.
 
-**Problem.** `printChar` costs **715 cycles**, of which `blitChar` is only **236**. The other
-~480 is per-character prologue: `sei`/`cli`, cursor save/restore, the shadow check, the
+**Problem.** `printChar` costs **768 cycles**, of which `blitChar` is only **236**. The other
+~530 is per-character prologue: `sei`/`cli`, cursor save/restore, the shadow check, the
 `taskTextColor` reload, `surfDisplayed`, `eraseCursor`, the row-LUT cell address, the matrix
-read-modify-write and `wrapClamp`. `kPrintString` has 122 call sites.
+read-modify-write and `wrapClamp`. `kPrintString` has 120 call sites.
 
 **What it buys.** A run loop can hoist all of that to once per string, increment the cell
 pointer by 8 and the matrix pointer by 1, handle `col == 39` by calling the existing
@@ -1268,19 +1272,19 @@ is byte-identical for the existing test sessions, and the new ceilings are in
 
 ### O5. Cycle groups and ceilings for the paths that have none
 
-- [ ] Implemented and tested.
+- [ ] Partly implemented and tested — see below.
 
 **Effort:** Small to medium.
 
-**Problem.** `tools/measure-cycles.py` measures `switch`, `irq`, `text`, `scroll` and `reu`.
-There is no group for the NMI frame service, the loader/evict path, `printString`, or a
-directory scan — which are exactly the paths O2-O4 and O6 touch.
+**Problem.** `tools/measure-cycles.py` measures `switch`, `irq`, `text`, `scroll`, `reu` and
+`dir`. There is no group for the NMI frame service, the loader/evict path, or `printString` —
+which are exactly the paths O2-O4 and O6 touch.
 
 **What it buys.** Every candidate above becomes provable before and after, and CI's
 `--max tools/cycle-ceilings.json` guards it from then on. `tests/py65/frame_service.py`
 already shows how to set the NMI state the harness needs.
 
-**How.** Add `--only frame|load|string|dir` groups, a row per path in
+**How.** Add `--only frame|load|string` groups, a row per path in
 `tools/cycle-ceilings.json`, and (for `load`) a fixed fixture binary so the measured task
 does not drift. Keep the ROWS labels stable — the ceiling file matches on them.
 
@@ -1312,7 +1316,7 @@ from a crowded pool, and a deliberately starved pool reports the failure.
 
 ### O7. The cheapest task page-sheds
 
-- [ ] Implemented and tested.
+- [ ] Partly implemented and tested — see below.
 
 **Status:** `musedit` is done: it is 71 pages. Code that repeated another routine's exit now shares it (the walk's full-stack exit, the "no event" exits, the save refusals, the scratch-file open, the object pair's set-up), one routine that copied another is gone, and a dead `cmp #0`/`bcc` pair is dropped; no hot path got slower. The rest of the table is open.
 
@@ -1540,7 +1544,7 @@ the ids do not sort.
 
 | Priority | Idea | Cost today | Why |
 |---|---|---|---|
-| **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 29 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
+| **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 31 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
 | **2** | Constant tables out of the two big tasks (P2) | task code only | The cheapest page either big task will ever get, and the first step towards P1 |
 | **3** | IPC wakeup (§1) | ~40 B of library code in `ipc.lib`'s own pages, 0 kernel | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
 | **4** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
@@ -1548,7 +1552,7 @@ the ids do not sort.
 | **6** | Kernel symbols in the VICE monitor (D1) | a build flag | Small, and it lowers the cost of every debugging session after it |
 | **7** | New-task scaffold (D2) | a host script | Small, and it is the on-ramp the docs currently spread over four files |
 | **8** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
-| **9** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey` spinning a whole quantum |
+| **9** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **10** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **11** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
 | **12** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |

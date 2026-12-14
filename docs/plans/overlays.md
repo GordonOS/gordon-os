@@ -1,6 +1,6 @@
 # Overlays for `basic` and `musedit` — implementation plan
 
-> Item P1 of [future-improvements.md](../future-improvements.md) (14 in its *Recommended
+> Item P1 of [future-improvements.md](../future-improvements.md) (13 in its *Recommended
 > order*). Every figure here is read from the built tree on the `o1-scratchbuf-pool` branch:
 > code sizes from `tools/assemble-tasks.sym` and `tasks-out/*.bin`, pool figures from
 > `tools/check-pool-budget.ps1`. Figures marked *estimate* are worked out, not measured, and
@@ -30,10 +30,10 @@ The two big tasks gate the pool, and neither can grow:
 
 | Task | Code | Pages | Before another page | Pool footprint |
 |---|---:|---:|---:|---|
-| `basic` | 16,525 B | 65 | 115 B | 109 of 115 (code + `gfx.lib`, `fp.lib`, `fsread.lib`, `fswrite.lib`) |
-| `musedit` | 18,234 B | 72 | 198 B | 110 of 115 (code + `sid.lib`, `sprite.lib`, `mouse.lib`, the file libraries, 9 `kMalloc` pages) |
+| `basic` | 16,127 B | 63 | 1 B | 106 of 115 (code + `gfx.lib`, `fp.lib`, `fsread.lib`, `fswrite.lib`) |
+| `musedit` | 18,147 B | 71 | 29 B | 109 of 115 (code + `sid.lib`, `sprite.lib`, `mouse.lib`, the file libraries, 9 `kMalloc` pages) |
 
-A feature of any size in either task costs a page that is not there, and `basic` needs 65
+A feature of any size in either task costs a page that is not there, and `basic` needs 63
 *contiguous* pages for its code alone. An overlay keeps code that runs rarely in the REU and
 copies it into a window inside the task when it is needed: the task's code image shrinks by
 the size of its overlays minus the window.
