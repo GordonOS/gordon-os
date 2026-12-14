@@ -9,7 +9,51 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.1pr` — the second preview.
+Latest release: `v1.2pr` — the third preview.
+
+---
+
+## v1.2pr — 2026-12-14 (preview release 3)
+
+Everything since `v1.1pr`: the pool grew by two pages and both big tasks shed some,
+BASIC's printed text moved to the REU filesystem, and the surface cursor record is
+kept in step. `ver` prints `v1.2pr`; `TASK_ABI` is still **9**, so a binary built for
+the previous preview keeps its job, and the binaries and the image keep their names.
+
+**Space**
+
+- the task pool is **115 pages** (was 113): the 1 KB loader/scroll scratch is 512 B at
+  `$C600-$C7FF`, and `pcShadowScroll` copies the shadow row by row
+- `gfx.lib` 26 -> **25** pages with no routine slower; `mouse.lib` 2 -> **1** (293 ->
+  251 B, on a 3-byte per-task record)
+- `basic` 65 -> **63** code pages: every string it printed is a REU file, `basic.msg`
+  (32-byte slots, ASCII for EhBASIC's own text and screen codes for `kPrintString`'s),
+  read one slot at a time into the instance buffer
+- `musedit` 72 -> **71** code pages; a pair keeps its own window set, so `sid.lib`
+  stops refilling it
+- `string.lib`: a cheaper `strcmp` (wildcard walk, exact-suffix fast paths), then 47 B
+  taken back off it
+- the loader drops `markPagesUsed`, folds `reuFsInitBoot`'s capacity into constants,
+  names the band spares and sheds five redundant `sei`
+- the filesystem tags a directory page, so a 512-slot walk makes 64 page DMAs instead
+  of 512, and `kReuDirEntry` does less work per entry
+
+**Machine safety**
+
+- the kernel refuses to boot on an REU smaller than 16 MB, and says so on screen
+- the self-evict sufficiency test is a trial on the bitmap, not a page count
+- `compact` clamps its chunks at the bank edge
+
+**Displays**
+
+- a surface's cursor record is kept in step as its owner prints (`curSyncTail`), and
+  every display hand-over un-draws the outgoing blink block, so `run basic` then
+  `exit` returns the shell at the right cell with no phantom block
+
+**Also**
+
+- the shell's `pool` lists its rows in page order
+- `docs/plans/overlays.md` — the plan for overlaying `basic` and `musedit`
 
 ---
 
@@ -172,5 +216,6 @@ so the tag and the banner agree.
 | `v1.0-beta9` | 2026-11-26 | a freshly seeded REU image |
 | `v1.0-preview-1` | 2026-12-12 | the first preview: the Performance and Space plan, sprite multiplexing, the frame service and `compact check`; `ver` prints `v1.0pr` |
 | `v1.1-preview-1` | 2026-12-13 | the two-chip player (`sid.lib` pairs, `sidplay` modes, `musedit` on a pair) and the holiday demo with `fuguegm`; `ver` prints `v1.1pr` |
+| `v1.2-preview-1` | 2026-12-14 | the 115-page pool, `gfx.lib` at 25 pages and `mouse.lib` at 1, BASIC's text in `basic.msg` (63 code pages) and `musedit` at 71, the directory page tag, the 16 MB REU check, the cursor record kept in step; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.

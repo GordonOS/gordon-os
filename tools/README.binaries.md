@@ -1,10 +1,10 @@
 # GordonOS - Binaries
 
-> Preemptive multitasking kernel for the Commodore 64 with REU — **v1.1pr** (preview)
+> Preemptive multitasking kernel for the Commodore 64 with REU — **v1.2pr** (preview)
 
 ![GordonOS booting, banner and shell prompt](docs/img/boot.png)
 
-*A fresh boot: the banner, `gordonOS v1.1pr`, and the shell's first prompt.*
+*A fresh boot: the banner, `gordonOS v1.2pr`, and the shell's first prompt.*
 
 Prebuilt binaries for **GordonOS**, a preemptive multitasking operating
 system kernel for the Commodore 64 with a RAM Expansion Unit (REU). This
