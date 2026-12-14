@@ -1030,9 +1030,10 @@ muPairB:
     lda muHalf
     bne mpbOk                   // (the editor only ever starts on the left half)
     jsr muHalfSwap              // the names and records become half two's
-    lda muSFrec+3               // the working file's filesystem base: 0 means this
-    ora muSFrec+4               //   half has never had a working copy
-    bne mpbBack
+    clc                         // C=0: a working file already there is no failure
+    lda muSFrec+3               //   (muHalfSwap returns C=1). The working file's
+    ora muSFrec+4               //   filesystem base: 0 means this half has never
+    bne mpbBack                 //   had a working copy
     jsr muWrsMake               // build it from <base>.str (C=1 when it cannot)
     bcc mpbBack
     lda #0                      // it could not be made: this is one half after all, so

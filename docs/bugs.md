@@ -19,6 +19,29 @@
 # ACTIVE BUGS
 
 
+## Bug #246 — `run musedit <new name> 2` said "? no scratch" although both halves were made 🟢 ✅ FIXED (2026-12-14)
+
+**Symptom.** Opening a tune that does not exist yet as a pair (`run musedit zzsong 2`) flashed
+"? no scratch" on the status line at start-up. Nothing was lost: `V` reached half two, and a
+save wrote both files.
+
+**Root cause.** `muPairB` ([musedit.inc](../src/tasks/dynamic/musedit.inc)) opens a pair's
+second half at start-up and returns C=1 when its working file could not be made. A half
+whose working file already exists is left alone: `lda muSFrec+3` / `ora muSFrec+4` /
+`bne mpbBack`, and `mpbBack` returns the carry as the answer. `lda` and `ora` leave the
+carry alone, so the answer was whatever `muHalfSwap` left, and its last carry-setting
+instruction is the `cpx #4` that ends its length loop on equality: C=1, every time. A new
+pair is exactly the case where `muPairNew` has just made half two's working file, so
+`museditMain` printed the refusal. `muPairB` clears `muPair` only on the real failure
+path, which is why the pair still worked.
+
+**Fix.** A `clc` before the test: a working file that is already there is not a failure.
+
+**Tests.** The VICE `musedit.py` run, with its sleeps sampling the status line, saw the
+message after its "one save from half 1" step, the next step being `run musedit zzsong 2`.
+With the `clc`, `run musedit newpr 2` shows only `newpr L TEM 144`, and `V` reaches
+`newpr R`.
+
 ## Bug #245 — with no REU, the "reu required" message never appears 🟢 ✅ FIXED (2026-12-14)
 
 **Symptom.** Booting with no REU attached left the BASIC start-up screen as it was: no
