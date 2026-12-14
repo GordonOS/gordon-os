@@ -9,7 +9,34 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the third preview.
+Latest release: `v1.2pr` — the fourth preview.
+
+---
+
+## v1.2pr — 2026-12-14 (preview release 4)
+
+Everything since `v1.2-preview-1`: the filesystem gains a read-only flag, a new
+`attrib` command toggles it, and `del`, `rename`, `dir` and BASIC's `DIR` honour it.
+`ver` still prints `v1.2pr` — the stage has not changed — and `TASK_ABI` is still
+**9**, so a binary built for the previous preview keeps its job.
+
+**Read-only files**
+
+- every file `tools/build-reu.ps1` seeds carries a read-only bit
+  (directory entry flags bit 6) except the tunes, which `musedit` saves over
+- `kReuDelete` and `kReuRename` refuse a flagged entry with code 8, so a system file
+  cannot be deleted or renamed by accident. `del` prints `? <name> is read-only`,
+  `rename` prints `? read-only`, and `dir` marks the entry with `*` after its size —
+  as does BASIC's `DIR`
+- the new `attrib` command lists the bit and toggles it (`attrib`,
+  `attrib +r <pattern>`, `attrib -r <pattern>`); it edits the directory page under
+  `SEI`, the same read-modify-write window `compact` uses
+- `tools/reufs.py` shows the bit in `ls`, takes it on `put --readonly`, refuses to
+  replace or delete one unless `--force`, and the window marks it with `*`;
+  `check-reu-fs.ps1` validates the flag byte and counts the read-only entries
+- `basic` 16,127 -> **16,095** code bytes and still **63** pages: `DIR`'s two pad
+  loops are one routine and its size pad a four-threshold table walk
+- `tests/py65/fs_readonly.py` covers the refusal and duplicate rules (15 checks)
 
 ---
 
@@ -43,14 +70,6 @@ the previous preview keeps its job, and the binaries and the image keep their na
 - the kernel refuses to boot on an REU smaller than 16 MB, and says so on screen
 - the self-evict sufficiency test is a trial on the bitmap, not a page count
 - `compact` clamps its chunks at the bank edge
-- **read-only files**: every file `tools/build-reu.ps1` seeds carries a read-only bit
-  (directory entry flags bit 6) except the tunes, which `musedit` saves over —
-  `kReuDelete` and `kReuRename` refuse one with code 8 so a system file cannot be deleted
-  by accident. `del` prints `? <name> is read-only`, `rename` prints `? read-only`,
-  `dir` marks the entry with `*` after its size (BASIC's `DIR` too), and the new `attrib` command lists the
-  bit and toggles it (`attrib`, `attrib +r <pattern>`, `attrib -r <pattern>`).
-  `tools/reufs.py` shows it in `ls`, takes it on `put --readonly`, refuses to
-  replace/delete one unless `--force`, and the window marks it with `*`
 
 **Displays**
 
@@ -225,5 +244,6 @@ so the tag and the banner agree.
 | `v1.0-preview-1` | 2026-12-12 | the first preview: the Performance and Space plan, sprite multiplexing, the frame service and `compact check`; `ver` prints `v1.0pr` |
 | `v1.1-preview-1` | 2026-12-13 | the two-chip player (`sid.lib` pairs, `sidplay` modes, `musedit` on a pair) and the holiday demo with `fuguegm`; `ver` prints `v1.1pr` |
 | `v1.2-preview-1` | 2026-12-14 | the 115-page pool, `gfx.lib` at 25 pages and `mouse.lib` at 1, BASIC's text in `basic.msg` (63 code pages) and `musedit` at 71, the directory page tag, the 16 MB REU check, the cursor record kept in step; `ver` prints `v1.2pr` |
+| `v1.2-preview-2` | 2026-12-14 | read-only files, the `attrib` command, the `*` read-only marker in `dir` and BASIC's `DIR`; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
