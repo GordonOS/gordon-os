@@ -470,7 +470,7 @@ rejected.
 
 `$E078` — Convert a screen-code hex digit character to its nibble value (0-15).
 
-**0 calls** across 0 file(s):
+No call sites in the current source tree.
 
 
 ### kNibbleToHex
@@ -821,25 +821,41 @@ No call sites in the current source tree.
 
 `$429F` — Set a virtual sprite's colour and image slot (0-7, sharing the eight `$0200` frames). `A` = virtual, `X` = colour, `Y` = image slot.
 
-No current call sites.
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 
 ### kSpriteVOff
 
 `$42A8` — Stop multiplexing and take the hook out, so the library can be released.
 
-No current call sites.
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 
 ### kSpriteVPos
 
 `$429C` — Place a virtual sprite and turn it on; the position is scheduled, nothing reaches the VIC here. `X` = virtual 0-15, `A` = x lo, `Y` = y, `C` = x high bit.
 
-No current call sites.
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 
 ### kSpriteVUpdate
 
 `$42A5` — Build this frame's schedule and register the multiplexer as the task's frame hook; `kPtr` = the task's own hook to chain to (0 = none).
 
-No current call sites.
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/sprmult.inc` | 1 |
 
 ### kSpriteVHide
 

@@ -517,15 +517,31 @@ function Update-LibraryDoc {
                 $block = $blocks[$e.Name]
                 $emitted = $false
                 $wroteTable = $false
+                $n = $counts[$e.Name].Total
                 foreach ($bl in $block) {
+                    # The count line and the no-calls line are one slot: whichever the
+                    # section holds is rewritten to what the count is now. Both
+                    # no-calls phrasings in the doc count as the marker -- an
+                    # unrecognised one would leave the slot looking empty and the
+                    # fallback below would append a second line.
                     if ($bl -match '^\*\*\d+ calls?\*\* across \d+ file\(s\):$') {
-                        $n = $counts[$e.Name].Total
-                        $out.Add('**' + $n + ' calls** across ' + $counts[$e.Name].Files.Count + ' file(s):')
+                        if ($n -eq 0) {
+                            $out.Add('No call sites in the current source tree.')
+                        } else {
+                            $out.Add('**' + $n + ' calls** across ' + $counts[$e.Name].Files.Count + ' file(s):')
+                        }
                         $emitted = $true
                         continue
                     }
-                    if ($bl -match '^No call sites in the current source tree\.$') {
-                        if ($counts[$e.Name].Total -eq 0) { $out.Add($bl) }
+                    if ($bl -match '^No (call sites in the current source tree|current call sites)\.$') {
+                        if ($n -eq 0) {
+                            $out.Add($bl)
+                        } else {
+                            $out.Add('**' + $n + ' calls** across ' + $counts[$e.Name].Files.Count + ' file(s):')
+                            $out.Add('')
+                            foreach ($fl in (Format-FileTable $counts[$e.Name])) { $out.Add($fl) }
+                            $wroteTable = $true
+                        }
                         $emitted = $true
                         continue
                     }
