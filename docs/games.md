@@ -701,11 +701,11 @@ programs cost:
 
 | Task | Pages | What it holds |
 |---|---|---|
-| `grpaint` | 69 | 31 code + `gfx.lib` 26 + `sprite.lib` 1 + `mouse.lib` 1 + the filesystem halves (2 + 8) |
+| `grpaint` | 68 | 31 code + `gfx.lib` 25 + `sprite.lib` 1 + `mouse.lib` 1 + the filesystem halves (2 + 8) |
 | `sprmult` | 13 | 6 code + `sprite.lib` 1 + `sprmult.lib` 6 |
 | `ticker` | 7 | 7 code, no library |
 | `pan` | 3 | 3 code, no library |
-| `basic` | 109 | 65 code + eager libraries + a working file — **4 pages of margin** |
+| `basic` | 108 | 65 code + eager libraries + a working file — **7 pages of margin** |
 | `musedit` | 107 | — 8 pages of margin |
 
 So a game with `gfx.lib` (27), the filesystem halves (10), `sprite.lib` (1) and

@@ -97,9 +97,12 @@
 .const kEllD2      = $FF66
 .const kEllSqLo    = $FF6A
 .const kEllSqHi    = $FF6B
-.const kEllPxLo    = $FF6C
-.const kEllPxHi    = $FF6D
-.const kEllPy      = $FF6E
+//  The ellipse plots through gxCirclePix, so its pixel is the circle's pixel bytes;
+//  both routines run under sei from entry to exit, so they never share them at once.
+//  (The kernel's own kEllPxLo/Hi/Py bytes, $FF6C-$FF6E, are unused.)
+.const kEllPxLo    = kCirclePxLo
+.const kEllPxHi    = kCirclePxHi
+.const kEllPy      = kCirclePy
 .const kEllTemp    = $FF6F
 
 // --- kFloodFill dedicated scratch (main.asm $190D-$1C15) ---
@@ -1310,6 +1313,7 @@ gxCircle8Y8:
     rts
 
 // --- gxCirclePix -- plot pixel at (kCirclePxLo/Hi, kCirclePy) ---
+//  The circle's and the ellipse's pixel writer (kEllPx* name the same bytes).
 //  Displayed surface -> framebuffer; otherwise -> REU slot (RMW DMA).
 //  Honours gfxOp: 0 sets/clears on gfxColor, 1 XORs the pixel, whatever gfxColor says.
 //  Clips X<0, X>=320, Y>=200 (Y<0 wraps to a large value -> clipped).
@@ -1561,7 +1565,7 @@ gxEllHLine:
     sta kEllPxHi
     lda kEllCy
     sta kEllPy
-    jsr gxEllipsePix
+    jsr gxCirclePix
     lda kEllCxLo
     sec
     sbc kEllX
@@ -1571,7 +1575,7 @@ gxEllHLine:
     sta kEllPxHi
     lda kEllCy
     sta kEllPy
-    jsr gxEllipsePix
+    jsr gxCirclePix
     dec kEllX
     lda kEllX
     cmp #$FF
@@ -1922,7 +1926,7 @@ gxEllipse4:
     lda #$FF
 gxEll4Y1:
     sta kEllPy
-    jsr gxEllipsePix
+    jsr gxCirclePix
     lda kEllCxLo
     sec
     sbc kEllX
@@ -1937,7 +1941,7 @@ gxEll4Y1:
     lda #$FF
 gxEll4Y2:
     sta kEllPy
-    jsr gxEllipsePix
+    jsr gxCirclePix
     lda kEllCxLo
     clc
     adc kEllX
@@ -1952,7 +1956,7 @@ gxEll4Y2:
     lda #$FF
 gxEll4Y3:
     sta kEllPy
-    jsr gxEllipsePix
+    jsr gxCirclePix
     lda kEllCxLo
     sec
     sbc kEllX
@@ -1967,151 +1971,96 @@ gxEll4Y3:
     lda #$FF
 gxEll4Y4:
     sta kEllPy
-    jsr gxEllipsePix
+    jsr gxCirclePix
     rts
 
-// --- gxEllipsePix -- plot pixel at (kEllPxLo/Hi, kEllPy) ---
-//  Honours gfxOp: 0 sets/clears on gfxColor, 1 XORs the pixel, whatever gfxColor says.
-gxEllipsePix:
-    lda kEllPxHi
-    beq gxEllipsePixLoOk
-    cmp #1
-    bne gxEllipsePixDrop
-    lda kEllPxLo
-    cmp #64
-    bcs gxEllipsePixDrop
-    lda #1
-    bne gxEllipsePixPush
-gxEllipsePixLoOk:
-    lda #0
-gxEllipsePixPush:
-    pha
-    lda kEllPy
-    cmp #200
-    bcs gxEllipsePixDropP
-    lda dispIsBitmap
-    beq gxEllipsePixDropP
+//  LAYOUT. gxString and gxFillMatrix, the library's last two routines, sit here, in the
+//  room the ellipse's own copy of the pixel writer left, and the pad after them puts the
+//  flood fill and everything after it at the offset within its page they have always
+//  had. A library loads on a page boundary, so that offset decides which taken branches
+//  and indexed table reads cross a page (+1 cycle each): with it kept, none of those
+//  routines is a cycle slower, and none of the three branches in the two moved routines
+//  crosses a page (one did before). If code above moves, the pad absorbs it (at most
+//  255 bytes); tools/check-pool-budget.ps1 shows the library's page count.
+// ==========================================
+//  gxString -- kPrintString: screen-coded string via gxChar
+// ==========================================
+//  Input: A = colour, kArg = x lo, kArg+1 = x hi, kArg+2 = y,
+//         kPtr = null-terminated screen-coded string.
+//  Prints each char at 8-pixel horizontal pitch; clipping via gxChar.
+//  Preserves the caller's I flag (atomic for the whole string).
+//  Clobbers: A, X, Y, kPtr, kArg block.
+gxString:
+    php
+    sei
+    sta gfxColor
+    lda kPtr;   sta dataPtr      // string lo (ZP -- (zp),y needs a ZP pointer)
+    lda kPtr+1; sta dataPtr+1    // string hi
+    lda kArg;   sta kLineY1      // x lo
+    lda kArg+1; sta kLineDx      // x hi
+    lda kArg+2; sta kLineDxHi    // y
+gxStringLoop:
+    ldy #0
+    lda (dataPtr),y              // char
+    beq gxStringDone
+    tax                          // X = char
+    lda kLineY1;   sta kArg      // x lo
+    lda kLineDx;   sta kArg+1    // x hi
+    lda kLineDxHi; sta kArg+2    // y
+    lda gfxColor
+    jsr gxChar
+    inc dataPtr
+    bne gxStringAdv
+    inc dataPtr+1
+gxStringAdv:
+    lda kLineY1
+    clc
+    adc #8
+    sta kLineY1
+    lda kLineDx
+    adc #0
+    sta kLineDx
+    jmp gxStringLoop
+gxStringDone:
+    plp
+    rts
+
+// ==========================================
+//  gxFillMatrix -- kFillMatrix: fill the whole video matrix
+// ==========================================
+//  Input: A = raw byte (packed matrix value). Fills all 1000 matrix slots
+//  with A unchanged. Callers pack the nibbles themselves -- for MC bitmap
+//  the byte is (value1<<4)|value2. Displayed surface -> framebuffer $0400;
+//  background -> slot+$2000. SEI/CLI wrapped. Clobbers A, X, Y, kPtr, kArg.
+gxFillMatrix:
+    sei
+    sta gfxColor                // colour
     ldx curTask
-    lda screenKind,x
-    cmp #BMPMODE_STD
-    bcc gxEllipsePixDropP
-    beq gxEllipsePixHires
-    lda kEllPxLo              // MC: stage coords for the shared writer
-    sta gfxTemp
-    lda kEllPy
-    sta kArg+7
-    jmp gxPixMc
-gxEllipsePixHires:
-    jsr kSurfDisplayed
-    bcs gxEllipsePixC64
-    jmp gxEllipsePixReu
-
-gxEllipsePixDropP:
-    pla
-gxEllipsePixDrop:
-    rts
-
-gxEllipsePixC64:
-    lda kEllPy
-    lsr; lsr; lsr
-    tay
-    lda gfxRowLutLo,y
-    sta kPtr
-    lda gfxRowLutHi,y
-    sta kPtr+1
-    ldy kEllPy
-    pla
-    beq gxEllipsePixColLo
-    lda kEllPxLo
-    and #$F8
-    clc
-    adc kPtr
-    sta kPtr
-    lda #1
-    adc kPtr+1
-    sta kPtr+1
-    jmp gxEllipsePixRow
-gxEllipsePixColLo:
-    lda kEllPxLo
-    and #$F8
-    clc
-    adc kPtr
-    sta kPtr
-    lda #0
-    adc kPtr+1
-    sta kPtr+1
-gxEllipsePixRow:
-    tya
-    and #7
-    clc
-    adc kPtr
-    sta kPtr
-    bcc gxEllipsePixGo
-    inc kPtr+1
-gxEllipsePixGo:
-    lda kEllPxLo
-    and #7
-    tax
-    lda gfxPixelMasks,x
-    ldy gfxOp
-    bne gxEllipsePixXor
-    ldx gfxColor
-    beq gxEllipsePixClr
-    ldy #0
-    ora (kPtr),y
-    sta (kPtr),y
-    rts
-//  XOR the pixel mask in A into the byte -- the same op the circle's writer takes, so
-//  the ellipse previews and erases the way a rectangle does.
-gxEllipsePixXor:
-    ldy #0
-    eor (kPtr),y
-    sta (kPtr),y
-    rts
-gxEllipsePixClr:
-    eor #$ff
-    ldy #0
-    and (kPtr),y
-    sta (kPtr),y
-    rts
-
-gxEllipsePixReu:
-    pla
-    beq gxEllipsePixReuLo
-    lda #1
-    bne gxEllipsePixReuHi
-gxEllipsePixReuLo:
-    lda #0
-gxEllipsePixReuHi:
-    pha
-    lda kEllPy
-    lsr; lsr; lsr
-    tay
-    lda gfxRowLutLo,y
-    sta kPtr
-    lda gfxRowLutHi,y
-    sta kPtr+1
-    lda kEllPxLo
-    and #$F8
-    clc
-    adc kPtr
-    sta kPtr
-    pla
-    adc kPtr+1
-    sta kPtr+1
-    lda kEllPy
-    and #7
-    clc
-    adc kPtr
-    sta kPtr
-    bcc gxEllipsePixReuPtr
-    inc kPtr+1
-gxEllipsePixReuPtr:
-    lda kEllPxLo
-    and #7
-    tax
-    lda gfxPixelMasks,x
-    jmp gxReuRmW
+    jsr kSurfDisplayed          // C=1 displayed (clobbers A,X,Y)
+    bcc gxFmSlot
+    lda #<$0400; sta kPtr       // displayed -> framebuffer matrix
+    lda #>$0400; sta kPtr+1
+    lda #<$03E8; sta kArg
+    lda #>$03E8; sta kArg+1
+    lda gfxColor
+    jsr kReuFillC64
+    cli; rts
+gxFmSlot:
+    ldx curTask
+    lda taskGfxReuLo,x          // background -> slot matrix (+$2000)
+    clc; adc #<$2000; sta kArg
+    lda taskGfxReuHi,x
+    adc #>$2000; sta kArg+1
+    lda taskGfxReuBank,x
+    adc #0; sta kArg+2
+    lda #<$03E8; sta kArg+3
+    lda #>$03E8; sta kArg+4
+    lda gfxColor
+    jsr kReuFillReu
+    cli; rts
+.const GX_FFREAD_OFS = $b5         // gxFFRead's offset within its page
+.fill (GX_FFREAD_OFS - <*) & $ff, 0
+.assert "gfx.lib: the flood fill and everything after it keep their page offsets", <gxFFRead, GX_FFREAD_OFS
 
 // ==========================================
 //  gxFloodFill -- kFloodFill: scanline flood fill (hires)
@@ -3078,82 +3027,5 @@ gxCharPlotMc:
     clc
     jsr gxPix
     rts
-
-// ==========================================
-//  gxString -- kPrintString: screen-coded string via gxChar
-// ==========================================
-//  Input: A = colour, kArg = x lo, kArg+1 = x hi, kArg+2 = y,
-//         kPtr = null-terminated screen-coded string.
-//  Prints each char at 8-pixel horizontal pitch; clipping via gxChar.
-//  Preserves the caller's I flag (atomic for the whole string).
-//  Clobbers: A, X, Y, kPtr, kArg block.
-gxString:
-    php
-    sei
-    sta gfxColor
-    lda kPtr;   sta dataPtr      // string lo (ZP -- (zp),y needs a ZP pointer)
-    lda kPtr+1; sta dataPtr+1    // string hi
-    lda kArg;   sta kLineY1      // x lo
-    lda kArg+1; sta kLineDx      // x hi
-    lda kArg+2; sta kLineDxHi    // y
-gxStringLoop:
-    ldy #0
-    lda (dataPtr),y              // char
-    beq gxStringDone
-    tax                          // X = char
-    lda kLineY1;   sta kArg      // x lo
-    lda kLineDx;   sta kArg+1    // x hi
-    lda kLineDxHi; sta kArg+2    // y
-    lda gfxColor
-    jsr gxChar
-    inc dataPtr
-    bne gxStringAdv
-    inc dataPtr+1
-gxStringAdv:
-    lda kLineY1
-    clc
-    adc #8
-    sta kLineY1
-    lda kLineDx
-    adc #0
-    sta kLineDx
-    jmp gxStringLoop
-gxStringDone:
-    plp
-    rts
-
-// ==========================================
-//  gxFillMatrix -- kFillMatrix: fill the whole video matrix
-// ==========================================
-//  Input: A = raw byte (packed matrix value). Fills all 1000 matrix slots
-//  with A unchanged. Callers pack the nibbles themselves -- for MC bitmap
-//  the byte is (value1<<4)|value2. Displayed surface -> framebuffer $0400;
-//  background -> slot+$2000. SEI/CLI wrapped. Clobbers A, X, Y, kPtr, kArg.
-gxFillMatrix:
-    sei
-    sta gfxColor                // colour
-    ldx curTask
-    jsr kSurfDisplayed          // C=1 displayed (clobbers A,X,Y)
-    bcc gxFmSlot
-    lda #<$0400; sta kPtr       // displayed -> framebuffer matrix
-    lda #>$0400; sta kPtr+1
-    lda #<$03E8; sta kArg
-    lda #>$03E8; sta kArg+1
-    lda gfxColor
-    jsr kReuFillC64
-    cli; rts
-gxFmSlot:
-    ldx curTask
-    lda taskGfxReuLo,x          // background -> slot matrix (+$2000)
-    clc; adc #<$2000; sta kArg
-    lda taskGfxReuHi,x
-    adc #>$2000; sta kArg+1
-    lda taskGfxReuBank,x
-    adc #0; sta kArg+2
-    lda #<$03E8; sta kArg+3
-    lda #>$03E8; sta kArg+4
-    lda gfxColor
-    jsr kReuFillReu
-    cli; rts
 
 .label gfxEnd = *

@@ -393,9 +393,9 @@ kEllD1:    .byte 0, 0, 0, 0  // region-1 decision (32-bit signed)
 kEllD2:    .byte 0, 0, 0, 0  // region-2 decision (32-bit signed)
 kEllSqLo:  .byte 0           // 16-bit squaring scratch
 kEllSqHi:  .byte 0
-kEllPxLo:  .byte 0
-kEllPxHi:  .byte 0
-kEllPy:    .byte 0
+kEllPxLo:  .byte 0           // unused: gfx.lib's ellipse plots through the circle's
+kEllPxHi:  .byte 0           //   pixel bytes (kCirclePx*), so these three are spare
+kEllPy:    .byte 0           //   scratch inside the pinned block
 kEllTemp:  .byte 0           // REU RMW buffer
 
 // ==========================================

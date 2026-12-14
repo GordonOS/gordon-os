@@ -12,7 +12,7 @@
 | **Display** | its own **bitmap** surface, the whole screen, with the band over the bottom two cell rows |
 | **Files** | `<name>.pic` (10,032 bytes — [pic-format.md](pic-format.md)); the band's own face is `gpui.bin` / `gpuimc.bin` |
 | **Libraries** | `gfx.lib`, `sprite.lib`, `mouse.lib`, `fsread.lib`, `fswrite.lib` |
-| **Footprint** | **69 of the pool's 115 pages** when running (31 code + `gfx.lib` 26 + `sprite.lib` 1 + `mouse.lib` 1 + `fsread.lib` 2 + `fswrite.lib` 8) |
+| **Footprint** | **68 of the pool's 115 pages** when running (31 code + `gfx.lib` 25 + `sprite.lib` 1 + `mouse.lib` 1 + `fsread.lib` 2 + `fswrite.lib` 8) |
 | **Source** | `src/tasks/dynamic/grpaint.inc`, wrapped by `grpaint.asm` |
 
 ![GordonPaint on a new, blank canvas: the palette and tool band along the bottom](img/grpaint-new.png)

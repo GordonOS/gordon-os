@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 50 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1292 total call sites** found across `src/`.
+- **1291 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -124,8 +124,8 @@ API surface this document is inventorying.
 | [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 16 | 6 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
-| [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 16 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
 | [`kReuFindFile`](#kreufindfile) | `$E0BA` | 15 | 10 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
+| [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 15 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
 | [`kByteToDec`](#kbytetodec) | `$E02A` | 14 | 11 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
 | [`kGetCursor`](#kgetcursor) | `$E03F` | 14 | 8 | Read the current kernel cursor position into X (col) and Y (row). |
 | [`kMalloc`](#kmalloc) | `$E0AE` | 14 | 9 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
@@ -720,19 +720,6 @@ Write one glyph at an explicit cell without moving the cursor, wrapping, or scro
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/pan.inc` | 1 |
 
-### kSurfDisplayed
-
-``$E0BD`` — **16 calls** across 4 file(s)
-
-Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background.
-
-| File | Calls |
-|---|---:|
-| `src/libs/gfx.asm` | 13 |
-| `src/tasks/dynamic/clock.inc` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/granim.inc` | 1 |
-
 ### kReuFindFile
 
 ``$E0BA`` — **15 calls** across 10 file(s)
@@ -751,6 +738,19 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/libs/sprite.asm` | 1 |
 | `src/tasks/cmd/setfont.inc` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
+
+### kSurfDisplayed
+
+``$E0BD`` — **15 calls** across 4 file(s)
+
+Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background.
+
+| File | Calls |
+|---|---:|
+| `src/libs/gfx.asm` | 12 |
+| `src/tasks/dynamic/clock.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/granim.inc` | 1 |
 
 ### kByteToDec
 

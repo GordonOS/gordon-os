@@ -36,7 +36,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
-| Pool | 115 pages: `basic` **109** (margin 6), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Pool | 115 pages: `basic` **108** (margin 7), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,525 B (**115 B** before a 66th page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
@@ -733,7 +733,7 @@ behind one `kFpCall` dispatcher — [lib-fp.md](lib-fp.md)); a task ABI with a 2
 and a **derived** fixup table (the pipeline assembles each task at three shifted bases and
 diffs which bytes moved — `tools/assemble-tasks.asm`, `tools/gen-fixups.asm`, and
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md)); a pool budget checker
-(`tools/check-pool-budget.ps1`, 115 pages, `basic` at 109); and lazy library loading with a
+(`tools/check-pool-budget.ps1`, 115 pages, `basic` at 108); and lazy library loading with a
 cold stub, which is how a libc would have to enter. There is no C toolchain in the tree today.
 
 **What is missing.** A compiler plus four pieces of runtime:
@@ -1059,7 +1059,7 @@ boots, lists 163 files, warm-reboots through `exit` and lists them again, and
 
 **Effort:** Small to medium.
 
-**Why.** The two big tasks have little margin: `basic` **109** pages and `musedit` **109**,
+**Why.** The two big tasks have little margin: `basic` **108** pages and `musedit` **109**,
 against a 115-page pool. The 512 B above the pool is `scratchBuf` at `$C600-$C7FF`, and its
 real users fit it: the loader's 256-byte header and fixup chunks, `lib.inc`'s 256-byte header
 page, `scroll-slot`'s 320-byte pixel row, and `pcShadowScroll`'s shadow rows. The boot
@@ -1101,8 +1101,15 @@ scroll is already ~21k cycles.
 
 - [ ] Implemented and tested.
 
-**Status:** `mouse.lib` is 251 B of code and **1 page**; `gfx.lib`, `ipc.lib` and `sid.lib`
-are unchanged. `string.lib` is 1,155 B and still **5 pages**: its `strcmp` was rewritten for
+**Status:** `mouse.lib` is 251 B of code and **1 page**. `gfx.lib` is 6,314 B and **25 pages**:
+the ellipse plotted through a byte-for-byte copy of the circle's pixel writer, which differed
+only in the three scratch bytes it read, so the ellipse now writes the circle's bytes and calls
+`gxCirclePix`, and the copy (251 B) is gone. To keep every routine's timing, `gxString` and
+`gxFillMatrix` moved into that room and a pad keeps the flood fill and everything after it at
+the offset within its page they had (an `.assert` pins it), so no taken branch or table read
+crosses a page it did not. A py65 comparison of all 13 entries, hires and multicolour, on screen
+and in the background (86 cases), draws identical bytes; none is a cycle slower, and the ellipse
+is up to 540 cycles faster. `ipc.lib` and `sid.lib` are unchanged. `string.lib` is 1,155 B and still **5 pages**: its `strcmp` was rewritten for
 speed (the wildcard walk now costs a third of what it did) and then shaved back, so its page
 is **131 B** away — see *What string.lib would still need* below.
 
@@ -1119,11 +1126,11 @@ holds them:
 
 | Library | Code | Pages | Shed to drop a page | Gains |
 |---|---:|---:|---:|---|
-| `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 69, `mousetest` 8 |
-| `gfx.lib` | 6,486 B | 26 | **86 B** | `basic` 109 → 108, `grpaint`, `hnydemo`, every gfx demo |
+| `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
+| `gfx.lib` | 6,314 B | **25** | done | `basic` 108, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
 | `string.lib` | 1,155 B | 5 | **131 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
-| `sid.lib` | 4,339 B | 17 | **243 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 51 → 50 |
+| `sid.lib` | 4,339 B | 17 | **243 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
 `mouse.lib` is done: the per-task record is 3 bytes (flags, x, y), the sample parks the
 button byte on the reader's own stack across the interrupts-on axis loop, and the merged
