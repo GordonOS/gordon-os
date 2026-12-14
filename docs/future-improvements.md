@@ -59,9 +59,9 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **C3 headless VICE** | no kernel bytes; a golden-image comparison and a workflow | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
-| **R4 REU size check** | ~60 B in `init` | yes, just: the 62 B run at `$1758`, reached by a `jmp` from `init` | a clear message instead of silent corruption on a small REU |
+| **R4 REU size check** | **shipped** — in the 100 B of the old, uncalled `reuDetectSize`; 0 new kernel bytes | not a budget question | boot stops with a message on a small REU instead of corrupting it |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
-| **P1 overlays** | a header flag, a kernel call (~100 B) and loader work | no — the kernel call has to be found first | ~12 code pages for a task that has none |
+| **P1 overlays** | a header field and task-side code through `fsread.lib`; **0 kernel bytes** ([plan](plans/overlays.md)) | yes — task code only | a few code pages for each big task: an estimated ~2-7 for `basic`, ~4-5 for `musedit` |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
 
@@ -988,43 +988,39 @@ it prints.
 
 ### R4. Refuse to boot on an REU smaller than 16 MB
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
-**Effort:** Small, if the bytes can be found.
+**Status:** implemented on the `o1-scratchbuf-pool` branch, in the 100 B that held the old,
+uncalled `reuDetectSize` (`$14D4-$1537`), so nothing after it moved and `init` grew by no
+byte: its `jsr reuFsInitBoot` became `jsr reuDetectSize`, which falls into `reuFsInitBoot`.
 
-**Problem.** The size probe is skipped ([init.inc:198-202](../src/kernel/init.inc#L198):
-"16MB REU default is correct, and the probe — can corrupt REU data on warm reboot"). The
-kernel uses banks up to 250 (per-task workspace in 248-249, IPC frames in 250) and the
-filesystem spans the rest. On a smaller REU (a real 1750/1764, or VICE without
-`-reusize 16384`) those addresses wrap onto low banks and silently overwrite task stacks and
-files.
+**Problem.** The kernel uses banks up to 255 (per-task workspace in 248-249, IPC frames in
+250, malloc shadows in 252-255) and the filesystem spans banks 5-247. On a smaller REU (a
+real 1750/1764, or VICE without `-reusize 16384`) those addresses wrap onto low banks and
+silently overwrite task stacks and files.
 
-**What it solves.** A clear "needs a 16 MB REU" message instead of silent corruption.
+**What it solves.** Boot stops with "needs a 16 mb reu" instead of corrupting the REU.
 
-**How to implement** (non-destructive, in the `reuFound` path, before the
-`jsr reuFsInitBoot` that follows the size-detection comment):
-1. For bank `b = 255` down to `0`: DMA one byte from REU `b:$FFF0` into `saveBuf + b` to save
-   it. The 256 bytes need RAM nothing has written yet at that point in `init`; `scratchBuf`
-   (`$C600`, the 512B background-text buffer the scheduler DMAs to and from the REU shadow
-   on a switch) is the obvious place, and at that moment no task exists to use it.
-2. For `b = 255` down to `0`: write the value `b` to `b:$FFF0`.
-3. Read back `255:$FFF0`. On a 16 MB REU it holds 255. On an REU with N banks, every bank
-   number aliases to `b mod N`, and the last write to each physical bank was its lowest
-   alias, so the byte read is `255 mod N`, which is not 255.
-4. Restore: for `b = 255` down to `0`, write `saveBuf + b` back. Going downward makes the
-   last write to each physical bank the one that belongs to it, so a small REU's real
-   contents are restored too.
-5. If the check failed, print "needs a 16 MB REU" and halt, like `noReu`.
+**How it works** ([reu-fs.inc](../src/kernel/reu-fs.inc), `reuDetectSize`). An REU of N
+banks (a power of two) ignores the bank bits above N-1, so for every N up to 128, banks 255
+and 127 are the same physical bank. The probe saves the `$FFF0` byte of both, writes the
+complement of bank 255's byte to bank 255, and reads bank 127 again: unchanged means two
+banks, changed means one. Bank 255's byte is written back, which on a small REU is bank
+127's too, so every REU is left as it was. Five one-byte transfers through `reuDirBuf`,
+which `reuFsInitBoot` reads page 0 over next.
 
-**Room today.** ~60 B, and it runs in `init` — where the core run is 29 B. So either the
-probe lives in a free run elsewhere and `init` `jmp`s into it (the 62 B at `$1758`, after
-`fontGlyph`, is the obvious tenant, with nothing to spare) or `init` gives the bytes back. Boot time: 768 one-byte DMAs, a few ms.
+The message is written as screen codes into the text matrix at `$0400`: at that point in
+`init` VIC is still in text mode with the character ROM, and the font `kPrintString` needs
+is in the REU filesystem.
 
-**Verify.** VICE with `-reusize 16384` boots as before (files and a warm reboot intact).
-With `-reusize 512` and `2048` it stops with the message.
-
-**Done when** smaller REUs are refused and a 16 MB REU's contents survive boots and warm
-reboots byte for byte (`reufs.py ls` before and after).
+**Tests.** `tests/py65/reu_size_check.py` runs the routine on the built kernel with an REU
+model whose banks alias: on 16 MB it falls into `reuFsInitBoot` (FS on, text matrix
+untouched, image byte-identical, five probe transfers), including when the two probed
+bytes are equal or complementary; on every size from 64 KB to 8 MB it halts at `rdsHalt`
+with the message, `reuFsInitBoot` unreached and the REU unchanged. In VICE, `-reusize 512`
+and `2048` show "NEEDS A 16MB REU" on the first row of the start-up screen; `-reusize 16384`
+boots, lists 163 files, warm-reboots through `exit` and lists them again, and
+`reufs.py ls` of the image VICE wrote back equals the original's.
 
 ---
 
@@ -1050,7 +1046,7 @@ reboots byte for byte (`reufs.py ls` before and after).
 > that choosing one disturbs neither list. Every figure is read from the built tree —
 > `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
 > `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
-> rather than recalled. O1, O3, O11, O12 and O13 are implemented, and O10 in part; the rest
+> rather than recalled. O1, O3, O10, O11, O12 and O13 are implemented; the rest
 > are not, and none is in
 > [Recommended order](#recommended-order) until one is chosen.
 
@@ -1234,8 +1230,7 @@ messages and help text. This is not §8: there is no char mirror and no deferred
 rasterising; semantics stay identical.
 
 **How.** The loop needs roughly 100-150 B in one piece, and the largest free run is 62 B
-(`nmi.inc` fills `$1BC3-$1C57`), so it waits for room: deleting `reuDetectSize` (O10) would
-grow the 62 B run to 162 B, or a relocation. Repoint the `kPrintString` entry at it. On any
+(`nmi.inc` fills `$1BC3-$1C57`), so it waits for room: a relocation. Repoint the `kPrintString` entry at it. On any
 slow condition, restore `cursorOn` and `jmp printString` so the existing routine finishes
 the string. No bytes leave the ABI-pinned `$E11A` band.
 
@@ -1346,26 +1341,22 @@ check it.
 
 ### O10. Delete the two kernel routines nothing calls
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
-**Status:** `markPagesUsed` is deleted. `reuDetectSize` stays: it may be used later.
+**Status:** `markPagesUsed` is deleted. `reuDetectSize`'s 100 B now hold R4's size check,
+so this item is closed with the 31 B it delivered.
 
 **Effort:** Small.
 
-**What it buys.** 131 B of kernel space; 31 B of it are in.
+**What it buys.** 31 B of kernel space.
 
 | Routine | Where | Size | State |
 |---|---|---:|---|
 | `markPagesUsed` (`dynload.inc`) | was `$43F0-$440E` | 31 B | **deleted**: the loader's growth run is `$526F-$529D`, 47 B |
-| `reuDetectSize` ([reu-fs.inc](../src/kernel/reu-fs.inc)) | `$14D4-$1537` | **100 B** | kept; deleting it would grow the run after `fontGlyph` from 62 B to 162 B |
+| `reuDetectSize` ([reu-fs.inc](../src/kernel/reu-fs.inc)) | `$14D4-$1537` | 100 B | **in use**: R4's size check, called from `init` |
 
-Nothing calls `reuDetectSize`. It is not a start for R4 as it stands: it writes and reads
-`$FFF0` of each bank in turn, which every bank of an aliasing REU passes, so it would
-report 256 banks on a 512 KB unit; R4 needs the descending probe it describes. If it is
-wired in, `reuFsInitBoot`'s capacity constants (O11) must give way to the calculation
-again: they hold for 256 banks only. `basic` has a third dead routine, `gxTodo` (3 B, a
-`jmp lab_sner` stub nothing jumps to), too small to move its page count (O7: `basic`
-needs 141 B).
+`basic` has a third dead routine, `gxTodo` (3 B, a `jmp lab_sner` stub nothing jumps to),
+too small to move its page count (O7: `basic` needs 141 B).
 
 ### O11. Fold `reuFsInitBoot`'s capacity code to constants
 
@@ -1382,16 +1373,16 @@ without it, and `reuTotalBanks` still 256.
 
 **What it buys.** 62 B in the reu-fs run.
 
-**Why it is safe.** `reuTotalBanks` is only ever its assembled default, 256 (`reuDetectSize`
-was its one writer, and nothing calls it). So in `reuFsInitBoot` the "fewer than 6 banks"
-test never fails and the capacity arithmetic (`$3000 + (banks - 14) x $10000`, clamped)
-always produces the same three bytes. Store them as constants; keep `reuTotalBanks`
-itself, which the shell reads (`shell.asm alias`, `$4266`). With R4 in, an REU smaller
-than 16 MB never reaches this code, so the constants are the design and not a shortcut.
+**Why it is safe.** `reuTotalBanks` is only ever its assembled default, 256: nothing writes
+it. So in `reuFsInitBoot` the "fewer than 6 banks" test never fails and the capacity
+arithmetic (`$3000 + (banks - 14) x $10000`, clamped) always produces the same three
+bytes. Store them as constants; keep `reuTotalBanks` itself, which the shell reads
+(`shell.asm alias`, `$4266`). R4 halts boot on an REU smaller than 16 MB before this code
+runs, so the constants are the design and not a shortcut.
 
-**Warning.** The constants hold for 256 banks only; a routine that sets `reuTotalBanks`
-(`reuDetectSize`, if it is wired in) must bring the calculation back. Both routines' headers
-say so.
+**Warning.** The constants hold for 256 banks only; a routine that sets `reuTotalBanks`, or
+a change that lets a smaller REU boot, must bring the calculation back. Both routines'
+headers say so.
 
 ### O12. Reuse the dead bytes inside the pinned `$E11A` band
 
@@ -1513,24 +1504,23 @@ the ids do not sort.
 | **5** | Headless VICE smoke test (C3) | no kernel bytes | Nothing else on this list is checked end to end; a golden-image run is the regression net for all of it |
 | **6** | Kernel symbols in the VICE monitor (D1) | a build flag | Small, and it lowers the cost of every debugging session after it |
 | **7** | New-task scaffold (D2) | a host script | Small, and it is the on-ramp the docs currently spread over four files |
-| **8** | Refuse a small REU (R4) | ~60 B, not in the core run | Silent corruption on a 1750 is worse than a refusal, but it only happens if the bytes are found |
-| **9** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
-| **10** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey` spinning a whole quantum |
-| **11** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
-| **12** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **13** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **14** | Overlays for `basic` and `musedit` (P1) | a header flag, a ~100 B kernel call, loader work, and a design document | The only thing that gives either big task room again |
-| **15** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
-| **16** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
-| **17** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **18** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
-| **19** | Docs housekeeping (D3) | none | Last, so it covers everything the other eighteen changed |
+| **8** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
+| **9** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey` spinning a whole quantum |
+| **10** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
+| **11** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
+| **12** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
+| **13** | Overlays for `basic` and `musedit` (P1) | a header field and task-side code, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only thing that gives either big task room again |
+| **14** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
+| **15** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
+| **16** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
+| **17** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
+| **18** | Docs housekeeping (D3) | none | Last, so it covers everything the other seventeen changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.
 
 §6's reachable half has shipped, so it is not ranked: what remains of it needs an MMU,
-and the section says so.
+and the section says so. R4 (refuse a small REU) has shipped too.
 
 Two sequencing facts worth keeping in mind. **Library calls no longer need the scan-table
 relocation** — 30 of `LIB_CALLS`'s 84 indices are free, so a new call is one entry plus one

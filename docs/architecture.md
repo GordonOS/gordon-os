@@ -339,10 +339,11 @@ The boot task's address (`boot` in `boot.inc`) and name (`"boot"` in `init.inc`)
 
 **7. REU detection**
 
-The kernel writes known test values to REU address registers `$DF02-$DF05` and reads them back. Without an REU, the C64's data bus floats and returns `$FF` for unmapped I/O — the test values won't match. If all four bytes match, the REU is present. Otherwise, the kernel clears the screen, prints `"reu required"`, and halts in an infinite loop.
+The kernel writes known test values to REU address registers `$DF02-$DF05` and reads them back. Without an REU, the C64's data bus floats and returns `$FF` for unmapped I/O — the test values won't match. If all four bytes match, the REU is present. Otherwise, the kernel calls `kClearScreen` and `kPrintString` with `"reu required"` and halts in an infinite loop; the message does not appear, because nothing has put VIC in bitmap mode or loaded a font yet (bug #245 in [bugs.md](bugs.md)).
 
 When REU is found:
 - The initial 8-byte stack frame is DMA'd from `frameBuf` to REU by `initTCB_ptr` (no separate copy step)
+- `reuDetectSize` checks the REU is 16 MB: on a smaller one, banks 255 and 127 are the same physical bank, so a byte written to one shows in the other. It saves and restores the two bytes it probes. On a small REU it writes "needs a 16mb reu" as screen codes into the text matrix at `$0400`, which VIC is still showing with the character ROM, and halts; otherwise it falls into `reuFsInitBoot`
 
 **8. Default screen state**
 
@@ -428,7 +429,10 @@ flowchart TD
     D --> E{"REU detected?"}
     E -->|no| F["Clear screen, print 'reu required'"]
     F --> G["HALT (infinite loop)"]
-    E -->|yes| H["Clear screen, init CIA timer, enable IRQs"]
+    E -->|yes| E2{"16 MB?"}
+    E2 -->|no| F2["'needs a 16mb reu' at $0400"]
+    F2 --> G
+    E2 -->|yes| H["Clear screen, init CIA timer, enable IRQs"]
     H --> I["Push boot address onto real stack, CLI, RTI"]
     I --> J["Boot task"]
     J --> K["Seed REU char shadows"]
@@ -742,7 +746,7 @@ stateDiagram-v2
 
 ## REU DMA (RAM Expansion Unit)
 
-GordonOS **requires** a Commodore REU (1700/1750/1764). All context switches use hardware DMA transfers (~256 cycles). Boot halts with "reu required" if no REU is detected.
+GordonOS **requires** a 16 MB REU (the Ultimate's, or VICE with `-reusize 16384`); a 1700/1750/1764 is too small. All context switches use hardware DMA transfers (~256 cycles). Boot halts if no REU is detected, and halts with "needs a 16mb reu" on a smaller one.
 
 **REU register layout ($DF00-$DF0F):**
 

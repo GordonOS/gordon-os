@@ -117,7 +117,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$0FCC-$13CC` | 1025B | | **Kernel core part 2**: `spawnCore`'s remainder (`$0FCC-$10D8`) + `sysSpawn`/`sysKill` and the rest of the syscall API (hard limit is `reuDirBuf` at `$13D4`, guarded by the `kernelCoreEnd` assert) |
 | `$13CD-$13D3` | 7B | | ✓ Free — the kernel core's growth headroom (`kernelCoreEnd` is at `$13CD`; `main.asm` asserts it stays `<= $13D4`) |
 | `$13D4-$14D3` | 256B | `reuDirBuf` | REU directory page buffer |
-| `$14D4-$1736` | 611B | | REU filesystem code (init, the unused size probe `reuDetectSize`, find/dma helpers, `reuLoad`, `reuDmaRange`, `reuLoadAtomic`) and `clearSlotWorkspace`. With `reuDirBuf` and `fontGlyph` the whole FS block is 962B (`$13D4-$1795`) |
+| `$14D4-$1736` | 611B | | REU filesystem code (the boot size check `reuDetectSize`, which refuses an REU under 16 MB, then init, find/dma helpers, `reuLoad`, `reuDmaRange`, `reuLoadAtomic`) and `clearSlotWorkspace`. With `reuDirBuf` and `fontGlyph` the whole FS block is 962B (`$13D4-$1795`) |
 | `$1715-$1736` | 34B | `reu-fs.inc` | `clearSlotWorkspace` — zeroes a spawned slot's 4KB REU workspace (`REU_WS_BASE`), the most expensive clear on the spawn path and still one DMA fill |
 | `$1737-$1757` | 33B | `font-glyph.inc` | `fontGlyph` — one font glyph DMA'd to `FONT_GLYPHS` (the font helpers' scratch-copy call), filling the FS block's tail below `spawnCore`'s relocated front half |
 | `$1796-$1843` | 174B | `syscall.inc` | `spawnCore`'s first 132B + a 3B `jmp` seam back to the remainder at `$0FCC` (`$1796-$181C`, guarded by the `spawnPieceEnd <= $186F` assert), then `warmBootReset` 26B (`$181D-$1836`), 2B free (`$1837-$1838`) and `sprite.lib`'s name string (`$1839-$1843`). **`$1844-$186A` is `printGlyphAt` and `$186B-$186E` is free.** See the SEAM note in `syscall.inc` |
@@ -599,7 +599,7 @@ the first scroll clobbers it — harmless.
 | `$FC0000-$FFFFFF` | 256KB | **Malloc shadow** — banks 252–255, 32 KB/slot × 8 dyn slots (bank `252 + slot>>1`, within-bank offset `(slot&1)<<7`) |
 
 Capacity formula (24-bit): `$3000 + (reuTotalBanks − 14) × $10000` — byte0 = `$00`, byte1 = `$30`, byte2 = `max(0, totalBanks − 14)` (= `$F2` at 256 banks). Banks 248–249 are the per-task workspace, 250 the IPC buffer and 251 the undo ring; the top 4 (252–255) are the malloc shadow.
-For 16MB REU (256 banks): the FS data region spans banks 5–247, capacity ≈ 15.1 MB (`$F23000`).
+For 16MB REU (256 banks): the FS data region spans banks 5–247, capacity ≈ 15.1 MB (`$F23000`). That is the only size that boots: `reuDetectSize` halts `init` with "needs a 16mb reu" on a smaller REU, so `reuFsInitBoot` stores this capacity as a constant.
 
 ---
 

@@ -19,6 +19,25 @@
 # ACTIVE BUGS
 
 
+## Bug #245 — with no REU, the "reu required" message never appears 🟢
+
+**Symptom.** Booting with no REU attached leaves the BASIC start-up screen as it was: no
+message, and the machine is halted.
+
+**Root cause.** `noReu` ([init.inc](../src/kernel/init.inc)) calls `kClearScreen` and
+`kPrintString`, which draw into the bitmap at `screenBase`. At that point in `init` VIC is
+still in text mode showing `$0400` (bitmap mode is set at `reuReady`, after the REU checks),
+`screenBase` has not been set, and the font is a file in the REU filesystem, which a
+machine without an REU cannot have.
+
+**Seen.** In VICE with `+reu`: the screen keeps `READY.` / `RUN:` and `$0400` holds only
+spaces. The size check that follows it (`reuDetectSize`, R4) writes its "needs a 16mb reu"
+as screen codes into `$0400`, and that message does show.
+
+**Fix (not done).** Do what the size check does: copy the message as screen codes into
+`$0400`. The copy loop is 11 bytes, but `init` has no free byte, so either `noReu` jumps to a routine that shows a message given in X/Y, or `init`
+gives bytes back.
+
 ## Bug #244 — `compact`'s bank clamp read a scratch byte as the offset, so chunks crossed banks and data at every 512 KB step landed 512 KB lower ✅ FIXED (2026-12-14)
 
 **Symptom.** After `del ws.com` and `compact`, every command loaded from disk did nothing: `dir`, `ps`

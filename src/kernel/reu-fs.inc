@@ -5,68 +5,90 @@
 //  Implements kReuSave, kReuLoad, kReuDelete, kReuRename,
 //  kReuDirEntry, kReuFormat, and internal helpers.
 
-// --- reuDetectSize -- probe REU bank count ---
-//  Writes/reads $A5 at $FFF0 in each bank.
-//  Stores count in reuTotalBanks (0-255).
-//  Clobbers: A, X
-//  Nothing calls it: reuTotalBanks keeps its assembled 256, which reuFsInitBoot's
-//  constants depend on (see its WARNING). It proves each bank writable, not distinct,
-//  so on an REU whose banks repeat (a 512 KB unit) every probe passes.
-//  Every transfer is immediate, so it has finished when its trigger store
+// --- reuDetectSize -- refuse an REU smaller than 16 MB, then set up the FS ---
+//  Called once, from init. On a 16 MB REU it falls into reuFsInitBoot below (so it
+//  returns as that does); on a smaller one it writes "needs a 16mb reu" into the text
+//  matrix at $0400 and halts.
+//  The test: an REU of N banks (a power of two) ignores the bank bits above N-1, so
+//  for every N up to 128 banks 255 and 127 are the same physical bank. Save the $FFF0
+//  byte of both, write the complement of bank 255's to bank 255, read bank 127 back:
+//  unchanged means two banks, changed means one. Bank 255's byte is then written back,
+//  which on a small REU is bank 127's too, so the probe leaves every REU as it was.
+//  Five one-byte transfers, through reuDirBuf (reuFsInitBoot reads page 0 over it
+//  next). Every transfer is immediate, so it has finished when its trigger store
 //  retires; nothing polls $DF00 (see NO STATUS POLL in scheduler.inc).
-//  Non-destructive: each bank's $FFF0 byte is saved and restored, so the
-//  probe never scribbles $A5 over FS data -- the data region reaches $FFF0 of
-//  bank 5+, which is exactly where the probe looks.
-reuDetectSize:
-    ldx #0
-rdsProbe:
-    stx $df06                   // set bank
-    // DMA registers: C64 = reuDirBuf, REU addr = $FFF0, length = 1
-    lda #<REU_DIR_BUF; sta $df02
-    lda #>REU_DIR_BUF; sta $df03
-    lda #$F0; sta $df04
-    lda #$FF; sta $df05
-    lda #1; sta $df07
-    lda #0; sta $df08; sta $df0a
-    // Save the original byte at $FFF0
-    lda #$91; sta $df01         // REU -> C64
-    lda reuDirBuf
-    sta reuDirBuf+1             // stash original byte
-    // Write $A5
-    lda #$A5; sta reuDirBuf
-    lda #$90; sta $df01         // C64 -> REU
-    // Read back
-    lda #$91; sta $df01
-    lda reuDirBuf
-    cmp #$A5
-    bne rdsDone                 // bank absent -- nothing to restore
-    // Restore the original byte
-    lda reuDirBuf+1
+//  The message is screen codes in the text matrix because the font lives in the
+//  REU filesystem: at this point in init VIC still shows the matrix at $0400 in
+//  text mode with the character ROM, and kPrintString has no font to draw with.
+//  reuTotalBanks keeps its assembled 256, which reuFsInitBoot's constants are for.
+//  Clobbers: A, X, Y (and what reuFsInitBoot clobbers)
+.encoding "screencode_mixed"
+rdsSmall:
+    ldx #RDS_MSG_LEN - 1
+rdsShow:
+    lda rdsMsg,x
+    sta $0400,x
+    dex
+    bpl rdsShow
+rdsHalt:
+    bmi rdsHalt                 // N = 1 from the dex: stays here
+rdsMsg:
+    .text "needs a 16mb reu"
+.label RDS_MSG_LEN = * - rdsMsg
+
+// rdsWrite: A = the byte, X = bank. rdsRead: X = bank; returns A = the byte.
+// Both transfer one byte between reuDirBuf and X:$FFF0, and return X = $FF,
+// which is bank 255: the callers below rely on it.
+rdsWrite:
     sta reuDirBuf
-    lda #$90; sta $df01
-    inx
-    cpx #0                      // wrapped? max 256 banks
-    bne rdsProbe
-rdsDone:
-    cpx #0
-    beq rdsRts                  // wrapped: 256 banks, keep default
-    stx reuTotalBanks
-    lda #0; sta reuTotalBanks+1 // clear hi byte for <256 banks
-rdsRts:
+    ldy #REU_EXEC | REU_CMD_C64_TO_REU
+    .byte $2c                   // bit abs: skips the ldy below
+rdsRead:
+    ldy #REU_EXEC | REU_CMD_REU_TO_C64
+    stx rdsTbl + 4              // the bank, $DF06
+    ldx #8
+rdsRegs:
+    lda rdsTbl,x                // $DF02-$DF0A: C64 address, REU address, length,
+    sta $df02,x                 // IRQ mask (off) and address control (both increment)
+    dex
+    bpl rdsRegs
+    sty $df01                   // go
+    lda reuDirBuf
     rts
+rdsTbl:
+    .byte <REU_DIR_BUF, >REU_DIR_BUF, $f0, $ff, 0, 1, 0, 0, REU_CTRL_INC
+
+reuDetectSize:
+    ldx #127
+    jsr rdsRead
+    pha                         // bank 127's byte
+    jsr rdsRead                 // X = $FF: bank 255
+    pha                         // bank 255's byte
+    eor #$ff
+    jsr rdsWrite                // bank 255 := its complement
+    ldx #127
+    jsr rdsRead
+    sta reuDirBuf + 1           // bank 127 now
+    pla
+    jsr rdsWrite                // bank 255 := its own byte again
+    pla
+    eor reuDirBuf + 1           // bank 127 moved with bank 255: one bank
+    bne rdsSmall
+    // falls into reuFsInitBoot
+.assert "reuDetectSize: the size check fills the 100 B it was given", * - rdsSmall, 100
 
 // --- reuFsInitBoot -- compute FS directory base, data base, capacity ---
 //  Sets reuFsDirBase*, reuFsDataBase*, reuFsCapacity*, reuFsEnabled.
 //  Clobbers: A
-//  The capacity is a constant: reuTotalBanks is its assembled 256 (main.asm), so the
-//  data region runs from bank 5 $D000 to the end of bank 247 -- $3000 in bank 5 and
-//  242 full banks (6..247). Banks 248-249 are the per-task REU workspace
-//  (REU_WS_BASE), bank 250 the IPC buffer and bank 251 grpaint's undo ring.
+//  The capacity is a constant: reuDetectSize above refuses any REU under 256 banks
+//  and reuTotalBanks is its assembled 256 (main.asm), so the data region runs from
+//  bank 5 $D000 to the end of bank 247 -- $3000 in bank 5 and 242 full banks
+//  (6..247). Banks 248-249 are the per-task REU workspace (REU_WS_BASE), bank 250
+//  the IPC buffer and bank 251 grpaint's undo ring.
 //  tools/build-reu.ps1's $cap computes the same figure for the host image, and the
 //  two MUST agree (docs/memory-map.md).
-//  WARNING: A ROUTINE THAT SETS reuTotalBanks (reuDetectSize above, if it is wired
-//  in) MUST BRING BACK THE CAPACITY CALCULATION: these constants hold for 256 banks
-//  only.
+//  WARNING: A ROUTINE THAT SETS reuTotalBanks, OR LETS AN REU UNDER 16 MB BOOT, MUST
+//  BRING BACK THE CAPACITY CALCULATION: these constants hold for 256 banks only.
 .const RIF_CAP_BANKS = 247 - REU_FS_BANK    // full banks after bank 5: 6..247
 .assert "reuFsInitBoot: 242 full data banks (banks 6..247)", RIF_CAP_BANKS, 242
 reuFsInitBoot:

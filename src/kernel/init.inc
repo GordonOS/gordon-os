@@ -185,11 +185,11 @@ reuZpInitLp:
     //  block from an image written by an older build).
     jsr warmSpriteReset
 
-    // --- REU size detection & FS init (code in reu-fs.inc) ---
-    // reuDetectSize skipped for now: 16MB REU default is correct,
-    // and the probe writes to $FFF0 in all banks which can
-    // corrupt REU data on warm reboot.
-    jsr reuFsInitBoot           // compute FS base/data/capacity/enabled
+    // --- REU size check & FS init (code in reu-fs.inc) ---
+    // reuDetectSize halts with a message on an REU under 16 MB, and otherwise
+    // falls into reuFsInitBoot (FS base/data/capacity/enabled). It saves and
+    // restores the two bytes it probes, so a warm reboot loses nothing.
+    jsr reuDetectSize
 
     jmp reuReady
 

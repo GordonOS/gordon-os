@@ -379,7 +379,7 @@ offers these the first time you open the folder (Extensions view →
 
 ### VICE REU Setup (required)
 
-GordonOS **requires** a RAM Expansion Unit. Boot halts with 'REU required' if none is detected.
+GordonOS **requires** a 16 MB RAM Expansion Unit. Boot halts if none is detected, and halts with "needs a 16mb reu" if the REU is smaller.
 
 1. **Settings > Cartridges > RAM Expansion Module**
 2. Set to **16384K** for best results (GordonOS uses several REU banks for stack/ZP/color shadows, bitmap slots, and the filesystem — the FS requires ≥6 banks / 384KB)

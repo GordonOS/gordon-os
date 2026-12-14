@@ -312,8 +312,10 @@ you look at any task's surface without changing its code.
   codes. **There are no subdirectories** — they are designed, not built
   ([future-improvements.md](future-improvements.md) §10).
 - **A file's size is a 16-bit field**, so a single file is at most **65,535
-  bytes**, and the data region's capacity is derived from how many banks the REU
-  has (`$3000 + (banks − 10) × $10000`).
+  bytes**, and the data region is fixed at `$3000 + 242 × $10000` (bank 5 `$D000`
+  to the end of bank 247). **The REU must be 16 MB**: boot stops with "needs a 16mb
+  reu" on a smaller one, because the kernel's own banks (248-255) would wrap onto
+  the low banks.
 - **Deletion tombstones an entry**; the space is reclaimed by `compact`.
 - **There is no directory handle.** `kReuDirEntry` reads entry *n* by index and
   every consumer loops `n = 1, 2, …` until it returns `C=1`, which makes every
@@ -502,7 +504,7 @@ Crash protection (§6) is not on that list any more. The reachable half — a ta
 executes `BRK` dies, is reported and is torn down — shipped, and the rest cannot exist
 without an MMU (§8). What remains open there is the checks build, R5 below.
 
-**What the platform and the toolchain do not have yet.** These are the nine items the
+**What the platform and the toolchain do not have yet.** These are the eight items the
 Performance and Space plan closed without starting.
 
 | Missing | Consequence today |
@@ -514,7 +516,6 @@ Performance and Space plan closed without starting.
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D1. Kernel symbols in the VICE monitor** | the monitor shows addresses only; `main.sym` is loaded by hand |
 | **D2. New-task scaffold** | a new task is a recipe spread over several documents rather than a command |
-| **R4. Refuse to boot on an REU below 16 MB** | the size probe is skipped, so on a 1750/1764 — or VICE without `-reusize 16384` — high-bank addresses wrap onto low ones and silently overwrite task state |
 | **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |
 
 ---
