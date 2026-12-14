@@ -74,9 +74,11 @@ splits a block further where it is useful (the per-file split comes from
 | `$4050-$429B` | 588B | `main.asm` | `taskState` and the per-task arrays |
 | `$429C-$42B6` | 27B | `main.asm` | sprmult.lib's five call entries + its name |
 | `$42B7-$42DB` | 37B | `main.asm` | `curSyncTail`/`curSyncSet` — keep the displayed surface's cursor record in step |
+| `$42DC-$42FF` | 36B | `main.asm` | `dlSeRange` — the self-evict trial's bitmap range (clear or set again) |
+| `$4300-$4303` | 4B | — | free |
 | `$4304-$430F` | 12B | `main.asm` | `freeList` |
-| `$4310-$526E` | 3935B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
-| `$526F-$529D` | 47B | — | free — the loader band's growth run |
+| `$4310-$527E` | 3951B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
+| `$527F-$529D` | 31B | — | free — the loader band's growth run |
 | `$529E-$52BF` | 34B | `sprite.inc` | `warmSpriteReset` |
 | `$52C0` | 1B | — | free |
 | `$52C1-$52CB` | 11B | `sprite.inc` | `kbScreenGate` |
@@ -133,8 +135,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$E7F1-$EA4B` | 603B | `scroll-region.inc` | `setScrollRegion`/`scrollScreen`/`blitCharAt` + `paRoute` (the last 31B) |
 | `$EA4C-$EC16` | 459B | `scroll-slot.inc` | `scrollScreenSlot` + `scrollRows` + the direction data |
 | `$EC17-$EC74` | 94B | `spr-install.inc` | `sprInstall` + the state mover |
-| `$EC75-$ECD9` | 101B | `pool-top.inc` | library placement + caller-eviction accounting |
-| `$ECDA-$ECDB` | 2B | — | free |
+| `$EC75-$ECCE` | 90B | `pool-top.inc` | library placement + the caller's evictable pages (`dlSeCaller`) |
+| `$ECCF-$ECDB` | 13B | — | free |
 | `$ECDC-$EDCA` | 239B | `gfx.inc` | bitmap mode switch + surface alloc (⚠️ `.pc`-anchored at `$ECDC`: its data addresses are ABI) |
 | `$EDCB-$EDDE` | 20B | `abi-check.inc` | `dphAbiCheck` |
 | `$EDDF-$EDE0` | 2B | — | free |
@@ -197,12 +199,12 @@ splits a block further where it is useful (the per-file split comes from
   breaks `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$1758-$1795` (62B, after `fontGlyph`, below `spawnCore`), `$526F-$529D` (47B, the loader band's
-  growth run), `$0A76-$0A9F` (42B, the tail of `init`), `$42DC-$4303` (40B, the kernel data block's run after the cursor-record sync)
+  `$1758-$1795` (62B, after `fontGlyph`, below `spawnCore`), `$0A76-$0A9F` (42B, the tail of
+  `init`), `$527F-$529D` (31B, the loader band's growth run)
   entries + name), `$0F6D-$0F89` (29B, the kernel core's growth room), `$CCFA-$CD0B`
   (18B), `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B,
   below `kLibHold`), `$CA62-$CA6A` (9B) and the core's growth headroom `$13CD-$13D3` (7B); after
-  those a tail of 8B-or-less pockets, for **371B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  those a tail of 8B-or-less pockets, for **330B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

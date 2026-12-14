@@ -833,6 +833,32 @@ csTailDone:
     rts
 .label curSyncTailEnd = *
 
+// --- dlSeRange -- clear (dlSeMode = 0) or set again pool pages X .. X+Y-1 ---
+//  dlSelfEvictOk's trial: the pages evicting the caller would free are cleared in
+//  poolBitmap, the whole request is probed, and the same ranges are set again --
+//  so the answer comes from the layout the eviction would leave, not from a count.
+//  Clobbers A, X, Y, kArg+4, kArg+6.
+dlSeRange:
+    lda dlSeMode
+    bne dlSrSet
+    jmp freeFromPool            // X = start, Y = pages
+dlSrSet:
+    stx kArg+6
+    sty kArg+4
+dlSrLoop:
+    lda kArg+4
+    beq dlSrRts
+    dec kArg+4
+    lda kArg+6
+    clc
+    adc kArg+4
+    jsr poolBitSet
+    jmp dlSrLoop
+dlSrRts:
+    rts
+.label dlSeRangeEnd = *
+.assert "dlSeRange stays below the dyn tables", (dlSeRangeEnd <= $4304) ? 1 : 0, 1
+
 // ==========================================
 //  Scratch text buffer -- 512B at $C600-$C7FF
 //  When a bitmap is displayed, background text tasks render

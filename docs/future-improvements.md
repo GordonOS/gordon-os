@@ -31,7 +31,7 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **371 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (O12) | the largest are **62 B** at `$1758-$1795`, 47 B at `$526F-$529D`, 42 B at `$0A76-$0A9F` and 40 B at `$42DC-$4303` — there is no long run |
+| Kernel free runs | **330 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (O12) | the largest are **62 B** at `$1758-$1795`, 42 B at `$0A76-$0A9F`, 31 B at `$527F-$529D` and 29 B at `$0F6D-$0F89` — there is no long run |
 | Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
@@ -119,7 +119,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
 
 **Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
 bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which
-does not fit one run today (371 B in total, 62 B in the largest) and would need a
+does not fit one run today (330 B in total, 62 B in the largest) and would need a
 relocation to place.
 
 ---
@@ -476,7 +476,7 @@ grows.
   `$E11A` band that 17 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 371 B across 35 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 330 B across 35 pockets, and the `$ECDC` code
 chain's own growth room is 2 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -1110,7 +1110,7 @@ or library byte changed: `basic` has margin 6 and `musedit` 5.
    fixed range.
 
 **Room and cost.** The 512 B is pool, and the shadow routine is 113 B, so the tree has
-**371 B across 35 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
+**330 B across 35 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
 row instead of two for the whole region, so a full-screen scroll of a task that has a char
 shadow costs roughly 5k more cycles. Only tasks that call `kSetCharShadow` pay it, and the
 scroll is already ~21k cycles.
@@ -1382,7 +1382,7 @@ so this item is closed with the 31 B it delivered.
 
 | Routine | Where | Size | State |
 |---|---|---:|---|
-| `markPagesUsed` (`dynload.inc`) | was `$43F0-$440E` | 31 B | **deleted**: the loader's growth run is `$526F-$529D`, 47 B |
+| `markPagesUsed` (`dynload.inc`) | was `$43F0-$440E` | 31 B | **deleted**: the loader's growth run is `$527F-$529D`, 31 B |
 | `reuDetectSize` ([reu-fs.inc](../src/kernel/reu-fs.inc)) | `$14D4-$1537` | 100 B | **in use**: R4's size check, called from `init` |
 
 `basic` has a third dead routine, `gxTodo` (3 B, a `jmp lab_sner` stub nothing jumps to),

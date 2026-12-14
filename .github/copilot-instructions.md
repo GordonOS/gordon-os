@@ -504,12 +504,13 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
   the bottom. Both directions run the same exhaustive candidate walk, so the fit decision is
   unchanged — nothing is reserved and no page is unusable — but a library can never land in
   a hole above a resident task and split the pool.
-- **The caller-self-evict test must count the caller's last-holder LIBRARIES.**
-  `dlSelfEvictOk` compares `free + dlCallerPages() >= dlPreNeed`, but eviction also runs
-  `dlEvLibs` -> `dlLibRelease`, freeing every declared lib with `libRefCount == 1` — and with
-  libraries parked at the top of the pool those pages are *outside* the free space, so a
-  code-only count refuses loads that fit. `dlCallerAddLibs`/`dlCallerLibPages`
-  (`pool-top.inc`) add exactly those (shared libs skipped).
+- **The caller-self-evict test is a trial on the bitmap, not a count.** `dlSelfEvictOk`
+  clears the caller's code pages and every declared lib it is the last holder of
+  (`libRefCount == 1` -- what `dlEvLibs` -> `dlLibRelease` frees) in `poolBitmap`
+  (`dlSeCaller`, `pool-top.inc`; `dlScLibs`; `dlSeRange`), probes the WHOLE request with
+  `dlProbeFit`, and sets the bits again. A page count said yes when a pinned task sat
+  between the caller and the free run: the caller was evicted, the load failed anyway,
+  and `dlSelfEvictedExit` cold-restarted it with no message (bug #247).
 - **A task that owns the display (holds `kbFocus`) must hand it over BEFORE `kFreeScreen`.**
   `sysExit`'s `transferFocusAway` runs *after* the task marked itself DEAD, so a dying task
   that is already surfaceless blanks the display and sets `kbFocus = $FF` — a state only the

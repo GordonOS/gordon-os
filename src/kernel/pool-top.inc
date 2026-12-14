@@ -70,55 +70,40 @@ dlAcLow:
     jmp allocFromPool
 
 // ==========================================
-//  Caller-eviction accounting
+//  The caller's evictable pages
 // ==========================================
-//  Evicting a task runs dlEvLibs -> dlLibRelease, which frees every declared
-//  library that nothing else holds (libRefCount == 1). Those pages are part
-//  of what sacrificing the CALLER makes available, and dlSelfEvictOk has to
-//  count them: with libraries parked at the TOP of the pool they are not
-//  part of the free space, so a code-pages-only count refuses loads that
-//  would fit: a code-pages-only count refuses loads that in fact fit, because
-//  the eviction also frees the libraries the caller is the last holder of.
+//  Evicting a task frees its code block (or the shared reentrant block all its
+//  instances run) and, through dlEvLibs -> dlLibRelease, every declared library
+//  that nothing else holds (libRefCount == 1). dlSelfEvictOk asks whether that
+//  would let a load fit, and the answer is a matter of PLACEMENT: the pages have to
+//  join a free run as long as the whole request. So it clears them in poolBitmap,
+//  probes, and sets them again -- dlSeCaller walks the ranges, both ways.
 
-// --- dlCallerAddLibs -- caller's code pages + its releasable lib pages ---
-//  Input:  A = caller's code pages, Y = caller's dyn slot.
-//  Output: A = total pages the caller's eviction makes available.
-//  Clobbers: A, X, Y, kArg+7, dlLibTmp, dlLibTmp2 (all dead at that point --
-//  dlPreEvict stashes kArg+1..+7 on its stack and restores them).
-dlCallerAddLibs:
-    pha                         // code pages
-    jsr dlCallerLibPages        // A = liberatable lib pages
-    sta kArg+7
-    pla
-    clc
-    adc kArg+7
-    rts
-
-// --- dlCallerLibPages -- pages the caller's libs give back at eviction ---
-//  Sums libPages[x] over the libs the CALLER declares whose refcount is 1
-//  (only those are freed by dlLibRelease). Input: Y = caller's dyn slot.
-//  Output: A = pages. Clobbers A, X, Y, kArg+7, dlLibTmp, dlLibTmp2.
-dlCallerLibPages:
-    sty dlLibTmp2               // dleBitSet reads the dyn slot from here
-    lda #0
-    sta kArg+7                  // page total
-    ldx #0
-dlclpLoop:
-    cpx #MAX_LIBS
-    bcs dlclpDone
-    jsr dleBitSet               // Z=0 -> lib X is declared by this slot
-    beq dlclpNext
-    lda libRefCount,x
-    cmp #1
-    bne dlclpNext               // shared -- dlLibRelease keeps it resident
-    lda kArg+7
-    clc
-    adc libPages,x
-    sta kArg+7
-dlclpNext:
-    inx
-    bne dlclpLoop
-dlclpDone:
-    lda kArg+7
+// --- dlSeCaller -- the pages evicting the caller frees, cleared or set again ---
+//  Input: A = 0 to clear them in poolBitmap, else to set them back (dlSeRange).
+//  The code block is here; the libraries follow in dlScLibs (dynload.inc).
+//  Clobbers A, X, Y, kArg+4, kArg+6, dlLibTmp, dlLibTmp2.
+dlSeCaller:
+    sta dlSeMode
+    lda curTask
+    jsr dynFindByTaskId         // C=0 -> A = dyn slot
+    bcs dlScRts                 // no entry: nothing of its own to free
+    tay
+    sty dlLibTmp2               // dleBitSet's slot, for dlScLibs
+    lda dynTaskResidency,y
+    cmp #$FF
+    beq dlScOwn
+    tay                         // shared reentrant code: the record's block
+    ldx resStartPage,y
+    lda resPageCount,y
+    jmp dlScCode
+dlScOwn:
+    ldx dynTaskStartPage,y
+    lda dynTaskPageCount,y
+dlScCode:
+    tay
+    jsr dlSeRange               // X = start, Y = pages
+    jmp dlScLibs
+dlScRts:
     rts
 .label poolTopEnd = *

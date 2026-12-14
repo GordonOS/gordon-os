@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '371',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '330',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
 )
 
@@ -156,9 +156,9 @@ Check 'printGlyphAt tail :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byt
 #  `.pc = $FC3F` anchor; growing past `$FC3E` trips it.
 #  The band under gfx.inc's `$ECDC` anchor: scroll-region.inc, then
 #  scroll-slot.inc, spr-install.inc and pool-top.inc, leaving 5 bytes.
-$hit = @($runs | Where-Object { $_.Range -eq 'ECDA-ECDB' })
-Check 'band tail ECDA   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after pool-top.inc, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
-Check 'band tail code   :' (Occupied 0xEA4C 0xECD6) 'scrollScreenSlot + sprInstall + the pool-top helpers fill the band tail'
+$hit = @($runs | Where-Object { $_.Range -eq 'ECCF-ECDB' })
+Check 'band tail ECCF   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 13) ('{0} bytes free after pool-top.inc, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'band tail code   :' (Occupied 0xEA4C 0xECCE) 'scrollScreenSlot + sprInstall + the pool-top helpers (dlSeCaller) fill the band tail'
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
 $hit = @($runs | Where-Object { $_.Range -like 'FC*' -and $_.Range -notlike 'FC3F*' })
 #  The chain tail runs up to the $FC3F gfx scratch pin: sprite-commit.inc,
@@ -200,10 +200,10 @@ $hit = @($runs | Where-Object { $_.Range -like '1C5*' })
 Check 'stub tail 1C58   :' ($hit.Count -eq 0) 'nmi.inc fills its run to screen.lib''s name ($1C58)'
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
-#  The loader block's own tail ends at $526F, so the band carries a 47B growth
+#  The loader block's own tail ends at $527F, so the band carries a 31B growth
 #  run below warmSpriteReset's pinned $529E.
-$hit = @($runs | Where-Object { $_.Range -eq '526F-529D' })
-Check 'loader tail 526F  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 47) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '527F-529D' })
+Check 'loader tail 527F  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 31) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  reu-fs.inc's tail: the FS code and fontGlyph end at $1757, and syscall.inc places
@@ -235,8 +235,9 @@ Check 'sidMeasure2 404D  :' (Occupied 0x404D 0x404E) 'the measure stream 1 last 
 Check 'reuDirPage 404F   :' (Occupied 0x404F 0x404F) 'the directory page reuDirBuf holds (1B, published), below taskState'
 Check 'sprmult lib 429C :' (Occupied 0x429C 0x42B6) 'sprmult.lib''s five call entries (jmp libTrap) + its name string, 27B'
 Check 'cursor sync 42B7 :' (Occupied 0x42B7 0x42DB) 'curSyncTail + curSyncSet + csSync, the cursor-record sync (37B)'
-$hit = @($runs | Where-Object { $_.Range -eq '42DC-4303' })
-Check 'pocket 42DC       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 40) ('{0} bytes free after the cursor-record sync, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'dlSeRange 42DC    :' (Occupied 0x42DC 0x42FF) 'dlSeRange (36B, the self-evict trial''s bitmap range) after the cursor-record sync'
+$hit = @($runs | Where-Object { $_.Range -eq '4300-4303' })
+Check 'pocket 4300       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free after dlSeRange, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'frame scroll CCBB :' (Occupied 0xCCBB 0xCCF9) 'frame-scroll.inc (63B): frameScroll and splitGate, after readstr-resume.inc'
 $hit = @($runs | Where-Object { $_.Range -eq 'CCFA-CD0B' })
 Check 'boot tail CCFA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))

@@ -83,8 +83,8 @@ then re-enters the prompt. A command:
 - **shares the shell's screen** — it finds its parent slot
   (`gettid` → `taskParent[own]` = the shell) and calls `kShareScreen`;
   interactive commands then `kSwitchView` to take keyboard focus;
-- **reads its arguments** from the kernel buffer `cmdArgsBuf` (40 bytes
-  at `$42DC`) — everything after the command word;
+- **reads its arguments** from the kernel buffer `cmdArgsBuf` (38 bytes
+  at `$4276`) — everything after the command word;
 - **exits** when finished (`syscall #0`); the shell's wait loop notices
   the DEAD slot and returns to the prompt.
 
@@ -3767,8 +3767,10 @@ to make room:
 `kMalloc` blocks are allocated from the **bottom** of the pool; libraries from the
 **top** — so a library can never sit between two task blocks and split the free
 space. Sacrificing the *calling* task (e.g. the shell, to fit `basic`) is decided
-by `free + dlCallerPages() >= needed`, and that count includes the libraries the
-caller is the last holder of, because evicting it frees them too. `pool`'s `pg`
+by trying it on the bitmap: the caller's pages and the libraries it is the last holder
+of (evicting it frees them too) are cleared, the whole request is probed for one run,
+and the bits are set again. A count is not enough: a pinned task between the caller
+and the rest of the free space keeps the two apart. `pool`'s `pg`
 column is zero-padded to three digits (`000`-`108`) for exactly this reason, and
 its `owner` column sits one to the right of it.
 
@@ -3941,7 +3943,7 @@ There is no debugger in the kernel, no `printf` and no file to log to. What ther
 |---|---|
 | `task N crashed at $XXXX` after your command | a `BRK` anywhere in the task: `irqHandler` (or the NMI, for a `BRK` it took over) records the slot in `crashSlot` and the address in `crashPcLo/Hi`, kills the task through `sysKill`, and the shell prints it after the next command. A wild `JMP` or store is **not** caught — there is no MMU |
 | `ps` | slot, priority, entry address, name, code size, and state: `(paused)`, `shared`, `swp` |
-| `pool` | every page by owner — the fastest way to see a library you did not mean to hold, or a `kMalloc` you never freed |
+| `pool` | every page by owner, one row per block in page order — the fastest way to see a library you did not mean to hold, or a `kMalloc` you never freed |
 | `dir`, `fsinfo` | what your task actually wrote, and how much FS is left |
 
 A task that dies silently is usually one with **no screen**: it cannot report

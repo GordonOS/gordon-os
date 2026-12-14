@@ -19,6 +19,29 @@
 # ACTIVE BUGS
 
 
+## Bug #247 — a load that could never fit evicted the shell, failed anyway, and said nothing 🟡 ✅ FIXED (2026-12-14)
+
+**Symptom.** With `gortris` (pinned) running, `run grpaint retest` printed nothing at all: no
+`grpaint`, no message, the prompt back as if nothing had been typed. Underneath, the shell had
+been swapped out and cold-restarted (its instance buffer came back zeroed).
+
+**Root cause.** When no other task can be evicted, the pre-eviction loop asks `dlSelfEvictOk`
+whether sacrificing the caller would let the load fit. It answered with a count: the shortfall
+(`dlPreNeed` minus the caller's code and last-holder library pages) against a free run of that
+many pages as the pool stood. The caller's pages only help if they JOIN the free space into one
+run -- here the shell (pages 0-16) and the 46-page free run were kept apart by the pinned
+`gortris` (17-43), so the test said yes, the shell was evicted, the 66-page run never appeared,
+and the load ended in `dlSelfEvictedExit`: the shell restored and restarted, the error code lost.
+
+**Fix.** `dlSelfEvictOk` tries it on the bitmap: the caller's code block and every library it is
+the last holder of (`dlSeCaller`, `dlScLibs`, `dlSeRange`) are cleared in `poolBitmap`, the
+WHOLE request is probed with `dlProbeFit`, and the bits are set again. `dlCallerPages`,
+`dlCallerAddLibs` and `dlCallerLibPages` are gone.
+
+**Tests.** In VICE the same steps now print `? no space in pool` and the shell's instance buffer
+keeps a marker byte (it was zeroed before); `run basic`, which does need the shell sacrificed,
+still swaps the shell out, runs, and gives the shell back on `exit`.
+
 ## Bug #246 — `run musedit <new name> 2` said "? no scratch" although both halves were made 🟢 ✅ FIXED (2026-12-14)
 
 **Symptom.** Opening a tune that does not exist yet as a pair (`run musedit zzsong 2`) flashed
