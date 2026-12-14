@@ -9,6 +9,9 @@
 //  Writes/reads $A5 at $FFF0 in each bank.
 //  Stores count in reuTotalBanks (0-255).
 //  Clobbers: A, X
+//  Nothing calls it: reuTotalBanks keeps its assembled 256, which reuFsInitBoot's
+//  constants depend on (see its WARNING). It proves each bank writable, not distinct,
+//  so on an REU whose banks repeat (a 512 KB unit) every probe passes.
 //  Every transfer is immediate, so it has finished when its trigger store
 //  retires; nothing polls $DF00 (see NO STATUS POLL in scheduler.inc).
 //  Non-destructive: each bank's $FFF0 byte is saved and restored, so the
@@ -54,86 +57,51 @@ rdsRts:
 
 // --- reuFsInitBoot -- compute FS directory base, data base, capacity ---
 //  Sets reuFsDirBase*, reuFsDataBase*, reuFsCapacity*, reuFsEnabled.
-//  Must be called after reuDetectSize.
 //  Clobbers: A
+//  The capacity is a constant: reuTotalBanks is its assembled 256 (main.asm), so the
+//  data region runs from bank 5 $D000 to the end of bank 247 -- $3000 in bank 5 and
+//  242 full banks (6..247). Banks 248-249 are the per-task REU workspace
+//  (REU_WS_BASE), bank 250 the IPC buffer and bank 251 grpaint's undo ring.
+//  tools/build-reu.ps1's $cap computes the same figure for the host image, and the
+//  two MUST agree (docs/memory-map.md).
+//  WARNING: A ROUTINE THAT SETS reuTotalBanks (reuDetectSize above, if it is wired
+//  in) MUST BRING BACK THE CAPACITY CALCULATION: these constants hold for 256 banks
+//  only.
+.const RIF_CAP_BANKS = 247 - REU_FS_BANK    // full banks after bank 5: 6..247
+.assert "reuFsInitBoot: 242 full data banks (banks 6..247)", RIF_CAP_BANKS, 242
 reuFsInitBoot:
-    // Compute FS directory base from constants
     lda #<REU_FS_OFFSET
     sta reuFsDirBaseLo
     lda #>REU_FS_OFFSET
     sta reuFsDirBaseHi
     lda #REU_FS_BANK
     sta reuFsDirBaseBank
-
-    // Data base = dir base + directory size (both in the same bank)
-    lda reuFsDirBaseLo
-    clc; adc #<REU_DIR_TOTAL_SIZE
+    sta reuFsDataBaseBank       // data base = dir base + the directory, same bank
+    lda #<(REU_FS_OFFSET + REU_DIR_TOTAL_SIZE)
     sta reuFsDataBaseLo
-    lda reuFsDirBaseHi
-    adc #>REU_DIR_TOTAL_SIZE
+    lda #>(REU_FS_OFFSET + REU_DIR_TOTAL_SIZE)
     sta reuFsDataBaseHi
-    lda #REU_FS_BANK
-    sta reuFsDataBaseBank
-
-    // Capacity check: need at least 6 banks (384KB) for FS (16-bit)
-    lda reuTotalBanks+1
-    bne rfibInit                // >255 banks -> enough
-    lda reuTotalBanks
-    cmp #6
-    bcs rfibInit                // >=6 banks -> enough
-    lda #0; sta reuFsEnabled    // disabled
-    rts
-rfibInit:
-    lda #REU_FS_SIGNATURE; sta reuFsEnabled
-
-    // --- Compute capacity (24-bit, no clamp) ---
-    // Bank 5 contributes REU_FS_BANK5_CAP ($3000); each bank 6..247 adds
-    // $10000. Capacity = $3000 + (totalBanks - 14) * $10000:
-    //   byte0 = $00, byte1 = $30, byte2 = max(0, totalBanks - 14)
-    // The data region ends at $F7FFFF: banks 248-249 are the per-task REU
-    // workspace (REU_WS_BASE), bank 250 is the IPC buffer, and bank 251 is
-    // grpaint's undo ring ($FB0000-$FBFFFF). tools/build-reu.ps1's $cap
-    // computes the same figure for the host image, because the two MUST agree.
-    // See docs/memory-map.md.
-    lda #<REU_FS_BANK5_CAP; sta reuFsCapacityLo
-    lda #>REU_FS_BANK5_CAP; sta reuFsCapacityHi
-    lda reuTotalBanks+1
-    bne rifCapFull              // >255 banks -> byte2 = 242 (banks 6..247)
-    lda reuTotalBanks
-    sec; sbc #14                // extra full banks = total - 14
-    bcc rifCapDef               // <14 -> byte2 = 0
+    lda #<REU_FS_BANK5_CAP
+    sta reuFsCapacityLo
+    lda #>REU_FS_BANK5_CAP
+    sta reuFsCapacityHi
+    lda #RIF_CAP_BANKS
     sta reuFsCapacity2
-    jmp rifCapDone
-rifCapFull:
-    lda #242
-    sta reuFsCapacity2
-    jmp rifCapDone
-rifCapDef:
-    lda #0
-    sta reuFsCapacity2
-rifCapDone:
 
     // --- DMA directory page 0 -> reuDirBuf ---
     lda #0
     clc                         // C=0 -> REU->C64 (read)
     jsr reuDirPageDma
 
-    // Check signature at slot 0, byte 1
+    // The signature at slot 0, byte 1 turns the FS on. Without it (first boot) the
+    // FS stays off: boot does NOT auto-format, the user types 'format' at the shell.
+    // The boot-computed capacity above is authoritative over the directory's copy.
     lda reuDirBuf+1
     cmp #REU_FS_SIGNATURE
-    beq rifAlreadyInit
-
-    // --- First boot: no signature -> leave FS disabled ---
-    // Boot does NOT auto-format. User must type 'format' at shell.
-    lda #0; sta reuFsEnabled
-    jmp rifDone
-
-rifAlreadyInit:
-    // Boot-computed capacity is authoritative; directory copy is stale.
-    // (Prevents vicious cycle where old buggy capacity persists forever.)
-    // FS stays enabled ($A5)
-
-rifDone:
+    beq rifOn                   // A = REU_FS_SIGNATURE: the value to store
+    lda #0
+rifOn:
+    sta reuFsEnabled
     rts
 
 // ==========================================

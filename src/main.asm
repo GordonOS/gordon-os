@@ -888,6 +888,11 @@ reuDirBuf:
 .assert "kernel-vars.inc alias: cursorOn moved", cursorOn, $E22C
 .assert "kernel-vars.inc alias: cursorVisible moved", cursorVisible, $E22B
 .assert "kernel-vars.inc alias: blinkTick moved", blinkTick, $E22A
+.assert "band spare $E11E is 2B", bandSpareE11E, $E11E
+.assert "band spare $E1E8 follows taskSleepPad", bandSpareE1E8, $E1E8
+.assert "band spare $E1E8 ends at kbFocus", bandSpareE1E8 + 23, kbFocus
+.assert "band spare $E200 is the byte after kbFocus", bandSpareE200, $E200
+.assert "band spare $E7DA is 11B, below blinkResetK", bandSpareE7DA + 11, blinkResetK
 .assert "kernel-data.inc alias: kbFocus moved", kbFocus, $E1FF
 .assert "kernel-data.inc alias: keybHeld moved", keybHeld, $E214
 .assert "kernel-data.inc alias: keybCount moved", keybCount, $E216

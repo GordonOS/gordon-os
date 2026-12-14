@@ -193,7 +193,6 @@ Defined primarily in `main.asm` and `kernel.asm`. Lives in the `$4000+` kernel d
 |---|---|---|
 | `cursorCol`/`cursorRow` | 2 | Current task's cursor position |
 | `screenBase` | 2 | Current task's write screen address |
-| `dispBase` | 2 | Current VIC display screen address |
 | `semCount` | `MAX_SEMAPHORES` | Counting semaphore pool (0=unavailable, 1-255=available slots) |
 | `semOwner` | `MAX_SEMAPHORES` | Last task to exhaust semaphore 1→0 (`$FF`=none). Best-effort for counting semaphores (single byte can't track multiple holders). |
 | `screenLockKPtrLo/Hi` | `MAX_TASKS` × 2 | Per-task kPtr saved across lockScreen yields |

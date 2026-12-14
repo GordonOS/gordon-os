@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '231',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '33'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '329',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,6 +68,17 @@ Write-Host ''
 Write-Host 'Free runs (largest first):'
 $runs | Sort-Object Size -Descending | Format-Table -AutoSize
 Write-Host ('free total: {0} bytes across {1} pockets' -f $total, $runs.Count)
+#  Band spares: bytes inside the pinned $E11A band that nothing reads. The map counts
+#  them as used (they are .fill), and they cannot be freed -- the band's later
+#  addresses are published -- but code or data may live in them in place. main.asm's
+#  "band spare" asserts pin every one, so this list cannot drift without a build error.
+Write-Host ''
+Write-Host 'Band spares (counted as used; reusable in place, pinned by main.asm):'
+Write-Host '  E1C8-E1FE   55  taskSleepPad (32, exists while MAX_TASKS = 20) + bandSpareE1E8 (23)'
+Write-Host '  E7DA-E7E4   11  bandSpareE7DA, below blinkResetK'
+Write-Host '  E11E-E11F    2  bandSpareE11E'
+Write-Host '  E200         1  bandSpareE200, below kmEvictAlloc'
+Write-Host 'band spares total: 69 bytes'
 
 # --- checks ---
 $bad = $false
@@ -153,9 +164,9 @@ $hit = @($runs | Where-Object { $_.Range -like 'FC*' -and $_.Range -notlike 'FC3
 #  The chain tail runs up to the $FC3F gfx scratch pin: sprite-commit.inc,
 #  font-help.inc and frame-split.inc (the raster splits, one 178-byte block) leave
 #  the code chain's growth room at the top, below the pin.
-$hit = @($runs | Where-Object { $_.Range -eq 'FC3D-FC3E' })
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after frame-split.inc, below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
-Check 'chain tail code   :' (Occupied 0xFAB4 0xFC3C) 'spriteCommit + the font helpers + frame-split.inc (the raster splits, 178B at $FB8B)'
+$hit = @($runs | Where-Object { $_.Range -eq 'FC3C-FC3E' })
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes free after frame-split.inc, below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail code   :' (Occupied 0xFAB3 0xFC3B) 'spriteCommit + the font helpers + frame-split.inc (the raster splits, 178B at $FB8A)'
 #  Two runs the pinned entries leave in the gfx band: dphAbiCheck (20B, the loader's
 #  ABI check) under doGfxSwitch ($EDE1), and the end of gfx.inc under blitChar ($EFF8).
 $hit = @($runs | Where-Object { $_.Range -eq 'EDDF-EDE0' })
@@ -189,16 +200,18 @@ $hit = @($runs | Where-Object { $_.Range -like '1C5*' })
 Check 'stub tail 1C58   :' ($hit.Count -eq 0) 'nmi.inc fills its run to screen.lib''s name ($1C58)'
 Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned below kJoyCall'
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
-#  The loader block's own tail ends at $5292, so the band carries a 12B growth
+#  The loader block's own tail ends at $526F, so the band carries a 47B growth
 #  run below warmSpriteReset's pinned $529E.
-$hit = @($runs | Where-Object { $_.Range -eq '5292-529D' })
-Check 'loader tail 5292  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 12) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '526F-529D' })
+Check 'loader tail 526F  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 47) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
-#  reu-fs.inc's tail: the FS code ends at $176E and syscall.inc places
-#  spawnCore's relocated front half at $1796, so this run is free.
-$hit = @($runs | Where-Object { $_.Range -like '17*' })
-Check 'reu-fs tail 1775  :' ($hit.Count -eq 0 -and (Occupied 0x1775 0x1795)) 'fontGlyph (33B, font-glyph.inc) fills the run between clearSlotWorkspace and spawnCore ($1796)'
+#  reu-fs.inc's tail: the FS code and fontGlyph end at $1757, and syscall.inc places
+#  spawnCore's relocated front half at $1796, so $1758-$1795 is free -- the
+#  largest run in the kernel, left by reuFsInitBoot's capacity constants.
+Check 'reu-fs code       :' (Occupied 0x1737 0x1757) 'fontGlyph (33B, font-glyph.inc) after clearSlotWorkspace'
+$hit = @($runs | Where-Object { $_.Range -eq '1758-1795' })
+Check 'reu-fs tail 1758  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 62) ('{0} bytes free after fontGlyph, below spawnCore ($1796)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '52EF-52FF' })
 Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} bytes free after dlProbeFit and dlInstallCursor ($52CD-$52EE), below the pool ($5300)' -f ($hit | ForEach-Object { $_.Size }))
 #  Runs held in place by published addresses. The kernel data area keeps its size up to

@@ -31,7 +31,7 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **231 B across 33 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)) | the largest is **40 B** at `$42DC-$4303` — there is no long run left |
+| Kernel free runs | **329 B across 34 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (O12) | the largest are **62 B** at `$1758-$1795`, 47 B at `$526F-$529D` and 40 B at `$42DC-$4303` — there is no long run |
 | Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
@@ -41,7 +41,7 @@ holds the pocket-by-pocket survey these figures come from.
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
-pinned address — and today that means **40 B or less**, reached by `jmp`.
+pinned address — and today that means **62 B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
@@ -59,7 +59,7 @@ pinned address — and today that means **40 B or less**, reached by `jmp`.
 | **C3 headless VICE** | no kernel bytes; a golden-image comparison and a workflow | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
-| **R4 REU size check** | ~60 B in `init` | no — the largest run is 40 B, so it needs a relocation | a clear message instead of silent corruption on a small REU |
+| **R4 REU size check** | ~60 B in `init` | yes, just: the 62 B run at `$1758`, reached by a `jmp` from `init` | a clear message instead of silent corruption on a small REU |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **P1 overlays** | a header flag, a kernel call (~100 B) and loader work | no — the kernel call has to be found first | ~12 code pages for a task that has none |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
@@ -119,7 +119,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
 
 **Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
 bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which
-does not fit one run today (231 B in total, 40 B in the largest) and would need a
+does not fit one run today (329 B in total, 62 B in the largest) and would need a
 relocation to place.
 
 ---
@@ -343,7 +343,7 @@ kill it" is daily work in this tree.
   caught by anything the 6502 offers.
 
 **Room today.** ~40 B at `irqHandler`'s entry plus a route into the teardown — it fits the
-40 B run, with nothing to spare, which a `jmp` reaches from the IRQ.
+47 B or 62 B run, which a `jmp` reaches from the IRQ.
 
 ---
 
@@ -476,7 +476,7 @@ grows.
   `$E11A` band that 17 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 231 B across 33 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 329 B across 34 pockets, and the `$ECDC` code
 chain's own growth room is 2 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -715,7 +715,7 @@ also how a caller currently gets out of step with a concurrent delete), and then
 - Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
   and a flat namespace is what the image format documents.
 
-**Room today.** The path walker (~120 B) does not fit one run (40 B is the largest), so it
+**Room today.** The path walker (~120 B) does not fit one run (62 B is the largest), so it
 needs a relocation or a chain of `jmp`s; the three calls are free indices in `fsread.lib`; the
 host tools are part of the change.
 
@@ -820,7 +820,7 @@ found only when something later misbehaves.
    layout gating.
 
 **Room today.** The checks wrap existing routines, so they need contiguous room in the chains
-they sit in, not a pocket — and the largest run in the kernel is 40 B. The ~150-200 B has to
+they sit in, not a pocket — and the largest run in the kernel is 62 B. The ~150-200 B has to
 be found: a `.if`-guarded block in a free run reached by `jmp`, a checks build whose layout is
 allowed to differ (its own outputs and its own symbol file, since nothing gates it), or both.
 
@@ -1013,8 +1013,8 @@ files.
 5. If the check failed, print "needs a 16 MB REU" and halt, like `noReu`.
 
 **Room today.** ~60 B, and it runs in `init` — where the core run is 29 B. So either the
-probe lives in a free run elsewhere and `init` `jmp`s into it (the largest, 40 B at `$42DC`,
-is too small, so a relocation has to make the room) or `init` gives the bytes back. Boot time: 768 one-byte DMAs, a few ms.
+probe lives in a free run elsewhere and `init` `jmp`s into it (the 62 B at `$1758`, after
+`fontGlyph`, is the obvious tenant, with nothing to spare) or `init` gives the bytes back. Boot time: 768 one-byte DMAs, a few ms.
 
 **Verify.** VICE with `-reusize 16384` boots as before (files and a warm reboot intact).
 With `-reusize 512` and `2048` it stops with the message.
@@ -1046,7 +1046,8 @@ reboots byte for byte (`reufs.py ls` before and after).
 > that choosing one disturbs neither list. Every figure is read from the built tree —
 > `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
 > `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
-> rather than recalled. O1 and O3 are implemented; the rest are not, and none is in
+> rather than recalled. O1, O3, O11, O12 and O13 are implemented, and O10 in part; the rest
+> are not, and none is in
 > [Recommended order](#recommended-order) until one is chosen.
 
 ### O1. Grow the pool by two pages from `scratchBuf`
@@ -1082,13 +1083,13 @@ or library byte changed: `basic` has margin 6 and `musedit` 5.
 3. `pcShadowScroll` moves one 40-byte row at a time through the 512 B buffer, walking from
    the far end of the move towards the vacated row so a source row is always read before a
    move can overwrite it. It blanks the vacated row through the same address helper. The
-   routine is 113 B, the char-shadow block ends at `$CF7B`, and the tree has 231 B free.
+   routine is 113 B and the char-shadow block ends at `$CF7B`.
 4. The pool asserts in [main.asm](../src/main.asm) are 115/`$C600`, `verify-map.ps1`'s
    carve is `$5300-$C5FF`, and `diff_relocated.py` maps the scratch by symbol instead of a
    fixed range.
 
 **Room and cost.** The 512 B is pool, and the shadow routine is 113 B, so the tree has
-**231 B across 33 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
+**329 B across 34 pockets**. The cost is speed: a shadow scroll takes two 40-byte DMAs per
 row instead of two for the whole region, so a full-screen scroll of a task that has a char
 shadow costs roughly 5k more cycles. Only tasks that call `kSetCharShadow` pay it, and the
 scroll is already ~21k cycles.
@@ -1200,7 +1201,7 @@ ceilings in `tools/cycle-ceilings.json`.
 
 **Room and cost.** 3 B in `reuDirPageDma` (the run after `math.inc` is full), 3 B in
 `dlPeekLibPages` from its block's padding, the data byte at `$404F`, and 6 B of `fsread.lib`
-(449 B, still 2 pages). The kernel has **231 B across 33 pockets**.
+(449 B, still 2 pages).
 
 **Tests.** `tests/py65/dir_page_tag.py` walks all 512 slots of `reu/REU.bin` and compares
 every result with the image's directory, counts 64 DMAs, checks both directions of
@@ -1228,8 +1229,9 @@ enabled char shadow. The estimate is **15-20 % off bulk text** — `dir`, `type`
 messages and help text. This is not §8: there is no char mirror and no deferred
 rasterising; semantics stay identical.
 
-**How.** Put the loop in the **149 B run at `$1BC3-$1C57`** (the `libstubs` tail the layout
-notes reserve for a new kernel helper) and repoint the `kPrintString` entry at it. On any
+**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is 62 B
+(`nmi.inc` fills `$1BC3-$1C57`), so it waits for room: deleting `reuDetectSize` (O10) would
+grow the 62 B run to 162 B, or a relocation. Repoint the `kPrintString` entry at it. On any
 slow condition, restore `cursorOn` and `jmp printString` so the existing routine finishes
 the string. No bytes leave the ABI-pinned `$E11A` band.
 
@@ -1337,6 +1339,141 @@ high-water entry index in slot 0, advanced on save and reclaimed by `compact`, w
 miss stop early. It changes the directory format and both host tools:
 `tools/reufs.py` and `tools/reufs-gui.py` must write the field, and `check-reu-fs.ps1` must
 check it.
+
+### O10. Delete the two kernel routines nothing calls
+
+- [ ] Implemented and tested.
+
+**Status:** `markPagesUsed` is deleted. `reuDetectSize` stays: it may be used later.
+
+**Effort:** Small.
+
+**What it buys.** 131 B of kernel space; 31 B of it are in.
+
+| Routine | Where | Size | State |
+|---|---|---:|---|
+| `markPagesUsed` (`dynload.inc`) | was `$43F0-$440E` | 31 B | **deleted**: the loader's growth run is `$526F-$529D`, 47 B |
+| `reuDetectSize` ([reu-fs.inc](../src/kernel/reu-fs.inc)) | `$14D4-$1537` | **100 B** | kept; deleting it would grow the run after `fontGlyph` from 62 B to 162 B |
+
+Nothing calls `reuDetectSize`. It is not a start for R4 as it stands: it writes and reads
+`$FFF0` of each bank in turn, which every bank of an aliasing REU passes, so it would
+report 256 banks on a 512 KB unit; R4 needs the descending probe it describes. If it is
+wired in, `reuFsInitBoot`'s capacity constants (O11) must give way to the calculation
+again: they hold for 256 banks only. `basic` has a third dead routine, `gxTodo` (3 B, a
+`jmp lab_sner` stub nothing jumps to), too small to move its page count (O7: `basic`
+needs 141 B).
+
+### O11. Fold `reuFsInitBoot`'s capacity code to constants
+
+- [x] Implemented and tested.
+
+**Status:** implemented on the `o1-scratchbuf-pool` branch. `reuFsInitBoot` stores the
+directory base, the data base and the capacity as constants, and the signature test stores
+the byte it compared; the run after `fontGlyph` is 62 B (`$1758-$1795`), the largest in
+the kernel. `tests/py65/fs_init_boot.py` checks the bases, the capacity against the figure
+`tools/build-reu.ps1` writes into the image's slot 0, the FS on with the signature and off
+without it, and `reuTotalBanks` still 256.
+
+**Effort:** Small.
+
+**What it buys.** 62 B in the reu-fs run.
+
+**Why it is safe.** `reuTotalBanks` is only ever its assembled default, 256 (`reuDetectSize`
+was its one writer, and nothing calls it). So in `reuFsInitBoot` the "fewer than 6 banks"
+test never fails and the capacity arithmetic (`$3000 + (banks - 14) x $10000`, clamped)
+always produces the same three bytes. Store them as constants; keep `reuTotalBanks`
+itself, which the shell reads (`shell.asm alias`, `$4266`). With R4 in, an REU smaller
+than 16 MB never reaches this code, so the constants are the design and not a shortcut.
+
+**Warning.** The constants hold for 256 banks only; a routine that sets `reuTotalBanks`
+(`reuDetectSize`, if it is wired in) must bring the calculation back. Both routines' headers
+say so.
+
+### O12. Reuse the dead bytes inside the pinned `$E11A` band
+
+- [x] Implemented and tested.
+
+**Status:** implemented on the `o1-scratchbuf-pool` branch: the spares are named
+`bandSpareE11E`, `bandSpareE1E8`, `bandSpareE200` and `bandSpareE7DA` (with `taskSleepPad`),
+`$ea`-filled, pinned by `main.asm` asserts, listed by `verify-map.ps1` and recorded in
+[memory-map.md](memory-map.md). Nothing lives in them yet.
+
+**Effort:** Small to mark; each use is its own change.
+
+**What it buys.** 69 B of fixed-address space the memory map counts as used. Every address
+in the `$E11A` band is published or pinned, so these bytes cannot be freed — but code or
+data can occupy them in place, as long as each block keeps its size.
+
+| Bytes | Where | Size | Condition |
+|---|---|---:|---|
+| `taskSleepPad` | `$E1C8-$E1E7` | 32 B | exists while `MAX_TASKS` is 20 (it is `8 x (24 - MAX_TASKS)`): a later raise of the slot count must move what lives there |
+| `bandSpareE1E8` (two NOP sleds and a 16-byte buffer nothing read; `time.lib` keeps its own) | `$E1E8-$E1FE` | 23 B | none |
+| `bandSpareE7DA` (a blink reset nothing called; `string.lib` carries its own copy) | `$E7DA-$E7E4` | 11 B | none |
+| `bandSpareE11E`, `bandSpareE200` (bytes nothing read) | `$E11E-$E11F`, `$E200` | 3 B | none |
+
+The first two are one block, `$E1C8-$E1FE`: 55 B in one piece, 23 B of it whatever the
+slot count. A routine there is reached by `jmp`/`jsr` like any other pocket.
+
+**Using one.** Replace the `.fill` with the code or data and a `.fill` for the rest, so the
+block keeps its size; the asserts catch a block that grows. Code in `taskSleepPad` has to
+move before `MAX_TASKS` is raised.
+
+### O13. Drop the five redundant `sei` after `reuDmaRange`
+
+- [x] Implemented and tested.
+
+**Status:** implemented on the `o1-scratchbuf-pool` branch. Each site already held `sei`
+from its path's entry, `reuDmaRange` has one exit and it ends in `plp`, and nothing between
+re-enables interrupts. The comments now say the call gives the caller's I back. Two more
+comments claimed `reuFindFile` "returns CLI'd"; it saves and restores the flags too, and
+they now describe the `sei` after them as the path's own.
+
+**Effort:** Small.
+
+**What it buys.** 5 B (four in the loader band, one in `lib.inc`, which moved the chain
+tail down a byte: 3 B free at `$FC3C`) and comments that tell the truth. `reuDmaRange` saves the caller's flags and gives them back (`php`/`sei` ...
+`plp`), but `dynload.inc` says "reuDmaRange returns CLI'd -- keep load atomic" and follows
+each call with a `sei` that has nothing to undo. A reader trusting that comment would
+believe the loader opens an interrupt window that it does not.
+
+**Done when** the five are gone, the comments describe `reuDmaRange` as it is, and a load
+of `musedit` and a library-declaring task still run.
+
+### O14. A tighter fixup loop in the loader
+
+- [ ] Implemented and tested.
+
+**Effort:** Small to medium.
+
+**What it buys.** About 90 cycles per fixup today, so `musedit`'s 2,054 fixups take
+~0.19 s of its load. The loop moves `srcPtr` by 2 with a 16-bit add, adds the offset's high
+byte into `kPtr+1` and subtracts it back for every fixup, and decrements a 16-bit count
+with a branch. Indexing the chunk with Y (two bytes per fixup, a new chunk every 128) and
+keeping the code base in a second pointer instead of patching `kPtr+1` should bring it to
+~55, about 70 ms off `musedit`'s load and proportionally less for smaller tasks. The
+bounds check stays (see *Considered and rejected*).
+
+**Room.** The loader block has no free byte (it ends against `warmSpriteReset`), so the
+rewrite has to come out no larger than the loop it replaces, or take O10's 31 B at the
+loader's end.
+
+**Done when** a new `measure-cycles.py` row for a fixup chunk shows the saving and every
+task still loads (`diff_relocated.py` against the previous build).
+
+### O15. Trim `kReuDirEntry`'s per-entry work
+
+- [ ] Implemented and tested.
+
+**Effort:** Small.
+
+**What it buys.** A read on the page already held (O3) costs 513 cycles. `fsxDirEntry`
+computes the in-page offset (`(lo & 7) << 5`) twice, and copies the name with a bounds
+compare and a space compare per byte. Keeping the offset in a register across the copy
+and ending the copy on the space should save 100-150 cycles an entry: up to ~60 k cycles
+on a full 512-slot walk, on top of O3. Small next to the printing in `dir`; felt only in
+Tab completion.
+
+**Room.** Inside `fsread.lib`'s two pages (449 B of 512).
 
 ### Considered and rejected for these candidates
 

@@ -44,8 +44,9 @@ splits a block further where it is useful (the per-file split comes from
 | `$0FCC-$13CC` | 1025B | `syscall.inc` | core part 2 — `spawnCore`'s remainder + the rest of the syscall layer, ending at `kernelCoreEnd` |
 | `$13CD-$13D3` | 7B | — | free — the kernel core's growth headroom (`kernelCoreEnd` is `$13CD`). ⚠️ Never park a routine at the bottom of it: it is the core band's only spare space, and a change larger than it needs a relocation |
 | `$13D4-$14D3` | 256B | `main.asm` | `reuDirBuf` |
-| `$14D4-$1774` | 673B | `reu-fs.inc` | FS code + `clearSlotWorkspace`; the `fs-offset.inc` macros it expands are inside the run |
-| `$1775-$1795` | 33B | `font-glyph.inc` | `fontGlyph` |
+| `$14D4-$1736` | 611B | `reu-fs.inc` | FS code + `clearSlotWorkspace`; the `fs-offset.inc` macros it expands are inside the run |
+| `$1737-$1757` | 33B | `font-glyph.inc` | `fontGlyph` |
+| `$1758-$1795` | 62B | — | free — the largest run, below `spawnCore` (`$1796`) |
 | `$1796-$181C` | 135B | `syscall.inc` | `spawnCore`'s relocated front half + the 3B `jmp` seam into the remainder at `$0FCC` |
 | `$181D-$1836` | 26B | `warm-boot-reset.inc` | `warmBootReset` |
 | `$1837-$1838` | 2B | — | free |
@@ -73,8 +74,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$429C-$42B6` | 27B | `main.asm` | sprmult.lib's five call entries + its name |
 | `$42B7-$42DB` | 37B | `main.asm` | `curSyncTail`/`curSyncSet` — keep the displayed surface's cursor record in step |
 | `$4304-$430F` | 12B | `main.asm` | `freeList` |
-| `$4310-$5291` | 3970B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
-| `$5292-$529D` | 12B | — | free — the loader band's growth run |
+| `$4310-$526E` | 3935B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
+| `$526F-$529D` | 47B | — | free — the loader band's growth run |
 | `$529E-$52BF` | 34B | `sprite.inc` | `warmSpriteReset` |
 | `$52C0` | 1B | — | free |
 | `$52C1-$52CB` | 11B | `sprite.inc` | `kbScreenGate` |
@@ -146,12 +147,12 @@ splits a block further where it is useful (the per-file split comes from
 | `$F47C-$F4C9` | 78B | `kernel.asm` | `reuCmpName` |
 | `$F4CA-$F7A9` | 736B | `malloc.inc` | `kMalloc`/`kFree` |
 | `$F7AA-$F8F8` | 335B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` |
-| `$F8F9-$FA6C` | 372B | `lib.inc` | library loader + name strings |
-| `$FA6D-$FAB3` | 71B | `reu-go.inc` | `reuGo` |
-| `$FAB4-$FB1C` | 105B | `sprite-commit.inc` | `spriteCommit` (the per-frame sprite commit from the NMI) |
-| `$FB1D-$FB8A` | 110B | `font-help.inc` | `bootFontResolve` + `fontDmaTo` (the `fs-offset.inc` macros it expands are inside the run) |
-| `$FB8B-$FC3C` | 178B | `frame-split.inc` | `timerNmi`, `hookRun`, `splitArm` |
-| `$FC3D-$FC3E` | 2B | — | free — the code chain's growth room, below the `$FC3F` anchor |
+| `$F8F9-$FA6B` | 371B | `lib.inc` | library loader + name strings |
+| `$FA6C-$FAB2` | 71B | `reu-go.inc` | `reuGo` |
+| `$FAB3-$FB1B` | 105B | `sprite-commit.inc` | `spriteCommit` (the per-frame sprite commit from the NMI) |
+| `$FB1C-$FB89` | 110B | `font-help.inc` | `bootFontResolve` + `fontDmaTo` (the `fs-offset.inc` macros it expands are inside the run) |
+| `$FB8A-$FC3B` | 178B | `frame-split.inc` | `timerNmi`, `hookRun`, `splitArm` |
+| `$FC3C-$FC3E` | 3B | — | free — the code chain's growth room, below the `$FC3F` anchor |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
 | `$FF7E-$FFA4` | 39B | `main.asm` | `sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings |
 | `$FFA5-$FFD5` | 49B | `frame-state.inc` | the per-task hook tables, `hookRun`'s vector and the split bytes (published, pinned) |
@@ -168,7 +169,7 @@ splits a block further where it is useful (the per-file split comes from
 
 | File | Fragments |
 |---|---|
-| `dynload.inc` | ✅ **1** — `$4310-$5291` (the band continues with `warmSpriteReset`, `kbScreenGate` and `dlProbeFit`, then the pool at `$5300`) |
+| `dynload.inc` | ✅ **1** — `$4310-$526E` (the band continues with `warmSpriteReset`, `kbScreenGate` and `dlProbeFit`, then the pool at `$5300`) |
 | `malloc.inc` | ✅ **1** — `$F4CA-$F7A9` |
 | `polevict.inc` | ✅ **1** — `$F7AA-$F8F8` |
 | `scroll-region.inc` | ✅ **1** — `$E7F1-$EA4B` (603B), with `paRoute` as its last 31B; `scrollScreenSlot`/`scrollRows`/`scrollRegionDown` are `scroll-slot.inc`, right after it at `$EA4C-$EC16` |
@@ -195,11 +196,12 @@ splits a block further where it is useful (the per-file split comes from
   breaks `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$42DC-$4303` (40B, the kernel data block's run after the cursor-record sync)
+  `$1758-$1795` (62B, after `fontGlyph`, below `spawnCore`), `$526F-$529D` (47B, the loader band's
+  growth run), `$42DC-$4303` (40B, the kernel data block's run after the cursor-record sync)
   entries + name), `$0F6D-$0F89` (29B, the kernel core's growth room), `$CCFA-$CD0B`
   (18B), `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B,
   below `kLibHold`), `$CA62-$CA6A` (9B) and the core's growth headroom `$13CD-$13D3` (7B); after
-  those a tail of 8B-or-less pockets, for **231B free in total** across **33 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  those a tail of 8B-or-less pockets, for **329B free in total** across **34 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`
@@ -208,6 +210,6 @@ splits a block further where it is useful (the per-file split comes from
   char ROM *to the VIC* (sprite fetches included), and the rest of bank 0 is the
   matrix, the kernel core and the framebuffer. `memory-map.md`'s *NOT free* table
   lists what else reads as free but is not.
-- The loader band `$4310-$5291` grows with the loader: never sit kernel data
+- The loader band `$4310-$526E` grows with the loader: never sit kernel data
   directly after it - the band that follows it is `warmSpriteReset`, `kbScreenGate`
   and `dlProbeFit`, each pinned by an address assert.

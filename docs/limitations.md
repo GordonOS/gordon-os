@@ -16,9 +16,9 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **231 bytes across 33 pockets** |
+| Free space in the kernel's address space | **329 bytes across 34 pockets** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
-| Largest free pocket that can hold kernel code | **40 bytes** (`$42DC-$4303`, after the cursor-record sync); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
+| Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 47 (`$526F-$529D`, the loader's growth run) and 40 (`$42DC-$4303`); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
 | The `$ECDC-$FC3E` code chain's growth room | **2 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
@@ -523,7 +523,7 @@ Performance and Space plan closed without starting.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (231B / 33 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
+| Kernel address space tight (329B / 34 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
 | Pool is 28.75 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

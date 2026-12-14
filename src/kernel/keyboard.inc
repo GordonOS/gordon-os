@@ -491,12 +491,11 @@ kbsFound:
 // kReadString -- the line editor -- is string.lib's (src/libs/string.asm); its
 // per-task state stays in the $4000 switch block and scanOrYield stays resident.
 
-// --- blinkReset -- reset blink state so the next IRQ tick redraws the cursor ---
-//  Clobbers A.
-blinkReset:
-    lda #0; sta cursorVisible
-    lda #1; sta blinkTick
-    rts
+//  BAND SPARE (11B, $E7DA): nothing reads these bytes (string.lib keeps its own copy
+//  of the blink reset). blinkResetK follows at a published entry, so the size stays;
+//  code or data may live here in place.
+bandSpareE7DA:
+    .fill 11, $ea
 
 // --- blinkResetK -- kernel call (kBlinkReset): erase any live blink block at
 //  its saved position, then force a fresh ON draw at the current cursor on the

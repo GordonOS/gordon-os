@@ -74,8 +74,7 @@ llFound:
     lda #1; sta kArg+7
     lda #<scratchBuf; sta kPtr
     lda #>scratchBuf; sta kPtr+1
-    jsr reuDmaRange             // preserves caller's I flag
-    sei
+    jsr reuDmaRange             // preserves caller's I flag: still SEI'd (llFound)
     // dynParseHeader writes the parsed name to (dataPtr) -- point it at
     // a safe scratch buffer (a task's dataPtr may be 0, corrupting ZP
     // $0000-$000D -- the dlRestore/boot pitfall).

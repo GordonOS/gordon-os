@@ -185,27 +185,6 @@ ffpLoop:
 ffpDone:
     rts
 
-// --- markPagesUsed -- set bits for data-region reservation pages (section 3.3) ---
-//  Input:  X = startPage, Y = pages
-//  Clobbers: A, X, Y, kArg+4, kArg+6 (poolBitSet ends in `tax`)
-markPagesUsed:
-    stx kArg+6
-    sty kArg+4
-
-mpuLoop:
-    lda kArg+4
-    beq mpuDone
-    lda kArg+6
-    clc
-    adc kArg+4
-    sec
-    sbc #1
-    jsr poolBitSet
-    dec kArg+4
-    jmp mpuLoop
-mpuDone:
-    rts
-
 // ==========================================
 //  Dynamic Task Table Operations
 // ==========================================
@@ -527,14 +506,13 @@ dlSlotOk:
     bcc dlFoundFile
     jmp dlErr5
 dlFoundFile:
-    sei                         // reuFindFile returns CLI'd -- keep load atomic
+    sei                         // the load runs atomic from here, whatever the caller held
     // Step 0.5: DMA the 256-byte header page to scratchBuf
     lda #0; sta kArg+6
     lda #1; sta kArg+7
     lda #<scratchBuf; sta kPtr
     lda #>scratchBuf; sta kPtr+1
-    jsr reuDmaRange
-    sei                         // reuDmaRange returns CLI'd -- keep load atomic
+    jsr reuDmaRange             // gives the caller's I back: still SEI'd
 
     // Step 1: Parse header from scratchBuf
     lda #<scratchBuf; sta kPtr
@@ -1018,8 +996,7 @@ dlcRamDone:
     lda dlcSizeLo; sta kArg+6
     lda dlcSizeHi; sta kArg+7
     jsr dlInstallCursor
-    jsr reuDmaRange             // kPtr = load_addr (dest preserved)
-    sei                         // reuDmaRange returns CLI'd -- keep load atomic
+    jsr reuDmaRange             // kPtr = load_addr (dest preserved); still SEI'd
 
     // Fixup application -- the table follows the code body, so it is DMA'd in
     // chunks of 128 fixups (256 bytes) and the count is not bounded by the
@@ -1053,8 +1030,7 @@ dlcFixDma:
     lda #<scratchBuf; sta kPtr
     lda #>scratchBuf; sta kPtr+1
     jsr dlInstallCursor         // reuFsPtr = dlFsSave (see the helpers)
-    jsr reuDmaRange             // fixup chunk -> scratchBuf
-    sei                         // reuDmaRange returns CLI'd -- stay atomic
+    jsr reuDmaRange             // fixup chunk -> scratchBuf; still SEI'd
     // advance the load cursor by the chunk byte length (kArg+6/+7 survive)
     :FSAdd16(dlFsSave, dlFsSave, kArg+6, kArg+7)
     // reload kPtr = load_addr from scratch (chunk DMA clobbered it)
@@ -1579,13 +1555,12 @@ dlrNameExt:                     //   name is truncated here, which makes the res
     ldy dlRegSlot               // reuFindFile clobbered Y -- reload scan slot
     jmp dlrNext
 dlrFound:
-    sei                         // reuFindFile returns CLI'd
+    sei                         // atomic from here, whatever the caller held
     lda #0; sta kArg+6
     lda #1; sta kArg+7
     lda #<scratchBuf; sta kPtr
     lda #>scratchBuf; sta kPtr+1
-    jsr reuDmaRange
-    sei
+    jsr reuDmaRange             // gives the caller's I back: still SEI'd
     lda #<scratchBuf; sta kPtr
     lda #>scratchBuf; sta kPtr+1
     jsr dynParseHeader
