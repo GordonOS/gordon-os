@@ -782,7 +782,6 @@ No call sites in the current source tree.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kSetCursorColor
 
 `$E066` — Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle.
@@ -790,21 +789,18 @@ No call sites in the current source tree.
 No current call sites.
 
 
-No call sites in the current source tree.
 ### kTakeScreenOwnership
 
 `$E05D` — Transfer full ownership of a shared screen from a source task to the current task.
 
 No current call sites.
 
-No call sites in the current source tree.
 ### kViewScreen
 
 `$E057` — Switch the VIC-II display to another task's screen without taking keyboard focus -- peek without giving up input.
 
 No current call sites.
 
-No call sites in the current source tree.
 ## sprmult.lib
 
 *lib 12, eager — source: `src/libs/sprmult.asm`*
@@ -862,5 +858,3 @@ No call sites in the current source tree.
 `$42A2` — Stop drawing a virtual sprite; `A` = virtual.
 
 No current call sites.
-
-No call sites in the current source tree.
