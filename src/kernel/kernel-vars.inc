@@ -8,9 +8,10 @@ cursorState:                    // NOTE: aliases cursorCol/cursorRow ($E11A/$E11
 
 screenBase:
     .byte $00, $20              // framebuffer base ($2000) -- read by EhBASIC text color tracking
-dispBase:
-    .byte $00, $20              // unused in all-bitmap model -- kept so the
-                                // $E1xx layout stays stable (EhBASIC aliases)
+//  BAND SPARE (2B, $E11E): nothing reads these bytes; the band's later addresses are
+//  published, so the size stays and code or data may live here in place.
+bandSpareE11E:
+    .fill 2, $ea
 
 semCount:
     .fill MAX_SEMAPHORES, 0    // pool of counting semaphores (0=unavailable)
@@ -38,29 +39,28 @@ taskSleepTicks:
 //  pokes two of keyboard.inc's, `kernel-data.inc` names the rest), so a size change here
 //  is an ABI change. The per-task arrays above must therefore keep their TOTAL: they are
 //  KVAR_TASK_ARRAYS long, sized for KVAR_SLOT_ALLOWANCE slots, and this pad gives back
-//  whatever a smaller MAX_TASKS leaves over, so the band stands still. Reclaiming the
-//  bytes means repacking the band and re-pinning every published address with it.
+//  whatever a smaller MAX_TASKS leaves over, so the band stands still. It is a BAND
+//  SPARE (32B at MAX_TASKS = 20, $E1C8): code or data may live here in place, and with
+//  bandSpareE1E8 after it the run is 55B in one piece -- but its size follows
+//  MAX_TASKS, so whatever lives here must move before the slot count is raised.
 .const KVAR_TASK_ARRAYS    = 8     // the per-task arrays from screenLockKPtrLo to taskSleepTicks
 .const KVAR_SLOT_ALLOWANCE = 24    // the slot count the band's addresses were laid out for
 .assert "the band's per-task arrays fit its slot allowance", (MAX_TASKS <= KVAR_SLOT_ALLOWANCE) ? 1 : 0, 1
 taskSleepPad:
     .fill KVAR_TASK_ARRAYS * (KVAR_SLOT_ALLOWANCE - MAX_TASKS), 0
 
-    .byte $ea                   // spare: keeps the band's later addresses (the line
-                                //   editor keeps its key byte in string.lib)
-//  ADDRESS-STABILITY SLACK (6B): kReadString's per-task state lives at $4008, beside
-//  kArg, so the scheduler's kArg transfer carries it (main.asm). These bytes keep the
-//  band's later addresses where they are; nothing reads them. `$ea` like the other
-//  sleds in the band.
-    .fill 6, $ea
-
-timeBuf:
-    .fill 16, 0                 // time string buffer (16 chars)
+//  BAND SPARE (23B, $E1E8): nothing reads these bytes -- the line editor keeps its
+//  state at $4008 (main.asm) and time.lib its own buffer. They keep kbFocus and the
+//  band's later addresses where they are; code or data may live here in place, and
+//  they continue taskSleepPad's run. `$ea` like the other sleds in the band.
+bandSpareE1E8:
+    .fill 23, $ea
 
 kbFocus:
     .byte $ff                   // task index that owns keyboard ($ff=none)
-tfaActive:
-    .byte 0                     // 1 = transferFocusAway set kArg as fromTask
+//  BAND SPARE (1B, $E200): nothing reads it; kmEvictAlloc follows at a pinned address.
+bandSpareE200:
+    .byte $ea
 
 // --- kmEvictAlloc -- kMalloc's pool-full recovery -----------------------
 //  Entered from kMallocImpl's allocation path with SEI already asserted

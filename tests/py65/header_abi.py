@@ -26,7 +26,7 @@ def parse(header, sp=0xF0):
     m = mc.Machine(prg, bytearray(16 * 1024 * 1024), sym)
     for i, b in enumerate(header[:256]):
         m.mem[sym["scratchBuf"] + i] = b
-    m.poke(0xF5, 0x00, 0xC4)                       # kPtr = $C400
+    m.poke(0xF5, sym["scratchBuf"] & 0xFF, sym["scratchBuf"] >> 8)   # kPtr = scratchBuf
     m.poke(0xF1, 0x00, 0xC0)                       # dataPtr = $C000 (name buffer)
     m.poke(0x4000, 0xEE)                           # kArg: a marker
     mpu = m.mpu

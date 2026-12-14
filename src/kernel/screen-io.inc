@@ -122,7 +122,6 @@ pcNoShadow:
     ldx curTask
     lda taskTextColor,x
     sta kArg+5                  // color nibble
-    ldx curTask
     jsr surfDisplayed
     bcs pcFocused               // shared surface is displayed -> framebuffer
     // background surface -> blit glyph + color to REU slot
@@ -178,8 +177,7 @@ pcAdvance:
 pcWrapDone:
     pla
     sta cursorOn
-    cli
-    rts
+    jmp curSyncTail             // syncs the record, then cli; rts to printChar's caller
 
 // --- printGlyph -- print a custom 8-byte glyph at (kPtr), advance cursor ---
 //  Like printChar, but the glyph source is the C64 buffer at kPtr/kPtr+1
@@ -207,7 +205,6 @@ pgNoShadow:
     sta srcPtr
     lda kPtr+1
     sta srcPtr+1                // srcPtr = glyph bytes
-    ldx curTask
     jsr surfDisplayed
     bcs pgFocused
     // background surface -> blit glyph + color to REU slot
@@ -254,8 +251,7 @@ pgAdvance:
 pgWrapDone:
     pla
     sta cursorOn
-    cli
-    rts
+    jmp curSyncTail             // syncs the record, then cli; rts to printGlyph's caller
 
 // --- printString -- print null-terminated string at (kPtr) ---
 //  kPtr is consumed (advanced past terminator).
@@ -303,7 +299,7 @@ psRts:
 setCursor:
     stx cursorCol
     sty cursorRow
-    rts
+    jmp curSyncSet              // the record follows; A, X, Y, flags and I kept
 
 // --- getCursor -- returns column in X, row in Y ---
 getCursor:
@@ -331,8 +327,7 @@ newline:
 nlDone:
     pla
     sta cursorOn
-    cli
-    rts
+    jmp curSyncTail             // syncs the record, then cli; rts to newline's caller
 
 // --- enableCursor / disableCursor ---
 //  All-bitmap: cursorOn is per-surface. Sets the running task's copy AND

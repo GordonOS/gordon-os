@@ -19,6 +19,168 @@
 # ACTIVE BUGS
 
 
+## Bug #247 — a load that could never fit evicted the shell, failed anyway, and said nothing 🟡 ✅ FIXED (2026-12-14)
+
+**Symptom.** With `gortris` (pinned) running, `run grpaint retest` printed nothing at all: no
+`grpaint`, no message, the prompt back as if nothing had been typed. Underneath, the shell had
+been swapped out and cold-restarted (its instance buffer came back zeroed).
+
+**Root cause.** When no other task can be evicted, the pre-eviction loop asks `dlSelfEvictOk`
+whether sacrificing the caller would let the load fit. It answered with a count: the shortfall
+(`dlPreNeed` minus the caller's code and last-holder library pages) against a free run of that
+many pages as the pool stood. The caller's pages only help if they JOIN the free space into one
+run -- here the shell (pages 0-16) and the 46-page free run were kept apart by the pinned
+`gortris` (17-43), so the test said yes, the shell was evicted, the 66-page run never appeared,
+and the load ended in `dlSelfEvictedExit`: the shell restored and restarted, the error code lost.
+
+**Fix.** `dlSelfEvictOk` tries it on the bitmap: the caller's code block and every library it is
+the last holder of (`dlSeCaller`, `dlScLibs`, `dlSeRange`) are cleared in `poolBitmap`, the
+WHOLE request is probed with `dlProbeFit`, and the bits are set again. `dlCallerPages`,
+`dlCallerAddLibs` and `dlCallerLibPages` are gone.
+
+**Tests.** In VICE the same steps now print `? no space in pool` and the shell's instance buffer
+keeps a marker byte (it was zeroed before); `run basic`, which does need the shell sacrificed,
+still swaps the shell out, runs, and gives the shell back on `exit`.
+
+## Bug #246 — `run musedit <new name> 2` said "? no scratch" although both halves were made 🟢 ✅ FIXED (2026-12-14)
+
+**Symptom.** Opening a tune that does not exist yet as a pair (`run musedit zzsong 2`) flashed
+"? no scratch" on the status line at start-up. Nothing was lost: `V` reached half two, and a
+save wrote both files.
+
+**Root cause.** `muPairB` ([musedit.inc](../src/tasks/dynamic/musedit.inc)) opens a pair's
+second half at start-up and returns C=1 when its working file could not be made. A half
+whose working file already exists is left alone: `lda muSFrec+3` / `ora muSFrec+4` /
+`bne mpbBack`, and `mpbBack` returns the carry as the answer. `lda` and `ora` leave the
+carry alone, so the answer was whatever `muHalfSwap` left, and its last carry-setting
+instruction is the `cpx #4` that ends its length loop on equality: C=1, every time. A new
+pair is exactly the case where `muPairNew` has just made half two's working file, so
+`museditMain` printed the refusal. `muPairB` clears `muPair` only on the real failure
+path, which is why the pair still worked.
+
+**Fix.** A `clc` before the test: a working file that is already there is not a failure.
+
+**Tests.** The VICE `musedit.py` run, with its sleeps sampling the status line, saw the
+message after its "one save from half 1" step, the next step being `run musedit zzsong 2`.
+With the `clc`, `run musedit newpr 2` shows only `newpr L TEM 144`, and `V` reaches
+`newpr R`.
+
+## Bug #245 — with no REU, the "reu required" message never appears 🟢 ✅ FIXED (2026-12-14)
+
+**Symptom.** Booting with no REU attached left the BASIC start-up screen as it was: no
+message, and the machine halted.
+
+**Root cause.** `noReu` ([init.inc](../src/kernel/init.inc)) called `kClearScreen` and
+`kPrintString`, which draw into the bitmap at `screenBase`. At that point in `init` VIC is
+still in text mode showing `$0400` (bitmap mode is set at `reuReady`, after the REU checks),
+`screenBase` has not been set, and the font is a file in the REU filesystem, which a
+machine without an REU cannot have.
+
+**Fix.** `noReu` is one `jmp rdsSmall`: the size check's refusal (`reuDetectSize`, R4), which
+copies "needs a 16mb reu" as screen codes into `$0400` and halts. No REU and a small one are
+the same refusal. The four presence checks branch to it with `bne`, and the old print path,
+its string and `jmp reuReady` are gone, so `init` is 42 B shorter: `dlFindMaster` moved down
+to `$0A5E` and the tail of `init` (`$0A76-$0A9F`) is a free run, the kernel's second-largest
+(free total 371 B across 35 pockets).
+
+**Tests.** In VICE with `+reu` the start-up screen shows "NEEDS A 16MB REU" on its first row,
+as it does with `-reusize 512`; with `-reusize 16384` boot, `dir`, a warm reboot through
+`exit` and `dir` again behave as before.
+
+## Bug #244 — `compact`'s bank clamp read a scratch byte as the offset, so chunks crossed banks and data at every 512 KB step landed 512 KB lower ✅ FIXED (2026-12-14)
+
+**Symptom.** After `del ws.com` and `compact`, every command loaded from disk did nothing: `dir`, `ps`
+and `type` printed no output and left no task, while the shell's built-in `ver` still worked. No crash
+was recorded. The same happened on the kernel before O3, so the directory page tag played no part.
+
+**What the image showed.** Comparing every file of the image VICE wrote back with the original, nine
+had changed while `compact` moved them: `screen.lib`, `sprmult.lib` and seven `llama*.anm`. `dir`,
+`ps` and `type` all use `screen.lib`, which is why they failed. Every damaged byte sat within ~`$360`
+bytes of a 512 KB step of the REU (`$080000`, `$100000`, ... `$400000`), and each region held the data
+meant for the matching offset at the next step: `$080000` held what belonged at `$100000` (100 of 101
+bytes), `$180000` what belonged at `$200000` (36 of 36). Plain 64 KB bank steps were clean.
+
+**Root cause.** `cmvBank` ([compact.inc](../src/tasks/cmd/compact.inc)) clamps each 128-byte chunk so
+no transfer crosses a bank. It read the field's low byte, stored it with `:stC(CMP_T1)`, then did
+`iny` to read the offset's middle byte, but `:stC` loads Y with its own offset, so `iny` read field
+`CMP_T1+1` (`CMP_T2`, a stale scratch byte). The bank position it computed was garbage, the clamp
+almost never applied, and chunks crossed banks. The REU's address counter carries a crossing into
+the next bank at a plain step, so those moves came out right; at a 512 KB step it does not carry out
+of bank 7, 15, 23, ..., and the rest of the chunk was read from or written to the same offset 512 KB
+lower. That is the hardware limit behind the font-glyph fix in `reuDmaRange`/`reuDma8`
+([c64_1750_REU_programming_guide.md](c64_1750_REU_programming_guide.md), section 9).
+
+**Fix.** `cmvBank` reads both of the field's bytes before it stores anything: the middle byte with Y
+at the field, then the low byte with Y set back from X. It is 18 bytes shorter; `compact` stays at 12
+pages. A WARNING in the routine names the macro hazard.
+
+**Tests.** `tests/py65/compact_move.py` runs `compact`'s own `cmpMove` on the built kernel with an REU
+model whose counter wraps inside its 512 KB like VICE's: moves across the `$080000`, `$100000` and
+`$400000` steps with six shifts, plain bank steps, and a 60,192-byte file across `$100000`. It checks
+that no transfer crosses a bank and that the moved bytes are right. The original `cmvBank` fails 11 of
+the 23 cases. In VICE: `del ws.com`, `compact` (`moved 137, purged 1`, free `$b6d3d2` was `$b5eff1`),
+then `dir` lists 162 files with the new free figure, `ps` runs, and every file of the written-back
+image equals the original byte for byte.
+
+## Bug #243 — a surface came back from `run basic` at a stale cursor cell with a phantom block left one row up ✅ FIXED (2026-12-13)
+
+**Symptom.** Boot, `run basic` (which evicts the shell), then `exit`: the shell is restored
+with its cursor several lines above the true prompt, and a solid block sits where the cursor
+used to be. Measured in VICE with the block pumped out of the framebuffer: live cursor
+`(0,9)` while the prompt row was 15, and a solid cell at `(0,14)`.
+
+**Root cause, two independent halves.** A surface carries its cursor only in its video-matrix
+tail (`$07E8` col, `$07E9` row, `$07EA` on), and a display hand-over restores the cursor from
+there — nothing else knows the position once the owner has stopped running.
+
+1. **The tail was not kept in step with the live cursor.** The scheduler writes it at every
+   switch-out of a *displayed* owner (`svSaveCurDisplayed`), but the swap/evict path a big
+   task installs does not go through that write, so the tail kept whichever cell the last
+   save left. Proven by poking `RTS` over the new sync ($42B7): the live cursor and the tail
+   then diverge — `(0,16)` against `(0,15)` — and the restored surface comes back a row high.
+2. **The outgoing block was baked into the saved pixels.** `doGfxSwitch` erased it only when
+   the outgoing owner was the *running* task (`fromTask == curTask`), because `gfxSurfPrep`
+   was the only erase site. `run basic` is the other case: BASIC drives the switch, so
+   `fromTask` is the shell and `curTask` is BASIC. `surfSave` then copied the framebuffer
+   verbatim, block included, and `dgsDone` cleared `cursorVisible` — so the cell could never be
+   restored and the block was permanent. The earlier kernel-path fix recorded below assumed
+   the running owner was *"the only one whose block can be in the framebuffer"*; that is false
+   for exactly this path.
+
+**Fix.** Two changes, both in the print/switch path rather than in the scheduler:
+
+- The cursor-record sync (`main.asm`, 37 B at `$42B7`, below `sprmult.lib`'s entries): every
+  path that moves the cursor ends in it. `printChar`, `newline` and `printGlyph` `jmp` to
+  `curSyncTail` in place of their `cli; rts`, and `setCursor` `jmp`s to `curSyncSet`. Both
+  copy `cursorCol`/`cursorRow` into the framebuffer matrix tail when `curTask` is `kbFocus`,
+  i.e. when this task's surface is the displayed one; a task rendering into its own REU slot
+  must not touch the displayed record, so the test is required. The test and the writes run
+  under `sei`: an F-key display switch runs in the IRQ tick, and one landing between them
+  would write this task's cursor into the record of the surface just switched in.
+  `curSyncTail` then clears I (the `cli` the print paths gave up); `curSyncSet` puts back the
+  caller's interrupt state. Both keep A, X, Y and the flags, so `lda #ch / jsr kSetCursor /
+  jsr kPrintChar` still prints `ch`. The two `jmp`s that are longer than the `rts` they
+  replace take one byte of `keyboard.inc`'s address-stability sled, so every pinned address
+  in the `$E11A` band stays put. `tests/py65/cursor_sync.py` checks all four paths, the focus
+  test, the registers and flags, and that every write to the record is made with I set.
+- `doGfxSwitch` calls `eraseCursor` **unconditionally** before `surfSave` (SEI held, DEN
+  already off, and eraseCursor restores at the block's SAVED position, so it is a no-op when
+  nothing is drawn). `gfxSurfPrep` is then only the running task's `cursorCol` store; the
+  erase that used to live there moved out, which is what paid for the call — the routine is
+  9 B at `$CD5C` now (8 B free after it) and the room in `gfx.inc`'s band went 8 B → 4 B.
+
+**Verified (VICE, binary monitor).** `run basic` → `exit`: live cursor `(0,15)`, tail
+`(0,15)`, the only solid cell at `(0,15)` (the live block) and row 14 blank. With
+`curSyncTail` poked out to `RTS`, the same run leaves `tail (0,15)` against `live (0,16)` and
+the prompt one row high — the position half is that routine's, the baked block is not (it
+stays gone), so the two changes are independent and both needed.
+
+**Cost.** The sync runs per printed character: `printChar` is 768 cycles, and the four
+`printChar` rows in `tools/cycle-ceilings.json` are 768/21371/12259/3757. The kernel has 235 B
+free across 35 pockets, the largest run 40 B (`$42DC-$4303`), pinned by `verify-map.ps1`.
+After `run basic` → `exit`, three times over in VICE, the live cursor and the displayed record
+agree at every step.
+
 ## Bug #242 — a task that exits or kills while something is swapped out poisons its own instance-buffer record, so the NEXT spawn into that slot zeroes the shell's line buffer ✅ FIXED (2026-12-13)
 
 **Symptom.** `run musedit commodo`, play a tune, `q`, then `run musedit axelf`: the second
@@ -4119,6 +4281,12 @@ cursorCol/Row/On exactly as before. Two facts worth keeping:
 **Verified:** 228 asserts green, PRG starts `$01 08`, `tools/verify-map.ps1` green with the two new
 pocket pins. ⚠️ **Documentation drift:** the code chain shifted, so `docs/memory-map.md`'s section
 spans from roughly `$EE3B` upward still need re-deriving from the build's Memory Map block.
+
+**⚠️ The premise above is wrong for a third-party switch**, which is #243: when a *different*
+task drives the hand-over (`run basic` calls `kSwitchView` while `curTask` is BASIC), the block
+in the framebuffer is still the outgoing owner's, so *not only* the running task's block can be
+in it. #243 moved the erase out of `gfxSurfPrep` and made `doGfxSwitch` call `eraseCursor` for
+every switch, running owner or not.
 
 ### The hand-back needs no erase, and musedit had one that could not fire
 

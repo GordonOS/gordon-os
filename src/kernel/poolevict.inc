@@ -125,12 +125,12 @@ dlPreRestoreLoop:
     jmp dlRts                   //   back into rlAligned (sec; cli; rts)
 dlPreRts:
     rts
-    // 6 bytes of deliberate padding -- the SIZE of this block is ABI-frozen:
+    // 3 bytes of deliberate padding -- the SIZE of this block is ABI-frozen:
     // the scratch addresses that follow it (ff*/kEll*/kCircle*, $FC3F-$FF7D)
     // are hardcoded in gfx.lib and pinned by exact-address .asserts in
     // main.asm, so every edit here must keep the block's total size
     // unchanged.
-    .fill 6, $EA
+    .fill 3, $EA
 .label dlPreEnd = *
 
 // --- dlEagerLibPages -- sum eager, non-resident lib pages ----------------
@@ -178,7 +178,8 @@ dlElpDone:
 // --- dlPeekLibPages -- one lib's pool page count -------------------------
 //  Input: X = lib id. Output: A = pages (0 if not found), C=0. X preserved.
 //  Reads the lib's header code_size (bytes +5/+6) -- the file size includes
-//  the fixup table, so the header is required.
+//  the fixup table, so the header is required. The header goes through
+//  reuDirBuf, so reuDirPage is set to no page ($D4, under the load path's SEI).
 //  Clobbers Y, kArg, kPtr, reuFsPtr/reuFsRemain.
 dlPeekLibPages:
     lda libNameLo,x
@@ -197,6 +198,7 @@ dlPeekLibPages:
 dlPpFound:
     lda #<reuDirBuf             // DMA the 256-byte header page
     sta kPtr
+    sta reuDirPage              // $D4: no directory page -- a header lands in the buffer
     lda #>reuDirBuf
     sta kPtr+1
     lda #0

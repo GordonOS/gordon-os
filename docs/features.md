@@ -74,7 +74,7 @@ new program would use.
 - **The whole 64 KB address space is RAM.** Both ROMs are banked out, so nothing is
   shadowed by the KERNAL or BASIC — but the space is **shared**, not the kernel's:
   the kernel core and its `$E000` call band, the video matrix (`$0400-$07FF`) and the
-  framebuffer (`$2000-$3FFF`), the task pool (28.25 KB: 113 pages, sized in
+  framebuffer (`$2000-$3FFF`), the task pool (28.75 KB: 115 pages, sized in
   `src/kernel/pool.inc`) and the byte the CPU port points at all live in it. The pool
   is where task binaries are loaded at run time, so a task's own code and data sit
   inside that same 64 KB. [memory-map.md](memory-map.md) has the byte-level split.
@@ -118,7 +118,7 @@ new program would use.
 
 ## 3. Memory: one pool, two directions
 
-- **A single page-granular pool** from `$5300` to `$C400`. Tasks, program RAM and
+- **A single page-granular pool** from `$5300` to `$C600`. Tasks, program RAM and
   `kMalloc` grow up from the bottom; libraries allocate down from the top, so a
   library can never split the task region.
 - **A generic kernel heap.** `kMalloc`/`kFree` hand out task-owned blocks that survive

@@ -18,6 +18,7 @@
 //  buffer holds the 5-byte file record + line-buffer control bytes.
 
 .encoding "screencode_mixed"
+.import source "basic-msgs.inc"     // B_* / BS_* indices into the REU file basic.msg
 
 // --- Kernel symbol aliases (resolved from the kernel build) ---
 //  (syscall alias defined globally in tools/assemble-tasks.asm;
@@ -32,7 +33,9 @@
 .const ZP_BASE          = $04
 .const ZP_LEN           = $EC
 .const BASIC_FLAGS      = KF_RELOCATABLE
-.const BASIC_DATA_SIZE  = 12                 // record(5) + line state(5); args ignored
+.const BM_REC           = 12                 // basic.msg's record (5 bytes, kReuOpen)
+.const BM_BUF           = BM_REC + 5         // one message slot, read when it is printed
+.const BASIC_DATA_SIZE  = BM_BUF + B_MSG_SLOT // record(5) + line state(5) + 2 spare + basic.msg
 
 basicBinStart:
     .word HDR_MAGIC              // +0:  magic 'G','O' (LE)
@@ -81,9 +84,27 @@ basicHasScreen:
     lda #1; jsr kSetCharShadow  // mirror text for kReadRow (editor)
     jsr kEnableCursor
 
+    // --- The message file: every string BASIC prints is read from basic.msg ---
+    //  A missing file leaves a 0-byte record, so every read of it comes back empty
+    //  and bmMsgAY prints "?" in place of the message.
+    lda #<msgMsgName; sta kArg
+    lda #>msgMsgName; sta kArg+1
+    lda dataPtr; clc; adc #BM_REC; sta kPtr
+    lda dataPtr+1; adc #0; sta kPtr+1
+    jsr kReuOpen
+    bcc bmOpened
+    lda #0
+    ldy #BM_REC
+    sta (dataPtr),y             // size lo
+    iny
+    sta (dataPtr),y             // size hi
+bmOpened:
+
     // --- Print banner ---
-    lda #<msgBasicBanner; sta kPtr
-    lda #>msgBasicBanner; sta kPtr+1
+    lda #BS_BANNER
+    jsr bmMsgAY
+    sta kPtr
+    sty kPtr+1
     jsr kPrintString
 
     // --- Set up EhBASIC I/O vectors ---
@@ -139,9 +160,74 @@ basicWorkOk:
     lda #SYS_EXIT; jsr syscall         // exit
 
 // --- Strings ---
-msgBasicBanner:
-    .text "gordon basic (ehbasic) v1.5"
+msgMsgName:
+    .text "basic.msg"           // the REU file BASIC's printed text is read from
     .byte 0
+
+// --- bmMsgAY -- one message of basic.msg into the instance buffer ---
+//  In: A = a B_* / BS_* index (basic-msgs.inc). Out: A/Y = the message, lo/hi, NUL
+//  terminated -- the instance buffer's slot, or a resident "?" when the file has no
+//  such slot (no file, or one too short). "?" is $3F in ASCII and in screen codes,
+//  so the fallback prints the same through lab_18c3 and through kPrintString.
+//  A slot is B_MSG_SLOT bytes, so a message's file offset is index * 32: no table.
+//  Messages are only ever printed on their way out of a statement or a command,
+//  never inside a loop, so the read costs no program any time.
+//  Clobbers A, X, Y, kPtr, kArg..kArg+7, srcPtr (kReuReadAt).
+.assert "bmMsgAY's offset arithmetic (/8, *32) assumes 32-byte slots", B_MSG_SLOT, 32
+bmMsgAY:
+    pha
+    lsr
+    lsr
+    lsr
+    sta kArg+3                  // offset hi = index / 8 (eight slots to a page)
+    pla
+    and #7
+    asl
+    asl
+    asl
+    asl
+    asl
+    sta kArg+2                  // ...and its low byte = (index AND 7) * 32
+    lda dataPtr
+    clc
+    adc #BM_REC
+    sta kArg                    // kArg = the record
+    lda dataPtr+1
+    adc #0
+    sta kArg+1
+    lda dataPtr
+    clc
+    adc #BM_BUF
+    sta kPtr                    // kPtr = the slot's buffer
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    lda #B_MSG_SLOT
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    jsr kReuReadAt
+    bcs bmNone                  // no filesystem
+    lda kArg+6
+    ora kArg+7
+    beq bmNone                  // past the end: no such slot
+    ldy #BM_BUF + B_MSG_SLOT - 1
+    lda #0
+    sta (dataPtr),y             // a message that fills its slot still ends
+    lda dataPtr
+    clc
+    adc #BM_BUF
+    ldy dataPtr+1
+    bcc bmRts
+    iny
+bmRts:
+    rts
+bmNone:
+    lda #<bmQuery
+    ldy #>bmQuery
+    rts
+bmQuery:
+    .byte $3f, 0                 // "?": the same byte in ASCII and in screen codes
 msgWorkName:
     .text "basicwrk"            // REU working-file name (screen codes)
     .byte 0
@@ -496,28 +582,27 @@ bsSvCreated:
     jsr   bsCopyReuRange
     bcc   bsOk
     jmp   bsNoSpace
+//  Every BS_* index is non-zero (the B_* messages come first), so each lda leaves
+//  Z=0 and the bne below it is always taken.
+.assert "basic.msg: the BS_* replies follow the B_* messages (non-zero indices)", BS_SAVED > 0 && BS_EXISTS > 0 && BS_NO_SPACE > 0 && BS_DIR_FULL > 0 && BS_BAD_NAME > 0, true
 bsExists:
-    lda   #<bsMsgExists
-    ldx   #>bsMsgExists
-    jmp   bsPrt
+    lda   #BS_EXISTS
+    bne   bsPrt
 bsNoSpace:
-    lda   #<bsMsgNoSpace
-    ldx   #>bsMsgNoSpace
-    jmp   bsPrt
+    lda   #BS_NO_SPACE
+    bne   bsPrt
 bsDirFull:
-    lda   #<bsMsgDirFull
-    ldx   #>bsMsgDirFull
-    jmp   bsPrt
+    lda   #BS_DIR_FULL
+    bne   bsPrt
 bsBadName:
-    lda   #<bsMsgBadName
-    ldx   #>bsMsgBadName
-    jmp   bsPrt
+    lda   #BS_BAD_NAME
+    bne   bsPrt
 bsOk:
-    lda   #<bsMsgSaved
-    ldx   #>bsMsgSaved
-bsPrt:
+    lda   #BS_SAVED
+bsPrt:                        // A = a BS_* message: print it and a newline
+    jsr   bmMsgAY
     sta   kPtr
-    stx   kPtr+1
+    sty   kPtr+1
     jsr   kPrintString
     jsr   kNewline
 bsRts:
@@ -559,12 +644,8 @@ bsSfx:
     clc
     rts
 bsBad:
-    lda   #<bsMsgBadName
-    sta   kPtr
-    lda   #>bsMsgBadName
-    sta   kPtr+1
-    jsr   kPrintString
-    jsr   kNewline
+    lda   #BS_BAD_NAME
+    jsr   bsPrt
     sec
     rts
 
@@ -588,21 +669,6 @@ bsLen:
     .byte 0
 bsBas:
     .text ".bas"
-bsMsgSaved:
-    .text "saved"
-    .byte 0
-bsMsgExists:
-    .text "? exists"
-    .byte 0
-bsMsgNoSpace:
-    .text "? no space"
-    .byte 0
-bsMsgDirFull:
-    .text "? dir full"
-    .byte 0
-bsMsgBadName:
-    .text "? bad name"
-    .byte 0
 
 // ==========================================
 //  LOAD "name" -- import program from REU FS ("name.bas")
@@ -624,8 +690,7 @@ bsLdName:
     sta   kPtr+1
     jsr   kReuOpen
     bcc   bsLdOk
-    lda   #<bsMsgNotFound     // C=1: not found
-    ldx   #>bsMsgNotFound
+    lda   #BS_NOT_FOUND       // C=1: not found
     jmp   bsPrt
 bsLdOk:
     lda   #<bsFileRec         // source = .bas file record
@@ -692,9 +757,6 @@ bsRlEol:
 bsRlDone:
     rts
 
-bsMsgNotFound:
-    .text "? not found"
-    .byte 0
 
 bsLineBufToKPtr:
     ldy   #5

@@ -278,9 +278,9 @@ sidStreamEnd:                                           // END OF THE SWAPPED ST
 //  it describes the WINDOW, which outlives a stream's turn. A pair may give each
 //  stream its own three windows or name the same three for both; either way the
 //  other stream's tick leaves its own mark here, so a seat that finds a different
-//  stream's tag fetches again before trusting the window. The tag is per VOICE, not
-//  per window address, so the same refill happens in both arrangements: naming one
-//  set for both streams buys three pages, not the DMAs.
+//  stream's tag compares the pair's window pages (sidCfg) to tell "my page was
+//  overwritten" from "mine is still loaded": one shared set costs a fetch per voice
+//  per swap, and six different windows cost none.
 WinFilledBy:            .byte 0,0,0
 
 //  The two runs above are what a second stream costs and what a swap copies. A new
@@ -538,10 +538,19 @@ sidWinSeat: {
                         beq sWsFetch                 //   filled": 0-255 are all real pages
                         cmp StreamPage,x             // same page as the window holds?
                         bne sWsFetch
-                        ldy WinFilledBy,x            // ...and filled by THIS stream? A pair
-                        cpy sidResident              //   that shares one window set finds the
-                        beq sWsSeated                //   other stream's pages here
-sWsFetch:               sta StreamPage,x
+                        ldy WinFilledBy,x            // ...and filled by THIS stream?
+                        cpy sidResident
+                        beq sWsSeated
+                        //  The other stream filled it since. One set shared by both
+                        //  streams overwrote our page; six different windows did not,
+                        //  because the window this stream names still holds it. sidCfg
+                        //  names both sets for the whole play, and the first voice's
+                        //  page tells the two arrangements apart.
+                        lda sidCfg+4
+                        eor sidCfg+13
+                        bne sWsSeated
+sWsFetch:               lda WorkNxtCmdHi,x           // the page (the test above used A)
+                        sta StreamPage,x
                         lda #1
                         sta StreamValid,x
                         jsr sidWinFetch

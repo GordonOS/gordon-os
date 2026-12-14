@@ -113,7 +113,7 @@ REGS = {
 # Routines whose register behaviour is settled by hand. If the self-test stops
 # agreeing with these, the ANALYSIS is wrong, not the kernel.
 SELFTEST = {
-    "X": (("allocFromPool", "freeFromPool", "markPagesUsed", "dlAllocCode",
+    "X": (("allocFromPool", "freeFromPool", "dlAllocCode",
            "setTextColor", "setCursorColor", "spriteCollide"),
           ("surfSlotToReu", "shareScreen", "takeScreenOwnership", "wrapClamp",
            "skOwnSurf", "blitChar", "blitCharSlot", "blitGlyphSlot",

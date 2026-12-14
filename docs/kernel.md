@@ -338,9 +338,10 @@ restored cell behind — and it is the call that guarantees no block is left dra
 on a surface that is about to be copied or handed over: the framebuffer copy is
 verbatim, so a live block would be baked into the outgoing surface.
 
-The kernel's own switch path already does this for the running task
-(`gfxSurfPrep`, called from `doGfxSwitch` immediately before `surfSave`), so a
-task does not have to protect an F-key switch itself.
+The kernel's own switch path does this for **every** display change, whoever asks for
+it: `doGfxSwitch` calls `eraseCursor` immediately before `surfSave`, because the
+block drawn in the framebuffer belongs to the outgoing owner whether or not that
+owner is still the running task. A task never has to protect a switch itself.
 
 | | |
 |---|---|
@@ -556,7 +557,7 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 
 ## A warm reboot reclaims the libraries — `warmBootReset`
 
-> **`warmBootReset` (`$181D`, 28B)** is the warm-reboot entry point: the
+> **`warmBootReset` (`$181D`, 26B)** is the warm-reboot entry point: the
 > scheduler's "no alive tasks" path `jmp`s here, and the routine releases
 > **every** library before falling through to `start`.
 >
@@ -577,7 +578,7 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > IRQs off (the scheduler is an IRQ context, which is what `libFree` wants) and
 > no task can be scheduled mid-walk.
 >
-> It lives at `$181D-$1838`, between `spawnCore`'s relocated half and
+> It lives at `$181D-$1836`, between `spawnCore`'s relocated half and
 > `sprite.lib`'s name string at `$1839` — **not** in the kernel core's growth headroom, which is
 > reserved for core growth (`$13CD-$13D3`). Reached by one re-pointed `jmp`,
 > so it is free to live anywhere and this pocket costs the core band nothing.
@@ -607,13 +608,13 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > by itself. `5` and up are refused.
 >
 > **A pair may name its windows twice.** Each stream's nine bytes carry three
-> REU windows, and the caller chooses what that costs by what it writes there: three
-> per stream keep their pages until the voice they belong to crosses into another
-> one, while naming the same three for both streams costs three pages less and one
-> page DMA per voice whenever a voice reads a new command after a swap. The player
-> records which stream filled each window (`WinFilledBy`) and refills one that
-> belongs to the other, so neither arrangement can be got wrong. See
-> [lib-sid.md](lib-sid.md).
+> REU windows, and the caller chooses what that costs by what it writes there: six
+> different windows cost no DMA until a voice crosses into another page, while naming
+> the same three for both streams costs three pages less and one page DMA per voice
+> whenever a voice reads a new command after a swap. The player records which stream
+> filled each window (`WinFilledBy`) and compares the pair's window pages to tell a page
+> that was overwritten from one that is still loaded, so neither arrangement can be got
+> wrong. The two sets must be identical or disjoint. See [lib-sid.md](lib-sid.md).
 >
 > **Two chips.** A pair keeps one stream resident and swaps the other through a
 > per-stream REU shadow (`$F9:$4000`, `$F9:$4200` — 512 B each, one 355 B image
@@ -1791,7 +1792,7 @@ Fill a REU memory region with a constant byte. Uses the REU's fixed-C64-address 
 
 ## REU Filesystem (Storage)
 
-> Flat filesystem on the REU. Files are named blocks of C64 memory saved to/persisted from REU. Root directory only (no subdirectories). **24-bit offsets:** directory = 512 × 32-byte entries at bank 5 `$9000-$CFFF` (16 KB); the data region starts at bank 5 `$D000` and spans banks 5+ with automatic bank-crossing DMA. Capacity is 24-bit — `$3000 + (totalBanks − 10) × $10000` ≈ 15.8 MB at 256 banks. File *size* stays 16-bit (≤ `$FFFF`).
+> Flat filesystem on the REU. Files are named blocks of C64 memory saved to/persisted from REU. Root directory only (no subdirectories). **24-bit offsets:** directory = 512 × 32-byte entries at bank 5 `$9000-$CFFF` (16 KB); the data region starts at bank 5 `$D000` and spans banks 5+ with automatic bank-crossing DMA. Capacity is 24-bit — `$3000 + (totalBanks − 14) × $10000` = `$F23000` at 256 banks (≈ 15.1 MB). File *size* stays 16-bit (≤ `$FFFF`).
 >
 > ⚠️ **Lazy lib calls** — `kReuFormat`/`kReuSave`/`kReuDelete`/`kReuRename`/
 > `kReuCreate`/`kReuWriteAt` are jump entries that cold-load `fswrite.lib`
@@ -1820,6 +1821,8 @@ Example:
 ### `kReuDirEntry` — `$E081`
 
 Read a single directory entry by index (0–511). For slot 0, returns the allocator's `nextFreeOffset` (24-bit). For slots 1–511, returns file name, size, flags, and 24-bit data offset. Deleted entries (b7 set) are treated as empty (C=1).
+
+Eight entries share a 256-byte directory page. `reuDirPage` (`$404F`, in `kernel-data.inc`) names the page `reuDirBuf` holds, and the call skips its page DMA when that is the page it needs, so a walk of all 512 slots makes 64 transfers. `kReuDirPageDma` keeps the byte true by itself; code that puts anything else in `reuDirBuf` must store `$FF` (no page) in `reuDirPage` under the same `sei`, and code that changes the buffer in place must write it back with `kReuDirPageDma` before it lets go of `sei`.
 
 | | |
 |---|---|
@@ -2032,7 +2035,7 @@ Write `len` bytes at `pos`; writes past the file end are rejected.
 
 ## Dynamic Task Loader
 
-> Pool allocator for dynamic task loading. **Single pool** `$5300-$C3FF` (28.25KB, page-granular — page size configurable via `pool.inc`, currently 256B = 113 pages, hard against the `$C400` loader/scroll scratch page; no C64 RAM is reserved for the font). Every FS binary is relocatable; a binary that wants program RAM sets `KF_MALLOC_RAM` and gets a runtime-sized `kMalloc` block — there is no fixed `data_size_region` field. ⚠️ KickAssembler binds `>` looser than `+` — use the `POOL_END` constant, never `#>POOL_BASE + PAGES*SIZE`.
+> Pool allocator for dynamic task loading. **Single pool** `$5300-$C5FF` (28.75KB, page-granular — page size configurable via `pool.inc`, currently 256B = 115 pages, hard against the `$C600` loader/scroll scratch page; no C64 RAM is reserved for the font). Every FS binary is relocatable; a binary that wants program RAM sets `KF_MALLOC_RAM` and gets a runtime-sized `kMalloc` block — there is no fixed `data_size_region` field. ⚠️ KickAssembler binds `>` looser than `+` — use the `POOL_END` constant, never `#>POOL_BASE + PAGES*SIZE`.
 >
 > **Fragmentation is an accepted limitation.** The pool is contiguous-only: a load
 > needs N **adjacent** free pages, and nothing relocates a live block, so mixed-size
@@ -2252,7 +2255,7 @@ without a data buffer are untouched. First user: the shell
 (`run shell ps` spawns a second shell that executes `ps` once at
 startup, then prompts).
 
-**Pool eviction:** when the incoming task doesn't fit in the pool, `kDynLoad` evicts resident dynamic tasks to make room. **Placement:** task code / program RAM / `kMalloc` grow up from the bottom of the pool, while **libraries come down from the top** (`dlAllocHi`; `libLoad` → `dlLibCore` → `dlAllocCode` → `allocFromPoolTop`, see `allocFromPool` above) — a library can then never sit between two task blocks and strand the space. **Sufficiency tests:** the pre-evict loop stops only when the free pages are both **enough** (`free >= dlPreNeed`, a count) and **usable** (`dlProbeFit` finds a contiguous run of that size) — a page count alone cannot say, because free pages split into runs smaller than the request are free space the request cannot use, and `pool`, whose rows come from the tables rather than the bitmap, still reports them as free. **Self-eviction accounting:** sacrificing the caller is authorised only when the space left can host a run of `dlPreNeed` once the caller's pages cover the shortfall — `dlSelfEvictOk` asks `dlProbeFit` for `dlPreNeed - dlCallerPages()`. Refusing matters because the sacrifice is irreversible: the caller's code pages are freed, so a load that fails after it can never return to the caller, and the shell's own `? no space in pool` would be lost. `dlCallerPages` counts the caller's code pages **plus the libraries it is the last holder of** (`dlCallerAddLibs`/`dlCallerLibPages`), because eviction runs `dlEvLibs` and frees exactly those; under-counting them refuses loads that fit (`run basic` = 99 pages: 78 free + 19 code = 97 without the libraries, 109 with them). ⚠️ The pre-need sum counts only the **eager** libraries (`dlEagerLibPages`): a task that opens a **lazy** library at startup needs those pages on top, and nothing in the loader will notice — `basic` adds `fsread.lib` (2) and `fswrite.lib` (8) for its REU working file, so its live footprint is `99 + 10 = 109`, the whole pool. `tools/check-pool-budget.ps1` computes that sum for every task in the build, which is the only place it can be seen. It picks the **largest** suspendable task first, frees its code pages, and marks it `TA_SWAPPED` (task state `4`) — the scheduler skips it and `resume` refuses it. When the evicted task is the *calling* task itself (e.g. the shell running `run basic`), the loader reschedules instead of returning into freed code. A shared reentrant record (any refcount) is evicted **all-or-nothing**: every instance linked to it is marked swapped together, so no instance is left running freed code — `run basic` works even with several shells open. `dynFree` (exit/kill) then swaps **every** evicted task back in whose code now fits (`dlRestore`), cold-restarting each at its entry point (scrollback/program state lost — accepted). A task with live **thread children** is *killed*, not swapped: children share its code page and have no dyn entry, so a swap would leave them running freed code. Restore re-loads the binary by name, re-applies fixups at the new address, and re-creates the residency record; a swapped co-instance whose record already exists **attaches** (no code reload, refcount bump). **Restore resets instance data**: `dlRestore` re-zeroes each restored task's instance buffer, so stale state (the shell's last typed line, startup args) can never re-fire. **Display handoff**: a focus-owner exit blanks the display (transferFocusAway runs before the restore, while the victims are still swapped) — `dlRestore` hands the display back to the first restored owner-surface task (only when `kbFocus = $FF`), and `transferFocusAway` itself now also reclaims whenever `kbFocus = $FF` (any exit/kill), so a blanked display can never stick; a *live* focus holder is never stolen. The shell's restore entry prints one newline to re-park the cursor on a fresh row — the eviction froze the surface-tail cursor at the last scheduler preemption, which was mid-command (e.g. right after the typed `run basic` line, visually "right after ps").
+**Pool eviction:** when the incoming task doesn't fit in the pool, `kDynLoad` evicts resident dynamic tasks to make room. **Placement:** task code / program RAM / `kMalloc` grow up from the bottom of the pool, while **libraries come down from the top** (`dlAllocHi`; `libLoad` → `dlLibCore` → `dlAllocCode` → `allocFromPoolTop`, see `allocFromPool` above) — a library can then never sit between two task blocks and strand the space. **Sufficiency tests:** the pre-evict loop stops only when the free pages are both **enough** (`free >= dlPreNeed`, a count) and **usable** (`dlProbeFit` finds a contiguous run of that size) — a page count alone cannot say, because free pages split into runs smaller than the request are free space the request cannot use, and `pool`, whose rows come from the tables rather than the bitmap, still reports them as free. **Self-eviction accounting:** sacrificing the caller is authorised only when the space left can host a run of `dlPreNeed` once the caller's pages cover the shortfall — `dlSelfEvictOk` asks `dlProbeFit` for `dlPreNeed - dlCallerPages()`. Refusing matters because the sacrifice is irreversible: the caller's code pages are freed, so a load that fails after it can never return to the caller, and the shell's own `? no space in pool` would be lost. `dlCallerPages` counts the caller's code pages **plus the libraries it is the last holder of** (`dlCallerAddLibs`/`dlCallerLibPages`), because eviction runs `dlEvLibs` and frees exactly those; under-counting them refuses loads that fit (`run basic` = 96 pages: 78 free + 17 code = 95 without the libraries, 102 with them). ⚠️ The pre-need sum counts only the **eager** libraries (`dlEagerLibPages`): a task that opens a **lazy** library at startup needs those pages on top, and nothing in the loader will notice — `basic` adds `fsread.lib` (2) and `fswrite.lib` (8) for its REU working file, so its live footprint is `96 + 10 = 106`, nine pages short of the pool. `tools/check-pool-budget.ps1` computes that sum for every task in the build, which is the only place it can be seen. It picks the **largest** suspendable task first, frees its code pages, and marks it `TA_SWAPPED` (task state `4`) — the scheduler skips it and `resume` refuses it. When the evicted task is the *calling* task itself (e.g. the shell running `run basic`), the loader reschedules instead of returning into freed code. A shared reentrant record (any refcount) is evicted **all-or-nothing**: every instance linked to it is marked swapped together, so no instance is left running freed code — `run basic` works even with several shells open. `dynFree` (exit/kill) then swaps **every** evicted task back in whose code now fits (`dlRestore`), cold-restarting each at its entry point (scrollback/program state lost — accepted). A task with live **thread children** is *killed*, not swapped: children share its code page and have no dyn entry, so a swap would leave them running freed code. Restore re-loads the binary by name, re-applies fixups at the new address, and re-creates the residency record; a swapped co-instance whose record already exists **attaches** (no code reload, refcount bump). **Restore resets instance data**: `dlRestore` re-zeroes each restored task's instance buffer, so stale state (the shell's last typed line, startup args) can never re-fire. **Display handoff**: a focus-owner exit blanks the display (transferFocusAway runs before the restore, while the victims are still swapped) — `dlRestore` hands the display back to the first restored owner-surface task (only when `kbFocus = $FF`), and `transferFocusAway` itself now also reclaims whenever `kbFocus = $FF` (any exit/kill), so a blanked display can never stick; a *live* focus holder is never stolen. The shell's restore entry prints one newline to re-park the cursor on a fresh row — the eviction froze the surface-tail cursor at the last scheduler preemption, which was mid-command (e.g. right after the typed `run basic` line, visually "right after ps").
 
 Internal helpers (`dynParseHeader`, `allocFromPool`, `freeFromPool`, `resAddRecord`, `dlEvict`, `dlRestore`, `blitChar`) are documented in `src/kernel/dynload.inc` / `src/kernel/text-blit.inc` and are not jump-table calls.
 
@@ -2279,7 +2282,7 @@ little-endian), the `KF_*` flag bits and the `LIB_*` libMask bits.
 
 The bitmap text font lives **only** in the REU filesystem as `gordon.fnt`
 (2 KB: 256 glyphs × 8 bytes, screencode order) and occupies no C64 RAM —
-`$5300-$C3FF` is all pool (113 pages).
+`$5300-$C5FF` is all pool (115 pages).
 
 **Kernel state** (main.asm, in the 48-byte font-record block — `fontRecLo` through `taskShadowHi` — whose size is
 pinned so downstream addresses stay fixed):
@@ -2332,7 +2335,7 @@ pinned so downstream addresses stay fixed):
 - A font must be exactly **2048 bytes** (256 glyphs); `setfont`/boot
   reject anything shorter (a longer file would simply ignore the tail).
 - **Performance:** printing one character on the displayed surface is
-  `printChar` 715 cycles, of which the glyph `blitChar` 236 (one 8-byte REU
+  `printChar` 768 cycles, of which the glyph `blitChar` 236 (one 8-byte REU
   transfer into the cell). Full-screen scroll (~960 cells) is the worst case:
   it moves whole rows and does not re-fetch glyphs. The REU serializes with
   the scheduler's per-tick ZP/stack DMA and BASIC's per-byte REU file I/O —
@@ -2660,7 +2663,7 @@ match the seed pixel's bit, replacing them with the fill bit.
 
 - Boundary = pixels of the opposite bit value; fills `clear→set` or
   `set→clear` (erase) depending on the seed.
-- 768 B span-seed stack (X lo, X hi, Y) in kernel data (`$190D-$1C15`);
+- 768 B span-seed stack (X lo, X hi, Y) at `$FC3F-$FF3E` in the gfx.lib scratch block;
   bounded at 255 entries (drops seeds if full — pathological comb shapes
   may under-fill).
 - Writes the **pixel bit only** (no matrix nibble) — pre-fill the matrix.
@@ -3165,7 +3168,7 @@ sub-pixel speed still needs a fractional accumulator, or a slow sprite will move
 in visible 1 px jumps. The two together — fractional position,
 sampled once per frame — are what "smooth" means here.
 
-### Frame commit — `spriteCommit` (internal, `$FAB4`)
+### Frame commit — `spriteCommit` (internal, `$FAB3`)
 
 There is no public call for this: the NMI frame service (`frameService`, `nmi.inc`)
 runs it once per frame, below the picture, after the colours.

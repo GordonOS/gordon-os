@@ -49,7 +49,8 @@ def norm(which, S, a):
     """C64 address -> a name both kernels share."""
     if a < 0x0200 or 0x0400 <= a < 0x0800 or 0x2000 <= a < 0x4000 or 0xD000 <= a < 0xE000:
         return a                                   # ZP, screen, framebuffer, I/O: by value
-    if 0xC400 <= a < 0xC800:
+    sb = S["scratchBuf"]
+    if sb <= a < sb + 0x200:
         return a                                   # scratchBuf: same in both
     addrs, names = symidx(which, S)
     i = bisect.bisect_right(addrs, a) - 1
@@ -137,8 +138,6 @@ def spr_setup(live, focus):
         m.poke(S["sprLiveOwner"], live)
         m.poke(S["kbFocus"], focus)
         m.poke(S["sprPubMask"], 0x5A)
-        m.poke(S["sprCollSs"], 0x11)
-        m.poke(S["sprCollBg"], 0x22)
         base = S["REU_SPR_BASE"] if "REU_SPR_BASE" in S else 0xC400
         sheet = S["sprShXHi"] - S["sprLiveState"]  # the sheet records, before the shadow
         for t in range(mc.slots(S)):
@@ -152,8 +151,8 @@ def spr_setup(live, focus):
 
 def spr_out(m, S, p):
     n = S["sprFrameIdx"] + 8 - S["sprLiveState"]
-    return (p.p & 4, m.mem[S["sprLiveOwner"]], m.mem[S["sprPubMask"]], m.mem[S["sprCollSs"]],
-            m.mem[S["sprCollBg"]], bytes(m.mem[S["sprLiveState"]:S["sprLiveState"] + n]))
+    return (p.p & 4, m.mem[S["sprLiveOwner"]], m.mem[S["sprPubMask"]],
+            bytes(m.mem[S["sprLiveState"]:S["sprLiveState"] + n]))
 
 
 compare("sprInstall (no change)", spr_setup(3, 3), "sprInstall", spr_out)
@@ -184,8 +183,7 @@ def rc_setup(line, enable, pub):
 
 
 def rc_out(m, S, p):
-    return (bytes(m.mem[0xD000:0xD02F]), bytes(m.mem[0x07F8:0x0800]), m.mem[S["sprFrameCount"]],
-            m.mem[S["sprCollSs"]], m.mem[S["sprCollBg"]])
+    return (bytes(m.mem[0xD000:0xD02F]), bytes(m.mem[0x07F8:0x0800]), m.mem[S["sprFrameCount"]])
 
 
 compare("spriteCommit (on time, all enabled)", rc_setup(0, 0xFF, 0xFF), "spriteCommit", rc_out)
@@ -194,18 +192,19 @@ compare("spriteCommit (late: skip)", rc_setup(60, 0xFF, 0xFF), "spriteCommit", r
 
 
 # ---------------------------------------------------------------- font helpers
-def font_setup(dest):
+def font_setup(label):
     def f(m, S):
         m.poke(S["FONT_REC_LO"] if "FONT_REC_LO" in S else S["fontRecLo"], 0x00, 0x34, 0x02)
         pattern(m, 0x05D000 + 0x023400, 2048, 11, 3)
+        dest = S[label]
         m.poke(0xF5, dest & 0xFF, dest >> 8)
         return dict(a=0x41, x=0x77, p=0x20)
     return f
 
 
-compare("fontDmaTo (char $41 -> $C600)", font_setup(0xC600), "fontDmaTo",
-        lambda m, S, p: (p.p & 4, bytes(m.mem[0xC600:0xC608])))
-compare("fontGlyph (char $41)", font_setup(0xC600), "fontGlyph",
+compare("fontDmaTo (char $41 -> fontGlyphs)", font_setup("fontGlyphs"), "fontDmaTo",
+        lambda m, S, p: (p.p & 4, bytes(m.mem[S["fontGlyphs"]:S["fontGlyphs"] + 8])))
+compare("fontGlyph (char $41)", font_setup("fontGlyphs"), "fontGlyph",
         lambda m, S, p: (p.x, p.p & 4, bytes(m.mem[S["fontGlyphs"]:S["fontGlyphs"] + 8]),
                          norm("x", S, 0) if False else (m.mem[0xFB] | m.mem[0xFC] << 8) - S["fontGlyphs"]))
 
@@ -221,7 +220,7 @@ compare("dlInstallCursor", cur_setup, "dlInstallCursor",
 
 
 # ---------------------------------------------------------------- background slot scroll
-def scroll_setup(top, bottom, down):
+def scroll_setup(top, bottom, down, shadow=False):
     def f(m, S):
         cur = 2
         m.poke(0xFD, cur)
@@ -237,17 +236,28 @@ def scroll_setup(top, bottom, down):
         m.poke(S["taskGfxReuBank"] + cur, 1)
         m.poke(S["cursorOn"], 0)
         pattern(m, 0x015000, 0x4000, 13, 7)
+        if shadow:
+            m.poke(S["taskShadowFlag"] + cur, 1)
+            m.poke(S["taskShadowHi"] + cur, 0x40)  # char shadow at REU $004000
+            pattern(m, 0x004000, 0x400, 29, 5)
         return dict(p=0x24)
     return f
 
 
 def scroll_out(m, S, p):
-    return (bytes(m.reu[0x015000:0x019000]), m.mem[S["scrollStep"]])
+    return (bytes(m.reu[0x015000:0x019000]), bytes(m.reu[0x004000:0x004400]),
+            m.mem[S["scrollStep"]])
 
 
-compare("scrollScreenSlot (background, rows 3-12)", scroll_setup(3, 12, False), "scrollScreenSlot", scroll_out)
-compare("scrollScreenSlot (background, one row)", scroll_setup(7, 7, False), "scrollScreenSlot", scroll_out)
-compare("scrollRegionDown (background, rows 2-20)", scroll_setup(2, 20, True), "scrollRegionDown", scroll_out)
+#  The scratch buffer moved with the pool, so the C64 writes of a scroll (the
+#  scratch bytes and the kPtr that names them) differ by design; its result is
+#  the REU contents, which are compared in full.
+compare("scrollScreenSlot (background, rows 3-12)", scroll_setup(3, 12, False), "scrollScreenSlot", scroll_out, mem_writes=False)
+compare("scrollScreenSlot (background, one row)", scroll_setup(7, 7, False), "scrollScreenSlot", scroll_out, mem_writes=False)
+compare("scrollRegionDown (background, rows 2-20)", scroll_setup(2, 20, True), "scrollRegionDown", scroll_out, mem_writes=False)
+compare("scrollScreenSlot (shadow, full screen up)", scroll_setup(0, 24, False, True), "scrollScreenSlot", scroll_out, mem_writes=False)
+compare("scrollScreenSlot (shadow, rows 3-12 down)", scroll_setup(3, 12, True, True), "scrollScreenSlot", scroll_out, mem_writes=False)
+compare("scrollRegionDown (shadow, full screen down)", scroll_setup(0, 24, True, True), "scrollRegionDown", scroll_out, mem_writes=False)
 
 
 # ---------------------------------------------------------------- pool placement (relative to the pool)

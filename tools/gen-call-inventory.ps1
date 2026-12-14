@@ -121,6 +121,30 @@ function Format-FileTable {
     return $out
 }
 
+function Get-DetailSections {
+    # name -> the text of its `### kName` section, up to the next `###` or `##`
+    # heading, trailing blank lines dropped: what -Check compares section by
+    # section, so a stale one is reported by name. Order is not compared.
+    param([string]$Text)
+    $map = @{}
+    $name = $null
+    $buf = $null
+    foreach ($l in ($Text -split '\r?\n')) {
+        if ($l -match '^#{2,3} ') {
+            if ($null -ne $name) { $map[$name] = (($buf -join "`n").TrimEnd()) }
+            $name = $null
+            if ($l -match '^### (k[A-Za-z0-9_]+)\s*$') {
+                $name = $Matches[1]
+                $buf = New-Object System.Collections.Generic.List[string]
+            }
+            continue
+        }
+        if ($null -ne $name) { $buf.Add($l) }
+    }
+    if ($null -ne $name) { $map[$name] = (($buf -join "`n").TrimEnd()) }
+    return $map
+}
+
 function Assert-SameShape {
     # A rewrite only moves numbers, so the line count must stay in the same
     # ballpark. Anything else means the emit/skip logic dropped or duplicated
@@ -423,26 +447,7 @@ function Update-LibraryDoc {
         }
     }
 
-    if ($Report) {
-        $stale = 0
-        foreach ($l in $libs) {
-            foreach ($e in $l.Entries) {
-                $m = [regex]::Match($text, '^\| \[`' + [regex]::Escape($e.Name) + '`\].*$', 'Multiline')
-                if ($m.Success) {
-                    $cells = $m.Value.Trim('|') -split '\|'
-                    if ([int]$cells[2].Trim() -ne $counts[$e.Name].Total) {
-                        Write-Host ('  {0}: {1} -> {2}' -f $e.Name, $cells[2].Trim(), $counts[$e.Name].Total)
-                        $stale++
-                    }
-                }
-            }
-        }
-        if ($text -notmatch ('- \*\*' + $total + ' total call sites\*\*')) { $stale++ }
-        Write-Host ("{0}: {1} entries, {2} call sites, {3} stale" -f $LIBRARY_DOC, $names.Count, $total, $stale)
-        return ([int]($stale -gt 0))
-    }
-
-    # --- rewrite ---
+    # --- rewrite (-Check builds it too, and compares instead of writing) ---
     $out = New-Object System.Collections.Generic.List[string]
     $curLib = $null
     $i = 0
@@ -456,8 +461,8 @@ function Update-LibraryDoc {
             continue
         }
 
-        if ($line -match '^- 9 lazily/eagerly-loaded libraries') {
-            $out.Add('- 9 lazily/eagerly-loaded libraries (`src/libs/*.asm`), ' + $names.Count + ' call entry points')
+        if ($line -match '^- \d+ lazily/eagerly-loaded libraries') {
+            $out.Add('- ' + $libs.Count + ' lazily/eagerly-loaded libraries (`src/libs/*.asm`), ' + $names.Count + ' call entry points')
             $i++
             continue
         }
@@ -517,15 +522,34 @@ function Update-LibraryDoc {
                 $block = $blocks[$e.Name]
                 $emitted = $false
                 $wroteTable = $false
+                $n = $counts[$e.Name].Total
                 foreach ($bl in $block) {
+                    # The count line and the no-calls line are one slot: whichever the
+                    # section holds is rewritten to what the count is now. Both
+                    # no-calls phrasings in the doc count as the marker -- an
+                    # unrecognised one would leave the slot looking empty and the
+                    # fallback below would append a second line.
+                    $isSlot = ($bl -match '^\*\*\d+ calls?\*\* across \d+ file\(s\):$') -or
+                              ($bl -match '^No (call sites in the current source tree|current call sites)\.$')
+                    if ($isSlot -and $emitted) { continue }    # a second slot line: drop it
                     if ($bl -match '^\*\*\d+ calls?\*\* across \d+ file\(s\):$') {
-                        $n = $counts[$e.Name].Total
-                        $out.Add('**' + $n + ' calls** across ' + $counts[$e.Name].Files.Count + ' file(s):')
+                        if ($n -eq 0) {
+                            $out.Add('No call sites in the current source tree.')
+                        } else {
+                            $out.Add('**' + $n + ' calls** across ' + $counts[$e.Name].Files.Count + ' file(s):')
+                        }
                         $emitted = $true
                         continue
                     }
-                    if ($bl -match '^No call sites in the current source tree\.$') {
-                        if ($counts[$e.Name].Total -eq 0) { $out.Add($bl) }
+                    if ($bl -match '^No (call sites in the current source tree|current call sites)\.$') {
+                        if ($n -eq 0) {
+                            $out.Add($bl)
+                        } else {
+                            $out.Add('**' + $n + ' calls** across ' + $counts[$e.Name].Files.Count + ' file(s):')
+                            $out.Add('')
+                            foreach ($fl in (Format-FileTable $counts[$e.Name])) { $out.Add($fl) }
+                            $wroteTable = $true
+                        }
                         $emitted = $true
                         continue
                     }
@@ -553,6 +577,43 @@ function Update-LibraryDoc {
     }
 
     $new = $out -join $eol
+
+    if ($Report) {
+        # Stale is anything the rewrite would change: a table count, the totals,
+        # or a detail section's count line, file table or no-calls line.
+        $stale = 0
+        foreach ($l in $libs) {
+            foreach ($e in $l.Entries) {
+                $m = [regex]::Match($text, '^\| \[`' + [regex]::Escape($e.Name) + '`\].*$', 'Multiline')
+                if ($m.Success) {
+                    $cells = $m.Value.Trim('|') -split '\|'
+                    if ([int]$cells[2].Trim() -ne $counts[$e.Name].Total) {
+                        Write-Host ('  {0}: table says {1}, the tree has {2}' -f $e.Name, $cells[2].Trim(), $counts[$e.Name].Total)
+                        $stale++
+                    }
+                }
+            }
+        }
+        if ($text -notmatch ('- \*\*' + $total + ' total call sites\*\*')) {
+            Write-Host ('  the total call sites line is not {0}' -f $total)
+            $stale++
+        }
+        $oldSec = Get-DetailSections $text
+        $newSec = Get-DetailSections $new
+        foreach ($name in $names) {
+            if ($oldSec[$name] -ne $newSec[$name]) {
+                Write-Host ('  {0}: detail section out of date ({1} call(s) in the tree)' -f $name, $counts[$name].Total)
+                $stale++
+            }
+        }
+        if ($stale -eq 0 -and $new -ne $text) {
+            Write-Host '  a line outside the tables and the detail sections would change'
+            $stale++
+        }
+        Write-Host ("{0}: {1} entries, {2} call sites, {3} stale" -f $LIBRARY_DOC, $names.Count, $total, $stale)
+        return ([int]($stale -gt 0))
+    }
+
     Assert-SameShape $LIBRARY_DOC $text $new
     [System.IO.File]::WriteAllText($path, $new, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ("{0}: rewritten -- {1} entries, {2} call sites" -f $LIBRARY_DOC, $names.Count, $total)

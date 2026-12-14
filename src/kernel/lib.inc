@@ -72,10 +72,9 @@ llFound:
     // DMA the 256-byte header page into scratchBuf
     lda #0; sta kArg+6
     lda #1; sta kArg+7
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
-    jsr reuDmaRange             // preserves caller's I flag
-    sei
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
+    jsr reuDmaRange             // preserves caller's I flag: still SEI'd (llFound)
     // dynParseHeader writes the parsed name to (dataPtr) -- point it at
     // a safe scratch buffer (a task's dataPtr may be 0, corrupting ZP
     // $0000-$000D -- the dlRestore/boot pitfall).
@@ -84,8 +83,8 @@ llFound:
     lda #>dynNameBuf
     sta dataPtr+1
     // parse header -> kArg=origin, +2/+3=size, +4=flags, dlFixCountLo/Hi
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr dynParseHeader
     bcc llHdrOk
     plp

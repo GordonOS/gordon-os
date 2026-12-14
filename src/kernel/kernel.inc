@@ -34,7 +34,7 @@
 // --- OS version (shown in boot banner) ---
 //  Any length would move osName/osVersion ($0AD0/$0AD9, published and pinned) and
 //  every byte after them: keep it exactly 6 characters, and bump it only with a tag.
-.const VERSION = "v1.1pr"
+.const VERSION = "v1.2pr"
 
 // --- CIA #1 Timer A latch (~16640 cycles ~= 60 Hz) ---
 .const TIMER_LO  = $00
@@ -230,10 +230,14 @@
 
 // Pool geometry, derived constants and the poolAsl/poolLsr page-size
 // macros all live in pool.inc (imported at the top of this file).
-//     SCRATCH_ADDR_LO/HI are the REU address (bank 0) of the $C400 scratch
-//     page, used by the boot char-shadow seed loop.
-.const SCRATCH_ADDR_LO    = $00
-.const SCRATCH_ADDR_HI    = $C4
+//     BOOT_SEED_SRC_LO/HI are the C64 address the boot char-shadow seed
+//     DMAs 1KB from. The seed's content is dead (nothing reads $A000-$BFFF);
+//     it exists for its boot-time length, so the source is the 1KB run at
+//     $C400-$C7FF -- the pool's top 512B and then scratchBuf -- and not
+//     scratchBuf alone. Its last two bytes ($C7FE/$C7FF) are the D020/D021
+//     tail data and land at shadow offset $3FE/$3FF.
+.const BOOT_SEED_SRC_LO    = $00
+.const BOOT_SEED_SRC_HI    = $C4
 
 // --- Zero page ($F1-$FF) -- IRQ SAFETY RULES ---
 //

@@ -63,8 +63,8 @@ sssLoop:
     lda #<$0140; sta kArg+3
     lda #>$0140; sta kArg+4
     lda #0; sta kArg+5
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr kReuToC64               // slot source -> scratchBuf
     ldy sssRow
     lda gfxRowLutLo,y
@@ -77,8 +77,8 @@ sssLoop:
     lda #<$0140; sta kArg+3
     lda #>$0140; sta kArg+4
     lda #0; sta kArg+5
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr kReuFromC64             // scratchBuf -> slot dest
 
     // --- matrix row dst-src -> row dst (40B via scratchBuf) ---
@@ -95,8 +95,8 @@ sssLoop:
     lda #SCREEN_COLS; sta kArg+3
     lda #0; sta kArg+4
     sta kArg+5
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr kReuToC64
     ldy sssRow
     lda gfxCellRowLutLo,y
@@ -107,8 +107,8 @@ sssLoop:
     lda #SCREEN_COLS; sta kArg+3
     lda #0; sta kArg+4
     sta kArg+5
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr kReuFromC64
 
     // --- next destination row, R rows in all ---

@@ -135,57 +135,75 @@ pcShadowChar:
     jmp reuWait                 // reuWait's rts returns to this routine's caller
 
 // --- pcShadowScroll -- scroll the shadow's region the same way as the surface ---
-//  Called from scrollScreenFocused when taskShadowFlag[curTask] != 0
-//  (SEI held, cursorOn = 0). Reads the rows scrollScreenFocused derived --
-//  kArg+6/+7 (T and R) are still live and scrSrc/scrDst/scrBlank are set --
-//  so the shadow can never disagree with the framebuffer about the direction.
-//  Moves R rows one place and blanks the vacated row with $20. X = curTask,
-//  preserved.
+//  Called from scrollScreenFocused and scrollScreenSlot when
+//  taskShadowFlag[curTask] != 0 (SEI held, cursorOn = 0). Reads the rows the
+//  caller derived -- kArg+6/+7 (T and R) are still live and
+//  scrSrc/scrDst/scrBlank are set -- so the shadow can never disagree with
+//  the framebuffer about the direction. Moves R rows one place and blanks
+//  the vacated row with $20. X = curTask, preserved.
+//
+//  One row (40B) at a time through scratchBuf, walked from the far end of
+//  the move towards the vacated row, so a screenful (up to 960B) moves
+//  through the 512B buffer and every source row is read before a move
+//  overwrites it. kArg+5 holds the destination row (the DMA routines do
+//  not read it); kArg+2..+4 stay the bank and the row length across the
+//  whole loop.
 pcShadowScroll:
+    lda #0
+    sta kArg+2                  // bank 0
+    sta kArg+4                  // length hi = 0
+    lda #SCREEN_COLS
+    sta kArg+3                  // length lo = 40
+    lda #<scratchBuf
+    sta kPtr
+    lda #>scratchBuf
+    sta kPtr+1
     lda kArg+7
     beq pcssClear               // R == 0 -> blank the vacated row only
-
-    // move R rows one place: R*40 bytes via scratchBuf
-    ldy kArg+7                  // R
-    lda gfxCellRowLutLo,y
-    sta kArg+3
-    lda gfxCellRowLutHi,y
-    sta kArg+4                  // R*40
-    ldy scrSrc
-    lda gfxCellRowLutLo,y
-    sta kArg
-    lda gfxCellRowLutHi,y
+    ldy scrDst                  // up: the first destination (T)
+    lda scrollStep
+    bmi pcssStart
+    lda scrBlank                // down: the first destination is B = T + R
     clc
-    adc taskShadowHi,x          // + shadow page hi
-    sta kArg+1
-    lda #0; sta kArg+2          // bank 0
+    adc kArg+7
+    tay
+pcssStart:
+    tya
+    sta kArg+5                  // destination row
+pcssRow:
+    ldy kArg+5
+    tya
+    sec
+    sbc scrollStep              // source = destination - step
+    tay
+    jsr pcssRowAddr
+    jsr kReuToC64               // source row -> scratchBuf
+    ldy kArg+5
+    jsr pcssRowAddr
+    jsr kReuFromC64             // scratchBuf -> destination row
+    lda kArg+5
+    sec
+    sbc scrollStep              // towards the vacated row
     sta kArg+5
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
-    jsr kReuToC64               // shadow source -> scratchBuf
-    ldy scrDst
-    lda gfxCellRowLutLo,y
-    sta kArg
-    lda gfxCellRowLutHi,y
-    clc
-    adc taskShadowHi,x
-    sta kArg+1
-    jsr kReuFromC64             // scratchBuf -> shadow dest
-
+    cmp scrBlank
+    bne pcssRow
 pcssClear:
-    // blank the vacated row (40B) -> $20
     ldy scrBlank
-    lda gfxCellRowLutLo,y
-    sta kArg
-    lda gfxCellRowLutHi,y
-    clc
-    adc taskShadowHi,x
-    sta kArg+1
-    lda #0; sta kArg+2
-    lda #SCREEN_COLS; sta kArg+3
-    lda #0; sta kArg+4
+    jsr pcssRowAddr
     lda #$20
     jmp kReuFillReu             // X preserved; its rts returns to our caller
+
+// --- pcssRowAddr -- kArg/kArg+1 = shadow address of row Y ---
+//  In: Y = row (0-24), X = curTask. Out: kArg/kArg+1 = address.
+//  Clobbers: A. X and Y preserved.
+pcssRowAddr:
+    lda gfxCellRowLutLo,y
+    sta kArg
+    lda gfxCellRowLutHi,y
+    clc
+    adc taskShadowHi,x
+    sta kArg+1
+    rts
 
 // --- charAt -- read a screen code back from the char shadow ---
 //  Input:  A = col (0-39), Y = row (0-24) -- matches kGetCursor's X/Y

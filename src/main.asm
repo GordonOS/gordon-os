@@ -635,7 +635,16 @@ sidMeasureByte:
 sidMeasure2Byte:
     .byte 0, 0
 .assert "sidMeasure2 follows sidMeasure", sidMeasure2Byte, sidMeasure2
-// --- $404F: FREE (1B) ---
+// --- reuDirPage ($404F, published) -- the directory page reuDirBuf holds ---
+//  reuDirPageDma writes the page number on every transfer, read or write: after
+//  either one the buffer equals that page. A path that fills reuDirBuf any other
+//  way writes a value of 64 or more first (dlPeekLibPages: $D4), and a path that
+//  changes the buffer in place writes it back through reuDirPageDma before it
+//  lets go of SEI. fsread.lib skips its page DMA when this byte names the page it
+//  wants. $FF at boot: no page.
+reuDirPage:
+    .byte $ff
+.assert "reuDirPage is at $404F", reuDirPage, $404F
 .pc = $4050 "taskState (published)"
 
 // --- Task state: 1=ALIVE, 0=DEAD ---
@@ -775,14 +784,92 @@ libNameSprmult: .text "sprmult.lib"; .byte 0
 .assert "sprmult.lib's entries + name fit the $429C run", (sprmultEntriesEnd <= $4304) ? 1 : 0, 1
 
 // ==========================================
-//  Scratch text buffer -- 1 KB at $C400-$C7FF
+//  curSyncTail / curSyncSet -- keep the displayed surface's cursor record in step
+// ==========================================
+//  A surface carries its cursor in the video-matrix tail ($07E8 column,
+//  $07E9 row) and a display hand-over restores it from there, so the tail has
+//  to agree with the cursor that is really on screen. Only the live bytes move
+//  while the owner prints or places its cursor, so every path that moves the
+//  cursor ends here: without it a surface saved later carries whichever
+//  position the last hand-over left in the tail, and the restore puts the
+//  cursor back at that stale cell.
+//  A task that is not the focus renders into its own slot, so its writes must
+//  not touch the displayed surface's record; `curTask == kbFocus` is the cheap
+//  sufficient test for "this task's surface is the displayed one".
+//  WARNING: THE TEST AND THE WRITES RUN UNDER SEI. An F-key display switch runs
+//  in the IRQ tick; one landing between the test and the writes would put this
+//  task's cursor into the record of the surface just switched in.
+//  curSyncTail: the end of printChar, newline and printGlyph, which jmp here in
+//    place of their `cli; rts` -- the cli is this routine's.
+//  curSyncSet: the end of setCursor, which keeps its caller's interrupt state.
+//  Both preserve A, X, Y and the flags their callers returned before the sync
+//  (curSyncTail then clears I): `lda #ch / jsr kSetCursor / jsr kPrintChar` is
+//  how tasks call them.
+.pc = $42B7
+curSyncTail:
+    sei
+    jsr csSync
+    cli
+    rts
+curSyncSet:
+    php
+    sei
+    jsr csSync
+    plp
+    rts
+csSync:
+    php
+    pha
+    lda curTask
+    cmp kbFocus
+    bne csTailDone
+    lda cursorCol
+    sta GFX_MATRIX_BASE + GFX_CURSOR_COL
+    lda cursorRow
+    sta GFX_MATRIX_BASE + GFX_CURSOR_ROW
+csTailDone:
+    pla
+    plp
+    rts
+.label curSyncTailEnd = *
+
+// --- dlSeRange -- clear (dlSeMode = 0) or set again pool pages X .. X+Y-1 ---
+//  dlSelfEvictOk's trial: the pages evicting the caller would free are cleared in
+//  poolBitmap, the whole request is probed, and the same ranges are set again --
+//  so the answer comes from the layout the eviction would leave, not from a count.
+//  Clobbers A, X, Y, kArg+4, kArg+6.
+dlSeRange:
+    lda dlSeMode
+    bne dlSrSet
+    jmp freeFromPool            // X = start, Y = pages
+dlSrSet:
+    stx kArg+6
+    sty kArg+4
+dlSrLoop:
+    lda kArg+4
+    beq dlSrRts
+    dec kArg+4
+    lda kArg+6
+    clc
+    adc kArg+4
+    jsr poolBitSet
+    jmp dlSrLoop
+dlSrRts:
+    rts
+.label dlSeRangeEnd = *
+.assert "dlSeRange stays below the dyn tables", (dlSeRangeEnd <= $4304) ? 1 : 0, 1
+
+// ==========================================
+//  Scratch text buffer -- 512B at $C600-$C7FF
 //  When a bitmap is displayed, background text tasks render
 //  here instead of their C64 screen buffer at $2000+slot*$0400.
 //  The scheduler DMAs this <-> REU char shadow on each context switch.
+//  Every user of it fits one 512B block: the loader's 256B header page,
+//  a 320B pixel row + 40B matrix row, and the char-shadow scroll's rows.
 // ==========================================
-.pc = $C400
+.pc = $C600
 scratchBuf:
-    .fill $0400, 0              // 1 KB scratch text buffer (right before I/O)
+    .fill $0200, 0              // 512B scratch text buffer (right before I/O)
 
 // ==========================================
 //  Task registry at $186F -- the free pocket after the REU FS block, so the
@@ -827,6 +914,11 @@ reuDirBuf:
 .assert "kernel-vars.inc alias: cursorOn moved", cursorOn, $E22C
 .assert "kernel-vars.inc alias: cursorVisible moved", cursorVisible, $E22B
 .assert "kernel-vars.inc alias: blinkTick moved", blinkTick, $E22A
+.assert "band spare $E11E is 2B", bandSpareE11E, $E11E
+.assert "band spare $E1E8 follows taskSleepPad", bandSpareE1E8, $E1E8
+.assert "band spare $E1E8 ends at kbFocus", bandSpareE1E8 + 23, kbFocus
+.assert "band spare $E200 is the byte after kbFocus", bandSpareE200, $E200
+.assert "band spare $E7DA is 11B, below blinkResetK", bandSpareE7DA + 11, blinkResetK
 .assert "kernel-data.inc alias: kbFocus moved", kbFocus, $E1FF
 .assert "kernel-data.inc alias: keybHeld moved", keybHeld, $E214
 .assert "kernel-data.inc alias: keybCount moved", keybCount, $E216
@@ -899,6 +991,7 @@ reuDirBuf:
 .assert "kernel-data.inc alias: reuFsFlags moved", reuFsFlags, $4273
 .assert "kernel-data.inc alias: reuFsName moved", reuFsName, $4274
 .assert "kernel-data.inc alias: reuDirBuf moved", reuDirBuf, $13D4
+.assert "kernel-data.inc alias: reuDirPage moved", reuDirPage, $404F
 .assert "shell.asm alias: osName moved", osName, $AD0
 .assert "shell.asm alias: osVersion moved", osVersion, $AD9
 //  The version string is 6 characters ("v1.0pr") on purpose: osName/osVersion are
@@ -1006,11 +1099,11 @@ reuDirBuf:
 .assert "dynload fits before warmSpriteReset ($529E)", (dlLibsEnd <= $529E) ? 1 : 0, 1
 .assert "libstubs fit below data heap", (libStubsEnd <= $1D40) ? 1 : 0, 1
 .assert "shell.asm alias: POOL_BASE moved", POOL_BASE, $5300
-.assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 113
-.assert "shell.asm alias: POOL_END moved", POOL_END, $C400
+.assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 115
+.assert "shell.asm alias: POOL_END moved", POOL_END, $C600
 .assert "pool: POOL_PAGE_SIZE = $100 << SHIFT", POOL_PAGE_SIZE, ($0100 << POOL_PAGE_SHIFT)
-.assert "pool: POOL_PAGES derived from SIZE", POOL_PAGES, 113
-.assert "pool: POOL_END derived", POOL_END, $C400
+.assert "pool: POOL_PAGES derived from SIZE", POOL_PAGES, 115
+.assert "pool: POOL_END derived", POOL_END, $C600
 .assert "pool: bitmap bytes", POOL_BITMAP_BYTES, 15
 .assert "pool: MAX_MALLOC_PAGES derived", MAX_MALLOC_PAGES, 64
 .assert "jumptable.inc alias: kSetScrollRegion moved", kSetScrollRegion, $E0E7

@@ -22,7 +22,7 @@
 
 // --- header field offsets (the 256-byte paged header) --------------------
 //  Named for the READERS. The loader DMAs the header page into scratchBuf
-//  ($C400) and dynParseHeader walks it with `iny`, so these numbers otherwise
+//  and dynParseHeader walks it with `iny`, so these numbers otherwise
 //  appear only as a bare `scratchBuf+7` in the middle of a load path.
 //  The code body follows the page at file offset 256, and the fixup table
 //  follows the code body -- see the trailer below.

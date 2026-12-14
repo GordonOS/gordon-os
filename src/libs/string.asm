@@ -11,8 +11,8 @@
 //  ('*' any run incl. empty, '?' any single char).
 //  LAZY (lib id 4): loaded on the first call; the shell, which calls kReadString
 //  at every prompt, holds it for its whole life.
-//  byteToHex uses a LIB-LOCAL hexChars table (no fixed-address dep),
-//  like time.lib's timeLibBuf.
+//  byteToHex formats both digits through nibbleToHex, so the library carries no
+//  hex table of its own.
 
 .encoding "screencode_mixed"
 
@@ -78,12 +78,13 @@ slibSmExact:
     ldy #0
 slibSmLoop:
     lda (kPtr),y
+    beq slibSmEnd               // this string ends here: equal iff the other does
     cmp (srcPtr),y
     bne slibSmDone              // differ -> Z=0
-    lda (kPtr),y
-    beq slibSmDone              // both NUL (equal) -> Z=1
     iny
     bne slibSmLoop
+slibSmEnd:
+    cmp (srcPtr),y              // A = 0, so Z=1 exactly when the other ends too
 slibSmDone:
     rts
 
@@ -91,6 +92,79 @@ slibSmWild:
     lda #$ff
     sta kArg+4                  // hasStar = $ff (none)
     ldy #0
+    lda (srcPtr),y
+    cmp #'*'
+    bne slibWmWalk              // no leading star: the walk handles it
+    // --- a leading '*': if the rest of the pattern is literal, the name matches
+    //     exactly when it ENDS with that suffix, which is what `dir *.com` and
+    //     `del *.tsk` ask -- and that is a compare, not a backtracking walk ---
+    iny
+slibWmSufScan:
+    lda (srcPtr),y
+    beq slibWmSufMatch          // end of pattern: the suffix is literal
+    cmp #'*'
+    beq slibWmWalk
+    cmp #'?'
+    beq slibWmWalk
+    iny
+    bne slibWmSufScan
+slibWmWalk:
+    ldy #0                      // the walk advances the POINTERS, so Y stays 0
+    jmp slibWmLoop
+
+slibWmSufMatch:
+    dey                         // the scan left Y past the leading '*'
+    beq slibWmSufYes            // a bare '*' matches anything
+    sty kArg+5                  // the suffix's length (>= 1)
+    ldy #0                      // ...and now the name's
+slibWmLenLoop:
+    lda (kPtr),y
+    beq slibWmLenDone
+    iny
+    bne slibWmLenLoop
+slibWmLenDone:
+    cpy kArg+5
+    bcc slibWmSufNo             // a name shorter than the suffix cannot end with it
+    tya
+    sec
+    sbc kArg+5                  // nameLen - suffixLen
+    clc
+    adc kPtr
+    sta kPtr                    // kPtr = the name's last suffixLen chars
+    bcc slibWmSufGo
+    inc kPtr+1
+slibWmSufGo:
+    inc srcPtr                  // srcPtr = the suffix itself
+    bne slibWmSufLp
+    inc srcPtr+1
+slibWmSufLp:
+    ldy #0
+slibWmSufCmp:
+    lda (srcPtr),y
+    cmp (kPtr),y
+    bne slibWmSufNo
+    iny
+    dec kArg+5
+    bne slibWmSufCmp
+slibWmSufYes:
+    lda #0                      // Z=1: the name ends with the suffix
+    rts
+slibWmSufNo:
+    lda #1                      // Z=0
+    rts
+
+// --- the walker's step: a matched character moves both pointers ---
+//  Inline rather than a jsr, and falling into the loop, because this is the
+//  one step every matched character of every entry in a directory scan takes.
+slibWmAdv:
+    inc srcPtr
+    bne slibWmAdvK
+    inc srcPtr+1
+slibWmAdvK:
+    inc kPtr
+    bne slibWmLoop
+    inc kPtr+1
+
 slibWmLoop:
     lda (srcPtr),y              // pattern char
     beq slibWmPatEnd
@@ -99,32 +173,7 @@ slibWmLoop:
     cmp #'?'
     beq slibWmQ
     cmp (kPtr),y                // literal vs name char
-    bne slibWmBack
-slibWmAdv:
-    jsr slibIncK
-    jsr slibIncSrc
-    jmp slibWmLoop
-slibWmQ:
-    lda (kPtr),y                // '?' must consume one name char
-    beq slibWmBack
-    jmp slibWmAdv
-slibWmStar:
-    lda kPtr;   sta kArg+2      // starName = kPtr
-    lda kPtr+1; sta kArg+6
-    lda srcPtr
-    clc
-    adc #1
-    sta kArg+3                  // starPat = srcPtr + 1
-    lda srcPtr+1
-    adc #0
-    sta kArg+7
-    lda #0
-    sta kArg+4                  // hasStar = 0 (yes)
-    jsr slibIncSrc              // advance pattern past '*'
-    jmp slibWmLoop
-slibWmPatEnd:
-    lda (kPtr),y                // name must end too
-    beq slibWmYes
+    beq slibWmAdv
 slibWmBack:
     lda kArg+4
     bne slibWmFail              // no star -> fail
@@ -132,31 +181,45 @@ slibWmBack:
     lda kArg+6; sta kPtr+1
     lda (kPtr),y                // name ended at starName -> can't extend
     beq slibWmFail
-    jsr slibIncK                // kPtr = starName + 1
+    inc kPtr                    // starName = starName + 1
+    bne slibWmBackK
+    inc kPtr+1
+slibWmBackK:
     lda kPtr;   sta kArg+2      // starName = kPtr (extended)
     lda kPtr+1; sta kArg+6
     lda kArg+3; sta srcPtr      // srcPtr = starPat
     lda kArg+7; sta srcPtr+1
     jmp slibWmLoop
+slibWmQ:
+    lda (kPtr),y                // '?' must consume one name char
+    beq slibWmBack
+    bne slibWmAdv
+slibWmStar:
+    lda kPtr;   sta kArg+2      // starName = kPtr
+    lda kPtr+1; sta kArg+6
+    lda srcPtr
+    clc
+    adc #1
+    sta srcPtr                  // pattern past the '*'
+    sta kArg+3                  // starPat = srcPtr + 1
+    lda srcPtr+1
+    adc #0
+    sta srcPtr+1
+    sta kArg+7
+    lda #0
+    sta kArg+4                  // hasStar = 0 (yes)
+    lda (srcPtr),y              // the pattern ends at this star, so it absorbs
+    beq slibWmYes               //   whatever is left of the name
+    jmp slibWmLoop
+slibWmPatEnd:
+    lda (kPtr),y                // name must end too
+    beq slibWmYes
+    bne slibWmBack              // always
 slibWmFail:
     lda #1                      // Z=0
     rts
 slibWmYes:
     lda #0                      // Z=1
-    rts
-
-// --- 16-bit pointer increments (X and Y preserved) ---
-slibIncK:
-    inc kPtr
-    bne slibIncKDone
-    inc kPtr+1
-slibIncKDone:
-    rts
-slibIncSrc:
-    inc srcPtr
-    bne slibIncSDone
-    inc srcPtr+1
-slibIncSDone:
     rts
 
 // --- skipSpaces -- advance kPtr past space characters ($20) ---
@@ -168,47 +231,38 @@ stringLibSkipSpaces:
     ldy #0
 slibSkLoop:
     lda (kPtr),y
-    beq slibSkEnd               // null
+    beq slibSkDone              // null -> kPtr to the terminator, C=1
     cmp #$20
-    bne slibSkFound             // non-space
+    bne slibSkDone              // non-space -> kPtr to it, C=0
     iny
     bne slibSkLoop
-slibSkFound:
+slibSkDone:
     tya
     clc
-    adc kPtr                    // kPtr += Y
+    adc kPtr
     sta kPtr
     bcc slibSkReload
     inc kPtr+1
 slibSkReload:
     ldy #0
-    lda (kPtr),y
+    lda (kPtr),y                // the character kPtr now names
+    beq slibSkNull
     clc                         // C=0: non-space found
     rts
-slibSkEnd:
-    tya
-    clc
-    adc kPtr                    // kPtr += Y (to terminator)
-    sta kPtr
-    bcc slibSkEndR
-    inc kPtr+1
-slibSkEndR:
-    lda #0
+slibSkNull:
     sec                         // C=1: hit null
     rts
 
-// --- byteToHex -- A -> 2 hex chars at (kPtr) (lib-local hexChars) ---
+// --- byteToHex -- A -> 2 hex chars at (kPtr) ---
+//  Both digits go through nibbleToHex, so the library holds no hex table.
 stringLibByteToHex:
     pha
     lsr; lsr; lsr; lsr          // high nibble
-    tax
-    lda slibHexChars,x
+    jsr stringLibNibbleToHex
     ldy #0
     sta (kPtr),y
     pla
-    and #$0f                    // low nibble
-    tax
-    lda slibHexChars,x
+    jsr stringLibNibbleToHex    // ignores the upper nibble
     iny
     sta (kPtr),y
     rts
@@ -253,9 +307,6 @@ stringLibNibbleToHex:
 slibNtDigit:
     clc; adc #$30               // 0 -> '0', 9 -> '9'
     rts
-
-slibHexChars:
-    .text "0123456789abcdef"
 
 // ==========================================
 //  kReadString -- the line editor (call 30, string.lib's 8th entry)
@@ -408,7 +459,7 @@ slrNoop:
     jsr slrBlinkReset
     jmp slrLoop
 
-// --- the mode's request keys: leave the line open for the caller (C=1) ---
+// --- slrReqOlder/Newer/Comp -- the mode's request keys ---
 //  A = 1 (CRSR-up), 2 (CRSR-down) or 3 (the left-arrow key). The line stays as
 //  it is -- readStrLen and readStrPos are kept and readStrLost marks it -- so the
 //  caller redraws what it wants and calls again with the same buffer, which
@@ -424,15 +475,7 @@ slrReqComp:
 slrRequest:
     sta slrChar                 // the code, held across the blink reset
     jsr slrBlinkReset
-    lda readStrBuf; sta kPtr
-    lda readStrBuf+1; sta kPtr+1
-    ldy readStrLen
-    lda #0
-    sta (kPtr),y                // terminate the line where it stands
-    tya; clc; adc kPtr; sta kPtr
-    bcc slrReqTail
-    inc kPtr+1
-slrReqTail:
+    jsr slrTerminate
     lda #1; sta readStrLost     // the next call with this buffer resumes the line
     lda slrChar
     sec                         // C=1 -> A is a request code, not a length
@@ -601,15 +644,25 @@ slrCtpDone:
     rts
 slrReturn:
     jsr slrBlinkReset               // reset blink for clean restart
-    lda readStrBuf; sta kPtr    // restore buffer pointer
+    jsr slrTerminate                // Y = readStrLen
+    lda #0
+    sta readStrLen              // clear global so stale state isn't saved by switchView
+    clc
+    rts
+
+// --- slrTerminate -- null-terminate the line, kPtr past the terminator ---
+//  Out: buffer[readStrLen] = 0, kPtr = that cell + 1, Y = readStrLen.
+//  Clobbers A. X and Y: Y is the length.
+slrTerminate:
+    lda readStrBuf; sta kPtr
     lda readStrBuf+1; sta kPtr+1
-    ldy readStrLen              // Y = return value
-    lda #0; sta readStrLen      // clear global so stale state isn't saved by switchView
-    sta (kPtr),y                // null-terminate
-    // advance kPtr past terminator (like kPrintString convention)
+    ldy readStrLen
+    lda #0
+    sta (kPtr),y
     tya; clc; adc kPtr; sta kPtr
-    bcc slrRts; inc kPtr+1
-slrRts:
+    bcc slrTermDone
+    inc kPtr+1
+slrTermDone:
     rts
 
 // --- slrEnter -- the line's start: a fresh line, or the one left unfinished ---

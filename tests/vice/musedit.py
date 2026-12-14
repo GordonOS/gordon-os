@@ -157,7 +157,17 @@ try:
             break
     s.note("save on half 2: %r" % said)
     s.keys(["v"]); time.sleep(2.5)
-    s.note("back on half 1, its grid is the one it had: %s" % (grid() == grid1))
+    #  A switch keeps the place: half 1 comes back at the window row and cursor line
+    #  half 2 was left at (the note scrolled it), not at the top it opened on. So the
+    #  first check is that it is half 1's own music, without half 2's note; the second
+    #  walks the cursor back to the top and compares the grid with the one it opened on.
+    back = s.screen()
+    s.note("back on half 1: %r -- the left half, without half 2's note: %s" %
+           (back[0], "axelf L" in back[0] and "C-4" not in " ".join(back)))
+    for _ in range(30):
+        s.keys([0x85], gap=0.08)                   # CRSR up, to the tune's top
+    time.sleep(1.0)
+    s.note("back on half 1, at its top: the grid is the one it opened on: %s" % (grid() == grid1))
     s.keys(["q"]); time.sleep(3)
     s.cmd("run musedit axelf", 12)
     s.keys(["v"]); time.sleep(2.5)

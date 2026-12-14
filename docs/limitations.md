@@ -16,15 +16,15 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **263 bytes across 35 pockets** |
+| Free space in the kernel's address space | **330 bytes across 35 pockets** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
-| Largest free pocket that can hold kernel code | **77 bytes** (`$42B7-$4303`, after `sprmult.lib`'s entries); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
-| The `$ECDC-$FC3E` code chain's growth room | **2 bytes** |
+| Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 42 (`$0A76-$0A9F`, the tail of `init`) and 31 (`$527F-$529D`, the loader's growth run); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
+| The `$ECDC-$FC3E` code chain's growth room | **3 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
 
 The space is spent on features, not on waste: **110 jump-table entries**, **213
-documented call addresses**, nine libraries, 14 syscalls, a dynamic loader,
+documented call addresses**, thirteen libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
 
@@ -35,7 +35,7 @@ Two constraints make the last bytes especially awkward:
   size means updating 17 asserts in `main.asm` and every external consumer in the
   same commit — or giving the bytes back as an inert `.fill n, $ea` sled.
 - **A growth pocket is not storage.** Parking a routine at the bottom of the
-  core's 15 bytes leaves the whole core band with no room, and the next change
+  core's 7 bytes leaves the whole core band with no room, and the next change
   fails the build with a block overlap.
 
 **Working with it.** New capability belongs in a **library** — that is what the
@@ -51,18 +51,18 @@ protect this surface, so what is there does not drift.
 
 ---
 
-## 2. The task pool is 28.25 KB
+## 2. The task pool is 28.75 KB
 
-The pool is **113 pages of 256 bytes, `$5300-$C3FF`** (configurable in
+The pool is **115 pages of 256 bytes, `$5300-$C5FF`** (configurable in
 `src/kernel/pool.inc`). Everything a task needs from C64 RAM comes out of it —
 task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 
 - `$2000-$3FFF` beneath it is the **live framebuffer**;
-- `$C400` above it is `scratchBuf`;
+- `$C600` above it is `scratchBuf`;
 - below it, the loader's band leaves 17 bytes — nowhere near a page.
 
 So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
-the kernel, which has 263 free. What that means in practice:
+the kernel, which has 330 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -71,9 +71,9 @@ the kernel, which has 263 free. What that means in practice:
   preserved across eviction by a 32 KB REU block per slot in banks 252-255 — four
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
-- **The big tasks dominate.** `basic` needs roughly 65 pages of the 113 and only
+- **The big tasks dominate.** `basic` needs roughly 106 pages of the 115 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
-  `musedit` needs **108 of the 113** — 72 pages of code plus the libraries it
+  `musedit` needs **109 of the 115** — 71 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
 - **`? already running` is per-task, and a second copy costs the full
@@ -101,11 +101,11 @@ A real field report is the canonical picture:
 
 ```
  0- 18  shell                        (19 pages)
-19- 70  free                         (52)   <- the shell's own libs + gfxdemo's freed 26-page gfx.lib
+19- 70  free                         (52)   <- the shell's own libs + gfxdemo's freed 25-page gfx.lib
 71- 72  gfxdemo code                 ( 2)
 73- 98  free                         (26)
 99-108  libraries parked at the top
-        -> a 65-page load (basic's code) has no 65-page run, although 78 pages are free
+        -> a 63-page load (basic's code) has no 63-page run, although 78 pages are free
 ```
 
 **`pool` cannot show you this.** Its rows and its `used`/`free` totals come from
@@ -131,13 +131,12 @@ a small task is unusable by a bigger one until something of that size — or a
 neighbour's eviction — reclaims it.
 
 **A worked case is the music player.** `sid.lib` is 17 pages and has to load as
-*one run*, so a play from `musedit` succeeds only by evicting the shell and taking
-its 17-page block whole: with the editor up the map is 112 pages held and **one**
-free, and the only 17-page run that can appear is the shell's own. Three more pages
-in the editor and the shell goes at startup instead, `fswrite.lib` lands inside that
-block, and no 17-page run exists at all. A pair's second stream therefore shares the
-editor's three windows rather than taking three of its own — a page DMA per voice
-after each swap, paid in time instead of in pages.
+*one run*, so a play from `musedit` succeeds only in space nothing else holds: the
+editor is **109 of the pool's 115 pages with the library loaded**, and the 17-page run
+comes from what the shell's eviction leaves free — libraries take the top of the pool,
+the editor's code and its window block the bottom, so the middle stays one hole. A pair
+also costs **six** windows here, three for each player stream, rather than sharing one
+set of three: six separate windows mean a swap between the streams needs no page fetch.
 
 **Working with it.** Treat `? no space in pool` as a *placement* problem: `kill`
 what you do not need, or reboot to reset the bitmap. Prefer tasks that exit.
@@ -145,7 +144,7 @@ Keep large tasks out of the way of large loads. And note the other two
 fragmentations in the system: the **REU data area** fragments as files are
 deleted (deletion tombstones an entry, `compact` reclaims the space, and
 `build-reu.ps1` deliberately leaves one gap for the `fscross.bin` bank-crossing
-test), and the **kernel's** 263 free bytes are pockets rather than a region
+test), and the **kernel's** 330 free bytes are pockets rather than a region
 (section 1).
 
 **A play that cannot place `sid.lib` is silent.** A lazy library load that cannot
@@ -243,7 +242,7 @@ Related limits that follow from the same squeeze:
   could not tell a missing library from data. The shell is the exception — it is
   re-entered at its own entry with a fresh stack, so the command is abandoned and
   the prompt returns.
-- **Libraries share the 28.25 KB pool** and are freed only when their refcount
+- **Libraries share the 28.75 KB pool** and are freed only when their refcount
   reaches 0. Eviction can release them, which is what lets `run basic` fit — but
   the reload can then fail on a fragmented or starved pool (`fswrite.lib` needs 8
   contiguous pages).
@@ -313,8 +312,10 @@ you look at any task's surface without changing its code.
   codes. **There are no subdirectories** — they are designed, not built
   ([future-improvements.md](future-improvements.md) §10).
 - **A file's size is a 16-bit field**, so a single file is at most **65,535
-  bytes**, and the data region's capacity is derived from how many banks the REU
-  has (`$3000 + (banks − 10) × $10000`).
+  bytes**, and the data region is fixed at `$3000 + 242 × $10000` (bank 5 `$D000`
+  to the end of bank 247). **The REU must be 16 MB**: boot stops with "needs a 16mb
+  reu" on a smaller one, because the kernel's own banks (248-255) would wrap onto
+  the low banks.
 - **Deletion tombstones an entry**; the space is reclaimed by `compact`.
 - **There is no directory handle.** `kReuDirEntry` reads entry *n* by index and
   every consumer loops `n = 1, 2, …` until it returns `C=1`, which makes every
@@ -503,19 +504,17 @@ Crash protection (§6) is not on that list any more. The reachable half — a ta
 executes `BRK` dies, is reported and is torn down — shipped, and the rest cannot exist
 without an MMU (§8). What remains open there is the checks build, R5 below.
 
-**What the platform and the toolchain do not have yet.** These are the nine items the
+**What the platform and the toolchain do not have yet.** These are the seven items the
 Performance and Space plan closed without starting.
 
 | Missing | Consequence today |
 |---|---|
 | **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
 | **C3. Headless VICE smoke test** | behaviour across the whole system — boot, the shell, commands, display switches — is checked by hand; CI runs the source-only gates and the py65 suite |
-| **P2. Constant tables out of the two big tasks** | `basic` and `musedit` spend code pages on tables the REU could hold |
-| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 115 bytes before a new code page and `musedit` 2, so a feature of any size costs a page that is not there |
+| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 1 byte before a new code page and `musedit` 29, so a feature of any size costs a page that is not there |
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D1. Kernel symbols in the VICE monitor** | the monitor shows addresses only; `main.sym` is loaded by hand |
 | **D2. New-task scaffold** | a new task is a recipe spread over several documents rather than a command |
-| **R4. Refuse to boot on an REU below 16 MB** | the size probe is skipped, so on a 1750/1764 — or VICE without `-reusize 16384` — high-bank addresses wrap onto low ones and silently overwrite task state |
 | **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |
 
 ---
@@ -524,8 +523,8 @@ Performance and Space plan closed without starting.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (263B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
-| Pool is 28.25 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
+| Kernel address space tight (330B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
+| Pool is 28.75 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
 | 8 sprite slots, one 512-byte art run, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |

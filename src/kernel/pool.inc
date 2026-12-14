@@ -5,10 +5,14 @@
 //  build (via tools/assemble-tasks.asm), so POOL_PAGE_SIZE is defined
 //  in exactly one place. Everything below derives from it.
 //
-//  Pool: $5300-$C3FF (113 pages, ~28.25 KB), boxed by the loader/scroll
-//  scratch page at $C400 above and the loader's band ($4310-$52FF) below. No RAM-resident font: glyphs are DMA'd from the REU FS on demand
+//  Pool: $5300-$C5FF (115 pages, ~28.75 KB), boxed by the 512B scratch
+//  buffer at $C600 above and the loader's band ($4310-$52FF) below. No RAM-resident font: glyphs are DMA'd from the REU FS on demand
 //  (fontRecLo/Mid/Hi in kernel RAM), which is what lets the pool run all the
-//  way to $C3FF.
+//  way to $C5FF.
+//
+//  The scratch buffer is 512B because every single-DMA user fits it: the
+//  loader's 256B header page, a 320B pixel row plus a 40B matrix row, and
+//  the char-shadow scroll's 40B rows.
 
 // KickAssembler has no integer log2, so ilog2 counts trailing zero bits
 // recursively: POOL_PAGE_SHIFT = log2(POOL_PAGE_SIZE/256).
@@ -18,7 +22,7 @@
 }
 
 .const POOL_BASE      = $5300
-.const POOL_SIZE      = $7100          // pool range $5300-$C3FF (113 x 256B pages)
+.const POOL_SIZE      = $7300          // pool range $5300-$C5FF (115 x 256B pages)
 .const POOL_PAGE_SIZE = $0100          // allocation granularity (the knob)
 .const POOL_PAGE_SHIFT = ilog2(POOL_PAGE_SIZE >> 8)
 .const POOL_PAGE_MASK = POOL_PAGE_SIZE - 1

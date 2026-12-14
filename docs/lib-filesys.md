@@ -11,7 +11,7 @@ runs — the shell's idle filesystem footprint is 2 pages, not 10.
 | Entries | 3 (`open`, `readAt`, `dirEntry`) | 6 (`format`, `save`, `delete`, `rename`, `create`, `writeAt`) |
 | Load policy | **lazy** | **lazy** |
 | Call indices | 40–42 | 3–8 |
-| Code | 444 B (2 pool pages) | 2,005 B (8 pool pages) |
+| Code | 413 B (2 pool pages) | 2,005 B (8 pool pages) |
 | Source | `src/libs/fsread.asm` | `src/libs/fswrite.asm` |
 
 | Kernel entry points | Library |

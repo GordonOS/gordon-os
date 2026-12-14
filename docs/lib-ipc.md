@@ -239,7 +239,7 @@ which is the same single-owner argument that makes `ipcHead`/`ipcTail` lock-free
   filesystem nothing.
 - **2 extra pool pages** (3 → 5): the frame indices, the length array, and the
   code. That is why the byte rings stay in the pool and the *bulk* path is in
-  REU — a KB-scale byte ring could not be afforded at all (the pool is 113
+  REU — a KB-scale byte ring could not be afforded at all (the pool is 115
   pages).
 
 ### Using it
@@ -396,7 +396,7 @@ output points at the index arithmetic.
 - [`dynamic-libraries.md`](dynamic-libraries.md) — the library system itself
   (refcounts, lazy cold loading, the `LIB_CALLS` ceiling)
 - [`lib-sid.md`](lib-sid.md) — the sibling library, and the opposite extreme:
-  15 pool pages and a mandatory ZP contract
+  17 pool pages and a mandatory ZP contract
 - [`lib-sprite.md`](lib-sprite.md) — the sprite API, whose per-task state lives
   in the *kernel* rather than the library: the shadow belongs to whichever task
   owns the display, and the kernel hands it over when the display changes hands

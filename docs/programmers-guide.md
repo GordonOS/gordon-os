@@ -83,8 +83,8 @@ then re-enters the prompt. A command:
 - **shares the shell's screen** — it finds its parent slot
   (`gettid` → `taskParent[own]` = the shell) and calls `kShareScreen`;
   interactive commands then `kSwitchView` to take keyboard focus;
-- **reads its arguments** from the kernel buffer `cmdArgsBuf` (40 bytes
-  at `$42DC`) — everything after the command word;
+- **reads its arguments** from the kernel buffer `cmdArgsBuf` (38 bytes
+  at `$4276`) — everything after the command word;
 - **exits** when finished (`syscall #0`); the shell's wait loop notices
   the DEAD slot and returns to the prompt.
 
@@ -1098,7 +1098,7 @@ re-enables IRQs):
 This is a mitigation: `doGfxSwitch` is shared by every display-taking task, so the
 bake can happen outside the sprite demos too.
 
-**Text/bitmap coexistence:** Every surface — text or graphics — lives in its own 10 KB REU slot (pixels + matrix + MC color RAM). Only the focused surface occupies the framebuffer. `$C400-$C7FF` scratch belongs to the dynamic loader, not to display.
+**Text/bitmap coexistence:** Every surface — text or graphics — lives in its own 10 KB REU slot (pixels + matrix + MC color RAM). Only the focused surface occupies the framebuffer. `$C600-$C7FF` scratch belongs to the dynamic loader, not to display.
 
 **Clearing:** `kClearBitmap` fills the bitmap surface: pixels are filled with the byte in A (`$00`=clear, `$FF`=all set) and the video matrix (and MC color RAM, if applicable) is cleared to `$00` via REU DMA. When the surface is displayed the framebuffer is filled directly; otherwise the REU slot is filled.
 
@@ -2489,10 +2489,10 @@ The exit releases the surface, so an instance that ends needs no teardown:
 | SID (sound) | Free |
 | CIA #2 (timers, I/O) | The kernel's: Timer A is the frame timer (the NMI), Timer B times raster splits, `$DD00`'s low bits select the VIC bank |
 | CIA #1 Timer B | Free (Timer A used by kernel) |
-| $A000-$BFFF RAM | Free (BASIC ROM banked out; kernel data at $4000-$4FFF) |
-| $4000-$4FFF RAM | The kernel's: published data at `$4000-$4303`, then the dynamic loader's own band `$4310-$5291`, then the task pool from `$5300` |
+| $A000-$BFFF RAM | Not free: `REU_BOUNCE` (`$A000-$BDFF`, the scroll/fill bounce buffer) and dead seed data (`$BE00-$BFFF`) |
+| $4000-$4FFF RAM | The kernel's: published data at `$4000-$4303`, then the dynamic loader's own band `$4310-$527E` (`warmSpriteReset`, `kbScreenGate`, `dlProbeFit` and `dlInstallCursor` follow through `$52EE`, then 17B free to `$52FF`), then the task pool from `$5300` |
 | $D000-$DFFF I/O | Mostly the kernel's: `$D000-$D02E` is written only by the per-frame sprite commit, `$D011/$D016/$D018/$D020-$D026` are per surface or per frame (see [kernel.md](kernel.md) *Frame state*), `$DC04-$DC0E` is the scheduler tick, `$DD00`'s low bits pick the VIC bank and `$DD04-$DD0D` is the frame timer and the raster splits. Free: SID `$D400-$D418`, the POT registers, CIA #1 Timer B |
-| $E000-$FFFF RAM | Free (vectors at $FFFA-$FFFF set by kernel) |
+| $E000-$FFFF RAM | The kernel's: the jump table and resident routines (`$E000-$FFF8`), and the hardware vectors at `$FFFA-$FFFF` |
 
 ---
 
@@ -3735,7 +3735,7 @@ reference consumer:
 > comes back when space frees. A task that must never be swapped away sets
 > `KF_NOT_EVICTABLE`.
 
-The pool is 28.25KB of pool pages (256B each, 113 pages; page size
+The pool is 28.75KB of pool pages (256B each, 115 pages; page size
 configurable via `src/kernel/pool.inc`). BASIC's code alone can fill most
 of the pool (its program RAM lives in the REU working file), so when an
 incoming task doesn't fit, the loader **evicts** resident dynamic tasks
@@ -3767,8 +3767,10 @@ to make room:
 `kMalloc` blocks are allocated from the **bottom** of the pool; libraries from the
 **top** — so a library can never sit between two task blocks and split the free
 space. Sacrificing the *calling* task (e.g. the shell, to fit `basic`) is decided
-by `free + dlCallerPages() >= needed`, and that count includes the libraries the
-caller is the last holder of, because evicting it frees them too. `pool`'s `pg`
+by trying it on the bitmap: the caller's pages and the libraries it is the last holder
+of (evicting it frees them too) are cleared, the whole request is probed for one run,
+and the bits are set again. A count is not enough: a pinned task between the caller
+and the rest of the free space keeps the two apart. `pool`'s `pg`
 column is zero-padded to three digits (`000`-`108`) for exactly this reason, and
 its `owner` column sits one to the right of it.
 
@@ -3785,11 +3787,11 @@ A field report of a failing load is the canonical picture of it:
 
 ```
  0- 18  shell                        (19 pages)
-19- 70  free                         (52)   ← the shell's own libs + gfxdemo's freed 26-page gfx.lib
+19- 70  free                         (52)   ← the shell's own libs + gfxdemo's freed 25-page gfx.lib
 71- 72  gfxdemo code                 ( 2)
 73- 98  free                         (26)
 99-108  libraries parked at the top
-        → a 65-page load (basic's code) has no 65-page run, although 78 pages are free
+        → a 63-page load (basic's code) has no 63-page run, although 78 pages are free
 ```
 
 **What is already done** — the remaining fragmentation is as small as it can get
@@ -3823,7 +3825,7 @@ it is worth at this stage:
 |---|---|
 | Defragment the pool at runtime | Would have to relocate *live* tasks: code (re-applying the hi-byte fixups), ZP, stack, instance data, surfaces and `kMalloc` blocks, with every task frozen. The fixup machinery exists only at load time. It would therefore have to park and cold-restart tasks, non-evictable tasks (the editor) could not be moved at all, and a restart loses the task's data — it would cost more than the fragmentation it repairs. |
 | Non-contiguous allocation (a page list per task) | Every task address computation becomes indirect, plus a per-task page list and a much bigger allocator — effectively a rewrite of `allocFromPool`, `kMalloc` and the loader. |
-| Enlarge the pool | It is boxed: 36B (`$52DC-$52FF`, less than one page) below `POOL_BASE`, `scratchBuf` above `POOL_END`, the live framebuffer at `$2000-$3FFF` beneath that. |
+| Enlarge the pool | It is boxed: 17B free (`$52EF-$52FF`, less than one page) below `POOL_BASE` (`$52CD-$52DB` is `dlProbeFit`, `$52DC-$52EE` is `dlInstallCursor`), `scratchBuf` above `POOL_END`, the live framebuffer at `$2000-$3FFF` beneath that. |
 | Smaller pages (128B) | Reduces waste *inside* a run, but a 16KB task still needs 64 *adjacent* pages; it doubles the bitmap and adds a shift to every page computation. |
 
 **Practical guidance** — long-lived big tasks permanently cost their pages
@@ -3867,9 +3869,9 @@ tasks.
 
 ### Pools
 
-- **The pool** `$5300–$C3FF` (28.25KB) — all relocatable task code, `.lib`
+- **The pool** `$5300–$C5FF` (28.75KB) — all relocatable task code, `.lib`
   libraries and `kMalloc` blocks load here. Page size is configurable via
-  `src/kernel/pool.inc` (currently 256B = 113 pages).
+  `src/kernel/pool.inc` (currently 256B = 115 pages).
 
 **`kMalloc`/`kFree`** are page-granular kernel heap calls (see kernel.md):
 `jsr kMalloc` with `A = pages` returns a page-aligned block in `kPtr`
@@ -3878,7 +3880,7 @@ tasks.
 Blocks are owned by the allocating task, freed on `exit`/`kill`, and
 preserved across pool eviction via the per-slot REU shadow. The `pool`
 shell command prints the live pool map: a header with the pool range
-and total pages (`$5300-$c3ff, 113 pages`), then one row per allocation
+and total pages (`$5300-$c5ff, 115 pages`), then one row per allocation
 (task code, program-RAM, malloc blocks, libraries — owner, start page,
 length), and the used/free totals at the **bottom**, accumulated from
 the listed rows so the totals always match the listing.
@@ -3941,7 +3943,7 @@ There is no debugger in the kernel, no `printf` and no file to log to. What ther
 |---|---|
 | `task N crashed at $XXXX` after your command | a `BRK` anywhere in the task: `irqHandler` (or the NMI, for a `BRK` it took over) records the slot in `crashSlot` and the address in `crashPcLo/Hi`, kills the task through `sysKill`, and the shell prints it after the next command. A wild `JMP` or store is **not** caught — there is no MMU |
 | `ps` | slot, priority, entry address, name, code size, and state: `(paused)`, `shared`, `swp` |
-| `pool` | every page by owner — the fastest way to see a library you did not mean to hold, or a `kMalloc` you never freed |
+| `pool` | every page by owner, one row per block in page order — the fastest way to see a library you did not mean to hold, or a `kMalloc` you never freed |
 | `dir`, `fsinfo` | what your task actually wrote, and how much FS is left |
 
 A task that dies silently is usually one with **no screen**: it cannot report

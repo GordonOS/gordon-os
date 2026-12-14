@@ -17,6 +17,9 @@
 boot:
     // Seed all char shadows with default tail data so
     // no screen ever reads garbage D020/D021 from REU.
+    //   The 1KB source ($C400-$C7FF) is the pool's top 512B and then
+    //   scratchBuf; the byte content is dead (see the header), only the
+    //   length and the $C7FE/$C7FF tail placement matter.
     // SEI: the scheduler's context-switch REU DMAs must not interleave
     // with these direct register pokes (M4).
     sei
@@ -26,8 +29,8 @@ boot:
     sta $C7FF                   // scratch tail: D021
     ldx #0
 bootSeedLoop:
-    lda #SCRATCH_ADDR_LO; sta $df02
-    lda #SCRATCH_ADDR_HI; sta $df03
+    lda #BOOT_SEED_SRC_LO; sta $df02
+    lda #BOOT_SEED_SRC_HI; sta $df03
     txa; asl; asl               // slot x 4 = REU hi offset
     clc; adc #>REU_CHAR_SHADOW
     sta $df05                   // REU hi = $A0 + slotx4

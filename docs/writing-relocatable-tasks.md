@@ -135,7 +135,7 @@ at `$5100`, and the body contains `lda #>msg` where `msg` lands at `$5120`:
 adds with `ADC`, discarding the carry — so a task can also load *below* its
 origin. A task declares its nominal origin in the header — say `$C200` — so its code is assembled at `$C300`
 (`$C200` plus its header page), while the pool it is loaded into sits at
-`$5300-$C3FF`. Placed at `$A900`, say, the delta is `$A9 − $C3 = $E6`
+`$5300-$C5FF`. Placed at `$A900`, say, the delta is `$A9 − $C3 = $E6`
 (−26 in 8 bits); `$C3 + $E6` = `$1A9`, and dropping the carry leaves `$A9`.
 This works as long as the whole image stays inside one 64 KB address space,
 which it always does.
@@ -525,10 +525,11 @@ use in the 16-bit `libMask` at `+10`:
 | 8 | `mouse.lib` | `$0100` | eager |
 | 10 | `joy.lib` | `$0400` | lazy |
 | 11 | `screen.lib` | `$0800` | lazy — `kShareScreen` is in it, so **every command that shares the shell's screen declares this bit** |
+| 12 | `sprmult.lib` | `$1000` | eager |
 
-`gfx.lib`, `fp.lib`, `sprite.lib` and `mouse.lib` load at spawn; the rest are
+`gfx.lib`, `fp.lib`, `sprite.lib`, `mouse.lib` and `sprmult.lib` load at spawn; the rest are
 pulled in on the first call to one of their entries. The authority is the
-`libEager` byte table in `src/main.asm` — `lib 2`, `lib 3`, `lib 7` and `lib 8`
+`libEager` byte table in `src/main.asm` — `lib 2`, `lib 3`, `lib 7`, `lib 8` and `lib 12`
 are non-zero there.
 
 ⚠️ **Bits 5 and 6 come with caller obligations.** `sid.lib` keeps the player's
@@ -605,7 +606,7 @@ is simpler than declaring ZP, ask for `data_size` and use `dataPtr`.
 dispatcher is `syscall`. Write `lda #SYS_GETTID` / `jsr syscall`, not
 `lda #7` — the `SYS_*` constants live in `src/kernel/syscalls.inc`, which both
 the kernel build and the task pipeline import, and they must match the
-dispatcher table in `src/kernel/syscall.inc`. Syscalls 8-11 are reserved no-ops
+dispatcher table in `src/kernel/syscall.inc`. Syscalls 8 and 9 are reserved no-ops
 and are deliberately not named. (These are **not** the loader error codes that
 `kDynLoad` returns in `kArg` — different numbering at the same values.)
 
@@ -669,10 +670,12 @@ page in the high byte -- a table of short, fixed-width words is the other shape
 that pays: nothing else indexable is needed and the read is one DMA per word.
 
 The shell does the same with a 32-byte slot (`shell.msg`,
-`tools/gen-shell-msgs.py`), and it is worth reading for the two decisions that
+`tools/gen-shell-msgs.py`), and so does BASIC (`basic.msg`, `tools/gen-basic-msgs.py`:
+two code pages, and an error code is twice its message's slot, so no table is left
+behind). The shell's is worth reading for the two decisions that
 move the most: a `printMsg(S_X)` site is one index and one call, 5 bytes, where the
 `block + offset` sequence it replaced was 19, so the text **and** its addressing
-both leave the image (18 pages to 14); and the messages that describe a *filesystem
+both leave the image (the shell's code is 17 pages); and the messages that describe a *filesystem
 failure* stay in the task, because a message read from the filesystem cannot report
 that the filesystem is what failed. A second trap is a task's entry label: the
 code-size field is `end - entry`, so a helper placed BEFORE the entry falls outside
@@ -1212,8 +1215,8 @@ approaches.
 
 | | |
 |---|---|
-| Pool base / size | `POOL_BASE = $5300`, `POOL_PAGES = 113` × 256B = 28,928 bytes |
-| Origin field | **nominal only.** The loader places the code wherever the pool has room and uses `origin` solely to compute the fixup delta — a task may declare `$C200` and still load into the `$5300-$C3FF` pool. |
+| Pool base / size | `POOL_BASE = $5300`, `POOL_PAGES = 115` × 256B = 29,440 bytes |
+| Origin field | **nominal only.** The loader places the code wherever the pool has room and uses `origin` solely to compute the fixup delta — a task may declare `$C200` and still load into the `$5300-$C5FF` pool. |
 | Allocation | **contiguous pages only** — this is why `? no space in pool` can appear with free pages remaining |
 | Placement | **task code/RAM/`kMalloc` grow up from the bottom; libraries come down from the top.** An exiting task's pages always rejoin the contiguous task region, and a library can never sit between two task blocks. Neither kind reserves pages, and both directions make the same fit decision — a load fails only when no run of that size exists |
 | Diagnosing `? no space in pool` | `pool`'s used/free come from the **tables**, so a correct-looking `pool` with a failing load means *placement*, not shortage. Compare the `pg` column with a fresh boot: a library whose `pg` moved (e.g. `19` → `59`) was freed and re-loaded, i.e. its declaring task was evicted. Check the largest free **run** too — `basic` needs 65 contiguous pages for its code alone |

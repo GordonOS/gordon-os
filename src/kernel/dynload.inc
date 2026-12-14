@@ -53,20 +53,24 @@ afpInitLo:
     sta kArg+6                  // lowest fit: startPage candidate
 
 afpScan:
-    // For each candidate start, check `pages` consecutive bits.
-    lda #0
-    sta kArg+5                  // page counter (preserved across poolBitCheck)
+    // Check the candidate's `pages` bits from its TOP page down, so the first used
+    // page found is the highest one in the window: no start below it can succeed
+    // (lowest fit) and none above it whose run reaches it (highest fit), so the
+    // next candidate skips straight past it. Same answer as trying every start in
+    // turn, without re-reading a window for each one (a failing search over a
+    // fragmented pool was ~140k cycles under the load path's SEI).
+    lda kArg+4
+    sta kArg+5                  // offset + 1 (preserved across poolBitCheck)
 
 afpChk:
+    dec kArg+5
     lda kArg+5
     clc
     adc kArg+6                  // A = startPage + offset
     jsr poolBitCheck            // C=1 if already set
-    bcs afpNext
-    inc kArg+5
+    bcs afpNext                 // used: kArg+5 = its offset in the window
     lda kArg+5
-    cmp kArg+4
-    bcc afpChk
+    bne afpChk
 
     // All clear -- set the bits and return.
     lda #0
@@ -85,21 +89,28 @@ afpSet:
     rts
 
 afpNext:
-    lda dlAllocHi
-    bne afpNextHi
-    inc kArg+6
-    // Check if startPage + pages > totalPages
     lda kArg+6
     clc
-    adc kArg+4
+    adc kArg+5                  // A = the used page (start + offset)
+    ldx dlAllocHi
+    bne afpNextHi
+    // lowest fit: the next start is the page above the used one
+    sec
+    adc #0                      // + 1
+    sta kArg+6
+    clc
+    adc kArg+4                  // start + pages (<= 230: no carry)
     cmp #POOL_PAGES+1           // if start+pages > total, C=1
     bcs afpFull
     jmp afpScan
 
 afpNextHi:
-    lda kArg+6                  // highest fit: walk candidates down to 0
-    beq afpFull                 // exhausted -> no run of `pages` exists
-    dec kArg+6
+    // highest fit: the next run must end below the used page, so it starts at
+    // used - pages; a used page below `pages` leaves no room for one
+    sec
+    sbc kArg+4
+    bcc afpFull
+    sta kArg+6
     jmp afpScan
 
 afpFull:
@@ -183,27 +194,6 @@ ffpLoop:
     dec kArg+4
     jmp ffpLoop
 ffpDone:
-    rts
-
-// --- markPagesUsed -- set bits for data-region reservation pages (section 3.3) ---
-//  Input:  X = startPage, Y = pages
-//  Clobbers: A, X, Y, kArg+4, kArg+6 (poolBitSet ends in `tax`)
-markPagesUsed:
-    stx kArg+6
-    sty kArg+4
-
-mpuLoop:
-    lda kArg+4
-    beq mpuDone
-    lda kArg+6
-    clc
-    adc kArg+4
-    sec
-    sbc #1
-    jsr poolBitSet
-    dec kArg+4
-    jmp mpuLoop
-mpuDone:
     rts
 
 // ==========================================
@@ -527,18 +517,17 @@ dlSlotOk:
     bcc dlFoundFile
     jmp dlErr5
 dlFoundFile:
-    sei                         // reuFindFile returns CLI'd -- keep load atomic
+    sei                         // the load runs atomic from here, whatever the caller held
     // Step 0.5: DMA the 256-byte header page to scratchBuf
     lda #0; sta kArg+6
     lda #1; sta kArg+7
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
-    jsr reuDmaRange
-    sei                         // reuDmaRange returns CLI'd -- keep load atomic
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
+    jsr reuDmaRange             // gives the caller's I back: still SEI'd
 
     // Step 1: Parse header from scratchBuf
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr dynParseHeader
     bcc dlHdrOk
     jmp dlRts                    // kArg already set (1=bad magic, 2=bad ver)
@@ -1018,8 +1007,7 @@ dlcRamDone:
     lda dlcSizeLo; sta kArg+6
     lda dlcSizeHi; sta kArg+7
     jsr dlInstallCursor
-    jsr reuDmaRange             // kPtr = load_addr (dest preserved)
-    sei                         // reuDmaRange returns CLI'd -- keep load atomic
+    jsr reuDmaRange             // kPtr = load_addr (dest preserved); still SEI'd
 
     // Fixup application -- the table follows the code body, so it is DMA'd in
     // chunks of 128 fixups (256 bytes) and the count is not bounded by the
@@ -1050,18 +1038,17 @@ dlcFixPartial:
     sta kArg+6
     lda #0; sta kArg+7
 dlcFixDma:
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
     jsr dlInstallCursor         // reuFsPtr = dlFsSave (see the helpers)
-    jsr reuDmaRange             // fixup chunk -> $C400
-    sei                         // reuDmaRange returns CLI'd -- stay atomic
+    jsr reuDmaRange             // fixup chunk -> scratchBuf; still SEI'd
     // advance the load cursor by the chunk byte length (kArg+6/+7 survive)
     :FSAdd16(dlFsSave, dlFsSave, kArg+6, kArg+7)
     // reload kPtr = load_addr from scratch (chunk DMA clobbered it)
     lda dlcLoadLo; sta kPtr
     lda dlcLoadHi; sta kPtr+1
-    lda #<$C400; sta srcPtr
-    lda #>$C400; sta srcPtr+1   // srcPtr = current chunk
+    lda #<scratchBuf; sta srcPtr
+    lda #>scratchBuf; sta srcPtr+1   // srcPtr = current chunk
 dlcFixApply:
     lda dlChunkCnt
     beq dlcFixLoop              // chunk exhausted -> next chunk
@@ -1579,14 +1566,13 @@ dlrNameExt:                     //   name is truncated here, which makes the res
     ldy dlRegSlot               // reuFindFile clobbered Y -- reload scan slot
     jmp dlrNext
 dlrFound:
-    sei                         // reuFindFile returns CLI'd
+    sei                         // atomic from here, whatever the caller held
     lda #0; sta kArg+6
     lda #1; sta kArg+7
-    lda #<$C400; sta kPtr
-    lda #>$C400; sta kPtr+1
-    jsr reuDmaRange
-    sei
-    lda #<$C400; sta kPtr
+    lda #<scratchBuf; sta kPtr
+    lda #>scratchBuf; sta kPtr+1
+    jsr reuDmaRange             // gives the caller's I back: still SEI'd
+    lda #<scratchBuf; sta kPtr
     lda #>scratchBuf; sta kPtr+1
     jsr dynParseHeader
     bcc dlrHdrOk
@@ -2290,33 +2276,34 @@ dlRollMaskHi: .byte 0
 //  branches past +/-128 and KickAssembler re-emits them as 5-byte
 //  trampolines -- that bloat ate the region's slack).
 
-// --- dlCallerPages -- pool pages that evicting the CALLER would free ----
-//  Output: A = pages (0 when the caller has no dyn-table entry).
-//  Counts the caller's code pages (or its shared reentrant block) PLUS the
-//  pages its declared libraries give back: eviction runs dlEvLibs, which
-//  frees every lib the caller is the last holder of. That second part is
-//  not optional book-keeping -- with libraries allocated from the TOP of the
-//  pool those pages are outside the free space, so a code-only count refuses
-//  loads that would actually fit once the caller is sacrificed (`run basic`
-//  needs 99 pages: 78 free + 19 caller = 97, so a code-only count refuses it).
-//  The lib part is exact: dlLibRelease only frees refcount-1 libs. Clobbers
-//  A, X, Y, kArg+7, dlLibTmp, dlLibTmp2 (see dlCallerAddLibs).
-dlCallerPages:
-    lda curTask
-    jsr dynFindByTaskId         // C=0 -> A = dyn slot
-    bcs dlCpNone
-    tay
-    lda dynTaskResidency,y
+// --- dlScLibs -- dlSeCaller's second half: the libraries the caller frees ---
+//  Every library the caller declares, holds alone (libRefCount 1) and has resident
+//  -- exactly what dlLibRelease frees when it is evicted. Input: dlLibTmp2 = the
+//  caller's dyn slot, dlSeMode as dlSeCaller's. Clobbers A, X, Y, kArg+4, kArg+6,
+//  dlLibTmp.
+dlScLibs:
+    ldx #0
+dlSlLoop:
+    jsr dleBitSet               // Z=0 -> declared (X preserved)
+    beq dlSlNext
+    lda libRefCount,x
+    cmp #1
+    bne dlSlNext                // shared: the eviction keeps it
+    lda libStartPage,x
     cmp #$FF
-    beq dlCpTcb
+    beq dlSlNext                // not resident: nothing to free
+    txa
+    pha
+    ldy libPages,x
+    lda libStartPage,x
     tax
-    lda resPageCount,x          // shared reentrant code -- all instances swap
-    jmp dlCallerAddLibs
-dlCpTcb:
-    lda dynTaskPageCount,y
-    jmp dlCallerAddLibs         // + the pages its libs release
-dlCpNone:
-    lda #0
+    jsr dlSeRange               // X = start, Y = pages
+    pla
+    tax
+dlSlNext:
+    inx
+    cpx #MAX_LIBS
+    bcc dlSlLoop
     rts
 
 // --- dlSelfEvictOk -- may the pre-evict loop sacrifice the caller? ------
@@ -2324,30 +2311,29 @@ dlCpNone:
 //  the caller protected (dlNoSelfEvict = 1); this decides whether lifting
 //  that protection can still make the load fit. If it cannot, the caller
 //  must be left alone so it survives to report the error -- otherwise its
-//  own code is freed, nothing is left to print the error, and the
-//  scheduler warm-reboots.
+//  own code is freed, nothing is left to print the error, and the load ends
+//  in dlSelfEvictedExit: the caller is swapped back in and cold-restarts,
+//  and the user sees no message.
+//  The test is the layout the eviction would leave: the caller's pages and the
+//  libraries only it holds are cleared in poolBitmap, the WHOLE request is
+//  probed, and the bits are set again. A page count is not enough -- the caller's
+//  pages only help when they join the free space into one run, and a pinned task
+//  between them and the rest of the free space means they never will.
 //  Output: C=1 = allowed (protection lifted -- the caller is now evictable)
-//          C=0 = refused (already pass 2, or the caller's pages cannot help)
-//  The test is PLACEMENT, not a page count: the sacrifice only helps when the
-//  space left can host a run of `dlPreNeed` once the caller's pages cover the
-//  shortfall -- free pages split into runs smaller than the request are free
-//  space the request cannot use. A sacrifice that cannot help must be refused,
-//  because it is irreversible: the caller's code pages are freed, so the load
-//  cannot return to it and the shell's own "? no space in pool" is lost.
-//  Clobbers A, X, Y, kArg, kArg+4, kArg+5, kArg+6.
+//          C=0 = refused (already pass 2, or no run would appear)
+//  Clobbers A, X, Y, kArg+4, kArg+5, kArg+6, dlLibTmp, dlLibTmp2.
 dlSelfEvictOk:
     lda dlNoSelfEvict
     beq dlSeNo                  // pass 2 -> genuinely impossible, don't loop
-    jsr dlCallerPages
-    sta kArg                    // stash (dlProbeFit clobbers kArg+4..+6)
-    lda dlPreNeed
-    sec
-    sbc kArg                    // shortfall the free space must cover
-    bcc dlSeAllow               // caller's pages cover the whole request
-    tax
-    jsr dlProbeFit              // C=1 -> no run would appear: refuse
+    lda #0
+    jsr dlSeCaller              // clear the caller's pages, as its eviction would
+    ldx dlPreNeed
+    jsr dlProbeFit              // C=0: the whole request would have its run
+    php
+    lda #1
+    jsr dlSeCaller              // and set them again: nothing is evicted yet
+    plp
     bcs dlSeNo
-dlSeAllow:
     lda #0
     sta dlNoSelfEvict           // caller evictable now -- retry the loop
     sec
@@ -2355,6 +2341,7 @@ dlSeAllow:
 dlSeNo:
     clc
     rts
+dlSeMode: .byte 0               // dlSeRange: 0 = clear the pages, else set them
 
 // --- dlSelfEvictedExit -- the caller's own code was swapped out --------
 //  The caller can never return to itself, but abandoning the load with
@@ -2363,10 +2350,11 @@ dlSeNo:
 //  its entry -- and reschedule to them, so a failed load costs a restart
 //  of the affected task instead of the whole OS.
 //  The error code cannot travel with that restart (dlRestore destroys
-//  kArg), so it is drawn into the CALLER's own surface slot first: that
-//  slot is what dlRestore swaps back in, so the restored screen carries
-//  the code where the user can read it. Without it a failed load is
-//  completely silent -- no caller is left to report it.
+//  kArg) and no caller is left to print it, so a load that ends here is
+//  silent: the caller restarts at its entry with nothing on screen to say
+//  why. dlSelfEvictOk keeps that to loads that should have fitted -- it only
+//  lifts the caller's protection when a trial on the bitmap shows the whole
+//  request would then have its run.
 dlSelfEvictedExit:
     sei                         // atomic: the caller's code is already freed
     jsr dlRestore               // restores every swapped task that fits

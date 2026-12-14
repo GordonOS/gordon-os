@@ -228,7 +228,7 @@ Output: one `tasks-out/<name>.bin` per manifest entry. The generator prints each
 task's **version, code size and fixup count** and runs a relocation self-check
 (`relocation verification OK`) before writing, so the build fails instead of
 emitting a binary that is not genuinely position-independent. Counts vary with
-the source: `sidrst` carries **0** fixups, the `.com` commands a
+the source: `sidrst` carries **8** fixups, the `.com` commands a
 handful, and the large tasks (`basic`, `edit`) many hundreds.
 `tasks-out/` lives outside `build/` so a VS64 clean build doesn't delete it.
 
@@ -699,7 +699,7 @@ at 255 frames (`grknoid`'s countdowns are sixteen bits and its motion needs no c
 
 **Above 200% applies to the emulator only, and is not recommended.** A real machine takes no
 speed setting: `REU-C64U.bin` declares 100, which is the machine's own speed. The caveat is
-for VICE's `-speed`. The music is the reason: `sidlib` answers a faster machine by dropping
+for VICE's `-speed`. The music is the reason: `sid.lib` answers a faster machine by dropping
 the tune whole octaves, and one octave is all `-speed 200` needs. At `-speed 400` or
 `-speed 800` the tune would need two or three, which takes its notes below the SID's usable
 range, so the pitch would come out wrong. `gortris`' and `godzi`'s frame counts are at the
@@ -774,12 +774,12 @@ run basic              ← open/create the BASIC working file (basicwrk)
   it, whose frame hook changes the background and the border every 8 lines in 17 splits a
   frame, with the bars bouncing. `q` exits.
 - **`godzi`** (pinned — `KF_NOT_EVICTABLE`, so pool eviction never swaps it out) — a port of the stand-alone demo in `reference/godzi.asm` / `reference/main.asm`: a black boat-shaped walker crosses the screen (its 9-bit x walks through the x=256 boundary, which is what the reference's `$D010` phase did) while a black "Godzilla" flaps between two poses. Four sprite slots — the reference's own layout, the walker being two overlapping, X-expanded layers (black rigging over a light-blue hull: `$D028`, the colour register both reference files forgot to write) — art from `boat.spr`/`godzi.spr`, and one update per **displayed frame**. Its music is its own: it declares `sid.lib` and calls `kSidPlay` **directly** from a thread child — the arrangement `gortris` uses, with no `sidplay` and no `sidrst` involved — and it **streams** *both* tunes from the REU (it looks up `commodo` for mode 1 and `fsonata` for mode 2 at startup and shares one three-page window block between them), so `1`/`2` switching the look switches the song with it by rewriting three bytes of the player's config: no re-load, no allocation, no gap in the music. `q` sets the child's quit flag, hushes the SID, reaps the child and frees the window pages, so nothing is left playing. `1`/`2` switch between the two reference looks live (`run godzi 2` starts in mode 2 — the airborne, shimmering Godzilla), `q` exits. It is deliberately **single-instance for the SID**: a second `run godzi` gets `? already running`, because it holds the chip — the library's claim *and* the SID registers — for its whole life. (The sprite side needs no guard: `godzi` may run beside `sprdemo`.) (`kill`ing it from the shell skips the hush, but `kill` silences the chip itself for a task that declared `sid.lib` — so a killed demo leaves no drone either.) See `src/tasks/dynamic/godzi.inc` for the full source
-- **`sidplay`** — plays a COMPUTE!'s Enhanced Sidplayer `.mus` song from the REU FS (`run sidplay commodo` / `run sidplay fsonata` / `run sidplay tetris`) through **`sid.lib`** (the player body lives in the library; the task is a 740-byte wrapper that finds the tune and calls `kSidPlay`, streaming it from the REU when it is bigger than three pages — so a tune of any size up to the filesystem's 64 KB plays). Single-instance, no screen. Optional `delay` arg slows it down (`run sidplay commodo 2` = half speed) to compensate for VICE warp, and an optional `repeats` arg decides how many times it plays: `0` = forever (until killed), `1` = once (the default), `2`-`255` = that many. Download thousands more songs at https://www.c64music.co.uk/ — drop a `.mus` (base name ≤ 7 chars) into `music/`, rebuild the REU image, then `run sidplay <name>`. A `.str` with the same base name is seeded beside it; that is the right-channel half of a two-chip tune, and `sidplay` plays a pair on both chips when one is present — mode `3` forces it, mode `4` plays the left channel alone, and mode `5` mirrors the `.mus` to both chips. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` on a temporary screen and waits for a key rather than exiting silently. Fifteen tunes ship in all: `commodo`, `fsonata`, `seffsng`, `tambrn`
+- **`sidplay`** — plays a COMPUTE!'s Enhanced Sidplayer `.mus` song from the REU FS (`run sidplay commodo` / `run sidplay fsonata` / `run sidplay tetris`) through **`sid.lib`** (the player body lives in the library; the task is a 1,117-byte wrapper that finds the tune and calls `kSidPlay`, streaming it from the REU when it is 1 KB or more (a smaller tune is buffered whole, at most four pages) — so a tune of any size up to the filesystem's 64 KB plays). Single-instance, no screen. Optional `delay` arg slows it down (`run sidplay commodo 2` = half speed) to compensate for VICE warp, and an optional `repeats` arg decides how many times it plays: `0` = forever (until killed), `1` = once (the default), `2`-`255` = that many. Download thousands more songs at https://www.c64music.co.uk/ — drop a `.mus` (base name ≤ 7 chars) into `music/`, rebuild the REU image, then `run sidplay <name>`. A `.str` with the same base name is seeded beside it; that is the right-channel half of a two-chip tune, and `sidplay` plays a pair on both chips when one is present — mode `3` forces it, mode `4` plays the left channel alone, mode `5` mirrors the `.mus` to both chips, and mode `6` plays it on the second chip alone. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` on a temporary screen and waits for a key rather than exiting silently. Sixteen tunes ship in all: `commodo`, `fsonata`, `seffsng`, `tambrn`
   and `tetris`, plus ten from the Compute's Gazette Sid Collection — `katmand`,
   `immig` and `firstdt` (which `grknoid` plays), `ringmod`, `syncmod`, `layla` and
   `daytrip`, the archive's own examples of the player's modulation features, and
   `axelf`, `jmsbnd` and `fuguegm`, the three six-voice pairs that ship with their `.str` right
-  channels for the two-chip player.
+  channels for the two-chip player, and `thetune`, the editor's own small example.
   Each source is credited in `NOTICE`.
 - **`gortris`** — **Tetris**, a port of the game logic of Wiebo de Wit's `tetris.c64`
   (MIT; the art is ours, drawn with the kernel's glyphs, because the reference is
@@ -893,7 +893,7 @@ run basic              ← open/create the BASIC working file (basicwrk)
   `TIMEOUT` rather than hanging. See [lib-ipc.md](lib-ipc.md)- **`shell`** — interactive shell (auto-started at boot via `kDynLoad`; **re-entrant**
   each instance allocates its own surface)
 
-**Pool eviction:** the pool is 28.25KB of pool pages (256B each, 113 pages;
+**Pool eviction:** the pool is 28.75KB of pool pages (256B each, 115 pages;
 page size configurable via `src/kernel/pool.inc`). When `run` loads a task
 that doesn't fit, the loader evicts the largest resident task (swaps its
 code out — `ps` marks it `swp`) and restores every evicted task
