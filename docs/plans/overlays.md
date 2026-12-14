@@ -282,7 +282,7 @@ movable figure is lower than the gross one.
 code loses ~2.0 KB of overlay code and gains ~1.3 KB of window and ~0.2 KB of manager and stubs:
 **~2 pages**. With the line editor too (window unchanged): **~6-7 pages**. Moving the data
 buffers in the code image (`fioBuf` 256 B, `ibuffs` 128 B, `eb2Block` 141 B) out to the
-instance buffer or a `kMalloc` block is a separate lever (P2) worth ~2 more.
+instance buffer or a `kMalloc` block is a separate lever worth ~2 more.
 
 **`musedit`**
 

@@ -504,14 +504,13 @@ Crash protection (§6) is not on that list any more. The reachable half — a ta
 executes `BRK` dies, is reported and is torn down — shipped, and the rest cannot exist
 without an MMU (§8). What remains open there is the checks build, R5 below.
 
-**What the platform and the toolchain do not have yet.** These are the eight items the
+**What the platform and the toolchain do not have yet.** These are the seven items the
 Performance and Space plan closed without starting.
 
 | Missing | Consequence today |
 |---|---|
 | **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
 | **C3. Headless VICE smoke test** | behaviour across the whole system — boot, the shell, commands, display switches — is checked by hand; CI runs the source-only gates and the py65 suite |
-| **P2. Constant tables out of the two big tasks** | `basic` and `musedit` spend code pages on tables the REU could hold |
 | **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 115 bytes before a new code page and `musedit` 2, so a feature of any size costs a page that is not there |
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D1. Kernel symbols in the VICE monitor** | the monitor shows addresses only; `main.sym` is loaded by hand |
