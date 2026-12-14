@@ -45,11 +45,12 @@
 .const HMATCHC  = 168    // 1 byte:  directory entries matching the word
 .const HMATCHL  = 169    // 2 bytes: the one matching entry (lo, hi)
 .const HDIRI    = 171    // 2 bytes: the directory entry being read (lo, hi)
+.const POOLCUR  = 173    // 1 byte:  pool listing -- the page whose rows print this pass
 
 //  The instance buffer must cover the whole offset block above. This is the
 //  check that keeps SHELL_DATA_SIZE (shell.asm, emitted in the header) honest:
 //  add an offset without enlarging the buffer and the build stops here.
-.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, HDIRI + 2
+.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, POOLCUR + 1
 
 //  pcPool's shared-record dedup packs one bit per residency record into the
 //  single-byte POOLRS bitmask (pcPoolDynBit) -- MAX_RESIDENTS must stay <= 8
@@ -158,8 +159,8 @@ shellMain:
     sta (dataPtr),y             // no remembered line
 shRead:
     // kPtr = dataPtr + LINEBUF (pointer to line buffer)
-    lda dataPtr; clc; adc #LINEBUF; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
     ldx #$80 + 79               // 80-char buffer, bit 7: the line-editor keys
     jsr kReadString             // Y = length, or C=1 and A = a request code
     bcs shRequest
@@ -439,13 +440,8 @@ pcMe:
     jsr kPrintString
     lda #$20; jsr kPrintChar   // space
     lda #'['; jsr kPrintChar
-    lda dataPtr
-    clc
-    adc #DECBUF+1
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1                  // kPtr = decBuf+1 (3 digits + null)
+    lda #DECBUF+1
+    jsr scrPtr                  // kPtr = decBuf+1 (3 digits + null)
     ldy #DECBUF
     lda (dataPtr),y             // task ID -> A
     jsr kByteToDec              // decimal at (kPtr), Y=length
@@ -690,22 +686,22 @@ pcfActive:
     :printMsg(S_FS_ACTIVE)
     // Print bank count (16-bit) as 4 hex digits
     lda #'$'; jsr kPrintChar
-    lda dataPtr; clc; adc #DECBUF; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #DECBUF
+    jsr scrPtr                  // kPtr = dataPtr + DECBUF
     lda reuTotalBanks+1; jsr kByteToHex
-    lda dataPtr; clc; adc #DECBUF+2; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #DECBUF+2
+    jsr scrPtr                  // kPtr = dataPtr + DECBUF+2
     lda reuTotalBanks; jsr kByteToHex
-    lda dataPtr; clc; adc #DECBUF; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #DECBUF
+    jsr scrPtr                  // kPtr = dataPtr + DECBUF
     ldy #4
     lda #0; sta (kPtr),y
     jsr kPrintString
     // Print size
     :printMsg(S_SIZE)
     // Get size from slot 0: capacity - nextFreeOffset
-    lda dataPtr; clc; adc #LINEBUF; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #LINEBUF
+    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
     lda #0; ldx #0; jsr kReuDirEntry   // slot 0 -> kArg+3/+4/+5 = nextFreeOffset
     bcs pcfDone                 // slot 0 unreadable (or filesys.lib failed --
                                 //   that message is out already): report no size
@@ -719,11 +715,11 @@ pcfActive:
     lda dataPtr; sta kPtr
     lda dataPtr+1; sta kPtr+1
     lda kArg+5; jsr kByteToHex           // +0,+1
-    lda dataPtr; clc; adc #2; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #2
+    jsr scrPtr                  // kPtr = dataPtr + 2
     lda kArg+4; jsr kByteToHex           // +2,+3
-    lda dataPtr; clc; adc #4; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #4
+    jsr scrPtr                  // kPtr = dataPtr + 4
     lda kArg+3; jsr kByteToHex           // +4,+5
     lda dataPtr; sta kPtr
     lda dataPtr+1; sta kPtr+1
@@ -742,6 +738,11 @@ pcPool:
     // Used/free are accumulated from the rows below (tasks, program-RAM,
     // malloc, libraries) into PCSLOT and printed at the BOTTOM, so the
     // totals always match the listing above them.
+    // The rows print in page order: one pass per pool page (POOLCUR), each
+    // running the four scans and printing only the rows that START on that
+    // page. A row starts on exactly one page, so it prints -- and is counted
+    // -- once; 115 passes over a few dozen table entries is nothing for a
+    // command a person types.
     ldy #PCSLOT
     lda #0
     sta (dataPtr),y
@@ -767,6 +768,10 @@ pcPool:
     :printMsg(S_LIST_SEP)
     jsr kNewline
     jsr kNewline
+    ldy #POOLCUR
+    lda #0
+    sta (dataPtr),y
+pcPoolPage:
     // code regions (dyn tasks)
     ldx #0
 pcPoolDynLp:
@@ -788,6 +793,8 @@ pcPoolDynLp:
     tax                          // X = residency index
     lda resStartPage,x
     ldy #POOLPG; sta (dataPtr),y
+    jsr pcPoolIsCur
+    bne pcPoolDynSkip            // starts on another page: a later pass
     lda resPageCount,x
     ldy #POOLLEN; sta (dataPtr),y
     // Shared reentrant code: count the pages once per residency record.
@@ -820,17 +827,20 @@ pcPoolDynSeen:
 pcPoolDynSingle:
     lda dynTaskStartPage,x       // X still = dyn slot
     ldy #POOLPG; sta (dataPtr),y
+    jsr pcPoolIsCur
+    bne pcPoolDynSkip            // starts on another page: a later pass
     lda dynTaskPageCount,x
     ldy #POOLLEN; sta (dataPtr),y
 pcPoolDynRow:
     ldy #POOLM; lda #0; sta (dataPtr),y
     jsr pcPoolAdd
     jsr pcRegLine
+pcPoolDynSkip:
     pla
     tax                          // restore dyn slot
 pcPoolDynNext:
     inx
-    bne pcPoolDynLp
+    jmp pcPoolDynLp              // the cpx at the top ends the loop
 pcPoolDynDone:
     // program-RAM blocks (KF_MALLOC_RAM) -- one per dyn slot
     ldx #0
@@ -849,6 +859,8 @@ pcPoolRamLp:
     ldy #POOLID; sta (dataPtr),y
     lda dynTaskRamStartPage,x
     ldy #POOLPG; sta (dataPtr),y
+    jsr pcPoolIsCur
+    bne pcPoolRamNext
     lda dynTaskRamPages,x
     ldy #POOLLEN; sta (dataPtr),y
     ldy #POOLM; lda #1; sta (dataPtr),y
@@ -876,6 +888,8 @@ pcPoolMallocLp:
     ldy #POOLID; sta (dataPtr),y
     lda mallocStartPage,x
     ldy #POOLPG; sta (dataPtr),y
+    jsr pcPoolIsCur
+    bne pcPoolMallocNext
     lda mallocPages,x
     ldy #POOLLEN; sta (dataPtr),y
     ldy #POOLM; lda #1; sta (dataPtr),y
@@ -893,7 +907,7 @@ pcPoolLibLp:
     ldx #0
 pcPoolLibScan:
     cpx #MAX_LIBS
-    bcs pcPoolDone
+    bcs pcPoolPageNext
     lda libStartPage,x
     cmp #$ff
     beq pcPoolLibNext           // not loaded
@@ -901,6 +915,8 @@ pcPoolLibScan:
     ldy #POOLID; sta (dataPtr),y   // POOLID = lib id
     lda libStartPage,x
     ldy #POOLPG; sta (dataPtr),y
+    jsr pcPoolIsCur
+    bne pcPoolLibNext
     lda libPages,x
     ldy #POOLLEN; sta (dataPtr),y
     ldy #POOLM; lda #2; sta (dataPtr),y   // type 2 = lib
@@ -913,6 +929,15 @@ pcPoolLibScan:
 pcPoolLibNext:
     inx
     bne pcPoolLibScan
+pcPoolPageNext:
+    ldy #POOLCUR
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    cmp #POOL_PAGES
+    bcs pcPoolDone
+    jmp pcPoolPage
 pcPoolDone:
     // bottom totals -- accumulated from the rows above
     jsr kNewline
@@ -931,6 +956,15 @@ pcPoolDone:
     :printMsg(S_POOL_FREE)
     jsr kNewline
     jsr kNewline
+    rts
+
+// --- pcPoolIsCur -- Z=1 when the row's start page (POOLPG) is this pass's ---
+//  POOLCUR: the row prints in this pass. Clobbers A, Y; X is kept.
+pcPoolIsCur:
+    ldy #POOLPG
+    lda (dataPtr),y
+    ldy #POOLCUR
+    cmp (dataPtr),y
     rts
 
 // --- pcPoolAdd -- accumulate the row's page count (POOLLEN) into PCSLOT ---
@@ -1042,8 +1076,8 @@ pcRegLibNameDone:
 //  Clobbers A, X, Y, kPtr.
 pcDecA:
     pha
-    lda dataPtr; clc; adc #DECBUF; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #DECBUF
+    jsr scrPtr                  // kPtr = dataPtr + DECBUF
     pla
     jsr kByteToDec              // Y = length
     lda #0; sta (kPtr),y
@@ -1801,8 +1835,8 @@ rbErrTail:
 dyHex:
     ldy #DECBUF
     sta (dataPtr),y
-    lda dataPtr; clc; adc #DECBUF; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
+    lda #DECBUF
+    jsr scrPtr                  // kPtr = dataPtr + DECBUF
     ldy #DECBUF
     lda (dataPtr),y
     jsr kByteToHex
@@ -2139,13 +2173,8 @@ shComStar:
     ldy #HDIRI
     sta (dataPtr),y             // index lo -- entry 0 is the allocator's
 shComScan:
-    lda dataPtr
-    clc
-    adc #MSGBUF+16
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1                  // the name buffer
+    lda #MSGBUF+16
+    jsr scrPtr                  // kPtr = dataPtr + MSGBUF+16
     ldy #HDIRI+1
     lda (dataPtr),y
     tax                         // X = index hi
