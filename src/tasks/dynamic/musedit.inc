@@ -967,7 +967,8 @@ mwmNoStr:
 //  A pair is one tune in two files and the editor edits one at a time: the exchange
 //  puts the other half's names, record and lengths in place, its working file is
 //  built on the first visit and reused after it (so edits made before a switch are
-//  still its own), and the view is re-derived and redrawn from the top of the tune.
+//  still its own), and the view is re-derived and redrawn at the window row and offset
+//  the other half was left at -- its own top only when it ends above that row.
 //  A mono tune has no second half, and the music cannot be switched under the player.
 muHalfKey:
     lda muPair
