@@ -884,7 +884,11 @@ labels that hold only data), then check each one's readers.
 
 - [ ] Implemented and tested.
 
-**Effort:** Large — it needs its own design document before any code.
+**Plan:** [plans/overlays.md](plans/overlays.md) — the task loads its own overlays through
+`fsread.lib`, from the end of its own `.tsk` file, so no kernel call and no kernel bytes are
+needed. The sketch below is the starting point that plan replaces.
+
+**Effort:** Large.
 
 **Problem.** Neither big task can grow: `basic`'s code has 115 B before a new page and
 `musedit`'s 198 B, so a feature of any size costs a page that is not there. The pool itself
