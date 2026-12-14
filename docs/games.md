@@ -81,7 +81,7 @@ Four properties shape every design decision:
 | Keyboard | `kReadKey` (edge), `keybHeld` (level), `kReadString` | cheap — but see the drain rule | [programmers-guide.md](programmers-guide.md) → *Keyboard Input* |
 | Joystick | `joy.lib` — `kJoyCall`, `X` = port | 1 pool page, 99 bytes | [lib-joy.md](lib-joy.md) |
 | A mouse pointer | `mouse.lib` (1351) — see `grpaint` | 1 pool page | [lib-mouse.md](lib-mouse.md) |
-| Music | `sid.lib` — `kSidPlay` (blocking), `kSidHush` | 15 pool pages | [lib-sid.md](lib-sid.md) |
+| Music | `sid.lib` — `kSidPlay` (blocking), `kSidHush` | 17 pool pages | [lib-sid.md](lib-sid.md) |
 | Sound effects | voice 3 of a `.mus` tune, left HLT, driven by the game | none | §12 below |
 | Level data, tile sets, long tunes | the REU filesystem (whole-file or fixed-size in place) | pool pages only for the buffers you hold | [kernel.md](kernel.md) → *REU Filesystem* |
 | A scratch buffer | `kMalloc` / `kFree`, or the per-slot 4 KB REU workspace | pages; 4 KB of REU per slot, free | [kernel.md](kernel.md) → *kMalloc*, [memory-map.md](memory-map.md) |
@@ -706,11 +706,11 @@ programs cost:
 | `ticker` | 7 | 7 code, no library |
 | `pan` | 3 | 3 code, no library |
 | `basic` | 106 | 63 code + eager libraries + a working file — **9 pages of margin** |
-| `musedit` | 107 | — 8 pages of margin |
+| `musedit` | 109 | — 6 pages of margin |
 
-So a game with `gfx.lib` (27), the filesystem halves (10), `sprite.lib` (1) and
-`sprmult.lib` (6) has spent **44 pages before writing a line of its own** — leaving
-~65 for code, which is a large game by C64 standards but not unlimited. Two levers:
+So a game with `gfx.lib` (25), the filesystem halves (10), `sprite.lib` (1) and
+`sprmult.lib` (6) has spent **42 pages before writing a line of its own** — leaving
+~73 for code, which is a large game by C64 standards but not unlimited. Two levers:
 
 - **`gfx.lib` is the expensive one.** A game that only needs sprites and text can skip
   it entirely (that is what `sprmult` and the games' HUDs do — the kernel's glyph layer

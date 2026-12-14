@@ -223,7 +223,7 @@ on disk.
 ### Where the state lives
 
 `gpArg` copies the picture's name up to `GP_NAME` *first*, before `gpCols`/`gpCanvas` run.
-That is not tidiness: the loader delivers a task's arguments into the **first 65 bytes of
+That is not tidiness: the loader delivers a task's arguments into the **first `min(64, data_size - 1)` bytes of
 the instance buffer**, and those are exactly the fields the canvas and the init path write
 — so a field the startup path does not explicitly set would be a leftover argument byte
 read back as a colour or a mode.
@@ -234,7 +234,7 @@ read back as a colour or a mode.
 
 - **A 1351 is the only drawing input, by decision** — with no mouse declared the program
   refuses to start rather than offer a joystick or a keyboard cursor.
-- **Single-instance, and 69 of 115 pages while it runs.** A second copy would have to
+- **Single-instance, and 68 of 115 pages while it runs.** A second copy would have to
   evict the one you are drawing in, which is why the binary does not set `KF_RE_RUNNABLE`.
 - **The history needs the REU's top full bank**; without it everything else works and there
   is simply no undo.

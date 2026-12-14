@@ -9,9 +9,9 @@
 
 ## Methodology
 
-**Scope: library calls only, not the resident kernel.** GordonOS's 12
+**Scope: library calls only, not the resident kernel.** GordonOS's 13
 lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
-`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`) expose their calls through the **same**
+`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -20,14 +20,14 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 - Resident calls `jmp` straight to a routine implemented in `src/kernel/*.inc`.
 - **Library calls** `jsr libLazy` (one shared cold stub in
   `src/kernel/libstubs.inc`, for every lazy library: time, fswrite, fsread,
-  string, sid, ipc, joy, screen) or `jmp libTrap` (gfx/fp/sprite/mouse: the shared
+  string, sid, ipc, joy, screen) or `jmp libTrap` (gfx/fp/sprite/mouse/sprmult: the shared
   vector-block fail-safe in `src/kernel/lib.inc`, since these libraries are
   loaded eagerly per the caller's declared `libMask` rather than
   patched on first call) — either way, the entry only becomes the real
   routine once the library is resident, at which point `libLoad` patches the
   jump-table slot in place to `jmp <library routine>` (a 3-cycle warm
   dispatch from then on). `sprite.lib`'s four entries sit in
-  `src/kernel/sprite.inc` (`$CDDE-$DEA`) rather than `kernel.asm`, because that
+  `src/kernel/sprite.inc` at `$CDDE`, `$CDE1`, `$CDE4` and `$CDEA` (the block runs to `$CDEC`; the resident `kSpriteCollide` is the `$CDE7` entry between them) rather than `kernel.asm`, because that
   file owns the shadow block they index.
 - `sid.lib` and `ipc.lib` don't get `$E000` slots at all — that table is
   full — so their four entries (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`)
@@ -74,9 +74,9 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 | Library | Note | Calls | Total call sites |
 |---|---|---|---:|
-| [`time.lib`](#timelib) | lib 0, eager | 3 | 3 |
+| [`time.lib`](#timelib) | lib 0, lazy | 3 | 3 |
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
-| [`gfx.lib`](#gfxlib) | lib 2, lazy | 13 | 44 |
+| [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 44 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 22 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
@@ -90,7 +90,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 ## time.lib
 
-*lib 0, eager — source: `src/libs/time.asm`*
+*lib 0, lazy — source: `src/libs/time.asm`*
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
@@ -219,7 +219,7 @@ No call sites in the current source tree.
 
 ## gfx.lib
 
-*lib 2, lazy — source: `src/libs/gfx.asm`*
+*lib 2, eager — source: `src/libs/gfx.asm`*
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|

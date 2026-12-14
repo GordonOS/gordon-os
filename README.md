@@ -382,7 +382,7 @@ offers these the first time you open the folder (Extensions view →
 GordonOS **requires** a 16 MB RAM Expansion Unit. Boot halts with "needs a 16mb reu" if none is detected or the REU is smaller.
 
 1. **Settings > Cartridges > RAM Expansion Module**
-2. Set to **16384K** for best results (GordonOS uses several REU banks for stack/ZP/color shadows, bitmap slots, and the filesystem — the FS requires ≥6 banks / 384KB)
+2. Set to **16384K** — the only size that boots (GordonOS uses REU banks for stack/ZP/color shadows, bitmap slots, the filesystem and the per-task workspace; a smaller REU halts at boot with `needs a 16mb reu`)
 3. Check **Save settings on exit**
 
 ---
@@ -552,7 +552,7 @@ load hello 0800            → loaded $0100
 del world                  → deleted
 ```
 
-- **Multi-bank data region** — 24KB in bank 5 plus 64KB per additional bank (16-bit capacity, up to ~64KB-1); 256-entry root directory
+- **Multi-bank data region** — 24KB in bank 5 plus 64KB per additional bank (24-bit capacity, `$F23000` at 256 banks); 512-entry root directory
 - **Data persists** across reboots — files survive `exit` + restart
 - **Deletion** marks entries deleted; `compact` reclaims the space
 - See [docs/kernel.md](docs/kernel.md) for the kernel call API
@@ -569,7 +569,7 @@ GordonOS is a preemptive multitasking kernel: round-robin scheduler at ~60 Hz, f
 
 ## Memory Map
 
-The kernel banks out both ROMs ($01=$35) for full 64KB RAM control. The `$2000-$3FFF` range doubles as the bitmap DMA area — screens survive via REU evacuation. Scratch buffer at `$C600`; kernel code and the jump table from `$E000`; the dynamic loader band is `$4310-$52DB`; the task pool is `$5300-$C5FF` (115 × 256B pages, configurable) where relocatable task code **grows up from the bottom** and `.lib` libraries **come down from the top**. `run basic` evicts resident tasks (and frees their libraries) to fit, restoring them on exit.
+The kernel banks out both ROMs ($01=$35) for full 64KB RAM control. The `$2000-$3FFF` range doubles as the bitmap DMA area — screens survive via REU evacuation. Scratch buffer at `$C600`; kernel code and the jump table from `$E000`; the dynamic loader band is `$4310-$527E` (its helpers follow through `$52EE`, then 17B free to `$52FF`); the task pool is `$5300-$C5FF` (115 × 256B pages, configurable) where relocatable task code **grows up from the bottom** and `.lib` libraries **come down from the top**. `run basic` evicts resident tasks (and frees their libraries) to fit, restoring them on exit.
 
 → Full address space: **[docs/memory-map.md](docs/memory-map.md)**
 

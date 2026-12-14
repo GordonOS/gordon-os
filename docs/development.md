@@ -866,7 +866,7 @@ repo, commits and pushes. `-SkipPush` commits without pushing.
 | `? no fs or not found`, or an old binary runs | the same cause; `check-reu-current.ps1` confirms it directly |
 | an old binary still runs after you edited a task | `tasks-out/` was stale: `build-reu.ps1` refuses to seed it and `check-reu-current.ps1` prints `STALE` — run `build-tasks.ps1`, then `build-reu.ps1` |
 | `? no space in pool` while `pool` shows free pages | a *placement* problem, not a space one — `pool`'s rows come from the tables, not the bitmap. See [programmers-guide.md](programmers-guide.md) § Pool fragmentation and [limitations.md](limitations.md) §3 |
-| `NEEDS A 16MB REU` on the top row at boot | no REU, or one smaller than 16 MB: VICE needs `-reu -reusize 16384` and the image attached, the Ultimate a 16 MB REU setting |
+| `needs a 16mb reu` on the top row at boot | no REU, or one smaller than 16 MB: VICE needs `-reu -reusize 16384` and the image attached, the Ultimate a 16 MB REU setting |
 | Rewriting the image fails | VICE still has it open — close the emulator |
 | The build stops at a lint | read the message: it names the line and, where there is one, the constant to use. `fs-lint: allow` marks a deliberate FS-offset case |
 | `Made N asserts, M FAILED!` in the output but the exit code is 0 | you invoked KickAssembler directly — go through `build-kernel.ps1` / `build-tasks.ps1`, which route through `tools/kick.ps1` |

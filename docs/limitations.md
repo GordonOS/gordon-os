@@ -19,12 +19,12 @@
 | Free space in the kernel's address space | **330 bytes across 35 pockets** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 42 (`$0A76-$0A9F`, the tail of `init`) and 31 (`$527F-$529D`, the loader's growth run); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
-| The `$ECDC-$FC3E` code chain's growth room | **2 bytes** |
+| The `$ECDC-$FC3E` code chain's growth room | **3 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
 
 The space is spent on features, not on waste: **110 jump-table entries**, **213
-documented call addresses**, nine libraries, 14 syscalls, a dynamic loader,
+documented call addresses**, thirteen libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
 
@@ -35,7 +35,7 @@ Two constraints make the last bytes especially awkward:
   size means updating 17 asserts in `main.asm` and every external consumer in the
   same commit — or giving the bytes back as an inert `.fill n, $ea` sled.
 - **A growth pocket is not storage.** Parking a routine at the bottom of the
-  core's 15 bytes leaves the whole core band with no room, and the next change
+  core's 7 bytes leaves the whole core band with no room, and the next change
   fails the build with a block overlap.
 
 **Working with it.** New capability belongs in a **library** — that is what the
@@ -62,7 +62,7 @@ task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 - below it, the loader's band leaves 17 bytes — nowhere near a page.
 
 So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
-the kernel, which has 252 free. What that means in practice:
+the kernel, which has 330 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -71,7 +71,7 @@ the kernel, which has 252 free. What that means in practice:
   preserved across eviction by a 32 KB REU block per slot in banks 252-255 — four
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
-- **The big tasks dominate.** `basic` needs roughly 63 pages of the 115 and only
+- **The big tasks dominate.** `basic` needs roughly 106 pages of the 115 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
   `musedit` needs **109 of the 115** — 71 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
@@ -101,11 +101,11 @@ A real field report is the canonical picture:
 
 ```
  0- 18  shell                        (19 pages)
-19- 70  free                         (52)   <- the shell's own libs + gfxdemo's freed 26-page gfx.lib
+19- 70  free                         (52)   <- the shell's own libs + gfxdemo's freed 25-page gfx.lib
 71- 72  gfxdemo code                 ( 2)
 73- 98  free                         (26)
 99-108  libraries parked at the top
-        -> a 65-page load (basic's code) has no 65-page run, although 78 pages are free
+        -> a 63-page load (basic's code) has no 63-page run, although 78 pages are free
 ```
 
 **`pool` cannot show you this.** Its rows and its `used`/`free` totals come from
@@ -144,7 +144,7 @@ Keep large tasks out of the way of large loads. And note the other two
 fragmentations in the system: the **REU data area** fragments as files are
 deleted (deletion tombstones an entry, `compact` reclaims the space, and
 `build-reu.ps1` deliberately leaves one gap for the `fscross.bin` bank-crossing
-test), and the **kernel's** 252 free bytes are pockets rather than a region
+test), and the **kernel's** 330 free bytes are pockets rather than a region
 (section 1).
 
 **A play that cannot place `sid.lib` is silent.** A lazy library load that cannot
@@ -511,7 +511,7 @@ Performance and Space plan closed without starting.
 |---|---|
 | **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
 | **C3. Headless VICE smoke test** | behaviour across the whole system — boot, the shell, commands, display switches — is checked by hand; CI runs the source-only gates and the py65 suite |
-| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 115 bytes before a new code page and `musedit` 2, so a feature of any size costs a page that is not there |
+| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 1 byte before a new code page and `musedit` 29, so a feature of any size costs a page that is not there |
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D1. Kernel symbols in the VICE monitor** | the monitor shows addresses only; `main.sym` is loaded by hand |
 | **D2. New-task scaffold** | a new task is a recipe spread over several documents rather than a command |

@@ -2489,10 +2489,10 @@ The exit releases the surface, so an instance that ends needs no teardown:
 | SID (sound) | Free |
 | CIA #2 (timers, I/O) | The kernel's: Timer A is the frame timer (the NMI), Timer B times raster splits, `$DD00`'s low bits select the VIC bank |
 | CIA #1 Timer B | Free (Timer A used by kernel) |
-| $A000-$BFFF RAM | Free (BASIC ROM banked out; kernel data at $4000-$4FFF) |
-| $4000-$4FFF RAM | The kernel's: published data at `$4000-$4303`, then the dynamic loader's own band `$4310-$5291`, then the task pool from `$5300` |
+| $A000-$BFFF RAM | Not free: `REU_BOUNCE` (`$A000-$BDFF`, the scroll/fill bounce buffer) and dead seed data (`$BE00-$BFFF`) |
+| $4000-$4FFF RAM | The kernel's: published data at `$4000-$4303`, then the dynamic loader's own band `$4310-$527E` (`warmSpriteReset`, `kbScreenGate`, `dlProbeFit` and `dlInstallCursor` follow through `$52EE`, then 17B free to `$52FF`), then the task pool from `$5300` |
 | $D000-$DFFF I/O | Mostly the kernel's: `$D000-$D02E` is written only by the per-frame sprite commit, `$D011/$D016/$D018/$D020-$D026` are per surface or per frame (see [kernel.md](kernel.md) *Frame state*), `$DC04-$DC0E` is the scheduler tick, `$DD00`'s low bits pick the VIC bank and `$DD04-$DD0D` is the frame timer and the raster splits. Free: SID `$D400-$D418`, the POT registers, CIA #1 Timer B |
-| $E000-$FFFF RAM | Free (vectors at $FFFA-$FFFF set by kernel) |
+| $E000-$FFFF RAM | The kernel's: the jump table and resident routines (`$E000-$FFF8`), and the hardware vectors at `$FFFA-$FFFF` |
 
 ---
 
@@ -3787,11 +3787,11 @@ A field report of a failing load is the canonical picture of it:
 
 ```
  0- 18  shell                        (19 pages)
-19- 70  free                         (52)   ← the shell's own libs + gfxdemo's freed 26-page gfx.lib
+19- 70  free                         (52)   ← the shell's own libs + gfxdemo's freed 25-page gfx.lib
 71- 72  gfxdemo code                 ( 2)
 73- 98  free                         (26)
 99-108  libraries parked at the top
-        → a 65-page load (basic's code) has no 65-page run, although 78 pages are free
+        → a 63-page load (basic's code) has no 63-page run, although 78 pages are free
 ```
 
 **What is already done** — the remaining fragmentation is as small as it can get
@@ -3825,7 +3825,7 @@ it is worth at this stage:
 |---|---|
 | Defragment the pool at runtime | Would have to relocate *live* tasks: code (re-applying the hi-byte fixups), ZP, stack, instance data, surfaces and `kMalloc` blocks, with every task frozen. The fixup machinery exists only at load time. It would therefore have to park and cold-restart tasks, non-evictable tasks (the editor) could not be moved at all, and a restart loses the task's data — it would cost more than the fragmentation it repairs. |
 | Non-contiguous allocation (a page list per task) | Every task address computation becomes indirect, plus a per-task page list and a much bigger allocator — effectively a rewrite of `allocFromPool`, `kMalloc` and the loader. |
-| Enlarge the pool | It is boxed: 36B (`$52DC-$52FF`, less than one page) below `POOL_BASE`, `scratchBuf` above `POOL_END`, the live framebuffer at `$2000-$3FFF` beneath that. |
+| Enlarge the pool | It is boxed: 17B free (`$52EF-$52FF`, less than one page) below `POOL_BASE` (`$52CD-$52DB` is `dlProbeFit`, `$52DC-$52EE` is `dlInstallCursor`), `scratchBuf` above `POOL_END`, the live framebuffer at `$2000-$3FFF` beneath that. |
 | Smaller pages (128B) | Reduces waste *inside* a run, but a 16KB task still needs 64 *adjacent* pages; it doubles the bitmap and adds a shift to every page computation. |
 
 **Practical guidance** — long-lived big tasks permanently cost their pages

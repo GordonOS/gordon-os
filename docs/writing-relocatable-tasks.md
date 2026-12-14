@@ -525,10 +525,11 @@ use in the 16-bit `libMask` at `+10`:
 | 8 | `mouse.lib` | `$0100` | eager |
 | 10 | `joy.lib` | `$0400` | lazy |
 | 11 | `screen.lib` | `$0800` | lazy — `kShareScreen` is in it, so **every command that shares the shell's screen declares this bit** |
+| 12 | `sprmult.lib` | `$1000` | eager |
 
-`gfx.lib`, `fp.lib`, `sprite.lib` and `mouse.lib` load at spawn; the rest are
+`gfx.lib`, `fp.lib`, `sprite.lib`, `mouse.lib` and `sprmult.lib` load at spawn; the rest are
 pulled in on the first call to one of their entries. The authority is the
-`libEager` byte table in `src/main.asm` — `lib 2`, `lib 3`, `lib 7` and `lib 8`
+`libEager` byte table in `src/main.asm` — `lib 2`, `lib 3`, `lib 7`, `lib 8` and `lib 12`
 are non-zero there.
 
 ⚠️ **Bits 5 and 6 come with caller obligations.** `sid.lib` keeps the player's
@@ -605,7 +606,7 @@ is simpler than declaring ZP, ask for `data_size` and use `dataPtr`.
 dispatcher is `syscall`. Write `lda #SYS_GETTID` / `jsr syscall`, not
 `lda #7` — the `SYS_*` constants live in `src/kernel/syscalls.inc`, which both
 the kernel build and the task pipeline import, and they must match the
-dispatcher table in `src/kernel/syscall.inc`. Syscalls 8-11 are reserved no-ops
+dispatcher table in `src/kernel/syscall.inc`. Syscalls 8 and 9 are reserved no-ops
 and are deliberately not named. (These are **not** the loader error codes that
 `kDynLoad` returns in `kArg` — different numbering at the same values.)
 
@@ -674,7 +675,7 @@ two code pages, and an error code is twice its message's slot, so no table is le
 behind). The shell's is worth reading for the two decisions that
 move the most: a `printMsg(S_X)` site is one index and one call, 5 bytes, where the
 `block + offset` sequence it replaced was 19, so the text **and** its addressing
-both leave the image (18 pages to 14); and the messages that describe a *filesystem
+both leave the image (the shell's code is 17 pages); and the messages that describe a *filesystem
 failure* stay in the task, because a message read from the filesystem cannot report
 that the filesystem is what failed. A second trap is a task's entry label: the
 code-size field is `end - entry`, so a helper placed BEFORE the entry falls outside

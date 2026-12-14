@@ -27,8 +27,8 @@ constants. Every task imports that file and calls kernel routines by name
   in `src/kernel/*.inc` — always loaded, always resident. These are what this
   document inventories.
 - Second group `jsr libLazy` or `jmp libTrap`. Those are cold dispatch
-  entries for **libraries** under `src/libs/` (`time`, `filesys`, `gfx`, `fp`,
-  `string`, `sid`, `ipc`, `sprite`, `mouse`) — the routine only exists once
+  entries for **libraries** under `src/libs/` (`time`, `fswrite`, `fsread`,
+  `gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult`) — the routine only exists once
   the library is paged in, and the jump-table slot gets warm-patched at load
   time. One routine, `libLazy`, serves every lazy library (it derives the id
   from the entry it was called through); for an eagerly-loaded library,
@@ -47,7 +47,7 @@ constants. Every task imports that file and calls kernel routines by name
   `kIpcPost`, `kIpcPick`, `kSpriteSheet`, `kSpriteFrame`, `kSpritePos`,
   `kSpriteReg`.
 
-That leaves **54 resident kernel entry points** — the `k*` constants in
+That leaves **56 resident kernel entry points** — the `k*` constants in
 `jumptable.inc` whose `kernel.asm` (or `main.asm`) target is a real resident
 label, including the helper entries explicitly marked `(resident)` in the
 source comments (`kReuDirPageDma`, `kReuCmpName`, `kReuFindFile`,
@@ -55,7 +55,7 @@ source comments (`kReuDirPageDma`, `kReuCmpName`, `kReuFindFile`,
 (`src/kernel/sprite.inc`), and
 `kLibHold` (library-system machinery, not a library call itself).
 
-**Finding call sites.** For each of the 64 names, searched `src/**/*.asm` and
+**Finding call sites.** For each of the 56 names, searched `src/**/*.asm` and
 `src/**/*.inc` for `jsr <name>` / `jmp <name>`, excluding full-comment lines
 (`jumptable.inc`'s own usage examples, doc comments elsewhere) and the
 `kName: jmp <target>` definition lines themselves (those name the *target*,
@@ -91,13 +91,13 @@ API surface this document is inventorying.
 
 ## Summary
 
-- 54 resident kernel entry points in scope (the `k*` jump-table
+- 56 resident kernel entry points in scope (the `k*` jump-table
   constants in `src/kernel/jumptable.inc` whose `kernel.asm` target is a real
   resident routine, not a `libLazy`/`libTrap` library dispatch — see
   [Methodology](#methodology)).
-- 50 of them have at least one call site in the current source tree;
+- 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1289 total call sites** found across `src/`.
+- **1295 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -141,6 +141,7 @@ API surface this document is inventorying.
 | [`kBlitChar`](#kblitchar) | `$E0ED` | 5 | 3 | Blit one font glyph at an explicit cell without moving the cursor or mirroring the char shadow -- the fixed-position primitive for UI like status bars. |
 | [`kSetGfxMode`](#ksetgfxmode) | `$E10D` | 5 | 3 | Switch the current task's surface between hires and multicolour in place, preserving pixels/matrix/colour RAM and per-task colours. |
 | [`kFillColorRam`](#kfillcolorram) | `$E110` | 4 | 4 | Fill all 1000 colour-RAM slots with a colour (low nibble only -- the MC bitmap pixel-value-3 colour). |
+| [`kPrintGlyphAt`](#kprintglyphat) | `$E0F3` | 4 | 3 | Print one 8-byte custom glyph at a fixed cell, with its matrix nibble; no cursor move, advance or scroll. |
 | [`kScanKeyboard`](#kscankeyboard) | `$E01E` | 4 | 4 | Pop one key from the IRQ-filled ring buffer, non-blocking. |
 | [`kScrollScreen`](#kscrollscreen) | `$E00F` | 4 | 4 | Scroll the current surface's scroll region up by one row, blanking the bottom row. |
 | [`kDynLoad`](#kdynload) | `$E08D` | 3 | 2 | Load a task binary from the REU filesystem and spawn it, applying relocation fixups as the code streams into a pool page. |
@@ -149,6 +150,7 @@ API surface this document is inventorying.
 | [`kReuCmpName`](#kreucmpname) | `$E0B7` | 3 | 1 | Compare one REU-FS directory entry's name against the target filename (internal helper behind `kReuFindFile`). |
 | [`kReuLoad`](#kreuload) | `$E087` | 3 | 3 | Load a named block from the REU filesystem into C64 memory. |
 | [`kSetScrollRegion`](#ksetscrollregion) | `$E0E7` | 3 | 3 | Set the current surface's scroll region (the rows that auto-scroll on print/newline overflow); stored per-surface, survives view switches and eviction. |
+| [`kScrollRegionDown`](#kscrollregiondown) | `$FFF6` | 2 | 2 | Scroll the current surface's scroll region down one row, blanking the top row; the mirror of `kScrollScreen`. |
 | [`kSetCharShadow`](#ksetcharshadow) | `$E09C` | 2 | 1 | Enable/disable the char shadow for the task's surface -- a REU mirror of every printed screen code, so text can be read back exactly (no glyph OCR). |
 | [`kCharAt`](#kcharat) | `$E09F` | 1 | 1 | Read one screen code back from the task's char shadow (exact text read-back); returns a space with C=1 if the shadow isn't enabled. |
 | [`kFreeScreen`](#kfreescreen) | `$E051` | 1 | 1 | Release the current task's surface back to the free pool; falls back to the shared `$2000` framebuffer if it was the last one. |
@@ -973,6 +975,18 @@ Fill all 1000 colour-RAM slots with a colour (low nibble only -- the MC bitmap p
 | `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/spirog.inc` | 1 |
 
+### kPrintGlyphAt
+
+``$E0F3`` — **4 calls** across 3 file(s)
+
+Write a custom 8-byte glyph (plus its matrix colour nibble) at an explicit cell; advances, wraps and scrolls nothing.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/grknoid.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
+
 ### kScanKeyboard
 
 ``$E01E`` — **4 calls** across 4 file(s)
@@ -1065,6 +1079,17 @@ Set the current surface's scroll region (the rows that auto-scroll on print/newl
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
+
+### kScrollRegionDown
+
+``$FFF6`` — **2 calls** across 2 file(s)
+
+Scroll the current surface's scroll region down one row, blanking the top row; the mirror of `kScrollScreen`.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
 
 ### kSetCharShadow
 

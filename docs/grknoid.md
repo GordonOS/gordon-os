@@ -284,7 +284,7 @@ state with the display.
 
 - **Pinned and single-instance.** Pinning is the point: an eviction would cold-restart a live
   game. A second `run grknoid` gets `? already running`.
-- **48 of the pool's 115 pages at peak**, margin 65: 18 code + 1 `sprite.lib` + 8
+- **48 of the pool's 115 pages at peak**, margin 67: 18 code + 1 `sprite.lib` + 8
   `fswrite.lib` + 17 `sid.lib` + 1 `joy.lib` + the 3-page `kMalloc` window block, which is what
   `tools/check-pool-budget.ps1` reports.
 - **Five levels, then back to level 1** — there is no win screen.

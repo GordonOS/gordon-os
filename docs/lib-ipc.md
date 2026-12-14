@@ -396,7 +396,7 @@ output points at the index arithmetic.
 - [`dynamic-libraries.md`](dynamic-libraries.md) — the library system itself
   (refcounts, lazy cold loading, the `LIB_CALLS` ceiling)
 - [`lib-sid.md`](lib-sid.md) — the sibling library, and the opposite extreme:
-  15 pool pages and a mandatory ZP contract
+  17 pool pages and a mandatory ZP contract
 - [`lib-sprite.md`](lib-sprite.md) — the sprite API, whose per-task state lives
   in the *kernel* rather than the library: the shadow belongs to whichever task
   owns the display, and the kernel hands it over when the display changes hands

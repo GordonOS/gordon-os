@@ -1,4 +1,4 @@
-﻿# Dynamic Kernel Libraries
+# Dynamic Kernel Libraries
 
 > How GordonOS moves cold kernel code out of resident RAM and loads it on
 > demand as shared, refcounted `.lib` binaries in the task pool.
@@ -23,14 +23,14 @@ text output, the loader itself) while cold subsystems move out to the pool:
 |---|---|---|---|---|---|
 | `time.lib` | 0 | 3 | lazy | `kGetTime` / `kSetTime` / `kPrintTime` | `clock`, `time` |
 | `fswrite.lib` | 1 | 6 | lazy | `kReuFormat` / `kReuSave` / `kReuDelete` / `kReuRename` / `kReuCreate` / `kReuWriteAt` | `basic`, `copy`, `del`, `edit`, `format`, `fstest`, `gortris`, `grknoid`, `grpaint`, `musedit`, `rename` |
-| `fsread.lib` | 9 | 3 | lazy | `kReuOpen` / `kReuReadAt` / `kReuDirEntry` | shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `type` |
-| `gfx.lib` | 2 | 13 | eager | `kPlot` / `kLine` / `kBox` / `kFillBox` / `kCircle` / `kEllipse` / `kFloodFill` / `kGetPixel` / `kClearBitmap` / `kSetGfxColor` / `kGfxChar` / `kGfxString` / `kFillMatrix` | `basic`, `fpdemo`, `gfxdemo`, `granim`, `grpaint`, `grview`, `spirog` |
+| `fsread.lib` | 9 | 3 | lazy | `kReuOpen` / `kReuReadAt` / `kReuDirEntry` | shell, `basic`, `banner`, `copy`, `del`, `dir`, `edit`, `fstest`, `granim`, `grpaint`, `grview`, `musedit`, `pan`, `ticker`, `type` |
+| `gfx.lib` | 2 | 13 | eager | `kPlot` / `kLine` / `kBox` / `kFillBox` / `kCircle` / `kEllipse` / `kFloodFill` / `kGetPixel` / `kClearBitmap` / `kSetGfxColor` / `kGfxChar` / `kGfxString` / `kFillMatrix` | `basic`, `fpdemo`, `gfxdemo`, `grpaint`, `hnydemo`, `spirog` |
 | `fp.lib` | 3 | 1 | eager | `fpExec` (FADD / FSUB / FMUL / FDIV / FPOW / FNEG / FABS / FINT / FSGN / FSQR / FEXP / FLOG / FSIN / FCOS / FTAN / FATN / FRND / FCMP / F2FX / AYFC / FMUL10 / FDIV10 / FLOAD / FSTORE / FPI / BYTEF) | `basic`, `fpdemo` |
-| `string.lib` | 4 | 8 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` / `kReadString` (the line editor) | shell, `dir`, `ps`, `del`, `edit`, `format` |
-| `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a tune, blocking — `A` = `0` from RAM, `1` paged from the REU filesystem, `2` a `.mus` + `.str` pair on two SID chips, `3` mirror: one tune written to both chips, `4` one tune on the second chip alone) / `kSidHush` (silence the chips, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi` and `grknoid` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
+| `string.lib` | 4 | 8 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` / `kReadString` (the line editor) | shell, `dir`, `ps`, `del`, `edit`, `format`, `ws` |
+| `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a tune, blocking — `A` = `0` from RAM, `1` paged from the REU filesystem, `2` a `.mus` + `.str` pair on two SID chips, `3` mirror: one tune written to both chips, `4` one tune on the second chip alone) / `kSidHush` (silence the chips, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi`, `grknoid`, `hnydemo` and `musedit` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
 | `ipc.lib` | 6 | 2 | lazy | `kIpcPost` (X = channel, A = byte — push into that channel's ring, blocking while full) / `kIpcPick` (X = channel → A = next byte, `C=1` when empty) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
-| `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
-| `mouse.lib` | 8 | 1 | eager | `kMouseCall` (`MOUSE_READ` / `MOUSE_ENABLE` / `MOUSE_DISABLE`) — the Commodore **1351** on control port 2, publishing signed deltas against the position it remembers | `grpaint` (its pointer) and `mtest` (the readout). Which pointer this machine has is the kernel's `mouseKind` byte, set by `mouse 1351` — and the library never consults it |
+| `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `musedit`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
+| `mouse.lib` | 8 | 1 | eager | `kMouseCall` (`MOUSE_READ` / `MOUSE_ENABLE` / `MOUSE_DISABLE`) — the Commodore **1351** on control port 2, publishing signed deltas against the position it remembers | `grpaint` and `musedit` (their pointer) and `mtest` (the readout). Which pointer this machine has is the kernel's `mouseKind` byte, set by `mouse 1351` — and the library never consults it |
 | `screen.lib` | 11 | 5 | lazy | `kShareScreen` / `kTakeScreenOwnership` / `kViewScreen` / `kGetScrollRegion` / `kSetCursorColor` -- surface sharing and the screen calls nothing resident needs | every command that shares the shell's screen (`dir`, `ps`, `copy`, `del`, `type`, `time`, ...), `clock`, `edit` |
 | `joy.lib` | 10 | 1 | lazy | `kJoyCall` (`JOY_READ`, `X` = port 1 or 2) — the held directions and fire, active-high, and 0 for a task that does not own the display | `gortris`, `grknoid` (port 2) |
 | `sprmult.lib` | 12 | 5 | eager | `kSpriteVPos` / `kSpriteVLook` / `kSpriteVHide` / `kSpriteVUpdate` / `kSpriteVOff` — more virtual sprites than the VIC's eight slots, drawn by moving the slots down the screen at raster splits | `sprmult` (the 16-ball demo). **Eager on purpose**: its own hook routine is an address the task registers, and a lazy library can be reloaded at a different address |
@@ -254,7 +254,7 @@ the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 > `libEager` only decides whether a library loads at spawn or on its first call,
 > while an index is consumed per **call**, so an eager and a lazy library need one
 > just the same. The library **IDs** are *not* the constraint — `MAX_LIBS = 16`
-> with ids 0–7 used leaves 8 free, so a library can be declared long before its
+> with ids 0–12 used leaves 3 free, so a library can be declared long before its
 > calls fit.
 >
 > #### A lazy call needs an entry and a table row, nothing else
@@ -270,8 +270,8 @@ the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 > The entries live wherever there is room: the `$E000` table is full (its only
 > free byte is `$E119`), which is why the five `kSprite*` entries sit in the
 > `$CDDE` pocket and the four `sid.lib`/`ipc.lib` entries went to `$FF7E`. That
-> block now runs **`$FF7E-$FF99` (28 B)**: four 3-byte entries and the two name
-> strings.
+> block runs **`$FF7E-$FFA4` (39 B)**: four 3-byte entries and three name
+> strings (`sid.lib`, `ipc.lib`, `fsread.lib`).
 >
 > ⚠️ That block sits at the very top of addressable RAM and is opened with
 > `.pc = $FF7E`, so it **must stay the last thing assembled** — a `.pc` moves the

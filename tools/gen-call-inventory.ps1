@@ -461,8 +461,8 @@ function Update-LibraryDoc {
             continue
         }
 
-        if ($line -match '^- 9 lazily/eagerly-loaded libraries') {
-            $out.Add('- 9 lazily/eagerly-loaded libraries (`src/libs/*.asm`), ' + $names.Count + ' call entry points')
+        if ($line -match '^- \d+ lazily/eagerly-loaded libraries') {
+            $out.Add('- ' + $libs.Count + ' lazily/eagerly-loaded libraries (`src/libs/*.asm`), ' + $names.Count + ' call entry points')
             $i++
             continue
         }
