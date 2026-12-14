@@ -56,6 +56,7 @@ $LiveLazy = @{
     'time'    = @('time.lib', 'screen.lib')                        # reads and sets the TOD
     'ps'      = @('string.lib', 'screen.lib')                      # hex fields
     'dir'     = @('fsread.lib', 'string.lib', 'screen.lib')        # reads the directory, prints names
+    'attrib'  = @('fsread.lib', 'string.lib', 'screen.lib')        # scans the directory, matches names
     'type'    = @('fsread.lib', 'screen.lib')                      # streams a file out
     'format'  = @('fswrite.lib', 'string.lib', 'screen.lib')       # formats the FS, prompts through kReadString
     'rename'  = @('fswrite.lib', 'screen.lib')                     # FS work

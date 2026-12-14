@@ -4,8 +4,8 @@
 //  "rename <old> <new>" renames an FS entry on the shell's shared
 //  screen, then exits. Parses two names from cmdArgsBuf (shell's
 //  pcFgPs copies the args), calls kReuRename ($E0BA), maps its
-//  kArg+6 error codes (0=old not found, 1=new exists, 2=bad name)
-//  to messages.
+//  kArg+6 error codes (0=old not found, 1=new exists, 2=bad name,
+//  8=old name is read-only) to messages.
 //  taskParent/reuFsEnabled/cmdArgsBuf come from src/tasks/kernel-data.inc
 //  (imported globally by tools/assemble-tasks.asm).
 
@@ -102,6 +102,8 @@ renN2Got:
     beq renNotFound
     cmp #1
     beq renExists
+    cmp #8
+    beq renReadOnly
     jmp renBadName
 renOk:
     lda #<renOkStr; sta kPtr
@@ -116,6 +118,11 @@ renNotFound:
 renExists:
     lda #<renExStr; sta kPtr
     lda #>renExStr; sta kPtr+1
+    jsr kPrintString
+    jmp renDone
+renReadOnly:
+    lda #<renRoStr; sta kPtr
+    lda #>renRoStr; sta kPtr+1
     jsr kPrintString
     jmp renDone
 renBadName:
@@ -142,6 +149,9 @@ renExStr:
     .byte 0
 renBadStr:
     .text "? bad name"
+    .byte 0
+renRoStr:
+    .text "? read-only"
     .byte 0
 renNoFsStr:
     .text "no fs"

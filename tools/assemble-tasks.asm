@@ -225,6 +225,12 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/compact.asm"
 
+// --- attrib - lists and sets the FS read-only attribute: attrib +r|-r <pattern> ---
+.segmentdef attribOut [outBin="../tasks-out/temp/attrib." + variant + ".bin"]
+.segment attribOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/attrib.asm"
+
 // --- ws - checks the per-task REU workspace (REU_WS_BASE): zeros at spawn, a write/read round trip, and the window's last byte ---
 .segmentdef wsOut [outBin="../tasks-out/temp/ws." + variant + ".bin"]
 .segment wsOut

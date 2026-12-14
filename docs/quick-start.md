@@ -1062,6 +1062,9 @@ Options and a wildcard pattern can be combined in any order, e.g.
 - `<pattern>` — wildcard filter (`*` matches any run, `?` any single
   character), e.g. `dir *.com` or `dir ?ir.*`
 
+A `*` straight after the size marks a read-only file (`basic.msg   $0456*`):
+the image was built with it, and `del` and `rename` refuse it — see `attrib`.
+
 ### `del <pattern>`
 
 Delete files from the REU filesystem. `<pattern>` is a wildcard: `*`
@@ -1075,7 +1078,34 @@ del *.tmp
 ```
 
 Errors: `? not found` (nothing matched), `? bad name` (empty or >11
-chars, or missing argument).
+chars, or missing argument), and `? <name> is read-only` for a file that
+carries the read-only bit — one line per file, and the file is left alone.
+`attrib -r <name>` clears the bit first.
+
+### `attrib [+r|-r] <pattern>`
+
+Show or set the filesystem's read-only attribute. Without `+r`/`-r` it lists
+the matching files and whether each one is read-only; `+r` makes them
+read-only (`del` and `rename` then refuse them — the protection an image's
+own files carry) and `-r` makes them writable again.
+
+```
+attrib                 list every file
+attrib *.spr           just the matching ones
+attrib +r notes.txt    protect it
+attrib -r notes.txt    and unprotected again
+```
+
+`<pattern>` is a wildcard like `dir`'s and `del`'s. Each matching file is
+printed with its state:
+
+```
+basic.msg    read-only
+notes.txt    writable
+```
+
+Errors: `? not found` (nothing matched), `? attrib +r/-r <name>` (a bad
+option, or `+r`/`-r` with no name).
 
 ### `compact`
 
@@ -1318,7 +1348,7 @@ kill 1                   ← stop the clock
 run basic              ← launch EhBASIC (working file basicwrk)
 pool                   ← show the task-pool map
 PRINT 2+2                ← → 4
-DIR                     ← list REU FS (names + decimal sizes)
+DIR                     ← list REU FS (names + decimal sizes; * = read-only)
 SAVE "prog"              ← save program as prog.bas
 NEW                     ← clear the program
 LOAD "prog"              ← load it back (then LIST/RUN)

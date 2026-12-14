@@ -28,6 +28,7 @@
 .const DIR_LINES   = 23         // lines printed since last /p pause
 .const DIR_PATTERN = 24         // 12 bytes: wildcard pattern + null
 .const DIR_IDXHI   = 36         // 1 byte:  entry index hi (0..1)
+.const DIR_RO      = 37         // 1 byte:  entry flags & REU_FS_F_READONLY
 
 dir:
     // owner = taskParent[own slot] (the shell)
@@ -290,7 +291,11 @@ dirFnCheck:
     ldy #DIR_SZHI
     lda kArg+1
     sta (dataPtr),y
-    // wildcard filter -- skip entries that don't match the pattern.
+    // ...and its flags (kReuDirEntry left the flags byte in kArg+2)
+    ldy #DIR_RO
+    lda kArg+2
+    and #REU_FS_F_READONLY
+    sta (dataPtr),y    // wildcard filter -- skip entries that don't match the pattern.
     // Delegates to string.lib's kStrcmp (wildcard mode, Z=1 match).
     ldy #DIR_PATTERN
     lda (dataPtr),y
@@ -373,6 +378,14 @@ dirPePadDone:
     lda dataPtr; clc; adc #DIR_DECBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
     jsr kPrintString
+    //  A read-only entry gets a '*' straight after its size (the two /w
+    //  columns are 17 wide, so one more character still fits 40).
+    ldy #DIR_RO
+    lda (dataPtr),y
+    beq dirPeDone
+    lda #'*'
+    jsr kPrintChar
+dirPeDone:
     rts
 
 // --- dirWaitKey -- wait for any keypress, consuming it ---

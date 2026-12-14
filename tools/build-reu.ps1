@@ -9,7 +9,7 @@
 #   bank 5, offset $9000  -> 16 KB directory (512 x 32-byte entries)
 #   bank 5, offset $D000  -> file data (nextFreeOffset starts at 0)
 #
-#   entry:  byte 0 = flags (bit 7 = deleted)
+#   entry:  byte 0 = flags (bit 7 = deleted, bit 6 = read-only)
 #           bytes 1-16 = name (space-padded, <= 11 chars used)
 #           bytes 17-19 = data offset (FS-relative, 24-bit)
 #           bytes 20-21 = size
@@ -186,7 +186,13 @@ $img[$DirBase + 22] = ($cap -shr 16) -band 0xFF
 # $noSplit: pad to the next 64 KB bank boundary if the file would straddle
 # one -- used for .fnt files so the REU-only font blitter can assume a
 # glyph never crosses a bank.
-function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $false) {
+# -ReadOnly sets the entry's read-only flag (bit 6): the kernel's kReuDelete
+# and kReuRename refuse it, so the files a task or the kernel reads -- the
+# binaries, the fonts, the sprite and picture art, the message files, the
+# boot script, the banners, the film chunks -- cannot be deleted by accident.
+# The tunes (*.mus/*.str) stay writable: musedit saves over them. `attrib`
+# on the machine is how a user sets or clears the bit afterwards.
+function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $false, [switch]$ReadOnly) {
     $size = $dataBytes.Length
     if ($noSplit) {
         $bankStart = ([math]::Floor($script:offset / 65536) + 1) * 65536
@@ -209,7 +215,7 @@ function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $fal
     [Array]::Copy($dataBytes, 0, $img, $DataBase + $script:offset, $size)
     # directory entry
     $e = $DirBase + $script:slot * $DirEntrySz
-    $img[$e] = 0                               # flags
+    $img[$e] = if ($ReadOnly) { 0x40 } else { 0 }  # flags: bit 6 = read-only
     # screen-code encode the name, space-padded to 16 (lowercase a-z ->
     # $01-$1A; uppercase A-Z -> $41-$5A; digits and '.' stay as-is)
     $nameChars = $entryName.ToCharArray()
@@ -241,7 +247,7 @@ foreach ($t in @($tasks) + @($assets)) {
         Write-Error "missing task binary: $($t.file) (run Build dynamic tasks first)"
         exit 1
     }
-    Seed-File $t.name ([IO.File]::ReadAllBytes($path)) ($t.name -like '*.fnt')
+    Seed-File $t.name ([IO.File]::ReadAllBytes($path)) ($t.name -like '*.fnt') -ReadOnly
 }
 
 # --- seed every *.bat file from src/batch/ ---
@@ -283,7 +289,7 @@ foreach ($bat in $batFiles) {
         $batBytes.Add(0x0D)      # CR - display separator
         $batBytes.Add(0x00)      # NUL - runbatch line terminator
     }
-    Seed-File $bat.Name $batBytes.ToArray()
+    Seed-File $bat.Name $batBytes.ToArray() -ReadOnly
 }
 
 # --- seed every *.bnr file from src/banners/ ---
@@ -296,7 +302,7 @@ if (Test-Path $bannerDir) {
     $bnrFiles = @(Get-ChildItem -Path $bannerDir -Filter *.bnr | Sort-Object Name)
 }
 foreach ($bnr in $bnrFiles) {
-    Seed-File $bnr.Name ([IO.File]::ReadAllBytes($bnr.FullName))
+    Seed-File $bnr.Name ([IO.File]::ReadAllBytes($bnr.FullName)) -ReadOnly
 }
 
 # --- seed every *.bas file from src/corpus/ ---
@@ -309,7 +315,7 @@ if (Test-Path $corpusDir) {
     $basFiles = @(Get-ChildItem -Path $corpusDir -Filter *.bas | Sort-Object Name)
 }
 foreach ($bas in $basFiles) {
-    Seed-File $bas.Name ([IO.File]::ReadAllBytes($bas.FullName))
+    Seed-File $bas.Name ([IO.File]::ReadAllBytes($bas.FullName)) -ReadOnly
 }
 
 # --- seed every *.mus and *.str file from music/ ---
@@ -317,7 +323,8 @@ foreach ($bas in $basFiles) {
 # player skips. A .str is the right-channel half of a 6-voice tune and is
 # seeded beside its .mus partner under the name the player appends. Base
 # names must stay <= 7 chars so ".mus"/".str" stays within the 11-char FS
-# name limit.
+# name limit. NOT read-only: musedit saves a tune by deleting the old one and
+# renaming its replacement into place, so a protected tune could not be saved.
 $musDir = Join-Path (Get-Location) "music"
 $musFiles = @()
 if (Test-Path $musDir) {
@@ -350,7 +357,7 @@ foreach ($a in $animFiles) {
         Write-Error "assets/anim: '$($a.Name)' is $($a.Name.Length) characters - the REU FS caps a filename at 11"
         exit 1
     }
-    Seed-File $a.Name ([IO.File]::ReadAllBytes($a.FullName))
+    Seed-File $a.Name ([IO.File]::ReadAllBytes($a.FullName)) -ReadOnly
 }
 
 # --- bank-crossing test asset for the `fstest` task ---------------------
@@ -373,7 +380,7 @@ for ($i = 0; $i -lt $crossSize; $i++) { $crossBytes[$i] = [byte]($i -band 0xFF) 
 $crossBank = ([math]::Floor($offset / 65536) + 1) * 65536
 $crossAt   = $crossBank + 0x1FF8
 if ($crossAt -gt $offset) { $offset = $crossAt }
-Seed-File "fscross.bin" $crossBytes
+Seed-File "fscross.bin" $crossBytes -ReadOnly
 Write-Host ("Seeded fscross.bin at " + $crossAt + " (its test window starts " + (0x1000).ToString() + " bytes in and spans the bank wrap at " + ($crossBank + 0x3000) + ") for the fstest self-test")
 
 # --- build stamp --------------------------------------------------------
@@ -384,7 +391,7 @@ Write-Host ("Seeded fscross.bin at " + $crossAt + " (its test window starts " + 
 # ASCII letter would print as a different glyph (FS NAMES are screen-coded,
 # file contents are not).
 $buildStamp = [DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss.fff")
-Seed-File "buildid" ([Text.Encoding]::ASCII.GetBytes($buildStamp))
+Seed-File "buildid" ([Text.Encoding]::ASCII.GetBytes($buildStamp)) -ReadOnly
 Write-Host "Build stamp: buildid = $buildStamp"
 
 # slot 0 nextFreeOffset

@@ -43,6 +43,14 @@ the previous preview keeps its job, and the binaries and the image keep their na
 - the kernel refuses to boot on an REU smaller than 16 MB, and says so on screen
 - the self-evict sufficiency test is a trial on the bitmap, not a page count
 - `compact` clamps its chunks at the bank edge
+- **read-only files**: every file `tools/build-reu.ps1` seeds carries a read-only bit
+  (directory entry flags bit 6) except the tunes, which `musedit` saves over —
+  `kReuDelete` and `kReuRename` refuse one with code 8 so a system file cannot be deleted
+  by accident. `del` prints `? <name> is read-only`, `rename` prints `? read-only`,
+  `dir` marks the entry with `*` after its size (BASIC's `DIR` too), and the new `attrib` command lists the
+  bit and toggles it (`attrib`, `attrib +r <pattern>`, `attrib -r <pattern>`).
+  `tools/reufs.py` shows it in `ls`, takes it on `put --readonly`, refuses to
+  replace/delete one unless `--force`, and the window marks it with `*`
 
 **Displays**
 

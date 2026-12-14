@@ -9388,8 +9388,9 @@ lab_exit:
 // ==========================================
 //  Iterates kReuDirEntry from index 1 until the first empty slot,
 //  printing each name padded to 11 columns, an extra space, then its
-//  size in right-aligned decimal bytes (5-char field). Slot 0 is the
-//  "(free)" meta entry and is skipped.
+//  size in right-aligned decimal bytes (5-char field) and a '*' when the
+//  entry is read-only (flags bit 6). Slot 0 is the "(free)" meta entry
+//  and is skipped.
 lab_dir:
     beq   lab_dir_entry      // if end of statement, proceed
     jmp   lab_dir_rt         // not end -- defer to interpreter
@@ -9417,6 +9418,9 @@ lab_dir_go:
     sta   dirSizeLo
     lda   kArg+1
     sta   dirSizeHi
+    lda   kArg+2             // entry flags: bit 6 = read-only
+    and   #REU_FS_F_READONLY
+    pha                      // parked: the printing below clobbers kArg
     ldy   #0                 // measure name length (null-terminated, <=11)
 lab_dir_nlen:
     lda   (kPtr),y
@@ -9432,28 +9436,19 @@ lab_dir_ngot:
     sbc   dirPad
     sta   dirPad
     jsr   kPrintString      // print name (clobbers kPtr/kArg)
-lab_dir_pad:
-    lda   dirPad            // pad name out to 11 columns
-    beq   lab_dir_pdone
-    dec   dirPad
-    lda   #$20
-    jsr   kPrintChar
-    jmp   lab_dir_pad
-lab_dir_pdone:
+    jsr   lab_dir_pado      // pad the name out to 11 columns
     lda   #$20              // extra space: longest name never touches size
     jsr   kPrintChar
     jsr   lab_dir_sizepad   // dirPad = 5 - decimal digits
-lab_dir_rpad:
-    lda   dirPad            // right-align the size column
-    beq   lab_dir_rp_done
-    dec   dirPad
-    lda   #$20
-    jsr   kPrintChar
-    jmp   lab_dir_rpad
-lab_dir_rp_done:
+    jsr   lab_dir_pado      // right-align the size column
     lda   dirSizeHi
     ldx   dirSizeLo
     jsr   lab_295e          // print decimal size (A=hi, X=lo)
+    pla                     // read-only flag back (0 or REU_FS_F_READONLY)
+    beq   lab_dir_crlf
+    lda   #'*'
+    jsr   kPrintChar
+lab_dir_crlf:
     jsr   lab_crlf          // newline
     inc   dirIdx
     bne   lab_dir_lp        // loop (entries are 1..511)
@@ -9462,50 +9457,37 @@ lab_dir_rp_done:
 lab_dir_rt:
     rts
 
+// lab_dir_pado -- print dirPad spaces
+
+lab_dir_pado:
+    lda   dirPad
+    beq   lab_dir_pado_rt
+    dec   dirPad
+    lda   #$20
+    jsr   kPrintChar
+    jmp   lab_dir_pado
+lab_dir_pado_rt:
+    rts
+
 // lab_dir_sizepad -- dirPad = 5 - decimal digits of dirSizeLo/Hi
 lab_dir_sizepad:
+    ldx   #4                // pad for a 1-digit size
+    ldy   #0                // dsp_tab index (10, 100, 1000, 10000)
+dsp_lp:
+    lda   dirSizeLo
+    cmp   dsp_tab,y
     lda   dirSizeHi
-    bne   dsp_hg0
-    lda   dirSizeLo         // value < 256
-    cmp   #10
-    bcc   dsp_4             // 1 digit
-    cmp   #100
-    bcc   dsp_3             // 2 digits
-    lda   #2
-    bne   dsp_set           // 3 digits (always)
-dsp_hg0:
-    cmp   #$27              // A = hi (>= 1)
-    bcc   dsp_hi3
-    bne   dsp_0             // hi > $27 -> 5 digits
-    lda   dirSizeLo
-    cmp   #$10
-    bcs   dsp_0             // >= 10000 -> 5 digits
-    lda   #1
-    bne   dsp_set           // 4 digits (9984..9999)
-dsp_hi3:
-    cmp   #$03              // A = hi (1..$26)
-    bcc   dsp_2             // hi 1..2 -> 3 digits
-    bne   dsp_1             // hi 4..$26 -> 4 digits
-    lda   dirSizeLo
-    cmp   #$E8
-    bcs   dsp_1             // >= 1000 -> 4 digits
-dsp_2:
-    lda   #2
-    bne   dsp_set           // 3 digits
-dsp_1:
-    lda   #1
-    bne   dsp_set           // 4 digits
-dsp_0:
-    lda   #0
-    beq   dsp_set           // 5 digits
-dsp_4:
-    lda   #4
-    bne   dsp_set           // 1 digit
-dsp_3:
-    lda   #3
-dsp_set:
-    sta   dirPad
+    sbc   dsp_tab+1,y
+    bcc   dsp_out           // size < threshold -> X is the pad
+    iny
+    iny
+    dex
+    bne   dsp_lp
+dsp_out:
+    stx   dirPad
     rts
+dsp_tab:
+    .byte $0a, $00, $64, $00, $e8, $03, $10, $27
 
 dirIdx:
     .byte 0

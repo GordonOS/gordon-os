@@ -1569,6 +1569,68 @@
     }
     .word $FFFF
 
+// --- attrib - lists and sets the FS read-only attribute: attrib +r|-r <pattern> ---
+.var attribBase     = LoadBinary("../tasks-out/temp/attrib.base.bin")
+.var attribShift    = LoadBinary("../tasks-out/temp/attrib.shift.bin")
+.var attribCheck    = LoadBinary("../tasks-out/temp/attrib.check.bin")
+.var attribNameLen  = attribBase.get(12)
+.var attribCodeSize = attribBase.getSize() - 256
+.var attribFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < attribBase.getSize(); i++) {
+    .if (((attribShift.get(i) & $FF) - (attribBase.get(i) & $FF)) == 1) {
+        .eval attribFixups.add(i - 256)
+    }
+}
+.print "attrib: " + attribCodeSize + " bytes of code, " + attribFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < attribFixups.size(); f++) {
+    .var idx = 256 + attribFixups.get(f)
+    .if ((((attribBase.get(idx) & $FF) + 2) & $FF) != (attribCheck.get(idx) & $FF)) {
+        .error "attrib: fixup verify failed at code offset " + attribFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var attribFi = 0
+.for (var i = 256; i < attribBase.getSize(); i++) {
+    .if ((attribFi < attribFixups.size()) && (i - 256 == attribFixups.get(attribFi))) {
+        .eval attribFi++
+    } else {
+        .if ((attribBase.get(i) & $FF) != (attribCheck.get(i) & $FF)) {
+            .error "attrib: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "attrib: relocation verification OK"
+
+.segmentdef attribFinal [outBin="../tasks-out/attrib.bin"]
+.segment attribFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, attribBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + attribNameLen, attribBase.get(2 + i)      // flags..name
+    .word attribFixups.size()                          // fixup count (16-bit)
+    .word 256 + attribCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + attribNameLen > 255) {
+        .error "attrib: header overflow"
+    }
+    .fill 255 - (17 + attribNameLen), 0                // pad up to the version byte
+    .byte attribBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill attribCodeSize, attribBase.get(256 + i)         // code body
+    .for (var f = 0; f < attribFixups.size(); f++) {
+        .word attribFixups.get(f)
+    }
+    .word $FFFF
+
 // --- ws - checks the per-task REU workspace (REU_WS_BASE): zeros at spawn, a write/read round trip, and the window's last byte ---
 .var wsBase     = LoadBinary("../tasks-out/temp/ws.base.bin")
 .var wsShift    = LoadBinary("../tasks-out/temp/ws.shift.bin")
