@@ -467,6 +467,39 @@ effect elsewhere is a task printing `$60` or `$A0` during that time. And
 `type`/`edit` show `gordon.fnt`'s glyphs at the two codes unless the user has
 run `setfont prolog`; the guide (S16) says so.
 
+### 4.12 What happens to the font on exit
+
+`halt.` and the STOP key leave through one path, and the font is the first
+thing that path puts back:
+
+- **The three bytes saved at start are written back into
+  `FONT_REC_LO/MID/HI` under `sei`** -- the font that was installed when the
+  session began: `gordon.fnt` normally, `c64low` if that is what the user had
+  set. A session therefore brackets its font switch: entry saves, exit
+  restores, and anything the session saw in between is its own.
+- **Nothing is redrawn.** A glyph is fetched when it is drawn, so the shell's
+  screen is exactly as it was left; every surface a task draws after that uses
+  the OS font again. The only glyphs that change belong to text drawn *during*
+  the session, and that text is on the Prolog's screen, which is handed back
+  and freed (step 3 of the exit path: `kSwitchView` to the parent, then
+  `kFreeScreen`, then `SYS_EXIT`).
+- **If a task switched the font mid-session** (`setfont c64low` from another
+  terminal), the restore at exit is still the start font -- the bracket wins.
+  The prompt-time re-assert of section 4.11 has already put the Prolog's font
+  back by then, so the two do not fight.
+- **If the task is killed instead** (the `kill` command, or a `BRK`), the
+  restore never runs and the machine keeps `prolog.fnt`, which differs from
+  `gordon.fnt` only at `$60` and `$A0`. `setfont gordon` puts the OS font back,
+  and so does a reboot (boot resolves `gordon.fnt`). A later session that starts
+  while `prolog.fnt` is installed saves *that* as the previous font and restores
+  it on exit, so the cure is the explicit `setfont gordon`, not another session.
+
+Also exiting: an unsaved database is lost (S12 makes the first `halt.` warn once
+when the database changed since the last `save` or `load`), and the kernel frees
+the task's code pages, its 16 KB `kMalloc` block and its instance buffer --
+nothing of the interpreter survives except what `save` wrote to the REU
+filesystem.
+
 ## 5. How it is tested
 
 Four levels, each automated; the first two need no emulator and run in CI.
@@ -832,7 +865,9 @@ canonical form.
       at start from an in-image term list or from a REU file `prolog.pl`
 - [ ] DCG expansion (`-->`) in the reader if S14 has the room, otherwise a
       "later" item
-- [ ] `halt/0` and the STOP key leaving the task cleanly
+- [ ] `halt/0` and the STOP key leaving the task cleanly through the exit path
+      of section 4.12 (the font restored, the display handed back, the screen
+      freed)
 
 **Tests after S9.**
 
@@ -923,6 +958,9 @@ stops answering.
 - [ ] `listing/0`, `listing/1`: the same text to the screen
 - [ ] the file errors: duplicate, read-only, no space, directory full, name
       too long, missing file -- each reported, none destructive
+- [ ] an "unsaved changes" flag: `save` and `load` clear it, `assert*`,
+      `retract*` and a clause typed at the prompt set it, and the first `halt.`
+      warns once (section 4.12)
 - [ ] `KF_TAKES_ARGS`: `run prolog family` loads `family.pl` at start
 - [ ] `libMask` gains `LIB_FSREAD` and `LIB_FSWRITE`
 
@@ -932,7 +970,8 @@ stops answering.
       save then load round-trips a database; saving again over the same name
       replaces it; a read-only name refuses; a missing file errors; a file
       with a syntax error half-loads; the exact text is `writeq` + full stop +
-      `$0D $00` per line
+      `$0D $00` per line; a changed database makes the first `halt.` warn and
+      the second leave
 - [ ] `python tests\py65\prolog_corpus.py` -- all cases, including one that
       loads its program from a file
 - [ ] `python tests\run_py65.py` -- all ok
