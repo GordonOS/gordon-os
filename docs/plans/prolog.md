@@ -436,14 +436,25 @@ same:
 
 - at start: `kReuFindFile("prolog.fnt")`, check `reuFsRemain >= 2048` as
   `setfont` does, save the three bytes it finds, copy its own three in under
-  `sei`;
+  `sei`. If the three bytes it finds are **its own** (the previous session was
+  killed), the restore target becomes `gordon.fnt`, resolved there and then --
+  one run heals a kill instead of inheriting it;
 - at every prompt: if the record is not the one it installed, put its own back
   (a three-byte compare) -- another task's `setfont` cannot quietly spoil the
   session;
 - at exit: restore the three bytes it saved, under `sei`;
 - if the task is killed first, the machine keeps `prolog.fnt`, which is
-  `gordon.fnt` glyph for glyph except at the two codes; `setfont gordon` puts
-  the OS font back.
+  `gordon.fnt` glyph for glyph except at the two codes; `setfont gordon` (or
+  the next session's heal at start, or a reboot) puts the OS font back.
+
+`setfont` itself is not a routine the interpreter can call: it is a `.com`
+command task (`src/tasks/cmd/setfont.inc`) that reads its argument from the
+shell's `cmdArgsBuf`, resolves `<name>.fnt` with `kReuFindFile`, checks the
+size, does that SEI'd 3-byte copy, prints `font set` on the caller's screen and
+exits. Spawning it from the interpreter would take a task slot and print
+`font set` across the Prolog screen as it left. The interpreter does the same
+three bytes itself, with the record it saved rather than a directory walk at
+exit.
 
 Why this and not the alternatives:
 
@@ -490,9 +501,10 @@ thing that path puts back:
 - **If the task is killed instead** (the `kill` command, or a `BRK`), the
   restore never runs and the machine keeps `prolog.fnt`, which differs from
   `gordon.fnt` only at `$60` and `$A0`. `setfont gordon` puts the OS font back,
-  and so does a reboot (boot resolves `gordon.fnt`). A later session that starts
-  while `prolog.fnt` is installed saves *that* as the previous font and restores
-  it on exit, so the cure is the explicit `setfont gordon`, not another session.
+  and so does a reboot (boot resolves `gordon.fnt`). The next session also
+  repairs it by itself: at start it sees that the record is its own and takes
+  `gordon.fnt` as its restore target (section 4.11), so a kill costs one
+  restart, not a permanent change.
 
 Also exiting: an unsaved database is lost (S12 makes the first `halt.` warn once
 when the database changed since the last `save` or `load`), and the kernel frees
@@ -688,8 +700,9 @@ standard spelling can be typed and printed.
       duplicate of the solid block at `$E0`); `gordon.fnt` itself unchanged
 - [ ] `tools/build-reu.ps1`: seed `prolog.fnt` read-only beside the three fonts
 - [ ] `src/tasks/dynamic/prolog.inc`: the font switch -- `kReuFindFile`
-      (`prolog.fnt`), the size check, save the three bytes of `FONT_REC_LO..HI`,
-      SEI'd copy in, re-assert at the prompt, restore at exit
+      (`prolog.fnt`), the size check, save the three bytes of `FONT_REC_LO..HI`
+      (or `gordon.fnt`'s when those three are already its own), SEI'd copy in,
+      re-assert at the prompt, restore at exit
 - [ ] `docs/programmers-guide.md` and `docs/quick-start.md`: the two keys in
       the keyboard list; `docs/development.md` section 8's asset list and
       `docs/features.md`'s charset line name the fourth font; `setfont prolog`
@@ -711,8 +724,10 @@ standard spelling can be typed and printed.
 - [ ] `python tests\run_py65.py` -- all ok, including a new case that the
       harness (serving `FONT_REC_*` and `kReuFindFile`) sees the switch at
       start, the restore at exit, the re-assert at a prompt after the record
-      was changed under it, and a missing `prolog.fnt` failing cleanly (a
-      message, no switch, the interpreter still runs)
+      was changed under it, a start with the record already `prolog.fnt`'s own
+      (a kill) resolving `gordon.fnt` as its restore target, and a missing
+      `prolog.fnt` failing cleanly (a message, no switch, the interpreter still
+      runs)
 - [ ] VICE (with the user's yes): `run prolog`, type SHIFT+`-` and SHIFT+`=`
       -- the Prolog's screen shows `_` and `\`; `halt.`, then `type` a file
       with the two codes shows `gordon.fnt`'s glyphs and `setfont prolog`
