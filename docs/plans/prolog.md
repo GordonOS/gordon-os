@@ -390,12 +390,15 @@ a window check -- never inside unification.
   nothing, so `halt.` is the exit. A clause or a query may continue on the
   next line until the full stop (the prompt loops `kReadString` until the
   reader has seen the `.`); `%` comments to the end of the line.
-- A query succeeds: bindings are printed one per line, `X = bob` with `writeq`
-  quoting, then `;` waits for RETURN (more) or `.` (stop); when there are no
-  more solutions, `false.`; a goal with no variables prints `true.`.
-- A clause typed at the prompt is asserted into the database (as `assertz`)
-  and answered `ok.` -- so the prompt is both a query reader and a clause
-  reader, which is how every Prolog console behaves.
+- A query succeeds and prints one line: the bindings as `Name = Value` joined by
+  `, ` (`X = bob, Y = 2`), written in `writeq` form, ended by `.`; a goal with
+  no bindings prints `true.`, a failed one `false.` (the answer format is the
+  corpus's: `tests/prolog/README.md`). Then `;` waits for RETURN (more) or `.`
+  (stop), and the last solution prints `false.` as usual.
+- **A typed goal is always asked** -- a fact typed at the prompt is a query, so
+  it can be asked and discussed. A clause enters the database with
+  `assert(Clause)` / `assertz(Clause)` (answered `true.`), and from S12 with
+  `consult('name.pl')` on a REU file.
 - Errors print on their own line as `? <message>` and the prompt returns; the
   database and heap are left consistent.
 
@@ -590,10 +593,11 @@ tests/prolog/README.md       the format, and how .expected is regenerated
 ```
 
 `tests/py65/prolog_corpus.py` walks the directory and runs each one through the
-harness. The expected answers are **committed**; they are generated once with a
-reference Prolog on a workstation (`tools/prolog-oracle.py`, which drives
-`swipl` or `trealla` if present), so CI needs no host Prolog. A corpus case is
-added with the step that makes it pass.
+harness: an empty `.expected` file means the case is not answered yet and it is
+skipped, so the corpus grows one case at a time. The expected answers are
+**committed**; they are generated once with a reference Prolog on a workstation
+(`tools/prolog-oracle.py`, which drives `swipl` or `trealla` if present), so CI
+needs no host Prolog. A corpus case is added with the step that makes it pass.
 
 ### 5.3 VICE -- the task in the machine
 
@@ -636,30 +640,29 @@ tested; a step may be split into commits but not merged into the next.
 
 **Build.** A task that runs, takes the screen, says hello and exits.
 
-- [ ] `tools/tasks.json`: `prolog` / `prolog.tsk` / kind `tsk`, with the note
+- [x] `tools/tasks.json`: `prolog` / `prolog.tsk` / kind `tsk`, with the note
       of its footprint
-- [ ] `src/tasks/dynamic/prolog.asm`: the header (magic, `$41` flags, origin
+- [x] `src/tasks/dynamic/prolog.asm`: the header (magic, `$41` flags, origin
       `$5000`, data size, ZP window `$04-$23`), `libMask` = `LIB_STRING`, the
       entry
-- [ ] `src/tasks/dynamic/prolog.inc`: `kAllocScreen` + `kSwitchView` (the
+- [x] `src/tasks/dynamic/prolog.inc`: `kAllocScreen` + `kSwitchView` (the
       blink reset under `sei`), the `GordonProlog` banner and `?- `, a line
       read by the kernel's `kReadString` (`halt.` compared with `kStrcmp`),
       and `halt.` leaving by `SYS_EXIT` (no `kFreeScreen`: the exit hands the
       display away and frees the surface itself)
-- [ ] build and seed the image: `prolog.tsk` is in the REU image
+- [x] build and seed the image: `prolog.tsk` is in the REU image
 
 **Tests after S0.**
 
-- [ ] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`;
+- [x] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`;
       `tasks-out\prolog.bin` exists; the pool-budget line for `prolog` prints
-- [ ] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- a `prolog`
-      row with its margin (expected: a few pages of code for the skeleton, a
-      margin near 112)
-- [ ] `python tools\check-task-headers.py` -- ok
-- [ ] `python tests\run_py65.py` -- every existing test ok
-- [ ] `powershell -NoProfile -File tools\verify-map.ps1` -- `free total 312`,
+- [x] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- a `prolog`
+      row: 6 pages, margin 109 (1 page of code + string.lib's 5, lazy and live)
+- [x] `python tools\check-task-headers.py` -- ok
+- [x] `python tests\run_py65.py` -- every existing test ok
+- [x] `powershell -NoProfile -File tools\verify-map.ps1` -- `free total 312`,
       `34` pockets (unchanged)
-- [ ] VICE (with the user's yes): `tools\build-reu.ps1`, boot, `run prolog` ->
+- [x] VICE (with the user's yes): `tools\build-reu.ps1`, boot, `run prolog` ->
       the banner and `?- ` on its own screen, `halt.` returns to the shell with
       the shell's screen intact
 
@@ -670,22 +673,22 @@ cleanly.
 
 **Build.** The tools every later step tests with.
 
-- [ ] `tools/py65prolog.py`: task load + relocation at a pool page, the kernel
+- [x] `tools/py65prolog.py`: task load + relocation at a pool page, the kernel
       calls served from Python (print, key, screen, malloc, files), a `Session`
       with typed input and captured output
-- [ ] `tests/py65/prolog_boot.py`: boot, expect the banner and `?- `, type
+- [x] `tests/py65/prolog_boot.py`: boot, expect the banner and `?- `, type
       `halt.`, expect the exit
-- [ ] `tests/prolog/README.md`, and three programs to grow: `family.pl`,
+- [x] `tests/prolog/README.md`, and three programs to grow: `family.pl`,
       `lists.pl`, `arith.pl` with their `.q` and `.expected`
-- [ ] `tools/prolog-oracle.py`: regenerate a `.expected` with a host Prolog
-- [ ] `tests/py65/prolog_corpus.py`: run the corpus (it reports "0 cases" until
+- [x] `tools/prolog-oracle.py`: regenerate a `.expected` with a host Prolog
+- [x] `tests/py65/prolog_corpus.py`: run the corpus (it reports "0 cases" until
       S4 makes the first case possible)
 
 **Tests after S1.**
 
-- [ ] `python tests\py65\prolog_boot.py` -- ok
-- [ ] `python tests\run_py65.py` -- includes `prolog_boot.py ok`, all others ok
-- [ ] `python tests\py65\prolog_corpus.py` -- runs, reports the cases it has
+- [x] `python tests\py65\prolog_boot.py` -- ok
+- [x] `python tests\run_py65.py` -- includes `prolog_boot.py ok`, all others ok
+- [x] `python tests\py65\prolog_corpus.py` -- runs, reports the cases it has
       and exits 0
 
 **Done when** a keyed session runs under py65 and the corpus runner exists.
@@ -924,8 +927,8 @@ canonical form.
 - [ ] the line read by `kReadString` (`kArg` not live across it; the reader
       loops on Y = 0 with a `SYS_YIELD`), continuation to the full stop across
       lines, `%` to end of line
-- [ ] the answer format of 4.9: bindings, `;` for more, `false.`, `true.`,
-      `ok.` for a clause typed
+- [ ] the answer format of 4.9: bindings on one line, `;` for more, `false.`,
+      `true.`, `assert`/`assertz` taking a clause
 - [ ] error reporting with the line number, and the prompt returning
 - [ ] the prelude: `append/3`, `member/2`, `last/2`, `reverse/2`, `nth/3`,
       `select/3`, `sum_list/2`, `max_list/2`, `maplist/2` (if cheap), asserted

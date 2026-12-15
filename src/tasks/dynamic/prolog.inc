@@ -51,7 +51,7 @@ plScreen:
     sta kArg+2
     sta kArg+3
     jsr kAllocScreen
-    bcs plScrFail               // A is still 0: the call searched the free slots
+    bcs plScrFail               // C=1: no free surface slot (A is clobbered either way)
     lda #SYS_GETTID
     jsr syscall
     sta plzSlot
