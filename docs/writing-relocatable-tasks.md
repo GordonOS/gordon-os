@@ -1503,8 +1503,8 @@ field, no `TASK_ABI` change.
 | | Overlays |
 |---|---|
 | `.tsk` and `.com`, relocatable, re-runnable, pinned or evictable | yes — eviction is a cold restart, so the window comes back empty and loads again on the next entry |
-| `KF_REENTRANT` | **no**: its instances share one code copy and so one window |
-| a library | **no**: it is shared by every task that loads it (the generator refuses it) |
+| `KF_REENTRANT` | **no**: its instances share one code copy and so one window (`check-task-headers.py` refuses it on the built header) |
+| a library | **no**: it is shared by every task that loads it (the generator and `check-task-headers.py` refuse it) |
 | a task with thread children | yes, but nothing a child reaches may be in an overlay |
 
 The task declares **`LIB_OVERLAY`** (`$2000`). `overlay.lib` is 5 pool pages, held while any

@@ -431,7 +431,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
-| `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin | end of the task build |
+| `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
 | `check-mus-commands.py` | `musedit`'s command encoder tables against `gen-mus.py`'s decoder over every pair the format can hold — 30,695 of them, 49 mnemonics — so the editor and the tool that writes test tunes cannot disagree about which bits carry a value, or about the wide phrase encodings | task build, and CI |
 | `check-mus-timing.py` | `musedit`'s duration, unit and bar model against `sidplay.inc`'s own duration routine: the tempo chart re-derived, the two tables compared byte for byte, an 8,192-case sweep of legal and refused lengths, and every one of the 256 tempos given a row unit | task build, and CI |
@@ -498,7 +498,8 @@ cannot move them.
 
 > **A check that cannot be shown to fail is not a check.** `tools/probes/` holds the
 > negative fixtures: `check-header-offsets.ps1 -Path tools/probes` must exit 1 and name
-> both probe lines.
+> both probe lines. `check-task-headers.py --selftest` does the same for its two overlay
+> refusals, on copies of the built binaries it makes and throws away.
 
 ---
 

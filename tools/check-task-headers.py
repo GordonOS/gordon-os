@@ -27,14 +27,18 @@ Checks (any failure exits 1):
     starts 'O','V' + the same stamp, every body is inside its file and at most the
     window's size, every table right after its body, strictly increasing, inside its
     body and $FFFF-terminated, and each file ends where its last table does
+  * an overlay set is refused on a KF_REENTRANT task (its instances share one code
+    copy and so one window) and on a library (shared by every task that loads it)
 
 Usage:
   python tools/check-task-headers.py            # validate + report
   python tools/check-task-headers.py --quiet    # exit code only
   python tools/check-task-headers.py --dir DIR  # validate another tree
+  python tools/check-task-headers.py --selftest # prove the overlay refusals fire
 """
 
 import argparse
+import json
 import pathlib
 import re
 import struct
@@ -42,10 +46,25 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HDR_INC = ROOT / "src/kernel/task-header.inc"
+TASKS_JSON = ROOT / "tools/tasks.json"
 OUT_DIR = ROOT / "tasks-out"
 
 PAGE = 256
 SENTINEL = 0xFFFF
+
+
+def task_kinds(path):
+    """The manifest's `kind` per output binary, so a library's overlay files can be
+    refused: the header cannot tell a library from a task (both are `$01`)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    items = data["tasks"] if isinstance(data, dict) and "tasks" in data else data
+    kinds = {}
+    for t in items:
+        kinds[t.get("out") or (t["name"] + ".bin")] = t.get("kind", "")
+    return kinds
 
 
 def parse_consts(path):
@@ -70,13 +89,79 @@ def screen_code(c):
     return "?"
 
 
+def selftest():
+    """Prove the overlay refusals fire, on copies of the built binaries: an unmodified
+    ovltest passes, the same binary with KF_REENTRANT fails, and a library beside an
+    overlay set fails."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    c = parse_consts(HDR_INC)
+    off_flags, reent = c["HDR_FLAGS"], c["KF_REENTRANT"]
+    need = ("ovltest.bin", "ovltest.ovl", "ovltest.ov1", "overlaylib.bin")
+    missing = [n for n in need if not (OUT_DIR / n).exists()]
+    if missing:
+        print("selftest: %s missing from %s -- build the tasks first"
+              % (", ".join(missing), OUT_DIR))
+        return False
+
+    def run(d):
+        return subprocess.run([sys.executable, __file__, "--dir", str(d), "--quiet"],
+                              capture_output=True, text=True)
+
+    ok = True
+
+    def check(name, r, want_fail, needle):
+        nonlocal ok
+        got = r.returncode != 0
+        if got == want_fail and (want_fail and needle in r.stderr or not want_fail):
+            print("ok    %s" % name)
+        else:
+            ok = False
+            print("FAIL  %s (exit %d) %s" % (name, r.returncode, r.stderr.strip()))
+
+    def copy(d, names):
+        d.mkdir(parents=True, exist_ok=True)
+        for n in names:
+            shutil.copyfile(OUT_DIR / n, d / n)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = pathlib.Path(tmp)
+
+        a = tmp / "clean"
+        copy(a, ("ovltest.bin", "ovltest.ovl", "ovltest.ov1"))
+        check("an unmodified ovltest with overlays passes", run(a), False, "")
+
+        b = tmp / "reentrant"
+        copy(b, ("ovltest.bin", "ovltest.ovl", "ovltest.ov1"))
+        data = bytearray((b / "ovltest.bin").read_bytes())
+        data[off_flags] |= reent
+        (b / "ovltest.bin").write_bytes(data)
+        check("a KF_REENTRANT task with overlays is refused", run(b), True,
+              "KF_REENTRANT")
+
+        d = tmp / "library"
+        copy(d, ("overlaylib.bin",))
+        shutil.copyfile(OUT_DIR / "ovltest.ovl", d / "overlaylib.ovl")
+        shutil.copyfile(OUT_DIR / "ovltest.ov1", d / "overlaylib.ov1")
+        check("a library with overlay files is refused", run(d), True, "library")
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quiet", action="store_true", help="print nothing on success")
     ap.add_argument("--dir", default=str(OUT_DIR),
                     help="directory of .bin files to validate (default: tasks-out)")
+    ap.add_argument("--selftest", action="store_true",
+                    help="prove the overlay refusals fire (needs a built tasks-out/)")
     args = ap.parse_args()
 
+    if args.selftest:
+        return 0 if selftest() else 1
+
+    c = parse_consts(HDR_INC)
     c = parse_consts(HDR_INC)
     magic = c["HDR_MAGIC"]
     abi, abi_at = c["TASK_ABI"], c["HDR_ABI"]
@@ -96,6 +181,7 @@ def main():
     if not bins:
         print(f"no binaries in {args.dir} -- build the tasks first", file=sys.stderr)
         return 1
+    kinds = task_kinds(TASKS_JSON)
 
     problems = []
     rows = []
@@ -151,6 +237,11 @@ def main():
             overlays, why = check_overlay_files(ovl)
             if why:
                 bad(f"its overlay files: {why}")
+            if flags & c["KF_REENTRANT"]:
+                bad("KF_REENTRANT task has overlay files: its instances share one code copy, "
+                    "so they would share the window")
+            if kinds.get(path.name) == "lib":
+                bad("a library has overlay files: it is shared by every task that loads it")
 
         table = PAGE + code
         prev = -1

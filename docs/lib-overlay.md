@@ -34,11 +34,12 @@ with one compare, and calls `kOvChange` only for a change.
 | a task with **thread children** | yes, with care | a child runs the parent's pages concurrently; nothing a child reaches may be in an overlay |
 | a library | **no** | a library is shared by every task that loads it; the generator refuses `overlays` on a `kind: "lib"` entry |
 
-The library row is the build's: `tools/gen-task-asm.ps1` refuses an `overlays` object on a
-`kind: "lib"` entry. The other two `no`s are design rules nothing in the build can see — a
-re-entrant task's instances share one code copy, so they would share the window, and what a
-thread child may reach is the task author's to keep (the task guide's
-[§16](writing-relocatable-tasks.md#16-overlays) has the rules an overlay entry follows).
+The two `no`s are the build's. `tools/gen-task-asm.ps1` refuses an `overlays` object on a
+`kind: "lib"` entry, and `tools/check-task-headers.py` refuses overlay files beside a library
+binary and beside a task whose built header carries `KF_REENTRANT` — the flag lives in the
+task's own header, not in the manifest, so that half is checked on the assembled binary. What
+a thread child may reach is the task author's to keep: the task guide's
+[§16](writing-relocatable-tasks.md#16-overlays) has the rules an overlay entry follows.
 
 ## The overlay files
 
