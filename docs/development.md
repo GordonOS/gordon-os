@@ -207,7 +207,8 @@ Output, all in `build/`:
 | `gordon-os.prg` | the kernel binary — the only build output that is committed |
 | `gordon-os.dbg` | KickAssembler's debug dump: every address mapped to its source file (the input to [kernel-fragmentation.md](kernel-fragmentation.md)) |
 | `gordon-os.info` | the assembler info file (its `[errors]` / `[files]` sections) |
-| `main.sym` | the symbol map — `.label name=$addr` lines, the format the VICE monitor loads to name kernel addresses |
+| `main.sym` | the symbol map — `.label name=$addr` lines, the source of every kernel address the host tools use |
+| `gordon-os.vs` | `main.sym`'s labels as VICE monitor commands (`al C:0ae5 .switchTask`, then `x`), written by `tools/gen-vice-labels.py` at the end of both routes |
 
 VS64's flags (`-debugdump -asminfo "files|errors" -debug`, with the repo root and
 `build/` on the assembler's `-libdir`) come straight from the generated `build.ninja`.
@@ -539,7 +540,11 @@ x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage <abs>/reu/REU
 **Every one of those paths also passes `-sidextra 1 -sid2address 0xde00`**, so the
 machine has two SID chips and the `sid.lib` pair modes can be tested (both options must
 come *before* the PRG — VICE treats anything after the autostart image as a program
-argument). `tools/launch-vice.ps1 -NoSecondSid` and `tools/vice-drive.py launch
+argument). They also pass **`-moncommands build/gordon-os.vs`** (`tools/launch-vice.ps1`
+only when the file exists), so VICE's monitor names kernel addresses in disassembly and
+takes `break .switchTask`. Task code loads at a run-time address and is not named. The
+file ends with `x` because VICE runs it inside the monitor and would otherwise stay there,
+holding the machine stopped at start-up. `tools/launch-vice.ps1 -NoSecondSid` and `tools/vice-drive.py launch
 --no-second-sid` build the one-chip machine instead, which is what the mono fallback is
 verified on, and `tools/vice-drive.py` / `tools/shots.py` pin `-sounddev dx` because VICE
 writes its settings back on exit — a run that used the `dump` device or a recorder would

@@ -79,7 +79,9 @@ if (-not (Test-Path $ninjaFile)) {
     if (-not (Test-Path (Join-Path $outDir "main.sym"))) {
         throw "KickAssembler wrote no build/main.sym - the flags in tools/build-kernel.ps1 no longer match the generated rule"
     }
-    exit 0
+    # The kernel's labels for the VICE monitor (build/gordon-os.vs, -moncommands).
+    & python "$PSScriptRoot/gen-vice-labels.py"
+    exit $LASTEXITCODE
 }
 
 if (-not (Get-Command $NinjaExe -ErrorAction SilentlyContinue) -and -not (Test-Path $NinjaExe)) {
@@ -107,4 +109,11 @@ if ($text.Contains($directLine)) {
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 & $NinjaExe -C build
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# The kernel's labels for the VICE monitor: build/gordon-os.vs, which
+# tools/launch-vice.ps1 and the launch configurations pass as -moncommands, so the
+# monitor shows names and takes `break .switchTask`. Derived from build/main.sym,
+# which both routes write, so neither the generated rule nor the flags change.
+& python "$PSScriptRoot/gen-vice-labels.py"
 exit $LASTEXITCODE
