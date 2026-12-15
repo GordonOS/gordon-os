@@ -359,7 +359,7 @@ S11's error handling deal with it.
 | flags | `KF_RELOCATABLE | KF_NOT_EVICTABLE` (`$41`) -- a session with a 16 KB heap is not swapped out; `KF_TAKES_ARGS` (`$08`) is added in S12 for `run prolog family` |
 | `dataSize` | 128 B of the 255 allowed, and the 127-character line buffer with its terminator at offset 0 fills it (S0); S9's console state and S12's file record join it only while they stay small -- the kernel's per-instance data heap is 704 B for every live instance |
 | ZP window | `$02-$EF` (238 B): the block bases, the `(zp),y` pointers and every scalar scratch slot that fits |
-| `libMask` | `LIB_STRING` (S0), `LIB_OVERLAY` (S5a), `LIB_FSREAD` and `LIB_FSWRITE` (S12); all lazy |
+| `libMask` | `LIB_STRING` (S0), `LIB_OVERLAY` (S5a), `LIB_FSWRITE` (S12); all lazy. `LIB_FSREAD` only if S12's read path needs it |
 | `TASK_ABI` | unchanged (9) |
 | kernel | no change |
 
@@ -935,6 +935,9 @@ S6 8-10, S7 10-12, S8 4-6, S9 3 (+ 1-2 prelude), S10 4-6, S11 2, S12 3-4
 (+ `fsread.lib` 2 and `fswrite.lib` 8), S13 4 (+ 1 cache page), S14 2,
 S15 1-2.
 
+**Budget.** <= 82 pool pages after this step (today's 112 less 30 of
+funding); the table below carries the ceiling of every step after it.
+
 **What the window costs, and why the split has to be shaped for it.** An
 overlay's window is a piece of the *task's image*, sized to the largest overlay
 (4.8), and `overlay.lib` is 5 pages. So a single overlay saves nothing: the
@@ -1020,6 +1023,32 @@ the two soft items: the prelude becomes a `prolog.pl` file (S12's read path),
 and S13 is a decide-first step. This step measures the margin and rewrites
 this paragraph with the measured numbers before S6 starts.
 
+**The budget, step by step.** The ceilings below are the pool row
+(`check-pool-budget.ps1`) after each step -- the pool is 115 pages. They are
+computed from the estimates each step carries and from the funding counted
+above; **a step holds its ceiling**, and if it cannot, its cold half goes into
+the window or the next heap trim is taken -- the ceiling does not move.
+
+| After | Ceiling | What buys it |
+|---|---:|---|
+| S5 (today) | 112 (margin 3) | -- |
+| S5a | **82** | 30 pages of funding: the split, the selftest, the trims, the workspace, the consolidation |
+| S6 | 92 | +8-10 of solver |
+| S7 | 92 | +10-12 of built-ins, and the heap 4,608 -> 3,072 cells (-12) |
+| S8 | 98 | +4-6 of arithmetic |
+| S9 | 103 | +3 of console, +1-2 of prelude (the prelude becomes a `prolog.pl` file if the row is over) |
+| S10 | 109 | +4-6 of collector |
+| S11 | 111 | +2 of limits |
+| S12 | 115 | +3-4 of files and `fswrite.lib`'s 8 pages: `fsread.lib` is avoided (the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` read the file) and the heap goes 3,072 -> 2,560 (-8) if the row is over |
+| S13 | 115, only if the margin is >= 6 | it is the decide-first step; not building it is the default |
+| S14 | 115 | +2 of DCG, in the reader (an overlay piece) |
+| S15 | 115 | +1-2 of indexing |
+
+If a later measurement breaks this table (the 41-52 page estimate for the code
+turns out low), the rule is the one of 4.8: the cold half of the step that
+breaks it goes into the window, then the heap comes down, and the table is
+rewritten with the measured numbers in the same commit.
+
 - [ ] the split of the table above: the cold bodies behind `OvEntry` stubs,
       each piece calling resident code only, and the pieces of similar size
 - [ ] `overlays` in `tools/tasks.json` (`size` = the largest overlay,
@@ -1075,6 +1104,8 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 **Build.** Resolution.
 **Size.** ~2.0-2.5 KB of code (8-10 pages): the goal loop, the clause try, backtracking, cut and the four control constructs. The environment and choice-point stacks are regions the block already has (512 B each after S5a), so no new `kMalloc` page; the two stacks become GC roots in S10.
 
+**Budget.** <= 92 pool pages after this step: 8-10 of solver on top of S5a's 82.
+
 
 - [ ] the environment stack and the choice-point stack (4.6)
 - [ ] a clause is tried by renaming its variables to fresh `REF` cells,
@@ -1103,6 +1134,8 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 
 **Build.** The vocabulary a program needs.
 **Size.** ~2.5-3.0 KB (10-12 pages), the largest step: the control predicates, the type tests, `functor/arg/=../copy_term`, `findall`, `bagof`/`setof` (0.8-1.0 KB on their own: group keys, the existential quantifier, sorting), the list and write helpers, and the built-in dispatch table (~150 B of data). No block growth: `findall`'s lists are heap cells.
+
+**Budget.** <= 92 pool pages after this step: 10-12 of built-ins, and the heap comes down 4,608 -> 3,072 cells (-12) in the same step; the row is measured before and after the trim.
 
 
 - [ ] control: `true fail once \+` (`\+` runs the goal, succeeds when it has
@@ -1139,6 +1172,8 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 **Build.** 32-bit integer arithmetic with canonical numbers.
 **Size.** ~1.0-1.5 KB (4-6 pages): the expression evaluator over a small stack, 32-bit `+ - * / // mod abs sign`, canonicalisation into `INT`, the comparisons, the division-by-zero error. `plMkNum` and the 32-bit decimal printer already exist.
 
+**Budget.** <= 98 pool pages after this step: 4-6 of arithmetic.
+
 
 - [ ] `is/2`: evaluate `+ - * / // mod abs sign`, unary minus; a `LONG` result
       that fits 13 bits becomes `INT`
@@ -1164,6 +1199,8 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 
 **Build.** What the user touches.
 **Size.** ~0.6-0.8 KB (3 pages) of console: the answer printer (variable table, `;`), the error lines, the `halt` path. The prelude is 1-2 pages of data if it ships in the image, or nothing if it is a `prolog.pl` file loaded through S12's read path. A few dozen bytes of session state go in the instance buffer.
+
+**Budget.** <= 103 pool pages after this step: 3 of console; the prelude is 1-2 pages of image data and becomes a `prolog.pl` file if the row would pass the ceiling.
 
 
 - [ ] the line read by `kReadString` (`kArg` not live across it; the reader
@@ -1199,6 +1236,8 @@ real keyboard.
 
 **Build.** The collector of 4.4 and the root set of 4.5.
 **Size.** ~1.0-1.5 KB (4-6 pages): mark (the mark stack, 128-256 B, in the scratch or the workspace), the bitmap sweep, the `gcGen` tests on the backtrack path, `garbage_collect/0` and `gc_stats/3`. The bitmap region (576 B) already exists.
+
+**Budget.** <= 109 pool pages after this step: 4-6 of collector.
 
 
 - [ ] the live bitmap and the free-cell allocator path
@@ -1243,6 +1282,8 @@ counters are right.
 **Build.** Every way to run out of room is a clean error.
 **Size.** ~0.4 KB (2 pages): the full-stack and full-table checks with their messages, the malformed-clause rejection.
 
+**Budget.** <= 111 pool pages after this step: 2 of checks.
+
 
 - [ ] trail full, environment full, choice-point full: the query fails with the
       message and the machine is consistent afterwards
@@ -1267,6 +1308,8 @@ stops answering.
 **Build.** Storage on the REU filesystem.
 **Size.** ~0.8-1.0 KB (3-4 pages) of code, plus the lazy libraries it holds while alive: `fsread.lib` 2 pages and `fswrite.lib` 8 pages = **10 pool pages** (if the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` cover the whole-file read, only `fswrite.lib`'s 8 pages are spent). The file record and the unsaved flag are a dozen bytes of the instance buffer.
 
+**Budget.** <= 115 pool pages after this step: 3-4 of code and `fswrite.lib`'s 8 pages; the read half uses the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` so `fsread.lib` is not loaded, and the heap goes 3,072 -> 2,560 (-8) in this step if the row is over.
+
 
 - [ ] `save/1`: two passes (count, then `kReuCreate` + streamed
       `kReuWriteAt` in 256 B chunks), through a temporary name and a rename
@@ -1279,7 +1322,7 @@ stops answering.
       `retract*` and a clause typed at the prompt set it, and the first `halt.`
       warns once (section 4.12)
 - [ ] `KF_TAKES_ARGS`: `run prolog family` loads `family.pl` at start
-- [ ] `libMask` gains `LIB_FSREAD` and `LIB_FSWRITE`
+- [ ] `libMask` gains `LIB_FSWRITE` (the write half: `kReuCreate`, `kReuWriteAt`); the read half uses the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange`, and `LIB_FSREAD` is added only if a streaming read turns out to need it and the budget has the 2 pages
 
 **Tests after S12.**
 
@@ -1303,6 +1346,8 @@ and `type` and `edit` read the file.
 
 **Build.** A database larger than the RAM heap.
 **Size.** ~0.8-1.0 KB (4 pages) plus a 256 B clause-cache page if it is built; the RAM directory lives in the block or the workspace. It is a decide-first step: the alternative costs no code at all (a larger heap).
+
+**Budget.** <= 115 pool pages after this step: only if the margin at S12's end is >= 6; the default is not to build it.
 
 
 Decide first, on the evidence of S12: whether the live database should move to
@@ -1333,6 +1378,8 @@ are enough. If it is built:
 **Build.** The last piece of syntax.
 **Size.** ~0.3-0.5 KB (2 pages) in the reader -- by then the reader may be an overlay piece, so the cost falls outside the resident image.
 
+**Budget.** <= 115 pool pages after this step: 2, in the reader (an overlay piece).
+
 
 - [ ] DCG: `-->` expanded in the reader into difference lists (`S0`/`S` style)
 - [ ] `overlays` grows only where a new cold block earns it (the rule of 4.8):
@@ -1356,6 +1403,8 @@ are enough. If it is built:
 
 **Build.** Measured, not guessed.
 **Size.** ~0.2-0.4 KB (1-2 pages) for first-argument indexing in the clause index; the rest is rewrites, so the code does not grow.
+
+**Budget.** <= 115 pool pages after this step: 1-2 of indexing; the rest is rewrites.
 
 
 - [ ] a benchmark corpus (`tests/prolog/bench/`): `naive reverse` on 30, 100,
