@@ -974,29 +974,42 @@ untouched by `prolog` today:
 (2 pages) or into the workspace (6 pages), the database block 3 pages -> 2
 (60 records, 1 page).
 
-**Consolidation: what the repetition is worth.** Measured over the 11,459 B the
-task carries at the end of S5:
+**Consolidation: bake it in, because every page counts.** Measured over the
+11,459 B the task carries at the end of S5 (177 sixteen-bit copies = 1,416 B,
+12% of the task; 4,412 instruction lines):
 
-| Repeated code | Sites | Today | After | Saves |
+| Repeated code | Sites | Today | Sharing gets | Saves |
 |---|---:|---:|---:|---:|
-| the selftest block (`plSelfTest` .. `plStParse`, 2,006 B) and its strings | 1 | 2,300 B | retired, or in an overlay | 9 pages (already counted) |
-| the three work-list stacks: `plUnifyPush/Pop`, `plWPush/Pop`, `plCopyPush/Pop` -- the same 50 B push and 50 B pop three times | 6 | ~300 B | one parameterised push/pop and one 4-byte header a stack | ~170 B |
-| `lda A / sta plzV / ... / lda B / sta plzW / jsr plUnify` pair setup | 9 | 180 B | a helper taking the two addresses as data after the `jsr` (7 B a call, ~35 B the routine) | ~80 B |
+| the selftest block (`plSelfTest` .. `plStParse`, 2,006 B) and its strings | 1 | 2,300 B | retired, or in an overlay | 9 pages (counted below) |
+| the three work-list stacks: `plUnifyPush/Pop`, `plWPush/Pop`, `plCopyPush/Pop` -- the same 50 B push and 50 B pop three times | 6 | ~300 B | one parameterised push/pop and a 4-byte header a stack | ~170 B |
+| `lda A / sta plzV / ... / lda B / sta plzW / jsr plUnify` pair setup | 9 | 180 B | `plUnify2`: the two slots named as data after the `jsr` (7 B a call, ~40 B the routine) | ~80 B |
 | `lda #<x / sta kPtr / lda #>x / sta kPtr+1` (and `plzPtr`, `plzIdx`) outside the macros | 16 | 192 B | `lda #<x / ldx #>x / jsr plSetKPtr` (7 B) | ~70 B |
-| the `PLTEXT` / `PLSPARSE` / `PLINTERN` macro sites (61 of them) | 61 | ~730 B of expansion | a string-pointer table and an index (5 B a call) | ~350 B, but all in the selftest |
+| the `PLTEXT` / `PLSPARSE` / `PLINTERN` macro sites | 61 | ~730 B of expansion | a string-pointer table and an index (5 B a call) | ~350 B, all in the selftest, so it goes with it |
+| **the 16-bit copies outside the selftest**: 61 in `prolog-db.inc` (488 B, mostly the shuffles through `PL_S_DBB2`/`CPYVAL`/`DBMARK`), 43 in `prolog.inc` (344 B), 21 in the reader (168 B), 10 in the writer (80 B) | 135 | 1,080 B | no macro and no `jsr` can beat 8 B a copy, so these go only by not copying: keep the value in `plzV`/`plzW` across a call, or name the slot (the helpers above) | **~300 B**, and the rule that stops it growing |
 
-**The class that cannot be shared**: 177 sixteen-bit copies, 1,416 B, 12% of the
-task. A macro expands to the same eight bytes, and a `jsr` that takes two
-immediate addresses costs seven at best (the inline-data form -- the `jsr` plus
-the two words); so the only real saving is to *remove* the copy by passing a
-slot's address instead of copying its value into `plzV`/`plzW`. That is an
-incremental refactor of the hot routines (`plUnify` first), taken when a routine
-is touched for another reason, and it trades cycles for bytes -- S15 measures
-it. It is not counted as funding.
+The consolidation is **work in this step**, with targets:
+
+- [ ] one shared work-list push/pop for the three stacks (unify, writer, copy):
+      a 4-byte header a stack, one push and one pop -- **~170 B**
+- [ ] `plUnify2` (the pair named as data after the `jsr`) and
+      `plSetKPtr`/`plSetPtr`/`plSetIdx` (an immediate pair through A and X):
+      every site they shrink, in the database and the selftest first -- **~150 B**
+- [ ] the copy pass on `prolog-db.inc` (61 copies, 488 B): the value stays in
+      `plzV`/`plzW` across a call where it can, `PL_S_DBB2`/`CPYVAL`/`DBMARK`
+      only where it cannot, the rest through the helpers -- **target -200 B**
+- [ ] the copy pass on the reader, the writer and the resident engine (74
+      copies, 592 B) -- **target -100 B**
+- [ ] the rule for every later step: a new routine uses `plUnify2` and the
+      shared push/pop and never a fresh copy of either, so the saving compounds
+      (the solver unifies on every inference) -- **no regression**
+
+The selftest's own 42 copies go with the selftest. Counted together the
+consolidation is **~2.5 pages**, and it is taken before S6 adds code that would
+otherwise repeat the same patterns again.
 
 Counting it: 12 (the split, without `overlay.lib` if the workspace backs the
 window, +5) + 9 (the selftest) + 9 (the trims) + 5 (the atom name pool in the
-workspace) + 1.5 (the sharing above) = **30-40 pages**, which with the 3 free
+workspace) + 2.5 (the consolidation) = **30-40 pages**, which with the 3 free
 pages covers the ~45 needed without touching the heap. If a measurement leaves a gap, the heap
 (9,216 B = 36 pages, the largest thing in the task) comes down from 4,608
 cells at this step or at S7, and the number is recorded here when it does.
@@ -1012,11 +1025,10 @@ cells at this step or at S7, and the number is recorded here when it does.
 - [ ] the trims: trail, environment and choice stacks 1,024 -> 512 B each,
       the atom name pool out of the block (into the 4 KB workspace behind a
       256 B staging page, or 1,536 -> 1,024 B), the database block 3 -> 2 pages
-- [ ] the sharing that pays: one work-list push/pop for the three stacks, the
-      pair-setup and immediate-pointer helpers where the inline-data form is
-      smaller than the copies; and no chase of the 177 word copies -- a macro
-      is the same bytes, so a copy goes only when the routine is being changed
-      anyway
+- [ ] the consolidation above, to its byte targets: the shared stack push/pop,
+      `plUnify2`, the immediate-pointer helpers, the copy passes on the database
+      and on the reader/writer/engine; measured with `build-tasks.ps1` before
+      and after, and the six numbers written into this section when it lands
 - [ ] decide which per-task space carries what, and record it: the 4 KB
       workspace for the atom names and, if the cold set fits 4 KB, for the
       window's backing store (no `overlay.lib`, the resident `kReuLoad` into
