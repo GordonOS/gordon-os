@@ -65,6 +65,9 @@
 .const PL_S_UNIFY_MAX = 64
 .const PL_S_STW       = PL_SCRATCH_OFF + 272    // 2: the selftest's variable cell index
 .const PL_S_STW2      = PL_SCRATCH_OFF + 274    // 2: a value the selftest keeps across a call
+.const PL_S_FONTOUR   = PL_SCRATCH_OFF + 276    // 3: prolog.fnt's record, what we install
+.const PL_S_FONTREST  = PL_SCRATCH_OFF + 279    // 3: the record put back at exit
+.const PL_S_FONTON    = PL_SCRATCH_OFF + 282    // 1: 1 = prolog.fnt is installed
 
 // --- the zero page window: the hot pointers --------------------------------
 .label plzBlock    = PL_ZP_BASE+0      // 2: the kMalloc block base (page-aligned)

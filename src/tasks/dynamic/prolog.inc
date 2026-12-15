@@ -26,8 +26,18 @@ prologMain:
     bcs plExit                  // no block: nothing to interpret with, leave
     jsr plScreen                // own surface, the display, a cleared screen
     bcs plExit                  // no surface: nothing to draw on, leave
+    jsr plFontPush              // install prolog.fnt (the three-byte record only)
+    bcc plFontOk
+    lda #<plFontMiss
+    sta kPtr
+    lda #>plFontMiss
+    sta kPtr+1
+    jsr kPrintString
+    jsr kNewline
+plFontOk:
     jsr plBanner
 plLoop:
+    jsr plFontAssert            // another task's setfont may not spoil the session
     jsr plPrompt
     jsr plReadLine
     jsr plIsHalt                // C = 1: the line was "halt."
@@ -40,6 +50,7 @@ plLoopNext:
     jmp plLoop
 
 plExit:
+    jsr plFontRestore           // the font this session found, into the record
     lda #SYS_EXIT
     jsr syscall                 // hands the display away and frees our surface
     jmp plExit                  // never reached
@@ -260,6 +271,115 @@ plIsSelfTest:
     lda #>plSelfTestWord
     sta plzPtr+1
     jmp plLineIs
+
+// ==========================================
+//  plFontPush / plFontAssert / plFontRestore -- the prolog.fnt switch
+//  The machine's font is a three-byte kernel record (FONT_REC_LO..HI) naming a file
+//  in the REU filesystem; the blitter reads the glyphs from there. The interpreter
+//  writes those three bytes and nothing else: no font file is ever written.
+//  plFontPush: resolve prolog.fnt, check it is a 2 KB font, save the record in place
+//    (or gordon.fnt's when the record is already ours -- a killed session), install
+//    ours under sei. C=1: prolog.fnt is missing or too small, nothing was switched.
+//  plFontAssert: at every prompt, put our record back if it is no longer ours.
+//  plFontRestore: at exit, write the saved record back under sei.
+// ==========================================
+plFontPush:
+    lda #<plFontName
+    sta kArg
+    lda #>plFontName
+    sta kArg+1
+    jsr kReuFindFile
+    bcs plFpMiss
+    lda reuFsRemain+1
+    cmp #8                      // >= 2048 bytes (a 2 KB font)?
+    bcc plFpMiss
+    lda reuFsPtr                // our three bytes
+    sta PL_S_FONTOUR
+    lda reuFsPtr+1
+    sta PL_S_FONTOUR+1
+    lda reuFsPtr+2
+    sta PL_S_FONTOUR+2
+    lda FONT_REC_LO             // the restore target: what is in place now
+    sta PL_S_FONTREST
+    lda FONT_REC_MID
+    sta PL_S_FONTREST+1
+    lda FONT_REC_HI
+    sta PL_S_FONTREST+2
+    jsr plFontSame
+    bne plFpKeep                // someone else's font: that is what we restore
+    lda #<plGordonName          // ours already (a kill): restore gordon.fnt instead
+    sta kArg
+    lda #>plGordonName
+    sta kArg+1
+    jsr kReuFindFile
+    bcs plFpMiss
+    lda reuFsPtr
+    sta PL_S_FONTREST
+    lda reuFsPtr+1
+    sta PL_S_FONTREST+1
+    lda reuFsPtr+2
+    sta PL_S_FONTREST+2
+plFpKeep:
+    jsr plFontInstall
+    lda #1
+    sta PL_S_FONTON
+    clc
+    rts
+plFpMiss:
+    sec
+    rts
+
+//  plFontSame -- Z=1 when the live record is plFonto's (PL_S_FONTOUR)
+plFontSame:
+    lda FONT_REC_LO
+    cmp PL_S_FONTOUR
+    bne plFsDiff
+    lda FONT_REC_MID
+    cmp PL_S_FONTOUR+1
+    bne plFsDiff
+    lda FONT_REC_HI
+    cmp PL_S_FONTOUR+2
+plFsDiff:
+    rts
+
+//  plFontInstall -- our three bytes into the record, under sei
+plFontInstall:
+    php
+    sei
+    lda PL_S_FONTOUR
+    sta FONT_REC_LO
+    lda PL_S_FONTOUR+1
+    sta FONT_REC_MID
+    lda PL_S_FONTOUR+2
+    sta FONT_REC_HI
+    plp
+    rts
+
+//  plFontAssert -- at the prompt: put our record back if it is no longer ours
+plFontAssert:
+    lda PL_S_FONTON
+    beq plFaDone
+    jsr plFontSame
+    beq plFaDone
+    jmp plFontInstall
+plFaDone:
+    rts
+
+//  plFontRestore -- the saved record back into the kernel, under sei
+plFontRestore:
+    lda PL_S_FONTON
+    beq plFrDone
+    php
+    sei
+    lda PL_S_FONTREST
+    sta FONT_REC_LO
+    lda PL_S_FONTREST+1
+    sta FONT_REC_MID
+    lda PL_S_FONTREST+2
+    sta FONT_REC_HI
+    plp
+plFrDone:
+    rts
 
 // ==========================================
 //  plAllocCells -- n contiguous cells from the top of the heap
@@ -1736,6 +1856,15 @@ plHalt:
     .byte 0
 plSelfTestWord:
     .text "selftest."
+    .byte 0
+plFontName:
+    .text "prolog.fnt"
+    .byte 0
+plGordonName:
+    .text "gordon.fnt"
+    .byte 0
+plFontMiss:
+    .text "? no prolog.fnt"
     .byte 0
 
 //  the selftest's labels and names

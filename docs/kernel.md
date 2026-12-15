@@ -467,6 +467,12 @@ The line is **kept** — `readStrLen` and `readStrPos` are untouched and the buf
 
 A caller that does not set bit 7 is unaffected: up and down remain no-ops there (`format` relies on that).
 
+> **Special key codes:** `$80-$87` are the special keys (DEL `$80`, RETURN `$81`, HOME
+> `$82`, STOP `$83`, the cursor keys `$84`/`$86` and the shifted pair `$85`/`$87`) and
+> are never echoed. `$88` and up are ordinary characters: a key table may map a shifted
+> key to one (the Prolog task's `\` is `$A0`), and the line editor stores and echoes it
+> like any other.
+
 > **Keyboard focus:** This routine only reads input when the calling task owns keyboard focus (i.e., the user is viewing its screen via F-keys or `kSwitchView`). If the caller does not own focus, `kReadString` returns immediately with `Y = 0` and an empty buffer. Callers that loop on `kReadString` should handle this gracefully.
 
 ---

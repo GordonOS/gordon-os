@@ -125,6 +125,7 @@ foreach ($t in @($manifest.tasks)) {
 # straddles a bank.
 $assets = @(
     @{ name = "gordon.fnt";  file = "charsets/gordon.fnt" },
+    @{ name = "prolog.fnt";  file = "charsets/prolog.fnt" },
     @{ name = "c64uppr.fnt"; file = "charsets/c64uppr.fnt" },
     @{ name = "c64low.fnt";  file = "charsets/c64low.fnt" },
     @{ name = "ball.spr";    file = "assets/sprites/ball.spr" },

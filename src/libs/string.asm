@@ -436,8 +436,10 @@ slrNotComp:
 slrNotRet:
     cmp #$80; bne slrNotDel; jmp slrDel     // DEL
 slrNotDel:
-    cmp #$80                    // $80+ = special (STOP $83, etc.) -- never echo
+    cmp #$80                    // $80-$87 = the special keys (STOP, CRSR, ...): never echo
     bcc slrCharOk
+    cmp #$88
+    bcs slrCharOk               // $88 and up are characters (prolog.fnt adds one at $a0)
     jmp slrNoop
 slrCharOk:
     // regular char -- write at readStrPos, overwrite if mid-line

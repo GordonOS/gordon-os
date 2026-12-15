@@ -47,6 +47,9 @@ MALLOC_PAGES = 64
 SENTINEL = 0x0300               # the return address a call started from the harness uses
 SCREEN_W, SCREEN_H = 40, 25
 SYS_EXIT, SYS_YIELD, SYS_GETTID, SYS_SLEEP = 0, 3, 7, 13
+#  The two fonts a session sees by default: the OS font the record starts on, and the
+#  one the interpreter installs. Only their FS offsets and sizes matter to the task.
+DEFAULT_FONTS = {"gordon.fnt": bytes(2048), "prolog.fnt": bytes(2048)}
 
 
 # --- screen codes and text -----------------------------------------------------
@@ -190,7 +193,8 @@ class Session:
     per call; `files` seeds the harness's filesystem. run() returns the screen text."""
 
     def __init__(self, lines=(), page=0x60, slot=3, root=None, files=None,
-                 no_screen=False, no_malloc=False, prompt="?- "):
+                 no_screen=False, no_malloc=False, prompt="?- ",
+                 font_record=None, on_read=None):
         self.root = root or ROOT
         with open(os.path.join(self.root, "tasks-out", "prolog.bin"), "rb") as fh:
             binary = fh.read()
@@ -227,10 +231,13 @@ class Session:
         self.replies = []              # one per input line: the text the task printed for it
         self.prompt = prompt
         self.readline_mark = None
-        self.files = Files(files)
+        self.files = Files(DEFAULT_FONTS if files is None else files)
+        self.fs_writes = []           # (call, name): every filesystem write the task made
         self.focused = True
         self.no_screen = no_screen
         self.no_malloc = no_malloc
+        self.font_at_prompts = []     # the font record at each kReadString call
+        self.on_read = on_read        # a hook the test runs at each of them
         self.surface = False
         self.viewed = None
         self.text_color = 0
@@ -242,11 +249,18 @@ class Session:
         self.calls = []
         self.exited = False
 
-        kv = kernel_vars(self.root, "reuFsPtr", "reuFsRemain", "reuFsEnabled", "reuDirBuf")
+        kv = kernel_vars(self.root, "reuFsPtr", "reuFsRemain", "reuFsEnabled", "reuDirBuf",
+                         "FONT_REC_LO")
         self.reu_fs_ptr = kv["reuFsPtr"]
         self.reu_fs_remain = kv["reuFsRemain"]
         self.reu_fs_enabled = kv["reuFsEnabled"]
+        self.font_rec = kv["FONT_REC_LO"]             # the 3 bytes name a font file
         self.mem[self.reu_fs_enabled] = 0xA5          # the FS is enabled: the image has one
+        os_font = self.files.by_name.get(to_screen("gordon.fnt"))
+        if os_font is not None:                       # boot resolves gordon.fnt into the record
+            self._wr3(self.font_rec, os_font[0])
+        if font_record is not None:                   # what a killed session left behind
+            self._wr3(self.font_rec, font_record)
 
         jt = jumptable(self.root)
         self.names = {a: n for n, a in jt.items()}
@@ -326,6 +340,15 @@ class Session:
 
     def text(self):
         return self.screen.text()
+
+    def font_record(self):
+        """The three bytes the blitter reads: the FS offset of the font in use."""
+        return bytes(self.mem[self.font_rec + i] for i in range(3))
+
+    def file_offset(self, name):
+        """The FS offset of a file in the harness's store (None when it has none)."""
+        entry = self.files.by_name.get(to_screen(name))
+        return None if entry is None else entry[0]
 
     def _close_reply(self):
         """End the chunk of output belonging to the last line kReadString returned: the
@@ -534,6 +557,9 @@ class Session:
 
     # --- input ----------------------------------------------------------------
     def kReadString(self):
+        self.font_at_prompts.append(self.font_record())
+        if self.on_read is not None:
+            self.on_read(self, len(self.font_at_prompts) - 1)
         self._close_reply()                       # the text for the previous line is done
         self.readline_mark = len(self.out)
         buf = self._rd(KPTR)
@@ -747,6 +773,7 @@ class Session:
         start, end = self._rd(KPTR), self._rd(KARG + 2)
         self._clobber()
         self._cflag(1)
+        self.fs_writes.append(("save", bytes(name)))
         if not 1 <= len(name) <= 11:
             self.mem[KARG + 6] = 2
         elif name in self.files.by_name:
@@ -763,6 +790,7 @@ class Session:
     def kReuDelete(self):
         name = self._cstr(self._rd(KARG), 12)
         self._clobber()
+        self.fs_writes.append(("delete", bytes(name)))
         if name in self.files.by_name:
             self.files.remove(name)
             self._cflag(0)
@@ -774,6 +802,7 @@ class Session:
         old = self._cstr(self._rd(KARG), 12)
         new = self._cstr(self._rd(KARG + 2), 12)
         self._clobber()
+        self.fs_writes.append(("rename", bytes(old), bytes(new)))
         self._cflag(1)
         if not 1 <= len(new) <= 11:
             self.mem[KARG + 6] = 2
@@ -791,6 +820,7 @@ class Session:
         name = self._cstr(self._rd(KARG), 12)
         size = self._rd(KARG + 2)
         self._clobber()
+        self.fs_writes.append(("create", bytes(name)))
         self._cflag(1)
         if size == 0:
             self.mem[KARG + 6] = 5
@@ -844,6 +874,8 @@ class Session:
         rec = self._rd(KARG)
         pos, n, src = self._rd(KARG + 2), self._rd(KARG + 6), self._rd(KPTR)
         size, base = self._record(rec)
+        entry_name = next((k for k, v in self.files.by_name.items() if v[0] == base), None)
+        self.fs_writes.append(("writeAt", entry_name))
         entry = self.files.by_offset.get(base)
         self._clobber(kptr=False)
         if entry is None or pos + n > size:

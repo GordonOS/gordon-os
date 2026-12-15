@@ -2702,17 +2702,21 @@ copies the framebuffer verbatim.
 
 | Range | What it is |
 |---|---|
-| `$01-$1A` | the **letters** — the glyphs the font shows as lowercase |
+| `$01-$1A` | the **letters** ? the glyphs the font shows as lowercase |
 | `$41-$5A` | the letters again, uppercase glyphs (SHIFT held) |
 | `$20-$3F` | space, digits, punctuation |
-| `$00` | '@' — and the F-keys share its code |
-| `$1B-$1F` | `S↑` `[` `]` `£` `←` |
-| `$80+` | the kernel's special keys: `$80` DEL, `$81` RETURN, `$82` HOME, `$83` STOP, `$84`/`$86` CRSR, `$85`/`$87` the shifted pair |
+| `$00` | '@' ? and the F-keys share its code |
+| `$1B-$1F` | `S?` `[` `]` `?` `?` |
+| `$60` | `_` (SHIFT+`-`), drawn only by `prolog.fnt` ? blank in `gordon.fnt` |
+| `$A0` | `\` (SHIFT+`=`), drawn only by `prolog.fnt` ? a solid block in `gordon.fnt` |
+| `$80-$87` | the kernel's special keys: `$80` DEL, `$81` RETURN, `$82` HOME, `$83` STOP, `$84`/`$86` CRSR, `$85`/`$87` the shifted pair |
 
-A filter written from PETSCII habit — `cmp #$20 / bcc reject` — throws away
+A filter written from PETSCII habit ? `cmp #$20 / bcc reject` ? throws away
 **every unshifted letter**: the field silently ignores the keyboard. Test the
 letters explicitly (`$01-$1A` and `$41-$5A`), and reject `$00`, `$1B-$1F` and
-`$80+`; `gtHnLoop` in `gortris.inc` is the worked example.
+`$80-$87` (the special keys; `$88` and up are characters, which is how
+`kReadString` tells them apart); `gtHnLoop` in `gortris.inc` is the worked
+example.
 
 ### Reading the joystick
 

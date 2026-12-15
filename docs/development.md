@@ -276,7 +276,7 @@ stands — a changed BASIC token can never ship a stale `.bas`.
 It formats a fresh image and seeds, in this order:
 
 1. every manifest entry, under its `fsName`;
-2. an `$assets` array hard-coded in the script — the three `.fnt` charsets, the
+2. an `$assets` array hard-coded in the script — the four `.fnt` charsets (`gordon`, `prolog`, `c64uppr`, `c64low`), the
    shared sprite sheets (`ball.spr`, `boat.spr`, `gkball.spr`, `gkpad.spr`,
    `godzi.spr`), the pictures `hires.pic` / `mc.pic` / `alf.pic` / `alfgs.pic`, and
    `gpui.bin` / `gpuimc.bin`,
@@ -792,7 +792,7 @@ generator lives in `tools/`:
 
 | Asset | Source of truth | Generator | Seeded by |
 |---|---|---|---|
-| Charsets `charsets/*.fnt` | the C64 chargen ROMs (`chargen-901225-01.bin`, `pet80col-901640-01.bin`) | `seed-font.ps1` | `$assets` in `build-reu.ps1` |
+| Charsets `charsets/*.fnt` | the C64 chargen ROMs (`chargen-901225-01.bin`, `pet80col-901640-01.bin`); `prolog.fnt` is `gordon.fnt` with `_` at `$60` and `\` at `$A0` drawn in by the script | `seed-font.ps1` | `$assets` in `build-reu.ps1` |
 | Sprite sheets `assets/sprites/*.spr` | the ASCII art `assets/sprites/*.txt` | `gen-sprites.py` | `$assets` in `build-reu.ps1` |
 | Music `music/*.mus` | the generator's own score format (`--build`), a MIDI file (`--from-midi`), or `--decode` to read one back | `gen-mus.py` | every `music/*.mus` |
 | BASIC corpus `src/corpus/*.bas` | the plain-text BASIC program | `gen-corpus.py` | every `src/corpus/*.bas` |

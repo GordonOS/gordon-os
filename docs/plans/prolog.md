@@ -386,8 +386,9 @@ a window check -- never inside unification.
   line, or the task not owning the keyboard) yield and call again -- the line
   is kept across a focus loss. Nothing is hand-written for the editing;
   `halt.` is compared with `kStrcmp` in exact mode (`kArg` = 0 on every call).
-- There is no STOP key at the prompt: `kReadString` reports `$80+` keys as
-  nothing, so `halt.` is the exit. A clause or a query may continue on the
+- There is no STOP key at the prompt: `kReadString` reports the special keys
+  (`$80-$87`) as nothing, so `halt.` is the exit. `$88` and up are characters, which
+  is what makes SHIFT+`=` (`$A0`, `\`) typeable. A clause or a query may continue on the
   next line until the full stop (the prompt loops `kReadString` until the
   reader has seen the `.`); `%` comments to the end of the line.
 - A query succeeds and prints one line: the bindings as `Name = Value` joined by
@@ -760,35 +761,38 @@ end is a clean error.
 **Build.** The two characters the C64 lacks (section 4.11), so the dialect's
 standard spelling can be typed and printed.
 
-- [ ] `src/kernel/keyboard.inc`, `keyTableShift`: SHIFT+`-` -> `$60`,
+- [x] `src/kernel/keyboard.inc`, `keyTableShift`: SHIFT+`-` -> `$60`,
       SHIFT+`=` -> `$A0` (two values, no bytes added)
-- [ ] `tools/seed-font.ps1`: write `charsets/prolog.fnt` -- a copy of
+- [x] `src/libs/string.asm`: `kReadString` takes `$80-$87` as the special keys
+      and `$88` and up as characters -- `$A0` is in the special range it used
+      to reject, so `\` could not be typed without it (three bytes)
+- [x] `tools/seed-font.ps1`: write `charsets/prolog.fnt` -- a copy of
       `gordon.fnt` with `_` drawn at `$60` (blank today) and `\` at `$A0` (a
       duplicate of the solid block at `$E0`); `gordon.fnt` itself unchanged
-- [ ] `tools/build-reu.ps1`: seed `prolog.fnt` read-only beside the three fonts
-- [ ] `src/tasks/dynamic/prolog.inc`: the font switch -- `kReuFindFile`
+- [x] `tools/build-reu.ps1`: seed `prolog.fnt` read-only beside the three fonts
+- [x] `src/tasks/dynamic/prolog.inc`: the font switch -- `kReuFindFile`
       (`prolog.fnt`), the size check, save the three bytes of `FONT_REC_LO..HI`
       (or `gordon.fnt`'s when those three are already its own), SEI'd copy in,
       re-assert at the prompt, restore at exit
-- [ ] `docs/programmers-guide.md` and `docs/quick-start.md`: the two keys in
+- [x] `docs/programmers-guide.md` and `docs/quick-start.md`: the two keys in
       the keyboard list; `docs/development.md` section 8's asset list and
       `docs/features.md`'s charset line name the fourth font; `setfont prolog`
       noted for reading `.pl` files
-- [ ] rebuild: `build-kernel.ps1`, `build-tasks.ps1`, `build-reu.ps1`
+- [x] rebuild: `build-kernel.ps1`, `build-tasks.ps1`, `build-reu.ps1`
 
 **Tests after S3a.**
 
-- [ ] `powershell -NoProfile -File tools\build-kernel.ps1` -- asserts clean;
+- [x] `powershell -NoProfile -File tools\build-kernel.ps1` -- asserts clean;
       `powershell -NoProfile -File tools\verify-map.ps1` -- `free total 312`,
       `34` pockets (two table values, no bytes)
-- [ ] `powershell -NoProfile -File tools\build-tasks.ps1`,
+- [x] `powershell -NoProfile -File tools\build-tasks.ps1`,
       `tools\build-reu.ps1`, `tools\check-reu-fs.ps1` -- clean; `dir` shows
       `prolog.fnt` read-only beside `gordon.fnt`
-- [ ] a check on `charsets/prolog.fnt` -- 2048 bytes, identical to `gordon.fnt`
+- [x] a check on `charsets/prolog.fnt` -- 2048 bytes, identical to `gordon.fnt`
       except at `$60*8` and `$A0*8`, where the glyphs are the bar and the
       diagonal and differ from space and the solid block; and `gordon.fnt`'s
       hash unchanged
-- [ ] `python tests\run_py65.py` -- all ok, including a new case that the
+- [x] `python tests\run_py65.py` -- all ok, including a new case that the
       harness (serving `FONT_REC_*` and `kReuFindFile`) sees the switch at
       start, the restore at exit, the re-assert at a prompt after the record
       was changed under it, a start with the record already `prolog.fnt`'s own
@@ -802,7 +806,7 @@ standard spelling can be typed and printed.
       makes it show `_` and `\`; `setfont gordon` puts it back; `python
       tests\vice\smoke.py` golden unchanged (no screen showed `$60` or `$A0`
       before -- if it changed, move the pair to another duplicate code)
-- [ ] `python tools\check-ascii.py`, `check-links.py`, `check-version.py` -- ok
+- [x] `python tools\check-ascii.py`, `check-links.py`, `check-version.py` -- ok
 
 **Done when** `_` and `\` can be typed and the interpreter prints them, the
 machine is back on `gordon.fnt` after the task exits (or is killed),
