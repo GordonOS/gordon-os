@@ -5,8 +5,9 @@ The kernel API is served by tools/py65prolog.py. What is checked:
 
 * a fresh run takes a surface and the display (kAllocScreen and kSwitchView with the
   task's own slot), prints "GordonProlog" and the "?- " prompt and reads a line;
-* a line that is not "halt." echoes, ends with the newline the task prints and comes
-  back with a fresh prompt; "halt." leaves by SYS_EXIT;
+* a line that is "halt." leaves by SYS_EXIT; any other line is read as a term and
+  written back (the reader and the writer are S4's, tested in prolog_read.py), then
+  the prompt comes back;
 * the exit is the syscall only: the task never calls kFreeScreen (the exit frees the
   surface itself, after handing the display over);
 * a task that gets no surface leaves at once, having printed nothing.
@@ -49,12 +50,12 @@ check("the surface took the mode and the colours the task asked for",
       s.calls[0] == ("kAllocScreen", 0, [0x0B, 0x00, 0x00, 0x00]), s.calls[0])
 check("halt. is the syscall the task ends on", s.calls[-1] == ("syscall", 0), s.calls[-1])
 
-s = Session(["?- no.", "halt."])
+s = Session(["no.", "halt."])
 text = s.run()
-check("a line that is not halt. comes back to a fresh prompt",
-      text == "GordonProlog\n?- ?- no.\n?- halt.", repr(text))
+check("a line that is not halt. is written back and the prompt comes back",
+      text == "GordonProlog\n?- no.\nno\n?- halt.", repr(text))
 check("the output for each line is attributed to it, prompt excluded",
-      s.replies == ["\n", ""], repr(s.replies))
+      s.replies == ["\nno\n", ""], repr(s.replies))
 
 s = Session(["halt."], no_screen=True)
 text = s.run()

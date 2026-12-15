@@ -14,6 +14,60 @@
 .assert "the zero page window covers the last variable", (PL_ZP_END - PL_ZP_BASE) <= PL_ZP_LEN ? 1 : 0, 1
 .assert "the zero page window stays below the kernel's IRQ bytes", (PL_ZP_BASE + PL_ZP_LEN) <= $f0 ? 1 : 0, 1
 
+.macro PLTEXT(label) {
+    lda #<label
+    sta plzPtr
+    lda #>label
+    sta plzPtr+1
+    jsr plPrLabel
+}
+
+.macro PLINTERN(label) {
+    lda #<label
+    sta kPtr
+    lda #>label
+    sta kPtr+1
+    jsr plAtomIntern
+}
+
+.macro PLINTERNTO(label, slot) {
+    lda #<label
+    sta kPtr
+    lda #>label
+    sta kPtr+1
+    jsr plAtomIntern
+    bcs plAtomsErr               // the table or the pool is full: cannot happen at start
+    lda plzId
+    sta slot
+}
+
+//  ptr = the address of a scratch slot (an immediate, relocated with the image)
+.macro PLPTR(ptr, addr) {
+    lda #<addr
+    sta ptr
+    lda #>addr
+    sta ptr+1
+}
+
+//  a branch that may be more than 128 bytes from its target
+.macro PLBEQ(target) {
+    bne *+5
+    jmp target
+}
+.macro PLBNE(target) {
+    beq *+5
+    jmp target
+}
+.macro PLBCS(target) {
+    bcc *+5
+    jmp target
+}
+.macro PLBCC(target) {
+    bcs *+5
+    jmp target
+}
+
+
 // --- screen colours: the shell's hires-text colours ---
 .const PL_BORDER    = $0b
 .const PL_BG0       = $00
@@ -23,9 +77,9 @@
 // ==========================================
 prologMain:
     jsr plInit                  // the kMalloc block and the region pointers
-    bcs plExit                  // no block: nothing to interpret with, leave
+    :PLBCS(plExit)                  // no block: nothing to interpret with, leave
     jsr plScreen                // own surface, the display, a cleared screen
-    bcs plExit                  // no surface: nothing to draw on, leave
+    :PLBCS(plExit)                  // no surface: nothing to draw on, leave
     jsr plFontPush              // install prolog.fnt (the three-byte record only)
     bcc plFontOk
     lda #<plFontMiss
@@ -41,13 +95,45 @@ plLoop:
     jsr plPrompt
     jsr plReadLine
     jsr plIsHalt                // C = 1: the line was "halt."
-    bcs plExit
+    :PLBCS(plExit)
     jsr plIsSelfTest
-    bcc plLoopNext
+    :PLBCC(plLoopTerm)
     jsr plSelfTest
 plLoopNext:
     jsr plNewline
     jmp plLoop
+
+//  a line that is neither a console word nor halt: read the term and write it back
+plLoopTerm:
+    jsr plReadInit
+    jsr plReadTerm
+    bcs plLoopErr
+    lda plzV
+    sta PL_S_ROOT
+    lda plzV+1
+    sta PL_S_ROOT+1
+    jsr plNewline
+    lda PL_S_ROOT
+    sta plzV
+    lda PL_S_ROOT+1
+    sta plzV+1
+    jsr plWriteTerm
+    jmp plLoopNext
+plLoopErr:
+    jsr plNewline
+    lda #<plStrSyntax
+    sta kPtr
+    lda #>plStrSyntax
+    sta kPtr+1
+    jsr kPrintString
+    lda PL_S_PLINE
+    sta PL_S_WNUM
+    lda #0
+    sta PL_S_WNUM+1
+    sta PL_S_WNUM+2
+    sta PL_S_WNUM+3
+    jsr plWPrn32
+    jmp plLoopNext
 
 plExit:
     jsr plFontRestore           // the font this session found, into the record
@@ -165,8 +251,7 @@ plInGo:
     lda #0
     sta plzTmp
     jsr plClear
-    clc
-    rts
+    jmp plAtomsInit              // the operator names and the atoms the reader needs; C
 
 // ==========================================
 //  plClear -- fill a memory range with one byte
@@ -761,13 +846,6 @@ plUnifyPush:
     lda #>PL_S_UNIFY
     adc #0
     sta plzPtr+1
-    lda plzPtr
-    clc
-    adc plzBlock
-    sta plzPtr
-    lda plzPtr+1
-    adc plzBlock+1
-    sta plzPtr+1
     ldy #0
     lda plzV
     sta (plzPtr),y
@@ -801,13 +879,6 @@ plUnifyPop:
     sta plzPtr
     lda #>PL_S_UNIFY
     adc #0
-    sta plzPtr+1
-    lda plzPtr
-    clc
-    adc plzBlock
-    sta plzPtr
-    lda plzPtr+1
-    adc plzBlock+1
     sta plzPtr+1
     ldy #0
     lda (plzPtr),y
@@ -1826,21 +1897,11 @@ plPrCarry:
     rol
     jmp plPrHexA
 
-.macro PLTEXT(label) {
-    lda #<label
-    sta plzPtr
-    lda #>label
-    sta plzPtr+1
-    jsr plPrLabel
-}
-
-.macro PLINTERN(label) {
-    lda #<label
-    sta kPtr
-    lda #>label
-    sta kPtr+1
-    jsr plAtomIntern
-}
+// ==========================================
+//  the reader and the writer (after the entry label: it must stay first)
+// ==========================================
+.import source "prolog-read.inc"
+.import source "prolog-write.inc"
 
 // ==========================================
 //  Data
@@ -1865,6 +1926,9 @@ plGordonName:
     .byte 0
 plFontMiss:
     .text "? no prolog.fnt"
+    .byte 0
+plStrSyntax:
+    .text "? syntax error, line "
     .byte 0
 
 //  the selftest's labels and names
@@ -1934,3 +1998,7 @@ plTsB:
 //  the live-bit masks, one per bit of a bitmap byte
 plBitMasks:
     .byte $01, $02, $04, $08, $10, $20, $40, $80
+
+//  the interpreter's scratch: the slots prolog-data.inc names PL_S_*
+plScratch:
+    .fill PL_SCRATCH_SIZE, 0

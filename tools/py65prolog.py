@@ -42,7 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KARG, KRESULT = 0x4000, 0x4004
 DATAPTR, TASKNAMEPTR, KPTR, SPAWNPTR, SRCPTR = 0xF1, 0xF3, 0xF5, 0xF7, 0xF9
 INSTANCE = 0x0A00               # the instance buffer: dataPtr, the line buffer at +0
-MALLOC_BASE = 0x8000            # the pool block kMalloc hands out
+MALLOC_BASE = 0xA000            # the pool block kMalloc hands out (above the task image)
 MALLOC_PAGES = 64
 SENTINEL = 0x0300               # the return address a call started from the harness uses
 SCREEN_W, SCREEN_H = 40, 25
@@ -53,17 +53,21 @@ DEFAULT_FONTS = {"gordon.fnt": bytes(2048), "prolog.fnt": bytes(2048)}
 
 
 # --- screen codes and text -----------------------------------------------------
+#  the screen codes that differ from ASCII: the two glyphs prolog.fnt adds ($60 and
+#  $A0), the bar the kernel's SHIFT+'+' key gives ($5D), and the three brackets.
+SCR_EXTRA = {"_": 0x60, "\\": 0xA0, "|": 0x5D, "[": 0x1B, "]": 0x1D}
+SCR_BACK = {v: k for k, v in SCR_EXTRA.items()}
+
+
 def to_screen(text):
     """Text -> the screen codes the interpreter sees: lowercase is $01-$1A, uppercase
-    and punctuation are ASCII, and the two glyphs prolog.fnt adds are $60 and $A0."""
+    and the punctuation below $40 are their ASCII codes, and the rest is SCR_EXTRA."""
     out = bytearray()
     for ch in text:
         if "a" <= ch <= "z":
             out.append(ord(ch) - 0x60)
-        elif ch == "_":
-            out.append(0x60)
-        elif ch == "\\":
-            out.append(0xA0)
+        elif ch in SCR_EXTRA:
+            out.append(SCR_EXTRA[ch])
         elif 0x20 <= ord(ch) <= 0x5F:
             out.append(ord(ch))
         else:
@@ -76,11 +80,9 @@ def from_screen(code):
         return "@"
     if 1 <= code <= 26:
         return chr(ord("a") + code - 1)
-    if code == 0x60:
-        return "_"
-    if code == 0xA0:
-        return "\\"
-    if 0x20 <= code <= 0x5F:
+    if code in SCR_BACK:
+        return SCR_BACK[code]
+    if 0x20 <= code <= 0x3F or 0x41 <= code <= 0x5A:
         return chr(code)
     return "?"
 

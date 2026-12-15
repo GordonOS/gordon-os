@@ -108,8 +108,8 @@ interpreter installs as the machine font while it runs and puts back on exit.
 typeable characters even with no font that has `\`.
 
 Control: `true/0`, `fail/0`, `!/0`, `call/1`, `once/1`, `\+/1`, `;/2`, `->/2`,
-`,` /2, `findall/3`, and `bagof/3` / `setof/3` if S9 has the room (they need
-the free-variable bookkeeping; otherwise they are "later").
+`,` /2, `findall/3`, `bagof/3` and `setof/3` (S7: they share `findall`'s
+collect-all machinery and add the free-variable walk and the grouping key).
 
 Type and term built-ins: `var/1` `nonvar/1` `atom/1` `integer/1` `number/1`
 `atomic/1` `compound/1` `is_list/1`, `functor/3` `arg/3` `=../2`,
@@ -141,8 +141,8 @@ predicate", "syntax error", "out of memory", "atom table full", "stack full",
 
 ### 2.2 Later (after the first complete pass)
 
-`read/1`, `throw/catch`, `bagof/setof` if not in S9, `op/3`, `->` inside
-conditions beyond the basic form, `float`.
+`read/1`, `throw/catch`, `op/3`, `->` inside conditions beyond the basic
+form, `float`.
 
 ### 2.3 Out
 
@@ -228,7 +228,8 @@ All of the interpreter's memory is **one `kMalloc` block**, 64 pages (16,384
 bytes) -- the per-slot cap. One block rather than several because the pool is
 adjacent-pages-only and a task's allocation is all-or-nothing in practice.
 Every region size is a constant at the top of `prolog-data.inc`, with `.assert`s
-that they sum to the block size and that the block is at most 64 pages.
+that they hold every region and that the block is at most the 64-page value of
+`kMalloc`.
 
 | Region | Size | Use |
 |---|---|---|
@@ -239,8 +240,15 @@ that they sum to the block size and that the block is at most 64 pages.
 | trail | 1,024 B | 512 bound-cell addresses |
 | environment stack | 1,024 B | continuations (goal cells, parents) |
 | choice-point stack | 1,024 B | trail mark, heap mark, generation, saved clause position, next clause |
-| scratch | 960 B | mark stack (64 cells), input line (128), number buffer (16), parser state, file record |
-| **total** | **16,384 B** | 64 pages |
+| **total** | **14,912 B** | 59 pages of `kMalloc` (15,104 B, 192 B spare) |
+
+**The scratch is not in the block.** It is a static area at the end of the task's
+own image (`plScratch`, 1,183 B): the block's address is a running variable, so a
+slot inside it can only be reached by computing a pointer for every access, and
+every `lda`/`sta` to a scratch slot would be three instructions instead of one. A
+label in the image is relocated by the loader with the rest of the code, so a slot
+is an ordinary absolute address. The regions above therefore round up to 59 pages
+rather than 64.
 
 Sizes are the starting point; S10 (GC) and S15 (speed) tune them, and the
 asserts keep them honest. The *layout order* is fixed from S2.
@@ -446,18 +454,20 @@ slots. Five tokens need the two characters: `_` and `_Name`, `\+`, `\=`, `\==`,
 `gordon.fnt` is **not touched.** Two things are added, one step (S3a).
 
 **The keys**, in the kernel's table: `keyTableShift`, SHIFT+`-` -> `$60` and
-SHIFT+`=` -> `$A0`. Two values in an existing table -- no byte added, so the
-`$E11A` band's pinned addresses do not move and `verify-map.ps1` still prints
-`free total 312` and `34` pockets. No task can do this itself: the kernel's
+SHIFT+`=` -> `$A0`, and (S4) SHIFT+`+` -> `$5D`, the vertical bar the grammar
+needs for a list tail `[a, b | T]`: no C64 key produces `$5D` and `gordon.fnt`
+already draws the bar glyph there. Three values in an existing table -- no byte
+added, so the `$E11A` band's pinned addresses do not move and `verify-map.ps1`
+still prints `free total 312` and `34` pockets. No task can do this itself: the kernel's
 scanner owns the matrix and the queue, and `kReadKey` delivers one code per key,
 so without the table a task cannot tell SHIFT+`-` from `-`.
 
-Both keys are free today: the `-` entry in `keyTableShift` is `$2D` and the `=`
-entry is `$3D`, each the same code as its unshifted key. The other shift slots
-that do nothing today are SHIFT+`0`, SHIFT+`+`, SHIFT+`^`, SHIFT+`*`, SHIFT+ the
-POUND key and SHIFT+ the left-arrow key; SHIFT+`@` and SHIFT+`C=` give `$00`,
-which is what an empty key queue reads as, so they are no use. Unshifted `-` and
-`=` keep their own codes.
+All three keys were free: the `-` entry in `keyTableShift` is `$2D`, the `=`
+entry is `$3D` and the `+` entry is `$2B`, each the same code as its unshifted
+key. The other shift slots that do nothing today are SHIFT+`0`, SHIFT+`^`,
+SHIFT+`*`, SHIFT+ the POUND key and SHIFT+ the left-arrow key; SHIFT+`@` and
+SHIFT+`C=` give `$00`, which is what an empty key queue reads as, so they are no
+use. Unshifted `-`, `=` and `+` keep their own codes.
 
 **The glyphs, in `prolog.fnt`.** `tools/seed-font.ps1` writes a fourth charset,
 `charsets/prolog.fnt`: a byte copy of `gordon.fnt` with two glyphs drawn in --
@@ -814,28 +824,49 @@ machine is back on `gordon.fnt` after the task exits (or is killed),
 
 ### S4 -- the reader and the writer
 
-**Build.** Text to terms and back.
+**Build.** Text to terms and back. `prolog-read.inc` and `prolog-write.inc`.
 
-- [ ] lexer over screen codes: atoms (lowercase start, `'quoted'`), variables
-      (uppercase or `_`), integers with an optional leading `-`, punctuation,
-      `%` comments
-- [ ] parser with the fixed operator table (2.1): precedence climbing, lists,
-      compound terms, the `.` terminator, a line counter for errors
-- [ ] writer: `write`/`writeq` with operators and parentheses where the
-      precedence needs them, quoting, 32-bit decimal numbers, lists
-- [ ] the reader takes its input from the line buffer; `parseRoot` is a root
-      from the start (4.5)
+- [x] lexer over screen codes: atoms (lowercase start, `'quoted'` with `''` a
+      quote), variables (uppercase or `_`, one cell per name in a term, `_`
+      alone always fresh), integers with an optional leading `-`, punctuation,
+      `%` comments. `,` `;` `!` are one-character atoms; a graphic run is
+      `+ - * / < > = : \` (`\` is `$A0`); the bar is `$5D`
+- [x] parser with the fixed operator table (2.1): precedence climbing over a
+      48-frame stack in the scratch (`PL_S_SFRAME`, 4 bytes a frame: the
+      level's max, the operator's atom, the left operand), lists built from
+      the right out of an argument stack, compound terms, the `.` terminator,
+      a line counter for errors. The `,` chain is **iterative** (`plPeComma`):
+      a conjunction of any length costs no depth and comes out left-leaning
+      (`a, b, c` is `,(,(a, b), c)`)
+- [x] the writer: `writeq` with the operator table's own precedence and the
+      parens it needs, atoms quoted only when the reader could not read them
+      bare (a bare name is a lowercase letter followed by lowercase letters,
+      digits or `_`; an operator's name as a functor is always quoted), 32-bit
+      decimal (INT sign-extended, LONG read from its two word cells), lists
+      `[a, b | T]`, unbound variables named `_A` .. `_H` by first appearance,
+      an iterative walk over a 64-item work stack
+- [x] the reader takes its input from the line buffer (`plzLP`, a zero page
+      pointer so the lexer reads it through `(zp),y`); `PL_S_ROOT` holds the
+      parsed term and is the first of the GC roots (4.5). `write` (the
+      unquoted form) arrives with the built-ins in S7; the reader and the
+      writer are its two halves
+- [x] the operand rule: `-` before a digit is a negative literal only where a
+      term is expected (a flag the lexer keeps: after a number, a variable, a
+      closing bracket or a non-operator atom), so `3-2` is a subtraction and
+      `X = -5` a number
 
 **Tests after S4.**
 
-- [ ] `python tests\py65\prolog_read.py`: the round-trip property -- for every
+- [x] `python tests\py65\prolog_read.py`: the round-trip property -- for every
       term in a list (`a`, `X`, `-5`, `100000`, `[a,b|T]`, `foo(bar(1), X)`,
       `a+b*c`, `(a+b)*c`, `'hello world'`), `writeq` then read gives the same
-      term back; a syntax error reports the line and leaves the previous term
-      alone
-- [ ] `python tests\py65\prolog_corpus.py`: the first corpus case (a `.pl`
-      round-trips through the reader and writer)
-- [ ] `python tests\run_py65.py` -- all ok
+      term back; the canonical forms themselves (37 cases); a syntax error
+      reports its line and the next line still reads; the corpus files'
+      clauses and queries round-trip
+- [x] `python tests\py65\prolog_corpus.py`: runs (the corpus cases have no
+      expected answers yet, so it reports them and exits 0; their clauses
+      round-trip in `prolog_read.py`)
+- [x] `python tests\run_py65.py` -- all ok
 
 **Done when** terms survive a write/read round trip byte for byte in a
 canonical form.
@@ -900,6 +931,10 @@ canonical form.
       (both directions), `copy_term/2` (with `copyTemp` a root)
 - [ ] `findall/3`: run the goal, copy each solution, and return the list; its
       accumulator is a root
+- [ ] `bagof/3` and `setof/3`: the free variables of the goal are the group key
+      (`X^Goal` existentially quantifies), one solution per key, and no solution
+      at all when the goal has none; `setof` is `bagof` with each group sorted
+      and deduplicated
 - [ ] `write writeq nl tab`, `between/3`, `length/2`, `sort/2`, `msort/2`,
       `succ/2`
 - [ ] `assert/1` etc. reachable from a query (S5 wired them)
@@ -908,7 +943,10 @@ canonical form.
 
 - [ ] `python tests\py65\prolog_builtins.py`: one check per built-in, both
       directions where it has two; `findall` over a backtracking goal; `\+`
-      does not leak bindings; `copy_term` gives independent variables
+      does not leak bindings; `copy_term` gives independent variables; `bagof`
+      answers once per binding of its free variable and `X^Y^Goal` groups
+      everything into one bag; `setof` sorts and removes duplicates; both fail
+      on a goal with no solution
 - [ ] `python tests\py65\prolog_corpus.py` -- all cases
 - [ ] `python tests\run_py65.py` -- all ok
 
