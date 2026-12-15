@@ -101,8 +101,8 @@ check("prolog.fnt differs from gordon.fnt at $60 and $A0 only", diff == [0x60, 0
 check("gordon.fnt's $60 is blank and its $A0 the solid block",
       glyph(gordon, 0x60) == bytes(8) and glyph(gordon, 0xA0) == b"\xff" * 8,
       (glyph(gordon, 0x60).hex(), glyph(gordon, 0xA0).hex()))
-check("the underscore is a bar on the baseline row",
-      glyph(prolog, 0x60) == bytes([0] * 7 + [0xFF]), glyph(prolog, 0x60).hex())
+check("the underscore is a bar one row above the bottom",
+      glyph(prolog, 0x60) == bytes([0] * 6 + [0xFF, 0]), glyph(prolog, 0x60).hex())
 mirror = bytes(int("{:08b}".format(b)[::-1], 2) for b in glyph(gordon, 0x2F))
 check("the backslash is gordon.fnt's '/' mirrored left to right",
       glyph(prolog, 0xA0) == mirror, (glyph(prolog, 0xA0).hex(), mirror.hex()))

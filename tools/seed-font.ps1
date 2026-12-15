@@ -67,7 +67,7 @@ Write-Host "Wrote charsets/c64uppr.fnt + c64low.fnt (stock C64 chargen, 2KB each
 # --- prolog.fnt -- gordon.fnt with the two characters the C64 lacks -----------
 # The GordonProlog task installs this font while it runs (it copies the three-byte
 # font record, never a file). It differs from gordon.fnt at two codes only:
-#   $60 -- '_' : a bar on the baseline (row 7); gordon.fnt has it blank (a space)
+#   $60 -- '_' : a bar one row above the bottom (row 6); gordon.fnt has it blank
 #   $A0 -- '\' : the mirror of gordon.fnt's '/' at $2F; gordon.fnt has a solid block
 $prolog = New-Object byte[] 2048
 [Array]::Copy($out, 0, $prolog, 0, 2048)
@@ -76,7 +76,7 @@ for ($i = 0; $i -lt 8; $i++) {
     $prolog[0x60 * 8 + $i] = 0
     $prolog[0xA0 * 8 + $i] = 0
 }
-$prolog[0x60 * 8 + 7] = 0xFF                       # the underscore: the baseline bar
+$prolog[0x60 * 8 + 6] = 0xFF                       # the underscore: a bar one row up
 for ($i = 0; $i -lt 8; $i++) {                     # the backslash: gordon.fnt's '/',
     #                                                mirrored left to right
     $b = $out[0x2F * 8 + $i]
