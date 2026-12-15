@@ -1394,7 +1394,7 @@ plAiLoop:
     lda plOpNames+1,x
     sta kPtr+1
     jsr plAtomIntern
-    bcs plAtomsErr
+    :PLBCS(plAtomsErr)
     ldx PL_S_PR1
     lda plzId
     sta plOpIds,x
@@ -1407,6 +1407,8 @@ plAiLoop:
     :PLINTERNTO(plNameComma, PL_S_ATOM_COMMA)
     :PLINTERNTO(plNameNot, PL_S_ATOM_NOT)
     :PLINTERNTO(plNameNotA, PL_S_ATOM_NOTA)
+    :PLINTERNTO(plNameIf, PL_S_ATOM_IF)
+    :PLINTERNTO(plNameTrue, PL_S_ATOM_TRUE)
     clc
     rts
 plAtomsErr:
@@ -1506,4 +1508,10 @@ plNameNot:
     .byte 0
 plNameNotA:
     .text "not"
+    .byte 0
+plNameIf:
+    .text ":-"
+    .byte 0
+plNameTrue:
+    .text "true"
     .byte 0

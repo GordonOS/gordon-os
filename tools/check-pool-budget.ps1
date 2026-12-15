@@ -124,9 +124,10 @@ $LiveMallocFixed = @{
                      # pool may refuse (the cap allows it, the free run may not).
     'copy'   = 4     # scratch block
     'banner' = 2     # row buffer, also the entry-name buffer
-    'prolog' = 59    # the interpreter's block: the atom table, the heap (4,608 cells),
-                     #   the bitmap, the trail and the two stack regions, rounded up to
-                     #   whole pages (prolog-data.inc's PL_BLOCK_PAGES)
+    'prolog' = 62    # two blocks: the interpreter's (the atom table, the heap of 4,608
+                     #   cells, the bitmap, the trail and the two stack regions) plus the
+                     #   clause database's, each rounded up to whole pages (prolog-data.inc's
+                     #   PL_BLOCK_PAGES + PL_DB_PAGES)
 }
 
 function Get-HeaderField([string]$Path, [int]$Offset) {

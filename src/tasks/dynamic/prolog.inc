@@ -11,7 +11,6 @@
 
 .import source "prolog-data.inc"
 
-.assert "the zero page window covers the last variable", (PL_ZP_END - PL_ZP_BASE) <= PL_ZP_LEN ? 1 : 0, 1
 .assert "the zero page window stays below the kernel's IRQ bytes", (PL_ZP_BASE + PL_ZP_LEN) <= $f0 ? 1 : 0, 1
 
 .macro PLTEXT(label) {
@@ -20,6 +19,14 @@
     lda #>label
     sta plzPtr+1
     jsr plPrLabel
+}
+
+.macro PLSPARSE(label) {
+    lda #<label
+    sta kPtr
+    lda #>label
+    sta kPtr+1
+    jsr plStParse
 }
 
 .macro PLINTERN(label) {
@@ -251,7 +258,12 @@ plInGo:
     lda #0
     sta plzTmp
     jsr plClear
-    jmp plAtomsInit              // the operator names and the atoms the reader needs; C
+    jsr plAtomsInit              // the operator names and the atoms the reader needs
+    bcs plInEnd
+    jmp plDbInit                 // the empty database block; C
+plInEnd:
+    sec
+    rts
 
 // ==========================================
 //  plClear -- fill a memory range with one byte
@@ -1529,6 +1541,7 @@ pstOomFull:
     jsr plPrHexA
     jsr plStNL
     jsr plStUnify                // the unification checks
+    jsr plStDb                   // the clause database checks
     rts
 
 // ==========================================
@@ -1826,6 +1839,225 @@ plStUnify:
     jsr plStNL
     rts
 
+// ==========================================
+//  plStDb -- the selftest's clause database checks
+//  It starts from the empty database plInit built and prints:
+//      db1 <C> <the clause count>              assert p(a), p(b); asserta p(z)
+//      db2 <C> <X> <B>                         clause(p(X), B): z and true
+//      db3 <C> <C> <the clause count>          retract(p(b)), then again
+//      db4 <the count> <C> <C> <the count>     assert r(a) :- p(a), r(a);
+//                                              retract r(a) :- p(b);
+//                                              retract r(a) :- p(a)
+//      db5 <C> <X> <B>                         clause(r(X), B): a and true
+//      db6 <C> <the clause count>              retractall(r(_))
+//      db7 <C> <C>                             abolish(p(_)), then count(p(_))
+//      db8 <C> <C>                             assert(1), assert(X)
+//      db9 <C> <C>                             retract(p(a)), clause(p(X), B) after it
+//  Every X and B is printed as its cell value: an atom's tag word (the id in the low
+//  byte) and the atom true.
+// ==========================================
+plStDb:
+    jsr plStFresh                // a clean heap and atom table
+    jsr plDbClear                // and an empty database
+    jsr plAtomsInit              // the operator names interned into it again
+    :PLBCS(plStDbEnd)
+    //  --- db1: assertz p(a), p(b); asserta p(z) ---
+    :PLSPARSE(plTsSDbPa)
+    jsr plDbAssert
+    :PLSPARSE(plTsSDbPb)
+    jsr plDbAssert
+    :PLSPARSE(plTsSDbPz)
+    jsr plDbAsserta
+    :PLTEXT(plTsSDb1)
+    :PLSPARSE(plTsSDbPVar)
+    jsr plDbCount
+    jsr plPrCarry
+    jsr plPrSp
+    jsr plStCount
+    jsr plStNL
+    //  --- db2: clause(p(X), B) shows the asserta'd clause first ---
+    :PLTEXT(plTsSDb2)
+    :PLSPARSE(plTsSDbPQuery)
+    lda plzV
+    sta PL_S_STW
+    lda plzV+1
+    sta PL_S_STW+1
+    :PLSPARSE(plTsSDbBVar)
+    lda plzV
+    sta PL_S_STW2
+    lda plzV+1
+    sta PL_S_STW2+1
+    jsr plStClause
+    //  --- db3: retract(p(b)) twice ---
+    :PLTEXT(plTsSDb3)
+    :PLSPARSE(plTsSDbPb)
+    jsr plDbRetract
+    jsr plPrCarry
+    jsr plPrSp
+    :PLSPARSE(plTsSDbPb)
+    jsr plDbRetract
+    jsr plPrCarry
+    jsr plPrSp
+    :PLSPARSE(plTsSDbPVar)
+    jsr plDbCount
+    jsr plStCount
+    jsr plStNL
+    //  --- db4: a rule and a fact; retract by head+body ---
+    :PLTEXT(plTsSDb4)
+    :PLSPARSE(plTsSDbRule)
+    jsr plDbAssert
+    :PLSPARSE(plTsSDbRFact)
+    jsr plDbAssert
+    :PLSPARSE(plTsSDbRVar)
+    jsr plDbCount
+    jsr plStCount
+    jsr plPrSp
+    :PLSPARSE(plTsSDbRuleB)
+    jsr plDbRetract
+    jsr plPrCarry
+    jsr plPrSp
+    :PLSPARSE(plTsSDbRule)
+    jsr plDbRetract
+    jsr plPrCarry
+    jsr plPrSp
+    :PLSPARSE(plTsSDbRVar)
+    jsr plDbCount
+    jsr plStCount
+    jsr plStNL
+    //  --- db5: clause(r(X), B) on the fact that is left ---
+    :PLTEXT(plTsSDb5)
+    :PLSPARSE(plTsSDbRQuery)
+    lda plzV
+    sta PL_S_STW
+    lda plzV+1
+    sta PL_S_STW+1
+    :PLSPARSE(plTsSDbBVar)
+    lda plzV
+    sta PL_S_STW2
+    lda plzV+1
+    sta PL_S_STW2+1
+    jsr plStClause
+    //  --- db6: retractall(r(_)) ---
+    :PLTEXT(plTsSDb6)
+    :PLSPARSE(plTsSDbRVar)
+    jsr plDbRetractAll
+    jsr plPrCarry
+    jsr plPrSp
+    :PLSPARSE(plTsSDbRVar)
+    jsr plDbCount
+    jsr plStCount
+    jsr plStNL
+    //  --- db7: abolish(p(_)), then the predicate is gone ---
+    :PLTEXT(plTsSDb7)
+    :PLSPARSE(plTsSDbPVar)
+    jsr plDbAbolish
+    jsr plPrCarry
+    jsr plPrSp
+    :PLSPARSE(plTsSDbPVar)
+    jsr plDbCount
+    jsr plPrCarry
+    jsr plStNL
+    //  --- db8: a number and an unbound variable are not clauses ---
+    :PLTEXT(plTsSDb8)
+    :PLSPARSE(plTsSDbNum)
+    jsr plDbAssert
+    jsr plPrCarry
+    jsr plPrSp
+    :PLSPARSE(plTsSDbBVar)
+    jsr plDbAssert
+    jsr plPrCarry
+    jsr plStNL
+    //  --- db9: the abolished predicate: retract and clause both fail ---
+    :PLTEXT(plTsSDb9)
+    :PLSPARSE(plTsSDbPa)
+    jsr plDbRetract
+    jsr plPrCarry
+    jsr plPrSp
+    :PLSPARSE(plTsSDbPQuery)
+    lda plzV
+    sta PL_S_STW
+    lda plzV+1
+    sta PL_S_STW+1
+    :PLSPARSE(plTsSDbBVar)
+    lda plzV
+    sta PL_S_STW2
+    lda plzV+1
+    sta PL_S_STW2+1
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    lda PL_S_STW2
+    sta plzW
+    lda PL_S_STW2+1
+    sta plzW+1
+    jsr plDbClause
+    jsr plPrCarry
+    jsr plStNL
+plStDbEnd:
+    rts
+
+//  plStClause -- clause/2 with the query head in PL_S_STW and the body in PL_S_STW2;
+//  prints C, the dereferenced first argument of the head and the dereferenced body
+plStClause:
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    lda PL_S_STW2
+    sta plzW
+    lda PL_S_STW2+1
+    sta plzW+1
+    jsr plDbClause
+    jsr plPrCarry
+    jsr plPrSp
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plStArg1
+    jsr plPrHexW
+    jsr plPrSp
+    lda PL_S_STW2
+    sta plzV
+    lda PL_S_STW2+1
+    sta plzV+1
+    jsr plDeref
+    jsr plPrHexW
+    jsr plStNL
+    rts
+
+//  plStArg1 -- the first argument of a compound, dereferenced
+//  In:  plzV = a STR cell value -> plzV = the argument's value
+plStArg1:
+    lda plzV
+    sta plzIdx
+    lda plzV+1
+    and #>PAY_MASK
+    sta plzIdx+1
+    jsr plIdxInc
+    jsr plGetCell
+    jmp plDeref
+
+//  plStCount -- print PL_S_DBN as four hex digits
+plStCount:
+    lda PL_S_DBN
+    sta plzV
+    lda PL_S_DBN+1
+    sta plzV+1
+    jmp plPrHexW
+
+//  plStParse -- parse one term from a string
+//  In:  kPtr = the NUL-terminated text
+//  Out: C=0: plzV = the term; C=1: a syntax error
+plStParse:
+    jsr plReadInit
+    lda kPtr
+    sta plzLP
+    lda kPtr+1
+    sta plzLP+1
+    jmp plReadTerm
+
 //  plStFresh -- the selftest's clean slate: an empty atom table and heap
 plStFresh:
     lda #0
@@ -1871,12 +2103,9 @@ plPrLabel:
 
 plPrHexA:
     sta plzTmp
-    lda plzBlock
-    clc
-    adc #<PL_S_HEXBUF
+    lda #<PL_S_HEXBUF
     sta kPtr
-    lda plzBlock+1
-    adc #>PL_S_HEXBUF
+    lda #>PL_S_HEXBUF
     sta kPtr+1
     lda plzTmp
     jsr kByteToHex              // two screen-code digits at (kPtr)
@@ -1898,10 +2127,11 @@ plPrCarry:
     jmp plPrHexA
 
 // ==========================================
-//  the reader and the writer (after the entry label: it must stay first)
+//  the reader, the writer and the database (after the entry label: it must stay first)
 // ==========================================
 .import source "prolog-read.inc"
 .import source "prolog-write.inc"
+.import source "prolog-db.inc"
 
 // ==========================================
 //  Data
@@ -1932,6 +2162,67 @@ plStrSyntax:
     .byte 0
 
 //  the selftest's labels and names
+plTsSDb1:
+    .text "db1"
+    .byte 0
+plTsSDb2:
+    .text "db2"
+    .byte 0
+plTsSDb3:
+    .text "db3"
+    .byte 0
+plTsSDb4:
+    .text "db4"
+    .byte 0
+plTsSDb5:
+    .text "db5"
+    .byte 0
+plTsSDb6:
+    .text "db6"
+    .byte 0
+plTsSDb7:
+    .text "db7"
+    .byte 0
+plTsSDb8:
+    .text "db8"
+    .byte 0
+plTsSDb9:
+    .text "db9"
+    .byte 0
+plTsSDbPa:
+    .text "p(a)."
+    .byte 0
+plTsSDbPb:
+    .text "p(b)."
+    .byte 0
+plTsSDbPz:
+    .text "p(z)."
+    .byte 0
+plTsSDbPVar:
+    .byte $10, $28, $60, $29, $2e, 0   // p(_). -- the underscore is $60, not ASCII
+plTsSDbPQuery:
+    .text "p(X)."
+    .byte 0
+plTsSDbBVar:
+    .text "B."
+    .byte 0
+plTsSDbRQuery:
+    .text "r(X)."
+    .byte 0
+plTsSDbRule:
+    .text "r(a) :- p(a)."
+    .byte 0
+plTsSDbRuleB:
+    .text "r(a) :- p(b)."
+    .byte 0
+plTsSDbRFact:
+    .text "r(a)."
+    .byte 0
+plTsSDbRVar:
+    .byte $12, $28, $60, $29, $2e, 0   // r(_).
+plTsSDbNum:
+    .text "1."
+    .byte 0
 plTsSAtoms:
     .text "atoms"
     .byte 0

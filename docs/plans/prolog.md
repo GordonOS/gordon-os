@@ -224,12 +224,12 @@ Limits: `MAX_ATOMS` (section 4.3) with a clean "atom table full" error.
 
 ### 4.3 The memory map
 
-All of the interpreter's memory is **one `kMalloc` block**, 64 pages (16,384
-bytes) -- the per-slot cap. One block rather than several because the pool is
-adjacent-pages-only and a task's allocation is all-or-nothing in practice.
-Every region size is a constant at the top of `prolog-data.inc`, with `.assert`s
-that they hold every region and that the block is at most the 64-page value of
-`kMalloc`.
+The interpreter's memory is **two `kMalloc` blocks**: the heap block below, and a
+small database block for the predicate table. The task heap holds up to
+eight blocks within a 64-page per-slot cap, and the two blocks together must fit
+it: 59 + 3 = 62 pages. Every region size is a constant at the top of
+`prolog-data.inc`, with `.assert`s that they hold every region and that the
+blocks fit the 64-page value of `kMalloc`.
 
 | Region | Size | Use |
 |---|---|---|
@@ -242,13 +242,21 @@ that they hold every region and that the block is at most the 64-page value of
 | choice-point stack | 1,024 B | trail mark, heap mark, generation, saved clause position, next clause |
 | **total** | **14,912 B** | 59 pages of `kMalloc` (15,104 B, 192 B spare) |
 
-**The scratch is not in the block.** It is a static area at the end of the task's
-own image (`plScratch`, 1,183 B): the block's address is a running variable, so a
-slot inside it can only be reached by computing a pointer for every access, and
-every `lda`/`sta` to a scratch slot would be three instructions instead of one. A
-label in the image is relocated by the loader with the rest of the code, so a slot
-is an ordinary absolute address. The regions above therefore round up to 59 pages
-rather than 64.
+**The scratch is in the task's zero page window and its image.** The block's
+address is a running variable, so a slot inside it can only be reached by
+computing a pointer for every access; and a label in the image is relocated with
+the code, so it is an ordinary absolute address but three bytes (`lda abs`)
+instead of two (`lda zp`). So the window -- `$02-$EF`, 238 bytes, declared in the
+header and DMA'd to and from the slot's REU shadow on every context switch -- takes
+the block bases, the `(zp),y` pointers and every scalar scratch slot that fits
+(231 of its 238 bytes), and `plScratch` in the image keeps the arrays that are too
+big for it: the reader's frame stack, the writer's work stack, the unify work list,
+the variable table, the argument stack, the copy work list and its variable map,
+the `,`-chain stack and the writer's variable cells (1,156 B).
+
+**The database block** is 3 pages (768 B): 32 bucket heads of 2 bytes, then
+predicate records of 8 bytes (88 of them). A record's offset is from the block's
+base; `$FFFF` ends a bucket chain, and a record whose key is `$FF` is free.
 
 Sizes are the starting point; S10 (GC) and S15 (speed) tune them, and the
 asserts keep them honest. The *layout order* is fixed from S2.
@@ -341,7 +349,7 @@ S11's error handling deal with it.
 | origin | `$5000` (relocatable; the loader places it at a pool page) |
 | flags | `KF_RELOCATABLE | KF_NOT_EVICTABLE` (`$41`) -- a session with a 16 KB heap is not swapped out; `KF_TAKES_ARGS` (`$08`) is added in S12 for `run prolog family` |
 | `dataSize` | 128 B: the 127-character line buffer with its terminator at offset 0 (S0), then the screen slot, exit request, file record and line state |
-| ZP window | a small one, `$04-$23` (32 B), not `basic`'s `$04-$EF`: the solver's hot pointers and the allocator cursors |
+| ZP window | `$02-$EF` (238 B): the block bases, the `(zp),y` pointers and every scalar scratch slot that fits |
 | `libMask` | `LIB_STRING` (S0), `LIB_FSREAD` and `LIB_FSWRITE` (S12), `LIB_OVERLAY` (S14); all lazy |
 | `TASK_ABI` | unchanged (9) |
 | kernel | no change |
@@ -654,7 +662,7 @@ tested; a step may be split into commits but not merged into the next.
 - [x] `tools/tasks.json`: `prolog` / `prolog.tsk` / kind `tsk`, with the note
       of its footprint
 - [x] `src/tasks/dynamic/prolog.asm`: the header (magic, `$41` flags, origin
-      `$5000`, data size, ZP window `$04-$23`), `libMask` = `LIB_STRING`, the
+      `$5000`, data size, the ZP window), `libMask` = `LIB_STRING`, the
       entry
 - [x] `src/tasks/dynamic/prolog.inc`: `kAllocScreen` + `kSwitchView` (the
       blink reset under `sei`), the `GordonProlog` banner and `?- `, a line
@@ -875,20 +883,20 @@ canonical form.
 
 **Build.** Storing clauses.
 
-- [ ] the predicate table: `(atom id, arity)` hashed to a bucket, each bucket a
+- [x] the predicate table: `(atom id, arity)` hashed to a bucket, each bucket a
       clause list on the heap
-- [ ] `assert` (build the clause term on the heap, link it at the end),
+- [x] `assert` (build the clause term on the heap, link it at the end),
       `asserta` (front), `retract` (unlink), `retractall`, `clause/2`
-- [ ] `abolish` if it is cheap
-- [ ] a clause is a term: `(:- Head Body)` or just `Head`
+- [x] `abolish` if it is cheap
+- [x] a clause is a term: `(:- Head Body)` or just `Head`
 
 **Tests after S5.**
 
-- [ ] `python tests\py65\prolog_db.py`: assert and find; the order of
+- [x] `python tests\py65\prolog_db.py`: assert and find; the order of
       `asserta`/`assertz`; `retract` by head (and by head+body); `retractall`;
       `clause/2` unifies head and body; a retracted clause's cells are garbage
       (checked in S10's GC tests); the predicate table is in the root set
-- [ ] `python tests\run_py65.py` -- all ok
+- [x] `python tests\run_py65.py` -- all ok
 
 **Done when** clauses can be added, listed, matched and removed.
 
