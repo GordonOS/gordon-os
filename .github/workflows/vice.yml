@@ -75,6 +75,7 @@ jobs:
 
       - name: Kernel, tasks and a scratch REU image
         run: |
+          mkdir -p temp
           pwsh -NoProfile -File tools/verify-map.ps1
           pwsh -NoProfile -File tools/build-tasks.ps1
           pwsh -NoProfile -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin
