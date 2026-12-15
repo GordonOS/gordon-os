@@ -1,0 +1,90 @@
+name: vice
+
+# The end-to-end smoke session: build the kernel, the tasks and a scratch REU
+# image, boot it in VICE under a virtual display (xvfb) and compare the screens
+# the session records with the golden log in tests/vice/golden/smoke.txt.
+#
+# This is not part of `gates` or `build`: it needs an emulator, its ROMs and a
+# display, and it takes minutes. It runs nightly and on request, which is what
+# makes it the regression net for the whole machine rather than for one routine.
+#
+# `vice` comes from Ubuntu's multiverse (the ROMs are what put it there) and the
+# package also drops `x64sc` on PATH and its ROMs in /usr/share/vice, which is
+# where tools/shots.py looks for them. The install step prints both so a failure
+# there reads as a packaging change, not as a broken session.
+
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vice-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KICKASS_JAR: ${{ github.workspace }}/.tools/KickAssembler/KickAss.jar
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # Pinned to a commit, not a moving tag, so the workflow cannot change under
+      # the repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        id: kickass
+        with:
+          path: .tools
+          key: kickassembler-5.25-9ef752c12b25f64b55bafecfabf23dfc90a8216b1a293548b2147ed7c15f55a6
+
+      - name: Fetch KickAssembler 5.25
+        if: steps.kickass.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          curl -sSLo /tmp/KickAssembler.zip https://theweb.dk/KickAssembler/KickAssembler.zip
+          echo "9ef752c12b25f64b55bafecfabf23dfc90a8216b1a293548b2147ed7c15f55a6  /tmp/KickAssembler.zip" | sha256sum -c -
+          mkdir -p .tools/KickAssembler
+          unzip -q /tmp/KickAssembler.zip -d .tools/KickAssembler
+          test -f "$KICKASS_JAR"
+
+      - name: VICE and a virtual display
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends vice xvfb
+          command -v x64sc
+          ls /usr/share/vice
+
+      - name: Pillow (tools/shots.py decodes the screen with it)
+        run: python -m pip install --disable-pip-version-check pillow
+
+      - name: Kernel, tasks and a scratch REU image
+        run: |
+          pwsh -NoProfile -File tools/verify-map.ps1
+          pwsh -NoProfile -File tools/build-tasks.ps1
+          pwsh -NoProfile -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin
+
+      - name: The smoke session against the golden
+        run: xvfb-run -a python tests/vice/smoke.py --image temp/REU-test.bin
+
+      - name: The comparison itself catches a changed line
+        run: python tests/vice/smoke.py --selfcheck
+
+      - name: The session's own log
+        if: failure()
+        run: cat temp/vice-smoke.log || true

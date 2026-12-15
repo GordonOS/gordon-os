@@ -1,0 +1,136 @@
+== boot
+                                    ?
+   gordonOS v1.2pr
+   shell ?1?
+== ver
+   gordonOS v1.2pr
+   shell ?1?
+   ver
+   gordonOS v1.2pr
+== help
+   ver
+   gordonOS v1.2pr
+   help
+   help clear view run exit print runbatch
+   fsinfo pool ver me wait
+== ps
+   help
+   help clear view run exit print runbatch
+   fsinfo pool ver me wait
+   ps
+   id pri addr name
+   ------------------
+   01 001 $5300 shell
+   02 001 $6400 ps
+== dir *.com
+   del.com     $02d1*
+   compact.com $0dce*
+   attrib.com  $03a6*
+   ws.com      $02fc*
+   banner.com  $06b0*
+   sidrst.com  $014c*
+   blink.com   $0162*
+   keyrpt.com  $0192*
+   speed.com   $0212*
+   fstest.com  $0486*
+   ipctest.com $068f*
+   mtest.com   $077d*
+   mouse.com   $01e7*
+   25 file(s) $b5eff1 free
+== dir *.mus
+   seffsng.mus $02d9
+   syncmod.mus $009e
+   tambrn.mus  $06b2
+   tetris.mus  $0366
+   thetune.mus $0200
+   16 file(s) $b5eff1 free
+== attrib basic.msg
+   16 file(s) $b5eff1 free
+   attrib basic.msg
+   basic.msg    read-only
+== del basic.msg (refused)
+   basic.msg    read-only
+   del basic.msg
+   ? basic.msg is read-only
+== fsinfo
+   ? basic.msg is read-only
+   fsinfo
+   FS active  banks:$0100 size:$b5eff1
+== run basic
+   gordon basic (ehbasic) v1.5
+   65534 bytes free
+   enhanced basic 3.0
+   ready
+== basic dir
+   llama54.anm 60192*
+   llama55.anm 60192*
+   llama56.anm 60192*
+   llama57.anm 60192*
+   llama58.anm 60192*
+   llama59.anm 60192*
+   fscross.bin  8192*
+   buildid        23*
+   basicwrk    65535
+   ready
+== exit basic
+   basic.msg    read-only
+   del basic.msg
+   ? basic.msg is read-only
+   fsinfo
+   FS active  banks:$0100 size:$b5eff1
+   run basic
+== run sprdemo
+== shell after the F-key
+   ? basic.msg is read-only
+   fsinfo
+   FS active  banks:$0100 size:$b5eff1
+   run basic
+   run sprdemo
+== ps with a task
+   run basic
+   run sprdemo
+   ps
+   id pri addr name
+   ------------------
+   01 001 $5300 shell
+   02 001 $6400 sprdemo
+   03 001 $6800 ps
+== view 2
+-- kbFocus while viewing task 2: 02
+== shell after the round trip
+   ------------------
+   01 001 $5300 shell
+   02 001 $6400 sprdemo
+   03 001 $6800 ps
+   view 2
+   viewing sprdemo
+== kill 2
+   view 2
+   viewing sprdemo
+   kill 2
+   killed 2 (sprdemo)
+== ps after the kill
+   viewing sprdemo
+   kill 2
+   killed 2 (sprdemo)
+   ps
+   id pri addr name
+   ------------------
+   01 001 $5300 shell
+   02 001 $6400 ps
+== pool
+   pool
+   $5300-$c5ff, 115 pages
+   pg  len type   owner
+   ------------------------------
+   000  17 task   shell (1)
+   108   5 lib    string (ref 1)
+   113   2 lib    fsread (ref 1)
+   24 used, 91 free
+== pool after a key
+   pg  len type   owner
+   ------------------------------
+   000  17 task   shell (1)
+   108   5 lib    string (ref 1)
+   113   2 lib    fsread (ref 1)
+   24 used, 91 free

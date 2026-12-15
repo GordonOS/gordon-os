@@ -94,6 +94,7 @@ python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png tem
 
 | Script | What it does | Read the result |
 |---|---|---|
+| `smoke.py` | the headless smoke session: boot, `ver`, `help`, `ps`, `dir *.com`, `dir *.mus`, `attrib`, a refused `del`, `fsinfo`, `run basic` with its `DIR` and `exit`, a task with the display switched away and back and a `kill`, then `pool` — and the whole log compared with `tests/vice/golden/smoke.txt` | `smoke: the session matches the golden`, or a unified diff and exit 1; `--update` rewrites the golden, `--selfcheck` proves the comparison catches a changed line without an emulator |
 | `session.py` | shell commands, every library, `fstest`, `ws`, `sprdemo` through display changes with a `dir` scrolling behind it, `sidplay`, `gortris`, `grknoid`, `fpdemo`, `grview`, the pool after them | the `--` probe lines should read True; diff the log against another build's |
 | `musedit.py` | loads a tune (`--tune`, default `commodo`), plays it, stops, quits | the player's block moves, `sid.lib` is loaded, no "no player"/"no sid.lib" |
 | `musedit-pair.py` | the editor on a stereo pair end to end: `axelf` opened as a pair, `V` to half 2, a note entered, `SHIFT`+`S`, `dir`, then `SPACE` playing 1+2 with both chips sampled at the same instant, stop, quit; and a mono tune's `V` refusal plus a mono play that leaves chip 2 silent | seventeen checks print ok, and the pair's play differs in 8 of 8 sampled blocks; it exits 1 on any failure |
@@ -124,6 +125,31 @@ else is a change in behaviour. A baseline image needs the baseline's tasks: buil
 from a checkout of that commit (`git worktree add temp/base-wt <commit>`, copy
 `.vscode/settings.json` into it for the tool paths, build there with `-Out` under
 `temp/`).
+
+## The smoke session and its golden
+
+`smoke.py` is the one VICE session that runs without a human: it types one fixed
+script, records the screen after each step, and compares the whole log with
+`tests/vice/golden/smoke.txt`. A differing screen is a unified diff and a non-zero
+exit, so a change to what the machine prints cannot go unnoticed.
+
+```powershell
+python tests/vice/smoke.py --image temp/REU-test.bin              # compare
+python tests/vice/smoke.py --image temp/REU-test.bin --update     # rewrite the golden
+python tests/vice/smoke.py --selfcheck                            # no emulator: the comparison catches a changed line
+```
+
+The golden is the screen text decoded from the character matrix at `$2000` through
+`charsets/gordon.fnt`, not pixels: the block cursor is drawn into the framebuffer and
+blinks, so a pixel compare would need its cell masked out, while the matrix text is
+stable between runs and reads as a diff. Steps wait for the screen to stop changing
+(`settle`) after a fixed pause that bridges a task load, so a slow machine takes
+longer rather than capturing half a listing.
+
+Regenerate the golden only on purpose: a golden that moved with a change is not a
+check. `.github/workflows/vice.yml` runs the session nightly and on request, headless
+under `xvfb-run` — it needs an emulator and its ROMs, which is why it is a workflow of
+its own and not a step in `build.yml`.
 
 `tests/vice/vicetest.py` is the shared harness: boot, the binary monitor, keys,
 screen capture and display switching. It reads every kernel address from the symbol
