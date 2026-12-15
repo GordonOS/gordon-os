@@ -785,9 +785,9 @@ decides whether it is usable.
 ## Remaining work from the Performance and Space plan
 
 The Performance and Space plan closed on 2026-12-12 with every recommended item landed; it
-lives outside the repo now (`Documents/GordonOSPlans/performance-and-space.md`). These seven
-were never started. They moved here with their design notes, and their figures were re-read
-from the tree at that point. They keep the plan's rule: **one at a time, and a box is
+lives outside the repo now (`Documents/GordonOSPlans/performance-and-space.md`). The five
+below are the items it closed without starting that are still open. They keep the plan's
+design notes, and their figures are read from the tree. They keep the plan's rule: **one at a time, and a box is
 ticked only after the user has tested the item and said so.**
 
 ---
@@ -1041,6 +1041,9 @@ is byte-identical for the existing test sessions, and the new ceilings are in
 
 - [ ] Partly implemented and tested — see below.
 
+**Status:** the `dir` group is in: `kReuDirEntry` on a held page, on another page and over
+all 512 slots, each with a ceiling. The `frame`, `load` and `string` groups are not.
+
 **Effort:** Small to medium.
 
 **Problem.** `tools/measure-cycles.py` measures `switch`, `irq`, `text`, `scroll`, `reu` and
@@ -1140,27 +1143,6 @@ miss stop early. It changes the directory format and both host tools:
 `tools/reufs.py` and `tools/reufs-gui.py` must write the field, and `check-reu-fs.ps1` must
 check it.
 
-### O14. A tighter fixup loop in the loader
-
-- [ ] Implemented and tested.
-
-**Effort:** Small to medium.
-
-**What it buys.** About 90 cycles per fixup today, so `musedit`'s 2,037 fixups take
-~0.19 s of its load. The loop moves `srcPtr` by 2 with a 16-bit add, adds the offset's high
-byte into `kPtr+1` and subtracts it back for every fixup, and decrements a 16-bit count
-with a branch. Indexing the chunk with Y (two bytes per fixup, a new chunk every 128) and
-keeping the code base in a second pointer instead of patching `kPtr+1` should bring it to
-~55, about 70 ms off `musedit`'s load and proportionally less for smaller tasks. The
-bounds check stays (see *Considered and rejected*).
-
-**Room.** The loader block has no free byte (it ends against `warmSpriteReset`), so the
-rewrite has to come out no larger than the loop it replaces, or take the 31 B growth run at the
-loader's end (`$527F-$529D`).
-
-**Done when** a new `measure-cycles.py` row for a fixup chunk shows the saving and every
-task still loads (`diff_relocated.py` against the previous build).
-
 ### Considered and rejected for these candidates
 
 - **A glyph cache in C64 RAM.** A cache hit is a CPU copy (`blitGlyphFb`, 217 cycles) against
@@ -1175,6 +1157,10 @@ task still loads (`diff_relocated.py` against the previous build).
   `kSpriteCollide`). At most ~50 B, at the cost of published API.
 - **Skipping the sleep scan or an ALIVE bitmask.** The counter is fragile state across eight
   transitions; `findNextAlive`'s 433-cycle worst case is the sparse case only.
+- **A tighter fixup loop in the loader.** Indexing each chunk with Y and keeping the code
+  base in a second pointer would take the loop from ~90 to ~55 cycles a fixup, about 70 ms
+  off `musedit`'s load. The loader block has no free byte, so the rewrite would likely
+  take resident kernel bytes, and a once-per-load saving nobody notices is not worth them.
 - **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,037
   fixups but drops validation of the one input the loader cannot trust.
 
@@ -1183,26 +1169,26 @@ task still loads (`diff_relocated.py` against the previous build).
 ## Recommended order
 
 Ranked by what it costs today against what it buys — not by ambition. The list mixes the
-roadmap's own numbering with the seven items carried over from the closed plan, which is why
+roadmap's own numbering with the items carried over from the closed plan, which is why
 the ids do not sort.
 
 | Priority | Idea | Cost today | Why |
 |---|---|---|---|
 | **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 31 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
-| **3** | IPC wakeup (§1) | ~40 B of library code in `ipc.lib`'s own pages, 0 kernel | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
-| **4** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
-| **5** | New-task scaffold (D2) | a host script | Small, and it is the on-ramp the docs currently spread over four files |
-| **6** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
-| **7** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
-| **8** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
-| **9** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **10** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **11** | Overlays for `basic` and `musedit` (P1) | a header field and task-side code, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only thing that gives either big task room again |
-| **12** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
-| **13** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
-| **14** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **15** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
-| **16** | Docs housekeeping (D3) | none | Last, so it covers everything the other fifteen changed |
+| **2** | IPC wakeup (§1) | ~40 B of library code in `ipc.lib`'s own pages, 0 kernel | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
+| **3** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
+| **4** | New-task scaffold (D2) | a host script | Small, and it is the on-ramp the docs currently spread over four files |
+| **5** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
+| **6** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
+| **7** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
+| **8** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
+| **9** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
+| **10** | Overlays for `basic` and `musedit` (P1) | a header field and task-side code, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only thing that gives either big task room again |
+| **11** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
+| **12** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
+| **13** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
+| **14** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
+| **15** | Docs housekeeping (D3) | none | Last, so it covers everything the other fourteen changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.
