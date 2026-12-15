@@ -164,6 +164,7 @@ rest are lazy (loaded by their first call):
 | `screen.lib` | lazy | `kShareScreen` (every command attaches to the shell's screen through it), `kTakeScreenOwnership`, `kViewScreen`, `kGetScrollRegion`, `kSetCursorColor` |
 | `joy.lib` | lazy | the joystick in either control port: `JOY_READ` returns the held directions and fire, active-high, for the task that owns the display, behind one dispatching call entry |
 | `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
+| `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)) |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
 kernel call's own, so `kStrlen` reads the same however the library came to be there.
@@ -304,13 +305,13 @@ See [lib-gfx.md](lib-gfx.md).
 The shell boots as a task and gives you line editing, cursor keys, mid-line editing
 and a blinking block cursor.
 
-Shell built-ins (12): `help`, `clear`, `run`, `view`, `exit`, `fsinfo`, `print`,
+Shell built-ins (12): `help`, `cls`, `run`, `view`, `exit`, `fsinfo`, `print`,
 `runbatch`, `pool`, `ver`, `me`, `wait`.
 
 Command tasks (each a `.com` that runs on the shell's screen and exits):
 `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`,
 `rename`, `copy`, `del`, `attrib`, `compact`, `banner`, `sidrst`, `blink`, `keyrpt`, `speed`,
-`mouse`, `mtest`, `ws`, `fstest`, `ipctest` — 25 in the image.
+`mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest` — 26 in the image.
 
 `edit` is the full-screen text editor: 25×40, insert/overwrite, two-way scrolling with
 content-aware cursor movement, mark/copy/cut/paste and a document that grows on demand.
@@ -329,13 +330,13 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
 | **Other** | `maze` (re-runnable), `clock`, `sidplay`, `musedit` (the tune editor) |
 | **Animation** | `granim` — a full-screen animation played from the REU filesystem (`.anm` chunks plus a manifest). The bundled film is 360 multicolour frames at 24 fps, 15 seconds, a greyscale conversion of *Caminandes 1: "Llama Drama"* (credit in [../NOTICE](../NOTICE)). `+`/`-` change the rate, SPACE pauses, `q` exits |
-| **Libraries** | the thirteen in section 5 |
+| **Libraries** | the fourteen in section 5 |
 | **Data** | charsets, sprite sheets, banners, sixteen tunes in `music/`, and the animation chunks under `assets/anim/` |
 
 ## 13. The kernel interface
 
 - **A jump table of documented entry points** (110 published entries: 56 resident calls and
-  the 54 library calls behind them) — `kPrintChar`,
+  the 56 library calls behind them) — `kPrintChar`,
   `kMalloc`, `kSpritePos`, `kReuToC64` and the rest — plus the `syscall` dispatcher for
   the operations that need a task-slot argument or a block.
 - **Every entry documents its clobbers.** On a 6502 that is the difference between

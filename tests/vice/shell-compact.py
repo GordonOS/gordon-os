@@ -30,11 +30,11 @@ def check(tag, want, rows=8):
 
 try:
     s.cmd("help", 2); s.snap("help before", 4)
-    check("help reads before compact", "help clear view run exit print")
+    check("help reads before compact", "help cls view run exit print")
     s.cmd("del basic.tsk", 3); s.snap("del basic.tsk", 3)
     s.cmd("compact", 30); s.snap("compact", 8)
     s.cmd("help", 2); s.snap("help after compact", 4)
-    check("help reads after compact moved shell.msg", "help clear view run exit print")
+    check("help reads after compact moved shell.msg", "help cls view run exit print")
     s.cmd("pool", 3); s.snap("pool after compact", 8)
     check("the pool header reads after compact", " pages", rows=12)
     s.note("task states: %s" % s.task_states())

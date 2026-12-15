@@ -69,13 +69,17 @@
 // of truth; the kernel build imports the same file via kernel.inc.
 .import source "src/kernel/task-header.inc"
 
+// Task overlays (OvManager/OvEntry macros) - defined once, used by any task
+// whose tools/tasks.json entry has "overlays" (writing-relocatable-tasks.md section 16).
+.import source "src/tasks/overlay.inc"
+
 // Sprite shadow ABI (SPR_SHD_* offsets, SPR_SLOT* addresses and the
 // sprOn/sprColour/sprMode/... macros). The offsets are what spriteCommit
 // publishes to $D000-$D02E once per frame; the kernel side of the
 // contract is src/kernel/sprite.inc and src/main.asm pins both sides.
 .import source "src/tasks/sprite-shadow.inc"
 
-// --- basic - program storage is the REU working file (no pool RAM block); footprint 106/115 -- code 63 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1 ---
+// --- basic - program storage is the REU working file (no pool RAM block); footprint 105/115 -- code 62 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1 ---
 .segmentdef basicOut [outBin="../tasks-out/temp/basic." + variant + ".bin"]
 .segment basicOut
 .pc = $5000 + SHIFT
@@ -435,3 +439,53 @@
 .segment mouseOut
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/mouse.asm"
+
+// --- ovltest - the overlay facility's self-test (writing-relocatable-tasks.md section 16): three overlays in two overlay files (ovltest.ovl: 0 and 1, ovltest.ov1: 2) behind a 512-byte window, loaded by overlay.lib; prints one line per check and how many passed ---
+.const ovltestOvWinSize = 512
+.const ovltestOvCount = 3
+.var ovltestOvNames = List().add("ovltest.ovl", "ovltest.ov1")
+.segmentdef ovltestOut [outBin="../tasks-out/temp/ovltest." + variant + ".bin"]
+.segment ovltestOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/ovltest.asm"
+.segmentdef ovltestOv0 [outBin="../tasks-out/temp/ovltest.ov0." + variant + ".bin"]
+.segment ovltestOv0
+.pc = $1000
+.pseudopc ovtOvm.win {
+.import source "src/tasks/cmd/ovltest-ov0.inc"
+.assert "ovltest: overlay 0 fits the window", (* - ovtOvm.win) <= ovltestOvWinSize, true
+}
+.segmentdef ovltestOv1 [outBin="../tasks-out/temp/ovltest.ov1." + variant + ".bin"]
+.segment ovltestOv1
+.pc = $1000
+.pseudopc ovtOvm.win {
+.import source "src/tasks/cmd/ovltest-ov1.inc"
+.assert "ovltest: overlay 1 fits the window", (* - ovtOvm.win) <= ovltestOvWinSize, true
+}
+.segmentdef ovltestOv2 [outBin="../tasks-out/temp/ovltest.ov2." + variant + ".bin"]
+.segment ovltestOv2
+.pc = $1000
+.pseudopc ovtOvm.win {
+.import source "src/tasks/cmd/ovltest-ov2.inc"
+.assert "ovltest: overlay 2 fits the window", (* - ovtOvm.win) <= ovltestOvWinSize, true
+}
+.segmentdef ovltestOvMeta [outBin="../tasks-out/temp/ovltest.ovmeta." + variant + ".bin"]
+.segment ovltestOvMeta
+.pc = $1000
+.word ovtOvm.win - ($5000 + SHIFT + 256)
+.word ovtOvm.stamp - ($5000 + SHIFT + 256)
+.word ovltestOvWinSize
+.word ovtOvm.init - ($5000 + SHIFT + 256)
+.word ovtOvm.ensure - ($5000 + SHIFT + 256)
+.word ovtOvm.reset - ($5000 + SHIFT + 256)
+.word ovtOvm.res - ($5000 + SHIFT + 256)
+.word ovtOvm.depth - ($5000 + SHIFT + 256)
+.word ovtOvm.ok - ($5000 + SHIFT + 256)
+.word ovtOvm.delta - ($5000 + SHIFT + 256)
+.word ovtOvm.winEnd - ($5000 + SHIFT + 256)
+
+// --- overlaylib - lib 13 (lazy), relocatable; a task's overlays behind two call entries (kOvInit/kOvChange, calls 54-55) -- finds the task's own file with the resident kReuFindFile and reads it with its own REU transfers (split at a bank's end), relocating each overlay by the task's page delta; reentrant: what a change carries lives in the task's control block, kArg and kPtr/srcPtr, and the library's buffer is used only with interrupts off (docs/lib-overlay.md) ---
+.segmentdef overlaylibOut [outBin="../tasks-out/temp/overlaylib." + variant + ".bin"]
+.segment overlaylibOut
+.pc = $5000 + SHIFT
+.import source "src/libs/overlay.asm"

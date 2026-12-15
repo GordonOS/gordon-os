@@ -9,9 +9,10 @@
 
 ## Methodology
 
-**Scope: library calls only, not the resident kernel.** GordonOS's 13
+**Scope: library calls only, not the resident kernel.** GordonOS's 14
 lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
-`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult`) expose their calls through the **same**
+`gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult`,
+`overlay`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -20,7 +21,7 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 - Resident calls `jmp` straight to a routine implemented in `src/kernel/*.inc`.
 - **Library calls** `jsr libLazy` (one shared cold stub in
   `src/kernel/libstubs.inc`, for every lazy library: time, fswrite, fsread,
-  string, sid, ipc, joy, screen) or `jmp libTrap` (gfx/fp/sprite/mouse/sprmult: the shared
+  string, sid, ipc, joy, screen, overlay) or `jmp libTrap` (gfx/fp/sprite/mouse/sprmult: the shared
   vector-block fail-safe in `src/kernel/lib.inc`, since these libraries are
   loaded eagerly per the caller's declared `libMask` rather than
   patched on first call) — either way, the entry only becomes the real
@@ -37,10 +38,13 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 - `sprmult.lib`'s five entries are `jmp libTrap` stubs in the kernel data
   block's free run at `$429C` (the same in-place rewrite `libLoad` gives the
   `$CDDE` block), with the library's name string after them.
+- `overlay.lib`'s two entries (`kOvInit`/`kOvChange`) are `jsr libLazy` stubs in
+  the pocket below the library descriptors at `$CCFA`, with the library's name
+  string after them.
 
-This gives **54 library call entry points** across the 13 libraries.
+This gives **56 library call entry points** across the 14 libraries.
 
-**Finding call sites.** Same recipe as the kernel doc: for each of the 54
+**Finding call sites.** Same recipe as the kernel doc: for each of those
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
 `jmp <name>`, excluding full-comment lines and the `kName: jmp <target>`
 definition lines themselves. A line may carry more than one call, and every one
@@ -60,15 +64,15 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 
 ## Summary
 
-- 13 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 54 call entry points
+- 14 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 56 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full —
-  and sprmult.lib's five at `$429C`.
-- 44 of them have at least one call site in the current source tree; 10 have
+  and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
+- 46 of them have at least one call site in the current source tree; 10 have
   none.
-- **309 total call sites** found across `src/`.
+- **312 total call sites** found across `src/`.
 
 ## By library
 
@@ -76,7 +80,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, lazy | 3 | 3 |
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
-| [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 44 |
+| [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 43 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 23 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
@@ -85,8 +89,9 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
 | [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 72 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
-| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 24 |
+| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 25 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
+| [`overlay.lib`](#overlaylib) | lib 13, lazy | 2 | 3 |
 
 ## time.lib
 
@@ -232,9 +237,9 @@ No call sites in the current source tree.
 | [`kClearBitmap`](#kclearbitmap) | `$E0DB` | 3 | 3 | Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved. |
 | [`kCircle`](#kcircle) | `$E0CF` | 2 | 2 | Midpoint circle with 8-way symmetry (hires); off-screen pixels are clipped. |
 | [`kEllipse`](#kellipse) | `$E0D2` | 2 | 2 | Midpoint ellipse with 4-way symmetry (hires); off-screen pixels are clipped. |
-| [`kFillBox`](#kfillbox) | `$E0CC` | 2 | 2 | Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop. |
 | [`kFloodFill`](#kfloodfill) | `$E0D5` | 2 | 2 | Scanline flood fill (hires) — fills the contiguous region matching the seed pixel's bit. |
 | [`kGfxString`](#kgfxstring) | `$E0E4` | 2 | 1 | Print a null-terminated string via `kGfxChar`, one glyph per 8-pixel horizontal pitch. |
+| [`kFillBox`](#kfillbox) | `$E0CC` | 1 | 1 | Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop. |
 | [`kGetPixel`](#kgetpixel) | `$E0D8` | 1 | 1 | Read back a pixel's value (hires) — for collision detection or readback. |
 
 ### kLine
@@ -347,17 +352,6 @@ rejected.
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 
-### kFillBox
-
-`$E0CC` — Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop.
-
-**2 calls** across 2 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/grpaint.inc` | 1 |
-
 ### kFloodFill
 
 `$E0D5` — Scanline flood fill (hires) — fills the contiguous region matching the seed pixel's bit.
@@ -378,6 +372,16 @@ rejected.
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/spirog.inc` | 2 |
+
+### kFillBox
+
+`$E0CC` — Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop.
+
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/grpaint.inc` | 1 |
 
 ### kGetPixel
 
@@ -740,7 +744,7 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kShareScreen`](#ksharescreen) | `$E05A` | 24 | 24 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
+| [`kShareScreen`](#ksharescreen) | `$E05A` | 25 | 25 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
 | [`kGetScrollRegion`](#kgetscrollregion) | `$E0EA` | 0 | 0 | Read the current surface's scroll region. |
 | [`kSetCursorColor`](#ksetcursorcolor) | `$E066` | 0 | 0 | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
 | [`kTakeScreenOwnership`](#ktakescreenownership) | `$E05D` | 0 | 0 | Transfer full ownership of a shared screen from a source task to the current task. |
@@ -750,7 +754,7 @@ No call sites in the current source tree.
 
 `$E05A` — Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell).
 
-**24 calls** across 24 file(s):
+**25 calls** across 25 file(s):
 
 | File | Calls |
 |---|---:|
@@ -766,6 +770,7 @@ No call sites in the current source tree.
 | `src/tasks/cmd/kill.inc` | 1 |
 | `src/tasks/cmd/mouse.inc` | 1 |
 | `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/cmd/ovltest.inc` | 1 |
 | `src/tasks/cmd/pause.inc` | 1 |
 | `src/tasks/cmd/prio.inc` | 1 |
 | `src/tasks/cmd/ps.inc` | 1 |
@@ -861,3 +866,32 @@ No current call sites.
 `$42A2` — Stop drawing a virtual sprite; `A` = virtual.
 
 No current call sites.
+
+## overlay.lib
+
+*lib 13, lazy — source: `src/libs/overlay.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kOvChange`](#kovchange) | `$CCFD` | 2 | 1 | Bring overlay `A` into the window and relocate it for the task's page delta (`X`/`Y`); `C` = 0 in the window, or `C` = 1 with `A` = an `OV_ERR_*` code. |
+| [`kOvInit`](#kovinit) | `$CCFA` | 1 | 1 | Find the task's overlay files and check them against the control block (`X`/`Y`); `C` = 0 ready with `OVB_OK` = 1, or `C` = 1 with a file missing or built by another build. |
+
+### kOvChange
+
+`$CCFD` — Bring overlay `A` into the window and relocate it for the task's page delta (`X`/`Y`); `C` = 0 in the window, or `C` = 1 with `A` = an `OV_ERR_*` code.
+
+**2 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/overlay.inc` | 2 |
+
+### kOvInit
+
+`$CCFA` — Find the task's overlay files and check them against the control block (`X`/`Y`); `C` = 0 ready with `OVB_OK` = 1, or `C` = 1 with a file missing or built by another build.
+
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/overlay.inc` | 1 |

@@ -19,6 +19,110 @@
 # ACTIVE BUGS
 
 
+## Bug #252 — deep GOSUB/FOR recursion overran `basic`'s stack 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** `10 gosub 10` reached the bottom of the stack page before "out of memory"
+stopped it; `20 for i=1 to 1:gosub 20` killed `basic` outright, and with another task alive
+the recursion killed it with a wild jump (crash PC `$FFFE`) after a few dozen runs.
+
+**Root cause.** EhBASIC's stack check (`lab_1212`) refuses a frame that would leave fewer
+than `stack_floor` = 16 bytes below it, sized for a bare 6502 with one small interrupt.
+Under GordonOS, what runs on `basic`'s stack from the deepest frame is a kernel or library
+call (printing, drawing), the IRQ with a task switch and a nested NMI: 33 bytes were
+measured, so the stack ran past `$0100` and wrapped to `$01FF`. The kernel also needs
+`$0108-$010F` clear, where an NMI pushes while a stack is being restored.
+
+**Fix.** `stack_floor` is 80, with the budget written next to it. GOSUB depth stays at about
+33 levels.
+
+**Tests.** In VICE, with the bottom of the stack page filled with a marker: GOSUB recursion,
+FOR+GOSUB recursion, and recursion that prints, draws a circle or evaluates SIN/SQR/EXP at
+every level all stop with `out of memory error`, and the lowest byte written stays above
+`$0130`; thirty recursion runs beside `ticker` leave `basic` alive.
+
+## Bug #251 — `fp.lib` lost errors raised below a handler's own level 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** `print exp(200*log(2))` printed `200` and `print 1e30*1e30` printed `1E+30`
+instead of `overflow error`; `fp.lib`'s POW hung on some inputs.
+
+**Root cause.** Each error exit popped one return address and returned, which reaches the
+caller only when the error is raised at the handler's own level. Raised deeper, as an
+overflow in a multiply inside EXP is, it returned into the middle of the calculation with
+C=1, which carried on and finished with C=0 or never finished.
+
+**Fix.** `fpExec` saves SP on entry (`fpErrSP`, the byte that held the unread A stash) and
+every error restores it before returning C=1 + A = code, from any depth.
+
+**Tests.** A py65 differential run of every opcode on 6000 random inputs against the
+previous build: results are byte-identical except EXP/DIV/POW overflows, now error 1, and
+the 64 POW inputs that hung, now error 2; no opcode is slower. In VICE, both lines above now
+stop with `overflow error`, and `exp(1)`, `sqr(2)`, the trig functions, `log`, `int`, `abs`
+and `1/0` print what they did before.
+
+## Bug #250 — `basic` died silently while program lines were typed 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** Typing a run of program lines (`100 rem xxx…` to `134 rem xxx…`) killed `basic`
+now and then, with no message: the shell's crash record showed a BRK at `lab_1491`'s
+`lda #$00` operand. About one run in four died.
+
+**Root cause.** `lab_1491` (flush stack, run after every entered line and every error) pulls its
+return address, parks it at `$01FE/$01FF` and only then sets SP to `$FD`. The interpreter's
+main loop runs at SP = `$FF`, so after the two `pla`s SP is `$FF` again, and an IRQ taken
+between the parking stores and the `txs` pushes the interrupted PC over the parked address. The
+`rts` then returns into the middle of `ldx #$fd`, whose operand runs as `sbc $A99A,x` and lands
+on the `$00` operand of `lda #$00`. The window is two instructions, so the rate followed the
+timing of the code around it.
+
+**Fix.** SP is set to `$FD` before the return address is stored, so an IRQ can only push below
+it. The return address is held in Y and A across the `txs`; no caller reads Y afterwards. Same
+size.
+
+**Tests.** In VICE, the line-typing reproducer died in 3 of 11 runs before the fix and in none
+of 16 after it. The kernel's own stack save covers `$0100+SP..$01FF`, so bytes parked above
+SP survive a task switch.
+
+## Bug #249 — a BASIC function defined with `DEF FN` was "undefined", or returned 0 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** `10 def fna(x)=x*2+1:print fna(3)` stopped with `undefined function error in line
+10`. In a longer program the same line printed `0` instead of `7`.
+
+**Root cause.** Two faults in `lab_201e` (calling a function), both from variables living in the
+REU working file rather than in C64 RAM:
+
+- A function record holds the address of its argument variable, and a high byte of 0 meant
+  "never defined". In C64 RAM a variable's address is never below `$0200`; as a working-file
+  offset it is `$00xx` for any program short enough that its variables start in the first page.
+- After the argument is written into the variable, the function's execute pointer is read from
+  record offsets 0 and 1 at whatever Y holds. EhBASIC's pack routine left Y = 0; `writeVar` ends
+  in a REU write (`kReuWriteAt`) that does not, so the pointer came from the wrong offset and
+  the expression was evaluated from the wrong place.
+
+**Fix.** The record's whole 16-bit variable pointer is tested for zero, and Y is set to 0 before
+the execute pointer is read.
+
+**Tests.** In VICE: `fna(3);fna(-2)` prints `7 -3` in a one-line and in a twelve-line program;
+`x=5:k=10:def fna(x)=x*k+1:print fna(3);x` prints `31 5` (the argument variable keeps its own
+value); a function calling another (`def fnb(y)=fna(y)+100`) prints `121`; an undefined `fnq(1)`
+still stops with `undefined function error` in both program sizes.
+
+## Bug #248 — `TAN` returned the right magnitude with a sign that depended on the argument's low bits 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** `print tan(1)` printed `-1.55741`; `sin(1)/cos(1)` printed `1.55741`.
+
+**Root cause.** `fp.lib`'s zero page put `tempb` at `$9F` and `cflag` at `$A0`, inside `adatal`,
+a packed float that occupies four bytes, `$9D-$A0`. TAN runs SIN, which sets the quadrant flag
+`cflag`, and SIN's series evaluation then packs its argument into `adatal`, overwriting the flag
+with a mantissa byte. TAN reads the flag to decide the sign of its cosine, so the sign followed
+the reduced argument's low byte.
+
+**Fix.** `tempb` moves to `$A1` and `cflag` to `$A2`, clear of the packed float and of
+`fac2_r`, and an `.assert` keeps them there. Neither byte is live in `basic` across a library
+call (`$A1` is the opcode slot of `fnxjmp`, which nothing jumps through; `$A2` is a
+garbage-collection temporary), and for every other caller the whole window is the library's.
+
+**Tests.** In VICE: `tan(1)`, `tan(-1)`, `tan(.5)`, `tan(2)`, `tan(4)` print `1.55741`,
+`-1.55741`, `.546302`, `-2.18504`, `1.15782`, and `sin(1)/cos(1)`, `sin(2)/cos(2)` agree.
+
 ## Bug #247 — a load that could never fit evicted the shell, failed anyway, and said nothing 🟡 ✅ FIXED (2026-12-14)
 
 **Symptom.** With `gortris` (pinned) running, `run grpaint retest` printed nothing at all: no

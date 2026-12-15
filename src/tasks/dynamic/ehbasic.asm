@@ -479,7 +479,15 @@
 // origin-relative auto-compute would shift with the code and break fixups.
 .const ram_base = $8000        // fallback start (strtab default; runtime B overrides)
 
-.const stack_floor = 16        // bytes left free on stack for background interrupts
+// Bytes below the deepest BASIC frame (lab_1212). They hold what runs on basic's
+// stack from that depth: a kernel or library call (printing, drawing -- about 20 B),
+// the IRQ with a full task switch (about 14 B) and a nested NMI (about 16 B). The
+// kernel parks SP at $0F while it restores a stack and an NMI then pushes into
+// $0108-$010F, so nothing a task does may reach below $0110. Measured: the lowest byte
+// written at the floor is 33 B below it (GOSUB/FOR recursion with printing, CIRCLE and
+// SIN/SQR/EXP at the deepest level), so 80 keeps that at $0130 and the worst case
+// above $0110.
+.const stack_floor = 80
 
 // this start can be changed to suit your system
 // (GordonOS: no .pc here -- the address is inherited from the
@@ -630,14 +638,12 @@ copyBlockNC:
       sta   fioScr+1
       lda   fioLen
       ora   fioLen+1
-      bne   fCbGo
-      jmp   fCbDone
+      beq   fCbDone
 fCbGo:
       lda   fioLen+1
       bne   fCb256
       lda   fioLen
-      bne   fCbSmall
-      jmp   fCbDone
+      beq   fCbDone
 fCbSmall:
       sta   fioChunk
       lda   #0
@@ -1269,12 +1275,12 @@ lab_1491:
       ldx   #des_sk           // set descriptor stack pointer
       stx   next_s            // save descriptor stack pointer
       pla                     // pull return address low byte
-      tax                     // copy return address low byte
+      tay                     // copy return address low byte
       pla                     // pull return address high byte
-      stx   lab_skfe          // save to cleared stack
-      sta   lab_skff          // save to cleared stack
       ldx   #$fd              // new stack pointer
       txs                     // reset stack
+      sty   lab_skfe          // park the return address above SP: stored before
+      sta   lab_skff          // the txs, an IRQ taken at SP=$FF would push over it
       lda   #$00              // clear byte
 //*** fix p2: not needed -- the continue pointer is saved anyway
 //      sta   cpntrh            // clear continue pointer high byte
@@ -1319,7 +1325,7 @@ lab_14bd:
       jsr   lab_igby          // increment and scan memory
       jsr   lab_gfpn          // get fixed-point number into temp integer
       beq   lab_14d4          // ok -> continue (short forward)
-      jmp   lab_1460          // not ok -> exit (far)
+      rts                     // not ok -> exit
 
 lab_14d4:
       lda   itempl            // get temporary integer low byte
@@ -2386,8 +2392,7 @@ lab_1811np:
       jsr   pokeVarByte2      // copy to let string variable
       iny                     // index to string pointer high byte
       jsr   descRdD2          // get string pointer high byte (descriptor 2 domain)
-      jsr   pokeVarByte2      // copy to let string variable
-      rts
+      jmp   pokeVarByte2      // copy to let string variable
 
 // perform get
 
@@ -3481,8 +3486,7 @@ lab_ppgn:
       jsr   lab_f2fx          // itempl/itemph = y
       lda   itempl; sta gxGpY
       lda   itemph; sta gxGpYh
-      jsr   lab_1bfb          // scan for ")"
-      rts                     // call the action (gxFnGetPixel)
+      jmp   lab_1bfb          // scan for ")"; its rts calls the action (gxFnGetPixel)
 
 // set numeric data type and increment basic execute pointer
 
@@ -4478,23 +4482,22 @@ lab_201e:
       pla                     // pop function pointer low byte
       sta   func_l            // restore it
       ldx   #$20              // error code $20 ("undefined function" error)
-      lda   func_l            // wrapper base = function record
-      sta   ut1_pl
+      sta   ut1_pl            // wrapper base = function record
       lda   func_h
       sta   ut1_ph
       ldy   #$03              // index to variable pointer high byte
       jsr   peekVarByte       // get variable pointer high byte
-      beq   lab_1fdb          // if zero go do undefined function error
-
       sta   cvarah            // save variable address high byte
       dey                     // index to variable address low byte
       jsr   peekVarByte       // get variable address low byte
       sta   cvaral            // save variable address low byte
+      ora   cvarah            // the pointer is a working-file offset and may be
+      beq   lab_1fdb          // $00xx: only a zero pointer means "never defined"
+      lda   cvaral
       tax                     // copy address low byte
 
                               // now stack the function variable value before use
-      lda   cvaral            // wrapper base = variable
-      sta   ut1_pl
+      sta   ut1_pl            // wrapper base = variable
       lda   cvarah
       sta   ut1_ph
       iny                     // index to mantissa_3
@@ -4506,7 +4509,8 @@ lab_2043:
 
       ldy   cvarah            // get variable address high byte
       jsr   writeVar          // pack fac1 (function expression value) into (xy)
-                              // (function variable), return y=0, always
+                              // (function variable)
+      ldy   #$00              // index to the execute pointer: the REU write leaves Y undefined
       lda   func_l            // writeVar clobbered ut1 -- re-point it
       sta   ut1_pl
       lda   func_h
@@ -4515,7 +4519,7 @@ lab_2043:
       pha                     // push it
       lda   bpntrl            // get basic execute pointer low byte
       pha                     // push it
-      jsr   peekVarByte       // get function execute pointer low byte (y=0)
+      jsr   peekVarByte       // get function execute pointer low byte
       sta   bpntrl            // save as basic execute pointer low byte
       iny                     // index to high byte
       jsr   peekVarByte       // get function execute pointer high byte
@@ -4561,8 +4565,7 @@ lab_207a:
       jsr   pokeVarByte       // save to function
       iny                     // increment index
       pla                     // pull current var address high byte
-      jsr   pokeVarByte       // save to function
-      rts
+      jmp   pokeVarByte       // save to function
 
 // perform str$()
 
@@ -4669,8 +4672,7 @@ lab_20dc:
       bne   lab_mvst          // decimal scratch is C64 memory
       lda   clineh
       cmp   #$ff
-      beq   lab_mvst          // immediate-mode source is C64 ibuffs
-      jmp   lab_rtst          // program strings are REU offsets (including $00xx)
+      bne   lab_rtst          // program strings are REU offsets (including $00xx); $ff = C64 ibuffs
 lab_mvst:
                               // string in utility area, move to string memory
       tya                     // copy length to a
@@ -5298,8 +5300,7 @@ lab_236f:
       sta   des2Dom
       ldy   #$00              // clear index
       txa                     // copy byte parameter
-      bne   lab_236f_go       // non-zero -> proceed (lab_23a8 too far to branch)
-      jmp   lab_23a8          // if null do function call error then warm start
+      beq   lab_23a8          // if null do function call error then warm start
 lab_236f_go:
       inc   fnxjpl            // increment function jump vector low byte
                               // (jsr pushes return addr-1. this is all very nice
@@ -6096,8 +6097,7 @@ lab_26b9:
 
 lab_26c2:
       stx   fac_sc            // save sign compare (fac1 eor fac2)
-      jsr   lab_ufac          // unpack memory (ay) into fac1
-      jmp   lab_divide        // do fac2/fac1
+      jsr   lab_ufac          // unpack memory (ay) into fac1, then fall into lab_divide (fac2/fac1)
 
                               // perform divide-by
 // convert ay and do (ay)/fac1
@@ -7503,7 +7503,6 @@ fioRead:
     php; pla; sta fioP      // save entry flags (C survives the kernel call)
       txa; pha
       tya; sta fioY
-      lda fioY
       clc; adc ut1_pl; sta kArg+2
     lda ut1_ph; adc #0; sta kArg+3
     jmp fioReadGo
@@ -7511,7 +7510,6 @@ fioRead2:
     php; pla; sta fioP
       txa; pha
       tya; sta fioY
-      lda fioY
       clc; adc varPtr; sta kArg+2
     lda varPtr+1; adc #0; sta kArg+3
 fioReadGo:
@@ -7519,7 +7517,7 @@ fioReadGo:
     lda dataPtr+1; sta kArg+1
     lda #1; sta kArg+6
     lda #0; sta kArg+7
-    lda #0; sta fioScr      // 0 for EOF-clamped reads (offset $FFFF)
+    sta fioScr              // A is still 0: 0 for EOF-clamped reads (offset $FFFF)
     lda #<fioScr; sta kPtr
     lda #>fioScr; sta kPtr+1
     jsr kReuReadAt
@@ -7661,14 +7659,12 @@ tbaFile:
     lda   bpntrh
     adc   #0
     sta   kArg+3
-    lda   kArg+3
     cmp   lnBaseH
     bcc   tbaDma
     bne   tbaDma
     lda   kArg+2
     cmp   lnBaseL
     bcc   tbaDma
-    lda   kArg+2
     sec
     sbc   lnBaseL
     cmp   lnLenZ
@@ -7686,7 +7682,7 @@ tbaDma:
     lda dataPtr+1; sta kArg+1
     lda #1; sta kArg+6
     lda #0; sta kArg+7
-    lda #0; sta fioScr      // 0 for EOF-clamped reads
+    sta fioScr              // A is still 0: 0 for EOF-clamped reads
     lda #<fioScr; sta kPtr
     lda #>fioScr; sta kPtr+1
     jsr   kReuReadAt
@@ -7711,14 +7707,12 @@ textRdFile:
     lda   bpntrh
     adc   #0
     sta   kArg+3
-    lda   kArg+3
     cmp   lnBaseH
     bcc   textRdDma
     bne   textRdDma
     lda   kArg+2
     cmp   lnBaseL
     bcc   textRdDma
-    lda   kArg+2
     sec
     sbc   lnBaseL
     cmp   lnLenZ
@@ -7734,7 +7728,7 @@ textRdDma:
     lda   dataPtr+1; sta kArg+1
     lda   #1; sta kArg+6
     lda   #0; sta kArg+7
-    lda   #0; sta fioScr    // 0 for EOF-clamped reads
+    sta fioScr              // A is still 0: 0 for EOF-clamped reads
     lda   #<fioScr; sta kPtr
     lda   #>fioScr; sta kPtr+1
     jsr   kReuReadAt
@@ -7969,13 +7963,10 @@ copyBlockUp:
     sec
     sbc   fioScr
     sta   fioLen
-    jsr   fCopyFwd
-    rts
+    jmp   fCopyFwd
 copyUpFull:
     lda   #0
-    sta   fioLen             // total = X*256
-    jsr   fCopyFwd
-    rts
+    sta   fioLen             // total = X*256; falls into fCopyFwd
 
 // fCopyFwd -- copy fioLen (16-bit) bytes from file offset (ut1) to (ut2),
 //  forward, in <=256-byte chunks via fioBuf. Advances ut1/ut2 by fioLen.
@@ -7989,8 +7980,7 @@ fCfGo:
     lda   fioLen+1
     bne   fCf256
     lda   fioLen
-    bne   fCfSmall
-    jmp   fCfRts
+    beq   fCfRts
 fCfSmall:
     sta   fioChunk
     lda   #0
@@ -8025,8 +8015,7 @@ fioChunkRd:
     lda   fioChunk+1; sta kArg+7
     lda   #<fioBuf; sta kPtr
     lda   #>fioBuf; sta kPtr+1
-    jsr   kReuReadAt
-    rts
+    jmp   kReuReadAt
 fioChunkWr:
     lda   dataPtr; sta kArg
     lda   dataPtr+1; sta kArg+1
@@ -8036,8 +8025,7 @@ fioChunkWr:
     lda   fioChunk+1; sta kArg+7
     lda   #<fioBuf; sta kPtr
     lda   #>fioBuf; sta kPtr+1
-    jsr   kReuWriteAt
-    rts
+    jmp   kReuWriteAt
 
 // fillBlock -- A = fill byte, ut1_pl = dst offset, X = len lo, Y = len hi.
 //  Chunked kReuFillReu (bank-clamped). Clobbers A, X, Y; ut1 advances.
@@ -8060,12 +8048,11 @@ fillGo:
 fillSmall:
     lda   fioLen
     bne   fillSmGo
-    jmp   fillRts
+    rts
 fillSmGo:
     sta   fioChunk              // chunk = fioLen (1..255)
     lda   #0
     sta   fioChunk+1
-    jmp   fillClamp
 fillClamp:
     ldy   #2
     lda   (dataPtr),y; sta kArg       // base lo
@@ -8091,14 +8078,12 @@ fillClamp:
     lda   #0
     sbc   kArg+1
     sta   fioScr+1                     // bank remain hi
-    lda   fioScr+1
     cmp   fioChunk+1
     bcc   fillSetClamp
     bne   fillDo
     lda   fioScr
     cmp   fioChunk
-    bcc   fillSetClamp
-    jmp   fillDo
+    bcs   fillDo
 fillSetClamp:
     lda   fioScr; sta fioChunk
     lda   fioScr+1; sta fioChunk+1
@@ -9393,7 +9378,7 @@ lab_exit:
 //  and is skipped.
 lab_dir:
     beq   lab_dir_entry      // if end of statement, proceed
-    jmp   lab_dir_rt         // not end -- defer to interpreter
+    rts                      // not end -- defer to interpreter
 lab_dir_entry:
     jsr   lab_crlf           // newline before the directory listing
     lda   #1                 // start at entry 1 (slot 0 = meta)
@@ -9403,8 +9388,7 @@ lab_dir_entry:
 lab_dir_lp:
     lda   dirIdxHi
     cmp   #2
-    bne   lab_dir_go         // hi != 2 -> scan it
-    jmp   lab_dir_rt         // exhausted (idx == 512)
+    beq   lab_dir_rt         // exhausted (idx == 512); hi != 2 -> scan it
 lab_dir_go:
     lda   #<dirNameBuf
     sta   kPtr

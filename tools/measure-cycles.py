@@ -28,10 +28,21 @@ Needs py65 (`pip install py65`, already in the repo's .venv). Run it from anywhe
     .venv/Scripts/python tools/measure-cycles.py             (Windows)
     .venv/bin/python tools/measure-cycles.py                 (Linux/macOS)
 
-Options: --prg, --sym, --image to point at other files; --only switch|irq|text|scroll|reu|dir
-to run one group (dir runs fsread.lib's kReuDirEntry from tasks-out/fsreadlib.bin against a
-full directory it writes into the REU copy: every slot used, every name 11 characters, the
-worst case, so the figures do not move when files are added to the image); --max FILE to check every measured path against a ceiling file (CI
+The frame group runs CIA #2's timer NMI whole, nmiHandler's entry to its rti: idle, a
+colour change, eight sprites published, a frame hook, and a late frame. The load group runs
+dlLoadCore on two fixture task files it writes into the REU copy (1 KB with 32 fixups, 4 KB
+with 256) and checks the relocated code byte for byte, a 16-page pool search that fails,
+and dlEvict of one task with and without a program-RAM block, checking the victim is
+swapped and its pages freed; a wrong result exits 1. The string group runs printString on
+10 and 30 characters. The overlay group runs the overlay manager on the built ovltest.com
+(tools/py65overlay.py): a change of two sizes and an entry whose overlay is resident.
+
+Options: --prg, --sym, --image to point at other files;
+--only switch|irq|text|scroll|reu|dir|frame|load|string|overlay to run one group (dir runs
+fsread.lib's kReuDirEntry from tasks-out/fsreadlib.bin against a full directory it writes
+into the REU copy: every slot used, every name 11 characters, the worst case, so the figures
+do not move when files are added to the image; load's fixtures are generated the same way);
+--max FILE to check every measured path against a ceiling file (CI
 runs this, see tools/cycle-ceilings.json). `--max` exits 1 on a path over its
 ceiling, and also when a ceiling names no row -- renaming a case must not silently
 drop its guard. Otherwise compare its output before and after a change.
@@ -226,6 +237,167 @@ def measure_dir(new):
         row(label, s.cpu, s)
 
 
+# --- the NMI frame service ----------------------------------------------------------
+FRAME_RET = 0x6000              # the interrupted PC: a task in the pool
+FRAME_HOOK = 0x6100             # a frame hook that returns at once
+
+
+def measure_frame(new):
+    """One frame tick: CIA #2's timer A NMI from nmiHandler's entry to its rti, on time
+    unless the case says otherwise. The display owner is the measured task; the hook
+    case gives it a frame hook that is a bare rts, so the row is the kernel's cost of
+    calling one."""
+    section("frame: the timer NMI, nmiHandler entry to its rti")
+    cases = [
+        ("frame NMI, nothing to do (no colour, no sprites, no hook)", {}),
+        ("frame NMI, a colour change pending", dict(colour=True)),
+        ("frame NMI, eight sprites published", dict(sprites=True)),
+        ("frame NMI, the display owner's frame hook (a bare rts)", dict(hook=True)),
+        ("frame NMI, late (an REU transfer held it): nothing applied", dict(late=True)),
+    ]
+    for label, kw in cases:
+        m = new()
+        S = m.S
+        task_state(m)
+        m.poke(S("frmOnTimeHi"), 0x47)
+        m.mem[0xDD05] = 0x40 if kw.get("late") else 0x4C       # timer A high byte
+        m.mem[0xDD0D] = 0x01                                    # timer A underflowed
+        m.poke(S("splitLineHi"), 0xFF)                          # no split asked for
+        m.poke(S("gfxColorPending"), 1 if kw.get("colour") else 0)
+        m.poke(S("sprBusy"), 0)
+        m.poke(S("sprShEnable"), 0xFF if kw.get("sprites") else 0)
+        m.poke(S("sprPubMask"), 0xFF if kw.get("sprites") else 0)
+        if kw.get("hook"):
+            m.poke(FRAME_HOOK, 0x60)                            # rts
+            m.poke(S("taskHookLo") + MEASURED_TASK, FRAME_HOOK & 0xFF)
+            m.poke(S("taskHookHi") + MEASURED_TASK, FRAME_HOOK >> 8)
+        m.mpu.sp = 0xFF
+        for b in (FRAME_RET >> 8, FRAME_RET & 0xFF, 0x20):     # PCH, PCL, P (B clear)
+            m.push(b)
+        row(label, m.run(m.S("nmiHandler"), sp=m.mpu.sp, until=FRAME_RET), m)
+
+
+# --- the loader: dlLoadCore on a fixed fixture, the pool search, eviction -------------
+FIXTURE_FS = 0xE00000 - 0x05D000    # FS offset of the fixture file: REU $E00000, past the image's files
+LOAD_ORIGIN_HI = 0x50               # the nominal origin every task is assembled at
+
+
+def fixture(code_bytes, fixups):
+    """A task file the measurement owns, so the figures do not move with the tree:
+    a header page (dlLoadCore skips it), `code_bytes` of code and a fixup table of
+    `fixups` offsets spread evenly through the code. Returns (file, code, offsets)."""
+    code = bytes((i * 7 + 3) & 0xFF for i in range(code_bytes))
+    step = code_bytes // fixups
+    offsets = [i * step + 1 for i in range(fixups)]
+    table = b"".join(bytes((o & 0xFF, o >> 8)) for o in offsets)
+    return bytes(256) + code + table, code, offsets
+
+
+def measure_load(new):
+    section("loader: dlLoadCore (allocate, code DMA, fixups) on a fixture; pool; eviction")
+    POOL_BASE = 0x5300
+    bad = []
+    for label, size, nfix in (("dlLoadCore, a 1 KB task with 32 fixups, empty pool", 1024 - 16, 32),
+                              ("dlLoadCore, a 4 KB task with 256 fixups, empty pool", 4096 - 16, 256)):
+        m = new()
+        S = m.S
+        data, code, offsets = fixture(size, nfix)
+        base = 0x05D000 + FIXTURE_FS
+        m.reu[base:base + len(data)] = data
+        for i in range(15):
+            m.poke(S("poolBitmap") + i, 0)                      # every pool page free
+        m.poke(S("kArg") + 1, LOAD_ORIGIN_HI)
+        m.poke(S("kArg") + 2, size & 0xFF, size >> 8)
+        m.poke(S("kArg") + 5, 0, 0)                             # no data buffer, no ZP
+        m.poke(S("dlFlags"), 0x01)                              # KF_RELOCATABLE
+        m.poke(S("dlRamPages"), 0)
+        m.poke(S("dlAllocHi"), 0)                               # a task: lowest fit
+        m.poke(S("dlFsSave"), FIXTURE_FS & 0xFF, FIXTURE_FS >> 8 & 0xFF, FIXTURE_FS >> 16)
+        m.poke(S("dlFixCountLo"), nfix & 0xFF, nfix >> 8)
+        row(label, m.run(S("dlLoadCore")), m)
+        # correctness: page 0 holds the code, each fixup byte moved by the delta
+        delta = (POOL_BASE >> 8) - (LOAD_ORIGIN_HI + 1)
+        want = bytearray(code)
+        for o in offsets:
+            want[o] = (want[o] + delta) & 0xFF
+        got = bytes(m.mem[POOL_BASE + i] for i in range(size))
+        if m.mpu.p & 1 or got != bytes(want):
+            bad.append(label)
+
+    # the pool search that fails: every other page used, so no 16-page run exists
+    m = new()
+    S = m.S
+    for i in range(15):
+        m.poke(S("poolBitmap") + i, 0x55)
+    m.poke(S("dlAllocHi"), 0)
+    row("allocFromPool, 16 pages, every other page used (no fit)", m.run(S("allocFromPool"), x=16), m)
+
+    # eviction: one resident task, the only candidate
+    for label, ram in (("dlEvict, one 16-page task, no libraries or blocks", 0),
+                       ("dlEvict, one 16-page task with an 8-page program-RAM block", 8)):
+        m = new()
+        S = m.S
+        task_state(m, alive=2)
+        for i in range(15):
+            m.poke(S("poolBitmap") + i, 0)
+        m.poke(S("poolBitmap"), 0xFF, 0xFF, 0xFF if ram else 0)  # pages 0-15 (+16-23)
+        for slot in range(8):                                    # MAX_DYN_TASKS
+            m.poke(S("dynTaskId") + slot, 0xFF)
+        victim = 2
+        m.poke(S("dynTaskId"), victim)
+        m.poke(S("dynTaskFlags"), 0)
+        m.poke(S("dynTaskResidency"), 0xFF)
+        m.poke(S("dynTaskStartPage"), 0)
+        m.poke(S("dynTaskPageCount"), 16)
+        m.poke(S("dynTaskLibMaskLo"), 0)
+        m.poke(S("dynTaskLibMaskHi"), 0)
+        m.poke(S("dynTaskRamPages"), ram)
+        m.poke(S("dynTaskRamStartPage"), 16 if ram else 0xFF)
+        m.poke(S("dlNoSelfEvict"), 0)
+        cpu = m.run(S("dlEvict"))
+        row(label, cpu, m)
+        if m.mpu.p & 1 or m.mem[S("taskState") + victim] != 4 or m.mem[S("poolBitmap")] != 0:
+            bad.append(label)
+    return bad
+
+
+# --- string output --------------------------------------------------------------------
+def measure_string(new, font_off):
+    section("string output: kPrintString on the displayed screen, no wrap")
+    for text in ("abcdefghij", "abcdefghijklmnopqrstuvwxyzabcd"):
+        m = new()
+        font_state(m, font_off)
+        m.poke(m.S("cursorState"), 0, 5)                        # col 0, row 5
+        addr = 0x6000
+        for i, ch in enumerate(text):
+            m.poke(addr + i, ord(ch) - 0x60)                    # a-z as screen codes 1-26
+        m.poke(addr + len(text), 0)
+        m.poke(m.S("kPtr"), addr & 0xFF, addr >> 8)
+        row("printString, %d characters" % len(text), m.run(m.S("printString"), cap=2000000), m)
+
+
+# --- task overlays (src/tasks/overlay.inc, on the built ovltest.com) -------------------
+def measure_overlay():
+    """The overlay manager on ovltest.com, its code at page $70 (tools/py65overlay.py).
+    The manager programs the REU itself; a change is charged its CPU cycles and one stall
+    cycle per byte its transfers move."""
+    from py65overlay import Task, TaskFile
+    section("task overlays: <manager>.ensure on ovltest.com")
+    tf = TaskFile(ROOT, "ovltest", "ovltest")
+    t = Task(tf, 0x70)
+    t.call(tf.init)
+    for k in (1, 2):
+        _, body, length, fix = tf.overlay(k)
+        t.call(tf.ensure, a=k)
+        m = Sum()
+        m.cpu, m.stall, m.dmas = t.cycles, t.stall, t.reads
+        row("overlay change, %d bytes and %d fixups" % (length, len(fix)), m.cpu, m)
+    t.call(tf.ensure, a=2)
+    m = Sum()
+    m.cpu = t.cycles
+    row("overlay already in the window", m.cpu, m)
+
+
 # --- ceilings -----------------------------------------------------------------------
 def check_ceilings(path, partial):
     """Compare every measured row against the ceiling file; return a failure count.
@@ -273,7 +445,8 @@ def main(argv=None):
     ap.add_argument("--prg", default=os.path.join(ROOT, "build", "gordon-os.prg"))
     ap.add_argument("--sym", default=os.path.join(ROOT, "build", "main.sym"))
     ap.add_argument("--image", default=os.path.join(ROOT, "reu", "REU.bin"))
-    ap.add_argument("--only", choices=("switch", "irq", "text", "scroll", "reu", "dir"))
+    ap.add_argument("--only", choices=("switch", "irq", "text", "scroll", "reu", "dir",
+                                       "frame", "load", "string", "overlay"))
     ap.add_argument("--max", dest="max_file",
                     help="JSON file of per-path cycle ceilings (see tools/cycle-ceilings.json)")
     args = ap.parse_args(argv)
@@ -306,6 +479,15 @@ def main(argv=None):
         measure_reu(new)
     if args.only in (None, "dir"):
         measure_dir(new)
+    if args.only in (None, "frame"):
+        measure_frame(new)
+    load_bad = []
+    if args.only in (None, "load"):
+        load_bad = measure_load(new)
+    if args.only in (None, "string"):
+        measure_string(new, font_off)
+    if args.only in (None, "overlay"):
+        measure_overlay()
 
     print("%-58s %6s %6s %6s %5s" % ("path", "cpu", "stall", "total", "DMAs"))
     for label, cpu, stall, total, dmas in ROWS:
@@ -327,6 +509,11 @@ def main(argv=None):
               % (pc_total, bc_total, "match the font" if not bad else
                  "%d MISMATCH(ES): %s" % (len(bad), ", ".join(bad[:8]))))
         if bad:
+            return 1
+    if args.only in (None, "load"):
+        print("loader: %s" % ("the fixtures relocate correctly and eviction swaps its victim"
+                              if not load_bad else "WRONG RESULT: %s" % ", ".join(load_bad)))
+        if load_bad:
             return 1
     if args.max_file:
         if check_ceilings(args.max_file, args.only is not None):

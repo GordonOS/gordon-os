@@ -34,6 +34,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `screen.lib` | 11 | 5 | lazy | `kShareScreen` / `kTakeScreenOwnership` / `kViewScreen` / `kGetScrollRegion` / `kSetCursorColor` -- surface sharing and the screen calls nothing resident needs | every command that shares the shell's screen (`dir`, `ps`, `copy`, `del`, `type`, `time`, ...), `clock`, `edit` |
 | `joy.lib` | 10 | 1 | lazy | `kJoyCall` (`JOY_READ`, `X` = port 1 or 2) — the held directions and fire, active-high, and 0 for a task that does not own the display | `gortris`, `grknoid` (port 2) |
 | `sprmult.lib` | 12 | 5 | eager | `kSpriteVPos` / `kSpriteVLook` / `kSpriteVHide` / `kSpriteVUpdate` / `kSpriteVOff` — more virtual sprites than the VIC's eight slots, drawn by moving the slots down the screen at raster splits | `sprmult` (the 16-ball demo). **Eager on purpose**: its own hook routine is an address the task registers, and a lazy library can be reloaded at a different address |
+| `overlay.lib` | 13 | 2 | lazy | `kOvInit` / `kOvChange` — a task's overlays: code it keeps in its overlay files and brings into a window in its image ([lib-overlay.md](lib-overlay.md)) | `ovltest` (the self-test). Shared and reentrant: what a change carries lives in the task |
 
 > **`ipc.lib` is the first library that is mostly *state* rather than code.**
 > Its four channel rings live in the library's own data, and a library's data is
@@ -228,17 +229,18 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 | `libRefCount` | 16 | lib id | resident tasks depending on it |
 | `libJumpLo/Hi` | `LIB_CALLS` = 84 (×2 arrays = 168 B) | call index | address of the call's jump entry (read-only) |
 | `libColdOp/Lo/Hi` | 3 B | — | what `libFree` writes into a freed entry, chosen by `libPickCold`: `jsr libLazy` (lazy) or `jmp libTrap` (eager) |
-| free call indices | 30 (54-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
+| free call indices | 28 (56-83) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
-`LIB_CALLS = 84` (`main.asm`), with 54 in use, and the indices are allocated
+`LIB_CALLS = 84` (`main.asm`), with 56 in use, and the indices are allocated
 `time`=0–2, `fswrite`=3–8, `gfx`=9–21, `fp`=22 (one entry, reached at the
 fixed `kFpCall` jump entry `$E113`), `string`=23–30 (`kReadString` is 30), `sid`=31–32
 (`kSidPlay`/`kSidHush`), `ipc`=33–34 (`kIpcPost`/`kIpcPick`),
 `sprite`=35–38 (`kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`),
 `mouse`=39 (`kMouseCall`), `fsread`=40–42 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`),
-`joy`=43 (`kJoyCall`), `screen`=44–48 (`kShareScreen`/`kTakeScreenOwnership`/`kViewScreen`/`kGetScrollRegion`/`kSetCursorColor`) —
-**indices 54-83 are free, and a further call costs one byte in each table and
+`joy`=43 (`kJoyCall`), `screen`=44–48 (`kShareScreen`/`kTakeScreenOwnership`/`kViewScreen`/`kGetScrollRegion`/`kSetCursorColor`),
+`sprmult`=49–53, `overlay`=54–55 (`kOvInit`/`kOvChange`) —
+**indices 56-83 are free, and a further call costs one byte in each table and
 nothing else** — `LIB_CALLS` = 84 is the width that keeps `gfxRowLutLo`
 and every pinned address behind it from moving. `libJumpLo/Hi` hold the
 jump-entry address for each call index, so the jump entries stay **scattered**
@@ -254,7 +256,7 @@ the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 > `libEager` only decides whether a library loads at spawn or on its first call,
 > while an index is consumed per **call**, so an eager and a lazy library need one
 > just the same. The library **IDs** are *not* the constraint — `MAX_LIBS = 16`
-> with ids 0–12 used leaves 3 free, so a library can be declared long before its
+> with ids 0–13 used leaves 2 free, so a library can be declared long before its
 > calls fit.
 >
 > #### A lazy call needs an entry and a table row, nothing else
@@ -280,7 +282,7 @@ the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 >
 > **Each index costs 2 bytes** (one in each table) and they come out of the
 > **growth reservoir** — the `.fill` directly after the tables in `main.asm`,
-> which holds 30 free indices. Growing `LIB_CALLS` past 84 shifts
+> which holds 28 free indices. Growing `LIB_CALLS` past 84 shifts
 > `gfxRowLut*` and the whole `FONT_*` block, whose addresses are hard-coded in
 > `gfx.asm`, `kernel.inc` **and** `kernel-data.inc` (the task-facing copy is not
 > covered by any assert — only the kernel build checks it), so a missed copy is
@@ -434,6 +436,7 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | `LIB_JOY` | 10 | `gortris`, `grknoid` — lazy |
 | `LIB_SCREEN` | 11 | every command that shares the shell's screen, `clock`, `edit` — lazy |
 | `LIB_SPRMULT` | 12 | `sprmult` — **eager**: its own hook routine is an address the task registers, so the library must never be reloaded somewhere else |
+| `LIB_OVERLAY` | 13 | `ovltest`, and any task with overlays — lazy (its first `kOvInit` loads it) |
 
 `fpdemo` additionally declares ZP `$02`–`$C5` — its per-task state plus the fp
 window (`$90`–`$C5`) — so FP state survives preemption via the scheduler's ZP DMA.

@@ -1,4 +1,5 @@
-"""The headless smoke session: boot, shell, filesystem, a task, BASIC, the pool.
+"""The headless smoke session: boot, shell, filesystem, a task, BASIC and its
+messages, a load refused for room, a new musedit pair, the pool.
 
     python tests/vice/smoke.py --image temp/REU-test.bin
     python tests/vice/smoke.py --image temp/REU-test.bin --update
@@ -53,20 +54,23 @@ def masked_rows(sess):
     unchanged for long enough to settle, and a capture could catch either state.
     Blanking the cell by position leaves every other character alone, `?` included.
     The position is the video matrix's tail ($0400 + GFX_CURSOR_COL/ROW), not
-    `cursorCol`/`cursorRow` -- those two are the line editor's.
+    `cursorCol`/`cursorRow` -- those two are the line editor's. A task that turns the
+    cursor off (musedit) leaves a stale position there, so the cell is blanked only
+    while the tail's enable byte says the cursor is shown.
     """
     rows = sess.screen()
-    col, row = sess.rd(TAIL_COL, 2)
-    if row < len(rows) and col < len(rows[row]):
+    col, row, shown = sess.rd(TAIL_COL, 3)    # the tail's third byte: cursor enable
+    if shown and row < len(rows) and col < len(rows[row]):
         rows[row] = (rows[row][:col] + " " + rows[row][col + 1:]).rstrip()
     return rows
 
 
-def snap(sess, tag, n=10):
-    """Record the last `n` non-blank screen lines under a step tag."""
+def snap(sess, tag, n=10, top=False):
+    """Record the last `n` non-blank screen lines under a step tag -- or, with `top`,
+    the first `n` (a full-screen task whose state is in its head line)."""
     lines = [l for l in masked_rows(sess) if l.strip()]
     sess.log.append("== " + tag)
-    sess.log.extend("   " + l for l in lines[-n:])
+    sess.log.extend("   " + l for l in (lines[:n] if top else lines[-n:]))
     sess.flush()
     print("step:", tag, flush=True)
 
@@ -86,7 +90,7 @@ def settle(sess, quiet=0.8, timeout=60.0):
 
 
 def step(sess, tag, cmd=None, keys=None, n=10, pause=2.0, quiet=0.8,
-         timeout=60.0):
+         timeout=60.0, top=False):
     """Type a command (or a key sequence), let the screen settle, snap it."""
     if cmd is not None:
         sess.keys(list(cmd))
@@ -97,7 +101,7 @@ def step(sess, tag, cmd=None, keys=None, n=10, pause=2.0, quiet=0.8,
     time.sleep(pause)
     if not settle(sess, quiet, timeout):
         raise SystemExit("smoke: the screen never settled after %r" % (tag,))
-    snap(sess, tag, n)
+    snap(sess, tag, n, top)
 
 
 def run_session(sess):
@@ -116,6 +120,14 @@ def run_session(sess):
     # BASIC: its own screen, the DIR statement, and back to the shell.
     step(sess, "run basic", cmd="run basic", n=6, pause=15.0, timeout=90.0)
     step(sess, "basic dir", cmd="dir", n=10, pause=15.0, timeout=120.0)
+    # Its messages come from the REU file basic.msg: an error in direct mode, one
+    # raised by a program (" in line N"), and INPUT's complaint about extra data.
+    step(sess, "basic: an error", cmd="print 1/0", n=3)
+    step(sess, "basic: a program line", cmd="10 print 1/0", n=2, pause=1.0)
+    step(sess, "basic: error in line", cmd="run", n=3)
+    step(sess, "basic: an input line", cmd="10 input a", n=2, pause=1.0)
+    step(sess, "basic: run the input", cmd="run", n=2)
+    step(sess, "basic: extra ignored", cmd="1,2", n=4)
     step(sess, "exit basic", cmd="exit", n=6, pause=8.0, timeout=60.0)
 
     # A task: the display goes to it, the F-key brings the shell back, `view`
@@ -140,6 +152,30 @@ def run_session(sess):
     snap(sess, "shell after the round trip", 6)
     step(sess, "kill %d" % task, cmd="kill %d" % task, n=4, pause=3.0)
     step(sess, "ps after the kill", cmd="ps", n=8)
+
+    # A load that cannot fit: gortris is pinned in the middle of the pool, so
+    # grpaint has no run however much is evicted -- the shell must refuse it with
+    # a message and stay as it is, not be swapped out and restarted.
+    step(sess, "run gortris", cmd="run gortris", n=3, pause=6.0)
+    sess.focus(1)
+    if not settle(sess, 1.0, 30.0):
+        raise SystemExit("smoke: the screen never settled after the F-key switch")
+    snap(sess, "shell beside gortris", 3)
+    step(sess, "run grpaint (no room)", cmd="run grpaint smoke", n=3, pause=6.0)
+    states = sess.task_states()
+    game = next((i for i, st in enumerate(states) if i > 1 and st == TA_ALIVE), None)
+    if game is None:
+        raise SystemExit("smoke: run gortris left no task to kill")
+    step(sess, "kill gortris", cmd="kill %d" % game, n=3, pause=3.0)
+    step(sess, "ps after gortris", cmd="ps", n=8)
+
+    # A new tune asked for as a pair: both working files are made at start-up, so
+    # the head shows the left half with no "? no scratch", and V
+    # reaches the right half. Nothing is edited, so Q leaves at once.
+    step(sess, "run musedit, a new pair", cmd="run musedit smkpair 2", n=1,
+         pause=10.0, timeout=90.0, top=True)
+    step(sess, "musedit: V to half 2", keys=["v"], n=1, pause=3.0, top=True)
+    step(sess, "musedit: quit", keys=["q"], n=4, pause=4.0)
 
     # The pool listing and its press-any-key prompt.
     step(sess, "pool", cmd="pool", n=8, pause=4.0)

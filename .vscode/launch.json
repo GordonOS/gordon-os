@@ -6,28 +6,28 @@
             "request": "launch",
             "name": "Build & Launch with REU",
             "preLaunchTask": "VS64: Build",
-            "args": "-speed 200 -reu -reusize 16384 -reuimage ${workspaceFolder}/reu/REU.bin -reuimagerw -sidextra 1 -sid2address 0xde00"
+            "args": "-moncommands ${workspaceFolder}/build/gordon-os.vs -speed 200 -reu -reusize 16384 -reuimage ${workspaceFolder}/reu/REU.bin -reuimagerw -sidextra 1 -sid2address 0xde00"
         },
         {
             "type": "vice",
             "request": "launch",
             "name": "Build & Launch with fresh REU",
             "preLaunchTask": "Prepare fresh REU",
-            "args": "-speed 200 -reu -reusize 16384 -reuimage ${workspaceFolder}/reu/REU.bin -reuimagerw -sidextra 1 -sid2address 0xde00"
+            "args": "-moncommands ${workspaceFolder}/build/gordon-os.vs -speed 200 -reu -reusize 16384 -reuimage ${workspaceFolder}/reu/REU.bin -reuimagerw -sidextra 1 -sid2address 0xde00"
         },
         {
             "type": "vice",
             "request": "launch",
             "name": "Build & Launch with REU (1351 mouse)",
             "preLaunchTask": "VS64: Build",
-            "args": "-speed 200 -reu -reusize 16384 -reuimage ${workspaceFolder}/reu/REU.bin -reuimagerw -sidextra 1 -sid2address 0xde00 -controlport2device 1351 -mouse"
+            "args": "-moncommands ${workspaceFolder}/build/gordon-os.vs -speed 200 -reu -reusize 16384 -reuimage ${workspaceFolder}/reu/REU.bin -reuimagerw -sidextra 1 -sid2address 0xde00 -controlport2device 1351 -mouse"
         },
         {
             "type": "vice",
             "request": "launch",
             "name": "Build & Launch with fresh REU (1351 mouse)",
             "preLaunchTask": "Prepare fresh REU",
-            "args": "-speed 200 -reu -reusize 16384 -reuimage ${workspaceFolder}/reu/REU.bin -reuimagerw -sidextra 1 -sid2address 0xde00 -controlport2device 1351 -mouse"
+            "args": "-moncommands ${workspaceFolder}/build/gordon-os.vs -speed 200 -reu -reusize 16384 -reuimage ${workspaceFolder}/reu/REU.bin -reuimagerw -sidextra 1 -sid2address 0xde00 -controlport2device 1351 -mouse"
         },
         {
             "type": "6502",

@@ -100,6 +100,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # Clear the outputs this script owns (see the header comment): the assembles
 # below write every one of them, so anything left behind is stale by definition.
 Remove-Item 'tasks-out/*.bin' -Force -ErrorAction SilentlyContinue
+Remove-Item 'tasks-out/*.ovl', 'tasks-out/*.ov?' -Force -ErrorAction SilentlyContinue   # overlay files
 Remove-Item 'tasks-out/temp/*.bin' -Force -ErrorAction SilentlyContinue
 
 # kick.ps1 wraps KickAssembler and fails the build on a failed .assert.

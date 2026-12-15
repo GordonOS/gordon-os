@@ -207,7 +207,8 @@ Output, all in `build/`:
 | `gordon-os.prg` | the kernel binary — the only build output that is committed |
 | `gordon-os.dbg` | KickAssembler's debug dump: every address mapped to its source file (the input to [kernel-fragmentation.md](kernel-fragmentation.md)) |
 | `gordon-os.info` | the assembler info file (its `[errors]` / `[files]` sections) |
-| `main.sym` | the symbol map — `.label name=$addr` lines, the format the VICE monitor loads to name kernel addresses |
+| `main.sym` | the symbol map — `.label name=$addr` lines, the source of every kernel address the host tools use |
+| `gordon-os.vs` | `main.sym`'s labels as VICE monitor commands (`al C:0ae5 .switchTask`, then `x`), written by `tools/gen-vice-labels.py` at the end of both routes |
 
 VS64's flags (`-debugdump -asminfo "files|errors" -debug`, with the repo root and
 `build/` on the assembler's `-libdir`) come straight from the generated `build.ninja`.
@@ -361,9 +362,9 @@ Each of these is the one place a fact is written down; everything else reads it.
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
 repo carries only plans that still describe work to be done. There is no plan in the repo
-at the moment: `performance-and-space.md`, `musedit-stereo.md` and `stereo-sid.md` are
-closed and live in `Documents/GordonOSPlans/`, and what the first of them left open is in
-[future-improvements.md](future-improvements.md).
+at the moment: `performance-and-space.md`, `musedit-stereo.md`, `stereo-sid.md` and
+`overlays-plan.md` are closed and live in `Documents/GordonOSPlans/`, and what the first of
+them left open is in [future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -430,7 +431,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
-| `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin | end of the task build |
+| `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
 | `check-mus-commands.py` | `musedit`'s command encoder tables against `gen-mus.py`'s decoder over every pair the format can hold — 30,695 of them, 49 mnemonics — so the editor and the tool that writes test tunes cannot disagree about which bits carry a value, or about the wide phrase encodings | task build, and CI |
 | `check-mus-timing.py` | `musedit`'s duration, unit and bar model against `sidplay.inc`'s own duration routine: the tempo chart re-derived, the two tables compared byte for byte, an 8,192-case sweep of legal and refused lengths, and every one of the 256 tempos given a row unit | task build, and CI |
@@ -444,7 +445,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 
 | Gate | Checks |
 |---|---|
-| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (330 bytes across 35 pockets). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
+| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (312 bytes across 34 pockets). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
 | `verify-jumptable-docs.ps1` | two things: every address in `kernel.md`'s section headings against `jumptable.inc`, and that every entry is headable in **some** doc — `kernel.md`, its owning `lib-*.md`, or an inventory. An entry no document heads is a gap and fails the gate; an entry documented outside `kernel.md` is reported, not failed |
 | `verify-inventory-docs.ps1` | every address quoted in `kernel-call-inventory.md` and `library-call-inventory.md` against `jumptable.inc`, and — through `gen-call-inventory.ps1 -Check` — every call count in them against the tree |
 | `gen-call-inventory.ps1` | the **numbers** in those two documents: totals, per-file breakdowns and the summary figures. `-Check` reports drift and writes nothing; a rewrite touches no prose and no address, and refuses to write if the result is a different shape |
@@ -497,7 +498,8 @@ cannot move them.
 
 > **A check that cannot be shown to fail is not a check.** `tools/probes/` holds the
 > negative fixtures: `check-header-offsets.ps1 -Path tools/probes` must exit 1 and name
-> both probe lines.
+> both probe lines. `check-task-headers.py --selftest` does the same for its two overlay
+> refusals, on copies of the built binaries it makes and throws away.
 
 ---
 
@@ -539,7 +541,11 @@ x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage <abs>/reu/REU
 **Every one of those paths also passes `-sidextra 1 -sid2address 0xde00`**, so the
 machine has two SID chips and the `sid.lib` pair modes can be tested (both options must
 come *before* the PRG — VICE treats anything after the autostart image as a program
-argument). `tools/launch-vice.ps1 -NoSecondSid` and `tools/vice-drive.py launch
+argument). They also pass **`-moncommands build/gordon-os.vs`** (`tools/launch-vice.ps1`
+only when the file exists), so VICE's monitor names kernel addresses in disassembly and
+takes `break .switchTask`. Task code loads at a run-time address and is not named. The
+file ends with `x` because VICE runs it inside the monitor and would otherwise stay there,
+holding the machine stopped at start-up. `tools/launch-vice.ps1 -NoSecondSid` and `tools/vice-drive.py launch
 --no-second-sid` build the one-chip machine instead, which is what the mono fallback is
 verified on, and `tools/vice-drive.py` / `tools/shots.py` pin `-sounddev dx` because VICE
 writes its settings back on exit — a run that used the `dump` device or a recorder would
@@ -697,7 +703,7 @@ numbers to compare before and after a change.
 |---|---|
 | `audit-clobbers.py` | checks the kernel's X, Y and A preservation claims against the emitted code, with a path-sensitive walk of the control-flow graph; `--all` lists the claims that hold, `--callers` flags a carried register read after a call, `--probe NAME` prints one routine's verdicts, `--selftest` re-checks the analysis itself |
 | `vsf-pool-audit.py` | reads a VICE `.vsf`, prints the pool's owners and cross-checks them against the pool **bitmap**; `--diff A.vsf B.vsf` compares two snapshots, `--list` prints the module directory |
-| `measure-cycles.py` | runs the built kernel under **py65** and counts the cycles of its hot paths: `switchTask` (a task switching to itself, two tasks, with and without a ZP window), the IRQ prologue, `kbPoll`, `findNextAlive`, `printChar`/`blitChar`/`fontGlyph`, `reuWait`. An emulated REU really performs each transfer against a copy of `reu/REU.bin` and charges one stall cycle per byte; kernel state is set by hand per path, not booted. It also checks the text path: `blitChar` and `fontGlyph` are run for all 256 screen codes against the font bytes in the image, and a mismatch exits 1. `--only switch\|irq\|text\|reu` runs one group, and `--max <file>` checks every measured path against a ceiling — that is the CI form (`.github/workflows/build.yml`) and the file is [cycle-ceilings.json](../tools/cycle-ceilings.json): a path over its ceiling, or a ceiling that matches no row, exits 1, and raising a number is a deliberate commit. The emulated machine itself -- the PRG + REU + symbols loader, the REU/DMA model and the kernel-state helpers it and `tests/py65/*` both use -- lives in [py65kernel.py](../tools/py65kernel.py), so a cycle figure and a test always describe the same hardware. Run it with the `.venv` python |
+| `measure-cycles.py` | runs the built kernel under **py65** and counts the cycles of its hot paths: `switchTask` (a task switching to itself, two tasks, with and without a ZP window), the IRQ prologue, `kbPoll`, `findNextAlive`, `printChar`/`blitChar`/`fontGlyph`, the scrolling `printChar`, `reuWait`, `fsread.lib`'s `kReuDirEntry`, the NMI frame tick (idle, a colour change, eight sprites, a frame hook, late), the loader (`dlLoadCore` on two generated fixture files with its relocation checked byte for byte, a failing pool search, `dlEvict` with and without a program-RAM block) `printString`, and `overlay.lib` on `ovltest.com` (two overlay changes and a resident entry, through `tools/py65overlay.py`). An emulated REU really performs each transfer against a copy of `reu/REU.bin` and charges one stall cycle per byte; kernel state is set by hand per path, not booted. It also checks the text path: `blitChar` and `fontGlyph` are run for all 256 screen codes against the font bytes in the image, and a mismatch exits 1. `--only switch\|irq\|text\|scroll\|reu\|dir\|frame\|load\|string\|overlay` runs one group, and `--max <file>` checks every measured path against a ceiling — that is the CI form (`.github/workflows/build.yml`) and the file is [cycle-ceilings.json](../tools/cycle-ceilings.json): a path over its ceiling, or a ceiling that matches no row, exits 1, and raising a number is a deliberate commit. The emulated machine itself -- the PRG + REU + symbols loader, the REU/DMA model and the kernel-state helpers it and `tests/py65/*` both use -- lives in [py65kernel.py](../tools/py65kernel.py), so a cycle figure and a test always describe the same hardware. Run it with the `.venv` python |
 
 **A clobber list is a contract, and the assembler cannot check one** — it sees no
 registers. `audit-clobbers.py` extracts the claims from the headers in `src/kernel/` (X,
@@ -830,8 +836,10 @@ run `tools/gen-anim.py` over them. The full recipe — including how to produce 
 
 ## 9. Common jobs
 
-**Add a task or a command** — write the wrapper `.asm` and the body `.inc`, add **one**
-entry to `tools/tasks.json`, then `Build dynamic tasks + REU`. Full walkthrough:
+**Add a task or a command** — `tools/new-task.ps1 -Name <name> -Kind tsk|com` writes a
+wrapper `.asm` and a body `.inc` that build and run as they stand, appends the entry to
+`tools/tasks.json` and regenerates the pipeline files; then `Build dynamic tasks + REU`.
+By hand it is the same: the two files plus **one** manifest entry. Full walkthrough:
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md) §8 (a `.tsk`), §9 (a
 `.com`), §10 (the manifest); a guided version of the same thing is
 [tutorial.md](tutorial.md).

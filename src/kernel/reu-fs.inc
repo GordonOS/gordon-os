@@ -144,7 +144,7 @@ rifOn:
 //                      A = page, X = entry index
 //                      (entry location -- kReuRename captures these)
 //          C=1 not found or FS disabled
-//  Clobbers: A, X, Y, reuFsFlags, reuFsName (via reuCmpName)
+//  Clobbers: A, X, Y, reuFsFlags, reuFsName and srcPtr (reuCmpName compares through it)
 //  NOTE: preserves the caller's interrupt flag (php/sei ... plp). The
 //  loader calls this SEI'd with no alive task to run the scheduler;
 //  a hard CLI here would let a pending 60 Hz IRQ warm-reboot mid-restore.

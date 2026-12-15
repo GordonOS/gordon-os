@@ -154,6 +154,14 @@
 .const kSpriteVUpdate   = $42A5
 .const kSpriteVOff      = $42A8
 
+//  overlay.lib (lib 13, lazy) -- a task's overlays (docs/lib-overlay.md). The two
+//  entries and the name sit in the pocket below the lib descriptors (src/main.asm).
+//      kOvInit:   X/Y = the task's control block -> C=0 overlays available
+//      kOvChange: A = the overlay, X/Y = the control block -> C=0 in the window,
+//                 C=1 refused with A = OV_ERR_* (src/tasks/overlay.inc)
+.const kOvInit          = $CCFA
+.const kOvChange        = $CCFD
+
 //  sid.lib (lib 5, lazy) -- two more entries that are NOT $E000 table entries:
 //  the table is full, so their 3-byte stubs sit in the free pocket at $FF7E
 //  (src/kernel/lib.inc, pinned by src/main.asm).

@@ -512,7 +512,7 @@ pcViewBad:
 // (pcApps + the known-task registry died with the static shell;
 //  "run" is the former runf path.)
 
-pcClear:
+pcCls:
     jsr kClearScreen
     rts
 
@@ -633,7 +633,7 @@ cmdDispatch:
                                // of processCommand
 handlerOffTab:
     .word pcHelp - shell      // "help"
-    .word pcClear - shell     // "clear"
+    .word pcCls - shell       // "cls"
     .word pcRun - shell       // "run"
     .word pcView - shell      // "view"
     .word pcExit - shell      // "exit"
@@ -646,7 +646,7 @@ handlerOffTab:
     .word pcWait - shell      // "wait"
 cmdOffTab:
     .byte cmdHelp - cmdsBlock
-    .byte cmdClear - cmdsBlock
+    .byte cmdCls - cmdsBlock
     .byte cmdRun - cmdsBlock
     .byte cmdView - cmdsBlock
     .byte cmdExit - cmdsBlock
@@ -2468,7 +2468,7 @@ msgFileName:
     .byte 0
 cmdsBlock:
 cmdHelp:   .text "help";  .byte 0
-cmdClear:  .text "clear"; .byte 0
+cmdCls:    .text "cls";   .byte 0
 cmdRun:      .text "run";      .byte 0
 cmdView:     .text "view";     .byte 0
 cmdExit:     .text "exit";     .byte 0

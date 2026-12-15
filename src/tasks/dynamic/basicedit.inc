@@ -85,7 +85,7 @@ elFocused:
     cmp #$ff; beq elLoop
     cmp #$81; bne elNotRet; jmp elReturn
 elNotRet:
-    cmp #$80; bne elNotDel; jmp elDelete
+    cmp #$80; beq elDelete
 elNotDel:
     cmp #$82; bne elNotHome; jmp elHome
 elNotHome:
@@ -97,10 +97,9 @@ elNotUp:
 elNotRight:
     cmp #$87; bne elNotLeft; jmp elLeft
 elNotLeft:
-    cmp #$88; bne elNotIns; jmp elInsert
+    cmp #$88; beq elInsert
 elNotIns:
-    cmp #$01; bcc elLoop        // skip NUL
-    jmp elPrintable
+    cmp #$01; bcc elLoop        // skip NUL; else falls into elPrintable
 
 // =====================================================
 //  Shadow-buffer handlers
@@ -276,8 +275,7 @@ elScanClampDone:
     sta elShadowPos
     tax                         // X = clamped col
     ldy elStartRow              // row (== cursor row)
-    jsr kSetCursor
-    rts
+    jmp kSetCursor
 
 // =====================================================
 //  elRender: render buffer to screen
@@ -356,8 +354,7 @@ elRPadLp:
     jmp elRPadLp
 elRDone:
     lda elTemp
-    jsr csrBoth                 // restore cursorOn
-    rts
+    jmp csrBoth                 // restore cursorOn
 
 elRClear:
     lda #0
@@ -376,8 +373,7 @@ elRClrLp:
     jmp elRClrLp
 elRClrDone:
     lda elTemp
-    jsr csrBoth                 // restore cursorOn
-    rts
+    jmp csrBoth                 // restore cursorOn
 
 // =====================================================
 //  elSyncCursor: map elShadowPos -> cursor (col, row)
@@ -401,8 +397,7 @@ elSDivDone:
     lda #24
 elSCur:
     tay                         // Y = row
-    jsr kSetCursor
-    rts
+    jmp kSetCursor
 
 // =====================================================
 //  elReturn: submit the whole logical (possibly wrapped) line
@@ -546,8 +541,7 @@ elRetLowLp:
     lda elR
     cmp elLE
     bcc elRetLowGo
-    beq elRetLowGo
-    jmp elRetLowDone
+    bne elRetLowDone
 elRetLowGo:
     lda elOff
     jsr elSetDest               // kPtr = ibuffs + elOff
@@ -579,8 +573,7 @@ elRetUpLp:
     lda elR
     cmp elStartRow
     bcc elRetUpGo
-    beq elRetUpGo
-    jmp elRetUpLpDone
+    bne elRetUpLpDone
 elRetUpGo:
     lda elOff
     jsr elSetDest

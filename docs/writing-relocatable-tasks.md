@@ -12,6 +12,10 @@
 >
 > **New to this?** **[tutorial.md](tutorial.md)** walks the same material one
 > runnable step at a time. This document is the reference that walkthrough lands on.
+>
+> **In a hurry?** `tools/new-task.ps1 -Name hello -Kind tsk` writes a task that
+> builds and runs as it stands, and wires it into the build — see
+> [§10.1](#101-the-quick-way-toolsnew-taskps1).
 
 ---
 
@@ -26,12 +30,14 @@
 7. [Rules that apply to every task](#7-rules-that-apply-to-every-task)
 8. [Part A — writing a `.tsk` task](#8-part-a--writing-a-tsk-task)
 9. [Part B — writing a `.com` command](#9-part-b--writing-a-com-command)
-10. [Adding the task to the build](#10-adding-the-task-to-the-build)
+10. [Adding the task to the build](#10-adding-the-task-to-the-build) —
+    [10.1 The quick way: `tools/new-task.ps1`](#101-the-quick-way-toolsnew-taskps1)
 11. [Testing it on the machine](#11-testing-it-on-the-machine)
 12. [Troubleshooting](#12-troubleshooting)
 13. [Checklists](#13-checklists)
 14. [Reference tables](#14-reference-tables)
 15. [The per-task REU workspace](#15-the-per-task-reu-workspace)
+16. [Overlays](#16-overlays)
 
 ---
 
@@ -526,6 +532,7 @@ use in the 16-bit `libMask` at `+10`:
 | 10 | `joy.lib` | `$0400` | lazy |
 | 11 | `screen.lib` | `$0800` | lazy — `kShareScreen` is in it, so **every command that shares the shell's screen declares this bit** |
 | 12 | `sprmult.lib` | `$1000` | eager |
+| 13 | `overlay.lib` | `$2000` | lazy — a task's overlays (§16) |
 
 `gfx.lib`, `fp.lib`, `sprite.lib`, `mouse.lib` and `sprmult.lib` load at spawn; the rest are
 pulled in on the first call to one of their entries. The authority is the
@@ -934,16 +941,12 @@ hi:                              // ENTRY — first label in the body
     sta kPtr+1
     jsr kPrintString
 
-    ldx #0
-hiEcho:
-    lda cmdArgsBuf,x             // the shell copies the args in, space-separated
-    beq hiEol
-    jsr kPrintChar               // clobbers kArg/kPtr/X/Y
-    inx
-    cpx #40                      // never loop past the buffer
-    bne hiEcho
-hiEol:
-    jsr kNewline
+    lda #<cmdArgsBuf             // the shell copies the args in, NUL-terminated
+    sta kPtr                     // (at most 37 characters); a kernel address,
+    lda #>cmdArgsBuf             // so no fixup
+    sta kPtr+1
+    jsr kPrintString             // one call: kPrintChar clobbers X/Y, so a loop
+    jsr kNewline                 // indexing the buffer in X would run away
 
 hiDone:
     lda #SYS_EXIT
@@ -990,7 +993,8 @@ hiArgMsg:
 ## 10. Adding the task to the build
 
 The pipeline is driven by **one manifest file**: `tools/tasks.json`. You do
-not edit the assembler files.
+not edit the assembler files. `tools/new-task.ps1` (§10.1) writes the entry for
+you, together with a starting wrapper and body.
 
 > The environment that runs this — the toolchain, the three build stages and
 the gates a change passes through — is [development.md](development.md).
@@ -1010,6 +1014,7 @@ the gates a change passes through — is [development.md](development.md).
 | `fsName` | the filename inside the REU filesystem (`.tsk`, `.com` or `.lib`) |
 | `kind` | `tsk`, `com` or `lib` — grouping/docs only |
 | `note` | emitted as the block comment in both generated files |
+| `overlays` | *(optional, tasks only)* the task's overlays — §16 |
 
 Then:
 
@@ -1062,6 +1067,53 @@ the image layout stable.
 > parameter as the name expands to `Invalid directive`, and `.import source`
 > demands a string constant. So the per-task blocks cannot be produced inside
 > the assembler and are emitted as text instead.
+
+### 10.1 The quick way: `tools/new-task.ps1`
+
+One command creates a task that assembles, passes every build gate and runs, and
+does the bookkeeping this section describes:
+
+```bash
+pwsh -NoProfile -File tools/new-task.ps1 -Name hello -Kind tsk                                 # Linux/macOS
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/new-task.ps1 -Name hello -Kind tsk   # Windows
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-Name` | the `run` name or command word, and the stem of the FS name: `a`-`z` and `0`-`9`, a letter first, at most **7** characters (the REU FS caps a filename at 11, extension included) |
+| `-Kind` | `tsk` (a task, `src/tasks/dynamic/`) or `com` (a shell command, `src/tasks/cmd/`) |
+| `-Libs` | *(optional)* libraries for the header's `libMask`, by file stem: `-Libs time,string`. Names: `time`, `fswrite`, `fsread`, `gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult` |
+| `-Note` | *(optional)* one line describing the task; it goes into the wrapper's header comment and the manifest's `note` |
+
+What it does:
+
+1. Writes `<name>.asm` (the header: §4's fields, `HeaderTail`, and the
+   entry-first `.assert` of §7.1) and `<name>.inc` (the body):
+   - a **`.tsk`** allocates a hires-text surface, shows it with `kSwitchView` so
+     it has the display and the keyboard, prints one line and exits on `q` — the
+     shell comes back. It is `KF_RE_RUNNABLE`;
+   - a **`.com`** shares the shell's screen (`gettid` → `taskParent` →
+     `kShareScreen`), prints one line followed by any arguments, and exits. It
+     always declares `screen.lib`, because `kShareScreen` is in it.
+2. Appends the entry to the end of `tools/tasks.json` (§10: appending keeps the
+   image layout stable) and runs `tools/gen-task-asm.ps1`.
+3. For a `.com`, adds its `$LiveLazy` row to `tools/check-pool-budget.ps1`, so
+   the pool budget counts the `screen.lib` it loads.
+4. Prints what is left: `build-tasks.ps1`, `build-reu.ps1`, then `run <name>`
+   or the command word.
+
+It refuses, and writes nothing, when the name breaks the rules above, when the
+manifest already has the name or the FS name, when the wrapper or body file
+exists, or when a label the template defines (`<name>`, `<name>BinStart`,
+`<name>Msg`, …) is already defined anywhere under `src/` — every task is
+assembled in one run, in one global namespace.
+
+From there the files are yours: replace the body, keep the entry label first,
+and keep `libMask` in step with what the code calls (§6). When the code calls a
+**lazy** library, add the task's row to `$LiveLazy` in
+`tools/check-pool-budget.ps1` — which libraries a task loads is a property of
+its code, so the script cannot know it; when `-Libs` names a lazy library it
+prints the row to add.
 
 ---
 
@@ -1173,6 +1225,9 @@ Build-time failures you may meet:
 
 **New `.tsk`**
 
+`tools/new-task.ps1 -Name <name> -Kind tsk` (§10.1) gives you 1-5 and 7-10 in a
+task that already runs; then step 11, and step 6 when your code needs it.
+
 1. `src/tasks/dynamic/<name>.asm` (wrapper) + `<name>.inc` (body).
 2. Entry label first in the body; helpers and data after it.
 3. Unique label prefix; no `.pc` in the source.
@@ -1188,6 +1243,9 @@ Build-time failures you may meet:
 11. Build tasks → build REU → `run <name>`.
 
 **New `.com`**
+
+`tools/new-task.ps1 -Name <name> -Kind com` (§10.1) does 1-6 and adds the
+`$LiveLazy` row; then step 7.
 
 1. `src/tasks/cmd/<name>.asm` (wrapper) + `<name>.inc` (body).
 2. Same header rules, flags `$01`.
@@ -1415,3 +1473,169 @@ buffer you move in chunks, a stack you page through. Anything the CPU addresses
 directly (a bounce window, a row buffer, a music player's page) stays in C64
 RAM. And nothing survives the task: the region is zeroed when the next task is
 spawned into the slot.
+
+---
+
+## 16. Overlays
+
+An overlay keeps code that a task runs rarely in the REU, in **overlay files** beside the
+task's own file, and brings it into a **window** inside the task's code image when it is
+needed. The task's code shrinks by the overlays' size less the window's, and so does what
+it holds in the pool while it is alive — the only lever that lowers a task's peak footprint
+(a lazy library is held once called, the instance-buffer heap is 704 B shared by every
+task, `kMalloc` is pool pages). A task can keep up to ten overlay files of 64 KB each, so its
+overlay code can be many times what the pool could ever hold at once. `ovltest.com`
+(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete working example; the library's reference
+is [lib-overlay.md](lib-overlay.md), the design and its reasoning the overlays plan
+(`Documents/GordonOSPlans/overlays-plan.md`, outside this repository).
+
+**How it works.** The build assembles each overlay at the window's address, derives its
+fixups exactly as a task body's (the three-assembly diff and check of §10), and writes the
+overlay files: `<stem>.ovl` with the directory, then `<stem>.ov1` .. `<stem>.ov9` for any
+further files, `<stem>` being the task's FS name before the dot. `overlay.lib` (lib 13,
+lazy, shared by every task that uses overlays) finds the files with the kernel's resident
+`kReuFindFile`, reads an overlay with its own REU transfers and adds the task's page delta
+(from `taskHi`) to each fixup. The loader and the task's own file are untouched: no header
+field, no `TASK_ABI` change.
+
+### Which tasks can use them
+
+| | Overlays |
+|---|---|
+| `.tsk` and `.com`, relocatable, re-runnable, pinned or evictable | yes — eviction is a cold restart, so the window comes back empty and loads again on the next entry |
+| `KF_REENTRANT` | **no**: its instances share one code copy and so one window (`check-task-headers.py` refuses it on the built header) |
+| a library | **no**: it is shared by every task that loads it (the generator and `check-task-headers.py` refuse it) |
+| a task with thread children | yes, but nothing a child reaches may be in an overlay |
+
+The task declares **`LIB_OVERLAY`** (`$2000`). `overlay.lib` is 5 pool pages, held while any
+task that called it is alive, and counted in the task's `$LiveLazy` row of
+`tools/check-pool-budget.ps1`.
+
+### Adding overlays to a task
+
+**1. The manifest.** One object in the task's `tools/tasks.json` entry:
+
+```json
+"overlays": { "size": 512, "manager": "myOvm",
+              "files": [ [ "src/tasks/dynamic/my-ov0.inc", "src/tasks/dynamic/my-ov1.inc" ],
+                         [ "src/tasks/dynamic/my-ov2.inc" ] ] }
+```
+
+| Field | Meaning |
+|---|---|
+| `size` | the window's size in bytes, 1-4,096: at least the largest overlay |
+| `manager` | the label of the task's `OvManager` call |
+| `files` | one list of overlay sources per overlay file, 1-10 files; or `sources`: one list, one file |
+
+Overlays are numbered across the files in order (above: 0 and 1 in `my.ovl`, 2 in `my.ov1`),
+up to 31 of them. Each file is at most 64 KB — a filesystem file's size is 16-bit — and the
+build refuses one that is larger. The generator defines `<name>OvWinSize`, `<name>OvCount`
+and `<name>OvNames` (the files' FS names) before the task's source, `<name>` being the
+manifest's `name`.
+
+**2. The manager**, once, in the task's resident code:
+
+```asm
+myOvm:      :OvManager(myOvWinSize, myOvCount, myOvNames, 0)   // 0: no hook
+```
+
+It assembles the task's glue (`myOvm.init`, `myOvm.ensure`, `myOvm.reset`), its control
+block, the files' names and the window (`myOvm.win`). The last argument is a **hook**: a
+routine called after every change, for a task that has to invalidate something of its own
+when the window changes.
+
+**3. Startup.** Call `init` once, before any entry:
+
+```asm
+    jsr myOvm.init               // C=1: no overlays (a file missing, or another build's)
+```
+
+On C=1 every entry refuses with `OV_ERR_NOFILE`; the task decides whether to carry on
+without the overlay code or to report and exit. Its first call loads `overlay.lib`.
+
+**4. Entries.** Each entry point gets a resident stub:
+
+```asm
+openPanel:  :OvEntry(myOvm.ensure, myOvm.depth, 1, panelMain, ovFailed)
+```
+
+A caller `jsr openPanel`s as it would `jsr panelMain`. The stub makes overlay 1 resident
+(one compare and a branch, in the task, when it already is), calls `panelMain` in the
+window and returns its A and flags. A and the flags reach `panelMain` as the caller had
+them; X and Y do not survive a change. A refused entry jumps to `ovFailed` with `OV_ERR_*`
+in A, with the stub's own pushes dropped, so `ovFailed`'s `rts` returns to the stub's caller.
+
+**5. Stack resets.** Every path that resets the task's stack — an error handler that
+`txs`es, a warm start, an abort — calls `myOvm.reset`, which clears the depth the stubs
+keep. A task whose overlays only ever return needs nothing.
+
+**6. Build, seed, run** as for any task (§10, §11): the overlay files go into the image
+beside the task. The build prints each overlay's size and fixup count, and
+`check-task-headers.py` lists the overlay count (`ovl` column) and checks the files.
+
+### What `ensure` returns
+
+`myOvm.ensure` (A = the overlay) returns C=0 with the overlay in the window, or C=1:
+
+| A | Constant | Meaning |
+|---|---|---|
+| 1 | `OV_ERR_NOFILE` | `init` failed or was not called |
+| 2 | `OV_ERR_BUSY` | an overlay is on the stack (rule 1 below) — the window is untouched |
+| 3 | `OV_ERR_RANGE` | no such overlay |
+| 4 | `OV_ERR_READ` | an entry is bad or a read would pass the end of its file; the window holds no overlay, and the next entry loads again |
+
+A change clobbers A, X, Y and `kArg`..`kArg+7`, and gives `kPtr` and `srcPtr` back as they
+were. Interrupts are off only while a read is set up and its result used.
+
+### Rules
+
+1. **Never replace an overlay that is on the stack.** While overlay A runs, nothing it calls
+   — directly or through resident code — may enter overlay B. The stubs refuse it at run
+   time (`OV_ERR_BUSY`); choose the overlay sets so it cannot happen. Watch resident code
+   that an overlay calls and that itself enters an overlay.
+2. **An overlay holds no state.** It is reloaded from its file each time it comes back, so a
+   variable, a buffer or a self-modified operand in it resets without warning.
+3. **Nothing outside the main thread enters a window**: no thread child, frame hook, NMI or
+   IRQ path.
+4. **Keep no address into the window** across calls, except the stubs'.
+5. **Keep hot paths resident.** A change costs its bytes and fixups (below); code in a loop
+   belongs in an overlay only if nothing else in the loop needs a different one.
+6. **Every stack reset calls `reset`.**
+7. **The window holds the largest overlay**, and is the price paid back: overlays of
+   similar sizes save the most, and one much larger than the rest is worth splitting.
+
+### What it costs
+
+| | Cycles |
+|---|---:|
+| an entry whose overlay is resident | ~70 (the stub's pushes, `ensure`'s 14, the depth bracket) |
+| a change: 29 B and 4 fixups | 1,471 |
+| a change: 363 B and 48 fixups | 4,438 |
+
+These are `measure-cycles.py --only overlay`'s rows, everything included: the library's
+work, its REU programming and one stall cycle per byte moved. A task that uses overlays
+carries its glue, a control block of 17 bytes plus 5 per file, the files' names, a 27-byte
+stub per entry point and its window; `overlay.lib` is shared.
+
+### What the build checks
+
+- each overlay fits the window (an `.assert` at assembly, and `gen-fixups.asm` again), and
+  the window reserves exactly `size` bytes;
+- each overlay's fixups are right and every other byte position-independent, in all three
+  assemblies;
+- each overlay file is at most 64 KB;
+- the files are well-formed (`check-task-headers.py`): the directory, every further file's
+  head, every body inside its file and the window, every table in order and
+  `$FFFF`-terminated, nothing after a file's last overlay.
+
+A **build stamp** in the files and in the task's code ties them to the build that made them:
+`init` refuses a set in which any file is missing or another build's, so a task never loads
+bytes it was not built with.
+
+### Tests
+
+`tests/py65/overlay_load.py` runs the task's glue and `overlay.lib` as built, on
+`ovltest.com` at two load pages: every overlay against the check assembly and the fixup
+tables, every refusal, files across a bank boundary and a 512 KB step, an overlay 40 KB
+into a file and a read past 64 KB, and a change interrupted by another task's change.
+`ovltest` at the shell runs nine checks in the real system and prints how many passed.

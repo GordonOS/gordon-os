@@ -419,7 +419,7 @@ Type commands and press RETURN. The shell supports cursor keys (← → HOME), m
 
 ### `help`
 
-Print the command list: `help`, `clear`, `view`, `run`, `exit`, `print`,
+Print the command list: `help`, `cls`, `view`, `run`, `exit`, `print`,
 `runbatch`, `fsinfo`, `pool`, `ver`, `me`, `wait`.
 
 ```
@@ -949,7 +949,7 @@ and returns to the prompt immediately. The other utility words (`ps`,
 `blink`, `keyrpt`, `fstest`) are **commands** (`.com`) — the shell loads each
 one, waits for it to finish, then re-enters the prompt. `pool` (built
 into the shell) prints the task-pool map. Commands share the shell's screen and read
-their arguments from `cmdArgsBuf`. `help`, `clear`, `view`, `run`,
+their arguments from `cmdArgsBuf`. `help`, `cls`, `view`, `run`,
 `runbatch`, `exit`, `print`, `fsinfo`, `pool`,
 `ver`, `me` and `wait` are
 built into the shell itself (no file is loaded). See
@@ -1258,12 +1258,12 @@ time 235959
 time set
 ```
 
-### `clear`
+### `cls`
 
-Clear the screen.
+Clear the screen, as BASIC's `cls` does.
 
 ```
-clear
+cls
 ```
 
 ### `view <id>`
@@ -1353,7 +1353,7 @@ SAVE "prog"              ← save program as prog.bas
 NEW                     ← clear the program
 LOAD "prog"              ← load it back (then LIST/RUN)
 exit                    ← leave BASIC
-clear                   ← clean up the shell screen
+cls                     ← clean up the shell screen
 ```
 
 ---

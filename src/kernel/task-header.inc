@@ -122,4 +122,6 @@
                           //   frame hook is an absolute address the NMI jumps to:
                           //   a lazy library can be released and reloaded at a
                           //   different pool address, which would strand the hook
-.const LIB_COUNT    = 13  // libraries the kernel descriptor tables define
+.const LIB_OVERLAY  = 13  // 2 entries, lazy -- kOvInit, kOvChange: a task's overlays
+                          //   (src/tasks/overlay.inc is the task side)
+.const LIB_COUNT    = 14  // libraries the kernel descriptor tables define

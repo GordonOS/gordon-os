@@ -48,4 +48,4 @@
 
 // The longest message, for the buffer beside it in shell.inc: a slot is
 // read whole, so this only has to be checked against S_MSG_SLOT.
-.const S_MSG_MAX_LEN = 31
+.const S_MSG_MAX_LEN = 30

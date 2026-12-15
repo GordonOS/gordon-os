@@ -48,8 +48,9 @@ fpCode:
 //    fac1 fillers: AYFC (X=hi, Y=lo), BYTEF (byte in Y), FPI, results.
 //    Constant -> fac1 = FLOAD + AYFC(0) + FADD (copy trick).
 //
-//  All handlers return through the fpRet trampoline (C=0); error exits
-//  pop the trampoline and return C=1 + A = code directly to the caller.
+//  All handlers return through the fpRet trampoline (C=0); an error exit
+//  restores the SP saved at entry (fpErr), so it returns C=1 + A = code
+//  directly to the caller from any call depth.
 //  Stack footprint: trampoline 4B + ~3 jsr levels ~= 14-18 bytes.
 //  MT safety: only ZP writes, no SEI/CLI, no self-modifying code.
 
@@ -68,10 +69,10 @@ fpCode:
 .const fact_2  = $9b
 .const fact_3  = fact_2+1     // contiguous with fact_1/2 -- lab_2569/lab_26f4
                               // index fact_1-1+n
-.const adatal  = $9d          // series scratch (was $A4; hi must be $00)
-.const adatah  = $9e
-.const tempb   = $9f          // (was $78)
-.const cflag   = $a0          // sin/cos/tan quadrant flag (was $63)
+.const adatal  = $9d          // series scratch: a packed float, $9D-$A0 (hi must be $00)
+.const tempb   = $a1          // divide remainder high byte, clear of adatal's 4 bytes
+.const cflag   = $a2          // sin/cos/tan quadrant flag: TAN reads it after SIN's
+                              // series has packed its argument into adatal
 .const fac2_r  = $a3          // EhBASIC address
 .const rbyte4  = $a4          // rnd LFSR state -- ASCENDING run of 4 (was
 .const rbyte1  = $a5          //   $D8-$DB): lab_rnd packs fac1 at rbyte4
@@ -85,7 +86,8 @@ fpCode:
 .const fac1_s  = fac1_e+4
 .const fac1_o  = fac1_e+6
 .const numcon  = $b1          // series constant count (EhBASIC address)
-.const fpDispA = $bc          // fpExec dispatch stash: A on entry
+.const fpErrSP = $bc          // fpExec: SP on entry, so an error from any depth
+                              // returns straight to the caller (fpErr)
 .const fpDispX = $bd          // fpExec dispatch stash: X on entry (AYFC hi byte)
 .const cptrl   = $ba          // series pointer (EhBASIC address)
 .const cptrh   = $bb
@@ -108,10 +110,9 @@ fpCode:
 .assert "fp lib ZP start in window", (itempl >= FP_ZP_BASE) ? 1 : 0, 1
 .assert "fp lib ZP end in window", (fpPwTmp + 4 < FP_ZP_END) ? 1 : 0, 1
 .assert "fp lib scratch no overlap", (fact_3 < fac2_r) ? 1 : 0, 1
+.assert "fp lib: tempb and cflag clear of adatal's packed float", (tempb > adatal + 3 && cflag > adatal + 3 && cflag < fac2_r && tempb < fac2_r) ? 1 : 0, 1
 
 // --- constants ---
-fpOne:
-    .byte $81, $00, $00, $00  // 1.0
 fpHalf:
     .byte $80, $00, $00, $00  // 0.5
 fpTen:
@@ -121,74 +122,71 @@ fpTen:
 //  fpExec -- FP API dispatcher (entry 0)
 // ==========================================
 //  Input:  A = opcode (FP_*); Y survives the dispatch (BYTEF arg
-//          carrier); A/X are stashed (fpDispA/fpDispX) for AYFC.
+//          carrier); X is stashed (fpDispX) for AYFC, and SP (fpErrSP)
+//          for the error exit.
 //  Output: C=0 success / C=1 + A = error code; X clobbered.
 fpExec:
-    sta fpDispA
     stx fpDispX
+    tsx
+    stx fpErrSP
     cmp #FP_OPCOUNT
     bcs fpBadOp
     asl
     tax
-    lda #>fpRet
-    pha
-    lda #<fpRet-1
-    pha
-    lda fpOpTab+1,x
-    pha
-    lda fpOpTab,x
-    pha
-    rts                         // -> handler; handler's rts -> fpRet
+    jsr fpGo                    // its return address is the trampoline
 fpRet:
-    clc
+    clc                         // the handler's rts lands here
     rts
 fpBadOp:
     lda #FP_ERR_NIMPL
     sec
     rts
+fpGo:
+    lda fpOpTab+1,x
+    pha
+    lda fpOpTab,x
+    pha
+    rts                         // -> handler
 
 fpOpTab:
     .word fpAdd-1               // $00 FP_ADD
-    .word fpSub-1               // $01 FP_SUB
+    .word lab_subtract-1        // $01 FP_SUB
     .word fpMul-1               // $02 FP_MUL
     .word fpDiv-1               // $03 FP_DIV
     .word fpPow-1               // $04 FP_POW
-    .word fpNeg-1               // $05 FP_NEG
-    .word fpAbs-1               // $06 FP_ABS
-    .word fpInt-1               // $07 FP_INT
-    .word fpSgn-1               // $08 FP_SGN
-    .word fpSqr-1               // $09 FP_SQR
-    .word fpExp-1               // $0A FP_EXP
-    .word fpLog-1               // $0B FP_LOG
-    .word fpSin-1               // $0C FP_SIN
-    .word fpCos-1               // $0D FP_COS
-    .word fpTan-1               // $0E FP_TAN
-    .word fpAtn-1               // $0F FP_ATN
-    .word fpRnd-1               // $10 FP_RND
+    .word lab_gthan-1           // $05 FP_NEG
+    .word lab_abs-1             // $06 FP_ABS
+    .word lab_int-1             // $07 FP_INT
+    .word lab_sgn-1             // $08 FP_SGN
+    .word lab_sqr-1             // $09 FP_SQR
+    .word lab_exp-1             // $0A FP_EXP
+    .word lab_log-1             // $0B FP_LOG
+    .word lab_sin-1             // $0C FP_SIN
+    .word lab_cos-1             // $0D FP_COS
+    .word lab_tan-1             // $0E FP_TAN
+    .word lab_atn-1             // $0F FP_ATN
+    .word lab_rnd-1             // $10 FP_RND
     .word fpCmp-1               // $11 FP_CMP
-    .word fpF2fx-1              // $12 FP_F2FX
+    .word lab_f2fx-1            // $12 FP_F2FX
     .word fpAyfc-1              // $13 FP_AYFC
-    .word fpMul10-1             // $14 FP_MUL10
-    .word fpDiv10-1             // $15 FP_DIV10
+    .word lab_269e-1            // $14 FP_MUL10
+    .word lab_26b9-1            // $15 FP_DIV10
     .word fpLoad-1              // $16 FP_FLOAD
     .word fpStore-1             // $17 FP_FSTORE
     .word fpPi-1                // $18 FP_PI
     .word fpBytef-1             // $19 FP_BYTEF
 
 // --- opcode handlers (all return via fpRet) ---
+//  An opcode whose routine needs no set-up is dispatched straight to it.
 //  NOTE: lab_add/lab_multiply/lab_divide take A = fac1_e on entry
-//  (their zero-check branches) -- the dispatcher leaves A = opcode*2.
+//  (their zero-check branches) -- the dispatcher leaves A = the low byte
+//  of the handler's address.
 fpAdd:      lda fac1_e
             jmp lab_add
-fpSub:      jmp lab_subtract
 fpMul:      lda fac1_e
             jmp lab_multiply
 fpDiv:      lda fac1_e
             jmp lab_divide
-fpNeg:      jmp lab_gthan
-fpAbs:      jmp lab_abs
-fpInt:      jmp lab_int
-fpSgn:      jmp lab_sgn
 fpCmp:      lda fac2_s
             ora #$7f
             and fac2_1
@@ -199,11 +197,8 @@ fpCmp:      lda fac2_s
             lda #<fac2_e
             ldy #>fac2_e
             jmp lab_27f8
-fpF2fx:     jmp lab_f2fx
 fpAyfc:     lda fpDispX            // A = high byte (X stashed at dispatch; Y = low)
             jmp lab_ayfc
-fpMul10:    jmp lab_269e
-fpDiv10:    jmp lab_26b9
 fpLoad:     lda kPtr
             ldy kPtr+1
             jmp lab_264d
@@ -223,26 +218,13 @@ fpPow:      lda fac1_e             // LAB_POWER computes fac2^fac1 and its
                                    // and fac2 here: a lib-native convention
                                    // would double-convert the EhBASIC-evaluator
                                    // operands the BASIC wrapper passes in.
-fpSqr:      jmp lab_sqr
-fpExp:      jmp lab_exp
-fpLog:      jmp lab_log
-fpSin:      jmp lab_sin
-fpCos:      jmp lab_cos
-fpTan:      jmp lab_tan
-fpAtn:      jmp lab_atn
-fpRnd:      jmp lab_rnd
 fpPi:       lda #<fpTwoPi
             ldy #>fpTwoPi
             jsr lab_ufac           // fac1 = 2*pi
             dec fac1_e             // fac1 = pi
             rts                    // -> fpRet
 
-// --- error exits (pop the fpRet trampoline, return C=1 + code) ---
-
 // perform subtraction, fac1 from (ay)
-
-lab_244d:
-      rts
 
 lab_2455:
       jsr   lab_264d          // unpack memory (ay) into fac2
@@ -291,6 +273,7 @@ lab_27a1:
       bne   lab_27a1          // loop if not all done
 
       stx   fac1_r            // clear fac1 rounding byte
+lab_244d:
       rts
 
                               // fac1 is non zero
@@ -497,9 +480,11 @@ lab_2563:
 // do overflow error
 
 fpOverflow:
-      pla
-      pla
-      lda #FP_ERR_OVERFLOW
+      lda   #FP_ERR_OVERFLOW
+// return C=1 + A = error code to fpExec's caller, from any depth
+fpErr:
+      ldx   fpErrSP           // the SP fpExec was entered with
+      txs                     // drops every frame the handler has pushed
       sec
       rts
 
@@ -611,31 +596,6 @@ lab_2640:
 lab_264c:
       rts
 
-// unpack memory (ay) into fac2
-
-lab_264d:
-      sta   ut1_pl            // save pointer low byte
-      sty   ut1_ph            // save pointer high byte
-      ldy   #$03              // 4 bytes to get (0-3)
-      lda   (ut1_pl),y        // get mantissa3
-      sta   fac2_3            // save fac2 mantissa3
-      dey                     // decrement index
-      lda   (ut1_pl),y        // get mantissa2
-      sta   fac2_2            // save fac2 mantissa2
-      dey                     // decrement index
-      lda   (ut1_pl),y        // get mantissa1+sign
-      sta   fac2_s            // save fac2 sign (b7)
-      eor   fac1_s            // eor with fac1 sign (b7)
-      sta   fac_sc            // save sign compare (fac1 eor fac2)
-      lda   fac2_s            // recover fac2 sign (b7)
-      ora   #$80              // set 1xxx xxx (set normal bit)
-      sta   fac2_1            // save fac2 mantissa1
-      dey                     // decrement index
-      lda   (ut1_pl),y        // get exponent byte
-      sta   fac2_e            // save fac2 exponent
-      lda   fac1_e            // get fac1 exponent
-      rts
-
 // test and adjust accumulators
 
 lab_2673:
@@ -711,7 +671,7 @@ lab_26b9:
 lab_26c2:
       stx   fac_sc            // save sign compare (fac1 eor fac2)
       jsr   lab_ufac          // unpack memory (ay) into fac1
-      jmp   lab_divide        // do fac2/fac1
+                              // fall into fac2/fac1
 
 // perform divide-into
 
@@ -797,11 +757,8 @@ lab_272b:
 // do "divide by zero" error
 
 fpDivZero:
-      pla
-      pla
-      lda #FP_ERR_DIV0
-      sec
-      rts
+      lda   #FP_ERR_DIV0
+      jmp   fpErr
 
 // copy temp to fac1 and normalise
 
@@ -834,6 +791,32 @@ lab_ufac:
       lda   (ut1_pl),y        // get first byte (exponent)
       sta   fac1_e            // save fac1 exponent
       sty   fac1_r            // clear fac1 rounding byte
+      rts
+
+// unpack memory (ay) into fac2 -- it sits after the divide so that the divide
+// loop stays inside one page (a branch taken across a page costs a cycle)
+
+lab_264d:
+      sta   ut1_pl            // save pointer low byte
+      sty   ut1_ph            // save pointer high byte
+      ldy   #$03              // 4 bytes to get (0-3)
+      lda   (ut1_pl),y        // get mantissa3
+      sta   fac2_3            // save fac2 mantissa3
+      dey                     // decrement index
+      lda   (ut1_pl),y        // get mantissa2
+      sta   fac2_2            // save fac2 mantissa2
+      dey                     // decrement index
+      lda   (ut1_pl),y        // get mantissa1+sign
+      sta   fac2_s            // save fac2 sign (b7)
+      eor   fac1_s            // eor with fac1 sign (b7)
+      sta   fac_sc            // save sign compare (fac1 eor fac2)
+      lda   fac2_s            // recover fac2 sign (b7)
+      ora   #$80              // set 1xxx xxx (set normal bit)
+      sta   fac2_1            // save fac2 mantissa1
+      dey                     // decrement index
+      lda   (ut1_pl),y        // get exponent byte
+      sta   fac2_e            // save fac2 exponent
+      lda   fac1_e            // get fac1 exponent
       rts
 
 // pack fac1 into (xy)
@@ -1107,15 +1090,6 @@ lab_f2fu:
       sta   itemph            // save temporary integer high byte
       rts
 
-// conversion range error (>= 2^24 for F2FX)
-
-fpConvErr:
-      pla
-      pla
-      lda #FP_ERR_CONV
-      sec
-      rts
-
 // save and convert integer ay to fac1
 
 lab_ayfc:
@@ -1124,24 +1098,19 @@ lab_ayfc:
       ldx   #$90              // set exponent=2^16 (integer)
       jmp   lab_27e3          // set exp=x, clear fac1_3, normalise and return
 
-// convert y to byte in fac1
-
-lab_1fd0:
-      lda   #$00              // clear high byte
-      beq   lab_ayfc          // always save and convert integer ay to fac1 and return
-
 // ==========================================
 //  Transcendentals, power, RND
 // ==========================================
 
-// do range error (illegal argument: LOG <= 0, SQR < 0)
+// conversion range error (>= 2^24 for F2FX), range error (illegal argument:
+// LOG <= 0, SQR < 0)
 
+fpConvErr:
+      lda   #FP_ERR_CONV
+      .byte $2c               // bit abs: skips the next lda
 fpRangeErr:
-      pla
-      pla
-      lda #FP_ERR_RANGE
-      sec
-      rts
+      lda   #FP_ERR_RANGE
+      jmp   fpErr
 
 // perform SQR()
 
@@ -1149,9 +1118,7 @@ lab_sqr:
       lda   fac1_s            // get fac1 sign
       bmi   fpRangeErr        // if -ve do range error
       lda   fac1_e            // get exponent
-      bne   lab_sqrgo         // if non zero do root
-      jmp   lab_sqr0          // else just return
-lab_sqrgo:
+      beq   lab_2af9          // sqr(0) = 0: return
       jsr   lab_27ab          // round and copy fac1 to fac2
       lda   #$00              // clear a
       sta   fact_3            // clear remainder
@@ -1226,8 +1193,6 @@ lab_sqns:
       adc   #$00              // add bit zero back in (allow for half shift)
       sta   fac1_e            // save it
       jmp   lab_24d5          // normalise fac1 and return
-lab_sqr0:
-      rts
 
 // perform LOG()
 
@@ -1624,8 +1589,8 @@ fpAtnC:
       .byte $7E,$91,$72,$00   // -0.142036
       .byte $7E,$4C,$B9,$73   // 0.199926
       .byte $7F,$AA,$AA,$53   // -0.333331
-fpAtnOne:
-      .byte $81,$00,$00,$00   // 1.0 -- the series loop adds it as the 9th
+fpOne:
+      .byte $81,$00,$00,$00   // 1.0 -- also ATN's: the series loop adds it as the 9th
                               // term (c8): lab_2b9b reads 4 bytes past the
                               // table. EhBASIC parity: LAB_259C follows
                               // LAB_2CC9. Missing it made every ATN result

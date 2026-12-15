@@ -72,9 +72,15 @@ $ViceSpeed = 200
 $sidArgs = @("-sidextra", "1", "-sid2address", "0xde00")
 if ($NoSecondSid) { $sidArgs = @("-sidextra", "0") }
 
+#  The kernel's labels for the monitor (tools/gen-vice-labels.py, written by every
+#  kernel build): with them the monitor shows names and takes `break .switchTask`.
+#  Left out when the file is missing, so a launch never depends on it.
+$monArgs = @()
+if (Test-Path "build/gordon-os.vs") { $monArgs = @("-moncommands", "build/gordon-os.vs") }
+
 #  One argv for both the dry run and the launch, so what -DryRun prints is exactly
 #  what runs.
-$argv = @($vice) + $viceArgList + @(
+$argv = @($vice) + $viceArgList + $monArgs + @(
     "-autostartprgmode", "1", "-speed", "$ViceSpeed",
     #  Pinned: VICE writes its settings back on exit, so a session that used the
     #  `dump` or a recorder device would otherwise leave the next launch silent.

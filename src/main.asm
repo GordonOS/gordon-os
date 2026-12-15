@@ -191,7 +191,21 @@ taskCursorColor: .fill MAX_TASKS, 0
     .import source "kernel/readstr-resume.inc"
 //  The displayed task's per-frame work (fine scroll, frame hook), run from the NMI.
     .import source "kernel/frame-scroll.inc"
-.assert "frame-scroll.inc fits below the pinned lib descriptors", (frameScrollEnd <= $CD0C) ? 1 : 0, 1
+.assert "frame-scroll.inc fits below overlay.lib's entries", (frameScrollEnd <= $CCFA) ? 1 : 0, 1
+
+// ==========================================
+//  overlay.lib's call entries and name -- the 18 bytes below the lib descriptors
+// ==========================================
+//  Pinned against the descriptors at $CD0C, so the entries' addresses are fixed.
+//  overlay.lib is LAZY: both entries start as `jsr libLazy`.
+.pc = $CCFA "overlay.lib entries + name"
+kOvInit:        jsr libLazy
+kOvChange:      jsr libLazy
+libNameOverlay: .text "overlay.lib"; .byte 0
+.label ovlStubEnd = *
+.assert "jumptable.inc alias: kOvInit moved", kOvInit, $CCFA
+.assert "jumptable.inc alias: kOvChange moved", kOvChange, $CCFD
+.assert "overlay.lib entries + name end at the lib descriptors", ovlStubEnd, $CD0C
 
 // ==========================================
 //  Dynamic kernel library descriptors.
@@ -212,25 +226,25 @@ libNameLo:
     //  renumbers every task binary in the tree. tools/check-lib-ids.ps1
     //  compares this list against task-header.inc and fails the build on drift.
     //  ids: LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP LIB_STRING LIB_SID LIB_IPC
-    //       LIB_SPRITE LIB_MOUSE LIB_FSREAD LIB_JOY LIB_SCREEN
+    //       LIB_SPRITE LIB_MOUSE LIB_FSREAD LIB_JOY LIB_SCREEN LIB_SPRMULT LIB_OVERLAY
     .byte <libNameTime, <libNameFswrite, <libNameGfx, <libNameFp, <libNameString
     .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse, <libNameFsread
-    .byte <libNameJoy, <libNameScreen, <libNameSprmult
+    .byte <libNameJoy, <libNameScreen, <libNameSprmult, <libNameOverlay
     .fill MAX_LIBS - LIB_COUNT, 0
 libNameHi:
     .byte >libNameTime, >libNameFswrite, >libNameGfx, >libNameFp, >libNameString
     .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse, >libNameFsread
-    .byte >libNameJoy, >libNameScreen, >libNameSprmult
+    .byte >libNameJoy, >libNameScreen, >libNameSprmult, >libNameOverlay
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
                                                //   LIB_STRING LIB_SID LIB_IPC
                                                //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
                                                //   LIB_JOY LIB_SCREEN LIB_SPRMULT
-                                               //   (call-index bases)
+                                               //   LIB_OVERLAY (call-index bases)
     .fill MAX_LIBS - LIB_COUNT, 0
 libEager:
-    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1  // LIB_GFX + LIB_FP + LIB_SPRITE +
+    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0  // LIB_GFX + LIB_FP + LIB_SPRITE +
                                            //   LIB_MOUSE + LIB_SPRMULT eager, the
                                            //   rest lazy
     .fill MAX_LIBS - LIB_COUNT, 0
@@ -280,7 +294,7 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
 
 //  LIB_CALLS is the width of both scan tables, and it is the ceiling the
 //  library system actually has (docs/dynamic-libraries.md section 4). The
-//  highest index in use is sprmult.lib's kSpriteVOff (53); 54-83 are free, and
+//  highest index in use is overlay.lib's kOvChange (55); 56-83 are free, and
 //  raising the ceiling is this one constant -- the fill below the tables holds
 //  `gfxRowLutLo` exactly where it is.
 .const LIB_CALLS = 84           // 2 tables x LIB_CALLS = the 168B $18CF-$1976 run
@@ -289,11 +303,12 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
                                 //   + ipc2 (kIpcPost/kIpcPick)
                                 //   + sprite4 (kSpriteSheet/Frame/Pos/Reg)
                                 //   + mouse1 (kMouseCall) + fsread3
-                                //   + joy1 (kJoyCall) + screen5 + sprmult5 = 54 in use
+                                //   + joy1 (kJoyCall) + screen5 + sprmult5
+                                //   + overlay2 (kOvInit/kOvChange) = 56 in use
                                 //  WARNING: a new call index costs one byte in each
                                 //  table and nothing else; LIB_CALLS is what keeps
                                 //  the pinned tail still.
-.const LIB_CALLS_USED = 54      // call rows actually listed below
+.const LIB_CALLS_USED = 56      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
@@ -318,7 +333,8 @@ libJumpLo:
     .byte <kGetScrollRegion, <kSetCursorColor
     .byte <kSpriteVPos, <kSpriteVLook, <kSpriteVHide        // 49-53: sprmult.lib
     .byte <kSpriteVUpdate, <kSpriteVOff
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 54-83: unused, see below
+    .byte <kOvInit, <kOvChange                              // 54-55: overlay.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 56-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
@@ -342,7 +358,8 @@ libJumpHi:
     .byte >kGetScrollRegion, >kSetCursorColor
     .byte >kSpriteVPos, >kSpriteVLook, >kSpriteVHide        // 49-53: sprmult.lib
     .byte >kSpriteVUpdate, >kSpriteVOff
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 54-83: unused
+    .byte >kOvInit, >kOvChange                              // 54-55: overlay.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 56-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
 //  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the

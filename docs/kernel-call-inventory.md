@@ -11,7 +11,7 @@
 > `jsr kSyscall` finds 1 call: `tools/assemble-tasks.asm` defines
 > `.const syscall = kSyscall`, and essentially every task calls it as
 > `jsr syscall`, not `jsr kSyscall`. Folding those in puts `kSyscall` in
-> **first place (238 calls)**. See the aliasing note in Methodology.
+> **first place (241 calls)**. See the aliasing note in Methodology.
 
 ## Methodology
 
@@ -97,16 +97,16 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1320 total call sites** found across `src/`.
+- **1330 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 238 | 55 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kNewline`](#knewline) | `$E00C` | 151 | 27 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
-| [`kPrintString`](#kprintstring) | `$E006` | 129 | 33 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
-| [`kPrintChar`](#kprintchar) | `$E003` | 97 | 17 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
+| [`kSyscall`](#ksyscall) | `$E090` | 241 | 57 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kNewline`](#knewline) | `$E00C` | 155 | 28 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
+| [`kPrintString`](#kprintstring) | `$E006` | 130 | 34 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
+| [`kPrintChar`](#kprintchar) | `$E003` | 98 | 18 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 56 | 15 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 33 | 18 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
@@ -124,7 +124,7 @@ API surface this document is inventorying.
 | [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 16 | 6 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 15 | 10 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 16 | 11 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 15 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
 | [`kByteToDec`](#kbytetodec) | `$E02A` | 14 | 11 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
 | [`kGetCursor`](#kgetcursor) | `$E03F` | 14 | 8 | Read the current kernel cursor position into X (col) and Y (row). |
@@ -163,7 +163,7 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **238 calls** across 55 file(s)
+``$E090`` — **241 calls** across 57 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
@@ -213,6 +213,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/cmd/ws.inc` | 3 |
 | `src/kernel/dynload.inc` | 2 |
 | `src/libs/ipc.asm` | 2 |
+| `src/tasks/cmd/ovltest.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/basicedit.inc` | 2 |
 | `src/tasks/dynamic/ehbasic.asm` | 2 |
@@ -220,6 +221,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/kernel/kernel.asm` | 1 |
 | `src/kernel/readstr-resume.inc` | 1 |
 | `src/kernel/semaphore.inc` | 1 |
+| `src/libs/overlay.asm` | 1 |
 | `src/libs/sid.asm` | 1 |
 | `src/tasks/cmd/blink.inc` | 1 |
 | `src/tasks/cmd/keyrpt.inc` | 1 |
@@ -227,7 +229,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 
 ### kNewline
 
-``$E00C`` — **151 calls** across 27 file(s)
+``$E00C`` — **155 calls** across 28 file(s)
 
 Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row.
 
@@ -245,6 +247,7 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/cmd/setfont.inc` | 5 |
 | `src/tasks/cmd/del.inc` | 4 |
 | `src/tasks/cmd/kill.inc` | 4 |
+| `src/tasks/cmd/ovltest.inc` | 4 |
 | `src/tasks/cmd/pause.inc` | 4 |
 | `src/tasks/cmd/prio.inc` | 4 |
 | `src/tasks/cmd/ps.inc` | 4 |
@@ -263,7 +266,7 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 
 ### kPrintString
 
-``$E006`` — **129 calls** across 33 file(s)
+``$E006`` — **130 calls** across 34 file(s)
 
 Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator.
 
@@ -298,6 +301,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/ipctest.inc` | 1 |
 | `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/cmd/ovltest.inc` | 1 |
 | `src/tasks/cmd/speed.inc` | 1 |
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
@@ -305,7 +309,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 
 ### kPrintChar
 
-``$E003`` — **97 calls** across 17 file(s)
+``$E003`` — **98 calls** across 18 file(s)
 
 Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom.
 
@@ -328,6 +332,7 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/libs/string.asm` | 1 |
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/cmd/ovltest.inc` | 1 |
 
 ### kSetTextColor
 
@@ -731,7 +736,7 @@ Write one glyph at an explicit cell without moving the cursor, wrapping, or scro
 
 ### kReuFindFile
 
-``$E0BA`` — **15 calls** across 10 file(s)
+``$E0BA`` — **16 calls** across 11 file(s)
 
 Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
 
@@ -744,6 +749,7 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/tasks/dynamic/sidplay.asm` | 2 |
 | `src/kernel/font-help.inc` | 1 |
 | `src/libs/fsread.asm` | 1 |
+| `src/libs/overlay.asm` | 1 |
 | `src/libs/sprite.asm` | 1 |
 | `src/tasks/cmd/setfont.inc` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
