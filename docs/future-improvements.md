@@ -36,8 +36,8 @@ holds the pocket-by-pocket survey these figures come from.
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
-| Pool | 115 pages: `basic` **106** (margin 9), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 16,095 B (**33 B** before a 64th page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Pool | 115 pages: `basic` **105** (margin 10), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Task code | `basic` 15,864 B (**8 B** before a 63rd page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -733,7 +733,7 @@ behind one `kFpCall` dispatcher — [lib-fp.md](lib-fp.md)); a task ABI with a 2
 and a **derived** fixup table (the pipeline assembles each task at three shifted bases and
 diffs which bytes moved — `tools/assemble-tasks.asm`, `tools/gen-fixups.asm`, and
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md)); a pool budget checker
-(`tools/check-pool-budget.ps1`, 115 pages, `basic` at 106); and lazy library loading with a
+(`tools/check-pool-budget.ps1`, 115 pages, `basic` at 105); and lazy library loading with a
 cold stub, which is how a libc would have to enter. There is no C toolchain in the tree today.
 
 **What is missing.** A compiler plus four pieces of runtime:
@@ -839,9 +839,9 @@ needed. The sketch below is the starting point that plan replaces.
 
 **Effort:** Large.
 
-**Problem.** Neither big task can grow: `basic`'s code has 1 B before a new page and
+**Problem.** Neither big task can grow: `basic`'s code has 8 B before a new page and
 `musedit`'s 29 B, so a feature of any size costs a page that is not there. The pool itself
-is no longer the constraint — `basic` has nine pages spare and `musedit` six — the
+is no longer the constraint — `basic` has ten pages spare and `musedit` six — the
 binaries are.
 
 **What it solves.** Code that is rarely used is kept in the REU and copied into a small
@@ -970,7 +970,7 @@ holds them:
 | Library | Code | Pages | Shed to drop a page | Gains |
 |---|---:|---:|---:|---|
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
-| `gfx.lib` | 6,314 B | **25** | done | `basic` 106, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
+| `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
 | `string.lib` | 1,155 B | 5 | **131 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
@@ -1088,7 +1088,7 @@ from a crowded pool, and a deliberately starved pool reports the failure.
 
 - [ ] Partly implemented and tested — see below.
 
-**Status:** `musedit` is done: it is 71 pages. Code that repeated another routine's exit now shares it (the walk's full-stack exit, the "no event" exits, the save refusals, the scratch-file open, the object pair's set-up), one routine that copied another is gone, and a dead `cmp #0`/`bcc` pair is dropped; no hot path got slower. The rest of the table is open.
+**Status:** `musedit` is done: it is 71 pages. Code that repeated another routine's exit now shares it (the walk's full-stack exit, the "no event" exits, the save refusals, the scratch-file open, the object pair's set-up), one routine that copied another is gone, and a dead `cmp #0`/`bcc` pair is dropped; no hot path got slower. `basic` is done: it is 62 pages. Calls followed by `rts` are tail jumps, loads of a value the register already holds are gone (`gxNum` returns the low byte in Y, so 53 reloads became `tya`), a branch over a `jmp` is one inverted branch, BOX and FILLBOX share one argument parser that ends in a `jmp` whose low byte each entry sets, and the input buffer sits behind the entry `jmp` at the start of the code, where it can never cross a page and needs no alignment padding; every change is as fast or faster. The rest of the table is open.
 
 **Effort:** Small per task.
 
@@ -1105,7 +1105,7 @@ exact `code − (pages−1)×256` figures today:
 | `edit` | 9,010 B | 36 | 50 B |
 | `musedit` | 18,147 B | 71 | 227 B |
 | `grview` | 577 B | 3 | 65 B |
-| `basic` | 16,095 B | 63 | 33 B |
+| `basic` | 15,864 B | 62 | 248 B |
 
 Only `musedit` and `basic` change what can coexist in the pool; the rest lower a task's
 footprint without clearing a placement that fails today. A page saved in `musedit` is the

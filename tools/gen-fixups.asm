@@ -19,7 +19,7 @@
 //  Run from the project root, AFTER all three assemble-tasks runs.
 // ==========================================
 
-// --- basic - program storage is the REU working file (no pool RAM block); footprint 106/115 -- code 63 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1 ---
+// --- basic - program storage is the REU working file (no pool RAM block); footprint 105/115 -- code 62 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1 ---
 .var basicBase     = LoadBinary("../tasks-out/temp/basic.base.bin")
 .var basicShift    = LoadBinary("../tasks-out/temp/basic.shift.bin")
 .var basicCheck    = LoadBinary("../tasks-out/temp/basic.check.bin")

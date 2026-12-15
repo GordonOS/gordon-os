@@ -19,6 +19,48 @@
 # ACTIVE BUGS
 
 
+## Bug #249 — a BASIC function defined with `DEF FN` was "undefined", or returned 0 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** `10 def fna(x)=x*2+1:print fna(3)` stopped with `undefined function error in line
+10`. In a longer program the same line printed `0` instead of `7`.
+
+**Root cause.** Two faults in `lab_201e` (calling a function), both from variables living in the
+REU working file rather than in C64 RAM:
+
+- A function record holds the address of its argument variable, and a high byte of 0 meant
+  "never defined". In C64 RAM a variable's address is never below `$0200`; as a working-file
+  offset it is `$00xx` for any program short enough that its variables start in the first page.
+- After the argument is written into the variable, the function's execute pointer is read from
+  record offsets 0 and 1 at whatever Y holds. EhBASIC's pack routine left Y = 0; `writeVar` ends
+  in a REU write (`kReuWriteAt`) that does not, so the pointer came from the wrong offset and
+  the expression was evaluated from the wrong place.
+
+**Fix.** The record's whole 16-bit variable pointer is tested for zero, and Y is set to 0 before
+the execute pointer is read.
+
+**Tests.** In VICE: `fna(3);fna(-2)` prints `7 -3` in a one-line and in a twelve-line program;
+`x=5:k=10:def fna(x)=x*k+1:print fna(3);x` prints `31 5` (the argument variable keeps its own
+value); a function calling another (`def fnb(y)=fna(y)+100`) prints `121`; an undefined `fnq(1)`
+still stops with `undefined function error` in both program sizes.
+
+## Bug #248 — `TAN` returned the right magnitude with a sign that depended on the argument's low bits 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** `print tan(1)` printed `-1.55741`; `sin(1)/cos(1)` printed `1.55741`.
+
+**Root cause.** `fp.lib`'s zero page put `tempb` at `$9F` and `cflag` at `$A0`, inside `adatal`,
+a packed float that occupies four bytes, `$9D-$A0`. TAN runs SIN, which sets the quadrant flag
+`cflag`, and SIN's series evaluation then packs its argument into `adatal`, overwriting the flag
+with a mantissa byte. TAN reads the flag to decide the sign of its cosine, so the sign followed
+the reduced argument's low byte.
+
+**Fix.** `tempb` moves to `$A1` and `cflag` to `$A2`, clear of the packed float and of
+`fac2_r`, and an `.assert` keeps them there. Neither byte is live in `basic` across a library
+call (`$A1` is the opcode slot of `fnxjmp`, which nothing jumps through; `$A2` is a
+garbage-collection temporary), and for every other caller the whole window is the library's.
+
+**Tests.** In VICE: `tan(1)`, `tan(-1)`, `tan(.5)`, `tan(2)`, `tan(4)` print `1.55741`,
+`-1.55741`, `.546302`, `-2.18504`, `1.15782`, and `sin(1)/cos(1)`, `sin(2)/cos(2)` agree.
+
 ## Bug #247 — a load that could never fit evicted the shell, failed anyway, and said nothing 🟡 ✅ FIXED (2026-12-14)
 
 **Symptom.** With `gortris` (pinned) running, `run grpaint retest` printed nothing at all: no

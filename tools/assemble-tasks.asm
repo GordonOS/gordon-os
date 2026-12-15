@@ -75,7 +75,7 @@
 // contract is src/kernel/sprite.inc and src/main.asm pins both sides.
 .import source "src/tasks/sprite-shadow.inc"
 
-// --- basic - program storage is the REU working file (no pool RAM block); footprint 106/115 -- code 63 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1 ---
+// --- basic - program storage is the REU working file (no pool RAM block); footprint 105/115 -- code 62 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1 ---
 .segmentdef basicOut [outBin="../tasks-out/temp/basic." + variant + ".bin"]
 .segment basicOut
 .pc = $5000 + SHIFT

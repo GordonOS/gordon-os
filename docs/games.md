@@ -705,7 +705,7 @@ programs cost:
 | `sprmult` | 13 | 6 code + `sprite.lib` 1 + `sprmult.lib` 6 |
 | `ticker` | 7 | 7 code, no library |
 | `pan` | 3 | 3 code, no library |
-| `basic` | 106 | 63 code + eager libraries + a working file — **9 pages of margin** |
+| `basic` | 105 | 62 code + eager libraries + a working file — **10 pages of margin** |
 | `musedit` | 109 | — 6 pages of margin |
 
 So a game with `gfx.lib` (25), the filesystem halves (10), `sprite.lib` (1) and

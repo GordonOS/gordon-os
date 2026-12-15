@@ -58,6 +58,28 @@ name_end:
 //  Code body (entry FIRST -- the loader spawns at code_start)
 // ==========================================
 code_start:
+    jmp basic                   // the loader spawns at code_start
+
+// --- eb2Block: EhBASIC's "page 2" variables, in the image ---
+//  Relocated with the code, so pages 2 and 3 of C64 RAM stay the sprite slots'.
+//  A restored task is re-loaded and cold-started, and lab_cold / the startup
+//  below set every byte again, so nothing here has to survive an eviction.
+//  The input buffer must not cross a page (the interpreter steps through it
+//  with 8-bit index arithmetic). It sits right after the entry jmp: the code
+//  body starts a page and the loader relocates by whole pages, so it never
+//  crosses one and no padding is ever needed, whatever the code before it.
+eb2Block:
+ibuffs:     .fill $80, 0        // input buffer, ibuffs..ibuffe (127 bytes + the end marker)
+.label ibuffe = ibuffs + $7F
+ccflag:     .byte 0             // ctrl-c flag, $00 = enabled
+ccbyte:     .byte 0             // ctrl-c byte
+ccnull:     .byte 0             // ctrl-c byte timeout
+vec_cc:     .word 0             // ctrl-c check vector (pg2_tabs)
+vec_in:     .word 0             // input vector
+vec_out:    .word 0             // output vector
+vec_ld:     .word 0             // load vector
+vec_sv:     .word 0             // save vector
+.assert "basic: the input buffer does not cross a page", ((ibuffs >> 8) == (ibuffe >> 8)) ? 1 : 0, 1
 
 basic:
     // --- Screen setup ---
@@ -428,7 +450,7 @@ fpExpW:  lda #FP_EXP; jmp fpCall
 fpCosW:  lda #FP_COS; jmp fpCall
 fpSinW:  lda #FP_SIN; jmp fpCall
 fpTanW:  lda #FP_TAN; jmp fpCall
-fpAtnW:  lda #FP_ATN; jmp fpCall
+fpAtnW:  lda #FP_ATN              // falls into fpCall
 
 fpCall:
       // A holds the lib opcode on entry -- the save loops below clobber
@@ -537,7 +559,7 @@ vecInlnEmpty:
 vecSave:
     jsr   bsEval              // C=0 ok, C=1 error already printed
     bcc   bsSvName
-    jmp   bsRts
+    rts
 bsSvName:
     lda   #<bsNameBuf         // create target .bas at exact program-image size
     sta   kArg
@@ -677,8 +699,7 @@ bsBas:
 //  resets vars/string space, relinks lines, and warm-starts.
 vecLoad:
     jsr   bsEval              // C=0 ok, C=1 error already printed
-    bcc   bsLdName            // branch short (forward)
-    jmp   bsRts               // error already printed -- return
+    bcs   bsRts               // error already printed -- return
 bsLdName:
     lda   #<bsNameBuf
     sta   kArg
@@ -917,8 +938,7 @@ gxRefillMatrix:
     lda gxCharCol
     asl; asl; asl; asl        // high nibble = value-1 colour
     ora gxPen2Col             // low nibble = value-2 colour
-    jsr kFillMatrix           // fill matrix with the packed byte
-    rts
+    jmp kFillMatrix           // fill matrix with the packed byte
 
 // Program-mode expression reads use kArg as REU DMA scratch, so multi-arg
 // statements must stage their partially parsed values elsewhere.
@@ -935,19 +955,18 @@ gxArgCopy7Lp:
 // --- CLS ---
 gxDoCls:
     jsr kClearScreen           // pixels + matrix + char shadow + cursor home
-    jsr gxRefillMatrix         // refill matrix with both pen nibbles
-    rts
+    jmp gxRefillMatrix         // refill matrix with both pen nibbles
 
 // --- PLOT x,y,c ---
 gxDoPlot:
     jsr gxNum                 // x
     jsr gxChkX
-    lda itempl; sta gxArgBuf      // x lo
+    tya; sta gxArgBuf      // x lo
     lda itemph; sta gxArgBuf+1    // x hi
     jsr lab_1c01              // ","
     jsr gxNum                 // y
     jsr gxChkY
-    lda itempl; sta gxArgBuf+2    // y
+    tya; sta gxArgBuf+2    // y
     jsr lab_1c01              // ","
     jsr gxNum                 // colour
     ldx gxArgBuf                  // x lo
@@ -955,115 +974,102 @@ gxDoPlot:
     lda gxArgBuf+1                // x hi
     lsr                       // C = x hi bit
     lda itempl                // colour (C preserved)
-    jsr kPlot
-    rts
+    jmp kPlot
 
 // --- CURSOR 0|1 ---
 gxDoCursor:
     jsr gxNum                 // 0 = off, non-zero = on
-    lda itempl
+    tya
     beq gxCurOff
-    jsr kEnableCursor
-    rts
+    jmp kEnableCursor
 gxCurOff:
-    jsr kDisableCursor
-    rts
+    jmp kDisableCursor
 
 // --- LINE x1,y1,x2,y2,c ---
 gxDoLine:
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x1
+    jsr gxNum; jsr gxChkX; tya; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x1
     jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxArgBuf+2                            // y1
+    jsr gxNum; jsr gxChkY; tya; sta gxArgBuf+2                            // y1
     jsr lab_1c01
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxArgBuf+4; lda itemph; sta gxArgBuf+5    // x2 (kArg+3 unused)
+    jsr gxNum; jsr gxChkX; tya; sta gxArgBuf+4; lda itemph; sta gxArgBuf+5    // x2 (kArg+3 unused)
     jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxArgBuf+6                            // y2
+    jsr gxNum; jsr gxChkY; tya; sta gxArgBuf+6                            // y2
     jsr lab_1c01
-    jsr gxNum; lda itempl                                        // colour
+    jsr gxNum; tya                                               // colour
     pha
     jsr gxArgCopy7
     pla
-    jsr kLine
-    rts
+    jmp kLine
 
-// --- BOX x,y,w,h,c ---
-gxDoBox:
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x
-    jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxArgBuf+2                            // y
-    jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxArgBuf+4; lda itemph; sta gxArgBuf+5    // w (kArg+3 unused)
-    jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxArgBuf+6                            // h
-    jsr lab_1c01
-    jsr gxNum; lda itempl                                        // colour
-    pha
-    jsr gxArgCopy7
-    pla
-    jsr kBox
-    rts
-
-// --- FILLBOX x,y,w,h,c ---
+// --- BOX x,y,w,h,c and FILLBOX x,y,w,h,c -- one argument parser ---
+//  Each entry sets the low byte of the closing jmp: kBox and kFillBox share a
+//  high byte (asserted below), and BASIC is single-instance, so the patched
+//  operand needs no restore.
 gxDoFillBox:
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x
+    lda #<kFillBox
+    sta gxBoxJmp+1
+    jmp gxBoxParse
+gxDoBox:
+    lda #<kBox
+    sta gxBoxJmp+1
+gxBoxParse:
+    jsr gxNum; jsr gxChkX; tya; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x
     jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxArgBuf+2                            // y
+    jsr gxNum; jsr gxChkY; tya; sta gxArgBuf+2                            // y
     jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxArgBuf+4; lda itemph; sta gxArgBuf+5    // w (kArg+3 unused)
+    jsr gxNum; tya; sta gxArgBuf+4; lda itemph; sta gxArgBuf+5    // w (kArg+3 unused)
     jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxArgBuf+6                            // h
+    jsr gxNum; tya; sta gxArgBuf+6                            // h
     jsr lab_1c01
-    jsr gxNum; lda itempl                                        // colour
+    jsr gxNum; tya                                               // colour
     pha
     jsr gxArgCopy7
     pla
-    jsr kFillBox
-    rts
+gxBoxJmp:
+    jmp kBox                  // the operand low byte is the entry's
+.assert "BOX/FILLBOX patch only the low byte of the jmp", (kBox >> 8) == (kFillBox >> 8), true
 
 // --- CIRCLE x,y,r,c ---
 gxDoCircle:
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // cx
+    jsr gxNum; jsr gxChkX; tya; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // cx
     jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxArgBuf+2                            // cy
+    jsr gxNum; jsr gxChkY; tya; sta gxArgBuf+2                            // cy
     jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxArgBuf+3                            // r
+    jsr gxNum; tya; sta gxArgBuf+3                            // r
     jsr lab_1c01
-    jsr gxNum; lda itempl                                        // colour
+    jsr gxNum; tya                                               // colour
     pha
     jsr gxArgCopy7
     pla
-    jsr kCircle
-    rts
+    jmp kCircle
 
 // --- ELLIPSE cx,cy,rx,ry,c ---
 gxDoEllipse:
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // cx
+    jsr gxNum; jsr gxChkX; tya; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // cx
     jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxArgBuf+2                            // cy
+    jsr gxNum; jsr gxChkY; tya; sta gxArgBuf+2                            // cy
     jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxArgBuf+3                            // rx
+    jsr gxNum; tya; sta gxArgBuf+3                            // rx
     jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxArgBuf+4                            // ry
+    jsr gxNum; tya; sta gxArgBuf+4                            // ry
     jsr lab_1c01
-    jsr gxNum; lda itempl                                        // colour
+    jsr gxNum; tya                                               // colour
     pha
     jsr gxArgCopy7
     pla
-    jsr kEllipse
-    rts
+    jmp kEllipse
 
 // --- FLOOD x,y,c ---
 gxDoFlood:
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x
+    jsr gxNum; jsr gxChkX; tya; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x
     jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxArgBuf+2                            // y
+    jsr gxNum; jsr gxChkY; tya; sta gxArgBuf+2                            // y
     jsr lab_1c01
-    jsr gxNum; lda itempl                                        // colour
+    jsr gxNum; tya                                               // colour
     pha
     jsr gxArgCopy7
     pla
-    jsr kFloodFill
-    rts
+    jmp kFloodFill
 
 // --- GETPIXEL(x,y) -- function (lab_ftbl); x/y staged by lab_ppgn ---
 gxGpX:  .byte 0                 // pixel column lo
@@ -1091,35 +1097,31 @@ gxGpZero:
 // --- LOCATE col,row ---
 gxDoLocate:
     jsr gxNum                 // col
-    lda itempl
+    tya
     sta gxArgBuf              // gxNum/lab_1c01 do touch kArg in program mode
     jsr lab_1c01              // ","
     jsr gxNum                 // row
     ldx gxArgBuf              // X = col
-    ldy itempl                // Y = row
-    jsr kSetCursor
-    rts
+    jmp kSetCursor            // Y = row (gxNum leaves the low byte in Y)
 
 // --- COLOUR c -- text colour; doubles as the hires drawing colour ---
 gxDoColour:
     jsr gxNum                 // colour
-    lda itempl
+    tya
     sta gxCharCol             // keep CLS/PEN1 matrix refill in sync
-    jsr kSetTextColor         // A = colour
-    rts
+    jmp kSetTextColor         // A = colour
 
 // --- BORDER c ---
 gxDoBorder:
     jsr gxNum                 // colour
-    lda itempl
+    tya
     ldx #0
-    jsr kSetGfxColor
-    rts
+    jmp kSetGfxColor
 
 // --- SCROLL top,bottom -- set region; cursor -> top-left of the region ---
 gxScrTop: .byte 0
 gxDoScroll:
-    jsr gxNum; lda itempl; sta gxScrTop  // stash top (code space survives kernel)
+    jsr gxNum; tya; sta gxScrTop  // stash top (code space survives kernel)
     jsr lab_1c01
     jsr gxNum; ldx itempl                // X = bottom
     lda gxScrTop                         // A = top
@@ -1134,9 +1136,8 @@ gxScrDone:
 // --- SHADOW 0|1 ---
 gxDoShadow:
     jsr gxNum                 // 0 = off, non-zero = on
-    lda itempl
-    jsr kSetCharShadow
-    rts
+    tya
+    jmp kSetCharShadow
 
 // --- SCROLLBY n -- scroll the current region |n| rows ---
 //  Positive scrolls UP (content towards the top, bottom row blanked) through
@@ -1148,7 +1149,7 @@ gxSbCount: .byte 0
 gxSbDown:  .byte 0
 gxDoScrollby:
     jsr gxNum                 // n -> itemph:itempl (signed)
-    lda itempl
+    tya
     ora itemph
     beq gxSbDone              // 0 -> nothing
     ldy #0                    // Y = 0 up, 1 down
@@ -1180,13 +1181,12 @@ gxPatCol: .byte 0
 gxPatRow: .byte 0
 gxPatLen: .byte 0
 gxPatIdx: .byte 0
-gxPatCh:  .byte 0
 gxDoPrintAt:
-    jsr gxNum; lda itempl; sta gxPatCol       // col
+    jsr gxNum; tya; sta gxPatCol       // col
     jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxPatRow       // row
+    jsr gxNum; tya; sta gxPatRow       // row
     jsr lab_1c01
-    jsr gxNum; lda itempl; jsr kSetTextColor  // colour
+    jsr gxNum; tya; jsr kSetTextColor  // colour
     jsr lab_1c01
     jsr lab_evex              // evaluate string expression
     jsr lab_evst              // A=len, ut1_pl/ut1_ph = working-file offset
@@ -1199,11 +1199,9 @@ gxPatLoop:
     ldy gxPatIdx              // index into the string
     jsr readStrByte           // A = ASCII char (REU working file)
     jsr ascii_to_screen       // -> screen code
-    sta gxPatCh               // kPrintCharAt clobbers A
     ldx gxPatCol              // X = col
     ldy gxPatRow              // Y = row
-    lda gxPatCh               // A = screen code
-    jsr kPrintCharAt
+    jsr kPrintCharAt          // A = the screen code from ascii_to_screen
     inc gxPatCol
     inc gxPatIdx
     dec gxPatLen
@@ -1214,9 +1212,9 @@ gxPatDone:
 // --- GCHAR x,y,"ch",c -- draw one glyph at pixel (x,y) ---
 gxGcChar: .byte 0
 gxDoGChar:
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x
+    jsr gxNum; jsr gxChkX; tya; sta gxArgBuf; lda itemph; sta gxArgBuf+1    // x
     jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxArgBuf+2                            // y
+    jsr gxNum; jsr gxChkY; tya; sta gxArgBuf+2                            // y
     jsr lab_1c01
     jsr lab_evex              // string expression (ch)
     jsr lab_evst              // A=len, ut1_pl/ut1_ph = working-file offset
@@ -1226,13 +1224,12 @@ gxDoGChar:
     sta gxGcChar              // stash (gxNum clobbers X)
     jsr lab_1c01              // ","
     jsr gxNum                 // colour -> itempl (gxNum leaves A = hi byte)
-    lda itempl
+    tya
     pha
     jsr gxArgCopy7
     ldx gxGcChar              // X = char
     pla                       // A = colour
-    jsr kGfxChar
-    rts
+    jmp kGfxChar
 
 // --- GTEXT x,y,c,"str" -- draw a string at pixel (x,y) ---
 gxTexX:   .byte 0
@@ -1242,11 +1239,11 @@ gxTexCol: .byte 0
 gxTexLen: .byte 0
 gxTexIdx: .byte 0
 gxDoGText:
-    jsr gxNum; jsr gxChkX; lda itempl; sta gxTexX; lda itemph; sta gxTexXh  // x
+    jsr gxNum; jsr gxChkX; tya; sta gxTexX; lda itemph; sta gxTexXh  // x
     jsr lab_1c01
-    jsr gxNum; jsr gxChkY; lda itempl; sta gxTexY                            // y
+    jsr gxNum; jsr gxChkY; tya; sta gxTexY                            // y
     jsr lab_1c01
-    jsr gxNum; lda itempl; sta gxTexCol                          // colour
+    jsr gxNum; tya; sta gxTexCol                          // colour
     jsr lab_1c01
     jsr lab_evex              // string expression
     jsr lab_evst              // A=len, ut1_pl/ut1_ph = working-file offset
@@ -1285,7 +1282,7 @@ gxGdPtrLo: .byte 0
 gxGdPtrHi: .byte 0
 gxDoGdef:
     jsr gxNum                 // n (glyph #)
-    lda itempl
+    tya
     and #$0f                  // clamp 0-15
     asl; asl; asl             // n*8
     clc
@@ -1303,7 +1300,7 @@ gxDoGdef:
 gxGdefLoop:
     jsr lab_1c01              // ","
     jsr gxNum                 // byte value -> itempl
-    lda itempl
+    tya
     lda gxGdPtrLo
     sta kPtr
     lda gxGdPtrHi
@@ -1320,7 +1317,7 @@ gxGdefLoop:
 // --- GLYPH n -- print custom glyph #n at the text cursor ---
 gxDoGlyph:
     jsr gxNum                 // n
-    lda itempl
+    tya
     and #$0f
     asl; asl; asl
     clc
@@ -1329,72 +1326,42 @@ gxDoGlyph:
     lda #0
     adc #>gxGlyphs
     sta kPtr+1
-    jsr kPrintGlyph
-    rts
+    jmp kPrintGlyph
 
 // --- MODE n -- 0=hires, 1=multicolor (colours preserved across the switch) ---
 gxDoMode:
     jsr gxNum                 // n (0=hires, 1=multicolor)
-    lda itempl
+    tya
     and #$01                  // clamp 0/1
     sta gxMode                // mirror for gxChkX range checks
-    jsr kSetGfxMode           // preserves border/bg0/bg1/bg2
-    rts
+    jmp kSetGfxMode           // preserves border/bg0/bg1/bg2
 
 // --- PEN0 c -- pixel value 0 = background ($D021) ---
 gxDoPen0:
     jsr gxNum                 // colour
-    lda itempl
+    tya
     ldx #1
-    jsr kSetGfxColor          // $D021
-    rts
+    jmp kSetGfxColor          // $D021
 
 // --- PEN1 c -- pixel value 1 = video matrix high nibble ---
 gxDoPen1:
     jsr gxNum                 // colour
-    lda itempl
+    tya
     sta gxCharCol             // remember for CLS (foreground colour)
-    jsr gxRefillMatrix        // refill both nibbles
-    rts
+    jmp gxRefillMatrix        // refill both nibbles
 
 // --- PEN2 c -- pixel value 2 = video matrix low nibble ---
 gxDoPen2:
     jsr gxNum                 // colour
-    lda itempl
+    tya
     sta gxPen2Col             // remember for refills
-    jsr gxRefillMatrix        // refill both nibbles
-    rts
+    jmp gxRefillMatrix        // refill both nibbles
 
 // --- PEN3 c -- pixel value 3 = colour RAM (4-bit, low nibble) ---
 gxDoPen3:
     jsr gxNum                 // colour
-    lda itempl
-    jsr kFillColorRam         // fill all 1000 colour-RAM slots with c
-    rts
-
-// --- eb2Block: EhBASIC's "page 2" variables, in the image ---
-//  Relocated with the code, so pages 2 and 3 of C64 RAM stay the sprite slots'.
-//  A restored task is re-loaded and cold-started, and lab_cold / the startup
-//  above set every byte again, so nothing here has to survive an eviction.
-//  The input buffer must not cross a page (the interpreter steps through it
-//  with 8-bit index arithmetic): it starts a page when it would otherwise
-//  cross one. The loader relocates by whole pages, so the alignment holds at
-//  any load address.
-.if (((* & $FF) + $80) > $100) {
-    .align $100
-}
-eb2Block:
-ibuffs:     .fill $80, 0        // input buffer, ibuffs..ibuffe (127 bytes + the end marker)
-.label ibuffe = ibuffs + $7F
-ccflag:     .byte 0             // ctrl-c flag, $00 = enabled
-ccbyte:     .byte 0             // ctrl-c byte
-ccnull:     .byte 0             // ctrl-c byte timeout
-vec_cc:     .word 0             // ctrl-c check vector (pg2_tabs)
-vec_in:     .word 0             // input vector
-vec_out:    .word 0             // output vector
-vec_ld:     .word 0             // load vector
-vec_sv:     .word 0             // save vector
-.assert "basic: the input buffer does not cross a page", ((ibuffs >> 8) == (ibuffe >> 8)) ? 1 : 0, 1
+    tya
+    jmp kFillColorRam         // fill all 1000 colour-RAM slots with c
 
 // End of code body -- ram_base is pinned in ehbasic.asm.
 ehbasic_end:

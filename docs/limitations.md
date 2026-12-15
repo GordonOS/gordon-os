@@ -71,7 +71,7 @@ the kernel, which has 330 free. What that means in practice:
   preserved across eviction by a 32 KB REU block per slot in banks 252-255 — four
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
-- **The big tasks dominate.** `basic` needs roughly 106 pages of the 115 and only
+- **The big tasks dominate.** `basic` needs roughly 105 pages of the 115 and only
   loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
   `musedit` needs **109 of the 115** — 71 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
@@ -105,7 +105,7 @@ A real field report is the canonical picture:
 71- 72  gfxdemo code                 ( 2)
 73- 98  free                         (26)
 99-108  libraries parked at the top
-        -> a 63-page load (basic's code) has no 63-page run, although 78 pages are free
+        -> a 62-page load (basic's code) has no 62-page run, although 78 pages are free
 ```
 
 **`pool` cannot show you this.** Its rows and its `used`/`free` totals come from
@@ -510,7 +510,7 @@ Performance and Space plan closed without starting that are still open.
 | Missing | Consequence today |
 |---|---|
 | **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
-| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 1 byte before a new code page and `musedit` 29, so a feature of any size costs a page that is not there |
+| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 8 bytes before a new code page and `musedit` 29, so a feature of any size costs a page that is not there |
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D2. New-task scaffold** | a new task is a recipe spread over several documents rather than a command |
 | **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |

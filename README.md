@@ -1046,8 +1046,8 @@ For help, suggestions, or code contributions, contact **Besim Atalay** at [besim
 
 > **What is still open, and where each one stands.** GordonOS is finished enough to build
 > real applications on — `musedit` and GordonPaint are exactly that — and it still has room
-> to grow. The pool is tight at the top end (Gordon BASIC's live footprint is 106 of 115
-> pages, nine pages of margin), and a set of capabilities is designed but not yet built.
+> to grow. The pool is tight at the top end (Gordon BASIC's live footprint is 105 of 115
+> pages, ten pages of margin), and a set of capabilities is designed but not yet built.
 > None of them changes how a task is written today.
 
 | Area | Status | Description |
