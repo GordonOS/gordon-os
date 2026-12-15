@@ -800,7 +800,7 @@ standard spelling can be typed and printed.
       `prolog.fnt` failing cleanly (a message, no switch, the interpreter still
       runs); the harness also asserts that no filesystem write it sees names a
       `.fnt` file (the session writes its record and nothing else)
-- [ ] VICE (with the user's yes): `run prolog`, type SHIFT+`-` and SHIFT+`=`
+- [x] VICE (with the user's yes): `run prolog`, type SHIFT+`-` and SHIFT+`=`
       -- the Prolog's screen shows `_` and `\`; `halt.`, then `type` a file
       with the two codes shows `gordon.fnt`'s glyphs and `setfont prolog`
       makes it show `_` and `\`; `setfont gordon` puts it back; `python
