@@ -55,7 +55,6 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
-| **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **P1 overlays** | a header field and task-side code through `fsread.lib`; **0 kernel bytes** ([plan](plans/overlays.md)) | yes — task code only | a few code pages for each big task: an estimated ~2-7 for `basic`, ~4-5 for `musedit` |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
@@ -785,7 +784,7 @@ decides whether it is usable.
 ## Remaining work from the Performance and Space plan
 
 The Performance and Space plan closed on 2026-12-12 with every recommended item landed; it
-lives outside the repo now (`Documents/GordonOSPlans/performance-and-space.md`). The five
+lives outside the repo now (`Documents/GordonOSPlans/performance-and-space.md`). The four
 below are the items it closed without starting that are still open. They keep the plan's
 design notes, and their figures are read from the tree. They keep the plan's rule: **one at a time, and a box is
 ticked only after the user has tested the item and said so.**
@@ -891,27 +890,6 @@ need the preload to accept a shorter file).
 
 **If it works.** A `sync` command that writes the REU image to USB, and setting the TOD
 clock from the RTC at boot (in the boot batch).
-
----
-
-### D2. New-task scaffold
-
-- [ ] Implemented and tested.
-
-**Effort:** Small.
-
-**Problem.** Adding a task means a header, an entry, a `tasks.json` row, regenerating the
-pipeline and, for the lazy libraries it loads, a `check-pool-budget.ps1` row. It is a recipe
-spread over several docs, chiefly
-[writing-relocatable-tasks.md](writing-relocatable-tasks.md).
-
-**How to implement.** `tools/new-task.ps1 -Name x -Kind tsk|com [-Libs filesys,string]`:
-copy a minimal template (header, entry, exit), add the `tasks.json` row, run
-`tools/gen-task-asm.ps1`, and print the remaining steps (`build-tasks`, `build-reu`, budget
-row).
-
-**Done when** a new "hello" task builds, seeds and runs using only the script and the steps
-it prints.
 
 ---
 
@@ -1178,18 +1156,17 @@ the ids do not sort.
 | **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 31 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
 | **2** | IPC wakeup (§1) | ~40 B of library code in `ipc.lib`'s own pages, 0 kernel | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
 | **3** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
-| **4** | New-task scaffold (D2) | a host script | Small, and it is the on-ramp the docs currently spread over four files |
-| **5** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
-| **6** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
-| **7** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
-| **8** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **9** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **10** | Overlays for `basic` and `musedit` (P1) | a header field and task-side code, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only thing that gives either big task room again |
-| **11** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
-| **12** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
-| **13** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **14** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
-| **15** | Docs housekeeping (D3) | none | Last, so it covers everything the other fourteen changed |
+| **4** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
+| **5** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
+| **6** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
+| **7** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
+| **8** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
+| **9** | Overlays for `basic` and `musedit` (P1) | a header field and task-side code, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only thing that gives either big task room again |
+| **10** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
+| **11** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
+| **12** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
+| **13** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
+| **14** | Docs housekeeping (D3) | none | Last, so it covers everything the other thirteen changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.

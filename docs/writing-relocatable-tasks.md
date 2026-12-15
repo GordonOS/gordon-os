@@ -12,6 +12,10 @@
 >
 > **New to this?** **[tutorial.md](tutorial.md)** walks the same material one
 > runnable step at a time. This document is the reference that walkthrough lands on.
+>
+> **In a hurry?** `tools/new-task.ps1 -Name hello -Kind tsk` writes a task that
+> builds and runs as it stands, and wires it into the build — see
+> [§10.1](#101-the-quick-way-toolsnew-taskps1).
 
 ---
 
@@ -26,7 +30,8 @@
 7. [Rules that apply to every task](#7-rules-that-apply-to-every-task)
 8. [Part A — writing a `.tsk` task](#8-part-a--writing-a-tsk-task)
 9. [Part B — writing a `.com` command](#9-part-b--writing-a-com-command)
-10. [Adding the task to the build](#10-adding-the-task-to-the-build)
+10. [Adding the task to the build](#10-adding-the-task-to-the-build) —
+    [10.1 The quick way: `tools/new-task.ps1`](#101-the-quick-way-toolsnew-taskps1)
 11. [Testing it on the machine](#11-testing-it-on-the-machine)
 12. [Troubleshooting](#12-troubleshooting)
 13. [Checklists](#13-checklists)
@@ -934,16 +939,12 @@ hi:                              // ENTRY — first label in the body
     sta kPtr+1
     jsr kPrintString
 
-    ldx #0
-hiEcho:
-    lda cmdArgsBuf,x             // the shell copies the args in, space-separated
-    beq hiEol
-    jsr kPrintChar               // clobbers kArg/kPtr/X/Y
-    inx
-    cpx #40                      // never loop past the buffer
-    bne hiEcho
-hiEol:
-    jsr kNewline
+    lda #<cmdArgsBuf             // the shell copies the args in, NUL-terminated
+    sta kPtr                     // (at most 37 characters); a kernel address,
+    lda #>cmdArgsBuf             // so no fixup
+    sta kPtr+1
+    jsr kPrintString             // one call: kPrintChar clobbers X/Y, so a loop
+    jsr kNewline                 // indexing the buffer in X would run away
 
 hiDone:
     lda #SYS_EXIT
@@ -990,7 +991,8 @@ hiArgMsg:
 ## 10. Adding the task to the build
 
 The pipeline is driven by **one manifest file**: `tools/tasks.json`. You do
-not edit the assembler files.
+not edit the assembler files. `tools/new-task.ps1` (§10.1) writes the entry for
+you, together with a starting wrapper and body.
 
 > The environment that runs this — the toolchain, the three build stages and
 the gates a change passes through — is [development.md](development.md).
@@ -1062,6 +1064,53 @@ the image layout stable.
 > parameter as the name expands to `Invalid directive`, and `.import source`
 > demands a string constant. So the per-task blocks cannot be produced inside
 > the assembler and are emitted as text instead.
+
+### 10.1 The quick way: `tools/new-task.ps1`
+
+One command creates a task that assembles, passes every build gate and runs, and
+does the bookkeeping this section describes:
+
+```bash
+pwsh -NoProfile -File tools/new-task.ps1 -Name hello -Kind tsk                                 # Linux/macOS
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/new-task.ps1 -Name hello -Kind tsk   # Windows
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-Name` | the `run` name or command word, and the stem of the FS name: `a`-`z` and `0`-`9`, a letter first, at most **7** characters (the REU FS caps a filename at 11, extension included) |
+| `-Kind` | `tsk` (a task, `src/tasks/dynamic/`) or `com` (a shell command, `src/tasks/cmd/`) |
+| `-Libs` | *(optional)* libraries for the header's `libMask`, by file stem: `-Libs time,string`. Names: `time`, `fswrite`, `fsread`, `gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult` |
+| `-Note` | *(optional)* one line describing the task; it goes into the wrapper's header comment and the manifest's `note` |
+
+What it does:
+
+1. Writes `<name>.asm` (the header: §4's fields, `HeaderTail`, and the
+   entry-first `.assert` of §7.1) and `<name>.inc` (the body):
+   - a **`.tsk`** allocates a hires-text surface, shows it with `kSwitchView` so
+     it has the display and the keyboard, prints one line and exits on `q` — the
+     shell comes back. It is `KF_RE_RUNNABLE`;
+   - a **`.com`** shares the shell's screen (`gettid` → `taskParent` →
+     `kShareScreen`), prints one line followed by any arguments, and exits. It
+     always declares `screen.lib`, because `kShareScreen` is in it.
+2. Appends the entry to the end of `tools/tasks.json` (§10: appending keeps the
+   image layout stable) and runs `tools/gen-task-asm.ps1`.
+3. For a `.com`, adds its `$LiveLazy` row to `tools/check-pool-budget.ps1`, so
+   the pool budget counts the `screen.lib` it loads.
+4. Prints what is left: `build-tasks.ps1`, `build-reu.ps1`, then `run <name>`
+   or the command word.
+
+It refuses, and writes nothing, when the name breaks the rules above, when the
+manifest already has the name or the FS name, when the wrapper or body file
+exists, or when a label the template defines (`<name>`, `<name>BinStart`,
+`<name>Msg`, …) is already defined anywhere under `src/` — every task is
+assembled in one run, in one global namespace.
+
+From there the files are yours: replace the body, keep the entry label first,
+and keep `libMask` in step with what the code calls (§6). When the code calls a
+**lazy** library, add the task's row to `$LiveLazy` in
+`tools/check-pool-budget.ps1` — which libraries a task loads is a property of
+its code, so the script cannot know it; when `-Libs` names a lazy library it
+prints the row to add.
 
 ---
 
@@ -1173,6 +1222,9 @@ Build-time failures you may meet:
 
 **New `.tsk`**
 
+`tools/new-task.ps1 -Name <name> -Kind tsk` (§10.1) gives you 1-5 and 7-10 in a
+task that already runs; then step 11, and step 6 when your code needs it.
+
 1. `src/tasks/dynamic/<name>.asm` (wrapper) + `<name>.inc` (body).
 2. Entry label first in the body; helpers and data after it.
 3. Unique label prefix; no `.pc` in the source.
@@ -1188,6 +1240,9 @@ Build-time failures you may meet:
 11. Build tasks → build REU → `run <name>`.
 
 **New `.com`**
+
+`tools/new-task.ps1 -Name <name> -Kind com` (§10.1) does 1-6 and adds the
+`$LiveLazy` row; then step 7.
 
 1. `src/tasks/cmd/<name>.asm` (wrapper) + `<name>.inc` (body).
 2. Same header rules, flags `$01`.

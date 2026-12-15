@@ -835,8 +835,10 @@ run `tools/gen-anim.py` over them. The full recipe — including how to produce 
 
 ## 9. Common jobs
 
-**Add a task or a command** — write the wrapper `.asm` and the body `.inc`, add **one**
-entry to `tools/tasks.json`, then `Build dynamic tasks + REU`. Full walkthrough:
+**Add a task or a command** — `tools/new-task.ps1 -Name <name> -Kind tsk|com` writes a
+wrapper `.asm` and a body `.inc` that build and run as they stand, appends the entry to
+`tools/tasks.json` and regenerates the pipeline files; then `Build dynamic tasks + REU`.
+By hand it is the same: the two files plus **one** manifest entry. Full walkthrough:
 [writing-relocatable-tasks.md](writing-relocatable-tasks.md) §8 (a `.tsk`), §9 (a
 `.com`), §10 (the manifest); a guided version of the same thing is
 [tutorial.md](tutorial.md).
