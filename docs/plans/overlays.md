@@ -30,7 +30,7 @@ The two big tasks gate the pool, and neither can grow:
 
 | Task | Code | Pages | Before another page | Pool footprint |
 |---|---:|---:|---:|---|
-| `basic` | 16,127 B | 63 | 1 B | 106 of 115 (code + `gfx.lib`, `fp.lib`, `fsread.lib`, `fswrite.lib`) |
+| `basic` | 16,095 B | 63 | 33 B | 106 of 115 (code + `gfx.lib`, `fp.lib`, `fsread.lib`, `fswrite.lib`) |
 | `musedit` | 18,147 B | 71 | 29 B | 109 of 115 (code + `sid.lib`, `sprite.lib`, `mouse.lib`, the file libraries, 9 `kMalloc` pages) |
 
 A feature of any size in either task costs a page that is not there, and `basic` needs 63

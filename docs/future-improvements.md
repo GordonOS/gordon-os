@@ -37,7 +37,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
 | Pool | 115 pages: `basic` **106** (margin 9), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 16,127 B (**1 B** before a 64th page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Task code | `basic` 16,095 B (**33 B** before a 64th page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -295,7 +295,7 @@ filesystems. From inside an image, nothing: `reufs.py` already moves files in an
   disk model.
 - Two filesystems then coexist, and nothing in the tree can copy between them — that bridge
   is a second project, not a detail.
-- the filesystem libraries (`fsread.lib` 413 B + `fswrite.lib` 2 005 B, 10 pool pages
+- the filesystem libraries (`fsread.lib` 413 B + `fswrite.lib` 2 046 B, 10 pool pages
   together) are the model for where a driver *would* live: a lazy library. But a driver that runs with the scheduler stopped is nothing like the existing
   libraries, none of which touch interrupt state.
 
@@ -1152,7 +1152,7 @@ exact `code − (pages−1)×256` figures today:
 | `edit` | 9,010 B | 36 | 50 B |
 | `musedit` | 18,147 B | 71 | 227 B |
 | `grview` | 577 B | 3 | 65 B |
-| `basic` | 16,127 B | 63 | 255 B |
+| `basic` | 16,095 B | 63 | 33 B |
 
 Only `musedit` and `basic` change what can coexist in the pool; the rest lower a task's
 footprint without clearing a placement that fails today. A page saved in `musedit` is the
