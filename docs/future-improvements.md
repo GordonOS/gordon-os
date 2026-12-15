@@ -55,7 +55,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
-| **C3 headless VICE** | no kernel bytes; a golden-image comparison and a workflow | yes | an end-to-end regression check that can run nightly |
+| **C3 headless VICE** | no kernel bytes; the session, the comparison and the workflow are in the tree, the golden is one VICE run | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
@@ -833,7 +833,20 @@ broken invariant.
 
 ### C3. Headless VICE smoke test
 
-- [ ] Implemented and tested.
+- [ ] Partly implemented and tested — see below.
+
+**Status:** the session and the harness around it are in the tree.
+`tests/vice/smoke.py` boots the image, types one fixed script (boot, `ver`, `help`,
+`ps`, `dir *.com`, `dir *.mus`, `attrib`, a refused `del`, `fsinfo`, `run basic` with
+its `DIR` and `exit`, a task with the display switched away and back and a `kill`,
+then `pool`), records the screen after each step and compares the whole log with
+`tests/vice/golden/smoke.txt`; `--update` rewrites that golden and `--selfcheck`
+proves the comparison catches a changed line without an emulator.
+`.github/workflows/vice.yml` builds the tree, installs VICE and `xvfb`, and runs the
+session nightly and on request. Still open: the golden itself, which only an emulator
+run can record (one `--update` run on a scratch image), and a first dispatch of the
+workflow to confirm the emulator installs from Ubuntu's multiverse and starts under
+`xvfb-run`.
 
 **Effort:** Medium to large — the driving already exists; the goldens do not.
 
@@ -1241,7 +1254,7 @@ the ids do not sort.
 | **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 31 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
 | **3** | IPC wakeup (§1) | ~40 B of library code in `ipc.lib`'s own pages, 0 kernel | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
 | **4** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
-| **5** | Headless VICE smoke test (C3) | no kernel bytes | Nothing else on this list is checked end to end; a golden-image run is the regression net for all of it |
+| **5** | Headless VICE smoke test (C3) | no kernel bytes; the session, the comparison and the workflow are in the tree, the golden is one VICE run | Nothing else on this list is checked end to end; a golden-image run is the regression net for all of it |
 | **6** | Kernel symbols in the VICE monitor (D1) | a build flag | Small, and it lowers the cost of every debugging session after it |
 | **7** | New-task scaffold (D2) | a host script | Small, and it is the on-ramp the docs currently spread over four files |
 | **8** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |

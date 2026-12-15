@@ -475,6 +475,15 @@ in the build: a change to `musedit`'s command tables, its duration model or one 
 generated includes has to fail a pull request, not wait for someone to run the task
 build.
 
+**Run nightly, and on request.** `.github/workflows/vice.yml` is the end-to-end half:
+it builds the tree, boots the fresh image in VICE under `xvfb-run` and compares the
+screen after each step of `tests/vice/smoke.py` with
+`tests/vice/golden/smoke.txt`, then runs the script's
+`--selfcheck`. It is separate because it needs an emulator, its ROMs and a display,
+and because a session takes minutes — but it is what makes a change to what the machine
+*prints* fail somewhere other than a person's screen. The goldens are committed and
+regenerated only by a deliberate `--update`.
+
 The cycle ceilings are what makes "faster" checkable in the other direction: a path
 that got *slower* fails, and raising a number in
 [cycle-ceilings.json](../tools/cycle-ceilings.json) is a deliberate commit with its

@@ -307,7 +307,7 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
 
 ## Rule 21: After a push, check CI and attend to it
 
-**A push is not finished when `git push` returns. Two workflows run on every push and pull request -- `gates` (the source-only half) and `build` (assembles the tree, then `verify-map`, `build-tasks`, `build-reu`, `check-reu-fs`, `measure-cycles --max` and `py65`) -- and a red run is a failed delivery, not a notification to ignore.**
+**A push is not finished when `git push` returns. Two workflows run on every push and pull request -- `gates` (the source-only half) and `build` (assembles the tree, then `verify-map`, `build-tasks`, `build-reu`, `check-reu-fs`, `measure-cycles --max` and `py65`) -- and a red run is a failed delivery, not a notification to ignore.** A third, `vice` (`.github/workflows/vice.yml`), runs the end-to-end smoke session nightly and on request: it boots the built image in VICE under `xvfb-run` and compares the screens with `tests/vice/golden/smoke.txt`, so it is not on the push path -- but a dispatch that comes back red is a failure to fix like any other.
 
 - **Check both runs after every push, and before handing the work over.** The GitHub Actions page, `gh run list --branch <branch> -L 4`, or the repo's `github-mcp-server` tools (`list_workflow_runs`, then `get_job_logs` with `failed_only`). A run still `in_progress` has not passed: wait for its conclusion.
 - **Read the failed STEP's log, not the summary.** The gate and the value that broke it are both in the log (`kNewline: 143 -> 145`, `STALE`, `FAILED`, `Process completed with exit code 1`). Fix the cause; do not re-run the workflow and hope it clears.
