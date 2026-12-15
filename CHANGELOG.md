@@ -9,7 +9,71 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the fifth preview.
+Latest release: `v1.2pr` — the sixth preview.
+
+---
+
+## v1.2pr — 2026-12-15 (preview release 6)
+
+Everything since `v1.2-preview-3`: a task can keep code it runs rarely in overlay files
+and bring it into a window inside its own image, `basic` gains a pool page, and five
+faults are fixed. `ver` still prints `v1.2pr` and `TASK_ABI` is still **9**, so a binary
+built for the previous preview keeps its job; the kernel and the task binaries were
+rebuilt and the REU image re-seeded.
+
+**Overlays**
+
+- `overlay.lib` (lib 13, lazy, 5 pool pages, shared and reentrant) loads a task's
+  overlays: `<stem>.ovl` holds the directory and `<stem>.ov1`..`<stem>.ov9` the code —
+  files of up to 64 KB, at most 31 overlays, each no bigger than a window of up to 4 KB
+  inside the task's own image
+- the build assembles each overlay at the window's address and derives its fixups
+  exactly as a task body's; `overlay.lib` adds the task's page delta to each one, so the
+  loader and the task's own file are untouched — no header field, no `TASK_ABI` change
+- `ovltest.com` is the shipped example: three overlays in two files (`ovltest.ovl`,
+  `ovltest.ov1`)
+- `tools/check-task-headers.py` refuses an overlay set beside a `KF_REENTRANT` task (its
+  instances share one code copy and so one window) and beside a library; the generator
+  refuses `overlays` on a `kind: "lib"` entry
+- `docs/lib-overlay.md` is the library's reference and task-guide §16 the task side;
+  `tests/py65/overlay_load.py` (33 checks) and `tools/py65overlay.py` cover the
+  directory, the load and the relocation
+
+**Space**
+
+- `basic` 63 -> **62** code pages (16,095 -> 15,854 B): its footprint is 105 pool pages
+  with a margin of 10, where it was 105 with a margin of 9. `musedit` is unchanged at 71
+  code pages, margin 6
+- `fp.lib` 70 B smaller: `fpExec` saves the stack pointer on entry and every error
+  restores it, so an error raised at any depth reaches the caller
+
+**Fixes** (each has its entry in `docs/bugs.md`)
+
+- `TAN` returned the right magnitude with a sign that depended on the argument's low
+  bits (#248)
+- a function defined with `DEF FN` was "undefined", or returned 0 (#249)
+- `basic` could die silently while program lines were being typed (#250)
+- `fp.lib` lost errors raised below a handler's own level, so `print exp(200*log(2))`
+  printed `200` and `POW` could hang (#251)
+- a deep GOSUB/FOR recursion in `basic` overran its stack page and killed the task, or a
+  neighbour: EhBASIC's stack floor is now 80 bytes, the depth the kernel's IRQ and
+  library calls need (#252)
+
+**Tooling and gates**
+
+- `tools/new-task.ps1` scaffolds a task, a command or an overlay set
+- `tools/gen-vice-labels.py` writes the kernel's labels for the VICE monitor
+- `measure-cycles.py` gains named cycle groups for the frame NMI, the loader and
+  `printString`, and the ceilings follow the paths they measure
+- the smoke session adds BASIC errors, a load refused for room and a second `musedit`
+  pair; the golden is 192 lines
+
+**Also**
+
+- the shell's built-in screen clear is `cls` (BASIC's spelling) instead of `clear`
+- **14** libraries, **26** commands and 56 library call entries in the image
+- the overlays plan is implemented, so it retires out of the repo to
+  `Documents/GordonOSPlans/` and `docs/future-improvements.md` loses what shipped
 
 ---
 
@@ -284,5 +348,6 @@ so the tag and the banner agree.
 | `v1.2-preview-1` | 2026-12-14 | the 115-page pool, `gfx.lib` at 25 pages and `mouse.lib` at 1, BASIC's text in `basic.msg` (63 code pages) and `musedit` at 71, the directory page tag, the 16 MB REU check, the cursor record kept in step; `ver` prints `v1.2pr` |
 | `v1.2-preview-2` | 2026-12-14 | read-only files, the `attrib` command, the `*` read-only marker in `dir` and BASIC's `DIR`; `ver` prints `v1.2pr` |
 | `v1.2-preview-3` | 2026-12-15 | the headless VICE smoke session, its golden log and the nightly `vice` workflow; `ver` prints `v1.2pr` |
+| `v1.2-preview-4` | 2026-12-15 | task overlays (`overlay.lib`, `ovltest`), `basic` at 62 code pages, five fixes, the shell's `cls`, `new-task.ps1` and the VICE labels; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
