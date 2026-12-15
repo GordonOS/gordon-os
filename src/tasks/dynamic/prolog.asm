@@ -9,10 +9,9 @@
 
 // Instance-buffer layout. Declared here because the header needs the size
 // before the body is imported; prolog.inc uses the same constants.
-.const PL_LINE      = 0         // 1 byte:  the typed line's length (0..40)
-.const PL_LINEBUF   = 1         // 40 bytes: the typed line, screen codes
-.const PL_LINE_MAX  = 40
-.const PL_DATA_SIZE = PL_LINEBUF + PL_LINE_MAX
+.const PL_LINEBUF   = 0         // 128 bytes: the line buffer (127 chars + NUL)
+.const PL_LINE_MAX  = 127
+.const PL_DATA_SIZE = PL_LINEBUF + PL_LINE_MAX + 1
 
 // The zero-page window this task keeps across a switch: the interpreter's hot
 // pointers (S2 on). $04-$23 leaves the low scratch, the library scratch and
@@ -28,7 +27,7 @@ prologBinStart:
     .word prologEnd - prologMain // +5:  code size (the entry is the first label)
     .byte PL_DATA_SIZE, PL_ZP_BASE, PL_ZP_LEN
                                  // +7:  data size, zero page base and length
-    .word 0                      // +10: libMask -- no libraries yet
+    .word (1 << LIB_STRING)      // +10: libMask -- string.lib (kReadString, kStrcmp), lazy
     .byte prologNameEnd - prologName // +12: name length
 prologName:
     .text "prolog"

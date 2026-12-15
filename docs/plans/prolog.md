@@ -332,9 +332,9 @@ S11's error handling deal with it.
 | source | `src/tasks/dynamic/prolog.asm` + `src/tasks/dynamic/prolog*.inc` |
 | origin | `$5000` (relocatable; the loader places it at a pool page) |
 | flags | `KF_RELOCATABLE | KF_NOT_EVICTABLE` (`$41`) -- a session with a 16 KB heap is not swapped out; `KF_TAKES_ARGS` (`$08`) is added in S12 for `run prolog family` |
-| `dataSize` | ~48-64 B: screen slot, exit request, file record, line state |
+| `dataSize` | 128 B: the 127-character line buffer with its terminator at offset 0 (S0), then the screen slot, exit request, file record and line state |
 | ZP window | a small one, `$04-$23` (32 B), not `basic`'s `$04-$EF`: the solver's hot pointers and the allocator cursors |
-| `libMask` | `LIB_FSREAD`, `LIB_FSWRITE` (S12), `LIB_OVERLAY` (S14); all lazy |
+| `libMask` | `LIB_STRING` (S0), `LIB_FSREAD` and `LIB_FSWRITE` (S12), `LIB_OVERLAY` (S14); all lazy |
 | `TASK_ABI` | unchanged (9) |
 | kernel | no change |
 
@@ -344,9 +344,10 @@ else: pinning keeps a later load from silently throwing the session away. The
 cost is like `musedit`: it loads when the pool can hold it.
 
 `run prolog` takes the display the way `basic` does: `kAllocScreen` for its own
-surface, `kSwitchView` to show it, and on the way out `kSwitchView` back to
-the parent and then `kFreeScreen` (the display owner must hand the display
-over before it frees a surface).
+surface, `kSwitchView` to show it. The way out is `SYS_EXIT`, and the syscall
+does the rest: `transferFocusAway` hands the display to the next live task
+while the surface still exists, and `sysExit` frees the surface itself -- a
+task that called `kFreeScreen` first would blank the display.
 
 ### 4.8 Overlays
 
@@ -376,9 +377,19 @@ a window check -- never inside unification.
 
 ### 4.9 The prompt, the answers, the errors
 
-- Prompt `?- `; input is a line of up to 128 characters, DEL to backspace, a
-  clause or a query may continue on the next line until the full stop; `%`
-  comments to the end of the line.
+- The banner is `GordonProlog`; the prompt is `?- `.
+- **The line editor is the kernel's own: `kReadString`** (string.lib, lazy, 5
+  pages, declared in `libMask`). It echoes, edits with the cursor keys and
+  DEL, draws the blinking cursor, returns Y = length and leaves the buffer
+  NUL-terminated; up to 127 characters. The prompt loop is the shell's: set
+  `kPtr` to the line buffer, `X` = max length, call, and on Y = 0 (an empty
+  line, or the task not owning the keyboard) yield and call again -- the line
+  is kept across a focus loss. Nothing is hand-written for the editing;
+  `halt.` is compared with `kStrcmp` in exact mode (`kArg` = 0 on every call).
+- There is no STOP key at the prompt: `kReadString` reports `$80+` keys as
+  nothing, so `halt.` is the exit. A clause or a query may continue on the
+  next line until the full stop (the prompt loops `kReadString` until the
+  reader has seen the `.`); `%` comments to the end of the line.
 - A query succeeds: bindings are printed one per line, `X = bob` with `writeq`
   quoting, then `;` waits for RETURN (more) or `.` (stop); when there are no
   more solutions, `false.`; a goal with no variables prints `true.`.
@@ -517,8 +528,8 @@ run `setfont prolog`; the guide (S16) says so.
 
 ### 4.12 What happens to the font on exit
 
-`halt.` and the STOP key leave through one path, and the font is the first
-thing that path puts back:
+`halt.` leaves through one path, and the font is the first thing that path
+puts back:
 
 - **The three bytes saved at start are written back into
   `FONT_REC_LO/MID/HI` under `sei`** -- the font that was installed when the
@@ -528,9 +539,8 @@ thing that path puts back:
 - **Nothing is redrawn.** A glyph is fetched when it is drawn, so the shell's
   screen is exactly as it was left; every surface a task draws after that uses
   the OS font again. The only glyphs that change belong to text drawn *during*
-  the session, and that text is on the Prolog's screen, which is handed back
-  and freed (step 3 of the exit path: `kSwitchView` to the parent, then
-  `kFreeScreen`, then `SYS_EXIT`).
+  the session, and that text is on the Prolog's screen, which the exit hands
+  back and frees (`SYS_EXIT`: `transferFocusAway`, then `freeScreen`).
 - **If a task switched the font mid-session** (`setfont c64low` from another
   terminal), the restore at exit is still the start font -- the bracket wins.
   The prompt-time re-assert of section 4.11 has already put the Prolog's font
@@ -629,10 +639,13 @@ tested; a step may be split into commits but not merged into the next.
 - [ ] `tools/tasks.json`: `prolog` / `prolog.tsk` / kind `tsk`, with the note
       of its footprint
 - [ ] `src/tasks/dynamic/prolog.asm`: the header (magic, `$41` flags, origin
-      `$5000`, data size, ZP window `$04-$23`), `libMask` empty, the entry
-- [ ] `src/tasks/dynamic/prolog.inc`: `kAllocScreen` + `kSwitchView`, a banner
-      and `?- `, a `kReadKey` echo loop, `halt.` leaves, the display handed
-      back before `kFreeScreen`, then exit
+      `$5000`, data size, ZP window `$04-$23`), `libMask` = `LIB_STRING`, the
+      entry
+- [ ] `src/tasks/dynamic/prolog.inc`: `kAllocScreen` + `kSwitchView` (the
+      blink reset under `sei`), the `GordonProlog` banner and `?- `, a line
+      read by the kernel's `kReadString` (`halt.` compared with `kStrcmp`),
+      and `halt.` leaving by `SYS_EXIT` (no `kFreeScreen`: the exit hands the
+      display away and frees the surface itself)
 - [ ] build and seed the image: `prolog.tsk` is in the REU image
 
 **Tests after S0.**
@@ -908,8 +921,9 @@ canonical form.
 
 **Build.** What the user touches.
 
-- [ ] the line editor: 128-character line, DEL, RETURN, continuation to the
-      full stop, `%` to end of line
+- [ ] the line read by `kReadString` (`kArg` not live across it; the reader
+      loops on Y = 0 with a `SYS_YIELD`), continuation to the full stop across
+      lines, `%` to end of line
 - [ ] the answer format of 4.9: bindings, `;` for more, `false.`, `true.`,
       `ok.` for a clause typed
 - [ ] error reporting with the line number, and the prompt returning
@@ -918,9 +932,8 @@ canonical form.
       at start from an in-image term list or from a REU file `prolog.pl`
 - [ ] DCG expansion (`-->`) in the reader if S14 has the room, otherwise a
       "later" item
-- [ ] `halt/0` and the STOP key leaving the task cleanly through the exit path
-      of section 4.12 (the font restored, the display handed back, the screen
-      freed)
+- [ ] `halt/0` leaving the task cleanly through the exit path of section 4.12
+      (the font restored, the display handed back, the screen freed)
 
 **Tests after S9.**
 
@@ -1175,9 +1188,10 @@ still passes at the new speed.
 - **The 256-byte CPU stack** is never used for interpreter state: any routine
   that is not a leaf must be flat or use the environment/choice stacks. A
   recursive 6502 routine is a bug in this task.
-- **Screen ownership.** The task takes the display and must hand it over
-  before `kFreeScreen`; an F-key switch away and back must find the prompt
-  usable.
+- **Screen ownership.** The task takes the display; its exit restores the font
+  and then calls `SYS_EXIT`, which hands the display to the next live task and
+  frees the surface (`kFreeScreen` is never called). An F-key switch away and
+  back must find the prompt usable.
 - **`_` and `\` touch the OS in two places.** Two keyboard shift values change
   for every task, and a fourth font (`prolog.fnt`) ships in the image. While
   the interpreter runs, the machine's font is `prolog.fnt` -- identical to

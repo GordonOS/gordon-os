@@ -72,7 +72,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
 - 46 of them have at least one call site in the current source tree; 10 have
   none.
-- **312 total call sites** found across `src/`.
+- **314 total call sites** found across `src/`.
 
 ## By library
 
@@ -82,7 +82,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
 | [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 43 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 23 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 25 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
@@ -419,8 +419,8 @@ rejected.
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
-| [`kStrcmp`](#kstrcmp) | `$E107` | 4 | 4 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
-| [`kReadString`](#kreadstring) | `$E060` | 2 | 2 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
+| [`kStrcmp`](#kstrcmp) | `$E107` | 5 | 5 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
+| [`kReadString`](#kreadstring) | `$E060` | 3 | 3 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
 | [`kStrlen`](#kstrlen) | `$E021` | 1 | 1 | Count the characters in a null-terminated string. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
@@ -444,24 +444,26 @@ rejected.
 
 `$E107` — Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call.
 
-**4 calls** across 4 file(s):
+**5 calls** across 5 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kReadString
 
 `$E060` — Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it.
 
-**2 calls** across 2 file(s):
+**3 calls** across 3 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kStrlen

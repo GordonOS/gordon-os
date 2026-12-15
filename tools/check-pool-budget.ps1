@@ -71,6 +71,7 @@ $LiveLazy = @{
     'shell'   = @('fsread.lib', 'string.lib')        # the boot target runs "runbatch boot"
     'basic'   = @('fsread.lib', 'fswrite.lib')       # opens its REU working file ("basicwrk")
     'edit'    = @('fsread.lib', 'fswrite.lib', 'string.lib', 'screen.lib')  # opens the document; hex task id
+    'prolog'  = @('string.lib')                      # kReadString at the prompt, kStrcmp on the line
     'grview'  = @('fsread.lib')                      # reads the .pic it was given
     'granim'  = @('fsread.lib')                      # opens the film's manifest, streams chunks
     'grpaint' = @('fsread.lib', 'fswrite.lib')       # resolves the band's image ("gpui.bin")
