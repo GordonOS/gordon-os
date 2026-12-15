@@ -30,11 +30,12 @@ fpCall:                 // local label in your task
 > namespace, and `basic.asm` already defines `fpGo`.
 
 - **Dispatch preserves Y** (it is the argument carrier for `BYTEF`).
-  A and X are stashed into the lib's ZP window on entry (needed by
-  `AYFC`), so they are clobbered by every call.
-- Every opcode returns through a trampoline with **C = 0**. Error exits
-  pop the trampoline and return **C = 1, A = error code** directly to
-  your `jsr`.
+  X (needed by `AYFC`) and the stack pointer are stashed into the lib's
+  ZP window on entry; A and X are clobbered by every call.
+- Every opcode returns through a trampoline with **C = 0**. An error,
+  however deep inside the handler it is raised, restores the stack
+  pointer saved on entry and returns **C = 1, A = error code** directly
+  to your `jsr`.
 - **Stack footprint:** trampoline (4 bytes) + the handlers' internal
   `jsr` levels ≈ 14–18 bytes — fine on a normal task stack.
 - No SEI/CLI, no kernel state touched: all mutable state lives in the

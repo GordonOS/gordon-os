@@ -696,7 +696,7 @@ while alive â€” the eager ones its `libMask` names plus the lazy ones it loads â
 | `fsread.lib` | 413 B | 2 |
 | `fswrite.lib` | 2046 B | 8 |
 | `gfx.lib` | 6314 B | 25 |
-| `fp.lib` | 2039 B | 8 |
+| `fp.lib` | 1969 B | 8 |
 | `string.lib` | 1155 B | 5 |
 | `sid.lib` | 4350 B | 17 |
 | `ipc.lib` | 1088 B | 5 |
