@@ -37,7 +37,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
 | Pool | 115 pages: `basic` **105** (margin 10), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 15,864 B (**8 B** before a 63rd page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Task code | `basic` 15,854 B (**18 B** before a 63rd page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -194,7 +194,7 @@ go" is decided — which is the precondition for any redirection, including to a
   what the shell already does, at a yield per retry — so the abstraction would buy syntax and
   lose nothing else.
 - **The pipe buffer has to live in REU.** A 256-byte pipe per end is pool *data*, and
-  `basic` has nine pool pages spare. The slot's 4 KB workspace (or a bank like the IPC frames) is the only
+  `basic` has ten pool pages spare. The slot's 4 KB workspace (or a bank like the IPC frames) is the only
   affordable home, which means a pipe is a DMA per refill, not a ring in RAM.
 - **The shell cannot hold it.** Its instance buffer is 174 B and fully used (line buffer plus
   the task header fields), so stream handles are kernel state or nothing.
@@ -245,7 +245,7 @@ nothing to do.
   the only existing timeout mechanism is the sleep countdown, which a device wait cannot use
   without losing the wake.
 - A per-task device table has nowhere to live: the shell's instance is 174 B and full, and
-  `basic` has nine pool pages spare.
+  `basic` has ten pool pages spare.
 - §2 (interruptible waits) and §6 (the crash hook) both want the same bytes as this item's
   `switchTask` change — the 29 B run after core part 1 — so they have to be sequenced, not
   batched.
@@ -772,12 +772,12 @@ agrees with BASIC instead of a second soft-float implementation.
   so linking its runtime into a task is permitted but makes that task GPL-3.0 — a decision,
   not a detail. llvm-mos is the most capable and by far the largest. SubC has no 6502 back
   end, so choosing it means writing one.
-- A libc in the pool competes with `basic`'s nine-page margin: it must be **lazy**, and the
+- A libc in the pool competes with `basic`'s ten-page margin: it must be **lazy**, and the
   first thing to prove is that a compiled hello-world is smaller than the assembly
   equivalent — otherwise the toolchain is a hobby, not a capability.
 
 **Room today.** Zero kernel bytes. The work is a host toolchain plus a runtime that lives in
-a library and in task code; the pool — 115 pages, with `basic` on margin 9 — is the budget that
+a library and in task code; the pool — 115 pages, with `basic` on margin 10 — is the budget that
 decides whether it is usable.
 
 ---
@@ -839,7 +839,7 @@ needed. The sketch below is the starting point that plan replaces.
 
 **Effort:** Large.
 
-**Problem.** Neither big task can grow: `basic`'s code has 8 B before a new page and
+**Problem.** Neither big task can grow: `basic`'s code has 18 B before a new page and
 `musedit`'s 29 B, so a feature of any size costs a page that is not there. The pool itself
 is no longer the constraint — `basic` has ten pages spare and `musedit` six — the
 binaries are.
@@ -937,8 +937,9 @@ it prints.
 > that choosing one disturbs neither list. Every figure is read from the built tree —
 > `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
 > `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
-> rather than recalled. O2, O5 and O7 are partly landed (see each item); the rest are not,
-> and none is in [Recommended order](#recommended-order) until one is chosen.
+> rather than recalled. O7 is done for the two tasks that gate the pool, O2 and O5 are partly
+> landed (see each item), the rest are not, and none is in
+> [Recommended order](#recommended-order) until one is chosen.
 
 ### O2. Shave one page off the libraries that gate the big tasks
 
@@ -1086,9 +1087,9 @@ from a crowded pool, and a deliberately starved pool reports the failure.
 
 ### O7. The cheapest task page-sheds
 
-- [ ] Partly implemented and tested — see below.
+- [x] Implemented and tested for `musedit` and `basic`, the two tasks that gate the pool; the other rows are optional.
 
-**Status:** `musedit` is done: it is 71 pages. Code that repeated another routine's exit now shares it (the walk's full-stack exit, the "no event" exits, the save refusals, the scratch-file open, the object pair's set-up), one routine that copied another is gone, and a dead `cmp #0`/`bcc` pair is dropped; no hot path got slower. `basic` is done: it is 62 pages. Calls followed by `rts` are tail jumps, loads of a value the register already holds are gone (`gxNum` returns the low byte in Y, so 53 reloads became `tya`), a branch over a `jmp` is one inverted branch, BOX and FILLBOX share one argument parser that ends in a `jmp` whose low byte each entry sets, and the input buffer sits behind the entry `jmp` at the start of the code, where it can never cross a page and needs no alignment padding; every change is as fast or faster. The rest of the table is open.
+**Status:** `musedit` is done: it is 71 pages. Code that repeated another routine's exit now shares it (the walk's full-stack exit, the "no event" exits, the save refusals, the scratch-file open, the object pair's set-up), one routine that copied another is gone, and a dead `cmp #0`/`bcc` pair is dropped; no hot path got slower. `basic` is done: it is 62 pages. Calls followed by `rts` are tail jumps, loads of a value the register already holds are gone (`gxNum` returns the low byte in Y, so 53 reloads became `tya`), a branch over a `jmp` is one inverted branch, BOX and FILLBOX share one argument parser that ends in a `jmp` whose low byte each entry sets, and the input buffer sits behind the entry `jmp` at the start of the code, where it can never cross a page and needs no alignment padding; every change is as fast or faster. The other rows lower only their own task's footprint and are open.
 
 **Effort:** Small per task.
 
@@ -1105,7 +1106,7 @@ exact `code − (pages−1)×256` figures today:
 | `edit` | 9,010 B | 36 | 50 B |
 | `musedit` | 18,147 B | 71 | 227 B |
 | `grview` | 577 B | 3 | 65 B |
-| `basic` | 15,864 B | 62 | 248 B |
+| `basic` | 15,854 B | 62 | 238 B |
 
 Only `musedit` and `basic` change what can coexist in the pool; the rest lower a task's
 footprint without clearing a placement that fails today. A page saved in `musedit` is the
@@ -1152,7 +1153,7 @@ check it.
   land between pieces unless a deferral flag is added; the row-offset/char-cache design is
   the sanctioned fix for the same cost.
 - **Moving `gfx.lib`'s 831-byte scratch out of the kernel.** It would cost four library
-  pages, against `basic`'s margin of four.
+  pages, against `basic`'s margin of ten.
 - **Removing the four zero-call API entries** (`kCursorAddr`, `kDynFree`, `kLibHold`,
   `kSpriteCollide`). At most ~50 B, at the cost of published API.
 - **Skipping the sleep scan or an ALIVE bitmask.** The counter is fragile state across eight
