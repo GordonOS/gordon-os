@@ -311,7 +311,7 @@ Shell built-ins (12): `help`, `cls`, `run`, `view`, `exit`, `fsinfo`, `print`,
 Command tasks (each a `.com` that runs on the shell's screen and exits):
 `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`,
 `rename`, `copy`, `del`, `attrib`, `compact`, `banner`, `sidrst`, `blink`, `keyrpt`, `speed`,
-`mouse`, `mtest`, `ws`, `fstest`, `ipctest` — 25 in the image.
+`mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest` — 26 in the image.
 
 `edit` is the full-screen text editor: 25×40, insert/overwrite, two-way scrolling with
 content-aware cursor movement, mark/copy/cut/paste and a document that grows on demand.
@@ -336,7 +336,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 ## 13. The kernel interface
 
 - **A jump table of documented entry points** (110 published entries: 56 resident calls and
-  the 54 library calls behind them) — `kPrintChar`,
+  the 56 library calls behind them) — `kPrintChar`,
   `kMalloc`, `kSpritePos`, `kReuToC64` and the rest — plus the `syscall` dispatcher for
   the operations that need a task-slot argument or a block.
 - **Every entry documents its clobbers.** On a 6502 that is the difference between

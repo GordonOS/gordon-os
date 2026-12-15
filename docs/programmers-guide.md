@@ -2533,7 +2533,7 @@ The shell (slot 1) is the interactive shell. Type a command and press RETURN. A 
 | `prio` | `prio <id> <0-5>` | Set priority; `0` pauses, `1-5` = CPU weight (values >5 clamp to 5) |
 | `view` | `view <id>` | Switch the display and keyboard focus to a task's screen |
 | `time` | `time` / `time hhmmss[am\|pm]` | Show the clock, or set it (6 digits, optional am/pm) |
-| `clear` | `clear` | Clear the shell screen |
+| `cls` | `cls` | Clear the shell screen |
 | `exit` | `exit` | Terminate this shell session (frees its screen) |
 
 **Task addressing: ID only.** `kill`, `pause`, `resume`, `prio` and `view` take the **decimal slot ID** from `ps` and nothing else — `kill 2`, never `kill threads`. There is no name lookup in the task table: the only name-based argument anywhere is `run <filename>`, which resolves a **file** in the REU FS. A `threadSpawn` child gets its own slot and therefore its own ID (`kill 3` stops `godzi.0`); killing the parent cascades to it. An out-of-range or non-ALIVE ID is refused with an error.

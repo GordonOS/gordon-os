@@ -292,9 +292,10 @@ overwrite `srcPtr`.
 
 **Status:** done. [lib-overlay.md](../lib-overlay.md), §16 of
 [writing-relocatable-tasks.md](../writing-relocatable-tasks.md) and the games guide document
-it; the manifest's readme names the field. Optional, not built: `tools/new-task.ps1 -Overlays <n>` to
-scaffold a task with a manager and one stub per overlay, and a dispatch-trampoline macro for
-tasks that enter many overlay routines through one table.
+it; the manifest's readme names the field. Optional, not built: the `-Overlays <n>` option of
+`tools/new-task.ps1` — which scaffolds a plain task or command — to write a task with a manager
+and one stub per overlay, and a dispatch-trampoline macro for tasks that enter many overlay
+routines through one table.
 
 ## Tests
 

@@ -413,7 +413,7 @@ resume <id>                Resume a paused task
 prio <id> <0-5>            Set scheduling priority (0 = paused)
 time                       Show current time
 time hhmmss [am|pm]        Set the clock
-clear                      Clear the screen
+cls                        Clear the screen
 view <id>                  Switch display to a task's screen
 exit                       Exit the shell
 

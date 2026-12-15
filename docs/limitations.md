@@ -24,7 +24,7 @@
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
 
 The space is spent on features, not on waste: **110 jump-table entries**, **213
-documented call addresses**, thirteen libraries, 14 syscalls, a dynamic loader,
+documented call addresses**, fourteen libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
 
