@@ -70,9 +70,9 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full —
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
-- 46 of them have at least one call site in the current source tree; 10 have
+- 47 of them have at least one call site in the current source tree; 9 have
   none.
-- **314 total call sites** found across `src/`.
+- **318 total call sites** found across `src/`.
 
 ## By library
 
@@ -82,7 +82,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
 | [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 43 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 25 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 29 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
@@ -418,20 +418,20 @@ rejected.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
-| [`kStrcmp`](#kstrcmp) | `$E107` | 5 | 5 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
+| [`kByteToHex`](#kbytetohex) | `$E027` | 17 | 5 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
+| [`kStrcmp`](#kstrcmp) | `$E107` | 6 | 5 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
 | [`kReadString`](#kreadstring) | `$E060` | 3 | 3 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
-| [`kStrlen`](#kstrlen) | `$E021` | 1 | 1 | Count the characters in a null-terminated string. |
+| [`kStrlen`](#kstrlen) | `$E021` | 2 | 2 | Count the characters in a null-terminated string. |
+| [`kStrcpy`](#kstrcpy) | `$E024` | 1 | 1 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
 | [`kSkipSpaces`](#kskipspaces) | `$E075` | 0 | 0 | Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string). |
-| [`kStrcpy`](#kstrcpy) | `$E024` | 0 | 0 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
 
 ### kByteToHex
 
 `$E027` — Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced).
 
-**16 calls** across 4 file(s):
+**17 calls** across 5 file(s):
 
 | File | Calls |
 |---|---:|
@@ -439,19 +439,20 @@ rejected.
 | `src/tasks/cmd/dir.inc` | 5 |
 | `src/tasks/cmd/ps.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kStrcmp
 
 `$E107` — Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call.
 
-**5 calls** across 5 file(s):
+**6 calls** across 5 file(s):
 
 | File | Calls |
 |---|---:|
+| `src/tasks/dynamic/prolog.inc` | 2 |
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/dir.inc` | 1 |
-| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kReadString
@@ -470,8 +471,18 @@ rejected.
 
 `$E021` — Count the characters in a null-terminated string.
 
+**2 calls** across 2 file(s):
+
+
+### kStrcpy
+
+`$E024` — Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator.
+
 **1 calls** across 1 file(s):
 
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kHexDigit
 
@@ -489,12 +500,6 @@ No call sites in the current source tree.
 ### kSkipSpaces
 
 `$E075` — Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string).
-
-No call sites in the current source tree.
-
-### kStrcpy
-
-`$E024` — Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator.
 
 No call sites in the current source tree.
 

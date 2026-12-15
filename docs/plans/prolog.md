@@ -695,26 +695,32 @@ cleanly.
 
 ### S2 -- cells, atoms, the heap
 
-**Build.** The data model.
+**Build.** The data model: `prolog-data.inc` (the region table and its asserts, the
+zero page window, the tag constants) and the routines in `prolog.inc`.
 
-- [ ] the constants: tag masks, `heapBase`, `heapTop`, `heapEnd`, and the
-      region table of 4.3 with its asserts
-- [ ] `atomIntern` / `atomName`, the pre-interned table
-- [ ] `allocCell`, the live bitmap, `mkAtom`, `mkInt`, `mkLong`, `mkStr`,
-      `mkRef`, the header word helpers, `deref`
-- [ ] a hidden self-test entry (a console word the tests recognise, e.g.
-      `?self-test`) so the py65 tests drive the routines through the built
-      binary rather than through labels
+- [x] the constants: tag masks, `plzHeapBase`/`plzHeapTop`/`plzHeapLim`, and the
+      region table of 4.3 with its asserts (the block is 64 pages, the regions
+      fill it exactly, the bitmap is one bit per cell)
+- [x] `plAtomIntern` / `plAtomSrcPtr` (kStrcmp in exact mode, kStrcpy into the
+      pool, kStrlen for the record size); the pre-interned names arrive with the
+      reader in S4
+- [x] `plAllocCells` (bump, and the live bitmap's bits set for the run),
+      `plMkNum` (canonical INT / three-cell LONG), `plMkAtom`, `plMkStr`,
+      `plMkRef`, `plHdrWord`/`plHdrArity`, `plDeref`
+- [x] a hidden self-test entry: the console word `selftest.` prints the checks
+      as hex lines (`atoms`, `ids`, `long`, `chain`, `unbound`, `oom`), so the
+      py65 tests drive the routines through the built binary rather than
+      through labels
 
 **Tests after S2.**
 
-- [ ] `python tests\py65\prolog_cells.py`: atom interning is idempotent; a
+- [x] `python tests\py65\prolog_cells.py`: atom interning is idempotent; a
       `LONG` is three cells and its value round-trips; `deref` follows a
       3-link chain to the term and stops on an unbound variable; the heap
       fills to the last cell and the next allocation reports out of memory;
       the region table's asserts hold
-- [ ] `python tests\run_py65.py` -- all ok
-- [ ] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`
+- [x] `python tests\run_py65.py` -- all ok
+- [x] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`
 
 **Done when** terms can be built, read back through `deref`, and the heap's
 end is a clean error.

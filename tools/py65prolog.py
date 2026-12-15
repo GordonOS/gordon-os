@@ -190,7 +190,7 @@ class Session:
     per call; `files` seeds the harness's filesystem. run() returns the screen text."""
 
     def __init__(self, lines=(), page=0x60, slot=3, root=None, files=None,
-                 no_screen=False, prompt="?- "):
+                 no_screen=False, no_malloc=False, prompt="?- "):
         self.root = root or ROOT
         with open(os.path.join(self.root, "tasks-out", "prolog.bin"), "rb") as fh:
             binary = fh.read()
@@ -230,6 +230,7 @@ class Session:
         self.files = Files(files)
         self.focused = True
         self.no_screen = no_screen
+        self.no_malloc = no_malloc
         self.surface = False
         self.viewed = None
         self.text_color = 0
@@ -610,7 +611,7 @@ class Session:
     def kByteToHex(self):
         v = self.mpu.a
         for i, nib in enumerate((v >> 4, v & 0x0F)):
-            self.mem[self._rd(KPTR) + i] = 0x30 + nib if nib < 10 else 1 + nib - 10
+            self.mem[self._rd(KPTR) + i] = (0x30 + nib) if nib < 10 else (1 + nib - 10)
         self._clobber(x=True, y=True, a=False)
         self._rts()
 
@@ -637,7 +638,7 @@ class Session:
 
     def kNibbleToHex(self):
         nib = self.mpu.a & 0x0F
-        self.mpu.a = 0x30 + nib if nib < 10 else 1 + nib - 10
+        self.mpu.a = (0x30 + nib) if nib < 10 else (1 + nib - 10)
         self.mpu.y = 0x99
         self._rts()
 
@@ -672,7 +673,7 @@ class Session:
     # --- memory and the syscalls ----------------------------------------------
     def kMalloc(self):
         pages = self.mpu.a
-        if pages == 0 or pages > self.malloc_pages_left:
+        if self.no_malloc or pages == 0 or pages > self.malloc_pages_left:
             self._cflag(1)
             self._clobber(y=True, kptr=False)
             for i in range(8):
