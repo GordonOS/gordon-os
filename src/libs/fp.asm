@@ -68,10 +68,10 @@ fpCode:
 .const fact_2  = $9b
 .const fact_3  = fact_2+1     // contiguous with fact_1/2 -- lab_2569/lab_26f4
                               // index fact_1-1+n
-.const adatal  = $9d          // series scratch (was $A4; hi must be $00)
-.const adatah  = $9e
-.const tempb   = $9f          // (was $78)
-.const cflag   = $a0          // sin/cos/tan quadrant flag (was $63)
+.const adatal  = $9d          // series scratch: a packed float, $9D-$A0 (hi must be $00)
+.const tempb   = $a1          // divide remainder high byte, clear of adatal's 4 bytes
+.const cflag   = $a2          // sin/cos/tan quadrant flag: TAN reads it after SIN's
+                              // series has packed its argument into adatal
 .const fac2_r  = $a3          // EhBASIC address
 .const rbyte4  = $a4          // rnd LFSR state -- ASCENDING run of 4 (was
 .const rbyte1  = $a5          //   $D8-$DB): lab_rnd packs fac1 at rbyte4
@@ -108,6 +108,7 @@ fpCode:
 .assert "fp lib ZP start in window", (itempl >= FP_ZP_BASE) ? 1 : 0, 1
 .assert "fp lib ZP end in window", (fpPwTmp + 4 < FP_ZP_END) ? 1 : 0, 1
 .assert "fp lib scratch no overlap", (fact_3 < fac2_r) ? 1 : 0, 1
+.assert "fp lib: tempb and cflag clear of adatal's packed float", (tempb > adatal + 3 && cflag > adatal + 3 && cflag < fac2_r && tempb < fac2_r) ? 1 : 0, 1
 
 // --- constants ---
 fpOne:
