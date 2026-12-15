@@ -69,6 +69,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends vice xvfb
           command -v x64sc
           ls /usr/share/vice
+          ls /usr/share/vice/C64 || true
+
+      - name: C64 ROMs
+        run: |
+          set -eu
+          for f in kernal-901227-03.bin basic-901226-01.bin chargen-901225-01.bin; do
+            if [ -f "/usr/share/vice/C64/$f" ]; then
+              echo "found /usr/share/vice/C64/$f"
+            else
+              echo "missing /usr/share/vice/C64/$f"
+            fi
+          done
 
       - name: py65 (the task build's pitch gate) and Pillow (tools/shots.py decodes the screen with it)
         run: python -m pip install --disable-pip-version-check py65 pillow
