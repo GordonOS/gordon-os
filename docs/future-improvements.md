@@ -56,7 +56,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
-| **P1 overlays** | `overlay.lib` (lib 13, 5 pool pages, 18 kernel bytes for its entries) and build-pipeline support ([plan](plans/overlays.md)) | yes — task code and tools only | any task can keep rarely run code in the REU: an estimated 1-6 pages for `basic`, 4-6 for `musedit` if they adopt it |
+| **P1 overlays** (**done**) | `overlay.lib` (lib 13, 5 pool pages, 18 kernel bytes for its entries) and build-pipeline support ([plan](plans/overlays.md)) | yes — task code and tools only | any task can keep rarely run code in the REU: an estimated 1-6 pages for `basic`, 4-6 for `musedit` if they adopt it |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
 
@@ -830,7 +830,7 @@ broken invariant.
 
 ### P1. Overlays for relocatable tasks
 
-- [ ] Partly implemented and tested — see below.
+- [x] Implemented and tested.
 
 **Plan:** [plans/overlays.md](plans/overlays.md). **Library:** [lib-overlay.md](lib-overlay.md).
 **Use:** [writing-relocatable-tasks.md §16](writing-relocatable-tasks.md#16-overlays).
@@ -838,8 +838,9 @@ broken invariant.
 **Status:** built and tested on `ovltest.com` — three overlays in two overlay files; nine
 checks in VICE, 33 in `tests/py65/overlay_load.py`, three cycle ceilings. A task keeps its
 overlays in up to ten files of 64 KB beside its task file, loaded into a window in its image
-by `overlay.lib` (lib 13, lazy, 5 pool pages, shared and reentrant). Open: the overlay report
-and `new-task.ps1 -Overlays`. No shipped task uses it yet.
+by `overlay.lib` (lib 13, lazy, 5 pool pages, shared and reentrant). No shipped task uses it yet; the
+plan names three optional tools that are not built (an overlay report, `new-task.ps1 -Overlays`, a
+dispatch-trampoline macro).
 
 **Effort:** Large.
 
@@ -1107,7 +1108,7 @@ the ids do not sort.
 | **6** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **7** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
 | **8** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **9** | Overlays for relocatable tasks (P1) | `overlay.lib` (5 pool pages, 18 kernel bytes) and build support; the design is [plans/overlays.md](plans/overlays.md) | The only mechanism that lowers a task's peak footprint; `basic` and `musedit` can adopt it when they need room |
+| **9** | Overlays for relocatable tasks (P1) — **done** | `overlay.lib` (5 pool pages, 18 kernel bytes) and build support; the design is [plans/overlays.md](plans/overlays.md) | The only mechanism that lowers a task's peak footprint; `basic` and `musedit` can adopt it when they need room |
 | **10** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
 | **11** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **12** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |

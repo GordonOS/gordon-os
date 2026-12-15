@@ -4,8 +4,8 @@
 > relocatable task can keep code it runs rarely in the REU and bring it into a window in its
 > own image when it is needed. It is built and tested on `ovltest.com`: the library is
 > [lib-overlay.md](../lib-overlay.md), how a task uses it is §16 of
-> [writing-relocatable-tasks.md](../writing-relocatable-tasks.md). This plan keeps the
-> reasoning, the measurements and the work left. It converts no existing task: `basic` and
+> [writing-relocatable-tasks.md](../writing-relocatable-tasks.md). This plan is done; it keeps the
+> reasoning and the measurements, and names three optional tools that are not built. It converts no existing task: `basic` and
 > `musedit`, the two tasks that gate the pool, are worked through as examples.
 >
 > Figures are read from the built tree: code sizes and fixup counts from `tasks-out/*.bin`,
@@ -252,15 +252,16 @@ library.
 
 ## Phases
 
-### Phase 0 — the overlay report
+### Phase 0 — the overlay report (optional, not built)
 
-- [ ] Implemented and tested.
+- [x] Not needed for the facility: a task's author finds an overlay's state, calls and
+  references by hand, and the run-time guard refuses a change under a live overlay.
 
 - `tools/overlay-report.py <task> <label-pattern>...`: from `tools/assemble-tasks.sym` and the
   task's sources, per candidate group: its size; the **state** inside it (labels written by
   `sta`/`stx`/`sty`/`inc`/`dec`/`rol`/`ror`/`asl`/`lsr`, and self-modified operands); every
   **call and jump out** of the group, marked returning or not; every **reference into** it from
-  outside. Any task, any grouping. Not built.
+  outside. Any task, any grouping.
 
 ### Phase 1 — the build pipeline and the file format
 
@@ -287,11 +288,11 @@ overwrite `srcPtr`.
 
 ### Phase 3 — the tools and the documentation
 
-- [ ] Partly implemented and tested — see below.
+- [x] Implemented and tested.
 
-**Status:** [lib-overlay.md](../lib-overlay.md), §16 of
+**Status:** done. [lib-overlay.md](../lib-overlay.md), §16 of
 [writing-relocatable-tasks.md](../writing-relocatable-tasks.md) and the games guide document
-it; the manifest's readme names the field. Still open: `tools/new-task.ps1 -Overlays <n>` to
+it; the manifest's readme names the field. Optional, not built: `tools/new-task.ps1 -Overlays <n>` to
 scaffold a task with a manager and one stub per overlay, and a dispatch-trampoline macro for
 tasks that enter many overlay routines through one table.
 
@@ -308,7 +309,7 @@ tasks that enter many overlay routines through one table.
 ## Risks
 
 - **A missed call path breaks rule 1** (an overlay replaced while on the stack). The run-time
-  guard refuses rather than corrupts; the overlay report (Phase 0) is the design-time check.
+  guard refuses rather than corrupts; the overlay report (Phase 0, not built) would be the design-time check.
 - **A missed stack reset** leaves the depth set and every later change refused: a loud failure.
 - **State left in an overlay** resets silently when it is reloaded.
 - **An overlay file changes under a running task** (deleted, or another copied over it). The
