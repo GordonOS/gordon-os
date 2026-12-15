@@ -915,8 +915,8 @@ clock from the RTC at boot (in the boot batch).
 > that choosing one disturbs neither list. Every figure is read from the built tree —
 > `tools/verify-map.ps1` (kernel runs), `tools/check-pool-budget.ps1` (live footprints),
 > `tools/measure-cycles.py` (cycles) and the code-size field of each `tasks-out/*.bin` —
-> rather than recalled. O7 is done for the two tasks that gate the pool, O2 and O5 are partly
-> landed (see each item), the rest are not, and none is in
+> rather than recalled. O7 is done for the two tasks that gate the pool, O2 is partly
+> landed (see the item), the rest are not, and none is in
 > [Recommended order](#recommended-order) until one is chosen.
 
 ### O2. Shave one page off the libraries that gate the big tasks
@@ -1012,56 +1012,9 @@ rasterising; semantics stay identical.
 slow condition, restore `cursorOn` and `jmp printString` so the existing routine finishes
 the string. No bytes leave the ABI-pinned `$E11A` band.
 
-**Done when** a new `measure-cycles.py --only string` group shows the saving, screen output
-is byte-identical for the existing test sessions, and the new ceilings are in
+**Done when** the `measure-cycles.py --only string` group shows the saving, screen output
+is byte-identical for the existing test sessions, and the lowered ceilings are in
 `tools/cycle-ceilings.json`.
-
-### O5. Cycle groups and ceilings for the paths that have none
-
-- [ ] Partly implemented and tested — see below.
-
-**Status:** the `dir` group is in: `kReuDirEntry` on a held page, on another page and over
-all 512 slots, each with a ceiling. The `frame`, `load` and `string` groups are not.
-
-**Effort:** Small to medium.
-
-**Problem.** `tools/measure-cycles.py` measures `switch`, `irq`, `text`, `scroll`, `reu` and
-`dir`. There is no group for the NMI frame service, the loader/evict path, or `printString` —
-which are exactly the paths O2, O4 and O6 touch.
-
-**What it buys.** Every candidate above becomes provable before and after, and CI's
-`--max tools/cycle-ceilings.json` guards it from then on. `tests/py65/frame_service.py`
-already shows how to set the NMI state the harness needs.
-
-**How.** Add `--only frame|load|string` groups, a row per path in
-`tools/cycle-ceilings.json`, and (for `load`) a fixed fixture binary so the measured task
-does not drift. Keep the ROWS labels stable — the ceiling file matches on them.
-
-**Done when** the new groups reproduce from a clean build and a renamed case fails `--max`.
-
-### O6. `musedit`: the player's windows on demand
-
-- [ ] Implemented and tested.
-
-**Effort:** Medium.
-
-**Problem.** `musedit`'s nine `kMalloc` pages are three editor read windows plus three for
-each player stream. All nine are allocated at startup, so the task carries the player's six
-while it is only editing.
-
-**What it buys.** Six pages at rest (`musedit` 109 → 103; the play-time peak is unchanged),
-which is the state the editor is in almost all the time. A play already evicts the shell, so
-the allocation happens in the loosest pool the editor ever sees.
-
-**How.** Allocate the player's six windows when a play starts (in the music child's setup)
-and free them when it stops. The editor's own three stay. Each stream names its own three.
-
-**Traps.** A play that cannot allocate must report. `musedit` currently reports a missing
-child slot as `? no player` with no cause; that message must distinguish "no child" from
-"no pool pages".
-
-**Done when** `pool` shows the lower resting footprint, a mono and a pair play both work
-from a crowded pool, and a deliberately starved pool reports the failure.
 
 ### O7. The cheapest task page-sheds
 
@@ -1140,6 +1093,10 @@ check it.
   base in a second pointer would take the loop from ~90 to ~55 cycles a fixup, about 70 ms
   off `musedit`'s load. The loader block has no free byte, so the rewrite would likely
   take resident kernel bytes, and a once-per-load saving nobody notices is not worth them.
+- **`musedit`'s player windows on demand.** Allocating the player's six `kMalloc` pages only
+  while a tune plays would lower `musedit`'s resting footprint from 109 to 103 pages, but a
+  play can start at any moment and takes them back, so nothing else could count on those
+  pages while `musedit` is resident. Overlays (P1) are the change that gives it room.
 - **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,037
   fixups but drops validation of the one input the loader cannot trust.
 

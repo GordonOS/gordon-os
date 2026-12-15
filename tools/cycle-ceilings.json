@@ -31,5 +31,20 @@
 
     "kReuDirEntry, a slot on a page the buffer does not hold": 774,
     "kReuDirEntry, a slot on the page the buffer holds": 432,
-    "kReuDirEntry, all 512 slots": 240357
+    "kReuDirEntry, all 512 slots": 240357,
+
+    "frame NMI, nothing to do (no colour, no sprites, no hook)": 262,
+    "frame NMI, a colour change pending": 305,
+    "frame NMI, eight sprites published": 865,
+    "frame NMI, the display owner's frame hook (a bare rts)": 284,
+    "frame NMI, late (an REU transfer held it): nothing applied": 131,
+
+    "dlLoadCore, a 1 KB task with 32 fixups, empty pool": 6548,
+    "dlLoadCore, a 4 KB task with 256 fixups, empty pool": 37762,
+    "allocFromPool, 16 pages, every other page used (no fit)": 833,
+    "dlEvict, one 16-page task, no libraries or blocks": 1996,
+    "dlEvict, one 16-page task with an 8-page program-RAM block": 5078,
+
+    "printString, 10 characters": 6191,
+    "printString, 30 characters": 18015
 }
