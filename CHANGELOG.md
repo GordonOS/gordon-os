@@ -9,7 +9,45 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the fourth preview.
+Latest release: `v1.2pr` — the fifth preview.
+
+---
+
+## v1.2pr — 2026-12-15 (preview release 5)
+
+Everything since `v1.2-preview-2`: the whole machine gets a regression net. Nothing
+in the kernel, a task, a library or the REU image changed — the binaries and the image
+are the ones the last preview shipped, `ver` still prints `v1.2pr` and `TASK_ABI` is
+still **9**.
+
+**The smoke session**
+
+- `tests/vice/smoke.py` boots the image, types one fixed script — boot, `ver`, `help`,
+  `ps`, `dir *.com`, `dir *.mus`, `attrib`, a refused `del`, `fsinfo`, `run basic`
+  with its `DIR` and `exit`, a task with the display switched away and back and a
+  `kill`, then `pool` — records the screen after each step and compares the whole log
+  with `tests/vice/golden/smoke.txt` (136 lines); a difference is a unified diff and
+  exit 1
+- `--update` rewrites the golden, `--selfcheck` proves the comparison catches a
+  changed line and a missing one without an emulator
+- the screen is the character matrix decoded through `charsets/gordon.fnt`; the block
+  cursor's own cell is blanked by position (the video matrix's tail, `$07E8`/`$07E9`)
+  so an idle screen settles, and each step waits for the screen to stop changing
+  instead of sleeping a fixed time
+
+**Run by CI**
+
+- `.github/workflows/vice.yml` builds the tree, installs VICE and `xvfb`, runs the
+  session under `xvfb-run` nightly at 03:41 UTC and on request, then the selfcheck
+- Ubuntu's `vice` package ships no C64 ROMs, so the workflow unpacks the three it
+  needs (`kernal-901227-03.bin`, `basic-901226-01.bin`, `chargen-901225-01.bin`) from
+  the repository secret `C64_ROMS_B64` and says exactly what to add when it is absent
+- `docs/future-improvements.md` loses C3 — the last item of the closed plan's tail that
+  was still open — and `tests/README.md` and `docs/development.md` describe the session,
+  its golden and the secret
+- the figures a release changes are corrected in `docs/memory-map.md`,
+  `docs/architecture.md`, `docs/plans/overlays.md` and the plan: `basic` 16,095 code
+  bytes (33 B before a 64th page), `fswrite.lib` 2,046 B, 25 commands in the image
 
 ---
 
@@ -245,5 +283,6 @@ so the tag and the banner agree.
 | `v1.1-preview-1` | 2026-12-13 | the two-chip player (`sid.lib` pairs, `sidplay` modes, `musedit` on a pair) and the holiday demo with `fuguegm`; `ver` prints `v1.1pr` |
 | `v1.2-preview-1` | 2026-12-14 | the 115-page pool, `gfx.lib` at 25 pages and `mouse.lib` at 1, BASIC's text in `basic.msg` (63 code pages) and `musedit` at 71, the directory page tag, the 16 MB REU check, the cursor record kept in step; `ver` prints `v1.2pr` |
 | `v1.2-preview-2` | 2026-12-14 | read-only files, the `attrib` command, the `*` read-only marker in `dir` and BASIC's `DIR`; `ver` prints `v1.2pr` |
+| `v1.2-preview-3` | 2026-12-15 | the headless VICE smoke session, its golden log and the nightly `vice` workflow; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
