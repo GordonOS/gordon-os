@@ -482,7 +482,11 @@ screen after each step of `tests/vice/smoke.py` with
 `--selfcheck`. It is separate because it needs an emulator, its ROMs and a display,
 and because a session takes minutes — but it is what makes a change to what the machine
 *prints* fail somewhere other than a person's screen. The goldens are committed and
-regenerated only by a deliberate `--update`.
+regenerated only by a deliberate `--update`. Ubuntu's `vice` package ships no C64 ROMs,
+so the workflow takes them from the repository secret `C64_ROMS_B64` (base64 of a
+gzip'd tar of the three ROM files, unpacked into `~/.local/share/vice/C64`) and fails
+with that instruction when the secret is absent; [tests/README.md](../tests/README.md)
+has the recipe.
 
 The cycle ceilings are what makes "faster" checkable in the other direction: a path
 that got *slower* fails, and raising a number in

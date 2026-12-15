@@ -55,7 +55,6 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
-| **C3 headless VICE** | no kernel bytes; the session, the golden and the workflow are in the tree | yes | an end-to-end regression check that can run nightly |
 | **D1 VICE symbols** | a build flag and a `-moncommands` file; **0 kernel bytes** | yes | breakpoints and disassembly by name |
 | **D2 new-task scaffold** | a host script only | yes | a task that builds, seeds and runs from one command |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
@@ -831,50 +830,6 @@ broken invariant.
 
 ---
 
-### C3. Headless VICE smoke test
-
-- [ ] Partly implemented and tested — see below.
-
-**Status:** the session, its golden and the workflow are in the tree.
-`tests/vice/smoke.py` boots the image, types one fixed script (boot, `ver`, `help`,
-`ps`, `dir *.com`, `dir *.mus`, `attrib`, a refused `del`, `fsinfo`, `run basic` with
-its `DIR` and `exit`, a task with the display switched away and back and a `kill`,
-then `pool`), records the screen after each step and compares the whole log with
-`tests/vice/golden/smoke.txt` (136 lines, recorded with `--update` and reproduced
-byte for byte by the next run). The block cursor's cell is blanked by position --
-it is written into the character matrix, so an idle screen never settles otherwise,
-and `cursorCol`/`cursorRow` are the line editor's, not the matrix tail's.
-`--selfcheck` proves the comparison catches a changed line and a missing one without
-an emulator, and deleting one tune from a copy of the image made a run exit 1 with a
-four-line diff. `.github/workflows/vice.yml` builds the tree, installs VICE and
-`xvfb`, and runs the session nightly and on request. Still open: a first dispatch of
-the workflow, to confirm the emulator installs from Ubuntu's multiverse and starts
-under `xvfb-run`.
-
-**Effort:** Medium to large — the driving already exists; the goldens do not.
-
-**Problem.** Behaviour across the whole system (boot, the shell, commands, display switches)
-is checked by hand.
-
-**What it solves.** An end-to-end regression check that can run nightly.
-
-**How to implement.** Build on `tools/vice-drive.py` (binary monitor, typing) and
-`tools/shots.py` (captures): boot a fresh image, wait for the prompt, run a script of
-commands (`ver`, `ps`, `dir`, `run sprdemo`, F-key switches, `kill`), capture each screen
-and compare with golden images (turn the cursor blink off first, or mask its cell). On Linux
-CI, run VICE under `xvfb-run`.
-
-`tests/vice/` already holds the sessions to draw from — `session.py`, `shell.py`,
-`musedit.py`, `basic.py`, `shell-compact.py`, `shell-fscheck.py`, `fine-scroll.py`,
-`frame-hook.py`, `raster-split.py`, `shot.py` — each of which boots, drives and asserts.
-What is missing is the golden-image comparison, one script that runs a session end to end,
-and a workflow that runs it headless.
-
-**Done when** a scripted session passes against goldens and a deliberately broken command
-fails it.
-
----
-
 ### P1. Overlays for `basic` and `musedit`
 
 - [ ] Implemented and tested.
@@ -1257,20 +1212,19 @@ the ids do not sort.
 | **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 31 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
 | **3** | IPC wakeup (§1) | ~40 B of library code in `ipc.lib`'s own pages, 0 kernel | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
 | **4** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
-| **5** | Headless VICE smoke test (C3) | no kernel bytes; the session, the golden and the workflow are in the tree | Nothing else on this list is checked end to end; a golden-image run is the regression net for all of it |
-| **6** | Kernel symbols in the VICE monitor (D1) | a build flag | Small, and it lowers the cost of every debugging session after it |
-| **7** | New-task scaffold (D2) | a host script | Small, and it is the on-ramp the docs currently spread over four files |
-| **8** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
-| **9** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
-| **10** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
-| **11** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **12** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **13** | Overlays for `basic` and `musedit` (P1) | a header field and task-side code, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only thing that gives either big task room again |
-| **14** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
-| **15** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
-| **16** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **17** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
-| **18** | Docs housekeeping (D3) | none | Last, so it covers everything the other sixteen changed |
+| **5** | Kernel symbols in the VICE monitor (D1) | a build flag | Small, and it lowers the cost of every debugging session after it |
+| **6** | New-task scaffold (D2) | a host script | Small, and it is the on-ramp the docs currently spread over four files |
+| **7** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
+| **8** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
+| **9** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
+| **10** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
+| **11** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
+| **12** | Overlays for `basic` and `musedit` (P1) | a header field and task-side code, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only thing that gives either big task room again |
+| **13** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
+| **14** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
+| **15** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
+| **16** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
+| **17** | Docs housekeeping (D3) | none | Last, so it covers everything the other sixteen changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.

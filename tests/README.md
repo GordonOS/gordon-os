@@ -151,6 +151,14 @@ check. `.github/workflows/vice.yml` runs the session nightly and on request, hea
 under `xvfb-run` — it needs an emulator and its ROMs, which is why it is a workflow of
 its own and not a step in `build.yml`.
 
+The emulator comes from Ubuntu's `vice` package, which ships **no C64 ROMs**, so the
+workflow unpacks the three it needs — `kernal-901227-03.bin`, `basic-901226-01.bin`
+and `chargen-901225-01.bin` — from the repository secret `C64_ROMS_B64`: base64 of a
+gzip'd tar holding those three files, dropped into `~/.local/share/vice/C64`. On a
+workstation VICE already has them, and nothing else uses the secret. Without it the
+workflow's "C64 ROMs for VICE" step fails with that instruction, before the emulator
+ever starts.
+
 `tests/vice/vicetest.py` is the shared harness: boot, the binary monitor, keys,
 screen capture and display switching. It reads every kernel address from the symbol
 file, so the scripts follow the layout of the build they run against.
