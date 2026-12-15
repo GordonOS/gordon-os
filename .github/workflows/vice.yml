@@ -70,8 +70,8 @@ jobs:
           command -v x64sc
           ls /usr/share/vice
 
-      - name: Pillow (tools/shots.py decodes the screen with it)
-        run: python -m pip install --disable-pip-version-check pillow
+      - name: py65 (the task build's pitch gate) and Pillow (tools/shots.py decodes the screen with it)
+        run: python -m pip install --disable-pip-version-check py65 pillow
 
       - name: Kernel, tasks and a scratch REU image
         run: |
