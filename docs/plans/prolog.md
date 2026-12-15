@@ -411,9 +411,16 @@ slots. Five tokens need the two characters: `_` and `_Name`, `\+`, `\=`, `\==`,
 **The keys**, in the kernel's table: `keyTableShift`, SHIFT+`-` -> `$60` and
 SHIFT+`=` -> `$A0`. Two values in an existing table -- no byte added, so the
 `$E11A` band's pinned addresses do not move and `verify-map.ps1` still prints
-`free total 312` and `34` pockets. No task can do this itself: the
-kernel's scanner owns the matrix and the queue, and `kReadKey` delivers one code
-per key, so without the table a task cannot tell SHIFT+`-` from `-`.
+`free total 312` and `34` pockets. No task can do this itself: the kernel's
+scanner owns the matrix and the queue, and `kReadKey` delivers one code per key,
+so without the table a task cannot tell SHIFT+`-` from `-`.
+
+Both keys are free today: the `-` entry in `keyTableShift` is `$2D` and the `=`
+entry is `$3D`, each the same code as its unshifted key. The other shift slots
+that do nothing today are SHIFT+`0`, SHIFT+`+`, SHIFT+`^`, SHIFT+`*`, SHIFT+ the
+POUND key and SHIFT+ the left-arrow key; SHIFT+`@` and SHIFT+`C=` give `$00`,
+which is what an empty key queue reads as, so they are no use. Unshifted `-` and
+`=` keep their own codes.
 
 **The glyphs, in `prolog.fnt`.** `tools/seed-font.ps1` writes a fourth charset,
 `charsets/prolog.fnt`: a byte copy of `gordon.fnt` with two glyphs drawn in --
