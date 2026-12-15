@@ -51,6 +51,28 @@ tasks, ISO streams and exceptions, floating point.
   expected answers in `tests/prolog/` (section 5.2). It is not part of the
   build.
 
+### Provenance -- whose 6502 is it
+
+**Written for this plan, in GordonOS's own assembly** (KickAssembler, the
+relocatable-task shape of `basic`, `musedit`, `edit` and `ovltest`). No
+third-party code is copied: micro-PROLOG has no licence and is Z80, and the two
+ideas worth having from it (a mark-and-collect collector, a stack-based
+evaluator) are writing, not bytes. What the tree already has is the template
+for every OS-facing piece -- the screen take-and-hand-back, the key loop, the
+line editor's key handling, `kMalloc`/`kFree` discipline, the save through a
+temporary name and a rename, the overlay manifest, the py65 harness
+(`tools/py65overlay.py`, `tests/py65/overlay_load.py`) and the test-session
+shape (`tests/vice/basic-paths.py`).
+
+`UlrikHjort/C64-Prolog` (MIT) is read for design and may be borrowed from:
+its `deref` (about 20 cycles a hop, the `HEAP_BASE + (cell >> 1)` trick) and
+its cell encoding are the ideas the term layout here starts from. If any of its
+assembly is used verbatim rather than rewritten, its MIT notice goes into the
+file that holds it and a line here says which routine; the design as a whole is
+not a translation -- this plan's cells are 3-bit-tag with boxed 32-bit numbers,
+its solver keeps the environment and choice-point stacks in the `kMalloc`
+block instead of the C stack, and the GC is its own.
+
 ## 2. The dialect
 
 ### 2.1 In
