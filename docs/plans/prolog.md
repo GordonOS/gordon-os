@@ -27,7 +27,7 @@ Decisions already taken (not open again):
 | Shape | `run prolog` -- an interactive interpreter on its own screen, like `basic` and `musedit` |
 | Garbage collection | **yes**, mark-and-sweep, planned from the first cell (S10) |
 | Overlays | **yes** -- `overlay.lib` is available and is used wherever the interpreter's code needs it (section 4.8, S14) |
-| Characters the C64 lacks | two keys (SHIFT+`-`, SHIFT+`=` in `keyTableShift`), the two glyphs owned by the task and printed with `kPrintGlyph`, and the same two glyphs in `gordon.fnt` so `type`/`edit` read the saved files (S3a, section 4.11); `not/1` is accepted as the `\+` alias |
+| Characters the C64 lacks | two keys (SHIFT+`-`, SHIFT+`=` in `keyTableShift`) and a fourth font, `prolog.fnt` -- `gordon.fnt` plus the two glyphs, installed by the interpreter while it runs and restored on exit (S3a, section 4.11); `gordon.fnt` is **not** modified; `not/1` is accepted as the `\+` alias |
 
 Out of scope: a second dialect, a compiler to 6502, an embedding API for other
 tasks, ISO streams and exceptions, floating point.
@@ -79,11 +79,11 @@ other codes are graphics) nor on a key (`keyTable`/`keyTableShift` map no key to
 either; SHIFT+`-` and SHIFT+`=` are no-ops today, producing the unshifted code).
 They cost five tokens: `_` and `_Name`, and `\+`, `\=`, `\==`, `=\=`. The plan
 supplies the characters rather than changing the language (S3a, section 4.11):
-the two no-op SHIFT combos become their keys, the glyphs are the task's own
-(printed with `kPrintGlyph`, so the interpreter is right under any font) and
-they are drawn into `gordon.fnt` as well, so `type` and `edit` read the saved
-files correctly. `not/1` is accepted as an alias for `\+` too, so negation can
-be written with typeable characters when a stock C64 font is installed.
+the two no-op SHIFT combos become their keys, and the glyphs live in
+`prolog.fnt` (a copy of `gordon.fnt` with the two drawn in), which the
+interpreter installs as the machine font while it runs and puts back on exit.
+`not/1` is accepted as an alias for `\+` too, so negation can be written with
+typeable characters even with no font that has `\`.
 
 Control: `true/0`, `fail/0`, `!/0`, `call/1`, `once/1`, `\+/1`, `;/2`, `->/2`,
 `,` /2, `findall/3`, and `bagof/3` / `setof/3` if S9 has the room (they need
@@ -146,7 +146,7 @@ Every figure here is from the built tree (`tools/verify-map.ps1`,
 | `fsread.lib` | 2 pages (lazy) | `kReuOpen`, `kReuReadAt`, `kReuDirEntry` |
 | `fswrite.lib` | 8 pages (lazy) | `kReuCreate`, `kReuWriteAt`, `kReuSave`, `kReuDelete`, `kReuRename` |
 | `overlay.lib` | 5 pages (lazy) | window up to 4 KB, up to 31 overlays, files up to 64 KB |
-| fonts | `gordon.fnt` is the **lowercase/uppercase** set | lowercase at screen codes `$01-$1A`, uppercase at `$41-$5A`; it has **no `_` and no `\`**, which S3a adds |
+| fonts | `gordon.fnt` is the **lowercase/uppercase** set | lowercase at screen codes `$01-$1A`, uppercase at `$41-$5A`; it has **no `_` and no `\`** and is not changed -- S3a adds `prolog.fnt`, a copy with the two glyphs, installed by the interpreter while it runs |
 | keyboard | unshifted letter -> `$01-$1A`, SHIFT -> `$41-$5A` | exactly Edinburgh's atom/variable split, no `setfont`; `_` and `\` get keys in S3a |
 | task naming | `run prolog` appends `.tsk` | the task is `prolog.tsk` |
 | kernel | 312 free bytes -- **the plan adds no kernel bytes** | no kernel routine, no jump-table entry, `TASK_ABI` stays 9; S3a changes two keyboard table values and no sizes |
@@ -406,47 +406,59 @@ SHIFT+`=` -> `$3D` are identical to their unshifted codes: two free shift
 slots. Five tokens need the two characters: `_` and `_Name`, `\+`, `\=`, `\==`,
 `=\=`.
 
-Two decisions, one step (S3a).
+`gordon.fnt` is **not touched.** Two things are added, one step (S3a).
 
-**The keys are unavoidable**, and they belong in the kernel's table:
-`keyTableShift`, SHIFT+`-` -> `$60` and SHIFT+`=` -> `$A0`. Two values in an
-existing table -- no byte added, so the `$E11A` band's pinned addresses do not
-move and `verify-map.ps1` still prints `free total 312` and `34` pockets. No
-task can do this itself: the kernel's scanner owns the matrix and the queue,
-and `kReadKey` delivers one code per key, so without the table a task cannot
-tell SHIFT+`-` from `-`.
+**The keys**, in the kernel's table: `keyTableShift`, SHIFT+`-` -> `$60` and
+SHIFT+`=` -> `$A0`. Two values in an existing table -- no byte added, so the
+`$E11A` band's pinned addresses do not move and `verify-map.ps1` still prints
+`free total 312` and `34` pockets. No task can do this itself: the
+kernel's scanner owns the matrix and the queue, and `kReadKey` delivers one code
+per key, so without the table a task cannot tell SHIFT+`-` from `-`.
 
-**The glyphs have two homes, and the plan uses both.**
+**The glyphs, in `prolog.fnt`.** `tools/seed-font.ps1` writes a fourth charset,
+`charsets/prolog.fnt`: a byte copy of `gordon.fnt` with two glyphs drawn in --
+`_` at screen code `$60` (blank today, byte-identical to space `$20`) and `\` at
+`$A0` (today a duplicate of the solid block at `$E0`). `tools/build-reu.ps1`
+seeds it read-only beside the other three fonts.
 
-- *In the task.* `kPrintGlyph` (`$E0A8`) prints an arbitrary 8-byte glyph at the
-  cursor with `kPrintChar`'s colour, wrap, scroll and cursor handling;
-  `kPrintGlyphAt` (`$E0F3`) is the fixed-cell form. So the interpreter keeps the
-  two glyphs in its own code and prints `$60` and `$A0` through `kPrintGlyph`.
-  This makes the interpreter's own screen right under **any** installed font:
-  `setfont c64low`, or a task that changed the font, cannot spoil `_` or `\`.
-  The cost is one output sink -- already needed, because `save` streams the same
-  characters to a counter and to the REU file -- with a compare per character,
-  and the rule that `kPrintString` is never used for text holding either code.
-  `kPrintGlyph`'s char shadow is a space, so the task does not enable
-  `kSetCharShadow` (it has no use for it).
-- *In the font.* Those characters also live in `.pl` files in the REU
-  filesystem, and `type`, `edit` and the shell read those bytes through
-  `gordon.fnt`. Drawing the same two glyphs into it -- `_` at `$60` (blank
-  today, byte-identical to space `$20`) and `\` at `$A0` (today a duplicate of
-  the solid block at `$E0`) -- takes two codes where no glyph is lost and makes
-  the files read correctly everywhere. If the smoke golden changes when the
-  image is rebuilt, some screen did print one of the two codes: the pair moves
-  to the next duplicate and the seed script follows (`$5E`/`$E6`, `$65`/`$74`,
-  `$66`/`$DE`, `$67`/`$6A`, `$A0`/`$E0`, `$E5`/`$F4`, `$E7`/`$EA`). The task's
-  table and the seed script carry the same 8 bytes, and a comment in each
-  names the other.
+**The switch.** The system font is one 3-byte REU record, `FONT_REC_LO/MID/HI`
+(`$19DB-$19DD`, published to tasks in `kernel-data.inc`): the blitter fetches a
+glyph from `fontRec + code * 8` every time it draws one. `setfont` changes the
+font with one SEI'd 3-byte copy into that record, and the interpreter does the
+same:
 
-The font half could be dropped if `gordon.fnt` must stay exactly the C64
-chargen: the interpreter would still type and print both characters, and
-`type`/`edit` would show whatever that font has at the two codes. The
-typeable-substitute alternative (`?` for `_`, `!=` for `\=`) was rejected: it
-would make the dialect non-standard in its most-read corner and make saved text
-differ from published Prolog.
+- at start: `kReuFindFile("prolog.fnt")`, check `reuFsRemain >= 2048` as
+  `setfont` does, save the three bytes it finds, copy its own three in under
+  `sei`;
+- at every prompt: if the record is not the one it installed, put its own back
+  (a three-byte compare) -- another task's `setfont` cannot quietly spoil the
+  session;
+- at exit: restore the three bytes it saved, under `sei`;
+- if the task is killed first, the machine keeps `prolog.fnt`, which is
+  `gordon.fnt` glyph for glyph except at the two codes; `setfont gordon` puts
+  the OS font back.
+
+Why this and not the alternatives:
+
+- **a modified `gordon.fnt`** is out by decision: the OS font stays exactly the
+  C64 hybrid it is.
+- **task-owned glyphs through `kPrintGlyph`** (`$E0A8`: an arbitrary 8-byte
+  glyph at the cursor, `kPrintGlyphAt` the fixed-cell form) would work, but it
+  puts every character the interpreter prints behind one sink with a special
+  case, keeps `kPrintString` out of any text holding the two codes, and leaves
+  `type`/`edit` with no way to show the characters at all. With `prolog.fnt`
+  the interpreter prints through the ordinary font path, and a user who wants
+  to read a `.pl` file with `_` and `\` visible runs the existing `setfont
+  prolog` (`setfont gordon` puts the OS font back).
+- **typeable substitutes** (`?` for `_`, `!=` for `\=`) are out: they would
+  make the dialect non-standard in its most-read corner and make saved text
+  differ from published Prolog.
+
+What `prolog.fnt` costs: the font is machine-wide while the session runs, and
+it differs from `gordon.fnt` only at those two codes -- so the only visible
+effect elsewhere is a task printing `$60` or `$A0` during that time. And
+`type`/`edit` show `gordon.fnt`'s glyphs at the two codes unless the user has
+run `setfont prolog`; the guide (S16) says so.
 
 ## 5. How it is tested
 
@@ -624,50 +636,54 @@ end is a clean error.
 
 **Done when** unification and undo pass their cases with the trail at its mark.
 
-### S3a -- `_` and `\`: the keys, and a glyph in the task and in the font
+### S3a -- `_` and `\`: the keys, and `prolog.fnt`
 
 **Build.** The two characters the C64 lacks (section 4.11), so the dialect's
 standard spelling can be typed and printed.
 
 - [ ] `src/kernel/keyboard.inc`, `keyTableShift`: SHIFT+`-` -> `$60`,
       SHIFT+`=` -> `$A0` (two values, no bytes added)
-- [ ] `src/tasks/dynamic/prolog.inc`: the two 8-byte glyphs in the task and the
-      **output sink** -- one routine every character goes through (`_`/`\`
-      through `kPrintGlyph`, everything else `kPrintChar`), serving the screen,
-      `save`'s counter and the file writer
-- [ ] `tools/seed-font.ps1`: draw the same two glyphs into `gordon.fnt` -- `_`
-      at `$60` (blank today) and `\` at `$A0` (a duplicate of the solid block
-      at `$E0`); regenerate `charsets/gordon.fnt`
+- [ ] `tools/seed-font.ps1`: write `charsets/prolog.fnt` -- a copy of
+      `gordon.fnt` with `_` drawn at `$60` (blank today) and `\` at `$A0` (a
+      duplicate of the solid block at `$E0`); `gordon.fnt` itself unchanged
+- [ ] `tools/build-reu.ps1`: seed `prolog.fnt` read-only beside the three fonts
+- [ ] `src/tasks/dynamic/prolog.inc`: the font switch -- `kReuFindFile`
+      (`prolog.fnt`), the size check, save the three bytes of `FONT_REC_LO..HI`,
+      SEI'd copy in, re-assert at the prompt, restore at exit
 - [ ] `docs/programmers-guide.md` and `docs/quick-start.md`: the two keys in
-      the keyboard list; `docs/development.md` section 8 if the font's
-      description needs the two additions
-- [ ] rebuild: `build-kernel.ps1`, `build-tasks.ps1`, `build-reu.ps1` (the
-      image carries the new `gordon.fnt`)
+      the keyboard list; `docs/development.md` section 8's asset list and
+      `docs/features.md`'s charset line name the fourth font; `setfont prolog`
+      noted for reading `.pl` files
+- [ ] rebuild: `build-kernel.ps1`, `build-tasks.ps1`, `build-reu.ps1`
 
 **Tests after S3a.**
 
 - [ ] `powershell -NoProfile -File tools\build-kernel.ps1` -- asserts clean;
       `powershell -NoProfile -File tools\verify-map.ps1` -- `free total 312`,
-      `34` pockets (unchanged: two values, no bytes)
+      `34` pockets (two table values, no bytes)
 - [ ] `powershell -NoProfile -File tools\build-tasks.ps1`,
-      `tools\build-reu.ps1`, `tools\check-reu-fs.ps1` -- clean, the image
-      re-seeded
-- [ ] a check on `gordon.fnt` that the two glyphs are the bar and the diagonal
-      and that the codes are distinct from space and the solid block (the
-      bytes at `$60*8` and `$A0*8`), added where the font is checked
-- [ ] `python tests\run_py65.py` -- all ok (no test pins SHIFT+`-`/`=` to
-      `-`/`=`), including a new case that the task's sink prints the two
-      typed codes as the task's own glyphs
-- [ ] VICE (with the user's yes): type SHIFT+`-` and SHIFT+`=` at the Prolog
-      prompt -- the Prolog's screen shows `_` and `\`; then `halt.`, `setfont
-      c64low`, `edit` a scratch file and the shell shows them too; `python
+      `tools\build-reu.ps1`, `tools\check-reu-fs.ps1` -- clean; `dir` shows
+      `prolog.fnt` read-only beside `gordon.fnt`
+- [ ] a check on `charsets/prolog.fnt` -- 2048 bytes, identical to `gordon.fnt`
+      except at `$60*8` and `$A0*8`, where the glyphs are the bar and the
+      diagonal and differ from space and the solid block; and `gordon.fnt`'s
+      hash unchanged
+- [ ] `python tests\run_py65.py` -- all ok, including a new case that the
+      harness (serving `FONT_REC_*` and `kReuFindFile`) sees the switch at
+      start, the restore at exit, the re-assert at a prompt after the record
+      was changed under it, and a missing `prolog.fnt` failing cleanly (a
+      message, no switch, the interpreter still runs)
+- [ ] VICE (with the user's yes): `run prolog`, type SHIFT+`-` and SHIFT+`=`
+      -- the Prolog's screen shows `_` and `\`; `halt.`, then `type` a file
+      with the two codes shows `gordon.fnt`'s glyphs and `setfont prolog`
+      makes it show `_` and `\`; `setfont gordon` puts it back; `python
       tests\vice\smoke.py` golden unchanged (no screen showed `$60` or `$A0`
-      before -- if it changed, pick another duplicate pair per section 4.11)
+      before -- if it changed, move the pair to another duplicate code)
 - [ ] `python tools\check-ascii.py`, `check-links.py`, `check-version.py` -- ok
 
-**Done when** both characters can be typed, print correctly on the Prolog's
-screen under either font, and read correctly in `type`/`edit`; the kernel's
-free bytes are unchanged, and the smoke golden matches.
+**Done when** `_` and `\` can be typed and the interpreter prints them, the
+machine is back on `gordon.fnt` after the task exits (or is killed),
+`setfont prolog` makes `type`/`edit` show them, and the smoke golden matches.
 
 ### S4 -- the reader and the writer
 
@@ -1064,12 +1080,13 @@ still passes at the new speed.
   before `kFreeScreen`; an F-key switch away and back must find the prompt
   usable.
 - **`_` and `\` touch the OS in two places.** Two keyboard shift values change
-  for every task, and two `gordon.fnt` glyph codes are redrawn (one blank today,
-  one a duplicate). The task owns its own copy of the glyphs so its screen is
-  right under any font; `type` and `edit` depend on the font half, and a stock
-  font installed with `setfont` shows whatever that font has at the two codes.
-  S3a checks that no screen depends on the two codes it redraws, and section
-  4.11 lists the duplicate pairs to fall back on if the golden moves.
+  for every task, and a fourth font (`prolog.fnt`) ships in the image. While
+  the interpreter runs, the machine's font is `prolog.fnt` -- identical to
+  `gordon.fnt` except at `$60` and `$A0` -- and it puts back what it found on
+  exit; a killed task leaves `prolog.fnt` installed, and `setfont gordon`
+  restores it. `type`/`edit` need `setfont prolog` to show the two characters.
+  S3a checks that no screen depends on the two codes, and section 4.11 lists
+  the duplicate pairs to fall back on if the smoke golden moves.
 - **Rule 20** for every VICE run: ask before launching, drive it through the
   binary monitor, never hide it.
 
@@ -1078,7 +1095,8 @@ still passes at the new speed.
 - [ ] `run prolog` in the shipped image answers the corpus, with GC, save/load,
       and the database file
 - [ ] `_` and `\` type and print in the standard spelling (`_`, `_Name`, `\+`,
-      `\=`, `\==`, `=\=`)
+      `\=`, `\==`, `=\=`), `prolog.fnt` ships, and `gordon.fnt` is byte-identical
+      to the C64 hybrid it was
 - [ ] `docs/prolog.md` ships; the gates and the smoke golden are green
 - [ ] the kernel's free bytes are still 312 and `TASK_ABI` is still 9
 - [ ] the plan is retired to `Documents/GordonOSPlans/prolog-plan.md`
