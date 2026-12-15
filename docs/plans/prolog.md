@@ -727,23 +727,31 @@ end is a clean error.
 
 ### S3 -- unification and the trail
 
-**Build.** `unify(a, b)` and the undo side.
+**Build.** `plUnify(a, b)` and the undo side.
 
-- [ ] `unify`: `REF` against anything, `STR` against `STR` (same header word,
-      then arguments), `ATM` and `INT` by value, `LONG` by value across the
-      `INT`/`LONG` boundary, compound against compound
-- [ ] `bind`: write the cell, push the cell index on the trail; `trailMark` /
-      `trailUndo`
-- [ ] clause-variable renaming is *not* here (S6)
+- [x] `plUnify`: `REF` against anything (both directions), `STR` against `STR`
+      (same header word, then the argument pairs), `ATM` and `INT` by value,
+      `LONG` by the two value words, compound against compound. The work list
+      is explicit (`plUnifyPush`/`plUnifyPop`, 64 pairs in the scratch), so the
+      routine does not recurse; a failure undoes this call's bindings.
+- [x] `plBind`: the cell is written and its index pushed on the trail (a full
+      trail fails cleanly); `plTrailSave` / `plTrailUndo`
+- [x] numbers are canonical, so an `INT` and a `LONG` can never denote the same
+      value: in `unify` a differing tag is a failure (the widening of an `INT`
+      to 32 bits belongs to arithmetic and comparison, not here)
+- [x] clause-variable renaming is *not* here (S6)
 
 **Tests after S3.**
 
-- [ ] `python tests\py65\prolog_unify.py`: atom/atom equal and unequal;
-      `X = foo` binds and `deref` reads it; `f(X, a) = f(b, X)` binds `X = b`;
-      `[H|T]` against `[1,2,3]`; `100000` (a `LONG`) unifies with itself and
-      not with `100001`; a failed unification leaves the trail exactly as it
-      was; undo restores the unbound variables
-- [ ] `python tests\run_py65.py` -- all ok
+- [x] `python tests\py65\prolog_unify.py`: `X = foo` binds and `deref` reads
+      it; `f(X, b) = f(a, Y)` binds both ways (a wrong example in the first
+      draft, `f(X, a) = f(b, X)`, fails in Prolog and would have tested the
+      wrong thing); `a` and `b` do not unify and leave the trail at its mark;
+      `100000` (a `LONG`) unifies with itself and not with `100001`; `f(a)`
+      against `f(a, b)` fails; undo restores the unbound variable. The list
+      cases (`[H|T]` against `[1, 2, 3]`) arrive with the reader in S4 -- a
+      list is only a compound, so unify has nothing of its own to test there
+- [x] `python tests\run_py65.py` -- all ok
 
 **Done when** unification and undo pass their cases with the trail at its mark.
 

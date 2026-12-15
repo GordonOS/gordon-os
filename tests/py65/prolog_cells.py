@@ -50,7 +50,7 @@ s = Session(["selftest.", "halt."])
 s.run()
 st = selftest(s.replies[0])
 check("the selftest answered every check",
-      set(st) == {"atoms", "ids", "long", "chain", "unbound", "oom"}, s.replies[0])
+      {"atoms", "ids", "long", "chain", "unbound", "oom"} <= set(st), s.replies[0])
 
 check("five atoms: alpha, alpha again, beta, gamma, alphb, a",
       st.get("atoms") == ["05"], st.get("atoms"))

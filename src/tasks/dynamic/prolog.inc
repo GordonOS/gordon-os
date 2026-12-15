@@ -82,7 +82,10 @@ plScrFail:
 plInit:
     lda #PL_BLOCK_PAGES
     jsr kMalloc
-    bcs plInFail
+    bcc plInGo                  // C=1: no room for the block
+    sec
+    rts
+plInGo:
     lda kPtr                    // the block, page-aligned
     sta plzBlock
     lda kPtr+1
@@ -112,6 +115,21 @@ plInit:
     lda plzBlock+1
     adc #>PL_BITMAP_OFF
     sta plzBits+1
+    //  the trail: empty, up to its hard end
+    lda plzBlock
+    clc
+    adc #<PL_TRAIL_OFF
+    sta plzTrail
+    lda plzBlock+1
+    adc #>PL_TRAIL_OFF
+    sta plzTrail+1
+    lda plzBlock
+    clc
+    adc #<(PL_TRAIL_OFF + PL_TRAIL_SIZE)
+    sta plzTrailLim
+    lda plzBlock+1
+    adc #>(PL_TRAIL_OFF + PL_TRAIL_SIZE)
+    sta plzTrailLim+1
     //  the atom name pool starts empty
     lda plzBlock
     clc
@@ -137,9 +155,6 @@ plInit:
     sta plzTmp
     jsr plClear
     clc
-    rts
-plInFail:
-    sec
     rts
 
 // ==========================================
@@ -495,6 +510,442 @@ plHdrArity:
     lda plzV+1
     lsr
     lsr
+    rts
+
+// ==========================================
+//  plMkComp -- allocate a compound and set its header word
+//  In:  A = the atom id, X = the arity (1..63)
+//  Out: C=0: plzV = the STR cell value, plzIdx = the header cell's index; the
+//             arity cells after it are the arguments, and the caller fills every one
+//       C=1: out of memory
+//  Clobbers: A, X, Y, plzV, plzIdx, plzPtr, plzTmp, plzTmp2
+// ==========================================
+plMkComp:
+    sta plzId                   // the atom id (the allocator's scratch is plzTmp)
+    stx plzTmpW                 // the arity
+    txa
+    clc
+    adc #1                      // the header and its arguments
+    jsr plAllocCells
+    bcs pmcOom
+    lda plzTmpW                 // the header word: the arity in the top 6 bits
+    asl
+    asl
+    sta plzV+1
+    lda plzId
+    sta plzV
+    jsr plPutCell
+    jsr plMkStr                 // plzIdx is the header cell
+    clc
+    rts
+pmcOom:
+    sec
+    rts
+
+// ==========================================
+//  plTrailSave -- plzV = the trail's mark (its top), for a later plTrailUndo
+// ==========================================
+plTrailSave:
+    lda plzTrail
+    sta plzV
+    lda plzTrail+1
+    sta plzV+1
+    rts
+
+// ==========================================
+//  plBind -- bind a variable to a value, recording the cell on the trail
+//  In:  plzIdx = the variable's cell index, plzV = the value
+//  Out: C=0: the cell holds the value and its index is on the trail;
+//       C=1: the trail is full
+// ==========================================
+plBind:
+    lda plzTrail
+    cmp plzTrailLim
+    lda plzTrail+1
+    sbc plzTrailLim+1
+    bcs pbFull
+    ldy #0
+    lda plzIdx
+    sta (plzTrail),y
+    iny
+    lda plzIdx+1
+    sta (plzTrail),y
+    lda plzTrail
+    clc
+    adc #PL_TRAIL_ENTRY
+    sta plzTrail
+    bcc pbStore
+    inc plzTrail+1
+pbStore:
+    jsr plPutCell
+    clc
+    rts
+pbFull:
+    sec
+    rts
+
+// ==========================================
+//  plTrailUndo -- unbind every cell on the trail above the mark
+//  In:  plzV = the mark (a value plTrailSave returned)
+//  Each cell becomes a REF to itself again: the cell's index is its own value.
+// ==========================================
+plTrailUndo:
+    lda plzTrail
+    cmp plzV
+    bne ptuDo
+    lda plzTrail+1
+    cmp plzV+1
+    beq ptuDone
+ptuDo:
+    lda plzTrail
+    sec
+    sbc #PL_TRAIL_ENTRY
+    sta plzTrail
+    bcs ptuNoBorrow
+    dec plzTrail+1
+ptuNoBorrow:
+    ldy #0
+    lda (plzTrail),y
+    sta plzIdx
+    iny
+    lda (plzTrail),y
+    sta plzIdx+1
+    jsr plIdxAddr               // the cell holds a REF to itself again
+    ldy #0
+    lda plzIdx
+    sta (plzPtr),y
+    iny
+    lda plzIdx+1
+    sta (plzPtr),y
+    jmp plTrailUndo
+ptuDone:
+    rts
+
+// ==========================================
+//  plUnifyPush / plUnifyPop -- the work list of the pairs still to unify
+//  An entry is 4 bytes: the two cell values. plUnifyPush takes them in plzV, plzW.
+//  plUnifyPop puts the next pair back in plzV, plzW; C=1: the list is empty.
+//  C=1 from plUnifyPush: the list is full
+// ==========================================
+plUnifyPush:
+    lda PL_S_UNIFYN
+    cmp #PL_S_UNIFY_MAX
+    bcs pupFull
+    asl
+    asl                         // 4 * depth
+    sta plzTmp
+    lda #<PL_S_UNIFY
+    clc
+    adc plzTmp
+    sta plzPtr
+    lda #>PL_S_UNIFY
+    adc #0
+    sta plzPtr+1
+    lda plzPtr
+    clc
+    adc plzBlock
+    sta plzPtr
+    lda plzPtr+1
+    adc plzBlock+1
+    sta plzPtr+1
+    ldy #0
+    lda plzV
+    sta (plzPtr),y
+    iny
+    lda plzV+1
+    sta (plzPtr),y
+    iny
+    lda plzW
+    sta (plzPtr),y
+    iny
+    lda plzW+1
+    sta (plzPtr),y
+    inc PL_S_UNIFYN
+    clc
+    rts
+pupFull:
+    sec
+    rts
+
+plUnifyPop:
+    lda PL_S_UNIFYN
+    beq pupEmpty
+    dec PL_S_UNIFYN
+    lda PL_S_UNIFYN
+    asl
+    asl
+    sta plzTmp
+    lda #<PL_S_UNIFY
+    clc
+    adc plzTmp
+    sta plzPtr
+    lda #>PL_S_UNIFY
+    adc #0
+    sta plzPtr+1
+    lda plzPtr
+    clc
+    adc plzBlock
+    sta plzPtr
+    lda plzPtr+1
+    adc plzBlock+1
+    sta plzPtr+1
+    ldy #0
+    lda (plzPtr),y
+    sta plzV
+    iny
+    lda (plzPtr),y
+    sta plzV+1
+    iny
+    lda (plzPtr),y
+    sta plzW
+    iny
+    lda (plzPtr),y
+    sta plzW+1
+    clc
+    rts
+pupEmpty:
+    sec
+    rts
+
+// ==========================================
+//  plUnify -- unify two cell values
+//  In:  plzV, plzW = the two cell values
+//  Out: C=0: unified -- the bindings are on the trail;
+//       C=1: not unified -- every binding this call made is undone, so the trail is
+//            exactly where it was
+//  The work list is explicit (plUnifyPush/plUnifyPop): no recursion.
+//  Numbers are canonical, so two numbers with the same value are the same cell value
+//  and a differing tag is never a numeric match.
+// ==========================================
+plUnify:
+    lda plzTrail                // the mark a failure undoes to
+    sta PL_S_UMARK
+    lda plzTrail+1
+    sta PL_S_UMARK+1
+    lda #0
+    sta PL_S_UNIFYN
+    jsr plUnifyPush             // the pair to start with
+    bcc puLoop
+    jmp puFail
+puLoop:
+    jsr plUnifyPop
+    bcc puWork
+    jmp puDone                  // C=1: nothing left to unify
+puWork:
+    jsr plDeref                 // a = plzTmpW
+    lda plzV
+    sta plzTmpW
+    lda plzV+1
+    sta plzTmpW+1
+    lda plzW
+    sta plzV
+    lda plzW+1
+    sta plzV+1
+    jsr plDeref                 // b = plzV
+    lda plzV                    // equal values: nothing to do
+    cmp plzTmpW
+    bne puDiff
+    lda plzV+1
+    cmp plzTmpW+1
+    beq puLoop
+puDiff:
+    lda plzTmpW+1               // a is a variable: bind it to b
+    and #>TAG_MASK
+    bne puNotRefA
+    lda plzTmpW
+    sta plzIdx
+    lda plzTmpW+1
+    and #>PAY_MASK
+    sta plzIdx+1
+    jsr plBind
+    bcc puBound
+    jmp puFail
+puBound:
+    jmp puLoop
+puNotRefA:
+    lda plzV+1                  // b is a variable: bind it to a
+    and #>TAG_MASK
+    bne puConsts
+    lda plzV
+    sta plzIdx
+    lda plzV+1
+    and #>PAY_MASK
+    sta plzIdx+1
+    lda plzTmpW
+    sta plzV
+    lda plzTmpW+1
+    sta plzV+1
+    jsr plBind
+    bcc puBound
+    jmp puFail
+puConsts:
+    lda plzTmpW+1               // the tags must agree
+    and #>TAG_MASK
+    sta plzTmp
+    lda plzV+1
+    and #>TAG_MASK
+    cmp plzTmp
+    beq puSameTag
+    jmp puFail
+puSameTag:
+    lda plzTmp
+    cmp #>TAG_STR
+    beq puStr
+    cmp #>TAG_LONG
+    bne puNotLong
+    jmp puLong
+puNotLong:
+    jmp puFail                  // ATM or INT with differing values
+puStr:
+    lda plzV                    // keep b's STR value
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda plzTmpW                 // a's header word -> plzPtr2
+    sta plzIdx
+    lda plzTmpW+1
+    and #>PAY_MASK
+    sta plzIdx+1
+    jsr plGetCell
+    lda plzV
+    sta plzPtr2
+    lda plzV+1
+    sta plzPtr2+1
+    lda plzW                    // b's header word
+    sta plzIdx
+    lda plzW+1
+    and #>PAY_MASK
+    sta plzIdx+1
+    jsr plGetCell
+    lda plzV
+    cmp plzPtr2
+    beq puHdrLo
+    jmp puFail
+puHdrLo:
+    lda plzV+1
+    cmp plzPtr2+1
+    beq puHdrOk
+    jmp puFail
+puHdrOk:
+    lda plzV+1                  // the header words agree: the argument pairs
+    lsr
+    lsr
+    sta PL_S_UARITY
+    lda plzTmpW                 // a's first argument cell
+    clc
+    adc #1
+    sta PL_S_UAIDX
+    lda plzTmpW+1
+    and #>PAY_MASK
+    adc #0
+    sta PL_S_UAIDX+1
+    lda plzW                    // b's first argument cell
+    clc
+    adc #1
+    sta PL_S_UBIDX
+    lda plzW+1
+    and #>PAY_MASK
+    adc #0
+    sta PL_S_UBIDX+1
+puArgs:
+    lda PL_S_UARITY
+    bne puArgGo
+    jmp puLoop
+puArgGo:
+    dec PL_S_UARITY
+    lda PL_S_UAIDX
+    sta plzIdx
+    lda PL_S_UAIDX+1
+    sta plzIdx+1
+    jsr plGetCell
+    lda plzV
+    sta plzTmpW
+    lda plzV+1
+    sta plzTmpW+1
+    lda PL_S_UBIDX
+    sta plzIdx
+    lda PL_S_UBIDX+1
+    sta plzIdx+1
+    jsr plGetCell
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda plzTmpW
+    sta plzV
+    lda plzTmpW+1
+    sta plzV+1
+    jsr plUnifyPush
+    bcc puArgOk
+    jmp puFail
+puArgOk:
+    inc PL_S_UAIDX
+    bne puArgA
+    inc PL_S_UAIDX+1
+puArgA:
+    inc PL_S_UBIDX
+    bne puArgs
+    inc PL_S_UBIDX+1
+    jmp puArgs
+puLong:
+    lda plzTmpW+1               // the two LONG cell indices
+    and #>PAY_MASK
+    sta plzTmpW+1
+    lda plzV
+    sta plzW
+    lda plzV+1
+    and #>PAY_MASK
+    sta plzW+1
+    lda #2
+    sta plzTmp                  // two words
+puLongWord:
+    lda plzTmpW                 // a's next word -> plzPtr2
+    sta plzIdx
+    lda plzTmpW+1
+    sta plzIdx+1
+    jsr plIdxInc
+    lda plzIdx
+    sta plzTmpW
+    lda plzIdx+1
+    sta plzTmpW+1
+    jsr plGetCell
+    lda plzV
+    sta plzPtr2
+    lda plzV+1
+    sta plzPtr2+1
+    lda plzW                    // b's next word
+    sta plzIdx
+    lda plzW+1
+    sta plzIdx+1
+    jsr plIdxInc
+    lda plzIdx
+    sta plzW
+    lda plzIdx+1
+    sta plzW+1
+    jsr plGetCell
+    lda plzV
+    cmp plzPtr2
+    beq puWordLo
+    jmp puFail
+puWordLo:
+    lda plzV+1
+    cmp plzPtr2+1
+    beq puWordOk
+    jmp puFail
+puWordOk:
+    dec plzTmp
+    bne puLongWord
+    jmp puLoop
+puFail:
+    lda PL_S_UMARK              // undo this call's bindings
+    sta plzV
+    lda PL_S_UMARK+1
+    sta plzV+1
+    jsr plTrailUndo
+    sec
+    rts
+puDone:
+    clc
     rts
 
 // ==========================================
@@ -886,6 +1337,302 @@ pstOomFull:
     lda #1
     jsr plPrHexA
     jsr plStNL
+    jsr plStUnify                // the unification checks
+    rts
+
+// ==========================================
+//  plStUnify -- the selftest's unification and trail checks
+//  It starts from a fresh atom table and heap and prints:
+//      u1 <C> <the value X was bound to>          X = foo
+//      u2 <C> <X> <Y>                             f(X, b) = f(a, Y)
+//      u3 <C> <trail entries left>                a and b do not unify
+//      u4 <C of 100000 against 100000> <C of 100000 against 100001>
+//      undo <the value at X after the trail undo> <X's own cell>
+//      arity <C>                                  f(a) against f(a, b)
+//  The atoms are foo = 0, f = 1, b = 2, a = 3.
+// ==========================================
+plStUnify:
+    jsr plStFresh
+    :PLINTERN(plTsFoo)
+    :PLINTERN(plTsF)
+    :PLINTERN(plTsB)
+    :PLINTERN(plTsA)
+    //  --- u1: X = foo ---
+    lda #1
+    jsr plAllocCells             // the variable's cell, empty
+    lda plzIdx
+    sta PL_S_STW
+    lda plzIdx+1
+    sta PL_S_STW+1
+    jsr plMkRef
+    jsr plPutCell                // the cell holds a REF to itself: unbound
+    lda #0                       // ATM(foo)
+    jsr plMkAtom
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plUnify
+    lda #0
+    rol
+    sta plzId
+    :PLTEXT(plTsSU1)
+    lda plzId
+    jsr plPrHexA
+    jsr plPrSp
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plDeref
+    jsr plPrHexW
+    jsr plStNL
+    //  --- u2: f(X, b) = f(a, Y)  ->  X = a, Y = b ---
+    lda #2
+    jsr plAllocCells             // the two variables, adjacent: X then Y
+    lda plzIdx
+    sta PL_S_STW
+    lda plzIdx+1
+    sta PL_S_STW+1
+    jsr plMkRef
+    jsr plPutCell
+    jsr plIdxInc
+    jsr plMkRef
+    jsr plPutCell
+    lda #1                       // the left compound: f(X, b)
+    ldx #2
+    jsr plMkComp
+    lda plzV
+    sta PL_S_STW2
+    lda plzV+1
+    sta PL_S_STW2+1
+    jsr plIdxInc
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plPutCell
+    jsr plIdxInc
+    lda #2                       // ATM(b)
+    jsr plMkAtom
+    jsr plPutCell
+    lda #1                       // the right compound: f(a, Y)
+    ldx #2
+    jsr plMkComp
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    jsr plIdxInc
+    lda #3                       // ATM(a)
+    jsr plMkAtom
+    jsr plPutCell
+    jsr plIdxInc
+    lda PL_S_STW               // Y is the cell after X
+    clc
+    adc #1
+    sta plzV
+    lda PL_S_STW+1
+    adc #0
+    sta plzV+1
+    jsr plPutCell
+    lda PL_S_STW2
+    sta plzV
+    lda PL_S_STW2+1
+    sta plzV+1
+    jsr plUnify
+    lda #0
+    rol
+    sta plzId
+    :PLTEXT(plTsSU2)
+    lda plzId
+    jsr plPrHexA
+    jsr plPrSp
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plDeref
+    jsr plPrHexW
+    jsr plPrSp
+    lda PL_S_STW               // Y
+    clc
+    adc #1
+    sta plzV
+    lda PL_S_STW+1
+    adc #0
+    sta plzV+1
+    jsr plDeref
+    jsr plPrHexW
+    jsr plStNL
+    //  --- u3: a and b do not unify, and the trail is untouched ---
+    lda plzTrail
+    sta PL_S_STW
+    lda plzTrail+1
+    sta PL_S_STW+1
+    lda #3                       // ATM(a)
+    jsr plMkAtom
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda #2                       // ATM(b)
+    jsr plMkAtom
+    jsr plUnify
+    lda #0
+    rol
+    sta plzId
+    :PLTEXT(plTsSU3)
+    lda plzId
+    jsr plPrHexA
+    jsr plPrSp
+    lda plzTrail
+    sec
+    sbc PL_S_STW
+    jsr plPrHexA
+    jsr plStNL
+    //  --- u4: 100000 against itself, and against 100001 ---
+    lda #$a0                     // 100000 = $0001:86A0
+    sta plzV
+    lda #$86
+    sta plzV+1
+    lda #$01
+    sta plzW
+    lda #0
+    sta plzW+1
+    jsr plMkNum
+    lda plzV
+    sta PL_S_STW
+    lda plzV+1
+    sta PL_S_STW+1
+    lda #$a0
+    sta plzV
+    lda #$86
+    sta plzV+1
+    lda #$01
+    sta plzW
+    lda #0
+    sta plzW+1
+    jsr plMkNum                  // a second 100000
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plUnify
+    lda #0
+    rol
+    sta plzId
+    :PLTEXT(plTsSU4)
+    lda plzId
+    jsr plPrHexA
+    jsr plPrSp
+    lda #$a1                     // 100001 = $0001:86A1
+    sta plzV
+    lda #$86
+    sta plzV+1
+    lda #$01
+    sta plzW
+    lda #0
+    sta plzW+1
+    jsr plMkNum
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plUnify
+    jsr plPrCarry
+    jsr plStNL
+    //  --- undo: a bound variable is unbound again at the mark ---
+    lda #1
+    jsr plAllocCells
+    lda plzIdx
+    sta PL_S_STW
+    lda plzIdx+1
+    sta PL_S_STW+1
+    jsr plMkRef
+    jsr plPutCell
+    jsr plTrailSave              // the mark, in the selftest's own word
+    lda plzV
+    sta PL_S_STW2
+    lda plzV+1
+    sta PL_S_STW2+1
+    lda #0                       // ATM(foo)
+    jsr plMkAtom
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plUnify                  // binds X = foo
+    lda PL_S_STW2
+    sta plzV
+    lda PL_S_STW2+1
+    sta plzV+1
+    jsr plTrailUndo              // back to the mark: X is unbound again
+    :PLTEXT(plTsSUndo)
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plDeref
+    jsr plPrHexW
+    jsr plPrSp
+    lda PL_S_STW
+    sta plzV
+    lda PL_S_STW+1
+    sta plzV+1
+    jsr plPrHexW
+    jsr plStNL
+    //  --- arity: f(a) against f(a, b) ---
+    lda #1
+    ldx #1
+    jsr plMkComp
+    lda plzV
+    sta PL_S_STW2
+    lda plzV+1
+    sta PL_S_STW2+1
+    jsr plIdxInc
+    lda #3
+    jsr plMkAtom
+    jsr plPutCell
+    lda #1
+    ldx #2
+    jsr plMkComp
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    jsr plIdxInc
+    lda #3
+    jsr plMkAtom
+    jsr plPutCell
+    jsr plIdxInc
+    lda #3
+    jsr plMkAtom
+    jsr plPutCell
+    lda PL_S_STW2
+    sta plzV
+    lda PL_S_STW2+1
+    sta plzV+1
+    jsr plUnify
+    :PLTEXT(plTsSArity)
+    jsr plPrCarry
+    jsr plStNL
     rts
 
 //  plStFresh -- the selftest's clean slate: an empty atom table and heap
@@ -953,6 +1700,12 @@ plPrHexW:
     lda plzV
     jmp plPrHexA
 
+//  plPrCarry -- print the carry as two hex digits (00 or 01)
+plPrCarry:
+    lda #0
+    rol
+    jmp plPrHexA
+
 .macro PLTEXT(label) {
     lda #<label
     sta plzPtr
@@ -1018,6 +1771,35 @@ plTsAlphb:
     .byte 0
 plTsA:
     .text "a"
+    .byte 0
+
+//  the unification checks' labels and names
+plTsSU1:
+    .text "u1"
+    .byte 0
+plTsSU2:
+    .text "u2"
+    .byte 0
+plTsSU3:
+    .text "u3"
+    .byte 0
+plTsSU4:
+    .text "u4"
+    .byte 0
+plTsSUndo:
+    .text "undo"
+    .byte 0
+plTsSArity:
+    .text "arity"
+    .byte 0
+plTsFoo:
+    .text "foo"
+    .byte 0
+plTsF:
+    .text "f"
+    .byte 0
+plTsB:
+    .text "b"
     .byte 0
 
 //  the live-bit masks, one per bit of a bitmap byte

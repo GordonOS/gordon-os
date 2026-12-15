@@ -56,6 +56,15 @@
 .const PL_S_GCGEN     = PL_SCRATCH_OFF + 3      // 1: the collector's generation
 .const PL_S_HOLES     = PL_SCRATCH_OFF + 4      // 1: holes the last GC left (0 = none)
 .const PL_S_HEXBUF    = PL_SCRATCH_OFF + 5      // 3: two hex digits and a NUL
+.const PL_S_UNIFYN    = PL_SCRATCH_OFF + 8      // 1: the unify work list's depth
+.const PL_S_UMARK     = PL_SCRATCH_OFF + 9      // 2: the trail mark a unify started at
+.const PL_S_UAIDX     = PL_SCRATCH_OFF + 11     // 2: a cell index held by the selftest
+.const PL_S_UBIDX     = PL_SCRATCH_OFF + 13     // 2: unify's cursor over b's arguments
+.const PL_S_UARITY    = PL_SCRATCH_OFF + 15     // 1: unify's argument count
+.const PL_S_UNIFY     = PL_SCRATCH_OFF + 16     // 4 x 64 = 256 B: the pairs still to unify
+.const PL_S_UNIFY_MAX = 64
+.const PL_S_STW       = PL_SCRATCH_OFF + 272    // 2: the selftest's variable cell index
+.const PL_S_STW2      = PL_SCRATCH_OFF + 274    // 2: a value the selftest keeps across a call
 
 // --- the zero page window: the hot pointers --------------------------------
 .label plzBlock    = PL_ZP_BASE+0      // 2: the kMalloc block base (page-aligned)
@@ -73,7 +82,13 @@
 .label plzSlot     = PL_ZP_BASE+23     // 1: our task slot (SYS_GETTID)
 .label plzTmp      = PL_ZP_BASE+24     // 1: scratch byte
 .label plzTmp2     = PL_ZP_BASE+25     // 1: scratch byte
-.const PL_ZP_END   = PL_ZP_BASE+26
+.const plzTrail    = PL_ZP_BASE+26     // 2: the trail's next free entry
+.const plzTrailLim = PL_ZP_BASE+28     // 2: one past the trail's last byte
+.const PL_ZP_END   = PL_ZP_BASE+30
+
+//  The trail's mark rule: an entry is one cell index (2 bytes) of a cell a bind
+//  overwrote; undoing writes REF self back.
+.const PL_TRAIL_ENTRY = 2
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000
