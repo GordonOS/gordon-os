@@ -510,7 +510,7 @@ Performance and Space plan closed without starting that are still open.
 | Missing | Consequence today |
 |---|---|
 | **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
-| **P1. Overlays for `basic` and `musedit`** | neither can grow: `basic` has 18 bytes before a new code page and `musedit` 29, so a feature of any size costs a page that is not there |
+| **P1. Overlays for relocatable tasks** | a task holds its whole code in the pool while it is alive, rarely run parts included; `basic` has 18 bytes before a new code page and `musedit` 29, so a feature in either costs a page off the margin everything else shares |
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |
 

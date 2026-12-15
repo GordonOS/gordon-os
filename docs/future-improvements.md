@@ -56,7 +56,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
-| **P1 overlays** | a header field and task-side code through `fsread.lib`; **0 kernel bytes** ([plan](plans/overlays.md)) | yes — task code only | a few code pages for each big task: an estimated ~2-7 for `basic`, ~4-5 for `musedit` |
+| **P1 overlays** | a shared task-side include through `fsread.lib` and build-pipeline support; **0 kernel bytes** ([plan](plans/overlays.md)) | yes — task code and tools only | any task can keep rarely run code in the REU: an estimated 1-6 pages for `basic`, 4-6 for `musedit` if they adopt it |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
 
@@ -828,47 +828,35 @@ broken invariant.
 
 ---
 
-### P1. Overlays for `basic` and `musedit`
+### P1. Overlays for relocatable tasks
 
 - [ ] Implemented and tested.
 
-**Plan:** [plans/overlays.md](plans/overlays.md) — the task loads its own overlays through
-`fsread.lib`, from the end of its own `.tsk` file, so no kernel call and no kernel bytes are
-needed. The sketch below is the starting point that plan replaces.
+**Plan:** [plans/overlays.md](plans/overlays.md).
 
 **Effort:** Large.
 
-**Problem.** Neither big task can grow: `basic`'s code has 18 B before a new page and
-`musedit`'s 29 B, so a feature of any size costs a page that is not there. The pool itself
-is no longer the constraint — `basic` has ten pages spare and `musedit` six — the
-binaries are.
+**Problem.** A task holds its whole code image in the pool for as long as it is alive, even the
+parts it runs once in a while. Nothing else lowers that peak: a lazy library is held once it is
+called, the instance-buffer heap is 704 B shared by every task, and `kMalloc` is pool pages
+itself. The two biggest tasks are within their margin today (`basic` ten pages, `musedit` six),
+but neither has room for a feature without taking it from everything that runs beside it.
 
-**What it solves.** Code that is rarely used is kept in the REU and copied into a small
-window inside the task when needed. A 1 KB copy takes about 1 ms. Moving, say, 4 KB of cold
-code behind a 1 KB window frees 12 pages *for code* in that task.
+**What it solves.** A general facility any relocatable task can adopt: code it runs rarely
+stays in the REU, appended to its own `.tsk` file, and is copied into a window inside its image
+when needed, relocated by the task's own page delta. A task saves the overlays' size less the
+window and ~230 B of manager; a change costs an estimated ~8 ms with interrupts on.
 
-**How to implement:**
-1. A header flag (e.g. `KF_OVERLAYS`) and an overlay table after the fixup list: per
-   overlay, its file offset, its length and its own fixup list.
-2. The task declares a window at the end of its code. A call into overlay code goes through
-   a stub that checks which overlay is resident and, if needed, asks the kernel to load it.
-3. A kernel call `kOverlay` (A = overlay number) DMAs the segment from the task's file into
-   the window and applies its fixups relative to the task's load address. It needs a call
-   index — 30 of the 84 are free — and resident code, which is the hard part.
-4. The loader keeps the file's FS offset for the task's lifetime; `compact` already refuses
-   to run while the task is alive, and `compact check` reports without moving anything, so an
-   overlay's source cannot shift underneath it.
-5. Candidates: in `basic`, rarely used statements (graphics wrappers, `LOAD`/`SAVE`, error
-   texts); in `musedit`, the command panel and the save path.
+**How.** The task loads its own overlays through `fsread.lib` with a shared include
+(`src/tasks/overlay.inc`): no kernel bytes, no `TASK_ABI` change, no header field. The build
+derives each overlay's fixups with the same three-assembly check a task body gets and appends
+the overlays with a stamped directory. The plan builds and proves the facility on a test
+command and documents it; converting `basic` or `musedit` is not part of it, and the plan works
+both through as examples (an estimated 1-6 pages for `basic`, 4-6 for `musedit`).
 
-**Traps.** Re-entrant tasks share code between instances, so a shared window needs either
-one window per instance or serialised use. Code in the window must never be on the stack
-(a return address into it) when another overlay is loaded — and an overlay must not be
-replaced while a task is suspended inside it, so a window cannot cross a `yield`/`sleep`
-boundary.
-
-**Done when** `basic` or `musedit` gains at least a few pages of margin with no visible
-slowdown.
+**Done when** a test command with three overlays builds, passes the build's checks, swaps
+overlays correctly at a non-origin address under py65 and in VICE, and the facility is
+documented in writing-relocatable-tasks.md.
 
 ---
 
@@ -1118,7 +1106,7 @@ the ids do not sort.
 | **6** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **7** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
 | **8** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **9** | Overlays for `basic` and `musedit` (P1) | a header field and task-side code, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only thing that gives either big task room again |
+| **9** | Overlays for relocatable tasks (P1) | a shared include and build support, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only mechanism that lowers a task's peak footprint; `basic` and `musedit` can adopt it when they need room |
 | **10** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
 | **11** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **12** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
