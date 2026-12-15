@@ -12,10 +12,12 @@ diff and the run exits 1; so a screen that changed without the golden changing i
 a failure.
 
 The screen is read from the character matrix at $2000 and decoded through
-`charsets/gordon.fnt`, so the golden is the text a user reads, not pixels: the
-block cursor is drawn into the framebuffer and blinks, and comparing it would
-need its cell masked out. Text in the matrix is stable between runs and diffs
-readably in a pull request.
+`charsets/gordon.fnt`, so the golden is the text a user reads, not pixels. The
+block cursor is written into that matrix and blinks, so its own cell is blanked
+by position (`cursorCol`/`cursorRow`) before a screen is read: an idle screen is
+otherwise never unchanged for long enough to settle, and a capture could catch
+either state. Text in the matrix is stable between runs and diffs readably in a
+pull request.
 
 A step waits for the screen to stop changing (`settle`) after a short fixed pause;
 the pause bridges the load before the first output (a task load, the BASIC image)
@@ -39,12 +41,42 @@ RETURN = vicetest.RETURN
 SPACE = 0x20
 
 
+TAIL_COL = 0x07E8       # the displayed matrix's tail: cursor column, then row
+TA_ALIVE = 1            # taskState: 0 dead, 1 alive, 2 paused, 3 sleeping, 4 swapped
+
+
+def masked_rows(sess):
+    """The screen text with the cursor's own cell blanked.
+
+    The block cursor is written into the character matrix, so the cell it sits on
+    alternates between its glyph and a space as it blinks: an idle screen is never
+    unchanged for long enough to settle, and a capture could catch either state.
+    Blanking the cell by position leaves every other character alone, `?` included.
+    The position is the video matrix's tail ($0400 + GFX_CURSOR_COL/ROW), not
+    `cursorCol`/`cursorRow` -- those two are the line editor's.
+    """
+    rows = sess.screen()
+    col, row = sess.rd(TAIL_COL, 2)
+    if row < len(rows) and col < len(rows[row]):
+        rows[row] = (rows[row][:col] + " " + rows[row][col + 1:]).rstrip()
+    return rows
+
+
+def snap(sess, tag, n=10):
+    """Record the last `n` non-blank screen lines under a step tag."""
+    lines = [l for l in masked_rows(sess) if l.strip()]
+    sess.log.append("== " + tag)
+    sess.log.extend("   " + l for l in lines[-n:])
+    sess.flush()
+    print("step:", tag, flush=True)
+
+
 def settle(sess, quiet=0.8, timeout=60.0):
     """Wait until the screen text has been unchanged for `quiet` seconds."""
     deadline = time.time() + timeout
     last, since = None, time.time()
     while time.time() < deadline:
-        cur = "\n".join(sess.screen())
+        cur = "\n".join(masked_rows(sess))
         if cur != last:
             last, since = cur, time.time()
         elif time.time() - since >= quiet:
@@ -65,7 +97,7 @@ def step(sess, tag, cmd=None, keys=None, n=10, pause=2.0, quiet=0.8,
     time.sleep(pause)
     if not settle(sess, quiet, timeout):
         raise SystemExit("smoke: the screen never settled after %r" % (tag,))
-    sess.snap(tag, n)
+    snap(sess, tag, n)
 
 
 def run_session(sess):
@@ -86,20 +118,26 @@ def run_session(sess):
     step(sess, "basic dir", cmd="dir", n=10, pause=15.0, timeout=120.0)
     step(sess, "exit basic", cmd="exit", n=6, pause=8.0, timeout=60.0)
 
-    # A task, the display switched away and back, and the kill.
-    step(sess, "run sprdemo", cmd="run sprdemo", n=5, pause=4.0)
+    # A task: the display goes to it, the F-key brings the shell back, `view`
+    # hands the display over again, and `kill` ends it.
+    step(sess, "run sprdemo", cmd="run sprdemo", n=4, pause=4.0)
+    sess.focus(1)                     # the F-key path back to the shell
+    if not settle(sess, 1.0, 30.0):
+        raise SystemExit("smoke: the screen never settled after the F-key switch")
+    snap(sess, "shell after the F-key", 5)
     step(sess, "ps with a task", cmd="ps", n=8)
     states = sess.task_states()
-    task = next((i for i, st in enumerate(states) if i > 1 and st == 2), None)
+    task = next((i for i, st in enumerate(states)
+                 if i > 1 and st == TA_ALIVE), None)
     if task is None:
         raise SystemExit("smoke: run sprdemo left no runnable task to view")
     step(sess, "view %d" % task, cmd="view %d" % task, n=3, pause=4.0)
     sess.note("kbFocus while viewing task %d: %02x"
               % (task, sess.peek("kbFocus")[0]))
-    sess.focus(1)                     # the F-key path back to the shell
+    sess.focus(1)
     if not settle(sess, 1.0, 30.0):
-        raise SystemExit("smoke: the screen never settled after the F-key switch")
-    sess.snap("shell after the round trip", 6)
+        raise SystemExit("smoke: the screen never settled after switching back")
+    snap(sess, "shell after the round trip", 6)
     step(sess, "kill %d" % task, cmd="kill %d" % task, n=4, pause=3.0)
     step(sess, "ps after the kill", cmd="ps", n=8)
 
@@ -125,15 +163,12 @@ def selfcheck(golden):
 
     lines = golden.splitlines(True)
     n = next((i for i, l in enumerate(lines)
-              if l.startswith("   ") and l.strip()), None)
+              if l.startswith("   ") and any(ch.isalpha() for ch in l)), None)
     if n is None:
-        print("FAIL  the golden holds no screen line to change")
+        print("FAIL  the golden holds no screen line with a letter to change")
         return False
     line = lines[n]
-    pos = next((p for p, ch in enumerate(line) if ch.isalpha()), None)
-    if pos is None:
-        print("FAIL  the golden's first screen line has no letter to change")
-        return False
+    pos = next(p for p, ch in enumerate(line) if ch.isalpha())
     broken = list(lines)
     broken[n] = line[:pos] + ("Q" if line[pos] != "Q" else "Z") + line[pos + 1:]
     if compare(golden, "".join(broken)) == "":
