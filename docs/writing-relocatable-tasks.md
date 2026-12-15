@@ -1486,8 +1486,8 @@ it holds in the pool while it is alive — the only lever that lowers a task's p
 task, `kMalloc` is pool pages). A task can keep up to ten overlay files of 64 KB each, so its
 overlay code can be many times what the pool could ever hold at once. `ovltest.com`
 (`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete working example; the library's reference
-is [lib-overlay.md](lib-overlay.md), the design and its reasoning
-[plans/overlays.md](plans/overlays.md).
+is [lib-overlay.md](lib-overlay.md), the design and its reasoning the overlays plan
+(`Documents/GordonOSPlans/overlays-plan.md`, outside this repository).
 
 **How it works.** The build assembles each overlay at the window's address, derives its
 fixups exactly as a task body's (the three-assembly diff and check of §10), and writes the

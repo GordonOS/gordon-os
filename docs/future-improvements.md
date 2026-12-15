@@ -47,7 +47,6 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 |---|---|---|---|
 | **§9 `edit` undo/redo** | ~400 B of `edit` code and ~12 B of instance fields; **0 kernel bytes** | yes — `edit` has margin 31 pool pages | the last editor without history gets it |
 | **§1 IPC wakeup** | (a) a semaphore handshake: syscalls 10/11 exist and release on death — **~40 B of library code, 0 kernel**; (b) or a real `SYS_RECV` plus a wait list — 2 B of table and ~130 B of handler | (a) yes; (b) no longer fits one run | a consumer that blocks instead of polling |
-| **§6 crash protection** | **shipped** — `irqHandler` gates the `BRK` path and the task dies through `sysKill`; what is left (a wild `JMP` or store) needs an MMU | not a budget question | a `BRK` is a defined task abort with the slot, the address and the teardown (see the caveats in the section) |
 | **§8 char cache** | the 1 KB mirror already exists in bank 0, so nothing new is allocated; the cost is the integration — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts — plus ~200 B for the rasteriser, dirty mask and rotation | bytes yes, but not contiguously | stage 1: a hidden surface keeps scrollback and read-back stops being opt-in; stage 2: bulk output stops paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
@@ -56,7 +55,6 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
-| **P1 overlays** (**done**) | `overlay.lib` (lib 13, 5 pool pages, 18 kernel bytes for its entries) and build-pipeline support ([plan](plans/overlays.md)) | yes — task code and tools only | any task can keep rarely run code in the REU: an estimated 1-6 pages for `basic`, 4-6 for `musedit` if they adopt it |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
 
@@ -151,7 +149,7 @@ SIG_CHLD would replace that poll; SIG_INT would let a wedged wait be abandoned.
   on resume, so a signal has nothing to interrupt. That makes §4 (a scheduler-visible wait) a
   *prerequisite*, not a follow-on.
 - The delivery point is `switchTask`'s resume path, in core part 1 — the 29 B run after
-  it is all the room there is, and §4 and §6 want the same bytes.
+  it is all the room there is, and §4 wants the same bytes.
 - A handler runs on the task's own 256-byte stack, and there is no second stack to give it.
   A handler that needs much (a register save, a longjmp) is out of reach; a handler that sets
   a flag and returns is not.
@@ -245,8 +243,8 @@ nothing to do.
   without losing the wake.
 - A per-task device table has nowhere to live: the shell's instance is 174 B and full, and
   `basic` has ten pool pages spare.
-- §2 (interruptible waits) and §6 (the crash hook) both want the same bytes as this item's
-  `switchTask` change — the 29 B run after core part 1 — so they have to be sequenced, not
+- §2 (interruptible waits) wants the same bytes as this item's
+  `switchTask` change — the 29 B run after core part 1 — so the two have to be sequenced, not
   batched.
 
 **Room today.** The state machine is small — a state value, a reason byte per task, a test in
@@ -301,48 +299,6 @@ the SEI window's consequences. The bytes are not the problem; the timing is.
 
 ---
 
-### 6. Crash Protection
-
-> **Implemented (the `BRK` half).** `irqHandler` tests the pushed B flag; `irqBrk`
-> (`src/kernel/irq.inc`) records the slot and the address of the `BRK` in
-> `crashSlot`/`crashPcLo`/`crashPcHi` (`$4010-$4012`, published to tasks) and kills the
-> task through `sysKill`; the shell prints `task N crashed at $XXXX` after the next
-> command. The caveats below still stand: a wild jump or store is not caught. The text
-> below is the design as it was written.
-
-**Effort:** Low, once the premise is corrected
-
-**Want.** A fault in one task should kill that task, not the machine.
-
-**What actually happens today.** `irqHandler` opens with `cld` and saves the registers; it
-tests neither the pushed status register nor the B flag. The vector a `BRK` takes is the IRQ
-vector, so a `BRK` runs the ordinary tick path and the task is resumed through `RTI` with no
-abort at all — there is no crash, and no diagnosis either. So the item is not "stop the
-machine dying": it is "give a task a defined way to die".
-
-**What it buys.** `BRK` becomes a task abort — an assert/panic instruction an assembly task
-can execute deliberately — routed into `sysExit`/`sysKill`'s existing teardown so the slot,
-its surfaces, its pages and its child threads are reclaimed. It is also the only fault a 6510
-lets the kernel see at all. That is worth having: "load a new task, watch it wedge, want to
-kill it" is daily work in this tree.
-
-**Caveats.**
-
-- **A wild `JMP`, a wild store, or a stack overflow remains undetectable** — there is no MMU
-  and no guard page. Reading a rogue pointer never faults here; it silently corrupts whatever
-  it lands on, and the crash surfaces somewhere else entirely.
-- A `BRK` cannot be told apart from *executed data that happens to be `$00`* — the same
-  instruction. The distinction is diagnostic, not structural: the register dump at the moment
-  of the BRK is the only evidence of which happened.
-- The handler must **not** run the ordinary tick when it decides the interrupt was a `BRK`,
-  or a task that panics in a loop doubles the tick rate and starves everything.
-- It is not a supervisor: a task that corrupts kernel data (or another task's slot) cannot be
-  caught by anything the 6502 offers.
-
-**Room today.** ~40 B at `irqHandler`'s entry plus a route into the teardown — it fits the
-42 B or 62 B run, which a `jmp` reaches from the IRQ.
-
----
 
 ### 7. RAM Disk / Sector Cache
 
@@ -708,7 +664,7 @@ also how a caller currently gets out of step with a concurrent delete), and then
 - **The blast radius is the cost**: every consumer plus both host tools, in one commit, and
   `del`/`compact` must learn about directory entries or they leak them.
 - **No spare jump-table slot**: the `$E000` table's 91 slots are full (`kMouseCall` at `$E0F6`
-  is the last slack one). Library calls are not a problem — 30 of `LIB_CALLS`'s 84 indices are
+  is the last slack one). Library calls are not a problem — 28 of `LIB_CALLS`'s 84 indices are
   free — so the three calls are three entries in `fsread.lib`; only the walker needs kernel
   space, and a single `kReuDirCall`-style dispatcher is the cheaper shape for that.
 - Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
@@ -784,7 +740,7 @@ decides whether it is usable.
 ## Remaining work from the Performance and Space plan
 
 The Performance and Space plan closed on 2026-12-12 with every recommended item landed; it
-lives outside the repo now (`Documents/GordonOSPlans/performance-and-space.md`). The four
+lives outside the repo now (`Documents/GordonOSPlans/performance-and-space.md`). The three
 below are the items it closed without starting that are still open. They keep the plan's
 design notes, and their figures are read from the tree. They keep the plan's rule: **one at a time, and a box is
 ticked only after the user has tested the item and said so.**
@@ -810,7 +766,7 @@ found only when something later misbehaves.
    KickAssembler command CI uses.
 2. Under `.if (GORDON_CHECKS)`:
    - in `switchTask`'s save half: if the saved SP is below `$20`, report the task through
-     §6's crash path ("stack nearly full");
+     the crash path ("stack nearly full");
    - on each tick: `curTask < totalTasks <= MAX_TASKS`, and `kbFocus` is `$FF` or a live
      slot; otherwise halt with a code in the border colour;
    - after every `dynFree`: the pool bitmap matches the residency and library tables (the
@@ -828,39 +784,6 @@ broken invariant.
 
 ---
 
-### P1. Overlays for relocatable tasks
-
-- [x] Implemented and tested.
-
-**Plan:** [plans/overlays.md](plans/overlays.md). **Library:** [lib-overlay.md](lib-overlay.md).
-**Use:** [writing-relocatable-tasks.md §16](writing-relocatable-tasks.md#16-overlays).
-
-**Status:** built and tested on `ovltest.com` — three overlays in two overlay files; nine
-checks in VICE, 33 in `tests/py65/overlay_load.py`, three cycle ceilings. A task keeps its
-overlays in up to ten files of 64 KB beside its task file, loaded into a window in its image
-by `overlay.lib` (lib 13, lazy, 5 pool pages, shared and reentrant). No shipped task uses it yet; the
-plan names three optional tools that are not built (an overlay report, `new-task.ps1 -Overlays`, a
-dispatch-trampoline macro).
-
-**Effort:** Large.
-
-**Problem.** A task holds its whole code image in the pool for as long as it is alive, even the
-parts it runs once in a while. Nothing else lowers that peak: a lazy library is held once it is
-called, the instance-buffer heap is 704 B shared by every task, and `kMalloc` is pool pages
-itself.
-
-**What it solves.** Code a task runs rarely stays in the REU and is copied into a window
-inside its image when needed, relocated by the task's own page delta: a task's code can be
-many times what the pool can hold, and its footprint is its resident code, the window and the
-library's 5 pages. For a task with a few KB of rarely run code the library's pages take most of
-the saving (the plan works `basic` and `musedit` through); it pays for large overlay sets, as
-in a big game, and once tasks share it.
-
-**Done when** a test command with overlays in more than one file builds, passes the build's
-checks, swaps overlays correctly at a non-origin address under py65 and in VICE, the library
-is reentrant under a preempted change, and the facility is documented.
-
----
 
 ### F2. Persistence and clock on the Ultimate
 
@@ -1008,9 +931,9 @@ is byte-identical for the existing test sessions, and the lowered ceilings are i
 
 ### O7. The cheapest task page-sheds
 
-- [x] Implemented and tested for `musedit` and `basic`, the two tasks that gate the pool; the other rows are optional.
+- [ ] Implemented and tested. The two rows that gate the pool (`musedit`, `basic`) are done; the rest are optional.
 
-**Status:** `musedit` is done: it is 71 pages. Code that repeated another routine's exit now shares it (the walk's full-stack exit, the "no event" exits, the save refusals, the scratch-file open, the object pair's set-up), one routine that copied another is gone, and a dead `cmp #0`/`bcc` pair is dropped; no hot path got slower. `basic` is done: it is 62 pages. Calls followed by `rts` are tail jumps, loads of a value the register already holds are gone (`gxNum` returns the low byte in Y, so 53 reloads became `tya`), a branch over a `jmp` is one inverted branch, BOX and FILLBOX share one argument parser that ends in a `jmp` whose low byte each entry sets, and the input buffer sits behind the entry `jmp` at the start of the code, where it can never cross a page and needs no alignment padding; every change is as fast or faster. The other rows lower only their own task's footprint and are open.
+**Status:** `musedit` (71 pages) and `basic` (62 pages) have shed their page. The rows below lower only their own task's footprint and are open.
 
 **Effort:** Small per task.
 
@@ -1025,13 +948,10 @@ exact `code − (pages−1)×256` figures today:
 | `ticker` | 1,568 B | 7 | 32 B |
 | `grpaint` | 7,712 B | 31 | 32 B |
 | `edit` | 9,010 B | 36 | 50 B |
-| `musedit` | 18,147 B | 71 | 227 B |
 | `grview` | 577 B | 3 | 65 B |
-| `basic` | 15,854 B | 62 | 238 B |
 
-Only `musedit` and `basic` change what can coexist in the pool; the rest lower a task's
-footprint without clearing a placement that fails today. A page saved in `musedit` is the
-cheaper half of giving it a spare page.
+None of these clears a placement that fails today; they lower a task's own
+footprint.
 
 **Done when** `check-pool-budget.ps1` and `ps` agree with the new page count and the task
 still runs its own test session.
@@ -1086,7 +1006,7 @@ check it.
 - **`musedit`'s player windows on demand.** Allocating the player's six `kMalloc` pages only
   while a tune plays would lower `musedit`'s resting footprint from 109 to 103 pages, but a
   play can start at any moment and takes them back, so nothing else could count on those
-  pages while `musedit` is resident. Overlays (P1) are the change that gives it room.
+  pages while `musedit` is resident. The overlay facility (`overlay.lib`) is what gives a task that room.
 - **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,037
   fixups but drops validation of the one input the loader cannot trust.
 
@@ -1108,21 +1028,21 @@ the ids do not sort.
 | **6** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **7** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
 | **8** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **9** | Overlays for relocatable tasks (P1) — **done** | `overlay.lib` (5 pool pages, 18 kernel bytes) and build support; the design is [plans/overlays.md](plans/overlays.md) | The only mechanism that lowers a task's peak footprint; `basic` and `musedit` can adopt it when they need room |
-| **10** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
-| **11** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
-| **12** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **13** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
-| **14** | Docs housekeeping (D3) | none | Last, so it covers everything the other thirteen changed |
+| **9** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
+| **10** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
+| **11** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
+| **12** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
+| **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other twelve changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.
 
-§6's reachable half has shipped, so it is not ranked: what remains of it needs an MMU,
-and the section says so. Boot also refuses an REU smaller than 16 MB.
+Crash protection is not ranked: its reachable half — a `BRK` kills, reports and tears the
+task down ([limitations.md](limitations.md)) — has shipped, and what remains needs an MMU.
+Boot also refuses an REU smaller than 16 MB.
 
 Two sequencing facts worth keeping in mind. **Library calls no longer need the scan-table
-relocation** — 30 of `LIB_CALLS`'s 84 indices are free, so a new call is one entry plus one
+relocation** — 28 of `LIB_CALLS`'s 84 indices are free, so a new call is one entry plus one
 byte in each table. And **anything that grows the core band in two places** (`irq.inc` for
-§2 and §6, `switchTask` for §4) is competing for the same 29 B run, so those changes
+§2, `switchTask` for §4) is competing for the same 29 B run, so those changes
 are best done one at a time, each verified with `tools/verify-map.ps1` before the next.

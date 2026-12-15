@@ -500,9 +500,14 @@ and the order they are worth doing in.
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
 | **A C compiler** (§11) | EhBASIC is the only high-level language in the image and everything else is assembly; the task ABI, the fixup pass and `fp.lib` exist so that a retarget is possible, not that one is done |
 
-Crash protection (§6) is not on that list any more. The reachable half — a task that
-executes `BRK` dies, is reported and is torn down — shipped, and the rest cannot exist
-without an MMU (§8). What remains open there is the checks build, R5 below.
+Crash protection is not on that list: the reachable half — a task that executes `BRK`
+dies, is reported and is torn down — shipped, and the rest cannot exist without an MMU
+(§8). What remains open there is the checks build, R5 below.
+
+Overlays (P1) are not on that list either: the facility ships — `overlay.lib` (lib 13) and
+the build support, [lib-overlay.md](lib-overlay.md), task-guide §16 — but no shipped task
+uses it yet, and a task that uses it holds 5 pool pages for the library, so a lone task
+gains only once more than five pages of its code can move out.
 
 **What the platform and the toolchain do not have yet.** These are the items the
 Performance and Space plan closed without starting that are still open.
@@ -510,7 +515,6 @@ Performance and Space plan closed without starting that are still open.
 | Missing | Consequence today |
 |---|---|
 | **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
-| **P1. Overlays for relocatable tasks** | the facility exists (writing-relocatable-tasks.md §16, [lib-overlay.md](lib-overlay.md)) but no shipped task uses it, and `overlay.lib` holds 5 pool pages while any task uses it, so a lone task gains only once more than five pages of its code can move out; `basic` has 18 bytes before a new code page and `musedit` 29 |
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |
 

@@ -362,9 +362,9 @@ Each of these is the one place a fact is written down; everything else reads it.
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
 repo carries only plans that still describe work to be done. There is no plan in the repo
-at the moment: `performance-and-space.md`, `musedit-stereo.md` and `stereo-sid.md` are
-closed and live in `Documents/GordonOSPlans/`, and what the first of them left open is in
-[future-improvements.md](future-improvements.md).
+at the moment: `performance-and-space.md`, `musedit-stereo.md`, `stereo-sid.md` and
+`overlays-plan.md` are closed and live in `Documents/GordonOSPlans/`, and what the first of
+them left open is in [future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and

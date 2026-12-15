@@ -5,8 +5,8 @@ task file, and brings into a window inside its code image one overlay at a time.
 id 13, **lazy** (a task's first `kOvInit` loads it), and one shared copy serves every task
 that uses overlays. How a task is set up to use them — the manifest, the window, the stubs,
 the rules — is [writing-relocatable-tasks.md §16](writing-relocatable-tasks.md#16-overlays);
-the design and its reasoning are [plans/overlays.md](plans/overlays.md). This page is the
-library's own reference.
+the design and its reasoning are in the overlays plan, which lives outside this repository
+(`Documents/GordonOSPlans/overlays-plan.md`). This page is the library's own reference.
 
 | | |
 |---|---|
