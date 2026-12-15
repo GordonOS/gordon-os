@@ -114,6 +114,9 @@ when a task's overlays are much larger than any window — the case it is built 
 | a task with **thread children** | yes, with care | a child runs the parent's pages concurrently; nothing a child reaches may be in an overlay |
 | a library | **no** | a library is shared by every task that loads it; the generator refuses `overlays` on a `kind: "lib"` entry |
 
+[lib-overlay.md](../lib-overlay.md#which-tasks-can-use-overlays) carries the same table in the
+library's own reference.
+
 ## What the investigation established
 
 - **The loader is untouched.** Overlays are not in the task's file, so nothing the loader or

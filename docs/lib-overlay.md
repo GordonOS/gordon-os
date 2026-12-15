@@ -22,6 +22,24 @@ block, the overlay files' names and its window, and the `OvEntry` stubs call `en
 `ensure` answers the common case — the overlay is already in the window — in the task,
 with one compare, and calls `kOvChange` only for a change.
 
+## Which tasks can use overlays
+
+| Task | Overlays | Why |
+|---|---|---|
+| `.tsk` and `.com`, `KF_RELOCATABLE` | **yes** | the facility's case |
+| `KF_RE_RUNNABLE` | **yes** | every run loads its own copy, so every run has its own window |
+| `KF_NOT_EVICTABLE` | **yes** | never swapped, so nothing changes |
+| evictable | **yes** | eviction is a cold restart from the file: the window comes back empty and loads on the next entry |
+| `KF_REENTRANT` (shared code) | **no** | its instances share one code copy and so one window |
+| a task with **thread children** | yes, with care | a child runs the parent's pages concurrently; nothing a child reaches may be in an overlay |
+| a library | **no** | a library is shared by every task that loads it; the generator refuses `overlays` on a `kind: "lib"` entry |
+
+The library row is the build's: `tools/gen-task-asm.ps1` refuses an `overlays` object on a
+`kind: "lib"` entry. The other two `no`s are design rules nothing in the build can see — a
+re-entrant task's instances share one code copy, so they would share the window, and what a
+thread child may reach is the task author's to keep (the task guide's
+[§16](writing-relocatable-tasks.md#16-overlays) has the rules an overlay entry follows).
+
 ## The overlay files
 
 A task's overlays live in **one to ten files**: `<stem>.ovl`, then `<stem>.ov1` ..
