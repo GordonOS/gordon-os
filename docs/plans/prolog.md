@@ -261,10 +261,11 @@ base; `$FFFF` ends a bucket chain, and a record whose key is `$FF` is free.
 **The task's other per-task spaces** are the 4 KB per-slot REU workspace
 (`REU_WS_BASE + slot x $1000`, zeroed at spawn, kernel-unmanaged) and the
 instance buffer (`dataPtr`, 128 B now, up to 255). The workspace is where cold
-data goes when it stops paying for a pool page (4.8, S5a); the instance
-buffer holds the line buffer and small session state, and the kernel's
-per-instance heap is 704 B shared by every live instance, so it is not a place
-for bulk.
+data goes when it stops paying for a pool page (4.8, S5a). The instance buffer
+is not pool memory: it is carved from the kernel's 704 B per-instance data
+heap, shared by every live instance (`musedit` already takes 255 of it), so it
+holds the line buffer and a few bytes of session state and is never used as
+space funding.
 
 Sizes are the starting point; S10 (GC) and S15 (speed) tune them, and the
 asserts keep them honest. The *layout order* is fixed from S2.
@@ -356,7 +357,7 @@ S11's error handling deal with it.
 | source | `src/tasks/dynamic/prolog.asm` + `src/tasks/dynamic/prolog*.inc` |
 | origin | `$5000` (relocatable; the loader places it at a pool page) |
 | flags | `KF_RELOCATABLE | KF_NOT_EVICTABLE` (`$41`) -- a session with a 16 KB heap is not swapped out; `KF_TAKES_ARGS` (`$08`) is added in S12 for `run prolog family` |
-| `dataSize` | 128 B of the 255 allowed: the 127-character line buffer with its terminator at offset 0 (S0), then the screen slot, exit request, file record and line state |
+| `dataSize` | 128 B of the 255 allowed, and the 127-character line buffer with its terminator at offset 0 fills it (S0); S9's console state and S12's file record join it only while they stay small -- the kernel's per-instance data heap is 704 B for every live instance |
 | ZP window | `$02-$EF` (238 B): the block bases, the `(zp),y` pointers and every scalar scratch slot that fits |
 | `libMask` | `LIB_STRING` (S0), `LIB_OVERLAY` (S5a), `LIB_FSREAD` and `LIB_FSWRITE` (S12); all lazy |
 | `TASK_ABI` | unchanged (9) |
@@ -369,8 +370,10 @@ cost is like `musedit`: it loads when the pool can hold it.
 
 Two per-task spaces are outside the table because they are not header fields:
 the 4 KB per-slot REU workspace (`REU_WS_BASE + slot x $1000`, the slot from
-`SYS_GETTID`) and the instance buffer (`dataPtr`, 128 B of the 255 allowed).
-Section 4.3 says what goes in each.
+`SYS_GETTID`), which is what the cold data and the cold-code backing store use,
+and the instance buffer (`dataPtr`, 128 B of the 255 allowed), which holds the
+line buffer and a few bytes of session state and buys no pool pages. Section
+4.3 says what goes in each.
 
 `run prolog` takes the display the way `basic` does: `kAllocScreen` for its own
 surface, `kSwitchView` to show it. The way out is `SYS_EXIT`, and the syscall
@@ -961,7 +964,7 @@ untouched by `prolog` today:
 | Space | Size | State | What it can hold |
 |---|---|---|---|
 | per-slot REU workspace (`REU_WS_BASE + slot x $1000`, slot from `SYS_GETTID`, already in `plzSlot`; zeroed at spawn by `clearSlotWorkspace`; the kernel never manages it) | 4 KB | **unused** | cold data -- the atom name pool is 1,536 B (6 block pages) and is read only when a name is interned or printed, behind a 256 B staging page (net 5 pages); or a backing store for a cold-code window, since the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` load a whole file into the workspace at start without `overlay.lib`'s 5 pages (4 KB holds the parser 1.35 KB and the writer 1.47 KB together -- the cold set has to be chosen to fit, or the rest stays behind `overlay.lib`); `grpaint` is the precedent |
-| instance buffer (`dataPtr`, `data_size` is a byte: up to 255 B) | 128 B used | in use | the S9 console state and the S12 file record, instead of growing a block or the image. Caveat: it is not pool at all, but the kernel's per-instance data heap is **704 B for every live instance** (`musedit` 255, `shell` 174, `grpaint` 172, `granim` 111 ...), so only small state belongs there |
+| instance buffer (`dataPtr`, `data_size` is a byte: up to 255 B) | 128 B used: the line buffer, and nothing else | in use | **funds no pool pages** -- it is not pool, it is the kernel's per-instance data heap, **704 B shared by every live instance** (`musedit` 255, `shell` 174, `grpaint` 172, `granim` 111 ...). It holds only session state that is per-instance by nature: the line buffer (already there), S9's console state and S12's file record if they stay a few dozen bytes. It is never counted toward the 40-50 pages |
 | `kMalloc` per-slot cap | 64 pages | 62 used | 2 pages |
 | CPU stack page / sprite block | 256 B / 128 B | unused | no: 4.6 forbids interpreter state on the stack page, and the sprite block is sprites |
 
@@ -989,11 +992,12 @@ cells at this step or at S7, and the number is recorded here when it does.
 - [ ] the trims: trail, environment and choice stacks 1,024 -> 512 B each,
       the atom name pool out of the block (into the 4 KB workspace behind a
       256 B staging page, or 1,536 -> 1,024 B), the database block 3 -> 2 pages
-- [ ] decide which per-task space carries what, and record it: the workspace
-      for the atom names and, if the cold set fits 4 KB, for the window's
-      backing store (no `overlay.lib`, the resident `kReuLoad` into the
-      workspace, the pieces relocated in the task); the instance buffer for
-      small console and file state only (the per-instance heap is 704 B shared)
+- [ ] decide which per-task space carries what, and record it: the 4 KB
+      workspace for the atom names and, if the cold set fits 4 KB, for the
+      window's backing store (no `overlay.lib`, the resident `kReuLoad` into
+      the workspace, the pieces relocated in the task). The instance buffer is
+      not part of the funding: it stays the line buffer plus, at S9 and S12,
+      a few dozen bytes of session state, and it never grows to buy a page
 - [ ] the selftest: its phases as overlays, or retired (with its strings) when
       the checks are driven through the console path instead
 - [ ] the heap: 4,608 cells unless the margin after the above is under the S6
