@@ -929,8 +929,11 @@ canonical form.
 At the end of S5 the task holds **112 of the 115 pages**: code 45 (11,459 B),
 `string.lib` 5 (lazy, live), `kMalloc` 62 (the 59-page heap block and the
 3-page database block) -- margin 3, and 2 pages of the 64-page per-slot cap
-left. The steps still to come are estimated at **10-13 KB of code, 40-50 pages**
-(S6 8-10, S7 10-12, S8 4-6, S9 2, S10 4-6, S11 2, S12 3, S13 4, S14 4-6).
+left. The steps still to come are estimated at **10-13 KB of code, 41-52 pages,
+plus 11-13 pages of data and libraries**; each step carries its own figure:
+S6 8-10, S7 10-12, S8 4-6, S9 3 (+ 1-2 prelude), S10 4-6, S11 2, S12 3-4
+(+ `fsread.lib` 2 and `fswrite.lib` 8), S13 4 (+ 1 cache page), S14 2,
+S15 1-2.
 
 **What the window costs, and why the split has to be shaped for it.** An
 overlay's window is a piece of the *task's image*, sized to the largest overlay
@@ -1009,10 +1012,13 @@ otherwise repeat the same patterns again.
 
 Counting it: 12 (the split, without `overlay.lib` if the workspace backs the
 window, +5) + 9 (the selftest) + 9 (the trims) + 5 (the atom name pool in the
-workspace) + 2.5 (the consolidation) = **30-40 pages**, which with the 3 free
-pages covers the ~45 needed without touching the heap. If a measurement leaves a gap, the heap
-(9,216 B = 36 pages, the largest thing in the task) comes down from 4,608
-cells at this step or at S7, and the number is recorded here when it does.
+workspace) + 2.5 (the consolidation) = **30-40 pages** with the 3 free pages,
+against the 44-65 the rest of the plan needs (41-52 of code plus the S12
+libraries, the S9 prelude if it ships in the image, and the S13 cache). The gap
+is closed by the heap -- 4,608 cells is 36 pages and 3,072 frees 12 -- and by
+the two soft items: the prelude becomes a `prolog.pl` file (S12's read path),
+and S13 is a decide-first step. This step measures the margin and rewrites
+this paragraph with the measured numbers before S6 starts.
 
 - [ ] the split of the table above: the cold bodies behind `OvEntry` stubs,
       each piece calling resident code only, and the pieces of similar size
@@ -1067,6 +1073,8 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 ### S6 -- the solver
 
 **Build.** Resolution.
+**Size.** ~2.0-2.5 KB of code (8-10 pages): the goal loop, the clause try, backtracking, cut and the four control constructs. The environment and choice-point stacks are regions the block already has (512 B each after S5a), so no new `kMalloc` page; the two stacks become GC roots in S10.
+
 
 - [ ] the environment stack and the choice-point stack (4.6)
 - [ ] a clause is tried by renaming its variables to fresh `REF` cells,
@@ -1094,6 +1102,8 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 ### S7 -- the built-ins that are not arithmetic
 
 **Build.** The vocabulary a program needs.
+**Size.** ~2.5-3.0 KB (10-12 pages), the largest step: the control predicates, the type tests, `functor/arg/=../copy_term`, `findall`, `bagof`/`setof` (0.8-1.0 KB on their own: group keys, the existential quantifier, sorting), the list and write helpers, and the built-in dispatch table (~150 B of data). No block growth: `findall`'s lists are heap cells.
+
 
 - [ ] control: `true fail once \+` (`\+` runs the goal, succeeds when it has
       no solution, and leaves the trail as it was)
@@ -1127,6 +1137,8 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 ### S8 -- arithmetic
 
 **Build.** 32-bit integer arithmetic with canonical numbers.
+**Size.** ~1.0-1.5 KB (4-6 pages): the expression evaluator over a small stack, 32-bit `+ - * / // mod abs sign`, canonicalisation into `INT`, the comparisons, the division-by-zero error. `plMkNum` and the 32-bit decimal printer already exist.
+
 
 - [ ] `is/2`: evaluate `+ - * / // mod abs sign`, unary minus; a `LONG` result
       that fits 13 bits becomes `INT`
@@ -1151,6 +1163,8 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 ### S9 -- the console
 
 **Build.** What the user touches.
+**Size.** ~0.6-0.8 KB (3 pages) of console: the answer printer (variable table, `;`), the error lines, the `halt` path. The prelude is 1-2 pages of data if it ships in the image, or nothing if it is a `prolog.pl` file loaded through S12's read path. A few dozen bytes of session state go in the instance buffer.
+
 
 - [ ] the line read by `kReadString` (`kArg` not live across it; the reader
       loops on Y = 0 with a `SYS_YIELD`), continuation to the full stop across
@@ -1184,6 +1198,8 @@ real keyboard.
 ### S10 -- garbage collection
 
 **Build.** The collector of 4.4 and the root set of 4.5.
+**Size.** ~1.0-1.5 KB (4-6 pages): mark (the mark stack, 128-256 B, in the scratch or the workspace), the bitmap sweep, the `gcGen` tests on the backtrack path, `garbage_collect/0` and `gc_stats/3`. The bitmap region (576 B) already exists.
+
 
 - [ ] the live bitmap and the free-cell allocator path
 - [ ] `gcGen` in every choice point, and the `gcGen` test on the backtrack path
@@ -1225,6 +1241,8 @@ counters are right.
 ### S11 -- limits and failure
 
 **Build.** Every way to run out of room is a clean error.
+**Size.** ~0.4 KB (2 pages): the full-stack and full-table checks with their messages, the malformed-clause rejection.
+
 
 - [ ] trail full, environment full, choice-point full: the query fails with the
       message and the machine is consistent afterwards
@@ -1247,6 +1265,8 @@ stops answering.
 ### S12 -- files: save, load, listing
 
 **Build.** Storage on the REU filesystem.
+**Size.** ~0.8-1.0 KB (3-4 pages) of code, plus the lazy libraries it holds while alive: `fsread.lib` 2 pages and `fswrite.lib` 8 pages = **10 pool pages** (if the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` cover the whole-file read, only `fswrite.lib`'s 8 pages are spent). The file record and the unsaved flag are a dozen bytes of the instance buffer.
+
 
 - [ ] `save/1`: two passes (count, then `kReuCreate` + streamed
       `kReuWriteAt` in 256 B chunks), through a temporary name and a rename
@@ -1282,6 +1302,8 @@ and `type` and `edit` read the file.
 ### S13 -- the REU database file
 
 **Build.** A database larger than the RAM heap.
+**Size.** ~0.8-1.0 KB (4 pages) plus a 256 B clause-cache page if it is built; the RAM directory lives in the block or the workspace. It is a decide-first step: the alternative costs no code at all (a larger heap).
+
 
 Decide first, on the evidence of S12: whether the live database should move to
 a **64 KB file** (`prolog.db`, created once, fixed size, compiled clause
@@ -1309,6 +1331,8 @@ are enough. If it is built:
 ### S14 -- DCG
 
 **Build.** The last piece of syntax.
+**Size.** ~0.3-0.5 KB (2 pages) in the reader -- by then the reader may be an overlay piece, so the cost falls outside the resident image.
+
 
 - [ ] DCG: `-->` expanded in the reader into difference lists (`S0`/`S` style)
 - [ ] `overlays` grows only where a new cold block earns it (the rule of 4.8):
@@ -1331,6 +1355,8 @@ are enough. If it is built:
 ### S15 -- speed
 
 **Build.** Measured, not guessed.
+**Size.** ~0.2-0.4 KB (1-2 pages) for first-argument indexing in the clause index; the rest is rewrites, so the code does not grow.
+
 
 - [ ] a benchmark corpus (`tests/prolog/bench/`): `naive reverse` on 30, 100,
       300 elements; `queens(4)` and `queens(6)`; `fib(20)`; a descendant query
@@ -1356,6 +1382,8 @@ still passes at the new speed.
 ### S16 -- documents, integration, ship
 
 **Build.** What makes it part of the OS.
+**Size.** No code: documents, the smoke golden, the gates.
+
 
 - [ ] `docs/prolog.md`: the guide for users (syntax, the built-ins, the
       example programs, the limits, the 32-bit wrap, the speed figures); if it
