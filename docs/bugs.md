@@ -19,6 +19,46 @@
 # ACTIVE BUGS
 
 
+## Bug #252 — deep GOSUB/FOR recursion overran `basic`'s stack 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** `10 gosub 10` reached the bottom of the stack page before "out of memory"
+stopped it; `20 for i=1 to 1:gosub 20` killed `basic` outright, and with another task alive
+the recursion killed it with a wild jump (crash PC `$FFFE`) after a few dozen runs.
+
+**Root cause.** EhBASIC's stack check (`lab_1212`) refuses a frame that would leave fewer
+than `stack_floor` = 16 bytes below it, sized for a bare 6502 with one small interrupt.
+Under GordonOS, what runs on `basic`'s stack from the deepest frame is a kernel or library
+call (printing, drawing), the IRQ with a task switch and a nested NMI: 33 bytes were
+measured, so the stack ran past `$0100` and wrapped to `$01FF`. The kernel also needs
+`$0108-$010F` clear, where an NMI pushes while a stack is being restored.
+
+**Fix.** `stack_floor` is 80, with the budget written next to it. GOSUB depth stays at about
+33 levels.
+
+**Tests.** In VICE, with the bottom of the stack page filled with a marker: GOSUB recursion,
+FOR+GOSUB recursion, and recursion that prints, draws a circle or evaluates SIN/SQR/EXP at
+every level all stop with `out of memory error`, and the lowest byte written stays above
+`$0130`; thirty recursion runs beside `ticker` leave `basic` alive.
+
+## Bug #251 — `fp.lib` lost errors raised below a handler's own level 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** `print exp(200*log(2))` printed `200` and `print 1e30*1e30` printed `1E+30`
+instead of `overflow error`; `fp.lib`'s POW hung on some inputs.
+
+**Root cause.** Each error exit popped one return address and returned, which reaches the
+caller only when the error is raised at the handler's own level. Raised deeper, as an
+overflow in a multiply inside EXP is, it returned into the middle of the calculation with
+C=1, which carried on and finished with C=0 or never finished.
+
+**Fix.** `fpExec` saves SP on entry (`fpErrSP`, the byte that held the unread A stash) and
+every error restores it before returning C=1 + A = code, from any depth.
+
+**Tests.** A py65 differential run of every opcode on 6000 random inputs against the
+previous build: results are byte-identical except EXP/DIV/POW overflows, now error 1, and
+the 64 POW inputs that hung, now error 2; no opcode is slower. In VICE, both lines above now
+stop with `overflow error`, and `exp(1)`, `sqr(2)`, the trig functions, `log`, `int`, `abs`
+and `1/0` print what they did before.
+
 ## Bug #250 — `basic` died silently while program lines were typed 🔴 ✅ FIXED (2026-12-15)
 
 **Symptom.** Typing a run of program lines (`100 rem xxx…` to `134 rem xxx…`) killed `basic`

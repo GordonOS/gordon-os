@@ -479,7 +479,15 @@
 // origin-relative auto-compute would shift with the code and break fixups.
 .const ram_base = $8000        // fallback start (strtab default; runtime B overrides)
 
-.const stack_floor = 16        // bytes left free on stack for background interrupts
+// Bytes below the deepest BASIC frame (lab_1212). They hold what runs on basic's
+// stack from that depth: a kernel or library call (printing, drawing -- about 20 B),
+// the IRQ with a full task switch (about 14 B) and a nested NMI (about 16 B). The
+// kernel parks SP at $0F while it restores a stack and an NMI then pushes into
+// $0108-$010F, so nothing a task does may reach below $0110. Measured: the lowest byte
+// written at the floor is 33 B below it (GOSUB/FOR recursion with printing, CIRCLE and
+// SIN/SQR/EXP at the deepest level), so 80 keeps that at $0130 and the worst case
+// above $0110.
+.const stack_floor = 80
 
 // this start can be changed to suit your system
 // (GordonOS: no .pc here -- the address is inherited from the

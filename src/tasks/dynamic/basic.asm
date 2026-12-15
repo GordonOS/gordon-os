@@ -94,11 +94,8 @@ basic:
     lda #0                      // mode 0 = hires-text surface
     jsr kAllocScreen
     bcc basicHasScreen
-basicHalt:
-    sei                         // scheduler repaints $D020 -- halt atomically
-    lda #$02                    // distinctive red border
-    sta $d020
-    jmp basicHalt
+    brk                         // no surface: the kernel's BRK path records the PC,
+                                // kills basic alone and the shell reports it
 basicHasScreen:
     lda #SYS_GETTID; jsr syscall         // gettid -> A
     tax; jsr kSwitchView        // switch display + grab kbFocus
@@ -160,7 +157,7 @@ bmOpened:
     lda dataPtr+1; sta kPtr+1
     jsr kReuOpen
     bcc basicWorkOk
-    jmp basicHalt               // still failed -> halt
+    brk                         // no working file: killed through the BRK path
 basicWorkOk:
     //  BASIC is single-instance, so reuse fioBuf as the executing-line
     //  cache instead of spending a pool page that filesys.lib needs.
@@ -467,7 +464,7 @@ fpCall:
       //             prstk turns lab_1b1d+3's bpl test positive, so the
       //             evaluator re-dispatches the '>' row and runs into
       //             lab_sner.
-      //   $BC/$BD -- fpDispA/fpDispX, inside lab_igby's ZP trampoline.
+      //   $BC/$BD -- fpErrSP/fpDispX, inside lab_igby's ZP trampoline.
       //   $C1-$C5 -- fpPwTmp (pow/tan); $C2-$C4 = lab_gbyt trampoline.
       //             bpntrl/h live at $C8/$C9 (outside the fp window).
       ldx   #$06
