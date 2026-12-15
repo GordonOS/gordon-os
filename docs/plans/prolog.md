@@ -26,7 +26,7 @@ Decisions already taken (not open again):
 | Storage | **read/write** from the REU filesystem, plus a **64 KB REU database file** for a database larger than RAM (S13) |
 | Shape | `run prolog` -- an interactive interpreter on its own screen, like `basic` and `musedit` |
 | Garbage collection | **yes**, mark-and-sweep, planned from the first cell (S10) |
-| Overlays | **yes** -- `overlay.lib` is available and is used wherever the interpreter's code needs it (section 4.8, S14) |
+| Overlays | **yes** -- `overlay.lib` is available and is used wherever the interpreter's code needs it (section 4.8, funded at S5a) |
 | Characters the C64 lacks | two keys (SHIFT+`-`, SHIFT+`=` in `keyTableShift`) and a fourth font, `prolog.fnt` -- `gordon.fnt` plus the two glyphs, installed by the interpreter while it runs and restored on exit (S3a, section 4.11); `gordon.fnt` is **not** modified; `not/1` is accepted as the `\+` alias |
 
 Out of scope: a second dialect, a compiler to 6502, an embedding API for other
@@ -137,7 +137,7 @@ in S14.
 
 Errors: the interpreter reports and returns to the prompt -- "unknown
 predicate", "syntax error", "out of memory", "atom table full", "stack full",
-"file error". It does not implement `throw/catch` unless S14 has room.
+"file error". It does not implement `throw/catch` unless a later step has room.
 
 ### 2.2 Later (after the first complete pass)
 
@@ -350,7 +350,7 @@ S11's error handling deal with it.
 | flags | `KF_RELOCATABLE | KF_NOT_EVICTABLE` (`$41`) -- a session with a 16 KB heap is not swapped out; `KF_TAKES_ARGS` (`$08`) is added in S12 for `run prolog family` |
 | `dataSize` | 128 B: the 127-character line buffer with its terminator at offset 0 (S0), then the screen slot, exit request, file record and line state |
 | ZP window | `$02-$EF` (238 B): the block bases, the `(zp),y` pointers and every scalar scratch slot that fits |
-| `libMask` | `LIB_STRING` (S0), `LIB_FSREAD` and `LIB_FSWRITE` (S12), `LIB_OVERLAY` (S14); all lazy |
+| `libMask` | `LIB_STRING` (S0), `LIB_OVERLAY` (S5a), `LIB_FSREAD` and `LIB_FSWRITE` (S12); all lazy |
 | `TASK_ABI` | unchanged (9) |
 | kernel | no change |
 
@@ -381,11 +381,17 @@ interpreter (8-11 KB, the size of `basic`) does not sit beside a 16 KB heap in
 - the window is sized to the largest overlay (up to 4 KB), the library costs
   5 pool pages, and the task is a relocatable `.tsk` -- the eligibility the
   facility's gate checks (`check-task-headers.py`: not re-entrant, not a
-  library, no thread children);
-- **the split happens when the code needs it, not as a special event.** S0
-  sizes the task to fit resident; if a step's build crosses the budget before
-  S14, the cold half of that step goes into the overlay then. S14 is the step
-  where the split is made deliberate and measured.
+  library, no thread children). The saving of a split is (cold code) minus
+  (the largest overlay) minus those 5 pages, so the pieces have to be of
+  similar size and an overlay may call resident code only (rule 1 of the
+  facility): a cold routine whose callee is cold stays resident with it;
+- **the split is funded before the solver, at S5a.** S0 sizes the task to fit
+  resident; at the end of S5 the task holds 112 of 115 pages and the steps
+  still to come need 40-50, so S5a splits the cold code that exists (the
+  reader and the operator table, the writer, the database, the selftest) and
+  trims the block regions. After that a step splits its own cold half when
+  that pays for its window (the rule stands: the cold code goes into an
+  overlay when the budget says so, at the step that needs it).
 
 The overlay manager (`overlay.lib`) is lazy: a task that never calls it pays
 nothing, and a cold routine is reached through an overlay entry whose cost is
@@ -900,6 +906,91 @@ canonical form.
 
 **Done when** clauses can be added, listed, matched and removed.
 
+### S5a -- fund the space
+
+**Build.** The room the rest of the plan needs, taken before the solver adds to it.
+
+At the end of S5 the task holds **112 of the 115 pages**: code 45 (11,459 B),
+`string.lib` 5 (lazy, live), `kMalloc` 62 (the 59-page heap block and the
+3-page database block) -- margin 3, and 2 pages of the 64-page per-slot cap
+left. The steps still to come are estimated at **10-13 KB of code, 40-50 pages**
+(S6 8-10, S7 10-12, S8 4-6, S9 2, S10 4-6, S11 2, S12 3, S13 4, S14 4-6).
+
+**What the window costs, and why the split has to be shaped for it.** An
+overlay's window is a piece of the *task's image*, sized to the largest overlay
+(4.8), and `overlay.lib` is 5 pages. So a single overlay saves nothing: the
+cold code it holds is simply replaced by a window its own size, plus the 5
+pages. The saving is (cold code) - (largest overlay) - 5 pages, which means
+**the overlays must be of similar size** and the pieces must be chosen where
+the call graph crosses resident code -- an overlay may call resident code only
+(4.8's rule 1: never an overlay from inside an overlay).
+
+| Cold code today | Bytes | Fits a piece how |
+|---|---:|---|
+| reader: the lexer and the operator table | ~1,250 | resident: the parser calls it per token |
+| reader: the parser | ~1,350 | overlay 0 |
+| writer (writeq, the number printer) | 1,472 | overlay 1 |
+| database: assert/retract/clause/abolish | ~1,200 | overlay 2 |
+| database: `plCopyValue` (the renamer) | ~700 | resident: the solver renames per clause (S6) |
+| selftest: cells + unify + database phases | 2,000 + 350 strings | retired, or three overlays of their own |
+
+Four pieces of ~1,350 B behind a 1,350-byte window: the 5,300 B (21 pages)
+become a 6-page window plus 5 pages of library -- **12 pages saved**. The
+selftest is the other large item (9 pages with its strings): it is test-only
+code that ships in the task, and once S6 and S7 make the checks reachable from
+the console path it retires with its strings; until then its phases are
+overlays like any other, calling resident code only.
+
+**The trims** are the second half of the funding, and they are sizes in
+`prolog-data.inc`, not code: trail, environment and choice-point stacks
+1,024 B -> 512 B each (6 pages), the atom name pool 1,536 B -> 1,024 B
+(2 pages), the database block 3 pages -> 2 (60 records, 1 page).
+
+Counting it: 12 (the split) + 9 (the selftest) + 9 (the trims) = **30 pages**,
+which with the 3 free pages is 33 against ~45 needed. The gap of ~12 is the
+heap (9,216 B = 36 pages, the largest thing in the task): it comes down from
+4,608 cells when the margin after the funding says so -- at this step or at
+S7, and the number is recorded here when it does.
+
+- [ ] the split of the table above: the cold bodies behind `OvEntry` stubs,
+      each piece calling resident code only, and the pieces of similar size
+- [ ] `overlays` in `tools/tasks.json` (`size` = the largest overlay,
+      `manager`, `files`), the `OvManager` call, `init` at start,
+      `libMask` gains `LIB_OVERLAY`; the files build as `prolog.ovl`
+- [ ] the writable state an overlay touches stays resident: the ZP window,
+      `plScratch` and the two `kMalloc` blocks hold every variable; an
+      overlay carries only its code and its constants (4.8's rule 2)
+- [ ] the trims: trail, environment and choice stacks 1,024 -> 512 B each,
+      the atom name pool 1,536 -> 1,024 B, the database block 3 -> 2 pages
+- [ ] the selftest: its phases as overlays, or retired (with its strings) when
+      the checks are driven through the console path instead
+- [ ] the heap: 4,608 cells unless the margin after the above is under the S6
+      and S7 estimates; if it is, the cell count comes down and the number is
+      written into 4.3
+- [ ] the sizes the step changes are updated where they are written down: the
+      tables in 4.3 and 4.7 and the constants in `prolog-data.inc`
+
+**Tests after S5a.**
+
+- [ ] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`; the
+      overlay files are built and land in `tasks-out\`
+- [ ] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- the
+      `prolog` row shows the resident code, the window, `overlay.lib`, the
+      string library and `kMalloc`; **margin >= 20 pages**, and what S6 and S7
+      are estimated to need fits in what is left
+- [ ] `python tools\check-task-headers.py` -- ok (an overlay set is legal for
+      this task: relocatable, not re-entrant)
+- [ ] `python tools\check-lib-declares.py` -- `LIB_OVERLAY` is declared where
+      the calls are made
+- [ ] `python tests\run_py65.py` -- all ok, every prolog test through the
+      overlay path
+- [ ] `powershell -NoProfile -File tools\verify-map.ps1` -- the kernel is
+      untouched (`free total 312`, `pocket count 34`)
+
+**Done when** the resident code, the window, the libraries and the two blocks
+fit 115 pages with at least 20 pages of margin, the overlay path is what every
+prolog test runs through, and the S6/S7 estimates fit the margin that is left.
+
 ### S6 -- the solver
 
 **Build.** Resolution.
@@ -1142,37 +1233,27 @@ are enough. If it is built:
 
 **Done when** a database too large for the heap is queryable.
 
-### S14 -- overlays and DCG
+### S14 -- DCG
 
-**Build.** The split of 4.8, and the last piece of syntax.
+**Build.** The last piece of syntax.
 
-- [ ] move the cold code into `prolog.ovl` (and `prolog.ov1` if needed): the
-      reader and operator table, the writer and number printer, the file
-      code, the listing, the error text
-- [ ] `overlays` in `tools/tasks.json` (window size, manager, files) and the
-      `OvEntry` stubs at the cold call sites
-- [ ] `libMask` gains `LIB_OVERLAY`
 - [ ] DCG: `-->` expanded in the reader into difference lists (`S0`/`S` style)
-- [ ] check the interpreter still fits the budget: resident code + window +
-      libs + `kMalloc` 64 pages <= 115 with margin
+- [ ] `overlays` grows only where a new cold block earns it (the rule of 4.8):
+      a later step whose cold half is large enough to pay for its window is
+      split then, at the step, not held over to here
 
 **Tests after S14.**
 
-- [ ] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`; the
-      overlay files are built and land in `tasks-out\`
-- [ ] `python tools\check-task-headers.py` -- ok (an overlay set is legal:
-      the task is relocatable, not re-entrant, not a library)
+- [ ] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`
 - [ ] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- the
-      `prolog` row now shows the libs and the window, margin positive
-- [ ] `python tests\run_py65.py` -- all ok, including `tests/py65/overlay_load.py`,
-      and the prolog tests exercise the overlay path through the harness
+      `prolog` row still has margin
+- [ ] `python tests\run_py65.py` -- all ok
 - [ ] `python tests\py65\prolog_dcg.py`: a small grammar (`sentence --> np, vp`)
       parses a list and generates from a partial list
 - [ ] `python tests\py65\prolog_corpus.py` -- all cases
 - [ ] VICE: the `prolog-paths.py` session unchanged and green
 
-**Done when** the split is in, the budget still fits with margin, and every
-test passes through the overlay path.
+**Done when** a grammar runs and every earlier test still passes.
 
 ### S15 -- speed
 
@@ -1248,6 +1329,14 @@ still passes at the new speed.
   parsed number goes through the canonicalisation step; forgetting it in one
   builtin makes `X = 5` fail to unify with `2+3`. The round-trip and canonical
   tests are there for this.
+- **The space ceiling.** The pool is 115 pages and `prolog` holds 112 of them
+  at the end of S5: code 45, `string.lib` 5, `kMalloc` 62 (59 + 3, of the
+  64-page per-slot cap). The remaining steps need 40-50 pages of code. The
+  funding is S5a's overlay split of the cold code and the region trims (trail,
+  environment and choice stacks, the name pool, the database block), and every
+  step after it is measured against the margin that leaves. When a block
+  stops fitting the order is: into the window (if it is cold), then the region
+  sizes, and the heap last; the kernel is never touched.
 - **Pool pressure.** `prolog` joins `basic` and `musedit` as a task that
   cannot share the pool with the other big ones. `KF_NOT_EVICTABLE` keeps a
   session from being thrown away silently; a load that cannot fit fails with
