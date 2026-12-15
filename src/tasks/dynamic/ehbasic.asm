@@ -1267,12 +1267,12 @@ lab_1491:
       ldx   #des_sk           // set descriptor stack pointer
       stx   next_s            // save descriptor stack pointer
       pla                     // pull return address low byte
-      tax                     // copy return address low byte
+      tay                     // copy return address low byte
       pla                     // pull return address high byte
-      stx   lab_skfe          // save to cleared stack
-      sta   lab_skff          // save to cleared stack
       ldx   #$fd              // new stack pointer
       txs                     // reset stack
+      sty   lab_skfe          // park the return address above SP: stored before
+      sta   lab_skff          // the txs, an IRQ taken at SP=$FF would push over it
       lda   #$00              // clear byte
 //*** fix p2: not needed -- the continue pointer is saved anyway
 //      sta   cpntrh            // clear continue pointer high byte

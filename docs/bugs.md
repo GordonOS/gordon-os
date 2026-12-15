@@ -19,6 +19,28 @@
 # ACTIVE BUGS
 
 
+## Bug #250 — `basic` died silently while program lines were typed 🔴 ✅ FIXED (2026-12-15)
+
+**Symptom.** Typing a run of program lines (`100 rem xxx…` to `134 rem xxx…`) killed `basic`
+now and then, with no message: the shell's crash record showed a BRK at `lab_1491`'s
+`lda #$00` operand. About one run in four died.
+
+**Root cause.** `lab_1491` (flush stack, run after every entered line and every error) pulls its
+return address, parks it at `$01FE/$01FF` and only then sets SP to `$FD`. The interpreter's
+main loop runs at SP = `$FF`, so after the two `pla`s SP is `$FF` again, and an IRQ taken
+between the parking stores and the `txs` pushes the interrupted PC over the parked address. The
+`rts` then returns into the middle of `ldx #$fd`, whose operand runs as `sbc $A99A,x` and lands
+on the `$00` operand of `lda #$00`. The window is two instructions, so the rate followed the
+timing of the code around it.
+
+**Fix.** SP is set to `$FD` before the return address is stored, so an IRQ can only push below
+it. The return address is held in Y and A across the `txs`; no caller reads Y afterwards. Same
+size.
+
+**Tests.** In VICE, the line-typing reproducer died in 3 of 11 runs before the fix and in none
+of 16 after it. The kernel's own stack save covers `$0100+SP..$01FF`, so bytes parked above
+SP survive a task switch.
+
 ## Bug #249 — a BASIC function defined with `DEF FN` was "undefined", or returned 0 🔴 ✅ FIXED (2026-12-15)
 
 **Symptom.** `10 def fna(x)=x*2+1:print fna(3)` stopped with `undefined function error in line
