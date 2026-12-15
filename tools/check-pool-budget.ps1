@@ -89,6 +89,7 @@ $LiveLazy = @{
     'setfont' = @('screen.lib')                      # kShareScreen at start-up
     'speed'   = @('screen.lib')                      # kShareScreen at start-up
     'ws'      = @('screen.lib')                      # kShareScreen at start-up
+    'ovltest' = @('fsread.lib', 'screen.lib')        # kShareScreen, then its overlays through kReuReadAt
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

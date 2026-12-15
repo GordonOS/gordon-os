@@ -34,10 +34,12 @@ dlLoadCore on two fixture task files it writes into the REU copy (1 KB with 32 f
 with 256) and checks the relocated code byte for byte, a 16-page pool search that fails,
 and dlEvict of one task with and without a program-RAM block, checking the victim is
 swapped and its pages freed; a wrong result exits 1. The string group runs printString on
-10 and 30 characters.
+10 and 30 characters. The overlay group runs the overlay manager on the built ovltest.com
+(tools/py65overlay.py): a change of two sizes and an entry whose overlay is resident, with
+fsread.lib's call overhead not counted.
 
 Options: --prg, --sym, --image to point at other files;
---only switch|irq|text|scroll|reu|dir|frame|load|string to run one group (dir runs
+--only switch|irq|text|scroll|reu|dir|frame|load|string|overlay to run one group (dir runs
 fsread.lib's kReuDirEntry from tasks-out/fsreadlib.bin against a full directory it writes
 into the REU copy: every slot used, every name 11 characters, the worst case, so the figures
 do not move when files are added to the image; load's fixtures are generated the same way);
@@ -375,6 +377,28 @@ def measure_string(new, font_off):
         row("printString, %d characters" % len(text), m.run(m.S("printString"), cap=2000000), m)
 
 
+# --- task overlays (src/tasks/overlay.inc, on the built ovltest.com) -------------------
+def measure_overlay():
+    """The overlay manager on ovltest.com, its code at page $70 (tools/py65overlay.py).
+    A change is charged its CPU cycles and one stall cycle per byte read; fsread.lib's
+    own call overhead is not in these rows, because the reads are served from Python."""
+    from py65overlay import Task, TaskFile
+    section("task overlays: <manager>.ensure on ovltest.com (fsread.lib's call overhead not counted)")
+    tf = TaskFile(ROOT, "ovltest")
+    t = Task(tf, 0x70, "ovltest.com")
+    t.call(tf.init)
+    for k in (1, 2):
+        body, length, fix = tf.overlay(k)
+        t.call(tf.ensure, a=k)
+        m = Sum()
+        m.cpu, m.stall, m.dmas = t.cycles, t.stall, t.reads
+        row("overlay change, %d bytes and %d fixups" % (length, len(fix)), m.cpu, m)
+    t.call(tf.ensure, a=2)
+    m = Sum()
+    m.cpu = t.cycles
+    row("overlay already in the window", m.cpu, m)
+
+
 # --- ceilings -----------------------------------------------------------------------
 def check_ceilings(path, partial):
     """Compare every measured row against the ceiling file; return a failure count.
@@ -423,7 +447,7 @@ def main(argv=None):
     ap.add_argument("--sym", default=os.path.join(ROOT, "build", "main.sym"))
     ap.add_argument("--image", default=os.path.join(ROOT, "reu", "REU.bin"))
     ap.add_argument("--only", choices=("switch", "irq", "text", "scroll", "reu", "dir",
-                                       "frame", "load", "string"))
+                                       "frame", "load", "string", "overlay"))
     ap.add_argument("--max", dest="max_file",
                     help="JSON file of per-path cycle ceilings (see tools/cycle-ceilings.json)")
     args = ap.parse_args(argv)
@@ -463,6 +487,8 @@ def main(argv=None):
         load_bad = measure_load(new)
     if args.only in (None, "string"):
         measure_string(new, font_off)
+    if args.only in (None, "overlay"):
+        measure_overlay()
 
     print("%-58s %6s %6s %6s %5s" % ("path", "cpu", "stall", "total", "DMAs"))
     for label, cpu, stall, total, dmas in ROWS:

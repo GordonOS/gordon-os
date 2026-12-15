@@ -41,6 +41,23 @@ function Get-Normalised([string]$text) { return ($text -replace "`r`n", "`n") }
 # line-for-line on the next regeneration.
 function Get-Eol([string]$text) { if ($text -match "`r`n") { return "`r`n" } else { return "`n" } }
 
+# An entry's "overlays" object, validated, or $null.
+#   { "window": <label of the window in the task's code>, "size": <bytes>,
+#     "manager": <the label of the task's OvManager call, e.g. "xxOvm">,
+#     "sources": [ <one .inc per overlay, overlay 0 first> ] }
+function Get-Overlays($t) {
+    if (-not ($t.PSObject.Properties.Name -contains 'overlays') -or -not $t.overlays) { return $null }
+    $ov = $t.overlays
+    if ($t.kind -eq 'lib') { throw "$($t.name): a library cannot have overlays (it is shared by every task that loads it)" }
+    foreach ($f in 'window', 'size', 'manager', 'sources') {
+        if (-not ($ov.PSObject.Properties.Name -contains $f)) { throw "$($t.name): overlays.$f is missing" }
+    }
+    $n = @($ov.sources).Count
+    if ($n -lt 1 -or $n -gt 31) { throw "$($t.name): overlays.sources must name 1-31 overlays (got $n)" }
+    if ([int]$ov.size -lt 1 -or [int]$ov.size -gt 4096) { throw "$($t.name): overlays.size must be 1-4096 bytes" }
+    return [pscustomobject]@{ window = $ov.window; size = [int]$ov.size; manager = $ov.manager; sources = @($ov.sources) }
+}
+
 # ---------------------------------------------------------------- stage 1
 function New-AssembleTasksText {
     $L = New-Object System.Collections.Generic.List[string]
@@ -118,6 +135,10 @@ function New-AssembleTasksText {
         '// of truth; the kernel build imports the same file via kernel.inc.'
         '.import source "src/kernel/task-header.inc"'
         ''
+        '// Task overlays (OvManager/OvEntry macros) - defined once, used by any task'
+        '// whose tools/tasks.json entry has "overlays" (writing-relocatable-tasks.md section 16).'
+        '.import source "src/tasks/overlay.inc"'
+        ''
         '// Sprite shadow ABI (SPR_SHD_* offsets, SPR_SLOT* addresses and the'
         '// sprOn/sprColour/sprMode/... macros). The offsets are what spriteCommit'
         '// publishes to $D000-$D02E once per frame; the kernel side of the'
@@ -136,13 +157,125 @@ function New-AssembleTasksText {
         $taskNote = ''
         if ($t.PSObject.Properties.Name -contains 'note' -and $t.note) { $taskNote = ' - ' + $t.note }
         $L.Add(('// --- {0}{1} ---' -f $t.name, $taskNote))
+        $ov = Get-Overlays $t
+        if ($ov) {
+            $L.Add(('.const {0}OvWinSize = {1}' -f $t.name, $ov.size))
+            $L.Add(('.const {0}OvCount = {1}' -f $t.name, $ov.sources.Count))
+            $L.Add(('.var {0}OvFsName = "{1}"' -f $t.name, $t.fsName))
+        }
         $L.Add(('.segmentdef {0}Out [outBin="../tasks-out/temp/{0}." + variant + ".bin"]' -f $t.name))
         $L.Add(('.segment {0}Out' -f $t.name))
         $L.Add(('.pc = {0} + SHIFT' -f $t.origin))
         $L.Add(('.import source "{0}"' -f $t.source))
+        if ($ov) {
+            # each overlay is assembled at the window, so it moves with the variant like the
+            # code does and gen-fixups.asm derives its fixups the same way
+            for ($k = 0; $k -lt $ov.sources.Count; $k++) {
+                $L.Add(('.segmentdef {0}Ov{1} [outBin="../tasks-out/temp/{0}.ov{1}." + variant + ".bin"]' -f $t.name, $k))
+                $L.Add(('.segment {0}Ov{1}' -f $t.name, $k))
+                $L.Add('.pc = $1000')
+                $L.Add(('.pseudopc {0} {{' -f $ov.window))
+                $L.Add(('.import source "{0}"' -f $ov.sources[$k]))
+                $L.Add(('.assert "{0}: overlay {1} fits the window", (* - {2}) <= {0}OvWinSize, true' -f $t.name, $k, $ov.window))
+                $L.Add('}')
+            }
+            # where things are, as code offsets (the same in every variant): the window, the
+            # stamp word and its size for gen-fixups.asm, then the manager's entry points and
+            # state for tests and tools (a macro call's labels are not in the symbol file)
+            $L.Add(('.segmentdef {0}OvMeta [outBin="../tasks-out/temp/{0}.ovmeta." + variant + ".bin"]' -f $t.name))
+            $L.Add(('.segment {0}OvMeta' -f $t.name))
+            $L.Add('.pc = $1000')
+            $L.Add(('.word {0} - ({1} + SHIFT + 256)' -f $ov.window, $t.origin))
+            $L.Add(('.word {0}.stamp - ({1} + SHIFT + 256)' -f $ov.manager, $t.origin))
+            $L.Add(('.word {0}OvWinSize' -f $t.name))
+            foreach ($m in 'init', 'ensure', 'reset', 'res', 'depth', 'ok', 'delta') {
+                $L.Add(('.word {0}.{1} - ({2} + SHIFT + 256)' -f $ov.manager, $m, $t.origin))
+            }
+            # the window's end, from its OvWindow call: gen-fixups.asm checks the reserved size
+            $L.Add(('.word {0}.end - ({1} + SHIFT + 256)' -f $ov.window, $t.origin))
+        }
         $L.Add('')
     }
     return ($L -join "`n")
+}
+
+# Stage 2 for a task with overlays: read where the window and the stamp are, derive and
+# verify each overlay's fixups exactly as a task body's are (base/shift diff, check
+# assembly), refuse one longer than the window, and compute the build stamp.
+function Add-OverlayDerivation($L, $n, $ov) {
+    $count = $ov.sources.Count
+    $L.Add('// --- overlays (writing-relocatable-tasks.md section 16) ---')
+    $L.Add(('.var {0}Meta     = LoadBinary("../tasks-out/temp/{0}.ovmeta.base.bin")' -f $n))
+    $L.Add(('.var {0}WinOff   = ({0}Meta.get(0) & $FF) | (({0}Meta.get(1) & $FF) << 8)' -f $n))
+    $L.Add(('.var {0}StampOff = ({0}Meta.get(2) & $FF) | (({0}Meta.get(3) & $FF) << 8)' -f $n))
+    $L.Add(('.var {0}WinSize  = ({0}Meta.get(4) & $FF) | (({0}Meta.get(5) & $FF) << 8)' -f $n))
+    $L.Add(('.var {0}WinEnd   = ({0}Meta.get(20) & $FF) | (({0}Meta.get(21) & $FF) << 8)' -f $n))
+    $L.Add(('.if ({0}WinEnd - {0}WinOff != {0}WinSize) {{ .error "{0}: the window reserves " + ({0}WinEnd - {0}WinOff) + " bytes, not the manifest''s " + {0}WinSize }}' -f $n))
+    $L.Add(('.if ({0}WinOff + {0}WinSize > {0}CodeSize) {{ .error "{0}: the window runs past the code" }}' -f $n))
+    $L.Add(('.if ({0}StampOff + 2 > {0}CodeSize) {{ .error "{0}: the stamp word is not in the code" }}' -f $n))
+    $L.Add(('.if (({0}StampOff + 2 > {0}WinOff) && ({0}StampOff < {0}WinOff + {0}WinSize)) {{ .error "{0}: the stamp word is inside the window" }}' -f $n))
+    $L.Add(('.var {0}OvBodies = List()' -f $n))
+    $L.Add(('.var {0}OvFix    = List()' -f $n))
+    for ($k = 0; $k -lt $count; $k++) {
+        $v = '{0}Ov{1}' -f $n, $k
+        $L.Add(('.var {0}Base  = LoadBinary("../tasks-out/temp/{1}.ov{2}.base.bin")' -f $v, $n, $k))
+        $L.Add(('.var {0}Shift = LoadBinary("../tasks-out/temp/{1}.ov{2}.shift.bin")' -f $v, $n, $k))
+        $L.Add(('.var {0}Check = LoadBinary("../tasks-out/temp/{1}.ov{2}.check.bin")' -f $v, $n, $k))
+        $L.Add(('.var {0}Fix   = List()' -f $v))
+        $L.Add(('.if ({0}Base.getSize() > {1}WinSize) {{ .error "{1}: overlay {2} is longer than the window" }}' -f $v, $n, $k))
+        $L.Add(('.for (var i = 0; i < {0}Base.getSize(); i++) {{' -f $v))
+        $L.Add(('    .if ((({0}Shift.get(i) & $FF) - ({0}Base.get(i) & $FF)) == 1) {{ .eval {0}Fix.add(i) }}' -f $v))
+        $L.Add('}')
+        $L.Add(('.var {0}Fi = 0' -f $v))
+        $L.Add(('.for (var i = 0; i < {0}Base.getSize(); i++) {{' -f $v))
+        $L.Add(('    .if (({0}Fi < {0}Fix.size()) && (i == {0}Fix.get({0}Fi))) {{' -f $v))
+        $L.Add(('        .if (((({0}Base.get(i) & $FF) + 2) & $FF) != ({0}Check.get(i) & $FF)) {{ .error "{1}: overlay {2} fixup verify failed at offset " + i }}' -f $v, $n, $k))
+        $L.Add(('        .eval {0}Fi++' -f $v))
+        $L.Add('    } else {')
+        $L.Add(('        .if (({0}Base.get(i) & $FF) != ({0}Check.get(i) & $FF)) {{ .error "{1}: overlay {2} non-fixup byte changed at offset " + i }}' -f $v, $n, $k))
+        $L.Add('    }')
+        $L.Add('}')
+        $L.Add(('.eval {0}OvBodies.add({1}Base)' -f $n, $v))
+        $L.Add(('.eval {0}OvFix.add({1}Fix)' -f $n, $v))
+        $L.Add(('.print "{0}: overlay {1}: " + {2}Base.getSize() + " bytes, " + {2}Fix.size() + " fixups, relocation verification OK"' -f $n, $k, $v))
+    }
+    $L.Add('// the build stamp: a 16-bit rotate-and-add over the code (stamp word zero) and')
+    $L.Add('// every overlay body; the task compares its copy with the directory''s')
+    $L.Add(('.var {0}Stamp = 0' -f $n))
+    $L.Add(('.for (var i = 0; i < {0}CodeSize; i++) {{ .eval {0}Stamp = ((({0}Stamp << 1) | ({0}Stamp >> 15)) + ({0}Base.get(256 + i) & $FF)) & $FFFF }}' -f $n))
+    $L.Add(('.for (var k = 0; k < {0}OvBodies.size(); k++) {{' -f $n))
+    $L.Add(('    .var b = {0}OvBodies.get(k)' -f $n))
+    $L.Add(('    .for (var i = 0; i < b.getSize(); i++) {{ .eval {0}Stamp = ((({0}Stamp << 1) | ({0}Stamp >> 15)) + (b.get(i) & $FF)) & $FFFF }}' -f $n))
+    $L.Add('}')
+    $L.Add(('.if ({0}Stamp == 0) {{ .eval {0}Stamp = 1 }}' -f $n))
+    $L.Add(('.print "{0}: {1} overlays, window " + {0}WinSize + " bytes at code offset " + {0}WinOff + ", stamp $" + toHexString({0}Stamp)' -f $n, $count))
+    $L.Add('')
+}
+
+# Stage 2 output for a task with overlays, after the fixup table's $FFFF: the directory
+# ('O','V', stamp, count, window size, then per overlay its body offset, body length,
+# fixup-table offset and fixup count, file offsets), then each body and its table.
+function Add-OverlayOutput($L, $n, $ov) {
+    $L.Add('    // --- the overlay directory, then each overlay''s body and fixup table ---')
+    $L.Add(('    .var {0}Pos = 256 + {0}CodeSize + 2 * {0}Fixups.size() + 2 + 7 + 8 * {0}OvBodies.size()' -f $n))
+    $L.Add('    .byte $4F, $56                                  // ''O'',''V''')
+    $L.Add(('    .word {0}Stamp' -f $n))
+    $L.Add(('    .byte {0}OvBodies.size()' -f $n))
+    $L.Add(('    .word {0}WinSize' -f $n))
+    $L.Add(('    .for (var k = 0; k < {0}OvBodies.size(); k++) {{' -f $n))
+    $L.Add(('        .var len = {0}OvBodies.get(k).getSize()' -f $n))
+    $L.Add(('        .var cnt = {0}OvFix.get(k).size()' -f $n))
+    $L.Add(('        .word {0}Pos, len, {0}Pos + len, cnt' -f $n))
+    $L.Add(('        .eval {0}Pos = {0}Pos + len + 2 * cnt + 2' -f $n))
+    $L.Add('    }')
+    $L.Add(('    .if ({0}Pos >= $8000) {{ .error "{0}: the file with its overlays is 32 KB or more" }}' -f $n))
+    $L.Add(('    .for (var k = 0; k < {0}OvBodies.size(); k++) {{' -f $n))
+    $L.Add(('        .var b = {0}OvBodies.get(k)' -f $n))
+    $L.Add('        .fill b.getSize(), b.get(i)')
+    $L.Add(('        .var fx = {0}OvFix.get(k)' -f $n))
+    $L.Add('        .for (var f = 0; f < fx.size(); f++) { .word fx.get(f) }')
+    $L.Add('        .word $FFFF')
+    $L.Add('    }')
 }
 
 # ---------------------------------------------------------------- stage 2
@@ -220,6 +353,8 @@ function New-GenFixupsText {
         $L.Add('}')
         $L.Add(('.print "{0}: relocation verification OK"' -f $n))
         $L.Add('')
+        $ov = Get-Overlays $t
+        if ($ov) { Add-OverlayDerivation $L $n $ov }
         $L.Add(('.segmentdef {0}Final [outBin="../tasks-out/{1}"]' -f $n, $out))
         $L.Add(('.segment {0}Final' -f $n))
         $L.Add('')
@@ -237,11 +372,17 @@ function New-GenFixupsText {
         $L.Add('    }')
         $L.Add('    .fill 255 - (17 + {0}NameLen), 0                // pad up to the version byte' -f $n)
         $L.Add('    .byte {0}Base.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)' -f $n)
-        $L.Add('    .fill {0}CodeSize, {0}Base.get(256 + i)         // code body' -f $n)
+        if ($ov) {
+            $L.Add('    // code body, with the build stamp in the task''s stamp word')
+            $L.Add('    .fill {0}CodeSize, (i == {0}StampOff) ? <{0}Stamp : ((i == {0}StampOff + 1) ? >{0}Stamp : {0}Base.get(256 + i))' -f $n)
+        } else {
+            $L.Add('    .fill {0}CodeSize, {0}Base.get(256 + i)         // code body' -f $n)
+        }
         $L.Add('    .for (var f = 0; f < {0}Fixups.size(); f++) {{' -f $n)
         $L.Add('        .word {0}Fixups.get(f)' -f $n)
         $L.Add('    }')
         $L.Add('    .word $FFFF')
+        if ($ov) { Add-OverlayOutput $L $n $ov }
         $L.Add('')
     }
     return ($L -join "`n")

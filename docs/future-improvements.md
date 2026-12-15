@@ -830,9 +830,16 @@ broken invariant.
 
 ### P1. Overlays for relocatable tasks
 
-- [ ] Implemented and tested.
+- [ ] Partly implemented and tested — see below.
 
-**Plan:** [plans/overlays.md](plans/overlays.md).
+**Plan:** [plans/overlays.md](plans/overlays.md). **Use:**
+[writing-relocatable-tasks.md §16](writing-relocatable-tasks.md#16-overlays).
+
+**Status:** the facility is built and tested on `ovltest.com` (three overlays; nine checks in
+VICE, 22 in `tests/py65/overlay_load.py`, three cycle ceilings): the build pipeline, the
+appended directory and its checks, and the manager in `src/tasks/overlay.inc`. Open: a
+smaller manager (it is 747 B, which decides whether adopting it pays), the overlay report, and
+`new-task.ps1 -Overlays`. No shipped task uses it yet.
 
 **Effort:** Large.
 

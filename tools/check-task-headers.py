@@ -20,6 +20,12 @@ Checks (any failure exits 1):
   * every fixup offset is < code_size and the table is strictly increasing
   * the table is terminated by the $FFFF sentinel
   * origin is page-aligned
+  * a file longer than that carries overlays (writing-relocatable-tasks.md section 16): the bytes after
+    the sentinel are a directory -- 'O','V', a stamp, a count of 1-31, the window
+    size, then per overlay its body offset, body length, fixup-table offset and fixup
+    count -- every body inside the file and at most the window's size, every table
+    right after its body, strictly increasing, inside its body and $FFFF-terminated,
+    and the last table ending at the end of the file
 
 Usage:
   python tools/check-task-headers.py            # validate + report
@@ -134,9 +140,16 @@ def main():
             bad(f"byte {abi_at} is {b[abi_at]}, not TASK_ABI ({abi}): the loader would refuse it")
         if fixoff != PAGE + code:
             bad(f"fixup_offset {fixoff} != 256 + code_size ({PAGE + code})")
-        if len(b) != PAGE + code + 2 * fixcount + 2:
-            bad(f"size {len(b)} != 256 + code({code}) + 2*{fixcount} + 2 "
-                f"({PAGE + code + 2 * fixcount + 2})")
+        base_size = PAGE + code + 2 * fixcount + 2
+        overlays = 0
+        if len(b) > base_size:
+            overlays, why = check_overlays(b, base_size)
+            if why:
+                bad(f"size {len(b)} != 256 + code({code}) + 2*{fixcount} + 2 ({base_size}), "
+                    f"and the bytes after the table are not an overlay directory: {why}")
+                continue
+        elif len(b) != base_size:
+            bad(f"size {len(b)} != 256 + code({code}) + 2*{fixcount} + 2 ({base_size})")
             continue
 
         table = PAGE + code
@@ -156,17 +169,18 @@ def main():
 
         rows.append(dict(name=name, file=path.name, flags=flags, origin=origin,
                          code=code, data=data, zp=(zpb, zpl), libmask=libmask,
-                         fixups=fixcount, size=len(b), pages=-(-code // PAGE)))
+                         fixups=fixcount, size=len(b), pages=-(-code // PAGE),
+                         overlays=overlays))
 
     if not args.quiet:
         print(f"{'name':<10} {'file':<15} {'flags':>5} {'origin':>7} {'code':>6} "
-              f"{'data':>4} {'zp':>7} {'pages':>5} {'fixups':>6}  libMask")
+              f"{'data':>4} {'zp':>7} {'pages':>5} {'fixups':>6} {'ovl':>3}  libMask")
         for r in sorted(rows, key=lambda r: r["name"]):
             libs = ",".join(LIB[i] for i in range(16) if r["libmask"] & (1 << i)) or "-"
             zp = f"{r['zp'][0]}/{r['zp'][1]}"
             print(f"{r['name']:<10} {r['file']:<15} ${r['flags']:>4X} ${r['origin']:>6X} "
                   f"{r['code']:>6} {r['data']:>4} {zp:>7} {r['pages']:>5} "
-                  f"{r['fixups']:>6}  {libs}")
+                  f"{r['fixups']:>6} {r['overlays'] or '-':>3}  {libs}")
         total = sum(r["pages"] for r in rows)
         print(f"\n{len(rows)} binaries, {total} code pages total")
 
@@ -181,6 +195,44 @@ def main():
         print(f"headers ok: {len(rows)} binaries validated against "
               f"{HDR_INC.relative_to(ROOT).as_posix()}")
     return 0
+
+
+def check_overlays(b, at):
+    """Validate the overlay directory at `at`; return (overlay count, None) or (0, why)."""
+    if len(b) < at + 7:
+        return 0, "too short for a directory head"
+    if b[at:at + 2] != b"OV":
+        return 0, "no 'O','V' magic"
+    count = b[at + 4]
+    win = struct.unpack_from("<H", b, at + 5)[0]
+    if not 1 <= count <= 31:
+        return 0, f"overlay count {count} is not 1-31"
+    pos = at + 7 + 8 * count
+    if len(b) < pos:
+        return 0, "the directory runs past the end of the file"
+    for k in range(count):
+        body, length, table, fixups = struct.unpack_from("<4H", b, at + 7 + 8 * k)
+        if body != pos:
+            return 0, f"overlay {k}'s body is at {body}, not {pos}"
+        if not 0 < length <= win:
+            return 0, f"overlay {k} is {length} bytes; the window is {win}"
+        if table != body + length:
+            return 0, f"overlay {k}'s table is at {table}, not right after its body"
+        end = table + 2 * fixups + 2
+        if end > len(b):
+            return 0, f"overlay {k}'s table runs past the end of the file"
+        prev = -1
+        for i in range(fixups):
+            (o,) = struct.unpack_from("<H", b, table + 2 * i)
+            if o >= length or o <= prev:
+                return 0, f"overlay {k}'s fixup {i} ({o}) is outside its body or out of order"
+            prev = o
+        if struct.unpack_from("<H", b, table + 2 * fixups)[0] != SENTINEL:
+            return 0, f"overlay {k}'s table is not $FFFF-terminated"
+        pos = end
+    if pos != len(b):
+        return 0, f"{len(b) - pos} bytes follow the last overlay"
+    return count, None
 
 
 if __name__ == "__main__":

@@ -69,6 +69,10 @@
 // of truth; the kernel build imports the same file via kernel.inc.
 .import source "src/kernel/task-header.inc"
 
+// Task overlays (OvManager/OvEntry macros) - defined once, used by any task
+// whose tools/tasks.json entry has "overlays" (writing-relocatable-tasks.md section 16).
+.import source "src/tasks/overlay.inc"
+
 // Sprite shadow ABI (SPR_SHD_* offsets, SPR_SLOT* addresses and the
 // sprOn/sprColour/sprMode/... macros). The offsets are what spriteCommit
 // publishes to $D000-$D02E once per frame; the kernel side of the
@@ -435,3 +439,47 @@
 .segment mouseOut
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/mouse.asm"
+
+// --- ovltest - the overlay facility's self-test (writing-relocatable-tasks.md section 16): three overlays behind a 512-byte window, loaded from the end of its own file through src/tasks/overlay.inc; prints one line per check and how many passed ---
+.const ovltestOvWinSize = 512
+.const ovltestOvCount = 3
+.var ovltestOvFsName = "ovltest.com"
+.segmentdef ovltestOut [outBin="../tasks-out/temp/ovltest." + variant + ".bin"]
+.segment ovltestOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/ovltest.asm"
+.segmentdef ovltestOv0 [outBin="../tasks-out/temp/ovltest.ov0." + variant + ".bin"]
+.segment ovltestOv0
+.pc = $1000
+.pseudopc ovtWin {
+.import source "src/tasks/cmd/ovltest-ov0.inc"
+.assert "ovltest: overlay 0 fits the window", (* - ovtWin) <= ovltestOvWinSize, true
+}
+.segmentdef ovltestOv1 [outBin="../tasks-out/temp/ovltest.ov1." + variant + ".bin"]
+.segment ovltestOv1
+.pc = $1000
+.pseudopc ovtWin {
+.import source "src/tasks/cmd/ovltest-ov1.inc"
+.assert "ovltest: overlay 1 fits the window", (* - ovtWin) <= ovltestOvWinSize, true
+}
+.segmentdef ovltestOv2 [outBin="../tasks-out/temp/ovltest.ov2." + variant + ".bin"]
+.segment ovltestOv2
+.pc = $1000
+.pseudopc ovtWin {
+.import source "src/tasks/cmd/ovltest-ov2.inc"
+.assert "ovltest: overlay 2 fits the window", (* - ovtWin) <= ovltestOvWinSize, true
+}
+.segmentdef ovltestOvMeta [outBin="../tasks-out/temp/ovltest.ovmeta." + variant + ".bin"]
+.segment ovltestOvMeta
+.pc = $1000
+.word ovtWin - ($5000 + SHIFT + 256)
+.word ovtOvm.stamp - ($5000 + SHIFT + 256)
+.word ovltestOvWinSize
+.word ovtOvm.init - ($5000 + SHIFT + 256)
+.word ovtOvm.ensure - ($5000 + SHIFT + 256)
+.word ovtOvm.reset - ($5000 + SHIFT + 256)
+.word ovtOvm.res - ($5000 + SHIFT + 256)
+.word ovtOvm.depth - ($5000 + SHIFT + 256)
+.word ovtOvm.ok - ($5000 + SHIFT + 256)
+.word ovtOvm.delta - ($5000 + SHIFT + 256)
+.word ovtWin.end - ($5000 + SHIFT + 256)
