@@ -4,8 +4,9 @@ The task's code is placed at a pool page and relocated with its own fixup table,
 loader does; kReuOpen, kReuReadAt and the syscall are served from Python against the
 task file's bytes, so the manager runs exactly as built:
 
-* init opens the file, finds the directory after the fixup table, checks the magic, the
-  stamp, the count and the window size, and takes the page delta from taskHi.
+* init (assembled into the window) opens the file, finds the directory after the fixup
+  table, checks the magic, the stamp, the count and the window size, and takes the page
+  delta from taskHi; once an overlay has replaced it, a second init is refused.
 * ensure puts each overlay in the window relocated by that delta: at page $53 (delta 2)
   the window equals the check assembly byte for byte; at page $70 every fixup byte is
   the base byte plus the delta and every other byte the base byte.
@@ -64,12 +65,15 @@ t = task(0x53)
 c, _ = t.call(INIT)
 check("init: C=0, ok = 1, delta 2", c == 0 and t.mem[t.a(OK)] == 1 and t.mem[t.a(DELTA)] == 2,
       "C=%d ok=%d delta=%d" % (c, t.mem[t.a(OK)], t.mem[t.a(DELTA)]))
-check("init: the window starts empty (res = $FF)", t.mem[t.a(RES)] == 0xFF)
+check("init: the window still holds init (res = $FE)", t.mem[t.a(RES)] == 0xFE, "$%02X" % t.mem[t.a(RES)])
 for k in range(COUNT):
     chk = open(os.path.join(OUT, "temp", "ovltest.ov%d.check.bin" % k), "rb").read()
     c, a = t.call(ENSURE, a=k)
     check("ensure(%d) at page $53: the window equals the check assembly" % k,
           c == 0 and t.window(len(chk)) == chk and t.mem[t.a(RES)] == k, "C=%d A=%d" % (c, a))
+
+c, _ = t.call(INIT)
+check("init again once an overlay has replaced it: refused (C=1)", c == 1)
 
 # --- the same at page $70 (delta $1F), against the base bytes and the fixups -------
 t = task(0x70)

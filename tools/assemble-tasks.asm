@@ -451,28 +451,28 @@
 .segmentdef ovltestOv0 [outBin="../tasks-out/temp/ovltest.ov0." + variant + ".bin"]
 .segment ovltestOv0
 .pc = $1000
-.pseudopc ovtWin {
+.pseudopc ovtOvm.win {
 .import source "src/tasks/cmd/ovltest-ov0.inc"
-.assert "ovltest: overlay 0 fits the window", (* - ovtWin) <= ovltestOvWinSize, true
+.assert "ovltest: overlay 0 fits the window", (* - ovtOvm.win) <= ovltestOvWinSize, true
 }
 .segmentdef ovltestOv1 [outBin="../tasks-out/temp/ovltest.ov1." + variant + ".bin"]
 .segment ovltestOv1
 .pc = $1000
-.pseudopc ovtWin {
+.pseudopc ovtOvm.win {
 .import source "src/tasks/cmd/ovltest-ov1.inc"
-.assert "ovltest: overlay 1 fits the window", (* - ovtWin) <= ovltestOvWinSize, true
+.assert "ovltest: overlay 1 fits the window", (* - ovtOvm.win) <= ovltestOvWinSize, true
 }
 .segmentdef ovltestOv2 [outBin="../tasks-out/temp/ovltest.ov2." + variant + ".bin"]
 .segment ovltestOv2
 .pc = $1000
-.pseudopc ovtWin {
+.pseudopc ovtOvm.win {
 .import source "src/tasks/cmd/ovltest-ov2.inc"
-.assert "ovltest: overlay 2 fits the window", (* - ovtWin) <= ovltestOvWinSize, true
+.assert "ovltest: overlay 2 fits the window", (* - ovtOvm.win) <= ovltestOvWinSize, true
 }
 .segmentdef ovltestOvMeta [outBin="../tasks-out/temp/ovltest.ovmeta." + variant + ".bin"]
 .segment ovltestOvMeta
 .pc = $1000
-.word ovtWin - ($5000 + SHIFT + 256)
+.word ovtOvm.win - ($5000 + SHIFT + 256)
 .word ovtOvm.stamp - ($5000 + SHIFT + 256)
 .word ovltestOvWinSize
 .word ovtOvm.init - ($5000 + SHIFT + 256)
@@ -482,4 +482,4 @@
 .word ovtOvm.depth - ($5000 + SHIFT + 256)
 .word ovtOvm.ok - ($5000 + SHIFT + 256)
 .word ovtOvm.delta - ($5000 + SHIFT + 256)
-.word ovtWin.end - ($5000 + SHIFT + 256)
+.word ovtOvm.winEnd - ($5000 + SHIFT + 256)

@@ -1510,14 +1510,13 @@ pages while it is alive, so overlays pay only for more than that.
 **1. The manifest.** One object in the task's `tools/tasks.json` entry:
 
 ```json
-"overlays": { "window": "myWin", "size": 512, "manager": "myOvm",
+"overlays": { "size": 512, "manager": "myOvm",
               "sources": [ "src/tasks/dynamic/my-ov0.inc", "src/tasks/dynamic/my-ov1.inc" ] }
 ```
 
 | Field | Meaning |
 |---|---|
-| `window` | the label of the task's `OvWindow` call |
-| `size` | the window's size in bytes, 1-4,096: at least the largest overlay |
+| `size` | the window's size in bytes, 1-4,096: at least the largest overlay, and at least `init` (about 120 B), which runs from it |
 | `manager` | the label of the task's `OvManager` call |
 | `sources` | one `.inc` per overlay, overlay 0 first; 1-31 of them |
 
@@ -1525,11 +1524,11 @@ From it the generator defines three symbols before the task's source: `<name>OvW
 (the size), `<name>OvCount` (the number of overlays) and `<name>OvFsName` (the task's FS
 name as a string), where `<name>` is the manifest's `name`.
 
-**2. The window and the manager**, in the task's resident code:
+**2. The manager**, in the task's resident code. It reserves the window itself, right
+after its own code, as `myOvm.win`:
 
 ```asm
-myWin:      :OvWindow(myOvWinSize)            // the window, assembled empty
-myOvm:      :OvManager(myWin, myOvWinSize, myOvCount, myFsName,
+myOvm:      :OvManager(myOvWinSize, myOvCount, myFsName,
                        myNameEnd - myName,    // the header name's length
                        myBuf, 64,             // a buffer for the header and fixup reads
                        0)                     // a hook called after a change, or 0
@@ -1542,14 +1541,17 @@ The buffer must hold 17 bytes plus the header name's length, be even and 16-256 
 read takes half its size in fixups. The **hook** is for a task that lends `myBuf` from a
 cache of its own: it runs after every change, so the task can empty the cache there.
 
-**3. Startup.** Call the manager's `init` once:
+**3. Startup.** Call the manager's `init` once, before any entry:
 
 ```asm
     jsr myOvm.init               // C=1: no overlays (no file, another build, no directory)
 ```
 
 On C=1 every entry refuses with `OV_ERR_NOFILE`; the task decides whether to carry on
-without the overlay code or to report and exit.
+without the overlay code or to report and exit. `init`'s work is assembled into the window,
+which is otherwise empty until the first overlay arrives, so it costs no resident bytes;
+once an overlay has replaced it, `init` refuses (C=1). After an eviction the cold restart
+reloads the image, and `init` is back.
 
 **4. Entries.** Each entry point gets a resident stub:
 
@@ -1606,20 +1608,20 @@ interrupts enabled: the window belongs to the task's main thread alone.
 | | Cycles |
 |---|---:|
 | an entry whose overlay is resident | ~70 (the stub's pushes, `ensure`'s 14, the depth bracket) |
-| a change: 29 B and 4 fixups | 1,159 |
-| a change: 363 B and 48 fixups | 4,995 |
+| a change: 29 B and 4 fixups | 1,154 |
+| a change: 363 B and 48 fixups | 4,195 |
 
 These are `measure-cycles.py --only overlay`'s rows: the manager's work and one stall cycle
 per byte read, without `fsread.lib`'s own call overhead (a few hundred cycles a read; a
 change makes one read for its directory entry, one for its body and one per buffer of
-fixups). Each task that uses overlays carries the manager, 747 B of code and state
-(`ovltest`: its `OvManager` call to its window), a 27-byte stub per entry point, and the
-window.
+fixups). Each task that uses overlays carries the manager, 491 B of resident code and
+state (`ovltest`: its `OvManager` call to its window), a 27-byte stub per entry point, and
+the window.
 
 ### What the build checks
 
 - each overlay fits the window (`.assert` at assembly, and `gen-fixups.asm` again);
-- the window reserves exactly `size` bytes (its `OvWindow` call's end against the manifest);
+- the window reserves exactly `size` bytes, and `init` fits in it;
 - each overlay's fixups are right and every other byte position-independent, in all three
   assemblies;
 - the whole file stays under 32 KB;

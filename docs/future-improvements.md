@@ -837,8 +837,8 @@ broken invariant.
 
 **Status:** the facility is built and tested on `ovltest.com` (three overlays; nine checks in
 VICE, 22 in `tests/py65/overlay_load.py`, three cycle ceilings): the build pipeline, the
-appended directory and its checks, and the manager in `src/tasks/overlay.inc`. Open: a
-smaller manager (it is 747 B, which decides whether adopting it pays), the overlay report, and
+appended directory and its checks, and the manager in `src/tasks/overlay.inc` (491 B
+resident, `init` running from the window). Open: the overlay report and
 `new-task.ps1 -Overlays`. No shipped task uses it yet.
 
 **Effort:** Large.

@@ -66,7 +66,7 @@ their margin (`basic` ten pages, `musedit` six), so nothing is blocked; the faci
 | `TASK_ABI`, header page | unchanged | unchanged | unchanged, plus a flag | unchanged |
 | Can drift from the code | no: one file, one build | **yes**: two files that `copy`, `del` and `rename` can separate | as A or B | as A or B |
 | What a task writes | stubs, a window and the manager macro | the same | stubs only | every absolute reference in an overlay through a resident vector |
-| Per-task resident cost | the manager, 747 B today | the same | ~60 B of stubs and state | the manager, and slower calls |
+| Per-task resident cost | the manager, 491 B | the same | ~60 B of stubs and state | the manager, and slower calls |
 
 **A is built.** It costs no kernel byte, needs no header field, and an overlay cannot drift from
 the code it was assembled against.
@@ -89,10 +89,11 @@ instead.
 1. **Overlays live at the end of the task's own file**, after the fixup table's `$FFFF`
    sentinel. The loader reads the header, the code and exactly *fixup count* fixups; it never
    looks at the file's length, so the bytes after the sentinel are invisible to it.
-2. **The window is part of the task's code image**, `size` bytes reserved with `OvWindow` and
-   **assembled empty**. Every overlay, overlay 0 included, lives in the appended part and is
-   loaded on its first entry; after a cold restart from eviction the window is empty again and
-   the manager's state, in the image, is reset with it.
+2. **The window is part of the task's code image**, `size` bytes the manager reserves right
+   after its own code. It is **assembled holding `init`**, which runs once before the first
+   overlay arrives; every overlay, overlay 0 included, lives in the appended part and is loaded
+   on its first entry. After a cold restart from eviction the window holds `init` again and the
+   manager's state, in the image, is reset with it.
 3. **The task loads its own overlays** through `fsread.lib`: `kReuOpen` on its own file name
    once, at `init`, then `kReuReadAt` for an overlay's directory entry, body and fixups.
 4. **Relocation uses the task's own page delta**: the kernel's `taskHi` (the page the loader
@@ -164,7 +165,7 @@ while alive.
 
 ```
 0       header page (256 B)                    unchanged
-256     code body (code_size B)                unchanged; includes the window, assembled empty
+256     code body (code_size B)                unchanged; includes the window, assembled holding init
 256+C   fixup table (count x 2 B), $FFFF       unchanged
 OVD     overlay directory                      appended
         overlay 0 body, its fixups, $FFFF      appended
@@ -250,7 +251,7 @@ on the stack can belong to an overlay. The window keeps its overlay, and `res` s
 **The manifest:**
 
 ```json
-"overlays": { "window": "ovtWin", "size": 512, "manager": "ovtOvm",
+"overlays": { "size": 512, "manager": "ovtOvm",
               "sources": [ "src/tasks/cmd/ovltest-ov0.inc", "src/tasks/cmd/ovltest-ov1.inc",
                            "src/tasks/cmd/ovltest-ov2.inc" ] }
 ```
@@ -283,12 +284,12 @@ one stall cycle per byte read, `fsread.lib`'s own call overhead not counted):
 
 | | Cycles | Ceiling |
 |---|---:|---|
-| a change: 29 B, 4 fixups (5 reads) | 1,159 | in `cycle-ceilings.json` |
-| a change: 363 B, 48 fixups (10 reads) | 4,995 | in `cycle-ceilings.json` |
+| a change: 29 B, 4 fixups (5 reads) | 1,154 | in `cycle-ceilings.json` |
+| a change: 363 B, 48 fixups (10 reads) | 4,195 | in `cycle-ceilings.json` |
 | `ensure` with the overlay resident | 14 | in `cycle-ceilings.json` |
 | a stub around a resident overlay | ~70 | worked out |
 
-Per fixup the loop costs ~70 cycles, bounds check included. Each `kReuReadAt` adds its own
+Per fixup the loop costs ~48 cycles, bounds check included. Each `kReuReadAt` adds its own
 set-up (the lazy-call trampoline, the record, the address arithmetic), a few hundred cycles; a
 1 KB overlay with ~120 fixups and a 64-byte buffer makes ~6 reads.
 
@@ -296,14 +297,14 @@ set-up (the lazy-call trampoline, the record, the address arithmetic), a few hun
 
 | | Bytes |
 |---|---:|
-| the manager (`OvManager`: code and state) | 747 |
+| the manager (`OvManager`: resident code and state; `init` runs from the window) | 491 |
 | a stub (`OvEntry`) | 27 |
 | the fixup buffer | 17 + name length, at least 16 |
 | the window | the largest overlay |
 
-**What a task saves:** `Σ overlays − window − 747 − 27 × entries − buffer`, rounded to pages.
-With today's manager the facility pays once the overlays outside the window come to more
-than ~1 KB.
+**What a task saves:** `Σ overlays − window − 491 − 27 × entries − buffer`, rounded to pages.
+The facility pays once the overlays outside the window come to more than ~600 B: the
+manager, the stubs and the slack before a code page.
 
 ## Worked examples: `basic` and `musedit`
 
@@ -335,10 +336,10 @@ What adopting it involves:
   program line being executed. It can be lent to the manager with the hook emptying the cache
   (`lnLenZ = 0`); the rest of that line is then read byte by byte, and the next line refills it.
 
-With graphics and files behind a ~1,090 B window: 1,790 moved − 1,090 window − ~880 of manager,
-trampoline and stubs ≈ **−180 B: no gain**. Graphics split into two ~550 B halves (window
-~700 B): ≈ 190 B, **still no page**. With the line editor as a further overlay (window ~950 B):
-2,740 − 950 − ~930 ≈ 860 B, **3 pages**, at a change on every typed line and every `INPUT`
+With graphics and files behind a ~1,090 B window: 1,790 moved − 1,090 window − ~620 of manager,
+trampoline and stubs ≈ 80 B, **no page**. Graphics split into two ~550 B halves (window
+~700 B): ≈ 440 B, **1 page**. With the line editor as a further overlay (window ~950 B):
+2,740 − 950 − ~680 ≈ 1,110 B, **4 pages**, at a change on every typed line and every `INPUT`
 that follows a graphics or file statement.
 
 **`musedit`** — 18,147 B, 2,037 fixups, 71 code pages, 29 B before a 72nd; live footprint 109
@@ -354,11 +355,11 @@ that follows a graphics or file statement.
 
 `muMusicThread`, the player child, and everything it reaches stay resident, as do the frame
 hook and the pointer; the history tables (`muHist*`, 329 B) are state. 2,384 moved − 1,010
-window − ~910 of manager and stubs ≈ 460 B, **1 page**; with the panel split in two (window
-~530 B), ≈ 940 B, **3 pages**.
+window − ~650 of manager and stubs ≈ 720 B, **2 pages**; with the panel split in two (window
+~530 B), ≈ 1,170 B, **4 pages**.
 
-**What would change these figures most** is a smaller manager: at ~350 B (Phase 2b) every
-example above gains a page or more.
+**What changes these figures most** is how evenly a task's rarely run code splits: the window
+is paid in full, so overlays of similar sizes save the most.
 
 ## Phases
 
@@ -387,19 +388,24 @@ reads). A window reserving 256 bytes against a manifest's 512 fails the build wi
 
 - [x] Implemented and tested.
 
-**Status:** done. `src/tasks/overlay.inc` (`OvManager`, `OvWindow`, `OvEntry`);
+**Status:** done. `src/tasks/overlay.inc` (`OvManager`, `OvEntry`);
 `tests/py65/overlay_load.py` (22 checks); `measure-cycles.py --only overlay` with three
 ceilings; `ovltest` in VICE: 9 of 9, twice in a row, and beside `ticker`.
 
 ### Phase 2b — a smaller manager
 
-- [ ] Implemented and tested.
+- [x] Implemented and tested.
 
-- The manager is 747 B. Its save and restore are unrolled, every read sets up its five
-  arguments inline, and `init` checks the directory head byte by byte. One read routine taking
-  a descriptor, loops for the save and the head check, and the two failure trampolines folded
-  into one exit should bring it to ~350 B without slowing the fixup loop. Measured against the
-  same ceilings; `overlay_load.py` unchanged.
+**Status:** done: 747 → 491 B resident, and every change faster (the ceilings went down).
+`init`'s work runs from the window, which holds nothing until the first overlay; one read
+routine takes a request (position and length, kept in the state) and checks for a short
+read; the directory head is compared with a loop against the 7 bytes the build expects; the
+refusals share one exit; the fixup loop indexes its buffer with X instead of stepping a
+pointer (~48 cycles a fixup, from ~70), which more than pays for the read routine's call;
+the read position is not advanced after the last buffer; the window's state needs no byte of
+its own (`res = $FE`: `init` is there). Save and restore stay unrolled: one exchange loop for
+both is ~20 B smaller and ~400 cycles a change slower. `overlay_load.py` gained a check
+that `init` refuses once an overlay has replaced it.
 
 ### Phase 3 — the tools and the documentation
 

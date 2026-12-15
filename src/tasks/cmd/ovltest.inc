@@ -222,9 +222,8 @@ ovtDigitSkip:
     pla
     rts
 
-// --- the overlay manager and its window ---
-ovtOvm:     :OvManager(ovtWin, ovltestOvWinSize, ovltestOvCount, ovtFsName, ovltestNameEnd - ovltestName, ovtBuf, OVT_BUF_SIZE, 0)
-ovtWin:     :OvWindow(ovltestOvWinSize)
+// --- the overlay manager (it reserves the window) ---
+ovtOvm:     :OvManager(ovltestOvWinSize, ovltestOvCount, ovtFsName, ovltestNameEnd - ovltestName, ovtBuf, OVT_BUF_SIZE, 0)
 
 // --- data ---
 ovtPassed:  .byte 0

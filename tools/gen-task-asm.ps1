@@ -42,20 +42,21 @@ function Get-Normalised([string]$text) { return ($text -replace "`r`n", "`n") }
 function Get-Eol([string]$text) { if ($text -match "`r`n") { return "`r`n" } else { return "`n" } }
 
 # An entry's "overlays" object, validated, or $null.
-#   { "window": <label of the window in the task's code>, "size": <bytes>,
-#     "manager": <the label of the task's OvManager call, e.g. "xxOvm">,
+#   { "size": <the window's bytes>,
+#     "manager": <the label of the task's OvManager call, e.g. "xxOvm"; the manager
+#                 reserves the window as <manager>.win .. <manager>.winEnd>,
 #     "sources": [ <one .inc per overlay, overlay 0 first> ] }
 function Get-Overlays($t) {
     if (-not ($t.PSObject.Properties.Name -contains 'overlays') -or -not $t.overlays) { return $null }
     $ov = $t.overlays
     if ($t.kind -eq 'lib') { throw "$($t.name): a library cannot have overlays (it is shared by every task that loads it)" }
-    foreach ($f in 'window', 'size', 'manager', 'sources') {
+    foreach ($f in 'size', 'manager', 'sources') {
         if (-not ($ov.PSObject.Properties.Name -contains $f)) { throw "$($t.name): overlays.$f is missing" }
     }
     $n = @($ov.sources).Count
     if ($n -lt 1 -or $n -gt 31) { throw "$($t.name): overlays.sources must name 1-31 overlays (got $n)" }
     if ([int]$ov.size -lt 1 -or [int]$ov.size -gt 4096) { throw "$($t.name): overlays.size must be 1-4096 bytes" }
-    return [pscustomobject]@{ window = $ov.window; size = [int]$ov.size; manager = $ov.manager; sources = @($ov.sources) }
+    return [pscustomobject]@{ window = "$($ov.manager).win"; size = [int]$ov.size; manager = $ov.manager; sources = @($ov.sources) }
 }
 
 # ---------------------------------------------------------------- stage 1
@@ -191,8 +192,8 @@ function New-AssembleTasksText {
             foreach ($m in 'init', 'ensure', 'reset', 'res', 'depth', 'ok', 'delta') {
                 $L.Add(('.word {0}.{1} - ({2} + SHIFT + 256)' -f $ov.manager, $m, $t.origin))
             }
-            # the window's end, from its OvWindow call: gen-fixups.asm checks the reserved size
-            $L.Add(('.word {0}.end - ({1} + SHIFT + 256)' -f $ov.window, $t.origin))
+            # the window's end: gen-fixups.asm checks the reserved size against the manifest
+            $L.Add(('.word {0}.winEnd - ({1} + SHIFT + 256)' -f $ov.manager, $t.origin))
         }
         $L.Add('')
     }

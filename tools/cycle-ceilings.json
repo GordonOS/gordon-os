@@ -48,7 +48,7 @@
     "printString, 10 characters": 6191,
     "printString, 30 characters": 18015,
 
-    "overlay change, 29 bytes and 4 fixups": 1159,
-    "overlay change, 363 bytes and 48 fixups": 4995,
+    "overlay change, 29 bytes and 4 fixups": 1154,
+    "overlay change, 363 bytes and 48 fixups": 4195,
     "overlay already in the window": 14
 }
