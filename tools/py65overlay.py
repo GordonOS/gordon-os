@@ -1,27 +1,37 @@
-"""py65 harness for task overlays: a task's code placed and relocated at a pool page,
-with kReuOpen, kReuReadAt and the syscall served from Python against the task file's
-bytes, so src/tasks/overlay.inc's manager runs exactly as built. Used by
-tests/py65/overlay_load.py and tools/measure-cycles.py (--only overlay).
+"""py65 harness for task overlays: a task's code placed and relocated at a pool page, so
+src/tasks/overlay.inc's manager runs exactly as built. Used by tests/py65/overlay_load.py
+and tools/measure-cycles.py (--only overlay).
+
+Around the code: the kernel's kReuFindFile and the syscall are served from Python, and
+the REU is a model of the real one -- the manager programs its registers itself, and a
+write of a transfer command to $DF01 copies the bytes from the task file, placed at an FS
+offset (FILE_OFFSET unless the caller picks one) in a data area at FS_DATA_BASE, as the
+hardware would -- including its counter: it carries into the next bank inside a 512 KB
+block but not out of bank 7, 15, 23, ..., where the rest of a transfer lands 512 KB
+lower, as on a REU larger than 512 KB and in VICE. A transfer costs one stall cycle per
+byte, while the REU holds the CPU.
 
 The offsets of the manager's entry points and state come from the task's ovmeta segment
 (tools/gen-task-asm.ps1 writes it): a macro call's labels are not in the symbol file.
-A read costs one stall cycle per byte, as a real REU transfer does; fsread.lib's own
-call overhead is not counted (the reads are served from Python).
 """
 import os
 import struct
 
 from py65.devices.mpu6502 import MPU
+from py65.memory import ObservableMemory
 
-K_REU_OPEN, K_REU_READ_AT, K_SYSCALL = 0xE0FC, 0xE0FF, 0xE090
+K_REU_FIND_FILE, K_SYSCALL = 0xE0BA, 0xE090
 TASK_HI = 0x1883
+REU_FS_DATA_BASE_VARS = 0x4260          # reuFsDataBaseLo/Hi/Bank
+REU_FS_PTR, REU_FS_REMAIN = 0x426A, 0x426D
 SLOT = 3
 KARG, KPTR, SRCPTR = 0x4000, 0xF5, 0xF9
 SENTINEL = 0x0300
 OV_ERR_NOFILE, OV_ERR_BUSY, OV_ERR_RANGE, OV_ERR_READ = 1, 2, 3, 4
+OV_RES_INIT = 0xFE
 ORIGIN_PAGE = 0x51
-
-
+FS_DATA_BASE = 0x05D000
+FILE_OFFSET = 0x012345                  # REU $06F345: the file sits inside one bank
 
 
 class TaskFile:
@@ -65,10 +75,11 @@ class Task:
     """A TaskFile's code at `page`, relocated as the loader does, with the file served
     from `image` (the built file by default) under the FS name `fs_name`."""
 
-    def __init__(self, tf, page, fs_name, image=None):
+    def __init__(self, tf, page, fs_name, image=None, file_offset=FILE_OFFSET):
         self.tf = tf
-        self.mpu = MPU()
-        self.mem = self.mpu.memory
+        self.file_offset = file_offset
+        self.mem = ObservableMemory()
+        self.mpu = MPU(memory=self.mem)
         self.page = page
         self.image = bytearray(tf.data if image is None else image)
         self.name = screen(fs_name)
@@ -77,8 +88,12 @@ class Task:
         code = bytearray(tf.data[256:256 + tf.code])
         for o in tf.fixups:
             code[o] = (code[o] + delta) & 0xFF
-        self.mem[self.base:self.base + tf.code] = code
+        for i, b in enumerate(code):
+            self.mem[self.base + i] = b
         self.mem[TASK_HI + SLOT] = page
+        for i, b in enumerate((FS_DATA_BASE & 0xFF, FS_DATA_BASE >> 8 & 0xFF, FS_DATA_BASE >> 16)):
+            self.mem[REU_FS_DATA_BASE_VARS + i] = b
+        self.mem.subscribe_to_write([0xDF01], self._reu_command)
         self.reads = 0
         self.stall = 0
 
@@ -86,7 +101,26 @@ class Task:
         return self.base + off
 
     def window(self, n):
-        return bytes(self.mem[self.a(self.tf.win_off):self.a(self.tf.win_off) + n])
+        return bytes(self.mem[self.a(self.tf.win_off) + i] for i in range(n))
+
+    def _reu_command(self, addr, value):
+        """$DF01 written: an immediate REU -> C64 transfer from the task file."""
+        if value & 0x80 and value & 3 == 1:
+            m = self.mem
+            c64 = m[0xDF02] | m[0xDF03] << 8
+            reu = m[0xDF04] | m[0xDF05] << 8 | m[0xDF06] << 16
+            n = (m[0xDF07] | m[0xDF08] << 8) or 0x10000
+            assert m[0xDF0A] == 0, "the transfer must count both addresses up"
+            start = FS_DATA_BASE + self.file_offset
+            for i in range(n):
+                pos = reu - start
+                m[(c64 + i) & 0xFFFF] = self.image[pos] if 0 <= pos < len(self.image) else 0
+                reu += 1
+                if reu & 0x7FFFF == 0:              # out of bank 7, 15, ...: no carry
+                    reu -= 0x80000
+            self.reads += 1
+            self.stall += n
+        return None
 
     def _rts(self):
         mpu = self.mpu
@@ -100,41 +134,30 @@ class Task:
         if mpu.pc == K_SYSCALL:
             assert mpu.a == 7, "only SYS_GETTID is expected"
             mpu.a = SLOT
-        elif mpu.pc == K_REU_OPEN:
+        elif mpu.pc == K_REU_FIND_FILE:
             name_ptr = mem[KARG] | mem[KARG + 1] << 8
-            name = bytes(mem[name_ptr:name_ptr + 16]).split(b"\0")[0]
+            name = bytes(mem[name_ptr + i] for i in range(16)).split(b"\0")[0]
             if name != self.name or not self.image:
                 mpu.p |= 1
             else:
-                rec = mem[KPTR] | mem[KPTR + 1] << 8
-                mem[rec:rec + 5] = [len(self.image) & 0xFF, len(self.image) >> 8, 0x5A, 0x5A, 0x5A]
+                fo = self.file_offset
+                for i, b in enumerate((fo & 0xFF, fo >> 8 & 0xFF, fo >> 16)):
+                    mem[REU_FS_PTR + i] = b
+                mem[REU_FS_REMAIN], mem[REU_FS_REMAIN + 1] = len(self.image) & 0xFF, len(self.image) >> 8
                 mpu.p &= ~1
-        elif mpu.pc == K_REU_READ_AT:
-            self.reads += 1
-            pos = mem[KARG + 2] | mem[KARG + 3] << 8
-            want = mem[KARG + 6] | mem[KARG + 7] << 8
-            dest = mem[KPTR] | mem[KPTR + 1] << 8
-            got = self.image[pos:pos + want] if pos < len(self.image) else b""
-            mem[dest:dest + len(got)] = got
-            self.stall += len(got)
-            for i in range(6):                       # what kReuReadAt clobbers
-                mem[KARG + i] = 0xAA
-            mem[SRCPTR], mem[SRCPTR + 1] = 0xBB, 0xBB
-            mem[KARG + 6], mem[KARG + 7] = len(got) & 0xFF, len(got) >> 8
-            mpu.p &= ~1
         else:
             return False
-        mpu.a, mpu.x, mpu.y = mpu.a, 0x99, 0x99      # X, Y clobbered
+        mpu.x, mpu.y = 0x99, 0x99                    # X, Y clobbered
         self._rts()
         return True
 
     def call(self, off, a=0):
         """Run the routine at code offset `off`; return (C, A). self.cycles is its CPU
-        cycles, self.stall the bytes its reads moved."""
+        cycles, self.stall the bytes its transfers moved, self.reads their number."""
         mpu = self.mpu
         self.stall = 0
+        self.reads = 0
         start = mpu.processorCycles
-        mpu.sp = 0xFF
         ret = SENTINEL - 1
         self.mem[0x1FF], self.mem[0x1FE] = ret >> 8, ret & 0xFF
         mpu.sp = 0xFD
@@ -143,9 +166,8 @@ class Task:
             if mpu.pc == SENTINEL:
                 self.cycles = mpu.processorCycles - start
                 return mpu.p & 1, mpu.a
-            if mpu.pc in (K_SYSCALL, K_REU_OPEN, K_REU_READ_AT):
+            if mpu.pc in (K_SYSCALL, K_REU_FIND_FILE):
                 self._trap()
                 continue
             mpu.step()
         raise SystemExit("py65overlay: $%04X did not return" % self.a(off))
-

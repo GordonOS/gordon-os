@@ -1,8 +1,9 @@
 """py65: the overlay manager (src/tasks/overlay.inc) on the built ovltest.com.
 
 The task's code is placed at a pool page and relocated with its own fixup table, as the
-loader does; kReuOpen, kReuReadAt and the syscall are served from Python against the
-task file's bytes, so the manager runs exactly as built:
+loader does; kReuFindFile and the syscall are served from Python, and the REU is modelled
+(tools/py65overlay.py) so the manager's own transfers copy the task file's bytes, so it
+runs exactly as built:
 
 * init (assembled into the window) opens the file, finds the directory after the fixup
   table, checks the magic, the stamp, the count and the window size, and takes the page
@@ -10,7 +11,7 @@ task file's bytes, so the manager runs exactly as built:
 * ensure puts each overlay in the window relocated by that delta: at page $53 (delta 2)
   the window equals the check assembly byte for byte; at page $70 every fixup byte is
   the base byte plus the delta and every other byte the base byte.
-* the overlay already resident costs no read; a nested change (depth set) is refused
+* the overlay already resident costs no transfer; a nested change (depth set) is refused
   with OV_ERR_BUSY and leaves the window alone; reset clears the depth; an overlay
   number out of range is OV_ERR_RANGE; kPtr, srcPtr and kArg..kArg+7 survive a change.
 * a wrong stamp, a file without overlays and a missing file leave ok = 0 and every
@@ -84,9 +85,8 @@ for k in (2, 0, 1, 2):
           c == 0 and t.window(len(expected(k, 0x1F))) == expected(k, 0x1F), "C=%d A=%d" % (c, a))
 
 # --- resident, refused, reset, range, preserved -------------------------------------
-before = t.reads
 c, _ = t.call(ENSURE, a=2)
-check("the resident overlay again: C=0 and no read", c == 0 and t.reads == before, "%d reads" % (t.reads - before))
+check("the resident overlay again: C=0 and no transfer", c == 0 and t.reads == 0, "%d transfers" % t.reads)
 t.mem[t.a(DEPTH)] = 1
 win = t.window(WIN_SIZE)
 c, a = t.call(ENSURE, a=0)
@@ -96,13 +96,18 @@ t.call(RESET)
 check("reset clears the depth", t.mem[t.a(DEPTH)] == 0)
 c, a = t.call(ENSURE, a=COUNT)
 check("an overlay number out of range: OV_ERR_RANGE", c == 1 and a == OV_ERR_RANGE, "C=%d A=%d" % (c, a))
-t.mem[KPTR:KPTR + 2] = [0x12, 0x34]
-t.mem[SRCPTR:SRCPTR + 2] = [0x56, 0x78]
-t.mem[KARG:KARG + 8] = list(range(0x80, 0x88))
+def peek(a, n):
+    return [t.mem[a + i] for i in range(n)]
+
+
+for i, v in enumerate([0x12, 0x34, 0x56, 0x78]):
+    t.mem[(KPTR, KPTR + 1, SRCPTR, SRCPTR + 1)[i]] = v
+for i in range(8):
+    t.mem[KARG + i] = 0x80 + i
 c, _ = t.call(ENSURE, a=0)
 check("a change keeps kPtr, srcPtr and kArg..kArg+7",
-      c == 0 and list(t.mem[KPTR:KPTR + 2]) == [0x12, 0x34] and list(t.mem[SRCPTR:SRCPTR + 2]) == [0x56, 0x78]
-      and list(t.mem[KARG:KARG + 8]) == list(range(0x80, 0x88)))
+      c == 0 and peek(KPTR, 2) == [0x12, 0x34] and peek(SRCPTR, 2) == [0x56, 0x78]
+      and peek(KARG, 8) == list(range(0x80, 0x88)))
 
 # --- a file that is not this build, has no overlays, or is not there ------------------
 bad_stamp = bytearray(FILE)
@@ -126,6 +131,18 @@ check("a file cut inside overlay 2: OV_ERR_READ and res = $FF",
 c, a = t.call(ENSURE, a=1)
 check("... and the next entry loads overlay 1 cleanly",
       c == 0 and t.window(len(expected(1, 0x0F))) == expected(1, 0x0F), "C=%d A=%d" % (c, a))
+
+# --- bank ends: a 512 KB step and a plain bank boundary inside overlay 2's body ----------
+from py65overlay import FS_DATA_BASE  # noqa: E402
+body2, len2, _ = overlay(2)
+for label, step in (("a 512 KB step ($080000)", 0x080000), ("a bank boundary ($070000)", 0x070000)):
+    off = step - FS_DATA_BASE - (body2 + 100)       # the step falls 100 bytes into overlay 2
+    t = task(0x60, file_offset=off)
+    c0, _ = t.call(INIT)
+    c, a = t.call(ENSURE, a=2)
+    check("overlay 2 across %s: the window is right (two transfers)" % label,
+          c0 == 0 and c == 0 and t.window(len2) == expected(2, 0x0F) and t.reads >= 2,
+          "C=%d A=%d transfers=%d" % (c, a, t.reads))
 
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)

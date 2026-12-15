@@ -17,7 +17,7 @@ ovltestBinStart:
     .word ovltestEnd - ovltest   // +5:  code size = end - entry label
     .byte 0                      // +7:  data_size (0 = no instance buffer)
     .byte 0, 0                   // +8/+9: zp_base, zp_len (0 = no ZP save)
-    .word (1 << LIB_SCREEN) | (1 << LIB_FSREAD)  // +10: libMask -- kShareScreen; kReuOpen/kReuReadAt
+    .word (1 << LIB_SCREEN)      // +10: libMask -- kShareScreen (the overlays need no library)
     .byte ovltestNameEnd - ovltestName  // +12: name length
 ovltestName:
     .text "ovltest"

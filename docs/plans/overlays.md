@@ -61,12 +61,12 @@ their margin (`basic` ten pages, `musedit` six), so nothing is blocked; the faci
 | | A. Task-side, appended to the `.tsk` | B. Task-side, a separate `.ovl` file | C. Kernel-side `kOverlay` | D. Fixup-free overlays |
 |---|---|---|---|---|
 | Where overlays live | after the task file's fixup table | a file beside the task | either | either |
-| Who loads them | the task, through `fsread.lib` | the task, through `fsread.lib` | a kernel call | the task |
+| Who loads them | the task: `kReuFindFile` once, then its own REU transfers | the same | a kernel call | the task |
 | Kernel bytes | **0** | **0** | ~100 B resident, plus a call index | 0 |
 | `TASK_ABI`, header page | unchanged | unchanged | unchanged, plus a flag | unchanged |
 | Can drift from the code | no: one file, one build | **yes**: two files that `copy`, `del` and `rename` can separate | as A or B | as A or B |
 | What a task writes | stubs, a window and the manager macro | the same | stubs only | every absolute reference in an overlay through a resident vector |
-| Per-task resident cost | the manager, 491 B | the same | ~60 B of stubs and state | the manager, and slower calls |
+| Per-task resident cost | the manager, 576 B | the same | ~60 B of stubs and state | the manager, and slower calls |
 
 **A is built.** It costs no kernel byte, needs no header field, and an overlay cannot drift from
 the code it was assembled against.
@@ -79,10 +79,12 @@ the code it was assembled against.
   task; rewriting every such reference as an indirect call costs bytes and cycles in exactly the
   code being moved.
 
-**The manager is a macro assembled into each task (A1), not a library (A2).** A library may not
-call another library's entries (`check-lib-declares.py` fails the build), and the manager needs
-`fsread.lib`'s `kReuReadAt`; the kernel keeps no resident partial-file read for a library to use
-instead.
+**The manager reads the REU itself.** It finds the task's file once with the kernel's resident
+`kReuFindFile` and then programs the REU's transfers as the kernel does, so it needs no
+library: no `LIB_FSREAD` in the task's `libMask`, none of `kReuReadAt`'s argument set-up, and
+none of the kernel scratch (`kArg`, `srcPtr`) to save around a change. It is a macro assembled
+into each task (A1); with no library dependency left, it can also become a library of its own
+(A2), one copy for every task.
 
 ## The design in one page
 
@@ -94,8 +96,9 @@ instead.
    overlay arrives; every overlay, overlay 0 included, lives in the appended part and is loaded
    on its first entry. After a cold restart from eviction the window holds `init` again and the
    manager's state, in the image, is reset with it.
-3. **The task loads its own overlays** through `fsread.lib`: `kReuOpen` on its own file name
-   once, at `init`, then `kReuReadAt` for an overlay's directory entry, body and fixups.
+3. **The task loads its own overlays**: `kReuFindFile` on its own file name once, at `init`,
+   for the file's REU address and size; then its own REU transfers for an overlay's directory
+   entry, body and fixups.
 4. **Relocation uses the task's own page delta**: the kernel's `taskHi` (the page the loader
    put the code at) less the code's assembled page. An overlay's fixups are 16-bit offsets
    relative to the window.
@@ -122,8 +125,7 @@ instead.
 | a task with **thread children** | yes, with care | a child runs the parent's pages concurrently; nothing a child reaches may be in an overlay |
 | a library | **no** | a library is shared by every task that loads it; the generator refuses `overlays` on a `kind: "lib"` entry |
 
-An overlay task declares **`LIB_FSREAD`**. One that does not already use it pays its 2 pages
-while alive.
+An overlay task needs **no library** for its overlays.
 
 ## What the investigation established
 
@@ -145,9 +147,14 @@ while alive.
 - **The file record stays valid.** `compact`, the only command that moves files, refuses while
   any task other than the shell is alive (its Pass 0). A file *deleted or replaced* while its
   task runs is not covered; see the risks.
-- **`kReuReadAt`** takes a record pointer, a 16-bit position and length and a destination;
-  returns the bytes read (fewer at end of file, 0 past it); clobbers A, X, Y, `kArg+0..7`,
-  `srcPtr` and the kernel's `reuFs*` state ([lib-filesys.md](../lib-filesys.md)).
+- **`kReuFindFile`** (`$E0BA`) is resident: given a name in `kArg`, it leaves the file's
+  24-bit FS offset in `reuFsPtr` and its size in `reuFsRemain`; the FS data base is in
+  `reuFsDataBaseLo/Hi/Bank`. All four are in [kernel-data.inc](../../src/tasks/kernel-data.inc)
+  behind asserted aliases, so a task's REU address for its file is offset + base.
+- **Two REU rules** ([c64_1750_REU_programming_guide.md](../c64_1750_REU_programming_guide.md)):
+  `$DF06` reads back wrong on a REU larger than 512 KB, so the bank is never read back; and a
+  transfer that runs past `$FFFF` carries into the next bank except out of bank 7, 15, 23, ...,
+  where the rest lands 512 KB lower (bug #244), so a read that crosses a bank's end is split.
 - **A task's file name is not in its header.** The header holds the task's name (`mousetest`);
   the FS name is the manifest's `fsName` (`mtest.com`). The generator emits the FS name as
   `<name>OvFsName` for the task's source.
@@ -174,7 +181,7 @@ OVD     overlay directory                      appended
 ```
 
 **Where the directory is.** At `OVD = 256 + code_size + 2 × fixup_count + 2`, the byte after
-the sentinel. `init` computes it from the task's own header, read with one `kReuReadAt`.
+the sentinel. `init` computes it from the task's own header, read with one transfer.
 
 **The directory:**
 
@@ -213,21 +220,28 @@ the routines and the state.
 | `<m>.depth` | overlay entries on the stack |
 | `<m>.ok`, `<m>.delta`, `<m>.stamp` | `init`'s result, the page delta, the build stamp |
 
-**`init`:** `kReuOpen` on the FS name into a 5-byte record; read the header's first
+**`init`:** `kReuFindFile` on the FS name; the file's REU address is its FS offset plus the
+FS data base, and its size bounds every read; read the header's first
 17 + name-length bytes; `OVD = 256 + code + 2 × fixups + 2`; read the directory's 7-byte head;
 check the magic, the stamp, the count and the window size against the values the task was
 built with; `SYS_GETTID`, then `delta = taskHi[slot] − $51`.
 
 **`ensure`**, when the overlay is not resident: refuse while `ok` is 0, while the depth is
-non-zero, or for a number out of range; save `kPtr`, `srcPtr` and `kArg..kArg+7`; set `res` to
+non-zero, or for a number out of range; push `kPtr` (the only caller register it uses); set `res` to
 `$FF`; read the overlay's directory entry; refuse a body longer than the window before reading
 it; read the body into the window; then read the fixup table a buffer at a time and add the
 delta to each byte it names, refusing an offset outside the body; set `res`; call the hook;
-restore what it saved. A short read at any point leaves `res = $FF`, so the next entry loads
-again rather than trusting a half-written window.
+pull `kPtr`. A read that would pass the end of the file is refused and leaves `res = $FF`, so
+the next entry loads again rather than trusting a half-written window.
 
-**Interrupts stay enabled** throughout: the window belongs to the task's main thread alone, and
-each DMA inside `fsread.lib` is atomic on its own.
+**A read** checks that its end is inside the file, then programs the REU's C64 address,
+REU address, bank and length and triggers an immediate REU-to-C64 transfer, all under `sei`; in
+immediate mode the REU holds the CPU until the last byte has moved, so nothing polls. When the
+read runs past the end of its 64 KB bank it is two transfers, the second at the next bank's
+start with the bank written whole.
+
+**Interrupts stay enabled** between transfers: the window belongs to the task's main thread
+alone, and each transfer's register set-up runs under `sei`.
 
 ## Entering and leaving an overlay
 
@@ -274,36 +288,35 @@ on the stack can belong to an overlay. The window keeps its overlay, and `res` s
 **`check-task-headers.py`** validates the appended directory and lists the overlay count.
 
 **Unchanged:** the loader; `build-reu.ps1`; `check-pool-budget.ps1` (it reads the header's code
-size, which includes the window; `fsread.lib` goes in the task's `$LiveLazy` row);
+size, which includes the window);
 `tasks-stamp.ps1`.
 
 ## Costs
 
-**Cycles** (`measure-cycles.py --only overlay`, `ovltest` at page `$70`; the manager's work and
-one stall cycle per byte read, `fsread.lib`'s own call overhead not counted):
+**Cycles** (`measure-cycles.py --only overlay`, `ovltest` at page `$70`: everything, the
+manager's REU programming included, and one stall cycle per byte moved):
 
 | | Cycles | Ceiling |
 |---|---:|---|
-| a change: 29 B, 4 fixups (5 reads) | 1,154 | in `cycle-ceilings.json` |
-| a change: 363 B, 48 fixups (10 reads) | 4,195 | in `cycle-ceilings.json` |
+| a change: 29 B, 4 fixups (3 transfers) | 1,074 | in `cycle-ceilings.json` |
+| a change: 363 B, 48 fixups (5 transfers) | 4,141 | in `cycle-ceilings.json` |
 | `ensure` with the overlay resident | 14 | in `cycle-ceilings.json` |
 | a stub around a resident overlay | ~70 | worked out |
 
-Per fixup the loop costs ~48 cycles, bounds check included. Each `kReuReadAt` adds its own
-set-up (the lazy-call trampoline, the record, the address arithmetic), a few hundred cycles; a
-1 KB overlay with ~120 fixups and a 64-byte buffer makes ~6 reads.
+Per fixup the loop costs ~48 cycles, bounds check included; a transfer's set-up is ~90 cycles.
+A 1 KB overlay with ~120 fixups and a 64-byte buffer makes ~6 transfers.
 
 **Bytes**, resident in each task that uses overlays:
 
 | | Bytes |
 |---|---:|
-| the manager (`OvManager`: resident code and state; `init` runs from the window) | 491 |
+| the manager (`OvManager`: resident code and state; `init` runs from the window) | 576 |
 | a stub (`OvEntry`) | 27 |
 | the fixup buffer | 17 + name length, at least 16 |
 | the window | the largest overlay |
 
-**What a task saves:** `Σ overlays − window − 491 − 27 × entries − buffer`, rounded to pages.
-The facility pays once the overlays outside the window come to more than ~600 B: the
+**What a task saves:** `Σ overlays − window − 576 − 27 × entries − buffer`, rounded to pages.
+The facility pays once the overlays outside the window come to more than ~700 B: the
 manager, the stubs and the slack before a code page.
 
 ## Worked examples: `basic` and `musedit`
@@ -336,10 +349,10 @@ What adopting it involves:
   program line being executed. It can be lent to the manager with the hook emptying the cache
   (`lnLenZ = 0`); the rest of that line is then read byte by byte, and the next line refills it.
 
-With graphics and files behind a ~1,090 B window: 1,790 moved − 1,090 window − ~620 of manager,
-trampoline and stubs ≈ 80 B, **no page**. Graphics split into two ~550 B halves (window
-~700 B): ≈ 440 B, **1 page**. With the line editor as a further overlay (window ~950 B):
-2,740 − 950 − ~680 ≈ 1,110 B, **4 pages**, at a change on every typed line and every `INPUT`
+With graphics and files behind a ~1,090 B window: 1,790 moved − 1,090 window − ~705 of manager,
+trampoline and stubs ≈ 0 B, **no page**. Graphics split into two ~550 B halves (window
+~700 B): ≈ 355 B, **1 page**. With the line editor as a further overlay (window ~950 B):
+2,740 − 950 − ~765 ≈ 1,025 B, **4 pages**, at a change on every typed line and every `INPUT`
 that follows a graphics or file statement.
 
 **`musedit`** — 18,147 B, 2,037 fixups, 71 code pages, 29 B before a 72nd; live footprint 109
@@ -355,8 +368,9 @@ that follows a graphics or file statement.
 
 `muMusicThread`, the player child, and everything it reaches stay resident, as do the frame
 hook and the pointer; the history tables (`muHist*`, 329 B) are state. 2,384 moved − 1,010
-window − ~650 of manager and stubs ≈ 720 B, **2 pages**; with the panel split in two (window
-~530 B), ≈ 1,170 B, **4 pages**.
+window − ~735 of manager and stubs ≈ 640 B, **2 pages**; with the panel split in two (window
+~530 B), ≈ 1,085 B, **4 pages**. (`musedit` and `basic` already hold `fsread.lib`, so the
+manager's own reads save them no pages.)
 
 **What changes these figures most** is how evenly a task's rarely run code splits: the window
 is paid in full, so overlays of similar sizes save the most.
@@ -396,7 +410,8 @@ ceilings; `ovltest` in VICE: 9 of 9, twice in a row, and beside `ticker`.
 
 - [x] Implemented and tested.
 
-**Status:** done: 747 → 491 B resident, and every change faster (the ceilings went down).
+**Status:** done: 747 → 491 B resident with `fsread.lib`, then 576 B reading the REU itself
+(below); every change faster at each step (the ceilings went down).
 `init`'s work runs from the window, which holds nothing until the first overlay; one read
 routine takes a request (position and length, kept in the state) and checks for a short
 read; the directory head is compared with a loop against the 7 bytes the build expects; the
@@ -406,6 +421,15 @@ the read position is not advanced after the last buffer; the window's state need
 its own (`res = $FE`: `init` is there). Save and restore stay unrolled: one exchange loop for
 both is ~20 B smaller and ~400 cycles a change slower. `overlay_load.py` gained a check
 that `init` refuses once an overlay has replaced it.
+
+The manager then stopped going through `fsread.lib`: `init` finds the file with the resident
+`kReuFindFile`, and each read programs the REU itself, split at a bank's end so that a file
+across a 512 KB step reads correctly. That removed the `LIB_FSREAD` requirement and the
+save/restore of `kArg` and `srcPtr`, and made every change faster again (1,074 and 4,141
+cycles, with nothing left uncounted); the bank checks and their split cost 85 B over the
+`fsread.lib` version. `overlay_load.py`'s REU model wraps at a 512 KB step as VICE does, and two
+checks put the step and a plain bank boundary inside overlay 2: the unsplit read fails the
+first.
 
 ### Phase 3 — the tools and the documentation
 

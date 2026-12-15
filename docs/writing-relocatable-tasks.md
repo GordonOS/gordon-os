@@ -1489,9 +1489,13 @@ its reasoning are in [plans/overlays.md](plans/overlays.md); `ovltest.com`
 fixups exactly as a task body's (the three-assembly diff and check of §10), and appends a
 directory, the bodies and their fixup tables to the task's file, after the fixup table's
 `$FFFF`. The loader never reads that far, so the task loads its own overlays: the manager in
-`src/tasks/overlay.inc` opens the task's file with `kReuOpen`, reads an overlay with
-`kReuReadAt` and adds the task's page delta (from `taskHi`) to each fixup. No kernel code,
-no header field, no `TASK_ABI` change.
+`src/tasks/overlay.inc` finds the task's file once with the kernel's resident
+`kReuFindFile`, reads an overlay with its own REU transfers and adds the task's page delta
+(from `taskHi`) to each fixup. No library, no kernel code, no header field, no `TASK_ABI`
+change. The transfers follow the REU rules of
+[c64_1750_REU_programming_guide.md](c64_1750_REU_programming_guide.md): the bank is never
+read back from `$DF06`, and a read that crosses the end of a 64 KB bank is split, so a file
+lying across a 512 KB step reads correctly.
 
 ### Which tasks can use them
 
@@ -1502,8 +1506,7 @@ no header field, no `TASK_ABI` change.
 | a library | **no**: it is shared by every task that loads it (the generator refuses it) |
 | a task with thread children | yes, but nothing a child reaches may be in an overlay |
 
-The task declares **`LIB_FSREAD`**. If it does not already use `fsread.lib`, that is 2
-pages while it is alive, so overlays pay only for more than that.
+Overlays need **no library**: the task declares nothing for them in its `libMask`.
 
 ### Adding overlays to a task
 
@@ -1608,15 +1611,15 @@ interrupts enabled: the window belongs to the task's main thread alone.
 | | Cycles |
 |---|---:|
 | an entry whose overlay is resident | ~70 (the stub's pushes, `ensure`'s 14, the depth bracket) |
-| a change: 29 B and 4 fixups | 1,154 |
-| a change: 363 B and 48 fixups | 4,195 |
+| a change: 29 B and 4 fixups | 1,074 |
+| a change: 363 B and 48 fixups | 4,141 |
 
-These are `measure-cycles.py --only overlay`'s rows: the manager's work and one stall cycle
-per byte read, without `fsread.lib`'s own call overhead (a few hundred cycles a read; a
-change makes one read for its directory entry, one for its body and one per buffer of
-fixups). Each task that uses overlays carries the manager, 491 B of resident code and
-state (`ovltest`: its `OvManager` call to its window), a 27-byte stub per entry point, and
-the window.
+These are `measure-cycles.py --only overlay`'s rows, everything included: the manager's
+work, its REU programming and one stall cycle per byte moved (a change makes one transfer
+for its directory entry, one for its body and one per buffer of fixups, two where a read
+crosses a bank's end). Each task that uses overlays carries the manager, 576 B of resident
+code and state (`ovltest`: its `OvManager` call to its window), a 27-byte stub per entry
+point, and the window.
 
 ### What the build checks
 

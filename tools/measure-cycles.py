@@ -35,8 +35,7 @@ with 256) and checks the relocated code byte for byte, a 16-page pool search tha
 and dlEvict of one task with and without a program-RAM block, checking the victim is
 swapped and its pages freed; a wrong result exits 1. The string group runs printString on
 10 and 30 characters. The overlay group runs the overlay manager on the built ovltest.com
-(tools/py65overlay.py): a change of two sizes and an entry whose overlay is resident, with
-fsread.lib's call overhead not counted.
+(tools/py65overlay.py): a change of two sizes and an entry whose overlay is resident.
 
 Options: --prg, --sym, --image to point at other files;
 --only switch|irq|text|scroll|reu|dir|frame|load|string|overlay to run one group (dir runs
@@ -380,10 +379,10 @@ def measure_string(new, font_off):
 # --- task overlays (src/tasks/overlay.inc, on the built ovltest.com) -------------------
 def measure_overlay():
     """The overlay manager on ovltest.com, its code at page $70 (tools/py65overlay.py).
-    A change is charged its CPU cycles and one stall cycle per byte read; fsread.lib's
-    own call overhead is not in these rows, because the reads are served from Python."""
+    The manager programs the REU itself; a change is charged its CPU cycles and one stall
+    cycle per byte its transfers move."""
     from py65overlay import Task, TaskFile
-    section("task overlays: <manager>.ensure on ovltest.com (fsread.lib's call overhead not counted)")
+    section("task overlays: <manager>.ensure on ovltest.com")
     tf = TaskFile(ROOT, "ovltest")
     t = Task(tf, 0x70, "ovltest.com")
     t.call(tf.init)

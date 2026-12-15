@@ -56,7 +56,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
-| **P1 overlays** | a shared task-side include through `fsread.lib` and build-pipeline support; **0 kernel bytes** ([plan](plans/overlays.md)) | yes — task code and tools only | any task can keep rarely run code in the REU: an estimated 1-6 pages for `basic`, 4-6 for `musedit` if they adopt it |
+| **P1 overlays** | a shared task-side manager that reads the REU itself, and build-pipeline support; **0 kernel bytes** ([plan](plans/overlays.md)) | yes — task code and tools only | any task can keep rarely run code in the REU: an estimated 1-6 pages for `basic`, 4-6 for `musedit` if they adopt it |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
 
@@ -837,8 +837,8 @@ broken invariant.
 
 **Status:** the facility is built and tested on `ovltest.com` (three overlays; nine checks in
 VICE, 22 in `tests/py65/overlay_load.py`, three cycle ceilings): the build pipeline, the
-appended directory and its checks, and the manager in `src/tasks/overlay.inc` (491 B
-resident, `init` running from the window). Open: the overlay report and
+appended directory and its checks, and the manager in `src/tasks/overlay.inc` (576 B
+resident, `init` running from the window, no library needed). Open: the overlay report and
 `new-task.ps1 -Overlays`. No shipped task uses it yet.
 
 **Effort:** Large.
@@ -854,7 +854,7 @@ stays in the REU, appended to its own `.tsk` file, and is copied into a window i
 when needed, relocated by the task's own page delta. A task saves the overlays' size less the
 window and ~230 B of manager; a change costs an estimated ~8 ms with interrupts on.
 
-**How.** The task loads its own overlays through `fsread.lib` with a shared include
+**How.** The task loads its own overlays with a shared include that reads the REU itself
 (`src/tasks/overlay.inc`): no kernel bytes, no `TASK_ABI` change, no header field. The build
 derives each overlay's fixups with the same three-assembly check a task body gets and appends
 the overlays with a stamped directory. The plan builds and proves the facility on a test

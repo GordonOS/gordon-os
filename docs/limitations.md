@@ -510,7 +510,7 @@ Performance and Space plan closed without starting that are still open.
 | Missing | Consequence today |
 |---|---|
 | **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
-| **P1. Overlays for relocatable tasks** | the facility exists (writing-relocatable-tasks.md §16) but no shipped task uses it, and its 491-byte manager means a task gains a page only once more than ~600 B of its code can move out; `basic` has 18 bytes before a new code page and `musedit` 29 |
+| **P1. Overlays for relocatable tasks** | the facility exists (writing-relocatable-tasks.md §16) but no shipped task uses it, and its 576-byte manager means a task gains a page only once more than ~700 B of its code can move out; `basic` has 18 bytes before a new code page and `musedit` 29 |
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |
 
