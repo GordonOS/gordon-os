@@ -3993,3 +3993,65 @@
         .word overlaylibFixups.get(f)
     }
     .word $FFFF
+
+// --- prolog - the Prolog interpreter (docs/plans/prolog.md): own hires-text surface, banner, ?- prompt, an echoed line and halt. at S0; the engine, GC, REU files, prolog.fnt and overlays come in the plan steps ---
+.var prologBase     = LoadBinary("../tasks-out/temp/prolog.base.bin")
+.var prologShift    = LoadBinary("../tasks-out/temp/prolog.shift.bin")
+.var prologCheck    = LoadBinary("../tasks-out/temp/prolog.check.bin")
+.var prologNameLen  = prologBase.get(12)
+.var prologCodeSize = prologBase.getSize() - 256
+.var prologFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < prologBase.getSize(); i++) {
+    .if (((prologShift.get(i) & $FF) - (prologBase.get(i) & $FF)) == 1) {
+        .eval prologFixups.add(i - 256)
+    }
+}
+.print "prolog: " + prologCodeSize + " bytes of code, " + prologFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < prologFixups.size(); f++) {
+    .var idx = 256 + prologFixups.get(f)
+    .if ((((prologBase.get(idx) & $FF) + 2) & $FF) != (prologCheck.get(idx) & $FF)) {
+        .error "prolog: fixup verify failed at code offset " + prologFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var prologFi = 0
+.for (var i = 256; i < prologBase.getSize(); i++) {
+    .if ((prologFi < prologFixups.size()) && (i - 256 == prologFixups.get(prologFi))) {
+        .eval prologFi++
+    } else {
+        .if ((prologBase.get(i) & $FF) != (prologCheck.get(i) & $FF)) {
+            .error "prolog: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "prolog: relocation verification OK"
+
+.segmentdef prologFinal [outBin="../tasks-out/prolog.bin"]
+.segment prologFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, prologBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + prologNameLen, prologBase.get(2 + i)      // flags..name
+    .word prologFixups.size()                          // fixup count (16-bit)
+    .word 256 + prologCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + prologNameLen > 255) {
+        .error "prolog: header overflow"
+    }
+    .fill 255 - (17 + prologNameLen), 0                // pad up to the version byte
+    .byte prologBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill prologCodeSize, prologBase.get(256 + i)         // code body
+    .for (var f = 0; f < prologFixups.size(); f++) {
+        .word prologFixups.get(f)
+    }
+    .word $FFFF

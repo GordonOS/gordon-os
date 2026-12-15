@@ -72,7 +72,9 @@
         "src/tasks/dynamic/musedit.inc",
         "src/tasks/dynamic/musedit-glyphs.inc",
         "src/tasks/dynamic/musedit-msgs.inc",
-        "src/tasks/dynamic/basic-msgs.inc"
+        "src/tasks/dynamic/basic-msgs.inc",
+        "src/tasks/dynamic/prolog.asm",
+        "src/tasks/dynamic/prolog.inc"
     ],
     "build": "debug",
     "definitions": [],

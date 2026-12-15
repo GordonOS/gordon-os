@@ -489,3 +489,9 @@
 .segment overlaylibOut
 .pc = $5000 + SHIFT
 .import source "src/libs/overlay.asm"
+
+// --- prolog - the Prolog interpreter (docs/plans/prolog.md): own hires-text surface, banner, ?- prompt, an echoed line and halt. at S0; the engine, GC, REU files, prolog.fnt and overlays come in the plan steps ---
+.segmentdef prologOut [outBin="../tasks-out/temp/prolog." + variant + ".bin"]
+.segment prologOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/dynamic/prolog.asm"
