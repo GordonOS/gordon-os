@@ -456,6 +456,21 @@ exits. Spawning it from the interpreter would take a task slot and print
 three bytes itself, with the record it saved rather than a directory walk at
 exit.
 
+**No font file is written, by the task or by the build's other half.** The
+blitter reads the glyphs straight out of the REU at `fontRec + code * 8` on
+every call (the kernel recomputes that address each time, which is what lets a
+`setfont` take effect at once), so the one thing a session touches is the
+3-byte record that names a file. `prolog.fnt` is a separate seeded file, not a
+patched copy: `build-reu.ps1` writes it into the image read-only beside the
+other fonts, and the interpreter only ever *reads* its record -- its sole
+filesystem writes are `save`'s `.pl` files. So a killed session cannot corrupt
+a font: `gordon.fnt`'s bytes in the REU are the ones the build seeded, and
+`setfont gordon` re-resolves them and copies its three bytes back. (That is
+also why generating `prolog.fnt` at run time -- copying `gordon.fnt` and
+patching two glyphs -- would be the wrong shape: it would be a runtime write
+into the filesystem that a kill could leave half done, for a file the build
+can ship instead.)
+
 Why this and not the alternatives:
 
 - **a modified `gordon.fnt`** is out by decision: the OS font stays exactly the
@@ -727,7 +742,8 @@ standard spelling can be typed and printed.
       was changed under it, a start with the record already `prolog.fnt`'s own
       (a kill) resolving `gordon.fnt` as its restore target, and a missing
       `prolog.fnt` failing cleanly (a message, no switch, the interpreter still
-      runs)
+      runs); the harness also asserts that no filesystem write it sees names a
+      `.fnt` file (the session writes its record and nothing else)
 - [ ] VICE (with the user's yes): `run prolog`, type SHIFT+`-` and SHIFT+`=`
       -- the Prolog's screen shows `_` and `\`; `halt.`, then `type` a file
       with the two codes shows `gordon.fnt`'s glyphs and `setfont prolog`
