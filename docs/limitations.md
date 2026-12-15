@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **330 bytes across 35 pockets** |
+| Free space in the kernel's address space | **312 bytes across 34 pockets** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 42 (`$0A76-$0A9F`, the tail of `init`) and 31 (`$527F-$529D`, the loader's growth run); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
 | The `$ECDC-$FC3E` code chain's growth room | **3 bytes** |
@@ -62,7 +62,7 @@ task code, program RAM, `kMalloc` blocks and libraries — and it is boxed:
 - below it, the loader's band leaves 17 bytes — nowhere near a page.
 
 So it cannot simply be made bigger: a page more for the pool is 256 bytes less for
-the kernel, which has 330 free. What that means in practice:
+the kernel, which has 312 free. What that means in practice:
 
 - **A task's footprint is its code rounded up to pages, plus its data.** A task
   whose code crosses a page boundary costs a page more, so keeping code off the
@@ -144,7 +144,7 @@ Keep large tasks out of the way of large loads. And note the other two
 fragmentations in the system: the **REU data area** fragments as files are
 deleted (deletion tombstones an entry, `compact` reclaims the space, and
 `build-reu.ps1` deliberately leaves one gap for the `fscross.bin` bank-crossing
-test), and the **kernel's** 330 free bytes are pockets rather than a region
+test), and the **kernel's** 312 free bytes are pockets rather than a region
 (section 1).
 
 **A play that cannot place `sid.lib` is silent.** A lazy library load that cannot
@@ -212,8 +212,8 @@ paid once per sprite, not once per frame.
 | | |
 |---|---|
 | Library **ids** available | **16** (`MAX_LIBS`), ids 0-12 in use |
-| Library **call indices** available | **84** (`LIB_CALLS`), **54 in use** (0-53) — the tables end flush against the first pinned address below them, and indices 54-83 are the `.fill` inside them |
-| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 30 free |
+| Library **call indices** available | **84** (`LIB_CALLS`), **56 in use** (0-55) — the tables end flush against the first pinned address below them, and indices 56-83 are the `.fill` inside them |
+| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 28 free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
 | `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BC2`, with `libStubsEnd` asserted `<= $1C58` (`screen.lib`'s name takes `$1C58-$1C62`, `kJoyCall`'s entry and name `$1C63-$1C6D`) — the tail `$1BC3-$1C57` is **149 bytes**, a large free run a new kernel helper can live in |
 
@@ -510,7 +510,7 @@ Performance and Space plan closed without starting that are still open.
 | Missing | Consequence today |
 |---|---|
 | **R5. A build with runtime checks** | kernel invariants are checked at assembly time only, so a stack about to wrap, a corrupted kernel zero-page byte or a bitmap that disagrees with the residency tables is found later, as a misbehaviour |
-| **P1. Overlays for relocatable tasks** | the facility exists (writing-relocatable-tasks.md §16) but no shipped task uses it, and its 576-byte manager means a task gains a page only once more than ~700 B of its code can move out; `basic` has 18 bytes before a new code page and `musedit` 29 |
+| **P1. Overlays for relocatable tasks** | the facility exists (writing-relocatable-tasks.md §16, [lib-overlay.md](lib-overlay.md)) but no shipped task uses it, and `overlay.lib` holds 5 pool pages while any task uses it, so a lone task gains only once more than five pages of its code can move out; `basic` has 18 bytes before a new code page and `musedit` 29 |
 | **F2. Persistence and clock on the Ultimate** | REU contents are lost at power-off unless saved from the Ultimate's own menu, and there is no real-time clock, so `time` is set by hand |
 | **D3. Docs housekeeping** | `bugs.md` still carries every fixed bug and `README.md` is a 900-line tour; the changelog this item asked for now exists (`CHANGELOG.md`) |
 
@@ -520,7 +520,7 @@ Performance and Space plan closed without starting that are still open.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (330B / 35 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
+| Kernel address space tight (312B / 34 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
 | Pool is 28.75 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

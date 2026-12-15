@@ -9,7 +9,6 @@
 .const OVT_SIG0 = $4B           // ov0: 1+2+3+4 = $0A, eor #$40, +1
 .const OVT_SIG1 = $66           // ov1: 10+20+30+40 = $64, eor #$01, +1
 .const OVT_SIG2 = $9B           // ov2: 5+6+7+8 = $1A, eor #$80, +1, and 40 address words checked
-.const OVT_BUF_SIZE = 32        // 16 fixups a read, so ov2's 40+ take several
 .const OVT_CHECKS = 9           // the lines that print ok when everything works
 
 ovltest:                         // ENTRY -- the first label in the body
@@ -222,8 +221,8 @@ ovtDigitSkip:
     pla
     rts
 
-// --- the overlay manager (it reserves the window) ---
-ovtOvm:     :OvManager(ovltestOvWinSize, ovltestOvCount, ovtFsName, ovltestNameEnd - ovltestName, ovtBuf, OVT_BUF_SIZE, 0)
+// --- the overlay glue, control block and window (overlay.lib does the loading) ---
+ovtOvm:     :OvManager(ovltestOvWinSize, ovltestOvCount, ovltestOvNames, 0)
 
 // --- data ---
 ovtPassed:  .byte 0
@@ -232,9 +231,6 @@ ovtExpect:  .byte 0
 ovtGot:     .byte 0
 ovtSavedSP: .byte 0
 ovtDigits:  .byte 0
-ovtBuf:     .fill OVT_BUF_SIZE, 0
-ovtFsName:  .text ovltestOvFsName
-            .byte 0
 ovtMsgNoOv:   .text "? ovltest: no overlays"
               .byte 0
 ovtMsgInit:   .text "init "

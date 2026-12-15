@@ -164,6 +164,7 @@ rest are lazy (loaded by their first call):
 | `screen.lib` | lazy | `kShareScreen` (every command attaches to the shell's screen through it), `kTakeScreenOwnership`, `kViewScreen`, `kGetScrollRegion`, `kSetCursorColor` |
 | `joy.lib` | lazy | the joystick in either control port: `JOY_READ` returns the held directions and fire, active-high, for the task that owns the display, behind one dispatching call entry |
 | `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
+| `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)) |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
 kernel call's own, so `kStrlen` reads the same however the library came to be there.
@@ -329,7 +330,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
 | **Other** | `maze` (re-runnable), `clock`, `sidplay`, `musedit` (the tune editor) |
 | **Animation** | `granim` — a full-screen animation played from the REU filesystem (`.anm` chunks plus a manifest). The bundled film is 360 multicolour frames at 24 fps, 15 seconds, a greyscale conversion of *Caminandes 1: "Llama Drama"* (credit in [../NOTICE](../NOTICE)). `+`/`-` change the rate, SPACE pauses, `q` exits |
-| **Libraries** | the thirteen in section 5 |
+| **Libraries** | the fourteen in section 5 |
 | **Data** | charsets, sprite sheets, banners, sixteen tunes in `music/`, and the animation chunks under `assets/anim/` |
 
 ## 13. The kernel interface

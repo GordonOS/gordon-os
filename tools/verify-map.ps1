@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '330',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '35'
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '312',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -220,9 +220,9 @@ Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} by
 #  and savedSP/taskKeyWait ($4020-$4047) leave $4048-$404F. $401E-$401F is the second
 #  SID chip's published base ($0AC8-$0ACF
 #  is the end of init,
-#  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCFA-$CD0B is the run
-#  after the boot task and readstr-resume.inc, below libNameLo/libEager, which
-#  kernel-data.inc publishes at $CD0C. The per-task colour and filesystem block ends at
+#  below osName/osVersion, which the shell reads at $0AD0/$0AD9. $CCFA-$CD0B, after
+#  the boot task, readstr-resume.inc and frame-scroll.inc and below libNameLo/libEager
+#  (which kernel-data.inc publishes at $CD0C), holds overlay.lib's call entries and name. The per-task colour and filesystem block ends at
 #  $4275, leaving $429C-$4303 free below the dynamic tables ($4310). That run
 #  holds sprmult.lib's five call entries + name ($429C-$42B6), leaving $42B7-$4303; the cursor-record sync (curSyncTail, curSyncSet, csSync) takes the first 37B of it.
 Check 'SID block 4015     :' (Occupied 0x4015 0x401D) 'SID_POS_BLOCK (8B, sid.lib writes it) + tickCount (1B)'
@@ -239,8 +239,7 @@ Check 'dlSeRange 42DC    :' (Occupied 0x42DC 0x42FF) 'dlSeRange (36B, the self-e
 $hit = @($runs | Where-Object { $_.Range -eq '4300-4303' })
 Check 'pocket 4300       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free after dlSeRange, below the dyn tables ($4310)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'frame scroll CCBB :' (Occupied 0xCCBB 0xCCF9) 'frame-scroll.inc (63B): frameScroll and splitGate, after readstr-resume.inc'
-$hit = @($runs | Where-Object { $_.Range -eq 'CCFA-CD0B' })
-Check 'boot tail CCFA    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free after frame-scroll.inc, below the pinned libNameLo ($CD0C)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'overlay lib CCFA  :' (Occupied 0xCCFA 0xCD0B) 'overlay.lib''s two call entries (jsr libLazy) + its name string, 18B, below the pinned libNameLo ($CD0C)'
 $hit = @($runs | Where-Object { $_.Range -eq '0A76-0A9F' })
 Check 'init tail 0A76    :' ($hit.Count -eq 1 -and $hit[0].Size -eq 42 -and (Occupied 0x0A5E 0x0A75)) ('{0} bytes free after dlFindMaster (24B, cursor-find.inc, after initTCB_ptr), below the fine-scroll tables ($0AA0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'fine tables 0AA0  :' (Occupied 0x0AA0 0x0AC7) 'taskFineD011/taskFineD016 (published, 20B each), ending 8 bytes below osName ($0AD0)'

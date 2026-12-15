@@ -3,7 +3,7 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**330B across 35 pockets**) and asserts the pinned pockets.
+> and their total (**312B across 34 pockets**) and asserts the pinned pockets.
 > A green build makes **318 asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
@@ -124,7 +124,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$529E-$52CC` | 47B | `sprite.inc` | `warmSpriteReset` 34B (`$529E-$52BF`) + 1B free (`$52C0`) + `kbScreenGate` 11B (`$52C1-$52CB`) + 1B free (`$52CC`). `kbScreenGate` is the switch path's first stop: it applies a display change the key scan recorded, or jumps straight back. It lives here because every band it is reached from is pinned. `warmSpriteReset` is the reboot half. A reboot must forget every task's sprite state — the live copy in kernel RAM, `sprLiveOwner`, and the whole per-task REU block region — or the boot task (slot 0, which never goes through the spawn path) would inherit the last session's sprites. Called by `warmBootReset` and by `init.inc`'s cold boot (the REU image persists) |
 | `$186F-$1896` | 40B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
 | `$1897-$189E` | 8B | | ✓ Free — between the task lookup tables and the static data block at `$189F` |
-| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 54 rows used, 30 free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
+| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 56 rows used, 28 free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` (with its `lzUnknown` exit for a jump to no known entry) + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` + the two messages. `libStubsEnd` is asserted at `$1C6E`, where `syscall.inc`'s `sysExit` block begins |
 | `$1BC3-$1C57` | 149B | `nmi.inc` | **`nmiHandler`** — the NMI, from two sources: CIA #2's timers (acknowledged by the one `$DD0D` read) go to `timerNmi` (frame-split.inc): timer A, the frame timer, runs `frameService`, and timer B a raster split; which counts `frameCount` every frame and, when the timer says the NMI is on time (`frmOnTimeHi`), writes the display owner's colours if `gfxColorPending` is set, runs the sprite commit (`spriteCommit`), then jumps to `frameScroll` (the displayed task's fine scroll and hook); RESTORE with RUN/STOP held records the display owner in `breakReq` unless it is a shell, and clears I in the saved status of a task interrupted in the pool. A pushed status with B set (an NMI that took a BRK's vector) goes to `irqBrk`. It builds `irqHandler`'s stack frame (A, X, Y) and never touches the REU |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` (`"screen.lib"`), pinned just below `kJoyCall`'s block |
@@ -170,7 +170,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$CBDF-$CC74` | 150B | `boot.inc` | Boot task (resolves `gordon.fnt` → `fontRec*`, then `kDynLoad`s the shell) |
 | `$CC75-$CCBA` | 70B | `readstr-resume.inc` | `scanOrYield` (input waits park the task until a key can reach it) + `zeroSwitchShadow` (a new or restarted slot's switch block starts clean). The line editor itself is `string.lib`'s |
 | `$CCBB-$CCF9` | 63B | `frame-scroll.inc` | `frameScroll` — the displayed task's fine scroll (or the standard bits) into `$D011`/`$D016`, then its frame hook through `hookRun` (frame-split.inc); and `splitGate`, which holds an REU transfer piece back while a raster split is near. 18B free after it (`$CCFA-$CD0B`), below the pinned lib descriptors |
-| `$CCFA-$CD0B` | 18B | | ✓ Free — below `libNameLo`/`libEager`, which `kernel-data.inc` publishes, so they are pinned at `$CD0C` |
+| `$CCFA-$CD0B` | 18B | `main.asm` | `overlay.lib`'s two call entries (`kOvInit` `$CCFA`, `kOvChange` `$CCFD`, `jsr libLazy`) + its name, pinned against `libNameLo` at `$CD0C` |
 | `$CD0C-$CD4B` | 64B | lib descriptors | `libNameLo`/`libNameHi`/`libEntryCount`/`libEager` |
 | `$CD4C-$CD5B` | 16B | `dynTaskLibMask` | Per-dyn-slot 16-bit library mask |
 | `$CD5C-$CD64` | 9B | `kernel.asm` | `gfxSurfPrep` — the running task's `cursorCol` store for `surfSave`; `doGfxSwitch` has already un-drawn the block. Its tail lives in the `$FFE9` run. **8B free at `$CD65-$CD6C`**, between `dynTaskLibMask` and the scroll-region data |
@@ -608,8 +608,8 @@ For 16MB REU (256 banks): the FS data region spans banks 5–247, capacity ≈ 1
 
 Free ranges in C64 RAM, recomputed from the KickAssembler build map (every
 range below is a gap between two emitted blocks or the tail of a pinned
-pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 330
--ExpectPockets 35` are its built-in defaults — no arguments needed.
+pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 312
+-ExpectPockets 34` are its built-in defaults — no arguments needed.
 
 > **The jump-table addresses in the docs have their own gate:**
 > `tools/verify-jumptable-docs.ps1`. It pairs every `` `kName` `` in a
@@ -659,7 +659,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 330
 | `$CA6B-$CA8B` | 33B | `printGlyphAt`'s tail (32B, `$CA6B-$CA8A`) + 1B free — the pocket after `kSpriteCollide` + `clearSlotSprite` (51B at `$CA2F-$CA61`, then 1B free at `$CA6A`), below `dlEvMaybeSelf` (13B at `$CA8C-$CA98`). The routine is split here by SIZE and its two halves are joined by a `jmp` |
 | `$CD5C-$CD6C` | 17B | `gfxSurfPrep` (9B at `$CD5C-$CD64`) then **8B free at `$CD65-$CD6C`** — between `dynTaskLibMask` and the scroll-region data; the library-failure policy lives in the `$1A17` stub block. The routine's tail sits at `$FFE9` and is reached by a `jmp` from here |
 | `$EA4C-$ECCE` | 643B | The band tail: `scrollScreenSlot` + `scrollRows` + `scrollRegionDown` (`scroll-slot.inc`, `$EA4C-$EC16`), `sprInstall` + the state mover (`spr-install.inc`, `$EC17-$EC74`), the pool-top helpers (`pool-top.inc`, `$EC75-$ECCE`); **13B free at `$ECCF-$ECDB`**, under `gfx.inc`'s `$ECDC` anchor |
-| `$CCFA-$CD0B` | 18B | Free — after `frame-scroll.inc`, below `libNameLo`/`libEager`, pinned at `$CD0C` because `kernel-data.inc` publishes them |
+| `$CCFA-$CD0B` | 18B | `overlay.lib`'s call entries `kOvInit`/`kOvChange` + its name, after `frame-scroll.inc` and pinned against `libNameLo` (`$CD0C`) |
 | `$CDCF-$CDDD` | 15B | `kbApplyScreenReq` (14B, `$CDCF-$CDDC`) + `kbScreenReq` (1B at `$CDDD`) — the deferred display switch, applied from the scheduler's switch path so it never lands in a running task's `kArg` block. `sprBlkAddr` + `sprRestoreFrames` are 48B at `$CD9F-$CDCE`, before it |
 | `$CDF5-$CDFD` | 9B | `blitGlyphFb` — the framebuffer glyph blitter, placed here so the code chain keeps its growth room (see `$FC3E`); + 2B free at `$CDFE-$CDFF` |
 | `$E0F3-$E0F8` | 6B | `kPrintGlyphAt` (3B at `$E0F3`) then `kMouseCall` (3B at `$E0F6`) — the `$E000` band's own slack, where jump table group 2 stops. **No spare entry left** |
@@ -671,7 +671,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 330
 | `$FAB3-$FC3E` | 396B | The chain tail: `spriteCommit` (`sprite-commit.inc`, `$FAB3-$FB1B`), the REU font helpers (`font-help.inc`, `$FB1C-$FB89`), the raster splits (`frame-split.inc`, `$FB8A-$FC3B`), then **3B free at `$FC3C-$FC3E`**, the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
 | `$FFD6-$FFE5` | 16B | Free — after the frame state (`$FFA5-$FFD5`), below `kLibHold` (`$FFE6`) |
-| **Total (fixed headroom)** | **330B across 35 pockets**, plus 69B of band spares in the `$E11A` band (reusable in place, not counted) | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 94 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 51 + `sprFrameDma` 84 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **312B across 34 pockets**, plus 69B of band spares in the `$E11A` band (reusable in place, not counted) | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 94 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 51 + `sprFrameDma` 84 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -705,6 +705,7 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 | `joy.lib` | 99 B | 1 |
 | `screen.lib` | 247 B | 1 |
 | `sprmult.lib` | 1474 B | 6 |
+| `overlay.lib` | 1048 B | 5 |
 
 A task's live footprint is its own code plus whichever of these it holds while it runs — the
 eager ones its `libMask` names at spawn, and any lazy one its startup touches. The pool is 115

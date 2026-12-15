@@ -440,10 +440,10 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/mouse.asm"
 
-// --- ovltest - the overlay facility's self-test (writing-relocatable-tasks.md section 16): three overlays behind a 512-byte window, loaded from the end of its own file through src/tasks/overlay.inc; prints one line per check and how many passed ---
+// --- ovltest - the overlay facility's self-test (writing-relocatable-tasks.md section 16): three overlays in two overlay files (ovltest.ovl: 0 and 1, ovltest.ov1: 2) behind a 512-byte window, loaded by overlay.lib; prints one line per check and how many passed ---
 .const ovltestOvWinSize = 512
 .const ovltestOvCount = 3
-.var ovltestOvFsName = "ovltest.com"
+.var ovltestOvNames = List().add("ovltest.ovl", "ovltest.ov1")
 .segmentdef ovltestOut [outBin="../tasks-out/temp/ovltest." + variant + ".bin"]
 .segment ovltestOut
 .pc = $5000 + SHIFT
@@ -483,3 +483,9 @@
 .word ovtOvm.ok - ($5000 + SHIFT + 256)
 .word ovtOvm.delta - ($5000 + SHIFT + 256)
 .word ovtOvm.winEnd - ($5000 + SHIFT + 256)
+
+// --- overlaylib - lib 13 (lazy), relocatable; a task's overlays behind two call entries (kOvInit/kOvChange, calls 54-55) -- finds the task's own file with the resident kReuFindFile and reads it with its own REU transfers (split at a bank's end), relocating each overlay by the task's page delta; reentrant: what a change carries lives in the task's control block, kArg and kPtr/srcPtr, and the library's buffer is used only with interrupts off (docs/lib-overlay.md) ---
+.segmentdef overlaylibOut [outBin="../tasks-out/temp/overlaylib." + variant + ".bin"]
+.segment overlaylibOut
+.pc = $5000 + SHIFT
+.import source "src/libs/overlay.asm"

@@ -383,11 +383,11 @@ def measure_overlay():
     cycle per byte its transfers move."""
     from py65overlay import Task, TaskFile
     section("task overlays: <manager>.ensure on ovltest.com")
-    tf = TaskFile(ROOT, "ovltest")
-    t = Task(tf, 0x70, "ovltest.com")
+    tf = TaskFile(ROOT, "ovltest", "ovltest")
+    t = Task(tf, 0x70)
     t.call(tf.init)
     for k in (1, 2):
-        body, length, fix = tf.overlay(k)
+        _, body, length, fix = tf.overlay(k)
         t.call(tf.ensure, a=k)
         m = Sum()
         m.cpu, m.stall, m.dmas = t.cycles, t.stall, t.reads

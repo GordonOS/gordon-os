@@ -3739,7 +3739,7 @@
     }
     .word $FFFF
 
-// --- ovltest - the overlay facility's self-test (writing-relocatable-tasks.md section 16): three overlays behind a 512-byte window, loaded from the end of its own file through src/tasks/overlay.inc; prints one line per check and how many passed ---
+// --- ovltest - the overlay facility's self-test (writing-relocatable-tasks.md section 16): three overlays in two overlay files (ovltest.ovl: 0 and 1, ovltest.ov1: 2) behind a 512-byte window, loaded by overlay.lib; prints one line per check and how many passed ---
 .var ovltestBase     = LoadBinary("../tasks-out/temp/ovltest.base.bin")
 .var ovltestShift    = LoadBinary("../tasks-out/temp/ovltest.shift.bin")
 .var ovltestCheck    = LoadBinary("../tasks-out/temp/ovltest.check.bin")
@@ -3884,23 +3884,112 @@
         .word ovltestFixups.get(f)
     }
     .word $FFFF
-    // --- the overlay directory, then each overlay's body and fixup table ---
-    .var ovltestPos = 256 + ovltestCodeSize + 2 * ovltestFixups.size() + 2 + 7 + 8 * ovltestOvBodies.size()
-    .byte $4F, $56                                  // 'O','V'
+
+// --- the overlay files ---
+.var ovltestOvFileOf = List().add(0, 0, 1)
+.var ovltestOvPos = List()
+.var ovltestFilePos = List().add(8 + 9 * ovltestOvBodies.size(), 4)
+.for (var k = 0; k < ovltestOvBodies.size(); k++) {
+    .var f = ovltestOvFileOf.get(k)
+    .eval ovltestOvPos.add(ovltestFilePos.get(f))
+    .eval ovltestFilePos.set(f, ovltestFilePos.get(f) + ovltestOvBodies.get(k).getSize() + 2 * ovltestOvFix.get(k).size() + 2)
+}
+.for (var f = 0; f < ovltestFilePos.size(); f++) {
+    .if (ovltestFilePos.get(f) > $FFFF) { .error "ovltest: overlay file " + f + " is over 64 KB (an REU FS file's size is 16-bit)" }
+}
+.segmentdef ovltestOvl0 [outBin="../tasks-out/ovltest.ovl"]
+.segment ovltestOvl0
+    .byte $4F, $56                                  // O, V
     .word ovltestStamp
     .byte ovltestOvBodies.size()
     .word ovltestWinSize
+    .byte 2
     .for (var k = 0; k < ovltestOvBodies.size(); k++) {
         .var len = ovltestOvBodies.get(k).getSize()
-        .var cnt = ovltestOvFix.get(k).size()
-        .word ovltestPos, len, ovltestPos + len, cnt
-        .eval ovltestPos = ovltestPos + len + 2 * cnt + 2
+        .byte ovltestOvFileOf.get(k)
+        .word ovltestOvPos.get(k), len, ovltestOvPos.get(k) + len, ovltestOvFix.get(k).size()
     }
-    .if (ovltestPos >= $8000) { .error "ovltest: the file with its overlays is 32 KB or more" }
     .for (var k = 0; k < ovltestOvBodies.size(); k++) {
-        .var b = ovltestOvBodies.get(k)
-        .fill b.getSize(), b.get(i)
-        .var fx = ovltestOvFix.get(k)
-        .for (var f = 0; f < fx.size(); f++) { .word fx.get(f) }
-        .word $FFFF
+        .if (ovltestOvFileOf.get(k) == 0) {
+            .var b = ovltestOvBodies.get(k)
+            .fill b.getSize(), b.get(i)
+            .var fx = ovltestOvFix.get(k)
+            .for (var x = 0; x < fx.size(); x++) { .word fx.get(x) }
+            .word $FFFF
+        }
     }
+.segmentdef ovltestOvl1 [outBin="../tasks-out/ovltest.ov1"]
+.segment ovltestOvl1
+    .byte $4F, $56                                  // O, V
+    .word ovltestStamp
+    .for (var k = 0; k < ovltestOvBodies.size(); k++) {
+        .if (ovltestOvFileOf.get(k) == 1) {
+            .var b = ovltestOvBodies.get(k)
+            .fill b.getSize(), b.get(i)
+            .var fx = ovltestOvFix.get(k)
+            .for (var x = 0; x < fx.size(); x++) { .word fx.get(x) }
+            .word $FFFF
+        }
+    }
+
+// --- overlaylib - lib 13 (lazy), relocatable; a task's overlays behind two call entries (kOvInit/kOvChange, calls 54-55) -- finds the task's own file with the resident kReuFindFile and reads it with its own REU transfers (split at a bank's end), relocating each overlay by the task's page delta; reentrant: what a change carries lives in the task's control block, kArg and kPtr/srcPtr, and the library's buffer is used only with interrupts off (docs/lib-overlay.md) ---
+.var overlaylibBase     = LoadBinary("../tasks-out/temp/overlaylib.base.bin")
+.var overlaylibShift    = LoadBinary("../tasks-out/temp/overlaylib.shift.bin")
+.var overlaylibCheck    = LoadBinary("../tasks-out/temp/overlaylib.check.bin")
+.var overlaylibNameLen  = overlaylibBase.get(12)
+.var overlaylibCodeSize = overlaylibBase.getSize() - 256
+.var overlaylibFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < overlaylibBase.getSize(); i++) {
+    .if (((overlaylibShift.get(i) & $FF) - (overlaylibBase.get(i) & $FF)) == 1) {
+        .eval overlaylibFixups.add(i - 256)
+    }
+}
+.print "overlaylib: " + overlaylibCodeSize + " bytes of code, " + overlaylibFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < overlaylibFixups.size(); f++) {
+    .var idx = 256 + overlaylibFixups.get(f)
+    .if ((((overlaylibBase.get(idx) & $FF) + 2) & $FF) != (overlaylibCheck.get(idx) & $FF)) {
+        .error "overlaylib: fixup verify failed at code offset " + overlaylibFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var overlaylibFi = 0
+.for (var i = 256; i < overlaylibBase.getSize(); i++) {
+    .if ((overlaylibFi < overlaylibFixups.size()) && (i - 256 == overlaylibFixups.get(overlaylibFi))) {
+        .eval overlaylibFi++
+    } else {
+        .if ((overlaylibBase.get(i) & $FF) != (overlaylibCheck.get(i) & $FF)) {
+            .error "overlaylib: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "overlaylib: relocation verification OK"
+
+.segmentdef overlaylibFinal [outBin="../tasks-out/overlaylib.bin"]
+.segment overlaylibFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, overlaylibBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + overlaylibNameLen, overlaylibBase.get(2 + i)      // flags..name
+    .word overlaylibFixups.size()                          // fixup count (16-bit)
+    .word 256 + overlaylibCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + overlaylibNameLen > 255) {
+        .error "overlaylib: header overflow"
+    }
+    .fill 255 - (17 + overlaylibNameLen), 0                // pad up to the version byte
+    .byte overlaylibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill overlaylibCodeSize, overlaylibBase.get(256 + i)         // code body
+    .for (var f = 0; f < overlaylibFixups.size(); f++) {
+        .word overlaylibFixups.get(f)
+    }
+    .word $FFFF

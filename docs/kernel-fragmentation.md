@@ -101,7 +101,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$CBDF-$CC74` | 150B | `boot.inc` | boot task |
 | `$CC75-$CCBA` | 70B | `readstr-resume.inc` | `scanOrYield` + `zeroSwitchShadow` |
 | `$CCBB-$CCF9` | 63B | `frame-scroll.inc` | `frameScroll` + `splitGate` |
-| `$CCFA-$CD0B` | 18B | — | free — below the pinned lib descriptors |
+| `$CCFA-$CD0B` | 18B | `main.asm` | `overlay.lib`'s two call entries (`kOvInit`/`kOvChange`) + its name, below the pinned lib descriptors |
 | `$CD0C-$CD4B` | 64B | `main.asm` | lib descriptors |
 | `$CD4C-$CD5B` | 16B | `main.asm` | `dynTaskLibMask` |
 | `$CD5C-$CD64` | 9B | `kernel.asm` | `gfxSurfPrep` |
@@ -201,12 +201,12 @@ splits a block further where it is useful (the per-file split comes from
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
   `$1758-$1795` (62B, after `fontGlyph`, below `spawnCore`), `$0A76-$0A9F` (42B, the tail of
   `init`), `$527F-$529D` (31B, the loader band's growth run), `$0F6D-$0F89` (29B, the
-  kernel core's growth room), `$CCFA-$CD0B` (18B), `$52EF-$52FF` (17B, the loader's
+  kernel core's growth room), `$52EF-$52FF` (17B, the loader's
   headroom below the pool), `$FFD6-$FFE5` (16B, below `kLibHold`), `$ECCF-$ECDB` (13B,
   below `gfx.inc`), `$CA62-$CA6A` (9B), the five 8B pockets (`$CD65-$CD6C`, `$CD97-$CD9E`,
   `$0AC8-$0ACF`, `$1897-$189E`, `$1A13-$1A1A`), the two 7B pockets (`$CF9C-$CFA2` and the
   core's growth headroom `$13CD-$13D3`); after those a tail of 4B-or-less pockets, for
-  **330B free in total** across **35 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  **312B free in total** across **34 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

@@ -76,7 +76,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, lazy | 3 | 3 |
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
-| [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 44 |
+| [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 43 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 23 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
@@ -85,7 +85,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
 | [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 72 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
-| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 24 |
+| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 25 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 
 ## time.lib
@@ -232,9 +232,9 @@ No call sites in the current source tree.
 | [`kClearBitmap`](#kclearbitmap) | `$E0DB` | 3 | 3 | Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved. |
 | [`kCircle`](#kcircle) | `$E0CF` | 2 | 2 | Midpoint circle with 8-way symmetry (hires); off-screen pixels are clipped. |
 | [`kEllipse`](#kellipse) | `$E0D2` | 2 | 2 | Midpoint ellipse with 4-way symmetry (hires); off-screen pixels are clipped. |
-| [`kFillBox`](#kfillbox) | `$E0CC` | 2 | 2 | Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop. |
 | [`kFloodFill`](#kfloodfill) | `$E0D5` | 2 | 2 | Scanline flood fill (hires) — fills the contiguous region matching the seed pixel's bit. |
 | [`kGfxString`](#kgfxstring) | `$E0E4` | 2 | 1 | Print a null-terminated string via `kGfxChar`, one glyph per 8-pixel horizontal pitch. |
+| [`kFillBox`](#kfillbox) | `$E0CC` | 1 | 1 | Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop. |
 | [`kGetPixel`](#kgetpixel) | `$E0D8` | 1 | 1 | Read back a pixel's value (hires) — for collision detection or readback. |
 
 ### kLine
@@ -347,17 +347,6 @@ rejected.
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 
-### kFillBox
-
-`$E0CC` — Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop.
-
-**2 calls** across 2 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/grpaint.inc` | 1 |
-
 ### kFloodFill
 
 `$E0D5` — Scanline flood fill (hires) — fills the contiguous region matching the seed pixel's bit.
@@ -378,6 +367,16 @@ rejected.
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/spirog.inc` | 2 |
+
+### kFillBox
+
+`$E0CC` — Draw a filled rectangle (framebuffer if displayed, else the REU slot) — holds SEI for the whole DMA loop.
+
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/grpaint.inc` | 1 |
 
 ### kGetPixel
 
@@ -740,7 +739,7 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kShareScreen`](#ksharescreen) | `$E05A` | 24 | 24 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
+| [`kShareScreen`](#ksharescreen) | `$E05A` | 25 | 25 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
 | [`kGetScrollRegion`](#kgetscrollregion) | `$E0EA` | 0 | 0 | Read the current surface's scroll region. |
 | [`kSetCursorColor`](#ksetcursorcolor) | `$E066` | 0 | 0 | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
 | [`kTakeScreenOwnership`](#ktakescreenownership) | `$E05D` | 0 | 0 | Transfer full ownership of a shared screen from a source task to the current task. |
@@ -750,7 +749,7 @@ No call sites in the current source tree.
 
 `$E05A` — Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell).
 
-**24 calls** across 24 file(s):
+**25 calls** across 25 file(s):
 
 | File | Calls |
 |---|---:|
@@ -766,6 +765,7 @@ No call sites in the current source tree.
 | `src/tasks/cmd/kill.inc` | 1 |
 | `src/tasks/cmd/mouse.inc` | 1 |
 | `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/cmd/ovltest.inc` | 1 |
 | `src/tasks/cmd/pause.inc` | 1 |
 | `src/tasks/cmd/prio.inc` | 1 |
 | `src/tasks/cmd/ps.inc` | 1 |

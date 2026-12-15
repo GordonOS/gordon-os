@@ -45,18 +45,41 @@ function Get-Eol([string]$text) { if ($text -match "`r`n") { return "`r`n" } els
 #   { "size": <the window's bytes>,
 #     "manager": <the label of the task's OvManager call, e.g. "xxOvm"; the manager
 #                 reserves the window as <manager>.win .. <manager>.winEnd>,
-#     "sources": [ <one .inc per overlay, overlay 0 first> ] }
+#     "files": [ [ <one .inc per overlay> ], ... ]   -- one list per overlay file, or
+#     "sources": [ <one .inc per overlay> ] }        -- the same as one file
+# Overlays are numbered across the files in order, overlay 0 first. The files are
+# <stem>.ovl (it holds the directory), then <stem>.ov1 .. <stem>.ov9, <stem> being the
+# task's fsName before the dot; each is written to tasks-out/<name>.ovl / .ov1 ...
 function Get-Overlays($t) {
     if (-not ($t.PSObject.Properties.Name -contains 'overlays') -or -not $t.overlays) { return $null }
     $ov = $t.overlays
     if ($t.kind -eq 'lib') { throw "$($t.name): a library cannot have overlays (it is shared by every task that loads it)" }
-    foreach ($f in 'size', 'manager', 'sources') {
+    foreach ($f in 'size', 'manager') {
         if (-not ($ov.PSObject.Properties.Name -contains $f)) { throw "$($t.name): overlays.$f is missing" }
     }
-    $n = @($ov.sources).Count
-    if ($n -lt 1 -or $n -gt 31) { throw "$($t.name): overlays.sources must name 1-31 overlays (got $n)" }
+    $files = @()
+    if ($ov.PSObject.Properties.Name -contains 'files') {
+        foreach ($g in @($ov.files)) { $files += ,@($g) }
+    } elseif ($ov.PSObject.Properties.Name -contains 'sources') {
+        $files += ,@($ov.sources)
+    } else { throw "$($t.name): overlays needs files (a list per overlay file) or sources" }
+    if ($files.Count -lt 1 -or $files.Count -gt 10) { throw "$($t.name): 1-10 overlay files (got $($files.Count))" }
+    $sources = @(); $fileOf = @()
+    for ($f = 0; $f -lt $files.Count; $f++) {
+        if (@($files[$f]).Count -lt 1) { throw "$($t.name): overlay file $f lists no overlay" }
+        foreach ($s in @($files[$f])) { $sources += $s; $fileOf += $f }
+    }
+    if ($sources.Count -gt 31) { throw "$($t.name): 1-31 overlays (got $($sources.Count))" }
     if ([int]$ov.size -lt 1 -or [int]$ov.size -gt 4096) { throw "$($t.name): overlays.size must be 1-4096 bytes" }
-    return [pscustomobject]@{ window = "$($ov.manager).win"; size = [int]$ov.size; manager = $ov.manager; sources = @($ov.sources) }
+    $stem = ($t.fsName -split '\.')[0]
+    $names = @(); $outs = @()
+    for ($f = 0; $f -lt $files.Count; $f++) {
+        $ext = if ($f -eq 0) { 'ovl' } else { "ov$f" }
+        $names += "$stem.$ext"; $outs += "$($t.name).$ext"
+        if ("$stem.$ext".Length -gt 11) { throw "$($t.name): the overlay file name $stem.$ext is over 11 characters" }
+    }
+    return [pscustomobject]@{ window = "$($ov.manager).win"; size = [int]$ov.size; manager = $ov.manager;
+                              sources = $sources; fileOf = $fileOf; names = $names; outs = $outs }
 }
 
 # ---------------------------------------------------------------- stage 1
@@ -162,7 +185,7 @@ function New-AssembleTasksText {
         if ($ov) {
             $L.Add(('.const {0}OvWinSize = {1}' -f $t.name, $ov.size))
             $L.Add(('.const {0}OvCount = {1}' -f $t.name, $ov.sources.Count))
-            $L.Add(('.var {0}OvFsName = "{1}"' -f $t.name, $t.fsName))
+            $L.Add(('.var {0}OvNames = List().add({1})' -f $t.name, (($ov.names | ForEach-Object { '"' + $_ + '"' }) -join ', ')))
         }
         $L.Add(('.segmentdef {0}Out [outBin="../tasks-out/temp/{0}." + variant + ".bin"]' -f $t.name))
         $L.Add(('.segment {0}Out' -f $t.name))
@@ -253,30 +276,51 @@ function Add-OverlayDerivation($L, $n, $ov) {
     $L.Add('')
 }
 
-# Stage 2 output for a task with overlays, after the fixup table's $FFFF: the directory
-# ('O','V', stamp, count, window size, then per overlay its body offset, body length,
-# fixup-table offset and fixup count, file offsets), then each body and its table.
+# Stage 2 output for a task with overlays: its overlay files. The first holds the
+# directory -- 'O','V', the stamp, the overlay count, the window size, the file count,
+# then per overlay its file, body offset, body length, fixup-table offset and fixup count
+# (offsets within that file) -- and every further file starts 'O','V' + the stamp; each
+# file then holds its overlays' bodies, each followed by its fixup table and $FFFF.
 function Add-OverlayOutput($L, $n, $ov) {
-    $L.Add('    // --- the overlay directory, then each overlay''s body and fixup table ---')
-    $L.Add(('    .var {0}Pos = 256 + {0}CodeSize + 2 * {0}Fixups.size() + 2 + 7 + 8 * {0}OvBodies.size()' -f $n))
-    $L.Add('    .byte $4F, $56                                  // ''O'',''V''')
-    $L.Add(('    .word {0}Stamp' -f $n))
-    $L.Add(('    .byte {0}OvBodies.size()' -f $n))
-    $L.Add(('    .word {0}WinSize' -f $n))
-    $L.Add(('    .for (var k = 0; k < {0}OvBodies.size(); k++) {{' -f $n))
-    $L.Add(('        .var len = {0}OvBodies.get(k).getSize()' -f $n))
-    $L.Add(('        .var cnt = {0}OvFix.get(k).size()' -f $n))
-    $L.Add(('        .word {0}Pos, len, {0}Pos + len, cnt' -f $n))
-    $L.Add(('        .eval {0}Pos = {0}Pos + len + 2 * cnt + 2' -f $n))
-    $L.Add('    }')
-    $L.Add(('    .if ({0}Pos >= $8000) {{ .error "{0}: the file with its overlays is 32 KB or more" }}' -f $n))
-    $L.Add(('    .for (var k = 0; k < {0}OvBodies.size(); k++) {{' -f $n))
-    $L.Add(('        .var b = {0}OvBodies.get(k)' -f $n))
-    $L.Add('        .fill b.getSize(), b.get(i)')
-    $L.Add(('        .var fx = {0}OvFix.get(k)' -f $n))
-    $L.Add('        .for (var f = 0; f < fx.size(); f++) { .word fx.get(f) }')
-    $L.Add('        .word $FFFF')
-    $L.Add('    }')
+    $nf = $ov.names.Count
+    $L.Add('// --- the overlay files ---')
+    $L.Add(('.var {0}OvFileOf = List().add({1})' -f $n, ($ov.fileOf -join ', ')))
+    $L.Add(('.var {0}OvPos = List()' -f $n))
+    $L.Add(('.var {0}FilePos = List().add(8 + 9 * {0}OvBodies.size(){1})' -f $n, (', 4' * ($nf - 1))))
+    $L.Add(('.for (var k = 0; k < {0}OvBodies.size(); k++) {{' -f $n))
+    $L.Add(('    .var f = {0}OvFileOf.get(k)' -f $n))
+    $L.Add(('    .eval {0}OvPos.add({0}FilePos.get(f))' -f $n))
+    $L.Add(('    .eval {0}FilePos.set(f, {0}FilePos.get(f) + {0}OvBodies.get(k).getSize() + 2 * {0}OvFix.get(k).size() + 2)' -f $n))
+    $L.Add('}')
+    $L.Add(('.for (var f = 0; f < {0}FilePos.size(); f++) {{' -f $n))
+    $L.Add(('    .if ({0}FilePos.get(f) > $FFFF) {{ .error "{0}: overlay file " + f + " is over 64 KB (an REU FS file''s size is 16-bit)" }}' -f $n))
+    $L.Add('}')
+    for ($f = 0; $f -lt $nf; $f++) {
+        $L.Add(('.segmentdef {0}Ovl{1} [outBin="../tasks-out/{2}"]' -f $n, $f, $ov.outs[$f]))
+        $L.Add(('.segment {0}Ovl{1}' -f $n, $f))
+        $L.Add('    .byte $4F, $56                                  // O, V')
+        $L.Add(('    .word {0}Stamp' -f $n))
+        if ($f -eq 0) {
+            $L.Add(('    .byte {0}OvBodies.size()' -f $n))
+            $L.Add(('    .word {0}WinSize' -f $n))
+            $L.Add(('    .byte {0}' -f $nf))
+            $L.Add(('    .for (var k = 0; k < {0}OvBodies.size(); k++) {{' -f $n))
+            $L.Add(('        .var len = {0}OvBodies.get(k).getSize()' -f $n))
+            $L.Add(('        .byte {0}OvFileOf.get(k)' -f $n))
+            $L.Add(('        .word {0}OvPos.get(k), len, {0}OvPos.get(k) + len, {0}OvFix.get(k).size()' -f $n))
+            $L.Add('    }')
+        }
+        $L.Add(('    .for (var k = 0; k < {0}OvBodies.size(); k++) {{' -f $n))
+        $L.Add(('        .if ({0}OvFileOf.get(k) == {1}) {{' -f $n, $f))
+        $L.Add(('            .var b = {0}OvBodies.get(k)' -f $n))
+        $L.Add('            .fill b.getSize(), b.get(i)')
+        $L.Add(('            .var fx = {0}OvFix.get(k)' -f $n))
+        $L.Add('            .for (var x = 0; x < fx.size(); x++) { .word fx.get(x) }')
+        $L.Add('            .word $FFFF')
+        $L.Add('        }')
+        $L.Add('    }')
+    }
+    $L.Add('')
 }
 
 # ---------------------------------------------------------------- stage 2
@@ -383,8 +427,8 @@ function New-GenFixupsText {
         $L.Add('        .word {0}Fixups.get(f)' -f $n)
         $L.Add('    }')
         $L.Add('    .word $FFFF')
-        if ($ov) { Add-OverlayOutput $L $n $ov }
         $L.Add('')
+        if ($ov) { Add-OverlayOutput $L $n $ov }
     }
     return ($L -join "`n")
 }

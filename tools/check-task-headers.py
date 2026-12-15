@@ -20,12 +20,13 @@ Checks (any failure exits 1):
   * every fixup offset is < code_size and the table is strictly increasing
   * the table is terminated by the $FFFF sentinel
   * origin is page-aligned
-  * a file longer than that carries overlays (writing-relocatable-tasks.md section 16): the bytes after
-    the sentinel are a directory -- 'O','V', a stamp, a count of 1-31, the window
-    size, then per overlay its body offset, body length, fixup-table offset and fixup
-    count -- every body inside the file and at most the window's size, every table
-    right after its body, strictly increasing, inside its body and $FFFF-terminated,
-    and the last table ending at the end of the file
+  * every set of overlay files (<name>.ovl, <name>.ov1 .., writing-relocatable-tasks.md
+    section 16) is well-formed: the .ovl starts with the directory -- 'O','V', a stamp,
+    a count of 1-31, the window size, a file count of 1-10, then per overlay its file,
+    body offset, body length, fixup-table offset and fixup count -- every further file
+    starts 'O','V' + the same stamp, every body is inside its file and at most the
+    window's size, every table right after its body, strictly increasing, inside its
+    body and $FFFF-terminated, and each file ends where its last table does
 
 Usage:
   python tools/check-task-headers.py            # validate + report
@@ -141,16 +142,15 @@ def main():
         if fixoff != PAGE + code:
             bad(f"fixup_offset {fixoff} != 256 + code_size ({PAGE + code})")
         base_size = PAGE + code + 2 * fixcount + 2
-        overlays = 0
-        if len(b) > base_size:
-            overlays, why = check_overlays(b, base_size)
-            if why:
-                bad(f"size {len(b)} != 256 + code({code}) + 2*{fixcount} + 2 ({base_size}), "
-                    f"and the bytes after the table are not an overlay directory: {why}")
-                continue
-        elif len(b) != base_size:
+        if len(b) != base_size:
             bad(f"size {len(b)} != 256 + code({code}) + 2*{fixcount} + 2 ({base_size})")
             continue
+        overlays = 0
+        ovl = path.with_suffix(".ovl")
+        if ovl.exists():
+            overlays, why = check_overlay_files(ovl)
+            if why:
+                bad(f"its overlay files: {why}")
 
         table = PAGE + code
         prev = -1
@@ -197,41 +197,54 @@ def main():
     return 0
 
 
-def check_overlays(b, at):
-    """Validate the overlay directory at `at`; return (overlay count, None) or (0, why)."""
-    if len(b) < at + 7:
-        return 0, "too short for a directory head"
-    if b[at:at + 2] != b"OV":
-        return 0, "no 'O','V' magic"
-    count = b[at + 4]
-    win = struct.unpack_from("<H", b, at + 5)[0]
+def check_overlay_files(first):
+    """Validate a task's overlay files; return (overlay count, None) or (0, why)."""
+    b = first.read_bytes()
+    if len(b) < 8 or b[0:2] != b"OV":
+        return 0, f"{first.name} does not start with the 'O','V' directory"
+    stamp, count = b[2:4], b[4]
+    win = struct.unpack_from("<H", b, 5)[0]
+    nfiles = b[7]
     if not 1 <= count <= 31:
         return 0, f"overlay count {count} is not 1-31"
-    pos = at + 7 + 8 * count
-    if len(b) < pos:
-        return 0, "the directory runs past the end of the file"
+    if not 1 <= nfiles <= 10:
+        return 0, f"file count {nfiles} is not 1-10"
+    files = [b]
+    for f in range(1, nfiles):
+        p = first.with_suffix(".ov%d" % f)
+        if not p.exists():
+            return 0, f"{p.name} is missing"
+        d = p.read_bytes()
+        if d[0:2] != b"OV" or d[2:4] != stamp:
+            return 0, f"{p.name} does not start 'O','V' + the directory's stamp"
+        files.append(d)
+    pos = [8 + 9 * count] + [4] * (nfiles - 1)
     for k in range(count):
-        body, length, table, fixups = struct.unpack_from("<4H", b, at + 7 + 8 * k)
-        if body != pos:
-            return 0, f"overlay {k}'s body is at {body}, not {pos}"
+        f, body, length, table, fixups = struct.unpack_from("<B4H", b, 8 + 9 * k)
+        if f >= nfiles:
+            return 0, f"overlay {k} names file {f} of {nfiles}"
+        d = files[f]
+        if body != pos[f]:
+            return 0, f"overlay {k}'s body is at {body} in file {f}, not {pos[f]}"
         if not 0 < length <= win:
             return 0, f"overlay {k} is {length} bytes; the window is {win}"
         if table != body + length:
             return 0, f"overlay {k}'s table is at {table}, not right after its body"
         end = table + 2 * fixups + 2
-        if end > len(b):
-            return 0, f"overlay {k}'s table runs past the end of the file"
+        if end > len(d):
+            return 0, f"overlay {k}'s table runs past the end of file {f}"
         prev = -1
         for i in range(fixups):
-            (o,) = struct.unpack_from("<H", b, table + 2 * i)
+            (o,) = struct.unpack_from("<H", d, table + 2 * i)
             if o >= length or o <= prev:
                 return 0, f"overlay {k}'s fixup {i} ({o}) is outside its body or out of order"
             prev = o
-        if struct.unpack_from("<H", b, table + 2 * fixups)[0] != SENTINEL:
+        if struct.unpack_from("<H", d, table + 2 * fixups)[0] != SENTINEL:
             return 0, f"overlay {k}'s table is not $FFFF-terminated"
-        pos = end
-    if pos != len(b):
-        return 0, f"{len(b) - pos} bytes follow the last overlay"
+        pos[f] = end
+    for f in range(nfiles):
+        if pos[f] != len(files[f]):
+            return 0, f"{len(files[f]) - pos[f]} bytes follow the last overlay in file {f}"
     return count, None
 
 

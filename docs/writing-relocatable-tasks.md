@@ -532,6 +532,7 @@ use in the 16-bit `libMask` at `+10`:
 | 10 | `joy.lib` | `$0400` | lazy |
 | 11 | `screen.lib` | `$0800` | lazy — `kShareScreen` is in it, so **every command that shares the shell's screen declares this bit** |
 | 12 | `sprmult.lib` | `$1000` | eager |
+| 13 | `overlay.lib` | `$2000` | lazy — a task's overlays (§16) |
 
 `gfx.lib`, `fp.lib`, `sprite.lib`, `mouse.lib` and `sprmult.lib` load at spawn; the rest are
 pulled in on the first call to one of their entries. The authority is the
@@ -1477,25 +1478,25 @@ spawned into the slot.
 
 ## 16. Overlays
 
-An overlay keeps code that a task runs rarely in the REU, and copies it into a **window**
-inside the task's code image when it is needed. The task's code shrinks by the overlays'
-size less the window's, and so does what it holds in the pool for as long as it is alive —
-the only lever that lowers a task's peak footprint (a lazy library is held once called, the
-instance-buffer heap is 704 B shared by every task, `kMalloc` is pool pages). The design and
-its reasoning are in [plans/overlays.md](plans/overlays.md); `ovltest.com`
-(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete working example.
+An overlay keeps code that a task runs rarely in the REU, in **overlay files** beside the
+task's own file, and brings it into a **window** inside the task's code image when it is
+needed. The task's code shrinks by the overlays' size less the window's, and so does what
+it holds in the pool while it is alive — the only lever that lowers a task's peak footprint
+(a lazy library is held once called, the instance-buffer heap is 704 B shared by every
+task, `kMalloc` is pool pages). A task can keep up to ten overlay files of 64 KB each, so its
+overlay code can be many times what the pool could ever hold at once. `ovltest.com`
+(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete working example; the library's reference
+is [lib-overlay.md](lib-overlay.md), the design and its reasoning
+[plans/overlays.md](plans/overlays.md).
 
 **How it works.** The build assembles each overlay at the window's address, derives its
-fixups exactly as a task body's (the three-assembly diff and check of §10), and appends a
-directory, the bodies and their fixup tables to the task's file, after the fixup table's
-`$FFFF`. The loader never reads that far, so the task loads its own overlays: the manager in
-`src/tasks/overlay.inc` finds the task's file once with the kernel's resident
+fixups exactly as a task body's (the three-assembly diff and check of §10), and writes the
+overlay files: `<stem>.ovl` with the directory, then `<stem>.ov1` .. `<stem>.ov9` for any
+further files, `<stem>` being the task's FS name before the dot. `overlay.lib` (lib 13,
+lazy, shared by every task that uses overlays) finds the files with the kernel's resident
 `kReuFindFile`, reads an overlay with its own REU transfers and adds the task's page delta
-(from `taskHi`) to each fixup. No library, no kernel code, no header field, no `TASK_ABI`
-change. The transfers follow the REU rules of
-[c64_1750_REU_programming_guide.md](c64_1750_REU_programming_guide.md): the bank is never
-read back from `$DF06`, and a read that crosses the end of a 64 KB bank is split, so a file
-lying across a 512 KB step reads correctly.
+(from `taskHi`) to each fixup. The loader and the task's own file are untouched: no header
+field, no `TASK_ABI` change.
 
 ### Which tasks can use them
 
@@ -1506,7 +1507,9 @@ lying across a 512 KB step reads correctly.
 | a library | **no**: it is shared by every task that loads it (the generator refuses it) |
 | a task with thread children | yes, but nothing a child reaches may be in an overlay |
 
-Overlays need **no library**: the task declares nothing for them in its `libMask`.
+The task declares **`LIB_OVERLAY`** (`$2000`). `overlay.lib` is 5 pool pages, held while any
+task that called it is alive, and counted in the task's `$LiveLazy` row of
+`tools/check-pool-budget.ps1`.
 
 ### Adding overlays to a task
 
@@ -1514,47 +1517,41 @@ Overlays need **no library**: the task declares nothing for them in its `libMask
 
 ```json
 "overlays": { "size": 512, "manager": "myOvm",
-              "sources": [ "src/tasks/dynamic/my-ov0.inc", "src/tasks/dynamic/my-ov1.inc" ] }
+              "files": [ [ "src/tasks/dynamic/my-ov0.inc", "src/tasks/dynamic/my-ov1.inc" ],
+                         [ "src/tasks/dynamic/my-ov2.inc" ] ] }
 ```
 
 | Field | Meaning |
 |---|---|
-| `size` | the window's size in bytes, 1-4,096: at least the largest overlay, and at least `init` (about 120 B), which runs from it |
+| `size` | the window's size in bytes, 1-4,096: at least the largest overlay |
 | `manager` | the label of the task's `OvManager` call |
-| `sources` | one `.inc` per overlay, overlay 0 first; 1-31 of them |
+| `files` | one list of overlay sources per overlay file, 1-10 files; or `sources`: one list, one file |
 
-From it the generator defines three symbols before the task's source: `<name>OvWinSize`
-(the size), `<name>OvCount` (the number of overlays) and `<name>OvFsName` (the task's FS
-name as a string), where `<name>` is the manifest's `name`.
+Overlays are numbered across the files in order (above: 0 and 1 in `my.ovl`, 2 in `my.ov1`),
+up to 31 of them. Each file is at most 64 KB — a filesystem file's size is 16-bit — and the
+build refuses one that is larger. The generator defines `<name>OvWinSize`, `<name>OvCount`
+and `<name>OvNames` (the files' FS names) before the task's source, `<name>` being the
+manifest's `name`.
 
-**2. The manager**, in the task's resident code. It reserves the window itself, right
-after its own code, as `myOvm.win`:
+**2. The manager**, once, in the task's resident code:
 
 ```asm
-myOvm:      :OvManager(myOvWinSize, myOvCount, myFsName,
-                       myNameEnd - myName,    // the header name's length
-                       myBuf, 64,             // a buffer for the header and fixup reads
-                       0)                     // a hook called after a change, or 0
-myBuf:      .fill 64, 0
-myFsName:   .text myOvFsName
-            .byte 0
+myOvm:      :OvManager(myOvWinSize, myOvCount, myOvNames, 0)   // 0: no hook
 ```
 
-The buffer must hold 17 bytes plus the header name's length, be even and 16-256 bytes; a
-read takes half its size in fixups. The **hook** is for a task that lends `myBuf` from a
-cache of its own: it runs after every change, so the task can empty the cache there.
+It assembles the task's glue (`myOvm.init`, `myOvm.ensure`, `myOvm.reset`), its control
+block, the files' names and the window (`myOvm.win`). The last argument is a **hook**: a
+routine called after every change, for a task that has to invalidate something of its own
+when the window changes.
 
-**3. Startup.** Call the manager's `init` once, before any entry:
+**3. Startup.** Call `init` once, before any entry:
 
 ```asm
-    jsr myOvm.init               // C=1: no overlays (no file, another build, no directory)
+    jsr myOvm.init               // C=1: no overlays (a file missing, or another build's)
 ```
 
 On C=1 every entry refuses with `OV_ERR_NOFILE`; the task decides whether to carry on
-without the overlay code or to report and exit. `init`'s work is assembled into the window,
-which is otherwise empty until the first overlay arrives, so it costs no resident bytes;
-once an overlay has replaced it, `init` refuses (C=1). After an eviction the cold restart
-reloads the image, and `init` is back.
+without the overlay code or to report and exit. Its first call loads `overlay.lib`.
 
 **4. Entries.** Each entry point gets a resident stub:
 
@@ -1563,17 +1560,18 @@ openPanel:  :OvEntry(myOvm.ensure, myOvm.depth, 1, panelMain, ovFailed)
 ```
 
 A caller `jsr openPanel`s as it would `jsr panelMain`. The stub makes overlay 1 resident
-(one compare and a branch when it already is), calls `panelMain` in the window and
-returns its A and flags. A and the flags reach `panelMain` as the caller had them; X and Y
-do not survive a change. A refused entry jumps to `ovFailed` with `OV_ERR_*` in A, with the
-stub's own pushes dropped, so `ovFailed`'s `rts` returns to the stub's caller.
+(one compare and a branch, in the task, when it already is), calls `panelMain` in the
+window and returns its A and flags. A and the flags reach `panelMain` as the caller had
+them; X and Y do not survive a change. A refused entry jumps to `ovFailed` with `OV_ERR_*`
+in A, with the stub's own pushes dropped, so `ovFailed`'s `rts` returns to the stub's caller.
 
 **5. Stack resets.** Every path that resets the task's stack — an error handler that
 `txs`es, a warm start, an abort — calls `myOvm.reset`, which clears the depth the stubs
 keep. A task whose overlays only ever return needs nothing.
 
-**6. Build, seed, run** as for any task (§10, §11). `check-task-headers.py` lists the
-overlays (`ovl` column), and the build prints each one's size and fixup count.
+**6. Build, seed, run** as for any task (§10, §11): the overlay files go into the image
+beside the task. The build prints each overlay's size and fixup count, and
+`check-task-headers.py` lists the overlay count (`ovl` column) and checks the files.
 
 ### What `ensure` returns
 
@@ -1584,10 +1582,10 @@ overlays (`ovl` column), and the build prints each one's size and fixup count.
 | 1 | `OV_ERR_NOFILE` | `init` failed or was not called |
 | 2 | `OV_ERR_BUSY` | an overlay is on the stack (rule 1 below) — the window is untouched |
 | 3 | `OV_ERR_RANGE` | no such overlay |
-| 4 | `OV_ERR_READ` | the file ended early or an entry is bad; the window holds no overlay, and the next entry loads again |
+| 4 | `OV_ERR_READ` | an entry is bad or a read would pass the end of its file; the window holds no overlay, and the next entry loads again |
 
-It clobbers A, X and Y, keeps `kPtr`, `srcPtr` and `kArg`..`kArg+7`, and runs with
-interrupts enabled: the window belongs to the task's main thread alone.
+A change clobbers A, X, Y and `kArg`..`kArg+7`, and gives `kPtr` and `srcPtr` back as they
+were. Interrupts are off only while a read is set up and its result used.
 
 ### Rules
 
@@ -1595,7 +1593,7 @@ interrupts enabled: the window belongs to the task's main thread alone.
    — directly or through resident code — may enter overlay B. The stubs refuse it at run
    time (`OV_ERR_BUSY`); choose the overlay sets so it cannot happen. Watch resident code
    that an overlay calls and that itself enters an overlay.
-2. **An overlay holds no state.** It is reloaded from the file each time it comes back, so a
+2. **An overlay holds no state.** It is reloaded from its file each time it comes back, so a
    variable, a buffer or a self-modified operand in it resets without warning.
 3. **Nothing outside the main thread enters a window**: no thread child, frame hook, NMI or
    IRQ path.
@@ -1611,32 +1609,33 @@ interrupts enabled: the window belongs to the task's main thread alone.
 | | Cycles |
 |---|---:|
 | an entry whose overlay is resident | ~70 (the stub's pushes, `ensure`'s 14, the depth bracket) |
-| a change: 29 B and 4 fixups | 1,074 |
-| a change: 363 B and 48 fixups | 4,141 |
+| a change: 29 B and 4 fixups | 1,471 |
+| a change: 363 B and 48 fixups | 4,438 |
 
-These are `measure-cycles.py --only overlay`'s rows, everything included: the manager's
-work, its REU programming and one stall cycle per byte moved (a change makes one transfer
-for its directory entry, one for its body and one per buffer of fixups, two where a read
-crosses a bank's end). Each task that uses overlays carries the manager, 576 B of resident
-code and state (`ovltest`: its `OvManager` call to its window), a 27-byte stub per entry
-point, and the window.
+These are `measure-cycles.py --only overlay`'s rows, everything included: the library's
+work, its REU programming and one stall cycle per byte moved. A task that uses overlays
+carries its glue, a control block of 17 bytes plus 5 per file, the files' names, a 27-byte
+stub per entry point and its window; `overlay.lib` is shared.
 
 ### What the build checks
 
-- each overlay fits the window (`.assert` at assembly, and `gen-fixups.asm` again);
-- the window reserves exactly `size` bytes, and `init` fits in it;
+- each overlay fits the window (an `.assert` at assembly, and `gen-fixups.asm` again), and
+  the window reserves exactly `size` bytes;
 - each overlay's fixups are right and every other byte position-independent, in all three
   assemblies;
-- the whole file stays under 32 KB;
-- the directory is well-formed (`check-task-headers.py`): every body inside the file and the
-  window, every table in order and `$FFFF`-terminated, nothing after the last.
+- each overlay file is at most 64 KB;
+- the files are well-formed (`check-task-headers.py`): the directory, every further file's
+  head, every body inside its file and the window, every table in order and
+  `$FFFF`-terminated, nothing after a file's last overlay.
 
-A **build stamp** in the directory and in the task's code ties the overlays to the build that
-made them: `init` refuses a file whose stamp differs (a renamed task finding another file
-under its FS name, an old build), so a task never loads bytes it was not built with.
+A **build stamp** in the files and in the task's code ties them to the build that made them:
+`init` refuses a set in which any file is missing or another build's, so a task never loads
+bytes it was not built with.
 
 ### Tests
 
-`tests/py65/overlay_load.py` runs the manager as built on `ovltest.com` at two load
-pages, against the check assembly and the fixup tables, and through every refusal;
+`tests/py65/overlay_load.py` runs the task's glue and `overlay.lib` as built, on
+`ovltest.com` at two load pages: every overlay against the check assembly and the fixup
+tables, every refusal, files across a bank boundary and a 512 KB step, an overlay 40 KB
+into a file and a read past 64 KB, and a change interrupted by another task's change.
 `ovltest` at the shell runs nine checks in the real system and prints how many passed.

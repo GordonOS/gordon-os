@@ -710,13 +710,54 @@ programs cost:
 
 So a game with `gfx.lib` (25), the filesystem halves (10), `sprite.lib` (1) and
 `sprmult.lib` (6) has spent **42 pages before writing a line of its own** — leaving
-~73 for code, which is a large game by C64 standards but not unlimited. Two levers:
+~73 for code, which is a large game by C64 standards but not unlimited. Three levers:
 
 - **`gfx.lib` is the expensive one.** A game that only needs sprites and text can skip
   it entirely (that is what `sprmult` and the games' HUDs do — the kernel's glyph layer
   is resident).
 - **Code page boundaries matter**: a task's footprint jumps a page when its code crosses
   256 bytes, so keep a task clear of a boundary when the page is not affordable.
+- **Overlays** take a game past the pool entirely: code it does not run all the time stays
+  in the REU and comes in when it is reached (below).
+
+### Bigger than the pool: overlays
+
+A game rarely runs all of its code at once. The title screen, each level's logic, the
+cut scenes, the hi-score entry and a level editor take turns, and an
+[overlay](writing-relocatable-tasks.md#16-overlays) lets each of them live in the REU
+until it is reached. The game reserves one **window** inside its own code, the size of its
+largest overlay, and `overlay.lib` ([lib-overlay.md](lib-overlay.md)) copies an overlay into
+it — relocated, ready to run — when an entry stub asks for it. The game's footprint is then
+its resident code, the window, and `overlay.lib`'s 5 pages, however much code the overlays
+hold in total.
+
+How big that can be: up to **ten overlay files of 64 KB each** (`<game>.ovl`,
+`<game>.ov1` .. `<game>.ov9`), up to 31 overlays, each up to 4 KB (the window). A game
+that keeps a 4 KB window and ~6 KB of resident engine can carry ~120 KB of level and screen
+code — about six times the ~73 pages its libraries leave in the pool for code.
+
+How to cut a game into overlays:
+
+| Resident (never in an overlay) | In overlays |
+|---|---|
+| the main loop and everything it calls every frame | the title and attract screens |
+| the frame hook, the raster-split hooks, the music child and anything a thread child reaches | each level's set-up, its special enemies, its scripted events |
+| the state the overlays share: scores, lives, the player, the sprite tables | cut scenes, the game-over and hi-score screens, the name entry |
+| the entry stubs and the overlay manager's glue | a level editor, a settings screen, a help screen |
+
+- **A change costs a few thousand cycles** — ~4,400 for a 363-byte overlay with 48 fixups —
+  so change at a screen or a level change, never inside the play loop. Two overlays a game
+  alternates between every frame is the wrong cut.
+- **An overlay keeps no state.** It is reloaded from its file every time it comes back, so a
+  level's counters live in resident code or in the REU workspace, not in the overlay.
+- **Nothing outside the main thread enters an overlay**, so the music child and every hook
+  stay resident.
+- **Level data is not code**: a level's map, graphics and tunes already stream from the
+  filesystem or wait in the REU workspace (sections 13 and 15). Overlays are for the code
+  that handles them.
+
+`ovltest.com` is the working example (three overlays in two files); §16 of the task guide
+walks through the manifest, the manager and the stubs.
 
 `kMalloc` blocks and the per-slot 4 KB REU workspace are the answers to "where does this
 buffer live" — a big work area belongs in REU, not in the pool.
@@ -917,7 +958,7 @@ scrolling, `bars` for splits, `grpaint` for pixel work and XOR preview.
   raster-split diagrams
 - [lib-sprite.md](lib-sprite.md), [lib-sprmult.md](lib-sprmult.md), [lib-gfx.md](lib-gfx.md),
   [lib-joy.md](lib-joy.md), [lib-sid.md](lib-sid.md), [lib-screen.md](lib-screen.md),
-  [lib-mouse.md](lib-mouse.md) — the library references
+  [lib-mouse.md](lib-mouse.md), [lib-overlay.md](lib-overlay.md) — the library references
 - [writing-relocatable-tasks.md](writing-relocatable-tasks.md) — the header, the fixup
   table and what makes a task relocatable
 - [limitations.md](limitations.md) — what the machine cannot do, and why

@@ -31,11 +31,11 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **330 B across 35 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are **62 B** at `$1758-$1795`, 42 B at `$0A76-$0A9F`, 31 B at `$527F-$529D` and 29 B at `$0F6D-$0F89` — there is no long run |
+| Kernel free runs | **312 B across 34 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are **62 B** at `$1758-$1795`, 42 B at `$0A76-$0A9F`, 31 B at `$527F-$529D` and 29 B at `$0F6D-$0F89` — there is no long run |
 | Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
-| `LIB_CALLS` | **54 of 84 used** | a new call is one entry plus one byte in each table — indices 54-83 are free, so nothing has to be relocated first |
+| `LIB_CALLS` | **56 of 84 used** | a new call is one entry plus one byte in each table — indices 56-83 are free, so nothing has to be relocated first |
 | Pool | 115 pages: `basic` **105** (margin 10), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 15,854 B (**18 B** before a 63rd page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -56,7 +56,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
-| **P1 overlays** | a shared task-side manager that reads the REU itself, and build-pipeline support; **0 kernel bytes** ([plan](plans/overlays.md)) | yes — task code and tools only | any task can keep rarely run code in the REU: an estimated 1-6 pages for `basic`, 4-6 for `musedit` if they adopt it |
+| **P1 overlays** | `overlay.lib` (lib 13, 5 pool pages, 18 kernel bytes for its entries) and build-pipeline support ([plan](plans/overlays.md)) | yes — task code and tools only | any task can keep rarely run code in the REU: an estimated 1-6 pages for `basic`, 4-6 for `musedit` if they adopt it |
 | **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
 
@@ -83,7 +83,7 @@ pair to *own* a channel, and a consumer that blocks instead of polling.
   `ipcBlkLen` array, not in a frame header, and a zero-length post is rejected.
 - **Kernel semaphores**: four (`MAX_SEMAPHORES`), `semCount` at `$E120` and `semOwner` at
   `$E124`, with the death release in `sysExit`'s `seClean` and `sysKill`'s `skDeadSem` scan.
-- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is 84 wide with 30 free.
+- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is 84 wide with 28 free.
 
 **What is missing.**
 
@@ -105,7 +105,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
   inherits the same hole, and a pair cannot repair it without the kernel.
 - A `SYS_RECV` needs a **death sweep of its wait list** — the same "a missing parent is not
   proof of safety" problem `childGate` already solves for thread children.
-- `LIB_CALLS` has 30 free indices, so a library semaphore can have its own call entry rather
+- `LIB_CALLS` has 28 free indices, so a library semaphore can have its own call entry rather
   than hide behind a *dispatching* one (the `kFpCall` shape): one row per table, nothing moves.
 - Only `ipctest` uses block channels. Two consumers worth wiring before any design change —
   `grview` taking a picture straight from the task that made it, and `musedit`'s player
@@ -114,7 +114,7 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
 
 **Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
 bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which
-does not fit one run today (330 B in total, 62 B in the largest) and would need a
+does not fit one run today (312 B in total, 62 B in the largest) and would need a
 relocation to place.
 
 ---
@@ -200,7 +200,7 @@ go" is decided — which is the precondition for any redirection, including to a
 - **A global handle is a trap the FS already demonstrates**: one `kReadString` buffer, one
   directory buffer, and two tasks that want them at once have to take turns. A stream layer
   that repeats that pattern is not worth building.
-- `LIB_CALLS` has 30 free indices, so a stream API can take one of them; a *single*
+- `LIB_CALLS` has 28 free indices, so a stream API can take one of them; a *single*
   dispatching entry (`kStreamCall`) is only needed if the whole API must be one call. Syscall
   slots 8/9 are also contested by §1 and §2.
 
@@ -473,7 +473,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 330 B across 35 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 312 B across 34 pockets, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -832,38 +832,32 @@ broken invariant.
 
 - [ ] Partly implemented and tested — see below.
 
-**Plan:** [plans/overlays.md](plans/overlays.md). **Use:**
-[writing-relocatable-tasks.md §16](writing-relocatable-tasks.md#16-overlays).
+**Plan:** [plans/overlays.md](plans/overlays.md). **Library:** [lib-overlay.md](lib-overlay.md).
+**Use:** [writing-relocatable-tasks.md §16](writing-relocatable-tasks.md#16-overlays).
 
-**Status:** the facility is built and tested on `ovltest.com` (three overlays; nine checks in
-VICE, 22 in `tests/py65/overlay_load.py`, three cycle ceilings): the build pipeline, the
-appended directory and its checks, and the manager in `src/tasks/overlay.inc` (576 B
-resident, `init` running from the window, no library needed). Open: the overlay report and
-`new-task.ps1 -Overlays`. No shipped task uses it yet.
+**Status:** built and tested on `ovltest.com` — three overlays in two overlay files; nine
+checks in VICE, 33 in `tests/py65/overlay_load.py`, three cycle ceilings. A task keeps its
+overlays in up to ten files of 64 KB beside its task file, loaded into a window in its image
+by `overlay.lib` (lib 13, lazy, 5 pool pages, shared and reentrant). Open: the overlay report
+and `new-task.ps1 -Overlays`. No shipped task uses it yet.
 
 **Effort:** Large.
 
 **Problem.** A task holds its whole code image in the pool for as long as it is alive, even the
 parts it runs once in a while. Nothing else lowers that peak: a lazy library is held once it is
 called, the instance-buffer heap is 704 B shared by every task, and `kMalloc` is pool pages
-itself. The two biggest tasks are within their margin today (`basic` ten pages, `musedit` six),
-but neither has room for a feature without taking it from everything that runs beside it.
+itself.
 
-**What it solves.** A general facility any relocatable task can adopt: code it runs rarely
-stays in the REU, appended to its own `.tsk` file, and is copied into a window inside its image
-when needed, relocated by the task's own page delta. A task saves the overlays' size less the
-window and ~230 B of manager; a change costs an estimated ~8 ms with interrupts on.
+**What it solves.** Code a task runs rarely stays in the REU and is copied into a window
+inside its image when needed, relocated by the task's own page delta: a task's code can be
+many times what the pool can hold, and its footprint is its resident code, the window and the
+library's 5 pages. For a task with a few KB of rarely run code the library's pages take most of
+the saving (the plan works `basic` and `musedit` through); it pays for large overlay sets, as
+in a big game, and once tasks share it.
 
-**How.** The task loads its own overlays with a shared include that reads the REU itself
-(`src/tasks/overlay.inc`): no kernel bytes, no `TASK_ABI` change, no header field. The build
-derives each overlay's fixups with the same three-assembly check a task body gets and appends
-the overlays with a stamped directory. The plan builds and proves the facility on a test
-command and documents it; converting `basic` or `musedit` is not part of it, and the plan works
-both through as examples (an estimated 1-6 pages for `basic`, 4-6 for `musedit`).
-
-**Done when** a test command with three overlays builds, passes the build's checks, swaps
-overlays correctly at a non-origin address under py65 and in VICE, and the facility is
-documented in writing-relocatable-tasks.md.
+**Done when** a test command with overlays in more than one file builds, passes the build's
+checks, swaps overlays correctly at a non-origin address under py65 and in VICE, the library
+is reentrant under a preempted change, and the facility is documented.
 
 ---
 
@@ -1113,7 +1107,7 @@ the ids do not sort.
 | **6** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **7** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
 | **8** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **9** | Overlays for relocatable tasks (P1) | a shared include and build support, 0 kernel bytes; the design is [plans/overlays.md](plans/overlays.md) | The only mechanism that lowers a task's peak footprint; `basic` and `musedit` can adopt it when they need room |
+| **9** | Overlays for relocatable tasks (P1) | `overlay.lib` (5 pool pages, 18 kernel bytes) and build support; the design is [plans/overlays.md](plans/overlays.md) | The only mechanism that lowers a task's peak footprint; `basic` and `musedit` can adopt it when they need room |
 | **10** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
 | **11** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **12** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |

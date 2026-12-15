@@ -107,6 +107,17 @@ foreach ($t in @($manifest.tasks)) {
         exit 1
     }
     $tasks += @{ name = $t.fsName; file = "tasks-out/$bin" }
+    #  A task with overlays has its overlay files beside it: <stem>.ovl, then
+    #  <stem>.ov1 .. for each further file (tools/gen-task-asm.ps1 writes them).
+    if ($t.PSObject.Properties.Name -contains 'overlays' -and $t.overlays) {
+        $stem = ($t.fsName -split '\.')[0]
+        $nf = 1
+        if ($t.overlays.PSObject.Properties.Name -contains 'files') { $nf = @($t.overlays.files).Count }
+        for ($f = 0; $f -lt $nf; $f++) {
+            $ext = if ($f -eq 0) { 'ovl' } else { "ov$f" }
+            $tasks += @{ name = "$stem.$ext"; file = "tasks-out/$($t.name).$ext" }
+        }
+    }
 }
 
 # Non-task assets seeded straight from the repo. .fnt files are padded to a
