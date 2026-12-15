@@ -72,6 +72,28 @@
    buildid        23*
    basicwrk    65535
    ready
+== basic: an error
+   print 1/0
+   divide by zero error
+   ready
+== basic: a program line
+   ready
+   10 print 1/0
+== basic: error in line
+   run
+   divide by zero error in line 10
+   ready
+== basic: an input line
+   ready
+   10 input a
+== basic: run the input
+   run
+   ?
+== basic: extra ignored
+   run
+   ?1,2
+    extra ignored
+   ready
 == exit basic
    basic.msg    read-only
    del basic.msg
@@ -118,6 +140,40 @@
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
+== run gortris
+   ?                                      ?
+   ?                                      ?
+   ????????????????????????????????????????
+== shell beside gortris
+   01 001 $5300 shell
+   02 001 $6400 ps
+   run gortris
+== run grpaint (no room)
+   run gortris
+   run grpaint smoke
+   ? no space in pool
+== kill gortris
+   ? no space in pool
+   kill 2
+   killed 2 (gortris)
+== ps after gortris
+   ? no space in pool
+   kill 2
+   killed 2 (gortris)
+   ps
+   id pri addr name
+   ------------------
+   01 001 $5300 shell
+   02 001 $6400 ps
+== run musedit, a new pair
+   smkpair L TEM 144 BAR 1 R0
+== musedit: V to half 2
+   smkpair R TEM 144 BAR 1 R0
+== musedit: quit
+   ------------------
+   01 001 $5300 shell
+   02 001 $6400 ps
+   run musedit smkpair 2
 == pool
    pool
    $5300-$c5ff, 115 pages
