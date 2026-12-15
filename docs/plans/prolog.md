@@ -27,6 +27,7 @@ Decisions already taken (not open again):
 | Shape | `run prolog` -- an interactive interpreter on its own screen, like `basic` and `musedit` |
 | Garbage collection | **yes**, mark-and-sweep, planned from the first cell (S10) |
 | Overlays | **yes** -- `overlay.lib` is available and is used wherever the interpreter's code needs it (section 4.8, S14) |
+| Characters the C64 lacks | `_` and `\` are drawn into two font codes that are free today and given keys on the two SHIFT combos that do nothing today (S3a), so standard spelling types and prints as written; `not/1` is accepted as the `\+` alias |
 
 Out of scope: a second dialect, a compiler to 6502, an embedding API for other
 tasks, ISO streams and exceptions, floating point.
@@ -71,6 +72,17 @@ operator table (no `op/3`):
 | `+` `-` | yfx | 500 |
 | `*` `/` `//` `mod` | yfx | 400 |
 | `-` | fy | 200 |
+
+**Two characters Edinburgh Prolog uses do not exist on a C64** -- neither as a
+glyph in `gordon.fnt` (the C64 character sets have no `_` and no `\`; the font's
+other codes are graphics) nor on a key (`keyTable`/`keyTableShift` map no key to
+either; SHIFT+`-` and SHIFT+`=` are no-ops today, producing the unshifted code).
+They cost five tokens: `_` and `_Name`, and `\+`, `\=`, `\==`, `=\=`. The plan
+supplies the characters rather than changing the language (S3a, section 4.11):
+the glyphs go into two screen codes the font does not use today, and the two
+no-op SHIFT combos become their keys. `not/1` is accepted as an alias for
+`\+` as well, so negation can be written with typeable characters when a stock
+C64 font is installed.
 
 Control: `true/0`, `fail/0`, `!/0`, `call/1`, `once/1`, `\+/1`, `;/2`, `->/2`,
 `,` /2, `findall/3`, and `bagof/3` / `setof/3` if S9 has the room (they need
@@ -133,10 +145,10 @@ Every figure here is from the built tree (`tools/verify-map.ps1`,
 | `fsread.lib` | 2 pages (lazy) | `kReuOpen`, `kReuReadAt`, `kReuDirEntry` |
 | `fswrite.lib` | 8 pages (lazy) | `kReuCreate`, `kReuWriteAt`, `kReuSave`, `kReuDelete`, `kReuRename` |
 | `overlay.lib` | 5 pages (lazy) | window up to 4 KB, up to 31 overlays, files up to 64 KB |
-| fonts | `gordon.fnt` is the **lowercase/uppercase** set | lowercase at screen codes `$01-$1A`, uppercase at `$41-$5A` |
-| keyboard | unshifted letter -> `$01-$1A`, SHIFT -> `$41-$5A` | exactly Edinburgh's atom/variable split, no `setfont` |
+| fonts | `gordon.fnt` is the **lowercase/uppercase** set | lowercase at screen codes `$01-$1A`, uppercase at `$41-$5A`; it has **no `_` and no `\`**, which S3a adds |
+| keyboard | unshifted letter -> `$01-$1A`, SHIFT -> `$41-$5A` | exactly Edinburgh's atom/variable split, no `setfont`; `_` and `\` get keys in S3a |
 | task naming | `run prolog` appends `.tsk` | the task is `prolog.tsk` |
-| kernel | 312 free bytes -- **the plan spends none of them** | no kernel routine, no jump-table entry, `TASK_ABI` stays 9 |
+| kernel | 312 free bytes -- **the plan adds no kernel bytes** | no kernel routine, no jump-table entry, `TASK_ABI` stays 9; S3a changes two keyboard table values and no sizes |
 
 Keys and their screen codes: RETURN `$81`, DEL `$80`, HOME `$82`, STOP `$83`,
 CRSR right `$86`, left `$84`, up `$87`, down `$85`. Digits and punctuation are
@@ -381,6 +393,38 @@ a window check -- never inside unification.
   interpreter's own working store. It is the last storage step because the
   interpreter has to work before it needs more room than RAM gives it.
 
+### 4.11 The two characters the C64 does not have
+
+Checked in the tree: `gordon.fnt` is 256 glyphs built by `tools/seed-font.ps1`
+(PET letterforms at `$00-$3F` and `$41-$5A`, C64 graphics for the rest) and
+nothing in it draws `_` or `\`; the keyboard maps its 64 keys through
+`keyTable`/`keyTableShift` and no entry produces either code. The typeable set
+is lowercase `$01-$1A`, uppercase `$41-$5A`, digits `$30-$39`, space and the
+punctuation `$21-$2F`, `$3A-$3F`, `$1B-$1F` -- and SHIFT+`-` -> `$2D` and
+SHIFT+`=` -> `$3D` are identical to their unshifted codes: two free shift
+slots.
+
+The change (step S3a):
+
+- `tools/seed-font.ps1` draws `_` into screen code **`$60`** (blank today,
+  byte-identical to space `$20`) and `\` into **`$A0`** (today a duplicate of
+  the solid block at `$E0`); regenerate `charsets/gordon.fnt`.
+- `src/kernel/keyboard.inc`, `keyTableShift`: SHIFT+`-` -> `$60` and SHIFT+`=`
+  -> `$A0`. Two values in an existing table: no bytes added, so the `$E11A`
+  band's pinned addresses do not move and `verify-map.ps1` still prints
+  `free total 312` and `34` pockets.
+- the keyboard list in `docs/programmers-guide.md` and `docs/quick-start.md`
+  names the two new keys.
+- nobody prints `$60` or `$A0` today -- both are duplicates of another glyph,
+  and the smoke golden would change if a screen showed one.
+
+The glyphs live in `gordon.fnt`, the default font. A stock font
+(`setfont c64low` or `c64uppr`) shows a graphics glyph at those codes, but the
+codes still parse and every query still runs -- only the display of `_` and
+`\` changes. The alternative, a typeable substitute (`?` for `_` and aliases
+for the backslash operators), was rejected: it would make the dialect
+non-standard in its most-read corner.
+
 ## 5. How it is tested
 
 Four levels, each automated; the first two need no emulator and run in CI.
@@ -444,7 +488,9 @@ python tools\check-ascii.py                               # Rule 19
 plus, in any step that touches a `.md` file, `python tools\check-links.py` and
 `python tools\check-version.py`. A run of `build-tasks.ps1` must end with
 `0 FAILED`, and `verify-map.ps1` must still print `free total 312` and
-`pocket count 34`: **no step of this plan may change the kernel**.
+`pocket count 34`: **no step of this plan may add kernel bytes** (S3a changes
+two keyboard table values and nothing else; no step adds a routine, a table
+entry or a jump-table slot).
 
 ## 6. The steps
 
@@ -554,6 +600,42 @@ end is a clean error.
 - [ ] `python tests\run_py65.py` -- all ok
 
 **Done when** unification and undo pass their cases with the trail at its mark.
+
+### S3a -- `_` and `\`: a glyph and a key each
+
+**Build.** The two characters the C64 lacks (section 4.11), so the dialect's
+standard spelling can be typed and printed.
+
+- [ ] `tools/seed-font.ps1`: draw `_` at screen code `$60` (blank today) and
+      `\` at `$A0` (a duplicate of the solid block at `$E0`); regenerate
+      `charsets/gordon.fnt`
+- [ ] `src/kernel/keyboard.inc`, `keyTableShift`: SHIFT+`-` -> `$60`,
+      SHIFT+`=` -> `$A0` (two values, no bytes added)
+- [ ] `docs/programmers-guide.md` and `docs/quick-start.md`: the two keys in
+      the keyboard list
+- [ ] rebuild: `build-kernel.ps1`, `build-tasks.ps1`, `build-reu.ps1` (the
+      image carries the new `gordon.fnt`)
+
+**Tests after S3a.**
+
+- [ ] `powershell -NoProfile -File tools\build-kernel.ps1` -- asserts clean;
+      `powershell -NoProfile -File tools\verify-map.ps1` -- `free total 312`,
+      `34` pockets (unchanged: two values, no bytes)
+- [ ] `powershell -NoProfile -File tools\build-tasks.ps1`,
+      `tools\build-reu.ps1`, `tools\check-reu-fs.ps1` -- clean, the image
+      re-seeded
+- [ ] a check that the two glyphs are the bar and the diagonal and that the
+      codes are distinct from space and the solid block (`gordon.fnt`'s bytes
+      at `$60*8` and `$A0*8`, added to the font's checks)
+- [ ] `python tests\run_py65.py` -- all ok (the keyboard table has no
+      behaviour the tests pin to `-`/`=`)
+- [ ] VICE (with the user's yes): type SHIFT+`-` and SHIFT+`=` into `edit` or
+      a shell prompt -- the screen shows `_` and `\`; `python tests\vice\smoke.py`
+      golden unchanged (no screen showed `$60` or `$A0` before)
+- [ ] `python tools\check-ascii.py`, `check-links.py`, `check-version.py` -- ok
+
+**Done when** both characters can be typed and printed, the kernel's free
+bytes are unchanged, and the smoke golden matches.
 
 ### S4 -- the reader and the writer
 
@@ -949,6 +1031,11 @@ still passes at the new speed.
 - **Screen ownership.** The task takes the display and must hand it over
   before `kFreeScreen`; an F-key switch away and back must find the prompt
   usable.
+- **`_` and `\` are OS-wide.** The two glyphs live in `gordon.fnt` and the two
+  keyboard shift values change for every task. A stock font (`setfont c64low`
+  or `c64uppr`) shows graphics at those codes -- the interpreter still parses
+  them, the guide says so. S3a checks that nothing on screen depends on the
+  two duplicate glyphs it replaces.
 - **Rule 20** for every VICE run: ask before launching, drive it through the
   binary monitor, never hide it.
 
@@ -956,6 +1043,8 @@ still passes at the new speed.
 
 - [ ] `run prolog` in the shipped image answers the corpus, with GC, save/load,
       and the database file
+- [ ] `_` and `\` type and print in the standard spelling (`_`, `_Name`, `\+`,
+      `\=`, `\==`, `=\=`)
 - [ ] `docs/prolog.md` ships; the gates and the smoke golden are green
 - [ ] the kernel's free bytes are still 312 and `TASK_ABI` is still 9
 - [ ] the plan is retired to `Documents/GordonOSPlans/prolog-plan.md`
