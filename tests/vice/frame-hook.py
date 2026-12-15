@@ -59,7 +59,7 @@ try:
     check("the shell displayed: its hook runs every frame", every_frame(ca, frames) and cb == 0,
           "%d / %d calls, %d frames" % (ca, cb, frames))
     s.cmd("help", 2)
-    check("the shell still works", any("help clear view" in l for l in s.screen()))
+    check("the shell still works", any("help cls view" in l for l in s.screen()))
     s.cmd("run spirog", 4)
     spirog = s.rd(KB_FOCUS)[0]
     set_hook(spirog, HOOK_B)

@@ -5,14 +5,15 @@
 //
 // A slot holds 31 characters plus its NUL, so a longer line has to be split into
 // consecutive entries that are printed one after the other -- S_HELP1..S_HELP3 are
-// one printed line, and each keeps the space the next one starts after.
+// one printed line, and each keeps the space the next one starts after. S_HELP2's
+// trailing spaces fill the first row to 40 columns, so the line wraps before fsinfo.
 //
 // These are printed as they are: a letter is a screen code, so lower case here is
 // lower case on the screen. Nothing is trimmed, indented or re-ordered.
 
-S_HELP1        "help clear view run exit print "
-S_HELP2        "runbatch fsinfo pool "
-S_HELP3        "ver me wait"
+S_HELP1        "help cls view run exit print "
+S_HELP2        "runbatch   "
+S_HELP3        "fsinfo pool ver me wait"
 S_VIEWING      "viewing"
 S_VIEW_BAD     "? view: id"
 S_VIEW_NO_SCR  "? no screen"

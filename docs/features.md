@@ -305,7 +305,7 @@ See [lib-gfx.md](lib-gfx.md).
 The shell boots as a task and gives you line editing, cursor keys, mid-line editing
 and a blinking block cursor.
 
-Shell built-ins (12): `help`, `clear`, `run`, `view`, `exit`, `fsinfo`, `print`,
+Shell built-ins (12): `help`, `cls`, `run`, `view`, `exit`, `fsinfo`, `print`,
 `runbatch`, `pool`, `ver`, `me`, `wait`.
 
 Command tasks (each a `.com` that runs on the shell's screen and exits):

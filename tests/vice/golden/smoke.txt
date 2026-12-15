@@ -11,11 +11,11 @@
    ver
    gordonOS v1.2pr
    help
-   help clear view run exit print runbatch
+   help cls view run exit print runbatch
    fsinfo pool ver me wait
 == ps
    help
-   help clear view run exit print runbatch
+   help cls view run exit print runbatch
    fsinfo pool ver me wait
    ps
    id pri addr name

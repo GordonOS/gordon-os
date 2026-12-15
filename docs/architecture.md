@@ -16,7 +16,7 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 - 16 MB REU required — boot halts with "needs a 16mb reu" if there is none or it is smaller
 - IRQ-driven keyboard ring buffer with key repeat
 - Kernel-managed blinking cursor (`kEnableCursor`/`kDisableCursor`)
-- Interactive shell console with 12 built-in words (`help`, `clear`, `run`, `view`,
+- Interactive shell console with 12 built-in words (`help`, `cls`, `run`, `view`,
   `exit`, `fsinfo`, `print`, `runbatch`, `pool`, `ver`, `me`, `wait`); anything else is
   loaded from the REU FS as `<word>.com` — 24 command binaries, listed in the layout table
   below
@@ -75,7 +75,7 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 | `kernel/math.inc` | mul16, div16, random, byteToHex, byteToDec |
 | `tasks/tasks.inc` | Task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
 | `tasks/boot.inc` | Boot task — seeds REU char shadows (dead data), `kDynLoad`s `shell.tsk` with startup args `runbatch boot` (the first shell executes `boot.bat` once), exits |
-| `tasks/dynamic/shell.inc` | Interactive shell body — allocates own screen, prints `shell [x]`, REPL; dispatches 12 built-in words (`help`/`clear`/`run`/`view`/`exit`/`fsinfo`/`print`/`runbatch`/`pool`/`ver`/`me`/`wait`); any other word falls through to the REU FS as `<word>.com`; its printed text is the REU file `shell.msg` (`assets/ui/shell-msgs.txt`, `tools/gen-shell-msgs.py`), with the filesystem-failure messages kept in the task; wrapped by `dynamic/shell.asm` |
+| `tasks/dynamic/shell.inc` | Interactive shell body — allocates own screen, prints `shell [x]`, REPL; dispatches 12 built-in words (`help`/`cls`/`run`/`view`/`exit`/`fsinfo`/`print`/`runbatch`/`pool`/`ver`/`me`/`wait`); any other word falls through to the REU FS as `<word>.com`; its printed text is the REU file `shell.msg` (`assets/ui/shell-msgs.txt`, `tools/gen-shell-msgs.py`), with the filesystem-failure messages kept in the task; wrapped by `dynamic/shell.asm` |
 | `tasks/cmd/ps.asm` | `ps` command — lists the running tasks (id, priority, name, state, pool size, `shared`/`swp`) |
 | `tasks/cmd/time.asm` | `time` command — shows the CIA #1 time-of-day clock, or sets it (`time hhmmss [am\|pm]`) |
 | `tasks/cmd/pause.asm` | `pause <id>` command — suspends a task; a swapped or dead task is left alone (its state byte is the only record that its pages went back) |
