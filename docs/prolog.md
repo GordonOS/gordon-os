@@ -601,7 +601,7 @@ first; using numbers or compound terms instead of new atoms saves entries.
 | atom names | 1,157 bytes of your own (1,280 in all) | `? atom table full` |
 | recursion that is not a tail call | 128 levels (environment frames) | `? stack full` |
 | open choice points | 32 | `? stack full` |
-| bindings to undo on backtracking | 256 | `? trail full` |
+| bindings a query makes (each is undone on backtracking) | 256 entries | `? trail full` |
 | variables in one asserted clause or copied term | 32 | `? too many variables` |
 | named variables in one query or clause | 24 | `? too many variables` |
 | variables in `term_variables/2` | 64 | `? too many variables` |
@@ -633,6 +633,40 @@ predicate table; the environment stack). The clause
 database is in the REU, outside the pool. Tasks that do not fit in the 3 pages
 left are swapped out while Prolog runs, as for any large task, and restored when
 it leaves.
+
+### How fast
+
+Measured, not guessed: `tests/py65/prolog_bench.py` runs the benchmark corpus
+(`tests/prolog/bench/`) through the built task under py65 and counts the
+cycles of each query. At 1 MHz -- 985,248 cycles a second on a PAL C64 -- the
+cycles give the seconds. The cycle count is the interpreter's own
+instructions; the kernel calls the harness serves in Python are not charged,
+so the times are a lower bound.
+
+| Benchmark | Query | Cycles | Time at 1 MHz | LIPS |
+|---|---|---:|---:|---:|
+| `nrev` | `nrev_bench(30)` | 10,156,601 | 10.3 s | 48 |
+| `nrev` | `nrev_bench(100)` | 117,824,782 | 119.6 s | 43 |
+| `queens` | `queens_count(4, K)` | 4,960,764 | 5.0 s | -- |
+| `queens` | `queens_count(6, K)` | 177,583,165 | 180.2 s | -- |
+| `fib` | `fib(12, F)` | 12,116,710 | 12.3 s | 38 |
+| `fib` | `trib(20, F)` | 473,932 | 0.5 s | -- |
+| `fam100` | `desc_count(a00, N)` | 2,302,156 | 2.3 s | -- |
+| `fam100` | `ancestor(a00, a25)` | 1,782,024 | 1.8 s | -- |
+
+**LIPS** is logical inferences a second, from the benchmark's own call count:
+`nrev_bench(n)` is `n(n+1)/2 + n + 1` calls and `fib(n)` is `2*fib(n+1)-1`. The
+query's setup (`findall` over `between/3`, the `length` check) is inside the
+measured time, so the figure is a lower bound as well. Read it as **about 40 to
+50 logical inferences a second**: a few hundred thousand 6502 cycles per
+inference, which is what an interpreter written to fit a 16 KB block of RAM
+costs.
+
+Two of the limits bound the benchmarks the same way they bound a program: the
+environment stack makes `nrev_bench(300)` `? stack full` (300 nested frames
+against 128), and the 256-entry trail makes `fib(13)` `? trail full` (the trail
+records the bindings a query makes -- 220 entries for `fib(12)`), which is why
+the fourth benchmark uses the tail-recursive `trib/2` for `fib(20)`.
 
 ## Error messages
 
