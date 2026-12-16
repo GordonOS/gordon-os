@@ -29,7 +29,9 @@ prologBinStart:
     .word prologEnd - prologMain // +5:  code size (the entry is the first label)
     .byte PL_DATA_SIZE, PL_ZP_BASE, PL_ZP_LEN
                                  // +7:  data size, zero page base and length
-    .word (1 << LIB_STRING)      // +10: libMask -- string.lib (kReadString, kStrcmp), lazy
+    .word (1 << LIB_STRING) | (1 << LIB_OVERLAY)
+                                 // +10: libMask -- string.lib (kReadString, kStrcmp) and
+                                 //      overlay.lib (the reader, the writer, D, B1, B2), lazy
     .byte prologNameEnd - prologName // +12: name length
 prologName:
     .text "prolog"

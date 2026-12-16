@@ -11,7 +11,7 @@
 > `jsr kSyscall` finds 1 call: `tools/assemble-tasks.asm` defines
 > `.const syscall = kSyscall`, and essentially every task calls it as
 > `jsr syscall`, not `jsr kSyscall`. Folding those in puts `kSyscall` in
-> **first place (244 calls)**. See the aliasing note in Methodology.
+> **first place (245 calls)**. See the aliasing note in Methodology.
 
 ## Methodology
 
@@ -97,20 +97,20 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1376 total call sites** found across `src/`.
+- **1384 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 244 | 58 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kNewline`](#knewline) | `$E00C` | 159 | 30 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
-| [`kPrintString`](#kprintstring) | `$E006` | 142 | 36 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
+| [`kSyscall`](#ksyscall) | `$E090` | 245 | 58 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kNewline`](#knewline) | `$E00C` | 162 | 30 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
+| [`kPrintString`](#kprintstring) | `$E006` | 145 | 36 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 115 | 21 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 56 | 15 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
+| [`kReadKey`](#kreadkey) | `$E018` | 33 | 20 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 33 | 18 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
-| [`kReadKey`](#kreadkey) | `$E018` | 32 | 19 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuToC64`](#kreutoc64) | `$E069` | 32 | 16 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 30 | 19 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kSwitchView`](#kswitchview) | `$E054` | 30 | 24 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
@@ -163,7 +163,7 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **244 calls** across 58 file(s)
+``$E090`` — **245 calls** across 58 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
@@ -193,6 +193,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/dynamic/bars.inc` | 4 |
 | `src/tasks/dynamic/clock.inc` | 4 |
 | `src/tasks/dynamic/maze.inc` | 4 |
+| `src/tasks/dynamic/prolog.inc` | 4 |
 | `src/tasks/dynamic/spirog.inc` | 4 |
 | `src/tasks/dynamic/sprdemo.inc` | 4 |
 | `src/tasks/dynamic/sprmult.inc` | 4 |
@@ -211,7 +212,6 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/cmd/time.inc` | 3 |
 | `src/tasks/cmd/type.inc` | 3 |
 | `src/tasks/cmd/ws.inc` | 3 |
-| `src/tasks/dynamic/prolog.inc` | 3 |
 | `src/kernel/dynload.inc` | 2 |
 | `src/libs/ipc.asm` | 2 |
 | `src/tasks/cmd/ovltest.inc` | 2 |
@@ -230,7 +230,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 
 ### kNewline
 
-``$E00C`` — **159 calls** across 30 file(s)
+``$E00C`` — **162 calls** across 30 file(s)
 
 Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row.
 
@@ -242,6 +242,7 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/cmd/dir.inc` | 8 |
 | `src/tasks/cmd/fstest.inc` | 6 |
 | `src/tasks/cmd/time.inc` | 6 |
+| `src/tasks/dynamic/prolog.inc` | 6 |
 | `src/tasks/cmd/attrib.inc` | 5 |
 | `src/tasks/cmd/format.inc` | 5 |
 | `src/tasks/cmd/ipctest.inc` | 5 |
@@ -254,7 +255,6 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/cmd/ps.inc` | 4 |
 | `src/tasks/cmd/resume.inc` | 4 |
 | `src/tasks/dynamic/edit.inc` | 3 |
-| `src/tasks/dynamic/prolog.inc` | 3 |
 | `src/tasks/cmd/copy.inc` | 2 |
 | `src/tasks/cmd/mouse.inc` | 2 |
 | `src/tasks/cmd/rename.inc` | 2 |
@@ -269,7 +269,7 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 
 ### kPrintString
 
-``$E006`` — **142 calls** across 36 file(s)
+``$E006`` — **145 calls** across 36 file(s)
 
 Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator.
 
@@ -278,9 +278,10 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/dynamic/shell.inc` | 17 |
 | `src/tasks/cmd/fstest.inc` | 11 |
 | `src/tasks/cmd/ps.inc` | 10 |
-| `src/tasks/dynamic/prolog.inc` | 10 |
 | `src/tasks/cmd/dir.inc` | 8 |
+| `src/tasks/dynamic/prolog-ovw.inc` | 8 |
 | `src/tasks/dynamic/gortris.inc` | 7 |
+| `src/tasks/dynamic/prolog.inc` | 7 |
 | `src/tasks/cmd/rename.inc` | 6 |
 | `src/tasks/cmd/attrib.inc` | 5 |
 | `src/tasks/cmd/del.inc` | 5 |
@@ -301,7 +302,6 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/dynamic/granim.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/grview.inc` | 2 |
-| `src/tasks/dynamic/prolog-write.inc` | 2 |
 | `src/tasks/dynamic/sidplay.asm` | 2 |
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/ipctest.inc` | 1 |
@@ -321,7 +321,7 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/shell.inc` | 31 |
-| `src/tasks/dynamic/prolog-write.inc` | 13 |
+| `src/tasks/dynamic/prolog-ovw.inc` | 15 |
 | `src/tasks/dynamic/grknoid.inc` | 11 |
 | `src/tasks/dynamic/gortris.inc` | 10 |
 | `src/tasks/cmd/ps.inc` | 7 |
@@ -332,7 +332,6 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/cmd/prio.inc` | 4 |
 | `src/tasks/cmd/resume.inc` | 4 |
 | `src/tasks/dynamic/ehbasic.asm` | 3 |
-| `src/tasks/dynamic/prolog.inc` | 3 |
 | `src/tasks/cmd/compact.inc` | 2 |
 | `src/tasks/cmd/type.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 2 |
@@ -340,6 +339,7 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/format.inc` | 1 |
 | `src/tasks/cmd/ovltest.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/prolog-builtins.inc` | 1 |
 
 ### kSetTextColor
@@ -381,6 +381,35 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 | `src/tasks/dynamic/grview.inc` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
 
+### kReadKey
+
+``$E018`` — **33 calls** across 20 file(s)
+
+Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@').
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/grknoid.inc` | 4 |
+| `src/tasks/cmd/mousetest.inc` | 2 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/grpaint.inc` | 2 |
+| `src/tasks/dynamic/grview.inc` | 2 |
+| `src/tasks/dynamic/bars.inc` | 1 |
+| `src/tasks/dynamic/fpdemo.inc` | 1 |
+| `src/tasks/dynamic/gfxdemo.inc` | 1 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
+| `src/tasks/dynamic/maze.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/spirog.inc` | 1 |
+| `src/tasks/dynamic/sprdemo.inc` | 1 |
+| `src/tasks/dynamic/sprmult.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
 ### kReuFromC64
 
 ``$E06C`` — **33 calls** across 18 file(s)
@@ -406,34 +435,6 @@ DMA-copy a block from C64 memory to the REU (both addresses increment).
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
-| `src/tasks/dynamic/ticker.inc` | 1 |
-
-### kReadKey
-
-``$E018`` — **32 calls** across 19 file(s)
-
-Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@').
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/musedit.inc` | 6 |
-| `src/tasks/dynamic/grknoid.inc` | 4 |
-| `src/tasks/cmd/mousetest.inc` | 2 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/dynamic/grpaint.inc` | 2 |
-| `src/tasks/dynamic/grview.inc` | 2 |
-| `src/tasks/dynamic/bars.inc` | 1 |
-| `src/tasks/dynamic/fpdemo.inc` | 1 |
-| `src/tasks/dynamic/gfxdemo.inc` | 1 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/hnydemo.asm` | 1 |
-| `src/tasks/dynamic/maze.inc` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-| `src/tasks/dynamic/spirog.inc` | 1 |
-| `src/tasks/dynamic/sprdemo.inc` | 1 |
-| `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
 ### kReuToC64

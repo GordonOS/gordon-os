@@ -71,11 +71,17 @@ prologMain:
     jsr kPrintString
     jsr kNewline
 plFontOk:
+    jsr plOvm.init              // the overlay files: the reader, the writer, D, B1, B2
+    :PLBCS(plNoOv)
+    jsr plPrelude               // the Prolog-written built-ins (through the reader and D)
+    :PLBCS(plNoOv)
     jsr plBanner
 plLoop:
     jsr plFontAssert            // another task's setfont may not spoil the session
     jsr plPrompt
-    jsr plReadLine
+    jsr plReadLine              // A = 0: nothing to read on it (blank, or a comment)
+    cmp #0
+    :PLBEQ(plLoopNext)
     jsr plIsHalt                // C = 1: the line was "halt."
     :PLBCS(plExit)
     lda plzHeapTop              // the line's cells are given back when it is done
@@ -97,16 +103,42 @@ plLoop:
     lda PL_S_ROOT+1
     sta plzV+1
     jsr plSolve                 // the line is a query: its first solution
-    php
-    jsr plTrailAll
-    plp
-    php
-    jsr plFreshLine             // an answer starts its own line, after what the query wrote
-    plp
     bcs plLoopNo
+//  an answer, then ';' for the next while choice points are left
+plAnsMore:
+    jsr plFreshLine             // an answer starts its own line, after what the query wrote
     jsr plAnswer
-    jmp plLoopNext
+    lda PL_S_BTOP               // no choice point left: no other answer, so no question
+    cmp PL_S_BBASE
+    bne plAnsKey
+    lda PL_S_BTOP+1
+    cmp PL_S_BBASE+1
+    beq plAnsDot
+plAnsKey:
+    jsr kReadKey                // ';', 'n' or space: the next answer; any other key: done
+    cmp #0
+    bne plAnsGot
+    lda #SYS_YIELD
+    jsr syscall
+    jmp plAnsKey
+plAnsGot:
+    cmp #';'
+    beq plAnsNext
+    cmp #'n'
+    beq plAnsNext
+    cmp #$20
+    bne plAnsDot
+plAnsNext:
+    lda #<plStrMore
+    sta kPtr
+    lda #>plStrMore
+    sta kPtr+1
+    jsr kPrintString
+    jsr kNewline
+    jsr plSolveNext
+    bcc plAnsMore
 plLoopNo:
+    jsr plFreshLine
     lda PL_S_ERR
     bne plLoopErrCode
     lda #<plStrFalse
@@ -114,116 +146,23 @@ plLoopNo:
     lda #>plStrFalse
     sta kPtr+1
     jsr kPrintString
+    jmp plLoopDone
+plAnsDot:
+    lda #'.'
+    jsr kPrintChar
+plLoopDone:
+    jsr plTrailAll              // the query is over: every binding is trailed again
 plLoopNext:
     jsr plNewline
     jsr plLineFree
     jmp plLoop
 
-//  a line that did not read: why, and where
+//  a line that did not read, or a query that stopped on an error: the error line
 plLoopErr:
     jsr plNewline
-    lda PL_S_ERR
-    bne plLoopErrCode
-    lda #<plStrSyntax
-    sta kPtr
-    lda #>plStrSyntax
-    sta kPtr+1
-    jsr kPrintString
-    lda PL_S_PLINE
-    jsr plPrByte
-    jmp plLoopNext
 plLoopErrCode:
-    pha
-    jsr plPrintErr
-    pla
-    cmp #PL_E_UNKNOWN            // which one: " name/arity"
-    bne plLoopNext
-    jsr plPrSpace
-    lda PL_S_FID
-    ldx #0
-    jsr plWAtomName
-    lda #'/'
-    jsr kPrintChar
-    lda PL_S_FAR
-    jsr plPrByte
-    jmp plLoopNext
-
-//  plAnswer -- the solved query's answer: each named variable that is bound, as
-//  Name = Value (writeq), joined by ", " and ended by "."; "true." when there is none.
-//  A name that starts with '_' is not shown.
-plAnswer:
-    lda #0
-    sta PL_S_VLOOP
-    sta PL_S_CPEX                // how many have been shown
-plAnLoop:
-    lda PL_S_VLOOP
-    cmp PL_S_VN
-    bcs plAnEnd
-    tax
-    lda PL_S_VAR,x               // the name
-    clc
-    adc #<PL_S_VARNAMES
-    sta plzLP
-    lda #>PL_S_VARNAMES
-    adc #0
-    sta plzLP+1
-    ldy #0
-    lda (plzLP),y
-    cmp #$60
-    beq plAnNext                  // '_Name': not shown
-    lda PL_S_VAR+1,x             // its value
-    sta plzV
-    lda PL_S_VAR+2,x
-    sta plzV+1
-    jsr plDeref
-    lda plzV+1
-    and #>TAG_MASK
-    beq plAnNext                  // unbound: not shown
-    lda plzV
-    pha
-    lda plzV+1
-    pha
-    lda PL_S_CPEX
-    beq plAnFirst
-    lda #<plStrSep
-    sta kPtr
-    lda #>plStrSep
-    sta kPtr+1
-    jsr kPrintString
-plAnFirst:
-    inc PL_S_CPEX
-    lda plzLP
-    sta kPtr
-    lda plzLP+1
-    sta kPtr+1
-    jsr kPrintString
-    lda #<plStrEq
-    sta kPtr
-    lda #>plStrEq
-    sta kPtr+1
-    jsr kPrintString
-    pla
-    sta plzV+1
-    pla
-    sta plzV
-    jsr plWriteTerm
-plAnNext:
-    lda PL_S_VLOOP
-    clc
-    adc #3
-    sta PL_S_VLOOP
-    jmp plAnLoop
-plAnEnd:
-    lda PL_S_CPEX
-    bne plAnDot
-    lda #<plStrTrue
-    sta kPtr
-    lda #>plStrTrue
-    sta kPtr+1
-    jsr kPrintString
-plAnDot:
-    lda #'.'
-    jmp kPrintChar
+    jsr plConsoleErr
+    jmp plLoopDone
 
 //  plFreshLine -- a new line unless the cursor is at the start of one
 plFreshLine:
@@ -234,69 +173,30 @@ plFreshLine:
 pflDone:
     rts
 
-//  plPrSpace -- one space; plPrByte -- A in decimal
-plPrSpace:
-    lda #$20
-    jmp kPrintChar
-plPrByte:
-    sta PL_S_WNUM
-    lda #0
-    sta PL_S_WNUM+1
-    sta PL_S_WNUM+2
-    sta PL_S_WNUM+3
-    jmp plWPrn32
-
-//  plPrintErr -- "? " and the message of error code A (1..)
-plPrintErr:
-    asl
-    tax
-    lda plErrTab-2,x
-    sta kPtr
-    lda plErrTab-1,x
-    sta kPtr+1
-    jmp kPrintString
-
-//  plPrelude -- assert each clause of plPreludeText (prolog-builtins.inc): text in the
-//  image, one NUL-terminated clause a string, read by the reader and stored as any
-//  assert stores. C=1: one did not read or store (the build's tests make that never)
+//  plPrelude -- assert each clause of the prelude (overlay P): each is copied into the
+//  line buffer, read by the reader and stored as any assert stores, except that a parsed
+//  prelude term shares nothing and is stored as it is (PL_S_DBRAW). C=1: one did not
+//  read or store (the build's tests make that never)
 plPrelude:
-    :PLPTR(PL_S_GROOT, plPreludeText)
+    lda #0
+    sta PL_S_PREN
 pprLoop:
-    lda PL_S_GROOT
-    sta kPtr
-    lda PL_S_GROOT+1
-    sta kPtr+1
-    ldy #0
-    lda (kPtr),y
-    beq pprDone
-    jsr kStrlen                  // the next clause starts after this one's NUL
-    sec
-    adc PL_S_GROOT
-    pha
-    lda PL_S_GROOT+1
-    adc #0
-    pha
-    lda PL_S_GROOT
-    ldx PL_S_GROOT+1
-    jsr plReadInitAX
+    jsr plPreludeLine            // C=1: no clause left
+    bcs pprDone
+    jsr plReadInit
     jsr plReadTerm
     bcs pprFail
-    inc PL_S_DBRAW               // the parsed clause is stored as it is
+    inc PL_S_DBRAW
     jsr plDbAssert
     dec PL_S_DBRAW
     bcs pprFail
-    pla
-    sta PL_S_GROOT+1
-    pla
-    sta PL_S_GROOT
+    inc PL_S_PREN
     jmp pprLoop
-pprFail:
-    pla
-    pla
-    sec
-    rts
 pprDone:
     clc
+    rts
+pprFail:
+    sec
     rts
 
 //  plLineFree -- the heap back to where the line started, but never below what an
@@ -318,6 +218,15 @@ plLfTake:
     sta plzHeapTop+1
     rts
 
+//  no overlays (a missing or another build's prolog.ovl), or a prelude that would not
+//  store: the interpreter cannot read a line, so it says so and leaves
+plNoOv:
+    lda #<plStrNoOv
+    sta kPtr
+    lda #>plStrNoOv
+    sta kPtr+1
+    jsr kPrintString
+    jsr kNewline
 plExit:
     jsr plFontRestore           // the font this session found, into the record
     lda #SYS_EXIT
@@ -407,7 +316,8 @@ plInPtr:
     bcs plInEnd
     lda #0
     sta PL_S_DBRAW               // asserts copy, except the prelude's own
-    jmp plPrelude                // the Prolog-written built-ins; C
+    clc
+    rts
 plInEnd:
     sec
     rts
@@ -479,19 +389,119 @@ plPrompt:
 //  a NUL-terminated buffer; Y = length. Y = 0 means an empty line or that we
 //  do not own the keyboard, and the shell's loop yields and re-reads either way.
 // ==========================================
+//  plReadLine -- one clause or query, by the kernel's line editor
+//  kReadString (string.lib): echo, cursor keys, DEL, the blinking cursor and a
+//  NUL-terminated buffer; Y = length. Y = 0 means an empty line or that we do not own
+//  the keyboard, and the loop yields and reads again either way. A line that does not
+//  end its clause ('.' outside quotes and a comment) is continued: "|: " and the next
+//  line, after a space, in the same buffer -- up to its 127 characters.
+//  Out: A = 0: the line holds nothing to read (blank, or only a comment)
+// ==========================================
 plReadLine:
-    lda dataPtr                 // kPtr = the line buffer (PL_LINEBUF = 0)
+    lda #0
+    sta PL_S_LLEN
+plRlMore:
+    lda dataPtr                 // kPtr = the buffer, where the line goes on
+    clc
+    adc PL_S_LLEN
     sta kPtr
     lda dataPtr+1
+    adc #0
     sta kPtr+1
-    ldx #PL_LINE_MAX            // no bit 7: the line-editor request keys are not used
+    lda #PL_LINE_MAX
+    sec
+    sbc PL_S_LLEN
+    tax                         // no bit 7: the line-editor request keys are not used
     jsr kReadString             // Y = length
     cpy #0
-    bne plRlDone
+    bne plRlGot
     lda #SYS_YIELD
     jsr syscall                 // empty line or not focused: leave the CPU and read again
-    jmp plReadLine
+    jmp plRlMore
+plRlGot:
+    tya
+    clc
+    adc PL_S_LLEN
+    sta PL_S_LLEN
+    jsr plLineEnds              // C=1: the clause ends; A = 0: nothing in it
+    bcs plRlDone
+    lda PL_S_LLEN               // no room for more: the reader will say so
+    cmp #PL_LINE_MAX - 1
+    bcs plRlDone
+    tay
+    lda #$20                    // a space where the line broke, then the next line
+    sta (dataPtr),y
+    iny
+    lda #0
+    sta (dataPtr),y
+    sty PL_S_LLEN
+    jsr kNewline
+    lda #<plStrCont
+    sta kPtr
+    lda #>plStrCont
+    sta kPtr+1
+    jsr kPrintString
+    jmp plRlMore
 plRlDone:
+    rts
+
+//  plLineEnds -- does the buffer end its clause? Outside quotes and before a '%', the last
+//  character that is not a space is '.', and the character right before it is not a
+//  symbol character (=.. and +. are symbols; = . is a '=' then the end).
+//  Out: C=1 when it ends, or holds nothing (A = 0); C=0: it goes on
+plLineEnds:
+    ldy #0
+    sty plzTmp                  // 1 + the index of the last character that is not a space
+    sty PL_S_TL                 // 1 = inside a quoted atom
+pleLoop:
+    lda (dataPtr),y
+    beq pleEnd
+    cmp #$27
+    bne pleNotQ
+    lda PL_S_TL
+    eor #1
+    sta PL_S_TL
+    jmp pleChar
+pleNotQ:
+    ldx PL_S_TL
+    bne pleChar                 // inside quotes: anything is a character
+    cmp #'%'
+    beq pleEnd
+    cmp #$20
+    beq pleNext
+pleChar:
+    iny
+    sty plzTmp
+    dey
+pleNext:
+    iny
+    bne pleLoop
+pleEnd:
+    ldy plzTmp
+    beq pleBlank
+    lda PL_S_TL                 // an open quote: not the end
+    bne pleOpen
+    dey
+    lda (dataPtr),y
+    cmp #'.'
+    bne pleOpen
+    tya
+    beq pleYes                  // '.' alone
+    dey
+    lda (dataPtr),y
+    jsr plIsGraphic
+    bcs pleOpen
+pleYes:
+    lda #1
+    sec
+    rts
+pleOpen:
+    lda #1
+    clc
+    rts
+pleBlank:
+    lda #0
+    sec                         // A = 0, C = 1: nothing to read
     rts
 
 // ==========================================
@@ -1473,11 +1483,58 @@ paiFull:
 //  the reader, the writer and the database (after the entry label: it must stay first)
 // ==========================================
 .import source "prolog-read.inc"
-.import source "prolog-write.inc"
 .import source "prolog-db.inc"
 .import source "prolog-solve.inc"
 .import source "prolog-builtins.inc"
 .import source "prolog-arith.inc"
+
+// ==========================================
+//  the overlays (tools/tasks.json "overlays"): the manager, one stub a piece, and the
+//  resident names the rest of the interpreter calls them by
+// ==========================================
+.const PL_OV_R  = 0                             // the reader
+.const PL_OV_W  = 1                             // the writer and the console's lines
+.const PL_OV_D  = 2                             // the database's maintenance
+.const PL_OV_B1 = 3                             // standard order, the sorts, '$groups'
+.const PL_OV_B2 = 4                             // term construction, '$bag'
+.const PL_OV_P  = 5                             // the prelude's text
+plReadTerm: :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_R, plReadTermOv, plOvFail)
+plOvW:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_W, plOvWEntry, plOvFail)
+plOvD:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_D, plOvDEntry, plOvFail)
+plOvB1:     :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_B1, plOvB1Entry, plOvFail)
+plOvB2:     :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_B2, plOvB2Entry, plOvFail)
+plPreludeLine: :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_P, plOvPEntry, plOvFail)
+plWriteTerm:
+    lda #0                      // writeq
+    jmp plOvW
+plWriteRaw:
+    lda #1                      // write
+    jmp plOvW
+plAnswer:
+    lda #2                      // a solved query's bindings
+    jmp plOvW
+plConsoleErr:
+    lda #3                      // the console's error line
+    jmp plOvW
+plDbAssert:
+    lda #0
+    jmp plOvD
+plDbAsserta:
+    lda #1
+    jmp plOvD
+plDbAbolish:
+    lda #2
+    jmp plOvD
+plDbUnlinkFind:
+    lda #3
+    jmp plOvD
+//  plOvFail -- an overlay that could not be loaded: an error, C=1 (and A = 3, the
+//  action a built-in's wrapper takes as an error)
+plOvFail:
+    :PLERR(PL_E_OVL)
+    lda #3
+    sec
+    rts
 
 // ==========================================
 //  Data
@@ -1500,60 +1557,20 @@ plGordonName:
 plFontMiss:
     .text "? no prolog.fnt"
     .byte 0
-plStrSyntax:
-    .text "? syntax error, line "
+plStrNoOv:
+    .text "? no prolog.ovl"
     .byte 0
 plStrFalse:
     .text "false."
     .byte 0
-plStrTrue:
-    .text "true"
+plStrMore:
+    .text " ;"
     .byte 0
-plStrSep:
-    .text ", "
-    .byte 0
-plStrEq:
-    .text " = "
-    .byte 0
+plStrCont:
+    .byte PL_SCR_BAR, $3a, $20, 0  // "|: " -- the bar is $5D, not .text's
 
-//  the error messages, one per PL_E_* code from 1
-plErrTab:
-    .word plErrMem, plErrAtoms, plErrTrail, plErrDeep, plErrVars, plErrDb
-    .word plErrUnknown, plErrCall, plErrStack, plErrArg, plErrZero
-.assert "prolog: plErrTab has a message for every error code", (* - plErrTab) / 2, PL_E_LAST
-plErrMem:
-    .text "? out of memory"
-    .byte 0
-plErrAtoms:
-    .text "? atom table full"
-    .byte 0
-plErrTrail:
-    .text "? trail full"
-    .byte 0
-plErrDeep:
-    .text "? term too deep"
-    .byte 0
-plErrVars:
-    .text "? too many variables"
-    .byte 0
-plErrDb:
-    .text "? predicate table full"
-    .byte 0
-plErrUnknown:
-    .text "? unknown predicate"
-    .byte 0
-plErrCall:
-    .text "? not callable"
-    .byte 0
-plErrStack:
-    .text "? stack full"
-    .byte 0
-plErrArg:
-    .text "? bad argument"
-    .byte 0
-plErrZero:
-    .text "? division by zero"
-    .byte 0
+//  the overlay manager: its glue, its control block, the file's name and the window
+plOvm:  :OvManager(prologOvWinSize, prologOvCount, prologOvNames, 0)
 
 //  the interpreter's scratch: the slots prolog-data.inc names PL_S_*
 plScratch:

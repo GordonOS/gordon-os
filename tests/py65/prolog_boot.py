@@ -9,7 +9,8 @@ The kernel API is served by tools/py65prolog.py. What is checked:
   the next line (the solver is tested in prolog_solve.py), then the prompt comes back;
 * the exit is the syscall only: the task never calls kFreeScreen (the exit frees the
   surface itself, after handing the display over);
-* a task that gets no surface leaves at once, having printed nothing.
+* a task that gets no surface leaves at once, having printed nothing;
+* a task without its overlay files says "? no prolog.ovl" and leaves.
 
 Usage: python tests/py65/prolog_boot.py [root]
 """
@@ -55,6 +56,11 @@ check("a line that is not halt. is answered and the prompt comes back",
       text == "GordonProlog\n?- true.\ntrue.\n?- halt.", repr(text))
 check("the output for each line is attributed to it, prompt excluded",
       s.replies == ["\ntrue.\n", ""], repr(s.replies))
+
+s = Session(["halt."], no_overlays=True)
+text = s.run()
+check("no overlay files (prolog.ovl): it says so after the banner's place, and leaves",
+      "? no prolog.ovl" in text and s.exited and ("syscall", 0) in s.calls, repr(text))
 
 s = Session(["halt."], no_screen=True)
 text = s.run()

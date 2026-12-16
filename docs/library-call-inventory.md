@@ -72,7 +72,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
 - 47 of them have at least one call site in the current source tree; 9 have
   none.
-- **320 total call sites** found across `src/`.
+- **319 total call sites** found across `src/`.
 
 ## By library
 
@@ -82,7 +82,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
 | [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 43 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 31 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 30 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
@@ -421,8 +421,8 @@ rejected.
 | [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
 | [`kStrcmp`](#kstrcmp) | `$E107` | 7 | 6 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
 | [`kReadString`](#kreadstring) | `$E060` | 3 | 3 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
-| [`kStrlen`](#kstrlen) | `$E021` | 3 | 2 | Count the characters in a null-terminated string. |
 | [`kStrcpy`](#kstrcpy) | `$E024` | 2 | 2 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
+| [`kStrlen`](#kstrlen) | `$E021` | 2 | 2 | Count the characters in a null-terminated string. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
 | [`kSkipSpaces`](#kskipspaces) | `$E075` | 0 | 0 | Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string). |
@@ -452,7 +452,7 @@ rejected.
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/dir.inc` | 1 |
-| `src/tasks/dynamic/prolog-read.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovr.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kReadString
@@ -467,13 +467,6 @@ rejected.
 | `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
-### kStrlen
-
-`$E021` — Count the characters in a null-terminated string.
-
-**3 calls** across 2 file(s):
-
-
 ### kStrcpy
 
 `$E024` — Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator.
@@ -483,7 +476,14 @@ rejected.
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/prolog.inc` | 1 |
-| `src/tasks/dynamic/prolog-read.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovr.inc` | 1 |
+
+### kStrlen
+
+`$E021` — Count the characters in a null-terminated string.
+
+**2 calls** across 2 file(s):
+
 
 ### kHexDigit
 

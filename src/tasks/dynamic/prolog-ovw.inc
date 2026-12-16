@@ -1,6 +1,12 @@
 // ==========================================
-//  prolog-write.inc -- the writer: terms to the screen, writeq style
+//  prolog-ovw.inc -- overlay W: the writer, and the console's answer and error lines
 // ==========================================
+//  Assembled at the window (tools/tasks.json "overlays"). One entry, plOvWEntry, with
+//  the function in A (PL_OW_*), reached through the resident stubs plWriteTerm,
+//  plWriteRaw, plAnswer and plConsoleErr. It calls resident code only: the cells, the
+//  atom table, the character classes and the operator table, plNumGet.
+//
+//  The writer itself:
 //  plWriteTerm writes plzV. The walk is iterative: an explicit work stack in the
 //  scratch (PL_S_WSTK, 64 items of 4 bytes) means nesting costs no task stack. An
 //  item is [kind, a, b, c]:
@@ -21,6 +27,20 @@
 //  a term nested deeper than the stack holds is written up to that depth and ends in
 //  " ..." (PL_S_WOVF).
 
+// ==========================================
+//  plOvWEntry -- the overlay's entry: function A (PL_OW_*)
+// ==========================================
+plOvWEntry:
+    asl
+    tax
+    lda plOvWTab+1,x
+    pha
+    lda plOvWTab,x
+    pha
+    rts
+plOvWTab:
+    .word plWqOv-1, plWRawOv-1, plAnswerOv-1, plConsoleErrOv-1
+
 //  the literal strings an item prints
 .const PL_WS_RP    = 0
 .const PL_WS_COMMA = 1
@@ -35,11 +55,11 @@
 //  Clobbers: A, X, Y, kPtr, kArg, srcPtr, plzV, plzIdx, plzPtr, plzTmp, plzTmp2,
 //            the writer's slots
 // ==========================================
-plWriteTerm:
+plWqOv:
     lda #1                       // writeq: quoted where the reader needs it
     .byte $2c                    // bit abs: skips the lda #0
 //  plWriteRaw -- write/1: atoms as they are, never quoted
-plWriteRaw:
+plWRawOv:
     lda #0
     sta PL_S_WQUOTE
     lda #120                     // the widest operator binds at 120
@@ -943,3 +963,189 @@ plWsSp:
 plWsMore:
     .text " ..."
     .byte 0
+
+//  plAnswer -- the solved query's answer: each named variable that is bound, as
+//  Name = Value (writeq), joined by ", "; "true" when there is none. The caller ends the
+//  line (with "." or, when more is asked for, " ;"). Out: A = how many were shown.
+//  A name that starts with '_' is not shown.
+plAnswerOv:
+    lda #0
+    sta PL_S_VLOOP
+    sta PL_S_CPEX                // how many have been shown
+plAnLoop:
+    lda PL_S_VLOOP
+    cmp PL_S_VN
+    bcs plAnEnd
+    tax
+    lda PL_S_VAR,x               // the name
+    clc
+    adc #<PL_S_VARNAMES
+    sta plzLP
+    lda #>PL_S_VARNAMES
+    adc #0
+    sta plzLP+1
+    ldy #0
+    lda (plzLP),y
+    cmp #$60
+    beq plAnNext                  // '_Name': not shown
+    lda PL_S_VAR+1,x             // its value
+    sta plzV
+    lda PL_S_VAR+2,x
+    sta plzV+1
+    jsr plDeref
+    lda plzV+1
+    and #>TAG_MASK
+    beq plAnNext                  // unbound: not shown
+    lda plzV
+    pha
+    lda plzV+1
+    pha
+    lda PL_S_CPEX
+    beq plAnFirst
+    lda #<plStrSep
+    sta kPtr
+    lda #>plStrSep
+    sta kPtr+1
+    jsr kPrintString
+plAnFirst:
+    inc PL_S_CPEX
+    lda plzLP
+    sta kPtr
+    lda plzLP+1
+    sta kPtr+1
+    jsr kPrintString
+    lda #<plStrEq
+    sta kPtr
+    lda #>plStrEq
+    sta kPtr+1
+    jsr kPrintString
+    pla
+    sta plzV+1
+    pla
+    sta plzV
+    jsr plWqOv
+plAnNext:
+    lda PL_S_VLOOP
+    clc
+    adc #3
+    sta PL_S_VLOOP
+    jmp plAnLoop
+plAnEnd:
+    lda PL_S_CPEX                // A = how many were shown
+    bne plAnDone
+    lda #<plStrTrue
+    sta kPtr
+    lda #>plStrTrue
+    sta kPtr+1
+    jsr kPrintString
+    lda #0
+plAnDone:
+    rts
+
+//  plPrSpace -- one space; plPrByte -- A in decimal
+plPrSpace:
+    lda #$20
+    jmp kPrintChar
+plPrByte:
+    sta PL_S_WNUM
+    lda #0
+    sta PL_S_WNUM+1
+    sta PL_S_WNUM+2
+    sta PL_S_WNUM+3
+    jmp plWPrn32
+
+//  plPrintErr -- "? " and the message of error code A (1..)
+plPrintErr:
+    asl
+    tax
+    lda plErrTab-2,x
+    sta kPtr
+    lda plErrTab-1,x
+    sta kPtr+1
+    jmp kPrintString
+
+//  plConsoleErrOv -- the console's error line: "? syntax error, line N" for a line that
+//  did not read and set no code, else "? <message>", and for an unknown predicate its
+//  name/arity after it
+plConsoleErrOv:
+    lda PL_S_ERR
+    bne pceCode
+    lda #<plStrSyntax
+    sta kPtr
+    lda #>plStrSyntax
+    sta kPtr+1
+    jsr kPrintString
+    lda PL_S_PLINE
+    jmp plPrByte
+pceCode:
+    pha
+    jsr plPrintErr
+    pla
+    cmp #PL_E_UNKNOWN
+    bne pceDone
+    jsr plPrSpace
+    lda PL_S_FID
+    ldx #0
+    jsr plWAtomName
+    lda #'/'
+    jsr kPrintChar
+    lda PL_S_FAR
+    jmp plPrByte
+pceDone:
+    rts
+
+// the console's strings
+plStrSyntax:
+    .text "? syntax error, line "
+    .byte 0
+plStrTrue:
+    .text "true"
+    .byte 0
+plStrSep:
+    .text ", "
+    .byte 0
+plStrEq:
+    .text " = "
+    .byte 0
+//  the error messages, one per PL_E_* code from 1
+plErrTab:
+    .word plErrMem, plErrAtoms, plErrTrail, plErrDeep, plErrVars, plErrDb
+    .word plErrUnknown, plErrCall, plErrStack, plErrArg, plErrZero, plErrOvl
+.assert "prolog: plErrTab has a message for every error code", (* - plErrTab) / 2, PL_E_LAST
+plErrMem:
+    .text "? out of memory"
+    .byte 0
+plErrAtoms:
+    .text "? atom table full"
+    .byte 0
+plErrTrail:
+    .text "? trail full"
+    .byte 0
+plErrDeep:
+    .text "? term too deep"
+    .byte 0
+plErrVars:
+    .text "? too many variables"
+    .byte 0
+plErrDb:
+    .text "? predicate table full"
+    .byte 0
+plErrUnknown:
+    .text "? unknown predicate"
+    .byte 0
+plErrCall:
+    .text "? not callable"
+    .byte 0
+plErrStack:
+    .text "? stack full"
+    .byte 0
+plErrArg:
+    .text "? bad argument"
+    .byte 0
+plErrZero:
+    .text "? division by zero"
+    .byte 0
+plErrOvl:
+    .text "? overlay failed"
+    .byte 0
+

@@ -14,7 +14,7 @@ the design and its reasoning are in the overlays plan, which lives outside this 
 | Source | `src/libs/overlay.asm`; the task side and the constants in `src/tasks/overlay.inc` |
 | Size | 1,048 bytes of code — 5 pool pages |
 | Entries | `kOvInit` at `$CCFA` (call index 54), `kOvChange` at `$CCFD` (call index 55) |
-| Consumers | `ovltest` (the facility's self-test) |
+| Consumers | `ovltest` (the facility's self-test), `prolog` (six pieces in `prolog.ovl`) |
 
 A task does not call the entries directly: the `OvManager` macro in
 `src/tasks/overlay.inc` assembles the task's glue (`init`, `ensure`, `reset`), its control

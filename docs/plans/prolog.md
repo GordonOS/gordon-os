@@ -435,24 +435,36 @@ cold code is the reader (2.4 KB), the writer (1.6 KB) and the database's mainten
 saved, for an overlay change on every console line. That is not worth taking yet, and
 the task does not need it: S5a leaves a margin of 22.
 
-**The pieces, when the code is complete.** Measured (S5a) and estimated (the steps):
+**The pieces, as S9 built them** (`prolog-ov*.inc`, one file `prolog.ovl`, the manifest's
+`"overlays"`), measured:
 
 | Piece | Holds | Size |
 |---|---|---:|
-| R, the reader | the lexer, the parser, the operator and atom tables, `plAtomsInit`; S14's DCG expansion | 2.4 KB, 2.8 with DCG |
-| W, the writer | `writeq`/`write`, the number printer; S9's answer printer, S12's `listing` | 1.6 KB, 2.4 |
-| D, the database's maintenance | `assert*`, `retract`, `retractall`, `abolish`, the clause count; S12's `save`/`load` file code | 0.9 KB, 1.7 |
-| B1, the collectors' leaf work | S7's `findall`/`bagof`/`setof` grouping and sorting, `sort/2`, `msort/2` | ~1.4 KB |
-| B2, term construction | S7's `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `length/2`, `between/3` | ~0.8 KB |
+| R, the reader | the lexer and the parser | 1,881 B |
+| W, the writer | `writeq`/`write`, the number printer, the console's answer line and error lines | 2,024 B |
+| D, the database's maintenance | `assert*`, `abolish`, and taking out the clause `retract/1` matched | 791 B |
+| B1, standard order and sorting | `plCompare`, `==`/`\==`/`compare/3`, `sort/2`, `msort/2`, `keysort/2`, `'$groups'/2` | 1,563 B |
+| B2, term construction | `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2`, `'$bag'/4` | 1,081 B |
+| P, the prelude's text | the Prolog asserted at start, copied a clause at a time into the line buffer | 1,527 B |
 
-That is ~9 KB, 36 pages, behind an 11-page window (R with DCG is the largest) and 5 pages
-of library: **20 pages saved**, which is the room S10-S15 need (the budget in S5a).
+That is 8.9 KB, 35 pages, behind an 8-page window (2,048 B: W is the largest) and 5 pages
+of library -- **22 pages saved**. S14's DCG grows R; the window grows with the largest piece.
+
+**How a piece is entered.** One `OvEntry` stub a piece (27 B each), the function in A, a
+jump table in the piece; the rest of the interpreter calls the resident names it always
+did (`plReadTerm`, `plWriteTerm`, `plAnswer`, `plDbAssert`, ...), each a 5-byte wrapper.
+A built-in in B1 or B2 is a subroutine: it ends at a resident return helper (`biRProceed`,
+`biRFail`, `biRUnifyArg` ...) that returns its action in A, and the resident wrapper acts
+on it (`plBiAct`) -- the solver is never entered from inside a piece.
 
 **What stays resident.** Everything that runs per inference or that an overlay calls:
 `deref`, the allocator, `unify`, the trail, the atom table, the renamer (the solver
 renames per clause try), the clause index and its walk (lookup, first, next, match), the
-solver, the built-in dispatch and the small built-ins, the arithmetic, the collector,
-the console loop, the font switch and the error lines.
+solver, the built-in dispatch and the small built-ins (`findall` among them: it is
+control), the arithmetic, the collector, the console loop and its `;` question, the font
+switch; and what more than one piece uses -- the character classes, the operator table,
+the term builders (`plMkHole`, `plMkOp2`), the list walkers, `plNumGet`, and the built-in
+atom names (the atom table points at them).
 
 **The rules the split obeys** -- each follows from the facility's rule 1 (an overlay
 calls resident code only, never another overlay):
@@ -471,10 +483,9 @@ calls resident code only, never another overlay):
    carries code and constants only; every variable is in the zero page window,
    `plScratch` or the two blocks -- as the code is built today (the operator ids are
    constants, not a table filled at start).
-5. **An entry is a stub.** Each routine a piece exports gets an `OvEntry` stub in the
-   resident code; the pieces' entries are few: R `plReadTerm` and `plAtomsInit`; W
-   `plWriteTerm`, `plWPrn32`; D the five database calls; B1 and B2 one dispatcher each,
-   indexed by the built-in.
+5. **An entry is a stub.** One `OvEntry` stub a piece, the function in A (above).
+6. **The console's `;` loop is resident.** Asking for the next solution runs the solver,
+   which may enter any piece; W only prints one answer line and returns.
 
 **What an overlay change costs.** One DMA of the piece, then its fixups: about 1,500
 cycles of fixed cost, a cycle a byte and ~58 cycles a fixup (`measure-cycles.py`'s two
@@ -483,11 +494,7 @@ overlay changes on `ovltest`), so ~15,000 cycles (15 ms) for a 2.5 KB piece with
 program that interleaves `read/1` and `write/1` costs two per iteration; nothing costs
 one per inference.
 
-**When.** At S9, the step that adds the answer printer to W: by then S7 has built B1 and
-B2, so the split is made once, with five pieces, and the window is sized to R. S14's DCG
-grows R into the 11-page window that S9 reserves for it. If a step before S9 breaks its
-ceiling, the split moves to that step (the rule stands: the budget decides, and the
-table in S5a is rewritten with the measured numbers).
+**When.** At S9 -- done there, with the six pieces above.
 
 ### 4.9 The prompt, the answers, the errors
 
@@ -1102,7 +1109,7 @@ the ceiling does not move.
 | S6 | 103 | +8-10 of solver |
 | S7 | 103 | +10-12 of built-ins, and the heap 4,608 -> 3,072 cells (-12) |
 | S8 | 109 | +4-6 of arithmetic |
-| S9 | 98 | +3 of console and +1 of overlay glue; the split (4.8): five pieces, ~7.7 KB (31 pages), behind a 10-page window and `overlay.lib`'s 5 (-15 net) |
+| S9 (measured) | 94 (margin 21) | the console and the list library; the split (4.8): six pieces, 8.9 KB (35 pages), behind an 8-page window and `overlay.lib`'s 5 |
 | S10 | 104 | +4-6 of collector, resident |
 | S11 | 106 | +2 of limits |
 | S12 | 115 | +1 resident (the consult and save drivers), D grows inside the window, `fswrite.lib` 8; the heap 3,072 -> 2,560 cells (-8) if the row is over |
@@ -1283,39 +1290,56 @@ grew by `between/3` and `length/2`. The prelude's own clauses are stored without
 
 **Done when** the arithmetic corpus agrees with the reference answers.
 
-### S9 -- the console
+### S9 -- the console, and the overlay split
 
-**Build.** What the user touches.
+**Build.** What the user touches, and the split of 4.8.
 **Size.** ~0.6-0.8 KB (3 pages) of console: the answer printer (variable table, `;`), the error lines, the `halt` path. The prelude is 1-2 pages of data if it ships in the image, or nothing if it is a `prolog.pl` file loaded through S12's read path. A few dozen bytes of session state go in the instance buffer.
 
 **Budget.** <= 98 pool pages after this step: 3 of console and the overlay split of 4.8 (five pieces behind a 10-page window, `overlay.lib` 5, -15 net); the prelude is 1-2 pages of image data and becomes a `prolog.pl` file if the row would pass the ceiling.
 
+**Measured.** `prolog` holds **94 pages** (margin 21): code 44 (11,016 B, the 2 KB window
+included), `string.lib` 5, `overlay.lib` 5, `kMalloc` 40. The six pieces are 8.9 KB in
+`prolog.ovl`. The prelude's text is a piece of its own (P), not resident image.
 
-- [ ] the line read by `kReadString` (`kArg` not live across it; the reader
+- [x] the overlay split (4.8): R, W, D, B1, B2 and P in `prolog.ovl` behind a 2,048-byte
+      window; `LIB_OVERLAY` in `libMask`; `plOvm.init` at start, and without the files
+      the interpreter says `? no prolog.ovl` and leaves
+- [x] the line read by `kReadString` (`kArg` not live across it; the reader
       loops on Y = 0 with a `SYS_YIELD`), continuation to the full stop across
-      lines, `%` to end of line
-- [ ] the answer format of 4.9: bindings on one line, `;` for more, `false.`,
-      `true.`, `assert`/`assertz` taking a clause
-- [ ] error reporting with the line number, and the prompt returning
-- [ ] the prelude: `append/3`, `member/2`, `last/2`, `reverse/2`, `nth/3`,
-      `select/3`, `sum_list/2`, `max_list/2`, `maplist/2` (if cheap), asserted
-      at start from an in-image term list or from a REU file `prolog.pl`
-- [ ] DCG expansion (`-->`) in the reader if S14 has the room, otherwise a
-      "later" item
-- [ ] `halt/0` leaving the task cleanly through the exit path of section 4.12
-      (the font restored, the display handed back, the screen freed)
+      lines (`|: `, one 127-character buffer), `%` to end of line; a blank line or a
+      comment reads nothing
+- [x] the answer format of 4.9: bindings on one line; while choice points are left the
+      console waits for a key -- `;`, `n` or space for the next answer (" ;"), any
+      other for "."; `false.` after the last; `true.`; `assert`/`assertz` taking a clause
+- [x] error reporting with the line number, and the prompt returning
+- [x] the prelude's list library: `append/3`, `member/2`, `reverse/2`, `nth0/3`,
+      `nth1/3`, `last/2`, `select/3`, `sum_list/2`, `max_list/2` (`maplist/2` needs
+      `call/N`, a later item). A prelude predicate is the library's (`PL_DR_LIB`): the
+      first clause a user asserts for one replaces its clauses, as a user's definition
+      overrides a library predicate
+- [ ] DCG expansion (`-->`) in the reader: S14
+- [x] `halt/0` leaving the task cleanly through the exit path of section 4.12
+      (the font restored, the display handed back, the screen freed), typed alone or
+      inside a query
 
 **Tests after S9.**
 
-- [ ] `python tests\py65\prolog_console.py`: a session that asserts clauses,
-      asks a query with variables, answers `;` twice and then `.`; a query
-      with no bindings; a syntax error and the prompt after it; a query that
-      uses a prelude predicate
-- [ ] `python tests\py65\prolog_corpus.py` -- all cases
-- [ ] `python tests\run_py65.py` -- all ok
-- [ ] VICE (with the user's yes): `tests/vice/prolog-paths.py` first session --
+- [x] `python tests\py65\prolog_console.py`: `;` for the next answers, a key that ends
+      with ".", `false.` after the last answer that left a choice point, "." at once
+      when none is left; `n` and space; `true.` and `false.`; a query and a list over two
+      lines; a blank and a comment line; a syntax error and the prompt after it; the
+      list library; a user's `member/2` replacing the library's; `halt/0` in a query; the
+      session running through its overlays
+- [x] `python tests\py65\prolog_boot.py`: without `prolog.ovl`, `? no prolog.ovl` and
+      the exit
+- [x] `python tests\py65\prolog_corpus.py` -- all cases
+- [x] `python tests\run_py65.py` -- all ok (the harness serves `overlay.lib`'s contract
+      from `tasks-out/prolog.ovl`)
+- [x] VICE (with the user's yes): `tests/vice/prolog-paths.py` first session --
       `run prolog`, type the family-tree clauses, ask `ancestor(tom, X)`, see
-      the bindings and the `;` prompt, `halt.`, back in the shell
+      the bindings and the `;` prompt, `halt.`, back in the shell; the list
+      library, `is/2`, `findall/3`, `setof/3`, the sorts, the `|:` prompt and
+      `write/1` answer as in py65
 
 **Done when** a user can type a program, query it, and leave -- in VICE, on the
 real keyboard.

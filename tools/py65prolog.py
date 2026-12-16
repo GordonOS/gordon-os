@@ -41,6 +41,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 KARG, KRESULT = 0x4000, 0x4004
 DATAPTR, TASKNAMEPTR, KPTR, SPAWNPTR, SRCPTR = 0xF1, 0xF3, 0xF5, 0xF7, 0xF9
+KEY_RETURN = 0x81               # what kReadKey gives once the scripted keys run out
+OVB_RES, OVB_DEPTH, OVB_OK, OVB_DELTA, OVB_WIN, OVB_HEAD = 0, 1, 2, 3, 5, 9   # overlay.inc's
 INSTANCE = 0x0A00               # the instance buffer: dataPtr, the line buffer at +0
 MALLOC_BASE = 0xA000            # the pool block kMalloc hands out (above the task image)
 MALLOC_PAGES = 64
@@ -198,7 +200,7 @@ class Session:
 
     def __init__(self, lines=(), page=0x60, slot=3, root=None, files=None,
                  no_screen=False, no_malloc=False, prompt="?- ",
-                 font_record=None, on_read=None):
+                 font_record=None, on_read=None, no_overlays=False, keys=()):
         self.root = root or ROOT
         with open(os.path.join(self.root, "tasks-out", "prolog.bin"), "rb") as fh:
             binary = fh.read()
@@ -247,7 +249,9 @@ class Session:
         self.text_color = 0
         self.cursor_on = False
         self.scroll_top, self.scroll_bottom = 0, SCREEN_H - 1
-        self.keys = []
+        self.keys = list(keys)          # the keys kReadKey hands out; RETURN once they run out
+        self.overlay_dir = None if no_overlays else load_overlays(self.root)
+        self.overlay_changes = []      # the overlay of every change, in order
         self.malloc_next = MALLOC_BASE
         self.malloc_pages_left = MALLOC_PAGES
         self.calls = []
@@ -319,6 +323,8 @@ class Session:
             jt["kReuOpen"]: self.kReuOpen,
             jt["kReuReadAt"]: self.kReuReadAt,
             jt["kReuWriteAt"]: self.kReuWriteAt,
+            jt["kOvInit"]: self.kOvInit,
+            jt["kOvChange"]: self.kOvChange,
         }
 
     # --- running --------------------------------------------------------------
@@ -599,7 +605,7 @@ class Session:
         self._rts()
 
     def kReadKey(self):
-        self.mpu.a = self.keys.pop(0) if self.keys else 0
+        self.mpu.a = self.keys.pop(0) if self.keys else KEY_RETURN
         self._clobber(x=True, y=True, a=False)
         self._rts()
 
@@ -706,6 +712,55 @@ class Session:
         self._put_bytes(0x0B00, name + b"\0")
         self._wr(KPTR, 0x0B00)
         self._rts()                               # X is preserved
+
+    # --- overlay.lib: the contract lib-overlay.md gives, served from prolog.ovl -------
+    #  overlay.lib itself is tested on its own (tests/py65/overlay_load.py); here a
+    #  change is what the library leaves behind: the body in the window, each fixup's
+    #  byte moved by the task's page delta.
+    def kOvInit(self):
+        block = self.mpu.x | (self.mpu.y << 8)
+        ok = (self.overlay_dir is not None and
+              bytes(self.mem[block + OVB_HEAD + i] for i in range(8)) == self.overlay_dir[0])
+        self.mem[block + OVB_OK] = 1 if ok else 0
+        self.mem[block + OVB_DELTA] = (self.page - 0x51) & 0xFF
+        self.mem[KARG], self.mem[KARG + 1] = 0x99, 0x99
+        self._clobber()
+        self._cflag(0 if ok else 1)
+        self._rts()
+
+    def kOvChange(self):
+        want = self.mpu.a
+        block = self.mpu.x | (self.mpu.y << 8)
+        for i in range(8):
+            self.mem[KARG + i] = 0x99
+        if not self.mem[block + OVB_OK]:
+            err = 1
+        elif self.mem[block + OVB_DEPTH]:
+            err = 2
+        elif want >= len(self.overlay_dir[2]):
+            err = 3
+        else:
+            err = 0
+        if err:
+            self._clobber()
+            self.mpu.a = err
+            self._cflag(1)
+            self._rts()
+            return
+        _, data, entries = self.overlay_dir
+        body_off, body_len, table_off, nfix = entries[want]
+        win = self._rd(block + OVB_WIN)
+        delta = self.mem[block + OVB_DELTA]
+        body = bytearray(data[body_off:body_off + body_len])
+        for k in range(nfix):
+            off = struct.unpack_from("<H", data, table_off + 2 * k)[0]
+            body[off] = (body[off] + delta) & 0xFF
+        self._put_bytes(win, body)
+        self.mem[block + OVB_RES] = want
+        self.overlay_changes.append(want)
+        self._clobber()
+        self._cflag(0)
+        self._rts()
 
     # --- memory and the syscalls ----------------------------------------------
     def kMalloc(self):
@@ -896,6 +951,26 @@ class Session:
             entry[1][pos:pos + n] = bytes(self.mem[src + i] for i in range(n))
             self._cflag(0)
         self._rts()
+
+
+# --- overlay.lib, as the task sees it ---------------------------------------------
+def load_overlays(root):
+    """tasks-out/prolog.ovl parsed: (the 8-byte head, the file's bytes, the entries
+    [(body offset, body length, table offset, fixup count)]), or None without one. Every
+    piece is in this one file (the manifest's "sources")."""
+    path = os.path.join(root, "tasks-out", "prolog.ovl")
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as fh:
+        data = fh.read()
+    head = data[:8]
+    count = data[4]
+    entries = []
+    for k in range(count):
+        e = data[8 + 9 * k:8 + 9 * k + 9]
+        assert e[0] == 0, "prolog.ovl: every overlay is in the first file"
+        entries.append(struct.unpack_from("<HHHH", e, 1))
+    return head, data, entries
 
 
 # --- the routines one by one ----------------------------------------------------

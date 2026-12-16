@@ -491,7 +491,66 @@
 .import source "src/libs/overlay.asm"
 
 // --- prolog - the Prolog interpreter (docs/plans/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; a typed line is a query: the solver, the clause database and the built-ins, with a Prolog prelude ---
+.const prologOvWinSize = 2048
+.const prologOvCount = 6
+.var prologOvNames = List().add("prolog.ovl")
 .segmentdef prologOut [outBin="../tasks-out/temp/prolog." + variant + ".bin"]
 .segment prologOut
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/prolog.asm"
+.segmentdef prologOv0 [outBin="../tasks-out/temp/prolog.ov0." + variant + ".bin"]
+.segment prologOv0
+.pc = $1000
+.pseudopc plOvm.win {
+.import source "src/tasks/dynamic/prolog-ovr.inc"
+.assert "prolog: overlay 0 fits the window", (* - plOvm.win) <= prologOvWinSize, true
+}
+.segmentdef prologOv1 [outBin="../tasks-out/temp/prolog.ov1." + variant + ".bin"]
+.segment prologOv1
+.pc = $1000
+.pseudopc plOvm.win {
+.import source "src/tasks/dynamic/prolog-ovw.inc"
+.assert "prolog: overlay 1 fits the window", (* - plOvm.win) <= prologOvWinSize, true
+}
+.segmentdef prologOv2 [outBin="../tasks-out/temp/prolog.ov2." + variant + ".bin"]
+.segment prologOv2
+.pc = $1000
+.pseudopc plOvm.win {
+.import source "src/tasks/dynamic/prolog-ovd.inc"
+.assert "prolog: overlay 2 fits the window", (* - plOvm.win) <= prologOvWinSize, true
+}
+.segmentdef prologOv3 [outBin="../tasks-out/temp/prolog.ov3." + variant + ".bin"]
+.segment prologOv3
+.pc = $1000
+.pseudopc plOvm.win {
+.import source "src/tasks/dynamic/prolog-ovb1.inc"
+.assert "prolog: overlay 3 fits the window", (* - plOvm.win) <= prologOvWinSize, true
+}
+.segmentdef prologOv4 [outBin="../tasks-out/temp/prolog.ov4." + variant + ".bin"]
+.segment prologOv4
+.pc = $1000
+.pseudopc plOvm.win {
+.import source "src/tasks/dynamic/prolog-ovb2.inc"
+.assert "prolog: overlay 4 fits the window", (* - plOvm.win) <= prologOvWinSize, true
+}
+.segmentdef prologOv5 [outBin="../tasks-out/temp/prolog.ov5." + variant + ".bin"]
+.segment prologOv5
+.pc = $1000
+.pseudopc plOvm.win {
+.import source "src/tasks/dynamic/prolog-ovp.inc"
+.assert "prolog: overlay 5 fits the window", (* - plOvm.win) <= prologOvWinSize, true
+}
+.segmentdef prologOvMeta [outBin="../tasks-out/temp/prolog.ovmeta." + variant + ".bin"]
+.segment prologOvMeta
+.pc = $1000
+.word plOvm.win - ($5000 + SHIFT + 256)
+.word plOvm.stamp - ($5000 + SHIFT + 256)
+.word prologOvWinSize
+.word plOvm.init - ($5000 + SHIFT + 256)
+.word plOvm.ensure - ($5000 + SHIFT + 256)
+.word plOvm.reset - ($5000 + SHIFT + 256)
+.word plOvm.res - ($5000 + SHIFT + 256)
+.word plOvm.depth - ($5000 + SHIFT + 256)
+.word plOvm.ok - ($5000 + SHIFT + 256)
+.word plOvm.delta - ($5000 + SHIFT + 256)
+.word plOvm.winEnd - ($5000 + SHIFT + 256)

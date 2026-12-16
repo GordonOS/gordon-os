@@ -53,7 +53,8 @@
 
 //  a record
 .const PL_DR_KEY      = 0                       // 1: the functor's atom id ($FF = free)
-.const PL_DR_ARITY    = 1                       // 1: its arity
+.const PL_DR_ARITY    = 1                       // 1: its arity; bit 7 = a library predicate (PL_DR_LIB)
+.const PL_DR_LIB      = $80                     // ... the prelude's: the first user clause replaces its clauses
 .const PL_DR_CLAUSES  = 2                       // 2: the clause list's cell value (0 = none)
 .const PL_DR_NEXT     = 4                       // 2: the next record's offset ($FFFF = end)
 .const PL_DR_LAST     = 6                       // 2: the clause list's last node (when it has one)
@@ -154,7 +155,8 @@
 .label PL_S_ARGHDR = PL_ZP_BASE+101 // 2: a cell index held while the cells are built
 .label PL_S_ARGID = PL_ZP_BASE+103 // 1: the compound's functor atom id
 .label PL_S_DBATEND = PL_ZP_BASE+104 // 1: 1 = asserta, 0 = assertz
-.label PL_S_SPARE6 = PL_ZP_BASE+105 // 2: free
+.label PL_S_LLEN = PL_ZP_BASE+105 // 1: the line buffer's length so far (a clause over lines)
+.label PL_S_PREN = PL_ZP_BASE+106 // 1: the prelude clause being stored
 .label PL_S_DBREST = PL_ZP_BASE+107 // 2: the rest of a clause list being linked
 .label PL_S_HAVETOK = PL_ZP_BASE+109 // 1: 1 = the token is cached
 .label PL_S_TL = PL_ZP_BASE+110 // 1: a variable name's length
@@ -237,7 +239,8 @@
 .const PL_E_STACK  = 9                          // the environment or the choice stack is full
 .const PL_E_ARG    = 10                         // a built-in's argument is unbound or of the wrong kind
 .const PL_E_ZERO   = 11                         // a division by zero
-.const PL_E_LAST   = 11                         // plErrTab has one message per code, 1 .. this
+.const PL_E_OVL    = 12                         // an overlay could not be loaded
+.const PL_E_LAST   = 12                         // plErrTab has one message per code, 1 .. this
 
 //  an environment frame: the continuation is a chain of these, newest first
 .const PL_EF_GOAL  = 0                          // 2: the goal to run
@@ -391,7 +394,8 @@
 .const ATM_SUCC   = 68                 // succ
 .const ATM_ABS    = 69                 // abs
 .const ATM_SIGN   = 70                 // sign
-.const ATM_BIEND  = 69                 // the built-ins the solver knows are among 0 .. 68
+.const ATM_HALT   = 71                 // halt
+.const ATM_BIEND  = 72                 // the built-ins the solver knows are among 0 .. 71
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000
