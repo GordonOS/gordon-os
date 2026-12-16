@@ -13,39 +13,10 @@
 
 .assert "the zero page window stays below the kernel's IRQ bytes", (PL_ZP_BASE + PL_ZP_LEN) <= $f0 ? 1 : 0, 1
 
-.macro PLTEXT(label) {
-    lda #<label
-    sta plzPtr
-    lda #>label
-    sta plzPtr+1
-    jsr plPrLabel
-}
-
-.macro PLSPARSE(label) {
-    lda #<label
-    sta kPtr
-    lda #>label
-    sta kPtr+1
-    jsr plStParse
-}
-
-.macro PLINTERN(label) {
-    lda #<label
-    sta kPtr
-    lda #>label
-    sta kPtr+1
-    jsr plAtomIntern
-}
-
-.macro PLINTERNTO(label, slot) {
-    lda #<label
-    sta kPtr
-    lda #>label
-    sta kPtr+1
-    jsr plAtomIntern
-    bcs plAtomsErr               // the table or the pool is full: cannot happen at start
-    lda plzId
-    sta slot
+//  PL_S_ERR = code: why the routine that fails next has failed
+.macro PLERR(code) {
+    lda #code
+    sta PL_S_ERR
 }
 
 //  ptr = the address of a scratch slot (an immediate, relocated with the image)
@@ -103,15 +74,12 @@ plLoop:
     jsr plReadLine
     jsr plIsHalt                // C = 1: the line was "halt."
     :PLBCS(plExit)
-    jsr plIsSelfTest
-    :PLBCC(plLoopTerm)
-    jsr plSelfTest
-plLoopNext:
-    jsr plNewline
-    jmp plLoop
-
-//  a line that is neither a console word nor halt: read the term and write it back
-plLoopTerm:
+    lda plzHeapTop              // the line's cells are given back when it is done
+    sta PL_S_LINETOP
+    lda plzHeapTop+1
+    sta PL_S_LINETOP+1
+    lda #0
+    sta PL_S_ERR
     jsr plReadInit
     jsr plReadTerm
     bcs plLoopErr
@@ -125,9 +93,16 @@ plLoopTerm:
     lda PL_S_ROOT+1
     sta plzV+1
     jsr plWriteTerm
-    jmp plLoopNext
+plLoopNext:
+    jsr plNewline
+    jsr plLineFree
+    jmp plLoop
+
+//  a line that did not read: why, and where
 plLoopErr:
     jsr plNewline
+    lda PL_S_ERR
+    bne plLoopErrCode
     lda #<plStrSyntax
     sta kPtr
     lda #>plStrSyntax
@@ -141,6 +116,38 @@ plLoopErr:
     sta PL_S_WNUM+3
     jsr plWPrn32
     jmp plLoopNext
+plLoopErrCode:
+    jsr plPrintErr
+    jmp plLoopNext
+
+//  plPrintErr -- "? " and the message of error code A (1..)
+plPrintErr:
+    asl
+    tax
+    lda plErrTab-2,x
+    sta kPtr
+    lda plErrTab-1,x
+    sta kPtr+1
+    jmp kPrintString
+
+//  plLineFree -- the heap back to where the line started, but never below what an
+//  assert left (PL_S_HEAPKEEP): what the line built is garbage once it is answered
+plLineFree:
+    lda PL_S_LINETOP
+    cmp PL_S_HEAPKEEP
+    lda PL_S_LINETOP+1
+    sbc PL_S_HEAPKEEP+1
+    bcs plLfTake                // the line's start is at or above the kept top
+    lda PL_S_HEAPKEEP
+    sta PL_S_LINETOP
+    lda PL_S_HEAPKEEP+1
+    sta PL_S_LINETOP+1
+plLfTake:
+    lda PL_S_LINETOP
+    sta plzHeapTop
+    lda PL_S_LINETOP+1
+    sta plzHeapTop+1
+    rts
 
 plExit:
     jsr plFontRestore           // the font this session found, into the record
@@ -194,54 +201,20 @@ plInGo:
     sta plzBlock
     lda kPtr+1
     sta plzBlock+1
-    //  the heap: base, bump pointer and limit
+    ldx #plInTabEnd - plInTab - 3  // every region pointer: the block + its offset
+plInPtr:
+    ldy plInTab,x                // the zero page slot
     lda plzBlock
     clc
-    adc #<PL_HEAP_OFF
-    sta plzHeapBase
-    sta plzHeapTop
+    adc plInTab+1,x
+    sta $0000,y
     lda plzBlock+1
-    adc #>PL_HEAP_OFF
-    sta plzHeapBase+1
-    sta plzHeapTop+1
-    lda plzHeapBase
-    clc
-    adc #<(PL_HEAP_SIZE + 1)    // one past the heap: a top below it is inside
-    sta plzHeapLim
-    lda plzHeapBase+1
-    adc #>(PL_HEAP_SIZE + 1)
-    sta plzHeapLim+1
-    //  the live bitmap
-    lda plzBlock
-    clc
-    adc #<PL_BITMAP_OFF
-    sta plzBits
-    lda plzBlock+1
-    adc #>PL_BITMAP_OFF
-    sta plzBits+1
-    //  the trail: empty, up to its hard end
-    lda plzBlock
-    clc
-    adc #<PL_TRAIL_OFF
-    sta plzTrail
-    lda plzBlock+1
-    adc #>PL_TRAIL_OFF
-    sta plzTrail+1
-    lda plzBlock
-    clc
-    adc #<(PL_TRAIL_OFF + PL_TRAIL_SIZE)
-    sta plzTrailLim
-    lda plzBlock+1
-    adc #>(PL_TRAIL_OFF + PL_TRAIL_SIZE)
-    sta plzTrailLim+1
-    //  the atom name pool starts empty
-    lda plzBlock
-    clc
-    adc #<PL_ATOM_NAME
-    sta PL_S_NAMETOP
-    lda plzBlock+1
-    adc #>PL_ATOM_NAME
-    sta PL_S_NAMETOP+1
+    adc plInTab+2,x
+    sta $0001,y
+    dex
+    dex
+    dex
+    bpl plInPtr
     lda #0
     sta PL_S_ATOMCOUNT
     sta PL_S_GCGEN
@@ -264,6 +237,19 @@ plInGo:
 plInEnd:
     sec
     rts
+
+//  the region pointers plInit sets: [zero page slot, offset from the block lo, hi]
+plInTab:
+    .byte plzHeapBase, <PL_HEAP_OFF, >PL_HEAP_OFF
+    .byte plzHeapTop, <PL_HEAP_OFF, >PL_HEAP_OFF            // the heap starts empty
+    .byte PL_S_HEAPKEEP, <PL_HEAP_OFF, >PL_HEAP_OFF
+    .byte plzHeapLim, <(PL_HEAP_OFF + PL_HEAP_SIZE + 1), >(PL_HEAP_OFF + PL_HEAP_SIZE + 1)
+                                                            // one past: a top below is inside
+    .byte plzBits, <PL_BITMAP_OFF, >PL_BITMAP_OFF
+    .byte plzTrail, <PL_TRAIL_OFF, >PL_TRAIL_OFF            // the trail starts empty
+    .byte plzTrailLim, <(PL_TRAIL_OFF + PL_TRAIL_SIZE), >(PL_TRAIL_OFF + PL_TRAIL_SIZE)
+    .byte PL_S_NAMETOP, <PL_ATOM_NAME, >PL_ATOM_NAME        // the name pool starts empty
+plInTabEnd:
 
 // ==========================================
 //  plClear -- fill a memory range with one byte
@@ -353,19 +339,12 @@ plLiYes:
     rts
 
 // ==========================================
-//  plIsHalt / plIsSelfTest -- the console words the prompt understands
+//  plIsHalt -- the console word the prompt understands
 // ==========================================
 plIsHalt:
     lda #<plHalt
     sta plzPtr
     lda #>plHalt
-    sta plzPtr+1
-    jmp plLineIs
-
-plIsSelfTest:
-    lda #<plSelfTestWord
-    sta plzPtr
-    lda #>plSelfTestWord
     sta plzPtr+1
     jmp plLineIs
 
@@ -377,7 +356,7 @@ plIsSelfTest:
 //  plFontPush: resolve prolog.fnt, check it is a 2 KB font, save the record in place
 //    (or gordon.fnt's when the record is already ours -- a killed session), install
 //    ours under sei. C=1: prolog.fnt is missing or too small, nothing was switched.
-//  plFontAssert: at every prompt, put our record back if it is no longer ours.
+//  plFontAssert: at every prompt, put our record back if it is not ours.
 //  plFontRestore: at exit, write the saved record back under sei.
 // ==========================================
 plFontPush:
@@ -452,7 +431,7 @@ plFontInstall:
     plp
     rts
 
-//  plFontAssert -- at the prompt: put our record back if it is no longer ours
+//  plFontAssert -- at the prompt: put our record back if it is not ours
 plFontAssert:
     lda PL_S_FONTON
     beq plFaDone
@@ -481,12 +460,13 @@ plFrDone:
 // ==========================================
 //  plAllocCells -- n contiguous cells from the top of the heap
 //  In:  A = the cell count (1..64)
-//  Out: C=0: plzIdx = the index of the first cell, each cell's live bit set
-//       C=1: the heap is full
-//  Clobbers: A, X, Y, plzIdx, plzPtr, plzTmp, plzTmp2
+//  Out: C=0: plzIdx = the index of the first cell
+//       C=1: the heap is full (PL_S_ERR = PL_E_MEM)
+//  The bump allocator sets no bitmap bits: a cell above the top a collection saw is
+//  never one of its holes, and every cell below it is marked by the collection itself.
+//  Clobbers: A, plzIdx, plzPtr, plzTmp2
 // ==========================================
 plAllocCells:
-    sta plzTmp                  // the cell count
     asl                         // 2n bytes
     sta plzTmp2
     lda plzHeapTop              // the candidate new top
@@ -507,73 +487,18 @@ plAllocCells:
     sta plzIdx
     lda plzHeapTop+1
     sbc plzHeapBase+1
+    lsr
     sta plzIdx+1
-    lsr plzIdx+1
     ror plzIdx
     lda plzPtr                  // heapTop = newTop
     sta plzHeapTop
     lda plzPtr+1
     sta plzHeapTop+1
-    jmp plBitsSetN              // sets the live bits and returns C=0
+    clc
+    rts
 pacFull:
+    :PLERR(PL_E_MEM)
     sec
-    rts
-
-// ==========================================
-//  plBitsSetN -- set the live bits of plzTmp cells from index plzIdx up
-//  Out: C = 0, plzIdx unchanged (the run's first index)
-// ==========================================
-plBitsSetN:
-    lda plzIdx
-    pha
-    lda plzIdx+1
-    pha
-    lda plzTmp
-    beq pbsDone
-pbsLoop:
-    jsr plBitSet
-    jsr plIdxInc
-    dec plzTmp
-    bne pbsLoop
-pbsDone:
-    pla
-    sta plzIdx+1
-    pla
-    sta plzIdx
-    clc
-    rts
-
-// ==========================================
-//  plBitSet -- set the live bit of the cell at index plzIdx
-//  The bitmap is one bit per cell, bit 0 of byte i >> 3.
-// ==========================================
-plBitSet:
-    lda plzIdx
-    and #7
-    tax
-    lda plBitMasks,x
-    sta plzTmp2
-    lda plzIdx                  // plzPtr = index >> 3
-    sta plzPtr
-    lda plzIdx+1
-    sta plzPtr+1
-    lsr plzPtr+1
-    ror plzPtr
-    lsr plzPtr+1
-    ror plzPtr
-    lsr plzPtr+1
-    ror plzPtr
-    lda plzPtr                  // plzPtr = the bitmap byte
-    clc
-    adc plzBits
-    sta plzPtr
-    lda plzPtr+1
-    adc plzBits+1
-    sta plzPtr+1
-    ldy #0
-    lda (plzPtr),y
-    ora plzTmp2
-    sta (plzPtr),y
     rts
 
 // ==========================================
@@ -713,9 +638,7 @@ plMkAtom:
     rts
 
 plHdrWord:
-    sta plzV                    // the atom id fits the low byte (PL_MAX_ATOMS is 256)
-    lda #0
-    sta plzV+1
+    sta plzV                    // the atom id fits the low byte (PL_MAX_ATOMS is 255)
     txa
     asl
     asl                         // the arity in the top 6 bits
@@ -798,6 +721,7 @@ pbStore:
     clc
     rts
 pbFull:
+    :PLERR(PL_E_TRAIL)
     sec
     rts
 
@@ -840,40 +764,31 @@ ptuDone:
 
 // ==========================================
 //  plUnifyPush / plUnifyPop -- the work list of the pairs still to unify
-//  An entry is 4 bytes: the two cell values. plUnifyPush takes them in plzV, plzW.
+//  An entry is 4 bytes: the two cell values, at 4 x its index (X-indexed: the list is
+//  256 bytes). plUnifyPush takes them in plzV, plzW; C=1: the list is full.
 //  plUnifyPop puts the next pair back in plzV, plzW; C=1: the list is empty.
-//  C=1 from plUnifyPush: the list is full
+//  Clobbers: A, X
 // ==========================================
 plUnifyPush:
     lda PL_S_UNIFYN
     cmp #PL_S_UNIFY_MAX
     bcs pupFull
-    asl
-    asl                         // 4 * depth
-    sta plzTmp
-    lda #<PL_S_UNIFY
-    clc
-    adc plzTmp
-    sta plzPtr
-    lda #>PL_S_UNIFY
-    adc #0
-    sta plzPtr+1
-    ldy #0
-    lda plzV
-    sta (plzPtr),y
-    iny
-    lda plzV+1
-    sta (plzPtr),y
-    iny
-    lda plzW
-    sta (plzPtr),y
-    iny
-    lda plzW+1
-    sta (plzPtr),y
     inc PL_S_UNIFYN
+    asl
+    asl
+    tax
+    lda plzV
+    sta PL_S_UNIFY,x
+    lda plzV+1
+    sta PL_S_UNIFY+1,x
+    lda plzW
+    sta PL_S_UNIFY+2,x
+    lda plzW+1
+    sta PL_S_UNIFY+3,x
     clc
     rts
 pupFull:
+    :PLERR(PL_E_DEEP)
     sec
     rts
 
@@ -884,25 +799,14 @@ plUnifyPop:
     lda PL_S_UNIFYN
     asl
     asl
-    sta plzTmp
-    lda #<PL_S_UNIFY
-    clc
-    adc plzTmp
-    sta plzPtr
-    lda #>PL_S_UNIFY
-    adc #0
-    sta plzPtr+1
-    ldy #0
-    lda (plzPtr),y
+    tax
+    lda PL_S_UNIFY,x
     sta plzV
-    iny
-    lda (plzPtr),y
+    lda PL_S_UNIFY+1,x
     sta plzV+1
-    iny
-    lda (plzPtr),y
+    lda PL_S_UNIFY+2,x
     sta plzW
-    iny
-    lda (plzPtr),y
+    lda PL_S_UNIFY+3,x
     sta plzW+1
     clc
     rts
@@ -1369,762 +1273,9 @@ paiNew:
     clc
     rts
 paiFull:
+    :PLERR(PL_E_ATOMS)
     sec
     rts
-
-// ==========================================
-//  plSelfTest -- the hidden test entry (`selftest.` at the prompt)
-//  It builds a fresh atom table and heap and prints the data model's checks as hex:
-//      atoms <count>
-//      ids <alpha> <alphb> <a>
-//      long <cells> <low word> <high word> <the LONG cell>
-//      chain <the dereferenced value>
-//      unbound <the dereferenced value>
-//      oom <cells allocated> <the last allocation's C>
-//  It leaves the interpreter's memory empty and full by turns, so the session that
-//  uses it ends with `halt.`.
-// ==========================================
-plSelfTest:
-    jsr plStFresh
-    //  --- atoms: alpha twice, beta, gamma, alphb, a ---
-    :PLINTERN(plTsAlpha)
-    :PLINTERN(plTsAlpha)
-    :PLINTERN(plTsBeta)
-    :PLINTERN(plTsGamma)
-    :PLINTERN(plTsAlphb)
-    :PLINTERN(plTsA)
-    :PLTEXT(plTsSAtoms)
-    lda PL_S_ATOMCOUNT
-    jsr plPrHexA
-    jsr plStNL
-    //  the ids again: a repeated name must give back the id it has
-    :PLTEXT(plTsSIds)
-    :PLINTERN(plTsAlpha)
-    jsr plPrHexA
-    jsr plPrSp
-    :PLINTERN(plTsAlphb)
-    jsr plPrHexA
-    jsr plPrSp
-    :PLINTERN(plTsA)
-    jsr plPrHexA
-    jsr plStNL
-    //  --- a LONG is three cells and its two value words round-trip ---
-    :PLTEXT(plTsSLong)
-    lda plzHeapTop              // the top before the allocation, on the stack
-    pha
-    lda plzHeapTop+1
-    pha
-    lda #$a0                    // 100000 = $000186A0
-    sta plzV
-    lda #$86
-    sta plzV+1
-    lda #$01
-    sta plzW
-    lda #0
-    sta plzW+1
-    jsr plMkNum
-    pla
-    sta plzPtr+1
-    pla
-    sta plzPtr
-    lda plzHeapTop              // the cells it took
-    sec
-    sbc plzPtr
-    sta plzIdx
-    lda plzHeapTop+1
-    sbc plzPtr+1
-    sta plzIdx+1
-    lsr plzIdx+1
-    ror plzIdx
-    lda plzIdx
-    jsr plPrHexA
-    jsr plPrSp
-    lda plzV                    // the LONG cell's index, kept in plzW
-    sta plzW
-    sta plzIdx
-    lda plzV+1
-    and #>PAY_MASK
-    sta plzW+1
-    sta plzIdx+1
-    jsr plIdxInc                // the low word
-    jsr plGetCell
-    jsr plPrHexW
-    jsr plPrSp
-    jsr plIdxInc                // the high word
-    jsr plGetCell
-    jsr plPrHexW
-    jsr plPrSp
-    lda plzW                    // the LONG cell itself
-    sta plzV
-    lda plzW+1
-    ora #>TAG_LONG
-    sta plzV+1
-    jsr plPrHexW
-    jsr plStNL
-    //  --- deref: a three-link chain, and an unbound variable ---
-    :PLTEXT(plTsSChain)
-    lda #3
-    jsr plAllocCells
-    lda plzIdx
-    sta plzW
-    lda plzIdx+1
-    sta plzW+1
-    lda plzW                    // cell[base] = REF(base+1)
-    clc
-    adc #1
-    sta plzV
-    lda plzW+1
-    adc #0
-    sta plzV+1
-    lda #0
-    jsr plCellAt
-    jsr plPutCell
-    lda plzW                    // cell[base+1] = REF(base+2)
-    clc
-    adc #2
-    sta plzV
-    lda plzW+1
-    adc #0
-    sta plzV+1
-    lda #1
-    jsr plCellAt
-    jsr plPutCell
-    :PLINTERN(plTsGamma)        // cell[base+2] = ATM(gamma)
-    sta plzTmp
-    lda #>TAG_ATM
-    sta plzV+1
-    lda plzTmp
-    sta plzV
-    lda #2
-    jsr plCellAt
-    jsr plPutCell
-    lda plzW                    // deref(REF(base))
-    sta plzV
-    lda plzW+1
-    sta plzV+1
-    jsr plDeref
-    jsr plPrHexW
-    jsr plStNL
-    :PLTEXT(plTsSUnbound)
-    lda #1
-    jsr plAllocCells
-    lda plzIdx                  // the cell holds a REF to itself
-    sta plzV
-    lda plzIdx+1
-    sta plzV+1
-    jsr plPutCell
-    jsr plDeref
-    jsr plPrHexW
-    jsr plStNL
-    //  --- the heap fills to the last cell, and the next allocation fails ---
-    :PLTEXT(plTsSOom)
-    jsr plStFresh
-    lda #0
-    sta plzW
-    sta plzW+1
-pstOomLoop:
-    lda #1
-    jsr plAllocCells
-    bcs pstOomFull
-    inc plzW
-    bne pstOomLoop
-    inc plzW+1
-    bne pstOomLoop              // always
-pstOomFull:
-    lda plzW
-    sta plzV
-    lda plzW+1
-    sta plzV+1
-    jsr plPrHexW
-    jsr plPrSp
-    lda #1
-    jsr plPrHexA
-    jsr plStNL
-    jsr plStUnify                // the unification checks
-    jsr plStDb                   // the clause database checks
-    rts
-
-// ==========================================
-//  plStUnify -- the selftest's unification and trail checks
-//  It starts from a fresh atom table and heap and prints:
-//      u1 <C> <the value X was bound to>          X = foo
-//      u2 <C> <X> <Y>                             f(X, b) = f(a, Y)
-//      u3 <C> <trail entries left>                a and b do not unify
-//      u4 <C of 100000 against 100000> <C of 100000 against 100001>
-//      undo <the value at X after the trail undo> <X's own cell>
-//      arity <C>                                  f(a) against f(a, b)
-//  The atoms are foo = 0, f = 1, b = 2, a = 3.
-// ==========================================
-plStUnify:
-    jsr plStFresh
-    :PLINTERN(plTsFoo)
-    :PLINTERN(plTsF)
-    :PLINTERN(plTsB)
-    :PLINTERN(plTsA)
-    //  --- u1: X = foo ---
-    lda #1
-    jsr plAllocCells             // the variable's cell, empty
-    lda plzIdx
-    sta PL_S_STW
-    lda plzIdx+1
-    sta PL_S_STW+1
-    jsr plMkRef
-    jsr plPutCell                // the cell holds a REF to itself: unbound
-    lda #0                       // ATM(foo)
-    jsr plMkAtom
-    lda plzV
-    sta plzW
-    lda plzV+1
-    sta plzW+1
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plUnify
-    lda #0
-    rol
-    sta plzId
-    :PLTEXT(plTsSU1)
-    lda plzId
-    jsr plPrHexA
-    jsr plPrSp
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plDeref
-    jsr plPrHexW
-    jsr plStNL
-    //  --- u2: f(X, b) = f(a, Y)  ->  X = a, Y = b ---
-    lda #2
-    jsr plAllocCells             // the two variables, adjacent: X then Y
-    lda plzIdx
-    sta PL_S_STW
-    lda plzIdx+1
-    sta PL_S_STW+1
-    jsr plMkRef
-    jsr plPutCell
-    jsr plIdxInc
-    jsr plMkRef
-    jsr plPutCell
-    lda #1                       // the left compound: f(X, b)
-    ldx #2
-    jsr plMkComp
-    lda plzV
-    sta PL_S_STW2
-    lda plzV+1
-    sta PL_S_STW2+1
-    jsr plIdxInc
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plPutCell
-    jsr plIdxInc
-    lda #2                       // ATM(b)
-    jsr plMkAtom
-    jsr plPutCell
-    lda #1                       // the right compound: f(a, Y)
-    ldx #2
-    jsr plMkComp
-    lda plzV
-    sta plzW
-    lda plzV+1
-    sta plzW+1
-    jsr plIdxInc
-    lda #3                       // ATM(a)
-    jsr plMkAtom
-    jsr plPutCell
-    jsr plIdxInc
-    lda PL_S_STW               // Y is the cell after X
-    clc
-    adc #1
-    sta plzV
-    lda PL_S_STW+1
-    adc #0
-    sta plzV+1
-    jsr plPutCell
-    lda PL_S_STW2
-    sta plzV
-    lda PL_S_STW2+1
-    sta plzV+1
-    jsr plUnify
-    lda #0
-    rol
-    sta plzId
-    :PLTEXT(plTsSU2)
-    lda plzId
-    jsr plPrHexA
-    jsr plPrSp
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plDeref
-    jsr plPrHexW
-    jsr plPrSp
-    lda PL_S_STW               // Y
-    clc
-    adc #1
-    sta plzV
-    lda PL_S_STW+1
-    adc #0
-    sta plzV+1
-    jsr plDeref
-    jsr plPrHexW
-    jsr plStNL
-    //  --- u3: a and b do not unify, and the trail is untouched ---
-    lda plzTrail
-    sta PL_S_STW
-    lda plzTrail+1
-    sta PL_S_STW+1
-    lda #3                       // ATM(a)
-    jsr plMkAtom
-    lda plzV
-    sta plzW
-    lda plzV+1
-    sta plzW+1
-    lda #2                       // ATM(b)
-    jsr plMkAtom
-    jsr plUnify
-    lda #0
-    rol
-    sta plzId
-    :PLTEXT(plTsSU3)
-    lda plzId
-    jsr plPrHexA
-    jsr plPrSp
-    lda plzTrail
-    sec
-    sbc PL_S_STW
-    jsr plPrHexA
-    jsr plStNL
-    //  --- u4: 100000 against itself, and against 100001 ---
-    lda #$a0                     // 100000 = $0001:86A0
-    sta plzV
-    lda #$86
-    sta plzV+1
-    lda #$01
-    sta plzW
-    lda #0
-    sta plzW+1
-    jsr plMkNum
-    lda plzV
-    sta PL_S_STW
-    lda plzV+1
-    sta PL_S_STW+1
-    lda #$a0
-    sta plzV
-    lda #$86
-    sta plzV+1
-    lda #$01
-    sta plzW
-    lda #0
-    sta plzW+1
-    jsr plMkNum                  // a second 100000
-    lda plzV
-    sta plzW
-    lda plzV+1
-    sta plzW+1
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plUnify
-    lda #0
-    rol
-    sta plzId
-    :PLTEXT(plTsSU4)
-    lda plzId
-    jsr plPrHexA
-    jsr plPrSp
-    lda #$a1                     // 100001 = $0001:86A1
-    sta plzV
-    lda #$86
-    sta plzV+1
-    lda #$01
-    sta plzW
-    lda #0
-    sta plzW+1
-    jsr plMkNum
-    lda plzV
-    sta plzW
-    lda plzV+1
-    sta plzW+1
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plUnify
-    jsr plPrCarry
-    jsr plStNL
-    //  --- undo: a bound variable is unbound again at the mark ---
-    lda #1
-    jsr plAllocCells
-    lda plzIdx
-    sta PL_S_STW
-    lda plzIdx+1
-    sta PL_S_STW+1
-    jsr plMkRef
-    jsr plPutCell
-    jsr plTrailSave              // the mark, in the selftest's own word
-    lda plzV
-    sta PL_S_STW2
-    lda plzV+1
-    sta PL_S_STW2+1
-    lda #0                       // ATM(foo)
-    jsr plMkAtom
-    lda plzV
-    sta plzW
-    lda plzV+1
-    sta plzW+1
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plUnify                  // binds X = foo
-    lda PL_S_STW2
-    sta plzV
-    lda PL_S_STW2+1
-    sta plzV+1
-    jsr plTrailUndo              // back to the mark: X is unbound again
-    :PLTEXT(plTsSUndo)
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plDeref
-    jsr plPrHexW
-    jsr plPrSp
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plPrHexW
-    jsr plStNL
-    //  --- arity: f(a) against f(a, b) ---
-    lda #1
-    ldx #1
-    jsr plMkComp
-    lda plzV
-    sta PL_S_STW2
-    lda plzV+1
-    sta PL_S_STW2+1
-    jsr plIdxInc
-    lda #3
-    jsr plMkAtom
-    jsr plPutCell
-    lda #1
-    ldx #2
-    jsr plMkComp
-    lda plzV
-    sta plzW
-    lda plzV+1
-    sta plzW+1
-    jsr plIdxInc
-    lda #3
-    jsr plMkAtom
-    jsr plPutCell
-    jsr plIdxInc
-    lda #3
-    jsr plMkAtom
-    jsr plPutCell
-    lda PL_S_STW2
-    sta plzV
-    lda PL_S_STW2+1
-    sta plzV+1
-    jsr plUnify
-    :PLTEXT(plTsSArity)
-    jsr plPrCarry
-    jsr plStNL
-    rts
-
-// ==========================================
-//  plStDb -- the selftest's clause database checks
-//  It starts from the empty database plInit built and prints:
-//      db1 <C> <the clause count>              assert p(a), p(b); asserta p(z)
-//      db2 <C> <X> <B>                         clause(p(X), B): z and true
-//      db3 <C> <C> <the clause count>          retract(p(b)), then again
-//      db4 <the count> <C> <C> <the count>     assert r(a) :- p(a), r(a);
-//                                              retract r(a) :- p(b);
-//                                              retract r(a) :- p(a)
-//      db5 <C> <X> <B>                         clause(r(X), B): a and true
-//      db6 <C> <the clause count>              retractall(r(_))
-//      db7 <C> <C>                             abolish(p(_)), then count(p(_))
-//      db8 <C> <C>                             assert(1), assert(X)
-//      db9 <C> <C>                             retract(p(a)), clause(p(X), B) after it
-//  Every X and B is printed as its cell value: an atom's tag word (the id in the low
-//  byte) and the atom true.
-// ==========================================
-plStDb:
-    jsr plStFresh                // a clean heap and atom table
-    jsr plDbClear                // and an empty database
-    jsr plAtomsInit              // the operator names interned into it again
-    :PLBCS(plStDbEnd)
-    //  --- db1: assertz p(a), p(b); asserta p(z) ---
-    :PLSPARSE(plTsSDbPa)
-    jsr plDbAssert
-    :PLSPARSE(plTsSDbPb)
-    jsr plDbAssert
-    :PLSPARSE(plTsSDbPz)
-    jsr plDbAsserta
-    :PLTEXT(plTsSDb1)
-    :PLSPARSE(plTsSDbPVar)
-    jsr plDbCount
-    jsr plPrCarry
-    jsr plPrSp
-    jsr plStCount
-    jsr plStNL
-    //  --- db2: clause(p(X), B) shows the asserta'd clause first ---
-    :PLTEXT(plTsSDb2)
-    :PLSPARSE(plTsSDbPQuery)
-    lda plzV
-    sta PL_S_STW
-    lda plzV+1
-    sta PL_S_STW+1
-    :PLSPARSE(plTsSDbBVar)
-    lda plzV
-    sta PL_S_STW2
-    lda plzV+1
-    sta PL_S_STW2+1
-    jsr plStClause
-    //  --- db3: retract(p(b)) twice ---
-    :PLTEXT(plTsSDb3)
-    :PLSPARSE(plTsSDbPb)
-    jsr plDbRetract
-    jsr plPrCarry
-    jsr plPrSp
-    :PLSPARSE(plTsSDbPb)
-    jsr plDbRetract
-    jsr plPrCarry
-    jsr plPrSp
-    :PLSPARSE(plTsSDbPVar)
-    jsr plDbCount
-    jsr plStCount
-    jsr plStNL
-    //  --- db4: a rule and a fact; retract by head+body ---
-    :PLTEXT(plTsSDb4)
-    :PLSPARSE(plTsSDbRule)
-    jsr plDbAssert
-    :PLSPARSE(plTsSDbRFact)
-    jsr plDbAssert
-    :PLSPARSE(plTsSDbRVar)
-    jsr plDbCount
-    jsr plStCount
-    jsr plPrSp
-    :PLSPARSE(plTsSDbRuleB)
-    jsr plDbRetract
-    jsr plPrCarry
-    jsr plPrSp
-    :PLSPARSE(plTsSDbRule)
-    jsr plDbRetract
-    jsr plPrCarry
-    jsr plPrSp
-    :PLSPARSE(plTsSDbRVar)
-    jsr plDbCount
-    jsr plStCount
-    jsr plStNL
-    //  --- db5: clause(r(X), B) on the fact that is left ---
-    :PLTEXT(plTsSDb5)
-    :PLSPARSE(plTsSDbRQuery)
-    lda plzV
-    sta PL_S_STW
-    lda plzV+1
-    sta PL_S_STW+1
-    :PLSPARSE(plTsSDbBVar)
-    lda plzV
-    sta PL_S_STW2
-    lda plzV+1
-    sta PL_S_STW2+1
-    jsr plStClause
-    //  --- db6: retractall(r(_)) ---
-    :PLTEXT(plTsSDb6)
-    :PLSPARSE(plTsSDbRVar)
-    jsr plDbRetractAll
-    jsr plPrCarry
-    jsr plPrSp
-    :PLSPARSE(plTsSDbRVar)
-    jsr plDbCount
-    jsr plStCount
-    jsr plStNL
-    //  --- db7: abolish(p(_)), then the predicate is gone ---
-    :PLTEXT(plTsSDb7)
-    :PLSPARSE(plTsSDbPVar)
-    jsr plDbAbolish
-    jsr plPrCarry
-    jsr plPrSp
-    :PLSPARSE(plTsSDbPVar)
-    jsr plDbCount
-    jsr plPrCarry
-    jsr plStNL
-    //  --- db8: a number and an unbound variable are not clauses ---
-    :PLTEXT(plTsSDb8)
-    :PLSPARSE(plTsSDbNum)
-    jsr plDbAssert
-    jsr plPrCarry
-    jsr plPrSp
-    :PLSPARSE(plTsSDbBVar)
-    jsr plDbAssert
-    jsr plPrCarry
-    jsr plStNL
-    //  --- db9: the abolished predicate: retract and clause both fail ---
-    :PLTEXT(plTsSDb9)
-    :PLSPARSE(plTsSDbPa)
-    jsr plDbRetract
-    jsr plPrCarry
-    jsr plPrSp
-    :PLSPARSE(plTsSDbPQuery)
-    lda plzV
-    sta PL_S_STW
-    lda plzV+1
-    sta PL_S_STW+1
-    :PLSPARSE(plTsSDbBVar)
-    lda plzV
-    sta PL_S_STW2
-    lda plzV+1
-    sta PL_S_STW2+1
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    lda PL_S_STW2
-    sta plzW
-    lda PL_S_STW2+1
-    sta plzW+1
-    jsr plDbClause
-    jsr plPrCarry
-    jsr plStNL
-plStDbEnd:
-    rts
-
-//  plStClause -- clause/2 with the query head in PL_S_STW and the body in PL_S_STW2;
-//  prints C, the dereferenced first argument of the head and the dereferenced body
-plStClause:
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    lda PL_S_STW2
-    sta plzW
-    lda PL_S_STW2+1
-    sta plzW+1
-    jsr plDbClause
-    jsr plPrCarry
-    jsr plPrSp
-    lda PL_S_STW
-    sta plzV
-    lda PL_S_STW+1
-    sta plzV+1
-    jsr plStArg1
-    jsr plPrHexW
-    jsr plPrSp
-    lda PL_S_STW2
-    sta plzV
-    lda PL_S_STW2+1
-    sta plzV+1
-    jsr plDeref
-    jsr plPrHexW
-    jsr plStNL
-    rts
-
-//  plStArg1 -- the first argument of a compound, dereferenced
-//  In:  plzV = a STR cell value -> plzV = the argument's value
-plStArg1:
-    lda plzV
-    sta plzIdx
-    lda plzV+1
-    and #>PAY_MASK
-    sta plzIdx+1
-    jsr plIdxInc
-    jsr plGetCell
-    jmp plDeref
-
-//  plStCount -- print PL_S_DBN as four hex digits
-plStCount:
-    lda PL_S_DBN
-    sta plzV
-    lda PL_S_DBN+1
-    sta plzV+1
-    jmp plPrHexW
-
-//  plStParse -- parse one term from a string
-//  In:  kPtr = the NUL-terminated text
-//  Out: C=0: plzV = the term; C=1: a syntax error
-plStParse:
-    jsr plReadInit
-    lda kPtr
-    sta plzLP
-    lda kPtr+1
-    sta plzLP+1
-    jmp plReadTerm
-
-//  plStFresh -- the selftest's clean slate: an empty atom table and heap
-plStFresh:
-    lda #0
-    sta PL_S_ATOMCOUNT
-    lda plzBlock
-    clc
-    adc #<PL_ATOM_NAME
-    sta PL_S_NAMETOP
-    lda plzBlock+1
-    adc #>PL_ATOM_NAME
-    sta PL_S_NAMETOP+1
-    lda plzHeapBase
-    sta plzHeapTop
-    lda plzHeapBase+1
-    sta plzHeapTop+1
-    lda #<PL_BITMAP_SIZE
-    sta plzIdx
-    lda #>PL_BITMAP_SIZE
-    sta plzIdx+1
-    lda plzBits
-    sta plzPtr
-    lda plzBits+1
-    sta plzPtr+1
-    lda #0
-    sta plzTmp
-    jmp plClear
-
-//  plStNL / plPrSp / plPrLabel / plPrHexA / plPrHexW -- the selftest's output
-plStNL:
-    jmp kNewline
-
-plPrSp:
-    lda #$20
-    jmp kPrintChar
-
-plPrLabel:
-    lda plzPtr
-    sta kPtr
-    lda plzPtr+1
-    sta kPtr+1
-    jsr kPrintString
-    jmp plPrSp
-
-plPrHexA:
-    sta plzTmp
-    lda #<PL_S_HEXBUF
-    sta kPtr
-    lda #>PL_S_HEXBUF
-    sta kPtr+1
-    lda plzTmp
-    jsr kByteToHex              // two screen-code digits at (kPtr)
-    ldy #2
-    lda #0
-    sta (kPtr),y                // the terminator, right after them
-    jmp kPrintString
-
-plPrHexW:
-    lda plzV+1
-    jsr plPrHexA
-    lda plzV
-    jmp plPrHexA
-
-//  plPrCarry -- print the carry as two hex digits (00 or 01)
-plPrCarry:
-    lda #0
-    rol
-    jmp plPrHexA
 
 // ==========================================
 //  the reader, the writer and the database (after the entry label: it must stay first)
@@ -2145,9 +1296,6 @@ plStrPrompt:
 plHalt:
     .text "halt."
     .byte 0
-plSelfTestWord:
-    .text "selftest."
-    .byte 0
 plFontName:
     .text "prolog.fnt"
     .byte 0
@@ -2161,134 +1309,27 @@ plStrSyntax:
     .text "? syntax error, line "
     .byte 0
 
-//  the selftest's labels and names
-plTsSDb1:
-    .text "db1"
+//  the error messages, one per PL_E_* code from 1
+plErrTab:
+    .word plErrMem, plErrAtoms, plErrTrail, plErrDeep, plErrVars, plErrDb
+plErrMem:
+    .text "? out of memory"
     .byte 0
-plTsSDb2:
-    .text "db2"
+plErrAtoms:
+    .text "? atom table full"
     .byte 0
-plTsSDb3:
-    .text "db3"
+plErrTrail:
+    .text "? trail full"
     .byte 0
-plTsSDb4:
-    .text "db4"
+plErrDeep:
+    .text "? term too deep"
     .byte 0
-plTsSDb5:
-    .text "db5"
+plErrVars:
+    .text "? too many variables"
     .byte 0
-plTsSDb6:
-    .text "db6"
+plErrDb:
+    .text "? predicate table full"
     .byte 0
-plTsSDb7:
-    .text "db7"
-    .byte 0
-plTsSDb8:
-    .text "db8"
-    .byte 0
-plTsSDb9:
-    .text "db9"
-    .byte 0
-plTsSDbPa:
-    .text "p(a)."
-    .byte 0
-plTsSDbPb:
-    .text "p(b)."
-    .byte 0
-plTsSDbPz:
-    .text "p(z)."
-    .byte 0
-plTsSDbPVar:
-    .byte $10, $28, $60, $29, $2e, 0   // p(_). -- the underscore is $60, not ASCII
-plTsSDbPQuery:
-    .text "p(X)."
-    .byte 0
-plTsSDbBVar:
-    .text "B."
-    .byte 0
-plTsSDbRQuery:
-    .text "r(X)."
-    .byte 0
-plTsSDbRule:
-    .text "r(a) :- p(a)."
-    .byte 0
-plTsSDbRuleB:
-    .text "r(a) :- p(b)."
-    .byte 0
-plTsSDbRFact:
-    .text "r(a)."
-    .byte 0
-plTsSDbRVar:
-    .byte $12, $28, $60, $29, $2e, 0   // r(_).
-plTsSDbNum:
-    .text "1."
-    .byte 0
-plTsSAtoms:
-    .text "atoms"
-    .byte 0
-plTsSIds:
-    .text "ids"
-    .byte 0
-plTsSLong:
-    .text "long"
-    .byte 0
-plTsSChain:
-    .text "chain"
-    .byte 0
-plTsSUnbound:
-    .text "unbound"
-    .byte 0
-plTsSOom:
-    .text "oom"
-    .byte 0
-plTsAlpha:
-    .text "alpha"
-    .byte 0
-plTsBeta:
-    .text "beta"
-    .byte 0
-plTsGamma:
-    .text "gamma"
-    .byte 0
-plTsAlphb:
-    .text "alphb"
-    .byte 0
-plTsA:
-    .text "a"
-    .byte 0
-
-//  the unification checks' labels and names
-plTsSU1:
-    .text "u1"
-    .byte 0
-plTsSU2:
-    .text "u2"
-    .byte 0
-plTsSU3:
-    .text "u3"
-    .byte 0
-plTsSU4:
-    .text "u4"
-    .byte 0
-plTsSUndo:
-    .text "undo"
-    .byte 0
-plTsSArity:
-    .text "arity"
-    .byte 0
-plTsFoo:
-    .text "foo"
-    .byte 0
-plTsF:
-    .text "f"
-    .byte 0
-plTsB:
-    .text "b"
-    .byte 0
-
-//  the live-bit masks, one per bit of a bitmap byte
-plBitMasks:
-    .byte $01, $02, $04, $08, $10, $20, $40, $80
 
 //  the interpreter's scratch: the slots prolog-data.inc names PL_S_*
 plScratch:

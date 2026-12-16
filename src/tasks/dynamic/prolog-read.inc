@@ -12,16 +12,19 @@
 //  routine is a syntax error; PL_S_PLINE is the line.
 //
 //  The parser is precedence climbing over a frame stack in the scratch (PL_S_SFRAME,
-//  48 frames of [max, operator atom, left operand]): a level costs its 2-byte jsr
-//  return address on the task stack, 96 of the 256 bytes at full depth. The cap is a
-//  guard -- 48 levels is more nesting than a 127-character line can name. Each level
-//  keeps its own max precedence and its own ',' chain left side (PL_S_PMAXSTK,
-//  PL_S_CLHSSTK), so a nested term leaves its caller's alone, and the ',' chain itself
-//  is iterative: a conjunction of any length costs no depth and comes out left-leaning.
+//  32 frames of [max, operator atom, left operand]). A level also costs the task's own
+//  stack 2-6 bytes (the return addresses, a count, a chain's hole), so every level
+//  first checks the real stack pointer against PL_STACK_FLOOR: a term nested deeper
+//  than the stack can take is "term too deep", never a stack that runs into the page
+//  below. Each level keeps its own max precedence and its own ',' chain root
+//  (PL_S_PMAXSTK, PL_S_CLHSSTK), so a nested term leaves its caller's alone.
 //
-//  A functor's arguments and a list's elements go on the argument stack (PL_S_ARGSTK)
-//  and are assembled into cells when the closing bracket is read; the counts for each
-//  level live on the task stack, so a nested term pops only its own values.
+//  A ',' chain and a list are built top-down as they are read: each new node is linked
+//  into the hole the previous one left, so a conjunction or a list of any length costs
+//  no depth and no stack, and comes out right-leaning as standard Prolog has it --
+//  (a, b, c) is ','(a, ','(b, c)). A functor's arguments go on the argument stack
+//  (PL_S_ARGSTK, a byte index) and are assembled into cells at the closing bracket;
+//  each level's count lives on the task stack, so a nested term pops only its own.
 
 .const TOK_END  = 0
 .const TOK_ATOM = 1
@@ -47,7 +50,6 @@
 .const OT_FY  = 4
 .const OT_FX  = 5
 
-.const PL_OPCOUNT = 24
 
 // ==========================================
 //  plReadInit -- the reader's start state: the line in the task's data buffer
@@ -64,10 +66,8 @@ plReadInit:
     sta PL_S_VN
     sta PL_S_SDEPTH
     sta PL_S_OPEXP               // the line starts where a term is expected
-    lda #<PL_S_ARGSTK
     sta PL_S_ARGSP
-    lda #>PL_S_ARGSTK
-    sta PL_S_ARGSP+1
+    sta PL_S_VARTOP
     rts
 
 // ==========================================
@@ -165,6 +165,11 @@ llN4:
 llN5:
     cmp #'.'
     bne llN6
+    jsr plIsEnd                  // the end of the clause, or the start of a graphic run
+    bcs llDot
+    lda #'.'
+    jmp llGraphic
+llDot:
     lda #TOK_DOT
 llSingle:
     sta PL_S_TT
@@ -327,7 +332,8 @@ llnErr:
     sec
     rts
 
-//  plLxGraph -- a graphic run into PL_S_NAME
+//  plLxGraph -- a graphic run into PL_S_NAME, as long as it goes (ISO): =.. is one
+//  token, and a '.' only ends a clause on its own (llN5)
 plLxGraph:
     ldx #0
 plgLoop:
@@ -408,14 +414,10 @@ llqClose:
 //  llNum / llNegNum -- a 32-bit value in PL_S_TV (low word), PL_S_TV2 (high word)
 // ==========================================
 llNum:
-    lda #0
-    sta PL_S_PR1                 // positive
     jsr llDigGo
     clc
     rts
 llNegNum:
-    lda #1
-    sta PL_S_PR1
     jsr llDigGo
     jsr plNeg32
     clc
@@ -548,6 +550,22 @@ plLxInc:
 plLxIncD:
     rts
 
+//  plIsEnd -- C=1 when the '.' at plzLP ends the clause: the end of the line, a space
+//  or a '%' follows it; X kept
+plIsEnd:
+    ldy #1
+    lda (plzLP),y
+    beq pieYes
+    cmp #$20
+    beq pieYes
+    cmp #'%'
+    beq pieYes
+    clc
+    rts
+pieYes:
+    sec
+    rts
+
 // ==========================================
 //  the character classes: C = 1 when A is one
 // ==========================================
@@ -616,107 +634,85 @@ pigNo:
 
 // ==========================================
 //  plPushArg / plPopArg -- the argument stack (2 bytes an entry, the values)
-//  Clobbers: A, Y, plzPtr
+//  plPushArg: plzV -> C=1 when the stack is full (PL_S_ERR = PL_E_DEEP)
+//  PL_S_ARGSP is the byte index of the next free entry.
+//  Clobbers: A, X
 plPushArg:
-    lda PL_S_ARGSP
-    sta plzPtr
-    lda PL_S_ARGSP+1
-    sta plzPtr+1
-    ldy #0
+    ldx PL_S_ARGSP
+    cpx #2 * PL_S_ARGMAX
+    bcs ppaFull
     lda plzV
-    sta (plzPtr),y
-    iny
+    sta PL_S_ARGSTK,x
     lda plzV+1
-    sta (plzPtr),y
-    lda PL_S_ARGSP
+    sta PL_S_ARGSTK+1,x
+    inx
+    inx
+    stx PL_S_ARGSP
     clc
-    adc #2
-    sta PL_S_ARGSP
-    lda PL_S_ARGSP+1
-    adc #0
-    sta PL_S_ARGSP+1
+    rts
+ppaFull:
+    :PLERR(PL_E_DEEP)
+    sec
     rts
 
 plPopArg:
-    lda PL_S_ARGSP
-    sec
-    sbc #2
-    sta PL_S_ARGSP
-    lda PL_S_ARGSP+1
-    sbc #0
-    sta PL_S_ARGSP+1
-    lda PL_S_ARGSP
-    sta plzPtr
-    lda PL_S_ARGSP+1
-    sta plzPtr+1
-    ldy #0
-    lda (plzPtr),y
+    ldx PL_S_ARGSP
+    dex
+    dex
+    stx PL_S_ARGSP
+    lda PL_S_ARGSTK,x
     sta plzV
-    iny
-    lda (plzPtr),y
+    lda PL_S_ARGSTK+1,x
     sta plzV+1
     rts
 
-//  plIsOp -- C=1 when atom A is in the operator table (either kind)
-//  Clobbers: A, Y, plzTmp
+//  plIsOp -- C=1 when atom A is an operator (either kind): the operators are the
+//  atoms 0 .. ATM_NOPS-1
 plIsOp:
-    sta plzTmp
-    ldy #0
-pioLoop:
-    lda plOpIds,y
-    cmp plzTmp
-    beq pioYes
-    iny
-    cpy #PL_OPCOUNT
-    bcc pioLoop
-    clc
-    rts
-pioYes:
+    cmp #ATM_NOPS
+    bcs pioNo
     sec
+    rts
+pioNo:
+    clc
     rts
 
 //  plOpFind -- the operator table lookup by atom id
 //  In:  A = the atom id, X = 0 for an infix operator, 1 for a prefix one
-//  Out: C=0: A = the precedence (x10), X = the type; C=1: not an operator
+//  Out: C=0: A = the precedence (x10), X = the type; C=1: not an operator of that kind
+//  Clobbers: A, X, Y
 // ==========================================
 plOpFind:
-    sta plzTmp
-    stx plzTmp2
-    ldy #0
-pofLoop:
-    lda plOpIds,y
-    cmp plzTmp
-    bne pofNext
-    lda plOpTypeTab,y
-    ldx plzTmp2
-    beq pofInfix
-    cmp #OT_FY
-    beq pofYes
-    cmp #OT_FX
-    beq pofYes
-    jmp pofNext
-pofInfix:
-    cmp #OT_FY
-    beq pofNext
-    cmp #OT_FX
-    beq pofNext
-pofYes:
-    ldx plOpTypeTab,y            // X = the type, A = the precedence
-    lda plOpPrecTab,y
+    cmp #ATM_NOPS
+    bcs pofNo
+    tay
+    cpx #0
+    bne pofPre
+    lda plOpInType,y
+    beq pofNo
+    tax
+    lda plOpInPrec,y
     clc
     rts
-pofNext:
-    iny
-    cpy #PL_OPCOUNT
-    bcc pofLoop
+pofPre:
+    lda plOpPreType,y
+    beq pofNo
+    tax
+    lda plOpPrePrec,y
+    clc
+    rts
+pofNo:
     sec
     rts
 
 // ==========================================
 //  plVarRef -- the REF cell value for the variable named in PL_S_NAME
 //  In:  PL_S_NAME = the name (NUL-terminated), PL_S_TL = its length
-//  Out: C=0: plzV = the REF value; C=1: the variable table or the heap is full
-//  '_' alone is always a fresh variable; any other name keeps one cell per term.
+//  Out: C=0: plzV = the REF value; C=1: the heap is full (PL_E_MEM) or the term has
+//       more named variables than the table holds (PL_E_VARS)
+//  '_' alone is always a fresh variable; any other name keeps one cell per term. The
+//  table is PL_S_VARMAX entries [name offset, cell lo, cell hi] and a pool their names
+//  share (PL_S_VARNAMES); a name is compared in full (kStrcmp, exact).
 // ==========================================
 plVarRef:
     lda PL_S_TL
@@ -724,111 +720,117 @@ plVarRef:
     bne pvrLook
     lda PL_S_NAME
     cmp #$60
-    beq pvrNew
+    :PLBEQ(pvrFresh)
 pvrLook:
     lda #0
-    sta PL_S_VLOOP               // the entry number
+    sta PL_S_VLOOP               // 3 x the entry number
 pvrLoop:
     lda PL_S_VLOOP
     cmp PL_S_VN
     bcs pvrNew
-    jsr plVarEnt                 // plzPtr = the entry's address
-    :PLPTR(kPtr, PL_S_NAME)      // compare the names with kStrcmp (exact)
-    lda plzPtr
+    tax
+    lda PL_S_VAR,x               // srcPtr = the entry's name
+    clc
+    adc #<PL_S_VARNAMES
     sta srcPtr
-    lda plzPtr+1
+    lda #>PL_S_VARNAMES
+    adc #0
     sta srcPtr+1
+    :PLPTR(kPtr, PL_S_NAME)
     lda #0
-    sta kArg
+    sta kArg                     // exact compare: kArg must be set on every call
     jsr kStrcmp
     bne pvrNext
-    ldy #16                      // the cell index
-    lda (plzPtr),y
+    ldx PL_S_VLOOP
+    lda PL_S_VAR+1,x
     sta plzIdx
-    iny
-    lda (plzPtr),y
+    lda PL_S_VAR+2,x
     sta plzIdx+1
-    jsr plMkRef
-    clc
-    rts
+    jmp plMkRefOk
 pvrNext:
-    inc PL_S_VLOOP
+    lda PL_S_VLOOP
+    clc
+    adc #3
+    sta PL_S_VLOOP
     jmp pvrLoop
 pvrNew:
-    lda #1                       // a fresh variable: one cell, a REF to itself
-    jsr plAllocCells
-    bcs pvrFull
-    jsr plMkRef
-    jsr plPutCell
-    lda PL_S_TL                  // '_' alone is not remembered
-    cmp #1
-    bne pvrAdd
-    lda PL_S_NAME
-    cmp #$60
-    beq pvrDone
-pvrAdd:
-    lda PL_S_VN
-    cmp #PL_S_VARMAX
-    bcs pvrDone
-    jsr plVarEnt                 // plzPtr = the new entry
-    :PLPTR(kPtr, PL_S_NAME)      // copy the name into it (kStrcpy: kPtr -> srcPtr)
-    lda plzPtr
-    sta srcPtr
-    lda plzPtr+1
-    sta srcPtr+1
-    jsr kStrcpy
-    ldy #16
+    cmp #3 * PL_S_VARMAX         // A = PL_S_VN: the table is full
+    bcs pvrMany
+    lda PL_S_VARTOP              // the name and its NUL must fit the pool
+    sec
+    adc PL_S_TL
+    cmp #PL_S_VARPOOL + 1
+    bcs pvrMany
+    jsr plNewVar                 // plzIdx = a fresh unbound cell
+    bcs pvrRet
+    ldx PL_S_VN
+    lda PL_S_VARTOP
+    sta PL_S_VAR,x
     lda plzIdx
-    sta (plzPtr),y
-    iny
+    sta PL_S_VAR+1,x
     lda plzIdx+1
-    sta (plzPtr),y
-    inc PL_S_VN
-pvrDone:
+    sta PL_S_VAR+2,x
+    lda PL_S_VARTOP              // srcPtr = the name's place in the pool
     clc
+    adc #<PL_S_VARNAMES
+    sta srcPtr
+    lda #>PL_S_VARNAMES
+    adc #0
+    sta srcPtr+1
+    :PLPTR(kPtr, PL_S_NAME)      // kStrcpy: kPtr -> srcPtr
+    jsr kStrcpy
+    lda PL_S_VARTOP
+    sec
+    adc PL_S_TL
+    sta PL_S_VARTOP
+    lda PL_S_VN
+    clc
+    adc #3
+    sta PL_S_VN
+plMkRefOk:
+    jsr plMkRef
+    clc
+pvrRet:
     rts
-pvrFull:
+pvrMany:
+    :PLERR(PL_E_VARS)
     sec
     rts
+pvrFresh:
+    jsr plNewVar
+    bcs pvrRet
+    jmp plMkRefOk
 
-//  plVarEnt -- plzPtr = the address of variable entry PL_S_PR1 (18 bytes each)
-plVarEnt:
-    lda PL_S_VLOOP
-    asl
-    asl
-    asl
-    asl                          // 16 * n
-    sta plzTmp
-    lda PL_S_VLOOP
-    asl
+//  plNewVar -- a fresh unbound variable: one cell holding a REF to itself
+//  Out: C=0: plzIdx = its index; C=1: the heap is full
+plNewVar:
+    lda #1
+    jsr plAllocCells
+    bcs pnvRet
+    jsr plMkRef
+    jsr plPutCell
     clc
-    adc plzTmp                   // 18 * n
-    sta plzTmp
-    lda #<PL_S_VAR
-    clc
-    adc plzTmp
-    sta plzPtr
-    lda #>PL_S_VAR
-    adc #0
-    sta plzPtr+1
+pnvRet:
     rts
 
 // ==========================================
 //  plParseExpr -- precedence climbing
 //  In:  A = the max precedence (x10)
-//  Out: C=0: plzV = the term; C=1: a syntax error
+//  Out: C=0: plzV = the term; C=1: a syntax error, or PL_S_ERR says why
 // ==========================================
 plParseExpr:
-    ldx PL_S_SDEPTH              // this level's slot holds the caller's max
+    tsx                          // the task's stack must have room for one more level
+    cpx #PL_STACK_FLOOR
+    bcc plPeDeep
+    ldx PL_S_SDEPTH
+    cpx #PL_S_SDMAX
+    bcs plPeDeep
     sta PL_S_PR1
-    lda PL_S_PMAX
+    lda PL_S_PMAX                // this level's slot holds the caller's max
     sta PL_S_PMAXSTK,x
     lda PL_S_PR1
     sta PL_S_PMAX
     inc PL_S_SDEPTH
-    lda PL_S_SDEPTH
-    cmp #PL_S_SDMAX
-    bcs plPeErr
     jsr plParsePrimary
     bcs plPeErr
 plPeLoop:
@@ -838,7 +840,7 @@ plPeLoop:
     cmp #TOK_ATOM
     bne plPeDone
     lda PL_S_TV
-    cmp PL_S_ATOM_COMMA
+    cmp #ATM_COMMA
     beq plPeComma
     ldx #0                       // an infix operator
     jsr plOpFind
@@ -861,13 +863,13 @@ plPeRMax:
     sta PL_S_PR1                 // the right side's max, over the frame push
     jsr plAdvance
     jsr plPushFrame              // (pmax, op, lhs)
-    bcs plPeErr
     lda PL_S_PR1
     sta PL_S_PMAX
     jsr plParseExpr
     bcs plPeErr
     jsr plPopFrame               // plzW = lhs, PL_S_PMAX restored
-    jsr plPeApply                // X=0: lhs is in plzW
+    lda PL_S_OPAT
+    jsr plMkOp2                  // op(lhs, rhs)
     bcs plPeErr
     jmp plPeLoop
 plPeDone:
@@ -877,141 +879,193 @@ plPeDone:
     sta PL_S_PMAX
     clc
     rts
+plPeDeep:
+    :PLERR(PL_E_DEEP)
 plPeErr:
     sec
     rts
 
-//  plPeComma -- a conjunction: ',' chains iteratively, so a body costs no parser depth
-//  Only when the comma applies at this level (100 <= the max); otherwise it is the
-//  caller's to handle. The chain is left-leaning (a, b, c -> ','(','(a, b), c)), which
-//  writeq prints back as a, b, c: the operator's xfy limits leave both sides unwrapped.
+//  plPeComma -- a conjunction, built top-down: ','(lhs, hole), then each further
+//  element is either the last (it fills the hole) or the left side of a new ','
+//  node that fills it. Only when the comma applies at this level (100 <= the max);
+//  otherwise it is the caller's to handle. The chain's root is this level's
+//  PL_S_CLHSSTK slot; the hole is on the task stack while an element is read, since
+//  the element may hold a chain of its own.
 plPeComma:
     lda PL_S_PMAX
     cmp #100
     bcc plPeDone                 // below the comma's level: not ours
     jsr plAdvance
-    ldx PL_S_SDEPTH              // this level's slot: a nested comma has its own
-    dex
+    lda #ATM_COMMA
+    jsr plMkHole                 // plzV = ','(lhs, hole), PL_S_CHAIN = the hole
+    bcs plPeErr
+    lda PL_S_SDEPTH              // this level's root slot: 2 x (the depth - 1)
+    asl
+    tax
     lda plzV
-    sta PL_S_CLHSSTK,x
+    sta PL_S_CLHSSTK-2,x
     lda plzV+1
-    sta PL_S_CLHSSTK+1,x
+    sta PL_S_CLHSSTK-1,x
+plPcElem:
+    lda PL_S_CHAIN+1             // the hole, over the element's own parse
+    pha
+    lda PL_S_CHAIN
+    pha
     lda #99                      // the element: below the comma
     jsr plParseExpr
+    pla
+    sta PL_S_CHAIN
+    pla
+    sta PL_S_CHAIN+1
     bcs plPeErr
-    ldx PL_S_SDEPTH
-    dex
-    lda PL_S_CLHSSTK+1,x
-    sta plzW+1
-    lda PL_S_CLHSSTK,x
-    sta plzW
-    lda PL_S_ATOM_COMMA
-    jsr plMkOp2
+    jsr plCurTok
     bcs plPeErr
+    lda PL_S_TT
+    cmp #TOK_ATOM
+    bne plPcLast
+    lda PL_S_TV
+    cmp #ATM_COMMA
+    bne plPcLast
+    jsr plAdvance                // another element: a node of its own fills the hole
+    lda PL_S_CHAIN+1
+    pha
+    lda PL_S_CHAIN
+    pha
+    lda #ATM_COMMA
+    jsr plMkHole                 // plzV = ','(element, hole'), PL_S_CHAIN = hole'
+    pla
+    sta plzIdx
+    pla
+    sta plzIdx+1
+    bcs plPeErr
+    jsr plPutCell                // the old hole holds the new node
+    jmp plPcElem
+plPcLast:
+    lda PL_S_CHAIN               // the last element fills the hole
+    sta plzIdx
+    lda PL_S_CHAIN+1
+    sta plzIdx+1
+    jsr plPutCell
+    lda PL_S_SDEPTH              // the chain is the term this level has read so far
+    asl
+    tax
+    lda PL_S_CLHSSTK-2,x
+    sta plzV
+    lda PL_S_CLHSSTK-1,x
+    sta plzV+1
     jmp plPeLoop
-
-//  plPeApply -- the compound op(lhs, rhs) from PL_S_OPAT, plzW (lhs), plzV (rhs)
-plPeApply:
-    lda PL_S_OPAT
-    jmp plMkOp2
 
 //  plMkOp2 -- the compound op(lhs, rhs)
 //  In:  A = the atom id, plzW = lhs, plzV = rhs
 //  Out: C=0: plzV = the compound; C=1: out of memory
-//  Clobbers: A, X, Y, plzIdx, plzPtr, plzTmp, plzTmp2 (plzW survives)
+//  Clobbers: A, X, Y, plzIdx, plzPtr, plzTmp2, plzId, plzTmpW, PL_S_PR1, PL_S_PR2
+//  (plzW survives)
 plMkOp2:
-    sta PL_S_OPAT
-    lda plzV
-    sta PL_S_PR1                 // the right operand
-    lda plzV+1
-    sta PL_S_PR1+1
-    lda PL_S_OPAT
+    ldx plzV                     // the right operand
+    stx PL_S_PR1
+    ldx plzV+1
+    stx PL_S_PR1+1
     ldx #2
     jsr plMkComp
-    bcs plPeApplyErr
-    lda plzV
-    sta PL_S_PR2                 // the term to return
-    lda plzV+1
-    sta PL_S_PR2+1
+    bcs pmoRet
+    jsr plMkSave                 // PL_S_PR2 = the term to return
     jsr plIdxInc
     lda plzW
     sta plzV
     lda plzW+1
     sta plzV+1
     jsr plPutCell
+    jmp plMkLast                 // the last argument from PL_S_PR1, plzV = the term
+
+//  plMkHole -- the compound op(lhs, hole): its second argument a fresh unbound cell
+//  that the caller fills later
+//  In:  A = the atom id, plzV = lhs
+//  Out: C=0: plzV = the compound, PL_S_CHAIN = the hole's cell index; C=1: out of memory
+//  Clobbers: A, X, Y, plzIdx, plzPtr, plzTmp2, plzId, plzTmpW, PL_S_PR1, PL_S_PR2
+plMkHole:
+    ldx plzV
+    stx PL_S_PR1
+    ldx plzV+1
+    stx PL_S_PR1+1
+    ldx #2
+    jsr plMkComp
+    bcs pmoRet
+    jsr plMkSave
+    jsr plIdxInc                 // the first argument: lhs
+    lda PL_S_PR1
+    sta plzV
+    lda PL_S_PR1+1
+    sta plzV+1
+    jsr plPutCell
+    jsr plIdxInc                 // the second: the hole, a REF to itself until filled
+    lda plzIdx
+    sta PL_S_CHAIN
+    lda plzIdx+1
+    sta PL_S_CHAIN+1
+    jsr plMkRef
+    jsr plPutCell
+    jmp plMkDone
+
+//  plMkSave -- PL_S_PR2 = plzV (a compound just made); plMkLast -- the next argument
+//  cell gets PL_S_PR1; plMkDone -- plzV = PL_S_PR2, C=0
+plMkSave:
+    lda plzV
+    sta PL_S_PR2
+    lda plzV+1
+    sta PL_S_PR2+1
+    rts
+plMkLast:
     jsr plIdxInc
     lda PL_S_PR1
     sta plzV
     lda PL_S_PR1+1
     sta plzV+1
     jsr plPutCell
+plMkDone:
     lda PL_S_PR2
     sta plzV
     lda PL_S_PR2+1
     sta plzV+1
     clc
-    rts
-plPeApplyErr:
-    sec
+pmoRet:
     rts
 
-//  plPushFrame -- push (PL_S_PMAX, PL_S_OPAT, plzV) on the frame stack
+//  plPushFrame -- this level's frame = (PL_S_PMAX, PL_S_OPAT, plzV)
+//  plPopFrame  -- PL_S_PMAX and PL_S_OPAT back, plzW = the saved left operand
+//  A frame is 4 bytes at 4 x (the depth - 1); plParseExpr has checked the depth.
 plPushFrame:
-    ldy PL_S_SDEPTH
-    dey                          // the frame of this level: the depth counts this call
-    cpy #PL_S_SDMAX
-    bcs ppfFull
-    jsr plFramePtr
-    ldy #0
+    jsr plFrameX
     lda PL_S_PMAX
-    sta (plzPtr),y
-    iny
+    sta PL_S_SFRAME,x
     lda PL_S_OPAT
-    sta (plzPtr),y
-    iny
+    sta PL_S_SFRAME+1,x
     lda plzV
-    sta (plzPtr),y
-    iny
+    sta PL_S_SFRAME+2,x
     lda plzV+1
-    sta (plzPtr),y
-    clc
-    rts
-ppfFull:
-    sec
+    sta PL_S_SFRAME+3,x
     rts
 
-//  plPopFrame -- pop: PL_S_PMAX and PL_S_OPAT restored, plzW = the saved left operand
 plPopFrame:
-    ldy PL_S_SDEPTH
-    dey
-    jsr plFramePtr
-    ldy #0
-    lda (plzPtr),y
+    jsr plFrameX
+    lda PL_S_SFRAME,x
     sta PL_S_PMAX
-    iny
-    lda (plzPtr),y
+    lda PL_S_SFRAME+1,x
     sta PL_S_OPAT
-    iny
-    lda (plzPtr),y
+    lda PL_S_SFRAME+2,x
     sta plzW
-    iny
-    lda (plzPtr),y
+    lda PL_S_SFRAME+3,x
     sta plzW+1
     rts
 
-//  plFramePtr -- plzPtr = the address of frame Y (4 bytes each)
-plFramePtr:
-    tya
+plFrameX:
+    lda PL_S_SDEPTH
     asl
-    asl                          // 4 * y
-    sta plzTmp
-    lda #<PL_S_SFRAME
-    clc
-    adc plzTmp
-    sta plzPtr
-    lda #>PL_S_SFRAME
-    adc #0
-    sta plzPtr+1
+    asl
+    tax
+    dex
+    dex
+    dex
+    dex
     rts
 
 // ==========================================
@@ -1053,12 +1107,8 @@ ppAtom:
     ldx #1                       // a prefix operator?
     jsr plOpFind
     bcs ppPlainAtom
-    sta plzTmp                   // its precedence
-    stx plzTmp2                  // the type
-    lda PL_S_TV
-    sta PL_S_OPAT
-    lda plzTmp
-    ldx plzTmp2
+    ldy PL_S_TV                  // A = its precedence, X = its type
+    sty PL_S_OPAT
     cpx #OT_FY
     beq ppPreMax
     sec
@@ -1069,8 +1119,6 @@ ppPreMax:
     sta PL_S_PR1                 // the operand's max, over the frame push
     jsr plAdvance
     jsr plPushFrame
-    bcc *+5
-    jmp ppErr
     lda PL_S_PR1
     sta PL_S_PMAX
     jsr plParseExpr
@@ -1086,22 +1134,8 @@ ppPreMax:
     jsr plMkComp
     bcc *+5
     jmp ppErr
-    lda plzV
-    sta PL_S_PR2
-    lda plzV+1
-    sta PL_S_PR2+1
-    jsr plIdxInc
-    lda PL_S_PR1
-    sta plzV
-    lda PL_S_PR1+1
-    sta plzV+1
-    jsr plPutCell
-    lda PL_S_PR2
-    sta plzV
-    lda PL_S_PR2+1
-    sta plzV+1
-    clc
-    rts
+    jsr plMkSave
+    jmp plMkLast                 // the operand into the argument cell, plzV = op(x)
 //  ppPlainAtom -- an atom on its own, or a functor with an argument list
 ppPlainAtom:
     lda PL_S_TV
@@ -1134,6 +1168,8 @@ ppArgLoop:
     bcc *+5
     jmp ppArgErr2
     jsr plPushArg
+    bcc *+5
+    jmp ppArgErr2
     tsx
     inc $0101,x
     lda $0101,x
@@ -1147,7 +1183,7 @@ ppArgLoop:
     cmp #TOK_ATOM
     bne ppArgEnd
     lda PL_S_TV
-    cmp PL_S_ATOM_COMMA
+    cmp #ATM_COMMA
     bne ppArgEnd
     jsr plAdvance
     jmp ppArgLoop
@@ -1248,9 +1284,11 @@ ppParen:
     jsr plAdvance
     clc
     rts
-//  ppList -- [e1, e2, ... | tail]
-//  The elements and the tail go on the argument stack, then the '.'/2 chain is built
-//  from the right: the elements are popped in reverse, each a cons cell of three cells.
+//  ppList -- [e1, e2, ... | tail], built top-down: each element is a '.'(e, hole)
+//  node whose hole the next node, the tail or [] fills. The list's root and its open
+//  hole live on the task stack while the elements are read (an element may hold a
+//  list of its own): after tsx, $0101,x/$0102,x are the hole (hi, lo) and
+//  $0103,x/$0104,x the root (hi, lo).
 ppList:
     jsr plAdvance                // '['
     jsr plCurTok
@@ -1260,117 +1298,97 @@ ppList:
     cmp #TOK_RB
     bne ppLstGo
     jsr plAdvance                // [] is the atom []
-    lda PL_S_ATOM_NIL
+    lda #ATM_NIL
     jsr plMkAtom
     clc
     rts
 ppLstGo:
-    lda #0
-    pha                          // the element count
-ppLstElem:
     lda #99
     jsr plParseExpr
     bcc *+5
-    jmp ppLstErr2
-    jsr plPushArg
-    tsx
-    inc $0101,x
-    lda $0101,x
-    cmp #PL_S_ARGMAX
+    jmp ppErr
+    lda #ATM_DOT
+    jsr plMkHole                 // plzV = '.'(e1, hole), PL_S_CHAIN = the hole
     bcc *+5
-    jmp ppLstErr2
+    jmp ppErr
+    lda plzV                     // the root
+    pha
+    lda plzV+1
+    pha
+    lda PL_S_CHAIN               // the open hole
+    pha
+    lda PL_S_CHAIN+1
+    pha
+ppLstNext:
     jsr plCurTok
-    bcc *+5
-    jmp ppLstErr2
+    bcs ppLstErr4
     lda PL_S_TT
     cmp #TOK_ATOM
     bne ppLstTail
     lda PL_S_TV
-    cmp PL_S_ATOM_COMMA
+    cmp #ATM_COMMA
     bne ppLstTail
-    jsr plAdvance
-    jmp ppLstElem
+    jsr plAdvance                // another element: its node fills the open hole
+    lda #99
+    jsr plParseExpr
+    bcs ppLstErr4
+    lda #ATM_DOT
+    jsr plMkHole
+    bcs ppLstErr4
+    jsr ppLstFill                // the open hole holds the new node
+    tsx                          // ... whose own hole is the open one now
+    lda PL_S_CHAIN
+    sta $0102,x
+    lda PL_S_CHAIN+1
+    sta $0101,x
+    jmp ppLstNext
 ppLstTail:
     lda PL_S_TT
     cmp #TOK_BAR
     beq ppLstBar
     cmp #TOK_RB
-    beq *+5
-    jmp ppLstErr2
+    bne ppLstErr4
     jsr plAdvance
-    lda PL_S_ATOM_NIL            // a proper list: the innermost tail is []
+    lda #ATM_NIL                 // a proper list: its last hole is []
     jsr plMkAtom
-    jmp ppLstBuild
+    jmp ppLstClose
 ppLstBar:
     jsr plAdvance
     lda #99
     jsr plParseExpr
-    bcc *+5
-    jmp ppLstErr2
+    bcs ppLstErr4
     jsr plCurTok
-    bcc *+5
-    jmp ppLstErr2
+    bcs ppLstErr4
     lda PL_S_TT
     cmp #TOK_RB
-    beq *+5
-    jmp ppLstErr2
+    bne ppLstErr4
     jsr plAdvance
-ppLstBuild:
-    lda plzV
-    sta PL_S_PR1                 // the tail built so far
-    lda plzV+1
-    sta PL_S_PR2
-    tsx
-    lda $0101,x
-    sta PL_S_ARGC
-    pla                          // the count, off the stack
-ppLstCons:
-    lda PL_S_ARGC
-    beq ppLstDone
-    dec PL_S_ARGC
-    lda #3                       // the header and the two arguments
-    jsr plAllocCells
-    bcc *+5
-    jmp ppLstErr
-    lda plzIdx
-    sta PL_S_ARGHDR
-    lda plzIdx+1
-    sta PL_S_ARGHDR+1
-    lda PL_S_ATOM_DOT
-    ldx #2
-    jsr plHdrWord
-    jsr plPutCell
-    jsr plIdxInc
-    jsr plPopArg                 // this element
-    jsr plPutCell
-    jsr plIdxInc
-    lda PL_S_PR1
-    sta plzV
-    lda PL_S_PR2
+ppLstClose:
+    jsr ppLstFill                // the tail fills the last hole
+    pla
+    pla
+    pla
     sta plzV+1
-    jsr plPutCell
-    lda PL_S_ARGHDR              // the new tail is this cell
-    sta plzIdx
-    lda PL_S_ARGHDR+1
-    sta plzIdx+1
-    jsr plMkStr
-    lda plzV
-    sta PL_S_PR1
-    lda plzV+1
-    sta PL_S_PR2
-    jmp ppLstCons
-ppLstDone:
-    lda PL_S_PR1
+    pla
     sta plzV
-    lda PL_S_PR2
-    sta plzV+1
     clc
     rts
-ppLstErr2:
-    pla                          // drop the count
-ppLstErr:
+ppLstErr4:
+    pla
+    pla
+    pla
+    pla
     sec
     rts
+
+//  ppLstFill -- the open hole (on the stack, above this call's return address) := plzV
+ppLstFill:
+    tsx
+    lda $0104,x
+    sta plzIdx
+    lda $0103,x
+    sta plzIdx+1
+    jmp plPutCell
 
 ppErr:
     sec
@@ -1378,140 +1396,133 @@ ppRet:
     rts
 
 // ==========================================
-//  plAtomsInit -- intern the atoms the reader and the tables need
-//  Out: C=0: every operator name is interned and plOpIds filled; C=1: the table or
-//       the name pool is full
+//  plAtomsInit -- intern the atoms the interpreter knows by id
+//  Out: C=0: every name in plAtomNames is interned; C=1: the table or the pool is full
+//  The table is empty when this runs, so each name gets the id of its place in the list
+//  (ATM_*): the operators first, 0 .. ATM_NOPS-1, so an operator's id indexes its row
+//  in the operator tables.
 // ==========================================
 plAtomsInit:
-    lda #0
-    sta PL_S_PR1
-plAiLoop:
-    lda PL_S_PR1
-    asl
-    tax
-    lda plOpNames,x
+    :PLPTR(plzLP, plAtomNames)
+paiNext:
+    ldy #0
+    lda (plzLP),y
+    beq paiDone                  // the empty name ends the list
+    lda plzLP
     sta kPtr
-    lda plOpNames+1,x
+    lda plzLP+1
     sta kPtr+1
     jsr plAtomIntern
-    :PLBCS(plAtomsErr)
-    ldx PL_S_PR1
-    lda plzId
-    sta plOpIds,x
-    inc PL_S_PR1
-    lda PL_S_PR1
-    cmp #PL_OPCOUNT
-    bcc plAiLoop
-    :PLINTERNTO(plNameDot, PL_S_ATOM_DOT)
-    :PLINTERNTO(plNameNil, PL_S_ATOM_NIL)
-    :PLINTERNTO(plNameComma, PL_S_ATOM_COMMA)
-    :PLINTERNTO(plNameNot, PL_S_ATOM_NOT)
-    :PLINTERNTO(plNameNotA, PL_S_ATOM_NOTA)
-    :PLINTERNTO(plNameIf, PL_S_ATOM_IF)
-    :PLINTERNTO(plNameTrue, PL_S_ATOM_TRUE)
-    clc
-    rts
-plAtomsErr:
+    bcs paiRet
+    lda plzLP                    // on past the name and its NUL
+    sta kPtr
+    lda plzLP+1
+    sta kPtr+1
+    jsr kStrlen
     sec
+    adc plzLP
+    sta plzLP
+    bcc paiNext
+    inc plzLP+1
+    jmp paiNext
+paiDone:
+    clc
+paiRet:
     rts
 
-//  the graphic alphabet of a symbolic atom: the backslash is $A0 (prolog.fnt's)
+//  the graphic alphabet of a symbolic atom: the backslash is $A0 (prolog.fnt's), the
+//  caret the C64's up-arrow key ($1E)
 plGraphic:
-    .byte $2b, $2d, $2a, $2f, $3c, $3e, $3d, $3a, $a0
+    .byte $2b, $2d, $2a, $2f, $3c, $3e, $3d, $3a, $a0, $2e, $1e
     .byte 0
 
-//  the operator table: names, types, precedences (x10), and the ids filled at start
-plOpNames:
-    .word plOpN1, plOpN2, plOpN3, plOpN4, plOpN5, plOpN6, plOpN7, plOpN8
-    .word plOpN9, plOpN10, plOpN11, plOpN12, plOpN13, plOpN14, plOpN15, plOpN16
-    .word plOpN17, plOpN18, plOpN19, plOpN20, plOpN21, plOpN22, plOpN23, plOpN24
-//  the comma is listed yfx: the reader builds a ',' chain left-leaning (plPeComma), so
-//  the writer prints it the same way and the text round-trips
-plOpTypeTab:
-    .byte OT_XFX, OT_XFX, OT_XFY, OT_XFY, OT_YFX, OT_FY
+//  the atoms the interpreter knows by id, in id order (ATM_* in prolog-data.inc)
+plAtomNames:
+    .text ":-"                         // 0   xfx 1200
+    .byte 0
+    .text "-->"                        // 1   xfx 1200
+    .byte 0
+    .text ";"                          // 2   xfy 1100
+    .byte 0
+    .text "->"                         // 3   xfy 1050
+    .byte 0
+    .text ","                          // 4   xfy 1000
+    .byte 0
+    .byte $a0, $2b, 0                  // 5   \+  fy 900
+    .text "="                          // 6   xfx 700
+    .byte 0
+    .byte $a0, $3d, 0                  // 7   \=
+    .text "=="                         // 8
+    .byte 0
+    .byte $a0, $3d, $3d, 0             // 9   \==
+    .text "is"                         // 10
+    .byte 0
+    .text "<"                          // 11
+    .byte 0
+    .text ">"                          // 12
+    .byte 0
+    .text "=<"                         // 13
+    .byte 0
+    .text ">="                         // 14
+    .byte 0
+    .text "=:="                        // 15
+    .byte 0
+    .byte $3d, $a0, $3d, 0             // 16  =\=
+    .text "=.."                        // 17
+    .byte 0
+    .text "+"                          // 18  yfx 500
+    .byte 0
+    .text "-"                          // 19  yfx 500, and fy 200
+    .byte 0
+    .text "*"                          // 20  yfx 400
+    .byte 0
+    .text "/"                          // 21
+    .byte 0
+    .text "//"                         // 22
+    .byte 0
+    .text "mod"                        // 23
+    .byte 0
+    .byte $1e, 0                       // 24  ^  xfy 200 (the up-arrow key)
+    .text "."                          // 25
+    .byte 0
+    .text "[]"                         // 26
+    .byte 0
+    .text "not"                        // 27
+    .byte 0
+    .text "true"                       // 28
+    .byte 0
+    .byte 0
+
+//  the operator table, one row per operator atom: the type (0 = none) and the
+//  precedence x10, infix and prefix
+plOpInType:
+    .byte OT_XFX, OT_XFX, OT_XFY, OT_XFY, OT_XFY, 0
     .byte OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX
-    .byte OT_XFX, OT_XFX, OT_XFX
+    .byte OT_XFX, OT_XFX, OT_XFX, OT_XFX
     .byte OT_YFX, OT_YFX
     .byte OT_YFX, OT_YFX, OT_YFX, OT_YFX
-    .byte OT_FY
-plOpPrecTab:
-    .byte 120, 120, 110, 105, 100, 90
+    .byte OT_XFY
+plOpInPrec:
+    .byte 120, 120, 110, 105, 100, 0
     .byte 70, 70, 70, 70, 70, 70, 70, 70
-    .byte 70, 70, 70
+    .byte 70, 70, 70, 70
     .byte 50, 50
     .byte 40, 40, 40, 40
     .byte 20
-plOpIds:
-    .fill PL_OPCOUNT, 0
-
-plOpN1:  .text ":-"
+plOpPreType:
+    .byte 0, 0, 0, 0, 0, OT_FY
+    .byte 0, 0, 0, 0, 0, 0, 0, 0
+    .byte 0, 0, 0, 0
+    .byte 0, OT_FY
+    .byte 0, 0, 0, 0
     .byte 0
-plOpN2:  .text "-->"
+plOpPrePrec:
+    .byte 0, 0, 0, 0, 0, 90
+    .byte 0, 0, 0, 0, 0, 0, 0, 0
+    .byte 0, 0, 0, 0
+    .byte 0, 20
+    .byte 0, 0, 0, 0
     .byte 0
-plOpN3:  .text ";"
-    .byte 0
-plOpN4:  .text "->"
-    .byte 0
-plOpN5:  .text ","
-    .byte 0
-plOpN6:  .byte $a0, $2b         // \+ (the backslash is prolog.fnt's $A0)
-    .byte 0
-plOpN7:  .text "="
-    .byte 0
-plOpN8:  .byte $a0, $3d         // \=
-    .byte 0
-plOpN9:  .text "=="
-    .byte 0
-plOpN10: .byte $a0, $3d, $3d     // \==
-    .byte 0
-plOpN11: .text "is"
-    .byte 0
-plOpN12: .text "<"
-    .byte 0
-plOpN13: .text ">"
-    .byte 0
-plOpN14: .text "=<"
-    .byte 0
-plOpN15: .text ">="
-    .byte 0
-plOpN16: .text "=:="
-    .byte 0
-plOpN17: .byte $3d, $a0, $3d     // =\=
-    .byte 0
-plOpN18: .text "+"
-    .byte 0
-plOpN19: .text "-"
-    .byte 0
-plOpN20: .text "*"
-    .byte 0
-plOpN21: .text "/"
-    .byte 0
-plOpN22: .text "//"
-    .byte 0
-plOpN23: .text "mod"
-    .byte 0
-plOpN24: .text "-"
-    .byte 0
-
-//  the atoms the reader adds to the operator names
-plNameDot:
-    .text "."
-    .byte 0
-plNameNil:
-    .text "[]"
-    .byte 0
-plNameComma:
-    .text ","
-    .byte 0
-plNameNot:
-    .byte $a0, $2b
-    .byte 0
-plNameNotA:
-    .text "not"
-    .byte 0
-plNameIf:
-    .text ":-"
-    .byte 0
-plNameTrue:
-    .text "true"
-    .byte 0
+.assert "prolog: the operator tables have one row per operator atom",
+        (plOpInPrec - plOpInType == ATM_NOPS && plOpPreType - plOpInPrec == ATM_NOPS &&
+         plOpPrePrec - plOpPreType == ATM_NOPS) ? 1 : 0, 1

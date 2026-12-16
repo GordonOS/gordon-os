@@ -1,14 +1,9 @@
 """py65 test of the prolog task's clause database: assert/asserta, clause/2, retract,
 retractall and abolish.
 
-The built tasks-out/prolog.bin answers the hidden `selftest.` line with hex lines
-(plStDb in src/tasks/dynamic/prolog.inc), with the kernel API served by
-tools/py65prolog.py. The database checks run on a fresh atom table in which the
-operator names take ids 0-22, then '.' = 23, '[]' = 24, not = 25, true = 26, and the
-test's own names p = 27, a = 28, b = 29, z = 30. So ATM(x) = $4000 + the id, and
-ATM(z) = $401e, ATM(a) = $401c, ATM(true) = $401a.
-
-What is checked:
+The built tasks-out/prolog.bin is booted to its prompt by tools/py65prolog.py's
+Machine; every term is read by the task's own reader and the database routines are
+called by their labels (plDbAssert, plDbClause ...). What is checked:
 
 * assertz appends and asserta prepends: p(a), p(b), then asserta p(z) is three
   clauses and clause(p(X), B) answers the asserta'd one first;
@@ -18,7 +13,17 @@ What is checked:
   the fact with the same head alone;
 * retractall(Head) removes every clause of the predicate and binds nothing;
 * abolish(Head) drops the predicate: the count, retract and clause calls all fail;
-* a number and an unbound variable are not clauses: assert refuses both.
+* a number and an unbound variable are not clauses: assert refuses both;
+* abolish takes the record out of its bucket chain: a predicate that hashes to the same
+  bucket then takes the freed record, and both lookups still end;
+* retract(Head) is retract((Head :- true)): it removes a fact, never a rule;
+* assert stores a copy: binding the caller's variable afterwards leaves the stored
+  clause alone, and what the clause built is kept when a console line gives the
+  heap back;
+* the renamer copies a term exactly, its variables fresh: a compound or a number after
+  a variable, a variable after a compound, shared variables, lists and LONGs;
+* a clause of 17 variables matches; one with more than the copy's map holds is refused
+  with "too many variables", never stored and never a quiet no-match.
 
 Usage: python tests/py65/prolog_db.py [root]
 """
@@ -29,7 +34,7 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-from py65prolog import Session  # noqa: E402
+from py65prolog import Machine  # noqa: E402
 
 fails = 0
 
@@ -41,47 +46,155 @@ def check(name, cond, detail=""):
         fails += 1
 
 
-def selftest(reply):
-    out = {}
-    for line in reply.strip().splitlines():
-        fields = line.split()
-        if fields:
-            out[fields[0]] = fields[1:]
-    return out
+m = Machine().boot()
 
 
-s = Session(["selftest.", "halt."])
-s.run()
-st = selftest(s.replies[0])
-names = ["db%d" % i for i in range(1, 10)]
-check("the database checks were printed",
-      [k for k in st if k.startswith("db")] == names, s.replies[0])
+def op(label, text):
+    """A database routine on the term `text`: its C (True = refused / no match)."""
+    v = m.parse(text)
+    assert v is not None, text
+    m.set_word("plzV", v)
+    return m.call(label)
 
-check("assertz p(a), p(b) and asserta p(z): three clauses (C=0, count 3)",
-      st.get("db1") == ["00", "0003"], st.get("db1"))
-check("clause(p(X), B) answers the asserta'd clause first: X = z ($401e), B = true"
-      " ($401a)",
-      st.get("db2") == ["00", "401e", "401a"], st.get("db2"))
-check("retract(p(b)) removes the clause once: C=0, then C=1 for the second call, and"
-      " two clauses are left",
-      st.get("db3") == ["00", "01", "0002"], st.get("db3"))
 
-db4 = st.get("db4") or []
-check("a rule r(a) :- p(a) and a fact r(a) are two clauses", db4[:1] == ["0002"], db4)
+def count(text):
+    """plDbCount: the clause count, or None when the predicate does not exist."""
+    return None if op("plDbCount", text) else m.word("PL_S_DBN")
+
+
+def clause(head, body="B."):
+    """clause(Head, Body): None when nothing matches, else (Head, Body) written."""
+    h = m.parse(head)
+    b = m.parse(body)
+    m.set_word("plzV", h)
+    m.set_word("plzW", b)
+    if m.call("plDbClause"):
+        return None
+    return m.write(h), m.write(b)
+
+
+c = [op("plDbAssert", "p(a)."), op("plDbAssert", "p(b)."), op("plDbAsserta", "p(z).")]
+check("assertz p(a), p(b) and asserta p(z): three clauses",
+      c == [False] * 3 and count("p(_).") == 3, (c, count("p(_).")))
+check("clause(p(X), B) answers the asserta'd clause first: p(z), B = true",
+      clause("p(X).") == ("p(z)", "true"), clause("p(X)."))
+check("retract(p(b)) removes the clause once: C=0, then C=1, and two are left",
+      [op("plDbRetract", "p(b)."), op("plDbRetract", "p(b).")] == [False, True]
+      and count("p(_).") == 2)
+
+op("plDbAssert", "r(a) :- p(a).")
+op("plDbAssert", "r(a).")
+check("a rule r(a) :- p(a) and a fact r(a) are two clauses", count("r(_).") == 2)
 check("retract by head and body: the wrong body does not match (C=1)",
-      db4[1:2] == ["01"], db4)
+      op("plDbRetract", "r(a) :- p(b)."))
 check("... and the matching rule is removed (C=0), leaving one clause",
-      db4[2:4] == ["00", "0001"], db4)
-check("clause(r(X), B) on the fact that is left: X = a ($401c), B = true ($401a)",
-      st.get("db5") == ["00", "401c", "401a"], st.get("db5"))
+      not op("plDbRetract", "r(a) :- p(a).") and count("r(_).") == 1)
+check("clause(r(X), B) on the fact that is left: r(a), B = true",
+      clause("r(X).") == ("r(a)", "true"), clause("r(X)."))
 check("retractall(r(_)) leaves the predicate empty (C=0, count 0)",
-      st.get("db6") == ["00", "0000"], st.get("db6"))
+      not op("plDbRetractAll", "r(_).") and count("r(_).") == 0)
 check("abolish(p(_)) succeeds, and the predicate is gone (its count fails)",
-      st.get("db7") == ["00", "01"], st.get("db7"))
+      not op("plDbAbolish", "p(_).") and count("p(_).") is None)
 check("assert(1) and assert(X) are refused (C=1 each)",
-      st.get("db8") == ["01", "01"], st.get("db8"))
-check("after the abolish, retract(p(a)) and clause(p(X), B) both fail (C=1)",
-      st.get("db9") == ["01", "01"], st.get("db9"))
+      op("plDbAssert", "1.") and op("plDbAssert", "X."))
+check("after the abolish, retract(p(a)) and clause(p(X), B) both fail",
+      op("plDbRetract", "p(a).") and clause("p(X).") is None)
+
+# --- abolish, then a predicate in the same bucket ----------------------------
+m = Machine().boot()
+op("plDbAssert", "p(a).")
+p_id = m.atom("p")
+while m.byte("PL_S_ATOMCOUNT") < p_id + 32:      # the next atom hashes with p/1
+    m.atom("j%d" % m.byte("PL_S_ATOMCOUNT"))
+m.atom("k0")
+op("plDbAbolish", "p(_).")
+op("plDbAssert", "k0(a).")
+check("after abolish(p(_)), k0/1 (same bucket) takes the freed record: k0 has one"
+      " clause and p is gone", count("k0(_).") == 1 and count("p(_).") is None,
+      (count("k0(_)."), count("p(_).")))
+
+# --- retract(Head) removes facts only -----------------------------------------
+m = Machine().boot()
+op("plDbAssert", "r(a) :- p(a).")
+check("retract(r(a)) leaves the rule r(a) :- p(a) alone (C=1, still one clause)",
+      op("plDbRetract", "r(a).") and count("r(_).") == 1)
+op("plDbAssert", "r(a).")
+check("... and removes the fact r(a)", not op("plDbRetract", "r(a).") and count("r(_).") == 1)
+
+# --- assert stores a copy ------------------------------------------------------
+m = Machine().boot()
+v = m.parse("q(X).")
+m.set_word("plzV", v)
+m.call("plDbAssert")
+keep_ok = m.word("PL_S_HEAPKEEP") == m.word("plzHeapTop")
+x = m.cell((v & 0x1FFF) + 1)
+zz = m.parse("zz.")
+m.set_word("plzV", x)
+m.set_word("plzW", zz)
+m.call("plUnify")
+check("binding X after assert(q(X)) leaves the stored clause q(_)",
+      clause("q(Y).") == ("q(_A)", "true"), clause("q(Y)."))
+check("after the assert, the heap a console line resets to is the top it left"
+      " (PL_S_HEAPKEEP)", keep_ok)
+
+# --- the clause order, through the last-node pointer ---------------------------
+m = Machine().boot()
+
+
+def drain(name):
+    """retract(name(X)) until it fails: the X values, in the order they come off."""
+    out = []
+    while True:
+        v = m.parse("%s(X)." % name)
+        m.set_word("plzV", v)
+        if m.call("plDbRetract"):
+            return out
+        out.append(m.write(m.cell((v & 0x1FFF) + 1)))
+
+
+for i in (1, 2, 3):
+    op("plDbAssert", "o(%d)." % i)
+op("plDbRetract", "o(3).")              # the last one goes: o(2) is the last now
+op("plDbAssert", "o(4).")
+op("plDbAsserta", "o(0).")
+op("plDbRetract", "o(1).")              # one in the middle
+op("plDbAssert", "o(5).")
+check("assertz after retracting the last clause, asserta, a middle retract, assertz:"
+      " the order is 0 2 4 5", drain("o") == ["0", "2", "4", "5"], drain("o"))
+op("plDbAsserta", "e(1).")             # asserta into an empty list, then assertz
+op("plDbAssert", "e(2).")
+check("asserta into an empty list, then assertz: 1 2", drain("e") == ["1", "2"])
+op("plDbAssert", "e(3).")              # the list was emptied by retract: assertz again
+check("an emptied list takes assertz again: 3", drain("e") == ["3"])
+
+# --- the renamer --------------------------------------------------------------
+m = Machine().boot()
+for src in ["h(f(A), B)", "g(f(A), f(B), f(A), B)", "h([A, B], [x | T])",
+            "h(100000, -100000, 2147483647, [4096 | T])", "h(A, A, f(A, g(B)), B)"]:
+    v = m.parse(src + ".")
+    m.set_word("plzV", v)
+    bad = m.call("plCopyValue", limit=500000)
+    copy = m.word("plzV")
+    check("the copy of %s is the term again" % src,
+          not bad and m.write(copy) == m.write(v) and copy != v, (m.write(copy), m.write(v)))
+v = m.parse("h(A, B).")
+m.set_word("plzV", v)
+m.call("plCopyValue")
+copy = m.word("plzV")
+check("... and its variables are fresh cells, not the original's",
+      m.cell((copy & 0x1FFF) + 1) != m.cell((v & 0x1FFF) + 1))
+
+# --- the copy's limits --------------------------------------------------------
+m = Machine().boot()
+vs = ["V%d" % i for i in range(17)]
+op("plDbAssert", "big(%s)." % ",".join(vs))
+c = clause("big(%s)." % ",".join(["_"] * 17))
+check("a clause of 17 variables is stored and matches", c is not None, c)
+m = Machine().boot()
+r = op("plDbAssert", "huge([%s])." % ",".join(["_"] * 33))   # '_' is always a fresh one
+check("one of 33 variables is refused: too many variables (PL_E_VARS = 5), and the"
+      " predicate has no clause", r and m.byte("PL_S_ERR") == 5 and not count("huge(_)."),
+      (r, m.byte("PL_S_ERR"), count("huge(_).")))
 
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)

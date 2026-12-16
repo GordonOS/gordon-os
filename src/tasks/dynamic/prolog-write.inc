@@ -13,8 +13,13 @@
 //  Operators come from the reader's own table (plOpFind), so the parens they print
 //  with are the parens the reader needs: an operator whose precedence is below the
 //  context's is wrapped once and re-written at the top level. '.'/2 is a list,
-//  an unbound variable is named _A .. _H in the order its cells first appear, and a
-//  functor whose name is an operator is quoted so the functor form reads back.
+//  an unbound variable is named _A .. _Z in the order its cells first appear, and a
+//  functor whose name is an operator is quoted so the functor form reads back. A
+//  negative number after a symbolic operator is spaced from it (a - -1, not a--1).
+//
+//  A list or a right-leaning chain (',', ';') costs the work stack nothing as it goes;
+//  a term nested deeper than the stack holds is written up to that depth and ends in
+//  " ..." (PL_S_WOVF).
 
 //  the literal strings an item prints
 .const PL_WS_RP    = 0
@@ -22,6 +27,7 @@
 .const PL_WS_RB    = 2
 .const PL_WS_BAR   = 3
 .const PL_WS_SP    = 4
+.const PL_WS_MORE  = 5
 
 // ==========================================
 //  plWriteTerm -- write plzV at the top level
@@ -38,21 +44,22 @@ plWriteAt:
     lda #0
     sta PL_S_WVN                 // no variable named yet
     sta PL_S_WN                  // an empty work stack
-    :PLPTR(PL_S_WSP, PL_S_WSTK)
-    lda plzV
-    sta plzTmp
-    lda plzV+1
-    sta plzTmp2
-    lda #0                       // PRINT_V
-    jsr plWPush
+    sta PL_S_WOVF
+    jsr plWPushV                 // PRINT_V of plzV at PL_S_PR1
 
 // ==========================================
 //  plWRun -- pop an item and do it, until the stack is empty
 // ==========================================
 plWRun:
+    lda PL_S_WOVF
+    bne plWOver
     jsr plWPop
     bcc plWGo
     rts
+plWOver:
+    lda #PL_WS_MORE              // the term went deeper than the stack: say so, and stop
+    sta PL_S_WIA
+    jmp plWItemStrGo
 plWGo:
     lda PL_S_WIK
     bne plWN1
@@ -76,40 +83,43 @@ plWN4:
 //  plWPush / plWPop -- the work stack
 //  plWPush: A = kind, PL_S_PR1 = a, plzTmp = b, plzTmp2 = c; C=1: the stack is full
 //  plWPop:  C=1: the stack is empty, else PL_S_WIK/WIA/WIB/WIC = the item
-//  Clobbers: A, Y, plzId, plzPtr (plWPush), A, Y, plzPtr (plWPop)
+//  Clobbers: A, X, plzId (plWPush); A, X (plWPop)
 // ==========================================
+//  plWPushV -- push PRINT_V for the value in plzV (A, PL_S_PR1 = the precedence)
+plWPushV:
+    lda plzV
+    sta plzTmp
+    lda plzV+1
+    sta plzTmp2
+    lda #0
+    jmp plWPush
+
+//  plWPushStr -- push PRINT_STR of the string A (PL_WS_*)
+plWPushStr:
+    sta PL_S_PR1
+    lda #1
+
 plWPush:
     sta plzId
     lda PL_S_WN
     cmp #PL_S_WSTKN
     bcc pwOk
+    sta PL_S_WOVF                // non-zero: the walk ends at the next item
     sec
     rts
 pwOk:
     inc PL_S_WN
-    lda PL_S_WSP
-    sta plzPtr
-    lda PL_S_WSP+1
-    sta plzPtr+1
-    ldy #0
+    asl                          // 4 x the index: the stack is 256 bytes, X-indexed
+    asl
+    tax
     lda plzId
-    sta (plzPtr),y
-    iny
+    sta PL_S_WSTK,x
     lda PL_S_PR1
-    sta (plzPtr),y
-    iny
+    sta PL_S_WSTK+1,x
     lda plzTmp
-    sta (plzPtr),y
-    iny
+    sta PL_S_WSTK+2,x
     lda plzTmp2
-    sta (plzPtr),y
-    lda PL_S_WSP
-    clc
-    adc #4
-    sta PL_S_WSP
-    lda PL_S_WSP+1
-    adc #0
-    sta PL_S_WSP+1
+    sta PL_S_WSTK+3,x
     clc
     rts
 
@@ -117,28 +127,17 @@ plWPop:
     lda PL_S_WN
     beq pwpEmpty
     dec PL_S_WN
-    lda PL_S_WSP
-    sec
-    sbc #4
-    sta PL_S_WSP
-    lda PL_S_WSP+1
-    sbc #0
-    sta PL_S_WSP+1
-    lda PL_S_WSP
-    sta plzPtr
-    lda PL_S_WSP+1
-    sta plzPtr+1
-    ldy #0
-    lda (plzPtr),y
+    lda PL_S_WN
+    asl
+    asl
+    tax
+    lda PL_S_WSTK,x
     sta PL_S_WIK
-    iny
-    lda (plzPtr),y
+    lda PL_S_WSTK+1,x
     sta PL_S_WIA
-    iny
-    lda (plzPtr),y
+    lda PL_S_WSTK+2,x
     sta PL_S_WIB
-    iny
-    lda (plzPtr),y
+    lda PL_S_WSTK+3,x
     sta PL_S_WIC
     clc
     rts
@@ -151,6 +150,7 @@ pwpEmpty:
 // ==========================================
 plWItemStr:
     lda PL_S_WIA
+plWItemStrGo:
     asl
     tax
     lda plWStrTab,x
@@ -158,6 +158,9 @@ plWItemStr:
     lda plWStrTab+1,x
     sta kPtr+1
     jsr kPrintString
+    lda PL_S_WOVF
+    beq *+3
+    rts                          // " ..." was the last thing written
     jmp plWRun
 
 plWItemRaw:
@@ -236,7 +239,7 @@ plWqDone:
 //  [] reads bare too.
 //  Clobbers: A, X, Y, srcPtr, plzPtr, plzPtr2, plzTmp, plzTmp2
 plWAtomQuote:
-    cmp PL_S_ATOM_NIL
+    cmp #ATM_NIL
     beq pwaqNo
     jsr plAtomSrcPtr             // srcPtr = the name
     ldy #0
@@ -287,7 +290,7 @@ plWAtomV:
     jsr plWAtomName
     jmp plWRun
 
-//  plWVar -- an unbound variable: _A .. _H, or _ once the table is full
+//  plWVar -- an unbound variable: _A .. _Z, or _ once the table is full
 plWVar:
     lda plzV
     sta PL_S_WCELL
@@ -366,7 +369,7 @@ plWStrV:
     sta PL_S_WAR
     lda plzV
     sta PL_S_WID
-    cmp PL_S_ATOM_DOT            // '.'/2 is a list
+    cmp #ATM_DOT            // '.'/2 is a list
     bne plWNotList
     lda PL_S_WAR
     cmp #2
@@ -395,9 +398,7 @@ plWParenWrap:
     lda #$28                     // '('
     jsr kPrintChar
     lda #PL_WS_RP
-    sta PL_S_PR1
-    lda #1                       // PRINT_STR
-    jsr plWPush
+    jsr plWPushStr
     lda #120
     sta PL_S_PR1
     lda PL_S_WCELL
@@ -446,17 +447,17 @@ plWRHave:
     sta PL_S_PR1
     lda #2                       // the right operand
     jsr plWGetArg
-    lda plzV
-    sta plzTmp
-    lda plzV+1
-    sta plzTmp2
-    lda #0                       // PRINT_V
-    jsr plWPush
+    jsr plWPushV                 // PRINT_V of plzV at PL_S_PR1
     lda PL_S_WID
-    cmp PL_S_ATOM_COMMA
+    cmp #ATM_COMMA
     beq plWInfComma
     jsr plWOpAlpha               // C=1: an alphabetic name, so it is spaced
+    bcs plWInfSp
+    lda #2                       // a symbolic one: spaced only from a negative number
+    jsr plWGetArg
+    jsr plWNegNum
     bcc plWInfOp
+plWInfSp:
     jsr plWPushSp
 plWInfOp:
     lda PL_S_WID
@@ -469,9 +470,7 @@ plWInfOp:
     jmp plWInfLeft
 plWInfComma:
     lda #PL_WS_COMMA
-    sta PL_S_PR1
-    lda #1                       // PRINT_STR
-    jsr plWPush
+    jsr plWPushStr
 plWInfLeft:
     lda PL_S_WT
     cmp #OT_YFX
@@ -486,13 +485,39 @@ plWLHave:
     sta PL_S_PR1
     lda #1                       // the left operand
     jsr plWGetArg
-    lda plzV
-    sta plzTmp
-    lda plzV+1
-    sta plzTmp2
-    lda #0                       // PRINT_V
-    jsr plWPush
+    jsr plWPushV                 // PRINT_V of plzV at PL_S_PR1
     jmp plWRun
+
+//  plWNegNum -- C=1 when plzV (a cell value) is a negative number
+//  Clobbers: A, Y, plzV, plzIdx, plzPtr, plzTmp, plzTmp2
+plWNegNum:
+    jsr plDeref
+    lda plzV+1
+    and #>TAG_MASK
+    cmp #>TAG_INT
+    bne pwnLong
+    lda plzV+1                   // an INT: its sign is bit 12
+    and #$10
+    bne pwnYes
+pwnNo:
+    clc
+    rts
+pwnLong:
+    cmp #>TAG_LONG
+    bne pwnNo
+    lda plzV                     // a LONG: the sign of its high word
+    sta plzIdx
+    lda plzV+1
+    and #>PAY_MASK
+    sta plzIdx+1
+    jsr plIdxInc
+    jsr plIdxInc
+    jsr plGetCell
+    lda plzV+1
+    bpl pwnNo
+pwnYes:
+    sec
+    rts
 
 //  plWOpAlpha -- C=1 when the operator in PL_S_WID is an alphabetic name
 //  Clobbers: A, X, Y, srcPtr, plzPtr, plzPtr2, plzTmp, plzTmp2
@@ -506,9 +531,7 @@ plWOpAlpha:
 //  plWPushSp -- push the single space
 plWPushSp:
     lda #PL_WS_SP
-    sta PL_S_PR1
-    lda #1                       // PRINT_STR
-    jmp plWPush
+    jmp plWPushStr
 
 // ==========================================
 //  the prefix operator: op operand, with a space so a number stays an operand
@@ -536,12 +559,7 @@ plWPreHave:
     sta PL_S_PR1
     lda #1
     jsr plWGetArg
-    lda plzV
-    sta plzTmp
-    lda plzV+1
-    sta plzTmp2
-    lda #0                       // PRINT_V
-    jsr plWPush
+    jsr plWPushV                 // PRINT_V of plzV at PL_S_PR1
     jsr plWPushSp
     lda PL_S_WID
     sta PL_S_PR1
@@ -568,9 +586,7 @@ plWFnArgs:
     lda #$28                     // '('
     jsr kPrintChar
     lda #PL_WS_RP
-    sta PL_S_PR1
-    lda #1                       // PRINT_STR
-    jsr plWPush
+    jsr plWPushStr
     lda PL_S_WAR
     sta PL_S_WI
 plWArgLoop:
@@ -583,18 +599,11 @@ plWArgLoop:
     clc
     adc #1
     jsr plWGetArg
-    lda plzV
-    sta plzTmp
-    lda plzV+1
-    sta plzTmp2
-    lda #0                       // PRINT_V
-    jsr plWPush
+    jsr plWPushV                 // PRINT_V of plzV at PL_S_PR1
     lda PL_S_WI
     beq plWArgLoop
     lda #PL_WS_COMMA
-    sta PL_S_PR1
-    lda #1                       // PRINT_STR
-    jsr plWPush
+    jsr plWPushStr
     jmp plWArgLoop
 plWArgDone:
     jmp plWRun
@@ -623,12 +632,7 @@ plWList:
     sta PL_S_PR1
     lda #1                       // the head
     jsr plWGetArg
-    lda plzV
-    sta plzTmp
-    lda plzV+1
-    sta plzTmp2
-    lda #0                       // PRINT_V
-    jsr plWPush
+    jsr plWPushV                 // PRINT_V of plzV at PL_S_PR1
     jmp plWRun
 
 //  PRINT_TAIL -- the rest of a list, its value in the item's b/c
@@ -643,7 +647,7 @@ plWItemTail:
     cmp #>TAG_ATM
     bne plWTailStr
     lda plzV
-    cmp PL_S_ATOM_NIL
+    cmp #ATM_NIL
     bne plWTailOpen
     lda #PL_SCR_RB               // ']'
     jsr kPrintChar
@@ -665,7 +669,7 @@ plWTailStr:
     cmp #2
     bne plWTailOpen
     lda plzV
-    cmp PL_S_ATOM_DOT
+    cmp #ATM_DOT
     bne plWTailOpen
     lda #0
     sta PL_S_PR1
@@ -681,22 +685,13 @@ plWTailStr:
     sta PL_S_PR1
     lda #1                       // the next head
     jsr plWGetArg
-    lda plzV
-    sta plzTmp
-    lda plzV+1
-    sta plzTmp2
-    lda #0                       // PRINT_V
-    jsr plWPush
+    jsr plWPushV                 // PRINT_V of plzV at PL_S_PR1
     lda #PL_WS_COMMA
-    sta PL_S_PR1
-    lda #1                       // PRINT_STR: the ", " that precedes them
-    jsr plWPush
+    jsr plWPushStr
     jmp plWRun
 plWTailOpen:
     lda #PL_WS_RB
-    sta PL_S_PR1
-    lda #1                       // PRINT_STR
-    jsr plWPush
+    jsr plWPushStr
     lda #99
     sta PL_S_PR1
     lda PL_S_WIB
@@ -706,9 +701,7 @@ plWTailOpen:
     lda #0                       // PRINT_V: the tail itself
     jsr plWPush
     lda #PL_WS_BAR
-    sta PL_S_PR1
-    lda #1                       // PRINT_STR: " | "
-    jsr plWPush
+    jsr plWPushStr
     jmp plWRun
 
 // ==========================================
@@ -884,7 +877,7 @@ plPow10:
 
 //  the item strings
 plWStrTab:
-    .word plWsRP, plWsComma, plWsRB, plWsBar, plWsSp
+    .word plWsRP, plWsComma, plWsRB, plWsBar, plWsSp, plWsMore
 plWsRP:
     .text ")"
     .byte 0
@@ -899,4 +892,7 @@ plWsBar:
     .byte 0
 plWsSp:
     .text " "
+    .byte 0
+plWsMore:
+    .text " ..."
     .byte 0

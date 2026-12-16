@@ -418,11 +418,11 @@ rejected.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kByteToHex`](#kbytetohex) | `$E027` | 17 | 5 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
+| [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
 | [`kStrcmp`](#kstrcmp) | `$E107` | 7 | 6 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
 | [`kReadString`](#kreadstring) | `$E060` | 3 | 3 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
+| [`kStrlen`](#kstrlen) | `$E021` | 3 | 3 | Count the characters in a null-terminated string. |
 | [`kStrcpy`](#kstrcpy) | `$E024` | 2 | 2 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
-| [`kStrlen`](#kstrlen) | `$E021` | 2 | 2 | Count the characters in a null-terminated string. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
 | [`kSkipSpaces`](#kskipspaces) | `$E075` | 0 | 0 | Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string). |
@@ -431,7 +431,7 @@ rejected.
 
 `$E027` — Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced).
 
-**17 calls** across 5 file(s):
+**16 calls** across 4 file(s):
 
 | File | Calls |
 |---|---:|
@@ -439,7 +439,6 @@ rejected.
 | `src/tasks/cmd/dir.inc` | 5 |
 | `src/tasks/cmd/ps.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kStrcmp
 
@@ -468,6 +467,13 @@ rejected.
 | `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
+### kStrlen
+
+`$E021` — Count the characters in a null-terminated string.
+
+**3 calls** across 3 file(s):
+
+
 ### kStrcpy
 
 `$E024` — Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator.
@@ -478,13 +484,6 @@ rejected.
 |---|---:|
 | `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/prolog-read.inc` | 1 |
-
-### kStrlen
-
-`$E021` — Count the characters in a null-terminated string.
-
-**2 calls** across 2 file(s):
-
 
 ### kHexDigit
 

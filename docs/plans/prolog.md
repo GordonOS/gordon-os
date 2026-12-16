@@ -26,7 +26,7 @@ Decisions already taken (not open again):
 | Storage | **read/write** from the REU filesystem, plus a **64 KB REU database file** for a database larger than RAM (S13) |
 | Shape | `run prolog` -- an interactive interpreter on its own screen, like `basic` and `musedit` |
 | Garbage collection | **yes**, mark-and-sweep, planned from the first cell (S10) |
-| Overlays | **yes** -- `overlay.lib` is available and is used wherever the interpreter's code needs it (section 4.8, funded at S5a) |
+| Overlays | **yes**, through `overlay.lib` and nothing else -- five cold pieces behind one window, introduced at S9 (section 4.8) |
 | Characters the C64 lacks | two keys (SHIFT+`-`, SHIFT+`=` in `keyTableShift`) and a fourth font, `prolog.fnt` -- `gordon.fnt` plus the two glyphs, installed by the interpreter while it runs and restored on exit (S3a, section 4.11); `gordon.fnt` is **not** modified; `not/1` is accepted as the `\+` alias |
 
 Out of scope: a second dialect, a compiler to 6502, an embedding API for other
@@ -90,10 +90,17 @@ operator table (no `op/3`):
 | `->` | xfy | 1050 |
 | `,` | xfy | 1000 |
 | `\+` | fy | 900 |
-| `=` `\=` `==` `\==` `is` `<` `>` `=<` `>=` `=:=` `=\=` | xfx | 700 |
+| `=` `\=` `==` `\==` `is` `<` `>` `=<` `>=` `=:=` `=\=` `=..` | xfx | 700 |
 | `+` `-` | yfx | 500 |
 | `*` `/` `//` `mod` | yfx | 400 |
 | `-` | fy | 200 |
+| `^` | xfy | 200 |
+
+`^` is the C64's up-arrow key (screen code `$1E`, drawn as the arrow); `bagof/3` and
+`setof/3` need it for `X^Goal`. A symbolic atom is read as long as it goes (`=..` is one
+token), and a `.` ends a clause only on its own -- followed by a space, a `%` or the end
+of the line. A `,` chain is right-leaning, as standard Prolog has it: `(a, b, c)` is
+`','(a, ','(b, c))`.
 
 **Two characters Edinburgh Prolog uses do not exist on a C64** -- neither as a
 glyph in `gordon.fnt` (the C64 character sets have no `_` and no `\`; the font's
@@ -217,58 +224,74 @@ Atom ids are dense, from 0 up; the table is `id -> offset` into a name pool of
 reader, `functor/3`, `=../2`), so the same atom is always the same id, and
 comparison of atoms is comparison of ids.
 
-Pre-interned at start (lowest ids): the operator names, `[]` `.` and the atoms
-the built-ins need (`true` `fail` `!` `is` `mod` and so on).
+Pre-interned at start, at fixed ids: `plAtomNames` (`prolog-read.inc`) is interned into
+the empty table, so each name's id is its place in the list and the code names it by an
+assembly constant (`ATM_*` in `prolog-data.inc`). The 25 operators come first, ids
+0-24, so an operator's id is its row in the operator tables and "is it an operator" is
+one compare; then `.` `[]` `not` `true`. A step that needs more atoms by name (S6: `!`
+`call` `fail`; S7: the built-ins' names) appends them to the list and to the constants.
 
-Limits: `MAX_ATOMS` (section 4.3) with a clean "atom table full" error.
+Limits: 255 atoms and a 1,536-byte name pool, whichever fills first, with a clean
+"atom table full" error; a name is 1-15 characters (the reader's name buffer).
 
 ### 4.3 The memory map
 
 The interpreter's memory is **two `kMalloc` blocks**: the heap block below, and a
-small database block for the predicate table. The task heap holds up to
-eight blocks within a 64-page per-slot cap, and the two blocks together must fit
-it: 59 + 3 = 62 pages. Every region size is a constant at the top of
-`prolog-data.inc`, with `.assert`s that they hold every region and that the
-blocks fit the 64-page value of `kMalloc`.
+small database block for the predicate table. The task heap holds up to eight blocks
+within a 64-page per-slot cap; the two take 53 + 2 = 55 pages. Every region size is a
+constant at the top of `prolog-data.inc`, with `.assert`s that they hold every region,
+that the blocks fit the 64-page cap, and that `tools/check-pool-budget.ps1` counts the
+same 55 pages.
 
 | Region | Size | Use |
 |---|---|---|
-| atom offsets | 512 B | 256 atoms x 2 B (an id that overflows fails cleanly) |
+| atom offsets | 512 B | 256 offsets; ids 0-254 |
 | atom names | 1,536 B | the name pool |
 | heap | 9,216 B | 4,608 cells: query terms, clause terms, `findall` lists |
-| heap bitmap | 576 B | 1 bit per heap cell: **live** after a GC, the allocator's map of holes |
-| trail | 1,024 B | 512 bound-cell addresses |
-| environment stack | 1,024 B | continuations (goal cells, parents) |
-| choice-point stack | 1,024 B | trail mark, heap mark, generation, saved clause position, next clause |
-| **total** | **14,912 B** | 59 pages of `kMalloc` (15,104 B, 192 B spare) |
+| heap bitmap | 576 B | 1 bit per heap cell, the collector's (S10) |
+| trail | 512 B | 256 bound-cell addresses (S6 trails conditionally, 4.6) |
+| environment stack | 512 B | continuations (goal cells, parents) |
+| choice-point stack | 512 B | trail mark, heap mark, generation, saved clause position, next clause |
+| **total** | **13,376 B** | 53 pages of `kMalloc` (13,568 B, 192 B spare) |
 
-**The scratch is in the task's zero page window and its image.** The block's
-address is a running variable, so a slot inside it can only be reached by
-computing a pointer for every access; and a label in the image is relocated with
-the code, so it is an ordinary absolute address but three bytes (`lda abs`)
-instead of two (`lda zp`). So the window -- `$02-$EF`, 238 bytes, declared in the
-header and DMA'd to and from the slot's REU shadow on every context switch -- takes
-the block bases, the `(zp),y` pointers and every scalar scratch slot that fits
-(231 of its 238 bytes), and `plScratch` in the image keeps the arrays that are too
-big for it: the reader's frame stack, the writer's work stack, the unify work list,
-the variable table, the argument stack, the copy work list and its variable map,
-the `,`-chain stack and the writer's variable cells (1,156 B).
+**The scratch is in the task's zero page window and its image.** The block's address is
+a running variable, so a slot inside it can only be reached by computing a pointer for
+every access; a label in the image is relocated with the code, so it is an ordinary
+absolute address, and an array there is read `lda array,x`. So the window -- `$02-$EF`,
+238 bytes, declared in the header and DMA'd to and from the slot's REU shadow on every
+context switch -- takes the block bases, the `(zp),y` pointers and every scalar slot
+(210 of its 238 bytes), and `plScratch` in the image keeps the arrays: 452 bytes.
 
-**The database block** is 3 pages (768 B): 32 bucket heads of 2 bytes, then
-predicate records of 8 bytes (88 of them). A record's offset is from the block's
-base; `$FFFF` ends a bucket chain, and a record whose key is `$FF` is free.
+- **One shared region, `PL_S_U` (308 B)**, for the work lists that are never live at
+  the same time: the reader's frame, `,`-root and argument stacks (inside one
+  `plReadTerm`), the writer's work stack and variable names (inside one `plWriteTerm`),
+  the unify work list (inside one `plUnify`), and the copy's variable map and work list
+  (inside one `plCopyValue`). None of those routines calls another of them, and each
+  user's extent is asserted against the region. A collector running inside
+  `plAllocCells` (S10) may not use it -- the reader and the copy allocate -- so the
+  mark stack is a region of its own.
+- **The variable table (144 B)** outlives the read, because the answer names the query's
+  variables (S9): 24 entries of `[name offset, cell]` and a 72-byte pool of names.
+
+**The database block** is 2 pages (512 B): 32 bucket heads of 2 bytes, then predicate
+records of 8 bytes (56 of them): the functor's atom and arity, the clause list, the
+bucket link and the list's last node (so `assertz` appends without a walk). A record's
+offset is from the block's base; `$FFFF` ends a bucket chain, and a record whose key is
+`$FF` is free and in no chain.
 
 **The task's other per-task spaces** are the 4 KB per-slot REU workspace
-(`REU_WS_BASE + slot x $1000`, zeroed at spawn, kernel-unmanaged) and the
-instance buffer (`dataPtr`, 128 B now, up to 255). The workspace is where cold
-data goes when it stops paying for a pool page (4.8, S5a). The instance buffer
-is not pool memory: it is carved from the kernel's 704 B per-instance data
-heap, shared by every live instance (`musedit` already takes 255 of it), so it
-holds the line buffer and a few bytes of session state and is never used as
-space funding.
+(`REU_WS_BASE + slot x $1000`, zeroed at spawn, kernel-unmanaged) and the instance
+buffer (`dataPtr`, 128 B). The instance buffer is not pool memory: it is carved from the
+kernel's 704 B per-instance data heap, shared by every live instance (`musedit` already
+takes 255 of it), so it holds the line buffer and a few bytes of session state and is
+never used as space funding. The workspace is unused: it stays the place for cold data
+that is read in bulk (the S13 database file's directory, if S13 is built). It is not a
+store for code -- `overlay.lib` is the only way an overlay is loaded -- and the atom
+names do not move there, because interning compares the new name with every name in the
+pool and a DMA per compare is too slow.
 
-Sizes are the starting point; S10 (GC) and S15 (speed) tune them, and the
-asserts keep them honest. The *layout order* is fixed from S2.
+Sizes are the starting point; S10 (GC) and S15 (speed) tune them, and the asserts keep
+them honest. The *layout order* is fixed from S2.
 
 ### 4.4 The heap, and what the collector must do
 
@@ -287,7 +310,11 @@ bitmap** that an allocation can fall back on when the bump reaches the end:
 
 - `allocCell`: take a cell from the free bitmap if one is left from the last
   GC, otherwise bump `heapTop`. When neither works, run the GC and retry once;
-  if it still fails, the allocation fails with "out of memory".
+  if it still fails, the allocation fails with "out of memory". The bump path sets no
+  bit: a cell above the top a collection saw is never one of its holes (no reset goes
+  below a collection's top -- that is what `gcGen` guards), and every cell below that
+  top is marked by the collection itself. Only a hole taken from the bitmap sets its
+  bit.
 - **GC (mark and sweep):**
   1. clear the bitmap;
   2. mark from the roots (4.5) -- an explicit 64-cell mark stack in scratch; if
@@ -313,7 +340,11 @@ bitmap** that an allocation can fall back on when the bump reaches the end:
   links its record into the predicate's clause list; `retract` unlinks it, so
   the GC reclaims it. That leaves one allocator and one out-of-memory
   condition instead of a second allocator for the database. Clause lists are
-  part of the root set.
+  part of the root set. A clause asserted during
+  a query sits above the heap marks of the choice points made before it, so an assert
+  does what a collection does to them: it bumps `gcGen`, and backtracking past an older
+  choice point undoes the trail but leaves the heap top (the console's per-line reset
+  stops at `PL_S_HEAPKEEP` for the same reason).
 
 The alternative -- a compacting collector -- would keep a pure bump heap with
 no bitmap, at the price of a fix-up pass over every pointer. It is the later
@@ -336,7 +367,11 @@ The GC marks from exactly these, and from nothing else:
 ### 4.6 The stacks
 
 - **Trail**: 2 bytes per entry (a heap cell index). Undo writes `REF self` back
-  into the cell.
+  into the cell. From S6 a binding is trailed only when the variable is older than the
+  newest choice point (its cell is below that choice point's heap mark): a younger one
+  goes when the heap top is reset, so 256 entries are a measure of the program's
+  non-determinism, not its length. A routine that needs a local undo without a choice
+  point (`\=`, `plDbMatch`) sets the boundary to the heap top it started at.
 - **Environment**: a frame is the goal cell plus a parent pointer plus the next
   goal in the conjunction; the whole chain is the continuation.
 - **Choice point**: trail mark, heap mark, `gcGen`, the clause list cursor,
@@ -359,7 +394,7 @@ S11's error handling deal with it.
 | flags | `KF_RELOCATABLE | KF_NOT_EVICTABLE` (`$41`) -- a session with a 16 KB heap is not swapped out; `KF_TAKES_ARGS` (`$08`) is added in S12 for `run prolog family` |
 | `dataSize` | 128 B of the 255 allowed, and the 127-character line buffer with its terminator at offset 0 fills it (S0); S9's console state and S12's file record join it only while they stay small -- the kernel's per-instance data heap is 704 B for every live instance |
 | ZP window | `$02-$EF` (238 B): the block bases, the `(zp),y` pointers and every scalar scratch slot that fits |
-| `libMask` | `LIB_STRING` (S0), `LIB_OVERLAY` (S5a), `LIB_FSWRITE` (S12); all lazy. `LIB_FSREAD` only if S12's read path needs it |
+| `libMask` | `LIB_STRING` (S0), `LIB_OVERLAY` (S9), `LIB_FSWRITE` (S12); all lazy. `LIB_FSREAD` only if S12's read path needs it |
 | `TASK_ABI` | unchanged (9) |
 | kernel | no change |
 
@@ -383,35 +418,74 @@ task that called `kFreeScreen` first would blank the display.
 
 ### 4.8 Overlays
 
-**Overlays are available and will be used.** The code of a complete
-interpreter (8-11 KB, the size of `basic`) does not sit beside a 16 KB heap in
-115 pages all at once, and the overlay facility exists exactly to solve that:
+**Overlays are used, through `overlay.lib` and nothing else** ([lib-overlay.md](../lib-overlay.md),
+§16 of [writing-relocatable-tasks.md](../writing-relocatable-tasks.md)): the cold code
+sits in `prolog.ovl` and is copied into one window in the task's image when it is
+needed. What follows is the decision, from the sizes the task measures at S5a and the
+steps' estimates.
 
-- the interpreter's **cold code** lives in `prolog.ovl` (and `prolog.ov1` if
-  it grows past one file): the parser and operator table, the writer and
-  number printer, the file load/save code, the listing, the error text --
-  everything whose cost is per query, not per inference;
-- the **resident code** is the engine: `deref`, `allocCell`, `unify`, the
-  trail, the solver, the choice points, the clause index, the GC, the
-  arithmetic core;
-- the window is sized to the largest overlay (up to 4 KB), the library costs
-  5 pool pages, and the task is a relocatable `.tsk` -- the eligibility the
-  facility's gate checks (`check-task-headers.py`: not re-entrant, not a
-  library, no thread children). The saving of a split is (cold code) minus
-  (the largest overlay) minus those 5 pages, so the pieces have to be of
-  similar size and an overlay may call resident code only (rule 1 of the
-  facility): a cold routine whose callee is cold stays resident with it;
-- **the split is funded before the solver, at S5a.** S0 sizes the task to fit
-  resident; at the end of S5 the task holds 112 of 115 pages and the steps
-  still to come need 40-50, so S5a splits the cold code that exists (the
-  reader and the operator table, the writer, the database, the selftest) and
-  trims the block regions. After that a step splits its own cold half when
-  that pays for its window (the rule stands: the cold code goes into an
-  overlay when the budget says so, at the step that needs it).
+**What a split saves.** The window is part of the task's image and is as big as the
+largest overlay, and `overlay.lib` is 5 pool pages while the task runs. So the saving is
+(the cold code) - (the largest piece) - 5 pages: one overlay saves nothing, two save
+little, and the split pays only when the cold code is several windows big. At S5a the
+cold code is the reader (2.4 KB), the writer (1.6 KB) and the database's maintenance
+(0.9 KB): 4.9 KB, 20 pages, against a 10-page window and 5 pages of library -- 5 pages
+saved, for an overlay change on every console line. That is not worth taking yet, and
+the task does not need it: S5a leaves a margin of 22.
 
-The overlay manager (`overlay.lib`) is lazy: a task that never calls it pays
-nothing, and a cold routine is reached through an overlay entry whose cost is
-a window check -- never inside unification.
+**The pieces, when the code is complete.** Measured (S5a) and estimated (the steps):
+
+| Piece | Holds | Size |
+|---|---|---:|
+| R, the reader | the lexer, the parser, the operator and atom tables, `plAtomsInit`; S14's DCG expansion | 2.4 KB, 2.8 with DCG |
+| W, the writer | `writeq`/`write`, the number printer; S9's answer printer, S12's `listing` | 1.6 KB, 2.4 |
+| D, the database's maintenance | `assert*`, `retract`, `retractall`, `abolish`, the clause count; S12's `save`/`load` file code | 0.9 KB, 1.7 |
+| B1, the collectors' leaf work | S7's `findall`/`bagof`/`setof` grouping and sorting, `sort/2`, `msort/2` | ~1.4 KB |
+| B2, term construction | S7's `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `length/2`, `between/3` | ~0.8 KB |
+
+That is ~9 KB, 36 pages, behind an 11-page window (R with DCG is the largest) and 5 pages
+of library: **20 pages saved**, which is the room S10-S15 need (the budget in S5a).
+
+**What stays resident.** Everything that runs per inference or that an overlay calls:
+`deref`, the allocator, `unify`, the trail, the atom table, the renamer (the solver
+renames per clause try), the clause index and its walk (lookup, first, next, match), the
+solver, the built-in dispatch and the small built-ins, the arithmetic, the collector,
+the console loop, the font switch and the error lines.
+
+**The rules the split obeys** -- each follows from the facility's rule 1 (an overlay
+calls resident code only, never another overlay):
+
+1. **The collector is resident**: it runs inside `plAllocCells`, and the reader and the
+   copy allocate.
+2. **A built-in that runs a goal keeps its loop resident.** `findall`, `bagof`, `setof`,
+   `\+`, `call` and `forall` re-enter the solver, which may enter W (a `write` in the
+   goal); a piece on the stack across that would be replaced under itself. Only the leaf
+   work -- copying a solution out, grouping, sorting -- is in B1, called from the
+   resident loop and returning before the next solution is asked for.
+3. **A loop that needs two pieces is resident.** `consult` reads a clause (R) and asserts
+   it (D) clause by clause; the driver that alternates them is resident. `listing` walks
+   the database (resident) and writes each clause (W).
+4. **No writable state in a piece.** The window is reloaded from the file, so a piece
+   carries code and constants only; every variable is in the zero page window,
+   `plScratch` or the two blocks -- as the code is built today (the operator ids are
+   constants, not a table filled at start).
+5. **An entry is a stub.** Each routine a piece exports gets an `OvEntry` stub in the
+   resident code; the pieces' entries are few: R `plReadTerm` and `plAtomsInit`; W
+   `plWriteTerm`, `plWPrn32`; D the five database calls; B1 and B2 one dispatcher each,
+   indexed by the built-in.
+
+**What an overlay change costs.** One DMA of the piece, then its fixups: about 1,500
+cycles of fixed cost, a cycle a byte and ~58 cycles a fixup (`measure-cycles.py`'s two
+overlay changes on `ovltest`), so ~15,000 cycles (15 ms) for a 2.5 KB piece with the
+~190 fixups the task's code density (644 in 8.4 KB) gives it. A console line costs at most two (R, then W for the answer); a
+program that interleaves `read/1` and `write/1` costs two per iteration; nothing costs
+one per inference.
+
+**When.** At S9, the step that adds the answer printer to W: by then S7 has built B1 and
+B2, so the split is made once, with five pieces, and the window is sized to R. S14's DCG
+grows R into the 11-page window that S9 reserves for it. If a step before S9 breaks its
+ceiling, the split moves to that step (the rule stands: the budget decides, and the
+table in S5a is rewritten with the measured numbers).
 
 ### 4.9 The prompt, the answers, the errors
 
@@ -614,7 +688,11 @@ it at a pool page and relocates it with its own fixup table (as the loader
 does), and serves the kernel calls from Python -- printing into a buffer,
 scripted keys, `kAllocScreen`/`kSwitchView` as no-ops, `kMalloc` returning a
 RAM block, and the filesystem calls against an in-memory dictionary of files.
-A test is then a script of typed lines plus the expected output.
+A test is then a script of typed lines plus the expected output, or -- through the
+harness's `Machine` -- the task booted to its first prompt and its routines called one
+by one by their labels (`tools/assemble-tasks.sym`, moved by the placement), with terms
+built by the task's own reader and printed by its own writer. That is how the data
+model, unify and the database are tested: the checks are in Python, not in the image.
 
 - `tests/py65/prolog_*.py` -- one file per step, each with many checks, each
   printing `ok`/`FAIL` lines and exiting non-zero on a failure (the pattern of
@@ -745,13 +823,11 @@ zero page window, the tag constants) and the routines in `prolog.inc`.
 - [x] `plAtomIntern` / `plAtomSrcPtr` (kStrcmp in exact mode, kStrcpy into the
       pool, kStrlen for the record size); the pre-interned names arrive with the
       reader in S4
-- [x] `plAllocCells` (bump, and the live bitmap's bits set for the run),
+- [x] `plAllocCells` (bump; the bitmap is the collector's, 4.4),
       `plMkNum` (canonical INT / three-cell LONG), `plMkAtom`, `plMkStr`,
       `plMkRef`, `plHdrWord`/`plHdrArity`, `plDeref`
-- [x] a hidden self-test entry: the console word `selftest.` prints the checks
-      as hex lines (`atoms`, `ids`, `long`, `chain`, `unbound`, `oom`), so the
-      py65 tests drive the routines through the built binary rather than
-      through labels
+- [x] the routines are tested in the built binary by label (5.1's `Machine`),
+      so no test code ships in the task
 
 **Tests after S2.**
 
@@ -860,21 +936,33 @@ machine is back on `gordon.fnt` after the task exits (or is killed),
       quote), variables (uppercase or `_`, one cell per name in a term, `_`
       alone always fresh), integers with an optional leading `-`, punctuation,
       `%` comments. `,` `;` `!` are one-character atoms; a graphic run is
-      `+ - * / < > = : \` (`\` is `$A0`); the bar is `$5D`
-- [x] parser with the fixed operator table (2.1): precedence climbing over a
-      48-frame stack in the scratch (`PL_S_SFRAME`, 4 bytes a frame: the
-      level's max, the operator's atom, the left operand), lists built from
-      the right out of an argument stack, compound terms, the `.` terminator,
-      a line counter for errors. The `,` chain is **iterative** (`plPeComma`):
-      a conjunction of any length costs no depth and comes out left-leaning
-      (`a, b, c` is `,(,(a, b), c)`)
+      `+ - * / < > = : . \ ^` as long as it goes (`\` is `$A0`, `^` the up-arrow
+      key's `$1E`), and a `.` on its own before a space, `%` or the line's end
+      ends the clause; the bar is `$5D`
+- [x] parser with the fixed operator table (2.1), indexed by atom id:
+      precedence climbing over a 32-frame stack in the scratch (`PL_S_SFRAME`,
+      4 bytes a frame: the level's max, the operator's atom, the left operand),
+      compound terms through an argument stack, the `.` terminator, a line
+      counter for errors. Every level first checks the task's real stack
+      pointer against `PL_STACK_FLOOR` (`$50`): a term nested deeper than the
+      stack can take (27 `f(` levels) is "term too deep", never a stack run
+      into the page below. A `,` chain and a list are built **top-down** as
+      they are read -- each node fills the hole the previous one left -- so
+      either costs no depth and no stack at any length, and a chain comes out
+      right-leaning (`a, b, c` is `','(a, ','(b, c))`)
+- [x] the variable table: 24 named variables a term, their names in a shared
+      72-byte pool; one more is "too many variables", never a variable that
+      silently stops sharing its cell
 - [x] the writer: `writeq` with the operator table's own precedence and the
       parens it needs, atoms quoted only when the reader could not read them
       bare (a bare name is a lowercase letter followed by lowercase letters,
       digits or `_`; an operator's name as a functor is always quoted), 32-bit
       decimal (INT sign-extended, LONG read from its two word cells), lists
-      `[a, b | T]`, unbound variables named `_A` .. `_H` by first appearance,
-      an iterative walk over a 64-item work stack
+      `[a, b | T]`, unbound variables named `_A` .. `_Z` by first appearance,
+      a negative number spaced from a symbolic operator (`a- -1`), an
+      iterative walk over a 64-item work stack: a list or a right-leaning
+      chain costs it nothing, and a term nested deeper than it holds is
+      written up to that depth and ends in ` ...`
 - [x] the reader takes its input from the line buffer (`plzLP`, a zero page
       pointer so the lexer reads it through `(zp),y`); `PL_S_ROOT` holds the
       parsed term and is the first of the GC roots (4.5). `write` (the
@@ -907,9 +995,16 @@ canonical form.
 
 - [x] the predicate table: `(atom id, arity)` hashed to a bucket, each bucket a
       clause list on the heap
-- [x] `assert` (build the clause term on the heap, link it at the end),
-      `asserta` (front), `retract` (unlink), `retractall`, `clause/2`
-- [x] `abolish` if it is cheap
+- [x] `assert` (a copy of the clause term on the heap, its variables fresh, so
+      the stored clause shares nothing with the caller; linked at the end in
+      one write through the record's last-node pointer), `asserta` (front),
+      `retract` (unlink; `retract(Head)` is `retract((Head :- true))`, so it
+      removes facts only, as standard Prolog has it), `retractall`, `clause/2`
+- [x] the renamer (`plCopyValue`): 32 variables and 32 pending compounds a
+      copy; past either it is an error (`PL_S_ERR`), and a walk over a clause
+      list stops at it -- never a quiet no-match
+- [x] `abolish`: the record leaves its bucket chain and is free for any
+      predicate
 - [x] a clause is a term: `(:- Head Body)` or just `Head`
 
 **Tests after S5.**
@@ -922,189 +1017,107 @@ canonical form.
 
 **Done when** clauses can be added, listed, matched and removed.
 
-### S5a -- fund the space
+### S5a -- fund the space, and correct what S0-S5 built
 
-**Build.** The room the rest of the plan needs, taken before the solver adds to it.
+**Build.** The room the rest of the plan needs, taken before the solver adds to it --
+without overlays, which pay only once the cold code is several windows big (4.8) --
+and the corrections a review of S0-S5 found, each with a test that failed before it.
 
-At the end of S5 the task holds **112 of the 115 pages**: code 45 (11,459 B),
-`string.lib` 5 (lazy, live), `kMalloc` 62 (the 59-page heap block and the
-3-page database block) -- margin 3, and 2 pages of the 64-page per-slot cap
-left. The steps still to come are estimated at **10-13 KB of code, 41-52 pages,
-plus 11-13 pages of data and libraries**; each step carries its own figure:
-S6 8-10, S7 10-12, S8 4-6, S9 3 (+ 1-2 prelude), S10 4-6, S11 2, S12 3-4
-(+ `fsread.lib` 2 and `fswrite.lib` 8), S13 4 (+ 1 cache page), S14 2,
-S15 1-2.
+**Measured.** `prolog` holds **93 of the 115 pages** (margin 22): code 33 (8,410 B,
+644 fixups), `string.lib` 5, `kMalloc` 55 (53 + 2).
 
-**Budget.** <= 82 pool pages after this step (today's 112 less 30 of
-funding); the table below carries the ceiling of every step after it.
+The space, without overlays:
 
-**What the window costs, and why the split has to be shaped for it.** An
-overlay's window is a piece of the *task's image*, sized to the largest overlay
-(4.8), and `overlay.lib` is 5 pages. So a single overlay saves nothing: the
-cold code it holds is simply replaced by a window its own size, plus the 5
-pages. The saving is (cold code) - (largest overlay) - 5 pages, which means
-**the overlays must be of similar size** and the pieces must be chosen where
-the call graph crosses resident code -- an overlay may call resident code only
-(4.8's rule 1: never an overlay from inside an overlay).
+- [x] the selftest leaves the image: the checks are Python calling the routines by
+      label (5.1's `Machine`), so no test code or test string ships
+- [x] the scratch's work lists share one region (`PL_S_U`, 4.3): 1,156 B -> 452 B
+- [x] the pre-interned atoms have fixed ids (`ATM_*`) and the operator tables are
+      indexed by id: no id table filled at start, no zero page slot per atom, and
+      "is it an operator" is one compare
+- [x] the unify, copy and writer work lists, the argument stack, the frame stack and
+      the variable table are X-indexed (`lda list,x`), not reached through a pointer
+      built per access
+- [x] the bump allocator sets no bitmap bits (4.4): fewer bytes, and a cell costs no
+      bitmap work on the hot path
+- [x] the writer's pushes and `plInit`'s region pointers go through a helper and a
+      table
+- [x] the region trims: trail, environment and choice stacks 1,024 -> 512 B each
+      (the trail is conditional from S6, 4.6), the database block 3 -> 2 pages
+      (56 records); the heap keeps its 4,608 cells
 
-| Cold code today | Bytes | Fits a piece how |
-|---|---:|---|
-| reader: the lexer and the operator table | ~1,250 | resident: the parser calls it per token |
-| reader: the parser | ~1,350 | overlay 0 |
-| writer (writeq, the number printer) | 1,472 | overlay 1 |
-| database: assert/retract/clause/abolish | ~1,200 | overlay 2 |
-| database: `plCopyValue` (the renamer) | ~700 | resident: the solver renames per clause (S6) |
-| selftest: cells + unify + database phases | 2,000 + 350 strings | retired, or three overlays of their own |
+The corrections, each the behaviour a py65 check holds the code to (`prolog_read.py`,
+`prolog_db.py`, `prolog_unify.py`), and each check failed on the S5 build:
 
-Four pieces of ~1,350 B behind a 1,350-byte window: the 5,300 B (21 pages)
-become a 6-page window plus 5 pages of library -- **12 pages saved**. The
-selftest is the other large item (9 pages with its strings): it is test-only
-code that ships in the task, and once S6 and S7 make the checks reachable from
-the console path it retires with its strings; until then its phases are
-overlays like any other, calling resident code only.
-
-**The other per-task spaces, and what each can hold.** The zero page window is
-not the task's only per-task memory; three more exist and two of them are
-untouched by `prolog` today:
-
-| Space | Size | State | What it can hold |
-|---|---|---|---|
-| per-slot REU workspace (`REU_WS_BASE + slot x $1000`, slot from `SYS_GETTID`, already in `plzSlot`; zeroed at spawn by `clearSlotWorkspace`; the kernel never manages it) | 4 KB | **unused** | cold data -- the atom name pool is 1,536 B (6 block pages) and is read only when a name is interned or printed, behind a 256 B staging page (net 5 pages); or a backing store for a cold-code window, since the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` load a whole file into the workspace at start without `overlay.lib`'s 5 pages (4 KB holds the parser 1.35 KB and the writer 1.47 KB together -- the cold set has to be chosen to fit, or the rest stays behind `overlay.lib`); `grpaint` is the precedent |
-| instance buffer (`dataPtr`, `data_size` is a byte: up to 255 B) | 128 B used: the line buffer, and nothing else | in use | **funds no pool pages** -- it is not pool, it is the kernel's per-instance data heap, **704 B shared by every live instance** (`musedit` 255, `shell` 174, `grpaint` 172, `granim` 111 ...). It holds only session state that is per-instance by nature: the line buffer (already there), S9's console state and S12's file record if they stay a few dozen bytes. It is never counted toward the 40-50 pages |
-| `kMalloc` per-slot cap | 64 pages | 62 used | 2 pages |
-| CPU stack page / sprite block | 256 B / 128 B | unused | no: 4.6 forbids interpreter state on the stack page, and the sprite block is sprites |
-
-**The trims** are the third part of the funding, and they are sizes in
-`prolog-data.inc`, not code: trail, environment and choice-point stacks
-1,024 B -> 512 B each (6 pages), the atom name pool 1,536 B -> 1,024 B
-(2 pages) or into the workspace (6 pages), the database block 3 pages -> 2
-(60 records, 1 page).
-
-**Consolidation: bake it in, because every page counts.** Measured over the
-11,459 B the task carries at the end of S5 (177 sixteen-bit copies = 1,416 B,
-12% of the task; 4,412 instruction lines):
-
-| Repeated code | Sites | Today | Sharing gets | Saves |
-|---|---:|---:|---:|---:|
-| the selftest block (`plSelfTest` .. `plStParse`, 2,006 B) and its strings | 1 | 2,300 B | retired, or in an overlay | 9 pages (counted below) |
-| the three work-list stacks: `plUnifyPush/Pop`, `plWPush/Pop`, `plCopyPush/Pop` -- the same 50 B push and 50 B pop three times | 6 | ~300 B | one parameterised push/pop and a 4-byte header a stack | ~170 B |
-| `lda A / sta plzV / ... / lda B / sta plzW / jsr plUnify` pair setup | 9 | 180 B | `plUnify2`: the two slots named as data after the `jsr` (7 B a call, ~40 B the routine) | ~80 B |
-| `lda #<x / sta kPtr / lda #>x / sta kPtr+1` (and `plzPtr`, `plzIdx`) outside the macros | 16 | 192 B | `lda #<x / ldx #>x / jsr plSetKPtr` (7 B) | ~70 B |
-| the `PLTEXT` / `PLSPARSE` / `PLINTERN` macro sites | 61 | ~730 B of expansion | a string-pointer table and an index (5 B a call) | ~350 B, all in the selftest, so it goes with it |
-| **the 16-bit copies outside the selftest**: 61 in `prolog-db.inc` (488 B, mostly the shuffles through `PL_S_DBB2`/`CPYVAL`/`DBMARK`), 43 in `prolog.inc` (344 B), 21 in the reader (168 B), 10 in the writer (80 B) | 135 | 1,080 B | no macro and no `jsr` can beat 8 B a copy, so these go only by not copying: keep the value in `plzV`/`plzW` across a call, or name the slot (the helpers above) | **~300 B**, and the rule that stops it growing |
-
-The consolidation is **work in this step**, with targets:
-
-- [ ] one shared work-list push/pop for the three stacks (unify, writer, copy):
-      a 4-byte header a stack, one push and one pop -- **~170 B**
-- [ ] `plUnify2` (the pair named as data after the `jsr`) and
-      `plSetKPtr`/`plSetPtr`/`plSetIdx` (an immediate pair through A and X):
-      every site they shrink, in the database and the selftest first -- **~150 B**
-- [ ] the copy pass on `prolog-db.inc` (61 copies, 488 B): the value stays in
-      `plzV`/`plzW` across a call where it can, `PL_S_DBB2`/`CPYVAL`/`DBMARK`
-      only where it cannot, the rest through the helpers -- **target -200 B**
-- [ ] the copy pass on the reader, the writer and the resident engine (74
-      copies, 592 B) -- **target -100 B**
-- [ ] the rule for every later step: a new routine uses `plUnify2` and the
-      shared push/pop and never a fresh copy of either, so the saving compounds
-      (the solver unifies on every inference) -- **no regression**
-
-The selftest's own 42 copies go with the selftest. Counted together the
-consolidation is **~2.5 pages**, and it is taken before S6 adds code that would
-otherwise repeat the same patterns again.
-
-Counting it: 12 (the split, without `overlay.lib` if the workspace backs the
-window, +5) + 9 (the selftest) + 9 (the trims) + 5 (the atom name pool in the
-workspace) + 2.5 (the consolidation) = **30-40 pages** with the 3 free pages,
-against the 44-65 the rest of the plan needs (41-52 of code plus the S12
-libraries, the S9 prelude if it ships in the image, and the S13 cache). The gap
-is closed by the heap -- 4,608 cells is 36 pages and 3,072 frees 12 -- and by
-the two soft items: the prelude becomes a `prolog.pl` file (S12's read path),
-and S13 is a decide-first step. This step measures the margin and rewrites
-this paragraph with the measured numbers before S6 starts.
-
-**The budget, step by step.** The ceilings below are the pool row
-(`check-pool-budget.ps1`) after each step -- the pool is 115 pages. They are
-computed from the estimates each step carries and from the funding counted
-above; **a step holds its ceiling**, and if it cannot, its cold half goes into
-the window or the next heap trim is taken -- the ceiling does not move.
-
-| After | Ceiling | What buys it |
-|---|---:|---|
-| S5 (today) | 112 (margin 3) | -- |
-| S5a | **82** | 30 pages of funding: the split, the selftest, the trims, the workspace, the consolidation |
-| S6 | 92 | +8-10 of solver |
-| S7 | 92 | +10-12 of built-ins, and the heap 4,608 -> 3,072 cells (-12) |
-| S8 | 98 | +4-6 of arithmetic |
-| S9 | 103 | +3 of console, +1-2 of prelude (the prelude becomes a `prolog.pl` file if the row is over) |
-| S10 | 109 | +4-6 of collector |
-| S11 | 111 | +2 of limits |
-| S12 | 115 | +3-4 of files and `fswrite.lib`'s 8 pages: `fsread.lib` is avoided (the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` read the file) and the heap goes 3,072 -> 2,560 (-8) if the row is over |
-| S13 | 115, only if the margin is >= 6 | it is the decide-first step; not building it is the default |
-| S14 | 115 | +2 of DCG, in the reader (an overlay piece) |
-| S15 | 115 | +1-2 of indexing |
-
-If a later measurement breaks this table (the 41-52 page estimate for the code
-turns out low), the rule is the one of 4.8: the cold half of the step that
-breaks it goes into the window, then the heap comes down, and the table is
-rewritten with the measured numbers in the same commit.
-
-- [ ] the split of the table above: the cold bodies behind `OvEntry` stubs,
-      each piece calling resident code only, and the pieces of similar size
-- [ ] `overlays` in `tools/tasks.json` (`size` = the largest overlay,
-      `manager`, `files`), the `OvManager` call, `init` at start,
-      `libMask` gains `LIB_OVERLAY`; the files build as `prolog.ovl`
-- [ ] the writable state an overlay touches stays resident: the ZP window,
-      `plScratch` and the two `kMalloc` blocks hold every variable; an
-      overlay carries only its code and its constants (4.8's rule 2)
-- [ ] the trims: trail, environment and choice stacks 1,024 -> 512 B each,
-      the atom name pool out of the block (into the 4 KB workspace behind a
-      256 B staging page, or 1,536 -> 1,024 B), the database block 3 -> 2 pages
-- [ ] the consolidation above, to its byte targets: the shared stack push/pop,
-      `plUnify2`, the immediate-pointer helpers, the copy passes on the database
-      and on the reader/writer/engine; measured with `build-tasks.ps1` before
-      and after, and the six numbers written into this section when it lands
-- [ ] decide which per-task space carries what, and record it: the 4 KB
-      workspace for the atom names and, if the cold set fits 4 KB, for the
-      window's backing store (no `overlay.lib`, the resident `kReuLoad` into
-      the workspace, the pieces relocated in the task). The instance buffer is
-      not part of the funding: it stays the line buffer plus, at S9 and S12,
-      a few dozen bytes of session state, and it never grows to buy a page
-- [ ] the selftest: its phases as overlays, or retired (with its strings) when
-      the checks are driven through the console path instead
-- [ ] the heap: 4,608 cells unless the margin after the above is under the S6
-      and S7 estimates; if it is, the cell count comes down and the number is
-      written into 4.3
-- [ ] the sizes the step changes are updated where they are written down: the
-      tables in 4.3 and 4.7 and the constants in `prolog-data.inc`
+- [x] every parser level checks the task's stack pointer (S4): 40 nested `f(` or 46
+      nested `[` are "term too deep" and the stack stays above `$30`
+- [x] lists and `,` chains are built top-down, so neither has a length limit; the
+      argument stack is bounded across levels, and its overflow is "term too deep"
+- [x] 24 named variables a term, each keeping its one cell; a 25th is "too many
+      variables"
+- [x] a `,` chain is right-leaning: `(a, b, c)` is `','(a, ','(b, c))`
+- [x] `=..` and `^` are operators, and `=..` reads as one token (a `.` ends a clause
+      only on its own)
+- [x] `assert` stores a copy: binding the caller's variable afterwards leaves the
+      stored clause as it was
+- [x] `abolish` takes the record out of its bucket chain, so a predicate that takes the
+      freed record leaves every chain whole and every lookup ends
+- [x] `retract(Head)` removes facts only
+- [x] the renamer keeps its argument loop's index (the variable map is scanned with X),
+      so `h(f(A), B)` and `[A, B]` copy exactly, and a LONG's copy keeps its high word
+- [x] the renamer holds 32 variables and 32 pending compounds; past either is an error
+      that stops a `clause`/`retract` walk, never a quiet no-match
+- [x] the writer writes `a - (-1)` as `a- -1`, names 26 variables (`_A` .. `_Z`), and
+      ends a term deeper than its work stack in ` ...`
+- [x] the console prints the error code's message (`PL_E_*`: out of memory, atom table
+      full, trail full, term too deep, too many variables, predicate table full) and
+      "syntax error, line N" for a plain failure
+- [x] a console line gives its cells back when it is answered, never below what an
+      `assert` keeps (`PL_S_HEAPKEEP`)
+- [x] `PL_BLOCK_PAGES` is `floor`ed (KickAssembler divides in floating point), and
+      `check-pool-budget.ps1`'s figure for the two blocks is asserted against it
 
 **Tests after S5a.**
 
-- [ ] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`; the
-      overlay files are built and land in `tasks-out\`
-- [ ] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- the
-      `prolog` row shows the resident code, the window, `overlay.lib`, the
-      string library and `kMalloc`; **margin >= 20 pages**, and what S6 and S7
-      are estimated to need fits in what is left
-- [ ] `python tools\check-task-headers.py` -- ok (an overlay set is legal for
-      this task: relocatable, not re-entrant)
-- [ ] `python tools\check-lib-declares.py` -- `LIB_OVERLAY` is declared where
-      the calls are made
-- [ ] `python tests\run_py65.py` -- all ok, every prolog test through the
-      overlay path
-- [ ] `powershell -NoProfile -File tools\verify-map.ps1` -- the kernel is
-      untouched (`free total 312`, `pocket count 34`)
+- [x] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`
+- [x] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- `prolog` 93 pages,
+      margin 22
+- [x] `python tests\run_py65.py` -- all ok, every prolog test through `Machine` or
+      the console
+- [x] `powershell -NoProfile -File tools\verify-map.ps1` -- the kernel is untouched
 
-**Done when** the resident code, the window, the libraries and the two blocks
-fit 115 pages with at least 20 pages of margin, the overlay path is what every
-prolog test runs through, and the S6/S7 estimates fit the margin that is left.
+**Done when** the space the steps to S8 need is there without overlays, the overlay
+split is decided (4.8), and every correction has a check that failed before it.
+
+**The budget, step by step.** The ceilings below are the pool row
+(`check-pool-budget.ps1`) after each step -- the pool is 115 pages. They come from the
+measured S5a row and the estimates each step carries; **a step holds its ceiling**, and
+if it cannot, the overlay split moves to that step or the next heap trim is taken --
+the ceiling does not move.
+
+| After | Ceiling | What buys it |
+|---|---:|---|
+| S5a (measured) | 93 (margin 22) | -- |
+| S6 | 103 | +8-10 of solver |
+| S7 | 103 | +10-12 of built-ins, and the heap 4,608 -> 3,072 cells (-12) |
+| S8 | 109 | +4-6 of arithmetic |
+| S9 | 98 | +3 of console and +1 of overlay glue; the split (4.8): five pieces, ~7.7 KB (31 pages), behind a 10-page window and `overlay.lib`'s 5 (-15 net) |
+| S10 | 104 | +4-6 of collector, resident |
+| S11 | 106 | +2 of limits |
+| S12 | 115 | +1 resident (the consult and save drivers), D grows inside the window, `fswrite.lib` 8; the heap 3,072 -> 2,560 cells (-8) if the row is over |
+| S13 | 115, only if the margin is >= 6 | the decide-first step; not building it is the default |
+| S14 | 115 | DCG in R: the window grows 10 -> 11 pages (+1) |
+| S15 | 115 | +1-2 of indexing, resident |
+
+If a measurement breaks this table, the cold half of the step that breaks it goes into
+a piece (or the split moves earlier), then the heap comes down, and the table is
+rewritten with the measured numbers in the same commit.
 
 ### S6 -- the solver
 
 **Build.** Resolution.
 **Size.** ~2.0-2.5 KB of code (8-10 pages): the goal loop, the clause try, backtracking, cut and the four control constructs. The environment and choice-point stacks are regions the block already has (512 B each after S5a), so no new `kMalloc` page; the two stacks become GC roots in S10.
 
-**Budget.** <= 92 pool pages after this step: 8-10 of solver on top of S5a's 82.
+**Budget.** <= 103 pool pages after this step: 8-10 of solver on top of S5a's 93.
 
 
 - [ ] the environment stack and the choice-point stack (4.6)
@@ -1112,7 +1125,10 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
       unifying the head with the goal, then pushing the body as the new goal
       and the rest of the conjunction as the continuation
 - [ ] backtracking: the next clause of the same predicate, then the parent
-      choice point, undoing the trail and (when `gcGen` matches) the heap top
+      choice point, undoing the trail and (when `gcGen` matches) the heap top;
+      an `assert` bumps `gcGen` (4.4), so a stored clause is never under a reset
+- [ ] the trail is conditional (4.6): a binding is trailed only when its variable
+      is older than the newest choice point
 - [ ] cut: `!` cuts the choice points of the current clause's head; failure
       propagates correctly through a cut
 - [ ] conjunction (`/2`), disjunction (`;/2`), `->/2`, and `call/1`
@@ -1135,7 +1151,7 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 **Build.** The vocabulary a program needs.
 **Size.** ~2.5-3.0 KB (10-12 pages), the largest step: the control predicates, the type tests, `functor/arg/=../copy_term`, `findall`, `bagof`/`setof` (0.8-1.0 KB on their own: group keys, the existential quantifier, sorting), the list and write helpers, and the built-in dispatch table (~150 B of data). No block growth: `findall`'s lists are heap cells.
 
-**Budget.** <= 92 pool pages after this step: 10-12 of built-ins, and the heap comes down 4,608 -> 3,072 cells (-12) in the same step; the row is measured before and after the trim.
+**Budget.** <= 103 pool pages after this step: 10-12 of built-ins, and the heap comes down 4,608 -> 3,072 cells (-12) in the same step; the row is measured before and after the trim. The built-ins are written as the pieces of 4.8 will hold them: a built-in that runs a goal keeps its loop resident, its leaf work in B1 or B2.
 
 
 - [ ] control: `true fail once \+` (`\+` runs the goal, succeeds when it has
@@ -1172,7 +1188,7 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 **Build.** 32-bit integer arithmetic with canonical numbers.
 **Size.** ~1.0-1.5 KB (4-6 pages): the expression evaluator over a small stack, 32-bit `+ - * / // mod abs sign`, canonicalisation into `INT`, the comparisons, the division-by-zero error. `plMkNum` and the 32-bit decimal printer already exist.
 
-**Budget.** <= 98 pool pages after this step: 4-6 of arithmetic.
+**Budget.** <= 109 pool pages after this step: 4-6 of arithmetic, resident.
 
 
 - [ ] `is/2`: evaluate `+ - * / // mod abs sign`, unary minus; a `LONG` result
@@ -1200,7 +1216,7 @@ prolog test runs through, and the S6/S7 estimates fit the margin that is left.
 **Build.** What the user touches.
 **Size.** ~0.6-0.8 KB (3 pages) of console: the answer printer (variable table, `;`), the error lines, the `halt` path. The prelude is 1-2 pages of data if it ships in the image, or nothing if it is a `prolog.pl` file loaded through S12's read path. A few dozen bytes of session state go in the instance buffer.
 
-**Budget.** <= 103 pool pages after this step: 3 of console; the prelude is 1-2 pages of image data and becomes a `prolog.pl` file if the row would pass the ceiling.
+**Budget.** <= 98 pool pages after this step: 3 of console and the overlay split of 4.8 (five pieces behind a 10-page window, `overlay.lib` 5, -15 net); the prelude is 1-2 pages of image data and becomes a `prolog.pl` file if the row would pass the ceiling.
 
 
 - [ ] the line read by `kReadString` (`kArg` not live across it; the reader
@@ -1237,7 +1253,7 @@ real keyboard.
 **Build.** The collector of 4.4 and the root set of 4.5.
 **Size.** ~1.0-1.5 KB (4-6 pages): mark (the mark stack, 128-256 B, in the scratch or the workspace), the bitmap sweep, the `gcGen` tests on the backtrack path, `garbage_collect/0` and `gc_stats/3`. The bitmap region (576 B) already exists.
 
-**Budget.** <= 109 pool pages after this step: 4-6 of collector.
+**Budget.** <= 104 pool pages after this step: 4-6 of collector, resident (it runs inside the allocator, which the pieces call).
 
 
 - [ ] the live bitmap and the free-cell allocator path
@@ -1282,7 +1298,7 @@ counters are right.
 **Build.** Every way to run out of room is a clean error.
 **Size.** ~0.4 KB (2 pages): the full-stack and full-table checks with their messages, the malformed-clause rejection.
 
-**Budget.** <= 111 pool pages after this step: 2 of checks.
+**Budget.** <= 106 pool pages after this step: 2 of checks.
 
 
 - [ ] trail full, environment full, choice-point full: the query fails with the
@@ -1308,7 +1324,7 @@ stops answering.
 **Build.** Storage on the REU filesystem.
 **Size.** ~0.8-1.0 KB (3-4 pages) of code, plus the lazy libraries it holds while alive: `fsread.lib` 2 pages and `fswrite.lib` 8 pages = **10 pool pages** (if the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` cover the whole-file read, only `fswrite.lib`'s 8 pages are spent). The file record and the unsaved flag are a dozen bytes of the instance buffer.
 
-**Budget.** <= 115 pool pages after this step: 3-4 of code and `fswrite.lib`'s 8 pages; the read half uses the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` so `fsread.lib` is not loaded, and the heap goes 3,072 -> 2,560 (-8) in this step if the row is over.
+**Budget.** <= 115 pool pages after this step: 1 of resident drivers (consult alternates R and D, save walks the database and calls W), the file code in D inside the window, and `fswrite.lib`'s 8 pages; the read half uses the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` so `fsread.lib` is not loaded, and the heap goes 3,072 -> 2,560 (-8) in this step if the row is over.
 
 
 - [ ] `save/1`: two passes (count, then `kReuCreate` + streamed
@@ -1378,7 +1394,7 @@ are enough. If it is built:
 **Build.** The last piece of syntax.
 **Size.** ~0.3-0.5 KB (2 pages) in the reader -- by then the reader may be an overlay piece, so the cost falls outside the resident image.
 
-**Budget.** <= 115 pool pages after this step: 2, in the reader (an overlay piece).
+**Budget.** <= 115 pool pages after this step: the window grows to R's new size, 10 -> 11 pages.
 
 
 - [ ] DCG: `-->` expanded in the reader into difference lists (`S0`/`S` style)
@@ -1479,21 +1495,24 @@ still passes at the new speed.
   parsed number goes through the canonicalisation step; forgetting it in one
   builtin makes `X = 5` fail to unify with `2+3`. The round-trip and canonical
   tests are there for this.
-- **The space ceiling.** The pool is 115 pages and `prolog` holds 112 of them
-  at the end of S5: code 45, `string.lib` 5, `kMalloc` 62 (59 + 3, of the
-  64-page per-slot cap). The remaining steps need 40-50 pages of code. The
-  funding is S5a's: the overlay split of the cold code, the 4 KB per-slot REU
-  workspace (cold data, or the window's backing store instead of
-  `overlay.lib`), the region trims (trail, environment and choice stacks, the
-  name pool, the database block), and the heap last. Every step after it is
-  measured against the margin that leaves; the kernel is never touched.
+- **The space ceiling.** The pool is 115 pages and `prolog` holds 93 of them
+  after S5a: code 33, `string.lib` 5, `kMalloc` 55 (53 + 2, of the 64-page
+  per-slot cap). The remaining steps need ~40 pages of code. The funding is the
+  overlay split at S9 (4.8, -15 net) and the heap (4,608 -> 3,072 cells at S7,
+  -> 2,560 at S12 if needed). Every step is measured against the margin that
+  leaves; the kernel is never touched.
+- **The trail.** 256 entries hold only because S6 trails conditionally (4.6);
+  an unconditional trail would run out on the first long deterministic
+  recursion.
 - **Pool pressure.** `prolog` joins `basic` and `musedit` as a task that
   cannot share the pool with the other big ones. `KF_NOT_EVICTABLE` keeps a
   session from being thrown away silently; a load that cannot fit fails with
   the loader's message.
 - **The 256-byte CPU stack** is never used for interpreter state: any routine
-  that is not a leaf must be flat or use the environment/choice stacks. A
-  recursive 6502 routine is a bug in this task.
+  that is not a leaf must be flat or use the environment/choice stacks. The one
+  recursive routine is the parser, and every level of it checks the stack
+  pointer against `PL_STACK_FLOOR` before it goes deeper (S4); any other
+  recursion is a bug in this task.
 - **Screen ownership.** The task takes the display; its exit restores the font
   and then calls `SYS_EXIT`, which hands the display to the next live task and
   frees the surface (`kFreeScreen` is never called). An F-key switch away and

@@ -2,9 +2,10 @@
 //  prolog-db.inc -- the clause database
 // ==========================================
 //  The database is its own kMalloc block (PL_DB_PAGES pages): PL_DB_BUCKETS bucket
-//  heads of 2 bytes, then PL_DB_RECS predicate records of 8 bytes. A bucket chains the
-//  records that hash to it; a record's key is its functor's atom id and arity, and its
-//  clause list is a heap cons chain:
+//  heads of 2 bytes, then PL_DB_RECS predicate records of 8 bytes (prolog-data.inc's
+//  PL_DR_*: the key, the arity, the clause list, the chain link, the list's last node).
+//  A bucket chains the records that hash to it; a record's key is its functor's atom id
+//  and arity, and its clause list is a heap cons chain:
 //
 //      '.'(Clause, '.'(Clause, ... '[]'))
 //
@@ -16,8 +17,11 @@
 //  a query backtracks. Clause lists are roots (4.5 of docs/plans/prolog.md), and the
 //  only root the routines here rely on is plzDb, the block's base.
 //
-//  The renamer (plCopyValue) gives a clause's variables fresh cells, so clause/2 and
-//  retract/1 hand the caller a copy that shares no variable with the stored clause.
+//  The renamer (plCopyValue) gives a term's variables fresh cells. assert stores a copy
+//  of its argument, so the stored clause shares no variable with the caller; clause/2
+//  and retract/1 match a fresh copy of each stored clause, so neither binds the store.
+//  A copy that runs out of room is an error (PL_S_ERR), never a quiet no-match: the
+//  walks over a clause list stop at it.
 
 // ==========================================
 //  plDbInit -- the database block, and an empty table in it
@@ -238,6 +242,7 @@ pdcTake:
 pdcRet:
     rts
 pdcFull:
+    :PLERR(PL_E_DB)
     sec
     rts
 
@@ -305,7 +310,7 @@ plDbSplit:
     cmp #2
     bne pdsFact
     lda plzV                     // the functor's atom id
-    cmp PL_S_ATOM_IF
+    cmp #ATM_IF
     bne pdsFact
     lda #1
     sta PL_S_DBISRULE
@@ -330,7 +335,7 @@ pdsFact:
     sta plzW
     lda plzV+1
     sta plzW+1
-    lda PL_S_ATOM_TRUE
+    lda #ATM_TRUE
     jsr plMkAtom                 // plzV = the atom true
     clc
     rts
@@ -379,7 +384,7 @@ plDbNil:
     cmp #>TAG_ATM
     bne pdnNo
     lda plzV
-    cmp PL_S_ATOM_NIL
+    cmp #ATM_NIL
     bne pdnNo
 pdnYes:
     sec
@@ -439,6 +444,29 @@ pdnEnd:
     rts
 
 plDbUnlinkNode:
+    jsr plDbRecPtr               // the last node going: its predecessor is the last
+    ldy #PL_DR_LAST
+    lda (plzPtr),y
+    cmp PL_S_DBCUR
+    bne pduLink
+    iny
+    lda (plzPtr),y
+    cmp PL_S_DBCUR+1
+    bne pduLink
+    lda PL_S_DBPREV
+    ora PL_S_DBPREV+1
+    beq pduLink                  // it was the only one: the list is empty
+    lda PL_S_DBPREV              // the predecessor: its tail cell - 2, as a STR
+    sec
+    sbc #2
+    dey
+    sta (plzPtr),y
+    lda PL_S_DBPREV+1
+    sbc #0
+    ora #>TAG_STR
+    iny
+    sta (plzPtr),y
+pduLink:
     lda PL_S_DBCUR
     sta plzW
     lda PL_S_DBCUR+1
@@ -532,7 +560,7 @@ plDbAsserta:
     sta PL_S_DBATEND
 
 plDbAssertGo:
-    lda plzV                     // the clause term, kept over every allocation
+    lda plzV                     // the clause term, over the key's checks
     sta PL_S_DBCL
     lda plzV+1
     sta PL_S_DBCL+1
@@ -544,6 +572,20 @@ plDbAssertGo:
     sta PL_S_DBREC
     lda plzPtr+1
     sta PL_S_DBREC+1
+    lda PL_S_DBCL                // the stored clause is a copy: fresh variables
+    sta plzV
+    lda PL_S_DBCL+1
+    sta plzV+1
+    jsr plCopyValue
+    :PLBCS(pdaErr)
+    lda plzV
+    sta PL_S_DBCL
+    lda plzV+1
+    sta PL_S_DBCL+1
+    lda PL_S_DBREC               // the record again (the copy used plzPtr)
+    sta plzPtr
+    lda PL_S_DBREC+1
+    sta plzPtr+1
     //  the rest of the new node: asserta -> the record's list; assertz -> []
     lda PL_S_DBATEND
     beq pdaRestNil
@@ -557,14 +599,14 @@ plDbAssertGo:
     ora PL_S_DBREST+1
     bne pdaNode
 pdaRestNil:
-    lda PL_S_ATOM_NIL
+    lda #ATM_NIL
     jsr plMkAtom
     lda plzV
     sta PL_S_DBREST
     lda plzV+1
     sta PL_S_DBREST+1
 pdaNode:
-    lda PL_S_ATOM_DOT            // the node: '.'(Clause, Rest)
+    lda #ATM_DOT            // the node: '.'(Clause, Rest)
     ldx #2
     jsr plMkComp                 // C=0: plzV = the node's STR, plzIdx = its header cell
     :PLBCS(pdaErr)
@@ -584,22 +626,28 @@ pdaNode:
     lda PL_S_DBREST+1
     sta plzV+1
     jsr plPutCell                // arg 2: the rest
+    lda plzHeapTop               // the stored clause is kept: no reset goes below it
+    sta PL_S_HEAPKEEP
+    lda plzHeapTop+1
+    sta PL_S_HEAPKEEP+1
     lda PL_S_DBATEND
     bne pdaHead
     jsr plDbLinkTail
     clc
     rts
 pdaHead:
-    lda PL_S_DBREC
-    sta plzPtr
-    lda PL_S_DBREC+1
-    sta plzPtr+1
+    jsr plDbRecPtr
     ldy #PL_DR_CLAUSES
     lda PL_S_DBNODE
     sta (plzPtr),y
     iny
     lda PL_S_DBNODE+1
     sta (plzPtr),y
+    lda PL_S_DBREST+1            // the list was empty (its rest is []): last too
+    cmp #>TAG_ATM
+    bne pdaDone
+    jsr pdlLast
+pdaDone:
     clc
     rts
 pdaErr:
@@ -607,59 +655,56 @@ pdaErr:
     rts
 
 //  plDbLinkTail -- append the node (PL_S_DBNODE) to the end of the record's list
+//  The record keeps its last node (PL_DR_LAST), so this is one cell write, never a walk.
 //  In:  PL_S_DBREC = the record, PL_S_DBNODE = the new node
-//  Clobbers: A, Y, plzV, plzIdx, plzPtr, plzTmp, plzTmp2, plzW, PL_S_DBLINK
+//  Clobbers: A, Y, plzV, plzIdx, plzPtr
 plDbLinkTail:
-    lda PL_S_DBREC
-    sta plzPtr
-    lda PL_S_DBREC+1
-    sta plzPtr+1
+    jsr plDbRecPtr
     ldy #PL_DR_CLAUSES
     lda (plzPtr),y
-    sta PL_S_DBCUR
     iny
-    lda (plzPtr),y
-    sta PL_S_DBCUR+1
-    lda PL_S_DBCUR
-    ora PL_S_DBCUR+1
-    bne pdlWalk
+    ora (plzPtr),y
+    bne pdlAppend
     ldy #PL_DR_CLAUSES           // an empty list: the record's head is the node
     lda PL_S_DBNODE
     sta (plzPtr),y
     iny
     lda PL_S_DBNODE+1
     sta (plzPtr),y
-    rts
-pdlWalk:
-    lda PL_S_DBCUR               // the node's tail cell
+    jmp pdlLast
+pdlAppend:
+    ldy #PL_DR_LAST              // the last node's tail cell (its base + 2) is the node
+    lda (plzPtr),y
+    clc
+    adc #2
     sta plzIdx
-    lda PL_S_DBCUR+1
+    iny
+    lda (plzPtr),y
     and #>PAY_MASK
-    sta plzIdx+1
-    jsr plIdxInc
-    jsr plIdxInc
-    lda plzIdx
-    sta PL_S_DBLINK
-    lda plzIdx+1
-    sta PL_S_DBLINK+1
-    jsr plGetCell                // plzV = the tail
-    lda plzV
-    sta PL_S_DBCUR
-    lda plzV+1
-    sta PL_S_DBCUR+1
-    jsr plDbNil
-    bcs pdlEnd
-    jmp pdlWalk
-pdlEnd:
-    lda PL_S_DBLINK
-    sta plzIdx
-    lda PL_S_DBLINK+1
+    adc #0
     sta plzIdx+1
     lda PL_S_DBNODE
     sta plzV
     lda PL_S_DBNODE+1
     sta plzV+1
-    jmp plPutCell
+    jsr plPutCell
+    jsr plDbRecPtr
+pdlLast:
+    ldy #PL_DR_LAST              // and it is the last node now
+    lda PL_S_DBNODE
+    sta (plzPtr),y
+    iny
+    lda PL_S_DBNODE+1
+    sta (plzPtr),y
+    rts
+
+//  plDbRecPtr -- plzPtr = PL_S_DBREC
+plDbRecPtr:
+    lda PL_S_DBREC
+    sta plzPtr
+    lda PL_S_DBREC+1
+    sta plzPtr+1
+    rts
 
 // ==========================================
 //  plDbSetup -- the record and the first clause node of the query in plzV
@@ -689,7 +734,7 @@ pdtNo:
 //       PL_S_DBMODE = 1: the body must unify too; 0: the head alone
 //  Out: C=0: matched -- the bindings are on the trail and PL_S_DBMARK is the mark they
 //            started at; C=1: no match, the trail is where it was
-//  A candidate whose renaming does not fit the copy work list is a non-match.
+//  A renaming that runs out of room fails with PL_S_ERR set: the caller's walk stops.
 //  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
 // ==========================================
 plDbMatch:
@@ -764,6 +809,8 @@ pdmYes:
 //  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
 // ==========================================
 plDbClause:
+    lda #0
+    sta PL_S_ERR
     lda plzW                     // the caller's body, over the setup
     sta PL_S_DBCL
     lda plzW+1
@@ -779,6 +826,8 @@ plDbClause:
 pdcLoop:
     jsr plDbMatch
     bcc pdcYes
+    lda PL_S_ERR
+    bne pdcNo
     jsr plDbNextNode
     bcc pdcLoop
 pdcNo:
@@ -792,12 +841,16 @@ pdcYes:
 //  plDbRetract -- retract(Clause): remove the first clause that unifies with it
 //  In:  plzV = the argument: (Head :- Body) or Head
 //  Out: C=0: removed, and the bindings are on the trail; C=1: no clause matched
+//  A Head that is not (Head :- Body) is (Head :- true), as standard Prolog has it: it
+//  removes a fact, never a rule.
 //  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
 // ==========================================
 plDbRetract:
+    lda #0
+    sta PL_S_ERR
     jsr plDbSetup
     bcs pdrNo
-    lda PL_S_DBISRULE            // a rule argument matches on the body too
+    lda #1                       // the body too: retract(Head) is retract((Head :- true))
     sta PL_S_DBMODE
 pdrLoop:
     jsr plDbMatch
@@ -806,6 +859,8 @@ pdrLoop:
     clc
     rts
 pdrNext:
+    lda PL_S_ERR
+    bne pdrNo
     jsr plDbAdvance
     bcc pdrLoop
 pdrNo:
@@ -820,6 +875,8 @@ pdrNo:
 //  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
 // ==========================================
 plDbRetractAll:
+    lda #0
+    sta PL_S_ERR
     jsr plDbTermKey
     bcs pdxNo
     jsr plDbLookup
@@ -829,7 +886,7 @@ plDbRetractAll:
     lda #0
     sta PL_S_DBPREV
     sta PL_S_DBPREV+1
-    lda PL_S_DBISRULE            // a rule argument matches on the body too
+    lda #0                       // the head alone: retractall(Head) takes rules too
     sta PL_S_DBMODE
 pdxLoop:
     jsr plDbMatch
@@ -845,6 +902,8 @@ pdxLoop:
     clc
     rts
 pdxNext:
+    lda PL_S_ERR
+    bne pdxNo
     jsr plDbAdvance
     bcc pdxLoop
 pdxOk:
@@ -858,18 +917,58 @@ pdxNo:
 //  plDbAbolish -- abolish(Head): drop the predicate and its clause list
 //  In:  plzV = a head (or a clause: its head is used)
 //  Out: C=0: gone; C=1: no such predicate, or not callable
-//  The record is freed in place: its bucket chain still holds it, and a key of $FF
-//  matches no atom id, so a lookup walks past it and a create reuses it. The clause
-//  cells are left to the collector (S10).
+//  The record leaves its bucket chain and its key becomes $FF, so plDbCreate can take
+//  it for any predicate. The clause cells are left to the collector (S10).
 //  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
 // ==========================================
 plDbAbolish:
     jsr plDbTermKey
     bcs pdbAbNo
-    jsr plDbLookup
+    jsr plDbLookup               // plzTmpW = the record's offset, plzPtr its address
     bcs pdbAbNo
-    ldy #PL_DR_KEY
+    ldy #PL_DR_NEXT              // what follows it in the chain
+    lda (plzPtr),y
+    sta PL_S_DBB2
+    iny
+    lda (plzPtr),y
+    sta PL_S_DBB2+1
+    ldy #PL_DR_KEY               // free
     lda #$ff
+    sta (plzPtr),y
+    lda PL_S_DBATOM              // the link that names it: the bucket head, or a next
+    ldx PL_S_DBARITY
+    jsr plDbHash
+    jsr plDbBktAddr              // plzPtr = the bucket head
+pdbAbWalk:
+    ldy #0
+    lda (plzPtr),y
+    cmp plzTmpW
+    bne pdbAbNext
+    iny
+    lda (plzPtr),y
+    cmp plzTmpW+1
+    beq pdbAbFound
+pdbAbNext:
+    ldy #0                       // the next record's next field is the link to try
+    lda (plzPtr),y
+    sta plzIdx
+    iny
+    lda (plzPtr),y
+    sta plzIdx+1
+    jsr plDbAddr
+    lda plzPtr
+    clc
+    adc #PL_DR_NEXT
+    sta plzPtr
+    bcc pdbAbWalk
+    inc plzPtr+1
+    jmp pdbAbWalk
+pdbAbFound:
+    ldy #0                       // the link skips the record
+    lda PL_S_DBB2
+    sta (plzPtr),y
+    iny
+    lda PL_S_DBB2+1
     sta (plzPtr),y
     clc
     rts
@@ -911,9 +1010,10 @@ pdcnNo:
 //  plCopyValue -- copy a term, every variable cell becoming a fresh one
 //  In:  plzV = the term's cell value
 //  Out: C=0: plzV = the copy (which shares no variable with the original);
-//       C=1: out of memory, or more than 16 variables / 16 nested compounds
-//  The walk is iterative: a work list of (source, copy) cell pairs, 16 deep, and a
-//  map from an original variable's cell to its copy's cell.
+//       C=1: PL_S_ERR says why -- out of memory, more than PL_S_CPYVMAX variables, or
+//       more than PL_S_CPYWMAX compounds waiting on the work list
+//  The walk is iterative: a work list of (source, copy) cell pairs and a map from an
+//  original variable's cell to its copy's cell, both in the shared scratch.
 //  Clobbers: A, X, Y, plzV, plzIdx, plzPtr, plzTmp, plzTmp2, plzW
 // ==========================================
 plCopyValue:
@@ -1006,9 +1106,11 @@ pcoLong:
     jsr plCopyWord
     lda #2
     jsr plCopyWord
-    lda PL_S_CPYDST              // the LONG cell: TAG_LONG | the copy's base
+    lda PL_S_CPYDST              // the LONG cell at the copy's base: TAG_LONG | the base
+    sta plzIdx
     sta plzV
     lda PL_S_CPYDST+1
+    sta plzIdx+1
     ora #>TAG_LONG
     sta plzV+1
     jsr plPutCell
@@ -1117,132 +1219,92 @@ pcyOom:
 //  plCopyVar -- the copy of an unbound variable: one fresh cell per original
 //  In:  plzV = the variable's REF value (its cell index in the payload)
 //  Out: C=0: plzV = the copy's REF value; C=1: out of memory or the map is full
-//  Clobbers: A, Y, plzV, plzIdx, plzPtr, plzTmp, plzTmp2, plzW
+//  The map is scanned with X, so plCopyPair's argument index (PL_S_CPYI) survives.
+//  Clobbers: A, X, Y, plzV, plzIdx, plzPtr, plzTmp2
 plCopyVar:
     lda plzV
     sta PL_S_CPYOLD
     lda plzV+1
     and #>PAY_MASK
     sta PL_S_CPYOLD+1
-    lda #<PL_S_CPYMAP
-    sta plzPtr
-    lda #>PL_S_CPYMAP
-    sta plzPtr+1
-    lda #0
-    sta PL_S_CPYI
+    lda PL_S_CPYVN               // the map's end: 4 bytes an entry
+    asl
+    asl
+    sta plzTmp2
+    ldx #0
 pcwLook:
-    lda PL_S_CPYI
-    cmp PL_S_CPYVN
+    cpx plzTmp2
     bcs pcwNew
-    ldy #0
-    lda (plzPtr),y
+    lda PL_S_CPYMAP,x
     cmp PL_S_CPYOLD
     bne pcwNext
-    iny
-    lda (plzPtr),y
+    lda PL_S_CPYMAP+1,x
     cmp PL_S_CPYOLD+1
     bne pcwNext
-    iny
-    lda (plzPtr),y
+    lda PL_S_CPYMAP+2,x          // mapped already: the same copy
     sta plzIdx
-    iny
-    lda (plzPtr),y
+    lda PL_S_CPYMAP+3,x
     sta plzIdx+1
-    jsr plMkRef
-    clc
-    rts
+    jmp pcwRef
 pcwNext:
-    lda plzPtr
-    clc
-    adc #4
-    sta plzPtr
-    bcc pcwNext1
-    inc plzPtr+1
-pcwNext1:
-    inc PL_S_CPYI
+    inx
+    inx
+    inx
+    inx
     jmp pcwLook
 pcwNew:
     lda PL_S_CPYVN
-    cmp #16
-    :PLBCS(pcwFull)
-    lda #1                       // a fresh cell, holding a REF to itself
-    jsr plAllocCells
-    :PLBCS(pcwFull)
-    lda plzIdx
-    sta PL_S_CPYVAL
-    lda plzIdx+1
-    sta PL_S_CPYVAL+1
-    jsr plMkRef
-    jsr plPutCell
+    cmp #PL_S_CPYVMAX
+    bcs pcwMany
+    jsr plNewVar                 // plzIdx = a fresh cell holding a REF to itself
+    bcs pcwFull
     lda PL_S_CPYVN               // record [old, new] in the map
     asl
     asl
-    sta plzTmp
-    lda #<PL_S_CPYMAP
-    clc
-    adc plzTmp
-    sta plzPtr
-    lda #>PL_S_CPYMAP
-    adc #0
-    sta plzPtr+1
-    ldy #0
+    tax
     lda PL_S_CPYOLD
-    sta (plzPtr),y
-    iny
+    sta PL_S_CPYMAP,x
     lda PL_S_CPYOLD+1
-    sta (plzPtr),y
-    iny
-    lda PL_S_CPYVAL
-    sta (plzPtr),y
-    iny
-    lda PL_S_CPYVAL+1
-    sta (plzPtr),y
+    sta PL_S_CPYMAP+1,x
+    lda plzIdx
+    sta PL_S_CPYMAP+2,x
+    lda plzIdx+1
+    sta PL_S_CPYMAP+3,x
     inc PL_S_CPYVN
-    lda PL_S_CPYVAL
-    sta plzIdx
-    lda PL_S_CPYVAL+1
-    sta plzIdx+1
+pcwRef:
     jsr plMkRef
     clc
     rts
+pcwMany:
+    :PLERR(PL_E_VARS)
 pcwFull:
     sec
     rts
 
-//  plCopyPush / plCopyPop -- the copy work list: 16 pairs of [src base, copy base]
+//  plCopyPush / plCopyPop -- the copy work list: PL_S_CPYWMAX pairs of [src base, copy base]
 //  plCopyPush: PL_S_CPYSRC, PL_S_CPYDST; C=1: the list is full
 //  plCopyPop:  C=0: plzW = the source base, plzIdx = the copy's base; C=1: empty
-//  Clobbers: A, Y, plzPtr
+//  Clobbers: A, X
 plCopyPush:
     lda PL_S_CPYN
-    cmp #16
+    cmp #PL_S_CPYWMAX
     bcs pcpFull
-    asl
-    asl
-    sta plzTmp
-    lda #<PL_S_CPYW
-    clc
-    adc plzTmp
-    sta plzPtr
-    lda #>PL_S_CPYW
-    adc #0
-    sta plzPtr+1
-    ldy #0
-    lda PL_S_CPYSRC
-    sta (plzPtr),y
-    iny
-    lda PL_S_CPYSRC+1
-    sta (plzPtr),y
-    iny
-    lda PL_S_CPYDST
-    sta (plzPtr),y
-    iny
-    lda PL_S_CPYDST+1
-    sta (plzPtr),y
     inc PL_S_CPYN
+    asl
+    asl
+    tax
+    lda PL_S_CPYSRC
+    sta PL_S_CPYW,x
+    lda PL_S_CPYSRC+1
+    sta PL_S_CPYW+1,x
+    lda PL_S_CPYDST
+    sta PL_S_CPYW+2,x
+    lda PL_S_CPYDST+1
+    sta PL_S_CPYW+3,x
     clc
     rts
 pcpFull:
+    :PLERR(PL_E_DEEP)
     sec
     rts
 
@@ -1253,25 +1315,14 @@ plCopyPop:
     lda PL_S_CPYN
     asl
     asl
-    sta plzTmp
-    lda #<PL_S_CPYW
-    clc
-    adc plzTmp
-    sta plzPtr
-    lda #>PL_S_CPYW
-    adc #0
-    sta plzPtr+1
-    ldy #0
-    lda (plzPtr),y
+    tax
+    lda PL_S_CPYW,x
     sta plzW
-    iny
-    lda (plzPtr),y
+    lda PL_S_CPYW+1,x
     sta plzW+1
-    iny
-    lda (plzPtr),y
+    lda PL_S_CPYW+2,x
     sta plzIdx
-    iny
-    lda (plzPtr),y
+    lda PL_S_CPYW+3,x
     sta plzIdx+1
     clc
     rts

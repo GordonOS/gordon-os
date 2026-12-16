@@ -10,9 +10,17 @@ tools/py65prolog.py. What is checked:
 * the canonical forms themselves: variables are named _A, _B in the order their cells
   first appear, numbers print in decimal (INT and LONG), lists print [a, b | T],
   operators print with the parens their precedence needs, a quoted atom stays quoted;
-* the operators: the fixed table of docs/plans/prolog.md section 2.1, including the
-  comma chain, which the reader builds left-leaning;
+* the operators: the fixed table of docs/plans/prolog.md section 2.1, with =.. and ^;
+  a ',' chain is right-leaning as standard Prolog has it (a, b, c is ','(a, ','(b, c)))
+  and a negative number after a symbolic operator is written apart from it (a- -1);
 * a syntax error reports its line and the next line still reads;
+* the limits are errors with their message and the machine survives them: a term
+  nested deeper than the task's stack can take is "term too deep" (the stack never
+  goes below the floor), a term with more named variables than the table holds is
+  "too many variables", and every variable before that keeps its identity;
+* a list and a conjunction of any length read without depth, and a term nested deeper
+  than the writer's stack is written up to it and ends in " ...";
+* the heap a console line used is given back when the line is answered;
 * the corpus files' clauses and queries round-trip (tests/prolog/*.pl, *.q).
 
 Usage: python tests/py65/prolog_read.py [root]
@@ -24,7 +32,7 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-from py65prolog import Session  # noqa: E402
+from py65prolog import Machine, Session, task_symbols  # noqa: E402
 
 fails = 0
 
@@ -93,6 +101,13 @@ EXPECT = [
     ("-(3)", "- 3"),
     ("1 mod 2", "1 mod 2"),
     ("a is b", "a is b"),
+    ("X =.. [f, a]", "_A=..[f, a]"),
+    ("X ^ Y ^ p(X)", "_A^_B^p(_A)"),
+    ("a - (-1)", "a- -1"),
+    ("a - -1", "a- -1"),
+    ("a - (-100000)", "a- -100000"),
+    ("1 - 2", "1-2"),
+    ("f(A,B,C,D,E,F,G,H,I,I)", "f(_A, _B, _C, _D, _E, _F, _G, _H, _I, _I)"),
 ]
 got = asked([t + "." for t, _ in EXPECT])
 for (src, want), g in zip(EXPECT, got):
@@ -107,6 +122,67 @@ check("a second syntax error is reported too",
       got[2] == "? syntax error, line 1" and got[3] == "? syntax error, line 1",
       got[2:4])
 check("and the line after it reads", got[4] == "b", got[4])
+
+# --- the structure: a right-leaning ',' chain -------------------------------
+m = Machine().boot()
+t = m.parse("(a, b, c).")
+check("(a, b, c) is ','(a, ','(b, c)): the chain is right-leaning",
+      m.write(m.cell((t & 0x1FFF) + 1)) == "a" and m.write(m.cell((t & 0x1FFF) + 2)) == "b, c")
+
+# --- the limits are errors, and the machine survives them --------------------
+deep = "f(" * 40 + "a" + ")" * 40 + "."
+s = Session([deep, "a.", "[" * 46 + "a" + "]" * 46 + ".", "b.", "halt."])
+s.run()
+got = [r.strip("\n") for r in s.replies[:-1]]
+check("40 nested f( is a term too deep, and the next line reads",
+      got[:2] == ["? term too deep", "a"], got[:2])
+check("46 nested [ is a term too deep too", got[2:4] == ["? term too deep", "b"], got[2:4])
+check("the task's stack never went below the floor ($50) by more than a leaf's calls",
+      s.min_sp >= 0x30, hex(s.min_sp))
+m = Machine().boot()
+n = 2
+while m.parse("f(" * n + "a" + ")" * n + ".") is not None:
+    n += 1
+check("a nesting of 20 reads (the deepest is %d)" % (n - 1), n - 1 >= 20, n - 1)
+
+names = [chr(ord("A") + i) for i in range(25)]
+got = asked(["f(%s)." % ",".join(names[:24]), "f(%s)." % ",".join(names), "c."])
+check("24 named variables read", got[0].count("_") == 24 and not got[0].startswith("?"), got[0])
+check("a 25th is too many variables, and the next line reads",
+      got[1:] == ["? too many variables", "c"], got[1:])
+
+# --- length costs no depth ----------------------------------------------------
+m = Machine().boot()
+elems = [str(i % 10) for i in range(55)]
+t = m.parse("[%s]." % ",".join(elems))
+check("a list of 55 elements reads and writes back",
+      t is not None and m.write(t) == "[%s]" % ", ".join(elems))
+goals = ["g%d" % i for i in range(20)]
+t = m.parse("(%s)." % ",".join(goals))
+check("a conjunction of 20 goals reads and writes back",
+      t is not None and m.write(t) == ", ".join(goals))
+
+# --- a term deeper than the writer's stack -----------------------------------
+m = Machine().boot()
+f = m.atom("f")
+m.call("plAllocCells", a=2 * 40 + 1)
+base = m.word("plzIdx")
+for i in range(40):                       # f(f(...f(a)...)), 40 deep, built cell by cell
+    m.set_cell(base + 2 * i, (1 << 10) | f)
+    m.set_cell(base + 2 * i + 1, 0x2000 | (base + 2 * i + 2))
+m.set_cell(base + 80, 0x4000 | m.atom("a"))
+out = m.write(0x2000 | base)
+check("a term deeper than the writer's stack is written up to it and ends in ' ...'",
+      out.startswith("f(f(f(") and out.endswith(" ...") and out.count("(") >= 30, out[-40:])
+
+# --- a console line gives its heap back --------------------------------------
+syms, _ = task_symbols(ROOT)
+tops = []
+s = Session(["foo(bar, [1, 2, 3], X).", "a + b * c.", "foo(bar, [1, 2, 3], X).", "halt."],
+            on_read=lambda sess, i: tops.append(sess._rd(syms["plzHeapTop"])))
+s.run()
+check("the heap top is the same at every prompt: a line's cells are given back",
+      len(set(tops)) == 1, [hex(x) for x in tops])
 
 # --- the corpus files' lines round-trip -------------------------------------
 CORPUS = os.path.join(ROOT, "tests", "prolog")

@@ -45,6 +45,7 @@ INSTANCE = 0x0A00               # the instance buffer: dataPtr, the line buffer 
 MALLOC_BASE = 0xA000            # the pool block kMalloc hands out (above the task image)
 MALLOC_PAGES = 64
 SENTINEL = 0x0300               # the return address a call started from the harness uses
+SCRATCH_TEXT = 0x0B00           # a name or text a Machine call hands the task
 SCREEN_W, SCREEN_H = 40, 25
 SYS_EXIT, SYS_YIELD, SYS_GETTID, SYS_SLEEP = 0, 3, 7, 13
 #  The two fonts a session sees by default: the OS font the record starts on, and the
@@ -54,8 +55,9 @@ DEFAULT_FONTS = {"gordon.fnt": bytes(2048), "prolog.fnt": bytes(2048)}
 
 # --- screen codes and text -----------------------------------------------------
 #  the screen codes that differ from ASCII: the two glyphs prolog.fnt adds ($60 and
-#  $A0), the bar the kernel's SHIFT+'+' key gives ($5D), and the three brackets.
-SCR_EXTRA = {"_": 0x60, "\\": 0xA0, "|": 0x5D, "[": 0x1B, "]": 0x1D}
+#  $A0), the bar the kernel's SHIFT+'+' key gives ($5D), the two brackets, and the
+#  up-arrow key's $1E, which the reader takes as '^'.
+SCR_EXTRA = {"_": 0x60, "\\": 0xA0, "|": 0x5D, "[": 0x1B, "]": 0x1D, "^": 0x1E}
 SCR_BACK = {v: k for k, v in SCR_EXTRA.items()}
 
 
@@ -250,6 +252,7 @@ class Session:
         self.malloc_pages_left = MALLOC_PAGES
         self.calls = []
         self.exited = False
+        self.min_sp = 0xFF            # the deepest the task's stack has been
 
         kv = kernel_vars(self.root, "reuFsPtr", "reuFsRemain", "reuFsEnabled", "reuDirBuf",
                          "FONT_REC_LO")
@@ -329,16 +332,22 @@ class Session:
             if steps > limit:
                 raise RuntimeError("prolog: still running after %d instructions at $%04X"
                                    % (limit, mpu.pc))
-            trap = self.traps.get(mpu.pc)
-            if trap is not None:
-                trap()
-            elif mpu.pc in self.names:
-                raise RuntimeError("prolog: the kernel call %s ($%04X) is not served here"
-                                   % (self.names[mpu.pc], mpu.pc))
-            else:
-                mpu.step()
+            self._step()
         self._close_reply()
         return self.screen.text()
+
+    def _step(self):
+        """One instruction, or the kernel call the PC has reached."""
+        mpu = self.mpu
+        self.min_sp = min(self.min_sp, mpu.sp)
+        trap = self.traps.get(mpu.pc)
+        if trap is not None:
+            trap()
+        elif mpu.pc in self.names:
+            raise RuntimeError("prolog: the kernel call %s ($%04X) is not served here"
+                               % (self.names[mpu.pc], mpu.pc))
+        else:
+            mpu.step()
 
     def text(self):
         return self.screen.text()
@@ -887,3 +896,152 @@ class Session:
             entry[1][pos:pos + n] = bytes(self.mem[src + i] for i in range(n))
             self._cflag(0)
         self._rts()
+
+
+# --- the routines one by one ----------------------------------------------------
+def task_symbols(root):
+    """name -> value for every label tools/assemble-tasks.sym lists, and the names
+    that more than one task defines (those cannot be looked up)."""
+    values, dup = {}, set()
+    with open(os.path.join(root, "tools", "assemble-tasks.sym"), encoding="utf-8") as fh:
+        for line in fh:
+            m = re.match(r"\.label\s+(\w+)=\$([0-9A-Fa-f]+)", line.strip())
+            if m:
+                name, val = m.group(1), int(m.group(2), 16)
+                if name in values and values[name] != val:
+                    dup.add(name)
+                values[name] = val
+    return values, dup
+
+
+def zp_consts(root):
+    """The zero page slots prolog-data.inc declares with .const (the zp-indirect lint
+    resolves a .const chain, so the pointers read through (zp),y are written that way):
+    name -> address, from `.const NAME = PL_ZP_BASE+N` and prolog.asm's PL_ZP_BASE."""
+    src = os.path.join(root, "src", "tasks", "dynamic")
+    with open(os.path.join(src, "prolog.asm"), encoding="utf-8") as fh:
+        base = int(re.search(r"\.const\s+PL_ZP_BASE\s*=\s*\$([0-9A-Fa-f]+)", fh.read()).group(1), 16)
+    out = {}
+    with open(os.path.join(src, "prolog-data.inc"), encoding="utf-8") as fh:
+        for line in fh:
+            m = re.match(r"\.const\s+(\w+)\s*=\s*PL_ZP_BASE\s*\+\s*(\d+)", line.strip())
+            if m:
+                out[m.group(1)] = base + int(m.group(2))
+    return out
+
+
+class Machine(Session):
+    """The task booted to its first prompt, its routines then called one by one.
+
+    boot() runs the entry -- the kMalloc blocks, the atom table, the font switch, the
+    banner -- and stops where the prompt loop reads its first line. call() runs one
+    routine from there by its label and returns the carry. A label is looked up in
+    tools/assemble-tasks.sym (the build writes it) and moved by the placement: a label
+    inside the task's code moves with it, a zero page label stays where it is."""
+
+    def __init__(self, **kw):
+        super().__init__(lines=(), **kw)
+        self.syms, self.dups = task_symbols(self.root)
+        self.syms.update(zp_consts(self.root))
+        self.origin = self.syms["prologMain"]
+        self.booted = False
+
+    def sym(self, name):
+        if name in self.dups:
+            raise KeyError("py65prolog: %s is defined by more than one task" % name)
+        v = self.syms[name]
+        if self.origin <= v < self.origin + self.code_size:
+            return self.base + (v - self.origin)
+        return v
+
+    def boot(self, limit=2000000):
+        mpu = self.mpu
+        mpu.pc, mpu.sp, mpu.p = self.base, 0xFD, 0x24
+        stop = next(a for a, n in self.names.items() if n == "kReadString")
+        steps = 0
+        while mpu.pc != stop:
+            steps += 1
+            if steps > limit or self.exited:
+                raise RuntimeError("prolog: the task did not reach its prompt")
+            self._step()
+        self.booted = True
+        return self
+
+    def call(self, name, a=None, x=None, y=None, limit=5000000):
+        """Run the routine at label `name` until it returns; C is the result."""
+        mpu, mem = self.mpu, self.mem
+        if a is not None:
+            mpu.a = a
+        if x is not None:
+            mpu.x = x
+        if y is not None:
+            mpu.y = y
+        sp = mpu.sp
+        ret = SENTINEL - 1
+        mem[0x100 + sp] = ret >> 8
+        mem[0x100 + ((sp - 1) & 0xFF)] = ret & 0xFF
+        mpu.sp = (sp - 2) & 0xFF
+        mpu.pc = self.sym(name)
+        steps = 0
+        while not (mpu.pc == SENTINEL and mpu.sp == sp):
+            steps += 1
+            if steps > limit:
+                raise RuntimeError("prolog: %s still running after %d instructions at $%04X"
+                                   % (name, limit, mpu.pc))
+            if self.exited:
+                raise RuntimeError("prolog: %s left the task" % name)
+            self._step()
+        return bool(mpu.p & 1)
+
+    # --- memory by label ------------------------------------------------------
+    def byte(self, name):
+        return self.mem[self.sym(name)]
+
+    def set_byte(self, name, v):
+        self.mem[self.sym(name)] = v & 0xFF
+
+    def word(self, name):
+        return self._rd(self.sym(name))
+
+    def set_word(self, name, v):
+        self._wr(self.sym(name), v)
+
+    def cell(self, idx):
+        """The value of heap cell `idx`."""
+        return self._rd(self.word("plzHeapBase") + 2 * idx)
+
+    def set_cell(self, idx, v):
+        self._wr(self.word("plzHeapBase") + 2 * idx, v)
+
+    def deref(self, v):
+        self.set_word("plzV", v)
+        self.call("plDeref")
+        return self.word("plzV")
+
+    # --- terms by text ----------------------------------------------------------
+    def atom(self, name):
+        """The id of atom `name`, interned if it is new (None when the table is full)."""
+        data = to_screen(name) if isinstance(name, str) else bytes(name)
+        self._put_bytes(SCRATCH_TEXT, data + b"\0")
+        self._wr(KPTR, SCRATCH_TEXT)
+        if self.call("plAtomIntern"):
+            return None
+        return self.byte("plzId")
+
+    def parse(self, text):
+        """The term `text` reads as (None on a syntax error); the reader's own path:
+        the line buffer, plReadInit, plReadTerm."""
+        data = to_screen(text)
+        assert len(data) < self.data_size, "parse: longer than the line buffer"
+        self._put_bytes(INSTANCE, data + b"\0")
+        self.call("plReadInit")
+        if self.call("plReadTerm"):
+            return None
+        return self.word("plzV")
+
+    def write(self, v):
+        """What writeq prints for the cell value `v`."""
+        mark = len(self.out)
+        self.set_word("plzV", v)
+        self.call("plWriteTerm")
+        return "".join(self.out[mark:])

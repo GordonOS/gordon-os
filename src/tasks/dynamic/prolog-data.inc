@@ -11,13 +11,13 @@
 //    atom offsets      256 atoms x 2 B: offset into the atom name pool
 //    atom names        the name pool: NUL-terminated screen-code records
 //    heap              the cells (2 B each), bump-allocated from the bottom
-//    heap bitmap       1 bit per heap cell: 1 = in use (live, or allocated and not swept)
-//    trail             512 entries x 2 B: the cell indices a bind wrote
+//    heap bitmap       1 bit per heap cell, the collector's (S10): 1 = live after a GC
+//    trail             256 entries x 2 B: the cell indices a bind wrote
 //    environment       continuations
 //    choice points     trail mark, heap mark, gcGen, clause cursor, environment
 //
-//  The scratch, in the image: the scalars, the unify work list, the collector's mark
-//  stack, the interpreter's font record, the reader's and the writer's state.
+//  The scratch, in the image: the reader's, the writer's and the engine's work lists,
+//  which share one region, and the variable table.
 
 .const PL_ATOM_IDS    = 256                     // the offset table's entries
 .const PL_MAX_ATOMS   = 255                     // the count is one byte: ids 0..254
@@ -32,17 +32,17 @@
 .const PL_BITMAP_OFF  = PL_HEAP_OFF + PL_HEAP_SIZE
 .const PL_BITMAP_SIZE = PL_HEAP_CELLS / 8
 .const PL_TRAIL_OFF   = PL_BITMAP_OFF + PL_BITMAP_SIZE
-.const PL_TRAIL_SIZE  = 1024
+.const PL_TRAIL_SIZE  = 512
 .const PL_ENV_OFF     = PL_TRAIL_OFF + PL_TRAIL_SIZE
-.const PL_ENV_SIZE    = 1024
+.const PL_ENV_SIZE    = 512
 .const PL_CHOICE_OFF  = PL_ENV_OFF + PL_ENV_SIZE
-.const PL_CHOICE_SIZE = 1024
+.const PL_CHOICE_SIZE = 512
 
 //  The clause database is its own kMalloc block (the task heap holds up to 8 blocks,
 //  MAX_MALLOC_PAGES pages in all): 32 bucket heads, then predicate records of 8 bytes.
 //  A record's offset is from the block's base; $FFFF ends a bucket chain, and a record
 //  whose key is $FF is free.
-.const PL_DB_PAGES    = 3                       // the database block: 768 B
+.const PL_DB_PAGES    = 2                       // the database block: 512 B, 56 records
 .const PL_DB_BYTES    = PL_DB_PAGES * 256
 .const PL_DB_BUCKETS  = 32
 .const PL_DB_BKT_SIZE = PL_DB_BUCKETS * 2
@@ -56,13 +56,14 @@
 .const PL_DR_ARITY    = 1                       // 1: its arity
 .const PL_DR_CLAUSES  = 2                       // 2: the clause list's cell value (0 = none)
 .const PL_DR_NEXT     = 4                       // 2: the next record's offset ($FFFF = end)
+.const PL_DR_LAST     = 6                       // 2: the clause list's last node (when it has one)
 
 //  The block itself: kMalloc is page-granular, so the block is the regions rounded up
 //  to whole pages. The scratch is NOT here: it is a label in the task's image (below),
 //  so an access to it is an ordinary absolute lda/sta the loader relocates.
 .const PL_END_OFF     = PL_CHOICE_OFF + PL_CHOICE_SIZE
 
-.const PL_BLOCK_PAGES = (PL_END_OFF + 255) / 256
+.const PL_BLOCK_PAGES = floor((PL_END_OFF + 255) / 256)   // KickAssembler divides in floating point
 .const PL_BLOCK_BYTES = PL_BLOCK_PAGES * 256
 
 .assert "prolog: the block holds every region", (PL_END_OFF <= PL_BLOCK_BYTES) ? 1 : 0, 1
@@ -73,6 +74,8 @@
 .assert "prolog: the heap bitmap holds one bit per cell", (PL_BITMAP_SIZE * 8 == PL_HEAP_CELLS) ? 1 : 0, 1
 .assert "prolog: a cell index fits a REF's 13 bits", (PL_HEAP_CELLS <= 8192) ? 1 : 0, 1
 .assert "prolog: an atom id fits the header word's 10 bits", (PL_MAX_ATOMS <= 1024) ? 1 : 0, 1
+.assert "prolog: tools/check-pool-budget.ps1 counts the two blocks' pages",
+        PL_BLOCK_PAGES + PL_DB_PAGES, 55
 .assert "prolog: the heap base is page-aligned", ((PL_HEAP_OFF & $ff) == 0) ? 1 : 0, 1
 .assert "prolog: the bitmap base is page-aligned", ((PL_BITMAP_OFF & $ff) == 0) ? 1 : 0, 1
 
@@ -107,128 +110,175 @@
 .label PL_S_PR1 = PL_ZP_BASE+34 // 2: reader scratch (clobbered by any call)
 .label PL_S_TT = PL_ZP_BASE+36 // 1: the current token's type
 .label PL_S_TV = PL_ZP_BASE+37 // 2: its value (atom id, var name ptr, n lo)
-.label PL_S_STW = PL_ZP_BASE+39 // 2: the selftest's variable cell index
-.label PL_S_DBCUR = PL_ZP_BASE+41 // 2: the clause list node being examined
-.label PL_S_WID = PL_ZP_BASE+43 // 1: the atom id being written
-.label PL_S_CPYVAL = PL_ZP_BASE+44 // 2: a value held over a call
-.label PL_S_TV2 = PL_ZP_BASE+46 // 2: a number's high word
-.label PL_S_PMAX = PL_ZP_BASE+48 // 1: the parser's max precedence (x10)
-.label PL_S_DBREC = PL_ZP_BASE+49 // 2: a record's address
-.label PL_S_OPAT = PL_ZP_BASE+51 // 1: the operator atom held over a parse
-.label PL_S_CPYDST = PL_ZP_BASE+52 // 2: the copy's header cell index
-.label PL_S_PR2 = PL_ZP_BASE+54 // 2: ... and a second
-.label PL_S_SDEPTH = PL_ZP_BASE+56 // 1: the parser's nesting depth
-.label PL_S_WI = PL_ZP_BASE+57 // 1: the argument index
-.label PL_S_WNUM = PL_ZP_BASE+58 // 4: the 32-bit value being printed
-.label PL_S_WP = PL_ZP_BASE+62 // 1: the operator precedence (x10)
-.label PL_S_ARGC = PL_ZP_BASE+63 // 1: the arity or the element count being built
-.label PL_S_ATOMCOUNT = PL_ZP_BASE+64 // 1: atoms interned so far
-.label PL_S_CPYSRC = PL_ZP_BASE+65 // 2: the source header's cell index
-.label PL_S_CPYI = PL_ZP_BASE+67 // 1: the argument index
-.label PL_S_DBATOM = PL_ZP_BASE+68 // 1: the atom id a lookup is for
-.label PL_S_DBB2 = PL_ZP_BASE+69 // 2: ... and the head-only form's body target
-.label PL_S_OPEXP = PL_ZP_BASE+71 // 1: 1 = a term ended, so an operator comes next
-.label PL_S_DBHEAD = PL_ZP_BASE+72 // 2: its head
-.label PL_S_WCELL = PL_ZP_BASE+74 // 2: a cell value held over calls
-.label PL_S_ARGSP = PL_ZP_BASE+76 // 2: the next free argument
-.label PL_S_ATOM_NIL = PL_ZP_BASE+78 // 1: []
-.label PL_S_DBMARK = PL_ZP_BASE+79 // 2: the trail mark a candidate's unify started at
-.label PL_S_NAMETOP = PL_ZP_BASE+81 // 2: the atom-name pool bump pointer
-.label PL_S_DBLINK = PL_ZP_BASE+83 // 2: the cell index a node is linked into
-.label PL_S_WSP = PL_ZP_BASE+85 // 2: the next free item
-.label PL_S_ATOM_COMMA = PL_ZP_BASE+87 // 1: ','
-.label PL_S_CPYN = PL_ZP_BASE+88 // 1: the pairs on the copy work list
-.label PL_S_DBARITY = PL_ZP_BASE+89 // 1: ... and its arity
-.label PL_S_DBISRULE = PL_ZP_BASE+90 // 1: 1 = the clause term was (Head :- Body)
-.label PL_S_STW2 = PL_ZP_BASE+91 // 2: a value the selftest keeps across a call
-.label PL_S_UNIFYN = PL_ZP_BASE+93 // 1: the unify work list's depth
-.label PL_S_DBBODY2 = PL_ZP_BASE+94 // 2: clause/2's second argument
-.label PL_S_DBPREV = PL_ZP_BASE+96 // 2: the previous node's tail cell ($FFFF = the head)
-.label PL_S_ATOM_DOT = PL_ZP_BASE+98 // 1: '.', the list functor
-.label PL_S_CPYVN = PL_ZP_BASE+99 // 1: the variables copied so far
-.label PL_S_DBNODE = PL_ZP_BASE+100 // 2: a new clause list node's value
-.label PL_S_VLOOP = PL_ZP_BASE+102 // 1: the variable table scan index
-.label PL_S_WAR = PL_ZP_BASE+103 // 1: the arity
-.label PL_S_WIA = PL_ZP_BASE+104 // 1: ... its a byte
-.label PL_S_WN = PL_ZP_BASE+105 // 1: the items on the stack
-.label PL_S_WT = PL_ZP_BASE+106 // 1: the operator type
-.label PL_S_WVN = PL_ZP_BASE+107 // 1: how many
-.label PL_S_ARGHDR = PL_ZP_BASE+108 // 2: a cell index held while the cells are built
-.label PL_S_ARGID = PL_ZP_BASE+110 // 1: the compound's functor atom id
-.label PL_S_DBATEND = PL_ZP_BASE+111 // 1: 1 = asserta, 0 = assertz
-.label PL_S_DBN = PL_ZP_BASE+112 // 2: a clause count
-.label PL_S_DBREST = PL_ZP_BASE+114 // 2: the rest of a clause list being linked
-.label PL_S_HAVETOK = PL_ZP_BASE+116 // 1: 1 = the token is cached
-.label PL_S_TL = PL_ZP_BASE+117 // 1: a variable name's length
-.label PL_S_VN = PL_ZP_BASE+118 // 1: the variables seen in this term
-.label PL_S_WCNT = PL_ZP_BASE+119 // 1: the decimal digit counter
-.label PL_S_WIB = PL_ZP_BASE+120 // 1: ... its b byte
-.label PL_S_WIC = PL_ZP_BASE+121 // 1: ... its c byte
-.label PL_S_WLEAD = PL_ZP_BASE+122 // 1: 1 = a digit has been printed
-.label PL_S_WHDR = PL_ZP_BASE+123 // 2: the compound's header cell index
-.label PL_S_FONTOUR = PL_ZP_BASE+125 // 3: prolog.fnt's record, what we install
-.label PL_S_CPYOLD = PL_ZP_BASE+128 // 2: a variable's original cell index
-.label PL_S_DBCOPY = PL_ZP_BASE+130 // 2: a renamed clause (a GC root)
-.label PL_S_FONTON = PL_ZP_BASE+132 // 1: 1 = prolog.fnt is installed
-.label PL_S_FONTREST = PL_ZP_BASE+133 // 3: the record put back at exit
-.label PL_S_PLINE = PL_ZP_BASE+136 // 1: the line number, for an error
-.label PL_S_UAIDX = PL_ZP_BASE+137 // 2: a cell index held by the selftest
-.label PL_S_UARITY = PL_ZP_BASE+139 // 1: unify's argument count
-.label PL_S_UBIDX = PL_ZP_BASE+140 // 2: unify's cursor over b's arguments
-.label PL_S_WIK = PL_ZP_BASE+142 // 1: the popped item's kind
-.label PL_S_WMAX = PL_ZP_BASE+143 // 1: the context precedence (x10)
-.label PL_S_WQ = PL_ZP_BASE+144 // 4: the digit subtraction's result
-.label PL_S_CPYAR = PL_ZP_BASE+148 // 1: the arity of the pair being copied
-.label PL_S_CPYTOP = PL_ZP_BASE+149 // 2: the top-level copy (a GC root)
-.label PL_S_DBCL = PL_ZP_BASE+151 // 2: the clause term held over allocations (a GC root)
-.label PL_S_ROOT = PL_ZP_BASE+153 // 2: the parsed term (a GC root)
-.label PL_S_UMARK = PL_ZP_BASE+155 // 2: the trail mark a unify started at
-.label PL_S_NAME = PL_ZP_BASE+157 // 16: the atom or variable name read
-.label PL_S_ATOM_IF = PL_ZP_BASE+173 // 1: ':-', the clause functor
-.label PL_S_ATOM_NOT = PL_ZP_BASE+174 // 1: \+
-.label PL_S_ATOM_NOTA = PL_ZP_BASE+175 // 1: not, the alias of \+
-.label PL_S_ATOM_TRUE = PL_ZP_BASE+176 // 1: true, a fact's body
-.label PL_S_GCGEN = PL_ZP_BASE+177 // 1: the collector's generation
-.label PL_S_HOLES = PL_ZP_BASE+178 // 1: holes the last GC left (0 = none)
-.label PL_S_HEXBUF = PL_ZP_BASE+179 // 3: two hex digits and a NUL
-.label PL_S_PMAXSTK = PL_ZP_BASE+182 // 48: one max precedence per level
-.label PL_S_DBMODE = PL_ZP_BASE+230 // 1: 1 = the clause match must unify the body too
-.const PL_ZP_USED = 231                   // the bytes the slots above take from the window
+.label PL_S_DBCUR = PL_ZP_BASE+39 // 2: the clause list node being examined
+.label PL_S_WID = PL_ZP_BASE+41 // 1: the atom id being written
+.label PL_S_CPYVAL = PL_ZP_BASE+42 // 2: a value held over a call
+.label PL_S_TV2 = PL_ZP_BASE+44 // 2: a number's high word
+.label PL_S_PMAX = PL_ZP_BASE+46 // 1: the parser's max precedence (x10)
+.label PL_S_DBREC = PL_ZP_BASE+47 // 2: a record's address
+.label PL_S_OPAT = PL_ZP_BASE+49 // 1: the operator atom held over a parse
+.label PL_S_CPYDST = PL_ZP_BASE+50 // 2: the copy's header cell index
+.label PL_S_PR2 = PL_ZP_BASE+52 // 2: reader scratch, a second word
+.label PL_S_SDEPTH = PL_ZP_BASE+54 // 1: the parser's nesting depth
+.label PL_S_WI = PL_ZP_BASE+55 // 1: the argument index
+.label PL_S_WNUM = PL_ZP_BASE+56 // 4: the 32-bit value being printed
+.label PL_S_WP = PL_ZP_BASE+60 // 1: the operator precedence (x10)
+.label PL_S_ARGC = PL_ZP_BASE+61 // 1: the arity or the element count being built
+.label PL_S_ATOMCOUNT = PL_ZP_BASE+62 // 1: atoms interned so far
+.label PL_S_CPYSRC = PL_ZP_BASE+63 // 2: the source header's cell index
+.label PL_S_CPYI = PL_ZP_BASE+65 // 1: the argument index
+.label PL_S_DBATOM = PL_ZP_BASE+66 // 1: the atom id a lookup is for
+.label PL_S_DBB2 = PL_ZP_BASE+67 // 2: the renamed clause's head, held over its unify
+.label PL_S_OPEXP = PL_ZP_BASE+69 // 1: 1 = a term ended, so an operator comes next
+.label PL_S_DBHEAD = PL_ZP_BASE+70 // 2: the head a database call names
+.label PL_S_WCELL = PL_ZP_BASE+72 // 2: a cell value held over calls
+.label PL_S_ARGSP = PL_ZP_BASE+74 // 1: the argument stack's next free entry (a byte index)
+.label PL_S_DBMARK = PL_ZP_BASE+76 // 2: the trail mark a candidate's unify started at
+.label PL_S_NAMETOP = PL_ZP_BASE+78 // 2: the atom-name pool bump pointer
+.label PL_S_SPARE2 = PL_ZP_BASE+80 // 2: free
+.label PL_S_SPARE1 = PL_ZP_BASE+82 // 2: free
+.label PL_S_CPYN = PL_ZP_BASE+84 // 1: the pairs on the copy work list
+.label PL_S_DBARITY = PL_ZP_BASE+85 // 1: the arity a lookup is for
+.label PL_S_DBISRULE = PL_ZP_BASE+86 // 1: 1 = the clause term was (Head :- Body)
+.label PL_S_UNIFYN = PL_ZP_BASE+87 // 1: the unify work list's depth
+.label PL_S_DBBODY2 = PL_ZP_BASE+88 // 2: clause/2's second argument
+.label PL_S_DBPREV = PL_ZP_BASE+90 // 2: the previous node's tail cell (0 = the record's head)
+.label PL_S_CPYVN = PL_ZP_BASE+92 // 1: the variables copied so far
+.label PL_S_DBNODE = PL_ZP_BASE+93 // 2: a new clause list node's value
+.label PL_S_VLOOP = PL_ZP_BASE+95 // 1: the variable table scan index
+.label PL_S_WAR = PL_ZP_BASE+96 // 1: the arity
+.label PL_S_WIA = PL_ZP_BASE+97 // 1: the popped item's a byte
+.label PL_S_WN = PL_ZP_BASE+98 // 1: the items on the stack
+.label PL_S_WT = PL_ZP_BASE+99 // 1: the operator type
+.label PL_S_WVN = PL_ZP_BASE+100 // 1: the variables the writer has named
+.label PL_S_ARGHDR = PL_ZP_BASE+101 // 2: a cell index held while the cells are built
+.label PL_S_ARGID = PL_ZP_BASE+103 // 1: the compound's functor atom id
+.label PL_S_DBATEND = PL_ZP_BASE+104 // 1: 1 = asserta, 0 = assertz
+.label PL_S_DBN = PL_ZP_BASE+105 // 2: a clause count
+.label PL_S_DBREST = PL_ZP_BASE+107 // 2: the rest of a clause list being linked
+.label PL_S_HAVETOK = PL_ZP_BASE+109 // 1: 1 = the token is cached
+.label PL_S_TL = PL_ZP_BASE+110 // 1: a variable name's length
+.label PL_S_VN = PL_ZP_BASE+111 // 1: 3 x the named variables seen in this term
+.label PL_S_WCNT = PL_ZP_BASE+112 // 1: the decimal digit counter
+.label PL_S_WIB = PL_ZP_BASE+113 // 1: the popped item's b byte
+.label PL_S_WIC = PL_ZP_BASE+114 // 1: the popped item's c byte
+.label PL_S_WLEAD = PL_ZP_BASE+115 // 1: 1 = a digit has been printed
+.label PL_S_WHDR = PL_ZP_BASE+116 // 2: the compound's header cell index
+.label PL_S_FONTOUR = PL_ZP_BASE+118 // 3: prolog.fnt's record, what we install
+.label PL_S_CPYOLD = PL_ZP_BASE+121 // 2: a variable's original cell index
+.label PL_S_DBCOPY = PL_ZP_BASE+123 // 2: a renamed clause (a GC root)
+.label PL_S_FONTON = PL_ZP_BASE+125 // 1: 1 = prolog.fnt is installed
+.label PL_S_FONTREST = PL_ZP_BASE+126 // 3: the record put back at exit
+.label PL_S_PLINE = PL_ZP_BASE+129 // 1: the line number, for an error
+.label PL_S_UARITY = PL_ZP_BASE+130 // 1: unify's argument count
+.label PL_S_UBIDX = PL_ZP_BASE+131 // 2: unify's cursor over b's arguments
+.label PL_S_WIK = PL_ZP_BASE+133 // 1: the popped item's kind
+.label PL_S_WMAX = PL_ZP_BASE+134 // 1: the context precedence (x10)
+.label PL_S_WQ = PL_ZP_BASE+135 // 4: the digit subtraction's result
+.label PL_S_CPYAR = PL_ZP_BASE+139 // 1: the arity of the pair being copied
+.label PL_S_CPYTOP = PL_ZP_BASE+140 // 2: the top-level copy (a GC root)
+.label PL_S_DBCL = PL_ZP_BASE+142 // 2: the clause term held over allocations (a GC root)
+.label PL_S_ROOT = PL_ZP_BASE+144 // 2: the parsed term (a GC root)
+.label PL_S_UMARK = PL_ZP_BASE+146 // 2: the trail mark a unify started at
+.label PL_S_NAME = PL_ZP_BASE+148 // 16: the atom or variable name read
+.label PL_S_GCGEN = PL_ZP_BASE+164 // 1: the collector's generation
+.label PL_S_HOLES = PL_ZP_BASE+165 // 1: holes the last GC left (0 = none)
+.label PL_S_PMAXSTK = PL_ZP_BASE+166 // 32: one max precedence per parser level
+.label PL_S_DBMODE = PL_ZP_BASE+198 // 1: 1 = the clause match must unify the body too
+.label PL_S_ERR = PL_ZP_BASE+199 // 1: why the last routine failed: 0 = a plain failure, else PL_E_*
+.label PL_S_UAIDX = PL_ZP_BASE+200 // 2: unify's cursor over a's arguments
+.label PL_S_VARTOP = PL_ZP_BASE+202 // 1: the reader's variable-name pool: its next free byte
+.label PL_S_LINETOP = PL_ZP_BASE+203 // 2: the heap top a console line started at
+.label PL_S_HEAPKEEP = PL_ZP_BASE+205 // 2: the heap top an assert left: a console line resets no lower
+.label PL_S_CHAIN = PL_ZP_BASE+207 // 2: the ',' chain's hole: the cell the next element goes in
+.label PL_S_WOVF = PL_ZP_BASE+209 // 1: non-zero: the writer's work stack overflowed
+.const PL_ZP_USED = 210                   // the bytes the slots above take from the window
 
 //  the caps of the arrays and stacks
-.const PL_S_UNIFY_MAX = 64
-.const PL_S_NAME_MAX  = 15
-.const PL_S_SDMAX     = 48
-.const PL_S_VARMAX    = 8
-.const PL_S_WVARMAX   = 8
-.const PL_S_WSTKN     = 64
-.const PL_S_ARGMAX    = 32
+.const PL_S_UNIFY_MAX = 64                      // pairs on the unify work list
+.const PL_S_NAME_MAX  = 15                      // the characters of one name
+.const PL_S_SDMAX     = 32                      // parser levels (PL_S_PMAXSTK's bytes)
+.const PL_S_VARMAX    = 24                      // named variables in one term
+.const PL_S_VARPOOL   = 72                      // ... and the bytes their names share
+.const PL_S_WVARMAX   = 26                      // the variables writeq names _A .. _Z
+.const PL_S_WSTKN     = 64                      // the writer's work items
+.const PL_S_ARGMAX    = 32                      // the argument stack's entries
+.const PL_S_CPYVMAX   = 32                      // variables in one copied term
+.const PL_S_CPYWMAX   = 32                      // compounds queued by one copy
+//  the deepest the task's stack may be when the parser opens a level: below it the
+//  term is "too deep". The kernel's calls, string.lib and an interrupt need the rest.
+.const PL_STACK_FLOOR = $50
+
+//  the error codes in PL_S_ERR, each with its message (prolog.inc, plErrTab)
+.const PL_E_NONE   = 0                          // a plain failure (a syntax error, a no)
+.const PL_E_MEM    = 1                          // the heap is full
+.const PL_E_ATOMS  = 2                          // the atom table or its name pool is full
+.const PL_E_TRAIL  = 3                          // the trail is full
+.const PL_E_DEEP   = 4                          // a work list or the parser's stack is full
+.const PL_E_VARS   = 5                          // too many variables in one term
+.const PL_E_DB     = 6                          // the predicate table is full
 
 // --- the scratch: the arrays that stay in the task image ---------------------
-//  plScratch is a label (prolog.inc reserves the bytes); these are the stacks and
-//  work lists, too big for the window.
-
-.label PL_S_CPYMAP = plScratch + 0 // 64: 16 x 4 the variable map [old lo, hi, new lo, hi]
-.label PL_S_CPYW = plScratch + 64 // 64: 16 x 4 the copy work list [src lo, hi, dst lo, hi]
-.label PL_S_WVAR = plScratch + 128 // 16: 8 x 2, the variable cells named so far
-.label PL_S_CLHSSTK = plScratch + 144 // 96: 48 x 2, a ',' chain's left side per level
-.label PL_S_ARGSTK = plScratch + 240 // 64: 32 x 2, the argument values
-.label PL_S_SFRAME = plScratch + 304 // 192: 48 frames x 4 [pmax, op atom, lhs lo, lhs hi]
-.label PL_S_UNIFY = plScratch + 496 // 256: 64 pairs x 4 [plzV, plzW] still to unify
-.label PL_S_VAR = plScratch + 752 // 144: 8 entries x 18 [name 16, idx lo, idx hi]
-.label PL_S_WSTK = plScratch + 896 // 256: 64 items x 4 [kind, a, b, c]
-.label PL_S_CPYP = plScratch + 1152 // 2: a compound copy's source header index
-.label PL_S_CPYQ = plScratch + 1154 // 2: ... and its copy's
-.const PL_SCRATCH_USED = 1156                   // the offsets the slots above take up
+//  plScratch is a label (prolog.inc reserves the bytes); these are the stacks and work
+//  lists too big for the window. PL_S_U is shared: each of its users is done with it
+//  before another starts. The reader's stacks live only inside plReadTerm, the writer's
+//  only inside plWriteTerm, and the engine's work lists only inside one plUnify or one
+//  plCopyValue; none of those routines calls another of them. (A collector that runs
+//  inside plAllocCells cannot use it: the reader and the copy allocate.) The variable
+//  table outlives the read -- the answer names the query's variables -- so it is not
+//  shared.
+.label PL_S_U = plScratch + 0
+//    the reader
+.label PL_S_SFRAME = PL_S_U + 0 // 128: 32 frames x 4 [pmax, op atom, lhs lo, lhs hi]
+.label PL_S_CLHSSTK = PL_S_U + 128 // 64: 32 x 2, a ',' chain's root per level
+.label PL_S_ARGSTK = PL_S_U + 192 // 64: 32 x 2, the argument values
+.const PL_S_U_READ = 256
+//    the writer
+.label PL_S_WSTK = PL_S_U + 0 // 256: 64 items x 4 [kind, a, b, c]
+.label PL_S_WVAR = PL_S_U + 256 // 52: 26 x 2, the variable cells named so far
+.const PL_S_U_WRITE = 256 + 2 * PL_S_WVARMAX
+//    unify
+.label PL_S_UNIFY = PL_S_U + 0 // 256: 64 pairs x 4 [plzV, plzW] still to unify
+.const PL_S_U_UNIFY = 256
+//    the copy
+.label PL_S_CPYMAP = PL_S_U + 0 // 128: 32 x 4 the variable map [old lo, hi, new lo, hi]
+.label PL_S_CPYW = PL_S_U + 128 // 128: 32 x 4 the work list [src lo, hi, dst lo, hi]
+.label PL_S_CPYP = PL_S_U + 256 // 2: a compound copy's source header index
+.label PL_S_CPYQ = PL_S_U + 258 // 2: ... and its copy's
+.const PL_S_U_COPY = 260
+.const PL_S_U_SIZE = PL_S_U_WRITE        // the writer's is the largest
+//  the variable table: 24 entries [name offset, cell lo, cell hi], then the names
+.label PL_S_VAR = plScratch + PL_S_U_SIZE // 72: the entries
+.label PL_S_VARNAMES = PL_S_VAR + 3 * PL_S_VARMAX // 72: the names, NUL-terminated
+.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL
 .label PL_S_USED  = plScratch + PL_SCRATCH_USED
-.const PL_SCRATCH_SIZE = 1156                   // the bytes prolog.inc reserves at plScratch
+.const PL_SCRATCH_SIZE = PL_SCRATCH_USED        // the bytes prolog.inc reserves at plScratch
 
-.assert "prolog: the reserved scratch bytes cover every slot", (PL_SCRATCH_USED <= PL_SCRATCH_SIZE) ? 1 : 0, 1
+.assert "prolog: the shared scratch holds the reader's stacks", (PL_S_U_READ <= PL_S_U_SIZE) ? 1 : 0, 1
+.assert "prolog: the shared scratch holds the writer's stack", (PL_S_U_WRITE <= PL_S_U_SIZE) ? 1 : 0, 1
+.assert "prolog: the shared scratch holds the unify list", (PL_S_U_UNIFY <= PL_S_U_SIZE) ? 1 : 0, 1
+.assert "prolog: the shared scratch holds the copy's lists", (PL_S_U_COPY <= PL_S_U_SIZE) ? 1 : 0, 1
+.assert "prolog: the reader's frames are one per level", (PL_S_SDMAX * 4 == 128) ? 1 : 0, 1
+.assert "prolog: the unify list fills its region", (PL_S_UNIFY_MAX * 4 == PL_S_U_UNIFY) ? 1 : 0, 1
+.assert "prolog: the copy's lists fill their regions", (PL_S_CPYVMAX * 4 == 128 && PL_S_CPYWMAX * 4 == 128) ? 1 : 0, 1
 .assert "prolog: the declared zp window holds every slot laid out in it", (PL_ZP_USED <= PL_ZP_LEN) ? 1 : 0, 1
 .assert "prolog: the zp window stays clear of the kernel's own bytes", (PL_ZP_BASE + PL_ZP_LEN <= $f0) ? 1 : 0, 1
 //  The trail's mark rule: an entry is one cell index (2 bytes) of a cell a bind
 //  overwrote; undoing writes REF self back.
 .const PL_TRAIL_ENTRY = 2
+
+// --- the atoms the interpreter knows by id ---------------------------------
+//  plAtomsInit interns plAtomNames (prolog-read.inc) into the empty table at start, so
+//  each name's id is its place in that list. The operators come first: an operator's
+//  id is its row in the operator tables.
+.const ATM_IF     = 0                  // :-
+.const ATM_COMMA  = 4                  // ,
+.const ATM_NOT    = 5                  // \+
+.const ATM_NOPS   = 25                 // the operators are 0 .. 24
+.const ATM_DOT    = 25                 // '.', the list functor
+.const ATM_NIL    = 26                 // []
+.const ATM_NOTA   = 27                 // not, the alias of \+
+.const ATM_TRUE   = 28                 // true, a fact's body
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000
