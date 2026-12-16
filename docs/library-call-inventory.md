@@ -481,8 +481,8 @@ rejected.
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovr.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kStrlen
 

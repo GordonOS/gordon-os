@@ -346,9 +346,9 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/format.inc` | 1 |
 | `src/tasks/cmd/ovltest.inc` | 1 |
-| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/prolog-builtins.inc` | 1 |
 | `src/tasks/dynamic/prolog-files.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kSetTextColor
 
@@ -411,8 +411,8 @@ Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (us
 | `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/maze.inc` | 1 |
 | `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 | `src/tasks/dynamic/spirog.inc` | 1 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |

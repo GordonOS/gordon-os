@@ -65,6 +65,28 @@ function Get-Eol([string]$text) {
     if ($text -match "`r`n") { return "`r`n" } else { return "`n" }
 }
 
+# --- deterministic ordering ---------------------------------------------------
+# Sort items by one numeric key (largest first) and then one string key, the string
+# compared ORDINAL. Sort-Object is culture-aware: two names that differ only in
+# punctuation ('prolog.inc' against 'prolog-ovr.inc') sort one way under Windows'
+# collation and the other way on the Linux runner, so a document written on one
+# machine reads as stale in the -Check comparison on the other. The composite key
+# keeps the whole sort inside .NET's ordinal string comparer on every platform.
+function Sort-ByCountThenName {
+    param([object[]]$Items, [scriptblock]$CountOf, [scriptblock]$NameOf)
+    $byKey = @{}
+    $keys = New-Object System.Collections.Generic.List[string]
+    foreach ($it in $Items) {
+        $key = ('{0:d12} {1}' -f (999999999 - [int](& $CountOf $it)), [string](& $NameOf $it))
+        $keys.Add($key)
+        $byKey[$key] = $it
+    }
+    $keys.Sort([System.StringComparer]::Ordinal)
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($k in $keys) { $out.Add($byKey[$k]) }
+    return $out
+}
+
 # --- source files, once -----------------------------------------------------
 $script:SourceFiles = @(Get-ChildItem -Recurse -File -Path src -Include *.asm, *.inc |
     Sort-Object FullName | ForEach-Object { $_.FullName })
@@ -103,9 +125,9 @@ function Get-CallCounts {
     }
 
     foreach ($n in $Names) {
-        $counts[$n].Files = @($counts[$n].Files.GetEnumerator() |
-            ForEach-Object { @{ File = $_.Key; Calls = $_.Value } } |
-            Sort-Object @{ Expression = { -$_.Calls } }, @{ Expression = { $_.File } })
+        $counts[$n].Files = @(Sort-ByCountThenName -Items @($counts[$n].Files.GetEnumerator() |
+            ForEach-Object { @{ File = $_.Key; Calls = $_.Value } }) `
+            -CountOf { param($x) $x.Calls } -NameOf { param($x) $x.File })
     }
     return $counts
 }
@@ -243,7 +265,8 @@ function Update-KernelDoc {
     $withSites = @($summary | Where-Object { $counts[$_.Name].Total -gt 0 }).Count
     $without = @($noSites | Where-Object { -not $script:Alias.ContainsKey($_.Name) }).Count
 
-    $summarySorted = @($summary | Sort-Object @{ Expression = { -$counts[$_.Name].Total } }, @{ Expression = { $_.Name } })
+    $summarySorted = @(Sort-ByCountThenName -Items $summary `
+        -CountOf { param($x) $counts[$x.Name].Total } -NameOf { param($x) $x.Name })
 
     $changed = New-Object System.Collections.Generic.List[string]
     $out = New-Object System.Collections.Generic.List[string]
@@ -510,7 +533,8 @@ function Update-LibraryDoc {
             $out.Add('|---|---|---:|---:|---|')
             $i += 2
             while ($i -lt $lines.Count -and $lines[$i] -match '^\|') { $i++ }
-            foreach ($e in @($here.Entries | Sort-Object @{ Expression = { -$counts[$_.Name].Total } }, @{ Expression = { $_.Name } })) {
+            foreach ($e in @(Sort-ByCountThenName -Items $here.Entries `
+            -CountOf { param($x) $counts[$x.Name].Total } -NameOf { param($x) $x.Name })) {
                 $out.Add('| [`' + $e.Name + '`](#' + $e.Name.ToLower() + ') | ' + $e.Addr + ' | ' + $counts[$e.Name].Total + ' | ' + $counts[$e.Name].Files.Count + ' | ' + $e.Desc + ' |')
             }
             continue
@@ -518,7 +542,8 @@ function Update-LibraryDoc {
 
         # a detail section: emit this library's sections, sorted by count
         if ($null -ne $curLib -and $line -match '^### (k[A-Za-z0-9_]+)\s*$') {
-            foreach ($e in @($curLib.Entries | Sort-Object @{ Expression = { -$counts[$_.Name].Total } }, @{ Expression = { $_.Name } })) {
+            foreach ($e in @(Sort-ByCountThenName -Items $curLib.Entries `
+            -CountOf { param($x) $counts[$x.Name].Total } -NameOf { param($x) $x.Name })) {
                 $block = $blocks[$e.Name]
                 $emitted = $false
                 $wroteTable = $false
