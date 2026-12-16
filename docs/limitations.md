@@ -76,6 +76,15 @@ the kernel, which has 312 free. What that means in practice:
   `musedit` needs **109 of the 115** — 71 pages of code plus the libraries it
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
+- **`prolog` is the largest and is pinned.** The Prolog interpreter holds **112 of
+  the 115 pages** while it runs -- 47 of code (ten overlays of about 15 KB share
+  one 2 KB window in the image), 18 of libraries (`string.lib`, `overlay.lib`,
+  `fswrite.lib`) and 47 in three `kMalloc` blocks (a 3,328-cell heap, the
+  predicate table and the environment stack); its clauses live in the 64 KB REU
+  file `prolog.db`, outside the pool. In practice it runs alone: everything else
+  that does not fit in the 3 pages left is swapped out while it runs. Its own
+  ceilings -- 255 atoms, 256 trail entries, 128 environment frames, 32 choice
+  points, a 127-character line -- are listed in [prolog.md](prolog.md).
 - **`? already running` is per-task, and a second copy costs the full
   footprint** unless the task is *reentrant*, in which case several instances
   share one set of code pages and only the instance data is per-copy.

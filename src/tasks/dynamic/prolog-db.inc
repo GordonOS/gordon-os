@@ -14,8 +14,8 @@
 //  '[]', so the chain is an ordinary term the collector can mark (S10).
 //
 //  The database is never trailed: an assert, a retract and an abolish stay done when
-//  a query backtracks. Clause lists are roots (4.5 of docs/plans/prolog.md), and the
-//  only root the routines here rely on is plzDb, the block's base.
+//  a query backtracks. Clause lists are collector roots, and the only root the
+//  routines here rely on is plzDb, the block's base.
 //
 //  The renamer (plCopyValue) gives a term's variables fresh cells. assert stores a copy
 //  of its argument, so the stored clause shares no variable with the caller. Matching

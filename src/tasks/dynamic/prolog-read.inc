@@ -2,7 +2,7 @@
 //  prolog-read.inc -- the reader: screen codes to terms
 // ==========================================
 //  The line in the task's data buffer (kReadString's buffer) is lexed and parsed with
-//  the fixed operator table of docs/plans/prolog.md section 2.1. A term is heap cells
+//  the fixed operator table of docs/prolog.md (Operators). A term is heap cells
 //  (prolog-data.inc): an atom is its id, a variable is a REF to a fresh cell (one cell
 //  per name in the term, '_' always fresh), a number is canonical (plMkNum), and a
 //  list is '.'/2 chains ending in the atom [].

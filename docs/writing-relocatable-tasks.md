@@ -649,6 +649,7 @@ are the reference:
 | `grpaint` | `q` — a second `q` confirms leaving with unsaved work ([gordonpaint.md](gordonpaint.md)) |
 | `grview` | any key but `m`, which reinterprets the picture instead |
 | `basic` | the `exit` command |
+| `prolog` | the `halt.` command (a second one if the database has unsaved changes) -- [prolog.md](prolog.md) |
 | `edit` | `STOP+Q` (quit), `STOP+X` (save and exit) — see [edit.md](edit.md) |
 | the shell itself | `exit` — leaving the last shell warm-reboots the OS |
 | every `.com` command | `SYS_EXIT` when its one-shot job is done; `mtest` runs until a key |

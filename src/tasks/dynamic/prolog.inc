@@ -4,8 +4,8 @@
 //  The task: its own surface, the banner, the "?- " prompt, a line read by the kernel's
 //  own line editor (kReadString, string.lib) and `halt.` leaving through SYS_EXIT.
 //  Behind the prompt is the data model: one kMalloc block (prolog-data.inc), the atom
-//  table, the heap allocator and the cell accessors. The interpreter is built up in
-//  the steps of docs/plans/prolog.md.
+//  table, the heap allocator and the cell accessors. The cold half lives in the
+//  overlays (prolog-ov*.inc) behind one window.
 
 .encoding "screencode_mixed"
 

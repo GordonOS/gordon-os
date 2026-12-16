@@ -365,11 +365,11 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. The one active plan is
-[plans/prolog.md](plans/prolog.md) — a Prolog interpreter task, step by step;
-`performance-and-space.md`, `musedit-stereo.md`, `stereo-sid.md` and `overlays-plan.md`
-are closed and live in `Documents/GordonOSPlans/`, and what the first of them left open
-is in [future-improvements.md](future-improvements.md).
+repo carries only plans that still describe work to be done. There is no active plan
+at the moment: `prolog.md` is closed and lives in `Documents/GordonOSPlans/` beside
+`performance-and-space.md`, `musedit-stereo.md`, `stereo-sid.md` and `overlays-plan.md`,
+and what the first of them left open is in
+[future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -445,6 +445,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-lib-call-args.py` | that every call site of an entry with a **`kArg`-block input writes all of it**. `kArg` is shared scratch that any call can clobber, and the assembler cannot see which bytes a routine reads, so a caller that sets only some inputs passes another task's bytes as the rest — a sixth `kSidPlay` input once arrived as garbage and every tune started part-way in |
 | `check-lib-declares.py` | that every library **entry a task calls is declared in its `libMask`**. A library entry is only an address: it starts as `jmp libTrap`/`jsr libLazy` and is patched when the library loads, so nothing in the build ties a call site to the library. An undeclared call still works — `libLazy` loads the library — but with no owner, so `libFree` can never be asked for it and its pages are stranded for the session (`edit` called `kByteToHex` and declared only `filesys`). The entry→library map comes from `libJumpLo` + `libEntryCount` and the ids from `task-header.inc`, and the sources are each task's `.import source` closure. Unused declarations are not flagged (they cost nothing at run time). Libraries get a stricter rule: **a library may call no library entry at all**, because it has no `libMask` and the callee would load with no owner (`fswrite.lib`'s rename once called `kStrlen` and `time.lib` called `kByteToHex`); the libraries come from `tools/tasks.json` | task build, and CI |
 | `gen-musedit-glyphs.py -Check`, `gen-musedit-tables.py -Check`, `gen-musedit-msgs.py -Check`, `gen-shell-msgs.py -Check`, `gen-basic-msgs.py -Check` | the generated includes (`musedit-glyphs.inc`, `musedit-tables.inc`, `musedit-msgs.inc`, `shell-msgs.inc`, `basic-msgs.inc`), the REU files they describe (`assets/ui/musedit-msgs.bin` as `msgs`, `assets/ui/shell-msgs.bin` as `shell.msg`, `assets/ui/basic-msgs.bin` as `basic.msg`) — so a hand edit is a failure rather than a silent divergence | task build, and CI |
+| `gen-prolog-prelude.py -Check` | that `prolog-prelude.inc` is the screen codes of `prolog-prelude.pl` -- the built-ins the interpreter writes in Prolog and asserts at start. A stale include would assert last build's built-ins | task build |
 
 **Run by hand:**
 
@@ -655,8 +656,19 @@ library entries (`python tests/run_py65.py`, seconds, no emulator window; `--bas
 also compares against an earlier build, which is how a layout change is shown not to
 change behaviour) and scripted **VICE** sessions (`tests/vice/*.py`: the broad session,
 `musedit` playback, `basic`, the shell's printed text with and without `shell.msg`,
-screenshots) that boot a copy of a scratch REU image and
-write a log to diff between two builds.
+`prolog-paths.py` for the Prolog interpreter, screenshots) that boot a copy of a scratch
+REU image and write a log to diff between two builds.
+
+**The Prolog interpreter's tests** run through the real task image under py65
+(`tests/py65/prolog_*.py`), with the kernel API served by
+[tools/py65prolog.py](../tools/py65prolog.py): the reader and writer, unification, the
+console, the built-ins, arithmetic, the database and its REU file, the collector, the
+limits, grammar rules and the keyboard. Two corpora run through the built task as
+sessions: `tests/prolog/` (the answers a program must print, compared with `.expected`)
+and `tests/prolog/bench/` (the same format, timed: `prolog_bench.py`). A task this size
+is an overlay set, so those tests also cover `overlay.lib` and the window. In VICE the
+interpreter has the tail of `tests/vice/smoke.py` (`run prolog`, one query, `halt.`)
+and the session in `tests/vice/prolog-paths.py`.
 
 ### Driving the emulator from a script
 

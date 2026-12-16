@@ -131,7 +131,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$1C63-$1C6D` | 11B | `main.asm` | `kJoyCall` (`jsr libLazy`, joy.lib's one call entry) + `libNameJoy` (`"joy.lib"`), pinned against `sysExit` so the entry's address does not depend on the stub block |
 | `$1C6E-$1CBF` | 82B | `syscall.inc` | `sysExit` + `seClean` (`$1C6E-$1CBE` used, `$1CBF` free; guarded by the `sysExitMovedEnd <= $1CC0` assert). Safe with no glue: entered from `syscallTbl` by an assemble-time `.word` and it ends in `jmp reschedule` |
 | `$1CC0-$1D3F` | 128B | `sprite.inc` + `lib-hold.inc` | `sprFrameDma` (`$1CC0-$1D13`, 84B), 2B free (`$1D14-$1D15`), then `kLibHold` (42B, `$1D16-$1D3F`) — no free run inside `kLibHold`; guarded by the `sprFrameEnd <= $1D40` assert. The library's `kSpriteFrame` calls it, and so does `sprRestoreFrames` for every sprite on a display hand-over |
-| `$1D40-$1FFF` | 704B | | Per-instance data heap — bump allocator (recycled via same-size slot reuse + orphan free-list) |
+| `$1D40-$1FFF` | 704B | | Per-instance data heap — bump allocator (recycled: a dead slot's buffer serves any request its capacity covers, then the orphan free-list) |
 | **Screen Buffers** — `$2000-$3FFF` | | | ⚠️ live framebuffer — the DISPLAYED surface's pixels |
 | `$2000-$3FFF` | 8KB | — | Framebuffer: pixels of the focused surface (hires bitmap). Swapped via REU DMA with the surface slot on every view switch. All 28 surfaces live in REU (10 KB slots, banks 1+), never here permanently |
 | **Kernel Data** — `$4000-$5FFF` | | | |
@@ -509,6 +509,23 @@ Gordon Basic (`basic.tsk`, relocatable) is loaded from the REU FS by
 | `data_size` | 49 (5-byte file record, 5-byte line state, 2 spare, 32-byte `basic.msg` record) |
 | Input buffer | `ibuffs` — 127B (+ the end marker) in `basic`'s own image (`eb2Block`, `basic.asm`), with `ccflag`..`vec_sv` after it; relocated with the code, and placed so it does not cross a page |
 | ZP DMA | header declares `zp_base=$04`, `zp_len=$EC` (preserves `$04-$EF` across context switches) |
+
+---
+
+## GordonProlog Memory (`prolog.tsk`)
+
+GordonProlog (`prolog.tsk`, relocatable, pinned) is the Prolog interpreter
+([prolog.md](prolog.md)); `run prolog` loads it from the REU FS.
+
+| Parameter | Value |
+|---|---|
+| Binary | `prolog.tsk` -- relocatable, flags `KF_RELOCATABLE | KF_NOT_EVICTABLE`; 12,024 B of resident code plus ten overlays in `prolog.ovl` (about 15 KB of cold code) behind a 2,048-byte window in the image |
+| Libraries | `string.lib`, `overlay.lib`, `fswrite.lib` -- all lazy, 18 pages (5 + 5 + 8) |
+| `kMalloc` blocks | three, 47 pages in all: the heap block (39 pages: the atom table, 3,328 cells of heap, the 416-byte live bitmap, the 512-byte trail and the 512-byte choice stack), the predicate table (4 pages, 120 records) and the environment stack (4 pages, 128 frames) |
+| Clause database | `prolog.db` -- a 64 KB REU file the interpreter makes on its first run (not seeded); the clauses live there, not in C64 RAM |
+| `data_size` | 128: the 127-character line buffer, with its terminator at offset 0 |
+| ZP DMA | `zp_base=$02`, `zp_len=238` (`$02-$EF`): the block bases, the `(zp),y` pointers and every scalar scratch slot |
+| Footprint | 112 of the 115 pool pages: 47 code, 18 libraries, 47 blocks |
 
 ---
 

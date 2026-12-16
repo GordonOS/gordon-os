@@ -490,7 +490,7 @@
 .pc = $5000 + SHIFT
 .import source "src/libs/overlay.asm"
 
-// --- prolog - the Prolog interpreter (docs/plans/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; a typed line is a query: the solver, the clause database and the built-ins, with a Prolog prelude ---
+// --- prolog - the Prolog interpreter (docs/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; a typed line is a query: the solver, the clause database and the built-ins, with a Prolog prelude ---
 .const prologOvWinSize = 2048
 .const prologOvCount = 10
 .var prologOvNames = List().add("prolog.ovl")

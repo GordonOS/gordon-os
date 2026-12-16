@@ -23,7 +23,6 @@
    01 001 $5300 shell
    02 001 $6400 ps
 == dir *.com
-   del.com     $02d1*
    compact.com $0dce*
    attrib.com  $03a6*
    ws.com      $02fc*
@@ -36,7 +35,8 @@
    ipctest.com $068f*
    mtest.com   $077d*
    mouse.com   $01e7*
-   25 file(s) $b5eff1 free
+   ovltest.com $06d3*
+   26 file(s) $b5eff1 free
 == dir *.mus
    seffsng.mus $02d9
    syncmod.mus $009e
@@ -183,10 +183,17 @@
    108   5 lib    string (ref 1)
    113   2 lib    fsread (ref 1)
    24 used, 91 free
-== pool after a key
-   pg  len type   owner
+== run prolog
+   GordonProlog v1.0
+   ?-
+== prolog: a query
+   GordonProlog v1.0
+   ?- X is 2 + 3 * 4.
+   X = 14.
+== prolog: halt
    ------------------------------
    000  17 task   shell (1)
    108   5 lib    string (ref 1)
    113   2 lib    fsread (ref 1)
    24 used, 91 free
+   run prolog

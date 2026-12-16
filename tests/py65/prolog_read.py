@@ -10,7 +10,7 @@ tools/py65prolog.py. What is checked:
 * the canonical forms themselves: variables are named _A, _B in the order their cells
   first appear, numbers print in decimal (INT and LONG), lists print [a, b | T],
   operators print with the parens their precedence needs, a quoted atom stays quoted;
-* the operators: the fixed table of docs/plans/prolog.md section 2.1, with =.. and ^;
+* the operators: the fixed table of docs/prolog.md (Operators), with =.. and ^;
   a ',' chain is right-leaning as standard Prolog has it (a, b, c is ','(a, ','(b, c)))
   and a negative number after a symbolic operator is written apart from it (a- -1);
 * a syntax error reports its line and the next line still reads;

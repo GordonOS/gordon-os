@@ -3994,7 +3994,7 @@
     }
     .word $FFFF
 
-// --- prolog - the Prolog interpreter (docs/plans/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; a typed line is a query: the solver, the clause database and the built-ins, with a Prolog prelude ---
+// --- prolog - the Prolog interpreter (docs/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; a typed line is a query: the solver, the clause database and the built-ins, with a Prolog prelude ---
 .var prologBase     = LoadBinary("../tasks-out/temp/prolog.base.bin")
 .var prologShift    = LoadBinary("../tasks-out/temp/prolog.shift.bin")
 .var prologCheck    = LoadBinary("../tasks-out/temp/prolog.check.bin")
