@@ -408,5 +408,6 @@ so the tag and the banner agree.
 | `v1.2-preview-2` | 2026-12-14 | read-only files, the `attrib` command, the `*` read-only marker in `dir` and BASIC's `DIR`; `ver` prints `v1.2pr` |
 | `v1.2-preview-3` | 2026-12-15 | the headless VICE smoke session, its golden log and the nightly `vice` workflow; `ver` prints `v1.2pr` |
 | `v1.2-preview-4` | 2026-12-15 | task overlays (`overlay.lib`, `ovltest`), `basic` at 62 code pages, five fixes, the shell's `cls`, `new-task.ps1` and the VICE labels; `ver` prints `v1.2pr` |
+| `v1.2-preview-5` | 2026-12-16 | **GordonProlog**: a Prolog interpreter task in 112 pool pages -- ten overlay pieces, a 64 KB REU clause database, a sliding collector, `prolog.fnt` and five shifted keys -- and the instance buffer adopted by capacity instead of exact size; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
