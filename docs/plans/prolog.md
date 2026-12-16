@@ -1135,11 +1135,12 @@ the ceiling does not move.
 | S9 (measured) | 94 (margin 21) | the console and the list library; the split (4.8): six pieces, 8.9 KB (35 pages), behind an 8-page window and `overlay.lib`'s 5 |
 | S9, the heap (measured) | 99 (margin 16) | the heap 3,072 -> 3,712 cells (+5), paid for by the collector going into a piece (G) at S10 |
 | S10 (measured) | 99 (margin 16) | +247 B resident (the unit reruns, the trail reset, the two built-ins, G's stub), inside the 44 pages; the collector in G (1,611 B), inside the window |
-| S11 | 103 | +2 of limits |
+| S11 (measured) | 99 (margin 16) | the limits were in place; the `plListLen` fix is the same size |
 | S12 | 112 | +1 resident (the consult and save drivers), D grows inside the window, `fswrite.lib` 8 |
 | S13 | 115, only if the margin is >= 6 | the decide-first step; not building it is the default |
 | S14 | 113 | DCG in R: the window grows 8 -> 9 pages (+1) |
 | S15 | 115 | +1-2 of indexing, resident |
+| S15b | 113 | what is left after S15a, spent on the limits of S11's table (S16 keeps 2) |
 
 If a measurement breaks this table, the cold half of the step that breaks it goes into
 a piece, then the heap comes down (3,712 -> 3,328 cells is -2 pages), and the table is
@@ -1437,23 +1438,50 @@ counters are right.
 **Build.** Every way to run out of room is a clean error.
 **Size.** ~0.4 KB (2 pages): the full-stack and full-table checks with their messages, the malformed-clause rejection.
 
-**Budget.** <= 106 pool pages after this step: 2 of checks.
+**Budget.** <= 103 pool pages after this step: 2 of checks.
 
+**Measured.** `prolog` holds **99 pages** (margin 16): the checks were already in place
+from S2-S10, and each limit driven to its edge answers its message and leaves a session
+whose next query answers. One limit was wrong, and its fix is the same size:
+`plListLen` (the sorts' and `=..`'s list length) kept its count in `plzTmp2`, which
+`plDeref` clobbers, so a list whose tails are bound variables -- `length/2`'s -- was
+miscounted: `msort/2` of 300 such elements answered a 65-element list. The count has a
+byte of its own (`PL_S_LCNT`). The limits a session meets, after the prelude:
 
-- [ ] trail full, environment full, choice-point full: the query fails with the
-      message and the machine is consistent afterwards
-- [ ] command stack depth for `call/1` recursion, if it is a separate limit
-- [ ] the atom table full: the reader reports it and the query fails
-- [ ] a malformed database (a clause that is not a clause) is rejected by
-      `assert/1` with a message
+| Limit | Room | Message |
+|---|---|---|
+| environment stack | 64 frames (a recursion that is not a tail call, `call/1`, a left-nested conjunction) | `? stack full` |
+| choice stack | 32 choice points | `? stack full` |
+| trail | 256 bindings older than a choice point | `? trail full` |
+| heap | 2,941 cells free (the collector frees the rest) | `? out of memory` |
+| atom table | 162 more atoms, 901 bytes of names | `? atom table full` |
+| predicate table | 34 more predicates (the prelude holds 22 records) | `? predicate table full` |
+| one copied term, `term_variables/2` | 32 and 64 variables | `? too many variables` |
+| the evaluator, the unify and copy work lists | 32, 64, 32 entries | `? term too deep` |
+| the sorts, `=..` | 255 elements | `? bad argument` |
+| a clause over lines | 127 characters | `? syntax error` |
+
+The writer names 26 variables `_A`..`_Z`; past them a variable is written `_` (a term
+with more is legal; only its printed form loses which `_` is which). S15b raises these
+limits with what is left of the pool once every other step is in.
+
+- [x] trail full, environment full, choice-point full: the query fails with the
+      message and the machine is consistent afterwards (`plSolve` resets the stacks and
+      the trail, the console the heap)
+- [x] command stack depth for `call/1` recursion: not a separate limit -- `call/1` runs
+      on the environment stack
+- [x] the atom table full (the table or its name pool): the reader reports it and the
+      query fails
+- [x] a malformed database (a clause that is not a clause) is rejected by `assert/1`
+      with a message (`prolog_db.py`); a clause with too many variables too
+- [x] `plListLen`'s count kept across `plDeref` in a byte of its own
 
 **Tests after S11.**
 
-- [ ] `python tests\py65\prolog_limits.py`: drive each limit to its edge with a
-      computed query (a recursive counter, a very deep conjunction, a term
-      with thousands of variables), expect the message and then expect a
-      normal query to succeed on the same state
-- [ ] `python tests\run_py65.py` -- all ok
+- [x] `python tests\py65\prolog_limits.py`: each limit of the table above driven to
+      its edge by a computed query -- also inside `findall/3`, `\+` and a condition --
+      its message, and a normal query answering on the same state
+- [x] `python tests\run_py65.py` -- all ok
 
 **Done when** no input can leave the interpreter in a state where the prompt
 stops answering.
@@ -1618,6 +1646,50 @@ character class); two values in the kernel's key table; one glyph in `prolog.fnt
 - [ ] `python tests\run_py65.py` -- all ok
 
 **Done when** `X @< Y` and its three siblings are typed and answered as standard Prolog.
+
+### S15b -- the limits, revisited
+
+**Build.** Nothing new: the limits S11 measured, raised where the pool lets. It comes
+after every other step, when the pool row says how many pages are left, and it spends
+them in the order below -- the limits a user meets first come first. Each limit is a
+constant with an assert, or a small change in one place; none changes the dialect.
+**Size.** What the margin after S15a is; nothing is built that does not fit it.
+
+**Budget.** <= 115 pool pages after this step: it takes what is left, and leaves the
+margin S16 needs for its integration fixes (2 pages).
+
+The limits, as S11 measured them after the prelude, with what raising each one costs:
+
+| Limit | Now | What raising it costs |
+|---|---|---|
+| environment stack | 64 frames: a recursion that is not a tail call stops near 64 levels -- a naive reverse runs on 55 elements and is `? stack full` on 70 | 32 frames a page of `kMalloc` (8-byte frames) |
+| predicate table | 34 user predicates: the prelude holds 22 of the 56 records | 32 records a page of the database block |
+| choice stack | 32 choice points | 16 a page (16-byte choice points) |
+| trail | 256 bindings older than a choice point | 128 a page |
+| heap | 3,712 cells, 2,941 free after the prelude | 128 cells a page (with its bitmap); a cell index holds up to 8,192 |
+| the writer's variable names | `_A`..`_Z`; past 26 a variable is written `_`, so the printed form no longer tells which is which | a two-letter name (`_A1`.. or `_AA`..) in the writer: a few dozen bytes in W, which has 24 bytes free -- something moves out of W first |
+| atom table | 255 atoms (162 the user's) and a 1 KB name pool (901 bytes free) | the pool: 4 pages of names a page; past 255 atoms the id is no longer a byte -- every `ldx` of an id, the dispatch and the operator tables (not small) |
+| named variables in one term | 24 (the reader's table) | 3 bytes a name in the scratch, and the name pool |
+| one copied term | 32 variables, 32 compounds queued (the renamer's lists) | 4 bytes an entry in the shared scratch, which the writer's stack already sizes |
+| `term_variables/2` | 64 variables | as the copy's |
+| the work lists | the evaluator 32, unify 64 | as the copy's |
+| the sorts, `=..` | 255 elements (8-bit indices) | 16-bit indices in the merge sort: B1's code, not memory |
+| one line, one clause over lines | 127 characters (the instance buffer) | the line moves out of the instance buffer into the block: a page |
+
+- [ ] the pool row after S15a: the margin this step may spend
+- [ ] the environment stack first, then the predicate table, then the writer's names --
+      each raised as far as the margin goes, its constant and its assert changed
+- [ ] the rest of the table, in its order, while pages are left
+- [ ] S11's table rewritten with the new numbers; the limits the guide (S16) states
+
+**Tests after S15b.**
+
+- [ ] `python tests\py65\prolog_limits.py`: each raised limit at its new edge, its
+      message, and the next query answering
+- [ ] `python tests\run_py65.py` -- all ok
+- [ ] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- `prolog` within 115
+
+**Done when** the margin is spent on the limits, S16's 2 pages kept.
 
 ### S16 -- documents, integration, ship
 

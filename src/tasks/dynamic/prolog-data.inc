@@ -134,7 +134,8 @@
 .label PL_S_DBHEAD = PL_ZP_BASE+70 // 2: the head a database call names
 .label PL_S_WCELL = PL_ZP_BASE+72 // 2: a cell value held over calls
 .label PL_S_ARGSP = PL_ZP_BASE+74 // 1: the argument stack's next free entry (a byte index)
-.label PL_S_SPARE4 = PL_ZP_BASE+76 // 2: free
+.label PL_S_LCNT = PL_ZP_BASE+76 // 1: plListLen's count (a deref clobbers plzTmp2)
+.label PL_S_SPARE4 = PL_ZP_BASE+77 // 1: free
 .label PL_S_NAMETOP = PL_ZP_BASE+78 // 2: the atom-name pool bump pointer
 .label PL_S_GOAL = PL_ZP_BASE+80 // 2: the solver's current goal
 .label PL_S_CONT = PL_ZP_BASE+82 // 2: its continuation: an environment frame (0 = the query is done)

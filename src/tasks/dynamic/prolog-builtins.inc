@@ -364,7 +364,7 @@ plListLen:
     lda PL_S_GREST+1
     sta plzV+1
     lda #0
-    sta plzTmp2
+    sta PL_S_LCNT
 pllLoop:
     lda plzV+1
     and #>TAG_MASK
@@ -373,7 +373,7 @@ pllLoop:
     lda plzV
     cmp #ATM_NIL
     bne plhNo
-    lda plzTmp2
+    lda PL_S_LCNT
     clc
     rts
 pllStr:
@@ -390,7 +390,7 @@ pllStr:
     jsr plIdxInc
     jsr plGetCell
     jsr plDeref
-    inc plzTmp2
+    inc PL_S_LCNT
     bne pllLoop
     sec
     rts
