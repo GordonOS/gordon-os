@@ -29,6 +29,12 @@
 //
 //  A frame is taken back when it is the environment stack's top and no choice point
 //  holds it, so deterministic code costs a frame only while its continuation is live.
+//
+//  Out of memory is not final at once. A goal's run and a clause's rename are units: a
+//  unit binds nothing before its last allocation, so the collector (overlay G) can run
+//  and the unit run again. A goal that runs out is run again from its start (slvAfter,
+//  slvResume); a rename that runs out is renamed again (slvRenOom). PL_S_GCTRY allows one
+//  collection a unit; the next out-of-memory in the same unit is the error.
 
 // ==========================================
 //  plSolve -- run the goal in plzV to its first solution
@@ -41,6 +47,14 @@ plSolve:
     sta PL_S_CONT
     sta PL_S_CONT+1
     sta PL_S_ERR
+    sta PL_S_GCTRY
+    lda plzTrailLim              // the trail starts empty: every binding it will hold
+    sec                          // is the query's
+    sbc #<PL_TRAIL_SIZE
+    sta plzTrail
+    lda plzTrailLim+1
+    sbc #>PL_TRAIL_SIZE
+    sta plzTrail+1
     lda PL_S_EBASE
     sta PL_S_ETOP
     lda PL_S_EBASE+1
@@ -52,12 +66,48 @@ plSolve:
     sta PL_S_BTOP+1
     sta PL_S_CUTB+1
     jsr plSetHB
+    jsr slvGoalV
+    jmp slvAfter
+
+// ==========================================
+//  plSolveNext -- the next solution of the query plSolve last solved: its newest choice
+//  point is taken (the console's ';'). Out: as plSolve.
+// ==========================================
+plSolveNext:
+    lda #0
+    sta PL_S_ERR
+    jsr plSetHB                  // the trail boundary the query had (the console reset it)
+    jsr slvBacktrack
+//  slvAfter -- the solver stopped: out of memory in a unit that has had no collection is
+//  a collection and the unit again (the goal PL_S_GOAL, from its start)
+slvAfter:
+    bcc slvAfDone
+    lda PL_S_ERR
+    cmp #PL_E_MEM
+    bne slvAfFail
+    lda PL_S_GCTRY
+    bne slvAfFail
+    inc PL_S_GCTRY
+    lda #PL_G_SOLVER
+    jsr plGc
+    bcs slvAfDone                // overlay G would not load: PL_S_ERR says so
+    lda #0
+    sta PL_S_ERR
+    jsr slvResume
+    jmp slvAfter
+slvAfFail:
+    sec
+slvAfDone:
+    rts
+
 slvGoalV:
     lda plzV                     // GOAL = plzV, then run it
     sta PL_S_GOAL
     lda plzV+1
     sta PL_S_GOAL+1
 slvLoop:
+    lsr PL_S_GCTRY               // a new unit: it may have a collection of its own
+slvResume:
     lda PL_S_GOAL
     sta plzV
     lda PL_S_GOAL+1
@@ -211,7 +261,7 @@ slvRename:
     lda #1
     jsr plDbArg
     jsr plCopyValue
-    :PLBCS(slvErr)                    // the copy ran out of room: PL_S_ERR says how
+    :PLBCS(slvRenOom)                 // the copy stopped: PL_S_ERR says why
     jsr plDbSplit                // plzW = the head, plzV = the body
     lda PL_S_NODE                // the node, for retract/1
     sta PL_S_DBNODE
@@ -341,14 +391,6 @@ slvPrKeep:
     jmp slvLoop
 
 // ==========================================
-//  plSolveNext -- the next solution of the query plSolve last solved: its newest choice
-//  point is taken (the S9 console's ';'). Out: as plSolve.
-// ==========================================
-plSolveNext:
-    lda #0
-    sta PL_S_ERR
-    jsr plSetHB                  // the trail boundary the query had (the console reset it)
-// ==========================================
 //  slvBacktrack -- the newest choice point: its state back, its alternative run
 // ==========================================
 slvBacktrack:
@@ -361,6 +403,7 @@ slvBacktrack:
     sec                          // none left: no (more) solutions
     rts
 slvBtGo:
+    lsr PL_S_GCTRY               // a new unit: the choice point's alternative
     jsr plCpPtr
     ldy #PL_CP_TRAIL
     lda (plzPtr),y
@@ -430,6 +473,22 @@ slvBtAlt:
     sta PL_S_BTOP+1
     jsr plSetHB
     jmp slvLoop
+
+//  slvRenOom -- the rename stopped: out of memory once in this try is a collection and
+//  the rename again (its node and the walk's term are roots); else the error
+slvRenOom:
+    lda PL_S_ERR
+    cmp #PL_E_MEM
+    :PLBNE(slvErr)
+    lda PL_S_GCTRY
+    :PLBNE(slvErr)
+    inc PL_S_GCTRY
+    lda #PL_G_RENAME
+    jsr plGc
+    :PLBCS(slvErr)
+    lda #0
+    sta PL_S_ERR
+    jmp slvRename
 
 // ==========================================
 //  the built-ins the solver runs itself
@@ -1045,13 +1104,13 @@ plBiCode:
     .byte 68, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 18, 20, 22, 24
     .byte 26, 28, 26, 30, 32, 34, 34, 34, 34, 34, 34, 34, 34, 36, 38, 40
     .byte 42, 44, 46, 48, 50, 50, 50, 52, 52, 52, 54, 56, 58, 0, 60, 62
-    .byte 64, 0, 0, 0, 70, 0, 0, 72
+    .byte 64, 0, 0, 0, 70, 0, 0, 72, 74, 76
 plBiArity:
     .byte 0, 0, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
     .byte 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1
     .byte 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3
     .byte 3, 2, 2, 3, 2, 2, 2, 1, 1, 1, 0, 1, 2, 0, 1, 4
-    .byte 2, 0, 0, 0, 2, 0, 0, 0
+    .byte 2, 0, 0, 0, 2, 0, 0, 0, 0, 3
 plBiJmp:
     .word slvOr, slvIf, slvAnd, slvNot, slvUnify, biNotUnify
     .word biCmpOp, biUniv, slvProceed, slvBacktrack, slvCut, slvCall
@@ -1059,5 +1118,6 @@ plBiJmp:
     .word biCompare, biFunctor, biArg, biCopy, biTermVars, biFindall
     .word biSort, biWrite, biNl, biTab, biClause, biAbolish
     .word biBag, biGroups, biIs, biArithCmp, biSucc, plExit
+    .word biGc, biGcStats
 .assert "prolog: the built-in table has one row per atom below ATM_BIEND",
         (plBiArity - plBiCode == ATM_BIEND && plBiJmp - plBiArity == ATM_BIEND) ? 1 : 0, 1

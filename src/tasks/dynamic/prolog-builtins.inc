@@ -599,6 +599,19 @@ biAbolish:
     jmp slvProceed
 
 // ==========================================
+//  garbage_collect/0, gc_stats/3 (overlay G)
+// ==========================================
+biGc:
+    lda #PL_G_SOLVER
+    jsr plGc
+    :PLBCS(slvErr)
+    jmp slvProceed
+biGcStats:
+    lda #1
+    jsr plOvG
+    jmp plBiAct
+
+// ==========================================
 //  the tables
 // ==========================================
 //  the tag bits (plTagBit), by the tag's top three bits

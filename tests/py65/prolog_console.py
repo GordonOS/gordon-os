@@ -15,6 +15,8 @@ What is checked:
   last/2, select/3, sum_list/2, max_list/2 -- and a user's own definition of one
   replaces the library's, so its solutions are the user's only;
 * halt/0 inside a query leaves the task;
+* each query starts with an empty trail: queries that each leave 20 bindings on it,
+  more than its 256 entries together, all answer;
 * the session runs through its overlays: the reader, the writer, the database, the
   built-ins and the prelude are each loaded when used.
 
@@ -99,6 +101,13 @@ check("a user's own member/2 replaces the library's: its solutions only",
 
 got, s = replies(["write(bye), nl, halt."])
 check("halt/0 inside a query leaves the task", s.exited and "bye" in s.text(), s.text())
+
+VARS = "ABCDEFGHIJKLMNOPQRSU"
+TRAILQ = ("T = f(%s), member(Z, [1,2]), T = f(%s)."
+          % (",".join(VARS), ",".join(["1"] * len(VARS))))
+got, _ = replies([TRAILQ] * 14, keys=["\r"] * 14)
+check("each query starts with an empty trail: 14 queries of 20 trailed bindings answer",
+      all(g.endswith(", Z = 1.") for g in got) and len(got) == 14, got[-1])
 
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)

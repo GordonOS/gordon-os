@@ -90,9 +90,11 @@ plLoop:
     sta PL_S_LINETOP+1
     lda #0
     sta PL_S_ERR
+    sta PL_S_GCTRY
+plLoopRead:
     jsr plReadInit
     jsr plReadTerm
-    bcs plLoopErr
+    bcs plLoopRdErr
     lda plzV
     sta PL_S_ROOT
     lda plzV+1
@@ -156,6 +158,26 @@ plLoopNext:
     jsr plNewline
     jsr plLineFree
     jmp plLoop
+
+//  the line did not read: out of memory the first time is a collection (the database
+//  is what is live) and the line read again
+plLoopRdErr:
+    lda PL_S_ERR
+    cmp #PL_E_MEM
+    bne plLoopErr
+    lda PL_S_GCTRY
+    bne plLoopErr
+    inc PL_S_GCTRY
+    lda PL_S_LINETOP             // what the read built goes
+    sta plzHeapTop
+    lda PL_S_LINETOP+1
+    sta plzHeapTop+1
+    lda #PL_G_CONSOLE
+    jsr plGc
+    bcs plLoopErr
+    lda #0
+    sta PL_S_ERR
+    jmp plLoopRead
 
 //  a line that did not read, or a query that stopped on an error: the error line
 plLoopErr:
@@ -297,7 +319,13 @@ plInPtr:
     lda #0
     sta PL_S_ATOMCOUNT
     sta PL_S_GCGEN
-    sta PL_S_HOLES
+    sta PL_S_GCTRY
+    sta PL_S_GCN
+    sta PL_S_GCN+1
+    sta PL_S_GCLIVE
+    sta PL_S_GCLIVE+1
+    sta PL_S_GCFREED
+    sta PL_S_GCFREED+1
     //  a clear bitmap: kMalloc's pages hold whatever was in the pool before
     lda plzBits
     sta plzPtr
@@ -650,8 +678,8 @@ plFrDone:
 //  In:  A = the cell count (1..64)
 //  Out: C=0: plzIdx = the index of the first cell
 //       C=1: the heap is full (PL_S_ERR = PL_E_MEM)
-//  The bump allocator sets no bitmap bits: a cell above the top a collection saw is
-//  never one of its holes, and every cell below it is marked by the collection itself.
+//  A full heap is not the end: the caller's unit returns the error, and the resident
+//  code that started the unit runs the collector and the unit again (prolog-solve.inc).
 //  Clobbers: A, plzIdx, plzPtr, plzTmp2
 // ==========================================
 plAllocCells:
@@ -1498,12 +1526,14 @@ paiFull:
 .const PL_OV_B1 = 3                             // standard order, the sorts, '$groups'
 .const PL_OV_B2 = 4                             // term construction, '$bag'
 .const PL_OV_P  = 5                             // the prelude's text
+.const PL_OV_G  = 6                             // the garbage collector, gc_stats/3
 plReadTerm: :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_R, plReadTermOv, plOvFail)
 plOvW:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_W, plOvWEntry, plOvFail)
 plOvD:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_D, plOvDEntry, plOvFail)
 plOvB1:     :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_B1, plOvB1Entry, plOvFail)
 plOvB2:     :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_B2, plOvB2Entry, plOvFail)
 plPreludeLine: :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_P, plOvPEntry, plOvFail)
+plOvG:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_G, plOvGEntry, plOvFail)
 plWriteTerm:
     lda #0                      // writeq
     jmp plOvW
@@ -1528,6 +1558,12 @@ plDbAbolish:
 plDbUnlinkFind:
     lda #3
     jmp plOvD
+//  plGc -- a collection, from the site A (PL_G_*: which roots are live there)
+//  Out: C=0; C=1: overlay G would not load (PL_S_ERR = PL_E_OVL)
+plGc:
+    sta PL_G_SITE
+    lda #0
+    jmp plOvG
 //  plOvFail -- an overlay that could not be loaded: an error, C=1 (and A = 3, the
 //  action a built-in's wrapper takes as an error)
 plOvFail:

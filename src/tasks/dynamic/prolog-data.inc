@@ -11,7 +11,7 @@
 //    atom offsets      256 atoms x 2 B: offset into the atom name pool
 //    atom names        the name pool: NUL-terminated screen-code records
 //    heap              the cells (2 B each), bump-allocated from the bottom
-//    heap bitmap       1 bit per heap cell, the collector's (S10): 1 = live after a GC
+//    heap bitmap       1 bit per heap cell: the collector's marks (overlay G)
 //    trail             256 entries x 2 B: the cell indices a bind wrote
 //    environment       continuations
 //    choice points     trail mark, heap mark, gcGen, clause cursor, environment
@@ -185,7 +185,7 @@
 .label PL_S_UMARK = PL_ZP_BASE+146 // 2: the trail mark a unify started at
 .label PL_S_NAME = PL_ZP_BASE+148 // 16: the atom or variable name read
 .label PL_S_GCGEN = PL_ZP_BASE+164 // 1: the collector's generation
-.label PL_S_HOLES = PL_ZP_BASE+165 // 1: holes the last GC left (0 = none)
+.label PL_S_GCTRY = PL_ZP_BASE+165 // 1: 1 = a collection ran for the current unit: its next out-of-memory is final
 .label PL_S_PMAXSTK = PL_ZP_BASE+166 // 32: one max precedence per parser level
 .label PL_S_DBRAW = PL_ZP_BASE+198 // 1: 1 = assert links the term itself (the prelude's: it shares nothing)
 .label PL_S_ERR = PL_ZP_BASE+199 // 1: why the last routine failed: 0 = a plain failure, else PL_E_*
@@ -209,7 +209,34 @@
 .label PL_S_CPEX = PL_ZP_BASE+230 // 1: 1 = the call being tried has its choice point already
 .label PL_S_GARG1 = PL_ZP_BASE+231 // 2: the call's first argument, dereferenced (a REF: any clause fits)
 .label PL_S_GKEY = PL_ZP_BASE+233 // 2: ... its header word when it is a compound, else the same cell
-.const PL_ZP_USED = 235                   // the bytes the slots above take from the window
+.const PL_ZP_USED = 235
+
+//  the collector's zero page (overlay G): slots of the writer and the copy, which are
+//  free while it runs -- it runs between units of work, never inside either. They are
+//  PL_S_WNUM, PL_S_WQ, PL_S_WHDR, PL_S_WCELL, plzPtr2, PL_S_CPYOLD and the writer's
+//  one-byte slots, by offset (the zero-page lint reads an offset, not a name).
+.label PL_G_T = PL_ZP_BASE+56     // 2: the heap top's cell index when it started
+.label PL_G_LIVE = PL_ZP_BASE+58  // 2: the live cells
+.label PL_G_I = PL_ZP_BASE+135    // 2: a pass's cell index
+.label PL_G_DST = PL_ZP_BASE+137  // 2: the slide's next cell index
+.const PL_G_BP = PL_ZP_BASE+116   // 2: a bitmap byte's address
+.const PL_G_RP = PL_ZP_BASE+72    // 2: a root's address
+.const PL_G_CP = PL_ZP_BASE+18    // 2: a choice point's or a record's address
+.const PL_G_DP = PL_ZP_BASE+121   // 2: the slide's next cell address
+.label PL_G_SP = PL_ZP_BASE+98    // 1: the mark stack's next free byte
+.label PL_G_OVF = PL_ZP_BASE+133  // 1: 1 = the mark stack dropped a cell
+.label PL_G_OP = PL_ZP_BASE+97    // 1: what the roots get: 0 marked from, 1 moved
+.label PL_G_SITE = PL_ZP_BASE+113 // 1: which roots are live (PL_G_CONSOLE ..)
+.label PL_G_N = PL_ZP_BASE+114    // 1: the arguments still to mark
+.label PL_G_TAG = PL_ZP_BASE+99   // 1: a cell's tag
+.label PL_G_KIND = PL_ZP_BASE+60  // 1: a choice point's kind
+.label PL_G_PC = PL_ZP_BASE+112   // 1: a bit count
+.label PL_G_K = PL_ZP_BASE+115    // 1: whole bitmap bytes before a cell's
+.label PL_G_B = PL_ZP_BASE+96     // 1: a block's number
+//  the sites a collection runs from: what is live there
+.const PL_G_CONSOLE = 0                 // the console, between lines: the database
+.const PL_G_SOLVER  = 1                 // a goal's start: the query's state as well
+.const PL_G_RENAME  = 2                 // a clause's rename: the walk's term and node too                   // the bytes the slots above take from the window
 
 //  the caps of the arrays and stacks
 .const PL_S_UNIFY_MAX = 64                      // pairs on the unify work list
@@ -270,10 +297,10 @@
 //  lists too big for the window. PL_S_U is shared: each of its users is done with it
 //  before another starts. The reader's stacks live only inside plReadTerm, the writer's
 //  only inside plWriteTerm, and the engine's work lists only inside one plUnify or one
-//  plCopyValue; none of those routines calls another of them. (A collector that runs
-//  inside plAllocCells cannot use it: the reader and the copy allocate.) The variable
-//  table outlives the read -- the answer names the query's variables -- so it is not
-//  shared.
+//  plCopyValue; none of those routines calls another of them. The collector (overlay G)
+//  runs between units of work, when none of them is running, and takes it for its mark
+//  stack and then its block counts. The variable table outlives the read -- the answer
+//  names the query's variables -- so it is not shared.
 .label PL_S_U = plScratch + 0
 //    the reader
 .label PL_S_SFRAME = PL_S_U + 0 // 128: 32 frames x 4 [pmax, op atom, lhs lo, lhs hi]
@@ -303,6 +330,13 @@
 .label PL_S_AWSTK = PL_S_U + 0 // 128: 32 items [cell lo, cell hi, operation, -]
 .label PL_S_AVSTK = PL_S_U + 128 // 128: 32 values of 4 bytes
 .const PL_S_U_ARITH = 256
+//    the collector: the mark stack, then the live cells below each 32-cell block
+.const PL_G_STKN = 127
+.label PL_G_STK = PL_S_U + 0 // 254: 127 cell values still to mark from
+.const PL_G_BLOCKS = PL_HEAP_CELLS / 32
+.label PL_G_CNTL = PL_S_U + 0 // 128: the counts' low bytes, one a block
+.label PL_G_CNTH = PL_S_U + 128 // 128: ... and their high bytes
+.const PL_S_U_GC = 256
 .const PL_S_U_SIZE = PL_S_U_WRITE        // the writer's is the largest
 //  the variable table: 24 entries [name offset, cell lo, cell hi], then the names
 .label PL_S_VAR = plScratch + PL_S_U_SIZE // 72: the entries
@@ -336,7 +370,11 @@
 .label PL_S_AR = PL_S_AB + 4 // 4: a division's remainder; a product's sum
 .label PL_S_AC = PL_S_AR + 4 // 4: a comparison's left side
 .label PL_S_ASGN = PL_S_AC + 4 // 1: the signs of a division's operands
-.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17
+//    the collector's counters (gc_stats/3)
+.label PL_S_GCN = PL_S_ASGN + 1 // 2: the collections so far
+.label PL_S_GCLIVE = PL_S_GCN + 2 // 2: the live cells the last one kept
+.label PL_S_GCFREED = PL_S_GCLIVE + 2 // 2: ... and the cells it freed
+.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17 + 6
 .label PL_S_USED  = plScratch + PL_SCRATCH_USED
 .const PL_SCRATCH_SIZE = PL_SCRATCH_USED        // the bytes prolog.inc reserves at plScratch
 
@@ -346,6 +384,9 @@
 .assert "prolog: the shared scratch holds the copy's lists", (PL_S_U_COPY <= PL_S_U_SIZE) ? 1 : 0, 1
 .assert "prolog: the shared scratch holds term_variables' lists", (PL_S_U_TVARS <= PL_S_U_SIZE) ? 1 : 0, 1
 .assert "prolog: the shared scratch holds the evaluator's stacks", (PL_S_U_ARITH <= PL_S_U_SIZE) ? 1 : 0, 1
+.assert "prolog: the shared scratch holds the collector's stack and counts", (PL_S_U_GC <= PL_S_U_SIZE) ? 1 : 0, 1
+.assert "prolog: the mark stack's byte index stays below 256", (PL_G_STKN * 2 < 256) ? 1 : 0, 1
+.assert "prolog: the heap is whole 32-cell blocks, one count each", (PL_G_BLOCKS * 32 == PL_HEAP_CELLS && PL_G_BLOCKS <= 128) ? 1 : 0, 1
 .assert "prolog: the reader's frames are one per level", (PL_S_SDMAX * 4 == 128) ? 1 : 0, 1
 .assert "prolog: the unify list fills its region", (PL_S_UNIFY_MAX * 4 == PL_S_U_UNIFY) ? 1 : 0, 1
 .assert "prolog: the copy's lists fill their regions", (PL_S_CPYVMAX * 4 == 128 && PL_S_CPYWMAX * 4 == 128) ? 1 : 0, 1
@@ -395,7 +436,9 @@
 .const ATM_ABS    = 69                 // abs
 .const ATM_SIGN   = 70                 // sign
 .const ATM_HALT   = 71                 // halt
-.const ATM_BIEND  = 72                 // the built-ins the solver knows are among 0 .. 71
+.const ATM_GC     = 72                 // garbage_collect
+.const ATM_GCSTATS = 73                // gc_stats
+.const ATM_BIEND  = 74                 // the built-ins the solver knows are among 0 .. 73
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000

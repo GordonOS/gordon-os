@@ -25,7 +25,7 @@ Decisions already taken (not open again):
 | Integers | **32-bit**, signed |
 | Storage | **read/write** from the REU filesystem, plus a **64 KB REU database file** for a database larger than RAM (S13) |
 | Shape | `run prolog` -- an interactive interpreter on its own screen, like `basic` and `musedit` |
-| Garbage collection | **yes**, mark-and-sweep, planned from the first cell (S10) |
+| Garbage collection | **yes**, a sliding mark-compact collector in an overlay piece, run between units of work (S10, section 4.4) |
 | Overlays | **yes**, through `overlay.lib` and nothing else -- cold pieces behind one window: six from S9, the collector's from S10 (section 4.8) |
 | Characters the C64 lacks | two keys (SHIFT+`-`, SHIFT+`=` in `keyTableShift`) and a fourth font, `prolog.fnt` -- `gordon.fnt` plus the two glyphs, installed by the interpreter while it runs and restored on exit (S3a, section 4.11); `gordon.fnt` is **not** modified; `not/1` is accepted as the `\+` alias |
 
@@ -250,7 +250,7 @@ same 45 pages.
 | atom offsets | 512 B | 256 offsets; ids 0-254 |
 | atom names | 1,024 B | the name pool: the session's atoms (the built-in names stay in the image) |
 | heap | 7,424 B | 3,712 cells: query terms, clause terms, `findall` lists; the prelude and the list library take 771 of them at start, 2,941 are free |
-| heap bitmap | 464 B | 1 bit per heap cell, the collector's (S10) |
+| heap bitmap | 464 B | 1 bit per heap cell: the collector's marks |
 | trail | 512 B | 256 bound-cell addresses (S6 trails conditionally, 4.6) |
 | environment stack | 512 B | continuations (goal cells, parents) |
 | choice-point stack | 512 B | trail mark, heap mark, generation, saved clause position, next clause |
@@ -269,9 +269,9 @@ context switch -- takes the block bases, the `(zp),y` pointers and every scalar 
   `plReadTerm`), the writer's work stack and variable names (inside one `plWriteTerm`),
   the unify work list (inside one `plUnify`), and the copy's variable map and work list
   (inside one `plCopyValue`). None of those routines calls another of them, and each
-  user's extent is asserted against the region. A collector running inside
-  `plAllocCells` (S10) may not use it -- the reader and the copy allocate -- so the
-  mark stack is a region of its own.
+  user's extent is asserted against the region. The collector (S10) runs between
+  units of work, when none of them is running, so its mark stack and block counts
+  are in the region too.
 - **The variable table (144 B)** outlives the read, because the answer names the query's
   variables (S9): 24 entries of `[name offset, cell]` and a 72-byte pool of names.
 
@@ -304,74 +304,86 @@ Two mechanisms, because they solve different problems:
    `heapTop` is reset -- that is the normal path and it costs nothing.
 2. **The GC reclaims what backtracking cannot.** A cut discards choice points
    but their terms stay on the heap; `findall` copies results out and abandons
-   the work; a query that fails leaves its work behind. Those are holes below
-   `heapTop`, and only a collector reclaims them.
+   the work; a deterministic recursion renames a clause on every call and keeps
+   none of them. Those cells are below `heapTop`, and only a collector reclaims them.
 
-So the heap is a bump allocator (`heapTop` up to `heapEnd`) plus a **live
-bitmap** that an allocation can fall back on when the bump reaches the end:
+So the heap is a bump allocator (`heapTop` up to `heapEnd`, `plAllocCells`) and a
+**sliding collector** (overlay G, `prolog-ovg.inc`) that closes the live cells up at
+the bottom of the heap. Sliding, not sweeping: every allocation is a run of
+contiguous cells (a compound is its header and its arguments, a LONG three cells, a
+clause's copy one run per compound), and the holes a sweep leaves are mostly too
+small for the next run. A slide keeps the cells' order, so the allocator stays the
+bump it is, with no hole path on the hot side, and every heap mark moves with the cells.
 
-- `allocCell`: take a cell from the free bitmap if one is left from the last
-  GC, otherwise bump `heapTop`. When neither works, the allocation fails with
-  "out of memory" and the collector runs at the next safe point (below). The bump path sets no
-  bit: a cell above the top a collection saw is never one of its holes (no reset goes
-  below a collection's top -- that is what `gcGen` guards), and every cell below that
-  top is marked by the collection itself. Only a hole taken from the bitmap sets its
-  bit.
-- **GC (mark and sweep):**
+- **The collection** (the bitmap is its mark bits, one a cell):
   1. clear the bitmap;
-  2. mark from the roots (4.5) -- an explicit 64-cell mark stack in scratch; if
-     it overflows, set a flag and make another pass over the marked cells until
-     a pass marks nothing new (bounded memory, no recursion);
-  3. sweep: the unmarked cells below `heapTop` become the allocator's holes;
-     the marked ones are live;
-  4. bump `gcGen` (one byte, wrapping -- a choice point stores the value it was
-     made under).
-- **Backtracking after a GC.** If a choice point's stored `gcGen` differs from
-  the current one, its `heapMark` may name recycled cells, so the heap top is
-  **not** reset -- the trail is still undone (trail entries are roots), and the
-  GC owns those cells from then on. This is the whole cost of having a
-  collector, and it is one `lda`/`cmp`/`bne` on the backtrack path.
-- **Where GC runs.** At a safe point, from a piece of its own (G, 4.8), never inside
-  the allocator. An allocation that fails returns "out of memory" up the ordinary error
-  path, out of any piece it is in, to the routine that started the **unit**: the
-  solver's call of one goal, the console's read of one line, one `assert`. That routine
-  puts the trail, the heap top and the two stack tops back where the unit started, so
-  the unit's partial terms are garbage; enters G; and runs the unit again, once. A
-  second failure is "out of memory" at the prompt, and the query fails with the
-  database intact. At that point no piece is mid-call, and every term the solver still
-  needs is reachable from a root (4.5). This is the one discipline the whole
-  interpreter obeys: **a unit has no side effect before its last allocation** (a
-  `write` allocates nothing, `findall` adds one solution per unit, `assert` links the
-  clause after copying it), so running it again is the same as running it once.
-  `garbage_collect/0` and `gc_stats/3` (cells marked, cells freed, generation) exist
-  for the tests.
+  2. mark from the roots (4.5), with a 127-entry mark stack in the shared scratch.
+     A compound's header word becomes `$C0 | arity` as it is marked -- no cell has a
+     tag of 6 or 7, so the linear passes tell a header from a cell -- and a LONG's
+     own cell (`TAG_LONG` | its own index) is followed by its two raw words. The
+     arguments are pushed last first, so a list's tail is popped after its head and
+     the stack stays shallow; a full stack drops the value and a pass over the
+     marked cells marks from each again, until a pass drops nothing;
+  3. count the live cells below each 32-cell block (232 B, in the shared scratch);
+     a cell's new index is its block's count plus the marked cells before it in its
+     bitmap bytes (a nibble table counts the bits);
+  4. move every pointer to its new index: in each marked cell, then in each root,
+     heap marks included (an address at the old top becomes the live cells' end);
+  5. slide each marked cell down to its new index, each header restored.
+- **Backtracking after a GC** needs nothing: a choice point's heap mark has moved
+  with the cells, so the reset is as right as before the collection. `gcGen` stays for
+  what a collection does not do: a clause asserted (or a `findall` solution copied)
+  above an older choice point's heap mark. Backtracking past that choice point undoes
+  the trail but leaves the heap top, and the console's per-line reset stops at
+  `PL_S_HEAPKEEP` for the same reason.
+- **Where GC runs.** At a safe point, from G, never inside the allocator. An
+  allocation that fails returns "out of memory" up the ordinary error path, out of any
+  piece it is in, to the resident routine that started the **unit**:
+  - the solver's run of one goal: `plSolve` and `plSolveNext` return to `slvAfter`,
+    which collects (site `PL_G_SOLVER`) and runs `PL_S_GOAL` again from its start
+    (`slvResume`) with the same continuation, cut barrier and stacks;
+  - the rename of a clause: `slvRenOom` collects (site `PL_G_RENAME`: the walk's term
+    and the clause node are roots too) and renames again, since a call that has pushed
+    or advanced its choice point cannot start over;
+  - the console's read of one line: the heap top goes back to where the line started,
+    the collector runs (site `PL_G_CONSOLE`: the database is what is live) and the line
+    is read again.
+
+  `PL_S_GCTRY` allows one collection a unit; it is cleared where a unit starts (a goal's
+  dispatch, a choice point's alternative, a line's read), so the second out-of-memory in
+  the same unit is the error: "out of memory" at the prompt, the query failed, the
+  database intact. A goal run again must give what one run gives, so this is the one
+  discipline the whole interpreter obeys: **a unit has no side effect before its last
+  allocation** -- a built-in builds its answer, then binds it; `findall`'s collector
+  copies the solution, then links it; `assert` copies the clause, then links it (a
+  library predicate's clauses dropped before the copy stay dropped, and the rerun finds
+  the record a user predicate). `garbage_collect/0` collects at once, and
+  `gc_stats(Collections, Live, Freed)` gives the collections so far and the cells the
+  last one kept and freed.
 - **Clauses are heap terms too.** `assert` builds the clause on the heap and
   links its record into the predicate's clause list; `retract` unlinks it, so
-  the GC reclaims it. That leaves one allocator and one out-of-memory
-  condition instead of a second allocator for the database. Clause lists are
-  part of the root set. A clause asserted during
-  a query sits above the heap marks of the choice points made before it, so an assert
-  does what a collection does to them: it bumps `gcGen`, and backtracking past an older
-  choice point undoes the trail but leaves the heap top (the console's per-line reset
-  stops at `PL_S_HEAPKEEP` for the same reason).
-
-The alternative -- a compacting collector -- would keep a pure bump heap with
-no bitmap, at the price of a fix-up pass over every pointer. It is the later
-optimisation if fragmentation ever shows; it is not the first design.
+  the GC reclaims it once no choice point holds its node. That leaves one allocator
+  and one out-of-memory condition instead of a second allocator for the database.
 
 ### 4.5 The root set
 
-The GC marks from exactly these, and from nothing else:
+The GC marks from exactly these, and moves them, and nothing else:
 
-1. the solver's current goal and its saved term cells (the "registers");
-2. every environment on the environment stack, top to bottom;
-3. every choice point on the choice stack: saved goals, the clause list cursor,
-   its environment and its heap mark;
-4. the trail: each entry names a bound cell, which is a root;
-5. the predicate table: every clause list, head and body;
-6. `findall`'s accumulator (a unit's own temporaries need no slot: a unit is run
-   again after a collection, 4.4);
-7. the answer term being printed when a query succeeds.
+1. the solver's current goal; at a rename also the walk's term (`PL_S_CALLT`) and the
+   clause node (`PL_S_NODE`);
+2. the goal of every environment frame on the environment stack;
+3. every choice point: its goal; its next clause node (a clause walk) or `findall`'s
+   first and last solution nodes; its heap mark (moved, never marked from);
+4. the trail: each entry is a bound cell's index;
+5. the query's variables (the reader's table: the answer names them);
+6. the predicate table: every non-empty clause list and its last node;
+7. the console's heap marks: `PL_S_HEAPKEEP` and `PL_S_LINETOP`.
+
+The console's site has only 6 and 7: between lines no query is running, and the trail,
+the stacks and the variable table belong to the line being read again. The trail is
+emptied when a query starts (`plSolve`), so every entry on it is the running query's.
+A unit's own temporaries need no slot (the parser's term, a copy's work lists, a
+sort's arrays): the unit is run again after a collection.
 
 ### 4.6 The stacks
 
@@ -453,7 +465,7 @@ the task does not need it: S5a leaves a margin of 22.
 | B1, standard order and sorting | `plCompare`, `==`/`\==`/`compare/3`, `sort/2`, `msort/2`, `keysort/2`, `'$groups'/2` | 1,563 B |
 | B2, term construction | `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2`, `'$bag'/4` | 1,081 B |
 | P, the prelude's text | the Prolog asserted at start, copied a clause at a time into the line buffer | 1,527 B |
-| G, the collector (S10) | mark, sweep, `garbage_collect/0`, `gc_stats/3` | ~1.0-1.5 KB, inside the window |
+| G, the collector (S10) | the sliding collector (4.4) and `gc_stats/3` | 1,611 B |
 
 The six of S9 are 8.9 KB, 35 pages, behind an 8-page window (2,048 B: W is the largest)
 and 5 pages of library -- **22 pages saved**. G is entered from a safe point only (4.4),
@@ -1122,7 +1134,7 @@ the ceiling does not move.
 | S8 | 109 | +4-6 of arithmetic |
 | S9 (measured) | 94 (margin 21) | the console and the list library; the split (4.8): six pieces, 8.9 KB (35 pages), behind an 8-page window and `overlay.lib`'s 5 |
 | S9, the heap (measured) | 99 (margin 16) | the heap 3,072 -> 3,712 cells (+5), paid for by the collector going into a piece (G) at S10 |
-| S10 | 101 | +2 resident (the hole allocator, the `gcGen` test, the unit reruns); the collector in G, inside the window |
+| S10 (measured) | 99 (margin 16) | +247 B resident (the unit reruns, the trail reset, the two built-ins, G's stub), inside the 44 pages; the collector in G (1,611 B), inside the window |
 | S11 | 103 | +2 of limits |
 | S12 | 112 | +1 resident (the consult and save drivers), D grows inside the window, `fswrite.lib` 8 |
 | S13 | 115, only if the margin is >= 6 | the decide-first step; not building it is the default |
@@ -1359,49 +1371,62 @@ real keyboard.
 ### S10 -- garbage collection
 
 **Build.** The collector of 4.4 and the root set of 4.5.
-**Size.** ~1.0-1.5 KB in piece G: mark (the mark stack, 128-256 B, in the scratch), the bitmap sweep, `garbage_collect/0` and `gc_stats/3`. ~0.4 KB resident: the allocator's hole path, the `gcGen` test on the backtrack path, and the reruns of a unit after a collection (4.4). The bitmap region (464 B) already exists.
+**Size.** ~1.0-1.5 KB in piece G: mark (the mark stack, 128-256 B, in the scratch), the passes over the bitmap, `garbage_collect/0` and `gc_stats/3`. ~0.4 KB resident: the reruns of a unit after a collection (4.4). The bitmap region (464 B) already exists.
 
 **Budget.** <= 101 pool pages after this step: 2 resident; G fits the 2,048-byte window, so it adds nothing else.
 
+**Measured.** `prolog` holds **99 pages** (margin 16), as before the step: the resident
+code is 11,263 B (+247: the reruns, the trail reset, `garbage_collect/0`, the two atom
+names, G's stub), one byte inside its 44 pages; G is 1,611 B. The collector **slides**
+rather than sweeps (4.4): every allocation is a contiguous run, so a sweep's holes would
+mostly go unused, and a slide keeps the bump allocator and the heap marks right with no
+cost on the allocation path. The hot paths gain one `lsr` a goal and one a backtrack
+(`PL_S_GCTRY`). A collection that keeps the ~800 cells the prelude and a query hold
+takes about 0.4 s at 1 MHz.
 
-- [ ] the live bitmap and the free-cell allocator path
-- [ ] `gcGen` in every choice point, and the `gcGen` test on the backtrack path
-- [ ] mark: the mark stack in scratch, the over-the-mark rerun when it fills,
-      every root of 4.5
-- [ ] sweep: unmarked cells below `heapTop` become free; the counters for
-      `gc_stats/3`
-- [ ] `garbage_collect/0` and `gc_stats/3` (cells marked, cells freed, the
-      generation) -- built in for the tests, documented as debugging tools
-- [ ] size the regions of 4.3 against the code's real usage; the asserts keep
-      the sum at the block size
-- [ ] G, the collector's piece, with its `OvEntry` stub
-- [ ] the out-of-memory path: an allocation fails up the error path; the unit
-      (one goal's call, one line's read, one `assert`) is put back to its start,
-      G runs, the unit runs once more, then "out of memory" and the query fails --
-      the prompt and the database survive
+**A correction.** The trail was never emptied between queries: outside a query every
+binding is trailed, and a query's last bindings stayed on it, so after 256 such entries
+every query answered `? trail full`. `plSolve` now empties the trail; the collector
+needs that too (an entry from an earlier line names a cell the heap has given again).
+
+- [x] the sliding collector: mark from the roots with the mark stack in the shared
+      scratch and the rescan when it fills, the block counts, the pointer move, the
+      slide (`prolog-ovg.inc`)
+- [x] a header marked as `$C0 | arity`, a LONG's own cell followed by its raw words,
+      so the linear passes need no second bitmap
+- [x] every root of 4.5, each marked from and moved; the heap marks moved
+- [x] the reruns: a goal (`slvAfter`, `slvResume`), a clause's rename (`slvRenOom`), a
+      line's read (`plLoopRdErr`); `PL_S_GCTRY` cleared where a unit starts
+- [x] `garbage_collect/0` and `gc_stats(Collections, Live, Freed)` -- built in for
+      the tests, documented as debugging tools
+- [x] G, the collector's piece, with its `OvEntry` stub and `plGc`
+- [x] the out-of-memory path: the second failure in a unit is "out of memory" and the
+      query fails -- the prompt and the database survive
+- [x] the trail emptied when a query starts
+- [x] the regions of 4.3 against the code's real usage: the collector's mark stack and
+      block counts fit the shared scratch (asserts), and its zero page is the writer's
 
 **Tests after S10.**
 
-- [ ] `python tests\py65\prolog_gc.py`:
-  - build terms until the heap is full with a live term held in a variable ->
-    GC keeps it (deref still reads it) and frees the rest (`gc_stats`);
-  - a query that makes a deep choice-point tree, then cuts: the cells below the
-    cut are freed by the next GC and the answer is still right;
-  - `findall` over 500 solutions with the heap nearly full: it completes
-    (the accumulator is a root);
-  - after a GC, backtracking past a choice point made *before* it does not
-    reset the heap top (`gcGen` differs) and still undoes the trail;
-  - `garbage_collect/0` twice in a row frees nothing the second time;
-  - the GC does not touch atoms or the predicate table;
-  - a term held in each root (current goal, environment, choice point,
-    trail, the database, `findall`'s accumulator) survives a GC;
-  - a unit that fills the heap part-way (a `copy_term/2` of a large term, the
-    read of a long line, an `assert`) runs again after the collection and
-    answers as it does in an empty heap
-- [ ] `python tests\py65\prolog_corpus.py` -- all cases, now with a loop case
-      that would exhaust the heap without a GC
-- [ ] `python tests\run_py65.py` -- all ok
-- [ ] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`, and
+- [x] `python tests\py65\prolog_gc.py`:
+  - a countdown over several heaps' worth of cells runs to its end (`gc_stats`);
+  - a term held in each root (a clause's variable in an environment, a choice
+    point's alternative, a trailed binding, `findall`'s solutions so far, an
+    asserted clause, a LONG and an open list in a query variable) survives;
+  - backtracking into a choice point made before collections still resets the heap;
+  - a deep choice-point tree, then a cut: the answer is right after the collections;
+  - `findall` over 500 solutions, outgrowing the heap while it collects them;
+  - a `copy_term/2` that runs out part-way runs again and answers as in an empty heap;
+  - a line whose read runs out is read again after one collection;
+  - live data bigger than the heap is "out of memory", and the next query runs;
+  - two collections with nothing between: the second frees nothing and moves
+    nothing; the atom table and the predicate table's keys are untouched
+- [x] `python tests\py65\prolog_console.py`: 14 queries of 20 trailed bindings each
+      answer (the trail starts empty)
+- [x] `python tests\py65\prolog_corpus.py` -- all cases, with `gc` (a countdown, a
+      LONG accumulator, a loop of naive reverses), which exhausts the heap without a GC
+- [x] `python tests\run_py65.py` -- all ok
+- [x] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`, and
       the pool-budget row for `prolog` is what the plan expects
 
 **Done when** a long-running query in a small heap completes and the GC's
@@ -1632,9 +1657,9 @@ character class); two values in the kernel's key table; one glyph in `prolog.fnt
 ## 7. Risks and watch-outs
 
 - **Heap per call.** Renaming copies the whole clause on every call, so a
-  deterministic computation fills the heap until S10's collector runs (a naive
-  reverse of 20 elements fills 4,608 cells). S10 comes before anything larger than
-  the corpus; S15 may copy only the head first and the body after it matches.
+  deterministic computation runs the collector every few hundred calls (S10's
+  `count/1` collects about every 300 calls, ~0.4 s each). S15 may copy only the head
+  first and the body after it matches.
 - **Speed.** 1 MHz; expect 200-600 LIPS hand-written. The corpus keeps small
   programs only; the guide states the realistic ceiling (a few hundred LIPS,
   not thousands). S15 is where it is improved with evidence.

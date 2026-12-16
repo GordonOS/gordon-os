@@ -62,7 +62,7 @@ for name in names:
     lines = [assert_goal(c) for c in clauses] + queries + ["halt."]
     try:
         s = Session(lines)
-        s.run()
+        s.run(limit=400000000)      # a case that collects runs long
     except Exception as exc:                       # noqa: BLE001 -- a failing case must
         print("FAIL %-8s %s" % (name, exc))        # not stop the rest of the corpus
         fails += 1

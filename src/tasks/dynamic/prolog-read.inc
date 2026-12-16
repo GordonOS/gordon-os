@@ -453,6 +453,8 @@ plAtomNames:
     .byte 0
     .text "halt"                       // 71
     .byte 0
+    .byte $07, $01, $12, $02, $01, $07, $05, $60, $03, $0f, $0c, $0c, $05, $03, $14, 0 // 72 garbage_collect
+    .byte $07, $03, $60, $13, $14, $01, $14, $13, 0 // 73 gc_stats
     .byte 0
 
 //  the operator table, one row per operator atom: the type (0 = none) and the
