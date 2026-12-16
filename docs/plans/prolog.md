@@ -586,12 +586,11 @@ one per inference.
 - **The samples**: `tools/build-reu.ps1` seeds every `src/prolog/*.pl` into the image,
   read-only (`family`, `lists`, `maths`, `hanoi`, `queens`); a changed copy is saved
   under another name.
-- **The REU database file** (S13): the live database for the case the RAM heap
-  cannot hold -- a fixed 64 KB file (`prolog.db`), records of compiled clauses
-  with a RAM directory (`functor/arity -> offset`) and one clause cached in RAM
-  at a time. Text files remain the exchange format; the database file is the
-  interpreter's own working store. It is the last storage step because the
-  interpreter has to work before it needs more room than RAM gives it.
+- **The REU database file** (S13): the clauses live in `prolog.db`, a 64 KB file in
+  the REU, as compiled records; the RAM keeps one record per predicate (its first and
+  last clause's offsets). A call fetches each clause it tries straight into the heap.
+  Text files remain the exchange format: `save` and `load` read and write text, and
+  `prolog.db` is the interpreter's working store, cleared when a session starts.
 
 ### 4.11 The two characters the C64 does not have
 
@@ -1155,7 +1154,7 @@ the ceiling does not move.
 | S10 (measured) | 99 (margin 16) | +247 B resident (the unit reruns, the trail reset, the two built-ins, G's stub), inside the 44 pages; the collector in G (1,611 B), inside the window |
 | S11 (measured) | 99 (margin 16) | the limits were in place; the `plListLen` fix is the same size |
 | S12 (measured) | 109 (margin 6) | +1 resident (the output routines, the save and consult loops; the font install moved into F), `fswrite.lib` 8; F (1,551 B) inside the window |
-| S13 | 115, only if the margin is >= 6 | the decide-first step; not building it is the default |
+| S13 | 109 | the heap 3,712 -> 3,072 cells (-5) and the start-up code into a piece (-1 to -2) pay for the database file's resident code (+2) |
 | S14 | 113 | DCG in R: the window grows 8 -> 9 pages (+1) |
 | S15 | 115 | +1-2 of indexing, resident |
 | S15b | 113 | what is left after S15a, spent on the limits of S11's table (S16 keeps 2) |
@@ -1360,7 +1359,7 @@ included), `string.lib` 5, `overlay.lib` 5, `kMalloc` 40. The six pieces are 8.9
       `call/N`, a later item). A prelude predicate is the library's (`PL_DR_LIB`): the
       first clause a user asserts for one replaces its clauses, as a user's definition
       overrides a library predicate
-- [ ] DCG expansion (`-->`) in the reader: S14
+- DCG expansion (`-->`) in the reader is S14's (it grows R, which the window must hold)
 - [x] `halt/0` leaving the task cleanly through the exit path of section 4.12
       (the font restored, the display handed back, the screen freed), typed alone or
       inside a query
@@ -1565,34 +1564,91 @@ and `type` and `edit` read the file.
 
 ### S13 -- the REU database file
 
-**Build.** A database larger than the RAM heap.
-**Size.** ~0.8-1.0 KB (4 pages) plus a 256 B clause-cache page if it is built; the RAM directory lives in the block or the workspace. It is a decide-first step: the alternative costs no code at all (a larger heap).
+**Build.** The clause database moves out of the heap into `prolog.db`, a fixed 64 KB
+file in the REU: up to roughly 3,000 small facts or 1,000 rules where the heap holds
+about 470 or 90 (S11's table). The heap keeps only what a query builds, so it shrinks
+and pays for most of the step.
 
-**Budget.** <= 115 pool pages after this step: only if the margin at S12's end is >= 6; the default is not to build it.
+**Size.** Resident: the clause walk over the file and the decode, ~0.4 KB (2 pages).
+In piece D: compiling a clause into a record, creating and clearing the file, unlinking
+a retracted record and compacting the file when it fills, ~0.8 KB inside the window.
+Start-up code into a piece of its own: -1 to -2 pages.
 
+**Budget.** <= 109 pool pages after this step (S12's row): the heap 3,712 -> 3,072
+cells (-5), the start-up code out of the resident image (-1 to -2), the step's own
+resident code (+2). S14-S16 keep the margin the table gives them.
 
-Decide first, on the evidence of S12: whether the live database should move to
-a **64 KB file** (`prolog.db`, created once, fixed size, compiled clause
-records) with a RAM directory (`functor/arity` -> record offset) and one
-clause cached in RAM at a time, or whether the text files plus a larger heap
-are enough. If it is built:
+**The design.**
 
-- [ ] file layout: header, directory pages, record area; a version byte
-- [ ] a RAM directory: predicates and their clause offsets
-- [ ] clause fetch: `kReuReadAt` one record into a cache buffer; a miss reloads
-- [ ] the database file's RAM parts in the GC root set
-- [ ] `save`/`load` still the text form; an import/export predicate between
-      the two
+- **The file.** `prolog.db`, 65,280 bytes (255 pages: a file's size is 16 bits),
+  created on the first run (`kReuCreate`, fswrite.lib, which S12 already holds) and
+  found with `kReuFindFile` after that; a session starts by marking it empty (a
+  header: a version byte, the next free offset). Records are appended at the free
+  offset; a dead record's space comes back when a compaction rewrites the live ones.
+  A machine whose filesystem has no room for it: `? no prolog.db`, and the task
+  leaves, as without `prolog.ovl`.
+- **A record** is one clause: a header -- the next record of the predicate (2 bytes,
+  0 = none), its length, a live flag, the head's first-argument key (the key
+  `plClauseFits` compares: an atom, a small integer, a functor's header word; 0 = a
+  variable, which fits anything) -- then the clause's cells, laid out as the heap
+  lays out a term, with every REF, STR and LONG payload an index relative to the
+  record's first cell and each compound header marked as the collector marks it
+  (`$C0 | arity`), so a linear pass can tell a header from a cell.
+- **The directory** is the database block's predicate records (56 now; S15b raises
+  them): the first and the last record's offsets replace the heap clause list.
+- **A call** walks the predicate's chain by fetching each record's header (a short
+  `kReuDmaRange`, resident) and testing its key, so a clause that cannot match is
+  passed over without its cells being read (S6's first-argument selection, as fast as
+  now); a clause that could match is fetched whole into the heap at its top and
+  relocated -- each payload plus the heap index it landed at, each header back to its
+  word -- which is the renaming: its variables are fresh cells. `clause/2` and
+  `retract/1` walk the same chain.
+- **assert** copies the clause to the heap as a contiguous run (the renamer, as
+  now), turns it into the record form and appends it with `kReuWriteAt`, linking it
+  from the predicate's last record; its heap cells are garbage at once. assert no
+  longer moves `PL_S_HEAPKEEP` or bumps `gcGen`: a stored clause is not a heap term.
+  **retract** clears the live flag and unlinks the record; **abolish** empties the
+  chain.
+- **The prelude** is compiled into the file at start like any assert (its records
+  marked the library's), so its 771 heap cells go back to the queries.
+- **The collector** loses two roots (the clause lists and the clause nodes a choice
+  point holds are file offsets now); a choice point's next clause is an offset.
+- **The file fills**: a compaction (piece D) rewrites the live records from the start
+  and fixes the directory and every choice point's offset; then the append is tried
+  again, and a file full of live clauses is `? database full`.
+- **save/listing/consult** are unchanged in what they do: `save` and `listing` fetch
+  each clause into the heap to write it; `load` asserts.
+
+- [ ] the file: create on the first run, find after; clear at start; `? no prolog.db`
+- [ ] the record form: compile (piece D) and decode (resident), headers marked as the
+      collector marks them, payloads relative
+- [ ] the directory in the predicate records: first and last offsets; the clause walk
+      over the file with the key in each header
+- [ ] assert, asserta, retract, abolish, clause/2 over the file; assert no longer keeps
+      heap (`PL_S_HEAPKEEP`, `gcGen` only for findall)
+- [ ] the prelude compiled into the file at start
+- [ ] the collector's roots without the clause lists; choice points hold offsets
+- [ ] compaction when the file fills, the directory and the choice points fixed
+- [ ] the heap 3,712 -> 3,072 cells, the pool assert and `check-pool-budget.ps1` with it
+- [ ] the start-up code (`plInit`'s tables, `plScreen`, the atom table's start, the
+      prelude loop) in a piece of its own
+- [ ] S11's table rewritten: the clause count, the heap
 
 **Tests after S13.**
 
-- [ ] `python tests\py65\prolog_dbafile.py`: a 1,000-clause database answers a
-      query whose clause is far into the file; the cache reloads correctly;
-      the directory is rebuilt from the file at load; a truncated file errors
+- [ ] `python tests\py65\prolog_dbfile.py` (the harness's REU file): 2,000 facts
+      and 500 rules asserted and queried, the last as fast to find by its first
+      argument as the first; a query's heap room the same with them loaded as
+      without; retract and abolish over the file; a compaction when the file fills,
+      with choice points open across it; `? database full`; the prelude in the file;
+      a missing filesystem room is `? no prolog.db`
+- [ ] every earlier py65 test unchanged (the solver, the built-ins, the collector,
+      the files, the limits), the corpus
 - [ ] `python tests\run_py65.py` -- all ok
-- [ ] VICE: a session against the real REU file
+- [ ] VICE (with the user's yes): a session that loads a large program
 
-**Done when** a database too large for the heap is queryable.
+**Done when** a database of thousands of clauses is queryable and every earlier test
+still passes.
 
 ### S14 -- DCG
 
@@ -1640,6 +1696,9 @@ are enough. If it is built:
 - [ ] the hot path in `deref`/`unify`/`allocCell`/the solver, tuned; cycle
       ceilings added to `tools\cycle-ceilings.json` for any routine that
       becomes a named hotspot
+- [ ] a fail-driven loop (`between(1, N, X), assert(...), fail`) keeps about 75
+      cells an iteration live where a counting recursion keeps none (measured at S13's
+      decision): the prelude's `between/3` holds each step's work until the loop ends
 - [ ] numbers recorded in `docs/prolog.md`
 
 **Tests after S15.**
