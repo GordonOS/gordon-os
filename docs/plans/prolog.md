@@ -26,7 +26,7 @@ Decisions already taken (not open again):
 | Storage | **read/write** from the REU filesystem, plus a **64 KB REU database file** for a database larger than RAM (S13) |
 | Shape | `run prolog` -- an interactive interpreter on its own screen, like `basic` and `musedit` |
 | Garbage collection | **yes**, mark-and-sweep, planned from the first cell (S10) |
-| Overlays | **yes**, through `overlay.lib` and nothing else -- five cold pieces behind one window, introduced at S9 (section 4.8) |
+| Overlays | **yes**, through `overlay.lib` and nothing else -- cold pieces behind one window: six from S9, the collector's from S10 (section 4.8) |
 | Characters the C64 lacks | two keys (SHIFT+`-`, SHIFT+`=` in `keyTableShift`) and a fourth font, `prolog.fnt` -- `gordon.fnt` plus the two glyphs, installed by the interpreter while it runs and restored on exit (S3a, section 4.11); `gordon.fnt` is **not** modified; `not/1` is accepted as the `\+` alias |
 
 Out of scope: a second dialect, a compiler to 6502, an embedding API for other
@@ -240,21 +240,21 @@ whichever fills first, with a clean "atom table full" error; a name is 1-15 char
 
 The interpreter's memory is **two `kMalloc` blocks**: the heap block below, and a
 small database block for the predicate table. The task heap holds up to eight blocks
-within a 64-page per-slot cap; the two take 38 + 2 = 40 pages. Every region size is a
+within a 64-page per-slot cap; the two take 43 + 2 = 45 pages. Every region size is a
 constant at the top of `prolog-data.inc`, with `.assert`s that they hold every region,
 that the blocks fit the 64-page cap, and that `tools/check-pool-budget.ps1` counts the
-same 40 pages.
+same 45 pages.
 
 | Region | Size | Use |
 |---|---|---|
 | atom offsets | 512 B | 256 offsets; ids 0-254 |
 | atom names | 1,024 B | the name pool: the session's atoms (the built-in names stay in the image) |
-| heap | 6,144 B | 3,072 cells: query terms, clause terms, `findall` lists |
-| heap bitmap | 384 B | 1 bit per heap cell, the collector's (S10) |
+| heap | 7,424 B | 3,712 cells: query terms, clause terms, `findall` lists; the prelude and the list library take 771 of them at start, 2,941 are free |
+| heap bitmap | 464 B | 1 bit per heap cell, the collector's (S10) |
 | trail | 512 B | 256 bound-cell addresses (S6 trails conditionally, 4.6) |
 | environment stack | 512 B | continuations (goal cells, parents) |
 | choice-point stack | 512 B | trail mark, heap mark, generation, saved clause position, next clause |
-| **total** | **9,600 B** | 38 pages of `kMalloc` (9,728 B, 128 B spare) |
+| **total** | **10,960 B** | 43 pages of `kMalloc` (11,008 B, 48 B spare) |
 
 **The scratch is in the task's zero page window and its image.** The block's address is
 a running variable, so a slot inside it can only be reached by computing a pointer for
@@ -311,8 +311,8 @@ So the heap is a bump allocator (`heapTop` up to `heapEnd`) plus a **live
 bitmap** that an allocation can fall back on when the bump reaches the end:
 
 - `allocCell`: take a cell from the free bitmap if one is left from the last
-  GC, otherwise bump `heapTop`. When neither works, run the GC and retry once;
-  if it still fails, the allocation fails with "out of memory". The bump path sets no
+  GC, otherwise bump `heapTop`. When neither works, the allocation fails with
+  "out of memory" and the collector runs at the next safe point (below). The bump path sets no
   bit: a cell above the top a collection saw is never one of its holes (no reset goes
   below a collection's top -- that is what `gcGen` guards), and every cell below that
   top is marked by the collection itself. Only a hole taken from the bitmap sets its
@@ -331,13 +331,20 @@ bitmap** that an allocation can fall back on when the bump reaches the end:
   **not** reset -- the trail is still undone (trail entries are roots), and the
   GC owns those cells from then on. This is the whole cost of having a
   collector, and it is one `lda`/`cmp`/`bne` on the backtrack path.
-- **Where GC runs.** Only inside `allocCell`, where every term the solver still
-  needs is reachable from a root (4.5). Routines that build a term and hold it
-  across another allocation park it in a root slot (the parser's `parseRoot`,
-  the printer's `printTerm`, `copy_term`'s temporary, `findall`'s accumulator).
-  This is the one discipline the whole interpreter obeys: **a term held across
-  an allocation is in a root**. `garbage_collect/0` and `gc_stats/3` (cells
-  marked, cells freed, generation) exist for the tests.
+- **Where GC runs.** At a safe point, from a piece of its own (G, 4.8), never inside
+  the allocator. An allocation that fails returns "out of memory" up the ordinary error
+  path, out of any piece it is in, to the routine that started the **unit**: the
+  solver's call of one goal, the console's read of one line, one `assert`. That routine
+  puts the trail, the heap top and the two stack tops back where the unit started, so
+  the unit's partial terms are garbage; enters G; and runs the unit again, once. A
+  second failure is "out of memory" at the prompt, and the query fails with the
+  database intact. At that point no piece is mid-call, and every term the solver still
+  needs is reachable from a root (4.5). This is the one discipline the whole
+  interpreter obeys: **a unit has no side effect before its last allocation** (a
+  `write` allocates nothing, `findall` adds one solution per unit, `assert` links the
+  clause after copying it), so running it again is the same as running it once.
+  `garbage_collect/0` and `gc_stats/3` (cells marked, cells freed, generation) exist
+  for the tests.
 - **Clauses are heap terms too.** `assert` builds the clause on the heap and
   links its record into the predicate's clause list; `retract` unlinks it, so
   the GC reclaims it. That leaves one allocator and one out-of-memory
@@ -362,8 +369,8 @@ The GC marks from exactly these, and from nothing else:
    its environment and its heap mark;
 4. the trail: each entry names a bound cell, which is a root;
 5. the predicate table: every clause list, head and body;
-6. the parked single terms: `parseRoot`, `printTerm`, `copyTemp`,
-   `findallAcc`;
+6. `findall`'s accumulator (a unit's own temporaries need no slot: a unit is run
+   again after a collection, 4.4);
 7. the answer term being printed when a query succeeds.
 
 ### 4.6 The stacks
@@ -446,9 +453,12 @@ the task does not need it: S5a leaves a margin of 22.
 | B1, standard order and sorting | `plCompare`, `==`/`\==`/`compare/3`, `sort/2`, `msort/2`, `keysort/2`, `'$groups'/2` | 1,563 B |
 | B2, term construction | `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2`, `'$bag'/4` | 1,081 B |
 | P, the prelude's text | the Prolog asserted at start, copied a clause at a time into the line buffer | 1,527 B |
+| G, the collector (S10) | mark, sweep, `garbage_collect/0`, `gc_stats/3` | ~1.0-1.5 KB, inside the window |
 
-That is 8.9 KB, 35 pages, behind an 8-page window (2,048 B: W is the largest) and 5 pages
-of library -- **22 pages saved**. S14's DCG grows R; the window grows with the largest piece.
+The six of S9 are 8.9 KB, 35 pages, behind an 8-page window (2,048 B: W is the largest)
+and 5 pages of library -- **22 pages saved**. G is entered from a safe point only (4.4),
+so it costs the pool nothing but its stub. S14's DCG grows R; the window grows with the
+largest piece.
 
 **How a piece is entered.** One `OvEntry` stub a piece (27 B each), the function in A, a
 jump table in the piece; the rest of the interpreter calls the resident names it always
@@ -461,7 +471,7 @@ on it (`plBiAct`) -- the solver is never entered from inside a piece.
 `deref`, the allocator, `unify`, the trail, the atom table, the renamer (the solver
 renames per clause try), the clause index and its walk (lookup, first, next, match), the
 solver, the built-in dispatch and the small built-ins (`findall` among them: it is
-control), the arithmetic, the collector, the console loop and its `;` question, the font
+control), the arithmetic, the unit reruns after a collection, the console loop and its `;` question, the font
 switch; and what more than one piece uses -- the character classes, the operator table,
 the term builders (`plMkHole`, `plMkOp2`), the list walkers, `plNumGet`, and the built-in
 atom names (the atom table points at them).
@@ -469,8 +479,9 @@ atom names (the atom table points at them).
 **The rules the split obeys** -- each follows from the facility's rule 1 (an overlay
 calls resident code only, never another overlay):
 
-1. **The collector is resident**: it runs inside `plAllocCells`, and the reader and the
-   copy allocate.
+1. **The collector is entered from resident code only**: an allocation that fails inside a
+   piece (the reader, the copy) returns its error out of the piece first, and the
+   resident routine that started the unit enters G (4.4).
 2. **A built-in that runs a goal keeps its loop resident.** `findall`, `bagof`, `setof`,
    `\+`, `call` and `forall` re-enter the solver, which may enter W (a `write` in the
    goal); a piece on the stack across that would be replaced under itself. Only the leaf
@@ -1110,15 +1121,16 @@ the ceiling does not move.
 | S7 | 103 | +10-12 of built-ins, and the heap 4,608 -> 3,072 cells (-12) |
 | S8 | 109 | +4-6 of arithmetic |
 | S9 (measured) | 94 (margin 21) | the console and the list library; the split (4.8): six pieces, 8.9 KB (35 pages), behind an 8-page window and `overlay.lib`'s 5 |
-| S10 | 104 | +4-6 of collector, resident |
-| S11 | 106 | +2 of limits |
-| S12 | 115 | +1 resident (the consult and save drivers), D grows inside the window, `fswrite.lib` 8; the heap 3,072 -> 2,560 cells (-8) if the row is over |
+| S9, the heap (measured) | 99 (margin 16) | the heap 3,072 -> 3,712 cells (+5), paid for by the collector going into a piece (G) at S10 |
+| S10 | 101 | +2 resident (the hole allocator, the `gcGen` test, the unit reruns); the collector in G, inside the window |
+| S11 | 103 | +2 of limits |
+| S12 | 112 | +1 resident (the consult and save drivers), D grows inside the window, `fswrite.lib` 8 |
 | S13 | 115, only if the margin is >= 6 | the decide-first step; not building it is the default |
-| S14 | 115 | DCG in R: the window grows 10 -> 11 pages (+1) |
+| S14 | 113 | DCG in R: the window grows 8 -> 9 pages (+1) |
 | S15 | 115 | +1-2 of indexing, resident |
 
 If a measurement breaks this table, the cold half of the step that breaks it goes into
-a piece (or the split moves earlier), then the heap comes down, and the table is
+a piece, then the heap comes down (3,712 -> 3,328 cells is -2 pages), and the table is
 rewritten with the measured numbers in the same commit.
 
 ### S6 -- the solver
@@ -1347,9 +1359,9 @@ real keyboard.
 ### S10 -- garbage collection
 
 **Build.** The collector of 4.4 and the root set of 4.5.
-**Size.** ~1.0-1.5 KB (4-6 pages): mark (the mark stack, 128-256 B, in the scratch or the workspace), the bitmap sweep, the `gcGen` tests on the backtrack path, `garbage_collect/0` and `gc_stats/3`. The bitmap region (576 B) already exists.
+**Size.** ~1.0-1.5 KB in piece G: mark (the mark stack, 128-256 B, in the scratch), the bitmap sweep, `garbage_collect/0` and `gc_stats/3`. ~0.4 KB resident: the allocator's hole path, the `gcGen` test on the backtrack path, and the reruns of a unit after a collection (4.4). The bitmap region (464 B) already exists.
 
-**Budget.** <= 104 pool pages after this step: 4-6 of collector, resident (it runs inside the allocator, which the pieces call).
+**Budget.** <= 101 pool pages after this step: 2 resident; G fits the 2,048-byte window, so it adds nothing else.
 
 
 - [ ] the live bitmap and the free-cell allocator path
@@ -1362,8 +1374,11 @@ real keyboard.
       generation) -- built in for the tests, documented as debugging tools
 - [ ] size the regions of 4.3 against the code's real usage; the asserts keep
       the sum at the block size
-- [ ] the out-of-memory path: GC, retry once, then "out of memory" and the
-      query fails -- the prompt and the database survive
+- [ ] G, the collector's piece, with its `OvEntry` stub
+- [ ] the out-of-memory path: an allocation fails up the error path; the unit
+      (one goal's call, one line's read, one `assert`) is put back to its start,
+      G runs, the unit runs once more, then "out of memory" and the query fails --
+      the prompt and the database survive
 
 **Tests after S10.**
 
@@ -1378,8 +1393,11 @@ real keyboard.
     reset the heap top (`gcGen` differs) and still undoes the trail;
   - `garbage_collect/0` twice in a row frees nothing the second time;
   - the GC does not touch atoms or the predicate table;
-  - a term held in each root slot (current goal, environment, choice point,
-    trail, `parseRoot`, `printTerm`, `copyTemp`, `findallAcc`) survives a GC
+  - a term held in each root (current goal, environment, choice point,
+    trail, the database, `findall`'s accumulator) survives a GC;
+  - a unit that fills the heap part-way (a `copy_term/2` of a large term, the
+    read of a long line, an `assert`) runs again after the collection and
+    answers as it does in an empty heap
 - [ ] `python tests\py65\prolog_corpus.py` -- all cases, now with a loop case
       that would exhaust the heap without a GC
 - [ ] `python tests\run_py65.py` -- all ok
@@ -1420,7 +1438,7 @@ stops answering.
 **Build.** Storage on the REU filesystem.
 **Size.** ~0.8-1.0 KB (3-4 pages) of code, plus the lazy libraries it holds while alive: `fsread.lib` 2 pages and `fswrite.lib` 8 pages = **10 pool pages** (if the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` cover the whole-file read, only `fswrite.lib`'s 8 pages are spent). The file record and the unsaved flag are a dozen bytes of the instance buffer.
 
-**Budget.** <= 115 pool pages after this step: 1 of resident drivers (consult alternates R and D, save walks the database and calls W), the file code in D inside the window, and `fswrite.lib`'s 8 pages; the read half uses the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` so `fsread.lib` is not loaded, and the heap goes 3,072 -> 2,560 (-8) in this step if the row is over.
+**Budget.** <= 115 pool pages after this step: 1 of resident drivers (consult alternates R and D, save walks the database and calls W), the file code in D inside the window, and `fswrite.lib`'s 8 pages; the read half uses the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` so `fsread.lib` is not loaded, and the heap comes down (3,712 -> 3,328 cells, -2) only if the row is over.
 
 
 - [ ] `save/1`: two passes (count, then `kReuCreate` + streamed
@@ -1631,12 +1649,13 @@ character class); two values in the kernel's key table; one glyph in `prolog.fnt
   parsed number goes through the canonicalisation step; forgetting it in one
   builtin makes `X = 5` fail to unify with `2+3`. The round-trip and canonical
   tests are there for this.
-- **The space ceiling.** The pool is 115 pages and `prolog` holds 93 of them
-  after S5a: code 33, `string.lib` 5, `kMalloc` 55 (53 + 2, of the 64-page
-  per-slot cap). The remaining steps need ~40 pages of code. The funding is the
-  overlay split at S9 (4.8, -15 net) and the heap (4,608 -> 3,072 cells at S7,
-  -> 2,560 at S12 if needed). Every step is measured against the margin that
-  leaves; the kernel is never touched.
+- **The space ceiling.** The pool is 115 pages and `prolog` holds 99 of them
+  after S9: code 44 (the 8-page window among it), `string.lib` 5, `overlay.lib` 5,
+  `kMalloc` 45 (43 + 2, of the 64-page per-slot cap). The remaining steps need ~16
+  pages, `fswrite.lib`'s 8 among them; the collector is a piece (G) so that they fit.
+  If a step is over, its cold half goes into a piece and then the heap (3,712 cells)
+  comes down. Every step is measured against the margin that leaves; the kernel is
+  never touched.
 - **The trail.** 256 entries hold only because S6 trails conditionally (4.6);
   an unconditional trail would run out on the first long deterministic
   recursion.

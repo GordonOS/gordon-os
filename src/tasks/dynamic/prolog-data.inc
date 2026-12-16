@@ -27,7 +27,7 @@
 .const PL_ATOM_NAME   = PL_ATOM_OFF + PL_ATOM_SIZE
 .const PL_ATOM_NAMESZ = 1024                    // the name pool: the session's atoms (the built-in names stay in the image)
 .const PL_HEAP_OFF    = PL_ATOM_NAME + PL_ATOM_NAMESZ
-.const PL_HEAP_SIZE   = 6144                    // 3,072 cells
+.const PL_HEAP_SIZE   = 7424                    // 3,712 cells
 .const PL_HEAP_CELLS  = PL_HEAP_SIZE / 2
 .const PL_BITMAP_OFF  = PL_HEAP_OFF + PL_HEAP_SIZE
 .const PL_BITMAP_SIZE = PL_HEAP_CELLS / 8
@@ -76,7 +76,7 @@
 .assert "prolog: a cell index fits a REF's 13 bits", (PL_HEAP_CELLS <= 8192) ? 1 : 0, 1
 .assert "prolog: an atom id fits the header word's 10 bits", (PL_MAX_ATOMS <= 1024) ? 1 : 0, 1
 .assert "prolog: tools/check-pool-budget.ps1 counts the two blocks' pages",
-        PL_BLOCK_PAGES + PL_DB_PAGES, 40
+        PL_BLOCK_PAGES + PL_DB_PAGES, 45
 .assert "prolog: the heap base is page-aligned", ((PL_HEAP_OFF & $ff) == 0) ? 1 : 0, 1
 .assert "prolog: the bitmap base is page-aligned", ((PL_BITMAP_OFF & $ff) == 0) ? 1 : 0, 1
 
