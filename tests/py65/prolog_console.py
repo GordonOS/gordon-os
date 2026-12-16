@@ -15,6 +15,8 @@ What is checked:
   last/2, select/3, sum_list/2, max_list/2 -- and a user's own definition of one
   replaces the library's, so its solutions are the user's only;
 * halt/0 inside a query leaves the task;
+* RUN/STOP at the prompt breaks off what was typed -- the lines a clause was continued
+  over too -- and the next prompt reads a new line;
 * each query starts with an empty trail: queries that each leave 20 bindings on it,
   more than its 256 entries together, all answer;
 * the session runs through its overlays: the reader, the writer, the database, the
@@ -29,7 +31,7 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-from py65prolog import Session, KEY_RETURN, to_screen  # noqa: E402
+from py65prolog import Session, KEY_RETURN, RUN_STOP, to_screen  # noqa: E402
 
 fails = 0
 
@@ -101,6 +103,10 @@ check("a user's own member/2 replaces the library's: its solutions only",
 
 got, s = replies(["write(bye), nl, halt."])
 check("halt/0 inside a query leaves the task", s.exited and "bye" in s.text(), s.text())
+
+got, s = replies(["X = f(", "a,", RUN_STOP, "Y = 2.", RUN_STOP, "Z = 3."])
+check("RUN/STOP breaks off a clause typed over lines; the next line is read afresh",
+      got[2:] == ["", "Y = 2.", "", "Z = 3."] and s.text().count("?- ") >= 4, (got, s.text()))
 
 VARS = "ABCDEFGHIJKLMNOPQRSU"
 TRAILQ = ("T = f(%s), member(Z, [1,2]), T = f(%s)."

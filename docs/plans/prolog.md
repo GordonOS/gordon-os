@@ -1538,6 +1538,10 @@ them the library's; it asserts them as typed clauses.
 - [x] `libMask` gains `LIB_FSWRITE`; the read half uses the resident
       `kReuFindFile`/`kReuDmaRange`, and `fsread.lib` is not loaded
 - [x] the sample programs `src/prolog/*.pl` seeded into the image, read-only
+- [x] the console: `GordonProlog v1.0` on the screen's second line, the first prompt two
+      lines under it; RUN/STOP at the prompt breaks off what was typed, a clause's
+      earlier lines too (`kReadString`'s request key 4, which `string.lib` gives the
+      callers that ask for its request keys; the shell's line carries on)
 
 **Tests after S12.**
 

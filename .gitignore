@@ -2,6 +2,10 @@
 build/*
 !build/*.prg
 
+# The kernel's labels for the VICE monitor (tools/gen-vice-labels.py): outside build/,
+# which VS64 cleans
+/build-labels/
+
 # Visual Studio solution cache
 .vs/
 

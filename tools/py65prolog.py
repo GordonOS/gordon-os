@@ -52,6 +52,7 @@ SCREEN_W, SCREEN_H = 40, 25
 SYS_EXIT, SYS_YIELD, SYS_GETTID, SYS_SLEEP = 0, 3, 7, 13
 #  The two fonts a session sees by default: the OS font the record starts on, and the
 #  one the interpreter installs. Only their FS offsets and sizes matter to the task.
+RUN_STOP = "\x03"               # a scripted line that is RUN/STOP pressed at the prompt
 DEFAULT_FONTS = {"gordon.fnt": bytes(2048), "prolog.fnt": bytes(2048)}
 
 
@@ -605,6 +606,14 @@ class Session:
         if not self.lines:
             raise RuntimeError("prolog: the session ran out of scripted input")
         line = self.lines.pop(0)
+        if line == RUN_STOP:                      # the editor's request key, code 4
+            if not self.mpu.x & 0x80:
+                raise RuntimeError("prolog: RUN/STOP at a prompt that did not ask for it")
+            self._put_bytes(buf, b"\0")
+            self.mpu.a = 4
+            self._cflag(1)
+            self._rts()
+            return
         data = to_screen(line)
         if len(data) > maxlen:
             raise RuntimeError("prolog: kReadString was given %d characters, max %d"

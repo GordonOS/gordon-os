@@ -76,7 +76,7 @@ if ($NoSecondSid) { $sidArgs = @("-sidextra", "0") }
 #  kernel build): with them the monitor shows names and takes `break .switchTask`.
 #  Left out when the file is missing, so a launch never depends on it.
 $monArgs = @()
-if (Test-Path "build/gordon-os.vs") { $monArgs = @("-moncommands", "build/gordon-os.vs") }
+if (Test-Path "build-labels/gordon-os.vs") { $monArgs = @("-moncommands", "build-labels/gordon-os.vs") }
 
 #  One argv for both the dry run and the launch, so what -DryRun prints is exactly
 #  what runs.

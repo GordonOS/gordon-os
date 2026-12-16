@@ -4,7 +4,8 @@ kReadString and the exit through SYS_EXIT, on the built tasks-out/prolog.bin.
 The kernel API is served by tools/py65prolog.py. What is checked:
 
 * a fresh run takes a surface and the display (kAllocScreen and kSwitchView with the
-  task's own slot), prints "GordonProlog" and the "?- " prompt and reads a line;
+  task's own slot), prints "GordonProlog v1.0" on the screen's second line and the "?- " prompt two lines
+  under it and reads a line;
 * a line that is "halt." leaves by SYS_EXIT; any other line is a query, answered on
   the next line (the solver is tested in prolog_solve.py), then the prompt comes back;
 * the exit is the syscall only: the task never calls kFreeScreen (the exit frees the
@@ -33,11 +34,14 @@ def check(name, cond, detail=""):
         fails += 1
 
 
-LINE = "GordonProlog\n?- halt."
+LINE = "\nGordonProlog v1.0\n\n?- halt."
 
 s = Session(["halt."])
 text = s.run()
 check("halt.: the banner, the prompt and the typed line", text == LINE, repr(text))
+rows = ["".join(r).rstrip() for r in s.screen.cells[:4]]
+check("the banner is on the screen's second line, the prompt two lines under it",
+      rows == ["", "GordonProlog v1.0", "", "?- halt."], rows)
 check("halt.: the task exited through SYS_EXIT", s.exited)
 check("the surface and the display were taken, then the exit",
       [c[0] for c in s.calls] == ["kAllocScreen", "syscall", "kSwitchView", "syscall"],
@@ -53,7 +57,7 @@ check("halt. is the syscall the task ends on", s.calls[-1] == ("syscall", 0), s.
 s = Session(["true.", "halt."])
 text = s.run()
 check("a line that is not halt. is answered and the prompt comes back",
-      text == "GordonProlog\n?- true.\ntrue.\n?- halt.", repr(text))
+      text == "\nGordonProlog v1.0\n\n?- true.\ntrue.\n?- halt.", repr(text))
 check("the output for each line is attributed to it, prompt excluded",
       s.replies == ["\ntrue.\n", ""], repr(s.replies))
 

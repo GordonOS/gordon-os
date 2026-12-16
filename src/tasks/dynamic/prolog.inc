@@ -401,12 +401,15 @@ plClrDone:
 // ==========================================
 //  plBanner / plPrompt / plNewline -- the fixed text
 // ==========================================
+//  plBanner: the name and version on the screen's second line, a blank line under it
 plBanner:
+    jsr kNewline
     lda #<plStrBanner
     sta kPtr
     lda #>plStrBanner
     sta kPtr+1
     jsr kPrintString
+    jsr kNewline
 plNewline:
     jmp kNewline                // tail call
 
@@ -428,8 +431,10 @@ plPrompt:
 //  NUL-terminated buffer; Y = length. Y = 0 means an empty line or that we do not own
 //  the keyboard, and the loop yields and reads again either way. A line that does not
 //  end its clause ('.' outside quotes and a comment) is continued: "|: " and the next
-//  line, after a space, in the same buffer -- up to its 127 characters.
-//  Out: A = 0: the line holds nothing to read (blank, or only a comment)
+//  line, after a space, in the same buffer -- up to its 127 characters. RUN/STOP breaks
+//  off what was typed, the lines before it in the clause too; the editor's other
+//  request keys (CRSR up and down, the left arrow) do nothing.
+//  Out: A = 0: the line holds nothing to read (blank, only a comment, or broken off)
 // ==========================================
 plReadLine:
     lda #0
@@ -445,13 +450,23 @@ plRlMore:
     lda #PL_LINE_MAX
     sec
     sbc PL_S_LLEN
-    tax                         // no bit 7: the line-editor request keys are not used
-    jsr kReadString             // Y = length
+    ora #$80                    // bit 7: the line-editor's request keys come back
+    tax
+    jsr kReadString             // Y = length; C=1: A = a request key's code
+    bcs plRlKey
     cpy #0
     bne plRlGot
     lda #SYS_YIELD
     jsr syscall                 // empty line or not focused: leave the CPU and read again
     jmp plRlMore
+plRlKey:
+    cmp #4                      // not RUN/STOP: the same buffer resumes the line
+    bne plRlMore
+    lda #0                      // RUN/STOP: the line goes, and the next starts afresh
+    sta readStrLost
+    tay
+    sta (dataPtr),y
+    rts                         // A = 0: nothing to read
 plRlGot:
     tya
     clc
@@ -1541,7 +1556,7 @@ plOvFail:
 //  Data
 // ==========================================
 plStrBanner:
-    .text "GordonProlog"
+    .text "GordonProlog v1.0"
     .byte 0
 plStrPrompt:
     .text "?- "

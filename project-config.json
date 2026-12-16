@@ -76,7 +76,6 @@
         "src/tasks/dynamic/prolog-data.inc",
         "src/tasks/dynamic/prolog-db.inc",
         "src/tasks/dynamic/prolog-read.inc",
-        "src/tasks/dynamic/prolog-write.inc",
         "src/tasks/dynamic/prolog.asm",
         "src/tasks/dynamic/prolog.inc"
     ],

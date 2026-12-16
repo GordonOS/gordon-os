@@ -428,7 +428,7 @@ Block until a key is pressed. While no key is waiting the task is **parked**: it
 > entry stays at `$E060`; the first call loads `string.lib`. Its per-task state stays in
 > the kernel's switch block, and waiting for a key parks the task (`scanOrYield`).
 
-Read a line of keyboard input into a caller-provided buffer. Characters are echoed to the screen as they are typed. Supports **cursor keys** (← → HOME for navigation, mid-line editing), **backspace** (DEL key, including mid-line delete with redraw), and a **blinking white reverse-video cursor**. Once the buffer reaches max length, further characters are silently ignored — the routine continues waiting for RETURN. The buffer is always null-terminated. With bit 7 of X set, up-arrow, down-arrow and the left-arrow key return at once with `C=1` and a request code instead (see below).
+Read a line of keyboard input into a caller-provided buffer. Characters are echoed to the screen as they are typed. Supports **cursor keys** (← → HOME for navigation, mid-line editing), **backspace** (DEL key, including mid-line delete with redraw), and a **blinking white reverse-video cursor**. Once the buffer reaches max length, further characters are silently ignored — the routine continues waiting for RETURN. The buffer is always null-terminated. With bit 7 of X set, up-arrow, down-arrow, the left-arrow key and RUN/STOP return at once with `C=1` and a request code instead (see below).
 
 | | |
 |---|---|
@@ -453,15 +453,16 @@ Read a line of keyboard input into a caller-provided buffer. Characters are echo
 
 #### The line-editor keys (bit 7 of X)
 
-With bit 7 of X set, three keys do not edit the line but **return at once** with `C=1` and A as a request code, so the caller can walk its own history or complete the line:
+With bit 7 of X set, four keys do not edit the line but **return at once** with `C=1` and A as a request code, so the caller can walk its own history, complete the line or break it off:
 
 | A | Key | Meaning |
 |---|---|---|
 | 1 | CRSR-up (`$85`, the shifted CRSR key) | the caller's next older line |
 | 2 | CRSR-down (`$84`) | the caller's next newer line |
 | 3 | left-arrow (`$1F`) | complete the line's last word |
+| 4 | RUN/STOP (`$83`) | break off the line (the shell resumes it; `prolog` drops it) |
 
-The line is **kept** — `readStrLen` and `readStrPos` are untouched and the buffer is terminated at its length — so the caller rewrites the buffer, redraws the row, and calls again with the same buffer, which resumes the line. `maxLen` is the low seven bits of X.
+The line is **kept** — `readStrLen` and `readStrPos` are untouched and the buffer is terminated at its length — so the caller rewrites the buffer, redraws the row, and calls again with the same buffer, which resumes the line; a caller that drops the line clears `readStrLost` (`$400E`) first, and its next call starts a fresh one. `maxLen` is the low seven bits of X.
 
 ⚠️ **CTRL cannot be the completion key: the keyboard scan does not report it at all.** `keyTable` gives the CTRL and C= positions `$00` (`src/kernel/keyboard.inc`), so CTRL+R arrives as the plain screen code for `r`. The left-arrow key is the one position the editor does not otherwise use.
 

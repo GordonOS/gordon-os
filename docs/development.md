@@ -208,10 +208,14 @@ Output, all in `build/`:
 | `gordon-os.dbg` | KickAssembler's debug dump: every address mapped to its source file (the input to [kernel-fragmentation.md](kernel-fragmentation.md)) |
 | `gordon-os.info` | the assembler info file (its `[errors]` / `[files]` sections) |
 | `main.sym` | the symbol map — `.label name=$addr` lines, the source of every kernel address the host tools use |
-| `gordon-os.vs` | `main.sym`'s labels as VICE monitor commands (`al C:0ae5 .switchTask`, then `x`), written by `tools/gen-vice-labels.py` at the end of both routes |
 
 VS64's flags (`-debugdump -asminfo "files|errors" -debug`, with the repo root and
 `build/` on the assembler's `-libdir`) come straight from the generated `build.ninja`.
+
+Both routes end with `tools/gen-vice-labels.py`, which writes `main.sym`'s labels as
+VICE monitor commands (`al C:0ae5 .switchTask`, then `x`) to
+`build-labels/gordon-os.vs` -- outside `build/`, because VS64 cleans and rebuilds
+`build/` with its own rules, which do not write it.
 
 ### Stage 2 — the task and library binaries
 
@@ -542,7 +546,7 @@ x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage <abs>/reu/REU
 **Every one of those paths also passes `-sidextra 1 -sid2address 0xde00`**, so the
 machine has two SID chips and the `sid.lib` pair modes can be tested (both options must
 come *before* the PRG — VICE treats anything after the autostart image as a program
-argument). They also pass **`-moncommands build/gordon-os.vs`** (`tools/launch-vice.ps1`
+argument). They also pass **`-moncommands build-labels/gordon-os.vs`** (`tools/launch-vice.ps1`
 only when the file exists), so VICE's monitor names kernel addresses in disassembly and
 takes `break .switchTask`. Task code loads at a run-time address and is not named. The
 file ends with `x` because VICE runs it inside the monitor and would otherwise stay there,

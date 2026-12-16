@@ -44,6 +44,18 @@ SLOT = 32                       # bytes per message slot -- a message and its NU
 LINE = re.compile(r'^([A-Z][A-Z0-9_]*)\s+"(.*)"$')
 
 
+def write_if_changed(path, data):
+    """Write `data` to `path` unless the file holds exactly that already."""
+    try:
+        with open(path, "rb") as fh:
+            if fh.read() == data:
+                return
+    except OSError:
+        pass
+    with open(path, "wb") as fh:
+        fh.write(data)
+
+
 def screencode(text):
     """The bytes the screen wants, exactly as `.text` under `screencode_mixed`
     emits them: a lower-case letter is $01-$1A, and every other character --
@@ -161,10 +173,10 @@ def main():
         print("gen-shell-msgs: OK (%d messages, %d bytes)" % (len(msgs), len(blob)))
         return 0
 
-    with open(INC, "w", encoding="ascii", newline="\n") as fh:
-        fh.write(inc)
-    with open(BIN, "wb") as fh:
-        fh.write(blob)
+    # an unchanged file is not rewritten: the kernel's sources are watched (VS64's
+    # autoBuild rebuilds build/ on a change, and the VICE labels with it)
+    write_if_changed(INC, inc.encode("ascii"))
+    write_if_changed(BIN, blob)
     print("gen-shell-msgs: wrote %d messages, %d bytes" % (len(msgs), len(blob)))
     return 0
 
