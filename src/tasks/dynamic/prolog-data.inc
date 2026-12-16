@@ -135,8 +135,8 @@
 .label PL_S_ARGSP = PL_ZP_BASE+74 // 1: the argument stack's next free entry (a byte index)
 .label PL_S_DBMARK = PL_ZP_BASE+76 // 2: the trail mark a candidate's unify started at
 .label PL_S_NAMETOP = PL_ZP_BASE+78 // 2: the atom-name pool bump pointer
-.label PL_S_SPARE2 = PL_ZP_BASE+80 // 2: free
-.label PL_S_SPARE1 = PL_ZP_BASE+82 // 2: free
+.label PL_S_GOAL = PL_ZP_BASE+80 // 2: the solver's current goal
+.label PL_S_CONT = PL_ZP_BASE+82 // 2: its continuation: an environment frame (0 = the query is done)
 .label PL_S_CPYN = PL_ZP_BASE+84 // 1: the pairs on the copy work list
 .label PL_S_DBARITY = PL_ZP_BASE+85 // 1: the arity a lookup is for
 .label PL_S_DBISRULE = PL_ZP_BASE+86 // 1: 1 = the clause term was (Head :- Body)
@@ -192,7 +192,21 @@
 .label PL_S_HEAPKEEP = PL_ZP_BASE+205 // 2: the heap top an assert left: a console line resets no lower
 .label PL_S_CHAIN = PL_ZP_BASE+207 // 2: the ',' chain's hole: the cell the next element goes in
 .label PL_S_WOVF = PL_ZP_BASE+209 // 1: non-zero: the writer's work stack overflowed
-.const PL_ZP_USED = 210                   // the bytes the slots above take from the window
+.label PL_S_CUTB = PL_ZP_BASE+210 // 2: the goal's cut barrier: the choice stack top '!' cuts back to
+.label PL_S_ETOP = PL_ZP_BASE+212 // 2: the environment stack's next free byte
+.label PL_S_BTOP = PL_ZP_BASE+214 // 2: the choice stack's next free byte
+.label PL_S_HB = PL_ZP_BASE+216 // 2: the trail boundary: a cell index at or above it is not trailed
+.label PL_S_EBASE = PL_ZP_BASE+218 // 2: the environment stack's first byte
+.label PL_S_ELIM = PL_ZP_BASE+220 // 2: ... and one past its last
+.label PL_S_BBASE = PL_ZP_BASE+222 // 2: the choice stack's first byte
+.label PL_S_BLIM = PL_ZP_BASE+224 // 2: ... and one past its last
+.label PL_S_NODE = PL_ZP_BASE+226 // 2: the clause node a call tries, then the renamed body
+.label PL_S_FID = PL_ZP_BASE+228 // 1: the goal's functor: its atom id
+.label PL_S_FAR = PL_ZP_BASE+229 // 1: ... and its arity
+.label PL_S_CPEX = PL_ZP_BASE+230 // 1: 1 = the call being tried has its choice point already
+.label PL_S_GARG1 = PL_ZP_BASE+231 // 2: the call's first argument, dereferenced (a REF: any clause fits)
+.label PL_S_GKEY = PL_ZP_BASE+233 // 2: ... its header word when it is a compound, else the same cell
+.const PL_ZP_USED = 235                   // the bytes the slots above take from the window
 
 //  the caps of the arrays and stacks
 .const PL_S_UNIFY_MAX = 64                      // pairs on the unify work list
@@ -217,6 +231,29 @@
 .const PL_E_DEEP   = 4                          // a work list or the parser's stack is full
 .const PL_E_VARS   = 5                          // too many variables in one term
 .const PL_E_DB     = 6                          // the predicate table is full
+.const PL_E_UNKNOWN = 7                         // a call to a predicate with no record
+.const PL_E_CALL   = 8                          // a goal that is a variable or a number
+.const PL_E_STACK  = 9                          // the environment or the choice stack is full
+
+//  an environment frame: the continuation is a chain of these, newest first
+.const PL_EF_GOAL  = 0                          // 2: the goal to run
+.const PL_EF_NEXT  = 2                          // 2: the frame after it (0 = none)
+.const PL_EF_CUTB  = 4                          // 2: the goal's cut barrier
+.const PL_EF_ITEB  = 6                          // 2: if-then-else: cut back to here first (0 = none)
+.const PL_EF_SIZE  = 8
+//  a choice point
+.const PL_CP_KIND  = 0                          // 1: PL_CPK_*
+.const PL_CP_GEN   = 1                          // 1: PL_S_GCGEN when it was made
+.const PL_CP_GOAL  = 2                          // 2: the call (a clause choice) or the alternative
+.const PL_CP_NODE  = 4                          // 2: the next clause node to try
+.const PL_CP_CONT  = 6                          // 2: the continuation
+.const PL_CP_CUTB  = 8                          // 2: the alternative's cut barrier
+.const PL_CP_TRAIL = 10                         // 2: the trail mark
+.const PL_CP_HEAP  = 12                         // 2: the heap top
+.const PL_CP_ETOP  = 14                         // 2: the environment stack's top
+.const PL_CP_SIZE  = 16
+.const PL_CPK_CLAUSE = 0                        // the next clause of a call
+.const PL_CPK_ALT    = 1                        // the other branch of a ';' 
 
 // --- the scratch: the arrays that stay in the task image ---------------------
 //  plScratch is a label (prolog.inc reserves the bytes); these are the stacks and work
@@ -272,6 +309,7 @@
 //  each name's id is its place in that list. The operators come first: an operator's
 //  id is its row in the operator tables.
 .const ATM_IF     = 0                  // :-
+.const ATM_ARROW  = 3                  // ->
 .const ATM_COMMA  = 4                  // ,
 .const ATM_NOT    = 5                  // \+
 .const ATM_NOPS   = 25                 // the operators are 0 .. 24
@@ -279,6 +317,14 @@
 .const ATM_NIL    = 26                 // []
 .const ATM_NOTA   = 27                 // not, the alias of \+
 .const ATM_TRUE   = 28                 // true, a fact's body
+.const ATM_FAIL   = 29                 // fail
+.const ATM_CUT    = 30                 // !
+.const ATM_CALL   = 31                 // call
+.const ATM_ASSERT = 32                 // assert
+.const ATM_ASSERTA = 33                // asserta
+.const ATM_ASSERTZ = 34                // assertz
+.const ATM_RETRACT = 35                // retract
+.const ATM_BIEND  = 36                 // the built-ins the solver knows are among 0 .. 35
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000

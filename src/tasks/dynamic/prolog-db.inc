@@ -626,6 +626,7 @@ pdaNode:
     lda PL_S_DBREST+1
     sta plzV+1
     jsr plPutCell                // arg 2: the rest
+    inc PL_S_GCGEN               // no backtracking resets the heap below it (4.4)
     lda plzHeapTop               // the stored clause is kept: no reset goes below it
     sta PL_S_HEAPKEEP
     lda plzHeapTop+1

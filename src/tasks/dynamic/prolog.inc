@@ -92,7 +92,21 @@ plLoop:
     sta plzV
     lda PL_S_ROOT+1
     sta plzV+1
-    jsr plWriteTerm
+    jsr plSolve                 // the line is a query: its first solution
+    php
+    jsr plTrailAll
+    plp
+    bcs plLoopNo
+    jsr plAnswer
+    jmp plLoopNext
+plLoopNo:
+    lda PL_S_ERR
+    bne plLoopErrCode
+    lda #<plStrFalse
+    sta kPtr
+    lda #>plStrFalse
+    sta kPtr+1
+    jsr kPrintString
 plLoopNext:
     jsr plNewline
     jsr plLineFree
@@ -109,16 +123,112 @@ plLoopErr:
     sta kPtr+1
     jsr kPrintString
     lda PL_S_PLINE
+    jsr plPrByte
+    jmp plLoopNext
+plLoopErrCode:
+    pha
+    jsr plPrintErr
+    pla
+    cmp #PL_E_UNKNOWN            // which one: " name/arity"
+    bne plLoopNext
+    jsr plPrSpace
+    lda PL_S_FID
+    ldx #0
+    jsr plWAtomName
+    lda #'/'
+    jsr kPrintChar
+    lda PL_S_FAR
+    jsr plPrByte
+    jmp plLoopNext
+
+//  plAnswer -- the solved query's answer: each named variable that is bound, as
+//  Name = Value (writeq), joined by ", " and ended by "."; "true." when there is none.
+//  A name that starts with '_' is not shown.
+plAnswer:
+    lda #0
+    sta PL_S_VLOOP
+    sta PL_S_CPEX                // how many have been shown
+plAnLoop:
+    lda PL_S_VLOOP
+    cmp PL_S_VN
+    bcs plAnEnd
+    tax
+    lda PL_S_VAR,x               // the name
+    clc
+    adc #<PL_S_VARNAMES
+    sta plzLP
+    lda #>PL_S_VARNAMES
+    adc #0
+    sta plzLP+1
+    ldy #0
+    lda (plzLP),y
+    cmp #$60
+    beq plAnNext                  // '_Name': not shown
+    lda PL_S_VAR+1,x             // its value
+    sta plzV
+    lda PL_S_VAR+2,x
+    sta plzV+1
+    jsr plDeref
+    lda plzV+1
+    and #>TAG_MASK
+    beq plAnNext                  // unbound: not shown
+    lda plzV
+    pha
+    lda plzV+1
+    pha
+    lda PL_S_CPEX
+    beq plAnFirst
+    lda #<plStrSep
+    sta kPtr
+    lda #>plStrSep
+    sta kPtr+1
+    jsr kPrintString
+plAnFirst:
+    inc PL_S_CPEX
+    lda plzLP
+    sta kPtr
+    lda plzLP+1
+    sta kPtr+1
+    jsr kPrintString
+    lda #<plStrEq
+    sta kPtr
+    lda #>plStrEq
+    sta kPtr+1
+    jsr kPrintString
+    pla
+    sta plzV+1
+    pla
+    sta plzV
+    jsr plWriteTerm
+plAnNext:
+    lda PL_S_VLOOP
+    clc
+    adc #3
+    sta PL_S_VLOOP
+    jmp plAnLoop
+plAnEnd:
+    lda PL_S_CPEX
+    bne plAnDot
+    lda #<plStrTrue
+    sta kPtr
+    lda #>plStrTrue
+    sta kPtr+1
+    jsr kPrintString
+plAnDot:
+    lda #'.'
+    jmp kPrintChar
+
+//  plPrSpace -- one space; plPrByte -- A in decimal
+plPrSpace:
+    lda #$20
+    jmp kPrintChar
+plPrByte:
     sta PL_S_WNUM
     lda #0
     sta PL_S_WNUM+1
     sta PL_S_WNUM+2
     sta PL_S_WNUM+3
-    jsr plWPrn32
-    jmp plLoopNext
-plLoopErrCode:
-    jsr plPrintErr
-    jmp plLoopNext
+    jmp plWPrn32
 
 //  plPrintErr -- "? " and the message of error code A (1..)
 plPrintErr:
@@ -215,6 +325,7 @@ plInPtr:
     dex
     dex
     bpl plInPtr
+    jsr plTrailAll               // outside a query every binding is trailed
     lda #0
     sta PL_S_ATOMCOUNT
     sta PL_S_GCGEN
@@ -249,6 +360,10 @@ plInTab:
     .byte plzTrail, <PL_TRAIL_OFF, >PL_TRAIL_OFF            // the trail starts empty
     .byte plzTrailLim, <(PL_TRAIL_OFF + PL_TRAIL_SIZE), >(PL_TRAIL_OFF + PL_TRAIL_SIZE)
     .byte PL_S_NAMETOP, <PL_ATOM_NAME, >PL_ATOM_NAME        // the name pool starts empty
+    .byte PL_S_EBASE, <PL_ENV_OFF, >PL_ENV_OFF
+    .byte PL_S_ELIM, <(PL_ENV_OFF + PL_ENV_SIZE), >(PL_ENV_OFF + PL_ENV_SIZE)
+    .byte PL_S_BBASE, <PL_CHOICE_OFF, >PL_CHOICE_OFF
+    .byte PL_S_BLIM, <(PL_CHOICE_OFF + PL_CHOICE_SIZE), >(PL_CHOICE_OFF + PL_CHOICE_SIZE)
 plInTabEnd:
 
 // ==========================================
@@ -695,10 +810,17 @@ plTrailSave:
 // ==========================================
 //  plBind -- bind a variable to a value, recording the cell on the trail
 //  In:  plzIdx = the variable's cell index, plzV = the value
-//  Out: C=0: the cell holds the value and its index is on the trail;
+//  The cell is trailed only when it is below PL_S_HB (prolog-solve.inc): outside a
+//  query PL_S_HB is $FFFF and every binding is trailed.
+//  Out: C=0: the cell holds the value and (below the boundary) its index is on the trail;
 //       C=1: the trail is full
 // ==========================================
 plBind:
+    lda plzIdx                  // a cell at or above the boundary is not trailed: it goes
+    cmp PL_S_HB                 // when the heap top is reset
+    lda plzIdx+1
+    sbc PL_S_HB+1
+    bcs pbStore
     lda plzTrail
     cmp plzTrailLim
     lda plzTrail+1
@@ -719,6 +841,13 @@ plBind:
 pbStore:
     jsr plPutCell
     clc
+    rts
+
+//  plTrailAll -- PL_S_HB = $FFFF: every binding is trailed (the state outside a query)
+plTrailAll:
+    lda #$ff
+    sta PL_S_HB
+    sta PL_S_HB+1
     rts
 pbFull:
     :PLERR(PL_E_TRAIL)
@@ -1283,6 +1412,7 @@ paiFull:
 .import source "prolog-read.inc"
 .import source "prolog-write.inc"
 .import source "prolog-db.inc"
+.import source "prolog-solve.inc"
 
 // ==========================================
 //  Data
@@ -1308,10 +1438,23 @@ plFontMiss:
 plStrSyntax:
     .text "? syntax error, line "
     .byte 0
+plStrFalse:
+    .text "false."
+    .byte 0
+plStrTrue:
+    .text "true"
+    .byte 0
+plStrSep:
+    .text ", "
+    .byte 0
+plStrEq:
+    .text " = "
+    .byte 0
 
 //  the error messages, one per PL_E_* code from 1
 plErrTab:
     .word plErrMem, plErrAtoms, plErrTrail, plErrDeep, plErrVars, plErrDb
+    .word plErrUnknown, plErrCall, plErrStack
 plErrMem:
     .text "? out of memory"
     .byte 0
@@ -1329,6 +1472,15 @@ plErrVars:
     .byte 0
 plErrDb:
     .text "? predicate table full"
+    .byte 0
+plErrUnknown:
+    .text "? unknown predicate"
+    .byte 0
+plErrCall:
+    .text "? not callable"
+    .byte 0
+plErrStack:
+    .text "? stack full"
     .byte 0
 
 //  the interpreter's scratch: the slots prolog-data.inc names PL_S_*

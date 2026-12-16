@@ -66,8 +66,8 @@ check("X = foo binds the variable (C=0), and X derefs to foo",
       not c and side(t, 1) == "foo" and trail() == mark + 2, (c, side(t, 1)))
 
 c, t = unify("f(X, b) = f(a, Y).")
-check("f(X, b) = f(a, Y): C=0, the left side reads f(a, b)",
-      not c and side(t, 1) == "f(a, b)" and side(t, 2) == "f(a, b)",
+check("f(X, b) = f(a, Y): C=0, the left side reads f(a,b)",
+      not c and side(t, 1) == "f(a,b)" and side(t, 2) == "f(a,b)",
       (c, side(t, 1), side(t, 2)))
 
 mark = trail()
@@ -86,11 +86,11 @@ check("f(a) and f(a, b) do not unify: C=1 (the arity is in the header word)", c)
 mark = trail()
 c, t = unify("f(X, b) = f(a, c).")
 check("f(X, b) = f(a, c) fails, and the binding of X it made is undone",
-      c and trail() == mark and side(t, 1) == "f(_A, b)", (c, side(t, 1)))
+      c and trail() == mark and side(t, 1) == "f(_A,b)", (c, side(t, 1)))
 
 c, t = unify("[H|T] = [1, 2, 3].")
-check("[H|T] = [1, 2, 3] takes the list apart: the left side reads [1, 2, 3]",
-      not c and side(t, 1) == "[1, 2, 3]", (c, side(t, 1)))
+check("[H|T] = [1, 2, 3] takes the list apart: the left side reads [1,2,3]",
+      not c and side(t, 1) == "[1,2,3]", (c, side(t, 1)))
 
 v = m.parse("X.")
 foo = m.parse("foo.")

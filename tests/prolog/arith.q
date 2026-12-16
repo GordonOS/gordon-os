@@ -4,3 +4,4 @@ X is 100000 + 1.
 X is -7 mod 3.
 double(21, X).
 fact(5, X).
+nth(2, [a,b,c], X).

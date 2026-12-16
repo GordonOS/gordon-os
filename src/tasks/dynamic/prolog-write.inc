@@ -560,12 +560,50 @@ plWPreHave:
     lda #1
     jsr plWGetArg
     jsr plWPushV                 // PRINT_V of plzV at PL_S_PR1
+    jsr plWNeedSp                // a space only where the operand would join the name
+    bcc plWPreOp
     jsr plWPushSp
+plWPreOp:
     lda PL_S_WID
     sta PL_S_PR1
     lda #2                       // PRINT_RAW
     jsr plWPush
     jmp plWRun
+
+//  plWNeedSp -- C=1 when a prefix operator needs a space before its operand plzV: a
+//  number (- 1 is the compound, -1 the number), an operator's atom, or a term written
+//  with an operator (\+ \+a, \+ (a,b): without the space \+(a,b) is \+/2)
+//  Clobbers: A, X, Y, plzV, plzIdx, plzPtr, plzTmp, plzTmp2
+plWNeedSp:
+    jsr plDeref
+    lda plzV+1
+    and #>TAG_MASK
+    beq pwsNo                    // a variable
+    cmp #>TAG_ATM
+    beq pwsAtom
+    cmp #>TAG_STR
+    bne pwsYes                   // a number
+    lda plzV
+    sta plzIdx
+    lda plzV+1
+    and #>PAY_MASK
+    sta plzIdx+1
+    jsr plGetCell                // the functor's atom id
+    lda plzV+1
+    cmp #3 << 2                  // arity 1 or 2: written with its operator
+    bcs pwsNo
+    cmp #1 << 2
+    bcc pwsNo
+pwsAtom:
+    lda plzV
+    cmp #ATM_NOPS
+    bcs pwsNo
+pwsYes:
+    sec
+    rts
+pwsNo:
+    clc
+    rts
 
 // ==========================================
 //  the functor: name(arg, arg), the name quoted when it is an operator's
@@ -882,13 +920,13 @@ plWsRP:
     .text ")"
     .byte 0
 plWsComma:
-    .text ", "
+    .text ","
     .byte 0
 plWsRB:
     .text "]"
     .byte 0
 plWsBar:
-    .byte $20, PL_SCR_BAR, $20   // " | " -- the bar is not ASCII in screencode_mixed
+    .byte PL_SCR_BAR             // "|" -- the bar is not ASCII in screencode_mixed
     .byte 0
 plWsSp:
     .text " "

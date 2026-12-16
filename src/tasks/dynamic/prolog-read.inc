@@ -1491,6 +1491,20 @@ plAtomNames:
     .byte 0
     .text "true"                       // 28
     .byte 0
+    .text "fail"                       // 29
+    .byte 0
+    .text "!"                          // 30
+    .byte 0
+    .text "call"                       // 31
+    .byte 0
+    .text "assert"                     // 32
+    .byte 0
+    .text "asserta"                    // 33
+    .byte 0
+    .text "assertz"                    // 34
+    .byte 0
+    .text "retract"                    // 35
+    .byte 0
     .byte 0
 
 //  the operator table, one row per operator atom: the type (0 = none) and the

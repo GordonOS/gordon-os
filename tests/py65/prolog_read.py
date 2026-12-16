@@ -45,7 +45,18 @@ def check(name, cond, detail=""):
 
 
 def asked(lines):
-    """One line per reply: the text the task printed for it, without the prompt."""
+    """What writeq prints for each line read as a term ("?" when it does not read): the
+    task's own reader and writer, called on a fresh booted task."""
+    m = Machine().boot()
+    out = []
+    for line in lines:
+        v = m.parse(line)
+        out.append("?" if v is None else m.write(v))
+    return out
+
+
+def console(lines):
+    """One line per reply at the console: the text the task printed for it."""
     s = Session(list(lines) + ["halt."])
     s.run()
     return [r.strip("\n") for r in s.replies[:-1]]
@@ -66,7 +77,7 @@ EXPECT = [
     ("a", "a"),
     ("X", "_A"),
     ("_", "_A"),              # writeq names every unbound cell by first appearance
-    ("X, X", "_A, _A"),
+    ("X, X", "_A,_A"),
     ("X + Y", "_A+_B"),
     ("-5", "-5"),
     ("4095", "4095"),
@@ -77,66 +88,66 @@ EXPECT = [
     ("2147483647", "2147483647"),
     ("[]", "[]"),
     ("[a]", "[a]"),
-    ("[a, b]", "[a, b]"),
-    ("[a | T]", "[a | _A]"),
-    ("[a, b | T]", "[a, b | _A]"),
-    ("[a, [b, c], d]", "[a, [b, c], d]"),
-    ("[a, b | [c]]", "[a, b, c]"),
-    ("foo(bar(1), X)", "foo(bar(1), _A)"),
+    ("[a, b]", "[a,b]"),
+    ("[a | T]", "[a|_A]"),
+    ("[a, b | T]", "[a,b|_A]"),
+    ("[a, [b, c], d]", "[a,[b,c],d]"),
+    ("[a, b | [c]]", "[a,b,c]"),
+    ("foo(bar(1), X)", "foo(bar(1),_A)"),
     ("'hello world'", "'hello world'"),
     ("'+'", "'+'"),
     ("a + b * c", "a+b*c"),
     ("(a + b) * c", "(a+b)*c"),
     ("a - b - c", "a-b-c"),
     ("a - (b - c)", "a-(b-c)"),
-    ("a :- b, c", "a:-b, c"),
-    ("a :- b, c, d", "a:-b, c, d"),
-    ("a, (b, c), d", "a, (b, c), d"),
+    ("a :- b, c", "a:-b,c"),
+    ("a :- b, c, d", "a:-b,c,d"),
+    ("a, (b, c), d", "a,(b,c),d"),
     ("a ; b ; c", "a;b;c"),
-    ("\\+ a", "\\+ a"),
-    ("\\+ (a, b)", "\\+ (a, b)"),
+    ("\\+ a", "\\+a"),
+    ("\\+ (a, b)", "\\+ (a,b)"),
     ("a \\= b", "a\\=b"),
     ("a \\== b", "a\\==b"),
     ("1 =\\= 2", "1=\\=2"),
     ("-(3)", "- 3"),
     ("1 mod 2", "1 mod 2"),
     ("a is b", "a is b"),
-    ("X =.. [f, a]", "_A=..[f, a]"),
+    ("X =.. [f, a]", "_A=..[f,a]"),
     ("X ^ Y ^ p(X)", "_A^_B^p(_A)"),
     ("a - (-1)", "a- -1"),
     ("a - -1", "a- -1"),
     ("a - (-100000)", "a- -100000"),
     ("1 - 2", "1-2"),
-    ("f(A,B,C,D,E,F,G,H,I,I)", "f(_A, _B, _C, _D, _E, _F, _G, _H, _I, _I)"),
+    ("f(A,B,C,D,E,F,G,H,I,I)", "f(_A,_B,_C,_D,_E,_F,_G,_H,_I,_I)"),
 ]
 got = asked([t + "." for t, _ in EXPECT])
 for (src, want), g in zip(EXPECT, got):
     check("%-14s -> %s" % (src, want), g == want, "got %r" % g)
 
 # --- a syntax error ---------------------------------------------------------
-got = asked(["foo(.", "a.", "X = .", "[a, .", "b."])
+got = console(["foo(.", "true.", "X = .", "[a, .", "true."])
 check("a syntax error names its line",
       got[0] == "? syntax error, line 1", got[0])
-check("the next line still reads", got[1] == "a", got[1])
+check("the next line still reads", got[1] == "true.", got[1])
 check("a second syntax error is reported too",
       got[2] == "? syntax error, line 1" and got[3] == "? syntax error, line 1",
       got[2:4])
-check("and the line after it reads", got[4] == "b", got[4])
+check("and the line after it reads", got[4] == "true.", got[4])
 
 # --- the structure: a right-leaning ',' chain -------------------------------
 m = Machine().boot()
 t = m.parse("(a, b, c).")
 check("(a, b, c) is ','(a, ','(b, c)): the chain is right-leaning",
-      m.write(m.cell((t & 0x1FFF) + 1)) == "a" and m.write(m.cell((t & 0x1FFF) + 2)) == "b, c")
+      m.write(m.cell((t & 0x1FFF) + 1)) == "a" and m.write(m.cell((t & 0x1FFF) + 2)) == "b,c")
 
 # --- the limits are errors, and the machine survives them --------------------
 deep = "f(" * 40 + "a" + ")" * 40 + "."
-s = Session([deep, "a.", "[" * 46 + "a" + "]" * 46 + ".", "b.", "halt."])
+s = Session([deep, "true.", "[" * 46 + "a" + "]" * 46 + ".", "true.", "halt."])
 s.run()
 got = [r.strip("\n") for r in s.replies[:-1]]
 check("40 nested f( is a term too deep, and the next line reads",
-      got[:2] == ["? term too deep", "a"], got[:2])
-check("46 nested [ is a term too deep too", got[2:4] == ["? term too deep", "b"], got[2:4])
+      got[:2] == ["? term too deep", "true."], got[:2])
+check("46 nested [ is a term too deep too", got[2:4] == ["? term too deep", "true."], got[2:4])
 check("the task's stack never went below the floor ($50) by more than a leaf's calls",
       s.min_sp >= 0x30, hex(s.min_sp))
 m = Machine().boot()
@@ -146,21 +157,21 @@ while m.parse("f(" * n + "a" + ")" * n + ".") is not None:
 check("a nesting of 20 reads (the deepest is %d)" % (n - 1), n - 1 >= 20, n - 1)
 
 names = [chr(ord("A") + i) for i in range(25)]
-got = asked(["f(%s)." % ",".join(names[:24]), "f(%s)." % ",".join(names), "c."])
+got = asked(["f(%s)." % ",".join(names[:24])]) + console(["f(%s)." % ",".join(names), "true."])
 check("24 named variables read", got[0].count("_") == 24 and not got[0].startswith("?"), got[0])
 check("a 25th is too many variables, and the next line reads",
-      got[1:] == ["? too many variables", "c"], got[1:])
+      got[1:] == ["? too many variables", "true."], got[1:])
 
 # --- length costs no depth ----------------------------------------------------
 m = Machine().boot()
 elems = [str(i % 10) for i in range(55)]
 t = m.parse("[%s]." % ",".join(elems))
 check("a list of 55 elements reads and writes back",
-      t is not None and m.write(t) == "[%s]" % ", ".join(elems))
+      t is not None and m.write(t) == "[%s]" % ",".join(elems))
 goals = ["g%d" % i for i in range(20)]
 t = m.parse("(%s)." % ",".join(goals))
 check("a conjunction of 20 goals reads and writes back",
-      t is not None and m.write(t) == ", ".join(goals))
+      t is not None and m.write(t) == ",".join(goals))
 
 # --- a term deeper than the writer's stack -----------------------------------
 m = Machine().boot()

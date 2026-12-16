@@ -5,5 +5,3 @@ member(X, [X|_]).
 member(X, [_|T]) :- member(X, T).
 reverse([], []).
 reverse([H|T], R) :- reverse(T, RT), append(RT, [H], R).
-nth(1, [H|_], H).
-nth(N, [_|T], X) :- N > 1, N1 is N - 1, nth(N1, T, X).

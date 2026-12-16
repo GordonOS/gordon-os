@@ -1114,35 +1114,69 @@ rewritten with the measured numbers in the same commit.
 
 ### S6 -- the solver
 
-**Build.** Resolution.
+**Build.** Resolution. `prolog-solve.inc`.
 **Size.** ~2.0-2.5 KB of code (8-10 pages): the goal loop, the clause try, backtracking, cut and the four control constructs. The environment and choice-point stacks are regions the block already has (512 B each after S5a), so no new `kMalloc` page; the two stacks become GC roots in S10.
 
 **Budget.** <= 103 pool pages after this step: 8-10 of solver on top of S5a's 93.
 
+**Measured.** `prolog` holds **101 pages** (margin 14): code 41 (10,434 B), `string.lib`
+5, `kMalloc` 55. The solver is 2,024 B.
 
-- [ ] the environment stack and the choice-point stack (4.6)
-- [ ] a clause is tried by renaming its variables to fresh `REF` cells,
-      unifying the head with the goal, then pushing the body as the new goal
-      and the rest of the conjunction as the continuation
-- [ ] backtracking: the next clause of the same predicate, then the parent
+- [x] the environment stack and the choice-point stack (4.6): an environment frame is
+      8 bytes (the goal, the frame after it, its cut barrier, an if-then-else cut
+      point), a choice point 16 (prolog-data.inc's `PL_EF_*`, `PL_CP_*`): 64 frames
+      and 32 choice points. A frame is taken back when it is the stack's top and no
+      choice point holds it
+- [x] a clause is tried by renaming its variables to fresh `REF` cells,
+      unifying the head with the goal, then running the body as the new goal with
+      the rest of the conjunction as the continuation
+- [x] backtracking: the next clause of the same predicate, then the parent
       choice point, undoing the trail and (when `gcGen` matches) the heap top;
       an `assert` bumps `gcGen` (4.4), so a stored clause is never under a reset
-- [ ] the trail is conditional (4.6): a binding is trailed only when its variable
-      is older than the newest choice point
-- [ ] cut: `!` cuts the choice points of the current clause's head; failure
-      propagates correctly through a cut
-- [ ] conjunction (`/2`), disjunction (`;/2`), `->/2`, and `call/1`
+- [x] the trail is conditional (4.6): a binding is trailed only when its variable
+      is older than the newest choice point; outside a query (`plTrailAll`) and
+      inside `retract`'s match every binding is
+- [x] first-argument selection (the part of S15's indexing a recursion needs): a
+      clause whose head's first argument cannot match the call's is passed over
+      before it is renamed, and a choice point is made only while a clause that
+      could match is left -- so `nrev`, `append` on a bound list and a count down a
+      list leave no choice point and no frame
+- [x] cut: `!` cuts the choice points of the current clause's head; failure
+      propagates correctly through a cut; a cut in `call/1` or in an if-then-else's
+      condition is local
+- [x] conjunction (`,/2`), disjunction (`;/2`), `->/2` with and without an else,
+      `call/1`, and `\+/1` / `not/1` (as `(G -> fail ; true)`)
+- [x] the built-ins the console needs to be asked anything: `true`, `fail`, `=/2`,
+      `assert/1`, `asserta/1`, `assertz/1`, `retract/1` (its first match; S7 makes it
+      backtrack), dispatched by atom id (`plBiCode`)
+- [x] the console answers a query with its first solution in the corpus's format
+      (`X = [1,2,3].`, `true.`, `false.`), or its error: `? unknown predicate
+      name/arity`, `? not callable`, `? stack full`. `plSolveNext` gives the next
+      solution; S9's `;` asks for it
+- [x] `writeq` writes the standard spacing the corpus compares against: no space
+      after a comma (`f(a,b)`, `[a,b|T]`, `a,b`), and a prefix operator spaced only
+      where its operand would join it (`- 1`, `\+ \+a`, `\+ (a,b)`, but `\+a`)
+- [x] `nth/3` moved from the `lists` case to `arith`: it needs `is` and `>` (S8)
+
+**What the measurement shows.** Renaming copies the whole clause on every call, and
+nothing reclaims a deterministic computation's cells until the collector: a naive
+reverse of 10 elements takes ~1,300 cells, and of 20 fills the 4,608-cell heap. S10 is
+what makes larger programs run; the corpus and the S6-S9 tests stay within the heap.
 
 **Tests after S6.**
 
-- [ ] `python tests\py65\prolog_solve.py`: `append/3` both directions and
-      backwards; `member/2` enumerates all solutions; a query with no solution
-      fails; a cut inside a clause prunes the alternatives and does not prune
-      the caller; `!` in a clause that then fails; `(a ; b)` order; nested
-      `call/1`
-- [ ] `python tests\py65\prolog_corpus.py`: the `lists` and `family` programs
-      now answer, checked against their `.expected`
-- [ ] `python tests\run_py65.py` -- all ok
+- [x] `python tests\py65\prolog_solve.py`: `append/3` forwards, backwards and with
+      both inputs open (every split); `member/2` enumerates all solutions; a query
+      with no solution fails; a cut inside a clause prunes the alternatives and does
+      not prune the caller; `!` in a clause that then fails; a cut in `call/1` is
+      local; `(a ; b)` order; if-then-else commits, takes the else, and fails
+      without one; `\+` binds nothing; nested `call/1`; naive reverse and a count
+      down a list leave no choice point and no frame; an unknown predicate, a goal
+      that is not callable and a full choice stack stop with their error; the
+      console's answer lines
+- [x] `python tests\py65\prolog_corpus.py`: the `lists` and `family` programs
+      now answer, checked against their `.expected` (12 answers)
+- [x] `python tests\run_py65.py` -- all ok
 
 **Done when** the corpus's pure logic programs give the reference answers.
 
@@ -1418,7 +1452,7 @@ are enough. If it is built:
 ### S15 -- speed
 
 **Build.** Measured, not guessed.
-**Size.** ~0.2-0.4 KB (1-2 pages) for first-argument indexing in the clause index; the rest is rewrites, so the code does not grow.
+**Size.** ~0.2-0.4 KB (1-2 pages) for the clause index's keys (S6 already selects by first argument); the rest is rewrites, so the code does not grow.
 
 **Budget.** <= 115 pool pages after this step: 1-2 of indexing; the rest is rewrites.
 
@@ -1428,7 +1462,10 @@ are enough. If it is built:
       on a 100-clause family database
 - [ ] measure with `tools\measure-cycles.py` where it applies and with a
       frame-count based timer in the harness otherwise; record LIPS
-- [ ] first-argument indexing in the clause index (the classic win)
+- [ ] first-argument indexing in the clause index: S6 passes over a clause
+      that cannot match and makes no choice point when none could; S15 makes the
+      lookup itself cheaper (a key per clause node, so a call does not open every
+      stored clause to read its head)
 - [ ] the hot path in `deref`/`unify`/`allocCell`/the solver, tuned; cycle
       ceilings added to `tools\cycle-ceilings.json` for any routine that
       becomes a named hotspot
@@ -1481,6 +1518,10 @@ still passes at the new speed.
 
 ## 7. Risks and watch-outs
 
+- **Heap per call.** Renaming copies the whole clause on every call, so a
+  deterministic computation fills the heap until S10's collector runs (a naive
+  reverse of 20 elements fills 4,608 cells). S10 comes before anything larger than
+  the corpus; S15 may copy only the head first and the body after it matches.
 - **Speed.** 1 MHz; expect 200-600 LIPS hand-written. The corpus keeps small
   programs only; the guide states the realistic ceiling (a few hundred LIPS,
   not thousands). S15 is where it is improved with evidence.
