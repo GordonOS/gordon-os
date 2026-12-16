@@ -63,3 +63,39 @@ $c64low = New-Object byte[] 2048
 [Array]::Copy($c64, 2048, $c64low, 0, 2048)
 [System.IO.File]::WriteAllBytes((Join-Path $root 'charsets/c64low.fnt'), $c64low)
 Write-Host "Wrote charsets/c64uppr.fnt + c64low.fnt (stock C64 chargen, 2KB each)"
+
+# --- prolog.fnt -- gordon.fnt with the characters the C64 lacks ---------------
+# The GordonProlog task installs this font while it runs (it copies the three-byte
+# font record, never a file). It differs from gordon.fnt at five codes, each one
+# whose gordon.fnt glyph is a duplicate of another code's, so nothing is lost:
+#   $60 -- '_' : a bar one row above the bottom (row 6); gordon.fnt has it blank
+#   $A0 -- '\' : the mirror of gordon.fnt's '/' at $2F; gordon.fnt has a solid block
+#   $74 -- '{' : in the strokes of gordon.fnt's '('; gordon.fnt has $65's glyph
+#   $6A -- '}' : in the strokes of gordon.fnt's ')'; gordon.fnt has $67's glyph
+#   $DE -- '@' : gordon.fnt's '@' at $00 (the code a string ends at); gordon.fnt has $66's glyph
+$prolog = New-Object byte[] 2048
+[Array]::Copy($out, 0, $prolog, 0, 2048)
+
+for ($i = 0; $i -lt 8; $i++) {
+    $prolog[0x60 * 8 + $i] = 0
+    $prolog[0xA0 * 8 + $i] = 0
+}
+$prolog[0x60 * 8 + 6] = 0xFF                       # the underscore: a bar one row up
+for ($i = 0; $i -lt 8; $i++) {                     # the backslash: gordon.fnt's '/',
+    #                                                mirrored left to right
+    $b = $out[0x2F * 8 + $i]
+    $r = 0
+    for ($k = 0; $k -lt 8; $k++) {
+        if ($b -band (1 -shl $k)) { $r = $r -bor (1 -shl (7 - $k)) }
+    }
+    $prolog[0xA0 * 8 + $i] = $r                    # the backslash
+}
+$braceOpen  = 0x0C, 0x10, 0x10, 0x20, 0x10, 0x10, 0x0C, 0x00
+$braceClose = 0x30, 0x08, 0x08, 0x04, 0x08, 0x08, 0x30, 0x00
+for ($i = 0; $i -lt 8; $i++) {
+    $prolog[0x74 * 8 + $i] = $braceOpen[$i]
+    $prolog[0x6A * 8 + $i] = $braceClose[$i]
+    $prolog[0xDE * 8 + $i] = $out[0x00 * 8 + $i]   # the at sign
+}
+[System.IO.File]::WriteAllBytes((Join-Path $root 'charsets/prolog.fnt'), $prolog)
+Write-Host "Wrote charsets/prolog.fnt (gordon.fnt with _ at `$60, \ at `$A0, { at `$74, } at `$6A and @ at `$DE, 2KB)"

@@ -19,6 +19,35 @@
 # ACTIVE BUGS
 
 
+## Bug #253 — a long session filled the 704-byte instance heap with sizes nothing asked for again, so `run prolog` said `? instance heap full` 🟡 ✅ FIXED (2026-12-16)
+
+**Symptom.** After a session that had run `basic`, a `musedit` pair and the shell's own
+`.com` commands (`dir`, `attrib`, `del`, `ps`, `kill`), `run prolog` printed
+`? instance heap full` (loader error 12). The heap was not full in any useful sense: 70
+bytes were free, dead task slots still held a 255-byte buffer (`musedit`'s) and a 9-byte
+one, and the orphan free-list held 32, 38, 7 and 26 bytes — 173 bytes in all, not one of
+them usable by a 128-byte request.
+
+**Root cause.** `spawnCore`'s scavenge (`syscall.inc`) matched a donor buffer on
+`taskDataSize == data_size` — the exact size — both over the dead task slots and in the
+free-list, and reused a slot's own buffer only at the same size. The heap never rewinds
+and no buffer ever changed its class, so a dead buffer could serve only a task of that
+one size: mixed-size churn left the heap filled with sizes nothing requested again, and
+the loader's message was the truth about an allocator that could not use what it held.
+
+**Fix.** A buffer's recorded size is its capacity: a dead slot's buffer or a free-list
+entry is adopted when its size is **at least** the request (`bcc` in the dead-slot scan,
+`bcs` in the free-list scan), and a slot's own buffer is reused when it covers the
+request. The adopted record keeps the **donor's** size, so a capacity is never reduced: a
+buffer a small task borrows still serves a large one once it is free again. The zero loop
+still covers only the requested `data_size`. Three branch opcodes change and no byte is
+added — the kernel's free bytes are unchanged.
+
+**Tests.** `tests/vice/smoke.py` now ends with `run prolog` after `basic`, a `musedit`
+pair and every command above, where it failed with error 12 before; the golden records
+the banner, one query and `halt.` back at the shell. `python tests\run_py65.py` (the
+loader, overlay and task tests included) still passes.
+
 ## Bug #252 — deep GOSUB/FOR recursion overran `basic`'s stack 🔴 ✅ FIXED (2026-12-15)
 
 **Symptom.** `10 gosub 10` reached the bottom of the stack page before "out of memory"

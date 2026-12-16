@@ -155,7 +155,7 @@ try {
     #  code font, and the copied guides are then resolved link by link, so a guide that
     #  gains a link to a developer doc cannot publish it dead.
     $guides = @('edit.md', 'gordonpaint.md', 'gortris.md', 'grknoid.md', 'gordonbasic.md',
-                'musedit.md', 'sidplay.md', 'reufs.md')
+                'prolog.md', 'musedit.md', 'sidplay.md', 'reufs.md')
     $docDir = Join-Path $root "docs"
     $docsOut = Join-Path $BinDir "docs"
     $utf8NoBom = New-Object System.Text.UTF8Encoding $false

@@ -208,10 +208,14 @@ Output, all in `build/`:
 | `gordon-os.dbg` | KickAssembler's debug dump: every address mapped to its source file (the input to [kernel-fragmentation.md](kernel-fragmentation.md)) |
 | `gordon-os.info` | the assembler info file (its `[errors]` / `[files]` sections) |
 | `main.sym` | the symbol map — `.label name=$addr` lines, the source of every kernel address the host tools use |
-| `gordon-os.vs` | `main.sym`'s labels as VICE monitor commands (`al C:0ae5 .switchTask`, then `x`), written by `tools/gen-vice-labels.py` at the end of both routes |
 
 VS64's flags (`-debugdump -asminfo "files|errors" -debug`, with the repo root and
 `build/` on the assembler's `-libdir`) come straight from the generated `build.ninja`.
+
+Both routes end with `tools/gen-vice-labels.py`, which writes `main.sym`'s labels as
+VICE monitor commands (`al C:0ae5 .switchTask`, then `x`) to
+`build-labels/gordon-os.vs` -- outside `build/`, because VS64 cleans and rebuilds
+`build/` with its own rules, which do not write it.
 
 ### Stage 2 — the task and library binaries
 
@@ -276,7 +280,7 @@ stands — a changed BASIC token can never ship a stale `.bas`.
 It formats a fresh image and seeds, in this order:
 
 1. every manifest entry, under its `fsName`;
-2. an `$assets` array hard-coded in the script — the three `.fnt` charsets, the
+2. an `$assets` array hard-coded in the script — the four `.fnt` charsets (`gordon`, `prolog`, `c64uppr`, `c64low`), the
    shared sprite sheets (`ball.spr`, `boat.spr`, `gkball.spr`, `gkpad.spr`,
    `godzi.spr`), the pictures `hires.pic` / `mc.pic` / `alf.pic` / `alfgs.pic`, and
    `gpui.bin` / `gpuimc.bin`,
@@ -361,10 +365,11 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. There is no plan in the repo
-at the moment: `performance-and-space.md`, `musedit-stereo.md`, `stereo-sid.md` and
-`overlays-plan.md` are closed and live in `Documents/GordonOSPlans/`, and what the first of
-them left open is in [future-improvements.md](future-improvements.md).
+repo carries only plans that still describe work to be done. There is no active plan
+at the moment: `prolog.md` is closed and lives in `Documents/GordonOSPlans/` beside
+`performance-and-space.md`, `musedit-stereo.md`, `stereo-sid.md` and `overlays-plan.md`,
+and what the first of them left open is in
+[future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -440,6 +445,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-lib-call-args.py` | that every call site of an entry with a **`kArg`-block input writes all of it**. `kArg` is shared scratch that any call can clobber, and the assembler cannot see which bytes a routine reads, so a caller that sets only some inputs passes another task's bytes as the rest — a sixth `kSidPlay` input once arrived as garbage and every tune started part-way in |
 | `check-lib-declares.py` | that every library **entry a task calls is declared in its `libMask`**. A library entry is only an address: it starts as `jmp libTrap`/`jsr libLazy` and is patched when the library loads, so nothing in the build ties a call site to the library. An undeclared call still works — `libLazy` loads the library — but with no owner, so `libFree` can never be asked for it and its pages are stranded for the session (`edit` called `kByteToHex` and declared only `filesys`). The entry→library map comes from `libJumpLo` + `libEntryCount` and the ids from `task-header.inc`, and the sources are each task's `.import source` closure. Unused declarations are not flagged (they cost nothing at run time). Libraries get a stricter rule: **a library may call no library entry at all**, because it has no `libMask` and the callee would load with no owner (`fswrite.lib`'s rename once called `kStrlen` and `time.lib` called `kByteToHex`); the libraries come from `tools/tasks.json` | task build, and CI |
 | `gen-musedit-glyphs.py -Check`, `gen-musedit-tables.py -Check`, `gen-musedit-msgs.py -Check`, `gen-shell-msgs.py -Check`, `gen-basic-msgs.py -Check` | the generated includes (`musedit-glyphs.inc`, `musedit-tables.inc`, `musedit-msgs.inc`, `shell-msgs.inc`, `basic-msgs.inc`), the REU files they describe (`assets/ui/musedit-msgs.bin` as `msgs`, `assets/ui/shell-msgs.bin` as `shell.msg`, `assets/ui/basic-msgs.bin` as `basic.msg`) — so a hand edit is a failure rather than a silent divergence | task build, and CI |
+| `gen-prolog-prelude.py -Check` | that `prolog-prelude.inc` is the screen codes of `prolog-prelude.pl` -- the built-ins the interpreter writes in Prolog and asserts at start. A stale include would assert last build's built-ins | task build |
 
 **Run by hand:**
 
@@ -541,7 +547,7 @@ x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage <abs>/reu/REU
 **Every one of those paths also passes `-sidextra 1 -sid2address 0xde00`**, so the
 machine has two SID chips and the `sid.lib` pair modes can be tested (both options must
 come *before* the PRG — VICE treats anything after the autostart image as a program
-argument). They also pass **`-moncommands build/gordon-os.vs`** (`tools/launch-vice.ps1`
+argument). They also pass **`-moncommands build-labels/gordon-os.vs`** (`tools/launch-vice.ps1`
 only when the file exists), so VICE's monitor names kernel addresses in disassembly and
 takes `break .switchTask`. Task code loads at a run-time address and is not named. The
 file ends with `x` because VICE runs it inside the monitor and would otherwise stay there,
@@ -616,9 +622,9 @@ The PRG and the two REU images are written with `Split-Path -Leaf`, so all three
 the binaries repo's **root** — the `build/` and `reu/` directories exist only in the source
 repo, and the published text names them without a directory for that reason.
 
-**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the eight
-(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `musedit`, `sidplay`) — the programs this image
-carries plus the language reference. The kernel reference, `memory-map.md`, `syscall.md`, the build
+**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the nine
+(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `prolog`, `musedit`, `sidplay`, `reufs`) — the
+programs this image carries, the two language guides and the file manager's. The kernel reference, `memory-map.md`, `syscall.md`, the build
 notes and the tutorial are developer material and do not travel. `docs/` is *replaced* on each
 publish, never merged, for the same reason `docs/img/` is: a doc that leaves the set must not
 linger.
@@ -650,8 +656,19 @@ library entries (`python tests/run_py65.py`, seconds, no emulator window; `--bas
 also compares against an earlier build, which is how a layout change is shown not to
 change behaviour) and scripted **VICE** sessions (`tests/vice/*.py`: the broad session,
 `musedit` playback, `basic`, the shell's printed text with and without `shell.msg`,
-screenshots) that boot a copy of a scratch REU image and
-write a log to diff between two builds.
+`prolog-paths.py` for the Prolog interpreter, screenshots) that boot a copy of a scratch
+REU image and write a log to diff between two builds.
+
+**The Prolog interpreter's tests** run through the real task image under py65
+(`tests/py65/prolog_*.py`), with the kernel API served by
+[tools/py65prolog.py](../tools/py65prolog.py): the reader and writer, unification, the
+console, the built-ins, arithmetic, the database and its REU file, the collector, the
+limits, grammar rules and the keyboard. Two corpora run through the built task as
+sessions: `tests/prolog/` (the answers a program must print, compared with `.expected`)
+and `tests/prolog/bench/` (the same format, timed: `prolog_bench.py`). A task this size
+is an overlay set, so those tests also cover `overlay.lib` and the window. In VICE the
+interpreter has the tail of `tests/vice/smoke.py` (`run prolog`, one query, `halt.`)
+and the session in `tests/vice/prolog-paths.py`.
 
 ### Driving the emulator from a script
 
@@ -791,7 +808,7 @@ generator lives in `tools/`:
 
 | Asset | Source of truth | Generator | Seeded by |
 |---|---|---|---|
-| Charsets `charsets/*.fnt` | the C64 chargen ROMs (`chargen-901225-01.bin`, `pet80col-901640-01.bin`) | `seed-font.ps1` | `$assets` in `build-reu.ps1` |
+| Charsets `charsets/*.fnt` | the C64 chargen ROMs (`chargen-901225-01.bin`, `pet80col-901640-01.bin`); `prolog.fnt` is `gordon.fnt` with `_` at `$60` and `\` at `$A0` drawn in by the script | `seed-font.ps1` | `$assets` in `build-reu.ps1` |
 | Sprite sheets `assets/sprites/*.spr` | the ASCII art `assets/sprites/*.txt` | `gen-sprites.py` | `$assets` in `build-reu.ps1` |
 | Music `music/*.mus` | the generator's own score format (`--build`), a MIDI file (`--from-midi`), or `--decode` to read one back | `gen-mus.py` | every `music/*.mus` |
 | BASIC corpus `src/corpus/*.bas` | the plain-text BASIC program | `gen-corpus.py` | every `src/corpus/*.bas` |
@@ -869,7 +886,7 @@ entry in `src/kernel/jumptable.inc`, and pin its address with an `.assert` in
 **Publish** — the **Publish binaries** task, or the F5 configuration, which snapshots
 `build/gordon-os.prg`, `reu/REU.bin` and `reu/REU-C64U.bin` (so a kernel build running
 beside it cannot half-remove one), copies them plus the published README/quick-start,
-`NOTICE`, `LICENSE.md` and `gordonbasic.md` into a local clone of the public binaries
+`NOTICE`, `LICENSE.md` and the guides in `$guides` into a local clone of the public binaries
 repo, commits and pushes. `-SkipPush` commits without pushing.
 
 ---

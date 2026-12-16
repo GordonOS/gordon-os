@@ -313,9 +313,11 @@ slibNtDigit:
 // ==========================================
 //  Input:  kPtr = the caller's buffer (maxLen + 1 bytes), X = maxLen, and
 //          bit 7 of X asks for the LINE-EDITOR KEYS: CRSR-up ($85, the caller's
-//          older line), CRSR-down ($84, its newer line) and the left-arrow key ($1F,
-//          complete) leave the routine at once with C=1 and A = 1, 2 or 3 instead of
-//          editing, so the caller can walk its own history or complete the line. The line is KEPT (see below), so
+//          older line), CRSR-down ($84, its newer line), the left-arrow key ($1F,
+//          complete) and RUN/STOP ($83, break) leave the routine at once with C=1 and
+//          A = 1, 2, 3 or 4 instead of editing, so the caller can walk its own
+//          history, complete the line or drop it (clearing readStrLost starts the
+//          next call afresh). The line is KEPT (see below), so
 //          the caller redraws it and calls again with the same buffer.
 //          NOTE: CTRL is not scanned (keyTable gives it $00), so CTRL+letter is
 //          just the letter -- the left-arrow key is the only free one.
@@ -431,13 +433,19 @@ slrNotLeft:
     ldx readStrMode
     bne slrReqComp
 slrNotComp:
+    cmp #$83; bne slrNotStop    // RUN/STOP: break
+    ldx readStrMode
+    bne slrReqStop
+slrNotStop:
     // existing dispatch
     cmp #$81; bne slrNotRet; jmp slrReturn  // RETURN
 slrNotRet:
     cmp #$80; bne slrNotDel; jmp slrDel     // DEL
 slrNotDel:
-    cmp #$80                    // $80+ = special (STOP $83, etc.) -- never echo
+    cmp #$80                    // $80-$87 = the special keys (STOP, CRSR, ...): never echo
     bcc slrCharOk
+    cmp #$88
+    bcs slrCharOk               // $88 and up are characters (prolog.fnt adds one at $a0)
     jmp slrNoop
 slrCharOk:
     // regular char -- write at readStrPos, overwrite if mid-line
@@ -460,7 +468,7 @@ slrNoop:
     jmp slrLoop
 
 // --- slrReqOlder/Newer/Comp -- the mode's request keys ---
-//  A = 1 (CRSR-up), 2 (CRSR-down) or 3 (the left-arrow key). The line stays as
+//  A = 1 (CRSR-up), 2 (CRSR-down), 3 (the left-arrow key) or 4 (RUN/STOP). The line stays as
 //  it is -- readStrLen and readStrPos are kept and readStrLost marks it -- so the
 //  caller redraws what it wants and calls again with the same buffer, which
 //  resumes it.
@@ -472,6 +480,9 @@ slrReqNewer:
     bne slrRequest              // always
 slrReqComp:
     lda #3
+    bne slrRequest              // always
+slrReqStop:
+    lda #4
 slrRequest:
     sta slrChar                 // the code, held across the blink reset
     jsr slrBlinkReset

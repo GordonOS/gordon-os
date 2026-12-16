@@ -37,6 +37,17 @@ demo that proves it boots. [`musedit`](docs/musedit.md) is a tracker and editor 
 Sidplayer tunes with a 64 KB score in the REU, and **GordonPaint**
 ([`grpaint`](docs/gordonpaint.md)) is a 1351 paint program with thirteen tools and an undo
 ring — both ordinary tasks, using the same documented calls any new program would use.
+
+Its crowning achievement is **GordonProlog** ([`prolog`](docs/prolog.md)): a real
+Edinburgh Prolog, with unification, backtracking and cut, a garbage collector, grammar
+rules, `findall`/`bagof`/`setof`, 32-bit arithmetic, keyboard input and programs saved
+as text — the language of the AI textbooks, on a 1 MHz machine with 64 KB. It is a
+serious programming language the OS now offers, and it is only possible because of what
+the OS is: the interpreter is 15 KB of cold code in ten overlay pieces taking turns in
+one 2 KB window through [`overlay.lib`](docs/lib-overlay.md), its clause database is a
+64 KB file in the REU that holds thousands of clauses, and the loader makes room for it
+like any other task, swapping out what does not fit and restoring it when Prolog leaves.
+
 The full tour is in [docs/features.md](docs/features.md).
 
 ### Screenshots
@@ -63,8 +74,8 @@ Every image is a real capture from VICE at the project's own profile
 | **pan**: a 640×400 picture as a window on the screen | **bars**: 17 colour bands a frame from raster splits |
 | ![Gordon Basic](docs/img/basic.png) | ![granim](docs/img/granim.gif) |
 | **Gordon Basic** running a line | **granim**: 360 frames at 24 fps out of the REU |
-| ![hnydemo](docs/img/hnydemo.png) | |
-| **hnydemo**: the holiday tree, asterisk snowfall and greeting, playing a two-chip fugue | |
+| ![GordonProlog](docs/img/prolog.png) | ![hnydemo](docs/img/hnydemo.png) |
+| **GordonProlog** sorting lists: quicksort, merge sort and more from the `lists` sample | **hnydemo**: the holiday tree, asterisk snowfall and greeting, playing a two-chip fugue |
 
 The rest, one per subsystem, sit in the docs they belong to: the `dir` options in
 [quick-start.md](docs/quick-start.md), each game in its own guide
@@ -84,6 +95,7 @@ the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
 - **Inter-process communication** — `ipc.lib`, two halves behind the same two calls. Four lock-free single-producer / single-consumer **byte channels** (X = `0`-`3`), each with a 128-byte ring in the library's own data, so two tasks exchange bytes with no kernel buffer, no new syscall and no caller zero page (`kIpcPost` blocks by yielding while the ring is full, `kIpcPick` returns `C=1` when it is empty). Four **block channels** (X = `$80`-`$83`) carry whole **256-byte frames** through REU bank 250 — 64 frames each, one DMA per message where a byte costs ~86 cycles — for payloads a byte ring is the wrong shape for. See **[docs/lib-ipc.md](docs/lib-ipc.md)**
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
+- **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 15 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; five sample programs ship in the image. See **[docs/prolog.md](docs/prolog.md)**
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
@@ -487,6 +499,7 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
 |---|---|---|
 | shell | `run shell` | Interactive console (running at boot) |
 | basic | `run basic` | Gordon Basic (based on EhBASIC v2.22p5 interpreter) (REU-backed working file) |
+| prolog | `run prolog [program]` | GordonProlog: an Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector and ten overlay pieces. Full guide: **[docs/prolog.md](docs/prolog.md)** |
 | edit | `run edit [file]` | Full-screen 25×40 text editor — insert/overwrite modes, two-way scrolling, document grows on demand (up to 192 lines), saves back to the same file; `STOP+M` marks a selection, `STOP+Y`/`K`/`P` copy, cut and paste it. Full reference: **[docs/edit.md](docs/edit.md)** |
 | maze | `run maze` | Animated maze renderer (relocatable, bundled) |
 | clock | `run clock` | CIA TOD clock at (0,0) on the shared screen (relocatable, bundled). It only *displays* the TOD, so set the time first with `time hh:mm[:ss] [am|pm]`; accurate only at 100% emulation speed, and it loses time under REU load — see **[docs/lib-time.md](docs/lib-time.md)** |
@@ -536,6 +549,40 @@ Full language reference: **[docs/gordonbasic.md](docs/gordonbasic.md)**.
 `run basic` fills the pool, so the loader **evicts the shell and other resident tasks** to make room and restores them when BASIC exits (evicted tasks cold-restart, losing scrollback/program state). A task with thread children is killed instead of swapped.
 
 Because the pool hands out **contiguous** pages, repeated `run`/`exit` of differently-sized tasks can leave the free space split — `? no space in pool` can then appear even though `pool` reports plenty of free pages (compare its `pg` column with a fresh boot). This is an accepted limitation: **[docs/programmers-guide.md](docs/programmers-guide.md) § Pool fragmentation**.
+
+### GordonProlog
+
+```
+run prolog              start with an empty database
+run prolog family       start, and load family.pl
+```
+
+A complete Prolog system on its own screen — the most ambitious program GordonOS runs,
+and the best demonstration of what its overlays make possible:
+
+- **The language** — Edinburgh syntax: facts, rules, lists, operators, quoted atoms,
+  `%` comments; unification, backtracking, `!`, `->`, `;`, `\+`
+- **Grammar rules** — `-->` with terminals, `{Goal}`, `!` and `\+`, run by `phrase/2,3`
+- **Built-ins** — type tests, `functor`/`arg`/`=..`/`copy_term`, `findall`/`bagof`/`setof`,
+  `sort`/`msort`/`keysort`, the standard order and its `@<` family, `append`, `member`,
+  `length`, `between` and the rest of a list library
+- **Arithmetic** — 32-bit integers: `is`, `+ - * / // mod abs sign`, the six comparisons
+- **Interactive programs** — `read/1` reads a term, `get_char/1` a key, `put_char/1` and
+  `write`/`writeq`/`nl`/`tab` print
+- **A 64 KB database** — clauses are compiled into records in an REU file and fetched on
+  demand by first argument; 1,500 facts and 400 rules fit together, and the file is
+  compacted when it fills
+- **A garbage collector** — a sliding collector frees what a running query no longer uses
+- **Files** — `consult`/`load`/`save` of `.pl` text, `listing`; edit programs with `edit`
+- **Overlays** — the interpreter's cold code (15 KB) is ten pieces in `prolog.ovl`, loaded
+  by `overlay.lib` into one 2 KB window as they are needed, so it all runs in 112 pool pages
+- **The missing characters** — `_`, `\`, `{`, `}` and `@` are on shifted keys, drawn by
+  its own font, `prolog.fnt`, which it installs while it runs
+
+Five sample programs ship in the image: `family`, `hanoi`, `lists`, `maths` and `queens`.
+
+Full guide — the language, every built-in, the keyboard, the limits and how standard it
+is: **[docs/prolog.md](docs/prolog.md)**.
 
 ### REU Filesystem
 
@@ -648,8 +695,9 @@ gordon-os/
 │                          pic-format.md, c64_1750_REU_programming_guide.md and the
 │                          lib-*.md call references), the call inventories
 │                          (kernel-call-inventory.md, library-call-inventory.md),
-│                          application guides (gordonbasic.md, gordonpaint.md,
-│                          edit.md, gortris.md, grknoid.md, musedit.md, reufs.md), then
+│                          application guides (gordonbasic.md, prolog.md,
+│                          gordonpaint.md, edit.md, gortris.md, grknoid.md,
+│                          musedit.md, reufs.md), then
 │                          bugs.md (bug history, symptom and fix), features.md,
 │                          limitations.md, future-improvements.md and LICENSE.md,
 │                          and img/ the screenshots every doc embeds
@@ -968,6 +1016,7 @@ gordon-os/
 | [docs/library-call-inventory.md](docs/library-call-inventory.md) | Every library call — its address, what it does, and every call site |
 | [docs/syscall.md](docs/syscall.md) | Syscall reference with calling conventions |
 | [docs/gordonbasic.md](docs/gordonbasic.md) | Use Gordon Basic — language reference, filesystem + graphics commands |
+| [docs/prolog.md](docs/prolog.md) | Use GordonProlog — the language, every built-in, grammar rules, the keyboard and font, the memory limits, and how standard it is |
 | [docs/edit.md](docs/edit.md) | Use the text editor — every key, the document model, and what a save does about failure |
 | [docs/gordonpaint.md](docs/gordonpaint.md) | Use GordonPaint — the 1351 paint program: the band, the tiles, the undo ring, and how it works |
 | [docs/gortris.md](docs/gortris.md) | Play Tetris — the screens and controls, the scoring and level tables, the hi-score editor, and the port's provenance |
@@ -1045,9 +1094,9 @@ For help, suggestions, or code contributions, contact **Besim Atalay** at [besim
 ## Work in Progress
 
 > **What is still open, and where each one stands.** GordonOS is finished enough to build
-> real applications on — `musedit` and GordonPaint are exactly that — and it still has room
-> to grow. The pool is tight at the top end (Gordon BASIC's live footprint is 105 of 115
-> pages, ten pages of margin), and a set of capabilities is designed but not yet built.
+> real applications on — `musedit`, GordonPaint and GordonProlog are exactly that — and it
+> still has room to grow. The pool is tight at the top end (GordonProlog's live footprint
+> is 112 of 115 pages, Gordon BASIC's 105), and a set of capabilities is designed but not yet built.
 > None of them changes how a task is written today.
 
 | Area | Status | Description |

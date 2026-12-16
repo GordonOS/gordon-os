@@ -70,19 +70,19 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full —
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
-- 46 of them have at least one call site in the current source tree; 10 have
+- 47 of them have at least one call site in the current source tree; 9 have
   none.
-- **312 total call sites** found across `src/`.
+- **328 total call sites** found across `src/`.
 
 ## By library
 
 | Library | Note | Calls | Total call sites |
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, lazy | 3 | 3 |
-| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 42 |
+| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 51 |
 | [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 43 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 23 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 30 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
@@ -136,10 +136,10 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kReuWriteAt`](#kreuwriteat) | `$E102` | 14 | 7 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
-| [`kReuDelete`](#kreudelete) | `$E08A` | 13 | 7 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
-| [`kReuCreate`](#kreucreate) | `$E0F9` | 8 | 5 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
-| [`kReuRename`](#kreurename) | `$E0AB` | 4 | 3 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
+| [`kReuWriteAt`](#kreuwriteat) | `$E102` | 17 | 10 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
+| [`kReuDelete`](#kreudelete) | `$E08A` | 16 | 8 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
+| [`kReuCreate`](#kreucreate) | `$E0F9` | 10 | 6 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
+| [`kReuRename`](#kreurename) | `$E0AB` | 5 | 4 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
 | [`kReuSave`](#kreusave) | `$E084` | 2 | 2 | Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area. |
 | [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
 
@@ -147,7 +147,7 @@ No call sites in the current source tree.
 
 `$E102` — Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected.
 
-**14 calls** across 7 file(s):
+**17 calls** across 10 file(s):
 
 | File | Calls |
 |---|---:|
@@ -158,16 +158,20 @@ No call sites in the current source tree.
 | `src/tasks/cmd/copy.inc` | 1 |
 | `src/tasks/cmd/fstest.inc` | 1 |
 | `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/prolog-files.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovc.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovd.inc` | 1 |
 
 ### kReuDelete
 
 `$E08A` — Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away.
 
-**13 calls** across 7 file(s):
+**16 calls** across 8 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 3 |
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
@@ -179,13 +183,14 @@ No call sites in the current source tree.
 
 `$E0F9` — Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below).
 
-**8 calls** across 5 file(s):
+**10 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/tasks/dynamic/musedit.inc` | 2 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 2 |
 | `src/tasks/cmd/copy.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 
@@ -193,13 +198,14 @@ No call sites in the current source tree.
 
 `$E0AB` — Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused).
 
-**4 calls** across 3 file(s):
+**5 calls** across 4 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/tasks/cmd/rename.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 
 ### kReuSave
 
@@ -419,13 +425,13 @@ rejected.
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kByteToHex`](#kbytetohex) | `$E027` | 16 | 4 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
-| [`kStrcmp`](#kstrcmp) | `$E107` | 4 | 4 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
-| [`kReadString`](#kreadstring) | `$E060` | 2 | 2 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
-| [`kStrlen`](#kstrlen) | `$E021` | 1 | 1 | Count the characters in a null-terminated string. |
+| [`kStrcmp`](#kstrcmp) | `$E107` | 7 | 6 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
+| [`kReadString`](#kreadstring) | `$E060` | 3 | 3 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
+| [`kStrcpy`](#kstrcpy) | `$E024` | 2 | 2 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
+| [`kStrlen`](#kstrlen) | `$E021` | 2 | 2 | Count the characters in a null-terminated string. |
 | [`kHexDigit`](#khexdigit) | `$E078` | 0 | 0 | Convert a screen-code hex digit character to its nibble value (0-15). |
 | [`kNibbleToHex`](#knibbletohex) | `$E07B` | 0 | 0 | Convert a nibble (0-15) to its screen-code hex character. |
 | [`kSkipSpaces`](#kskipspaces) | `$E075` | 0 | 0 | Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string). |
-| [`kStrcpy`](#kstrcpy) | `$E024` | 0 | 0 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
 
 ### kByteToHex
 
@@ -444,31 +450,45 @@ rejected.
 
 `$E107` — Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call.
 
-**4 calls** across 4 file(s):
+**7 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
+| `src/tasks/dynamic/prolog.inc` | 2 |
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovr.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kReadString
 
 `$E060` — Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it.
 
-**2 calls** across 2 file(s):
+**3 calls** across 3 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
+
+### kStrcpy
+
+`$E024` — Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator.
+
+**2 calls** across 2 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/prolog-ovr.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kStrlen
 
 `$E021` — Count the characters in a null-terminated string.
 
-**1 calls** across 1 file(s):
+**2 calls** across 2 file(s):
 
 
 ### kHexDigit
@@ -487,12 +507,6 @@ No call sites in the current source tree.
 ### kSkipSpaces
 
 `$E075` — Advance `kPtr` past leading spaces; returns the first non-space char in A (C=1 at end of string).
-
-No call sites in the current source tree.
-
-### kStrcpy
-
-`$E024` — Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator.
 
 No call sites in the current source tree.
 

@@ -71,6 +71,7 @@ $LiveLazy = @{
     'shell'   = @('fsread.lib', 'string.lib')        # the boot target runs "runbatch boot"
     'basic'   = @('fsread.lib', 'fswrite.lib')       # opens its REU working file ("basicwrk")
     'edit'    = @('fsread.lib', 'fswrite.lib', 'string.lib', 'screen.lib')  # opens the document; hex task id
+    'prolog'  = @('string.lib', 'overlay.lib', 'fswrite.lib')  # kReadString at the prompt, kStrcmp on the line; the pieces of prolog.ovl; save/1's writes
     'grview'  = @('fsread.lib')                      # reads the .pic it was given
     'granim'  = @('fsread.lib')                      # opens the film's manifest, streams chunks
     'grpaint' = @('fsread.lib', 'fswrite.lib')       # resolves the band's image ("gpui.bin")
@@ -123,6 +124,11 @@ $LiveMallocFixed = @{
                      # pool may refuse (the cap allows it, the free run may not).
     'copy'   = 4     # scratch block
     'banner' = 2     # row buffer, also the entry-name buffer
+    'prolog' = 47    # three blocks: the interpreter's (the atom table, the heap of 3,328
+                     #   cells, the bitmap, the trail and the choice stack), the clause
+                     #   database's and the environment stack's, each rounded up to whole
+                     #   pages (prolog-data.inc's PL_BLOCK_PAGES + PL_DB_PAGES +
+                     #   PL_ENV_PAGES, which an .assert there ties to this)
 }
 
 function Get-HeaderField([string]$Path, [int]$Offset) {

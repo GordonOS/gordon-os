@@ -272,18 +272,20 @@ scGo:
     bne scAlloc
     jmp scNoBuf
 scAlloc:
-    // Buffer decision for slot X:
-    //   old buffer, same size  -> reuse it, zeroed (no bump-alloc churn)
-    //   old buffer, wrong size -> push the old buffer onto the orphan
-    //   free-list so it stays recyclable, then scavenge a same-size
-    //   buffer from any dead slot / the free-list, else allocate fresh.
-    //   The heap never rewinds, so without the free-list mixed-size
-    //   churn strands dead buffers forever ("? instance heap full"
-    //   even with free task slots).
+    // Buffer decision for slot X. A buffer's recorded size (taskDataSize)
+    // is its CAPACITY, at least the data_size it was allocated for:
+    //   old buffer, capacity >= data_size -> reuse it, zeroed (no churn)
+    //   capacity too small -> push the old buffer onto the orphan
+    //   free-list so it stays recyclable, then scavenge a buffer of at
+    //   least data_size from any dead slot / the free-list, else allocate
+    //   fresh. The heap never rewinds, so without the free-list mixed-size
+    //   churn strands dead buffers forever ("? instance heap full" even
+    //   with free task slots). A capacity is never reduced, so a buffer a
+    //   small task borrows still serves a large one afterwards.
     lda taskDataSize,x
     cmp kArg+1
-    bne scPush                  // no/mismatched buffer -> push + scavenge
-    jmp scZeroBuf               // same size -> reuse (too far to branch)
+    bcc scPush                  // too small -> push + scavenge
+    jmp scZeroBuf               // big enough -> reuse (too far to branch)
 scPush:
     // Push slot X's old buffer onto the free-list. Size 0 pushes a
     // harmless (0,0,0) no-op entry. Full list -> old buffer is orphaned.
@@ -303,16 +305,17 @@ scPushNext:
     bpl scPushLp
     // list full -> fall into scScan (old buffer orphaned, pre-fix behaviour)
 scScan:
-    // Scavenge: adopt a same-size buffer from ANY dead slot (never
-    // touch live/paused/swapped slots). Exhaustion tries the free-list.
+    // Scavenge: adopt a buffer of at least data_size from ANY dead slot
+    // (never touch live/paused/swapped slots). Exhaustion tries the
+    // free-list.
     ldy #MAX_TASKS-1
 scScanLp:
     lda taskState,y
     bne scScanNext
     lda taskDataSize,y
     cmp kArg+1
-    bne scScanNext
-    sta taskDataSize,x          // A == kArg+1 (cmp matched)
+    bcc scScanNext
+    sta taskDataSize,x          // A = the donor's capacity (>= the request)
     // donor found -- adopt its buffer, clear its ownership record so a
     // future spawn into slot Y can't double-own this buffer
     lda taskDataPtrLo,y
@@ -339,13 +342,13 @@ scScanNext:
 .label spawnPieceEnd = *
 .pc = $0FCC
 scFree:
-    // No dead-slot donor -- take an orphaned buffer of this size from
-    // the free-list, else fall into the fresh bump-allocation.
+    // No dead-slot donor -- take an orphaned buffer of at least this size
+    // from the free-list, else fall into the fresh bump-allocation.
     ldy #FREE_LIST_ENTRIES-1
 scFreeLp:
     lda freeListSize,y
     cmp kArg+1
-    beq scFreeHit               // forward ~80B -- within branch range
+    bcs scFreeHit               // forward ~80B -- within branch range
     dey
     bpl scFreeLp
     // fall into scFresh -- nothing recyclable
@@ -386,9 +389,9 @@ scOverflow:
     sec
     rts
 scFreeHit:
-    // Free-list hit -- adopt the orphaned buffer (A already = size from
-    // the cmp that matched), clear its entry so it can't be handed out
-    // twice.
+    // Free-list hit -- adopt the orphaned buffer (A already = the entry's
+    // capacity from the cmp that matched), clear its entry so it can't be
+    // handed out twice.
     sta taskDataSize,x
     lda freeListLo,y
     sta taskDataPtrLo,x
@@ -399,7 +402,7 @@ scFreeHit:
     // fall into scZeroBuf (zero the recycled buffer)
 scZeroBuf:
     // Zero-initialize the buffer at taskDataPtrLo/Hi,x using dataPtr
-    // as temp (reuses a dead slot's same-size buffer).
+    // as temp (reuses a dead slot's buffer).
     lda dataPtr; pha
     lda dataPtr+1; pha          // save caller's dataPtr
     lda taskDataPtrLo,x; sta dataPtr

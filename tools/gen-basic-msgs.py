@@ -46,6 +46,18 @@ ERRORS = ["NF", "SN", "RG", "OD", "FC", "OV", "OM", "US", "BS", "DD", "D0", "ID"
           "TM", "LS", "ST", "CN", "UF", "LD", "IQ"]
 
 
+def write_if_changed(path, data):
+    """Write `data` to `path` unless the file holds exactly that already."""
+    try:
+        with open(path, "rb") as fh:
+            if fh.read() == data:
+                return
+    except OSError:
+        pass
+    with open(path, "wb") as fh:
+        fh.write(data)
+
+
 def screencode(text):
     """The bytes .text emits under screencode_mixed: a lower-case letter is $01-$1A,
     every other character in the mapped set is its own ASCII code."""
@@ -181,10 +193,10 @@ def main():
         print("gen-basic-msgs: OK (%d messages, %d bytes)" % (len(msgs), len(blob)))
         return 0
 
-    with open(INC, "w", encoding="ascii", newline="\n") as fh:
-        fh.write(inc)
-    with open(BIN, "wb") as fh:
-        fh.write(blob)
+    # an unchanged file is not rewritten: the kernel's sources are watched (VS64's
+    # autoBuild rebuilds build/ on a change, and the VICE labels with it)
+    write_if_changed(INC, inc.encode("ascii"))
+    write_if_changed(BIN, blob)
     print("gen-basic-msgs: wrote %d messages, %d bytes" % (len(msgs), len(blob)))
     return 0
 

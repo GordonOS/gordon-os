@@ -32,7 +32,7 @@ task build when a `libMask` does not cover it.
 | Task | Declares |
 |---|---|
 | shell, `banner`, `dir`, `type`, `granim`, `grview`, `pan`, `ticker` | `fsread.lib` |
-| `format`, `rename`, `gortris`, `grknoid` | `fswrite.lib` |
+| `format`, `rename`, `gortris`, `grknoid`, `prolog` (it reads through the resident `kReuFindFile` and `kReuDmaRange`) | `fswrite.lib` |
 | `basic`, `copy`, `del`, `edit`, `fstest`, `grpaint`, `musedit` | both |
 
 ## Calling

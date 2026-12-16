@@ -175,8 +175,12 @@ shRequest:
     jmp shPrev
 shReqNot1:
     cmp #2
-    bne shReqComp
+    bne shReqNot2
     jmp shNext
+shReqNot2:
+    cmp #4                      // RUN/STOP: the shell's line carries on (the call
+    bne shReqComp               // with the same buffer resumes it)
+    jmp shRead
 shReqComp:
     jmp shCompl                 // 3: the left-arrow key
 shellHasInput:

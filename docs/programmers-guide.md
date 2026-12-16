@@ -2447,7 +2447,7 @@ The exit releases the surface, so an instance that ends needs no teardown:
 |---|---|
 | **No absolute-addressed mutable state** | All variables must be at `(dataPtr),y` offsets. `.byte`/`.fill` at fixed addresses are shared by all instances. |
 | **Constant data is safe to share** | `.text` strings, lookup tables, etc. are read-only — no special handling needed. |
-| **Bump allocator + size-class scavenge** | Instance data is bump-allocated from a 704B heap (`$1D40-$1FFF`) that never rewinds. On spawn, `spawnCore` first reuses the slot's own same-size buffer, then **scavenges a same-size buffer from any dead task slot** before bumping the heap — so mixed-size churn recycles dead buffers instead of stranding them. Only when no recyclable buffer exists does the heap grow; `spawn` returns C=1, `kArg=1` when it genuinely fills (rare). `kDynLoad` maps spawn failures to loader errors 12 (`? instance heap full`) and 13 (`? no free task slots`). |
+| **Bump allocator + capacity scavenge** | Instance data is bump-allocated from a 704B heap (`$1D40-$1FFF`) that never rewinds. A buffer's recorded size is its **capacity** (`taskDataSize`): at least the `data_size` it was allocated for, and never reduced. On spawn, `spawnCore` reuses the slot's own buffer when its capacity covers the request, else **scavenges any dead task slot's buffer with a capacity that covers it** and then the orphan free-list, before bumping the heap — so mixed-size churn recycles dead buffers instead of stranding them, and a buffer a small task borrows still serves a large one once it is free. Only when no buffer that fits exists does the heap grow; `spawn` returns C=1, `kArg=1` when it genuinely fills. `kDynLoad` maps spawn failures to loader errors 12 (`? instance heap full`) and 13 (`? no free task slots`). |
 | **`kbFocus` gating** | Only one task reads keyboard at a time. `kReadString`/`kScanKeyboard` return empty if not focused. |
 | **`kSwitchView` takes keyboard focus** | When a new shell spawns, it takes `kbFocus` — the previous shell gets `Y=0` from `kReadString` and yields. |
 | **Stack is per-instance** | Already handled by kernel. JSR/RTS/local variables are safe. |
@@ -2707,12 +2707,20 @@ copies the framebuffer verbatim.
 | `$20-$3F` | space, digits, punctuation |
 | `$00` | '@' — and the F-keys share its code |
 | `$1B-$1F` | `S↑` `[` `]` `£` `←` |
-| `$80+` | the kernel's special keys: `$80` DEL, `$81` RETURN, `$82` HOME, `$83` STOP, `$84`/`$86` CRSR, `$85`/`$87` the shifted pair |
+| `$5D` | the vertical bar (SHIFT+`+`), the Prolog reader's list-tail bar; `gordon.fnt` draws it there |
+| `$60` | `_` (SHIFT+`-`), drawn only by `prolog.fnt` — blank in `gordon.fnt` |
+| `$6A` | `}` (SHIFT+up-arrow), drawn only by `prolog.fnt` — `gordon.fnt` repeats its `$67` graphic there |
+| `$74` | `{` (SHIFT+`*`), drawn only by `prolog.fnt` — `gordon.fnt` repeats its `$65` graphic there |
+| `$A0` | `\` (SHIFT+`=`), drawn only by `prolog.fnt` — a solid block in `gordon.fnt` |
+| `$DE` | `@` (SHIFT+`@`), drawn only by `prolog.fnt` — `gordon.fnt` repeats its `$66` graphic there |
+| `$80-$87` | the kernel's special keys: `$80` DEL, `$81` RETURN, `$82` HOME, `$83` STOP, `$84`/`$86` CRSR, `$85`/`$87` the shifted pair |
 
 A filter written from PETSCII habit — `cmp #$20 / bcc reject` — throws away
 **every unshifted letter**: the field silently ignores the keyboard. Test the
 letters explicitly (`$01-$1A` and `$41-$5A`), and reject `$00`, `$1B-$1F` and
-`$80+`; `gtHnLoop` in `gortris.inc` is the worked example.
+`$80-$87` (the special keys; `$88` and up are characters, which is how
+`kReadString` tells them apart); `gtHnLoop` in `gortris.inc` is the worked
+example.
 
 ### Reading the joystick
 

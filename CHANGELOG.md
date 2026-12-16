@@ -9,7 +9,66 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the sixth preview.
+Latest release: `v1.2pr` — the seventh preview.
+
+---
+
+## v1.2pr — 2026-12-16 (preview release 7)
+
+**GordonProlog** — the OS's crowning achievement: a serious programming language,
+written from scratch for the 6502 and built on everything the OS offers. `ver` still
+prints `v1.2pr` and `TASK_ABI` is still **9**; the kernel changes five key-table values
+and nothing else.
+
+**The language** (`run prolog [program]`, [docs/prolog.md](docs/prolog.md))
+
+- Edinburgh syntax and a fixed standard operator table; unification, backtracking, `!`,
+  `->`, `;`, `\+`, `call/1`, `once/1`
+- the type tests, `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2`,
+  `==`, `compare/3` and the standard order's `@<` `@>` `@=<` `@>=`
+- `findall/3`, `bagof/3`, `setof/3`; `sort/2`, `msort/2`, `keysort/2`; a list library
+  (`append`, `member`, `length`, `reverse`, `nth0`, `nth1`, `last`, `select`,
+  `sum_list`, `max_list`, `between`)
+- 32-bit integer arithmetic: `is/2`, `+ - * / // mod abs sign`, the six comparisons
+- grammar rules: `-->` with terminals, `{Goal}`, `!`, `\+`, `;`, `->`, run by
+  `phrase/2,3`
+- `assert`, `asserta`, `retract`, `retractall`, `abolish`, `clause/2`
+- `read/1`, `get_char/1`, `put_char/1`, `write/1`, `writeq/1`, `print/1`, `nl/0`, `tab/1`
+- `consult`, `load`, `save` and `listing` of `.pl` text files; five sample programs in
+  the image (`family`, `hanoi`, `lists`, `maths`, `queens`)
+
+**How it fits**
+
+- the interpreter's 15 KB of cold code is ten overlay pieces in `prolog.ovl`, taking
+  turns in one 2 KB window through `overlay.lib`: the whole system runs in 112 of the
+  pool's 115 pages
+- clauses are compiled into records in `prolog.db`, a 64 KB REU file, fetched by first
+  argument when a call could match them and compacted when the file fills: 1,500 facts
+  and 400 rules fit together
+- a sliding garbage collector frees what a running query no longer uses; the heap holds
+  3,328 cells, the environment stack 128 frames, the predicate table 95 user predicates
+- `prolog.fnt` (`gordon.fnt` plus five glyphs) is installed while Prolog runs, and
+  SHIFT with `-`, `=`, `*`, up-arrow and `@` types `_`, `\`, `{`, `}` and `@` in every
+  task; `setfont prolog` shows them in `edit` and `type`
+
+**Fixes**
+
+- a long session could not start `prolog`: the 704-byte instance heap still held dead
+  buffers (the shell's own commands, `basic` and a `musedit` pair leave sizes nothing
+  asks for again), and the spawn scavenge matched them on exact size. A dead slot's
+  buffer or an orphan free-list entry now serves any request its capacity covers, so
+  `run prolog` starts at the end of the smoke session (its entry is in
+  [docs/bugs.md](docs/bugs.md))
+
+**Tests**
+
+- seventeen py65 tests cover the reader, unification, the solver, the built-ins, the
+  arithmetic, the console, the collector, the files, the limits, the database file,
+  grammar rules, input and the font, and a corpus of programs checks every answer against reference answers
+- the VICE smoke session ends with `run prolog` (the banner, `X is 2 + 3 * 4.` answered
+  `X = 14.`, `halt.` back at the shell), `tests/py65/prolog_bench.py` times a benchmark
+  corpus — about 40 to 50 logical inferences a second — and `docs/prolog.md` records
+  the measurements
 
 ---
 

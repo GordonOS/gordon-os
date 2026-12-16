@@ -3993,3 +3993,323 @@
         .word overlaylibFixups.get(f)
     }
     .word $FFFF
+
+// --- prolog - the Prolog interpreter (docs/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; a typed line is a query: the solver, the clause database and the built-ins, with a Prolog prelude ---
+.var prologBase     = LoadBinary("../tasks-out/temp/prolog.base.bin")
+.var prologShift    = LoadBinary("../tasks-out/temp/prolog.shift.bin")
+.var prologCheck    = LoadBinary("../tasks-out/temp/prolog.check.bin")
+.var prologNameLen  = prologBase.get(12)
+.var prologCodeSize = prologBase.getSize() - 256
+.var prologFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < prologBase.getSize(); i++) {
+    .if (((prologShift.get(i) & $FF) - (prologBase.get(i) & $FF)) == 1) {
+        .eval prologFixups.add(i - 256)
+    }
+}
+.print "prolog: " + prologCodeSize + " bytes of code, " + prologFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < prologFixups.size(); f++) {
+    .var idx = 256 + prologFixups.get(f)
+    .if ((((prologBase.get(idx) & $FF) + 2) & $FF) != (prologCheck.get(idx) & $FF)) {
+        .error "prolog: fixup verify failed at code offset " + prologFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var prologFi = 0
+.for (var i = 256; i < prologBase.getSize(); i++) {
+    .if ((prologFi < prologFixups.size()) && (i - 256 == prologFixups.get(prologFi))) {
+        .eval prologFi++
+    } else {
+        .if ((prologBase.get(i) & $FF) != (prologCheck.get(i) & $FF)) {
+            .error "prolog: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "prolog: relocation verification OK"
+
+// --- overlays (writing-relocatable-tasks.md section 16) ---
+.var prologMeta     = LoadBinary("../tasks-out/temp/prolog.ovmeta.base.bin")
+.var prologWinOff   = (prologMeta.get(0) & $FF) | ((prologMeta.get(1) & $FF) << 8)
+.var prologStampOff = (prologMeta.get(2) & $FF) | ((prologMeta.get(3) & $FF) << 8)
+.var prologWinSize  = (prologMeta.get(4) & $FF) | ((prologMeta.get(5) & $FF) << 8)
+.var prologWinEnd   = (prologMeta.get(20) & $FF) | ((prologMeta.get(21) & $FF) << 8)
+.if (prologWinEnd - prologWinOff != prologWinSize) { .error "prolog: the window reserves " + (prologWinEnd - prologWinOff) + " bytes, not the manifest's " + prologWinSize }
+.if (prologWinOff + prologWinSize > prologCodeSize) { .error "prolog: the window runs past the code" }
+.if (prologStampOff + 2 > prologCodeSize) { .error "prolog: the stamp word is not in the code" }
+.if ((prologStampOff + 2 > prologWinOff) && (prologStampOff < prologWinOff + prologWinSize)) { .error "prolog: the stamp word is inside the window" }
+.var prologOvBodies = List()
+.var prologOvFix    = List()
+.var prologOv0Base  = LoadBinary("../tasks-out/temp/prolog.ov0.base.bin")
+.var prologOv0Shift = LoadBinary("../tasks-out/temp/prolog.ov0.shift.bin")
+.var prologOv0Check = LoadBinary("../tasks-out/temp/prolog.ov0.check.bin")
+.var prologOv0Fix   = List()
+.if (prologOv0Base.getSize() > prologWinSize) { .error "prolog: overlay 0 is longer than the window" }
+.for (var i = 0; i < prologOv0Base.getSize(); i++) {
+    .if (((prologOv0Shift.get(i) & $FF) - (prologOv0Base.get(i) & $FF)) == 1) { .eval prologOv0Fix.add(i) }
+}
+.var prologOv0Fi = 0
+.for (var i = 0; i < prologOv0Base.getSize(); i++) {
+    .if ((prologOv0Fi < prologOv0Fix.size()) && (i == prologOv0Fix.get(prologOv0Fi))) {
+        .if ((((prologOv0Base.get(i) & $FF) + 2) & $FF) != (prologOv0Check.get(i) & $FF)) { .error "prolog: overlay 0 fixup verify failed at offset " + i }
+        .eval prologOv0Fi++
+    } else {
+        .if ((prologOv0Base.get(i) & $FF) != (prologOv0Check.get(i) & $FF)) { .error "prolog: overlay 0 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv0Base)
+.eval prologOvFix.add(prologOv0Fix)
+.print "prolog: overlay 0: " + prologOv0Base.getSize() + " bytes, " + prologOv0Fix.size() + " fixups, relocation verification OK"
+.var prologOv1Base  = LoadBinary("../tasks-out/temp/prolog.ov1.base.bin")
+.var prologOv1Shift = LoadBinary("../tasks-out/temp/prolog.ov1.shift.bin")
+.var prologOv1Check = LoadBinary("../tasks-out/temp/prolog.ov1.check.bin")
+.var prologOv1Fix   = List()
+.if (prologOv1Base.getSize() > prologWinSize) { .error "prolog: overlay 1 is longer than the window" }
+.for (var i = 0; i < prologOv1Base.getSize(); i++) {
+    .if (((prologOv1Shift.get(i) & $FF) - (prologOv1Base.get(i) & $FF)) == 1) { .eval prologOv1Fix.add(i) }
+}
+.var prologOv1Fi = 0
+.for (var i = 0; i < prologOv1Base.getSize(); i++) {
+    .if ((prologOv1Fi < prologOv1Fix.size()) && (i == prologOv1Fix.get(prologOv1Fi))) {
+        .if ((((prologOv1Base.get(i) & $FF) + 2) & $FF) != (prologOv1Check.get(i) & $FF)) { .error "prolog: overlay 1 fixup verify failed at offset " + i }
+        .eval prologOv1Fi++
+    } else {
+        .if ((prologOv1Base.get(i) & $FF) != (prologOv1Check.get(i) & $FF)) { .error "prolog: overlay 1 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv1Base)
+.eval prologOvFix.add(prologOv1Fix)
+.print "prolog: overlay 1: " + prologOv1Base.getSize() + " bytes, " + prologOv1Fix.size() + " fixups, relocation verification OK"
+.var prologOv2Base  = LoadBinary("../tasks-out/temp/prolog.ov2.base.bin")
+.var prologOv2Shift = LoadBinary("../tasks-out/temp/prolog.ov2.shift.bin")
+.var prologOv2Check = LoadBinary("../tasks-out/temp/prolog.ov2.check.bin")
+.var prologOv2Fix   = List()
+.if (prologOv2Base.getSize() > prologWinSize) { .error "prolog: overlay 2 is longer than the window" }
+.for (var i = 0; i < prologOv2Base.getSize(); i++) {
+    .if (((prologOv2Shift.get(i) & $FF) - (prologOv2Base.get(i) & $FF)) == 1) { .eval prologOv2Fix.add(i) }
+}
+.var prologOv2Fi = 0
+.for (var i = 0; i < prologOv2Base.getSize(); i++) {
+    .if ((prologOv2Fi < prologOv2Fix.size()) && (i == prologOv2Fix.get(prologOv2Fi))) {
+        .if ((((prologOv2Base.get(i) & $FF) + 2) & $FF) != (prologOv2Check.get(i) & $FF)) { .error "prolog: overlay 2 fixup verify failed at offset " + i }
+        .eval prologOv2Fi++
+    } else {
+        .if ((prologOv2Base.get(i) & $FF) != (prologOv2Check.get(i) & $FF)) { .error "prolog: overlay 2 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv2Base)
+.eval prologOvFix.add(prologOv2Fix)
+.print "prolog: overlay 2: " + prologOv2Base.getSize() + " bytes, " + prologOv2Fix.size() + " fixups, relocation verification OK"
+.var prologOv3Base  = LoadBinary("../tasks-out/temp/prolog.ov3.base.bin")
+.var prologOv3Shift = LoadBinary("../tasks-out/temp/prolog.ov3.shift.bin")
+.var prologOv3Check = LoadBinary("../tasks-out/temp/prolog.ov3.check.bin")
+.var prologOv3Fix   = List()
+.if (prologOv3Base.getSize() > prologWinSize) { .error "prolog: overlay 3 is longer than the window" }
+.for (var i = 0; i < prologOv3Base.getSize(); i++) {
+    .if (((prologOv3Shift.get(i) & $FF) - (prologOv3Base.get(i) & $FF)) == 1) { .eval prologOv3Fix.add(i) }
+}
+.var prologOv3Fi = 0
+.for (var i = 0; i < prologOv3Base.getSize(); i++) {
+    .if ((prologOv3Fi < prologOv3Fix.size()) && (i == prologOv3Fix.get(prologOv3Fi))) {
+        .if ((((prologOv3Base.get(i) & $FF) + 2) & $FF) != (prologOv3Check.get(i) & $FF)) { .error "prolog: overlay 3 fixup verify failed at offset " + i }
+        .eval prologOv3Fi++
+    } else {
+        .if ((prologOv3Base.get(i) & $FF) != (prologOv3Check.get(i) & $FF)) { .error "prolog: overlay 3 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv3Base)
+.eval prologOvFix.add(prologOv3Fix)
+.print "prolog: overlay 3: " + prologOv3Base.getSize() + " bytes, " + prologOv3Fix.size() + " fixups, relocation verification OK"
+.var prologOv4Base  = LoadBinary("../tasks-out/temp/prolog.ov4.base.bin")
+.var prologOv4Shift = LoadBinary("../tasks-out/temp/prolog.ov4.shift.bin")
+.var prologOv4Check = LoadBinary("../tasks-out/temp/prolog.ov4.check.bin")
+.var prologOv4Fix   = List()
+.if (prologOv4Base.getSize() > prologWinSize) { .error "prolog: overlay 4 is longer than the window" }
+.for (var i = 0; i < prologOv4Base.getSize(); i++) {
+    .if (((prologOv4Shift.get(i) & $FF) - (prologOv4Base.get(i) & $FF)) == 1) { .eval prologOv4Fix.add(i) }
+}
+.var prologOv4Fi = 0
+.for (var i = 0; i < prologOv4Base.getSize(); i++) {
+    .if ((prologOv4Fi < prologOv4Fix.size()) && (i == prologOv4Fix.get(prologOv4Fi))) {
+        .if ((((prologOv4Base.get(i) & $FF) + 2) & $FF) != (prologOv4Check.get(i) & $FF)) { .error "prolog: overlay 4 fixup verify failed at offset " + i }
+        .eval prologOv4Fi++
+    } else {
+        .if ((prologOv4Base.get(i) & $FF) != (prologOv4Check.get(i) & $FF)) { .error "prolog: overlay 4 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv4Base)
+.eval prologOvFix.add(prologOv4Fix)
+.print "prolog: overlay 4: " + prologOv4Base.getSize() + " bytes, " + prologOv4Fix.size() + " fixups, relocation verification OK"
+.var prologOv5Base  = LoadBinary("../tasks-out/temp/prolog.ov5.base.bin")
+.var prologOv5Shift = LoadBinary("../tasks-out/temp/prolog.ov5.shift.bin")
+.var prologOv5Check = LoadBinary("../tasks-out/temp/prolog.ov5.check.bin")
+.var prologOv5Fix   = List()
+.if (prologOv5Base.getSize() > prologWinSize) { .error "prolog: overlay 5 is longer than the window" }
+.for (var i = 0; i < prologOv5Base.getSize(); i++) {
+    .if (((prologOv5Shift.get(i) & $FF) - (prologOv5Base.get(i) & $FF)) == 1) { .eval prologOv5Fix.add(i) }
+}
+.var prologOv5Fi = 0
+.for (var i = 0; i < prologOv5Base.getSize(); i++) {
+    .if ((prologOv5Fi < prologOv5Fix.size()) && (i == prologOv5Fix.get(prologOv5Fi))) {
+        .if ((((prologOv5Base.get(i) & $FF) + 2) & $FF) != (prologOv5Check.get(i) & $FF)) { .error "prolog: overlay 5 fixup verify failed at offset " + i }
+        .eval prologOv5Fi++
+    } else {
+        .if ((prologOv5Base.get(i) & $FF) != (prologOv5Check.get(i) & $FF)) { .error "prolog: overlay 5 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv5Base)
+.eval prologOvFix.add(prologOv5Fix)
+.print "prolog: overlay 5: " + prologOv5Base.getSize() + " bytes, " + prologOv5Fix.size() + " fixups, relocation verification OK"
+.var prologOv6Base  = LoadBinary("../tasks-out/temp/prolog.ov6.base.bin")
+.var prologOv6Shift = LoadBinary("../tasks-out/temp/prolog.ov6.shift.bin")
+.var prologOv6Check = LoadBinary("../tasks-out/temp/prolog.ov6.check.bin")
+.var prologOv6Fix   = List()
+.if (prologOv6Base.getSize() > prologWinSize) { .error "prolog: overlay 6 is longer than the window" }
+.for (var i = 0; i < prologOv6Base.getSize(); i++) {
+    .if (((prologOv6Shift.get(i) & $FF) - (prologOv6Base.get(i) & $FF)) == 1) { .eval prologOv6Fix.add(i) }
+}
+.var prologOv6Fi = 0
+.for (var i = 0; i < prologOv6Base.getSize(); i++) {
+    .if ((prologOv6Fi < prologOv6Fix.size()) && (i == prologOv6Fix.get(prologOv6Fi))) {
+        .if ((((prologOv6Base.get(i) & $FF) + 2) & $FF) != (prologOv6Check.get(i) & $FF)) { .error "prolog: overlay 6 fixup verify failed at offset " + i }
+        .eval prologOv6Fi++
+    } else {
+        .if ((prologOv6Base.get(i) & $FF) != (prologOv6Check.get(i) & $FF)) { .error "prolog: overlay 6 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv6Base)
+.eval prologOvFix.add(prologOv6Fix)
+.print "prolog: overlay 6: " + prologOv6Base.getSize() + " bytes, " + prologOv6Fix.size() + " fixups, relocation verification OK"
+.var prologOv7Base  = LoadBinary("../tasks-out/temp/prolog.ov7.base.bin")
+.var prologOv7Shift = LoadBinary("../tasks-out/temp/prolog.ov7.shift.bin")
+.var prologOv7Check = LoadBinary("../tasks-out/temp/prolog.ov7.check.bin")
+.var prologOv7Fix   = List()
+.if (prologOv7Base.getSize() > prologWinSize) { .error "prolog: overlay 7 is longer than the window" }
+.for (var i = 0; i < prologOv7Base.getSize(); i++) {
+    .if (((prologOv7Shift.get(i) & $FF) - (prologOv7Base.get(i) & $FF)) == 1) { .eval prologOv7Fix.add(i) }
+}
+.var prologOv7Fi = 0
+.for (var i = 0; i < prologOv7Base.getSize(); i++) {
+    .if ((prologOv7Fi < prologOv7Fix.size()) && (i == prologOv7Fix.get(prologOv7Fi))) {
+        .if ((((prologOv7Base.get(i) & $FF) + 2) & $FF) != (prologOv7Check.get(i) & $FF)) { .error "prolog: overlay 7 fixup verify failed at offset " + i }
+        .eval prologOv7Fi++
+    } else {
+        .if ((prologOv7Base.get(i) & $FF) != (prologOv7Check.get(i) & $FF)) { .error "prolog: overlay 7 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv7Base)
+.eval prologOvFix.add(prologOv7Fix)
+.print "prolog: overlay 7: " + prologOv7Base.getSize() + " bytes, " + prologOv7Fix.size() + " fixups, relocation verification OK"
+.var prologOv8Base  = LoadBinary("../tasks-out/temp/prolog.ov8.base.bin")
+.var prologOv8Shift = LoadBinary("../tasks-out/temp/prolog.ov8.shift.bin")
+.var prologOv8Check = LoadBinary("../tasks-out/temp/prolog.ov8.check.bin")
+.var prologOv8Fix   = List()
+.if (prologOv8Base.getSize() > prologWinSize) { .error "prolog: overlay 8 is longer than the window" }
+.for (var i = 0; i < prologOv8Base.getSize(); i++) {
+    .if (((prologOv8Shift.get(i) & $FF) - (prologOv8Base.get(i) & $FF)) == 1) { .eval prologOv8Fix.add(i) }
+}
+.var prologOv8Fi = 0
+.for (var i = 0; i < prologOv8Base.getSize(); i++) {
+    .if ((prologOv8Fi < prologOv8Fix.size()) && (i == prologOv8Fix.get(prologOv8Fi))) {
+        .if ((((prologOv8Base.get(i) & $FF) + 2) & $FF) != (prologOv8Check.get(i) & $FF)) { .error "prolog: overlay 8 fixup verify failed at offset " + i }
+        .eval prologOv8Fi++
+    } else {
+        .if ((prologOv8Base.get(i) & $FF) != (prologOv8Check.get(i) & $FF)) { .error "prolog: overlay 8 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv8Base)
+.eval prologOvFix.add(prologOv8Fix)
+.print "prolog: overlay 8: " + prologOv8Base.getSize() + " bytes, " + prologOv8Fix.size() + " fixups, relocation verification OK"
+.var prologOv9Base  = LoadBinary("../tasks-out/temp/prolog.ov9.base.bin")
+.var prologOv9Shift = LoadBinary("../tasks-out/temp/prolog.ov9.shift.bin")
+.var prologOv9Check = LoadBinary("../tasks-out/temp/prolog.ov9.check.bin")
+.var prologOv9Fix   = List()
+.if (prologOv9Base.getSize() > prologWinSize) { .error "prolog: overlay 9 is longer than the window" }
+.for (var i = 0; i < prologOv9Base.getSize(); i++) {
+    .if (((prologOv9Shift.get(i) & $FF) - (prologOv9Base.get(i) & $FF)) == 1) { .eval prologOv9Fix.add(i) }
+}
+.var prologOv9Fi = 0
+.for (var i = 0; i < prologOv9Base.getSize(); i++) {
+    .if ((prologOv9Fi < prologOv9Fix.size()) && (i == prologOv9Fix.get(prologOv9Fi))) {
+        .if ((((prologOv9Base.get(i) & $FF) + 2) & $FF) != (prologOv9Check.get(i) & $FF)) { .error "prolog: overlay 9 fixup verify failed at offset " + i }
+        .eval prologOv9Fi++
+    } else {
+        .if ((prologOv9Base.get(i) & $FF) != (prologOv9Check.get(i) & $FF)) { .error "prolog: overlay 9 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv9Base)
+.eval prologOvFix.add(prologOv9Fix)
+.print "prolog: overlay 9: " + prologOv9Base.getSize() + " bytes, " + prologOv9Fix.size() + " fixups, relocation verification OK"
+// the build stamp: a 16-bit rotate-and-add over the code (stamp word zero) and
+// every overlay body; the task compares its copy with the directory's
+.var prologStamp = 0
+.for (var i = 0; i < prologCodeSize; i++) { .eval prologStamp = (((prologStamp << 1) | (prologStamp >> 15)) + (prologBase.get(256 + i) & $FF)) & $FFFF }
+.for (var k = 0; k < prologOvBodies.size(); k++) {
+    .var b = prologOvBodies.get(k)
+    .for (var i = 0; i < b.getSize(); i++) { .eval prologStamp = (((prologStamp << 1) | (prologStamp >> 15)) + (b.get(i) & $FF)) & $FFFF }
+}
+.if (prologStamp == 0) { .eval prologStamp = 1 }
+.print "prolog: 10 overlays, window " + prologWinSize + " bytes at code offset " + prologWinOff + ", stamp $" + toHexString(prologStamp)
+
+.segmentdef prologFinal [outBin="../tasks-out/prolog.bin"]
+.segment prologFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, prologBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + prologNameLen, prologBase.get(2 + i)      // flags..name
+    .word prologFixups.size()                          // fixup count (16-bit)
+    .word 256 + prologCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + prologNameLen > 255) {
+        .error "prolog: header overflow"
+    }
+    .fill 255 - (17 + prologNameLen), 0                // pad up to the version byte
+    .byte prologBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    // code body, with the build stamp in the task's stamp word
+    .fill prologCodeSize, (i == prologStampOff) ? <prologStamp : ((i == prologStampOff + 1) ? >prologStamp : prologBase.get(256 + i))
+    .for (var f = 0; f < prologFixups.size(); f++) {
+        .word prologFixups.get(f)
+    }
+    .word $FFFF
+
+// --- the overlay files ---
+.var prologOvFileOf = List().add(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+.var prologOvPos = List()
+.var prologFilePos = List().add(8 + 9 * prologOvBodies.size())
+.for (var k = 0; k < prologOvBodies.size(); k++) {
+    .var f = prologOvFileOf.get(k)
+    .eval prologOvPos.add(prologFilePos.get(f))
+    .eval prologFilePos.set(f, prologFilePos.get(f) + prologOvBodies.get(k).getSize() + 2 * prologOvFix.get(k).size() + 2)
+}
+.for (var f = 0; f < prologFilePos.size(); f++) {
+    .if (prologFilePos.get(f) > $FFFF) { .error "prolog: overlay file " + f + " is over 64 KB (an REU FS file's size is 16-bit)" }
+}
+.segmentdef prologOvl0 [outBin="../tasks-out/prolog.ovl"]
+.segment prologOvl0
+    .byte $4F, $56                                  // O, V
+    .word prologStamp
+    .byte prologOvBodies.size()
+    .word prologWinSize
+    .byte 1
+    .for (var k = 0; k < prologOvBodies.size(); k++) {
+        .var len = prologOvBodies.get(k).getSize()
+        .byte prologOvFileOf.get(k)
+        .word prologOvPos.get(k), len, prologOvPos.get(k) + len, prologOvFix.get(k).size()
+    }
+    .for (var k = 0; k < prologOvBodies.size(); k++) {
+        .if (prologOvFileOf.get(k) == 0) {
+            .var b = prologOvBodies.get(k)
+            .fill b.getSize(), b.get(i)
+            .var fx = prologOvFix.get(k)
+            .for (var x = 0; x < fx.size(); x++) { .word fx.get(x) }
+            .word $FFFF
+        }
+    }

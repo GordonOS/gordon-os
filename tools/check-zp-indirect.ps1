@@ -12,8 +12,9 @@
 # a different instruction with a different meaning.
 #
 # The rule enforced here is the checkable one: every name in an indirect operand
-# must resolve BELOW $100 -- from a zero-page .const or .label in the sources, from
-# an assembled symbol file, or through a .const chain that ends at one of those. The
+# must resolve BELOW $100 -- from a zero-page .const or .label in the sources (a
+# `.label name = BASE+N` in a zero-page block counts as a constant), from an
+# assembled symbol file, or through a .const chain that ends at one of those. The
 # sources alone are enough, because a fresh clone has no symbol files: the ones this
 # reads are build output. A name that cannot be resolved is a FAILURE rather than a
 # warning, because the alternative is a check that goes quiet exactly when someone
@@ -38,6 +39,9 @@ $labelDef = [regex]'^\.label\s+(\w+)=\$([0-9a-fA-F]+)'
 
 # --- .label NAME = $ADDR, as the sources write it (the '=' need not be tight) --
 $labelSrc = [regex]'^\s*\.label\s+(\w+)\s*=\s*\$([0-9a-fA-F]+)'
+
+# --- .label NAME = EXPR, as a zero-page block writes its slots (.label x = BASE+2) --
+$labelExpr = [regex]'^\s*\.label\s+(\w+)\s*=\s*(\S+)\s*$'
 
 function Get-Num([string]$Text) {
     if ($Text -match '^\$([0-9a-fA-F]{1,4})$') {
@@ -67,6 +71,16 @@ foreach ($file in Get-ChildItem -Path 'src' -Recurse -Include '*.asm', '*.inc' -
         $lm = $labelSrc.Match($line)
         if ($lm.Success -and -not $labels.ContainsKey($lm.Groups[1].Value)) {
             $labels[$lm.Groups[1].Value] = [Convert]::ToInt32($lm.Groups[2].Value, 16)
+        }
+        # A zero-page block lists its slots as `.label name = BASE+N` (a task's
+        # own window, PL_S_* and the writer's scratch among them). Such a label is
+        # a constant address too, so it resolves through the same chain as a
+        # .const -- and the sources alone then prove the name is zero page.
+        $le = $labelExpr.Match($line)
+        if ($le.Success -and $le.Groups[2].Value -notlike '$*' -and
+            -not $labels.ContainsKey($le.Groups[1].Value) -and
+            -not $consts.ContainsKey($le.Groups[1].Value)) {
+            $consts[$le.Groups[1].Value] = $le.Groups[2].Value
         }
     }
 }

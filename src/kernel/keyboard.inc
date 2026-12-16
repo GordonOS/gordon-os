@@ -449,6 +449,11 @@ keyTable:
 //  Numbers: shifted symbols (! " # $ % & ' ( ) )
 //  Symbols: shifted alternates (< > ? [ ] etc.)
 //  Special keys ($80+): unchanged
+//  SHIFT+'+' gives $5D (the vertical bar): prolog's list-tail bar, which no C64 key
+//  otherwise reaches. SHIFT+'-' -> $60 ('_'), SHIFT+'=' -> $A0 ('\'), SHIFT+'*' -> $74
+//  ('{'), SHIFT+'^' (the up-arrow key) -> $6A ('}') and SHIFT+'@' -> $DE ('@': the
+//  unshifted key's $00 is the code a string ends at) are prolog.fnt's glyphs; all are
+//  listed here so the matrix alone says which code each key is.
 keyTableShift:
     // Row 0: CRSRv  F5     F3     F1     F7     CRSR->  RETURN DEL
     .byte $85, $00, $00, $00, $00, $87, $81, $88
@@ -461,9 +466,9 @@ keyTableShift:
     // Row 4: N      O      K      M      0      J      I      9
     .byte $4e, $4f, $4b, $4d, $30, $4a, $49, $29
     // Row 5: ,      @      :      .      -      L      P      +
-    .byte $3c, $00, $1b, $3e, $2d, $4c, $50, $2b
+    .byte $3c, $de, $1b, $3e, $60, $4c, $50, $5d
     // Row 6: /      ^      =      RSHIFT HOME   ;      *      POUND
-    .byte $3f, $1e, $3d, $00, $13, $1d, $2a, $1c
+    .byte $3f, $6a, $a0, $00, $13, $1d, $74, $1c
     // Row 7: STOP   Q      C=     SPACE  2      CTRL   <-      1
     .byte $83, $51, $00, $20, $22, $00, $1f, $21
 

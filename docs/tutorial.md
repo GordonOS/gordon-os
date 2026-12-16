@@ -768,7 +768,7 @@ rebooted" usually means "something wrote where it should not".
 |---|---|
 | a **failed `.assert`** | the cheapest debugger in the tree: it fails the *build*, not the machine. Assert every address, size and offset you rely on |
 | the **gates** | they name most mistakes that would otherwise be silent — [development.md](development.md) §6 |
-| VICE's **monitor** | the launch flows load the kernel's labels (`build/gordon-os.vs`), so disassembly shows names and `break .switchTask` works; breakpoints, memory dumps and single-stepping live there. Task code loads at a run-time address and is not named |
+| VICE's **monitor** | the launch flows load the kernel's labels (`build-labels/gordon-os.vs`), so disassembly shows names and `break .switchTask` works; breakpoints, memory dumps and single-stepping live there. Task code loads at a run-time address and is not named |
 | **VS64's 6502 debugger** | `.vscode/launch.json` carries the configuration — source-level breakpoints on the built `.prg` |
 | `tools/dis6502.py --entry XXXX` | what your *built* binary actually does, with a hardware-touch report; `tools/scan-prg.py` for the bytes the walk cannot reach |
 | a **freeze trace** | paint `$D020`, then `sei` and `jmp *`: the machine stops where you doubt it and the colour stays on screen. A bare `$D020` write alone is useless — the scheduler repaints the border every tick — and if your task is re-runnable, guard the trace so it skips the first instance |

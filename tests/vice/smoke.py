@@ -1,5 +1,6 @@
 """The headless smoke session: boot, shell, filesystem, a task, BASIC and its
-messages, a load refused for room, a new musedit pair, the pool.
+messages, a load refused for room, a new musedit pair, the pool, the Prolog
+interpreter.
 
     python tests/vice/smoke.py --image temp/REU-test.bin
     python tests/vice/smoke.py --image temp/REU-test.bin --update
@@ -39,7 +40,6 @@ sys.path.insert(0, str(HERE))
 import vicetest  # noqa: E402
 
 RETURN = vicetest.RETURN
-SPACE = 0x20
 
 
 TAIL_COL = 0x07E8       # the displayed matrix's tail: cursor column, then row
@@ -177,9 +177,19 @@ def run_session(sess):
     step(sess, "musedit: V to half 2", keys=["v"], n=1, pause=3.0, top=True)
     step(sess, "musedit: quit", keys=["q"], n=4, pause=4.0)
 
-    # The pool listing and its press-any-key prompt.
+    # The pool listing: the shell, its two resident libraries and the free total.
+    # `pool` takes no keypress, so nothing may be typed after it -- a key left
+    # standing in the shell's line buffer becomes the first character of the next
+    # command, and a line that starts with a space is silently ignored.
     step(sess, "pool", cmd="pool", n=8, pause=4.0)
-    step(sess, "pool after a key", keys=[SPACE], n=6, pause=1.0)
+
+    # The Prolog interpreter: the largest task in the image (112 of the 115 pool
+    # pages, ten overlays behind one window), its own screen, the banner and the
+    # `?-` prompt, one query answered, and `halt.` back to the shell. It makes
+    # prolog.db in the REU on this first run, which is why it goes last.
+    step(sess, "run prolog", cmd="run prolog", n=3, pause=12.0, timeout=180.0, top=True)
+    step(sess, "prolog: a query", cmd="X is 2 + 3 * 4.", n=3, pause=4.0, top=True)
+    step(sess, "prolog: halt", cmd="halt.", n=6, pause=8.0, timeout=90.0)
 
 
 def compare(golden, run):

@@ -145,9 +145,9 @@ buffer (`maxLen + 1` bytes), X = max length → Y = length, the buffer null-term
 A task without the keyboard gets Y = 0 at once; a task that loses it mid-line gets Y = 0
 and the next call **with the same buffer** resumes the line.
 
-With **bit 7 of X** set, CRSR-up (`$85`), CRSR-down (`$84`) and the left-arrow key (`$1F`)
-leave the routine at once with `C=1` and A = 1/2/3 — older line, newer line, complete — and
-the line is kept,
+With **bit 7 of X** set, CRSR-up (`$85`), CRSR-down (`$84`), the left-arrow key (`$1F`) and
+RUN/STOP (`$83`) leave the routine at once with `C=1` and A = 1/2/3/4 — older line, newer
+line, complete, break — and the line is kept (a caller that drops it clears `readStrLost`),
 so the caller redraws the row and calls again to resume it. That is how the shell's history
 and completion work. CTRL is not a candidate: the keyboard scan reports neither CTRL nor
 C= (`keyTable` gives both `$00`), so CTRL+R arrives as the letter `r`.
