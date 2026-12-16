@@ -185,7 +185,7 @@
 .label PL_S_GCGEN = PL_ZP_BASE+164 // 1: the collector's generation
 .label PL_S_HOLES = PL_ZP_BASE+165 // 1: holes the last GC left (0 = none)
 .label PL_S_PMAXSTK = PL_ZP_BASE+166 // 32: one max precedence per parser level
-.label PL_S_SPARE5 = PL_ZP_BASE+198 // 1: free
+.label PL_S_DBRAW = PL_ZP_BASE+198 // 1: 1 = assert links the term itself (the prelude's: it shares nothing)
 .label PL_S_ERR = PL_ZP_BASE+199 // 1: why the last routine failed: 0 = a plain failure, else PL_E_*
 .label PL_S_UAIDX = PL_ZP_BASE+200 // 2: unify's cursor over a's arguments
 .label PL_S_VARTOP = PL_ZP_BASE+202 // 1: the reader's variable-name pool: its next free byte
@@ -236,7 +236,8 @@
 .const PL_E_CALL   = 8                          // a goal that is a variable or a number
 .const PL_E_STACK  = 9                          // the environment or the choice stack is full
 .const PL_E_ARG    = 10                         // a built-in's argument is unbound or of the wrong kind
-.const PL_E_LAST   = 10                         // plErrTab has one message per code, 1 .. this
+.const PL_E_ZERO   = 11                         // a division by zero
+.const PL_E_LAST   = 11                         // plErrTab has one message per code, 1 .. this
 
 //  an environment frame: the continuation is a chain of these, newest first
 .const PL_EF_GOAL  = 0                          // 2: the goal to run
@@ -294,6 +295,11 @@
 .label PL_S_TVSTK = PL_S_U + 0 // 128: 64 cells still to walk
 .label PL_S_TVARR = PL_S_U + 128 // 128: 64 variables, in the order they were met
 .const PL_S_U_TVARS = 256
+//    arithmetic: the expressions still to do, then the values done
+.const PL_S_AWMAX = 32
+.label PL_S_AWSTK = PL_S_U + 0 // 128: 32 items [cell lo, cell hi, operation, -]
+.label PL_S_AVSTK = PL_S_U + 128 // 128: 32 values of 4 bytes
+.const PL_S_U_ARITH = 256
 .const PL_S_U_SIZE = PL_S_U_WRITE        // the writer's is the largest
 //  the variable table: 24 entries [name offset, cell lo, cell hi], then the names
 .label PL_S_VAR = plScratch + PL_S_U_SIZE // 72: the entries
@@ -321,7 +327,13 @@
 .label PL_S_VHOLE = PL_S_VROOT + 2 // 2: ... its open hole
 .label PL_S_GKEYV = PL_S_VHOLE + 2 // 2: the group's key
 .label PL_S_GREST = PL_S_GKEYV + 2 // 2: the pairs not yet grouped
-.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12
+//    arithmetic (prolog-arith.inc): the two operands, a remainder, a saved value
+.label PL_S_AA = PL_S_GREST + 2 // 4: the left operand, and the result
+.label PL_S_AB = PL_S_AA + 4 // 4: the right operand
+.label PL_S_AR = PL_S_AB + 4 // 4: a division's remainder; a product's sum
+.label PL_S_AC = PL_S_AR + 4 // 4: a comparison's left side
+.label PL_S_ASGN = PL_S_AC + 4 // 1: the signs of a division's operands
+.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17
 .label PL_S_USED  = plScratch + PL_SCRATCH_USED
 .const PL_SCRATCH_SIZE = PL_SCRATCH_USED        // the bytes prolog.inc reserves at plScratch
 
@@ -330,6 +342,7 @@
 .assert "prolog: the shared scratch holds the unify list", (PL_S_U_UNIFY <= PL_S_U_SIZE) ? 1 : 0, 1
 .assert "prolog: the shared scratch holds the copy's lists", (PL_S_U_COPY <= PL_S_U_SIZE) ? 1 : 0, 1
 .assert "prolog: the shared scratch holds term_variables' lists", (PL_S_U_TVARS <= PL_S_U_SIZE) ? 1 : 0, 1
+.assert "prolog: the shared scratch holds the evaluator's stacks", (PL_S_U_ARITH <= PL_S_U_SIZE) ? 1 : 0, 1
 .assert "prolog: the reader's frames are one per level", (PL_S_SDMAX * 4 == 128) ? 1 : 0, 1
 .assert "prolog: the unify list fills its region", (PL_S_UNIFY_MAX * 4 == PL_S_U_UNIFY) ? 1 : 0, 1
 .assert "prolog: the copy's lists fill their regions", (PL_S_CPYVMAX * 4 == 128 && PL_S_CPYWMAX * 4 == 128) ? 1 : 0, 1
@@ -372,8 +385,13 @@
 .const ATM_MSORT  = 53                 // msort
 .const ATM_KEYSORT = 54                // keysort
 .const ATM_WRITE  = 55                 // write
+.const ATM_IS     = 10                 // is .. =\=: is/2 and the arithmetic comparisons, 10-16
+.const ATM_PLUS   = 18                 // + .. mod: the binary operators is evaluates, 18-23
 .const ATM_W      = 65                 // w, '$bag''s witness functor
-.const ATM_BIEND  = 65                 // the built-ins the solver knows are among 0 .. 64
+.const ATM_SUCC   = 68                 // succ
+.const ATM_ABS    = 69                 // abs
+.const ATM_SIGN   = 70                 // sign
+.const ATM_BIEND  = 69                 // the built-ins the solver knows are among 0 .. 68
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000

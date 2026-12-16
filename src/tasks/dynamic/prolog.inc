@@ -40,6 +40,10 @@
     bcc *+5
     jmp target
 }
+.macro PLBMI(target) {
+    bpl *+5
+    jmp target
+}
 .macro PLBCC(target) {
     bcs *+5
     jmp target
@@ -277,7 +281,9 @@ pprLoop:
     jsr plReadInitAX
     jsr plReadTerm
     bcs pprFail
+    inc PL_S_DBRAW               // the parsed clause is stored as it is
     jsr plDbAssert
+    dec PL_S_DBRAW
     bcs pprFail
     pla
     sta PL_S_GROOT+1
@@ -399,6 +405,8 @@ plInPtr:
     bcs plInEnd
     jsr plDbInit                 // the empty database block
     bcs plInEnd
+    lda #0
+    sta PL_S_DBRAW               // asserts copy, except the prelude's own
     jmp plPrelude                // the Prolog-written built-ins; C
 plInEnd:
     sec
@@ -1248,12 +1256,12 @@ puDone:
 //  Clobbers: A, X, Y, plzW, plzIdx, plzPtr, plzTmp, plzTmp2
 // ==========================================
 plMkNum:
-    lda plzW
-    beq pmnPos
-    cmp #$ff
+    lda plzW                    // the high word is $0000 or $FFFF, both bytes, or it
+    cmp plzW+1                  // is a LONG
     bne pmnLong
-    lda plzW+1
-    cmp #$ff
+    tax
+    beq pmnPos
+    inx
     bne pmnLong
     lda plzV+1                  // negative: fits when the low word >= $F000
     cmp #$f0
@@ -1469,6 +1477,7 @@ paiFull:
 .import source "prolog-db.inc"
 .import source "prolog-solve.inc"
 .import source "prolog-builtins.inc"
+.import source "prolog-arith.inc"
 
 // ==========================================
 //  Data
@@ -1510,7 +1519,7 @@ plStrEq:
 //  the error messages, one per PL_E_* code from 1
 plErrTab:
     .word plErrMem, plErrAtoms, plErrTrail, plErrDeep, plErrVars, plErrDb
-    .word plErrUnknown, plErrCall, plErrStack, plErrArg
+    .word plErrUnknown, plErrCall, plErrStack, plErrArg, plErrZero
 .assert "prolog: plErrTab has a message for every error code", (* - plErrTab) / 2, PL_E_LAST
 plErrMem:
     .text "? out of memory"
@@ -1541,6 +1550,9 @@ plErrStack:
     .byte 0
 plErrArg:
     .text "? bad argument"
+    .byte 0
+plErrZero:
+    .text "? division by zero"
     .byte 0
 
 //  the interpreter's scratch: the slots prolog-data.inc names PL_S_*

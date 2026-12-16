@@ -572,12 +572,15 @@ plDbAssertGo:
     sta PL_S_DBREC
     lda plzPtr+1
     sta PL_S_DBREC+1
-    lda PL_S_DBCL                // the stored clause is a copy: fresh variables
-    sta plzV
-    lda PL_S_DBCL+1
+    lda PL_S_DBCL                // the stored clause is a copy: fresh variables (the
+    sta plzV                     // prelude's own terms share nothing: they are stored
+    lda PL_S_DBCL+1              // as they are)
     sta plzV+1
+    lda PL_S_DBRAW
+    bne pdaRaw
     jsr plCopyValue
     :PLBCS(pdaErr)
+pdaRaw:
     lda plzV
     sta PL_S_DBCL
     lda plzV+1

@@ -1244,30 +1244,42 @@ built-in atom names kept in the image instead of copied into the name pool (the 
 
 ### S8 -- arithmetic
 
-**Build.** 32-bit integer arithmetic with canonical numbers.
+**Build.** 32-bit integer arithmetic with canonical numbers. `prolog-arith.inc`.
 **Size.** ~1.0-1.5 KB (4-6 pages): the expression evaluator over a small stack, 32-bit `+ - * / // mod abs sign`, canonicalisation into `INT`, the comparisons, the division-by-zero error. `plMkNum` and the 32-bit decimal printer already exist.
 
 **Budget.** <= 109 pool pages after this step: 4-6 of arithmetic, resident.
 
+**Measured.** `prolog` holds **109 pages** (margin 6, the ceiling): code 64 (16,247 B),
+`string.lib` 5, `kMalloc` 40. The evaluator and the comparisons are ~1.3 KB; the prelude
+grew by `between/3` and `length/2`. The prelude's own clauses are stored without a copy
+(`PL_S_DBRAW`: a parsed prelude term shares nothing), so it holds 363 heap cells at boot.
 
-- [ ] `is/2`: evaluate `+ - * / // mod abs sign`, unary minus; a `LONG` result
-      that fits 13 bits becomes `INT`
-- [ ] comparisons `=:= =\= < > =< >=` across `INT` and `LONG`
-- [ ] division: `//` truncates toward zero, `mod` follows the divisor's sign
-      (the ISO rule), division by zero is an error reported to the prompt
-- [ ] overflow wraps at 32 bits (documented in the guide)
-- [ ] `between/3`, `length/2` (both directions) and `succ/2`, moved here from S7
-- [ ] `write` prints a 32-bit value in decimal
+- [x] `is/2`: evaluate `+ - * / // mod abs sign`, unary minus, flat (`plEval`: a work
+      stack of the expressions still to do and a value stack, in the shared scratch);
+      a result that fits 13 bits becomes `INT` (`plMkNum`)
+- [x] comparisons `=:= =\= < > =< >=` across `INT` and `LONG`
+- [x] division: `//` truncates toward zero, `/` does the same (there are no floats),
+      `mod` follows the divisor's sign (the ISO rule), division by zero is an error
+      reported to the prompt (`? division by zero`); an unbound variable or an atom in
+      an expression is `? bad argument`
+- [x] overflow wraps at 32 bits (documented in the guide, S16)
+- [x] `write` prints a 32-bit value in decimal (S4's)
+- [x] `between/3`, `length/2` (both directions) and `succ/2`, moved here from S7:
+      `succ/2` in assembly, `between/3` and `length/2` in the prelude
+- [x] `plMkNum` takes a value as an `INT` only when its whole high word is `$0000` or
+      `$FFFF`: 16777216 is a LONG, and 2147483647 + 1 is -2147483648
 
 **Tests after S8.**
 
-- [ ] `python tests\py65\prolog_arith.py`: `2+3`, `-7`, `6*7`, `10/4` variants
-      (`5 // 2`, `-5 // 2`, `mod` of negatives), `100000*100000` wraps as
-      documented, `2147483647+1` wraps, `X is 2+3, X = 5` holds because the
-      result is canonical; a division by zero errors and the prompt returns
-- [ ] `python tests\py65\prolog_corpus.py`: `arith` (factorial, gcd, fib,
-      between) matches its `.expected`
-- [ ] `python tests\run_py65.py` -- all ok
+- [x] `python tests\py65\prolog_arith.py`: precedence, the INT/LONG edges, results
+      canonical (`X is 2 + 3, X == 5`), the 32-bit wrap (`100000 * 100000`,
+      `2147483647 + 1`, `-2147483648 - 1`), `//`, `/` and `mod` over every sign
+      combination, division by zero and a bad expression answered with their error,
+      the comparisons across INT and LONG, `succ/2` both ways, `between/3` generating
+      and testing, `length/2` both ways
+- [x] `python tests\py65\prolog_corpus.py`: `arith` (factorial, double, the
+      operators, `nth/3`) matches its `.expected` -- all three cases, 19 answers
+- [x] `python tests\run_py65.py` -- all ok
 
 **Done when** the arithmetic corpus agrees with the reference answers.
 

@@ -1574,6 +1574,16 @@ plAtomNames:
     .byte 0
     .text "w"                          // 65
     .byte 0
+    .text "between"                    // 66
+    .byte 0
+    .text "length"                     // 67
+    .byte 0
+    .text "succ"                       // 68
+    .byte 0
+    .text "abs"                        // 69
+    .byte 0
+    .text "sign"                       // 70
+    .byte 0
     .byte 0
 
 //  the operator table, one row per operator atom: the type (0 = none) and the
