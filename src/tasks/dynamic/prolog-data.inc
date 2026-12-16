@@ -126,7 +126,7 @@
 .label plzW        = PL_ZP_BASE+12     // 2: a second cell value
 .label plzIdx      = PL_ZP_BASE+14     // 2: a heap cell index
 .const plzPtr      = PL_ZP_BASE+16     // 2: scratch pointer, the one read through (zp),y
-.label plzPtr2     = PL_ZP_BASE+18     // 2: scratch pointer
+.const plzPtr2     = PL_ZP_BASE+18     // 2: scratch pointer, read through (zp),y too
 .label plzTmpW     = PL_ZP_BASE+20     // 2: scratch word
 .label plzId       = PL_ZP_BASE+22     // 1: an atom id
 .label plzSlot     = PL_ZP_BASE+23     // 1: our task slot (SYS_GETTID)
