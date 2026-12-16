@@ -9,6 +9,7 @@ setof(T, G, S) :- bagof(T, G, L), sort(L, S).
 '$mem'(X, [_|T]) :- '$mem'(X, T).
 retractall(H) :- retract((H :- _)), fail.
 retractall(_).
+listing :- listing(_).
 between(L, H, X) :- integer(X), !, L =< X, X =< H.
 between(L, H, X) :- L =< H, '$between'(L, H, X).
 '$between'(L, _, L).

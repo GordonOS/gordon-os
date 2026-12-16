@@ -181,9 +181,9 @@ check("a predicate whose clauses are all retracted fails, without an error",
 
 # --- the console ----------------------------------------------------------------
 s = Session(["assert(p(a)).", "assert(p(b)).", "p(X).", "p(c).", "p(a).",
-             "X = f(Y), Y = 2.", "q(1).", "halt."])
+             "X = f(Y), Y = 2.", "q(1).", "halt.", "halt."])     # the first warns: unsaved
 s.run()
-got = [r.strip("\n") for r in s.replies[:-1]]
+got = [r.strip("\n") for r in s.replies[:7]]
 check("the console answers the first solution, true. and false., and the errors",
       got == ["true.", "true.", "X = a.", "false.", "true.", "X = f(2), Y = 2.",
               "? unknown predicate q/1"], got)

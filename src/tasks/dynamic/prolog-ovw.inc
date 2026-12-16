@@ -31,6 +31,8 @@
 //  plOvWEntry -- the overlay's entry: function A (PL_OW_*)
 // ==========================================
 plOvWEntry:
+    ldx #0                       // a term's text starts afresh: no symbol before it
+    stx PL_S_LASTC
     asl
     tax
     lda plOvWTab+1,x
@@ -39,7 +41,7 @@ plOvWEntry:
     pha
     rts
 plOvWTab:
-    .word plWqOv-1, plWRawOv-1, plAnswerOv-1, plConsoleErrOv-1
+    .word plWqOv-1, plWRawOv-1, plAnswerOv-1, plConsoleErrOv-1, plWClauseOv-1
 
 //  the literal strings an item prints
 .const PL_WS_RP    = 0
@@ -183,7 +185,7 @@ plWItemStrGo:
     sta kPtr
     lda plWStrTab+1,x
     sta kPtr+1
-    jsr kPrintString
+    jsr plPuts
     lda PL_S_WOVF
     beq *+3
     rts                          // " ..." was the last thing written
@@ -201,13 +203,32 @@ plWItemAtom:
     jsr plWAtomName
     jmp plWRun
 
-//  plWName -- print the NUL-terminated name at srcPtr
+//  plWName -- print the NUL-terminated name at srcPtr; a symbolic name after a symbol
+//  character would read as one atom with it (:- then \+ is :-\+), so a space goes
+//  between them
 plWName:
     lda srcPtr
     sta kPtr
     lda srcPtr+1
     sta kPtr+1
-    jmp kPrintString
+    ldy #0
+    lda (kPtr),y
+    jsr plIsGraphic
+    bcc pwnPrint
+    lda PL_S_LASTC
+    jsr plIsGraphic
+    bcc pwnPrint
+    lda kPtr
+    pha
+    lda kPtr+1
+    pha
+    jsr plPrSpace
+    pla
+    sta kPtr+1
+    pla
+    sta kPtr
+pwnPrint:
+    jmp plPuts
 
 // ==========================================
 //  plWAtomName -- write an atom's name
@@ -229,12 +250,12 @@ pwamBare:
     jmp plWName
 pwamQuoted:
     lda #$27                     // '
-    jsr kPrintChar
+    jsr plPutc
     lda PL_S_WID
     jsr plAtomSrcPtr
     jsr plWQuoted
     lda #$27
-    jmp kPrintChar
+    jmp plPutc
 
 //  plWQuoted -- print the name at srcPtr, each ' doubled (the reader's rule)
 //  The walk keeps its pointer in plzPtr: kPrintChar clobbers srcPtr.
@@ -248,12 +269,12 @@ plWqLoop:
     ldy #0
     lda (plzPtr),y
     beq plWqDone
-    jsr kPrintChar
+    jsr plPutc
     ldy #0
     lda (plzPtr),y
     cmp #$27
     bne plWqNext
-    jsr kPrintChar
+    jsr plPutc
 plWqNext:
     inc plzPtr
     bne plWqLoop
@@ -365,15 +386,15 @@ pwvNew:
     inc PL_S_WVN
 pwvNamed:
     lda #$60                     // '_'
-    jsr kPrintChar
+    jsr plPutc
     lda PL_S_WI
     clc
     adc #$41                     // 'A' + the entry number
-    jsr kPrintChar
+    jsr plPutc
     jmp plWRun
 pwvAnon:
     lda #$60
-    jsr kPrintChar
+    jsr plPutc
     jmp plWRun
 
 // ==========================================
@@ -425,7 +446,7 @@ plWTryPrefix:
 //  In:  PL_S_WCELL = the term's value
 plWParenWrap:
     lda #$28                     // '('
-    jsr kPrintChar
+    jsr plPutc
     lda #PL_WS_RP
     jsr plWPushStr
     lda #120
@@ -651,7 +672,7 @@ plWFnPlain:
     jsr plWAtomName
 plWFnArgs:
     lda #$28                     // '('
-    jsr kPrintChar
+    jsr plPutc
     lda #PL_WS_RP
     jsr plWPushStr
     lda PL_S_WAR
@@ -680,7 +701,7 @@ plWArgDone:
 // ==========================================
 plWList:
     lda #PL_SCR_LB               // '['
-    jsr kPrintChar
+    jsr plPutc
     lda #2                       // the tail first, so the head prints first
     jsr plWGetArg
     lda plzV
@@ -717,7 +738,7 @@ plWItemTail:
     cmp #ATM_NIL
     bne plWTailOpen
     lda #PL_SCR_RB               // ']'
-    jsr kPrintChar
+    jsr plPutc
     jmp plWRun
 plWTailStr:
     cmp #>TAG_STR
@@ -820,7 +841,7 @@ plWNumGo:
     bpl plWNumPos
     jsr plWNeg32
     lda #$2d                     // '-'
-    jsr kPrintChar
+    jsr plPutc
 plWNumPos:
     jsr plWPrn32
     jmp plWRun
@@ -852,7 +873,7 @@ plWNPrint:
     lda plzTmp
     clc
     adc #$30
-    jsr kPrintChar
+    jsr plPutc
 plWNNext:
     lda plzPtr
     clc
@@ -1006,19 +1027,19 @@ plAnLoop:
     sta kPtr
     lda #>plStrSep
     sta kPtr+1
-    jsr kPrintString
+    jsr plPuts
 plAnFirst:
     inc PL_S_CPEX
     lda plzLP
     sta kPtr
     lda plzLP+1
     sta kPtr+1
-    jsr kPrintString
+    jsr plPuts
     lda #<plStrEq
     sta kPtr
     lda #>plStrEq
     sta kPtr+1
-    jsr kPrintString
+    jsr plPuts
     pla
     sta plzV+1
     pla
@@ -1037,7 +1058,7 @@ plAnEnd:
     sta kPtr
     lda #>plStrTrue
     sta kPtr+1
-    jsr kPrintString
+    jsr plPuts
     lda #0
 plAnDone:
     rts
@@ -1045,7 +1066,7 @@ plAnDone:
 //  plPrSpace -- one space; plPrByte -- A in decimal
 plPrSpace:
     lda #$20
-    jmp kPrintChar
+    jmp plPutc
 plPrByte:
     sta PL_S_WNUM
     lda #0
@@ -1054,33 +1075,39 @@ plPrByte:
     sta PL_S_WNUM+3
     jmp plWPrn32
 
-//  plPrintErr -- "? " and the message of error code A (1..)
-plPrintErr:
-    asl
-    tax
-    lda plErrTab-2,x
-    sta kPtr
-    lda plErrTab-1,x
-    sta kPtr+1
-    jmp kPrintString
+//  plWClauseOv -- a stored clause (plzV) as save/1 and listing/1 write it: its writeq,
+//  then its full stop (after a space when the text ends in a symbol
+//  character, which would take the stop into its atom) and its line end
+plWClauseOv:
+    jsr plWqOv
+    lda PL_S_LASTC
+    jsr plIsGraphic
+    bcc pstDot
+    lda #$20
+    jsr plPutc
+pstDot:
+    lda #$2e
+    jsr plPutc
+    bit PL_S_OUTF
+    bmi pstFile
+    jmp kNewline
+pstFile:
+    lda #$0d                     // the text files' line end: CR, NUL
+    jsr plPutc
+    lda #0
+    jmp plPutc
 
-//  plConsoleErrOv -- the console's error line: "? syntax error, line N" for a line that
-//  did not read and set no code, else "? <message>", and for an unknown predicate its
-//  name/arity after it
+//  plConsoleErrOv -- what follows the console's error message (overlay F prints it): a
+//  syntax error's line number, an unknown predicate's name/arity
 plConsoleErrOv:
     lda PL_S_ERR
-    bne pceCode
-    lda #<plStrSyntax
-    sta kPtr
-    lda #>plStrSyntax
-    sta kPtr+1
-    jsr kPrintString
+    beq pceLine
+    cmp #PL_E_FSYN
+    bne pceUnknown
+pceLine:
     lda PL_S_PLINE
     jmp plPrByte
-pceCode:
-    pha
-    jsr plPrintErr
-    pla
+pceUnknown:
     cmp #PL_E_UNKNOWN
     bne pceDone
     jsr plPrSpace
@@ -1088,16 +1115,13 @@ pceCode:
     ldx #0
     jsr plWAtomName
     lda #'/'
-    jsr kPrintChar
+    jsr plPutc
     lda PL_S_FAR
     jmp plPrByte
 pceDone:
     rts
 
 // the console's strings
-plStrSyntax:
-    .text "? syntax error, line "
-    .byte 0
 plStrTrue:
     .text "true"
     .byte 0
@@ -1106,46 +1130,5 @@ plStrSep:
     .byte 0
 plStrEq:
     .text " = "
-    .byte 0
-//  the error messages, one per PL_E_* code from 1
-plErrTab:
-    .word plErrMem, plErrAtoms, plErrTrail, plErrDeep, plErrVars, plErrDb
-    .word plErrUnknown, plErrCall, plErrStack, plErrArg, plErrZero, plErrOvl
-.assert "prolog: plErrTab has a message for every error code", (* - plErrTab) / 2, PL_E_LAST
-plErrMem:
-    .text "? out of memory"
-    .byte 0
-plErrAtoms:
-    .text "? atom table full"
-    .byte 0
-plErrTrail:
-    .text "? trail full"
-    .byte 0
-plErrDeep:
-    .text "? term too deep"
-    .byte 0
-plErrVars:
-    .text "? too many variables"
-    .byte 0
-plErrDb:
-    .text "? predicate table full"
-    .byte 0
-plErrUnknown:
-    .text "? unknown predicate"
-    .byte 0
-plErrCall:
-    .text "? not callable"
-    .byte 0
-plErrStack:
-    .text "? stack full"
-    .byte 0
-plErrArg:
-    .text "? bad argument"
-    .byte 0
-plErrZero:
-    .text "? division by zero"
-    .byte 0
-plErrOvl:
-    .text "? overlay failed"
     .byte 0
 

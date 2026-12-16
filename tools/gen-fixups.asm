@@ -4185,6 +4185,26 @@
 .eval prologOvBodies.add(prologOv6Base)
 .eval prologOvFix.add(prologOv6Fix)
 .print "prolog: overlay 6: " + prologOv6Base.getSize() + " bytes, " + prologOv6Fix.size() + " fixups, relocation verification OK"
+.var prologOv7Base  = LoadBinary("../tasks-out/temp/prolog.ov7.base.bin")
+.var prologOv7Shift = LoadBinary("../tasks-out/temp/prolog.ov7.shift.bin")
+.var prologOv7Check = LoadBinary("../tasks-out/temp/prolog.ov7.check.bin")
+.var prologOv7Fix   = List()
+.if (prologOv7Base.getSize() > prologWinSize) { .error "prolog: overlay 7 is longer than the window" }
+.for (var i = 0; i < prologOv7Base.getSize(); i++) {
+    .if (((prologOv7Shift.get(i) & $FF) - (prologOv7Base.get(i) & $FF)) == 1) { .eval prologOv7Fix.add(i) }
+}
+.var prologOv7Fi = 0
+.for (var i = 0; i < prologOv7Base.getSize(); i++) {
+    .if ((prologOv7Fi < prologOv7Fix.size()) && (i == prologOv7Fix.get(prologOv7Fi))) {
+        .if ((((prologOv7Base.get(i) & $FF) + 2) & $FF) != (prologOv7Check.get(i) & $FF)) { .error "prolog: overlay 7 fixup verify failed at offset " + i }
+        .eval prologOv7Fi++
+    } else {
+        .if ((prologOv7Base.get(i) & $FF) != (prologOv7Check.get(i) & $FF)) { .error "prolog: overlay 7 non-fixup byte changed at offset " + i }
+    }
+}
+.eval prologOvBodies.add(prologOv7Base)
+.eval prologOvFix.add(prologOv7Fix)
+.print "prolog: overlay 7: " + prologOv7Base.getSize() + " bytes, " + prologOv7Fix.size() + " fixups, relocation verification OK"
 // the build stamp: a 16-bit rotate-and-add over the code (stamp word zero) and
 // every overlay body; the task compares its copy with the directory's
 .var prologStamp = 0
@@ -4194,7 +4214,7 @@
     .for (var i = 0; i < b.getSize(); i++) { .eval prologStamp = (((prologStamp << 1) | (prologStamp >> 15)) + (b.get(i) & $FF)) & $FFFF }
 }
 .if (prologStamp == 0) { .eval prologStamp = 1 }
-.print "prolog: 7 overlays, window " + prologWinSize + " bytes at code offset " + prologWinOff + ", stamp $" + toHexString(prologStamp)
+.print "prolog: 8 overlays, window " + prologWinSize + " bytes at code offset " + prologWinOff + ", stamp $" + toHexString(prologStamp)
 
 .segmentdef prologFinal [outBin="../tasks-out/prolog.bin"]
 .segment prologFinal
@@ -4221,7 +4241,7 @@
     .word $FFFF
 
 // --- the overlay files ---
-.var prologOvFileOf = List().add(0, 0, 0, 0, 0, 0, 0)
+.var prologOvFileOf = List().add(0, 0, 0, 0, 0, 0, 0, 0)
 .var prologOvPos = List()
 .var prologFilePos = List().add(8 + 9 * prologOvBodies.size())
 .for (var k = 0; k < prologOvBodies.size(); k++) {

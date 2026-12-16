@@ -18,7 +18,11 @@ A blank line or a `%` comment line in the `.pl` or `.q` file is ignored by the r
 A case is answered by **typing its clauses at the prompt, then its queries**: a typed
 goal is always *asked* (so a fact can be queried and asserted alike), so the runner
 types each clause line as `assert(Clause)` -- `assert((Head :- Body))` for a rule -- and
-then each `.q` line as it stands. The answer line printed for each query is compared
+then each `.q` line as it stands. A query may `load/1` one of the sample programs the
+image holds (`src/prolog/*.pl`): the runner gives the session those files, encoded as
+`tools/build-reu.ps1` seeds them -- the `samples` case has no clauses of its own and
+asks the samples what their header comments suggest.
+The answer line printed for each query is compared
 with the matching `.expected` line.
 
 **An empty `.expected` file means the case is not answered yet.** The runner skips it

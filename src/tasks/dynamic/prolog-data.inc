@@ -55,6 +55,7 @@
 .const PL_DR_KEY      = 0                       // 1: the functor's atom id ($FF = free)
 .const PL_DR_ARITY    = 1                       // 1: its arity; bit 7 = a library predicate (PL_DR_LIB)
 .const PL_DR_LIB      = $80                     // ... the prelude's: the first user clause replaces its clauses
+.const PL_DR_OLD      = $40                     // ... bit 6: a load has not reached it -- the file's first clause replaces its clauses
 .const PL_DR_CLAUSES  = 2                       // 2: the clause list's cell value (0 = none)
 .const PL_DR_NEXT     = 4                       // 2: the next record's offset ($FFFF = end)
 .const PL_DR_LAST     = 6                       // 2: the clause list's last node (when it has one)
@@ -135,7 +136,7 @@
 .label PL_S_WCELL = PL_ZP_BASE+72 // 2: a cell value held over calls
 .label PL_S_ARGSP = PL_ZP_BASE+74 // 1: the argument stack's next free entry (a byte index)
 .label PL_S_LCNT = PL_ZP_BASE+76 // 1: plListLen's count (a deref clobbers plzTmp2)
-.label PL_S_SPARE4 = PL_ZP_BASE+77 // 1: free
+.label PL_S_DIRTY = PL_ZP_BASE+77 // 1: 1 = the database changed since a save or a load; $80 = halt has warned
 .label PL_S_NAMETOP = PL_ZP_BASE+78 // 2: the atom-name pool bump pointer
 .label PL_S_GOAL = PL_ZP_BASE+80 // 2: the solver's current goal
 .label PL_S_CONT = PL_ZP_BASE+82 // 2: its continuation: an environment frame (0 = the query is done)
@@ -210,7 +211,10 @@
 .label PL_S_CPEX = PL_ZP_BASE+230 // 1: 1 = the call being tried has its choice point already
 .label PL_S_GARG1 = PL_ZP_BASE+231 // 2: the call's first argument, dereferenced (a REF: any clause fits)
 .label PL_S_GKEY = PL_ZP_BASE+233 // 2: ... its header word when it is a compound, else the same cell
-.const PL_ZP_USED = 235
+.label PL_S_OUTF = PL_ZP_BASE+235 // 1: the output plPutc sends to: 0 the screen, $80 a count, $C0 the save's buffer
+.label PL_S_FLEN = PL_ZP_BASE+236 // 1: the bytes in the save's buffer (the line buffer)
+.label PL_S_LASTC = PL_ZP_BASE+237 // 1: the last character plPutc took
+.const PL_ZP_USED = 238
 
 //  the collector's zero page (overlay G): slots of the writer and the copy, which are
 //  free while it runs -- it runs between units of work, never inside either. They are
@@ -268,7 +272,26 @@
 .const PL_E_ARG    = 10                         // a built-in's argument is unbound or of the wrong kind
 .const PL_E_ZERO   = 11                         // a division by zero
 .const PL_E_OVL    = 12                         // an overlay could not be loaded
-.const PL_E_LAST   = 12                         // plErrTab has one message per code, 1 .. this
+.const PL_E_FSYN   = 13                         // a file's clause did not read (PL_S_PLINE: its line)
+.const PL_E_NOFILE = 14                         // no such file
+.const PL_E_RDONLY = 15                         // the file is read-only
+.const PL_E_DISK   = 16                         // the filesystem has no room (space or directory)
+.const PL_E_FNAME  = 17                         // the name is no file name (empty, or longer than 8)
+.const PL_E_UNSAVED = 18                        // halt with the database changed since a save
+.const PL_E_LAST   = 18                         // plErrTab (overlay F) has one message per code
+
+//  overlay F's functions (prolog-ovf.inc)
+.const PL_OF_MSG      = 0                   // the console's message for PL_S_ERR
+.const PL_OF_SAVEOPEN = 1                   // save: the temporary file, PL_S_FCNT bytes
+.const PL_OF_SAVEDONE = 2                   // save: it takes the program's name
+.const PL_OF_LOADOPEN = 3                   // load: the program's file
+.const PL_OF_LOADNEXT = 4                   // load: its next clause into the line buffer
+.const PL_OF_LISTARG  = 5                   // listing: which predicates
+.const PL_OF_ARGKEEP  = 6                   // start: the program `run` named, kept
+.const PL_OF_ARGLINE  = 7                   // start: ... as the line consult(<name>).
+.const PL_OF_HALT     = 8                   // halt: the unsaved database's warning
+.const PL_OF_LOADEND  = 9                   // load: no predicate waits for the file
+.const PL_OF_FONT     = 10                  // start: prolog.fnt installed
 
 //  an environment frame: the continuation is a chain of these, newest first
 .const PL_EF_GOAL  = 0                          // 2: the goal to run
@@ -375,7 +398,17 @@
 .label PL_S_GCN = PL_S_ASGN + 1 // 2: the collections so far
 .label PL_S_GCLIVE = PL_S_GCN + 2 // 2: the live cells the last one kept
 .label PL_S_GCFREED = PL_S_GCLIVE + 2 // 2: ... and the cells it freed
-.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17 + 6
+//    files (save/1, load/1, listing/1, overlay F)
+.label PL_S_FREC = PL_S_GCFREED + 2 // 5: the open file: its size (2), its FS offset (3)
+.label PL_S_FPOS = PL_S_FREC + 5 // 2: the next byte read or written
+.label PL_S_FCNT = PL_S_FPOS + 2 // 2: the bytes a save will write
+.label PL_S_FLINE = PL_S_FCNT + 2 // 1: the file's line being read
+.label PL_S_FLINE0 = PL_S_FLINE + 1 // 1: ... the line the clause in the buffer starts on
+.label PL_S_FREST = PL_S_FLINE0 + 1 // 1: 1 = the buffer was read: what follows plzLP is the next clause's
+.label PL_S_FATOM = PL_S_FREST + 1 // 1: listing's predicate ($FF = all)
+.label PL_S_FARITY = PL_S_FATOM + 1 // 1: ... and its arity ($FF = any)
+.label PL_S_LREC = PL_S_FARITY + 1 // 2: the listing's record (an offset in the database block)
+.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17 + 6 + 17
 .label PL_S_USED  = plScratch + PL_SCRATCH_USED
 .const PL_SCRATCH_SIZE = PL_SCRATCH_USED        // the bytes prolog.inc reserves at plScratch
 
@@ -409,6 +442,7 @@
 .const ATM_LT     = 11                 // <
 .const ATM_GT     = 12                 // >
 .const ATM_MINUS  = 19                 // -
+.const ATM_SLASH  = 21                 // /
 .const ATM_CARET  = 24                 // ^
 .const ATM_NOPS   = 25                 // the operators are 0 .. 24
 .const ATM_DOT    = 25                 // '.', the list functor
@@ -439,7 +473,11 @@
 .const ATM_HALT   = 71                 // halt
 .const ATM_GC     = 72                 // garbage_collect
 .const ATM_GCSTATS = 73                // gc_stats
-.const ATM_BIEND  = 74                 // the built-ins the solver knows are among 0 .. 73
+.const ATM_SAVE   = 74                 // save
+.const ATM_LOAD   = 75                 // load
+.const ATM_CONSULT = 76                // consult
+.const ATM_LISTING = 77                // listing
+.const ATM_BIEND  = 78                 // the built-ins the solver knows are among 0 .. 77
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000

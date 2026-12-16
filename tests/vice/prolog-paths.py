@@ -3,7 +3,9 @@ the family-tree clauses typed as `assert(...)`, `ancestor(tom, X)` with `;` for 
 answer, a ground query, the list library (`append/3` backwards, `reverse/2`,
 `length/2`), `is/2` into a LONG, `findall/3`, `setof/3` with `^`, `msort/2` and
 `sort/2`, a query over two lines (the `|:` prompt), `functor/3` and `=../2`, `write/1`
-and `nl/0`, then `halt.` and the shell's prompt.
+and `nl/0`; then the files: `save(fam)`, `halt.`, the shell's `type fam.pl`, `run prolog
+family` loading the sample program at start (after `setfont prolog`, so `type` shows
+`_` and `\` as the interpreter does), `load(fam)` and a query of it, `halt.`.
 
 After each step the log holds the screen's last lines. The session checks nothing
 itself: run it on two images and diff the logs. Any difference is a change in
@@ -87,6 +89,18 @@ try:
     ask("X > 2.", more=2)
     ask("functor(T, point, 3), T =.. L.", wait=4)
     ask("write('hello, '), write(world), nl.", wait=4)
+    ask("save(fam).", wait=8)
+    typed("halt.")
+    time.sleep(4)
+    s.snap("halt (saved: no warning)")
+    s.cmd("setfont prolog", wait=3)      # type shows _ and \ as prolog.fnt draws them
+    s.cmd("type fam.pl", wait=4)
+    s.snap("type fam.pl")
+    s.cmd("run prolog family", wait=2)
+    s.snap("run prolog family (prompt %s)" % wait_prompt(120))
+    ask("grandparent(tom, X).", more=1)
+    ask("load(fam).", wait=8)
+    ask("ancestor(tom, X).", more=2)
     if not a.keep:
         typed("halt.")
         time.sleep(4)

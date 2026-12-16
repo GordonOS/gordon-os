@@ -304,6 +304,44 @@ foreach ($bat in $batFiles) {
     Seed-File $bat.Name $batBytes.ToArray() -ReadOnly
 }
 
+# --- seed every *.pl file from src/prolog/ ---
+# The sample Prolog programs `load(<name>)` reads (`run prolog <name>` loads one at
+# start). Encoded as the interpreter reads its console: a-z -> $01-$1A, the five
+# characters prolog.fnt draws at codes of their own (_ $60, \ $A0, | $5D, [ $1B,
+# ] $1D, ^ $1E), everything else its ASCII code; each line ended by CR ($0D) + NUL
+# ($00), blank lines kept so an error's line number is the file's. Base names stay
+# <= 8 characters (the interpreter appends ".pl"). Read-only: `save(<other name>)`
+# keeps a changed copy.
+$plDir = Join-Path (Get-Location) "src/prolog"
+$plFiles = @()
+if (Test-Path $plDir) {
+    $plFiles = @(Get-ChildItem -Path $plDir -Filter *.pl | Sort-Object Name)
+}
+$plExtra = @{ [int][char]'_' = 0x60; [int][char]'\' = 0xA0; [int][char]'|' = 0x5D
+              [int][char]'[' = 0x1B; [int][char]']' = 0x1D; [int][char]'^' = 0x1E }
+foreach ($pl in $plFiles) {
+    if ($pl.BaseName.Length -gt 8) {
+        Write-Error "src/prolog/$($pl.Name): a program's name is at most 8 characters"
+        exit 1
+    }
+    $plBytes = New-Object System.Collections.Generic.List[byte]
+    foreach ($line in [IO.File]::ReadAllLines($pl.FullName)) {
+        foreach ($ch in $line.TrimEnd().ToCharArray()) {
+            $c = [int]$ch
+            if ($c -ge 97 -and $c -le 122) { $c -= 96 }
+            elseif ($plExtra.ContainsKey($c)) { $c = $plExtra[$c] }
+            elseif ($c -lt 32 -or $c -gt 95) {
+                Write-Error "src/prolog/$($pl.Name): no screen code for '$ch'"
+                exit 1
+            }
+            $plBytes.Add([byte]$c)
+        }
+        $plBytes.Add(0x0D)
+        $plBytes.Add(0x00)
+    }
+    Seed-File $pl.Name $plBytes.ToArray() -ReadOnly
+}
+
 # --- seed every *.bnr file from src/banners/ ---
 # Binary custom-glyph banners drawn by `banner <name> <row> <col>` (the
 # command appends ".bnr", so base names must stay <= 7 chars). Raw bytes --

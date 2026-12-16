@@ -1,9 +1,9 @@
 // ==========================================
 //  prolog.asm -- the Prolog interpreter task (relocatable)
 // ==========================================
-//  S0, the skeleton: its own surface, the banner, the "?- " prompt, an echoed
-//  line and a `halt.` that leaves. The interpreter is built up in the steps of
-//  docs/plans/prolog.md.
+//  The interpreter: its own surface and font, the "?- " console, the solver, the
+//  clause database, the built-ins and the collector, with its cold code in the
+//  overlay file prolog.ovl. `run prolog <name>` loads <name>.pl at start.
 
 .encoding "screencode_mixed"
 
@@ -23,15 +23,17 @@
 
 prologBinStart:
     .word HDR_MAGIC              // +0:  magic 'G','O' (LE)
-    .byte KF_RELOCATABLE | KF_NOT_EVICTABLE
-                                 // +2:  flags: a session owns a 16 KB heap, so it is pinned
+    .byte KF_RELOCATABLE | KF_NOT_EVICTABLE | KF_TAKES_ARGS
+                                 // +2:  flags: a session owns its heap, so it is pinned;
+                                 //      `run prolog <name>` hands it a program to load
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word prologEnd - prologMain // +5:  code size (the entry is the first label)
     .byte PL_DATA_SIZE, PL_ZP_BASE, PL_ZP_LEN
                                  // +7:  data size, zero page base and length
-    .word (1 << LIB_STRING) | (1 << LIB_OVERLAY)
-                                 // +10: libMask -- string.lib (kReadString, kStrcmp) and
-                                 //      overlay.lib (the reader, the writer, D, B1, B2), lazy
+    .word (1 << LIB_STRING) | (1 << LIB_OVERLAY) | (1 << LIB_FSWRITE)
+                                 // +10: libMask -- string.lib (kReadString, kStrcmp),
+                                 //      overlay.lib (the pieces of prolog.ovl) and
+                                 //      fswrite.lib (save/1), lazy
     .byte prologNameEnd - prologName // +12: name length
 prologName:
     .text "prolog"

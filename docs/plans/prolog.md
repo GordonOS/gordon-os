@@ -460,12 +460,13 @@ the task does not need it: S5a leaves a margin of 22.
 | Piece | Holds | Size |
 |---|---|---:|
 | R, the reader | the lexer and the parser | 1,881 B |
-| W, the writer | `writeq`/`write`, the number printer, the console's answer line and error lines | 2,024 B |
+| W, the writer | `writeq`/`write`, the number printer, the console's answer line, what follows an error message, a stored clause as `save` and `listing` write it | 1,819 B |
 | D, the database's maintenance | `assert*`, `abolish`, and taking out the clause `retract/1` matched | 791 B |
 | B1, standard order and sorting | `plCompare`, `==`/`\==`/`compare/3`, `sort/2`, `msort/2`, `keysort/2`, `'$groups'/2` | 1,563 B |
 | B2, term construction | `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2`, `'$bag'/4` | 1,081 B |
 | P, the prelude's text | the Prolog asserted at start, copied a clause at a time into the line buffer | 1,527 B |
 | G, the collector (S10) | the sliding collector (4.4) and `gc_stats/3` | 1,611 B |
+| F, files (S12) | the names, the filesystem calls, a clause read from a file, `listing`'s argument, the start's `run` argument and `prolog.fnt`, `halt`'s check, every error message | 1,551 B |
 
 The six of S9 are 8.9 KB, 35 pages, behind an 8-page window (2,048 B: W is the largest)
 and 5 pages of library -- **22 pages saved**. G is entered from a safe point only (4.4),
@@ -551,23 +552,40 @@ one per inference.
 
 - **Name**: a program `family` is the file `family.pl` (names are 1-11
   characters with the extension counted, screen codes, as the filesystem
-  requires).
-- **Format**: text, in the house convention **CR + NUL** per line (`$0D $00`),
-  each line the `writeq` of one clause plus a full stop. `type family.pl`
-  prints it, `edit family.pl` edits it, and `load(family)` reads back what the
-  interpreter wrote.
-- **Save** (`save(name)`): pass 1 counts the characters the writer would emit;
-  `kReuCreate(name.pl, count)`; pass 2 streams `kReuWriteAt` in 256 B chunks.
-  A save never destroys the old file: it writes a temporary name, deletes the
-  old one, renames the temporary into place (the editor's model, `docs/edit.md`
-  -> *Files, and what a save does about failure*). A read-only file refuses
-  the delete and the save reports it.
-- **Load** (`load(name)` / `consult(name)`): `kReuOpen`, then `kReuReadAt` in
-  256 B windows into a streaming reader that parses one clause at a time and
-  asserts it; a syntax error stops the load with the line number and leaves
-  the clauses loaded so far in the database.
+  requires: a program's name is at most 8).
+- **Format**: text in screen codes, in the house convention **CR + NUL** after every
+  line (`$0D $00`). A CR that no NUL follows is the letter m (its screen code), and a
+  lone NUL is padding, so `type family.pl` prints it and `edit family.pl` edits it.
+  `save` writes each clause as its `writeq`, a full stop and the line end; a symbolic
+  atom after a symbol character is written with a space between (`t:- \+p(0)`), so
+  the text reads back as it was written.
+- **Save** (`save(name)`): pass 1 counts the characters the writer emits, `kReuCreate`
+  makes a temporary file (`prolog.tmp`) of exactly that size, pass 2 writes the text in
+  128-byte runs (`kReuWriteAt`, the line buffer as the staging buffer), then the old
+  file is deleted and the temporary renamed into place. A read-only file refuses the
+  delete: the save reports it, the temporary goes, the old file stays. Every save
+  leaves the old file's space behind until `compact` (the filesystem's delete is a
+  tombstone).
+- **Load** (`load(name)` / `consult(name)`): `kReuFindFile` gives the file's size and
+  FS offset and `kReuDmaRange` copies a window of it into the line buffer -- no
+  `fsread.lib`. A clause is read line by line (joined by a space, each line's leading
+  spaces and its `%` comment dropped) until it ends, then read and asserted as a typed
+  one is; what follows its full stop on the line is the next clause's start. The
+  file's first clause for a predicate replaces the clauses it had (the record's
+  `PL_DR_OLD` bit marks the predicates a load has not reached), so a file loaded again
+  does not double, and the predicates it does not define stay. A syntax error stops the
+  load with the line its clause starts on, the clauses before it kept. A clause is at
+  most 127 characters joined.
 - **`listing`**: prints the database back in source form, the same text `save`
-  writes.
+  writes; `listing(Name)` and `listing(Name/Arity)` print one predicate.
+- **Unsaved changes**: `assert`, `retract` and `abolish` mark the database changed
+  (`PL_S_DIRTY`); `save` and `load` clear it. A `halt` with it changed is the warning
+  `? unsaved changes: halt again to leave`, and the next `halt` leaves.
+- **`run prolog family`** (`KF_TAKES_ARGS`) loads `family.pl` at start, shown at the
+  prompt as a typed `consult(family).`.
+- **The samples**: `tools/build-reu.ps1` seeds every `src/prolog/*.pl` into the image,
+  read-only (`family`, `lists`, `maths`, `hanoi`, `queens`); a changed copy is saved
+  under another name.
 - **The REU database file** (S13): the live database for the case the RAM heap
   cannot hold -- a fixed 64 KB file (`prolog.db`), records of compiled clauses
   with a RAM directory (`functor/arity -> offset`) and one clause cached in RAM
@@ -1136,7 +1154,7 @@ the ceiling does not move.
 | S9, the heap (measured) | 99 (margin 16) | the heap 3,072 -> 3,712 cells (+5), paid for by the collector going into a piece (G) at S10 |
 | S10 (measured) | 99 (margin 16) | +247 B resident (the unit reruns, the trail reset, the two built-ins, G's stub), inside the 44 pages; the collector in G (1,611 B), inside the window |
 | S11 (measured) | 99 (margin 16) | the limits were in place; the `plListLen` fix is the same size |
-| S12 | 112 | +1 resident (the consult and save drivers), D grows inside the window, `fswrite.lib` 8 |
+| S12 (measured) | 109 (margin 6) | +1 resident (the output routines, the save and consult loops; the font install moved into F), `fswrite.lib` 8; F (1,551 B) inside the window |
 | S13 | 115, only if the margin is >= 6 | the decide-first step; not building it is the default |
 | S14 | 113 | DCG in R: the window grows 8 -> 9 pages (+1) |
 | S15 | 115 | +1-2 of indexing, resident |
@@ -1488,39 +1506,55 @@ stops answering.
 
 ### S12 -- files: save, load, listing
 
-**Build.** Storage on the REU filesystem.
+**Build.** Storage on the REU filesystem (4.10).
 **Size.** ~0.8-1.0 KB (3-4 pages) of code, plus the lazy libraries it holds while alive: `fsread.lib` 2 pages and `fswrite.lib` 8 pages = **10 pool pages** (if the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` cover the whole-file read, only `fswrite.lib`'s 8 pages are spent). The file record and the unsaved flag are a dozen bytes of the instance buffer.
 
-**Budget.** <= 115 pool pages after this step: 1 of resident drivers (consult alternates R and D, save walks the database and calls W), the file code in D inside the window, and `fswrite.lib`'s 8 pages; the read half uses the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange` so `fsread.lib` is not loaded, and the heap comes down (3,712 -> 3,328 cells, -2) only if the row is over.
+**Budget.** <= 112 pool pages after this step: 1 of resident drivers (consult alternates R and D, save walks the database and calls W), the file code in a piece inside the window, and `fswrite.lib`'s 8 pages; the read half uses the resident `kReuFindFile`/`kReuDmaRange` so `fsread.lib` is not loaded.
 
+**Measured.** `prolog` holds **109 pages** (margin 6): the resident code is 11,676 B
+(46 pages, 100 B spare), `fswrite.lib` 8. The file code is a piece of its own, **F**
+(1,551 B), which also took every error message out of W (W is 1,819 B, room for S15b's
+variable names) and the start's `prolog.fnt` install out of the resident code. The
+writer prints through the resident `plPutc`/`plPuts`, which send its text to the
+screen, a count, or the save's buffer. The file record, the position and the counts
+are 17 bytes of the scratch, not of the instance buffer.
 
-- [ ] `save/1`: two passes (count, then `kReuCreate` + streamed
-      `kReuWriteAt` in 256 B chunks), through a temporary name and a rename
-- [ ] `load/1` / `consult/1`: `kReuOpen` + `kReuReadAt` windows into the
-      streaming reader, clause by clause
-- [ ] `listing/0`, `listing/1`: the same text to the screen
-- [ ] the file errors: duplicate, read-only, no space, directory full, name
-      too long, missing file -- each reported, none destructive
-- [ ] an "unsaved changes" flag: `save` and `load` clear it, `assert*`,
-      `retract*` and a clause typed at the prompt set it, and the first `halt.`
-      warns once (section 4.12)
-- [ ] `KF_TAKES_ARGS`: `run prolog family` loads `family.pl` at start
-- [ ] `libMask` gains `LIB_FSWRITE` (the write half: `kReuCreate`, `kReuWriteAt`); the read half uses the resident `kReuFindFile`/`kReuLoad`/`kReuDmaRange`, and `LIB_FSREAD` is added only if a streaming read turns out to need it and the budget has the 2 pages
+**Corrections.** The writer joined a symbolic atom to a symbol character before it --
+`t :- \+ p(0)` was written `t:-\+p(0)`, which reads as the atom `:-\+` -- so `writeq`
+now puts a space between them (within one term: `write(-), write(>)` still prints
+`->`). A load first stored its clauses as the prelude stores its own, which marked
+them the library's; it asserts them as typed clauses.
+
+- [x] `save/1`: two passes (count, then `kReuCreate` + `kReuWriteAt` in 128-byte runs),
+      through a temporary name and a rename
+- [x] `load/1` / `consult/1`: `kReuFindFile` + `kReuDmaRange` windows into the line
+      buffer, clause by clause; the file's predicates replace their old clauses
+- [x] `listing/0`, `listing/1` (Name or Name/Arity): the same text to the screen
+- [x] the file errors: missing file, read-only, no space or directory full, a name of
+      more than 8 characters -- each reported, none destructive
+- [x] an "unsaved changes" flag: `save` and `load` clear it, `assert*`, `retract*` and
+      `abolish` set it, and the first `halt.` warns once
+- [x] `KF_TAKES_ARGS`: `run prolog family` loads `family.pl` at start
+- [x] `libMask` gains `LIB_FSWRITE`; the read half uses the resident
+      `kReuFindFile`/`kReuDmaRange`, and `fsread.lib` is not loaded
+- [x] the sample programs `src/prolog/*.pl` seeded into the image, read-only
 
 **Tests after S12.**
 
-- [ ] `python tests\py65\prolog_files.py` (the harness's in-memory files):
-      save then load round-trips a database; saving again over the same name
-      replaces it; a read-only name refuses; a missing file errors; a file
-      with a syntax error half-loads; the exact text is `writeq` + full stop +
-      `$0D $00` per line; a changed database makes the first `halt.` warn and
-      the second leave
-- [ ] `python tests\py65\prolog_corpus.py` -- all cases, including one that
-      loads its program from a file
-- [ ] `python tests\run_py65.py` -- all ok
-- [ ] VICE (with the user's yes): `tests/vice/prolog-paths.py` learns: save a
-      program, `halt.`, `type family.pl` shows it, `edit family.pl` opens it,
-      `run prolog`, `load(family)`, query it
+- [x] `python tests\py65\prolog_files.py` (the harness's in-memory files):
+      save then load round-trips a database; the exact text is `writeq` + full stop +
+      `$0D $00` per line; saving again replaces the file; a read-only name refuses and
+      stays; hand-written text (comments, blank and indented lines, two clauses on a
+      line, the letter m) loads; a file loaded twice does not double; a syntax error
+      half-loads with its line; a missing file and a bad name error; `listing/0,1`;
+      an empty database; a changed database makes the first `halt.` warn and the
+      second leave; `run prolog <name>`
+- [x] `python tests\py65\prolog_corpus.py` -- all cases, including `samples`, which
+      loads the image's sample programs and queries them
+- [x] `python tests\run_py65.py` -- all ok
+- [x] VICE (with the user's yes): `tests/vice/prolog-paths.py` learns: `save(fam)`,
+      `halt.` (no warning after the save), `setfont prolog` and `type fam.pl` show the
+      file, `run prolog family` loads the sample at start, `load(fam)` and a query of it
 
 **Done when** a session's database survives a save, a `halt.` and a load --
 and `type` and `edit` read the file.
@@ -1675,6 +1709,10 @@ The limits, as S11 measured them after the prelude, with what raising each one c
 | the work lists | the evaluator 32, unify 64 | as the copy's |
 | the sorts, `=..` | 255 elements (8-bit indices) | 16-bit indices in the merge sort: B1's code, not memory |
 | one line, one clause over lines | 127 characters (the instance buffer) | the line moves out of the instance buffer into the block: a page |
+| a clause in a file | 127 characters joined (leading spaces dropped) | as the line's |
+| a program's name | 8 characters (`.pl` makes 11, the filesystem's) | the filesystem's |
+| a load's error line | the line number is a byte: past 255 it wraps | two bytes and the number printer's 16 bits |
+| a save's old file | its space stays until `compact` (a delete is a tombstone) | writing in place when the new text fits, as `edit` does |
 
 - [ ] the pool row after S15a: the margin this step may spend
 - [ ] the environment stack first, then the predicate table, then the writer's names --

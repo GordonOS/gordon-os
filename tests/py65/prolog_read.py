@@ -57,7 +57,7 @@ def asked(lines):
 
 def console(lines):
     """One line per reply at the console: the text the task printed for it."""
-    s = Session(list(lines) + ["halt."])
+    s = Session(list(lines) + ["halt.", "halt."])
     s.run()
     return [r.strip("\n") for r in s.replies[:-1]]
 

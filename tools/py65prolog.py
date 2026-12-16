@@ -79,6 +79,19 @@ def to_screen(text):
     return bytes(out)
 
 
+def prolog_file(text):
+    """A program's text as the image holds it (tools/build-reu.ps1 seeds src/prolog/):
+    screen codes, each line ended by CR NUL."""
+    return b"".join(to_screen(line.rstrip()) + b"\r\0" for line in text.splitlines())
+
+
+def sample_files(root):
+    """The sample programs of src/prolog/, by file name, as the image holds them."""
+    folder = os.path.join(root, "src", "prolog")
+    return {name: prolog_file(open(os.path.join(folder, name), encoding="utf-8").read())
+            for name in sorted(os.listdir(folder)) if name.endswith(".pl")}
+
+
 def from_screen(code):
     if code == 0:
         return "@"
@@ -165,6 +178,7 @@ class Files:
     def __init__(self, files=None):
         self.by_name = {}
         self.by_offset = {}
+        self.readonly = set()           # names kReuDelete and kReuRename refuse (code 8)
         self.next = 0x1000
         for name, data in (files or {}).items():
             self.add(name, data)
@@ -200,7 +214,7 @@ class Session:
 
     def __init__(self, lines=(), page=0x60, slot=3, root=None, files=None,
                  no_screen=False, no_malloc=False, prompt="?- ",
-                 font_record=None, on_read=None, no_overlays=False, keys=()):
+                 font_record=None, on_read=None, no_overlays=False, keys=(), args=None):
         self.root = root or ROOT
         with open(os.path.join(self.root, "tasks-out", "prolog.bin"), "rb") as fh:
             binary = fh.read()
@@ -228,6 +242,8 @@ class Session:
         self.mem[DATAPTR], self.mem[DATAPTR + 1] = INSTANCE & 0xFF, INSTANCE >> 8
         for a in range(self.zp_base, self.zp_base + self.zp_len):
             self.mem[a] = 0
+        if args is not None:                       # what `run prolog <args>` delivers
+            self._put_bytes(INSTANCE, to_screen(args) + b"\0")
         assert self.data_size <= 0x100, "the instance buffer is one page"
         assert not (self.base <= INSTANCE < self.base + self.code_size), "instance under code"
 
@@ -323,6 +339,7 @@ class Session:
             jt["kReuOpen"]: self.kReuOpen,
             jt["kReuReadAt"]: self.kReuReadAt,
             jt["kReuWriteAt"]: self.kReuWriteAt,
+            jt["kReuDmaRange"]: self.kReuDmaRange,
             jt["kOvInit"]: self.kOvInit,
             jt["kOvChange"]: self.kOvChange,
         }
@@ -857,11 +874,28 @@ class Session:
         name = self._cstr(self._rd(KARG), 12)
         self._clobber()
         self.fs_writes.append(("delete", bytes(name)))
-        if name in self.files.by_name:
+        if name in self.files.readonly:
+            self.mem[KARG + 6] = 8
+            self._cflag(1)
+        elif name in self.files.by_name:
             self.files.remove(name)
             self._cflag(0)
         else:
+            self.mem[KARG + 6] = 0
             self._cflag(1)
+        self._rts()
+
+    def kReuDmaRange(self):
+        """The bytes at the 24-bit FS offset reuFsPtr, kArg+6/+7 of them, to kPtr."""
+        off, n, dest = self._rd3(self.reu_fs_ptr), self._rd(KARG + 6), self._rd(KPTR)
+        data = bytearray(n)
+        for base, entry in self.files.by_offset.items():
+            if base <= off < base + len(entry[1]):
+                part = entry[1][off - base:off - base + n]
+                data[:len(part)] = part
+                break
+        self._put_bytes(dest, bytes(data))
+        self._clobber()
         self._rts()
 
     def kReuRename(self):
@@ -874,6 +908,8 @@ class Session:
             self.mem[KARG + 6] = 2
         elif old not in self.files.by_name:
             self.mem[KARG + 6] = 0
+        elif old in self.files.readonly:
+            self.mem[KARG + 6] = 8
         elif new in self.files.by_name:
             self.mem[KARG + 6] = 1
         else:

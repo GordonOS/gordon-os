@@ -226,6 +226,10 @@ plDbAssertaOv:
     sta PL_S_DBATEND
 
 plDbAssertGo:
+    lda PL_S_DBRAW               // the user's clause changes the database a save keeps
+    bne pdaClean                 // (the prelude's and a loaded file's do not)
+    jsr pdDirty
+pdaClean:
     lda plzV                     // the clause term, over the key's checks
     sta PL_S_DBCL
     lda plzV+1
@@ -241,16 +245,18 @@ plDbAssertGo:
     ldy #PL_DR_ARITY             // the prelude's predicates are the library's: marked,
     lda (plzPtr),y               // and the first clause the user asserts for one
     ldx PL_S_DBRAW               // replaces them (as a user's definition overrides a
-    beq pdaUser                  // library predicate's)
-    ora #PL_DR_LIB
-    sta (plzPtr),y
+    beq pdaUser                  // library predicate's); a load marks the predicates it
+    ora #PL_DR_LIB               // has not reached, and the file's first clause for one
+    sta (plzPtr),y               // replaces it the same way
     bne pdaLibOk                 // always
 pdaUser:
     tax
-    bpl pdaLibOk
-    and #<~PL_DR_LIB
+    and #PL_DR_LIB | PL_DR_OLD
+    beq pdaLibOk
+    txa
+    and #<~(PL_DR_LIB | PL_DR_OLD)
     sta (plzPtr),y
-    lda #0                       // the library's clauses go
+    lda #0                       // the old clauses go
     ldy #PL_DR_CLAUSES
     sta (plzPtr),y
     iny
@@ -403,6 +409,7 @@ plDbRecPtr:
 //  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
 // ==========================================
 plDbAbolishOv:
+    jsr pdDirty
     jsr plDbTermKey
     bcs pdbAbNo
     jsr plDbLookup               // plzTmpW = the record's offset, plzPtr its address
@@ -460,6 +467,7 @@ pdbAbNo:
 //  plDbUnlinkFind -- retract/1's clause (node PL_S_DBNODE of the predicate of
 //  PL_S_CALLT) leaves its list; a node another retract took already is left alone
 plDbUnlinkFindOv:
+    jsr pdDirty
     lda PL_S_CALLT
     sta plzV
     lda PL_S_CALLT+1
@@ -488,3 +496,8 @@ pduNext:
 pduRet:
     rts
 
+//  pdDirty -- the database differs from what was saved or loaded
+pdDirty:
+    lda #1
+    sta PL_S_DIRTY
+    rts

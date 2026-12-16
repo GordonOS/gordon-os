@@ -44,7 +44,7 @@ def check(name, cond, detail=""):
 
 def session(pairs, setup=()):
     """Type `setup` lines, then each query; check each answer line."""
-    lines = list(setup) + [q for q, _ in pairs] + ["halt."]
+    lines = list(setup) + [q for q, _ in pairs] + ["halt.", "halt."]
     s = Session(lines)
     s.run()
     got = [r.strip("\n") for r in s.replies[len(setup):len(setup) + len(pairs)]]

@@ -1104,20 +1104,20 @@ plBiCode:
     .byte 68, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 18, 20, 22, 24
     .byte 26, 28, 26, 30, 32, 34, 34, 34, 34, 34, 34, 34, 34, 36, 38, 40
     .byte 42, 44, 46, 48, 50, 50, 50, 52, 52, 52, 54, 56, 58, 0, 60, 62
-    .byte 64, 0, 0, 0, 70, 0, 0, 72, 74, 76
+    .byte 64, 0, 0, 0, 70, 0, 0, 72, 74, 76, 78, 80, 80, 82
 plBiArity:
     .byte 0, 0, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
     .byte 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1
     .byte 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3
     .byte 3, 2, 2, 3, 2, 2, 2, 1, 1, 1, 0, 1, 2, 0, 1, 4
-    .byte 2, 0, 0, 0, 2, 0, 0, 0, 0, 3
+    .byte 2, 0, 0, 0, 2, 0, 0, 0, 0, 3, 1, 1, 1, 1
 plBiJmp:
     .word slvOr, slvIf, slvAnd, slvNot, slvUnify, biNotUnify
     .word biCmpOp, biUniv, slvProceed, slvBacktrack, slvCut, slvCall
     .word slvAssertZ, slvAssertA, biRetract, biOnce, biType, biIsList
     .word biCompare, biFunctor, biArg, biCopy, biTermVars, biFindall
     .word biSort, biWrite, biNl, biTab, biClause, biAbolish
-    .word biBag, biGroups, biIs, biArithCmp, biSucc, plExit
-    .word biGc, biGcStats
+    .word biBag, biGroups, biIs, biArithCmp, biSucc, biHalt
+    .word biGc, biGcStats, biSave, biConsult, biListing
 .assert "prolog: the built-in table has one row per atom below ATM_BIEND",
         (plBiArity - plBiCode == ATM_BIEND && plBiJmp - plBiArity == ATM_BIEND) ? 1 : 0, 1

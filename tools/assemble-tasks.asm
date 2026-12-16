@@ -492,7 +492,7 @@
 
 // --- prolog - the Prolog interpreter (docs/plans/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; a typed line is a query: the solver, the clause database and the built-ins, with a Prolog prelude ---
 .const prologOvWinSize = 2048
-.const prologOvCount = 7
+.const prologOvCount = 8
 .var prologOvNames = List().add("prolog.ovl")
 .segmentdef prologOut [outBin="../tasks-out/temp/prolog." + variant + ".bin"]
 .segment prologOut
@@ -546,6 +546,13 @@
 .pseudopc plOvm.win {
 .import source "src/tasks/dynamic/prolog-ovg.inc"
 .assert "prolog: overlay 6 fits the window", (* - plOvm.win) <= prologOvWinSize, true
+}
+.segmentdef prologOv7 [outBin="../tasks-out/temp/prolog.ov7." + variant + ".bin"]
+.segment prologOv7
+.pc = $1000
+.pseudopc plOvm.win {
+.import source "src/tasks/dynamic/prolog-ovf.inc"
+.assert "prolog: overlay 7 fits the window", (* - plOvm.win) <= prologOvWinSize, true
 }
 .segmentdef prologOvMeta [outBin="../tasks-out/temp/prolog.ovmeta." + variant + ".bin"]
 .segment prologOvMeta

@@ -2,7 +2,7 @@
 
 Each case is a program (NAME.pl), its queries (NAME.q) and the answers it must print
 (NAME.expected). The program's clauses are typed first, each as an `assert(...)` goal,
-then each query, each through the built tasks-out/prolog.bin and the kernel API served
+then each query (a query may load/1 one of the image's sample programs, src/prolog/), each through the built tasks-out/prolog.bin and the kernel API served
 by tools/py65prolog.py. A case whose .expected file is empty is not answered yet and is
 skipped -- the corpus grows one case at a time, with the step that makes it pass, so
 this test reports the cases it ran rather than failing on the ones the interpreter
@@ -17,9 +17,10 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-from py65prolog import Session  # noqa: E402
+from py65prolog import Session, DEFAULT_FONTS, sample_files  # noqa: E402
 
 CORPUS = os.path.join(ROOT, "tests", "prolog")
+FILES = dict(DEFAULT_FONTS, **sample_files(ROOT))   # what load/1 finds: the image's samples
 fails = 0
 
 
@@ -59,9 +60,9 @@ for name in names:
         fails += 1
         continue
     ran += 1
-    lines = [assert_goal(c) for c in clauses] + queries + ["halt."]
+    lines = [assert_goal(c) for c in clauses] + queries + ["halt.", "halt."]
     try:
-        s = Session(lines)
+        s = Session(lines, files=FILES)
         s.run(limit=400000000)      # a case that collects runs long
     except Exception as exc:                       # noqa: BLE001 -- a failing case must
         print("FAIL %-8s %s" % (name, exc))        # not stop the rest of the corpus

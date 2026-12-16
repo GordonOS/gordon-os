@@ -62,20 +62,18 @@ prologMain:
     :PLBCS(plExit)                  // no block: nothing to interpret with, leave
     jsr plScreen                // own surface, the display, a cleared screen
     :PLBCS(plExit)                  // no surface: nothing to draw on, leave
-    jsr plFontPush              // install prolog.fnt (the three-byte record only)
-    bcc plFontOk
-    lda #<plFontMiss
-    sta kPtr
-    lda #>plFontMiss
-    sta kPtr+1
-    jsr kPrintString
-    jsr kNewline
-plFontOk:
-    jsr plOvm.init              // the overlay files: the reader, the writer, D, B1, B2
+    jsr plOvm.init              // the overlay files (prolog.ovl)
     :PLBCS(plNoOv)
+    lda #PL_OF_FONT             // install prolog.fnt (the three-byte record only)
+    jsr plOvF
+    lda #PL_OF_ARGKEEP          // a program named by `run prolog <name>`, kept from
+    jsr plOvF                   // the line buffer the prelude is about to use
     jsr plPrelude               // the Prolog-written built-ins (through the reader and D)
     :PLBCS(plNoOv)
     jsr plBanner
+    lda #PL_OF_ARGLINE          // ... and loaded as if `consult(<name>).` were typed
+    jsr plOvF
+    bcc plLoopLine
 plLoop:
     jsr plFontAssert            // another task's setfont may not spoil the session
     jsr plPrompt
@@ -83,7 +81,12 @@ plLoop:
     cmp #0
     :PLBEQ(plLoopNext)
     jsr plIsHalt                // C = 1: the line was "halt."
-    :PLBCS(plExit)
+    bcc plLoopLine
+    jsr plHaltOk                // C = 1: the database is unsaved, and this is the warning
+    :PLBCC(plExit)
+    jsr plNewline
+    jmp plLoopErrCode
+plLoopLine:
     lda plzHeapTop              // the line's cells are given back when it is done
     sta PL_S_LINETOP
     lda plzHeapTop+1
@@ -320,6 +323,9 @@ plInPtr:
     sta PL_S_ATOMCOUNT
     sta PL_S_GCGEN
     sta PL_S_GCTRY
+    sta PL_S_DIRTY
+    sta PL_S_OUTF
+    sta PL_S_FLEN
     sta PL_S_GCN
     sta PL_S_GCN+1
     sta PL_S_GCLIVE
@@ -565,62 +571,16 @@ plIsHalt:
     jmp plLineIs
 
 // ==========================================
-//  plFontPush / plFontAssert / plFontRestore -- the prolog.fnt switch
+//  the prolog.fnt switch: plFontPush, plFontAssert, plFontRestore
 //  The machine's font is a three-byte kernel record (FONT_REC_LO..HI) naming a file
 //  in the REU filesystem; the blitter reads the glyphs from there. The interpreter
 //  writes those three bytes and nothing else: no font file is ever written.
-//  plFontPush: resolve prolog.fnt, check it is a 2 KB font, save the record in place
-//    (or gordon.fnt's when the record is already ours -- a killed session), install
-//    ours under sei. C=1: prolog.fnt is missing or too small, nothing was switched.
+//  plFontPush (overlay F, pfFont, run once at start): resolve prolog.fnt, check it is a
+//    2 KB font, save the record in place (or gordon.fnt's when the record is already
+//    ours -- a killed session), install ours under sei; or say it is missing.
 //  plFontAssert: at every prompt, put our record back if it is not ours.
 //  plFontRestore: at exit, write the saved record back under sei.
 // ==========================================
-plFontPush:
-    lda #<plFontName
-    sta kArg
-    lda #>plFontName
-    sta kArg+1
-    jsr kReuFindFile
-    bcs plFpMiss
-    lda reuFsRemain+1
-    cmp #8                      // >= 2048 bytes (a 2 KB font)?
-    bcc plFpMiss
-    lda reuFsPtr                // our three bytes
-    sta PL_S_FONTOUR
-    lda reuFsPtr+1
-    sta PL_S_FONTOUR+1
-    lda reuFsPtr+2
-    sta PL_S_FONTOUR+2
-    lda FONT_REC_LO             // the restore target: what is in place now
-    sta PL_S_FONTREST
-    lda FONT_REC_MID
-    sta PL_S_FONTREST+1
-    lda FONT_REC_HI
-    sta PL_S_FONTREST+2
-    jsr plFontSame
-    bne plFpKeep                // someone else's font: that is what we restore
-    lda #<plGordonName          // ours already (a kill): restore gordon.fnt instead
-    sta kArg
-    lda #>plGordonName
-    sta kArg+1
-    jsr kReuFindFile
-    bcs plFpMiss
-    lda reuFsPtr
-    sta PL_S_FONTREST
-    lda reuFsPtr+1
-    sta PL_S_FONTREST+1
-    lda reuFsPtr+2
-    sta PL_S_FONTREST+2
-plFpKeep:
-    jsr plFontInstall
-    lda #1
-    sta PL_S_FONTON
-    clc
-    rts
-plFpMiss:
-    sec
-    rts
-
 //  plFontSame -- Z=1 when the live record is plFonto's (PL_S_FONTOUR)
 plFontSame:
     lda FONT_REC_LO
@@ -1515,6 +1475,7 @@ paiFull:
 .import source "prolog-solve.inc"
 .import source "prolog-builtins.inc"
 .import source "prolog-arith.inc"
+.import source "prolog-files.inc"
 
 // ==========================================
 //  the overlays (tools/tasks.json "overlays"): the manager, one stub a piece, and the
@@ -1527,6 +1488,7 @@ paiFull:
 .const PL_OV_B2 = 4                             // term construction, '$bag'
 .const PL_OV_P  = 5                             // the prelude's text
 .const PL_OV_G  = 6                             // the garbage collector, gc_stats/3
+.const PL_OV_F  = 7                             // files, the messages, halt's check
 plReadTerm: :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_R, plReadTermOv, plOvFail)
 plOvW:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_W, plOvWEntry, plOvFail)
 plOvD:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_D, plOvDEntry, plOvFail)
@@ -1534,6 +1496,7 @@ plOvB1:     :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_B1, plOvB1Entry, plOvFail)
 plOvB2:     :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_B2, plOvB2Entry, plOvFail)
 plPreludeLine: :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_P, plOvPEntry, plOvFail)
 plOvG:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_G, plOvGEntry, plOvFail)
+plOvF:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_F, plOvFEntry, plOvFail)
 plWriteTerm:
     lda #0                      // writeq
     jmp plOvW
@@ -1544,7 +1507,9 @@ plAnswer:
     lda #2                      // a solved query's bindings
     jmp plOvW
 plConsoleErr:
-    lda #3                      // the console's error line
+    lda #PL_OF_MSG              // the console's error line: the message (F), then what
+    jsr plOvF                   // follows it -- a line number, a name/arity (W)
+    lda #3
     jmp plOvW
 plDbAssert:
     lda #0
@@ -1583,15 +1548,6 @@ plStrPrompt:
     .byte 0
 plHalt:
     .text "halt."
-    .byte 0
-plFontName:
-    .text "prolog.fnt"
-    .byte 0
-plGordonName:
-    .text "gordon.fnt"
-    .byte 0
-plFontMiss:
-    .text "? no prolog.fnt"
     .byte 0
 plStrNoOv:
     .text "? no prolog.ovl"

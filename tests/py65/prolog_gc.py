@@ -82,7 +82,7 @@ def squeeze(m, n):
 
 
 m = Machine(keys=[KEY_RETURN] * 8, on_read=squeeze)
-m.lines = LINES + ["halt."]
+m.lines = LINES + ["halt.", "halt."]
 m.run(limit=1500000000)
 got = dict(zip(LINES, [r.strip() for r in m.replies]))
 

@@ -42,7 +42,7 @@ def check(name, cond, detail=""):
 
 
 def replies(lines, keys=()):
-    s = Session(list(lines) + ["halt."],
+    s = Session(list(lines) + ["halt.", "halt."],
                 keys=[KEY_RETURN if k == "\r" else to_screen(k)[0] for k in keys])
     s.run()
     return [r.strip("\n") for r in s.replies[:-1]], s

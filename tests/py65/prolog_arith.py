@@ -37,7 +37,7 @@ def check(name, cond, detail=""):
 
 
 def session(pairs):
-    s = Session([q for q, _ in pairs] + ["halt."])
+    s = Session([q for q, _ in pairs] + ["halt.", "halt."])
     s.run()
     got = [r.strip("\n") for r in s.replies[:len(pairs)]]
     for (q, want), g in zip(pairs, got):

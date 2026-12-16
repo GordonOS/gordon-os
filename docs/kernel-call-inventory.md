@@ -97,16 +97,16 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1384 total call sites** found across `src/`.
+- **1371 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kSyscall`](#ksyscall) | `$E090` | 245 | 58 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kNewline`](#knewline) | `$E00C` | 162 | 30 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
-| [`kPrintString`](#kprintstring) | `$E006` | 145 | 36 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
-| [`kPrintChar`](#kprintchar) | `$E003` | 115 | 21 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
+| [`kNewline`](#knewline) | `$E00C` | 163 | 32 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
+| [`kPrintString`](#kprintstring) | `$E006` | 140 | 37 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
+| [`kPrintChar`](#kprintchar) | `$E003` | 103 | 22 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 56 | 15 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReadKey`](#kreadkey) | `$E018` | 33 | 20 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
@@ -121,8 +121,8 @@ API surface this document is inventorying.
 | [`kLockScreen`](#klockscreen) | `$E045` | 24 | 24 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 23 | 23 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kEnableCursor`](#kenablecursor) | `$E012` | 21 | 9 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 20 | 12 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 18 | 12 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
 | [`kMalloc`](#kmalloc) | `$E0AE` | 16 | 11 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 16 | 6 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
@@ -133,8 +133,8 @@ API surface this document is inventorying.
 | [`kBlitCharRev`](#kblitcharrev) | `$E0F0` | 12 | 2 | Like `kBlitChar` but reverse video -- a solid bar in the text colour with the glyph in bg0. |
 | [`kMul16`](#kmul16) | `$E02D` | 12 | 4 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
 | [`kGetTaskName`](#kgettaskname) | `$E04B` | 10 | 8 | Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy). |
+| [`kReuDmaRange`](#kreudmarange) | `$E116` | 10 | 9 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kFree`](#kfree) | `$E0B1` | 9 | 6 | Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also happens automatically on task exit/kill). |
-| [`kReuDmaRange`](#kreudmarange) | `$E116` | 9 | 8 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kCsrBoth`](#kcsrboth) | `$E096` | 8 | 3 | Set cursor visibility and sync the surface matrix tail in one call -- the low-level primitive behind `kEnableCursor`/`kDisableCursor`. |
 | [`kDiv16`](#kdiv16) | `$E030` | 8 | 6 | 16-bit / 16-bit unsigned divide, producing a 16-bit quotient and remainder. |
 | [`kWaitKey`](#kwaitkey) | `$E01B` | 7 | 6 | Block until a key is pressed, spinning on `kScanKeyboard`. |
@@ -230,7 +230,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 
 ### kNewline
 
-``$E00C`` — **162 calls** across 30 file(s)
+``$E00C`` — **163 calls** across 32 file(s)
 
 Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row.
 
@@ -242,11 +242,11 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/cmd/dir.inc` | 8 |
 | `src/tasks/cmd/fstest.inc` | 6 |
 | `src/tasks/cmd/time.inc` | 6 |
-| `src/tasks/dynamic/prolog.inc` | 6 |
 | `src/tasks/cmd/attrib.inc` | 5 |
 | `src/tasks/cmd/format.inc` | 5 |
 | `src/tasks/cmd/ipctest.inc` | 5 |
 | `src/tasks/cmd/setfont.inc` | 5 |
+| `src/tasks/dynamic/prolog.inc` | 5 |
 | `src/tasks/cmd/del.inc` | 4 |
 | `src/tasks/cmd/kill.inc` | 4 |
 | `src/tasks/cmd/ovltest.inc` | 4 |
@@ -266,10 +266,12 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 | `src/tasks/dynamic/prolog-builtins.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovw.inc` | 1 |
 
 ### kPrintString
 
-``$E006`` — **145 calls** across 36 file(s)
+``$E006`` — **140 calls** across 37 file(s)
 
 Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator.
 
@@ -279,10 +281,9 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/cmd/fstest.inc` | 11 |
 | `src/tasks/cmd/ps.inc` | 10 |
 | `src/tasks/cmd/dir.inc` | 8 |
-| `src/tasks/dynamic/prolog-ovw.inc` | 8 |
 | `src/tasks/dynamic/gortris.inc` | 7 |
-| `src/tasks/dynamic/prolog.inc` | 7 |
 | `src/tasks/cmd/rename.inc` | 6 |
+| `src/tasks/dynamic/prolog.inc` | 6 |
 | `src/tasks/cmd/attrib.inc` | 5 |
 | `src/tasks/cmd/del.inc` | 5 |
 | `src/tasks/cmd/setfont.inc` | 5 |
@@ -295,6 +296,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/cmd/format.inc` | 3 |
 | `src/tasks/cmd/type.inc` | 3 |
 | `src/tasks/dynamic/basic.asm` | 3 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 3 |
 | `src/tasks/cmd/copy.inc` | 2 |
 | `src/tasks/cmd/mouse.inc` | 2 |
 | `src/tasks/cmd/time.inc` | 2 |
@@ -311,17 +313,17 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/prolog-files.inc` | 1 |
 
 ### kPrintChar
 
-``$E003`` — **115 calls** across 21 file(s)
+``$E003`` — **103 calls** across 22 file(s)
 
 Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom.
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/shell.inc` | 31 |
-| `src/tasks/dynamic/prolog-ovw.inc` | 15 |
 | `src/tasks/dynamic/grknoid.inc` | 11 |
 | `src/tasks/dynamic/gortris.inc` | 10 |
 | `src/tasks/cmd/ps.inc` | 7 |
@@ -335,12 +337,14 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/cmd/compact.inc` | 2 |
 | `src/tasks/cmd/type.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 2 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 2 |
 | `src/libs/string.asm` | 1 |
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/format.inc` | 1 |
 | `src/tasks/cmd/ovltest.inc` | 1 |
 | `src/tasks/dynamic/prolog.inc` | 1 |
 | `src/tasks/dynamic/prolog-builtins.inc` | 1 |
+| `src/tasks/dynamic/prolog-files.inc` | 1 |
 
 ### kSetTextColor
 
@@ -702,6 +706,27 @@ Enable the blinking block cursor for the running task; persisted to the surface'
 | `src/tasks/dynamic/musedit.inc` | 1 |
 | `src/tasks/dynamic/prolog.inc` | 1 |
 
+### kReuFindFile
+
+``$E0BA`` — **20 calls** across 12 file(s)
+
+Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/prolog-ovf.inc` | 4 |
+| `src/libs/fswrite.asm` | 2 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/grknoid.inc` | 2 |
+| `src/tasks/dynamic/hnydemo.asm` | 2 |
+| `src/tasks/dynamic/sidplay.asm` | 2 |
+| `src/kernel/font-help.inc` | 1 |
+| `src/libs/fsread.asm` | 1 |
+| `src/libs/overlay.asm` | 1 |
+| `src/libs/sprite.asm` | 1 |
+| `src/tasks/cmd/setfont.inc` | 1 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+
 ### kRandom
 
 ``$E033`` — **18 calls** across 5 file(s)
@@ -715,27 +740,6 @@ Generate a pseudo-random byte from a Galois LFSR (`randomSeed`).
 | `src/tasks/dynamic/spirog.inc` | 3 |
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/maze.inc` | 1 |
-
-### kReuFindFile
-
-``$E0BA`` — **18 calls** across 12 file(s)
-
-Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
-
-| File | Calls |
-|---|---:|
-| `src/libs/fswrite.asm` | 2 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/grknoid.inc` | 2 |
-| `src/tasks/dynamic/hnydemo.asm` | 2 |
-| `src/tasks/dynamic/prolog.inc` | 2 |
-| `src/tasks/dynamic/sidplay.asm` | 2 |
-| `src/kernel/font-help.inc` | 1 |
-| `src/libs/fsread.asm` | 1 |
-| `src/libs/overlay.asm` | 1 |
-| `src/libs/sprite.asm` | 1 |
-| `src/tasks/cmd/setfont.inc` | 1 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
 
 ### kReuFillC64
 
@@ -895,6 +899,24 @@ Look up a task's name by index; returns a pointer directly into the kernel's nam
 | `src/tasks/cmd/ps.inc` | 1 |
 | `src/tasks/cmd/resume.inc` | 1 |
 
+### kReuDmaRange
+
+``$E116`` — **10 calls** across 9 file(s)
+
+Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/banner.inc` | 2 |
+| `src/libs/fsread.asm` | 1 |
+| `src/libs/gfx.asm` | 1 |
+| `src/libs/sidplay.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
 ### kFree
 
 ``$E0B1`` — **9 calls** across 6 file(s)
@@ -909,23 +931,6 @@ Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also hap
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
-
-### kReuDmaRange
-
-``$E116`` — **9 calls** across 8 file(s)
-
-Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/banner.inc` | 2 |
-| `src/libs/fsread.asm` | 1 |
-| `src/libs/gfx.asm` | 1 |
-| `src/libs/sidplay.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-| `src/tasks/dynamic/ticker.inc` | 1 |
 
 ### kCsrBoth
 

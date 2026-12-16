@@ -42,7 +42,7 @@ def check(name, cond, detail=""):
 
 
 def session(lines):
-    s = Session(list(lines) + ["halt."], keys=[KEY_RETURN] * 64)
+    s = Session(list(lines) + ["halt.", "halt."], keys=[KEY_RETURN] * 64)
     s.run(limit=2000000000)
     return [r.strip() for r in s.replies[:len(lines)]], s
 

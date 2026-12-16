@@ -141,7 +141,7 @@ pdlGo:
     bne pdlNext
     ldy #PL_DR_ARITY
     lda (plzPtr),y
-    and #<~PL_DR_LIB             // the library flag is not part of the key
+    and #<~(PL_DR_LIB | PL_DR_OLD) // the two flags are not part of the key
     cmp PL_S_DBARITY
     beq pdlHit
 pdlNext:
