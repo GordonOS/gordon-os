@@ -3,7 +3,9 @@ retractall and abolish.
 
 The built tasks-out/prolog.bin is booted to its prompt by tools/py65prolog.py's
 Machine; every term is read by the task's own reader and the database routines are
-called by their labels (plDbAssert, plDbClause ...). What is checked:
+called by their labels (plDbAssert, plDbAsserta, plDbAbolish), and clause/2, retract/1
+and retractall/1 asked as queries through the solver (plSolve): they are its clause
+walk and the prelude's. What is checked:
 
 * assertz appends and asserta prepends: p(a), p(b), then asserta p(z) is three
   clauses and clause(p(X), B) answers the asserta'd one first;
@@ -49,8 +51,23 @@ def check(name, cond, detail=""):
 m = Machine().boot()
 
 
+def solve(query):
+    """Solve `query` (its first solution): (True, the query term) or (False, None)."""
+    q = m.parse(query)
+    assert q is not None, query
+    m.set_word("plzV", q)
+    bad = m.call("plSolve", limit=20000000)
+    m.call("plTrailAll")
+    return (not bad, q)
+
+
 def op(label, text):
-    """A database routine on the term `text`: its C (True = refused / no match)."""
+    """A database operation on the term `text`: its C (True = refused / no match).
+    plDbAssert, plDbAsserta and plDbAbolish by label; retract and retractall as queries."""
+    if label in ("plDbRetract", "plDbRetractAll"):
+        name = "retract" if label == "plDbRetract" else "retractall"
+        ok, _ = solve("%s((%s))." % (name, text.rstrip(".")))
+        return not ok
     v = m.parse(text)
     assert v is not None, text
     m.set_word("plzV", v)
@@ -58,19 +75,22 @@ def op(label, text):
 
 
 def count(text):
-    """plDbCount: the clause count, or None when the predicate does not exist."""
-    return None if op("plDbCount", text) else m.word("PL_S_DBN")
+    """The clause count of the predicate of `text`, or None when it does not exist."""
+    v = m.parse(text)
+    m.set_word("plzV", v)
+    m.call("plSetKey")
+    if m.call("plDbLookup", a=m.byte("PL_S_FID"), x=m.byte("PL_S_FAR")):
+        return None
+    ok, q = solve("findall(x, clause(%s, _), L)." % text.rstrip("."))
+    return m.write(m.cell((q & 0x1FFF) + 3)).count("x")
 
 
 def clause(head, body="B."):
     """clause(Head, Body): None when nothing matches, else (Head, Body) written."""
-    h = m.parse(head)
-    b = m.parse(body)
-    m.set_word("plzV", h)
-    m.set_word("plzW", b)
-    if m.call("plDbClause"):
+    ok, q = solve("clause(%s, %s)." % (head.rstrip("."), body.rstrip(".")))
+    if not ok:
         return None
-    return m.write(h), m.write(b)
+    return m.write(m.cell((q & 0x1FFF) + 1)), m.write(m.cell((q & 0x1FFF) + 2))
 
 
 c = [op("plDbAssert", "p(a)."), op("plDbAssert", "p(b)."), op("plDbAsserta", "p(z).")]
@@ -145,11 +165,11 @@ def drain(name):
     """retract(name(X)) until it fails: the X values, in the order they come off."""
     out = []
     while True:
-        v = m.parse("%s(X)." % name)
-        m.set_word("plzV", v)
-        if m.call("plDbRetract"):
+        ok, q = solve("retract(%s(X))." % name)
+        if not ok:
             return out
-        out.append(m.write(m.cell((v & 0x1FFF) + 1)))
+        r = m.cell((q & 0x1FFF) + 1)               # the retract's argument, name(X)
+        out.append(m.write(m.cell((m.deref(r) & 0x1FFF) + 1)))
 
 
 for i in (1, 2, 3):

@@ -36,6 +36,12 @@
 //            the writer's slots
 // ==========================================
 plWriteTerm:
+    lda #1                       // writeq: quoted where the reader needs it
+    .byte $2c                    // bit abs: skips the lda #0
+//  plWriteRaw -- write/1: atoms as they are, never quoted
+plWriteRaw:
+    lda #0
+    sta PL_S_WQUOTE
     lda #120                     // the widest operator binds at 120
 
 //  plWriteAt -- write plzV with the context precedence A (x10)
@@ -191,10 +197,13 @@ plWName:
 // ==========================================
 plWAtomName:
     sta PL_S_WID
+    ldy PL_S_WQUOTE              // write/1: never quoted
+    beq pwamBare
     cpx #0
     bne pwamQuoted
     jsr plWAtomQuote             // C=1: quoting needed
     bcs pwamQuoted
+pwamBare:
     lda PL_S_WID
     jsr plAtomSrcPtr
     jmp plWName

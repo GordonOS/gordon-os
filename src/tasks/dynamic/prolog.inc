@@ -96,6 +96,9 @@ plLoop:
     php
     jsr plTrailAll
     plp
+    php
+    jsr plFreshLine             // an answer starts its own line, after what the query wrote
+    plp
     bcs plLoopNo
     jsr plAnswer
     jmp plLoopNext
@@ -218,6 +221,15 @@ plAnDot:
     lda #'.'
     jmp kPrintChar
 
+//  plFreshLine -- a new line unless the cursor is at the start of one
+plFreshLine:
+    jsr kGetCursor              // X = the column
+    cpx #0
+    beq pflDone
+    jsr kNewline
+pflDone:
+    rts
+
 //  plPrSpace -- one space; plPrByte -- A in decimal
 plPrSpace:
     lda #$20
@@ -239,6 +251,47 @@ plPrintErr:
     lda plErrTab-1,x
     sta kPtr+1
     jmp kPrintString
+
+//  plPrelude -- assert each clause of plPreludeText (prolog-builtins.inc): text in the
+//  image, one NUL-terminated clause a string, read by the reader and stored as any
+//  assert stores. C=1: one did not read or store (the build's tests make that never)
+plPrelude:
+    :PLPTR(PL_S_GROOT, plPreludeText)
+pprLoop:
+    lda PL_S_GROOT
+    sta kPtr
+    lda PL_S_GROOT+1
+    sta kPtr+1
+    ldy #0
+    lda (kPtr),y
+    beq pprDone
+    jsr kStrlen                  // the next clause starts after this one's NUL
+    sec
+    adc PL_S_GROOT
+    pha
+    lda PL_S_GROOT+1
+    adc #0
+    pha
+    lda PL_S_GROOT
+    ldx PL_S_GROOT+1
+    jsr plReadInitAX
+    jsr plReadTerm
+    bcs pprFail
+    jsr plDbAssert
+    bcs pprFail
+    pla
+    sta PL_S_GROOT+1
+    pla
+    sta PL_S_GROOT
+    jmp pprLoop
+pprFail:
+    pla
+    pla
+    sec
+    rts
+pprDone:
+    clc
+    rts
 
 //  plLineFree -- the heap back to where the line started, but never below what an
 //  assert left (PL_S_HEAPKEEP): what the line built is garbage once it is answered
@@ -344,7 +397,9 @@ plInPtr:
     jsr plClear
     jsr plAtomsInit              // the operator names and the atoms the reader needs
     bcs plInEnd
-    jmp plDbInit                 // the empty database block; C
+    jsr plDbInit                 // the empty database block
+    bcs plInEnd
+    jmp plPrelude                // the Prolog-written built-ins; C
 plInEnd:
     sec
     rts
@@ -1413,6 +1468,7 @@ paiFull:
 .import source "prolog-write.inc"
 .import source "prolog-db.inc"
 .import source "prolog-solve.inc"
+.import source "prolog-builtins.inc"
 
 // ==========================================
 //  Data
@@ -1454,7 +1510,8 @@ plStrEq:
 //  the error messages, one per PL_E_* code from 1
 plErrTab:
     .word plErrMem, plErrAtoms, plErrTrail, plErrDeep, plErrVars, plErrDb
-    .word plErrUnknown, plErrCall, plErrStack
+    .word plErrUnknown, plErrCall, plErrStack, plErrArg
+.assert "prolog: plErrTab has a message for every error code", (* - plErrTab) / 2, PL_E_LAST
 plErrMem:
     .text "? out of memory"
     .byte 0
@@ -1481,6 +1538,9 @@ plErrCall:
     .byte 0
 plErrStack:
     .text "? stack full"
+    .byte 0
+plErrArg:
+    .text "? bad argument"
     .byte 0
 
 //  the interpreter's scratch: the slots prolog-data.inc names PL_S_*

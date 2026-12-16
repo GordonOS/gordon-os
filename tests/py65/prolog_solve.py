@@ -53,7 +53,9 @@ def program(m, clauses):
 
 
 def solutions(m, query, limit=50):
-    """Every solution of `query`: the query term written with its bindings, in order."""
+    """Every solution of `query`: the query term written with its bindings, in order.
+    The heap the query used is given back after it, as the console gives back a line's."""
+    top = m.word("plzHeapTop")
     q = m.parse(query)
     assert q is not None, query
     m.set_word("plzV", q)
@@ -63,6 +65,7 @@ def solutions(m, query, limit=50):
         out.append(m.write(q))
         failed = m.call("plSolveNext", limit=20000000)
     m.call("plTrailAll")
+    m.set_word("plzHeapTop", max(top, m.word("PL_S_HEAPKEEP")))
     return out
 
 
@@ -135,11 +138,13 @@ check("naive reverse of 10 elements: one solution, reversed",
 
 
 def leaves_nothing(query):
+    top = m.word("plzHeapTop")
     m.set_word("plzV", m.parse(query))
     bad = m.call("plSolve", limit=20000000)
     empty = (m.word("PL_S_BTOP") == m.word("PL_S_BBASE") and
              m.word("PL_S_ETOP") == m.word("PL_S_EBASE"))
     m.call("plTrailAll")
+    m.set_word("plzHeapTop", max(top, m.word("PL_S_HEAPKEEP")))
     return not bad and empty
 
 
@@ -170,9 +175,7 @@ check("a goal that is a variable or a number is not callable (PL_E_CALL)",
       outcome("X.") == (True, PL_E_CALL) and outcome("(true, 7).") == (True, PL_E_CALL))
 check("a recursion that keeps a choice point at every level fills the stack (PL_E_STACK)",
       outcome("deep.") == (True, PL_E_STACK))
-op = m.parse("t(1).")
-m.set_word("plzV", op)
-m.call("plDbRetract")
+outcome("retract(t(1)).")
 check("a predicate whose clauses are all retracted fails, without an error",
       outcome("e(X).") == (True, 0))
 

@@ -231,28 +231,30 @@ assembly constant (`ATM_*` in `prolog-data.inc`). The 25 operators come first, i
 one compare; then `.` `[]` `not` `true`. A step that needs more atoms by name (S6: `!`
 `call` `fail`; S7: the built-ins' names) appends them to the list and to the constants.
 
-Limits: 255 atoms and a 1,536-byte name pool, whichever fills first, with a clean
-"atom table full" error; a name is 1-15 characters (the reader's name buffer).
+Limits: 255 atoms and a 1,024-byte name pool for the session's own atoms (the built-in
+names are read where they are, in the image: their offsets wrap round to them),
+whichever fills first, with a clean "atom table full" error; a name is 1-15 characters
+(the reader's name buffer).
 
 ### 4.3 The memory map
 
 The interpreter's memory is **two `kMalloc` blocks**: the heap block below, and a
 small database block for the predicate table. The task heap holds up to eight blocks
-within a 64-page per-slot cap; the two take 53 + 2 = 55 pages. Every region size is a
+within a 64-page per-slot cap; the two take 38 + 2 = 40 pages. Every region size is a
 constant at the top of `prolog-data.inc`, with `.assert`s that they hold every region,
 that the blocks fit the 64-page cap, and that `tools/check-pool-budget.ps1` counts the
-same 55 pages.
+same 40 pages.
 
 | Region | Size | Use |
 |---|---|---|
 | atom offsets | 512 B | 256 offsets; ids 0-254 |
-| atom names | 1,536 B | the name pool |
-| heap | 9,216 B | 4,608 cells: query terms, clause terms, `findall` lists |
-| heap bitmap | 576 B | 1 bit per heap cell, the collector's (S10) |
+| atom names | 1,024 B | the name pool: the session's atoms (the built-in names stay in the image) |
+| heap | 6,144 B | 3,072 cells: query terms, clause terms, `findall` lists |
+| heap bitmap | 384 B | 1 bit per heap cell, the collector's (S10) |
 | trail | 512 B | 256 bound-cell addresses (S6 trails conditionally, 4.6) |
 | environment stack | 512 B | continuations (goal cells, parents) |
 | choice-point stack | 512 B | trail mark, heap mark, generation, saved clause position, next clause |
-| **total** | **13,376 B** | 53 pages of `kMalloc` (13,568 B, 192 B spare) |
+| **total** | **9,600 B** | 38 pages of `kMalloc` (9,728 B, 128 B spare) |
 
 **The scratch is in the task's zero page window and its image.** The block's address is
 a running variable, so a slot inside it can only be reached by computing a pointer for
@@ -1182,38 +1184,61 @@ what makes larger programs run; the corpus and the S6-S9 tests stay within the h
 
 ### S7 -- the built-ins that are not arithmetic
 
-**Build.** The vocabulary a program needs.
+**Build.** The vocabulary a program needs. `prolog-builtins.inc`, and the prelude
+`prolog-prelude.pl` (Prolog the interpreter asserts at start; `tools/gen-prolog-prelude.py`
+writes it as screen codes, `prolog-prelude.inc`, and the build checks it is current).
 **Size.** ~2.5-3.0 KB (10-12 pages), the largest step: the control predicates, the type tests, `functor/arg/=../copy_term`, `findall`, `bagof`/`setof` (0.8-1.0 KB on their own: group keys, the existential quantifier, sorting), the list and write helpers, and the built-in dispatch table (~150 B of data). No block growth: `findall`'s lists are heap cells.
 
 **Budget.** <= 103 pool pages after this step: 10-12 of built-ins, and the heap comes down 4,608 -> 3,072 cells (-12) in the same step; the row is measured before and after the trim. The built-ins are written as the pieces of 4.8 will hold them: a built-in that runs a goal keeps its loop resident, its leaf work in B1 or B2.
 
+**Measured.** `prolog` holds **103 pages** (margin 12, the ceiling): code 58 (14,632 B),
+`string.lib` 5, `kMalloc` 40 (38 + 2). The built-ins are ~4.2 KB with the prelude -- over
+the estimate, and the ceiling holds because the step also took: the heap trim (-12), the
+built-in atom names kept in the image instead of copied into the name pool (the pool
+1,536 -> 1,024 B, -2), and the database routines the solver's clause walk replaces
+(`plDbClause`, `plDbRetract`, `plDbRetractAll`, `plDbMatch`, `plDbSetup`, `plDbCount`).
 
-- [ ] control: `true fail once \+` (`\+` runs the goal, succeeds when it has
+- [x] control: `true fail once \+` (`\+` runs the goal, succeeds when it has
       no solution, and leaves the trail as it was)
-- [ ] type and term: `var nonvar atom integer number atomic compound is_list`,
-      `=/2` and `\=/2`, `==/2`, `\==/2`
-- [ ] term construction: `functor/3` (both directions), `arg/3`, `=../2`
-      (both directions), `copy_term/2` (with `copyTemp` a root)
-- [ ] `findall/3`: run the goal, copy each solution, and return the list; its
-      accumulator is a root
-- [ ] `bagof/3` and `setof/3`: the free variables of the goal are the group key
-      (`X^Goal` existentially quantifies), one solution per key, and no solution
-      at all when the goal has none; `setof` is `bagof` with each group sorted
-      and deduplicated
-- [ ] `write writeq nl tab`, `between/3`, `length/2`, `sort/2`, `msort/2`,
-      `succ/2`
-- [ ] `assert/1` etc. reachable from a query (S5 wired them)
+- [x] type and term: `var nonvar atom integer number atomic compound callable
+      is_list`, `=/2` and `\=/2`, `==/2`, `\==/2`, `compare/3` -- the standard order
+      (`plCompare`): variables < numbers < atoms < compounds; numbers by value, atoms
+      by their names in ASCII's order, compounds by arity, name, then arguments. The
+      `@<` family is not there yet: `@` is `$00` on this keyboard, the code that ends a
+      string, so the operators cannot be typed; `compare/3` expresses each of them, and
+      S15a adds the character and the operators
+- [x] term construction: `functor/3` (both directions), `arg/3`, `=../2`
+      (both directions), `copy_term/2`, `term_variables/2`
+- [x] `findall/3`: the goal runs inside the solver -- a `PL_CPK_FINDALL` choice point
+      holds the list, and an internal goal (`TAG_INTERNAL`) copies each solution onto
+      it and fails into the next; a copy bumps `gcGen` as an assert does, so no
+      backtracking resets the heap below it
+- [x] `bagof/3` and `setof/3`: Prolog in the prelude over `findall`, `keysort` and two
+      helpers -- `'$bag'/4` (the goal without its `^` prefixes, and the witness of its
+      free variables) and `'$groups'/2` (one group per identical key); one solution
+      per key, none when the goal has none; `setof` sorts and deduplicates each group
+- [x] `sort/2`, `msort/2`, `keysort/2`: one stable merge sort over the standard order,
+      lists of up to 255 elements
+- [x] `write/1`, `writeq/1`, `print/1`, `nl/0`, `tab/1`; an answer starts on its own
+      line after what the query wrote
+- [x] `clause/2` and `retract/1` backtrack: they are the solver's clause walk in a mode
+      (`PL_S_CMODE`: call, clause, retract) with their own choice point kinds;
+      `retractall/1` is the prelude's (`retract((H :- _)), fail`); `abolish/1`
+- [x] `assert/1` etc. reachable from a query (S6)
+- [x] `between/3`, `length/2` and `succ/2` move to S8: they need integer arithmetic
 
 **Tests after S7.**
 
-- [ ] `python tests\py65\prolog_builtins.py`: one check per built-in, both
+- [x] `python tests\py65\prolog_builtins.py`: one check per built-in, both
       directions where it has two; `findall` over a backtracking goal; `\+`
       does not leak bindings; `copy_term` gives independent variables; `bagof`
-      answers once per binding of its free variable and `X^Y^Goal` groups
+      answers once per binding of its free variable and `X^Goal` groups
       everything into one bag; `setof` sorts and removes duplicates; both fail
-      on a goal with no solution
-- [ ] `python tests\py65\prolog_corpus.py` -- all cases
-- [ ] `python tests\run_py65.py` -- all ok
+      on a goal with no solution; the sorts across every kind of term, keysort
+      stable; `clause`/`retract` backtracking, `retractall`, `abolish`
+- [x] `python tests\py65\prolog_db.py` -- clause/retract/retractall as queries
+- [x] `python tests\py65\prolog_corpus.py` -- all cases (`arith` waits for S8)
+- [x] `python tests\run_py65.py` -- all ok
 
 **Done when** the corpus programs that use these built-ins pass.
 
@@ -1231,6 +1256,7 @@ what makes larger programs run; the corpus and the S6-S9 tests stay within the h
 - [ ] division: `//` truncates toward zero, `mod` follows the divisor's sign
       (the ISO rule), division by zero is an error reported to the prompt
 - [ ] overflow wraps at 32 bits (documented in the guide)
+- [ ] `between/3`, `length/2` (both directions) and `succ/2`, moved here from S7
 - [ ] `write` prints a 32-bit value in decimal
 
 **Tests after S8.**
@@ -1480,6 +1506,39 @@ are enough. If it is built:
 
 **Done when** the benchmark numbers are in the guide and every earlier test
 still passes at the new speed.
+
+### S15a -- `@` and the standard-order operators
+
+**Build.** The character the C64 types as the string terminator, done the way S3a did
+`_` and `\`, then the four operators that need it. Last of the language steps: it waits
+until everything else is in.
+**Size.** A few dozen bytes of code (four atoms, four dispatch rows, the reader's
+character class); two values in the kernel's key table; one glyph in `prolog.fnt`.
+
+**Budget.** <= 115 pool pages after this step: no page of its own.
+
+- [ ] the key: one of the shift slots that do nothing (SHIFT+`0`, SHIFT+`*`, SHIFT+ the
+      POUND key; section 4.11) gives a spare screen code; `keyTableShift` changes one
+      value and no byte is added
+- [ ] the glyph: `@` drawn at that code in `prolog.fnt` (`tools/seed-font.ps1`);
+      `gordon.fnt` unchanged
+- [ ] the reader takes the code as `@`, a graphic character; the writer prints it;
+      `plScrAsc` orders it as ASCII's `@`
+- [ ] `@<`, `@>`, `@=<`, `@>=` (xfx 700) in the operator table, each a `biCmpOp` row:
+      the standard order `compare/3` already implements (`plCompare`)
+
+**Tests after S15a.**
+
+- [ ] `python tests\py65\prolog_builtins.py`: the four operators across every kind of
+      term, agreeing with `compare/3`; `@` reads and writes back
+- [ ] a check on `charsets/prolog.fnt`: the new glyph, and every other code still
+      `gordon.fnt`'s except `$60` and `$A0`
+- [ ] `powershell -NoProfile -File tools\verify-map.ps1` -- the kernel's free bytes
+      unchanged (one table value)
+- [ ] VICE (with the user's yes): the key types `@` on the Prolog screen
+- [ ] `python tests\run_py65.py` -- all ok
+
+**Done when** `X @< Y` and its three siblings are typed and answered as standard Prolog.
 
 ### S16 -- documents, integration, ship
 

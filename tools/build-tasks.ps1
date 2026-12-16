@@ -155,6 +155,11 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $PythonExe (Join-Path $PSScriptRoot 'gen-basic-msgs.py') -Check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# The Prolog interpreter's prelude: prolog-prelude.inc is the screen codes of
+# prolog-prelude.pl. A stale one would assert last build's built-ins in Prolog.
+& $PythonExe (Join-Path $PSScriptRoot 'gen-prolog-prelude.py') -Check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # The duration arithmetic: the tool re-implements the player's routine, checks it
 # against the published tempo table and against the generated copy above, and
 # sweeps all 8,192 tempo/class/state combinations.

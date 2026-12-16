@@ -56,9 +56,11 @@
 // ==========================================
 plReadInit:
     lda dataPtr
+    ldx dataPtr+1
+//  plReadInitAX -- the same, the text at A (low), X (high)
+plReadInitAX:
     sta plzLP
-    lda dataPtr+1
-    sta plzLP+1
+    stx plzLP+1
     lda #1
     sta PL_S_PLINE
     lda #0
@@ -1396,11 +1398,11 @@ ppRet:
     rts
 
 // ==========================================
-//  plAtomsInit -- intern the atoms the interpreter knows by id
-//  Out: C=0: every name in plAtomNames is interned; C=1: the table or the pool is full
-//  The table is empty when this runs, so each name gets the id of its place in the list
-//  (ATM_*): the operators first, 0 .. ATM_NOPS-1, so an operator's id indexes its row
-//  in the operator tables.
+//  plAtomsInit -- the atoms the interpreter knows by id
+//  Out: C=0. The table is empty when this runs, so each name in plAtomNames gets the id
+//  of its place in the list (ATM_*): the operators first, 0 .. ATM_NOPS-1, so an
+//  operator's id indexes its row in the operator tables. The names stay in the image --
+//  the name pool holds only the atoms the session interns.
 // ==========================================
 plAtomsInit:
     :PLPTR(plzLP, plAtomNames)
@@ -1408,26 +1410,36 @@ paiNext:
     ldy #0
     lda (plzLP),y
     beq paiDone                  // the empty name ends the list
-    lda plzLP
-    sta kPtr
-    lda plzLP+1
-    sta kPtr+1
-    jsr plAtomIntern
-    bcs paiRet
-    lda plzLP                    // on past the name and its NUL
-    sta kPtr
-    lda plzLP+1
-    sta kPtr+1
-    jsr kStrlen
+    lda PL_S_ATOMCOUNT           // the entry's offset reaches the name where it is, in
+    jsr plAtomEnt                // the image: the offset is from the pool's base, so it
+    lda plzLP                    // wraps round 64 KB to it (plAtomSrcPtr adds it back)
     sec
-    adc plzLP
-    sta plzLP
-    bcc paiNext
+    sbc plzBlock
+    sta plzTmp
+    lda plzLP+1
+    sbc plzBlock+1
+    sta plzTmp2
+    lda plzTmp
+    sec
+    sbc #<PL_ATOM_NAME
+    ldy #0
+    sta (plzPtr),y
+    lda plzTmp2
+    sbc #>PL_ATOM_NAME
+    iny
+    sta (plzPtr),y
+    inc PL_S_ATOMCOUNT
+paiSkip:
+    ldy #0                       // on past the name and its NUL
+    lda (plzLP),y
+    inc plzLP
+    bne *+4
     inc plzLP+1
+    tax
+    bne paiSkip
     jmp paiNext
 paiDone:
     clc
-paiRet:
     rts
 
 //  the graphic alphabet of a symbolic atom: the backslash is $A0 (prolog.fnt's), the
@@ -1448,13 +1460,13 @@ plAtomNames:
     .byte 0
     .text ","                          // 4   xfy 1000
     .byte 0
-    .byte $a0, $2b, 0                  // 5   \+  fy 900
+    .byte $a0, $2b, 0                  // 5  \+ fy 900
     .text "="                          // 6   xfx 700
     .byte 0
-    .byte $a0, $3d, 0                  // 7   \=
+    .byte $a0, $3d, 0                  // 7  \=
     .text "=="                         // 8
     .byte 0
-    .byte $a0, $3d, $3d, 0             // 9   \==
+    .byte $a0, $3d, $3d, 0             // 9  \==
     .text "is"                         // 10
     .byte 0
     .text "<"                          // 11
@@ -1467,7 +1479,7 @@ plAtomNames:
     .byte 0
     .text "=:="                        // 15
     .byte 0
-    .byte $3d, $a0, $3d, 0             // 16  =\=
+    .byte $3d, $a0, $3d, 0             // 16 =\=
     .text "=.."                        // 17
     .byte 0
     .text "+"                          // 18  yfx 500
@@ -1482,7 +1494,7 @@ plAtomNames:
     .byte 0
     .text "mod"                        // 23
     .byte 0
-    .byte $1e, 0                       // 24  ^  xfy 200 (the up-arrow key)
+    .byte $1e, 0                       // 24 ^ xfy 200 (the up-arrow key)
     .text "."                          // 25
     .byte 0
     .text "[]"                         // 26
@@ -1505,37 +1517,86 @@ plAtomNames:
     .byte 0
     .text "retract"                    // 35
     .byte 0
+    .text "once"                       // 36
+    .byte 0
+    .text "var"                        // 37
+    .byte 0
+    .text "nonvar"                     // 38
+    .byte 0
+    .text "atom"                       // 39
+    .byte 0
+    .text "integer"                    // 40
+    .byte 0
+    .text "number"                     // 41
+    .byte 0
+    .text "atomic"                     // 42
+    .byte 0
+    .text "compound"                   // 43
+    .byte 0
+    .text "callable"                   // 44
+    .byte 0
+    .byte $09, $13, $60, $0c, $09, $13, $14, 0 // 45 is_list
+    .text "compare"                    // 46
+    .byte 0
+    .text "functor"                    // 47
+    .byte 0
+    .text "arg"                        // 48
+    .byte 0
+    .byte $03, $0f, $10, $19, $60, $14, $05, $12, $0d, 0 // 49 copy_term
+    .byte $14, $05, $12, $0d, $60, $16, $01, $12, $09, $01, $02, $0c, $05, $13, 0 // 50 term_variables
+    .text "findall"                    // 51
+    .byte 0
+    .text "sort"                       // 52
+    .byte 0
+    .text "msort"                      // 53
+    .byte 0
+    .text "keysort"                    // 54
+    .byte 0
+    .text "write"                      // 55
+    .byte 0
+    .text "writeq"                     // 56
+    .byte 0
+    .text "print"                      // 57
+    .byte 0
+    .text "nl"                         // 58
+    .byte 0
+    .text "tab"                        // 59
+    .byte 0
+    .text "clause"                     // 60
+    .byte 0
+    .text "retractall"                 // 61
+    .byte 0
+    .text "abolish"                    // 62
+    .byte 0
+    .text "$bag"                       // 63
+    .byte 0
+    .text "$groups"                    // 64
+    .byte 0
+    .text "w"                          // 65
+    .byte 0
     .byte 0
 
 //  the operator table, one row per operator atom: the type (0 = none) and the
 //  precedence x10, infix and prefix
 plOpInType:
-    .byte OT_XFX, OT_XFX, OT_XFY, OT_XFY, OT_XFY, 0
+    .byte OT_XFX, OT_XFX, OT_XFY, OT_XFY, OT_XFY, 0, OT_XFX, OT_XFX
     .byte OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX
-    .byte OT_XFX, OT_XFX, OT_XFX, OT_XFX
-    .byte OT_YFX, OT_YFX
-    .byte OT_YFX, OT_YFX, OT_YFX, OT_YFX
+    .byte OT_XFX, OT_XFX, OT_YFX, OT_YFX, OT_YFX, OT_YFX, OT_YFX, OT_YFX
     .byte OT_XFY
 plOpInPrec:
-    .byte 120, 120, 110, 105, 100, 0
+    .byte 120, 120, 110, 105, 100, 0, 70, 70
     .byte 70, 70, 70, 70, 70, 70, 70, 70
-    .byte 70, 70, 70, 70
-    .byte 50, 50
-    .byte 40, 40, 40, 40
+    .byte 70, 70, 50, 50, 40, 40, 40, 40
     .byte 20
 plOpPreType:
-    .byte 0, 0, 0, 0, 0, OT_FY
+    .byte 0, 0, 0, 0, 0, OT_FY, 0, 0
     .byte 0, 0, 0, 0, 0, 0, 0, 0
-    .byte 0, 0, 0, 0
-    .byte 0, OT_FY
-    .byte 0, 0, 0, 0
+    .byte 0, 0, 0, OT_FY, 0, 0, 0, 0
     .byte 0
 plOpPrePrec:
-    .byte 0, 0, 0, 0, 0, 90
+    .byte 0, 0, 0, 0, 0, 90, 0, 0
     .byte 0, 0, 0, 0, 0, 0, 0, 0
-    .byte 0, 0, 0, 0
-    .byte 0, 20
-    .byte 0, 0, 0, 0
+    .byte 0, 0, 0, 20, 0, 0, 0, 0
     .byte 0
 .assert "prolog: the operator tables have one row per operator atom",
         (plOpInPrec - plOpInType == ATM_NOPS && plOpPreType - plOpInPrec == ATM_NOPS &&

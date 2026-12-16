@@ -490,7 +490,7 @@
 .pc = $5000 + SHIFT
 .import source "src/libs/overlay.asm"
 
-// --- prolog - the Prolog interpreter (docs/plans/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; the data model, unify, the reader and writer (a line is read and written back) and the clause database ---
+// --- prolog - the Prolog interpreter (docs/plans/prolog.md): own hires-text surface, banner, ?- prompt, prolog.fnt; a typed line is a query: the solver, the clause database and the built-ins, with a Prolog prelude ---
 .segmentdef prologOut [outBin="../tasks-out/temp/prolog." + variant + ".bin"]
 .segment prologOut
 .pc = $5000 + SHIFT

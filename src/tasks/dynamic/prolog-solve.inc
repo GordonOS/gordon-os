@@ -72,7 +72,11 @@ slvLoop:
     cmp #>TAG_STR
     beq slvStr
     cmp #>TAG_ATM
-    bne slvNotCallable
+    beq slvAtomGoal
+    cmp #>TAG_INTERNAL
+    :PLBEQ(slvInternal)
+    bne slvNotCallable           // always
+slvAtomGoal:
     lda #0
     sta PL_S_FAR
     beq slvDispatch               // always
@@ -112,10 +116,22 @@ slvDispatch:
 //  a user predicate: its clauses in turn
 // ==========================================
 slvUser:
+    lda #PL_CPK_CLAUSE           // a call: the clauses' heads match the goal itself
+    sta PL_S_CMODE
+    lda PL_S_GOAL
+    sta PL_S_CALLT
+    lda PL_S_GOAL+1
+    sta PL_S_CALLT+1
+//  slvWalk -- walk the clauses of PL_S_FID/PL_S_FAR in mode PL_S_CMODE, matching heads
+//  with PL_S_CALLT: a call runs the body, clause/2 matches it, retract/1 matches it and
+//  removes the clause
+slvWalk:
     lda PL_S_FID
     ldx PL_S_FAR
     jsr plDbLookup
     bcc slvKnown
+    lda PL_S_CMODE               // clause/2 and retract/1 on no predicate: they fail
+    :PLBNE(slvBacktrack)
     :PLERR(PL_E_UNKNOWN)
     sec
     rts
@@ -154,7 +170,7 @@ slvNextFit:
     sta plzW
     lda PL_S_GOAL+1
     sta plzW+1
-    lda #PL_CPK_CLAUSE
+    lda PL_S_CMODE               // the choice point's kind is the walk's mode
     jsr plPushCP
     :PLBCS(slvErr)
     jmp slvBarrier
@@ -197,6 +213,10 @@ slvRename:
     jsr plCopyValue
     :PLBCS(slvErr)                    // the copy ran out of room: PL_S_ERR says how
     jsr plDbSplit                // plzW = the head, plzV = the body
+    lda PL_S_NODE                // the node, for retract/1
+    sta PL_S_DBNODE
+    lda PL_S_NODE+1
+    sta PL_S_DBNODE+1
     lda plzV
     sta PL_S_NODE
     lda plzV+1
@@ -205,17 +225,45 @@ slvRename:
     sta plzV
     lda plzW+1
     sta plzV+1
-    lda PL_S_GOAL
+    lda PL_S_CALLT
     sta plzW
-    lda PL_S_GOAL+1
+    lda PL_S_CALLT+1
     sta plzW+1
     jsr plUnify
     bcs slvFailOrErr
-    lda PL_S_NODE                // the body runs next
+    lda PL_S_CMODE
+    bne slvMatchBody
+    lda PL_S_NODE                // a call: the body runs next
     sta plzV
     lda PL_S_NODE+1
     sta plzV+1
     jmp slvGoalV
+//  clause/2 and retract/1: the body is matched, not run -- with clause/2's second
+//  argument, or the body retract/1's term names (true when it is not a rule)
+slvMatchBody:
+    lda PL_S_NODE
+    sta plzW
+    lda PL_S_NODE+1
+    sta plzW+1
+    lda PL_S_CMODE
+    cmp #PL_CPK_CLAUSE2
+    bne slvMbRetract
+    lda #2
+    jsr plGoalArg
+    jmp slvMbUnify
+slvMbRetract:
+    lda #1
+    jsr biArgD
+    jsr plRuleBody               // plzV = the rule's body, or true
+slvMbUnify:
+    jsr plUnify
+    bcs slvFailOrErr
+    lda PL_S_CMODE
+    cmp #PL_CPK_RETRACT
+    bne slvMbDone
+    jsr plDbUnlinkFind           // the clause goes
+slvMbDone:
+    jmp slvProceed
 
 slvFailOrErr:
     lda PL_S_ERR
@@ -352,8 +400,12 @@ slvBtKeepHeap:
     sta PL_S_GOAL+1
     ldy #PL_CP_KIND
     lda (plzPtr),y
-    bne slvBtAlt
-    ldy #PL_CP_NODE              // the next clause of the call
+    cmp #PL_CPK_ALT
+    beq slvBtAlt
+    cmp #PL_CPK_FINDALL
+    :PLBEQ(slvFaDone)
+    sta PL_S_CMODE               // the next clause of a walk, in the walk's mode
+    ldy #PL_CP_NODE
     lda (plzPtr),y
     sta PL_S_NODE
     iny
@@ -361,6 +413,7 @@ slvBtKeepHeap:
     sta PL_S_NODE+1
     lda #1
     sta PL_S_CPEX
+    jsr plCallTerm
     jsr plGoalKey
     jmp slvTryNode
 slvBtAlt:
@@ -594,26 +647,6 @@ slvAssertC:
     sec
     rts
 
-//  retract(Clause): the first clause that matches goes. Its match undoes itself when it
-//  fails, so every binding it makes is trailed while it runs.
-slvRetract:
-    lda PL_S_HB
-    pha
-    lda PL_S_HB+1
-    pha
-    lda #$ff
-    sta PL_S_HB
-    sta PL_S_HB+1
-    lda #1
-    jsr plGoalArg
-    jsr plDbRetract
-    pla
-    sta PL_S_HB+1
-    pla
-    sta PL_S_HB
-    :PLBCC(slvProceed)
-    jmp slvFailOrErr
-
 // ==========================================
 //  the solver's helpers
 // ==========================================
@@ -629,17 +662,92 @@ plGoalArg:
     sta plzIdx+1
     jmp plGetCell
 
-//  plGoalKey -- PL_S_GARG1 and PL_S_GKEY for the call PL_S_GOAL (an atom or a compound)
+//  plCallTerm -- PL_S_CALLT for the walk PL_S_CMODE of PL_S_GOAL: the goal itself, or
+//  clause/2's head, or retract/1's head (the head of its rule)
+plCallTerm:
+    lda PL_S_GOAL
+    sta plzV
+    lda PL_S_GOAL+1
+    sta plzV+1
+    lda PL_S_CMODE
+    beq pctSet
+    lda #1
+    jsr plGoalArg
+    jsr plDeref
+    lda PL_S_CMODE
+    cmp #PL_CPK_RETRACT
+    bne pctSet
+    jsr plRuleHead
+pctSet:
+    lda plzV
+    sta PL_S_CALLT
+    lda plzV+1
+    sta PL_S_CALLT+1
+    rts
+
+//  plRuleHead / plRuleBody -- of the term plzV (dereferenced): (H :- B) gives H and B, any
+//  other term T gives T and the atom true
+plRuleHead:
+    lda #1
+    .byte $2c                    // bit abs: skips the lda #2
+plRuleBody:
+    lda #2
+    sta plzTmp2
+    lda plzV+1
+    and #>TAG_MASK
+    cmp #>TAG_STR
+    bne prbNotRule
+    lda plzV                     // the term, over the header read
+    pha
+    lda plzV+1
+    pha
+    jsr plStrHdr
+    pla
+    tax
+    pla
+    tay
+    lda plzV
+    cmp #ATM_IF
+    bne prbNotRuleXY
+    lda plzV+1
+    cmp #2 << 2
+    bne prbNotRuleXY
+    lda plzIdx                   // the argument: the header + 1 or + 2
+    clc
+    adc plzTmp2
+    sta plzIdx
+    bcc *+4
+    inc plzIdx+1
+    jsr plGetCell
+    jmp plDeref
+prbNotRuleXY:
+    sty plzV
+    stx plzV+1
+prbNotRule:
+    lda plzTmp2                  // not a rule: the head is the term, the body true
+    cmp #2
+    bne prbHead
+    lda #ATM_TRUE
+    jmp plMkAtom
+prbHead:
+    rts
+
+//  plGoalKey -- PL_S_GARG1 and PL_S_GKEY for the walk's term PL_S_CALLT
 plGoalKey:
     lda #0
     sta PL_S_GARG1
     sta PL_S_GARG1+1
-    lda PL_S_GOAL+1
+    lda PL_S_CALLT+1
     and #>TAG_MASK
     cmp #>TAG_STR
     bne pgkDone                  // an atom: no argument, any clause fits
-    lda #1
-    jsr plGoalArg
+    lda PL_S_CALLT
+    sta plzV
+    lda PL_S_CALLT+1
+    sta plzV+1
+    jsr plStrHdr                 // plzIdx = its header cell
+    jsr plIdxInc
+    jsr plGetCell
     jsr plDeref
     lda plzV
     sta PL_S_GARG1
@@ -930,17 +1038,25 @@ slvEpFull:
     rts
 
 //  the built-ins by atom id: the handler (an even code into plBiJmp, 0 = none) and the
-//  arity it takes
+//  arity it takes (prolog-data.inc's ATM_* name the ids)
 plBiCode:
-    .byte 0, 0, 2, 4, 6, 8, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0     // 0-15:  ; -> , \+ =
-    .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 12, 14, 16, 18  // 16-31: not true fail ! call
-    .byte 20, 22, 20, 24                                      // 32-35: assert asserta assertz retract
+    .byte 0, 0, 2, 4, 6, 8, 10, 12, 14, 14, 0, 0, 0, 0, 0, 0
+    .byte 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 18, 20, 22, 24
+    .byte 26, 28, 26, 30, 32, 34, 34, 34, 34, 34, 34, 34, 34, 36, 38, 40
+    .byte 42, 44, 46, 48, 50, 50, 50, 52, 52, 52, 54, 56, 58, 0, 60, 62
+    .byte 64
 plBiArity:
-    .byte 0, 0, 2, 2, 2, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0
-    .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1
-    .byte 1, 1, 1, 1
+    .byte 0, 0, 2, 2, 2, 1, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0
+    .byte 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1
+    .byte 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3
+    .byte 3, 2, 2, 3, 2, 2, 2, 1, 1, 1, 0, 1, 2, 0, 1, 4
+    .byte 2
 plBiJmp:
-    .word slvOr, slvIf, slvAnd, slvNot, slvUnify, slvProceed, slvBacktrack, slvCut, slvCall
-    .word slvAssertZ, slvAssertA, slvRetract
+    .word slvOr, slvIf, slvAnd, slvNot, slvUnify, biNotUnify
+    .word biCmpOp, biUniv, slvProceed, slvBacktrack, slvCut, slvCall
+    .word slvAssertZ, slvAssertA, biRetract, biOnce, biType, biIsList
+    .word biCompare, biFunctor, biArg, biCopy, biTermVars, biFindall
+    .word biSort, biWrite, biNl, biTab, biClause, biAbolish
+    .word biBag, biGroups
 .assert "prolog: the built-in table has one row per atom below ATM_BIEND",
         (plBiArity - plBiCode == ATM_BIEND && plBiJmp - plBiArity == ATM_BIEND) ? 1 : 0, 1

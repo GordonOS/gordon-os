@@ -25,9 +25,9 @@
 .const PL_ATOM_OFF    = 0                       // 512 B: 256 offsets
 .const PL_ATOM_SIZE   = PL_ATOM_IDS * 2
 .const PL_ATOM_NAME   = PL_ATOM_OFF + PL_ATOM_SIZE
-.const PL_ATOM_NAMESZ = 1536                    // the name pool
+.const PL_ATOM_NAMESZ = 1024                    // the name pool: the session's atoms (the built-in names stay in the image)
 .const PL_HEAP_OFF    = PL_ATOM_NAME + PL_ATOM_NAMESZ
-.const PL_HEAP_SIZE   = 9216                    // 4,608 cells
+.const PL_HEAP_SIZE   = 6144                    // 3,072 cells
 .const PL_HEAP_CELLS  = PL_HEAP_SIZE / 2
 .const PL_BITMAP_OFF  = PL_HEAP_OFF + PL_HEAP_SIZE
 .const PL_BITMAP_SIZE = PL_HEAP_CELLS / 8
@@ -75,7 +75,7 @@
 .assert "prolog: a cell index fits a REF's 13 bits", (PL_HEAP_CELLS <= 8192) ? 1 : 0, 1
 .assert "prolog: an atom id fits the header word's 10 bits", (PL_MAX_ATOMS <= 1024) ? 1 : 0, 1
 .assert "prolog: tools/check-pool-budget.ps1 counts the two blocks' pages",
-        PL_BLOCK_PAGES + PL_DB_PAGES, 55
+        PL_BLOCK_PAGES + PL_DB_PAGES, 40
 .assert "prolog: the heap base is page-aligned", ((PL_HEAP_OFF & $ff) == 0) ? 1 : 0, 1
 .assert "prolog: the bitmap base is page-aligned", ((PL_BITMAP_OFF & $ff) == 0) ? 1 : 0, 1
 
@@ -133,7 +133,7 @@
 .label PL_S_DBHEAD = PL_ZP_BASE+70 // 2: the head a database call names
 .label PL_S_WCELL = PL_ZP_BASE+72 // 2: a cell value held over calls
 .label PL_S_ARGSP = PL_ZP_BASE+74 // 1: the argument stack's next free entry (a byte index)
-.label PL_S_DBMARK = PL_ZP_BASE+76 // 2: the trail mark a candidate's unify started at
+.label PL_S_SPARE4 = PL_ZP_BASE+76 // 2: free
 .label PL_S_NAMETOP = PL_ZP_BASE+78 // 2: the atom-name pool bump pointer
 .label PL_S_GOAL = PL_ZP_BASE+80 // 2: the solver's current goal
 .label PL_S_CONT = PL_ZP_BASE+82 // 2: its continuation: an environment frame (0 = the query is done)
@@ -154,7 +154,7 @@
 .label PL_S_ARGHDR = PL_ZP_BASE+101 // 2: a cell index held while the cells are built
 .label PL_S_ARGID = PL_ZP_BASE+103 // 1: the compound's functor atom id
 .label PL_S_DBATEND = PL_ZP_BASE+104 // 1: 1 = asserta, 0 = assertz
-.label PL_S_DBN = PL_ZP_BASE+105 // 2: a clause count
+.label PL_S_SPARE6 = PL_ZP_BASE+105 // 2: free
 .label PL_S_DBREST = PL_ZP_BASE+107 // 2: the rest of a clause list being linked
 .label PL_S_HAVETOK = PL_ZP_BASE+109 // 1: 1 = the token is cached
 .label PL_S_TL = PL_ZP_BASE+110 // 1: a variable name's length
@@ -164,11 +164,12 @@
 .label PL_S_WIC = PL_ZP_BASE+114 // 1: the popped item's c byte
 .label PL_S_WLEAD = PL_ZP_BASE+115 // 1: 1 = a digit has been printed
 .label PL_S_WHDR = PL_ZP_BASE+116 // 2: the compound's header cell index
-.label PL_S_FONTOUR = PL_ZP_BASE+118 // 3: prolog.fnt's record, what we install
+.label PL_S_SPARE3 = PL_ZP_BASE+118 // 3: free
 .label PL_S_CPYOLD = PL_ZP_BASE+121 // 2: a variable's original cell index
 .label PL_S_DBCOPY = PL_ZP_BASE+123 // 2: a renamed clause (a GC root)
-.label PL_S_FONTON = PL_ZP_BASE+125 // 1: 1 = prolog.fnt is installed
-.label PL_S_FONTREST = PL_ZP_BASE+126 // 3: the record put back at exit
+.label PL_S_CMODE = PL_ZP_BASE+125 // 1: the clause walk's mode: PL_CPK_CALL, _CLAUSE2 or _RETRACT
+.label PL_S_CALLT = PL_ZP_BASE+126 // 2: the term the walk matches heads with (the call, or clause/retract's head)
+.label PL_S_WQUOTE = PL_ZP_BASE+128 // 1: 1 = writeq (quote where the reader needs it), 0 = write
 .label PL_S_PLINE = PL_ZP_BASE+129 // 1: the line number, for an error
 .label PL_S_UARITY = PL_ZP_BASE+130 // 1: unify's argument count
 .label PL_S_UBIDX = PL_ZP_BASE+131 // 2: unify's cursor over b's arguments
@@ -184,7 +185,7 @@
 .label PL_S_GCGEN = PL_ZP_BASE+164 // 1: the collector's generation
 .label PL_S_HOLES = PL_ZP_BASE+165 // 1: holes the last GC left (0 = none)
 .label PL_S_PMAXSTK = PL_ZP_BASE+166 // 32: one max precedence per parser level
-.label PL_S_DBMODE = PL_ZP_BASE+198 // 1: 1 = the clause match must unify the body too
+.label PL_S_SPARE5 = PL_ZP_BASE+198 // 1: free
 .label PL_S_ERR = PL_ZP_BASE+199 // 1: why the last routine failed: 0 = a plain failure, else PL_E_*
 .label PL_S_UAIDX = PL_ZP_BASE+200 // 2: unify's cursor over a's arguments
 .label PL_S_VARTOP = PL_ZP_BASE+202 // 1: the reader's variable-name pool: its next free byte
@@ -234,6 +235,8 @@
 .const PL_E_UNKNOWN = 7                         // a call to a predicate with no record
 .const PL_E_CALL   = 8                          // a goal that is a variable or a number
 .const PL_E_STACK  = 9                          // the environment or the choice stack is full
+.const PL_E_ARG    = 10                         // a built-in's argument is unbound or of the wrong kind
+.const PL_E_LAST   = 10                         // plErrTab has one message per code, 1 .. this
 
 //  an environment frame: the continuation is a chain of these, newest first
 .const PL_EF_GOAL  = 0                          // 2: the goal to run
@@ -253,7 +256,10 @@
 .const PL_CP_ETOP  = 14                         // 2: the environment stack's top
 .const PL_CP_SIZE  = 16
 .const PL_CPK_CLAUSE = 0                        // the next clause of a call
-.const PL_CPK_ALT    = 1                        // the other branch of a ';' 
+.const PL_CPK_ALT    = 1                        // the other branch of a ';'
+.const PL_CPK_FINDALL = 2                       // a findall/3: GOAL its term, NODE the first solution, CUTB the last
+.const PL_CPK_CLAUSE2 = 3                       // the next clause for clause/2
+.const PL_CPK_RETRACT = 4                       // the next clause for retract/1
 
 // --- the scratch: the arrays that stay in the task image ---------------------
 //  plScratch is a label (prolog.inc reserves the bytes); these are the stacks and work
@@ -283,11 +289,39 @@
 .label PL_S_CPYP = PL_S_U + 256 // 2: a compound copy's source header index
 .label PL_S_CPYQ = PL_S_U + 258 // 2: ... and its copy's
 .const PL_S_U_COPY = 260
+//    term_variables: the terms still to walk, then the variables found
+.const PL_S_TVMAX = 64
+.label PL_S_TVSTK = PL_S_U + 0 // 128: 64 cells still to walk
+.label PL_S_TVARR = PL_S_U + 128 // 128: 64 variables, in the order they were met
+.const PL_S_U_TVARS = 256
 .const PL_S_U_SIZE = PL_S_U_WRITE        // the writer's is the largest
 //  the variable table: 24 entries [name offset, cell lo, cell hi], then the names
 .label PL_S_VAR = plScratch + PL_S_U_SIZE // 72: the entries
 .label PL_S_VARNAMES = PL_S_VAR + 3 * PL_S_VARMAX // 72: the names, NUL-terminated
-.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL
+//  the slots that are not hot enough for the zero page window
+.label PL_S_FONTOUR = PL_S_VARNAMES + PL_S_VARPOOL // 3: prolog.fnt's record, what we install
+.label PL_S_FONTREST = PL_S_FONTOUR + 3 // 3: the record put back at exit
+.label PL_S_FONTON = PL_S_FONTREST + 3 // 1: 1 = prolog.fnt is installed
+//    the sort (8-bit indices: a list of up to 255 elements)
+.label PL_S_SN = PL_S_FONTON + 1 // 1: the element count
+.label PL_S_SW = PL_S_SN + 1 // 1: the run width (0 once it has passed 128)
+.label PL_S_SI = PL_S_SW + 1 // 1: the pair of runs being merged
+.label PL_S_SL = PL_S_SI + 1 // 1: the left run's cursor
+.label PL_S_SLE = PL_S_SL + 1 // 1: ... and its end
+.label PL_S_SR = PL_S_SLE + 1 // 1: the right run's cursor
+.label PL_S_SRE = PL_S_SR + 1 // 1: ... and its end
+.label PL_S_SK = PL_S_SRE + 1 // 1: the output cursor
+.label PL_S_SSRC = PL_S_SK + 1 // 2: the array merged from (a cell index)
+.label PL_S_SDST = PL_S_SSRC + 2 // 2: ... and into
+.label PL_S_SKIND = PL_S_SDST + 2 // 1: the sort's built-in atom (sort, msort, keysort)
+//    '$groups' and the list builders
+.label PL_S_GROOT = PL_S_SKIND + 1 // 2: the list being built
+.label PL_S_GHOLE = PL_S_GROOT + 2 // 2: ... its open hole
+.label PL_S_VROOT = PL_S_GHOLE + 2 // 2: a group's list of values
+.label PL_S_VHOLE = PL_S_VROOT + 2 // 2: ... its open hole
+.label PL_S_GKEYV = PL_S_VHOLE + 2 // 2: the group's key
+.label PL_S_GREST = PL_S_GKEYV + 2 // 2: the pairs not yet grouped
+.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12
 .label PL_S_USED  = plScratch + PL_SCRATCH_USED
 .const PL_SCRATCH_SIZE = PL_SCRATCH_USED        // the bytes prolog.inc reserves at plScratch
 
@@ -295,6 +329,7 @@
 .assert "prolog: the shared scratch holds the writer's stack", (PL_S_U_WRITE <= PL_S_U_SIZE) ? 1 : 0, 1
 .assert "prolog: the shared scratch holds the unify list", (PL_S_U_UNIFY <= PL_S_U_SIZE) ? 1 : 0, 1
 .assert "prolog: the shared scratch holds the copy's lists", (PL_S_U_COPY <= PL_S_U_SIZE) ? 1 : 0, 1
+.assert "prolog: the shared scratch holds term_variables' lists", (PL_S_U_TVARS <= PL_S_U_SIZE) ? 1 : 0, 1
 .assert "prolog: the reader's frames are one per level", (PL_S_SDMAX * 4 == 128) ? 1 : 0, 1
 .assert "prolog: the unify list fills its region", (PL_S_UNIFY_MAX * 4 == PL_S_U_UNIFY) ? 1 : 0, 1
 .assert "prolog: the copy's lists fill their regions", (PL_S_CPYVMAX * 4 == 128 && PL_S_CPYWMAX * 4 == 128) ? 1 : 0, 1
@@ -312,6 +347,11 @@
 .const ATM_ARROW  = 3                  // ->
 .const ATM_COMMA  = 4                  // ,
 .const ATM_NOT    = 5                  // \+
+.const ATM_EQ     = 6                  // =
+.const ATM_LT     = 11                 // <
+.const ATM_GT     = 12                 // >
+.const ATM_MINUS  = 19                 // -
+.const ATM_CARET  = 24                 // ^
 .const ATM_NOPS   = 25                 // the operators are 0 .. 24
 .const ATM_DOT    = 25                 // '.', the list functor
 .const ATM_NIL    = 26                 // []
@@ -324,7 +364,16 @@
 .const ATM_ASSERTA = 33                // asserta
 .const ATM_ASSERTZ = 34                // assertz
 .const ATM_RETRACT = 35                // retract
-.const ATM_BIEND  = 36                 // the built-ins the solver knows are among 0 .. 35
+.const ATM_ONCE   = 36                 // once
+.const ATM_VAR    = 37                 // var .. callable: the type tests, in plBiMask's order
+.const ATM_ISLIST = 45                 // is_list
+.const ATM_COMPARE = 46                // compare
+.const ATM_SORT   = 52                 // sort
+.const ATM_MSORT  = 53                 // msort
+.const ATM_KEYSORT = 54                // keysort
+.const ATM_WRITE  = 55                 // write
+.const ATM_W      = 65                 // w, '$bag''s witness functor
+.const ATM_BIEND  = 65                 // the built-ins the solver knows are among 0 .. 64
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000
@@ -334,6 +383,8 @@
 .const TAG_ATM    = $4000
 .const TAG_INT    = $6000
 .const TAG_LONG   = $8000
+.const TAG_INTERNAL = $a000                     // a goal only the solver makes (prolog-builtins.inc)
+.const PL_IN_COLLECT = 1                        // ... findall's collector
 .const INT_MIN    = -4096
 .const INT_MAX    = 4095
 
