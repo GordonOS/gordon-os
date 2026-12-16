@@ -125,8 +125,8 @@ check("the next allocation reports the heap full (C=1)", h.call("plAllocCells", 
 # --- no block ---------------------------------------------------------------
 s3 = Session(["halt."], no_malloc=True)
 text = s3.run()
-check("no kMalloc block: nothing is printed, no surface is taken, the task leaves",
-      text == "" and s3.exited and [c for c in s3.calls if c[0] != "syscall"] == [],
+check("no kMalloc block: nothing is printed and the task leaves (the surface it took "
+      "first goes with it)", text == "" and s3.exited and s3.calls[-1] == ("syscall", 0),
       repr(text) + " " + str(s3.calls))
 
 print("FAILS: %d" % fails)

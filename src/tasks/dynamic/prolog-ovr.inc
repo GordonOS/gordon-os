@@ -96,8 +96,18 @@ llN3:
     jmp llSingle
 llN4:
     cmp #PL_SCR_BAR              // the C64 has no '|' key: SHIFT+'+' gives $5D
-    bne llN5
+    bne llN4a
     lda #TOK_BAR
+    jmp llSingle
+llN4a:
+    cmp #PL_SCR_LBR              // the braces: prolog.fnt's glyphs (SHIFT+'*', '^')
+    bne llN4b
+    lda #TOK_LBR
+    jmp llSingle
+llN4b:
+    cmp #PL_SCR_RBR
+    bne llN5
+    lda #TOK_RBR
     jmp llSingle
 llN5:
     cmp #'.'
@@ -114,6 +124,8 @@ llSingle:
     cmp #TOK_RP
     beq llsTerm
     cmp #TOK_RB
+    beq llsTerm
+    cmp #TOK_RBR
     bne llsSet
 llsTerm:
     iny
@@ -554,7 +566,7 @@ plVarRef:
     cmp #$60
     :PLBEQ(pvrFresh)
 pvrLook:
-    lda #0
+    lda PL_S_VBASE               // a read's names are its own: the query's come before
     sta PL_S_VLOOP               // 3 x the entry number
 pvrLoop:
     lda PL_S_VLOOP
@@ -841,8 +853,12 @@ ppN3:
     jmp ppParen
 ppN4:
     cmp #TOK_LB
-    bne ppPrimErr
+    bne ppN5
     jmp ppList
+ppN5:
+    cmp #TOK_LBR
+    bne ppPrimErr
+    jmp ppBrace
 ppPrimErr:
     sec
     rts
@@ -1027,6 +1043,62 @@ ppParen:
     beq *+5
     jmp ppErr
     jsr plAdvance
+    clc
+    rts
+//  ppBrace -- { T }: the term '{}'(T), T read at the top precedence (a DCG body's
+//  plain goals are written so); {} alone is the atom {}
+ppBrace:
+    jsr plAdvance                // '{'
+    jsr plCurTok
+    bcc *+5
+    jmp ppErr
+    lda PL_S_TT
+    cmp #TOK_RBR
+    bne ppBrGo
+    jsr plAdvance
+    lda #ATM_CURLY
+    jsr plMkAtom
+    clc
+    rts
+ppBrGo:
+    lda #120
+    jsr plParseExpr
+    bcc *+5
+    jmp ppErr
+    jsr plCurTok
+    bcc *+5
+    jmp ppErr
+    lda PL_S_TT
+    cmp #TOK_RBR
+    beq *+5
+    jmp ppErr
+    jsr plAdvance
+    lda plzV                     // T, over the compound's allocation
+    pha
+    lda plzV+1
+    pha
+    lda #ATM_CURLY
+    ldx #1
+    jsr plMkComp                 // plzV = '{}'(_), plzIdx = its header
+    pla
+    tax
+    pla
+    bcc *+5
+    jmp ppErr
+    pha
+    lda plzV                     // the STR, over the argument's store
+    sta PL_S_PR2
+    lda plzV+1
+    sta PL_S_PR2+1
+    pla
+    sta plzV
+    stx plzV+1
+    jsr plIdxInc
+    jsr plPutCell
+    lda PL_S_PR2
+    sta plzV
+    lda PL_S_PR2+1
+    sta plzV+1
     clc
     rts
 //  ppList -- [e1, e2, ... | tail], built top-down: each element is a '.'(e, hole)

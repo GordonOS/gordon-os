@@ -20,7 +20,8 @@ plOvB1Tab:
     .word biCmpOpOv-1, biCompareOv-1, biSortOv-1, biGroupsOv-1
 
 //  plScrAsc -- A = the character order of screen code A (ASCII's): the letters, the
-//  brackets, '_', '\' and '|' are where ASCII puts them, so names sort as on any Prolog.
+//  brackets, '_', '\', '|', '@' and the braces are where ASCII puts them, so names sort
+//  as on any Prolog.
 //  Y and X kept.
 plScrAsc:
     cmp #$20
@@ -46,8 +47,23 @@ psaBack:
     rts
 psaBar:
     cmp #$5d
-    bne psaDone
+    bne psaAt
     lda #$7c                     // '|'
+    rts
+psaAt:
+    cmp #PL_SCR_AT
+    bne psaLbr
+    lda #$40                     // '@'
+    rts
+psaLbr:
+    cmp #PL_SCR_LBR
+    bne psaRbr
+    lda #$7b                     // '{'
+    rts
+psaRbr:
+    cmp #PL_SCR_RBR
+    bne psaDone
+    lda #$7d                     // '}'
 psaDone:
     rts
 
@@ -263,11 +279,19 @@ pacFirst:
     lda #1
     rts
 
-//  == and \==: the standard order's "identical", and its negation
+//  ==, \==, @<, @>, @=< and @>=: the standard order's tests
 biCmpOpOv:
     jsr biCmpArgs
     ldx PL_S_FID
-    and plCmpMask-8,x            // == is atom 8, \== atom 9
+    cpx #ATM_ATLT
+    bcc bcoMask                  // == is atom 8, \== atom 9: masks 0 and 1
+    pha
+    txa
+    sbc #ATM_ATLT - 10           // C=1: @< .. @>= are masks 2 .. 5
+    tax
+    pla
+bcoMask:
+    and plCmpMask-8,x
     :PLBEQ(biRFail)
     jmp biRProceed
 
@@ -814,4 +838,4 @@ plCmpClass:
     .byte 0, 3, 2, 1, 1, 0, 0, 0
 //  ==, \==: the results each accepts (plCompare: 1 first, 2 identical, 4 second)
 plCmpMask:
-    .byte 2, 1 | 4
+    .byte 2, 1 | 4, 1, 4, 1 | 2, 2 | 4         // ==, \==, @<, @>, @=<, @>=

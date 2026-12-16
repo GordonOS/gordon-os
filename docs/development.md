@@ -621,9 +621,9 @@ The PRG and the two REU images are written with `Split-Path -Leaf`, so all three
 the binaries repo's **root** — the `build/` and `reu/` directories exist only in the source
 repo, and the published text names them without a directory for that reason.
 
-**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the eight
-(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `musedit`, `sidplay`) — the programs this image
-carries plus the language reference. The kernel reference, `memory-map.md`, `syscall.md`, the build
+**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the nine
+(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `prolog`, `musedit`, `sidplay`, `reufs`) — the
+programs this image carries, the two language guides and the file manager's. The kernel reference, `memory-map.md`, `syscall.md`, the build
 notes and the tutorial are developer material and do not travel. `docs/` is *replaced* on each
 publish, never merged, for the same reason `docs/img/` is: a doc that leaves the set must not
 linger.
@@ -874,7 +874,7 @@ entry in `src/kernel/jumptable.inc`, and pin its address with an `.assert` in
 **Publish** — the **Publish binaries** task, or the F5 configuration, which snapshots
 `build/gordon-os.prg`, `reu/REU.bin` and `reu/REU-C64U.bin` (so a kernel build running
 beside it cannot half-remove one), copies them plus the published README/quick-start,
-`NOTICE`, `LICENSE.md` and `gordonbasic.md` into a local clone of the public binaries
+`NOTICE`, `LICENSE.md` and the guides in `$guides` into a local clone of the public binaries
 repo, commits and pushes. `-SkipPush` commits without pushing.
 
 ---

@@ -67,6 +67,22 @@ program: a hires or multicolour canvas, thirteen tools, an undo ring, and `.pic`
 that `grview` can show. Both are ordinary tasks, built from the same documented calls any
 new program would use.
 
+**The crowning achievement is a programming language.** [GordonProlog](prolog.md)
+(`run prolog`) is a real Edinburgh Prolog written from scratch for the 6502: unification
+and backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar
+rules, `findall`/`bagof`/`setof`, the standard order of terms, 32-bit arithmetic,
+`read/1` and `get_char/1` for interactive programs, and `.pl` programs consulted, saved
+and listed as text. It exists because the OS does. The interpreter is far bigger than any
+task the pool could hold whole: 15 KB of its code is ten overlay pieces (the reader, the
+writer, the database's record compiler and its compaction, the sorting and term
+built-ins, the collector, the files, the start-up and the grammar translator) taking
+turns in one 2 KB window through [`overlay.lib`](lib-overlay.md), so the whole system runs
+in 112 of the pool's 115 pages. Its clauses are compiled into records in a 64 KB REU file
+and fetched only when a call could match them, so a program holds thousands of clauses
+where the C64's own memory would hold a few hundred. Its own font, installed while it
+runs, and five shifted keys supply the characters the C64 never had: `_`, `\`, `{`, `}`
+and `@`.
+
 ---
 
 ## 1. The machine it makes of a C64
@@ -146,7 +162,7 @@ new program would use.
 ## 5. Libraries
 
 Shared code loaded on demand and refcounted, so a task declares what it needs and the
-loader does the rest. **Thirteen** ship today; five are eager (loaded at spawn) and the
+loader does the rest. **Fourteen** ship today; five are eager (loaded at spawn) and the
 rest are lazy (loaded by their first call):
 
 | Library | Loading | What it gives you |
@@ -164,7 +180,7 @@ rest are lazy (loaded by their first call):
 | `screen.lib` | lazy | `kShareScreen` (every command attaches to the shell's screen through it), `kTakeScreenOwnership`, `kViewScreen`, `kGetScrollRegion`, `kSetCursorColor` |
 | `joy.lib` | lazy | the joystick in either control port: `JOY_READ` returns the held directions and fire, active-high, for the task that owns the display, behind one dispatching call entry |
 | `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
-| `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)) |
+| `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)); GordonProlog runs ten pieces through it |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
 kernel call's own, so `kStrlen` reads the same however the library came to be there.
@@ -327,6 +343,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | | |
 |---|---|
 | **The system** | `shell` (reentrant), `edit`, `basic` — EhBASIC with bitmap-graphics commands and a persistent 64 KB REU working file |
+| **Languages** | `prolog` — **GordonProlog**, a full Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector and keyboard input; five sample programs (`family`, `hanoi`, `lists`, `maths`, `queens`). Full reference: [prolog.md](prolog.md) |
 | **Games** | `gortris` (Tetris, with attract loop, level select and REU-file hi scores), `grknoid` (Arkanoid: paddle, ball, brick wall, five levels), `godzi` (the two-mode sprite demo). Full reference: [gortris.md](gortris.md) and [grknoid.md](grknoid.md) |
 | **Graphics** | `spirog` (integer spirograph, presets, single shapes or a montage), `gfxdemo`, `fpdemo` (a graphics demo for `fp.lib`: a sine and cosine wave drawn pixel by pixel across the full bitmap), `sprdemo` (eight sprite balls with real collision), `sprmult` (sixteen virtual sprites on the eight hardware slots, drawn through raster splits), and `ticker`/`pan`/`bars` (the smooth-scroll demos) |
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
@@ -385,6 +402,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | Dynamic libraries and the loader | [dynamic-libraries.md](dynamic-libraries.md) |
 | The `.pic` picture format | [pic-format.md](pic-format.md) |
 | Gordon Basic | [gordonbasic.md](gordonbasic.md) |
+| GordonProlog | [prolog.md](prolog.md) |
 | The text editor | [edit.md](edit.md) |
 | The tune editor | [musedit.md](musedit.md) |
 | The music player | [sidplay.md](sidplay.md) |

@@ -2709,7 +2709,10 @@ copies the framebuffer verbatim.
 | `$1B-$1F` | `S↑` `[` `]` `£` `←` |
 | `$5D` | the vertical bar (SHIFT+`+`), the Prolog reader's list-tail bar; `gordon.fnt` draws it there |
 | `$60` | `_` (SHIFT+`-`), drawn only by `prolog.fnt` — blank in `gordon.fnt` |
+| `$6A` | `}` (SHIFT+up-arrow), drawn only by `prolog.fnt` — `gordon.fnt` repeats its `$67` graphic there |
+| `$74` | `{` (SHIFT+`*`), drawn only by `prolog.fnt` — `gordon.fnt` repeats its `$65` graphic there |
 | `$A0` | `\` (SHIFT+`=`), drawn only by `prolog.fnt` — a solid block in `gordon.fnt` |
+| `$DE` | `@` (SHIFT+`@`), drawn only by `prolog.fnt` — `gordon.fnt` repeats its `$66` graphic there |
 | `$80-$87` | the kernel's special keys: `$80` DEL, `$81` RETURN, `$82` HOME, `$83` STOP, `$84`/`$86` CRSR, `$85`/`$87` the shifted pair |
 
 A filter written from PETSCII habit — `cmp #$20 / bcc reject` — throws away

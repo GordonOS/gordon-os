@@ -17,8 +17,10 @@ answer normally on the same session -- no input leaves the prompt unable to answ
 * the line buffer: a clause over lines that fills it is a syntax error;
 * the atom table: names past its 255 atoms, or past its name pool, are
   "? atom table full", and the atoms it holds still read;
-* the predicate table: a predicate past its records is "? predicate table full", and
-  the predicates it holds still run.
+* the predicate table: a predicate past its records (more than 90 of the user's) is
+  "? predicate table full", and the predicates it holds still run;
+* the environment stack holds a recursion that is not a tail call 100 levels deep, and
+  200 levels fill it.
 
 Usage: python tests/py65/prolog_limits.py [root]
 """
@@ -127,14 +129,21 @@ check("long names fill the name pool first: ? atom table full",
 check("... and the session goes on", got[12:] == ["X = 1.", "X = abcdefghijk00a."], got[12:])
 
 # the predicate table: one record a predicate, the prelude's among them
-lines = ["assert(pr%d(1))." % n for n in range(60)] + ["pr0(X).", "append([a], [b], X)."]
+lines = ["assert(pr%d(1))." % n for n in range(130)] + ["pr0(X).", "append([a], [b], X)."]
 got, _ = session(lines)
-first_full = next((n for n, g in enumerate(got[:60]) if g == "? predicate table full"), None)
+first_full = next((n for n, g in enumerate(got[:130]) if g == "? predicate table full"), None)
 check("past its records the predicate table is full: ? predicate table full",
       first_full is not None and all(g == "true." for g in got[:first_full])
-      and all(g == "? predicate table full" for g in got[first_full:60]), got[:60])
+      and all(g == "? predicate table full" for g in got[first_full:130]), got[:130])
+check("... after more than 90 of the user's predicates", (first_full or 0) > 90, first_full)
 check("... and the predicates it holds still run, the library's too",
-      got[60:] == ["X = 1.", "X = [a,b]."], got[60:])
+      got[130:] == ["X = 1.", "X = [a,b]."], got[130:])
+
+# the environment stack holds a recursion that is not a tail call 100 levels deep
+got, _ = session(["assert((down(0) :- !)).", "assert((down(N) :- N1 is N - 1, down(N1), true)).",
+                  "down(100).", "down(200)."])
+check("a recursion that is not a tail call runs 100 levels deep", got[2] == "true.", got[2:3])
+check("... and 200 levels fill it", got[3] == "? stack full", got[3:4])
 
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

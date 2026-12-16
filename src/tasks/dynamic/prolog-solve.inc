@@ -254,14 +254,12 @@ slvNoCP:
     lda PL_S_BTOP+1
     sta PL_S_CUTB+1
 slvRename:
-    lda PL_S_NODE                // the stored clause, renamed
+    lda PL_S_NODE                // the stored clause, fetched: renamed
     sta plzW
     lda PL_S_NODE+1
     sta plzW+1
-    lda #1
-    jsr plDbArg
-    jsr plCopyValue
-    :PLBCS(slvRenOom)                 // the copy stopped: PL_S_ERR says why
+    jsr plDbFetch
+    :PLBCS(slvRenOom)                 // out of memory: PL_S_ERR
     jsr plDbSplit                // plzW = the head, plzV = the body
     lda PL_S_NODE                // the node, for retract/1
     sta PL_S_DBNODE
@@ -835,52 +833,27 @@ plStrHdr:
     sta plzIdx+1
     jmp plGetCell
 
-//  plClauseFits -- C=1 when the clause at node PL_S_DBCUR could match the call: its
-//  head's first argument is a variable, or the call's is, or both are the same atom or
-//  number, or compounds of the same functor (a LONG fits a LONG: the value is unify's)
-//  Clobbers: A, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2
+//  plClauseFits -- C=1 when the clause PL_S_DBCUR could match the call: its head's first
+//  argument is a variable (or it has none), or the call's is, or both are the same atom
+//  or number, or compounds of the same functor (a LONG fits a LONG: the value is
+//  unify's). The head's key is in the clause's header, so no clause is fetched for it.
+//  Clobbers: A, X, Y, kPtr, kArg, plzTmp, plzTmpW
 plClauseFits:
     lda PL_S_GARG1+1
     and #>TAG_MASK
     beq pcfYes                   // the call's is a variable (or it has none)
-    lda PL_S_DBCUR
-    sta plzW
-    lda PL_S_DBCUR+1
-    sta plzW+1
-    lda #1
-    jsr plDbArg                  // plzV = the stored clause, a compound
-    jsr plStrHdr                 // a rule: its head is the first argument
-    lda plzV
-    cmp #ATM_IF
-    bne pcfHead
-    lda plzV+1
-    cmp #2 << 2
-    bne pcfHead
-    jsr plIdxInc
-    jsr plGetCell                // plzV = the head (a compound: the call has arguments)
-    jsr plStrHdr
-pcfHead:
-    jsr plIdxInc                 // the head's first argument
-    jsr plGetCell
-    jsr plDeref
-    lda plzV+1
-    and #>TAG_MASK
-    beq pcfYes                   // a variable fits anything
     sta plzTmp
-    lda PL_S_GARG1+1
-    and #>TAG_MASK
+    jsr plDbHdr
+    lda PL_S_DH+PL_RH_KTAG
+    beq pcfYes                   // the head's is a variable
     cmp plzTmp
     bne pcfNo                    // a different kind of term
     cmp #>TAG_LONG
     beq pcfYes
-    cmp #>TAG_STR
-    bne pcfCell
-    jsr plStrHdr                 // compounds: the same functor
-pcfCell:
-    lda plzV
+    lda PL_S_DH+PL_RH_KEY
     cmp PL_S_GKEY
     bne pcfNo
-    lda plzV+1
+    lda PL_S_DH+PL_RH_KEY+1
     cmp PL_S_GKEY+1
     bne pcfNo
 pcfYes:
@@ -1104,13 +1077,15 @@ plBiCode:
     .byte 68, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 18, 20, 22, 24
     .byte 26, 28, 26, 30, 32, 34, 34, 34, 34, 34, 34, 34, 34, 36, 38, 40
     .byte 42, 44, 46, 48, 50, 50, 50, 52, 52, 52, 54, 56, 58, 0, 60, 62
-    .byte 64, 0, 0, 0, 70, 0, 0, 72, 74, 76, 78, 80, 80, 82
+    .byte 64, 0, 0, 0, 70, 0, 0, 72, 74, 76, 78, 80, 80, 82, 14, 14
+    .byte 14, 14, 84, 86, 88
 plBiArity:
     .byte 0, 0, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
     .byte 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1
     .byte 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3
     .byte 3, 2, 2, 3, 2, 2, 2, 1, 1, 1, 0, 1, 2, 0, 1, 4
-    .byte 2, 0, 0, 0, 2, 0, 0, 0, 0, 3, 1, 1, 1, 1
+    .byte 2, 0, 0, 0, 2, 0, 0, 0, 0, 3, 1, 1, 1, 1, 2, 2
+    .byte 2, 2, 1, 1, 1
 plBiJmp:
     .word slvOr, slvIf, slvAnd, slvNot, slvUnify, biNotUnify
     .word biCmpOp, biUniv, slvProceed, slvBacktrack, slvCut, slvCall
@@ -1119,5 +1094,6 @@ plBiJmp:
     .word biSort, biWrite, biNl, biTab, biClause, biAbolish
     .word biBag, biGroups, biIs, biArithCmp, biSucc, biHalt
     .word biGc, biGcStats, biSave, biConsult, biListing
+    .word biRead, biGetChar, biPutChar
 .assert "prolog: the built-in table has one row per atom below ATM_BIEND",
         (plBiArity - plBiCode == ATM_BIEND && plBiJmp - plBiArity == ATM_BIEND) ? 1 : 0, 1

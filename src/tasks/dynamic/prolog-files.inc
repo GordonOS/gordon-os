@@ -152,14 +152,23 @@ pldClauses:
     jsr plDbFirst                // PL_S_DBCUR = the first node
     bcs pldNext
 pldClause:
+    lda plzHeapTop               // the clause fetched into the heap, written, and its
+    pha                          // cells given back
+    lda plzHeapTop+1
+    pha
     lda PL_S_DBCUR
     sta plzW
     lda PL_S_DBCUR+1
     sta plzW+1
-    lda #1
-    jsr plDbArg                  // plzV = the clause
+    jsr plDbFetch                // plzV = the clause
+    bcs pldGone
     lda #4                       // its writeq and its full stop (the writer's)
     jsr plOvW
+pldGone:
+    pla
+    sta plzHeapTop+1
+    pla
+    sta plzHeapTop
     jsr plDbNextNode
     bcc pldClause
 pldNext:

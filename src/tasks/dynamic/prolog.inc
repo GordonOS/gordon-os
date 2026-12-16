@@ -58,19 +58,22 @@
 //  prologMain -- the entry; the first label in the body
 // ==========================================
 prologMain:
-    jsr plInit                  // the kMalloc block and the region pointers
-    :PLBCS(plExit)                  // no block: nothing to interpret with, leave
     jsr plScreen                // own surface, the display, a cleared screen
     :PLBCS(plExit)                  // no surface: nothing to draw on, leave
     jsr plOvm.init              // the overlay files (prolog.ovl)
     :PLBCS(plNoOv)
+    lda #0                      // the kMalloc blocks, the region pointers, the atoms (S)
+    jsr plOvS
+    :PLBCS(plExit)                  // no block: nothing to interpret with, leave
     lda #PL_OF_FONT             // install prolog.fnt (the three-byte record only)
     jsr plOvF
+    lda #PL_OF_DBOPEN           // prolog.db, empty: the clauses' store
+    jsr plOvF
+    :PLBCS(plExit)
     lda #PL_OF_ARGKEEP          // a program named by `run prolog <name>`, kept from
     jsr plOvF                   // the line buffer the prelude is about to use
     jsr plPrelude               // the Prolog-written built-ins (through the reader and D)
     :PLBCS(plNoOv)
-    jsr plBanner
     lda #PL_OF_ARGLINE          // ... and loaded as if `consult(<name>).` were typed
     jsr plOvF
     bcc plLoopLine
@@ -94,6 +97,7 @@ plLoopLine:
     lda #0
     sta PL_S_ERR
     sta PL_S_GCTRY
+    sta PL_S_RDKEEP
 plLoopRead:
     jsr plReadInit
     jsr plReadTerm
@@ -206,6 +210,10 @@ plPrelude:
     lda #0
     sta PL_S_PREN
 pprLoop:
+    lda plzHeapBase              // nothing in the heap outlives a clause: it is in
+    sta plzHeapTop               // prolog.db once asserted
+    lda plzHeapBase+1
+    sta plzHeapTop+1
     jsr plPreludeLine            // C=1: no clause left
     bcs pprDone
     jsr plReadInit
@@ -290,90 +298,6 @@ plScrFail:
     rts
 
 // ==========================================
-//  plInit -- the kMalloc block, and every region pointer into it
-//  C = 1: no room for the block
-// ==========================================
-plInit:
-    lda #PL_BLOCK_PAGES
-    jsr kMalloc
-    bcc plInGo                  // C=1: no room for the block
-    sec
-    rts
-plInGo:
-    lda kPtr                    // the block, page-aligned
-    sta plzBlock
-    lda kPtr+1
-    sta plzBlock+1
-    ldx #plInTabEnd - plInTab - 3  // every region pointer: the block + its offset
-plInPtr:
-    ldy plInTab,x                // the zero page slot
-    lda plzBlock
-    clc
-    adc plInTab+1,x
-    sta $0000,y
-    lda plzBlock+1
-    adc plInTab+2,x
-    sta $0001,y
-    dex
-    dex
-    dex
-    bpl plInPtr
-    jsr plTrailAll               // outside a query every binding is trailed
-    lda #0
-    sta PL_S_ATOMCOUNT
-    sta PL_S_GCGEN
-    sta PL_S_GCTRY
-    sta PL_S_DIRTY
-    sta PL_S_OUTF
-    sta PL_S_FLEN
-    sta PL_S_GCN
-    sta PL_S_GCN+1
-    sta PL_S_GCLIVE
-    sta PL_S_GCLIVE+1
-    sta PL_S_GCFREED
-    sta PL_S_GCFREED+1
-    //  a clear bitmap: kMalloc's pages hold whatever was in the pool before
-    lda plzBits
-    sta plzPtr
-    lda plzBits+1
-    sta plzPtr+1
-    lda #<PL_BITMAP_SIZE
-    sta plzIdx
-    lda #>PL_BITMAP_SIZE
-    sta plzIdx+1
-    lda #0
-    sta plzTmp
-    jsr plClear
-    jsr plAtomsInit              // the operator names and the atoms the reader needs
-    bcs plInEnd
-    jsr plDbInit                 // the empty database block
-    bcs plInEnd
-    lda #0
-    sta PL_S_DBRAW               // asserts copy, except the prelude's own
-    clc
-    rts
-plInEnd:
-    sec
-    rts
-
-//  the region pointers plInit sets: [zero page slot, offset from the block lo, hi]
-plInTab:
-    .byte plzHeapBase, <PL_HEAP_OFF, >PL_HEAP_OFF
-    .byte plzHeapTop, <PL_HEAP_OFF, >PL_HEAP_OFF            // the heap starts empty
-    .byte PL_S_HEAPKEEP, <PL_HEAP_OFF, >PL_HEAP_OFF
-    .byte plzHeapLim, <(PL_HEAP_OFF + PL_HEAP_SIZE + 1), >(PL_HEAP_OFF + PL_HEAP_SIZE + 1)
-                                                            // one past: a top below is inside
-    .byte plzBits, <PL_BITMAP_OFF, >PL_BITMAP_OFF
-    .byte plzTrail, <PL_TRAIL_OFF, >PL_TRAIL_OFF            // the trail starts empty
-    .byte plzTrailLim, <(PL_TRAIL_OFF + PL_TRAIL_SIZE), >(PL_TRAIL_OFF + PL_TRAIL_SIZE)
-    .byte PL_S_NAMETOP, <PL_ATOM_NAME, >PL_ATOM_NAME        // the name pool starts empty
-    .byte PL_S_EBASE, <PL_ENV_OFF, >PL_ENV_OFF
-    .byte PL_S_ELIM, <(PL_ENV_OFF + PL_ENV_SIZE), >(PL_ENV_OFF + PL_ENV_SIZE)
-    .byte PL_S_BBASE, <PL_CHOICE_OFF, >PL_CHOICE_OFF
-    .byte PL_S_BLIM, <(PL_CHOICE_OFF + PL_CHOICE_SIZE), >(PL_CHOICE_OFF + PL_CHOICE_SIZE)
-plInTabEnd:
-
-// ==========================================
 //  plClear -- fill a memory range with one byte
 //  In:  plzPtr = the first address, plzIdx = the length, plzTmp = the byte
 //  Clobbers: A, Y, plzPtr, plzIdx
@@ -399,17 +323,9 @@ plClrDone:
     rts
 
 // ==========================================
-//  plBanner / plPrompt / plNewline -- the fixed text
+//  plPrompt / plNewline -- the fixed text
 // ==========================================
-//  plBanner: the name and version on the screen's second line, a blank line under it
-plBanner:
-    jsr kNewline
-    lda #<plStrBanner
-    sta kPtr
-    lda #>plStrBanner
-    sta kPtr+1
-    jsr kPrintString
-    jsr kNewline
+//  (the banner is overlay S's: it prints it when the start has its blocks)
 plNewline:
     jmp kNewline                // tail call
 
@@ -1504,6 +1420,8 @@ paiFull:
 .const PL_OV_P  = 5                             // the prelude's text
 .const PL_OV_G  = 6                             // the garbage collector, gc_stats/3
 .const PL_OV_F  = 7                             // files, the messages, halt's check
+.const PL_OV_C  = 8                             // prolog.db's compaction
+.const PL_OV_S  = 9                             // the start: the blocks, the tables
 plReadTerm: :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_R, plReadTermOv, plOvFail)
 plOvW:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_W, plOvWEntry, plOvFail)
 plOvD:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_D, plOvDEntry, plOvFail)
@@ -1512,6 +1430,8 @@ plOvB2:     :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_B2, plOvB2Entry, plOvFail)
 plPreludeLine: :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_P, plOvPEntry, plOvFail)
 plOvG:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_G, plOvGEntry, plOvFail)
 plOvF:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_F, plOvFEntry, plOvFail)
+plOvC:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_C, plOvCEntry, plOvFail)
+plOvS:      :OvEntry(plOvm.ensure, plOvm.depth, PL_OV_S, plOvSEntry, plOvFail)
 plWriteTerm:
     lda #0                      // writeq
     jmp plOvW
@@ -1526,18 +1446,56 @@ plConsoleErr:
     jsr plOvF                   // follows it -- a line number, a name/arity (W)
     lda #3
     jmp plOvW
+//  plDbAssert / plDbAsserta -- D stores the clause; a grammar rule is translated (S)
+//  and D asked again; a full prolog.db is compacted (C) and D asked again, once
 plDbAssert:
     lda #0
-    jmp plOvD
+    .byte $2c                   // bit abs: skips the lda #1
 plDbAsserta:
     lda #1
+    sta PL_S_DBATEND
+pdaxAgain:
+    lda plzV                    // the clause, for the second try
+    pha
+    lda plzV+1
+    pha
+    lda PL_S_DBATEND
+    jsr plOvD
+    bcc pdaxDone
+    lda PL_S_ERR
+    cmp #PL_E_DCG               // a grammar rule: S translates it, and D again
+    bne pdaxNotDcg
+    pla
+    pla
+    lda #1
+    jsr plOvS
+    bcc pdaxAgain
+    rts
+pdaxNotDcg:
+    cmp #PL_E_DBFULL
+    bne pdaxFail
+    lda #0                      // the compaction
+    jsr plOvC
+    lda #0
+    sta PL_S_ERR
+    pla
+    sta plzV+1
+    pla
+    sta plzV
+    lda PL_S_DBATEND
     jmp plOvD
+pdaxFail:
+    sec
+pdaxDone:
+    pla
+    pla
+    rts
 plDbAbolish:
-    lda #2
-    jmp plOvD
+    lda #1                      // C's: rare
+    jmp plOvC
 plDbUnlinkFind:
-    lda #3
-    jmp plOvD
+    lda #2                      // C's
+    jmp plOvC
 //  plGc -- a collection, from the site A (PL_G_*: which roots are live there)
 //  Out: C=0; C=1: overlay G would not load (PL_S_ERR = PL_E_OVL)
 plGc:
@@ -1555,9 +1513,6 @@ plOvFail:
 // ==========================================
 //  Data
 // ==========================================
-plStrBanner:
-    .text "GordonProlog v1.0"
-    .byte 0
 plStrPrompt:
     .text "?- "
     .byte 0

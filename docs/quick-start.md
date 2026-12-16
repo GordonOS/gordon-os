@@ -736,6 +736,7 @@ its own surface and you F-key back to the shell.
 
 ```
 run basic              ← open/create the BASIC working file (basicwrk)
+run prolog family      ← GordonProlog, with the family sample loaded
 ```
 
 - **`basic`** — EhBASIC v2.22p5 interpreter (`run basic` opens or creates
@@ -745,6 +746,13 @@ run basic              ← open/create the BASIC working file (basicwrk)
   `SAVE "name"` / `LOAD "name"` (exports/imports programs as `name.bas`;
   names are 1-7 chars, no `.` — `.bas` is appended for you).
   Full language reference: [gordonbasic.md](gordonbasic.md).
+- **`prolog`** — GordonProlog, a full Edinburgh Prolog (`run prolog`, or
+  `run prolog family` to load a sample program first). Facts, rules and
+  queries at a `?- ` prompt, `;` for the next answer, `halt.` to leave;
+  grammar rules, `findall`/`bagof`/`setof`, `read/1` and `get_char/1`;
+  `consult`/`save`/`listing` of `.pl` files. Clauses live in `prolog.db`, a
+  64 KB REU file made on the first run. SHIFT with `-` `=` `*` up-arrow `@`
+  types `_` `\` `{` `}` `@`. Full guide: [prolog.md](prolog.md).
 - **`edit`** — full-screen 25×40 text editor (see the `run edit` command
   above): insert/overwrite modes, two-way scrolling, document grows on
   demand up to 192 lines, saves back to the same file, `STOP+W` only

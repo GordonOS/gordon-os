@@ -570,6 +570,81 @@ btLoop:
     jmp btLoop
 
 // ==========================================
+//  read/1, get_char/1, put_char/1: the keyboard and the screen
+// ==========================================
+//  read(X): a term typed at "|: ", over as many lines as it takes to its full stop, as
+//  the console reads a query; an empty line or RUN/STOP is end_of_file. Its variables
+//  are its own: the reader looks names up from the query's last entry on, and the
+//  query's table is put back after it. The line is read once: a rerun after a
+//  collection (PL_S_RDKEEP) parses the same buffer again.
+biRead:
+    lda PL_S_RDKEEP
+    bne brdParse
+    jsr plFreshLine
+    lda #<plStrCont
+    sta kPtr
+    lda #>plStrCont
+    sta kPtr+1
+    jsr kPrintString
+    jsr plReadLine               // A = 0: nothing on it, or RUN/STOP
+    pha
+    jsr kNewline
+    pla
+    bne brdGot
+    lda #ATM_EOF
+    jsr plMkAtom
+    jmp brdUnify
+brdGot:
+    lda #1
+    sta PL_S_RDKEEP
+brdParse:
+    lda PL_S_VN
+    sta PL_S_RDVN
+    lda PL_S_VARTOP
+    sta PL_S_RDVTOP
+    jsr plReadInit
+    lda PL_S_RDVN
+    sta PL_S_VN
+    sta PL_S_VBASE
+    lda PL_S_RDVTOP
+    sta PL_S_VARTOP
+    jsr plReadTerm               // C=1: it did not read (PL_S_ERR)
+    php
+    lda PL_S_RDVN                // the query's table again
+    sta PL_S_VN
+    lda PL_S_RDVTOP
+    sta PL_S_VARTOP
+    plp                          // PL_S_VBASE stays: every read's plReadInit clears it
+    bcs brdErr
+    lda #0
+    sta PL_S_RDKEEP
+brdUnify:
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda #1
+    jmp biUnifyArg
+//  an error ends the query, and the next one clears PL_S_RDKEEP; out of memory keeps
+//  it, for the rerun after a collection
+brdErr:
+    lda PL_S_ERR                 // 0: the reader's syntax error, which ends a query too
+    bne brdErrGo
+    lda #PL_E_FSYN
+    sta PL_S_ERR
+brdErrGo:
+    jmp slvErr
+
+//  get_char/1 and put_char/1 are in overlay F
+biGetChar:
+    lda #PL_OF_GETCH
+    .byte $2c                    // bit abs: skips the next lda
+biPutChar:
+    lda #PL_OF_PUTCH
+    jsr plOvF
+    jmp plBiAct
+
+// ==========================================
 //  clause/2, retract/1, abolish/1 (retractall/1 is the prelude's)
 // ==========================================
 biClause:

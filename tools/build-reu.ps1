@@ -306,9 +306,9 @@ foreach ($bat in $batFiles) {
 
 # --- seed every *.pl file from src/prolog/ ---
 # The sample Prolog programs `load(<name>)` reads (`run prolog <name>` loads one at
-# start). Encoded as the interpreter reads its console: a-z -> $01-$1A, the five
-# characters prolog.fnt draws at codes of their own (_ $60, \ $A0, | $5D, [ $1B,
-# ] $1D, ^ $1E), everything else its ASCII code; each line ended by CR ($0D) + NUL
+# start). Encoded as the interpreter reads its console: a-z -> $01-$1A, the
+# characters the C64 types at codes of their own (_ $60, \ $A0, | $5D, [ $1B, ] $1D,
+# ^ $1E, { $74, } $6A, @ $DE), everything else its ASCII code; each line ended by CR ($0D) + NUL
 # ($00), blank lines kept so an error's line number is the file's. Base names stay
 # <= 8 characters (the interpreter appends ".pl"). Read-only: `save(<other name>)`
 # keeps a changed copy.
@@ -318,7 +318,8 @@ if (Test-Path $plDir) {
     $plFiles = @(Get-ChildItem -Path $plDir -Filter *.pl | Sort-Object Name)
 }
 $plExtra = @{ [int][char]'_' = 0x60; [int][char]'\' = 0xA0; [int][char]'|' = 0x5D
-              [int][char]'[' = 0x1B; [int][char]']' = 0x1D; [int][char]'^' = 0x1E }
+              [int][char]'[' = 0x1B; [int][char]']' = 0x1D; [int][char]'^' = 0x1E
+              [int][char]'{' = 0x74; [int][char]'}' = 0x6A; [int][char]'@' = 0xDE }
 foreach ($pl in $plFiles) {
     if ($pl.BaseName.Length -gt 8) {
         Write-Error "src/prolog/$($pl.Name): a program's name is at most 8 characters"

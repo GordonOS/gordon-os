@@ -474,11 +474,13 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > key to one (the Prolog task's `\` is `$A0`), and the line editor stores and echoes it
 > like any other.
 >
-> **The three shifted keys a task can use:** `keyTableShift` maps SHIFT+`-` to `$60`,
-> SHIFT+`=` to `$A0` and SHIFT+`+` to `$5D`. None of the three is a screen code any
-> other key reaches: `$60` and `$A0` carry `prolog.fnt`'s `_` and `\` glyphs (`gordon.fnt`
-> draws a blank and a solid block there), and `$5D` is the vertical bar the OS font
-> already has. Each is one value in the existing table, so no byte moves.
+> **The six shifted keys a task can use:** `keyTableShift` maps SHIFT+`-` to `$60`,
+> SHIFT+`=` to `$A0`, SHIFT+`*` to `$74`, SHIFT+up-arrow to `$6A`, SHIFT+`@` to `$DE` and
+> SHIFT+`+` to `$5D`. None of the six is a screen code any other key reaches: `$60`,
+> `$A0`, `$74`, `$6A` and `$DE` carry `prolog.fnt`'s `_`, `\`, `{`, `}` and `@` glyphs
+> (`gordon.fnt` draws a blank, a solid block and three graphics it also has at `$65`,
+> `$67` and `$66` there), and `$5D` is the vertical
+> bar the OS font already has. Each is one value in the existing table, so no byte moves.
 
 > **Keyboard focus:** This routine only reads input when the calling task owns keyboard focus (i.e., the user is viewing its screen via F-keys or `kSwitchView`). If the caller does not own focus, `kReadString` returns immediately with `Y = 0` and an empty buffer. Callers that loop on `kReadString` should handle this gracefully.
 

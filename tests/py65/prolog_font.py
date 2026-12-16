@@ -12,7 +12,7 @@ What is checked:
 * another task's `setfont` between two prompts is put back at the next prompt;
 * a session that starts on prolog.fnt already (a killed session) restores gordon.fnt;
 * a missing prolog.fnt: a message, no switch, and the interpreter still runs;
-* the session writes nothing to the filesystem: no font file, nothing at all.
+* the session writes no font file: what it writes is prolog.db, the clauses' store.
 
 Usage: python tests/py65/prolog_font.py [root]
 """
@@ -50,7 +50,8 @@ check("the record at the first prompt is prolog.fnt's", s.font_at_prompts[:1] ==
       [b.hex() for b in s.font_at_prompts])
 check("exit restores the record the session found", s.font_record() == GORDON,
       s.font_record().hex())
-check("no filesystem write of any kind", s.fs_writes == [], s.fs_writes)
+check("no font file is written: only prolog.db, the clauses' store",
+      {w[1] for w in s.fs_writes} <= {to_screen("prolog.db")}, s.fs_writes[:3])
 
 
 def meddle(session, n):
@@ -76,13 +77,13 @@ s4 = Session(["halt."], files={k: v for k, v in
                                (("gordon.fnt", bytes(2048)),) })
 text = s4.run()
 check("a missing prolog.fnt: a message, no switch, and the interpreter still runs",
-      text.startswith("? no prolog.fnt") and s4.font_at_prompts[:1] == [GORDON]
+      text.startswith("\nGordonProlog v1.0\n\n? no prolog.fnt") and s4.font_at_prompts[:1] == [GORDON]
       and "?- halt." in text and s4.exited, repr(text))
 
 s5 = Session(["halt."], files={"gordon.fnt": bytes(2048), "prolog.fnt": bytes(1024)})
 text5 = s5.run()
 check("a prolog.fnt that is not a 2 KB font is refused the same way",
-      text5.startswith("? no prolog.fnt") and s5.font_at_prompts[:1] == [GORDON],
+      "? no prolog.fnt" in text5 and s5.font_at_prompts[:1] == [GORDON],
       repr(text5))
 
 # --- the font file the image ships -------------------------------------------
@@ -97,7 +98,20 @@ with open(os.path.join(ROOT, "charsets", "prolog.fnt"), "rb") as fh:
 check("prolog.fnt is 2 KB, like gordon.fnt", len(gordon) == 2048 and len(prolog) == 2048,
       (len(gordon), len(prolog)))
 diff = sorted(set(i // 8 for i in range(2048) if gordon[i] != prolog[i]))
-check("prolog.fnt differs from gordon.fnt at $60 and $A0 only", diff == [0x60, 0xA0], diff)
+check("prolog.fnt differs from gordon.fnt at $60, $6A, $74, $A0 and $DE only",
+      diff == [0x60, 0x6A, 0x74, 0xA0, 0xDE], diff)
+check("gordon.fnt's $74, $6A and $DE repeat glyphs it also has at $65, $67 and $66",
+      glyph(gordon, 0x74) == glyph(gordon, 0x65) and glyph(gordon, 0x6A) == glyph(gordon, 0x67)
+      and glyph(gordon, 0xDE) == glyph(gordon, 0x66),
+      (glyph(gordon, 0x74).hex(), glyph(gordon, 0x6A).hex(), glyph(gordon, 0xDE).hex()))
+check("the at sign at $DE is gordon.fnt's '@' (its $00)", glyph(prolog, 0xDE) == glyph(gordon, 0),
+      glyph(prolog, 0xDE).hex())
+check("the left brace is at $74",
+      glyph(prolog, 0x74) == bytes([0x0C, 0x10, 0x10, 0x20, 0x10, 0x10, 0x0C, 0]),
+      glyph(prolog, 0x74).hex())
+check("the right brace is at $6A",
+      glyph(prolog, 0x6A) == bytes([0x30, 0x08, 0x08, 0x04, 0x08, 0x08, 0x30, 0]),
+      glyph(prolog, 0x6A).hex())
 check("gordon.fnt's $60 is blank and its $A0 the solid block",
       glyph(gordon, 0x60) == bytes(8) and glyph(gordon, 0xA0) == b"\xff" * 8,
       (glyph(gordon, 0x60).hex(), glyph(gordon, 0xA0).hex()))

@@ -27,7 +27,7 @@ Decisions already taken (not open again):
 | Shape | `run prolog` -- an interactive interpreter on its own screen, like `basic` and `musedit` |
 | Garbage collection | **yes**, a sliding mark-compact collector in an overlay piece, run between units of work (S10, section 4.4) |
 | Overlays | **yes**, through `overlay.lib` and nothing else -- cold pieces behind one window: six from S9, the collector's from S10 (section 4.8) |
-| Characters the C64 lacks | two keys (SHIFT+`-`, SHIFT+`=` in `keyTableShift`) and a fourth font, `prolog.fnt` -- `gordon.fnt` plus the two glyphs, installed by the interpreter while it runs and restored on exit (S3a, section 4.11); `gordon.fnt` is **not** modified; `not/1` is accepted as the `\+` alias |
+| Characters the C64 lacks | five keys (SHIFT+`-`, SHIFT+`=`, SHIFT+`*`, SHIFT+up-arrow, SHIFT+`@` in `keyTableShift`) and a fourth font, `prolog.fnt` -- `gordon.fnt` plus the five glyphs (`_`, `\`, `{`, `}`, `@`), installed by the interpreter while it runs and restored on exit (S3a, section 4.11); `gordon.fnt` is **not** modified; `not/1` is accepted as the `\+` alias |
 
 Out of scope: a second dialect, a compiler to 6502, an embedding API for other
 tasks, ISO streams and exceptions, floating point.
@@ -238,23 +238,24 @@ whichever fills first, with a clean "atom table full" error; a name is 1-15 char
 
 ### 4.3 The memory map
 
-The interpreter's memory is **two `kMalloc` blocks**: the heap block below, and a
-small database block for the predicate table. The task heap holds up to eight blocks
-within a 64-page per-slot cap; the two take 43 + 2 = 45 pages. Every region size is a
+The interpreter's memory is **three `kMalloc` blocks**: the main block below, a small
+database block for the predicate table, and the environment stack's. The task heap holds up to eight blocks
+within a 64-page per-slot cap; the three take 39 + 4 + 4 = 47 pages. Every region size is a
 constant at the top of `prolog-data.inc`, with `.assert`s that they hold every region,
 that the blocks fit the 64-page cap, and that `tools/check-pool-budget.ps1` counts the
-same 45 pages.
+same 47 pages. The clauses are in neither: they are records in `prolog.db`, a 64 KB
+REU file (S13).
 
 | Region | Size | Use |
 |---|---|---|
 | atom offsets | 512 B | 256 offsets; ids 0-254 |
-| atom names | 1,024 B | the name pool: the session's atoms (the built-in names stay in the image) |
-| heap | 7,424 B | 3,712 cells: query terms, clause terms, `findall` lists; the prelude and the list library take 771 of them at start, 2,941 are free |
-| heap bitmap | 464 B | 1 bit per heap cell: the collector's marks |
+| atom names | 1,280 B | the name pool: the session's atoms (the built-in names stay in the image) |
+| heap | 6,656 B | 3,328 cells: query terms, `findall` lists, and each clause a call fetches from `prolog.db`; all of it is free between queries |
+| heap bitmap | 416 B | 1 bit per heap cell: the collector's marks |
 | trail | 512 B | 256 bound-cell addresses (S6 trails conditionally, 4.6) |
-| environment stack | 512 B | continuations (goal cells, parents) |
 | choice-point stack | 512 B | trail mark, heap mark, generation, saved clause position, next clause |
-| **total** | **10,960 B** | 43 pages of `kMalloc` (11,008 B, 48 B spare) |
+| **total** | **9,888 B** | 39 pages of `kMalloc` (9,984 B, 96 B spare) |
+| environment stack | 1,024 B | its own 4-page block: continuations (goal cells, parents), 128 frames |
 
 **The scratch is in the task's zero page window and its image.** The block's address is
 a running variable, so a slot inside it can only be reached by computing a pointer for
@@ -275,9 +276,10 @@ context switch -- takes the block bases, the `(zp),y` pointers and every scalar 
 - **The variable table (144 B)** outlives the read, because the answer names the query's
   variables (S9): 24 entries of `[name offset, cell]` and a 72-byte pool of names.
 
-**The database block** is 2 pages (512 B): 32 bucket heads of 2 bytes, then predicate
-records of 8 bytes (56 of them): the functor's atom and arity, the clause list, the
-bucket link and the list's last node (so `assertz` appends without a walk). A record's
+**The database block** is 4 pages (1 KB): 32 bucket heads of 2 bytes, then predicate
+records of 8 bytes (120 of them): the functor's atom and arity, the offset of its first
+clause record in `prolog.db`, the bucket link and the last record's offset (so `assertz`
+appends without a walk). A record's
 offset is from the block's base; `$FFFF` ends a bucket chain, and a record whose key is
 `$FF` is free and in no chain.
 
@@ -287,7 +289,7 @@ buffer (`dataPtr`, 128 B). The instance buffer is not pool memory: it is carved 
 kernel's 704 B per-instance data heap, shared by every live instance (`musedit` already
 takes 255 of it), so it holds the line buffer and a few bytes of session state and is
 never used as space funding. The workspace is unused: it stays the place for cold data
-that is read in bulk (the S13 database file's directory, if S13 is built). It is not a
+that is read in bulk. It is not a
 store for code -- `overlay.lib` is the only way an overlay is loaded -- and the atom
 names do not move there, because interning compares the new name with every name in the
 pool and a DMA per compare is too slow.
@@ -334,20 +336,19 @@ bump it is, with no hole path on the hot side, and every heap mark moves with th
   with the cells, so the reset is as right as before the collection. `gcGen` stays for
   what a collection does not do: a clause asserted (or a `findall` solution copied)
   above an older choice point's heap mark. Backtracking past that choice point undoes
-  the trail but leaves the heap top, and the console's per-line reset stops at
-  `PL_S_HEAPKEEP` for the same reason.
+  the trail but leaves the heap top. A clause is not on the heap at all (S13), so the
+  console's per-line reset goes down to `PL_S_HEAPKEEP`, the heap's start.
 - **Where GC runs.** At a safe point, from G, never inside the allocator. An
   allocation that fails returns "out of memory" up the ordinary error path, out of any
   piece it is in, to the resident routine that started the **unit**:
   - the solver's run of one goal: `plSolve` and `plSolveNext` return to `slvAfter`,
     which collects (site `PL_G_SOLVER`) and runs `PL_S_GOAL` again from its start
     (`slvResume`) with the same continuation, cut barrier and stacks;
-  - the rename of a clause: `slvRenOom` collects (site `PL_G_RENAME`: the walk's term
-    and the clause node are roots too) and renames again, since a call that has pushed
-    or advanced its choice point cannot start over;
+  - the fetch of a clause: `slvRenOom` collects (site `PL_G_RENAME`: the walk's term
+    is a root too) and fetches again, since a call that has pushed or advanced its
+    choice point cannot start over;
   - the console's read of one line: the heap top goes back to where the line started,
-    the collector runs (site `PL_G_CONSOLE`: the database is what is live) and the line
-    is read again.
+    the collector runs (site `PL_G_CONSOLE`) and the line is read again.
 
   `PL_S_GCTRY` allows one collection a unit; it is cleared where a unit starts (a goal's
   dispatch, a choice point's alternative, a line's read), so the second out-of-memory in
@@ -360,26 +361,26 @@ bump it is, with no hole path on the hot side, and every heap mark moves with th
   the record a user predicate). `garbage_collect/0` collects at once, and
   `gc_stats(Collections, Live, Freed)` gives the collections so far and the cells the
   last one kept and freed.
-- **Clauses are heap terms too.** `assert` builds the clause on the heap and
-  links its record into the predicate's clause list; `retract` unlinks it, so
-  the GC reclaims it once no choice point holds its node. That leaves one allocator
-  and one out-of-memory condition instead of a second allocator for the database.
+- **Clauses are not heap terms.** `assert` copies the clause to the heap, writes it
+  into `prolog.db` as a record and gives the heap cells back at once; a call fetches a
+  record into the heap, which is the renaming. The file has its own room: a full file
+  is compacted (piece C), and a file full of live clauses is `? database full`, not
+  `? out of memory`.
 
 ### 4.5 The root set
 
 The GC marks from exactly these, and moves them, and nothing else:
 
-1. the solver's current goal; at a rename also the walk's term (`PL_S_CALLT`) and the
-   clause node (`PL_S_NODE`);
+1. the solver's current goal; at a fetch also the walk's term (`PL_S_CALLT`);
 2. the goal of every environment frame on the environment stack;
-3. every choice point: its goal; its next clause node (a clause walk) or `findall`'s
-   first and last solution nodes; its heap mark (moved, never marked from);
+3. every choice point: its goal; `findall`'s first and last solution nodes (a clause
+   walk's next clause is a file offset, not a root); its heap mark (moved, never
+   marked from);
 4. the trail: each entry is a bound cell's index;
 5. the query's variables (the reader's table: the answer names them);
-6. the predicate table: every non-empty clause list and its last node;
-7. the console's heap marks: `PL_S_HEAPKEEP` and `PL_S_LINETOP`.
+6. the console's heap marks: `PL_S_HEAPKEEP` and `PL_S_LINETOP`.
 
-The console's site has only 6 and 7: between lines no query is running, and the trail,
+The console's site has only 6: between lines no query is running, and the trail,
 the stacks and the variable table belong to the line being read again. The trail is
 emptied when a query starts (`plSolve`), so every entry on it is the running query's.
 A unit's own temporaries need no slot (the parser's term, a copy's work lists, a
@@ -454,24 +455,26 @@ cold code is the reader (2.4 KB), the writer (1.6 KB) and the database's mainten
 saved, for an overlay change on every console line. That is not worth taking yet, and
 the task does not need it: S5a leaves a margin of 22.
 
-**The pieces, as S9 built them** (`prolog-ov*.inc`, one file `prolog.ovl`, the manifest's
-`"overlays"`), measured:
+**The pieces** (`prolog-ov*.inc`, one file `prolog.ovl`, the manifest's `"overlays"`),
+measured:
 
 | Piece | Holds | Size |
 |---|---|---:|
-| R, the reader | the lexer and the parser | 1,881 B |
-| W, the writer | `writeq`/`write`, the number printer, the console's answer line, what follows an error message, a stored clause as `save` and `listing` write it | 1,819 B |
-| D, the database's maintenance | `assert*`, `abolish`, and taking out the clause `retract/1` matched | 791 B |
-| B1, standard order and sorting | `plCompare`, `==`/`\==`/`compare/3`, `sort/2`, `msort/2`, `keysort/2`, `'$groups'/2` | 1,563 B |
+| R, the reader | the lexer and the parser, braces included | 2,018 B |
+| W, the writer | `writeq`/`write`, the number printer, the console's answer line, what follows an error message, a stored clause as `save` and `listing` write it | 1,869 B |
+| D, the database's records | `assert*`: the copy, the first-argument key, the record form, the append and its link | 1,227 B |
+| B1, standard order and sorting | `plCompare`, `==`/`\==`/`@<`/`@>`/`@=<`/`@>=`/`compare/3`, `sort/2`, `msort/2`, `keysort/2`, `'$groups'/2` | 1,598 B |
 | B2, term construction | `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2`, `'$bag'/4` | 1,081 B |
-| P, the prelude's text | the Prolog asserted at start, copied a clause at a time into the line buffer | 1,527 B |
-| G, the collector (S10) | the sliding collector (4.4) and `gc_stats/3` | 1,611 B |
-| F, files (S12) | the names, the filesystem calls, a clause read from a file, `listing`'s argument, the start's `run` argument and `prolog.fnt`, `halt`'s check, every error message | 1,551 B |
+| P, the prelude's text | the Prolog asserted at start, copied a clause at a time into the line buffer | 1,707 B |
+| G, the collector (S10) | the sliding collector (4.4) and `gc_stats/3` | 1,525 B |
+| F, files (S12) | the names, the filesystem calls, a clause read from a file, `listing`'s argument, the start's `run` argument, `prolog.fnt` and `prolog.db`, `halt`'s check, every error message | 1,727 B |
+| C, the database file's upkeep (S13) | the compaction when `prolog.db` fills, `abolish`, and taking out the clause `retract/1` matched | 1,121 B |
+| S, start and grammar rules (S13, S14) | the start-up tables, the atom table's start, clearing `prolog.db`, the banner; the DCG translation | 1,388 B |
 
-The six of S9 are 8.9 KB, 35 pages, behind an 8-page window (2,048 B: W is the largest)
-and 5 pages of library -- **22 pages saved**. G is entered from a safe point only (4.4),
-so it costs the pool nothing but its stub. S14's DCG grows R; the window grows with the
-largest piece.
+The ten are 15.3 KB behind an 8-page window (2,048 B: R is the largest) and 5 pages of
+library. G is entered from a safe point only (4.4), and C and S from the resident
+assert's retry, so each costs the pool nothing but its stub; the window grows only
+with the largest piece.
 
 **How a piece is entered.** One `OvEntry` stub a piece (27 B each), the function in A, a
 jump table in the piece; the rest of the interpreter calls the resident names it always
@@ -592,7 +595,7 @@ one per inference.
   Text files remain the exchange format: `save` and `load` read and write text, and
   `prolog.db` is the interpreter's working store, cleared when a session starts.
 
-### 4.11 The two characters the C64 does not have
+### 4.11 The characters the C64 does not have
 
 Checked in the tree: `gordon.fnt` is 256 glyphs built by `tools/seed-font.ps1`
 (PET letterforms at `$00-$3F` and `$41-$5A`, C64 graphics for the rest) and it
@@ -617,15 +620,25 @@ so without the table a task cannot tell SHIFT+`-` from `-`.
 
 All three keys were free: the `-` entry in `keyTableShift` is `$2D`, the `=`
 entry is `$3D` and the `+` entry is `$2B`, each the same code as its unshifted
-key. The other shift slots that do nothing today are SHIFT+`0`, SHIFT+`^`,
-SHIFT+`*`, SHIFT+ the POUND key and SHIFT+ the left-arrow key; SHIFT+`@` and
-SHIFT+`C=` give `$00`, which is what an empty key queue reads as, so they are no
-use. Unshifted `-`, `=` and `+` keep their own codes.
+key. Unshifted `-`, `=` and `+` keep their own codes.
+
+**The braces** (S14), for a grammar rule's `{Goal}`, take two more of those slots:
+SHIFT+`*` -> `$74` (`{`) and SHIFT+up-arrow -> `$6A` (`}`), the two keys side by side
+at the keyboard's right. `$74` and `$6A` are free glyphs: `gordon.fnt` draws the same
+graphics at `$65` and `$67`, so `prolog.fnt` takes them and the OS font loses nothing.
+**The at sign** (S15a) is SHIFT+`@` -> `$DE`: the unshifted key's `$00` is the code a
+string ends at (and what an empty key queue reads as), so `@` needs a code of its own,
+and SHIFT+`@` is the key a user reaches for. `gordon.fnt` draws the same graphic at
+`$66`, so `prolog.fnt` takes `$DE` and draws `gordon.fnt`'s own `@` there. The shift
+slots that still do nothing are SHIFT+`0`, SHIFT+ the POUND key and SHIFT+ the
+left-arrow key (SHIFT+`C=` gives `$00`); the other duplicate glyphs `gordon.fnt` has,
+for a later character: `$E6`, `$F4`, `$EA`.
 
 **The glyphs, in `prolog.fnt`.** `tools/seed-font.ps1` writes a fourth charset,
-`charsets/prolog.fnt`: a byte copy of `gordon.fnt` with two glyphs drawn in --
-`_` at screen code `$60` (blank today, byte-identical to space `$20`) and `\` at
-`$A0` (today a duplicate of the solid block at `$E0`). `tools/build-reu.ps1`
+`charsets/prolog.fnt`: a byte copy of `gordon.fnt` with four glyphs drawn in --
+`_` at screen code `$60` (blank in `gordon.fnt`, byte-identical to space `$20`), `\`
+at `$A0` (a duplicate of the solid block at `$E0`), `{` at `$74`, `}` at `$6A` and `@` at
+`$DE`. `tools/build-reu.ps1`
 seeds it read-only beside the other three fonts.
 
 **The switch.** The system font is one 3-byte REU record, `FONT_REC_LO/MID/HI`
@@ -644,7 +657,7 @@ same:
   session;
 - at exit: restore the three bytes it saved, under `sei`;
 - if the task is killed first, the machine keeps `prolog.fnt`, which is
-  `gordon.fnt` glyph for glyph except at the two codes; `setfont gordon` (or
+  `gordon.fnt` glyph for glyph except at the five codes; `setfont gordon` (or
   the next session's heal at start, or a reboot) puts the OS font back.
 
 `setfont` itself is not a routine the interpreter can call: it is a `.com`
@@ -688,10 +701,11 @@ Why this and not the alternatives:
   differ from published Prolog.
 
 What `prolog.fnt` costs: the font is machine-wide while the session runs, and
-it differs from `gordon.fnt` only at those two codes -- so the only visible
-effect elsewhere is a task printing `$60` or `$A0` during that time. And
-`type`/`edit` show `gordon.fnt`'s glyphs at the two codes unless the user has
-run `setfont prolog`; the guide (S16) says so.
+it differs from `gordon.fnt` only at those five codes -- so the only visible
+effect elsewhere is a task printing one of them during that time. And
+`type`/`edit` show `gordon.fnt`'s glyphs at the five codes unless the user has
+run `setfont prolog`; the guide (`docs/prolog.md`, its keyboard and font section)
+says so.
 
 ### 4.12 What happens to the font on exit
 
@@ -714,7 +728,7 @@ puts back:
   back by then, so the two do not fight.
 - **If the task is killed instead** (the `kill` command, or a `BRK`), the
   restore never runs and the machine keeps `prolog.fnt`, which differs from
-  `gordon.fnt` only at `$60` and `$A0`. `setfont gordon` puts the OS font back,
+  `gordon.fnt` only at `$60`, `$6A`, `$74`, `$A0` and `$DE`. `setfont gordon` puts the OS font back,
   and so does a reboot (boot resolves `gordon.fnt`). The next session also
   repairs it by itself: at start it sees that the record is its own and takes
   `gordon.fnt` as its restore target (section 4.11), so a kill costs one
@@ -1154,13 +1168,14 @@ the ceiling does not move.
 | S10 (measured) | 99 (margin 16) | +247 B resident (the unit reruns, the trail reset, the two built-ins, G's stub), inside the 44 pages; the collector in G (1,611 B), inside the window |
 | S11 (measured) | 99 (margin 16) | the limits were in place; the `plListLen` fix is the same size |
 | S12 (measured) | 109 (margin 6) | +1 resident (the output routines, the save and consult loops; the font install moved into F), `fswrite.lib` 8; F (1,551 B) inside the window |
-| S13 | 109 | the heap 3,712 -> 3,072 cells (-5) and the start-up code into a piece (-1 to -2) pay for the database file's resident code (+2) |
-| S14 | 113 | DCG in R: the window grows 8 -> 9 pages (+1) |
-| S15 | 115 | +1-2 of indexing, resident |
-| S15b | 113 | what is left after S15a, spent on the limits of S11's table (S16 keeps 2) |
+| S13 (measured) | 104 (margin 11) | the heap 3,712 -> 3,072 cells (-5); the start-up code into piece S, the compaction into piece C, both inside the window; the database file's resident code inside the 46 pages |
+| S14 (measured) | 104 (margin 11) | DCG: the translation in piece S, braces in R, `phrase/2,3` in the prelude; no window growth |
+| S15a (measured) | 105 (margin 10) | `@`: four atoms, four built-in rows, four operator rows and their lookup (+1: the resident code was 3 bytes under its 46 pages); one key-table value, one glyph |
+| S15b (measured) | 112 (margin 3) | +7 of `kMalloc`: the predicate table 2 -> 4 pages, the environment stack 512 -> 1,024 B in a block of its own, the name pool 1,024 -> 1,280 B, the heap 3,072 -> 3,328 cells; the main block is capped at 39 pages, the contiguous run the pool has for it (below); `read/1` resident, `get_char/1` and `put_char/1` in F (the resident code exactly 47 pages) |
+| S15 | 113 | +1 at most: the clause selection by key is S13's already |
 
 If a measurement breaks this table, the cold half of the step that breaks it goes into
-a piece, then the heap comes down (3,712 -> 3,328 cells is -2 pages), and the table is
+a piece, then the heap comes down (3,072 -> 2,816 cells is -2 pages), and the table is
 rewritten with the measured numbers in the same commit.
 
 ### S6 -- the solver
@@ -1467,12 +1482,13 @@ byte of its own (`PL_S_LCNT`). The limits a session meets, after the prelude:
 
 | Limit | Room | Message |
 |---|---|---|
-| environment stack | 64 frames (a recursion that is not a tail call, `call/1`, a left-nested conjunction) | `? stack full` |
+| environment stack | 128 frames (a recursion that is not a tail call, `call/1`, a left-nested conjunction) | `? stack full` |
 | choice stack | 32 choice points | `? stack full` |
 | trail | 256 bindings older than a choice point | `? trail full` |
-| heap | 2,941 cells free (the collector frees the rest) | `? out of memory` |
-| atom table | 162 more atoms, 901 bytes of names | `? atom table full` |
-| predicate table | 34 more predicates (the prelude holds 22 records) | `? predicate table full` |
+| heap | 3,328 cells free between queries (the collector frees the rest): a list of about 640 elements | `? out of memory` |
+| clause database | `prolog.db`, 65,280 bytes: 1,500 facts and 400 rules are tested; compacted when full | `? database full` |
+| atom table | 147 more atoms, 1,157 bytes of names | `? atom table full` |
+| predicate table | 95 more predicates (the prelude holds 25 records) | `? predicate table full` |
 | one copied term, `term_variables/2` | 32 and 64 variables | `? too many variables` |
 | the evaluator, the unify and copy work lists | 32, 64, 32 entries | `? term too deep` |
 | the sorts, `=..` | 255 elements | `? bad argument` |
@@ -1569,33 +1585,32 @@ file in the REU: up to roughly 3,000 small facts or 1,000 rules where the heap h
 about 470 or 90 (S11's table). The heap keeps only what a query builds, so it shrinks
 and pays for most of the step.
 
-**Size.** Resident: the clause walk over the file and the decode, ~0.4 KB (2 pages).
-In piece D: compiling a clause into a record, creating and clearing the file, unlinking
-a retracted record and compacting the file when it fills, ~0.8 KB inside the window.
-Start-up code into a piece of its own: -1 to -2 pages.
+**Size.** Resident: the clause walk over the file and the fetch, ~0.4 KB. In piece D:
+compiling a clause into a record. In piece C (1 KB): compaction, abolish and the
+retract unlink. In piece S: the start-up code (`plInit`'s tables, the atom table's
+start, creating and clearing the file, the banner).
 
-**Budget.** <= 109 pool pages after this step (S12's row): the heap 3,712 -> 3,072
-cells (-5), the start-up code out of the resident image (-1 to -2), the step's own
-resident code (+2). S14-S16 keep the margin the table gives them.
+**Budget.** 104 pool pages after this step, margin 11: the heap 3,712 -> 3,072 cells
+(-5), the start-up code out of the resident image, the step's own resident code.
 
 **The design.**
 
 - **The file.** `prolog.db`, 65,280 bytes (255 pages: a file's size is 16 bits),
   created on the first run (`kReuCreate`, fswrite.lib, which S12 already holds) and
-  found with `kReuFindFile` after that; a session starts by marking it empty (a
-  header: a version byte, the next free offset). Records are appended at the free
-  offset; a dead record's space comes back when a compaction rewrites the live ones.
-  A machine whose filesystem has no room for it: `? no prolog.db`, and the task
-  leaves, as without `prolog.ovl`.
-- **A record** is one clause: a header -- the next record of the predicate (2 bytes,
-  0 = none), its length, a live flag, the head's first-argument key (the key
-  `plClauseFits` compares: an atom, a small integer, a functor's header word; 0 = a
-  variable, which fits anything) -- then the clause's cells, laid out as the heap
-  lays out a term, with every REF, STR and LONG payload an index relative to the
-  record's first cell and each compound header marked as the collector marks it
-  (`$C0 | arity`), so a linear pass can tell a header from a cell.
-- **The directory** is the database block's predicate records (56 now; S15b raises
-  them): the first and the last record's offsets replace the heap clause list.
+  found with `kReuFindFile` after that; a session starts with it empty (the free
+  offset at its first record, 16). Records are appended at the free offset; a dead
+  record's space comes back when a compaction rewrites the live ones. A machine whose
+  filesystem has no room for it: `? no room for prolog.db`, and the task leaves, as
+  without `prolog.ovl`.
+- **A record** is one clause: a 10-byte header -- the next record of the predicate
+  (2 bytes, 0 = none), its length in cells (2), the head's first-argument key (2) and
+  its tag (1: the key `plClauseFits` compares: an atom, a small integer, a functor's
+  header word; a variable fits anything), the compaction's mark (1) and forwarding
+  offset (2) -- then the clause's cells, laid out as the heap lays out a term, cell 0
+  the clause, with every REF, STR and LONG payload an index relative to cell 0 and
+  each compound header marked as the collector marks it (`$C0 | arity`), so a linear
+  pass can tell a header from a cell.
+- **The directory** is the database block's predicate records (120 after S15b): the first and the last record's offsets replace the heap clause list.
 - **A call** walks the predicate's chain by fetching each record's header (a short
   `kReuDmaRange`, resident) and testing its key, so a clause that cannot match is
   passed over without its cells being read (S6's first-argument selection, as fast as
@@ -1609,40 +1624,41 @@ resident code (+2). S14-S16 keep the margin the table gives them.
   longer moves `PL_S_HEAPKEEP` or bumps `gcGen`: a stored clause is not a heap term.
   **retract** clears the live flag and unlinks the record; **abolish** empties the
   chain.
-- **The prelude** is compiled into the file at start like any assert (its records
-  marked the library's), so its 771 heap cells go back to the queries.
+- **The prelude** is compiled into the file at start like any assert, so its 771
+  heap cells go back to the queries.
 - **The collector** loses two roots (the clause lists and the clause nodes a choice
   point holds are file offsets now); a choice point's next clause is an offset.
-- **The file fills**: a compaction (piece D) rewrites the live records from the start
-  and fixes the directory and every choice point's offset; then the append is tried
-  again, and a file full of live clauses is `? database full`.
+- **The file fills**: a compaction (piece C) marks the records the directory and
+  the open choice points reach, gives each a forwarding offset, fixes the links, the
+  directory and every choice point's offset, and slides the live records down; then
+  the append is tried again, and a file full of live clauses is `? database full`.
 - **save/listing/consult** are unchanged in what they do: `save` and `listing` fetch
   each clause into the heap to write it; `load` asserts.
 
-- [ ] the file: create on the first run, find after; clear at start; `? no prolog.db`
-- [ ] the record form: compile (piece D) and decode (resident), headers marked as the
+- [x] the file: create on the first run, find after; clear at start; `? no room for prolog.db`
+- [x] the record form: compile (piece D) and fetch (resident), headers marked as the
       collector marks them, payloads relative
-- [ ] the directory in the predicate records: first and last offsets; the clause walk
+- [x] the directory in the predicate records: first and last offsets; the clause walk
       over the file with the key in each header
-- [ ] assert, asserta, retract, abolish, clause/2 over the file; assert no longer keeps
+- [x] assert, asserta, retract, abolish, clause/2 over the file; assert no longer keeps
       heap (`PL_S_HEAPKEEP`, `gcGen` only for findall)
-- [ ] the prelude compiled into the file at start
-- [ ] the collector's roots without the clause lists; choice points hold offsets
-- [ ] compaction when the file fills, the directory and the choice points fixed
-- [ ] the heap 3,712 -> 3,072 cells, the pool assert and `check-pool-budget.ps1` with it
-- [ ] the start-up code (`plInit`'s tables, `plScreen`, the atom table's start, the
+- [x] the prelude compiled into the file at start
+- [x] the collector's roots without the clause lists; choice points hold offsets
+- [x] compaction when the file fills, the directory and the choice points fixed
+- [x] the heap 3,712 -> 3,072 cells, the pool assert and `check-pool-budget.ps1` with it
+- [x] the start-up code (`plInit`'s tables, `plScreen`, the atom table's start, the
       prelude loop) in a piece of its own
-- [ ] S11's table rewritten: the clause count, the heap
+- [x] S11's table rewritten: the clause count, the heap
 
 **Tests after S13.**
 
-- [ ] `python tests\py65\prolog_dbfile.py` (the harness's REU file): 2,000 facts
-      and 500 rules asserted and queried, the last as fast to find by its first
+- [x] `python tests\py65\prolog_dbfile.py` (the harness's REU file): 1,500 facts
+      and 400 rules asserted and queried, the last as fast to find by its first
       argument as the first; a query's heap room the same with them loaded as
       without; retract and abolish over the file; a compaction when the file fills,
       with choice points open across it; `? database full`; the prelude in the file;
       a missing filesystem room is `? no prolog.db`
-- [ ] every earlier py65 test unchanged (the solver, the built-ins, the collector,
+- [x] every earlier py65 test unchanged (the solver, the built-ins, the collector,
       the files, the limits), the corpus
 - [ ] `python tests\run_py65.py` -- all ok
 - [ ] VICE (with the user's yes): a session that loads a large program
@@ -1652,29 +1668,156 @@ still passes.
 
 ### S14 -- DCG
 
-**Build.** The last piece of syntax.
-**Size.** ~0.3-0.5 KB (2 pages) in the reader -- by then the reader may be an overlay piece, so the cost falls outside the resident image.
+**Build.** The last piece of syntax: grammar rules, and the braces they need.
+**Size.** The translation in piece S (it runs at assert, so the reader does not grow);
+the braces in R and W; `phrase/2,3` in the prelude.
 
-**Budget.** <= 115 pool pages after this step: the window grows to R's new size, 10 -> 11 pages.
+**Budget.** 104 pool pages after this step: every part is inside a piece, and the
+window stays 8 pages.
 
-
-- [ ] DCG: `-->` expanded in the reader into difference lists (`S0`/`S` style)
-- [ ] `overlays` grows only where a new cold block earns it (the rule of 4.8):
-      a later step whose cold half is large enough to pay for its window is
-      split then, at the step, not held over to here
+- [x] braces: SHIFT+`*` -> `$74` and SHIFT+up-arrow -> `$6A` in `keyTableShift`, the
+      two glyphs in `prolog.fnt` (4.11); the reader takes `{T}` as `'{}'(T)` and `{}` as
+      an atom, the writer prints `{T}` back and the atoms `{}` and `!` bare
+- [x] DCG: assert meets `H --> B` (`PL_E_DCG`), piece S translates it into the
+      difference-list clause (`S0`/`S` style), and the assert runs again on the result:
+      terminal lists, `[]`, `!`, `{Goal}`, `\+`, `,`, `;`, `->`, a variable (through
+      `phrase/3`) and nonterminals with arguments; `consult` and `load` translate the
+      same way
+- [x] `phrase/2` and `phrase/3` in the prelude, a list as the body included
+- [x] `docs/prolog.md`, the user guide, with every keyboard and font difference
+- [x] no new piece: S holds the translation beside the start-up code
 
 **Tests after S14.**
 
-- [ ] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`
-- [ ] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- the
+- [x] `powershell -NoProfile -File tools\build-tasks.ps1` -- `0 FAILED`
+- [x] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- the
       `prolog` row still has margin
 - [ ] `python tests\run_py65.py` -- all ok
-- [ ] `python tests\py65\prolog_dcg.py`: a small grammar (`sentence --> np, vp`)
-      parses a list and generates from a partial list
-- [ ] `python tests\py65\prolog_corpus.py` -- all cases
-- [ ] VICE: the `prolog-paths.py` session unchanged and green
+- [x] `python tests\py65\prolog_dcg.py`: braces read and write back; listings of the
+      translation; grammars parse, generate (`findall` over a sentence) and return a
+      remainder; a grammar consulted from a file
+- [x] `python tests\py65\prolog_font.py`: `prolog.fnt` differs from `gordon.fnt` at
+      `$60`, `$6A`, `$74`, `$A0` and `$DE` only
+- [x] `python tests\py65\prolog_corpus.py` -- all cases
+- [ ] VICE (with the user's yes): the braces typed on the Prolog screen; a grammar run
 
 **Done when** a grammar runs and every earlier test still passes.
+
+### S15a -- `@` and the standard-order operators
+
+**Build.** The character the C64 types as the string terminator, done the way S3a did
+`_` and `\`, then the four operators that need it. The last of the language steps,
+right after S14's braces, before the speed work.
+**Size.** A few dozen bytes of code (four atoms, four dispatch rows, the reader's
+character class); two values in the kernel's key table; one glyph in `prolog.fnt`.
+
+**Budget.** <= 115 pool pages after this step: no page of its own.
+
+- [x] the key: SHIFT+`@` -> `$DE` (section 4.11); `keyTableShift` changes one value and
+      no byte is added
+- [x] the glyph: `gordon.fnt`'s own `@` drawn at `$DE` in `prolog.fnt`
+      (`tools/seed-font.ps1`); `gordon.fnt` unchanged
+- [x] the reader takes the code as `@`, a graphic character; the writer prints it;
+      `plScrAsc` orders it (and the braces) as ASCII does
+- [x] `@<`, `@>`, `@=<`, `@>=` (xfx 700, atoms 78-81) in the operator table (rows 25-28,
+      `plOpRow`), each a `biCmpOp` row: the standard order `compare/3` already
+      implements (`plCompare`)
+- [x] `edit` takes the key as any printable one; `docs/edit.md` and `docs/prolog.md` say
+      to run `setfont prolog` first
+
+**Tests after S15a.**
+
+- [x] `python tests\py65\prolog_builtins.py`: the four operators across every kind of
+      term, agreeing with `compare/3`; `@` reads and writes back
+- [x] a check on `charsets/prolog.fnt`: the new glyph, and every other code still
+      `gordon.fnt`'s except `$60`, `$6A`, `$74`, `$A0` and `$DE`
+- [x] `powershell -NoProfile -File tools\verify-map.ps1` -- the kernel's free bytes
+      unchanged (one table value)
+- [ ] VICE (with the user's yes): the key types `@` on the Prolog screen
+- [ ] `python tests\run_py65.py` -- all ok
+
+**Done when** `X @< Y` and its three siblings are typed and answered as standard Prolog.
+
+### S15b -- the limits, revisited
+
+**Build.** Nothing new: the limits S11 measured, raised where the pool lets. It comes
+after the language steps (S14, S15a) and before the speed work, and it spends the pool
+in the order below -- the limits a user meets first come first. Each limit is a
+constant with an assert, or a small change in one place; none changes the dialect.
+**Size.** What the margin after S15a is, less what S15 and S16 keep; nothing is built
+that does not fit it.
+
+**Budget.** 112 pool pages after this step, margin 3. The page count is not what
+limits it: each block must be one contiguous run of the pool. After a boot the shell
+(17 pages) is resident when prolog loads, so the layout is fixed:
+
+| Step | Pages | Free after it |
+|---|---|---|
+| after boot | shell 0-16, `string.lib` 108-112, `fsread.lib` 113-114 | 17-107 |
+| prolog's code, 47 (lowest fit) | 17-63 | 64-107 |
+| `overlay.lib`, 5 (a library: highest fit) | 103-107 | 64-102: 39 in one run |
+| the main block, 39 | 64-102 | none |
+| the database block, 4: no room, so the shell is evicted (and `fsread.lib` with it) | 0-3 | 4-16, 113-114 |
+| the environment stack's block, 4 | 4-7 | 8-16, 113-114 |
+| `fswrite.lib`, 8 (highest fit) | 9-16 | 8, 113-114 |
+
+So the main block is capped at the 39 pages between the code and `overlay.lib` -- one
+fewer for each page the resident code grows -- and the room the shell's eviction frees
+takes the two small blocks and `fswrite.lib`. A 43-page main block (the first try) did
+not start in VICE: py65 has no pool and `check-pool-budget.ps1` counts pages, so
+neither saw it. The environment stack moved out of the main block into its own to use
+that freed room; an `.assert` in `prolog-data.inc` holds the main block to 39 pages.
+
+**Measured.** After start the library holds 25 of the 120 predicate records, 108 of
+the 255 atoms and 123 of the 1,280 name bytes: the user has 95 predicates, 147 atoms
+and 1,157 name bytes. The environment stack is 128 frames; the heap 3,328 cells. In
+VICE, with Prolog running, the pool holds 112 pages laid out as the table above says.
+
+The limits, as S11 measured them after the prelude, with what raising each one costs:
+
+| Limit | Now | What raising it costs |
+|---|---|---|
+| environment stack | 64 frames: a recursion that is not a tail call stops near 64 levels -- a naive reverse runs on 55 elements and is `? stack full` on 70 | 32 frames a page of `kMalloc` (8-byte frames) |
+| predicate table | 34 user predicates: the prelude holds 22 of the 56 records | 32 records a page of the database block |
+| choice stack | 32 choice points | 16 a page (16-byte choice points) |
+| trail | 256 bindings older than a choice point | 128 a page |
+| heap | 3,072 cells, all free between queries: a list of about 600 elements | 128 cells a page (with its bitmap); a cell index holds up to 8,192 |
+| the writer's variable names | `_A`..`_Z`; past 26 a variable is written `_`, so the printed form no longer tells which is which | a two-letter name (`_A1`.. or `_AA`..) in the writer: a few dozen bytes in W, which has 24 bytes free -- something moves out of W first |
+| atom table | 255 atoms (162 the user's) and a 1 KB name pool (901 bytes free) | the pool: 4 pages of names a page; past 255 atoms the id is no longer a byte -- every `ldx` of an id, the dispatch and the operator tables (not small) |
+| named variables in one term | 24 (the reader's table) | 3 bytes a name in the scratch, and the name pool |
+| one copied term | 32 variables, 32 compounds queued (the renamer's lists) | 4 bytes an entry in the shared scratch, which the writer's stack already sizes |
+| `term_variables/2` | 64 variables | as the copy's |
+| the work lists | the evaluator 32, unify 64 | as the copy's |
+| the sorts, `=..` | 255 elements (8-bit indices) | 16-bit indices in the merge sort: B1's code, not memory |
+| one line, one clause over lines | 127 characters (the instance buffer) | the line moves out of the instance buffer into the block: a page |
+| a clause in a file | 127 characters joined (leading spaces dropped) | as the line's |
+| a program's name | 8 characters (`.pl` makes 11, the filesystem's) | the filesystem's |
+| a load's error line | the line number is a byte: past 255 it wraps | two bytes and the number printer's 16 bits |
+| a save's old file | its space stays until `compact` (a delete is a tombstone) | writing in place when the new text fits, as `edit` does |
+
+- [x] the pool row after S15a: the margin this step may spend (10, less S15's 1 and
+      S16's 2)
+- [x] the predicate table 56 -> 120 records (+2), the environment stack 64 -> 128 frames
+      in a block of its own (+2), the name pool 1,024 -> 1,280 B (+1), the heap 3,072 ->
+      3,328 cells (+2); the choice stack and the trail stay
+- [x] keyboard input: `read/1` (resident: it runs the console's line reader and R; its
+      variables looked up from the query's last entry on, `PL_S_VBASE`; a line read
+      once across a collection's rerun, `PL_S_RDKEEP`), `get_char/1` and `put_char/1`
+      (F); `end_of_file`, `end_of_line`
+- [x] S11's table rewritten with the new numbers; `docs/prolog.md` states every limit
+
+**Tests after S15b.**
+
+- [x] `python tests\py65\prolog_limits.py`: each raised limit at its new edge, its
+      message, and the next query answering; a 100-deep recursion that is not a tail
+      call runs
+- [x] VICE: `run prolog` starts after a boot with the pool at 112 pages, laid out as the
+      table above; `tools/shots.py prolog`
+- [x] `python tests\py65\prolog_io.py`: `read/1`, `get_char/1`, `put_char/1`
+- [ ] `python tests\run_py65.py` -- all ok
+- [x] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- `prolog` within 115
+
+**Done when** the margin is spent on the limits, S15's page and S16's 2 kept.
 
 ### S15 -- speed
 
@@ -1711,107 +1854,29 @@ still passes.
 **Done when** the benchmark numbers are in the guide and every earlier test
 still passes at the new speed.
 
-### S15a -- `@` and the standard-order operators
-
-**Build.** The character the C64 types as the string terminator, done the way S3a did
-`_` and `\`, then the four operators that need it. Last of the language steps: it waits
-until everything else is in.
-**Size.** A few dozen bytes of code (four atoms, four dispatch rows, the reader's
-character class); two values in the kernel's key table; one glyph in `prolog.fnt`.
-
-**Budget.** <= 115 pool pages after this step: no page of its own.
-
-- [ ] the key: one of the shift slots that do nothing (SHIFT+`0`, SHIFT+`*`, SHIFT+ the
-      POUND key; section 4.11) gives a spare screen code; `keyTableShift` changes one
-      value and no byte is added
-- [ ] the glyph: `@` drawn at that code in `prolog.fnt` (`tools/seed-font.ps1`);
-      `gordon.fnt` unchanged
-- [ ] the reader takes the code as `@`, a graphic character; the writer prints it;
-      `plScrAsc` orders it as ASCII's `@`
-- [ ] `@<`, `@>`, `@=<`, `@>=` (xfx 700) in the operator table, each a `biCmpOp` row:
-      the standard order `compare/3` already implements (`plCompare`)
-
-**Tests after S15a.**
-
-- [ ] `python tests\py65\prolog_builtins.py`: the four operators across every kind of
-      term, agreeing with `compare/3`; `@` reads and writes back
-- [ ] a check on `charsets/prolog.fnt`: the new glyph, and every other code still
-      `gordon.fnt`'s except `$60` and `$A0`
-- [ ] `powershell -NoProfile -File tools\verify-map.ps1` -- the kernel's free bytes
-      unchanged (one table value)
-- [ ] VICE (with the user's yes): the key types `@` on the Prolog screen
-- [ ] `python tests\run_py65.py` -- all ok
-
-**Done when** `X @< Y` and its three siblings are typed and answered as standard Prolog.
-
-### S15b -- the limits, revisited
-
-**Build.** Nothing new: the limits S11 measured, raised where the pool lets. It comes
-after every other step, when the pool row says how many pages are left, and it spends
-them in the order below -- the limits a user meets first come first. Each limit is a
-constant with an assert, or a small change in one place; none changes the dialect.
-**Size.** What the margin after S15a is; nothing is built that does not fit it.
-
-**Budget.** <= 115 pool pages after this step: it takes what is left, and leaves the
-margin S16 needs for its integration fixes (2 pages).
-
-The limits, as S11 measured them after the prelude, with what raising each one costs:
-
-| Limit | Now | What raising it costs |
-|---|---|---|
-| environment stack | 64 frames: a recursion that is not a tail call stops near 64 levels -- a naive reverse runs on 55 elements and is `? stack full` on 70 | 32 frames a page of `kMalloc` (8-byte frames) |
-| predicate table | 34 user predicates: the prelude holds 22 of the 56 records | 32 records a page of the database block |
-| choice stack | 32 choice points | 16 a page (16-byte choice points) |
-| trail | 256 bindings older than a choice point | 128 a page |
-| heap | 3,712 cells, 2,941 free after the prelude | 128 cells a page (with its bitmap); a cell index holds up to 8,192 |
-| the writer's variable names | `_A`..`_Z`; past 26 a variable is written `_`, so the printed form no longer tells which is which | a two-letter name (`_A1`.. or `_AA`..) in the writer: a few dozen bytes in W, which has 24 bytes free -- something moves out of W first |
-| atom table | 255 atoms (162 the user's) and a 1 KB name pool (901 bytes free) | the pool: 4 pages of names a page; past 255 atoms the id is no longer a byte -- every `ldx` of an id, the dispatch and the operator tables (not small) |
-| named variables in one term | 24 (the reader's table) | 3 bytes a name in the scratch, and the name pool |
-| one copied term | 32 variables, 32 compounds queued (the renamer's lists) | 4 bytes an entry in the shared scratch, which the writer's stack already sizes |
-| `term_variables/2` | 64 variables | as the copy's |
-| the work lists | the evaluator 32, unify 64 | as the copy's |
-| the sorts, `=..` | 255 elements (8-bit indices) | 16-bit indices in the merge sort: B1's code, not memory |
-| one line, one clause over lines | 127 characters (the instance buffer) | the line moves out of the instance buffer into the block: a page |
-| a clause in a file | 127 characters joined (leading spaces dropped) | as the line's |
-| a program's name | 8 characters (`.pl` makes 11, the filesystem's) | the filesystem's |
-| a load's error line | the line number is a byte: past 255 it wraps | two bytes and the number printer's 16 bits |
-| a save's old file | its space stays until `compact` (a delete is a tombstone) | writing in place when the new text fits, as `edit` does |
-
-- [ ] the pool row after S15a: the margin this step may spend
-- [ ] the environment stack first, then the predicate table, then the writer's names --
-      each raised as far as the margin goes, its constant and its assert changed
-- [ ] the rest of the table, in its order, while pages are left
-- [ ] S11's table rewritten with the new numbers; the limits the guide (S16) states
-
-**Tests after S15b.**
-
-- [ ] `python tests\py65\prolog_limits.py`: each raised limit at its new edge, its
-      message, and the next query answering
-- [ ] `python tests\run_py65.py` -- all ok
-- [ ] `powershell -NoProfile -File tools\check-pool-budget.ps1` -- `prolog` within 115
-
-**Done when** the margin is spent on the limits, S16's 2 pages kept.
-
 ### S16 -- documents, integration, ship
 
 **Build.** What makes it part of the OS.
 **Size.** No code: documents, the smoke golden, the gates.
 
 
-- [ ] `docs/prolog.md`: the guide for users (syntax, the built-ins, the
-      example programs, the limits, the 32-bit wrap, the speed figures); if it
-      ships in the binaries repo, add it to `$guides` in
-      `tools\publish-binaries.ps1`, and remember a shipped guide must not link
-      to developer docs (their links are neutralised)
+- [x] `docs/prolog.md`: the guide for users (syntax and how standard it is, the
+      built-ins, the example programs, the keyboard and the font, the limits, the
+      32-bit wrap); in `$guides` in `tools\publish-binaries.ps1`, its links all
+      inside it
+- [ ] `docs/prolog.md`: the speed figures (S15)
+- [x] `docs/architecture.md`, `docs/features.md`, `docs/quick-start.md`,
+      `docs/lib-overlay.md`, `README.md` and the binaries README and quick start: the
+      new task, its footprint, its limits; the screenshot (`tools/shots.py prolog`)
 - [ ] `docs/writing-relocatable-tasks.md`: `prolog` in any example list it
-      belongs in; `docs/architecture.md`, `docs/features.md`,
-      `docs/memory-map.md`, `docs/limitations.md` and `README.md`: the new
-      task, its footprint, its limits
-- [ ] `docs/development.md`: the guide in the list, the gates
+      belongs in; `docs/memory-map.md` and `docs/limitations.md`: the new task, its
+      footprint, its limits
+- [x] `docs/development.md`: the guide in the published list
+- [ ] `docs/development.md`: the Prolog tests among the gates
 - [ ] `tests/vice/smoke.py`: a short `run prolog` step, golden regenerated
 - [ ] `tests/vice/prolog-paths.py`: the full session, kept
-- [ ] `tools/check-pool-budget.ps1`: the task's real row
-- [ ] every gate of 5.4 green, plus `verify-jumptable-docs`,
+- [x] `tools/check-pool-budget.ps1`: the task's real row
+- [x] every gate of 5.4 green, plus `verify-jumptable-docs`,
       `verify-inventory-docs`, `check-zp-map`, `check-zp-indirect`,
       `check-fs-offsets`, `check-header-offsets`, `check-lib-ids`,
       `gen-task-asm -Check`
@@ -1851,7 +1916,7 @@ The limits, as S11 measured them after the prelude, with what raising each one c
   after S9: code 44 (the 8-page window among it), `string.lib` 5, `overlay.lib` 5,
   `kMalloc` 45 (43 + 2, of the 64-page per-slot cap). The remaining steps need ~16
   pages, `fswrite.lib`'s 8 among them; the collector is a piece (G) so that they fit.
-  If a step is over, its cold half goes into a piece and then the heap (3,712 cells)
+  If a step is over, its cold half goes into a piece and then the heap (3,072 cells)
   comes down. Every step is measured against the margin that leaves; the kernel is
   never touched.
 - **The trail.** 256 entries hold only because S6 trails conditionally (4.6);
@@ -1870,13 +1935,14 @@ The limits, as S11 measured them after the prelude, with what raising each one c
   and then calls `SYS_EXIT`, which hands the display to the next live task and
   frees the surface (`kFreeScreen` is never called). An F-key switch away and
   back must find the prompt usable.
-- **`_` and `\` touch the OS in two places.** Two keyboard shift values change
-  for every task, and a fourth font (`prolog.fnt`) ships in the image. While
+- **`_`, `\`, `{`, `}` and `@` touch the OS in two places.** Five keyboard shift values
+  change for every task (SHIFT+`*` no longer types `*`, SHIFT+up-arrow no longer types
+  the up arrow), and a fourth font (`prolog.fnt`) ships in the image. While
   the interpreter runs, the machine's font is `prolog.fnt` -- identical to
-  `gordon.fnt` except at `$60` and `$A0` -- and it puts back what it found on
+  `gordon.fnt` except at `$60`, `$6A`, `$74`, `$A0` and `$DE` -- and it puts back what it found on
   exit; a killed task leaves `prolog.fnt` installed, and `setfont gordon`
-  restores it. `type`/`edit` need `setfont prolog` to show the two characters.
-  S3a checks that no screen depends on the two codes, and section 4.11 lists
+  restores it. `type`/`edit` need `setfont prolog` to show the five characters.
+  S3a checks that no screen depends on the codes, and section 4.11 lists
   the duplicate pairs to fall back on if the smoke golden moves.
 - **Rule 20** for every VICE run: ask before launching, drive it through the
   binary monitor, never hide it.
@@ -1885,9 +1951,9 @@ The limits, as S11 measured them after the prelude, with what raising each one c
 
 - [ ] `run prolog` in the shipped image answers the corpus, with GC, save/load,
       and the database file
-- [ ] `_` and `\` type and print in the standard spelling (`_`, `_Name`, `\+`,
+- [x] `_` and `\` type and print in the standard spelling (`_`, `_Name`, `\+`,
       `\=`, `\==`, `=\=`), `prolog.fnt` ships, and `gordon.fnt` is byte-identical
       to the C64 hybrid it was
 - [ ] `docs/prolog.md` ships; the gates and the smoke golden are green
-- [ ] the kernel's free bytes are still 312 and `TASK_ABI` is still 9
+- [x] the kernel's free bytes are still 312 and `TASK_ABI` is still 9
 - [ ] the plan is retired to `Documents/GordonOSPlans/prolog-plan.md`

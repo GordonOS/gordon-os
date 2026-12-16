@@ -50,6 +50,7 @@ plOvWTab:
 .const PL_WS_BAR   = 3
 .const PL_WS_SP    = 4
 .const PL_WS_MORE  = 5
+.const PL_WS_RBR   = 6
 
 // ==========================================
 //  plWriteTerm -- write plzV at the top level
@@ -286,10 +287,14 @@ plWqDone:
 //  plWAtomQuote -- C=1 when the atom's name cannot be read bare
 //  In:  A = the atom id
 //  A bare name is a lowercase letter followed by lowercase letters, digits or '_';
-//  [] reads bare too.
+//  [], {} and ! read bare too.
 //  Clobbers: A, X, Y, srcPtr, plzPtr, plzPtr2, plzTmp, plzTmp2
 plWAtomQuote:
     cmp #ATM_NIL
+    beq pwaqNo
+    cmp #ATM_CURLY
+    beq pwaqNo
+    cmp #ATM_CUT
     beq pwaqNo
     jsr plAtomSrcPtr             // srcPtr = the name
     ldy #0
@@ -425,6 +430,23 @@ plWStrV:
     cmp #2
     :PLBEQ(plWList)
 plWNotList:
+    lda PL_S_WID                 // '{}'/1 is a braced term: { T }
+    cmp #ATM_CURLY
+    bne plWNotBrace
+    lda PL_S_WAR
+    cmp #1
+    bne plWNotBrace
+    lda #PL_SCR_LBR
+    jsr plPutc
+    lda #PL_WS_RBR
+    jsr plWPushStr
+    lda #120
+    sta PL_S_PR1
+    lda #1
+    jsr plWGetArg
+    jsr plWPushV
+    jmp plWRun
+plWNotBrace:
     lda PL_S_WAR
     cmp #2
     bne plWTryPrefix
@@ -646,7 +668,7 @@ plWNeedSp:
     bcc pwsNo
 pwsAtom:
     lda plzV
-    cmp #ATM_NOPS
+    jsr plOpRow
     bcs pwsNo
 pwsYes:
     sec
@@ -965,7 +987,7 @@ plPow10:
 
 //  the item strings
 plWStrTab:
-    .word plWsRP, plWsComma, plWsRB, plWsBar, plWsSp, plWsMore
+    .word plWsRP, plWsComma, plWsRB, plWsBar, plWsSp, plWsMore, plWsRBr
 plWsRP:
     .text ")"
     .byte 0
@@ -981,6 +1003,8 @@ plWsBar:
 plWsSp:
     .text " "
     .byte 0
+plWsRBr:
+    .byte PL_SCR_RBR, 0          // "}": prolog.fnt's glyph
 plWsMore:
     .text " ..."
     .byte 0

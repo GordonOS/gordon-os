@@ -24,7 +24,8 @@ plOvFEntry:
     rts
 pfTab:
     .word pfMsg-1, pfSaveOpen-1, pfSaveDone-1, pfLoadOpen-1, pfLoadNext-1, pfListArg-1
-    .word pfArgKeep-1, pfArgLine-1, pfHalt-1, pfLoadEnd-1, pfFont-1
+    .word pfArgKeep-1, pfArgLine-1, pfHalt-1, pfLoadEnd-1, pfFont-1, pfDbOpen-1
+    .word pfGetChar-1, pfPutChar-1
 
 // ==========================================
 //  pfMsg -- "? " and the message for PL_S_ERR (0: a line that did not read)
@@ -540,9 +541,9 @@ pflaBad:
     jmp pfnErr
 
 // ==========================================
-//  pfArgKeep -- the name `run prolog <name>` left at the line buffer's start, kept in
-//  the bitmap's first bytes (the collector's, and no collection runs before it is used):
-//  up to 8 characters, to a space, a dot or the end
+//  pfArgKeep -- the name `run prolog <name>` left at the line buffer's start, kept at
+//  the environment stack's start (no query runs before it is used, and the prelude's
+//  asserts use the bitmap): up to 8 characters, to a space, a dot or the end
 // ==========================================
 pfArgKeep:
     jsr pfBits
@@ -563,11 +564,11 @@ pfakEnd:
     sta (plzPtr),y
     rts
 
-//  pfBits -- plzPtr = the bitmap, where the name is kept
+//  pfBits -- plzPtr = the environment stack's start, where the name is kept
 pfBits:
-    lda plzBits
+    lda PL_S_EBASE
     sta plzPtr
-    lda plzBits+1
+    lda PL_S_EBASE+1
     sta plzPtr+1
     rts
 
@@ -696,6 +697,52 @@ pffMiss:
     jmp kNewline
 
 // ==========================================
+//  pfDbOpen -- prolog.db found, or made on the first run (fswrite.lib), and empty for
+//  this session. C=1: no room for it in the filesystem -- said, and the task leaves
+// ==========================================
+pfDbOpen:
+    :PLPTR(kArg, pfDbName)
+    jsr kReuFindFile
+    bcc pfdbFound
+    :PLPTR(kArg, pfDbName)
+    lda #<PL_DBF_SIZE
+    sta kArg+2
+    lda #>PL_DBF_SIZE
+    sta kArg+3
+    jsr kReuCreate
+    bcs pfdbNone
+    :PLPTR(kArg, pfDbName)
+    jsr kReuFindFile
+    bcs pfdbNone
+pfdbFound:
+    lda reuFsRemain              // the file record: its size and its FS offset
+    sta PL_S_DBF
+    lda reuFsRemain+1
+    sta PL_S_DBF+1
+    lda reuFsPtr
+    sta PL_S_DBF+2
+    lda reuFsPtr+1
+    sta PL_S_DBF+3
+    lda reuFsPtr+2
+    sta PL_S_DBF+4
+    lda #<PL_DBF_FIRST           // empty: the records start afresh
+    sta PL_S_DBFREE
+    lda #>PL_DBF_FIRST
+    sta PL_S_DBFREE+1
+    lda #0
+    sta PL_S_DHOFF
+    sta PL_S_DHOFF+1
+    sta PL_S_DBGEN
+    clc
+    rts
+pfdbNone:
+    :PLPTR(kPtr, pfDbMiss)
+    jsr kPrintString
+    jsr kNewline
+    sec
+    rts
+
+// ==========================================
 //  the names and the messages
 // ==========================================
 pfExt:
@@ -709,6 +756,12 @@ pfConsult:
 pfFontName:
     .text "prolog.fnt"
     .byte 0
+pfDbName:
+    .text "prolog.db"
+    .byte 0
+pfDbMiss:
+    .text "? no room for prolog.db"
+    .byte 0
 pfGordonName:
     .text "gordon.fnt"
     .byte 0
@@ -719,7 +772,7 @@ pfFontMiss:
 pfMsgTab:
     .word pfmMem, pfmAtoms, pfmTrail, pfmDeep, pfmVars, pfmDb
     .word pfmUnknown, pfmCall, pfmStack, pfmArg, pfmZero, pfmOvl
-    .word pfmSyntax, pfmNoFile, pfmRdOnly, pfmDisk, pfmFName, pfmUnsaved
+    .word pfmSyntax, pfmNoFile, pfmRdOnly, pfmDisk, pfmFName, pfmUnsaved, pfmDbFull
 .assert "prolog: pfMsgTab has a message for every error code", (* - pfMsgTab) / 2, PL_E_LAST
 pfmMem:
     .text "out of memory"
@@ -775,3 +828,70 @@ pfmFName:
 pfmUnsaved:
     .text "unsaved changes: halt again to leave"
     .byte 0
+pfmDbFull:
+    .text "database full"
+    .byte 0
+
+// ==========================================
+//  get_char(C): the next key, not echoed: a one-character atom; RETURN is end_of_line,
+//  RUN/STOP end_of_file; the cursor keys, DEL, HOME and INST are passed over. A built-in
+//  of the piece's: it ends at a resident return helper (biRUnifyArg, biRErr)
+// ==========================================
+pfGetChar:
+    jsr kReadKey
+    cmp #0
+    bne pgcGot
+    lda #SYS_YIELD
+    jsr syscall
+    jmp pfGetChar
+pgcGot:
+    cmp #$83                     // RUN/STOP
+    bne pgcNotStop
+    lda #ATM_EOF
+    bne pgcAtom
+pgcNotStop:
+    cmp #$81                     // RETURN
+    bne pgcNotRet
+    lda #ATM_EOL
+    bne pgcAtom
+pgcNotRet:
+    cmp #$80
+    bcc pgcChar
+    cmp #$89
+    bcc pfGetChar                // another of the kernel's special keys
+pgcChar:
+    sta PL_S_RDCH
+    lda #0
+    sta PL_S_RDCH+1
+    :PLPTR(kPtr, PL_S_RDCH)
+    jsr plAtomIntern             // C=1: the atom table is full
+    bcc pgcAtom
+    :PLERR(PL_E_ATOMS)
+    jmp biRErr
+pgcAtom:
+    jsr plMkAtom
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda #1
+    jmp biRUnifyArg
+
+//  put_char(C): print the one-character atom C
+pfPutChar:
+    lda #1
+    jsr biArgD
+    lda plzV+1
+    cmp #>TAG_ATM
+    bne pfpcBad
+    lda plzV
+    jsr plAtomSrcPtr
+    ldy #1
+    lda (srcPtr),y
+    bne pfpcBad
+    dey
+    lda (srcPtr),y
+    jsr kPrintChar
+    jmp biRProceed
+pfpcBad:
+    jmp biRArgErr

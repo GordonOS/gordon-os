@@ -305,7 +305,10 @@ def launch(shot_png, port, extra=(), stereo=True):
     #  fallback is tested on.
     sid = (["-sidextra", "1", "-sid2address", "0xde00"] if stereo
            else ["-sidextra", "0"])
-    cmd = [VICE,
+    #  A scratch -config: VICE saves its settings on exit, and the user's own vice.ini
+    #  must not take this run's image path, ports and border mode.
+    config = Path(tempfile.gettempdir()) / "gordon-shots-vice.ini"
+    cmd = [VICE, "-config", str(config),
            "-speed", "200", "-reu", "-reusize", "16384",
            "-reuimage", str(REU), "-VICIIborders", "3",
            #  The sound device is pinned: VICE writes its settings back on exit, so
@@ -317,6 +320,7 @@ def launch(shot_png, port, extra=(), stereo=True):
            "-binarymonitor", "-binarymonitoraddress", "ip4://127.0.0.1:%d" % port,
            "-exitscreenshot", str(shot_png),
            *extra,
+           "-autostartprgmode", "1",                  # inject: a fresh config has no mode
            str(ROOT / "build" / "gordon-os.prg")]
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -430,6 +434,32 @@ def shot_basic(m):
     m.type("run basic"); m.enter(); time.sleep(6.0)
     m.type('print "gordonOS basic"'); m.enter(); time.sleep(0.8)
     m.type("print 2*3+4"); m.enter(); time.sleep(1.0)
+
+
+#  Prolog's characters on shifted keys (docs/prolog.md): the codes prolog.fnt draws
+PROLOG_KEYS = {"_": 0x60, "\\": 0xA0, "{": 0x74, "}": 0x6A, "|": 0x5D, "[": 0x1B,
+               "]": 0x1D}
+
+
+def prolog_line(m, text, settle, more=False):
+    """Type a query; more=True: it leaves a choice point, so RETURN ends its answer."""
+    for ch in text:
+        m.key(PROLOG_KEYS[ch] if ch in PROLOG_KEYS else
+              (0x20 if ch == " " else screen_code(ch)))
+        time.sleep(0.06)
+    m.enter(); time.sleep(settle)
+    if more:
+        m.key(SPECIAL["RETURN"]); time.sleep(1.0)
+
+
+def shot_prolog(m):
+    m.resume(); time.sleep(BOOT_SETTLE)
+    m.type("run prolog lists"); m.enter(); time.sleep(16.0)
+    prolog_line(m, "qsort([3,1,4,1,5,9,2,6,5,3], S).", 4.0, more=True)
+    prolog_line(m, "merge_sort([38,27,43,3,9,82,10], S).", 4.0, more=True)
+    prolog_line(m, "flat([a,[b,[c,d]],[[e]]], F).", 3.0)
+    prolog_line(m, "evens([1,2,3,4,5,6,7,8], E).", 3.0)
+    prolog_line(m, "my_length([x,y,z], N), N > 2.", 3.0)
 
 
 def shot_sprdemo(m):
@@ -587,6 +617,7 @@ SHOTS = {
     "grview-hires":    ("grview showing hires.pic", shot_grview_hires),
     "grview-mc":       ("grview showing mc.pic", shot_grview_mc),
     "basic":           ("Gordon BASIC running a line", shot_basic),
+    "prolog":          ("GordonProlog sorting lists with the lists sample", shot_prolog),
     "sprdemo":         ("eight sprite balls with collision", shot_sprdemo),
     "sprmult":         ("sixteen sprite balls on eight hardware slots", shot_sprmult),
     "ticker":          ("the fine scroll on a scrolling message", shot_ticker),
@@ -672,7 +703,11 @@ def main():
     ap.add_argument("names", nargs="*", help="shots to capture (default: all)")
     ap.add_argument("--list", action="store_true", help="list the shots and exit")
     ap.add_argument("--port", type=int, default=6510, help="binary monitor port")
+    ap.add_argument("--image", help="the REU image to boot (default: reu/REU.bin)")
     args = ap.parse_args()
+    if args.image:
+        global REU
+        REU = Path(args.image).resolve()
 
     if args.list:
         for name, (why, _) in SHOTS.items():

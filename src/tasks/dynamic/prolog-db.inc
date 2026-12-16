@@ -24,42 +24,6 @@
 //  is an error (PL_S_ERR), never a quiet no-match.
 
 // ==========================================
-//  plDbInit -- the database block, and an empty table in it
-//  Out: C=0: the block is ours and every bucket head and record key is $FFFF;
-//       C=1: no room for the block
-//  Clobbers: A, Y, plzPtr, plzIdx, plzTmp, plzDb
-// ==========================================
-plDbInit:
-    lda #PL_DB_PAGES
-    jsr kMalloc
-    bcs pdiDone
-    lda kPtr
-    sta plzDb
-    lda kPtr+1
-    sta plzDb+1
-    jsr plDbClear
-    clc
-pdiDone:
-    rts
-
-// ==========================================
-//  plDbClear -- an empty table: every bucket head and record key is $FFFF
-//  Clobbers: A, Y, plzPtr, plzIdx, plzTmp
-// ==========================================
-plDbClear:
-    lda plzDb
-    sta plzPtr
-    lda plzDb+1
-    sta plzPtr+1
-    lda #<PL_DB_FILL
-    sta plzIdx
-    lda #>PL_DB_FILL
-    sta plzIdx+1
-    lda #$ff
-    sta plzTmp
-    jmp plClear
-
-// ==========================================
 //  plDbAddr / plDbBktAddr / plDbRecAddr -- addresses inside the database block
 //  plDbAddr:    plzIdx = a 16-bit offset -> plzPtr = plzDb + the offset
 //  plDbBktAddr: A = the bucket index -> plzPtr = the bucket head's address
@@ -254,66 +218,16 @@ pdsFact:
     rts
 
 // ==========================================
-//  plDbArg -- an argument of a '.'/2 clause list node
-//  In:  plzW = the node's value (a STR), A = the offset (1 = the clause, 2 = the tail)
-//  Out: C=0: plzV = the value; C=1: not a node
-//  Clobbers: A, Y, plzV, plzIdx, plzPtr, plzTmp, plzTmp2
-// ==========================================
-plDbArg:
-    sta plzTmp
-    lda plzW+1
-    and #>TAG_MASK
-    cmp #>TAG_STR
-    bne pdaBad
-    lda plzW                     // the node's header cell: the STR's payload
-    sta plzIdx
-    lda plzW+1
-    and #>PAY_MASK
-    sta plzIdx+1
-    lda plzTmp
-    clc
-    adc plzIdx
-    sta plzIdx
-    bcc pdaGo
-    inc plzIdx+1
-pdaGo:
-    jsr plGetCell
-    clc
-    rts
-pdaBad:
-    sec
-    rts
-
-// ==========================================
-//  plDbNil -- C=1 when plzV ends a clause list: the atom [] or the empty 0
-//  Clobbers: A
-// ==========================================
-plDbNil:
-    lda plzV
-    ora plzV+1
-    beq pdnYes                   // 0: an empty list
-    lda plzV+1
-    and #>TAG_MASK
-    cmp #>TAG_ATM
-    bne pdnNo
-    lda plzV
-    cmp #ATM_NIL
-    bne pdnNo
-pdnYes:
-    sec
-    rts
-pdnNo:
-    clc
-    rts
-
-// ==========================================
-//  plDbFirst / plDbNextNode / plDbUnlinkNode -- walking a clause list
-//  plDbFirst:     plzPtr = the record -> C=0: PL_S_DBREC and PL_S_DBCUR (the first
-//                 node); C=1: the predicate has no clauses
-//  plDbNextNode:  PL_S_DBCUR = a node -> C=0: the next node; C=1: the end ([])
-//  plDbUnlinkNode: writes PL_S_DBCUR's tail into the link that points at the node --
-//                 PL_S_DBPREV (a tail cell's index) or the record's head (0) -- and
-//                 stores 0 when the tail was the atom [] (an empty list)
+//  the clauses in prolog.db: the walk, the header, the fetch
+//  plDbFirst:    plzPtr = the predicate's record -> C=0: PL_S_DBREC, PL_S_DBCUR = its
+//                first clause's offset; C=1: it has no clauses
+//  plDbNextNode: PL_S_DBCUR = a clause's offset -> C=0: the next one; C=1: the end
+//  plDbHdr:      PL_S_DH = the header of the clause PL_S_DBCUR (plDbHdrAt: plzTmpW's);
+//                the header last read is held (PL_S_DHOFF), and overlay D forgets it
+//                when it writes one
+//  plDbFetch:    plzW = a clause's offset -> C=0: plzV = the clause term, fetched into
+//                the heap at its top: its variables are fresh cells, so the fetch is
+//                the renaming; C=1: out of memory (PL_S_ERR)
 // ==========================================
 plDbFirst:
     lda plzPtr
@@ -326,13 +240,8 @@ plDbFirst:
     iny
     lda (plzPtr),y
     sta PL_S_DBCUR+1
-    lda PL_S_DBCUR
-    ora PL_S_DBCUR+1
+    ora PL_S_DBCUR
     beq pdbEmpty
-    lda PL_S_DBCUR+1
-    and #>TAG_MASK
-    cmp #>TAG_STR
-    bne pdbEmpty                 // not a node: the list is empty
     clc
     rts
 pdbEmpty:
@@ -340,20 +249,192 @@ pdbEmpty:
     rts
 
 plDbNextNode:
-    lda PL_S_DBCUR
-    sta plzW
-    lda PL_S_DBCUR+1
-    sta plzW+1
-    lda #2
-    jsr plDbArg                  // plzV = the tail
-    bcs pdnEnd                   // not a node: the end
-    lda plzV
+    jsr plDbHdr
+    lda PL_S_DH+PL_RH_NEXT
     sta PL_S_DBCUR
-    lda plzV+1
+    lda PL_S_DH+PL_RH_NEXT+1
     sta PL_S_DBCUR+1
-    jmp plDbNil                  // C=1: the atom [] ends the list
-pdnEnd:
+    ora PL_S_DBCUR
+    beq pdbEmpty
+    clc
+    rts
+
+plDbHdr:
+    lda PL_S_DBCUR
+    sta plzTmpW
+    lda PL_S_DBCUR+1
+    sta plzTmpW+1
+plDbHdrAt:
+    lda plzTmpW
+    cmp PL_S_DHOFF
+    bne pdhRead
+    lda plzTmpW+1
+    cmp PL_S_DHOFF+1
+    beq pdhHave
+pdhRead:
+    lda plzTmpW
+    sta PL_S_DHOFF
+    lda plzTmpW+1
+    sta PL_S_DHOFF+1
+    :PLPTR(kPtr, PL_S_DH)
+    lda #PL_RH_SIZE
+    ldx #0
+//  plDbRead -- A (low), X (high) bytes at the file offset plzTmpW into kPtr
+plDbRead:
+    sta kArg+6
+    stx kArg+7
+    sei
+    lda PL_S_DBF+2
+    clc
+    adc plzTmpW
+    sta reuFsPtr
+    lda PL_S_DBF+3
+    adc plzTmpW+1
+    sta reuFsPtr+1
+    lda PL_S_DBF+4
+    adc #0
+    sta reuFsPtr+2
+    jsr kReuDmaRange
+    cli
+pdhHave:
+    rts
+
+plDbFetch:
+    lda plzW
+    sta plzTmpW
+    lda plzW+1
+    sta plzTmpW+1
+    jsr plDbHdrAt                // its length
+    lda PL_S_DH+PL_RH_LEN        // the bytes: 2 x the cells
+    asl
+    sta plzTmp
+    lda PL_S_DH+PL_RH_LEN+1
+    rol
+    sta plzTmp2
+    lda plzHeapTop               // room: top + bytes < limit
+    clc
+    adc plzTmp
+    sta plzPtr2
+    lda plzHeapTop+1
+    adc plzTmp2
+    sta plzPtr2+1
+    lda plzPtr2
+    cmp plzHeapLim
+    lda plzPtr2+1
+    sbc plzHeapLim+1
+    bcc pdfRoom
+    :PLERR(PL_E_MEM)
     sec
+    rts
+pdfRoom:
+    lda plzHeapTop               // the destination, and its cell index (T)
+    sta kPtr
+    sta plzPtr
+    sec
+    sbc plzHeapBase
+    sta plzIdx
+    lda plzHeapTop+1
+    sta kPtr+1
+    sta plzPtr+1
+    sbc plzHeapBase+1
+    lsr
+    sta plzIdx+1
+    ror plzIdx
+    lda plzPtr2                  // the heap's new top
+    sta plzHeapTop
+    lda plzPtr2+1
+    sta plzHeapTop+1
+    lda plzW                     // the cells: after the header
+    clc
+    adc #PL_RH_SIZE
+    sta plzTmpW
+    lda plzW+1
+    adc #0
+    sta plzTmpW+1
+    lda plzTmp
+    ldx plzTmp2
+    jsr plDbRead
+    lda #0                       // the relocation: cell i of n
+    sta PL_S_CPYSRC
+    sta PL_S_CPYSRC+1
+pdfCell:
+    lda PL_S_CPYSRC
+    cmp PL_S_DH+PL_RH_LEN
+    lda PL_S_CPYSRC+1
+    sbc PL_S_DH+PL_RH_LEN+1
+    bcs pdfDone
+    ldy #1
+    lda (plzPtr),y
+    cmp #$c0
+    bcc pdfTagged
+    and #$3f                     // a header: arity << 2, the atom id in the low byte
+    asl
+    asl
+    sta (plzPtr),y
+    jmp pdfNext1
+pdfTagged:
+    and #>TAG_MASK
+    beq pdfMove                  // REF
+    cmp #>TAG_STR
+    beq pdfMove
+    cmp #>TAG_LONG
+    bne pdfNext1
+    dey                          // a LONG whose payload is its own cell: its two words
+    lda (plzPtr),y               // follow, raw
+    cmp PL_S_CPYSRC
+    bne pdfMove
+    iny
+    lda (plzPtr),y
+    and #>PAY_MASK
+    cmp PL_S_CPYSRC+1
+    bne pdfMove
+    jsr pdfAdd
+    lda #3
+    jmp pdfStep
+pdfMove:
+    jsr pdfAdd
+pdfNext1:
+    lda #1
+pdfStep:
+    pha                          // i and the pointer on by A cells
+    clc
+    adc PL_S_CPYSRC
+    sta PL_S_CPYSRC
+    bcc pdfI
+    inc PL_S_CPYSRC+1
+pdfI:
+    pla
+    asl
+    clc
+    adc plzPtr
+    sta plzPtr
+    bcc pdfCell
+    inc plzPtr+1
+    jmp pdfCell
+pdfDone:
+    lda kPtr                     // cell 0 is the clause term
+    sta plzPtr
+    lda kPtr+1
+    sta plzPtr+1
+    ldy #0
+    lda (plzPtr),y
+    sta plzV
+    iny
+    lda (plzPtr),y
+    sta plzV+1
+    clc
+    rts
+//  pdfAdd -- the cell at plzPtr's payload + T (plzIdx): relative to absolute
+pdfAdd:
+    ldy #0
+    lda (plzPtr),y
+    clc
+    adc plzIdx
+    sta (plzPtr),y
+    iny
+    lda (plzPtr),y
+    adc plzIdx+1
+    sta (plzPtr),y
     rts
 
 // ==========================================

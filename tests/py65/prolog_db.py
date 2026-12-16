@@ -146,7 +146,7 @@ m = Machine().boot()
 v = m.parse("q(X).")
 m.set_word("plzV", v)
 m.call("plDbAssert")
-keep_ok = m.word("PL_S_HEAPKEEP") == m.word("plzHeapTop")
+keep_ok = m.word("plzHeapTop") == m.word("PL_S_DBSTART")
 x = m.cell((v & 0x1FFF) + 1)
 zz = m.parse("zz.")
 m.set_word("plzV", x)
@@ -154,8 +154,8 @@ m.set_word("plzW", zz)
 m.call("plUnify")
 check("binding X after assert(q(X)) leaves the stored clause q(_)",
       clause("q(Y).") == ("q(_A)", "true"), clause("q(Y)."))
-check("after the assert, the heap a console line resets to is the top it left"
-      " (PL_S_HEAPKEEP)", keep_ok)
+check("after the assert the heap is where the assert found it: the clause is in "
+      "prolog.db, and its copy's cells are given back", keep_ok)
 
 # --- the clause order, through the last-node pointer ---------------------------
 m = Machine().boot()

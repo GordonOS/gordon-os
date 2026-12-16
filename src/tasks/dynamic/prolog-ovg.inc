@@ -111,10 +111,10 @@ gcDone:
 
 // ==========================================
 //  gcRoots -- every root of the site, marked from (PL_G_OP = 0) or moved (1)
-//  The solver's sites: its current goal (and at a rename the walk's term and the clause
-//  node), the environment frames' goals, each choice point's goal, its clause node or
-//  findall's two list ends, and its heap mark; the trail; the query's variables. Every
-//  site: the database's clause lists and the console's two heap marks.
+//  The solver's sites: its current goal (and at a rename the walk's term), the
+//  environment frames' goals, each choice point's goal, findall's two list ends and its
+//  heap mark; the trail; the query's variables. Every site: the console's two heap
+//  marks. The clauses are in prolog.db, not the heap.
 // ==========================================
 gcRoots:
     lda PL_G_SITE
@@ -124,9 +124,7 @@ gcRoots:
     lda PL_G_SITE
     cmp #PL_G_RENAME
     bne gcRtEnv
-    lda #PL_S_CALLT
-    jsr gcRootZp
-    lda #PL_S_NODE
+    lda #PL_S_CALLT              // the walk's term (its clause is an offset in prolog.db)
     jsr gcRootZp
 gcRtEnv:
     lda PL_S_EBASE               // the frames: each one's goal (PL_EF_GOAL)
@@ -163,15 +161,12 @@ gcRtCpNext:
     sta PL_G_KIND
     lda #PL_CP_GOAL              // its goal: the call, the alternative, findall's term
     jsr gcRootCp
-    lda PL_G_KIND
-    cmp #PL_CPK_ALT              // an alternative's node is not a node
-    beq gcRtCpHeap
-    cmp #PL_CPK_FINDALL
-    bne gcRtCpNode
-    lda #PL_CP_CUTB              // findall: its last solution's node (0 = none)
+    lda PL_G_KIND                // a clause walk's next clause is an offset in
+    cmp #PL_CPK_FINDALL          // prolog.db; findall's two list ends are heap nodes
+    bne gcRtCpHeap
+    lda #PL_CP_CUTB              // its last solution's node (0 = none)
     jsr gcRootCpNz
-gcRtCpNode:
-    lda #PL_CP_NODE              // the next clause node, or findall's first solution's
+    lda #PL_CP_NODE              // its first solution's node (0 = none)
     jsr gcRootCpNz
 gcRtCpHeap:
     lda #PL_CP_HEAP
@@ -225,48 +220,7 @@ gcRtVarNext:
     adc #3
     sta PL_G_KIND
     jmp gcRtVarNext
-gcRtDb:
-    lda plzDb                    // the database: each record's clause list and last node
-    clc
-    adc #<PL_DB_REC_OFF
-    sta PL_G_CP
-    lda plzDb+1
-    adc #>PL_DB_REC_OFF
-    sta PL_G_CP+1
-    lda plzDb                    // the records' end (PL_G_DST is the slide's, later)
-    clc
-    adc #<PL_DB_FILL
-    sta PL_G_DST
-    lda plzDb+1
-    adc #>PL_DB_FILL
-    sta PL_G_DST+1
-gcRtDbNext:
-    lda PL_G_CP
-    cmp PL_G_DST
-    lda PL_G_CP+1
-    sbc PL_G_DST+1
-    bcs gcRtMarks
-    ldy #PL_DR_KEY
-    lda (PL_G_CP),y
-    cmp #$ff
-    beq gcRtDbSkip
-    ldy #PL_DR_CLAUSES           // an empty list is 0, and its last node is stale
-    lda (PL_G_CP),y
-    iny
-    ora (PL_G_CP),y
-    beq gcRtDbSkip
-    lda #PL_DR_CLAUSES
-    jsr gcRootCp
-    lda #PL_DR_LAST
-    jsr gcRootCp
-gcRtDbSkip:
-    lda PL_G_CP
-    clc
-    adc #PL_DB_REC_SIZE
-    sta PL_G_CP
-    bcc gcRtDbNext
-    inc PL_G_CP+1
-    jmp gcRtDbNext
+gcRtDb:                          // (the clauses are in prolog.db, not the heap)
 gcRtMarks:
     lda #PL_S_HEAPKEEP           // the console's heap marks
     jsr gcRpZp

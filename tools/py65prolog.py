@@ -60,7 +60,7 @@ DEFAULT_FONTS = {"gordon.fnt": bytes(2048), "prolog.fnt": bytes(2048)}
 #  the screen codes that differ from ASCII: the two glyphs prolog.fnt adds ($60 and
 #  $A0), the bar the kernel's SHIFT+'+' key gives ($5D), the two brackets, and the
 #  up-arrow key's $1E, which the reader takes as '^'.
-SCR_EXTRA = {"_": 0x60, "\\": 0xA0, "|": 0x5D, "[": 0x1B, "]": 0x1D, "^": 0x1E}
+SCR_EXTRA = {"_": 0x60, "\\": 0xA0, "|": 0x5D, "[": 0x1B, "]": 0x1D, "^": 0x1E, "{": 0x74, "}": 0x6A, "@": 0xDE}
 SCR_BACK = {v: k for k, v in SCR_EXTRA.items()}
 
 

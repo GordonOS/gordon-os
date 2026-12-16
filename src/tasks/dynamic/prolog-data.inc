@@ -25,24 +25,28 @@
 .const PL_ATOM_OFF    = 0                       // 512 B: 256 offsets
 .const PL_ATOM_SIZE   = PL_ATOM_IDS * 2
 .const PL_ATOM_NAME   = PL_ATOM_OFF + PL_ATOM_SIZE
-.const PL_ATOM_NAMESZ = 1024                    // the name pool: the session's atoms (the built-in names stay in the image)
+.const PL_ATOM_NAMESZ = 1280                    // the name pool: the session's atoms (the built-in names stay in the image)
 .const PL_HEAP_OFF    = PL_ATOM_NAME + PL_ATOM_NAMESZ
-.const PL_HEAP_SIZE   = 7424                    // 3,712 cells
+.const PL_HEAP_SIZE   = 6656                    // 3,328 cells: a query's (the clauses are in prolog.db)
 .const PL_HEAP_CELLS  = PL_HEAP_SIZE / 2
 .const PL_BITMAP_OFF  = PL_HEAP_OFF + PL_HEAP_SIZE
 .const PL_BITMAP_SIZE = PL_HEAP_CELLS / 8
 .const PL_TRAIL_OFF   = PL_BITMAP_OFF + PL_BITMAP_SIZE
 .const PL_TRAIL_SIZE  = 512
-.const PL_ENV_OFF     = PL_TRAIL_OFF + PL_TRAIL_SIZE
-.const PL_ENV_SIZE    = 512
-.const PL_CHOICE_OFF  = PL_ENV_OFF + PL_ENV_SIZE
+.const PL_CHOICE_OFF  = PL_TRAIL_OFF + PL_TRAIL_SIZE
 .const PL_CHOICE_SIZE = 512
+
+//  The environment stack is a kMalloc block of its own: the main block is capped by the
+//  contiguous run the pool has for it (below), and a small block goes in the room the
+//  shell's eviction frees.
+.const PL_ENV_PAGES   = 4                       // 1 KB: 128 frames
+.const PL_ENV_SIZE    = PL_ENV_PAGES * 256
 
 //  The clause database is its own kMalloc block (the task heap holds up to 8 blocks,
 //  MAX_MALLOC_PAGES pages in all): 32 bucket heads, then predicate records of 8 bytes.
 //  A record's offset is from the block's base; $FFFF ends a bucket chain, and a record
 //  whose key is $FF is free.
-.const PL_DB_PAGES    = 2                       // the database block: 512 B, 56 records
+.const PL_DB_PAGES    = 4                       // the database block: 1 KB, 120 records
 .const PL_DB_BYTES    = PL_DB_PAGES * 256
 .const PL_DB_BUCKETS  = 32
 .const PL_DB_BKT_SIZE = PL_DB_BUCKETS * 2
@@ -56,9 +60,24 @@
 .const PL_DR_ARITY    = 1                       // 1: its arity; bit 7 = a library predicate (PL_DR_LIB)
 .const PL_DR_LIB      = $80                     // ... the prelude's: the first user clause replaces its clauses
 .const PL_DR_OLD      = $40                     // ... bit 6: a load has not reached it -- the file's first clause replaces its clauses
-.const PL_DR_CLAUSES  = 2                       // 2: the clause list's cell value (0 = none)
+.const PL_DR_CLAUSES  = 2                       // 2: its first clause's offset in prolog.db (0 = none)
 .const PL_DR_NEXT     = 4                       // 2: the next record's offset ($FFFF = end)
-.const PL_DR_LAST     = 6                       // 2: the clause list's last node (when it has one)
+.const PL_DR_LAST     = 6                       // 2: its last clause's offset in prolog.db (0 = none)
+
+//  The clauses live in prolog.db, a fixed-size REU file (prolog-ovd.inc): a clause is a
+//  record -- this header, then its cells: cell 0 the clause term's value, then the
+//  term's cells as the heap lays them out, every REF, STR and LONG payload an index
+//  relative to cell 0 and every compound header marked as the collector marks it
+//  ($C0 | arity) -- so a fetch is one DMA into the heap and one relocating pass.
+.const PL_DBF_SIZE    = 65280                   // the file: 255 pages (a size is 16 bits)
+.const PL_DBF_FIRST   = 16                      // the first record's offset (0 is no record)
+.const PL_RH_NEXT     = 0                       // 2: the predicate's next clause (0 = none)
+.const PL_RH_LEN      = 2                       // 2: the record's cells
+.const PL_RH_KEY      = 4                       // 2: the head's first argument: a cell, or a header word
+.const PL_RH_KTAG     = 6                       // 1: ... its tag (TAG_REF: any call fits)
+.const PL_RH_MARK     = 7                       // 1: a compaction's mark (its generation when kept)
+.const PL_RH_FWD      = 8                       // 2: a compaction's new offset for it
+.const PL_RH_SIZE     = 10
 
 //  The block itself: kMalloc is page-granular, so the block is the regions rounded up
 //  to whole pages. The scratch is NOT here: it is a label in the task's image (below),
@@ -70,14 +89,23 @@
 
 .assert "prolog: the block holds every region", (PL_END_OFF <= PL_BLOCK_BYTES) ? 1 : 0, 1
 .assert "prolog: the database block is whole pages", (PL_DB_FILL == PL_DB_BYTES) ? 1 : 0, 1
-.assert "prolog: the database block fits the per-owner kMalloc cap with the main one",
-        (PL_BLOCK_PAGES + PL_DB_PAGES <= 64) ? 1 : 0, 1
+.assert "prolog: the three blocks fit the per-owner kMalloc cap",
+        (PL_BLOCK_PAGES + PL_DB_PAGES + PL_ENV_PAGES <= 64) ? 1 : 0, 1
 .assert "prolog: the block fits the 64-page per-slot kMalloc cap", (PL_BLOCK_PAGES <= 64) ? 1 : 0, 1
+//  The main block must be one contiguous run of the pool, and a page count does not
+//  say whether one is free. After a boot the shell (17 pages) is resident when prolog
+//  loads, so its 47 code pages land above the shell and overlay.lib below the
+//  libraries at the top: 39 contiguous pages are left between them, one fewer for every
+//  page the code grows. The main block's kMalloc then evicts nothing; the database
+//  block's finds no room and evicts the shell, whose 17 pages take the database block
+//  (4), the environment stack's (4) and fswrite.lib (8).
+.assert "prolog: the main block fits the 39 pages left between its code and overlay.lib",
+        (PL_BLOCK_PAGES <= 39) ? 1 : 0, 1
 .assert "prolog: the heap bitmap holds one bit per cell", (PL_BITMAP_SIZE * 8 == PL_HEAP_CELLS) ? 1 : 0, 1
 .assert "prolog: a cell index fits a REF's 13 bits", (PL_HEAP_CELLS <= 8192) ? 1 : 0, 1
 .assert "prolog: an atom id fits the header word's 10 bits", (PL_MAX_ATOMS <= 1024) ? 1 : 0, 1
 .assert "prolog: tools/check-pool-budget.ps1 counts the two blocks' pages",
-        PL_BLOCK_PAGES + PL_DB_PAGES, 45
+        PL_BLOCK_PAGES + PL_DB_PAGES + PL_ENV_PAGES, 47
 .assert "prolog: the heap base is page-aligned", ((PL_HEAP_OFF & $ff) == 0) ? 1 : 0, 1
 .assert "prolog: the bitmap base is page-aligned", ((PL_BITMAP_OFF & $ff) == 0) ? 1 : 0, 1
 
@@ -238,6 +266,10 @@
 .label PL_G_PC = PL_ZP_BASE+112   // 1: a bit count
 .label PL_G_K = PL_ZP_BASE+115    // 1: whole bitmap bytes before a cell's
 .label PL_G_B = PL_ZP_BASE+96     // 1: a block's number
+//  a grammar rule's translation (overlay S): the list's two ends a body is threaded
+//  through -- the collector's slots, which no collection uses while S runs
+.label PL_DG_IN = PL_ZP_BASE+56   // 2: the list a goal starts on
+.label PL_DG_OUT = PL_ZP_BASE+58  // 2: ... and ends on
 //  the sites a collection runs from: what is live there
 .const PL_G_CONSOLE = 0                 // the console, between lines: the database
 .const PL_G_SOLVER  = 1                 // a goal's start: the query's state as well
@@ -278,7 +310,9 @@
 .const PL_E_DISK   = 16                         // the filesystem has no room (space or directory)
 .const PL_E_FNAME  = 17                         // the name is no file name (empty, or longer than 8)
 .const PL_E_UNSAVED = 18                        // halt with the database changed since a save
-.const PL_E_LAST   = 18                         // plErrTab (overlay F) has one message per code
+.const PL_E_DBFULL = 19                         // prolog.db is full of live clauses
+.const PL_E_LAST   = 19                         // plErrTab (overlay F) has one message per code
+.const PL_E_DCG    = 20                         // (internal) assert met a grammar rule: S translates it
 
 //  overlay F's functions (prolog-ovf.inc)
 .const PL_OF_MSG      = 0                   // the console's message for PL_S_ERR
@@ -292,6 +326,9 @@
 .const PL_OF_HALT     = 8                   // halt: the unsaved database's warning
 .const PL_OF_LOADEND  = 9                   // load: no predicate waits for the file
 .const PL_OF_FONT     = 10                  // start: prolog.fnt installed
+.const PL_OF_DBOPEN   = 11                  // start: prolog.db found or made, and empty
+.const PL_OF_GETCH    = 12                  // get_char/1: the next key
+.const PL_OF_PUTCH    = 13                  // put_char/1: one character printed
 
 //  an environment frame: the continuation is a chain of these, newest first
 .const PL_EF_GOAL  = 0                          // 2: the goal to run
@@ -408,7 +445,21 @@
 .label PL_S_FATOM = PL_S_FREST + 1 // 1: listing's predicate ($FF = all)
 .label PL_S_FARITY = PL_S_FATOM + 1 // 1: ... and its arity ($FF = any)
 .label PL_S_LREC = PL_S_FARITY + 1 // 2: the listing's record (an offset in the database block)
-.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17 + 6 + 17
+//    prolog.db (prolog-db.inc, overlay D)
+.label PL_S_DBF = PL_S_LREC + 2 // 5: the file: its size (2), its FS offset (3)
+.label PL_S_DBFREE = PL_S_DBF + 5 // 2: where the next record goes
+.label PL_S_DH = PL_S_DBFREE + 2 // 10: a record's header, read
+.label PL_S_DHOFF = PL_S_DH + PL_RH_SIZE // 2: ... the record it is (0 = none held)
+.label PL_S_NH = PL_S_DHOFF + 2 // 12: a new record's header and its cell 0
+.label PL_S_DBGEN = PL_S_NH + PL_RH_SIZE + 2 // 1: the compactions' generation
+.label PL_S_DBSTART = PL_S_DBGEN + 1 // 2: the heap top a clause's copy starts at
+//    read/1
+.label PL_S_VBASE = PL_S_DBSTART + 2 // 1: 3 x the first variable-table entry a read looks names up from
+.label PL_S_RDVN = PL_S_VBASE + 1 // 1: the query's PL_S_VN, kept across a read
+.label PL_S_RDVTOP = PL_S_RDVN + 1 // 1: ... and its PL_S_VARTOP
+.label PL_S_RDKEEP = PL_S_RDVTOP + 1 // 1: 1 = the line in the buffer is read's, not yet parsed
+.label PL_S_RDCH = PL_S_RDKEEP + 1 // 2: get_char's one-character name
+.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17 + 6 + 17 + 34 + 6
 .label PL_S_USED  = plScratch + PL_SCRATCH_USED
 .const PL_SCRATCH_SIZE = PL_SCRATCH_USED        // the bytes prolog.inc reserves at plScratch
 
@@ -444,7 +495,8 @@
 .const ATM_MINUS  = 19                 // -
 .const ATM_SLASH  = 21                 // /
 .const ATM_CARET  = 24                 // ^
-.const ATM_NOPS   = 25                 // the operators are 0 .. 24
+.const ATM_NOPS   = 25                 // the operators are 0 .. 24 and ATM_ATLT .. ATM_ATGE
+.const PL_OP_ATROW = ATM_NOPS          // ... those four are the operator tables' rows 25 .. 28
 .const ATM_DOT    = 25                 // '.', the list functor
 .const ATM_NIL    = 26                 // []
 .const ATM_NOTA   = 27                 // not, the alias of \+
@@ -477,7 +529,20 @@
 .const ATM_LOAD   = 75                 // load
 .const ATM_CONSULT = 76                // consult
 .const ATM_LISTING = 77                // listing
-.const ATM_BIEND  = 78                 // the built-ins the solver knows are among 0 .. 77
+.const ATM_ATLT   = 78                 // @<  xfx 700, the standard order's operators: 78 .. 81
+.const ATM_ATGT   = 79                 // @>
+.const ATM_ATLE   = 80                 // @=<
+.const ATM_ATGE   = 81                 // @>=
+.const ATM_READ   = 82                 // read
+.const ATM_GETCH  = 83                 // get_char
+.const ATM_PUTCH  = 84                 // put_char
+.const ATM_BIEND  = 85                 // the built-ins the solver knows are among 0 .. 84
+.const ATM_CURLY  = 85                 // {}: { T } reads as '{}'(T)
+.const ATM_PHRASE = 86                 // phrase: a grammar body's variable is phrase(V, S0, S)
+.const ATM_EOF    = 87                 // end_of_file: read/1 and get_char/1 at RUN/STOP
+.const ATM_EOL    = 88                 // end_of_line: get_char/1 at RETURN
+.const ATM_DCG    = 1                  // -->
+.const ATM_SEMI   = 2                  // ;
 
 // --- the cell: a 3-bit tag and a 13-bit payload -----------------------------
 .const TAG_MASK   = $e000

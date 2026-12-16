@@ -2,10 +2,12 @@
 //  prolog-ovd.inc -- overlay D: the database's maintenance
 // ==========================================
 //  Assembled at the window (tools/tasks.json "overlays"). One entry, plOvDEntry, with
-//  the function in A (PL_OD_*), reached through the resident stubs plDbAssert,
-//  plDbAsserta, plDbAbolish and plDbUnlinkFind: storing a clause, dropping a predicate,
-//  and taking out the clause retract/1 matched. The lookups, the clause walk and the
-//  renamer stay resident -- the solver uses them on every call.
+//  the function in A, reached through the resident stubs plDbAssert and plDbAsserta:
+//  storing a clause (a grammar rule translated first). The clauses are records in
+//  prolog.db (prolog-data.inc's PL_RH_*): assert compiles one and appends it, linking
+//  it into its predicate's chain (compacting a full file, retract/1's unlink and
+//  abolish/1 are overlay C's). The walk and the fetch stay resident -- the solver uses
+//  them on every call.
 
 // ==========================================
 //  plOvDEntry -- the overlay's entry: function A (PL_OD_*)
@@ -19,7 +21,7 @@ plOvDEntry:
     pha
     rts
 plOvDTab:
-    .word plDbAssertOv-1, plDbAssertaOv-1, plDbAbolishOv-1, plDbUnlinkFindOv-1
+    .word plDbAssertOv-1, plDbAssertaOv-1
 
 // ==========================================
 //  plDbCreate -- the record of (atom, arity), adding it when it is new
@@ -65,8 +67,12 @@ pdcTake:
     iny
     lda PL_S_DBARITY
     sta (plzPtr),y
-    ldy #PL_DR_CLAUSES           // no clauses yet
-    lda #0
+    lda #0                       // no clauses yet
+    ldy #PL_DR_CLAUSES
+    sta (plzPtr),y
+    iny
+    sta (plzPtr),y
+    ldy #PL_DR_LAST
     sta (plzPtr),y
     iny
     sta (plzPtr),y
@@ -108,83 +114,6 @@ pdcFull:
     :PLERR(PL_E_DB)
     sec
     rts
-
-plDbUnlinkNode:
-    jsr plDbRecPtr               // the last node going: its predecessor is the last
-    ldy #PL_DR_LAST
-    lda (plzPtr),y
-    cmp PL_S_DBCUR
-    bne pduLink
-    iny
-    lda (plzPtr),y
-    cmp PL_S_DBCUR+1
-    bne pduLink
-    lda PL_S_DBPREV
-    ora PL_S_DBPREV+1
-    beq pduLink                  // it was the only one: the list is empty
-    lda PL_S_DBPREV              // the predecessor: its tail cell - 2, as a STR
-    sec
-    sbc #2
-    dey
-    sta (plzPtr),y
-    lda PL_S_DBPREV+1
-    sbc #0
-    ora #>TAG_STR
-    iny
-    sta (plzPtr),y
-pduLink:
-    lda PL_S_DBCUR
-    sta plzW
-    lda PL_S_DBCUR+1
-    sta plzW+1
-    lda #2
-    jsr plDbArg                  // plzV = the node's tail (the one that takes its place)
-    bcs pduEnd
-    jsr plDbNil
-    bcc pduHave
-    lda #0                       // the tail was []: the list is now empty
-    sta plzV
-    sta plzV+1
-pduHave:
-    lda PL_S_DBPREV
-    ora PL_S_DBPREV+1
-    bne pduCell
-    lda PL_S_DBREC
-    sta plzPtr
-    lda PL_S_DBREC+1
-    sta plzPtr+1
-    ldy #PL_DR_CLAUSES
-    lda plzV
-    sta (plzPtr),y
-    iny
-    lda plzV+1
-    sta (plzPtr),y
-    rts
-pduCell:
-    lda PL_S_DBPREV
-    sta plzIdx
-    lda PL_S_DBPREV+1
-    sta plzIdx+1
-    jmp plPutCell
-pduEnd:
-    rts
-
-//  plDbAdvance -- step over a non-matching node: its tail cell becomes the link
-//  Out: C=0: PL_S_DBCUR = the next node; C=1: the end of the list
-//  Clobbers: A, Y, plzV, plzIdx, plzPtr, plzTmp, plzTmp2, plzW
-plDbAdvance:
-    lda PL_S_DBCUR               // the tail cell's index: the node's base + 2
-    sta plzIdx
-    lda PL_S_DBCUR+1
-    and #>PAY_MASK
-    sta plzIdx+1
-    jsr plIdxInc
-    jsr plIdxInc
-    lda plzIdx
-    sta PL_S_DBPREV
-    lda plzIdx+1
-    sta PL_S_DBPREV+1
-    jmp plDbNextNode
 
 // ==========================================
 //  plDbTermKey -- a query term split into head and body, and the head's key
@@ -230,6 +159,8 @@ plDbAssertGo:
     bne pdaClean                 // (the prelude's and a loaded file's do not)
     jsr pdDirty
 pdaClean:
+    jsr pdDcgRule                // a grammar rule (H --> B) is the clause it stands for
+    :PLBCS(pdaErr)
     lda plzV                     // the clause term, over the key's checks
     sta PL_S_DBCL
     lda plzV+1
@@ -261,135 +192,145 @@ pdaUser:
     sta (plzPtr),y
     iny
     sta (plzPtr),y
-pdaLibOk:
-    lda PL_S_DBCL                // the stored clause is a copy: fresh variables (the
-    sta plzV                     // prelude's own terms share nothing: they are stored
-    lda PL_S_DBCL+1              // as they are)
-    sta plzV+1
-    lda PL_S_DBRAW
-    bne pdaRaw
-    jsr plCopyValue
-    :PLBCS(pdaErr)
-pdaRaw:
-    lda plzV
-    sta PL_S_DBCL
-    lda plzV+1
-    sta PL_S_DBCL+1
-    lda PL_S_DBREC               // the record again (the copy used plzPtr)
-    sta plzPtr
-    lda PL_S_DBREC+1
-    sta plzPtr+1
-    //  the rest of the new node: asserta -> the record's list; assertz -> []
-    lda PL_S_DBATEND
-    beq pdaRestNil
-    ldy #PL_DR_CLAUSES
-    lda (plzPtr),y
-    sta PL_S_DBREST
+    ldy #PL_DR_LAST
+    sta (plzPtr),y
     iny
-    lda (plzPtr),y
-    sta PL_S_DBREST+1
-    lda PL_S_DBREST
-    ora PL_S_DBREST+1
-    bne pdaNode
-pdaRestNil:
-    lda #ATM_NIL
-    jsr plMkAtom
-    lda plzV
-    sta PL_S_DBREST
-    lda plzV+1
-    sta PL_S_DBREST+1
-pdaNode:
-    lda #ATM_DOT            // the node: '.'(Clause, Rest)
-    ldx #2
-    jsr plMkComp                 // C=0: plzV = the node's STR, plzIdx = its header cell
-    :PLBCS(pdaErr)
-    lda plzV
-    sta PL_S_DBNODE
-    lda plzV+1
-    sta PL_S_DBNODE+1
-    jsr plIdxInc
+    sta (plzPtr),y
+pdaLibOk:
+    lda plzHeapTop               // the copy: a contiguous run from the heap's top
+    sta PL_S_DBSTART
+    lda plzHeapTop+1
+    sta PL_S_DBSTART+1
     lda PL_S_DBCL
     sta plzV
     lda PL_S_DBCL+1
     sta plzV+1
-    jsr plPutCell                // arg 1: the clause term
-    jsr plIdxInc
-    lda PL_S_DBREST
-    sta plzV
-    lda PL_S_DBREST+1
-    sta plzV+1
-    jsr plPutCell                // arg 2: the rest
-    inc PL_S_GCGEN               // no backtracking resets the heap below it (4.4)
-    lda plzHeapTop               // the stored clause is kept: no reset goes below it
-    sta PL_S_HEAPKEEP
-    lda plzHeapTop+1
-    sta PL_S_HEAPKEEP+1
+    jsr plCopyValue
+    :PLBCS(pdaErr)
+    lda plzV                     // cell 0: the clause term
+    sta PL_S_NH+PL_RH_SIZE
+    lda plzV+1
+    sta PL_S_NH+PL_RH_SIZE+1
+    jsr pdKey                    // the head's first argument, before the headers change
+    jsr pdMark                   // the headers marked
+    :PLBCS(pdaErr)
+    jsr pdRel                    // the payloads relative
+    lda #0
+    sta PL_S_NH+PL_RH_MARK
+    jsr pdRoom                   // room at the file's free offset (a compaction if not)
+    :PLBCS(pdaErr)
+    jsr plDbRecPtr               // the link: the new record is PL_S_DBFREE
     lda PL_S_DBATEND
-    bne pdaHead
-    jsr plDbLinkTail
-    clc
-    rts
-pdaHead:
-    jsr plDbRecPtr
-    ldy #PL_DR_CLAUSES
-    lda PL_S_DBNODE
+    beq pdaZ
+    ldy #PL_DR_CLAUSES           // asserta: in front of the first
+    lda (plzPtr),y
+    sta PL_S_NH+PL_RH_NEXT
+    lda PL_S_DBFREE
     sta (plzPtr),y
     iny
-    lda PL_S_DBNODE+1
+    lda (plzPtr),y
+    sta PL_S_NH+PL_RH_NEXT+1
+    lda PL_S_DBFREE+1
     sta (plzPtr),y
-    lda PL_S_DBREST+1            // the list was empty (its rest is []): last too
-    cmp #>TAG_ATM
-    bne pdaDone
-    jsr pdlLast
-pdaDone:
+    ldy #PL_DR_LAST              // the last too, when it was the only one
+    lda (plzPtr),y
+    iny
+    ora (plzPtr),y
+    bne pdaWrite
+    beq pdaLast                  // always
+pdaZ:
+    lda #0                       // assertz: after the last
+    sta PL_S_NH+PL_RH_NEXT
+    sta PL_S_NH+PL_RH_NEXT+1
+    ldy #PL_DR_LAST
+    lda (plzPtr),y
+    sta plzTmpW
+    iny
+    lda (plzPtr),y
+    sta plzTmpW+1
+    ora plzTmpW
+    bne pdaAfter
+    ldy #PL_DR_CLAUSES           // none yet: it is the first
+    lda PL_S_DBFREE
+    sta (plzPtr),y
+    iny
+    lda PL_S_DBFREE+1
+    sta (plzPtr),y
+    jmp pdaLast
+pdaAfter:
+    :PLPTR(kPtr, PL_S_DBFREE)    // the last one's next is the new one
+    lda #2
+    jsr pdWrite
+    jsr plDbRecPtr
+pdaLast:
+    ldy #PL_DR_LAST
+    lda PL_S_DBFREE
+    sta (plzPtr),y
+    iny
+    lda PL_S_DBFREE+1
+    sta (plzPtr),y
+pdaWrite:
+    jsr pdBlock                  // its cells: 1 + the copy's bytes / 2
+    lsr plzTmp2
+    ror plzTmp
+    inc plzTmp
+    bne *+4
+    inc plzTmp2
+    lda plzTmp
+    sta PL_S_NH+PL_RH_LEN
+    lda plzTmp2
+    sta PL_S_NH+PL_RH_LEN+1
+    lda PL_S_DBFREE              // the header and cell 0
+    sta plzTmpW
+    lda PL_S_DBFREE+1
+    sta plzTmpW+1
+    :PLPTR(kPtr, PL_S_NH)
+    lda #PL_RH_SIZE + 2
+    jsr pdWrite
+    jsr pdBlock                  // the cells after it: plzTmp2/plzTmp bytes
+    lda plzTmp
+    ora plzTmp2
+    beq pdaMoved
+    lda PL_S_DBFREE
+    clc
+    adc #PL_RH_SIZE + 2
+    sta plzTmpW
+    lda PL_S_DBFREE+1
+    adc #0
+    sta plzTmpW+1
+    lda PL_S_DBSTART
+    sta kPtr
+    lda PL_S_DBSTART+1
+    sta kPtr+1
+    lda plzTmp
+    ldx plzTmp2
+    jsr pdWriteAX
+pdaMoved:
+    jsr pdBlock                  // the free offset on by the record
+    lda PL_S_DBFREE
+    clc
+    adc #PL_RH_SIZE + 2
+    sta PL_S_DBFREE
+    bcc *+5
+    inc PL_S_DBFREE+1
+    lda PL_S_DBFREE
+    clc
+    adc plzTmp
+    sta PL_S_DBFREE
+    lda PL_S_DBFREE+1
+    adc plzTmp2
+    sta PL_S_DBFREE+1
+    lda PL_S_DBSTART             // the copy is garbage now
+    sta plzHeapTop
+    lda PL_S_DBSTART+1
+    sta plzHeapTop+1
+    lda #0                       // a header changed: none is held
+    sta PL_S_DHOFF
+    sta PL_S_DHOFF+1
     clc
     rts
 pdaErr:
     sec
-    rts
-
-//  plDbLinkTail -- append the node (PL_S_DBNODE) to the end of the record's list
-//  The record keeps its last node (PL_DR_LAST), so this is one cell write, never a walk.
-//  In:  PL_S_DBREC = the record, PL_S_DBNODE = the new node
-//  Clobbers: A, Y, plzV, plzIdx, plzPtr
-plDbLinkTail:
-    jsr plDbRecPtr
-    ldy #PL_DR_CLAUSES
-    lda (plzPtr),y
-    iny
-    ora (plzPtr),y
-    bne pdlAppend
-    ldy #PL_DR_CLAUSES           // an empty list: the record's head is the node
-    lda PL_S_DBNODE
-    sta (plzPtr),y
-    iny
-    lda PL_S_DBNODE+1
-    sta (plzPtr),y
-    jmp pdlLast
-pdlAppend:
-    ldy #PL_DR_LAST              // the last node's tail cell (its base + 2) is the node
-    lda (plzPtr),y
-    clc
-    adc #2
-    sta plzIdx
-    iny
-    lda (plzPtr),y
-    and #>PAY_MASK
-    adc #0
-    sta plzIdx+1
-    lda PL_S_DBNODE
-    sta plzV
-    lda PL_S_DBNODE+1
-    sta plzV+1
-    jsr plPutCell
-    jsr plDbRecPtr
-pdlLast:
-    ldy #PL_DR_LAST              // and it is the last node now
-    lda PL_S_DBNODE
-    sta (plzPtr),y
-    iny
-    lda PL_S_DBNODE+1
-    sta (plzPtr),y
     rts
 
 //  plDbRecPtr -- plzPtr = PL_S_DBREC
@@ -400,104 +341,371 @@ plDbRecPtr:
     sta plzPtr+1
     rts
 
-// ==========================================
-//  plDbAbolish -- abolish(Head): drop the predicate and its clause list
-//  In:  plzV = a head (or a clause: its head is used)
-//  Out: C=0: gone; C=1: no such predicate, or not callable
-//  The record leaves its bucket chain and its key becomes $FF, so plDbCreate can take
-//  it for any predicate. The clause cells are left to the collector (S10).
-//  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
-// ==========================================
-plDbAbolishOv:
-    jsr pdDirty
-    jsr plDbTermKey
-    bcs pdbAbNo
-    jsr plDbLookup               // plzTmpW = the record's offset, plzPtr its address
-    bcs pdbAbNo
-    ldy #PL_DR_NEXT              // what follows it in the chain
-    lda (plzPtr),y
-    sta PL_S_DBB2
-    iny
-    lda (plzPtr),y
-    sta PL_S_DBB2+1
-    ldy #PL_DR_KEY               // free
-    lda #$ff
-    sta (plzPtr),y
-    lda PL_S_DBATOM              // the link that names it: the bucket head, or a next
-    ldx PL_S_DBARITY
-    jsr plDbHash
-    jsr plDbBktAddr              // plzPtr = the bucket head
-pdbAbWalk:
-    ldy #0
-    lda (plzPtr),y
-    cmp plzTmpW
-    bne pdbAbNext
-    iny
-    lda (plzPtr),y
-    cmp plzTmpW+1
-    beq pdbAbFound
-pdbAbNext:
-    ldy #0                       // the next record's next field is the link to try
-    lda (plzPtr),y
+//  pdBlock -- plzTmp2/plzTmp = the copy's bytes after cell 0: heap top - its start
+pdBlock:
+    lda plzHeapTop
+    sec
+    sbc PL_S_DBSTART
+    sta plzTmp
+    lda plzHeapTop+1
+    sbc PL_S_DBSTART+1
+    sta plzTmp2
+    rts
+
+//  pdWrite / pdWriteAX -- A (or A low, X high) bytes from kPtr to the file at plzTmpW
+pdWrite:
+    ldx #0
+pdWriteAX:
+    sta kArg+6
+    stx kArg+7
+    :PLPTR(kArg, PL_S_DBF)
+    lda plzTmpW
+    sta kArg+2
+    lda plzTmpW+1
+    sta kArg+3
+    jmp kReuWriteAt
+
+//  pdIdx -- plzIdx = the cell index of the heap address in A (low), X (high)
+pdIdx:
+    sec
+    sbc plzHeapBase
     sta plzIdx
-    iny
-    lda (plzPtr),y
+    txa
+    sbc plzHeapBase+1
+    lsr
     sta plzIdx+1
-    jsr plDbAddr
-    lda plzPtr
-    clc
-    adc #PL_DR_NEXT
+    ror plzIdx
+    rts
+
+// ==========================================
+//  pdKey -- the new record's key: its head's first argument (PL_S_NH's KEY, KTAG)
+//  In:  PL_S_NH+PL_RH_SIZE = the clause term (in the heap, its headers not yet marked)
+// ==========================================
+pdKey:
+    lda #0
+    sta PL_S_NH+PL_RH_KTAG       // no argument: any call fits
+    lda PL_S_NH+PL_RH_SIZE
+    sta plzV
+    lda PL_S_NH+PL_RH_SIZE+1
+    sta plzV+1
+    jsr plDbSplit                // plzW = the head
+    lda plzW+1
+    and #>TAG_MASK
+    cmp #>TAG_STR
+    bne pdkDone
+    lda plzW
+    sta plzV
+    lda plzW+1
+    sta plzV+1
+    jsr plStrHdr                 // plzIdx = its header cell
+    jsr plIdxInc
+    jsr plGetCell                // its first argument
+    jsr plDeref
+    lda plzV+1
+    and #>TAG_MASK
+    sta PL_S_NH+PL_RH_KTAG
+    cmp #>TAG_STR
+    bne pdkCell
+    jsr plStrHdr                 // a compound: its header word is the key
+pdkCell:
+    lda plzV
+    sta PL_S_NH+PL_RH_KEY
+    lda plzV+1
+    sta PL_S_NH+PL_RH_KEY+1
+pdkDone:
+    rts
+
+// ==========================================
+//  pdMark -- every compound header of the copy marked ($C0 | arity), walking the term
+//  from cell 0 with the stack in PL_S_U; the bitmap says which headers are done (a
+//  shared compound is met twice). C=1: the term is too deep for the stack (PL_E_DEEP)
+// ==========================================
+pdMark:
+    lda plzBits                  // the bitmap clear
     sta plzPtr
-    bcc pdbAbWalk
-    inc plzPtr+1
-    jmp pdbAbWalk
-pdbAbFound:
-    ldy #0                       // the link skips the record
-    lda PL_S_DBB2
+    lda plzBits+1
+    sta plzPtr+1
+    lda #<PL_BITMAP_SIZE
+    sta plzIdx
+    lda #>PL_BITMAP_SIZE
+    sta plzIdx+1
+    lda #0
+    sta plzTmp
+    jsr plClear
+    lda #0
+    sta PL_G_SP
+    lda PL_S_NH+PL_RH_SIZE
+    sta plzV
+    lda PL_S_NH+PL_RH_SIZE+1
+    sta plzV+1
+pdmValue:
+    lda plzV+1
+    and #>TAG_MASK
+    cmp #>TAG_STR
+    bne pdmPop
+    lda plzV
+    sta plzIdx
+    lda plzV+1
+    and #>PAY_MASK
+    sta plzIdx+1
+    jsr pdBitPos
+    ldy #0
+    lda (PL_G_BP),y
+    and pdBit,x
+    bne pdmPop                   // done already
+    lda (PL_G_BP),y
+    ora pdBit,x
+    sta (PL_G_BP),y
+    jsr plIdxAddr                // plzPtr = the header
+    ldy #1
+    lda (plzPtr),y
+    lsr
+    lsr
+    sta PL_G_N
+    ora #$c0
     sta (plzPtr),y
+    lda PL_G_N                   // its arguments, the last first: argument k is
+    beq pdmPop                   // bytes 2k (low) and 2k+1 after the header
+    asl
+    tay
     iny
-    lda PL_S_DBB2+1
-    sta (plzPtr),y
+pdmArg:
+    lda (plzPtr),y
+    sta plzV+1
+    dey
+    lda (plzPtr),y
+    sta plzV
+    dey
+    ldx PL_G_SP
+    cpx #PL_G_STKN * 2
+    bcs pdmDeep
+    sta PL_G_STK,x
+    lda plzV+1
+    sta PL_G_STK+1,x
+    inx
+    inx
+    stx PL_G_SP
+    cpy #2
+    bcs pdmArg
+pdmPop:
+    ldx PL_G_SP
+    beq pdmDone
+    dex
+    dex
+    stx PL_G_SP
+    lda PL_G_STK,x
+    sta plzV
+    lda PL_G_STK+1,x
+    sta plzV+1
+    jmp pdmValue
+pdmDone:
     clc
     rts
-pdbAbNo:
+pdmDeep:
+    :PLERR(PL_E_DEEP)
     sec
     rts
 
-//  plDbUnlinkFind -- retract/1's clause (node PL_S_DBNODE of the predicate of
-//  PL_S_CALLT) leaves its list; a node another retract took already is left alone
-plDbUnlinkFindOv:
-    jsr pdDirty
-    lda PL_S_CALLT
-    sta plzV
-    lda PL_S_CALLT+1
-    sta plzV+1
-    jsr plSetKey
-    lda PL_S_FID
-    ldx PL_S_FAR
-    jsr plDbLookup
-    bcs pduRet
-    jsr plDbFirst
-    bcs pduRet
-    lda #0
-    sta PL_S_DBPREV
-    sta PL_S_DBPREV+1
-pduLoop:
-    lda PL_S_DBCUR
-    cmp PL_S_DBNODE
-    bne pduNext
-    lda PL_S_DBCUR+1
-    cmp PL_S_DBNODE+1
-    bne pduNext
-    jmp plDbUnlinkNode
-pduNext:
-    jsr plDbAdvance
-    bcc pduLoop
-pduRet:
+// ==========================================
+//  pdRel -- the copy's payloads relative to the record's cell 0 (a heap cell at the
+//  copy's start is the record's cell 1); cell 0 too
+// ==========================================
+pdRel:
+    lda PL_S_DBSTART             // the copy's first cell index, less 1: what a payload
+    ldx PL_S_DBSTART+1           // loses
+    jsr pdIdx
+    lda plzIdx
+    bne *+4
+    dec plzIdx+1
+    dec plzIdx
+    :PLPTR(plzPtr2, PL_S_NH + PL_RH_SIZE)
+    jsr pdrCell                  // cell 0
+    lda PL_S_DBSTART
+    sta plzPtr2
+    lda PL_S_DBSTART+1
+    sta plzPtr2+1
+pdrNext:
+    lda plzPtr2
+    cmp plzHeapTop
+    lda plzPtr2+1
+    sbc plzHeapTop+1
+    bcs pdrlDone
+    jsr pdrCell
+    jmp pdrNext
+pdrlDone:
     rts
+//  pdrCell -- the cell at plzPtr2 made relative; plzPtr2 past it (and past a LONG's
+//  two words)
+pdrCell:
+    ldy #1
+    lda (plzPtr2),y
+    cmp #$c0
+    bcs pdrStep                  // a header
+    and #>TAG_MASK
+    beq pdrSub
+    cmp #>TAG_STR
+    beq pdrSub
+    cmp #>TAG_LONG
+    bne pdrStep
+    lda plzPtr2                  // a LONG whose payload is its own cell: its words follow
+    ldx plzPtr2+1
+    jsr pdIdxW                   // plzTmpW = this cell's index
+    ldy #0
+    lda (plzPtr2),y
+    cmp plzTmpW
+    bne pdrSub
+    iny
+    lda (plzPtr2),y
+    and #>PAY_MASK
+    cmp plzTmpW+1
+    bne pdrSub
+    jsr pdrSubGo
+    lda #6
+    bne pdrOn                    // always
+pdrSub:
+    jsr pdrSubGo
+pdrStep:
+    lda #2
+pdrOn:
+    clc
+    adc plzPtr2
+    sta plzPtr2
+    bcc *+4
+    inc plzPtr2+1
+    rts
+pdrSubGo:
+    ldy #0
+    lda (plzPtr2),y
+    sec
+    sbc plzIdx
+    sta (plzPtr2),y
+    iny
+    lda (plzPtr2),y
+    sbc plzIdx+1
+    sta (plzPtr2),y
+    rts
+//  pdIdxW -- plzTmpW = the cell index of the heap address in A, X
+pdIdxW:
+    sec
+    sbc plzHeapBase
+    sta plzTmpW
+    txa
+    sbc plzHeapBase+1
+    lsr
+    sta plzTmpW+1
+    ror plzTmpW
+    rts
+
+// ==========================================
+//  pdRoom -- room in the file for the new record (12 bytes and its cells). C=1: none
+//  (PL_E_DBFULL), the copy given back: the resident plDbAssert has overlay C compact
+//  the file and asks again
+// ==========================================
+pdRoom:
+    jsr pdFits
+    bcc pdrmOk
+    lda PL_S_DBSTART
+    sta plzHeapTop
+    lda PL_S_DBSTART+1
+    sta plzHeapTop+1
+    :PLERR(PL_E_DBFULL)
+    sec
+    rts
+pdrmOk:
+    clc
+    rts
+//  pdFits -- C=0 when free + 12 + the copy's bytes <= the file's size
+pdFits:
+    jsr pdBlock
+    lda PL_S_DBFREE
+    clc
+    adc #PL_RH_SIZE + 2
+    sta plzTmpW
+    lda PL_S_DBFREE+1
+    adc #0
+    sta plzTmpW+1
+    lda plzTmpW
+    clc
+    adc plzTmp
+    sta plzTmpW
+    lda plzTmpW+1
+    adc plzTmp2
+    bcs pdfsNo                   // past 64 KB
+    sta plzTmpW+1
+    lda PL_S_DBF                 // fits when the size >= the end
+    cmp plzTmpW
+    lda PL_S_DBF+1
+    sbc plzTmpW+1
+    bcs pdfsYes
+pdfsNo:
+    sec
+    rts
+pdfsYes:
+    clc
+    rts
+
+
+
 
 //  pdDirty -- the database differs from what was saved or loaded
 pdDirty:
     lda #1
     sta PL_S_DIRTY
+    rts
+
+//  pdBitPos -- PL_G_BP = the bitmap byte of cell plzIdx, X = its bit's number
+pdBitPos:
+    lda plzIdx
+    and #7
+    tax
+    lda plzIdx+1
+    sta PL_G_BP+1
+    lda plzIdx
+    lsr PL_G_BP+1
+    ror
+    lsr PL_G_BP+1
+    ror
+    lsr PL_G_BP+1
+    ror
+    clc
+    adc plzBits
+    sta PL_G_BP
+    lda PL_G_BP+1
+    adc plzBits+1
+    sta PL_G_BP+1
+    rts
+pdBit:
+    .byte $01, $02, $04, $08, $10, $20, $40, $80
+
+//  pdDcgRule -- C=1 when plzV is a grammar rule (H --> B): PL_S_ERR = PL_E_DCG, and the
+//  resident plDbAssert has overlay S translate it and asks again; C=0 (plzV kept) when
+//  it is not
+pdDcgRule:
+    jsr plDeref
+    lda plzV+1
+    and #>TAG_MASK
+    cmp #>TAG_STR
+    bne pdgdNo
+    lda plzV
+    pha
+    lda plzV+1
+    pha
+    jsr plStrHdr
+    lda plzV
+    tay
+    lda plzV+1
+    tax
+    pla
+    sta plzV+1
+    pla
+    sta plzV
+    cpy #ATM_DCG
+    bne pdgdNo
+    cpx #2 << 2
+    bne pdgdNo
+    :PLERR(PL_E_DCG)
+    sec
+    rts
+pdgdNo:
+    clc
     rts

@@ -10,6 +10,9 @@ setof(T, G, S) :- bagof(T, G, L), sort(L, S).
 retractall(H) :- retract((H :- _)), fail.
 retractall(_).
 listing :- listing(_).
+phrase(G, L) :- phrase(G, L, []).
+phrase(G, L, R) :- is_list(G), !, append(G, R, L).
+phrase(G, L, R) :- G =.. P, append(P, [L, R], P2), G2 =.. P2, call(G2).
 between(L, H, X) :- integer(X), !, L =< X, X =< H.
 between(L, H, X) :- L =< H, '$between'(L, H, X).
 '$between'(L, _, L).

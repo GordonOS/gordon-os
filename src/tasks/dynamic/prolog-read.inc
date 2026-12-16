@@ -36,12 +36,18 @@
 .const TOK_RB   = 7
 .const TOK_BAR  = 8
 .const TOK_DOT  = 9
+.const TOK_LBR  = 10                     // '{' (SHIFT+'*', $74)
+.const TOK_RBR  = 11                     // '}' (SHIFT+'^', $6A)
 
 //  the screen codes the reader's characters are: the C64 has no '|' key, so the bar
-//  is $5D (the vertical bar glyph gordon.fnt has there); the brackets are $1B and $1D
+//  is $5D (the vertical bar glyph gordon.fnt has there); the brackets are $1B and $1D;
+//  the braces are prolog.fnt's $74 and $6A (SHIFT+'*' and SHIFT+'^')
 .const PL_SCR_BAR = $5d
 .const PL_SCR_LB  = $1b
 .const PL_SCR_RB  = $1d
+.const PL_SCR_LBR = $74
+.const PL_SCR_RBR = $6a
+.const PL_SCR_AT  = $de                 // '@': prolog.fnt's glyph (SHIFT+'@')
 
 //  the operator table: 1 = xfx, 2 = xfy, 3 = yfx, 4 = fy, 5 = fx
 .const OT_XFX = 1
@@ -66,6 +72,7 @@ plReadInitAX:
     lda #0
     sta PL_S_HAVETOK
     sta PL_S_VN
+    sta PL_S_VBASE
     sta PL_S_SDEPTH
     sta PL_S_OPEXP               // the line starts where a term is expected
     sta PL_S_ARGSP
@@ -138,10 +145,27 @@ pigNo:
     clc
     rts
 
-//  plIsOp -- C=1 when atom A is an operator (either kind): the operators are the
-//  atoms 0 .. ATM_NOPS-1
-plIsOp:
+//  plOpRow -- the operator table's row of atom A
+//  Out: C=0: Y = the row; C=1: atom A is not an operator
+//  Clobbers: A, Y
+plOpRow:
     cmp #ATM_NOPS
+    bcc porRow
+    sbc #ATM_ATLT                // C=1
+    cmp #ATM_ATGE + 1 - ATM_ATLT
+    bcs porNo
+    adc #PL_OP_ATROW             // C=0
+porRow:
+    tay
+    clc
+porNo:
+    rts
+
+//  plIsOp -- C=1 when atom A is an operator (either kind): the atoms 0 .. ATM_NOPS-1
+//  and ATM_ATLT .. ATM_ATGE
+//  Clobbers: A, Y
+plIsOp:
+    jsr plOpRow
     bcs pioNo
     sec
     rts
@@ -155,9 +179,8 @@ pioNo:
 //  Clobbers: A, X, Y
 // ==========================================
 plOpFind:
-    cmp #ATM_NOPS
+    jsr plOpRow
     bcs pofNo
-    tay
     cpx #0
     bne pofPre
     lda plOpInType,y
@@ -264,55 +287,11 @@ plMkDone:
 pmoRet:
     rts
 
-// ==========================================
-//  plAtomsInit -- the atoms the interpreter knows by id
-//  Out: C=0. The table is empty when this runs, so each name in plAtomNames gets the id
-//  of its place in the list (ATM_*): the operators first, 0 .. ATM_NOPS-1, so an
-//  operator's id indexes its row in the operator tables. The names stay in the image --
-//  the name pool holds only the atoms the session interns.
-// ==========================================
-plAtomsInit:
-    :PLPTR(plzLP, plAtomNames)
-paiNext:
-    ldy #0
-    lda (plzLP),y
-    beq paiDone                  // the empty name ends the list
-    lda PL_S_ATOMCOUNT           // the entry's offset reaches the name where it is, in
-    jsr plAtomEnt                // the image: the offset is from the pool's base, so it
-    lda plzLP                    // wraps round 64 KB to it (plAtomSrcPtr adds it back)
-    sec
-    sbc plzBlock
-    sta plzTmp
-    lda plzLP+1
-    sbc plzBlock+1
-    sta plzTmp2
-    lda plzTmp
-    sec
-    sbc #<PL_ATOM_NAME
-    ldy #0
-    sta (plzPtr),y
-    lda plzTmp2
-    sbc #>PL_ATOM_NAME
-    iny
-    sta (plzPtr),y
-    inc PL_S_ATOMCOUNT
-paiSkip:
-    ldy #0                       // on past the name and its NUL
-    lda (plzLP),y
-    inc plzLP
-    bne *+4
-    inc plzLP+1
-    tax
-    bne paiSkip
-    jmp paiNext
-paiDone:
-    clc
-    rts
 
-//  the graphic alphabet of a symbolic atom: the backslash is $A0 (prolog.fnt's), the
-//  caret the C64's up-arrow key ($1E)
+//  the graphic alphabet of a symbolic atom: the backslash is $A0 and the at sign $DE
+//  (prolog.fnt's), the caret the C64's up-arrow key ($1E)
 plGraphic:
-    .byte $2b, $2d, $2a, $2f, $3c, $3e, $3d, $3a, $a0, $2e, $1e
+    .byte $2b, $2d, $2a, $2f, $3c, $3e, $3d, $3a, $a0, $2e, $1e, PL_SCR_AT
     .byte 0
 
 //  the atoms the interpreter knows by id, in id order (ATM_* in prolog-data.inc)
@@ -463,30 +442,45 @@ plAtomNames:
     .byte 0
     .text "listing"                    // 77
     .byte 0
+    .byte PL_SCR_AT, $3c, 0            // 78 @<  xfx 700
+    .byte PL_SCR_AT, $3e, 0            // 79 @>
+    .byte PL_SCR_AT, $3d, $3c, 0       // 80 @=<
+    .byte PL_SCR_AT, $3e, $3d, 0       // 81 @>=
+    .text "read"                       // 82
+    .byte 0
+    .byte $07, $05, $14, $60, $03, $08, $01, $12, 0 // 83 get_char
+    .byte $10, $15, $14, $60, $03, $08, $01, $12, 0 // 84 put_char
+    .byte PL_SCR_LBR, PL_SCR_RBR, 0    // 85 {}, a braced term's functor (not a built-in)
+    .text "phrase"                     // 86, a grammar's entry (the prelude's)
+    .byte 0
+    .byte $05, $0e, $04, $60, $0f, $06, $60, $06, $09, $0c, $05, 0 // 87 end_of_file
+    .byte $05, $0e, $04, $60, $0f, $06, $60, $0c, $09, $0e, $05, 0 // 88 end_of_line
     .byte 0
 
-//  the operator table, one row per operator atom: the type (0 = none) and the
-//  precedence x10, infix and prefix
+//  the operator table, one row per operator (plOpRow): the type (0 = none) and the
+//  precedence x10, infix and prefix; rows 0 .. 24 are the atoms 0 .. 24, rows 25 .. 28
+//  the atoms @< @> @=< @>=
 plOpInType:
     .byte OT_XFX, OT_XFX, OT_XFY, OT_XFY, OT_XFY, 0, OT_XFX, OT_XFX
     .byte OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX, OT_XFX
     .byte OT_XFX, OT_XFX, OT_YFX, OT_YFX, OT_YFX, OT_YFX, OT_YFX, OT_YFX
-    .byte OT_XFY
+    .byte OT_XFY, OT_XFX, OT_XFX, OT_XFX, OT_XFX
 plOpInPrec:
     .byte 120, 120, 110, 105, 100, 0, 70, 70
     .byte 70, 70, 70, 70, 70, 70, 70, 70
     .byte 70, 70, 50, 50, 40, 40, 40, 40
-    .byte 20
+    .byte 20, 70, 70, 70, 70
 plOpPreType:
     .byte 0, 0, 0, 0, 0, OT_FY, 0, 0
     .byte 0, 0, 0, 0, 0, 0, 0, 0
     .byte 0, 0, 0, OT_FY, 0, 0, 0, 0
-    .byte 0
+    .byte 0, 0, 0, 0, 0
 plOpPrePrec:
     .byte 0, 0, 0, 0, 0, 90, 0, 0
     .byte 0, 0, 0, 0, 0, 0, 0, 0
     .byte 0, 0, 0, 20, 0, 0, 0, 0
-    .byte 0
-.assert "prolog: the operator tables have one row per operator atom",
-        (plOpInPrec - plOpInType == ATM_NOPS && plOpPreType - plOpInPrec == ATM_NOPS &&
-         plOpPrePrec - plOpPreType == ATM_NOPS) ? 1 : 0, 1
+    .byte 0, 0, 0, 0, 0
+.const PL_OP_ROWS = ATM_NOPS + ATM_ATGE + 1 - ATM_ATLT
+.assert "prolog: the operator tables have one row per operator",
+        (plOpInPrec - plOpInType == PL_OP_ROWS && plOpPreType - plOpInPrec == PL_OP_ROWS &&
+         plOpPrePrec - plOpPreType == PL_OP_ROWS) ? 1 : 0, 1

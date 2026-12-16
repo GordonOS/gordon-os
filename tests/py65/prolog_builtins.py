@@ -9,6 +9,8 @@ corpus's format. What is checked, both directions where a built-in has two:
 * standard order: ==, \\==, compare/3 across kinds (variables < numbers < atoms <
   compounds; numbers by value; atoms by name; compounds by arity, name, arguments), and
   \\= leaving no binding behind;
+* @<, @>, @=< and @>= agree with compare/3 across every kind of term, read and write back
+  as operators (a @< b is '@<'(a, b)), and order '@' and the braces as ASCII does;
 * term construction: functor/3, arg/3, =../2 (each way), copy_term/2 (fresh, shared
   variables kept shared), term_variables/2;
 * findall/3 over a backtracking goal, and with no solution;
@@ -83,6 +85,25 @@ session([
     ("compare(O, f(a), f(a)).", "O = '='."),
     ("a \\= b.", "true."), ("f(X) \\= f(1).", "false."),
     ("f(X, 1) \\= f(2, 2), var(X).", "true."),
+])
+
+# the standard order's operators: each agrees with compare/3
+STD = [("X", "1"), ("1", "a"), ("a", "f(a)"), ("-5", "3"), ("abc", "abd"),
+       ("g(a)", "f(a,b)"), ("f(a,c)", "f(a,b)"), ("f(a)", "f(a)")]
+pairs = []
+for a, b in STD:
+    lt = STD.index((a, b)) < 6       # the first six are ordered a before b
+    eq = a == b
+    pairs += [("%s @< %s." % (a, b), "true." if lt else "false."),
+              ("%s @> %s." % (a, b), "true." if not lt and not eq else "false."),
+              ("%s @=< %s." % (a, b), "true." if lt or eq else "false."),
+              ("%s @>= %s." % (a, b), "true." if not lt else "false.")]
+session(pairs)
+session([
+    ("X = (a @< b), X =.. L.", "X = a@<b, L = ['@<',a,b]."),
+    ("X = '@>='(1, 2).", "X = 1@>=2."),
+    ("msort(['@', a, '{', '}', 'Z', '_'], L).", "L = ['@','Z','_',a,'{','}']."),
+    ("X @< Y, X == Y.", "false."),
 ])
 
 session([

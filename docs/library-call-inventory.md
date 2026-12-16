@@ -72,14 +72,14 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
 - 47 of them have at least one call site in the current source tree; 9 have
   none.
-- **325 total call sites** found across `src/`.
+- **328 total call sites** found across `src/`.
 
 ## By library
 
 | Library | Note | Calls | Total call sites |
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, lazy | 3 | 3 |
-| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 48 |
+| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 51 |
 | [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 43 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 30 |
@@ -136,12 +136,31 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
+| [`kReuWriteAt`](#kreuwriteat) | `$E102` | 17 | 10 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
 | [`kReuDelete`](#kreudelete) | `$E08A` | 16 | 8 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
-| [`kReuWriteAt`](#kreuwriteat) | `$E102` | 15 | 8 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
-| [`kReuCreate`](#kreucreate) | `$E0F9` | 9 | 6 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
+| [`kReuCreate`](#kreucreate) | `$E0F9` | 10 | 6 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
 | [`kReuRename`](#kreurename) | `$E0AB` | 5 | 4 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
 | [`kReuSave`](#kreusave) | `$E084` | 2 | 2 | Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area. |
 | [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
+
+### kReuWriteAt
+
+`$E102` — Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected.
+
+**17 calls** across 10 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/ehbasic.asm` | 4 |
+| `src/tasks/dynamic/musedit.inc` | 3 |
+| `src/tasks/dynamic/edit.inc` | 2 |
+| `src/tasks/dynamic/grpaint.inc` | 2 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/prolog-files.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovc.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovd.inc` | 1 |
 
 ### kReuDelete
 
@@ -160,37 +179,20 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 
-### kReuWriteAt
-
-`$E102` — Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected.
-
-**15 calls** across 8 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/ehbasic.asm` | 4 |
-| `src/tasks/dynamic/musedit.inc` | 3 |
-| `src/tasks/dynamic/edit.inc` | 2 |
-| `src/tasks/dynamic/grpaint.inc` | 2 |
-| `src/tasks/cmd/copy.inc` | 1 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/prolog-files.inc` | 1 |
-
 ### kReuCreate
 
 `$E0F9` — Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below).
 
-**9 calls** across 6 file(s):
+**10 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/tasks/dynamic/musedit.inc` | 2 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 2 |
 | `src/tasks/cmd/copy.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 
 ### kReuRename
 

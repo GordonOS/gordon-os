@@ -14,13 +14,23 @@ the design and its reasoning are in the overlays plan, which lives outside this 
 | Source | `src/libs/overlay.asm`; the task side and the constants in `src/tasks/overlay.inc` |
 | Size | 1,048 bytes of code — 5 pool pages |
 | Entries | `kOvInit` at `$CCFA` (call index 54), `kOvChange` at `$CCFD` (call index 55) |
-| Consumers | `ovltest` (the facility's self-test), `prolog` (eight pieces in `prolog.ovl`) |
+| Consumers | `ovltest` (the facility's self-test), `prolog` (ten pieces in `prolog.ovl`) |
 
 A task does not call the entries directly: the `OvManager` macro in
 `src/tasks/overlay.inc` assembles the task's glue (`init`, `ensure`, `reset`), its control
 block, the overlay files' names and its window, and the `OvEntry` stubs call `ensure`.
 `ensure` answers the common case — the overlay is already in the window — in the task,
 with one compare, and calls `kOvChange` only for a change.
+
+**GordonProlog is what the facility makes possible.** The interpreter
+([prolog.md](prolog.md)) is far larger than the pool could hold whole. Its resident core
+(the solver, unification, the heap, the built-in dispatch: 47 pages) stays in the image,
+and 15 KB of colder code is ten pieces in `prolog.ovl` taking turns in one 2 KB window:
+the reader, the writer, the database's record compiler, its compaction, the sorting
+built-ins, the term built-ins, the prelude's text, the garbage collector, the files, and
+the start-up with the grammar translator. A console line costs at most two changes (the
+reader, then the writer for the answer), and nothing changes once per inference, so the
+whole system runs in 112 of the pool's 115 pages at the speed of its resident core.
 
 ## Which tasks can use overlays
 
