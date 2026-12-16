@@ -161,7 +161,7 @@ Defined in `main.asm`. Stack images are in REU at `REU_STACK_BASE + task × 256`
 | `taskZpLen` | `MAX_TASKS` | ZP DMA region length (0 = skip DMA) |
 | `taskZpReuLo` | `MAX_TASKS` | REU shadow address low (precomputed at boot) |
 | `taskZpReuHi` | `MAX_TASKS` | REU shadow address high (precomputed at boot) |
-| `dataHeap` | 2 | Bump allocator next-free pointer ($1D40-$1FFF; `spawnCore` scavenges same-size buffers from dead slots before bumping) |
+| `dataHeap` | 2 | Bump allocator next-free pointer ($1D40-$1FFF; `spawnCore` scavenges a dead slot's buffer whose capacity covers the request before bumping) |
 | `dataHeapEnd` | 2 | End of data heap (`$2000`) |
 
 ### Frame State (per task, published)

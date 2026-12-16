@@ -51,11 +51,24 @@ and nothing else.
   SHIFT with `-`, `=`, `*`, up-arrow and `@` types `_`, `\`, `{`, `}` and `@` in every
   task; `setfont prolog` shows them in `edit` and `type`
 
+**Fixes**
+
+- a long session could not start `prolog`: the 704-byte instance heap still held dead
+  buffers (the shell's own commands, `basic` and a `musedit` pair leave sizes nothing
+  asks for again), and the spawn scavenge matched them on exact size. A dead slot's
+  buffer or an orphan free-list entry now serves any request its capacity covers, so
+  `run prolog` starts at the end of the smoke session (its entry is in
+  [docs/bugs.md](docs/bugs.md))
+
 **Tests**
 
 - seventeen py65 tests cover the reader, unification, the solver, the built-ins, the
   arithmetic, the console, the collector, the files, the limits, the database file,
   grammar rules, input and the font, and a corpus of programs checks every answer against reference answers
+- the VICE smoke session ends with `run prolog` (the banner, `X is 2 + 3 * 4.` answered
+  `X = 14.`, `halt.` back at the shell), `tests/py65/prolog_bench.py` times a benchmark
+  corpus — about 40 to 50 logical inferences a second — and `docs/prolog.md` records
+  the measurements
 
 ---
 
