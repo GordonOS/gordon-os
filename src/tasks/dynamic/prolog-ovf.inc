@@ -28,7 +28,7 @@ plOvFEntry:
 pfTab:
     .word pfMsg-1, pfSaveOpen-1, pfSaveDone-1, pfLoadOpen-1, pfLoadNext-1, pfListArg-1
     .word pfArgKeep-1, pfArgLine-1, pfHalt-1, pfLoadEnd-1, pfDbOpen-1
-    .word pfRead-1
+    .word pfRead-1, pfConLine-1
 
 // ==========================================
 //  pfMsg -- "? " and the message for PL_S_ERR (0: a line that did not read)
@@ -307,7 +307,9 @@ pflReady:
     rts
 
 //  pfLine -- the file's next line after the buffer's PL_S_LLEN bytes (a space between
-//  them), its leading spaces and its comment gone. C=1: the end of the file (PL_S_ERR = 0), or a line too
+//  them), its leading spaces and its comment gone. A '%' inside a block comment is the
+//  comment's: PL_S_BCO (plLineEnds: a /* still open) and the /* and */ on the line say
+//  where one is; plLineEnds blanks a block comment once it has closed. C=1: the end of the file (PL_S_ERR = 0), or a line too
 //  long for the buffer (PL_E_FSYN)
 pfLine:
     lda PL_S_FREC                // the bytes left: size - pos
@@ -395,11 +397,38 @@ pflnByte:
     iny
     jmp pflnEnd
 pflnChar:
+    ldx PL_S_BCO                 // inside a block comment: only its */ matters
+    bne pflnInC
     cmp #$27
-    bne pflnPct
+    bne pflnSl
     lda PL_S_WIK
     eor #1
     sta PL_S_WIK
+    jmp pflnNext
+pflnSl:
+    cmp #'/'                     // /* outside quotes opens a block comment: a '%' in
+    bne pflnPct                  //   it is the comment's, not the line's
+    ldx PL_S_WIK
+    bne pflnNext
+    iny
+    lda (dataPtr),y
+    dey
+    cmp #'*'
+    bne pflnNext
+    lda #1
+    bne pflnCSet                 // always
+pflnInC:
+    cmp #'*'
+    bne pflnNext
+    iny
+    lda (dataPtr),y
+    dey
+    cmp #'/'
+    bne pflnNext
+    lda #0
+pflnCSet:
+    sta PL_S_BCO
+    iny                          // past the comment mark's second character
     jmp pflnNext
 pflnPct:
     cmp #$25
@@ -803,7 +832,7 @@ pfRead:
     jsr plFreshLine
     :PLPTR(kPtr, plStrCont)
     jsr kPrintString
-    jsr plReadLine               // A = 0: nothing on it, or RUN/STOP
+    jsr pfReadLine               // A = 0: nothing on it, or RUN/STOP
     pha
     jsr kNewline
     pla
@@ -866,3 +895,100 @@ pfHide:
     jsr kReuDirPageDma           // write
     cli
     rts
+
+// ==========================================
+//  pfConLine -- the console's line: prolog.fnt put back first if another task's setfont
+//  changed the font while the session waited, then the line (pfReadLine's A)
+// ==========================================
+pfConLine:
+    lda PL_S_FONTON
+    beq pfReadLine
+    lda FONT_REC_LO              // the record still ours?
+    cmp PL_S_FONTOUR
+    bne pfclFont
+    lda FONT_REC_MID
+    cmp PL_S_FONTOUR+1
+    bne pfclFont
+    lda FONT_REC_HI
+    cmp PL_S_FONTOUR+2
+    beq pfReadLine
+pfclFont:
+    php                          // our three bytes back, under sei
+    sei
+    lda PL_S_FONTOUR
+    sta FONT_REC_LO
+    lda PL_S_FONTOUR+1
+    sta FONT_REC_MID
+    lda PL_S_FONTOUR+2
+    sta FONT_REC_HI
+    plp
+
+// ==========================================
+//  pfReadLine -- one clause or query, by the kernel's line editor
+//  kReadString (string.lib): echo, cursor keys, DEL, the blinking cursor and a
+//  NUL-terminated buffer; Y = length. Y = 0 means an empty line or that we do not own
+//  the keyboard, and the loop yields and reads again either way. A line that does not
+//  end its clause ('.' outside quotes and a comment) is continued: "|: " and the next
+//  line, after a space, in the same buffer -- up to its 127 characters. RUN/STOP breaks
+//  off what was typed, the lines before it in the clause too; the editor's other
+//  request keys (CRSR up and down, the left arrow) do nothing.
+//  Out: A = 0: the line holds nothing to read (blank, only a comment, or broken off)
+// ==========================================
+pfReadLine:
+    lda #0
+    sta PL_S_LLEN
+pfRlMore:
+    lda dataPtr                 // kPtr = the buffer, where the line goes on
+    clc
+    adc PL_S_LLEN
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    lda #PL_LINE_MAX
+    sec
+    sbc PL_S_LLEN
+    ora #$80                    // bit 7: the line-editor's request keys come back
+    tax
+    jsr kReadString             // Y = length; C=1: A = a request key's code
+    bcs pfRlKey
+    cpy #0
+    bne pfRlGot
+    lda #SYS_YIELD
+    jsr syscall                 // empty line or not focused: leave the CPU and read again
+    jmp pfRlMore
+pfRlKey:
+    cmp #4                      // not RUN/STOP: the same buffer resumes the line
+    bne pfRlMore
+    lda #0                      // RUN/STOP: the line goes, and the next starts afresh
+    sta readStrLost
+    tay
+    sta (dataPtr),y
+    rts                         // A = 0: nothing to read
+pfRlGot:
+    tya
+    clc
+    adc PL_S_LLEN
+    sta PL_S_LLEN
+    jsr plLineEnds              // C=1: the clause ends; A = 0: nothing in it
+    bcs pfRlDone
+    lda PL_S_LLEN               // no room for more: the reader will say so
+    cmp #PL_LINE_MAX - 1
+    bcs pfRlDone
+    tay
+    lda #$20                    // a space where the line broke, then the next line
+    sta (dataPtr),y
+    iny
+    lda #0
+    sta (dataPtr),y
+    sty PL_S_LLEN
+    jsr kNewline
+    lda #<plStrCont
+    sta kPtr
+    lda #>plStrCont
+    sta kPtr+1
+    jsr kPrintString
+    jmp pfRlMore
+pfRlDone:
+    rts
+

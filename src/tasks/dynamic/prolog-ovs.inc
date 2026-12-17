@@ -7,16 +7,15 @@
 //  table with the built-in names (which stay in the resident image: the table points at
 //  them), and the banner; 1 a grammar rule's translation (plDcgOv), which the resident
 //  plDbAssert asks for when overlay D meets a rule; 2 prolog.fnt installed at start, 3
-//  the font checked at every prompt, 4 the font put back at exit (PL_OS_*). None runs
+//  the font put back at exit (PL_OS_*). None runs
 //  per inference.
 
 plOvSEntry:
     cmp #PL_OS_DCG
     beq psDcg
     bcc plInitOv                 // PL_OS_INIT
-    cmp #PL_OS_FONTASSERT
+    cmp #PL_OS_FONTREST
     bcc psFont                   // PL_OS_FONT
-    :PLBEQ(plFontAssert)
     jmp plFontRestore            // PL_OS_FONTREST
 psDcg:
     jmp plDcgOv
@@ -827,15 +826,15 @@ pdglRet:
     rts
 
 // ==========================================
-//  the prolog.fnt switch: pfFont, plFontAssert, plFontRestore
+//  the prolog.fnt switch: pfFont, plFontRestore (the prompt's check is overlay F's
+//  pfConLine)
 //  The machine's font is a three-byte kernel record (FONT_REC_LO..HI) naming a file
 //  in the REU filesystem; the blitter reads the glyphs from there. The interpreter
 //  writes those three bytes and nothing else: no font file is ever written.
 //  pfFont (run once at start): resolve prolog.fnt, check it is a
 //    2 KB font, save the record in place (or gordon.fnt's when the record is already
 //    ours -- a killed session), install ours under sei; or say it is missing.
-//  plFontAssert: at every prompt, put our record back if it is not ours (the console
-//    calls it through overlay S).
+//  At every prompt overlay F's pfConLine puts our record back if it is not ours.
 //  plFontRestore: at exit, write the saved record back under sei.
 // ==========================================
 //  plFontSame -- Z=1 when the live record is plFonto's (PL_S_FONTOUR)
@@ -862,16 +861,6 @@ plFontInstall:
     lda PL_S_FONTOUR+2
     sta FONT_REC_HI
     plp
-    rts
-
-//  plFontAssert -- at the prompt: put our record back if it is not ours
-plFontAssert:
-    lda PL_S_FONTON
-    beq plFaDone
-    jsr plFontSame
-    beq plFaDone
-    jmp plFontInstall
-plFaDone:
     rts
 
 //  plFontRestore -- the saved record back into the kernel, under sei

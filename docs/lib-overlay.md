@@ -28,9 +28,10 @@ with one compare, and calls `kOvChange` only for a change.
 and 17 KB of colder code is ten pieces in `prolog.ovl` taking turns in one 2 KB window:
 the reader; the writer; assert, abolish and retract's unlink; the compaction with the
 file streams; the sorting built-ins; the term and character built-ins; the prelude's
-text; the garbage collector; the program files and `read/1`'s input; and the start-up
-with the font switch and the grammar translator. A console line costs at most three
-changes (the font check at the prompt, the reader, then the writer for the answer), and
+text; the garbage collector; the console's line reading with its font check, the
+program files and `read/1`'s input; and the start-up with the font switch and the
+grammar translator. A console line costs at most three changes (the line reading, the
+reader, then the writer for the answer), and
 nothing changes once per inference, so the
 whole system runs in 112 of the pool's 115 pages at the speed of its resident core.
 

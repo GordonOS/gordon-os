@@ -23,8 +23,9 @@ It could only exist on this OS:
   resident core (the solver, unification, the heap and the built-in dispatch)
   stays in memory, and 17 KB of colder code (the reader, the writer, the
   database's record compiler and its compaction, the sorting, term and
-  character built-ins, the garbage collector, the program files, the file
-  streams, the start-up with the font switch, and the grammar translator) is ten
+  character built-ins, the garbage collector, the console's line reading and
+  the program files, the file streams, the start-up with the font switch, and the
+  grammar translator) is ten
   overlay pieces taking turns in one 2 KB window, loaded by the OS's
   `overlay.lib` when they are needed. A query line changes the window three
   times at most, and nothing changes it once per inference, so the whole
@@ -167,8 +168,11 @@ How to type `_`, `\`, `|`, `[ ]`, `{ }`, `@` and `^` on the C64 is in
 A clause is a fact (`likes(mary, wine).`) or a rule
 (`happy(X) :- likes(X, wine).`) and ends with a full stop followed by a space,
 a `%` or the end of the line. `%` starts a comment that runs to the end of the
-line. A grammar rule is written `Head --> Body.` (see
-[Grammar rules](#grammar-rules)).
+line, and `/*` one that runs to the next `*/`, over as many lines as it takes; a
+`/*` inside a quoted atom is text, and comments do not nest. A grammar rule is
+written `Head --> Body.` (see [Grammar rules](#grammar-rules)).
+
+A name — an atom's or a variable's — has at most 15 characters.
 
 ### Operators
 
@@ -209,7 +213,7 @@ where the table below says otherwise.
 
 | Area | Supported |
 |---|---|
-| syntax | all of the term and clause syntax except strings, block comments and `0'c` (below) |
+| syntax | all of the term and clause syntax except strings and `0'c` (below) |
 | operators | the standard table, `@<` `@>` `@=<` `@>=` included; no `op/3` |
 | control | `,` `;` `->` `\+` `!` `call/1` `once/1` `not/1` `true` `fail` `halt` |
 | terms | the type tests, `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2`, `==`, `compare/3` |
@@ -237,7 +241,7 @@ clause references.
 - compound terms in functional form (`f(a, b)`) and with the operators of the
   table above, prefix and infix, with parentheses to group;
 - lists (`[a, b]`, `[H|T]`, `[]`) and curly terms (`{a, b}` is `'{}'((a, b))`);
-- `%` comments to the end of the line;
+- `%` comments to the end of the line, and `/* ... */` block comments, over lines;
 - the operator priorities and types of standard Prolog for every operator it
   has.
 
@@ -245,7 +249,6 @@ clause references.
 
 | Standard Prolog | Here |
 |---|---|
-| block comments `/* ... */` | not read: use `%` |
 | double-quoted strings `"abc"` | not read: use a list of atoms or a quoted atom |
 | character codes `0'a`, numbers in other bases (`0x1F`) | not read |
 | escapes in quoted atoms (`'\n'`) | not read: a quoted atom holds its characters as typed; use `nl` for a new line |
@@ -492,8 +495,8 @@ true.
 
 ## Programs in files
 
-A program is a text file with the extension `.pl`, one or more clauses, `%`
-comments and blank lines. A clause can go over several lines (up to 127
+A program is a text file with the extension `.pl`, one or more clauses, `%` and
+`/* */` comments and blank lines. A clause can go over several lines (up to 127
 characters in all, leading spaces not counted); two clauses can share a line.
 
 | Predicate | What it does |
@@ -552,8 +555,8 @@ T1 = sq(1,1), T2 = sq(2,4).
 
 At the end of an input file, `read/1` and `get_char/1` give `end_of_file`; a
 line's end is `end_of_line` to `get_char/1`. `read/1` reads a file as `consult`
-does: a term may go over several lines and two may share a line, and `%` comments
-and blank lines are passed over. A file Prolog writes is text like a saved
+does: a term may go over several lines and two may share a line, and comments and
+blank lines are passed over. A file Prolog writes is text like a saved
 program's (screen codes, each line ended by CR and NUL), so `type` and `edit`
 show it, and `see` reads it back.
 
@@ -675,6 +678,7 @@ first; using numbers or compound terms instead of new atoms saves entries.
 | nesting of an arithmetic expression | 32 levels | `? term too deep` |
 | elements in `sort`, `msort`, `keysort`, `=..` | 255 | `? bad argument` |
 | one query or clause | 127 characters | `? syntax error` |
+| a name (an atom's or a variable's) | 15 characters | `? syntax error` |
 | a program's name | 8 characters | `? bad file name` |
 | integers | 32 bits, signed | wraps around |
 

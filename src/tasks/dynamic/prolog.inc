@@ -78,10 +78,9 @@ prologMain:
     jsr plOvF
     bcc plLoopLine
 plLoop:
-    lda #PL_OS_FONTASSERT       // another task's setfont may not spoil the session
-    jsr plOvS
     jsr plPrompt
-    jsr plReadLine              // A = 0: nothing to read on it (blank, or a comment)
+    lda #PL_OF_LINE             // the font put back if another task changed it, then the
+    jsr plOvF                   // line: A = 0: nothing to read on it (blank, or a comment)
     cmp #0
     :PLBEQ(plLoopNext)
     jsr plIsHalt                // C = 1: the line was "halt."
@@ -342,88 +341,18 @@ plPrompt:
     sta kPtr+1
     jmp kPrintString
 
-// ==========================================
-//  plReadLine -- one line, by the kernel's line editor
-//  kReadString (string.lib): echo, cursor keys, DEL, the blinking cursor and
-//  a NUL-terminated buffer; Y = length. Y = 0 means an empty line or that we
-//  do not own the keyboard, and the shell's loop yields and re-reads either way.
-// ==========================================
-//  plReadLine -- one clause or query, by the kernel's line editor
-//  kReadString (string.lib): echo, cursor keys, DEL, the blinking cursor and a
-//  NUL-terminated buffer; Y = length. Y = 0 means an empty line or that we do not own
-//  the keyboard, and the loop yields and reads again either way. A line that does not
-//  end its clause ('.' outside quotes and a comment) is continued: "|: " and the next
-//  line, after a space, in the same buffer -- up to its 127 characters. RUN/STOP breaks
-//  off what was typed, the lines before it in the clause too; the editor's other
-//  request keys (CRSR up and down, the left arrow) do nothing.
-//  Out: A = 0: the line holds nothing to read (blank, only a comment, or broken off)
-// ==========================================
-plReadLine:
-    lda #0
-    sta PL_S_LLEN
-plRlMore:
-    lda dataPtr                 // kPtr = the buffer, where the line goes on
-    clc
-    adc PL_S_LLEN
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
-    lda #PL_LINE_MAX
-    sec
-    sbc PL_S_LLEN
-    ora #$80                    // bit 7: the line-editor's request keys come back
-    tax
-    jsr kReadString             // Y = length; C=1: A = a request key's code
-    bcs plRlKey
-    cpy #0
-    bne plRlGot
-    lda #SYS_YIELD
-    jsr syscall                 // empty line or not focused: leave the CPU and read again
-    jmp plRlMore
-plRlKey:
-    cmp #4                      // not RUN/STOP: the same buffer resumes the line
-    bne plRlMore
-    lda #0                      // RUN/STOP: the line goes, and the next starts afresh
-    sta readStrLost
-    tay
-    sta (dataPtr),y
-    rts                         // A = 0: nothing to read
-plRlGot:
-    tya
-    clc
-    adc PL_S_LLEN
-    sta PL_S_LLEN
-    jsr plLineEnds              // C=1: the clause ends; A = 0: nothing in it
-    bcs plRlDone
-    lda PL_S_LLEN               // no room for more: the reader will say so
-    cmp #PL_LINE_MAX - 1
-    bcs plRlDone
-    tay
-    lda #$20                    // a space where the line broke, then the next line
-    sta (dataPtr),y
-    iny
-    lda #0
-    sta (dataPtr),y
-    sty PL_S_LLEN
-    jsr kNewline
-    lda #<plStrCont
-    sta kPtr
-    lda #>plStrCont
-    sta kPtr+1
-    jsr kPrintString
-    jmp plRlMore
-plRlDone:
-    rts
-
 //  plLineEnds -- does the buffer end its clause? Outside quotes and before a '%', the last
 //  character that is not a space is '.', and the character right before it is not a
-//  symbol character (=.. and +. are symbols; = . is a '=' then the end).
+//  symbol character (=.. and +. are symbols; = . is a '=' then the end). A block comment
+//  (/* to */, outside quotes) is blanked to spaces, so the reader never sees one; one
+//  that has not closed yet means the clause goes on (PL_S_BCO = 1, which overlay F's
+//  file reader reads for the next line).
 //  Out: C=1 when it ends, or holds nothing (A = 0); C=0: it goes on
 plLineEnds:
     ldy #0
     sty plzTmp                  // 1 + the index of the last character that is not a space
     sty PL_S_TL                 // 1 = inside a quoted atom
+    sty PL_S_BCO                // 1 = a block comment is open at the end
 pleLoop:
     lda (dataPtr),y
     beq pleEnd
@@ -440,6 +369,45 @@ pleNotQ:
     beq pleEnd
     cmp #$20
     beq pleNext
+    cmp #'/'
+    bne pleChar
+    iny                         // '/*' opens a block comment
+    lda (dataPtr),y
+    dey
+    cmp #'*'
+    bne pleChar
+    sty plzTmp2                 // where it starts
+    iny
+pleCSeek:
+    iny
+    lda (dataPtr),y
+    beq pleCOpen                // not closed: the clause goes on
+    cmp #'*'
+    bne pleCSeek
+    iny
+    lda (dataPtr),y
+    dey
+    cmp #'/'
+    bne pleCSeek
+    iny                         // '*/': Y is its '/'
+    tya
+    tax
+    lda #$20                    // blanked, back to where it starts
+pleCBlank:
+    sta (dataPtr),y
+    cpy plzTmp2
+    beq pleCDone
+    dey
+    jmp pleCBlank
+pleCDone:
+    txa
+    tay
+    jmp pleNext
+pleCOpen:
+    lda #1
+    sta PL_S_BCO
+    clc                         // A <> 0: the clause goes on
+    rts
 pleChar:
     iny
     sty plzTmp

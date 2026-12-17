@@ -72,7 +72,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
 - 47 of them have at least one call site in the current source tree; 9 have
   none.
-- **335 total call sites** found across `src/`.
+- **338 total call sites** found across `src/`.
 
 ## By library
 
@@ -84,7 +84,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 30 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
-| [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 12 |
+| [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 15 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
 | [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 71 |
@@ -473,7 +473,7 @@ rejected.
 | File | Calls |
 |---|---:|
 | `src/tasks/cmd/format.inc` | 1 |
-| `src/tasks/dynamic/prolog.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 | `src/tasks/dynamic/shell.inc` | 1 |
 
 ### kStrcpy
@@ -557,28 +557,28 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kIpcPick`](#kipcpick) | `$FF87` | 6 | 1 | Read one byte from an IPC channel's ring (X = channel), non-blocking; C=1 when the channel is empty. |
-| [`kIpcPost`](#kipcpost) | `$FF84` | 6 | 1 | Send one byte to an IPC channel's ring (X = channel 0-3), blocking by yielding while that channel's ring is full. |
+| [`kIpcPick`](#kipcpick) | `$FF87` | 8 | 1 | Read one byte from an IPC channel's ring (X = channel), non-blocking; C=1 when the channel is empty. |
+| [`kIpcPost`](#kipcpost) | `$FF84` | 7 | 1 | Send one byte to an IPC channel's ring (X = channel 0-3), blocking by yielding while that channel's ring is full. |
 
 ### kIpcPick
 
 `$FF87` — Read one byte from an IPC channel's ring (X = channel), non-blocking; C=1 when the channel is empty.
 
-**6 calls** across 1 file(s):
+**8 calls** across 1 file(s):
 
 | File | Calls |
 |---|---:|
-| `src/tasks/cmd/ipctest.inc` | 6 |
+| `src/tasks/cmd/ipctest.inc` | 8 |
 
 ### kIpcPost
 
 `$FF84` — Send one byte to an IPC channel's ring (X = channel 0-3), blocking by yielding while that channel's ring is full.
 
-**6 calls** across 1 file(s):
+**7 calls** across 1 file(s):
 
 | File | Calls |
 |---|---:|
-| `src/tasks/cmd/ipctest.inc` | 6 |
+| `src/tasks/cmd/ipctest.inc` | 7 |
 
 ## sprite.lib
 

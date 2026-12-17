@@ -519,7 +519,7 @@ GordonProlog (`prolog.tsk`, relocatable, pinned) is the Prolog interpreter
 
 | Parameter | Value |
 |---|---|
-| Binary | `prolog.tsk` -- relocatable, flags `KF_RELOCATABLE | KF_NOT_EVICTABLE`; 12,031 B of resident code plus ten overlays in `prolog.ovl` (about 17 KB of cold code) behind a 2,048-byte window in the image |
+| Binary | `prolog.tsk` -- relocatable, flags `KF_RELOCATABLE | KF_NOT_EVICTABLE`; 11,988 B of resident code plus ten overlays in `prolog.ovl` (about 17 KB of cold code) behind a 2,048-byte window in the image |
 | Libraries | `string.lib`, `overlay.lib`, `fswrite.lib` -- all lazy, 18 pages (5 + 5 + 8) |
 | `kMalloc` blocks | three, 47 pages in all: the heap block (39 pages: the atom table, 3,328 cells of heap, the 416-byte live bitmap, the 512-byte trail, the 512-byte choice stack and the file streams' 41 bytes of state), the predicate table (4 pages, 120 records) and the environment stack (4 pages, 128 frames) |
 | Clause database | `prolog.db` -- a 64 KB hidden REU file the interpreter makes on its first run (not seeded); the clauses live there, not in C64 RAM |

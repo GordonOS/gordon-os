@@ -338,6 +338,7 @@
 .const PL_OF_LOADEND  = 9                   // load: no predicate waits for the file
 .const PL_OF_DBOPEN   = 10                  // start: prolog.db found or made, and empty
 .const PL_OF_READ     = 11                  // read/1: the next line from the keyboard, or clause from the input file
+.const PL_OF_LINE     = 12                  // the console's line (the font checked first)
 //  overlay C's functions (plOvC, A)
 .const PL_OC_COMPACT  = 0                   // prolog.db's compaction
 .const PL_OC_SEE      = 1                   // see/1 .. append/1: the file streams, 1 .. 7
@@ -353,8 +354,7 @@
 .const PL_OS_INIT       = 0                 // start: the blocks, the atoms, the banner
 .const PL_OS_DCG        = 1                 // a grammar rule's translation
 .const PL_OS_FONT       = 2                 // start: prolog.fnt installed
-.const PL_OS_FONTASSERT = 3                 // at the prompt: our font back if it is not ours
-.const PL_OS_FONTREST   = 4                 // at exit: the font this session found
+.const PL_OS_FONTREST   = 3                 // at exit: the font this session found
 
 //  an environment frame: the continuation is a chain of these, newest first
 .const PL_EF_GOAL  = 0                          // 2: the goal to run
@@ -485,6 +485,8 @@
 .label PL_S_RDVTOP = PL_S_RDVN + 1 // 1: ... and its PL_S_VARTOP
 .label PL_S_RDKEEP = PL_S_RDVTOP + 1 // 1: 1 = the line in the buffer is read's, not yet parsed
 .label PL_S_RDCH = PL_S_RDKEEP + 1 // 2: get_char's one-character name
+.label PL_S_BCO = PL_S_RDCH + 1 // 1 (shared): plLineEnds' "a block comment is open"; get_char and
+                                //   tell use the byte only inside their own call
 .const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17 + 6 + 17 + 34 + 6
 .label PL_S_USED  = plScratch + PL_SCRATCH_USED
 .const PL_SCRATCH_SIZE = PL_SCRATCH_USED        // the bytes prolog.inc reserves at plScratch

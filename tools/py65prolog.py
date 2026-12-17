@@ -763,6 +763,7 @@ class Session:
     def kOvChange(self):
         want = self.mpu.a
         block = self.mpu.x | (self.mpu.y << 8)
+        self.ovb_block = block
         for i in range(8):
             self.mem[KARG + i] = 0x99
         if not self.mem[block + OVB_OK]:
@@ -1109,6 +1110,13 @@ class Machine(Session):
             if steps > limit or self.exited:
                 raise RuntimeError("prolog: the task did not reach its prompt")
             self._step()
+        #  The prompt's kReadString is called from overlay F's line reader, so the
+        #  overlay entry is still counted on the stack: a test that calls the task's
+        #  routines from here stands where the console loop does, with no piece
+        #  entered, so the count goes back to 0 as the task's own reset sets it.
+        block = getattr(self, "ovb_block", None)
+        if block is not None:
+            self.mem[block + OVB_DEPTH] = 0
         self.booted = True
         return self
 

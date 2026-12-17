@@ -11,7 +11,7 @@
 > `jsr kSyscall` finds 1 call: `tools/assemble-tasks.asm` defines
 > `.const syscall = kSyscall`, and essentially every task calls it as
 > `jsr syscall`, not `jsr kSyscall`. Folding those in puts `kSyscall` in
-> **first place (246 calls)**. See the aliasing note in Methodology.
+> **first place (250 calls)**. See the aliasing note in Methodology.
 
 ## Methodology
 
@@ -97,14 +97,14 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1404 total call sites** found across `src/`.
+- **1409 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 246 | 59 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kNewline`](#knewline) | `$E00C` | 168 | 33 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
+| [`kSyscall`](#ksyscall) | `$E090` | 250 | 60 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kNewline`](#knewline) | `$E00C` | 169 | 33 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 143 | 38 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 105 | 22 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
@@ -163,15 +163,15 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **246 calls** across 59 file(s)
+``$E090`` — **250 calls** across 60 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
 | File | Calls |
 |---|---:|
+| `src/tasks/cmd/ipctest.inc` | 16 |
 | `src/tasks/dynamic/gortris.inc` | 14 |
 | `src/tasks/dynamic/musedit.inc` | 14 |
-| `src/tasks/cmd/ipctest.inc` | 13 |
 | `src/tasks/dynamic/grknoid.inc` | 10 |
 | `src/tasks/dynamic/godzi.inc` | 9 |
 | `src/tasks/dynamic/hnydemo.asm` | 9 |
@@ -193,10 +193,10 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/dynamic/bars.inc` | 4 |
 | `src/tasks/dynamic/clock.inc` | 4 |
 | `src/tasks/dynamic/maze.inc` | 4 |
-| `src/tasks/dynamic/prolog.inc` | 4 |
 | `src/tasks/dynamic/spirog.inc` | 4 |
 | `src/tasks/dynamic/sprdemo.inc` | 4 |
 | `src/tasks/dynamic/sprmult.inc` | 4 |
+| `src/libs/ipc.asm` | 3 |
 | `src/tasks/cmd/attrib.inc` | 3 |
 | `src/tasks/cmd/banner.inc` | 3 |
 | `src/tasks/cmd/compact.inc` | 3 |
@@ -212,8 +212,8 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/cmd/time.inc` | 3 |
 | `src/tasks/cmd/type.inc` | 3 |
 | `src/tasks/cmd/ws.inc` | 3 |
+| `src/tasks/dynamic/prolog.inc` | 3 |
 | `src/kernel/dynload.inc` | 2 |
-| `src/libs/ipc.asm` | 2 |
 | `src/tasks/cmd/ovltest.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/basicedit.inc` | 2 |
@@ -228,10 +228,11 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/cmd/keyrpt.inc` | 1 |
 | `src/tasks/cmd/sidrst.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovb2.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 
 ### kNewline
 
-``$E00C`` — **168 calls** across 33 file(s)
+``$E00C`` — **169 calls** across 33 file(s)
 
 Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row.
 
@@ -242,12 +243,11 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/cmd/type.inc` | 9 |
 | `src/tasks/cmd/dir.inc` | 8 |
 | `src/tasks/cmd/fstest.inc` | 6 |
+| `src/tasks/cmd/ipctest.inc` | 6 |
 | `src/tasks/cmd/time.inc` | 6 |
 | `src/tasks/cmd/attrib.inc` | 5 |
 | `src/tasks/cmd/format.inc` | 5 |
-| `src/tasks/cmd/ipctest.inc` | 5 |
 | `src/tasks/cmd/setfont.inc` | 5 |
-| `src/tasks/dynamic/prolog.inc` | 5 |
 | `src/tasks/cmd/del.inc` | 4 |
 | `src/tasks/cmd/kill.inc` | 4 |
 | `src/tasks/cmd/ovltest.inc` | 4 |
@@ -256,14 +256,15 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/cmd/ps.inc` | 4 |
 | `src/tasks/cmd/resume.inc` | 4 |
 | `src/tasks/dynamic/prolog-ovs.inc` | 4 |
+| `src/tasks/dynamic/prolog.inc` | 4 |
 | `src/tasks/dynamic/edit.inc` | 3 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 3 |
 | `src/tasks/cmd/copy.inc` | 2 |
 | `src/tasks/cmd/mouse.inc` | 2 |
 | `src/tasks/cmd/rename.inc` | 2 |
 | `src/tasks/cmd/speed.inc` | 2 |
 | `src/tasks/cmd/ws.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 2 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 2 |
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/mousetest.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
@@ -288,13 +289,13 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/cmd/rename.inc` | 6 |
 | `src/tasks/cmd/del.inc` | 5 |
 | `src/tasks/cmd/setfont.inc` | 5 |
-| `src/tasks/dynamic/prolog.inc` | 5 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 5 |
 | `src/tasks/cmd/compact.inc` | 4 |
 | `src/tasks/cmd/kill.inc` | 4 |
 | `src/tasks/cmd/pause.inc` | 4 |
 | `src/tasks/cmd/prio.inc` | 4 |
 | `src/tasks/cmd/resume.inc` | 4 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 4 |
+| `src/tasks/dynamic/prolog.inc` | 4 |
 | `src/kernel/libstubs.inc` | 3 |
 | `src/tasks/cmd/format.inc` | 3 |
 | `src/tasks/cmd/type.inc` | 3 |
