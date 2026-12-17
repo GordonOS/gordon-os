@@ -740,7 +740,7 @@ run prolog family      ← GordonProlog, with the family sample loaded
 ```
 
 - **`basic`** — EhBASIC v2.22p5 interpreter (`run basic` opens or creates
-  the persistent REU working file `basicwrk`, deleted on `EXIT`; C64
+  the persistent REU working file `basicwrk`, a hidden file deleted on `EXIT`; C64
   screen-editor navigation). BASIC is single-instance and large enough to
   evict other tasks while loaded. Adds `DIR` (list the REU FS) and
   `SAVE "name"` / `LOAD "name"` (exports/imports programs as `name.bas`;
@@ -750,8 +750,9 @@ run prolog family      ← GordonProlog, with the family sample loaded
   `run prolog family` to load a sample program first). Facts, rules and
   queries at a `?- ` prompt, `;` for the next answer, `halt.` to leave;
   grammar rules, `findall`/`bagof`/`setof`, `read/1` and `get_char/1`;
-  `consult`/`save`/`listing` of `.pl` files. Clauses live in `prolog.db`, a
-  64 KB REU file made on the first run. SHIFT with `-` `=` `*` up-arrow `@`
+  `see`/`tell`/`told` for files of data; `consult`/`save`/`listing` of
+  `.pl` files. Clauses live in `prolog.db`, a
+  64 KB REU file made on the first run and kept hidden. SHIFT with `-` `=` `*` up-arrow `@`
   types `_` `\` `{` `}` `@`. Full guide: [prolog.md](prolog.md).
 - **`edit`** — full-screen 25×40 text editor (see the `run edit` command
   above): insert/overwrite modes, two-way scrolling, document grows on
@@ -1061,6 +1062,9 @@ Options and a wildcard pattern can be combined in any order, e.g.
 
 - `/w` — wide: two columns per line
 - `/p` — paged: pauses every 24 lines
+- `/h` — hidden too: lists the files `attrib +h` hid, marked `h` after their
+  access letter (`llama01.anm rh $eb20`); every line then has a two-letter field,
+  and `/h /w` fills all 40 columns
 
 ![dir /w *.tsk: two columns, with a wildcard](img/dir-w.png)
 
@@ -1072,8 +1076,13 @@ Options and a wildcard pattern can be combined in any order, e.g.
 - `<pattern>` — wildcard filter (`*` matches any run, `?` any single
   character), e.g. `dir *.com` or `dir ?ir.*`
 
-A `*` straight after the size marks a read-only file (`basic.msg   $0456*`):
-the image was built with it, and `del` and `rename` refuse it — see `attrib`.
+Each line is the name, a letter for its access, and its size:
+`basic.msg   r $0456`. `r` marks a read-only file — the image's own files are, and
+`attrib +r` makes others so; `del` and `rename` refuse it — and `w` a writable one.
+A hidden file (`attrib +h`) is left out unless `/h` is given, and the count says
+how many files were listed. The programs' work files are hidden this way: BASIC's
+`basicwrk`, musedit's `<tune>.wrk` and `<tune>.wrs`, and Prolog's `prolog.db` and
+`prolog.out`.
 
 ### `del <pattern>`
 
@@ -1092,18 +1101,22 @@ chars, or missing argument), and `? <name> is read-only` for a file that
 carries the read-only bit — one line per file, and the file is left alone.
 `attrib -r <name>` clears the bit first.
 
-### `attrib [+r|-r] <pattern>`
+### `attrib [+r|-r|+h|-h] <pattern>`
 
-Show or set the filesystem's read-only attribute. Without `+r`/`-r` it lists
-the matching files and whether each one is read-only; `+r` makes them
-read-only (`del` and `rename` then refuse them — the protection an image's
-own files carry) and `-r` makes them writable again.
+Show or set the filesystem's attributes. Without an option it lists the matching
+files with whether each one is read-only and whether it is hidden. `+r` makes them
+read-only (`del` and `rename` then refuse them — the protection an image's own
+files carry) and `-r` makes them writable again. `+h` hides them: `dir` and
+BASIC's `DIR` leave them out (`dir /h` still lists them), and they open, run and
+load as before; `-h` shows them again.
 
 ```
 attrib                 list every file
 attrib *.spr           just the matching ones
 attrib +r notes.txt    protect it
 attrib -r notes.txt    and unprotected again
+attrib +h llama*       hide the animation chunks from dir
+attrib -h llama*       and show them again
 ```
 
 `<pattern>` is a wildcard like `dir`'s and `del`'s. Each matching file is
@@ -1112,10 +1125,11 @@ printed with its state:
 ```
 basic.msg    read-only
 notes.txt    writable
+llama00.anm  read-only, hidden
 ```
 
-Errors: `? not found` (nothing matched), `? attrib +r/-r <name>` (a bad
-option, or `+r`/`-r` with no name).
+Errors: `? not found` (nothing matched), `? attrib +r/-r/+h/-h <name>` (a bad
+option, or an option with no name).
 
 ### `compact`
 

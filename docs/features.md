@@ -71,11 +71,12 @@ new program would use.
 (`run prolog`) is a real Edinburgh Prolog written from scratch for the 6502: unification
 and backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar
 rules, `findall`/`bagof`/`setof`, the standard order of terms, 32-bit arithmetic,
-`read/1` and `get_char/1` for interactive programs, and `.pl` programs consulted, saved
-and listed as text. It exists because the OS does. The interpreter is far bigger than any
-task the pool could hold whole: 15 KB of its code is ten overlay pieces (the reader, the
-writer, the database's record compiler and its compaction, the sorting and term
-built-ins, the collector, the files, the start-up and the grammar translator) taking
+`read/1` and `get_char/1` for interactive programs, the Edinburgh file streams for files
+of data, and `.pl` programs consulted, saved and listed as text. It exists because the OS
+does. The interpreter is far bigger than any task the pool could hold whole: 17 KB of its
+code is ten overlay pieces (the reader, the writer, the database's record compiler and
+its compaction, the sorting, term and character built-ins, the collector, the program
+files, the file streams, the start-up and the grammar translator) taking
 turns in one 2 KB window through [`overlay.lib`](lib-overlay.md), so the whole system runs
 in 112 of the pool's 115 pages. Its clauses are compiled into records in a 64 KB REU file
 and fetched only when a call could match them, so a program holds thousands of clauses
@@ -295,7 +296,9 @@ See [lib-gfx.md](lib-gfx.md).
   fresh image from the task list and the project's data files.
 - **It is the loader's source.** Every `.tsk`, `.com` and `.lib` is a file here; the
   same API serves the shell's `dir`/`type`/`fsinfo`, the editor's
-  documents, the games' hi-score tables and BASIC's working file.
+  documents, the games' hi-score tables and BASIC's working file. A file can be
+  read-only (`del` and `rename` refuse it) and hidden (`dir` leaves it out); the
+  programs' work files are hidden.
 - **`format` gives you an empty one, `compact` reclaims the holes, `fstest` proves the
   bank boundary.** `compact check` is the same verify-and-measure shortened to a
   report -- it runs `compact`'s own Pass 1 and stops before any write, so a damaged
@@ -343,7 +346,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | | |
 |---|---|
 | **The system** | `shell` (reentrant), `edit`, `basic` — EhBASIC with bitmap-graphics commands and a persistent 64 KB REU working file |
-| **Languages** | `prolog` — **GordonProlog**, a full Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector and keyboard input; five sample programs (`family`, `hanoi`, `lists`, `maths`, `queens`). Full reference: [prolog.md](prolog.md) |
+| **Languages** | `prolog` — **GordonProlog**, a full Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector, keyboard input and files of data; five sample programs (`family`, `hanoi`, `lists`, `maths`, `queens`). Full reference: [prolog.md](prolog.md) |
 | **Games** | `gortris` (Tetris, with attract loop, level select and REU-file hi scores), `grknoid` (Arkanoid: paddle, ball, brick wall, five levels), `godzi` (the two-mode sprite demo). Full reference: [gortris.md](gortris.md) and [grknoid.md](grknoid.md) |
 | **Graphics** | `spirog` (integer spirograph, presets, single shapes or a montage), `gfxdemo`, `fpdemo` (a graphics demo for `fp.lib`: a sine and cosine wave drawn pixel by pixel across the full bitmap), `sprdemo` (eight sprite balls with real collision), `sprmult` (sixteen virtual sprites on the eight hardware slots, drawn through raster splits), and `ticker`/`pan`/`bars` (the smooth-scroll demos) |
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |

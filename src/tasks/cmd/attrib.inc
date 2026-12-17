@@ -2,14 +2,16 @@
 //  attrib.inc -- REU-FS attribute body
 // ==========================================
 //  "attrib <pattern>" lists the matching files and says whether each is
-//  read-only; "attrib +r <pattern>" makes them read-only and
-//  "attrib -r <pattern>" makes them writable again. The pattern is a
+//  read-only and whether it is hidden; "attrib +r <pattern>" makes them
+//  read-only and "attrib -r <pattern>" writable again; "attrib +h <pattern>"
+//  hides them from dir and BASIC's DIR (dir /h still lists them) and
+//  "attrib -h <pattern>" shows them again. The pattern is a
 //  wildcard like dir's and del's ('*' any run, '?' any single character); a
 //  bare name is an exact match, and no pattern at all lists every file.
 //  The read-only bit is the directory entry's flags bit 6
 //  (REU_FS_F_READONLY): kReuDelete and kReuRename refuse an entry that
 //  carries it, so a system file cannot be deleted by accident until the user
-//  clears the bit here.
+//  clears the bit here. The hidden bit is flags bit 5 (REU_FS_F_HIDDEN).
 //  attrib writes the entry itself through the resident kReuDirPageDma -- the
 //  same read-modify-write window compact uses -- so neither the kernel nor a
 //  library has an entry for it:
@@ -17,18 +19,19 @@
 //  taskParent/reuFsEnabled/reuDirBuf come from src/tasks/kernel-data.inc
 //  (imported globally by tools/assemble-tasks.asm).
 
-.const AT_MODE   = 0    // 1 byte:  0 show, 1 set (+r), 2 clear (-r)
+.const AT_MODE   = 0    // 1 byte:  0 show, 1 set (+r/+h), 2 clear (-r/-h)
 .const AT_IDX    = 1    // 1 byte:  entry index lo
 .const AT_IDXHI  = 2    // 1 byte:  entry index hi (0..1)
-.const AT_RO     = 3    // 1 byte:  the entry's read-only bit (REU_FS_F_READONLY or 0)
+.const AT_RO     = 3    // 1 byte:  the entry's read-only and hidden bits
 .const AT_CNT    = 4    // 1 byte:  files matched
 .const AT_NAM    = 5    // 12 bytes: entry name buffer (kReuDirEntry)
 .const AT_PAT    = 17   // 12 bytes: wildcard pattern + null
 .const AT_PAGE   = 29   // 1 byte:  directory page of the matched entry
 .const AT_EOFF   = 30   // 1 byte:  entry offset within that page
 .const AT_PAD    = 31   // 1 byte:  spaces still to print after the name
+.const AT_BIT    = 32   // 1 byte:  the bit +/- sets or clears (REU_FS_F_READONLY or _HIDDEN)
 
-.const AT_RO_CLR = $BF  // all flags bits but REU_FS_F_READONLY
+.const AT_SHOWN  = REU_FS_F_READONLY | REU_FS_F_HIDDEN
 
 attrib:
     // owner = taskParent[own slot] (the shell)
@@ -83,11 +86,18 @@ atMinus:
 atOptR:
     inx
     lda cmdArgsBuf,x
-    cmp #'r'
-    beq atOptSk
+    ora #$40                    // r or R, h or H
+    ldy #REU_FS_F_READONLY
     cmp #'R'
-    beq atOptSk
+    beq atOptBit
+    ldy #REU_FS_F_HIDDEN
+    cmp #'H'
+    beq atOptBit
     jmp atUsage                 // "+x" is not an option
+atOptBit:
+    tya
+    ldy #AT_BIT
+    sta (dataPtr),y
 atOptSk:
     inx
     lda cmdArgsBuf,x
@@ -157,9 +167,10 @@ atEntry:
     bcc atMatch
     jmp atNext                  // empty/deleted -> skip
 atMatch:
-    // keep the read-only bit first: kStrcmp clobbers kArg (it is in kArg+2)
+    // keep the read-only and hidden bits first: kStrcmp clobbers kArg (they
+    // are in kArg+2)
     lda kArg+2
-    and #REU_FS_F_READONLY
+    and #AT_SHOWN
     ldy #AT_RO
     sta (dataPtr),y
     // wildcard match: kPtr = name, srcPtr = pattern
@@ -195,7 +206,7 @@ atNext:
     sta (dataPtr),y
     jmp atLoop
 
-// --- atApply -- set or clear the entry's read-only bit ---
+// --- atApply -- set or clear the entry's read-only or hidden bit (AT_BIT) ---
 //  idx -> page and in-page offset, then one SEI window around the page
 //  read, the flags change and the page write: the context switch drives the
 //  same REU registers and reuDirBuf is shared, so the buffer must not be
@@ -232,15 +243,18 @@ atPageOk:
     lda (dataPtr),y
     cmp #1
     beq atSetBit
-    lda reuDirBuf,x
-    and #AT_RO_CLR              // clear the read-only bit
+    ldy #AT_BIT
+    lda (dataPtr),y
+    eor #$ff
+    and reuDirBuf,x             // clear the bit
     jmp atPutBit
 atSetBit:
-    lda reuDirBuf,x
-    ora #REU_FS_F_READONLY
+    ldy #AT_BIT
+    lda (dataPtr),y
+    ora reuDirBuf,x             // set the bit
 atPutBit:
     sta reuDirBuf,x
-    and #REU_FS_F_READONLY      // what the entry now says, for the line below
+    and #AT_SHOWN               // what the entry now says, for the line below
     ldy #AT_RO
     sta (dataPtr),y
     ldy #AT_PAGE
@@ -250,8 +264,8 @@ atPutBit:
     cli
     jmp atShow
 
-// --- atPrintLine -- one line: name padded to 11, then its attribute ---
-//  Name at AT_NAM, read-only bit at AT_RO. Clobbers A, X, Y, kPtr, kArg.
+// --- atPrintLine -- one line: name padded to 11, then its attributes ---
+//  Name at AT_NAM, read-only and hidden bits at AT_RO. Clobbers A, X, Y, kPtr, kArg.
 atPrintLine:
     lda dataPtr; clc; adc #AT_NAM; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
@@ -284,6 +298,7 @@ atPlPad:
 atPlWord:
     ldy #AT_RO
     lda (dataPtr),y
+    and #REU_FS_F_READONLY
     beq atPlRw
     lda #<atRoStr
     sta kPtr
@@ -297,8 +312,17 @@ atPlRw:
     sta kPtr+1
 atPlPrint:
     jsr kPrintString
-    jsr kNewline
-    rts
+    ldy #AT_RO
+    lda (dataPtr),y
+    and #REU_FS_F_HIDDEN
+    beq atPlEol
+    lda #<atHidStr
+    sta kPtr
+    lda #>atHidStr
+    sta kPtr+1
+    jsr kPrintString
+atPlEol:
+    jmp kNewline                // tail call
 
 atDone:
     ldy #AT_CNT
@@ -328,8 +352,9 @@ atUnlock:
     jsr syscall                 // exit -- never returns
 
 .encoding "screencode_mixed"
-atUsageStr: .text "? attrib +r/-r <name>"; .byte 0
+atUsageStr: .text "? attrib +r/-r/+h/-h <name>"; .byte 0
 atNoFs:     .text "no fs";                 .byte 0
 atNf:       .text "? not found";           .byte 0
 atRoStr:    .text "  read-only";           .byte 0
 atRwStr:    .text "  writable";            .byte 0
+atHidStr:   .text ", hidden";              .byte 0

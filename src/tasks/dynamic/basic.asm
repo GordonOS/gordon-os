@@ -140,25 +140,30 @@ bmOpened:
     //  Single fixed workspace file "basicwrk": reused when it exists,
     //  created (65535 bytes) otherwise. kReuOpen writes the 5-byte
     //  record over dataPtr+0..4.
-    lda #<msgWorkName; sta kArg
-    lda #>msgWorkName; sta kArg+1
-    lda dataPtr; sta kPtr       // record buffer = instance buffer
-    lda dataPtr+1; sta kPtr+1
+basicOpen:
+    jsr basicWork
     jsr kReuOpen
     bcc basicWorkOk
-    lda #<msgWorkName; sta kArg // not found -- create it (65535 bytes)
-    lda #>msgWorkName; sta kArg+1
+    jsr basicWork               // not found -- create it (65535 bytes), then open it
     lda #$ff; sta kArg+2
     sta kArg+3
     jsr kReuCreate
-    lda #<msgWorkName; sta kArg
-    lda #>msgWorkName; sta kArg+1
-    lda dataPtr; sta kPtr
-    lda dataPtr+1; sta kPtr+1
-    jsr kReuOpen
-    bcc basicWorkOk
+    bcc basicOpen
     brk                         // no working file: killed through the BRK path
 basicWorkOk:
+    jsr basicWork               // the work file is hidden: dir does not list it. Under
+    //  SEI from the lookup on, the directory page kReuFindFile read is still in
+    //  reuDirBuf: the entry is changed there and the page written back
+    sei
+    jsr kReuFindFile             // A = its directory page, Y = its entry's offset in it
+    pha
+    lda reuDirBuf,y
+    ora #REU_FS_F_HIDDEN
+    sta reuDirBuf,y
+    pla
+    sec
+    jsr kReuDirPageDma           // write
+    cli
     //  BASIC is single-instance, so reuse fioBuf as the executing-line
     //  cache instead of spending a pool page that filesys.lib needs.
     ldy #5
@@ -177,6 +182,14 @@ basicWorkOk:
 
     // Fallback if EhBASIC somehow returns
     lda #SYS_EXIT; jsr syscall         // exit
+
+//  basicWork -- kArg = the work file's name, kPtr = its record (the instance buffer)
+basicWork:
+    lda #<msgWorkName; sta kArg
+    lda #>msgWorkName; sta kArg+1
+    lda dataPtr; sta kPtr       // record buffer = instance buffer
+    lda dataPtr+1; sta kPtr+1
+    rts
 
 // --- Strings ---
 msgMsgName:

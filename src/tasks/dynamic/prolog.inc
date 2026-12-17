@@ -65,8 +65,8 @@ prologMain:
     lda #0                      // the kMalloc blocks, the region pointers, the atoms (S)
     jsr plOvS
     :PLBCS(plExit)                  // no block: nothing to interpret with, leave
-    lda #PL_OF_FONT             // install prolog.fnt (the three-byte record only)
-    jsr plOvF
+    lda #PL_OS_FONT             // install prolog.fnt (the three-byte record only)
+    jsr plOvS
     lda #PL_OF_DBOPEN           // prolog.db, empty: the clauses' store
     jsr plOvF
     :PLBCS(plExit)
@@ -78,7 +78,8 @@ prologMain:
     jsr plOvF
     bcc plLoopLine
 plLoop:
-    jsr plFontAssert            // another task's setfont may not spoil the session
+    lda #PL_OS_FONTASSERT       // another task's setfont may not spoil the session
+    jsr plOvS
     jsr plPrompt
     jsr plReadLine              // A = 0: nothing to read on it (blank, or a comment)
     cmp #0
@@ -98,6 +99,7 @@ plLoopLine:
     sta PL_S_ERR
     sta PL_S_GCTRY
     sta PL_S_RDKEEP
+    sta PL_S_OUTF                // the screen, whatever a query that stopped left
 plLoopRead:
     jsr plReadInit
     jsr plReadTerm
@@ -261,7 +263,11 @@ plNoOv:
     jsr kPrintString
     jsr kNewline
 plExit:
-    jsr plFontRestore           // the font this session found, into the record
+    lda PL_S_FONTON             // installed: overlay S puts the font this session
+    beq plExGo                  // found back into the record
+    lda #PL_OS_FONTREST
+    jsr plOvS
+plExGo:
     lda #SYS_EXIT
     jsr syscall                 // hands the display away and frees our surface
     jmp plExit                  // never reached
@@ -500,69 +506,6 @@ plIsHalt:
     lda #>plHalt
     sta plzPtr+1
     jmp plLineIs
-
-// ==========================================
-//  the prolog.fnt switch: plFontPush, plFontAssert, plFontRestore
-//  The machine's font is a three-byte kernel record (FONT_REC_LO..HI) naming a file
-//  in the REU filesystem; the blitter reads the glyphs from there. The interpreter
-//  writes those three bytes and nothing else: no font file is ever written.
-//  plFontPush (overlay F, pfFont, run once at start): resolve prolog.fnt, check it is a
-//    2 KB font, save the record in place (or gordon.fnt's when the record is already
-//    ours -- a killed session), install ours under sei; or say it is missing.
-//  plFontAssert: at every prompt, put our record back if it is not ours.
-//  plFontRestore: at exit, write the saved record back under sei.
-// ==========================================
-//  plFontSame -- Z=1 when the live record is plFonto's (PL_S_FONTOUR)
-plFontSame:
-    lda FONT_REC_LO
-    cmp PL_S_FONTOUR
-    bne plFsDiff
-    lda FONT_REC_MID
-    cmp PL_S_FONTOUR+1
-    bne plFsDiff
-    lda FONT_REC_HI
-    cmp PL_S_FONTOUR+2
-plFsDiff:
-    rts
-
-//  plFontInstall -- our three bytes into the record, under sei
-plFontInstall:
-    php
-    sei
-    lda PL_S_FONTOUR
-    sta FONT_REC_LO
-    lda PL_S_FONTOUR+1
-    sta FONT_REC_MID
-    lda PL_S_FONTOUR+2
-    sta FONT_REC_HI
-    plp
-    rts
-
-//  plFontAssert -- at the prompt: put our record back if it is not ours
-plFontAssert:
-    lda PL_S_FONTON
-    beq plFaDone
-    jsr plFontSame
-    beq plFaDone
-    jmp plFontInstall
-plFaDone:
-    rts
-
-//  plFontRestore -- the saved record back into the kernel, under sei
-plFontRestore:
-    lda PL_S_FONTON
-    beq plFrDone
-    php
-    sei
-    lda PL_S_FONTREST
-    sta FONT_REC_LO
-    lda PL_S_FONTREST+1
-    sta FONT_REC_MID
-    lda PL_S_FONTREST+2
-    sta FONT_REC_HI
-    plp
-plFrDone:
-    rts
 
 // ==========================================
 //  plAllocCells -- n contiguous cells from the top of the heap
@@ -1491,11 +1434,11 @@ pdaxDone:
     pla
     rts
 plDbAbolish:
-    lda #1                      // C's: rare
-    jmp plOvC
+    lda #PL_OD_ABOLISH          // D's
+    jmp plOvD
 plDbUnlinkFind:
-    lda #2                      // C's
-    jmp plOvC
+    lda #PL_OD_UNLINK           // D's
+    jmp plOvD
 //  plGc -- a collection, from the site A (PL_G_*: which roots are live there)
 //  Out: C=0; C=1: overlay G would not load (PL_S_ERR = PL_E_OVL)
 plGc:

@@ -21,7 +21,7 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
   loaded from the REU FS as `<word>.com` — 26 command binaries, listed in the layout table
   below
 - EhBASIC v2.22p5 interpreter loaded on demand via `run basic` (nominal origin `$5000`, relocatable; floating point; persistent 64 KB REU working-file program RAM `basicwrk` — reused if present, created if absent, deleted on `EXIT`; `run basic` twice → `? already running`; full-screen bitmap line editor in `src/tasks/dynamic/basicedit.inc` with C64 screen-editor navigation and multi-row wrapped-line RETURN). See [gordonbasic.md](gordonbasic.md) for the Gordon Basic language reference.
-- GordonProlog loaded on demand via `run prolog` — an Edinburgh Prolog interpreter, the largest task in the image and the main user of `overlay.lib`: a resident core of 47 pages (the solver, unification, the heap and the built-in dispatch) and ten overlay pieces (15 KB) in `prolog.ovl` sharing one 2 KB window; three `kMalloc` blocks (47 pages: the heap and its collector's bitmap, the atom table, the trail and the choice stack in one; the predicate table; the environment stack); its clause database is `prolog.db`, a 64 KB REU file of compiled records. See [prolog.md](prolog.md).
+- GordonProlog loaded on demand via `run prolog` — an Edinburgh Prolog interpreter, the largest task in the image and the main user of `overlay.lib`: a resident core of 47 pages (the solver, unification, the heap and the built-in dispatch) and ten overlay pieces (17 KB) in `prolog.ovl` sharing one 2 KB window; three `kMalloc` blocks (47 pages: the heap and its collector's bitmap, the atom table, the trail and the choice stack in one; the predicate table; the environment stack); its clause database is `prolog.db`, a 64 KB REU file of compiled records, and an output file's text collects in `prolog.out` until `told` writes it. See [prolog.md](prolog.md).
 - **Frame service and raster splits from the NMI** — CIA #2 timer A (one NMI per frame, in
   the lines no screen shows) counts `frameCount`, applies the display owner's colours, commits
   the sprite shadow and runs the displayed task's fine scroll and **frame hook**; timer B is a
@@ -82,7 +82,7 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 | `tasks/cmd/pause.asm` | `pause <id>` command — suspends a task; a swapped or dead task is left alone (its state byte is the only record that its pages went back) |
 | `tasks/cmd/resume.asm` | `resume <id>` command — resumes a paused task |
 | `tasks/cmd/prio.asm` | `prio <id> <0-5>` command — sets a task's scheduling priority; `0` routes to `sysPause` rather than writing the state byte itself |
-| `tasks/cmd/dir.asm` | `dir` command — the REU FS directory: names, sizes and free space, with `/w` for two columns, `/p` to page and a wildcard pattern filter |
+| `tasks/cmd/dir.asm` | `dir` command — the REU FS directory: names, access (`r` read-only, `w` writable), sizes and free space, with `/w` for two columns, `/p` to page and a wildcard pattern filter |
 | `tasks/cmd/format.asm` | `format` command — formats the REU filesystem (y/n confirm) |
 | `tasks/cmd/type.asm` | `type <file>` command — prints a file's contents to the shell |
 | `tasks/cmd/setfont.asm` | `setfont <name>` command — loads `<name>.fnt` from the REU FS into the font buffer |

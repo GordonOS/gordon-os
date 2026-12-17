@@ -89,11 +89,14 @@
 .const REU_FS_SIGNATURE = $A5
 
 // --- REU filesystem directory entry flags (byte 0 of a 32-byte entry) ---
-//  The only flags there are: a tombstone keeps its extent for compact, and a
-//  read-only entry is one the image was built with -- kReuDelete and kReuRename
-//  refuse it, so the files a task or the kernel reads cannot be deleted by
-//  accident. tools/build-reu.ps1 sets it at seeding; nothing on the machine does.
+//  The only flags there are: a tombstone keeps its extent for compact, a hidden
+//  entry is left out of a listing (attrib +h/-h), and a read-only entry is one
+//  kReuDelete and kReuRename refuse, so the files a task or
+//  the kernel reads cannot be deleted by accident. tools/build-reu.ps1 sets it on
+//  the files an image is built with, and attrib.com sets and clears it on the
+//  machine. It does not guard kReuWriteAt: a file record carries no flags.
 .const REU_FS_F_DELETED  = $80
+.const REU_FS_F_HIDDEN   = $20   // dir and BASIC's DIR leave it out; dir /h shows it
 .const REU_FS_F_READONLY = $40
 
 // --- Dynamic task loader ---

@@ -9359,11 +9359,8 @@ aa_end_basic:
 //  crash bypasses this path, so the workspace file survives to be
 //  reused on the next run.
 lab_exit:
-    lda #<msgWorkName           // remove the workspace file
-    sta kArg                    // (no-op if it is already gone)
-    lda #>msgWorkName
-    sta kArg+1
-    jsr kReuDelete
+    jsr basicWork               // remove the workspace file
+    jsr kReuDelete              // (no-op if it is already gone)
     lda #SYS_EXIT
     jsr syscall                 // exit -- never returns
     jmp lab_exit                // safety (unreachable)
@@ -9372,10 +9369,10 @@ lab_exit:
 //  lab_dir -- DIR command: list REU filesystem entries
 // ==========================================
 //  Iterates kReuDirEntry from index 1 until the first empty slot,
-//  printing each name padded to 11 columns, an extra space, then its
-//  size in right-aligned decimal bytes (5-char field) and a '*' when the
-//  entry is read-only (flags bit 6). Slot 0 is the "(free)" meta entry
-//  and is skipped.
+//  printing each name padded to 11 columns, a space, its access letter
+//  (r read-only, flags bit 6; w writable), a space, then its size in
+//  right-aligned decimal bytes (5-char field). Slot 0 is the "(free)"
+//  meta entry and is skipped, and so is a hidden entry (flags bit 5).
 lab_dir:
     beq   lab_dir_entry      // if end of statement, proceed
     rts                      // not end -- defer to interpreter
@@ -9398,6 +9395,9 @@ lab_dir_go:
     ldx   dirIdxHi
     jsr   kReuDirEntry       // C=0 entry (name->buf, size->kArg/kArg+1); C=1 empty
     bcs   lab_dir_rt         // end of directory
+    lda   kArg+2             // a hidden entry is not listed
+    and   #REU_FS_F_HIDDEN
+    bne   lab_dir_next
     lda   kArg               // stash size (kPrintString/kPrintChar clobber kArg)
     sta   dirSizeLo
     lda   kArg+1
@@ -9421,19 +9421,24 @@ lab_dir_ngot:
     sta   dirPad
     jsr   kPrintString      // print name (clobbers kPtr/kArg)
     jsr   lab_dir_pado      // pad the name out to 11 columns
-    lda   #$20              // extra space: longest name never touches size
+    lda   #$20              // a space, the access letter, a space
+    jsr   kPrintChar
+    pla                     // read-only flag back (0 or REU_FS_F_READONLY)
+    beq   lab_dir_w
+    lda   #$12              // 'r': read-only
+    .byte $2c               // bit abs: skips the next lda
+lab_dir_w:
+    lda   #$17              // 'w': writable
+    jsr   kPrintChar
+    lda   #$20
     jsr   kPrintChar
     jsr   lab_dir_sizepad   // dirPad = 5 - decimal digits
     jsr   lab_dir_pado      // right-align the size column
     lda   dirSizeHi
     ldx   dirSizeLo
     jsr   lab_295e          // print decimal size (A=hi, X=lo)
-    pla                     // read-only flag back (0 or REU_FS_F_READONLY)
-    beq   lab_dir_crlf
-    lda   #'*'
-    jsr   kPrintChar
-lab_dir_crlf:
     jsr   lab_crlf          // newline
+lab_dir_next:
     inc   dirIdx
     bne   lab_dir_lp        // loop (entries are 1..511)
     inc   dirIdxHi

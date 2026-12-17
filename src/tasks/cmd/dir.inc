@@ -1,12 +1,20 @@
 // ==========================================
 //  dir.inc -- REU-FS directory listing body
 // ==========================================
-//  Prints name + size for each FS entry (skipping slot 0), then a
-//  footer "N file(s) $xxxx free". Uses dataPtr scratch instead
+//  Prints name, its access letter and size for each FS entry (skipping
+//  slot 0 and hidden entries): "basic.tsk   r $3e00" -- the name padded to
+//  11, a space, w (writable) or r (read-only), a space, the size. Then a
+//  footer "N file(s) $xxxx free", counting the entries listed. Uses dataPtr scratch instead
 //  of kArg+7 so it does not depend on kArg surviving kReuDirEntry
 //  (which clobbers kArg+2..kArg+7).
 //  Options (from cmdArgsBuf):
-//    /w -- wide: two 17-char columns per line, two spaces between
+//    /w -- wide: two 19-char columns per line, one space between (39
+//         characters: a 40th would leave the cursor past the last column)
+//    /h -- hidden too: hidden entries are listed, and every entry's access
+//         field is two letters, w or r then h or a space ("llama01.anm rh
+//         $eb20"): 20 wide, so /h /w fills all 40 columns with no gap, and the
+//         line's newline is left out when the 40th character has already moved
+//         the cursor to the next line
 //    /p -- paged: every 24 lines print "press any key to continue..."
 //         and wait for a keypress (consumed from the keyboard ring
 //         buffer under SEI -- a command task never owns kbFocus, so
@@ -29,6 +37,8 @@
 .const DIR_PATTERN = 24         // 12 bytes: wildcard pattern + null
 .const DIR_IDXHI   = 36         // 1 byte:  entry index hi (0..1)
 .const DIR_RO      = 37         // 1 byte:  entry flags & REU_FS_F_READONLY
+.const DIR_HID     = 38         // 1 byte:  1 = /h, hidden entries listed
+.const DIR_HB      = 39         // 1 byte:  entry flags & REU_FS_F_HIDDEN
 
 dir:
     // owner = taskParent[own slot] (the shell)
@@ -64,6 +74,8 @@ dirGo:
     sta (dataPtr),y             // mode = plain
     ldy #DIR_LINES
     sta (dataPtr),y             // page line counter = 0
+    ldy #DIR_HID
+    sta (dataPtr),y             // hidden entries left out
     ldy #DIR_PATTERN
     sta (dataPtr),y             // pattern[0] = 0 -> match everything
     ldx #0                      // X = cmdArgsBuf index
@@ -83,6 +95,8 @@ dirArgTok:                      // A = first char of token
     beq dirArgOptW
     cmp #'p'
     beq dirArgOptP
+    cmp #'h'
+    beq dirArgOptH
     dex                         // unknown option -- treat as a pattern token
     jmp dirArgPat
 dirArgOptW:
@@ -93,6 +107,11 @@ dirArgOptW:
 dirArgOptP:
     ldy #DIR_MODE
     lda #2
+    sta (dataPtr),y
+    jmp dirArgSkipTok
+dirArgOptH:
+    ldy #DIR_HID
+    lda #1
     sta (dataPtr),y
 dirArgSkipTok:                  // consume the rest of the token
     inx
@@ -232,7 +251,8 @@ dirPrint24:
     jsr kPrintString                     // print all 6 chars at once
     rts
 
-// --- dirWide (/w): two 17-char columns, two spaces between ---
+// --- dirWide (/w): two 19-char columns, one space between; with /h two
+//  20-char columns and no space ---
 dirWide:
     jsr dirFindNext
     bcc dirWideCol1
@@ -241,10 +261,16 @@ dirWideCol1:
     jsr dirPrintEntry
     jsr dirFindNext
     bcs dirWideEol              // odd count -- no second column
+    ldy #DIR_HID
+    lda (dataPtr),y
+    bne dirWideCol2             // /h: the columns meet
     lda #$20; jsr kPrintChar
-    lda #$20; jsr kPrintChar
+dirWideCol2:
     jsr dirPrintEntry
 dirWideEol:
+    jsr kGetCursor              // X = the column: 0 when the 40th character
+    cpx #0                      //   already took the cursor to the next line
+    beq dirWide
     jsr kNewline
     jmp dirWide
 
@@ -295,7 +321,18 @@ dirFnCheck:
     ldy #DIR_RO
     lda kArg+2
     and #REU_FS_F_READONLY
-    sta (dataPtr),y    // wildcard filter -- skip entries that don't match the pattern.
+    sta (dataPtr),y
+    ldy #DIR_HB
+    lda kArg+2
+    and #REU_FS_F_HIDDEN
+    sta (dataPtr),y
+    beq dirFnShown              // not hidden
+    ldy #DIR_HID
+    lda (dataPtr),y
+    bne dirFnShown              // /h lists it
+    jmp dirFnSkip
+dirFnShown:
+    // wildcard filter -- skip entries that don't match the pattern.
     // Delegates to string.lib's kStrcmp (wildcard mode, Z=1 match).
     ldy #DIR_PATTERN
     lda (dataPtr),y
@@ -322,7 +359,7 @@ dirFnFound:
     clc
     rts
 
-// --- dirPrintEntry -- print one entry (name padded to 11 + " $xxxx") ---
+// --- dirPrintEntry -- print one entry (name padded to 11 + " w $xxxx") ---
 //  No newline. Name at DIR_LINEBUF, size at DIR_SZLO/HI. count++.
 //  Clobbers: A, Y, kPtr, kArg
 dirPrintEntry:
@@ -362,7 +399,28 @@ dirPePad:
     jsr kPrintChar
     jmp dirPePad
 dirPePadDone:
-    lda #$20; jsr kPrintChar    // single space before size
+    lda #$20; jsr kPrintChar    // a space, the access letter, a space
+    ldy #DIR_RO
+    lda (dataPtr),y
+    beq dirPeW
+    lda #$12                    // 'r': read-only
+    .byte $2c                   // bit abs: skips the next lda
+dirPeW:
+    lda #$17                    // 'w': writable
+    jsr kPrintChar
+    ldy #DIR_HID
+    lda (dataPtr),y
+    beq dirPeSize               // no /h: one letter
+    ldy #DIR_HB
+    lda (dataPtr),y
+    beq dirPeNotH
+    lda #$08                    // 'h': hidden
+    .byte $2c                   // bit abs: skips the next lda
+dirPeNotH:
+    lda #$20
+    jsr kPrintChar
+dirPeSize:
+    lda #$20; jsr kPrintChar
     lda #'$'; jsr kPrintChar
     lda dataPtr; clc; adc #DIR_DECBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
@@ -377,16 +435,7 @@ dirPePadDone:
     lda #0; ldy #2; sta (kPtr),y
     lda dataPtr; clc; adc #DIR_DECBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
-    jsr kPrintString
-    //  A read-only entry gets a '*' straight after its size (the two /w
-    //  columns are 17 wide, so one more character still fits 40).
-    ldy #DIR_RO
-    lda (dataPtr),y
-    beq dirPeDone
-    lda #'*'
-    jsr kPrintChar
-dirPeDone:
-    rts
+    jmp kPrintString            // the size (tail call)
 
 // --- dirWaitKey -- wait for any keypress, consuming it ---
 //  A command task never owns kbFocus, so the kernel's kWaitKey would

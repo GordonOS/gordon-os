@@ -8,12 +8,15 @@
 //  line reading, the messages -- is F's.
 //
 //  The writer prints through plPutc and plPuts, which send its text to the screen,
-//  count it, or gather it in the line buffer for the file (PL_S_OUTF). A save counts
-//  first, so the file it creates is exactly the size the text is.
+//  count it, gather it in the line buffer for the file, or write it to the output file
+//  a character at a time (PL_S_OUTF). A save counts first, so the file it creates is
+//  exactly the size the text is; tell/1's text goes into prolog.out, and told/0 makes
+//  the file at its size (overlay C).
 
 // ==========================================
 //  plPutc -- the character A to the output PL_S_OUTF: the screen (kPrintChar), the
-//  save's count, or the save's buffer (written out when it fills)
+//  save's count, the save's buffer (written out when it fills), or the output file
+//  (written out at once, so the line buffer keeps what read/1 left of an input line)
 //  Clobbers: what kPrintChar clobbers; to the count or the buffer, A only (plPuts walks
 //  a string with Y and kPtr)
 // ==========================================
@@ -37,7 +40,11 @@ ppcBuf:
     sta (dataPtr),y
     iny
     sty PL_S_FLEN
-    bpl ppcKept                  // 128 bytes: the buffer is full
+    bmi ppcNow                   // 128 bytes: the buffer is full
+    lda PL_S_OUTF                // the output file's ($E0): each character at once,
+    and #$20                     // so the line buffer keeps what a read of the input
+    beq ppcKept                  // file left in it
+ppcNow:
     jsr plFlush
 ppcKept:
     pla
@@ -217,6 +224,8 @@ biListing:
     jsr plOvF
     :PLBCS(slvErr)
     jsr plListDb
+    lda #0                       // the output file's (F set it), and the screen again
+    sta PL_S_OUTF
     jmp slvProceed
 
 // ==========================================

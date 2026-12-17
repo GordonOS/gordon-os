@@ -2,9 +2,11 @@
 //  prolog-ovc.inc -- overlay C: prolog.db's compaction
 // ==========================================
 //  Assembled at the window (tools/tasks.json "overlays"). One entry, plOvCEntry, with
-//  the function in A: 0 the compaction -- the resident plDbAssert calls it when overlay
-//  D finds no room for a record, then asks D again -- 1 abolish/1 and 2 retract/1's
-//  unlink (D's window holds assert and the grammar translation). It calls resident code only: the header read and the file
+//  the function in A (PL_OC_*): 0 the compaction -- the resident plDbAssert calls it when
+//  overlay D finds no room for a record, then asks D again -- and from 1 the file
+//  streams (see/1 .. append/1), built-ins that end at a resident return helper
+//  (biRProceed ...). get_char/1, put_char/1, and nl/0 and tab/1 to the output file are
+//  overlay B2's. It calls resident code only: the header read and the file
 //  read (prolog-db.inc), the database's lookups, and the kernel's write.
 
 // ==========================================
@@ -18,13 +20,16 @@
 //    4. slide: each live record copied down to its FWD, through the heap above its top.
 // ==========================================
 plOvCEntry:
-    cmp #1
-    bne pcNotAb
-    jmp plDbAbolishOv
-pcNotAb:
-    cmp #2
-    bne pcCompact
-    jmp plDbUnlinkFindOv
+    cmp #PL_OC_SEE               // the file streams
+    bcc pcCompact
+    sbc #PL_OC_SEE               // C=1
+    asl
+    tax
+    lda pcIoTab+1,x
+    pha
+    lda pcIoTab,x
+    pha
+    rts
 pcCompact:
     inc PL_S_DBGEN               // the generation: never 0 (a new record's MARK)
     bne pdcpGen
@@ -399,229 +404,533 @@ pcWriteAX:
     jmp kReuWriteAt
 
 // ==========================================
-//  plDbAbolish -- abolish(Head): drop the predicate and its clause list
-//  In:  plzV = a head (or a clause: its head is used)
-//  Out: C=0: gone; C=1: no such predicate, or not callable
-//  The record leaves its bucket chain and its key becomes $FF, so plDbCreate can take
-//  it for any predicate. Its clauses' records are dead: a compaction frees them.
-//  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
+//  The file streams. Input (see/1): the file's state is an image of PL_S_FREC..FREST in
+//  the main block (PL_IO_IN), which overlay F exchanges with them to read a clause, as
+//  load reads one; get_char/1 reads it a byte at a time. Output (tell/1, append/1): the
+//  writer's text goes through plPutc ($E0 in PL_S_OUTF while a write runs) into
+//  prolog.out, a 64 KB file of the session's, at PL_S_FPOS; told/0 makes the named file
+//  at exactly that size, copies the text into it and drops the old one (a read-only one
+//  stays, and told says so). user is the keyboard and the screen.
 // ==========================================
-plDbAbolishOv:
-    jsr pcDirty
-    jsr pdSlashKey               // Name/Arity names the predicate
-    bcc pdbAbKey
-    jsr pcTermKey                // else a head (or a clause: its head)
-    bcs pdbAbNo
-pdbAbKey:
-    jsr plDbLookup               // plzTmpW = the record's offset, plzPtr its address
-    bcs pdbAbNo
-    ldy #PL_DR_NEXT              // what follows it in the chain
-    lda (plzPtr),y
-    sta PL_S_DBB2
-    iny
-    lda (plzPtr),y
-    sta PL_S_DBB2+1
-    ldy #PL_DR_KEY               // free
-    lda #$ff
-    sta (plzPtr),y
-    lda PL_S_DBATOM              // the link that names it: the bucket head, or a next
-    ldx PL_S_DBARITY
-    jsr plDbHash
-    jsr plDbBktAddr              // plzPtr = the bucket head
-pdbAbWalk:
-    ldy #0
-    lda (plzPtr),y
-    cmp plzTmpW
-    bne pdbAbNext
-    iny
-    lda (plzPtr),y
-    cmp plzTmpW+1
-    beq pdbAbFound
-pdbAbNext:
-    ldy #0                       // the next record's next field is the link to try
-    lda (plzPtr),y
-    sta plzIdx
-    iny
-    lda (plzPtr),y
-    sta plzIdx+1
-    jsr plDbAddr
-    lda plzPtr
+pcIoTab:
+    .word pcSee-1, pcSeen-1, pcSeeing-1, pcTell-1, pcTold-1, pcTelling-1, pcAppend-1
+
+//  pcIoPtr -- plzPtr2 = the streams' state in the main block, plus X
+pcIoPtr:
+    txa
     clc
-    adc #PL_DR_NEXT
-    sta plzPtr
-    bcc pdbAbWalk
-    inc plzPtr+1
-    jmp pdbAbWalk
-pdbAbFound:
-    ldy #0                       // the link skips the record
-    lda PL_S_DBB2
-    sta (plzPtr),y
-    iny
-    lda PL_S_DBB2+1
-    sta (plzPtr),y
+    adc plzBlock
+    sta plzPtr2
+    lda plzBlock+1
+    adc #0
+    sta plzPtr2+1
+    lda plzPtr2
     clc
-    rts
-pdbAbNo:
-    sec
+    adc #<PL_IO_OFF
+    sta plzPtr2
+    lda plzPtr2+1
+    adc #>PL_IO_OFF
+    sta plzPtr2+1
     rts
 
-//  pdSlashKey -- C=0 when plzV is Name/Arity (an atom, an integer 0..63): A = the atom
-//  id, X = the arity; C=1 when it is not
-pdSlashKey:
-    jsr plDeref
-    lda plzV                     // the term, kept for a caller whose term is a head
-    sta PL_S_VROOT
-    lda plzV+1
-    sta PL_S_VROOT+1
-    jsr pdskTry
-    bcc pdskDone
-    lda PL_S_VROOT
-    sta plzV
-    lda PL_S_VROOT+1
-    sta plzV+1
-    sec
-pdskDone:
-    rts
-pdskTry:
-    lda plzV+1
-    and #>TAG_MASK
-    cmp #>TAG_STR
-    bne pdskNo
-    jsr plStrHdr                 // plzIdx = the header cell
-    lda plzV
-    cmp #ATM_SLASH
-    bne pdskNo
-    lda plzV+1
-    cmp #2 << 2
-    bne pdskNo
-    lda plzIdx
-    sta plzTmpW
-    lda plzIdx+1
-    sta plzTmpW+1
-    jsr plIdxInc                 // the name
-    jsr plGetCell
-    jsr plDeref
+//  pcName -- the goal's first argument, an atom, as a file name at PL_IO_OFF + X
+//  Out: C=0, A = 1: the atom user; C=0, A = 0: a file name, plzPtr2 its copy;
+//       C=1: not an atom (PL_E_ARG), or no name of 1 to 11 characters (PL_E_FNAME)
+pcName:
+    txa
+    pha                          // the field, past the argument's dereference
+    lda #1
+    jsr biArgD
+    pla
+    tax
     lda plzV+1
     cmp #>TAG_ATM
-    bne pdskNo
-    lda plzV
+    bne pcnArg
+    txa
     pha
-    lda plzTmpW                  // the arity: the header + 2
-    sta plzIdx
-    lda plzTmpW+1
-    sta plzIdx+1
-    jsr plIdxInc
-    jsr plIdxInc
-    jsr plGetCell
-    jsr plDeref
-    jsr plSmallInt               // C=0: A = 0..255
-    tax
+    lda plzV
+    jsr plAtomSrcPtr
     pla
-    bcs pdskNo
-    cpx #64
-    bcs pdskNo
+    tax
+    jsr pcIoPtr
+    ldy #0
+pcnCopy:
+    lda (srcPtr),y
+    sta (plzPtr2),y
+    beq pcnEnd
+    iny
+    cpy #12
+    bne pcnCopy
+pcnBad:
+    lda #PL_E_FNAME
+    bne pcnErr                   // always
+pcnEnd:
+    cpy #0
+    beq pcnBad
+    ldy #4                       // user (its NUL too)?
+pcnUser:
+    lda (srcPtr),y
+    cmp pcUserName,y
+    bne pcnFile
+    dey
+    bpl pcnUser
+    lda #1
     clc
     rts
-pdskNo:
+pcnFile:
+    lda #0
+    clc
+    rts
+pcnArg:
+    lda #PL_E_ARG
+pcnErr:
+    sta PL_S_ERR
     sec
     rts
 
-//  pcTermKey -- A = the atom id, X = the arity of the head of the term plzV (a clause's
-//  head, or the term); C=1: not callable
-pcTermKey:
-    jsr plDbSplit                // plzW = the head
-    lda plzW
-    sta plzV
-    lda plzW+1
-    sta plzV+1
-    jmp plDbKey
+pcErr:
+    jmp biRErr
 
-//  pcDirty -- the database differs from what was saved or loaded
-pcDirty:
+//  see(File): the input from File, from its start; see(user): the keyboard
+pcSee:
+    ldx #PL_IO_INNAME
+    jsr pcName
+    bcs pcErr
+    cmp #1
+    beq pcSeen
+    lda plzPtr2
+    sta kArg
+    lda plzPtr2+1
+    sta kArg+1
+    jsr kReuFindFile
+    bcc pcsFound
+    lda #PL_E_NOFILE
+    sta PL_S_ERR
+    jmp biRErr
+pcsFound:
+    ldx #PL_IO_IN
+    jsr pcIoPtr
+    ldy #0
+    lda reuFsRemain              // the image: size, FS offset, position 0, line 1
+    sta (plzPtr2),y
+    iny
+    lda reuFsRemain+1
+    sta (plzPtr2),y
+    iny
+    lda reuFsPtr
+    sta (plzPtr2),y
+    iny
+    lda reuFsPtr+1
+    sta (plzPtr2),y
+    iny
+    lda reuFsPtr+2
+    sta (plzPtr2),y
+    lda #0
+pcsZero:
+    iny
+    sta (plzPtr2),y
+    cpy #PL_S_FREST - PL_S_FREC
+    bne pcsZero
     lda #1
-    sta PL_S_DIRTY
-    rts
-
-//  plDbUnlinkFind -- retract/1's clause (node PL_S_DBNODE of the predicate of
-//  PL_S_CALLT) leaves its list; a node another retract took already is left alone
-plDbUnlinkFindOv:
-    jsr pcDirty
-    lda PL_S_CALLT
-    sta plzV
-    lda PL_S_CALLT+1
-    sta plzV+1
-    jsr plSetKey
-    lda PL_S_FID
-    ldx PL_S_FAR
-    jsr plDbLookup
-    bcs pduRet
-    jsr plDbFirst
-    bcs pduRet
-    jmp pduFind
-pduRet:
-    rts
-
-// ==========================================
-//  plDbUnlinkFind -- retract/1's clause (the record PL_S_DBNODE of the predicate of
-//  PL_S_CALLT) leaves its chain; a record another retract took already is left alone
-// ==========================================
-pduFind:
-    lda #0
-    sta PL_S_DBPREV
-    sta PL_S_DBPREV+1
-pduLoop:
-    lda PL_S_DBCUR
-    cmp PL_S_DBNODE
-    bne pduNext
-    lda PL_S_DBCUR+1
-    cmp PL_S_DBNODE+1
-    beq pduFound
-pduNext:
-    lda PL_S_DBCUR
-    sta PL_S_DBPREV
-    lda PL_S_DBCUR+1
-    sta PL_S_DBPREV+1
-    jsr plDbNextNode
-    bcc pduLoop
-    rts
-pduFound:
-    jsr plDbHdr                  // what follows it takes its place
-    lda PL_S_DBPREV
-    ora PL_S_DBPREV+1
-    bne pduMid
-    jsr pcRecPtr               // it was the first
-    ldy #PL_DR_CLAUSES
-    lda PL_S_DH+PL_RH_NEXT
-    sta (plzPtr),y
+    ldy #PL_S_FLINE - PL_S_FREC
+    sta (plzPtr2),y
     iny
-    lda PL_S_DH+PL_RH_NEXT+1
-    sta (plzPtr),y
-    jmp pduLast
-pduMid:
-    lda PL_S_DBPREV              // the one before it: its NEXT
-    sta plzTmpW
-    lda PL_S_DBPREV+1
+    sta (plzPtr2),y              // FLINE0
+    lda PL_S_IOF
+    ora #1
+    sta PL_S_IOF
+    jmp biRProceed
+
+//  seen: the input from the keyboard again
+pcSeen:
+    lda PL_S_IOF
+    and #$fe
+    sta PL_S_IOF
+    jmp biRProceed
+
+//  seeing(F), telling(F): the file's name, or user
+pcSeeing:
+    lda PL_S_IOF
+    ldx #PL_IO_INNAME
+    lsr
+    bcs pcsgFile
+    bcc pcsgUser                 // always
+pcTelling:
+    ldx #PL_IO_OUTNAME
+    bit PL_S_IOF
+    bmi pcsgFile
+pcsgUser:
+    :PLPTR(kPtr, pcUserName)
+    jmp pcsgAtom
+pcsgFile:
+    jsr pcIoPtr
+    lda plzPtr2
+    sta kPtr
+    lda plzPtr2+1
+    sta kPtr+1
+pcsgAtom:
+    jsr plAtomIntern             // C=1: the atom table is full
+    bcc pcAtomArg
+    :PLERR(PL_E_ATOMS)
+    jmp biRErr
+//  pcAtomArg -- unify the goal's first argument with the atom A
+pcAtomArg:
+    jsr plMkAtom
+    lda plzV
+    sta plzW
+    lda plzV+1
+    sta plzW+1
+    lda #1
+    jmp biRUnifyArg
+
+//  tell(File): the output to File, from empty; append(File): after what File holds;
+//  tell(user): the screen. An output file already open is closed first, as told.
+pcAppend:
+    lda #1
+    .byte $2c
+pcTell:
+    lda #0
+    sta PL_S_RDCH+1              // 1 = append
+    jsr pcClose
+    :PLBCS(pcErr)
+    ldx #PL_IO_OUTNAME
+    jsr pcName
+    :PLBCS(pcErr)
+    cmp #1
+    bne pctFile
+    jmp biRProceed
+pctFile:
+    :PLPTR(kArg, pcOutName)      // the buffer: prolog.out, made on the first tell
+    jsr kReuFindFile
+    bcc pctBuf
+    :PLPTR(kArg, pcOutName)
+    lda #<PL_DBF_SIZE
+    sta kArg+2
+    lda #>PL_DBF_SIZE
+    sta kArg+3
+    jsr kReuCreate
+    :PLBCS(pcDisk)
+    :PLPTR(kArg, pcOutName)
+    jsr kReuFindFile
+    bcs pcDisk
+pctBuf:
+    lda reuFsRemain              // PL_S_FREC: the buffer, at position 0
+    sta PL_S_FREC
+    lda reuFsRemain+1
+    sta PL_S_FREC+1
+    lda reuFsPtr
+    sta PL_S_FREC+2
+    lda reuFsPtr+1
+    sta PL_S_FREC+3
+    lda reuFsPtr+2
+    sta PL_S_FREC+4
+    lda #0
+    sta PL_S_FPOS
+    sta PL_S_FPOS+1
+    sta PL_S_FLEN
+    :PLPTR(kArg, pcOutName)      // a work file: dir does not list it
+    jsr pcHide
+    lda PL_S_RDCH+1
+    beq pctOpen
+    ldx #PL_IO_OUTNAME           // append: what the file holds goes first
+    jsr pcIoPtr
+    lda plzPtr2
+    sta kArg
+    lda plzPtr2+1
+    sta kArg+1
+    jsr kReuFindFile
+    bcs pctOpen                  // no such file yet: an empty start
+    jsr pcTmpRec                 // the old file's record, as told's new file is kept
+    lda reuFsRemain
+    sta plzIdx
+    lda reuFsRemain+1
+    sta plzIdx+1
+    jsr pcFromTmp                // its bytes into the buffer
+    lda plzIdx
+    sta PL_S_FPOS
+    lda plzIdx+1
+    sta PL_S_FPOS+1
+    jsr pcTrim                   // ... the padding of its last line left out
+pctOpen:
+    lda PL_S_IOF
+    ora #$e0
+    sta PL_S_IOF
+    jmp biRProceed
+pcDisk:
+    lda #PL_E_DISK
+    sta PL_S_ERR
+    jmp biRErr
+
+//  told: the output file written and closed; the output is the screen again
+pcTold:
+    jsr pcClose
+    bcs pcErr2
+    jmp biRProceed
+pcErr2:
+    jmp biRErr
+
+//  pcClose -- the open output file (if any) made: prolog.tmp at the text's size, the
+//  text copied in, the old file dropped and prolog.tmp given its name. C=1: PL_S_ERR
+//  (the file is read-only, or the filesystem has no room); the output is closed either way
+pcClose:
+    bit PL_S_IOF
+    bmi pccGo
+    clc
+    rts
+pccGo:
+    lda PL_S_IOF
+    and #$1f
+    sta PL_S_IOF
+    :PLPTR(kArg, pcTmpName)      // a temporary a close that stopped left
+    jsr kReuDelete
+    :PLPTR(kArg, pcTmpName)
+    lda PL_S_FPOS
+    sta plzIdx                   // the text's length
+    sta kArg+2
+    lda PL_S_FPOS+1
+    sta plzIdx+1
+    sta kArg+3
+    ora kArg+2
+    bne pccSize
+    lda #2                       // a file has a size: an empty text is two NULs
+    sta kArg+2
+pccSize:
+    jsr kReuCreate
+    bcs pccDisk
+    :PLPTR(kArg, pcTmpName)
+    jsr kReuFindFile
+    bcs pccDisk
+    jsr pcTmpRec
+    jsr pcToTmp                  // the buffer's text into it
+    ldx #PL_IO_OUTNAME
+    jsr pcIoPtr
+    lda plzPtr2
+    sta kArg
+    lda plzPtr2+1
+    sta kArg+1
+    jsr kReuDelete               // the old file
+    bcc pccRename
+    lda kArg+6                   // not there is no error
+    cmp #8
+    bne pccRename
+    :PLPTR(kArg, pcTmpName)      // read-only: it stays, and the new text goes
+    jsr kReuDelete
+    lda #PL_E_RDONLY
+    sta PL_S_ERR
+    sec
+    rts
+pccRename:
+    :PLPTR(kArg, pcTmpName)
+    ldx #PL_IO_OUTNAME
+    jsr pcIoPtr
+    lda plzPtr2
+    sta kArg+2
+    lda plzPtr2+1
+    sta kArg+3
+    jsr kReuRename
+    bcs pccDisk
+    clc
+    rts
+pccDisk:
+    lda #PL_E_DISK
+    sta PL_S_ERR
+    sec
+    rts
+
+//  pcTmpRec -- PL_IO_TMPREC = the record kReuFindFile found
+pcTmpRec:
+    ldx #PL_IO_TMPREC
+    jsr pcIoPtr
+    ldy #0
+    lda reuFsRemain
+    sta (plzPtr2),y
+    iny
+    lda reuFsRemain+1
+    sta (plzPtr2),y
+    iny
+    lda reuFsPtr
+    sta (plzPtr2),y
+    iny
+    lda reuFsPtr+1
+    sta (plzPtr2),y
+    iny
+    lda reuFsPtr+2
+    sta (plzPtr2),y
+    rts
+
+//  pcToTmp / pcFromTmp -- plzIdx bytes copied from the buffer (PL_S_FREC) into the file
+//  of PL_IO_TMPREC, or back, 128 at a time through the line buffer
+pcFromTmp:
+    lda #$80
+    .byte $2c
+pcToTmp:
+    lda #0
+    sta PL_S_RDCH                // $80: from the temporary file
+    lda #0
+    sta plzTmpW                  // the position
     sta plzTmpW+1
-    :PLPTR(kPtr, PL_S_DH + PL_RH_NEXT)
-    lda #2
-    jsr pcWrite
-pduLast:
-    jsr pcRecPtr               // it was the last: the one before it is now
-    ldy #PL_DR_LAST
-    lda (plzPtr),y
-    cmp PL_S_DBNODE
-    bne pduDone
+pcCpNext:
+    lda plzIdx                   // what is left: the length - the position
+    sec
+    sbc plzTmpW
+    sta plzTmp
+    lda plzIdx+1
+    sbc plzTmpW+1
+    bne pcCpFull
+    lda plzTmp
+    :PLBEQ(pcCpDone)
+    cmp #128
+    bcc pcCpN
+pcCpFull:
+    lda #128
+pcCpN:
+    sta plzTmp                   // this chunk
+    ldx #PL_IO_TMPREC            // the source's FS offset
+    jsr pcIoPtr
+    bit PL_S_RDCH
+    bmi pcCpSrc
+    :PLPTR(plzPtr2, PL_S_FREC)
+pcCpSrc:
+    sei
+    ldy #2
+    lda (plzPtr2),y
+    clc
+    adc plzTmpW
+    sta reuFsPtr
     iny
-    lda (plzPtr),y
-    cmp PL_S_DBNODE+1
-    bne pduDone
-    lda PL_S_DBPREV+1
-    sta (plzPtr),y
-    dey
-    lda PL_S_DBPREV
-    sta (plzPtr),y
-pduDone:
+    lda (plzPtr2),y
+    adc plzTmpW+1
+    sta reuFsPtr+1
+    iny
+    lda (plzPtr2),y
+    adc #0
+    sta reuFsPtr+2
+    lda plzTmp
+    sta kArg+6
     lda #0
-    sta PL_S_DHOFF
-    sta PL_S_DHOFF+1
+    sta kArg+7
+    lda dataPtr
+    sta kPtr
+    lda dataPtr+1
+    sta kPtr+1
+    jsr kReuDmaRange             // into the line buffer
+    cli
+    ldx #PL_IO_TMPREC            // the destination's record
+    jsr pcIoPtr
+    bit PL_S_RDCH
+    bpl pcCpDst
+    :PLPTR(plzPtr2, PL_S_FREC)
+pcCpDst:
+    lda plzPtr2
+    sta kArg
+    lda plzPtr2+1
+    sta kArg+1
+    lda plzTmpW
+    sta kArg+2
+    lda plzTmpW+1
+    sta kArg+3
+    lda plzTmp
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    lda dataPtr
+    sta kPtr
+    lda dataPtr+1
+    sta kPtr+1
+    jsr kReuWriteAt
+    lda plzTmpW
+    clc
+    adc plzTmp
+    sta plzTmpW
+    :PLBCC(pcCpNext)
+    inc plzTmpW+1
+    jmp pcCpNext
+pcCpDone:
     rts
+
+//  pcTrim -- append's start: the old text's trailing NULs (its padding, an empty file's
+//  two) are not text, so the position goes back over them
+pcTrim:
+    lda PL_S_FPOS
+    ora PL_S_FPOS+1
+    beq pctrDone
+    lda PL_S_FPOS                // the byte before the position
+    sec
+    sbc #1
+    sta plzTmpW
+    lda PL_S_FPOS+1
+    sbc #0
+    sta plzTmpW+1
+    jsr pcOutByte
+    bne pctrDone
+    lda plzTmpW                  // a NUL: the position goes back over it ...
+    sta PL_S_FPOS
+    lda plzTmpW+1
+    sta PL_S_FPOS+1
+    lda PL_S_FPOS                // ... unless it ends a CR NUL line
+    ora PL_S_FPOS+1
+    beq pctrDone
+    lda PL_S_FPOS
+    sec
+    sbc #1
+    sta plzTmpW
+    lda PL_S_FPOS+1
+    sbc #0
+    sta plzTmpW+1
+    jsr pcOutByte
+    cmp #$0d
+    bne pcTrim
+    inc PL_S_FPOS                // CR NUL: the line end stays
+    bne pctrDone
+    inc PL_S_FPOS+1
+pctrDone:
+    rts
+
+//  pcOutByte -- A = the buffer's byte at plzTmpW (Z=1: a NUL)
+pcOutByte:
+    sei
+    lda PL_S_FREC+2
+    clc
+    adc plzTmpW
+    sta reuFsPtr
+    lda PL_S_FREC+3
+    adc plzTmpW+1
+    sta reuFsPtr+1
+    lda PL_S_FREC+4
+    adc #0
+    sta reuFsPtr+2
+    lda #1
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    :PLPTR(kPtr, PL_S_RDCH)
+    jsr kReuDmaRange
+    cli
+    lda PL_S_RDCH
+    rts
+
+//  pcHide -- the work file named in kArg marked hidden (dir leaves it out). Under
+//  SEI from the lookup on, so the directory page kReuFindFile read is still in reuDirBuf:
+//  the entry is changed there and the page written back. Clobbers A, X, Y
+pcHide:
+    sei
+    jsr kReuFindFile             // A = its directory page, Y = its entry's offset in it
+    pha
+    lda reuDirBuf,y
+    ora #REU_FS_F_HIDDEN
+    sta reuDirBuf,y
+    pla
+    sec
+    jsr kReuDirPageDma           // write
+    cli
+    rts
+
+pcUserName:
+    .text "user"
+    .byte 0
+pcOutName:
+    .text "prolog.out"
+    .byte 0
+pcTmpName:
+    .text "prolog.tmp"
+    .byte 0

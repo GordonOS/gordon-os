@@ -3020,6 +3020,38 @@ The rules that shape the code around it:
   extends the file. `kReuReadAt` clamps instead, and reports how much it read.
 - **The record is valid for the task's life.** `compact` refuses to run while any
   other task is alive, so nothing moves the file under an open record.
+- **A work file is hidden.** A file the program keeps for itself, not one the user
+  names, carries the directory's hidden flag (`REU_FS_F_HIDDEN`, flags bit 5), so
+  `dir` and BASIC's `DIR` leave it out. `kReuCreate` takes no flags, so mark the
+  entry after creating or opening it: `kReuFindFile` returns its directory page in
+  A and its entry in X, and the page is read, changed and written back under SEI
+  (the directory buffer is shared):
+
+```asm
+    jsr kReuFindFile          ; A = page, X = entry (kArg = the name)
+    sei
+    sta tmp
+    txa
+    asl
+    asl
+    asl
+    asl
+    asl
+    tax                       ; the entry's offset in the page
+    lda tmp
+    clc
+    jsr kReuDirPageDma        ; read (X kept)
+    lda reuDirBuf,x
+    ora #REU_FS_F_HIDDEN
+    sta reuDirBuf,x
+    lda tmp
+    sec
+    jsr kReuDirPageDma        ; write
+    cli
+```
+
+  Leave a temporary that a save renames into the user's file unhidden: a rename
+  keeps the flags, so the user's file would be hidden.
 
 ### Names, and which half you declare
 

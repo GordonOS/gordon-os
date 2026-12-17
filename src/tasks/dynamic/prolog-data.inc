@@ -35,6 +35,15 @@
 .const PL_TRAIL_SIZE  = 512
 .const PL_CHOICE_OFF  = PL_TRAIL_OFF + PL_TRAIL_SIZE
 .const PL_CHOICE_SIZE = 512
+//  the file streams (see/1, tell/1 and their kin, overlays C and F): in the room the
+//  block has after its last page-aligned region, so the block stays the same size
+.const PL_IO_OFF      = PL_CHOICE_OFF + PL_CHOICE_SIZE
+.const PL_IO_IN       = 0                       // 12: the input file, as PL_S_FREC..FREST hold a file
+                                                //   (exchanged with them while F reads it)
+.const PL_IO_TMPREC   = 12                      // 5: told's new file
+.const PL_IO_OUTNAME  = 17                      // 12: the output file's name
+.const PL_IO_INNAME   = 29                      // 12: the input file's name
+.const PL_IO_SIZE     = 41
 
 //  The environment stack is a kMalloc block of its own: the main block is capped by the
 //  contiguous run the pool has for it (below), and a small block goes in the room the
@@ -82,7 +91,7 @@
 //  The block itself: kMalloc is page-granular, so the block is the regions rounded up
 //  to whole pages. The scratch is NOT here: it is a label in the task's image (below),
 //  so an access to it is an ordinary absolute lda/sta the loader relocates.
-.const PL_END_OFF     = PL_CHOICE_OFF + PL_CHOICE_SIZE
+.const PL_END_OFF     = PL_IO_OFF + PL_IO_SIZE
 
 .const PL_BLOCK_PAGES = floor((PL_END_OFF + 255) / 256)   // KickAssembler divides in floating point
 .const PL_BLOCK_BYTES = PL_BLOCK_PAGES * 256
@@ -163,6 +172,7 @@
 .label PL_S_DBHEAD = PL_ZP_BASE+70 // 2: the head a database call names
 .label PL_S_WCELL = PL_ZP_BASE+72 // 2: a cell value held over calls
 .label PL_S_ARGSP = PL_ZP_BASE+74 // 1: the argument stack's next free entry (a byte index)
+.label PL_S_IOF = PL_ZP_BASE+75 // 1: the streams: $E0 = output to a file (PL_S_OUTF's value then), bit 0 = input from one
 .label PL_S_LCNT = PL_ZP_BASE+76 // 1: plListLen's count (a deref clobbers plzTmp2)
 .label PL_S_DIRTY = PL_ZP_BASE+77 // 1: 1 = the database changed since a save or a load; $80 = halt has warned
 .label PL_S_NAMETOP = PL_ZP_BASE+78 // 2: the atom-name pool bump pointer
@@ -239,7 +249,7 @@
 .label PL_S_CPEX = PL_ZP_BASE+230 // 1: 1 = the call being tried has its choice point already
 .label PL_S_GARG1 = PL_ZP_BASE+231 // 2: the call's first argument, dereferenced (a REF: any clause fits)
 .label PL_S_GKEY = PL_ZP_BASE+233 // 2: ... its header word when it is a compound, else the same cell
-.label PL_S_OUTF = PL_ZP_BASE+235 // 1: the output plPutc sends to: 0 the screen, $80 a count, $C0 the save's buffer
+.label PL_S_OUTF = PL_ZP_BASE+235 // 1: the output plPutc sends to: 0 the screen, $80 a count, $C0 the save's buffer, $E0 the output file (each character at once)
 .label PL_S_FLEN = PL_ZP_BASE+236 // 1: the bytes in the save's buffer (the line buffer)
 .label PL_S_LASTC = PL_ZP_BASE+237 // 1: the last character plPutc took
 .const PL_ZP_USED = 238
@@ -311,8 +321,9 @@
 .const PL_E_FNAME  = 17                         // the name is no file name (empty, or longer than 8)
 .const PL_E_UNSAVED = 18                        // halt with the database changed since a save
 .const PL_E_DBFULL = 19                         // prolog.db is full of live clauses
-.const PL_E_LAST   = 19                         // plErrTab (overlay F) has one message per code
-.const PL_E_DCG    = 20                         // (internal) assert met a grammar rule: S translates it
+.const PL_E_OUTOPEN = 20                        // save, load or consult while an output file is open
+.const PL_E_LAST   = 20                         // plErrTab (overlay F) has one message per code
+.const PL_E_DCG    = 21                         // (internal) assert met a grammar rule: S translates it
 
 //  overlay F's functions (prolog-ovf.inc)
 .const PL_OF_MSG      = 0                   // the console's message for PL_S_ERR
@@ -325,10 +336,25 @@
 .const PL_OF_ARGLINE  = 7                   // start: ... as the line consult(<name>).
 .const PL_OF_HALT     = 8                   // halt: the unsaved database's warning
 .const PL_OF_LOADEND  = 9                   // load: no predicate waits for the file
-.const PL_OF_FONT     = 10                  // start: prolog.fnt installed
-.const PL_OF_DBOPEN   = 11                  // start: prolog.db found or made, and empty
-.const PL_OF_GETCH    = 12                  // get_char/1: the next key
-.const PL_OF_PUTCH    = 13                  // put_char/1: one character printed
+.const PL_OF_DBOPEN   = 10                  // start: prolog.db found or made, and empty
+.const PL_OF_READ     = 11                  // read/1: the next line from the keyboard, or clause from the input file
+//  overlay C's functions (plOvC, A)
+.const PL_OC_COMPACT  = 0                   // prolog.db's compaction
+.const PL_OC_SEE      = 1                   // see/1 .. append/1: the file streams, 1 .. 7
+//  overlay D's functions (plOvD, A): 0 assertz, 1 asserta, then
+.const PL_OD_ABOLISH  = 2                   // abolish/1
+.const PL_OD_UNLINK   = 3                   // retract/1's unlink
+//  overlay B2's character built-ins (plOvB2, A; 0 .. 5 are the term built-ins)
+.const PL_OB2_GETCH   = 6                   // get_char/1
+.const PL_OB2_PUTCH   = 7                   // put_char/1
+.const PL_OB2_NL      = 8                   // nl/0 to the output file
+.const PL_OB2_TAB     = 9                   // tab/1 to the output file
+//  overlay S's functions (plOvS, A)
+.const PL_OS_INIT       = 0                 // start: the blocks, the atoms, the banner
+.const PL_OS_DCG        = 1                 // a grammar rule's translation
+.const PL_OS_FONT       = 2                 // start: prolog.fnt installed
+.const PL_OS_FONTASSERT = 3                 // at the prompt: our font back if it is not ours
+.const PL_OS_FONTREST   = 4                 // at exit: the font this session found
 
 //  an environment frame: the continuation is a chain of these, newest first
 .const PL_EF_GOAL  = 0                          // 2: the goal to run
@@ -536,11 +562,13 @@
 .const ATM_READ   = 82                 // read
 .const ATM_GETCH  = 83                 // get_char
 .const ATM_PUTCH  = 84                 // put_char
-.const ATM_BIEND  = 85                 // the built-ins the solver knows are among 0 .. 84
-.const ATM_CURLY  = 85                 // {}: { T } reads as '{}'(T)
-.const ATM_PHRASE = 86                 // phrase: a grammar body's variable is phrase(V, S0, S)
-.const ATM_EOF    = 87                 // end_of_file: read/1 and get_char/1 at RUN/STOP
-.const ATM_EOL    = 88                 // end_of_line: get_char/1 at RETURN
+.const ATM_SEE    = 85                 // see .. append: the file streams, 85 .. 91
+.const ATM_APPEND = 91                 // append/1 (append/3 is the prelude's)
+.const ATM_BIEND  = 92                 // the built-ins the solver knows are among 0 .. 91
+.const ATM_CURLY  = 92                 // {}: { T } reads as '{}'(T)
+.const ATM_PHRASE = 93                 // phrase: a grammar body's variable is phrase(V, S0, S)
+.const ATM_EOF    = 94                 // end_of_file: read/1 and get_char/1 at a file's end or RUN/STOP
+.const ATM_EOL    = 95                 // end_of_line: get_char/1 at RETURN or a line's end
 .const ATM_DCG    = 1                  // -->
 .const ATM_SEMI   = 2                  // ;
 

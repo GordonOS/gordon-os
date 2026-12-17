@@ -3,7 +3,10 @@
 // ==========================================
 //  Assembled at the window (tools/tasks.json "overlays"). One entry, plOvFEntry, with
 //  the function in A (PL_OF_*), reached from the resident file built-ins
-//  (prolog-files.inc), the console and halt. It calls resident code and the kernel only.
+//  (prolog-files.inc), read/1, the console and halt. It calls resident code and the
+//  kernel only. read/1 from an input file (see/1) reads a clause as load does, with the
+//  input file's state exchanged into PL_S_FREC..FREST for it (pfIoSwap); save, load
+//  and consult are refused while an output file is open, which holds those bytes.
 //
 //  A program `family` is the file `family.pl`: text in screen codes, each line ended by
 //  CR NUL ($0D $00) -- the house format `type` prints and `edit` edits. A CR that no NUL
@@ -24,8 +27,8 @@ plOvFEntry:
     rts
 pfTab:
     .word pfMsg-1, pfSaveOpen-1, pfSaveDone-1, pfLoadOpen-1, pfLoadNext-1, pfListArg-1
-    .word pfArgKeep-1, pfArgLine-1, pfHalt-1, pfLoadEnd-1, pfFont-1, pfDbOpen-1
-    .word pfGetChar-1, pfPutChar-1
+    .word pfArgKeep-1, pfArgLine-1, pfHalt-1, pfLoadEnd-1, pfDbOpen-1
+    .word pfRead-1
 
 // ==========================================
 //  pfMsg -- "? " and the message for PL_S_ERR (0: a line that did not read)
@@ -91,6 +94,14 @@ pfnErr:
     sec
     rts
 
+//  pfOutShut -- pfName, refused while an output file is open (tell/1): save, load and
+//  consult use the file state (PL_S_FREC..) the output file holds
+pfOutShut:
+    bit PL_S_IOF
+    bpl pfName
+    lda #PL_E_OUTOPEN
+    bne pfnErr                   // always
+
 //  pfNameArg -- kArg = PL_S_U, the name pfName built
 pfNameArg:
     :PLPTR(kArg, PL_S_U)
@@ -124,7 +135,7 @@ pfRecord:
 //  has a size), open for the writes
 // ==========================================
 pfSaveOpen:
-    jsr pfName
+    jsr pfOutShut                // the output file's buffer is the save's
     bcs pfsRet
     jsr pfTmpArg                 // a temporary a save that stopped left
     jsr kReuDelete
@@ -149,7 +160,7 @@ pfsRet:
     rts
 pfsDisk:
     lda #PL_E_DISK
-    bne pfnErr                   // always
+    :PLBNE(pfnErr)                   // always
 
 // ==========================================
 //  pfSaveDone -- the old file goes and the temporary takes its name; a read-only old
@@ -185,7 +196,7 @@ pfdRename:
 //  pfLoadOpen -- the program's file, its first line next
 // ==========================================
 pfLoadOpen:
-    jsr pfName
+    jsr pfOutShut                // ... and its file state is the load's
     bcs pfsRet
     jsr pfNameArg
     jsr kReuFindFile
@@ -487,7 +498,8 @@ pfListArg:
     lda #$ff
     sta PL_S_FATOM
     sta PL_S_FARITY
-    lda #0
+    lda PL_S_IOF                 // the output file's, while one is open
+    and #$e0
     sta PL_S_OUTF
     lda #1
     jsr biArgD
@@ -646,57 +658,6 @@ pfhLeave:
     rts
 
 // ==========================================
-//  pfFont -- prolog.fnt installed at start (the record only: the switch of prolog.inc's
-//  plFontAssert/plFontRestore); a missing or short one is said, and nothing switches
-// ==========================================
-pfFont:
-    lda #<pfFontName
-    sta kArg
-    lda #>pfFontName
-    sta kArg+1
-    jsr kReuFindFile
-    bcs pffMiss
-    lda reuFsRemain+1
-    cmp #8                      // >= 2048 bytes (a 2 KB font)?
-    bcc pffMiss
-    lda reuFsPtr                // our three bytes
-    sta PL_S_FONTOUR
-    lda reuFsPtr+1
-    sta PL_S_FONTOUR+1
-    lda reuFsPtr+2
-    sta PL_S_FONTOUR+2
-    lda FONT_REC_LO             // the restore target: what is in place now
-    sta PL_S_FONTREST
-    lda FONT_REC_MID
-    sta PL_S_FONTREST+1
-    lda FONT_REC_HI
-    sta PL_S_FONTREST+2
-    jsr plFontSame
-    bne pffKeep                // someone else's font: that is what we restore
-    lda #<pfGordonName          // ours already (a kill): restore gordon.fnt instead
-    sta kArg
-    lda #>pfGordonName
-    sta kArg+1
-    jsr kReuFindFile
-    bcs pffMiss
-    lda reuFsPtr
-    sta PL_S_FONTREST
-    lda reuFsPtr+1
-    sta PL_S_FONTREST+1
-    lda reuFsPtr+2
-    sta PL_S_FONTREST+2
-pffKeep:
-    jsr plFontInstall
-    lda #1
-    sta PL_S_FONTON
-    clc
-    rts
-pffMiss:
-    :PLPTR(kPtr, pfFontMiss)     // it is said, and the font stays
-    jsr kPrintString
-    jmp kNewline
-
-// ==========================================
 //  pfDbOpen -- prolog.db found, or made on the first run (fswrite.lib), and empty for
 //  this session. C=1: no room for it in the filesystem -- said, and the task leaves
 // ==========================================
@@ -733,6 +694,8 @@ pfdbFound:
     sta PL_S_DHOFF
     sta PL_S_DHOFF+1
     sta PL_S_DBGEN
+    :PLPTR(kArg, pfDbName)       // a work file: dir does not list it
+    jsr pfHide
     clc
     rts
 pfdbNone:
@@ -753,26 +716,18 @@ pfTmpName:
 pfConsult:
     .text "consult("
     .byte 0
-pfFontName:
-    .text "prolog.fnt"
-    .byte 0
 pfDbName:
     .text "prolog.db"
     .byte 0
 pfDbMiss:
     .text "? no room for prolog.db"
     .byte 0
-pfGordonName:
-    .text "gordon.fnt"
-    .byte 0
-pfFontMiss:
-    .text "? no prolog.fnt"
-    .byte 0
 //  the messages, one per PL_E_* code from 1; pfMsg prints "? " before each
 pfMsgTab:
     .word pfmMem, pfmAtoms, pfmTrail, pfmDeep, pfmVars, pfmDb
     .word pfmUnknown, pfmCall, pfmStack, pfmArg, pfmZero, pfmOvl
     .word pfmSyntax, pfmNoFile, pfmRdOnly, pfmDisk, pfmFName, pfmUnsaved, pfmDbFull
+    .word pfmOutOpen
 .assert "prolog: pfMsgTab has a message for every error code", (* - pfMsgTab) / 2, PL_E_LAST
 pfmMem:
     .text "out of memory"
@@ -831,67 +786,83 @@ pfmUnsaved:
 pfmDbFull:
     .text "database full"
     .byte 0
+pfmOutOpen:
+    .text "an output file is open: told first"
+    .byte 0
 
 // ==========================================
-//  get_char(C): the next key, not echoed: a one-character atom; RETURN is end_of_line,
-//  RUN/STOP end_of_file; the cursor keys, DEL, HOME and INST are passed over. A built-in
-//  of the piece's: it ends at a resident return helper (biRUnifyArg, biRErr)
+//  pfRead -- read/1's text: the keyboard's next line at "|: ", or, while an input file
+//  is open (see/1), its next clause, its lines joined, as load reads one.
+//  Out: C=0, A = 1: a line in the buffer; C=0, A = 0: end_of_file (RUN/STOP, the file's
+//  end); C=1: an error (PL_S_ERR: a clause not ended in the file, PL_S_PLINE its line)
 // ==========================================
-pfGetChar:
-    jsr kReadKey
-    cmp #0
-    bne pgcGot
-    lda #SYS_YIELD
-    jsr syscall
-    jmp pfGetChar
-pgcGot:
-    cmp #$83                     // RUN/STOP
-    bne pgcNotStop
-    lda #ATM_EOF
-    bne pgcAtom
-pgcNotStop:
-    cmp #$81                     // RETURN
-    bne pgcNotRet
-    lda #ATM_EOL
-    bne pgcAtom
-pgcNotRet:
-    cmp #$80
-    bcc pgcChar
-    cmp #$89
-    bcc pfGetChar                // another of the kernel's special keys
-pgcChar:
-    sta PL_S_RDCH
+pfRead:
+    lda PL_S_IOF
+    lsr
+    bcs prdFile
+    jsr plFreshLine
+    :PLPTR(kPtr, plStrCont)
+    jsr kPrintString
+    jsr plReadLine               // A = 0: nothing on it, or RUN/STOP
+    pha
+    jsr kNewline
+    pla
+    beq prdEnd
+prdLine:
+    lda #1
+prdEnd:
+    clc
+    rts
+prdFile:
+    jsr pfIoSwap                 // the input file's state into PL_S_FREC..FREST
+    jsr pfLoadNext               // C=1: the file's end (PL_S_ERR = 0), or an error
+    php
+    jsr pfIoSwap                 // ... and the output file's back
+    plp
+    bcc prdLine
+    lda PL_S_ERR
+    beq prdEof
+    sec
+    rts
+prdEof:
     lda #0
-    sta PL_S_RDCH+1
-    :PLPTR(kPtr, PL_S_RDCH)
-    jsr plAtomIntern             // C=1: the atom table is full
-    bcc pgcAtom
-    :PLERR(PL_E_ATOMS)
-    jmp biRErr
-pgcAtom:
-    jsr plMkAtom
-    lda plzV
-    sta plzW
-    lda plzV+1
-    sta plzW+1
-    lda #1
-    jmp biRUnifyArg
+    clc
+    rts
 
-//  put_char(C): print the one-character atom C
-pfPutChar:
-    lda #1
-    jsr biArgD
-    lda plzV+1
-    cmp #>TAG_ATM
-    bne pfpcBad
-    lda plzV
-    jsr plAtomSrcPtr
-    ldy #1
-    lda (srcPtr),y
-    bne pfpcBad
+//  pfIoSwap -- PL_S_FREC..FREST exchanged with the input file's image (PL_IO_IN)
+//  Clobbers A, X, Y, plzPtr
+pfIoSwap:
+    lda plzBlock
+    clc
+    adc #<(PL_IO_OFF + PL_IO_IN)
+    sta plzPtr
+    lda plzBlock+1
+    adc #>(PL_IO_OFF + PL_IO_IN)
+    sta plzPtr+1
+    ldy #PL_S_FREST - PL_S_FREC
+pisNext:
+    lda (plzPtr),y
+    tax
+    lda PL_S_FREC,y
+    sta (plzPtr),y
+    txa
+    sta PL_S_FREC,y
     dey
-    lda (srcPtr),y
-    jsr kPrintChar
-    jmp biRProceed
-pfpcBad:
-    jmp biRArgErr
+    bpl pisNext
+    rts
+
+//  pfHide -- the work file named in kArg marked hidden (dir leaves it out). Under
+//  SEI from the lookup on, so the directory page kReuFindFile read is still in reuDirBuf:
+//  the entry is changed there and the page written back. Clobbers A, X, Y
+pfHide:
+    sei
+    jsr kReuFindFile             // A = its directory page, Y = its entry's offset in it
+    pha
+    lda reuDirBuf,y
+    ora #REU_FS_F_HIDDEN
+    sta reuDirBuf,y
+    pla
+    sec
+    jsr kReuDirPageDma           // write
+    cli
+    rts

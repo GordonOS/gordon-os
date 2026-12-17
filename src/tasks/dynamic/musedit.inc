@@ -869,19 +869,33 @@ muSFrecArg:
     sta kArg+1
     rts
 
-// --- muScrOpen -- kReuOpen <base>.wrk, creating it the first time ---
+// --- muScrOpen -- kReuOpen <base>.wrk, creating it the first time; hidden ---
 //  Out: C=0 muSFrec holds its record; C=1 it is not there and could not be made.
 muScrOpen:
     jsr muSoOpen
-    bcc muSoRts                 // it is there: reuse it, at whatever size it has
+    bcc muSoHid                 // it is there: reuse it, at whatever size it has
     jsr muSFArg
     lda #0
     sta kArg+2
     lda #MU_SCR_PAGES
     sta kArg+3                  // size = pages x 256
     jsr kReuCreate
-    bcs muSoRts                 // no room, or the FS refused it
-                                // kReuCreate hands back no record, so open it again:
+    bcc muScrOpen               // kReuCreate hands back no record, so open it again
+    rts                         // no room, or the FS refused it
+muSoHid:
+    jsr muSFArg                 // a work file: dir does not list it. Under SEI from the
+    sei                         //   lookup on, the page kReuFindFile read is still in
+    jsr kReuFindFile            //   reuDirBuf; A = the page, Y = the entry's offset
+    pha
+    lda reuDirBuf,y
+    ora #REU_FS_F_HIDDEN
+    sta reuDirBuf,y
+    pla
+    sec
+    jsr kReuDirPageDma          // the page written back
+    cli
+    clc
+    rts
 muSoOpen:                       // kReuOpen the scratch file into muSFrec; C as it returns
     jsr muSFArg
     lda #<muSFrec
@@ -889,8 +903,6 @@ muSoOpen:                       // kReuOpen the scratch file into muSFrec; C as 
     lda #>muSFrec
     sta kPtr+1
     jmp kReuOpen
-muSoRts:
-    rts
 // --- muHalfSwap -- the two halves' names, records and lengths change places ---
 //  The editor edits ONE half at a time, and every routine that opens, pages or saves
 //  a tune reads block A -- so a half switch is one exchange and none of them needs to

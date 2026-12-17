@@ -3,11 +3,11 @@
 // ==========================================
 //  Assembled at the window (tools/tasks.json "overlays"). One entry, plOvDEntry, with
 //  the function in A, reached through the resident stubs plDbAssert and plDbAsserta:
-//  storing a clause (a grammar rule translated first). The clauses are records in
+//  storing a clause (a grammar rule translated first), and through plDbAbolish and
+//  plDbUnlinkFind abolish/1 and retract/1's unlink. The clauses are records in
 //  prolog.db (prolog-data.inc's PL_RH_*): assert compiles one and appends it, linking
-//  it into its predicate's chain (compacting a full file, retract/1's unlink and
-//  abolish/1 are overlay C's). The walk and the fetch stay resident -- the solver uses
-//  them on every call.
+//  it into its predicate's chain (compacting a full file is overlay C's). The walk and
+//  the fetch stay resident -- the solver uses them on every call.
 
 // ==========================================
 //  plOvDEntry -- the overlay's entry: function A (PL_OD_*)
@@ -21,7 +21,7 @@ plOvDEntry:
     pha
     rts
 plOvDTab:
-    .word plDbAssertOv-1, plDbAssertaOv-1
+    .word plDbAssertOv-1, plDbAssertaOv-1, plDbAbolishOv-1, plDbUnlinkFindOv-1
 
 // ==========================================
 //  plDbCreate -- the record of (atom, arity), adding it when it is new
@@ -709,3 +709,253 @@ pdDcgRule:
 pdgdNo:
     clc
     rts
+
+// ==========================================
+//  plDbAbolish -- abolish(Head): drop the predicate and its clause list
+//  In:  plzV = a head (or a clause: its head is used)
+//  Out: C=0: gone; C=1: no such predicate, or not callable
+//  The record leaves its bucket chain and its key becomes $FF, so plDbCreate can take
+//  it for any predicate. Its clauses' records are dead: a compaction frees them.
+//  Clobbers: A, X, Y, plzV, plzW, plzIdx, plzPtr, plzTmp, plzTmp2, plzTmpW
+// ==========================================
+plDbAbolishOv:
+    jsr pcDirty
+    jsr pdSlashKey               // Name/Arity names the predicate
+    bcc pdbAbKey
+    jsr pcTermKey                // else a head (or a clause: its head)
+    bcs pdbAbNo
+pdbAbKey:
+    jsr plDbLookup               // plzTmpW = the record's offset, plzPtr its address
+    bcs pdbAbNo
+    ldy #PL_DR_NEXT              // what follows it in the chain
+    lda (plzPtr),y
+    sta PL_S_DBB2
+    iny
+    lda (plzPtr),y
+    sta PL_S_DBB2+1
+    ldy #PL_DR_KEY               // free
+    lda #$ff
+    sta (plzPtr),y
+    lda PL_S_DBATOM              // the link that names it: the bucket head, or a next
+    ldx PL_S_DBARITY
+    jsr plDbHash
+    jsr plDbBktAddr              // plzPtr = the bucket head
+pdbAbWalk:
+    ldy #0
+    lda (plzPtr),y
+    cmp plzTmpW
+    bne pdbAbNext
+    iny
+    lda (plzPtr),y
+    cmp plzTmpW+1
+    beq pdbAbFound
+pdbAbNext:
+    ldy #0                       // the next record's next field is the link to try
+    lda (plzPtr),y
+    sta plzIdx
+    iny
+    lda (plzPtr),y
+    sta plzIdx+1
+    jsr plDbAddr
+    lda plzPtr
+    clc
+    adc #PL_DR_NEXT
+    sta plzPtr
+    bcc pdbAbWalk
+    inc plzPtr+1
+    jmp pdbAbWalk
+pdbAbFound:
+    ldy #0                       // the link skips the record
+    lda PL_S_DBB2
+    sta (plzPtr),y
+    iny
+    lda PL_S_DBB2+1
+    sta (plzPtr),y
+    clc
+    rts
+pdbAbNo:
+    sec
+    rts
+
+//  pdSlashKey -- C=0 when plzV is Name/Arity (an atom, an integer 0..63): A = the atom
+//  id, X = the arity; C=1 when it is not
+pdSlashKey:
+    jsr plDeref
+    lda plzV                     // the term, kept for a caller whose term is a head
+    sta PL_S_VROOT
+    lda plzV+1
+    sta PL_S_VROOT+1
+    jsr pdskTry
+    bcc pdskDone
+    lda PL_S_VROOT
+    sta plzV
+    lda PL_S_VROOT+1
+    sta plzV+1
+    sec
+pdskDone:
+    rts
+pdskTry:
+    lda plzV+1
+    and #>TAG_MASK
+    cmp #>TAG_STR
+    bne pdskNo
+    jsr plStrHdr                 // plzIdx = the header cell
+    lda plzV
+    cmp #ATM_SLASH
+    bne pdskNo
+    lda plzV+1
+    cmp #2 << 2
+    bne pdskNo
+    lda plzIdx
+    sta plzTmpW
+    lda plzIdx+1
+    sta plzTmpW+1
+    jsr plIdxInc                 // the name
+    jsr plGetCell
+    jsr plDeref
+    lda plzV+1
+    cmp #>TAG_ATM
+    bne pdskNo
+    lda plzV
+    pha
+    lda plzTmpW                  // the arity: the header + 2
+    sta plzIdx
+    lda plzTmpW+1
+    sta plzIdx+1
+    jsr plIdxInc
+    jsr plIdxInc
+    jsr plGetCell
+    jsr plDeref
+    jsr plSmallInt               // C=0: A = 0..255
+    tax
+    pla
+    bcs pdskNo
+    cpx #64
+    bcs pdskNo
+    clc
+    rts
+pdskNo:
+    sec
+    rts
+
+//  pcTermKey -- A = the atom id, X = the arity of the head of the term plzV (a clause's
+//  head, or the term); C=1: not callable
+pcTermKey:
+    jsr plDbSplit                // plzW = the head
+    lda plzW
+    sta plzV
+    lda plzW+1
+    sta plzV+1
+    jmp plDbKey
+
+//  pcDirty -- the database differs from what was saved or loaded
+pcDirty:
+    lda #1
+    sta PL_S_DIRTY
+    rts
+
+//  plDbUnlinkFind -- retract/1's clause (node PL_S_DBNODE of the predicate of
+//  PL_S_CALLT) leaves its list; a node another retract took already is left alone
+plDbUnlinkFindOv:
+    jsr pcDirty
+    lda PL_S_CALLT
+    sta plzV
+    lda PL_S_CALLT+1
+    sta plzV+1
+    jsr plSetKey
+    lda PL_S_FID
+    ldx PL_S_FAR
+    jsr plDbLookup
+    bcs pduRet
+    jsr plDbFirst
+    bcs pduRet
+    jmp pduFind
+pduRet:
+    rts
+
+// ==========================================
+//  plDbUnlinkFind -- retract/1's clause (the record PL_S_DBNODE of the predicate of
+//  PL_S_CALLT) leaves its chain; a record another retract took already is left alone
+// ==========================================
+pduFind:
+    lda #0
+    sta PL_S_DBPREV
+    sta PL_S_DBPREV+1
+pduLoop:
+    lda PL_S_DBCUR
+    cmp PL_S_DBNODE
+    bne pduNext
+    lda PL_S_DBCUR+1
+    cmp PL_S_DBNODE+1
+    beq pduFound
+pduNext:
+    lda PL_S_DBCUR
+    sta PL_S_DBPREV
+    lda PL_S_DBCUR+1
+    sta PL_S_DBPREV+1
+    jsr plDbNextNode
+    bcc pduLoop
+    rts
+pduFound:
+    jsr plDbHdr                  // what follows it takes its place
+    lda PL_S_DBPREV
+    ora PL_S_DBPREV+1
+    bne pduMid
+    jsr pduRecPtr               // it was the first
+    ldy #PL_DR_CLAUSES
+    lda PL_S_DH+PL_RH_NEXT
+    sta (plzPtr),y
+    iny
+    lda PL_S_DH+PL_RH_NEXT+1
+    sta (plzPtr),y
+    jmp pduLast
+pduMid:
+    lda PL_S_DBPREV              // the one before it: its NEXT
+    sta plzTmpW
+    lda PL_S_DBPREV+1
+    sta plzTmpW+1
+    :PLPTR(kPtr, PL_S_DH + PL_RH_NEXT)
+    lda #2
+    jsr pduWrite
+pduLast:
+    jsr pduRecPtr               // it was the last: the one before it is now
+    ldy #PL_DR_LAST
+    lda (plzPtr),y
+    cmp PL_S_DBNODE
+    bne pduDone
+    iny
+    lda (plzPtr),y
+    cmp PL_S_DBNODE+1
+    bne pduDone
+    lda PL_S_DBPREV+1
+    sta (plzPtr),y
+    dey
+    lda PL_S_DBPREV
+    sta (plzPtr),y
+pduDone:
+    lda #0
+    sta PL_S_DHOFF
+    sta PL_S_DHOFF+1
+    rts
+
+//  pduRecPtr -- plzPtr = the predicate record PL_S_DBREC
+pduRecPtr:
+    lda PL_S_DBREC
+    sta plzPtr
+    lda PL_S_DBREC+1
+    sta plzPtr+1
+    rts
+
+//  pduWrite / pduWriteAX -- A (or A low, X high) bytes from kPtr to the file at plzTmpW
+pduWrite:
+    ldx #0
+pduWriteAX:
+    sta kArg+6
+    stx kArg+7
+    :PLPTR(kArg, PL_S_DBF)
+    lda plzTmpW
+    sta kArg+2
+    lda plzTmpW+1
+    sta kArg+3
+    jmp kReuWriteAt
+

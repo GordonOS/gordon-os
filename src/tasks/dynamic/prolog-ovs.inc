@@ -6,12 +6,22 @@
 //  interpreter's kMalloc block and its region pointers, the database block, the atom
 //  table with the built-in names (which stay in the resident image: the table points at
 //  them), and the banner; 1 a grammar rule's translation (plDcgOv), which the resident
-//  plDbAssert asks for when overlay D meets a rule. Neither runs per inference.
+//  plDbAssert asks for when overlay D meets a rule; 2 prolog.fnt installed at start, 3
+//  the font checked at every prompt, 4 the font put back at exit (PL_OS_*). None runs
+//  per inference.
 
 plOvSEntry:
-    cmp #1
-    bne plInitOv
+    cmp #PL_OS_DCG
+    beq psDcg
+    bcc plInitOv                 // PL_OS_INIT
+    cmp #PL_OS_FONTASSERT
+    bcc psFont                   // PL_OS_FONT
+    :PLBEQ(plFontAssert)
+    jmp plFontRestore            // PL_OS_FONTREST
+psDcg:
     jmp plDcgOv
+psFont:
+    jmp pfFont
 
 
 // ==========================================
@@ -815,3 +825,128 @@ pdglBad:
     sec
 pdglRet:
     rts
+
+// ==========================================
+//  the prolog.fnt switch: pfFont, plFontAssert, plFontRestore
+//  The machine's font is a three-byte kernel record (FONT_REC_LO..HI) naming a file
+//  in the REU filesystem; the blitter reads the glyphs from there. The interpreter
+//  writes those three bytes and nothing else: no font file is ever written.
+//  pfFont (run once at start): resolve prolog.fnt, check it is a
+//    2 KB font, save the record in place (or gordon.fnt's when the record is already
+//    ours -- a killed session), install ours under sei; or say it is missing.
+//  plFontAssert: at every prompt, put our record back if it is not ours (the console
+//    calls it through overlay S).
+//  plFontRestore: at exit, write the saved record back under sei.
+// ==========================================
+//  plFontSame -- Z=1 when the live record is plFonto's (PL_S_FONTOUR)
+plFontSame:
+    lda FONT_REC_LO
+    cmp PL_S_FONTOUR
+    bne plFsDiff
+    lda FONT_REC_MID
+    cmp PL_S_FONTOUR+1
+    bne plFsDiff
+    lda FONT_REC_HI
+    cmp PL_S_FONTOUR+2
+plFsDiff:
+    rts
+
+//  plFontInstall -- our three bytes into the record, under sei
+plFontInstall:
+    php
+    sei
+    lda PL_S_FONTOUR
+    sta FONT_REC_LO
+    lda PL_S_FONTOUR+1
+    sta FONT_REC_MID
+    lda PL_S_FONTOUR+2
+    sta FONT_REC_HI
+    plp
+    rts
+
+//  plFontAssert -- at the prompt: put our record back if it is not ours
+plFontAssert:
+    lda PL_S_FONTON
+    beq plFaDone
+    jsr plFontSame
+    beq plFaDone
+    jmp plFontInstall
+plFaDone:
+    rts
+
+//  plFontRestore -- the saved record back into the kernel, under sei
+plFontRestore:
+    lda PL_S_FONTON
+    beq plFrDone
+    php
+    sei
+    lda PL_S_FONTREST
+    sta FONT_REC_LO
+    lda PL_S_FONTREST+1
+    sta FONT_REC_MID
+    lda PL_S_FONTREST+2
+    sta FONT_REC_HI
+    plp
+plFrDone:
+    rts
+
+// ==========================================
+//  pfFont -- prolog.fnt installed at start (the record only); a missing or short one is
+//  said, and nothing switches
+// ==========================================
+pfFont:
+    lda #<pfFontName
+    sta kArg
+    lda #>pfFontName
+    sta kArg+1
+    jsr kReuFindFile
+    bcs pffMiss
+    lda reuFsRemain+1
+    cmp #8                      // >= 2048 bytes (a 2 KB font)?
+    bcc pffMiss
+    lda reuFsPtr                // our three bytes
+    sta PL_S_FONTOUR
+    lda reuFsPtr+1
+    sta PL_S_FONTOUR+1
+    lda reuFsPtr+2
+    sta PL_S_FONTOUR+2
+    lda FONT_REC_LO             // the restore target: what is in place now
+    sta PL_S_FONTREST
+    lda FONT_REC_MID
+    sta PL_S_FONTREST+1
+    lda FONT_REC_HI
+    sta PL_S_FONTREST+2
+    jsr plFontSame
+    bne pffKeep                // someone else's font: that is what we restore
+    lda #<pfGordonName          // ours already (a kill): restore gordon.fnt instead
+    sta kArg
+    lda #>pfGordonName
+    sta kArg+1
+    jsr kReuFindFile
+    bcs pffMiss
+    lda reuFsPtr
+    sta PL_S_FONTREST
+    lda reuFsPtr+1
+    sta PL_S_FONTREST+1
+    lda reuFsPtr+2
+    sta PL_S_FONTREST+2
+pffKeep:
+    jsr plFontInstall
+    lda #1
+    sta PL_S_FONTON
+    clc
+    rts
+pffMiss:
+    :PLPTR(kPtr, pfFontMiss)     // it is said, and the font stays
+    jsr kPrintString
+    jmp kNewline
+
+pfFontName:
+    .text "prolog.fnt"
+    .byte 0
+pfGordonName:
+    .text "gordon.fnt"
+    .byte 0
+pfFontMiss:
+    .text "? no prolog.fnt"
+    .byte 0

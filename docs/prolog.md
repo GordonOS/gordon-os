@@ -13,20 +13,21 @@ language of the AI textbooks and of a generation of expert systems, running on
 a 1 MHz 6502 with 64 KB of RAM. It reads clauses and queries at a `?- ` prompt
 and answers each query the way the textbooks do, with unification,
 backtracking and cut, a garbage collector, grammar rules,
-`findall`/`bagof`/`setof`, 32-bit arithmetic, keyboard input, and programs
-saved and loaded as text. It is a serious programming language, written from
+`findall`/`bagof`/`setof`, 32-bit arithmetic, keyboard input, reading and
+writing files of data, and programs saved and loaded as text. It is a serious programming language, written from
 scratch for the machine, and the OS now offers it beside BASIC.
 
 It could only exist on this OS:
 
 - **Overlays.** The interpreter is far bigger than the memory a task gets. Its
   resident core (the solver, unification, the heap and the built-in dispatch)
-  stays in memory, and 15 KB of colder code (the reader, the writer, the
-  database's record compiler and its compaction, the sorting and term
-  built-ins, the garbage collector, the files, the start-up and the grammar
-  translator) is ten overlay pieces taking turns in one 2 KB window, loaded by
-  the OS's `overlay.lib` when they are needed. A query line changes the window
-  at most twice, and nothing changes it once per inference, so the whole
+  stays in memory, and 17 KB of colder code (the reader, the writer, the
+  database's record compiler and its compaction, the sorting, term and
+  character built-ins, the garbage collector, the program files, the file
+  streams, the start-up with the font switch, and the grammar translator) is ten
+  overlay pieces taking turns in one 2 KB window, loaded by the OS's
+  `overlay.lib` when they are needed. A query line changes the window three
+  times at most, and nothing changes it once per inference, so the whole
   system runs in 112 of the 115 pages the OS shares among its tasks, at the
   speed of its resident core.
 - **The REU.** Clauses are compiled into compact records in `prolog.db`, a
@@ -55,10 +56,11 @@ part of a program can use.
 7. [Arithmetic](#arithmetic)
 8. [Grammar rules](#grammar-rules)
 9. [Programs in files](#programs-in-files)
-10. [The keyboard and the font](#the-keyboard-and-the-font)
-11. [Memory and limits](#memory-and-limits)
-12. [Error messages](#error-messages)
-13. [What is not supported](#what-is-not-supported)
+10. [Files of data](#files-of-data)
+11. [The keyboard and the font](#the-keyboard-and-the-font)
+12. [Memory and limits](#memory-and-limits)
+13. [Error messages](#error-messages)
+14. [What is not supported](#what-is-not-supported)
 
 ## Starting and leaving
 
@@ -78,6 +80,15 @@ Prolog needs two files in the REU filesystem besides its own program:
 - `prolog.db`, the clause database: 65,280 bytes, created the first time
   Prolog runs and emptied at every start. If the filesystem has no room for
   it, Prolog prints `? no room for prolog.db` and leaves.
+
+The first `tell` or `append` also makes `prolog.out`, 65,280 bytes, where the
+text for an output file collects until `told` (see
+[Files of data](#files-of-data)).
+
+`prolog.db` and `prolog.out` are Prolog's work files. Both are hidden files:
+`dir` and BASIC's `DIR` leave them out, `dir /h` lists them, and Prolog marks
+them hidden each time it opens them. They stay in the filesystem between
+sessions, so the next session finds them instead of making them again.
 
 The database is not kept between sessions: `save` a program to keep it, and
 `load` it the next time.
@@ -208,12 +219,13 @@ where the table below says otherwise.
 | lists | `append/3`, `member/2`, `length/2`, `reverse/2`, `nth0/3`, `nth1/3`, `last/2`, `select/3`, `sort/2`, `msort/2`, `keysort/2`, `sum_list/2`, `max_list/2`, `between/3` |
 | grammar rules | `-->` with `{}`, `!`, `\+`, `;`, `->`, `phrase/2`, `phrase/3` |
 | input and output | `read/1`, `get_char/1`, `put_char/1`, `write/1`, `writeq/1`, `print/1`, `nl/0`, `tab/1` |
-| files | `consult/1`, `load/1`, `save/1`, `listing/0,1` |
+| files of data | `see/1`, `seen/0`, `seeing/1`, `tell/1`, `told/0`, `telling/1`, `append/1` |
+| program files | `consult/1`, `load/1`, `save/1`, `listing/0,1` |
 
 Edinburgh built-ins that are **not** here: `name/2`, `atom_chars/2`,
 `atom_codes/2`, `atom_length/2`, `char_code/2`, `number_codes/2`, `op/3`, the
-DEC-10 character and file I/O (`get0/1`, `put/1`, `see/1`, `tell/1`), and
-`assert` with clause references.
+DEC-10 character codes (`get0/1`, `get/1`, `put/1`, `skip/1`), and `assert` with
+clause references.
 
 ### Supported syntax
 
@@ -241,8 +253,9 @@ DEC-10 character and file I/O (`get0/1`, `put/1`, `see/1`, `tell/1`), and
 | `op/3`, user-defined operators | the operator table is fixed |
 | floating-point numbers; `/` gives a float | integers only: `/` is integer division, like `//` |
 | unbounded integers | 32-bit integers that wrap around |
-| streams (`open/4`, `read_term/3`), `format/2`, `get_char/2` | the keyboard and the screen only: `read/1`, `get_char/1`, `put_char/1`, `write/1`, `writeq/1`, `nl/0`, `tab/1` |
-| `get_char/1` reads a line-buffered, echoed input stream | `get_char/1` reads one key as it is pressed, without echo; RETURN is `end_of_line` |
+| streams (`open/4`, `read_term/3`, `get_char/2`), `format/2` | one input and one output at a time, chosen with the Edinburgh `see/1` and `tell/1`: `read/1`, `get_char/1`, `put_char/1`, `write/1`, `writeq/1`, `nl/0` and `tab/1` use them |
+| `see/1` and `tell/1` keep several files open | one file each way: `see/1` and `tell/1` close the one open before; a file is written when `told` closes it |
+| `get_char/1` reads a line-buffered, echoed input stream | from the keyboard, `get_char/1` reads one key as it is pressed, without echo; RETURN is `end_of_line` |
 | `catch/3`, `throw/1` | an error ends the query and prints its message |
 | redefining a predicate | a library predicate is replaced by the first clause a program gives it; a clause for any other built-in's name and arity is stored but never runs: the built-in does |
 | `consult/1` adds clauses | `consult/1` and `load/1` replace the clauses of each predicate the file defines (SWI-Prolog's reconsult) |
@@ -350,13 +363,17 @@ change the stored clause.
 
 | Predicate | What it does |
 |---|---|
-| `read(X)` | reads a term typed at a `\|: ` prompt, ended by a full stop (over several lines if needed); RUN/STOP gives `end_of_file` |
-| `get_char(C)` | waits for one key, without echoing it: a letter, digit or symbol is a one-character atom (`a`, `'1'`); RETURN gives `end_of_line`, RUN/STOP `end_of_file`; the cursor keys, DEL, HOME and INST are passed over |
+| `read(X)` | reads a term typed at a `\|: ` prompt, ended by a full stop (over several lines if needed); RUN/STOP gives `end_of_file`. From an input file (`see/1`), its next term |
+| `get_char(C)` | waits for one key, without echoing it: a letter, digit or symbol is a one-character atom (`a`, `'1'`); RETURN gives `end_of_line`, RUN/STOP `end_of_file`; the cursor keys, DEL, HOME and INST are passed over. From an input file, its next character |
 | `put_char(C)` | prints the one-character atom `C` |
 | `write(T)` | prints `T`, atoms without quotes |
 | `writeq(T)`, `print(T)` | prints `T` so that it reads back (quotes where needed) |
 | `nl` | a new line |
 | `tab(N)` | `N` spaces |
+
+While an output file is open (`tell/1`), `write`, `writeq`, `print`, `nl`,
+`tab`, `put_char` and `listing` go to it; the answers, the prompt and the error
+messages stay on the screen.
 
 The variables of a term `read/1` reads are new: a name it shares with the query
 is a different variable. A term that does not read ends the query with
@@ -386,9 +403,11 @@ choose('2').
 
 | Predicate | What it does |
 |---|---|
+| `see(File)`, `seen`, `seeing(F)` | choose, close and name the input file (see [Files of data](#files-of-data)) |
+| `tell(File)`, `append(File)`, `told`, `telling(F)` | choose, close and name the output file |
 | `consult(Name)`, `load(Name)` | reads `Name.pl` (see [Programs in files](#programs-in-files)) |
 | `save(Name)` | writes your clauses to `Name.pl` |
-| `listing` | prints every clause of yours |
+| `listing` | prints every clause of yours (to the output file while one is open) |
 | `listing(Name)`, `listing(Name/Arity)` | prints one predicate's clauses |
 
 ### Grammar rules and the system
@@ -502,6 +521,54 @@ stored in screen codes, each line ended by CR and NUL, as `edit` writes them.
 
 The samples are read-only: `save` a changed copy under another name.
 
+## Files of data
+
+A program can read terms and characters from a file, and write text to one, with
+the Edinburgh predicates. One file can be open for input and one for output at a
+time; `user` stands for the keyboard and the screen.
+
+| Predicate | What it does |
+|---|---|
+| `see(File)` | the input is `File`, from its start: `read/1` and `get_char/1` take its terms and characters. A file already open for input is closed |
+| `seen` | the input is the keyboard again |
+| `seeing(F)` | `F` is the input file's name, or `user` |
+| `tell(File)` | the output is `File`, empty: `write/1`, `writeq/1`, `print/1`, `nl/0`, `tab/1`, `put_char/1` and `listing` write to it. A file already open for output is closed (and written) first |
+| `append(File)` | as `tell`, but what `File` holds stays and the text goes after it |
+| `told` | the output file is written and closed; the output is the screen again |
+| `telling(F)` | `F` is the output file's name, or `user` |
+
+`see(user)` is `seen` and `tell(user)` is `told`. A file name is the atom's name in
+full, 1 to 11 characters (`'scores.txt'`, `results`); nothing is added to it.
+
+```
+?- tell(squares), between(1, 5, N), S is N * N, writeq(sq(N, S)), write('.'),
+|: nl, fail.
+false.
+?- told.
+true.
+?- see(squares), read(T1), read(T2), seen.
+T1 = sq(1,1), T2 = sq(2,4).
+```
+
+At the end of an input file, `read/1` and `get_char/1` give `end_of_file`; a
+line's end is `end_of_line` to `get_char/1`. `read/1` reads a file as `consult`
+does: a term may go over several lines and two may share a line, and `%` comments
+and blank lines are passed over. A file Prolog writes is text like a saved
+program's (screen codes, each line ended by CR and NUL), so `type` and `edit`
+show it, and `see` reads it back.
+
+**How an output file is written.** A file in the REU filesystem has a fixed size,
+so the text collects in `prolog.out` (made by the first `tell`, 65,280 bytes) and
+`told` makes the file at exactly the text's size, copies the text in and drops the
+old file. So:
+
+- a file is only written by `told`, by a `tell` or `append` that closes it, or by
+  `tell(user)`; `halt` before `told` leaves the old file as it was;
+- the text of one output file can be up to 65,280 bytes; more is lost;
+- `told` on a read-only file says `? file is read-only` and leaves it unchanged;
+- `save`, `load` and `consult` are refused while an output file is open
+  (`? an output file is open: told first`).
+
 ## The keyboard and the font
 
 ### Typing Prolog's characters
@@ -571,7 +638,7 @@ converted when the REU image is built.
 | your clauses | `prolog.db`, a file in the REU | 65,280 bytes: 1,500 facts and 400 rules together fit, with room to spare |
 | the terms a query builds | the heap, in C64 memory | 3,328 cells (2 bytes each) |
 | predicate names | the predicate table | 120 predicates, 95 of them yours (the library holds the rest) |
-| atom names | the atom table | 255 atoms, 147 of them yours, and 1,280 bytes of names, 1,157 of them yours |
+| atom names | the atom table | 255 atoms, 141 of them yours, and 1,280 bytes of names, 1,164 of them yours |
 
 **Clauses** are stored once, compactly, in `prolog.db`. A call reads a clause
 into the heap only when its first argument could match, so a database of
@@ -597,8 +664,8 @@ first; using numbers or compound terms instead of new atoms saves entries.
 | clause database | 65,280 bytes; compacted when full | `? database full` |
 | heap, for one query | 3,328 cells: a list of about 640 elements | `? out of memory` |
 | user predicates | 95 (120 records, the library's 25 included) | `? predicate table full` |
-| atoms | 147 of your own (255 in all) | `? atom table full` |
-| atom names | 1,157 bytes of your own (1,280 in all) | `? atom table full` |
+| atoms | 141 of your own (255 in all) | `? atom table full` |
+| atom names | 1,164 bytes of your own (1,280 in all) | `? atom table full` |
 | recursion that is not a tail call | 128 levels (environment frames) | `? stack full` |
 | open choice points | 32 | `? stack full` |
 | bindings a query makes (each is undone on backtracking) | 256 entries | `? trail full` |
@@ -685,9 +752,10 @@ the fourth benchmark uses the tail-recursive `trib/2` for `fib(20)`.
 | `? atom table full` | no room for another atom or its name |
 | `? predicate table full` | no room for another predicate |
 | `? database full` | `prolog.db` is full of live clauses |
-| `? no such file` | `load`, `consult` or `run prolog` found no `Name.pl` |
-| `? bad file name` | a name longer than 8 characters |
-| `? file is read-only` | `save` to a read-only file (a sample) |
+| `? no such file` | `load`, `consult` or `run prolog` found no `Name.pl`, or `see` no file of the name |
+| `? bad file name` | a program's name longer than 8 characters, or a data file's longer than 11 |
+| `? file is read-only` | `save` or `told` to a read-only file (a sample) |
+| `? an output file is open: told first` | `save`, `load` or `consult` while `tell` has a file open |
 | `? disk full` | the REU filesystem has no room for the file |
 | `? unsaved changes: halt again to leave` | the first `halt` since the database changed |
 | `? overlay failed` | `prolog.ovl` is missing or damaged |
@@ -699,7 +767,7 @@ A predicate whose clauses were all retracted fails, without an error.
 
 - floating-point numbers; integers are 32-bit and wrap around;
 - `op/3`: the operator table is fixed;
-- the ISO stream predicates (`open/4`, `read_term/3`, `get_char/2`): input is the
-  keyboard and output the screen;
+- the ISO stream predicates (`open/4`, `read_term/3`, `get_char/2`): one input and
+  one output file at a time, with `see/1` and `tell/1`;
 - `throw/1` and `catch/3`: an error ends the query;
 - modules, tabling, constraints, `term_expansion`.
