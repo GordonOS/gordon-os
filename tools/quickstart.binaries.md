@@ -31,7 +31,8 @@ lists them.
 
 GordonProlog is `run prolog`: type `assert(likes(mary, wine)).`, then
 `likes(mary, X).`, or start with a sample program, `run prolog family`, and ask
-`grandparent(tom, X).` Its clause database is a 64 KB REU file, `prolog.db`,
+`grandparent(tom, X).` For a game, `run prolog dungeon` and then `start.` play a text
+adventure. Its clause database is a 64 KB REU file, `prolog.db`,
 made on the first run; `save(name).` keeps a program as `name.pl`.
 
 Everything in the image — a saved BASIC program, a tune, a picture — can be
@@ -158,7 +159,7 @@ All 23 are bundled in the REU image. `run <name>` loads `<name>.tsk`:
 |---|---|---|
 | `shell.tsk` | `run shell` | The interactive shell itself. This is a re-entrant task that is started automatically when the system boots, but you can also run multiple copies of it if you wish |
 | `basic.tsk` | `run basic` | Gordon BASIC interpreter (EhBASIC) + line editor + bitmap-graphics commands (`mode`/`pen0`–`pen3`/`plot`/`circle`/…); opens the persistent REU working file `basicwrk` (reused if present, created if absent, deleted on `exit`). See the [Gordon Basic language reference](docs/gordonbasic.md) |
-| `prolog.tsk` | `run prolog [program]` | GordonProlog, a full Edinburgh Prolog on its own screen: facts, rules and queries at a `?-` prompt, backtracking, grammar rules, `findall`/`bagof`/`setof`, 32-bit arithmetic, `read/1` and `get_char/1`, `see`/`tell`/`told` for files of data; clauses in a 64 KB REU database file; `consult`/`save`/`listing` of `.pl` files. `run prolog family` starts with a sample loaded (also `hanoi`, `lists`, `maths`, `queens`); `halt.` leaves. SHIFT with `-` `=` `*` up-arrow `@` types `_` `\` `{` `}` `@`. See the [GordonProlog guide](docs/prolog.md) |
+| `prolog.tsk` | `run prolog [program]` | GordonProlog, a full Edinburgh Prolog on its own screen: facts, rules and queries at a `?-` prompt, backtracking, grammar rules, `findall`/`bagof`/`setof`, double-quoted strings, 32-bit arithmetic, `read/1` and `get_char/1`, `see`/`tell`/`told` for files of data; clauses in a 64 KB REU database file; `consult`/`save`/`listing` of `.pl` files. `run prolog family` starts with a sample loaded (also `hanoi`, `lists`, `maths`, `queens`, and `dungeon`, a text adventure: `start.` plays it); `halt.` leaves. SHIFT with `-` `=` `*` up-arrow `@` types `_` `\` `{` `}` `@`. See the [GordonProlog guide](docs/prolog.md) |
 | `edit.tsk` | `run edit <file>` | Full-screen 25×40 editor: opens the file or starts blank; the document grows on the fly (24-line chunks are kMalloc'd/freed as you type, up to 192 lines), two-way scrolling, insert/overwrite modes, saves back to the same file. `STOP+M` marks a selection (cursor keys extend it, highlighted in reverse video); `STOP+Y` copies it, `STOP+K` cuts it, `STOP+P` pastes the clipboard at the cursor |
 | `maze.tsk` | `run maze` | Animated 10 PRINT maze renderer. `q` exits (or `kill` it from the shell) |
 | `clock.tsk` | `run clock` | Clock at (0,0) on the shared screen. It only *displays* the CIA #1 TOD, so set it first with `time hh:mm[:ss] [am|pm]`; accurate only at 100% emulation speed, and it loses time under REU load |

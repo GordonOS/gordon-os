@@ -38,6 +38,7 @@
 .const TOK_DOT  = 9
 .const TOK_LBR  = 10                     // '{' (SHIFT+'*', $74)
 .const TOK_RBR  = 11                     // '}' (SHIFT+'^', $6A)
+.const TOK_STR  = 12                     // "...": PL_S_TV = its first character, PL_S_TL = the count
 
 //  the screen codes the reader's characters are: the C64 has no '|' key, so the bar
 //  is $5D (the vertical bar glyph gordon.fnt has there); the brackets are $1B and $1D;
@@ -70,6 +71,7 @@ plReadInitAX:
     lda #1
     sta PL_S_PLINE
     lda #0
+    sta PL_S_PLINEH
     sta PL_S_HAVETOK
     sta PL_S_VN
     sta PL_S_VBASE

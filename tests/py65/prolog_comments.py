@@ -10,7 +10,10 @@ What is checked:
 * "/*" inside a quoted atom is text;
 * a comment that never closes keeps the clause open, and the line that closes it ends it;
 * in a file: a header comment over several lines (with a '%' and a quote in it), one
-  after a clause, one inside a clause over two lines, and a quoted "/* */" left alone.
+  after a clause, one inside a clause over two lines, a /* and a quote inside a '%'
+  comment (both the comment's), and a quoted "/* */" left alone;
+* a comment's lines take no room from the clause: six 60-character lines in a file,
+  three long typed lines at the console.
 
 Usage: python tests/py65/prolog_comments.py [root]
 """
@@ -70,12 +73,25 @@ a(1). /* after a clause */
 b(2) :- /* inside, over
   two lines. */ true.
 % a line comment
+% a line comment with /* in it, and a ' too
 c('/* no */').
 """
 got, s = session(["consult(cmt).", "a(X).", "b(X).", "c(X)."], files={"cmt.pl": prolog_file(TEXT)})
 check("a file with block comments loads", got[0] == "true.", got[0:1])
 check("... its clauses all there", got[1:4] == ["X = 1.", "X = 2.", "X = '/* no */'."],
       got[1:4])
+
+# --- a long comment: its lines take no room from the clause ------------------------------
+LONG = "/* " + "\n".join("line %d of a comment that runs for sixty characters or so .." % i
+                         for i in range(6)) + " */\nd(1).\n"
+got, s = session(["consult(long).", "d(X)."], files={"long.pl": prolog_file(LONG)})
+check("a file's comment of six 60-character lines loads, the clause after it too",
+      got[0:2] == ["true.", "X = 1."], got[0:2])
+got, s = session(["X = /* a comment typed over lines, fifty characters",
+                  "and a second line of it, fifty characters or so",
+                  "and a third, which closes it */ 7."])
+check("a typed comment over three long lines: the clause goes on and answers",
+      got[0:3] == ["|:", "|:", "X = 7."], got[0:3])
 
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)

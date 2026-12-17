@@ -211,6 +211,8 @@ pfoFound:
     sta PL_S_FLINE
     sta PL_S_FLINE0
     lda #0
+    sta PL_S_FLINE+1
+    sta PL_S_FLINE0+1
     sta PL_S_FREST
     clc
     rts
@@ -297,6 +299,8 @@ pflOpen:
 pflErr:
     lda PL_S_FLINE0
     sta PL_S_PLINE
+    lda PL_S_FLINE0+1
+    sta PL_S_PLINEH
 pflEnd:
     sec
     rts
@@ -328,6 +332,8 @@ pflnLeft:
     bne pflnJoin
     lda PL_S_FLINE               // the clause starts on this line
     sta PL_S_FLINE0
+    lda PL_S_FLINE+1
+    sta PL_S_FLINE0+1
     jmp pflnRoom
 pflnJoin:
     lda #$20                     // the line break
@@ -376,7 +382,7 @@ pflnN:
     lda #$ff
     sta PL_S_TL                  // the comment's start ($FF: none)
     lda #0
-    sta PL_S_WIK                 // 1 = inside quotes
+    sta PL_S_WIK                 // the open quote (' or "), 0 = none
     ldy PL_S_LLEN
 pflnByte:
     cpy plzTmp
@@ -397,19 +403,27 @@ pflnByte:
     iny
     jmp pflnEnd
 pflnChar:
+    ldx PL_S_TL                  // after a '%' the rest of the line is its comment:
+    bpl pflnNext                 //   no quote or /* in it counts
     ldx PL_S_BCO                 // inside a block comment: only its */ matters
     bne pflnInC
+    ldx PL_S_WIK
+    beq pflnOut
+    cmp PL_S_WIK                 // inside quotes: only the quote that opened them
+    bne pflnNext                 //   matters
+    lda #0
+    beq pflnQSet                 // always
+pflnOut:
     cmp #$27
+    beq pflnQSet
+    cmp #$22
     bne pflnSl
-    lda PL_S_WIK
-    eor #1
+pflnQSet:
     sta PL_S_WIK
     jmp pflnNext
 pflnSl:
     cmp #'/'                     // /* outside quotes opens a block comment: a '%' in
     bne pflnPct                  //   it is the comment's, not the line's
-    ldx PL_S_WIK
-    bne pflnNext
     iny
     lda (dataPtr),y
     dey
@@ -432,8 +446,6 @@ pflnCSet:
     jmp pflnNext
 pflnPct:
     cmp #$25
-    bne pflnNext
-    lda PL_S_WIK
     bne pflnNext
     lda PL_S_TL
     bpl pflnNext
@@ -465,6 +477,8 @@ pflnEnd:                         // X = where the text ends, Y = its last byte c
     inc PL_S_FPOS+1
 pflnPos:
     inc PL_S_FLINE
+    bne *+5
+    inc PL_S_FLINE+1
     lda PL_S_TL                  // the comment's start ends the text first
     bmi pflnCut
     tax

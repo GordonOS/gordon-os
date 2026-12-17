@@ -346,25 +346,33 @@ plPrompt:
 //  symbol character (=.. and +. are symbols; = . is a '=' then the end). A block comment
 //  (/* to */, outside quotes) is blanked to spaces, so the reader never sees one; one
 //  that has not closed yet means the clause goes on (PL_S_BCO = 1, which overlay F's
-//  file reader reads for the next line).
+//  file reader reads for the next line), and the buffer is cut back to just after its
+//  /* (PL_S_LLEN, where the next line goes): a comment's text never builds up, so a
+//  comment of any number of lines takes no room from the clause.
 //  Out: C=1 when it ends, or holds nothing (A = 0); C=0: it goes on
 plLineEnds:
     ldy #0
     sty plzTmp                  // 1 + the index of the last character that is not a space
-    sty PL_S_TL                 // 1 = inside a quoted atom
+    sty PL_S_TL                 // the open quote (' or "), 0 = none
     sty PL_S_BCO                // 1 = a block comment is open at the end
 pleLoop:
     lda (dataPtr),y
     beq pleEnd
+    ldx PL_S_TL
+    beq pleNotQ
+    cmp PL_S_TL                 // inside quotes: anything is a character, and the
+    bne pleChar                 //   quote that opened them closes them
+    lda #0
+    beq pleQSet                 // always
+pleNotQ:
     cmp #$27
-    bne pleNotQ
-    lda PL_S_TL
-    eor #1
+    beq pleQSet
+    cmp #$22
+    bne pleOut
+pleQSet:
     sta PL_S_TL
     jmp pleChar
-pleNotQ:
-    ldx PL_S_TL
-    bne pleChar                 // inside quotes: anything is a character
+pleOut:
     cmp #'%'
     beq pleEnd
     cmp #$20
@@ -404,6 +412,12 @@ pleCDone:
     tay
     jmp pleNext
 pleCOpen:
+    ldy plzTmp2                 // the buffer ends after the /*
+    iny
+    iny
+    sty PL_S_LLEN
+    lda #0
+    sta (dataPtr),y
     lda #1
     sta PL_S_BCO
     clc                         // A <> 0: the clause goes on
@@ -1378,6 +1392,8 @@ pdaxAgain:
     bne pdaxNotDcg
     pla
     pla
+    lda #0                      // the request is answered: no error stays behind
+    sta PL_S_ERR
     lda #1
     jsr plOvS
     bcc pdaxAgain

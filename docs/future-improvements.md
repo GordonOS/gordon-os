@@ -770,12 +770,12 @@ order across both kinds, and `sqrt`, `sin`, `cos`, `tan`, `atan`, `log`, `exp`, 
   (55 bytes left after the file streams' state) while it runs, and puts them back.
 - **A float is a box**, header plus 4 bytes, as a 32-bit integer is; the term has two tag
   values unused.
-- **Reading.** R marks where each float literal is (about 70 bytes; R has 29 free, so a few
+- **Reading.** R marks where each float literal is (about 70 bytes; R has 43 free, so a few
   cold parser routines may have to move); after the read, resident code has the float-text
   piece convert them.
 - **Writing.** Before the writer runs on a term that holds floats, resident code has the
   float-text piece render each float into a small cache, and W prints from it (about 50 bytes;
-  W has 179 free). Programs that never make a float skip this: every hook tests a
+  W has 111 free). Programs that never make a float skip this: every hook tests a
   "no floats yet" flag.
 - **Comparisons and the standard order** in B1 (450 bytes free): float against float by their
   bytes, an integer against a float by converting the integer, which needs no float core.
@@ -783,7 +783,7 @@ order across both kinds, and `sqrt`, `sin`, `cos`, `tan`, `atan`, `log`, `exp`, 
 **The resident cost and where it comes from.** About 230 bytes: three piece stubs (27 each),
 the reader's fix-up call, the writer's render calls (`write`, answers, `listing`/`save`), the
 evaluator's switch to the float piece, `float/1`, `integer/1` refusing a float. The resident
-code has 1 byte free in its 47 pages, and moving code out of it would slow hot paths, so the
+code has 10 bytes free in its 47 pages, and moving code out of it would slow hot paths, so the
 room comes from the memory layout instead: the trail (512 bytes) leaves the main block for a
 2-page block of its own in the 2 pages free at the top of the pool after a boot. The main block
 drops from 39 to 37 pages, so the resident code can take a 48th page and the main block still

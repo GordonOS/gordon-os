@@ -157,6 +157,7 @@ as it was before the query.
 | compound | an atom, then arguments in parentheses | `parent(tom, bob)`, `f(X, g(Y))` |
 | list | elements in brackets, `\|` before the tail | `[a, b, c]`, `[H \| T]`, `[]` |
 | braces | a term in braces: the compound `'{}'(T)` | `{X > 0}` |
+| string | text in double quotes, at most 63 characters (see [Strings](#strings)) | `"hello world"`, `"say ""hi"""` |
 
 A quote inside a quoted atom is written twice: `'it''s'`. Each `_` is a
 variable of its own. The symbol characters are `+ - * / \ < > = : . ^ @`.
@@ -169,10 +170,44 @@ A clause is a fact (`likes(mary, wine).`) or a rule
 (`happy(X) :- likes(X, wine).`) and ends with a full stop followed by a space,
 a `%` or the end of the line. `%` starts a comment that runs to the end of the
 line, and `/*` one that runs to the next `*/`, over as many lines as it takes; a
-`/*` inside a quoted atom is text, and comments do not nest. A grammar rule is
+`/*` inside a quoted atom is text, and comments do not nest. The lines of a `/* */`
+comment take no room from the 127 characters a clause can have. A grammar rule is
 written `Head --> Body.` (see [Grammar rules](#grammar-rules)).
 
 A name — an atom's or a variable's — has at most 15 characters.
+
+### Strings
+
+A string is text in double quotes: `"forest of giants"`. A `"` inside one is written
+twice, and `""` is `[]`. `write/1` prints a string's text; `writeq/1`, `print/1`,
+`listing` and `save` write it in quotes, so it reads back. Strings unify and compare by
+their text, so they serve as facts, arguments and list elements:
+
+```
+?- X = "hello world".
+X = "hello world".
+?- write("it's here"), nl.
+it's here
+true.
+?- member(X, ["a", "b"]), X = "b".
+X = "b".
+```
+
+A string is not an atom: it takes no room in the atom table, has no 15-character
+limit, and costs one heap cell per character. It holds at most 63 characters; a longer
+one is `? syntax error`.
+
+A string is the compound term `'[]'(C1, ..., Cn)`, one character code per argument, so
+`compound/1` is true of it and it sorts among the compound terms. `=..` takes one apart
+into its codes and builds one from them. The codes are the characters' screen codes
+(`a` is 1):
+
+```
+?- "ab" =.. [_|Cs].
+Cs = [1,2].
+?- S =.. [[], 8, 9].
+S = "hi".
+```
 
 ### Operators
 
@@ -197,7 +232,7 @@ An operator can always be written as an ordinary functor: `'+'(1, 2)` is
 ### The standard order of terms
 
 `compare/3`, `==`, the `@` comparisons and the sorts order terms this way:
-variables < numbers < atoms < compound terms. Numbers compare by value, atoms
+variables < numbers < atoms < compound terms (strings among them). Numbers compare by value, atoms
 by their names in ASCII order, and compound terms by arity, then name, then
 each argument from the left.
 
@@ -213,7 +248,7 @@ where the table below says otherwise.
 
 | Area | Supported |
 |---|---|
-| syntax | all of the term and clause syntax except strings and `0'c` (below) |
+| syntax | all of the term and clause syntax except `0'c` (below); double-quoted strings as SWI-Prolog writes them (below) |
 | operators | the standard table, `@<` `@>` `@=<` `@>=` included; no `op/3` |
 | control | `,` `;` `->` `\+` `!` `call/1` `once/1` `not/1` `true` `fail` `halt` |
 | terms | the type tests, `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2`, `==`, `compare/3` |
@@ -241,6 +276,8 @@ clause references.
 - compound terms in functional form (`f(a, b)`) and with the operators of the
   table above, prefix and infix, with parentheses to group;
 - lists (`[a, b]`, `[H|T]`, `[]`) and curly terms (`{a, b}` is `'{}'((a, b))`);
+- strings in double quotes (`"Hello world"`, a quote doubled inside), up to 63
+  characters;
 - `%` comments to the end of the line, and `/* ... */` block comments, over lines;
 - the operator priorities and types of standard Prolog for every operator it
   has.
@@ -249,7 +286,7 @@ clause references.
 
 | Standard Prolog | Here |
 |---|---|
-| double-quoted strings `"abc"` | not read: use a list of atoms or a quoted atom |
+| double-quoted strings `"abc"`: a list of character codes (ISO), or a string type with its own predicates (SWI-Prolog) | text that `write/1` prints, as SWI-Prolog's strings are, at most 63 characters; none of the string predicates (`string_concat/3`, `sub_string/5` and the rest); see [Strings](#strings) |
 | character codes `0'a`, numbers in other bases (`0x1F`) | not read |
 | escapes in quoted atoms (`'\n'`) | not read: a quoted atom holds its characters as typed; use `nl` for a new line |
 | directives in a file (`:- initialization(main).`) | not read: a file holds clauses only; run the goal at the prompt after `load` |
@@ -258,7 +295,7 @@ clause references.
 | unbounded integers | 32-bit integers that wrap around |
 | streams (`open/4`, `read_term/3`, `get_char/2`), `format/2` | one input and one output at a time, chosen with the Edinburgh `see/1` and `tell/1`: `read/1`, `get_char/1`, `put_char/1`, `write/1`, `writeq/1`, `nl/0` and `tab/1` use them |
 | `see/1` and `tell/1` keep several files open | one file each way: `see/1` and `tell/1` close the one open before; a file is written when `told` closes it |
-| `get_char/1` reads a line-buffered, echoed input stream | from the keyboard, `get_char/1` reads one key as it is pressed, without echo; RETURN is `end_of_line` |
+| `get_char/1` reads a line-buffered, echoed input stream | from the keyboard, `get_char/1` reads one key as it is pressed, without echo; RETURN is `end_of_line` and DEL `del` |
 | `catch/3`, `throw/1` | an error ends the query and prints its message |
 | redefining a predicate | a library predicate is replaced by the first clause a program gives it; a clause for any other built-in's name and arity is stored but never runs: the built-in does |
 | `consult/1` adds clauses | `consult/1` and `load/1` replace the clauses of each predicate the file defines (SWI-Prolog's reconsult) |
@@ -367,8 +404,8 @@ change the stored clause.
 | Predicate | What it does |
 |---|---|
 | `read(X)` | reads a term typed at a `\|: ` prompt, ended by a full stop (over several lines if needed); RUN/STOP gives `end_of_file`. From an input file (`see/1`), its next term |
-| `get_char(C)` | waits for one key, without echoing it: a letter, digit or symbol is a one-character atom (`a`, `'1'`); RETURN gives `end_of_line`, RUN/STOP `end_of_file`; the cursor keys, DEL, HOME and INST are passed over. From an input file, its next character |
-| `put_char(C)` | prints the one-character atom `C` |
+| `get_char(C)` | waits for one key, without echoing it: a letter, digit or symbol is a one-character atom (`a`, `'1'`); RETURN gives `end_of_line`, RUN/STOP `end_of_file`, DEL `del`; the cursor keys, HOME and INST are passed over. From an input file, its next character |
+| `put_char(C)` | prints the one-character atom `C`; `put_char(del)` rubs out the character before the cursor (the last one of the row above, from a row's start), so a program that echoes the keys it reads can take DEL back. To a file, `put_char(del)` writes nothing |
 | `write(T)` | prints `T`, atoms without quotes |
 | `writeq(T)`, `print(T)` | prints `T` so that it reads back (quotes where needed) |
 | `nl` | a new line |
@@ -521,8 +558,40 @@ stored in screen codes, each line ended by CR and NUL, as `edit` writes them.
 | `lists.pl` | list predicates written out, quicksort, merge sort, flatten | `qsort([3,1,2], S).` `merge_sort([5,3,8,1,9,2], S).` `flat([a,[b,[c]]], F).` |
 | `maths.pl` | factorial, Fibonacci, greatest common divisor, primes | `fact(12, F).` `fib(20, F).` `gcd(1071, 462, G).` `primes(30, P).` |
 | `queens.pl` | N queens on an N x N board | `queens(4, Qs).` |
+| `dungeon.pl` | a text adventure played in words: strings, the database as the game's state, and a parser and a line reader written as grammar rules | `start.` |
 
 The samples are read-only: `save` a changed copy under another name.
+
+### The text adventure
+
+`dungeon.pl` is a port of BENNAYM's
+[adventure-game-prolog](https://github.com/bennaaym/adventure-game-prolog), a game
+written for SWI-Prolog and published under the MIT licence (credited in
+[NOTICE](../NOTICE)). Find the four keys, the armour and the sword of ice and fire, and
+beat the final boss:
+
+```
+?- load(dungeon).
+true.
+?- start.
+```
+
+The guardian asks a question first. After that, type commands as words and RETURN:
+`go north` (or `south`, `east`, `west`), `look`, `enter house`, `exit`,
+`pick key of earth`, `pick all`, `drop armor`, `talk to wise man`,
+`give wise man egyptian treasure`, `inventory` and `quit`. Keys are not echoed by
+`get_char/1`, so the game prints each one itself, and DEL rubs out the last one
+(`get_char/1` gives `del`, and `put_char(del)` takes it off the screen).
+
+![dungeon.pl being played: into the village, into the house, the sword picked up](img/prolog-dungeon.png)
+
+![The map of dungeon.pl](img/dungeon-map.svg)
+
+The places, people, objects and texts are the original's, but for the lines that say
+what a pick or a drop did (`you picked up :egyptian sword`), which the port adds; the
+original picks and drops without a word. The port splits its long texts and clauses to fit GordonProlog's limits, defines the list predicates and
+`repeat/0` that SWI-Prolog has built in, and reads a typed line with `get_char/1` and
+grammar rules in place of SWI-Prolog's `readln/1`.
 
 ## Files of data
 
@@ -677,8 +746,9 @@ first; using numbers or compound terms instead of new atoms saves entries.
 | variables in `term_variables/2` | 64 | `? too many variables` |
 | nesting of an arithmetic expression | 32 levels | `? term too deep` |
 | elements in `sort`, `msort`, `keysort`, `=..` | 255 | `? bad argument` |
-| one query or clause | 127 characters | `? syntax error` |
+| one query or clause | 127 characters, not counting the lines of a `/* */` comment | `? syntax error` |
 | a name (an atom's or a variable's) | 15 characters | `? syntax error` |
+| a string | 63 characters | `? syntax error` |
 | a program's name | 8 characters | `? bad file name` |
 | integers | 32 bits, signed | wraps around |
 

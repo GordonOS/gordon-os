@@ -13,7 +13,8 @@ screen. What is checked:
   (phrase/3) and a nonterminal with arguments;
 * phrase/2 and phrase/3 parse and generate: digits read back as numbers, a word list
   is generated, a remainder is returned, a non-sentence fails;
-* a grammar consulted from a file works like one asserted at the console.
+* a grammar consulted from a file works like one asserted at the console, and consult
+  answers true.
 
 Usage: python tests/py65/prolog_dcg.py [root]
 """
@@ -100,6 +101,9 @@ session([
     ("phrase([q], [q]).", "true."),
     ("phrase([q, r], L, [s]).", "L = [q,r,s]."),
 ], setup=["consult(dcg)."], files=FILES)
+
+# --- consult itself: a file of grammar rules loads without an error -----------------------
+session([("consult(dcg).", "true.")], files=FILES)
 
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)

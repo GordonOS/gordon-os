@@ -550,7 +550,8 @@ bbW:
 // ==========================================
 //  get_char(C): the next character of the input file, or the next key (not echoed): a
 //  one-character atom; a line's end (RETURN, a file's CR NUL) is end_of_line, the
-//  file's end or RUN/STOP end_of_file; the cursor keys, DEL, HOME and INST are passed over
+//  file's end or RUN/STOP end_of_file, the DEL key del (an atom like any other, made
+//  when DEL is first pressed); the cursor keys, HOME and INST are passed over
 // ==========================================
 pcGetChar:
     lda PL_S_IOF
@@ -578,6 +579,7 @@ pgcEol:
 pgcNotRet:
     cmp #$80
     bcc pgcChar
+    beq pgcDel                   // DEL ($80)
     cmp #$89
     bcc pgcKey                   // another of the kernel's special keys
 pgcChar:
@@ -585,12 +587,19 @@ pgcChar:
     lda #0
     sta PL_S_RDCH+1
     :PLPTR(kPtr, PL_S_RDCH)
+pgcIntern:
     jsr plAtomIntern             // C=1: the atom table is full
     bcc pgcAtom
     :PLERR(PL_E_ATOMS)
     jmp biRErr
 pgcAtom:
     jmp pbAtomArg
+pgcDel:
+    :PLPTR(kPtr, pgcDelName)
+    jmp pgcIntern
+pgcDelName:
+    .text "del"
+    .byte 0
 pgcFile:
     jsr pgcByte                  // C=1: the file's end
     bcs pgcEof
@@ -686,7 +695,7 @@ pcPutChar:
     jsr plAtomSrcPtr
     ldy #1
     lda (srcPtr),y
-    bne pcpBad
+    bne pcpDel
     dey
     lda (srcPtr),y
     jsr pcOutOn
@@ -697,6 +706,39 @@ pcOutOff:
     jmp biRProceed
 pcpBad:
     jmp biRArgErr
+
+//  put_char(del): the character before the cursor rubbed out -- the cursor back one
+//  place (to the end of the row above from a row's start), a space there, the cursor
+//  back on it. The character was printed before, so the cursor wrapped past it then:
+//  the space cannot scroll the screen. To a file it writes nothing.
+pcpDel:
+    ldy #3                       // the name, its NUL included
+pcpdCmp:
+    lda (srcPtr),y
+    cmp pgcDelName,y
+    bne pcpBad
+    dey
+    bpl pcpdCmp
+    bit PL_S_IOF                 // $E0: the output is a file
+    bmi pcpdDone
+    jsr kGetCursor
+    dex
+    bpl pcpdBack
+    tya
+    beq pcpdDone                 // the screen's first place: nothing before it
+    dey
+    ldx #39
+pcpdBack:
+    stx PL_S_RDCH
+    sty PL_S_RDCH+1
+    jsr kSetCursor
+    lda #$20
+    jsr kPrintChar
+    ldx PL_S_RDCH
+    ldy PL_S_RDCH+1
+    jsr kSetCursor
+pcpdDone:
+    jmp biRProceed
 
 pcNl:
     jsr pcOutOn

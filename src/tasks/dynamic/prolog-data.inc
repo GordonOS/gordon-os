@@ -38,12 +38,13 @@
 //  the file streams (see/1, tell/1 and their kin, overlays C and F): in the room the
 //  block has after its last page-aligned region, so the block stays the same size
 .const PL_IO_OFF      = PL_CHOICE_OFF + PL_CHOICE_SIZE
-.const PL_IO_IN       = 0                       // 12: the input file, as PL_S_FREC..FREST hold a file
+.const PL_IO_IN       = 0                       // 14: the input file, as PL_S_FREC..FREST hold a file
                                                 //   (exchanged with them while F reads it)
-.const PL_IO_TMPREC   = 12                      // 5: told's new file
-.const PL_IO_OUTNAME  = 17                      // 12: the output file's name
-.const PL_IO_INNAME   = 29                      // 12: the input file's name
-.const PL_IO_SIZE     = 41
+.const PL_IO_TMPREC   = 14                      // 5: told's new file
+.const PL_IO_OUTNAME  = 19                      // 12: the output file's name
+.const PL_IO_INNAME   = 31                      // 12: the input file's name
+.const PL_IO_SIZE     = 43
+.assert "prolog: PL_IO_IN holds PL_S_FREC..FREST", PL_IO_TMPREC - PL_IO_IN, PL_S_FREST - PL_S_FREC + 1
 
 //  The environment stack is a kMalloc block of its own: the main block is capped by the
 //  contiguous run the pool has for it (below), and a small block goes in the room the
@@ -149,10 +150,10 @@
 .label PL_S_PR1 = PL_ZP_BASE+34 // 2: reader scratch (clobbered by any call)
 .label PL_S_TT = PL_ZP_BASE+36 // 1: the current token's type
 .label PL_S_TV = PL_ZP_BASE+37 // 2: its value (atom id, var name ptr, n lo)
-.label PL_S_DBCUR = PL_ZP_BASE+39 // 2: the clause list node being examined
+.label PL_S_TV2 = PL_ZP_BASE+39 // 2: a number's high word (PL_S_TV + 2: the reader's loops take the four bytes as one)
 .label PL_S_WID = PL_ZP_BASE+41 // 1: the atom id being written
 .label PL_S_CPYVAL = PL_ZP_BASE+42 // 2: a value held over a call
-.label PL_S_TV2 = PL_ZP_BASE+44 // 2: a number's high word
+.label PL_S_DBCUR = PL_ZP_BASE+44 // 2: the clause list node being examined
 .label PL_S_PMAX = PL_ZP_BASE+46 // 1: the parser's max precedence (x10)
 .label PL_S_DBREC = PL_ZP_BASE+47 // 2: a record's address
 .label PL_S_OPAT = PL_ZP_BASE+49 // 1: the operator atom held over a parse
@@ -212,7 +213,7 @@
 .label PL_S_CMODE = PL_ZP_BASE+125 // 1: the clause walk's mode: PL_CPK_CALL, _CLAUSE2 or _RETRACT
 .label PL_S_CALLT = PL_ZP_BASE+126 // 2: the term the walk matches heads with (the call, or clause/retract's head)
 .label PL_S_WQUOTE = PL_ZP_BASE+128 // 1: 1 = writeq (quote where the reader needs it), 0 = write
-.label PL_S_PLINE = PL_ZP_BASE+129 // 1: the line number, for an error
+.label PL_S_PLINE = PL_ZP_BASE+129 // 1: the line number, for an error (PL_S_PLINEH its high byte)
 .label PL_S_UARITY = PL_ZP_BASE+130 // 1: unify's argument count
 .label PL_S_UBIDX = PL_ZP_BASE+131 // 2: unify's cursor over b's arguments
 .label PL_S_WIK = PL_ZP_BASE+133 // 1: the popped item's kind
@@ -465,9 +466,9 @@
 .label PL_S_FREC = PL_S_GCFREED + 2 // 5: the open file: its size (2), its FS offset (3)
 .label PL_S_FPOS = PL_S_FREC + 5 // 2: the next byte read or written
 .label PL_S_FCNT = PL_S_FPOS + 2 // 2: the bytes a save will write
-.label PL_S_FLINE = PL_S_FCNT + 2 // 1: the file's line being read
-.label PL_S_FLINE0 = PL_S_FLINE + 1 // 1: ... the line the clause in the buffer starts on
-.label PL_S_FREST = PL_S_FLINE0 + 1 // 1: 1 = the buffer was read: what follows plzLP is the next clause's
+.label PL_S_FLINE = PL_S_FCNT + 2 // 2: the file's line being read
+.label PL_S_FLINE0 = PL_S_FLINE + 2 // 2: ... the line the clause in the buffer starts on
+.label PL_S_FREST = PL_S_FLINE0 + 2 // 1: 1 = the buffer was read: what follows plzLP is the next clause's
 .label PL_S_FATOM = PL_S_FREST + 1 // 1: listing's predicate ($FF = all)
 .label PL_S_FARITY = PL_S_FATOM + 1 // 1: ... and its arity ($FF = any)
 .label PL_S_LREC = PL_S_FARITY + 1 // 2: the listing's record (an offset in the database block)
@@ -485,9 +486,10 @@
 .label PL_S_RDVTOP = PL_S_RDVN + 1 // 1: ... and its PL_S_VARTOP
 .label PL_S_RDKEEP = PL_S_RDVTOP + 1 // 1: 1 = the line in the buffer is read's, not yet parsed
 .label PL_S_RDCH = PL_S_RDKEEP + 1 // 2: get_char's one-character name
+.label PL_S_PLINEH = PL_S_RDCH + 2 // 1: the error's line number, its high byte
 .label PL_S_BCO = PL_S_RDCH + 1 // 1 (shared): plLineEnds' "a block comment is open"; get_char and
                                 //   tell use the byte only inside their own call
-.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17 + 6 + 17 + 34 + 6
+.const PL_SCRATCH_USED = PL_S_U_SIZE + 3 * PL_S_VARMAX + PL_S_VARPOOL + 7 + 12 + 12 + 17 + 6 + 19 + 34 + 7
 .label PL_S_USED  = plScratch + PL_SCRATCH_USED
 .const PL_SCRATCH_SIZE = PL_SCRATCH_USED        // the bytes prolog.inc reserves at plScratch
 

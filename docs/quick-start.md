@@ -749,11 +749,12 @@ run prolog family      ← GordonProlog, with the family sample loaded
 - **`prolog`** — GordonProlog, a full Edinburgh Prolog (`run prolog`, or
   `run prolog family` to load a sample program first). Facts, rules and
   queries at a `?- ` prompt, `;` for the next answer, `halt.` to leave;
-  grammar rules, `findall`/`bagof`/`setof`, `read/1` and `get_char/1`;
+  grammar rules, `findall`/`bagof`/`setof`, double-quoted strings, `read/1` and `get_char/1`;
   `see`/`tell`/`told` for files of data; `consult`/`save`/`listing` of
   `.pl` files. Clauses live in `prolog.db`, a
   64 KB REU file made on the first run and kept hidden. SHIFT with `-` `=` `*` up-arrow `@`
-  types `_` `\` `{` `}` `@`. Full guide: [prolog.md](prolog.md).
+  types `_` `\` `{` `}` `@`. `run prolog dungeon`, then `start.`, plays a text
+  adventure. Full guide: [prolog.md](prolog.md).
 - **`edit`** — full-screen 25×40 text editor (see the `run edit` command
   above): insert/overwrite modes, two-way scrolling, document grows on
   demand up to 192 lines, saves back to the same file, `STOP+W` only

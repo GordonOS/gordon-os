@@ -531,11 +531,11 @@ pcsZero:
     sta (plzPtr2),y
     cpy #PL_S_FREST - PL_S_FREC
     bne pcsZero
-    lda #1
+    lda #1                       // line 1 (the high bytes are zero)
     ldy #PL_S_FLINE - PL_S_FREC
     sta (plzPtr2),y
-    iny
-    sta (plzPtr2),y              // FLINE0
+    ldy #PL_S_FLINE0 - PL_S_FREC
+    sta (plzPtr2),y
     lda PL_S_IOF
     ora #1
     sta PL_S_IOF

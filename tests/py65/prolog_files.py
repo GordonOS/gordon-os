@@ -15,6 +15,7 @@ What is checked:
   it defines, so loading it twice does not double them, and other predicates stay;
 * a clause that does not read stops the load ("? syntax error, line N", the line it
   starts on) and keeps the clauses before it; so does a clause longer than the line;
+  past line 255 the number is still the line's (a 300-line file, the error on 290);
 * "? no such file", "? bad file name" (more than 8 characters), "? bad argument";
 * listing/0, listing(Name) and listing(Name/Arity) print the same text on the screen;
 * an empty database saves and loads;
@@ -153,6 +154,15 @@ check("after a load too", got[1] == "" and s.exited and len(got) == 2, got)
 got, s = session(["colour(X)."], files={"hand.pl": prolog_file(HAND)}, args="hand")
 check("run prolog <name> loads <name>.pl at start, shown as a typed consult",
       "?- consult(hand).\ntrue." in s.text() and got[0] == "X = red.", (got, s.text()[:200]))
+
+# --- a line number past 255 ---------------------------------------------------------------
+LONGFILE = "".join("n(%d).\n" % i for i in range(1, 290)) + "n(290 oops).\n" + \
+    "".join("n(%d).\n" % i for i in range(291, 301))
+got, s = session(["consult(many).", "n(289).", "n(291)."],
+                 files={"many.pl": prolog_file(LONGFILE)})
+check("a syntax error on line 290 says line 290", got[0] == "? syntax error, line 290", got[0])
+check("... the 289 clauses before it loaded, none after it",
+      got[1:3] == ["true.", "false."], got[1:3])
 
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)

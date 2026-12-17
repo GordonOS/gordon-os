@@ -81,8 +81,9 @@ The rest, one per subsystem, sit in the docs they belong to: the `dir` options i
 [quick-start.md](docs/quick-start.md), each game in its own guide
 ([gortris](docs/gortris.md), [grknoid](docs/grknoid.md), [gordonpaint](docs/gordonpaint.md)),
 the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
-[musedit.md](docs/musedit.md), the music player in [sidplay.md](docs/sidplay.md), and the
-1351 readout in [lib-mouse.md](docs/lib-mouse.md).
+[musedit.md](docs/musedit.md), the music player in [sidplay.md](docs/sidplay.md), the
+1351 readout in [lib-mouse.md](docs/lib-mouse.md), and the Prolog text adventure, with its
+map, in [prolog.md](docs/prolog.md#the-text-adventure).
 
 **Key features currently implemented and working:**
 
@@ -95,7 +96,7 @@ the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
 - **Inter-process communication** — `ipc.lib`, two halves behind the same two calls. Four lock-free single-producer / single-consumer **byte channels** (X = `0`-`3`), each with a 128-byte ring in the library's own data, so two tasks exchange bytes with no kernel buffer, no new syscall and no caller zero page (`kIpcPost` blocks by yielding while the ring is full, `kIpcPick` returns `C=1` when it is empty, or with `X` + `$40` waits for the message and has it on the consumer's next turn). Four **block channels** (X = `$80`-`$83`) carry whole **256-byte frames** through REU bank 250 — 64 frames each, one DMA per message where a byte costs ~86 cycles — for payloads a byte ring is the wrong shape for. See **[docs/lib-ipc.md](docs/lib-ipc.md)**
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
-- **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; five sample programs ship in the image. See **[docs/prolog.md](docs/prolog.md)**
+- **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them. See **[docs/prolog.md](docs/prolog.md)**
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
@@ -570,8 +571,8 @@ and the best demonstration of what its overlays make possible:
   `sort`/`msort`/`keysort`, the standard order and its `@<` family, `append`, `member`,
   `length`, `between` and the rest of a list library
 - **Arithmetic** — 32-bit integers: `is`, `+ - * / // mod abs sign`, the six comparisons
-- **Interactive programs** — `read/1` reads a term, `get_char/1` a key, `put_char/1` and
-  `write`/`writeq`/`nl`/`tab` print
+- **Interactive programs** — `read/1` reads a term, `get_char/1` a key (DEL as `del`, which
+  `put_char(del)` rubs out), `put_char/1` and `write`/`writeq`/`nl`/`tab` print
 - **Files of data** — `see`/`seen`/`seeing` and `tell`/`append`/`told`/`telling` send
   `read`, `get_char`, `write`, `nl`, `listing` and the rest to text files in the REU
 - **A 64 KB database** — clauses are compiled into records in an REU file and fetched on
@@ -584,7 +585,9 @@ and the best demonstration of what its overlays make possible:
 - **The missing characters** — `_`, `\`, `{`, `}` and `@` are on shifted keys, drawn by
   its own font, `prolog.fnt`, which it installs while it runs
 
-Five sample programs ship in the image: `family`, `hanoi`, `lists`, `maths` and `queens`.
+Six sample programs ship in the image: `family`, `hanoi`, `lists`, `maths`, `queens` and
+`dungeon`, a text adventure ported from BENNAYM's MIT-licensed `adventure-game-prolog`
+(credit in [NOTICE](NOTICE)); its map is in the [guide](docs/prolog.md#the-text-adventure).
 
 Full guide — the language, every built-in, the keyboard, the limits and how standard it
 is: **[docs/prolog.md](docs/prolog.md)**.

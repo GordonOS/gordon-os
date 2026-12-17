@@ -270,6 +270,8 @@ bcnBad:
     sta PL_S_ERR
     lda PL_S_FLINE0
     sta PL_S_PLINE
+    lda PL_S_FLINE0+1
+    sta PL_S_PLINEH
 bcnEnd:
     lda #PL_OF_LOADEND           // no predicate is waiting for the file any more
     jsr plOvF
