@@ -9,7 +9,75 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the seventh preview.
+Latest release: `v1.2pr` — the eighth preview.
+
+---
+
+## v1.2pr — 2026-12-17 (preview release 8)
+
+Everything since `v1.2-preview-5`: GordonProlog gains file streams, strings and block
+comments, `dir` shows each file's access and hides hidden files, a reader can wait for
+a message in `ipc.lib`, and the sixth sample program is a text adventure. `ver` still
+prints `v1.2pr`, `TASK_ABI` is still **9** and the kernel keeps its size, so a binary
+built for the previous preview keeps its job; the task binaries were rebuilt and the
+REU image re-seeded.
+
+**Prolog** (`run prolog [program]`, [docs/prolog.md](docs/prolog.md))
+
+- Edinburgh file streams: `see/1`, `seen/0`, `seeing/1`, `tell/1`, `told/0`,
+  `telling/1` and `append/1`. `read/1` and `get_char/1` read the input file;
+  `write/1`, `writeq/1`, `print/1`, `nl/0`, `tab/1`, `put_char/1` and `listing` write
+  to the output file. Output collects in `prolog.out`, and `told/0` makes the file at
+  exactly its size; a read-only file is refused, and `save`, `load` and `consult` wait
+  for `told`
+- double-quoted strings: `"..."` reads as the list of character codes, at most 63
+  characters; `write/1` prints the text, `writeq`, `print`, `listing` and `save` quote
+  it, and `""` is `[]`
+- `/* ... */` block comments over lines, outside quotes, on the console and in files
+- `get_char/1` gives `del` for the DEL key, and `put_char(del)` rubs out the character
+  before the cursor (across a row's start too) and writes nothing to a file
+- `dungeon.pl`, a sixth sample: a port of BENNAYM's adventure-game-prolog (MIT; credit
+  and licence in the file and in `NOTICE`), with its map in
+  [docs/img/dungeon-map.svg](docs/img/dungeon-map.svg) and a capture in
+  [docs/img/prolog-dungeon.png](docs/img/prolog-dungeon.png)
+- Prolog stays at 112 pool pages; resident code is 12,022 B (10 free in 47 pages), and
+  the heap, stacks, name pool and predicate table keep their sizes
+
+**Files**
+
+- `dir` shows each file's access, `r` read-only or `w` writable, between its name and
+  size, and BASIC's `DIR` does the same; both leave hidden files out, and `dir /h`
+  lists them with an `h`
+- `attrib +h`/`-h` sets and clears the hidden flag (directory entry bit 5);
+  `tools/check-reu-fs.ps1` and `tools/reufs.py` know the bit
+- the work files are hidden by the programs that create or open them: `basicwrk`,
+  `musedit`'s `.wrk` and `.wrs`, `prolog.db` and `prolog.out`
+
+**IPC**
+
+- `kIpcPick` with X = channel + `$40` (`$40-$43` byte, `$C0-$C3` block) waits for a
+  message, retrying the pick after `SYS_YIELD` with the channel parked on the task's
+  own stack; a channel out of range is refused at once. Without the flag a pick never
+  blocks
+- `ipc.lib` stays 5 pool pages, with no kernel bytes and no semaphores
+
+**Fixes**
+
+- `consult` of a file with grammar rules answered `?`: the translation's internal
+  request code stayed in `PL_S_ERR`
+- in a file, a `/*` after a `%` opened a block comment
+- the lines of an open `/* */` comment counted towards the clause's 127 characters
+- `? syntax error, line N` wrapped at 256: the file's line counters and the error's
+  line are 16-bit, printed by `plPrWord`
+
+**Tests**
+
+- new py65 tests `prolog_streams.py`, `prolog_strings.py` and `prolog_dungeon.py` (the
+  whole walkthrough, checked on everything printed); `prolog_comments.py`,
+  `prolog_dcg.py`, `prolog_files.py`, `prolog_io.py` and `ipctest` check 7 extended
+- the VICE smoke golden follows `ipctest.com`'s size, the free-space lines and the new
+  file; the four `dir` screenshots were re-recorded
+- `docs/future-improvements.md` section 12 measures floating point in GordonProlog
 
 ---
 
@@ -409,5 +477,6 @@ so the tag and the banner agree.
 | `v1.2-preview-3` | 2026-12-15 | the headless VICE smoke session, its golden log and the nightly `vice` workflow; `ver` prints `v1.2pr` |
 | `v1.2-preview-4` | 2026-12-15 | task overlays (`overlay.lib`, `ovltest`), `basic` at 62 code pages, five fixes, the shell's `cls`, `new-task.ps1` and the VICE labels; `ver` prints `v1.2pr` |
 | `v1.2-preview-5` | 2026-12-16 | **GordonProlog**: a Prolog interpreter task in 112 pool pages -- ten overlay pieces, a 64 KB REU clause database, a sliding collector, `prolog.fnt` and five shifted keys -- and the instance buffer adopted by capacity instead of exact size; `ver` prints `v1.2pr` |
+| `v1.2-preview-6` | 2026-12-17 | Prolog file streams, strings, block comments and `dungeon.pl`; `dir` access letters and hidden files, `attrib +h/-h`; a waiting `kIpcPick` in `ipc.lib`; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
