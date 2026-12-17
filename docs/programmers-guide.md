@@ -3024,29 +3024,23 @@ The rules that shape the code around it:
   names, carries the directory's hidden flag (`REU_FS_F_HIDDEN`, flags bit 5), so
   `dir` and BASIC's `DIR` leave it out. `kReuCreate` takes no flags, so mark the
   entry after creating or opening it: `kReuFindFile` returns its directory page in
-  A and its entry in X, and the page is read, changed and written back under SEI
-  (the directory buffer is shared):
+  A, its entry in X and the entry's offset in that page in Y (`X × 32`), with the
+  page still in `reuDirBuf`. Under SEI from the lookup on (the directory buffer is
+  shared, so a switch in between would let another task's FS call replace it), change
+  the entry in place and write the page back:
 
 ```asm
-    jsr kReuFindFile          ; A = page, X = entry (kArg = the name)
-    sei
-    sta tmp
-    txa
-    asl
-    asl
-    asl
-    asl
-    asl
-    tax                       ; the entry's offset in the page
-    lda tmp
-    clc
-    jsr kReuDirPageDma        ; read (X kept)
-    lda reuDirBuf,x
+    sei                       ; under SEI the page the lookup read is still in reuDirBuf
+    jsr kReuFindFile          ; A = page, Y = the entry's offset (kArg = the name, C=1 none)
+    bcs ovDone
+    pha                       ; the page
+    lda reuDirBuf,y
     ora #REU_FS_F_HIDDEN
-    sta reuDirBuf,x
-    lda tmp
+    sta reuDirBuf,y
+    pla
     sec
-    jsr kReuDirPageDma        ; write
+    jsr kReuDirPageDma        ; the page written back (A = page, C = 1)
+ovDone:
     cli
 ```
 

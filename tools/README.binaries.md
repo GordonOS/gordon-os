@@ -223,8 +223,10 @@ Key features:
   seam; the coarse step (shifting the picture one cell) is the only part that waits for the
   beam. `run ticker` scrolls text, `run pan` a 640×400 picture wider than the screen
 - Thread support - tasks can spawn child threads that share the parent's memory
-- REU filesystem - `format`/`del`/`rename`/`copy`/`dir`/`type`/`fsinfo`/`compact`/`compact check`,
-  persists across reboots, and **crosses to the host**: `reufs-gui.py` (a two-pane window) or
+- REU filesystem - `format`/`del`/`rename`/`copy`/`dir`/`type`/`fsinfo`/`compact`/`compact check`/`attrib`,
+  an entry can be read-only (`dir` prints `r`, `del` and `rename` refuse it) and hidden
+  (`attrib +h`; `dir` leaves it out, `dir /h` lists it — the programs' work files are
+  hidden), persists across reboots, and **crosses to the host**: `reufs-gui.py` (a two-pane window) or
   `reufs.py` (a command line) list, copy out and copy in files from Windows, Linux or macOS —
   see *Getting files out of the image* above
 - IRQ-driven keyboard - 16-byte ring buffer, key repeat, F-key screen switching

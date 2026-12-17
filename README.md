@@ -136,9 +136,9 @@ map, in [prolog.md](docs/prolog.md#the-text-adventure).
 - **Per-task ZP preservation** — tasks declare a ZP region; scheduler DMAs it to/from REU on every switch (zero overhead for non-declaring tasks)
 - **Counting semaphores** — 4 semaphores with yield-based blocking (tasks yield instead of spinning)
 - **Thread support** — `threadSpawn` creates child tasks that share the parent's memory space; child names are auto-generated as `parent.N`
-- **REU filesystem** — flat named-block storage on the REU: format, save, load, delete, rename, dir commands; a **512-entry** directory (`$9000`, 32 bytes an entry) and a multi-bank data region (`$3000` in bank 5 plus `$10000` per bank above it — 15.1 MB on a 16 MB REU, and one file is at most 65,535 bytes); data persists across reboots; task and command binaries are pre-seeded by `tools/build-reu.ps1` (`basic.tsk`, `maze.tsk`, `clock.tsk`, `gfxdemo.tsk`, `fpdemo.tsk`, `spirog.tsk`, `sprdemo.tsk`, `godzi.tsk`, `gortris.tsk`, `grknoid.tsk`, `grpaint.tsk`, `grview.tsk`, `granim.tsk`, `musedit.tsk`, `shell.tsk`, `edit.tsk`, `sidplay.tsk`, plus the `.com` commands, the REU fonts, the banner, the sprite sheets, bundled `.mus` songs, the `.pic` samples, and the animation chunks under `assets/anim/`). **Files cross to the host**: `tools/reufs-gui.py` (a two-pane window) and `tools/reufs.py` (a command line) list, copy out and copy in from Windows, Linux or macOS, so a tune written on the machine can reach another computer that does not run GordonOS — see [lib-filesys.md](docs/lib-filesys.md)
+- **REU filesystem** — flat named-block storage on the REU: `format`, `dir`, `type`, `copy`, `rename`, `del`, `compact` and `attrib` commands; a **512-entry** directory (`$9000`, 32 bytes an entry) and a multi-bank data region (`$3000` in bank 5 plus `$10000` per bank above it — 15.1 MB on a 16 MB REU, and one file is at most 65,535 bytes); an entry can be read-only and can be hidden (a program's work file is); data persists across reboots; task and command binaries are pre-seeded by `tools/build-reu.ps1` (`basic.tsk`, `maze.tsk`, `clock.tsk`, `gfxdemo.tsk`, `fpdemo.tsk`, `spirog.tsk`, `sprdemo.tsk`, `godzi.tsk`, `gortris.tsk`, `grknoid.tsk`, `grpaint.tsk`, `grview.tsk`, `granim.tsk`, `musedit.tsk`, `shell.tsk`, `edit.tsk`, `sidplay.tsk`, `prolog.tsk`, plus the `.com` commands, the REU fonts, the banner, the sprite sheets, bundled `.mus` songs, the `.pic` samples, the Prolog samples, and the animation chunks under `assets/anim/`). **Files cross to the host**: `tools/reufs-gui.py` (a two-pane window) and `tools/reufs.py` (a command line) list, copy out and copy in from Windows, Linux or macOS, so a tune written on the machine can reach another computer that does not run GordonOS — see [lib-filesys.md](docs/lib-filesys.md)
 - **Generic kernel heap (`kMalloc`/`kFree`)** — page-granular task-owned blocks allocated from the task pool, preserved across pool eviction via per-slot REU shadows (32 KB/slot), freed automatically on `exit`/`kill`; `pool` prints the live pool map, its rows in page order
-- **Interactive shell** — command dispatch (`help`, `ver`, `me`, `wait`, `print`, `ps`, `run`, `runbatch`, `pool`, `kill`, `pause`, `resume`, `prio`, `time`, `cls`, `view`, `exit`, `format`, `fsinfo`, `dir`, `type`, `save`, `load`, `del`, `rename`, `copy`, `setfont`, `banner`, `compact` and `compact check`, `speed`, `blink`, `keyrpt`, `sidrst`, `mouse`, `mtest`, `fstest`, `ipctest`, `ws`), line-buffered with cursor keys, mid-line editing, backspace, and blinking cursor
+- **Interactive shell** — command dispatch (`help`, `ver`, `me`, `wait`, `print`, `ps`, `run`, `runbatch`, `pool`, `kill`, `pause`, `resume`, `prio`, `time`, `cls`, `view`, `exit`, `format`, `fsinfo`, `dir`, `type`, `del`, `rename`, `copy`, `attrib`, `setfont`, `banner`, `compact` and `compact check`, `speed`, `blink`, `keyrpt`, `sidrst`, `mouse`, `mtest`, `fstest`, `ipctest`, `ovltest`, `ws`), line-buffered with cursor keys, mid-line editing, backspace, and blinking cursor
 - **IRQ-driven keyboard** — 16-byte ring buffer with configurable key repeat, F-key screen switching, blinking cursor
 - **14 syscalls** — exit, spawn, kill, yield, pause, resume, setprio, gettid, allocscreen*, freescreen*, semWait, semSignal, threadSpawn, sleep (*inert no-ops — use the `kAllocScreen`/`kFreeScreen` calls)
 
@@ -433,8 +433,6 @@ exit                       Exit the shell
 --- REU Filesystem ---
 format                     Format the REU filesystem (y/n confirm)
 fsinfo                     Show FS status (banks, free space)
-save <name> <start> <end>  Save C64 memory block to REU (hex addresses)
-load <name> <addr>         Load named file from REU to C64 address
 del <pattern>              Delete files matching a wildcard pattern from REU
                            (* = any run, ? = any single char)
 compact                    Pack the FS and reclaim tombstoned slots
@@ -493,6 +491,10 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
                             then `FRESH`/`BACK`/`END`. Run it twice — the second
                             run's `FRESH` is what proves a recycled slot's
                             workspace is zeroed at spawn rather than at boot
+ ovltest                    `overlay.lib` example: three overlays in two files
+                            (`ovltest.ovl`, `ovltest.ov1`) swapped in and out of
+                            a 512-byte window; a line per check (`ok`/`bad`) and a
+                            summary `ovltest: N of 9 ok`
 ```
 
 **Screen switching:** F1→screen 0, Shift+F1→1, F3→2, Shift+F3→3, F5→4, Shift+F5→5, F7→6, Shift+F7→7 (MAX_SCREENS=8).
@@ -530,7 +532,7 @@ stripped, because the editor adds the suffix itself. Needs `mouse 1351` and `sid
 
 The dynamic task sources live in `src/tasks/dynamic/` (v2 format); the original code they import (`.inc` files) lives in the same folder, next to the wrappers. See the [programmers guide](docs/programmers-guide.md) for how to write or migrate a task.
 
-`run` starts a long-running **task** binary (`.tsk`). The shell's utility words — `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`, `rename`, `copy`, `del`, `banner`, `sidrst`, `speed`, `blink`, `keyrpt` — are separate **command** binaries (`.com`) that the shell loads and runs to completion before returning to the prompt. See the [programmers guide](docs/programmers-guide.md).
+`run` starts a long-running **task** binary (`.tsk`). The shell's utility words — `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`, `rename`, `copy`, `del`, `attrib`, `compact`, `banner`, `sidrst`, `speed`, `blink`, `keyrpt`, `mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest` — are separate **command** binaries (`.com`) that the shell loads and runs to completion before returning to the prompt. See the [programmers guide](docs/programmers-guide.md).
 
 ### Gordon BASIC
 
@@ -598,18 +600,21 @@ is: **[docs/prolog.md](docs/prolog.md)**.
 
 ```
 format                     → format? y/n → y → formatted
-save hello 0400 0500       → saved $0100
-save world 0600 0700       → saved $0100
-dir                        → hello  $0100
-                              world  $0100
-                              2 file(s) $5E00 free
-load hello 0800            → loaded $0100
-del world                  → deleted
+dir                        → basic.tsk    r $4d38
+                             boot.bat     r $0051
+                             commodo.mus  w $06a4
+                             family.pl    r $02b9
+                             ...
+                             178 file(s) $b4eff1 free
+type boot.bat              → the batch file's lines
+copy boot.bat myboot       → copied
+del myboot                 → deleted
 ```
 
-- **Multi-bank data region** — 24KB in bank 5 plus 64KB per additional bank (24-bit capacity, `$F23000` at 256 banks); 512-entry root directory
+- **Multi-bank data region** — 12KB in bank 5 plus 64KB per additional bank (24-bit capacity, `$F23000` at 256 banks); 512-entry root directory
 - **Data persists** across reboots — files survive `exit` + restart
 - **Deletion** marks entries deleted; `compact` reclaims the space
+- **Attributes** — a file can be read-only (`r` in `dir`; `del` and `rename` refuse it) and hidden (`attrib +h`; `dir` and BASIC's `DIR` leave it out, `dir /h` lists it marked `h`); the programs' work files are hidden
 - See [docs/kernel.md](docs/kernel.md) for the kernel call API
 
 ---

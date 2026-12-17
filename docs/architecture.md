@@ -82,16 +82,18 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 | `tasks/cmd/pause.asm` | `pause <id>` command — suspends a task; a swapped or dead task is left alone (its state byte is the only record that its pages went back) |
 | `tasks/cmd/resume.asm` | `resume <id>` command — resumes a paused task |
 | `tasks/cmd/prio.asm` | `prio <id> <0-5>` command — sets a task's scheduling priority; `0` routes to `sysPause` rather than writing the state byte itself |
-| `tasks/cmd/dir.asm` | `dir` command — the REU FS directory: names, access (`r` read-only, `w` writable), sizes and free space, with `/w` for two columns, `/p` to page and a wildcard pattern filter |
+| `tasks/cmd/dir.asm` | `dir` command — the REU FS directory: names, access (`r` read-only, `w` writable), sizes and free space, with `/w` for two columns, `/p` to page, `/h` to list the hidden files too (marked `h`) and a wildcard pattern filter |
 | `tasks/cmd/format.asm` | `format` command — formats the REU filesystem (y/n confirm) |
 | `tasks/cmd/type.asm` | `type <file>` command — prints a file's contents to the shell |
 | `tasks/cmd/setfont.asm` | `setfont <name>` command — loads `<name>.fnt` from the REU FS into the font buffer |
 | `tasks/cmd/rename.asm` | `rename <old> <new>` command — renames a file in the REU FS |
 | `tasks/cmd/copy.asm` | `copy <src> <dst>` command — copies a file to a new name in the REU FS |
 | `tasks/cmd/del.asm` | `del <pattern>` command — deletes files matching a wildcard (`*` = any run, `?` = any single character) |
+| `tasks/cmd/attrib.asm` | `attrib [+r\|-r\|+h\|-h] <pattern>` command — lists the matching files with their read-only and hidden state, and sets or clears those two flags; the entry is edited through `kReuDirPageDma` under SEI |
 | `tasks/cmd/compact.asm` | `compact` command — packs the FS and reclaims tombstoned slots; `compact check` reports the same measurement read-only |
 | `tasks/cmd/fstest.asm` | `fstest` command — the REU FS self-test that crosses the bank boundary; the file its window spans is seeded by `build-reu.ps1` |
 | `tasks/cmd/ipctest.asm` | `ipctest` command — the `ipc.lib` self-test: two thread producers (channels 1 and 3) consumed interleaved, which exercises the backpressure wait too; prints `ipc PASS` |
+| `tasks/cmd/ovltest.asm` | `ovltest` command — the `overlay.lib` self-test: three overlays in `ovltest.ovl`/`ovltest.ov1`, each brought into the task's 512-byte window and checked against a signature that depends on its relocations |
 | `tasks/cmd/ws.asm` | `ws` command — the per-task REU workspace self-test: zeros at spawn, a write/read round trip, and the window's last byte |
 | `tasks/cmd/banner.asm` | `banner` command — draws `.bnr` custom-glyph banner files (`banner <file> <row> <col>`) |
 | `tasks/cmd/kill.asm` | `kill <id>` command — kills a task (cascading to its thread children) and silences the SID when the victim, or the task that spawned it, declared `sid.lib`: a killed player never runs its own hush, and a thread child (the actual player in both music demos) has no dyn entry, so the declaration is the only task-visible evidence. Reads `dynTaskLibMaskLo` (bit 5) **before** the kill — `sysKill` frees the victim's dyn entry — then zeroes all 25 writeable registers of **both** chips, reaching the second through the published base, so no library is loaded. It also saves `dataPtr` across the kill, because `dynFree` ends in `dlRestore`, whose documented clobbers include `dataPtr` |

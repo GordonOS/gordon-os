@@ -314,12 +314,15 @@ See [lib-gfx.md](lib-gfx.md).
   a character the C64 keyboard cannot type is removed — it has no glyph either, so
   `Axel_F.mus` goes in as `AxelF.mus` — and a longer name is cut with its extension
   kept (`alongname.xxx` becomes `alongna.xxx`).
-- **A seeded file is read-only.** Every file `tools/build-reu.ps1` seeds carries the
-  entry's read-only bit (flags bit 6) except the tunes, which `musedit` saves over:
-  `kReuDelete` and `kReuRename` refuse one with code 8, so a system file cannot be
-  deleted by accident. The shell's `attrib` command lists and toggles the bit
-  (`attrib`, `attrib +r <pattern>`, `attrib -r <pattern>`), `dir` marks a read-only
-  entry with `*` after its size, and the host tools show it and refuse the same
+- **A seeded file is read-only, and a work file is hidden.** Every file
+  `tools/build-reu.ps1` seeds carries the entry's read-only bit (flags bit 6) except
+  the tunes, which `musedit` saves over: `kReuDelete` and `kReuRename` refuse one with
+  code 8, so a system file cannot be deleted by accident. A program's own work file
+  carries the hidden bit (flags bit 5): `dir` and BASIC's `DIR` leave it out, and
+  `dir /h` lists it marked `h`. The shell's `attrib` command lists both bits and sets
+  or clears them (`attrib +r <pattern>`, `-r`, `+h`, `-h`); `dir` prints each file's
+  access as a letter before its size (`basic.msg   r $0456` — `r` read-only, `w`
+  writable); and the host tools show the same two bits and refuse the same
   operations.
 
 ## 11. The shell and the commands
