@@ -735,6 +735,76 @@ agrees with BASIC instead of a second soft-float implementation.
 a library and in task code; the pool — 115 pages, with `basic` on margin 10 — is the budget that
 decides whether it is usable.
 
+### 12. Floating point in GordonProlog
+
+**Effort:** Hard — the largest Prolog change yet; no kernel bytes, no pool page beyond one of
+margin, no limit reduced
+
+**Want.** Floats in [GordonProlog](prolog.md): literals (`3.14`, `1.0e10`), `is/2` with mixed
+integer and float arithmetic (`/` giving a float), `float/1`, the comparisons and the standard
+order across both kinds, and `sqrt`, `sin`, `cos`, `tan`, `atan`, `log`, `exp`, `**` — at
+`fp.lib`'s precision, about 7 significant digits (a 24-bit mantissa), as C64 BASIC has.
+
+**Why `fp.lib` itself cannot be used.** The numbers, from the built tree:
+
+| | Value | What it rules out |
+|---|---|---|
+| `fp.lib` | 1,969 B = 8 pool pages, **eager** (loaded at spawn when declared) | Prolog holds 112 of the 115 pages, margin 3: with the library it would need 120 |
+| its state | zero page `$90`-`$C5` (54 bytes) | Prolog's window `$02`-`$EF` is fully used: those bytes are live interpreter state |
+| overlays | no nesting: `kOvChange` refuses while a piece is on the stack | the reader (R) and the writer (W) cannot call a float piece while they run |
+
+**The design that fits.** `fp.lib`'s code, not the library, as overlay pieces of `prolog.ovl`:
+
+- **Three new pieces**, each with its own copy of the arithmetic core (pieces cannot share
+  code), each within the 2 KB window, so none costs a pool page; `prolog.ovl` grows by about
+  4.5 KB in the REU:
+
+  | Piece | Holds | Size |
+  |---|---|---|
+  | float arithmetic | the core (add, subtract, multiply, divide, normalise, compare, conversions, ×10, ÷10: 993 B) and the mixed integer/float evaluation | ~1,450 B |
+  | float text | a core subset, text to float (~250 B) and float to text (~340 B, EhBASIC's routines), a walk over a term | ~1,400 B |
+  | float functions | the transcendental routines and their constants (~816 B) and a core subset | ~1,500 B |
+
+  Each piece keeps the interpreter's 54 bytes at `$90`-`$C5` in the main block's spare room
+  (55 bytes left after the file streams' state) while it runs, and puts them back.
+- **A float is a box**, header plus 4 bytes, as a 32-bit integer is; the term has two tag
+  values unused.
+- **Reading.** R marks where each float literal is (about 70 bytes; R has 29 free, so a few
+  cold parser routines may have to move); after the read, resident code has the float-text
+  piece convert them.
+- **Writing.** Before the writer runs on a term that holds floats, resident code has the
+  float-text piece render each float into a small cache, and W prints from it (about 50 bytes;
+  W has 179 free). Programs that never make a float skip this: every hook tests a
+  "no floats yet" flag.
+- **Comparisons and the standard order** in B1 (450 bytes free): float against float by their
+  bytes, an integer against a float by converting the integer, which needs no float core.
+
+**The resident cost and where it comes from.** About 230 bytes: three piece stubs (27 each),
+the reader's fix-up call, the writer's render calls (`write`, answers, `listing`/`save`), the
+evaluator's switch to the float piece, `float/1`, `integer/1` refusing a float. The resident
+code has 1 byte free in its 47 pages, and moving code out of it would slow hot paths, so the
+room comes from the memory layout instead: the trail (512 bytes) leaves the main block for a
+2-page block of its own in the 2 pages free at the top of the pool after a boot. The main block
+drops from 39 to 37 pages, so the resident code can take a 48th page and the main block still
+fits the run left between the code and `overlay.lib` (one page shorter). Prolog goes from 112
+to 113 pool pages; the heap, the stacks, the trail's 256 entries, the predicate table, the
+atoms and the name pool keep their sizes.
+
+**Caveats.**
+
+- **Speed.** Software floating point on a 1 MHz 6502, and an overlay change (~15 ms) whenever
+  float arithmetic and printing take turns in the window. Integer arithmetic pays nothing.
+- **The layout.** The run between the code and `overlay.lib`, and the 2-page hole at the top,
+  are the layout after a boot with the shell resident — the assumption the main block's
+  39-page cap already rests on. Checked in VICE before anything else is built.
+- **Two estimates to confirm first:** the reader's float-literal code (~70 bytes against R's
+  29 free) and the mixed evaluator (~350 bytes). If R cannot hold its part, cold parser
+  routines move to another piece; if that does not fit, the item stops there.
+
+**Room today.** Zero kernel bytes; one of Prolog's three pages of pool margin; the window and
+every limit unchanged. The first step is to measure the two estimates and move the trail, and
+to stop if either does not fit.
+
 ---
 
 ## Remaining work from the Performance and Space plan
@@ -1032,7 +1102,8 @@ the ids do not sort.
 | **10** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **11** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
 | **12** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
-| **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other twelve changed |
+| **13** | Floating point in GordonProlog (§12) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
+| **14** | Docs housekeeping (D3) | none | Last, so it covers everything the other thirteen changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.
