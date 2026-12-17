@@ -129,7 +129,8 @@ and `@`.
   kernel output routine takes; 1-3 are free for tasks.
 - **IPC.** `ipc.lib` provides four fixed 128-byte byte channels with a lock-free
   single-producer/single-consumer ring, a blocking post that yields under
-  backpressure rather than spinning, and no caller zero page — plus four **block
+  backpressure rather than spinning, a pick that can wait for the next message
+  (the consumer has it on its next turn), and no caller zero page — plus four **block
   channels** that carry whole 256-byte frames through REU bank 250, one DMA per
   message, for payloads a byte ring is the wrong shape for. See [lib-ipc.md](lib-ipc.md).
 

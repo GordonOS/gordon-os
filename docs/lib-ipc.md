@@ -12,7 +12,7 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
 | | |
 |---|---|
 | Lib ID | 6 |
-| Entries | 2 (`kIpcPost`, `kIpcPick`) — `X` selects the channel |
+| Entries | 2 (`kIpcPost`, `kIpcPick`) — `X` selects the channel; `kIpcPick` with `X` + `$40` waits for a message |
 | Byte channels | 4 (`0`–`3`), independent, each with its own ring and indices |
 | Block channels | 4 (`$80`–`$83`), each 64 frames of 256 bytes in REU bank 250 |
 | Load policy | **lazy** — the first call cold-loads it; declare `libMask` bit 6 (`$0040`) |
@@ -103,13 +103,20 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
 
 ## `kIpcPick` — take the oldest byte out
 
-- **Input:** X = channel (`0`–`3`).
+- **Input:** X = channel (`0`–`3`), plus `$40` to wait for a byte (`$40`–`$43`).
 - **Output:** `C=0`, A = the byte. `C=1` = that channel is empty (or `X` was out
-  of range) and **nothing** was consumed.
+  of range) and **nothing** was consumed. A waiting pick returns `C=1` only for a
+  channel out of range, at once.
 - **Clobbers:** A, X, Y, `kPtr`/`kPtr+1`.
-- **Never blocks**, on purpose: a producer that dies must not strand a consumer
-  forever. A consumer that wants to wait calls it in a loop with `SYS_SLEEP`
-  (which also guarantees the producer gets scheduled).
+- **Without `$40` it never blocks**, so a producer that dies cannot strand a
+  consumer that polls.
+- **With `$40` it waits.** The pick is tried, and while the channel is empty the
+  library calls `SYS_YIELD` and tries again, so the consumer has the byte on its
+  next turn after the post, not up to a tick later as a `SYS_SLEEP` poll would.
+  The channel is parked on the task's own stack across each yield, as
+  `kIpcPost`'s wait parks it (a syscall does not keep X). ⚠️ A producer that dies
+  leaves a waiting consumer inside the pick for good, yielding; kill it, or poll
+  without the flag where the producer may go away.
 - **Release order:** the slot is released (`ipcTail` advanced) only after the
   byte is in A, so the producer cannot overwrite a byte mid-read.
 
@@ -221,7 +228,8 @@ distinct — with its own `ipcBlkHead`/`ipcBlkTail`. `IPC_BLK_FRAMES` and
 - **Clobbers:** A, X, Y, `kArg..kArg+4` (`kPtr` is only read).
 - **Release order:** `ipcBlkTail` is advanced only *after* the payload has landed
   in the caller's buffer, so the producer cannot reuse the frame mid-transfer.
-- **Never blocks**, as above — poll it, or loop with `SYS_SLEEP`.
+- **Waits with `$40`** (`X` = `$C0`–`$C3`), as the byte form does; without it, it
+  never blocks.
 
 ### Why the length is a separate array
 
@@ -387,8 +395,9 @@ output points at the index arithmetic.
 - **No message boundaries on the byte channels.** They are a byte stream — no
   framing, no sizes, no priority. The block channels *do* carry a length per
   frame; what they do not carry is a protocol, a sequence number or a reply.
-- **No wakeup.** `kIpcPick` never blocks, so a consumer polls; with a 1-tick
-  sleep that is up to a jiffy of latency per byte.
+- **The wait is a yield loop, not a sleep.** A waiting `kIpcPick` runs once each
+  scheduling round until the message comes: no latency, but a turn of CPU per
+  round while it waits, and no timeout.
 - **No protocol on death.** Nothing here notices that the other side is gone.
 
 ## See also

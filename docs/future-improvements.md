@@ -46,7 +46,6 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
 | **§9 `edit` undo/redo** | ~400 B of `edit` code and ~12 B of instance fields; **0 kernel bytes** | yes — `edit` has margin 31 pool pages | the last editor without history gets it |
-| **§1 IPC wakeup** | (a) a semaphore handshake: syscalls 10/11 exist and release on death — **~40 B of library code, 0 kernel**; (b) or a real `SYS_RECV` plus a wait list — 2 B of table and ~130 B of handler | (a) yes; (b) no longer fits one run | a consumer that blocks instead of polling |
 | **§8 char cache** | the 1 KB mirror already exists in bank 0, so nothing new is allocated; the cost is the integration — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts — plus ~200 B for the rasteriser, dirty mask and rotation | bytes yes, but not contiguously | stage 1: a hidden surface keeps scrollback and read-back stops being opt-in; stage 2: bulk output stops paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
@@ -64,18 +63,19 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 
 ### 1. SEND/RECEIVE IPC — the missing half
 
-**Effort:** Low for the wiring (task-side), Medium for a real wakeup (the design is the
+**Effort:** Low for the wiring (task-side), Medium for ownership (the design is the
 blocker, not the bytes)
 
-**Want.** Three things the primitive does not have: a mutex inside the library, a way for a
-pair to *own* a channel, and a consumer that blocks instead of polling.
+**Want.** Two things the primitive does not have: a mutex inside the library, and a way for
+a pair to *own* a channel.
 
 **What already ships** ([lib-ipc.md](lib-ipc.md), calls 33/34):
 
 - **Byte channels**, four of them (`X` = 0-3): 128-byte rings in the library's own data,
   127 usable slots (one stays empty so full and empty differ), single-producer /
   single-consumer. `kIpcPost` blocks while the ring is full — by `SYS_SLEEP`, one tick at a
-  time — and `kIpcPick` never blocks (carry set on empty).
+  time — and `kIpcPick` returns carry set on empty, or with `X` + `$40` waits for the
+  message, retrying after each `SYS_YIELD`, so a consumer has it on its next turn.
 - **Block channels**, four of them (`X` = `$80`-`$83`): 64 frames of 256 bytes in REU bank
   250 (`REU_IPC_BASE`, `$FA0000`), one DMA per message. The length lives in the library's
   `ipcBlkLen` array, not in a frame header, and a zero-length post is rejected.
@@ -89,20 +89,21 @@ pair to *own* a channel, and a consumer that blocks instead of polling.
    semaphore living in `ipc.lib` would remove the last kernel dependency — and it needs a
    death story the kernel's scan cannot provide, because that scan only knows its own tables.
 2. **Allocation and ownership.** Four channels of each kind are fixed and anonymous: a pair
-   cannot claim one, and the kernel cannot tell when an owner dies.
-3. **A wakeup.** `kIpcPick` never blocks on purpose (a dead producer must not strand a
-   consumer), so a consumer polls — up to a tick of latency per message.
+   cannot claim one, and the kernel cannot tell when an owner dies — so a consumer waiting
+   on a dead producer waits for good.
 
-**What it buys.** Removes the tick of latency per message, and — more useful — turns "is
-there a message" from a poll into a wait, which is what §3 needs to build on.
+**What it buys.** Channels a pair can claim and the kernel can clean up when an owner dies,
+which is what §3 needs to build on.
 
 **Caveats.**
 
 - The **death release is narrower than it looks**: it reclaims an *exhausted mutex* held by a
   dying task, not a partially consumed count. A library semaphore that copies that rule
   inherits the same hole, and a pair cannot repair it without the kernel.
-- A `SYS_RECV` needs a **death sweep of its wait list** — the same "a missing parent is not
-  proof of safety" problem `childGate` already solves for thread children.
+- The waiting pick is a **yield loop**: a waiting consumer takes a turn of CPU each
+  scheduling round. A consumer that is not scheduled until a post would need a `SYS_RECV`
+  with a wait list, and that needs a **death sweep of the list** — the same "a missing
+  parent is not proof of safety" problem `childGate` already solves for thread children.
 - `LIB_CALLS` has 28 free indices, so a library semaphore can have its own call entry rather
   than hide behind a *dispatching* one (the `kFpCall` shape): one row per table, nothing moves.
 - Only `ipctest` uses block channels. Two consumers worth wiring before any design change —
@@ -110,10 +111,10 @@ there a message" from a poll into a wait, which is what §3 needs to build on.
   taking its tune over a channel instead of paging its `.wrk` file — are task-side changes
   and would prove the frame API before §3 leans on it.
 
-**Room today.** ~40 B inside `ipc.lib`'s own pool pages for the handshake (zero kernel
-bytes); a real `SYS_RECV` is 2 B of table on slot 8 or 9 plus ~130 B of handler, which
-does not fit one run today (312 B in total, 62 B in the largest) and would need a
-relocation to place.
+**Room today.** A library semaphore and channel ownership live in `ipc.lib`'s own pool
+pages (zero kernel bytes) apart from the death hook; a `SYS_RECV` is 2 B of table on slot 8
+or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, 62 B in the
+largest) and would need a relocation to place.
 
 ---
 
@@ -1091,19 +1092,18 @@ the ids do not sort.
 | Priority | Idea | Cost today | Why |
 |---|---|---|---|
 | **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 31 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
-| **2** | IPC wakeup (§1) | ~40 B of library code in `ipc.lib`'s own pages, 0 kernel | Removes up to a jiffy of poll latency per message, and is the primitive §3 builds on |
-| **3** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
-| **4** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
-| **5** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
-| **6** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
-| **7** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **8** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **9** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
-| **10** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
-| **11** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **12** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
-| **13** | Floating point in GordonProlog (§12) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
-| **14** | Docs housekeeping (D3) | none | Last, so it covers everything the other thirteen changed |
+| **2** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
+| **3** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
+| **4** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
+| **5** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
+| **6** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
+| **7** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
+| **8** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
+| **9** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
+| **10** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
+| **11** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
+| **12** | Floating point in GordonProlog (§12) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
+| **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other twelve changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.

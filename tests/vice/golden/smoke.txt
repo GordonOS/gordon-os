@@ -32,7 +32,7 @@
    keyrpt.com  r $0192
    speed.com   r $0212
    fstest.com  r $0486
-   ipctest.com r $068f
+   ipctest.com r $075c
    mtest.com   r $077d
    mouse.com   r $01e7
    ovltest.com r $06d3

@@ -3676,32 +3676,39 @@ A channel is a **byte** stream — no boundaries. To send a record, put a length
 and let the consumer count:
 
 ```asm
-;  producer: 1 byte length, then the payload, on channel 0
+;  producer: 1 byte length, then the payload, on channel 0. kIpcPost and
+;  kIpcPick clobber A, X and Y, so the byte index lives in memory (msgN)
     ldx #0
     lda msgLen
-    jsr kIpcPost                 ; the header goes first…
-    ldy #0
+    jsr kIpcPost                 ; the header goes first...
+    lda #0
+    sta msgN
 sendBody:
-    ldx #0                       ; kIpcPost clobbers X — reload at every call
+    ldy msgN
     lda msgBody,y
-    jsr kIpcPost                 ; …then exactly msgLen bytes
-    iny
-    cpy msgLen
+    ldx #0                       ; the channel, at every call
+    jsr kIpcPost                 ; ...then exactly msgLen bytes
+    inc msgN
+    lda msgN
+    cmp msgLen
     bne sendBody
 
-;  consumer: read the length, then read that many (ipcWait: kIpcPick + SYS_SLEEP
-;  until C=0, with X = the channel — the helper needs to set X itself)
-    ldx #0
-    jsr ipcWait
+;  consumer: read the length, then read that many -- a waiting pick (X = $40 +
+;  the channel) returns only once a byte is there
+    ldx #$40                     ; channel 0, waiting
+    jsr kIpcPick
     sta recvLen
-    ldy #0
+    lda #0
+    sta recvN
 recvBody:
-    cpy recvLen
+    lda recvN
+    cmp recvLen
     beq msgDone
-    ldx #0
-    jsr ipcWait
+    ldx #$40
+    jsr kIpcPick                 ; waits for the byte: A = it
+    ldy recvN
     sta recvBuf,y
-    iny
+    inc recvN
     bne recvBody
 msgDone:
 ```
