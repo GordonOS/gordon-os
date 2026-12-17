@@ -319,9 +319,10 @@ See [lib-gfx.md](lib-gfx.md).
   the tunes, which `musedit` saves over: `kReuDelete` and `kReuRename` refuse one with
   code 8, so a system file cannot be deleted by accident. A program's own work file
   carries the hidden bit (flags bit 5): `dir` and BASIC's `DIR` leave it out, and
-  `dir /h` lists it marked `h`. The shell's `attrib` command lists both bits and sets
+  `dir /h` lists every entry with a second access letter (`r` or `w`, then `h` if
+  hidden, a space otherwise). The shell's `attrib` command lists both bits and sets
   or clears them (`attrib +r <pattern>`, `-r`, `+h`, `-h`); `dir` prints each file's
-  access as a letter before its size (`basic.msg   r $0456` — `r` read-only, `w`
+  access as a letter before its size (`basic.msg   r $0440` — `r` read-only, `w`
   writable); and the host tools show the same two bits and refuse the same
   operations.
 
@@ -350,7 +351,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | | |
 |---|---|
 | **The system** | `shell` (reentrant), `edit`, `basic` — EhBASIC with bitmap-graphics commands and a persistent 64 KB REU working file |
-| **Languages** | `prolog` — **GordonProlog**, a full Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector, keyboard input and files of data; six sample programs (`family`, `hanoi`, `lists`, `maths`, `queens`, and `dungeon`, a text adventure). Full reference: [prolog.md](prolog.md) |
+| **Languages** | `prolog` — **GordonProlog**, a full Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector, keyboard input and files of data; six sample programs (`family`, `hanoi`, `lists`, `maths`, `queens`, and `dungeon`, a text adventure — [dungeon.md](dungeon.md)). Full reference: [prolog.md](prolog.md) |
 | **Games** | `gortris` (Tetris, with attract loop, level select and REU-file hi scores), `grknoid` (Arkanoid: paddle, ball, brick wall, five levels), `godzi` (the two-mode sprite demo). Full reference: [gortris.md](gortris.md) and [grknoid.md](grknoid.md) |
 | **Graphics** | `spirog` (integer spirograph, presets, single shapes or a montage), `gfxdemo`, `fpdemo` (a graphics demo for `fp.lib`: a sine and cosine wave drawn pixel by pixel across the full bitmap), `sprdemo` (eight sprite balls with real collision), `sprmult` (sixteen virtual sprites on the eight hardware slots, drawn through raster splits), and `ticker`/`pan`/`bars` (the smooth-scroll demos) |
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
@@ -414,5 +415,5 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | The tune editor | [musedit.md](musedit.md) |
 | The music player | [sidplay.md](sidplay.md) |
 | GordonPaint | [gordonpaint.md](gordonpaint.md) |
-| The games | [gortris.md](gortris.md), [grknoid.md](grknoid.md) |
+| The games | [gortris.md](gortris.md), [grknoid.md](grknoid.md), [dungeon.md](dungeon.md) |
 | What could come next | [future-improvements.md](future-improvements.md) |

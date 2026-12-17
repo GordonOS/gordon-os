@@ -424,7 +424,7 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
   (`+r`/`-r`, `+h`/`-h`) and edits the entry through `kReuDirPageDma` under SEI — the same
   read-modify-write window `compact` uses, because `reuDirBuf` is shared and the scheduler
   drives the REU registers — and `dir` prints the access letter (`r` read-only, `w`
-  writable; a hidden entry's `h` too under `dir /h`, and left out without it);
+  writable; under `dir /h` a second letter `h` for a hidden entry -- the entry is left out without it);
   `reufs.py ls` says `read-only` and `hidden`. Bit 5 is a listing bit only: a hidden file
   opens, runs, loads and is refused exactly as any other, and the programs' work files
   carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`). `kReuWriteAt`

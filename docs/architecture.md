@@ -82,7 +82,7 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 | `tasks/cmd/pause.asm` | `pause <id>` command — suspends a task; a swapped or dead task is left alone (its state byte is the only record that its pages went back) |
 | `tasks/cmd/resume.asm` | `resume <id>` command — resumes a paused task |
 | `tasks/cmd/prio.asm` | `prio <id> <0-5>` command — sets a task's scheduling priority; `0` routes to `sysPause` rather than writing the state byte itself |
-| `tasks/cmd/dir.asm` | `dir` command — the REU FS directory: names, access (`r` read-only, `w` writable), sizes and free space, with `/w` for two columns, `/p` to page, `/h` to list the hidden files too (marked `h`) and a wildcard pattern filter |
+| `tasks/cmd/dir.asm` | `dir` command — the REU FS directory: names, access (`r` read-only, `w` writable), sizes and free space, with `/w` for two columns, `/p` to page, `/h` to list the hidden files too (a second access letter, `h`) and a wildcard pattern filter |
 | `tasks/cmd/format.asm` | `format` command — formats the REU filesystem (y/n confirm) |
 | `tasks/cmd/type.asm` | `type <file>` command — prints a file's contents to the shell |
 | `tasks/cmd/setfont.asm` | `setfont <name>` command — loads `<name>.fnt` from the REU FS into the font buffer |

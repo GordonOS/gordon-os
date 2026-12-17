@@ -754,7 +754,8 @@ run prolog family      ← GordonProlog, with the family sample loaded
   `.pl` files. Clauses live in `prolog.db`, a
   64 KB REU file made on the first run and kept hidden. SHIFT with `-` `=` `*` up-arrow `@`
   types `_` `\` `{` `}` `@`. `run prolog dungeon`, then `start.`, plays a text
-  adventure. Full guide: [prolog.md](prolog.md).
+  adventure — its own guide is [dungeon.md](dungeon.md). Full Prolog guide:
+  [prolog.md](prolog.md).
 - **`edit`** — full-screen 25×40 text editor (see the `run edit` command
   above): insert/overwrite modes, two-way scrolling, document grows on
   demand up to 192 lines, saves back to the same file, `STOP+W` only

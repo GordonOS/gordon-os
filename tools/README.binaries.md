@@ -76,6 +76,11 @@ what you get by following the [quick start](quickstart.binaries.md).
 | ![GordonProlog](docs/img/prolog.png) | ![hnydemo](docs/img/hnydemo.png) |
 | **GordonProlog** sorting lists: quicksort, merge sort and more from the `lists` sample | **hnydemo**: the holiday tree, asterisk snowfall and greeting, playing a two-chip fugue |
 
+The text adventure that ships with GordonProlog - its own guide is
+[docs/dungeon.md](docs/dungeon.md):
+
+![dungeon.pl being played: into the village, into the house, the sword picked up](docs/img/prolog-dungeon.png)
+
 ## Guides
 
 The guides ship with these binaries, under `docs/` — the programs this image
@@ -92,6 +97,8 @@ the image:
 | [docs/musedit.md](docs/musedit.md) | The tune editor: every key, every command the format has, playing and saving tunes |
 | [docs/gordonbasic.md](docs/gordonbasic.md) | Gordon Basic: the language, the filesystem and the graphics commands |
 | [docs/prolog.md](docs/prolog.md) | GordonProlog: the language, every built-in, grammar rules, the keyboard and font, the memory limits, and how standard it is |
+| [docs/dungeon.md](docs/dungeon.md) | `dungeon`, the Prolog text adventure: the commands, the world and its map, a walkthrough, and the port's provenance |
+| [docs/sidplay.md](docs/sidplay.md) | The music player: `run sidplay <name>`, the modes, the two-chip pairs and the bundled tunes |
 | [docs/reufs.md](docs/reufs.md) | Moving files between your computer and the image: the window, the command line, and every rule the filesystem imposes |
 
 ## The files
@@ -194,7 +201,7 @@ Key features:
   shifted keys supply `_`, `\`, `{`, `}` and `@`; six sample programs ship in
   the image (`run prolog family`), among them `dungeon`, a text adventure ported
   from BENNAYM's `adventure-game-prolog` (MIT — see `NOTICE`): `run prolog
-  dungeon`, then `start.` — see the [GordonProlog guide](docs/prolog.md)
+  dungeon`, then `start.` — see the [text adventure's guide](docs/dungeon.md)
 - Shared floating-point library - `fp.lib` (the EhBASIC FP core) consumed
   by BASIC and the `fpdemo` task, which draws a sine + cosine wave pixel by
   pixel across the full bitmap

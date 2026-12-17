@@ -52,7 +52,7 @@ The full tour is in [docs/features.md](docs/features.md).
 
 ### Screenshots
 
-Every image is a real capture from VICE at the project's own profile
+Every screenshot is a real capture from VICE at the project's own profile.
 
 | | |
 |---|---|
@@ -77,13 +77,18 @@ Every image is a real capture from VICE at the project's own profile
 | ![GordonProlog](docs/img/prolog.png) | ![hnydemo](docs/img/hnydemo.png) |
 | **GordonProlog** sorting lists: quicksort, merge sort and more from the `lists` sample | **hnydemo**: the holiday tree, asterisk snowfall and greeting, playing a two-chip fugue |
 
+The text adventure that ships with GordonProlog — its own guide is
+**[docs/dungeon.md](docs/dungeon.md)**:
+
+![dungeon.pl being played: into the village, into the house, the sword picked up](docs/img/prolog-dungeon.png)
+
 The rest, one per subsystem, sit in the docs they belong to: the `dir` options in
 [quick-start.md](docs/quick-start.md), each game in its own guide
-([gortris](docs/gortris.md), [grknoid](docs/grknoid.md), [gordonpaint](docs/gordonpaint.md)),
-the picture viewers in [pic-format.md](docs/pic-format.md), the tune editor in
-[musedit.md](docs/musedit.md), the music player in [sidplay.md](docs/sidplay.md), the
-1351 readout in [lib-mouse.md](docs/lib-mouse.md), and the Prolog text adventure, with its
-map, in [prolog.md](docs/prolog.md#the-text-adventure).
+([gortris](docs/gortris.md), [grknoid](docs/grknoid.md), [gordonpaint](docs/gordonpaint.md),
+and the Prolog text adventure, [`dungeon`](docs/dungeon.md)), the picture viewers in
+[pic-format.md](docs/pic-format.md), the tune editor in [musedit.md](docs/musedit.md), the
+music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
+[lib-mouse.md](docs/lib-mouse.md).
 
 **Key features currently implemented and working:**
 
@@ -96,7 +101,7 @@ map, in [prolog.md](docs/prolog.md#the-text-adventure).
 - **Inter-process communication** — `ipc.lib`, two halves behind the same two calls. Four lock-free single-producer / single-consumer **byte channels** (X = `0`-`3`), each with a 128-byte ring in the library's own data, so two tasks exchange bytes with no kernel buffer, no new syscall and no caller zero page (`kIpcPost` blocks by yielding while the ring is full, `kIpcPick` returns `C=1` when it is empty, or with `X` + `$40` waits for the message and has it on the consumer's next turn). Four **block channels** (X = `$80`-`$83`) carry whole **256-byte frames** through REU bank 250 — 64 frames each, one DMA per message where a byte costs ~86 cycles — for payloads a byte ring is the wrong shape for. See **[docs/lib-ipc.md](docs/lib-ipc.md)**
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
-- **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them. See **[docs/prolog.md](docs/prolog.md)**
+- **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them, [`dungeon`](docs/dungeon.md). See **[docs/prolog.md](docs/prolog.md)**
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
@@ -505,7 +510,7 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
 |---|---|---|
 | shell | `run shell` | Interactive console (running at boot) |
 | basic | `run basic` | Gordon Basic (based on EhBASIC v2.22p5 interpreter) (REU-backed working file) |
-| prolog | `run prolog [program]` | GordonProlog: an Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector and ten overlay pieces. Full guide: **[docs/prolog.md](docs/prolog.md)** |
+| prolog | `run prolog [program]` | GordonProlog: an Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector and ten overlay pieces. Full guide: **[docs/prolog.md](docs/prolog.md)**; its sample `dungeon` — a text adventure — has its own: **[docs/dungeon.md](docs/dungeon.md)** |
 | edit | `run edit [file]` | Full-screen 25×40 text editor — insert/overwrite modes, two-way scrolling, document grows on demand (up to 192 lines), saves back to the same file; `STOP+M` marks a selection, `STOP+Y`/`K`/`P` copy, cut and paste it. Full reference: **[docs/edit.md](docs/edit.md)** |
 | maze | `run maze` | Animated maze renderer (relocatable, bundled) |
 | clock | `run clock` | CIA TOD clock at (0,0) on the shared screen (relocatable, bundled). It only *displays* the TOD, so set the time first with `time hh:mm[:ss] [am|pm]`; accurate only at 100% emulation speed, and it loses time under REU load — see **[docs/lib-time.md](docs/lib-time.md)** |
@@ -589,7 +594,8 @@ and the best demonstration of what its overlays make possible:
 
 Six sample programs ship in the image: `family`, `hanoi`, `lists`, `maths`, `queens` and
 `dungeon`, a text adventure ported from BENNAYM's MIT-licensed `adventure-game-prolog`
-(credit in [NOTICE](NOTICE)); its map is in the [guide](docs/prolog.md#the-text-adventure).
+(credit in [NOTICE](NOTICE)): `run prolog dungeon`, then `start.`. Its commands, its map and
+a walkthrough are in **[docs/dungeon.md](docs/dungeon.md)**.
 
 Full guide — the language, every built-in, the keyboard, the limits and how standard it
 is: **[docs/prolog.md](docs/prolog.md)**.
@@ -600,10 +606,10 @@ is: **[docs/prolog.md](docs/prolog.md)**.
 
 ```
 format                     → format? y/n → y → formatted
-dir                        → basic.tsk    r $4d38
-                             boot.bat     r $0051
-                             commodo.mus  w $06a4
-                             family.pl    r $02b9
+dir                        → basic.tsk   r $4d38
+                             boot.bat    r $0051
+                             commodo.mus w $06a4
+                             family.pl   r $02b9
                              ...
                              178 file(s) $b4eff1 free
 type boot.bat              → the batch file's lines
@@ -614,7 +620,7 @@ del myboot                 → deleted
 - **Multi-bank data region** — 12KB in bank 5 plus 64KB per additional bank (24-bit capacity, `$F23000` at 256 banks); 512-entry root directory
 - **Data persists** across reboots — files survive `exit` + restart
 - **Deletion** marks entries deleted; `compact` reclaims the space
-- **Attributes** — a file can be read-only (`r` in `dir`; `del` and `rename` refuse it) and hidden (`attrib +h`; `dir` and BASIC's `DIR` leave it out, `dir /h` lists it marked `h`); the programs' work files are hidden
+- **Attributes** — a file can be read-only (`r` in `dir`; `del` and `rename` refuse it) and hidden (`attrib +h`; `dir` and BASIC's `DIR` leave it out, `dir /h` gives every entry a second access letter, `h` if hidden); the programs' work files are hidden
 - See [docs/kernel.md](docs/kernel.md) for the kernel call API
 
 ---
@@ -709,8 +715,8 @@ gordon-os/
 │                          lib-*.md call references), the call inventories
 │                          (kernel-call-inventory.md, library-call-inventory.md),
 │                          application guides (gordonbasic.md, prolog.md,
-│                          gordonpaint.md, edit.md, gortris.md, grknoid.md,
-│                          musedit.md, reufs.md), then
+│                          dungeon.md, gordonpaint.md, edit.md, gortris.md,
+│                          grknoid.md, musedit.md, reufs.md), then
 │                          bugs.md (bug history, symptom and fix), features.md,
 │                          limitations.md, future-improvements.md and LICENSE.md,
 │                          and img/ the screenshots every doc embeds
@@ -1034,6 +1040,7 @@ gordon-os/
 | [docs/gordonpaint.md](docs/gordonpaint.md) | Use GordonPaint — the 1351 paint program: the band, the tiles, the undo ring, and how it works |
 | [docs/gortris.md](docs/gortris.md) | Play Tetris — the screens and controls, the scoring and level tables, the hi-score editor, and the port's provenance |
 | [docs/grknoid.md](docs/grknoid.md) | Play Gorkanoid — the wall, the paddle, the bounce rule, lives and levels, and the tunes |
+| [docs/dungeon.md](docs/dungeon.md) | Play `dungeon` — the Prolog text adventure: the commands, the world and its map, a walkthrough, and the port's provenance |
 | [docs/musedit.md](docs/musedit.md) | Use the tune editor — every key, every command the format has, playing and saving tunes |
 | [docs/reufs.md](docs/reufs.md) | Move files between your computer and the image — the window, the command line, and every rule the filesystem imposes |
 | [docs/dynamic-libraries.md](docs/dynamic-libraries.md) | Dynamic `.lib` mechanism — load policy, libMask, refcounting |

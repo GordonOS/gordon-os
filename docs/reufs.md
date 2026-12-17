@@ -209,7 +209,7 @@ the host is one the machine could have written itself.
 | **Where data goes** | Appended at `nextFreeOffset`, which then advances by the size. The first slot whose two size bytes are zero is used. |
 | **Tombstones** | Delete sets bit 7 and blanks the name but **keeps the extent**, so the space returns only when `compact` runs on the machine. The host tools never compact. |
 | **Read-only** | Flags bit 6: the files `tools/build-reu.ps1` seeds carry it (except the tunes), and the machine's `del` and `rename` refuse them. `put`/`rm` refuse one with code 8 too unless `--force`, which is the host's way past — the machine's is `attrib` or `format`. |
-| **Hidden** | Flags bit 5: `dir` and BASIC's `DIR` leave such a file out (`dir /h` lists it, marked `h`), while the tools and every other call treat it like any file. The machine's `attrib +h`/`-h` sets and clears it, and the programs' work files carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`). `ls` says `hidden`. |
+| **Hidden** | Flags bit 5: `dir` and BASIC's `DIR` leave such a file out (`dir /h` lists it, its access field two letters -- `r` or `w`, then `h`), while the tools and every other call treat it like any file. The machine's `attrib +h`/`-h` sets and clears it, and the programs' work files carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`). `ls` says `hidden`. |
 | **Slots** | 511 usable entries (slot 0 is the header). |
 | **One file** | At most **65,535 bytes** — the size field is 16-bit. |
 | **Capacity** | `$3000` in bank 5 plus `$10000` per bank above it: **15.1 MB** on a 16 MB REU. |
