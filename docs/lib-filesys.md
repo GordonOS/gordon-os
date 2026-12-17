@@ -182,8 +182,13 @@ bcs saveFailed          // kArg+6 = reason
 - **Output:** C = 0 success — buffer filled, `kArg`/`kArg+1` = size,
   `kArg+2` = flags, `kArg+3`/`kArg+4`/`kArg+5` = data offset lo/mid/hi
   (24-bit, file entries). C = 1 entry ≥ 512, empty slot (size 0), or FS
-  disabled. A live entry's flags byte is `$00` or **`$40` = read-only**
-  (bit 7 is the tombstone, and a tombstone is never returned).
+  disabled. A live entry's flags byte holds **`$40` = read-only** and
+  **`$20` = hidden** (bit 7 is the tombstone, and a tombstone is never
+  returned). Hidden is for listings only: `dir` and BASIC's `DIR` leave such an
+  entry out, and every other call treats it like any file. The programs' work
+  files carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`):
+  each program marks its own after `kReuFindFile` gives the entry's page and index
+  (see the programmer's guide, *A fixed-size working file*).
 - **Clobbers:** A, X, Y, `kArg`+2…+7.
 - **Notes:** entry 0 is the allocator info slot — it returns the
   allocator's `nextFreeOffset` (24-bit) in `kArg+3`/`+4`/`+5` and writes

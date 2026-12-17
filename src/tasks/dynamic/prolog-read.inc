@@ -38,6 +38,7 @@
 .const TOK_DOT  = 9
 .const TOK_LBR  = 10                     // '{' (SHIFT+'*', $74)
 .const TOK_RBR  = 11                     // '}' (SHIFT+'^', $6A)
+.const TOK_STR  = 12                     // "...": PL_S_TV = its first character, PL_S_TL = the count
 
 //  the screen codes the reader's characters are: the C64 has no '|' key, so the bar
 //  is $5D (the vertical bar glyph gordon.fnt has there); the brackets are $1B and $1D;
@@ -70,6 +71,7 @@ plReadInitAX:
     lda #1
     sta PL_S_PLINE
     lda #0
+    sta PL_S_PLINEH
     sta PL_S_HAVETOK
     sta PL_S_VN
     sta PL_S_VBASE
@@ -450,11 +452,25 @@ plAtomNames:
     .byte 0
     .byte $07, $05, $14, $60, $03, $08, $01, $12, 0 // 83 get_char
     .byte $10, $15, $14, $60, $03, $08, $01, $12, 0 // 84 put_char
-    .byte PL_SCR_LBR, PL_SCR_RBR, 0    // 85 {}, a braced term's functor (not a built-in)
-    .text "phrase"                     // 86, a grammar's entry (the prelude's)
+    .text "see"                        // 85
     .byte 0
-    .byte $05, $0e, $04, $60, $0f, $06, $60, $06, $09, $0c, $05, 0 // 87 end_of_file
-    .byte $05, $0e, $04, $60, $0f, $06, $60, $0c, $09, $0e, $05, 0 // 88 end_of_line
+    .text "seen"                       // 86
+    .byte 0
+    .text "seeing"                     // 87
+    .byte 0
+    .text "tell"                       // 88
+    .byte 0
+    .text "told"                       // 89
+    .byte 0
+    .text "telling"                    // 90
+    .byte 0
+    .text "append"                     // 91, append/1 (append/3 is the prelude's)
+    .byte 0
+    .byte PL_SCR_LBR, PL_SCR_RBR, 0    // 92 {}, a braced term's functor (not a built-in)
+    .text "phrase"                     // 93, a grammar's entry (the prelude's)
+    .byte 0
+    .byte $05, $0e, $04, $60, $0f, $06, $60, $06, $09, $0c, $05, 0 // 94 end_of_file
+    .byte $05, $0e, $04, $60, $0f, $06, $60, $0c, $09, $0e, $05, 0 // 95 end_of_line
     .byte 0
 
 //  the operator table, one row per operator (plOpRow): the type (0 = none) and the

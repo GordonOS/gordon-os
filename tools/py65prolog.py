@@ -180,6 +180,8 @@ class Files:
         self.by_name = {}
         self.by_offset = {}
         self.readonly = set()           # names kReuDelete and kReuRename refuse (code 8)
+        self.slot = {}                  # name -> its directory entry (page = slot >> 3)
+        self.flags = {}                 # name -> its entry's flags byte (kReuDirPageDma's view)
         self.next = 0x1000
         for name, data in (files or {}).items():
             self.add(name, data)
@@ -190,6 +192,8 @@ class Files:
         self.next += (len(data) + 0xFF) & ~0xFF        # files are page-packed
         self.by_name[key] = entry
         self.by_offset[entry[0]] = entry
+        self.slot.setdefault(key, len(self.slot) + 1)  # slot 0 is the allocator's
+        self.flags[key] = 0
         return entry[0]
 
     def remove(self, key):
@@ -280,6 +284,7 @@ class Session:
         self.reu_fs_ptr = kv["reuFsPtr"]
         self.reu_fs_remain = kv["reuFsRemain"]
         self.reu_fs_enabled = kv["reuFsEnabled"]
+        self.reu_dir_buf = kv["reuDirBuf"]
         self.font_rec = kv["FONT_REC_LO"]             # the 3 bytes name a font file
         self.mem[self.reu_fs_enabled] = 0xA5          # the FS is enabled: the image has one
         os_font = self.files.by_name.get(to_screen("gordon.fnt"))
@@ -341,6 +346,7 @@ class Session:
             jt["kReuReadAt"]: self.kReuReadAt,
             jt["kReuWriteAt"]: self.kReuWriteAt,
             jt["kReuDmaRange"]: self.kReuDmaRange,
+            jt["kReuDirPageDma"]: self.kReuDirPageDma,
             jt["kOvInit"]: self.kOvInit,
             jt["kOvChange"]: self.kOvChange,
         }
@@ -757,6 +763,7 @@ class Session:
     def kOvChange(self):
         want = self.mpu.a
         block = self.mpu.x | (self.mpu.y << 8)
+        self.ovb_block = block
         for i in range(8):
             self.mem[KARG + i] = 0x99
         if not self.mem[block + OVB_OK]:
@@ -841,8 +848,25 @@ class Session:
         else:
             self._wr3(self.reu_fs_ptr, entry[0])
             self._wr(self.reu_fs_remain, len(entry[1]))
-            self.mpu.a, self.mpu.x = 0, 0         # page, entry index
+            slot = self.files.slot[name]
+            self.mpu.a, self.mpu.x = slot >> 3, slot & 7   # page, entry index
+            self.mpu.y = (slot & 7) * 32                   # the entry's offset in the page
             self._cflag(0)
+        self._rts()
+
+    def kReuDirPageDma(self):
+        """A = a directory page; C=0 reads it into reuDirBuf, C=1 writes it back. Only the
+        flags byte of each entry is modelled (the rest reads as 0)."""
+        page, write = self.mpu.a, bool(self.mpu.p & 1)
+        for name, slot in self.files.slot.items():
+            if slot >> 3 != page or name not in self.files.by_name:
+                continue
+            at = self.reu_dir_buf + (slot & 7) * 32
+            if write:
+                self.files.flags[name] = self.mem[at]
+            else:
+                self.mem[at] = self.files.flags.get(name, 0)
+        self._clobber(a=True, x=False, y=False)
         self._rts()
 
     def kReuLoad(self):
@@ -924,6 +948,8 @@ class Session:
         else:
             entry = self.files.by_name.pop(old)
             self.files.by_name[new] = entry
+            self.files.slot[new] = self.files.slot.pop(old)   # the entry, renamed: its
+            self.files.flags[new] = self.files.flags.pop(old)  # place and flags go with it
             self._cflag(0)
         self._rts()
 
@@ -1084,6 +1110,13 @@ class Machine(Session):
             if steps > limit or self.exited:
                 raise RuntimeError("prolog: the task did not reach its prompt")
             self._step()
+        #  The prompt's kReadString is called from overlay F's line reader, so the
+        #  overlay entry is still counted on the stack: a test that calls the task's
+        #  routines from here stands where the console loop does, with no piece
+        #  entered, so the count goes back to 0 as the task's own reset sets it.
+        block = getattr(self, "ovb_block", None)
+        if block is not None:
+            self.mem[block + OVB_DEPTH] = 0
         self.booted = True
         return self
 

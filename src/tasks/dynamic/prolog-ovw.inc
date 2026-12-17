@@ -403,6 +403,41 @@ pwvAnon:
     jmp plWRun
 
 // ==========================================
+//  plWString -- a string, '[]'(C1, .., Cn): write prints the characters, writeq
+//  quotes them ("...", a " doubled) so the reader reads them back
+// ==========================================
+plWString:
+    jsr pwsQuote
+pwsLoop:
+    inc PL_S_WHDR                // the next argument cell
+    bne *+4
+    inc PL_S_WHDR+1
+    lda PL_S_WHDR
+    sta plzIdx
+    lda PL_S_WHDR+1
+    sta plzIdx+1
+    jsr plGetCell
+    lda plzV
+    pha
+    jsr plPutc
+    pla
+    cmp #$22
+    bne pwsNext
+    jsr pwsQuote                 // writeq: "" for a "
+pwsNext:
+    dec PL_S_WAR
+    bne pwsLoop
+    jsr pwsQuote
+    jmp plWRun
+pwsQuote:
+    lda PL_S_WQUOTE
+    beq pwsQDone
+    lda #$22
+    jmp plPutc
+pwsQDone:
+    rts
+
+// ==========================================
 //  plWStrV -- a compound: a list, an operator or a functor with arguments
 // ==========================================
 plWStrV:
@@ -430,6 +465,11 @@ plWStrV:
     cmp #2
     :PLBEQ(plWList)
 plWNotList:
+    lda PL_S_WID                 // '[]'/N is a string: its characters
+    cmp #ATM_NIL
+    bne plWNotString
+    jmp plWString
+plWNotString:
     lda PL_S_WID                 // '{}'/1 is a braced term: { T }
     cmp #ATM_CURLY
     bne plWNotBrace
@@ -1092,9 +1132,12 @@ plPrSpace:
     lda #$20
     jmp plPutc
 plPrByte:
+    ldx #0
+//  plPrWord -- the unsigned 16-bit number A (low), X (high), in decimal
+plPrWord:
     sta PL_S_WNUM
+    stx PL_S_WNUM+1
     lda #0
-    sta PL_S_WNUM+1
     sta PL_S_WNUM+2
     sta PL_S_WNUM+3
     jmp plWPrn32
@@ -1130,7 +1173,8 @@ plConsoleErrOv:
     bne pceUnknown
 pceLine:
     lda PL_S_PLINE
-    jmp plPrByte
+    ldx PL_S_PLINEH
+    jmp plPrWord
 pceUnknown:
     cmp #PL_E_UNKNOWN
     bne pceDone

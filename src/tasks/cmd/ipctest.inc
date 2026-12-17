@@ -28,6 +28,12 @@
 //                frame's own counter -- and the parent drains it in order. 64
 //                frames into a 63-frame ring, so the last send has to block inside
 //                ipcBlkSend's backpressure wait until the parent catches up.
+//    7  wait     a waiting pick (X = $40 + channel) on a channel out of range is
+//                refused at once with C=1; then a thread producer posts 0..15 onto
+//                channel 2, sleeping two ticks between bytes, and the parent takes
+//                each one with a waiting pick alone -- no poll loop of its own.
+//                Every pick must return C=0 and the next value in order. A pick
+//                that waits for good hangs this test: the wait has no timeout.
 //
 //  The interleave is the point of the test. Both producers are faster than the
 //  one consumer, so both rings fill and both producers block inside kIpcPost's
@@ -52,6 +58,9 @@
 .const ITC_CH_A   = 1           // pair A's channel
 .const ITC_CH_B   = 3           // pair B's channel
 .const ITC_CH_END = 4           // one past the last channel (IPC_CHANNELS in ipc.asm)
+.const ITC_CH_W   = 2           // the waiting pick's channel
+.const ITC_WAIT   = $40         // kIpcPick's wait flag (IPC_WAIT in ipc.asm)
+.const ITC_W_COUNT = 16         // the bytes the waiting test sends
 .const ITC_TIME_HI = $10        // give up after 4096 empty passes (~=68 s at a tick each)
 
 //  The block half: X = IPC_BLK_CODE + c. Channel 2 is deliberately NOT one of the
@@ -315,7 +324,7 @@ itcBlkFrameOk:
     cmp #ITC_BLK_FRAMES
     bcc itcBlkPoll
     itcSay(itcSOk)              // the whole ring, in order, and it wrapped
-    jmp itcVerdict
+    jmp itcWaitGo
 itcBlkBad:
     lda #1
     sta itcBad
@@ -340,6 +349,47 @@ itcBlkSleepGo:
     lda #SYS_SLEEP
     jsr syscall
     jmp itcBlkPoll
+
+    // ================= 7: the waiting pick =================
+itcWaitGo:
+    jsr kNewline
+    itcSay(itcSWait)
+    ldx #ITC_WAIT + ITC_CH_END  // a waiting pick out of range: refused, not waited on
+    jsr kIpcPick
+    bcc itcWaitBad
+    lda #<itcProdW
+    sta spawnPtr
+    lda #>itcProdW
+    sta spawnPtr+1
+    lda #0
+    sta kArg+6
+    sta kArg+7
+    lda #SYS_THREADSPAWN
+    jsr syscall
+    bcs itcWaitSpawnBad
+    lda #0
+    sta itcNW                   // the byte the parent expects next
+itcWaitLp:
+    ldx #ITC_WAIT + ITC_CH_W
+    jsr kIpcPick                // waits for the byte: C=0, A = it
+    bcs itcWaitBad
+    cmp itcNW
+    bne itcWaitBad
+    inc itcNW
+    lda itcNW
+    cmp #ITC_W_COUNT
+    bcc itcWaitLp
+    itcSay(itcSOk)
+    jmp itcVerdict
+itcWaitBad:
+    lda #1
+    sta itcBad
+    itcSay(itcSBad)
+    jmp itcVerdict
+itcWaitSpawnBad:
+    lda #1
+    sta itcBad
+    itcSay(itcSSpawn)
 
     // ================= verdict, reap, exit =================
 itcVerdict:
@@ -426,6 +476,26 @@ itcProdBLp:
     lda #SYS_EXIT
     jsr syscall
 
+// --- the waiting pick's producer: posts 0..15 onto channel 2, slowly ---
+//  Two ticks between bytes, so the parent's pick has to wait for every one.
+itcProdW:
+    lda #0
+    sta itcPW
+itcProdWLp:
+    lda #2
+    sta kArg+1
+    lda #SYS_SLEEP
+    jsr syscall
+    ldx #ITC_CH_W
+    lda itcPW
+    jsr kIpcPost
+    inc itcPW
+    lda itcPW
+    cmp #ITC_W_COUNT
+    bcc itcProdWLp
+    lda #SYS_EXIT
+    jsr syscall
+
 // --- block producer: sends the whole ring on block channel 2 ---
 //  Frame k carries a length of k+1 and every byte of it is k, so a mixed-up frame
 //  index, a stale length or a wrong channel all fail the parent's compare. The
@@ -479,6 +549,8 @@ itcBlkC:     .byte 0            // block child's counter (child-owned)
 itcBlkSeed:  .byte 0            // this run's payload seed (the parent sets it before
                                 //   the spawn, so the child reads a fixed value)
 itcBlkExp:   .byte 0            // parent: the payload byte this frame should hold
+itcNW:       .byte 0            // parent: the byte the waiting pick expects next
+itcPW:       .byte 0            // waiting test's child counter (child-owned)
 itcBlkSrc:   .fill 64, 0        // block child: the payload it sends
 itcBlkDst:   .fill 64, 0        // parent: the payload it receives -- a separate
                                 //   buffer, or the child would overwrite the frame
@@ -491,6 +563,7 @@ itcSCh1:    .text " ch1 ";       .byte 0
 itcSCh3:    .text " ch3 ";       .byte 0
 itcSBlkGuard: .text " blk guard "; .byte 0
 itcSBlkCh:  .text " blk ch2 ";   .byte 0
+itcSWait:   .text " wait ch2 ";  .byte 0
 itcSOk:     .text "ok";          .byte 0
 itcSBad:    .text "FAIL";        .byte 0
 itcSTime:   .text " TIMEOUT";    .byte 0

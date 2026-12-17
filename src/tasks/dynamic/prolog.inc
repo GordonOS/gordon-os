@@ -65,8 +65,8 @@ prologMain:
     lda #0                      // the kMalloc blocks, the region pointers, the atoms (S)
     jsr plOvS
     :PLBCS(plExit)                  // no block: nothing to interpret with, leave
-    lda #PL_OF_FONT             // install prolog.fnt (the three-byte record only)
-    jsr plOvF
+    lda #PL_OS_FONT             // install prolog.fnt (the three-byte record only)
+    jsr plOvS
     lda #PL_OF_DBOPEN           // prolog.db, empty: the clauses' store
     jsr plOvF
     :PLBCS(plExit)
@@ -78,9 +78,9 @@ prologMain:
     jsr plOvF
     bcc plLoopLine
 plLoop:
-    jsr plFontAssert            // another task's setfont may not spoil the session
     jsr plPrompt
-    jsr plReadLine              // A = 0: nothing to read on it (blank, or a comment)
+    lda #PL_OF_LINE             // the font put back if another task changed it, then the
+    jsr plOvF                   // line: A = 0: nothing to read on it (blank, or a comment)
     cmp #0
     :PLBEQ(plLoopNext)
     jsr plIsHalt                // C = 1: the line was "halt."
@@ -98,6 +98,7 @@ plLoopLine:
     sta PL_S_ERR
     sta PL_S_GCTRY
     sta PL_S_RDKEEP
+    sta PL_S_OUTF                // the screen, whatever a query that stopped left
 plLoopRead:
     jsr plReadInit
     jsr plReadTerm
@@ -261,7 +262,11 @@ plNoOv:
     jsr kPrintString
     jsr kNewline
 plExit:
-    jsr plFontRestore           // the font this session found, into the record
+    lda PL_S_FONTON             // installed: overlay S puts the font this session
+    beq plExGo                  // found back into the record
+    lda #PL_OS_FONTREST
+    jsr plOvS
+plExGo:
     lda #SYS_EXIT
     jsr syscall                 // hands the display away and frees our surface
     jmp plExit                  // never reached
@@ -336,104 +341,87 @@ plPrompt:
     sta kPtr+1
     jmp kPrintString
 
-// ==========================================
-//  plReadLine -- one line, by the kernel's line editor
-//  kReadString (string.lib): echo, cursor keys, DEL, the blinking cursor and
-//  a NUL-terminated buffer; Y = length. Y = 0 means an empty line or that we
-//  do not own the keyboard, and the shell's loop yields and re-reads either way.
-// ==========================================
-//  plReadLine -- one clause or query, by the kernel's line editor
-//  kReadString (string.lib): echo, cursor keys, DEL, the blinking cursor and a
-//  NUL-terminated buffer; Y = length. Y = 0 means an empty line or that we do not own
-//  the keyboard, and the loop yields and reads again either way. A line that does not
-//  end its clause ('.' outside quotes and a comment) is continued: "|: " and the next
-//  line, after a space, in the same buffer -- up to its 127 characters. RUN/STOP breaks
-//  off what was typed, the lines before it in the clause too; the editor's other
-//  request keys (CRSR up and down, the left arrow) do nothing.
-//  Out: A = 0: the line holds nothing to read (blank, only a comment, or broken off)
-// ==========================================
-plReadLine:
-    lda #0
-    sta PL_S_LLEN
-plRlMore:
-    lda dataPtr                 // kPtr = the buffer, where the line goes on
-    clc
-    adc PL_S_LLEN
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
-    lda #PL_LINE_MAX
-    sec
-    sbc PL_S_LLEN
-    ora #$80                    // bit 7: the line-editor's request keys come back
-    tax
-    jsr kReadString             // Y = length; C=1: A = a request key's code
-    bcs plRlKey
-    cpy #0
-    bne plRlGot
-    lda #SYS_YIELD
-    jsr syscall                 // empty line or not focused: leave the CPU and read again
-    jmp plRlMore
-plRlKey:
-    cmp #4                      // not RUN/STOP: the same buffer resumes the line
-    bne plRlMore
-    lda #0                      // RUN/STOP: the line goes, and the next starts afresh
-    sta readStrLost
-    tay
-    sta (dataPtr),y
-    rts                         // A = 0: nothing to read
-plRlGot:
-    tya
-    clc
-    adc PL_S_LLEN
-    sta PL_S_LLEN
-    jsr plLineEnds              // C=1: the clause ends; A = 0: nothing in it
-    bcs plRlDone
-    lda PL_S_LLEN               // no room for more: the reader will say so
-    cmp #PL_LINE_MAX - 1
-    bcs plRlDone
-    tay
-    lda #$20                    // a space where the line broke, then the next line
-    sta (dataPtr),y
-    iny
-    lda #0
-    sta (dataPtr),y
-    sty PL_S_LLEN
-    jsr kNewline
-    lda #<plStrCont
-    sta kPtr
-    lda #>plStrCont
-    sta kPtr+1
-    jsr kPrintString
-    jmp plRlMore
-plRlDone:
-    rts
-
 //  plLineEnds -- does the buffer end its clause? Outside quotes and before a '%', the last
 //  character that is not a space is '.', and the character right before it is not a
-//  symbol character (=.. and +. are symbols; = . is a '=' then the end).
+//  symbol character (=.. and +. are symbols; = . is a '=' then the end). A block comment
+//  (/* to */, outside quotes) is blanked to spaces, so the reader never sees one; one
+//  that has not closed yet means the clause goes on (PL_S_BCO = 1, which overlay F's
+//  file reader reads for the next line), and the buffer is cut back to just after its
+//  /* (PL_S_LLEN, where the next line goes): a comment's text never builds up, so a
+//  comment of any number of lines takes no room from the clause.
 //  Out: C=1 when it ends, or holds nothing (A = 0); C=0: it goes on
 plLineEnds:
     ldy #0
     sty plzTmp                  // 1 + the index of the last character that is not a space
-    sty PL_S_TL                 // 1 = inside a quoted atom
+    sty PL_S_TL                 // the open quote (' or "), 0 = none
+    sty PL_S_BCO                // 1 = a block comment is open at the end
 pleLoop:
     lda (dataPtr),y
     beq pleEnd
+    ldx PL_S_TL
+    beq pleNotQ
+    cmp PL_S_TL                 // inside quotes: anything is a character, and the
+    bne pleChar                 //   quote that opened them closes them
+    lda #0
+    beq pleQSet                 // always
+pleNotQ:
     cmp #$27
-    bne pleNotQ
-    lda PL_S_TL
-    eor #1
+    beq pleQSet
+    cmp #$22
+    bne pleOut
+pleQSet:
     sta PL_S_TL
     jmp pleChar
-pleNotQ:
-    ldx PL_S_TL
-    bne pleChar                 // inside quotes: anything is a character
+pleOut:
     cmp #'%'
     beq pleEnd
     cmp #$20
     beq pleNext
+    cmp #'/'
+    bne pleChar
+    iny                         // '/*' opens a block comment
+    lda (dataPtr),y
+    dey
+    cmp #'*'
+    bne pleChar
+    sty plzTmp2                 // where it starts
+    iny
+pleCSeek:
+    iny
+    lda (dataPtr),y
+    beq pleCOpen                // not closed: the clause goes on
+    cmp #'*'
+    bne pleCSeek
+    iny
+    lda (dataPtr),y
+    dey
+    cmp #'/'
+    bne pleCSeek
+    iny                         // '*/': Y is its '/'
+    tya
+    tax
+    lda #$20                    // blanked, back to where it starts
+pleCBlank:
+    sta (dataPtr),y
+    cpy plzTmp2
+    beq pleCDone
+    dey
+    jmp pleCBlank
+pleCDone:
+    txa
+    tay
+    jmp pleNext
+pleCOpen:
+    ldy plzTmp2                 // the buffer ends after the /*
+    iny
+    iny
+    sty PL_S_LLEN
+    lda #0
+    sta (dataPtr),y
+    lda #1
+    sta PL_S_BCO
+    clc                         // A <> 0: the clause goes on
+    rts
 pleChar:
     iny
     sty plzTmp
@@ -500,69 +488,6 @@ plIsHalt:
     lda #>plHalt
     sta plzPtr+1
     jmp plLineIs
-
-// ==========================================
-//  the prolog.fnt switch: plFontPush, plFontAssert, plFontRestore
-//  The machine's font is a three-byte kernel record (FONT_REC_LO..HI) naming a file
-//  in the REU filesystem; the blitter reads the glyphs from there. The interpreter
-//  writes those three bytes and nothing else: no font file is ever written.
-//  plFontPush (overlay F, pfFont, run once at start): resolve prolog.fnt, check it is a
-//    2 KB font, save the record in place (or gordon.fnt's when the record is already
-//    ours -- a killed session), install ours under sei; or say it is missing.
-//  plFontAssert: at every prompt, put our record back if it is not ours.
-//  plFontRestore: at exit, write the saved record back under sei.
-// ==========================================
-//  plFontSame -- Z=1 when the live record is plFonto's (PL_S_FONTOUR)
-plFontSame:
-    lda FONT_REC_LO
-    cmp PL_S_FONTOUR
-    bne plFsDiff
-    lda FONT_REC_MID
-    cmp PL_S_FONTOUR+1
-    bne plFsDiff
-    lda FONT_REC_HI
-    cmp PL_S_FONTOUR+2
-plFsDiff:
-    rts
-
-//  plFontInstall -- our three bytes into the record, under sei
-plFontInstall:
-    php
-    sei
-    lda PL_S_FONTOUR
-    sta FONT_REC_LO
-    lda PL_S_FONTOUR+1
-    sta FONT_REC_MID
-    lda PL_S_FONTOUR+2
-    sta FONT_REC_HI
-    plp
-    rts
-
-//  plFontAssert -- at the prompt: put our record back if it is not ours
-plFontAssert:
-    lda PL_S_FONTON
-    beq plFaDone
-    jsr plFontSame
-    beq plFaDone
-    jmp plFontInstall
-plFaDone:
-    rts
-
-//  plFontRestore -- the saved record back into the kernel, under sei
-plFontRestore:
-    lda PL_S_FONTON
-    beq plFrDone
-    php
-    sei
-    lda PL_S_FONTREST
-    sta FONT_REC_LO
-    lda PL_S_FONTREST+1
-    sta FONT_REC_MID
-    lda PL_S_FONTREST+2
-    sta FONT_REC_HI
-    plp
-plFrDone:
-    rts
 
 // ==========================================
 //  plAllocCells -- n contiguous cells from the top of the heap
@@ -1467,6 +1392,8 @@ pdaxAgain:
     bne pdaxNotDcg
     pla
     pla
+    lda #0                      // the request is answered: no error stays behind
+    sta PL_S_ERR
     lda #1
     jsr plOvS
     bcc pdaxAgain
@@ -1491,11 +1418,11 @@ pdaxDone:
     pla
     rts
 plDbAbolish:
-    lda #1                      // C's: rare
-    jmp plOvC
+    lda #PL_OD_ABOLISH          // D's
+    jmp plOvD
 plDbUnlinkFind:
-    lda #2                      // C's
-    jmp plOvC
+    lda #PL_OD_UNLINK           // D's
+    jmp plOvD
 //  plGc -- a collection, from the site A (PL_G_*: which roots are live there)
 //  Out: C=0; C=1: overlay G would not load (PL_S_ERR = PL_E_OVL)
 plGc:

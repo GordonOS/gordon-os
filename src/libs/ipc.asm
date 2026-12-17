@@ -116,6 +116,8 @@ ipcCode:
 //  power of two so both the channel base (c x 64) and the ring wrap (& 63) are
 //  arithmetic rather than a table.
 .const IPC_BLK_CODE     = $80
+//  kIpcPick's wait flag: X = channel + IPC_WAIT waits for a message on it.
+.const IPC_WAIT         = $40
 .const IPC_BLK_CHANNELS = 4
 .const IPC_BLK_MASK_CH  = IPC_BLK_CHANNELS - 1
 .const IPC_BLK_FRAMES   = 64
@@ -264,16 +266,51 @@ iblkSWait:
     jmp iblkSRetry
 
 // ==========================================
-//  ipcPick -- kIpcPick: take the oldest byte from the pipe
+//  ipcPick -- kIpcPick: take the oldest byte (or frame) from the channel
 // ==========================================
-//  Input:  X = channel (0..IPC_CHANNELS-1)
-//  Output: C = 0, A = the byte. C = 1 = that channel is empty, or X is out of
-//          range -- in both cases nothing was consumed.
+//  Input:  X = channel (0..IPC_CHANNELS-1, or IPC_BLK_CODE + channel), plus
+//          IPC_WAIT ($40) to wait for a message
+//  Output: C = 0, A = the byte (or the frame's length). C = 1 = that channel is
+//          empty, or X is out of range -- in both cases nothing was consumed. A
+//          waiting pick returns C = 1 only for a channel out of range.
 //  Clobbers: A, X, Y, kPtr/kPtr+1
-//  Non-blocking on purpose: a producer that dies must not leave the consumer
-//  waiting forever. A consumer that wants to wait calls this in a loop with
-//  SYS_SLEEP, which yields.
+//  Without IPC_WAIT it never blocks: a producer that dies must not leave the
+//  consumer waiting. With it, the pick is tried again after each SYS_YIELD until a
+//  message is there -- the consumer gets it on its next turn, not a tick later as
+//  with a SYS_SLEEP poll, and a dead producer leaves it waiting (kill it). The
+//  channel is parked on the task's own stack across the yield, as ipcPost's wait
+//  parks it: a syscall does not keep X.
 ipcPick:
+    cpx #IPC_WAIT
+    bcc ipcPickOnce              // 0-3: no wait
+    cpx #IPC_BLK_CODE
+    bcc ipcPickW                 // $40-$7F: a byte channel, waited on
+    cpx #IPC_BLK_CODE + IPC_WAIT
+    bcc ipcPickOnce              // $80-$BF: a block channel, no wait
+ipcPickW:
+    txa
+    and #~IPC_WAIT & $ff         // the channel itself
+    tax
+    and #~IPC_BLK_CODE & $ff
+    cmp #IPC_CHANNELS            // the same four of each kind
+    bcs ipcPickEmpty             // out of range: refused, never waited on
+ipcPickWLp:
+    txa
+    pha
+    jsr ipcPickOnce              // C=0: A = the byte or the length
+    bcc ipcPickGot
+    lda #SYS_YIELD
+    jsr syscall                  // the producer runs; then this pick again
+    pla
+    tax
+    jmp ipcPickWLp
+ipcPickGot:
+    tax                          // the result, past the parked channel
+    pla
+    txa
+    clc
+    rts
+ipcPickOnce:
     cpx #IPC_CHANNELS
     bcc ipcPickByte              // 0-3: the byte pipe
     cpx #IPC_BLK_CODE            // below $80 there is nothing...

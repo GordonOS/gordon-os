@@ -16,7 +16,7 @@
 # Layout mirrored from src/kernel/reu-fs.inc:
 #   bank 5, offset $9000 -> 512 x 32-byte directory entries
 #   bank 5, offset $D000 -> file data
-#   entry: byte 0 flags (bit 7 = deleted, bit 6 = read-only), 1-16 name
+#   entry: byte 0 flags (bit 7 = deleted, bit 6 = read-only, bit 5 = hidden), 1-16 name
 #          (screen codes, space padded), 17-19 data offset (24-bit), 20-21 size
 #
 # -Extract <fsName> -Out <path> writes one file's bytes out of the image, so a
@@ -108,6 +108,7 @@ $bad = 0
 $gaps = 0
 $gapBytes = 0
 $ro = 0
+$hid = 0
 for ($slot = 1; $slot -lt 512; $slot++) {
     $e = $DirBase + $slot * $entrySize
     # A tombstone still owns its extent until `compact` repacks it, and delete
@@ -122,14 +123,16 @@ for ($slot = 1; $slot -lt 512; $slot++) {
     if ($flags -band 0x80) { continue }              # deleted
     $name = Decode-Name $e
     if ($name.Length -eq 0) { continue }
-    # A live entry's flags are 0 or the read-only bit (0x40): anything else is
-    # a corrupt byte, and the kernel's kReuDirEntry would hand it to a task.
-    if ($flags -ne 0 -and $flags -ne 0x40) {
+    # A live entry's flags hold only the read-only (0x40) and hidden (0x20) bits:
+    # anything else is a corrupt byte, and the kernel's kReuDirEntry would hand it
+    # to a task.
+    if ($flags -band 0x1F) {
         $bad++
         "  ! FLAGS: $name carries unknown flag bits ($('{0:x2}' -f $flags))"
     }
     $isRo = ($flags -band 0x40) -ne 0
     if ($isRo) { $ro++ }
+    if ($flags -band 0x20) { $hid++ }
     $count++
     if ($off -lt $lastEnd) {
         $bad++
@@ -143,7 +146,7 @@ for ($slot = 1; $slot -lt 512; $slot++) {
     "{0,-14} size={1,-7} end={2}{3}" -f $name, $size, $lastEnd, $(if ($isRo) { "  ro" } else { "" })
 }
 
-"total entries: $count ($ro read-only)"
+"total entries: $count ($ro read-only, $hid hidden)"
 if ($gaps -gt 0) {
     # A gap is not proof of a bug: fscross.bin is placed at the next $10000 bank
     # boundary + $1FF8 on purpose (tools/build-reu.ps1, "bank-crossing test

@@ -661,7 +661,7 @@ fsxdFound:
     // Set deleted flag, clear name to spaces
     lda kArg+6; asl; asl; asl; asl; asl; tay
     lda reuDirBuf,y
-    and #REU_FS_F_READONLY      // a file the image was built with is not deletable
+    and #REU_FS_F_READONLY      // a read-only file is not deletable
     bne fsxdReadOnly
     lda reuDirBuf,y; ora #$80; sta reuDirBuf,y  // set b7
     tya; clc; adc #1; tax        // X = name offset

@@ -3020,6 +3020,38 @@ The rules that shape the code around it:
   extends the file. `kReuReadAt` clamps instead, and reports how much it read.
 - **The record is valid for the task's life.** `compact` refuses to run while any
   other task is alive, so nothing moves the file under an open record.
+- **A work file is hidden.** A file the program keeps for itself, not one the user
+  names, carries the directory's hidden flag (`REU_FS_F_HIDDEN`, flags bit 5), so
+  `dir` and BASIC's `DIR` leave it out. `kReuCreate` takes no flags, so mark the
+  entry after creating or opening it: `kReuFindFile` returns its directory page in
+  A and its entry in X, and the page is read, changed and written back under SEI
+  (the directory buffer is shared):
+
+```asm
+    jsr kReuFindFile          ; A = page, X = entry (kArg = the name)
+    sei
+    sta tmp
+    txa
+    asl
+    asl
+    asl
+    asl
+    asl
+    tax                       ; the entry's offset in the page
+    lda tmp
+    clc
+    jsr kReuDirPageDma        ; read (X kept)
+    lda reuDirBuf,x
+    ora #REU_FS_F_HIDDEN
+    sta reuDirBuf,x
+    lda tmp
+    sec
+    jsr kReuDirPageDma        ; write
+    cli
+```
+
+  Leave a temporary that a save renames into the user's file unhidden: a rename
+  keeps the flags, so the user's file would be hidden.
 
 ### Names, and which half you declare
 
@@ -3644,32 +3676,39 @@ A channel is a **byte** stream — no boundaries. To send a record, put a length
 and let the consumer count:
 
 ```asm
-;  producer: 1 byte length, then the payload, on channel 0
+;  producer: 1 byte length, then the payload, on channel 0. kIpcPost and
+;  kIpcPick clobber A, X and Y, so the byte index lives in memory (msgN)
     ldx #0
     lda msgLen
-    jsr kIpcPost                 ; the header goes first…
-    ldy #0
+    jsr kIpcPost                 ; the header goes first...
+    lda #0
+    sta msgN
 sendBody:
-    ldx #0                       ; kIpcPost clobbers X — reload at every call
+    ldy msgN
     lda msgBody,y
-    jsr kIpcPost                 ; …then exactly msgLen bytes
-    iny
-    cpy msgLen
+    ldx #0                       ; the channel, at every call
+    jsr kIpcPost                 ; ...then exactly msgLen bytes
+    inc msgN
+    lda msgN
+    cmp msgLen
     bne sendBody
 
-;  consumer: read the length, then read that many (ipcWait: kIpcPick + SYS_SLEEP
-;  until C=0, with X = the channel — the helper needs to set X itself)
-    ldx #0
-    jsr ipcWait
+;  consumer: read the length, then read that many -- a waiting pick (X = $40 +
+;  the channel) returns only once a byte is there
+    ldx #$40                     ; channel 0, waiting
+    jsr kIpcPick
     sta recvLen
-    ldy #0
+    lda #0
+    sta recvN
 recvBody:
-    cpy recvLen
+    lda recvN
+    cmp recvLen
     beq msgDone
-    ldx #0
-    jsr ipcWait
+    ldx #$40
+    jsr kIpcPick                 ; waits for the byte: A = it
+    ldy recvN
     sta recvBuf,y
-    iny
+    inc recvN
     bne recvBody
 msgDone:
 ```

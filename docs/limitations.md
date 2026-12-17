@@ -77,7 +77,7 @@ the kernel, which has 312 free. What that means in practice:
   declares and its REU read windows — which is why it is pinned and refused while
   the pool cannot hold it.
 - **`prolog` is the largest and is pinned.** The Prolog interpreter holds **112 of
-  the 115 pages** while it runs -- 47 of code (ten overlays of about 15 KB share
+  the 115 pages** while it runs -- 47 of code (ten overlays of about 17 KB share
   one 2 KB window in the image), 18 of libraries (`string.lib`, `overlay.lib`,
   `fswrite.lib`) and 47 in three `kMalloc` blocks (a 3,328-cell heap, the
   predicate table and the environment stack); its clauses live in the 64 KB REU

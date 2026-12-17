@@ -141,7 +141,10 @@ rifOn:
 //  Input:  kArg/kArg+1 = name pointer (null-term screen codes)
 //  Output: C=0 found -- reuFsPtr/reuFsPtr+1 = FS offset,
 //                      reuFsRemain/reuFsRemain+1 = size,
-//                      A = page, X = entry index
+//                      A = page, X = entry index, Y = the entry's
+//                      offset in the page (X x 32), with the page still in
+//                      reuDirBuf (a caller under SEI can change the entry there
+//                      and write the page back with kReuDirPageDma)
 //                      (entry location -- kReuRename captures these)
 //          C=1 not found or FS disabled
 //  Clobbers: A, X, Y, reuFsFlags, reuFsName and srcPtr (reuCmpName compares through it)

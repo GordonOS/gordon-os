@@ -504,7 +504,7 @@ Gordon Basic (`basic.tsk`, relocatable) is loaded from the REU FS by
 | Parameter | Value |
 |---|---|
 | Binary | `basic.tsk` — relocatable (`BASIC_FLAGS=$01` = RELOCATABLE), code ≈ 15.7KB + 256B header + fixup tail; loads into the task pool (relocatable, nominal origin `$5000`). Single-instance — `run basic` twice → `? already running` |
-| Program RAM | Persistent 64 KB REU **working file** `basicwrk` — `run basic` reuses it if present and creates it if absent; deleted on `EXIT` (a crash leaves it for the next run); the 5-byte file record is handed to BASIC in the instance buffer (`dataPtr`) |
+| Program RAM | Persistent 64 KB REU **working file** `basicwrk`, a hidden file — `run basic` reuses it if present and creates it if absent; deleted on `EXIT` (a crash leaves it for the next run); the 5-byte file record is handed to BASIC in the instance buffer (`dataPtr`) |
 | `ram_base`/`ram_top` | REU working-file offsets `$0000-$FFFF` — no pinned C64 region |
 | `data_size` | 49 (5-byte file record, 5-byte line state, 2 spare, 32-byte `basic.msg` record) |
 | Input buffer | `ibuffs` — 127B (+ the end marker) in `basic`'s own image (`eb2Block`, `basic.asm`), with `ccflag`..`vec_sv` after it; relocated with the code, and placed so it does not cross a page |
@@ -519,10 +519,11 @@ GordonProlog (`prolog.tsk`, relocatable, pinned) is the Prolog interpreter
 
 | Parameter | Value |
 |---|---|
-| Binary | `prolog.tsk` -- relocatable, flags `KF_RELOCATABLE | KF_NOT_EVICTABLE`; 12,024 B of resident code plus ten overlays in `prolog.ovl` (about 15 KB of cold code) behind a 2,048-byte window in the image |
+| Binary | `prolog.tsk` -- relocatable, flags `KF_RELOCATABLE | KF_NOT_EVICTABLE`; 12,022 B of resident code plus ten overlays in `prolog.ovl` (about 17 KB of cold code) behind a 2,048-byte window in the image |
 | Libraries | `string.lib`, `overlay.lib`, `fswrite.lib` -- all lazy, 18 pages (5 + 5 + 8) |
-| `kMalloc` blocks | three, 47 pages in all: the heap block (39 pages: the atom table, 3,328 cells of heap, the 416-byte live bitmap, the 512-byte trail and the 512-byte choice stack), the predicate table (4 pages, 120 records) and the environment stack (4 pages, 128 frames) |
-| Clause database | `prolog.db` -- a 64 KB REU file the interpreter makes on its first run (not seeded); the clauses live there, not in C64 RAM |
+| `kMalloc` blocks | three, 47 pages in all: the heap block (39 pages: the atom table, 3,328 cells of heap, the 416-byte live bitmap, the 512-byte trail, the 512-byte choice stack and the file streams' 41 bytes of state), the predicate table (4 pages, 120 records) and the environment stack (4 pages, 128 frames) |
+| Clause database | `prolog.db` -- a 64 KB hidden REU file the interpreter makes on its first run (not seeded); the clauses live there, not in C64 RAM |
+| Output buffer | `prolog.out` -- a 64 KB hidden REU file the first `tell`/`append` makes; an output file's text collects there and `told` writes the file at its size |
 | `data_size` | 128: the 127-character line buffer, with its terminator at offset 0 |
 | ZP DMA | `zp_base=$02`, `zp_len=238` (`$02-$EF`): the block bases, the `(zp),y` pointers and every scalar scratch slot |
 | Footprint | 112 of the 115 pool pages: 47 code, 18 libraries, 47 blocks |

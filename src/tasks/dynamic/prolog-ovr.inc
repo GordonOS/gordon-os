@@ -156,6 +156,36 @@ llN6:
 llN6Op:
     lda #'-'
     jmp llGraphic
+//  llString -- "...": PL_S_TV = where its characters start, PL_S_TL = how many ("" is
+//  one "); the parser reads them from the line
+llString:
+    jsr plLxInc
+    lda plzLP
+    sta PL_S_TV
+    lda plzLP+1
+    sta PL_S_TV+1
+    ldx #0
+llsLoop:
+    jsr plLxChar
+    beq llsErr                   // the line ended inside the quotes
+    cmp #$22
+    bne llsPut
+    jsr plLxInc
+    jsr plLxChar
+    cmp #$22                     // a doubled quote
+    bne llsEnd
+llsPut:
+    inx
+    jsr plLxInc
+    jmp llsLoop
+llsEnd:
+    stx PL_S_TL
+    lda #TOK_STR
+    jmp llTEnd
+llsErr:
+    sec
+    rts
+
 llN7:
     jsr plIsDig
     bcc *+5
@@ -169,6 +199,8 @@ llN7:
     cmp #$27
     bne *+5
     jmp llQuoted
+    cmp #$22
+    beq llString
     cmp #','                     // a solo atom: one character, never part of a run
     beq llSolo
     cmp #';'
@@ -220,12 +252,8 @@ llVar:
     :PLPTR(PL_S_TV, PL_S_NAME)   // the name's address (the lexical value of a variable)
     lda plzTmp                   // the length (plLxName leaves it there)
     sta PL_S_TL
-    lda #1                       // a variable ends a term
-    sta PL_S_OPEXP
-    lda #TOK_VAR
-    sta PL_S_TT
-    clc
-    rts
+    lda #TOK_VAR                 // a variable ends a term
+    jmp llTEnd
 
 //  a graphic run -> an atom id (an operator: an operand follows)
 llGraphic:
@@ -352,25 +380,30 @@ llqClose:
     jsr plLxIntern
     bcc *+5
     jmp llErr
-    lda #1                       // a quoted atom ends a term
-    sta PL_S_OPEXP
-    lda #TOK_ATOM
+    lda #TOK_ATOM                // a quoted atom ends a term
+//  llTEnd -- the token A, which ends a term: an operator comes next
+llTEnd:
     sta PL_S_TT
+    lda #1
+    sta PL_S_OPEXP
     clc
     rts
 
 // ==========================================
 //  llNum / llNegNum -- a 32-bit value in PL_S_TV (low word), PL_S_TV2 (high word)
+//  PL_S_TV2 is PL_S_TV + 2, so the loops below take the four bytes in turn: X runs
+//  $FC .. $FF and PL_S_TV+4,x wraps round the zero page to PL_S_TV .. PL_S_TV+3.
 // ==========================================
-llNum:
-    jsr llDigGo
-    clc
-    rts
+.assert "prolog: PL_S_TV2 follows PL_S_TV", PL_S_TV2, PL_S_TV + 2
 llNegNum:
     jsr llDigGo
     jsr plNeg32
-    clc
-    rts
+    jmp llNumT
+llNum:
+    jsr llDigGo
+llNumT:
+    lda #TOK_NUM                 // a number ends a term
+    jmp llTEnd
 
 //  the digits: value = value * 10 + d
 llDigGo:
@@ -387,68 +420,40 @@ lldLoop:
     sbc #$30
     sta plzTmp2                  // the digit
     jsr plMul10
-    lda PL_S_TV                  // + the digit
+    lda plzTmp2                  // + the digit
+    ldx #$fc
     clc
-    adc plzTmp2
-    sta PL_S_TV
-    lda PL_S_TV+1
-    adc #0
-    sta PL_S_TV+1
-    lda PL_S_TV2
-    adc #0
-    sta PL_S_TV2
-    lda PL_S_TV2+1
-    adc #0
-    sta PL_S_TV2+1
+lldAdd:
+    adc PL_S_TV+4,x
+    sta PL_S_TV+4,x
+    lda #0
+    inx
+    bne lldAdd
     jsr plLxInc
     jmp lldLoop
 lldDone:
-    lda #1                       // a number ends a term
-    sta PL_S_OPEXP
-    lda #TOK_NUM
-    sta PL_S_TT
     rts
 
-//  plMul10 -- the 32-bit value in PL_S_TV/TV2 times 10 (x8 + x + x)
+//  plMul10 -- the 32-bit value in PL_S_TV/TV2 times 10: (x4 + x) x2, the copy of x in
+//  PL_S_WNUM (the writer's and the evaluator's, neither running while the reader is)
 plMul10:
-    lda PL_S_TV                  // PR1/PR2 = the value
-    sta PL_S_PR1
-    lda PL_S_TV+1
-    sta PL_S_PR1+1
-    lda PL_S_TV2
-    sta PL_S_PR2
-    lda PL_S_TV2+1
-    sta PL_S_PR2+1
+    ldx #$fc
+pm10Copy:
+    lda PL_S_TV+4,x
+    sta PL_S_WNUM+4,x
+    inx
+    bne pm10Copy
     jsr plShl32
-    jsr plShl32
-    jsr plShl32                  // x8
-    lda PL_S_TV
+    jsr plShl32                  // x4
+    ldx #$fc
     clc
-    adc PL_S_PR1
-    sta PL_S_TV
-    lda PL_S_TV+1
-    adc PL_S_PR1+1
-    sta PL_S_TV+1
-    lda PL_S_TV2
-    adc PL_S_PR2
-    sta PL_S_TV2
-    lda PL_S_TV2+1
-    adc PL_S_PR2+1
-    sta PL_S_TV2+1
-    lda PL_S_TV                  // + the value again = x10
-    clc
-    adc PL_S_PR1
-    sta PL_S_TV
-    lda PL_S_TV+1
-    adc PL_S_PR1+1
-    sta PL_S_TV+1
-    lda PL_S_TV2
-    adc PL_S_PR2
-    sta PL_S_TV2
-    lda PL_S_TV2+1
-    adc PL_S_PR2+1
-    sta PL_S_TV2+1
-    rts
+pm10Add:
+    lda PL_S_TV+4,x
+    adc PL_S_WNUM+4,x
+    sta PL_S_TV+4,x
+    inx
+    bne pm10Add
+    jmp plShl32                  // x2
 
 //  plShl32 -- PL_S_TV/TV2 (the 32-bit value) shifted left one
 plShl32:
@@ -458,25 +463,16 @@ plShl32:
     rol PL_S_TV2+1
     rts
 
-//  plNeg32 -- PL_S_TV/TV2 (the 32-bit value) negated, two's complement
+//  plNeg32 -- PL_S_TV/TV2 (the 32-bit value) negated, two's complement: 0 - value
 plNeg32:
-    lda PL_S_TV
-    eor #$ff
-    clc
-    adc #1
-    sta PL_S_TV
-    lda PL_S_TV+1
-    eor #$ff
-    adc #0
-    sta PL_S_TV+1
-    lda PL_S_TV2
-    eor #$ff
-    adc #0
-    sta PL_S_TV2
-    lda PL_S_TV2+1
-    eor #$ff
-    adc #0
-    sta PL_S_TV2+1
+    ldx #$fc
+    sec
+pn32Loop:
+    lda #0
+    sbc PL_S_TV+4,x
+    sta PL_S_TV+4,x
+    inx
+    bne pn32Loop
     rts
 
 // ==========================================
@@ -857,10 +853,55 @@ ppN4:
     jmp ppList
 ppN5:
     cmp #TOK_LBR
-    bne ppPrimErr
+    bne ppN6
     jmp ppBrace
+ppN6:
+    cmp #TOK_STR
+    beq ppString
 ppPrimErr:
     sec
+    rts
+
+//  ppString -- "..." is '[]'(C1, .., Cn), a character code each: the writer prints it
+//  as text; "" is []
+ppString:
+    lda PL_S_TL
+    bne ppsGo
+    lda #ATM_NIL
+    jsr plMkAtom
+    jmp ppsAdv
+ppsGo:
+    cmp #64                      // a compound holds 63 arguments
+    bcs ppPrimErr
+    tax
+    lda #ATM_NIL
+    jsr plMkComp                 // plzIdx = the header cell
+    bcs ppPrimErr
+    jsr plMkSave
+ppsLoop:                         // the characters again, from the line
+    ldy #0
+    lda (PL_S_TV),y
+    cmp #$22
+    bne ppsPut
+    jsr ppsInc                   // "" is one "
+ppsPut:
+    sta plzV
+    lda #>TAG_INT
+    sta plzV+1
+    jsr plIdxInc
+    jsr plPutCell
+    jsr ppsInc
+    dec PL_S_TL
+    bne ppsLoop
+    jsr plMkDone                 // plzV = the string
+ppsAdv:
+    jsr plAdvance
+    clc
+    rts
+ppsInc:
+    inc PL_S_TV
+    bne *+4
+    inc PL_S_TV+1
     rts
 
 ppAtom:
@@ -1031,19 +1072,26 @@ ppNum:
     rts
 ppParen:
     jsr plAdvance
+    lda #TOK_RP
+//  plPClose -- a term at the top precedence, then the closing token A
+//  Out: C=0: plzV = the term, the closer read; C=1: a syntax error
+plPClose:
+    pha                          // the closer, over the parse (which can nest)
     lda #120
     jsr plParseExpr
-    bcc *+5
-    jmp ppErr
+    bcs prcPop
     jsr plCurTok
-    bcc *+5
-    jmp ppErr
-    lda PL_S_TT
-    cmp #TOK_RP
-    beq *+5
-    jmp ppErr
+    bcs prcPop
+    pla
+    cmp PL_S_TT
+    bne prcErr
     jsr plAdvance
     clc
+    rts
+prcPop:
+    pla
+prcErr:
+    sec
     rts
 //  ppBrace -- { T }: the term '{}'(T), T read at the top precedence (a DCG body's
 //  plain goals are written so); {} alone is the atom {}
@@ -1061,46 +1109,19 @@ ppBrace:
     clc
     rts
 ppBrGo:
-    lda #120
-    jsr plParseExpr
-    bcc *+5
-    jmp ppErr
-    jsr plCurTok
-    bcc *+5
-    jmp ppErr
-    lda PL_S_TT
-    cmp #TOK_RBR
-    beq *+5
-    jmp ppErr
-    jsr plAdvance
-    lda plzV                     // T, over the compound's allocation
-    pha
+    lda #TOK_RBR
+    jsr plPClose
+    bcs prcErr
+    lda plzV                     // T, the argument plMkLast stores
+    sta PL_S_PR1
     lda plzV+1
-    pha
+    sta PL_S_PR1+1
     lda #ATM_CURLY
     ldx #1
     jsr plMkComp                 // plzV = '{}'(_), plzIdx = its header
-    pla
-    tax
-    pla
-    bcc *+5
-    jmp ppErr
-    pha
-    lda plzV                     // the STR, over the argument's store
-    sta PL_S_PR2
-    lda plzV+1
-    sta PL_S_PR2+1
-    pla
-    sta plzV
-    stx plzV+1
-    jsr plIdxInc
-    jsr plPutCell
-    lda PL_S_PR2
-    sta plzV
-    lda PL_S_PR2+1
-    sta plzV+1
-    clc
-    rts
+    bcs prcErr
+    jsr plMkSave
+    jmp plMkLast                 // T into the argument cell, plzV = '{}'(T)
 //  ppList -- [e1, e2, ... | tail], built top-down: each element is a '.'(e, hole)
 //  node whose hole the next node, the tail or [] fills. The list's root and its open
 //  hole live on the task stack while the elements are read (an element may hold a

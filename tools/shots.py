@@ -462,6 +462,29 @@ def shot_prolog(m):
     prolog_line(m, "my_length([x,y,z], N), N > 2.", 3.0)
 
 
+def game_line(m, text, settle):
+    """Type a line to a program reading keys with get_char/1, then RETURN."""
+    for ch in text:
+        m.key(0x20 if ch == " " else screen_code(ch))
+        time.sleep(0.06)
+    m.enter(); time.sleep(settle)
+
+
+def shot_prolog_dungeon(m):
+    """The dungeon.pl text adventure: the guardian's question answered, then a walk
+    to the village, into the house, and the sword picked up."""
+    m.resume(); time.sleep(BOOT_SETTLE)
+    m.type("run prolog dungeon"); m.enter(); time.sleep(30.0)
+    prolog_line(m, "start.", 6.0)
+    game_line(m, "yes", 4.0)
+    game_line(m, "himself", 6.0)
+    game_line(m, "go east", 6.0)
+    game_line(m, "go east", 6.0)
+    game_line(m, "enter house", 6.0)
+    game_line(m, "pick egyptian sword", 4.0)
+    game_line(m, "inventory", 12.0)
+
+
 def shot_sprdemo(m):
     m.resume(); time.sleep(BOOT_SETTLE)
     m.type("run sprdemo"); m.enter(); time.sleep(6.0)
@@ -618,6 +641,7 @@ SHOTS = {
     "grview-mc":       ("grview showing mc.pic", shot_grview_mc),
     "basic":           ("Gordon BASIC running a line", shot_basic),
     "prolog":          ("GordonProlog sorting lists with the lists sample", shot_prolog),
+    "prolog-dungeon":  ("the dungeon.pl text adventure being played", shot_prolog_dungeon),
     "sprdemo":         ("eight sprite balls with collision", shot_sprdemo),
     "sprmult":         ("sixteen sprite balls on eight hardware slots", shot_sprmult),
     "ticker":          ("the fine scroll on a scrolling message", shot_ticker),

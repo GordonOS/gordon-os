@@ -23,29 +23,29 @@
    01 001 $5300 shell
    02 001 $6400 ps
 == dir *.com
-   compact.com $0dce*
-   attrib.com  $03a6*
-   ws.com      $02fc*
-   banner.com  $06b0*
-   sidrst.com  $014c*
-   blink.com   $0162*
-   keyrpt.com  $0192*
-   speed.com   $0212*
-   fstest.com  $0486*
-   ipctest.com $068f*
-   mtest.com   $077d*
-   mouse.com   $01e7*
-   ovltest.com $06d3*
-   26 file(s) $b5eff1 free
+   compact.com r $0dce
+   attrib.com  r $03dc
+   ws.com      r $02fc
+   banner.com  r $06b0
+   sidrst.com  r $014c
+   blink.com   r $0162
+   keyrpt.com  r $0192
+   speed.com   r $0212
+   fstest.com  r $0486
+   ipctest.com r $075c
+   mtest.com   r $077d
+   mouse.com   r $01e7
+   ovltest.com r $06d3
+   26 file(s) $b4eff1 free
 == dir *.mus
-   seffsng.mus $02d9
-   syncmod.mus $009e
-   tambrn.mus  $06b2
-   tetris.mus  $0366
-   thetune.mus $0200
-   16 file(s) $b5eff1 free
+   seffsng.mus w $02d9
+   syncmod.mus w $009e
+   tambrn.mus  w $06b2
+   tetris.mus  w $0366
+   thetune.mus w $0200
+   16 file(s) $b4eff1 free
 == attrib basic.msg
-   16 file(s) $b5eff1 free
+   16 file(s) $b4eff1 free
    attrib basic.msg
    basic.msg    read-only
 == del basic.msg (refused)
@@ -55,22 +55,22 @@
 == fsinfo
    ? basic.msg is read-only
    fsinfo
-   FS active  banks:$0100 size:$b5eff1
+   FS active  banks:$0100 size:$b4eff1
 == run basic
    gordon basic (ehbasic) v1.5
    65534 bytes free
    enhanced basic 3.0
    ready
 == basic dir
-   llama54.anm 60192*
-   llama55.anm 60192*
-   llama56.anm 60192*
-   llama57.anm 60192*
-   llama58.anm 60192*
-   llama59.anm 60192*
-   fscross.bin  8192*
-   buildid        23*
-   basicwrk    65535
+   llama53.anm r 60192
+   llama54.anm r 60192
+   llama55.anm r 60192
+   llama56.anm r 60192
+   llama57.anm r 60192
+   llama58.anm r 60192
+   llama59.anm r 60192
+   fscross.bin r  8192
+   buildid     r    23
    ready
 == basic: an error
    print 1/0
@@ -99,13 +99,13 @@
    del basic.msg
    ? basic.msg is read-only
    fsinfo
-   FS active  banks:$0100 size:$b5eff1
+   FS active  banks:$0100 size:$b4eff1
    run basic
 == run sprdemo
 == shell after the F-key
    ? basic.msg is read-only
    fsinfo
-   FS active  banks:$0100 size:$b5eff1
+   FS active  banks:$0100 size:$b4eff1
    run basic
    run sprdemo
 == ps with a task

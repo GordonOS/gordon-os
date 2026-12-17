@@ -10,8 +10,10 @@ What is checked:
 * a term that does not read ends the query with "? syntax error", and the next
   query answers;
 * get_char/1 takes the next key without echoing it: a letter is a one-character
-  atom, RETURN is end_of_line, RUN/STOP end_of_file;
-* put_char/1 prints a one-character atom; anything else is "? bad argument".
+  atom, RETURN is end_of_line, RUN/STOP end_of_file, DEL del;
+* put_char/1 prints a one-character atom, and put_char(del) rubs out the character
+  before the cursor (at a row's start, the last one of the row above); anything else
+  is "? bad argument".
 
 Usage: python tests/py65/prolog_io.py [root]
 """
@@ -72,6 +74,18 @@ check("put_char/1 prints one character", got[4] == "hi\ntrue.", got[4:5])
 check("put_char/1 of a longer atom is a bad argument", got[5] == "? bad argument", got[5:6])
 check("... and of a variable", got[6] == "? bad argument", got[6:7])
 check("... and the next query answers", got[7] == "Y = ok.", got[7:8])
+
+# --- DEL: get_char/1 gives del, put_char(del) rubs out -------------------------------------
+got, s = session(["get_char(C).", "put_char(a), put_char(b), put_char(del), put_char(c), nl.",
+                  "tab(39), put_char(x), put_char(y), put_char(del), put_char(del), put_char(z), nl.",
+                  "put_char(dell)."],
+                 keys=[0x80])
+check("get_char/1: DEL is del", got[0] == "C = del.", got[:1])
+lines = [l.rstrip() for l in s.text().split("\n")]
+check("put_char(del) rubs out the character before the cursor", "ac" in lines, lines)
+check("... at a row's start, the last one of the row above",
+      any(l.endswith("z") and len(l) == 40 for l in lines), lines)
+check("... and another longer atom is still a bad argument", got[3] == "? bad argument", got[3:4])
 
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)

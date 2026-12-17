@@ -1078,14 +1078,14 @@ plBiCode:
     .byte 26, 28, 26, 30, 32, 34, 34, 34, 34, 34, 34, 34, 34, 36, 38, 40
     .byte 42, 44, 46, 48, 50, 50, 50, 52, 52, 52, 54, 56, 58, 0, 60, 62
     .byte 64, 0, 0, 0, 70, 0, 0, 72, 74, 76, 78, 80, 80, 82, 14, 14
-    .byte 14, 14, 84, 86, 88
+    .byte 14, 14, 84, 86, 88, 90, 92, 94, 96, 98, 100, 102
 plBiArity:
     .byte 0, 0, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
     .byte 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1
     .byte 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3
     .byte 3, 2, 2, 3, 2, 2, 2, 1, 1, 1, 0, 1, 2, 0, 1, 4
     .byte 2, 0, 0, 0, 2, 0, 0, 0, 0, 3, 1, 1, 1, 1, 2, 2
-    .byte 2, 2, 1, 1, 1
+    .byte 2, 2, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1
 plBiJmp:
     .word slvOr, slvIf, slvAnd, slvNot, slvUnify, biNotUnify
     .word biCmpOp, biUniv, slvProceed, slvBacktrack, slvCut, slvCall
@@ -1095,5 +1095,6 @@ plBiJmp:
     .word biBag, biGroups, biIs, biArithCmp, biSucc, biHalt
     .word biGc, biGcStats, biSave, biConsult, biListing
     .word biRead, biGetChar, biPutChar
+    .word biSee, biSeen, biSeeing, biTell, biTold, biTelling, biAppend
 .assert "prolog: the built-in table has one row per atom below ATM_BIEND",
         (plBiArity - plBiCode == ATM_BIEND && plBiJmp - plBiArity == ATM_BIEND) ? 1 : 0, 1

@@ -134,42 +134,36 @@ pngLong:
 // ==========================================
 //  the built-ins in overlays B1 and B2: a wrapper each, and the actions they return
 // ==========================================
+//  each wrapper is its function's lda, the bit abs opcode ($2c) skipping the next
+//  wrapper's lda, down to the one call
 biCmpOp:
     lda #0
-    jsr plOvB1
-    jmp plBiAct
+    .byte $2c
 biCompare:
     lda #1
-    jsr plOvB1
-    jmp plBiAct
+    .byte $2c
 biSort:
     lda #2
-    jsr plOvB1
-    jmp plBiAct
+    .byte $2c
 biGroups:
     lda #3
     jsr plOvB1
     jmp plBiAct
 biFunctor:
     lda #0
-    jsr plOvB2
-    jmp plBiAct
+    .byte $2c
 biArg:
     lda #1
-    jsr plOvB2
-    jmp plBiAct
+    .byte $2c
 biUniv:
     lda #2
-    jsr plOvB2
-    jmp plBiAct
+    .byte $2c
 biCopy:
     lda #3
-    jsr plOvB2
-    jmp plBiAct
+    .byte $2c
 biTermVars:
     lda #4
-    jsr plOvB2
-    jmp plBiAct
+    .byte $2c
 biBag:
     lda #5
     jsr plOvB2
@@ -539,20 +533,30 @@ sfdList:
 biWrite:
     lda #1
     jsr plGoalArg
+    lda PL_S_IOF                 // the output file's, while one is open
+    and #$e0
+    sta PL_S_OUTF
     lda PL_S_FID
     cmp #ATM_WRITE
     bne bwQ
     jsr plWriteRaw
-    jmp slvProceed
+    jmp bwDone
 bwQ:
     jsr plWriteTerm
+bwDone:
+    lda #0                       // the console's own text goes to the screen
+    sta PL_S_OUTF
     jmp slvProceed
 
 biNl:
+    bit PL_S_IOF
+    :PLBMI(biNlFile)
     jsr kNewline
     jmp slvProceed
 
 biTab:
+    bit PL_S_IOF
+    :PLBMI(biTabFile)
     lda #1
     jsr biArgD
     jsr plSmallInt
@@ -573,23 +577,18 @@ btLoop:
 //  read/1, get_char/1, put_char/1: the keyboard and the screen
 // ==========================================
 //  read(X): a term typed at "|: ", over as many lines as it takes to its full stop, as
-//  the console reads a query; an empty line or RUN/STOP is end_of_file. Its variables
+//  the console reads a query, or the input file's next one (see/1) -- overlay F puts
+//  the text in the line buffer; RUN/STOP or the file's end is end_of_file. Its variables
 //  are its own: the reader looks names up from the query's last entry on, and the
 //  query's table is put back after it. The line is read once: a rerun after a
 //  collection (PL_S_RDKEEP) parses the same buffer again.
 biRead:
     lda PL_S_RDKEEP
     bne brdParse
-    jsr plFreshLine
-    lda #<plStrCont
-    sta kPtr
-    lda #>plStrCont
-    sta kPtr+1
-    jsr kPrintString
-    jsr plReadLine               // A = 0: nothing on it, or RUN/STOP
-    pha
-    jsr kNewline
-    pla
+    lda #PL_OF_READ              // C=1: an error; A = 0: end_of_file; A = 1: a line
+    jsr plOvF
+    bcs brdErr
+    cmp #0
     bne brdGot
     lda #ATM_EOF
     jsr plMkAtom
@@ -635,13 +634,43 @@ brdErr:
 brdErrGo:
     jmp slvErr
 
-//  get_char/1 and put_char/1 are in overlay F
+//  the file streams are in overlay C, get_char/1, put_char/1, and nl/0 and tab/1 to the
+//  output file in B2: each wrapper is its function's lda, the bit abs opcode ($2c)
+//  skipping the next wrapper's lda, down to its piece's call
+biSee:
+    lda #PL_OC_SEE
+    .byte $2c
+biSeen:
+    lda #PL_OC_SEE + 1
+    .byte $2c
+biSeeing:
+    lda #PL_OC_SEE + 2
+    .byte $2c
+biTell:
+    lda #PL_OC_SEE + 3
+    .byte $2c
+biTold:
+    lda #PL_OC_SEE + 4
+    .byte $2c
+biTelling:
+    lda #PL_OC_SEE + 5
+    .byte $2c
+biAppend:
+    lda #PL_OC_SEE + 6
+    jsr plOvC
+    jmp plBiAct
 biGetChar:
-    lda #PL_OF_GETCH
-    .byte $2c                    // bit abs: skips the next lda
+    lda #PL_OB2_GETCH
+    .byte $2c
 biPutChar:
-    lda #PL_OF_PUTCH
-    jsr plOvF
+    lda #PL_OB2_PUTCH
+    .byte $2c
+biNlFile:
+    lda #PL_OB2_NL
+    .byte $2c
+biTabFile:
+    lda #PL_OB2_TAB
+    jsr plOvB2
     jmp plBiAct
 
 // ==========================================
