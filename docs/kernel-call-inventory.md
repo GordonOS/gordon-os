@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1409 total call sites** found across `src/`.
+- **1413 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -106,9 +106,9 @@ API surface this document is inventorying.
 | [`kSyscall`](#ksyscall) | `$E090` | 250 | 60 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
 | [`kNewline`](#knewline) | `$E00C` | 169 | 33 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 143 | 38 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
-| [`kPrintChar`](#kprintchar) | `$E003` | 105 | 22 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
+| [`kPrintChar`](#kprintchar) | `$E003` | 106 | 23 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
-| [`kSetCursor`](#ksetcursor) | `$E009` | 56 | 15 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
+| [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReadKey`](#kreadkey) | `$E018` | 34 | 21 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 33 | 18 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
 | [`kReuToC64`](#kreutoc64) | `$E069` | 32 | 16 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
@@ -123,9 +123,9 @@ API surface this document is inventorying.
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 23 | 23 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kEnableCursor`](#kenablecursor) | `$E012` | 21 | 9 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
 | [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
+| [`kGetCursor`](#kgetcursor) | `$E03F` | 17 | 11 | Read the current kernel cursor position into X (col) and Y (row). |
 | [`kMalloc`](#kmalloc) | `$E0AE` | 17 | 10 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
-| [`kGetCursor`](#kgetcursor) | `$E03F` | 16 | 10 | Read the current kernel cursor position into X (col) and Y (row). |
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 16 | 6 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
 | [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 15 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
 | [`kByteToDec`](#kbytetodec) | `$E02A` | 14 | 11 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
@@ -321,7 +321,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 
 ### kPrintChar
 
-``$E003`` — **105 calls** across 22 file(s)
+``$E003`` — **106 calls** across 23 file(s)
 
 Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom.
 
@@ -348,6 +348,7 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/cmd/ovltest.inc` | 1 |
 | `src/tasks/dynamic/prolog-builtins.inc` | 1 |
 | `src/tasks/dynamic/prolog-files.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovb2.inc` | 1 |
 | `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kSetTextColor
@@ -367,7 +368,7 @@ Set the text colour for the current task's surface; picked up by `kPrintChar` on
 
 ### kSetCursor
 
-``$E009`` — **56 calls** across 15 file(s)
+``$E009`` — **58 calls** across 16 file(s)
 
 Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers.
 
@@ -383,6 +384,7 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 | `src/tasks/cmd/compact.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/musedit.inc` | 2 |
+| `src/tasks/dynamic/prolog-ovb2.inc` | 2 |
 | `src/tasks/dynamic/shell.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/granim.inc` | 1 |
@@ -754,6 +756,26 @@ Generate a pseudo-random byte from a Galois LFSR (`randomSeed`).
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/maze.inc` | 1 |
 
+### kGetCursor
+
+``$E03F`` — **17 calls** across 11 file(s)
+
+Read the current kernel cursor position into X (col) and Y (row).
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/basicedit.inc` | 6 |
+| `src/tasks/dynamic/basic.asm` | 2 |
+| `src/libs/string.asm` | 1 |
+| `src/tasks/cmd/banner.inc` | 1 |
+| `src/tasks/cmd/compact.inc` | 1 |
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/cmd/time.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovb2.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
+
 ### kMalloc
 
 ``$E0AE`` — **17 calls** across 10 file(s)
@@ -788,25 +810,6 @@ Fill a C64 memory region with a constant byte (fixed REU source address, increme
 | `src/kernel/scroll-region.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/kernel/screen-mgmt.inc` | 1 |
-
-### kGetCursor
-
-``$E03F`` — **16 calls** across 10 file(s)
-
-Read the current kernel cursor position into X (col) and Y (row).
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/basicedit.inc` | 6 |
-| `src/tasks/dynamic/basic.asm` | 2 |
-| `src/libs/string.asm` | 1 |
-| `src/tasks/cmd/banner.inc` | 1 |
-| `src/tasks/cmd/compact.inc` | 1 |
-| `src/tasks/cmd/dir.inc` | 1 |
-| `src/tasks/cmd/mousetest.inc` | 1 |
-| `src/tasks/cmd/time.inc` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kPrintCharAt
 
