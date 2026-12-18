@@ -7,19 +7,22 @@
 //  screen (shared -- no surface allocated) and exits.
 //  Document model: fixed 41-byte records (record[0] = length 0..40,
 //  record[1..40] = screen codes), one per line, up to MAX_LINES lines and a
-//  65,535-byte saved file. The records and the line index live in hidden REU
-//  working files, read and written through a record cache (edit-store.inc).
+//  65,535-byte saved file. The records, the line index, the clipboard and the
+//  undo history live in hidden REU working files, read and written through a
+//  record cache (edit-store.inc).
 //  The screen is a window over lines winTop..winTop+23 (scroll moves winTop);
 //  row 24 is a reverse-video status bar. The char
 //  shadow is NOT used -- the body is drawn with kBlitChar and the cursor
 //  positioned with kSetCursor (blink moved via kBlinkReset).
 //  Load: kReuOpen + windowed kReuReadAt streaming (filesys.lib).
 //  Save: streamed kReuWriteAt writes -- the high-water fixed-size model.
+//  A document whose extension fonts.map lists runs in that font (edFontPick).
 //  STOP + q quits (confirms if modified), STOP + x saves-and-exits,
 //  STOP + s saves, STOP + w writes-as (save under a new filename),
 //  STOP + c clears, STOP + m toggles mark mode, STOP + y copies the
-//  selection, STOP + k cuts it, STOP + p pastes; STOP again or any other
-//  key cancels. F1/F3/F5/F7 still switch back to the shell.
+//  selection, STOP + k cuts it, STOP + p pastes, STOP + u undoes the last
+//  change and STOP + r redoes it; STOP again or any other key cancels.
+//  F1/F3/F5/F7 still switch back to the shell.
 
 .encoding "screencode_mixed"
 
