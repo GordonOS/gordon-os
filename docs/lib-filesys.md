@@ -186,7 +186,8 @@ bcs saveFailed          // kArg+6 = reason
   **`$20` = hidden** (bit 7 is the tombstone, and a tombstone is never
   returned). Hidden is for listings only: `dir` and BASIC's `DIR` leave such an
   entry out, and every other call treats it like any file. The programs' work
-  files carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`):
+  files carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`, and
+  `edit`'s `ed<slot>` files -- `i`, `0`-`3`, `c`, `u`, `r`, deleted when it exits):
   each program marks its own after `kReuFindFile` gives the entry's page and index
   (see the programmer's guide, *A fixed-size working file*).
 - **Clobbers:** A, X, Y, `kArg`+2…+7.

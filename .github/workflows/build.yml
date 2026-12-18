@@ -35,10 +35,19 @@ concurrency:
 env:
   KICKASS_JAR: ${{ github.workspace }}/.tools/KickAssembler/KickAss.jar
 
+# The py65 tests take far longer than the build, so the job runs three times in
+# parallel, each running one share of them (`tests/run_py65.py --shard`, which
+# balances the shares by running time). The build and its gates take seconds, so
+# each job builds for itself rather than passing binaries between jobs.
 jobs:
   build:
+    name: build (py65 share ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       # Pinned to a commit, not a moving tag, so the workflow cannot change under
       # the repository.
@@ -91,5 +100,5 @@ jobs:
       - name: Hot paths are within their cycle ceilings
         run: python tools/measure-cycles.py --max tools/cycle-ceilings.json
 
-      - name: py65 kernel tests
-        run: python tests/run_py65.py
+      - name: py65 kernel tests (one share of three)
+        run: python tests/run_py65.py --shard ${{ matrix.shard }}/3

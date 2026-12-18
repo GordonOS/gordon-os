@@ -118,10 +118,10 @@ $LiveMallocFixed = @{
                      #   does not make either half re-fetch the other's pages. The
                      #   tunes themselves are PAGED out of <base>.wrk and <base>.wrs,
                      #   so their length is not a pool question.
-    'edit'   = 32    # the document: MAX_CHUNKS x CHUNK_PAGES (8 chunks of 4 pages).
-                     # The clipboard is NOT here: it is transient, and a select-all
-                     # copy of a full document asks for ~32 more pages, which the
-                     # pool may refuse (the cap allows it, the free run may not).
+    'edit'   = 9     # the store block (edit-store-defs.inc's ST_PAGES): the record
+                     #   cache, its tags, two transfer buffers and the undo state. The
+                     #   document, its line index, the clipboard and the undo history
+                     #   live in hidden REU files, so their size is not a pool question.
     'copy'   = 4     # scratch block
     'banner' = 2     # row buffer, also the entry-name buffer
     'prolog' = 47    # three blocks: the interpreter's (the atom table, the heap of 3,328

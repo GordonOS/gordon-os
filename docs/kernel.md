@@ -950,7 +950,7 @@ Single-entry floating-point dispatcher, reached through the fixed
 
 ### `kGetTime` — `$E036`
 
-Read the CIA #1 Time-of-Day clock. The clock uses BCD format; hours bit 7 is the AM/PM flag.
+Read the CIA #1 Time-of-Day clock. The clock uses BCD format; hours bit 7 is the PM flag (set = PM, clear = AM, as the 6526 datasheet has it).
 
 | | |
 |---|---|
@@ -969,7 +969,7 @@ Read the CIA #1 Time-of-Day clock. The clock uses BCD format; hours bit 7 is the
 
 ### `kSetTime` — `$E039`
 
-Write BCD bytes to the CIA #1 TOD clock. Writing hours stops the clock; it restarts on the next read of `$DC08`.
+Write BCD bytes to the CIA #1 TOD clock. Writing hours stops the clock; writing `$DC08` (tenths) starts it again. A written hour 12 does not keep its own AM/PM flag, so `kSetTime` reaches 12 o'clock by starting the clock at 11:59:59.9 with the other flag and waiting for the rollover ([lib-time.md](lib-time.md)).
 
 | | |
 |---|---|
@@ -983,7 +983,7 @@ Write BCD bytes to the CIA #1 TOD clock. Writing hours stops the clock; it resta
     lda #$00; sta kArg+1    ; 0 seconds
     lda #$30; sta kArg+2    ; 30 minutes (BCD)
     lda #$12; sta kArg+3    ; 12 hours (BCD, bit 7 clear = AM)
-    jsr kSetTime            ; set clock to 12:30:00 AM
+    jsr kSetTime            ; set clock to 12:30:00 AM (by rollover: 12 keeps no flag)
 ```
 
 ---

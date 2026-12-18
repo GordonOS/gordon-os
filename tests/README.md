@@ -4,7 +4,8 @@ Two kinds of test, both run against what the build produced (`build/` and `tasks
 
 - **py65** (`tests/py65`) runs kernel routines and library entries in the
   [py65](https://github.com/mnaberez/py65) 6502 emulator, with the REU emulated by
-  `tools/measure-cycles.py`. They take seconds and need no emulator window.
+  `tools/measure-cycles.py`. They need no emulator window; most take seconds, the
+  Prolog tests minutes (`--shard I/N` runs one share of them).
 - **VICE** (`tests/vice`) boots the system in VICE and drives it through the binary
   monitor, the way a user would: commands, tasks, games, BASIC. They take minutes and
   open a VICE window.
@@ -12,10 +13,10 @@ Two kinds of test, both run against what the build produced (`build/` and `tasks
 `tools/verify-map.ps1` and the gates in [docs/development.md](../docs/development.md)
 check the build itself; these tests check behaviour.
 
-**The py65 tests run in CI** (`.github/workflows/build.yml`, step "py65 kernel tests"),
-against the build that workflow just made, so a broken routine cannot reach a pull
-request as a green one. The VICE drivers do not: they need an emulator binary, its
-ROMs and a window.
+**The py65 tests run in CI** (`.github/workflows/build.yml`, a three-job matrix, one
+share of the tests per job), against the build each job has just made, so a broken
+routine cannot reach a pull request as a green one. The VICE drivers do not: they
+need an emulator binary, its ROMs and a window.
 
 ## Before you run them
 
@@ -39,7 +40,14 @@ ROMs and a window.
 ```powershell
 python tests/run_py65.py                  # every test against the current build
 python tests/run_py65.py --base temp/base # also compare against an earlier build
+python tests/run_py65.py --shard 2/3      # only the second of three shares
 ```
+
+Each test's line shows its running time. `--shard I/N` splits the tests into N shares
+of about equal running time (by the times in the runner's `WEIGHT` table; a test not
+listed there counts as one second) and runs share I. CI runs the three shares of
+`--shard I/3` as parallel jobs. A new test that takes more than a few seconds belongs in
+`WEIGHT`, or the shares drift apart.
 
 `--base DIR` is a directory holding `gordon-os.prg` and `main.sym` of another build.
 Save them from `build/` **before** a change, then run with `--base` after it: that is
@@ -114,6 +122,8 @@ python tests/vice/frame-hook.py --image temp/REU-test.bin
 python tests/vice/raster-split.py --image temp/REU-test.bin
 python tests/vice/time-ampm.py --image temp/REU-test.bin
 python tests/vice/gortris-moves.py --image temp/REU-test.bin
+python tests/vice/edit-behaviour.py --image temp/REU-test.bin --big --out temp/edit-new.txt
+python tests/vice/edit-undo.py --image temp/REU-test.bin
 python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png temp/grknoid.png
 ```
 
@@ -137,6 +147,8 @@ python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png tem
 | `raster-split.py` | a probe hook (`$FF00`) asks for a split at lines 60, 100, 150, 200 and 240 and records the line it runs on -- on the idle shell, then on BASIC printing and scrolling non-stop | every split reaches the hook on its line or the one before; it exits 1 on any failure (with `splitGate` disabled, BASIC's transfers make about one split in ten land 2-16 lines late) |
 | `time-ampm.py` | `time` with 12-hour arguments (with and without a space before `am`/`pm`), 24-hour arguments, both 12 o'clocks, seven out-of-range arguments, and 11:59:59 AM and PM left to roll over; after each it reads the TOD hours (`$DC0B`, no side effects) and the line `time` prints | the stored hours follow the 6526 datasheet (bit 7 = PM), the printed AM/PM matches them, and bad arguments print the usage line; it exits 1 on any failure |
 | `gortris-moves.py` | a game of `gortris` read from the bitmap, one piece per phase: `j`/`k` to each wall and once more against it, `s`/`a` and back in the open well and against both walls, RETURN, `p` twice, SPACE, then pieces spread and hard-dropped until `game over`, and a name typed into the hi-score table when the score makes it | the piece moves one column a press and stays drawn when a wall refuses it, a turn and its reverse give the shape back, RETURN steps it down, the pause text comes and goes, a drop lands on the floor, the game ends and the typed name is drawn; it exits 1 on any failure |
+| `edit-behaviour.py` | `edit` on seeded files: typing, a full line's cascade, DEL and the join at column 0, RETURN, the cursor keys, HOME, INST/overtype, scrolling past 24 and 48 lines, mark/copy/cut/paste, clear, write-as, an empty save that deletes, and the font `fonts.map` gives a `.pl` file (installed while open, restored on quit; a `.txt` file leaves it alone); `--big` adds a 63 KB, 2,300-line file edited at its top, middle and end. Saved files are read back out of the image VICE writes | a log of the document window (rows 0-23) after each step and of every saved file: run it on two builds and diff the logs; the saved files must match (a screen row can differ by the blinking cursor cell) |
+| `edit-undo.py` | `edit`'s undo and redo and its 64 KB limits. A seeded file is saved as loaded, edited (typing, RETURN, a backspace run across a join, overtype, a full line's cascade, copy and paste, cut, an edit after an undo) and saved; undone until `no undo` and saved; redone until `no redo` and saved. Then, on a file 13 bytes short of 65,535: a paste too big for it, a paste that wraps a full line past it, and a selection held at the clipboard's size | eighteen PASS lines: the typing run's undo puts the cursor back, an edit after an undo empties the redo stack, the undone file equals the original and the redone one the edit, both pastes are refused whole (`too big`, size and lines unchanged), and past the size the cursor stops; it exits 1 on any FAIL |
 | `shot.py` | one scene, then an exit screenshot | look at the PNG; compare two builds side by side |
 
 The log holds the screen after each step (`==` lines) and the direct probes (`--`

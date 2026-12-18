@@ -4,7 +4,7 @@
 > bugs — the mechanism, the fix and the rule each one left — are in
 > [bugs-archive.md](bugs-archive.md).
 >
-> Bug numbers run across both files; the next one is **#255**. A new bug goes at the
+> Bug numbers run across both files; the next one is **#256**. A new bug goes at the
 > top of **Open bugs**; once it is fixed, its entry moves to the top of the archive's
 > **Fixed bugs** with the fix and how it was tested.
 

@@ -72,10 +72,11 @@ the kernel, which has 312 free. What that means in practice:
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
 - **The big tasks dominate.** `basic` needs roughly 105 pages of the 115 and only
-  loads after the shell is evicted; `edit` holds 36 pages for its whole life, and
-  `musedit` needs **109 of the 115** — 71 pages of code plus the libraries it
-  declares and its REU read windows — which is why it is pinned and refused while
-  the pool cannot hold it.
+  loads after the shell is evicted; `edit` needs **75 of the 115** — 50 pages of code, its
+  9-page record cache and 16 of the libraries it declares — and is pinned, so those pages
+  stay held for its whole life; `musedit` needs **109 of the 115** — 71 pages of code
+  plus the libraries it declares and its REU read windows — which is why it is pinned
+  and refused while the pool cannot hold it.
 - **`prolog` is the largest and is pinned.** The Prolog interpreter holds **112 of
   the 115 pages** while it runs -- 47 of code (ten overlays of about 17 KB share
   one 2 KB window in the image), 18 of libraries (`string.lib`, `overlay.lib`,
@@ -93,9 +94,9 @@ the kernel, which has 312 free. What that means in practice:
 (a 6502 project's normal discipline); make a task **reentrant** rather than
 re-runnable when several copies at once make sense; put **bulk data in the REU**
 — `basic` keeps its whole program, variables and strings in a 64 KB REU working
-  file; use one `kMalloc` block for the data a task must hold rather than several
-  — `edit`'s document is a chain of 4-page `kMalloc` chunks
-  ([edit.md](edit.md)), sized to the document as you type; prefer
+  file, and `edit` keeps its document, line index, clipboard and undo history in
+  hidden REU files behind a 9-page record cache ([edit.md](edit.md)); use one `kMalloc`
+  block for the data a task must hold rather than several; prefer
   **single-shot tasks that exit** over
 
 ---
@@ -505,7 +506,7 @@ and the order they are worth doing in.
 | **IEC / disk filesystem** (§5) | the REU filesystem is the only filesystem |
 | **RAM disk / sector cache** (§7) | depends on the disk filesystem |
 | **Char cache for text surfaces** (§8) | a hidden surface does not scroll — it clamps at the region bottom and overwrites row 24 — and bulk output pays a font DMA per glyph, so printing to a background surface loses its history and costs ~2 s per 100 lines |
-| **Editor undo/redo** (§9) | `edit` has no undo ([edit.md](edit.md) → *Limits*); `musedit` has undo and redo, but `edit` does not |
+| **Editor undo history** (§9) | `edit`'s undo history is 32 KB: a bigger step (a paste of more than about 650 lines) starts it again, and clear cannot be undone ([edit.md](edit.md) → *Limits*) |
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
 | **A C compiler** (§11) | EhBASIC is the only high-level language in the image and everything else is assembly; the task ABI, the fixup pass and `fp.lib` exist so that a retarget is possible, not that one is done |
 

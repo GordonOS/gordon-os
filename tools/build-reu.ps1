@@ -198,13 +198,15 @@ $img[$DirBase + 22] = ($cap -shr 16) -band 0xFF
 # $noSplit: pad to the next 64 KB bank boundary if the file would straddle
 # one -- used for .fnt files so the REU-only font blitter can assume a
 # glyph never crosses a bank.
+# -Hidden sets the entry's hidden flag (bit 5): `dir` leaves it out, `dir /h`
+# lists it.
 # -ReadOnly sets the entry's read-only flag (bit 6): the kernel's kReuDelete
 # and kReuRename refuse it, so the files a task or the kernel reads -- the
 # binaries, the fonts, the sprite and picture art, the message files, the
 # boot script, the banners, the film chunks -- cannot be deleted by accident.
 # The tunes (*.mus/*.str) stay writable: musedit saves over them. `attrib`
 # on the machine is how a user sets or clears the bit afterwards.
-function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $false, [switch]$ReadOnly) {
+function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $false, [switch]$ReadOnly, [switch]$Hidden) {
     $size = $dataBytes.Length
     if ($noSplit) {
         $bankStart = ([math]::Floor($script:offset / 65536) + 1) * 65536
@@ -227,7 +229,7 @@ function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $fal
     [Array]::Copy($dataBytes, 0, $img, $DataBase + $script:offset, $size)
     # directory entry
     $e = $DirBase + $script:slot * $DirEntrySz
-    $img[$e] = if ($ReadOnly) { 0x40 } else { 0 }  # flags: bit 6 = read-only
+    $img[$e] = (& { if ($ReadOnly) { 0x40 } else { 0 } }) -bor (& { if ($Hidden) { 0x20 } else { 0 } })  # flags: bit 6 = read-only, bit 5 = hidden
     # screen-code encode the name, space-padded to 16 (lowercase a-z ->
     # $01-$1A; uppercase A-Z -> $41-$5A; digits and '.' stay as-is)
     $nameChars = $entryName.ToCharArray()
@@ -441,6 +443,32 @@ Write-Host ("Seeded fscross.bin at " + $crossAt + " (its test window starts " + 
 # Digits and punctuation only: `type` writes a file's bytes as they are, and an
 # ASCII letter would print as a different glyph (FS NAMES are screen-coded,
 # file contents are not).
+# fonts.map -- the font a file's extension asks for (charsets/fonts.map): `edit`
+# reads it when it opens a document. Its data lines go in as text the editor reads
+# (a-z as screen codes, each line ended by CR+NUL), without the comments and blank
+# lines; hidden and read-only, like the other files only the machine reads.
+$mapBytes = New-Object System.Collections.Generic.List[byte]
+foreach ($line in (Get-Content (Join-Path (Get-Location) "charsets/fonts.map"))) {
+    $l = $line.Trim()
+    if ($l -eq "" -or $l.StartsWith("#")) { continue }
+    if ($l -notmatch '^[a-z0-9]{1,8} [a-z0-9]{1,7}$') {
+        Write-Error "charsets/fonts.map: '$l' is not '<extension> <font base name>'"
+        exit 1
+    }
+    foreach ($ch in $l.ToCharArray()) {
+        $c = [int]$ch
+        if ($c -ge 97 -and $c -le 122) { $c -= 96 }   # a-z -> $01-$1A
+        $mapBytes.Add([byte]$c)
+    }
+    $mapBytes.Add(0x0D)
+    $mapBytes.Add(0x00)
+}
+if ($mapBytes.Count -gt 96) {
+    Write-Error "charsets/fonts.map: $($mapBytes.Count) bytes of lines; edit reads the first 96"
+    exit 1
+}
+Seed-File "fonts.map" $mapBytes.ToArray() -ReadOnly -Hidden
+
 $buildStamp = [DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss.fff")
 Seed-File "buildid" ([Text.Encoding]::ASCII.GetBytes($buildStamp)) -ReadOnly
 Write-Host "Build stamp: buildid = $buildStamp"

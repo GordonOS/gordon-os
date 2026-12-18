@@ -1755,7 +1755,7 @@
     }
     .word $FFFF
 
-// --- edit - KF_NOT_EVICTABLE + KF_RE_RUNNABLE + KF_TAKES_ARGS ($69); document chunks and the clipboard are runtime kMalloc blocks ---
+// --- edit - KF_NOT_EVICTABLE + KF_RE_RUNNABLE + KF_TAKES_ARGS ($69); ZP $02-$05; the document, its line index, the clipboard and the undo history are hidden REU working files (edit-store.inc), cached through one 9-page kMalloc block ---
 .var editBase     = LoadBinary("../tasks-out/temp/edit.base.bin")
 .var editShift    = LoadBinary("../tasks-out/temp/edit.shift.bin")
 .var editCheck    = LoadBinary("../tasks-out/temp/edit.check.bin")

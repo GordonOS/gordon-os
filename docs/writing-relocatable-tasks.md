@@ -746,7 +746,7 @@ myBodyStart:
 
 Real examples in the tree: `compact.inc` asserts its instance layout fits
 `CMP_DATA_SIZE`; `basic.asm` asserts its ZP range against `$F0` and its flag
-value; `edit.inc` asserts its record-chunk arithmetic and clipboard fields;
+value; `edit.inc` and its store assert the instance layout, the cache block's layout and the record-file sizes;
 `shell.inc` asserts its command strings fit in 256 bytes. Libraries ship assert
 macros too — `fpZPFree` and `fpZpDeclared` (`src/libs/fp.inc`) check that your ZP
 declaration does not collide with the floating-point window.

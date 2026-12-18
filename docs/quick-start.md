@@ -472,11 +472,11 @@ Markers: `(swp)` = evicted (code swapped out), `(pau)` = paused,
 
 Open an editor screen: a fresh hires-text surface (shell colors) with
 its own keyboard focus. `run edit <filename>` opens that file (CR+NUL
-line endings; up to 192 lines of 40 columns — a larger file loads
-truncated and the status line says `trunc 192`) or starts blank for a new file. `run edit` with no argumentprints a usage error on the shell's screen and exits. The document is
-held in memory as a growable line table: typing past each 24-line page
-mallocs another 4-page chunk on the fly (up to 192 lines, freed again as
-you delete back). The window scrolls both ways, with content-aware
+line endings; up to 4,096 lines of 40 columns and 65,535 bytes — a larger
+file loads truncated and the status line says `truncated`) or starts blank for a new file. `run edit` with no argumentprints a usage error on the shell's screen and exits. The document is
+kept in hidden REU working files, read and written through a small
+record cache, so a large file costs the pool nothing extra; the files go
+when the editor exits. The window scrolls both ways, with content-aware
 ↑/↓ movement. RETURN splits the line at
 the cursor; DEL erases left of the cursor; ← → ↑ ↓ HOME move; INST
 toggles insert/overwrite (shown as INS/OVR on the status bar, which
@@ -487,9 +487,13 @@ STOP+X saves and exits, STOP+Q quits (asks first if modified), STOP+C
 clears the document (asks for confirmation — press C again — and keeps the
 filename). **STOP+M** toggles mark mode: the cursor anchors a selection,
 cursor keys extend it, and selected characters are highlighted in reverse
-video. With a selection marked, **STOP+Y** copies it to an in-memory
-clipboard and **STOP+K** cuts it; **STOP+P** pastes the clipboard at the
-cursor (insert semantics). Pressing STOP shows the full
+video. With a selection marked, **STOP+Y** copies it to a clipboard in
+the REU and **STOP+K** cuts it; **STOP+P** pastes the clipboard at the
+cursor (insert semantics). **STOP+U** undoes the last change and **STOP+R**
+redoes it; a run of typing, a run of backspaces, a RETURN, a paste and a cut
+are one step each, and the cursor goes back to the change. A selection stops
+at 64 KB, and a paste that would take the file past 64 KB is refused whole
+(`too big`). Pressing STOP shows the
 command list. While that modal STOP prompt is active, the editor parks
 its blinking text cursor and restores it when editing resumes; tasks that
 reuse screen space for modal UI should follow the same rule. F1/F3/F5/F7 switch
@@ -551,7 +555,8 @@ setfont c64low
 
 Bundled fonts: `gordon.fnt` (the default OS font), `prolog.fnt` (`gordon.fnt`
 with `_` at `$60` and `\` at `$A0`, the two characters the OS font lacks --
-`setfont prolog` shows them in `type` and `edit`), `c64low.fnt` (stock
+`setfont prolog` shows them in `type`; `edit` installs it by itself for a `.pl`
+file, from the hidden `fonts.map`), `c64low.fnt` (stock
 C64 lowercase/uppercase), and `c64uppr.fnt` (stock C64
 uppercase/graphics).
 
@@ -757,8 +762,8 @@ run prolog family      ← GordonProlog, with the family sample loaded
   adventure — its own guide is [dungeon.md](dungeon.md). Full Prolog guide:
   [prolog.md](prolog.md).
 - **`edit`** — full-screen 25×40 text editor (see the `run edit` command
-  above): insert/overwrite modes, two-way scrolling, document grows on
-  demand up to 192 lines, saves back to the same file, `STOP+W` only
+  above): insert/overwrite modes, two-way scrolling, documents up to
+  4,096 lines and 64 KB kept in the REU, saves back to the same file, `STOP+W` only
   switches to a new filename after the save succeeds, and `STOP+M`/`Y`/`K`/`P`
   add mark-mode selection with copy, cut and paste.
   Full reference: [edit.md](edit.md)
@@ -1079,12 +1084,13 @@ Options and a wildcard pattern can be combined in any order, e.g.
   character), e.g. `dir *.com` or `dir ?ir.*`
 
 Each line is the name, a letter for its access, and its size:
-`basic.msg   r $0456`. `r` marks a read-only file — the image's own files are, and
+`basic.msg   r $0440`. `r` marks a read-only file — the image's own files are, and
 `attrib +r` makes others so; `del` and `rename` refuse it — and `w` a writable one.
 A hidden file (`attrib +h`) is left out unless `/h` is given, and the count says
 how many files were listed. The programs' work files are hidden this way: BASIC's
-`basicwrk`, musedit's `<tune>.wrk` and `<tune>.wrs`, and Prolog's `prolog.db` and
-`prolog.out`.
+`basicwrk`, musedit's `<tune>.wrk` and `<tune>.wrs`, Prolog's `prolog.db` and
+`prolog.out`, and `edit`'s `ed<slot>*` files while it runs; the image's `fonts.map`
+comes hidden from the build.
 
 ### `del <pattern>`
 

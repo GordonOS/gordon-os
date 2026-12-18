@@ -45,7 +45,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
-| **§9 `edit` undo/redo** | ~400 B of `edit` code and ~12 B of instance fields; **0 kernel bytes** | yes — `edit` has margin 31 pool pages | the last editor without history gets it |
+| **§9 deeper `edit` history** | more stack files in the REU filesystem, or a compaction pass that evicts the oldest step; **0 kernel bytes** | yes — `edit` has margin 40 pool pages | a history that survives a step bigger than 32 KB |
 | **§8 char cache** | the 1 KB mirror already exists in bank 0, so nothing new is allocated; the cost is the integration — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts — plus ~200 B for the rasteriser, dirty mask and rotation | bytes yes, but not contiguously | stage 1: a hidden surface keeps scrollback and read-back stops being opt-in; stage 2: bulk output stops paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
@@ -447,154 +447,32 @@ character.
 
 ### 9. Editor Undo / Redo
 
-**Effort:** Hard (designed, not built)
+**Effort:** Small (built; two refinements left)
 
-**Want.** Undo and redo in `edit.tsk` ([edit.md](edit.md)) covering every mutation — typing,
-overtype, backspace, RETURN split/join, the line cascade, insert/delete line, paste, cut and
-clear — with "a new edit after an undo discards the redo tail" and a "nothing to undo" report
-at the oldest slot. Three requirements decide the model:
+**Built.** `edit` has undo and redo on STOP+U / STOP+R for every change to the document, a
+typing run, a backspace run, a RETURN, a paste or a cut as one step, with the cursor
+restored. The document store logs line images, inserted lines and deleted lines to two
+hidden 32 KB REU stacks, and an undo replays a step backwards while the same hooks log the
+redo. The model, the entries and the grouping rules are in [edit.md](edit.md) ("Undo and
+redo", "The undo history"); `tests/vice/edit-undo.py` checks that undoing everything gives
+the original file back and redoing everything gives the edit back. The same history takes
+back a paste that runs past the 64 KB limit partway.
 
-1. **The cursor comes back to the change.** An undo of an insert leaves the cursor where the
-   inserted text began, an undo of a delete leaves it after the reinserted text, and a redo
-   mirrors it.
-2. **A run of typing is one step.** Typing `hello` and undoing removes the whole word, not one
-   character. The run ends when the next edit does not continue the previous one — a cursor
-   move, a mode change, RETURN, a block operation, a backspace.
-3. **A block operation is one step**, however big: paste of a 200-character clipboard, cut of a
-   marked range, delete of many lines. Nothing may cap an undo step at a fixed record size.
+**Left.**
 
-**How the established editors do it.** *(sources at the end)*
+- **A deeper history.** A stack that overflows empties, and the history starts again after
+  the step that did not fit. Several stack files per side (up to 64 KB each), or evicting
+  the oldest step instead of all of them, would keep more; the cost is REU filesystem space
+  and a compaction pass through `SB_XFER`.
+- **An undoable clear.** Clear empties the document store, so it starts a new document and
+  the history with it. Making it undoable needs a snapshot of the whole document (its line
+  index and records) in the history, up to about 50 KB.
 
-- Runs are coalesced by **position adjacency**, not by a timer. Wine's Win32 EDIT control — the
-  model behind Notepad — extends an insert run when the new insert sits at `undo_position` or at
-  `undo_position + undo_insert_count`, and extends a delete backwards (backspace) or forwards
-  (delete) from the end of the saved buffer. Scintilla coalesces an insert at `prevPos + prevLen`
-  and a one- or two-character remove adjacent to the previous one. VS Code closes a "Typing"
-  stack element as soon as the next operation is not typing; Emacs closes a change group at each
-  key sequence but amalgamates consecutive `self-insert-command`; Vim makes one typed command one
-  block.
-- **Cursor after undo** has two schools. *Derived*: Scintilla computes the caret from the action
-  it just reversed (insert undo → start of the removed range, remove undo → end of the
-  reinserted text) and stores nothing. *Stored*: VS Code keeps before/after cursor state per
-  stack element, Vim stores `uh_cursor` in its undo header. The derived rule costs no bytes and
-  already satisfies requirement 1, so it is the one to take.
-- **Record format**: delta records are the norm — Scintilla `{type, position, length,
-  mayCoalesce}` over a separate scrap stack, VS Code `TextChange(oldPos, oldText, newPos,
-  newText)`, Emacs `(beg . end)` for inserted and `(text . position)` for deleted text. Vim is
-  the outlier that saves whole-line images. A block is simply a larger delta inside one group,
-  and a compound action (a replace, an auto-indent with its newline) is several deltas in one
-  group.
-- **Growth**: Emacs and Vim evict whole groups; Scintilla and VS Code showed no depth cap in the
-  code read.
-
-**Chosen model: a delta log in the slot's 4 KB REU workspace, coalesced per action.** Two models
-were weighed:
-
-| Model | Code | Storage per action | Depth in 4 KB | Where it fails |
-|---|---|---|---|---|
-| Swap snapshot of the used records | no inverse logic at all | `41 × ED_LINES + 6`: 416 B for a ten-line file, 7 878 B for a full one | 9 steps small, **0 for a full document** | a 192-line document does not fit, so undo would be missing exactly when it is wanted |
-| **Delta log** (chosen) | one inverse per record kind | `6 + n`; a typing run grows one record in place | ~500 single-character steps, a 200-char paste in 206 B | every inverse is a case to get right |
-
-The snapshot is the simpler machine and would win if the workspace were 32 KB. It is not: 4 KB
-holds less than one full document, and a *per-slot* budget is what keeps two `edit` instances
-from sharing a history. The delta log is what every serious editor uses for the same reason —
-storage proportional to the *change*, not to the document.
-
-**Shape**
-
-- **Record.** `kind` (bit 7 = "this record starts a new action", bits 0-2 = the kind), `prev`
-  (2 B, the previous record's offset — the back link that makes a reverse walk one read), `line`,
-  `col`, `len`, then `len` payload bytes. Six header bytes; `len` ≤ 255, so a longer span chains
-  records inside the same action.
-- **Kinds.** `INS_TEXT` (payload = the characters that appeared), `DEL_TEXT` (payload = the
-  characters that went), `INS_LINE`, `DEL_LINE` (payload = the 41-byte record that went), `SPLIT`
-  and `JOIN` (line structure only). Each inverts exactly.
-- **Where the hooks go.** Every mutation funnels through `edInsChar`, `edDelChar`, `edReturn`,
-  `edInsLine`/`edInsNoGrow`, `edDelLine` and the cascade helpers `edCascadeStep`/`edInsCascLp`;
-  paste, cut and clear are built from those. A hook runs *before* the primitive writes and
-  records the bytes about to be lost — which is why the lossy sites (`edCascDelDone`'s roll-off,
-  `edInsOverflow`'s overwritten tail character) need no special case: their character is in a
-  `DEL_TEXT` payload like any other.
-- **Coalescing.** A record is appended unless the previous one is the same kind, its action is
-  still open, no non-typing key has arrived since, and the new edit continues it — for `INS_TEXT`
-  the same line with `col == prev col + prev len`, for `DEL_TEXT` the backspace (same `col`,
-  payload grows leftwards) or delete (same `col`, payload grows rightwards) adjacency. Continuing
-  a run *appends to the payload in place* (one byte at `record + 6 + len`, then bump `len`), so a
-  typed word costs one record plus one byte per character.
-- **Cursor policy.** Derived, stored nowhere: undo of `INS_TEXT` → `(line, col)`; undo of
-  `DEL_TEXT` → `(line, col + len)`; redo mirrors. The line kinds leave the cursor on the affected
-  line at the recorded column.
-- **Undo / redo.** `UPOS` walks the action boundaries; the *first* record of an action carries
-  bit 7, and an action's records are applied in **reverse** so a `SPLIT`'s halves are rejoined
-  before the text that moved is written back. A new edit winds `UPOS` back to the action start,
-  which is the redo tail falling away.
-- **Instance fields.** ~12 B: `ULAST` (2, the most recent record's offset), `UPOS` (2, the undo
-  position), `UTOP` (2, the append offset), `UREC` (2), `UHDR` (2), and the `UGRP`/`UREST`/`UDIR`
-  guards. `edit`'s `data_size` is 208 in the tree (its fields end at 207); these fields follow
-  it and raise it to about 220.
-- **Overflow.** When a record will not fit, the whole history is dropped at an action boundary and
-  the next undo reports "no history". Evicting the oldest action instead needs a compaction pass
-  through the bounce buffer, and is a later refinement.
-- **Clear.** `edClear` frees every chunk, so it is a new document rather than an edit: it resets
-  the history and is documented as not undoable. Making it undoable needs ~9 KB of `DEL_LINE`
-  records.
-- **Not in history.** The clipboard stays outside it — "undo a cut, then paste" duplicates text,
-  as it does on Windows.
-
-**Traps.** A restore must not log itself (one guard byte checked by every hook). `ED_MOD` is set
-by an undo, not restored. A restore can need *more* chunks than exist (undoing a big delete), so
-it grows chunks first and reports "no room" rather than leaving half a document. `ED_SIZE` cannot
-be maintained incrementally across a restore; it is recounted from the line lengths, plus the
-`2 × ED_LINES` the status bar adds for the CR+NUL pairs.
-
-**Room today:** 0 kernel bytes. The engine is `edit`'s own code — `edit` sits at 84 of the
-pool's 115 pages, **margin 31**, so a few KB of code is affordable; the log is the per-slot 4 KB workspace `grpaint` and `musedit` already use, and the
-bindings are two free screencodes.
-
-**Already in the tree.**
-
-- **The workspace bank byte.** `REU_WS_BASE` is `$F80000`, and `<`/`>` take bytes of the *low 16
-  bits*, so `#>REU_WS_BASE` is `$00`, bank 0 — over the stack images, char shadows and ZP
-  shadows. `REU_WS_BANK = REU_WS_BASE >> 16` in `kernel-shared.inc`, asserted to be `$F8`, is
-  what every workspace DMA loads (the kernel's `clearSlotWorkspace`, `ws`, `grpaint`, `musedit`
-  and the shell); the undo log's DMA loads it too.
-- **`edit`'s instance size.** `ED_DATA_SIZE` is 208 in `edit.inc` and the fields end at 207
-  (`ED_PAD`); the engine's fields start at 208 and raise `ED_DATA_SIZE` with them.
-
-**Not in the tree: the engine.** Nothing records or replays an edit yet. Milestone 1 writes the
-plumbing with the record layer: the log's seat in the slot's workspace, arming it when a
-document opens, the guard byte that keeps a restore from logging itself, and the two keys,
-STOP+U (`$15`) and STOP+R (`$12`).
-
-**Test plan** (VICE, per Rule 20 — one consent per launch, keys through the binary monitor):
-
-1. Load `boot.bat`, type `hello`, STOP+U → the word goes and the cursor is where `h` was;
-   STOP+R → it returns with the cursor after it.
-2. Overtype a character, backspace mid-line, backspace at column 0 (join), DEL, RETURN (split),
-   STOP+V paste of a marked block, STOP+K cut, STOP+C clear (history resets).
-3. Fill to the document limit and undo across the chunk grow/shrink, then undo until "no history"
-   is reported.
-4. Verify by *reading memory*, not by the screen: the editor's instance buffer is found in the
-   data heap by its filename bytes, `ED_LINES` (12), `ED_SIZE` (22), `ED_CHKTAB` (54) and the log
-   fields (208-222) are read from it, and the chunk records give every line's length and text.
-
-**Milestones.** (1) record layer + `INS_TEXT`/`DEL_TEXT` + coalescing + the two keys, tested for
-typing runs and backspace; (2) `SPLIT`/`JOIN`/`INS_LINE`/`DEL_LINE`, tested across the cascade
-and chunk boundaries; (3) paste/cut as single steps with a payload chain; (4) overflow and the
-"nothing to undo" report; (5) docs — [edit.md](edit.md) keys and depth, [limitations.md](limitations.md)
-row removed, `README.md`, and this section deleted.
-
-**Open questions.**
-
-- How deep should history go? ~500 single-character steps and ~40 block operations is what 4 KB
-  buys; deeper means a second workspace page or evicting the oldest action.
-- Does undo reach back past a save, and does saving clear the modified flag that an undo set?
-- Is "clear" allowed to stay outside history?
-- Should a whole-word run be capped (Emacs amalgamates 20 commands) or run until the edit stops
-  being adjacent?
-
-**Done when:** undo/redo work for every mutation, one step per run and per block operation, with
-the cursor restored, across chunk grow/shrink, and with no pool or workspace leak.
+**How the established editors do it** — the survey the model came from: runs are coalesced
+by key class and adjacency, not by a timer (Wine's Win32 EDIT, Scintilla, VS Code, Emacs'
+amalgamation, Vim's one-command blocks); most editors log character deltas, while Vim saves
+whole line images, the model that fits a store of fixed 41-byte line records; VS Code and Vim
+keep the cursor state with each step.
 
 **Sources.** Win32 EDIT undo — <https://learn.microsoft.com/en-us/windows/win32/controls/em-undo>
 and Wine's `EDITSTATE`/`EDIT_EM_ReplaceSel` (<https://github.com/wine-mirror/wine/blob/master/dlls/user32/edit.c>);
@@ -986,7 +864,7 @@ speed (the wildcard walk now costs a third of what it did) and then shaved back,
 is **148 B** away — see *What string.lib would still need* below.
 
 **Where the value is.** `basic` and `musedit` — the two tasks that gate the pool — call
-nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 84 → 83, `dir`,
+nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 75 → 74, `dir`,
 `ps`, `del`, `format` and `ws`, which all have 30 pages of margin or more. `gfx.lib`'s 86 B
 lowers **`basic`** and every gfx task, so that is the row worth doing first.
 
@@ -998,9 +876,9 @@ holds them:
 
 | Library | Code | Pages | Shed to drop a page | Gains |
 |---|---:|---:|---:|---|
-| `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
+| `mouse.lib` | 251 B | **1** | done | `musedit` 109, `grpaint` 68, `mousetest` 8 |
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
-| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
+| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 75 → 74, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 52 → 51, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
@@ -1083,7 +961,7 @@ exact `code − (pages−1)×256` figures today:
 | `hnydemo` | 1,054 B | 5 | 30 B |
 | `ticker` | 1,568 B | 7 | 32 B |
 | `grpaint` | 7,712 B | 31 | 32 B |
-| `edit` | 9,010 B | 36 | 50 B |
+| `edit` | 12,720 B | 50 | 176 B |
 | `grview` | 577 B | 3 | 65 B |
 
 None of these clears a placement that fails today; they lower a task's own
@@ -1156,18 +1034,18 @@ the ids do not sort.
 
 | Priority | Idea | Cost today | Why |
 |---|---|---|---|
-| **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 31 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
-| **2** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
-| **3** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
-| **4** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
-| **5** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
-| **6** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **7** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **8** | Ultimate persistence and clock (F2) | 0 kernel bytes; command tasks and a mock-tested UCI helper | Two long-standing gaps; the Command Interface documents both, and only a run on a C64 Ultimate confirms them |
-| **9** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
-| **10** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **11** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
-| **12** | Floating point in GordonProlog (§12) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
+| **1** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
+| **2** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
+| **3** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
+| **4** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
+| **5** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
+| **6** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
+| **7** | Ultimate persistence and clock (F2) | 0 kernel bytes; command tasks and a mock-tested UCI helper | Two long-standing gaps; the Command Interface documents both, and only a run on a C64 Ultimate confirms them |
+| **8** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
+| **9** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
+| **10** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
+| **11** | Floating point in GordonProlog (§12) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
+| **12** | A deeper `edit` history (§9) | 0 kernel bytes; more REU stack files or an eviction pass | Undo and redo are built; this keeps history across a step bigger than 32 KB |
 | **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other twelve changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)

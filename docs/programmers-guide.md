@@ -2922,7 +2922,7 @@ the choice is the whole design:
 | Shape | Calls | Costs | Use for |
 |---|---|---|---|
 | **whole file** | `kReuFindFile` + `kReuLoad` to read, `kReuDelete` + `kReuSave` to write | the file in RAM, and one tombstone per save | small tables: hi scores, settings |
-| **fixed-size in place** | `kReuCreate` once, then `kReuOpen` + `kReuReadAt`/`kReuWriteAt` | 5 bytes of record, no tombstone, no RAM | a working file you page through: `basic`'s program RAM, `musedit`'s scratch |
+| **fixed-size in place** | `kReuCreate` once, then `kReuOpen` + `kReuReadAt`/`kReuWriteAt` | 5 bytes of record, no tombstone, no RAM | a working file you page through: `basic`'s program RAM, `musedit`'s scratch, `edit`'s document store |
 
 The API contract for every one of those is [lib-filesys.md](lib-filesys.md); what
 follows is the shape of a use and the sharp edges.
@@ -3848,7 +3848,8 @@ repacks itself every time something is evicted and restored.
 - **Data outlives the code** — stack, ZP window, `dataPtr` buffer and `kMalloc`
 blocks survive eviction (REU shadows), so freeing code pages is always safe.
 - **Pinned tasks are declared, not guessed** — `edit` sets `KF_NOT_EVICTABLE`
-(36 pages) instead of leaving the loader to gamble on it ([edit.md](edit.md)).
+(75 pages: 50 of code, its 9-page record cache and the libraries it declares) instead of
+leaving the loader to gamble on it ([edit.md](edit.md)).
 
 **What is still a limitation.** Nothing relocates a *live* block, so a hole left
 by a small task is unusable by a bigger one and persists until something of that

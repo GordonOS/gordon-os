@@ -34,9 +34,11 @@ below the picture once a frame for a whole screen. Reinventing any of it is not 
 
 What that buys is an OS with **enough in it to carry a serious application**, not just a
 demo that proves it boots. [`musedit`](docs/musedit.md) is a tracker and editor for
-Sidplayer tunes with a 64 KB score in the REU, and **GordonPaint**
+Sidplayer tunes with a 64 KB score in the REU, **GordonPaint**
 ([`grpaint`](docs/gordonpaint.md)) is a 1351 paint program with thirteen tools and an undo
-ring — both ordinary tasks, using the same documented calls any new program would use.
+ring, and the **editor** ([`edit`](docs/edit.md)) holds a 4,096-line document in the REU
+with undo, redo and a clipboard — all ordinary tasks, using the same documented calls
+any new program would use.
 
 Its crowning achievement is **GordonProlog** ([`prolog`](docs/prolog.md)): a real
 Edinburgh Prolog, with unification, backtracking and cut, a garbage collector, grammar
@@ -119,6 +121,15 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
   plays once and rewinds. The tune is a 64 KB scratch copy in the REU filesystem, so it is far
   larger than the original Sidplayer could hold, and `SHIFT`+`S` writes it back. See
   **[docs/musedit.md](docs/musedit.md)**
+- **`edit`, the full-screen text editor** — `run edit <file>` opens a 25×40 screen over a
+  document of up to **4,096 lines and 64 KB**. Its lines (41-byte records), a gap-buffer
+  line index, the clipboard and the undo history are hidden **REU working files**, paged
+  through a 32-record cache in one 9-page pool block, so a document's size costs the pool
+  nothing. Insert/overwrite, content-aware cursor movement, reverse-video mark mode with
+  copy, cut and paste, **undo and redo** (`STOP+U` / `STOP+R` — a typing run, a RETURN or a
+  paste is one step, and the cursor goes back to the change), and a save that cannot lose
+  the previous file: it writes a temporary, renames the old file aside and swaps. A `.pl`
+  file opens in `prolog.fnt` without `setfont`. See **[docs/edit.md](docs/edit.md)**
 - **Two SID chips** — `sid.lib` plays the two halves of a six-voice Sidplayer tune at once:
   `<name>.mus` on `$D400` and `<name>.str` on a second chip at `$DE00` (the SID Symphony
   address), one stream resident and the other waiting in its own REU shadow, swapped between
@@ -495,7 +506,7 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
 | shell | `run shell` | Interactive console (running at boot) |
 | basic | `run basic` | Gordon Basic (based on EhBASIC v2.22p5 interpreter) (REU-backed working file) |
 | prolog | `run prolog [program]` | GordonProlog: an Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector and ten overlay pieces. Full guide: **[docs/prolog.md](docs/prolog.md)**; its sample `dungeon` — a text adventure — has its own: **[docs/dungeon.md](docs/dungeon.md)** |
-| edit | `run edit [file]` | Full-screen 25×40 text editor — insert/overwrite modes, two-way scrolling, document grows on demand (up to 192 lines), saves back to the same file; `STOP+M` marks a selection, `STOP+Y`/`K`/`P` copy, cut and paste it. Full reference: **[docs/edit.md](docs/edit.md)** |
+| edit | `run edit [file]` | Full-screen 25×40 text editor — insert/overwrite modes, two-way scrolling, documents up to 4,096 lines and 64 KB, kept in the REU; saves back to the same file; `STOP+M` marks a selection, `STOP+Y`/`K`/`P` copy, cut and paste it; `STOP+U`/`R` undo and redo any change, a typing run or a paste as one step. Full reference: **[docs/edit.md](docs/edit.md)** |
 | maze | `run maze` | Animated maze renderer (relocatable, bundled) |
 | clock | `run clock` | CIA TOD clock at (0,0) on the shared screen (relocatable, bundled). It only *displays* the TOD, so set the time first with `time hhmmss [am\|pm]`; accurate only at 100% emulation speed, and it loses time under REU load — see **[docs/lib-time.md](docs/lib-time.md)** |
 | gfxdemo | `run gfxdemo [step]` | Spider-web line weave demo — `step` = line interval 1–25 (relocatable, bundled) |
@@ -591,11 +602,11 @@ is: **[docs/prolog.md](docs/prolog.md)**.
 ```
 format                     → format? y/n → y → formatted
 dir                        → basic.tsk   r $4d38
-                             boot.bat    r $0051
-                             commodo.mus w $06a4
-                             family.pl   r $02b9
+                             maze.tsk    r $0180
+                             clock.tsk   r $014a
+                             gfxdemo.tsk r $030a
                              ...
-                             178 file(s) $b4eff1 free
+                             178 file(s) $b4efe6 free
 type boot.bat              → the batch file's lines
 copy boot.bat myboot       → copied
 del myboot                 → deleted
@@ -604,7 +615,7 @@ del myboot                 → deleted
 - **Multi-bank data region** — 12KB in bank 5 plus 64KB per additional bank (24-bit capacity, `$F23000` at 256 banks); 512-entry root directory
 - **Data persists** across reboots — files survive `exit` + restart
 - **Deletion** marks entries deleted; `compact` reclaims the space
-- **Attributes** — a file can be read-only (`r` in `dir`; `del` and `rename` refuse it) and hidden (`attrib +h`; `dir` and BASIC's `DIR` leave it out, `dir /h` gives every entry a second access letter, `h` if hidden); the programs' work files are hidden
+- **Attributes** — a file can be read-only (`r` in `dir`; `del` and `rename` refuse it) and hidden (`attrib +h`; `dir` and BASIC's `DIR` leave it out, `dir /h` gives every entry a second access letter, `h` if hidden). The programs' work files are hidden, and so is `fonts.map`, the extension-to-font table `edit` reads (`pl prolog`: a `.pl` file opens in `prolog.fnt`)
 - See [docs/kernel.md](docs/kernel.md) for the kernel call API
 
 ---
@@ -706,6 +717,7 @@ describes the source files one by one.
 | [docs/lib-ipc.md](docs/lib-ipc.md) | `ipc.lib` call reference — `kIpcPost`/`kIpcPick`, the four byte channels and their 128-byte rings, and the four block channels of 256-byte REU frames |
 | [docs/lib-sprite.md](docs/lib-sprite.md) | `sprite.lib` call reference — `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`, the per-task sprite state, and what happens when the display changes hands |
 | [docs/lib-sprmult.md](docs/lib-sprmult.md) | `sprmult.lib` (lib 12) — hardware sprite multiplexing: sixteen virtual sprites on the VIC's eight slots, the sort, the split of overlapping sprites into parts, the per-frame schedule and the frame hook that re-parks the slots at each split; the demo task `run sprmult` |
+| [docs/lib-overlay.md](docs/lib-overlay.md) | `overlay.lib` (lib 13) — task overlays: `kOvInit` / `kOvChange`, the overlay files beside a task, and the window in its image an overlay is copied into |
 | [docs/lib-screen.md](docs/lib-screen.md) | `screen.lib` (lib 11) — `kShareScreen` and the other surface calls, out of the resident kernel |
 | [docs/lib-joy.md](docs/lib-joy.md) | `joy.lib` (lib 10) — the joystick in either control port, read around the keyboard scan, for the task that owns the display |
 | [docs/lib-mouse.md](docs/lib-mouse.md) | `mouse.lib` (lib 8) and the Commodore **1351** — the POT registers, the `$DC00` multiplexer select, the hold sequence, the `mtest` readout that settles them, and `mouseKind` |
@@ -780,7 +792,7 @@ For help, suggestions, or code contributions, contact **Besim Atalay** at [besim
 | **Signals** | 🟡 Designed | A pending-signal byte, a handler per task, `SIG_INT` (make a blocking call interruptible) and `SIG_CHLD` (tell a parent its child exited). Nothing is built. |
 | **Blocking I/O and device drivers** | 🟡 Designed | An interrupt that wakes a blocked task rather than a task polling. `TA_SLEEPING` is already the state a blocked task needs. |
 | **IEC / disk filesystem** | 🟡 Analyzed | Real `LOAD`/`SAVE` and the 1541 protocol over the serial bus, beside the REU filesystem. The only item that must stop multitasking. |
-| **Editor undo/redo** | 🟡 Designed | Undo and redo across every `edit` mutation, with the cursor returning to the change. An engine is parked outside the tree. |
+| **Editor undo history** | 🟡 Designed | `edit` has undo and redo for every change, with the cursor returning to it; its history is 32 KB, starts again after a bigger step, and clear cannot be undone. A deeper history and an undoable clear are what is left. |
 
 **The full list — every item with what it costs, what already exists to build on, and the
 order they are worth doing in — is [docs/future-improvements.md](docs/future-improvements.md).**
