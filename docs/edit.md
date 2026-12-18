@@ -53,7 +53,7 @@ Row 24 is the status bar, in reverse video, in five fields:
 
 | Columns | Shows |
 |---|---|
-| 0-10 | the filename, space-padded |
+| 0-10 | the filename, space-padded — `loading...` while the file is still being read, so a long load is not mistaken for a short document |
 | 11-21 | `l:NNNN c:NN` — the cursor's line and column, taken from the **document state**, not from the kernel cursor |
 | 23-25 | `INS` / `OVR` |
 | 27-31 | **the size the file will be** — characters plus a CR+NUL per line, less the trailing blank lines the save stops before, so a blank line counts as two bytes |
@@ -93,9 +93,27 @@ The STOP commands:
 
 **Prolog programs.** The shifted keys Prolog uses for `_`, `\`, `|`, `{`, `}` and `@`
 (SHIFT + `-`, `=`, `+`, `*`, up-arrow and `@`) are printable keys here too: the editor
-stores their codes as typed, and Prolog reads a saved `.pl` file with them. Run
-`setfont prolog` before `run edit` so they show as those characters (and `setfont
-gordon` afterwards); the table is in [prolog.md](prolog.md#the-keyboard-and-the-font).
+stores their codes as typed, and Prolog reads a saved `.pl` file with them. A `.pl`
+file opens in `prolog.fnt`, so they show as those characters (see *Fonts* below); the
+table is in [prolog.md](prolog.md#the-keyboard-and-the-font).
+
+### Fonts
+
+When the document's name has an extension that `fonts.map` lists, the editor installs
+that font while it runs and puts the previous one back when you quit. `fonts.map` is a
+hidden, read-only file the image ships with — `dir /h` lists it — made from
+[`charsets/fonts.map`](../charsets/fonts.map) when the image is built. One line per
+extension:
+
+```
+pl prolog
+```
+
+That line is the only one today: a `.pl` file opens in `prolog.fnt`. The font is the
+machine's, so the shell's screen shows it too while the editor runs (`prolog.fnt` differs
+from the OS font only in five codes). An editor stopped with `kill` leaves its font set;
+`setfont gordon` puts the OS font back. A new language's font is one more line in
+`charsets/fonts.map` (the machine reads the first 96 bytes, about a dozen lines).
 
 **F1/F3/F5/F7** switch the display back to the shell while the editor keeps running —
 that is what its display-ownership test is for (below). `kill <id>` is the way to get rid

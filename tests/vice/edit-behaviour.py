@@ -170,6 +170,23 @@ try:
     keys([STOP, "c"]); keys(["c"]); time.sleep(0.5)
     save(); quit_edit()
 
+    # --- 8. the font fonts.map gives an extension: .pl installs prolog.fnt while the
+    #        editor runs, and the font before it comes back on quit; .txt changes nothing ---
+    FONT_REC = 0x19DB
+    before = s.rd(FONT_REC, 3)
+    s.cmd("run edit eprog.pl", 4)
+    during = s.rd(FONT_REC, 3)
+    quit_edit()
+    after = s.rd(FONT_REC, 3)
+    s.cmd("run edit eplain.txt", 4)
+    plain = s.rd(FONT_REC, 3)
+    quit_edit()
+    s.log.append("-- font: .pl %s while open, %s after quit; .txt %s" % (
+        "switched" if during != before else "UNCHANGED",
+        "restored" if after == before else "NOT RESTORED",
+        "unchanged" if plain == before else "CHANGED"))
+    s.flush()
+
     # --- 7. (--big) a 60 KB file: load, edit top / middle / end, save ---
     if a.big:
         run_edit("ebig", 25.0)

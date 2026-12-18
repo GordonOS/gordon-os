@@ -36,16 +36,16 @@
    mtest.com   r $077d
    mouse.com   r $01e7
    ovltest.com r $06d3
-   26 file(s) $b4eff1 free
+   26 file(s) $b4efe6 free
 == dir *.mus
    seffsng.mus w $02d9
    syncmod.mus w $009e
    tambrn.mus  w $06b2
    tetris.mus  w $0366
    thetune.mus w $0200
-   16 file(s) $b4eff1 free
+   16 file(s) $b4efe6 free
 == attrib basic.msg
-   16 file(s) $b4eff1 free
+   16 file(s) $b4efe6 free
    attrib basic.msg
    basic.msg    read-only
 == del basic.msg (refused)
@@ -55,7 +55,7 @@
 == fsinfo
    ? basic.msg is read-only
    fsinfo
-   FS active  banks:$0100 size:$b4eff1
+   FS active  banks:$0100 size:$b4efe6
 == run basic
    gordon basic (ehbasic) v1.5
    65534 bytes free
@@ -99,13 +99,13 @@
    del basic.msg
    ? basic.msg is read-only
    fsinfo
-   FS active  banks:$0100 size:$b4eff1
+   FS active  banks:$0100 size:$b4efe6
    run basic
 == run sprdemo
 == shell after the F-key
    ? basic.msg is read-only
    fsinfo
-   FS active  banks:$0100 size:$b4eff1
+   FS active  banks:$0100 size:$b4efe6
    run basic
    run sprdemo
 == ps with a task

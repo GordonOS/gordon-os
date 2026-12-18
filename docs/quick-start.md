@@ -551,7 +551,8 @@ setfont c64low
 
 Bundled fonts: `gordon.fnt` (the default OS font), `prolog.fnt` (`gordon.fnt`
 with `_` at `$60` and `\` at `$A0`, the two characters the OS font lacks --
-`setfont prolog` shows them in `type` and `edit`), `c64low.fnt` (stock
+`setfont prolog` shows them in `type`; `edit` installs it by itself for a `.pl`
+file, from the hidden `fonts.map`), `c64low.fnt` (stock
 C64 lowercase/uppercase), and `c64uppr.fnt` (stock C64
 uppercase/graphics).
 

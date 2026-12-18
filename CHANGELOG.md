@@ -39,7 +39,11 @@ re-seeded.
   Before, the cursor was left off the screen and its blink inverted 8 bytes of
   whatever memory that row's address hit, which could hang the machine (Bug #255)
 - a 63 KB, 2,300-line file loads in about 30 seconds and saves in about 20 on a C64;
-  typing, moving and scrolling cost the same at any size
+  typing, moving and scrolling cost the same at any size. The filename field reads
+  `loading...` until the file is in
+- a document's extension picks its font: `fonts.map`, a hidden read-only file built
+  from `charsets/fonts.map`, pairs `pl` with `prolog`, so a `.pl` file opens in
+  `prolog.fnt` without `setfont`, and the font before it comes back on quit
 
 **Tasks**
 

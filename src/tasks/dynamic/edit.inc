@@ -60,7 +60,9 @@
 .const ED_LN     = 54            // 2: a line in hand (cascade, load, copy, save)
 .const ED_LN2    = 56            // 2: a second line (save's last non-blank, cut's count)
 .const ED_ANCLH  = 58            // 1: anchor line hi (ED_ANCL is the lo byte)
-.const ED_SPARE2 = 59            // 11: unused
+.const ED_FONTREST = 59          // 3: the font record to put back on exit
+.const ED_FONTON = 62            // 1: 1 = this editor installed a font
+.const ED_SPARE2 = 63            // 7: unused
 .const ED_WINBUF = 70            // 128: kReuReadAt window scratch
 .const ED_CASC   = 198           // 1: backspace cascade delete col +1 (0 = off)
 .const ED_TASKID = 199           // 1: own task slot (kSurfDisplayed gates)
@@ -200,7 +202,10 @@ edInitLine:
     jmp edInitFail
 edInitDone:
     jsr edDrawStatus             // status bar first -- visible during load
+    jsr edDrawLoading            // "loading..." over the name until the file is in
     jsr editLoad                 // load the file into records (blank if none)
+    jsr edDrawName               // the name back: the document is complete
+    jsr edFontPick               // the extension's font (fonts.map), while we run
     jsr edDrawSize               // refresh the size (drawn as 0 before load)
     jsr edDrawAll                // render the window
     jsr edSyncCursor
@@ -674,9 +679,271 @@ edNaOk:
     rts
 
 edQuit:
+    jsr edFontBack              // the font that was set before we started
     jsr stDropFiles             // the working files go; the block goes with the task
     lda #SYS_EXIT
     jsr syscall                 // exit -- never returns
+
+// --- edFontPick / edFontBack -- the font a document's extension asks for ---
+//  The machine's font is a three-byte kernel record (FONT_REC_LO..HI) naming a
+//  2 KB font file in the REU filesystem; the blitter reads the glyphs from there.
+//  fonts.map, a hidden read-only file the image is built with (charsets/fonts.map),
+//  pairs an extension with a font, one "<ext> <font>" line each (screen codes,
+//  CR+NUL ends a line). When the document's name ends ".<ext>" for a line of it,
+//  the editor installs <font>.fnt (the record only, under sei) and puts the
+//  record it found back when it quits -- the way GordonProlog switches to
+//  prolog.fnt. The font is machine-wide: the other screens show it meanwhile. A
+//  killed editor leaves it set; `setfont gordon` puts the OS font back.
+//  Startup only: ED_WINBUF is free then (the map record at +0, the map's first
+//  96 bytes at +16, the font's name at +112). Clobbers A, X, Y, kArg, kPtr, srcPtr.
+.const EFP_REC  = ED_WINBUF
+.const EFP_MAP  = ED_WINBUF + 16
+.const EFP_FONT = ED_WINBUF + 112
+edFontPick:
+    ldx #0                      // the name's length and its last dot
+    lda #$FF
+    ldy #ED_DIDX
+    sta (dataPtr),y
+efpLen:
+    txa
+    tay
+    lda (dataPtr),y
+    beq efpLenEnd
+    cmp #'.'
+    bne efpLenNext
+    txa
+    ldy #ED_DIDX
+    sta (dataPtr),y             // the last dot so far
+efpLenNext:
+    inx
+    cpx #12
+    bcc efpLen
+    rts                         // no terminator: not a name
+efpLenEnd:
+    txa
+    ldy #ED_DCNT
+    sta (dataPtr),y             // the length
+    ldy #ED_DIDX
+    lda (dataPtr),y
+    cmp #$FF
+    bne efpHaveDot
+    rts                         // no extension
+efpHaveDot:
+    clc
+    adc #1
+    sta (dataPtr),y             // ED_DIDX = the extension's first char
+    ldy #ED_DCNT
+    cmp (dataPtr),y
+    bcc efpOpen
+    rts                         // a name ending in a dot
+efpOpen:
+    lda #<edMapName             // fonts.map's record into EFP_REC
+    sta kArg
+    lda #>edMapName
+    sta kArg+1
+    lda dataPtr
+    clc
+    adc #EFP_REC
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    jsr kReuOpen
+    bcc efpRead
+    rts                         // no map: nothing to switch
+efpRead:
+    lda dataPtr                 // its first 96 bytes into EFP_MAP
+    clc
+    adc #EFP_REC
+    sta kArg
+    lda dataPtr+1
+    adc #0
+    sta kArg+1
+    lda #0
+    sta kArg+2
+    sta kArg+3
+    sta kArg+7
+    lda #96
+    sta kArg+6
+    lda dataPtr
+    clc
+    adc #EFP_MAP
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    jsr kReuReadAt
+    bcc efpReadOk
+    rts
+efpReadOk:
+    lda kArg+6
+    ldy #ED_TCHAR
+    sta (dataPtr),y             // the bytes read
+    ldx #0                      // X = the position in the map
+efpLine:
+    txa
+    ldy #ED_TCHAR
+    cmp (dataPtr),y
+    bcc efpLineGo
+    rts                         // the map is done: no line for this extension
+efpLineGo:
+    ldy #ED_DIDX                // compare the extension from its first char
+    lda (dataPtr),y
+    ldy #ED_TMPH
+    sta (dataPtr),y             // ED_TMPH = the name's index
+efpCmp:
+    ldy #ED_TMPH
+    lda (dataPtr),y
+    tay
+    lda (dataPtr),y             // the name's char (0 at its end)
+    beq efpExtEnd
+    pha
+    txa
+    clc
+    adc #EFP_MAP
+    tay
+    pla
+    cmp (dataPtr),y             // vs the map's char
+    bne efpSkip
+    inx
+    ldy #ED_TMPH
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    jmp efpCmp
+efpExtEnd:
+    txa                         // the map's extension must end here too
+    clc
+    adc #EFP_MAP
+    tay
+    lda (dataPtr),y
+    cmp #' '
+    bne efpSkip
+    inx                         // X = the font's name
+    lda #0
+    ldy #ED_DCNT
+    sta (dataPtr),y             // its length so far
+efpCopy:
+    txa
+    ldy #ED_TCHAR
+    cmp (dataPtr),y
+    bcs efpCopyEnd
+    txa
+    clc
+    adc #EFP_MAP
+    tay
+    lda (dataPtr),y
+    cmp #$0D
+    beq efpCopyEnd
+    pha
+    ldy #ED_DCNT
+    lda (dataPtr),y
+    cmp #7
+    bcc efpCopyPut
+    pla
+    rts                         // longer than a font name can be
+efpCopyPut:
+    clc
+    adc #EFP_FONT
+    tay
+    pla
+    sta (dataPtr),y
+    ldy #ED_DCNT
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    inx
+    jmp efpCopy
+efpSkip:                        // past the end of this line (its NUL)
+    txa
+    ldy #ED_TCHAR
+    cmp (dataPtr),y
+    bcc efpSkipGo
+    rts
+efpSkipGo:
+    txa
+    clc
+    adc #EFP_MAP
+    tay
+    lda (dataPtr),y
+    inx
+    cmp #0
+    bne efpSkip
+    jmp efpLine
+efpCopyEnd:
+    ldy #ED_DCNT
+    lda (dataPtr),y
+    bne efpName
+    rts                         // no font named
+efpName:
+    clc                         // append ".fnt" and the terminator
+    adc #EFP_FONT
+    tay
+    ldx #0
+efpExtLp:
+    lda edFntExt,x
+    sta (dataPtr),y
+    iny
+    inx
+    cpx #5
+    bcc efpExtLp
+    lda dataPtr                 // the font file
+    clc
+    adc #EFP_FONT
+    sta kArg
+    lda dataPtr+1
+    adc #0
+    sta kArg+1
+    jsr kReuFindFile
+    bcs efpRts                  // not there: the font stays
+    lda reuFsRemain+1
+    cmp #8                      // >= 2048 bytes (a 2 KB font)?
+    bcc efpRts
+    lda FONT_REC_LO             // the record to restore: what is in place now
+    ldy #ED_FONTREST
+    sta (dataPtr),y
+    lda FONT_REC_MID
+    iny
+    sta (dataPtr),y
+    lda FONT_REC_HI
+    iny
+    sta (dataPtr),y
+    php
+    sei
+    lda reuFsPtr
+    sta FONT_REC_LO
+    lda reuFsPtr+1
+    sta FONT_REC_MID
+    lda reuFsPtr+2
+    sta FONT_REC_HI
+    plp
+    lda #1
+    ldy #ED_FONTON
+    sta (dataPtr),y
+efpRts:
+    rts
+edFontBack:
+    ldy #ED_FONTON
+    lda (dataPtr),y
+    beq efbRts
+    php
+    sei
+    ldy #ED_FONTREST
+    lda (dataPtr),y
+    sta FONT_REC_LO
+    iny
+    lda (dataPtr),y
+    sta FONT_REC_MID
+    iny
+    lda (dataPtr),y
+    sta FONT_REC_HI
+    plp
+efbRts:
+    rts
+edMapName: .text "fonts.map"; .byte 0
+edFntExt: .text ".fnt"; .byte 0
 
 // --- edClear -- collapse the document to one blank line (keep the filename) ---
 //  Empties the store (its files stay, to be reused), inserts a blank line 0,
@@ -3266,6 +3533,24 @@ edFill:
     jsr edDrawHint              // hint
     rts
 
+// --- edDrawLoading -- "loading..." in the filename field (cols 0..10) ---
+//  A long file takes a while to load, and the window is drawn only once it is
+//  in: until then the bar says so, rather than showing the name over a blank
+//  window as if that were the document.
+edDrawLoading:
+    jsr edIsDisplayed
+    bcs edLoadingGo
+    rts
+edLoadingGo:
+    ldx #0
+    lda #<edLoadingMsg
+    sta kPtr
+    lda #>edLoadingMsg
+    sta kPtr+1
+    jsr edBlitString            // X = col after it
+    lda #11
+    jmp edBlitPad               // pad the field to col 11
+
 // --- edDrawName -- redraw the filename (cols 0..10) ---
 edDrawName:
     jsr edIsDisplayed
@@ -3854,6 +4139,7 @@ edDirFullMsg: .text "dir full"; .byte 0
 edLoadFailMsg: .text "load fail"; .byte 0
 edSaveFailMsg: .text "save fail"; .byte 0
 edTruncMsg: .text "truncated"; .byte 0
+edLoadingMsg: .text "loading..."; .byte 0
 
 editUse:  .text "? edit <filename>"; .byte 0
 

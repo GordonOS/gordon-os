@@ -291,7 +291,10 @@ It formats a fresh image and seeds, in this order:
    leaves the image; drop one in and it ships);
 4. `fscross.bin`, the bank-crossing fixture for the `fstest` self-test, placed so its
    test window spans a `$10000` wrap;
-5. `buildid` — the build stamp: the date and time this image was written. Digits and
+5. `fonts.map` — `charsets/fonts.map`'s `<extension> <font>` lines, hidden and read-only:
+   the font `edit` installs for a document with that extension
+   ([edit.md](edit.md#fonts));
+6. `buildid` — the build stamp: the date and time this image was written. Digits and
    punctuation only, because `type buildid` writes a file's bytes as they are. It changes
    on every build, so a rebuilt pair differs from the copies in the tree.
 

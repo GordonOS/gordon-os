@@ -226,6 +226,7 @@ does not hold the write half:
 | `c64uppr.fnt` | Stock C64 uppercase/graphics set (`setfont c64uppr`) |
 | `c64low.fnt` | Stock C64 lowercase/uppercase set (`setfont c64low`) |
 | `boot.bat` | Batch script run automatically at boot |
+| `fonts.map` | Hidden: the font `edit` installs for a file extension (`pl prolog`: a `.pl` file opens in `prolog.fnt`) |
 | `buildid` | The build stamp: the date and time the image was written, printed by `type buildid`. Digits and punctuation only, because `type` writes a file's bytes as they are |
 | `*.mus` | COMPUTE!'s Enhanced Sidplayer tunes, played by `sidplay` (`run sidplay tetris`) or through `sid.lib` directly. Sixteen ship: `commodo`, `fsonata`, `seffsng`, `tambrn` and `tetris` (the last is this repository's own three-voice arrangement of Korobeiniki), `katmand`, `immig` and `firstdt` from the Compute's Gazette Sid Collection, four of the archive's own examples — `ringmod`, `syncmod`, `layla` and `daytrip` — and the three six-voice pairs `axelf`, `jmsbnd` and `fuguegm`, each with its `.str` right channel; `thetune` is the editor's own small example. See `NOTICE` for each one's source. Base names ≤ 7 characters |
 | `*.bnr` | Custom-glyph banners drawn with `banner <name> <row> <col>` — every bundled `.bnr` is listed by `dir`. The bundled `logo320`, drawn at boot, is an image of ALF — see `NOTICE` |

@@ -1,0 +1,9 @@
+# fonts.map -- the font a file's extension asks for.
+#
+# One association per line: the extension (without its dot), a space, and the
+# font's base name (".fnt" is appended). tools/build-reu.ps1 seeds the lines,
+# without these comments and blank lines, as the hidden, read-only REU file
+# fonts.map; `edit` reads it when it opens a document, installs that font while
+# it runs and puts the previous one back when it quits. The machine reads the
+# first 96 bytes, so keep it to a dozen or so lines.
+pl prolog
