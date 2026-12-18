@@ -39,7 +39,7 @@ The CIA TOD registers give 4 BCD-ish bytes:
 | 1/10 s | 0–9 |
 | seconds | 0–59 |
 | minutes | 0–59 |
-| hours | 1–12, **bit 7 = AM/PM flag** (VICE convention: bit 7 set = AM, clear = PM) |
+| hours | 1–12, **bit 7 = PM flag** (set = PM, clear = AM, as the 6526 datasheet has it; 12 AM is `$12`, 12 PM is `$92`) |
 
 The kernel's `time`/`clock` commands are consumers; see also
 [`lib-fp.md`](lib-fp.md) style reference for the remaining libs.
@@ -64,18 +64,23 @@ sta somewhere
 ### `kSetTime` — set the clock
 
 - **Input:** `kArg` = 1/10 s, `kArg+1` = seconds, `kArg+2` = minutes,
-  `kArg+3` = hours (bit 7 = AM/PM).
+  `kArg+3` = hours (bit 7 = PM), all BCD.
 - **Output:** none (clock running when it returns).
-- **Clobbers:** A.
-- **Notes:** writing `$DC0B` stops the TOD clock; the final read of `$DC08`
-  restarts it.
+- **Clobbers:** A. (`X`, `Y` preserved.)
+- **Notes:** writing `$DC0B` stops the TOD clock; writing `$DC08` (tenths)
+  starts it again.
+- **12 o'clock:** a written hour 12 does not keep its PM flag (VICE stores
+  12 PM for both), so for hours `$12` or `$92` the routine starts the clock at
+  11:59:59.9 with the other flag, waits for it to roll over into the hour asked
+  for (about a tenth of a second), then writes minutes, seconds and tenths. If
+  the TOD does not tick, the wait ends after about a second.
 
 ```asm
-lda #12                 // 12 o'clock PM (bit 7 clear, VICE convention)
+lda #$92                // 12 o'clock PM (bit 7 set)
 sta kArg+3
-lda #34; sta kArg+2     // 34 minutes
-lda #56; sta kArg+1     // 56 seconds
-lda #0;  sta kArg       // 0 tenths
+lda #$34; sta kArg+2    // 34 minutes
+lda #$56; sta kArg+1    // 56 seconds
+lda #0;   sta kArg      // 0 tenths
 jsr kSetTime
 ```
 
@@ -105,7 +110,7 @@ emulated clock:
 - **Nothing initialises the TOD.** No kernel code writes it — the only writer in
   the tree is `kSetTime` — so a task that displays the time (the `clock` task, or
   `time` with no arguments) shows a meaningful value only after
-  `time hh:mm[:ss] [am|pm]` has set it.
+  `time hhmmss [am|pm]` has set it.
 - **100% emulation speed only.** It is accurate only while the CPU runs at 100%;
   any other VICE `-speed` value makes the displayed time drift against the wall
   clock.

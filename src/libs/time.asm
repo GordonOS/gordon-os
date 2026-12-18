@@ -44,49 +44,74 @@ timeLibGet:
     rts
 
 timeLibSet:
-    lda kArg+3                  // hours (bit 7 = AM/PM)
-    sta $dc0b                   // stop clock, load hours
+    lda kArg+3                  // hours (bit 7 = PM)
+    and #$7f
+    cmp #$12
+    beq tlsTwelve
+    lda kArg+3
+    sta $dc0b                   // hours: stops the clock
+tlsRest:
     lda kArg+2
     sta $dc0a                   // minutes
     lda kArg+1
     sta $dc09                   // seconds
     lda kArg
-    sta $dc08                   // 1/10 sec
-    lda $dc08                   // read to restart TOD clock
+    sta $dc08                   // 1/10 sec: starts the clock
     rts
+//  12 o'clock. A written 12 does not keep its AM/PM flag (VICE stores 12 PM for both),
+//  so the clock starts at 11:59:59.9 with the other flag and rolls over into the 12
+//  asked for; minutes, seconds and tenths are written once it has. A clock that does
+//  not tick ends the wait after about a second.
+tlsTwelve:
+    txa
+    pha
+    tya
+    pha
+    lda kArg+3
+    eor #$83                    // $12 | flag -> $11 | the other flag
+    sta $dc0b
+    lda #$59
+    sta $dc0a
+    sta $dc09
+    lda #$09
+    sta $dc08                   // runs from 11:59:59.9
+    ldx #0
+    ldy #0
+tlsWait:
+    lda $dc0b                   // hours: latches the read registers
+    bit $dc08                   // tenths: releases the latch
+    cmp kArg+3
+    beq tlsRolled
+    dex
+    bne tlsWait
+    dey
+    bne tlsWait
+tlsRolled:
+    pla
+    tay
+    pla
+    tax
+    jmp tlsRest
 
 timeLibPrint:
     php; sei                    // atomic: prevent preemption during build
     stx timeLibCol              // blit column (input X)
     sty timeLibRow              // blit row (input Y)
     jsr timeLibGet              // lib-internal call (relocated via fixup)
-    lda kArg+3                  // full hours (bit 7 = PM flag)
-    pha                         // save for AM/PM check later
-    and #$7f                    // mask PM flag for byteToHex
-    sta kArg+3                  // store masked hours
-    lda #<timeLibBuf; sta kPtr; lda #>timeLibBuf; sta kPtr+1
-    lda kArg+3; jsr timeLibBcd  // "12" -> timeLibBuf+0
-    lda #':'; sta timeLibBuf+2
-    lda #<(timeLibBuf+3); sta kPtr; lda #>(timeLibBuf+3); sta kPtr+1
-    lda kArg+2; jsr timeLibBcd  // "34" -> timeLibBuf+3
-    lda #':'; sta timeLibBuf+5
-    lda #<(timeLibBuf+6); sta kPtr; lda #>(timeLibBuf+6); sta kPtr+1
-    lda kArg+1; jsr timeLibBcd  // "56" -> timeLibBuf+6
-    // append " AM" or " PM"
-    pla                         // original hours (bit 7 = PM flag)
-    bpl timeLibPm               // bit 7 clear -> PM (VICE CIA convention)
+    ldx #0
+    lda kArg+3                  // hours (bit 7 = PM)
+    and #$7f
+    jsr timeLibBcd              // "12" -> timeLibBuf+0
+    lda kArg+2
+    jsr timeLibBcd              // "34" -> timeLibBuf+3
+    lda kArg+1
+    jsr timeLibBcd              // "56" -> timeLibBuf+6
     lda #'A'
-    bne timeLibStore            // always taken
-timeLibPm:
+    bit kArg+3
+    bpl timeLibAm               // bit 7 set -> PM
     lda #'P'
-timeLibStore:
+timeLibAm:
     sta timeLibBuf+9
-    lda #' '
-    sta timeLibBuf+8
-    lda #'M'
-    sta timeLibBuf+10
-    lda #0
-    sta timeLibBuf+11
     // blit "HH:MM:SS AM/PM" at (col+i, row) -- kBlitChar has no cursor
     // advance and no char-shadow mirror, so the clock never moves the
     // shell's cursor nor pollutes its shadow.
@@ -94,39 +119,36 @@ timeLibStore:
     sta timeLibIdx
 timeLibBlit:
     ldy timeLibIdx
-    lda timeLibBuf,y            // char (screen code; NUL at index 11)
-    beq timeLibDone
-    pha                         // save char (kBlitChar clobbers A,X,Y)
-    tya                         // i
+    tya
     clc
-    adc timeLibCol              // col + i
+    adc timeLibCol
     tax                         // X = col + i
-    lda timeLibRow              // row
-    tay                         // Y = row
-    pla                         // A = char
-    jsr kBlitChar               // blit at (X,Y)
+    lda timeLibBuf,y            // char (screen code)
+    ldy timeLibRow              // Y = row
+    jsr kBlitChar               // blit at (X,Y); clobbers A, X, Y
     inc timeLibIdx
     lda timeLibIdx
     cmp #11
     bcc timeLibBlit
-timeLibDone:
     plp                         // restore original interrupt state
     rts
 
 // --- timeLibBcd -- the two decimal digits of BCD byte A, as screen codes, at
-//     (kPtr) and (kPtr)+1. The TOD registers are BCD, so each nibble is 0-9, and
-//     the screen codes for '0'-'9' are $30-$39. Clobbers A, Y.
+//     timeLibBuf+X and +X+1, then X += 3 (past the separator that follows). The
+//     TOD registers are BCD, so each nibble is 0-9, and the screen codes for
+//     '0'-'9' are $30-$39. Clobbers A.
 timeLibBcd:
     pha
     lsr; lsr; lsr; lsr          // tens
     ora #$30
-    ldy #0
-    sta (kPtr),y
+    sta timeLibBuf,x
     pla
     and #$0f                    // units
     ora #$30
-    iny
-    sta (kPtr),y
+    sta timeLibBuf+1,x
+    inx
+    inx
+    inx
     rts
 
 timeLibIdx:
@@ -136,5 +158,5 @@ timeLibCol:
 timeLibRow:
     .byte 0
 timeLibBuf:
-    .fill 12, 0
+    .text "00:00:00 AM"         // the separators, the space and the M stay put
 .label timeLibEnd = *

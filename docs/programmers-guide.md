@@ -2532,7 +2532,7 @@ The shell (slot 1) is the interactive shell. Type a command and press RETURN. A 
 | `resume` | `resume <id>` | Resume a paused task |
 | `prio` | `prio <id> <0-5>` | Set priority; `0` pauses, `1-5` = CPU weight (values >5 clamp to 5) |
 | `view` | `view <id>` | Switch the display and keyboard focus to a task's screen |
-| `time` | `time` / `time hhmmss[am\|pm]` | Show the clock, or set it (6 digits, optional am/pm) |
+| `time` | `time` / `time hhmmss[am\|pm]` | Show the clock, or set it (6 digits; 12-hour with am/pm, 24-hour without) |
 | `cls` | `cls` | Clear the shell screen |
 | `exit` | `exit` | Terminate this shell session (frees its screen) |
 

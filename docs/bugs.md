@@ -19,6 +19,36 @@
 # ACTIVE BUGS
 
 
+## Bug #254 — `time` and `clock` showed AM as PM and PM as AM, and `time` could not set 12 AM 🔴 ✅ FIXED (2026-12-18)
+
+**Symptom.** `time 030000pm` printed `03:00:00 AM` on the next `time`, and `clock` showed
+the same; `time 030000am` printed PM. `time 120000am` set noon, `time 120000pm` printed
+`12:00:00 AM`, and the documented 24-hour example `time 235959` stored hour `$23`, which is
+not a 12-hour value.
+
+**Root cause.** Two halves of the clock disagreed about the TOD's hours bit 7. The `time`
+command wrote it as the 6526 datasheet does (set = PM, the fix of Bug #11), and the TOD in
+VICE counts that way (11:59:59 PM rolls over to `$12`, 12 AM), but `printTime` in
+`time.lib` printed bit 7 set as AM. Separately, a written hour 12 does not keep its flag:
+VICE stores `$92` (12 PM) for both `$12` and `$92`, so midnight could not be written at
+all. Without a suffix the command passed any two digits through, 13-23 included.
+
+**Fix.**
+
+- `printTime` prints bit 7 set as PM.
+- `kSetTime` reaches 12 o'clock by rollover: it starts the clock at 11:59:59.9 with the
+  other flag, waits for the hours to read back as asked (giving up after about a second if
+  the TOD does not tick), then writes minutes, seconds and tenths. X and Y are preserved.
+- `time` accepts the suffix after a space as well as directly, reads hours without a
+  suffix as 24-hour (00-23), and refuses hours, minutes or seconds out of range.
+- `printTime` keeps its separators in a fixed `"00:00:00 AM"` buffer and indexes it with X,
+  which keeps `time.lib` at one pool page (234 bytes of code).
+
+**Tests.** `tests/vice/time-ampm.py` sets thirteen times (12-hour with and without the
+space, 24-hour, both 12 o'clocks, 12:34 AM and PM), reads `$DC0B` with no side effects and
+the line `time` prints, checks seven refused arguments and both rollovers from 11:59:59;
+22 checks, exit 1 on any failure.
+
 ## Bug #253 — a long session filled the 704-byte instance heap with sizes nothing asked for again, so `run prolog` said `? instance heap full` 🟡 ✅ FIXED (2026-12-16)
 
 **Symptom.** After a session that had run `basic`, a `musedit` pair and the shell's own

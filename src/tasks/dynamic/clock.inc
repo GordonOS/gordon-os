@@ -13,7 +13,7 @@
 //  WARNING: THIS TASK KEEPS NO CLOCK. It displays the CIA #1 TOD registers, and
 //  nothing in the kernel initialises them -- the only writer in the tree is
 //  `time`'s kSetTime -- so the display is meaningful only after
-//  `time hh:mm[:ss] [am|pm]` has set it.
+//  `time hhmmss [am|pm]` has set it.
 //  WARNING: ACCURACY. The TOD is the emulated machine's time base:
 //    * accurate only while the CPU runs at 100% -- any other VICE `-speed` value
 //      makes the displayed time drift;

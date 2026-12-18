@@ -54,7 +54,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
-| **F2 Ultimate** | investigate the Command Interface first | n/a | persistence and a real-time clock |
+| **F2 Ultimate** | a UCI helper and two command options (`sync`, `time ult`); **0 kernel bytes** | yes — command tasks only; untestable without a C64 Ultimate beyond a mock | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
 
 ---
@@ -860,20 +860,105 @@ broken invariant.
 
 - [ ] Implemented and tested.
 
-**Effort:** Investigate first — what the hardware can do decides whether there is an item.
+**Effort:** Small to medium: two command options and a shared helper, **0 kernel bytes**. No
+C64 Ultimate is available to the project, so the work is built on the firmware documentation
+and tested against a mock; only a run on the hardware confirms it.
 
 **Problem.** On the Ultimate, REU contents are lost at power-off unless the user saves the
 REU from the Ultimate menu ([README "Persistence"](../README.md)). There is also no
 real-time clock: `time` has to be set by hand.
 
-**Investigate first.** The Ultimate's Command Interface (registers at `$DF1C-$DF1F` when
-enabled) offers file access and, on some firmware, the real-time clock. Confirm what the C64
-Ultimate supports, whether it coexists with the REU's registers at `$DF00-$DF0A`, and
-whether a saved file can replace the 16 MB preload image (writing only the used part would
-need the preload to accept a shorter file).
+**What the hardware offers.** The Ultimate Command Interface (UCI) is documented for every
+product from the 1541 Ultimate-II to the Commodore 64 Ultimate
+([core architecture](https://1541u-documentation.readthedocs.io/en/latest/uci/core_uci_architecture.html),
+[DOS target](https://1541u-documentation.readthedocs.io/en/latest/uci/ultimate_dos_target.html),
+[control target](https://1541u-documentation.readthedocs.io/en/latest/uci/control_target.html)).
 
-**If it works.** A `sync` command that writes the REU image to USB, and setting the TOD
-clock from the RTC at boot (in the boot batch).
+- **Registers.** `$DF1B-$DF1F`, above the REU's `$DF00-$DF0A`; nothing in GordonOS uses
+  `$DF1x`. The user turns the interface on in the Ultimate's settings ("Command Interface").
+  - `$DF1C` write: control. Bit 0 push command, bit 1 data accepted, bit 2 abort, bit 3
+    clear error.
+  - `$DF1C` read: status. Bits 5:4 state (00 idle, 01 busy, 10 last data, 11 more data),
+    bit 6 status available, bit 7 data available.
+  - `$DF1D` write: command bytes. Read: identification, `$C9` (`$49` with the completion
+    IRQ enabled), which is the presence probe. VICE does not emulate the UCI, so the probe
+    fails there and the commands report that there is no interface.
+  - `$DF1E` read: response data. `$DF1F` read: status text (`00,OK` and so on).
+- **Handshake.** Write the command to `$DF1D` (first byte = target), set push, poll until
+  the state leaves busy, read `$DF1E`/`$DF1F` while their flags are set, then write data
+  accepted. A command or a response is at most 896 bytes.
+- **Saving the REU.** The Ultimate's own processor reads REU memory and writes the file;
+  the C64 only polls.
+  - Control target: `$04 $09 <filename>` saves the whole REU to the file, as the menu's
+    "Save REU Memory" does. The response is a 4-byte count; statuses include `84,REU NOT
+    ENABLED` and `85,REU FILE CANNOT BE OPENED`.
+  - DOS target: open with `$01 $02 $0E <filename>`, then `$01 $22 <addr:4> <len:4>` saves
+    any range, then `$01 $03` closes. The top byte of the length is ignored, so the whole
+    16 MB takes two calls.
+- **The clock.** DOS target `$01 $26 $00` returns `yyyy/mm/dd hh:mm:ss` in ASCII (DOS
+  target 1.2 or later). It reads the Ultimate's clock as set in its menu; whether the C64
+  Ultimate keeps it with a battery or sets it from the network is not documented.
+
+**Plan.** Everything goes in command tasks; the kernel has 10 bytes free and needs none of
+this.
+
+1. **A UCI helper** shared by both commands: probe, send, wait, read the response and the
+   status, acknowledge. A busy wait yields, and a time limit turns a missing or stuck
+   interface into an error message rather than a hang.
+2. **`sync`** sends `$04 $09` with the preload image's path (default `/Usb0/REU.bin`,
+   the README's path; an argument overrides it) and prints the status text.
+   - **Consistency.** The save copies the REU as it stands, so no filesystem write may be
+     in flight. `sync` holds the same serialisation the filesystem's writers use for the
+     whole save, or refuses while one is running. The top banks (workspace, IPC, undo,
+     malloc shadow) are saved too; boot already accepts an image saved from the menu with
+     them in it.
+   - **Time.** Writing 16 MB to USB is expected to take tens of seconds, so `sync` prints a
+     line before it starts.
+   - Saving only the used part with the DOS target is not planned: it needs REU Preload to
+     accept a file shorter than 16 MB, which cannot be checked without the hardware, and it
+     gains little because the volatile banks sit at the top.
+3. **`time ult`** reads `$01 $26 $00` and hands the `hh:mm:ss` part to the same 24-hour
+   path `time hhmmss` uses (00-23 to the TOD's 12-hour BCD with bit 7 = PM), which sets
+   the clock through `kSetTime`. `boot.bat` gets a `time ult` line, which does nothing
+   visible where there is no interface.
+
+**Assumptions the code makes**, each to be confirmed on a C64 Ultimate:
+
+- the interface is present when `$DF1D` reads `$C9` or `$49`, and works alongside the REU;
+- the documented command bytes and response formats match the shipped firmware;
+- `$04 $09` writes a file that REU Preload accepts, and the C64 can keep polling while it
+  runs;
+- the path `/Usb0/REU.bin` is how the firmware names the first USB drive;
+- the clock text is local time.
+
+**The TOD's 12 o'clock.** The TOD follows the 6526 datasheet (hours bit 7 = PM), but a
+written hour 12 does not keep its flag: VICE stores 12 PM for both. `kSetTime` therefore
+reaches either 12 o'clock by rollover from 11:59:59.9 ([lib-time.md](lib-time.md)), which
+works whatever a real CIA does with a written 12; `tests/vice/time-ampm.py` covers it in
+VICE, and a C64 Ultimate run confirms it on the hardware.
+
+**Tests.** A py65 mock of `$DF1C-$DF1F` that answers the documented handshake, covering:
+`sync` sends the expected bytes and reports a status; `time ult` converts sample times,
+including 00:xx, 12:xx and 23:xx; both report "no command interface" when the probe fails;
+a stuck busy state ends in the time-limit error.
+
+**Done when** both commands pass the mock tests, and a run on a C64 Ultimate saves an image
+that boots with the saved files and sets the clock at boot.
+
+**References.** The Ultimate documentation this item is built on; it covers the products from
+the 1541 Ultimate-II to the Commodore 64 Ultimate:
+
+- [Core UCI Architecture](https://1541u-documentation.readthedocs.io/en/latest/uci/core_uci_architecture.html):
+  the registers at `$DF1B-$DF1F`, the control and status bits, the handshake, the queue sizes
+  and the targets, and the products the interface runs on.
+- [Ultimate DOS Target](https://1541u-documentation.readthedocs.io/en/latest/uci/ultimate_dos_target.html):
+  `OPEN_FILE`, `CLOSE_FILE`, `SAVE_REU` (`$22`), `LOAD_REU` (`$21`), `GET_TIME` (`$26`) and
+  `SET_TIME` (`$27`), with their parameters, responses and the DOS versions that added them.
+- [Control Target](https://1541u-documentation.readthedocs.io/en/latest/uci/control_target.html):
+  `SAVE_REU` (`$04 $09`) and `LOAD_REU` (`$04 $08`) by filename, their statuses, and the
+  commands that only the Ultimate 64 family and the Commodore 64 Ultimate have.
+- [README "Persistence"](../README.md): saving the REU from the Ultimate menu, and the REU
+  Preload settings that `sync` writes for.
 
 ---
 
@@ -1098,7 +1183,7 @@ the ids do not sort.
 | **5** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **6** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
 | **7** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
-| **8** | Ultimate persistence and clock (F2) | investigate the Command Interface first | Two long-standing gaps, if the hardware allows it |
+| **8** | Ultimate persistence and clock (F2) | 0 kernel bytes; command tasks and a mock-tested UCI helper | Two long-standing gaps; the Command Interface documents both, and only a run on a C64 Ultimate confirms them |
 | **9** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **10** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
 | **11** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |

@@ -112,6 +112,7 @@ python tests/vice/shell-fscheck.py  --image temp/REU-test.bin
 python tests/vice/fine-scroll.py --image temp/REU-test.bin --seconds 10
 python tests/vice/frame-hook.py --image temp/REU-test.bin
 python tests/vice/raster-split.py --image temp/REU-test.bin
+python tests/vice/time-ampm.py --image temp/REU-test.bin
 python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png temp/grknoid.png
 ```
 
@@ -133,6 +134,7 @@ python tests/vice/shot.py    --image temp/REU-test.bin --scene grknoid --png tem
 | `fine-scroll.py` | the B2 demos -- `ticker`, `ticker v`, `pan`, `pan h`, `pan v` -- each alone and beside `spirog`, which draws all the time; between the two, 8 switches to the shell and back; `q`. `--only "pan v"` runs one, `--seconds` sets each measurement's length | the coarse steps per measurement and how many were late (a row written after the beam reached it: that frame tears) -- 0 on a working build; the demo's border modes while displayed, the standard bits on the shell's screen, and the shell's screen keeping its lines; then `ticker` and `pan v` at once, each keeping its own border modes and stepping across switches (`--only two`); it exits 1 on any failure |
 | `frame-hook.py` | two 4-byte frame hooks (`inc` a counter each) in gfx.lib's scratch block (`$FF00`), the shell's and `spirog`'s; `help`; `run spirog`; back to the shell; the shell's `taskHookHi = 0` | each hook's calls against `frameCount`: equal while its task is displayed, 0 while the other's is, 0 for both once the hooks are cleared |
 | `raster-split.py` | a probe hook (`$FF00`) asks for a split at lines 60, 100, 150, 200 and 240 and records the line it runs on -- on the idle shell, then on BASIC printing and scrolling non-stop | every split reaches the hook on its line or the one before; it exits 1 on any failure (with `splitGate` disabled, BASIC's transfers make about one split in ten land 2-16 lines late) |
+| `time-ampm.py` | `time` with 12-hour arguments (with and without a space before `am`/`pm`), 24-hour arguments, both 12 o'clocks, seven out-of-range arguments, and 11:59:59 AM and PM left to roll over; after each it reads the TOD hours (`$DC0B`, no side effects) and the line `time` prints | the stored hours follow the 6526 datasheet (bit 7 = PM), the printed AM/PM matches them, and bad arguments print the usage line; it exits 1 on any failure |
 | `shot.py` | one scene, then an exit screenshot | look at the PNG; compare two builds side by side |
 
 The log holds the screen after each step (`==` lines) and the direct probes (`--`

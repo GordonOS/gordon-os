@@ -762,7 +762,7 @@ run prolog family      ← GordonProlog, with the family sample loaded
   switches to a new filename after the save succeeds, and `STOP+M`/`Y`/`K`/`P`
   add mark-mode selection with copy, cut and paste.
   Full reference: [edit.md](edit.md)
-- **`maze`** / **`clock`** — relocatable demo tasks; **maze** is re-runnable and exits on `q`. **clock** only displays the CIA #1 TOD, so run `time hh:mm[:ss] [am|pm]` first; it is accurate only at 100% emulation speed, and it loses time under REU load — see [lib-time.md](lib-time.md)
+- **`maze`** / **`clock`** — relocatable demo tasks; **maze** is re-runnable and exits on `q`. **clock** only displays the CIA #1 TOD, so run `time hhmmss [am|pm]` first; it is accurate only at 100% emulation speed, and it loses time under REU load — see [lib-time.md](lib-time.md)
 - **`gfxdemo`** — spider-web line weave (four symmetric corner fans of `kLine`), drawn once then idling, yielding every frame so the OS stays responsive; **re-runnable**, and **`q` exits** (it polls the keyboard on every yield, so the key is picked up promptly — a background demo cannot steal your keystrokes, because the poll is focus-guarded). Takes an optional step arg: `run gfxdemo 3` = tight weave, `run gfxdemo 20` = loose (default 5)
 - **`hnydemo`** — `run hnydemo` draws a multicolour holiday tree with a diamond topper and colour-changing lights, with asterisks for snow drifting in and out at random, then writes "Season's Greetings" across the bottom two rows once the tree is up. It plays the bundled `fuguegm` pair — Bach's G minor fugue, one half on each SID chip, from a thread child — while it is up; `q` exits. Single instance — it holds `sid.lib` and the machine has one player, so a second `run hnydemo` is refused.
 - **`spirog`** — integer spirograph: a hypotrochoid traced segment by segment with `kLine` from a 256-entry sine table and four 8x8 multiplies per point (no floating point), so it draws quickly and **closes exactly**. `run spirog <R> <r> <d> [col]` gives the ring radius, the rolling circle's radius (`R` must exceed `r`) and the pen offset; colour 1-15. `R`, `r` and `d` above 127 are clamped, and the figure is scaled down to fit the bitmap, so nothing ever draws off-screen. No arguments draws an 80/35/45 rosette, and `run spirog 1`-`9` picks one of nine presets, each sized to use the full screen height. `run spirog 10` switches to **multicolour** and draws **25 random presets** at random sizes and positions, each in one of three colours picked at random for the whole screen, then idles. **`q` exits**, from the drawing or once idle; **re-runnable**
@@ -1266,22 +1266,23 @@ time
 
 ### `time hhmmss [am|pm]`
 
-Set the clock. The `am`/`pm` suffix is optional (defaults to AM).
+Set the clock: six digits, then an optional `am` or `pm`, with or without a space
+before it. With the suffix the hours are 12-hour (01-12); without it they are
+24-hour (00-23, where 00 is 12 AM and 12 is 12 PM). Anything out of range prints
+`? time: use hhmmss [am/pm]`.
 
 ```
 time 013015pm
 ```
 
 ```
-01:30:15 PM
-```
-
-```
-time 235959
-```
-
-```
 time set
+```
+
+`time` then shows `01:30:15 PM`. The same time in 24-hour form:
+
+```
+time 133015
 ```
 
 ### `cls`
