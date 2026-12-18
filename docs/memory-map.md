@@ -710,14 +710,14 @@ while alive â€” the eager ones its `libMask` names plus the lazy ones it loads â
 
 | Library | Code | Pool pages |
 |---|---|---|
-| `time.lib` | 233 B | 1 |
+| `time.lib` | 234 B | 1 |
 | `fsread.lib` | 413 B | 2 |
 | `fswrite.lib` | 2046 B | 8 |
 | `gfx.lib` | 6314 B | 25 |
 | `fp.lib` | 1969 B | 8 |
-| `string.lib` | 1155 B | 5 |
+| `string.lib` | 1172 B | 5 |
 | `sid.lib` | 4350 B | 17 |
-| `ipc.lib` | 1088 B | 5 |
+| `ipc.lib` | 1132 B | 5 |
 | `sprite.lib` | 230 B | 1 |
 | `mouse.lib` | 251 B | 1 |
 | `joy.lib` | 99 B | 1 |

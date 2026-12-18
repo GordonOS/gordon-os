@@ -7,7 +7,7 @@
 ## Why
 
 <!-- the bug or the need; link the issue. If it fixes a bug that was not already
-     documented, add it to docs/bugs.md with its root cause and a transferable rule. -->
+     documented, add it to the top of "Fixed bugs" in docs/bugs-archive.md with its root cause and a transferable rule. -->
 
 ## Machine-visible effect
 
@@ -25,4 +25,4 @@
 - [ ] `docs/` updated where the change alters behaviour, a number or a documented fact
 - [ ] No history in comments (Rule 14): no bug numbers, dates, plan steps, "used to"
 - [ ] Comments are plain 7-bit ASCII (Rule 19); no non-ASCII inside a `.text` string
-- [ ] A fixed bug has its `docs/bugs.md` entry, with a transferable rule
+- [ ] A fixed bug has its `docs/bugs-archive.md` entry, with a transferable rule (and has left `docs/bugs.md` if it was open there)

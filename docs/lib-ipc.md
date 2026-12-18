@@ -19,7 +19,7 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
 | Call indices | 33–34 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kIpcPost` (`$FF84`), `kIpcPick` (`$FF87`) |
 | Source | `src/libs/ipc.asm` |
-| Pool footprint | **5 pages** (1088 bytes of code, 29 fixups) |
+| Pool footprint | **5 pages** (1132 bytes of code, 31 fixups) |
 | REU footprint | **64KB** — bank 250 (`REU_IPC_BASE`), held out of the FS data region |
 | Caller ZP | **none** — no zero page is needed or claimed |
 | Clobbers | A, X, Y and `kPtr`/`kPtr+1` (see below) |

@@ -175,7 +175,7 @@ the trigger; nothing writes `$DF09`, and none of them is a verify. The leftover 
 bit is harmless to every later poll, because each poll follows its own trigger, which has
 also finished by then. Verified in VICE (`ipctest` PASS, `fstest` ok, a tune keeping time
 while two other tasks force a switch on every tick); see
-[bugs.md](bugs.md) for the earlier finding that removing the scheduler's stack-transfer waits
+[bugs-archive.md](bugs-archive.md) for the earlier finding that removing the scheduler's stack-transfer waits
 changed nothing. Confirm on any new REU implementation (an FPGA REU such as the C64
 Ultimate's) before relying on it there.
 
@@ -476,7 +476,7 @@ This corresponds to physical REU address `$51234`.
 > and one at `$80000` lands at `$00000`, which makes the fault look like it depends on the
 > data. Clamp every transfer to the end of its bank and start the next one with its bank
 > written whole. GordonOS clamps at the primitive (`reuDmaRange`, `fsxWriteRange`,
-> `fsxCreateZero`, `reuDma8`) and in `compact`'s move (`cmvBank`); `docs/bugs.md` #244 is
+> `fsxCreateZero`, `reuDma8`) and in `compact`'s move (`cmvBank`); `docs/bugs-archive.md` #244 is
 > what one missed clamp did to every file sitting across a 512 KB step.
 
 ---

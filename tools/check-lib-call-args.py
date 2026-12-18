@@ -13,7 +13,7 @@ to play silently before the music is heard) arrived with musedit's streamed play
 musedit set it, and the other five call sites -- sidplay's two, godzi, gortris,
 grknoid -- kept setting only `kArg` .. `kArg+3`. Those players fast-forwarded a
 garbage number of jiffies, so every tune started part-way in, and it looked like a
-player bug until the call sites were read (docs/bugs.md #211).
+player bug until the call sites were read (docs/bugs-archive.md #211).
 
 Add an entry to ENTRIES when a routine gains a kArg-block input. The lookback stops
 at the routine's own label, so a store that belongs to an earlier call cannot

@@ -506,7 +506,7 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > own 128-byte ring in the library's **own data** (`X` selects the channel):
 > the kernel pays nothing for IPC at all, because there is no syscall, no kernel
 > buffer and no resident code beyond the two 3-byte stubs, and the rings sit in
-> the pool with the library (it is 1,088 bytes / 29 fixups, so **5 pool pages**).
+> the pool with the library (it is 1,132 bytes / 31 fixups, so **5 pool pages**).
 >
 > ⚠️ **One producer and one consumer *per channel*, by contract.** `kIpcPost` is
 > the only writer of that channel's `ipcHead` and `kIpcPick` the only writer of

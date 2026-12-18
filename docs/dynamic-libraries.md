@@ -41,7 +41,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 > **one copy shared by every task that declares the lib** — the same property
 > that makes `sidOwner` in `sid.lib` work — so the library is a mailbox between
 > task pairs rather than a code-sharing device. It is also the clearest example
-> of what that costs: **1,088 bytes of code and 29 fixups across 5 pool pages**,
+> of what that costs: **1,132 bytes of code and 31 fixups across 5 pool pages**,
 > of which 512 are the rings themselves. Full reference:
 > [`lib-ipc.md`](lib-ipc.md).
 

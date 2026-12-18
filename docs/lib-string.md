@@ -9,7 +9,7 @@ jump-table entry.
 | Lib id | 4 (`LIB_STRING`, `libMask` `$0010`) |
 | Entries | 8 |
 | Load policy | lazy |
-| Size | 1,155 B of code — 5 pool pages |
+| Size | 1,172 B of code — 5 pool pages |
 | Source | `src/libs/string.asm` |
 | Kernel entry points | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, `kByteToHex`, `kHexDigit`, `kNibbleToHex`, `kReadString` |
 

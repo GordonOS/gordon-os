@@ -345,13 +345,6 @@ then activate it and install their packages:
 python -m pip install Pillow imageio-ffmpeg py65
 ```
 
-`imageio-ffmpeg` is the recommended FFmpeg because it **vendors a static binary** — no
-system install, no `PATH` edit, no administrator prompt. `py65` is needed only by
-`dis6502-linear.py`, the disassembler cross-check; the generators and the build do
-not import it. On a machine that already has
-one, `winget install Gyan.FFmpeg` / `brew install ffmpeg` / `sudo apt install ffmpeg`
-works just as well.
-
 Per-OS install commands for every tool above — including **PowerShell 7**, which
 the build scripts need on Linux/macOS — are in
 **[docs/quick-start.md](docs/quick-start.md)** → *Option 2: Build from source* →
@@ -361,15 +354,11 @@ The whole environment — what each tool is for, the three build stages, the fil
 configure them and the gates that fail the build — is
 **[docs/development.md](docs/development.md)**.
 
-**VS Code extensions.** The repo ships `.vscode/extensions.json`, so VS Code
-offers these the first time you open the folder (Extensions view →
-*Recommended*):
-
-| Extension | Why |
-|---|---|
-| `rosc.vs64` | **Required** — the C64 development environment: KickAssembler + Ninja + VICE integration, and the source of the `vs64.*` tool paths below. It supplies the build task and the F5 launch flows |
-| `captainjinx.kickass-c64` | KickAssembler syntax highlighting for `.asm`/`.inc` (the sources) |
-| `ms-vscode.powershell` | Optional — for editing the `tools/*.ps1` build and launch scripts |
+**VS Code extensions.** VS Code offers the ones `.vscode/extensions.json` lists the
+first time you open the folder (Extensions view → *Recommended*): `rosc.vs64`
+(**required** — the build task, the F5 launch flows and the `vs64.*` tool paths),
+`captainjinx.kickass-c64` (syntax highlighting) and, optionally,
+`ms-vscode.powershell`.
 
 > **⚠️ Tool paths live in `.vscode/settings.json`, which is gitignored** — the
 > locations are machine-specific, so a fresh clone does not have one and the
@@ -661,351 +650,20 @@ Invoke via: lda #<n>; ldx #<arg>; jsr syscall (see [docs/programmers-guide.md](d
 
 ## Source Layout
 
-```
-gordon-os/
-├── build/                 Build output (gordon-os.prg, .dbg, .info, main.sym, build.ninja)
-├── charsets/              PET/C64 font sources (gordon.fnt, c64low.fnt, c64uppr.fnt, chargen ROMs)
-├── assets/sprites/        Sprite sheet sources: *.txt (ASCII art, the source of
-│                          truth) next to the *.spr the VIC reads; add a sheet to
-│                          the $assets array in tools/build-reu.ps1 to ship it
-├── assets/ui/             UI band sources: gpui.txt (ASCII-art tool pictures, the
-│                          source of truth) next to the gpui.bin and gpuimc.bin
-│                          that grpaint reads into its palette band (one file per
-│                          mode); shipped by the same $assets array. musedit's text
-│                          lives here too: musedit-msgs.txt (every string it prints)
-│                          and musedit-mnems.txt (the 49 command mnemonics) generate
-│                          musedit-msgs.bin, shipped as the REU file `msgs`.
-│                          The shell's own text is shell-msgs.txt -> shell-msgs.bin
-│                          (the REU file `shell.msg`) + shell-msgs.inc, and
-│                          BASIC's basic-msgs.txt -> basic-msgs.bin (the REU
-│                          file `basic.msg`) + basic-msgs.inc
-├── assets/pics/           Picture samples: hires.pic, mc.pic, alf.pic and
-│                          alfgs.pic (a photograph, colour and greyscale) -- the
-│                          .pic format, docs/pic-format.md -- shipped by the same
-│                          $assets array, next to the PNGs tools/img2pic.py writes
-│                          them from (a source named *-mc-src.png is multicolour,
-│                          *-dither45-src.png is error-diffused at 45%) and
-│                          alfpic.png, the photograph the two ALF sources were cut
-│                          from and graded
-├── assets/anim/           Animation films: one folder per film, holding its chunks
-│                          (*.anm, each a run of whole 10032-byte .pic records) and
-│                          its manifest (*.inf) -- the .anm container is
-│                          docs/pic-format.md, and the seeder globs *.anm/*.inf
-│                          here. llama/ is the bundled 360-frame film:
-│                          `run granim llama`
-├── assets/gfx/            Picture sources too wide for a screen: pan.wid, the
-│                          640×400 pattern `run pan` pans across (the seed
-│                          globs it; tools/gen-pan-pattern.py writes it)
-├── music/                 COMPUTE!'s Enhanced Sidplayer tunes (*.mus, seeded raw
-│                          into the REU FS: commodo, fsonata, seffsng, tambrn, tetris and the
-│                          archive's ringmod, syncmod, layla and daytrip, plus grknoid's
-│                          katmand, immig and firstdt)
-├── docs/                  Design docs -- the Documentation table below indexes
-│                          them: guides (quick-start.md, tutorial.md, games.md,
-│                          architecture.md, development.md, programmers-guide.md,
-│                          writing-relocatable-tasks.md, dynamic-libraries.md),
-│                          references (kernel.md, syscall.md, memory-map.md,
-│                          kernel-fragmentation.md, kernel-to-lib-survey.md,
-│                          pic-format.md, c64_1750_REU_programming_guide.md and the
-│                          lib-*.md call references), the call inventories
-│                          (kernel-call-inventory.md, library-call-inventory.md),
-│                          application guides (gordonbasic.md, prolog.md,
-│                          dungeon.md, gordonpaint.md, edit.md, gortris.md,
-│                          grknoid.md, musedit.md, reufs.md), then
-│                          bugs.md (bug history, symptom and fix), features.md,
-│                          limitations.md, future-improvements.md and LICENSE.md,
-│                          and img/ the screenshots every doc embeds
-├── reference/             Third-party sources we ported from or measured against,
-│                          kept verbatim: ehbasic-original.asm and
-│                          ehbasic-editline.asm, filesys.asm, minimon.asm,
-│                          sidobj64.asm, sideditor64.asm, tetris/ (with its
-│                          UPSTREAM.md) and the two Sidplayer notes
-├── removed/               Source kept for reference: kernel-indirectcall.asm,
-│                          kernel-reu-swap-verify-retrigger.asm, sprdemo-modes.inc
-├── reu/                   REU.bin (pre-seeded image for VICE at -speed 200) and
-│                          REU-C64U.bin (the same image declaring speed 100, for a
-│                          C64 Ultimate)
-├── src/
-│   ├── main.asm           Entry point, BASIC loader, import order, kernel data
-│   ├── batch/             Batch scripts seeded into the REU FS (boot.bat + any *.bat you add)
-│   ├── banners/           Custom-glyph banner sources (*.bnr, seeded into the REU FS)
-│   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
-│   ├── libs/              Shared-library sources -- the thirteen .lib binaries
-│   │   ├── time.asm         clock library
-│   │   ├── fsread.asm       filesystem, read half (find/load/open/readAt/dirEntry)
-│   │   ├── fswrite.asm      filesystem, write half (format/save/delete/rename/create/writeAt)
-│   │   ├── gfx.asm          bitmap graphics library
-│   │   ├── fp.asm           floating-point library
-│   │   ├── fp.inc           fp.lib opcode + scratch definitions
-│   │   ├── string.asm       string/hex library (strlen/strcpy/strcmp exact+wildcard/byteToHex...)
-│   │   ├── sid.asm          Sidplayer library (kSidPlay/kSidHush; imports sidplay.inc)
-│   │   ├── ipc.asm          IPC library (kIpcPost/kIpcPick: byte rings + REU block frames)
-│   │   ├── sprite.asm       sprite library -- sheet/frame/pos/reg/collide, per-task state
-│   │   ├── sprmult.asm      sprite multiplexing -- sixteen virtual sprites on eight slots
-│   │   ├── mouse.asm        mouse library (lib 8) -- the Commodore 1351
-│   │   ├── mouse.inc        mouse.lib's protocol and scratch definitions
-│   │   ├── joy.asm          joystick library (lib 10) -- either control port
-│   │   ├── joy.inc          joy.lib's opcode and direction/fire bits
-│   │   ├── screen.asm       screen library (lib 11) -- kShareScreen and the surface calls
-│   │   └── sidplay.inc      .mus player body -- the Sidplayer itself
-│   ├── kernel/
-│   │   ├── kernel.asm     Kernel main file (jump table at $E000)
-│   │   ├── kernel.inc     Constants, zero-page labels, TCB offsets
-│   │   ├── kernel-shared.inc Kernel constants the TASK build shares (imported by both, defined once)
-│   │   ├── kernel-vars.inc Cursor state, semaphores, blink tick
-│   │   ├── jumptable.inc  Jump-table vector declarations
-│   │   ├── syscalls.inc   SYS_* syscall numbers (imported by the kernel *and* the task build)
-│   │   ├── init.inc       Boot sequence, REU detection, TCB init
-│   │   ├── warm-boot-reset.inc Warm-reboot entry (reclaims libraries + all sprite state)
-│   │   ├── scheduler.inc  Context switch, round-robin, ZP DMA
-│   │   ├── irq.inc        IRQ handler, keyboard scan
-│   │   ├── nmi.inc        NMI entry + frame service (timer A), the whole chain
-│   │   ├── syscall.inc    Syscall dispatcher + all 14 implementations
-│   │   ├── slot-shadow.inc Per-slot ZP shadow clearing at spawn
-│   │   ├── frame-state.inc Per-task frame state: fine scroll, hook, split request
-│   │   ├── frame-scroll.inc The displayed task's fine scroll + frame hook, splitGate
-│   │   ├── frame-split.inc timerNmi, hookRun and splitArm -- line to timer-B count
-│   │   ├── frame-timer.inc The frame timer: fire line, per-task on/off time
-│   │   ├── screen-io.inc  Clear/print/cursor/scrolling + surfDisplayed
-│   │   ├── keyboard.inc   Keyboard scan, ring buffer, F-keys
-│   │   ├── screen-mgmt.inc Surface allocation/sharing/view switching
-│   │   ├── screen-lock.inc lockScreen + unlockScreen
-│   │   ├── scroll-region.inc Per-surface scroll region (kSetScrollRegion)
-│   │   ├── scroll-slot.inc scrollScreenSlot — background-surface scroll
-│   │   ├── char-shadow.inc Opt-in per-surface screen-code shadow
-│   │   ├── semaphore.inc  semWait + semSignal
-│   │   ├── task-util.inc  getTaskName
-│   │   ├── reu.inc        REU DMA routines
-│   │   ├── reu-fs.inc     REU filesystem (find, DMA range, load, 24-bit offset) + the spawn-time workspace clear
-│   │   ├── fs-offset.inc  REU FS 24-bit offset macros (imported, emits no bytes)
-│   │   ├── dynload.inc    Dynamic task loader (dynLoad, dynFree, pool eviction + restore)
-│   │   ├── poolevict.inc  Pre-evict (code + RAM + eager libs) — ABI-frozen block
-│   │   ├── pool.inc       Task-pool geometry (single source of truth)
-│   │   ├── task-header.inc Dynamic task/library header ABI (magic, version, flags, libMask bits)
-│   │   ├── abi-check.inc  The header's interface version -- refuse a task built for another
-│   │   ├── pool-top.inc   Library pool placement + caller-eviction accounting
-│   │   ├── malloc.inc     Page-granular heap (kMalloc/kFree)
-│   │   ├── lib.inc        Dynamic library loader (libLoad/libFree)
-│   │   ├── lib-hold.inc   kLibHold — keep one library, release the rest
-│   │   ├── libstubs.inc   Lazy library stub vectors
-│   │   ├── font-help.inc  REU-only font helpers (bootFontResolve/fontGlyph)
-│   │   ├── font-glyph.inc The font's glyph DMA into its one-glyph window
-│   │   ├── readstr-resume.inc readString's resume point (a blocking read is re-entered)
-│   │   ├── reu-go.inc     REU transfer start/complete
-│   │   ├── reu-run.inc    The REU transfer queue's run loop
-│   │   ├── cursor-helpers.inc Load-cursor helpers (kernel.asm chain tail)
-│   │   ├── cursor-find.inc Cursor slot lookup for the per-surface cursor state
-│   │   ├── math.inc       16-bit mul/div
-│   │   ├── gfx.inc        Bitmap plotting, surface alloc/free, mode switch
-│   │   ├── sprite.inc     Sprite shadow, per-frame commit, per-task hand-over
-│   │   ├── sprite-commit.inc The commit itself: shadow -> $D000-$D02E, once a frame
-│   │   ├── spr-install.inc Hand a task's sprite state over with the display
-│   │   └── text-blit.inc  Bitmap glyph blitter (blitChar)
-│   └── tasks/
-│       ├── tasks.inc      taskLo/Hi lookup tables
-│       ├── kernel-data.inc Shared kernel-data aliases for task binaries
-│       ├── sprite-shadow.inc Shared sprite shadow macros (sprOn/sprColour/...)
-│       ├── boot.inc       Boot task (kDynLoad the shell from the REU FS)
-│       ├── cmd/           Foreground .com commands (each .asm wraps an .inc)
-│       │   ├── ps.asm       task listing
-│       │   ├── dir.asm      REU FS directory listing
-│       │   ├── time.asm     clock read/set
-│       │   ├── kill.asm     terminate a task
-│       │   ├── pause.asm    suspend a task
-│       │   ├── resume.asm   resume a task
-│       │   ├── prio.asm     set priority
-│       │   ├── format.asm   format the FS
-│       │   ├── type.asm     show file contents
-│       │   ├── setfont.asm  load <name>.fnt into the font buffer
-│       │   ├── rename.asm   rename a file
-│       │   ├── copy.asm     copy a file to a new name
-│       │   ├── del.asm      delete files (wildcard)
-│       │   ├── compact.asm  pack the FS + reclaim tombstoned slots
-│       │   ├── fstest.asm   bank-crossing FS self-test
-│       │   ├── ipctest.asm  ipc.lib self-test (byte channels + REU block frames)
-│       │   ├── ws.asm       per-slot REU workspace self-test (imports ws.inc)
-│       │   ├── ws.inc       workspace test body: FRESH / BACK / END across runs
-│       │   ├── blink.asm    cursor blink interval
-│       │   ├── speed.asm    the machine's speed (scales blink/keyrpt)
-│       │   ├── keyrpt.asm   keyboard repeat timing
-│       │   ├── sidrst.asm   reset the SID
-│       │   ├── mouse.asm    declare the pointer device (`mouse 1351` / `mouse off`)
-│       │   ├── mousetest.asm the 1351 protocol readout (`mtest`)
-│       │   └── banner.asm   draw a .bnr custom-glyph banner
-│       └── dynamic/       Dynamic .tsk task wrappers + bodies
-│           ├── shell.asm    shell task (imports shell.inc)
-│           ├── shell.inc    Interactive shell body (REPL)
-│           ├── shell-msgs.inc generated -- the shell's message strings, from
-│           │                assets/ui/shell-msgs.txt (shipped as `shell.msg`)
-│           ├── basic-msgs.inc generated -- BASIC's message strings, from
-│           │                assets/ui/basic-msgs.txt (shipped as `basic.msg`)
-│           ├── basic.asm    EhBASIC dynamic task → basic.tsk (imports ehbasic.asm + basicedit.inc)
-│           ├── ehbasic.asm  EhBASIC v2.22p5 interpreter body
-│           ├── basicedit.inc Basic bitmap line-editor body (C64 screen-editor nav)
-│           ├── sidplay.asm   .mus machine-code music player — loads a tune, calls sid.lib
-│           ├── maze.asm     maze demo (imports maze.inc)
-│           ├── clock.asm    clock demo (imports clock.inc)
-│           ├── edit.asm     editor task (imports edit.inc)
-│           ├── edit.inc     full-screen 25×40 editor body
-│           ├── gfxdemo.asm  spider-web line weave demo (imports gfxdemo.inc)
-│           ├── fpdemo.asm   fp.lib showcase — sine+cosine wave demo (imports fpdemo.inc)
-│           ├── sprdemo.asm  sprite demo — eight bouncing balls (imports sprdemo.inc)
-│           ├── sprmult.asm  sprite multiplexing -- 16 virtual sprites on 8 slots
-│           ├── sprmult.inc  multiplexer demo body: the balls, the sort, the schedule
-│           ├── ticker.asm   smooth text scroll -- the fine scroll, left or up
-│           ├── ticker.inc   its body: the message, the coarse step, the status band
-│           ├── pan.asm      a picture wider than the screen, panned
-│           ├── pan.inc      its body: the window on pan.wid, the camera, the bounce
-│           ├── bars.asm     colour bars from raster splits
-│           ├── bars.inc     its body: 17 splits a frame, the bounce
-│           ├── sprdemo.inc  sprite demo body: fixed-point physics, ellipse hit
-│           │                table, per-frame animation on the kernel's frameCount
-│           ├── godzi.asm    ported walker/Godzilla demo (imports godzi.inc)
-│           ├── godzi.inc    demo body: 9-bit x walk, two-slot pose animation
-│           ├── gortris.asm  Tetris port — task wrapper (imports gortris.inc), pinned
-│           ├── gortris.inc  game body: 10×20 board, five modes, hi scores, music thread
-│           ├── grknoid.asm  Arkanoid-style game — task wrapper (imports grknoid.inc), pinned
-│           ├── grknoid.inc  game body: wall + paddle + 8.8 ball, four attract screens,
-│           │                hi scores, three-tune music thread
-│           ├── grpaint.asm  the 1351 paint program — task wrapper (imports grpaint.inc)
-│           ├── grpaint.inc  paint body: canvas, UI band, tools, undo ring, .pic save
-│           ├── grview.asm   picture viewer — task wrapper (imports grview.inc)
-│           ├── grview.inc   viewer body: the .pic header and its three regions
-│           ├── granim.asm   animation player — task wrapper (imports granim.inc)
-│           ├── granim.inc   player body: manifest, chunk seam, six paced reads a
-│           │                frame, speed-shifted clock, pause if display is lost
-│           ├── musedit.asm  the tune editor — task wrapper (imports musedit.inc and
-│           │                its three generated includes), pinned
-│           ├── musedit.inc  editor body: the grid, the playhead, the piano, the
-│           │                command panel, undo/redo, the .mus reader and writer
-│           ├── musedit-msgs.inc generated — one M_* id per string in the REU file
-│           │                `msgs`, the mnemonic ids, and every message's length
-│           ├── musedit-glyphs.inc generated — the piano's glyphs and hit tables,
-│           │                from one geometry
-│           ├── musedit-tables.inc generated — the editor's copy of the player's
-│           │                tempo table, checked against sidplay.inc
-│           ├── spirog.asm   spirograph demo — task wrapper (imports spirog.inc)
-│           └── spirog.inc   demo body: hypotrochoid from a sine table, presets
-├── tasks-out/             Built task binaries (*.bin) + temp/ (assemble → shift → check scratch; gitignored)
-├── tests/                 The two test suites (README.md: how to run them)
-│   ├── run_py65.py        py65 unit tests -- the kernel's own logic, no emulator
-│   ├── py65/              One file per behaviour: scheduler, DMA, pool, headers, the
-│   │                      frame service, the sprite multiplexer, break request...
-│   └── vice/              VICE integration tests over the binary monitor: vicetest.py
-│   │                      is the harness (launch, type, framebuffer, compare) and each
-│   │                      test is a scenario -- shell, basic, musedit, edit, the four
-│   │                      demos, the filesystem
-├── tools/
-│   ├── build-kernel.ps1   Kernel build via VS64/Ninja (asm rule routed through kick.ps1)
-│   ├── build-tasks.ps1    Dynamic task build pipeline (assemble → shift → check)
-│   ├── build-reu.ps1      REU filesystem image builder (seeds tasks, libs, batch, fonts, corpus)
-│   ├── kick.ps1           KickAssembler wrapper — a failed .assert fails the build
-│   ├── tasks.json         Task/lib manifest — single source for the pipeline + seeder
-│   ├── gen-task-asm.ps1   Generates assemble-tasks.asm + gen-fixups.asm from tasks.json
-│   ├── assemble-tasks.asm 3-pass task binary assembler (generated)
-│   ├── gen-fixups.asm     Fixup table generator (generated)
-│   ├── check-fs-offsets.ps1 Lint — 24-bit REU FS offset arithmetic
-│   ├── check-lib-ids.ps1  Lint — LIB_* ids vs the lib descriptor tables
-│   ├── check-lib-declares.py Gate — a task declares the library whose calls it makes
-│   ├── check-lib-call-args.py Gate — a library call's argument registers vs its doc
-│   ├── check-zp-indirect.ps1 Lint — an indirect operand must be zero page
-│   ├── check-zp-map.py    Gate — no two zero-page labels share a byte
-│   ├── check-header-offsets.ps1 Lint — task/lib header fields read by bare offset
-│   │                      instead of an HDR_* constant
-│   ├── check-task-headers.py Gate — every built task/lib header vs task-header.inc
-│   │                      (layout, trailer, fixup table, sentinel, page count)
-│   ├── probes/            Test fixtures — header-offsets-probe.inc is the
-│   │                      negative test for check-header-offsets.ps1
-│   ├── check-reu-fs.ps1   Layout gate — decode the FS directory from reu/REU.bin;
-│   │                      `-Extract` pulls one file out of the image
-│   ├── check-reu-current.ps1 Currency check — tasks-out/*.bin vs reu/REU.bin
-│   ├── reufs.py           The REU filesystem from the host — ls/get/put/rm/
-│   │                      export/import on any image, and the library the GUI uses
-│   ├── reufs-gui.py       Two-pane file manager over it: host left, image right,
-│   │                      Put/Get/Delete — tkinter, so Windows, Linux and macOS
-│   ├── window-shot.py     Documentation screenshots of a host window — the window
-│   │                      only, cropped to its visible frame (Windows)
-│   ├── check-pool-budget.ps1 Gate — a task's live pool footprint (its code + the
-│   │                      libraries it holds) vs the 115-page pool
-│   ├── check-links.py     Lint — relative links in the tracked Markdown resolve
-│   ├── check-ascii.py     Lint — every code file is plain 7-bit ASCII (Rule 19)
-│   ├── check-version.py   Gate — VERSION is 6 characters and every doc quotes it
-│   ├── check-mus-commands.py Gate — musedit's encoder tables vs gen-mus.py's
-│   │                      decoder, over every command the format can hold
-│   ├── check-mus-pitch.py Gate — the editor's pitch split vs the host model
-│   ├── check-mus-timing.py Gate — the duration arithmetic vs the player
-│   ├── check-musedit-index.py Gate — every `(dataPtr),y` access sets its own Y
-│   ├── check-musedit-walk.py Gate — the host walk model vs a captured screen
-│   ├── fixtures/          The captured walks check-musedit-walk.py compares against
-│   ├── tasks-stamp.ps1    The task build's input hash — proves tasks-out was
-│   │                      built from the src/ on disk
-│   ├── verify-map.ps1     Layout gate — the kernel build map vs the free-run totals docs/memory-map.md publishes
-│   ├── verify-jumptable-docs.ps1 Gate — every branch address in docs/kernel.md vs jumptable.inc
-│   ├── verify-inventory-docs.ps1 Gate — every address in the two call inventories vs jumptable.inc
-│   ├── gen-corpus.py      Tokenize src/corpus/*.bas
-│   ├── gen-call-inventory.ps1 Regenerate the call counts in the two call inventories
-│   │                      (-Check reports drift; verify-inventory-docs.ps1 runs it)
-│   ├── gen-mus.py         Write/read COMPUTE!'s Enhanced Sidplayer .mus tunes
-│   │                      (--from-midi <file> --bars 16 writes the shipped tune;
-│   │                       --build <file> = the hand-written score; --decode lists one)
-│   ├── mus-sim.py         The Sidplayer's control flow, modelled on the host
-│   │                      (--walk prints the editor's own line list)
-│   ├── gen-musedit-msgs.py musedit-msgs.txt + -mnems.txt → `msgs` and its .inc
-│   ├── gen-musedit-glyphs.py The piano's geometry → glyphs + hit tables (an .inc)
-│   ├── gen-musedit-tables.py The player's tempo table → musedit-tables.inc
-│   ├── gen-sprites.py     ASCII art → C64 sprite sheets (assets/sprites/*.txt → *.spr)
-│   ├── gen-pan-pattern.py assets/gfx/pan.wid -- the 640×400 pattern `pan` pans
-│   ├── gen-shell-msgs.py  assets/ui/shell-msgs.txt → shell-msgs.inc
-│   ├── gen-ui.py          ASCII art → grpaint's UI band (assets/ui/gpui.txt → *.bin)
-│   ├── shots.py           Screenshots — drives VICE's binary monitor to type, push a stick
-│   │                      and shoot the display (docs/img/)
-│   ├── vice-drive.py      The VICE driver to copy: launch/type/key/fb/text, all
-│   │                      through the binary monitor
-│   ├── vsf-pool-audit.py  Read the pool's state out of a VICE save-state
-│   ├── build-assets.ps1   Re-runs every asset generator whose source is in the tree,
-│   │                      in front of the seeding: the fresh-REU flow calls it
-│   ├── seed-font.ps1      PET/C64 chargen ROMs → charsets/*.fnt
-│   ├── img2bnr.py         Image → .bnr banner converter
-│   ├── img2pic.py         PNG → .pic picture file (the format in docs/pic-format.md)
-│   ├── gen-anim.py        Frames → .anm chunks + the film manifest (pic-format.md
-│   │                      has the recipe: colour, greyscale, and the tone curve)
-│   ├── scan-history.py    Lint — history-flavoured content in code comments (Rule 14);
-│   │                      hist_*.txt are the word lists it searches for
-│   ├── measure-cycles.py  Cycle counts of a kernel routine, measured in VICE
-│   ├── py65kernel.py      The kernel's memory layout for the py65 tests
-│   ├── cycle-ceilings.json The cycle budget each measured routine must stay inside
-│   ├── audit-clobbers.py  Audit — the kernel's documented register contracts
-│   ├── dis6502.py         Recursive 6502 disassembler + hardware-touch report (--entry XXXX)
-│   ├── dis6502-linear.py  py65 linear sweep — the cross-check on dis6502.py's opcode table
-│   ├── scan-prg.py        Byte-pattern scan of a C64 PRG: address usage + ASCII strings
-│   ├── toolpaths.ps1      Tool paths, read from .vscode/settings.json
-│   ├── host.ps1           Host facts, so one script set runs on Windows and Unix
-│   ├── launch-vice.ps1    VICE launcher (existing or fresh REU)
-│   ├── publish-binaries.ps1 Publish PRG + REU image to the binaries repo
-│   ├── publish.py         F5 "Publish binaries" debug target (forwards to publish-binaries.ps1)
-│   ├── README.binaries.md Published README for the binaries repo
-│   └── quickstart.binaries.md Published quick-start for the binaries repo
-├── CHANGELOG.md          Every release: the string the machine prints, and what changed
-├── project-config.json    The VS64 project: the sources array that drives the kernel rebuild
-├── NOTICE                 Third-Party Notices — every vendored source and its licence
-├── LICENSE                GPL v2 (the full text)
-├── CONTRIBUTING.md        How to contribute, and what a change has to pass
-├── CODE_OF_CONDUCT.md     The community's expectations
-├── SECURITY.md            How to report a vulnerability
-├── .github/
-│   ├── copilot-instructions.md The rules the code follows (ZP, clobbers, pool, ASCII)
-│   ├── workflows/gates.yml CI — the source-only gates, on every push and PR
-│   ├── ISSUE_TEMPLATE/    Bug and feature-request templates
-│   ├── pull_request_template.md What a PR body has to say
-│   └── dependabot.yml     Action and dependency updates
-└── .vscode/
-    ├── tasks.json        Build + VICE launch tasks
-    ├── extensions.json   Recommended extensions (VS64, KickAss, PowerShell)
-    ├── launch.json       F5 Run and Debug configurations
-    ├── mcp.json          MCP servers for the workspace tooling
-    ├── settings.json.sample  Template for the machine-specific tool paths
-    └── settings.json     ← yours: copy the sample here and edit it (gitignored)
-```
+The top of the tree; [docs/development.md](docs/development.md) § *Source layout*
+walks every folder and the files in it, and [docs/architecture.md](docs/architecture.md)
+describes the source files one by one.
+
+| Folder | What it holds |
+|---|---|
+| `src/` | the kernel (`src/kernel/`), the tasks and commands (`src/tasks/`) and the libraries (`src/libs/`) |
+| `tools/` | the build, gate, generator and publish scripts |
+| `tests/` | the py65 tests and the scripted VICE sessions ([tests/README.md](tests/README.md)) |
+| `docs/` | the guides and references in the table below, and `img/`, the screenshots |
+| `assets/`, `charsets/`, `music/` | the sprites, UI bands, pictures, animations, fonts and tunes the REU image ships |
+| `reu/` | the two shipped REU images, `REU.bin` (VICE) and `REU-C64U.bin` (C64 Ultimate) |
+| `build/`, `tasks-out/` | build output: the kernel PRG and symbols, and the task and library binaries |
+| `reference/`, `removed/` | third-party sources ported from or measured against, and source kept for reference |
 
 ---
 
@@ -1054,7 +712,8 @@ gordon-os/
 | [docs/pic-format.md](docs/pic-format.md) | The `.pic` picture format — the 10,032-byte layout, both modes, the label, and the host tool that writes one |
 | [docs/c64_1750_REU_programming_guide.md](docs/c64_1750_REU_programming_guide.md) | Work against the REU itself — the 1750 DMA and banking reference |
 | [docs/future-improvements.md](docs/future-improvements.md) | Planned features and roadmap |
-| [docs/bugs.md](docs/bugs.md) | Look up a bug by its symptom — the mechanism, the fix, and why it was needed |
+| [docs/bugs.md](docs/bugs.md) | The bugs still open, with their root cause and the fix each needs |
+| [docs/bugs-archive.md](docs/bugs-archive.md) | Look up a fixed bug by its symptom — the mechanism, the fix, and why it was needed |
 
 ---
 

@@ -17,7 +17,7 @@ to "I have written and shipped a task".
 | | |
 |---|---|
 | **Report a bug** | Open an issue with the "Run" command, the emulator/hardware and the REU image used, and what you expected. A wrong screen or a hang is usually a documented rule about to bite — see *Conventions* below. |
-| **Fix a bug** | `docs/bugs.md` is the bug log: each entry has a root cause, a fix and a "transferable" rule. `docs/future-improvements.md` lists the roadmap. |
+| **Fix a bug** | `docs/bugs.md` lists the open bugs and `docs/bugs-archive.md` the fixed ones: each entry has a root cause, a fix and a "transferable" rule. `docs/future-improvements.md` lists the roadmap. |
 | **Add a demo task** | `docs/tutorial.md` walks one end to end; `tools/tasks.json` registers it and the build picks it up on the next run. |
 | **Port or write a library** | `docs/dynamic-libraries.md` and the per-library reference (`docs/lib-*.md`) are the contract. |
 | **Improve the docs** | Every `docs/*.md` describes the system as it is **now** (see *Conventions* — no history, no changelogs). |
@@ -105,8 +105,9 @@ invocation goes through `tools/kick.ps1`; use `tools/build-kernel.ps1` rather th
 raw Ninja.
 
 If you touched kernel memory, `pwsh tools/verify-map.ps1` checks the free-run totals
-against `docs/memory-map.md`. If you found and fixed a bug, add it to `docs/bugs.md`
-with its root cause and a transferable rule.
+against `docs/memory-map.md`. If you found and fixed a bug, add it to the top of *Fixed bugs* in
+`docs/bugs-archive.md` with its root cause and a transferable rule; an open bug goes in
+`docs/bugs.md` until it is fixed.
 
 ---
 
@@ -120,7 +121,8 @@ Read it before touching the kernel. The headline rules:
 
 - **Comments and docs carry no history.** A comment states what is true now; the
   reason a constraint exists stays, the story of the change does not. No bug
-  numbers, dates, plan phases or "used to be" — those belong in `docs/bugs.md`.
+  numbers, dates, plan phases or "used to be" — those belong in the bug log
+  (`docs/bugs.md`, `docs/bugs-archive.md`).
   `tools/scan-history.py` inventories violations of this rule.
 - **Code comments are plain 7-bit ASCII** (Rule 19). Typographic characters live in
   `.md` files only, and never in a `.text` string — there it is emitted data and a

@@ -168,7 +168,7 @@ and nothing else.
   asks for again), and the spawn scavenge matched them on exact size. A dead slot's
   buffer or an orphan free-list entry now serves any request its capacity covers, so
   `run prolog` starts at the end of the smoke session (its entry is in
-  [docs/bugs.md](docs/bugs.md))
+  [docs/bugs-archive.md](docs/bugs-archive.md))
 
 **Tests**
 
@@ -216,7 +216,7 @@ rebuilt and the REU image re-seeded.
 - `fp.lib` 70 B smaller: `fpExec` saves the stack pointer on entry and every error
   restores it, so an error raised at any depth reaches the caller
 
-**Fixes** (each has its entry in `docs/bugs.md`)
+**Fixes** (each has its entry in `docs/bugs-archive.md`)
 
 - `TAN` returned the right magnitude with a sign that depended on the argument's low
   bits (#248)

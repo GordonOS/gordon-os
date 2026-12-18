@@ -37,7 +37,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **56 of 84 used** | a new call is one entry plus one byte in each table — indices 56-83 are free, so nothing has to be relocated first |
 | Pool | 115 pages: `basic` **105** (margin 10), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 15,854 B (**18 B** before a 63rd page), `musedit` 18,147 B (**29 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Task code | `basic` 15,860 B (**12 B** before a 63rd page), `musedit` 18,171 B (**5 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -447,7 +447,7 @@ character.
 
 ### 9. Editor Undo / Redo
 
-**Effort:** Hard (designed, not built — a first engine is parked on the `edit-undo` branch, see *Status*)
+**Effort:** Hard (designed, not built)
 
 **Want.** Undo and redo in `edit.tsk` ([edit.md](edit.md)) covering every mutation — typing,
 overtype, backspace, RETURN split/join, the line cascade, insert/delete line, paste, cut and
@@ -530,8 +530,8 @@ storage proportional to the *change*, not to the document.
   which is the redo tail falling away.
 - **Instance fields.** ~12 B: `ULAST` (2, the most recent record's offset), `UPOS` (2, the undo
   position), `UTOP` (2, the append offset), `UREC` (2), `UHDR` (2), and the `UGRP`/`UREST`/`UDIR`
-  guards. `edit`'s `data_size` is 208 in the tree (its fields end at 207); the parked engine's
-  fields run 208-222 and raise it to 223 on the `edit-undo` branch.
+  guards. `edit`'s `data_size` is 208 in the tree (its fields end at 207); these fields follow
+  it and raise it to about 220.
 - **Overflow.** When a record will not fit, the whole history is dropped at an action boundary and
   the next undo reports "no history". Evicting the oldest action instead needs a compaction pass
   through the bounce buffer, and is a later refinement.
@@ -551,40 +551,20 @@ be maintained incrementally across a restore; it is recounted from the line leng
 pool's 115 pages, **margin 31**, so a few KB of code is affordable; the log is the per-slot 4 KB workspace `grpaint` and `musedit` already use, and the
 bindings are two free screencodes.
 
-**Prerequisites — both were live bugs the first engine exposed.**
+**Already in the tree.**
 
 - **The workspace bank byte.** `REU_WS_BASE` is `$F80000`, and `<`/`>` take bytes of the *low 16
-  bits*, so `#>REU_WS_BASE` assembles to `$00`, not `$F8`. Every workspace DMA — this feature,
-  `musedit`'s undo stack, `grpaint`'s band and the kernel's `clearSlotWorkspace` — was aimed at
-  **bank 0**, over the stack images, char shadows and ZP shadows. `REU_WS_BANK =
-  REU_WS_BASE >> 16` in `kernel-shared.inc`, with two asserts, and the five sites now load it;
-  on the branch, `ED_UBANK` reads `$F8` (verified in VICE).
-- **`edit`'s `data_size`.** The tree's header declares 208 B and its fields end at 207
-  (`ED_PAD`). The parked engine's 15 fields run 208-222; on the `edit-undo` branch,
-  `ED_DATA_SIZE = 223` sits beside the header in `edit.asm`, and the body asserts its fields
-  fit inside it.
+  bits*, so `#>REU_WS_BASE` is `$00`, bank 0 — over the stack images, char shadows and ZP
+  shadows. `REU_WS_BANK = REU_WS_BASE >> 16` in `kernel-shared.inc`, asserted to be `$F8`, is
+  what every workspace DMA loads (the kernel's `clearSlotWorkspace`, `ws`, `grpaint`, `musedit`
+  and the shell); the undo log's DMA loads it too.
+- **`edit`'s instance size.** `ED_DATA_SIZE` is 208 in `edit.inc` and the fields end at 207
+  (`ED_PAD`); the engine's fields start at 208 and raise `ED_DATA_SIZE` with them.
 
-**Status — parked.** What the branch carries, and what it does.
-
-- **Written** (`src/tasks/dynamic/edit.inc`): an engine of ~272 B — 15 instance fields (208-222),
-  seven mutation hooks, STOP+U (`$15`) / STOP+R (`$12`) bindings, `edUInit`/`edUClose`/
-  `edUApply`/`edUUndo`/`edURedo`/`edUSize`. Its storage is the model this plan rejects: **one
-  88-byte record per line**, holding that line before and after the edit, 46 records deep, and one
-  record per keystroke — no runs, no block spans, no cursor restore.
-- **Works, measured in VICE** (`edit` in slot 2): the log seats at bank 248 offset `$2000`
-  (`ED_UBANK = $F8`, `ED_UHI = $20`); a keystroke appends exactly one record (`UTOP` → `$0058`);
-  undo restores the edited line's text and winds `UPOS` to 0; redo brings it back; a new edit
-  drops the redo tail; ordinary typing, overtype, RETURN, DEL and paste behave as before.
-- **Broken, measured:** undoing an insert leaves an **extra line holding the pre-edit text**
-  (`ED_LINES` 9 → 11, the stray line = `aspeed 200` after undoing a typed `a`), and the size
-  read-out disagrees with the document (93 where the file is 81). The record's header reads back
-  as `$80` (image, action start) and exactly one record is applied, so the stray line is produced
-  by the restore path or by the `edUSize` recount — **not yet isolated**. The keys are still
-  bound, so **do not merge this branch**; the engine is a starting point for the plumbing
-  (workspace seat, arming, guard, keys), not for the storage model.
-- **Next step if resumed:** re-run the undo test after the `data_size` fix (it has not been
-  re-tested since), and if the stray line persists, breakpoint the restore path in VICE rather
-  than reasoning from the source.
+**Not in the tree: the engine.** Nothing records or replays an edit yet. Milestone 1 writes the
+plumbing with the record layer: the log's seat in the slot's workspace, arming it when a
+document opens, the guard byte that keeps a restore from logging itself, and the two keys,
+STOP+U (`$15`) and STOP+R (`$12`).
 
 **Test plan** (VICE, per Rule 20 — one consent per launch, keys through the binary monitor):
 
@@ -966,15 +946,16 @@ the 1541 Ultimate-II to the Commodore 64 Ultimate:
 
 - [ ] Implemented and tested.
 
-**Effort:** Small.
+**Effort:** Small. Built; the box waits for the user's check.
 
-- **bugs.md** is long, nearly all of it fixed bugs. Move fixed entries to
-  `docs/bugs-archive.md`, keeping numbers and anchors, and fix the links into it
-  (`grep -rn "bugs.md#" docs README.md`); `check-links.py` must pass.
-- **CHANGELOG.md**: done — the file exists, started from the tag history, and
-  `tools/check-version.py` keeps it (and both READMEs) quoting the string the kernel
-  prints. What is left here is the other two files.
-- **README.md**: keep the tour and the quick start, and link out for the rest.
+- **bugs.md** holds the open bugs (#18, #37, #59) and a summary of them;
+  **bugs-archive.md** holds every fixed entry with its heading unchanged, so numbers and
+  anchors stay, and the references that name an archived bug point at it.
+- **CHANGELOG.md** exists, started from the tag history, and `tools/check-version.py`
+  keeps it (and both READMEs) quoting the string the kernel prints.
+- **README.md** keeps the tour and the quick start; the source tree is
+  [development.md](development.md) § *Source layout*, with a one-table summary left in
+  the README, and the prerequisites point to development.md § 2 for the detail.
 
 ---
 
@@ -1000,9 +981,9 @@ only in the three scratch bytes it read, so the ellipse now writes the circle's 
 the offset within its page they had (an `.assert` pins it), so no taken branch or table read
 crosses a page it did not. A py65 comparison of all 13 entries, hires and multicolour, on screen
 and in the background (86 cases), draws identical bytes; none is a cycle slower, and the ellipse
-is up to 540 cycles faster. `ipc.lib` and `sid.lib` are unchanged. `string.lib` is 1,155 B and still **5 pages**: its `strcmp` was rewritten for
+is up to 540 cycles faster. `ipc.lib` and `sid.lib` are unchanged. `string.lib` is 1,172 B and still **5 pages**: its `strcmp` was rewritten for
 speed (the wildcard walk now costs a third of what it did) and then shaved back, so its page
-is **131 B** away — see *What string.lib would still need* below.
+is **148 B** away — see *What string.lib would still need* below.
 
 **Where the value is.** `basic` and `musedit` — the two tasks that gate the pool — call
 nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 84 → 83, `dir`,
@@ -1019,8 +1000,8 @@ holds them:
 |---|---:|---:|---:|---|
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
-| `string.lib` | 1,155 B | 5 | **131 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
-| `ipc.lib` | 1,088 B | 5 | **64 B** | `ipctest` 11 → 10 |
+| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
+| `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
 `mouse.lib` is done: the per-task record is 3 bytes (flags, x, y), the sample parks the
@@ -1028,7 +1009,7 @@ button byte on the reader's own stack across the interrupts-on axis loop, and th
 enable/disable shares one record-index tail. The code is 251 B and the old build's outputs
 (A, C, `kArg+0..3`, both port registers, stack balance) are unchanged.
 
-**What `string.lib` would still need.** Its 1,155 B sit **131 B** above the 4-page boundary.
+**What `string.lib` would still need.** Its 1,172 B sit **148 B** above the 4-page boundary.
 Three things were already done while measuring: `byteToHex` formats through `nibbleToHex`
 (its own 16-byte `hexChars` table is gone), `skipSpaces` has one exit tail, and `kReadString`
 has one terminate tail shared by RETURN and the mode's request keys. What is left:
@@ -1163,7 +1144,7 @@ check it.
   while a tune plays would lower `musedit`'s resting footprint from 109 to 103 pages, but a
   play can start at any moment and takes them back, so nothing else could count on those
   pages while `musedit` is resident. The overlay facility (`overlay.lib`) is what gives a task that room.
-- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,037
+- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,038
   fixups but drops validation of the one input the loader cannot trust.
 
 ---
