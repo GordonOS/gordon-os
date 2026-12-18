@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1402 total call sites** found across `src/`.
+- **1404 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -110,8 +110,8 @@ API surface this document is inventorying.
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReadKey`](#kreadkey) | `$E018` | 34 | 21 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 33 | 18 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 32 | 9 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 32 | 17 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 30 | 19 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 30 | 18 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
 | [`kSwitchView`](#kswitchview) | `$E054` | 30 | 24 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
@@ -121,7 +121,7 @@ API surface this document is inventorying.
 | [`kDisableCursor`](#kdisablecursor) | `$E015` | 24 | 21 | Disable the blinking block cursor for the running task; persisted to the surface's matrix tail. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 24 | 24 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 23 | 23 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
-| [`kEnableCursor`](#kenablecursor) | `$E012` | 21 | 9 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
+| [`kEnableCursor`](#kenablecursor) | `$E012` | 22 | 9 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
 | [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
 | [`kGetCursor`](#kgetcursor) | `$E03F` | 17 | 11 | Read the current kernel cursor position into X (col) and Y (row). |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
@@ -421,27 +421,9 @@ Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (us
 | `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
-### kReuDirPageDma
-
-``$E0B4`` — **32 calls** across 9 file(s)
-
-DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
-
-| File | Calls |
-|---|---:|
-| `src/libs/fswrite.asm` | 15 |
-| `src/tasks/cmd/compact.inc` | 8 |
-| `src/libs/fsread.asm` | 2 |
-| `src/tasks/cmd/attrib.inc` | 2 |
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/edit-store.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovc.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
-
 ### kReuFindFile
 
-``$E0BA`` — **32 calls** across 17 file(s)
+``$E0BA`` — **33 calls** across 18 file(s)
 
 Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
 
@@ -462,8 +444,27 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/tasks/cmd/setfont.inc` | 1 |
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
+
+### kReuDirPageDma
+
+``$E0B4`` — **32 calls** across 9 file(s)
+
+DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
+
+| File | Calls |
+|---|---:|
+| `src/libs/fswrite.asm` | 15 |
+| `src/tasks/cmd/compact.inc` | 8 |
+| `src/libs/fsread.asm` | 2 |
+| `src/tasks/cmd/attrib.inc` | 2 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit-store.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovc.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 
 ### kBlinkReset
 
@@ -728,13 +729,13 @@ Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters.
 
 ### kEnableCursor
 
-``$E012`` — **21 calls** across 9 file(s)
+``$E012`` — **22 calls** across 9 file(s)
 
 Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches.
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/edit.inc` | 7 |
+| `src/tasks/dynamic/edit.inc` | 8 |
 | `src/tasks/dynamic/shell.inc` | 6 |
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/cmd/mousetest.inc` | 1 |
