@@ -1002,7 +1002,7 @@ holds them:
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
 | `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
-| `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 53 → 52, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
+| `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 52 → 51, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
 `mouse.lib` is done: the per-task record is 3 bytes (flags, x, y), the sample parks the
 button byte on the reader's own stack across the interrupts-on axis loop, and the merged
@@ -1068,9 +1068,9 @@ is byte-identical for the existing test sessions, and the lowered ceilings are i
 
 ### O7. The cheapest task page-sheds
 
-- [ ] Implemented and tested. The two rows that gate the pool (`musedit`, `basic`) are done; the rest are optional.
+- [ ] Implemented and tested. The two rows that gate the pool (`musedit`, `basic`) and `gortris` are done; the rest are optional.
 
-**Status:** `musedit` (71 pages) and `basic` (62 pages) have shed their page. The rows below lower only their own task's footprint and are open.
+**Status:** `musedit` (71 pages), `basic` (62 pages) and `gortris` (23 pages, 5,875 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
 
 **Effort:** Small per task.
 
@@ -1080,7 +1080,6 @@ exact `code − (pages−1)×256` figures today:
 | Task | Code | Pages | Shed to drop a page |
 |---|---:|---:|---:|
 | `godzi` | 1,039 B | 5 | 15 B |
-| `gortris` | 5,911 B | 24 | 23 B |
 | `hnydemo` | 1,054 B | 5 | 30 B |
 | `ticker` | 1,568 B | 7 | 32 B |
 | `grpaint` | 7,712 B | 31 | 32 B |

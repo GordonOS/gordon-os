@@ -1384,9 +1384,8 @@ gtMusicThread:
     sta kArg
     lda #0
     sta kArg+1                  // 0 = THE PLAYER repeats the tune when it ends.
-    lda #0                      // no transpose: sid.lib answers the machine's own
+                                // no transpose: sid.lib answers the machine's own
     sta kArg+2                  //   pitch shift itself (+1 here is one octave DOWN)
-    lda #0
     sta kArg+3                  // no semitone offset, and no fast-forward -- kArg+4/
     sta kArg+4                  //   +5 is how many jiffies kSidPlay plays silently
     sta kArg+5                  //   first, so an unset pair starts the tune part-way
@@ -1478,66 +1477,50 @@ gtFall:
     jsr gtDrawPiece            // --put it back on screen--
     jsr gtLockPiece            // --and settle it into the board
     jsr gtClearLines
-    jsr gtNextPiece
-    rts
+    jmp gtNextPiece
 gtFallFits:
-    jsr gtDrawPiece
-    rts
+    jmp gtDrawPiece
 
 // ==========================================
 //  Movement -- erase, move, test, put back (the reference's Block* routines)
+//  Both outcomes end by drawing the piece, so each routine ends in a tail jump
+//  to gtDrawPiece, moved or not.
 // ==========================================
 gtMoveLeft:
     jsr gtErasePiece
     dec gtPX
     jsr gtCheckPiece
-    bcc gtMoveLeftOk            // ---- test CARRY: gtCheckPiece answers in C (C=0 fits)
+    bcc gtMoveDraw              // ---- test CARRY: gtCheckPiece answers in C (C=0 fits)
     inc gtPX
-    jmp gtMovePut
-gtMoveLeftOk:
-    jsr gtDrawPiece
-    rts
+gtMoveDraw:
+    jmp gtDrawPiece
 gtMoveRight:
     jsr gtErasePiece
     inc gtPX
     jsr gtCheckPiece
-    bcc gtMoveRightOk
+    bcc gtMoveDraw
     dec gtPX
-    jmp gtMovePut
-gtMoveRightOk:
-    jsr gtDrawPiece
-    rts
-gtMovePut:
-    jsr gtDrawPiece
-    rts
+    jmp gtDrawPiece
 
 gtRotCW:
     jsr gtErasePiece
     lda #0                      // 0 = forward through the frame run
     jsr gtAnimate
     jsr gtCheckPiece
-    bcc gtRotCwOk
+    bcc gtRotDraw
     lda #1                      // no room: turn straight back
     jsr gtAnimate
-    jmp gtRotPut
-gtRotCwOk:
-    jsr gtDrawPiece
-    rts
+gtRotDraw:
+    jmp gtDrawPiece
 gtRotCCW:
     jsr gtErasePiece
     lda #1                      // 1 = backward
     jsr gtAnimate
     jsr gtCheckPiece
-    bcc gtRotCcwOk
+    bcc gtRotDraw
     lda #0
     jsr gtAnimate
-    jmp gtRotPut
-gtRotCcwOk:
-    jsr gtDrawPiece
-    rts
-gtRotPut:
-    jsr gtDrawPiece
-    rts
+    jmp gtDrawPiece
 
 //  Soft drop -- the reference's BlockDown: one row, a point when it really
 //  moved, and it arms the delay so the next gravity step settles it at once.
@@ -1555,8 +1538,7 @@ gtSoftOk:
     jsr gtDrawPiece
     ldy #1                      // one point per row pushed down
     jsr gtAddScoreY
-    jsr gtPrintScore
-    rts
+    jmp gtPrintScore
 
 // ==========================================
 //  gtHardDrop -- SPACE: down to the floor now, settle, and 2 a row for it
@@ -1614,13 +1596,11 @@ gtTogglePause:
     beq gtPauseOn
     lda #0
     sta gtPaused
-    jsr gtErasePaused
-    rts
+    jmp gtErasePaused
 gtPauseOn:
     lda #1
     sta gtPaused
-    jsr gtSayPaused
-    rts
+    jmp gtSayPaused
 
 // ==========================================
 //  gtCheckPiece -- does the current frame fit at (gtPX, gtPY)?
@@ -1860,8 +1840,7 @@ gtNextPiece:
     sta gtFallTimer
     jsr gtCheckPiece
     bcs gtOverlap
-    jsr gtDrawPiece
-    rts
+    jmp gtDrawPiece
 gtOverlap:
     //  It does not fit at the spawn, so the stack has reached the top. Draw it
     //  anyway -- the reference prints it too, so the player can see why -- then
@@ -1899,8 +1878,7 @@ gtHaveLines:
     jsr gtAddLinesY
     jsr gtPrintScore
     jsr gtPrintLines
-    jsr gtCountLevelLines        // ten of these is a level (gtAddLevel)
-    rts
+    jmp gtCountLevelLines        // ten of these is a level (gtAddLevel)
 
 //  C=1 when every cell of row gtRowIdx is occupied.
 gtRowFull:
@@ -3266,8 +3244,7 @@ gtHnStoreIt:
     iny
     cpy #GT_HI_NAMELEN
     bcc gtHnStoreLp
-    jsr gtPrintHi               // show the finished row
-    rts
+    jmp gtPrintHi               // show the finished row
 
 // ==========================================
 //  Strings (screen codes)
