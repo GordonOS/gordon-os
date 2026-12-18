@@ -495,7 +495,7 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
 | shell | `run shell` | Interactive console (running at boot) |
 | basic | `run basic` | Gordon Basic (based on EhBASIC v2.22p5 interpreter) (REU-backed working file) |
 | prolog | `run prolog [program]` | GordonProlog: an Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector and ten overlay pieces. Full guide: **[docs/prolog.md](docs/prolog.md)**; its sample `dungeon` — a text adventure — has its own: **[docs/dungeon.md](docs/dungeon.md)** |
-| edit | `run edit [file]` | Full-screen 25×40 text editor — insert/overwrite modes, two-way scrolling, document grows on demand (up to 192 lines), saves back to the same file; `STOP+M` marks a selection, `STOP+Y`/`K`/`P` copy, cut and paste it. Full reference: **[docs/edit.md](docs/edit.md)** |
+| edit | `run edit [file]` | Full-screen 25×40 text editor — insert/overwrite modes, two-way scrolling, documents up to 4,096 lines and 64 KB, kept in the REU; saves back to the same file; `STOP+M` marks a selection, `STOP+Y`/`K`/`P` copy, cut and paste it. Full reference: **[docs/edit.md](docs/edit.md)** |
 | maze | `run maze` | Animated maze renderer (relocatable, bundled) |
 | clock | `run clock` | CIA TOD clock at (0,0) on the shared screen (relocatable, bundled). It only *displays* the TOD, so set the time first with `time hhmmss [am\|pm]`; accurate only at 100% emulation speed, and it loses time under REU load — see **[docs/lib-time.md](docs/lib-time.md)** |
 | gfxdemo | `run gfxdemo [step]` | Spider-web line weave demo — `step` = line interval 1–25 (relocatable, bundled) |

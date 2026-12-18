@@ -15,10 +15,36 @@ Latest release: `v1.2pr` — the eighth preview.
 
 ## v1.2pr — unreleased (since preview release 8)
 
-Everything since `v1.2-preview-6`: the clock shows AM and PM the right way round and
-can be set to midnight, `time` takes 24-hour times, and the text adventure has its own
-guide. `ver` still prints `v1.2pr`, `TASK_ABI` is still **9** and the kernel is
-unchanged; `time.com` and `time.lib` were rebuilt and both REU images re-seeded.
+Everything since `v1.2-preview-6`: `edit` keeps its document in the REU and opens
+files up to 64 KB, the clock shows AM and PM the right way round and can be set to
+midnight, `time` takes 24-hour times, and the text adventure has its own guide. `ver`
+still prints `v1.2pr`, `TASK_ABI` is still **9** and the kernel is unchanged;
+`edit.tsk`, `gortris.tsk`, `time.com` and `time.lib` were rebuilt and both REU images
+re-seeded.
+
+**Editor** (`run edit <file>`, [docs/edit.md](docs/edit.md))
+
+- documents up to **4,096 lines** and a **65,535-byte** file (192 lines before). The
+  lines, a line index and the clipboard live in hidden REU working files
+  (`ed<slot>i`, `ed<slot>0`-`3`, `ed<slot>c`), deleted when the editor exits; the code
+  works on them through a 32-record cache in one 9-page pool block
+- the line index is a gap buffer, so a load, a paste or a cut stays fast however long
+  the document is; a deleted line's record is reused
+- `edit` needs at most 66 pool pages (84 before) and one `kMalloc` block (up to 9
+  before, of the system's 8), so a long document no longer starves other tasks'
+  allocations or refuses a copy
+- the status bar shows the line as `l:NNNN`; the INS/OVR and size fields move one
+  column right
+- a cut or a paste that carries the cursor out of the window moves the window to it.
+  Before, the cursor was left off the screen and its blink inverted 8 bytes of
+  whatever memory that row's address hit, which could hang the machine (Bug #255)
+- a 63 KB, 2,300-line file loads in about 30 seconds and saves in about 20 on a C64;
+  typing, moving and scrolling cost the same at any size
+
+**Tasks**
+
+- `gortris` is 36 bytes smaller (5,875 B) and drops a pool page (52): its move and
+  turn routines share one tail jump to the piece draw
 
 **Clock** (`time`, `run clock`, [docs/lib-time.md](docs/lib-time.md))
 
@@ -44,6 +70,8 @@ unchanged; `time.com` and `time.lib` were rebuilt and both REU images re-seeded.
   `kReuFindFile`'s Y output is documented
 - the `time` syntax reads `hhmmss [am|pm]` throughout, and the `kSetTime` example
   uses BCD
+- `docs/bugs.md` lists the open bugs and `docs/bugs-archive.md` the fixed ones; the
+  README's source tree moved to `docs/development.md` § *Source layout*
 - `docs/future-improvements.md` F2 plans Ultimate persistence (`sync`) and setting the
   clock from the Ultimate (`time ult`) over the Ultimate Command Interface, with the
   assumptions a C64 Ultimate run has to confirm
@@ -52,6 +80,13 @@ unchanged; `time.com` and `time.lib` were rebuilt and both REU images re-seeded.
 
 - new VICE test `tests/vice/time-ampm.py`: 13 settings, 7 refused arguments and both
   rollovers from 11:59:59, each checked on the stored hours and on what `time` prints
+- new VICE test `tests/vice/edit-behaviour.py`: a scripted editing session whose saved
+  files must match from build to build, and with `--big` a 63 KB file edited at its top,
+  middle and end
+- new VICE test `tests/vice/gortris-moves.py`: every move, turn and drop, read from the
+  bitmap, through to the hi-score entry
+- `tools/shots.py` captures without VICE's CRT emulation; `docs/img/edit.png` was
+  re-shot
 
 ---
 

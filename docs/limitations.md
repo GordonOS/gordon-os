@@ -93,9 +93,9 @@ the kernel, which has 312 free. What that means in practice:
 (a 6502 project's normal discipline); make a task **reentrant** rather than
 re-runnable when several copies at once make sense; put **bulk data in the REU**
 — `basic` keeps its whole program, variables and strings in a 64 KB REU working
-  file; use one `kMalloc` block for the data a task must hold rather than several
-  — `edit`'s document is a chain of 4-page `kMalloc` chunks
-  ([edit.md](edit.md)), sized to the document as you type; prefer
+  file, and `edit` keeps its document, line index and clipboard in hidden REU
+  files behind a 9-page record cache ([edit.md](edit.md)); use one `kMalloc`
+  block for the data a task must hold rather than several; prefer
   **single-shot tasks that exit** over
 
 ---

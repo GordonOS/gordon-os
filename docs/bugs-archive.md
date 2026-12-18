@@ -20,6 +20,34 @@
 
 # FIXED BUGS
 
+## Bug #255 — after a cut or a paste the editor's cursor could sit outside its window, and its blink inverted 8 bytes of whatever memory that row's address hit 🔴 ✅ FIXED (2026-12-18)
+
+**Symptom.** In `edit`, a paste that carried the cursor several lines below the window (or a
+cut that carried it several lines above) left the screen as it was, with the cursor not on
+it. Now and then the machine hung right after, or a later `edit` exit left the shell's
+cursor on its top row over the banner. On an `edit` moved to an REU-backed document store
+it hung on almost every such paste, inside `kReuToC64`.
+
+**Root cause.** `edPaste` redrew the window without moving it, and `edEnsureVisible` only
+ever scrolled one row, which is all a cursor key needs but not what a paste or a cut does. So
+`edSyncCursor` handed `kSetCursor` a row of `ED_CURL - ED_WIN` = 30 (or one that wrapped
+negative). The kernel's row table has 25 entries; the blink, which XORs the 8 bytes of the
+cursor cell twice a second, read past it and inverted 8 bytes elsewhere — here kernel code at
+`$C856`, which turned `bcc rtcWait` into a branch back into the transfer's own trigger, so the
+next REU transfer that ran while the bytes were inverted never returned. The original editor
+called the REU rarely enough to miss that window most of the time.
+
+**Fix.** `edEnsureVisible` moves the window to the cursor when the cursor is more than one
+line outside it (the top row when it is above, the bottom row when it is below) and redraws
+it whole; a one-line move still scrolls one row. `edPaste` calls it before its redraw.
+
+**Rule.** A row handed to `kSetCursor` must be on the screen: the kernel indexes its row table
+with it unchecked, and the blink writes where the table says.
+
+**Tests.** `tests/vice/edit-behaviour.py` pastes six lines at line 51 of a 60-line file, cuts,
+and pastes again; it hung there before the fix and now gives the same saved files as the
+original editor.
+
 
 ## Bug #254 — `time` and `clock` showed AM as PM and PM as AM, and `time` could not set 12 AM 🔴 ✅ FIXED (2026-12-18)
 

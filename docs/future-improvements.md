@@ -45,7 +45,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
-| **§9 `edit` undo/redo** | ~400 B of `edit` code and ~12 B of instance fields; **0 kernel bytes** | yes — `edit` has margin 31 pool pages | the last editor without history gets it |
+| **§9 `edit` undo/redo** | ~400 B of `edit` code and ~12 B of instance fields; **0 kernel bytes** | yes — `edit` has margin 49 pool pages | the last editor without history gets it |
 | **§8 char cache** | the 1 KB mirror already exists in bank 0, so nothing new is allocated; the cost is the integration — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts — plus ~200 B for the rasteriser, dirty mask and rotation | bytes yes, but not contiguously | stage 1: a hidden surface keeps scrollback and read-back stops being opt-in; stage 2: bulk output stops paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
@@ -493,7 +493,7 @@ were weighed:
 | Model | Code | Storage per action | Depth in 4 KB | Where it fails |
 |---|---|---|---|---|
 | Swap snapshot of the used records | no inverse logic at all | `41 × ED_LINES + 6`: 416 B for a ten-line file, 7 878 B for a full one | 9 steps small, **0 for a full document** | a 192-line document does not fit, so undo would be missing exactly when it is wanted |
-| **Delta log** (chosen) | one inverse per record kind | `6 + n`; a typing run grows one record in place | ~500 single-character steps, a 200-char paste in 206 B | every inverse is a case to get right |
+| **Delta log** (chosen) | one inverse per record kind | `7 + n`; a typing run grows one record in place | ~500 single-character steps, a 200-char paste in 207 B | every inverse is a case to get right |
 
 The snapshot is the simpler machine and would win if the workspace were 32 KB. It is not: 4 KB
 holds less than one full document, and a *per-slot* budget is what keeps two `edit` instances
@@ -503,9 +503,9 @@ storage proportional to the *change*, not to the document.
 **Shape**
 
 - **Record.** `kind` (bit 7 = "this record starts a new action", bits 0-2 = the kind), `prev`
-  (2 B, the previous record's offset — the back link that makes a reverse walk one read), `line`,
-  `col`, `len`, then `len` payload bytes. Six header bytes; `len` ≤ 255, so a longer span chains
-  records inside the same action.
+  (2 B, the previous record's offset — the back link that makes a reverse walk one read), `line`
+  (2 B: documents run to 4,096 lines), `col`, `len`, then `len` payload bytes. Seven header bytes;
+  `len` ≤ 255, so a longer span chains records inside the same action.
 - **Kinds.** `INS_TEXT` (payload = the characters that appeared), `DEL_TEXT` (payload = the
   characters that went), `INS_LINE`, `DEL_LINE` (payload = the 41-byte record that went), `SPLIT`
   and `JOIN` (line structure only). Each inverts exactly.
@@ -519,7 +519,7 @@ storage proportional to the *change*, not to the document.
   still open, no non-typing key has arrived since, and the new edit continues it — for `INS_TEXT`
   the same line with `col == prev col + prev len`, for `DEL_TEXT` the backspace (same `col`,
   payload grows leftwards) or delete (same `col`, payload grows rightwards) adjacency. Continuing
-  a run *appends to the payload in place* (one byte at `record + 6 + len`, then bump `len`), so a
+  a run *appends to the payload in place* (one byte at `record + 7 + len`, then bump `len`), so a
   typed word costs one record plus one byte per character.
 - **Cursor policy.** Derived, stored nowhere: undo of `INS_TEXT` → `(line, col)`; undo of
   `DEL_TEXT` → `(line, col + len)`; redo mirrors. The line kinds leave the cursor on the affected
@@ -535,20 +535,21 @@ storage proportional to the *change*, not to the document.
 - **Overflow.** When a record will not fit, the whole history is dropped at an action boundary and
   the next undo reports "no history". Evicting the oldest action instead needs a compaction pass
   through the bounce buffer, and is a later refinement.
-- **Clear.** `edClear` frees every chunk, so it is a new document rather than an edit: it resets
+- **Clear.** `edClear` empties the document store, so it is a new document rather than an edit: it resets
   the history and is documented as not undoable. Making it undoable needs ~9 KB of `DEL_LINE`
   records.
 - **Not in history.** The clipboard stays outside it — "undo a cut, then paste" duplicates text,
   as it does on Windows.
 
 **Traps.** A restore must not log itself (one guard byte checked by every hook). `ED_MOD` is set
-by an undo, not restored. A restore can need *more* chunks than exist (undoing a big delete), so
-it grows chunks first and reports "no room" rather than leaving half a document. `ED_SIZE` cannot
+by an undo, not restored. A restore can need records the document no longer has (undoing a big delete),
+so it inserts the lines first and reports "no room" rather than leaving half a document when an
+insert is refused. `ED_SIZE` cannot
 be maintained incrementally across a restore; it is recounted from the line lengths, plus the
 `2 × ED_LINES` the status bar adds for the CR+NUL pairs.
 
-**Room today:** 0 kernel bytes. The engine is `edit`'s own code — `edit` sits at 84 of the
-pool's 115 pages, **margin 31**, so a few KB of code is affordable; the log is the per-slot 4 KB workspace `grpaint` and `musedit` already use, and the
+**Room today:** 0 kernel bytes. The engine is `edit`'s own code — `edit` sits at 66 of the
+pool's 115 pages, **margin 49**, so a few KB of code is affordable; the log is the per-slot 4 KB workspace `grpaint` and `musedit` already use, and the
 bindings are two free screencodes.
 
 **Already in the tree.**
@@ -572,15 +573,15 @@ STOP+U (`$15`) and STOP+R (`$12`).
    STOP+R → it returns with the cursor after it.
 2. Overtype a character, backspace mid-line, backspace at column 0 (join), DEL, RETURN (split),
    STOP+V paste of a marked block, STOP+K cut, STOP+C clear (history resets).
-3. Fill to the document limit and undo across the chunk grow/shrink, then undo until "no history"
+3. Fill to the document limit and undo across a new record file (line 1,024), then undo until "no history"
    is reported.
 4. Verify by *reading memory*, not by the screen: the editor's instance buffer is found in the
-   data heap by its filename bytes, `ED_LINES` (12), `ED_SIZE` (22), `ED_CHKTAB` (54) and the log
-   fields (208-222) are read from it, and the chunk records give every line's length and text.
+   data heap by its filename bytes, `ED_LINES` (12) and `ED_SIZE` (22) and the log fields are read
+   from it, and the saved file (read back with `reufs.py get`) gives every line's text.
 
 **Milestones.** (1) record layer + `INS_TEXT`/`DEL_TEXT` + coalescing + the two keys, tested for
 typing runs and backspace; (2) `SPLIT`/`JOIN`/`INS_LINE`/`DEL_LINE`, tested across the cascade
-and chunk boundaries; (3) paste/cut as single steps with a payload chain; (4) overflow and the
+and the line index's gap; (3) paste/cut as single steps with a payload chain; (4) overflow and the
 "nothing to undo" report; (5) docs — [edit.md](edit.md) keys and depth, [limitations.md](limitations.md)
 row removed, `README.md`, and this section deleted.
 
@@ -594,7 +595,7 @@ row removed, `README.md`, and this section deleted.
   being adjacent?
 
 **Done when:** undo/redo work for every mutation, one step per run and per block operation, with
-the cursor restored, across chunk grow/shrink, and with no pool or workspace leak.
+the cursor restored, across the record files and the index gap, and with no pool or workspace leak.
 
 **Sources.** Win32 EDIT undo — <https://learn.microsoft.com/en-us/windows/win32/controls/em-undo>
 and Wine's `EDITSTATE`/`EDIT_EM_ReplaceSel` (<https://github.com/wine-mirror/wine/blob/master/dlls/user32/edit.c>);
@@ -986,7 +987,7 @@ speed (the wildcard walk now costs a third of what it did) and then shaved back,
 is **148 B** away — see *What string.lib would still need* below.
 
 **Where the value is.** `basic` and `musedit` — the two tasks that gate the pool — call
-nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 84 → 83, `dir`,
+nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 66 → 65, `dir`,
 `ps`, `del`, `format` and `ws`, which all have 30 pages of margin or more. `gfx.lib`'s 86 B
 lowers **`basic`** and every gfx task, so that is the row worth doing first.
 
@@ -1000,7 +1001,7 @@ holds them:
 |---|---:|---:|---:|---|
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
-| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 84 → 83, `dir`, `ps`, `del`, `format`, `ws` |
+| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 66 → 65, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 52 → 51, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
@@ -1083,7 +1084,7 @@ exact `code − (pages−1)×256` figures today:
 | `hnydemo` | 1,054 B | 5 | 30 B |
 | `ticker` | 1,568 B | 7 | 32 B |
 | `grpaint` | 7,712 B | 31 | 32 B |
-| `edit` | 9,010 B | 36 | 50 B |
+| `edit` | 10,360 B | 41 | 120 B |
 | `grview` | 577 B | 3 | 65 B |
 
 None of these clears a placement that fails today; they lower a task's own
@@ -1156,7 +1157,7 @@ the ids do not sort.
 
 | Priority | Idea | Cost today | Why |
 |---|---|---|---|
-| **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 31 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
+| **1** | Editor undo / redo (§9) | **0 kernel bytes**, ~400 B of `edit` code, margin 49 pages | The last editor without history gets it, and the storage question is answered by the slot's 4 KB workspace — a delta log, not snapshots |
 | **2** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
 | **3** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
 | **4** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |

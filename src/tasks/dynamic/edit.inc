@@ -5,9 +5,10 @@
 //  the file (loading it if it exists, or starting blank for a new one).
 //  `run edit` with no argument prints a usage error on the shell's
 //  screen (shared -- no surface allocated) and exits.
-//  Document model: a growable line table -- fixed 41-byte
-//  records (record[0] = length 0..40, record[1..40] = screen codes)
-//  packed 24 per 4-page kMalloc chunk, up to 8 chunks (192 lines).
+//  Document model: fixed 41-byte records (record[0] = length 0..40,
+//  record[1..40] = screen codes), one per line, up to MAX_LINES lines and a
+//  65,535-byte saved file. The records and the line index live in hidden REU
+//  working files, read and written through a record cache (edit-store.inc).
 //  The screen is a window over lines winTop..winTop+23 (scroll moves winTop);
 //  row 24 is a reverse-video status bar. The char
 //  shadow is NOT used -- the body is drawn with kBlitChar and the cursor
@@ -24,13 +25,9 @@
 
 // (syscall alias + dataPtr/kPtr/kArg defined in tools/assemble-tasks.asm)
 
-// record/chunk geometry
+// record geometry (the records and the line index live in the REU: edit-store.inc)
 .const REC_SIZE       = 41
-.const RECS_PER_CHUNK = 24           // 24 x 41 = 984 <= 4 pages (1024)
-.const CHUNK_PAGES    = 4
-.const MAX_CHUNKS     = 8
-.const MAX_LINES      = 192
-.const ED_REU_BOUNCE  = REU_BOUNCE   // REU scroll bounce (kernel-shared.inc, via kernel-data.inc)
+.const MAX_LINES      = 4096
 
 // instance buffer (delivered args live at offset 0 -- the filename)
 .const ED_LINES  = 12            // 2: line count
@@ -38,7 +35,7 @@
 .const ED_CURC   = 16            // 1: cursor col 0..39
 .const ED_PREFC  = 17            // 1: preferred column (5.7)
 .const ED_WIN    = 18            // 2: window top line
-.const ED_CHUNKS = 20            // 1: chunk count
+.const ED_LDREC  = 20            // 1: load: 1 = ED_REC holds the current line's record
 .const ED_INSM   = 21            // 1: 0=insert, 1=overwrite
 .const ED_SIZE   = 22            // 2: total characters
 .const ED_FREC   = 24            // 5: kReuOpen file record
@@ -60,17 +57,21 @@
 .const ED_TMPH   = 51            // 1: temp
 .const ED_TCHAR  = 52            // 1: temp char/count
 .const ED_HASFILE = 53           // 1: 1 = file exists (record valid)
-.const ED_CHKTAB = 54            // 16: 8 x chunk base addresses
+.const ED_LN     = 54            // 2: a line in hand (cascade, load, copy, save)
+.const ED_LN2    = 56            // 2: a second line (save's last non-blank, cut's count)
+.const ED_ANCLH  = 58            // 1: anchor line hi (ED_ANCL is the lo byte)
+.const ED_SPARE2 = 59            // 11: unused
 .const ED_WINBUF = 70            // 128: kReuReadAt window scratch
 .const ED_CASC   = 198           // 1: backspace cascade delete col +1 (0 = off)
 .const ED_TASKID = 199           // 1: own task slot (kSurfDisplayed gates)
 .const ED_MARK   = 200           // 1: mark mode (0=off, 1=on)
 .const ED_ANCL   = 201           // 1: anchor line
 .const ED_ANCC   = 202           // 1: anchor col
-.const ED_CB     = 203           // 2: clipboard base (0 = none)
-.const ED_CBSZ   = 205           // 2: clipboard size (bytes)
+.const ED_SPARE3 = 203           // 4: unused (the clipboard is in the store)
 .const ED_PAD    = 207           // 1: status-field pad end col (edBlitPad)
 .const ED_DATA_SIZE = 208
+
+.import source "edit-store-defs.inc"
 
 edit:
     ldy #0
@@ -186,31 +187,18 @@ edInitZeroDone:
     jsr syscall                  // gettid -> A = own slot
     ldy #ED_TASKID
     sta (dataPtr),y              // stored for the kSurfDisplayed draw gates
-    // chunk 0 (the document starts as one blank line)
-    lda #CHUNK_PAGES
-    jsr kMalloc
-    bcc edInitChunk
-    jmp edInitFail               // no pool page -> give up cleanly
-edInitChunk:
-    lda kPtr
-    ldy #ED_CHKTAB
-    sta (dataPtr),y
-    lda kPtr+1
-    iny
-    sta (dataPtr),y
-    lda #1
-    ldy #ED_CHUNKS
-    sta (dataPtr),y
-    ldy #ED_LINES
-    sta (dataPtr),y              // one blank line
-    // blank record 0 (kMalloc does not zero its pages)
-    jsr edRecCur                 // ED_CURL = 0 after the zero-init
-    ldy #REC_SIZE
-    lda #0
-edInitRec:
-    dey
-    sta (kPtr),y
-    bne edInitRec
+    // the store (its block and the index file), then the document's one blank line
+    jsr stInit
+    bcc edInitLine
+    jmp edInitFail               // no pool page or no filesystem room -> give up cleanly
+edInitLine:
+    lda #0                       // ED_LINES = 0 after the zero-init: insert line 0
+    tax
+    jsr edInsLine
+    bcc edInitDone
+    jsr stDropFiles
+    jmp edInitFail
+edInitDone:
     jsr edDrawStatus             // status bar first -- visible during load
     jsr editLoad                 // load the file into records (blank if none)
     jsr edDrawSize               // refresh the size (drawn as 0 before load)
@@ -686,81 +674,29 @@ edNaOk:
     rts
 
 edQuit:
-    jsr edFreeChunks            // release every document chunk
+    jsr stDropFiles             // the working files go; the block goes with the task
     lda #SYS_EXIT
     jsr syscall                 // exit -- never returns
 
-// --- edFreeChunks -- kFree every chunk in the table ---
-edFreeChunks:
-    ldy #ED_CHUNKS
-    lda (dataPtr),y
-    ldy #ED_TMPL
-    sta (dataPtr),y              // count
-edFreeLp:
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    beq edFreeRts
-    sec
-    sbc #1
-    sta (dataPtr),y              // index = count-1
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1
-    jsr kFree
-    jmp edFreeLp
-edFreeRts:
-    rts
-
 // --- edClear -- collapse the document to one blank line (keep the filename) ---
-//  Frees chunks 1..N-1 (chunk 0 stays), resets the line/cursor/window state,
-//  blanks record 0, marks modified and sets ED_FLAG for a full redraw.
-//  Clobbers A, X, Y, kPtr.
+//  Empties the store (its files stay, to be reused), inserts a blank line 0,
+//  resets the cursor/window state, marks modified and sets ED_FLAG for a full
+//  redraw. Clobbers A, X, Y, kPtr.
 edClear:
-    ldy #ED_CHUNKS              // free chunks ED_CHUNKS-1 .. 1
-    lda (dataPtr),y
-    sec
-    sbc #1
-    ldy #ED_TMPL
-    sta (dataPtr),y             // index = highest chunk to free
-edClearLp:
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    beq edClearKeep             // 0 -> only chunk 0 left
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1
-    jsr kFree
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    sec
-    sbc #1
-    sta (dataPtr),y
-    jmp edClearLp
-edClearKeep:
-    lda #1                      // one blank line in chunk 0
-    ldy #ED_CHUNKS
-    sta (dataPtr),y
+    jsr stReset
+    lda #0
     ldy #ED_LINES
     sta (dataPtr),y
-    lda #0
+    iny
+    sta (dataPtr),y             // no lines
     ldy #ED_SIZE
     sta (dataPtr),y
     iny
     sta (dataPtr),y             // size = 0
     ldy #ED_CURL
     sta (dataPtr),y             // cursor (0,0)
+    iny
+    sta (dataPtr),y
     ldy #ED_CURC
     sta (dataPtr),y
     ldy #ED_PREFC
@@ -769,13 +705,8 @@ edClearKeep:
     sta (dataPtr),y
     iny
     sta (dataPtr),y             // winTop = 0
-    jsr edRecCur                // kPtr = record 0
-    ldy #REC_SIZE
-    lda #0
-edClearRec:
-    dey
-    sta (kPtr),y
-    bne edClearRec
+    tax                         // line 0, blank: the record edInsLine hands out is
+    jsr edInsLine               //   zeroed (the store is empty, so it cannot refuse)
     jsr edModSet                // clearing is an edit
     lda #1
     ldy #ED_FLAG
@@ -783,80 +714,105 @@ edClearRec:
     rts
 
 // ==========================================
-//  Record layer
+//  Line numbers (16-bit; the record layer is edit-store.inc)
 // ==========================================
-//  edRecAddr -- kPtr = address of record `line` (0..191)
-//  Resolved through the chunk table on every call -- never cached.
-//  Clobbers A, X, Y, kPtr.
-edRecAddr:
-    tax                          // X = line
-    ldy #0                       // chunk index
-edRecChunk:
-    cpx #RECS_PER_CHUNK
-    bcc edRecHave                // line < 24 -> chunk found
-    iny
-    txa
-    sec
-    sbc #RECS_PER_CHUNK
+// edCurLn -- A lo / X hi = the cursor line. Clobbers Y.
+edCurLn:
+    ldy #ED_CURL+1
+    lda (dataPtr),y
     tax
-    jmp edRecChunk
-edRecHave:
-    txa                          // offset = line x 41 (16-bit -> kPtr)
-    lsr
-    lsr
-    lsr
-    sta kPtr+1                   // hi = line >> 3 (line < 24 -> 0..2)
-    txa
-    asl
-    asl
-    asl
-    asl
-    asl
-    sta kPtr                     // lo = (line << 5) & $FF
-    txa
-    asl
-    asl
-    asl                          // line x 8
-    clc
-    adc kPtr
-    sta kPtr
-    bcc edRecC1
-    inc kPtr+1
-edRecC1:
-    txa
-    clc
-    adc kPtr
-    sta kPtr
-    bcc edRecC2
-    inc kPtr+1
-edRecC2:
-    tya                          // + chunk base from the table
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
+    dey
     lda (dataPtr),y
-    clc
-    adc kPtr
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc kPtr+1
-    sta kPtr+1
     rts
 
-// edRecCur -- kPtr = record at the cursor line (clobbers A, X, Y, kPtr)
-edRecCur:
+// edCurLnNext -- A lo / X hi = the cursor line + 1. Clobbers Y.
+edCurLnNext:
+    jsr edCurLn
+    clc
+    adc #1
+    bcc edCurLnRts
+    inx
+edCurLnRts:
+    rts
+
+// edCurLnPrev -- A lo / X hi = the cursor line - 1. Clobbers Y.
+edCurLnPrev:
+    jsr edCurLn
+    sec
+    sbc #1
+    bcs edCurLnRts
+    dex
+    rts
+
+// edLnSet / edLnGet / edLnInc -- ED_LN = A lo / X hi; A lo / X hi = ED_LN;
+//  ED_LN + 1. Clobber A, Y (edLnGet: A, X, Y).
+edLnSet:
+    ldy #ED_LN
+    sta (dataPtr),y
+    iny
+    txa
+    sta (dataPtr),y
+    rts
+edLnGet:
+    ldy #ED_LN+1
+    lda (dataPtr),y
+    tax
+    dey
+    lda (dataPtr),y
+    rts
+edLnInc:
+    ldy #ED_LN
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    iny
+    lda (dataPtr),y
+    adc #0
+    sta (dataPtr),y
+    rts
+
+// edCurInc / edCurDec -- the cursor line + 1 / - 1. Clobbers A, Y.
+edCurInc:
     ldy #ED_CURL
     lda (dataPtr),y
-    jmp edRecAddr
-
-// edLastLine -- A = last document line = ED_LINES - 1
-edLastLine:
-    ldy #ED_LINES
+    clc
+    adc #1
+    sta (dataPtr),y
+    iny
+    lda (dataPtr),y
+    adc #0
+    sta (dataPtr),y
+    rts
+edCurDec:
+    ldy #ED_CURL
     lda (dataPtr),y
     sec
     sbc #1
+    sta (dataPtr),y
+    iny
+    lda (dataPtr),y
+    sbc #0
+    sta (dataPtr),y
+    rts
+
+// edCurAtTop -- Z=1 when the cursor is on line 0. Clobbers A, Y.
+edCurAtTop:
+    ldy #ED_CURL
+    lda (dataPtr),y
+    iny
+    ora (dataPtr),y
+    rts
+
+// edCurIsLast -- C=1 when the cursor line is the last line (or past it):
+//  cursor + 1 >= ED_LINES. Clobbers A, X, Y.
+edCurIsLast:
+    jsr edCurLnNext
+    ldy #ED_LINES
+    cmp (dataPtr),y
+    txa
+    ldy #ED_LINES+1
+    sbc (dataPtr),y
     rts
 
 // edSizeInc / edSizeDec / edModSet -- small document-state helpers
@@ -912,6 +868,11 @@ edSizeDecHi:
 edInsChar:
     ldy #ED_TCHAR
     sta (dataPtr),y              // stash the char
+    lda #1
+    jsr edRoom                   // the saved file at its limit -> the key is refused
+    bcc edInsRoom
+    rts
+edInsRoom:
     jsr edClampCurCol
     ldy #0
     lda (kPtr),y                 // len
@@ -998,22 +959,15 @@ edInsDone:
 //  and the cursor moves down to it. Clobbers A, X, Y, kPtr, srcPtr.
 edInsAppend:
     jsr edInsShift               // append at col 39 (line becomes full)
-    ldy #ED_CURL
-    lda (dataPtr),y
-    clc
-    adc #1
+    jsr edCurLnNext
     jsr edInsLine                // blank line below; C=1 -> refused
     bcc edInsAppendGo
-    rts                          // pool full -> cursor stays on the full line
+    rts                          // refused -> cursor stays on the full line
 edInsAppendGo:
     lda #1
     ldy #ED_FLAG
     sta (dataPtr),y              // lines shifted -> full redraw
-    ldy #ED_CURL
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // ED_CURL++
+    jsr edCurInc                 // ED_CURL++
     lda #0
     ldy #ED_CURC
     sta (dataPtr),y              // col = 0
@@ -1036,24 +990,22 @@ edInsOverflow:
     ldy #ED_TMPH
     sta (dataPtr),y
     jsr edInsShift               // insert + shift (len stays 40)
-    ldy #ED_CURL                 // L = line below
-    lda (dataPtr),y
-    clc
-    adc #1
-    ldy #ED_TMPL
-    sta (dataPtr),y
+    jsr edCurLnNext              // L = line below
+    jsr edLnSet
 edInsCascLp:
-    ldy #ED_TMPL
-    lda (dataPtr),y              // L
+    ldy #ED_LN                   // L < ED_LINES -> line exists
+    lda (dataPtr),y
     ldy #ED_LINES
     cmp (dataPtr),y
-    bcc edInsCascHave            // L < ED_LINES -> line exists
-    ldy #ED_TMPL                 // create a new line at L
-    lda (dataPtr),y              // A = L
-    pha                          // save L -- edInsLine clobbers ED_TMPL
+    ldy #ED_LN+1
+    lda (dataPtr),y
+    ldy #ED_LINES+1
+    sbc (dataPtr),y
+    bcc edInsCascHave
+    jsr edLnGet                  // create a new line at L
     jsr edInsLine
-    pla                          // restore L (PLA preserves carry)
-    bcs edInsCascDone            // refused -> drop overflow (pool full)
+    bcs edInsCascDone            // refused -> drop overflow
+    jsr edLnGet
     jsr edRecAddr                // kPtr = record L
     ldy #0
     lda #1
@@ -1064,8 +1016,7 @@ edInsCascLp:
     sta (kPtr),y
     jmp edInsCascDone
 edInsCascHave:
-    ldy #ED_TMPL
-    lda (dataPtr),y              // A = L
+    jsr edLnGet
     jsr edRecAddr                // kPtr = record at L
     ldy #0
     lda (kPtr),y                 // len
@@ -1110,21 +1061,13 @@ edInsCascFullShift:              // rec[j+1] = rec[j], j = 39..1
     pla                          // new overflow
     ldy #ED_TMPH
     sta (dataPtr),y              // ED_TMPH = new overflow
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // L++
+    jsr edLnInc                  // L++
     jmp edInsCascLp
 edInsCascDone:
     pla                          // original col
     cmp #39
     bne edInsCascStay            // mid-line insert -> cursor stays (C+1)
-    ldy #ED_CURL                 // last column -> cursor follows char down
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y
+    jsr edCurInc                 // last column -> cursor follows char down
     lda #0                       // land ON the displaced char (col 0)
     ldy #ED_CURC
     sta (dataPtr),y
@@ -1146,7 +1089,13 @@ edOvChar:
     ldy #0
     cmp (kPtr),y                 // col vs len
     bcc edOvIn
-    lda (kPtr),y                 // col == len -> append
+    lda #1                       // col == len -> append: the saved file at its
+    jsr edRoom                   //   limit refuses the key
+    bcc edOvAppend
+    rts
+edOvAppend:
+    ldy #0
+    lda (kPtr),y
     clc
     adc #1
     sta (kPtr),y
@@ -1170,15 +1119,9 @@ edOvIn:
     lda (kPtr),y
     cmp #40
     bne edOvRts
-    jsr edLastLine               // A = last line
-    ldy #ED_CURL
-    cmp (dataPtr),y              // last line vs cursor
-    beq edOvNewLine              // at the last line -> grow a fresh line
-    bcc edOvRts                  // defensive: cursor past the last line
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // ED_CURL++
+    jsr edCurIsLast              // at the last line -> grow a fresh line
+    bcs edOvNewLine
+    jsr edCurInc                 // ED_CURL++
     lda #1
     ldy #ED_FLAG
     sta (dataPtr),y              // overwrote the previous line -> full redraw
@@ -1187,22 +1130,15 @@ edOvIn:
     sta (dataPtr),y
     jmp edPrefSet
 edOvNewLine:
-    ldy #ED_CURL                 // no line below -> insert a blank one
-    lda (dataPtr),y
-    clc
-    adc #1
-    jsr edInsLine                // C=1 -> refused (pool full)
+    jsr edCurLnNext              // no line below -> insert a blank one
+    jsr edInsLine                // C=1 -> refused
     bcc edOvNewGo
     rts                          // refused -> cursor stays on the full line
 edOvNewGo:
     lda #1
     ldy #ED_FLAG
     sta (dataPtr),y              // lines shifted -> full redraw
-    ldy #ED_CURL
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // ED_CURL++
+    jsr edCurInc                 // ED_CURL++
     lda #0
     ldy #ED_CURC
     sta (dataPtr),y
@@ -1235,8 +1171,7 @@ edDelChar:
     ldy #ED_CURC
     lda (dataPtr),y
     bne edDelMid                 // col > 0 -> delete char at col-1
-    ldy #ED_CURL
-    lda (dataPtr),y
+    jsr edCurAtTop
     beq edDelHome                // (0,0) -> nothing
     jmp edDelJoin
 edDelHome:
@@ -1295,10 +1230,7 @@ edDelJoin:                       // col 0: join with the previous line
     lda (kPtr),y                 // curLen -> ED_SCR
     ldy #ED_SCR
     sta (dataPtr),y
-    ldy #ED_CURL
-    lda (dataPtr),y
-    sec
-    sbc #1
+    jsr edCurLnPrev
     jsr edRecAddr                // kPtr = previous record
     ldy #0
     lda (kPtr),y                 // prevLen
@@ -1314,11 +1246,7 @@ edRefFull:
     // > 40 -> cascade: pull the below line's chars up into the line
     // above, one per press. Move the cursor to the line above and run
     // the first step (edCascadeStep handles fill vs roll).
-    ldy #ED_CURL
-    lda (dataPtr),y
-    sec
-    sbc #1
-    sta (dataPtr),y              // ED_CURL = line above
+    jsr edCurDec                 // ED_CURL = line above
     ldy #ED_SCR+1                // prevLen
     lda (dataPtr),y
     ldy #ED_CASC
@@ -1397,18 +1325,13 @@ edJoinDone:
     adc (dataPtr),y
     ldy #0
     sta (kPtr),y
-    ldy #ED_CURL                 // delete the current line
-    lda (dataPtr),y
+    jsr edCurLn                  // delete the current line
     jsr edDelLine
     jsr edModSet
     lda #1
     ldy #ED_FLAG
     sta (dataPtr),y              // lines shifted -> full redraw
-    ldy #ED_CURL
-    lda (dataPtr),y
-    sec
-    sbc #1
-    sta (dataPtr),y              // cursor -> joined line
+    jsr edCurDec                 // cursor -> joined line
     ldy #ED_SCR+1                // col = original previous length
     lda (dataPtr),y
     cmp #40
@@ -1434,10 +1357,7 @@ edCascadeStep:
     lda kPtr+1
     iny
     sta (dataPtr),y              // ED_REC = U's record
-    ldy #ED_CURL                 // srcPtr = B's record
-    lda (dataPtr),y
-    clc
-    adc #1
+    jsr edCurLnNext              // srcPtr = B's record
     jsr edRecAddr
     lda kPtr
     sta srcPtr
@@ -1524,10 +1444,7 @@ edCascShiftBDone:
     sbc #1
     sta (srcPtr),y               // B's len--
     bne edCascSetCur             // B not empty -> continue
-    ldy #ED_CURL                 // B empty -> delete it, end cascade
-    lda (dataPtr),y
-    clc
-    adc #1
+    jsr edCurLnNext              // B empty -> delete it, end cascade
     jsr edDelLine
     lda #0
     ldy #ED_CASC
@@ -1547,10 +1464,7 @@ edCascSetCur:
 
 // edReturn -- split the current line at the cursor (plan 5.4).
 edReturn:
-    ldy #ED_CURL
-    lda (dataPtr),y
-    clc
-    adc #1
+    jsr edCurLnNext
     jsr edInsLine                // insert blank record below; C=1 -> refused
     bcc edRetGo
     rts
@@ -1586,10 +1500,7 @@ edRetSplit:
     lda kPtr+1
     adc #0
     sta srcPtr+1
-    ldy #ED_CURL                 // kPtr = new record + 1
-    lda (dataPtr),y
-    clc
-    adc #1
+    jsr edCurLnNext              // kPtr = new record + 1
     jsr edRecAddr
     inc kPtr
     bne edRet2
@@ -1617,10 +1528,7 @@ edRet4:
     sta (dataPtr),y
     jmp edRetCpLp
 edRetCpDone:
-    ldy #ED_CURL                 // new.len = count
-    lda (dataPtr),y
-    clc
-    adc #1
+    jsr edCurLnNext              // new.len = count
     jsr edRecAddr
     ldy #ED_SCR
     lda (dataPtr),y
@@ -1636,661 +1544,12 @@ edRetMove:
     lda #1
     ldy #ED_FLAG
     sta (dataPtr),y              // lines shifted -> full redraw
-    ldy #ED_CURL
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // ED_CURL++
+    jsr edCurInc                 // ED_CURL++
     lda #0
     ldy #ED_CURC
     sta (dataPtr),y
     ldy #ED_PREFC
     sta (dataPtr),y
-    rts
-
-// ==========================================
-//  Grow / shrink
-// ==========================================
-// --- edM41 -- kPtr = X x 41 (X preserved; A, kPtr clobbered) ---
-//  X is 0..23 -> result 0..943 (16-bit).
-edM41:
-    txa
-    lsr
-    lsr
-    lsr
-    sta kPtr+1                   // hi = X >> 3
-    txa
-    asl
-    asl
-    asl
-    asl
-    asl
-    sta kPtr                     // lo = (X << 5) & $FF
-    txa
-    asl
-    asl
-    asl
-    clc
-    adc kPtr
-    sta kPtr
-    bcc edM41A
-    inc kPtr+1
-edM41A:
-    txa
-    clc
-    adc kPtr
-    sta kPtr
-    bcc edM41B
-    inc kPtr+1
-edM41B:
-    rts
-
-// --- edRunDn -- shift `count` records down one slot within a chunk ---
-//  Input:  ED_REC = chunk base, ED_DIDX = lo (first record),
-//          ED_TCHAR = count (records to move).
-//  Moves recs lo..lo+count-1 -> lo+1..lo+count via the REU bounce+64.
-//  Caller holds SEI. Clobbers A, X, Y, kPtr, kArg..kArg+5; no ED_* field is
-//  touched, so a caller may hold instance state across it.
-edRunDn:
-    ldy #ED_TCHAR                // count
-    lda (dataPtr),y
-    beq edRunDnRts               // count 0 -> nothing to move (REU len 0 = 64KB!)
-    tax
-    jsr edM41                    // kPtr = count x 41 = DMA length
-    lda kPtr
-    pha
-    lda kPtr+1
-    pha                          // park the length on the task stack (kPtr is reused)
-    ldy #ED_DIDX                 // kPtr = base + lox41 (source)
-    lda (dataPtr),y
-    tax
-    jsr edM41
-    ldy #ED_REC
-    lda (dataPtr),y
-    clc
-    adc kPtr
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc kPtr+1
-    sta kPtr+1
-    lda #<(ED_REU_BOUNCE+64)     // source -> bounce+64
-    sta kArg
-    lda #>(ED_REU_BOUNCE+64)
-    sta kArg+1
-    lda #0
-    sta kArg+2
-    sta kArg+5
-    pla
-    sta kArg+4
-    pla
-    sta kArg+3
-    jsr kReuFromC64
-    lda kPtr                     // dest = source + 41
-    clc
-    adc #REC_SIZE
-    sta kPtr
-    bcc edRunDnA
-    inc kPtr+1
-edRunDnA:
-    lda #<(ED_REU_BOUNCE+64)     // bounce+64 -> dest
-    sta kArg
-    lda #>(ED_REU_BOUNCE+64)
-    sta kArg+1
-    lda #0
-    sta kArg+2
-    sta kArg+5                   // kArg+3/+4 still hold the length
-    jsr kReuToC64
-edRunDnRts:
-    rts
-
-// --- edRunUp -- shift `count` records up one slot within a chunk ---
-//  Input:  ED_REC = chunk base, ED_DIDX = lo (first record),
-//          ED_TCHAR = count (records to move).
-//  Moves recs lo+1..lo+count -> lo..lo+count-1 via the REU bounce+64.
-//  Caller holds SEI. Clobbers A, X, Y, kPtr, kArg..kArg+5; no ED_* field is
-//  touched, so a caller may hold instance state across it.
-edRunUp:
-    ldy #ED_TCHAR                // count
-    lda (dataPtr),y
-    bne edRunUpGo                // count > 0 -> shift
-    jmp edRunUpRts               // count 0 -> nothing to move (REU len 0 = 64KB!)
-edRunUpGo:
-    tax
-    jsr edM41                    // kPtr = count x 41 = DMA length
-    lda kPtr
-    pha
-    lda kPtr+1
-    pha                          // park the length on the task stack (kPtr is reused)
-    ldy #ED_DIDX                 // kPtr = base + lox41 (dest)
-    lda (dataPtr),y
-    tax
-    jsr edM41
-    ldy #ED_REC
-    lda (dataPtr),y
-    clc
-    adc kPtr
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc kPtr+1
-    sta kPtr+1
-    lda kPtr                     // source = dest + 41
-    clc
-    adc #REC_SIZE
-    sta kPtr
-    bcc edRunUpA
-    inc kPtr+1
-edRunUpA:
-    lda #<(ED_REU_BOUNCE+64)     // source -> bounce+64
-    sta kArg
-    lda #>(ED_REU_BOUNCE+64)
-    sta kArg+1
-    lda #0
-    sta kArg+2
-    sta kArg+5
-    pla
-    sta kArg+4
-    pla
-    sta kArg+3
-    jsr kReuFromC64
-    lda kPtr                     // dest = source - 41
-    sec
-    sbc #REC_SIZE
-    sta kPtr
-    bcs edRunUpB
-    dec kPtr+1
-edRunUpB:
-    lda #<(ED_REU_BOUNCE+64)     // bounce+64 -> dest
-    sta kArg
-    lda #>(ED_REU_BOUNCE+64)
-    sta kArg+1
-    lda #0
-    sta kArg+2
-    sta kArg+5                   // kArg+3/+4 still hold the length
-    jsr kReuToC64
-edRunUpRts:
-    rts
-
-// edInsLine -- A = insertion index (0..192): insert a blank record there.
-//  Shifts records down, grows the chunk table when full, blanks the new
-//  record, ED_LINES++. C=1 -> refused (pool full / 8 chunks), nothing
-//  changed. Clobbers A, X, Y, kPtr, kArg.
-edInsLine:
-    ldy #ED_SCR
-    sta (dataPtr),y              // insertion line
-    ldy #ED_CHUNKS               // capacity = chunks x 24
-    lda (dataPtr),y
-    asl
-    asl
-    asl
-    ldy #ED_TMPL
-    sta (dataPtr),y
-    asl
-    clc
-    adc (dataPtr),y
-    ldy #ED_LINES
-    cmp (dataPtr),y              // capacity vs lines
-    beq edInsGrowChk
-    jmp edInsNoGrow
-edInsGrowChk:
-    ldy #ED_CHUNKS
-    lda (dataPtr),y
-    cmp #MAX_CHUNKS
-    bcc edInsTryGrow
-    jmp edInsFail                // 8 chunks -> refuse
-edInsTryGrow:
-    lda #CHUNK_PAGES
-    jsr kMalloc
-    bcc edInsGrowOk
-    jmp edInsFail
-edInsGrowOk:
-    ldy #ED_CHUNKS               // append the new chunk base
-    lda (dataPtr),y
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
-    lda kPtr
-    sta (dataPtr),y
-    iny
-    lda kPtr+1
-    sta (dataPtr),y
-    ldy #ED_CHUNKS
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y
-edInsNoGrow:
-    // --- chunk-granular REU shift ---
-    //  Zero-shift guard: L == ED_LINES (appending at the end) moves nothing.
-    //  Otherwise compute lastChunk/lastRec and firstChunk/firstRec, then walk
-    //  the chunks top-down shifting each run through the REU bounce; the
-    //  rec-23 overflow of chunk C carries to rec 0 of chunk C+1.
-    ldy #ED_SCR
-    lda (dataPtr),y              // insertion line L
-    ldy #ED_LINES
-    cmp (dataPtr),y              // L vs ED_LINES
-    bcc edInsBounds              // L < ED_LINES -> shift
-    jmp edInsRecDone             // L == ED_LINES -> nothing to move
-edInsBounds:
-    ldy #ED_LINES
-    lda (dataPtr),y
-    sec
-    sbc #1                       // A = last line
-    ldy #0
-edInsLastC:
-    cmp #RECS_PER_CHUNK
-    bcc edInsLastCDone
-    iny
-    sec
-    sbc #RECS_PER_CHUNK
-    jmp edInsLastC
-edInsLastCDone:
-    tax                          // X = lastRec
-    tya                          // A = lastChunk
-    ldy #ED_DIG+1
-    sta (dataPtr),y              // ED_DIG+1 = lastChunk
-    txa                          // A = lastRec
-    ldy #ED_DIG
-    sta (dataPtr),y              // ED_DIG = lastRec
-    ldy #ED_SCR
-    lda (dataPtr),y              // insertion line L
-    ldy #0
-edInsFirstC:
-    cmp #RECS_PER_CHUNK
-    bcc edInsFirstCDone
-    iny
-    sec
-    sbc #RECS_PER_CHUNK
-    jmp edInsFirstC
-edInsFirstCDone:
-    tax                          // X = firstRec
-    tya                          // A = firstChunk
-    ldy #ED_DCNT
-    sta (dataPtr),y              // ED_DCNT = firstChunk
-    txa                          // A = firstRec
-    ldy #ED_DIG+2
-    sta (dataPtr),y              // ED_DIG+2 = firstRec
-    ldy #ED_DIG+1
-    lda (dataPtr),y              // A = lastChunk
-    ldy #ED_TMPL
-    sta (dataPtr),y              // ED_TMPL = C = lastChunk
-    sei                          // REU bounce is shared -- atomic
-edInsChunkLp:
-    ldy #ED_TMPL                 // chunk base -> ED_REC
-    lda (dataPtr),y
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
-    lda (dataPtr),y              // chunkTable[C] lo
-    tax                          // X = base lo
-    iny
-    lda (dataPtr),y              // chunkTable[C] hi
-    ldy #ED_REC+1
-    sta (dataPtr),y              // ED_REC+1 = base hi
-    txa                          // A = base lo
-    ldy #ED_REC
-    sta (dataPtr),y              // ED_REC = base lo
-    ldy #ED_TMPL                 // lo = firstRec at the first chunk, else 0
-    lda (dataPtr),y
-    ldy #ED_DCNT
-    cmp (dataPtr),y
-    bne edInsLo0
-    ldy #ED_DIG+2
-    lda (dataPtr),y
-    jmp edInsLoSet
-edInsLo0:
-    lda #0
-edInsLoSet:
-    ldy #ED_DIDX
-    sta (dataPtr),y              // ED_DIDX = lo
-    ldy #ED_TMPL                 // hi = lastRec at the last chunk, else 23
-    lda (dataPtr),y
-    ldy #ED_DIG+1
-    cmp (dataPtr),y
-    bne edInsHi23
-    ldy #ED_DIG
-    lda (dataPtr),y
-    jmp edInsHiSet
-edInsHi23:
-    lda #23
-edInsHiSet:
-    ldy #ED_CARRY
-    sta (dataPtr),y              // ED_CARRY = hi
-    cmp #23                      // carry? rec 23 -> next chunk's rec 0
-    bne edInsNoCarry
-    ldy #ED_REC                  // kPtr = rec 23 of C (offset 23x41 = 943)
-    lda (dataPtr),y
-    clc
-    adc #<943
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc #>943
-    sta kPtr+1
-    lda #<ED_REU_BOUNCE
-    sta kArg
-    lda #>ED_REU_BOUNCE
-    sta kArg+1
-    lda #0
-    sta kArg+2
-    sta kArg+5
-    lda #REC_SIZE
-    sta kArg+3
-    lda #0
-    sta kArg+4
-    jsr kReuFromC64              // rec 23 -> bounce+0
-edInsNoCarry:
-    ldy #ED_CARRY                // count = hi-lo+1 (or 23-lo if carry)
-    lda (dataPtr),y
-    cmp #23
-    beq edInsCnt23
-    ldy #ED_DIDX
-    sec
-    sbc (dataPtr),y
-    clc
-    adc #1
-    jmp edInsCntSet
-edInsCnt23:
-    lda #23
-    ldy #ED_DIDX
-    sec
-    sbc (dataPtr),y
-edInsCntSet:
-    ldy #ED_TCHAR
-    sta (dataPtr),y              // ED_TCHAR = count
-    jsr edRunDn                  // shift the run down (bounce+64)
-    ldy #ED_CARRY                // restore carry? bounce+0 -> C+1 rec 0
-    lda (dataPtr),y
-    cmp #23
-    bne edInsChunkNext
-    ldy #ED_TMPL                 // kPtr = chunk base of C+1
-    lda (dataPtr),y
-    clc
-    adc #1
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1
-    lda #<ED_REU_BOUNCE
-    sta kArg
-    lda #>ED_REU_BOUNCE
-    sta kArg+1
-    lda #0
-    sta kArg+2
-    sta kArg+5
-    lda #REC_SIZE
-    sta kArg+3
-    lda #0
-    sta kArg+4
-    jsr kReuToC64                // bounce+0 -> rec 0 of C+1
-edInsChunkNext:
-    ldy #ED_TMPL
-    lda (dataPtr),y              // C vs firstChunk
-    ldy #ED_DCNT
-    cmp (dataPtr),y
-    beq edInsShiftDone
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    sec
-    sbc #1
-    sta (dataPtr),y              // C--
-    jmp edInsChunkLp
-edInsShiftDone:
-    cli
-edInsRecDone:
-    ldy #ED_SCR
-    lda (dataPtr),y              // line
-    jsr edRecAddr                // blank the inserted record
-    lda #0
-    tay
-edInsZeroLp:
-    sta (kPtr),y
-    iny
-    cpy #REC_SIZE
-    bcc edInsZeroLp
-    ldy #ED_LINES
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // ED_LINES++
-    clc
-    rts
-edInsFail:
-    sec
-    rts
-
-// edDelLine -- A = line: delete its record, shift up, shrink (5.5).
-//  Clobbers A, X, Y, kPtr, kArg.
-edDelLine:
-    ldy #ED_SCR
-    sta (dataPtr),y              // deletion line
-    ldy #ED_LINES
-    lda (dataPtr),y
-    sec
-    sbc #1                       // A = last line
-    ldy #ED_SCR
-    cmp (dataPtr),y              // last vs line (A preserved)
-    bcc edDelZero                // last < line -> zero shift (defensive)
-    beq edDelZero                // last == line -> zero shift
-    jmp edDelBounds              // last > line -> shift
-edDelZero:
-    jmp edDelRecDone             // nothing to move -- straight to shrink
-edDelBounds:
-    ldy #0
-edDelLastC:
-    cmp #RECS_PER_CHUNK
-    bcc edDelLastCDone
-    iny
-    sec
-    sbc #RECS_PER_CHUNK
-    jmp edDelLastC
-edDelLastCDone:
-    tax                          // X = lastRec
-    tya                          // A = lastChunk
-    ldy #ED_DIG+1
-    sta (dataPtr),y              // ED_DIG+1 = lastChunk
-    txa                          // A = lastRec
-    ldy #ED_DIG
-    sta (dataPtr),y              // ED_DIG = lastRec
-    ldy #ED_SCR
-    lda (dataPtr),y              // deletion line
-    ldy #0
-edDelFirstC:
-    cmp #RECS_PER_CHUNK
-    bcc edDelFirstCDone
-    iny
-    sec
-    sbc #RECS_PER_CHUNK
-    jmp edDelFirstC
-edDelFirstCDone:
-    tax                          // X = firstRec
-    tya                          // A = firstChunk
-    ldy #ED_DCNT
-    sta (dataPtr),y              // ED_DCNT = firstChunk
-    txa                          // A = firstRec
-    ldy #ED_DIG+2
-    sta (dataPtr),y              // ED_DIG+2 = firstRec
-    ldy #ED_DCNT
-    lda (dataPtr),y              // A = firstChunk
-    ldy #ED_TMPL
-    sta (dataPtr),y              // ED_TMPL = C = firstChunk
-    sei                          // REU bounce is shared -- atomic
-edDelChunkLp:
-    ldy #ED_TMPL                 // chunk base -> ED_REC
-    lda (dataPtr),y
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
-    lda (dataPtr),y              // chunkTable[C] lo
-    tax                          // X = base lo
-    iny
-    lda (dataPtr),y              // chunkTable[C] hi
-    ldy #ED_REC+1
-    sta (dataPtr),y              // ED_REC+1 = base hi
-    txa                          // A = base lo
-    ldy #ED_REC
-    sta (dataPtr),y              // ED_REC = base lo
-    ldy #ED_TMPL                 // lo = firstRec at the first chunk, else 0
-    lda (dataPtr),y
-    ldy #ED_DCNT
-    cmp (dataPtr),y
-    bne edDelLo0
-    ldy #ED_DIG+2
-    lda (dataPtr),y
-    jmp edDelLoSet
-edDelLo0:
-    lda #0
-edDelLoSet:
-    ldy #ED_DIDX
-    sta (dataPtr),y              // ED_DIDX = lo
-    ldy #ED_TMPL                 // full chunk? C < lastChunk -> all 24 shift
-    lda (dataPtr),y
-    ldy #ED_DIG+1
-    cmp (dataPtr),y
-    bne edDelFullChunk
-    jmp edDelLastChunk           // C == lastChunk -> no carry (too far to branch)
-edDelFullChunk:
-    // full chunk: count = 23 - lo; carry next chunk's rec 0 -> rec 23
-    lda #23
-    ldy #ED_DIDX
-    sec
-    sbc (dataPtr),y
-    ldy #ED_TCHAR
-    sta (dataPtr),y              // ED_TCHAR = count
-    ldy #ED_TMPL                 // kPtr = chunk base of C+1 (rec 0)
-    lda (dataPtr),y
-    clc
-    adc #1
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1
-    lda #<ED_REU_BOUNCE
-    sta kArg
-    lda #>ED_REU_BOUNCE
-    sta kArg+1
-    lda #0
-    sta kArg+2
-    sta kArg+5
-    lda #REC_SIZE
-    sta kArg+3
-    lda #0
-    sta kArg+4
-    jsr kReuFromC64              // rec 0 of C+1 -> bounce+0
-    jsr edRunUp                  // shift the run up (bounce+64)
-    ldy #ED_REC                  // kPtr = rec 23 of C (offset 23x41 = 943)
-    lda (dataPtr),y
-    clc
-    adc #<943
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    adc #>943
-    sta kPtr+1
-    lda #<ED_REU_BOUNCE
-    sta kArg
-    lda #>ED_REU_BOUNCE
-    sta kArg+1
-    lda #0
-    sta kArg+2
-    sta kArg+5
-    lda #REC_SIZE
-    sta kArg+3
-    lda #0
-    sta kArg+4
-    jsr kReuToC64                // bounce+0 -> rec 23 of C
-    jmp edDelChunkNext
-edDelLastChunk:
-    // last chunk: count = lastRec - lo; rec lastRec is the top source (no carry)
-    ldy #ED_DIG
-    lda (dataPtr),y              // lastRec
-    ldy #ED_DIDX
-    sec
-    sbc (dataPtr),y              // count = lastRec - lo
-    ldy #ED_TCHAR
-    sta (dataPtr),y
-    jsr edRunUp                  // shift the run up (bounce+64)
-edDelChunkNext:
-    ldy #ED_TMPL
-    lda (dataPtr),y              // C vs lastChunk
-    ldy #ED_DIG+1
-    cmp (dataPtr),y
-    beq edDelShiftDone
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // C++
-    jmp edDelChunkLp
-edDelShiftDone:
-    cli
-edDelRecDone:
-    ldy #ED_LINES                // never below 1 line
-    lda (dataPtr),y
-    cmp #1
-    beq edDelKeep
-    sec
-    sbc #1
-    sta (dataPtr),y
-edDelKeep:
-    jsr edShrinkChunks
-    rts
-
-// edShrinkChunks -- free the trailing chunks that are surplus (5.5)
-edShrinkChunks:
-edShrinkLp:
-    ldy #ED_CHUNKS
-    lda (dataPtr),y
-    cmp #1
-    beq edShrinkRts              // only chunk 0 -- keep
-    sec
-    sbc #1                       // chunks - 1
-    asl
-    asl
-    asl
-    ldy #ED_TMPL
-    sta (dataPtr),y
-    asl
-    clc
-    adc (dataPtr),y              // (chunks-1) x 24
-    ldy #ED_LINES
-    cmp (dataPtr),y              // capacity vs lines
-    bcc edShrinkRts              // still needed
-    ldy #ED_CHUNKS               // free the last chunk
-    lda (dataPtr),y
-    sec
-    sbc #1
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1
-    jsr kFree
-    ldy #ED_CHUNKS
-    lda (dataPtr),y
-    sec
-    sbc #1
-    sta (dataPtr),y
-    jmp edShrinkLp
-edShrinkRts:
     rts
 
 // ==========================================
@@ -2329,12 +1588,9 @@ edLeft:
     ldy #ED_CURC
     lda (dataPtr),y
     bne edLeftDec
-    ldy #ED_CURL                 // col 0 -> end of the previous line
-    lda (dataPtr),y
+    jsr edCurAtTop               // col 0 -> end of the previous line
     beq edMovRts
-    sec
-    sbc #1
-    sta (dataPtr),y
+    jsr edCurDec
     jsr edEnsureVisible          // scroll down if the cursor left the window
     jsr edRecCur
     ldy #0
@@ -2367,15 +1623,9 @@ edRight:
     adc #1
     jmp edLeftSet
 edRightWrap:
-    jsr edLastLine
-    ldy #ED_CURL
-    cmp (dataPtr),y
-    beq edMovRts
-    bcc edMovRts
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y
+    jsr edCurIsLast
+    bcs edMovRts
+    jsr edCurInc
     jsr edEnsureVisible          // scroll up if the cursor left the window
     lda #0
     ldy #ED_CURC
@@ -2385,25 +1635,16 @@ edRightWrap:
     rts
 
 edUp:
-    ldy #ED_CURL
-    lda (dataPtr),y
+    jsr edCurAtTop
     beq edMovRts
-    sec
-    sbc #1
-    sta (dataPtr),y
+    jsr edCurDec
     jsr edEnsureVisible          // scroll down if the cursor left the window
     jmp edContentCol             // col = min(ED_PREFC, lastNonSpace)
 
 edDown:
-    jsr edLastLine
-    ldy #ED_CURL
-    cmp (dataPtr),y
-    beq edMovRts
-    bcc edMovRts
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y
+    jsr edCurIsLast
+    bcs edMovRts
+    jsr edCurInc
     jsr edEnsureVisible          // scroll up if the cursor left the window
     jmp edContentCol             // col = min(ED_PREFC, lastNonSpace)
 
@@ -2416,56 +1657,109 @@ edHome:
     rts
 
 // edEnsureVisible -- scroll so the cursor line is inside the window.
-//  ED_CURL < ED_WIN -> scroll down + redraw the new top row;
-//  ED_CURL > ED_WIN+23 -> scroll up + redraw the new bottom row.
-//  Clobbers A, X, Y, kPtr.
+//  One line above (ED_CURL = ED_WIN-1) -> scroll down + redraw the new top row;
+//  one line below (ED_CURL = ED_WIN+24) -> scroll up + redraw the new bottom row.
+//  Further away (a cut or a paste moves the cursor by many lines) -> the window
+//  is placed on the cursor (top row above, bottom row below) and redrawn whole.
+//  The cursor row must stay 0..23: the kernel blinks the cell at it, and a row
+//  outside the screen is not a cell of it. Clobbers A, X, Y, kPtr.
 edEnsureVisible:
-    ldy #ED_CURL
-    lda (dataPtr),y              // cursor line
+    ldy #ED_CURL                 // cursor vs winTop
+    lda (dataPtr),y
     ldy #ED_WIN
-    cmp (dataPtr),y              // cursor vs winTop
+    cmp (dataPtr),y
+    ldy #ED_CURL+1
+    lda (dataPtr),y
+    ldy #ED_WIN+1
+    sbc (dataPtr),y
     bcs edEvBelow
+    jsr edCurLnNext              // more than one line above (a cut, a paste)?
+    ldy #ED_WIN
+    cmp (dataPtr),y
+    bne edEvJumpUp
+    txa
+    ldy #ED_WIN+1
+    cmp (dataPtr),y
+    beq edEvStepUp
+edEvJumpUp:
+    jsr edCurLn                  // winTop = cursor, the whole window redrawn
+    jmp edEvJump
+edEvStepUp:
     ldy #ED_WIN                  // cursor above window -> scroll down
     lda (dataPtr),y
     sec
     sbc #1
+    sta (dataPtr),y
+    iny
+    lda (dataPtr),y
+    sbc #0
     sta (dataPtr),y              // winTop--
     jsr kScrollRegionDown        // the kernel moves rows 0..22 -> 1..23, blanks row 0
-    ldy #ED_WIN
-    lda (dataPtr),y
-    jsr edDrawLine               // redraw the new top row
-    rts
+    jsr edWinLn
+    jmp edDrawLine               // redraw the new top row
 edEvBelow:
+    ldy #ED_CURL                 // cursor - winTop > 23 -> below the window
+    lda (dataPtr),y
     ldy #ED_WIN
+    sec
+    sbc (dataPtr),y
+    tax
+    ldy #ED_CURL+1
     lda (dataPtr),y
-    clc
-    adc #23
-    ldy #ED_TMPL
-    sta (dataPtr),y              // bottom = winTop + 23
-    ldy #ED_CURL
-    lda (dataPtr),y
-    ldy #ED_TMPL
-    cmp (dataPtr),y              // cursor vs bottom
+    ldy #ED_WIN+1
+    sbc (dataPtr),y
+    bne edEvFar
+    cpx #24
     bcc edEvRts                  // visible
-    beq edEvRts                  // visible
+    beq edEvScroll               // one line below: scroll
+edEvFar:
+    jsr edCurLn                  // further below: winTop = cursor - 23, redrawn
+    sec
+    sbc #23
+    bcs edEvJump
+    dex
+edEvJump:
+    ldy #ED_WIN
+    sta (dataPtr),y
+    iny
+    txa
+    sta (dataPtr),y
+    jmp edDrawAll
+edEvScroll:
     ldy #ED_WIN                  // cursor below window -> scroll up
     lda (dataPtr),y
     clc
     adc #1
+    sta (dataPtr),y
+    iny
+    lda (dataPtr),y
+    adc #0
     sta (dataPtr),y              // winTop++
     jsr kScrollScreen
-    ldy #ED_WIN
-    lda (dataPtr),y
+    jsr edWinLn                  // redraw the new bottom row: winTop + 23
     clc
     adc #23
-    jsr edDrawLine               // redraw the new bottom row
+    bcc edEvBottom
+    inx
+edEvBottom:
+    jmp edDrawLine
 edEvRts:
+    rts
+
+// edWinLn -- A lo / X hi = the window's top line. Clobbers Y.
+edWinLn:
+    ldy #ED_WIN+1
+    lda (dataPtr),y
+    tax
+    dey
+    lda (dataPtr),y
     rts
 
 // edLastNonSpace -- A = append position of the cursor line (column after the
 //  last non-space char; 0 if blank). Clobbers A, X, Y, kPtr.
 edLastNonSpace:
-    jsr edRecCur                 // kPtr = record
+    jsr edCurLn
+    jsr edRecRead                // kPtr = record (read only)
     ldy #0
     lda (kPtr),y                 // len
     beq elnsZero
@@ -2525,15 +1819,23 @@ edAfterNoMark:
     lda #0
     sta (dataPtr),y
     // start row = ED_CURL-1-winTop, clamped to 0
-    ldy #ED_CURL
-    lda (dataPtr),y
+    jsr edCurAtTop
     beq edAfterFrom0             // cursor line 0 -> start at the top row
-    sec
-    sbc #1                       // A = ED_CURL-1
+    jsr edCurLnPrev              // A/X = ED_CURL-1
     ldy #ED_WIN
     sec
-    sbc (dataPtr),y              // A = ED_CURL-1-winTop
+    sbc (dataPtr),y
+    pha                          // [row lo]
+    txa
+    ldy #ED_WIN+1
+    sbc (dataPtr),y              // A = row hi
+    tax
+    pla
     bcc edAfterFrom0             // cursor at the top row -> start at row 0
+    cpx #0
+    beq edAfterRow
+    lda #24                      // far below the window: no row to draw
+edAfterRow:
     jsr edDrawFrom
     jmp edAfterSync
 edAfterFrom0:
@@ -2541,8 +1843,7 @@ edAfterFrom0:
     jsr edDrawFrom
     jmp edAfterSync
 edAfterLine:
-    ldy #ED_CURL
-    lda (dataPtr),y
+    jsr edCurLn
     jsr edDrawLine
 edAfterSync:
     jsr edSyncCursor
@@ -2624,11 +1925,22 @@ edDrawRow:
     sta (dataPtr),y              // stash the row (blanking uses it)
     ldy #ED_WIN
     clc
-    adc (dataPtr),y              // A = line = row + winTop
-    ldy #ED_LINES
-    cmp (dataPtr),y              // line vs ED_LINES
+    adc (dataPtr),y
+    pha                          // [line lo]
+    ldy #ED_WIN+1
+    lda (dataPtr),y
+    adc #0
+    tax                          // X = line hi (line = row + winTop)
+    pla
+    pha
+    ldy #ED_LINES                // line vs ED_LINES
+    cmp (dataPtr),y
+    txa
+    ldy #ED_LINES+1
+    sbc (dataPtr),y
+    pla                          // A = line lo (PLA keeps C)
     bcs edBlankRow               // past the last line -> blank
-    jmp edDrawLine               // A = line
+    jmp edDrawLine               // A lo / X hi = line
 edBlankRow:
     jsr edIsDisplayed
     bcs edBlankGo
@@ -2641,21 +1953,31 @@ edBlankGo:
     ldx #0
     jmp edFillTail               // REU-fill the whole row (tail -- rts returns)
 
-// --- edDrawLine -- A = line: blit its record at row line - ED_WIN ---
+// --- edDrawLine -- A lo / X hi = line: blit its record at row line - ED_WIN ---
 //  Clobbers A, X, Y, kPtr.
 edDrawLine:
-    pha                          // save line (edIsDisplayed clobbers A)
+    pha                          // save line (edIsDisplayed clobbers A, X)
+    txa
+    pha
     jsr edIsDisplayed
-    pla                          // restore line (PLA preserves carry)
+    pla
+    tax
+    pla                          // restore line (TAX/PLA keep carry)
     bcs edLineGo
     jmp edDirtyRts
 edLineGo:
     ldy #ED_SCR
-    sta (dataPtr),y              // stash line
+    sta (dataPtr),y              // stash line (16-bit: edSelRange reads it)
+    iny
+    txa
+    sta (dataPtr),y
     jsr edSelCache               // normalize the selection into ED_WINBUF (A clobbered)
-    ldy #ED_SCR
+    ldy #ED_SCR+1
+    lda (dataPtr),y
+    tax
+    dey
     lda (dataPtr),y              // reload line
-    jsr edRecAddr                // kPtr = record
+    jsr edRecRead                // kPtr = record (read only)
     lda kPtr
     ldy #ED_REC
     sta (dataPtr),y
@@ -2869,24 +2191,29 @@ edFillHi:
 edSave:
     // --- pass 1: size + last non-blank line ---
     lda #$FF
-    ldy #ED_TMPH
-    sta (dataPtr),y              // lastNonBlank = none
+    ldy #ED_LN2
+    sta (dataPtr),y
+    iny
+    sta (dataPtr),y              // lastNonBlank = none ($FFFF)
     lda #0
     ldy #ED_POS
     sta (dataPtr),y
     iny
     sta (dataPtr),y              // size = 0
-    ldy #ED_TMPL
-    sta (dataPtr),y              // line = 0
+    tax
+    jsr edLnSet                  // line = 0
 esSizeLp:
-    ldy #ED_TMPL
+    ldy #ED_LN                   // line < ED_LINES?
     lda (dataPtr),y
     ldy #ED_LINES
     cmp (dataPtr),y
-    bcs esSizeDone
-    ldy #ED_TMPL
+    ldy #ED_LN+1
     lda (dataPtr),y
-    jsr edRecAddr                // kPtr = record
+    ldy #ED_LINES+1
+    sbc (dataPtr),y
+    bcs esSizeDone
+    jsr edLnGet
+    jsr edRecRead                // kPtr = record
     ldy #0
     lda (kPtr),y                 // len
     beq esCrNul                  // blank line -> CR+NUL only
@@ -2912,9 +2239,13 @@ esTrimDone:
     adc #0
     sta (dataPtr),y
 esSizeC1:
-    ldy #ED_TMPL                 // lastNonBlank = line
+    ldy #ED_LN                   // lastNonBlank = line
     lda (dataPtr),y
-    ldy #ED_TMPH
+    ldy #ED_LN2
+    sta (dataPtr),y
+    ldy #ED_LN+1
+    lda (dataPtr),y
+    ldy #ED_LN2+1
     sta (dataPtr),y
 esCrNul:                         // size += 2 (CR+NUL) for every line
     ldy #ED_POS
@@ -2928,14 +2259,10 @@ esCrNul:                         // size += 2 (CR+NUL) for every line
     adc #0
     sta (dataPtr),y
 esSizeNext:
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y
+    jsr edLnInc
     jmp esSizeLp
 esSizeDone:
-    ldy #ED_TMPH                 // empty document -> delete only
+    ldy #ED_LN2+1                // empty document -> delete only
     lda (dataPtr),y
     cmp #$FF
     bne esNotEmpty
@@ -2955,21 +2282,34 @@ esNotEmpty:
     // size excludes the trailing blank lines (pass 2 stops at the last
     // non-blank line): subtract 2 x (ED_LINES-1 - lastNonBlank)
     ldy #ED_LINES
-    lda (dataPtr),y              // ED_LINES
+    lda (dataPtr),y
     sec
-    sbc #1                       // ED_LINES-1
-    ldy #ED_TMPH
+    sbc #1
+    tax                          // (ED_LINES-1) lo
+    ldy #ED_LINES+1
+    lda (dataPtr),y
+    sbc #0
+    pha                          // [(ED_LINES-1) hi]
+    txa
+    ldy #ED_LN2
     sec
-    sbc (dataPtr),y              // trailing = (ED_LINES-1) - lastNonBlank
-    beq esNoTrail                // none -> nothing to trim
-    asl                          // 2xtrailing low
+    sbc (dataPtr),y
     ldy #ED_SCR
     sta (dataPtr),y
-    lda #0
-    rol                          // 2xtrailing high
+    pla
+    ldy #ED_LN2+1
+    sbc (dataPtr),y
+    ldy #ED_SCR+1
+    sta (dataPtr),y              // ED_SCR = trailing
+    ldy #ED_SCR                  // x 2
+    lda (dataPtr),y
+    asl
+    sta (dataPtr),y
     iny
-    sta (dataPtr),y              // ED_SCR = 2xtrailing
-    ldy #ED_POS                  // size -= 2xtrailing
+    lda (dataPtr),y
+    rol
+    sta (dataPtr),y
+    ldy #ED_POS                  // size -= 2 x trailing
     lda (dataPtr),y
     sec
     ldy #ED_SCR
@@ -3111,26 +2451,31 @@ esGrowOpenDropLp:
     sec
     rts
 esWrite:
-    // --- pass 2: stream lines 0..lastNonBlank ---
+    // --- pass 2: lines 0..lastNonBlank, batched through the store's buffer ---
     lda #0
     ldy #ED_SCR
     sta (dataPtr),y
     iny
-    sta (dataPtr),y              // pos = 0
-    ldy #ED_TMPL
-    sta (dataPtr),y              // line = 0
+    sta (dataPtr),y              // pos = 0 (the file position the buffer starts at)
+    ldy #ED_DCNT
+    sta (dataPtr),y              // nothing buffered
+    tax
+    jsr edLnSet                  // line = 0
 esWriteLp:
-    ldy #ED_TMPL
-    lda (dataPtr),y              // line vs lastNonBlank
-    ldy #ED_TMPH
-    cmp (dataPtr),y
-    beq esWriteLine
-    bcc esWriteLine
+    ldy #ED_LN2                  // line <= lastNonBlank?
+    lda (dataPtr),y
+    ldy #ED_LN
+    sec
+    sbc (dataPtr),y
+    ldy #ED_LN2+1
+    lda (dataPtr),y
+    ldy #ED_LN+1
+    sbc (dataPtr),y
+    bcs esWriteLine
     jmp esWriteDone
 esWriteLine:
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    jsr edRecAddr                // kPtr = record
+    jsr edLnGet
+    jsr edRecRead                // kPtr = record
     ldy #0
     lda (kPtr),y                 // len -> trimmed
     tay
@@ -3146,87 +2491,63 @@ esWTrimDone:
     tya                          // tlen -> ED_TCHAR
     ldy #ED_TCHAR
     sta (dataPtr),y
-    lda dataPtr                  // srcPtr = line image (ED_WINBUF)
+    ldy #ED_DCNT                 // room for tlen + CR + NUL? else write the buffer out
     clc
-    adc #ED_WINBUF
-    sta srcPtr
-    lda dataPtr+1
-    adc #0
-    sta srcPtr+1
-    ldx #0                       // copy record[1..tlen] -> image[0..]
+    adc (dataPtr),y
+    bcs esWFlushFirst
+    adc #2
+    bcc esWRoom
+esWFlushFirst:
+    jsr esFlush
+    bcc esWFlushed
+    jmp esFailMsg
+esWFlushed:
+    jsr edLnGet                  // the write used kPtr: the record again
+    jsr edRecRead
+esWRoom:
+    jsr esBufPtr                 // srcPtr = the buffer
+    ldx #0                       // copy record[1..tlen] -> buffer[DCNT..]
 esCopyLp:
     txa
     ldy #ED_TCHAR
     cmp (dataPtr),y              // index vs tlen
     bcs esCopyDone
-    txa
     tay
     iny
     lda (kPtr),y                 // record[index+1]
-    dey
-    sta (srcPtr),y               // image[index]
+    pha
+    txa
+    clc
+    ldy #ED_DCNT
+    adc (dataPtr),y
+    tay
+    pla
+    sta (srcPtr),y               // buffer[DCNT + index]
     inx
     jmp esCopyLp
 esCopyDone:
-    txa                          // image[tlen] = CR, [tlen+1] = NUL
+    txa                          // buffer[DCNT+tlen] = CR, [+1] = NUL
+    clc
+    ldy #ED_DCNT
+    adc (dataPtr),y
     tay
     lda #$0D
     sta (srcPtr),y
     iny
     lda #$00
     sta (srcPtr),y
+    iny
     tya
-    clc
-    adc #1
-    sta kArg+6                   // len = tlen + 2
-    lda #0
-    sta kArg+7
-    lda dataPtr                  // kReuWriteAt(record, pos, len, image)
-    clc
-    adc #ED_FREC
-    sta kArg
-    lda dataPtr+1
-    adc #0
-    sta kArg+1
-    ldy #ED_SCR
-    lda (dataPtr),y
-    sta kArg+2
-    iny
-    lda (dataPtr),y
-    sta kArg+3                   // pos
-    lda dataPtr
-    clc
-    adc #ED_WINBUF
-    sta kPtr
-    lda dataPtr+1
-    adc #0
-    sta kPtr+1
-    jsr kReuWriteAt
-    bcc esWriteOk
-    jmp esFailMsg
-esWriteOk:
-    ldy #ED_TCHAR                // pos += tlen + 2
-    lda (dataPtr),y
-    clc
-    adc #2
-    ldy #ED_SCR
-    clc
-    adc (dataPtr),y
-    sta (dataPtr),y
-    bcc esPosC1
-    iny
-    lda (dataPtr),y
-    adc #0
-    sta (dataPtr),y
-esPosC1:
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // line++
+    ldy #ED_DCNT
+    sta (dataPtr),y              // DCNT += tlen + 2
+    jsr edLnInc
     jmp esWriteLp
 esWriteDone:
-    // NUL-fill the tail (file size - image size), <= 254 bytes per call
+    jsr esFlush
+    bcc esTail
+    jmp esFailMsg
+esTail:
+    // NUL-fill the tail (file size - image size) from a zeroed buffer, 255 at a time
     ldy #ED_FREC
     lda (dataPtr),y
     ldy #ED_POS
@@ -3239,22 +2560,28 @@ esWriteDone:
     ldy #ED_POS+1
     sbc (dataPtr),y              // fsizeHi - sizeHi
     ldy #ED_SCR+1
-    sta (dataPtr),y
-    ldy #ED_SCR                  // rem == 0 -> done
-    lda (dataPtr),y
-    ldy #ED_SCR+1
+    sta (dataPtr),y              // ED_SCR = rem
+    ora (dataPtr),y
+    ldy #ED_SCR
     ora (dataPtr),y
     bne esFillInit
     clc
     rts
 esFillInit:
+    jsr esBufPtr                 // a zeroed buffer
+    ldy #0
+    tya
+esZeroLp:
+    sta (srcPtr),y
+    iny
+    bne esZeroLp
     ldy #ED_POS                  // offset = size
     lda (dataPtr),y
-    ldy #ED_TMPL
+    ldy #ED_LN
     sta (dataPtr),y
     ldy #ED_POS+1
     lda (dataPtr),y
-    ldy #ED_TMPH
+    ldy #ED_LN+1
     sta (dataPtr),y
 esFillLp:
     ldy #ED_SCR                  // rem == 0 -> done
@@ -3265,15 +2592,14 @@ esFillLp:
     clc
     rts
 esFillGo:
-    ldy #ED_SCR+1                // chunk = min(rem, 2) -- ED_NUL is 2 bytes
+    ldy #ED_SCR+1                // chunk = min(rem, 255)
     lda (dataPtr),y
     bne esFillMax
     ldy #ED_SCR
     lda (dataPtr),y
-    cmp #2
-    bcc esFillUse
+    jmp esFillUse
 esFillMax:
-    lda #2
+    lda #255
 esFillUse:
     ldy #ED_TCHAR
     sta (dataPtr),y              // chunk
@@ -3287,18 +2613,16 @@ esFillUse:
     lda dataPtr+1
     adc #0
     sta kArg+1
-    ldy #ED_TMPL
+    ldy #ED_LN
     lda (dataPtr),y
     sta kArg+2
-    ldy #ED_TMPH
+    ldy #ED_LN+1
     lda (dataPtr),y
     sta kArg+3                   // offset
-    lda dataPtr
-    clc
-    adc #ED_NUL
+    jsr esBufPtr
+    lda srcPtr
     sta kPtr
-    lda dataPtr+1
-    adc #0
+    lda srcPtr+1
     sta kPtr+1
     jsr kReuWriteAt
     bcc esFillWriteOk
@@ -3306,31 +2630,87 @@ esFillUse:
 esFillWriteOk:
     ldy #ED_TCHAR                // offset += chunk
     lda (dataPtr),y
-    ldy #ED_TMPL
+    ldy #ED_LN
     clc
     adc (dataPtr),y
     sta (dataPtr),y
-    bcc esFill2
-    ldy #ED_TMPH
+    iny
     lda (dataPtr),y
     adc #0
     sta (dataPtr),y
-esFill2:
-    ldy #ED_TCHAR                // rem -= chunk
-    lda (dataPtr),y
-    pha                          // [chunk]
-    ldy #ED_SCR
+    ldy #ED_SCR                  // rem -= chunk
     lda (dataPtr),y
     sec
-    tsx
-    sbc $0101,x                  // remLo - chunk
+    ldy #ED_TCHAR
+    sbc (dataPtr),y
+    ldy #ED_SCR
     sta (dataPtr),y
-    ldy #ED_SCR+1
+    iny
     lda (dataPtr),y
     sbc #0
     sta (dataPtr),y
-    pla
     jmp esFillLp
+
+// --- esBufPtr -- srcPtr = the store's transfer buffer (free during a save) ---
+esBufPtr:
+    lda #<SB_XFER
+    sta srcPtr
+    lda ED_ZB+1
+    clc
+    adc #>SB_XFER
+    sta srcPtr+1
+    rts
+
+// --- esFlush -- write the DCNT buffered bytes at file position ED_SCR ---
+//  C=0 written (or nothing to write), C=1 failed. Clobbers A, X, Y, kPtr,
+//  srcPtr, kArg.
+esFlush:
+    ldy #ED_DCNT
+    lda (dataPtr),y
+    bne esFlushGo
+    clc
+    rts
+esFlushGo:
+    sta kArg+6                   // len
+    lda #0
+    sta kArg+7
+    lda dataPtr                  // kReuWriteAt(record, pos, len, buffer)
+    clc
+    adc #ED_FREC
+    sta kArg
+    lda dataPtr+1
+    adc #0
+    sta kArg+1
+    ldy #ED_SCR
+    lda (dataPtr),y
+    sta kArg+2
+    iny
+    lda (dataPtr),y
+    sta kArg+3
+    jsr esBufPtr
+    lda srcPtr
+    sta kPtr
+    lda srcPtr+1
+    sta kPtr+1
+    jsr kReuWriteAt
+    bcs esFlushRts
+    ldy #ED_DCNT                 // pos += len, buffer empty
+    lda (dataPtr),y
+    ldy #ED_SCR
+    clc
+    adc (dataPtr),y
+    sta (dataPtr),y
+    iny
+    lda (dataPtr),y
+    adc #0
+    sta (dataPtr),y
+    lda #0
+    ldy #ED_DCNT
+    sta (dataPtr),y
+    clc
+esFlushRts:
+    rts
+
 esSaved:
     lda #0
     ldy #ED_MOD
@@ -3559,52 +2939,49 @@ esCreateArgOk:
 //  Load -- kReuOpen + windowed kReuReadAt streaming
 // ==========================================
 //  Parses CR+NUL (newline), CR+non-NUL (literal 'm' glyph), NUL (skip);
-//  hard-wraps at 40; stops at 192 lines (the rest is discarded). The
+//  hard-wraps at 40; stops at MAX_LINES lines, or where the saved file would
+//  pass 65,535 bytes or the filesystem has no room for the document's working
+//  files (the rest is discarded, and the status line says "truncated"). The
 //  filename is trimmed to 11 chars in place. Clobbers A, X, Y, kPtr,
 //  srcPtr, kArg.
-//  elGrowChunk -- allocate the next 4-page chunk during load when the
-//  current line count reaches chunk capacity. C=1 -> refused, unchanged.
-elGrowChunk:
-    ldy #ED_CHUNKS
-    lda (dataPtr),y
-    cmp #MAX_CHUNKS
-    bcc elGrowTry
-    sec
-    rts
-elGrowTry:
-    lda #CHUNK_PAGES
-    jsr kMalloc
-    bcc elGrowOk
-    jsr edNoRoom                // no pool room for another chunk -- say so
-    sec
-    rts
-elGrowOk:
-    ldy #ED_CHUNKS
-    lda (dataPtr),y
-    asl
-    clc
-    adc #ED_CHKTAB
-    tay
+
+// --- elKeepRec -- ED_REC = kPtr, the current line's record, held for the loop ---
+elKeepRec:
     lda kPtr
+    ldy #ED_REC
     sta (dataPtr),y
-    iny
     lda kPtr+1
+    iny
     sta (dataPtr),y
-    ldy #ED_CHUNKS
+    lda #1
+    ldy #ED_LDREC
+    sta (dataPtr),y
+    rts
+
+// --- elNextLine -- append a blank line and make it the current one ---
+//  ED_LN = the new line, col = 0, kPtr = its record. C=1 the document is full.
+elNextLine:
+    ldy #ED_LINES+1
     lda (dataPtr),y
+    tax
+    dey
+    lda (dataPtr),y
+    jsr edInsLine                // a line after the last one; kPtr = its record
+    bcs elNlRts
+    jsr elKeepRec
+    jsr edLnInc                  // line++
+    lda #0
+    ldy #ED_TMPH
+    sta (dataPtr),y              // col = 0
     clc
-    adc #1
-    sta (dataPtr),y
-    clc
+elNlRts:
     rts
 
 // --- elAdvPos -- ED_POS += the window's actual length ---
 //  The length is read from ED_SCR, where elRefill stashed it, and NOT from
-//  kArg+6/+7: this loop can allocate a chunk (elGrowChunk -> kMalloc), and
-//  kMalloc clobbers the whole kArg block. Advancing the stream by whatever
-//  kMalloc left there re-reads or skips a few lines at the start of every new
-//  chunk -- the visible symptom was a duplicated or emptied line per 24, and a
-//  line whose tail belonged to a different record.
+//  kArg+6/+7: the byte loop calls into the store between reads, and nothing
+//  requires those calls to leave kArg+6/+7 alone. Advancing the stream by a
+//  stale length would re-read or skip part of the file.
 //  A window read is at most 128 bytes, so the length is one byte wide.
 //  Clobbers A, Y.
 elAdvPos:
@@ -3682,10 +3059,12 @@ elOpened:
     sta (dataPtr),y              // pos = 0
     ldy #ED_CARRY
     sta (dataPtr),y              // no pending byte
-    ldy #ED_TMPL
-    sta (dataPtr),y              // current line = 0
     ldy #ED_TMPH
     sta (dataPtr),y              // col = 0
+    ldy #ED_LDREC
+    sta (dataPtr),y              // no record in hand yet
+    tax
+    jsr edLnSet                  // current line = 0
     // (record 0 was blanked at init; ED_LINES = 1)
     jmp elRefill
 
@@ -3802,45 +3181,33 @@ elCrGlyph:
 elChar:
     ldy #ED_TCHAR                // stash the char
     sta (dataPtr),y
-    ldy #ED_TMPL                 // record = current line
-    lda (dataPtr),y
-    jsr edRecAddr
+    lda #1
+    jsr edRoom                   // the saved file at its limit: stop here
+    bcc elCharRoom
+    jmp elTrunc
+elCharRoom:
     ldy #ED_TMPH                 // col vs 40
     lda (dataPtr),y
     cmp #40
+    bcc elCharRec
+    jsr elNextLine               // hard wrap: a new line, kPtr = its record
     bcc elPutChar
-    ldy #ED_LINES                // hard wrap: 192 lines max
-    lda (dataPtr),y
-    cmp #MAX_LINES
-    bcc elWrapOk
     jmp elTrunc                  // doc full: report it, stop reading
-elWrapOk:
-    pha                          // preserve ED_LINES for the increment
-    jsr elGrowChunkIfNeeded
-    bcc elWrapGrowOk
-    pla
-    rts
-elWrapGrowOk:
-    pla
-    clc
-    adc #1
-    ldy #ED_LINES                // elGrowChunkIfNeeded clobbered Y
-    sta (dataPtr),y              // ED_LINES++
-    ldy #ED_TMPL
+elCharRec:
+    ldy #ED_LDREC                // the record in hand: only this loop asks for
+    lda (dataPtr),y              //   records while it runs, so its slot stays put
+    beq elCharFetch
+    ldy #ED_REC
     lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // line++
-    jsr edRecAddr                // blank the new record
-    ldy #REC_SIZE
-    lda #0
-elBlankRec:
-    dey
-    sta (kPtr),y
-    bne elBlankRec
-    lda #0
-    ldy #ED_TMPH
-    sta (dataPtr),y              // col = 0
+    sta kPtr
+    iny
+    lda (dataPtr),y
+    sta kPtr+1
+    jmp elPutChar
+elCharFetch:
+    jsr edLnGet
+    jsr edRecAddr                // kPtr = the current line's record
+    jsr elKeepRec
 elPutChar:
     ldy #ED_TCHAR
     lda (dataPtr),y
@@ -3862,60 +3229,11 @@ elPutChar:
     sta (dataPtr),y              // col++
     jmp elByteLp
 elNewline:
-    ldy #ED_LINES                // 192 lines max
-    lda (dataPtr),y
-    cmp #MAX_LINES
-    bcc elNlOk
+    jsr elNextLine
+    bcc elNlNext
     jmp elTrunc                  // doc full: report it, stop reading
-elNlOk:
-    pha                          // preserve ED_LINES for the increment
-    jsr elGrowChunkIfNeeded
-    bcc elNlGrowOk
-    pla
-    rts
-elNlGrowOk:
-    pla
-    clc
-    adc #1
-    ldy #ED_LINES                // elGrowChunkIfNeeded clobbered Y
-    sta (dataPtr),y              // ED_LINES++
-    ldy #ED_TMPL
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // line++
-    jsr edRecAddr                // blank the new record
-    ldy #REC_SIZE
-    lda #0
-elBlankRec2:
-    dey
-    sta (kPtr),y
-    bne elBlankRec2
-    lda #0
-    ldy #ED_TMPH
-    sta (dataPtr),y              // col = 0
+elNlNext:
     jmp elByteLp
-
-//  elGrowChunkIfNeeded -- if ED_LINES has reached chunk capacity, append a
-//  chunk before the caller increments ED_LINES. C=1 -> no space/limit.
-elGrowChunkIfNeeded:
-    ldy #ED_CHUNKS
-    lda (dataPtr),y
-    asl
-    asl
-    asl
-    ldy #ED_REC
-    sta (dataPtr),y
-    asl
-    clc
-    adc (dataPtr),y              // capacity = chunks * 24
-    ldy #ED_LINES
-    cmp (dataPtr),y              // capacity vs ED_LINES
-    beq elNeedGrow
-    clc
-    rts
-elNeedGrow:
-    jmp elGrowChunk
 
 // ==========================================
 //  Status bar (row 24, reverse video via kBlitCharRev)
@@ -3978,12 +3296,12 @@ edNameChar:
 edNameDone:
     rts
 
-// --- edDrawPos -- draw the "l:NNN c:NN" section (cols 11..21) ---
-//  Fixed width: all eleven cells are written on every draw -- the row owns
-//  cols 13..15 and the column 19..20, each padded out with spaces -- so the
+// --- edDrawPos -- draw the "l:NNNN c:NN" section (cols 11..22) ---
+//  Fixed width: all twelve cells are written on every draw -- the line owns
+//  cols 13..16 and the column 20..21, each padded out with spaces -- so the
 //  section is never cleared. A clear pass on a reverse-video bar is a solid
 //  BLOCK, and that is what made a cursor move flash. The field ends on a
-//  space (col 21), which keeps it clear of the INS/OVR indicator at col 22,
+//  space (col 22), which keeps it clear of the INS/OVR indicator at col 23,
 //  and it covers the message area (cols 12..21), so overwriting every cell
 //  erases the short message a save leaves on the bar.
 edDrawPos:
@@ -3995,20 +3313,16 @@ edPosGo:
     ldx #11                     // "l:" at col 11
     lda #'l'; jsr edBlitChar    // X=12
     lda #':'; jsr edBlitChar    // X=13
-    ldy #ED_STCOL               // row digits at col 13
-    txa
-    sta (dataPtr),y
-    ldy #ED_CURL
-    lda (dataPtr),y             // document line
-    pha
-    ldy #ED_STCOL
+    ldy #ED_CURL                // the document line, 0..4095
     lda (dataPtr),y
-    tax
-    pla
-    jsr edBlitNum               // X = col+len
-    lda #16                     // pad the row field (cols 13..15)
+    sta kArg
+    iny
+    lda (dataPtr),y
+    sta kArg+1
+    jsr edBlitDec16             // X = col+len
+    lda #17                     // pad the line field (cols 13..16)
     jsr edBlitPad
-    lda #' '; jsr edBlitChar    // " c:" at cols 16..18
+    lda #' '; jsr edBlitChar    // " c:" at cols 17..19
     lda #'c'; jsr edBlitChar
     lda #':'; jsr edBlitChar
     ldy #ED_STCOL               // col digits
@@ -4022,18 +3336,20 @@ edPosGo:
     tax
     pla
     jsr edBlitNum               // X = col+len
-    lda #22                     // pad the col field (digits at 19..20, and
-    jsr edBlitPad               //   col 21 always a space: the gap before INS)
+    lda #23                     // pad the col field (digits at 20..21, and
+    jsr edBlitPad               //   col 22 always a space: the gap before INS)
     rts
 
-// --- edDrawMode -- redraw the INS/OVR indicator (cols 22..24) ---
+// --- edDrawMode -- redraw the INS/OVR indicator (col 22 blank, cols 23..25) ---
 edDrawMode:
     jsr edIsDisplayed
     bcs edModeGo
     jmp edDirtyRts
 edModeGo:
     jsr edStatusGate
-    ldx #22                     // INS/OVR -- 3 cells, always fully written
+    ldx #22                     // the gap before it (a prompt can leave a char there)
+    lda #' '
+    jsr edBlitChar              // X = 23: INS/OVR -- 3 cells, always fully written
     ldy #ED_INSM
     lda (dataPtr),y
     bne edModeOvr
@@ -4051,20 +3367,20 @@ edModeOvr:
     jsr edBlitString
     rts
 
-// --- edDrawSize -- draw the document size (cols 26..31) ---
-//  ED_SIZE (16-bit) -> decimal via kDiv16; digits land reversed in
-//  ED_WINBUF (free during editing), blitted left-aligned at col 26 and
-//  then space-padded to col 32, so the six-cell field is fully rewritten
-//  and needs no clear pass.
+// --- edDrawSize -- draw the document size (col 26 blank, cols 27..31) ---
+//  The size the file will be: ED_SIZE + 2 x ED_LINES (a CR+NUL per line),
+//  less 2 per trailing blank line (the save stops at the last non-blank one).
+//  At most 65,535, so the five-cell field always holds it; it is space-padded
+//  to col 32 and needs no clear pass.
 edDrawSize:
     jsr edIsDisplayed
     bcs edSizeGo
     jmp edDirtyRts
 edSizeGo:
     jsr edStatusGate
-    lda #0
-    ldy #ED_DCNT
-    sta (dataPtr),y              // digit count = 0
+    ldx #26                      // the gap before the digits (a prompt can leave a
+    lda #' '                     //   char there); first -- the blit clobbers kArg
+    jsr edBlitChar
     ldy #ED_SIZE
     lda (dataPtr),y
     sta kArg                     // value lo
@@ -4073,34 +3389,41 @@ edSizeGo:
     sta kArg+1                   // value hi
     lda kArg                     // empty document (no chars) -> show 0
     ora kArg+1
-    beq edSizeDiv
-    // + 2 x ED_LINES (CR+NUL per line, so blank lines count)
-    ldy #ED_LINES
-    lda (dataPtr),y              // lines
-    asl                          // lines*2 lo
+    beq edSizeShow
+    ldy #ED_LINES                // + 2 x ED_LINES
+    lda (dataPtr),y
+    asl
+    sta kArg+2
+    iny
+    lda (dataPtr),y
+    rol
+    sta kArg+3
+    lda kArg
     clc
-    adc kArg
+    adc kArg+2
     sta kArg
-    bcc edSizeLnHi
-    inc kArg+1
-edSizeLnHi:
-    ldy #ED_LINES
-    lda (dataPtr),y              // lines
-    bpl edSizeTrInit             // lines < 128 -> lines*2 hi = 0
-    inc kArg+1                   // lines >= 128 -> +256
-edSizeTrInit:
-    // - 2 x trailing blank lines (save stops at the last non-blank line)
-    lda #0
-    sta kArg+2                   // trailing = 0
-    ldy #ED_LINES
+    lda kArg+1
+    adc kArg+3
+    sta kArg+1
+    ldy #ED_LINES                // ED_LN = the last line; walk up over blank lines
     lda (dataPtr),y
     sec
     sbc #1
-    sta kArg+3                   // line = ED_LINES-1
+    pha
+    iny
+    lda (dataPtr),y
+    sbc #0
+    tax
+    pla
+    jsr edLnSet
 edSizeTrLp:
-    lda kArg+3
-    beq edSizeTrDone             // line 0 -> stop (never trim line 0)
-    jsr edRecAddr                // kPtr = record
+    ldy #ED_LN                   // line 0 -> stop (never trim line 0)
+    lda (dataPtr),y
+    iny
+    ora (dataPtr),y
+    beq edSizeShow
+    jsr edLnGet
+    jsr edRecRead                // kPtr = record (kArg kept)
     ldy #0
     lda (kPtr),y                 // len
     beq edSizeTrBlank            // len 0 -> blank
@@ -4108,28 +3431,44 @@ edSizeTrLp:
 edSizeTrTrim:
     lda (kPtr),y                 // char
     cmp #$20
-    bne edSizeTrDone             // non-space -> not blank -> stop
+    bne edSizeShow               // non-space -> not blank -> stop
     dey
     bne edSizeTrTrim             // more chars -> keep checking
 edSizeTrBlank:
-    inc kArg+2                   // trailing++
-    dec kArg+3                   // line--
-    jmp edSizeTrLp
-edSizeTrDone:
-    lda kArg+2                   // trailing
-    asl                          // trailing*2 lo
-    sta kArg+3
-    lda #0
-    adc #0                       // trailing*2 hi
-    sta kArg+4
-    lda kArg
+    lda kArg                     // value -= 2
     sec
-    sbc kArg+3                   // value -= 2xtrailing
+    sbc #2
     sta kArg
-    lda kArg+1
-    sbc kArg+4
-    sta kArg+1
-edSizeDiv:
+    bcs edSizeTrNext
+    dec kArg+1
+edSizeTrNext:
+    ldy #ED_LN                   // line--
+    lda (dataPtr),y
+    sec
+    sbc #1
+    sta (dataPtr),y
+    iny
+    lda (dataPtr),y
+    sbc #0
+    sta (dataPtr),y
+    jmp edSizeTrLp
+edSizeShow:
+    ldx #27
+    jsr edBlitDec16
+    lda #32                     // pad the size field (cols 27..31)
+    jmp edBlitPad
+
+// --- edBlitDec16 -- blit kArg/kArg+1 as decimal at (X=col, 24); X = col+len ---
+//  The digits come out of kDiv16 last-first into ED_WINBUF+16 and are blitted
+//  in reverse. Clobbers A, Y, kArg.
+edBlitDec16:
+    txa
+    ldy #ED_STCOL
+    sta (dataPtr),y              // the start col (kDiv16 clobbers X)
+    lda #0
+    ldy #ED_DCNT
+    sta (dataPtr),y              // digit count = 0
+edDecLp:
     lda #10
     sta kArg+2
     lda #0
@@ -4142,9 +3481,9 @@ edSizeDiv:
     ldy #ED_DCNT
     lda (dataPtr),y
     clc
-    adc #ED_WINBUF
+    adc #ED_WINBUF+16
     tay
-    pla                          // digit
+    pla
     sta (dataPtr),y              // buf[count] = digit
     ldy #ED_DCNT
     lda (dataPtr),y
@@ -4157,24 +3496,24 @@ edSizeDiv:
     sta kArg+1                   // value = quotient
     lda kArg
     ora kArg+1
-    bne edSizeDiv
-    ldx #26                      // blit digits (count-1 .. 0), left-aligned
-edSizeBlit:
+    bne edDecLp
+    ldy #ED_STCOL
+    lda (dataPtr),y
+    tax
+edDecBlit:
     ldy #ED_DCNT
     lda (dataPtr),y
-    beq edSizeDone               // no digits left
+    beq edDecDone                // no digits left
     sec
     sbc #1
     sta (dataPtr),y              // count--
     clc
-    adc #ED_WINBUF
+    adc #ED_WINBUF+16
     tay
     lda (dataPtr),y              // digit
     jsr edBlitChar               // blit at X; X=col+1
-    jmp edSizeBlit
-edSizeDone:
-    lda #32                     // pad the size field (cols 26..31)
-    jsr edBlitPad
+    jmp edDecBlit
+edDecDone:
     rts
 
 // --- edDrawHint -- clear cols 33..39, draw the short hint ---
@@ -4514,7 +3853,7 @@ edNoSpaceMsg: .text "no space"; .byte 0
 edDirFullMsg: .text "dir full"; .byte 0
 edLoadFailMsg: .text "load fail"; .byte 0
 edSaveFailMsg: .text "save fail"; .byte 0
-edTruncMsg: .text "trunc 192"; .byte 0
+edTruncMsg: .text "truncated"; .byte 0
 
 editUse:  .text "? edit <filename>"; .byte 0
 
@@ -4522,8 +3861,8 @@ editUse:  .text "? edit <filename>"; .byte 0
 //  Mark / copy / cut / paste (region selection)
 // ==========================================
 //  STOP/M toggles mark mode (anchor = cursor on entry, cursor drags the
-//  active end, STOP/M again clears). STOP/Y copies the selection to a
-//  kMalloc clipboard (CR+NUL line separators, same as the save format);
+//  active end, STOP/M again clears). STOP/Y copies the selection to the
+//  clipboard, a hidden REU file (CR+NUL line separators, same as the save format);
 //  STOP/K cuts it (same copy, then edCutDelete removes the span -- joining
 //  the prefix/suffix onto one line when they fit in 40 cols, else keeping
 //  the break); STOP/P pastes the clipboard at the cursor with insert
@@ -4542,13 +3881,25 @@ edMoveSync:
 edMoveSyncRts:
     rts
 
-// --- edSelCache -- normalize (anchor, cursor) -> sl/sc/el/ec in ED_WINBUF ---
-//  ED_WINBUF+0=sl, +1=sc, +2=el, +3=ec. Clobbers A, Y.
+// --- edSelCache -- normalize (anchor, cursor) -> the selection in ED_WINBUF ---
+//  ED_WINBUF+0/+1 = sl, +2 = sc, +3/+4 = el, +5 = ec (lines 16-bit).
+//  el is clamped to the last line (the anchor can go stale after structural
+//  edits). Clobbers A, Y.
+.const SEL_SL = ED_WINBUF
+.const SEL_SC = ED_WINBUF+2
+.const SEL_EL = ED_WINBUF+3
+.const SEL_EC = ED_WINBUF+5
 edSelCache:
+    ldy #ED_ANCLH                // anchor before (or at) the cursor?
+    lda (dataPtr),y
+    ldy #ED_CURL+1
+    cmp (dataPtr),y
+    bcc escAnchor
+    bne escCursor
     ldy #ED_ANCL
-    lda (dataPtr),y             // anchor line
+    lda (dataPtr),y
     ldy #ED_CURL
-    cmp (dataPtr),y             // vs cursor line
+    cmp (dataPtr),y
     bcc escAnchor
     bne escCursor
     ldy #ED_ANCC
@@ -4560,48 +3911,80 @@ edSelCache:
 escCursor:
     ldy #ED_CURL
     lda (dataPtr),y
-    ldy #ED_WINBUF
+    ldy #SEL_SL
     sta (dataPtr),y             // sl = cursor
+    ldy #ED_CURL+1
+    lda (dataPtr),y
+    ldy #SEL_SL+1
+    sta (dataPtr),y
     ldy #ED_CURC
     lda (dataPtr),y
-    ldy #ED_WINBUF+1
+    ldy #SEL_SC
     sta (dataPtr),y             // sc
-    ldy #ED_ANCL
-    lda (dataPtr),y             // anchor line (can go stale after structural edits)
+    ldy #ED_ANCL                // anchor < ED_LINES?
+    lda (dataPtr),y
     ldy #ED_LINES
-    cmp (dataPtr),y             // anchor vs ED_LINES
-    bcc escElOk                 // anchor < ED_LINES -> ok
-    lda (dataPtr),y             // ED_LINES
+    cmp (dataPtr),y
+    ldy #ED_ANCLH
+    lda (dataPtr),y
+    ldy #ED_LINES+1
+    sbc (dataPtr),y
+    bcc escElAnchor
+    ldy #ED_LINES               // el = ED_LINES-1
+    lda (dataPtr),y
     sec
-    sbc #1                      // clamp to ED_LINES-1
-escElOk:
-    ldy #ED_WINBUF+2
-    sta (dataPtr),y             // el = min(anchor, ED_LINES-1)
+    sbc #1
+    ldy #SEL_EL
+    sta (dataPtr),y
+    ldy #ED_LINES+1
+    lda (dataPtr),y
+    sbc #0
+    ldy #SEL_EL+1
+    sta (dataPtr),y
+    jmp escEc
+escElAnchor:
+    ldy #ED_ANCL                // el = anchor
+    lda (dataPtr),y
+    ldy #SEL_EL
+    sta (dataPtr),y
+    ldy #ED_ANCLH
+    lda (dataPtr),y
+    ldy #SEL_EL+1
+    sta (dataPtr),y
+escEc:
     ldy #ED_ANCC
     lda (dataPtr),y
-    ldy #ED_WINBUF+3
+    ldy #SEL_EC
     sta (dataPtr),y             // ec
     rts
 escAnchor:
     ldy #ED_ANCL
     lda (dataPtr),y
-    ldy #ED_WINBUF
+    ldy #SEL_SL
     sta (dataPtr),y             // sl = anchor
+    ldy #ED_ANCLH
+    lda (dataPtr),y
+    ldy #SEL_SL+1
+    sta (dataPtr),y
     ldy #ED_ANCC
     lda (dataPtr),y
-    ldy #ED_WINBUF+1
+    ldy #SEL_SC
     sta (dataPtr),y             // sc
     ldy #ED_CURL
     lda (dataPtr),y
-    ldy #ED_WINBUF+2
+    ldy #SEL_EL
     sta (dataPtr),y             // el = cursor
+    ldy #ED_CURL+1
+    lda (dataPtr),y
+    ldy #SEL_EL+1
+    sta (dataPtr),y
     ldy #ED_CURC
     lda (dataPtr),y
-    ldy #ED_WINBUF+3
+    ldy #SEL_EC
     sta (dataPtr),y             // ec
     rts
 
-// --- edSelRange -- line ED_SCR: selection col range -> ED_DIDX (lo),
+// --- edSelRange -- line ED_SCR (16-bit): selection col range -> ED_DIDX (lo),
 //  ED_DCNT (hi). A col is selected iff lo <= col < hi. Mark-off or a
 //  line outside the selection yields lo=40/hi=0. Clobbers A, Y.
 edSelRange:
@@ -4610,13 +3993,19 @@ edSelRange:
     bne esrOn
     jmp esrNone
 esrOn:
-    ldy #ED_SCR
-    lda (dataPtr),y             // line
-    ldy #ED_WINBUF
-    cmp (dataPtr),y             // vs sl
+    ldy #ED_SCR+1               // line vs sl
+    lda (dataPtr),y
+    ldy #SEL_SL+1
+    cmp (dataPtr),y
     bcc esrNone
     bne esrMid
-    ldy #ED_WINBUF+1
+    ldy #ED_SCR
+    lda (dataPtr),y
+    ldy #SEL_SL
+    cmp (dataPtr),y
+    bcc esrNone
+    bne esrMid
+    ldy #SEL_SC
     lda (dataPtr),y             // sc
     ldy #ED_DIDX
     sta (dataPtr),y             // lo = sc
@@ -4626,13 +4015,19 @@ esrMid:
     ldy #ED_DIDX
     sta (dataPtr),y             // lo = 0
 esrHi:
-    ldy #ED_SCR
-    lda (dataPtr),y             // line
-    ldy #ED_WINBUF+2
-    cmp (dataPtr),y             // vs el
+    ldy #ED_SCR+1               // line vs el
+    lda (dataPtr),y
+    ldy #SEL_EL+1
+    cmp (dataPtr),y
     bcc esrHi40
     bne esrNone
-    ldy #ED_WINBUF+3
+    ldy #ED_SCR
+    lda (dataPtr),y
+    ldy #SEL_EL
+    cmp (dataPtr),y
+    bcc esrHi40
+    bne esrNone
+    ldy #SEL_EC
     lda (dataPtr),y             // ec
     clc
     adc #1
@@ -4664,6 +4059,10 @@ edMarkToggle:
     lda (dataPtr),y
     ldy #ED_ANCL
     sta (dataPtr),y             // anchor line = cursor line
+    ldy #ED_CURL+1
+    lda (dataPtr),y
+    ldy #ED_ANCLH
+    sta (dataPtr),y
     ldy #ED_CURC
     lda (dataPtr),y
     ldy #ED_ANCC
@@ -4677,52 +4076,62 @@ edMarkRedraw:
     jsr edSyncCursor
     jmp edCmdCancel
 
-// --- edCbFree -- free the clipboard block (if any); ED_CB/ED_CBSZ = 0 ---
-//  Clobbers A, Y, kPtr.
-edCbFree:
-    ldy #ED_CB
+// --- edLnEq -- Z=1 when ED_LN equals the 16-bit line at (dataPtr)+Y ---
+//  Clobbers A, Y.
+edLnEq:
     lda (dataPtr),y
+    pha                          // [lo]
     iny
-    ora (dataPtr),y             // base == 0?
-    bne edCbFreeGo
+    lda (dataPtr),y
+    ldy #ED_LN+1
+    cmp (dataPtr),y
+    bne edLnEqNo
+    pla
+    ldy #ED_LN
+    cmp (dataPtr),y
     rts
-edCbFreeGo:
-    ldy #ED_CB
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1
-    jsr kFree
-    lda #0
-    ldy #ED_CB
-    sta (dataPtr),y
-    iny
-    sta (dataPtr),y
-    ldy #ED_CBSZ
-    sta (dataPtr),y
-    iny
-    sta (dataPtr),y
+edLnEqNo:
+    pla
+    lda #1                       // Z=0
     rts
 
-// --- edCopyLineCount -- line ED_CARRY: ED_TCHAR = startCol, ED_STCOL = count ---
-//  Selection bounds sl/sc/el/ec live in ED_WINBUF (from edSelCache).
+// --- edLnToEl -- C=1 while ED_LN <= el. Clobbers A, Y ---
+edLnToEl:
+    ldy #SEL_EL
+    lda (dataPtr),y
+    ldy #ED_LN
+    sec
+    sbc (dataPtr),y
+    ldy #SEL_EL+1
+    lda (dataPtr),y
+    ldy #ED_LN+1
+    sbc (dataPtr),y
+    rts
+
+// --- edLnFromSl -- ED_LN = sl. Clobbers A, X, Y ---
+edLnFromSl:
+    ldy #SEL_SL+1
+    lda (dataPtr),y
+    tax
+    dey
+    lda (dataPtr),y
+    jmp edLnSet
+
+// --- edCopyLineCount -- line ED_LN: ED_TCHAR = startCol, ED_STCOL = count ---
+//  Selection bounds live in ED_WINBUF (from edSelCache). kPtr = the record.
 //  A = count (0 if none). Clobbers A, X, Y, kPtr.
 edCopyLineCount:
-    ldy #ED_CARRY
-    lda (dataPtr),y
-    jsr edRecAddr               // kPtr = record
+    jsr edLnGet
+    jsr edRecRead               // kPtr = record (read only)
     ldy #0
     lda (kPtr),y                // len
     ldy #ED_DCNT
     sta (dataPtr),y             // ED_DCNT = len
-    ldy #ED_CARRY
-    lda (dataPtr),y             // line
-    ldy #ED_WINBUF
-    cmp (dataPtr),y             // vs sl
+    ldy #SEL_SL                 // line == sl -> startCol = sc, else 0
+    jsr edLnEq
     bne eclSc0
-    ldy #ED_WINBUF+1
-    lda (dataPtr),y             // sc
+    ldy #SEL_SC
+    lda (dataPtr),y
     jmp eclScSet
 eclSc0:
     lda #0
@@ -4732,13 +4141,11 @@ eclScSet:
     ldy #ED_DCNT
     cmp (dataPtr),y             // startCol vs len
     bcs eclNone
-    ldy #ED_CARRY
-    lda (dataPtr),y             // line
-    ldy #ED_WINBUF+2
-    cmp (dataPtr),y             // vs el
+    ldy #SEL_EL                 // line == el -> endCol = ec, else len-1
+    jsr edLnEq
     bne eclEndLen
-    ldy #ED_WINBUF+3
-    lda (dataPtr),y             // ec
+    ldy #SEL_EC
+    lda (dataPtr),y
     jmp eclEndSet
 eclEndLen:
     ldy #ED_DCNT
@@ -4774,56 +4181,52 @@ eclNone:
     sta (dataPtr),y
     rts
 
-// --- edCopyClip -- copy the current selection into a fresh kMalloc
-//  clipboard. Normalizes the selection into ED_WINBUF itself (callers
-//  need not call edSelCache first). On success returns normally with the
-//  clipboard filled (ED_WINBUF sl/sc/el/ec left intact for a caller that
-//  also needs the bounds, e.g. edCut). On kMalloc failure jumps straight
-//  to edCopyFail ("no space", cancel back to editing) and never returns.
-//  Returns C=1 (no clipboard, nothing freed) for a zero-width selection
-//  (sl==el && sc==ec); C=0 otherwise. Shared by STOP/Y (copy) and STOP/K
-//  (cut).
+// --- edCopyClip -- copy the current selection onto the clipboard ---
+//  The clipboard is a hidden REU file (edit-store.inc) holding the text as a
+//  save writes it: CR+NUL between lines. Normalizes the selection into
+//  ED_WINBUF itself (callers need not call edSelCache first). On success
+//  returns normally with the clipboard filled (the bounds left in ED_WINBUF
+//  for a caller that also needs them, e.g. edCut). When the filesystem has no
+//  room for it, jumps straight to edCopyFail ("no space", cancel back to
+//  editing) and never returns. Returns C=1 (nothing copied) for a zero-width
+//  selection (sl==el && sc==ec); C=0 otherwise. Shared by STOP/Y (copy) and
+//  STOP/K (cut).
 edCopyClip:
     jsr edSelCache              // normalize -> ED_WINBUF
-    ldy #ED_WINBUF
-    lda (dataPtr),y             // sl
-    ldy #ED_WINBUF+2
-    cmp (dataPtr),y             // vs el
+    ldy #SEL_SL
+    lda (dataPtr),y
+    ldy #SEL_EL
+    cmp (dataPtr),y
     bne edCopyClipGo
-    ldy #ED_WINBUF+1
-    lda (dataPtr),y             // sc
-    ldy #ED_WINBUF+3
-    cmp (dataPtr),y             // vs ec
+    ldy #SEL_SL+1
+    lda (dataPtr),y
+    ldy #SEL_EL+1
+    cmp (dataPtr),y
+    bne edCopyClipGo
+    ldy #SEL_SC
+    lda (dataPtr),y
+    ldy #SEL_EC
+    cmp (dataPtr),y
     bne edCopyClipGo
     sec                          // C=1 -> zero-width selection -> no-op
     rts
 edCopyClipGo:
-    jsr edCbFree                // release the old clipboard
     // size pass: total bytes -> ED_SCR
     lda #0
     ldy #ED_SCR
     sta (dataPtr),y
     iny
     sta (dataPtr),y
-    ldy #ED_WINBUF
-    lda (dataPtr),y             // sl
-    ldy #ED_CARRY
-    sta (dataPtr),y             // line = sl
+    jsr edLnFromSl              // line = sl
 edCopySizeLp:
-    ldy #ED_CARRY
-    lda (dataPtr),y
-    ldy #ED_WINBUF+2
-    cmp (dataPtr),y             // line vs el
-    bcc edCopySizeGo
-    beq edCopySizeGo
+    jsr edLnToEl
+    bcs edCopySizeGo
     jmp edCopySizeDone
 edCopySizeGo:
     jsr edCopyLineCount         // ED_STCOL = count
-    ldy #ED_CARRY
-    lda (dataPtr),y             // line
-    ldy #ED_WINBUF+2
-    cmp (dataPtr),y             // vs el
-    beq edCopySizeLast          // last line -> chars only, no separator
+    ldy #SEL_EL                 // last line -> chars only, no separator
+    jsr edLnEq
+    beq edCopySizeLast
     ldy #ED_STCOL
     lda (dataPtr),y
     clc
@@ -4831,7 +4234,7 @@ edCopySizeGo:
     jmp edCopySizeAdd
 edCopySizeLast:
     ldy #ED_STCOL
-    lda (dataPtr),y             // last line: no trailing CR+NUL
+    lda (dataPtr),y
 edCopySizeAdd:
     ldy #ED_SCR
     clc
@@ -4843,61 +4246,47 @@ edCopySizeAdd:
     adc #0
     sta (dataPtr),y
 edCopySizeC1:
-    ldy #ED_CARRY
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y             // line++
+    jsr edLnInc                 // line++
     jmp edCopySizeLp
 edCopySizeDone:
-    ldy #ED_SCR+1
-    lda (dataPtr),y             // total hi
-    tax
+    ldy #SB_CLPLEN              // the old clipboard goes either way
+    lda #0
+    sta (ED_ZB),y
+    iny
+    sta (ED_ZB),y
     ldy #ED_SCR
-    lda (dataPtr),y             // total lo
-    beq edCopyPages
-    inx                          // lo > 0 -> pages = hi + 1
-edCopyPages:
-    txa
-    bne edCopyAlloc             // pages > 0 -> allocate
+    lda (dataPtr),y
+    iny
+    ora (dataPtr),y
+    bne edCopyReserve
     clc                          // C=0 -> nothing to copy (defensive)
     rts
-edCopyAlloc:
-    jsr kMalloc
-    bcc edCopyAllocOk
-    jmp edCopyFail
-edCopyAllocOk:
-    lda kPtr
-    ldy #ED_CB
-    sta (dataPtr),y
-    iny
-    lda kPtr+1
-    sta (dataPtr),y             // ED_CB = base
-    ldy #ED_SCR
+edCopyReserve:
+    ldy #ED_SCR                 // room for the total
     lda (dataPtr),y
-    ldy #ED_CBSZ
-    sta (dataPtr),y
+    ldy #SB_SIZE
+    sta (ED_ZB),y
     ldy #ED_SCR+1
     lda (dataPtr),y
-    ldy #ED_CBSZ+1
-    sta (dataPtr),y             // ED_CBSZ = total
-    lda kPtr
-    ldy #ED_PTR
-    sta (dataPtr),y
-    lda kPtr+1
-    iny
-    sta (dataPtr),y             // ED_PTR = dest
-    ldy #ED_WINBUF
+    ldy #SB_SIZE+1
+    sta (ED_ZB),y
+    jsr stClipReserve
+    bcc edCopyFill
+    jmp edCopyFail
+edCopyFill:
+    ldy #ED_SCR
     lda (dataPtr),y
-    ldy #ED_CARRY
-    sta (dataPtr),y             // line = sl
+    ldy #SB_CLPLEN
+    sta (ED_ZB),y
+    ldy #ED_SCR+1
+    lda (dataPtr),y
+    ldy #SB_CLPLEN+1
+    sta (ED_ZB),y               // the clipboard's length
+    jsr stClipWStart
+    jsr edLnFromSl              // line = sl
 edCopyPassLp:
-    ldy #ED_CARRY
-    lda (dataPtr),y
-    ldy #ED_WINBUF+2
-    cmp (dataPtr),y             // line vs el
-    bcc edCopyPassGo
-    beq edCopyPassGo
+    jsr edLnToEl
+    bcs edCopyPassGo
     jmp edCopyPassDone
 edCopyPassGo:
     jsr edCopyLineCount         // ED_TCHAR=startCol, ED_STCOL=count, kPtr=record
@@ -4913,12 +4302,6 @@ edCopyPassGo:
     bne edCopyPass1
     inc srcPtr+1                // srcPtr = record + startCol + 1
 edCopyPass1:
-    ldy #ED_PTR
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1                  // kPtr = dest
     ldy #ED_STCOL
     lda (dataPtr),y
     ldy #ED_DCNT
@@ -4929,14 +4312,10 @@ edCopyCharLp:
     beq edCopyEol
     ldy #0
     lda (srcPtr),y
-    sta (kPtr),y
+    jsr stClipPut               // keeps srcPtr
     inc srcPtr
-    bne edCopyChar1
-    inc srcPtr+1
-edCopyChar1:
-    inc kPtr
     bne edCopyChar2
-    inc kPtr+1
+    inc srcPtr+1
 edCopyChar2:
     ldy #ED_DCNT
     lda (dataPtr),y
@@ -4945,40 +4324,21 @@ edCopyChar2:
     sta (dataPtr),y
     jmp edCopyCharLp
 edCopyEol:
-    ldy #ED_CARRY
-    lda (dataPtr),y              // line
-    ldy #ED_WINBUF+2
-    cmp (dataPtr),y              // vs el
-    beq edCopyEolLast            // last line -> no CR+NUL separator
-    ldy #0
+    ldy #SEL_EL                  // last line -> no CR+NUL separator
+    jsr edLnEq
+    beq edCopyEolLast
     lda #$0D
-    sta (kPtr),y
-    iny
+    jsr stClipPut
     lda #$00
-    sta (kPtr),y
-    lda kPtr
-    clc
-    adc #2
-    sta kPtr
-    bcc edCopyEol1
-    inc kPtr+1
-edCopyEol1:
+    jsr stClipPut
 edCopyEolLast:
-    lda kPtr
-    ldy #ED_PTR
-    sta (dataPtr),y
-    lda kPtr+1
-    iny
-    sta (dataPtr),y             // ED_PTR = advanced dest
-    ldy #ED_CARRY
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y             // line++
+    jsr edLnInc                 // line++
     jmp edCopyPassLp
 edCopyPassDone:
+    jsr stClipWEnd
     clc                          // C=0 -> clipboard filled (bounds still in ED_WINBUF)
     rts
+
 edCopyFail:
     lda #<edNoSpaceMsg
     sta kPtr
@@ -5001,7 +4361,7 @@ edCopy:
     bne edCopyMarked            // mark on -> proceed
     jmp edCmdCancel             // no mark -> no-op
 edCopyMarked:
-    jsr edCopyClip              // C=1 -> zero-width; no-return on kMalloc failure
+    jsr edCopyClip              // C=1 -> zero-width; no-return when there is no room
     bcc edCopyFilled
     jmp edCmdCancel             // zero-width selection -> no-op (mark stays)
 edCopyFilled:
@@ -5019,7 +4379,7 @@ edCut:
     bne edCutMarked              // mark on -> proceed
     jmp edCmdCancel              // no mark -> no-op
 edCutMarked:
-    jsr edCopyClip                // C=1 -> zero-width; no-return on kMalloc failure
+    jsr edCopyClip                // C=1 -> zero-width; no-return when there is no room
     bcc edCutFilled
     jmp edCmdCancel               // zero-width selection -> no-op (mark stays)
 edCutFilled:
@@ -5039,12 +4399,11 @@ edCutFilled:
 // --- edCutDelete -- remove the selection (ED_WINBUF sl/sc/el/ec) from the
 //  document. Keeps sl's prefix [0..sc) and el's suffix (ec+1..len), joining
 //  them onto one line when they fit in 40 cols, else keeping the break
-//  (Decision #8's no-reflow rule) with el's trimmed suffix becoming the
-//  line right after sl. Fully-consumed lines between them are removed via
-//  edDelLine (chunk grow/shrink already handled there). Cursor lands at
-//  (sl, sc); ED_SIZE is reduced by the exact selected char count (computed
-//  up front via edCopyLineCount, the same per-line counter edCopyClip
-//  uses). Clobbers A, X, Y, kPtr, srcPtr.
+//  (the no-reflow rule) with el's trimmed suffix becoming the line right
+//  after sl. Fully-consumed lines between them are removed via edDelLine.
+//  Cursor lands at (sl, sc); ED_SIZE is reduced by the exact selected char
+//  count (computed up front via edCopyLineCount, the same per-line counter
+//  edCopyClip uses). Clobbers A, X, Y, kPtr, srcPtr.
 edCutDelete:
     // --- selected char count (excludes CR/NUL -- those aren't real chars
     //  in the document) -> ED_SCR (16-bit) ---
@@ -5053,17 +4412,10 @@ edCutDelete:
     sta (dataPtr),y
     iny
     sta (dataPtr),y
-    ldy #ED_WINBUF
-    lda (dataPtr),y              // sl
-    ldy #ED_CARRY
-    sta (dataPtr),y              // line = sl
+    jsr edLnFromSl               // line = sl
 edCutCntLp:
-    ldy #ED_CARRY
-    lda (dataPtr),y
-    ldy #ED_WINBUF+2
-    cmp (dataPtr),y              // line vs el
-    bcc edCutCntGo
-    beq edCutCntGo
+    jsr edLnToEl
+    bcs edCutCntGo
     jmp edCutCntDone
 edCutCntGo:
     jsr edCopyLineCount          // ED_STCOL = count for this line
@@ -5079,15 +4431,14 @@ edCutCntGo:
     adc #0
     sta (dataPtr),y
 edCutCntC1:
-    ldy #ED_CARRY
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y              // line++
+    jsr edLnInc                  // line++
     jmp edCutCntLp
 edCutCntDone:
     // --- el's suffix: elLen -> ED_TMPL, el's record -> ED_REC ---
-    ldy #ED_WINBUF+2
+    ldy #SEL_EL+1
+    lda (dataPtr),y
+    tax
+    dey
     lda (dataPtr),y              // el
     jsr edRecAddr                 // kPtr = el's record (stable -- nothing deleted yet)
     ldy #0
@@ -5100,7 +4451,7 @@ edCutCntDone:
     lda kPtr+1
     iny
     sta (dataPtr),y               // REC = el's record address
-    ldy #ED_WINBUF+3
+    ldy #SEL_EC
     lda (dataPtr),y               // ec
     clc
     adc #1
@@ -5116,7 +4467,7 @@ edCutCntDone:
 edCutSufOk:
     ldy #ED_DCNT
     sta (dataPtr),y               // DCNT = suffixLen
-    ldy #ED_WINBUF+1
+    ldy #SEL_SC
     lda (dataPtr),y               // sc
     clc
     ldy #ED_DCNT
@@ -5143,10 +4494,8 @@ edCutMerge:
     inc srcPtr+1
 edCutM1:
     // dest = sl.rec + 1 + sc
-    ldy #ED_WINBUF
-    lda (dataPtr),y                // sl
-    jsr edRecAddr                   // kPtr = sl's record
-    ldy #ED_WINBUF+1
+    jsr edSlRec                     // kPtr = sl's record
+    ldy #SEL_SC
     lda (dataPtr),y                 // sc
     clc
     adc kPtr
@@ -5180,27 +4529,17 @@ edCutMCopy2:
     sta (dataPtr),y
     jmp edCutMCopyLp
 edCutMCopyDone:
-    ldy #ED_WINBUF
-    lda (dataPtr),y                 // sl
-    jsr edRecAddr                    // kPtr = sl's record (fresh)
+    jsr edSlRec                      // kPtr = sl's record (fresh)
     ldy #ED_DIDX
     lda (dataPtr),y                  // combined length
     ldy #0
     sta (kPtr),y                     // sl.len = sc + suffixLen
-    ldy #ED_WINBUF+2
-    lda (dataPtr),y                  // el
-    ldy #ED_WINBUF
-    sec
-    sbc (dataPtr),y                  // el - sl = lines to delete
-    ldy #ED_STCOL
-    sta (dataPtr),y
-    jmp edCutSizeLp
+    jsr edElMinusSl                  // ED_LN2 = el - sl = lines to delete
+    jmp edCutSize
 edCutBreak:
     // truncate sl in place: sl.len = sc (prefix bytes untouched)
-    ldy #ED_WINBUF
-    lda (dataPtr),y
-    jsr edRecAddr                    // kPtr = sl's record
-    ldy #ED_WINBUF+1
+    jsr edSlRec                      // kPtr = sl's record
+    ldy #SEL_SC
     lda (dataPtr),y                  // sc
     ldy #0
     sta (kPtr),y                     // sl.len = sc
@@ -5253,7 +4592,7 @@ edCutBCopy2:
 edCutBCopyDone:
     ldy #ED_DIDX
     lda (dataPtr),y                  // combined = sc + suffixLen
-    ldy #ED_WINBUF+1
+    ldy #SEL_SC
     sec
     sbc (dataPtr),y                  // suffixLen
     pha
@@ -5266,62 +4605,73 @@ edCutBCopyDone:
     pla
     ldy #0
     sta (kPtr),y                     // el.len = suffixLen
-    ldy #ED_WINBUF+2
-    lda (dataPtr),y                  // el
-    ldy #ED_WINBUF
-    sec
-    sbc (dataPtr),y                  // el - sl
-    sec
-    sbc #1                            // - 1 -> middle-only count
-    ldy #ED_STCOL
-    sta (dataPtr),y
-edCutSizeLp:
-    ldy #ED_SCR
-    lda (dataPtr),y
-    ldy #ED_SCR+1
-    ora (dataPtr),y
-    beq edCutDelLines
-    jsr edSizeDec
-    ldy #ED_SCR
-    lda (dataPtr),y
-    bne edCutSizeDecLo
-    ldy #ED_SCR+1
+    jsr edElMinusSl                  // el - sl
+    ldy #ED_LN2                      // - 1 -> middle-only count
     lda (dataPtr),y
     sec
     sbc #1
     sta (dataPtr),y
-    lda #$FF
-    ldy #ED_SCR
+    iny
+    lda (dataPtr),y
+    sbc #0
     sta (dataPtr),y
-    jmp edCutSizeLp
-edCutSizeDecLo:
+edCutSize:
+    ldy #ED_SIZE                     // ED_SIZE -= the selected chars (not below 0)
+    lda (dataPtr),y
     sec
-    sbc #1
     ldy #ED_SCR
+    sbc (dataPtr),y
+    tax
+    ldy #ED_SIZE+1
+    lda (dataPtr),y
+    ldy #ED_SCR+1
+    sbc (dataPtr),y
+    bcs edCutSizeSet
+    lda #0
+    tax
+edCutSizeSet:
+    ldy #ED_SIZE+1
     sta (dataPtr),y
-    jmp edCutSizeLp
+    txa
+    dey
+    sta (dataPtr),y
 edCutDelLines:
-    ldy #ED_STCOL
+    ldy #ED_LN2                      // count == 0 -> done
     lda (dataPtr),y
+    iny
+    ora (dataPtr),y
     beq edCutDelLinesDone
-edCutDelLinesLp:
-    ldy #ED_WINBUF
+    ldy #SEL_SL                      // sl+1 (fixed target -- later lines shift into it)
     lda (dataPtr),y
     clc
-    adc #1                            // sl+1 (fixed target -- later lines shift into it)
+    adc #1
+    pha
+    iny
+    lda (dataPtr),y
+    adc #0
+    tax
+    pla
     jsr edDelLine
-    ldy #ED_STCOL
+    ldy #ED_LN2                      // count--
     lda (dataPtr),y
     sec
     sbc #1
     sta (dataPtr),y
-    bne edCutDelLinesLp
+    iny
+    lda (dataPtr),y
+    sbc #0
+    sta (dataPtr),y
+    jmp edCutDelLines
 edCutDelLinesDone:
-    ldy #ED_WINBUF
+    ldy #SEL_SL
     lda (dataPtr),y
     ldy #ED_CURL
     sta (dataPtr),y
-    ldy #ED_WINBUF+1
+    ldy #SEL_SL+1
+    lda (dataPtr),y
+    ldy #ED_CURL+1
+    sta (dataPtr),y
+    ldy #SEL_SC
     lda (dataPtr),y
     ldy #ED_CURC
     sta (dataPtr),y
@@ -5333,69 +4683,64 @@ edCutDelLinesDone:
     sta (dataPtr),y
     rts
 
-// --- edPasteAdv -- advance ED_PTR and decrement ED_STCOL/ED_STIDX ---
-//  ED_PTR survives edInsChar/edReturn/edInsLine (ED_REC does not --
-//  edInsLine reuses it as the chunk-base scratch). Clobbers A, Y.
-edPasteAdv:
-    ldy #ED_PTR
+// edSlRec -- kPtr = sl's record (for writing). Clobbers A, X, Y.
+edSlRec:
+    ldy #SEL_SL+1
     lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y
-    bcc edPaRem
-    iny
+    tax
+    dey
     lda (dataPtr),y
-    adc #0
+    jmp edRecAddr
+
+// edElMinusSl -- ED_LN2 = el - sl. Clobbers A, Y.
+edElMinusSl:
+    ldy #SEL_EL
+    lda (dataPtr),y
+    ldy #SEL_SL
+    sec
+    sbc (dataPtr),y
+    ldy #ED_LN2
     sta (dataPtr),y
-edPaRem:
+    ldy #SEL_EL+1
+    lda (dataPtr),y
+    ldy #SEL_SL+1
+    sbc (dataPtr),y
+    ldy #ED_LN2+1
+    sta (dataPtr),y
+    rts
+
+// --- edPasteDec -- ED_STCOL/ED_STIDX (the bytes left) - 1. Clobbers A, Y ---
+//  The count survives edInsChar/edReturn/edInsLine.
+edPasteDec:
     ldy #ED_STCOL
     lda (dataPtr),y
-    bne edPaLo
+    sec
+    sbc #1
+    sta (dataPtr),y
     ldy #ED_STIDX
     lda (dataPtr),y
-    bne edPaHi
-    rts
-edPaHi:
-    sec
-    sbc #1
-    sta (dataPtr),y
-    lda #$FF
-    ldy #ED_STCOL
-    sta (dataPtr),y
-    rts
-edPaLo:
-    ldy #ED_STCOL
-    lda (dataPtr),y
-    sec
-    sbc #1
+    sbc #0
     sta (dataPtr),y
     rts
 
 // --- edPaste -- STOP/P: insert the clipboard at the cursor (insert mode) ---
 edPaste:
-    ldy #ED_CB
-    lda (dataPtr),y
+    ldy #SB_CLPLEN
+    lda (ED_ZB),y
     iny
-    ora (dataPtr),y             // base == 0?
+    ora (ED_ZB),y               // empty?
     bne edPasteGo
     jmp edCmdCancel             // empty clipboard -> no-op
 edPasteGo:
-    ldy #ED_CB
-    lda (dataPtr),y
-    ldy #ED_PTR
-    sta (dataPtr),y
-    ldy #ED_CB+1
-    lda (dataPtr),y
-    ldy #ED_PTR+1
-    sta (dataPtr),y             // ED_PTR = read ptr (survives edReturn/edInsLine)
-    ldy #ED_CBSZ
-    lda (dataPtr),y
+    ldy #SB_CLPLEN
+    lda (ED_ZB),y
     ldy #ED_STCOL
     sta (dataPtr),y
-    ldy #ED_CBSZ+1
-    lda (dataPtr),y
+    ldy #SB_CLPLEN+1
+    lda (ED_ZB),y
     ldy #ED_STIDX
     sta (dataPtr),y             // ED_STCOL/STIDX = remaining
+    jsr stClipRStart
 edPasteLp:
     ldy #ED_STCOL
     lda (dataPtr),y
@@ -5404,39 +4749,40 @@ edPasteLp:
     bne edPasteChar
     jmp edPasteDone
 edPasteChar:
-    ldy #ED_PTR
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1
-    ldy #0
-    lda (kPtr),y                // A = byte
+    jsr stClipGet               // A = byte
+    pha
+    jsr edPasteDec
+    pla
     cmp #$0D
     bne edPasteNotCr
-    jsr edPasteAdv              // skip CR
-    jsr edPasteAdv              // skip NUL
+    ldy #ED_STCOL               // skip the NUL after it (if there is one)
+    lda (dataPtr),y
+    ldy #ED_STIDX
+    ora (dataPtr),y
+    beq edPasteCr
+    jsr stClipGet
+    jsr edPasteDec
+edPasteCr:
     jsr edReturn                // split the line at the cursor
     jmp edPasteLp
 edPasteNotCr:
     cmp #$00
     bne edPasteIns
-    jsr edPasteAdv              // skip a stray NUL
-    jmp edPasteLp
+    jmp edPasteLp               // skip a stray NUL
 edPasteIns:
-    pha                          // save char (edPasteAdv clobbers A)
-    jsr edPasteAdv
-    pla                          // A = char
     jsr edInsChar
     jmp edPasteLp
 edPasteDone:
     lda #0
     ldy #ED_MARK
     sta (dataPtr),y             // content moved -- the old anchor is stale
+    jsr edEnsureVisible         // the paste can carry the cursor out of the window
     jsr edDrawAll
     jsr edSyncCursor
     jmp edCmdCancel
 
-.assert "edit: 24 records fit a 4-page chunk", (REC_SIZE * RECS_PER_CHUNK <= CHUNK_PAGES * POOL_PAGE_SIZE) ? 1 : 0, 1
+.import source "edit-store.inc"
+
 .assert "edit: instance buffer fits data_size", (ED_WINBUF + 128 <= ED_DATA_SIZE) ? 1 : 0, 1
-.assert "edit: clipboard fields fit data_size", (ED_CBSZ + 1 < ED_DATA_SIZE) ? 1 : 0, 1
+.assert "edit: the selection fits ED_WINBUF below the digit buffer", (SEL_EC < ED_WINBUF + 16) ? 1 : 0, 1
+.assert "edit: line temporaries fit their spare run", (ED_ANCLH < ED_WINBUF) ? 1 : 0, 1

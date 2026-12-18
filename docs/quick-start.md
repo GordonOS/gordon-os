@@ -472,11 +472,11 @@ Markers: `(swp)` = evicted (code swapped out), `(pau)` = paused,
 
 Open an editor screen: a fresh hires-text surface (shell colors) with
 its own keyboard focus. `run edit <filename>` opens that file (CR+NUL
-line endings; up to 192 lines of 40 columns — a larger file loads
-truncated and the status line says `trunc 192`) or starts blank for a new file. `run edit` with no argumentprints a usage error on the shell's screen and exits. The document is
-held in memory as a growable line table: typing past each 24-line page
-mallocs another 4-page chunk on the fly (up to 192 lines, freed again as
-you delete back). The window scrolls both ways, with content-aware
+line endings; up to 4,096 lines of 40 columns and 65,535 bytes — a larger
+file loads truncated and the status line says `truncated`) or starts blank for a new file. `run edit` with no argumentprints a usage error on the shell's screen and exits. The document is
+kept in hidden REU working files, read and written through a small
+record cache, so a large file costs the pool nothing extra; the files go
+when the editor exits. The window scrolls both ways, with content-aware
 ↑/↓ movement. RETURN splits the line at
 the cursor; DEL erases left of the cursor; ← → ↑ ↓ HOME move; INST
 toggles insert/overwrite (shown as INS/OVR on the status bar, which
@@ -757,8 +757,8 @@ run prolog family      ← GordonProlog, with the family sample loaded
   adventure — its own guide is [dungeon.md](dungeon.md). Full Prolog guide:
   [prolog.md](prolog.md).
 - **`edit`** — full-screen 25×40 text editor (see the `run edit` command
-  above): insert/overwrite modes, two-way scrolling, document grows on
-  demand up to 192 lines, saves back to the same file, `STOP+W` only
+  above): insert/overwrite modes, two-way scrolling, documents up to
+  4,096 lines and 64 KB kept in the REU, saves back to the same file, `STOP+W` only
   switches to a new filename after the save succeeds, and `STOP+M`/`Y`/`K`/`P`
   add mark-mode selection with copy, cut and paste.
   Full reference: [edit.md](edit.md)

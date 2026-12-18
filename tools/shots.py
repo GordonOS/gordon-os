@@ -311,6 +311,9 @@ def launch(shot_png, port, extra=(), stereo=True):
     cmd = [VICE, "-config", str(config),
            "-speed", "200", "-reu", "-reusize", "16384",
            "-reuimage", str(REU), "-VICIIborders", "3",
+           #  No CRT emulation: the screenshots are the picture, not a monitor's
+           #  scanlines over it.
+           "-VICIIfilter", "0",
            #  The sound device is pinned: VICE writes its settings back on exit, so
            #  a run that used the `dump` or a recorder device would otherwise leave
            #  the next launch silent.
@@ -356,9 +359,9 @@ def shot_edit(m):
                  "",
                  "The editor is a task like any other:",
                  "it owns a hires surface, holds",
-                 "filesys.lib, and grows its document",
-                 "in 4-page kMalloc chunks as you type",
-                 "past the 24th line of each one.",
+                 "filesys.lib, and keeps its document",
+                 "in hidden REU files: up to 4,096",
+                 "lines and 64 KB.",
                  "",
                  "STOP+Q quits, STOP+W writes as,",
                  "STOP+M marks a selection.",
