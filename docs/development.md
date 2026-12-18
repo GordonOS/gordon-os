@@ -480,7 +480,8 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 then checks what came out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1`
 (with every gate above that it runs), `build-reu.ps1` on the fresh binaries,
 `check-reu-fs.ps1`, `measure-cycles.py --max tools/cycle-ceilings.json` and
-`tests/run_py65.py`. A gate that reads the tree only belongs in the workflow as well as
+`tests/run_py65.py`. That workflow runs as three parallel jobs, each running one share
+of the py65 tests (`--shard I/3`), because the tests take far longer than the build. A gate that reads the tree only belongs in the workflow as well as
 in the build: a change to `musedit`'s command tables, its duration model or one of its
 generated includes has to fail a pull request, not wait for someone to run the task
 build.

@@ -39,7 +39,14 @@ ROMs and a window.
 ```powershell
 python tests/run_py65.py                  # every test against the current build
 python tests/run_py65.py --base temp/base # also compare against an earlier build
+python tests/run_py65.py --shard 2/3      # only the second of three shares
 ```
+
+Each test's line shows its running time. `--shard I/N` splits the tests into N shares
+of about equal running time (by the times in the runner's `WEIGHT` table; a test not
+listed there counts as one second) and runs share I. CI runs the three shares of
+`--shard I/3` as parallel jobs. A new test that takes more than a few seconds belongs in
+`WEIGHT`, or the shares drift apart.
 
 `--base DIR` is a directory holding `gordon-os.prg` and `main.sym` of another build.
 Save them from `build/` **before** a change, then run with `--base` after it: that is

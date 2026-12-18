@@ -110,6 +110,9 @@ re-seeded.
   bitmap, through to the hi-score entry
 - `tools/shots.py` captures without VICE's CRT emulation; `docs/img/edit.png` was
   re-shot
+- `tests/run_py65.py --shard I/N` runs one of N shares of the py65 tests, balanced by
+  running time, and each test's line shows its time. CI's `build` workflow runs three
+  shares as parallel jobs, which keeps each job well inside its 25-minute limit.
 
 ---
 
