@@ -9,11 +9,11 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the eighth preview.
+Latest release: `v1.2pr` — the ninth preview.
 
 ---
 
-## v1.2pr — unreleased (since preview release 8)
+## v1.2pr — 2026-12-18 (preview release 9)
 
 Everything since `v1.2-preview-6`: `edit` keeps its document in the REU, opens
 files up to 64 KB and has undo and redo, the clock shows AM and PM the right way round and can be set to
@@ -586,5 +586,6 @@ so the tag and the banner agree.
 | `v1.2-preview-4` | 2026-12-15 | task overlays (`overlay.lib`, `ovltest`), `basic` at 62 code pages, five fixes, the shell's `cls`, `new-task.ps1` and the VICE labels; `ver` prints `v1.2pr` |
 | `v1.2-preview-5` | 2026-12-16 | **GordonProlog**: a Prolog interpreter task in 112 pool pages -- ten overlay pieces, a 64 KB REU clause database, a sliding collector, `prolog.fnt` and five shifted keys -- and the instance buffer adopted by capacity instead of exact size; `ver` prints `v1.2pr` |
 | `v1.2-preview-6` | 2026-12-17 | Prolog file streams, strings, block comments and `dungeon.pl`; `dir` access letters and hidden files, `attrib +h/-h`; a waiting `kIpcPick` in `ipc.lib`; `ver` prints `v1.2pr` |
+| `v1.2-preview-7` | 2026-12-18 | the editor's document, line index, clipboard and undo history in hidden REU working files (4,096 lines, 64 KB), undo and redo, a font per extension (`fonts.map`); the clock's AM/PM fix and 24-hour `time`; `gortris` a pool page lighter (52); the build's three py65 shares; the REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
