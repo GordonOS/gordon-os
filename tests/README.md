@@ -4,7 +4,8 @@ Two kinds of test, both run against what the build produced (`build/` and `tasks
 
 - **py65** (`tests/py65`) runs kernel routines and library entries in the
   [py65](https://github.com/mnaberez/py65) 6502 emulator, with the REU emulated by
-  `tools/measure-cycles.py`. They take seconds and need no emulator window.
+  `tools/measure-cycles.py`. They need no emulator window; most take seconds, the
+  Prolog tests minutes (`--shard I/N` runs one share of them).
 - **VICE** (`tests/vice`) boots the system in VICE and drives it through the binary
   monitor, the way a user would: commands, tasks, games, BASIC. They take minutes and
   open a VICE window.
@@ -12,10 +13,10 @@ Two kinds of test, both run against what the build produced (`build/` and `tasks
 `tools/verify-map.ps1` and the gates in [docs/development.md](../docs/development.md)
 check the build itself; these tests check behaviour.
 
-**The py65 tests run in CI** (`.github/workflows/build.yml`, step "py65 kernel tests"),
-against the build that workflow just made, so a broken routine cannot reach a pull
-request as a green one. The VICE drivers do not: they need an emulator binary, its
-ROMs and a window.
+**The py65 tests run in CI** (`.github/workflows/build.yml`, a three-job matrix, one
+share of the tests per job), against the build each job has just made, so a broken
+routine cannot reach a pull request as a green one. The VICE drivers do not: they
+need an emulator binary, its ROMs and a window.
 
 ## Before you run them
 

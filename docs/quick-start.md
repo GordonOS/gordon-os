@@ -1084,12 +1084,13 @@ Options and a wildcard pattern can be combined in any order, e.g.
   character), e.g. `dir *.com` or `dir ?ir.*`
 
 Each line is the name, a letter for its access, and its size:
-`basic.msg   r $0456`. `r` marks a read-only file — the image's own files are, and
+`basic.msg   r $0440`. `r` marks a read-only file — the image's own files are, and
 `attrib +r` makes others so; `del` and `rename` refuse it — and `w` a writable one.
 A hidden file (`attrib +h`) is left out unless `/h` is given, and the count says
 how many files were listed. The programs' work files are hidden this way: BASIC's
-`basicwrk`, musedit's `<tune>.wrk` and `<tune>.wrs`, and Prolog's `prolog.db` and
-`prolog.out`.
+`basicwrk`, musedit's `<tune>.wrk` and `<tune>.wrs`, Prolog's `prolog.db` and
+`prolog.out`, and `edit`'s `ed<slot>*` files while it runs; the image's `fonts.map`
+comes hidden from the build.
 
 ### `del <pattern>`
 

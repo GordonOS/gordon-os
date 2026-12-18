@@ -12,7 +12,8 @@
 | **Libraries** | `fsread.lib` + `fswrite.lib` (the REU FS holds the files and the editor's working files) |
 | **Document** | up to **4,096 lines × 40 columns** and a **65,535-byte** saved file, CR+NUL line endings, filenames of 1-11 characters |
 | **Undo** | STOP+U / STOP+R: every change can be undone and redone, a run of typing or a paste as one step |
-| **Source** | `src/tasks/dynamic/edit.inc`, wrapped by `edit.asm` |
+| **Footprint** | 50 code + `fsread.lib` 2 + `fswrite.lib` 8 + `string.lib` 5 + `screen.lib` 1 (all four lazy) + a 9-page store block = **75 of the pool's 115 pages**, margin 40 |
+| **Source** | `src/tasks/dynamic/edit.inc`, wrapped by `edit.asm`, with `edit-store.inc` |
 
 ![the editor with a document open](img/edit.png)
 
@@ -221,8 +222,8 @@ a key and exits — which hands the display over and releases the surface. The t
 files are made at startup too, but a filesystem with no room for them only costs the undo:
 the editor runs without it.
 
-The editor's pool footprint is its code plus that one block, whatever the size of the
-document.
+The editor's own pool footprint — its code plus that one block — is the same whatever
+the size of the document.
 
 Because the document is unsaved work, `edit` is **`KF_NOT_EVICTABLE`**: `dlEvict` never
 swaps it out (see [dynamic-libraries.md](dynamic-libraries.md)). The consequence is worth

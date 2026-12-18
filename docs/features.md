@@ -340,8 +340,10 @@ Command tasks (each a `.com` that runs on the shell's screen and exits):
 `mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest` — 26 in the image.
 
 `edit` is the full-screen text editor: 25×40, insert/overwrite, two-way scrolling with
-content-aware cursor movement, mark/copy/cut/paste and a document that grows on demand.
-Full reference: [edit.md](edit.md).
+content-aware cursor movement, mark/copy/cut/paste, undo and redo (STOP+U / STOP+R), and
+documents up to **4,096 lines and 64 KB** kept in hidden REU working files, so a large
+file costs the pool no pages. A `.pl` file opens in `prolog.fnt` by itself. Full
+reference: [edit.md](edit.md).
 
 `runbatch <file>` runs a `.bat` script; `boot.bat` in the image is what declares the
 machine's speed at boot and can start tasks before you touch the keyboard.
@@ -406,7 +408,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | Kernel calls and their clobbers | [kernel.md](kernel.md), [kernel-call-inventory.md](kernel-call-inventory.md) |
 | The system calls | [syscall.md](syscall.md) |
 | How it is put together | [architecture.md](architecture.md), [memory-map.md](memory-map.md) |
-| Libraries | [lib-gfx.md](lib-gfx.md), [lib-sid.md](lib-sid.md), [lib-sprite.md](lib-sprite.md), [lib-sprmult.md](lib-sprmult.md), [lib-ipc.md](lib-ipc.md), [lib-filesys.md](lib-filesys.md), [lib-string.md](lib-string.md), [lib-time.md](lib-time.md), [lib-fp.md](lib-fp.md), [lib-mouse.md](lib-mouse.md), [lib-joy.md](lib-joy.md), [lib-screen.md](lib-screen.md) |
+| Libraries | [lib-gfx.md](lib-gfx.md), [lib-sid.md](lib-sid.md), [lib-sprite.md](lib-sprite.md), [lib-sprmult.md](lib-sprmult.md), [lib-overlay.md](lib-overlay.md), [lib-ipc.md](lib-ipc.md), [lib-filesys.md](lib-filesys.md), [lib-string.md](lib-string.md), [lib-time.md](lib-time.md), [lib-fp.md](lib-fp.md), [lib-mouse.md](lib-mouse.md), [lib-joy.md](lib-joy.md), [lib-screen.md](lib-screen.md) |
 | Dynamic libraries and the loader | [dynamic-libraries.md](dynamic-libraries.md) |
 | The `.pic` picture format | [pic-format.md](pic-format.md) |
 | Gordon Basic | [gordonbasic.md](gordonbasic.md) |

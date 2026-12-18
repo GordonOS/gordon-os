@@ -656,9 +656,9 @@ why `docs/img/` is the shared spelling rather than the root.
 ### The test suites
 
 [tests/README.md](../tests/README.md) covers both: **py65** tests of kernel routines and
-library entries (`python tests/run_py65.py`, seconds, no emulator window; `--base DIR`
-also compares against an earlier build, which is how a layout change is shown not to
-change behaviour) and scripted **VICE** sessions (`tests/vice/*.py`: the broad session,
+library entries (`python tests/run_py65.py`, no emulator window; `--shard I/N` runs one
+share of the suite, `--base DIR` also compares against an earlier build, which is how a
+layout change is shown not to change behaviour) and scripted **VICE** sessions (`tests/vice/*.py`: the broad session,
 `musedit` playback, `basic`, the shell's printed text with and without `shell.msg`,
 `prolog-paths.py` for the Prolog interpreter, screenshots) that boot a copy of a scratch
 REU image and write a log to diff between two builds.
@@ -923,7 +923,9 @@ Every folder of the tree and the files a contributor touches.
 ```
 gordon-os/
 ├── build/                 Build output (gordon-os.prg, .dbg, .info, main.sym, build.ninja)
-├── charsets/              PET/C64 font sources (gordon.fnt, c64low.fnt, c64uppr.fnt, chargen ROMs)
+├── charsets/              PET/C64 font sources (gordon.fnt, prolog.fnt, c64low.fnt,
+│                          c64uppr.fnt, chargen ROMs) and fonts.map -- the extension-to-font
+│                          pairs `edit` reads (seeded hidden and read-only)
 ├── assets/sprites/        Sprite sheet sources: *.txt (ASCII art, the source of
 │                          truth) next to the *.spr the VIC reads; add a sheet to
 │                          the $assets array in tools/build-reu.ps1 to ship it
@@ -990,7 +992,7 @@ gordon-os/
 │   ├── batch/             Batch scripts seeded into the REU FS (boot.bat + any *.bat you add)
 │   ├── banners/           Custom-glyph banner sources (*.bnr, seeded into the REU FS)
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
-│   ├── libs/              Shared-library sources -- the thirteen .lib binaries
+│   ├── libs/              Shared-library sources -- the fourteen .lib binaries
 │   │   ├── time.asm         clock library
 │   │   ├── fsread.asm       filesystem, read half (find/load/open/readAt/dirEntry)
 │   │   ├── fswrite.asm      filesystem, write half (format/save/delete/rename/create/writeAt)
@@ -1007,6 +1009,8 @@ gordon-os/
 │   │   ├── joy.asm          joystick library (lib 10) -- either control port
 │   │   ├── joy.inc          joy.lib's opcode and direction/fire bits
 │   │   ├── screen.asm       screen library (lib 11) -- kShareScreen and the surface calls
+│   │   ├── overlay.asm      overlay library (lib 13) -- kOvInit / kOvChange: a task's own
+│   │   │                    code brought from the REU into a window in its image
 │   │   └── sidplay.inc      .mus player body -- the Sidplayer itself
 │   ├── kernel/
 │   │   ├── kernel.asm     Kernel main file (jump table at $E000)
@@ -1080,9 +1084,12 @@ gordon-os/
 │       │   ├── rename.asm   rename a file
 │       │   ├── copy.asm     copy a file to a new name
 │       │   ├── del.asm      delete files (wildcard)
+│       │   ├── attrib.asm   list and set the read-only (+r/-r) and hidden (+h/-h) bits
 │       │   ├── compact.asm  pack the FS + reclaim tombstoned slots
 │       │   ├── fstest.asm   bank-crossing FS self-test
 │       │   ├── ipctest.asm  ipc.lib self-test (byte channels + REU block frames)
+│       │   ├── ovltest.asm  overlay.lib self-test: three overlays in ovltest.ovl / ovltest.ov1
+│       │   │                (the bodies are ovltest-ov0.inc .. ovltest-ov2.inc)
 │       │   ├── ws.asm       per-slot REU workspace self-test (imports ws.inc)
 │       │   ├── ws.inc       workspace test body: FRESH / BACK / END across runs
 │       │   ├── blink.asm    cursor blink interval
@@ -1106,7 +1113,10 @@ gordon-os/
 │           ├── maze.asm     maze demo (imports maze.inc)
 │           ├── clock.asm    clock demo (imports clock.inc)
 │           ├── edit.asm     editor task (imports edit.inc)
-│           ├── edit.inc     full-screen 25×40 editor body
+│           ├── edit.inc     full-screen 25×40 editor body: the screen, the keys, undo grouping
+│           ├── edit-store.inc the document store: REU record files, the line index gap
+│           │                buffer, the record cache, the clipboard, the undo stacks
+│           ├── edit-store-defs.inc the store's constants and block layout
 │           ├── gfxdemo.asm  spider-web line weave demo (imports gfxdemo.inc)
 │           ├── fpdemo.asm   fp.lib showcase — sine+cosine wave demo (imports fpdemo.inc)
 │           ├── sprdemo.asm  sprite demo — eight bouncing balls (imports sprdemo.inc)
@@ -1122,6 +1132,8 @@ gordon-os/
 │           │                table, per-frame animation on the kernel's frameCount
 │           ├── godzi.asm    ported walker/Godzilla demo (imports godzi.inc)
 │           ├── godzi.inc    demo body: 9-bit x walk, two-slot pose animation
+│           ├── hnydemo.asm  holiday-tree demo -- task wrapper (imports hnydemo.inc), single-instance
+│           ├── hnydemo.inc  demo body: the tree, the lights, asterisk snow, the fugue pair
 │           ├── gortris.asm  Tetris port — task wrapper (imports gortris.inc), pinned
 │           ├── gortris.inc  game body: 10×20 board, five modes, hi scores, music thread
 │           ├── grknoid.asm  Arkanoid-style game — task wrapper (imports grknoid.inc), pinned
@@ -1145,7 +1157,22 @@ gordon-os/
 │           ├── musedit-tables.inc generated — the editor's copy of the player's
 │           │                tempo table, checked against sidplay.inc
 │           ├── spirog.asm   spirograph demo — task wrapper (imports spirog.inc)
-│           └── spirog.inc   demo body: hypotrochoid from a sine table, presets
+│           ├── spirog.inc   demo body: hypotrochoid from a sine table, presets
+│           ├── prolog.asm   the Prolog interpreter — task wrapper (imports prolog.inc), pinned
+│           ├── prolog.inc   the interpreter body: the console, the solver, the database
+│           ├── prolog-data.inc the interpreter's memory map (cells, stacks, tables)
+│           ├── prolog-db.inc   the clause database: prolog.db, its records and compaction
+│           ├── prolog-read.inc the reader: screen codes to terms
+│           ├── prolog-solve.inc resolution, backtracking, cut, the control constructs
+│           ├── prolog-builtins.inc the built-ins that are not arithmetic
+│           ├── prolog-arith.inc arithmetic: is/2, the comparisons, succ/2
+│           ├── prolog-files.inc save/1, load/1, consult/1, listing/1
+│           ├── prolog-ovb1.inc .. prolog-ovw.inc the ten overlay pieces (ovb1, ovb2, ovc,
+│           │                ovd, ovf, ovg, ovp, ovr, ovs, ovw): standard order and the sorts,
+│           │                term construction, the database's maintenance, the collector, files,
+│           │                the reader, the writer, the prelude's text and the start
+│           ├── prolog-prelude.pl the part of the prelude written in Prolog
+│           └── prolog-prelude.inc generated — prolog-prelude.pl as screen codes
 ├── tasks-out/             Built task binaries (*.bin) + temp/ (assemble → shift → check scratch; gitignored)
 ├── tests/                 The two test suites (README.md: how to run them)
 │   ├── run_py65.py        py65 unit tests -- the kernel's own logic, no emulator
@@ -1154,12 +1181,13 @@ gordon-os/
 │   └── vice/              VICE integration tests over the binary monitor: vicetest.py
 │   │                      is the harness (launch, type, framebuffer, compare) and each
 │   │                      test is a scenario -- shell, basic, musedit, edit, the four
-│   │                      demos, the filesystem
+│   │                      demos, prolog-paths.py for the interpreter, the filesystem
 ├── tools/
 │   ├── build-kernel.ps1   Kernel build via VS64/Ninja (asm rule routed through kick.ps1)
 │   ├── build-tasks.ps1    Dynamic task build pipeline (assemble → shift → check)
 │   ├── build-reu.ps1      REU filesystem image builder (seeds tasks, libs, batch, fonts, corpus)
 │   ├── kick.ps1           KickAssembler wrapper — a failed .assert fails the build
+│   ├── new-task.ps1       Scaffold a new task or command (-Name, -Kind tsk|com) from the templates
 │   ├── tasks.json         Task/lib manifest — single source for the pipeline + seeder
 │   ├── gen-task-asm.ps1   Generates assemble-tasks.asm + gen-fixups.asm from tasks.json
 │   ├── assemble-tasks.asm 3-pass task binary assembler (generated)
@@ -1216,12 +1244,16 @@ gordon-os/
 │   ├── gen-sprites.py     ASCII art → C64 sprite sheets (assets/sprites/*.txt → *.spr)
 │   ├── gen-pan-pattern.py assets/gfx/pan.wid -- the 640×400 pattern `pan` pans
 │   ├── gen-shell-msgs.py  assets/ui/shell-msgs.txt → shell-msgs.inc
+│   ├── gen-basic-msgs.py  assets/ui/basic-msgs.txt → basic-msgs.inc (shipped as `basic.msg`)
+│   ├── gen-prolog-prelude.py prolog-prelude.pl → prolog-prelude.inc, the prelude's screen codes
 │   ├── gen-ui.py          ASCII art → grpaint's UI band (assets/ui/gpui.txt → *.bin)
 │   ├── shots.py           Screenshots — drives VICE's binary monitor to type, push a stick
 │   │                      and shoot the display (docs/img/)
 │   ├── vice-drive.py      The VICE driver to copy: launch/type/key/fb/text, all
 │   │                      through the binary monitor
 │   ├── vsf-pool-audit.py  Read the pool's state out of a VICE save-state
+│   ├── sid-trace.py     The SID register trace: the mono-regression oracle
+│   ├── gen-vice-labels.py build/main.sym → build-labels/gordon-os.vs, the monitor's labels
 │   ├── build-assets.ps1   Re-runs every asset generator whose source is in the tree,
 │   │                      in front of the seeding: the fresh-REU flow calls it
 │   ├── seed-font.ps1      PET/C64 chargen ROMs → charsets/*.fnt
@@ -1233,6 +1265,10 @@ gordon-os/
 │   │                      hist_*.txt are the word lists it searches for
 │   ├── measure-cycles.py  Cycle counts of a kernel routine, measured in VICE
 │   ├── py65kernel.py      The kernel's memory layout for the py65 tests
+│   ├── py65overlay.py     The py65 harness for overlays: a task and overlay.lib placed and
+│   │                      relocated at pool pages
+│   ├── py65prolog.py      The prolog task under py65: its code relocated, the kernel API in Python
+│   ├── prolog-oracle.py   Regenerate a corpus .expected file with a host Prolog
 │   ├── cycle-ceilings.json The cycle budget each measured routine must stay inside
 │   ├── audit-clobbers.py  Audit — the kernel's documented register contracts
 │   ├── dis6502.py         Recursive 6502 disassembler + hardware-touch report (--entry XXXX)
@@ -1255,6 +1291,8 @@ gordon-os/
 ├── .github/
 │   ├── copilot-instructions.md The rules the code follows (ZP, clobbers, pool, ASCII)
 │   ├── workflows/gates.yml CI — the source-only gates, on every push and PR
+│   ├── workflows/build.yml CI — the build and the py65 tests, three parallel shares
+│   ├── workflows/vice.yml CI — the end-to-end VICE smoke session, nightly and on request
 │   ├── ISSUE_TEMPLATE/    Bug and feature-request templates
 │   ├── pull_request_template.md What a PR body has to say
 │   └── dependabot.yml     Action and dependency updates

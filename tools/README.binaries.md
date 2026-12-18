@@ -241,10 +241,12 @@ Key features:
   all a 200% machine needs
 - Full-screen text editor - the `edit` task: 25×40, insert/overwrite modes,
   two-way scrolling with content-aware cursor movement; the document grows on
-  the fly up to 4,096 lines and 64 KB, kept in hidden REU working files.
+  the fly up to 4,096 lines and 64 KB, kept in hidden REU working files, and a
+  `.pl` file opens in `prolog.fnt` by itself (the image's `fonts.map`).
   Region editing: `STOP+M` marks a selection (cursor keys extend it, drawn in
   reverse video), `STOP+Y` copies it to the clipboard, `STOP+K` cuts
-  it, `STOP+P` pastes at the cursor
+  it, `STOP+P` pastes at the cursor; `STOP+U` undoes the last change and
+  `STOP+R` redoes it, a run of typing or a paste as one step
 - Batch file support as .bat files
 - Dynamic loading of charsets as .fnt files
 - Sprite sheets as .spr files (64-byte frames, frame *N* at file offset *N*×64)

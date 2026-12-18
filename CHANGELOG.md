@@ -95,6 +95,11 @@ re-seeded.
 - `docs/future-improvements.md` F2 plans Ultimate persistence (`sync`) and setting the
   clock from the Ultimate (`time ult`) over the Ultimate Command Interface, with the
   assumptions a C64 Ultimate run has to confirm
+- the pool-footprint figures for `edit` (75 pages) and `gortris` (52) are corrected
+  wherever they were quoted, `docs/development.md` § *Source layout* lists the files it
+  was missing (the Prolog sources, `overlay.asm`, `edit-store.inc`, `fonts.map`, the
+  newer tools and the workflows), and `lib-overlay.md` joins the README and features
+  documentation tables
 
 **Tests**
 

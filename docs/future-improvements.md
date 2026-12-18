@@ -864,7 +864,7 @@ speed (the wildcard walk now costs a third of what it did) and then shaved back,
 is **148 B** away — see *What string.lib would still need* below.
 
 **Where the value is.** `basic` and `musedit` — the two tasks that gate the pool — call
-nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 66 → 65, `dir`,
+nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 75 → 74, `dir`,
 `ps`, `del`, `format` and `ws`, which all have 30 pages of margin or more. `gfx.lib`'s 86 B
 lowers **`basic`** and every gfx task, so that is the row worth doing first.
 
@@ -876,9 +876,9 @@ holds them:
 
 | Library | Code | Pages | Shed to drop a page | Gains |
 |---|---:|---:|---:|---|
-| `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
+| `mouse.lib` | 251 B | **1** | done | `musedit` 109, `grpaint` 68, `mousetest` 8 |
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
-| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 66 → 65, `dir`, `ps`, `del`, `format`, `ws` |
+| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 75 → 74, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 52 → 51, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
@@ -961,7 +961,7 @@ exact `code − (pages−1)×256` figures today:
 | `hnydemo` | 1,054 B | 5 | 30 B |
 | `ticker` | 1,568 B | 7 | 32 B |
 | `grpaint` | 7,712 B | 31 | 32 B |
-| `edit` | 12,714 B | 50 | 170 B |
+| `edit` | 12,720 B | 50 | 176 B |
 | `grview` | 577 B | 3 | 65 B |
 
 None of these clears a placement that fails today; they lower a task's own

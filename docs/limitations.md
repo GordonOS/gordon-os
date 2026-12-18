@@ -72,10 +72,11 @@ the kernel, which has 312 free. What that means in practice:
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
 - **The big tasks dominate.** `basic` needs roughly 105 pages of the 115 and only
-  loads after the shell is evicted; `edit` holds 59 pages for its whole life (50 of code and its 9-page record cache), and
-  `musedit` needs **109 of the 115** — 71 pages of code plus the libraries it
-  declares and its REU read windows — which is why it is pinned and refused while
-  the pool cannot hold it.
+  loads after the shell is evicted; `edit` needs **75 of the 115** — 50 pages of code, its
+  9-page record cache and 16 of the libraries it declares — and is pinned, so those pages
+  stay held for its whole life; `musedit` needs **109 of the 115** — 71 pages of code
+  plus the libraries it declares and its REU read windows — which is why it is pinned
+  and refused while the pool cannot hold it.
 - **`prolog` is the largest and is pinned.** The Prolog interpreter holds **112 of
   the 115 pages** while it runs -- 47 of code (ten overlays of about 17 KB share
   one 2 KB window in the image), 18 of libraries (`string.lib`, `overlay.lib`,
@@ -93,8 +94,8 @@ the kernel, which has 312 free. What that means in practice:
 (a 6502 project's normal discipline); make a task **reentrant** rather than
 re-runnable when several copies at once make sense; put **bulk data in the REU**
 — `basic` keeps its whole program, variables and strings in a 64 KB REU working
-  file, and `edit` keeps its document, line index and clipboard in hidden REU
-  files behind a 9-page record cache ([edit.md](edit.md)); use one `kMalloc`
+  file, and `edit` keeps its document, line index, clipboard and undo history in
+  hidden REU files behind a 9-page record cache ([edit.md](edit.md)); use one `kMalloc`
   block for the data a task must hold rather than several; prefer
   **single-shot tasks that exit** over
 

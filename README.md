@@ -591,11 +591,11 @@ is: **[docs/prolog.md](docs/prolog.md)**.
 ```
 format                     → format? y/n → y → formatted
 dir                        → basic.tsk   r $4d38
-                             boot.bat    r $0051
-                             commodo.mus w $06a4
-                             family.pl   r $02b9
+                             maze.tsk    r $0180
+                             clock.tsk   r $014a
+                             gfxdemo.tsk r $030a
                              ...
-                             178 file(s) $b4eff1 free
+                             178 file(s) $b4efe6 free
 type boot.bat              → the batch file's lines
 copy boot.bat myboot       → copied
 del myboot                 → deleted
@@ -604,7 +604,7 @@ del myboot                 → deleted
 - **Multi-bank data region** — 12KB in bank 5 plus 64KB per additional bank (24-bit capacity, `$F23000` at 256 banks); 512-entry root directory
 - **Data persists** across reboots — files survive `exit` + restart
 - **Deletion** marks entries deleted; `compact` reclaims the space
-- **Attributes** — a file can be read-only (`r` in `dir`; `del` and `rename` refuse it) and hidden (`attrib +h`; `dir` and BASIC's `DIR` leave it out, `dir /h` gives every entry a second access letter, `h` if hidden); the programs' work files are hidden
+- **Attributes** — a file can be read-only (`r` in `dir`; `del` and `rename` refuse it) and hidden (`attrib +h`; `dir` and BASIC's `DIR` leave it out, `dir /h` gives every entry a second access letter, `h` if hidden). The programs' work files are hidden, and so is `fonts.map`, the extension-to-font table `edit` reads (`pl prolog`: a `.pl` file opens in `prolog.fnt`)
 - See [docs/kernel.md](docs/kernel.md) for the kernel call API
 
 ---
@@ -706,6 +706,7 @@ describes the source files one by one.
 | [docs/lib-ipc.md](docs/lib-ipc.md) | `ipc.lib` call reference — `kIpcPost`/`kIpcPick`, the four byte channels and their 128-byte rings, and the four block channels of 256-byte REU frames |
 | [docs/lib-sprite.md](docs/lib-sprite.md) | `sprite.lib` call reference — `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`, the per-task sprite state, and what happens when the display changes hands |
 | [docs/lib-sprmult.md](docs/lib-sprmult.md) | `sprmult.lib` (lib 12) — hardware sprite multiplexing: sixteen virtual sprites on the VIC's eight slots, the sort, the split of overlapping sprites into parts, the per-frame schedule and the frame hook that re-parks the slots at each split; the demo task `run sprmult` |
+| [docs/lib-overlay.md](docs/lib-overlay.md) | `overlay.lib` (lib 13) — task overlays: `kOvInit` / `kOvChange`, the overlay files beside a task, and the window in its image an overlay is copied into |
 | [docs/lib-screen.md](docs/lib-screen.md) | `screen.lib` (lib 11) — `kShareScreen` and the other surface calls, out of the resident kernel |
 | [docs/lib-joy.md](docs/lib-joy.md) | `joy.lib` (lib 10) — the joystick in either control port, read around the keyboard scan, for the task that owns the display |
 | [docs/lib-mouse.md](docs/lib-mouse.md) | `mouse.lib` (lib 8) and the Commodore **1351** — the POT registers, the `$DC00` multiplexer select, the hold sequence, the `mtest` readout that settles them, and `mouseKind` |
