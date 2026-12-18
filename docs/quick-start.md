@@ -487,9 +487,13 @@ STOP+X saves and exits, STOP+Q quits (asks first if modified), STOP+C
 clears the document (asks for confirmation — press C again — and keeps the
 filename). **STOP+M** toggles mark mode: the cursor anchors a selection,
 cursor keys extend it, and selected characters are highlighted in reverse
-video. With a selection marked, **STOP+Y** copies it to an in-memory
-clipboard and **STOP+K** cuts it; **STOP+P** pastes the clipboard at the
-cursor (insert semantics). Pressing STOP shows the full
+video. With a selection marked, **STOP+Y** copies it to a clipboard in
+the REU and **STOP+K** cuts it; **STOP+P** pastes the clipboard at the
+cursor (insert semantics). **STOP+U** undoes the last change and **STOP+R**
+redoes it; a run of typing, a run of backspaces, a RETURN, a paste and a cut
+are one step each, and the cursor goes back to the change. A selection stops
+at 64 KB, and a paste that would take the file past 64 KB is refused whole
+(`too big`). Pressing STOP shows the
 command list. While that modal STOP prompt is active, the editor parks
 its blinking text cursor and restores it when editing resumes; tasks that
 reuse screen space for modal UI should follow the same rule. F1/F3/F5/F7 switch

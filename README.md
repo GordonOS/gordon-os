@@ -495,7 +495,7 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
 | shell | `run shell` | Interactive console (running at boot) |
 | basic | `run basic` | Gordon Basic (based on EhBASIC v2.22p5 interpreter) (REU-backed working file) |
 | prolog | `run prolog [program]` | GordonProlog: an Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector and ten overlay pieces. Full guide: **[docs/prolog.md](docs/prolog.md)**; its sample `dungeon` — a text adventure — has its own: **[docs/dungeon.md](docs/dungeon.md)** |
-| edit | `run edit [file]` | Full-screen 25×40 text editor — insert/overwrite modes, two-way scrolling, documents up to 4,096 lines and 64 KB, kept in the REU; saves back to the same file; `STOP+M` marks a selection, `STOP+Y`/`K`/`P` copy, cut and paste it. Full reference: **[docs/edit.md](docs/edit.md)** |
+| edit | `run edit [file]` | Full-screen 25×40 text editor — insert/overwrite modes, two-way scrolling, documents up to 4,096 lines and 64 KB, kept in the REU; saves back to the same file; `STOP+M` marks a selection, `STOP+Y`/`K`/`P` copy, cut and paste it; `STOP+U`/`R` undo and redo any change, a typing run or a paste as one step. Full reference: **[docs/edit.md](docs/edit.md)** |
 | maze | `run maze` | Animated maze renderer (relocatable, bundled) |
 | clock | `run clock` | CIA TOD clock at (0,0) on the shared screen (relocatable, bundled). It only *displays* the TOD, so set the time first with `time hhmmss [am\|pm]`; accurate only at 100% emulation speed, and it loses time under REU load — see **[docs/lib-time.md](docs/lib-time.md)** |
 | gfxdemo | `run gfxdemo [step]` | Spider-web line weave demo — `step` = line interval 1–25 (relocatable, bundled) |
@@ -780,7 +780,7 @@ For help, suggestions, or code contributions, contact **Besim Atalay** at [besim
 | **Signals** | 🟡 Designed | A pending-signal byte, a handler per task, `SIG_INT` (make a blocking call interruptible) and `SIG_CHLD` (tell a parent its child exited). Nothing is built. |
 | **Blocking I/O and device drivers** | 🟡 Designed | An interrupt that wakes a blocked task rather than a task polling. `TA_SLEEPING` is already the state a blocked task needs. |
 | **IEC / disk filesystem** | 🟡 Analyzed | Real `LOAD`/`SAVE` and the 1541 protocol over the serial bus, beside the REU filesystem. The only item that must stop multitasking. |
-| **Editor undo/redo** | 🟡 Designed | Undo and redo across every `edit` mutation, with the cursor returning to the change. An engine is parked outside the tree. |
+| **Editor undo history** | 🟡 Designed | `edit` has undo and redo for every change, with the cursor returning to it; its history is 32 KB, starts again after a bigger step, and clear cannot be undone. A deeper history and an undoable clear are what is left. |
 
 **The full list — every item with what it costs, what already exists to build on, and the
 order they are worth doing in — is [docs/future-improvements.md](docs/future-improvements.md).**

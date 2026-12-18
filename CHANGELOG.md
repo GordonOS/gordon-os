@@ -15,8 +15,8 @@ Latest release: `v1.2pr` — the eighth preview.
 
 ## v1.2pr — unreleased (since preview release 8)
 
-Everything since `v1.2-preview-6`: `edit` keeps its document in the REU and opens
-files up to 64 KB, the clock shows AM and PM the right way round and can be set to
+Everything since `v1.2-preview-6`: `edit` keeps its document in the REU, opens
+files up to 64 KB and has undo and redo, the clock shows AM and PM the right way round and can be set to
 midnight, `time` takes 24-hour times, and the text adventure has its own guide. `ver`
 still prints `v1.2pr`, `TASK_ABI` is still **9** and the kernel is unchanged;
 `edit.tsk`, `gortris.tsk`, `time.com` and `time.lib` were rebuilt and both REU images
@@ -30,7 +30,7 @@ re-seeded.
   works on them through a 32-record cache in one 9-page pool block
 - the line index is a gap buffer, so a load, a paste or a cut stays fast however long
   the document is; a deleted line's record is reused
-- `edit` needs at most 66 pool pages (84 before) and one `kMalloc` block (up to 9
+- `edit` needs at most 75 pool pages (84 before) and one `kMalloc` block (up to 9
   before, of the system's 8), so a long document no longer starves other tasks'
   allocations or refuses a copy
 - the status bar shows the line as `l:NNNN`; the INS/OVR and size fields move one
@@ -44,6 +44,20 @@ re-seeded.
 - a document's extension picks its font: `fonts.map`, a hidden read-only file built
   from `charsets/fonts.map`, pairs `pl` with `prolog`, so a `.pl` file opens in
   `prolog.fnt` without `setfont`, and the font before it comes back on quit
+- **undo and redo**: STOP+U undoes the last change and STOP+R redoes it, with the
+  cursor back at the change. A run of typing, a run of backspaces, a RETURN, a paste and
+  a cut are one step each; a copy is not a step, and the clipboard stays outside the
+  history. The document store logs the lines a step changes to two hidden 32 KB REU
+  stacks (`ed<slot>u`, `ed<slot>r`); a step bigger than that starts the history again,
+  and clear cannot be undone. `no undo` / `no redo` when there is nothing left
+- a paste that would take the file past 65,535 bytes is refused whole (`too big`),
+  and one that only runs out of room partway, because the text wraps a full line onto a
+  new one, is taken back through the undo history. Before, it stopped where the room ran
+  out and kept what it had pasted
+- a selection cannot grow past 65,535 bytes, the clipboard's limit: in mark mode the
+  cursor stops. Before, a selection of a file whose long lines had wrapped on loading
+  could pass it, and the copy wrapped its 16-bit size and wrote past the clipboard file
+  into the REU filesystem
 
 **Tasks**
 
@@ -76,6 +90,8 @@ re-seeded.
   uses BCD
 - `docs/bugs.md` lists the open bugs and `docs/bugs-archive.md` the fixed ones; the
   README's source tree moved to `docs/development.md` § *Source layout*
+- `docs/future-improvements.md` §9 (editor undo/redo) is reduced to what is left: a
+  deeper history and an undoable clear
 - `docs/future-improvements.md` F2 plans Ultimate persistence (`sync`) and setting the
   clock from the Ultimate (`time ult`) over the Ultimate Command Interface, with the
   assumptions a C64 Ultimate run has to confirm
@@ -87,6 +103,9 @@ re-seeded.
 - new VICE test `tests/vice/edit-behaviour.py`: a scripted editing session whose saved
   files must match from build to build, and with `--big` a 63 KB file edited at its top,
   middle and end
+- new VICE test `tests/vice/edit-undo.py`: undoing every step of an edit gives the
+  original file back and redoing them gives the edit back; the 64 KB paste refusals and
+  the selection limit, on a file 13 bytes short of it
 - new VICE test `tests/vice/gortris-moves.py`: every move, turn and drop, read from the
   bitmap, through to the hi-score entry
 - `tools/shots.py` captures without VICE's CRT emulation; `docs/img/edit.png` was

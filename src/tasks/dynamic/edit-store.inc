@@ -10,7 +10,8 @@
 //  moves nothing, and the gap travels only when an edit happens elsewhere. A
 //  deleted line's record goes on a free list threaded through bytes 1-2 of the
 //  free records. The clipboard is a sixth file (tag 'c'), sized to the largest
-//  copy so far.
+//  copy so far. The undo history is two more, tags 'u' and 'r' (see "The undo
+//  history" below).
 //
 //  The editor reads and writes records in C64 memory through a 32-slot cache
 //  in its kMalloc block (ED_ZB points at it, page-aligned). edRecAddr hands
@@ -81,6 +82,7 @@ stInitBlk:
     iny
     lda kArg+2
     sta (ED_ZB),y
+    jsr stUInit                      // no stacks: the editor runs without undo
     clc
 stInitRts:
     rts
@@ -133,6 +135,10 @@ stRsDirty:
 // --- stDropFiles -- delete every working file this session made ---
 stDropFiles:
     lda #'i'
+    jsr stDropOne
+    lda #'u'                         // a stack that was never made is not found
+    jsr stDropOne
+    lda #'r'
     jsr stDropOne
     ldy #SB_RFN
     lda (ED_ZB),y
@@ -1130,6 +1136,10 @@ stErHave:
     lda (ED_ZB),y
     beq stErRead
     jsr stDirty
+    ldy #SB_ULOG
+    lda (ED_ZB),y
+    beq stErRead
+    jsr stUImg                       // the line's image, the first time the action writes it
 stErRead:
     jmp stSlotPtr
 
@@ -1145,7 +1155,8 @@ edRecCur:
 // --- edInsLine -- A lo / X hi = line: insert a blank record there ---
 //  The lines from there on move down one. C=1 refused -- MAX_LINES lines, a
 //  document whose saved file would pass 65,535 bytes, or no record left --
-//  and nothing changed. Clobbers A, X, Y, kPtr.
+//  and nothing changed. An undo replay skips the size check: it only passes
+//  through states the document has had. Clobbers A, X, Y, kPtr.
 edInsLine:
     ldy #SB_L
     sta (ED_ZB),y
@@ -1156,9 +1167,13 @@ edInsLine:
     lda (dataPtr),y
     cmp #>MAX_LINES
     bcs stEilFail                      // MAX_LINES lines already
+    ldy #SB_UREPL
+    lda (ED_ZB),y
+    bne stEilRoom
     lda #2
     jsr edRoom                       // a CR+NUL more
     bcs stEilFail
+stEilRoom:
     jsr stSaveArg
     jsr stAlloc
     bcs stEilFailArg
@@ -1207,11 +1222,15 @@ stEilBlank:
     ldy #SB_MSLOT
     sta (ED_ZB),y                    // lines moved: forget the remembered line
     jsr stLoadArg
+    jsr stULogIns
     clc
     rts
 stEilFailArg:
     jsr stLoadArg
 stEilFail:
+    lda #1
+    ldy #SB_REFUSED
+    sta (ED_ZB),y
     sec
     rts
 
@@ -1243,6 +1262,7 @@ edlRange:
     bcc edlGo
     rts
 edlGo:
+    jsr stULogDel                    // before the line goes: its image
     jsr stSaveArg
     jsr stMoveGap                    // the gap to the line
     jsr stGapSize                    // the line's entry sits right after the gap
@@ -1313,6 +1333,9 @@ edRoom:
     clc
     rts
 edRoomFull:
+    lda #1
+    ldy #SB_REFUSED
+    sta (ED_ZB),y
     sec
     rts
 
@@ -1557,4 +1580,797 @@ stScgHave:
     adc #0
     sta (ED_ZB),y
     pla
+    rts
+
+// ------------------------------------------------------------------------
+//  The undo history
+// ------------------------------------------------------------------------
+//  Two stacks in hidden files: SB_UW, which the hooks write, and SB_UP, which
+//  a replay pops. While the editor handles a key (stUKey .. stUEnd),
+//  edRecAddr logs a line's image the first time the action writes it,
+//  edInsLine logs the line it inserted and edDelLine the line it deletes,
+//  with its image. An action is its header (the cursor and the size before
+//  it) and its entries. An undo swaps the stacks and replays the newest
+//  action backwards; the replay's own changes go through the same hooks onto
+//  the other stack, which is what a redo replays. A redo is the same replay
+//  without the swap. A set of the lines already imaged keeps a run of typing
+//  to one image per line; it follows the line numbers through inserts and
+//  deletes. The set is 4 ranges of lines, so a cascade through many full
+//  lines logs each of them once.
+
+// --- stUInit -- create the two stack files; SB_UON = 1 when both exist ---
+stUInit:
+    lda #0
+    ldy #SB_UON
+    sta (ED_ZB),y
+    ldy #SB_ULOG
+    sta (ED_ZB),y
+    ldy #SB_UREPL
+    sta (ED_ZB),y
+    lda #<UL_SIZE
+    ldy #SB_SIZE
+    sta (ED_ZB),y
+    lda #>UL_SIZE
+    iny
+    sta (ED_ZB),y
+    lda #'u'
+    ldy #SB_TAG
+    sta (ED_ZB),y
+    jsr stOpenFile
+    bcs stUinRts
+    ldy #SB_UW
+    jsr stUBase
+    lda #'r'
+    ldy #SB_TAG
+    sta (ED_ZB),y
+    jsr stOpenFile
+    bcs stUinRts
+    ldy #SB_UP
+    jsr stUBase
+    lda #1
+    ldy #SB_UON
+    sta (ED_ZB),y
+    jmp stUReset
+stUinRts:
+    rts
+stUBase:                             // Y = a stack: its base = kArg..kArg+2
+    lda kArg
+    sta (ED_ZB),y
+    iny
+    lda kArg+1
+    sta (ED_ZB),y
+    iny
+    lda kArg+2
+    sta (ED_ZB),y
+    rts
+
+// --- stUReset -- empty both stacks; no action is open ---
+stUReset:
+    lda #0
+    ldy #SB_UW+3
+    sta (ED_ZB),y
+    iny
+    sta (ED_ZB),y
+    ldy #SB_UP+3
+    sta (ED_ZB),y
+    iny
+    sta (ED_ZB),y
+    ldy #SB_UOPEN
+    sta (ED_ZB),y
+    rts
+
+// --- stUSwap -- exchange SB_UW and SB_UP ---
+stUSwap:
+    ldy #SB_UW+4
+stUswLp:
+    lda (ED_ZB),y                    // w
+    tax
+    tya
+    clc
+    adc #SB_UP-SB_UW
+    tay
+    lda (ED_ZB),y                    // p
+    pha
+    txa
+    sta (ED_ZB),y                    // p = w
+    tya
+    sec
+    sbc #SB_UP-SB_UW
+    tay
+    pla
+    sta (ED_ZB),y                    // w = p
+    dey
+    cpy #SB_UW
+    bcs stUswLp
+    rts
+
+// --- stUKey -- an editing key starts: A = its class ---
+//  1 typing, 2 backspace, 3 a step of its own (RETURN, paste, cut). A key of
+//  the open action's class 1 or 2 continues it; any other opens a new one,
+//  whose first entry empties the redo stack. The hooks log until stUEnd.
+stUKey:
+    tax
+    ldy #SB_UON
+    lda (ED_ZB),y
+    beq stUkRts                      // no stacks: no history
+    txa
+    ldy #SB_UOPEN
+    cmp (ED_ZB),y
+    bne stUkNew
+    cmp #3
+    bcc stUkOn
+stUkNew:
+    sta (ED_ZB),y
+    lda #1
+    ldy #SB_UNEW
+    sta (ED_ZB),y
+    jsr stUHdrSet
+stUkOn:
+    lda #1
+    ldy #SB_ULOG
+    sta (ED_ZB),y
+stUkRts:
+    rts
+
+// --- stUEnd -- the key is handled: the hooks stop logging ---
+stUEnd:
+    lda #0
+    ldy #SB_ULOG
+    sta (ED_ZB),y
+    rts
+
+// --- stUClose -- A = a key: one that edits nothing closes the open action ---
+//  The editing keys are DEL ($80), RETURN ($81) and the printable ones; $00
+//  and $82-$88 are not. Keeps A.
+stUClose:
+    cmp #0
+    beq stUcGo
+    cmp #$82
+    bcc stUcRts
+    cmp #$89
+    bcs stUcRts
+stUcGo:
+    pha
+    lda #0
+    ldy #SB_UOPEN
+    sta (ED_ZB),y
+    pla
+stUcRts:
+    rts
+
+// --- stUHdrSet -- the pending header = the cursor and the size now ---
+//  The imaged-line set empties (stUSetClr).
+stUHdrSet:
+    ldx #4
+stUhsLp:
+    ldy stUHdrSrc,x
+    lda (dataPtr),y
+    pha
+    txa
+    clc
+    adc #SB_UHDR
+    tay
+    pla
+    sta (ED_ZB),y
+    dex
+    bpl stUhsLp
+    lda #U_ACT
+    ldy #SB_UHDR+5
+    sta (ED_ZB),y
+    lda #1
+    ldy #SB_UHDP
+    sta (ED_ZB),y
+stUSetClr:                           // every range empty: $FFFE..$FFFE matches no line
+    ldy #SB_USET+15
+stUscLp:
+    lda #$FF
+    sta (ED_ZB),y
+    dey
+    lda #$FE
+    sta (ED_ZB),y
+    dey
+    cpy #SB_USET
+    bcs stUscLp
+    lda #0
+    ldy #SB_USETN
+    sta (ED_ZB),y
+    rts
+stUHdrSrc: .byte ED_CURC, ED_SIZE, ED_SIZE+1, ED_CURL, ED_CURL+1
+
+// The imaged lines are 4 ranges a..b (SB_USET + 4 x i: a at +0, b at +2): the
+// lines an action touches are mostly neighbours (a cascade, a paste), so a
+// range grows at either end. The helpers take Y = a 16-bit value in the block
+// and keep Y.
+stUCmp:                              // C=1 when the value >= ED_ZT
+    lda (ED_ZB),y
+    cmp ED_ZT
+    iny
+    lda (ED_ZB),y
+    sbc ED_ZT+1
+    dey
+    rts
+stUEq:                               // Z=1 when the value = ED_ZT
+    lda (ED_ZB),y
+    cmp ED_ZT
+    bne stUeqRts
+    iny
+    lda (ED_ZB),y
+    dey
+    cmp ED_ZT+1
+stUeqRts:
+    rts
+stUInc16:
+    lda (ED_ZB),y
+    clc
+    adc #1
+    sta (ED_ZB),y
+    iny
+    lda (ED_ZB),y
+    adc #0
+    sta (ED_ZB),y
+    dey
+    rts
+stUDec16:
+    lda (ED_ZB),y
+    sec
+    sbc #1
+    sta (ED_ZB),y
+    iny
+    lda (ED_ZB),y
+    sbc #0
+    sta (ED_ZB),y
+    dey
+    rts
+stUZtSet:                            // the value = ED_ZT
+    lda ED_ZT
+    sta (ED_ZB),y
+    iny
+    lda ED_ZT+1
+    sta (ED_ZB),y
+    dey
+    rts
+stZtDec:
+    lda ED_ZT
+    bne stZtDecLo
+    dec ED_ZT+1
+stZtDecLo:
+    dec ED_ZT
+    rts
+stZtInc:
+    inc ED_ZT
+    bne stZtIncRts
+    inc ED_ZT+1
+stZtIncRts:
+    rts
+
+// --- stUSetHas -- C=0 when line ED_ZT is in a range. Keeps X ---
+stUSetHas:
+    ldy #SB_USET+12
+stUshLp:
+    lda ED_ZT                        // a <= line?
+    cmp (ED_ZB),y
+    iny
+    lda ED_ZT+1
+    sbc (ED_ZB),y
+    dey
+    bcc stUshNext
+    iny
+    iny
+    jsr stUCmp                       // b >= line?
+    dey
+    dey
+    bcs stUshHit
+stUshNext:
+    dey
+    dey
+    dey
+    dey
+    cpy #SB_USET
+    bcs stUshLp
+    sec
+    rts
+stUshHit:
+    clc
+    rts
+
+// --- stUSetAdd -- line ED_ZT joins the set. Keeps X and ED_ZT ---
+//  A range ending at the line above or starting at the line below grows to
+//  it; otherwise it starts a range of its own, over the oldest.
+stUSetAdd:
+    jsr stZtDec
+    ldy #SB_USET+14                  // b = line - 1?
+stUsaB:
+    jsr stUEq
+    beq stUsaGrowB
+    dey
+    dey
+    dey
+    dey
+    cpy #SB_USET
+    bcs stUsaB
+    jsr stZtInc
+    jsr stZtInc
+    ldy #SB_USET+12                  // a = line + 1?
+stUsaA:
+    jsr stUEq
+    beq stUsaGrowA
+    dey
+    dey
+    dey
+    dey
+    cpy #SB_USET
+    bcs stUsaA
+    jsr stZtDec                      // a range of its own
+    ldy #SB_USETN
+    lda (ED_ZB),y
+    pha
+    clc
+    adc #4
+    and #15
+    sta (ED_ZB),y
+    pla
+    clc
+    adc #SB_USET
+    tay
+    jsr stUZtSet
+    iny
+    iny
+    jmp stUZtSet
+stUsaGrowB:
+    jsr stZtInc
+    jmp stUZtSet
+stUsaGrowA:
+    jsr stZtDec
+    jmp stUZtSet
+
+// --- stUSetIns -- line ED_ZT was inserted ---
+//  The ranges at or below it move down one, a range around it grows over it,
+//  and it joins the set: a line the action inserted needs no image, its undo
+//  deletes it.
+stUSetIns:
+    ldy #SB_USET+12
+stUsiLp:                             // Y = a
+    iny
+    lda (ED_ZB),y
+    dey
+    cmp #$FF
+    beq stUsiNext                    // empty
+    iny
+    iny
+    jsr stUCmp                       // b >= line?
+    dey
+    dey
+    bcc stUsiNext                    // the range is above it
+    iny
+    iny
+    jsr stUInc16                     // b + 1
+    dey
+    dey
+    jsr stUEq                        // a > line: a + 1 too
+    beq stUsiNext
+    jsr stUCmp
+    bcc stUsiNext
+    jsr stUInc16
+stUsiNext:
+    dey
+    dey
+    dey
+    dey
+    cpy #SB_USET
+    bcs stUsiLp
+    jsr stUSetHas
+    bcc stUsiRts
+    jmp stUSetAdd
+stUsiRts:
+    rts
+
+// --- stUSetDel -- line ED_ZT goes: the ranges below it move up one ---
+//  A range holding it shrinks by one, and goes when it held only that line.
+stUSetDel:
+    ldy #SB_USET+12
+stUsdLp:                             // Y = a
+    iny
+    lda (ED_ZB),y
+    dey
+    cmp #$FF
+    beq stUsdNext                    // empty
+    iny
+    iny
+    jsr stUCmp                       // b >= line?
+    dey
+    dey
+    bcc stUsdNext                    // the range is above it
+    jsr stUEq
+    beq stUsdIn
+    jsr stUCmp
+    bcc stUsdIn                      // a < line: the line is inside
+    jsr stUDec16                     // below it: a - 1, b - 1
+    iny
+    iny
+    jsr stUDec16
+    dey
+    dey
+    jmp stUsdNext
+stUsdIn:
+    jsr stUEq                        // a = b = the line: the range goes
+    bne stUsdShrink
+    iny
+    iny
+    jsr stUEq
+    dey
+    dey
+    bne stUsdShrink
+    lda #$FE
+    sta (ED_ZB),y
+    iny
+    iny
+    sta (ED_ZB),y
+    lda #$FF
+    dey
+    sta (ED_ZB),y
+    iny
+    iny
+    sta (ED_ZB),y
+    dey
+    dey
+    dey
+    jmp stUsdNext
+stUsdShrink:
+    iny
+    iny
+    jsr stUDec16                     // b - 1
+    dey
+    dey
+stUsdNext:
+    dey
+    dey
+    dey
+    dey
+    cpy #SB_USET
+    bcs stUsdLp
+    rts
+
+// --- stUImg -- edRecAddr's hook: X = the line's slot, ED_ZT = the line. Keeps X ---
+stUImg:
+    jsr stUSetHas
+    bcc stUimRts                     // imaged already (or inserted by this action)
+    jsr stUSetAdd
+    jsr stSlotPtr
+    txa
+    pha
+    lda #U_IMG
+    jsr stUPut
+    pla
+    tax
+stUimRts:
+    rts
+
+// --- stULogIns / stULogDel -- edInsLine's and edDelLine's hooks: line SB_L ---
+stULogIns:
+    jsr stULine
+    beq stUlRts
+    jsr stUSetIns
+    lda #U_INS
+    jmp stUPut
+stULogDel:
+    jsr stULine
+    beq stUlRts
+    lda ED_ZT
+    ldx ED_ZT+1
+    jsr edRecRead                    // kPtr = the line going
+    jsr stUSetDel
+    lda #U_DEL
+    jmp stUPut
+stULine:                             // ED_ZT = SB_L; Z=1 when the hooks are off
+    ldy #SB_L
+    lda (ED_ZB),y
+    sta ED_ZT
+    iny
+    lda (ED_ZB),y
+    sta ED_ZT+1
+    ldy #SB_ULOG
+    lda (ED_ZB),y
+stUlRts:
+    rts
+
+// --- stUPut -- log an entry: A = its kind, ED_ZT = its line ---
+//  kPtr = the line's image for U_IMG and U_DEL. The action's header goes
+//  first when it is still pending. Keeps kArg.
+stUPut:
+    ldy #SB_UTL+2
+    sta (ED_ZB),y
+    lda ED_ZT
+    ldy #SB_UTL
+    sta (ED_ZB),y
+    lda ED_ZT+1
+    iny
+    sta (ED_ZB),y
+    ldy #SB_UHDP
+    lda (ED_ZB),y
+    beq stUpBody
+    lda #0
+    sta (ED_ZB),y
+    ldy #SB_UNEW
+    lda (ED_ZB),y
+    beq stUpHead
+    lda #0                           // a new action: the redo stack empties
+    ldy #SB_UP+3
+    sta (ED_ZB),y
+    iny
+    sta (ED_ZB),y
+stUpHead:
+    lda kPtr
+    pha
+    lda kPtr+1
+    pha
+    ldx #SB_UHDR
+    lda #6
+    jsr stUWriteBlk
+    pla                              // (PLA keeps C)
+    sta kPtr+1
+    pla
+    sta kPtr
+    bcs stUpRts
+stUpBody:
+    ldy #SB_UTL+2
+    lda (ED_ZB),y
+    cmp #U_INS
+    beq stUpTail
+    lda #REC_SIZE
+    jsr stUWrite
+    bcs stUpRts
+stUpTail:
+    ldx #SB_UTL
+    lda #3
+stUWriteBlk:                         // A = length, X = an offset in the block's page 0
+    stx kPtr
+    ldy ED_ZB+1
+    sty kPtr+1
+    jmp stUWrite
+stUpRts:
+    rts
+
+// --- stUWrite -- A = length (1..255), kPtr = the bytes: onto SB_UW. Keeps kArg ---
+//  A stack that would reach UL_SIZE empties instead and the hooks stop
+//  logging until the next action: C=1.
+stUWrite:
+    ldy #SB_ULEN
+    sta (ED_ZB),y
+    jsr stSaveArg
+    ldy #SB_UW+3                     // the new top
+    lda (ED_ZB),y
+    clc
+    ldy #SB_ULEN
+    adc (ED_ZB),y
+    pha                              // [top lo]
+    ldy #SB_UW+4
+    lda (ED_ZB),y
+    adc #0
+    cmp #>UL_SIZE
+    bcs stUwFull
+    pha                              // [top lo, top hi]
+    ldy #SB_UW                       // kArg = base + top
+    lda (ED_ZB),y
+    ldy #SB_UW+3
+    clc
+    adc (ED_ZB),y
+    sta kArg
+    ldy #SB_UW+1
+    lda (ED_ZB),y
+    ldy #SB_UW+4
+    adc (ED_ZB),y
+    sta kArg+1
+    ldy #SB_UW+2
+    lda (ED_ZB),y
+    adc #0
+    sta kArg+2
+    ldy #SB_ULEN
+    lda (ED_ZB),y
+    sta kArg+3
+    lda #0
+    sta kArg+4
+    lda #1
+    jsr stDma
+    pla
+    ldy #SB_UW+4
+    sta (ED_ZB),y
+    pla
+    dey
+    sta (ED_ZB),y
+    jsr stLoadArg
+    clc
+    rts
+stUwFull:
+    pla
+    lda #0
+    ldy #SB_UW+3
+    sta (ED_ZB),y
+    iny
+    sta (ED_ZB),y
+    ldy #SB_ULOG
+    sta (ED_ZB),y
+    ldy #SB_UOPEN                    // the next key opens a new action
+    sta (ED_ZB),y
+    jsr stLoadArg
+    sec
+    rts
+
+// --- stUPAddr -- A = bytes: kArg..kArg+2 = SB_UP's base + top - A ---
+stUPAddr:
+    ldy #SB_ULEN
+    sta (ED_ZB),y
+    ldy #SB_UP+3
+    lda (ED_ZB),y
+    sec
+    ldy #SB_ULEN
+    sbc (ED_ZB),y
+    sta kArg
+    ldy #SB_UP+4
+    lda (ED_ZB),y
+    sbc #0
+    sta kArg+1
+    ldy #SB_UP
+    lda (ED_ZB),y
+    clc
+    adc kArg
+    sta kArg
+    iny
+    lda (ED_ZB),y
+    adc kArg+1
+    sta kArg+1
+    iny
+    lda (ED_ZB),y
+    adc #0
+    sta kArg+2
+    rts
+
+// --- stUPDrop -- A = bytes: SB_UP's top goes down by A ---
+stUPDrop:
+    ldy #SB_ULEN
+    sta (ED_ZB),y
+    ldy #SB_UP+3
+    lda (ED_ZB),y
+    sec
+    ldy #SB_ULEN
+    sbc (ED_ZB),y
+    ldy #SB_UP+3
+    sta (ED_ZB),y
+    iny
+    lda (ED_ZB),y
+    sbc #0
+    sta (ED_ZB),y
+    rts
+
+// --- stURollback -- undo the action just logged and forget it (a refused paste) ---
+//  C=0 the document is as it was before the action; C=1 it cannot be: there
+//  are no stacks, or the action did not fit its stack.
+stURollback:
+    ldy #SB_UON
+    lda (ED_ZB),y
+    beq stUrbNo
+    ldy #SB_UHDP
+    lda (ED_ZB),y
+    bne stUrbNone                    // the header is still pending: nothing changed
+    ldy #SB_UOPEN
+    lda (ED_ZB),y
+    cmp #3
+    bne stUrbNo                      // the stack overflowed: the action is not all there
+    jsr stUSwap
+    jsr stUReplay
+    jsr stUSwap
+    lda #0                           // the replay's redo entry goes with it
+    ldy #SB_UP+3
+    sta (ED_ZB),y
+    iny
+    sta (ED_ZB),y
+stUrbNone:
+    clc
+    rts
+stUrbNo:
+    sec
+    rts
+
+// --- stUReplay -- replay SB_UP's newest action backwards, logging onto SB_UW ---
+//  C=1 SB_UP is empty (or there are no stacks). Afterwards the cursor line
+//  and column and the size are the action's header's; the line calls keep
+//  ED_LINES. Every stack starts with a header, so a stack that is not empty
+//  holds at least 6 bytes.
+stUReplay:
+    ldy #SB_UON
+    lda (ED_ZB),y
+    beq stUrNone
+    ldy #SB_UP+3
+    lda (ED_ZB),y
+    iny
+    ora (ED_ZB),y
+    bne stUrGo
+stUrNone:
+    sec
+    rts
+stUrGo:
+    jsr stUHdrSet                    // the replay is an action of its own on SB_UW
+    lda #0
+    ldy #SB_UNEW
+    sta (ED_ZB),y
+    lda #1
+    ldy #SB_ULOG
+    sta (ED_ZB),y
+    ldy #SB_UREPL
+    sta (ED_ZB),y
+stUrLp:
+    lda #6                           // the 6 bytes under the top: an entry's tail,
+    jsr stUPAddr                     //   or a whole header
+    lda #6
+    sta kArg+3
+    lda #0
+    sta kArg+4
+    lda #SB_UPB
+    sta kPtr
+    lda ED_ZB+1
+    sta kPtr+1
+    lda #0
+    jsr stDma
+    ldy #SB_UPB+5
+    lda (ED_ZB),y                    // the kind
+    cmp #U_ACT
+    beq stUrHead
+    cmp #U_INS
+    bne stUrNotIns
+    jsr stUrLine                     // an inserted line goes
+    jsr edDelLine
+    lda #3
+    bne stUrDrop
+stUrNotIns:
+    cmp #U_DEL
+    bne stUrImg
+    jsr stUrLine                     // a deleted line comes back
+    jsr edInsLine
+    bcs stUrFail
+stUrImg:
+    jsr stUrLine
+    jsr edRecAddr                    // kPtr = its record (the hook logs it first)
+    lda #U_ENT
+    jsr stUPAddr
+    lda #REC_SIZE
+    sta kArg+3
+    lda #0
+    sta kArg+4
+    jsr stDma                        // A = 0: the image back into the record
+    lda #U_ENT
+stUrDrop:
+    jsr stUPDrop
+    jmp stUrLp
+stUrHead:
+    ldx #4                           // the cursor and the size from the header
+stUrhLp:
+    txa
+    clc
+    adc #SB_UPB
+    tay
+    lda (ED_ZB),y
+    ldy stUHdrSrc,x
+    sta (dataPtr),y
+    dex
+    bpl stUrhLp
+    lda #6
+    jsr stUPDrop
+stUrEnd:
+    lda #0
+    ldy #SB_ULOG
+    sta (ED_ZB),y
+    ldy #SB_UREPL
+    sta (ED_ZB),y
+    ldy #SB_UOPEN
+    sta (ED_ZB),y
+    clc
+    rts
+stUrFail:                            // a line the document has had is refused: give up the history
+    jsr stUReset
+    jmp stUrEnd
+stUrLine:                            // A lo / X hi = the entry's line
+    ldy #SB_UPB+4
+    lda (ED_ZB),y
+    tax
+    dey
+    lda (ED_ZB),y
     rts

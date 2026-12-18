@@ -11,6 +11,7 @@
 | **Screen** | its own hires surface: rows 0-23 are the document window, row 24 is a reverse-video status bar |
 | **Libraries** | `fsread.lib` + `fswrite.lib` (the REU FS holds the files and the editor's working files) |
 | **Document** | up to **4,096 lines × 40 columns** and a **65,535-byte** saved file, CR+NUL line endings, filenames of 1-11 characters |
+| **Undo** | STOP+U / STOP+R: every change can be undone and redone, a run of typing or a paste as one step |
 | **Source** | `src/tasks/dynamic/edit.inc`, wrapped by `edit.asm` |
 
 ![the editor with a document open](img/edit.png)
@@ -90,6 +91,10 @@ The STOP commands:
 | **STOP+Y** | copy the selection to the clipboard |
 | **STOP+K** | cut the selection |
 | **STOP+P** | paste the clipboard at the cursor (insert semantics) |
+| **STOP+U** | undo the last change — `no undo` when there is nothing left to undo |
+| **STOP+R** | redo the last undone change — `no redo` when there is nothing to redo |
+
+STOP+U and STOP+R are not in the command list STOP shows.
 
 **Prolog programs.** The shifted keys Prolog uses for `_`, `\`, `|`, `{`, `}` and `@`
 (SHIFT + `-`, `=`, `+`, `*`, up-arrow and `@`) are printable keys here too: the editor
@@ -131,6 +136,38 @@ a new copy replaces the old one, and the file is deleted when the editor exits.
 When a cut or a paste carries the cursor out of the window, the window moves to it and is
 redrawn whole; a cursor move of one line scrolls one row.
 
+**Both stop at 64 KB.** A selection can hold at most 65,535 bytes, which is the most the
+clipboard holds; in mark mode a cursor move that would make it bigger is refused, and the
+cursor stays where it is. A paste that would take the saved file past 65,535 bytes is
+refused **whole**: the status bar says `too big` and the document does not change. Most such
+pastes are caught before anything is inserted, because the clipboard's size is the size it
+adds. One that only goes over partway — pasted text that wraps a full line onto a new one
+costs the new line's CR+NUL as well — is taken back through the undo history. When there is
+no undo history to take it back with (the filesystem had no room for it, or the paste was
+too big for it), what fitted stays, and the bar says `truncated`.
+
+### Undo and redo
+
+**STOP+U** undoes the last change and **STOP+R** redoes it. Each undo puts the cursor back
+where it was before the change; each redo puts it where it was after. A step is:
+
+- **a run of typing** — consecutive characters, in insert or overwrite mode, even when the
+  run wraps onto the next line;
+- **a run of backspaces**, including the joins at column 0 and the cascade;
+- **one RETURN**;
+- **one paste** or **one cut**, however large.
+
+Any other key ends a run: a cursor key, INST, HOME, STOP. A copy changes nothing and is not
+a step, and the clipboard is not part of the history: undoing a cut does not put back the
+clipboard that was there before it. A change made after an undo discards what could have been
+redone.
+
+The history goes back about 32 KB of changes, which is several hundred typing runs. When the
+next change does not fit, the history starts again from that change, and the older steps can
+no longer be undone. **Clear** (STOP+C) starts a new document, so it empties the history and
+cannot be undone. An undo or a redo marks the document modified, even when it returns the
+document to what was last saved, and it can reach back past a save.
+
 ### Files, and what a save does about failure
 
 The document is written as CR+NUL line endings: a CR starts a new line, a NUL terminates
@@ -158,6 +195,7 @@ deleted when the editor exits:
 | `ed<slot>i` | the **line index**: a 2-byte record number per line | 8,192 bytes (4,096 lines) |
 | `ed<slot>0` .. `ed<slot>3` | the records, 1,024 to a file, made as the document grows | 41,984 bytes each |
 | `ed<slot>c` | the clipboard, made on the first copy and grown in 1 KB steps | up to 65,535 bytes |
+| `ed<slot>u`, `ed<slot>r` | the undo and the redo history | 32,768 bytes each |
 
 The **line index** is a gap buffer: lines before the gap sit at their own position and
 lines after it at the far end, so inserting or deleting a line where the last change
@@ -179,7 +217,9 @@ passes **65,535 bytes** (the filesystem's largest file); a key, a RETURN or a pa
 would go past either is refused, as a full document was before. When the filesystem has no
 room for the next record file, the line is refused the same way. At *startup* the editor
 needs its block and the index file; if either is refused it reports `no space`, waits for
-a key and exits — which hands the display over and releases the surface.
+a key and exits — which hands the display over and releases the surface. The two history
+files are made at startup too, but a filesystem with no room for them only costs the undo:
+the editor runs without it.
 
 The editor's pool footprint is its code plus that one block, whatever the size of the
 document.
@@ -188,6 +228,38 @@ Because the document is unsaved work, `edit` is **`KF_NOT_EVICTABLE`**: `dlEvict
 swaps it out (see [dynamic-libraries.md](dynamic-libraries.md)). The consequence is worth
 knowing: if every resident task is pinned, a load that needs the pool fails with
 `? no space in pool` rather than evicting one of them.
+
+### The undo history
+
+Every change reaches the document through three calls of the store: `edRecAddr` (a record
+the caller is about to write), `edInsLine` and `edDelLine`. While the editor handles an
+editing key, those calls log to the **undo stack**, a working file:
+
+| Entry | Logged by | Size |
+|---|---|---|
+| `IMG` — a line's 41-byte image before the step first wrote it | `edRecAddr` | 44 bytes |
+| `INS` — a line the step inserted | `edInsLine` | 3 bytes |
+| `DEL` — a line the step deleted, with its image | `edDelLine` | 44 bytes |
+| `ACT` — the step's header: the cursor line and column and the size before it | the first entry of a step | 6 bytes |
+
+Every entry ends in its line number and its kind, so a stack is read backwards from its top.
+A set of the lines already imaged in the step — four ranges of lines — keeps a typing run to
+one image per line, and a cascade through many full lines to one image of each; the ranges
+follow the line numbers through inserts and deletes, and a line the step inserted needs no
+image, because undoing the step deletes it. The header is written with the step's first
+entry, so a key that changes nothing leaves no step behind, and that first entry is also
+what empties the redo stack.
+
+**Undo** replays the newest step backwards: an `IMG` writes the image back, an `INS`
+deletes the line, a `DEL` inserts the line and writes its image, and the header restores the
+cursor and the size. The replay goes through the same three calls, and their log goes to the
+**redo stack**, so it is exactly what a redo replays; a redo is the same routine with the two
+stacks swapped. The replay skips the size check of `edInsLine`, because it only passes
+through states the document has had, and the line calls keep the line count exact.
+
+The logging costs a load and a branch per record call while no key is being handled, and
+editing reaches the REU only at the step's first touch of each line. Loading, saving,
+drawing and copying never log.
 
 ### Editing at a full line
 
@@ -247,7 +319,7 @@ there to prevent you doing by accident).
   load and about 20 to save on a C64; typing, moving and scrolling cost the same at any
   size, and inserting or deleting a line far from the last change costs up to about
   20 ms while the index gap moves.
-- **Working files.** Each running editor keeps up to about 240 KB of hidden files in the
+- **Working files.** Each running editor keeps up to about 300 KB of hidden files in the
   REU filesystem while it runs (`dir /h` lists them). They are deleted when the editor
   exits; a deleted file's space comes back when `compact` runs. An editor stopped with
   `kill` leaves its files behind, and the next editor in the same task slot reuses them.
@@ -260,7 +332,14 @@ there to prevent you doing by accident).
   later load report `? no space in pool`.
 - **A copy can be refused only by the filesystem.** The clipboard is a working file sized
   to the largest copy so far, so a copy reports `no space` only when the filesystem cannot
-  give it room — the copy fails, the document is untouched.
+  give it room — the copy fails, the document is untouched. A selection cannot grow past
+  65,535 bytes, the clipboard's limit: the cursor stops.
+- **A paste that does not fit is refused whole** with `too big`. Only when the undo history
+  cannot take back a paste that failed partway does part of it stay (`truncated`).
+- **Undo goes back about 32 KB of changes.** A step bigger than that — a paste of more than
+  about 650 lines, or a typing run on a document of hundreds of consecutive full lines, which
+  cascades through all of them — cannot be undone, and the history starts again after it.
+  Clear cannot be undone. The clipboard is outside the history.
 
 ---
 

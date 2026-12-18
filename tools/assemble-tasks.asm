@@ -247,7 +247,7 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/banner.asm"
 
-// --- edit - KF_NOT_EVICTABLE + KF_RE_RUNNABLE + KF_TAKES_ARGS ($69); ZP $02-$05; the document, its line index and the clipboard are hidden REU working files (edit-store.inc), cached through one 9-page kMalloc block ---
+// --- edit - KF_NOT_EVICTABLE + KF_RE_RUNNABLE + KF_TAKES_ARGS ($69); ZP $02-$05; the document, its line index, the clipboard and the undo history are hidden REU working files (edit-store.inc), cached through one 9-page kMalloc block ---
 .segmentdef editOut [outBin="../tasks-out/temp/edit." + variant + ".bin"]
 .segment editOut
 .pc = $5000 + SHIFT

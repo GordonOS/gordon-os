@@ -3848,7 +3848,7 @@ repacks itself every time something is evicted and restored.
 - **Data outlives the code** — stack, ZP window, `dataPtr` buffer and `kMalloc`
 blocks survive eviction (REU shadows), so freeing code pages is always safe.
 - **Pinned tasks are declared, not guessed** — `edit` sets `KF_NOT_EVICTABLE`
-(36 pages) instead of leaving the loader to gamble on it ([edit.md](edit.md)).
+(59 pages: 50 of code and its 9-page record cache) instead of leaving the loader to gamble on it ([edit.md](edit.md)).
 
 **What is still a limitation.** Nothing relocates a *live* block, so a hole left
 by a small task is unusable by a bigger one and persists until something of that

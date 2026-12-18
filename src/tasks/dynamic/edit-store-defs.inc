@@ -14,6 +14,16 @@
 .const ST_SLOTS       = 32
 .const ST_PAGES       = 9
 .const FS_DATA_REU    = $05D000      // file offset 0 in the REU
+.const UL_SIZE        = $8000        // each undo stack file (tags 'u' and 'r')
+
+// undo entries: [image 41] line lo, line hi, kind -- the kind byte last, so a
+// stack is read from its top. The header: curc, size lo, size hi, line lo,
+// line hi, U_ACT (the cursor and the size before the action).
+.const U_IMG          = 1            // 44: a line's image before the action wrote it
+.const U_INS          = 2            // 3: a line the action inserted
+.const U_DEL          = 3            // 44: a line the action deleted, and its image
+.const U_ACT          = 4            // 6: an action's header
+.const U_ENT          = REC_SIZE + 3 // an IMG / DEL entry's length
 
 // the block: page 0 holds the tags and the state, then the slots and two buffers
 .const SB_TAGLO   = $00              // 32: record number lo per slot
@@ -52,10 +62,27 @@
 .const SB_CLWP    = $B1              // 2: clipboard write position
 .const SB_CLRP    = $B3              // 2: clipboard read position
 .const SB_NOLOAD  = $B5              // 1: 1 = stClaim (the slot's old contents are not read)
+// the undo history: two stacks, each a REU base (3) and a top (2)
+.const SB_UW      = $B6              // 5: the stack the hooks write (undo; redo during an undo)
+.const SB_UP      = $BB              // 5: the stack a replay pops (redo; undo during an undo)
+.const SB_ULEN    = $C0              // 1: undo scratch (a write's length, a compare)
+.const SB_ULOG    = $C1              // 1: 1 = the hooks log
+.const SB_UHDP    = $C2              // 1: 1 = the action's header is still to be written
+.const SB_UNEW    = $C3              // 1: 1 = writing the header empties SB_UP (a new action)
+.const SB_UOPEN   = $C4              // 1: the open action's key class (0 = none)
+.const SB_UREPL   = $C5              // 1: 1 = a replay runs (edInsLine skips edRoom)
+.const SB_UHDR    = $C6              // 6: the pending header, as it is written
+.const SB_UTL     = $CC              // 3: an entry's tail: line lo, line hi, kind
+.const SB_USETN   = $CF              // 1: the imaged-line set's next range (x 4)
+.const SB_USET    = $D0              // 16: 4 ranges of imaged lines, a and b ($FFFE = empty)
+.const SB_UON     = $E0              // 1: 1 = the stack files exist
+.const SB_UPB     = $E1              // 6: the 6 bytes under SB_UP's top
+.const SB_REFUSED = $E7              // 1: set when edRoom or edInsLine refuses (paste checks it)
 .const SB_SLOTS   = $100             // 32 x 41 = 1,312 bytes of slots
 .const SB_XFER    = $700             // 256: index moves
 .const SB_CLBUF   = $800             // 256: the clipboard stream
 
+.assert "edit-store: the undo state fits page 0", (SB_REFUSED < $100) ? 1 : 0, 1
 .assert "edit-store: the slots end below the index buffer", (SB_SLOTS + ST_SLOTS * REC_SIZE <= SB_XFER) ? 1 : 0, 1
 .assert "edit-store: the buffers fit the block", (SB_CLBUF + 256 <= ST_PAGES * 256) ? 1 : 0, 1
 .assert "edit-store: four record files hold MAX_LINES records", (REC_PER_FILE * MAX_RFILES >= MAX_LINES) ? 1 : 0, 1

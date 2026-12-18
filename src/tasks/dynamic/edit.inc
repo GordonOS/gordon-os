@@ -62,7 +62,10 @@
 .const ED_ANCLH  = 58            // 1: anchor line hi (ED_ANCL is the lo byte)
 .const ED_FONTREST = 59          // 3: the font record to put back on exit
 .const ED_FONTON = 62            // 1: 1 = this editor installed a font
-.const ED_SPARE2 = 63            // 7: unused
+.const ED_SELD   = 63            // 3: mark mode: cursor - anchor, as a save counts it (signed)
+.const ED_SELL0  = 66            // 2: mark mode: the cursor line before a move
+.const ED_SELC0  = 68            // 1: ... its column
+.const ED_SELP0  = 69            // 1: ... its preferred column
 .const ED_WINBUF = 70            // 128: kReuReadAt window scratch
 .const ED_CASC   = 198           // 1: backspace cascade delete col +1 (0 = off)
 .const ED_TASKID = 199           // 1: own task slot (kSurfDisplayed gates)
@@ -284,6 +287,7 @@ edNotPending:
     sta (dataPtr),y
     pla                          // restore key
 edNotClrDone:
+    jsr stUClose                // a key that edits nothing ends the undo step (keeps A)
     cmp #$83                    // STOP -> enter command mode
     bne edNotStop
     lda #1
@@ -305,43 +309,52 @@ edNotStop:
 edNotInst:
     cmp #$81                    // RETURN -> split the line at the cursor
     bne edNotRet
+    lda #3                      // one undo step each
+    jsr stUKey
     jsr edReturn
+    jsr stUEnd
     jsr edAfterEdit
     jmp editLoop
 edNotRet:
     cmp #$80                    // DEL -> erase left of the cursor
     bne edNotDel
+    lda #2                      // a run of backspaces is one undo step
+    jsr stUKey
     jsr edDelDispatch
+    jsr stUEnd
     jsr edAfterEdit
     jmp editLoop
 edNotDel:
     cmp #$87                    // <-
     bne edNotLeft
+    jsr edSelPre
     jsr edLeft
-    jsr edMoveSync
-    jmp editLoop
+    jmp edMoveDone
 edNotLeft:
     cmp #$86                    // ->
     bne edNotRight
+    jsr edSelPre
     jsr edRight
-    jsr edMoveSync
-    jmp editLoop
+    jmp edMoveDone
 edNotRight:
     cmp #$85                    // ^
     bne edNotUp
+    jsr edSelPre
     jsr edUp
-    jsr edMoveSync
-    jmp editLoop
+    jmp edMoveDone
 edNotUp:
     cmp #$84                    // v
     bne edNotDown
+    jsr edSelPre
     jsr edDown
-    jsr edMoveSync
-    jmp editLoop
+    jmp edMoveDone
 edNotDown:
     cmp #$82                    // HOME
     bne edNotHome
+    jsr edSelPre
     jsr edHome
+edMoveDone:
+    jsr edSelPost               // mark mode: a selection past the clipboard's size stops the cursor
     jsr edMoveSync
     jmp editLoop
 edNotHome:
@@ -350,6 +363,8 @@ edNotHome:
     jmp editLoop                // F-key -- ignore (branch too far for beq)
 edNotFKey:
     pha                         // preserve the typed char across the mode read
+    lda #1                      // a run of typing is one undo step
+    jsr stUKey
     ldy #ED_INSM                // insert vs overwrite
     lda (dataPtr),y
     bne edOvrPath
@@ -360,6 +375,7 @@ edOvrPath:
     pla                         // A = typed char
     jsr edOvChar
 edCharDone:
+    jsr stUEnd
     jsr edAfterEdit
     jmp editLoop
 editIdle:
@@ -426,6 +442,14 @@ edCmdNotPaste:
     bne edCmdNotCut
     jmp edCut
 edCmdNotCut:
+    cmp #$15                    // u -> undo
+    bne edCmdNotUndo
+    jmp edUndo
+edCmdNotUndo:
+    cmp #$12                    // r -> redo
+    bne edCmdNotRedo
+    jmp edRedo
+edCmdNotRedo:
     cmp #'w'                    // w -> write-as (save under a new filename)
     bne edCmdCancel             // unknown -> cancel (key not inserted)
     jmp edWriteAs
@@ -948,9 +972,11 @@ edFntExt: .text ".fnt"; .byte 0
 // --- edClear -- collapse the document to one blank line (keep the filename) ---
 //  Empties the store (its files stay, to be reused), inserts a blank line 0,
 //  resets the cursor/window state, marks modified and sets ED_FLAG for a full
-//  redraw. Clobbers A, X, Y, kPtr.
+//  redraw. A cleared document is a new one: the undo history empties.
+//  Clobbers A, X, Y, kPtr.
 edClear:
     jsr stReset
+    jsr stUReset
     lda #0
     ldy #ED_LINES
     sta (dataPtr),y
@@ -4139,6 +4165,9 @@ edDirFullMsg: .text "dir full"; .byte 0
 edLoadFailMsg: .text "load fail"; .byte 0
 edSaveFailMsg: .text "save fail"; .byte 0
 edTruncMsg: .text "truncated"; .byte 0
+edNoUndoMsg: .text "no undo"; .byte 0
+edTooBigMsg: .text "too big"; .byte 0
+edNoRedoMsg: .text "no redo"; .byte 0
 edLoadingMsg: .text "loading..."; .byte 0
 
 editUse:  .text "? edit <filename>"; .byte 0
@@ -4353,6 +4382,13 @@ edMarkToggle:
     lda (dataPtr),y
     ldy #ED_ANCC
     sta (dataPtr),y             // anchor col = cursor col
+    lda #0
+    ldy #ED_SELD
+    sta (dataPtr),y             // the span starts empty
+    iny
+    sta (dataPtr),y
+    iny
+    sta (dataPtr),y
     jmp edMarkRedraw
 edMarkOff:
     lda #0
@@ -4531,6 +4567,8 @@ edCopySizeAdd:
     lda (dataPtr),y
     adc #0
     sta (dataPtr),y
+    bcc edCopySizeC1
+    jmp edCopyFail              // past 65,535: more than the clipboard holds
 edCopySizeC1:
     jsr edLnInc                 // line++
     jmp edCopySizeLp
@@ -4669,7 +4707,10 @@ edCutMarked:
     bcc edCutFilled
     jmp edCmdCancel               // zero-width selection -> no-op (mark stays)
 edCutFilled:
+    lda #3                         // the cut is one undo step
+    jsr stUKey
     jsr edCutDelete                // removes the selected span from the document
+    jsr stUEnd
     lda #0
     ldy #ED_MARK
     sta (dataPtr),y               // cut ends the selection -- drop the highlight
@@ -5018,6 +5059,40 @@ edPaste:
     bne edPasteGo
     jmp edCmdCancel             // empty clipboard -> no-op
 edPasteGo:
+    ldy #ED_LINES               // the saved file after the paste: ED_SIZE + 2 x lines
+    lda (dataPtr),y             //   + the clipboard (its text as a save writes it)
+    asl
+    sta kArg
+    iny
+    lda (dataPtr),y
+    rol
+    sta kArg+1                  // (lines < 8,192: no carry)
+    ldy #ED_SIZE
+    lda (dataPtr),y
+    clc
+    adc kArg
+    sta kArg
+    iny
+    lda (dataPtr),y
+    adc kArg+1
+    sta kArg+1
+    bcs edPasteBig
+    lda kArg
+    ldy #SB_CLPLEN
+    clc
+    adc (ED_ZB),y
+    lda kArg+1
+    ldy #SB_CLPLEN+1
+    adc (ED_ZB),y
+    bcc edPasteFits
+edPasteBig:
+    lda #<edTooBigMsg
+    ldx #>edTooBigMsg
+    jmp edUNone                 // refused whole: nothing changes
+edPasteFits:
+    lda #0
+    ldy #SB_REFUSED
+    sta (ED_ZB),y
     ldy #SB_CLPLEN
     lda (ED_ZB),y
     ldy #ED_STCOL
@@ -5026,6 +5101,8 @@ edPasteGo:
     lda (ED_ZB),y
     ldy #ED_STIDX
     sta (dataPtr),y             // ED_STCOL/STIDX = remaining
+    lda #3                      // the paste is one undo step
+    jsr stUKey
     jsr stClipRStart
 edPasteLp:
     ldy #ED_STCOL
@@ -5058,14 +5135,240 @@ edPasteNotCr:
 edPasteIns:
     jsr edInsChar
     jmp edPasteLp
+// --- edSelPre / edSelPost -- mark mode: keep a selection within the clipboard ---
+//  ED_SELD is the cursor's distance from the anchor as a save counts it (a
+//  line is its length + CR+NUL), kept move by move: a cursor move changes the
+//  line by one at most. A copy of the selection is at most |ED_SELD| + 1
+//  bytes, plus a column's slack, so a move that would take |ED_SELD| past
+//  SEL_MAX is taken back and the cursor stays. Outside mark mode both are
+//  no-ops. Clobber A, X, Y, kPtr, kArg.
+.const SEL_MAX = $FFFF - REC_SIZE
+edSelPre:
+    ldy #ED_MARK
+    lda (dataPtr),y
+    beq espRts
+    ldx #3
+espSave:
+    ldy espCur,x
+    lda (dataPtr),y
+    ldy espOld,x
+    sta (dataPtr),y
+    dex
+    bpl espSave
+espRts:
+    rts
+espCur: .byte ED_CURL, ED_CURL+1, ED_CURC, ED_PREFC
+espOld: .byte ED_SELL0, ED_SELL0+1, ED_SELC0, ED_SELP0
+edSelPost:
+    ldy #ED_MARK
+    lda (dataPtr),y
+    beq espRts
+    ldy #ED_CURL                // the same line?
+    lda (dataPtr),y
+    ldy #ED_SELL0
+    cmp (dataPtr),y
+    bne espLine
+    ldy #ED_CURL+1
+    lda (dataPtr),y
+    ldy #ED_SELL0+1
+    cmp (dataPtr),y
+    bne espLine
+    ldy #ED_CURC                // step = new col - old col
+    lda (dataPtr),y
+    sec
+    ldy #ED_SELC0
+    sbc (dataPtr),y
+    ldx #0
+    bcs espStep
+    ldx #$FF
+    bne espStep
+espLine:
+    ldy #ED_CURL                // down a line or up one?
+    lda (dataPtr),y
+    ldy #ED_SELL0
+    cmp (dataPtr),y
+    ldy #ED_CURL+1
+    lda (dataPtr),y
+    ldy #ED_SELL0+1
+    sbc (dataPtr),y
+    bcc espUp
+    ldy #ED_SELL0+1             // down: step = old len + 2 - old col + new col
+    lda (dataPtr),y
+    tax
+    dey
+    lda (dataPtr),y
+    jsr edRecRead
+    ldy #0
+    lda (kPtr),y
+    clc
+    adc #2
+    sec
+    ldy #ED_SELC0
+    sbc (dataPtr),y
+    clc
+    ldy #ED_CURC
+    adc (dataPtr),y
+    ldx #0
+    beq espStep
+espUp:                          // up: step = -(new len + 2 - new col + old col)
+    jsr edCurLn
+    jsr edRecRead
+    ldy #0
+    lda (kPtr),y
+    clc
+    adc #2
+    sec
+    ldy #ED_CURC
+    sbc (dataPtr),y
+    clc
+    ldy #ED_SELC0
+    adc (dataPtr),y
+    eor #$FF
+    clc
+    adc #1
+    ldx #$FF
+espStep:                        // A lo / X = the step's sign byte: kArg..+2 = span + step
+    stx kArg+3
+    ldy #ED_SELD
+    clc
+    adc (dataPtr),y
+    sta kArg
+    iny
+    txa
+    adc (dataPtr),y
+    sta kArg+1
+    iny
+    lda kArg+3
+    adc (dataPtr),y
+    sta kArg+2
+    bpl espPos                  // |span| -> kArg+4/+5, A = its top byte
+    lda #0
+    sec
+    sbc kArg
+    sta kArg+4
+    lda #0
+    sbc kArg+1
+    sta kArg+5
+    lda #0
+    sbc kArg+2
+    jmp espChk
+espPos:
+    lda kArg
+    sta kArg+4
+    lda kArg+1
+    sta kArg+5
+    lda kArg+2
+espChk:
+    bne espOver
+    lda kArg+4
+    cmp #<(SEL_MAX+1)
+    lda kArg+5
+    sbc #>(SEL_MAX+1)
+    bcs espOver
+    ldx #2                      // within the limit: the span moves
+espKeep:
+    lda kArg,x
+    pha
+    txa
+    clc
+    adc #ED_SELD
+    tay
+    pla
+    sta (dataPtr),y
+    dex
+    bpl espKeep
+    rts
+espOver:                        // past it: the cursor goes back
+    ldx #3
+espBack:
+    ldy espOld,x
+    lda (dataPtr),y
+    ldy espCur,x
+    sta (dataPtr),y
+    dex
+    bpl espBack
+    jmp edEnsureVisible
+
+// --- edUndo / edRedo -- STOP/U, STOP/R: replay the newest action of the undo
+//  or the redo stack (edit-store.inc, "The undo history"). The cursor goes
+//  back to where it was before the change (undo) or after it (redo).
+edUndo:
+    jsr stUSwap                 // the undo stack is popped, the redo stack written
+    jsr stUReplay
+    php
+    jsr stUSwap
+    plp
+    bcc edUDone
+    lda #<edNoUndoMsg
+    ldx #>edNoUndoMsg
+    jmp edUNone
+edRedo:
+    jsr stUReplay
+    bcc edUDone
+    lda #<edNoRedoMsg
+    ldx #>edNoRedoMsg
+edUNone:
+    sta kPtr
+    stx kPtr+1
+    lda #0
+    ldy #ED_CMD
+    sta (dataPtr),y             // back to editing -- the note stays on the bar
+    jsr kEnableCursor
+    jsr edShowMsg
+    jsr edDrawMode
+    jsr edDrawSize
+    jsr edDrawHint
+    jmp editLoop
+edUDone:
+    ldy #ED_CURC
+    lda (dataPtr),y
+    ldy #ED_PREFC
+    sta (dataPtr),y
+    jsr edModSet
+    lda #0
+    ldy #ED_MARK
+    sta (dataPtr),y             // the selection's lines may have moved
+    ldy #ED_FLAG
+    sta (dataPtr),y             // the full redraw below covers it
+    jsr edEnsureVisible
+    jsr edDrawAll
+    jsr edSyncCursor
+    jmp edCmdCancel
+
 edPasteDone:
+    jsr stUEnd
     lda #0
     ldy #ED_MARK
     sta (dataPtr),y             // content moved -- the old anchor is stale
+    ldy #SB_REFUSED             // a line wrapped past the limit on the way?
+    lda (ED_ZB),y
+    bne edPasteRefused
     jsr edEnsureVisible         // the paste can carry the cursor out of the window
     jsr edDrawAll
     jsr edSyncCursor
     jmp edCmdCancel
+edPasteRefused:
+    jsr stURollback             // C=0: taken back whole through the undo log
+    lda #<edTooBigMsg
+    ldx #>edTooBigMsg
+    bcc edPasteRefMsg
+    lda #<edTruncMsg            // no history to take it back with: what fitted stays
+    ldx #>edTruncMsg
+edPasteRefMsg:
+    pha
+    txa
+    pha
+    lda #0
+    ldy #ED_FLAG
+    sta (dataPtr),y             // redrawn here: the loop's own redraw would wipe the note
+    jsr edEnsureVisible
+    jsr edDrawAll
+    jsr edSyncCursor
+    jsr edDrawPos
+    pla
+    tax
+    pla
+    jmp edUNone
 
 .import source "edit-store.inc"
 
