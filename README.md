@@ -34,9 +34,11 @@ below the picture once a frame for a whole screen. Reinventing any of it is not 
 
 What that buys is an OS with **enough in it to carry a serious application**, not just a
 demo that proves it boots. [`musedit`](docs/musedit.md) is a tracker and editor for
-Sidplayer tunes with a 64 KB score in the REU, and **GordonPaint**
+Sidplayer tunes with a 64 KB score in the REU, **GordonPaint**
 ([`grpaint`](docs/gordonpaint.md)) is a 1351 paint program with thirteen tools and an undo
-ring — both ordinary tasks, using the same documented calls any new program would use.
+ring, and the **editor** ([`edit`](docs/edit.md)) holds a 4,096-line document in the REU
+with undo, redo and a clipboard — all ordinary tasks, using the same documented calls
+any new program would use.
 
 Its crowning achievement is **GordonProlog** ([`prolog`](docs/prolog.md)): a real
 Edinburgh Prolog, with unification, backtracking and cut, a garbage collector, grammar
@@ -119,6 +121,15 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
   plays once and rewinds. The tune is a 64 KB scratch copy in the REU filesystem, so it is far
   larger than the original Sidplayer could hold, and `SHIFT`+`S` writes it back. See
   **[docs/musedit.md](docs/musedit.md)**
+- **`edit`, the full-screen text editor** — `run edit <file>` opens a 25×40 screen over a
+  document of up to **4,096 lines and 64 KB**. Its lines (41-byte records), a gap-buffer
+  line index, the clipboard and the undo history are hidden **REU working files**, paged
+  through a 32-record cache in one 9-page pool block, so a document's size costs the pool
+  nothing. Insert/overwrite, content-aware cursor movement, reverse-video mark mode with
+  copy, cut and paste, **undo and redo** (`STOP+U` / `STOP+R` — a typing run, a RETURN or a
+  paste is one step, and the cursor goes back to the change), and a save that cannot lose
+  the previous file: it writes a temporary, renames the old file aside and swaps. A `.pl`
+  file opens in `prolog.fnt` without `setfont`. See **[docs/edit.md](docs/edit.md)**
 - **Two SID chips** — `sid.lib` plays the two halves of a six-voice Sidplayer tune at once:
   `<name>.mus` on `$D400` and `<name>.str` on a second chip at `$DE00` (the SID Symphony
   address), one stream resident and the other waiting in its own REU shadow, swapped between

@@ -107,9 +107,8 @@ table is in [prolog.md](prolog.md#the-keyboard-and-the-font).
 
 When the document's name has an extension that `fonts.map` lists, the editor installs
 that font while it runs and puts the previous one back when you quit. `fonts.map` is a
-hidden, read-only file the image ships with — `dir /h` lists it — made from
-[`charsets/fonts.map`](../charsets/fonts.map) when the image is built. One line per
-extension:
+hidden, read-only file the image ships with — `dir /h` lists it — made from the build
+tree's `charsets/fonts.map` when the image is built. One line per extension:
 
 ```
 pl prolog
