@@ -13,6 +13,48 @@ Latest release: `v1.2pr` — the eighth preview.
 
 ---
 
+## v1.2pr — unreleased (since preview release 8)
+
+Everything since `v1.2-preview-6`: the clock shows AM and PM the right way round and
+can be set to midnight, `time` takes 24-hour times, and the text adventure has its own
+guide. `ver` still prints `v1.2pr`, `TASK_ABI` is still **9** and the kernel is
+unchanged; `time.com` and `time.lib` were rebuilt and both REU images re-seeded.
+
+**Clock** (`time`, `run clock`, [docs/lib-time.md](docs/lib-time.md))
+
+- `time` and `clock` showed every hour with AM and PM swapped: `printTime` read the
+  TOD's hours bit 7 as AM, where the 6526 datasheet, the TOD and the `time` command
+  all have it as PM (Bug #254)
+- `kSetTime` reaches 12 o'clock by rollover from 11:59:59.9, because a written hour 12
+  does not keep its flag (VICE stores 12 PM for both), so `time 120000am` sets
+  midnight rather than noon; it now preserves X and Y
+- `time hhmmss` without a suffix is 24-hour (00-23); with `am`/`pm` it is 12-hour
+  (01-12), and a space before the suffix is accepted. Out-of-range hours, minutes or
+  seconds print the usage line instead of setting a value the TOD cannot hold
+- `time.lib` stays one pool page (234 bytes of code)
+
+**Documentation**
+
+- [docs/dungeon.md](docs/dungeon.md), a guide to the `dungeon.pl` adventure (commands,
+  the world and its map, a walkthrough, how it works, the port's provenance), shipped
+  with the binaries; the Prolog guide links to it, and the READMEs pair its screenshot
+  with Prolog's
+- the hidden flag (directory entry bit 5), `attrib`, `dir /h` and `ovltest` are
+  described everywhere the filesystem attributes and commands are listed, and
+  `kReuFindFile`'s Y output is documented
+- the `time` syntax reads `hhmmss [am|pm]` throughout, and the `kSetTime` example
+  uses BCD
+- `docs/future-improvements.md` F2 plans Ultimate persistence (`sync`) and setting the
+  clock from the Ultimate (`time ult`) over the Ultimate Command Interface, with the
+  assumptions a C64 Ultimate run has to confirm
+
+**Tests**
+
+- new VICE test `tests/vice/time-ampm.py`: 13 settings, 7 refused arguments and both
+  rollovers from 11:59:59, each checked on the stored hours and on what `time` prints
+
+---
+
 ## v1.2pr — 2026-12-17 (preview release 8)
 
 Everything since `v1.2-preview-5`: GordonProlog gains file streams, strings and block
