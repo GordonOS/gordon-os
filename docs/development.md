@@ -960,7 +960,9 @@ gordon-os/
 ├── music/                 COMPUTE!'s Enhanced Sidplayer tunes (*.mus, seeded raw
 │                          into the REU FS: commodo, fsonata, seffsng, tambrn, tetris and the
 │                          archive's ringmod, syncmod, layla and daytrip, plus grknoid's
-│                          katmand, immig and firstdt)
+│                          katmand, immig and firstdt, and this repository's own two-chip
+│                          pairs cpcts12 (Bach's Contrapunctus XII rectus) and cpcts04
+│                          (Contrapunctus IV from The Art of Fugue))
 ├── docs/                  Design docs -- README.md's Documentation table indexes
 │                          them: guides (quick-start.md, tutorial.md, games.md,
 │                          architecture.md, development.md, programmers-guide.md,
@@ -1134,6 +1136,7 @@ gordon-os/
 │           ├── godzi.inc    demo body: 9-bit x walk, two-slot pose animation
 │           ├── hnydemo.asm  holiday-tree demo -- task wrapper (imports hnydemo.inc), single-instance
 │           ├── hnydemo.inc  demo body: the tree, the lights, asterisk snow, the fugue pair
+│           ├── bchdemo.asm  the published playhead drawn -- cpcts04's four voices as a five-bar roll
 │           ├── gortris.asm  Tetris port — task wrapper (imports gortris.inc), pinned
 │           ├── gortris.inc  game body: 10×20 board, five modes, hi scores, music thread
 │           ├── grknoid.asm  Arkanoid-style game — task wrapper (imports grknoid.inc), pinned

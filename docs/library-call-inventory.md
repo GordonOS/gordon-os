@@ -72,7 +72,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
 - 47 of them have at least one call site in the current source tree; 9 have
   none.
-- **345 total call sites** found across `src/`.
+- **348 total call sites** found across `src/`.
 
 ## By library
 
@@ -80,10 +80,10 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, lazy | 3 | 3 |
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 62 |
-| [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 43 |
+| [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 44 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 31 |
-| [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 15 |
+| [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 17 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 15 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
@@ -245,9 +245,9 @@ No call sites in the current source tree.
 | [`kFillMatrix`](#kfillmatrix) | `$E10A` | 6 | 4 | Fill all 1000 video-matrix slots with a raw byte (MC bitmap packs both pixel-value nibbles); framebuffer if displayed, else the REU slot. |
 | [`kGfxChar`](#kgfxchar) | `$E0E1` | 5 | 3 | Draw an 8x8 font glyph at pixel (x,y), plotting only the glyph's set pixels (transparent background, OR-only). |
 | [`kSetGfxColor`](#ksetgfxcolor) | `$E0DE` | 5 | 2 | Set a per-task VIC colour register (`X` = 0-3), or the pixel write op (`X` = 4, `A` = 0 set/clear, non-zero XOR); `X >= 5` is rejected. |
+| [`kClearBitmap`](#kclearbitmap) | `$E0DB` | 4 | 4 | Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved. |
 | [`kPlot`](#kplot) | `$E0C3` | 4 | 4 | Plot a single pixel — framebuffer if the caller's surface is displayed, else the caller's REU slot via RMW DMA. |
 | [`kBox`](#kbox) | `$E0C9` | 3 | 2 | Draw a rectangle outline (framebuffer if displayed, else the REU slot). |
-| [`kClearBitmap`](#kclearbitmap) | `$E0DB` | 3 | 3 | Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved. |
 | [`kCircle`](#kcircle) | `$E0CF` | 2 | 2 | Midpoint circle with 8-way symmetry (hires); off-screen pixels are clipped. |
 | [`kEllipse`](#kellipse) | `$E0D2` | 2 | 2 | Midpoint ellipse with 4-way symmetry (hires); off-screen pixels are clipped. |
 | [`kFloodFill`](#kfloodfill) | `$E0D5` | 2 | 2 | Scanline flood fill (hires) — fills the contiguous region matching the seed pixel's bit. |
@@ -307,6 +307,19 @@ rejected.
 | `src/tasks/dynamic/grpaint.inc` | 3 |
 | `src/tasks/dynamic/basic.asm` | 2 |
 
+### kClearBitmap
+
+`$E0DB` — Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved.
+
+**4 calls** across 4 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/bchdemo.asm` | 1 |
+| `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/hnydemo.asm` | 1 |
+| `src/tasks/dynamic/spirog.inc` | 1 |
+
 ### kPlot
 
 `$E0C3` — Plot a single pixel — framebuffer if the caller's surface is displayed, else the caller's REU slot via RMW DMA.
@@ -330,18 +343,6 @@ rejected.
 |---|---:|
 | `src/tasks/dynamic/grpaint.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 1 |
-
-### kClearBitmap
-
-`$E0DB` — Fill the bitmap's pixels + video matrix via REU DMA (framebuffer if displayed, else the REU slot); cursor tail preserved.
-
-**3 calls** across 3 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/grpaint.inc` | 1 |
-| `src/tasks/dynamic/hnydemo.asm` | 1 |
-| `src/tasks/dynamic/spirog.inc` | 1 |
 
 ### kCircle
 
@@ -524,18 +525,19 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSidPlay`](#ksidplay) | `$FF7E` | 8 | 6 | Play a SID tune image (`kPtr`, delay in `kArg`, repeat count in `kArg+1`), blocking by yielding each jiffy; C=1 if another task already owns the chip. |
-| [`kSidHush`](#ksidhush) | `$FF81` | 7 | 5 | Silence the SID and stop a running player, from any task, at any time. |
+| [`kSidPlay`](#ksidplay) | `$FF7E` | 9 | 7 | Play a SID tune image (`kPtr`, delay in `kArg`, repeat count in `kArg+1`), blocking by yielding each jiffy; C=1 if another task already owns the chip. |
+| [`kSidHush`](#ksidhush) | `$FF81` | 8 | 6 | Silence the SID and stop a running player, from any task, at any time. |
 
 ### kSidPlay
 
 `$FF7E` — Play a SID tune image (`kPtr`, delay in `kArg`, repeat count in `kArg+1`), blocking by yielding each jiffy; C=1 if another task already owns the chip.
 
-**8 calls** across 6 file(s):
+**9 calls** across 7 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/sidplay.asm` | 3 |
+| `src/tasks/dynamic/bchdemo.asm` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
 | `src/tasks/dynamic/gortris.inc` | 1 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
@@ -546,12 +548,13 @@ No call sites in the current source tree.
 
 `$FF81` — Silence the SID and stop a running player, from any task, at any time.
 
-**7 calls** across 5 file(s):
+**8 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/grknoid.inc` | 2 |
+| `src/tasks/dynamic/bchdemo.asm` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
 | `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |

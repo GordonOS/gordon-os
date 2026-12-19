@@ -77,6 +77,7 @@ $LiveLazy = @{
     'grpaint' = @('fsread.lib', 'fswrite.lib')       # resolves the band's image ("gpui.bin")
     'godzi'   = @('sid.lib')                         # loads its two tunes, plays through sid.lib
     'hnydemo' = @('sid.lib')                         # plays the fuguegm pair from a thread child
+    'bchdemo' = @('sid.lib')                         # plays the cpcts04 pair from a thread child
     'gortris' = @('fswrite.lib', 'sid.lib', 'joy.lib')  # loads the tune + the hi-score table, plays, reads the stick
     'grknoid' = @('fswrite.lib', 'sid.lib', 'joy.lib')  # loads the hi-score table + three tunes, plays, reads the stick
     # --- commands that only attach to the shell's surface (kShareScreen) ---
@@ -111,6 +112,7 @@ $LiveMallocFixed = @{
     'gortris' = 3    # one tune (tetris)
     'godzi'   = 3    # both tunes share the one window set
     'hnydemo' = 3    # the fuguegm pair shares one window set between its two streams
+    'bchdemo' = 3    # the cpcts04 pair shares one window set between its two streams
     'grknoid' = 3    # three tunes, one config rewritten per switch
     'musedit' = 9    # the window service: three 256-byte read windows for the editor
                      #   and three per player stream, handed to the music child in

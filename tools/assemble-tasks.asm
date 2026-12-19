@@ -109,6 +109,12 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/hnydemo.asm"
 
+// --- bchdemo - the published playhead drawn: cpcts04's four voices as a 5-bar roll (one column an eighth from SID_POS_TICK) with the bar from sidMeasure; gfx.lib + sid.lib ---
+.segmentdef bchdemoOut [outBin="../tasks-out/temp/bchdemo." + variant + ".bin"]
+.segment bchdemoOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/dynamic/bchdemo.asm"
+
 // --- fpdemo - declares fp.lib ---
 .segmentdef fpdemoOut [outBin="../tasks-out/temp/fpdemo." + variant + ".bin"]
 .segment fpdemoOut
