@@ -329,6 +329,68 @@
     }
     .word $FFFF
 
+// --- bchdemo - the published playhead drawn: cpcts04's four voices as a 5-bar roll (one column an eighth from SID_POS_TICK) with the bar from sidMeasure; gfx.lib + sid.lib ---
+.var bchdemoBase     = LoadBinary("../tasks-out/temp/bchdemo.base.bin")
+.var bchdemoShift    = LoadBinary("../tasks-out/temp/bchdemo.shift.bin")
+.var bchdemoCheck    = LoadBinary("../tasks-out/temp/bchdemo.check.bin")
+.var bchdemoNameLen  = bchdemoBase.get(12)
+.var bchdemoCodeSize = bchdemoBase.getSize() - 256
+.var bchdemoFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < bchdemoBase.getSize(); i++) {
+    .if (((bchdemoShift.get(i) & $FF) - (bchdemoBase.get(i) & $FF)) == 1) {
+        .eval bchdemoFixups.add(i - 256)
+    }
+}
+.print "bchdemo: " + bchdemoCodeSize + " bytes of code, " + bchdemoFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < bchdemoFixups.size(); f++) {
+    .var idx = 256 + bchdemoFixups.get(f)
+    .if ((((bchdemoBase.get(idx) & $FF) + 2) & $FF) != (bchdemoCheck.get(idx) & $FF)) {
+        .error "bchdemo: fixup verify failed at code offset " + bchdemoFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var bchdemoFi = 0
+.for (var i = 256; i < bchdemoBase.getSize(); i++) {
+    .if ((bchdemoFi < bchdemoFixups.size()) && (i - 256 == bchdemoFixups.get(bchdemoFi))) {
+        .eval bchdemoFi++
+    } else {
+        .if ((bchdemoBase.get(i) & $FF) != (bchdemoCheck.get(i) & $FF)) {
+            .error "bchdemo: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "bchdemo: relocation verification OK"
+
+.segmentdef bchdemoFinal [outBin="../tasks-out/bchdemo.bin"]
+.segment bchdemoFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, bchdemoBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + bchdemoNameLen, bchdemoBase.get(2 + i)      // flags..name
+    .word bchdemoFixups.size()                          // fixup count (16-bit)
+    .word 256 + bchdemoCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + bchdemoNameLen > 255) {
+        .error "bchdemo: header overflow"
+    }
+    .fill 255 - (17 + bchdemoNameLen), 0                // pad up to the version byte
+    .byte bchdemoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill bchdemoCodeSize, bchdemoBase.get(256 + i)         // code body
+    .for (var f = 0; f < bchdemoFixups.size(); f++) {
+        .word bchdemoFixups.get(f)
+    }
+    .word $FFFF
+
 // --- fpdemo - declares fp.lib ---
 .var fpdemoBase     = LoadBinary("../tasks-out/temp/fpdemo.base.bin")
 .var fpdemoShift    = LoadBinary("../tasks-out/temp/fpdemo.shift.bin")

@@ -140,7 +140,9 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
   `run sidplay jmsbnd` / `run sidplay fuguegm` / `run sidplay cpcts12` /
   `run sidplay cpcts04` play the five bundled pairs. `run hnydemo`
   is the same player in a game-sized task: a holiday tree with asterisk snow and a greeting,
-  playing the `fuguegm` fugue one half per chip. Add `-sidextra 1 -sid2address 0xde00` to
+  playing the `fuguegm` fugue one half per chip; `run bchdemo` is the player *watched* — the
+  four voices of `cpcts04` as a scrolling roll, driven by the tune's own published clock
+  (`SID_POS_TICK` and `sidMeasure`). Add `-sidextra 1 -sid2address 0xde00` to
   the VICE command line (or *SID settings → Second SID*) to give the machine the second chip;
   a one-chip machine reports `? no sid2` and falls back to the left channel. See
   **[docs/lib-sid.md](docs/lib-sid.md)**
@@ -512,6 +514,7 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
 | clock | `run clock` | CIA TOD clock at (0,0) on the shared screen (relocatable, bundled). It only *displays* the TOD, so set the time first with `time hhmmss [am\|pm]`; accurate only at 100% emulation speed, and it loses time under REU load — see **[docs/lib-time.md](docs/lib-time.md)** |
 | gfxdemo | `run gfxdemo [step]` | Spider-web line weave demo — `step` = line interval 1–25 (relocatable, bundled) |
 | hnydemo | `run hnydemo` | Multicolour holiday tree with a diamond topper and colour-changing lights, asterisk snowfall, and "Season's Greetings" across the bottom, with the bundled `fuguegm` pair playing on both SID chips; `q` exits (relocatable, single instance) |
+| bchdemo | `run bchdemo` | **The tune drawn from its own clock** — Contrapunctus IV (`cpcts04`) as a four-lane piano roll (soprano, alto, tenor, bass; five pitch rows each): one column an eighth, swept from the player's published `SID_POS_TICK` over a 40-column five-bar ring, with the bar counter read from `sidMeasure` and a 138-bar progress ruler below. The music is the `cpcts04` pair on both SID chips; `q` exits (relocatable, single instance) |
 | fpdemo | `run fpdemo` | `fp.lib` showcase — sine wave edge-to-edge with a cosine superimposed, plotted pixel-by-pixel (relocatable, bundled) |
 | spirog | `run spirog [R r d col \| 1-9 \| 10]` | Integer spirograph — a hypotrochoid traced as a `kLine` polyline from a 256-entry sine table (no floating point), so it closes exactly. `R` ring radius, `r` rolling radius (`R` > `r`), `d` pen offset, `col` 1–15; values over 127 are clamped and the figure is scaled to fit. No arguments draws an 80/35/45 rosette, `1`–`9` picks a preset sized to the full screen height, and `10` uses **multicolour** to draw 25 random presets. `q` exits; **re-runnable** (relocatable, bundled) |
 | sidplay | `run sidplay <name> [delay] [repeats] [transpose] [mode]` | Plays a COMPUTE!'s Enhanced Sidplayer `.mus` song (`commodo`, `fsonata`, `tetris` and fifteen more bundled — five of them the six-voice pairs `axelf`, `jmsbnd`, `fuguegm`, `cpcts12` and `cpcts04` — see [docs/musedit.md](docs/musedit.md) and `NOTICE`) through **sid.lib** — single-instance, no screen; `delay` = ticks per jiffy (default 1, raise it to slow down), `repeats` = `0` forever / `1` once (default) / N plays, and `mode` = `0` auto (a `.str` beside the tune means a two-chip pair) / `1` stream / `2` RAM buffer / `3` pair, fail without a `.str` / `4` left channel only / `5` mirror one tune to both chips. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` / `? no .str` / `? no sid2` on a temporary screen and waits for a key, instead of exiting silently |

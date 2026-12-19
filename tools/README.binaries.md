@@ -278,7 +278,9 @@ Key features:
   a single stream, and `1 0 0 6` plays a pair's right half on the second chip alone.
   On a one-chip machine a forced pair reports `? no sid2` and the auto path plays the
   left channel. `run hnydemo` shows it off: a holiday tree with asterisk snow and a
-  greeting, playing the bundled `fuguegm` fugue one half per chip
+  greeting, playing the bundled `fuguegm` fugue one half per chip. `run bchdemo` is the
+  music **drawn**: Contrapunctus IV (`cpcts04`) as a four-lane roll — one column an eighth,
+  swept from the player's published `SID_POS_TICK`, with the bar number from `sidMeasure`
 - **GordonPaint** - `run grpaint <name>` is the paint program the mouse exists
   for: a canvas in hires (320x200) or multicolour (160x200), a palette and tool
   band over the bottom two cell rows (thirteen tiles plus the four multicolour

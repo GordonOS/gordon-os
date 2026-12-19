@@ -1136,6 +1136,7 @@ gordon-os/
 │           ├── godzi.inc    demo body: 9-bit x walk, two-slot pose animation
 │           ├── hnydemo.asm  holiday-tree demo -- task wrapper (imports hnydemo.inc), single-instance
 │           ├── hnydemo.inc  demo body: the tree, the lights, asterisk snow, the fugue pair
+│           ├── bchdemo.asm  the published playhead drawn -- cpcts04's four voices as a five-bar roll
 │           ├── gortris.asm  Tetris port — task wrapper (imports gortris.inc), pinned
 │           ├── gortris.inc  game body: 10×20 board, five modes, hi scores, music thread
 │           ├── grknoid.asm  Arkanoid-style game — task wrapper (imports grknoid.inc), pinned
