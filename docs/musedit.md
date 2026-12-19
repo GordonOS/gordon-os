@@ -1473,9 +1473,17 @@ The two transposes answer two different questions, and that is the whole of the 
 | what it says | play this far from the written pitch | move this far from the transpose in force |
 | what it changes | the transpose, and the value `RTP 91` returns to | the transpose in force, and nothing else |
 | the value that does nothing | `14` | `91`, which also restores the last `TPS` |
-| how far it reaches | ±95 semitones, up to seven octaves | one operand holds -11 to +20 semitones and -3 to +4 octaves |
+| how far it reaches | −95 to +95 semitones, up to seven octaves and eleven semitones | −47 to +68 semitones in one operand |
 | the operand | `16 x s + 14 - 2 x o` up, `16 x (11 - s) + 2 x o + 1` down | `8 x (s + 11) + (o + 3)`, `s` and `o` signed |
 | examples | `46` is +2, `12` is +1 octave, `179` is -1 octave | `107` is +2, `115` is +3, `67` is -3, `92` is +1 octave, `90` is -1 octave |
+
+The limits are the ones a line may actually name. A `TPS` stops at **±95 semitones** — `TPS 176` is
++95 and `TPS 15` is -95 — because it carries a seven-octave field and an eleven-semitone one. One
+`RTP` operand spans **-47 to +68 semitones**: its semitone field holds -11 to +20 and its octave
+field -3 to +4, so `RTP 0` is 47 semitones down, `RTP 91` is no step at all and `RTP 255` is 68 up.
+Those are one operand's worth — the steps add up, so a ladder of `RTP`s reaches as far as the keyboard
+allows, which is the same ceiling `TPS` has: nothing above B7, and octave -1 is as low as a transpose
+goes.
 
 A tune in C, its melody written in octave 4, with both kinds of line in it. Each row is the same
 written C4, and the right-hand column is what leaves the SID:
@@ -1589,7 +1597,9 @@ octave -1, which is rarely useful but is legal.
 down from seven. The value that means *no change* is **`TPS 14`**. Values outside the ranges in the
 table are not intervals at all but accidents of the fields: `TPS 177` is "minus zero semitones" and
 plays as no transpose, the same as 14, and anything past ±95 wraps into one of those duplicates
-instead of reaching further.
+instead of reaching further — and a duplicate is not a printed interval at the top of the register,
+where the extra semitones run a high note off the end of the frequency table and are heard as a wrong
+pitch rather than as a clamp. Stay inside ±95.
 
 `RTP` counts from where the voice already is rather than from the tune's own key, and packs its byte
 the same way round but with different offsets: **`8 x (semitones + 11) + (octaves + 3)`**, where
