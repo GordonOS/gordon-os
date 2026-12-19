@@ -343,11 +343,63 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/granim.asm"
 
-// --- musedit - KF_TAKES_ARGS + KF_NOT_EVICTABLE ($49) - the tracker-style .mus editor; declares ZP $0B-$EA (224 bytes: the state the walk, the draw and the key loop touch most, which is what keeps its code image inside the pool) and leaves $02-$0A to sid.lib's scratch; libMask $01A2 (filesys + sid lazy, sprite + mouse eager); the screen, the layout and the eight-octave piano are drawn with the routed fixed-cell writers ---
+// --- musedit - KF_TAKES_ARGS + KF_NOT_EVICTABLE ($49) - the tracker-style .mus editor; declares ZP $0B-$EA (224 bytes: the state the walk, the draw and the key loop touch most, which is what keeps its code image inside the pool) and leaves $02-$0A to sid.lib's scratch; libMask $21A2 (filesys + sid + overlay lazy, sprite + mouse eager); the screen, the layout and the eight-octave piano are drawn with the routed fixed-cell writers; five overlays in one 2304-byte window (the note edits, the row deletes and armed duration, the command picker/bar prompt/link, startup and the tune file, playback and the dots) ---
+.const museditOvWinSize = 2304
+.const museditOvCount = 5
+.var museditOvNames = List().add("musedit.ovl")
 .segmentdef museditOut [outBin="../tasks-out/temp/musedit." + variant + ".bin"]
 .segment museditOut
 .pc = $5000 + SHIFT
 .import source "src/tasks/dynamic/musedit.asm"
+.segmentdef museditOv0 [outBin="../tasks-out/temp/musedit.ov0." + variant + ".bin"]
+.segment museditOv0
+.pc = $1000
+.pseudopc muOvm.win {
+.import source "src/tasks/dynamic/musedit-ovnote.inc"
+.assert "musedit: overlay 0 fits the window", (* - muOvm.win) <= museditOvWinSize, true
+}
+.segmentdef museditOv1 [outBin="../tasks-out/temp/musedit.ov1." + variant + ".bin"]
+.segment museditOv1
+.pc = $1000
+.pseudopc muOvm.win {
+.import source "src/tasks/dynamic/musedit-ovrow.inc"
+.assert "musedit: overlay 1 fits the window", (* - muOvm.win) <= museditOvWinSize, true
+}
+.segmentdef museditOv2 [outBin="../tasks-out/temp/musedit.ov2." + variant + ".bin"]
+.segment museditOv2
+.pc = $1000
+.pseudopc muOvm.win {
+.import source "src/tasks/dynamic/musedit-ovcmd.inc"
+.assert "musedit: overlay 2 fits the window", (* - muOvm.win) <= museditOvWinSize, true
+}
+.segmentdef museditOv3 [outBin="../tasks-out/temp/musedit.ov3." + variant + ".bin"]
+.segment museditOv3
+.pc = $1000
+.pseudopc muOvm.win {
+.import source "src/tasks/dynamic/musedit-ovfile.inc"
+.assert "musedit: overlay 3 fits the window", (* - muOvm.win) <= museditOvWinSize, true
+}
+.segmentdef museditOv4 [outBin="../tasks-out/temp/musedit.ov4." + variant + ".bin"]
+.segment museditOv4
+.pc = $1000
+.pseudopc muOvm.win {
+.import source "src/tasks/dynamic/musedit-ovplay.inc"
+.assert "musedit: overlay 4 fits the window", (* - muOvm.win) <= museditOvWinSize, true
+}
+.segmentdef museditOvMeta [outBin="../tasks-out/temp/musedit.ovmeta." + variant + ".bin"]
+.segment museditOvMeta
+.pc = $1000
+.word muOvm.win - ($5000 + SHIFT + 256)
+.word muOvm.stamp - ($5000 + SHIFT + 256)
+.word museditOvWinSize
+.word muOvm.init - ($5000 + SHIFT + 256)
+.word muOvm.ensure - ($5000 + SHIFT + 256)
+.word muOvm.reset - ($5000 + SHIFT + 256)
+.word muOvm.res - ($5000 + SHIFT + 256)
+.word muOvm.depth - ($5000 + SHIFT + 256)
+.word muOvm.ok - ($5000 + SHIFT + 256)
+.word muOvm.delta - ($5000 + SHIFT + 256)
+.word muOvm.winEnd - ($5000 + SHIFT + 256)
 
 // --- dynamic libraries ---
 // --- timelib - lib 0 (eager), relocatable ---

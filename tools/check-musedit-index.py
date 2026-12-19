@@ -32,15 +32,19 @@ is the one case where a distant Y is the point.
 Usage:
     python tools/check-musedit-index.py [file]   exit 0 when every access is sound
                                                 (the argument names another file to
-                                                check, which is how the gate is tested)
+                                                check, which is how the gate is tested;
+                                                with no argument every musedit source
+                                                is checked, overlays included)
 """
 
+import glob
 import os
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(ROOT, "src", "tasks", "dynamic", "musedit.inc")
+OVERLAYS = sorted(glob.glob(os.path.join(ROOT, "src", "tasks", "dynamic", "musedit-ov*.inc")))
 
 #  How far a plain `ldy` may sit from the access it serves. The editor's own
 #  convention is one statement (`ldy #field` / `lda (dataPtr),y`); a read-modify-
@@ -118,15 +122,22 @@ def check(path):
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else SOURCE
-    if not os.path.exists(path):
-        print("check-musedit-index: no musedit.inc at %s" % path)
+    if len(sys.argv) > 1:
+        paths = [sys.argv[1]]
+    else:
+        paths = [SOURCE] + OVERLAYS
+    if not os.path.exists(paths[0]):
+        print("check-musedit-index: no musedit.inc at %s" % paths[0])
         return 2
-    problems = check(path)
-    accesses = len([1 for _l, c in statements(path) if ACCESS.match(c)])
+    problems = []
+    total = 0
+    for path in paths:
+        for line, routine, code, why in check(path):
+            problems.append((path, line, routine, code, why))
+        total += len([1 for _l, c in statements(path) if ACCESS.match(c)])
     if problems:
         print("%d (dataPtr),y access(es) inherit a stale Y:" % len(problems))
-        for line, routine, code, why in problems:
+        for path, line, routine, code, why in problems:
             print("  %s:%d  in %s" % (os.path.basename(path), line, routine))
             print("      %s" % code)
             print("      %s" % why)
@@ -134,7 +145,7 @@ def main():
               "a computed index (tay/iny), or a caller-supplied Y in a routine listed "
               "in Y_INPUTS.")
         return 1
-    print("musedit index: OK (%d (dataPtr),y accesses, each with a Y set for it)" % accesses)
+    print("musedit index: OK (%d (dataPtr),y accesses, each with a Y set for it)" % total)
     return 0
 
 

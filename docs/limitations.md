@@ -74,9 +74,10 @@ the kernel, which has 312 free. What that means in practice:
 - **The big tasks dominate.** `basic` needs roughly 105 pages of the 115 and only
   loads after the shell is evicted; `edit` needs **75 of the 115** — 50 pages of code, its
   9-page record cache and 16 of the libraries it declares — and is pinned, so those pages
-  stay held for its whole life; `musedit` needs **111 of the 115** — 73 pages of code
-  plus the libraries it declares and its REU read windows — which is why it is pinned
-  and refused while the pool cannot hold it.
+  stay held for its whole life; `musedit` needs **107 of the 115** — 64 pages of code
+  (five overlays share a 2,304-byte window in the image), the libraries it declares
+  (including `overlay.lib`) and its REU read windows — which is why it is pinned and
+  refused while the pool cannot hold it.
 - **`prolog` is the largest and is pinned.** The Prolog interpreter holds **112 of
   the 115 pages** while it runs -- 47 of code (ten overlays of about 17 KB share
   one 2 KB window in the image), 18 of libraries (`string.lib`, `overlay.lib`,
@@ -142,7 +143,7 @@ neighbour's eviction — reclaims it.
 
 **A worked case is the music player.** `sid.lib` is 17 pages and has to load as
 *one run*, so a play from `musedit` succeeds only in space nothing else holds: the
-editor is **111 of the pool's 115 pages with the library loaded**, and the 17-page run
+editor is **107 of the pool's 115 pages with the library loaded**, and the 17-page run
 comes from what the shell's eviction leaves free — libraries take the top of the pool,
 the editor's code and its window block the bottom, so the middle stays one hole. A pair
 also costs **six** windows here, three for each player stream, rather than sharing one

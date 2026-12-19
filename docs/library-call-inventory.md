@@ -136,9 +136,9 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kReuDelete`](#kreudelete) | `$E08A` | 21 | 10 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
+| [`kReuDelete`](#kreudelete) | `$E08A` | 21 | 11 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
 | [`kReuWriteAt`](#kreuwriteat) | `$E102` | 19 | 10 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
-| [`kReuCreate`](#kreucreate) | `$E0F9` | 13 | 8 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
+| [`kReuCreate`](#kreucreate) | `$E0F9` | 13 | 9 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
 | [`kReuRename`](#kreurename) | `$E0AB` | 6 | 5 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
 | [`kReuSave`](#kreusave) | `$E084` | 2 | 2 | Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area. |
 | [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
@@ -147,11 +147,11 @@ No call sites in the current source tree.
 
 `$E08A` — Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away.
 
-**21 calls** across 10 file(s):
+**21 calls** across 11 file(s):
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/musedit.inc` | 5 |
 | `src/tasks/dynamic/prolog-ovc.inc` | 3 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 3 |
 | `src/tasks/dynamic/edit-store.inc` | 2 |
@@ -161,6 +161,7 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/gortris.inc` | 1 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 
 ### kReuWriteAt
 
@@ -185,18 +186,19 @@ No call sites in the current source tree.
 
 `$E0F9` — Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below).
 
-**13 calls** across 8 file(s):
+**13 calls** across 9 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/edit.inc` | 2 |
-| `src/tasks/dynamic/musedit.inc` | 2 |
 | `src/tasks/dynamic/prolog-ovc.inc` | 2 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 2 |
 | `src/tasks/cmd/copy.inc` | 1 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kReuRename
 
@@ -589,24 +591,25 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSpriteReg`](#kspritereg) | `$CDEA` | 18 | 6 | Set any of the remaining single-byte sprite shadow fields -- enable, colours, MC colours, priority, MC mode, X/Y expand. |
+| [`kSpriteReg`](#kspritereg) | `$CDEA` | 18 | 7 | Set any of the remaining single-byte sprite shadow fields -- enable, colours, MC colours, priority, MC mode, X/Y expand. |
 | [`kSpriteFrame`](#kspriteframe) | `$CDE1` | 15 | 6 | Load one frame of a sprite slot's bound sheet into the slot. |
 | [`kSpriteSheet`](#kspritesheet) | `$CDDE` | 15 | 6 | Bind a REU FS file to a sprite slot as its animation sheet. |
-| [`kSpritePos`](#kspritepos) | `$CDE4` | 11 | 5 | Place a sprite on screen -- the hot path, called once per sprite per tick. |
+| [`kSpritePos`](#kspritepos) | `$CDE4` | 11 | 6 | Place a sprite on screen -- the hot path, called once per sprite per tick. |
 
 ### kSpriteReg
 
 `$CDEA` — Set any of the remaining single-byte sprite shadow fields -- enable, colours, MC colours, priority, MC mode, X/Y expand.
 
-**18 calls** across 6 file(s):
+**18 calls** across 7 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/sprite-shadow.inc` | 7 |
 | `src/tasks/dynamic/godzi.inc` | 5 |
-| `src/tasks/dynamic/musedit.inc` | 3 |
+| `src/tasks/dynamic/musedit.inc` | 2 |
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovplay.inc` | 1 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
 
 ### kSpriteFrame
@@ -643,14 +646,15 @@ No call sites in the current source tree.
 
 `$CDE4` — Place a sprite on screen -- the hot path, called once per sprite per tick.
 
-**11 calls** across 5 file(s):
+**11 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/godzi.inc` | 4 |
-| `src/tasks/dynamic/musedit.inc` | 3 |
 | `src/tasks/dynamic/grknoid.inc` | 2 |
+| `src/tasks/dynamic/musedit.inc` | 2 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovplay.inc` | 1 |
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
 
 ## mouse.lib
@@ -679,22 +683,23 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kReuOpen`](#kreuopen) | `$E0FC` | 32 | 12 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
-| [`kReuReadAt`](#kreureadat) | `$E0FF` | 30 | 10 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
+| [`kReuOpen`](#kreuopen) | `$E0FC` | 32 | 13 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
+| [`kReuReadAt`](#kreureadat) | `$E0FF` | 30 | 11 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
 | [`kReuDirEntry`](#kreudirentry) | `$E081` | 12 | 8 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 
 ### kReuOpen
 
 `$E0FC` — Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
 
-**32 calls** across 12 file(s):
+**32 calls** across 13 file(s):
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/musedit.inc` | 7 |
 | `src/tasks/dynamic/edit.inc` | 5 |
 | `src/tasks/dynamic/grpaint.inc` | 5 |
 | `src/tasks/dynamic/basic.asm` | 4 |
+| `src/tasks/dynamic/musedit.inc` | 4 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 3 |
 | `src/tasks/cmd/copy.inc` | 2 |
 | `src/tasks/dynamic/granim.inc` | 2 |
 | `src/tasks/dynamic/shell.inc` | 2 |
@@ -708,12 +713,12 @@ No call sites in the current source tree.
 
 `$E0FF` — Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
 
-**30 calls** across 10 file(s):
+**30 calls** across 11 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/ehbasic.asm` | 8 |
-| `src/tasks/dynamic/musedit.inc` | 6 |
+| `src/tasks/dynamic/musedit.inc` | 5 |
 | `src/tasks/dynamic/grpaint.inc` | 4 |
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/edit.inc` | 2 |
@@ -722,6 +727,7 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/shell.inc` | 2 |
 | `src/tasks/cmd/copy.inc` | 1 |
 | `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 
 ### kReuDirEntry
 

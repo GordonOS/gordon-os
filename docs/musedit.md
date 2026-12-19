@@ -1950,6 +1950,7 @@ Every message the editor can print, and what to do about it:
 | `? name - run musedit <name> [2]` | no name given, the name is too long, or it carries a `.` — any extension is refused (`up to 7 chars, no extension` on the next line) |
 | `? already running` | another `musedit` is resident |
 | `? sid.lib in use` | another task has `sid.lib` loaded (a player is running) — printed by the shell before `musedit` starts; stop the player first |
+| `? no musedit.ovl` | the overlay file is missing or from another build; the screen is held until a key and the editor leaves (it cannot start without its pieces) |
 | `? no space` | the pool cannot hold the tune's new size; nothing was changed |
 | `? no windows` | the pool could not seat the nine read windows, and the grid cannot be read without them — nothing was opened |
 | `? no player` | the SID was taken by another task during playback, or `sid.lib` could not load |
@@ -2099,8 +2100,9 @@ A raw event view, a sections or patterns map, block copy and paste, instrument m
 recording, mute and solo, and editing the tune's description text. They are absent for three
 different reasons, and it is worth being straight about which is which:
 
-- **Room.** `musedit` is one of the largest tasks on the machine — over 18 KB of code — its code
-  pages are nearly full, and the pool it loads into has only a few pages to spare. A
+- **Room.** `musedit` is one of the largest tasks on the machine — 64 resident code pages
+  plus five overlay pieces (5.4 KB) in `musedit.ovl` sharing a 2,304-byte window — and the
+  pool it loads into has only 8 pages to spare with `sid.lib` loaded. A
   raw event view, a sections map, a clipboard for blocks, a text editor for the description and a
   jam recorder are all things the file would allow; each is another screen and several hundred
   more bytes of the walker, and there is nowhere to put them without taking room from something

@@ -34,7 +34,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `screen.lib` | 11 | 5 | lazy | `kShareScreen` / `kTakeScreenOwnership` / `kViewScreen` / `kGetScrollRegion` / `kSetCursorColor` -- surface sharing and the screen calls nothing resident needs | every command that shares the shell's screen (`dir`, `ps`, `copy`, `del`, `type`, `time`, ...), `clock`, `edit` |
 | `joy.lib` | 10 | 1 | lazy | `kJoyCall` (`JOY_READ`, `X` = port 1 or 2) — the held directions and fire, active-high, and 0 for a task that does not own the display | `gortris`, `grknoid` (port 2) |
 | `sprmult.lib` | 12 | 5 | eager | `kSpriteVPos` / `kSpriteVLook` / `kSpriteVHide` / `kSpriteVUpdate` / `kSpriteVOff` — more virtual sprites than the VIC's eight slots, drawn by moving the slots down the screen at raster splits | `sprmult` (the 16-ball demo). **Eager on purpose**: its own hook routine is an address the task registers, and a lazy library can be reloaded at a different address |
-| `overlay.lib` | 13 | 2 | lazy | `kOvInit` / `kOvChange` — a task's overlays: code it keeps in its overlay files and brings into a window in its image ([lib-overlay.md](lib-overlay.md)) | `ovltest` (the self-test). Shared and reentrant: what a change carries lives in the task |
+| `overlay.lib` | 13 | 2 | lazy | `kOvInit` / `kOvChange` — a task's overlays: code it keeps in its overlay files and brings into a window in its image ([lib-overlay.md](lib-overlay.md)) | `ovltest` (the self-test), `prolog` (ten pieces in `prolog.ovl`), `musedit` (five pieces in `musedit.ovl`). Shared and reentrant: what a change carries lives in the task |
 
 > **`ipc.lib` is the first library that is mostly *state* rather than code.**
 > Its four channel rings live in the library's own data, and a library's data is
@@ -436,7 +436,7 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | `LIB_JOY` | 10 | `gortris`, `grknoid` — lazy |
 | `LIB_SCREEN` | 11 | every command that shares the shell's screen, `clock`, `edit` — lazy |
 | `LIB_SPRMULT` | 12 | `sprmult` — **eager**: its own hook routine is an address the task registers, so the library must never be reloaded somewhere else |
-| `LIB_OVERLAY` | 13 | `ovltest`, and any task with overlays — lazy (its first `kOvInit` loads it) |
+| `LIB_OVERLAY` | 13 | `ovltest`, `prolog`, `musedit`, and any task with overlays — lazy (its first `kOvInit` loads it) |
 
 `fpdemo` additionally declares ZP `$02`–`$C5` — its per-task state plus the fp
 window (`$90`–`$C5`) — so FP state survives preemption via the scheduler's ZP DMA.

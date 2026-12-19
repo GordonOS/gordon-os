@@ -2747,7 +2747,7 @@
     }
     .word $FFFF
 
-// --- musedit - KF_TAKES_ARGS + KF_NOT_EVICTABLE ($49) - the tracker-style .mus editor; declares ZP $0B-$EA (224 bytes: the state the walk, the draw and the key loop touch most, which is what keeps its code image inside the pool) and leaves $02-$0A to sid.lib's scratch; libMask $01A2 (filesys + sid lazy, sprite + mouse eager); the screen, the layout and the eight-octave piano are drawn with the routed fixed-cell writers ---
+// --- musedit - KF_TAKES_ARGS + KF_NOT_EVICTABLE ($49) - the tracker-style .mus editor; declares ZP $0B-$EA (224 bytes: the state the walk, the draw and the key loop touch most, which is what keeps its code image inside the pool) and leaves $02-$0A to sid.lib's scratch; libMask $21A2 (filesys + sid + overlay lazy, sprite + mouse eager); the screen, the layout and the eight-octave piano are drawn with the routed fixed-cell writers; five overlays in one 2304-byte window (the note edits, the row deletes and armed duration, the command picker/bar prompt/link, startup and the tune file, playback and the dots) ---
 .var museditBase     = LoadBinary("../tasks-out/temp/musedit.base.bin")
 .var museditShift    = LoadBinary("../tasks-out/temp/musedit.shift.bin")
 .var museditCheck    = LoadBinary("../tasks-out/temp/musedit.check.bin")
@@ -2786,6 +2786,129 @@
 }
 .print "musedit: relocation verification OK"
 
+// --- overlays (writing-relocatable-tasks.md section 16) ---
+.var museditMeta     = LoadBinary("../tasks-out/temp/musedit.ovmeta.base.bin")
+.var museditWinOff   = (museditMeta.get(0) & $FF) | ((museditMeta.get(1) & $FF) << 8)
+.var museditStampOff = (museditMeta.get(2) & $FF) | ((museditMeta.get(3) & $FF) << 8)
+.var museditWinSize  = (museditMeta.get(4) & $FF) | ((museditMeta.get(5) & $FF) << 8)
+.var museditWinEnd   = (museditMeta.get(20) & $FF) | ((museditMeta.get(21) & $FF) << 8)
+.if (museditWinEnd - museditWinOff != museditWinSize) { .error "musedit: the window reserves " + (museditWinEnd - museditWinOff) + " bytes, not the manifest's " + museditWinSize }
+.if (museditWinOff + museditWinSize > museditCodeSize) { .error "musedit: the window runs past the code" }
+.if (museditStampOff + 2 > museditCodeSize) { .error "musedit: the stamp word is not in the code" }
+.if ((museditStampOff + 2 > museditWinOff) && (museditStampOff < museditWinOff + museditWinSize)) { .error "musedit: the stamp word is inside the window" }
+.var museditOvBodies = List()
+.var museditOvFix    = List()
+.var museditOv0Base  = LoadBinary("../tasks-out/temp/musedit.ov0.base.bin")
+.var museditOv0Shift = LoadBinary("../tasks-out/temp/musedit.ov0.shift.bin")
+.var museditOv0Check = LoadBinary("../tasks-out/temp/musedit.ov0.check.bin")
+.var museditOv0Fix   = List()
+.if (museditOv0Base.getSize() > museditWinSize) { .error "musedit: overlay 0 is longer than the window" }
+.for (var i = 0; i < museditOv0Base.getSize(); i++) {
+    .if (((museditOv0Shift.get(i) & $FF) - (museditOv0Base.get(i) & $FF)) == 1) { .eval museditOv0Fix.add(i) }
+}
+.var museditOv0Fi = 0
+.for (var i = 0; i < museditOv0Base.getSize(); i++) {
+    .if ((museditOv0Fi < museditOv0Fix.size()) && (i == museditOv0Fix.get(museditOv0Fi))) {
+        .if ((((museditOv0Base.get(i) & $FF) + 2) & $FF) != (museditOv0Check.get(i) & $FF)) { .error "musedit: overlay 0 fixup verify failed at offset " + i }
+        .eval museditOv0Fi++
+    } else {
+        .if ((museditOv0Base.get(i) & $FF) != (museditOv0Check.get(i) & $FF)) { .error "musedit: overlay 0 non-fixup byte changed at offset " + i }
+    }
+}
+.eval museditOvBodies.add(museditOv0Base)
+.eval museditOvFix.add(museditOv0Fix)
+.print "musedit: overlay 0: " + museditOv0Base.getSize() + " bytes, " + museditOv0Fix.size() + " fixups, relocation verification OK"
+.var museditOv1Base  = LoadBinary("../tasks-out/temp/musedit.ov1.base.bin")
+.var museditOv1Shift = LoadBinary("../tasks-out/temp/musedit.ov1.shift.bin")
+.var museditOv1Check = LoadBinary("../tasks-out/temp/musedit.ov1.check.bin")
+.var museditOv1Fix   = List()
+.if (museditOv1Base.getSize() > museditWinSize) { .error "musedit: overlay 1 is longer than the window" }
+.for (var i = 0; i < museditOv1Base.getSize(); i++) {
+    .if (((museditOv1Shift.get(i) & $FF) - (museditOv1Base.get(i) & $FF)) == 1) { .eval museditOv1Fix.add(i) }
+}
+.var museditOv1Fi = 0
+.for (var i = 0; i < museditOv1Base.getSize(); i++) {
+    .if ((museditOv1Fi < museditOv1Fix.size()) && (i == museditOv1Fix.get(museditOv1Fi))) {
+        .if ((((museditOv1Base.get(i) & $FF) + 2) & $FF) != (museditOv1Check.get(i) & $FF)) { .error "musedit: overlay 1 fixup verify failed at offset " + i }
+        .eval museditOv1Fi++
+    } else {
+        .if ((museditOv1Base.get(i) & $FF) != (museditOv1Check.get(i) & $FF)) { .error "musedit: overlay 1 non-fixup byte changed at offset " + i }
+    }
+}
+.eval museditOvBodies.add(museditOv1Base)
+.eval museditOvFix.add(museditOv1Fix)
+.print "musedit: overlay 1: " + museditOv1Base.getSize() + " bytes, " + museditOv1Fix.size() + " fixups, relocation verification OK"
+.var museditOv2Base  = LoadBinary("../tasks-out/temp/musedit.ov2.base.bin")
+.var museditOv2Shift = LoadBinary("../tasks-out/temp/musedit.ov2.shift.bin")
+.var museditOv2Check = LoadBinary("../tasks-out/temp/musedit.ov2.check.bin")
+.var museditOv2Fix   = List()
+.if (museditOv2Base.getSize() > museditWinSize) { .error "musedit: overlay 2 is longer than the window" }
+.for (var i = 0; i < museditOv2Base.getSize(); i++) {
+    .if (((museditOv2Shift.get(i) & $FF) - (museditOv2Base.get(i) & $FF)) == 1) { .eval museditOv2Fix.add(i) }
+}
+.var museditOv2Fi = 0
+.for (var i = 0; i < museditOv2Base.getSize(); i++) {
+    .if ((museditOv2Fi < museditOv2Fix.size()) && (i == museditOv2Fix.get(museditOv2Fi))) {
+        .if ((((museditOv2Base.get(i) & $FF) + 2) & $FF) != (museditOv2Check.get(i) & $FF)) { .error "musedit: overlay 2 fixup verify failed at offset " + i }
+        .eval museditOv2Fi++
+    } else {
+        .if ((museditOv2Base.get(i) & $FF) != (museditOv2Check.get(i) & $FF)) { .error "musedit: overlay 2 non-fixup byte changed at offset " + i }
+    }
+}
+.eval museditOvBodies.add(museditOv2Base)
+.eval museditOvFix.add(museditOv2Fix)
+.print "musedit: overlay 2: " + museditOv2Base.getSize() + " bytes, " + museditOv2Fix.size() + " fixups, relocation verification OK"
+.var museditOv3Base  = LoadBinary("../tasks-out/temp/musedit.ov3.base.bin")
+.var museditOv3Shift = LoadBinary("../tasks-out/temp/musedit.ov3.shift.bin")
+.var museditOv3Check = LoadBinary("../tasks-out/temp/musedit.ov3.check.bin")
+.var museditOv3Fix   = List()
+.if (museditOv3Base.getSize() > museditWinSize) { .error "musedit: overlay 3 is longer than the window" }
+.for (var i = 0; i < museditOv3Base.getSize(); i++) {
+    .if (((museditOv3Shift.get(i) & $FF) - (museditOv3Base.get(i) & $FF)) == 1) { .eval museditOv3Fix.add(i) }
+}
+.var museditOv3Fi = 0
+.for (var i = 0; i < museditOv3Base.getSize(); i++) {
+    .if ((museditOv3Fi < museditOv3Fix.size()) && (i == museditOv3Fix.get(museditOv3Fi))) {
+        .if ((((museditOv3Base.get(i) & $FF) + 2) & $FF) != (museditOv3Check.get(i) & $FF)) { .error "musedit: overlay 3 fixup verify failed at offset " + i }
+        .eval museditOv3Fi++
+    } else {
+        .if ((museditOv3Base.get(i) & $FF) != (museditOv3Check.get(i) & $FF)) { .error "musedit: overlay 3 non-fixup byte changed at offset " + i }
+    }
+}
+.eval museditOvBodies.add(museditOv3Base)
+.eval museditOvFix.add(museditOv3Fix)
+.print "musedit: overlay 3: " + museditOv3Base.getSize() + " bytes, " + museditOv3Fix.size() + " fixups, relocation verification OK"
+.var museditOv4Base  = LoadBinary("../tasks-out/temp/musedit.ov4.base.bin")
+.var museditOv4Shift = LoadBinary("../tasks-out/temp/musedit.ov4.shift.bin")
+.var museditOv4Check = LoadBinary("../tasks-out/temp/musedit.ov4.check.bin")
+.var museditOv4Fix   = List()
+.if (museditOv4Base.getSize() > museditWinSize) { .error "musedit: overlay 4 is longer than the window" }
+.for (var i = 0; i < museditOv4Base.getSize(); i++) {
+    .if (((museditOv4Shift.get(i) & $FF) - (museditOv4Base.get(i) & $FF)) == 1) { .eval museditOv4Fix.add(i) }
+}
+.var museditOv4Fi = 0
+.for (var i = 0; i < museditOv4Base.getSize(); i++) {
+    .if ((museditOv4Fi < museditOv4Fix.size()) && (i == museditOv4Fix.get(museditOv4Fi))) {
+        .if ((((museditOv4Base.get(i) & $FF) + 2) & $FF) != (museditOv4Check.get(i) & $FF)) { .error "musedit: overlay 4 fixup verify failed at offset " + i }
+        .eval museditOv4Fi++
+    } else {
+        .if ((museditOv4Base.get(i) & $FF) != (museditOv4Check.get(i) & $FF)) { .error "musedit: overlay 4 non-fixup byte changed at offset " + i }
+    }
+}
+.eval museditOvBodies.add(museditOv4Base)
+.eval museditOvFix.add(museditOv4Fix)
+.print "musedit: overlay 4: " + museditOv4Base.getSize() + " bytes, " + museditOv4Fix.size() + " fixups, relocation verification OK"
+// the build stamp: a 16-bit rotate-and-add over the code (stamp word zero) and
+// every overlay body; the task compares its copy with the directory's
+.var museditStamp = 0
+.for (var i = 0; i < museditCodeSize; i++) { .eval museditStamp = (((museditStamp << 1) | (museditStamp >> 15)) + (museditBase.get(256 + i) & $FF)) & $FFFF }
+.for (var k = 0; k < museditOvBodies.size(); k++) {
+    .var b = museditOvBodies.get(k)
+    .for (var i = 0; i < b.getSize(); i++) { .eval museditStamp = (((museditStamp << 1) | (museditStamp >> 15)) + (b.get(i) & $FF)) & $FFFF }
+}
+.if (museditStamp == 0) { .eval museditStamp = 1 }
+.print "musedit: 5 overlays, window " + museditWinSize + " bytes at code offset " + museditWinOff + ", stamp $" + toHexString(museditStamp)
+
 .segmentdef museditFinal [outBin="../tasks-out/musedit.bin"]
 .segment museditFinal
 
@@ -2803,11 +2926,46 @@
     }
     .fill 255 - (17 + museditNameLen), 0                // pad up to the version byte
     .byte museditBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
-    .fill museditCodeSize, museditBase.get(256 + i)         // code body
+    // code body, with the build stamp in the task's stamp word
+    .fill museditCodeSize, (i == museditStampOff) ? <museditStamp : ((i == museditStampOff + 1) ? >museditStamp : museditBase.get(256 + i))
     .for (var f = 0; f < museditFixups.size(); f++) {
         .word museditFixups.get(f)
     }
     .word $FFFF
+
+// --- the overlay files ---
+.var museditOvFileOf = List().add(0, 0, 0, 0, 0)
+.var museditOvPos = List()
+.var museditFilePos = List().add(8 + 9 * museditOvBodies.size())
+.for (var k = 0; k < museditOvBodies.size(); k++) {
+    .var f = museditOvFileOf.get(k)
+    .eval museditOvPos.add(museditFilePos.get(f))
+    .eval museditFilePos.set(f, museditFilePos.get(f) + museditOvBodies.get(k).getSize() + 2 * museditOvFix.get(k).size() + 2)
+}
+.for (var f = 0; f < museditFilePos.size(); f++) {
+    .if (museditFilePos.get(f) > $FFFF) { .error "musedit: overlay file " + f + " is over 64 KB (an REU FS file's size is 16-bit)" }
+}
+.segmentdef museditOvl0 [outBin="../tasks-out/musedit.ovl"]
+.segment museditOvl0
+    .byte $4F, $56                                  // O, V
+    .word museditStamp
+    .byte museditOvBodies.size()
+    .word museditWinSize
+    .byte 1
+    .for (var k = 0; k < museditOvBodies.size(); k++) {
+        .var len = museditOvBodies.get(k).getSize()
+        .byte museditOvFileOf.get(k)
+        .word museditOvPos.get(k), len, museditOvPos.get(k) + len, museditOvFix.get(k).size()
+    }
+    .for (var k = 0; k < museditOvBodies.size(); k++) {
+        .if (museditOvFileOf.get(k) == 0) {
+            .var b = museditOvBodies.get(k)
+            .fill b.getSize(), b.get(i)
+            .var fx = museditOvFix.get(k)
+            .for (var x = 0; x < fx.size(); x++) { .word fx.get(x) }
+            .word $FFFF
+        }
+    }
 
 // --- timelib - lib 0 (eager), relocatable ---
 .var timelibBase     = LoadBinary("../tasks-out/temp/timelib.base.bin")

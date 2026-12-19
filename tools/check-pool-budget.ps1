@@ -65,7 +65,7 @@ $LiveLazy = @{
     'banner'  = @('fsread.lib', 'screen.lib')                      # reads the .bnr
     'fstest'  = @('fsread.lib', 'fswrite.lib', 'screen.lib')       # its whole job
     'sidplay' = @('sid.lib')                         # kReuFindFile/kReuLoad are KERNEL entries
-    'musedit' = @('fsread.lib', 'fswrite.lib', 'sid.lib')     # opens the tune, plays it
+    'musedit' = @('fsread.lib', 'fswrite.lib', 'sid.lib', 'overlay.lib')  # opens the tune, plays it; the overlay files
     'ipctest' = @('ipc.lib', 'screen.lib')                         # its whole job
     # --- resident tasks: the load happens in the startup sequence ---
     'shell'   = @('fsread.lib', 'string.lib')        # the boot target runs "runbatch boot"

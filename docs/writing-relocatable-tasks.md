@@ -1486,7 +1486,8 @@ it holds in the pool while it is alive — the only lever that lowers a task's p
 (a lazy library is held once called, the instance-buffer heap is 704 B shared by every
 task, `kMalloc` is pool pages). A task can keep up to ten overlay files of 64 KB each, so its
 overlay code can be many times what the pool could ever hold at once. `ovltest.com`
-(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete working example; the library's reference
+(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete working example, and `prolog` and `musedit`
+are the real users; the library's reference
 is [lib-overlay.md](lib-overlay.md), the design and its reasoning the overlays plan
 (`Documents/GordonOSPlans/overlays-plan.md`, outside this repository).
 
