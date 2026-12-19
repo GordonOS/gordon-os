@@ -960,7 +960,8 @@ gordon-os/
 ├── music/                 COMPUTE!'s Enhanced Sidplayer tunes (*.mus, seeded raw
 │                          into the REU FS: commodo, fsonata, seffsng, tambrn, tetris and the
 │                          archive's ringmod, syncmod, layla and daytrip, plus grknoid's
-│                          katmand, immig and firstdt)
+│                          katmand, immig and firstdt, and this repository's own cpcts12
+│                          -- Bach's Contrapunctus XII rectus, a two-chip pair)
 ├── docs/                  Design docs -- README.md's Documentation table indexes
 │                          them: guides (quick-start.md, tutorial.md, games.md,
 │                          architecture.md, development.md, programmers-guide.md,
