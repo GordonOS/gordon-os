@@ -650,10 +650,13 @@ mqPickOv:
     sta muObjPhase
     sta muObjFresh
     sta muObjEmpty
+    ldy #MU_OBJNEG
+    sta (dataPtr),y             // no sign yet: the raw field shows as it stands
     jsr mqListOpenOv
 mqDrawOv:
     jsr muBlinkOff              // the repaint below must not race a live block
     jsr muObjEnc                // the operand's maximum, and the encoded pair
+    jsr mqLimitOv               // the operand step's signed maximum, where it applies
     jsr mqClampOv                 // a mnemonic picked after a value was typed keeps it
     jsr muClearRow0
     lda #M_CMD
@@ -673,9 +676,7 @@ mqDrawOv:
     jsr muPutC
     lda muObjEmpty              // only a delete empties the field, so a value of 0
     bne mqDrawEndOv               //   that was there or typed still reads as 0
-    lda muObjVal
-    ldx muObjValHi
-    jsr muNum16
+    jsr mqValPrintOv
 mqDrawEndOv:
     lda muObjPhase
     beq mqIdKeyOv                 // picking the mnemonic: there is no parameter yet
@@ -764,6 +765,7 @@ mqIdTakeOv:
     lda #0
     sta muObjFresh
     sta muObjEmpty              // entering the operand step: the value shows
+    jsr mqToSignedOv            // the raw field becomes the signed value it means
     jmp mqDrawOv
 mqIdGoOv:
     jmp mqTakeOv                  // mqTakeOv is out of branch range from the three tests
@@ -771,24 +773,52 @@ mqIdGoOv:
 // --- the operand step: digits build the value, INST/DEL backs one out ---
 mqValKeyOv:
     jsr kReadKey
-    beq mqValWaitOv
+    bne mqValGotOv
+    jmp mqValWaitOv               // out of branch range: invert and jump
 mqValGotOv:
     cmp #$81                    // RETURN: write the pair
     beq mqValTakeOv
     cmp #$83                    // STOP: cancel
-    bne mqValDigitOv
+    beq mqValCancelOv
+    jmp mqValDigitOv
+mqValCancelOv:
     jmp mqCancelOv
 mqValTakeOv:
     jmp mqTakeOv
 mqValDigitOv:
     cmp #$80                    // INST/DEL: back one digit
     beq mqValBackOv
+    cmp #'-'                    // minus: a negative operand, for the signed commands
+    bne mqValNotMinusOv
+    lda muObjId
+    jsr muSignedClass
+    beq mqValKeyOv                // an unsigned command takes no sign
+    lda #0
+    sta muObjVal
+    sta muObjValHi
+    sta muObjEmpty
+    lda #1
+    sta muObjFresh              // the digits that follow are this number's digits
+    ldy #MU_OBJNEG
+    lda #1
+    sta (dataPtr),y
+    jmp mqDrawOv
+mqValNotMinusOv:
+    pha                         // the key, while the sign check runs
+    lda muObjFresh
+    bne mqValFreshOv
+    ldy #MU_OBJNEG              // a first digit replaces the sign with the value
+    lda #0
+    sta (dataPtr),y
+mqValFreshOv:
+    pla
     sec
     sbc #'0'
     bcc mqValKeyOv                // not a digit
     cmp #10
     bcs mqValKeyOv
     jsr muValAcc                // the first digit replaces the operand, later ones extend
+    jsr mqLimitOv                 // the signed limit, where the command is signed
     jsr mqClampOv                 // never past the maximum
     jmp mqDrawOv
 
@@ -814,23 +844,27 @@ mqValBackOv:
     bne mqVbGoOv                  // digits left: drop one
     lda muObjEmpty
     bne mqVbMnemOv                // nothing shown at all: back to the mnemonic
-    lda #1                      // the lone '0' was the last character: it goes too
-    sta muObjEmpty
-    jmp mqDrawOv
+    jmp mqVbEmptyOv             // the lone '0' was the last character: it goes too
 mqVbGoOv:
     sta muObjFresh              // a digit typed now extends what is left
     jsr muValDiv10
     lda muObjVal
     ora muObjValHi
     bne mqVbDrawOv                // a digit is left: repaint it
+mqVbEmptyOv:
     lda #1                      // that was the last digit: the field is now empty
     sta muObjEmpty
+    ldy #MU_OBJNEG              // an emptied field drops the sign with the digits
+    lda #0
+    sta (dataPtr),y
 mqVbDrawOv:
     jmp mqDrawOv
 mqVbMnemOv:
     lda #0
     sta muObjPhase
     sta muObjEmpty              // the value reads again on the mnemonic step
+    ldy #MU_OBJNEG
+    sta (dataPtr),y
     jsr mqListOpenOv
     jmp mqDrawOv
 mqValWaitOv:
@@ -838,6 +872,177 @@ mqValWaitOv:
     lda #SYS_YIELD
     jsr syscall
     jmp mqValKeyOv
+
+// --- mqLimitOv -- MU_OBJMAX/HI := the largest value the prompt may hold now ---
+//  The mnemonic step and an unsigned command keep muObjEnc's raw field maximum.
+//  In the operand step a signed command's value is a magnitude, so its limit is
+//  the signed range: 127 up or 128 down for a signed byte, 7 either way for SCA,
+//  and 2047 up or 2048 down for DTN. Called after muObjEnc (which sets the field
+//  maximum) and before mqClampOv.
+mqLimitOv:
+    lda muObjPhase
+    beq mqLimRtsOv
+    lda muObjId
+    jsr muSignedClass
+    beq mqLimRtsOv
+    tax
+    dex                         // class 1, 2, 3 -> 0, 1, 2
+    ldy #MU_OBJNEG
+    lda (dataPtr),y
+    beq mqLimPosOv
+    lda mqNegMaxLoOv,x
+    sta muObjMax
+    lda mqNegMaxHiOv,x
+    sta muObjMaxHi
+    rts
+mqLimPosOv:
+    lda mqPosMaxLoOv,x
+    sta muObjMax
+    lda mqPosMaxHiOv,x
+    sta muObjMaxHi
+mqLimRtsOv:
+    rts
+mqNegMaxLoOv: .byte <128, <7, <2048
+mqNegMaxHiOv: .byte >128, >7, >2048
+mqPosMaxLoOv: .byte 127, 7, <2047
+mqPosMaxHiOv: .byte 0, 0, >2047
+
+// --- mqToSignedOv -- the raw field value -> the operand step's signed state ---
+//  A signed command's raw field is two's complement for its width (8 bits, or 12
+//  for DTN), so a value in the top half becomes a negative magnitude: 256 - v or
+//  4096 - v, with MU_OBJNEG set. An unsigned command, or a lower-half value, keeps
+//  its number with no sign. Called as the operand step opens.
+mqToSignedOv:
+    ldy #MU_OBJNEG
+    lda #0
+    sta (dataPtr),y
+    lda muObjId
+    jsr muSignedClass
+    beq mqTsRtsOv
+    cmp #3
+    beq mqTsDtnOv
+    lda muObjVal
+    cmp #128
+    bcc mqTsRtsOv
+    eor #$ff
+    clc
+    adc #1
+    sta muObjVal
+    lda #0
+    sta muObjValHi
+    beq mqTsNegOv               // always: the high byte is clear
+mqTsDtnOv:
+    lda muObjValHi
+    cmp #8
+    bcc mqTsRtsOv
+    sec
+    lda #0
+    sbc muObjVal
+    sta muTmpL
+    lda #$10
+    sbc muObjValHi
+    and #$0f
+    sta muObjValHi
+    lda muTmpL
+    sta muObjVal
+mqTsNegOv:
+    lda #1
+    ldy #MU_OBJNEG
+    sta (dataPtr),y
+mqTsRtsOv:
+    rts
+
+// --- mqToRawOv -- the operand step's signed state -> the raw field value ---
+//  A negative magnitude becomes two's complement for the command's width: 256 - m
+//  for a byte, 4096 - m for DTN. A positive value, or any unsigned command, is
+//  already the field. Called as the pair is taken, so the encode, the overwrite
+//  search and the undo record all see the raw operand.
+mqToRawOv:
+    lda muObjPhase
+    beq mqTrRtsOv
+    ldy #MU_OBJNEG
+    lda (dataPtr),y
+    beq mqTrRtsOv
+    lda muObjId
+    jsr muSignedClass
+    cmp #3
+    beq mqTrDtnOv
+    sec
+    lda #0
+    sbc muObjVal
+    sta muObjVal
+    lda #0
+    sta muObjValHi
+    rts
+mqTrDtnOv:
+    sec
+    lda #0
+    sbc muObjVal
+    sta muTmpL
+    lda #$10
+    sbc muObjValHi
+    and #$0f
+    sta muObjValHi
+    lda muTmpL
+    sta muObjVal
+mqTrRtsOv:
+    rts
+
+// --- mqValPrintOv -- the operand on row 0, signed for the signed commands ---
+//  In the mnemonic step MU_OBJVAL is the raw field, so the half above the signed
+//  range prints as a negative magnitude (256 - v for a byte, 4096 - v for DTN); in
+//  the operand step MU_OBJNEG is the sign and MU_OBJVAL is already the magnitude.
+//  Both print as '-' then the digits. Clobbers A, X and Y.
+mqValPrintOv:
+    lda muObjPhase
+    bne mqVpEntryOv
+    lda muObjId
+    jsr muSignedClass
+    beq mqVpPosOv
+    cmp #3
+    beq mqVpRawDtnOv
+    lda muObjVal                // a signed byte: 128..255 reads as 256 - v
+    cmp #128
+    bcc mqVpPosOv
+    eor #$ff
+    clc
+    adc #1
+    ldx #0
+    jmp mqVpNegOv
+mqVpRawDtnOv:
+    lda muObjValHi
+    cmp #8
+    bcc mqVpPosOv
+    sec
+    lda #0
+    sbc muObjVal                // the low byte of 4096 - v
+    sta muTmpL
+    lda #$10
+    sbc muObjValHi
+    and #$0f
+    tax
+    lda muTmpL
+    jmp mqVpNegOv
+mqVpEntryOv:
+    ldy #MU_OBJNEG
+    lda (dataPtr),y
+    beq mqVpPosOv
+    lda muObjVal
+    ldx muObjValHi
+mqVpNegOv:
+    pha
+    txa
+    pha
+    lda #'-'
+    jsr muPutC
+    pla
+    tax
+    pla
+    jmp muNum16
+mqVpPosOv:
+    lda muObjVal
+    ldx muObjValHi
+    jmp muNum16
 
 // --- mqPtrPollOv -- one pointer sample per displayed frame for the picker ---
 //  Out: A = 0 nothing, 1 = the hover moved to another entry (X = its id),
@@ -950,6 +1155,7 @@ mqPidBaseOv:
 // --- mqTakeOv -- encode the pair and write it ---
 mqTakeOv:
     jsr muBlinkOff              // RETURN ends the prompt: the block goes before the write
+    jsr mqToRawOv               // the operand step's sign and magnitude -> the raw field
     lda muErr                   // was the tune walkable before this write? MU_OBJFRESH
     sta muObjFresh              //   holds the answer until mqDoneOv reads it
     jsr muObjEnc

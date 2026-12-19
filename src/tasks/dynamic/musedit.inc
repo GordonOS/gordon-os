@@ -267,8 +267,9 @@
 .const MU_LOGLO     = MU_LOGID+20*3
 .const MU_LOGID_END = MU_LOGLO+20*3
 .const MU_POP_HOV   = MU_LOGID_END   // the entry the picker's hover last saw, $FF = none yet
+.const MU_OBJNEG    = MU_POP_HOV+1   // the operand prompt's sign: 1 = a negative magnitude
 .assert "the logged-command arrays fit the instance buffer", MU_LOGID_END <= MU_DATA_SIZE ? 1 : 0, 1
-.assert "the picker hover byte fits the instance buffer", MU_POP_HOV < MU_DATA_SIZE ? 1 : 0, 1
+.assert "the picker's bytes fit the instance buffer", MU_OBJNEG < MU_DATA_SIZE ? 1 : 0, 1
 .assert "the instance buffer is one byte", MU_DATA_SIZE <= 255 ? 1 : 0, 1
 
 // --- screen layout ---
@@ -4950,6 +4951,34 @@ muRecAtObj:
     sta muRecV
     rts
 
+// --- muSignedClass -- A = the signed class of mnemonic id A ---
+//  0 = an unsigned operand; 1 = a signed byte (P-S, F-S, AUT); 2 = SCA, whose
+//  down half only reaches -7; 3 = DTN, a signed 12-bit field. The grid draws a
+//  signed operand from its raw field, and the picker works in its sign, so both
+//  ask here. Only A is changed.
+muSignedClass:
+    cmp #MU_MN_PS
+    beq muScByte
+    cmp #MU_MN_FS
+    beq muScByte
+    cmp #MU_MN_AUT
+    beq muScByte
+    cmp #MU_MN_SCA
+    beq muScSca
+    cmp #MU_MN_DTN
+    beq muScDtn
+    lda #0
+    rts
+muScByte:
+    lda #1
+    rts
+muScSca:
+    lda #2
+    rts
+muScDtn:
+    lda #3
+    rts
+
 // --- muObjEnc -- MU_OBJID and MU_OBJVAL -> the command pair and the operand's
 //  maximum. Ids 1..9 are the structural nine, so the tables are indexed by id - 1.
 //  The phrase commands take 0-15 in the option's high nibble; 16-23 are the eight
@@ -7451,7 +7480,8 @@ mlcVoices:
     ldx muLnV
     lda muTmpH
     cmp muLogN,x
-    bcs mlcNext                 // this voice logged nothing on that line
+    bcc mlcHasCmd               // this voice has a command this deep
+    jmp mlcNext                 // nothing on that line, and it is out of branch range
 mlcHasCmd:                      // this voice has a command this deep
     lda muLogBase,x
     clc
@@ -7480,15 +7510,49 @@ mlcHasCmd:                      // this voice has a command this deep
     lda #' '                    // one space, then the operand
     jsr muPutC
     ldy muTmp2
+    lda (muLogIdP),y
+    jsr muSignedClass           // 0 unsigned, 1/2 signed byte, 3 DTN
+    sta muTmp                   // the class, while the digits go out
+    ldy muTmp2
     lda muLogHi,y               // a byte for every command but the three wide
     bne mlcWide                 //   ones: P-W, DTN and POR
     lda (muLogLoP),y               // every operand is a count, so it prints in decimal
+    ldx muTmp
+    beq mlcByteOut               // unsigned
+    cpx #3
+    beq mlcByteOut               // DTN below a byte: positive
+    cmp #128
+    bcc mlcByteOut               // the lower half: positive
+    pha
+    lda #'-'                    // the top half of a signed byte reads as 256 - v
+    jsr muPutC
+    pla
+    eor #$ff
+    clc
+    adc #1
+mlcByteOut:
     jsr muByteDec
     jmp mlcNext
 mlcWide:
     sta muDecHi                 // the high byte is already in A
     lda (muLogLoP),y
     sta muDecLo
+    ldx muTmp
+    cpx #3
+    bne mlcWideOut               // not DTN: no sign
+    lda muDecHi
+    cmp #8
+    bcc mlcWideOut               // below 2048: positive
+    lda #'-'                    // DTN's top half reads as 4096 - v
+    jsr muPutC
+    sec
+    lda #0
+    sbc muDecLo
+    sta muDecLo
+    lda #$10
+    sbc muDecHi
+    sta muDecHi
+mlcWideOut:
     jsr muDec16
 mlcNext:
     inc muLnV

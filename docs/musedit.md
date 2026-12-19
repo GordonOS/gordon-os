@@ -782,6 +782,7 @@ head row becomes the prompt:
 | CRSR left / right | jump to the same row of the neighbouring column (clamped to the last entry) |
 | `RETURN` | take the selected command, then finish its value — or write it straight away for `TAL`, `HLT`, `END` |
 | digits | build the value in decimal, never past what that command takes |
+| `-` | start a negative value; the signed commands only (`P-S`, `F-S`, `SCA`, `AUT`, `DTN`) |
 | `INST/DEL` | back one digit out; on a field you have emptied, back to the command list |
 | `STOP` | cancel, close the window, and the grid comes back as it was |
 | pointer | hover an entry to move the selection to it; click an entry to take it, as `RETURN` does |
@@ -803,9 +804,11 @@ counts while the list is showing.
 
 **Values.** The prompt takes the value in decimal, up to whatever that command allows: most take
 0–255, the one-bit commands (`SNC`, `FLT`, `RNG`, `3-O`, `BMP`, `F-X`, `LFO`, `P&V`) take 0 or 1,
-`WAV` and `F-M` 0–7, the envelope nibbles 0–15, `RUP`/`RDN` 0–31, `SRC` 0–7, `DST` 0–3, and four take
-more than a byte — `MS#` up to 999, `P-W` and `DTN` up to 4095, `POR` up to 16383. A value the command
-cannot hold is clamped to its maximum rather than refused, so what the prompt shows is always what
+`WAV` and `F-M` 0–7, the envelope nibbles 0–15, `RUP`/`RDN` 0–31, `SRC` 0–7, `DST` 0–3, and three take
+more than a byte — `MS#` up to 999, `P-W` up to 4095, `POR` up to 16383. The signed commands take a
+*negative* number as well, written with a leading `-`: `P-S`, `F-S` and `AUT` run −128 to 127,
+`SCA` −7 to 7, and `DTN` −2048 to 2047. A value the command cannot hold is clamped to its maximum
+(or its minimum, for a negative one) rather than refused, so what the prompt shows is always what
 gets written.
 
 The field opens showing the value the command already has, `0` included, and the **first** digit you
@@ -815,9 +818,15 @@ Backing out the last digit leaves the field genuinely empty rather than showing 
 sits where the next digit goes, so the prompt waiting for a value never looks like a prompt waiting
 for a mnemonic.
 
-The prompt takes **digits only** — there is no minus key — and it shows and stores the number the
-player itself reads. For the commands whose effect is a signed number that is not the number you
-have in mind; *Signed operands*, below, gives the conversion for each of them.
+**Signed values.** For the commands whose operand is a signed number the prompt takes the number
+itself, minus sign and all: `AUT -20` is the −20 the manual talks about, and the editor writes the
+field the player reads for it. `-` is the only key besides the digits the value prompt takes; on an
+unsigned command it does nothing. Pressing `-` starts a fresh number, and the digits that follow
+build its magnitude — up to the command's negative limit (`-128`, `-7` or `-2048`). The first digit
+of a new number replaces both the value and its sign, as it replaces a value everywhere else, and
+backing the last digit out empties the field and drops the sign. The grid shows these operands
+signed as well, so a tune's `AUT 246` reads as `AUT -10`. *Signed operands*, below, has the ranges
+and the bit patterns the player actually reads.
 
 **Writing `TEM` is the one that catches people out.** The first `RETURN` chooses the mnemonic and the
 second writes the value: the head shows you where you are, and once you have taken the mnemonic the
@@ -948,33 +957,38 @@ it.
 
 ### Signed operands, and how they are written
 
-Seven commands mean a *signed* number — a sweep that can go either way, a detune, a transpose — and
-the prompt writes the field the player reads rather than the number you have in mind. The four that
-are a plain byte work exactly as a signed byte does: **256 + the value**.
+Seven commands mean a *signed* number — a sweep that can go either way, a detune, a transpose — but
+only five of them are a plain signed number: `P-S`, `F-S`, `AUT`, `SCA` and `DTN`. The prompt takes
+those as the number itself, minus sign included, and the editor writes the field the player reads:
+two's complement, so a negative value is the top half of the field — **256 + the value** for a byte,
+**4096 + the value** for `DTN`.
 
 | commands | what the prompt takes | examples |
 |---|---|---|
-| `P-S`, `F-S`, `AUT` | 0-255 | `F-S 3` opens the filter 3 a jiffy and `F-S 253` closes it at the same rate; `AUT 20` brightens the high notes and `AUT 236` darkens them; `P-S 2` widens the pulse and `P-S 254` narrows it |
-| `SCA` | 0-7 up, 249-255 down | `SCA 3` multiplies the modulation by 8, `SCA 253` divides it by 8 |
-| `DTN` | 0-4095, a 12-bit signed field | **4096 + the value** here: `DTN 256` is 256 sharp, `DTN 3840` is 256 flat, and `DTN 2048` is the -2048 floor |
+| `P-S`, `F-S`, `AUT` | -128 to 127 | `F-S 3` opens the filter 3 a jiffy and `F-S -3` closes it at the same rate; `AUT 20` brightens the high notes and `AUT -20` darkens them; `P-S 2` widens the pulse and `P-S -2` narrows it |
+| `SCA` | -7 to 7 | `SCA 3` multiplies the modulation by 8, `SCA -3` divides it by 8 |
+| `DTN` | -2048 to 2047, a 12-bit signed field | `DTN 256` is 256 sharp, `DTN -256` is 256 flat, and `DTN -2048` is the floor |
 | `TPS`, `RTP` | 0-255 | not a sign at all but a packed interval: `TPS 176` is +95, `TPS 15` is -95, `RTP 91` is "no change" |
 
-The rule for a byte is **`256 + the value`**, which makes the negative half of the range the top half:
--1 is 255, -10 is 246, -128 is 128. `DTN` is twelve bits, so the same idea with 4096 instead of 256;
-and `TPS`/`RTP` are not signed numbers at all but three fields packed into one byte, which *How a
-transpose operand is built* below decodes into an interval.
+The file's rule for a signed byte is **`256 + the value`**, which makes the negative half of the
+range the top half: -1 is written 255, -10 is 246, -128 is 128. `DTN` is twelve bits, so the same
+idea with 4096 instead of 256 — -1 is 4095, -256 is 3840, -2048 is 2048. `TPS`/`RTP` are not signed
+numbers at all but three fields packed into one byte, which *How a transpose operand is built* below
+decodes into an interval.
 
-The byte-wide ones in one line, for the values you are most likely to want:
+The grid shows a signed command's operand signed as well, so `P-S -5` on the screen is the pair the
+file holds as `P-S 251`. In the file the byte-wide ones read, for the values you are most likely to
+meet:
 
 | value | -128 | -64 | -16 | -10 | -3 | -1 | 0 | +1 | +3 | +10 | +127 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| write | 128 | 192 | 240 | 246 | 253 | 255 | 0 | 1 | 3 | 10 | 127 |
+| byte | 128 | 192 | 240 | 246 | 253 | 255 | 0 | 1 | 3 | 10 | 127 |
 
-Everything else on the grid is a plain count, and the prompt clamps a too-large value to the
-command's own maximum rather than refusing it — so what the prompt shows is always what gets
-written. Two ways to get a value right without doing arithmetic: open a line that already carries
-the value you want (the prompt shows the number that line holds, and taking it writes the same pair
-back), or copy the line from a tune that already sounds the way you want.
+Everything else on the grid is a plain count. A signed command is held to its own range: `P-S`,
+`F-S` and `AUT` from -128 to 127, `SCA` from -7 to 7, `DTN` from -2048 to 2047 — a value past an end
+is clamped to that end rather than refused, so what the prompt shows is always what gets written.
+Opening a line that already carries a value shows it (signed, for these five) and taking it writes
+the same pair back, whatever arithmetic the field itself needs.
 
 ### Tempo — `TEM`, `UTL`
 
@@ -1271,7 +1285,7 @@ PNT 12
 |---|---|---|
 | `WAV` | 0-7 | which of the SID's waveforms the voice uses. The value is a **bitmask** — 1 triangle, 2 sawtooth, 4 pulse, added together — except that 0, which no combination can make, stands for noise: so 3 is triangle plus sawtooth, 5 pulse plus triangle, 6 pulse plus sawtooth and 7 all three |
 | `P-W` | 0-4095 | pulse width, a 12-bit value. 2048 is a square wave; towards 0 or 4095 the pulse thins out, and at the ends there is almost nothing to hear |
-| `P-S` | 0-255, as a signed byte | pulse-width **sweep**: added to the width every jiffy, positive widening and negative narrowing, and it keeps going until something changes it |
+| `P-S` | -128 to 127 | pulse-width **sweep**: added to the width every jiffy, positive widening and negative narrowing, and it keeps going until something changes it |
 | `PVD` | 0-127 | pulse-width vibrato depth |
 | `PVR` | 0-127 | pulse-width vibrato rate |
 | `SNC` | 0 or 1 | oscillator sync |
@@ -1290,7 +1304,7 @@ line out of it.
 `P-W` only means something on a pulse waveform. It is the width of the pulse, so 2048 is an even
 square wave and the further you move from the middle the thinner and more nasal the tone. `P-S` is
 the classic moving-pulse effect: the width walks by that much every jiffy, so `P-S 2` creeps upwards
-and `P-S 254` creeps back down (254 being -2), a small value gives a slow, wide sweep and 8 or more
+and `P-S -2` creeps back down, a small value gives a slow, wide sweep and 8 or more
 the fast shimmer of a dance lead. `PVD`/`PVR` are the gentler version of the same
 thing — depth and rate of a vibrato applied to the *width* rather than the pitch, which is what makes
 a held lead sound alive without going out of tune.
@@ -1403,7 +1417,7 @@ single pair.
 | `VRT` | 0-127 | vibrato rate: how many jiffies each step of the swing takes |
 | `POR` | 0-16383 | portamento: the pitch slides into a new note instead of jumping to it. The operand is the step size — how far the frequency moves each jiffy |
 | `P&V` | 0 or 1 | keeps the vibrato running during a portamento slide |
-| `DTN` | 0-4095, as a 12-bit signed field | detune: a fixed offset to the whole voice, in the player's frequency units, so a second voice on the same line drifts a little sharp or flat of the first. `256` is 256 sharp, `3840` is 256 flat |
+| `DTN` | -2048 to 2047 | detune: a fixed offset to the whole voice, in the player's frequency units, so a second voice on the same line drifts a little sharp or flat of the first. `256` is 256 sharp, `-256` is 256 flat |
 | `TPS` | 0-255, the format's **packed** interval | transpose: every later note moves by a number of semitones, until the next `TPS` |
 | `RTP` | 0-255, the format's **packed** interval | transpose relative to the note before it |
 
@@ -1425,7 +1439,7 @@ going during the slide. Because it is a step per jiffy, a slide takes twice as l
 value.
 
 `DTN` shifts the whole voice, so two voices playing the same line with opposite small detunes give
-the classic chorus: `DTN 256` on one and `DTN 3840` (which is -256) on the other thickens a single
+the classic chorus: `DTN 256` on one and `DTN -256` on the other thickens a single
 line into two. Small values are the ones to start with — around **50** is a gentle chorus near middle
 C, and a value large enough to reach a quarter tone is a different, far more sour effect. `TPS`
 transposes everything after it, which is how a tune changes key for a last chorus; `RTP` works from the
@@ -1544,8 +1558,8 @@ POR 40
 |---|---|---|
 | `F-M` | 0-7 | filter mode, a bitmask: 1 low-pass, 2 band-pass, 4 high-pass, added together for combinations, 0 for off |
 | `F-C` | 0-255 | cutoff frequency |
-| `F-S` | 0-255, as a signed byte | cutoff **sweep**: added to the cutoff every jiffy |
-| `AUT` | 0-255, as a signed byte | key-follow: the cutoff is derived from the note's own pitch, and this offsets the result, so `20` is brighter and `236` (which is -20) darker |
+| `F-S` | -128 to 127 | cutoff **sweep**: added to the cutoff every jiffy |
+| `AUT` | -128 to 127 | key-follow: the cutoff is derived from the note's own pitch, and this offsets the result, so `20` is brighter and `-20` darker |
 | `RES` | 0-15 | resonance: the peak at the cutoff |
 | `FLT` | 0 or 1 | routes **this voice** through the filter |
 | `F-X` | 0 or 1 | routes the external audio input through the filter |
@@ -1564,11 +1578,11 @@ decides which voices are fed into it. That is why a filtered bass and an unfilte
 the bass lane carries `FLT 1` and the lead lane `FLT 0` — but they share one cutoff.
 
 `F-S` is the classic filter sweep, drifting the cutoff by that much every jiffy until something
-changes it: `F-S 3` opens, `F-S 253` closes, and the bigger the number the faster it travels. Values
+changes it: `F-S 3` opens, `F-S -3` closes, and the bigger the number the faster it travels. Values
 much past 10 either run away or wrap the cutoff round the top of its range, which sounds like a click
 rather than a sweep. `AUT` is key-follow: it sets the cutoff from the note's own pitch, so high notes
 come out brighter than low ones, and the operand offsets that whole curve — `AUT 20` a little brighter
-everywhere, `AUT 236` (which is -20) a little darker. It is what keeps a bass line from disappearing
+everywhere, `AUT -20` a little darker. It is what keeps a bass line from disappearing
 behind a lead. Resonance is the character of the sweep, and a lot of it is loud — drop `VOL` when you
 raise `RES`.
 
@@ -1603,16 +1617,16 @@ aimed at all three voices independently — which is why it takes several comman
 | `RDN` | 0-31 | with `LFO 0`: how much it falls each jiffy. With `LFO 1`: how many jiffies it stays low (0 means 32 in pulse mode) |
 | `MAX` | 0-255 | the top of the range: the ceiling the climb turns round at, and the level a pulse sits at when it is high. **0 switches the effect off** |
 | `SRC` | 0-2 | what a voice reads: 0 the software oscillator above, 1 the chip's own oscillator 3 output, 2 its envelope 3 output. Nothing above 2 is a source — the player reads a three-byte table and walks off its end |
-| `SCA` | 0-7 up, 249-255 down | how much of that reading the voice takes, as a shift: each step up doubles it, each step down halves it, 3 is eight times and 253 an eighth |
+| `SCA` | -7 to 7 | how much of that reading the voice takes, as a shift: each step up doubles it, each step down halves it, 3 is eight times and -3 an eighth |
 
-`SCA` is a signed byte like the sweeps, so the down half of the range is `256 + the value`: 255 is -1
-and halves the reading, 254 is -2 and quarters it, and so on. The steps are powers of two and therefore
-not evenly spaced in effect, which is why the table is worth having:
+`SCA` is a signed value like the sweeps, but its down half only goes to -7: -1 halves the reading,
+-2 quarters it, and so on. The steps are powers of two and therefore not evenly spaced in effect,
+which is why the table is worth having:
 
 | operand | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|---|
 | multiplies the reading by | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 |
-| operand, going down | — | 255 | 254 | 253 | 252 | 251 | 250 | 249 |
+| operand, going down | — | -1 | -2 | -3 | -4 | -5 | -6 | -7 |
 | divides the reading by | — | 2 | 4 | 8 | 16 | 32 | 64 | 128 |
 | `DST` | 0-3 | where the voice adds it: 0 nowhere, 1 to its frequency, 2 to its pulse width, 3 to the filter cutoff |
 
@@ -2110,7 +2124,7 @@ recording, mute and solo, and editing the tune's description text. They are abse
 different reasons, and it is worth being straight about which is which:
 
 - **Room.** `musedit` is one of the largest tasks on the machine — 64 resident code pages
-  plus five overlay pieces (5.4 KB) in `musedit.ovl` sharing a 2,304-byte window — and the
+  plus five overlay pieces (5.8 KB) in `musedit.ovl` sharing a 2,304-byte window — and the
   pool it loads into has only 8 pages to spare with `sid.lib` loaded. A
   raw event view, a sections map, a clipboard for blocks, a text editor for the description and a
   jam recorder are all things the file would allow; each is another screen and several hundred
@@ -2168,8 +2182,9 @@ Three notes on the numbers:
 
 - **`WAV` and `F-M` are written as the numbers those commands take.** `WAV` 4 is pulse, 1 is triangle
   and 2 is sawtooth; `F-M` 1 is low-pass, 2 band-pass, 4 high-pass, and 3 is low-pass plus band-pass.
-- **The signed fields are the value you type**, so `AUT 246` is -10, `AUT 236` is -20 and `AUT 216` is
-  -40; the *Signed operands, and how they are written* section above has the rest of the pattern.
+- **The signed fields are written as signed values**, which is what the grid shows and what you type:
+  `AUT -10`, `AUT -20`, `AUT -40`. The *Signed operands, and how they are written* section above has
+  the ranges.
 - **`TPS` is the packed interval**, not a semitone count: `TPS 14` is no transpose, `TPS 12` is an octave
   up, `TPS 179` is an octave down and `TPS 126` is seven semitones up; *How a transpose operand is built*
   above shows how each of those is assembled from the three fields in the byte. `DTN` beside it is a
@@ -2226,20 +2241,20 @@ mistake: the note is heard through its decay.
 | DEFAULT | – | 0 | 0 | 0 | 0 |
 | VIOLIN | – | – | – | – | – |
 | CELLO | – | – | – | – | – |
-| BASS (pluck) | 1 | 246 | 9 | 1 | – |
-| HARP | 3 | 255 | 15 | 1 | – |
+| BASS (pluck) | 1 | -10 | 9 | 1 | – |
+| HARP | 3 | -1 | 15 | 1 | – |
 | BANJO | 2 | 3 | 12 | 1 | 5 |
-| MANDOLIN | 4 | 236 | 12 | 1 | – |
-| BAZOOKI | 4 | 236 | 12 | 1 | 5 |
-| LUTE | 1 | 216 | 15 | 1 | – |
-| KOTO | 1 | 246 | 15 | 1 | 20 |
-| SITAR | 4 | 236 | 15 | 1 | 5 |
+| MANDOLIN | 4 | -20 | 12 | 1 | – |
+| BAZOOKI | 4 | -20 | 12 | 1 | 5 |
+| LUTE | 1 | -40 | 15 | 1 | – |
+| KOTO | 1 | -10 | 15 | 1 | 20 |
+| SITAR | 4 | -20 | 15 | 1 | 5 |
 | FLUTE | – | – | – | – | – |
 | PICCOLO | – | – | – | – | – |
 | RECORDER-ALTO | – | – | – | – | – |
 | CLARINET | – | – | – | – | – |
-| OBOE | 2 | 236 | 15 | 1 | – |
-| BASSOON | 2 | 236 | 15 | 1 | – |
+| OBOE | 2 | -20 | 15 | 1 | – |
+| BASSOON | 2 | -20 | 15 | 1 | – |
 | BAGPIPE | – | – | – | – | – |
 | HARMONICA | – | – | – | – | – |
 | ACCORDION | – | – | – | – | – |
@@ -2312,7 +2327,7 @@ and only the bells use it.
 
 - **The plucked strings** — `BASS`, `HARP`, `BANJO`, `MANDOLIN`, `BAZOOKI`, `LUTE` — are one recipe:
   `SUS 0` with a decay of 8 to 10, and `PNT 1` so the gate is held for the note's whole length and the
-  note dies of its own decay rather than of the release. `BASS` adds a low-pass with `AUT 246`, `HARP`
+  note dies of its own decay rather than of the release. `BASS` adds a low-pass with `AUT -10`, `HARP`
   and `LUTE` are that envelope on a triangle, and `KOTO` is the same envelope on a narrow pulse
   (`P-W 300`).
 - **The winds** — `FLUTE`, `PICCOLO`, `RECORDER-ALTO`, `CLARINET`, `OBOE`, `BASSOON` — hold a high
@@ -2343,7 +2358,7 @@ WAV 4
 P-W 100
 P-S 10
 F-M 4
-AUT 236
+AUT -20
 RES 15
 FLT 1
 F-S 5

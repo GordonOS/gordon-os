@@ -167,14 +167,24 @@ def decode_cmd(cmd, opt):
     return MARK["F-M" if opt & 0x1F == 0x17 else "WAV"], opt >> 5
 
 
+SIGNED_BYTE = ("P-S", "F-S", "AUT", "SCA")
+
+
 def command_name(cmd, opt):
-    """The text the grid draws for a command pair, or None when it draws nothing."""
+    """The text the grid draws for a command pair, or None when it draws nothing.
+
+    The signed commands print the number they mean: a signed byte's top half is
+    256 + v and DTN's is 4096 + v, as the editor's grid shows them."""
     ident, value = decode_cmd(cmd, opt)
     if not ident:
         return None
     name = NAMES[ident]
     if ident in NO_VALUE:
         return name
+    if name in SIGNED_BYTE and value >= 128:
+        value -= 256
+    elif name == "DTN" and value >= 2048:
+        value -= 4096
     return "%s  %d" % (name, value)
 
 

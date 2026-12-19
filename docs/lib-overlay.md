@@ -37,8 +37,8 @@ whole system runs in 112 of the pool's 115 pages at the speed of its resident co
 
 **`musedit` is the other user.** The editor ([musedit.md](musedit.md)) keeps its resident
 core (the walk, the drawing, the undo stack, the image primitives and its 64 code pages)
-in the image and five pieces in `musedit.ovl` (5,564 B; the largest is 1,706 B, leaving
-598 B of the window for the next piece) behind one 2,304-byte window: the
+in the image and five pieces in `musedit.ovl` (5,891 B; the largest is 2,033 B, leaving
+271 B of the window for the next piece) behind one 2,304-byte window: the
 note edits, the row deletes and armed duration, the command picker with its bar prompt and
 link, startup and the tune file, and playback with its dots. Editing and playback need not
 be resident together, the idle pass calls only resident code (the playback tick enters its
