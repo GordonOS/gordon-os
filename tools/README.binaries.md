@@ -264,17 +264,17 @@ Key features:
   the format has, jumps by bar, undo/redo — and `SHIFT`+`S` writes the tune back.
   The score is a 64 KB scratch copy in the REU filesystem, so it can be far longer
   than the 64 KB the original Sidplayer had to share with its own editor. Its cold
-  code rides in `musedit.ovl`, five overlay pieces sharing one 2,304-byte window. Sixteen
+  code rides in `musedit.ovl`, five overlay pieces sharing one 2,304-byte window. Eighteen
   tunes ship to try it on, including `ringmod`, `syncmod`, `layla` and `daytrip`,
-  and three six-voice pairs — `axelf`, `jmsbnd` and `fuguegm`, each with its `.str` right
-  channel — which `run sidplay <tune>` plays on **two SID chips**. `run sidplay
+  and five six-voice pairs — `axelf`, `jmsbnd`, `fuguegm`, `cpcts12` and `cpcts04`, each
+  with its `.str` right channel — which `run sidplay <tune>` plays on **two SID chips**. `run sidplay
   <tune>` plays any of them without the editor — see
   the [tune editor guide](docs/musedit.md)
 - **Two SID chips** - `sid.lib` plays the two halves of a six-voice tune at once:
   `<name>.mus` on `$D400` and `<name>.str` on a second chip at `$DE00`, one stream
   resident and the other waiting in its own REU shadow, swapped between jiffies so
-  both stay in step. `run sidplay <tune>` picks a pair up automatically (three ship:
-  `axelf`, `jmsbnd`, `fuguegm`), `1 0 0 5` **mirrors** one tune onto both chips from
+  both stay in step. `run sidplay <tune>` picks a pair up automatically (five ship:
+  `axelf`, `jmsbnd`, `fuguegm`, `cpcts12`, `cpcts04`), `1 0 0 5` **mirrors** one tune onto both chips from
   a single stream, and `1 0 0 6` plays a pair's right half on the second chip alone.
   On a one-chip machine a forced pair reports `? no sid2` and the auto path plays the
   left channel. `run hnydemo` shows it off: a holiday tree with asterisk snow and a

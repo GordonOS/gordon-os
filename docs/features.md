@@ -271,7 +271,7 @@ See [lib-gfx.md](lib-gfx.md).
 - **A tune can be stereo.** A `.mus` beside its own `.str` is a *pair*: two
   independent streams played at once, one per SID chip — the first at `$D400`, the second
   at `$DE00` — each with its own clock, its own `FLG` and its own `MS#`. `run sidplay
-  axelf` plays the bundled pairs (`axelf`, `jmsbnd`, `fuguegm` and `cpcts12`), and `musedit` edits and auditions both halves of one,
+  axelf` plays the bundled pairs (`axelf`, `jmsbnd`, `fuguegm`, `cpcts12` and `cpcts04`), and `musedit` edits and auditions both halves of one,
   with `V` switching halves and keeping your place.
 - **`musedit` edits those tunes on the machine**: a three-voice grid with the note and its
   duration on one row, a playhead that follows the music line by line through the kernel's
@@ -360,7 +360,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | **Other** | `maze` (re-runnable), `clock`, `sidplay`, `musedit` (the tune editor) |
 | **Animation** | `granim` — a full-screen animation played from the REU filesystem (`.anm` chunks plus a manifest). The bundled film is 360 multicolour frames at 24 fps, 15 seconds, a greyscale conversion of *Caminandes 1: "Llama Drama"* (credit in [../NOTICE](../NOTICE)). `+`/`-` change the rate, SPACE pauses, `q` exits |
 | **Libraries** | the fourteen in section 5 |
-| **Data** | charsets, sprite sheets, banners, sixteen tunes in `music/`, and the animation chunks under `assets/anim/` |
+| **Data** | charsets, sprite sheets, banners, eighteen tunes in `music/`, and the animation chunks under `assets/anim/` |
 
 ## 13. The kernel interface
 
