@@ -20,6 +20,34 @@
 
 # FIXED BUGS
 
+## Bug #256 — `musedit` drew a `REL` command as `DCY`, and editing it rewrote the pair as `DCY` 🔴 ✅ FIXED (2026-12-19)
+
+**Symptom.** A tune with a `REL` pair in a voice showed `DCY` on the grid with the same number,
+and pressing `C` on that line opened the prompt on `DCY`; writing it back replaced the pair's
+option byte `(v<<4)|$08` with `(v<<4)|$00`, turning the release into a decay. Playback was
+unaffected — the player still played the REL — so only reading and editing the tune showed it.
+
+**Root cause.** `muDecOpt` routes the `$01` family by `opt & $07`. `REL` is `(v<<4)|$08`, whose
+low three bits are `000` just as `DCY`'s `(v<<4)|$00` are, and the decoder had no test for bit 3:
+every option with low three bits clear fell through to `MU_MN_DCY`. The player distinguishes them
+by shifting bit 3 into carry (`ro_nnnn0000_DCY`'s `lsr`, then `bcs CombineReleaseSus`).
+
+**Fix.** The `$01` fall-through now masks bit 3 and shifts it to 2, adding it to `MU_MN_DCY`: DCY
+stays 28 and REL becomes 30. `muObjEnc` already encoded both correctly; `muDecOpt` now reads them
+back as what they are, so the grid, `C`, `SHIFT`+`C` and `SHIFT`+`INST/DEL` treat a REL pair as
+REL. The extra bytes were paid for inside the same code page by testing bit 7 of `muSopt` with
+`bmi` in `moAtk` instead of `and #$80 / beq`. An assert pins `MU_MN_REL - MU_MN_DCY == 2`.
+
+**Rule.** A decoder that branches on a masked subset of bits must test every bit that the encoder
+or the player uses to separate two commands sharing that subset: `opt & $07` cannot tell
+`aaaa0000` from `aaaa1000`. A gate that sweeps the encoder only cannot catch a decoder that reads
+the pair back as another command.
+
+**Tests.** `tests/py65/musedit_decode.py` runs the assembled `muLnDec` under py65 over all 256
+options of the `$01` family (checking the 16 REL and 16 DCY values as well as the names), all 20
+exact command bytes x 256 options and the packed P-W/DTN/POR commands against `gen-mus.py`'s
+decoder.
+
 ## Bug #255 — after a cut or a paste the editor's cursor could sit outside its window, and its blink inverted 8 bytes of whatever memory that row's address hit 🔴 ✅ FIXED (2026-12-18)
 
 **Symptom.** In `edit`, a paste that carried the cursor several lines below the window (or a

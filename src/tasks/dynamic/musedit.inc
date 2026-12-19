@@ -345,6 +345,7 @@
 .const MQ_WIDE      = MU_MN_COUNT // where mqOptB's second block starts: one per id
 .assert "every id has a menu entry", MU_MN_LAST == MU_MN_COUNT ? 1 : 0, 1
 .assert "the mnemonic block fits one page of the file", (MU_MN_COUNT * MU_MN_FIELD) <= 256 ? 1 : 0, 1
+.assert "REL sits two ids above DCY (the decoder steps between them)", (MU_MN_REL - MU_MN_DCY) == 2 ? 1 : 0, 1
 .const MU_WIN_PAGES  = 9       // the window service: NINE 256-byte, page-aligned
                                //   windows -- 0-2 are the editor's, one per voice,
                                //   3-5 are the player's for its left stream and 6-8
@@ -2906,7 +2907,11 @@ moChain:
     beq moWav
     cmp #$03
     beq moSwS
-    lda #MU_MN_DCY               // opt & 7 == 0: DCY
+    lda muSopt                  // opt & 7 == 0: DCY, or REL when bit 3 is set
+    and #$08
+    lsr
+    lsr
+    adc #MU_MN_DCY              // 0 = DCY, 2 = REL (carry is clear: LSR of 0 or 8)
     jmp moNib
 moOneS:
     jmp moOne
@@ -2939,14 +2944,13 @@ moPair6:                    // DEF or VOL
 moDef2:
     lda #MU_MN_DEF
     jmp moNib
-moAtk:                      // ATK or SUS: bit 7 says which
+moAtk:                      // ATK or SUS: bit 7 says which (LDA sets N from it)
     lda muSopt
-    and #$80
-    beq moAtk2
-    lda #MU_MN_SUS
-    jmp moNib
-moAtk2:
+    bmi moAtkSus
     lda #MU_MN_ATK
+    jmp moNib
+moAtkSus:
+    lda #MU_MN_SUS
     jmp moNib
 moWav:                      // opt & 7 == 7: WAV, F-M, or the 1111 group
     lda muSopt
