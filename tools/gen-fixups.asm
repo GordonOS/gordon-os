@@ -2747,7 +2747,7 @@
     }
     .word $FFFF
 
-// --- musedit - KF_TAKES_ARGS + KF_NOT_EVICTABLE ($49) - the tracker-style .mus editor; declares ZP $0B-$EA (224 bytes: the state the walk, the draw and the key loop touch most, which is what keeps its code image inside the pool) and leaves $02-$0A to sid.lib's scratch; libMask $21A2 (filesys + sid + overlay lazy, sprite + mouse eager); the screen, the layout and the eight-octave piano are drawn with the routed fixed-cell writers; five overlays in one 2304-byte window (the note edits, the row deletes and armed duration, the command picker/bar prompt/link, startup and the tune file, playback and the dots) ---
+// --- musedit - KF_TAKES_ARGS + KF_NOT_EVICTABLE ($49) - the tracker-style .mus editor; declares ZP $0B-$EA (224 bytes: the state the walk, the draw and the key loop touch most, which is what keeps its code image inside the pool) and leaves $02-$0A to sid.lib's scratch; libMask $23A2 (filesys + sid + overlay lazy, sprite + mouse eager); the screen, the layout and the eight-octave piano are drawn with the routed fixed-cell writers; five overlays in one 2304-byte window (the note edits, the row deletes and armed duration, the command picker/bar prompt/link, startup and the tune file, playback and the dots) ---
 .var museditBase     = LoadBinary("../tasks-out/temp/musedit.base.bin")
 .var museditShift    = LoadBinary("../tasks-out/temp/musedit.shift.bin")
 .var museditCheck    = LoadBinary("../tasks-out/temp/musedit.check.bin")

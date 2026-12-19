@@ -29,7 +29,6 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from py65overlay import ORIGIN_PAGE, TaskFile  # noqa: E402
 
 TF = TaskFile(ROOT, "musedit", "musedit")
-DBG = os.path.join(ROOT, "tasks-out", "temp", "musedit.base.dbg")
 
 MU_OBJNEG = 174                 # MU_POP_HOV+1: the prompt's sign byte in the instance buffer
 DATA_PTR = 0xF1
@@ -49,17 +48,6 @@ def check(name, cond, detail=""):
     if not cond:
         fails += 1
 
-
-# --- the ZP labels the test sets: the assembler's debug symbols ---
-def symbol(name):
-    for line in open(DBG, encoding="utf-8", errors="replace"):
-        parts = line.strip().split(",")
-        if len(parts) > 3 and parts[1].startswith("$") and parts[2] == name:
-            return int(parts[1][1:], 16)
-    raise SystemExit("musedit_transpose: %s is not in %s" % (name, DBG))
-
-
-MU_OBJID, MU_OBJVAL, MU_OBJVALHI = symbol("muObjId"), symbol("muObjVal"), symbol("muObjValHi")
 
 # --- place the code and the CMD overlay, relocated like the loader does ---
 delta = BASE_PAGE - ORIGIN_PAGE
@@ -98,6 +86,18 @@ if len(dec_hits) != 1 or len(enc_hits) != 1:
     sys.exit(1)
 DEC = PAGE + dec_hits[0]
 ENC = WIN + enc_hits[0]
+
+# The ZP cells the test sets come out of the routine's own operands: `lda muObjVal`
+# and `ldy muObjId` are in the signature above, and muObjValHi is the store the
+# packer finishes with (sta muObjVal / lda #0 / sta muObjValHi / rts).
+MU_OBJVAL = base_ov[enc_hits[0] + 1]
+MU_OBJID = base_ov[enc_hits[0] + 14]
+hi_hits = [i for i in range(len(base_ov) - 6)
+           if base_ov[i] == 0x85 and base_ov[i + 1] == MU_OBJVAL
+           and base_ov[i + 2:i + 5] == bytes([0xA9, 0x00, 0x85]) and base_ov[i + 6] == 0x60]
+hi_cells = sorted({base_ov[i + 5] for i in hi_hits})
+check("the packer's zero-high store names one muObjValHi cell", len(hi_cells) == 1, repr(hi_hits))
+MU_OBJVALHI = hi_cells[0] if hi_cells else 0
 
 mpu.memory[DATA_PTR] = INST & 0xFF
 mpu.memory[DATA_PTR + 1] = INST >> 8
