@@ -9,7 +9,66 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the tenth preview.
+Latest release: `v1.2pr` — the eleventh preview.
+
+---
+
+## v1.2pr — 2026-12-19 (preview release 11)
+
+Everything since `v1.2-preview-8`: two more two-chip Bach transcriptions (`cpcts12`,
+Contrapunctus XII rectus, and `cpcts04`, Contrapunctus IV from *The Art of Fugue*), and
+**`bchdemo`** — a task that plays `cpcts04` on both SID chips and draws it as a
+four-lane roll driven by what the player itself publishes, with a caption line the tune
+writes itself through the `FLG` command. `ver` still prints `v1.2pr`, `TASK_ABI` is
+still **9** and the kernel is unchanged; `bchdemo.tsk` is new, the two transcriptions
+ship in `music/`, and both REU images re-seeded (176 files, 4,014,106 bytes).
+
+**The tunes** (`run sidplay cpcts12` / `run sidplay cpcts04`, [docs/sidplay.md](docs/sidplay.md))
+
+- **`cpcts12`** — *Contrapunctus XII rectus a 4*, 56 bars, `TEM $C0`, transcribed from
+  the four-staff score and arranged for two SID chips the way `sidplay` reads a pair:
+  voices 1 and 2 play on both halves, voice 3 in the `.mus` (left chip), voice 4 in
+  the `.str` (right chip)
+- **`cpcts04`** — *Contrapunctus IV a 4* from *The Art of Fugue*, 138 bars, `TEM $48`
+  (an eighth is 9 jiffies); the upper pair is shared and coloured per chip — the
+  right-hand soprano detuned a hair sharp (`DTN 40`, about +9 cents at A4) and the
+  left-hand alto with a gentle vibrato (`VRT 5` / `VDP 7`, 5 Hz) — and the bass is a
+  saw+pulse (`WAV 6`, `P-W $800`); 21 `FLG` commands mark the landmarks of the fugue
+- the REU filesystem carries both pairs with their `.str` right channels
+
+**`bchdemo`** (`run bchdemo`, [docs/quick-start.md](docs/quick-start.md)) — 3,142 bytes
+of code, 363 fixups, **58 of the pool's 115 pages** (code 13 + `gfx.lib` 25 + `sid.lib`
+17 lazy + 3 `kMalloc`)
+
+- the roll: four lanes (soprano, alto, tenor, bass), **40 one-pixel pitch lines each**
+  drawn with nine 8-byte glyphs through `kPrintGlyphAt`; one column is an eighth, 40
+  columns (five bars) a wrap, and each wrap wipes the columns ahead of the sweep, one a
+  frame
+- the clock is the player's own: the sweep advances on `SID_POS_TICK`, the bar and beat
+  come from `sidMeasure`, and a 138-bar progress ruler sits under the roll
+- the caption line (row 24) is the tune talking: `bchdemo` follows `sidFlag` (the
+  `.mus` half) and `sidFlag2` (the bass's `.str` half) and prints the caption of each
+  `FLG` code in that voice's own colour, white for an episode or a chord
+- the four parts are walked out of the two tune files as the sweep reaches them
+  (`kReuDmaRange`) — a pair's per-voice playhead offsets cannot be used, because the
+  two streams tick in turn and overwrite the published block every jiffy
+- the tune plays once: the last screen is held three seconds after the player child
+  exits, and the demo leaves by itself (`q` leaves at once)
+- the bar, beat and progress marker have their own colour (`BCH_BARCOL`, light green)
+
+**Documentation**
+
+- [docs/quick-start.md](docs/quick-start.md) and both READMEs: the two new tunes and
+  `bchdemo`, with a screenshot ([docs/img/bchdemo.png](docs/img/bchdemo.png)) and what
+  it showcases
+- [docs/lib-sid.md](docs/lib-sid.md): the `FLG` channel's worked example
+- [NOTICE](NOTICE): `cpcts04`'s structural analysis
+  ([teoria.com](https://www.teoria.com/en/articles/kdf/IV/index.php), Jose Rodriguez
+  Alvira), which the `FLG` landmarks follow
+- [docs/architecture.md](docs/architecture.md), [docs/development.md](docs/development.md),
+  [docs/features.md](docs/features.md),
+  [docs/dynamic-libraries.md](docs/dynamic-libraries.md) and both binaries files carry
+  the new task and the two transcriptions; the call inventories were regenerated
 
 ---
 
@@ -643,5 +702,6 @@ so the tag and the banner agree.
 | `v1.2-preview-6` | 2026-12-17 | Prolog file streams, strings, block comments and `dungeon.pl`; `dir` access letters and hidden files, `attrib +h/-h`; a waiting `kIpcPick` in `ipc.lib`; `ver` prints `v1.2pr` |
 | `v1.2-preview-7` | 2026-12-18 | the editor's document, line index, clipboard and undo history in hidden REU working files (4,096 lines, 64 KB), undo and redo, a font per extension (`fonts.map`); the clock's AM/PM fix and 24-hour `time`; `gortris` a pool page lighter (52); the build's three py65 shares; the REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-8` | 2026-12-19 | `musedit` in five overlays sharing a 2,304-byte window (64 code pages, 107 pool pages), the command picker as a popup list worked by keyboard or pointer, signed operands, `TPS`/`RTP` as semitone counts; `REL` decoded as `REL` (Bug #256); three new py65 tests; the REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-9` | 2026-12-19 | two more two-chip Bach transcriptions (`cpcts12` Contrapunctus XII rectus, 56 bars; `cpcts04` Contrapunctus IV from *The Art of Fugue*, 138 bars, 21 `FLG` landmarks) and **`bchdemo`** (58 pool pages): the tune drawn from the player's own published clock as a four-lane, 40-line roll, with a caption line the tune drives through `FLG`; both REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
