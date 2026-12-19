@@ -36,8 +36,8 @@ holds the pocket-by-pocket survey these figures come from.
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **56 of 84 used** | a new call is one entry plus one byte in each table — indices 56-83 are free, so nothing has to be relocated first |
-| Pool | 115 pages: `basic` **105** (margin 10), `musedit` **109** (margin 6) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 15,860 B (**12 B** before a 63rd page), `musedit` 18,175 B (**1 B** before a 72nd page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Pool | 115 pages: `basic` **105** (margin 10), `musedit` **111** (margin 4) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Task code | `basic` 15,860 B (**12 B** before a 63rd page), `musedit` 18,535 B (**153 B** before a 74th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -876,7 +876,7 @@ holds them:
 
 | Library | Code | Pages | Shed to drop a page | Gains |
 |---|---:|---:|---:|---|
-| `mouse.lib` | 251 B | **1** | done | `musedit` 109, `grpaint` 68, `mousetest` 8 |
+| `mouse.lib` | 251 B | **1** | done | `musedit` 111, `grpaint` 68, `mousetest` 8 |
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
 | `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 75 → 74, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
@@ -948,7 +948,7 @@ is byte-identical for the existing test sessions, and the lowered ceilings are i
 
 - [ ] Implemented and tested. The two rows that gate the pool (`musedit`, `basic`) and `gortris` are done; the rest are optional.
 
-**Status:** `musedit` (71 pages), `basic` (62 pages) and `gortris` (23 pages, 5,875 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
+**Status:** `musedit` (73 pages), `basic` (62 pages) and `gortris` (23 pages, 5,875 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
 
 **Effort:** Small per task.
 
@@ -1018,10 +1018,10 @@ check it.
   off `musedit`'s load. The loader block has no free byte, so the rewrite would likely
   take resident kernel bytes, and a once-per-load saving nobody notices is not worth them.
 - **`musedit`'s player windows on demand.** Allocating the player's six `kMalloc` pages only
-  while a tune plays would lower `musedit`'s resting footprint from 109 to 103 pages, but a
+  while a tune plays would lower `musedit`'s resting footprint from 111 to 105 pages, but a
   play can start at any moment and takes them back, so nothing else could count on those
   pages while `musedit` is resident. The overlay facility (`overlay.lib`) is what gives a task that room.
-- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,038
+- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 2,070
   fixups but drops validation of the one input the loader cannot trust.
 
 ---

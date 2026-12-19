@@ -285,6 +285,30 @@
 .const MU_LANE_W    = 11
 .const MU_LANE_STEP = MU_LANE_W+1
 
+// --- the mnemonic picker's window ---
+//  It covers the grid band (rows 2-20) with a boxed list of all 49 mnemonics:
+//  three columns of MU_POP_ROWS rows, column-major. A field is MU_POP_FIELD cells
+//  -- a bar cell each side of the mnemonic -- so the reversed selection reads as a bar.
+.const MU_POP_L     = 4       // border columns
+.const MU_POP_R     = 35
+.const MU_POP_T     = MU_GRID_TOP
+.const MU_POP_B     = MU_GRID_BOT
+.const MU_POP_ROWS  = MU_POP_B - MU_POP_T - 1   // 17
+.const MU_POP_FIELD = 6
+.const MU_POP_INNER = MU_POP_R - MU_POP_L - 1   // 30
+.const MU_POP_X0    = 6       // each column's first (bar) cell
+.const MU_POP_X1    = 17
+.const MU_POP_X2    = 28
+.const MU_BOX_H     = $40     // gordon.fnt box-drawing screen codes
+.const MU_BOX_V     = $5D
+.const MU_BOX_TL    = $70
+.const MU_BOX_TR    = $6E
+.const MU_BOX_BL    = $6D
+.const MU_BOX_BR    = $7D
+.assert "the picker's list columns hold every mnemonic", (MU_POP_ROWS * 3 >= MU_MN_COUNT) ? 1 : 0, 1
+.assert "the picker needs three columns", (MU_POP_ROWS * 2 < MU_MN_COUNT) ? 1 : 0, 1
+.assert "the picker's last column fits inside the border", (MU_POP_X2 + MU_POP_FIELD <= MU_POP_R - 1) ? 1 : 0, 1
+
 // --- screen codes and colours ---
 .const MU_SPACE     = $20
 .const MU_C_TEXT    = 1       // white
@@ -6986,14 +7010,16 @@ mqHave:
     lda muSekKind
     bne mqGone                  // the row's event started above: no boundary
     jsr muObjFind               // its offset, by mnemonic and operand
-    bcc mqPick
+    bcc mqPickGo
     jsr muObjTail               // a CALL's row: that run is at the stream's end
-    bcc mqPick
+    bcc mqPickGo
 mqGone:
 mqRefuse:
     jsr muBandRebuild
     lda #M_NO_EVENT
     jmp muMsgGo
+mqPickGo:
+    jmp mqPick
 mqRts:
     rts
 
@@ -7018,12 +7044,223 @@ muBlinkOn:
     jsr kSetCursor              // the only call that keeps every register
     jmp kEnableCursor           // A, Y and kPtr clobbered, so it goes last
 
+// --- the picker's list window ---
+//  The mnemonic step shows a boxed list over the grid band: all 49 mnemonics at
+//  once, MU_POP_ROWS to a column, column-major in the format's own order. The
+//  selected entry is a reversed bar drawn through kBlitCharRev (muPutC with
+//  MU_REVTEXT set), so the bar cells are reverse spaces. The list is drawn once
+//  and a move repaints only the entry that lost the bar and the one that gained it.
+
+// --- mqPos -- A = mnemonic id -> X = the field's left cell, Y = its screen row ---
+//  MU_POP_ROWS is 17, so the column is the quotient and the row the remainder.
+mqPos:
+    sec
+    sbc #1
+    ldx #0
+mqPosLp:
+    cmp #MU_POP_ROWS
+    bcc mqPosDone
+    sbc #MU_POP_ROWS
+    inx
+    jmp mqPosLp
+mqPosDone:
+    tay
+    lda muPopCol,x
+    tax
+    tya
+    clc
+    adc #MU_POP_T+1
+    tay
+    rts
+
+muPopCol:
+    .byte MU_POP_X0, MU_POP_X1, MU_POP_X2
+
+// --- mqAtPut -- print A at (X, Y) without touching the text cursor's state ---
+//  In: A = screen code, X = column, Y = row.
+mqAtPut:
+    sta muTmpL
+    stx muCurCol
+    tya
+    ldy #MU_CURROW
+    sta (dataPtr),y
+    lda muTmpL
+    jmp muPutC
+
+// --- mqBox -- the picker window's border ---
+mqBox:
+    lda #0
+    sta muRevText
+    lda #MU_BOX_TL
+    ldx #MU_POP_L
+    ldy #MU_POP_T
+    jsr mqAtPut
+    lda #MU_BOX_TR
+    ldx #MU_POP_R
+    ldy #MU_POP_T
+    jsr mqAtPut
+    lda #MU_BOX_BL
+    ldx #MU_POP_L
+    ldy #MU_POP_B
+    jsr mqAtPut
+    lda #MU_BOX_BR
+    ldx #MU_POP_R
+    ldy #MU_POP_B
+    jsr mqAtPut
+    ldx #MU_POP_L+1
+mqBoxH:
+    txa
+    pha
+    lda #MU_BOX_H
+    ldy #MU_POP_T
+    jsr mqAtPut
+    pla
+    tax
+    pha
+    lda #MU_BOX_H
+    ldy #MU_POP_B
+    jsr mqAtPut
+    pla
+    tax
+    inx
+    cpx #MU_POP_R
+    bcc mqBoxH
+    ldy #MU_POP_T+1
+mqBoxV:
+    tya
+    pha
+    lda #MU_BOX_V
+    ldx #MU_POP_L
+    jsr mqAtPut
+    pla
+    tay
+    pha
+    lda #MU_BOX_V
+    ldx #MU_POP_R
+    jsr mqAtPut
+    pla
+    tay
+    iny
+    cpy #MU_POP_B
+    bcc mqBoxV
+    rts
+
+// --- mqClearWin -- blank the window's interior (cols L+1..R-1, rows T+1..B-1) ---
+mqClearWin:
+    lda #0
+    sta muRevText
+    lda #MU_POP_T+1
+    sta muTmp2
+mqCwRow:
+    ldy #MU_CURROW
+    lda muTmp2
+    sta (dataPtr),y
+    lda #MU_POP_L+1
+    sta muCurCol
+    ldx #MU_POP_INNER
+mqCwCol:
+    txa
+    pha
+    lda #MU_SPACE
+    jsr muPutC
+    pla
+    tax
+    dex
+    bne mqCwCol
+    inc muTmp2
+    lda muTmp2
+    cmp #MU_POP_B
+    bcc mqCwRow
+    rts
+
+// --- mqCellN -- draw entry A (mnemonic id) plain: blank the field, then the mnemonic ---
+mqCellN:
+    pha
+    jsr mqPos
+    stx muTmpL
+    tya
+    ldy #MU_CURROW
+    sta (dataPtr),y
+    stx muCurCol
+    lda #0
+    sta muRevText
+    ldx #MU_POP_FIELD
+mqCnLp:
+    txa
+    pha
+    lda #MU_SPACE
+    jsr muPutC
+    pla
+    tax
+    dex
+    bne mqCnLp
+    lda muTmpL
+    clc
+    adc #1
+    sta muCurCol
+    pla
+    jmp muMnPrint
+
+// --- mqCellR -- draw entry A reversed: a full bar, then the mnemonic on it ---
+mqCellR:
+    pha
+    jsr mqPos
+    stx muTmpL
+    tya
+    ldy #MU_CURROW
+    sta (dataPtr),y
+    stx muCurCol
+    lda #1
+    sta muRevText
+    ldx #MU_POP_FIELD
+mqCrLp:
+    txa
+    pha
+    lda #MU_SPACE
+    jsr muPutC
+    pla
+    tax
+    dex
+    bne mqCrLp
+    lda muTmpL
+    clc
+    adc #1
+    sta muCurCol
+    pla
+    jmp muMnPrint
+
+// --- mqListOpen -- draw the picker window and highlight the current mnemonic ---
+mqListOpen:
+    jsr mqBox
+    jsr mqClearWin
+    lda #MU_MN_TEM
+    sta muTmp2
+mqLoLp:
+    lda muTmp2
+    jsr mqCellN
+    inc muTmp2
+    lda muTmp2
+    cmp #MU_MN_LAST+1
+    bcc mqLoLp
+    lda muObjId
+    jmp mqCellR
+
+// --- mqListMove -- A = the new id: repaint the old entry plain and the new one reversed ---
+mqListMove:
+    pha
+    lda muObjId
+    jsr mqCellN
+    pla
+    sta muObjId
+    jmp mqCellR
+
 // --- mqPick -- the row-0 prompt: pick the mnemonic, then type the operand ---
 mqPick:
     lda #0
     sta muObjPhase
     sta muObjFresh
     sta muObjEmpty
+    jsr mqListOpen
 mqDraw:
     jsr muBlinkOff              // the repaint below must not race a live block
     jsr muObjEnc                // the operand's maximum, and the encoded pair
@@ -7055,7 +7292,7 @@ mqDrawEnd:
     jsr muBlinkOn               // the operand step: the block follows the value
     jmp mqValKey
 
-// --- the mnemonic step: CRSR up and down walk the nine, RETURN takes one ---
+// --- the mnemonic step: the cursor keys pick from the list, RETURN takes one ---
 mqIdKey:
     jsr kReadKey
     beq mqIdWait
@@ -7063,6 +7300,10 @@ mqIdKey:
     beq mqIdDown
     cmp #$85                    // CRSR up: the previous one
     beq mqIdUp
+    cmp #$86                    // CRSR right: the next column
+    beq mqIdRight
+    cmp #$87                    // CRSR left: the previous column
+    beq mqIdLeft
     cmp #$81                    // RETURN: take it
     beq mqIdTake
     cmp #$83                    // STOP: cancel
@@ -7080,8 +7321,7 @@ mqIdDown:
 mqIdInc:
     clc
     adc #1
-    sta muObjId
-    jmp mqDraw
+    jmp mqIdMove
 mqIdUp:
     lda muObjId
     cmp #MU_MN_TEM
@@ -7090,9 +7330,27 @@ mqIdUp:
 mqIdDec:
     sec
     sbc #1
-    sta muObjId
+    jmp mqIdMove
+mqIdRight:
+    lda muObjId
+    cmp #MU_POP_ROWS*2+1        // the last column already: no column to the right
+    bcs mqIdKey
+    clc
+    adc #MU_POP_ROWS
+    cmp #MU_MN_LAST+1
+    bcc mqIdMove
+    lda #MU_MN_LAST             // the column is shorter: take its last entry
+    jmp mqIdMove
+mqIdLeft:
+    lda muObjId
+    cmp #MU_POP_ROWS+1          // the first column: no column to the left
+    bcc mqIdKey
+    sbc #MU_POP_ROWS            // C is set by the cmp: id >= MU_POP_ROWS+1
+mqIdMove:
+    jsr mqListMove
     jmp mqDraw
 mqIdTake:
+    jsr muRedrawNoHead          // the list goes: the grid and the cursor come back
     lda muObjId
     cmp #MU_MN_TAL
     beq mqIdGo
@@ -7172,6 +7430,7 @@ mqVbMnem:
     lda #0
     sta muObjPhase
     sta muObjEmpty              // the value reads again on the mnemonic step
+    jsr mqListOpen
     jmp mqDraw
 mqValWait:
     lda #SYS_YIELD
@@ -7323,7 +7582,11 @@ mqStatus:
     jmp muStatus
 mqCancel:
     jsr muBlinkOff              // STOP ends the prompt whether or not an operand was up
-    jmp muDrawHead              // the prompt only touched row 0
+    lda muObjPhase
+    bne mqCancelHead
+    jmp muRedrawAll             // the picker window goes: grid, head and cursor come back
+mqCancelHead:
+    jmp muDrawHead              // the operand step only wrote row 0
 
 // --- mqPutPair -- the encoded pair into the image at MU_OBJLO/HI ---
 mqPutPair:

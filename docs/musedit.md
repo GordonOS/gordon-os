@@ -771,22 +771,26 @@ splitting it.
 ### Writing a command line
 
 Put the cursor on a **note's own row** — or on the row the voice's `HLT` sits on — and press `C`
-(or click `CMD` on the control bar). The head row becomes the prompt:
+(or click `CMD` on the control bar). A window opens over the grid listing all 49 commands, and the
+head row becomes the prompt:
 
 ![the command prompt on an existing TEM line](img/musedit-cmd.png)
 
 | key | in the prompt |
 |---|---|
-| CRSR up / down | choose any of the 49 commands the picker offers, in the format's own order |
-| `RETURN` | take it, then finish its value — or write it straight away for `TAL`, `HLT`, `END` |
+| CRSR up / down | move the selection through the 49 commands, in the format's own order |
+| CRSR left / right | jump to the same row of the neighbouring column (clamped to the last entry) |
+| `RETURN` | take the selected command, then finish its value — or write it straight away for `TAL`, `HLT`, `END` |
 | digits | build the value in decimal, never past what that command takes |
-| `INST/DEL` | back one digit out; on a field you have emptied, back to the mnemonic |
-| `STOP` | cancel, and the grid comes back as it was |
+| `INST/DEL` | back one digit out; on a field you have emptied, back to the command list |
+| `STOP` | cancel, close the window, and the grid comes back as it was |
 
-The list runs from the tune's own settings — `TEM` `UTL` `UTV` `HED` `DEF` `CALL` `TAL` `HLT` `END` —
-through every sound command the format defines, ending with `MS#`, `FLG` and `AUX`. The pair is
-written at the boundary the cursor's row starts, so every row stays where it is and nothing needs
-renumbering.
+The list is the format's own order in three columns, seventeen rows to a column: the tune's own
+settings — `TEM` `UTL` `UTV` `HED` `DEF` `CALL` `TAL` `HLT` `END` — and then every sound command
+the format defines, ending with `MS#`, `FLG` and `AUX`. The selected entry is a reversed bar, and
+the head row spells out the current choice (`CMD TEM 160`). Taking a command closes the window and
+leaves the grid as it was; the pair is written at the boundary the cursor's row starts, so every
+row stays where it is and nothing needs renumbering.
 
 **Values.** The prompt takes the value in decimal, up to whatever that command allows: most take
 0–255, the one-bit commands (`SNC`, `FLT`, `RNG`, `3-O`, `BMP`, `F-X`, `LFO`, `P&V`) take 0 or 1,
@@ -2095,8 +2099,8 @@ A raw event view, a sections or patterns map, block copy and paste, instrument m
 recording, mute and solo, and editing the tune's description text. They are absent for three
 different reasons, and it is worth being straight about which is which:
 
-- **Room.** `musedit` is one of the largest tasks on the machine — about 18 KB of code — its own
-  code page is packed to the last few bytes, and the pool it loads into has only a few pages to spare. A
+- **Room.** `musedit` is one of the largest tasks on the machine — over 18 KB of code — its code
+  pages are nearly full, and the pool it loads into has only a few pages to spare. A
   raw event view, a sections map, a clipboard for blocks, a text editor for the description and a
   jam recorder are all things the file would allow; each is another screen and several hundred
   more bytes of the walker, and there is nowhere to put them without taking room from something
