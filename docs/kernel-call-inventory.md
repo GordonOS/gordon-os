@@ -103,13 +103,13 @@ API surface this document is inventorying.
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 250 | 60 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kSyscall`](#ksyscall) | `$E090` | 250 | 62 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
 | [`kNewline`](#knewline) | `$E00C` | 169 | 33 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 143 | 38 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 106 | 23 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 61 | 6 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
-| [`kReadKey`](#kreadkey) | `$E018` | 34 | 21 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
+| [`kReadKey`](#kreadkey) | `$E018` | 34 | 22 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFindFile`](#kreufindfile) | `$E0BA` | 33 | 18 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 32 | 9 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 30 | 19 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
@@ -132,7 +132,7 @@ API surface this document is inventorying.
 | [`kMalloc`](#kmalloc) | `$E0AE` | 14 | 10 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
 | [`kReuDmaRange`](#kreudmarange) | `$E116` | 14 | 12 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kBlitCharRev`](#kblitcharrev) | `$E0F0` | 12 | 2 | Like `kBlitChar` but reverse video -- a solid bar in the text colour with the glyph in bg0. |
-| [`kMul16`](#kmul16) | `$E02D` | 12 | 4 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
+| [`kMul16`](#kmul16) | `$E02D` | 12 | 5 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
 | [`kGetTaskName`](#kgettaskname) | `$E04B` | 10 | 8 | Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy). |
 | [`kCsrBoth`](#kcsrboth) | `$E096` | 8 | 3 | Set cursor visibility and sync the surface matrix tail in one call -- the low-level primitive behind `kEnableCursor`/`kDisableCursor`. |
 | [`kDiv16`](#kdiv16) | `$E030` | 8 | 6 | 16-bit / 16-bit unsigned divide, producing a 16-bit quotient and remainder. |
@@ -163,7 +163,7 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **250 calls** across 60 file(s)
+``$E090`` — **250 calls** across 62 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
@@ -171,8 +171,8 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 |---|---:|
 | `src/tasks/cmd/ipctest.inc` | 16 |
 | `src/tasks/dynamic/gortris.inc` | 14 |
-| `src/tasks/dynamic/musedit.inc` | 14 |
 | `src/tasks/dynamic/grknoid.inc` | 10 |
+| `src/tasks/dynamic/musedit.inc` | 10 |
 | `src/tasks/dynamic/godzi.inc` | 9 |
 | `src/tasks/dynamic/hnydemo.asm` | 9 |
 | `src/tasks/dynamic/shell.inc` | 9 |
@@ -212,6 +212,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/cmd/time.inc` | 3 |
 | `src/tasks/cmd/type.inc` | 3 |
 | `src/tasks/cmd/ws.inc` | 3 |
+| `src/tasks/dynamic/musedit-ovcmd.inc` | 3 |
 | `src/tasks/dynamic/prolog.inc` | 3 |
 | `src/kernel/dynload.inc` | 2 |
 | `src/tasks/cmd/ovltest.inc` | 2 |
@@ -227,6 +228,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/cmd/blink.inc` | 1 |
 | `src/tasks/cmd/keyrpt.inc` | 1 |
 | `src/tasks/cmd/sidrst.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovb2.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 
@@ -393,14 +395,15 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 
 ### kReadKey
 
-``$E018`` — **34 calls** across 21 file(s)
+``$E018`` — **34 calls** across 22 file(s)
 
 Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@').
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/musedit.inc` | 6 |
 | `src/tasks/dynamic/grknoid.inc` | 4 |
+| `src/tasks/dynamic/musedit-ovcmd.inc` | 3 |
+| `src/tasks/dynamic/musedit.inc` | 3 |
 | `src/tasks/cmd/mousetest.inc` | 2 |
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/granim.inc` | 2 |
@@ -446,7 +449,7 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/tasks/dynamic/edit-store.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 
 ### kReuDirPageDma
 
@@ -462,7 +465,7 @@ DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer 
 | `src/tasks/cmd/attrib.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovc.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 
@@ -911,16 +914,17 @@ Like `kBlitChar` but reverse video -- a solid bar in the text colour with the gl
 
 ### kMul16
 
-``$E02D`` — **12 calls** across 4 file(s)
+``$E02D`` — **12 calls** across 5 file(s)
 
 16-bit x 16-bit unsigned multiply, producing a 32-bit result.
 
 | File | Calls |
 |---|---:|
 | `src/libs/gfx.asm` | 8 |
-| `src/tasks/dynamic/musedit.inc` | 2 |
 | `src/kernel/screen-mgmt.inc` | 1 |
 | `src/tasks/dynamic/gfxdemo.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovcmd.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kGetTaskName
 
@@ -964,7 +968,7 @@ Set cursor visibility and sync the surface matrix tail in one call -- the low-le
 | `src/kernel/screen-mgmt.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/gfxdemo.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovcmd.inc` | 1 |
 
 ### kWaitKey
 

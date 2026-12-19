@@ -40,7 +40,7 @@ MU_MN_POR      "POR"      // portamento
 MU_MN_ATK      "ATK"      // attack
 MU_MN_DCY      "DCY"      // decay
 MU_MN_SUS      "SUS"      // sustain
-MU_MN_REL      "REL"      // the release command the editor does not offer
+MU_MN_REL      "REL"      // release
 MU_MN_VOL      "VOL"      // volume
 MU_MN_RES      "RES"      // resonance
 MU_MN_WAV      "WAV"      // waveform

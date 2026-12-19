@@ -167,14 +167,41 @@ def decode_cmd(cmd, opt):
     return MARK["F-M" if opt & 0x1F == 0x17 else "WAV"], opt >> 5
 
 
+SIGNED_BYTE = ("P-S", "F-S", "AUT", "SCA")
+
+
+def transpose_semitones(name, raw):
+    """The interval a packed TPS or RTP operand means, in semitones.
+
+    Mirrors muTrDec in musedit.inc, which is the player's own decode (sidplay.inc:
+    rc_10100110_TPS and rc_00101110_RTP): TPS counts its octaves down from seven
+    upward and from zero downward, RTP offsets both its fields by its zero point.
+    """
+    if name == "TPS":
+        if raw & 1:
+            return (raw >> 4) - 11 - 12 * ((raw >> 1) & 7)
+        return 84 + (raw >> 4) - 12 * ((raw >> 1) & 7)
+    return 12 * (raw & 7) + (raw >> 3) - 47
+
+
 def command_name(cmd, opt):
-    """The text the grid draws for a command pair, or None when it draws nothing."""
+    """The text the grid draws for a command pair, or None when it draws nothing.
+
+    The signed commands print the number they mean: a signed byte's top half is
+    256 + v, DTN's is 4096 + v, and the packed transposes their semitone interval,
+    as the editor's grid shows them."""
     ident, value = decode_cmd(cmd, opt)
     if not ident:
         return None
     name = NAMES[ident]
     if ident in NO_VALUE:
         return name
+    if name in SIGNED_BYTE and value >= 128:
+        value -= 256
+    elif name == "DTN" and value >= 2048:
+        value -= 4096
+    elif name in ("TPS", "RTP"):
+        value = transpose_semitones(name, value)
     return "%s  %d" % (name, value)
 
 

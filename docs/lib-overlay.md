@@ -14,7 +14,7 @@ the design and its reasoning are in the overlays plan, which lives outside this 
 | Source | `src/libs/overlay.asm`; the task side and the constants in `src/tasks/overlay.inc` |
 | Size | 1,048 bytes of code — 5 pool pages |
 | Entries | `kOvInit` at `$CCFA` (call index 54), `kOvChange` at `$CCFD` (call index 55) |
-| Consumers | `ovltest` (the facility's self-test), `prolog` (ten pieces in `prolog.ovl`) |
+| Consumers | `ovltest` (the facility's self-test), `prolog` (ten pieces in `prolog.ovl`), `musedit` (five pieces in `musedit.ovl`) |
 
 A task does not call the entries directly: the `OvManager` macro in
 `src/tasks/overlay.inc` assembles the task's glue (`init`, `ensure`, `reset`), its control
@@ -34,6 +34,16 @@ grammar translator. A console line costs at most three changes (the line reading
 reader, then the writer for the answer), and
 nothing changes once per inference, so the
 whole system runs in 112 of the pool's 115 pages at the speed of its resident core.
+
+**`musedit` is the other user.** The editor ([musedit.md](musedit.md)) keeps its resident
+core (the walk, the drawing, the undo stack, the image primitives and its 64 code pages)
+in the image and five pieces in `musedit.ovl` (6,137 B; the largest is 2,279 B, leaving
+25 B of the window for the next piece) behind one 2,304-byte window: the
+note edits, the row deletes and armed duration, the command picker with its bar prompt and
+link, startup and the tune file, and playback with its dots. Editing and playback need not
+be resident together, the idle pass calls only resident code (the playback tick enters its
+piece on a displayed frame), and each overlay keeps its own state in the task's instance
+buffer and zero page, so nothing in the window is written to.
 
 ## Which tasks can use overlays
 
