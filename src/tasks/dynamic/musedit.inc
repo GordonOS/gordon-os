@@ -4868,45 +4868,6 @@ muBlinkOn:
     jsr kSetCursor              // the only call that keeps every register
     jmp kEnableCursor           // A, Y and kPtr clobbered, so it goes last
 
-// --- muValAcc -- MU_OBJVAL := MU_OBJVAL * 10 + A, the digit typed ---
-//  Both numeric prompts type their number this way. kMul16 does the arithmetic in 16
-//  bits, so a value above 255 is exact and one byte of entry can carry two digits.
-//  MU_OBJFRESH is 0 until the first digit of a prompt, so that digit REPLACES the
-//  value the prompt opened on and later ones extend it -- the two prompts agree by
-//  construction because the rule lives here and not at the call sites.
-muValAcc:
-    sta muTmpL
-    lda #0
-    sta muObjEmpty              // a digit is on the field again
-    lda muObjFresh
-    bne muVaAdd                 // a digit has been typed: extend it
-    lda #1
-    sta muObjFresh
-    lda #0
-    sta muObjVal
-    sta muObjValHi
-muVaAdd:
-    jsr muObjToKArg10
-    jsr kMul16
-    lda kArg+4                  // the product's low two bytes
-    clc
-    adc muTmpL
-    sta muObjVal
-    lda kArg+5
-    adc #0
-    sta muObjValHi
-    rts
-
-// --- muValDiv10 -- MU_OBJVAL := MU_OBJVAL / 10, its last digit dropped ---
-muValDiv10:
-    jsr muObjToKArg10
-    jsr kDiv16
-    lda kArg+4
-    sta muObjVal
-    lda kArg+5
-    sta muObjValHi
-    rts
-
 // --- shared helpers ---
 // muLenWordOfs -- Y := 2 + 2*A, A := the word there; X survives
 muLenWordOfs:
@@ -4928,18 +4889,6 @@ muReadSekPair:
     sta muSekOpt
     rts
 
-// muObjToKArg10 -- kArg := MU_OBJVAL as a 16-bit value, kArg+2/3 := 10
-muObjToKArg10:
-    lda muObjVal
-    sta kArg
-    lda muObjValHi
-    sta kArg+1
-    lda #10
-    sta kArg+2
-    lda #0
-    sta kArg+3
-    rts
-
 // --- muRecAtObj -- the undo record points at the pair in MU_OBJLO/HI ---
 //  In: MU_OBJLO/HI, MU_SKV. Clobbers A.
 muRecAtObj:
@@ -4951,33 +4900,85 @@ muRecAtObj:
     sta muRecV
     rts
 
-// --- muSignedClass -- A = the signed class of mnemonic id A ---
+// --- muSignedClass -- A = the operand class of mnemonic id A ---
 //  0 = an unsigned operand; 1 = a signed byte (P-S, F-S, AUT); 2 = SCA, whose
-//  down half only reaches -7; 3 = DTN, a signed 12-bit field. The grid draws a
-//  signed operand from its raw field, and the picker works in its sign, so both
-//  ask here. Only A is changed.
+//  down half only reaches -7; 3 = DTN, a signed 12-bit field; 4 = TPS and 5 = RTP,
+//  the two packed transposes, whose operand prints and is typed as the semitone
+//  count it means (muTrDec). The grid and the picker both ask here. Clobbers A
+//  and Y; X survives.
 muSignedClass:
-    cmp #MU_MN_PS
-    beq muScByte
-    cmp #MU_MN_FS
-    beq muScByte
-    cmp #MU_MN_AUT
-    beq muScByte
-    cmp #MU_MN_SCA
-    beq muScSca
-    cmp #MU_MN_DTN
-    beq muScDtn
+    sec
+    sbc #MU_MN_RTP              // the table starts at the first of these mnemonics
+    bcs muScIn                  // a mnemonic below RTP has no signed operand
+muScNone:
     lda #0
     rts
-muScByte:
-    lda #1
+muScIn:
+    cmp #MU_MN_DTN-MU_MN_RTP+1
+    bcs muScNone                // above DTN there is nothing signed either
+    tay
+    lda muScTab,y
     rts
-muScSca:
-    lda #2
+muScTab:
+    .byte 5, 0, 1, 1, 2, 0, 0, 1, 4, 0, 0, 0, 0, 3   // RTP PNT P-S F-S SCA VDP VRT AUT TPS PVD PVR MAX P-W DTN
+
+// --- muTrDec -- a packed transpose operand -> its interval in semitones ---
+//  In:  A = the raw operand; X = 4 (TPS) or 5 (RTP), the muSignedClass value.
+//  Out: A = the magnitude in semitones (0-95); C = 1 when the interval is negative.
+//  Neither operand is a semitone count: TPS counts its octaves down from seven
+//  upward and from zero downward, and RTP offsets both its fields, so the decode
+//  is the player's own (sidplay.inc: rc_10100110_TPS and rc_00101110_RTP). The
+//  interval fits a signed byte (-95 to 99), which is what the two adds produce.
+//  Clobbers A, X, Y, MU_TMP and MU_TMPL.
+muTrDec:
+    cpx #5
+    beq muTrRtp
+    sta muTmp                   // TPS: the byte, for its two fields
+    lsr                         // C = the direction, A = the octave field and above
+    and #$07
+    tay
+    lda #84                     // up: seven octaves, less the field
+    bcc muTrTps0
+    lda #-11                    // down: eleven semitones, less the field
+muTrTps0:
+    sec
+    sbc muTr12,y
+    sta muTmpL
+    lda muTmp
+    lsr
+    lsr
+    lsr
+    lsr                         // the semitone field
+    clc
+    adc muTmpL
+    bmi muTrNeg
+    clc
     rts
-muScDtn:
-    lda #3
+muTrRtp:
+    sta muTmp
+    and #$07
+    tay
+    lda muTr12,y                // twelve times the octave delta field
+    sta muTmpL
+    lda muTmp
+    lsr
+    lsr
+    lsr                         // the semitone delta field
+    clc
+    adc muTmpL
+    sec
+    sbc #47                     // less its zero point: -47 to 68
+    bmi muTrNeg
+    clc
     rts
+muTrNeg:
+    eor #$ff
+    clc
+    adc #1
+    sec
+    rts
+muTr12:
+    .byte 0, 12, 24, 36, 48, 60, 72, 84
 
 // --- muObjEnc -- MU_OBJID and MU_OBJVAL -> the command pair and the operand's
 //  maximum. Ids 1..9 are the structural nine, so the tables are indexed by id - 1.
@@ -7511,7 +7512,7 @@ mlcHasCmd:                      // this voice has a command this deep
     jsr muPutC
     ldy muTmp2
     lda (muLogIdP),y
-    jsr muSignedClass           // 0 unsigned, 1/2 signed byte, 3 DTN
+    jsr muSignedClass           // 0 unsigned, 1/2 signed byte, 3 DTN, 4/5 TPS/RTP
     sta muTmp                   // the class, while the digits go out
     ldy muTmp2
     lda muLogHi,y               // a byte for every command but the three wide
@@ -7521,15 +7522,22 @@ mlcHasCmd:                      // this voice has a command this deep
     beq mlcByteOut               // unsigned
     cpx #3
     beq mlcByteOut               // DTN below a byte: positive
+    cpx #4
+    bcs mlcTrans                 // TPS and RTP: the operand is a packed interval
     cmp #128
     bcc mlcByteOut               // the lower half: positive
-    pha
-    lda #'-'                    // the top half of a signed byte reads as 256 - v
-    jsr muPutC
-    pla
-    eor #$ff
+    eor #$ff                    // the top half of a signed byte reads as 256 - v
     clc
     adc #1
+    jmp mlcNeg
+mlcTrans:
+    jsr muTrDec                  // A = the semitone magnitude, C = 1 when negative
+    bcc mlcByteOut
+mlcNeg:
+    pha
+    lda #'-'
+    jsr muPutC
+    pla
 mlcByteOut:
     jsr muByteDec
     jmp mlcNext

@@ -782,7 +782,7 @@ head row becomes the prompt:
 | CRSR left / right | jump to the same row of the neighbouring column (clamped to the last entry) |
 | `RETURN` | take the selected command, then finish its value — or write it straight away for `TAL`, `HLT`, `END` |
 | digits | build the value in decimal, never past what that command takes |
-| `-` | start a negative value; the signed commands only (`P-S`, `F-S`, `SCA`, `AUT`, `DTN`) |
+| `-` | start a negative value; the signed commands only (`P-S`, `F-S`, `SCA`, `AUT`, `DTN`, `TPS`, `RTP`) |
 | `INST/DEL` | back one digit out; on a field you have emptied, back to the command list |
 | `STOP` | cancel, close the window, and the grid comes back as it was |
 | pointer | hover an entry to move the selection to it; click an entry to take it, as `RETURN` does |
@@ -807,26 +807,30 @@ counts while the list is showing.
 `WAV` and `F-M` 0–7, the envelope nibbles 0–15, `RUP`/`RDN` 0–31, `SRC` 0–7, `DST` 0–3, and three take
 more than a byte — `MS#` up to 999, `P-W` up to 4095, `POR` up to 16383. The signed commands take a
 *negative* number as well, written with a leading `-`: `P-S`, `F-S` and `AUT` run −128 to 127,
-`SCA` −7 to 7, and `DTN` −2048 to 2047. A value the command cannot hold is clamped to its maximum
-(or its minimum, for a negative one) rather than refused, so what the prompt shows is always what
-gets written.
+`SCA` −7 to 7, and `DTN` −2048 to 2047. `TPS` and `RTP` are typed as the interval they mean, in
+semitones — `TPS 2` is two up, `TPS -1` one down — from −95 to 95 for `TPS` and from −47 to 68 for
+`RTP`. A value the command cannot hold is clamped to its maximum (or its minimum, for a negative
+one) rather than refused, so what the prompt shows is always what gets written.
 
 The field opens showing the value the command already has, `0` included, and the **first** digit you
 type **replaces** it — re-entering `VOL 7` and typing `3` gives `3`, not `73`; type `37` to get `37`.
 Backing out the last digit leaves the field genuinely empty rather than showing a `0`, and one more
 `INST/DEL` then steps back to the mnemonic so you can pick a different command. The blinking block
 sits where the next digit goes, so the prompt waiting for a value never looks like a prompt waiting
-for a mnemonic.
+for a mnemonic. (A fresh `TPS` opens on `84` rather than `0`: a new pair starts with a zero byte, and
+zero as a transpose byte is seven octaves up. Type `0` for no transpose.)
 
 **Signed values.** For the commands whose operand is a signed number the prompt takes the number
 itself, minus sign and all: `AUT -20` is the −20 the manual talks about, and the editor writes the
 field the player reads for it. `-` is the only key besides the digits the value prompt takes; on an
 unsigned command it does nothing. Pressing `-` starts a fresh number, and the digits that follow
-build its magnitude — up to the command's negative limit (`-128`, `-7` or `-2048`). The first digit
-of a new number replaces both the value and its sign, as it replaces a value everywhere else, and
-backing the last digit out empties the field and drops the sign. The grid shows these operands
-signed as well, so a tune's `AUT 246` reads as `AUT -10`. *Signed operands*, below, has the ranges
-and the bit patterns the player actually reads.
+build its magnitude — up to the command's negative limit (`-128`, `-7`, `-2048`, `-95` or `-47`). The
+first digit of a new number replaces both the value and its sign, as it replaces a value everywhere
+else, and backing the last digit out empties the field and drops the sign. The grid shows these
+operands signed as well, so a tune's `AUT 246` reads as `AUT -10`. `TPS` and `RTP` are shown the same
+way, as the interval rather than the packed byte: a tune's `TPS 46` reads `TPS 2`, and typing `2`
+writes that byte back. *Signed operands*, below, has the ranges and the bit patterns the player
+actually reads.
 
 **Writing `TEM` is the one that catches people out.** The first `RETURN` chooses the mnemonic and the
 second writes the value: the head shows you where you are, and once you have taken the mnemonic the
@@ -957,38 +961,41 @@ it.
 
 ### Signed operands, and how they are written
 
-Seven commands mean a *signed* number — a sweep that can go either way, a detune, a transpose — but
-only five of them are a plain signed number: `P-S`, `F-S`, `AUT`, `SCA` and `DTN`. The prompt takes
-those as the number itself, minus sign included, and the editor writes the field the player reads:
-two's complement, so a negative value is the top half of the field — **256 + the value** for a byte,
-**4096 + the value** for `DTN`.
+Seven commands are typed and shown as the number they *mean* rather than as the field the file
+holds: the five signed ones — `P-S`, `F-S`, `AUT`, `SCA` and `DTN` — and the two transposes, `TPS`
+and `RTP`, whose prompt takes an interval in semitones. The prompt takes the number itself, minus
+sign included, and the editor writes the field the player reads.
 
 | commands | what the prompt takes | examples |
 |---|---|---|
 | `P-S`, `F-S`, `AUT` | -128 to 127 | `F-S 3` opens the filter 3 a jiffy and `F-S -3` closes it at the same rate; `AUT 20` brightens the high notes and `AUT -20` darkens them; `P-S 2` widens the pulse and `P-S -2` narrows it |
 | `SCA` | -7 to 7 | `SCA 3` multiplies the modulation by 8, `SCA -3` divides it by 8 |
 | `DTN` | -2048 to 2047, a 12-bit signed field | `DTN 256` is 256 sharp, `DTN -256` is 256 flat, and `DTN -2048` is the floor |
-| `TPS`, `RTP` | 0-255 | not a sign at all but a packed interval: `TPS 176` is +95, `TPS 15` is -95, and `RTP 91` is back to the last `TPS` |
+| `TPS` | -95 to 95 semitones | `TPS 2` is two semitones up, `TPS 12` an octave up, `TPS -1` one semitone down, `TPS 0` no change |
+| `RTP` | -47 to 68 semitones | `RTP 3` moves three semitones from where the voice is, `RTP -1` one down, `RTP 0` back to the last `TPS` |
 
 The file's rule for a signed byte is **`256 + the value`**, which makes the negative half of the
 range the top half: -1 is written 255, -10 is 246, -128 is 128. `DTN` is twelve bits, so the same
-idea with 4096 instead of 256 — -1 is 4095, -256 is 3840, -2048 is 2048. `TPS`/`RTP` are not signed
-numbers at all but three fields packed into one byte, which *How a transpose operand is built* below
-decodes into an interval.
+idea with 4096 instead of 256 — -1 is 4095, -256 is 3840, -2048 is 2048. A transpose is not a number
+in the file at all: its operand is three fields packed into one byte, which *How a transpose operand
+is built* below decodes. The editor does that arithmetic at the prompt — you type the interval and
+it writes the byte — and a line opened again reads back as the same interval.
 
 The grid shows a signed command's operand signed as well, so `P-S -5` on the screen is the pair the
-file holds as `P-S 251`. In the file the byte-wide ones read, for the values you are most likely to
-meet:
+file holds as `P-S 251`; the two transposes read as their interval there too, so a tune whose file
+holds `TPS 46` draws `TPS 2`. In the file the byte-wide signed ones read, for the values you are
+most likely to meet:
 
 | value | -128 | -64 | -16 | -10 | -3 | -1 | 0 | +1 | +3 | +10 | +127 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | byte | 128 | 192 | 240 | 246 | 253 | 255 | 0 | 1 | 3 | 10 | 127 |
 
 Everything else on the grid is a plain count. A signed command is held to its own range: `P-S`,
-`F-S` and `AUT` from -128 to 127, `SCA` from -7 to 7, `DTN` from -2048 to 2047 — a value past an end
-is clamped to that end rather than refused, so what the prompt shows is always what gets written.
-Opening a line that already carries a value shows it (signed, for these five) and taking it writes
-the same pair back, whatever arithmetic the field itself needs.
+`F-S` and `AUT` from -128 to 127, `SCA` from -7 to 7, `DTN` from -2048 to 2047, `TPS` from -95 to 95
+and `RTP` from -47 to 68 — a value past an end is clamped to that end rather than refused, so what
+the prompt shows is always what gets written. Opening a line that already carries a value shows it
+(signed, for these seven) and taking it writes the same pair back, whatever arithmetic the field
+itself needs.
 
 ### Tempo — `TEM`, `UTL`
 
@@ -1206,7 +1213,7 @@ and the `CALL` after it, which is what makes the second play of the body a play 
 The pairs between the `END` and the `CALL` are ordinary editable ones, and that is where a per-call
 setting belongs. With the cursor on the `CALL`'s line:
 
-- **`SHIFT`+`C`** adds a command **above** it — `TPS 46` above a `CALL` transposes that call and no
+- **`SHIFT`+`C`** adds a command **above** it — `TPS 2` above a `CALL` transposes that call and no
   other, and `TEM` above it sets the tempo the call runs at;
 - a **note key** writes a note **in front of** it, which plays between the end of the body and the
   call, and pushes the call's own rows down by its length.
@@ -1216,7 +1223,7 @@ DEF 0
 01 C-4 16
 02 D-4 16
    END
-   TPS 46         <- this call, and only this one, plays two semitones up: 16 x 2 + 14
+   TPS 2          <- this call, and only this one, plays two semitones up
    CALL 0
    HLT
 ```
@@ -1418,12 +1425,14 @@ single pair.
 | `POR` | 0-16383 | portamento: the pitch slides into a new note instead of jumping to it. The operand is the step size — how far the frequency moves each jiffy |
 | `P&V` | 0 or 1 | keeps the vibrato running during a portamento slide |
 | `DTN` | -2048 to 2047 | detune: a fixed offset to the whole voice, in the player's frequency units, so a second voice on the same line drifts a little sharp or flat of the first. `256` is 256 sharp, `-256` is 256 flat |
-| `TPS` | 0-255, the format's **packed** interval | transpose: every later note moves by a number of semitones, until the next `TPS`, and this is the value `RTP 91` returns to |
-| `RTP` | 0-255, the format's **packed** interval | transpose relative to the transpose already in force: adds its interval to it, and `91` goes back to the last `TPS` |
+| `TPS` | -95 to 95 semitones | transpose: every later note moves by that interval, until the next `TPS`, and this is the value `RTP 0` returns to |
+| `RTP` | -47 to 68 semitones | transpose relative to the transpose already in force: adds its interval to it, and `0` goes back to the last `TPS` |
 
 **`TPS` and `RTP` are the pair that is easiest to mix up**: one sets the transpose outright, the other
-moves it from where it already stands. *`TPS` and `RTP` — one sets the key, the other moves from
-where you are*, below, has the comparison, a worked example and the way back to the tune's own key.
+moves it from where it already stands. Both are typed and shown as **the interval in semitones** —
+`TPS 2` is two semitones up, `RTP -3` three down — and the editor packs that into the byte the file
+holds. *`TPS` and `RTP` — one sets the key, the other moves from where you are*, below, has the
+comparison, a worked example and the way back to the tune's own key.
 
 `VDP` and `VRT` are the ordinary pitch vibrato: depth is how wide the swing is and rate how fast it
 runs, and a little of both on a held lead is usually all a tune needs. Depth is in the player's
@@ -1457,58 +1466,57 @@ standard; only the *sign* of the operand matters for direction, so the same valu
 
 #### `TPS` and `RTP` — one sets the key, the other moves from where you are
 
-The two transposes answer two different questions, and that is the whole of the difference:
+The two transposes answer two different questions, and that is the whole of the difference. Both are
+typed and shown as an interval in **semitones** — `TPS 2` is two semitones up, `RTP -3` is three
+down — and the editor converts that to and from the packed byte the file holds (*How a transpose
+operand is built* below is that byte).
 
 - **`TPS` sets the transposition** — "from here on, play every note this far from what is written".
-  It is *absolute*: the same `TPS 46` anywhere in the tune always means the same interval, whatever
+  It is *absolute*: the same `TPS 2` anywhere in the tune always means the same interval, whatever
   the voice was doing before, and the transpose it names is the one `RTP` measures from.
 - **`RTP` moves the transposition** — "go this much further from wherever the voice is now". Its
-  interval is added to the one already in force, so two `RTP`s in a row add up: the same `RTP` written
-  twice is two steps, not one.
-- **`RTP 91` is the way back.** It throws the relative steps away and restores the value the last
+  interval is added to the one already in force, so two `RTP`s in a row add up: the same `RTP 3`
+  written twice is two steps, +6, not one.
+- **`RTP 0` is the way back.** It throws the relative steps away and restores the value the last
   `TPS` set.
 
 | | `TPS` | `RTP` |
 |---|---|---|
 | what it says | play this far from the written pitch | move this far from the transpose in force |
-| what it changes | the transpose, and the value `RTP 91` returns to | the transpose in force, and nothing else |
-| the value that does nothing | `14` | `91`, which also restores the last `TPS` |
-| how far it reaches | −95 to +95 semitones, up to seven octaves and eleven semitones | −47 to +68 semitones in one operand |
-| the operand | `16 x s + 14 - 2 x o` up, `16 x (11 - s) + 2 x o + 1` down | `8 x (s + 11) + (o + 3)`, `s` and `o` signed |
-| examples | `46` is +2, `12` is +1 octave, `179` is -1 octave | `107` is +2, `115` is +3, `67` is -3, `92` is +1 octave, `90` is -1 octave |
+| what it changes | the transpose, and the value `RTP 0` returns to | the transpose in force, and nothing else |
+| the value that does nothing | `0` | `0`, which also restores the last `TPS` |
+| how far it reaches | -95 to 95 semitones | -47 to 68 semitones in one operand |
+| examples | `2` is +2, `12` is +1 octave, `-1` is -1, `-12` is -1 octave | `3` is +3, `-3` is -3, `12` is +1 octave, `-12` is -1 octave |
 
-The limits are the ones a line may actually name. A `TPS` stops at **±95 semitones** — `TPS 176` is
-+95 and `TPS 15` is -95 — because it carries a seven-octave field and an eleven-semitone one. One
-`RTP` operand spans **-47 to +68 semitones**: its semitone field holds -11 to +20 and its octave
-field -3 to +4, so `RTP 0` is 47 semitones down, `RTP 91` is no step at all and `RTP 255` is 68 up.
-Those are one operand's worth — the steps add up, so a ladder of `RTP`s reaches as far as the keyboard
-allows, which is the same ceiling `TPS` has: nothing above B7, and octave -1 is as low as a transpose
-goes.
+A `TPS` stops at **±95 semitones** — seven octaves and eleven semitones, which is all its octave
+field and its semitone field can hold. One `RTP` operand spans **-47 to +68 semitones**. Those are
+one operand's worth, and the steps add up, so a ladder of `RTP`s reaches as far as the keyboard
+allows — the same ceiling `TPS` has: nothing above B7, and octave -1 is as low as a transpose goes.
 
 A tune in C, its melody written in octave 4, with both kinds of line in it. Each row is the same
 written C4, and the right-hand column is what leaves the SID:
 
 | you write | the transpose in force | written C4 sounds |
 |---|---|---|
-| `TPS 14` | 0 — and this is the value `RTP 91` returns to | C4 |
-| `TPS 46` | +2 | D4 |
-| `RTP 115` | +2 and 3 = +5 | F4 |
-| `RTP 115` | +5 and 3 = +8 | Ab4 |
-| `RTP 67` | +8 and -3 = +5 | F4 |
-| `RTP 91` | back to the last `TPS`: +2 | D4 |
-| `TPS 14` | 0, and the ladder is gone with it | C4 |
+| `TPS 0` | 0 — and this is the value `RTP 0` returns to | C4 |
+| `TPS 2` | +2 | D4 |
+| `RTP 3` | +2 and 3 = +5 | F4 |
+| `RTP 3` | +5 and 3 = +8 | Ab4 |
+| `RTP -3` | +8 and -3 = +5 | F4 |
+| `RTP 0` | back to the last `TPS`: +2 | D4 |
+| `TPS 0` | 0, and the ladder is gone with it | C4 |
 
-The middle of that table is the difference in a nutshell. `TPS 94` would reach +5 as well, but it says
-+5 outright: written after `TPS 14` it still gives +5, and written after `TPS 46` it gives +5 too.
-`RTP 115` gives +5 **because the transpose in force was +2**; the same `RTP 115` after `TPS 14` gives
-+3. A transpose ladder also survives a phrase: a `RTP` inside a `DEF` body climbs a step every time
-the phrase is `CALL`ed, until a `TPS` or an `RTP 91` ends it.
+The middle of that table is the difference in a nutshell. `TPS 5` would reach +5 as well, but it says
++5 outright: written after `TPS 0` it still gives +5, and written after `TPS 2` it gives +5 too.
+`RTP 3` gives +5 **because the transpose in force was +2**; the same `RTP 3` after `TPS 0` gives +3.
+A transpose ladder also survives a phrase: an `RTP` inside a `DEF` body climbs a step every time the
+phrase is `CALL`ed, until a `TPS` or an `RTP 0` ends it.
 
 Read the pair as a key change and a step. `TPS` is how a tune changes key for a last chorus or puts a
 voice an octave up: the line says where the voice should be against the written notes, whatever the
 tune has done before, and it rebases the ladder so the `RTP`s that follow count from the new value.
 `RTP` is how a passage is moved step by step from where it already sits — a modulation that climbs a
-tone at a time, a second voice shadowing the first a fourth above whatever key it is in — and `RTP 91`
+tone at a time, a second voice shadowing the first a fourth above whatever key it is in — and `RTP 0`
 is how it comes home to the tune's own key.
 
 A **`TPS` of ±12 is how a written 8va is played**: enter the notes as written and put the octave
@@ -1519,12 +1527,10 @@ A transpose cannot extend the SID's range: past B7 the notes clamp to octave 7, 
 overshoots plays the same pitch an octave lower than you asked for. Negative transposes can reach
 into octave -1, which is rarely useful but is legal.
 
-Both transposes pack their interval into one byte (sign, octaves, semitones), so the operand is not
-a semitone count: `TPS 15` is -95 and `TPS 176` is +95, and `RTP`'s 91 is its zero — the value that
-puts the voice back on the last `TPS`.
-Two semitones up is **`TPS 46`**, not `TPS 2` — `2` is six octaves up, because the low bits are the
-octave field and it counts down from seven. *Signed operands* above has the details, and
-*How a transpose operand is built* below has the formula for any interval.
+The file's operand is not a semitone count: it is a sign, an octave field and a semitone field
+packed into one byte, which is why a `.mus` holding `TPS 176` is the same thing as the `TPS 95` the
+grid draws. The editor converts between the two at the prompt; *How a transpose operand is built*
+below is that byte, for reading or writing the file itself.
 
 There is no fractional transpose. `TPS` and `RTP` move a voice by whole semitones and no operand gives
 half of one. Half a semitone is a `DTN` instead: 50 cents is about 3% of the note's own frequency word,
@@ -1535,6 +1541,10 @@ table by video standard, so the size of the interval varies by a few percent bet
 machine.
 
 #### How a transpose operand is built
+
+The editor's prompt takes the interval; the file holds a byte. Neither transpose's byte is a semitone
+count, so this section is that byte — what the editor converts to and from, and what a tool reading a
+`.mus` has to decode.
 
 `TPS` is one byte holding **three fields**, which is why the numbers look arbitrary and are not:
 
@@ -1550,9 +1560,9 @@ bit  7 6 5 4 | 3 2 1 | 0
 - **bits 4-7** are the semitones inside the octave: the count itself going up, and **11 minus** the
   count going down.
 
-So the operand is arithmetic, not a lookup — **each octave is worth 2** in the low nibble:
+So the byte is arithmetic, not a lookup — **each octave is worth 2** in the low nibble:
 
-| the interval you want | the operand |
+| the interval you want | the byte |
 |---|---|
 | up, o octaves and s semitones (0-11) | `16 x s + 14 - 2 x o` |
 | down, o octaves and s semitones (1-11, or 0 when o is 1 or more) | `16 x (11 - s) + 2 x o + 1` |
@@ -1574,10 +1584,10 @@ and **`177 - 16n` down**, and the whole table falls out of them:
 | 10 | 174 | 17 |
 | 11 | 190 | 1 |
 
-The octave field is what takes it past an octave, and it is the only reason `TPS 12` (one octave up)
-is a *smaller* number than `TPS 190` (eleven semitones up):
+The octave field is what takes it past an octave, and it is the only reason the byte 12 (one octave
+up) is a *smaller* number than the byte 190 (eleven semitones up):
 
-| interval | operand | built as |
+| interval | byte | built as |
 |---|---|---|
 | none | 14 | 0 octaves, 0 semitones — what a key change ends on |
 | +12 | 12 | 1 octave up, 0 semitones: `0 + 14 - 2` |
@@ -1593,19 +1603,21 @@ A transpose cannot extend the SID's range: past B7 the notes clamp to octave 7, 
 overshoots plays the same pitch an octave lower than you asked for. Negative transposes can reach into
 octave -1, which is rarely useful but is legal.
 
-⚠️ **`TPS 0` is not "no transpose".** It is seven octaves up — bits 1-3 are `000`, and up they count
-down from seven. The value that means *no change* is **`TPS 14`**. Values outside the ranges in the
-table are not intervals at all but accidents of the fields: `TPS 177` is "minus zero semitones" and
-plays as no transpose, the same as 14, and anything past ±95 wraps into one of those duplicates
-instead of reaching further — and a duplicate is not a printed interval at the top of the register,
-where the extra semitones run a high note off the end of the frequency table and are heard as a wrong
-pitch rather than as a clamp. Stay inside ±95.
+⚠️ **The file's `TPS 0` is not "no transpose".** As a byte, 0 is seven octaves up — bits 1-3 are
+`000`, and up they count down from seven. The byte that means *no change* is **14**, and that is what
+the prompt writes when you type `TPS 0`. Byte values outside the ranges in the table are not
+intervals at all but accidents of the fields: 177 is "minus zero semitones" and plays as no
+transpose, the same as 14, and anything past ±95 wraps into one of those duplicates instead of
+reaching further — and a duplicate is not a printed interval at the top of the register, where the
+extra semitones run a high note off the end of the frequency table and are heard as a wrong pitch
+rather than as a clamp. The prompt's ±95 is the range that is safe.
 
 `RTP` counts from where the voice already is rather than from the tune's own key, and packs its byte
 the same way round but with different offsets: **`8 x (semitones + 11) + (octaves + 3)`**, where
-`octaves` is a signed -3 to +4. Three semitones up is `8 x 14 + 3` = `RTP 115` and three down is
-`8 x 8 + 3` = `RTP 67`. That formula makes `RTP 91` (0 semitones, 0 octaves) "change nothing", and the
-player reads exactly that as *throw the relative changes away and go back to the tune's own `TPS`*.
+`semitones` is -11 to +20 and `octaves` a signed -3 to +4. Three semitones up is `8 x 14 + 3` = 115
+and three down is `8 x 8 + 3` = 67. The byte 91 (0 semitones, 0 octaves) is the zero — what the
+prompt writes for `RTP 0` — and the player reads exactly that as *throw the relative changes away and
+go back to the tune's own `TPS`*.
 
 ```
 VDP 8
@@ -2114,7 +2126,7 @@ If you know what you want musically, this is the map:
 | a sweep that moves by itself | `P-S` (pulse width) and `F-S` (cutoff), added every jiffy |
 | a filter that follows the note | `AUT`, with `F-C` `RES` `F-M` `FLT` |
 | a slide into the next note | `POR`, or `P&V` to keep the vibrato too |
-| transpose a passage | `TPS` (absolute, and the value `RTP 91` returns to) or `RTP` (relative to the transpose in force) |
+| transpose a passage | `TPS` (absolute, and the value `RTP 0` returns to) or `RTP` (relative to the transpose in force) |
 | detune | `DTN` |
 | cycling modulation | `LFO` `RUP` `RDN` `SRC` `DST` `SCA` `MAX` |
 | repeat a section | `HED` … `TAL` |
@@ -2185,7 +2197,7 @@ recording, mute and solo, and editing the tune's description text. They are abse
 different reasons, and it is worth being straight about which is which:
 
 - **Room.** `musedit` is one of the largest tasks on the machine — 64 resident code pages
-  plus five overlay pieces (5.8 KB) in `musedit.ovl` sharing a 2,304-byte window — and the
+  plus five overlay pieces (6.0 KB) in `musedit.ovl` sharing a 2,304-byte window — and the
   pool it loads into has only 8 pages to spare with `sid.lib` loaded. A
   raw event view, a sections map, a clipboard for blocks, a text editor for the description and a
   jam recorder are all things the file would allow; each is another screen and several hundred
@@ -2246,10 +2258,10 @@ Three notes on the numbers:
 - **The signed fields are written as signed values**, which is what the grid shows and what you type:
   `AUT -10`, `AUT -20`, `AUT -40`. The *Signed operands, and how they are written* section above has
   the ranges.
-- **`TPS` is the packed interval**, not a semitone count: `TPS 14` is no transpose, `TPS 12` is an octave
-  up, `TPS 179` is an octave down and `TPS 126` is seven semitones up; *How a transpose operand is built*
-  above shows how each of those is assembled from the three fields in the byte. `DTN` beside it is a
-  plain number.
+- **`TPS` is written as the interval it means**, like the signed fields: `TPS 0` is no transpose,
+  `TPS 12` is an octave up, `TPS -12` is an octave down and `TPS 7` is seven semitones up. The file
+  holds the packed byte for each of those; *How a transpose operand is built* above decodes it. `DTN`
+  beside it is a plain number.
 
 ### Envelope and waveform
 
@@ -2343,10 +2355,10 @@ a low line dark and a high one bright without a sweep.
 
 | Instrument | SNC | RNG | VDP | VRT | TPS | DTN |
 |---|---|---|---|---|---|---|
-| DEFAULT | 0 | 0 | 0 | 0 | 14 | – |
+| DEFAULT | 0 | 0 | 0 | 0 | 0 | – |
 | VIOLIN | – | – | 30 | 2 | 12 | – |
-| CELLO | – | – | 20 | 2 | 179 | – |
-| BASS (pluck) | – | – | – | – | 179 | – |
+| CELLO | – | – | 20 | 2 | -12 | – |
+| BASS (pluck) | – | – | – | – | -12 | – |
 | HARP | – | – | – | – | – | – |
 | BANJO | – | – | – | – | – | – |
 | MANDOLIN | – | – | – | – | – | – |
@@ -2359,7 +2371,7 @@ a low line dark and a high one bright without a sweep.
 | RECORDER-ALTO | – | – | – | – | – | – |
 | CLARINET | – | – | – | – | – | – |
 | OBOE | – | – | – | – | – | – |
-| BASSOON | – | – | – | – | 179 | – |
+| BASSOON | – | – | – | – | -12 | – |
 | BAGPIPE | – | – | – | – | – | 70 |
 | HARMONICA | – | – | 20 | 2 | – | – |
 | ACCORDION | – | – | – | – | – | 70 |
@@ -2375,7 +2387,7 @@ a low line dark and a high one bright without a sweep.
 | ORGAN: TRUMPET | – | – | – | – | – | – |
 | CALLIOPE | – | – | – | – | 12 | 70 |
 | FINGER DRUM | – | – | – | – | – | – |
-| BELLS | – | 1 | – | – | 126 | – |
+| BELLS | – | 1 | – | – | 7 | – |
 | CHIMES | – | – | – | – | – | 70 |
 | WOOD BLOCK | – | – | – | – | – | – |
 

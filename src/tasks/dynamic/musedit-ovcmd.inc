@@ -873,12 +873,64 @@ mqValWaitOv:
     jsr syscall
     jmp mqValKeyOv
 
+// --- muValAcc -- MU_OBJVAL := MU_OBJVAL * 10 + A, the digit typed ---
+//  Both numeric prompts type their number this way. kMul16 does the arithmetic in 16
+//  bits, so a value above 255 is exact and one byte of entry can carry two digits.
+//  MU_OBJFRESH is 0 until the first digit of a prompt, so that digit REPLACES the
+//  value the prompt opened on and later ones extend it -- the two prompts agree by
+//  construction because the rule lives here and not at the call sites.
+muValAcc:
+    sta muTmpL
+    lda #0
+    sta muObjEmpty              // a digit is on the field again
+    lda muObjFresh
+    bne muVaAdd                 // a digit has been typed: extend it
+    lda #1
+    sta muObjFresh
+    lda #0
+    sta muObjVal
+    sta muObjValHi
+muVaAdd:
+    jsr muObjToKArg10
+    jsr kMul16
+    lda kArg+4                  // the product's low two bytes
+    clc
+    adc muTmpL
+    sta muObjVal
+    lda kArg+5
+    adc #0
+    sta muObjValHi
+    rts
+
+// --- muValDiv10 -- MU_OBJVAL := MU_OBJVAL / 10, its last digit dropped ---
+muValDiv10:
+    jsr muObjToKArg10
+    jsr kDiv16
+    lda kArg+4
+    sta muObjVal
+    lda kArg+5
+    sta muObjValHi
+    rts
+
+// --- muObjToKArg10 -- kArg := MU_OBJVAL as a 16-bit value, kArg+2/3 := 10 ---
+muObjToKArg10:
+    lda muObjVal
+    sta kArg
+    lda muObjValHi
+    sta kArg+1
+    lda #10
+    sta kArg+2
+    lda #0
+    sta kArg+3
+    rts
+
 // --- mqLimitOv -- MU_OBJMAX/HI := the largest value the prompt may hold now ---
 //  The mnemonic step and an unsigned command keep muObjEnc's raw field maximum.
 //  In the operand step a signed command's value is a magnitude, so its limit is
 //  the signed range: 127 up or 128 down for a signed byte, 7 either way for SCA,
-//  and 2047 up or 2048 down for DTN. Called after muObjEnc (which sets the field
-//  maximum) and before mqClampOv.
+//  2047 up or 2048 down for DTN, and for the packed transposes the semitone
+//  interval they hold -- TPS +-95, RTP 68 up and 47 down. Called after muObjEnc
+//  (which sets the field maximum) and before mqClampOv.
 mqLimitOv:
     lda muObjPhase
     beq mqLimRtsOv
@@ -886,7 +938,7 @@ mqLimitOv:
     jsr muSignedClass
     beq mqLimRtsOv
     tax
-    dex                         // class 1, 2, 3 -> 0, 1, 2
+    dex                         // class 1-5 -> 0-4
     ldy #MU_OBJNEG
     lda (dataPtr),y
     beq mqLimPosOv
@@ -902,16 +954,18 @@ mqLimPosOv:
     sta muObjMaxHi
 mqLimRtsOv:
     rts
-mqNegMaxLoOv: .byte <128, <7, <2048
-mqNegMaxHiOv: .byte >128, >7, >2048
-mqPosMaxLoOv: .byte 127, 7, <2047
-mqPosMaxHiOv: .byte 0, 0, >2047
+mqNegMaxLoOv: .byte <128, <7, <2048, 95, 47
+mqNegMaxHiOv: .byte >128, >7, >2048, 0, 0
+mqPosMaxLoOv: .byte 127, 7, <2047, 95, 68
+mqPosMaxHiOv: .byte 0, 0, >2047, 0, 0
 
 // --- mqToSignedOv -- the raw field value -> the operand step's signed state ---
 //  A signed command's raw field is two's complement for its width (8 bits, or 12
 //  for DTN), so a value in the top half becomes a negative magnitude: 256 - v or
-//  4096 - v, with MU_OBJNEG set. An unsigned command, or a lower-half value, keeps
-//  its number with no sign. Called as the operand step opens.
+//  4096 - v, with MU_OBJNEG set. A packed transpose is decoded instead: its field
+//  is not a count, and the magnitude becomes the semitone interval it means. An
+//  unsigned command, or a lower-half value, keeps its number with no sign. Called
+//  as the operand step opens.
 mqToSignedOv:
     ldy #MU_OBJNEG
     lda #0
@@ -921,6 +975,8 @@ mqToSignedOv:
     beq mqTsRtsOv
     cmp #3
     beq mqTsDtnOv
+    cmp #4
+    bcs mqTsTrans
     lda muObjVal
     cmp #128
     bcc mqTsRtsOv
@@ -945,27 +1001,42 @@ mqTsDtnOv:
     sta muObjValHi
     lda muTmpL
     sta muObjVal
+    jmp mqTsNegOv
+mqTsTrans:
+    tax                         // the class, for the decode
+    lda muObjVal
+    jsr muTrDec                 // A = the semitone magnitude, C = 1 when negative
+    sta muObjVal
+    lda #0
+    sta muObjValHi
+    bcs mqTsNegOv
+mqTsRtsOv:
+    rts
 mqTsNegOv:
     lda #1
     ldy #MU_OBJNEG
     sta (dataPtr),y
-mqTsRtsOv:
     rts
 
 // --- mqToRawOv -- the operand step's signed state -> the raw field value ---
 //  A negative magnitude becomes two's complement for the command's width: 256 - m
-//  for a byte, 4096 - m for DTN. A positive value, or any unsigned command, is
-//  already the field. Called as the pair is taken, so the encode, the overwrite
-//  search and the undo record all see the raw operand.
+//  for a byte, 4096 - m for DTN. A packed transpose packs its interval instead,
+//  sign or not, because its field is not a count (mqTransEncOv). A positive value,
+//  or any unsigned command, is already the field. Called as the pair is taken, so
+//  the encode, the overwrite search and the undo record all see the raw operand.
 mqToRawOv:
     lda muObjPhase
     beq mqTrRtsOv
+    lda muObjId
+    jsr muSignedClass
+    beq mqTrRtsOv
+    tax                         // the class, while the sign is read
+    cpx #4
+    bcs mqTrTrans
     ldy #MU_OBJNEG
     lda (dataPtr),y
     beq mqTrRtsOv
-    lda muObjId
-    jsr muSignedClass
-    cmp #3
+    cpx #3
     beq mqTrDtnOv
     sec
     lda #0
@@ -974,6 +1045,8 @@ mqToRawOv:
     lda #0
     sta muObjValHi
     rts
+mqTrTrans:
+    jmp mqTransEncOv            // the magnitude and the sign pack into the field
 mqTrDtnOv:
     sec
     lda #0
@@ -988,11 +1061,93 @@ mqTrDtnOv:
 mqTrRtsOv:
     rts
 
+// --- mqTransEncOv -- the operand step's semitone value -> the packed field ---
+//  In: MU_OBJVAL/HI = the magnitude in semitones, MU_OBJNEG = its sign, MU_OBJID
+//      = TPS or RTP. Out: MU_OBJVAL/HI = the raw operand the player reads.
+//  The decode's own arithmetic run backwards: measure the octaves out of the
+//  magnitude a semitone at a time, then pack the fields.
+//    TPS, up:    16 x s + 14 - 2 x o        (o 0-7, s 0-11)
+//    TPS, down:  191 less the up form       (16 x (11 - s) + 2 x o + 1)
+//    RTP, up:    8 x s + 91 + o             (o 0-4, and o 4 with s 12-20 past 59)
+//    RTP, down:  91 less 8 x s + o          (o 0-3)
+//  Clobbers A, X, Y, MU_TMP, MU_TMP2 and MU_TMPL.
+mqTransEncOv:
+    lda muObjVal
+    ldx #0
+    sec
+mqEeLp:
+    inx
+    sbc #12
+    bcs mqEeLp
+    adc #12
+    dex                         // X = the octaves, A = the semitones left
+    ldy muObjId
+    cpy #MU_MN_RTP
+    beq mqEeRtp
+    sta muTmp                   // s
+    stx muTmp2                  // o
+    asl
+    asl
+    asl
+    asl                         // 16 x s
+    sta muTmpL
+    lda muTmp2
+    asl
+    sta muTmp                   // 2 x o
+    lda muTmpL
+    sec
+    sbc muTmp
+    clc
+    adc #14                     // the up form
+    sta muTmpL
+    ldy #MU_OBJNEG
+    lda (dataPtr),y
+    bne mqEeTpsDn
+    lda muTmpL
+    jmp mqEeStore
+mqEeTpsDn:
+    lda #191
+    sec
+    sbc muTmpL                  // down: 191 less the up form
+    jmp mqEeStore
+mqEeRtp:
+    cpx #5                      // 60 and up: o 5 is past the field, so o 4 and s 12-20
+    bcc mqEeRtp0
+    ldx #4
+    clc
+    adc #12
+mqEeRtp0:
+    sta muTmp                   // s
+    stx muTmp2                  // o
+    asl
+    asl
+    asl                         // 8 x s
+    clc
+    adc muTmp2                  // 8 x s + o
+    sta muTmpL
+    ldy #MU_OBJNEG
+    lda (dataPtr),y
+    bne mqEeRtpDn
+    lda muTmpL
+    clc
+    adc #91                     // up: 91 + 8 x s + o
+    bne mqEeStore                 // always
+mqEeRtpDn:
+    lda #91
+    sec
+    sbc muTmpL                  // down: 91 less 8 x s + o
+mqEeStore:
+    sta muObjVal
+    lda #0
+    sta muObjValHi
+    rts
+
 // --- mqValPrintOv -- the operand on row 0, signed for the signed commands ---
 //  In the mnemonic step MU_OBJVAL is the raw field, so the half above the signed
-//  range prints as a negative magnitude (256 - v for a byte, 4096 - v for DTN); in
-//  the operand step MU_OBJNEG is the sign and MU_OBJVAL is already the magnitude.
-//  Both print as '-' then the digits. Clobbers A, X and Y.
+//  range prints as a negative magnitude (256 - v for a byte, 4096 - v for DTN) and
+//  a packed transpose prints as the semitone interval it means; in the operand
+//  step MU_OBJNEG is the sign and MU_OBJVAL is already the magnitude. Both print
+//  as '-' then the digits. Clobbers A, X and Y.
 mqValPrintOv:
     lda muObjPhase
     bne mqVpEntryOv
@@ -1001,6 +1156,8 @@ mqValPrintOv:
     beq mqVpPosOv
     cmp #3
     beq mqVpRawDtnOv
+    cmp #4
+    bcs mqVpRawTrans
     lda muObjVal                // a signed byte: 128..255 reads as 256 - v
     cmp #128
     bcc mqVpPosOv
@@ -1009,6 +1166,13 @@ mqValPrintOv:
     adc #1
     ldx #0
     jmp mqVpNegOv
+mqVpRawTrans:
+    tax                         // the class, for the decode
+    lda muObjVal
+    jsr muTrDec                 // A = the semitone magnitude, C = 1 when negative
+    ldx #0
+    bcs mqVpNegOv
+    jmp muNum16
 mqVpRawDtnOv:
     lda muObjValHi
     cmp #8

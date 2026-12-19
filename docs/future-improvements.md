@@ -37,7 +37,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **56 of 84 used** | a new call is one entry plus one byte in each table — indices 56-83 are free, so nothing has to be relocated first |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **105** (margin 10) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 15,860 B (**12 B** before a 63rd page), `musedit` 16,302 B (**82 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Task code | `basic` 15,860 B (**12 B** before a 63rd page), `musedit` 16,308 B (**76 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -1021,7 +1021,7 @@ check it.
   while a tune plays would lower `musedit`'s resting footprint from 107 to 101 pages, but a
   play can start at any moment and takes them back, so nothing else could count on those
   pages while `musedit` is resident. Its five overlays are where its code growth now goes.
-- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 1,413
+- **Removing the loader's per-fixup bounds check.** It saves ~25 ms on `musedit`'s 1,416
   fixups but drops validation of the one input the loader cannot trust.
 
 ---
