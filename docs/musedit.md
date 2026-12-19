@@ -968,7 +968,7 @@ two's complement, so a negative value is the top half of the field — **256 + t
 | `P-S`, `F-S`, `AUT` | -128 to 127 | `F-S 3` opens the filter 3 a jiffy and `F-S -3` closes it at the same rate; `AUT 20` brightens the high notes and `AUT -20` darkens them; `P-S 2` widens the pulse and `P-S -2` narrows it |
 | `SCA` | -7 to 7 | `SCA 3` multiplies the modulation by 8, `SCA -3` divides it by 8 |
 | `DTN` | -2048 to 2047, a 12-bit signed field | `DTN 256` is 256 sharp, `DTN -256` is 256 flat, and `DTN -2048` is the floor |
-| `TPS`, `RTP` | 0-255 | not a sign at all but a packed interval: `TPS 176` is +95, `TPS 15` is -95, `RTP 91` is "no change" |
+| `TPS`, `RTP` | 0-255 | not a sign at all but a packed interval: `TPS 176` is +95, `TPS 15` is -95, and `RTP 91` is back to the last `TPS` |
 
 The file's rule for a signed byte is **`256 + the value`**, which makes the negative half of the
 range the top half: -1 is written 255, -10 is 246, -128 is 128. `DTN` is twelve bits, so the same
@@ -1421,6 +1421,10 @@ single pair.
 | `TPS` | 0-255, the format's **packed** interval | transpose: every later note moves by a number of semitones, until the next `TPS`, and this is the value `RTP 91` returns to |
 | `RTP` | 0-255, the format's **packed** interval | transpose relative to the transpose already in force: adds its interval to it, and `91` goes back to the last `TPS` |
 
+**`TPS` and `RTP` are the pair that is easiest to mix up**: one sets the transpose outright, the other
+moves it from where it already stands. *`TPS` and `RTP` — one sets the key, the other moves from
+where you are*, below, has the comparison, a worked example and the way back to the tune's own key.
+
 `VDP` and `VRT` are the ordinary pitch vibrato: depth is how wide the swing is and rate how fast it
 runs, and a little of both on a held lead is usually all a tune needs. Depth is in the player's
 frequency units rather than in semitones, so the same depth is a wider interval low down than high
@@ -1441,10 +1445,7 @@ value.
 `DTN` shifts the whole voice, so two voices playing the same line with opposite small detunes give
 the classic chorus: `DTN 256` on one and `DTN -256` on the other thickens a single
 line into two. Small values are the ones to start with — around **50** is a gentle chorus near middle
-C, and a value large enough to reach a quarter tone is a different, far more sour effect. `TPS`
-transposes everything after it, which is how a tune changes key for a last chorus; `RTP` adds its
-interval to the transpose already in force instead, so the same value always moves the voice the same
-distance from wherever it currently sits, and `RTP 91` goes back to the last `TPS`.
+C, and a value large enough to reach a quarter tone is a different, far more sour effect.
 
 Because a frequency offset is what it is, `DTN` also reaches **pitches the keyboard has no key for**:
 take the nearest note and add the difference. A voice's frequency word is its frequency in hertz
@@ -1453,6 +1454,54 @@ on NTSC a target of 500 Hz is a word of 8201, B4's word is 8101, and `DTN 100` b
 The player's own table is the authority for the note you start from, and it is chosen by video
 standard; only the *sign* of the operand matters for direction, so the same value flat is `DTN 3996`
 (4096 - 100). It is the same lever as the quarter tone above, used deliberately.
+
+#### `TPS` and `RTP` — one sets the key, the other moves from where you are
+
+The two transposes answer two different questions, and that is the whole of the difference:
+
+- **`TPS` sets the transposition** — "from here on, play every note this far from what is written".
+  It is *absolute*: the same `TPS 46` anywhere in the tune always means the same interval, whatever
+  the voice was doing before, and the transpose it names is the one `RTP` measures from.
+- **`RTP` moves the transposition** — "go this much further from wherever the voice is now". Its
+  interval is added to the one already in force, so two `RTP`s in a row add up: the same `RTP` written
+  twice is two steps, not one.
+- **`RTP 91` is the way back.** It throws the relative steps away and restores the value the last
+  `TPS` set.
+
+| | `TPS` | `RTP` |
+|---|---|---|
+| what it says | play this far from the written pitch | move this far from the transpose in force |
+| what it changes | the transpose, and the value `RTP 91` returns to | the transpose in force, and nothing else |
+| the value that does nothing | `14` | `91`, which also restores the last `TPS` |
+| how far it reaches | ±95 semitones, up to seven octaves | one operand holds -11 to +20 semitones and -3 to +4 octaves |
+| the operand | `16 x s + 14 - 2 x o` up, `16 x (11 - s) + 2 x o + 1` down | `8 x (s + 11) + (o + 3)`, `s` and `o` signed |
+| examples | `46` is +2, `12` is +1 octave, `179` is -1 octave | `107` is +2, `115` is +3, `67` is -3, `92` is +1 octave, `90` is -1 octave |
+
+A tune in C, its melody written in octave 4, with both kinds of line in it. Each row is the same
+written C4, and the right-hand column is what leaves the SID:
+
+| you write | the transpose in force | written C4 sounds |
+|---|---|---|
+| `TPS 14` | 0 — and this is the value `RTP 91` returns to | C4 |
+| `TPS 46` | +2 | D4 |
+| `RTP 115` | +2 and 3 = +5 | F4 |
+| `RTP 115` | +5 and 3 = +8 | Ab4 |
+| `RTP 67` | +8 and -3 = +5 | F4 |
+| `RTP 91` | back to the last `TPS`: +2 | D4 |
+| `TPS 14` | 0, and the ladder is gone with it | C4 |
+
+The middle of that table is the difference in a nutshell. `TPS 94` would reach +5 as well, but it says
++5 outright: written after `TPS 14` it still gives +5, and written after `TPS 46` it gives +5 too.
+`RTP 115` gives +5 **because the transpose in force was +2**; the same `RTP 115` after `TPS 14` gives
++3. A transpose ladder also survives a phrase: a `RTP` inside a `DEF` body climbs a step every time
+the phrase is `CALL`ed, until a `TPS` or an `RTP 91` ends it.
+
+Read the pair as a key change and a step. `TPS` is how a tune changes key for a last chorus or puts a
+voice an octave up: the line says where the voice should be against the written notes, whatever the
+tune has done before, and it rebases the ladder so the `RTP`s that follow count from the new value.
+`RTP` is how a passage is moved step by step from where it already sits — a modulation that climbs a
+tone at a time, a second voice shadowing the first a fourth above whatever key it is in — and `RTP 91`
+is how it comes home to the tune's own key.
 
 A **`TPS` of ±12 is how a written 8va is played**: enter the notes as written and put the octave
 offset at the start of the passage rather than hunting for the leger lines. Two voices on the same
@@ -1463,7 +1512,8 @@ overshoots plays the same pitch an octave lower than you asked for. Negative tra
 into octave -1, which is rarely useful but is legal.
 
 Both transposes pack their interval into one byte (sign, octaves, semitones), so the operand is not
-a semitone count: `TPS 15` is -95 and `TPS 176` is +95, and `RTP`'s 91 is "no change at all".
+a semitone count: `TPS 15` is -95 and `TPS 176` is +95, and `RTP`'s 91 is its zero — the value that
+puts the voice back on the last `TPS`.
 Two semitones up is **`TPS 46`**, not `TPS 2` — `2` is six octaves up, because the low bits are the
 octave field and it counts down from seven. *Signed operands* above has the details, and
 *How a transpose operand is built* below has the formula for any interval.
