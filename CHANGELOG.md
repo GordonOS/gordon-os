@@ -9,7 +9,62 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the ninth preview.
+Latest release: `v1.2pr` — the tenth preview.
+
+---
+
+## v1.2pr — 2026-12-19 (preview release 10)
+
+Everything since `v1.2-preview-7`: `musedit`'s mnemonic step is a popup list window
+that the pointer works too, the editor's code is split into five overlays sharing one
+2,304-byte window in its image, and its signed operands and transposes are typed and
+shown as the numbers they mean. `ver` still prints `v1.2pr`, `TASK_ABI` is still **9**
+and the kernel is unchanged; `musedit.tsk` and its `musedit.ovl` were rebuilt and both
+REU images re-seeded.
+
+**`musedit`** (`run musedit <tune>`, [docs/musedit.md](docs/musedit.md))
+
+- **the mnemonic step is a popup list**: `C` opens all 49 commands at once, three
+  columns of seventeen in the format's own order, the selection a reversed bar.
+  `CRSR` up and down walk the list, left and right jump to the same row of the
+  neighbouring column, and `RETURN` takes the entry and moves on to its value. The
+  pointer works the list as well: hovering an entry moves the bar there and a click
+  takes it, and the hover acts only when the pointer moves to another entry, so a
+  pointer left resting over the list never fights the cursor keys
+- **five overlays share one 2,304-byte window**: the note edits, the row deletes and
+  armed duration, the command picker with its bar prompt and the link, startup and the
+  tune file, and playback with its dots live in `musedit.ovl` (6,137 B; the largest is
+  2,279 B) and are brought in one at a time through `overlay.lib`. `musedit` goes from
+  71 to **64 code pages** (18,171 -> 16,308 B) and from 109 to **107 of the pool's 115
+  pages** with `sid.lib` loaded (margin 8); its `libMask` gains `overlay.lib`
+- **signed operands**: `P-S`, `F-S`, `AUT`, `SCA` and `DTN` take a leading `-` in the
+  prompt and are drawn signed on the grid, so the `AUT` a file holds as 246 reads
+  `AUT -10`; a value past its range's end clamps to it (`SCA` -7 to 7, `DTN` -2048 to
+  2047, a signed byte -128 to 127)
+- **`TPS` and `RTP` are typed and shown as semitones**: `TPS 2` is two semitones up and
+  `TPS -1` one down (range -95 to 95), `RTP 3` moves three semitones from the
+  transpose in force (-47 to 68) and `RTP 0` goes back to the last `TPS`; the editor
+  packs the byte the player reads for them, and a tune's `TPS 46` draws `TPS 2`
+- the `REL` command is decoded as `REL`, not `DCY`, so opening a line that carries one
+  no longer rewrites it as `DCY` (Bug #256)
+
+**Documentation**
+
+- [docs/musedit.md](docs/musedit.md): the command picker and its pointer, the signed
+  operands, a new *`TPS` and `RTP`* section (one sets the key, the other moves from
+  where you are, with its comparison table and a worked example) and the appendix's
+  instrument rows written in the values the grid draws
+- [docs/lib-overlay.md](docs/lib-overlay.md), the architecture notes and the task
+  notes carry `musedit`'s five pieces and the window's sizes; the source layout and
+  `tests/README.md` list the overlay sources and the new tests
+
+**Tests**
+
+- three new py65 tests: `musedit_decode.py` (the assembled `muLnDec` against
+  `gen-mus.py`'s decoder, all 256 options of the `$01` family included),
+  `musedit_picker_mouse.py` (the picker's pointer hit test and click edge) and
+  `musedit_transpose.py` (the transpose pack and unpack over every value the prompt
+  accepts)
 
 ---
 
@@ -587,5 +642,6 @@ so the tag and the banner agree.
 | `v1.2-preview-5` | 2026-12-16 | **GordonProlog**: a Prolog interpreter task in 112 pool pages -- ten overlay pieces, a 64 KB REU clause database, a sliding collector, `prolog.fnt` and five shifted keys -- and the instance buffer adopted by capacity instead of exact size; `ver` prints `v1.2pr` |
 | `v1.2-preview-6` | 2026-12-17 | Prolog file streams, strings, block comments and `dungeon.pl`; `dir` access letters and hidden files, `attrib +h/-h`; a waiting `kIpcPick` in `ipc.lib`; `ver` prints `v1.2pr` |
 | `v1.2-preview-7` | 2026-12-18 | the editor's document, line index, clipboard and undo history in hidden REU working files (4,096 lines, 64 KB), undo and redo, a font per extension (`fonts.map`); the clock's AM/PM fix and 24-hour `time`; `gortris` a pool page lighter (52); the build's three py65 shares; the REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-8` | 2026-12-19 | `musedit` in five overlays sharing a 2,304-byte window (64 code pages, 107 pool pages), the command picker as a popup list worked by keyboard or pointer, signed operands, `TPS`/`RTP` as semitone counts; `REL` decoded as `REL` (Bug #256); three new py65 tests; the REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
