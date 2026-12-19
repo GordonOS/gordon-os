@@ -618,6 +618,9 @@ mqCrLpOv:
 
 // --- mqListOpenOv -- draw the picker window and highlight the current mnemonic ---
 mqListOpenOv:
+    ldy #MU_POP_HOV
+    lda #$ff
+    sta (dataPtr),y             // the pointer's hover starts on no entry
     jsr mqBoxOv
     jsr mqClearWinOv
     lda #MU_MN_TEM
@@ -697,9 +700,20 @@ mqIdKeyOv:
     bne mqIdKeyOv
     jmp mqCancelOv
 mqIdWaitOv:
+    jsr mqPtrPollOv             // the pointer works the list too
+    cmp #1
+    beq mqIdPtrMoveOv
+    cmp #2
+    beq mqIdPtrTakeOv
     lda #SYS_YIELD
     jsr syscall
     jmp mqIdKeyOv
+mqIdPtrMoveOv:
+    txa
+    jmp mqIdMoveOv              // the hovered entry becomes the selection
+mqIdPtrTakeOv:
+    stx muObjId
+    jmp mqIdTakeOv              // a click takes the entry, as RETURN does
 mqIdDownOv:
     lda muObjId
     cmp #MU_MN_LAST
@@ -820,9 +834,117 @@ mqVbMnemOv:
     jsr mqListOpenOv
     jmp mqDrawOv
 mqValWaitOv:
+    jsr mqPtrPollOv             // the pointer still follows while the prompt is up
     lda #SYS_YIELD
     jsr syscall
     jmp mqValKeyOv
+
+// --- mqPtrPollOv -- one pointer sample per displayed frame for the picker ---
+//  Out: A = 0 nothing, 1 = the hover moved to another entry (X = its id),
+//       2 = the left button clicked the entry under the pointer (X = its id).
+//  The list opens with MU_POP_HOV none, so the first sample only records what is
+//  under the pointer: a pointer already resting over the list does not move the
+//  selection the moment the picker opens, and the cursor keys keep working while
+//  it sits there. A hover acts when the entry under the pointer changes. The
+//  click edge is MU_PREVLEFT, the idle loop's own, so the button has to be let
+//  go before it can click again.
+mqPtrPollOv:
+    lda frameCount
+    ldy #MU_FRAME
+    cmp (dataPtr),y
+    beq mqPpNoneOv
+    sta (dataPtr),y
+    jsr muSample
+    jsr mqPtrIdOv               // A = the entry under the pointer, 0 = none
+    sta muTmp2
+    ldy #MU_BTN
+    lda (dataPtr),y
+    and #MU_BTN_LEFT
+    bne mqPpUpOv
+    lda muPrevLeft
+    bne mqPpNoneOv              // still held: no second click
+    lda #1
+    sta muPrevLeft
+    lda muTmp2
+    ldy #MU_POP_HOV
+    sta (dataPtr),y
+    lda muTmp2
+    beq mqPpNoneOv
+    tax
+    lda #2
+    rts
+mqPpUpOv:
+    lda #0
+    sta muPrevLeft
+    ldy #MU_POP_HOV
+    lda (dataPtr),y
+    cmp #$ff
+    beq mqPpPrimeOv             // the first sample in this list: record only
+    cmp muTmp2
+    beq mqPpNoneOv              // the pointer is on the same entry as before
+    lda muTmp2
+    beq mqPpStoreOv             // off the list: remember it, select nothing
+    ldy #MU_POP_HOV
+    sta (dataPtr),y
+    tax
+    lda #1
+    rts
+mqPpPrimeOv:
+    lda muTmp2
+mqPpStoreOv:
+    ldy #MU_POP_HOV
+    sta (dataPtr),y
+mqPpNoneOv:
+    lda #0
+    rts
+
+// --- mqPtrIdOv -- the mnemonic entry under the pointer, 0 = none ---
+//  The window is three columns of MU_POP_ROWS fields of MU_POP_FIELD cells, so the
+//  pointer's cell row and column name the entry: column * MU_POP_ROWS + row + 1.
+//  A cell in the border, in a gap between columns, or past the last mnemonic
+//  names nothing.
+mqPtrIdOv:
+    ldy #MU_POS+2
+    lda (dataPtr),y
+    lsr
+    lsr
+    lsr                         // the pointer's screen row
+    sec
+    sbc #MU_POP_T+1
+    cmp #MU_POP_ROWS
+    bcs mqPidNoneOv
+    sta muTmpL                  // the entry's row inside the list
+    jsr muPtrCol                // A = the pointer's cell column
+    ldx #0
+    cmp #MU_POP_X0
+    bcc mqPidNoneOv
+    cmp #MU_POP_X0+MU_POP_FIELD
+    bcc mqPidHaveOv
+    ldx #1
+    cmp #MU_POP_X1
+    bcc mqPidNoneOv
+    cmp #MU_POP_X1+MU_POP_FIELD
+    bcc mqPidHaveOv
+    ldx #2
+    cmp #MU_POP_X2
+    bcc mqPidNoneOv
+    cmp #MU_POP_X2+MU_POP_FIELD
+    bcs mqPidNoneOv
+mqPidHaveOv:
+    lda mqPidBaseOv,x           // column * MU_POP_ROWS
+    clc
+    adc muTmpL
+    clc
+    adc #1                      // mnemonic ids start at 1
+    cmp #MU_MN_LAST+1
+    bcc mqPidRtsOv
+mqPidNoneOv:
+    lda #0
+mqPidRtsOv:
+    rts
+
+mqPidBaseOv:
+    .byte 0, MU_POP_ROWS, MU_POP_ROWS*2
 
 
 // --- mqTakeOv -- encode the pair and write it ---

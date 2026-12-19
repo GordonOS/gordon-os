@@ -784,6 +784,7 @@ head row becomes the prompt:
 | digits | build the value in decimal, never past what that command takes |
 | `INST/DEL` | back one digit out; on a field you have emptied, back to the command list |
 | `STOP` | cancel, close the window, and the grid comes back as it was |
+| pointer | hover an entry to move the selection to it; click an entry to take it, as `RETURN` does |
 
 The list is the format's own order in three columns, seventeen rows to a column: the tune's own
 settings — `TEM` `UTL` `UTV` `HED` `DEF` `CALL` `TAL` `HLT` `END` — and then every sound command
@@ -791,6 +792,14 @@ the format defines, ending with `MS#`, `FLG` and `AUX`. The selected entry is a 
 the head row spells out the current choice (`CMD TEM 160`). Taking a command closes the window and
 leaves the grid as it was; the pair is written at the boundary the cursor's row starts, so every
 row stays where it is and nothing needs renumbering.
+
+**With the pointer.** The list is worked by the mouse as well: moving the pointer onto an entry
+moves the reversed bar there, and the head names it just as the cursor keys would, while a click
+takes the entry — on to its value, or straight into the tune for `TAL`, `HLT` and `END`. A pointer
+left resting over the list does not fight the cursor keys: the hover acts when the pointer moves
+to another entry, so the keyboard can move the selection away and keep it until the pointer moves
+again. The pointer keeps following while the value prompt is up, though a click on the list only
+counts while the list is showing.
 
 **Values.** The prompt takes the value in decimal, up to whatever that command allows: most take
 0–255, the one-bit commands (`SNC`, `FLT`, `RNG`, `3-O`, `BMP`, `F-X`, `LFO`, `P&V`) take 0 or 1,

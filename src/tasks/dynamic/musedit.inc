@@ -266,7 +266,9 @@
 .const MU_LOGID     = 53
 .const MU_LOGLO     = MU_LOGID+20*3
 .const MU_LOGID_END = MU_LOGLO+20*3
+.const MU_POP_HOV   = MU_LOGID_END   // the entry the picker's hover last saw, $FF = none yet
 .assert "the logged-command arrays fit the instance buffer", MU_LOGID_END <= MU_DATA_SIZE ? 1 : 0, 1
+.assert "the picker hover byte fits the instance buffer", MU_POP_HOV < MU_DATA_SIZE ? 1 : 0, 1
 .assert "the instance buffer is one byte", MU_DATA_SIZE <= 255 ? 1 : 0, 1
 
 // --- screen layout ---
