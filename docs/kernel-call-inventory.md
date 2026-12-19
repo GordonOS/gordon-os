@@ -132,7 +132,7 @@ API surface this document is inventorying.
 | [`kMalloc`](#kmalloc) | `$E0AE` | 14 | 10 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
 | [`kReuDmaRange`](#kreudmarange) | `$E116` | 14 | 12 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kBlitCharRev`](#kblitcharrev) | `$E0F0` | 12 | 2 | Like `kBlitChar` but reverse video -- a solid bar in the text colour with the glyph in bg0. |
-| [`kMul16`](#kmul16) | `$E02D` | 12 | 4 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
+| [`kMul16`](#kmul16) | `$E02D` | 12 | 5 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
 | [`kGetTaskName`](#kgettaskname) | `$E04B` | 10 | 8 | Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy). |
 | [`kCsrBoth`](#kcsrboth) | `$E096` | 8 | 3 | Set cursor visibility and sync the surface matrix tail in one call -- the low-level primitive behind `kEnableCursor`/`kDisableCursor`. |
 | [`kDiv16`](#kdiv16) | `$E030` | 8 | 6 | 16-bit / 16-bit unsigned divide, producing a 16-bit quotient and remainder. |
@@ -914,16 +914,17 @@ Like `kBlitChar` but reverse video -- a solid bar in the text colour with the gl
 
 ### kMul16
 
-``$E02D`` — **12 calls** across 4 file(s)
+``$E02D`` — **12 calls** across 5 file(s)
 
 16-bit x 16-bit unsigned multiply, producing a 32-bit result.
 
 | File | Calls |
 |---|---:|
 | `src/libs/gfx.asm` | 8 |
-| `src/tasks/dynamic/musedit.inc` | 2 |
 | `src/kernel/screen-mgmt.inc` | 1 |
 | `src/tasks/dynamic/gfxdemo.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovcmd.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kGetTaskName
 
@@ -967,7 +968,7 @@ Set cursor visibility and sync the surface matrix tail in one call -- the low-le
 | `src/kernel/screen-mgmt.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/gfxdemo.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovcmd.inc` | 1 |
 
 ### kWaitKey
 
