@@ -1418,8 +1418,8 @@ single pair.
 | `POR` | 0-16383 | portamento: the pitch slides into a new note instead of jumping to it. The operand is the step size — how far the frequency moves each jiffy |
 | `P&V` | 0 or 1 | keeps the vibrato running during a portamento slide |
 | `DTN` | -2048 to 2047 | detune: a fixed offset to the whole voice, in the player's frequency units, so a second voice on the same line drifts a little sharp or flat of the first. `256` is 256 sharp, `-256` is 256 flat |
-| `TPS` | 0-255, the format's **packed** interval | transpose: every later note moves by a number of semitones, until the next `TPS` |
-| `RTP` | 0-255, the format's **packed** interval | transpose relative to the note before it |
+| `TPS` | 0-255, the format's **packed** interval | transpose: every later note moves by a number of semitones, until the next `TPS`, and this is the value `RTP 91` returns to |
+| `RTP` | 0-255, the format's **packed** interval | transpose relative to the transpose already in force: adds its interval to it, and `91` goes back to the last `TPS` |
 
 `VDP` and `VRT` are the ordinary pitch vibrato: depth is how wide the swing is and rate how fast it
 runs, and a little of both on a held lead is usually all a tune needs. Depth is in the player's
@@ -1442,8 +1442,9 @@ value.
 the classic chorus: `DTN 256` on one and `DTN -256` on the other thickens a single
 line into two. Small values are the ones to start with — around **50** is a gentle chorus near middle
 C, and a value large enough to reach a quarter tone is a different, far more sour effect. `TPS`
-transposes everything after it, which is how a tune changes key for a last chorus; `RTP` works from the
-note before it instead, so the same value follows the melody rather than the tune's own key.
+transposes everything after it, which is how a tune changes key for a last chorus; `RTP` adds its
+interval to the transpose already in force instead, so the same value always moves the voice the same
+distance from wherever it currently sits, and `RTP 91` goes back to the last `TPS`.
 
 Because a frequency offset is what it is, `DTN` also reaches **pitches the keyboard has no key for**:
 take the nearest note and add the difference. A voice's frequency word is its frequency in hertz
@@ -2053,7 +2054,7 @@ If you know what you want musically, this is the map:
 | a sweep that moves by itself | `P-S` (pulse width) and `F-S` (cutoff), added every jiffy |
 | a filter that follows the note | `AUT`, with `F-C` `RES` `F-M` `FLT` |
 | a slide into the next note | `POR`, or `P&V` to keep the vibrato too |
-| transpose a passage | `TPS` (absolute) or `RTP` (relative to the previous note) |
+| transpose a passage | `TPS` (absolute, and the value `RTP 91` returns to) or `RTP` (relative to the transpose in force) |
 | detune | `DTN` |
 | cycling modulation | `LFO` `RUP` `RDN` `SRC` `DST` `SCA` `MAX` |
 | repeat a section | `HED` … `TAL` |
