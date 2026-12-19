@@ -962,7 +962,7 @@ gordon-os/
 │                          archive's ringmod, syncmod, layla and daytrip, plus grknoid's
 │                          katmand, immig and firstdt, and this repository's own two-chip
 │                          pairs cpcts12 (Bach's Contrapunctus XII rectus) and cpcts04
-│                          (Contrapunctus IV))
+│                          (Contrapunctus IV from The Art of Fugue))
 ├── docs/                  Design docs -- README.md's Documentation table indexes
 │                          them: guides (quick-start.md, tutorial.md, games.md,
 │                          architecture.md, development.md, programmers-guide.md,

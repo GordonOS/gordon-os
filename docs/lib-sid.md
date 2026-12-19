@@ -387,6 +387,10 @@ build:
   point in the tune" it is exact; for "do this for every note" it is not.
 - ⚠️ **It is not "a tune is playing".** `sidOwner` is the authority for that, and it
   is not published. A stale flag left by a stopped tune looks like a live one.
+- **Worked example.** `music/cpcts04.mus` puts an `FLG` at each landmark of the
+  fugue (codes 1-21: the subject, the tonal answer, each middle entry, the two
+  stretti, the cadence) and `bchdemo` prints the caption for the code it reads --
+  the music describing itself as it plays.
 - **A pair publishes one flag per stream.** `sidFlag` (`$CFA3`) carries stream 0's
   operand and `sidFlag2` (`$404A`) stream 1's, so each half of a pair has its own and a
   reader picks the chip it cares about. Both are zeroed when a player claims the SID.

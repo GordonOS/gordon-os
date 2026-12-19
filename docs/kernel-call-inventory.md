@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1447 total call sites** found across `src/`.
+- **1442 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -107,7 +107,7 @@ API surface this document is inventorying.
 | [`kNewline`](#knewline) | `$E00C` | 169 | 33 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 143 | 38 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 106 | 23 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
-| [`kSetTextColor`](#ksettextcolor) | `$E063` | 72 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
+| [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReadKey`](#kreadkey) | `$E018` | 35 | 23 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFindFile`](#kreufindfile) | `$E0BA` | 35 | 19 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
@@ -115,12 +115,12 @@ API surface this document is inventorying.
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 31 | 20 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kSwitchView`](#kswitchview) | `$E054` | 31 | 25 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 30 | 18 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
-| [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 29 | 7 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
 | [`kReuToC64`](#kreutoc64) | `$E069` | 29 | 16 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
 | [`kReuFillReu`](#kreufillreu) | `$E072` | 28 | 12 | Fill a REU memory region with a constant byte (fixed C64 source address, incrementing REU address). |
 | [`kAllocScreen`](#kallocscreen) | `$E04E` | 27 | 24 | Allocate a 10KB REU surface slot for the current task, cleared to pixels=0/bg0; colours come from `kArg`. |
 | [`kDisableCursor`](#kdisablecursor) | `$E015` | 25 | 22 | Disable the blinking block cursor for the running task; persisted to the surface's matrix tail. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 24 | 24 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
+| [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 24 | 7 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 23 | 23 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kEnableCursor`](#kenablecursor) | `$E012` | 22 | 9 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
 | [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
@@ -138,10 +138,10 @@ API surface this document is inventorying.
 | [`kDiv16`](#kdiv16) | `$E030` | 8 | 6 | 16-bit / 16-bit unsigned divide, producing a 16-bit quotient and remainder. |
 | [`kWaitKey`](#kwaitkey) | `$E01B` | 7 | 6 | Block until a key is pressed, spinning on `kScanKeyboard`. |
 | [`kFree`](#kfree) | `$E0B1` | 6 | 6 | Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also happens automatically on task exit/kill). |
+| [`kPrintGlyphAt`](#kprintglyphat) | `$E0F3` | 6 | 4 | Print one 8-byte custom glyph at a fixed cell, with its matrix nibble; no cursor move, advance or scroll. |
 | [`kBlitChar`](#kblitchar) | `$E0ED` | 5 | 3 | Blit one font glyph at an explicit cell without moving the cursor or mirroring the char shadow -- the fixed-position primitive for UI like status bars. |
 | [`kSetGfxMode`](#ksetgfxmode) | `$E10D` | 5 | 3 | Switch the current task's surface between hires and multicolour in place, preserving pixels/matrix/colour RAM and per-task colours. |
 | [`kFillColorRam`](#kfillcolorram) | `$E110` | 4 | 4 | Fill all 1000 colour-RAM slots with a colour (low nibble only -- the MC bitmap pixel-value-3 colour). |
-| [`kPrintGlyphAt`](#kprintglyphat) | `$E0F3` | 4 | 3 | Print one 8-byte custom glyph at a fixed cell, with its matrix nibble; no cursor move, advance or scroll. |
 | [`kScanKeyboard`](#kscankeyboard) | `$E01E` | 4 | 4 | Pop one key from the IRQ-filled ring buffer, non-blocking. |
 | [`kScrollScreen`](#kscrollscreen) | `$E00F` | 4 | 4 | Scroll the current surface's scroll region up by one row, blanking the bottom row. |
 | [`kDynLoad`](#kdynload) | `$E08D` | 3 | 2 | Load a task binary from the REU filesystem and spawn it, applying relocation fixups as the code streams into a pool page. |
@@ -356,7 +356,7 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 
 ### kSetTextColor
 
-``$E063`` — **72 calls** across 7 file(s)
+``$E063`` — **70 calls** across 7 file(s)
 
 Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive).
 
@@ -364,8 +364,8 @@ Set the text colour for the current task's surface; picked up by `kPrintChar` on
 |---|---:|
 | `src/tasks/dynamic/gortris.inc` | 27 |
 | `src/tasks/dynamic/grknoid.inc` | 18 |
-| `src/tasks/dynamic/bchdemo.asm` | 11 |
 | `src/tasks/dynamic/musedit.inc` | 10 |
+| `src/tasks/dynamic/bchdemo.asm` | 9 |
 | `src/tasks/dynamic/ticker.inc` | 3 |
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/pan.inc` | 1 |
@@ -563,22 +563,6 @@ DMA-copy a block from C64 memory to the REU (both addresses increment).
 | `src/tasks/dynamic/shell.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
-### kPrintCharAt
-
-``$E0A5`` — **29 calls** across 7 file(s)
-
-Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/bchdemo.asm` | 13 |
-| `src/tasks/dynamic/musedit.inc` | 7 |
-| `src/tasks/dynamic/basicedit.inc` | 3 |
-| `src/tasks/dynamic/ticker.inc` | 3 |
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-
 ### kReuToC64
 
 ``$E069`` — **29 calls** across 16 file(s)
@@ -721,6 +705,22 @@ Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and r
 | `src/tasks/cmd/ws.inc` | 1 |
 | `src/tasks/dynamic/clock.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
+
+### kPrintCharAt
+
+``$E0A5`` — **24 calls** across 7 file(s)
+
+Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/bchdemo.asm` | 8 |
+| `src/tasks/dynamic/musedit.inc` | 7 |
+| `src/tasks/dynamic/basicedit.inc` | 3 |
+| `src/tasks/dynamic/ticker.inc` | 3 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
 
 ### kUnlockScreen
 
@@ -1012,6 +1012,19 @@ Return the pool block at `kPtr` to the free pool (pairs with `kMalloc`; also hap
 | `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
 
+### kPrintGlyphAt
+
+``$E0F3`` — **6 calls** across 4 file(s)
+
+Write a custom 8-byte glyph (plus its matrix colour nibble) at an explicit cell; advances, wraps and scrolls nothing.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/bchdemo.asm` | 2 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/grknoid.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
+
 ### kBlitChar
 
 ``$E0ED`` — **5 calls** across 3 file(s)
@@ -1048,18 +1061,6 @@ Fill all 1000 colour-RAM slots with a colour (low nibble only -- the MC bitmap p
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 | `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/spirog.inc` | 1 |
-
-### kPrintGlyphAt
-
-``$E0F3`` — **4 calls** across 3 file(s)
-
-Write a custom 8-byte glyph (plus its matrix colour nibble) at an explicit cell; advances, wraps and scrolls nothing.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/grknoid.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kScanKeyboard
 

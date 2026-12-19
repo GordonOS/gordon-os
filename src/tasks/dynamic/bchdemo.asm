@@ -11,12 +11,26 @@
 //      SID_POS_TICK   (SID_POS_BLOCK + 6)   the jiffies this pass has played
 //      sidMeasure     ($404B)               the bar the tune last declared
 //
-//  The roll: four lanes (soprano, alto, tenor, bass), five rows each; a column
-//  is one EIGHTH of the bar (TEM $48 -> quarter 18 jiffies, eighth 9, bar 72),
-//  so the 40 columns of a lane are exactly five bars. The sweep writes one
-//  column per eighth and moves on, wrapping at 40 -- so the strip is a
-//  rotating chart recorder: the column the sweep is standing on is "now", the
-//  ones behind it are the last five bars.
+//  The roll: four lanes (soprano, alto, tenor, bass), 40 one-pixel pitch lines
+//  each (five cell rows of eight, drawn with kPrintGlyphAt); a column is one
+//  EIGHTH of the bar (TEM $48 -> quarter 18 jiffies, eighth 9, bar 72), so the
+//  40 columns of a lane are exactly five bars. The sweep writes one column per
+//  eighth and moves on, wrapping at 40 -- so the strip is a rotating chart
+//  recorder: the column the sweep is standing on is "now", the ones behind it
+//  are the last five bars.
+//
+//  The caption line (row 24) is the TUNE TALKING. `cpcts04` carries an FLG
+//  command at every landmark of the fugue -- the subject, the answer, the
+//  episode, each middle entry, the stretti, the cadence -- and the player
+//  publishes its operand: `sidFlag` for the .mus half, `sidFlag2` for the
+//  bass's .str half. Each code selects one line of the caption table below, so
+//  the music announces what it is doing and the program only prints it. The
+//  landmarks and keys are those of the analysis of the piece published by
+//  teoria.com ("Contrapunctus IV from the Art of the Fugue", Jose Rodriguez
+//  Alvira); the codes and the wording are this task's own. A flag is a LEVEL,
+//  not a queue: a caption holds until the next FLG arrives. A line
+//  about one voice is printed in that voice's lane colour; an episode or a
+//  chord, which belongs to no single voice, is printed in white.
 //
 //  The four parts come from the two tune files, decoded here as the sweep
 //  reaches them: `.mus` carries voices 1-3 (soprano, alto, tenor) and `.str`
@@ -31,14 +45,18 @@
 //  sound, one column per eighth, exactly.
 //
 //  Keys: q exits (hushes the chips, reaps the child, hands the windows back).
+//  The tune plays ONCE; once the player has gone the last screen is held for
+//  a few seconds and the demo exits by itself.
 
 .const BCH_POS_TICK = SID_POS_BLOCK + 6   // the player's played-jiffies word
 .const BCH_EIGHTH   = 9                   // jiffies in an eighth at TEM $48
 .const BCH_BARS     = 138                 // bars in this piece (the ruler's end)
 .const BCH_BAR      = 72                  // jiffies in a 4/4 bar
 .const BCH_REAP     = 60                  // yields to wait for the child to leave
-.const BCH_BLOCK    = $A0                 // gordon.fnt's solid block
+.const BCH_LINGER   = 150                 // display frames the end screen is held (3 s)
 .const BCH_SPACE    = $20
+.const BCH_BARCOL   = 13                  // bar and beat: their own colour
+.const BCH_MSGS     = 21                  // caption codes the tune publishes (FLG 1-21)
 
 bchdemoBinStart:
     .word HDR_MAGIC
@@ -98,6 +116,17 @@ bchIdle:
     lda bchRun
     beq bchYield
     jsr bchFrameStep
+    ldx bchSlot               // the player child: once it has gone the tune is over
+    lda taskState,x
+    bne bchYield
+    lda bchEnd                // hold the last screen, then leave
+    bne bchEndHold
+    lda #BCH_LINGER
+    sta bchEnd
+bchEndHold:
+    dec bchEnd
+    bne bchYield
+    jmp bchExit
 bchYield:
     lda #SYS_YIELD
     jsr syscall
@@ -238,6 +267,13 @@ bchStartCopy:
     sta kArg+6                // the CHILD's ZP window: sid.lib's scratch range
     lda #9
     sta kArg+7
+    //  the player publishes the played jiffies as it goes but does NOT zero
+    //  them when it claims the SID, so the sweep would start by reading the
+    //  PREVIOUS pass's count and write every column at once: zero the word it
+    //  follows before the child can publish its first jiffy
+    lda #0
+    sta BCH_POS_TICK
+    sta BCH_POS_TICK+1
     lda #SYS_THREADSPAWN
     jsr syscall
     bcs bchSetupDone
@@ -312,8 +348,9 @@ bchMusicThread:
     sta kPtr+1
     lda #1
     sta kArg                  // delay: one tick a jiffy at 100%
-    lda #0
-    sta kArg+1                // 0 = repeat for ever: the demo keeps playing
+    lda #1
+    sta kArg+1                // 1 = play once: the child ends with the tune
+    lda #0                    // and EVERY other argument is zero: an unset
     sta kArg+2                // transpose: none
     sta kArg+3
     sta kArg+4                // no silent jiffies: start at the first row
@@ -395,6 +432,8 @@ bchSweepLoop:
     jmp bchSweepLoop
 bchSweepDone:
     jsr bchShowBar            // the bar and the beat, from the published measure
+    jsr bchFlags              // and the caption the tune has published
+    jsr bchWipeCol            // a column of the ring wipe, if one is running
     rts
 
 //  bchRewind -- the tune began again: back to each stream's start, column 0.
@@ -439,22 +478,41 @@ bchColHave:
 bchColRow:
     lda bchV
     tax
-    lda bchRow,x
+    lda bchRow,x              // the pitch level, 0 (lane top) to 39, or $FF
+    cmp #40
+    bcs bchColBlank
+    lsr
+    lsr
+    lsr                       // the cell row inside the lane
     cmp bchR
-    beq bchColBlock
-    lda #BCH_SPACE
-    bne bchColChar            // always taken: BCH_SPACE != 0
-bchColBlock:
-    lda #BCH_BLOCK
-bchColChar:
-    sta bchChar
+    bne bchColBlank
+    lda bchV
+    tax
+    lda bchRow,x
+    and #$07                  // the line within that cell
+    jmp bchColGlyph
+bchColBlank:
+    lda #8                    // the blank glyph
+bchColGlyph:
+    asl
+    asl
+    asl                       // glyph index * 8
+    sta bchTmp
+    lda #<bchGlyphs
+    clc
+    adc bchTmp
+    sta srcPtr
+    lda #>bchGlyphs
+    adc #0
+    sta srcPtr+1
+    lda bchV
+    tax
     lda bchLaneTop,x
     clc
     adc bchR
     tay
     ldx bchCol
-    lda bchChar
-    jsr kPrintCharAt
+    jsr kPrintGlyphAt
     inc bchR
     lda bchR
     cmp #5
@@ -485,14 +543,71 @@ bchColNext:
     adc #1
     cmp #40
     bne bchColStore
+    //  the ring has wrapped: everything to the right of column 0 still holds
+    //  the PREVIOUS pass, so start wiping it -- one column a frame
     lda #0
+    sta bchCol
+    lda #1
+    sta bchWipe
+    rts
 bchColStore:
     sta bchCol
     rts
 
+//  bchWipeCol -- one column of that wipe: blank it in all four lanes. The
+//  sweep keeps writing to the left of the wipe (a column an eighth, the wipe a
+//  column a frame), so the two never meet; a column the sweep has already
+//  rewritten this pass is skipped rather than blanked.
+bchWipeCol:
+    lda bchWipe
+    beq bchWipeDone
+    cmp bchCol
+    bcc bchWipeNext
+    jsr bchClearCol
+bchWipeNext:
+    inc bchWipe
+    lda bchWipe
+    cmp #40
+    bne bchWipeDone
+    lda #0
+    sta bchWipe
+bchWipeDone:
+    rts
+
+//  bchClearCol -- the blank glyph down column bchWipe, all four lanes.
+bchClearCol:
+    lda #<bchBlankGlyph
+    sta srcPtr
+    lda #>bchBlankGlyph
+    sta srcPtr+1
+    lda #0
+    sta bchV
+bchClrVoice:
+    lda #0
+    sta bchR
+bchClrRow:
+    lda bchV
+    tax
+    lda bchLaneTop,x
+    clc
+    adc bchR
+    tay
+    ldx bchWipe
+    jsr kPrintGlyphAt
+    inc bchR
+    lda bchR
+    cmp #5
+    bne bchClrRow
+    inc bchV
+    lda bchV
+    cmp #4
+    bne bchClrVoice
+    rts
+
 //  bchFetch -- decode the next note of the voice in X from its stream in the
-//  REU filesystem. Sets bchLeft,x (eighths) and bchRow,x (0..4 for the pitch,
-//  5 for a rest) and advances the cursor. X is the voice on entry and return.
+//  REU filesystem. Sets bchLeft,x (eighths) and bchRow,x (the lane line, 0 at
+//  the lane top to 39 at its bottom, or $FF for a rest) and advances the
+//  cursor. X is the voice on entry and return.
 bchFetch:
     stx bchV
 bchFetchLoop:
@@ -542,9 +657,8 @@ bchFetchLoop:
     sta bchFsHi,x
     jmp bchFetchLoop
 bchFetchNote:
-    //  duration: code 2 whole, 3 half, 4 quarter, 5 eighth (no 16ths here)
+    //  duration: bits 2-4 hold the code (2 whole, 3 half, 4 quarter, 5 eighth)
     lda bchPair
-    lsr
     lsr
     lsr
     and #$07
@@ -624,13 +738,13 @@ bchAccDone:
     clc
     adc bchTmp
     tay
-    lda bchRowTab,y
+    lda bchLvlTab,y
     ldx bchV
     sta bchRow,x
     rts
 bchFetchRest:
     ldx bchV
-    lda #5
+    lda #$ff
     sta bchRow,x
     rts
 
@@ -644,78 +758,134 @@ bchFurniture:
     lda #1
     jsr kSetTextColor
     lda #1
-    sta bchCol
+    sta bchDcol
     lda #0
-    sta bchRow
+    sta bchTrow
     lda #<bchTitle
     sta kPtr
     lda #>bchTitle
     sta kPtr+1
     jsr bchPuts
     lda #1
-    sta bchCol
+    sta bchDcol
     lda #1
-    sta bchRow
+    sta bchTrow
     lda #<bchSub
     sta kPtr
     lda #>bchSub
     sta kPtr+1
     jsr bchPuts
-    lda #1
+    lda #BCH_BARCOL
     jsr kSetTextColor
     lda #0
-    sta bchCol
+    sta bchDcol
     lda #22
-    sta bchRow
+    sta bchTrow
     lda #<bchBarLbl
     sta kPtr
     lda #>bchBarLbl
     sta kPtr+1
     jsr bchPuts
     lda #8
-    sta bchCol
+    sta bchDcol
     lda #<bchBeatLbl
     sta kPtr
     lda #>bchBeatLbl
     sta kPtr+1
     jsr bchPuts
+    lda #1
+    jsr kSetTextColor
     lda #0
-    sta bchCol
+    sta bchDcol
     lda #23
-    sta bchRow
+    sta bchTrow
     lda #<bchRuler
     sta kPtr
     lda #>bchRuler
     sta kPtr+1
     jsr bchPuts
-    //  the legend: the four voices in their own colours
-    lda #7
-    jsr kSetTextColor
-    lda #'S'
-    ldx #2
-    ldy #24
-    jsr kPrintCharAt
-    lda #5
-    jsr kSetTextColor
-    lda #'A'
-    ldx #12
-    ldy #24
-    jsr kPrintCharAt
-    lda #3
-    jsr kSetTextColor
-    lda #'T'
-    ldx #22
-    ldy #24
-    jsr kPrintCharAt
-    lda #10
-    jsr kSetTextColor
-    lda #'B'
-    ldx #32
-    ldy #24
-    jsr kPrintCharAt
     rts
 
-//  bchPuts -- print the NUL-terminated string at (kPtr) at (bchCol, bchRow)
+// ==========================================
+//  THE CAPTION LINE -- the tune's FLG codes, printed
+// ==========================================
+
+//  bchFlags -- follow the tune's two flag bytes and print the caption of any
+//  value that is new. sidFlag carries the .mus half (soprano, alto, tenor),
+//  sidFlag2 the bass's .str half; both are zeroed when the player claims the
+//  SID, so a caption is only ever printed for a code the tune itself published.
+bchFlags:
+    lda sidFlag
+    cmp bchFlag
+    beq bchFlagsTwo
+    sta bchFlag
+    jsr bchSay
+bchFlagsTwo:
+    lda sidFlag2
+    cmp bchFlag2
+    beq bchFlagsDone
+    sta bchFlag2
+    jsr bchSay
+bchFlagsDone:
+    rts
+
+//  bchSay -- the caption for the flag code in A, on row 24. The table is one
+//  NUL-terminated blob (code 0 is the empty string), so the code walks it: a
+//  code past the end, or 0, leaves the line blank.
+bchSay:
+    sta bchCode
+    sta bchTmp
+    lda #<bchBlank
+    sta kPtr
+    lda #>bchBlank
+    sta kPtr+1
+    lda #0
+    sta bchDcol
+    lda #24
+    sta bchTrow
+    jsr bchPuts                // blank the line (a space glyph draws nothing)
+    lda bchTmp
+    beq bchSayDone
+    cmp #BCH_MSGS + 1
+    bcs bchSayDone
+    ldx bchCode
+    lda bchMsgCol,x            // the caption's own colour
+    jsr kSetTextColor
+    lda #<bchMsgs
+    sta kPtr
+    lda #>bchMsgs
+    sta kPtr+1
+bchSayWalk:
+    lda bchTmp
+    beq bchSayShow
+    dec bchTmp
+bchSaySkip:
+    ldy #0
+    lda (kPtr),y
+    beq bchSayNext
+    jsr bchSpNext
+    jmp bchSaySkip
+bchSayNext:
+    jsr bchSpNext
+    jmp bchSayWalk
+bchSayShow:
+    lda #0
+    sta bchDcol
+    lda #24
+    sta bchTrow
+    jsr bchPuts
+bchSayDone:
+    rts
+
+//  bchSpNext -- kPtr := kPtr + 1.
+bchSpNext:
+    inc kPtr
+    bne bchSpNext2
+    inc kPtr+1
+bchSpNext2:
+    rts
+
+//  bchPuts -- print the NUL-terminated string at (kPtr) at (bchDcol, bchTrow)
 //  in the current text colour. kPrintCharAt clobbers kPtr, so the walking
 //  pointer lives in bchSP and is loaded into kPtr before every read.
 bchPuts:
@@ -731,10 +901,10 @@ bchPutsLoop:
     ldy #0
     lda (kPtr),y
     beq bchPutsDone
-    ldx bchCol
-    ldy bchRow
+    ldx bchDcol
+    ldy bchTrow
     jsr kPrintCharAt
-    inc bchCol
+    inc bchDcol
     inc bchSP
     bne bchPutsLoop
     inc bchSP+1
@@ -757,7 +927,7 @@ bchBarNew:
     sta bchBar
     lda sidMeasure+1
     sta bchBarHi
-    lda #1
+    lda #BCH_BARCOL
     jsr kSetTextColor
     //  blank the three digit cells, then place the digits right-aligned
     lda #BCH_SPACE
@@ -783,7 +953,7 @@ bchBarNew:
     lda #7
     sec
     sbc bchCount
-    sta bchCol
+    sta bchDcol
     lda #0
     sta bchIdx
 bchBarPut:
@@ -791,10 +961,10 @@ bchBarPut:
     cpy bchCount
     beq bchBarProg
     lda bchDec,y
-    ldx bchCol
+    ldx bchDcol
     ldy #22
     jsr kPrintCharAt
-    inc bchCol
+    inc bchDcol
     inc bchIdx
     jmp bchBarPut
 bchBarProg:
@@ -832,7 +1002,7 @@ bchShowBeat:
     clc
     adc #$30                  // '0' + beat: the same code in both encodings
     sta bchChar
-    lda #1
+    lda #BCH_BARCOL
     jsr kSetTextColor
     lda bchChar
     ldx #14
@@ -844,10 +1014,10 @@ bchShowBeat:
 //  DATA
 // ==========================================
 bchTitle:
-    .text "BCHDEMO - CONTRAPUNCTUS IV (J.S. BACH)"
+    .text "bchdemo - Contrapunctus IV (J.S. Bach)"
     .byte 0
 bchSub:
-    .text "4 VOICES, ONE COLUMN AN EIGHTH"
+    .text "4 voices, one column an eighth"
     .byte 0
 bchBarLbl:
     .text "BAR"
@@ -865,6 +1035,65 @@ bchStrName:
     .text "cpcts04.str"
     .byte 0
 
+//  the captions, in FLG code order: a NUL-terminated line each, code 0 blank, so
+//  the code is a WALK over this blob -- no pointer table and no fixups
+bchMsgs:
+    .byte 0
+    .text "Soprano: subject - the theme inverted"
+    .byte 0
+    .text "Alto: tonal answer, a 4th below"
+    .byte 0
+    .text "Tenor: the subject again"
+    .byte 0
+    .text "Bass: answer - exposition complete"
+    .byte 0
+    .text "Episode: the motives in dialogue"
+    .byte 0
+    .text "Soprano: subject in F major"
+    .byte 0
+    .text "Alto: subject in C major"
+    .byte 0
+    .text "Tenor: subject in G minor"
+    .byte 0
+    .text "Bass: subject in G minor, then D minor"
+    .byte 0
+    .text "Long episode: the motives modulate"
+    .byte 0
+    .text "Bass: varied subject in F major"
+    .byte 0
+    .text "Tenor: varied subject in G minor"
+    .byte 0
+    .text "Alto: subject in D minor"
+    .byte 0
+    .text "Soprano: subject in A minor"
+    .byte 0
+    .text "Episode: the motives carry on"
+    .byte 0
+    .text "Tenor and bass: stretto in thirds"
+    .byte 0
+    .text "Soprano and alto: stretto in sixths"
+    .byte 0
+    .text "Episode: the last modulation"
+    .byte 0
+    .text "Tenor: varied subject in G minor"
+    .byte 0
+    .text "Alto: the final entry of the subject"
+    .byte 0
+    .text "D major chord - the fugue ends"
+    .byte 0
+
+//  the colour each caption is printed in: the voice's own lane colour when the
+//  line is about one voice (S 7, A 5, T 3, B 10), else white (1)
+bchMsgCol:
+    .byte 1, 7, 5, 3, 10, 1, 7, 5, 3, 10, 1
+    .byte 10, 3, 5, 7, 1, 1, 1, 1, 3, 5, 1
+
+//  forty spaces: the caption line's own clear
+bchBlank:
+    .text "                                        "
+    .byte 0
+
+
 //  lane tops (row of the lane's first line) and voice colours:
 //  soprano 7 yellow, alto 5 green, tenor 3 cyan, bass 10 light red
 bchLaneTop:
@@ -880,13 +1109,30 @@ bchLen8:
 //  note index 1..7 (C..B) -> semitone within the octave
 bchSemi:
     .byte 0, 0, 2, 4, 5, 7, 9, 11
-//  pitch -> lane row (0..4), 32 bytes a voice: soundings from the score's own
-//  ranges (soprano D4..C6, alto A3..G5, tenor B2..Bb4, bass D2..D4)
-bchRowTab:
-    .byte 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0
-    .byte 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0
-    .byte 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0
-    .byte 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0
+//  pitch -> lane line (0..39), 32 bytes a voice, indexed by midi - bchLow[voice].
+//  Line 0 is the TOP of the lane, so the table runs DOWN as the pitch RISES;
+//  the spans are the score's own ranges (soprano D4..C6, alto A3..G5,
+//  tenor B2..Bb4, bass D2..D4) and $FF means "off the lane" (a rest).
+bchLvlTab:
+    .byte 39, 37, 35, 34, 32, 30, 28, 27, 25, 23, 21, 20, 18, 16, 14, 12, 11, 9, 7, 5, 4, 2, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255
+    .byte 39, 37, 35, 34, 32, 30, 28, 27, 25, 23, 21, 20, 18, 16, 14, 12, 11, 9, 7, 5, 4, 2, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255
+    .byte 39, 37, 36, 34, 32, 31, 29, 27, 25, 24, 22, 20, 19, 17, 15, 14, 12, 10, 8, 7, 5, 3, 2, 0, 255, 255, 255, 255, 255, 255, 255, 255
+    .byte 39, 37, 36, 34, 32, 31, 29, 28, 26, 24, 23, 21, 20, 18, 16, 15, 13, 11, 10, 8, 6, 5, 3, 2, 0, 255, 255, 255, 255, 255, 255, 255
+
+//  nine 8-byte glyphs for kPrintGlyphAt: a full-width (8-pixel) bar on one line of the
+//  cell (indices 0..7), then the blank a column's idle rows draw (index 8),
+//  so five cells of eight lines give each lane 40 pitch lines
+bchGlyphs:
+    .byte $ff, 0, 0, 0, 0, 0, 0, 0
+    .byte 0, $ff, 0, 0, 0, 0, 0, 0
+    .byte 0, 0, $ff, 0, 0, 0, 0, 0
+    .byte 0, 0, 0, $ff, 0, 0, 0, 0
+    .byte 0, 0, 0, 0, $ff, 0, 0, 0
+    .byte 0, 0, 0, 0, 0, $ff, 0, 0
+    .byte 0, 0, 0, 0, 0, 0, $ff, 0
+    .byte 0, 0, 0, 0, 0, 0, 0, $ff
+bchBlankGlyph:
+    .byte 0, 0, 0, 0, 0, 0, 0, 0
 
 // --- state -------------------------------------------------------------
 bchFrame:   .byte 0
@@ -899,11 +1145,17 @@ bchBar:     .byte 0
 bchBarHi:   .byte 0
 bchProg:    .byte $ff
 bchRun:     .byte 0
+bchEnd:     .byte 0
+bchFlag:    .byte 0
+bchFlag2:   .byte 0
+bchWipe:    .byte 0
+bchCode:    .byte 0
 bchTmp:     .byte 0
 bchTmp2:    .byte 0
 bchChar:    .byte 0
 bchCount:   .byte 0
 bchIdx:     .byte 0
+bchDcol:    .byte 0
 bchSP:      .word 0
 bchTick:    .word 0
 bchLast:    .word 0
@@ -925,6 +1177,7 @@ bchStartMid:.fill 4, 0
 bchStartHi: .fill 4, 0
 bchLeft:    .fill 4, 0
 bchRow:     .fill 4, 5
+bchTrow:    .byte 0
 bchCfg:     .fill 20, 0
 bchWinLo:   .byte 0
 bchWinHi:   .byte 0

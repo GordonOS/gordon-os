@@ -75,6 +75,8 @@ what you get by following the [quick start](quickstart.binaries.md).
 | **pan**: a 640×400 picture as a window on the screen | **bars**: 17 colour bands a frame from raster splits |
 | ![Gordon Basic](docs/img/basic.png) | ![granim](docs/img/granim.gif) |
 | **Gordon Basic** ([language reference](docs/gordonbasic.md)) | **granim**: 360 frames at 24 fps out of the REU |
+| ![bchdemo](docs/img/bchdemo.png) | ![hnydemo](docs/img/hnydemo.png) |
+| **bchdemo**: Contrapunctus IV drawn from the player's own clock — four lanes, and the caption the tune writes itself | **hnydemo**: a holiday tree and a greeting, the `fuguegm` fugue on both chips |
 | ![GordonProlog](docs/img/prolog.png) | ![dungeon.pl](docs/img/prolog-dungeon.png) |
 | **GordonProlog** sorting lists: quicksort, merge sort and more from the `lists` sample | **dungeon**, the text adventure in Prolog ([its guide](docs/dungeon.md)): into the village, into the house, the sword picked up |
 
@@ -279,8 +281,15 @@ Key features:
   On a one-chip machine a forced pair reports `? no sid2` and the auto path plays the
   left channel. `run hnydemo` shows it off: a holiday tree with asterisk snow and a
   greeting, playing the bundled `fuguegm` fugue one half per chip. `run bchdemo` is the
-  music **drawn**: Contrapunctus IV (`cpcts04`) as a four-lane roll — one column an eighth,
-  swept from the player's published `SID_POS_TICK`, with the bar number from `sidMeasure`
+  music **drawn**: Contrapunctus IV from The Art of Fugue (`cpcts04`) as a four-lane roll of 40 pitch
+  lines a voice, one column an eighth, swept from the player's published `SID_POS_TICK`,
+  with the bar number from `sidMeasure`, and a caption line the tune writes itself with
+  its `FLG` commands: each landmark of the fugue (the subject, the tonal answer, an
+  episode, each middle entry in its key, the two stretti, the closing cadence) is
+  announced in that voice's own colour. That is the showcase -- the tune driving the
+  program: the player's clock sets the sweep, `sidMeasure` sets the bar, and the `FLG`
+  operands are the lesson in fugue form the music gives as it plays. The tune plays once
+  and the demo leaves a few seconds after the end.
 - **GordonPaint** - `run grpaint <name>` is the paint program the mouse exists
   for: a canvas in hires (320x200) or multicolour (160x200), a palette and tool
   band over the bottom two cell rows (thirteen tiles plus the four multicolour
