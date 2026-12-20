@@ -489,9 +489,15 @@ small formatter of our own would cost ~700 B against `vfprintf`'s 2.2 KB).
 
 ### Phase 2 — the runtime and the bindings
 
-- [ ] Started: `main(argc, argv)`, `malloc`/`free` over `kMalloc` and the `_read` input hook are
-  written and built (`hello` takes arguments and mallocs; `cgets` reads a line through cc65's
-  `fgets`). **Not yet run on the machine.**
+- [ ] Started, and **run on the machine**: `hello a b` prints `argc=3 [hello] [a] [b]` and
+  `malloc'd 300 bytes`; `cgets` echoes a typed line, rubs out with DEL and hands back
+  `abcdef` to `fgets`.
+  - Three things the run found, each fixed: a C declaration `__argc` is the asm symbol
+    `___argc` (cc65 adds one underscore) while `none.lib`'s callmain pushes `__argc`, so the
+    C-side names are `_argc`/`_argv`; a shim that passes a slot to a kernel entry wanting X
+    must `tax` (`kGetTaskName` returned the wrong task's name); and `_read` must buffer -
+    cc65's `fgets` asks for ONE byte at a time, so a per-call line editor had nothing to
+    delete and never delivered the newline.
   - `argv[0]` is the task's own name (`kGetTaskName`, screen codes converted); a `.com`'s
     arguments come from the shell's `cmdArgsBuf`, a `.tsk`'s from the instance buffer
     (`KF_TAKES_ARGS`, set for every non-`.com` C task).
