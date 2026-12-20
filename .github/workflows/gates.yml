@@ -93,6 +93,8 @@ jobs:
 
       - name: every library entry a task calls is in its libMask
         run: python3 tools/check-lib-declares.py
+      - name: the VICE smoke golden's dir figures match the seeded image
+        run: python3 tools/check-smoke-golden.py
 
       - name: musedit's generated includes are current
         run: |

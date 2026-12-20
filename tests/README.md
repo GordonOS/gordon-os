@@ -193,7 +193,10 @@ longer rather than capturing half a listing.
 Regenerate the golden only on purpose: a golden that moved with a change is not a
 check. `.github/workflows/vice.yml` runs the session nightly and on request, headless
 under `xvfb-run` — it needs an emulator and its ROMs, which is why it is a workflow of
-its own and not a step in `build.yml`.
+its own and not a step in `build.yml`. The figures a seeded file moves — each
+`dir <pattern>` step's `N file(s)` and `$xxxxxx free` — are checked on every pull
+request by `tools/check-smoke-golden.py`, which reads the tracked REU image instead of
+booting it; a new tune or command that makes the golden stale fails there in seconds.
 
 The emulator comes from Ubuntu's `vice` package, which ships **no C64 ROMs**, so the
 workflow unpacks the three it needs — `kernal-901227-03.bin`, `basic-901226-01.bin`

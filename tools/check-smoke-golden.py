@@ -1,0 +1,130 @@
+"""check-smoke-golden.py -- the smoke golden's `dir` figures against the seeded image.
+
+`tests/vice/smoke.py` records the screen after each step and compares the whole log
+with `tests/vice/golden/smoke.txt`, and that comparison needs an emulator: it runs
+in the nightly `vice` workflow and nowhere else. So a change that adds or removes a
+seeded file -- a new tune, a new command -- moves the `N file(s) $xxxx free` footer
+of a `dir` step, and nothing says so until 03:41 the next night.
+
+This gate checks the same two facts without an emulator, from the tracked image and
+the golden alone:
+
+  * every `dir <pattern>` step's count is the number of visible entries in the REU
+    image that the pattern matches (the wildcard is `*` any run and `?` any single
+    character, and a hidden entry is left out, as `dir` does and `dir /h` does not);
+  * the `$xxxxxx free` figure is the image's own free space (`capacity - nextFree`);
+  * a count that the step AFTER a `dir` still shows on screen -- the session does
+    not clear between steps, so the footer carries -- is the one it printed.
+
+Run with no arguments, or with --image / --golden to point at another pair. Exit 0
+on agreement; 1 with one line per difference.
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reufs  # noqa: E402
+
+COUNT = re.compile(r"^\s*(\d+) file\(s\) \$([0-9a-f]{6}) free\s*$")
+STEP = re.compile(r"^== (.*)$")
+
+
+def wildcard(name, pattern):
+    """Match `name` against a `dir` pattern: `*` any run, `?` any one character.
+
+    string.lib's kStrcmp in wildcard mode does the matching on the machine; this is
+    the same two wildcards and nothing else (no character classes)."""
+    def go(i, j):
+        while i < len(pattern):
+            c = pattern[i]
+            if c == "*":
+                while i + 1 < len(pattern) and pattern[i + 1] == "*":
+                    i += 1
+                if i + 1 == len(pattern):
+                    return True
+                for k in range(j, len(name) + 1):
+                    if go(i + 1, k):
+                        return True
+                return False
+            if j >= len(name):
+                return False
+            if c != "?" and c != name[j]:
+                return False
+            i += 1
+            j += 1
+        return j == len(name)
+    return go(0, 0)
+
+
+def steps(text):
+    """(tag, [screen lines]) for every `== tag` step of the golden."""
+    out, tag, lines = [], None, []
+    for line in text.splitlines():
+        m = STEP.match(line)
+        if m:
+            if tag is not None:
+                out.append((tag, lines))
+            tag, lines = m.group(1), []
+        elif tag is not None:
+            lines.append(line[3:] if line.startswith("   ") else line)
+    if tag is not None:
+        out.append((tag, lines))
+    return out
+
+
+def check(image_path, golden_path):
+    image = reufs.ReuImage(image_path)
+    visible = [e.name for e in image.entries() if not e.hidden]
+    free = image.free
+    problems = []
+    last = None                      # the footer the previous dir step printed
+    for tag, lines in steps(golden_path.read_text(encoding="utf-8")):
+        counts = [COUNT.match(l) for l in lines]
+        counts = [m for m in counts if m]
+        if tag.startswith("dir "):
+            pattern = tag[4:].strip()
+            want = sum(1 for n in visible if wildcard(n, pattern))
+            for m in counts:
+                got, shown_free = int(m.group(1)), int(m.group(2), 16)
+                if got != want:
+                    problems.append("step '%s': golden says %d file(s), the image "
+                                    "matches %d visible entries of '%s'"
+                                    % (tag, got, want, pattern))
+                if shown_free != free:
+                    problems.append("step '%s': golden says $%06x free, the image "
+                                    "has $%06x" % (tag, shown_free, free))
+                last = got
+        elif counts:
+            for m in counts:
+                got = int(m.group(1))
+                if last is None:
+                    problems.append("step '%s': a file(s) footer with no dir step "
+                                    "before it" % tag)
+                elif got != last:
+                    problems.append("step '%s': the footer still shows %d file(s), "
+                                    "the dir step printed %d" % (tag, got, last))
+    if not last:
+        problems.append("no dir step with a file(s) footer in %s" % golden_path)
+    return problems, len(visible), free
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--image", default=str(ROOT / "reu" / "REU.bin"))
+    ap.add_argument("--golden", default=str(ROOT / "tests" / "vice" / "golden" / "smoke.txt"))
+    a = ap.parse_args(argv)
+    problems, n, free = check(Path(a.image), Path(a.golden))
+    if problems:
+        for p in problems:
+            print("FAIL  " + p)
+        return 1
+    print("smoke golden: the dir figures match the image (%d visible entries, "
+          "$%06x free)" % (n, free))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
