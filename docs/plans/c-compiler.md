@@ -501,6 +501,10 @@ small formatter of our own would cost ~700 B against `vfprintf`'s 2.2 KB).
     a shim, **70 still `unbound`** with the reason on the record (the gfx, sprite, sprmult,
     mouse, joy, sid, ipc, overlay, float and FS block entries, whose C signatures need the
     library docs).
+  - ⚠️ **A shim that takes an argument off the stack is `__fastcall__`.** cc65 emits no
+    stack cleanup after a fastcall call — the callee pops (that is what `jsr popa` in the shim
+    is for); a `__cdecl__` shim that popped would double-pop with the caller's own `incsp`.
+    The spec's shim rows therefore carry `__fastcall__` wherever the shim pops.
   - ⚠️ ld65 scans a library **once**, in the order given, and the runtime and `none.lib` import
     from each other (cc65's `fwrite.o` imports our `_write`; our modules import `pushax` and
     `subeqysp`). So the runtime modules stay explicit objects, and only the shims - whose sole

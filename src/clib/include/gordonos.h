@@ -74,20 +74,20 @@ void __fastcall__ kSidHush(void);
 
 /* --- a shim in src/clib/shims.s --- */
 void kPrintString(const char *s);
-void kSetCursor(unsigned char col, unsigned char row);
+void __fastcall__ kSetCursor(unsigned char col, unsigned char row);
 unsigned int kGetCursor(void);
-unsigned char kCharAt(unsigned char col, unsigned char row);
-void kPrintCharAt(unsigned char c, unsigned char col, unsigned char row);
+unsigned char __fastcall__ kCharAt(unsigned char col, unsigned char row);
+void __fastcall__ kPrintCharAt(unsigned char c, unsigned char col, unsigned char row);
 void kPrintGlyph(const unsigned char *glyph);
-void kBlitChar(unsigned char c, unsigned char col, unsigned char row);
-void kBlitCharRev(unsigned char c, unsigned char col, unsigned char row);
+void __fastcall__ kBlitChar(unsigned char c, unsigned char col, unsigned char row);
+void __fastcall__ kBlitCharRev(unsigned char c, unsigned char col, unsigned char row);
 unsigned char kStrlen(const char *s);
 void *kMalloc(unsigned char pages);
 void kFree(void *p);
-void kPrintTime(unsigned char col, unsigned char row);
+void __fastcall__ kPrintTime(unsigned char col, unsigned char row);
 const char *kGetTaskName(unsigned char slot);
-unsigned char kAllocScreen(unsigned char mode, unsigned char border, unsigned char bg0, unsigned char bg1, unsigned char bg2);
-unsigned char kSetScrollRegion(unsigned char top, unsigned char bottom);
+unsigned char __fastcall__ kAllocScreen(unsigned char mode, unsigned char border, unsigned char bg0, unsigned char bg1, unsigned char bg2);
+unsigned char __fastcall__ kSetScrollRegion(unsigned char top, unsigned char bottom);
 void kSwitchView(unsigned char slot);
 void kViewScreen(unsigned char slot);
 unsigned char kShareScreen(unsigned char slot);

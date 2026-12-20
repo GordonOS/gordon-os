@@ -11,7 +11,10 @@
 #          cc65's __fastcall__ rule puts the C argument straight where the
 #          kernel looks and the binding is one absolute symbol: no wrapper.
 # shim     anything else (X/Y arguments, more than one argument, or a kPtr /
-#          kArg block): the wrapper of that name is in src/clib/shims.s.
+#          kArg block): the wrapper of that name is in src/clib/shims.s. A shim
+#          that takes an argument off the stack is __fastcall__, because that is
+#          the convention in which the CALLEE pops: cc65 emits no cleanup for a
+#          fastcall call, and the shim's `jsr popa` is the pop.
 # unbound  no C signature yet -- the reason follows.
 #
 # <lib> is `-` for a resident entry or the LIB_* name the entry belongs to;
@@ -21,7 +24,7 @@
 kClearScreen        alias  -  void __fastcall__ kClearScreen(void);
 kPrintChar          alias  -  void __fastcall__ kPrintChar(unsigned char c);
 kPrintString        shim   -  void kPrintString(const char *s);
-kSetCursor          shim   -  void kSetCursor(unsigned char col, unsigned char row);
+kSetCursor          shim   -  void __fastcall__ kSetCursor(unsigned char col, unsigned char row);
 kGetCursor          shim   -  unsigned int kGetCursor(void);
 kNewline            alias  -  void __fastcall__ kNewline(void);
 kScrollScreen       alias  -  void __fastcall__ kScrollScreen(void);
@@ -35,13 +38,13 @@ kCsrBoth            alias  -  void __fastcall__ kCsrBoth(unsigned char on);
 kSetCharShadow      alias  -  void __fastcall__ kSetCharShadow(unsigned char on);
 kSetTextColor       alias  -  void __fastcall__ kSetTextColor(unsigned char colour);
 kSetCursorColor     alias  LIB_SCREEN  void __fastcall__ kSetCursorColor(unsigned char colour);
-kCharAt             shim   -  unsigned char kCharAt(unsigned char col, unsigned char row);
+kCharAt             shim   -  unsigned char __fastcall__ kCharAt(unsigned char col, unsigned char row);
 kReadRow            unbound - a row into a kPtr buffer; no C signature yet
-kPrintCharAt        shim   -  void kPrintCharAt(unsigned char c, unsigned char col, unsigned char row);
+kPrintCharAt        shim   -  void __fastcall__ kPrintCharAt(unsigned char c, unsigned char col, unsigned char row);
 kPrintGlyph         shim   -  void kPrintGlyph(const unsigned char *glyph);
 kPrintGlyphAt       unbound - the glyph pointer goes in srcPtr, not in A/X
-kBlitChar           shim   -  void kBlitChar(unsigned char c, unsigned char col, unsigned char row);
-kBlitCharRev        shim   -  void kBlitCharRev(unsigned char c, unsigned char col, unsigned char row);
+kBlitChar           shim   -  void __fastcall__ kBlitChar(unsigned char c, unsigned char col, unsigned char row);
+kBlitCharRev        shim   -  void __fastcall__ kBlitCharRev(unsigned char c, unsigned char col, unsigned char row);
 
 # --- keyboard ---
 kScanKeyboard       alias  -  unsigned char __fastcall__ kScanKeyboard(void);
@@ -74,7 +77,7 @@ kRandom             alias  -  unsigned char __fastcall__ kRandom(void);
 # --- time (time.lib) ---
 kGetTime            unbound - four BCD bytes come back in kArg..kArg+3
 kSetTime            unbound - four BCD bytes go in kArg..kArg+3
-kPrintTime          shim   LIB_TIME  void kPrintTime(unsigned char col, unsigned char row);
+kPrintTime          shim   LIB_TIME  void __fastcall__ kPrintTime(unsigned char col, unsigned char row);
 
 # --- screen locking and task info ---
 kLockScreen         alias  -  void __fastcall__ kLockScreen(void);
@@ -82,9 +85,9 @@ kUnlockScreen       alias  -  void __fastcall__ kUnlockScreen(void);
 kGetTaskName        shim   -  const char *kGetTaskName(unsigned char slot);
 
 # --- screen management ---
-kAllocScreen        shim   -  unsigned char kAllocScreen(unsigned char mode, unsigned char border, unsigned char bg0, unsigned char bg1, unsigned char bg2);
+kAllocScreen        shim   -  unsigned char __fastcall__ kAllocScreen(unsigned char mode, unsigned char border, unsigned char bg0, unsigned char bg1, unsigned char bg2);
 kFreeScreen         alias  -  void __fastcall__ kFreeScreen(void);
-kSetScrollRegion    shim   -  unsigned char kSetScrollRegion(unsigned char top, unsigned char bottom);
+kSetScrollRegion    shim   -  unsigned char __fastcall__ kSetScrollRegion(unsigned char top, unsigned char bottom);
 kGetScrollRegion    alias  LIB_SCREEN  unsigned int __fastcall__ kGetScrollRegion(void);
 kSwitchView         shim   -  void kSwitchView(unsigned char slot);
 kViewScreen         shim   LIB_SCREEN  void kViewScreen(unsigned char slot);
