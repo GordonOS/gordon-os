@@ -10,10 +10,14 @@
     "  out    - final binary under tasks-out/ (defaults to <name>.bin)",
     "  fsName - filename in the REU filesystem (.tsk/.com/.lib)",
     "  kind   - tsk | com | lib (documentation only)",
+    "  lang   - optional: c for a C task (tools/cc-build.py, cc65). Default is assembly.",
+    "  dataSize - C tasks: the instance buffer, which is also the C software stack (<= 255)",
+    "  zpBase/zpLen - C tasks: the ZP window cc65's runtime lives in",
     "  note   - optional; emitted as the block comment in both generated files",
     "  overlays - optional, tasks only: { size: <the window's bytes>, manager: <label of its OvManager call>, files: [[<one .inc per overlay>], ...] (one list per overlay file: <stem>.ovl, <stem>.ov1 ..) or sources: [...] (one file) } (docs/writing-relocatable-tasks.md, Overlays)"
   ],
   "tasks": [
+    { "name": "hello",    "source": "src/c/hello.c", "origin": "$5000", "fsName": "hello.com", "kind": "com", "lang": "c", "dataSize": 255, "zpBase": "$02", "zpLen": "$20", "note": "the C toolchain's end-to-end proof: cc65 + src/clib, built by tools/cc-build.py" },
     { "name": "basic",    "source": "src/tasks/dynamic/basic.asm",    "origin": "$5000", "fsName": "basic.tsk",    "kind": "tsk", "note": "program storage is the REU working file (no pool RAM block); footprint 105/115 -- code 62 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1" },
     { "name": "maze",     "source": "src/tasks/dynamic/maze.asm",     "origin": "$5000", "fsName": "maze.tsk",     "kind": "tsk", "note": "re-runnable" },
     { "name": "clock",    "source": "src/tasks/dynamic/clock.asm",    "origin": "$5000", "fsName": "clock.tsk",    "kind": "tsk" },

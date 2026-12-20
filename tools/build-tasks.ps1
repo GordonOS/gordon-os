@@ -113,6 +113,13 @@ Remove-Item 'tasks-out/temp/*.bin' -Force -ErrorAction SilentlyContinue
 & "$PSScriptRoot/kick.ps1" -Xmx2g -cp $kick kickass.KickAssembler -afo tools/gen-fixups.asm
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# C tasks (lang = c in the manifest): tools/cc-build.py compiles them with cc65,
+# links three times at origin+256 / +$100 / +$200, derives the fixup table from
+# that diff and writes the same header and table the asm pipeline writes. It is
+# the one place the tree needs cc65; with no C task in the manifest it does nothing.
+& $PythonExe (Join-Path $PSScriptRoot 'cc-build.py')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # Build-time header gate: re-derive every field of every binary just written and
 # check the ABI invariants the loader would otherwise only discover at load time
 # -- trailer position, size identity, fixup bounds and ordering, the sentinel,
@@ -122,6 +129,13 @@ if ($PythonExe -eq '') {
     Write-Error "no Python 3 interpreter found - install one, or create the repo .venv, to run tools/check-task-headers.py"
     exit 1
 }
+
+# Generated-table gate: the C bindings. src/clib/gos.spec is the one table of what a C task
+# can call, and gen-clib.py writes gos.s and include/gordonos.h from it. A spec row that
+# names something the kernel does not have -- or an entry the spec does not name -- fails
+# here, as does a stale generated pair.
+& $PythonExe (Join-Path $PSScriptRoot 'gen-clib.py') -Check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Generated-table gate: musedit's piano glyphs and the pixel->semitone hit tables
 # are both derived from one geometry table, so a stale .inc would draw one
