@@ -979,8 +979,8 @@ still runs its own test session.
 
 ### O8. Optional, and larger
 
-- **A per-task `surfDisplayed` cache.** `printChar`, `printGlyph`, `scrollScreen`,
-  `wrapClamp` and `paRoute` each recompute `surfDisplayed` (about 30-50 cycles per call). A
+- **A per-task `surfDisplayed` cache.** `printChar`, `printGlyph`, `scrollScreen` and
+  `paRoute` each recompute `surfDisplayed` (about 30-50 cycles per call). A
   per-task displayed byte would replace it with one compare, but it must be invalidated on
   every focus transfer, share/take, surface alloc/free, view switch and F-key path — a stale
   byte writes to the wrong surface. Worth it only if O4 is not enough.

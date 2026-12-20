@@ -2556,10 +2556,15 @@ kill 2               → parent + both children terminated
 
 Text rendering stores glyph pixels + color nibbles only, so a surface's
 screen codes cannot be read back directly. Tasks that need exact text
-read-back (an editor) opt in with `kSetCharShadow` (A=1): every print
-is then mirrored into a 1 KB screen-code buffer in REU bank 0
+read-back (an editor) opt in with `kSetCharShadow` (A=1), **before the first
+print** — the mirror is off until a task arms it, and a task that never reads
+its own text back pays nothing for leaving it off. While armed, every print
+is mirrored into a 1 KB screen-code buffer in REU bank 0
 (`SHADOW_BASE + gfxSlot×$400`, exposed via `taskShadowFlag/Hi` in
-`kernel-data.inc`). `kClearScreen`/`kScrollScreen` sync the shadow.
+`kernel-data.inc`); the mirror costs about 100 cycles a character. The pixel
+blitters (`kBlitChar`/`kBlitCharRev`) are not mirrored, and
+`kPrintGlyph`/`kPrintGlyphAt` mirror a space (`$20`), because a custom glyph
+has no screen code. `kClearScreen`/`kScrollScreen` sync the shadow.
 The surface slot and its shadow region survive pool eviction, but
 restore re-spawns the task and clears the flag — re-enable with
 `kSetCharShadow(1)` in the task entry BEFORE any drawing (idempotent).

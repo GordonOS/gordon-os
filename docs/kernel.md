@@ -1466,19 +1466,28 @@ the blink handler picks it up on the next toggle.
 
 Enable or disable the **char shadow** for the current task's surface.
 When enabled, every character printed by this task (via `kPrintChar`,
-`kPrintString`, `kReadString` echo) is additionally mirrored
-into a 1 KB REU region — `SHADOW_BASE ($2000) + gfxSlot×$400` in bank 0 —
-so the surface's screen codes can be read back exactly (no glyph OCR).
-`kClearScreen` and `kScrollScreen` keep the shadow in sync (fill with
-`$20`, row shift). Disabled tasks pay one flag check per printed char.
+`kPrintString`, `kPrintGlyph`, `kPrintCharAt`, `kPrintGlyphAt`, `kReadString`
+echo) is additionally mirrored into a 1 KB REU region — `SHADOW_BASE ($2000) +
+gfxSlot×$400` in bank 0 — so the surface's screen codes can be read back
+exactly (no glyph OCR). `kClearScreen` and `kScrollScreen` keep the shadow in
+sync (fill with `$20`, row shift). **The mirror is off until a task arms it**:
+a task that does not read its own text back pays nothing. Arming it costs 101
+cycles on every printed character (`kPrintChar` is 768 without it, 869 with).
 
-The flag and the cached shadow address survive pool eviction: the
-surface slot is preserved (`allocScreen`'s restore path keeps it), and
-the shadow region in bank 0 survives with it. Restoring re-spawns the
-task, which clears the flag — the entry must call `kSetCharShadow(1)`
-**before drawing** (idempotent). A *fresh* surface allocation blanks the
+Call it in the task entry, after `kAllocScreen` has succeeded and **before the
+first print** (idempotent). It is per task: a `kShareScreen` sharer does not
+inherit the owner's setting and arms its own copy of the shared mirror. The
+flag and the cached shadow address survive pool eviction — the surface slot is
+preserved (`allocScreen`'s restore path keeps it) and the shadow region in
+bank 0 survives with it — but restoring re-spawns the task, which clears the
+flag, so the entry must arm it again. A *fresh* surface allocation blanks the
 shadow region, so a reused slot can't expose the previous owner's text
 through `kCharAt`. `kFreeScreen`/`sysKill`/spawn/sharing clear the flag.
+
+Not mirrored: the pixel blitters `kBlitChar` and `kBlitCharRev` draw pixels and
+deliberately bypass the shadow, so a cell drawn with them reads back as
+whatever was mirrored there before — and `kPrintGlyph`/`kPrintGlyphAt` mirror a
+space (`$20`), because a custom glyph has no screen code.
 
 | | |
 |---|---|
@@ -1488,8 +1497,10 @@ through `kCharAt`. `kFreeScreen`/`sysKill`/spawn/sharing clear the flag.
 | **Modifies** | `taskShadowFlag/Hi[curTask]`, the shadow region in REU bank 0 |
 
 ```asm
+    jsr kAllocScreen        ; the surface must exist first (C=1 -> no screen)
+    bcs noScreen
     lda #1
-    jsr kSetCharShadow      ; mirror this surface's text from now on
+    jsr kSetCharShadow      ; arm the mirror before the first print
     ; ...print as usual; the shadow follows...
 ```
 
