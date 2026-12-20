@@ -127,30 +127,11 @@ FS_DATA_BASE = 0x05D000     # the REU address of FS offset 0 (FSToReuAddr)
 FONT_GLYPHS = 0x19E2        # fontGlyph's 8-byte scratch (kernel.inc)
 
 
-def hidden_state(m, font_off):
-    """Task 1 has a surface; task 2 holds the display and the keyboard focus, so
-    task 1's output goes to its REU slot."""
-    font_state(m, font_off)
-    task_state(m, alive=2)
-    m.poke(m.S("kbFocus"), 2)
-    m.run(m.S("shadowHiOf"))    # records taskShadowHi for task 1's surface
-
-
 def measure_text(new, font_off):
     section("text output: one character on the displayed screen")
     m = new()
     font_state(m, font_off)
     pc_total = row("printChar (screen code $01)", m.run(m.S("printChar"), a=0x01), m)
-    m = new()
-    hidden_state(m, font_off)
-    row("printChar, background surface (slot blit)", m.run(m.S("printChar"), a=0x01), m)
-    m = new()
-    font_state(m, font_off)
-    row("kCharAt (1-byte shadow read)", m.run(m.S("charAt"), a=5, y=5), m)
-    m = new()
-    font_state(m, font_off)
-    m.poke(0xF5, 0x00, 0xC0)                                      # kPtr: any 40-byte dest
-    row("kReadRow (40-byte shadow read)", m.run(m.S("readRow"), a=5), m)
     m = new()
     font_state(m, font_off)
     bc_total = row("  blitChar", m.run(m.S("blitChar"), a=0x01, x=5, y=5), m)
@@ -192,15 +173,6 @@ def measure_scroll(new, font_off):
         m.poke(m.S("cursorState"), 39, 24)                         # col 39, last row
         row("printChar at the last cell, region = %s" % label,
             m.run(m.S("printChar"), a=0x01, cap=2000000), m)
-    #  A background surface scrolls its REU slot row by row (scrollScreenSlot)
-    #  with the char shadow following through pcShadowScroll.
-    m = new()
-    hidden_state(m, font_off)
-    m.poke(m.S("taskScrollTop") + MEASURED_TASK, 0)
-    m.poke(m.S("taskScrollBottom") + MEASURED_TASK, 24)
-    m.poke(m.S("cursorState"), 39, 24)
-    row("printChar at the last cell, background surface (slot scroll, 25 rows)",
-        m.run(m.S("printChar"), a=0x01, cap=4000000), m)
 
 
 def measure_reu(new):

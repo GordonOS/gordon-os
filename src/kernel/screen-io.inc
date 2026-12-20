@@ -44,8 +44,8 @@ csBg:
 csHome:
     lda #0; sta cursorCol; sta cursorRow
     ldx curTask
-    lda screenAlloc,x
-    beq csNoMirror
+    lda taskShadowFlag,x
+    beq csNoShadow
     lda #0; sta kArg
     lda taskShadowHi,x; sta kArg+1
     lda #0; sta kArg+2
@@ -53,7 +53,7 @@ csHome:
     lda #>$3E8; sta kArg+4
     lda #$20
     jsr kReuFillReu             // shadow = spaces (X preserved)
-csNoMirror:
+csNoShadow:
     pla; sta cursorOn
     cli
     rts
@@ -111,10 +111,10 @@ printChar:
                                 // cursor un-XOR) onto the incoming surface
     sta kArg+6                  // char
     ldx curTask
-    lda screenAlloc,x
-    beq pcNoMirror
-    jsr pcShadowChar            // char-shadow mirror (SEI held)
-pcNoMirror:
+    lda taskShadowFlag,x
+    beq pcNoShadow
+    jsr pcShadowChar            // opt-in char-shadow mirror (SEI held)
+pcNoShadow:
     lda cursorOn
     pha
     lda #0
@@ -188,12 +188,12 @@ pcWrapDone:
 printGlyph:
     sei
     ldx curTask
-    lda screenAlloc,x
-    beq pgNoMirror
+    lda taskShadowFlag,x
+    beq pgNoShadow
     lda #$20
     sta kArg+6                  // shadow char = space
-    jsr pcShadowChar            // char-shadow mirror (SEI held)
-pgNoMirror:
+    jsr pcShadowChar            // opt-in char-shadow mirror (SEI held)
+pgNoShadow:
     lda cursorOn
     pha
     lda #0

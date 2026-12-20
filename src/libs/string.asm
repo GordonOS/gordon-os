@@ -562,9 +562,12 @@ slrDelErase:
     sei                         // atomic: curTask + cursor globals + the
                                 // REU DMA must not interleave with a switch
     ldx curTask
+    lda taskShadowFlag,x
+    beq slrDelNoShadow
     lda #$20
     sta kArg+6
     jsr pcShadowChar            // mirror the erase too (cursor = erased cell)
+slrDelNoShadow:
     cli
     pla
     jsr kCsrBoth                 // restore cursorOn

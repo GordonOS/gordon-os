@@ -19,7 +19,7 @@ SLOTS = K["totalTasks"] - K["taskState"]      # MAX_TASKS, off the table's own e
 TABLES = ["screenAlloc", "screenOwner", "taskGfxReuLo", "taskGfxReuHi", "taskGfxReuBank",
           "screenKind", "taskGfxBorder", "taskGfxBg0", "taskGfxBg1", "taskGfxBg2",
           "taskTextColor", "taskCursorColor", "taskScrollTop", "taskScrollBottom",
-          "taskShadowHi", "taskState"]
+          "taskShadowFlag", "taskState"]
 fails = 0
 
 
@@ -64,12 +64,12 @@ def call(mpu, mem, i, a=0, x=0, y=0x77, p=0x20):
 
 def surface(mem, s, base):
     """Give slot s a recognisable surface: field t = base + table index."""
-    for j, t in enumerate(TABLES[2:15]):
+    for j, t in enumerate(TABLES[2:14]):
         mem[K[t] + s] = (base + j) & 0xFF
 
 
 def fields(mem, s):
-    return [mem[K[t] + s] for t in TABLES[2:15]]
+    return [mem[K[t] + s] for t in TABLES[2:14]]
 
 
 # --- kShareScreen (0): curTask 5 shares 3's surface; 3 is on the display ---
@@ -78,11 +78,12 @@ mem[K["curTask"]] = 5
 mem[K["kbFocus"]] = 3
 mem[K["screenAlloc"] + 3], mem[K["screenOwner"] + 3] = 1, 0xFF
 surface(mem, 3, 0x40)
+mem[K["taskShadowFlag"] + 5] = 1
 mem[0x07E8], mem[0x07E9] = 12, 7
 r = call(mpu, mem, 0, x=3)
 check("share: C=0, X kept", not (r.p & 1) and r.x == 3)
 check("share: slot 5 has 3's surface fields", fields(mem, 5) == fields(mem, 3))
-check("share: owner = 3, alloc = 1", mem[K["screenOwner"] + 5] == 3 and mem[K["screenAlloc"] + 5] == 1)
+check("share: owner = 3, alloc = 1, shadow off", mem[K["screenOwner"] + 5] == 3 and mem[K["screenAlloc"] + 5] == 1 and mem[K["taskShadowFlag"] + 5] == 0)
 check("share: cursor seeded from the displayed tail (12,7)", mem[K["cursorCol"]] == 12 and mem[K["cursorRow"]] == 7)
 check("share: interrupts back on", not (r.p & 4))
 check("share: nothing freed", calls == [])

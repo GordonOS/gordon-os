@@ -151,8 +151,8 @@ API surface this document is inventorying.
 | [`kReuLoad`](#kreuload) | `$E087` | 3 | 3 | Load a named block from the REU filesystem into C64 memory. |
 | [`kSetScrollRegion`](#ksetscrollregion) | `$E0E7` | 3 | 3 | Set the current surface's scroll region (the rows that auto-scroll on print/newline overflow); stored per-surface, survives view switches and eviction. |
 | [`kScrollRegionDown`](#kscrollregiondown) | `$FFF6` | 2 | 2 | Scroll the current surface's scroll region down one row, blanking the top row; the mirror of `kScrollScreen`. |
-| [`kSetCharShadow`](#ksetcharshadow) | `$E09C` | 2 | 1 | No-op, kept for compatibility: the char shadow -- a REU mirror of every printed screen code -- is unconditional, so text can be read back exactly (no glyph OCR). |
-| [`kCharAt`](#kcharat) | `$E09F` | 1 | 1 | Read one screen code back from the task's char shadow (exact text read-back); returns a space with C=1 if the task has no surface. |
+| [`kSetCharShadow`](#ksetcharshadow) | `$E09C` | 2 | 2 | Enable/disable the char shadow for the task's surface -- a REU mirror of every printed screen code, so text can be read back exactly (no glyph OCR). |
+| [`kCharAt`](#kcharat) | `$E09F` | 1 | 1 | Read one screen code back from the task's char shadow (exact text read-back); returns a space with C=1 if the shadow isn't enabled. |
 | [`kFreeScreen`](#kfreescreen) | `$E051` | 1 | 1 | Release the current task's surface back to the free pool; falls back to the shared `$2000` framebuffer if it was the last one. |
 | [`kGetCursorOn`](#kgetcursoron) | `$E099` | 1 | 1 | Read the current cursor-enable state without clobbering X/Y (unlike `kGetCursor`). |
 
@@ -1168,19 +1168,20 @@ Scroll the current surface's scroll region down one row, blanking the top row; t
 
 ### kSetCharShadow
 
-``$E09C`` — **2 calls** across 1 file(s)
+``$E09C`` — **2 calls** across 2 file(s)
 
-No-op, kept for compatibility: the char shadow -- a REU mirror of every printed screen code -- is unconditional, so text can be read back exactly (no glyph OCR).
+Enable/disable the char shadow for the task's surface -- a REU mirror of every printed screen code, so text can be read back exactly (no glyph OCR).
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/basic.asm` | 2 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/maze.inc` | 1 |
 
 ### kCharAt
 
 ``$E09F`` — **1 calls** across 1 file(s)
 
-Read one screen code back from the task's char shadow (exact text read-back); returns a space with C=1 if the task has no surface.
+Read one screen code back from the task's char shadow (exact text read-back); returns a space with C=1 if the shadow isn't enabled.
 
 | File | Calls |
 |---|---:|

@@ -1047,7 +1047,7 @@ gordon-os/
 │   │   ├── screen-lock.inc lockScreen + unlockScreen
 │   │   ├── scroll-region.inc Per-surface scroll region (kSetScrollRegion)
 │   │   ├── scroll-slot.inc scrollScreenSlot — background-surface scroll
-│   │   ├── char-shadow.inc Per-surface screen-code mirror (kCharAt/kReadRow)
+│   │   ├── char-shadow.inc Opt-in per-surface screen-code shadow
 │   │   ├── semaphore.inc  semWait + semSignal
 │   │   ├── task-util.inc  getTaskName
 │   │   ├── reu.inc        REU DMA routines

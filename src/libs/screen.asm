@@ -105,8 +105,8 @@ scrDoRts:
 
 // --- scrCopySurface -- copy task X's surface fields to task Y ---
 //  Marks Y as having a surface, copies the REU slot, mode, colours and scroll
-//  region, and copies the char shadow's page too: the surface is X's, so the
-//  mirror Y reads back is the owner's. A clobbered.
+//  region, and clears Y's char-shadow flag (the surface changed under it, so the
+//  shadow is stale). A clobbered.
 scrCopySurface:
     lda #1; sta screenAlloc,y
     lda taskGfxReuLo,x; sta taskGfxReuLo,y
@@ -121,7 +121,7 @@ scrCopySurface:
     lda taskCursorColor,x; sta taskCursorColor,y
     lda taskScrollTop,x; sta taskScrollTop,y
     lda taskScrollBottom,x; sta taskScrollBottom,y
-    lda taskShadowHi,x; sta taskShadowHi,y
+    lda #0; sta taskShadowFlag,y
     rts
 
 // --- viewScreen -- switch VIC display to X's surface (kbFocus unchanged) ---

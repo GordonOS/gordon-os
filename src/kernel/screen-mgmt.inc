@@ -192,7 +192,7 @@ fsDetachSh:
     lda #0; sta screenAlloc,y
     sta screenOwner,y
     sta screenKind,y
-    .fill 3, $ea                // the chain's later addresses are published
+    sta taskShadowFlag,y        // shadow follows the surface -- detach clears it
 fsNext: iny; bne fsDetachSh
 fsDetach:
     ldx curTask
@@ -200,7 +200,7 @@ fsDetach:
     sta screenAlloc,x
     sta screenOwner,x
     sta screenKind,x
-    .fill 3, $ea                // the chain's later addresses are published
+    sta taskShadowFlag,x
 fsDone:
     cli
     rts

@@ -238,10 +238,11 @@ ssfClearMatrix:
 
     // --- char shadow (region-aware) ---
     ldx curTask                 // kReuFillC64 clobbers X
+    lda taskShadowFlag,x
+    beq ssfDone
     jsr pcShadowScroll
 ssfDone:
     rts
-    .fill 5, $ea                // the band's later addresses are published
 
 .label scrollRegionEnd = *
 
@@ -347,7 +348,7 @@ blitNoErase:
 // ==========================================
 paRoute:
     ldx curTask
-    lda screenAlloc,x
+    lda taskShadowFlag,x
     beq prRoute
     jsr pcShadowChar            // mirror kArg+6 to (cursorCol, cursorRow)
 prRoute:

@@ -1464,30 +1464,33 @@ the blink handler picks it up on the next toggle.
 
 ### `kSetCharShadow` — `$E09C`
 
-**No-op, kept for compatibility.** The **char shadow** is unconditional:
-every text surface mirrors its 1000 screen codes into a 1 KB REU region
--- `SHADOW_BASE ($2000) + gfxSlot×$400` in bank 0 -- from the moment the
-surface exists, so `kCharAt` and `kReadRow` read back exactly without any
-call. `kPrintChar`, `kPrintString`, `kPrintGlyph`, `kPrintCharAt`,
-`kPrintGlyphAt`, the `kReadString` DEL erase, `kClearScreen` and both
-scroll paths keep the mirror in step (fill with `$20`, row shift), and a
-*fresh* surface allocation blanks the region, so a reused slot cannot
-expose the previous owner's text. The region survives pool eviction with
-the surface slot.
+Enable or disable the **char shadow** for the current task's surface.
+When enabled, every character printed by this task (via `kPrintChar`,
+`kPrintString`, `kReadString` echo) is additionally mirrored
+into a 1 KB REU region — `SHADOW_BASE ($2000) + gfxSlot×$400` in bank 0 —
+so the surface's screen codes can be read back exactly (no glyph OCR).
+`kClearScreen` and `kScrollScreen` keep the shadow in sync (fill with
+`$20`, row shift). Disabled tasks pay one flag check per printed char.
 
-The mirror costs about 100 cycles on every printed character, and a
-background surface's line scroll now moves its REU rows like the
-displayed one does.
+The flag and the cached shadow address survive pool eviction: the
+surface slot is preserved (`allocScreen`'s restore path keeps it), and
+the shadow region in bank 0 survives with it. Restoring re-spawns the
+task, which clears the flag — the entry must call `kSetCharShadow(1)`
+**before drawing** (idempotent). A *fresh* surface allocation blanks the
+shadow region, so a reused slot can't expose the previous owner's text
+through `kCharAt`. `kFreeScreen`/`sysKill`/spawn/sharing clear the flag.
 
 | | |
 |---|---|
-| **Input** | — (A and X are ignored) |
-| **Output** | C=0 always |
-| **Clobbers** | — (A, X, Y preserved) |
-| **Modifies** | — |
+| **Input** | A = 1 enable, 0 disable (current task) |
+| **Output** | C=0; no-op (flag off) if the task has no surface |
+| **Clobbers** | A, X, Y |
+| **Modifies** | `taskShadowFlag/Hi[curTask]`, the shadow region in REU bank 0 |
 
 ```asm
-    ; nothing to do: the shadow follows the surface
+    lda #1
+    jsr kSetCharShadow      ; mirror this surface's text from now on
+    ; ...print as usual; the shadow follows...
 ```
 
 ---
@@ -1495,11 +1498,10 @@ displayed one does.
 ### `kCharAt` — `$E09F`
 
 Read a screen code back from the current task's **char shadow** — exact
-text read-back, no glyph OCR. The shadow is always maintained;
-`kClearScreen`/`kScrollScreen` keep it in sync, so the read reflects the
-displayed text. Without a surface the call returns `A=$20` with `C=1`
-(graceful fallback). Cells written by the pixel blitters (`kBlitChar`,
-`kBlitCharRev`) are not mirrored.
+text read-back, no glyph OCR. The shadow must be enabled via
+`kSetCharShadow`; `kClearScreen`/`kScrollScreen` keep it in sync, so the
+read reflects the displayed text. Without a surface or an enabled
+shadow the call returns `A=$20` with `C=1` (graceful fallback).
 
 | | |
 |---|---|
@@ -1512,7 +1514,7 @@ displayed text. Without a surface the call returns `A=$20` with `C=1`
     jsr kGetCursor          ; X=col, Y=row
     txa
     jsr kCharAt             ; A = screen code at the cursor
-    bcs noText              ; no surface — A=$20
+    bcs noText              ; no shadow — A=$20
 ```
 
 ---
@@ -1521,8 +1523,9 @@ displayed text. Without a surface the call returns `A=$20` with `C=1`
 
 Read a full 40-char screen row back from the current task's **char
 shadow** in one DMA — the row variant of `kCharAt`, used by the EhBASIC
-line editor's `elScanRow`. Without a surface the call fills the
-destination with 40 spaces and returns `C=1`.
+line editor's `elScanRow`. The shadow must be enabled via
+`kSetCharShadow`; without a surface or an enabled shadow the call fills
+the destination with 40 spaces and returns `C=1`.
 
 | | |
 |---|---|
@@ -1549,7 +1552,7 @@ framebuffer path, which erases a live blink block first (restoring at the
 blink's *saved* position) and writes the foreground nibble from
 `taskTextColor`; background -> the glyph and the nibble go into the task's
 own REU slot, so a background task's fixed row cannot land on the
-displayed screen. Either way it mirrors the char into the char shadow,
+displayed screen. Either way it mirrors the char into the char shadow (if
 enabled), leaves the live cursor untouched, and never fires the region
 wrap-scroll. Used by the EhBASIC line editor so a line may sit on the
 bottom row.
@@ -1559,7 +1562,7 @@ bottom row.
 | **Input** | A = char (screencode), X = col (0-39), Y = row (0-24) |
 | **Output** | — |
 | **Clobbers** | A, X, Y, kPtr, srcPtr, kArg..kArg+7 |
-| **Modifies** | framebuffer or REU-slot cell + matrix nibble; char shadow cell; resets `cursorVisible` on the displayed path |
+| **Modifies** | framebuffer or REU-slot cell + matrix nibble; char shadow cell (if enabled); resets `cursorVisible` on the displayed path |
 
 ```asm
     lda #$20
@@ -1582,7 +1585,7 @@ the font.
 | **Input** | `kPtr` = pointer to the 8 glyph bytes |
 | **Output** | — |
 | **Clobbers** | A, X, Y, kPtr, srcPtr, kArg..kArg+6 |
-| **Modifies** | framebuffer/REU-slot cell + matrix nibble; char shadow cell = space (`$20`) |
+| **Modifies** | framebuffer/REU-slot cell + matrix nibble; char shadow cell = space (`$20`) if enabled |
 
 ```asm
     lda #<myGlyph; sta kPtr
@@ -1590,7 +1593,7 @@ the font.
     jsr kPrintGlyph         ; blit myGlyph at the cursor
 ```
 
-The char shadow is mirrored with a **space** (`$20`) rather
+The char shadow (if enabled) is mirrored with a **space** (`$20`) rather
 than a screen code, so shadow read-back (`kCharAt`/`kReadRow`) shows a
 blank instead of a stale glyph.
 
@@ -1610,7 +1613,7 @@ the whole surface while the cell is being written.
 | **Input** | `srcPtr` = pointer to the 8 glyph bytes, `X` = col (0-39), `Y` = row (0-24) |
 | **Output** | — (the cursor is preserved) |
 | **Clobbers** | A, X, Y, kPtr, kArg..kArg+6 (`srcPtr` is read, never written) |
-| **Modifies** | framebuffer/REU-slot cell + matrix nibble; char shadow cell = space (`$20`) |
+| **Modifies** | framebuffer/REU-slot cell + matrix nibble; char shadow cell = space (`$20`) if enabled |
 
 ```asm
     lda #<myGlyph; sta srcPtr
@@ -3403,7 +3406,7 @@ convention.
 | `kCsrBoth` | ✗ | ✗ | ✗ | ✓ | — | A = `cursorOn` value + immediate tail sync (SEI/CLI, 1-byte REU DMA when background) |
 | `kGetCursorOn` | ✗ | ✓ | ✓ | — | — | A = `cursorOn`; X/Y preserved |
 | `kBlinkReset` | ✗ | ✗ | ✗ | ✓ | — | Erase the live blink block at its SAVED position + fresh ON; SEI'd; also clobbers `kArg+7` |
-| `kSetCharShadow` | ✓ | ✓ | ✓ | — | — | No-op: the char shadow is unconditional; C=0 always |
+| `kSetCharShadow` | ✗ | ✗ | ✗ | — | — | A = 1/0 enable/disable for `curTask`; clobbers `kArg..kArg+3`; C=0 always |
 | `kCharAt` | ✗ | ✗ | — | — | — | A=col, Y=row → A=screen code; C=1+A=$20 if no surface/shadow; Y preserved |
 | `kReadRow` | ✗ | ✗ | ✗ | — | — | A=row, `kPtr`=40B dest → row of screen codes; C=1+spaces if no surface/shadow; `kPtr` preserved |
 | `kPrintCharAt` | ✗ | ✗ | ✗ | ✗ | ✗ | A=char, X=col, Y=row → cell + matrix nibble + shadow mirror; routes on the task's surface (framebuffer or its own REU slot); no cursor advance/scroll |

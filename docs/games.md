@@ -519,9 +519,8 @@ What decides your art style:
   it — not per task.
 - **Keep the model in RAM, not on the screen.** `gortris` keeps its 10×20 board in the
   task image and treats it as the authority; collision is a board lookup, not a screen
-  read. Reading pixels back costs `kGetPixel`; reading *cells* back is `kCharAt` or
-  `kReadRow`, which read the surface's char shadow (text written by `kPrintChar` and
-  friends is mirrored there; `kBlitChar` draws pixels and is not).
+  read. Reading pixels back costs `kGetPixel`; reading *cells* back needs the per-
+  surface char shadow (`kSetCharShadow`, then `kCharAt`/`kReadRow`).
 
 ---
 

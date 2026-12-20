@@ -237,6 +237,7 @@ def scroll_setup(top, bottom, down, shadow=False):
         m.poke(S["cursorOn"], 0)
         pattern(m, 0x015000, 0x4000, 13, 7)
         if shadow:
+            m.poke(S["taskShadowFlag"] + cur, 1)
             m.poke(S["taskShadowHi"] + cur, 0x40)  # char shadow at REU $004000
             pattern(m, 0x004000, 0x400, 29, 5)
         return dict(p=0x24)

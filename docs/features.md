@@ -210,10 +210,8 @@ entry.
   (`kSetScrollRegion`), and the region scrolls on its own. This is what a terminal, a
   multi-pane console or a fixed HUD is built from.
 - **Char shadow, cursors and colours.** Per-task text colour, cursor colour, cursor
-  enable, and a char shadow — one 1 KB REU mirror of the screen codes per surface, kept
-  for every text surface whether it is displayed or not, so `kCharAt`/`kReadRow` read
-  back exactly. A surface that is not displayed scrolls like the displayed one, so a
-  background task keeps its scrollback.
+  enable, and an optional char shadow that mirrors what is on screen for a task whose
+  surface is not displayed.
 - **Custom charsets** load as `.fnt` files (`setfont`) and banners as `.bnr` images
   (`banner`), both straight from the REU filesystem. Four ship in the image: the OS
   font `gordon.fnt`, `prolog.fnt` (the same font with `_` and `\`, the two characters

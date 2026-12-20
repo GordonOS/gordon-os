@@ -23,7 +23,10 @@ scrollScreenSlot:
     jsr scrollRows              // scrSrc/scrDst/scrBlank from T, R and the direction
     //  The char shadow mirrors the same three rows, and R is needed to move them,
     //  so it is done HERE -- the row loop below counts kArg+7 down to zero.
+    lda taskShadowFlag,x
+    beq sssNoShadow
     jsr pcShadowScroll          // X = curTask, preserved
+sssNoShadow:
     ldy kArg+7
     bne sssMove                 // R != 0 -> do the move
     jmp sssClear                // R == 0 -> blank the vacated row only (far)
@@ -273,5 +276,4 @@ srdDone:
     cli
     rts
 
-    .fill 5, $ea                // the band's later addresses are published
 .label scrollSlotEnd = *

@@ -136,11 +136,10 @@ take one back, RETURN when you are done. `q` is an ordinary letter there. An exa
 A hires surface in the shell's own mode, taken with the SEI-wrapped `kBlinkReset` +
 `kSwitchView` pair so the shell's block cursor is un-drawn before the framebuffer is copied
 into its saved image. Colours: field and gutters black, walls and floor dark grey, panel text
-light blue, flashes and the title white. The board and the panel are drawn as pixels
-(`kPrintGlyphAt`, `kBlitChar`), so the char shadow holds only the blanks those writes
-mirror and the task never reads it back; the kernel cursor is disabled — it comes on only
-inside the name editor, and it is switched off *before* the block is erased there
-(`kDisableCursor` then `kBlinkReset`), so no IRQ tick can draw it back.
+light blue, flashes and the title white. **The char shadow is never used** and the kernel
+cursor is disabled — it comes on only inside the name editor, and it is switched off *before*
+the block is erased there (`kDisableCursor` then `kBlinkReset`), so no IRQ tick can draw it
+back.
 
 Geometry: board 10×20 at screen columns 10-19 and rows 3-22, walls at columns 9 and 20, floor
 at row 23, panel text from column 23, next-piece box at (10,24). The frame runs the whole

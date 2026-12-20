@@ -1,6 +1,6 @@
 {
     "_comment": "Cycle ceilings for tools/measure-cycles.py --max, which CI runs. A total is CPU cycles plus DMA stall for one path, entry to return. Only the total is compared; a path that trades CPU for DMA is not slower. Raising a number here is a deliberate commit: it says this path got slower on purpose, and the reason belongs in the commit message. A key ending in '*' is a label prefix and applies to every row whose label starts with it. A key that matches no row still fails the run when every group is measured, so a renamed case cannot lose its guard in silence.",
-    "_measured": "2026-12 (after the char cache, on the build in that commit)",
+    "_measured": "2026-12 (after K6, on the build in that commit)",
 
     "one task alive, switches to itself (next: task 1)": 174,
     "  same, 64-byte ZP window (next: task 1)": 174,
@@ -18,18 +18,14 @@
     "findNextAlive, 10 alive of 11 slots": 69,
     "findNextAlive, 1 alive of 11 slots": 433,
 
-    "printChar (screen code $01)": 869,
-    "printChar, background surface (slot blit)": 1097,
-    "kCharAt (1-byte shadow read)": 191,
-    "kReadRow (40-byte shadow read)": 143,
+    "printChar (screen code $01)": 768,
     "  blitChar": 236,
     "    fontGlyph (to its scratch buffer)": 214,
     "    blitGlyphFb (custom glyph: address + 8-byte CPU copy)": 217,
 
-    "printChar at the last cell, region = the full screen (25 rows)": 33354,
-    "printChar at the last cell, region = 13 rows": 18434,
-    "printChar at the last cell, region = 2 rows": 4608,
-    "printChar at the last cell, background surface (slot scroll, 25 rows)": 58242,
+    "printChar at the last cell, region = the full screen (25 rows)": 21371,
+    "printChar at the last cell, region = 13 rows": 12259,
+    "printChar at the last cell, region = 2 rows": 3757,
 
     "reuWait on a finished transfer": 21,
 
@@ -49,8 +45,8 @@
     "dlEvict, one 16-page task, no libraries or blocks": 1996,
     "dlEvict, one 16-page task with an 8-page program-RAM block": 5078,
 
-    "printString, 10 characters": 7201,
-    "printString, 30 characters": 21045,
+    "printString, 10 characters": 6191,
+    "printString, 30 characters": 18015,
 
     "overlay change, 29 bytes and 4 fixups": 1471,
     "overlay change, 363 bytes and 48 fixups": 4438,

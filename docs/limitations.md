@@ -276,9 +276,8 @@ the index map and the full accounting.
 - **"Text" is a glyph layer over the bitmap.** The VIC-II stays in hires bitmap
   mode permanently, which is what lets text and graphics mix on one surface — but
   it also means **there is no character cell to read back cheaply**. `kCharAt`
-  decodes a cell, and every surface keeps a 1 KB **char shadow** (20 available) —
-  the mirror of what `kPrintChar` and friends wrote — so a task can read back what
-  is on a surface it is not displaying; pixels drawn with `kBlitChar` are not in it.
+  decodes a cell, and a task can opt in to a 1 KB **char shadow** per surface (20
+  available) if it needs to know what is on a surface it is not displaying.
 - **There is no RAM font.** Glyphs are DMA'd from the REU filesystem on demand,
   so a character costs pixel work every time it is drawn.
 - **Never write the last cell of the last row of a scroll region.** `kPrintChar`
@@ -507,7 +506,7 @@ and the order they are worth doing in.
 | **Blocking I/O and device drivers** (§4) | no `BLOCKED` task state; waiting is polling or sleeping |
 | **IEC / disk filesystem** (§5) | the REU filesystem is the only filesystem |
 | **RAM disk / sector cache** (§7) | depends on the disk filesystem |
-| **Char cache for text surfaces** (§8) | a hidden surface scrolls and keeps its history, but every printed character pays the char-shadow mirror (+101 cycles, ~13% on `kPrintChar`) and a hidden line scroll costs ~58 ms; bulk output still pays a font DMA per glyph, so 100 lines is ~2 s |
+| **Char cache for text surfaces** (§8) | a hidden surface keeps its scrollback now — it scrolls its own slot — but that scroll is 46 202 cycles (~46 ms) with interrupts off, bulk output still pays a font DMA per glyph (~2 s per 100 lines), and the char shadow is opt-in: a task that wants exact read-back arms it with `kSetCharShadow` and pays 101 cycles a character |
 | **Editor undo history** (§9) | `edit`'s undo history is 32 KB: a bigger step (a paste of more than about 650 lines) starts it again, and clear cannot be undone ([edit.md](edit.md) → *Limits*) |
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
 | **A C compiler** (§11) | the two high-level languages in the image are interpreters — EhBASIC and GordonProlog — and everything else is assembly; the task ABI, the fixup pass and `fp.lib` exist so that a retarget is possible, not that one is done |
@@ -548,7 +547,7 @@ Performance and Space plan closed without starting that are still open.
 | IPC is 4 fixed 128-byte SPSC rings | bytes in a ring, or DMA a private REU region for bulk |
 | 20 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
 | FS flat, 512 entries, 11-char names, 64 KB files | in-place fixed-size I/O; `compact` after deletions; one file per record set |
-| One screen displayed, all-bitmap text | scroll regions, glyphs and `view <id>`; `kCharAt`/`kReadRow` read a surface's text back from its char shadow, displayed or not |
+| One screen displayed, all-bitmap text | scroll regions, glyphs and `view <id>`; opt in to a char shadow if a task must read its own surface |
 | A second SID needs a page-aligned base, and **not `$DF00`** | `$DE00` is the SID Symphony address (and what `-sid2address` names); `$DF00` is the REU's own register block, so a mirror or pair base of `$DFxx` is refused |
 | A pair's two streams are ticked one after the other inside a jiffy | use **mirror** (`kSidPlay` `A = 3`, or `run sidplay <tune> 1 0 0 5`) when the *same* tune should be on both chips; a pair is for two *different* halves of a tune, where the few hundred cycles between the two writes mean nothing |
 | PAL/NTSC and emulator speed differ | pace on `frameCount`; declare the machine with `speed` |

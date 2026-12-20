@@ -397,10 +397,7 @@ fontC6:         .byte 0          // blitCharSlot kArg+6/+7 stash
 fontC7:         .byte 0
 fontGlyphs:     .fill 8, 0       // 8-byte glyph DMA scratch
 fontChar:       .byte 0          // fontGlyph's char stash (A clobber guard)
-// The char shadow is unconditional, so there is no per-task enable flag; these
-// MAX_TASKS bytes are an inert reserve, because taskShadowHi follows at $19FF
-// and its address (and everything after it) is published.
-taskShadowSpare:   .fill MAX_TASKS, $ea
+taskShadowFlag:    .fill MAX_TASKS, 0
 taskShadowHi:      .fill MAX_TASKS, 0
 
     .import source "kernel/char-shadow.inc"   // .pc = $CE00 (free $CDA6-$DFFF)
@@ -494,7 +491,7 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "kernel-data.inc alias: curTask moved", curTask, $FD
 .assert "kernel-data.inc alias: sprLiveOwner moved", sprLiveOwner, $CFFB
 .assert "kernel-data.inc alias: blitChar moved (string.lib's line editor)", blitChar, $EFF8
-.assert "kernel-data.inc alias: pcShadowChar moved (string.lib's line editor)", pcShadowChar, $CE7A
+.assert "kernel-data.inc alias: pcShadowChar moved (string.lib's line editor)", pcShadowChar, $CE93
 .assert "kernel-data.inc alias: scanOrYield moved (string.lib's line editor)", scanOrYield, $CC75
 .assert "kernel-data.inc alias: cursorCol moved (string.lib's line editor)", cursorCol, $E11A
 .assert "kernel-data.inc alias: cursorRow moved (string.lib's line editor)", cursorRow, $E11B
@@ -963,7 +960,7 @@ reuDirBuf:
 .assert "kernel-data.inc alias: reuFsDataBaseLo moved", reuFsDataBaseLo, $4260
 .assert "kernel-data.inc alias: reuFsDataBaseHi moved", reuFsDataBaseHi, $4261
 .assert "kernel-data.inc alias: reuFsDataBaseBank moved", reuFsDataBaseBank, $4262
-.assert "the char-shadow reserve keeps taskShadowHi at $19FF", taskShadowSpare, $19EB
+.assert "kernel-data.inc alias: taskShadowFlag moved", taskShadowFlag, $19EB
 .assert "kernel-data.inc alias: taskShadowHi moved", taskShadowHi, $19FF
 .assert "char-shadow region fits under ZP shadows", (SHADOW_BASE + MAX_TASKS*$400 <= REU_ZP_BASE) ? 1 : 0, 1
 //  The scheduler computes the switch-block shadow address as `task x 16` with NO
