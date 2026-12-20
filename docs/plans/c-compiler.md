@@ -128,6 +128,7 @@ cc65 V2.19, `-t none`, a custom `ld65` config; nothing of the spike is in the tr
 | which bindings a program used | the ld65 map's *Imports list* names every symbol the program references with its definer (`_kPrintChar (gos.o):`), and omits unreferenced exports — so the `libMask` can be derived from the link |
 | `ld65` `fill = yes` | pads the file to the MEMORY area's whole `size` (40,960 B for `$A000`), so the body is trimmed to the map's highest segment end (`max End - start + 1`) |
 | the built `hello.com` | **3,034 B = 12 pages**, **308 fixups**, ZP `$02`/`$20`, `dataSize` 255, `libMask` derived = `LIB_SCREEN` (from `kShareScreen` alone) - 256 + 3,034 + 2x308 + 2 = 3,908 B on disk |
+| `hello` on the machine | `hello` at the shell prompt printed `hello from C (2 bytes of three)` then `fib(0)`..`fib(9)` (recursion through the C stack in the instance buffer), exited, and `ps` worked afterwards - `ps` showed the shell at `$5300`, so the task was loaded at a page that is not its `$5100` origin and the 308 fixups did their work |
 | what the 12 pages are | cc65's `printf` chain ~2.3 KB (`_printf` 933, `ltoa` 149, `ctype` 139, `fwrite` 123, `vfprintf` 105, ...), the task 251, `hook.c` 313 (96 of them the charset table), the runtime 73 + 23 |
 | the startup module | `__STARTUP__` is what pulls a module's STARTUP segment into the link; our own `crt0.o`, listed before `none.lib`, replaces the library's. `none.lib` then supplies `zerobss`, `condes` (`initlib`/`donelib`), `_heap` and the runtime helpers |
 | the stdio hook | `fwrite.s` and `none/puts.s` import **`_write`** and nothing else; the whole-libc probe leaves **`_read`** as the only other. `none.lib` supplies neither |
@@ -478,7 +479,8 @@ small formatter of our own would cost ~700 B against `vfprintf`'s 2.2 KB).
 - `tasks.json` `lang: "c"` (`hello`), `gen-task-asm.ps1` skipping it, `build-tasks.ps1` calling
   `cc-build.py`, the stamp covering `src/**/*.{c,h,s,spec}`.
 - `hello` builds and passes `check-task-headers.py` and `check-pool-budget.ps1` (12 pages,
-  margin 103).
+  margin 103), and **runs on the machine**: `hello` at the shell prompt prints and exits, the
+  screen is unlocked and the shell answers the next command.
 - `tools/toolpaths.ps1` + the sample setting + `CC65_DIR`; CI: the pinned cc65 install in
   `build.yml` and `vice.yml` — **to do**.
 
