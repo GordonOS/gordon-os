@@ -646,3 +646,98 @@ small formatter of our own would cost ~700 B against `vfprintf`'s 2.2 KB).
   happens to differ that way between links is a false positive the check pass catches. The
   assembler pipeline lives with the same rule today.
 
+---
+
+## Next session — what is left
+
+State of the tree (branch `c-compiler-plan`, nothing pushed):
+
+| item | value |
+|---|---|
+| `python tools/gen-clib.py -Check` | 114 kernel entries, 12 syscalls — 26 alias, 29 shim, 59 unbound |
+| `hello` | 4,723 B = 19 pages, 530 fixups, zp $02/32, data 255, libs LIB_SCREEN |
+| `cgets` | 5,041 B = 20 pages, 567 fixups |
+| build | `$env:CC65_DIR='C:\tools\c64\cc65'; python tools\cc-build.py` (`tools\build-tasks.ps1` for the whole tree) |
+| VICE | `python -X utf8 tools\vice-drive.py launch` / `text` / `type "..."`; a `.com` runs by bare name, `run` is for `.tsk`; `m.quit()` closes the user's window |
+
+### 1. The bindings — the gate on retiring this plan
+
+Every library GordonOS offers must be reachable from C, so 59 `unbound` rows have to become
+`alias` or `shim` rows. Round 1 is the 27 entries `kReadString kSkipSpaces kAllocBitmap
+kFreeBitmap kTakeScreenOwnership kSetGfxMode kFillColorRam kSurfDisplayed kReuToC64 kReuFromC64
+kReuFillC64 kReuFillReu kReuDirEntry kReuSave kReuLoad kReuDelete kReuRename kReuCreate kReuOpen
+kReuReadAt kReuWriteAt kReuDirPageDma kReuCmpName kReuFindFile kReuDmaRange kDynLoad kSyscall
+kLibHold`, bound together with a C demo task and a `.tsk` demo task — **check `python
+tools/gen-clib.py -Check` and `git status` first**; if it landed, the counts will show fewer
+`unbound` rows and the demo tasks will be in `src/c/` and `tools/tasks.json`.
+
+Round 1 was delegated to a background agent, which may have stopped part-way when its session
+ended: the working tree can carry partial edits in `src/clib/gos.spec`, `src/clib/shims.s`,
+`src/clib/gos.s`, `src/clib/include/gordonos.h`, `src/c/` and `tools/tasks.json`. `git status`
+plus `python tools/gen-clib.py -Check` says what state those are in — regenerate with `python
+tools/gen-clib.py` rather than trusting the generated files, and finish or revert from there.
+
+Round 2 is the rest:
+
+- **gfx** (13): `kPlot kLine kBox kFillBox kCircle kEllipse kFloodFill kGetPixel kClearBitmap
+  kSetGfxColor kGfxChar kGfxString kFillMatrix` — `docs/lib-gfx.md`.
+- **sprite** (5): `kSpriteSheet kSpriteFrame kSpritePos kSpriteCollide kSpriteReg` —
+  `docs/lib-sprite.md`.
+- **sprmult** (5): `kSpriteVPos kSpriteVLook kSpriteVHide kSpriteVUpdate kSpriteVOff`.
+- **sid** (2) `kSidPlay` + the other row, **ipc** (2) `kIpcPost kIpcPick`, **overlay** (2)
+  `kOvInit kOvChange`, **mouse** (1) `kMouseCall`, **joy** (1) `kJoyCall`, **fp** (1) `kFpCall`.
+  A `*Call` entry dispatches on a selector, so its shim forwards a selector plus an argument
+  block or the documented registers — read `docs/kernel.md` for each.
+
+Shapes: `alias` only when the entry reads its one 8-bit argument from A (cc65's `__fastcall__`
+puts it there); otherwise a shim in `src/clib/shims.s`, satisfying the same `__fastcall__`
+contract (a shim that pops stack arguments is declared `__fastcall__`). Do not guess a signature:
+`docs/kernel.md` has the inputs and clobbers of every entry. A kernel string argument is a
+screen-code buffer, so the shim converts with `gos_to_screen` and says so in the row.
+
+### 2. `.tsk` support
+
+`tools/cc-build.py` already branches on `kind`: a `com` gets `-DGOS_COM=1` and shares the shell's
+screen, anything else takes `kAllocScreen` + `kSwitchView` in `start.c` and its argv from the
+instance buffer under `KF_TAKES_ARGS`. What is missing is proof: a `.tsk` C demo task in
+`tools/tasks.json`. If the runtime has a gap on that path, fix the runtime, not the task.
+
+### 3. Size, without breaking compatibility
+
+The rule (*The libc* above): a C program is ordinary cc65 C, and no runtime function may shadow
+a cc65 one with a subset. cc65's stdio therefore ships, and the wins left are:
+
+- **A hand-written 6502 `printf`** — cc65's chain is `_printf` 933 + `ltoa` 149 + `ctype` 139 +
+  `fwrite` 123 + `vfprintf` 105 + `puts` 105, about 1.7 KB. A C version measured 27 pages for
+  `hello`, so this one has to be assembly, and it must be faithful: `%d %i %u %o %x %X %c %s %p
+  %%`, flags `- + space 0 #`, width and precision (including `*`), and the `l` modifier. Output
+  through `kPrintChar` + `gos_to_screen`, `\n` through `kNewline`.
+- **The argv splitter in `start.c`** (766 B) into assembly (about 100 B); it needs the
+  ASCII → screen-code conversion `charset.c` already does.
+- **`charset.c`** (298 B) into the 96-byte table plus two converters in assembly (about 60 B) —
+  `gos_to_ascii`'s 96-iteration scan is the expensive half.
+- Then `write.c` (123 B), `heap.c` (133 B), `read.c` (~350 B) if still worth it.
+
+### 4. Proof: a demo per library
+
+This plan is not retired until every library has a binding *and* a C demo that proves it runs in
+VICE. Keep each demo a real program with visible output — a filesystem walk, a gfx drawing, a
+sprite bounce, an ipc ping, a sid tune — not a stub.
+
+### 5. Gates and housekeeping
+
+- `tools/check-pool-budget.ps1` sizes a task from its header `libMask` plus its live lazy
+  libraries; a C task's lazy libraries need a `$LiveLazy` row (or a `tasks-out/<name>.lazy`
+  file). Make the new demos pass honestly — do not silence the gate.
+- Add `python tools/gen-clib.py -Check` to `.github/workflows/gates.yml` (`build.yml` already
+  installs cc65).
+- Tests still to write: `tests/py65/c_task_load.py` (header, fixups, relocation),
+  `c_charset.py`, `c_libmask.py`, a `tools/cc-build.py --selftest`, a `measure-cycles` case for
+  the ZP window.
+- Docs: `docs/c.md`, a C section in `docs/writing-relocatable-tasks.md`, `docs/development.md`,
+  the C row in `docs/limitations.md` / `docs/future-improvements.md` §11; then retire this plan
+  and move its reference material into `docs/c.md`.
+- **Do not push until all of the above is done.**
+- A running VICE rewrites `reu/REU*.bin`: close it before `tools\build-reu.ps1`, and
+  `git checkout -- reu/*.bin` after a play session.
+
