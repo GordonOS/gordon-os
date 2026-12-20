@@ -544,6 +544,9 @@ host tools are part of the change.
 
 ### 11. A C compiler
 
+> **Plan:** [plans/c-compiler.md](plans/c-compiler.md) — the design, the measured bounds, the
+> phases and the decisions to make.
+
 **Effort:** Hard — a toolchain retarget, not a kernel change
 
 **Want.** Write a task in C, build it to a relocatable `.tsk`, run it.
