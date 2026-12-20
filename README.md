@@ -73,13 +73,13 @@ Every screenshot is a real capture from VICE at the project's own profile.
 | ![sprmult](docs/img/sprmult.png) | ![ticker](docs/img/ticker.png) |
 | **sprmult**: sixteen balls on the eight hardware slots | **ticker**: the fine scroll moving a message a pixel a frame |
 | ![pan](docs/img/pan.png) | ![bars](docs/img/bars.png) |
-| **pan**: a 640×400 picture as a window on the screen | **bars**: 17 colour bands a frame from raster splits |
+| **pan**: a 640×400 picture as a window on the screen | **bars**: demonstrating raster splits — 17 colour bands a frame |
 | ![Gordon Basic](docs/img/basic.png) | ![granim](docs/img/granim.gif) |
 | **Gordon Basic** running a line | **granim**: 360 frames at 24 fps out of the REU |
+| ![GordonProlog](docs/img/prolog.png) | ![dungeon.pl](docs/img/prolog-dungeon.png) |
+| **GordonProlog** sorting lists: quicksort, merge sort and more from the `lists` sample | **dungeon**, the text adventure in Prolog ([its guide](docs/dungeon.md)): a wise man, into the village, into the house, the sword picked up |
 | ![bchdemo](docs/img/bchdemo.png) | ![hnydemo](docs/img/hnydemo.png) |
 | **bchdemo**: Contrapunctus IV drawn from the player's own clock — four lanes, and the caption the tune writes itself | **hnydemo**: a holiday tree and a greeting, the `fuguegm` fugue on both chips |
-| ![GordonProlog](docs/img/prolog.png) | ![dungeon.pl](docs/img/prolog-dungeon.png) |
-| **GordonProlog** sorting lists: quicksort, merge sort and more from the `lists` sample | **dungeon**, the text adventure in Prolog ([its guide](docs/dungeon.md)): into the village, into the house, the sword picked up |
 
 The rest, one per subsystem, sit in the docs they belong to: the `dir` options in
 [quick-start.md](docs/quick-start.md), each game in its own guide
@@ -148,7 +148,7 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
   `FLG` channel: each landmark of the fugue (the subject, the tonal answer, an episode,
   each middle entry in its key, the two stretti, the cadence) publishes a code and the
   demo prints it in that voice's colour, so the music narrates its own form.
-  ![bchdemo](docs/img/bchdemo.png) Add `-sidextra 1 -sid2address 0xde00` to
+  Add `-sidextra 1 -sid2address 0xde00` to
   the VICE command line (or *SID settings → Second SID*) to give the machine the second chip;
   a one-chip machine reports `? no sid2` and falls back to the left channel. See
   **[docs/lib-sid.md](docs/lib-sid.md)**
