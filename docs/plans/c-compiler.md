@@ -483,8 +483,9 @@ small formatter of our own would cost ~700 B against `vfprintf`'s 2.2 KB).
 - `hello` builds and passes `check-task-headers.py` and `check-pool-budget.ps1` (12 pages,
   margin 103), and **runs on the machine**: `hello` at the shell prompt prints and exits, the
   screen is unlocked and the shell answers the next command.
-- `tools/toolpaths.ps1` + the sample setting + `CC65_DIR`; CI: the pinned cc65 install in
-  `build.yml` and `vice.yml` — **to do**.
+- `tools/toolpaths.ps1` + the sample setting + `CC65_DIR`; CI: both `build.yml` and `vice.yml`
+  build cc65 V2.19 from the pinned source tarball (`157b8051...`, cached, `make bin`) and export
+  `CC65_DIR`.
 
 ### Phase 2 — the runtime and the bindings
 
