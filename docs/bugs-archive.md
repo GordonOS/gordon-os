@@ -20,6 +20,39 @@
 
 # FIXED BUGS
 
+## Bug #257 — a shell that printed in the background came back without its cursor 🔴 ✅ FIXED (2026-12-20)
+
+**Symptom.** Run a second shell, `dir` in it, switch to the first shell, wait for the listing to
+finish, switch back: the second shell had no block cursor at all, and it stayed gone through
+further commands. The same with `maze` on screen and the `dir` shell hidden.
+
+**Root cause.** A surface has ONE cursor record, in its matrix tail (`+$23E8` col, `+$23E9` row,
+`+$23EA` on), and a shell child shares the shell's surface (`kShareScreen` points the sharer's
+`taskGfxReu*` at the owner's block), so the owner and the sharer write the same ON byte. The
+spawn path brackets itself with `kDisableCursor` and `kEnableCursor`, and when the shell is
+hidden that `kEnableCursor` lands in the slot tail — where the next switch-out of the child,
+whose own `cursorOn` was still the 0 it had restored, wrote 0 back over it. The child exited,
+the shell resumed, `svRestCurOn` read the 0, and nothing re-enabled it (`kReadString` preserves
+`cursorOn`). It is a race on the ORDER of those two writes: whichever of the owner's 1 and the
+child's 0 is written last stands, so a child that finishes quickly leaves the cursor alone and
+one that keeps running takes it away. A hidden `dir` now runs for seconds (each hidden line
+scrolls the slot), which is what made the loss the normal outcome instead of a rarity.
+
+**Fix.** `svSaveCurOn` (`scheduler.inc`) persists `cursorOn` only for the task that OWNS the
+surface (`screenOwner[curTask] = $FF`): `lda screenOwner,x / bpl svNoCurSave`, 5 bytes. A
+sharer's stale copy can no longer overwrite the owner's ON byte.
+
+**Rule.** When two tasks render one surface, the shared tail holds one value each: the position
+is legitimately shared (one surface, one cursor), but any byte that records a task's INTENT —
+here the cursor's enable — belongs to the surface's owner and must not be written by a sharer's
+per-switch save.
+
+**Tests.** Verified in VICE over the binary monitor: two shells, `dir` in the hidden one, a
+displayed/background switch driven by poking `kbScreenReq` (`$CDDD`), checking `cursorOn`,
+`$07EA` and `cursorVisible` after the switch back, plus the same run in the displayed shell.
+The loss was seen on a kernel carrying `main`'s `wrapClamp` as well, so it is the race and not
+the hidden scroll that loses the cursor.
+
 ## Bug #256 — `musedit` drew a `REL` command as `DCY`, and editing it rewrote the pair as `DCY` 🔴 ✅ FIXED (2026-12-19)
 
 **Symptom.** A tune with a `REL` pair in a voice showed `DCY` on the grid with the same number,

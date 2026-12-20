@@ -275,7 +275,9 @@ Enable the blinking block cursor. The IRQ handler toggles visibility every `BLIN
 > **All-bitmap model:** `cursorOn` is per-task (like the
 > cursor position): the scheduler syncs it with the slot tail (`+$23EA`,
 > background) or the framebuffer tail `$07EA` (focused), and `kbDoBlink`
-> reads `$07EA` — the DISPLAYED surface's enable (≤1 tick stale).
+> reads `$07EA` — the DISPLAYED surface's enable (≤1 tick stale). Only the
+> surface's owner persists the ON byte (a sharer leaves the owner's value
+> alone; see `kShareScreen`).
 > `kbDoBlink` uses **save/restore**: ON saves the cell's 8 glyph bytes
 > + matrix nibble into the framebuffer matrix tail (`$07F0-$07F7`,
 > `$07EB` — travels with the surface via surfSave/surfLoad), XORs the
@@ -1379,6 +1381,15 @@ Switch the VIC-II display to another task's screen **without** changing keyboard
 Attach the current task to another task's surface. Both tasks write to the same
 memory — useful for overlay displays (e.g., clock on shell). If the current task
 owned a private screen, it is freed. Only the owner can free the buffer.
+
+> ⚠️ **The owner and the sharer share one cursor record**, because the tail lives in
+> the surface the two of them render (`+$23E8` col, `+$23E9` row, `+$23EA` on). The
+> position is shared on purpose — one surface, one cursor — but the ON byte carries the
+> OWNER's intent, so the scheduler persists `cursorOn` to the tail only for the task
+> whose `screenOwner` is `$FF`; a sharer's own `cursorOn` is a copy and would otherwise
+> overwrite the owner's `kEnableCursor` on its next switch-out. `kEnableCursor` and
+> `kDisableCursor` do write the tail whatever the caller owns: they are an explicit
+> request, and an owner that brackets a spawn with them expects the value to stick.
 
 | | |
 |---|---|

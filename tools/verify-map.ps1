@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '312',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '307',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
 )
 
@@ -186,8 +186,8 @@ Check 'mouse name 0FC0  :' (Occupied 0x0FC0 0x0FC9) 'libNameMouse is 10B in the 
 #  whole. The sprite slots are pages 2-3 ($0200-$03FF), below the kernel.
 Check 'frame timer 0EAB   :' (Occupied 0x0EAB 0x0F19) 'frmTimerInit + its tables (111B, with the split tables), the NMI frame timer''s boot set-up at the end of core part 1'
 Check 'reuRun 0F1A        :' (Occupied 0x0F1A 0x0F6C) 'reu-run.inc (83B): the REU primitives'' piecewise trigger, each piece through splitGate'
-$hit = @($runs | Where-Object { $_.Range -eq '0F6D-0F89' })
-Check 'core run 0F6D     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 29) ('{0} bytes free after core part 1, below fineResetEv' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '0F72-0F89' })
+Check 'core headroom run :' ($hit.Count -eq 1 -and $hit[0].Size -eq 24) ('{0} bytes free after reu-run.inc, below fineResetEv' -f ($hit | ForEach-Object { $_.Size }))
 Check 'clearKArgShadow   :' (Occupied 0x0F8A 0x0FBF) 'fineResetEv/fineReset (19B) + clearKArgShadow (35B) at the top of the core run, below libNameMouse'
 #  libStubsEnd's own margin: the block ends at $1BC3 and screen.lib's pinned name
 #  starts at $1C58, then joy.lib's entry + name block at $1C63 (just below sysExit's
