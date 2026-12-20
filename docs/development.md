@@ -622,13 +622,14 @@ the repo root, while a guide under `docs/` keeps the relative path its source al
 The folder is replaced on every publish, so an image deleted from the source does not linger
 in the binaries repo.
 
-**A two-column screenshot table divides its width by the longest caption line in each column.**
-GitHub lays a table out at `width: max-content` capped at the page width, so a column whose
-longest caption renders wider than the 640 px screenshot above it takes width from the other
+**A two-column screenshot table divides its width by the longest caption line and the longest
+single word in each column.** GitHub lays a table out at `width: max-content` capped at the
+page width, so a column whose longest caption renders wider than the 640 px screenshot above
+it, or whose longest word renders wider than the other column's, takes width from the other
 column and the other column's pictures come out smaller. The screenshot table in `README.md`
-and `README.binaries.md` therefore keeps the widest caption of each column the same length
-(the bchdemo caption and the dungeon caption), or every caption under the 640 px image width,
-so that the pictures set the width for both columns alike.
+and `README.binaries.md` therefore keeps both columns the same in both measures: the bchdemo
+and dungeon captions are the same width, and the longest words (Contrapunctus, demonstrating)
+match, so the pictures come out the same size in both columns at any window width.
 
 The PRG and the two REU images are written with `Split-Path -Leaf`, so all three land at
 the binaries repo's **root** — the `build/` and `reu/` directories exist only in the source
