@@ -129,6 +129,8 @@ cc65 V2.19, `-t none`, a custom `ld65` config; nothing of the spike is in the tr
 | `ld65` `fill = yes` | pads the file to the MEMORY area's whole `size` (40,960 B for `$A000`), so the body is trimmed to the map's highest segment end (`max End - start + 1`) |
 | the built `hello.com` | **3,034 B = 12 pages**, **308 fixups**, ZP `$02`/`$20`, `dataSize` 255, `libMask` derived = `LIB_SCREEN` (from `kShareScreen` alone) - 256 + 3,034 + 2x308 + 2 = 3,908 B on disk |
 | `hello` on the machine | `hello` at the shell prompt printed `hello from C (2 bytes of three)` then `fib(0)`..`fib(9)` (recursion through the C stack in the instance buffer), exited, and `ps` worked afterwards - `ps` showed the shell at `$5300`, so the task was loaded at a page that is not its `$5100` origin and the 308 fixups did their work |
+| `hello` with argv and `malloc` | **5,140 B = 21 pages**, 592 fixups (printf 2.3 KB of it); `cgets` (stdio input) **4,927 B = 20 pages**, 558 |
+| what the runtime costs | `start.c` 766 B (the argv splitter - cc65's pointer-loop code is verbose), `read.c` 347, `charset.c` 298 (96 of them the table), `heap.c` 133, `write.c` 123, `args.s` 2, `crt0.s` 33 - ~1.7 KB, against the 3,034 B of the first `hello` (12 pages) |
 | what the 12 pages are | cc65's `printf` chain ~2.3 KB (`_printf` 933, `ltoa` 149, `ctype` 139, `fwrite` 123, `vfprintf` 105, ...), the task 251, `hook.c` 313 (96 of them the charset table), the runtime 73 + 23 |
 | the startup module | `__STARTUP__` is what pulls a module's STARTUP segment into the link; our own `crt0.o`, listed before `none.lib`, replaces the library's. `none.lib` then supplies `zerobss`, `condes` (`initlib`/`donelib`), `_heap` and the runtime helpers |
 | the stdio hook | `fwrite.s` and `none/puts.s` import **`_write`** and nothing else; the whole-libc probe leaves **`_read`** as the only other. `none.lib` supplies neither |
@@ -486,11 +488,23 @@ small formatter of our own would cost ~700 B against `vfprintf`'s 2.2 KB).
 
 ### Phase 2 — the runtime and the bindings
 
-- [ ] Started: `tools/gen-clib.py` and `src/clib/gos.spec` exist and the completeness gate runs
-  — 114 kernel entries, 26 bound as an alias, 18 as a shim, **70 still `unbound`** with the
-  reason on the record (the gfx, sprite, sprmult, mouse, joy, sid, ipc, overlay, float and FS
-  block entries, whose C signatures need the library docs). `args.c` (`argv`) and `heap.c`
-  (`malloc`/`free` over `kMalloc`) are not written yet, and neither is `_read`.
+- [ ] Started: `main(argc, argv)`, `malloc`/`free` over `kMalloc` and the `_read` input hook are
+  written and built (`hello` takes arguments and mallocs; `cgets` reads a line through cc65's
+  `fgets`). **Not yet run on the machine.**
+  - `argv[0]` is the task's own name (`kGetTaskName`, screen codes converted); a `.com`'s
+    arguments come from the shell's `cmdArgsBuf`, a `.tsk`'s from the instance buffer
+    (`KF_TAKES_ARGS`, set for every non-`.com` C task).
+  - `none.lib` supplies `callmain` itself (it pushes `__argc`/`__argv` and `jmp`s to `_main`, so
+    crt0's `jsr callmain` returns through its `RTS`); the only symbol it lacks is
+    `initmainargs`, which `args.s` gives a 1-byte `rts`.
+  - `tools/gen-clib.py` and `src/clib/gos.spec`: 114 kernel entries, 26 bound as an alias, 18 as
+    a shim, **70 still `unbound`** with the reason on the record (the gfx, sprite, sprmult,
+    mouse, joy, sid, ipc, overlay, float and FS block entries, whose C signatures need the
+    library docs).
+  - ⚠️ ld65 scans a library **once**, in the order given, and the runtime and `none.lib` import
+    from each other (cc65's `fwrite.o` imports our `_write`; our modules import `pushax` and
+    `subeqysp`). So the runtime modules stay explicit objects, and only the shims - whose sole
+    import is `popa` from `none.lib`, scanned after them - are an archive.
 
 - `src/clib/`: `crt0.s`, `args.c`, `hook.c`, `heap.c`, `charset.s`, the spec, the generator.
 - `tools/gen-clib.py` and `gen-clib.py -Check`, in `gates.yml` and `build-kernel.ps1`: every

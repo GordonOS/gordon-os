@@ -18,6 +18,7 @@
   ],
   "tasks": [
     { "name": "hello",    "source": "src/c/hello.c", "origin": "$5000", "fsName": "hello.com", "kind": "com", "lang": "c", "dataSize": 255, "zpBase": "$02", "zpLen": "$20", "note": "the C toolchain's end-to-end proof: cc65 + src/clib, built by tools/cc-build.py" },
+    { "name": "cgets",    "source": "src/c/cgets.c", "origin": "$5000", "fsName": "cgets.com", "kind": "com", "lang": "c", "dataSize": 255, "zpBase": "$02", "zpLen": "$20", "note": "the C runtime's input hook: cc65 stdio reading the keyboard" },
     { "name": "basic",    "source": "src/tasks/dynamic/basic.asm",    "origin": "$5000", "fsName": "basic.tsk",    "kind": "tsk", "note": "program storage is the REU working file (no pool RAM block); footprint 105/115 -- code 62 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1" },
     { "name": "maze",     "source": "src/tasks/dynamic/maze.asm",     "origin": "$5000", "fsName": "maze.tsk",     "kind": "tsk", "note": "re-runnable" },
     { "name": "clock",    "source": "src/tasks/dynamic/clock.asm",    "origin": "$5000", "fsName": "clock.tsk",    "kind": "tsk" },

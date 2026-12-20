@@ -1,17 +1,13 @@
-/* hook.c -- ASCII in the program, screen codes at the I/O edge.
+/* charset.c -- ASCII <-> screen code, the C64 keyboard's own table.
  *
- * A C64 screen holds screen codes and a C program holds ASCII, so the two
- * meet here and nowhere else: strings, format strings and strcmp all stay
- * ASCII, and _write -- the one symbol cc65's stdio leaves to the platform,
- * imported by common/fwrite.s and none/puts.s -- converts on the way to
- * kPrintChar. The table is the one the C64 keyboard produces and the one
- * tools/build-reu.ps1 seeds .pl files with (docs/c.md).
+ * One table, two directions: gos_to_screen is what _write prints with, and
+ * gos_to_ascii walks the same table backwards for _read and for the task name
+ * in argv[0]. Both live in this module so the 96 bytes of table are linked
+ * once, whichever direction a program needs.
  */
 
-#include <stdio.h>
-#include <gordonos.h>
+#include <gos.h>
 
-/* ASCII $20..$7F -> screen code */
 static const unsigned char toScreen[96] = {
     0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,   /*   ! " # $ % & ' */
     0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,   /* ( ) * + , - . / */
@@ -20,7 +16,7 @@ static const unsigned char toScreen[96] = {
     0xDE, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,   /* @ A B C D E F G */
     0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F,   /* H I J K L M N O */
     0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,   /* P Q R S T U V W */
-    0x58, 0x59, 0x5A, 0x1B, 0xA0, 0x1D, 0x1E, 0x60,   /* X Y Z [ \ ] ^ _ */
+    0x58, 0x59, 0x5A, 0x1B, 0xA0, 0x1D, 0x1E, 0x60,   /* X Y Z [ \\ ] ^ _ */
     0x3F, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,   /* ` a b c d e f g */
     0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,   /* h i j k l m n o */
     0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,   /* p q r s t u v w */
@@ -35,19 +31,13 @@ unsigned char __fastcall__ gos_to_screen (unsigned char c)
     return toScreen[c - 0x20];
 }
 
-int __fastcall__ write (int fd, const void *buf, unsigned count)
+unsigned char __fastcall__ gos_to_ascii (unsigned char sc)
 {
-    const unsigned char *p = (const unsigned char *)buf;
-    unsigned n = 0;
-    (void)fd;
-    while (count--) {
-        unsigned char c = *p++;
-        if (c == '\n') {
-            kNewline ();
-        } else {
-            kPrintChar (gos_to_screen (c));
+    unsigned char i;
+    for (i = 0; i < 96; ++i) {
+        if (toScreen[i] == sc) {
+            return (unsigned char)(i + 0x20);
         }
-        ++n;
     }
-    return (int)n;
+    return 0;
 }

@@ -75,9 +75,14 @@ _kShareScreen:                      ; unsigned char kShareScreen(unsigned char s
 ; --- one char argument, answer in a pointer or a pair ------------------------
 .export _kMalloc
 _kMalloc:                           ; void *kMalloc(unsigned char pages)
-    jsr _gos_kMalloc
+    jsr _gos_kMalloc                ; C=1: no space (a victim could not be found)
+    bcs kmallocNo
     lda kPtr
     ldx kPtr+1
+    rts
+kmallocNo:
+    lda #0
+    tax
     rts
 
 .export _kGetCursor

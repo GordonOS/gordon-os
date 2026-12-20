@@ -47,7 +47,8 @@ JUMPS = ROOT / "src/kernel/jumptable.inc"
 MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
-CLIB_SRCS = ["crt0.s", "start.c", "hook.c", "gos.s"]
+CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.c", "read.c", "charset.c",
+             "heap.c", "gos.s"]
 
 # the library the kernel's library call rows belong to, in id order
 LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
@@ -295,7 +296,12 @@ def build_one(t, cc65, keep, verbose):
         objs.append(obj)
         clib_objs.append(obj)
 
-    # The shims: one object each, in one archive, so an unused shim costs nothing
+    # The shims: one object each, in one archive, so a shim nothing calls costs no
+    # bytes. The rest of the runtime stays explicit objects: ld65 scans a library
+    # once, in the order given, and the runtime and none.lib import from each other
+    # (our _write is imported by cc65's fwrite.o, and our modules import pushax and
+    # friends), so a runtime module pulled from an archive after none.lib could not
+    # resolve its own imports.
     shim_objs = []
     for s in split_shims(CLIB / "shims.s", work):
         obj = work / (s.stem + ".o")
@@ -304,11 +310,6 @@ def build_one(t, cc65, keep, verbose):
         objs.append(obj)
         clib_objs.append(obj)
 
-    # The shims go into an archive of their own, so a shim nothing calls costs no
-    # bytes. ld65 scans libraries once, in the order given: clib.lib sits before
-    # none.lib because a shim's only import is `popa` from there, and every other
-    # runtime module stays an explicit object (they are always needed, and their
-    # imports come from the library that follows).
     clib_lib = work / "clib.lib"
     if clib_lib.exists():
         clib_lib.unlink()
@@ -317,7 +318,7 @@ def build_one(t, cc65, keep, verbose):
     link_objs = ([work / "crt0_s.o"]
                  + [work / (pathlib.Path(s).stem + ".o") for s in srcs]
                  + [o for o in clib_objs
-                    if o.name not in ("crt0_s.o",) and o not in shim_objs])
+                    if o.name != "crt0_s.o" and o not in shim_objs])
 
     # --- link three times ---------------------------------------------------
     cfg = work / "task.cfg"
@@ -329,7 +330,8 @@ def build_one(t, cc65, keep, verbose):
         out = work / ("body_%s.bin" % tag)
         mp = work / ("link_%s.map" % tag)
         run([exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)] +
-            [str(o) for o in link_objs] + [str(clib_lib), str(cc65_lib)])
+            [str(o) for o in link_objs]
+            + [str(clib_lib), str(cc65_lib)])
         maps[tag] = read(mp).replace("\r\n", "\n")
         raw = out.read_bytes()
         n = body_length(maps[tag], start + delta)
@@ -366,10 +368,13 @@ def build_one(t, cc65, keep, verbose):
     libmask = 0
     for lib in libs:
         libmask |= 1 << consts[lib]
-    if consts.get("KF_TAKES_ARGS") and t.get("takesArgs"):
-        flags = consts["KF_RELOCATABLE"] | consts["KF_TAKES_ARGS"]
-    else:
-        flags = consts["KF_RELOCATABLE"]
+    # A .tsk gets its arguments from the loader, which copies them into the
+    # instance buffer when the header asks for them (KF_TAKES_ARGS). A .com
+    # reads the shell's cmdArgsBuf instead -- the shell passes it an empty args
+    # field to kDynLoad, so the flag would buy nothing.
+    flags = consts["KF_RELOCATABLE"]
+    if not is_com and consts.get("KF_TAKES_ARGS"):
+        flags |= consts["KF_TAKES_ARGS"]
 
     # --- the binary ---------------------------------------------------------
     code_size = len(base)

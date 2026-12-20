@@ -15,7 +15,7 @@
 .export __STARTUP__ : absolute = 1
 .export _exit
 
-.import _main
+.import callmain
 .import _gos_start
 .import _gos_finish
 .import _gos_sys
@@ -37,9 +37,9 @@ start:
 
     jsr zerobss                 ; cc65's: zero the BSS segment
 
-    jsr _gos_start              ; the display, and the task's own setup
+    jsr _gos_start              ; the display, and the command line
 
-    jsr _main                   ; int main (void)
+    jsr callmain                ; main (argc, argv) -- args.s
 
 _exit:                          ; also the entry of cc65's exit()
     jsr _gos_finish
