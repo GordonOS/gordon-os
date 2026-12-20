@@ -192,7 +192,13 @@ class Session:
     def task_states(self, n=None):
         return list(self.peek("taskState", self.slots if n is None else n))
 
-    def close(self):
+    def close(self, keep=False):
+        """Close the session, then drop the image copy.
+
+        The copy exists because VICE writes the image it boots; what it holds is the
+        filesystem the run left, which is worth having only when the run FAILED -- so
+        a passing run deletes it and the caller passes keep=True when it is about to
+        report a difference (a run per port, never swept, was 16 MB a session)."""
         try:
             self.m.resume()
             self.m.quit()
@@ -200,3 +206,10 @@ class Session:
             pass
         self.flush()
         print("wrote", self.out)
+        if keep:
+            print("kept", self.image)
+        else:
+            try:
+                self.image.unlink()
+            except OSError:
+                pass

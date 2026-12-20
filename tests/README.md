@@ -33,7 +33,10 @@ need an emulator binary, its ROMs and a window.
 
    The VICE scripts boot a copy of the image you name (in `temp/vicetest/`), so the
    image itself is never written, and they use a scratch VICE config there, never your
-   own `vice.ini`. VICE's path comes from `tools/vice-drive.py` (`resolve_vice`).
+   own `vice.ini`. VICE's path comes from `tools/vice-drive.py` (`resolve_vice`). The
+   copy is deleted when a session closes; a smoke run that fails its comparison keeps
+   it (`kept temp/vicetest/run-<port>.bin`) — that image is the filesystem the failure
+   left behind.
 
 ## py65
 

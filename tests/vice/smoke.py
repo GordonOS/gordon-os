@@ -252,29 +252,30 @@ def main():
 
     args = vicetest.arg_parser(__doc__, "vice-smoke.log").parse_args()
     sess = vicetest.Session(args)
+    failed = True
     try:
         run_session(sess)
         sess.flush()
+        run_text = "\n".join(sess.log) + "\n"
+        if update:
+            golden.parent.mkdir(parents=True, exist_ok=True)
+            golden.write_text(run_text, encoding="utf-8", newline="\n")
+            print("wrote %s (%d lines)" % (golden, len(run_text.splitlines())))
+            failed = False
+        elif not golden.is_file():
+            print("smoke: no golden at %s -- run once with --update" % golden)
+        else:
+            diff = compare(golden.read_text(encoding="utf-8"), run_text)
+            if diff:
+                print(diff)
+                print("smoke: FAILED -- the screens differ from %s" % golden)
+            else:
+                print("smoke: the session matches the golden (%d lines)"
+                      % len(run_text.splitlines()))
+                failed = False
     finally:
-        sess.close()
-
-    run_text = "\n".join(sess.log) + "\n"
-    if update:
-        golden.parent.mkdir(parents=True, exist_ok=True)
-        golden.write_text(run_text, encoding="utf-8", newline="\n")
-        print("wrote %s (%d lines)" % (golden, len(run_text.splitlines())))
-        return 0
-    if not golden.is_file():
-        print("smoke: no golden at %s -- run once with --update" % golden)
-        return 1
-    diff = compare(golden.read_text(encoding="utf-8"), run_text)
-    if diff:
-        print(diff)
-        print("smoke: FAILED -- the screens differ from %s" % golden)
-        return 1
-    print("smoke: the session matches the golden (%d lines)"
-          % len(run_text.splitlines()))
-    return 0
+        sess.close(keep=failed)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
