@@ -296,12 +296,12 @@ def build_one(t, cc65, keep, verbose):
         objs.append(obj)
         clib_objs.append(obj)
 
-    # The shims: one object each, in one archive, so a shim nothing calls costs no
-    # bytes. The rest of the runtime stays explicit objects: ld65 scans a library
-    # once, in the order given, and the runtime and none.lib import from each other
-    # (our _write is imported by cc65's fwrite.o, and our modules import pushax and
-    # friends), so a runtime module pulled from an archive after none.lib could not
-    # resolve its own imports.
+    # Every runtime module goes into one archive, so a program pays only for what it
+    # reaches (a hello that reads no input should not carry read.o). ld65 scans a
+    # library once, in the order given, and the runtime and none.lib import from each
+    # other -- cc65's fwrite.o imports our _write, our modules import pushax and
+    # subeqysp -- so the two libraries are listed twice: the second round resolves
+    # what the first round's pulls imported.
     shim_objs = []
     for s in split_shims(CLIB / "shims.s", work):
         obj = work / (s.stem + ".o")
@@ -313,12 +313,11 @@ def build_one(t, cc65, keep, verbose):
     clib_lib = work / "clib.lib"
     if clib_lib.exists():
         clib_lib.unlink()
-    for o in shim_objs:
-        run([exe(cc65, "ar65"), "a", str(clib_lib), str(o)])
-    link_objs = ([work / "crt0_s.o"]
-                 + [work / (pathlib.Path(s).stem + ".o") for s in srcs]
-                 + [o for o in clib_objs
-                    if o.name != "crt0_s.o" and o not in shim_objs])
+    for o in clib_objs:
+        if o.name != "crt0_s.o":
+            run([exe(cc65, "ar65"), "a", str(clib_lib), str(o)])
+    link_objs = [work / "crt0_s.o"] + [work / (pathlib.Path(s).stem + ".o") for s in srcs]
+    libs_tail = [str(clib_lib), str(cc65_lib), str(clib_lib), str(cc65_lib)]
 
     # --- link three times ---------------------------------------------------
     cfg = work / "task.cfg"
@@ -330,8 +329,7 @@ def build_one(t, cc65, keep, verbose):
         out = work / ("body_%s.bin" % tag)
         mp = work / ("link_%s.map" % tag)
         run([exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)] +
-            [str(o) for o in link_objs]
-            + [str(clib_lib), str(cc65_lib)])
+            [str(o) for o in link_objs] + libs_tail)
         maps[tag] = read(mp).replace("\r\n", "\n")
         raw = out.read_bytes()
         n = body_length(maps[tag], start + delta)

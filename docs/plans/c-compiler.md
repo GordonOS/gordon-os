@@ -259,6 +259,23 @@ own to write:
   replaced** (`heap.c`), because cc65's heap comes from a linker `HEAP` area that a task binary
   does not have and its `_heap.o` leaves the heap empty.
 
+**Compatibility is the rule for every one of these: a runtime function may not shadow a cc65
+one with a subset.** A program is ordinary cc65 C, and a standard function it calls must behave
+as C says it does — including `printf`'s flags, width, precision and `l` modifier. So a
+replacement has to be *better* than cc65's, never merely smaller:
+
+- **A C `printf` is not the way to shrink it.** A faithful one written in cc65 C (`%d %i %u %o
+  %x %X %c %s %p` with flags/width/precision/`l`, no division — a power-of-ten subtraction table
+  and shifts) measured **6,816 B / 27 pages** for `hello`, against **4,723 B / 19 pages** with
+  cc65's own stdio: the `unsigned long` conversions pull the long arithmetic helpers, and the
+  field logic is far more code than cc65's assembly `vfprintf` (933 B) + `ltoa` (149) +
+  `fwrite` (123) + `ctype` (139). **The printf win has to be hand-written 6502**, and until it
+  exists cc65's stdio is what ships — a bigger image, not a different behaviour.
+- What *did* pay, and is in: the runtime objects are archived into `clib.lib` (ld65 pulls only
+  what the link needs) and the link lists both libraries twice (`clib, none, clib, none`) so the
+  runtime's own imports are resolved — `hello` 5,414 → 4,723 B (22 → 19 pages), `cgets` 5,201 →
+  5,041 B (21 → 20 pages).
+
 ---
 
 ## The bindings: every kernel entry, every library
