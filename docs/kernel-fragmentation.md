@@ -37,7 +37,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$0E23-$0EAA` | 136B | `syscall.inc` | the syscall dispatcher + `syscallTbl` |
 | `$0EAB-$0F19` | 111B | `frame-timer.inc` | `frmTimerInit` + the per-standard split tables |
 | `$0F1A-$0F6C` | 83B | `reu-run.inc` | `reuRun`'s piecewise trigger |
-| `$0F6D-$0F89` | 29B | — | free — core part 1's growth room |
+| `$0F72-$0F89` | 24B | — | free — core part 1's growth room |
 | `$0F8A-$0FBF` | 54B | `slot-shadow.inc` | `fineResetEv`/`fineReset` + `clearKArgShadow` |
 | `$0FC0-$0FC9` | 10B | `main.asm` | `libNameMouse` |
 | `$0FCA` | 1B | `main.asm` | `gfxColorPending` |
@@ -200,13 +200,13 @@ splits a block further where it is useful (the per-file split comes from
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
   `$1758-$1795` (62B, after `fontGlyph`, below `spawnCore`), `$0A76-$0A9F` (42B, the tail of
-  `init`), `$527F-$529D` (31B, the loader band's growth run), `$0F6D-$0F89` (29B, the
+  `init`), `$527F-$529D` (31B, the loader band's growth run), `$0F72-$0F89` (24B, the
   kernel core's growth room), `$52EF-$52FF` (17B, the loader's
   headroom below the pool), `$FFD6-$FFE5` (16B, below `kLibHold`), `$ECCF-$ECDB` (13B,
   below `gfx.inc`), `$CA62-$CA6A` (9B), the five 8B pockets (`$CD65-$CD6C`, `$CD97-$CD9E`,
   `$0AC8-$0ACF`, `$1897-$189E`, `$1A13-$1A1A`), the two 7B pockets (`$CF9C-$CFA2` and the
   core's growth headroom `$13CD-$13D3`); after those a tail of 4B-or-less pockets, for
-  **312B free in total** across **34 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  **307B free in total** across **34 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

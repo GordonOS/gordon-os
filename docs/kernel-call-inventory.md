@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1442 total call sites** found across `src/`.
+- **1443 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -149,9 +149,9 @@ API surface this document is inventorying.
 | [`kReadRow`](#kreadrow) | `$E0A2` | 3 | 1 | Read a full 40-char screen row back from the task's char shadow in one DMA (the row variant of `kCharAt`). |
 | [`kReuCmpName`](#kreucmpname) | `$E0B7` | 3 | 1 | Compare one REU-FS directory entry's name against the target filename (internal helper behind `kReuFindFile`). |
 | [`kReuLoad`](#kreuload) | `$E087` | 3 | 3 | Load a named block from the REU filesystem into C64 memory. |
+| [`kSetCharShadow`](#ksetcharshadow) | `$E09C` | 3 | 2 | Enable/disable the char shadow for the task's surface -- a REU mirror of every printed screen code, so text can be read back exactly (no glyph OCR). |
 | [`kSetScrollRegion`](#ksetscrollregion) | `$E0E7` | 3 | 3 | Set the current surface's scroll region (the rows that auto-scroll on print/newline overflow); stored per-surface, survives view switches and eviction. |
 | [`kScrollRegionDown`](#kscrollregiondown) | `$FFF6` | 2 | 2 | Scroll the current surface's scroll region down one row, blanking the top row; the mirror of `kScrollScreen`. |
-| [`kSetCharShadow`](#ksetcharshadow) | `$E09C` | 2 | 1 | Enable/disable the char shadow for the task's surface -- a REU mirror of every printed screen code, so text can be read back exactly (no glyph OCR). |
 | [`kCharAt`](#kcharat) | `$E09F` | 1 | 1 | Read one screen code back from the task's char shadow (exact text read-back); returns a space with C=1 if the shadow isn't enabled. |
 | [`kFreeScreen`](#kfreescreen) | `$E051` | 1 | 1 | Release the current task's surface back to the free pool; falls back to the shared `$2000` framebuffer if it was the last one. |
 | [`kGetCursorOn`](#kgetcursoron) | `$E099` | 1 | 1 | Read the current cursor-enable state without clobbering X/Y (unlike `kGetCursor`). |
@@ -1143,6 +1143,17 @@ Load a named block from the REU filesystem into C64 memory.
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
 
+### kSetCharShadow
+
+``$E09C`` — **3 calls** across 2 file(s)
+
+Enable/disable the char shadow for the task's surface -- a REU mirror of every printed screen code, so text can be read back exactly (no glyph OCR).
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/basic.asm` | 2 |
+| `src/tasks/dynamic/maze.inc` | 1 |
+
 ### kSetScrollRegion
 
 ``$E0E7`` — **3 calls** across 3 file(s)
@@ -1165,16 +1176,6 @@ Scroll the current surface's scroll region down one row, blanking the top row; t
 |---|---:|
 | `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
-
-### kSetCharShadow
-
-``$E09C`` — **2 calls** across 1 file(s)
-
-Enable/disable the char shadow for the task's surface -- a REU mirror of every printed screen code, so text can be read back exactly (no glyph OCR).
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/basic.asm` | 2 |
 
 ### kCharAt
 

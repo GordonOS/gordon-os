@@ -100,7 +100,7 @@ basicHasScreen:
     lda #SYS_GETTID; jsr syscall         // gettid -> A
     tax; jsr kSwitchView        // switch display + grab kbFocus
     jsr kClearScreen
-    lda #1; jsr kSetCharShadow  // mirror text for kReadRow (editor)
+    lda #1; jsr kSetCharShadow  // arm the char mirror: the line editor reads rows back
     jsr kEnableCursor
 
     // --- The message file: every string BASIC prints is read from basic.msg ---

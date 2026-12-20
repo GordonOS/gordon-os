@@ -31,8 +31,8 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **312 B across 34 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are **62 B** at `$1758-$1795`, 42 B at `$0A76-$0A9F`, 31 B at `$527F-$529D` and 29 B at `$0F6D-$0F89` — there is no long run |
-| Kernel core part 1 growth | **29 B** at `$0F6D-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
+| Kernel free runs | **307 B across 34 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are **62 B** at `$1758-$1795`, 42 B at `$0A76-$0A9F`, 31 B at `$527F-$529D` and 24 B at `$0F72-$0F89` — there is no long run |
+| Kernel core part 1 growth | **24 B** at `$0F72-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **56 of 84 used** | a new call is one entry plus one byte in each table — indices 56-83 are free, so nothing has to be relocated first |
@@ -46,7 +46,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
 | **§9 deeper `edit` history** | more stack files in the REU filesystem, or a compaction pass that evicts the oldest step; **0 kernel bytes** | yes — `edit` has margin 40 pool pages | a history that survives a step bigger than 32 KB |
-| **§8 char cache** | the 1 KB mirror already exists in bank 0, so nothing new is allocated; the cost is the integration — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts — plus ~200 B for the rasteriser, dirty mask and rotation | bytes yes, but not contiguously | stage 1: a hidden surface keeps scrollback and read-back stops being opt-in; stage 2: bulk output stops paying a pixel blit per character |
+| **§8 char cache** | the hidden-surface scrollback is built (46 202 cycles a screenful); what is left is the rasteriser, dirty mask and rotation, ~200 B — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts | bytes yes, but not contiguously | a hidden scroll becomes a row-offset bump, read-back stops being opt-in, and stage 2 stops bulk output paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
@@ -341,52 +341,59 @@ exists.
 
 ### 8. Char Cache for Text Surfaces
 
-**Effort:** Medium for the correctness half (stage 1), Medium-Hard for the speed half (stage 2)
-— designed, not built
+**Effort:** the hidden-surface scrollback is built; the rest is Medium-Hard — designed, not
+built
 
 **Want.** Two separate things, which need two different mechanisms:
 
-1. **Scrollback for a hidden text surface.** A non-displayed surface does not scroll —
-   `wrapClamp` clamps the cursor at the region bottom and skips `scrollScreen` when
-   `surfDisplayed` is false — so a background `dir` or `type` keeps overwriting row 24 and
-   loses everything above it.
+1. **Scrollback for a hidden text surface.** Built: see *What ships now*.
 2. **Bulk output whose cost follows the screen, not the volume printed.** Every printed
    character costs a font-glyph REU DMA (`fontGlyph`, 8 B) plus an 8-byte blit — to the
    framebuffer when displayed, to the REU slot when hidden (`blitCharSlot`) — plus the video
    matrix nibble. A scroll moves ~8.4 KB through `REU_BOUNCE` (24 × 320 pixels + 24 × 40
    matrix). 100 lines of `dir` is ~4 000 characters + 100 scrolls ≈ 5 M cycles ≈ 5 s at 1 MHz.
 
-**What already ships.** The 1 KB per-surface char mirror exists, and it is the half that is
-hard to get right: `kSetCharShadow` (opt-in), 1 KB per surface at
-`SHADOW_BASE + gfxSlot × $400` in bank 0, `taskShadowHi` cached per task, mirrored by
-`pcShadowChar` from `printChar`/`clearScreen`/`scrollScreen`, read back through `kCharAt` and
-`kReadRow`, blanked for a fresh slot by `allocScreen` and surviving pool eviction. So the job
-is not "add a cache"; it is "promote the mirror to the text model, and stop doing pixel work
-for text that is about to scroll away".
+**What ships now.**
+
+- **A surface that is not displayed scrolls.** `wrapClamp` no longer asks `surfDisplayed`:
+  `scrollScreen` routes a background surface to `scrollScreenSlot`, so a hidden task keeps its
+  scrollback instead of overwriting row 24 (`maze` is the shipped task that prints while
+  hidden — `view` another task and it keeps filling its own surface). What it costs is that
+  line scroll: 46 202 cycles (~46 ms) for a 25-row region, against a row-offset bump the
+  design below would pay instead.
+- The 1 KB per-surface char mirror exists and is **opt-in**: `kSetCharShadow` (A=1/0) arms it
+  for the current task, 1 KB per surface at `SHADOW_BASE + gfxSlot × $400` in bank 0,
+  `taskShadowHi` cached per task, mirrored by `pcShadowChar` from
+  `printChar`/`printGlyph`/`printGlyphAt`/`kPrintCharAt`/`clearScreen`/`scrollScreen`, read
+  back through `kCharAt` and `kReadRow`, blanked for a fresh slot by `allocScreen` and
+  surviving pool eviction. Arming it costs 101 cycles on every printed character (869 for
+  `kPrintChar` against 768), and the arming does not survive eviction — the task's entry has
+  to call `kSetCharShadow(1)` again.
 
 **What is missing.**
 
-- The mirror is **opt-in and a side effect**: `printChar` still blits pixels on every
-  character, so a hidden surface pays full pixel cost and still cannot scroll, and a task
-  restored from eviction must call `kSetCharShadow(1)` again or read-back silently degrades to
-  `$20`.
+- **The mirror is a side effect, not the text model**: `printChar` still blits pixels on every
+  character, so a hidden surface pays full pixel cost, and a task restored from eviction must
+  re-arm the mirror or read-back silently degrades to `$20`.
 - **No dirty tracking**: nothing can say "this row needs rasterising", and `pcShadowScroll`
   moves R × 40 bytes through scratch RAM on every scroll.
 - **No rasteriser**: nothing draws a row *from* the cache into a slot.
+- **A hidden scroll is expensive and runs under `sei`**: 46 202 cycles a screenful for the
+  slot's rows, plus 12 046 more when the mirror is armed.
 
-**Shape — stage 1 (correctness).**
+**Shape — the remainder.** The mirror becomes the text model — unconditional (with
+`kSetCharShadow` kept only as an opt-out) and the cache authoritative for text:
 
-- The mirror becomes **unconditional** for text surfaces: the flag and its re-arm discipline go
-  away, and `kCharAt`/`kReadRow` become exact on every text surface.
 - **Dirty mask**: 25 bits plus a row offset per surface, bits set by `printChar`, all set by
   `clearScreen` and by any scroll. Marking every row dirty on a scroll costs nothing extra,
   because a rasterise is at most 25 rows.
 - **Scroll is a rotation** for a hidden surface: the row offset advances instead of moving
-  bytes, so `wrapClamp` loses its `surfDisplayed` test.
+  bytes, so the ~46 ms slot scroll above goes away.
 - **Rasterise on switch**: save the outgoing slot, rasterise the incoming surface's dirty rows
   into its slot with `blitCharSlot`, then load the slot (~80-120 B of kernel code).
-- Result: hidden scrollback works and read-back is universal. The *displayed* path is
-  untouched, so `dir` speed is unchanged — this stage buys correctness, not speed.
+- Result: read-back is universal without the arming discipline, and a hidden scroll is nearly
+  free. The *displayed* path is untouched, so `dir` speed is unchanged — this buys
+  correctness, not speed.
 
 **Shape — stage 2 (speed).** Speed appears only if rasterisation is **deferred**: cache the
 characters, mark rows, and rasterise when the screen is next looked at. That needs a flush
@@ -430,7 +437,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 312 B across 34 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 307 B across 34 pockets, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -972,8 +979,8 @@ still runs its own test session.
 
 ### O8. Optional, and larger
 
-- **A per-task `surfDisplayed` cache.** `printChar`, `printGlyph`, `scrollScreen`,
-  `wrapClamp` and `paRoute` each recompute `surfDisplayed` (about 30-50 cycles per call). A
+- **A per-task `surfDisplayed` cache.** `printChar`, `printGlyph`, `scrollScreen` and
+  `paRoute` each recompute `surfDisplayed` (about 30-50 cycles per call). A
   per-task displayed byte would replace it with one compare, but it must be invalidated on
   every focus transfer, share/take, surface alloc/free, view switch and F-key path — a stale
   byte writes to the wrong surface. Worth it only if O4 is not enough.
@@ -1034,7 +1041,7 @@ the ids do not sort.
 
 | Priority | Idea | Cost today | Why |
 |---|---|---|---|
-| **1** | Char cache (§8) | the mirror already exists; stage 1 is ~150-200 B of kernel code, stage 2 needs a flush-rule decision | Stage 1 fixes hidden-task scrollback and opt-in read-back; stage 2 is the bulk-output speedup |
+| **1** | Char cache (§8) | hidden-surface scrollback is built; the rotation, dirty mask and rasteriser are ~200 B, stage 2 needs a flush-rule decision | A hidden scroll becomes a row-offset bump, read-back stops needing arming, stage 2 is the bulk-output speedup |
 | **2** | Signals (§2) | 20 B of state + ~60 B handler, plus a test in `switchTask` | Only pays off once something can block for a long time (§4) |
 | **3** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **4** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |

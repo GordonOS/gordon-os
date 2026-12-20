@@ -121,7 +121,9 @@ svSaveCurDisplayed:
 svSaveCurOn:
     ldx curTask                  // surfDisplayed clobbered X
     cpx kbFocus
-    beq svSaveOnFocused
+    beq svSaveOnFocused          // focused: the framebuffer tail is this surface's own
+    lda screenOwner,x
+    bpl svNoCurSave              // sharer: the ON byte belongs to the surface's owner
     // cursorOn -> slot+$23ea (1 byte)
     lda #$90                     // C64->REU
     jsr curOnDma

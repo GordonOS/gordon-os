@@ -16,9 +16,9 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **312 bytes across 34 pockets** |
+| Free space in the kernel's address space | **307 bytes across 34 pockets** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
-| Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 42 (`$0A76-$0A9F`, the tail of `init`) and 31 (`$527F-$529D`, the loader's growth run); the kernel core's own growth room is 29 bytes (`$0F6D-$0F89`) |
+| Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 42 (`$0A76-$0A9F`, the tail of `init`) and 31 (`$527F-$529D`, the loader's growth run); the kernel core's own growth room is 24 bytes (`$0F72-$0F89`) |
 | The `$ECDC-$FC3E` code chain's growth room | **3 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
@@ -506,10 +506,10 @@ and the order they are worth doing in.
 | **Blocking I/O and device drivers** (§4) | no `BLOCKED` task state; waiting is polling or sleeping |
 | **IEC / disk filesystem** (§5) | the REU filesystem is the only filesystem |
 | **RAM disk / sector cache** (§7) | depends on the disk filesystem |
-| **Char cache for text surfaces** (§8) | a hidden surface does not scroll — it clamps at the region bottom and overwrites row 24 — and bulk output pays a font DMA per glyph, so printing to a background surface loses its history and costs ~2 s per 100 lines |
+| **Char cache for text surfaces** (§8) | a hidden surface keeps its scrollback now — it scrolls its own slot — but that scroll is 46 202 cycles (~46 ms) with interrupts off, bulk output still pays a font DMA per glyph (~2 s per 100 lines), and the char shadow is opt-in: a task that wants exact read-back arms it with `kSetCharShadow` and pays 101 cycles a character |
 | **Editor undo history** (§9) | `edit`'s undo history is 32 KB: a bigger step (a paste of more than about 650 lines) starts it again, and clear cannot be undone ([edit.md](edit.md) → *Limits*) |
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
-| **A C compiler** (§11) | EhBASIC is the only high-level language in the image and everything else is assembly; the task ABI, the fixup pass and `fp.lib` exist so that a retarget is possible, not that one is done |
+| **A C compiler** (§11) | the two high-level languages in the image are interpreters — EhBASIC and GordonProlog — and everything else is assembly; the task ABI, the fixup pass and `fp.lib` exist so that a retarget is possible, not that one is done |
 
 Crash protection is not on that list: the reachable half — a task that executes `BRK`
 dies, is reported and is torn down — shipped, and the rest cannot exist without an MMU
@@ -534,7 +534,7 @@ Performance and Space plan closed without starting that are still open.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (312B / 34 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
+| Kernel address space tight (307B / 34 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
 | Pool is 28.75 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

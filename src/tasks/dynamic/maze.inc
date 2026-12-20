@@ -20,6 +20,8 @@ maze:
     jmp *-3
 mzHasScreen:
     jsr kDisableCursor          // no cursor on maze screen
+    lda #1
+    jsr kSetCharShadow          // arm the char mirror: kPrintGlyph mirrors a space per cell
     lda #SYS_GETTID
     jsr syscall                 // gettid -> A = own slot
     tax

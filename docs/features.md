@@ -211,7 +211,10 @@ entry.
   multi-pane console or a fixed HUD is built from.
 - **Char shadow, cursors and colours.** Per-task text colour, cursor colour, cursor
   enable, and an optional char shadow that mirrors what is on screen for a task whose
-  surface is not displayed.
+  surface is not displayed. A surface that is not displayed scrolls like the displayed one,
+  so a task that keeps printing while hidden (`view` another task and watch `maze`, or a
+  shell command like `dir` still filling the shell you switched away from) keeps its
+  scrollback instead of overwriting the bottom row.
 - **Custom charsets** load as `.fnt` files (`setfont`) and banners as `.bnr` images
   (`banner`), both straight from the REU filesystem. Four ship in the image: the OS
   font `gordon.fnt`, `prolog.fnt` (the same font with `_` and `\`, the two characters
