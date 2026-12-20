@@ -70,7 +70,8 @@ int __fastcall__ read (int fd, void *buf, unsigned count)
     (void)fd;
 
     if (!input_ready) {
-        kSwitchView (gos_sys (SYS_GETTID));
+        kSwitchView (gos_sys (SYS_GETTID));     /* kbFocus: kWaitKey needs it */
+        kEnableCursor ();                       /* and a cursor while it waits */
         input_ready = 1;
     }
     while (n < count) {
