@@ -101,6 +101,7 @@ _kGetCursor:                        ; unsigned int kGetCursor(): col | row<<8
 
 .export _kGetTaskName
 _kGetTaskName:                      ; const char *kGetTaskName(unsigned char slot)
+    tax                             ; the kernel takes the slot in X
     jsr _gos_kGetTaskName          ; kPtr = the name
     lda kPtr
     ldx kPtr+1
