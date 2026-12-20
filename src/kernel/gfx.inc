@@ -343,7 +343,7 @@ csrTailFb:
 
 // --- readRow -- read a screen row back from the char shadow ---
 //  Input:  A = row (0-24), kPtr = caller's 40-byte dest (not advanced)
-//  Output: C=0 row copied; C=1 no surface/shadow -> dest = 40 spaces
+//  Output: C=0 row copied; C=1 no surface -> dest = 40 spaces
 //  Clobbers: A, X, Y, kArg..kArg+5
 readRow:
     sei                         // shadow belongs to curTask -- atomic vs switch
@@ -351,10 +351,8 @@ readRow:
     ldx curTask
     lda screenAlloc,x
     beq rrUnavail
-    lda taskShadowFlag,x
-    beq rrUnavail
-    jsr shadowHiOf              // A = shadow page hi (clobbers A,X,Y,kArg..kArg+3,kResult)
-    sta kArg+5                  // shadow hi (kArg+5 free now)
+    lda taskShadowHi,x          // the shadow's page hi for curTask's surface
+    sta kArg+5                  // (kArg+5 free now)
     pla                         // row
     tay
     lda gfxCellRowLutLo,y       // row*40 lo
@@ -391,6 +389,7 @@ rrFill:
     cli
     sec
     rts
+    .fill 5, $ea                // the chain's later addresses are published
 
 // --- printCharAt -- write glyph + matrix nibble at (X=col, Y=row) ---
 //  Like printChar but with NO cursor advance, wrap or scroll: writes exactly

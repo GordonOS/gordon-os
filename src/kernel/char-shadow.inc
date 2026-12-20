@@ -1,51 +1,36 @@
 // ==========================================
-//  CHAR SHADOWS -- opt-in per-surface screen-code mirrors (bank 0)
+//  CHAR SHADOWS -- per-surface screen-code mirrors (bank 0)
 // ==========================================
-//  Revived from the dead text-model char shadows: a surface can mirror
-//  its 1000 screen codes into a 1 KB REU region (SHADOW_BASE +
-//  gfxSlotx$400, bank 0 -- $2000-$7FFF, the freed ex-color-snapshot
-//  area) so text can be read back exactly -- no glyph OCR. Lives in the
-//  free pocket after boot ($CDA6-$DFFF).
+//  Every surface mirrors its 1000 screen codes into a 1 KB REU region
+//  (SHADOW_BASE + gfxSlotx$400, bank 0 -- $2000-$7FFF) so text can be read
+//  back exactly -- no glyph OCR. Lives in the free pocket after boot
+//  ($CE00-$CF7B).
 //
-//  Opt-in: kSetCharShadow (A=1/0) for the CURRENT task. Disabled tasks
-//  pay one flag check per printed char. printChar/clearScreen/
-//  scrollScreen sync the shadow (hooks in screen-io.inc).
+//  The mirror is unconditional: printChar/printGlyph/clearScreen/
+//  scrollScreen/kPrintCharAt/kPrintGlyphAt and the line editor's DEL keep it
+//  in step, and taskShadowHi[curTask] is the region's page (set by allocScreen
+//  and copied by shareScreen). A FRESH allocation blanks the region in
+//  allocScreen, so a reused slot never exposes the previous owner's text.
 //
-//  Eviction/restore: the surface slot survives pool eviction, so the
-//  shadow region (same slot math, bank 0) survives with it. Restoring
-//  spawns the task again, which clears the flag -- the entry must call
-//  kSetCharShadow(1) BEFORE drawing (idempotent). A FRESH allocation
-//  blanks the region in allocScreen, so a reused slot never exposes the
-//  previous owner's text. freeScreen/sysKill/spawn/sharing clear the flag.
+//  Eviction/restore: the surface slot survives pool eviction, so the shadow
+//  region (same slot math, bank 0) survives with it, and the restored surface
+//  can still be read back.
 
 .pc = $CE00
 
-// --- setCharShadow -- A=1 enable, A=0 disable for curTask ---
-//  Clobbers: A, X, Y. C=0 always.
+// --- setCharShadow -- kSetCharShadow entry; the shadow is always on ---
+//  A and X are ignored (the flag-arming the entry was written for is not a
+//  thing any more). Output: C=0 always; A, X, Y preserved.
 setCharShadow:
-    pha
-    ldx curTask
-    lda screenAlloc,x
-    bne scsHaveScr
-    lda #0
-    sta taskShadowFlag,x        // no surface -- shadow impossible
-    pla
-    clc
-    rts
-scsHaveScr:
-    pla
-    sta taskShadowFlag,x
-    beq scsDone                 // disabling -- nothing to compute
-    jsr shadowHiOf              // A = SHADOW_BASE + gfxSlotx$400 page hi
-    ldx curTask
-    sta taskShadowHi,x
-scsDone:
     clc
     rts
 
 // --- shadowHiOf -- A = shadow page hi (bank 0) for curTask's slot ---
 //  Shadow = SHADOW_BASE + gfxSlotx$400 (lo always 0, bank 0).
 //  Clobbers: A, X, Y, kArg..kArg+3, kResult.
+//  It also records the page in taskShadowHi[curTask], which is what every
+//  mirror writer reads: a surface's slot never moves, so the page is computed
+//  once, when the surface is allocated (or copied to a sharer).
 shadowHiOf:
     ldx curTask
     lda taskGfxReuBank,x
@@ -64,6 +49,8 @@ shadowHiOf:
     asl                         // slotx4
     clc
     adc #>SHADOW_BASE
+    ldx curTask
+    sta taskShadowHi,x
     rts
 
 // --- seedSlotCursorTail -- slot+$23e8/$23e9 = (0,0), +$23ea = 1 ---
@@ -106,10 +93,10 @@ seedSlotCursorTail:
     jmp kReuFillReu             // tail ON = 1; its rts returns to our caller
 
 // --- pcShadowChar -- mirror the char in kArg+6 to the shadow cell ---
-//  Called from printChar (SEI held) and kReadString's DEL erase (SEI
-//  held) when taskShadowFlag[curTask] != 0. Mirrors the cell at the
-//  LIVE cursor -- both call sites write exactly there. X = curTask,
-//  preserved. A clobbered.
+//  Called from printChar/printGlyph/printGlyphAt/kPrintCharAt's router (SEI
+//  held) and from kReadString's DEL erase (SEI held). Mirrors the cell at the
+//  LIVE cursor -- every call site writes exactly there. X = curTask, preserved.
+//  A clobbered.
 pcShadowChar:
     ldy cursorRow
     lda gfxCellRowLutLo,y
@@ -135,12 +122,11 @@ pcShadowChar:
     jmp reuWait                 // reuWait's rts returns to this routine's caller
 
 // --- pcShadowScroll -- scroll the shadow's region the same way as the surface ---
-//  Called from scrollScreenFocused and scrollScreenSlot when
-//  taskShadowFlag[curTask] != 0 (SEI held, cursorOn = 0). Reads the rows the
-//  caller derived -- kArg+6/+7 (T and R) are still live and
-//  scrSrc/scrDst/scrBlank are set -- so the shadow can never disagree with
-//  the framebuffer about the direction. Moves R rows one place and blanks
-//  the vacated row with $20. X = curTask, preserved.
+//  Called from scrollScreenFocused and scrollScreenSlot (SEI held, cursorOn =
+//  0). Reads the rows the caller derived -- kArg+6/+7 (T and R) are still live
+//  and scrSrc/scrDst/scrBlank are set -- so the shadow can never disagree with
+//  the framebuffer about the direction. Moves R rows one place and blanks the
+//  vacated row with $20. X = curTask, preserved.
 //
 //  One row (40B) at a time through scratchBuf, walked from the far end of
 //  the move towards the vacated row, so a screenful (up to 960B) moves
@@ -208,7 +194,7 @@ pcssRowAddr:
 // --- charAt -- read a screen code back from the char shadow ---
 //  Input:  A = col (0-39), Y = row (0-24) -- matches kGetCursor's X/Y
 //  Output: A = screen code at (col,row); C=1 + A=$20 when the task has
-//          no surface or the shadow is disabled
+//          no surface
 //  Clobbers: A, X, kArg+6/+7. Y preserved. SEI-guarded: the shadow
 //  belongs to the CALLING task, so the read must be atomic vs switching.
 charAt:
@@ -216,8 +202,6 @@ charAt:
     sta kArg+7                  // col (survives the curTask reload)
     ldx curTask
     lda screenAlloc,x
-    beq caUnavail
-    lda taskShadowFlag,x
     beq caUnavail
     lda gfxCellRowLutLo,y       // row*40 lo
     clc
@@ -242,8 +226,9 @@ caUnavail:
     sec
     rts
 
-//  End of the char-shadow block. $CFA4+ holds the sprite tables (sprite.inc);
-//  main.asm asserts this stays below them -- before this label existed there
-//  was no way for that assert to catch this 420B block growing into its
-//  neighbour.
+//  End of the char-shadow block. clearSlotShadows follows it at $CF7C, which
+//  verify-map pins, so the block's last bytes are an inert sled: it gives back
+//  what the shorter entries above freed and holds the neighbour's address.
+    .fill $CF7C - *, $ea
 .label charShadowEnd = *
+.assert "the char-shadow block ends at clearSlotShadows ($CF7C)", charShadowEnd, $CF7C

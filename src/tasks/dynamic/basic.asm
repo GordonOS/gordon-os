@@ -100,7 +100,7 @@ basicHasScreen:
     lda #SYS_GETTID; jsr syscall         // gettid -> A
     tax; jsr kSwitchView        // switch display + grab kbFocus
     jsr kClearScreen
-    lda #1; jsr kSetCharShadow  // mirror text for kReadRow (editor)
+    lda #1; jsr kSetCharShadow  // no-op: the char shadow is unconditional (kReadRow)
     jsr kEnableCursor
 
     // --- The message file: every string BASIC prints is read from basic.msg ---
@@ -1143,7 +1143,7 @@ gxDoScroll:
 gxScrDone:
     rts
 
-// --- SHADOW 0|1 ---
+// --- SHADOW 0|1 -- accepted and ignored: kSetCharShadow is a no-op ---
 gxDoShadow:
     jsr gxNum                 // 0 = off, non-zero = on
     tya

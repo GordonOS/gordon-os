@@ -178,7 +178,7 @@
 // boot seeding loop still runs and references this constant. The constant must
 // stay while that loop does; the two can be removed together.
 .const REU_CHAR_SHADOW    = $A000  // 8 KB: per-screen-slot text char shadows (bank 0)
-.const SHADOW_BASE       = $2000  // live char shadows (opt-in, kSetCharShadow):
+.const SHADOW_BASE       = $2000  // live char shadows (one per surface, always on):
                                   // MAX_TASKS x $400 in bank 0, so every surface
                                   // fits its own slot
 

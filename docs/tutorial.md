@@ -481,9 +481,9 @@ freely — which also means a pixel's colour does not come from the draw call.
   exactly that.
 - **`kPlot` takes the X high bit in the carry**, not in a register: X = column low
   byte, Y = row 0-199, `CLC` for x < 256 and `SEC` with `X = x-256` above that.
-- **Reading text back is not free.** There is no character memory to inspect;
-  `kCharAt` decodes a cell, and a task that needs to know what is on a surface it is
-  not displaying can opt in to a **char shadow** (`kSetCharShadow`, 1 KB per surface).
+- **Reading text back is not free.** There is no character memory to inspect; every
+  surface keeps a 1 KB **char shadow** of the characters printed to it, and `kCharAt` /
+  `kReadRow` read it — displayed or not. Pixels drawn with `kBlitChar` are not in it.
 
 Reading order for the drawing side: `gfxdemo.inc` (primitives and the matrix fill),
 `spirog.inc` (a full-screen render on `frameCount`), `clock.inc` (an overlay that

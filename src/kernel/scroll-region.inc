@@ -110,10 +110,12 @@ srrBad:
     rts
 
 // --- wrapClamp -- cursorCol already reset; cursorRow just incremented ---
-//  Clamps cursorRow to taskScrollBottom[curTask]; if it passed the bottom
-//  on a displayed surface, scrolls. Shared by printChar/printGlyph/newline
-//  (the $E000+ region has no slack for three inline copies). Preserves X
-//  (callers may keep a loop counter there across kNewline).
+//  Clamps cursorRow to taskScrollBottom[curTask]; if it passed the bottom it
+//  scrolls the surface's region -- the framebuffer when the surface is
+//  displayed, its REU slot when it is not (scrollScreen routes). Shared by
+//  printChar/printGlyph/newline (the $E000+ region has no slack for three
+//  inline copies). Preserves X (callers may keep a loop counter there across
+//  kNewline).
 wrapClamp:
     txa
     pha                         // preserve X (Rule 3)
@@ -123,13 +125,12 @@ wrapClamp:
     bcc wcDone                  // row < bottom -> nothing
     beq wcDone                  // row == bottom -> cursor stays
     dec cursorRow               // clamp cursorRow to region bottom
-    jsr surfDisplayed
-    bcc wcDone                  // background -> no scroll (section 9 char-cache)
     jsr scrollScreen
 wcDone:
     pla
     tax                         // restore X
     rts
+    .fill 5, $ea                // the band's later addresses are published
 
 // --- scrollScreenFocused -- scroll the DISPLAYED surface's region ---
 //  Called from scrollScreen under SEI with cursorOn = 0 (dispatcher owns
@@ -237,11 +238,10 @@ ssfClearMatrix:
 
     // --- char shadow (region-aware) ---
     ldx curTask                 // kReuFillC64 clobbers X
-    lda taskShadowFlag,x
-    beq ssfDone
     jsr pcShadowScroll
 ssfDone:
     rts
+    .fill 5, $ea                // the band's later addresses are published
 
 .label scrollRegionEnd = *
 
@@ -347,7 +347,7 @@ blitNoErase:
 // ==========================================
 paRoute:
     ldx curTask
-    lda taskShadowFlag,x
+    lda screenAlloc,x
     beq prRoute
     jsr pcShadowChar            // mirror kArg+6 to (cursorCol, cursorRow)
 prRoute:

@@ -204,7 +204,7 @@ def font_state(m, font_off):
     S = m.S
     task_state(m)
     m.poke(0x19DB, font_off & 0xFF, font_off >> 8 & 0xFF, font_off >> 16)  # FONT_REC_*
-    m.poke(S("taskShadowFlag") + MEASURED_TASK, 0)
     m.poke(S("cursorOn"), 0)
     m.poke(S("cursorState"), 5, 5)                                # col 5, row 5: no wrap
     m.poke(S("taskTextColor") + MEASURED_TASK, 1)
+    m.run(S("shadowHiOf"))          # records taskShadowHi for the task's surface

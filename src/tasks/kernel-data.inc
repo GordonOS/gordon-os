@@ -151,8 +151,7 @@
 
 .const taskLo            = $186F
 .const taskHi            = $1883
-.const taskShadowFlag    = $19EB
-.const taskShadowHi      = $19FF
+.const taskShadowHi      = $19FF   // per-task char-shadow page (bank 0); the mirror is always on
 .const taskGfxReuLo      = $41D1   // per-task bitmap REU address (lo)
 .const taskGfxReuHi      = $41E5   // per-task bitmap REU address (hi)
 .const taskGfxReuBank    = $41F9   // per-task bitmap REU bank
@@ -215,7 +214,7 @@
 //  char shadow, so it needs these internals. main.asm asserts every one of them:
 //  if the kernel side moves, the build fails until this list is updated.
 .const blitChar          = $EFF8   // A = screen code, X = col, Y = row: one glyph, no cursor
-.const pcShadowChar      = $CE93   // mirror kArg+6 into the char shadow at the cursor (SEI held)
+.const pcShadowChar      = $CE7A   // mirror kArg+6 into the char shadow at the cursor (SEI held)
 .const scanOrYield       = $CC75   // the next key, or $FF after parking the task once
 .const cursorCol         = $E11A
 .const cursorRow         = $E11B

@@ -429,7 +429,7 @@ scSetAlive:
     lda #0
     sta screenAlloc,x
     sta screenOwner,x
-    sta taskShadowFlag,x
+    .fill 3, $ea                // the loader's later addresses are published
     //  WARNING: and the sleep counter, or a slot recycled from a task killed
     //  mid-sleep hands the loader's own TA_SLEEPING hold a count that expires:
     //  one tick then flips the new task ALIVE while dlRegister is still patching
@@ -559,7 +559,7 @@ skNoSurf:
     lda #0
     sta screenAlloc,x
     sta screenOwner,x
-    sta taskShadowFlag,x
+    .fill 3, $ea                // the loader's later addresses are published
     sta taskState,x             // mark target DEAD
     sta taskThreadIdx,x         // reset thread counter
     sta taskThreadNameReuHi,x   // clear stale thread name (slot reuse in ps)

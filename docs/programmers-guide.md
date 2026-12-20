@@ -2555,21 +2555,21 @@ kill 2               → parent + both children terminated
 ### Reading text back — char shadows
 
 Text rendering stores glyph pixels + color nibbles only, so a surface's
-screen codes cannot be read back directly. Tasks that need exact text
-read-back (an editor) opt in with `kSetCharShadow` (A=1): every print
-is then mirrored into a 1 KB screen-code buffer in REU bank 0
-(`SHADOW_BASE + gfxSlot×$400`, exposed via `taskShadowFlag/Hi` in
-`kernel-data.inc`). `kClearScreen`/`kScrollScreen` sync the shadow.
-The surface slot and its shadow region survive pool eviction, but
-restore re-spawns the task and clears the flag — re-enable with
-`kSetCharShadow(1)` in the task entry BEFORE any drawing (idempotent).
-Fresh surface allocations blank the shadow region, so reused slots
-never leak the previous owner's text.
+screen codes cannot be read back directly. Every surface therefore keeps a
+**char shadow**: its 1000 screen codes mirrored into a 1 KB buffer in REU
+bank 0 (`SHADOW_BASE + gfxSlot×$400`, the page held in `taskShadowHi` in
+`kernel-data.inc`), always on — `kSetCharShadow` is a no-op kept for the
+ABI. Every print is mirrored (`kPrintChar`, `kPrintString`, `kPrintGlyph`,
+`kPrintCharAt`, `kPrintGlyphAt`, the `kReadString` DEL erase, and the
+pixel blitters `kBlitChar`/`kBlitCharRev` do not), `kClearScreen` and both
+scroll paths sync it, and a fresh surface allocation blanks it, so reused
+slots never leak the previous owner's text. The surface slot and its shadow
+region survive pool eviction with it.
 Read cells back exactly with `kCharAt` (A=col, Y=row → A=screen code;
 matches `kGetCursor`'s X/Y), or a whole row with `kReadRow` (A=row,
 `kPtr`=40-byte dest → 40 screen codes in one REU DMA; `C=1`+spaces if no
-surface/shadow). With no surface or shadow enabled both return `C=1` and
-`A=$20` (space). The reads are SEI-guarded — safe from context switches
+surface). With no surface both return `C=1` and `A=$20` (space). The reads
+are SEI-guarded — safe from context switches
 mid-DMA.
 
 For writing a single cell **without** cursor advance/wrap/scroll (an

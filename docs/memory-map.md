@@ -538,10 +538,10 @@ GordonProlog (`prolog.tsk`, relocatable, pinned) is the Prolog interpreter
 | `$000000-$0013FF` | 5KB | Task stack images (20 × 256B) |
 | `$001400-$001FFF` | 3KB | (free) |
 
-### Char Shadows (bank 0) — live, opt-in
+### Char Shadows (bank 0) — live, one per surface
 | REU Offset | Size | Owner |
 |---|---|---|
-| `$002000-$006FFF` | 20KB | **Live char shadows (opt-in)** — 20 × 1KB screen-code mirrors at `SHADOW_BASE + gfxSlot×$400` (`kSetCharShadow`) |
+| `$002000-$006FFF` | 20KB | **Live char shadows** — 20 × 1KB screen-code mirrors at `SHADOW_BASE + gfxSlot×$400`, one per surface, kept by every text writer (`kCharAt`/`kReadRow`) |
 | `$007000-$007FFF` | 4KB | (free) |
 
 ### ZP DMA Shadows (bank 0)
@@ -585,7 +585,7 @@ the first scroll clobbers it — harmless.
 |---|---|---|
 | `$000000-$0013FF` | 5KB | Stack images |
 | `$001400-$001FFF` | 3KB | (free) |
-| `$002000-$006FFF` | 20KB | Live char shadows (opt-in, 20 × 1KB) |
+| `$002000-$006FFF` | 20KB | Live char shadows (20 × 1KB) |
 | `$007000-$007FFF` | 4KB | (free) |
 | `$008000-$0092BF` | 4.8KB | ZP DMA shadows |
 | `$0092C0-$0096FF` | ~1.1KB | (free) |

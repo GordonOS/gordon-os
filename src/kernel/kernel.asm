@@ -468,7 +468,7 @@ printGlyphAt:
     lda taskTextColor,x
     sta kArg+5                  // color (blitGlyphSlot reads it; the nibble write
                                 //   below re-reads taskTextColor)
-    lda taskShadowFlag,x
+    lda screenAlloc,x
     beq pgaSurf
     jsr pcShadowChar            // mirrors kArg+6 at (cursorCol,cursorRow); X preserved
 pgaSurf:
