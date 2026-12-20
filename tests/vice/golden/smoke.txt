@@ -43,9 +43,9 @@
    tambrn.mus  w $06b2
    tetris.mus  w $0366
    thetune.mus w $0200
-   16 file(s) $b4efe6 free
+   18 file(s) $b4efe6 free
 == attrib basic.msg
-   16 file(s) $b4efe6 free
+   18 file(s) $b4efe6 free
    attrib basic.msg
    basic.msg    read-only
 == del basic.msg (refused)
