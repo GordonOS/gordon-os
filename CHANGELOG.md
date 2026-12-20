@@ -9,7 +9,75 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the eleventh preview.
+Latest release: `v1.2pr` — the twelfth preview.
+
+---
+
+## v1.2pr — 2026-12-20 (preview release 12)
+
+Everything since `v1.2-preview-9`: a surface that is not displayed now scrolls its own REU
+slot, so a task printing in the background keeps its scrollback (a shell command such as
+`dir` still fills the shell you switched away from); the opt-in char mirror is armed by
+`maze` and `basic`; a shell that printed in the background came back without its cursor
+(Bug #257); and the README's screenshot table lays both columns out at the same width.
+`ver` still prints `v1.2pr`, `TASK_ABI` is still **9**, the kernel's free runs are 307 B
+across 34 pockets (was 312) and both REU images are re-seeded (185 files, 4,014,106 bytes).
+
+**A surface that is not displayed scrolls** ([docs/kernel.md](docs/kernel.md),
+[docs/features.md](docs/features.md))
+
+- `wrapClamp` no longer asks `surfDisplayed`: `scrollScreen` already routes a background
+  surface to `scrollScreenSlot`, so a task whose surface is not on the VIC keeps its
+  scrollback instead of overwriting row 24 for ever. A 25-row slot scroll moves the rows
+  one at a time through `scratchBuf` (24 × 320 B of pixels and 24 × 40 B of video matrix)
+  and blanks the row the content vacated
+- a shell command runs to its end in a shell you switched away from: `dir` in a second
+  shell, `view` the first, and the whole screenful is there on the way back
+- the displayed 25-row scroll is 57 cycles cheaper than before (21 371 → 21 314), because
+  the display is resolved once; the hidden one costs 46 202 cycles (58 248 with the char
+  mirror armed)
+- this is stage 1 of roadmap §8 ([docs/future-improvements.md](docs/future-improvements.md)):
+  the scroll is still a byte move, not a rotation, and there is no dirty mask or rasteriser
+
+**The char mirror stays opt in, armed by `maze` and `basic`**
+
+- `kSetCharShadow` (A=1/0) is unchanged: off until a task arms it, 101 cycles on every
+  printed character (869 against 768 for `kPrintChar`), 1 KB per surface in bank 0
+- `maze` arms it at start-up; `kPrintGlyph` mirrors a space a cell, so a maze surface reads
+  back as blanks
+- `basic` arms it at start-up and `SHADOW 0|1` turns it off and on: its line editor reads
+  its rows back through `kReadRow`
+- [docs/kernel.md](docs/kernel.md), [docs/programmers-guide.md](docs/programmers-guide.md)
+  and [docs/gordonbasic.md](docs/gordonbasic.md) now say when in a task to arm it, that a
+  sharer arms its own copy, that a task restored from eviction must re-arm, and that
+  `kBlitChar`/`kBlitCharRev` are not mirrored
+
+**Bug #257 — a shell that printed in the background came back without its cursor**
+([docs/bugs-archive.md](docs/bugs-archive.md))
+
+- the cursor's ON byte lives in the surface's matrix tail, and the owner and a sharer both
+  wrote it: the spawn path's `kEnableCursor` (in the slot tail, the shell hidden) was
+  overwritten by the child's next switch-out, which wrote its own stale `cursorOn = 0`
+- `svSaveCurOn` now persists the ON byte only for the task that owns the surface
+  (`screenOwner = $FF`), 5 bytes; the position stays shared — one surface, one cursor
+- the core's growth run goes 29 B at `$0F6D-$0F89` → 24 B at `$0F72-$0F89`, and the free
+  total 312 B → 307 B across 34 pockets (`tools/verify-map.ps1` pins updated with the docs)
+
+**Screenshots** (README.md, [tools/README.binaries.md](tools/README.binaries.md))
+
+- the `bchdemo` row moved to the end of the table, `docs/img/hnydemo.png` is 640×400 like
+  the others, and the captions are balanced word for word so both columns lay out at the
+  same width; [docs/development.md](docs/development.md) §5 states the rule
+
+**Documentation**
+
+- [docs/kernel.md](docs/kernel.md): the char mirror's opt-in contract and the shared cursor
+  record in `kShareScreen`; [docs/future-improvements.md](docs/future-improvements.md) §8
+  rewritten around what ships now; [docs/memory-map.md](docs/memory-map.md),
+  [docs/kernel-fragmentation.md](docs/kernel-fragmentation.md),
+  [docs/limitations.md](docs/limitations.md), [docs/features.md](docs/features.md),
+  [docs/kernel-call-inventory.md](docs/kernel-call-inventory.md) and
+  [docs/development.md](docs/development.md) follow the new numbers
 
 ---
 
@@ -703,5 +771,6 @@ so the tag and the banner agree.
 | `v1.2-preview-7` | 2026-12-18 | the editor's document, line index, clipboard and undo history in hidden REU working files (4,096 lines, 64 KB), undo and redo, a font per extension (`fonts.map`); the clock's AM/PM fix and 24-hour `time`; `gortris` a pool page lighter (52); the build's three py65 shares; the REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-8` | 2026-12-19 | `musedit` in five overlays sharing a 2,304-byte window (64 code pages, 107 pool pages), the command picker as a popup list worked by keyboard or pointer, signed operands, `TPS`/`RTP` as semitone counts; `REL` decoded as `REL` (Bug #256); three new py65 tests; the REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-9` | 2026-12-19 | two more two-chip Bach transcriptions (`cpcts12` Contrapunctus XII rectus, 56 bars; `cpcts04` Contrapunctus IV from *The Art of Fugue*, 138 bars, 21 `FLG` landmarks) and **`bchdemo`** (58 pool pages): the tune drawn from the player's own published clock as a four-lane, 40-line roll, with a caption line the tune drives through `FLG`; both REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-10` | 2026-12-20 | a surface that is not displayed scrolls its own REU slot, so a background task (a shell running `dir`) keeps its scrollback; the opt-in char mirror armed by `maze` and `basic`; a sharer no longer overwrites the surface's cursor ON byte (Bug #257); the screenshot table's two columns balanced; the REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
