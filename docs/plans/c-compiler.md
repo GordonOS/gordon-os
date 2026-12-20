@@ -671,11 +671,13 @@ kLibHold`, bound together with a C demo task and a `.tsk` demo task — **check 
 tools/gen-clib.py -Check` and `git status` first**; if it landed, the counts will show fewer
 `unbound` rows and the demo tasks will be in `src/c/` and `tools/tasks.json`.
 
-Round 1 was delegated to a background agent, which may have stopped part-way when its session
-ended: the working tree can carry partial edits in `src/clib/gos.spec`, `src/clib/shims.s`,
-`src/clib/gos.s`, `src/clib/include/gordonos.h`, `src/c/` and `tools/tasks.json`. `git status`
-plus `python tools/gen-clib.py -Check` says what state those are in — regenerate with `python
-tools/gen-clib.py` rather than trusting the generated files, and finish or revert from there.
+Round 1 was delegated to a background agent that stopped before reporting and left the tree
+untouched — `git status` is clean and the counts are still 26 alias / 29 shim / 59 unbound — so
+all 27 entries above are still to do. Treat the six files named here as the ones a binding round
+edits: `src/clib/gos.spec` (rows), `src/clib/shims.s` (wrappers), `src/c/` (demos) and
+`tools/tasks.json` (task entries), plus the generated `src/clib/gos.s` and
+`src/clib/include/gordonos.h` — regenerate those with `python tools/gen-clib.py` and never hand-
+edit them.
 
 Round 2 is the rest:
 
