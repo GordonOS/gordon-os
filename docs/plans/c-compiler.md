@@ -13,6 +13,7 @@
 - [The design in one page](#the-design-in-one-page)
 - [What the investigation established](#what-the-investigation-established)
 - [The compiler](#the-compiler)
+- [Could the compiler run on the C64?](#could-the-compiler-run-on-the-c64)
 - [The runtime](#the-runtime)
 - [The charset: ASCII inside, screen codes at the edge](#the-charset-ascii-inside-screen-codes-at-the-edge)
 - [The machine side: sources, font, editor](#the-machine-side-sources-font-editor)
@@ -123,6 +124,47 @@ soft-float.
 refused, the size of the `zeropage` segment the runtime needs, that `ld65` places segments at
 absolute addresses in a custom config, that two links differing only in origin differ only in
 address high bytes, and which `crt0`/`initlib` hooks the cc65 runtime calls.
+
+---
+
+## Could the compiler run on the C64?
+
+Not a hardware impossibility — a cost. What the machine already has:
+
+| Resource | On the machine | Source |
+|---|---|---|
+| Pool | **91 of 115 pages free at boot** (23,296 B, contiguous runs only) with the shell resident | `pool` at the shell prompt |
+| Precedent | `basic` (an *interpreter*) is **62 code pages** (15,872 B), `prolog` 47 (12,032 B), `musedit` 64 (16,384 B) | `check-pool-budget.ps1` |
+| Code room beyond the pool | 16 MB REU with **overlays**: code stays in the REU and swaps through a 2 KB window (`musedit`'s five overlays) — so code size is not the wall | [writing-relocatable-tasks.md](../writing-relocatable-tasks.md) §16 |
+| Output path | the REU FS is **writable** (`fswrite.lib`: create/writeAt/save; `edit`, `musedit` and `copy` prove it), so a compiled `.tsk` can be saved from the machine | [lib-filesys.md](../lib-filesys.md) |
+| Data room | `kMalloc` up to 64 pages (16 KB) per owner; instance heap 704 B; per-task REU workspace 4 KB | [kernel.md](../kernel.md), §15 of the guide |
+
+What is missing is **a second compiler, and a linker for the runtime**:
+
+1. **A C compiler is bigger than an interpreter of the same language.** A one-pass subset
+   compiler written in 6502 assembly is *estimated* at 15-25 KB of code (60-100 pages) plus a
+   symbol table, an input buffer and an output buffer — the size class of `basic`'s or
+   `musedit`'s whole task, in assembly. Overlays put the code in the REU and make it *fit*,
+   but the size is the work, and its bugs are a second set of C semantics to keep in step
+   with cc65's.
+2. **The machine has no assembler.** The C runtime (`src/clib`) is ca65 assembly, so an
+   on-machine compiler would need it as **pre-built relocatable blobs** — assembled on the
+   host by ca65, carrying their own fixup tables, which is the format the loader already
+   uses — and a small linker to append them and apply the fixups. Another format and another
+   tool, on the machine.
+3. **Speed.** 1 MHz, and a compiler does more work per source line than an interpreter reading
+   it once; a simple one-pass compiler on a few-hundred-line file is seconds to tens of
+   seconds — acceptable, not the blocker, but no reason to pay for it twice.
+
+The easy part is the one that sounds hard: the compiler knows its own fixups as it emits
+them, so the header, the fixup table and the FS save are a write, not a derivation.
+
+**When the answer flips.** If the aim were a *C-like language on the machine* rather than
+this compiler: a C **interpreter** is an interpreter — the `basic`/`prolog` size class — and
+gives an on-machine language without a code generator, a linker or a second semantics. Or a
+deliberately tiny C subset compiler with the code in REU overlays and the runtime as a
+pre-linked blob. Either is a plan of its own, and Phases 1-3 here (runtime, charset, font,
+`.c` files on the machine) are common to both.
 
 ---
 
@@ -445,9 +487,11 @@ before anything else is built.
 - **The pool.** A C task pays for its runtime before it pays for its program. The archive
   linker's reference-only pull is what keeps a `hello` cheap; Phase 0's measurement is the gate
   on the whole project.
-- **Compiling on the C64 is a non-goal.** No compiler fits in the image; the toolchain is
-  host-side. Editing `.c` on the C64 works because the file is a plain text file in the REU FS,
-  and the round trip back to the host is documented (Phase 3).
+- **Compiling on the C64 is out of scope** — not because the machine could not do it
+  ([Could the compiler run on the C64?](#could-the-compiler-run-on-the-c64) has the numbers and
+  what it would take), but because it means a second compiler in assembly. Editing `.c` on the
+  C64 works because the file is a plain text file in the REU FS, and the round trip back to the
+  host is documented (Phase 3).
 - **Rebuild on an ABI bump.** A C-built binary carries `TASK_ABI` like any other; the task build
   regenerates it, and `? built for another gordonOS` is the same message.
 - **False fixups.** The three-link diff finds every byte that moved by 1; a *data* byte that
