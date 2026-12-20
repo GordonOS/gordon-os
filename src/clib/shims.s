@@ -20,12 +20,16 @@
 ;  RTS returns to the C caller.
 
 .import popa
+.import ldaxysp, incsp2
 
-.import _gos_kAllocScreen, _gos_kBlitChar, _gos_kBlitCharRev, _gos_kCharAt, _gos_kFree, _gos_kGetCursor, _gos_kGetTaskName, _gos_kMalloc
-.import _gos_kPrintCharAt, _gos_kPrintGlyph, _gos_kPrintString, _gos_kPrintTime, _gos_kSetCursor, _gos_kSetScrollRegion, _gos_kShareScreen, _gos_kStrlen, _gos_kSwitchView, _gos_kSyscall, _gos_kViewScreen
+.import _gos_kAllocScreen, _gos_kBlitChar, _gos_kBlitCharRev, _gos_kByteToDec, _gos_kByteToHex, _gos_kCharAt, _gos_kCursorAddr, _gos_kDiv16
+.import _gos_kFree, _gos_kGetCursor, _gos_kGetTaskName, _gos_kGetTime, _gos_kMalloc, _gos_kMul16, _gos_kPrintCharAt, _gos_kPrintGlyph
+.import _gos_kPrintGlyphAt, _gos_kPrintString, _gos_kPrintTime, _gos_kReadRow, _gos_kSetCursor, _gos_kSetScrollRegion, _gos_kSetTime, _gos_kShareScreen
+.import _gos_kStrcmp, _gos_kStrcpy, _gos_kStrlen, _gos_kSwitchView, _gos_kSyscall, _gos_kViewScreen
 
 
 kPtr    = $F5
+srcPtr  = $F9
 kArg    = $4000
 
 ; --- one pointer argument: A/X -> kPtr ---------------------------------------
@@ -198,3 +202,148 @@ _kAllocScreen:                      ; unsigned char kAllocScreen(mode, border, b
 .export _gos_sys
 _gos_sys:                           ; unsigned __fastcall__ gos_sys(unsigned char n)
     jmp _gos_kSyscall                ; the dispatcher: A = the number; X preserved
+
+; --- a result that comes back in kPtr ----------------------------------------
+.export _kCursorAddr
+_kCursorAddr:                       ; const void *kCursorAddr(void)
+    jsr _gos_kCursorAddr            ; kPtr = the screen address at the cursor
+    lda kPtr
+    ldx kPtr+1
+    rts
+
+; --- one word on the stack, then a byte in A ----------------------------------
+.export _kReadRow
+_kReadRow:                          ; void __fastcall__ kReadRow(void *dest, unsigned char row)
+    pha                             ; row
+    ldy #$01
+    jsr ldaxysp                     ; A/X = dest (the first argument)
+    sta kPtr
+    stx kPtr+1
+    jsr incsp2                      ; the callee pops: fastcall has no caller cleanup
+    pla                             ; A = row
+    jmp _gos_kReadRow
+
+.export _kStrcpy
+_kStrcpy:                           ; void __fastcall__ kStrcpy(char *src, char *dst)
+    sta srcPtr                      ; dst (the last argument)
+    stx srcPtr+1
+    ldy #$01
+    jsr ldaxysp                     ; A/X = src
+    sta kPtr
+    stx kPtr+1
+    jsr incsp2
+    jmp _gos_kStrcpy
+
+.export _kStrcmp
+_kStrcmp:                           ; unsigned char __fastcall__ kStrcmp(mode, a, b)
+    sta srcPtr                      ; b (the last argument)
+    stx srcPtr+1
+    ldy #$01
+    jsr ldaxysp                     ; A/X = a
+    sta kPtr
+    stx kPtr+1
+    jsr incsp2
+    jsr popa                        ; A = mode (0 exact, 1 wildcard)
+    sta kArg
+    jsr _gos_kStrcmp                ; Z=1 equal or matched
+    beq kstrcmpYes
+    lda #0
+    rts
+kstrcmpYes:
+    lda #1
+    rts
+
+; --- a pointer in A/X and a byte on the stack --------------------------------
+.export _kByteToHex
+_kByteToHex:                        ; void __fastcall__ kByteToHex(unsigned char v, char *dest)
+    sta kPtr
+    stx kPtr+1
+    jsr popa                        ; A = v
+    jmp _gos_kByteToHex
+
+.export _kByteToDec
+_kByteToDec:                        ; unsigned char __fastcall__ kByteToDec(v, dest): Y -> A
+    sta kPtr
+    stx kPtr+1
+    jsr popa                        ; A = v
+    jsr _gos_kByteToDec             ; Y = digit count (the digits are not terminated)
+    tya
+    rts
+
+; --- three arguments: the pointer last (it rides in A/X), two bytes stacked ---
+.export _kPrintGlyphAt
+_kPrintGlyphAt:                     ; void __fastcall__ kPrintGlyphAt(col, row, glyph)
+    sta srcPtr
+    stx srcPtr+1
+    jsr popa                        ; A = row
+    tay                             ; Y = row
+    jsr popa                        ; A = col
+    tax                             ; X = col
+    jmp _gos_kPrintGlyphAt
+
+; --- the kArg block: a 16-bit argument pair -----------------------------------
+.export _kMul16
+_kMul16:                            ; unsigned __fastcall__ kMul16(unsigned a, unsigned b)
+    sta kArg+2                      ; multiplier
+    stx kArg+3
+    ldy #$01
+    jsr ldaxysp                     ; A/X = a
+    sta kArg
+    stx kArg+1
+    jsr incsp2
+    jsr _gos_kMul16                 ; kResult[0..3] = the 32-bit product
+    lda kArg+4                      ; the low 16 bits
+    ldx kArg+5
+    rts
+
+.export _kDiv16
+_kDiv16:                            ; unsigned __fastcall__ kDiv16(unsigned dividend, unsigned divisor)
+    sta kArg+2                      ; divisor
+    stx kArg+3
+    ldy #$01
+    jsr ldaxysp                     ; A/X = dividend
+    sta kArg
+    stx kArg+1
+    jsr incsp2
+    jsr _gos_kDiv16                 ; kResult[0..1] = quotient, [2..3] = remainder
+    lda kArg+4
+    ldx kArg+5
+    rts
+
+.export _gos_div16_rem
+_gos_div16_rem:                         ; unsigned kDiv16Rem(void): the remainder of the last divide
+    lda kArg+6
+    ldx kArg+7
+    rts
+
+; --- four bytes through kArg ---------------------------------------------------
+.export _kGetTime
+_kGetTime:                          ; void __fastcall__ kGetTime(unsigned char *t)
+    pha
+    txa
+    pha                             ; park the pointer on the hardware stack
+    jsr _gos_kGetTime
+    pla
+    tax                             ; X = dest high
+    pla                             ; A = dest low
+    sta kPtr
+    stx kPtr+1
+    ldy #3
+kgtLoop:
+    lda kArg,y
+    sta (kPtr),y
+    dey
+    bpl kgtLoop
+    rts
+
+.export _kSetTime
+_kSetTime:                          ; void __fastcall__ kSetTime(const unsigned char *t)
+    sta kPtr
+    stx kPtr+1
+    ldy #3
+kstLoop:
+    lda (kPtr),y
+    sta kArg,y
+    dey
+    bpl kstLoop
+    jmp _gos_kSetTime

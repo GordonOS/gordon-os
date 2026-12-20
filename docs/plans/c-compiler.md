@@ -498,10 +498,13 @@ small formatter of our own would cost ~700 B against `vfprintf`'s 2.2 KB).
   - `none.lib` supplies `callmain` itself (it pushes `__argc`/`__argv` and `jmp`s to `_main`, so
     crt0's `jsr callmain` returns through its `RTS`); the only symbol it lacks is
     `initmainargs`, which `args.s` gives a 1-byte `rts`.
-  - `tools/gen-clib.py` and `src/clib/gos.spec`: 114 kernel entries, 26 bound as an alias, 18 as
-    a shim, **70 still `unbound`** with the reason on the record (the gfx, sprite, sprmult,
-    mouse, joy, sid, ipc, overlay, float and FS block entries, whose C signatures need the
-    library docs).
+  - `tools/gen-clib.py` and `src/clib/gos.spec`: 114 kernel entries, **26 bound as an alias and
+    29 as a shim, 59 still `unbound`** with the reason on the record (the gfx, sprite,
+    sprmult, mouse, joy, sid, ipc, overlay, float and FS block entries, whose C signatures
+    need the library docs). The string, math and time entries (byte to hex/dec, strcpy/strcmp,
+    mul16/div16, get/set time, read row, print glyph at, cursor address) are bound: a shim reads
+    a 2-byte argument with `ldy #$01 / jsr ldaxysp / jsr incsp2` and a 1-byte one with `jsr popa`,
+    and a pointer is put LAST so it rides in A/X.
   - ⚠️ **A shim that takes an argument off the stack is `__fastcall__`.** cc65 emits no
     stack cleanup after a fastcall call — the callee pops (that is what `jsr popa` in the shim
     is for); a `__cdecl__` shim that popped would double-pop with the caller's own `incsp`.

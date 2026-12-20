@@ -33,16 +33,16 @@ kEnableCursor       alias  -  void __fastcall__ kEnableCursor(void);
 kDisableCursor      alias  -  void __fastcall__ kDisableCursor(void);
 kBlinkReset         alias  -  void __fastcall__ kBlinkReset(void);
 kGetCursorOn        alias  -  unsigned char __fastcall__ kGetCursorOn(void);
-kCursorAddr         unbound - the screen address comes back in kPtr, not in a register
+kCursorAddr         shim   -  const void *kCursorAddr(void);
 kCsrBoth            alias  -  void __fastcall__ kCsrBoth(unsigned char on);
 kSetCharShadow      alias  -  void __fastcall__ kSetCharShadow(unsigned char on);
 kSetTextColor       alias  -  void __fastcall__ kSetTextColor(unsigned char colour);
 kSetCursorColor     alias  LIB_SCREEN  void __fastcall__ kSetCursorColor(unsigned char colour);
 kCharAt             shim   -  unsigned char __fastcall__ kCharAt(unsigned char col, unsigned char row);
-kReadRow            unbound - a row into a kPtr buffer; no C signature yet
+kReadRow            shim   -  void __fastcall__ kReadRow(void *dest, unsigned char row);
 kPrintCharAt        shim   -  void __fastcall__ kPrintCharAt(unsigned char c, unsigned char col, unsigned char row);
 kPrintGlyph         shim   -  void kPrintGlyph(const unsigned char *glyph);
-kPrintGlyphAt       unbound - the glyph pointer goes in srcPtr, not in A/X
+kPrintGlyphAt       shim   -  void __fastcall__ kPrintGlyphAt(unsigned char col, unsigned char row, const unsigned char *glyph);
 kBlitChar           shim   -  void __fastcall__ kBlitChar(unsigned char c, unsigned char col, unsigned char row);
 kBlitCharRev        shim   -  void __fastcall__ kBlitCharRev(unsigned char c, unsigned char col, unsigned char row);
 
@@ -54,11 +54,11 @@ kReadString         unbound - the buffer is in kPtr and the length in X; the lin
 
 # --- string utilities (string.lib is lazy: naming one sets its libMask bit) ---
 kStrlen             shim   LIB_STRING  unsigned char kStrlen(const char *s);
-kStrcpy             unbound - source in kPtr, destination in srcPtr
-kStrcmp             unbound - both strings in kPtr/srcPtr, the mode in kArg
+kStrcpy             shim   -  void __fastcall__ kStrcpy(char *src, char *dst);
+kStrcmp             shim   -  unsigned char __fastcall__ kStrcmp(unsigned char mode, const char *a, const char *b);
 kSkipSpaces         unbound - advances kPtr
-kByteToHex          unbound - the destination is in kPtr
-kByteToDec          unbound - the destination is in kPtr
+kByteToHex          shim   -  void __fastcall__ kByteToHex(unsigned char v, char *dest);
+kByteToDec          shim   -  unsigned char __fastcall__ kByteToDec(unsigned char v, char *dest);
 kHexDigit           alias  LIB_STRING  unsigned char __fastcall__ kHexDigit(unsigned char c);
 kNibbleToHex        alias  LIB_STRING  unsigned char __fastcall__ kNibbleToHex(unsigned char n);
 
@@ -70,13 +70,13 @@ kAllocBitmap        unbound - another name for kAllocScreen: call kAllocScreen
 kFreeBitmap         unbound - another name for kFreeScreen: call kFreeScreen
 
 # --- math and random ---
-kMul16              unbound - operands and the result are the kArg block
-kDiv16              unbound - operands and the result are the kArg block
+kMul16              shim   -  unsigned __fastcall__ kMul16(unsigned a, unsigned b);
+kDiv16              shim   -  unsigned __fastcall__ kDiv16(unsigned dividend, unsigned divisor);
 kRandom             alias  -  unsigned char __fastcall__ kRandom(void);
 
 # --- time (time.lib) ---
-kGetTime            unbound - four BCD bytes come back in kArg..kArg+3
-kSetTime            unbound - four BCD bytes go in kArg..kArg+3
+kGetTime            shim   -  void __fastcall__ kGetTime(unsigned char *t);
+kSetTime            shim   -  void __fastcall__ kSetTime(const unsigned char *t);
 kPrintTime          shim   LIB_TIME  void __fastcall__ kPrintTime(unsigned char col, unsigned char row);
 
 # --- screen locking and task info ---
