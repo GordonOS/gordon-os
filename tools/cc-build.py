@@ -48,7 +48,7 @@ MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
 CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.s", "read.s", "charset.s",
-             "conv.s", "heap.s", "fp.c", "fp.s", "fpstr.c", "printf.s", "gos.s"]
+             "conv.s", "heap.s", "fp.c", "fphook.s", "fpstr.c", "printf.s", "gos.s"]
 
 # the library the kernel's library call rows belong to, in id order
 LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
@@ -305,7 +305,17 @@ def build_one(t, cc65, keep, verbose):
     if isinstance(t.get("extraSources"), list):
         srcs += [pathlib.Path(s) for s in t["extraSources"]]
 
+    def check_c_source(src):
+        #  cl65 names its intermediate assembler file <stem>.s beside the C source
+        #  (at least on Unix), so a sibling .s with the same stem would be overwritten
+        #  and then deleted. Never place a .c and a .s with the same stem together.
+        sibling = src.with_suffix(".s")
+        if sibling != src and sibling.exists():
+            raise SystemExit("cc-build: %s shares its stem with %s; cl65 would overwrite "
+                             "the hand-written file with its intermediate .s" % (src, sibling))
+
     for src in srcs:
+        check_c_source(src)
         obj = work / (src.stem + ".o")
         run([exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(obj)] + inc + defs + [str(src)])
         objs.append(obj)
@@ -320,6 +330,7 @@ def build_one(t, cc65, keep, verbose):
         elif p.suffix == ".s":
             cmd = [exe(cc65, "ca65"), "-t", "none", "-o", str(obj)] + defs
         else:
+            check_c_source(p)
             cmd = [exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(obj)] + inc + defs
         cmd += ["-I", str(CLIB)]
         run(cmd + [str(p)])

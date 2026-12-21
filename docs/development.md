@@ -1026,7 +1026,7 @@ gordon-os/
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
 │   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
 │   ├── clib/              The C runtime and bindings: crt0.s, args.s, start.c, write.s, read.s,
-│   │                      charset.s, conv.s, heap.s, printf.s, fp.c/fp.s, gos.spec (the binding
+│   │                      charset.s, conv.s, heap.s, printf.s, fp.c/fphook.s, gos.spec (the binding
 │   │                      table), generated gos.s, shims.s, include/gordonos.h (generated) and
 │   │                      include/gordonos_extra.h
 │   ├── libs/              Shared-library sources -- the fourteen .lib binaries

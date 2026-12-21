@@ -1,5 +1,5 @@
 ; ==========================================
-;  fp.s -- the floating-point wrappers' register hooks
+;  fphook.s -- the floating-point wrappers' register hooks
 ; ==========================================
 ;  kFpCall takes A = opcode, and two opcodes need a register argument
 ;  (FP_AYFC: X = high, Y = low; FP_BYTEF: Y = byte). These two helpers put

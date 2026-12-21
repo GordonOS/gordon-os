@@ -334,7 +334,7 @@ program as well.
 | `conv.s` | `_gos_scr1`/`_gos_scr2` (fixed 16-byte screen-code name buffers), `_gos_asc_inplace`, `_gos_dynbuf`, `_gos_err` | linked by FS and loader shims |
 | `heap.s` | `malloc`/`free` over `kMalloc`/`kFree` (page rounding, 64-page cap) | 35 B |
 | `printf.s` | the hand-written 6502 `printf` | 1,255 B code + 33 B ZP |
-| `fp.s`, `fp.c` | `gos_fp_*` over `kFpCall` (five-byte `gos_float`) | linked by `cfp` |
+| `fp.c`, `fphook.s` | `gos_fp_*` over `kFpCall` (five-byte `gos_float`) | linked by `cfp` |
 | `gos.s` | **generated** from `gos.spec`: the absolute aliases | 0 B for the aliases |
 | `shims.s` | every shim (split into one object per row, so the archive pulls only what is called) | 7-46 B each |
 | `gos.spec` | the binding table — one row per kernel entry | — |

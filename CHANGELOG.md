@@ -35,13 +35,18 @@ pockets, and both REU images are re-seeded (202 files, 4,079,642 bytes).
   `tools/build-tasks.ps1` / `tools/build-reu.ps1` build and seed them
 - `src/clib/` runtime: `crt0.s`, `args.s` (argv splitter), `start.c`, `write.s`, `read.s`
   (the keyboard/line-editor `_read` hook), `charset.s` (ASCII/screen-code tables, 96 B),
-  `conv.s`, `heap.s`, `printf.s`, `fp.s`/`fp.c`/`fpstr.c`; cc65's `none.lib` supplies the
+  `conv.s`, `heap.s`, `printf.s`, `fphook.s`/`fp.c`/`fpstr.c`; cc65's `none.lib` supplies the
   rest of the C library, with `_write`/`_read`/`malloc`/`free`/`initmainargs`/`printf`
   replaced only because a task cannot inherit the C64 KERNAL's
 - `src/clib/gos.spec` binds every one of the **114 kernel entries and 12 syscalls** — 26
   absolute `alias` rows and 88 `shim` rows, 0 unbound — plus all **56 library call rows**;
   `tools/gen-clib.py` generates `gos.s`, `shims.s` and `include/gordonos.h`, and `-Check`
   runs in `gates` and `build-kernel.ps1`
+- the floating-point register hooks live in `fphook.s`: cl65 names its intermediate
+  assembler file `<stem>.s` beside the C source on Unix, so a sibling `fp.s` would have
+  been overwritten and deleted when `fp.c` compiled; `cc-build.py` now refuses a `.c`
+  whose stem collides with a `.s`, and the build works on Linux and macOS as well as
+  Windows
 - the hand-written 6502 `printf` is 1,255 B (against about 1.7 KB for cc65's chain) and
   keeps `hello` at **2,807 B = 11 code pages** (12 with lazy `screen.lib`); `read.s` is
   236 B and `cgets` is 12 code pages; the software stack is 128 B in the instance buffer
@@ -70,6 +75,8 @@ pockets, and both REU images are re-seeded (202 files, 4,079,642 bytes).
 
 **Tests, CI and housekeeping**
 
+- CI builds cc65's binaries **and** `none.lib` (`make bin lib`) instead of `make bin`, so
+  the task build finds the library the C link needs
 - `tools/check-smoke-golden.py` derives the smoke golden's `dir` counts and free-space
   figure from the tracked REU image and runs in `gates`, so a seeded or dropped file is
   caught on the push instead of in the nightly `vice` run
