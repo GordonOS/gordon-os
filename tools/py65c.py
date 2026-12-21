@@ -43,7 +43,25 @@ NAME_TMP = 0x0B00
 MALLOC_BASE = 0xA000
 MALLOC_PAGES = 64
 SYS_EXIT, SYS_YIELD, SYS_GETTID = 0, 3, 7
+SYS_KILL, SYS_THREADSPAWN = 2, 12
 KEY_RETURN = 0x81
+
+
+class _ThreadCtx:
+    """One C task slot/thread context in the py65c cooperative scheduler."""
+
+    __slots__ = ("mpu", "slot", "stack", "zp_base", "zp_len", "zp",
+                 "alive", "is_parent")
+
+    def __init__(self, mpu, slot, stack, zp_base, zp_len, zp, alive, is_parent):
+        self.mpu = mpu
+        self.slot = slot
+        self.stack = stack
+        self.zp_base = zp_base
+        self.zp_len = zp_len
+        self.zp = zp
+        self.alive = alive
+        self.is_parent = is_parent
 
 
 class CTask:
@@ -107,6 +125,9 @@ class CTask:
         self.min_sp = 0xFF             # the deepest the task's hardware stack has been
         self.malloc_next = MALLOC_BASE
         self.malloc_pages_left = MALLOC_PAGES
+        self.ctxs = []
+        self.ctx = None
+        self.thread_slot_next = 2 if slot != 2 else 3
 
         jt = jumptable(root)
         self.jt = jt
@@ -218,14 +239,43 @@ class CTask:
         """Run the task from its entry until its syscall exit; return the screen text."""
         mpu = self.mpu
         mpu.pc, mpu.sp, mpu.p = self.base, 0xF7, 0x24
+        zb, zl = self.zp_base, self.zp_len
+        self.ctx = _ThreadCtx(mpu, self.slot, bytes(self.mem[0x100:0x200]),
+                              zb, zl, bytes(self.mem[zb:zb + zl]), True, True)
+        self.ctxs = [self.ctx]
+        self.thread_slot_next = 2 if self.slot != 2 else 3
         steps = 0
         while not self.exited:
             steps += 1
             if steps > limit:
                 raise RuntimeError("py65c: %s still running after %d instructions at $%04X"
-                                   % (self.name, limit, mpu.pc))
+                                   % (self.name, limit, self.mpu.pc))
             self._step()
         return self.screen.text()
+
+    def _ctx_save(self):
+        c = self.ctx
+        c.stack = bytes(self.mem[0x100:0x200])
+        if c.zp_len:
+            c.zp = bytes(self.mem[c.zp_base:c.zp_base + c.zp_len])
+
+    def _ctx_load(self, c):
+        for i, b in enumerate(c.stack):
+            self.mem[0x100 + i] = b
+        if c.zp_len:
+            for i, b in enumerate(c.zp):
+                self.mem[c.zp_base + i] = b
+        self.ctx = c
+        self.mpu = c.mpu
+        self.slot = c.slot
+
+    def _next_alive(self):
+        i = self.ctxs.index(self.ctx)
+        for step in range(1, len(self.ctxs)):
+            c = self.ctxs[(i + step) % len(self.ctxs)]
+            if c.alive:
+                return c
+        return None
 
     def _step(self):
         mpu = self.mpu
@@ -473,12 +523,70 @@ class CTask:
         n = self.mpu.a
         self.calls.append(("syscall", n))
         if n == SYS_EXIT:
+            if self.ctx is not None and not self.ctx.is_parent:
+                self.ctx.alive = False
+                nxt = self._next_alive()
+                if nxt is None:
+                    self.exited = True
+                else:
+                    self._ctx_load(nxt)
+                return
+            if self.ctx is not None:
+                self.ctx.alive = False
             self.exited = True                         # never returns
             return
         if n == SYS_GETTID:
             self.mpu.a, self.mpu.y = self.slot, 0x99   # X is preserved
         elif n == SYS_YIELD:
             self.mpu.a, self.mpu.y = 0, 6              # Y = syscall# * 2
+            nxt = self._next_alive() if self.ctx is not None else None
+            self._rts()
+            if nxt is not None:
+                self._ctx_save()
+                self._ctx_load(nxt)
+            return
+        elif n == SYS_THREADSPAWN:
+            self._sys_threadspawn()
+            return
+        elif n == SYS_KILL:
+            self._sys_kill()
+            return
         else:
             raise RuntimeError("py65c: syscall %d is not served here" % n)
+        self._rts()
+
+    def _sys_threadspawn(self):
+        m = self.mem
+        entry = m[0xF7] | (m[0xF8] << 8)
+        zb, zl = m[0x4006], m[0x4007]
+        slot = self.thread_slot_next
+        self.thread_slot_next += 1
+        if slot >= 20:
+            self._cflag(1)
+            self.mpu.x = 0
+            self._rts()
+            return
+        child_mpu = MPU(memory=m)
+        child_mpu.pc, child_mpu.sp, child_mpu.p = entry, 0xF7, 0x24
+        child = _ThreadCtx(child_mpu, slot, bytearray(256), zb, zl,
+                           bytearray(zl), True, False)
+        self.ctxs.append(child)
+        self.mpu.x, self.mpu.a = slot, 0
+        self._cflag(0)
+        self._rts()
+
+    def _sys_kill(self):
+        target = self.mpu.x
+        for c in self.ctxs:
+            if c.slot == target and c.alive:
+                if c is self.ctx:
+                    c.alive = False
+                    nxt = self._next_alive()
+                    if nxt is None:
+                        self.exited = True
+                    else:
+                        self._ctx_load(nxt)
+                    return
+                c.alive = False
+                break
         self._rts()

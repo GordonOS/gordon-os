@@ -106,6 +106,7 @@ $LiveLazy = @{
     'cmouse'  = @('screen.lib')
     'cjoy'    = @('screen.lib', 'joy.lib')
     'covl'    = @('screen.lib', 'overlay.lib')
+    'cthread' = @('screen.lib')
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

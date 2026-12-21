@@ -26,4 +26,14 @@ unsigned char *gos_data (void);
 /* Split the command line into __argc/__argv (start.c). */
 void gos_args (void);
 
+/* Thread children: up to GOS_THREAD_MAX live at once, each with its own
+ * 128-byte C software stack. Threads share the task's code pages and globals
+ * (no private data/TLS); fn returns normally and the runtime exits the child
+ * with SYS_EXIT. Returns a 0..3 handle or -1; join waits and reaps the child,
+ * kill stops it early. Join or kill every child before main returns. */
+#define GOS_THREAD_MAX 4
+int __fastcall__ gos_thread_spawn (void (*fn)(void));
+void __fastcall__ gos_thread_join (unsigned char handle);
+void __fastcall__ gos_thread_kill (unsigned char handle);
+
 #endif /* GOS_H */

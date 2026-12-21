@@ -52,7 +52,7 @@ CLIB = ROOT / "src/clib"
 
 CLIB_SRCS = ["crt0.s", "args.s", "start.c", "errno.c", "write.s", "read.s", "charset.s",
              "conv.s", "heap.s", "fp.s", "fpstr.s", "fmtvars.s",
-             "printf.s", "sprintf.s", "puts.s", "atoi.s", "gos.s"]
+             "printf.s", "sprintf.s", "puts.s", "atoi.s", "gos.s", "thread.s"]
 
 # the library the kernel's library call rows belong to, in id order
 LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
@@ -699,6 +699,7 @@ def build_one(t, cc65, keep, verbose):
 
     inc = ["-I", str(CLIB), "-I", str(CLIB / "include")]
     defs = ["-D", "GOS_COM=1"] if is_com else []
+    defs += ["-D", "GOS_ZP_BASE=%d" % zp_base, "-D", "GOS_ZP_LEN=%d" % zp_len]
     objs = []
     clib_objs = []
     task_objs = []

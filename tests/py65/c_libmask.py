@@ -58,6 +58,7 @@ EXPECT = {
     "cspr":    ["SPRITE"],
     "csprm":   ["SPRITE", "SPRMULT"],
     "covl":    ["SCREEN", "OVERLAY"],
+    "cthread": ["SCREEN"],
 }
 
 seen = 0

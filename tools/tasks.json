@@ -40,6 +40,8 @@
           [ { "source": "src/c/covl_ov0.c", "entry": "covl_ov0" } ],
           [ { "source": "src/c/covl_ov1.c", "entry": "covl_ov1" } ]
       ] } },
+    { "name": "cthread",  "source": "src/c/cthread.c", "origin": "$5000", "fsName": "cthread.com", "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40",
+      "note": "C thread children via gos_thread_spawn/join: two workers share the task image and globals" },
     { "name": "basic",    "source": "src/tasks/dynamic/basic.asm",    "origin": "$5000", "fsName": "basic.tsk",    "kind": "tsk", "note": "program storage is the REU working file (no pool RAM block); footprint 105/115 -- code 62 + eager gfx/FP + startup-lazy filesys.lib, see tools/check-pool-budget.ps1" },
     { "name": "maze",     "source": "src/tasks/dynamic/maze.asm",     "origin": "$5000", "fsName": "maze.tsk",     "kind": "tsk", "note": "re-runnable" },
     { "name": "clock",    "source": "src/tasks/dynamic/clock.asm",    "origin": "$5000", "fsName": "clock.tsk",    "kind": "tsk" },
