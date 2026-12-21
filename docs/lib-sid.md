@@ -39,7 +39,10 @@ from a garbage filesystem offset into them.
   that range, and **a library cannot declare ZP** — only a task header has
   `zp_base`/`zp_len`. The play loop yields with `sysSleep`, so the scheduler
   swaps ZP on every jiffy; with any other region the song's state is swapped out
-  from under a running tune.
+  from under a running tune. The library's manifest entry declares this range as
+  `zpReserved`, so the C build keeps cc65's `ZEROPAGE` variables clear of it and
+  rejects a C task whose declared window does not cover it (`csid` uses
+  `$02/$50`).
 - **Own your tune — as a buffer, or as a file.** `kSidPlay` never allocates and
   never touches the REU filesystem. A library's `libMask` is structurally `0`, so
   a library that called `kReuFindFile`/`kReuLoad` would hold no filesys reference

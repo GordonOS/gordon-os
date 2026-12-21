@@ -348,9 +348,12 @@ normally:
   library's bit in the task header's derived `libMask`; the loader loads the library on
   demand (lazy) or at spawn (eager). Do not edit `libMask` by hand.
 - **Zero-page window**: a C task declares `zpBase`/`zpLen` in `tools/tasks.json`; the
-  standard window is `$02/$40` (64 bytes), which holds cc65's runtime and `printf` state.
-  A task using `fp.lib` declares `$02/$C4` (196 bytes) because the `gos_float` helpers
-  use the `$90-$C5` window. The kernel preserves the declared window across task switches.
+  window must cover every linked library's `zpReserved` fixed ZP range, and `cc-build.py`
+  places cc65's `ZEROPAGE` segment in the lowest free run that avoids those ranges. The
+  usual window is `$02/$40` (64 bytes), which holds cc65's runtime and `printf` state;
+  `csid` uses `$02/$50` because `sid.lib` reserves `$02-$0A`, and `cfp` uses `$02/$C4`
+  because `fp.lib` reserves `$90-$C5`. The kernel preserves the declared window across
+  task switches.
 - **Two stacks**: the hardware stack is page 1 (247 bytes usable from `$F7`), shared with
   the kernel's IRQ/syscall frames; the C software stack is the task's instance buffer
   (`dataSize`, normally 128 bytes, declining from `dataPtr + dataSize`). The instance heap
@@ -725,8 +728,9 @@ are the explicit interface.
 
 Result-writing functions return `0` on success and non-zero on error, with the detail code
 in `gos_err`; the result pointer may alias an input. A task using any `gos_fp_*` function
-needs `LIB_FP`, the `$02/$C4` zero-page window (`zpBase: "$02", zpLen: "$C4"`) and room in
-the pool budget for the eager library (8 pages).
+needs `LIB_FP`, the `$02/$C4` zero-page window (`zpBase: "$02", zpLen: "$C4"`), and room in
+the pool budget for the eager library (8 pages). `fp.lib` reserves `$90-$C5` via its
+manifest `zpReserved`; `cc-build.py` keeps cc65's own `ZEROPAGE` variables below it.
 
 `FP_*` opcodes for the low-level `kFpCall` are: `FP_ADD` 0x00, `FP_SUB` 0x01, `FP_MUL`
 0x02, `FP_DIV` 0x03, `FP_POW` 0x04, `FP_NEG` 0x05, `FP_ABS` 0x06, `FP_INT` 0x07, `FP_SGN`

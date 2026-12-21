@@ -1017,6 +1017,7 @@ the gates a change passes through — is [development.md](development.md).
 | `kind` | `tsk`, `com` or `lib` — grouping/docs only |
 | `note` | emitted as the block comment in both generated files |
 | `overlays` | *(optional, tasks only)* the task's overlays — §16 |
+| `zpReserved` | *(optional, library entries only)* fixed ZP ranges the C build must keep cc65's `ZEROPAGE` clear of, as `[{ "base": "$02", "len": 9 }]`; the C task window must cover every linked library's ranges |
 
 Then:
 
@@ -1698,7 +1699,10 @@ What this asks of the header:
   and the instance buffer is the stack, so a task that needs more than 255 bytes of stack or
   locals `kMalloc`s a buffer.
 - **`zpBase`/`zpLen` is cc65's zero-page window**: `$02/$40` holds cc65's 26 bytes plus
-  `printf`'s state; a task using `fp.lib` declares `$02/$C4` for the `$90-$C5` float window.
+  `printf`'s state; a task using `fp.lib` declares `$02/$C4` for the `$90-$C5` float
+  window. A linked library's fixed ZP range is declared as `zpReserved` on its manifest
+  entry; `cc-build.py` requires the task window to cover every such range and places
+  cc65's `ZEROPAGE` segment in the lowest free run that avoids them.
 - **`libMask` is derived from the link**, not declared: the map's imports name the bindings
   the program calls, and cc-build ORs their library bits into the header. Lazy libraries
   still load on first use through their call entry; `check-pool-budget.ps1` reads the mask

@@ -54,6 +54,10 @@ preemption:
 :fpZpDeclared(MY_ZP, MY_ZPLEN) // build-time assert from fp.inc
 ```
 
+The library's manifest entry declares this range as `zpReserved`. In a C task,
+`tools/cc-build.py` checks the task window covers `$90-$C5` and keeps cc65's
+`ZEROPAGE` segment clear of it; `cfp` declares `zpBase: "$02", zpLen: "$C4"`.
+
 ## Float format
 
 - **Registers:** 5-byte floats in ZP — `fac1` at `$AC`–`$B0`

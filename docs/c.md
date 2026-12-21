@@ -427,13 +427,22 @@ is full — state that in the task).
 
 ## The zero page window
 
-cc65's `zeropage` segment lives in the task's own window (`zpBase`/`zpLen`, DMA'd per switch):
-`$02/$40` (64 bytes) for every C task, which holds cc65's 26 bytes (`sp`, `sreg`,
+cc65's `ZEROPAGE` segment lives in the task's own window (`zpBase`/`zpLen`, DMA'd per switch):
+`$02/$40` (64 bytes) is the usual window, which holds cc65's 26 bytes (`sp`, `sreg`,
 `regsave`, `ptr1..4`, `tmp1..4`, `regbank`) plus the formatters' shared 31 bytes of state
-and 5 more for `sprintf.s` when it is linked. `cfp` declares
-`$02/$C4` (196 bytes) because `fp.lib`'s five-byte values use the `$90-$C5` window. A switch
-with a 64-byte window costs 1,403 cycles (vs 1,115 with none) and the 196-byte window 1,667;
-both are pinned in `tools/cycle-ceilings.json`.
+and 5 more for `sprintf.s` when it is linked. A switch with a 64-byte window costs 1,403
+cycles (vs 1,115 with none) and the 196-byte window 1,667; both are pinned in
+`tools/cycle-ceilings.json`.
+
+A library that uses fixed ZP addresses declares those ranges in its `tools/tasks.json`
+entry as `zpReserved` (for example `sid.lib` reserves `$02-$0A` and `fp.lib` reserves
+`$90-$C5`). `tools/cc-build.py` checks that the task window covers every linked library's
+range, then places cc65's `ZEROPAGE` segment in the lowest free run of the window that
+avoids them: `csid` declares `$02/$50` so C's variables start at `$0B`, while `cfp`
+declares `$02/$C4` and its C variables stay at `$02`, clear of `$90-$C5`. This means a C
+task cannot accidentally place `sp` or its own ZP variables inside a library's fixed
+scratch. Adding a fixed-ZP range to a new library is one `zpReserved` field on its
+manifest entry; no build-script change is needed.
 
 ## Bindings: every kernel entry, every library
 
@@ -689,6 +698,7 @@ tightest C task is `cfs` at 34 of 115 pages.
 | `tests/py65/c_fp.py` | `cfp` runs against the real `fp.lib` and prints the signed arithmetic and decimal values from `gos_fp_to_str` |
 | `tests/py65/c_runtime.py` | a self-checking probe covers `puts`, all four buffer formatters (`%n`, truncation, NULL/size validation and `errno`), `atoi`/`atol`, every `gos_fp_*` wrapper and `gos_fp_to_str` against the real `fp.lib` |
 | `tests/py65/c_overlay.py` | `covl` runs its compiled C overlays at two pool pages through `overlay.lib`, checks the stamps, fixups, busy/range refusals and the wrong-stamp init failure |
+| `tests/py65/c_zp.py` | `csid` (sid.lib), `cfp` (fp.lib) and a no-printf sid task keep cc65's `ZEROPAGE` clear of each linked library's `zpReserved` range |
 | `tests/py65/gfx_string.py` | `kGfxString` leaves `dataPtr` unchanged, so the task's instance-buffer record keeps its base |
 | `tools/measure-cycles.py --max tools/cycle-ceilings.json` | the 64-byte and 196-byte zero-page window switch costs are within their ceilings |
 
