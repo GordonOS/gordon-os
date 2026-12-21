@@ -15,7 +15,7 @@
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
 | **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
-| **cc65** | V2.19 | the host C toolchain (`cl65`/`ca65`/`ld65`), used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`; CI builds the pinned source tarball into `.tools/cc65`) |
+| **cc65** | V2.19 | the host C toolchain (`cl65`/`ca65`/`ld65`), used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`; CI builds the pinned source tarball's binaries and `none.lib` libraries into `.tools/cc65`) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
