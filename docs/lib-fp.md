@@ -71,7 +71,11 @@ Handy constants: `1.0 = $81 $00 $00 $00`, `0.5 = $80 $00 $00 $00`,
 ## Opcodes
 
 Binary-op convention (EhBASIC evaluator): **`fac2` = LEFT, `fac1` =
-RIGHT, result → `fac1`.**
+RIGHT, result → `fac1`.** The binary handlers share `fac_sc` (`$B8`) with the
+EhBASIC evaluator: `FP_FLOAD` (and the evaluator's pop of `fac2`) sets it to
+`fac2_s EOR fac1_s`, so a caller that fills `fac2` by copying the five
+internal bytes directly must set that byte before calling `FP_ADD`, `FP_MUL`,
+`FP_DIV` or `FP_POW`. `FP_SUB` computes it inside `lab_subtract`.
 
 | Opcode | Value | Operation | Notes |
 |---|---|---|---|

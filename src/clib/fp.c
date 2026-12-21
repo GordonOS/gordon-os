@@ -9,6 +9,7 @@
 
 #define FAC1    ((volatile unsigned char *)0xAC)
 #define FAC2    ((volatile unsigned char *)0xB3)
+#define FAC_SC  ((volatile unsigned char *)0xB8)
 #define F2FX_WIN ((volatile unsigned char *)0x90)
 
 unsigned char gos_fp_ayfc (unsigned v);
@@ -43,6 +44,10 @@ static unsigned char fp_bin (gos_float *r, const gos_float *a, const gos_float *
 {
     load2 (a);
     load1 (b);
+    /* fp.lib's binary handlers were lifted from the EhBASIC evaluator and
+     * read the sign-compare byte; FP_FLOAD and the evaluator set it, a raw
+     * fac2 copy does not. */
+    FAC_SC[0] = FAC2[4] ^ FAC1[4];
     if (kFpCall (op) & 0xFF00U) {
         return 1;
     }

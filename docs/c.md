@@ -188,7 +188,10 @@ Why it is ours: cc65's `printf` chain (`_printf` + `vfprintf` + `ltoa` + `ctype`
 `puts`) is about 1.7 KB, and a C version was larger still. The 6502 formatter is 1,255 B, and
 `hello` with it is **2,807 B = 11 code pages** (12 pages with the lazy `screen.lib`), against
 the plan's 12-page gate. `sprintf`, `snprintf` and `vsnprintf` remain cc65's own library
-functions; `puts`/`putchar`/`fwrite` go through the runtime's `_write` hook.
+functions; `puts`/`putchar`/`fwrite` go through the runtime's `_write` hook. `%f` is not
+implemented: cc65 has no `float` type. For an `fp.lib` value,
+`gos_fp_to_str (buf, &value, prec)` in `fpstr.c` formats it as decimal with `prec`
+fractional digits (truncated, not rounded); `cfp` uses it to print its results.
 
 ## The charset: ASCII inside, screen codes at the edge
 
@@ -232,7 +235,7 @@ Every library has a demo that visibly runs on the machine, plus the toolchain's 
 | `cfs` | `.com` | 23 | screen, fsread, fswrite | the REU filesystem: REU DMA, save/load/rename/create/open, read/write, dir page |
 | `cvol` | `.com` | 11 | screen | `kDynLoad`, `kSyscall`, `kLibHold` |
 | `cgfx` | `.tsk` | 9 | gfx | `gfx.lib`: plot/line/box/circle/fill/string on a bitmap surface |
-| `cfp` | `.com` | 20 | screen, fp | `fp.lib` through `gos_fp_*` over the `$90-$C5` window |
+| `cfp` | `.com` | 23 | screen, fp | `fp.lib` through `gos_fp_*` over the `$90-$C5` window, printed decimal via `gos_fp_to_str` |
 | `csid` | `.com` | 13 | screen, sid | `sid.lib`: find and load a tune from the REU FS, then `kSidPlay` |
 | `cipc` | `.com` | 12 | screen, ipc | `ipc.lib`: post/pick across a channel |
 | `cmouse` | `.com` | 11 | screen, mouse | `mouse.lib` via `kMouseCall` |
@@ -255,6 +258,7 @@ tightest C task is `cfs` at 34 of 115 pages.
 | `tests/py65/c_task_load.py` | `hello` runs relocated at pages `$60` and `$70` with the same output, `argc`/`argv`, a 2-page `malloc`/`free`; `ctsk` runs the `.tsk` path; `cstring`'s `puts` reaches `_write`; the deepest `printf` SP is recorded |
 | `tests/py65/c_charset.py` | the table matches the keyboard and the seed script, the substitute for `~`/backtick/DEL, round trips, and the keyboard tables |
 | `tests/py65/c_libmask.py` | every C demo's derived `libMask` is its expected set, and every library has a demo |
+| `tests/py65/c_fp.py` | `cfp` runs against the real `fp.lib` and prints the signed arithmetic and decimal values from `gos_fp_to_str` |
 | `tests/py65/gfx_string.py` | `kGfxString` leaves `dataPtr` unchanged, so the task's instance-buffer record keeps its base |
 | `tools/measure-cycles.py --max tools/cycle-ceilings.json` | the 64-byte and 196-byte zero-page window switch costs are within their ceilings |
 
@@ -270,7 +274,8 @@ string calls, `kMalloc`, screen allocation), and reports the deepest SP reached.
   `FP_*` wrappers; a task that uses them carries the `LIB_FP` bit (and the 8 eager pages).
   `gos_fp_to_int` returns a signed 16-bit `int` truncated toward zero (it takes `FP_ABS`
   first because `FP_F2FX` rounds negative values down); `gos_fp_int` is the library's
-  `FP_INT`, which floors like BASIC `INT()`.
+  `FP_INT`, which floors like BASIC `INT()`. `gos_fp_to_str` formats a `gos_float` into a
+  decimal buffer with the requested number of fractional digits (truncated).
 - **The hardware stack is 247 bytes** from SP = `$F7`; the kernel's IRQ and syscall frames share
   it. No deep recursion.
 - **A C task is single-instance.** Its globals and statics live in the image, so pool eviction

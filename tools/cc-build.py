@@ -48,7 +48,7 @@ MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
 CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.s", "read.c", "charset.s",
-             "conv.s", "heap.s", "fp.c", "fp.s", "printf.s", "gos.s"]
+             "conv.s", "heap.s", "fp.c", "fp.s", "fpstr.c", "printf.s", "gos.s"]
 
 # the library the kernel's library call rows belong to, in id order
 LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
