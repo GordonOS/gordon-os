@@ -273,15 +273,15 @@ build automatically defines `GOS_COM` for a `.com` task and leaves it undefined 
 
 ### Standard C library availability
 
-cc65's `none.lib` supplies the portable C library; the GordonOS runtime replaces only the
-hooks a task cannot inherit:
+cc65's `none.lib` supplies the portable C library; the GordonOS runtime replaces the hooks
+a task cannot inherit plus the hand-written formatting and hot-path functions listed here:
 
 | Header / family | What works in a GordonOS task |
 |---|---|
 | `<string.h>` | `memcpy`, `memmove`, `memset`, `memcmp`, `strcpy`, `strncpy`, `strcat`, `strncat`, `strcmp`, `strncmp`, `strlen`, `strchr`, `strrchr`, `strstr` and related functions |
 | `<ctype.h>` | `isdigit`, `isalpha`, `isalnum`, `isupper`, `islower`, `isspace`, `toupper`, `tolower` and the rest |
-| `<stdlib.h>` | `atoi`, `atol`, `strtol`, `strtoul`, `rand`, `srand`, `qsort`, `bsearch`, `labs`, `abs`; `malloc`/`free` are the GordonOS page allocator (`kMalloc`/`kFree`) |
-| `<stdio.h>` | `printf` (GordonOS hand-written 6502 `printf`), `puts`, `putchar`, `fputc`, `fputs`, `fwrite`, `fgets`, `getchar`, `fgetc`, `sprintf`, `snprintf`, `vsnprintf`, `vsprintf`; `stdin`/`stdout` use the runtime `_read`/`_write` hooks |
+| `<stdlib.h>` | `atoi` and `atol` (GordonOS hand-written 32-bit parser), `strtol`, `strtoul`, `rand`, `srand`, `qsort`, `bsearch`, `labs`, `abs`; `malloc`/`free` are the GordonOS page allocator (`kMalloc`/`kFree`) |
+| `<stdio.h>` | `printf`, `puts`, `sprintf`, `snprintf`, `vsnprintf`, `vsprintf` (GordonOS hand-written 6502 formatters and output), `putchar`, `fputc`, `fputs`, `fwrite`, `fgets`, `getchar`, `fgetc`; `stdin`/`stdout` use the runtime `_read`/`_write` hooks |
 | `<stdarg.h>` | `va_list`, `va_start`, `va_arg`, `va_end` for variadic functions |
 | `<stddef.h>`, `<stdint.h>`, `<limits.h>` | sizes, fixed-width integer typedefs and integer limits |
 | `<stdbool.h>` | `bool`/`true`/`false` as `unsigned char`/`0`/`1` |
@@ -310,18 +310,23 @@ Not provided or not connected:
 | `%c` | character |
 | `%s` | NUL-terminated string (ASCII) |
 | `%p` | pointer as hexadecimal |
+| `%n` | write the 16-bit character count so far through an `int*` argument |
 | `%%` | literal `%` |
 
 Supported flags: `-` (left justify), `+` (always sign a signed value), space (leading space
 for positive signed value), `0` (zero pad) and `#` (alternate `0x`/`0` prefix where
 applicable). Width and precision are decimal digits or `*` (taken from an `int` argument),
-and saturate at 255. The `l` modifier selects 32-bit (`long`) arguments. `%f` and `%n` are
-not implemented. For a `gos_float`, format with `gos_fp_to_str(buf, &value, prec)` and
+and saturate at 255. The `l` modifier selects 32-bit (`long`) arguments. `%f` is not
+implemented. For a `gos_float`, format with `gos_fp_to_str(buf, &value, prec)` and
 print the resulting C string.
 
-`printf` writes through `gos_to_screen`/`kPrintChar` and sends `\n` through `kNewline`;
-`sprintf`/`snprintf` are cc65's own (they do not need the screen). Width/precision larger
-than 255 are clamped.
+`printf` writes through `gos_to_screen`/`kPrintChar` and sends `\n` through `kNewline`.
+`puts` uses the same screen path and appends a newline directly. The buffer formatters
+`sprintf`, `snprintf`, `vsprintf` and `vsnprintf` use the same hand-written parser and write
+into a caller buffer without touching the screen. `snprintf` returns the full untruncated
+length, NUL-terminates when the size is non-zero, and returns `-1` with `errno = ERANGE` for
+`size > 0x7FFF` or `EINVAL` for a NULL buffer with non-zero size; a NULL buffer with size 0
+is allowed. Widths and precisions larger than 255 are clamped.
 
 ## Calling conventions at the GordonOS boundary
 

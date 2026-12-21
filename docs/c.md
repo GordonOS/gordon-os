@@ -32,10 +32,11 @@ binary as an assembly task.
   `#define`, variadic functions and inline `asm` are available. `inline` and
   `_Static_assert` are accepted; `_Bool` is a typedef via `<stdbool.h>`, not a keyword.
 - **Standard library**: cc65's `none.lib` supplies `<string.h>`, `<ctype.h>`, `<stdlib.h>`,
-  `<stdarg.h>`, `<stdio.h>` (`sprintf`/`snprintf`, `puts`, `fgets`, `getchar`, ...) and the
-  rest of the portable C library. GordonOS supplies the `_write`/`_read` hooks, `malloc`/
-  `free` over `kMalloc`/`kFree`, and a hand-written 6502 `printf`.
-- **Not available**: `float`, `double`, `long long`, `%f`/`%n`, C file streams on the REU
+  `<stdarg.h>`, `<stdio.h>` and the rest of the portable C library. GordonOS supplies the
+  hand-written 6502 `printf` and buffer formatters (`sprintf`, `snprintf`, `vsprintf`,
+  `vsnprintf`), `puts`, `atoi`/`atol`, the `_write`/`_read` hooks, and `malloc`/`free` over
+  `kMalloc`/`kFree`.
+- **Not available**: `float`, `double`, `long long`, `%f`, C file streams on the REU
   filesystem (use `kReu*`), and cc65's C64-target headers (`c64.h`, `conio.h`, `cbm.h`, ...);
   use the GordonOS bindings instead.
 
@@ -333,8 +334,14 @@ program as well.
 | `charset.s` | `gos_to_screen` / `gos_to_ascii` and the 96-byte table | 39 B code + 96 B table |
 | `conv.s` | `_gos_scr1`/`_gos_scr2` (fixed 16-byte screen-code name buffers), `_gos_asc_inplace`, `_gos_dynbuf`, `_gos_err` | linked by FS and loader shims |
 | `heap.s` | `malloc`/`free` over `kMalloc`/`kFree` (page rounding, 64-page cap) | 35 B |
-| `printf.s` | the hand-written 6502 `printf` | 1,255 B code + 33 B ZP |
-| `fp.c`, `fphook.s` | `gos_fp_*` over `kFpCall` (five-byte `gos_float`) | linked by `cfp` |
+| `printf.s` | the hand-written 6502 `printf` | 1,257 B code |
+| `sprintf.s` | the hand-written buffer formatters (`sprintf`, `snprintf`, `vsprintf`, `vsnprintf`) | 1,581 B code + 5 B ZP; linked when called |
+| `fmtvars.s` | zero page shared by `printf.s` and `sprintf.s` | 31 B ZP |
+| `puts.s` | `puts`: ASCII through `gos_to_screen` + `kPrintChar`, `\n` through `kNewline` | 43 B code |
+| `atoi.s` | `atoi` and `atol`: one 32-bit wrapping decimal parser | 203 B code |
+| `fp.s` | `gos_fp_*` over `kFpCall` (five-byte `gos_float`) | 783 B code; linked by `cfp` |
+| `fpstr.s` | `gos_fp_to_str` decimal formatter | 415 B code + 8 B table + 24 B BSS + 2 B ZP |
+| `errno.c` | portable bridge to cc65's `_directerrno` for the buffer formatter error paths | 19 B code; linked with `sprintf.s` |
 | `gos.s` | **generated** from `gos.spec`: the absolute aliases | 0 B for the aliases |
 | `shims.s` | every shim (split into one object per row, so the archive pulls only what is called) | 7-46 B each |
 | `gos.spec` | the binding table — one row per kernel entry | — |
@@ -342,12 +349,14 @@ program as well.
 | `include/gos.h` | hand-written runtime declarations: `gos_sys`, `gos_to_screen`/`gos_to_ascii`, `gos_data`, `gos_args` | - |
 | `include/gordonos_extra.h` | hand-written structs, constants and prototypes the generated header needs | — |
 
-cc65's `none.lib` is the libc: `string.h`, `ctype.h`, `stdlib.h` (`atoi`, `strtol`, `rand`,
-`qsort`, ...), `sprintf`/`snprintf`, `puts`, `putchar`, `fgets`, `getchar` and the rest work
-unchanged. The runtime replaces only what a task binary cannot inherit: the `_write`/`_read`
-hooks, `malloc`/`free` (cc65's heap needs a linker `HEAP` area a task has no room for),
-`initmainargs`, `crt0`, and `printf` (below). No runtime function shadows a cc65 one with a
-smaller feature set.
+cc65's `none.lib` is the libc: `string.h`, `ctype.h`, `stdlib.h` (`strtol`, `rand`, `qsort`,
+...), `putchar`, `fgets`, `getchar` and the rest work unchanged. The runtime replaces the
+`_write`/`_read` hooks, `malloc`/`free` (cc65's heap needs a linker `HEAP` area a task has no
+room for), `initmainargs`, `crt0`, `printf` and its buffer family (`sprintf`, `snprintf`,
+`vsprintf`, `vsnprintf`), `puts`, `atoi`/`atol`, and the `fp.lib` wrappers (`fp.s`,
+`fpstr.s`). The replacements implement cc65's call and return semantics, including
+`snprintf`'s truncation and `errno` checks, `%n`, 32-bit `atoi`/`atol` wrapping, and the
+`gos_err`/failure results of the `gos_fp_*` wrappers.
 
 The runtime modules are linked whole (not archived) because the runtime and `none.lib` import
 from each other; the shims, whose only import from `none.lib` is `popa`, are an archive so a
@@ -378,7 +387,8 @@ is full — state that in the task).
 
 cc65's `zeropage` segment lives in the task's own window (`zpBase`/`zpLen`, DMA'd per switch):
 `$02/$40` (64 bytes) for every C task, which holds cc65's 26 bytes (`sp`, `sreg`,
-`regsave`, `ptr1..4`, `tmp1..4`, `regbank`) plus `printf`'s 33 bytes of state. `cfp` declares
+`regsave`, `ptr1..4`, `tmp1..4`, `regbank`) plus the formatters' shared 31 bytes of state
+and 5 more for `sprintf.s` when it is linked. `cfp` declares
 `$02/$C4` (196 bytes) because `fp.lib`'s five-byte values use the `$90-$C5` window. A switch
 with a 64-byte window costs 1,403 cycles (vs 1,115 with none) and the 196-byte window 1,667;
 both are pinned in `tools/cycle-ceilings.json`.
@@ -430,21 +440,32 @@ A lazy library loads on the first call to its entry (`libLazy`), and an eager on
 `tools/check-pool-budget.ps1` reads the mask from the header and adds the task's `$LiveLazy`
 row, which is how a C task's lazy libraries are counted.
 
-## `printf`
+## `printf` and the buffer formatters
 
 `src/clib/printf.s` is a hand-written 6502 formatter. It supports `%d %i %u %o %x %X %c %s %p
-%%`, the flags `- + space 0 #`, width and precision (decimal digits or `*`, saturating at 255)
-and the `l` modifier for 32-bit values. `\n` goes through `kNewline`; every other character
-goes through `gos_to_screen` + `kPrintChar`. It returns the number of characters printed.
+%n %%`, the flags `- + space 0 #`, width and precision (decimal digits or `*`, saturating at
+255) and the `l` modifier for 32-bit values. `\n` goes through `kNewline`; every other
+character goes through `gos_to_screen` + `kPrintChar`. `%n` writes the 16-bit count through
+the pointer argument. It returns the number of characters printed.
 
-Why it is ours: cc65's `printf` chain (`_printf` + `vfprintf` + `ltoa` + `ctype` + `fwrite` +
-`puts`) is about 1.7 KB, and a C version was larger still. The 6502 formatter is 1,255 B, and
-`hello` with it is **2,807 B = 11 code pages** (12 pages with the lazy `screen.lib`).
-`sprintf`, `snprintf` and `vsnprintf` remain cc65's own library
-functions; `puts`/`putchar`/`fwrite` go through the runtime's `_write` hook. `%f` is not
-implemented: cc65 has no `float` type. For an `fp.lib` value,
-`gos_fp_to_str (buf, &value, prec)` in `fpstr.c` formats it as decimal with `prec`
-fractional digits (truncated, not rounded); `cfp` uses it to print its results.
+`src/clib/sprintf.s` provides `sprintf`, `snprintf`, `vsprintf` and `vsnprintf` with the same
+conversions, flags, width/precision and `%n`. It writes directly into the destination buffer:
+`snprintf` writes at most `size - 1` characters and NUL-terminates when `size > 0`, returns
+the untruncated length, accepts `buf == NULL` only when `size == 0`, and returns `-1` with
+`errno = ERANGE` for `size > 0x7FFF` or `EINVAL` for a NULL buffer with non-zero size (the
+same validation as cc65). `sprintf(NULL, ...)` returns `-1` with `EINVAL`. The two objects
+share their 31-byte zero-page state through `fmtvars.s`; each keeps its own formatter loop so
+`printf` pays no buffer dispatch cost.
+
+Why `printf` is ours: cc65's `printf` chain (`_printf` + `vfprintf` + `ltoa` + `ctype` +
+`fwrite` + `puts`) is about 1.7 KB, and a C version was larger still. The 6502 formatter is
+1,257 B, and `hello` with it is **2,809 B = 11 code pages** (12 pages with the lazy
+`screen.lib`). `puts` writes its string and final newline directly through the screen path,
+with no `strlen` pass or `_write` call; `putchar`/`fwrite` still go through `_write`.
+`atoi` and `atol` share one hand-written 32-bit decimal parser. `%f` is not implemented:
+cc65 has no `float` type. For an `fp.lib` value, `gos_fp_to_str (buf, &value, prec)` in
+`fpstr.s` formats it as decimal with `prec` fractional digits (truncated, not rounded);
+`cfp` uses it to print its results.
 
 ## Floating point: `gos_float` and `gos_fp_*`
 
@@ -594,13 +615,13 @@ commented program under `src/c/`; the reference also shows full examples for eac
 | `hello` | `.com` | 11 | screen | the end-to-end proof: `printf`, `fib`, `argv`, `malloc`/`free` |
 | `cgets` | `.com` | 12 | screen | cc65's stdio input (`fgets` → `_read`) and the line editor |
 | `ctsk` | `.tsk` | 10 | none | the `.tsk` path: own surface, own view, loader argv |
-| `cstring` | `.com` | 16 | screen, string | `string.lib` calls, `kReadString` ASCII conversion, `puts` → `_write`, and every `printf` format/flag/width/precision |
+| `cstring` | `.com` | 15 | screen, string | `string.lib` calls, `kReadString` ASCII conversion, hand-written `puts`, and every `printf` format/flag/width/precision |
 | `ctime` | `.com` | 10 | screen, time | `time.lib`: `kGetTime` printed as a clock |
 | `cscreen` | `.com` | 10 | screen | `screen.lib` (`kViewScreen`, `kSetCursorColor`) and the scroll-region calls |
 | `cfs` | `.com` | 23 | screen, fsread, fswrite | the REU filesystem: REU DMA, save/load/rename/create/open, read/write, dir page |
 | `cvol` | `.com` | 11 | screen | `kDynLoad`, `kSyscall`, `kLibHold` |
 | `cgfx` | `.tsk` | 9 | gfx | `gfx.lib`: plot/line/box/circle/fill/string on a bitmap surface |
-| `cfp` | `.com` | 23 | screen, fp | `fp.lib` through `gos_fp_*` over the `$90-$C5` window, printed decimal via `gos_fp_to_str` |
+| `cfp` | `.com` | 18 | screen, fp | `fp.lib` through `gos_fp_*` over the `$90-$C5` window, printed decimal via `gos_fp_to_str` |
 | `csid` | `.com` | 13 | screen, sid | `sid.lib`: find and load a tune from the REU FS, then `kSidPlay` |
 | `cipc` | `.com` | 12 | screen, ipc | `ipc.lib`: post/pick across a channel |
 | `cmouse` | `.com` | 11 | screen, mouse | `mouse.lib` via `kMouseCall` |
@@ -620,10 +641,11 @@ tightest C task is `cfs` at 34 of 115 pages.
 | `python tools/cc-build.py --selftest` (`gates.yml`) | the fixup derivation accepts a valid body and refuses a byte that is not position-independent |
 | `tools/check-task-headers.py` (build) | the C-built header is well-formed (magic, size identity, trailer offsets, fixups in range and increasing, `$FFFF`, `TASK_ABI` at 255, origin aligned) |
 | `tools/check-pool-budget.ps1` (build) | the mask from the header plus the task's live lazy libraries fits the pool |
-| `tests/py65/c_task_load.py` | `hello` runs relocated at pages `$60` and `$70` with the same output, `argc`/`argv`, a 2-page `malloc`/`free`; `ctsk` runs the `.tsk` path; `cgets` drives `_read` with echo, DEL and an empty line; `cstring`'s `puts` reaches `_write`; the deepest `printf` SP is recorded |
+| `tests/py65/c_task_load.py` | `hello` runs relocated at pages `$60` and `$70` with the same output, `argc`/`argv`, a 2-page `malloc`/`free`; `ctsk` runs the `.tsk` path; `cgets` drives `_read` with echo, DEL and an empty line; `cstring` prints its `puts` line, string calls and every `printf` format; the deepest `printf` SP is recorded |
 | `tests/py65/c_charset.py` | the table matches the keyboard and the seed script, the substitute for `~`/backtick/DEL, round trips, and the keyboard tables |
 | `tests/py65/c_libmask.py` | every C demo's derived `libMask` is its expected set, and every library has a demo |
 | `tests/py65/c_fp.py` | `cfp` runs against the real `fp.lib` and prints the signed arithmetic and decimal values from `gos_fp_to_str` |
+| `tests/py65/c_runtime.py` | a self-checking probe covers `puts`, all four buffer formatters (`%n`, truncation, NULL/size validation and `errno`), `atoi`/`atol`, every `gos_fp_*` wrapper and `gos_fp_to_str` against the real `fp.lib` |
 | `tests/py65/gfx_string.py` | `kGfxString` leaves `dataPtr` unchanged, so the task's instance-buffer record keeps its base |
 | `tools/measure-cycles.py --max tools/cycle-ceilings.json` | the 64-byte and 196-byte zero-page window switch costs are within their ceilings |
 
@@ -672,8 +694,8 @@ The complete do/don't list, with the reasons, is in [c-reference.md](c-reference
   it. No deep recursion.
 - **A C task is single-instance.** Its globals and statics live in the image, so pool eviction
   restores it cold (the documented eviction behaviour).
-- **`printf` widths and precisions are 8-bit** and saturate at 255. `sprintf`/`vsnprintf` are
-  cc65's own implementations.
+- **Formatter widths and precisions are 8-bit** and saturate at 255 in both `printf` and the
+  buffer formatters (`sprintf`, `snprintf`, `vsprintf`, `vsnprintf`).
 - **A `.c` file stays on the host.** There is no C font and no source editing on the C64.
 - **`kMalloc` may evict another task** when the pool is full; a C task inherits exactly that
   kernel behaviour.

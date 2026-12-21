@@ -47,8 +47,9 @@ JUMPS = ROOT / "src/kernel/jumptable.inc"
 MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
-CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.s", "read.s", "charset.s",
-             "conv.s", "heap.s", "fp.c", "fphook.s", "fpstr.c", "printf.s", "gos.s"]
+CLIB_SRCS = ["crt0.s", "args.s", "start.c", "errno.c", "write.s", "read.s", "charset.s",
+             "conv.s", "heap.s", "fp.s", "fpstr.s", "fmtvars.s",
+             "printf.s", "sprintf.s", "puts.s", "atoi.s", "gos.s"]
 
 # the library the kernel's library call rows belong to, in id order
 LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
@@ -192,13 +193,20 @@ def body_length(map_text, start):
     return max(ends) - start + 1
 
 
+#  Runtime modules that are assembly adapters for a library call. They are
+#  pulled from the archive only when the program calls their C wrapper, so
+#  their direct library import belongs to the program's libMask.
+LIB_ADAPTER_OBJS = {"fp_s.o"}
+
+
 def referenced_libs(map_text, task_objs, addr_libs, jumps):
     """The libraries whose call rows the task's own code refers to.
 
     The map's imports list names each symbol and the modules that import it,
     so a symbol imported by one of the task's own objects is a call the
-    program makes. The runtime's modules are excluded: they are linked whole,
-    and a shim's reference is not a call by this program.
+    program makes. Other runtime modules are excluded: they are linked whole,
+    and a shim's reference is not a call by this program. A library adapter
+    module is the exception: it is only linked when its wrapper is called.
     """
     m = re.search(r"^Imports list:\n-+\n(.*?)(?:\n\n|\Z)", map_text, re.S | re.M)
     if not m:
@@ -210,7 +218,7 @@ def referenced_libs(map_text, task_objs, addr_libs, jumps):
             cur = line.split(" (")[0].strip()
         elif cur:
             imp = os.path.basename(line.split()[0].replace("\\", "/"))
-            if imp in task_objs or imp.startswith("shim_"):
+            if imp in task_objs or imp.startswith("shim_") or imp in LIB_ADAPTER_OBJS:
                 name = cur[1:] if cur.startswith("_") else cur
                 if name.startswith("gos_"):        # the shim's own reference
                     name = name[4:]

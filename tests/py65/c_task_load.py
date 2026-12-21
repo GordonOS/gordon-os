@@ -10,7 +10,7 @@ applies its own fixups, and runs it with the kernel API served from Python
   splits argv through the loader's argument line, and mallocs two pages;
 * the .tsk path allocates its own surface, switches the view to its own slot and
   reads its argv from the instance buffer;
-* cstring reaches cc65's own puts -> _write hook and the string library;
+* cstring's puts writes, the string library, and every printf format;
 * cgets reaches _read, which echoes keys, handles DEL and returns the line;
 * the deepest hardware stack a printf costs is recorded.
 
@@ -139,12 +139,12 @@ check("cgets: DEL at the start of a line is ignored and an empty line still retu
       g2text == "command name: cgets\ntype something:\nread:" and
       ("kGetCursor",) not in g2.calls, repr(g2text))
 
-# --- cc65's own stdio hook: puts -> fwrite -> _write ------------------------------
+# --- puts and the string/printf runtime ------------------------------------------
 s = CTask(ROOT, "cstring", page=0x60, slot=1, lines=["hi"], is_com=True)
 s.run()
 out = "".join(s.out)
-check("cstring: cc65 puts reaches the runtime's _write hook",
-      "cstring: cc65 puts reaches _write" in out, repr(out[:160]))
+check("cstring: puts writes its line",
+      "cstring: puts writes to the screen\n" in out, repr(out[:160]))
 check("cstring: string.lib calls and kReadString come back as ASCII",
       "strcpy=[hello] strlen=5" in out and "strcmp eq=1 ne=0" in out and
       "skipSpaces=[pad]" in out and "read 2: [hi]" in out, repr(out))
