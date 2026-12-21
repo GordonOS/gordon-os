@@ -20,6 +20,35 @@
 
 # FIXED BUGS
 
+## Bug #258 — a task that printed a gfx string and exited poisoned its slot's instance-buffer record, so the next spawn zeroed the new task's code 🔴 ✅ FIXED (2026-12-21)
+
+**Symptom.** `run cgfx` drew its bitmap surface and quit; `run cspr` then bounced two sprites
+and crashed with `task 2 crashed at $6bd9` when it tried to print its closing line. The same
+slot reused the pool page `cgfx` had just freed, and the loader's code there was overwritten
+by a 255-byte run of zeros starting in the middle of `printf`.
+
+**Root cause.** The scheduler saves the live `dataPtr` (`$F1/$F2`) into
+`taskDataPtrLo/Hi[slot]` on every switch, and `scAlloc` treats that record as the task's
+instance-buffer base. `gfx.lib`'s `gxString` copied `kPtr` into `dataPtr` to walk the string
+and never restored it, so a task that called `kGfxString` and was switched out had a record
+pointing at the string's end inside its own code. Once the task exited, the slot's record
+kept the stale capacity (255) and pointer; the next spawn into the slot (`cspr`, after
+`cgfx` freed the page that became cspr's code) took the reuse path and `scZeroBuf` zeroed
+255 bytes at that code address.
+
+**Fix.** `gxString` (`src/libs/gfx.asm`) pushes `dataPtr`/`dataPtr+1` after `sei` and restores
+them before `plp`. The pad before `gxFFRead` absorbs the 8 bytes, so `gfx.lib` keeps its 25
+pages and every page offset. The C tasks' `dataSize` is 128 rather than 255 as well, so a
+spawn cannot exhaust the 704-byte instance heap (`cvol` -> `ctime` gave error 12).
+
+**Rule.** A library routine that borrows `dataPtr` (or `kPtr`/`srcPtr`) must put it back
+before returning, because the scheduler saves the live register into the task's instance
+record. `tests/py65/gfx_string.py` checks `kGfxString` leaves `dataPtr` unchanged.
+
+**Verified.** `cgfx` then `cspr` in VICE under the binary monitor: `cspr` printed
+`cspr: sprites done - press a key` instead of crashing, and `cspr` left its slot record at
+its own buffer.
+
 ## Bug #257 — a shell that printed in the background came back without its cursor 🔴 ✅ FIXED (2026-12-20)
 
 **Symptom.** Run a second shell, `dir` in it, switch to the first shell, wait for the listing to

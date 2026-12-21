@@ -47,8 +47,8 @@ JUMPS = ROOT / "src/kernel/jumptable.inc"
 MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
-CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.c", "read.c", "charset.c",
-             "heap.c", "gos.s"]
+CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.s", "read.c", "charset.s",
+             "conv.s", "heap.s", "fp.c", "fp.s", "printf.s", "gos.s"]
 
 # the library the kernel's library call rows belong to, in id order
 LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
@@ -239,6 +239,36 @@ def split_shims(path, work):
     return out
 
 
+class NotRelocatable(Exception):
+    pass
+
+
+def derive_fixups(base, shift, check):
+    """The fixup offsets of three links at origin, +$100 and +$200.
+
+    Every byte must be either unchanged in both or +1 in the shift link and +2 in
+    the check link (the high byte of an absolute address). Anything else would not
+    run at another pool page, so it is refused.
+    """
+    if not (len(base) == len(shift) == len(check)):
+        raise NotRelocatable("the three links differ in length (%d/%d/%d)"
+                             % (len(base), len(shift), len(check)))
+    fixups = []
+    for i in range(len(base)):
+        d1 = (shift[i] - base[i]) & 0xFF
+        d2 = (check[i] - base[i]) & 0xFF
+        if d1 == 1:
+            if d2 != 2:
+                raise NotRelocatable("offset %d moves by 1 but not by 2 in the "
+                                     "check link -- not relocatable" % i)
+            fixups.append(i)
+        elif d1 != 0 or d2 != 0:
+            raise NotRelocatable("offset %d is not position independent "
+                                 "(base %02X, +1 page %02X, +2 pages %02X)"
+                                 % (i, base[i], shift[i], check[i]))
+    return fixups
+
+
 def build_one(t, cc65, keep, verbose):
     name = t["name"]
     origin = int(str(t["origin"]).replace("$", ""), 16)
@@ -288,7 +318,7 @@ def build_one(t, cc65, keep, verbose):
             cmd = [exe(cc65, "ca65"), "-t", "none", "-o", str(obj),
                    "-D", "GOS_DATA_SIZE=%d" % data_size]
         elif p.suffix == ".s":
-            cmd = [exe(cc65, "ca65"), "-t", "none", "-o", str(obj)]
+            cmd = [exe(cc65, "ca65"), "-t", "none", "-o", str(obj)] + defs
         else:
             cmd = [exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(obj)] + inc + defs
         cmd += ["-I", str(CLIB)]
@@ -328,33 +358,21 @@ def build_one(t, cc65, keep, verbose):
         c.write_text(linker_config(start + delta, main_size, zp_base, zp_len), encoding="ascii")
         out = work / ("body_%s.bin" % tag)
         mp = work / ("link_%s.map" % tag)
-        run([exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)] +
-            [str(o) for o in link_objs] + libs_tail)
+        cmd = [exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)]
+        if tag == "base":
+            cmd += ["-Ln", str(work / "base.lbl")]
+        run(cmd + [str(o) for o in link_objs] + libs_tail)
         maps[tag] = read(mp).replace("\r\n", "\n")
         raw = out.read_bytes()
         n = body_length(maps[tag], start + delta)
         bodies[tag] = raw[:n]
         out.unlink()
 
-    if not (len(bodies["base"]) == len(bodies["shift"]) == len(bodies["check"])):
-        raise SystemExit("cc-build: %s: the three links differ in length (%d/%d/%d)"
-                         % (name, len(bodies["base"]), len(bodies["shift"]),
-                            len(bodies["check"])))
-
     base, shift, check = bodies["base"], bodies["shift"], bodies["check"]
-    fixups = []
-    for i in range(len(base)):
-        d1 = (shift[i] - base[i]) & 0xFF
-        d2 = (check[i] - base[i]) & 0xFF
-        if d1 == 1:
-            if d2 != 2:
-                raise SystemExit("cc-build: %s: offset %d moves by 1 but not by 2 in "
-                                 "the check link -- not relocatable" % (name, i))
-            fixups.append(i)
-        elif d1 != 0 or d2 != 0:
-            raise SystemExit("cc-build: %s: offset %d is not position independent "
-                             "(base %02X, +1 page %02X, +2 pages %02X)"
-                             % (name, i, base[i], shift[i], check[i]))
+    try:
+        fixups = derive_fixups(base, shift, check)
+    except NotRelocatable as exc:
+        raise SystemExit("cc-build: %s: %s" % (name, exc))
 
     libs = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps)
     declared = t.get("libraries")
@@ -408,6 +426,9 @@ def build_one(t, cc65, keep, verbose):
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / out_name).write_bytes(bytes(blob))
+    lbl = work / "base.lbl"
+    if lbl.exists():
+        shutil.copyfile(str(lbl), str(OUT_DIR / (name + ".lbl")))
 
     if verbose or True:
         print("%-10s %5d B = %2d pages, %3d fixups, zp $%02X/%d, data %3d, libs %s"
@@ -418,12 +439,49 @@ def build_one(t, cc65, keep, verbose):
     return 0
 
 
-def selftest(cc65):
-    """The derivation must refuse a byte that is not position independent: take
-    the base and shift images of a real task and nudge one non-fixup byte."""
-    print("cc-build selftest: the CI build runs the gate on every task; "
-          "the offset checks are exercised by any failing link")
-    return 0
+def selftest():
+    """derive_fixups on a synthetic body: the valid difference and the refusals."""
+    fails = 0
+
+    def check(name, cond, detail=""):
+        nonlocal fails
+        print(("ok   " if cond else "FAIL ") + name + ("" if cond else "  -- " + detail))
+        if not cond:
+            fails += 1
+
+    base = bytes([0xAD, 0x00, 0x20, 0x41, 0xEA, 0x34, 0x12, 0x60])
+    shift = bytearray(base)
+    shift[2], shift[6] = 0x21, 0x13
+    check_ = bytearray(base)
+    check_[2], check_[6] = 0x22, 0x14
+    check("two absolute high bytes are fixups",
+          derive_fixups(base, shift, check_) == [2, 6])
+
+    def refuses(name, b, s, c, want):
+        try:
+            derive_fixups(b, s, c)
+        except NotRelocatable as exc:
+            check(name, want in str(exc), str(exc))
+        else:
+            check(name, False, "not refused")
+
+    bad = bytearray(shift)
+    bad[3] = 0x42
+    refuses("a byte nudged in the shift link only is refused",
+            base, bad, check_, "not by 2")
+    bad = bytearray(check_)
+    bad[3] = 0x42
+    refuses("a non-fixup byte nudged in the check link is refused",
+            base, shift, bad, "not position independent")
+    bad = bytearray(check_)
+    bad[2] = 0x23
+    refuses("a fixup moving by 1 but not 2 is refused",
+            base, shift, bad, "not by 2")
+    refuses("a length mismatch is refused",
+            base, shift, check_[:-1], "differ in length")
+
+    print("cc-build selftest: 5 checks, %d failed" % fails)
+    return 1 if fails else 0
 
 
 def main():
@@ -435,9 +493,10 @@ def main():
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
 
-    cc65 = find_cc65(args.cc65)
     if args.selftest:
-        return selftest(cc65)
+        return selftest()
+
+    cc65 = find_cc65(args.cc65)
 
     manifest = json.loads(read(MANIFEST))
     tasks = [t for t in manifest["tasks"] if t.get("lang") == "c"]

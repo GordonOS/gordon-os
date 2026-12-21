@@ -217,10 +217,10 @@ libLoadFail:
 //  taskLo/taskHi is a task's code address, i.e. its entry label; pool pages
 //  are 256-aligned, so the low byte is 0 and `jmp (kPtr)` cannot hit the NMOS
 //  indirect-jump page-boundary bug. dataPtr is taken from the task's own
-//  instance-buffer record, not from the restored ZP value: a library may
-//  clobber dataPtr as scratch (`gfx.lib` does, for its string drawer), and
-//  the entry writes into that buffer before anything else. dlRestore's cold
-//  restart sets it the same way.
+//  instance-buffer record, not from the restored ZP value: a failed load
+//  leaves dataPtr pointing at the loader's scratch, and the entry writes
+//  into that buffer before anything else. dlRestore's cold restart sets it
+//  the same way.
 //  Clobbers A, X, Y, kPtr, dataPtr. Never returns for a command task.
 libFailExit:
     ldy curTask

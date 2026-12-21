@@ -14,7 +14,8 @@
 | Tool | Version | What it is for |
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
-| **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every task and library |
+| **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
+| **cc65** | V2.19 | the host C toolchain (`cl65`/`ca65`/`ld65`), used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`; CI builds the pinned source tarball into `.tools/cc65`) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
@@ -33,7 +34,7 @@ Two facts shape everything else:
   `tools/kick.ps1`, so a failed `.assert` fails the build whichever one ran.
 - **Nothing is bundled.** Every tool location is read at build time from
   `.vscode/settings.json`, which is gitignored, or from the `KICKASS_JAR` /
-  `JAVA_EXE` / `NINJA_EXE` / `VICE_EXE` environment variables that stand in for it —
+  `JAVA_EXE` / `NINJA_EXE` / `VICE_EXE` / `CC65_DIR` environment variables that stand in for it —
   which is how CI builds without a settings file.
 
 ```mermaid
@@ -173,10 +174,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-kernel.ps1   # W
 
 What it does, in order:
 
-1. **Six tripwires**, each of which exits non-zero and stops the build:
+1. **Seven tripwires**, each of which exits non-zero and stops the build:
    `check-fs-offsets.ps1`, `check-lib-ids.ps1`, `check-header-offsets.ps1`,
-   `verify-jumptable-docs.ps1`, `verify-inventory-docs.ps1` and
-   `check-version.py` (section 6). The last three read the tree alone and take a
+   `verify-jumptable-docs.ps1`, `verify-inventory-docs.ps1`,
+   `check-version.py` and `gen-clib.py -Check` (section 6). The last three read the tree alone and take a
    second; they run here because the drift they catch — a stale address or call count
    in a document, a version string the docs do not quote — is produced by exactly the
    kind of change a kernel build is making, and catching it at the build beats
@@ -240,12 +241,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Wi
    identical, then writes `tasks-out/<name>.bin` — or the entry's own `out` name, which
    only `fplib` sets (it emits `fp.bin`). A task that is not genuinely
    position-independent fails the build here instead of misbehaving on the machine.
-6. **`check-task-headers.py --quiet`** re-derives every header field of every binary
+6. **`tools/cc-build.py` builds every `lang: "c"` manifest entry** with cc65: it
+   compiles the `.c` source and the runtime in `src/clib/`, links three times at
+   `origin + 256`, `+$100` and `+$200`, derives the high-byte fixup table (and
+   refuses any byte that is not position-independent), derives the `libMask` from
+   the link map's imports, and writes `tasks-out/<name>.bin` plus its `.lbl`. The
+   runtime and run steps are in [c.md](c.md); the `gen-clib.py -Check` binding gate
+   runs just after it.
+7. **`check-task-headers.py --quiet`** re-derives every header field of every binary
    just written and checks the ABI invariants, and **`check-mus-pitch.py`** runs the
    assembled `muPitchSplit` under py65 over all 224 note options against
    `mus-sim.py`'s model of the same rule — see the gates table in §6.
-7. **Writes `tasks-out/build.stamp`** — a content hash of `tools/tasks.json` plus every
-   `.asm`/`.inc` under `src/`, which is the input set the assembly actually reads (a task
+8. **Writes `tasks-out/build.stamp`** — a content hash of `tools/tasks.json` plus every
+   `.asm`/`.inc`/`.s`/`.c`/`.h`/`.spec` under `src/`, which is the input set the assembly actually reads (a task
    pulls shared files in with `.import source`, so the manifest's `source` list is not the
    whole story). Stage 3 refuses to seed a set the sources have moved on from, and
    `check-reu-current.ps1` reports it — see `tools/tasks-stamp.ps1`.
@@ -335,6 +343,7 @@ them.
 | a kernel source (`src/main.asm`, `src/kernel/*.inc`, `src/tasks/boot.inc`, `src/tasks/tasks.inc`) | `VS64: Build` |
 | a **new** `.inc` for the kernel | add it to `project-config.json` → `sources` first, then `VS64: Build` |
 | a task or library source, or **`tools/tasks.json`** | `Build dynamic tasks` then `Build REU` (**`Build dynamic tasks + REU`**) — no kernel rebuild |
+| a C source (`src/c/*.c`) or runtime/binding (`src/clib/*`, `gos.spec`, regenerate with `gen-clib.py`) | `python tools/cc-build.py` (or `Build dynamic tasks`), then `Build REU` — no kernel rebuild |
 | an asset source (charsets, `assets/sprites/*.txt`, `music`, `src/corpus`, `src/banners`) | run its generator (section 8), then `Build REU` |
 
 The kernel does not embed task binaries or a seed table — the boot task loads the shell
@@ -349,7 +358,8 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 | File | The single source for | Read by |
 |---|---|---|
-| `tools/tasks.json` | the task and library list: `name`, `source`, `origin`, `out`, `fsName`, `kind`, `note` | `gen-task-asm.ps1` (both generated files) and `build-reu.ps1` (what to seed) |
+| `tools/tasks.json` | the task and library list: `name`, `source`, `origin`, `out`, `fsName`, `kind`, `note` (and `lang: "c"` for a C task) | `gen-task-asm.ps1` (both generated files), `cc-build.py` (C tasks) and `build-reu.ps1` (what to seed) |
+| `src/clib/gos.spec` | the C binding table: one row per kernel entry and syscall with its shape and prototype | `tools/gen-clib.py` (emits `gos.s` and `include/gordonos.h`) and the `-Check` gate |
 | `project-config.json` | which files the kernel build is made of | VS64 → `build/build.ninja` |
 | `src/kernel/pool.inc` | the pool geometry — `POOL_BASE`, `POOL_END`, `POOL_PAGE_SIZE` and everything derived from it, plus the `poolAsl`/`poolLsr` macros | the kernel build *and* the task build — both import it |
 | `src/kernel/task-header.inc` | the task/library header ABI: magic, version, flags, `libMask` bits, the `HDR_*` offsets | the kernel, the task build, `check-task-headers.py` (it parses the constants), `check-header-offsets.ps1`, `check-lib-ids.ps1` |
@@ -368,11 +378,11 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. The active plan is
-[plans/c-compiler.md](plans/c-compiler.md) (item §11 of
-[future-improvements.md](future-improvements.md)); `prolog.md` is closed and lives in
-`Documents/GordonOSPlans/` beside `performance-and-space.md`, `musedit-stereo.md`,
-`stereo-sid.md` and `overlays-plan.md`, and what the first of them left open is in
+repo carries only plans that still describe work to be done. There is no active plan: the C
+compiler plan (item §11 of [future-improvements.md](future-improvements.md)) is complete
+and lives in `Documents/GordonOSPlans/c-compiler.md` beside the closed `prolog.md` plan,
+`performance-and-space.md`, `musedit-stereo.md`, `stereo-sid.md` and `overlays-plan.md`, and
+what the first of them left open is in
 [future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
@@ -440,6 +450,8 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
+| `gen-clib.py -Check` | the C binding table covers all 114 kernel entries, the 12 syscalls and every library call row (26 alias, 88 shim, 0 unbound), and the generated `src/clib/gos.s` / `include/gordonos.h` are what `gos.spec` produces | kernel + task builds, and CI |
+| `cc-build.py --selftest` | the C fixup derivation accepts a valid three-link difference and refuses any byte that is not position-independent | CI (`gates.yml`) |
 | `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
 | `check-mus-commands.py` | `musedit`'s command encoder tables against `gen-mus.py`'s decoder over every pair the format can hold — 30,695 of them, 49 mnemonics — so the editor and the tool that writes test tunes cannot disagree about which bits carry a value, or about the wide phrase encodings | task build, and CI |
@@ -476,7 +488,8 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 `check-header-offsets`, `gen-task-asm -Check`, `verify-jumptable-docs`,
 `verify-inventory-docs`, `check-ascii.py`, `check-links.py`, `check-mus-commands.py`,
 `check-mus-timing.py`, `check-musedit-walk.py`, `check-musedit-index.py`,
-`check-lib-declares.py`, `check-lib-call-args.py`, the three `gen-musedit-* -Check` steps,
+`check-lib-declares.py`, `check-lib-call-args.py`, `gen-clib.py -Check`,
+`cc-build.py --selftest`, the three `gen-musedit-* -Check` steps,
 `gen-shell-msgs.py -Check`,
 `check-version.py`, and `scan-history.py` as a read-out. `.github/workflows/build.yml` assembles the tree,
 then checks what came out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1`
@@ -1012,6 +1025,11 @@ gordon-os/
 │   ├── batch/             Batch scripts seeded into the REU FS (boot.bat + any *.bat you add)
 │   ├── banners/           Custom-glyph banner sources (*.bnr, seeded into the REU FS)
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
+│   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
+│   ├── clib/              The C runtime and bindings: crt0.s, args.s, start.c, write.s, read.c,
+│   │                      charset.s, conv.s, heap.s, printf.s, fp.c/fp.s, gos.spec (the binding
+│   │                      table), generated gos.s, shims.s, include/gordonos.h (generated) and
+│   │                      include/gordonos_extra.h
 │   ├── libs/              Shared-library sources -- the fourteen .lib binaries
 │   │   ├── time.asm         clock library
 │   │   ├── fsread.asm       filesystem, read half (find/load/open/readAt/dirEntry)
@@ -1204,19 +1222,22 @@ gordon-os/
 ├── tests/                 The two test suites (README.md: how to run them)
 │   ├── run_py65.py        py65 unit tests -- the kernel's own logic, no emulator
 │   ├── py65/              One file per behaviour: scheduler, DMA, pool, headers, the
-│   │                      frame service, the sprite multiplexer, break request...
+│   │                      frame service, the sprite multiplexer, break request, and
+│   │                      c_task_load.py / c_charset.py / c_libmask.py for C tasks...
 │   └── vice/              VICE integration tests over the binary monitor: vicetest.py
 │   │                      is the harness (launch, type, framebuffer, compare) and each
 │   │                      test is a scenario -- shell, basic, musedit, edit, the four
 │   │                      demos, prolog-paths.py for the interpreter, the filesystem
 ├── tools/
 │   ├── build-kernel.ps1   Kernel build via VS64/Ninja (asm rule routed through kick.ps1)
-│   ├── build-tasks.ps1    Dynamic task build pipeline (assemble → shift → check)
+│   ├── build-tasks.ps1    Dynamic task build pipeline (assemble → shift → check; cc-build.py for C tasks)
 │   ├── build-reu.ps1      REU filesystem image builder (seeds tasks, libs, batch, fonts, corpus)
 │   ├── kick.ps1           KickAssembler wrapper — a failed .assert fails the build
 │   ├── new-task.ps1       Scaffold a new task or command (-Name, -Kind tsk|com) from the templates
 │   ├── tasks.json         Task/lib manifest — single source for the pipeline + seeder
 │   ├── gen-task-asm.ps1   Generates assemble-tasks.asm + gen-fixups.asm from tasks.json
+│   ├── cc-build.py        C task builder: cc65 compile, three links, fixups, derived libMask, header
+│   ├── gen-clib.py        Generates src/clib/gos.s + include/gordonos.h from gos.spec (-Check gate)
 │   ├── assemble-tasks.asm 3-pass task binary assembler (generated)
 │   ├── gen-fixups.asm     Fixup table generator (generated)
 │   ├── check-fs-offsets.ps1 Lint — 24-bit REU FS offset arithmetic
@@ -1295,6 +1316,7 @@ gordon-os/
 │   ├── py65overlay.py     The py65 harness for overlays: a task and overlay.lib placed and
 │   │                      relocated at pool pages
 │   ├── py65prolog.py      The prolog task under py65: its code relocated, the kernel API in Python
+│   ├── py65c.py           The C task under py65: relocated at a pool page, kernel API in Python
 │   ├── prolog-oracle.py   Regenerate a corpus .expected file with a host Prolog
 │   ├── cycle-ceilings.json The cycle budget each measured routine must stay inside
 │   ├── audit-clobbers.py  Audit — the kernel's documented register contracts

@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1443 total call sites** found across `src/`.
+- **1444 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -121,8 +121,8 @@ API surface this document is inventorying.
 | [`kDisableCursor`](#kdisablecursor) | `$E015` | 25 | 22 | Disable the blinking block cursor for the running task; persisted to the surface's matrix tail. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 24 | 24 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 24 | 7 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
+| [`kEnableCursor`](#kenablecursor) | `$E012` | 23 | 9 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 23 | 23 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
-| [`kEnableCursor`](#kenablecursor) | `$E012` | 22 | 9 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
 | [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
 | [`kGetCursor`](#kgetcursor) | `$E03F` | 17 | 11 | Read the current kernel cursor position into X (col) and Y (row). |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
@@ -722,6 +722,24 @@ Write one glyph at an explicit cell without moving the cursor, wrapping, or scro
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/pan.inc` | 1 |
 
+### kEnableCursor
+
+``$E012`` — **23 calls** across 9 file(s)
+
+Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/edit.inc` | 8 |
+| `src/tasks/dynamic/shell.inc` | 7 |
+| `src/tasks/dynamic/basic.asm` | 2 |
+| `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/dynamic/basicedit.inc` | 1 |
+| `src/tasks/dynamic/gortris.inc` | 1 |
+| `src/tasks/dynamic/grknoid.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
+| `src/tasks/dynamic/prolog.inc` | 1 |
+
 ### kUnlockScreen
 
 ``$E048`` — **23 calls** across 23 file(s)
@@ -753,24 +771,6 @@ Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters.
 | `src/tasks/cmd/ws.inc` | 1 |
 | `src/tasks/dynamic/clock.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
-
-### kEnableCursor
-
-``$E012`` — **22 calls** across 9 file(s)
-
-Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/edit.inc` | 8 |
-| `src/tasks/dynamic/shell.inc` | 6 |
-| `src/tasks/dynamic/basic.asm` | 2 |
-| `src/tasks/cmd/mousetest.inc` | 1 |
-| `src/tasks/dynamic/basicedit.inc` | 1 |
-| `src/tasks/dynamic/gortris.inc` | 1 |
-| `src/tasks/dynamic/grknoid.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
-| `src/tasks/dynamic/prolog.inc` | 1 |
 
 ### kRandom
 

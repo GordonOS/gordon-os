@@ -233,6 +233,8 @@ def emit_header(rows, jumps, syscalls, libs, kf):
         "#ifndef GORDONOS_H",
         "#define GORDONOS_H",
         "",
+        "#include <gordonos_extra.h>",
+        "",
         "/* --- syscalls (src/kernel/syscalls.inc) --- */",
     ]
     for name in sorted(syscalls, key=lambda n: syscalls[n]):

@@ -53,6 +53,11 @@ if ($LASTEXITCODE -ne 0) {
 }
 & python "$PSScriptRoot/check-version.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# The C bindings cover every kernel entry, library call row and syscall; a new
+# jump-table entry without a binding (or a stale generated gos.s/gordonos.h) is a
+# kernel-change mistake, so it fails here rather than at the task build or in CI.
+& python "$PSScriptRoot/gen-clib.py" -Check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $ninjaFile = Join-Path (Get-Location) "build/build.ninja"
 if (-not (Test-Path $ninjaFile)) {

@@ -1,0 +1,389 @@
+"""py65c.py -- a C task under py65: its code relocated at a pool page, the kernel
+API served from Python.
+
+A test drives a built C binary -- tasks-out/<name>.bin -- the way the loader does:
+
+* the code body is placed at `page` (not its origin) and relocated with its own
+  fixup table (one byte per fixup, the high-byte page delta), the instance buffer
+  sits at dataPtr and the declared zero page window is zeroed;
+* every jump table entry the C runtime calls is a Python trap: screen output and
+  the cursor into a 40x25 screen, the string calls, kMalloc/kFree, the screen
+  calls, the syscalls the task makes;
+* a trap clobbers the registers the real routine is documented to clobber
+  (docs/kernel.md), so a program that keeps a live value across a call that eats
+  it fails here as it would on the machine. A jump table entry with no trap
+  raises: the kernel image is not loaded, so it must never fall through to the
+  zeroed bytes there.
+
+Usage:
+    from py65c import CTask
+    t = CTask(ROOT, "hello", args="a b")
+    text = t.run()
+    print(text, t.min_sp, t.calls)
+"""
+import os
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from py65prolog import Screen, from_screen, to_screen, wildcard_match  # noqa: E402
+from py65prolog import jumptable  # noqa: E402
+from py65.devices.mpu6502 import MPU  # noqa: E402
+from py65.memory import ObservableMemory  # noqa: E402
+
+DATAPTR = 0xF1
+KPTR, SRCPTR = 0xF5, 0xF9
+KARG = 0x4000
+TASKPARENT = 0x4119
+CMD_ARGS = 0x4276
+INSTANCE = 0x0A00
+NAME_TMP = 0x0B00
+MALLOC_BASE = 0xA000
+MALLOC_PAGES = 64
+SYS_EXIT, SYS_YIELD, SYS_GETTID = 0, 3, 7
+KEY_RETURN = 0x81
+
+
+class CTask:
+    """One run of a C task: `args` is the command line after the task's name."""
+
+    def __init__(self, root, name, page=0x60, slot=1, args="", lines=(),
+                 keys=(), is_com=False):
+        self.root, self.name, self.slot, self.page = root, name, slot, page
+        with open(os.path.join(root, "tasks-out", name + ".bin"), "rb") as fh:
+            binary = fh.read()
+
+        self.header = bytes(binary[:256])
+        self.origin = struct.unpack_from("<H", binary, 3)[0]
+        self.code_size = struct.unpack_from("<H", binary, 5)[0]
+        self.data_size = binary[7]
+        self.zp_base, self.zp_len = binary[8], binary[9]
+        self.flags = binary[2]
+        self.libmask = struct.unpack_from("<H", binary, 10)[0]
+        name_len = binary[12]
+        nfix = struct.unpack_from("<H", binary, 13 + name_len)[0]
+        self.fixup_offset = struct.unpack_from("<H", binary, 15 + name_len)[0]
+        fixups = [struct.unpack_from("<H", binary, 256 + self.code_size + 2 * i)[0]
+                  for i in range(nfix)]
+        self.fixups = fixups
+
+        self.base = page << 8
+        origin_page = (self.origin >> 8) + 1          # the body runs at origin + 256
+        delta = page - origin_page
+        code = bytearray(binary[256:256 + self.code_size])
+        for off in fixups:
+            if off >= len(code):
+                raise RuntimeError("py65c: %s: fixup %d is past the body" % (name, off))
+            code[off] = (code[off] + delta) & 0xFF
+
+        self.mem = ObservableMemory()
+        self.mpu = MPU(memory=self.mem)
+        for i, b in enumerate(code):
+            self.mem[self.base + i] = b
+        self.mem[DATAPTR], self.mem[DATAPTR + 1] = INSTANCE & 0xFF, INSTANCE >> 8
+        for a in range(self.zp_base, self.zp_base + self.zp_len):
+            self.mem[a] = 0
+        if self.base <= INSTANCE < self.base + self.code_size:
+            raise RuntimeError("py65c: instance buffer under the code")
+        if is_com:
+            self._put_bytes(CMD_ARGS, to_screen(args) + b"\0")
+        else:
+            self._put_bytes(INSTANCE, to_screen(args) + b"\0")
+        for i in range(slot + 1):
+            self.mem[TASKPARENT + i] = 0              # parent is the shell
+
+        self.screen = Screen()
+        self.lines = list(lines)
+        self.keys = list(keys)
+        self.out = []                  # every character printed, as text
+        self.calls = []
+        self.mallocs = []              # the page count of every kMalloc that succeeded
+        self.frees = []                # the pointer of every kFree
+        self.surface = False
+        self.viewed = None
+        self.exited = False
+        self.min_sp = 0xFF             # the deepest the task's hardware stack has been
+        self.malloc_next = MALLOC_BASE
+        self.malloc_pages_left = MALLOC_PAGES
+
+        jt = jumptable(root)
+        self.names = {a: n for n, a in jt.items()}
+        self.traps = {
+            jt["kPrintChar"]: self.kPrintChar,
+            jt["kNewline"]: self.kNewline,
+            jt["kSyscall"]: self.kSyscall,
+            jt["kGetTaskName"]: self.kGetTaskName,
+            jt["kShareScreen"]: self.kShareScreen,
+            jt["kLockScreen"]: self.kLockScreen,
+            jt["kUnlockScreen"]: self.kUnlockScreen,
+            jt["kAllocScreen"]: self.kAllocScreen,
+            jt["kSwitchView"]: self.kSwitchView,
+            jt["kMalloc"]: self.kMalloc,
+            jt["kFree"]: self.kFree,
+            jt["kStrlen"]: self.kStrlen,
+            jt["kStrcpy"]: self.kStrcpy,
+            jt["kStrcmp"]: self.kStrcmp,
+            jt["kSkipSpaces"]: self.kSkipSpaces,
+            jt["kByteToHex"]: self.kByteToHex,
+            jt["kHexDigit"]: self.kHexDigit,
+            jt["kNibbleToHex"]: self.kNibbleToHex,
+            jt["kReadString"]: self.kReadString,
+            jt["kReadKey"]: self.kReadKey,
+            jt["kScanKeyboard"]: self.kScanKeyboard,
+            jt["kWaitKey"]: self.kReadKey,
+        }
+
+    # --- running --------------------------------------------------------------
+    def run(self, limit=4000000):
+        """Run the task from its entry until its syscall exit; return the screen text."""
+        mpu = self.mpu
+        mpu.pc, mpu.sp, mpu.p = self.base, 0xF7, 0x24
+        steps = 0
+        while not self.exited:
+            steps += 1
+            if steps > limit:
+                raise RuntimeError("py65c: %s still running after %d instructions at $%04X"
+                                   % (self.name, limit, mpu.pc))
+            self._step()
+        return self.screen.text()
+
+    def _step(self):
+        mpu = self.mpu
+        self.min_sp = min(self.min_sp, mpu.sp)
+        trap = self.traps.get(mpu.pc)
+        if trap is not None:
+            trap()
+        elif mpu.pc in self.names:
+            raise RuntimeError("py65c: the kernel call %s ($%04X) is not served here"
+                               % (self.names[mpu.pc], mpu.pc))
+        else:
+            mpu.step()
+
+    def text(self):
+        return self.screen.text()
+
+    # --- machine helpers ------------------------------------------------------
+    def _rts(self):
+        mpu, mem = self.mpu, self.mem
+        lo = mem[0x100 + ((mpu.sp + 1) & 0xFF)]
+        hi = mem[0x100 + ((mpu.sp + 2) & 0xFF)]
+        mpu.sp = (mpu.sp + 2) & 0xFF
+        mpu.pc = ((hi << 8) | lo) + 1
+
+    def _clobber(self, a=True, x=True, y=True, kptr=False, srcptr=False):
+        if a:
+            self.mpu.a = 0x99
+        if x:
+            self.mpu.x = 0x99
+        if y:
+            self.mpu.y = 0x99
+        if kptr:
+            self.mem[KPTR], self.mem[KPTR + 1] = 0x99, 0x99
+        if srcptr:
+            self.mem[SRCPTR], self.mem[SRCPTR + 1] = 0x99, 0x99
+
+    def _cflag(self, v):
+        self.mpu.p = (self.mpu.p | 1) if v else (self.mpu.p & ~1)
+
+    def _zflag(self, v):
+        self.mpu.p = (self.mpu.p | 2) if v else (self.mpu.p & ~2)
+
+    def _rd(self, addr):
+        return self.mem[addr] | self.mem[addr + 1] << 8
+
+    def _wr(self, addr, val):
+        self.mem[addr], self.mem[addr + 1] = val & 0xFF, (val >> 8) & 0xFF
+
+    def _cstr(self, addr, limit=256):
+        out = bytearray()
+        while self.mem[addr] and len(out) < limit:
+            out.append(self.mem[addr])
+            addr += 1
+        return bytes(out)
+
+    def _put_bytes(self, addr, data):
+        for i, b in enumerate(data):
+            self.mem[addr + i] = b
+
+    # --- the screen -----------------------------------------------------------
+    def kPrintChar(self):
+        code = self.mpu.a
+        ch = from_screen(code)
+        self.screen.put(ch)
+        self.out.append(ch)
+        self.mem[KARG] = code
+        self._clobber(kptr=True, srcptr=True)
+        self._rts()
+
+    def kNewline(self):
+        self.screen.newline()
+        self.out.append("\n")
+        self._clobber(kptr=True, srcptr=True)
+        self.mem[KARG] = 0x99
+        self._rts()
+
+    def kAllocScreen(self):
+        self.calls.append(("kAllocScreen", self.mpu.a,
+                           [self.mem[KARG + i] for i in range(4)]))
+        self.surface = True
+        self._cflag(0)
+        self._clobber(kptr=True)
+        self._rts()
+
+    def kSwitchView(self):
+        self.viewed = self.mpu.x
+        self.calls.append(("kSwitchView", self.mpu.x))
+        self._cflag(0)
+        self._clobber(a=True, x=False, y=True, kptr=True)
+        self._rts()
+
+    def kShareScreen(self):
+        self.calls.append(("kShareScreen", self.mpu.x))
+        self._cflag(0)
+        self._clobber(a=True, x=False, y=True)
+        self._rts()
+
+    def kLockScreen(self):
+        self.calls.append(("kLockScreen",))
+        self._clobber(a=True, x=True, y=False)
+        self._rts()
+
+    def kUnlockScreen(self):
+        self.calls.append(("kUnlockScreen",))
+        self._clobber(a=True, x=True, y=False, kptr=True)
+        self._rts()
+
+    def kGetTaskName(self):
+        slot = self.mpu.x
+        self.calls.append(("kGetTaskName", slot))
+        self._put_bytes(NAME_TMP, to_screen(self.name) + b"\0")
+        self._wr(KPTR, NAME_TMP)
+        self.mpu.a = 0x99
+        self._rts()
+
+    # --- input ----------------------------------------------------------------
+    def kReadString(self):
+        buf = self._rd(KPTR)
+        maxlen = self.mpu.x & 0x7F
+        if not self.lines:
+            raise RuntimeError("py65c: the session ran out of scripted input")
+        line = self.lines.pop(0)
+        data = to_screen(line)[:maxlen]
+        for b in data:
+            self.screen.put(from_screen(b))            # the editor echoes as it goes
+        self._put_bytes(buf, data)
+        self.mem[buf + len(data)] = 0
+        self._wr(KPTR, buf + len(data) + 1)
+        self.mpu.y = len(data)
+        self._cflag(0)
+        self._zflag(len(data) == 0)
+        self.mpu.a = 0x99
+        self.mpu.x = 0x99
+        self._rts()
+
+    def kReadKey(self):
+        self.mpu.a = self.keys.pop(0) if self.keys else KEY_RETURN
+        self._clobber(x=True, y=True, a=False)
+        self._rts()
+
+    def kScanKeyboard(self):
+        self.mpu.a = self.keys.pop(0) if self.keys else 0xFF
+        self._clobber(x=True, y=True, a=False)
+        self._rts()
+
+    # --- strings --------------------------------------------------------------
+    def kStrlen(self):
+        self.mpu.a = len(self._cstr(self._rd(KPTR)))
+        self.mpu.y = 0x99                              # X is preserved
+        self._rts()
+
+    def kStrcpy(self):
+        data = self._cstr(self._rd(KPTR))
+        self._put_bytes(self._rd(SRCPTR), data + b"\0")
+        self.mpu.a, self.mpu.y = 0x99, 0x99            # X is preserved
+        self._rts()
+
+    def kStrcmp(self):
+        mode = self.mem[KARG]
+        a, b = self._cstr(self._rd(KPTR)), self._cstr(self._rd(SRCPTR))
+        match = (a == b) if mode == 0 else wildcard_match(a, b)
+        self._zflag(match)
+        self.mpu.a, self.mpu.y = 0x99, 0x99            # X is preserved
+        self._rts()
+
+    def kSkipSpaces(self):
+        p = self._rd(KPTR)
+        while self.mem[p] == 0x20:
+            p += 1
+        self._wr(KPTR, p)
+        self.mpu.a = self.mem[p]
+        self.mpu.y = 0x99                              # X is preserved
+        self._cflag(self.mem[p] == 0)
+        self._rts()
+
+    def kByteToHex(self):
+        v = self.mpu.a
+        dest = self._rd(KPTR)
+        for i, nib in enumerate((v >> 4, v & 0x0F)):
+            self.mem[dest + i] = (0x30 + nib) if nib < 10 else (1 + nib - 10)
+        self._clobber(x=True, y=True, a=True)
+        self._rts()
+
+    def kHexDigit(self):
+        c = self.mpu.a
+        if 0x30 <= c <= 0x39:
+            self.mpu.a = c - 0x30
+            self._cflag(0)
+        elif 0x01 <= c <= 0x06:
+            self.mpu.a = c + 9
+            self._cflag(0)
+        else:
+            self.mpu.a = 0
+            self._cflag(1)
+        self.mpu.y = 0x99                              # X and Y preserved
+        self._rts()
+
+    def kNibbleToHex(self):
+        nib = self.mpu.a & 0x0F
+        self.mpu.a = (0x30 + nib) if nib < 10 else (1 + nib - 10)
+        self._rts()
+
+    # --- memory and the syscalls ----------------------------------------------
+    def kMalloc(self):
+        pages = self.mpu.a
+        if pages == 0 or pages > self.malloc_pages_left:
+            self._cflag(1)
+            self._clobber(y=True)
+            self.mem[KARG] = 0x99
+            self._rts()
+            return
+        block = self.malloc_next
+        self.malloc_next += pages << 8
+        self.malloc_pages_left -= pages
+        self.mallocs.append(pages)
+        self._wr(KPTR, block)
+        self._cflag(0)
+        self._clobber(y=False, kptr=False)             # kPtr is the output
+        self._rts()
+
+    def kFree(self):
+        self.frees.append(self._rd(KPTR))
+        self._cflag(0)
+        self._clobber(y=False, kptr=False)
+        self._rts()
+
+    def kSyscall(self):
+        n = self.mpu.a
+        self.calls.append(("syscall", n))
+        if n == SYS_EXIT:
+            self.exited = True                         # never returns
+            return
+        if n == SYS_GETTID:
+            self.mpu.a, self.mpu.y = self.slot, 0x99   # X is preserved
+        elif n == SYS_YIELD:
+            self.mpu.a, self.mpu.y = 0, 6              # Y = syscall# * 2
+        else:
+            raise RuntimeError("py65c: syscall %d is not served here" % n)
+        self._rts()

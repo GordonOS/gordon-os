@@ -82,6 +82,8 @@ def measure_switch(new):
         ("  priority 2, slice left (svSameTask)", dict(alive=1, prio=2)),
         ("two tasks, focused -> background", dict(alive=2)),
         ("  same, 64-byte ZP window", dict(alive=2, zp_len=64)),
+        ("  same, 196-byte ZP window (cfp)", dict(alive=1, zp_len=196)),
+        ("  same, 196-byte ZP window", dict(alive=2, zp_len=196)),
     ]
     results = {}
     for label, kw in cases:

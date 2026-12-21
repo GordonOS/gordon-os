@@ -52,7 +52,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
-| **§11 C compiler** | a cc65 retarget: KERNAL-free runtime, relinkable image, libc subset | no | a project |
+| **§11 C compiler** | shipped — a host cc65 toolchain and a runtime in `src/clib`; no kernel bytes | done | a third way to write a task, with every kernel entry and library reachable from C |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **F2 Ultimate** | a UCI helper and two command options (`sync`, `time ult`); **0 kernel bytes** | yes — command tasks only; untestable without a C64 Ultimate beyond a mock | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
@@ -544,65 +544,38 @@ host tools are part of the change.
 
 ### 11. A C compiler
 
-> **Plan:** [plans/c-compiler.md](plans/c-compiler.md) — the design, the measured bounds, the
-> phases and the decisions to make.
+**Status: built.** A C task is an ordinary GordonOS task binary, compiled on the host by
+cc65 and written by `tools/cc-build.py`: header, code body at file offset 256, derived
+high-byte fixup table, and a `libMask` derived from the link. The runtime is `src/clib/`, the
+complete binding table is `src/clib/gos.spec` (114 kernel entries, 12 syscalls, 56 library
+call rows — 26 alias, 88 shim, 0 unbound), and every library has a C demo. The guide is
+[c.md](c.md); the plan that built it is retired to
+`Documents/GordonOSPlans/c-compiler.md`.
 
-**Effort:** Hard — a toolchain retarget, not a kernel change
+**What shipped.**
 
-**Want.** Write a task in C, build it to a relocatable `.tsk`, run it.
+- **A KERNAL-free runtime.** `crt0.s`, `args.s`, `start.c`, `write.s`/`read.c`, `charset.s`,
+  `conv.s`, `heap.s`, `printf.s`, `fp.c`/`fp.s` — the C software stack lives in the
+  instance buffer (`dataSize`), zero page in the task's own window (`$02/$40`; `cfp` uses
+  `$02/$C4` for `fp.lib`'s window), and allocation is `kMalloc`/`kFree`.
+- **A relocatable task, not a PRG.** The three-link derivation (`origin+256`, `+$100`,
+  `+$200`) and `--selftest` enforce position independence; the output passes
+  `check-task-headers.py` and `check-pool-budget.ps1` and is seeded in the REU image.
+- **`fp.lib` from C** as `gos_float` (a five-byte struct) and `gos_fp_from_int`/`_add`/
+  `_sub`/`_mul`/`_div`/`_cmp`/`_to_int`/`_neg`/`_pi` over `kFpCall`. There is still no C
+  `float`/`double` keyword: cc65 has none, and the five-byte value is explicit.
+- **The libc.** cc65's `none.lib` supplies `string.h`, `ctype.h`, `stdlib.h` and
+  `sprintf`/`snprintf`; the runtime supplies the `_write`/`_read` hooks, `malloc`/`free`,
+  `initmainargs`/`crt0`, and a faithful hand-written 6502 `printf` (1,235 B, against cc65's
+  ~1.7 KB chain). A printing `hello` is **2,787 B = 11 code pages** (12 in the pool budget
+  with the lazy `screen.lib`).
+- **Seventeen C demos**, one per library plus the `.tsk` and stdio proofs, all in
+  `tools/tasks.json` with `lang: "c"`.
 
-**What already ships.** Everything a retarget needs on this side: EhBASIC as the only
-high-level language in the image; `fp.lib` as the float engine (five-byte values, 26 opcodes
-behind one `kFpCall` dispatcher — [lib-fp.md](lib-fp.md)); a task ABI with a 256-byte header
-and a **derived** fixup table (the pipeline assembles each task at three shifted bases and
-diffs which bytes moved — `tools/assemble-tasks.asm`, `tools/gen-fixups.asm`, and
-[writing-relocatable-tasks.md](writing-relocatable-tasks.md)); a pool budget checker
-(`tools/check-pool-budget.ps1`, 115 pages, `basic` at 105); and lazy library loading with a
-cold stub, which is how a libc would have to enter. There is no C toolchain in the tree today.
-
-**What is missing.** A compiler plus four pieces of runtime:
-
-1. **A KERNAL-free runtime.** Every C64 C runtime calls the ROM: `$FFxx` vectors, the
-   zero-page pointer block, the `$0100` stack. None of that exists here — `$FFxx` is RAM and
-   the kernel's own API, zero page is per task and DMA-preserved, and each task has a 256-byte
-   stack. Startup, console I/O and allocation have to be re-expressed on the syscalls
-   ([syscall.md](syscall.md)), the screen routines ([kernel.md](kernel.md)), `kMalloc` and
-   [fsread.lib + fswrite.lib](lib-filesys.md).
-2. **A relocatable task, not a PRG.** The output must carry the header and be re-linkable at
-   the pool's base — which is exactly what the derived-fixup pipeline already requires of
-   assembly tasks. A `ld65` configuration plus a `crt0` that ends in the task entry contract
-   is where that lands.
-3. **Float on `fp.lib`.** cc65 documents no `float`/`double` at all, and the others bring
-   their own arithmetic; this OS already has a better answer — map C `float` onto the
-   library's five-byte value and make the operators opcode calls.
-4. **A small libc.** A header of wrappers over the jump table plus a libc subset small enough
-   that a *hello world* does not cost thirty resident pages.
-
-**What it buys.** A second language for the tasks that are painful in assembly (parsers,
-number formatting, anything with data structures) — and, with `fp.lib`, floating point that
-agrees with BASIC instead of a second soft-float implementation.
-
-**Caveats.**
-
-- **The 256-byte task stack is the hard limit.** C code uses the stack for locals, spills and
-  call frames; a recursive function or a modest local array will not fit. Any C runtime needs
-  either a bigger per-task stack (a kernel change: the stack image is 256 B per slot in the
-  REU) or a documented "no large locals, no deep recursion" rule — a language subset, in
-  effect.
-- **cc65's own C64 runtime is the wrong runtime** (KERNAL + `$0100` stack + zero page). The
-  port is the work, not the compiler install, and the toolchain would then be two assemblers
-  in one build (KickAssembler for the kernel, `ca65`/`ld65` for C tasks).
-- **Licences**: cc65 is zlib (fine); Oscar64 is GPL-3.0, and this tree is GPL-2.0-*or-later*,
-  so linking its runtime into a task is permitted but makes that task GPL-3.0 — a decision,
-  not a detail. llvm-mos is the most capable and by far the largest. SubC has no 6502 back
-  end, so choosing it means writing one.
-- A libc in the pool competes with `basic`'s ten-page margin: it must be **lazy**, and the
-  first thing to prove is that a compiled hello-world is smaller than the assembly
-  equivalent — otherwise the toolchain is a hobby, not a capability.
-
-**Room today.** Zero kernel bytes. The work is a host toolchain plus a runtime that lives in
-a library and in task code; the pool — 115 pages, with `basic` on margin 10 — is the budget that
-decides whether it is usable.
+**What is still a limit, not a work item.** A C program cannot recurse deeply (the hardware
+stack is 247 bytes from SP `$F7`; a `printf` reaches `$E1`, recorded by
+`tests/py65/c_task_load.py`), a C task is single-instance, and `.c` files stay host files —
+there is no C font and no compiler on the machine.
 
 ### 12. Floating point in GordonProlog
 
@@ -1053,7 +1026,7 @@ the ids do not sort.
 | **7** | Ultimate persistence and clock (F2) | 0 kernel bytes; command tasks and a mock-tested UCI helper | Two long-standing gaps; the Command Interface documents both, and only a run on a C64 Ultimate confirms them |
 | **8** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **9** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **10** | A C compiler (§11) | a toolchain retarget | cc65 is the candidate; `float` lands on `fp.lib`; the work is the runtime, the relinkable image and the libc subset |
+| **10** | A C compiler (§11) | **done** | Shipped as a host cc65 toolchain, `src/clib/` runtime and `tools/cc-build.py` — see [c.md](c.md) |
 | **11** | Floating point in GordonProlog (§12) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
 | **12** | A deeper `edit` history (§9) | 0 kernel bytes; more REU stack files or an eviction pass | Undo and redo are built; this keeps history across a step bigger than 32 KB |
 | **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other twelve changed |

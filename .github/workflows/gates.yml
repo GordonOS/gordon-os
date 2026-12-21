@@ -93,6 +93,12 @@ jobs:
 
       - name: every library entry a task calls is in its libMask
         run: python3 tools/check-lib-declares.py
+
+      - name: the C binding table and its generated header/source are current
+        run: python3 tools/gen-clib.py -Check
+
+      - name: the C task fixup derivation refuses non-relocatable bytes
+        run: python3 tools/cc-build.py --selftest
       - name: the VICE smoke golden's dir figures match the seeded image
         run: python3 tools/check-smoke-golden.py
 

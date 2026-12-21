@@ -7,6 +7,8 @@
 #ifndef GORDONOS_H
 #define GORDONOS_H
 
+#include <gordonos_extra.h>
+
 /* --- syscalls (src/kernel/syscalls.inc) --- */
 #define SYS_EXIT           0
 #define SYS_SPAWN          1
@@ -53,29 +55,30 @@ void __fastcall__ kScrollRegionDown(void);
 void __fastcall__ kEnableCursor(void);
 void __fastcall__ kDisableCursor(void);
 void __fastcall__ kBlinkReset(void);
-unsigned char __fastcall__ kGetCursorOn(void);
 void __fastcall__ kCsrBoth(unsigned char on);
 void __fastcall__ kSetCharShadow(unsigned char on);
 void __fastcall__ kSetTextColor(unsigned char colour);
 void __fastcall__ kSetCursorColor(unsigned char colour);
-unsigned char __fastcall__ kScanKeyboard(void);
-unsigned char __fastcall__ kReadKey(void);
-unsigned char __fastcall__ kWaitKey(void);
-unsigned char __fastcall__ kHexDigit(unsigned char c);
-unsigned char __fastcall__ kNibbleToHex(unsigned char n);
-unsigned char __fastcall__ kRandom(void);
+void __fastcall__ kFreeBitmap(void);
 void __fastcall__ kLockScreen(void);
 void __fastcall__ kUnlockScreen(void);
 void __fastcall__ kFreeScreen(void);
 unsigned int __fastcall__ kGetScrollRegion(void);
+void __fastcall__ kFillColorRam(unsigned char colour);
 void __fastcall__ kReuFormat(void);
 void __fastcall__ kDynFree(unsigned char id);
+unsigned char __fastcall__ kSyscall(unsigned char n);
+void __fastcall__ kLibHold(unsigned char keepMask);
+void __fastcall__ kClearBitmap(unsigned char fill);
+void __fastcall__ kFillMatrix(unsigned char value);
+void __fastcall__ kSpriteVOff(void);
 void __fastcall__ kSidHush(void);
 
 /* --- a shim in src/clib/shims.s --- */
 void kPrintString(const char *s);
 void __fastcall__ kSetCursor(unsigned char col, unsigned char row);
 unsigned int kGetCursor(void);
+unsigned char __fastcall__ kGetCursorOn(void);
 const void *kCursorAddr(void);
 unsigned char __fastcall__ kCharAt(unsigned char col, unsigned char row);
 void __fastcall__ kReadRow(void *dest, unsigned char row);
@@ -84,15 +87,24 @@ void kPrintGlyph(const unsigned char *glyph);
 void __fastcall__ kPrintGlyphAt(unsigned char col, unsigned char row, const unsigned char *glyph);
 void __fastcall__ kBlitChar(unsigned char c, unsigned char col, unsigned char row);
 void __fastcall__ kBlitCharRev(unsigned char c, unsigned char col, unsigned char row);
+unsigned char __fastcall__ kScanKeyboard(void);
+unsigned char __fastcall__ kReadKey(void);
+unsigned char __fastcall__ kWaitKey(void);
+int __fastcall__ kReadString(char *buf, unsigned char maxLen); /* 0..maxLen chars, or -(request code); buf is converted to ASCII */
 unsigned char kStrlen(const char *s);
 void __fastcall__ kStrcpy(char *src, char *dst);
 unsigned char __fastcall__ kStrcmp(unsigned char mode, const char *a, const char *b);
+const char *kSkipSpaces(const char *s);
 void __fastcall__ kByteToHex(unsigned char v, char *dest);
 unsigned char __fastcall__ kByteToDec(unsigned char v, char *dest);
+unsigned char __fastcall__ kHexDigit(unsigned char c);
+unsigned char __fastcall__ kNibbleToHex(unsigned char n);
 void *kMalloc(unsigned char pages);
 void kFree(void *p);
+unsigned char __fastcall__ kAllocBitmap(unsigned char mode, unsigned char border, unsigned char bg0, unsigned char bg1, unsigned char bg2);
 unsigned __fastcall__ kMul16(unsigned a, unsigned b);
 unsigned __fastcall__ kDiv16(unsigned dividend, unsigned divisor);
+unsigned char __fastcall__ kRandom(void);
 void __fastcall__ kGetTime(unsigned char *t);
 void __fastcall__ kSetTime(const unsigned char *t);
 void __fastcall__ kPrintTime(unsigned char col, unsigned char row);
@@ -102,5 +114,54 @@ unsigned char __fastcall__ kSetScrollRegion(unsigned char top, unsigned char bot
 void kSwitchView(unsigned char slot);
 void kViewScreen(unsigned char slot);
 unsigned char kShareScreen(unsigned char slot);
+unsigned char kTakeScreenOwnership(unsigned char slot); /* 0 ok, 1 no owned screen */
+unsigned char __fastcall__ kSetGfxMode(unsigned char mode); /* 0 ok, 1 rejected */
+unsigned char kSurfDisplayed(unsigned char slot); /* 1 displayed, 0 background */
+void __fastcall__ kReuToC64(void *dest, unsigned reuAddr, unsigned char reuBank, unsigned len);
+void __fastcall__ kReuFromC64(const void *src, unsigned reuAddr, unsigned char reuBank, unsigned len);
+void __fastcall__ kReuFillC64(void *dest, unsigned char value, unsigned len);
+void __fastcall__ kReuFillReu(unsigned reuAddr, unsigned char reuBank, unsigned char value, unsigned len);
+unsigned char __fastcall__ kReuDirEntry(unsigned index, char *name, gos_dir_entry *ent); /* 0 ok; name is converted to ASCII */
+unsigned char __fastcall__ kReuSave(const char *name, const void *start, const void *end);
+unsigned char __fastcall__ kReuLoad(void *dest, const char *name, unsigned *size);
+unsigned char kReuDelete(const char *name);
+unsigned char __fastcall__ kReuRename(const char *oldName, const char *newName);
+unsigned char __fastcall__ kReuCreate(const char *name, unsigned size);
+unsigned char __fastcall__ kReuOpen(const char *name, gos_file_record *rec);
+unsigned char __fastcall__ kReuReadAt(const gos_file_record *rec, unsigned pos, unsigned len, void *dest, unsigned *actual);
+unsigned char __fastcall__ kReuWriteAt(const gos_file_record *rec, unsigned pos, unsigned len, const void *src);
+void __fastcall__ kReuDirPageDma(unsigned char page, unsigned char write);
+unsigned char __fastcall__ kReuCmpName(unsigned char offset, const char *name); /* 0 match; expects the page in GOS_REU_DIRBUF */
+unsigned char __fastcall__ kReuFindFile(const char *name, gos_file_info *info);
+void __fastcall__ kReuDmaRange(void *dest, unsigned long offset, unsigned len);
+int __fastcall__ kDynLoad(const char *command, unsigned char ramPages); /* slot >= 0, or -(error code) - 1 */
+void __fastcall__ kPlot(unsigned x, unsigned char y, unsigned char colour);
+void __fastcall__ kLine(unsigned x1, unsigned char y1, unsigned x2, unsigned char y2, unsigned char colour);
+void __fastcall__ kBox(unsigned x, unsigned char y, unsigned width, unsigned char height, unsigned char colour);
+void __fastcall__ kFillBox(unsigned x, unsigned char y, unsigned width, unsigned char height, unsigned char colour);
+void __fastcall__ kCircle(unsigned cx, unsigned char cy, unsigned char radius, unsigned char colour);
+void __fastcall__ kEllipse(unsigned cx, unsigned char cy, unsigned char rx, unsigned char ry, unsigned char colour);
+void __fastcall__ kFloodFill(unsigned x, unsigned char y, unsigned char colour);
+int __fastcall__ kGetPixel(unsigned x, unsigned char y); /* pixel value, or -1 off-screen / no surface */
+void __fastcall__ kSetGfxColor(unsigned char selector, unsigned char value);
+void __fastcall__ kGfxChar(unsigned x, unsigned char y, unsigned char ch, unsigned char colour); /* ch is ASCII */
+void __fastcall__ kGfxString(unsigned x, unsigned char y, const char *s, unsigned char colour);
+unsigned char __fastcall__ kSpriteSheet(unsigned char sprite, const char *name);
+unsigned char __fastcall__ kSpriteFrame(unsigned char sprite, unsigned char frame);
+unsigned char __fastcall__ kSpritePos(unsigned char sprite, unsigned x, unsigned char y);
+unsigned char kSpriteCollide(unsigned int *masks); /* 0 ok: *masks = bg << 8 | sprite-sprite */
+unsigned char __fastcall__ kSpriteReg(unsigned char offset, unsigned char value);
+unsigned char __fastcall__ kSpriteVPos(unsigned char vsprite, unsigned x, unsigned char y);
+unsigned char __fastcall__ kSpriteVLook(unsigned char vsprite, unsigned char colour, unsigned char image);
+unsigned char __fastcall__ kSpriteVHide(unsigned char vsprite);
+unsigned char kSpriteVUpdate(void *hook);
+int __fastcall__ kMouseCall(unsigned char opcode, gos_mouse *m); /* READ: >=0 buttons, fills *m; -1 refused */
+int __fastcall__ kJoyCall(unsigned char opcode, unsigned char port); /* bits held, or -1 error */
+unsigned char kSidPlay(const gos_sid_play *cfg);
+unsigned char __fastcall__ kIpcPost(unsigned char channel, unsigned char value, const void *src);
+int __fastcall__ kIpcPick(unsigned char channel, void *dest); /* byte/length, or -1 empty */
+unsigned char kOvInit(void *block);
+unsigned char __fastcall__ kOvChange(unsigned char overlay, void *block);
+unsigned __fastcall__ kFpCall(unsigned char opcode); /* A = result/error, X = status (0 ok, 1 error) */
 
 #endif /* GORDONOS_H */

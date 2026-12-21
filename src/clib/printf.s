@@ -1,0 +1,803 @@
+; ==========================================
+;  printf.s -- the C runtime's printf
+; ==========================================
+;  One hand-written 6502 formatter in place of cc65's printf chain. Output
+;  goes through gos_to_screen + kPrintChar, and '\n' through kNewline, the
+;  same edge _write uses.
+;
+;  Variadic cdecl: on entry Y is the bytes pushed for the call and c_sp points
+;  at the lowest address (the last-pushed argument). The format pointer is at
+;  c_sp + Y - 2; the first variadic argument ends just below it, and ptr2
+;  walks down as the format names each argument's size (2, or 4 for %l).
+;
+;  Format: %d %i %u %o %x %X %c %s %p %%, flags - + space 0 #, width and
+;  precision (digits or *), and the l modifier. Width and precision are 8-bit
+;  (saturating at 255), which is the range a screen line can use.
+
+.import _gos_kPrintChar, _gos_kNewline, _gos_to_screen
+.importzp c_sp, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, tmp3, tmp4
+
+.export _printf
+
+; hot state in cc65's zero-page scratch (tmp/ptr are free across our asm
+; helpers and kernel calls; the kernel never touches the task's ZP window)
+pfFl    = tmp1
+pfW     = tmp2
+pfP     = tmp3
+pfLen   = tmp4
+pfTmp   = ptr4
+pfCh    = ptr4+1
+
+F_LEFT  = $01
+F_PLUS  = $02
+F_SPACE = $04
+F_ZERO  = $08
+F_HASH  = $10
+F_LONG  = $20
+
+.segment "ZEROPAGE"
+pfY:        .res 1
+pfCount:    .res 2
+pfPadZ:     .res 1
+pfWPad:     .res 1
+pfSign:     .res 1
+pfPfxLen:   .res 1
+pfPfx:      .res 2
+pfVal:      .res 4
+pfBuf:      .res 12
+pfBase:     .res 1
+pfRem:      .res 1
+pfLower:    .res 1
+pfIdx:      .res 1
+pfLen2:     .res 1
+pfPtr:      .res 2
+pfTotal:    .res 1
+
+.segment "CODE"
+
+; --- A = ASCII char: send it, counting one ------------------------------------
+pfPutA:
+    cmp #$0A
+    beq pfPutNL
+    jsr _gos_to_screen
+    jsr _gos_kPrintChar
+    jmp pfCountInc
+pfPutNL:
+    jsr _gos_kNewline
+pfCountInc:
+    inc pfCount
+    bne pfPutADone
+    inc pfCount+1
+pfPutADone:
+    rts
+
+; --- advance the format cursor (A unchanged) ----------------------------------
+pfAdv:
+    inc ptr1
+    bne pfAdvDone
+    inc ptr1+1
+pfAdvDone:
+    rts
+
+; --- pfCh = char repeated pfTmp times -----------------------------------------
+pfRepeat:
+    lda pfTmp
+    beq pfRepDone
+    dec pfTmp
+    lda pfCh
+    jsr pfPutA
+    jmp pfRepeat
+pfRepDone:
+    rts
+
+; --- A = count, X = char: repeat it -------------------------------------------
+pfPad:
+    stx pfCh
+    sta pfTmp
+    jmp pfRepeat
+
+; --- fetch an argument: A = size; ptr3 = its address, ptr2 advanced -----------
+pfGetArg:
+    sta pfTmp
+    lda ptr2
+    sec
+    sbc pfTmp
+    sta ptr2
+    sta ptr3
+    bcs pfGaDone
+    dec ptr2+1
+    dec ptr3+1
+pfGaDone:
+    lda ptr2+1
+    sta ptr3+1
+    rts
+
+; --- A = size: load that many bytes into pfVal (high bytes zero) --------------
+pfLoadN:
+    jsr pfGetArg
+    lda #0
+    sta pfVal
+    sta pfVal+1
+    sta pfVal+2
+    sta pfVal+3
+    ldy pfTmp
+pfLnCopy:
+    dey
+    lda (ptr3),y
+    sta a:pfVal,y
+    tya
+    bne pfLnCopy
+    rts
+
+pfLoad16:
+    lda #2
+    jmp pfLoadN
+
+pfLoad32:
+    lda #4
+    jmp pfLoadN
+
+pfLoadU:
+    lda pfFl
+    and #F_LONG
+    beq pfLoad16
+    jmp pfLoad32
+
+
+pfNeg32:
+    lda pfVal
+    eor #$FF
+    clc
+    adc #1
+    sta pfVal
+    lda pfVal+1
+    eor #$FF
+    adc #0
+    sta pfVal+1
+    lda pfVal+2
+    eor #$FF
+    adc #0
+    sta pfVal+2
+    lda pfVal+3
+    eor #$FF
+    adc #0
+    sta pfVal+3
+    rts
+
+; --- 32-bit pfVal / pfBase -> pfVal = quotient, pfRem = remainder -------------
+pfDivBase:
+    lda #0
+    sta pfRem
+    ldx #32
+pfDbLoop:
+    asl pfVal
+    rol pfVal+1
+    rol pfVal+2
+    rol pfVal+3
+    lda pfRem
+    rol a
+    sta pfRem
+    cmp pfBase
+    bcc pfDbNoSub
+    sec
+    sbc pfBase
+    sta pfRem
+    inc pfVal
+pfDbNoSub:
+    dex
+    bne pfDbLoop
+    rts
+
+; --- A = base: convert pfVal to digits in pfBuf (least significant first) -----
+pfConvNum:
+    sta pfBase
+    lda #0
+    sta pfLen
+pfCvLoop:
+    lda pfVal
+    ora pfVal+1
+    ora pfVal+2
+    ora pfVal+3
+    beq pfCvDone
+    jsr pfDivBase
+    ldy pfLen
+    lda pfRem
+    cmp #10
+    bcc pfCvDig
+    clc
+    adc #('A'-10)
+    ldx pfLower
+    beq pfCvStore
+    ora #$20
+    jmp pfCvStore
+pfCvDig:
+    ora #$30
+pfCvStore:
+    sta pfBuf,y
+    inc pfLen
+    jmp pfCvLoop
+pfCvDone:
+    rts
+
+; --- print the converted number with sign, prefix, precision and width --------
+pfNumTail:
+    lda #0
+    sta pfPadZ
+    lda pfP
+    cmp #$FF
+    beq pfNtNoPrec
+    sec
+    sbc pfLen
+    bcs pfNtHavePrec
+    lda #0
+pfNtHavePrec:
+    sta pfPadZ
+    jmp pfNtPrecDone
+pfNtNoPrec:
+    lda pfLen
+    bne pfNtPrecDone
+    lda #'0'
+    sta pfBuf
+    inc pfLen
+pfNtPrecDone:
+    lda pfBase
+    cmp #8
+    bne pfNtNotOct
+    lda pfFl
+    and #F_HASH
+    beq pfNtNotOct
+    lda pfLen
+    bne pfNtOctLen
+    lda #'0'
+    sta pfBuf
+    lda #1
+    sta pfLen
+    jmp pfNtNotOct
+pfNtOctLen:
+    ldy pfLen
+    dey
+    lda pfBuf,y
+    cmp #'0'
+    beq pfNtNotOct
+    lda pfPadZ
+    bne pfNtNotOct
+    inc pfPadZ
+pfNtNotOct:
+    lda pfLen
+    clc
+    adc pfPadZ
+    bcs pfNtTotMax
+    ldx pfSign
+    beq pfNtNoSgn
+    clc
+    adc #1
+    bcs pfNtTotMax
+pfNtNoSgn:
+    clc
+    adc pfPfxLen
+    bcs pfNtTotMax
+    jmp pfNtTotOk
+pfNtTotMax:
+    lda #255
+pfNtTotOk:
+    sta pfTotal
+    lda pfW
+    sec
+    sbc pfTotal
+    bcs pfNtWOk
+    lda #0
+pfNtWOk:
+    sta pfWPad
+    lda #0
+    sta pfIdx
+    lda pfFl
+    and #(F_LEFT | F_ZERO)
+    cmp #F_ZERO
+    bne pfNtPadSp
+    lda pfP
+    cmp #$FF
+    bne pfNtPadSp
+    inc pfIdx
+pfNtPadSp:
+    lda pfFl
+    and #F_LEFT
+    bne pfNtNoLead
+    lda pfIdx
+    bne pfNtNoLead
+    lda pfWPad
+    ldx #' '
+    jsr pfPad
+pfNtNoLead:
+    lda pfSign
+    beq pfNtNoSign2
+    jsr pfPutA
+pfNtNoSign2:
+    lda pfPfxLen
+    beq pfNtNoPfx
+    lda pfPfx
+    jsr pfPutA
+    lda pfPfxLen
+    cmp #2
+    bne pfNtNoPfx
+    lda pfPfx+1
+    jsr pfPutA
+pfNtNoPfx:
+    lda pfIdx
+    beq pfNtNoZpad
+    lda pfWPad
+    ldx #'0'
+    jsr pfPad
+pfNtNoZpad:
+    lda pfPadZ
+    ldx #'0'
+    jsr pfPad
+    lda pfLen
+    beq pfNtNoDigits
+    sta pfIdx
+pfNtDigLoop:
+    dec pfIdx
+    ldy pfIdx
+    lda pfBuf,y
+    jsr pfPutA
+    lda pfIdx
+    bne pfNtDigLoop
+pfNtNoDigits:
+    lda pfFl
+    and #F_LEFT
+    beq pfNtDone
+    lda pfWPad
+    ldx #' '
+    jsr pfPad
+pfNtDone:
+    jmp pfLoop
+
+
+; --- parse decimal digits at ptr1 -> A = value (saturating 255), ptr1 advanced ----
+pfParseNum:
+    lda #0
+    sta pfTmp
+pfPnLoop:
+    ldy #0
+    lda (ptr1),y
+    cmp #'0'
+    bcc pfPnDone
+    cmp #':'
+    bcs pfPnDone
+    sec
+    sbc #'0'
+    sta pfIdx
+    lda pfTmp
+    cmp #26
+    bcs pfPnSat
+    asl a
+    sta pfLen2
+    asl a
+    asl a
+    clc
+    adc pfLen2
+    bcs pfPnSat
+    clc
+    adc pfIdx
+    bcs pfPnSat
+    sta pfTmp
+    jmp pfPnNext
+pfPnSat:
+    lda #255
+    sta pfTmp
+pfPnNext:
+    jsr pfAdv
+    jmp pfPnLoop
+pfPnDone:
+    lda pfTmp
+    rts
+
+; ==========================================
+;  printf -- variadic cdecl entry
+; ==========================================
+_printf:
+    sty pfY
+    lda c_sp
+    clc
+    adc pfY
+    sta ptr2
+    lda c_sp+1
+    adc #0
+    sta ptr2+1
+    sec
+    lda ptr2
+    sbc #2
+    sta ptr2
+    bcs pfTopOk
+    dec ptr2+1
+pfTopOk:
+    ldy #1
+    lda (ptr2),y
+    sta ptr1+1
+    dey
+    lda (ptr2),y
+    sta ptr1
+    lda #0
+    sta pfCount
+    sta pfCount+1
+pfLoop:
+    ldy #0
+    lda (ptr1),y
+    bne pfLoopGo
+    jmp pfEnd
+pfLoopGo:
+    jsr pfAdv
+    cmp #'%'
+    bne pfLoopOut
+    jmp pfConv
+pfLoopOut:
+    jsr pfPutA
+    jmp pfLoop
+pfEnd:
+    lda c_sp
+    clc
+    adc pfY
+    sta c_sp
+    lda c_sp+1
+    adc #0
+    sta c_sp+1
+    lda pfCount
+    ldx pfCount+1
+    rts
+
+pfConv:
+    lda #0
+    sta pfFl
+    sta pfW
+    sta pfSign
+    sta pfPfxLen
+    sta pfLower
+    lda #$FF
+    sta pfP
+pfFlags:
+    ldy #0
+    lda (ptr1),y
+    beq pfFlEndJ
+    ldx #0
+pfFlLoop:
+    cmp pfFlagTbl,x
+    beq pfFlagHit
+    inx
+    inx
+    ldy pfFlagTbl,x
+    bne pfFlLoop
+    jmp pfWidth
+pfFlagHit:
+    lda pfFlagTbl+1,x
+    ora pfFl
+    sta pfFl
+    jsr pfAdv
+    jmp pfFlags
+pfFlEndJ:
+    jmp pfEnd
+
+
+pfWidth:
+    ldy #0
+    lda (ptr1),y
+    beq pfFlEndJ
+    cmp #'*'
+    bne pfW1
+    jsr pfAdv
+    jsr pfLoad16
+    lda pfVal+1
+    bpl pfWStarPos
+    lda pfFl
+    ora #F_LEFT
+    sta pfFl
+    lda #0
+    sec
+    sbc pfVal
+    sta pfW
+    jmp pfWidthDone
+pfWStarPos:
+    lda pfVal
+    sta pfW
+    jmp pfWidthDone
+pfW1:
+    cmp #'0'
+    bcc pfWidthDone
+    cmp #':'
+    bcs pfWidthDone
+    jsr pfParseNum
+    sta pfW
+pfWidthDone:
+    ldy #0
+    lda (ptr1),y
+    cmp #'.'
+    beq pfDotGo
+    jmp pfLenMod
+pfDotGo:
+    jsr pfAdv
+    lda #0
+    sta pfP
+    ldy #0
+    lda (ptr1),y
+    cmp #'*'
+    bne pfP1
+    jsr pfAdv
+    jsr pfLoad16
+    lda pfVal+1
+    bpl pfPStarPos
+    lda #$FF
+    sta pfP
+    jmp pfLenMod
+pfPStarPos:
+    lda pfVal
+    sta pfP
+    jmp pfLenMod
+pfP1:
+    cmp #'0'
+    bcc pfLenMod
+    cmp #':'
+    bcs pfLenMod
+    jsr pfParseNum
+    sta pfP
+pfLenMod:
+    ldy #0
+    lda (ptr1),y
+    cmp #'l'
+    bne pfSpec
+    lda pfFl
+    ora #F_LONG
+    sta pfFl
+    jsr pfAdv
+pfSpec:
+    ldy #0
+    lda (ptr1),y
+    bne pfSpecGo
+    jmp pfEnd
+pfSpecGo:
+    jsr pfAdv
+    ldx #0
+pfSpLoop:
+    cmp pfSpecTbl,x
+    beq pfSpHit
+    inx
+    inx
+    inx
+    ldy pfSpecTbl,x
+    bne pfSpLoop
+    jsr pfPutA
+    jmp pfLoop
+pfSpHit:
+    lda pfSpecTbl+1,x
+    sta ptr3
+    lda pfSpecTbl+2,x
+    sta ptr3+1
+    jmp (ptr3)
+
+
+pfSpecPct:
+    lda #'%'
+    jsr pfPutA
+    jmp pfLoop
+
+pfSpecC:
+    jsr pfLoad16
+    lda pfFl
+    and #F_LEFT
+    bne pfCPrint
+    lda pfW
+    beq pfCPrint
+    sec
+    sbc #1
+    ldx #' '
+    jsr pfPad
+pfCPrint:
+    lda pfVal
+    jsr pfPutA
+    lda pfFl
+    and #F_LEFT
+    beq pfCDone
+    lda pfW
+    beq pfCDone
+    sec
+    sbc #1
+    ldx #' '
+    jsr pfPad
+pfCDone:
+    jmp pfLoop
+
+pfSpecS:
+    jsr pfLoad16
+    lda pfVal
+    sta pfPtr
+    lda pfVal+1
+    sta pfPtr+1
+    ldy #0
+pfSLoop:
+    lda (pfPtr),y
+    beq pfSDone
+    cpy pfP
+    beq pfSDone
+    iny
+    bne pfSLoop
+pfSDone:
+    sty pfLen2
+    lda pfFl
+    and #F_LEFT
+    bne pfSPrint
+    lda pfW
+    sec
+    sbc pfLen2
+    bcc pfSPrint
+    beq pfSPrint
+    ldx #' '
+    jsr pfPad
+pfSPrint:
+    lda pfPtr
+    sta ptr3
+    lda pfPtr+1
+    sta ptr3+1
+    lda pfLen2
+    sta pfIdx
+    beq pfSAfter
+pfSPrintLoop:
+    ldy #0
+    lda (ptr3),y
+    jsr pfPutA
+    inc ptr3
+    bne pfSin1
+    inc ptr3+1
+pfSin1:
+    dec pfIdx
+    bne pfSPrintLoop
+pfSAfter:
+    lda pfFl
+    and #F_LEFT
+    beq pfSDone2
+    lda pfW
+    sec
+    sbc pfLen2
+    bcc pfSDone2
+    beq pfSDone2
+    ldx #' '
+    jsr pfPad
+pfSDone2:
+    jmp pfLoop
+
+; --- A = base: shared tail for every numeric conversion ------------------------
+; The caller has set pfSign and pfLower; pfConvNum stores the base.
+pfNumGo:
+    sta pfBase
+    jsr pfConvNum
+    jmp pfNumTail
+
+pfSpecD:
+    jsr pfLoadU
+    lda pfFl
+    and #F_LONG
+    bne pfDSigned
+    lda pfVal+1
+    bpl pfDSignFlags
+    lda #$FF
+    sta pfVal+2
+    sta pfVal+3
+    jmp pfDNeg
+pfDSigned:
+    lda pfVal+3
+    bpl pfDSignFlags
+pfDNeg:
+    jsr pfNeg32
+    lda #'-'
+    sta pfSign
+    jmp pfDConv
+pfDSignFlags:
+    lda pfFl
+    and #F_PLUS
+    beq pfDSpace
+    lda #'+'
+    sta pfSign
+    jmp pfDConv
+pfDSpace:
+    lda pfFl
+    and #F_SPACE
+    beq pfDConv
+    lda #' '
+    sta pfSign
+pfDConv:
+    lda #0
+    sta pfLower
+    lda #10
+    jmp pfNumGo
+
+pfSpecU:
+    jsr pfLoadU
+    lda #0
+    sta pfLower
+    sta pfSign
+    lda #10
+    jmp pfNumGo
+
+pfSpecO:
+    jsr pfLoadU
+    lda #0
+    sta pfLower
+    sta pfSign
+    lda #8
+    jmp pfNumGo
+
+pfSpecX:
+    jsr pfLoadU
+    lda #0
+    sta pfSign
+    lda #1
+    sta pfLower
+    jmp pfHexGo
+
+pfSpecXU:
+    jsr pfLoadU
+    lda #0
+    sta pfLower
+    sta pfSign
+pfHexGo:
+    lda pfFl
+    and #F_HASH
+    beq pfSHexNoPfx
+    lda pfVal
+    ora pfVal+1
+    ora pfVal+2
+    ora pfVal+3
+    beq pfSHexNoPfx
+    lda #'0'
+    sta pfPfx
+    lda pfLower
+    beq pfSHexUpper
+    lda #'x'
+    jmp pfSHexSet
+pfSHexUpper:
+    lda #'X'
+pfSHexSet:
+    sta pfPfx+1
+    lda #2
+    sta pfPfxLen
+pfSHexNoPfx:
+    lda #16
+    jmp pfNumGo
+
+pfSpecP:
+    jsr pfLoad16
+    lda #0
+    sta pfSign
+    lda #1
+    sta pfLower
+    lda #'0'
+    sta pfPfx
+    lda #'x'
+    sta pfPfx+1
+    lda #2
+    sta pfPfxLen
+    lda pfP
+    cmp #$FF
+    bne pfPHavePrec
+    lda #4
+    sta pfP
+pfPHavePrec:
+    lda #16
+    jmp pfNumGo
+
+pfFlagTbl:
+    .byte '-', F_LEFT
+    .byte '+', F_PLUS
+    .byte ' ', F_SPACE
+    .byte '0', F_ZERO
+    .byte '#', F_HASH
+    .byte 0
+
+pfSpecTbl:
+    .byte 'c', <pfSpecC, >pfSpecC
+    .byte 's', <pfSpecS, >pfSpecS
+    .byte 'd', <pfSpecD, >pfSpecD
+    .byte 'i', <pfSpecD, >pfSpecD
+    .byte 'u', <pfSpecU, >pfSpecU
+    .byte 'o', <pfSpecO, >pfSpecO
+    .byte 'x', <pfSpecX, >pfSpecX
+    .byte 'X', <pfSpecXU, >pfSpecXU
+    .byte 'p', <pfSpecP, >pfSpecP
+    .byte '%', <pfSpecPct, >pfSpecPct
+    .byte 0

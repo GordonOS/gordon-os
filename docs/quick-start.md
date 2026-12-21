@@ -55,6 +55,7 @@ through `.vscode/settings.json` (Step 1). Install:
 | VS Code + **VS64** (`rosc.vs64`) | the build task, the F5 flows, and the bundled Ninja | Extensions view, or `code --install-extension rosc.vs64` | same |
 | **Java** (8+; any recent runtime, tested with 26) | running KickAssembler | Adoptium Temurin, <https://adoptium.net> | Debian/Ubuntu: `sudo apt install default-jre-headless`; macOS: `brew install --cask temurin` |
 | **KickAssembler** v5.25+ | the 6502 assembler | download the zip from <http://theweb.dk/KickAssembler/>, extract to e.g. `C:\Tools\KickAssembler` | download the zip, extract to e.g. `~/tools/KickAssembler` |
+| **cc65** V2.19 | the C tasks (`tools/cc-build.py`) | snapshot from <https://cc65.github.io> or the source tarball, e.g. `C:\tools\c64\cc65`; set `CC65_DIR` or `vs64.cc65InstallDir` | the same; `CC65_DIR=/path/to/cc65/bin` |
 | **VICE** 3.9+ (GTK3) | running the result | GTK3 VICE zip from <https://vice-emu.sourceforge.io> | Debian/Ubuntu: `sudo apt install vice` (see the ROM note below); macOS: `brew install vice` or the release from <https://vice-emu.sourceforge.io> |
 | **PowerShell 7** (`pwsh`) | the build scripts | built in (Windows PowerShell 5.1) | Debian/Ubuntu: `sudo apt install powershell` (Microsoft repo — see below) or the release `.deb`; macOS: `brew install --cask powershell` |
 | **Python 3** | `gen-*.py`, `check-task-headers.py`, publish | <https://www.python.org> (command `python`) | usually already present (command `python3`) |
@@ -231,6 +232,21 @@ emitting a binary that is not genuinely position-independent. Counts vary with
 the source: `sidrst` carries **8** fixups, the `.com` commands a
 handful, and the large tasks (`basic`, `edit`) many hundreds.
 `tasks-out/` lives outside `build/` so a VS64 clean build doesn't delete it.
+
+**C tasks** (`lang: "c"` in the manifest) are built by the same script step, with
+`tools/cc-build.py`: cc65 compiles the `.c` source and the runtime in `src/clib/`, the
+program is linked three times at `origin + 256`, `+$100` and `+$200` to derive the fixup
+table, and the header's `libMask` comes from the link map's imports. To build them on their
+own:
+
+```bash
+export CC65_DIR=/path/to/cc65/bin          # Windows: $env:CC65_DIR='C:\tools\c64\cc65'
+python tools/cc-build.py                   # every C task in tools/tasks.json
+python tools/cc-build.py --only hello      # one task
+python tools/gen-clib.py -Check            # the binding table and generated header are current
+```
+
+The runtime, the bindings, the charset and the demo list are in [c.md](c.md).
 
 #### Building the REU filesystem (host-side)
 
@@ -743,6 +759,11 @@ its own surface and you F-key back to the shell.
 run basic              ← open/create the BASIC working file (basicwrk)
 run prolog family      ← GordonProlog, with the family sample loaded
 ```
+
+The C demos are ordinary commands/tasks too: `hello` and `cgets` (and the library demos
+`cstring`, `ctime`, `cscreen`, `cfs`, `cvol`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`,
+`covl` as `.com`s) and `ctsk`, `cgfx`, `cspr`, `csprm` as `.tsk`s — `run cgfx` opens its
+own bitmap screen. See [c.md](c.md).
 
 - **`basic`** — EhBASIC v2.22p5 interpreter (`run basic` opens or creates
   the persistent REU working file `basicwrk`, a hidden file deleted on `EXIT`; C64

@@ -39,7 +39,7 @@ int main (int argc, char **argv)
         printf ("%s\n", buf);
         free (buf);
     } else {
-        puts ("malloc failed");
+        printf ("malloc failed\n");
     }
     return 0;
 }

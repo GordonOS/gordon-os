@@ -350,8 +350,8 @@ was running must not. It is **re-entered at its own entry with a fresh stack**
 a restored instance already takes -- the entry finds the surface it kept and
 lands on the prompt -- so the command is abandoned, the message appears once, and
 the prompt returns. Nothing in the shell has to test anything. Its `dataPtr` is
-taken from the task's instance-buffer record first, because a library may have
-used `dataPtr` as scratch (`gfx.lib` does, for its string drawer).
+taken from the task's instance-buffer record first, because a failed library load
+may have left the live value pointing at the loader's scratch.
 
 The shell is identified by its **parent link** -- `dlRegister`
 writes it once from `curTask`, `initTCB_ptr` does not touch it (so it survives
