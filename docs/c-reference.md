@@ -3,7 +3,9 @@
 This is the complete GordonOS C reference for the C language subset, the standard C
 library available to a task, and every GordonOS kernel call, syscall, library call and
 runtime helper. The guide (building, structure, demos, limits, do/don't rules and complete
-programs) is [c.md](c.md).
+programs) is [c.md](c.md); measured speed/size comparisons and cc65 optimisation guidance
+are in [c-vs-assembly.md](c-vs-assembly.md). The compiler's own documentation is the
+[cc65 Users Guide](https://cc65.github.io/doc/cc65.html).
 
 The body covers the language subset and syntax, the build, calling conventions, the
 GordonOS API, complete programs and rules. The appendices are part of the reference:
@@ -92,7 +94,7 @@ build stamp `build-reu.ps1` requires.
 
 ## The language subset
 
-The compiler is **cc65 V2.19** in its default `cc65` mode on the `none` target. That is
+The compiler is **cc65 V2.19** ([cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode on the `none` target. That is
 C89 plus selected C99 features and cc65 extensions, with no floating-point types. The
 build uses `cl65 -t none -c` and links with `ld65`; source files are compiled on the host
 and only the finished task binary is seeded into the REU filesystem.
@@ -163,8 +165,10 @@ cc65 extensions used by the runtime and available to programs:
 - `__fastcall__` / `fastcall`: the rightmost argument is passed in `A` (8-bit) or `A/X`
   (16-bit) instead of on the stack. This is the default for non-variadic functions.
 - `__cdecl__` / `cdecl`: all arguments on the stack. Variadic functions always use this.
-- `asm` / `__asm__` inline assembly and `#pragma` directives (see the cc65 manual for the
-  full list; the task build does not enable cc65's optional register-variable mode).
+- `asm` / `__asm__` inline assembly and `#pragma` directives (see the
+  [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) for the full list; the task
+  build already enables register variables and `-O -Oi -Os`, see
+  [c-vs-assembly.md](c-vs-assembly.md)).
 - `--` is not an operator; C has `-` and `--` only as the decrement operator.
 
 ### Operators
@@ -1504,7 +1508,7 @@ summary table under [The language subset](#keywords) for a one-line index.
 |---|---|---|---|
 | `auto` | Declares a variable with automatic storage duration. It is the default storage class for a local variable, so `auto` is never required. | `auto int n;` inside a block is the same as `int n;`. | Locals live on the C **software stack** (the instance buffer, or the child's own 128-byte stack in a thread). They are recreated on every call and are not visible to other tasks. |
 | `extern` | Declares an object or function defined elsewhere; it allocates no storage and emits no definition. | `extern unsigned char gos_err;` or `extern int helper (int);` | Used for symbols from another `.c` file of the same task, or for runtime symbols such as `gos_err`. The definition must exist in one linked file or in the runtime/none.lib. |
-| `register` | Requests that a local be kept in a CPU register. | `register unsigned char i;` | **Ignored in the default task build** (`--register-vars` is off): the variable is an ordinary local on the software stack. Do not take its address expecting register behaviour. Register variables remain available only if a source turns them on with `#pragma register-vars(on)`; the GordonOS build does not enable that mode. |
+| `register` | Requests that a local be kept in a CPU register. | `register unsigned char i;` | **Enabled in the task build**: every C source is compiled with `-Or --register-space 16`, so up to 16 bytes of the function's hottest top-level locals live in the zero-page register bank (`src/clib/zeropage.s`). Declarations in interior blocks silently stay `auto`; a function using registers pays a save/restore prologue and epilogue. See [c-vs-assembly.md](c-vs-assembly.md). |
 | `static` | At file scope: gives the symbol internal linkage (not visible to other translation units). At block scope: gives the local static storage duration — it keeps its value between calls and is zeroed once at task startup. | `static unsigned char count;` at file scope; `static unsigned char calls;` inside a function. Also `static inline` for a local header helper. | Static storage is in the task image's BSS/DATA and is **shared by all thread children** of the task. It is not reentrant and is not per-instance; the task itself is single-instance. |
 | `typedef` | Creates an alias for an existing type; it declares no object and adds no runtime code. | `typedef unsigned char byte;` then `byte b;`; `typedef struct { unsigned x; unsigned char y; } point;` | Use `typedef` for the structures declared in `<gordonos_extra.h>` rather than re-declaring their layouts. |
 | `inline` | Function specifier asking the compiler to inline a function definition. | `static inline unsigned min (unsigned a, unsigned b) { return a < b ? a : b; }` | Accepted by cc65; the compiler may still emit an out-of-line copy, and an inline function must be defined before use in every translation unit that calls it. Keep inline helpers small. |
@@ -1577,7 +1581,7 @@ summary table under [The language subset](#keywords) for a one-line index.
 | binary constants `0b...` | Binary integer literals (C++14/GCC extension). | `unsigned char mask = 0b10101010;` | Accepted in the default cc65 mode; disabled by `--standard`. |
 | `\e` escape | ASCII escape character (0x1B) in a character/string literal. | `char esc = '\e';` | Accepted as a GCC extension; 0x1B has no C64 glyph and maps to `?` on screen. |
 | initialized `void` variables | Raw assembler-compatible data block: `void name = { ... };`. | `void table = { (char)1, (unsigned)0x2000 };` then `(const void *)&table` and `sizeof table`. | cc65 extension; useful for interfacing with assembly/data tables. It cannot be used as a value; take its address. |
-| `__attribute__` / pragmas | cc65 supports `#pragma` directives (optimization, charmap, section names, register variables, warnings, wrapped calls). | `#pragma optimize(push, on);` ... `#pragma optimize(pop);` | Every task source is compiled with `-O -Oi -Os -Or --register-space 16`: `register` variables are enabled and the register bank is 16 bytes, so a `#pragma register-vars` is not needed. See the cc65 manual for the full pragma list. |
+| `__attribute__` / pragmas | cc65 supports `#pragma` directives (optimization, charmap, section names, register variables, warnings, wrapped calls). | `#pragma optimize(push, on);` ... `#pragma optimize(pop);` | Every task source is compiled with `-O -Oi -Os -Or --register-space 16`: `register` variables are enabled and the register bank is 16 bytes, so a `#pragma register-vars` is not needed. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) for the full pragma list. |
 
 ### A.6 Keyword usage quick examples
 

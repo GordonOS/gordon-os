@@ -92,8 +92,9 @@ runtime converts ASCII to the screen's character set at the I/O edge, and a prin
 kernel call GordonOS offers, is subject to fixes, improvements and optimisations in the
 near future, and has not been tested exhaustively. Twenty C demos ship, one per library
 plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair of `sprdemo` clones; the guide is [c.md](c.md) and the complete language and API reference is
-[c-reference.md](c-reference.md). There is no compiler on the C64 itself: the toolchain is
-host-side, like KickAssembler.
+[c-reference.md](c-reference.md); the C-versus-assembly speed/size case study and cc65
+optimisation notes are in [c-vs-assembly.md](c-vs-assembly.md). There is no compiler on the
+C64 itself: the toolchain is host-side, like KickAssembler.
 
 ---
 

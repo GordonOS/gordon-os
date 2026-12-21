@@ -58,8 +58,10 @@ edge, and a hand-written 6502 `printf` keeps `hello` at 11 code pages. It is an
 optimisations and not exhaustively tested — but it supports every library and kernel call
 GordonOS offers. Twenty C demos ship, one per library plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair — the straight and optimised C clones of `sprdemo`. See
 **[docs/c.md](docs/c.md)** for the guide and **[docs/c-reference.md](docs/c-reference.md)**
-for the complete language and API reference. There is no compiler on the C64 itself: the
-toolchain is host-side, like KickAssembler, and needs cc65 V2.19 on the build machine.
+for the complete language and API reference; **[docs/c-vs-assembly.md](docs/c-vs-assembly.md)**
+has the measured C-versus-assembly comparison and cc65 optimisation notes. There is no
+compiler on the C64 itself: the toolchain is host-side, like KickAssembler, and needs cc65
+V2.19 ([cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) on the build machine.
 
 The full tour is in [docs/features.md](docs/features.md).
 

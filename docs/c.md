@@ -13,11 +13,12 @@ filesystem — the compiled task is.
 This guide covers the supported C subset, building, the runtime, the demos and the rules.
 The complete language, keyword, operator, struct and API reference — with full appendices
 for every C keyword, the standard C library and every GordonOS library — is
-[c-reference.md](c-reference.md).
+[c-reference.md](c-reference.md). For measured C-versus-assembly speed and size, the
+sprite-demo case study and cc65 optimisation guidance, see [c-vs-assembly.md](c-vs-assembly.md).
 
 ## What C is supported
 
-The compiler is **cc65 V2.19** in its default `cc65` mode (`cl65 -t none`): C89 plus selected
+The compiler is **cc65 V2.19** ([cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode (`cl65 -t none`): C89 plus selected
 C99 features and cc65 extensions. Ordinary cc65 C compiles into the same relocatable task
 binary as an assembly task.
 
@@ -835,7 +836,9 @@ commented program under `src/c/`; the reference also shows full examples for eac
 | `cthread` | `.com` | 14 | screen | thread children: `gos_thread_spawn`, `gos_thread_join`, `gos_thread_kill` and shared globals |
 
 Pool budget rows (with lazy libraries added) are all in `tools/check-pool-budget.ps1`; the
-tightest C tasks are `cgfx` and `cfs` at 33 of 115 pages.
+tightest C tasks are `cgfx` and `cfs` at 33 of 115 pages. The measured case study of
+`csprdm1` and `csprdm2` against the assembly `sprdemo`, and how to optimise cc65 C for
+speed and size, is in [c-vs-assembly.md](c-vs-assembly.md).
 
 ## Tests and gates
 

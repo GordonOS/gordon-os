@@ -2,17 +2,19 @@
 ;
 ; cc65's none.lib zeropage.o reserves only six bytes for regbank, while the
 ; build asks the compiler for a 16-byte register space.  This module supplies
-; all twelve runtime zero page symbols with regbank sized to match, so the
-; linker accounts for the whole bank and places later ZEROPAGE data after it.
+; all runtime zero page symbols with regbank sized to match, so the linker
+; accounts for the whole bank and places later ZEROPAGE data after it.  Both
+; `sp` (cc65 V2.19) and `c_sp` (newer cc65) name the stack pointer.
 
-        .exportzp       c_sp, sreg, regsave
+        .exportzp       sp, c_sp, sreg, regsave
         .exportzp       ptr1, ptr2, ptr3, ptr4
         .exportzp       tmp1, tmp2, tmp3, tmp4
         .exportzp       regbank
 
         .segment        "ZEROPAGE"
 
-c_sp:   .res    2
+sp:     .res    2
+c_sp    =       sp
 sreg:   .res    2
 regsave: .res   4
 ptr1:   .res    2
