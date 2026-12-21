@@ -3,7 +3,7 @@
 ; ==========================================
 ;  int __fastcall__ write (int fd, const void *buf, unsigned count)
 ;  ASCII in, screen codes at this edge; '\n' through kNewline. Restores
-;  c_sp across the four bytes of stacked arguments (buf, fd).
+;  sp across the four bytes of stacked arguments (buf, fd).
 
 .import _gos_kPrintChar, _gos_kNewline, _gos_to_screen
 .import popa

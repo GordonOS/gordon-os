@@ -47,6 +47,9 @@ pockets, and both REU images are re-seeded (202 files, 4,079,642 bytes).
   been overwritten and deleted when `fp.c` compiled; `cc-build.py` now refuses a `.c`
   whose stem collides with a `.s`, and the build works on Linux and macOS as well as
   Windows
+- the runtime imports cc65 V2.19's C stack-pointer symbol `sp` (newer Git builds keep
+  `sp` as the compatibility alias of `c_sp`), so the pinned V2.19 tarball links as well
+  as current builds
 - the hand-written 6502 `printf` is 1,255 B (against about 1.7 KB for cc65's chain) and
   keeps `hello` at **2,807 B = 11 code pages** (12 with lazy `screen.lib`); `read.s` is
   236 B and `cgets` is 12 code pages; the software stack is 128 B in the instance buffer

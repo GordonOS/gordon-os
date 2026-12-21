@@ -325,7 +325,7 @@ program as well.
 
 | File | Holds | Size in `hello` |
 |---|---|---|
-| `crt0.s` | `STARTUP`: `c_sp = dataPtr + dataSize`, `jsr zerobss`, `jsr _gos_start`, `jsr callmain`, exit through `SYS_EXIT` | 33 B |
+| `crt0.s` | `STARTUP`: `sp = dataPtr + dataSize`, `jsr zerobss`, `jsr _gos_start`, `jsr callmain`, exit through `SYS_EXIT` | 33 B |
 | `args.s` | `initmainargs` (a 1-byte `rts`), `gos_args` (the argv splitter), `argbuf` + `argvtab` BSS | 224 B code + 112 B BSS |
 | `start.c` | `gos_data`, `gos_start` (the `.com`/`.tsk` split), `gos_finish` | 84 B code + 1 B BSS |
 | `write.s` | `_write`: ASCII → screen code → `kPrintChar`, newline through `kNewline` | linked when stdio output is used |
@@ -377,7 +377,7 @@ is full — state that in the task).
 ## The zero page window
 
 cc65's `zeropage` segment lives in the task's own window (`zpBase`/`zpLen`, DMA'd per switch):
-`$02/$40` (64 bytes) for every C task, which holds cc65's 26 bytes (`c_sp`, `sreg`,
+`$02/$40` (64 bytes) for every C task, which holds cc65's 26 bytes (`sp`, `sreg`,
 `regsave`, `ptr1..4`, `tmp1..4`, `regbank`) plus `printf`'s 33 bytes of state. `cfp` declares
 `$02/$C4` (196 bytes) because `fp.lib`'s five-byte values use the `$90-$C5` window. A switch
 with a 64-byte window costs 1,403 cycles (vs 1,115 with none) and the 196-byte window 1,667;

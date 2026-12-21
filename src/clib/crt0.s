@@ -20,20 +20,21 @@
 .import _gos_finish
 .import _gos_sys
 .import zerobss
-.importzp c_sp
+;  sp is cc65 V2.19's C stack pointer; newer builds keep sp as the compatibility alias of c_sp.
+.importzp sp
 
 dataPtr = $F1
 
 .segment "STARTUP"
 
 start:
-    lda dataPtr                 ; c_sp = dataPtr + GOS_DATA_SIZE
+    lda dataPtr                 ; sp = dataPtr + GOS_DATA_SIZE
     clc
     adc #GOS_DATA_SIZE
-    sta c_sp
+    sta sp
     lda dataPtr+1
     adc #0
-    sta c_sp+1
+    sta sp+1
 
     jsr zerobss                 ; cc65's: zero the BSS segment
 

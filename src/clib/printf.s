@@ -5,17 +5,17 @@
 ;  goes through gos_to_screen + kPrintChar, and '\n' through kNewline, the
 ;  same edge _write uses.
 ;
-;  Variadic cdecl: on entry Y is the bytes pushed for the call and c_sp points
-;  at the lowest address (the last-pushed argument). The format pointer is at
-;  c_sp + Y - 2; the first variadic argument ends just below it, and ptr2
-;  walks down as the format names each argument's size (2, or 4 for %l).
+;  Variadic cdecl: on entry Y is the bytes pushed for the call and sp (cc65's
+;  C stack pointer) points at the lowest address (the last-pushed argument). The
+;  format pointer is at sp + Y - 2; the first variadic argument ends just below
+;  it, and ptr2 walks down as the format names each argument's size (2, or 4 for %l).
 ;
 ;  Format: %d %i %u %o %x %X %c %s %p %%, flags - + space 0 #, width and
 ;  precision (digits or *), and the l modifier. Width and precision are 8-bit
 ;  (saturating at 255), which is the range a screen line can use.
 
 .import _gos_kPrintChar, _gos_kNewline, _gos_to_screen
-.importzp c_sp, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, tmp3, tmp4
+.importzp sp, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, tmp3, tmp4
 
 .export _printf
 
@@ -396,11 +396,11 @@ pfPnDone:
 ; ==========================================
 _printf:
     sty pfY
-    lda c_sp
+    lda sp
     clc
     adc pfY
     sta ptr2
-    lda c_sp+1
+    lda sp+1
     adc #0
     sta ptr2+1
     sec
@@ -433,13 +433,13 @@ pfLoopOut:
     jsr pfPutA
     jmp pfLoop
 pfEnd:
-    lda c_sp
+    lda sp
     clc
     adc pfY
-    sta c_sp
-    lda c_sp+1
+    sta sp
+    lda sp+1
     adc #0
-    sta c_sp+1
+    sta sp+1
     lda pfCount
     ldx pfCount+1
     rts

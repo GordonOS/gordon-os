@@ -1666,7 +1666,7 @@ What this asks of the header:
   `load_page - (origin_page + 1)`.
 - **The code size is the trimmed body** (the map's highest segment end, including the
   zero-filled BSS), and the fixup table follows it exactly as `check-task-headers.py` expects.
-- **`dataSize` is the C software stack's home**: `crt0` sets `c_sp` to `dataPtr + dataSize`,
+- **`dataSize` is the C software stack's home**: `crt0` sets `sp` to `dataPtr + dataSize`,
   and the instance buffer is the stack, so a task that needs more than 255 bytes of stack or
   locals `kMalloc`s a buffer.
 - **`zpBase`/`zpLen` is cc65's zero-page window**: `$02/$40` holds cc65's 26 bytes plus
