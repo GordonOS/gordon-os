@@ -9,7 +9,68 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the thirteenth preview.
+Latest release: `v1.2pr` — the fourteenth preview.
+
+---
+
+## v1.2pr — 2026-12-21 (preview release 14)
+
+Everything since `v1.2-preview-11`: the rest of the C toolchain lands — the formatting,
+conversion and floating-point runtime is hand-written 6502, C sources compile their own
+overlays, C tasks have threads and library-safe zero-page placement, and the C reference is
+complete through every keyword, standard function, GordonOS library and raster hook. The
+kernel is unchanged: `ver` still prints `v1.2pr`, `TASK_ABI` is still **9**, the kernel's
+free runs are 307 B across 34 pockets, and both REU images are re-seeded (205 entries,
+4,079,642 bytes, `$b3efe6` free).
+
+**C runtime, overlays, threads and zero-page safety**
+
+- hand-written 6502 runtime modules replace the cc65-backed `printf`, `sprintf`/`snprintf`/
+  `vsprintf`/`vsnprintf`, `puts`, `atoi`/`atol` and `fp.lib` wrappers, with `fp.s`/`fpstr.s`/
+  `fmtvars.s` and `errno.c`; the C library's formatting, conversion and floating-point paths
+  keep cc65's calling convention and semantics without shadowing a cc65 function with a
+  subset
+- C overlays: `tools/cc-build.py` compiles overlay C sources through `overlay.lib` into the
+  `.ovl`/`.ov1` files the loader expects; `covl` is written in C (`covl.c`, `covl_ov0.c`,
+  `covl_ov1.c`), and `tests/py65/c_overlay.py` checks load, call and overlay change
+- library fixed zero-page ranges are declared as `zpReserved` in `tools/tasks.json`:
+  `sid.lib` reserves `$02-$0A` and `fp.lib` `$90-$C5`; `cc-build.py` finds the ranges of the
+  libraries a task links, requires the task's ZP window to cover them, and places cc65's
+  `ZEROPAGE` in the lowest free run — Bug #259 ([docs/bugs-archive.md](docs/bugs-archive.md));
+  `csid` uses `$02/$50` with C ZP starting at `$0B`, `cfp` uses `$02/$C4`
+- C threads: `src/clib/thread.s` implements `gos_thread_spawn`, `gos_thread_join` and
+  `gos_thread_kill` with four 128-byte C software stacks; `cthread` is the demo and
+  `tests/py65/c_thread.py` covers worker sums and a killed spinner. A thread child shares its
+  parent's code and globals, must be joined or killed before the parent exits, and must not
+  enter an overlay
+- **18 C demos ship**, adding `cthread` and the C overlay build to the existing set; the
+  full task build passes `check-task-headers.py` (82 binaries, 784 code pages) and
+  `check-pool-budget.ps1`, and the C py65 tests (`c_charset`, `c_fp`, `c_libmask`,
+  `c_overlay`, `c_runtime`, `c_task_load`, `c_thread`, `c_zp`, `gfx_string`) report zero
+  failures
+
+**The complete C reference**
+
+- [docs/c-reference.md](docs/c-reference.md) gains Appendix A (every C keyword and cc65
+  extension), Appendix B (every supported standard C library declaration and its GordonOS
+  note), Appendix C (all 14 GordonOS libraries, ids, load modes, entries and zero-page
+  reservations), the frame-hook/raster-split contract and the `extraSources`/header rules;
+  [docs/c.md](docs/c.md), [docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)
+  and [docs/development.md](docs/development.md) carry the matching guides
+- the standing rule that every new kernel entry or library call row needs both a C binding
+  and C documentation is recorded in `.github/copilot-instructions.md` Rule 10 and
+  `docs/development.md`, with `gen-clib.py -Check` as the gate
+
+**Fonts, REU and the smoke golden**
+
+- **Bug #260**: `Seed-File -noSplit` now aligns `.fnt` files to the next bank boundary in
+  absolute REU address space, not in FS-relative offsets whose base is `$3000` into bank 5.
+  `gordon.fnt` starts at `$0A0000`, no glyph crosses a REU bank, and `printString, 30
+  characters` measures 18015 cycles against its 18015 ceiling regardless of task-binary
+  sizes; `tools/check-reu-fs.ps1` fails if any `.fnt` straddles a bank
+- both REU images are re-seeded with `cthread.com`: 205 entries, highest extent 4,079,642
+  bytes, `$b3efe6` free; `tests/vice/golden/smoke.txt` records the `dir *.com` count of 40
+  files for the new demo
 
 ---
 
@@ -851,5 +912,7 @@ so the tag and the banner agree.
 | `v1.2-preview-9` | 2026-12-19 | two more two-chip Bach transcriptions (`cpcts12` Contrapunctus XII rectus, 56 bars; `cpcts04` Contrapunctus IV from *The Art of Fugue*, 138 bars, 21 `FLG` landmarks) and **`bchdemo`** (58 pool pages): the tune drawn from the player's own published clock as a four-lane, 40-line roll, with a caption line the tune drives through `FLG`; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-10` | 2026-12-20 | a surface that is not displayed scrolls its own REU slot, so a background task (a shell running `dir`) keeps its scrollback; the opt-in char mirror armed by `maze` and `basic`; a sharer no longer overwrites the surface's cursor ON byte (Bug #257); the screenshot table's two columns balanced; the REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-11` | 2026-12-21 | **C task development** (experimental): host cc65 V2.19 compiles C into relocatable `.com`/`.tsk` tasks with all 114 kernel entries, 12 syscalls and 56 library call rows bound; the `src/clib/` runtime, hand-written 6502 `printf`, `gos_float`/`gos_fp_*` over `fp.lib`, 17 demos, `c.md`/`c-reference.md`, F5/cross-platform cc65 setup and Bug #258 (`gxString` preserves `dataPtr`); the smoke golden's dir figures checked in gates and re-recorded for the two Bach tunes; VICE session image copies cleaned up; both REU images re-seeded; `ver` prints `v1.2pr` |
+
+| `v1.2-preview-12` | 2026-12-21 | the rest of the C toolchain (experimental): hand-written 6502 `printf`/`sprintf`/`puts`/`atoi`/`fp.lib` wrappers, C overlays through `overlay.lib`, generic `zpReserved` layout (Bug #259), C threads and `cthread`, the complete C reference with keyword/stdlib/library appendices, raster hooks and `extraSources`, and font files aligned to real REU bank boundaries (Bug #260); 18 C demos; both REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
