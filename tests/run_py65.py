@@ -23,6 +23,7 @@ PY65 = os.path.join(HERE, "py65")
 
 # Tests that take more than a few seconds; the rest count as one second each.
 WEIGHT = {
+    "c_runtime.py": 12,
     "prolog_dungeon.py": 713, "prolog_dbfile.py": 646, "prolog_bench.py": 318,
     "prolog_gc.py": 278, "prolog_limits.py": 203, "prolog_corpus.py": 95,
     "prolog_read.py": 80, "prolog_files.py": 52, "prolog_console.py": 45,

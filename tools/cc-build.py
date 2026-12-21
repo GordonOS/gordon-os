@@ -19,7 +19,10 @@ links -- which is why the compiler needs no relocatable format of its own:
   5. the libraries the program calls come from the map's imports -- the
      bindings are absolute symbols, so a referenced one is a call -- and
      become the header's libMask,
-  6. write the header, the body, the table and the $FFFF sentinel.
+  6. the fixed ZP ranges a linked library declares in its manifest
+     `zpReserved` entry must lie inside the task's window; cc65's ZEROPAGE
+     segment is moved to the lowest free run that avoids them when needed,
+  7. write the header, the body, the table and the $FFFF sentinel.
 
   usage: cc-build.py [--only NAME] [--out DIR] [--verbose] [--keep]
                      [--cc65 DIR] [--selftest]
@@ -47,8 +50,9 @@ JUMPS = ROOT / "src/kernel/jumptable.inc"
 MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
-CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.s", "read.s", "charset.s",
-             "conv.s", "heap.s", "fp.c", "fphook.s", "fpstr.c", "printf.s", "gos.s"]
+CLIB_SRCS = ["crt0.s", "args.s", "start.c", "errno.c", "write.s", "read.s", "charset.s",
+             "conv.s", "heap.s", "fp.s", "fpstr.s", "fmtvars.s",
+             "printf.s", "sprintf.s", "puts.s", "atoi.s", "gos.s", "thread.s"]
 
 # the library the kernel's library call rows belong to, in id order
 LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
@@ -192,13 +196,330 @@ def body_length(map_text, start):
     return max(ends) - start + 1
 
 
+def segment_sizes(map_text):
+    """{segment name: size} from ld65's map."""
+    seg = re.search(r"Segment list:\n-+\nName\s+Start\s+End\s+Size.*?\n-+\n(.*?)\n\n",
+                    map_text, re.S).group(1)
+    out = {}
+    for line in seg.splitlines():
+        parts = line.split()
+        if len(parts) >= 4:
+            out[parts[0]] = int(parts[3], 16)
+    return out
+
+
+def label_symbols(path):
+    """The global symbol names and addresses in an ld65 -Ln label file."""
+    out = {}
+    for line in read(path).replace("\r\n", "\n").splitlines():
+        m = re.match(r"al ([0-9A-Fa-f]+) \.(\S+)$", line)
+        if not m:
+            continue
+        name, addr = m.group(2), int(m.group(1), 16)
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name) and not re.match(r"^L\d+$", name):
+            out.setdefault(name, addr)
+    return out
+
+
+def overlay_config(start, size):
+    return "\n".join([
+        "MEMORY {",
+        "    OVL: file = %%O, start = $%04X, size = $%04X, fill = yes, fillval = $00;"
+        % (start, size),
+        "}",
+        "SEGMENTS {",
+        "    STARTUP:  load = OVL, type = ro, optional = yes;",
+        "    LOWCODE:  load = OVL, type = ro, optional = yes;",
+        "    ONCE:     load = OVL, type = ro, optional = yes;",
+        "    CODE:     load = OVL, type = rw, optional = yes;",
+        "    RODATA:   load = OVL, type = rw, optional = yes;",
+        "    DATA:     load = OVL, type = rw, optional = yes;",
+        "    BSS:      load = OVL, type = bss, optional = yes;",
+        "}",
+        "",
+    ])
+
+
+def parse_c_overlays(t):
+    """A C task's overlays object, or None.
+
+    C overlays use the same <stem>.ovl / <stem>.ov1 .. file layout as the
+    assembly pipeline, but each source is a C file with one entry function:
+        "overlays": { "size": 128,
+                      "files": [ [ { "source": "src/c/x-ov0.c", "entry": "x_ov0" } ],
+                                 [ { "source": "src/c/x-ov1.c", "entry": "x_ov1" } ] ] }
+    or "sources": [ { "source": ..., "entry": ... }, ... ] for one file.
+    """
+    ov = t.get("overlays")
+    if not ov:
+        return None
+    name = t["name"]
+    if t.get("kind") == "lib":
+        raise SystemExit("cc-build: %s: a library cannot have overlays" % name)
+    size = int(ov.get("size", 0))
+    if size < 1 or size > 4096:
+        raise SystemExit("cc-build: %s: overlays.size must be 1-4096 bytes" % name)
+    if "files" in ov:
+        groups = ov["files"]
+        if not isinstance(groups, list):
+            raise SystemExit("cc-build: %s: overlays.files must be a list" % name)
+    elif "sources" in ov:
+        groups = [ov["sources"]]
+    else:
+        raise SystemExit("cc-build: %s: overlays needs files or sources" % name)
+    if len(groups) < 1 or len(groups) > 10:
+        raise SystemExit("cc-build: %s: 1-10 overlay files (got %d)" % (name, len(groups)))
+    entries = []
+    for fi, group in enumerate(groups):
+        if not isinstance(group, list) or not group:
+            raise SystemExit("cc-build: %s: overlay file %d lists no overlay" % (name, fi))
+        for item in group:
+            if not isinstance(item, dict):
+                raise SystemExit("cc-build: %s: each C overlay needs a { source, entry } object"
+                                 % name)
+            src, entry = item.get("source"), item.get("entry")
+            if not src or not entry:
+                raise SystemExit("cc-build: %s: a C overlay needs source and entry" % name)
+            entries.append({"source": src, "entry": entry, "file": fi})
+    if len(entries) > 31:
+        raise SystemExit("cc-build: %s: 1-31 overlays (got %d)" % (name, len(entries)))
+    stem = str(t.get("fsName", name)).split(".")[0]
+    names, outs = [], []
+    for fi in range(len(groups)):
+        ext = "ovl" if fi == 0 else "ov%d" % fi
+        names.append("%s.%s" % (stem, ext))
+        outs.append("%s.%s" % (name, ext))
+        if len("%s.%s" % (stem, ext)) > 11:
+            raise SystemExit("cc-build: %s: the overlay file name %s.%s is over 11 characters"
+                             % (name, stem, ext))
+    return {"size": size, "entries": entries, "nfiles": len(groups),
+            "names": names, "outs": outs}
+
+
+def overlay_glue_source(ov):
+    """Generated C glue for a C task's overlays: window, control block and helpers."""
+    size = ov["size"]
+    name_bytes = []
+    for n in ov["names"]:
+        name_bytes += [screen_code(ch) for ch in n] + [0]
+    head = [0x4F, 0x56, 0x00, 0x00, len(ov["entries"]),
+            size & 0xFF, (size >> 8) & 0xFF, ov["nfiles"]]
+    lines = [
+        "/* Generated by tools/cc-build.py -- do not edit. */",
+        "#include <gordonos.h>",
+        "",
+        "unsigned char gos_ov_window[%d];" % size,
+        "const unsigned char gos_ov_head[8] = { %s };"
+        % ", ".join("0x%02X" % b for b in head),
+        "static const unsigned char gos_ov_names[%d] = { %s };"
+        % (len(name_bytes), ", ".join("0x%02X" % b for b in name_bytes)),
+        "static unsigned char gos_ov_block[%d];" % (17 + 5 * ov["nfiles"]),
+        "",
+        "unsigned char gos_ov_init(void)",
+        "{",
+        "    unsigned char i;",
+        "    unsigned char *b = gos_ov_block;",
+        "    b[OVB_RES] = 0xFF;",
+        "    b[OVB_DEPTH] = 0;",
+        "    b[OVB_OK] = 0;",
+        "    b[OVB_DELTA] = 0;",
+        "    b[OVB_WANT] = 0;",
+        "    b[OVB_WIN] = (unsigned char)((unsigned)gos_ov_window & 0xFF);",
+        "    b[OVB_WIN + 1] = (unsigned char)(((unsigned)gos_ov_window >> 8) & 0xFF);",
+        "    b[OVB_NAMES] = (unsigned char)((unsigned)gos_ov_names & 0xFF);",
+        "    b[OVB_NAMES + 1] = (unsigned char)(((unsigned)gos_ov_names >> 8) & 0xFF);",
+        "    for (i = 0; i < 8; ++i) {",
+        "        b[OVB_HEAD + i] = gos_ov_head[i];",
+        "    }",
+        "    for (i = 0; i < %d; ++i) {" % (5 * ov["nfiles"]),
+        "        b[OVB_FILE + i] = 0;",
+        "    }",
+        "    return kOvInit(b);",
+        "}",
+        "",
+        "unsigned char __fastcall__ gos_ov_change(unsigned char overlay)",
+        "{",
+        "    if (gos_ov_block[OVB_RES] == overlay) {",
+        "        return 0;",
+        "    }",
+        "    if (kOvChange(overlay, gos_ov_block)) {",
+        "        return gos_err;",
+        "    }",
+        "    return 0;",
+        "}",
+        "",
+        "unsigned char __fastcall__ gos_ov_enter(unsigned char overlay)",
+        "{",
+        "    unsigned char err = gos_ov_change(overlay);",
+        "    if (!err) {",
+        "        ++gos_ov_block[OVB_DEPTH];",
+        "    }",
+        "    return err;",
+        "}",
+        "",
+        "void gos_ov_leave(void)",
+        "{",
+        "    if (gos_ov_block[OVB_DEPTH]) {",
+        "        --gos_ov_block[OVB_DEPTH];",
+        "    }",
+        "}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, start, out_dir):
+    """Link, relocate and pack a C task's overlay sources; patch its stamp word."""
+    syms = label_symbols(lbl_path)
+    for sym in ("_gos_ov_window", "_gos_ov_head"):
+        if sym not in syms:
+            raise SystemExit("cc-build: %s: the overlay glue did not define %s" % (name, sym))
+    win_addr, head_addr = syms["_gos_ov_window"], syms["_gos_ov_head"]
+    body_end = start + len(base)
+    if not (start <= win_addr and win_addr + ov["size"] <= body_end):
+        raise SystemExit("cc-build: %s: gos_ov_window is not inside the code body" % name)
+    if not (start <= head_addr and head_addr + 8 <= body_end):
+        raise SystemExit("cc-build: %s: gos_ov_head is not inside the code body" % name)
+    if not (win_addr + ov["size"] <= head_addr or head_addr + 8 <= win_addr):
+        raise SystemExit("cc-build: %s: gos_ov_head overlaps the window" % name)
+    stamp_off = head_addr - start + 2
+    if base[stamp_off] != 0 or base[stamp_off + 1] != 0:
+        raise SystemExit("cc-build: %s: gos_ov_head stamp bytes are not zero" % name)
+
+    ov_work = work / "ov"
+    ov_work.mkdir(parents=True)
+    body_lo, body_hi = start, body_end
+    stub_objs = {}
+    for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
+        lines = [".export %s := $%04X"
+                 % (sym, addr + (delta if body_lo <= addr < body_hi else 0))
+                 for sym, addr in sorted(syms.items())]
+        stub_s = ov_work / ("syms_%s.s" % tag)
+        stub_s.write_text("\n".join(lines) + "\n", encoding="ascii", newline="\n")
+        stub_o = ov_work / ("syms_%s.o" % tag)
+        run([exe(cc65, "ca65"), "-t", "none", "-o", str(stub_o), str(stub_s)])
+        stub_objs[tag] = stub_o
+
+    built = []
+    for k, ent in enumerate(ov["entries"]):
+        src = pathlib.Path(ent["source"])
+        if not src.exists():
+            raise SystemExit("cc-build: %s: overlay %d source %s is missing" % (name, k, src))
+        obj = ov_work / ("ov%d.o" % k)
+        run([exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(obj)] + inc + defs + [str(src)])
+        bodies, maps, lbls = {}, {}, {}
+        for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
+            cfg = ov_work / ("ov%d_%s.cfg" % (k, tag))
+            cfg.write_text(overlay_config(win_addr + delta, ov["size"]), encoding="ascii")
+            out = ov_work / ("ov%d_%s.bin" % (k, tag))
+            mp = ov_work / ("ov%d_%s.map" % (k, tag))
+            lbl = ov_work / ("ov%d_%s.lbl" % (k, tag))
+            cmd = [exe(cc65, "ld65"), "-C", str(cfg), "-m", str(mp), "-o", str(out)]
+            if tag == "base":
+                cmd += ["-Ln", str(lbl)]
+            cmd += [str(obj), str(stub_objs[tag]), str(cc65_lib), str(cc65_lib)]
+            try:
+                run(cmd)
+            except SystemExit:
+                raise SystemExit("cc-build: %s: overlay %d (%s) failed to link"
+                                 % (name, k, ent["source"]))
+            maps[tag] = read(mp).replace("\r\n", "\n")
+            sizes = segment_sizes(maps[tag])
+            if sizes.get("DATA", 0) or sizes.get("BSS", 0):
+                raise SystemExit("cc-build: %s: overlay %d (%s) has writable DATA/BSS; "
+                                 "overlays hold no state -- keep it in the resident task"
+                                 % (name, k, ent["source"]))
+            raw = out.read_bytes()
+            n = body_length(maps[tag], win_addr + delta)
+            bodies[tag] = raw[:n]
+            lbls[tag] = lbl
+        try:
+            fixups = derive_fixups(bodies["base"], bodies["shift"], bodies["check"])
+        except NotRelocatable as exc:
+            raise SystemExit("cc-build: %s: overlay %d (%s): %s"
+                             % (name, k, ent["source"], exc))
+        body = bodies["base"]
+        if not body:
+            raise SystemExit("cc-build: %s: overlay %d (%s) has no code" % (name, k, ent["source"]))
+        if len(body) > ov["size"]:
+            raise SystemExit("cc-build: %s: overlay %d (%s) is %d bytes, window is %d"
+                             % (name, k, ent["source"], len(body), ov["size"]))
+        entries = label_symbols(lbls["base"]) if lbls["base"].exists() else {}
+        names = [ent["entry"], "_" + ent["entry"]]
+        eaddr = next((entries[n] for n in names if n in entries), None)
+        if eaddr is None:
+            raise SystemExit("cc-build: %s: overlay %d has no entry symbol %s"
+                             % (name, k, ent["entry"]))
+        if eaddr != win_addr:
+            raise SystemExit("cc-build: %s: overlay %d entry %s is at $%04X, not the window "
+                             "start $%04X -- make it the first function in the source"
+                             % (name, k, ent["entry"], eaddr, win_addr))
+        built.append({"body": body, "fix": fixups, "file": ent["file"],
+                      "source": ent["source"], "entry": ent["entry"]})
+
+    stamp = 0
+    for b in base:
+        stamp = (((stamp << 1) | (stamp >> 15)) + b) & 0xFFFF
+    for e in built:
+        for b in e["body"]:
+            stamp = (((stamp << 1) | (stamp >> 15)) + b) & 0xFFFF
+    if stamp == 0:
+        stamp = 1
+
+    task_body = bytearray(base)
+    task_body[stamp_off] = stamp & 0xFF
+    task_body[stamp_off + 1] = (stamp >> 8) & 0xFF
+
+    nf = ov["nfiles"]
+    pos = [8 + 9 * len(built)] + [4] * (nf - 1)
+    for e in built:
+        e["off"] = pos[e["file"]]
+        e["tab"] = e["off"] + len(e["body"])
+        pos[e["file"]] = e["tab"] + 2 * len(e["fix"]) + 2
+    for fi in range(nf):
+        if pos[fi] > 0xFFFF:
+            raise SystemExit("cc-build: %s: overlay file %d is over 64 KB" % (name, fi))
+    files = []
+    for fi in range(nf):
+        data = bytearray()
+        data += b"OV" + struct.pack("<H", stamp)
+        if fi == 0:
+            data += bytes([len(built)]) + struct.pack("<H", ov["size"]) + bytes([nf])
+            for e in built:
+                data += struct.pack("<BHHHH", e["file"], e["off"], len(e["body"]),
+                                    e["tab"], len(e["fix"]))
+        for idx, e in enumerate(built):
+            if e["file"] == fi:
+                if len(data) != e["off"]:
+                    raise SystemExit("cc-build: %s: overlay %d body offset mismatch"
+                                     % (name, idx))
+                data += e["body"]
+                for o in e["fix"]:
+                    data += struct.pack("<H", o)
+                data += b"\xff\xff"
+        if len(data) != pos[fi]:
+            raise SystemExit("cc-build: %s: overlay file %d length mismatch" % (name, fi))
+        files.append(bytes(data))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for out_name, data in zip(ov["outs"], files):
+        (out_dir / out_name).write_bytes(data)
+    return bytes(task_body), built, stamp
+
+
+#  Runtime modules that are assembly adapters for a library call. They are
+#  pulled from the archive only when the program calls their C wrapper, so
+#  their direct library import belongs to the program's libMask.
+LIB_ADAPTER_OBJS = {"fp_s.o"}
+
+
 def referenced_libs(map_text, task_objs, addr_libs, jumps):
     """The libraries whose call rows the task's own code refers to.
 
     The map's imports list names each symbol and the modules that import it,
     so a symbol imported by one of the task's own objects is a call the
-    program makes. The runtime's modules are excluded: they are linked whole,
-    and a shim's reference is not a call by this program.
+    program makes. Other runtime modules are excluded: they are linked whole,
+    and a shim's reference is not a call by this program. A library adapter
+    module is the exception: it is only linked when its wrapper is called.
     """
     m = re.search(r"^Imports list:\n-+\n(.*?)(?:\n\n|\Z)", map_text, re.S | re.M)
     if not m:
@@ -210,7 +531,7 @@ def referenced_libs(map_text, task_objs, addr_libs, jumps):
             cur = line.split(" (")[0].strip()
         elif cur:
             imp = os.path.basename(line.split()[0].replace("\\", "/"))
-            if imp in task_objs or imp.startswith("shim_"):
+            if imp in task_objs or imp.startswith("shim_") or imp in LIB_ADAPTER_OBJS:
                 name = cur[1:] if cur.startswith("_") else cur
                 if name.startswith("gos_"):        # the shim's own reference
                     name = name[4:]
@@ -269,6 +590,86 @@ def derive_fixups(base, shift, check):
     return fixups
 
 
+def parse_number(v, what):
+    if isinstance(v, int):
+        return v
+    s = str(v).strip()
+    try:
+        return int(s[1:], 16) if s.startswith("$") else int(s, 0)
+    except ValueError:
+        raise SystemExit("cc-build: %s is not a number: %r" % (what, v))
+
+
+def library_zp_ranges():
+    """{LIB_*: [(base, length), ...]} from the manifest's library entries."""
+    manifest = json.loads(read(MANIFEST))
+    out = {}
+    for t in manifest.get("tasks", []):
+        if "zpReserved" not in t:
+            continue
+        if t.get("kind") != "lib":
+            raise SystemExit("tasks.json: %s: zpReserved is only valid on a library entry"
+                             % t.get("name"))
+        name = t["name"]
+        raw = str(t.get("fsName") or name).split(".")[0]
+        if not t.get("fsName") and raw.endswith("lib"):
+            raw = raw[:-3]
+        lib = "LIB_" + raw.upper()
+        ranges = []
+        for r in t["zpReserved"]:
+            if isinstance(r, dict):
+                base, length = r.get("base"), r.get("len")
+            elif isinstance(r, list) and len(r) == 2:
+                base, length = r
+            else:
+                raise SystemExit("tasks.json: %s: each zpReserved entry needs base and len"
+                                 % name)
+            if base is None or length is None:
+                raise SystemExit("tasks.json: %s: each zpReserved entry needs base and len"
+                                 % name)
+            base = parse_number(base, "%s zpReserved base" % name)
+            length = parse_number(length, "%s zpReserved len" % name)
+            if base < 2 or length < 1 or base + length > 0xF0:
+                raise SystemExit("tasks.json: %s: zpReserved $%02X/%d is outside $02-$EF"
+                                 % (name, base, length))
+            ranges.append((base, length))
+        out.setdefault(lib, []).extend(ranges)
+    return out
+
+
+def select_zp_region(name, zp_base, zp_len, reserved, needed):
+    """The C ZEROPAGE segment's home: the lowest free run in the task window.
+
+    reserved is [(base, length, lib)] for the linked libraries' fixed ZP
+    ranges; the task window must cover every one of them. If the C segment as
+    placed at zp_base already clears them, the layout is left untouched;
+    otherwise it moves to the first free run that holds `needed` bytes.
+    """
+    end = zp_base + zp_len
+    for rb, rl, lib in reserved:
+        if rb < zp_base or rb + rl > end:
+            raise SystemExit(
+                "cc-build: %s: the ZP window $%02X/%d must cover %s's fixed ZP $%02X-$%02X"
+                % (name, zp_base, zp_len, lib, rb, rb + rl - 1))
+    seg_end = zp_base + needed
+    if not any(zp_base < rb + rl and rb < seg_end for rb, rl, lib in reserved):
+        return zp_base, zp_len
+    spans = sorted((rb, rl) for rb, rl, lib in reserved)
+    cur = zp_base
+    for rb, rl in spans:
+        if rb > cur and rb - cur >= needed:
+            return cur, rb - cur
+        if rb + rl > cur:
+            cur = rb + rl
+    if end - cur >= needed:
+        return cur, end - cur
+    text = ", ".join("%s $%02X-$%02X" % (lib, rb, rb + rl - 1)
+                     for rb, rl, lib in reserved)
+    raise SystemExit(
+        "cc-build: %s: no free %d-byte ZP run in $%02X/%d avoiding %s; "
+        "enlarge zpLen in tools/tasks.json" % (name, needed, zp_base, zp_len, text))
+
+
 def build_one(t, cc65, keep, verbose):
     name = t["name"]
     origin = int(str(t["origin"]).replace("$", ""), 16)
@@ -278,6 +679,7 @@ def build_one(t, cc65, keep, verbose):
     zp_len = int(str(t.get("zpLen", "$20")).replace("$", ""), 16)
     out_name = t.get("out") or (name + ".bin")
     is_com = t.get("kind", "") == "com"
+    ov = parse_c_overlays(t)
 
     work = WORK / name
     if work.exists():
@@ -297,6 +699,7 @@ def build_one(t, cc65, keep, verbose):
 
     inc = ["-I", str(CLIB), "-I", str(CLIB / "include")]
     defs = ["-D", "GOS_COM=1"] if is_com else []
+    defs += ["-D", "GOS_ZP_BASE=%d" % zp_base, "-D", "GOS_ZP_LEN=%d" % zp_len]
     objs = []
     clib_objs = []
     task_objs = []
@@ -320,6 +723,16 @@ def build_one(t, cc65, keep, verbose):
         run([exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(obj)] + inc + defs + [str(src)])
         objs.append(obj)
         task_objs.append(obj.name)
+
+    glue_obj = None
+    if ov is not None:
+        glue_c = work / "ov_glue.c"
+        glue_c.write_text(overlay_glue_source(ov), encoding="ascii", newline="\n")
+        glue_obj = work / "ov_glue.o"
+        run([exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(glue_obj)] + inc + defs
+            + [str(glue_c)])
+        objs.append(glue_obj)
+        task_objs.append(glue_obj.name)
 
     for src in CLIB_SRCS:
         p = CLIB / src
@@ -358,26 +771,56 @@ def build_one(t, cc65, keep, verbose):
         if o.name != "crt0_s.o":
             run([exe(cc65, "ar65"), "a", str(clib_lib), str(o)])
     link_objs = [work / "crt0_s.o"] + [work / (pathlib.Path(s).stem + ".o") for s in srcs]
+    if glue_obj is not None:
+        link_objs.append(glue_obj)
     libs_tail = [str(clib_lib), str(cc65_lib), str(clib_lib), str(cc65_lib)]
 
     # --- link three times ---------------------------------------------------
-    cfg = work / "task.cfg"
     main_size = 0xC600 - start
-    bodies, maps = {}, {}
-    for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
-        c = work / ("task_%s.cfg" % tag)
-        c.write_text(linker_config(start + delta, main_size, zp_base, zp_len), encoding="ascii")
-        out = work / ("body_%s.bin" % tag)
-        mp = work / ("link_%s.map" % tag)
-        cmd = [exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)]
-        if tag == "base":
-            cmd += ["-Ln", str(work / "base.lbl")]
-        run(cmd + [str(o) for o in link_objs] + libs_tail)
-        maps[tag] = read(mp).replace("\r\n", "\n")
-        raw = out.read_bytes()
-        n = body_length(maps[tag], start + delta)
-        bodies[tag] = raw[:n]
-        out.unlink()
+
+    def link_three(zb, zl):
+        bodies_, maps_ = {}, {}
+        for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
+            c = work / ("task_%s.cfg" % tag)
+            c.write_text(linker_config(start + delta, main_size, zb, zl),
+                         encoding="ascii")
+            out = work / ("body_%s.bin" % tag)
+            mp = work / ("link_%s.map" % tag)
+            cmd = [exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)]
+            if tag == "base":
+                cmd += ["-Ln", str(work / "base.lbl")]
+            run(cmd + [str(o) for o in link_objs] + libs_tail)
+            maps_[tag] = read(mp).replace("\r\n", "\n")
+            raw = out.read_bytes()
+            n = body_length(maps_[tag], start + delta)
+            bodies_[tag] = raw[:n]
+            out.unlink()
+        return bodies_, maps_
+
+    bodies, maps = link_three(zp_base, zp_len)
+    libs = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps)
+
+    # Fixed ZP ranges a linked library requires are declared by its manifest
+    # entry (`zpReserved`). The task window must cover them, and cc65's own
+    # ZEROPAGE segment must not be placed inside one.
+    lib_zp = library_zp_ranges()
+    for lib in lib_zp:
+        if lib not in consts:
+            raise SystemExit("tasks.json: zpReserved names unknown library %s" % lib)
+    reserved = []
+    for lib in sorted(libs):
+        for rb, rl in lib_zp.get(lib, []):
+            reserved.append((rb, rl, lib))
+    if reserved:
+        needed = segment_sizes(maps["base"]).get("ZEROPAGE", 0)
+        zstart, zsize = select_zp_region(name, zp_base, zp_len, reserved, needed)
+        if (zstart, zsize) != (zp_base, zp_len):
+            bodies, maps = link_three(zstart, zsize)
+            libs_after = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps)
+            if libs_after != libs:
+                raise SystemExit("cc-build: %s: the linked libraries changed after the "
+                                 "ZP relocation (%s -> %s)"
+                                 % (name, sorted(libs), sorted(libs_after)))
 
     base, shift, check = bodies["base"], bodies["shift"], bodies["check"]
     try:
@@ -385,7 +828,6 @@ def build_one(t, cc65, keep, verbose):
     except NotRelocatable as exc:
         raise SystemExit("cc-build: %s: %s" % (name, exc))
 
-    libs = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps)
     declared = t.get("libraries")
     if isinstance(declared, list):
         want = set(declared)
@@ -402,6 +844,13 @@ def build_one(t, cc65, keep, verbose):
     flags = consts["KF_RELOCATABLE"]
     if not is_com and consts.get("KF_TAKES_ARGS"):
         flags |= consts["KF_TAKES_ARGS"]
+
+    task_body = base
+    built_overlays = []
+    stamp = 0
+    if ov is not None:
+        task_body, built_overlays, stamp = build_c_overlays(
+            name, ov, work, cc65, cc65_lib, inc, defs, base, work / "base.lbl", start, OUT_DIR)
 
     # --- the binary ---------------------------------------------------------
     code_size = len(base)
@@ -430,7 +879,7 @@ def build_one(t, cc65, keep, verbose):
 
     blob = bytearray()
     blob += hdr
-    blob += base
+    blob += task_body
     for o in fixups:
         blob += struct.pack("<H", o)
     blob += struct.pack("<H", 0xFFFF)
@@ -442,20 +891,28 @@ def build_one(t, cc65, keep, verbose):
         shutil.copyfile(str(lbl), str(OUT_DIR / (name + ".lbl")))
 
     if verbose or True:
-        print("%-10s %5d B = %2d pages, %3d fixups, zp $%02X/%d, data %3d, libs %s"
+        extra = ""
+        if built_overlays:
+            extra = " | %d overlays (%s), stamp $%04X" % (
+                len(built_overlays),
+                ", ".join("%d B/%d fix" % (len(e["body"]), len(e["fix"]))
+                          for e in built_overlays), stamp)
+        print("%-10s %5d B = %2d pages, %3d fixups, zp $%02X/%d, data %3d, libs %s%s"
               % (name, code_size, -(-code_size // 256), len(fixups), zp_base, zp_len,
-                 data_size, ",".join(sorted(libs)) or "-"))
+                 data_size, ",".join(sorted(libs)) or "-", extra))
     if not keep:
         shutil.rmtree(work, ignore_errors=True)
     return 0
 
 
 def selftest():
-    """derive_fixups on a synthetic body: the valid difference and the refusals."""
+    """derive_fixups and ZP reservation on synthetic inputs."""
     fails = 0
+    checks = 0
 
     def check(name, cond, detail=""):
-        nonlocal fails
+        nonlocal fails, checks
+        checks += 1
         print(("ok   " if cond else "FAIL ") + name + ("" if cond else "  -- " + detail))
         if not cond:
             fails += 1
@@ -491,7 +948,30 @@ def selftest():
     refuses("a length mismatch is refused",
             base, shift, check_[:-1], "differ in length")
 
-    print("cc-build selftest: 5 checks, %d failed" % fails)
+    check("a low library reservation moves the C ZP above it",
+          select_zp_region("t", 0x02, 0x50, [(0x02, 9, "LIB_SID")], 57)
+          == (0x0B, 0x47))
+    check("a library reservation above the C segment leaves the window alone",
+          select_zp_region("t", 0x02, 0xC4, [(0x90, 0x36, "LIB_FP")], 57)
+          == (0x02, 0xC4))
+    check("a middle reservation picks the next free run",
+          select_zp_region("t", 0x02, 0x40, [(0x10, 8, "LIB_X")], 20)
+          == (0x18, 0x2A))
+
+    def zp_refuses(name, zp_base, zp_len, reserved, needed, want):
+        try:
+            select_zp_region("t", zp_base, zp_len, reserved, needed)
+        except SystemExit as exc:
+            check(name, want in str(exc), str(exc))
+        else:
+            check(name, False, "not refused")
+
+    zp_refuses("a window not covering a library's fixed ZP is refused",
+               0x10, 0x20, [(0x02, 9, "LIB_SID")], 20, "must cover")
+    zp_refuses("a window with no free run for the C ZP is refused",
+               0x02, 0x10, [(0x02, 9, "LIB_SID")], 20, "no free")
+
+    print("cc-build selftest: %d checks, %d failed" % (checks, fails))
     return 1 if fails else 0
 
 

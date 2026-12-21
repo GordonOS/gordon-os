@@ -14,7 +14,7 @@ int main (void)
     int n;
 
     printf ("cstring: string.lib from C\n");
-    puts ("cstring: cc65 puts reaches _write");
+    puts ("cstring: puts writes to the screen");
     kStrcpy (src, buf);
     printf ("strcpy=[%s] strlen=%u\n", buf, (unsigned)kStrlen (buf));
     printf ("strcmp eq=%u ne=%u\n",

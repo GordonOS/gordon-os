@@ -241,6 +241,7 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
 ## Rule 10: Documentation
 - After every update, where applicable, update the documentation files in the `docs` folder. There are also ones in the tools folder that must also be kept in sync where appropriate. If you are not sure what to update, ask a human for help.
 - Documentation describes the system as it is NOW — see Rule 14.
+- **Every new kernel call or library entry needs C support, in code and in documentation.** Add its binding row to `src/clib/gos.spec` (and a shim in `src/clib/shims.s` when its arguments or result need one), regenerate `src/clib/gos.s` and `src/clib/include/gordonos.h` with `python tools/gen-clib.py`, add its prototype and a description of its behavior and constraints to `docs/c-reference.md` (and `docs/c.md` where relevant), and run `python tools/gen-clib.py -Check`. A kernel call or library call row is not complete until C can reach it and the C reference documents it.
 
 ## Rule 11: Concise Code
 - You are writing code for a 6502 CPU, which has very limited resources. Always try to write the most concise code possible. If you are not sure if your code is concise enough, ask a human for help.

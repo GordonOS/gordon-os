@@ -1017,6 +1017,7 @@ the gates a change passes through — is [development.md](development.md).
 | `kind` | `tsk`, `com` or `lib` — grouping/docs only |
 | `note` | emitted as the block comment in both generated files |
 | `overlays` | *(optional, tasks only)* the task's overlays — §16 |
+| `zpReserved` | *(optional, library entries only)* fixed ZP ranges the C build must keep cc65's `ZEROPAGE` clear of, as `[{ "base": "$02", "len": 9 }]`; the C task window must cover every linked library's ranges |
 
 Then:
 
@@ -1487,7 +1488,8 @@ it holds in the pool while it is alive — the only lever that lowers a task's p
 (a lazy library is held once called, the instance-buffer heap is 704 B shared by every
 task, `kMalloc` is pool pages). A task can keep up to ten overlay files of 64 KB each, so its
 overlay code can be many times what the pool could ever hold at once. `ovltest.com`
-(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete working example, and `prolog` and `musedit`
+(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete assembly example, `covl.com`
+(`src/c/covl.c`, `src/c/covl_ov*.c`) is the C example, and `prolog` and `musedit`
 are the real users; the library's reference
 is [lib-overlay.md](lib-overlay.md), the design and its reasoning the overlays plan
 (`Documents/GordonOSPlans/overlays-plan.md`, outside this repository).
@@ -1576,6 +1578,32 @@ keep. A task whose overlays only ever return needs nothing.
 beside the task. The build prints each overlay's size and fixup count, and
 `check-task-headers.py` lists the overlay count (`ovl` column) and checks the files.
 
+### C tasks
+
+A C task (`"lang": "c"`) uses the same overlay file format, but its overlay sources are
+C files with one entry function each. The manifest has no `manager`; each overlay object
+names its `source` and `entry`:
+
+```json
+"overlays": { "size": 128, "files": [
+    [ { "source": "src/c/covl_ov0.c", "entry": "covl_ov0" } ],
+    [ { "source": "src/c/covl_ov1.c", "entry": "covl_ov1" } ] ] }
+```
+
+`tools/cc-build.py` compiles each source, links it at the window address against the
+resident task's symbols, derives its fixups with the same three-link diff and writes the
+files and the task's build stamp. It also generates `gos_ov_window`, the control block and
+the `gos_ov_init` / `gos_ov_change` / `gos_ov_enter` / `gos_ov_leave` helpers in the task
+(`<gordonos.h>` declares them). `gos_ov_enter` marks the overlay active in `OVB_DEPTH`;
+call `gos_ov_leave` when its entry returns, so a nested change is refused with
+`OV_ERR_BUSY`. The `entry` function must be the first and non-static function in the
+source, because the caller invokes it at the window's first byte. An overlay may call
+resident task functions and globals and use read-only `const` data, but the build refuses
+writable `DATA`/`BSS` (overlays hold no state); a library binding an overlay calls must
+already be linked into the resident task so it is in the task's `libMask`. `covl.com`
+(`src/c/covl.c`, `src/c/covl_ov0.c`, `src/c/covl_ov1.c`) is the worked example; see
+[c.md](c.md) and [c-reference.md](c-reference.md).
+
 ### What `ensure` returns
 
 `myOvm.ensure` (A = the overlay) returns C=0 with the overlay in the window, or C=1:
@@ -1657,7 +1685,8 @@ the same header, the same code body at file offset 256, the same fixup table and
 derives the fixups by linking the program three times at `origin + 256`, `+$100` and `+$200`,
 then writes `tasks-out/<name>.bin` exactly as the assembler pipeline does. The manifest entry
 carries `"lang": "c"`, and `tools/build-tasks.ps1` sends it to that script instead of
-KickAssembler.
+KickAssembler. A C task may also have overlays: `tools/cc-build.py` compiles and packs the
+C overlay sources into `<stem>.ovl` / `<stem>.ov1` and generates the task-side glue (§16).
 
 What this asks of the header:
 
@@ -1670,7 +1699,10 @@ What this asks of the header:
   and the instance buffer is the stack, so a task that needs more than 255 bytes of stack or
   locals `kMalloc`s a buffer.
 - **`zpBase`/`zpLen` is cc65's zero-page window**: `$02/$40` holds cc65's 26 bytes plus
-  `printf`'s state; a task using `fp.lib` declares `$02/$C4` for the `$90-$C5` float window.
+  `printf`'s state; a task using `fp.lib` declares `$02/$C4` for the `$90-$C5` float
+  window. A linked library's fixed ZP range is declared as `zpReserved` on its manifest
+  entry; `cc-build.py` requires the task window to cover every such range and places
+  cc65's `ZEROPAGE` segment in the lowest free run that avoids them.
 - **`libMask` is derived from the link**, not declared: the map's imports name the bindings
   the program calls, and cc-build ORs their library bits into the header. Lazy libraries
   still load on first use through their call entry; `check-pool-budget.ps1` reads the mask
@@ -1679,8 +1711,59 @@ What this asks of the header:
   allocates its own surface, switches the view and takes its arguments from the instance
   buffer (`KF_TAKES_ARGS`).
 
+### Extra sources and headers
+
+A C task's manifest entry may carry `extraSources`, a list of repository-relative `.c` or
+`.s` files that are compiled/assembled and linked into the same task. This is how a task is
+split across C files and how it gets a hand-written assembly routine (for example the
+NMI-safe frame hook in [c-reference.md](c-reference.md)):
+
+```json
+{ "name": "mytsk", "source": "src/c/mytsk.c",
+  "extraSources": ["src/c/mytsk_ui.c", "src/c/my_hook.s"],
+  "origin": "$5000", "fsName": "mytsk.tsk", "kind": "tsk", "lang": "c",
+  "dataSize": 128, "zpBase": "$02", "zpLen": "$40" }
+```
+
+- **`.c` extras** are compiled with `cl65 -t none -c`, like the main source. They see the
+  same include paths (`src/clib` and `src/clib/include`) and the same `GOS_COM`/`GOS_ZP_*`
+  defines.
+- **`.s` extras** are assembled by ca65 through `cl65 -c`; put `.export _name` in the
+  assembly file to expose `name` to C, and use `.segment "CODE"`/`.segment "BSS"` for its
+  code and data. The three-link relocation pass covers the object too, so absolute high
+  bytes in the assembly are emitted as task fixups.
+- **Unique stems and labels:** every source in one task needs a distinct file stem (the
+  build names objects after it, and a `.c` with the same stem as a `.s` is rejected because
+  cl65 would overwrite the hand-written file with its intermediate). Global labels must be
+  unique across all linked objects.
+- **Headers (`.h`) are not `extraSources`:** a header is included by the preprocessor, not
+  compiled on its own. Put a task-local header beside its `.c` (`src/c/mytsk.h`) and use
+  `#include "mytsk.h"`; quoted includes search the including file's directory first, so no
+  extra include flag is needed. Put an include guard around it and keep only declarations,
+  macros and `extern` prototypes there; define the functions and variables in one `.c`
+  file. A typical split task has `src/c/mytsk.c` (the manifest `source`),
+  `src/c/mytsk_ui.c` (in `extraSources`) and `src/c/mytsk.h` (included by both, not in the
+  manifest); [c.md](c.md) shows the three files. Runtime headers live in
+  `src/clib/include/`; there is no per-task `includeDirs` manifest field, so use a
+  relative path for a shared header outside the task folder. The build stamp hashes every
+  `.h` under `src/`, so a header edit marks the tasks stale; the header itself is never
+  seeded into the REU image.
+
+For a frame hook, create `src/c/my_hook.s` (and optionally a `src/c/my_hook.h` declaring
+`extern void my_hook (void);` for the C files), list the `.s` in `extraSources`, include
+the `.h` in the C source, and install the address with the frame-state tables in
+`c-reference.md`. Build with `python tools/cc-build.py --only mytsk` first, then
+`tools/build-tasks.ps1` and `tools/build-reu.ps1`.
+
 The runtime, the bindings, the charset and the commands are in **[c.md](c.md)**; the
 complete language and API reference is **[c-reference.md](c-reference.md)**. The one
 thing the task rules add for C: the hardware stack is 247 bytes from SP = `$F7`, and a
 recursive C call chain deep enough to cross it dies; the deepest a `printf` reaches is
 recorded by `tests/py65/c_task_load.py`.
+
+A C task can also spawn thread children with `gos_thread_spawn` (`src/clib/thread.s`):
+each child is a `SYS_THREADSPAWN` task sharing the parent's code pages and globals, with
+its own slot, hardware stack, ZP window and a 128-byte C software stack from the runtime
+table (`GOS_THREAD_MAX = 4`). The parent must `gos_thread_join` or `gos_thread_kill` every
+child before returning from `main`; a child must not enter an overlay or call `gos_data()`.
+`cthread` (`src/c/cthread.c`) is the worked example and `tests/py65/c_thread.py` the gate.

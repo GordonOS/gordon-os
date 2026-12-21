@@ -16,6 +16,8 @@
 
 .import _gos_kPrintChar, _gos_kNewline, _gos_to_screen
 .importzp sp, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, tmp3, tmp4
+.importzp pfY, pfCount, pfPadZ, pfWPad, pfSign, pfPfxLen, pfPfx
+.importzp pfVal, pfBuf, pfBase, pfRem, pfLower, pfIdx, pfLen2, pfTotal
 
 .export _printf
 
@@ -34,24 +36,6 @@ F_SPACE = $04
 F_ZERO  = $08
 F_HASH  = $10
 F_LONG  = $20
-
-.segment "ZEROPAGE"
-pfY:        .res 1
-pfCount:    .res 2
-pfPadZ:     .res 1
-pfWPad:     .res 1
-pfSign:     .res 1
-pfPfxLen:   .res 1
-pfPfx:      .res 2
-pfVal:      .res 4
-pfBuf:      .res 12
-pfBase:     .res 1
-pfRem:      .res 1
-pfLower:    .res 1
-pfIdx:      .res 1
-pfLen2:     .res 1
-pfPtr:      .res 2
-pfTotal:    .res 1
 
 .segment "CODE"
 
@@ -577,6 +561,16 @@ pfSpecPct:
     jsr pfPutA
     jmp pfLoop
 
+pfSpecN:
+    jsr pfLoad16
+    ldy #0
+    lda pfCount
+    sta (pfVal),y
+    iny
+    lda pfCount+1
+    sta (pfVal),y
+    jmp pfLoop
+
 pfSpecC:
     jsr pfLoad16
     lda pfFl
@@ -605,13 +599,9 @@ pfCDone:
 
 pfSpecS:
     jsr pfLoad16
-    lda pfVal
-    sta pfPtr
-    lda pfVal+1
-    sta pfPtr+1
     ldy #0
 pfSLoop:
-    lda (pfPtr),y
+    lda (pfVal),y
     beq pfSDone
     cpy pfP
     beq pfSDone
@@ -630,20 +620,16 @@ pfSDone:
     ldx #' '
     jsr pfPad
 pfSPrint:
-    lda pfPtr
-    sta ptr3
-    lda pfPtr+1
-    sta ptr3+1
     lda pfLen2
     sta pfIdx
     beq pfSAfter
 pfSPrintLoop:
     ldy #0
-    lda (ptr3),y
+    lda (pfVal),y
     jsr pfPutA
-    inc ptr3
+    inc pfVal
     bne pfSin1
-    inc ptr3+1
+    inc pfVal+1
 pfSin1:
     dec pfIdx
     bne pfSPrintLoop
@@ -664,7 +650,6 @@ pfSDone2:
 ; --- A = base: shared tail for every numeric conversion ------------------------
 ; The caller has set pfSign and pfLower; pfConvNum stores the base.
 pfNumGo:
-    sta pfBase
     jsr pfConvNum
     jmp pfNumTail
 
@@ -800,4 +785,5 @@ pfSpecTbl:
     .byte 'X', <pfSpecXU, >pfSpecXU
     .byte 'p', <pfSpecP, >pfSpecP
     .byte '%', <pfSpecPct, >pfSpecPct
+    .byte 'n', <pfSpecN, >pfSpecN
     .byte 0

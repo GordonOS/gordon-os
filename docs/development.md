@@ -249,6 +249,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Wi
    the link map's imports, and writes `tasks-out/<name>.bin` plus its `.lbl`. The
    runtime and run steps are in [c.md](c.md); the `gen-clib.py -Check` binding gate
    runs just after it.
+   **A new kernel jump-table entry or library call row is not complete without C
+   support:** add its `gos.spec` binding (plus a `shims.s` wrapper if its arguments
+   or result need one), regenerate `gos.s`/`gordonos.h`, document the prototype and
+   behavior in [c-reference.md](c-reference.md), and keep `gen-clib.py -Check` green.
 7. **`check-task-headers.py --quiet`** re-derives every header field of every binary
    just written and checks the ABI invariants, and **`check-mus-pitch.py`** runs the
    assembled `muPitchSplit` under py65 over all 224 note options against
@@ -1026,7 +1030,8 @@ gordon-os/
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
 │   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
 │   ├── clib/              The C runtime and bindings: crt0.s, args.s, start.c, write.s, read.s,
-│   │                      charset.s, conv.s, heap.s, printf.s, fp.c/fphook.s, gos.spec (the binding
+│   │                      charset.s, conv.s, heap.s, fmtvars.s, printf.s, sprintf.s,
+│   │                      puts.s, atoi.s, fp.s, fpstr.s, errno.c, gos.spec (the binding
 │   │                      table), generated gos.s, shims.s, include/gordonos.h (generated) and
 │   │                      include/gordonos_extra.h
 │   ├── libs/              Shared-library sources -- the fourteen .lib binaries
@@ -1222,7 +1227,8 @@ gordon-os/
 │   ├── run_py65.py        py65 unit tests -- the kernel's own logic, no emulator
 │   ├── py65/              One file per behaviour: scheduler, DMA, pool, headers, the
 │   │                      frame service, the sprite multiplexer, break request, and
-│   │                      c_task_load.py / c_charset.py / c_libmask.py for C tasks...
+│   │                      c_task_load.py / c_charset.py / c_libmask.py / c_fp.py /
+│   │                      c_runtime.py (+ c_runtime_probe.c) for C tasks...
 │   └── vice/              VICE integration tests over the binary monitor: vicetest.py
 │   │                      is the harness (launch, type, framebuffer, compare) and each
 │   │                      test is a scenario -- shell, basic, musedit, edit, the four

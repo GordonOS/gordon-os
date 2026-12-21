@@ -20,6 +20,47 @@
 
 # FIXED BUGS
 
+## Bug #260 — a .fnt file could straddle a REU bank, so printString's measured cycles depended on the image layout 🟡 ✅ FIXED (2026-12-21)
+
+**Symptom.** CI's `measure-cycles.py --max` failed on every shard with `printString, 30 characters` at 18095 cycles against the 18015 ceiling, while the same commit measured 18015 locally. The `printString, 10 characters` row matched in both.
+
+**Root cause.** `tools/build-reu.ps1`'s `Seed-File -noSplit` aligned `.fnt` files to a 64 KB boundary in the **FS-relative** offset space, but file offsets are relative to `$DataBase` (`$05D000`, i.e. `$3000` into bank 5). A font starting at FS offset `$42DBA` therefore started at absolute REU address `$09FDBA` and spanned the real bank boundary at `$0A0000`. `fontDmaTo` -> `reuDma8` handled the split, but any glyph whose address fell in the last 256 bytes of a bank took the longer bank-crossing test path. A differently sized C task binary shifted the font into that window in CI, adding 8 cycles to the affected characters.
+
+**Fix.** `Seed-File -noSplit` now computes the next bank boundary in absolute REU address space (`($offset + $DataBase)` rounded up to `$10000`, then subtracts `$DataBase`). `gordon.fnt` moves to FS offset `$43000` (absolute `$0A0000`) so no glyph straddles a bank. `tools/check-reu-fs.ps1` fails if any `.fnt` entry spans a REU bank boundary.
+
+**Rule.** When an address-alignment rule is about a hardware address, compute it in the hardware address space; a relative offset space whose base is not bank-aligned will put the boundary in the wrong place. A measurement whose cost depends on where prior files happen to land is a layout-dependent gate, not a kernel change.
+
+**Verified.** Rebuilt both REU images; `check-reu-fs.ps1` reports the font at absolute `$0A0000` with no bank crossing, `check-smoke-golden.py` still matches (`$b3efe6` free), and `measure-cycles.py --max` reports `printString, 30 characters` at 18015 cycles with 42 checked, 0 over.
+
+## Bug #259 — a C task using sid.lib without printf put cc65's stack pointer inside the library's fixed zero-page scratch 🟡 ✅ FIXED (2026-12-21)
+
+**Symptom.** A C task that called `sid.lib` (`csid` without `printf`, for example) had its
+cc65 `ZEROPAGE` segment start at `$02` — the address `sid.lib` uses for its own scratch
+(`$02-$0A`). The library's writes could overwrite cc65's `sp`, corrupting the C software
+stack pointer on the next call. `csid` itself escaped only because linking `printf` pulled
+in `fmtvars.o`, whose 31-byte block occupied `$02` and pushed the runtime symbols to
+`$21`. The same class existed for `fp.lib`, whose fixed `$90-$C5` window needed the task ZP
+window to cover it.
+
+**Root cause.** `sid.lib` and `fp.lib` use hard-coded zero-page addresses, but the C build
+placed cc65's `ZEROPAGE` segment blindly at the task window base without knowing those
+reserved addresses. The task's own `zpBase`/`zpLen` covered the addresses, but the C
+linker layout did not know to stay out of them.
+
+**Fix.** Library manifest entries now declare their fixed ranges as `zpReserved` (sid.lib
+`$02/$09`, fp.lib `$90/$36`). `tools/cc-build.py` computes the ranges of the libraries a
+trial link derives, requires the task's `zpBase`/`zpLen` window to cover them, places
+cc65's `ZEROPAGE` in the lowest free run avoiding them, and relinks with the relocated
+addresses if the first link put it inside a reservation. `csid` now declares `zpLen: "$50"`
+and its C ZP starts at `$0B`; `cfp` remains at `$02` clear of `$90-$C5`.
+
+**Rule.** When a C task shares fixed addresses with a library or kernel block, the build
+must know the occupied range and place its own segments around it; never rely on accidental
+segment ordering or another object occupying the dangerous address first.
+
+**Verified.** `tests/py65/c_zp.py` checks `csid`, `cfp` and a no-printf sid probe; all
+other C py65 tests pass.
+
 ## Bug #258 — a task that printed a gfx string and exited poisoned its slot's instance-buffer record, so the next spawn zeroed the new task's code 🔴 ✅ FIXED (2026-12-21)
 
 **Symptom.** `run cgfx` drew its bitmap surface and quit; `run cspr` then bounced two sprites
