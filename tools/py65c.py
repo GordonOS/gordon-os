@@ -133,6 +133,9 @@ class CTask:
             jt["kReadKey"]: self.kReadKey,
             jt["kScanKeyboard"]: self.kScanKeyboard,
             jt["kWaitKey"]: self.kReadKey,
+            jt["kEnableCursor"]: self.kEnableCursor,
+            jt["kGetCursor"]: self.kGetCursor,
+            jt["kSetCursor"]: self.kSetCursor,
         }
 
     # --- running --------------------------------------------------------------
@@ -291,6 +294,23 @@ class CTask:
     def kScanKeyboard(self):
         self.mpu.a = self.keys.pop(0) if self.keys else 0xFF
         self._clobber(x=True, y=True, a=False)
+        self._rts()
+
+    def kEnableCursor(self):
+        self.calls.append(("kEnableCursor",))
+        self._clobber(kptr=True)
+        self.mem[KARG] = 0x99
+        self._rts()
+
+    def kGetCursor(self):
+        self.calls.append(("kGetCursor",))
+        self.mpu.x, self.mpu.y = self.screen.col, self.screen.row
+        self._rts()
+
+    def kSetCursor(self):
+        col, row = self.mpu.x, self.mpu.y
+        self.calls.append(("kSetCursor", col, row))
+        self.screen.col, self.screen.row = col, row
         self._rts()
 
     # --- strings --------------------------------------------------------------

@@ -11,6 +11,7 @@ applies its own fixups, and runs it with the kernel API served from Python
 * the .tsk path allocates its own surface, switches the view to its own slot and
   reads its argv from the instance buffer;
 * cstring reaches cc65's own puts -> _write hook and the string library;
+* cgets reaches _read, which echoes keys, handles DEL and returns the line;
 * the deepest hardware stack a printf costs is recorded.
 
 Usage: python tests/py65/c_task_load.py [root]
@@ -121,6 +122,22 @@ check("ctsk (.tsk): prints its argv from the instance buffer", text == expect, r
 check("ctsk: kAllocScreen then kSwitchView to its own slot, then SYS_EXIT",
       any(c[0] == "kAllocScreen" for c in t.calls) and
       ("kSwitchView", 2) in t.calls and t.calls[-1] == ("syscall", 0), t.calls)
+
+# --- the input hook: fgets -> fgetc -> _read --------------------------------------
+keys = list(to_screen("ab")) + [0x80] + list(to_screen("c")) + [0x00, 0x81]
+g = CTask(ROOT, "cgets", page=0x60, slot=1, keys=keys, is_com=True)
+gtext = g.run()
+check("cgets: _read echoes keys, DEL rubs out the last byte and RETURN ends the line",
+      gtext == "command name: cgets\ntype something: ac\nread: ac", repr(gtext))
+check("cgets: DEL redraws the erased cell through kSetCursor and an ignored key is dropped",
+      ("kEnableCursor",) in g.calls and
+      g.calls.count(("kGetCursor",)) == 1 and
+      g.calls.count(("kSetCursor", 17, 1)) == 2, g.calls)
+g2 = CTask(ROOT, "cgets", page=0x60, slot=1, keys=[0x80, 0x81], is_com=True)
+g2text = g2.run()
+check("cgets: DEL at the start of a line is ignored and an empty line still returns",
+      g2text == "command name: cgets\ntype something:\nread:" and
+      ("kGetCursor",) not in g2.calls, repr(g2text))
 
 # --- cc65's own stdio hook: puts -> fwrite -> _write ------------------------------
 s = CTask(ROOT, "cstring", page=0x60, slot=1, lines=["hi"], is_com=True)

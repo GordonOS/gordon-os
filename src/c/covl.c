@@ -1,8 +1,8 @@
 /* covl.c -- overlay.lib from C.
  *
- * Builds a one-overlay .ovl file in the REU filesystem (a five-byte body that
- * returns 42), points a control block at it and lets overlay.lib load it.
- * The body is position independent, so it needs no fixups.
+ * Builds a two-overlay .ovl file in the REU filesystem (bodies that return 42
+ * and 77), points a control block at it and lets overlay.lib load and switch
+ * them. The bodies are position independent, so they need no fixups.
  */
 
 #include <stdio.h>
@@ -22,7 +22,7 @@ typedef struct {
 
 static ov_block blk;
 static unsigned char window[8];
-static unsigned char ovfile[24];
+static unsigned char ovfile[40];
 static char fname_sc[12];
 
 int main (void)
@@ -43,26 +43,44 @@ int main (void)
     ovfile[1] = 0x56;                 /* 'V' */
     ovfile[2] = 0x34;                 /* stamp lo */
     ovfile[3] = 0x12;                 /* stamp hi */
-    ovfile[4] = 1;                    /* overlay count */
+    ovfile[4] = 2;                    /* overlay count */
     ovfile[5] = (unsigned char)((unsigned)sizeof window & 0xFF);
     ovfile[6] = (unsigned char)(((unsigned)sizeof window >> 8) & 0xFF);
     ovfile[7] = 1;                    /* file count */
-    ovfile[8] = 0;                    /* entry: file 0 */
-    ovfile[9] = 17;                   /* body offset lo */
+    ovfile[8] = 0;                    /* entry 0: file 0 */
+    ovfile[9] = 26;                   /* body offset lo */
     ovfile[10] = 0;                   /* body offset hi */
     ovfile[11] = 5;                   /* body length lo */
     ovfile[12] = 0;                   /* body length hi */
-    ovfile[13] = 22;                  /* fixup table offset lo */
+    ovfile[13] = 31;                  /* fixup table offset lo */
     ovfile[14] = 0;
     ovfile[15] = 0;                   /* fixup count lo */
     ovfile[16] = 0;                   /* fixup count hi */
-    ovfile[17] = 0xA9;                /* lda #42 */
-    ovfile[18] = 42;
-    ovfile[19] = 0xA2;                /* ldx #0 */
-    ovfile[20] = 0;
-    ovfile[21] = 0x60;                /* rts */
+    ovfile[17] = 0;                   /* entry 1: file 0 */
+    ovfile[18] = 33;                  /* body offset lo */
+    ovfile[19] = 0;
+    ovfile[20] = 5;                   /* body length lo */
+    ovfile[21] = 0;
+    ovfile[22] = 38;                  /* fixup table offset lo */
+    ovfile[23] = 0;
+    ovfile[24] = 0;                   /* fixup count lo */
+    ovfile[25] = 0;
+    ovfile[26] = 0xA9;                /* lda #42 */
+    ovfile[27] = 42;
+    ovfile[28] = 0xA2;                /* ldx #0 */
+    ovfile[29] = 0;
+    ovfile[30] = 0x60;                /* rts */
+    ovfile[31] = 0xFF;                /* fixup sentinel */
+    ovfile[32] = 0xFF;
+    ovfile[33] = 0xA9;                /* lda #77 */
+    ovfile[34] = 77;
+    ovfile[35] = 0xA2;                /* ldx #0 */
+    ovfile[36] = 0;
+    ovfile[37] = 0x60;                /* rts */
+    ovfile[38] = 0xFF;                /* fixup sentinel */
+    ovfile[39] = 0xFF;
 
-    if (kReuSave (fname, ovfile, (const void *)(ovfile + 22))) {
+    if (kReuSave (fname, ovfile, (const void *)(ovfile + 40))) {
         printf ("covl: save failed err=%u\n", (unsigned)gos_err);
         return 1;
     }
@@ -90,14 +108,24 @@ int main (void)
         return 1;
     }
     printf ("covl: init ok delta=%u\n", (unsigned)blk.delta);
+    fn = (unsigned char (*)(void))window;
     if (kOvChange (0, &blk)) {
-        printf ("covl: kOvChange failed err=%u\n", (unsigned)gos_err);
+        printf ("covl: kOvChange(0) failed err=%u\n", (unsigned)gos_err);
         return 1;
     }
-    fn = (unsigned char (*)(void))window;
-    printf ("covl: overlay returns %u (expect 42)\n", (unsigned)fn ());
+    printf ("covl: overlay 0 returns %u (expect 42)\n", (unsigned)fn ());
     if (kOvChange (1, &blk)) {
-        printf ("covl: change(1) refused err=%u (expect %u)\n",
+        printf ("covl: kOvChange(1) failed err=%u\n", (unsigned)gos_err);
+        return 1;
+    }
+    printf ("covl: overlay 1 returns %u (expect 77)\n", (unsigned)fn ());
+    if (kOvChange (0, &blk)) {
+        printf ("covl: kOvChange(0) failed err=%u\n", (unsigned)gos_err);
+        return 1;
+    }
+    printf ("covl: overlay 0 again returns %u (expect 42)\n", (unsigned)fn ());
+    if (kOvChange (2, &blk)) {
+        printf ("covl: change(2) refused err=%u (expect %u)\n",
                 (unsigned)gos_err, (unsigned)OV_ERR_RANGE);
     }
     kReuDelete (fname);

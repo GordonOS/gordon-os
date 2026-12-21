@@ -554,7 +554,7 @@ call rows — 26 alias, 88 shim, 0 unbound), and every library has a C demo. The
 
 **What shipped.**
 
-- **A KERNAL-free runtime.** `crt0.s`, `args.s`, `start.c`, `write.s`/`read.c`, `charset.s`,
+- **A KERNAL-free runtime.** `crt0.s`, `args.s`, `start.c`, `write.s`/`read.s`, `charset.s`,
   `conv.s`, `heap.s`, `printf.s`, `fp.c`/`fp.s` — the C software stack lives in the
   instance buffer (`dataSize`), zero page in the task's own window (`$02/$40`; `cfp` uses
   `$02/$C4` for `fp.lib`'s window), and allocation is `kMalloc`/`kFree`.

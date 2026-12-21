@@ -47,7 +47,7 @@ JUMPS = ROOT / "src/kernel/jumptable.inc"
 MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
-CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.s", "read.c", "charset.s",
+CLIB_SRCS = ["crt0.s", "args.s", "start.c", "write.s", "read.s", "charset.s",
              "conv.s", "heap.s", "fp.c", "fp.s", "fpstr.c", "printf.s", "gos.s"]
 
 # the library the kernel's library call rows belong to, in id order
@@ -327,7 +327,7 @@ def build_one(t, cc65, keep, verbose):
         clib_objs.append(obj)
 
     # Every runtime module goes into one archive, so a program pays only for what it
-    # reaches (a hello that reads no input should not carry read.o). ld65 scans a
+    # reaches (a hello that reads no input should not carry read.s). ld65 scans a
     # library once, in the order given, and the runtime and none.lib import from each
     # other -- cc65's fwrite.o imports our _write, our modules import pushax and
     # subeqysp -- so the two libraries are listed twice: the second round resolves

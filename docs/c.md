@@ -76,7 +76,7 @@ through `SYS_EXIT`.
 | `args.s` | `initmainargs` (a 1-byte `rts`), `gos_args` (the argv splitter), `argbuf` + `argvtab` BSS | 224 B code + 112 B BSS |
 | `start.c` | `gos_data`, `gos_start` (the `.com`/`.tsk` split), `gos_finish` | 84 B code + 1 B BSS |
 | `write.s` | `_write`: ASCII → screen code → `kPrintChar`, newline through `kNewline` | linked when stdio output is used |
-| `read.c` | `_read`: keyboard → buffered line editor → ASCII for cc65's stdio input | linked on `fgets`/`getchar` |
+| `read.s` | `_read`: keyboard → buffered line editor → ASCII for cc65's stdio input | 236 B code + 68 B BSS; linked on `fgets`/`getchar` |
 | `charset.s` | `gos_to_screen` / `gos_to_ascii` and the 96-byte table | 39 B code + 96 B table |
 | `conv.s` | `_gos_scr1`/`_gos_scr2` (fixed 16-byte screen-code name buffers), `_gos_asc_inplace`, `_gos_dynbuf`, `_gos_err` | linked by FS and loader shims |
 | `heap.s` | `malloc`/`free` over `kMalloc`/`kFree` (page rounding, 64-page cap) | 35 B |
@@ -227,7 +227,7 @@ Every library has a demo that visibly runs on the machine, plus the toolchain's 
 | Task | Kind | Code pages | Libraries | What it proves |
 |---|---|---|---|---|
 | `hello` | `.com` | 11 | screen | the end-to-end proof: `printf`, `fib`, `argv`, `malloc`/`free` |
-| `cgets` | `.com` | 14 | screen | cc65's stdio input (`fgets` → `_read`) and the line editor |
+| `cgets` | `.com` | 12 | screen | cc65's stdio input (`fgets` → `_read`) and the line editor |
 | `ctsk` | `.tsk` | 10 | none | the `.tsk` path: own surface, own view, loader argv |
 | `cstring` | `.com` | 16 | screen, string | `string.lib` calls, `kReadString` ASCII conversion, `puts` → `_write`, and every `printf` format/flag/width/precision |
 | `ctime` | `.com` | 10 | screen, time | `time.lib`: `kGetTime` printed as a clock |
@@ -242,7 +242,7 @@ Every library has a demo that visibly runs on the machine, plus the toolchain's 
 | `cjoy` | `.com` | 10 | screen, joy | `joy.lib` via `kJoyCall` |
 | `cspr` | `.tsk` | 15 | sprite | `sprite.lib`: sheet, frame, position, register and collision |
 | `csprm` | `.tsk` | 17 | sprite, sprmult | `sprmult.lib`: virtual-sprite position, look, hide, update and off |
-| `covl` | `.com` | 15 | screen, fswrite, overlay | `overlay.lib`: synthesises an `.ovl`, initialises and changes overlay |
+| `covl` | `.com` | 17 | screen, fswrite, overlay | `overlay.lib`: synthesises a two-overlay `.ovl`, switches between them and checks the range refusal |
 
 Pool budget rows (with lazy libraries added) are all in `tools/check-pool-budget.ps1`; the
 tightest C task is `cfs` at 34 of 115 pages.
@@ -255,7 +255,7 @@ tightest C task is `cfs` at 34 of 115 pages.
 | `python tools/cc-build.py --selftest` (`gates.yml`) | the fixup derivation accepts a valid body and refuses a byte that is not position-independent |
 | `tools/check-task-headers.py` (build) | the C-built header is well-formed (magic, size identity, trailer offsets, fixups in range and increasing, `$FFFF`, `TASK_ABI` at 255, origin aligned) |
 | `tools/check-pool-budget.ps1` (build) | the mask from the header plus the task's live lazy libraries fits the pool |
-| `tests/py65/c_task_load.py` | `hello` runs relocated at pages `$60` and `$70` with the same output, `argc`/`argv`, a 2-page `malloc`/`free`; `ctsk` runs the `.tsk` path; `cstring`'s `puts` reaches `_write`; the deepest `printf` SP is recorded |
+| `tests/py65/c_task_load.py` | `hello` runs relocated at pages `$60` and `$70` with the same output, `argc`/`argv`, a 2-page `malloc`/`free`; `ctsk` runs the `.tsk` path; `cgets` drives `_read` with echo, DEL and an empty line; `cstring`'s `puts` reaches `_write`; the deepest `printf` SP is recorded |
 | `tests/py65/c_charset.py` | the table matches the keyboard and the seed script, the substitute for `~`/backtick/DEL, round trips, and the keyboard tables |
 | `tests/py65/c_libmask.py` | every C demo's derived `libMask` is its expected set, and every library has a demo |
 | `tests/py65/c_fp.py` | `cfp` runs against the real `fp.lib` and prints the signed arithmetic and decimal values from `gos_fp_to_str` |
