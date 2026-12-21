@@ -9,7 +9,68 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the fourteenth preview.
+Latest release: `v1.2pr` — the fifteenth preview.
+
+---
+
+## v1.2pr — 2026-12-21 (preview release 15)
+
+Everything since `v1.2-preview-12`: the C clone of `sprdemo` lands in two forms, the
+straight `csprdm1` and the tuned `csprdm2`, with the cc65 optimisation flags now used by
+every C source, a 16-byte zero-page register bank allocated by the runtime, a C zero-page
+layout compatible with cc65 V2.19 and newer builds, documented and validated C task modes,
+and a general C-versus-assembly optimisation guide. The kernel is unchanged: `ver` still
+prints `v1.2pr`, `TASK_ABI` is still **9**, and both REU images are re-seeded. **20 C demos
+ship.**
+
+**C performance, size and the sprite case study**
+
+- `csprdm1.c` (straight layout: called `tick()`, parallel byte arrays, byte-at-a-time
+  carries) and `csprdm2.c` (per-frame update in `main`, 16-byte register bank hot locals,
+  byte carry arithmetic, compact collision prefilter) are the C clones of `sprdemo`;
+  `tests/py65/c_sprdem.py` checks that both make exactly the same sprite calls as the
+  assembly demo over 120 frames — launch RNG, colours, wall bounces and ellipse collisions —
+  and the earlier single `csprdem` is replaced by the pair
+- `tools/cc-build.py` now compiles **every** C source — task sources, the `src/clib/`
+  runtime and C overlays — with `CC_OPT` = `-O -Oi -Os -Or --register-space 16`; the default
+  build, `tools/build-tasks.ps1` and the F5 *fresh REU* flow all use these flags
+- `src/clib/zeropage.s` allocates the fixed C zero page with a 16-byte `regbank` (cc65's
+  `none.lib` reserves only six) and exports both `sp` (cc65 V2.19) and `c_sp` (newer cc65);
+  `cc-build.py` checks the full `ZEROPAGE` footprint against the window, whose usual C form
+  is now `$02/$50` (80 bytes). The runtime shrinks (`start.c` 84 -> 66 B, `errno.c` 19 -> 13
+  B), the C demos shrink or hold across the board, and the optimiser, `-Oi`/`-Os` and the
+  register bank are measured on `csprdm1` in the guide
+- measured results in [docs/c-vs-assembly.md](docs/c-vs-assembly.md): 120 frames of
+  `sprdemo` 442,538 cycles / 985 B / 4 code pages; `csprdm1` 4,155,316 cycles / 3,856 B / 16
+  pages; `csprdm2` 814,747 cycles / 3,175 B / 13 pages. `csprdm2` is 5.1x faster and 3 pages
+  smaller than `csprdm1`, and 1.84x the assembly cycle count at 3.2x its code size; on the
+  PAL frame budget (19,656 cycles) `csprdm2` takes about 35% and `csprdm1` 176%
+- the C `.tsk` startup disables the cursor after `kAllocScreen` and before `kSwitchView`, so
+  a fresh C surface never shows the seeded cursor, matching `sprdemo`; the py65 trace test
+  checks that order for both clones
+- `tests/py65/c_runtime.py` places `fp.lib` after the (larger, optimised) probe code;
+  `tests/py65/c_zp.py` checks the 16-byte register bank sits before the formatter ZP state
+  and inside the window; `tools/cc-build.py --selftest` now checks the task-flag derivation
+
+**The C-versus-assembly guide and C task modes**
+
+- new [docs/c-vs-assembly.md](docs/c-vs-assembly.md): the optimisation tradeoff and the four
+  budgets (frame, pool, ZP/stack, clarity), choosing C versus assembly, how cc65 compiles
+  and optimises 6502 code, what kinds of code benefit from what, the GordonOS cc65 build
+  flags and ZP layout, a practical optimisation checklist, and the measured sprite-demo
+  case study; linked from [c.md](docs/c.md), [c-reference.md](docs/c-reference.md),
+  [features.md](docs/features.md), [development.md](docs/development.md) and the README, with
+  the cc65 Users Guide linked from the C docs
+- C task modes are documented and enforced: single-instance is the default; `"rerunnable":
+  true` sets `KF_RE_RUNNABLE` (fresh code copy, private globals/statics/BSS/stack/ZP);
+  `"notEvictable": true` sets `KF_NOT_EVICTABLE` (pinned); `.tsk` gets `KF_TAKES_ARGS`
+  automatically. `KF_REENTRANT` is refused for C tasks — `cc-build.py` rejects
+  `"reentrant": true` and `check-task-headers.py` refuses a C binary carrying it — because C
+  globals, statics and the runtime's `argv`/stdio/error buffers live in the code image that
+  reentrant instances would share; both refusals have selftest cases
+- removed the redundant `__fastcall__` on `csprdm2.c`'s helpers (cc65 defaults to fastcall
+  for non-variadic functions; the binary is unchanged)
+- fixed the README `musedit` table row formatting
 
 ---
 
@@ -912,7 +973,7 @@ so the tag and the banner agree.
 | `v1.2-preview-9` | 2026-12-19 | two more two-chip Bach transcriptions (`cpcts12` Contrapunctus XII rectus, 56 bars; `cpcts04` Contrapunctus IV from *The Art of Fugue*, 138 bars, 21 `FLG` landmarks) and **`bchdemo`** (58 pool pages): the tune drawn from the player's own published clock as a four-lane, 40-line roll, with a caption line the tune drives through `FLG`; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-10` | 2026-12-20 | a surface that is not displayed scrolls its own REU slot, so a background task (a shell running `dir`) keeps its scrollback; the opt-in char mirror armed by `maze` and `basic`; a sharer no longer overwrites the surface's cursor ON byte (Bug #257); the screenshot table's two columns balanced; the REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-11` | 2026-12-21 | **C task development** (experimental): host cc65 V2.19 compiles C into relocatable `.com`/`.tsk` tasks with all 114 kernel entries, 12 syscalls and 56 library call rows bound; the `src/clib/` runtime, hand-written 6502 `printf`, `gos_float`/`gos_fp_*` over `fp.lib`, 17 demos, `c.md`/`c-reference.md`, F5/cross-platform cc65 setup and Bug #258 (`gxString` preserves `dataPtr`); the smoke golden's dir figures checked in gates and re-recorded for the two Bach tunes; VICE session image copies cleaned up; both REU images re-seeded; `ver` prints `v1.2pr` |
-
 | `v1.2-preview-12` | 2026-12-21 | the rest of the C toolchain (experimental): hand-written 6502 `printf`/`sprintf`/`puts`/`atoi`/`fp.lib` wrappers, C overlays through `overlay.lib`, generic `zpReserved` layout (Bug #259), C threads and `cthread`, the complete C reference with keyword/stdlib/library appendices, raster hooks and `extraSources`, and font files aligned to real REU bank boundaries (Bug #260); 18 C demos; both REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-13` | 2026-12-21 | the C sprite clone pair `csprdm1`/`csprdm2` and the C-versus-assembly optimisation guide; cc65 `CC_OPT` flags (`-O -Oi -Os -Or --register-space 16`) for every C source, the 16-byte `zeropage.s` register bank with `sp`/`c_sp` compatibility and `$02/$50` C windows, C task-mode flags and validation (`rerunnable`, `notEvictable`, `KF_REENTRANT` refused), the cursor-order fix for C `.tsk`s; 20 C demos; both REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
