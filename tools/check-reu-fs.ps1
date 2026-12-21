@@ -105,6 +105,7 @@ $count = 0
 $lastEnd = 0
 $extentEnd = 0
 $bad = 0
+$badBanks = 0
 $gaps = 0
 $gapBytes = 0
 $ro = 0
@@ -129,6 +130,13 @@ for ($slot = 1; $slot -lt 512; $slot++) {
     if ($flags -band 0x1F) {
         $bad++
         "  ! FLAGS: $name carries unknown flag bits ($('{0:x2}' -f $flags))"
+    }
+    if ($name -like '*.fnt') {
+        $bankPos = ($DataBase + $off) % 65536
+        if ($bankPos + $size -gt 65536) {
+            $badBanks++
+            "  ! BANK: $name spans a REU bank boundary (starts $('{0:x6}' -f ($DataBase + $off)), $size bytes)"
+        }
     }
     $isRo = ($flags -band 0x40) -ne 0
     if ($isRo) { $ro++ }
@@ -158,6 +166,10 @@ if ($gaps -gt 0) {
 }
 if ($extentEnd -ne $next) {
     Write-Error "the highest entry ends at $extentEnd but nextFreeOffset says $next"
+    exit 1
+}
+if ($badBanks -gt 0) {
+    Write-Error "$badBanks font(s) straddle a REU bank boundary"
     exit 1
 }
 if ($bad -gt 0) {

@@ -20,6 +20,18 @@
 
 # FIXED BUGS
 
+## Bug #260 — a .fnt file could straddle a REU bank, so printString's measured cycles depended on the image layout 🟡 ✅ FIXED (2026-12-21)
+
+**Symptom.** CI's `measure-cycles.py --max` failed on every shard with `printString, 30 characters` at 18095 cycles against the 18015 ceiling, while the same commit measured 18015 locally. The `printString, 10 characters` row matched in both.
+
+**Root cause.** `tools/build-reu.ps1`'s `Seed-File -noSplit` aligned `.fnt` files to a 64 KB boundary in the **FS-relative** offset space, but file offsets are relative to `$DataBase` (`$05D000`, i.e. `$3000` into bank 5). A font starting at FS offset `$42DBA` therefore started at absolute REU address `$09FDBA` and spanned the real bank boundary at `$0A0000`. `fontDmaTo` -> `reuDma8` handled the split, but any glyph whose address fell in the last 256 bytes of a bank took the longer bank-crossing test path. A differently sized C task binary shifted the font into that window in CI, adding 8 cycles to the affected characters.
+
+**Fix.** `Seed-File -noSplit` now computes the next bank boundary in absolute REU address space (`($offset + $DataBase)` rounded up to `$10000`, then subtracts `$DataBase`). `gordon.fnt` moves to FS offset `$43000` (absolute `$0A0000`) so no glyph straddles a bank. `tools/check-reu-fs.ps1` fails if any `.fnt` entry spans a REU bank boundary.
+
+**Rule.** When an address-alignment rule is about a hardware address, compute it in the hardware address space; a relative offset space whose base is not bank-aligned will put the boundary in the wrong place. A measurement whose cost depends on where prior files happen to land is a layout-dependent gate, not a kernel change.
+
+**Verified.** Rebuilt both REU images; `check-reu-fs.ps1` reports the font at absolute `$0A0000` with no bank crossing, `check-smoke-golden.py` still matches (`$b3efe6` free), and `measure-cycles.py --max` reports `printString, 30 characters` at 18015 cycles with 42 checked, 0 over.
+
 ## Bug #259 — a C task using sid.lib without printf put cc65's stack pointer inside the library's fixed zero-page scratch 🟡 ✅ FIXED (2026-12-21)
 
 **Symptom.** A C task that called `sid.lib` (`csid` without `printf`, for example) had its

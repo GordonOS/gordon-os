@@ -120,9 +120,9 @@ foreach ($t in @($manifest.tasks)) {
     }
 }
 
-# Non-task assets seeded straight from the repo. .fnt files are padded to a
-# bank boundary by Seed-File so the REU font blitter can assume a glyph never
-# straddles a bank.
+# Non-task assets seeded straight from the repo. .fnt files are moved to the
+# next REU bank boundary by Seed-File when they would straddle one, so a glyph
+# never crosses a bank (and always takes reuDma8's single-transfer path).
 $assets = @(
     @{ name = "gordon.fnt";  file = "charsets/gordon.fnt" },
     @{ name = "prolog.fnt";  file = "charsets/prolog.fnt" },
@@ -195,9 +195,9 @@ $img[$DirBase + 22] = ($cap -shr 16) -band 0xFF
 # --- seed each binary ---
 # Seed-File writes one FS entry (data + directory slot) and advances the
 # allocator. Used for both task binaries and the inline boot.bat.
-# $noSplit: pad to the next 64 KB bank boundary if the file would straddle
-# one -- used for .fnt files so the REU-only font blitter can assume a
-# glyph never crosses a bank.
+# $noSplit: move to the next 64 KB REU bank boundary if the file would
+# straddle one -- used for .fnt files so the REU-only font blitter can assume
+# a glyph never crosses a bank.
 # -Hidden sets the entry's hidden flag (bit 5): `dir` leaves it out, `dir /h`
 # lists it.
 # -ReadOnly sets the entry's read-only flag (bit 6): the kernel's kReuDelete
@@ -209,7 +209,9 @@ $img[$DirBase + 22] = ($cap -shr 16) -band 0xFF
 function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $false, [switch]$ReadOnly, [switch]$Hidden) {
     $size = $dataBytes.Length
     if ($noSplit) {
-        $bankStart = ([math]::Floor($script:offset / 65536) + 1) * 65536
+        # REU banks are at absolute addresses; file offsets are relative to the
+        # data area, which starts $3000 into bank 5.
+        $bankStart = ([math]::Floor(($script:offset + $DataBase) / 65536) + 1) * 65536 - $DataBase
         if ($script:offset + $size -gt $bankStart) { $script:offset = $bankStart }
     }
     if ($script:offset + $size -gt $cap) {
