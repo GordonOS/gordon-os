@@ -109,6 +109,7 @@ class CTask:
         self.malloc_pages_left = MALLOC_PAGES
 
         jt = jumptable(root)
+        self.jt = jt
         self.names = {a: n for n, a in jt.items()}
         self.traps = {
             jt["kPrintChar"]: self.kPrintChar,
@@ -137,6 +138,80 @@ class CTask:
             jt["kGetCursor"]: self.kGetCursor,
             jt["kSetCursor"]: self.kSetCursor,
         }
+
+    # --- overlays -------------------------------------------------------------
+    def enable_overlays(self, stem):
+        """Load overlay.lib and the task's overlay files for kOvInit/kOvChange."""
+        import py65overlay as po
+
+        first = open(os.path.join(self.root, "tasks-out", self.name + ".ovl"), "rb").read()
+        nfiles = first[7]
+        self.ov_files = [first] + [
+            open(os.path.join(self.root, "tasks-out", "%s.ov%d" % (self.name, i)), "rb").read()
+            for i in range(1, nfiles)]
+        self.ov_names = [po.screen(n) for n in
+                         (["%s.ovl" % stem] + ["%s.ov%d" % (stem, i) for i in range(1, nfiles)])]
+        self.ov_offsets = [po.FILE_OFFSET + 0x10000 * i for i in range(nfiles)]
+        self.ov_reads = 0
+        for i, b in enumerate((po.FS_DATA_BASE & 0xFF, (po.FS_DATA_BASE >> 8) & 0xFF,
+                               (po.FS_DATA_BASE >> 16) & 0xFF)):
+            self.mem[po.REU_FS_DATA_BASE_VARS + i] = b
+        self.mem[po.TASK_HI + self.slot] = self.page
+        lib = open(os.path.join(self.root, "tasks-out", "overlaylib.bin"), "rb").read()
+        lcode = struct.unpack_from("<H", lib, 5)[0]
+        lnfix = struct.unpack_from("<H", lib, 13 + lib[12])[0]
+        body = bytearray(lib[256:256 + lcode])
+        for i in range(lnfix):
+            o = struct.unpack_from("<H", lib, 256 + lcode + 2 * i)[0]
+            body[o] = (body[o] + po.LIB_PAGE - po.ORIGIN_PAGE) & 0xFF
+        for i, b in enumerate(body):
+            self.mem[(po.LIB_PAGE << 8) + i] = b
+        self.lib_init = body[0] | body[1] << 8
+        self.lib_change = body[2] | body[3] << 8
+        self.traps[self.jt["kOvInit"]] = lambda: setattr(self.mpu, "pc", self.lib_init)
+        self.traps[self.jt["kOvChange"]] = lambda: setattr(self.mpu, "pc", self.lib_change)
+        self.traps[self.jt["kReuFindFile"]] = self.kReuFindFile
+        self.mem.subscribe_to_write([0xDF01], self._reu_command)
+
+    def _reu_command(self, addr, value):
+        """$DF01 written: an immediate REU -> C64 transfer from an overlay file."""
+        import py65overlay as po
+        if value & 0x80 and value & 3 == 1:
+            m = self.mem
+            c64 = m[0xDF02] | m[0xDF03] << 8
+            reu = m[0xDF04] | m[0xDF05] << 8 | m[0xDF06] << 16
+            n = (m[0xDF07] | m[0xDF08] << 8) or 0x10000
+            assert m[0xDF0A] == 0, "the transfer must count both addresses up"
+            for i in range(n):
+                b = 0
+                for f, off in zip(self.ov_files, self.ov_offsets):
+                    pos = reu - po.FS_DATA_BASE - off
+                    if 0 <= pos < len(f):
+                        b = f[pos]
+                        break
+                m[(c64 + i) & 0xFFFF] = b
+                reu += 1
+                if reu & 0x7FFFF == 0:
+                    reu -= 0x80000
+            self.ov_reads += 1
+        return None
+
+    def kReuFindFile(self):
+        """The kReuFindFile jump-table entry, against the task's overlay files."""
+        import py65overlay as po
+        name_ptr = self.mem[KARG] | self.mem[KARG + 1] << 8
+        name = self._cstr(name_ptr)
+        if name not in self.ov_names or self.ov_names.index(name) >= len(self.ov_files):
+            self._cflag(1)
+        else:
+            i = self.ov_names.index(name)
+            fo, size = self.ov_offsets[i], len(self.ov_files[i])
+            for j, b in enumerate((fo & 0xFF, (fo >> 8) & 0xFF, (fo >> 16) & 0xFF)):
+                self.mem[po.REU_FS_PTR + j] = b
+            self.mem[po.REU_FS_REMAIN], self.mem[po.REU_FS_REMAIN + 1] = size & 0xFF, size >> 8
+            self._cflag(0)
+        self._clobber(kptr=True, srcptr=True)
+        self._rts()
 
     # --- running --------------------------------------------------------------
     def run(self, limit=4000000):

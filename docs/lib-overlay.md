@@ -14,13 +14,17 @@ the design and its reasoning are in the overlays plan, which lives outside this 
 | Source | `src/libs/overlay.asm`; the task side and the constants in `src/tasks/overlay.inc` |
 | Size | 1,048 bytes of code — 5 pool pages |
 | Entries | `kOvInit` at `$CCFA` (call index 54), `kOvChange` at `$CCFD` (call index 55) |
-| Consumers | `ovltest` (the facility's self-test), `prolog` (ten pieces in `prolog.ovl`), `musedit` (five pieces in `musedit.ovl`) |
+| Consumers | `ovltest` (the facility's self-test), `prolog` (ten pieces in `prolog.ovl`), `musedit` (five pieces in `musedit.ovl`), `covl` (two C overlays in `covl.ovl` and `covl.ov1`) |
 
-A task does not call the entries directly: the `OvManager` macro in
+An assembly task does not call the entries directly: the `OvManager` macro in
 `src/tasks/overlay.inc` assembles the task's glue (`init`, `ensure`, `reset`), its control
 block, the overlay files' names and its window, and the `OvEntry` stubs call `ensure`.
-`ensure` answers the common case — the overlay is already in the window — in the task,
-with one compare, and calls `kOvChange` only for a change.
+A C task uses the same file format and library through the generated `gos_ov_*` glue
+(`gos_ov_init`, `gos_ov_enter`/`gos_ov_leave`, `gos_ov_change`) and `gos_ov_window`;
+`tools/cc-build.py` compiles its C overlay sources and writes the files (see
+[writing-relocatable-tasks.md §16](writing-relocatable-tasks.md#16-overlays) and
+[c.md](c.md)). `ensure` answers the common case — the overlay is already in the window —
+in the task, with one compare, and calls `kOvChange` only for a change.
 
 **GordonProlog is what the facility makes possible.** The interpreter
 ([prolog.md](prolog.md)) is far larger than the pool could hold whole. Its resident core
@@ -57,12 +61,13 @@ buffer and zero page, so nothing in the window is written to.
 | a task with **thread children** | yes, with care | a child runs the parent's pages concurrently; nothing a child reaches may be in an overlay |
 | a library | **no** | a library is shared by every task that loads it; the generator refuses `overlays` on a `kind: "lib"` entry |
 
-The two `no`s are the build's. `tools/gen-task-asm.ps1` refuses an `overlays` object on a
-`kind: "lib"` entry, and `tools/check-task-headers.py` refuses overlay files beside a library
-binary and beside a task whose built header carries `KF_REENTRANT` — the flag lives in the
-task's own header, not in the manifest, so that half is checked on the assembled binary. What
-a thread child may reach is the task author's to keep: the task guide's
-[§16](writing-relocatable-tasks.md#16-overlays) has the rules an overlay entry follows.
+The two `no`s are the build's. `tools/gen-task-asm.ps1` and `tools/cc-build.py` refuse an
+`overlays` object on a `kind: "lib"` entry, and `tools/check-task-headers.py` refuses
+overlay files beside a library binary and beside a task whose built header carries
+`KF_REENTRANT` — the flag lives in the task's own header, not in the manifest, so that half
+is checked on the assembled binary. What a thread child may reach is the task author's to
+keep: the task guide's [§16](writing-relocatable-tasks.md#16-overlays) has the rules an
+overlay entry follows.
 
 ## The overlay files
 
@@ -71,7 +76,8 @@ A task's overlays live in **one to ten files**: `<stem>.ovl`, then `<stem>.ov1` 
 `ovltest.ovl`, `ovltest.ov1`). Each file is at most **64 KB** — a filesystem file's size is
 16-bit — so a task can keep up to ~640 KB of overlay code; there are at most 31 overlays,
 each at most the window's size (up to 4 KB). The build writes the files from the manifest
-(`tools/gen-task-asm.ps1`) and seeds them beside the task (`tools/build-reu.ps1`).
+(`tools/gen-task-asm.ps1` for assembly tasks, `tools/cc-build.py` for C tasks) and seeds
+them beside the task (`tools/build-reu.ps1`).
 
 **`<stem>.ovl`** starts with the directory:
 

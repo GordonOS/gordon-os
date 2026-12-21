@@ -641,10 +641,53 @@ typedef struct {
 #define OVB_FILE_SIZE 5
 ```
 
-The overlay control block is a byte layout (`OVB_*`), not a C struct: reserve a block
-in the task and fill the fields at the documented offsets (see the `covl` demo). The
-overlay file format is described in the source-tree `writing-relocatable-tasks.md`
-section 16; a C task can synthesise or load one through `kReuSave`.
+The overlay control block is a byte layout (`OVB_*`), not a C struct. A C task with an
+`overlays` object in `tools/tasks.json` does not fill it itself: `tools/cc-build.py`
+generates the window (`gos_ov_window`), the control block, the screen-coded file names
+and these helpers in the task's own code image:
+
+```c
+extern unsigned char gos_ov_window[];
+unsigned char gos_ov_init (void);
+unsigned char __fastcall__ gos_ov_change (unsigned char overlay);
+unsigned char __fastcall__ gos_ov_enter (unsigned char overlay);
+void gos_ov_leave (void);
+```
+
+`gos_ov_init` loads `overlay.lib`, finds the task's overlay files and fills the block;
+it returns 0 on success and 1 when a file is missing or belongs to another build.
+`gos_ov_change` makes an overlay resident (or returns 0 immediately when it already is)
+and returns 0 or an `OV_ERR_*` code. `gos_ov_enter` does the same and also marks the
+overlay as active in `OVB_DEPTH`, so a nested change is refused with `OV_ERR_BUSY`;
+call `gos_ov_leave` after the overlay entry returns:
+
+```c
+unsigned char (*fn) (void) = (unsigned char (*)(void))gos_ov_window;
+unsigned char r = gos_ov_enter (0);
+if (!r) {
+    r = fn ();
+    gos_ov_leave ();
+}
+```
+
+Each overlay source is ordinary C with one entry function at the start of its code.
+The manifest names the source and entry; the C sources are compiled by `cc-build.py`
+and written to `<stem>.ovl` / `<stem>.ov1` beside the task:
+
+```json
+"overlays": { "size": 128, "files": [
+    [ { "source": "src/c/covl_ov0.c", "entry": "covl_ov0" } ],
+    [ { "source": "src/c/covl_ov1.c", "entry": "covl_ov1" } ]
+] }
+```
+
+An overlay may call resident task functions, read or write resident task globals and
+use cc65 runtime helpers; those symbols are resolved against the resident task when the
+overlay is linked. It may not define writable `DATA` or `BSS` (the build refuses it:
+an overlay is reloaded from its file, so it holds no state), and any library binding it
+calls must already be linked into the resident task so its library is in the task's
+`libMask`. The overlay file format is described in
+[writing-relocatable-tasks.md](writing-relocatable-tasks.md) section 16.
 
 ### Floating point (`fp.lib`, eager)
 
@@ -933,10 +976,14 @@ path.
 
 ### Overlay switching
 
-The `covl` demo synthesises a two-overlay `.ovl` file with `kReuSave`, initialises a
-control block with `kOvInit`, switches overlays with `kOvChange`, calls the code in the
-window through a function pointer, and checks that an out-of-range overlay is refused
-with `OV_ERR_RANGE`. See `src/c/covl.c`.
+The `covl` demo is a complete C overlay task: `src/c/covl_ov0.c` and
+`src/c/covl_ov1.c` are compiled into `covl.ovl` and `covl.ov1` by `tools/cc-build.py`.
+The demo initialises the generated glue with `gos_ov_init`, enters each overlay with
+`gos_ov_enter` / `gos_ov_leave`, calls the entry function at `gos_ov_window` through a
+function pointer, checks the nested-change `OV_ERR_BUSY` refusal and checks that an
+out-of-range overlay is refused with `OV_ERR_RANGE`. See `src/c/covl.c`; the two
+overlay sources call back into resident functions and globals, so their compiled
+bodies carry real high-byte fixups.
 
 ## Do and do not
 

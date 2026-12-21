@@ -320,7 +320,49 @@ int main (void)
 
 More complete examples — filesystem round trips, overlay switching and the floating-point
 wrapper — are in [c-reference.md](c-reference.md); every demo under `src/c/` is a complete
-program as well.
+program as well. `src/c/covl.c` with `src/c/covl_ov0.c` and `src/c/covl_ov1.c` is the
+overlay example: the two overlay sources are ordinary C functions compiled by
+`tools/cc-build.py` into `covl.ovl` and `covl.ov1`, loaded through the generated
+`gos_ov_*` helpers in `<gordonos.h>`.
+
+## Overlays in C
+
+A C task gets overlays by adding an `overlays` object to its `tools/tasks.json` entry:
+
+```json
+"overlays": { "size": 128, "files": [
+    [ { "source": "src/c/covl_ov0.c", "entry": "covl_ov0" } ],
+    [ { "source": "src/c/covl_ov1.c", "entry": "covl_ov1" } ]
+] }
+```
+
+`files` is one list of overlays per overlay file (or `sources` for a single file);
+`size` is the shared window, 1–4,096 bytes. `tools/cc-build.py` compiles each source,
+links it at the task's window address against the resident task's symbols, derives its
+relocatable fixups and writes `<stem>.ovl`, `<stem>.ov1`, ... beside the task; it also
+generates the window array (`gos_ov_window`) and the control block in the task. Each
+source's `entry` function must be its first function and non-static; the overlay may
+call resident task functions and globals, and may use read-only `const` data, but the
+build refuses writable `DATA`/`BSS` because an overlay is reloaded from its file and
+holds no state. Any library binding called from an overlay must already be linked into
+the resident task so the task's `libMask` includes it.
+
+```c
+unsigned char (*fn) (void) = (unsigned char (*)(void))gos_ov_window;
+unsigned char r = gos_ov_enter (0);
+if (r == 0) {
+    printf ("covl: overlay 0 = %u (want 42)\n", (unsigned)fn ());
+    gos_ov_leave ();
+}
+```
+
+`gos_ov_init` returns 0 on success and 1 when an overlay file is missing or belongs to
+another build. `gos_ov_enter` loads the overlay (or returns 0 at once if it is already
+resident and not busy), increments the depth guard and returns 0 or an `OV_ERR_*` code;
+`gos_ov_leave` releases the depth guard. `gos_ov_change` is the same load without the
+depth bracket. See [c-reference.md](c-reference.md) for the API and
+[lib-overlay.md](lib-overlay.md) / [writing-relocatable-tasks.md](writing-relocatable-tasks.md)
+section 16 for the file format and rules.
 
 ## The runtime: `src/clib/`
 
@@ -347,7 +389,7 @@ program as well.
 | `gos.spec` | the binding table — one row per kernel entry | — |
 | `include/gordonos.h` | **generated**: every binding's prototype, `SYS_*`, `LIB_*`, header flags | — |
 | `include/gos.h` | hand-written runtime declarations: `gos_sys`, `gos_to_screen`/`gos_to_ascii`, `gos_data`, `gos_args` | - |
-| `include/gordonos_extra.h` | hand-written structs, constants and prototypes the generated header needs | — |
+| `include/gordonos_extra.h` | hand-written structs, constants and prototypes the generated header needs, including the `gos_ov_*` overlay helpers | — |
 
 cc65's `none.lib` is the libc: `string.h`, `ctype.h`, `stdlib.h` (`strtol`, `rand`, `qsort`,
 ...), `putchar`, `fgets`, `getchar` and the rest work unchanged. The runtime replaces the
@@ -628,7 +670,7 @@ commented program under `src/c/`; the reference also shows full examples for eac
 | `cjoy` | `.com` | 10 | screen, joy | `joy.lib` via `kJoyCall` |
 | `cspr` | `.tsk` | 15 | sprite | `sprite.lib`: sheet, frame, position, register and collision |
 | `csprm` | `.tsk` | 17 | sprite, sprmult | `sprmult.lib`: virtual-sprite position, look, hide, update and off |
-| `covl` | `.com` | 17 | screen, fswrite, overlay | `overlay.lib`: synthesises a two-overlay `.ovl`, switches between them and checks the range refusal |
+| `covl` | `.com` | 17 | screen, overlay | `overlay.lib`: two C overlays in `covl.ovl` and `covl.ov1`, the generated `gos_ov_*` glue, busy and range refusals |
 
 Pool budget rows (with lazy libraries added) are all in `tools/check-pool-budget.ps1`; the
 tightest C task is `cfs` at 34 of 115 pages.
@@ -646,6 +688,7 @@ tightest C task is `cfs` at 34 of 115 pages.
 | `tests/py65/c_libmask.py` | every C demo's derived `libMask` is its expected set, and every library has a demo |
 | `tests/py65/c_fp.py` | `cfp` runs against the real `fp.lib` and prints the signed arithmetic and decimal values from `gos_fp_to_str` |
 | `tests/py65/c_runtime.py` | a self-checking probe covers `puts`, all four buffer formatters (`%n`, truncation, NULL/size validation and `errno`), `atoi`/`atol`, every `gos_fp_*` wrapper and `gos_fp_to_str` against the real `fp.lib` |
+| `tests/py65/c_overlay.py` | `covl` runs its compiled C overlays at two pool pages through `overlay.lib`, checks the stamps, fixups, busy/range refusals and the wrong-stamp init failure |
 | `tests/py65/gfx_string.py` | `kGfxString` leaves `dataPtr` unchanged, so the task's instance-buffer record keeps its base |
 | `tools/measure-cycles.py --max tools/cycle-ceilings.json` | the 64-byte and 196-byte zero-page window switch costs are within their ceilings |
 

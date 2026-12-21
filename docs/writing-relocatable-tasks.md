@@ -1487,7 +1487,8 @@ it holds in the pool while it is alive — the only lever that lowers a task's p
 (a lazy library is held once called, the instance-buffer heap is 704 B shared by every
 task, `kMalloc` is pool pages). A task can keep up to ten overlay files of 64 KB each, so its
 overlay code can be many times what the pool could ever hold at once. `ovltest.com`
-(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete working example, and `prolog` and `musedit`
+(`src/tasks/cmd/ovltest*.{asm,inc}`) is a complete assembly example, `covl.com`
+(`src/c/covl.c`, `src/c/covl_ov*.c`) is the C example, and `prolog` and `musedit`
 are the real users; the library's reference
 is [lib-overlay.md](lib-overlay.md), the design and its reasoning the overlays plan
 (`Documents/GordonOSPlans/overlays-plan.md`, outside this repository).
@@ -1576,6 +1577,32 @@ keep. A task whose overlays only ever return needs nothing.
 beside the task. The build prints each overlay's size and fixup count, and
 `check-task-headers.py` lists the overlay count (`ovl` column) and checks the files.
 
+### C tasks
+
+A C task (`"lang": "c"`) uses the same overlay file format, but its overlay sources are
+C files with one entry function each. The manifest has no `manager`; each overlay object
+names its `source` and `entry`:
+
+```json
+"overlays": { "size": 128, "files": [
+    [ { "source": "src/c/covl_ov0.c", "entry": "covl_ov0" } ],
+    [ { "source": "src/c/covl_ov1.c", "entry": "covl_ov1" } ] ] }
+```
+
+`tools/cc-build.py` compiles each source, links it at the window address against the
+resident task's symbols, derives its fixups with the same three-link diff and writes the
+files and the task's build stamp. It also generates `gos_ov_window`, the control block and
+the `gos_ov_init` / `gos_ov_change` / `gos_ov_enter` / `gos_ov_leave` helpers in the task
+(`<gordonos.h>` declares them). `gos_ov_enter` marks the overlay active in `OVB_DEPTH`;
+call `gos_ov_leave` when its entry returns, so a nested change is refused with
+`OV_ERR_BUSY`. The `entry` function must be the first and non-static function in the
+source, because the caller invokes it at the window's first byte. An overlay may call
+resident task functions and globals and use read-only `const` data, but the build refuses
+writable `DATA`/`BSS` (overlays hold no state); a library binding an overlay calls must
+already be linked into the resident task so it is in the task's `libMask`. `covl.com`
+(`src/c/covl.c`, `src/c/covl_ov0.c`, `src/c/covl_ov1.c`) is the worked example; see
+[c.md](c.md) and [c-reference.md](c-reference.md).
+
 ### What `ensure` returns
 
 `myOvm.ensure` (A = the overlay) returns C=0 with the overlay in the window, or C=1:
@@ -1657,7 +1684,8 @@ the same header, the same code body at file offset 256, the same fixup table and
 derives the fixups by linking the program three times at `origin + 256`, `+$100` and `+$200`,
 then writes `tasks-out/<name>.bin` exactly as the assembler pipeline does. The manifest entry
 carries `"lang": "c"`, and `tools/build-tasks.ps1` sends it to that script instead of
-KickAssembler.
+KickAssembler. A C task may also have overlays: `tools/cc-build.py` compiles and packs the
+C overlay sources into `<stem>.ovl` / `<stem>.ov1` and generates the task-side glue (§16).
 
 What this asks of the header:
 

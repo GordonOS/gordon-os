@@ -128,6 +128,16 @@ typedef struct {
 #define OVB_FILE          17
 #define OVB_FILE_SIZE     5
 
+/* Overlay task glue: the window and the helpers are generated for a C task
+ * whose tools/tasks.json entry has an "overlays" object, by tools/cc-build.py.
+ * gos_ov_init returns 0 success, 1 failure. gos_ov_enter returns 0 or an
+ * OV_ERR_* code; call gos_ov_leave after entering through the window. */
+extern unsigned char gos_ov_window[];
+unsigned char gos_ov_init(void);
+unsigned char __fastcall__ gos_ov_change(unsigned char overlay);
+unsigned char __fastcall__ gos_ov_enter(unsigned char overlay);
+void gos_ov_leave(void);
+
 /* --- floating point ---------------------------------------------------- */
 
 #define FP_ADD            0x00
