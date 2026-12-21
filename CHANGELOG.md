@@ -51,6 +51,10 @@ ship.**
 - `tests/py65/c_runtime.py` places `fp.lib` after the (larger, optimised) probe code;
   `tests/py65/c_zp.py` checks the 16-byte register bank sits before the formatter ZP state
   and inside the window; `tools/cc-build.py --selftest` now checks the task-flag derivation
+- the sprite clones' `neg_vx`/`neg_vy` use `x ^ 0xFF` instead of `(unsigned char)~x`:
+  cc65 V2.19's `~` codegen leaves the promoted high byte set, which shifted the first-frame
+  velocities of both clones by one pixel in a V2.19 build; documented in
+  [c-reference.md](docs/c-reference.md) and [c-vs-assembly.md](docs/c-vs-assembly.md)
 
 **The C-versus-assembly guide and C task modes**
 
@@ -71,6 +75,9 @@ ship.**
 - removed the redundant `__fastcall__` on `csprdm2.c`'s helpers (cc65 defaults to fastcall
   for non-variadic functions; the binary is unchanged)
 - fixed the README `musedit` table row formatting
+- `NOTICE`, [docs/LICENSE.md](docs/LICENSE.md) and the README record cc65's zlib licence:
+  compiled C task binaries link its `none.lib` runtime, while the toolchain itself remains
+  a host prerequisite
 
 ---
 

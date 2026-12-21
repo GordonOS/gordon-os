@@ -204,6 +204,9 @@ Notes that matter on a 6502:
   and by the element size for typed pointers.
 - **Logical not is `!`**; `~` is bitwise complement. C source may contain `~`, but the C64
   screen font has no glyph for it, so do not put it in a printed string.
+- **Use `x ^ 0xFF`, not `(unsigned char)~x`, when complementing a byte in a 16-bit
+  expression** such as a fixed-point carry chain: cc65 V2.19's `~` lowers to `complax`
+  and leaves the promoted high byte set. `x ^ 0xFF` produces the byte-sized complement.
 - There is no `**` power operator; use `kMul16` / `kDiv16` or repeated multiplication.
 - `//` starts a comment in cc65's default mode; it is not integer division.
 

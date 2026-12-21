@@ -37,20 +37,21 @@ static const unsigned char pal[BALLS] = { 7, 3, 10, 13, 1, 5, 8, 15 };
 
 static void neg_vx (unsigned char i)
 {
-    unsigned int t = (unsigned char)~vxf[i] + 1;
+    /* ^ 0xFF, not ~: cc65 V2.19 leaves the promoted high byte set on ~. */
+    unsigned int t = (vxf[i] ^ 0xFF) + 1;
 
     vxf[i] = (unsigned char)t;
-    t = (unsigned char)~vxl[i] + (t >> 8);
+    t = (vxl[i] ^ 0xFF) + (t >> 8);
     vxl[i] = (unsigned char)t;
-    vxh[i] = (unsigned char)((unsigned char)~vxh[i] + (t >> 8));
+    vxh[i] = (unsigned char)((vxh[i] ^ 0xFF) + (t >> 8));
 }
 
 static void neg_vy (unsigned char i)
 {
-    unsigned int t = (unsigned char)~vyf[i] + 1;
+    unsigned int t = (vyf[i] ^ 0xFF) + 1;
 
     vyf[i] = (unsigned char)t;
-    vyi[i] = (unsigned char)((unsigned char)~vyi[i] + (t >> 8));
+    vyi[i] = (unsigned char)((vyi[i] ^ 0xFF) + (t >> 8));
 }
 
 static void put (unsigned char i)

@@ -774,6 +774,10 @@ binaries inherit them:
 - The boot banner `logo320` and the sample pictures `alf.pic`/`alfgs.pic` are images of
   **ALF**, included **non-commercially** and claimed as fair use.
 
+Compiled C task binaries also link the **cc65** `none.lib` runtime (zlib licence,
+permissive and GPL-2.0-compatible). The cc65 toolchain is a host build prerequisite, not
+part of the GordonOS source tree; see `NOTICE` for the licence text.
+
 So **the shipped binaries are for non-commercial use.** See [NOTICE](NOTICE) for the
 full component-by-component terms.
 
