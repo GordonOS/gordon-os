@@ -194,12 +194,19 @@ unsigned char gos_fp_from_byte (gos_float *r, unsigned char v)
     return 0;
 }
 
-unsigned char gos_fp_to_int (unsigned *out, const gos_float *a)
+unsigned char gos_fp_to_int (int *out, const gos_float *a)
 {
+    unsigned char neg = (unsigned char)(a->b[4] & 0x80);
+    unsigned v;
+
     load1 (a);
+    if (neg && (kFpCall (FP_ABS) & 0xFF00U)) {
+        return 1;
+    }
     if (kFpCall (FP_F2FX) & 0xFF00U) {
         return 1;
     }
-    *out = (unsigned)F2FX_WIN[0] | ((unsigned)F2FX_WIN[1] << 8);
+    v = (unsigned)F2FX_WIN[0] | ((unsigned)F2FX_WIN[1] << 8);
+    *out = neg ? (int)(0u - v) : (int)v;
     return 0;
 }

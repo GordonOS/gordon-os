@@ -186,7 +186,7 @@ unsigned char gos_fp_div10 (gos_float *r, const gos_float *a);
 unsigned char gos_fp_pi (gos_float *r);
 signed char gos_fp_cmp (const gos_float *a, const gos_float *b);
 unsigned char gos_fp_from_int (gos_float *r, unsigned v);
-unsigned char gos_fp_to_int (unsigned *out, const gos_float *a);
+unsigned char gos_fp_to_int (int *out, const gos_float *a);  /* truncates toward zero */
 unsigned char gos_fp_from_byte (gos_float *r, unsigned char v);
 
 #endif /* GORDONOS_EXTRA_H */

@@ -82,7 +82,7 @@ RIGHT, result → `fac1`.**
 | `FP_POW` | `$04` | `fac1 = fac2 ^ fac1` | base = fac2, exponent = fac1 |
 | `FP_NEG` | `$05` | `fac1 = −fac1` | |
 | `FP_ABS` | `$06` | `fac1 = \|fac1\|` | |
-| `FP_INT` | `$07` | `fac1 = trunc(fac1)` | toward zero |
+| `FP_INT` | `$07` | `fac1 = floor(fac1)` | toward −∞ (BASIC `INT()`) |
 | `FP_SGN` | `$08` | `fac1 = sign(fac1)` | −1 / 0 / +1 |
 | `FP_SQR` | `$09` | `fac1 = √fac1` | fac1 < 0 → error 2 |
 | `FP_EXP` | `$0A` | `fac1 = e^fac1` | overflow → error 1 |
@@ -93,7 +93,7 @@ RIGHT, result → `fac1`.**
 | `FP_ATN` | `$0F` | `fac1 = atan(fac1)` | radians |
 | `FP_RND` | `$10` | `fac1 = random in [0,1)` | fac1 = 0 → next in sequence; fac1 ≠ 0 → **seed** from fac1 first, then next |
 | `FP_CMP` | `$11` | compare | `A = $01` fac1 > fac2, `$FF` fac1 < fac2, `$00` equal. **Mutates `fac2_1`** (sign merge) — re-`FLOAD` fac2 before reuse |
-| `FP_F2FX` | `$12` | fac1 → 16-bit integer | returns **A = high byte, Y = low byte** (also stored at window `$90`/`$91`); truncates toward zero; \|fac1\| ≥ 2^24 → error 3 |
+| `FP_F2FX` | `$12` | fac1 → 16-bit integer | returns **A = high byte, Y = low byte** (also stored at window `$90`/`$91`); rounds toward −∞ for negatives (floor), so a negative value comes back as its two's-complement 16-bit result; \|fac1\| ≥ 2^24 → error 3 |
 | `FP_AYFC` | `$13` | unsigned int → fac1 | **X = high byte, Y = low byte** (set them before the call) |
 | `FP_MUL10` | `$14` | `fac1 = fac1 × 10` | |
 | `FP_DIV10` | `$15` | `fac1 = fac1 ÷ 10` | |

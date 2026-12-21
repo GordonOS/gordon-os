@@ -232,7 +232,7 @@ Every library has a demo that visibly runs on the machine, plus the toolchain's 
 | `cfs` | `.com` | 23 | screen, fsread, fswrite | the REU filesystem: REU DMA, save/load/rename/create/open, read/write, dir page |
 | `cvol` | `.com` | 11 | screen | `kDynLoad`, `kSyscall`, `kLibHold` |
 | `cgfx` | `.tsk` | 9 | gfx | `gfx.lib`: plot/line/box/circle/fill/string on a bitmap surface |
-| `cfp` | `.com` | 19 | screen, fp | `fp.lib` through `gos_fp_*` over the `$90-$C5` window |
+| `cfp` | `.com` | 20 | screen, fp | `fp.lib` through `gos_fp_*` over the `$90-$C5` window |
 | `csid` | `.com` | 13 | screen, sid | `sid.lib`: find and load a tune from the REU FS, then `kSidPlay` |
 | `cipc` | `.com` | 12 | screen, ipc | `ipc.lib`: post/pick across a channel |
 | `cmouse` | `.com` | 11 | screen, mouse | `mouse.lib` via `kMouseCall` |
@@ -268,6 +268,9 @@ string calls, `kMalloc`, screen allocation), and reports the deepest SP reached.
   reachable from C as `gos_float` (a five-byte struct) through `gos_fp_from_int`, `gos_fp_add`,
   `gos_fp_sub`, `gos_fp_mul`, `gos_fp_div`, `gos_fp_cmp`, `gos_fp_to_int` and the rest of the
   `FP_*` wrappers; a task that uses them carries the `LIB_FP` bit (and the 8 eager pages).
+  `gos_fp_to_int` returns a signed 16-bit `int` truncated toward zero (it takes `FP_ABS`
+  first because `FP_F2FX` rounds negative values down); `gos_fp_int` is the library's
+  `FP_INT`, which floors like BASIC `INT()`.
 - **The hardware stack is 247 bytes** from SP = `$F7`; the kernel's IRQ and syscall frames share
   it. No deep recursion.
 - **A C task is single-instance.** Its globals and statics live in the image, so pool eviction
