@@ -14,11 +14,13 @@
 //      cp .vscode/settings.json.sample .vscode/settings.json           (Linux/macOS)
 //      Copy-Item .vscode\settings.json.sample .vscode\settings.json    (Windows)
 //
-//  then edit the four vs64.* paths below. They are the single source of truth
-//  for the build/launch scripts: tools/toolpaths.ps1 reads them (and nothing
-//  else does), and the VS64 extension reads the same keys to assemble and
-//  launch. Env vars VICE_EXE / KICKASS_JAR / JAVA_EXE still override them for
-//  ad-hoc runs. See docs/quick-start.md -> "Option 2: Build from source".
+//  then edit the five vs64.* paths below (cc65 is needed for the C tasks).
+//  They are the single source of truth for the build/launch scripts:
+//  tools/toolpaths.ps1 reads the KickAssembler/Java/Ninja/VICE paths and
+//  tools/cc-build.py reads vs64.cc65InstallDir, and the VS64 extension reads
+//  the same keys to assemble and launch. Env vars VICE_EXE / KICKASS_JAR /
+//  JAVA_EXE / NINJA_EXE / CC65_DIR still override them for ad-hoc runs.
+//  See docs/quick-start.md -> "Option 2: Build from source".
 {
     // KickAssembler INSTALL DIRECTORY — the folder holding KickAss.jar
     // (v5.25 or later), NOT the jar itself. tools/toolpaths.ps1 appends
@@ -46,6 +48,12 @@
     //   Windows:     C:/Program Files/GTK3VICE-x.y-win64/bin/x64sc.exe
     //   Linux/macOS: /usr/bin/x64sc  (or the bundled gtk3vice/bin/x64sc)
     "vs64.viceExecutable": "C:/path/to/VICE/bin/x64sc",
+
+    // cc65 INSTALL DIRECTORY — the folder holding bin/cl65 and bin/ca65 (the
+    // C toolchain for the `lang: "c"` tasks, V2.19). Windows:
+    // C:/Tools/c64/cc65; Linux/macOS: /opt/cc65 or /usr/local/bin if cl65 is
+    // directly there. The env var CC65_DIR overrides it for ad-hoc runs.
+    "vs64.cc65InstallDir": "C:/Tools/c64/cc65",
 
     // Optional: extra VICE flags (vs64.viceArgs), appended to every VICE launch
     // (both the F5 flows and tools/launch-vice.ps1). Example - a system-file

@@ -117,6 +117,9 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # links three times at origin+256 / +$100 / +$200, derives the fixup table from
 # that diff and writes the same header and table the asm pipeline writes. It is
 # the one place the tree needs cc65; with no C task in the manifest it does nothing.
+# The toolpaths file already resolved CC65_DIR or vs64.cc65InstallDir; pass it
+# through so the F5 flow and a plain shell behave the same on every platform.
+if ($CC65Dir -ne "") { $env:CC65_DIR = $CC65Dir }
 & $PythonExe (Join-Path $PSScriptRoot 'cc-build.py')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

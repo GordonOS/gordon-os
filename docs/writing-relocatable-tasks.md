@@ -1648,6 +1648,9 @@ into a file and a read past 64 KB, and a change interrupted by another task's ch
 
 ## 17. C tasks
 
+The C guide is [c.md](c.md) and the complete language and API reference is
+[c-reference.md](c-reference.md). This section is the task-author's build-side view.
+
 A C source (`src/c/*.c`) builds into the same relocatable task binary as an assembly task:
 the same header, the same code body at file offset 256, the same fixup table and the same
 `libMask` rules. What differs is the producer: `tools/cc-build.py` compiles with cc65 and
@@ -1676,7 +1679,8 @@ What this asks of the header:
   allocates its own surface, switches the view and takes its arguments from the instance
   buffer (`KF_TAKES_ARGS`).
 
-The runtime, the bindings, the charset and the commands are in **[c.md](c.md)**. The one
+The runtime, the bindings, the charset and the commands are in **[c.md](c.md)**; the
+complete language and API reference is **[c-reference.md](c-reference.md)**. The one
 thing the task rules add for C: the hardware stack is 247 bytes from SP = `$F7`, and a
 recursive C call chain deep enough to cross it dies; the deepest a `printf` reaches is
 recorded by `tests/py65/c_task_load.py`.

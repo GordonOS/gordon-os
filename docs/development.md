@@ -72,7 +72,8 @@ the VS64 extension has generated `build/build.ninja`.
 ### `.vscode/settings.json`
 
 It is **gitignored** — it holds this machine's tool locations — so a fresh clone has
-none, and the build scripts read the four `vs64.*` paths from it and nowhere else.
+none, and the build scripts read the five `vs64.*` paths from it and nowhere else
+(`vs64.cc65InstallDir` is the cc65 directory for the C tasks).
 Create it from the bundled sample and edit the paths:
 
 ```bash
@@ -378,12 +379,9 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. There is no active plan: the C
-compiler plan (item §11 of [future-improvements.md](future-improvements.md)) is complete
-and lives in `Documents/GordonOSPlans/c-compiler.md` beside the closed `prolog.md` plan,
-`performance-and-space.md`, `musedit-stereo.md`, `stereo-sid.md` and `overlays-plan.md`, and
-what the first of them left open is in
-[future-improvements.md](future-improvements.md).
+repo carries only plans that still describe work to be done. There is no active plan; the
+shipped C toolchain is documented in [c.md](c.md) and [c-reference.md](c-reference.md), and
+what remains open is in [future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -545,7 +543,7 @@ back:
 | Configuration | Builds first | Use when |
 |---|---|---|
 | **Build & Launch with REU** | the kernel only; **no image is rebuilt** | kernel work; the existing `reu/REU.bin` is current, or you want to keep what a session saved |
-| **Build & Launch with fresh REU** | kernel → tasks → REU (both images) | **you changed a task** — this is the one you want |
+| **Build & Launch with fresh REU** | kernel → tasks (including the C tasks via `cc-build.py`) → REU (both images) | **you changed a task or a C source** — this is the one you want |
 | **Build & Launch with REU (1351 mouse)** | the kernel only; **no image is rebuilt** | like *Build & Launch with REU*, for `grpaint`: adds `-controlport2device 1351 -mouse` |
 | **Build & Launch with fresh REU (1351 mouse)** | kernel → tasks → REU (both images) | like *Build & Launch with fresh REU*, with the 1351 and the pointer grab |
 | **Publish binaries** | the kernel only | publishing (section 9) |
@@ -600,7 +598,7 @@ and on a real C64 Ultimate neither the setting nor that image applies — use
 | **VS64: Build** | `build-kernel.ps1` — the kernel, assert-safe |
 | **Build dynamic tasks** | `build-tasks.ps1` — every task and library |
 | **Build REU** | `build-reu.ps1` — reseed `reu/REU.bin` and `reu/REU-C64U.bin` from `tasks-out/` |
-| **Build dynamic tasks + REU** | both, in order |
+| **Build dynamic tasks + REU** | both, in order (the task step includes `cc-build.py`, so edited C tasks are compiled and seeded) |
 | **Prepare fresh REU** | kernel → tasks → REU |
 | **VICE with REU** / **VICE with fresh REU** | the launch flows without F5 (Ctrl+Shift+B runs the default, *VICE with REU*) |
 | **Publish binaries** | `publish-binaries.ps1` — no build up front; a *missing* artifact is built |
@@ -617,7 +615,7 @@ GitHub write access is the enforcement, and `-SkipPush` still allows a local com
 testing.
 
 `publish-binaries.ps1` copies the artifacts, the two text files that describe them, and the
-ten guides (the application guides plus the file-transfer reference).
+twelve guides (the application guides, the C guides and the file-transfer reference).
 
 | In the binaries repo | Copied from | Note |
 |---|---|---|
@@ -657,9 +655,9 @@ The PRG and the two REU images are written with `Split-Path -Leaf`, so all three
 the binaries repo's **root** — the `build/` and `reu/` directories exist only in the source
 repo, and the published text names them without a directory for that reason.
 
-**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the ten
-(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `prolog`, `dungeon`, `musedit`, `sidplay`, `reufs`) — the
-programs this image carries, the two language guides, the Prolog adventure and the file manager's. The kernel reference, `memory-map.md`, `syscall.md`, the build
+**The shipped guides are listed; the rest of `docs/` stays private.** `$guides` names the twelve
+(`edit`, `gordonpaint`, `gortris`, `grknoid`, `gordonbasic`, `prolog`, `dungeon`, `musedit`, `sidplay`, `reufs`, `c`, `c-reference`) — the
+programs this image carries, the language guides, the Prolog adventure and the file manager's. The kernel reference, `memory-map.md`, `syscall.md`, the build
 notes and the tutorial are developer material and do not travel. `docs/` is *replaced* on each
 publish, never merged, for the same reason `docs/img/` is: a doc that leaves the set must not
 linger.
@@ -676,7 +674,7 @@ neutralised are printed on the way past.
 `gordonOS-demo.mp4` sits in the clone but is not in this list. Publishing commits whatever
 the clone holds (`git add -A`), so a file placed there by hand survives a publish untouched.
 
-⚠️ **A guide's link may only point at something that ships.** That set is the ten guides,
+⚠️ **A guide's link may only point at something that ships.** That set is the twelve guides,
 `docs/img/`, `../NOTICE` and `LICENSE.md` at the root. A
 link to any other `.md` is neutralised at publish time rather than broken, and every other
 relative link is resolved — the publish exits with the list. So a guide that cites a developer
@@ -998,6 +996,7 @@ gordon-os/
 │                          them: guides (quick-start.md, tutorial.md, games.md,
 │                          architecture.md, development.md, programmers-guide.md,
 │                          writing-relocatable-tasks.md, dynamic-libraries.md),
+│                          C guides (c.md, c-reference.md),
 │                          references (kernel.md, syscall.md, memory-map.md,
 │                          kernel-fragmentation.md, kernel-to-lib-survey.md,
 │                          pic-format.md, c64_1750_REU_programming_guide.md and the

@@ -52,7 +52,7 @@ pinned address — and today that means **62 B or less**, reached by `jmp`.
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
 | **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
-| **§11 C compiler** | shipped — a host cc65 toolchain and a runtime in `src/clib`; no kernel bytes | done | a third way to write a task, with every kernel entry and library reachable from C |
+| **§11 C compiler** | shipped (experimental) — a host cc65 toolchain and a runtime in `src/clib`; no kernel bytes | done | a third way to write a task, with every kernel entry and library reachable from C (`c.md`, `c-reference.md`) |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **F2 Ultimate** | a UCI helper and two command options (`sync`, `time ult`); **0 kernel bytes** | yes — command tasks only; untestable without a C64 Ultimate beyond a mock | persistence and a real-time clock |
 | **D3 docs housekeeping** | none | yes | docs that stay readable |
@@ -544,13 +544,13 @@ host tools are part of the change.
 
 ### 11. A C compiler
 
-**Status: built.** A C task is an ordinary GordonOS task binary, compiled on the host by
-cc65 and written by `tools/cc-build.py`: header, code body at file offset 256, derived
+**Status: built (experimental).** A C task is an ordinary GordonOS task binary, compiled on
+the host by cc65 and written by `tools/cc-build.py`: header, code body at file offset 256, derived
 high-byte fixup table, and a `libMask` derived from the link. The runtime is `src/clib/`, the
 complete binding table is `src/clib/gos.spec` (114 kernel entries, 12 syscalls, 56 library
 call rows — 26 alias, 88 shim, 0 unbound), and every library has a C demo. The guide is
-[c.md](c.md); the plan that built it is retired to
-`Documents/GordonOSPlans/c-compiler.md`.
+[c.md](c.md) and the complete language and API reference is
+[c-reference.md](c-reference.md).
 
 **What shipped.**
 
@@ -1026,7 +1026,7 @@ the ids do not sort.
 | **7** | Ultimate persistence and clock (F2) | 0 kernel bytes; command tasks and a mock-tested UCI helper | Two long-standing gaps; the Command Interface documents both, and only a run on a C64 Ultimate confirms them |
 | **8** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **9** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
-| **10** | A C compiler (§11) | **done** | Shipped as a host cc65 toolchain, `src/clib/` runtime and `tools/cc-build.py` — see [c.md](c.md) |
+| **10** | A C compiler (§11) | **done** | Shipped as a host cc65 toolchain, `src/clib/` runtime and `tools/cc-build.py` — see [c.md](c.md) and [c-reference.md](c-reference.md) |
 | **11** | Floating point in GordonProlog (§12) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
 | **12** | A deeper `edit` history (§9) | 0 kernel bytes; more REU stack files or an eviction pass | Undo and redo are built; this keeps history across a step bigger than 32 KB |
 | **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other twelve changed |

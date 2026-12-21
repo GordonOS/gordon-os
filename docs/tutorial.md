@@ -31,7 +31,7 @@ source* plus [development.md](development.md) §1–§2. Two things a fresh clon
 
 | Missing | The build stops with |
 |---|---|
-| `.vscode/settings.json` — copy the sample once and edit the four `vs64.*` paths | `KickAss.jar not found at:` followed by **nothing**. The empty path is the tell: the settings file is missing, not KickAssembler |
+| `.vscode/settings.json` — copy the sample once and edit the five `vs64.*` paths | `KickAss.jar not found at:` followed by **nothing**. The empty path is the tell: the settings file is missing, not KickAssembler |
 | `build/build.ninja` — VS64 generates it the first time the folder is opened as a project | `Missing build/build.ninja - run VS64 project generation once` |
 
 ### Prove the loop first: five minutes, before any assembly

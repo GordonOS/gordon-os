@@ -50,6 +50,17 @@ one 2 KB window through [`overlay.lib`](docs/lib-overlay.md), its clause databas
 64 KB file in the REU that holds thousands of clauses, and the loader makes room for it
 like any other task, swapping out what does not fit and restoring it when Prolog leaves.
 
+**And there is C.** A task can be written in ordinary cc65 C and compiled on the host into
+the same relocatable binary as an assembly task: every kernel entry, every library call and
+every syscall is bound, the runtime converts ASCII to the screen's character set at the I/O
+edge, and a hand-written 6502 `printf` keeps `hello` at 11 code pages. It is an
+**experimental feature still in active development** — subject to fixes, improvements and
+optimisations and not exhaustively tested — but it supports every library and kernel call
+GordonOS offers. Seventeen C demos ship, one per library. See
+**[docs/c.md](docs/c.md)** for the guide and **[docs/c-reference.md](docs/c-reference.md)**
+for the complete language and API reference. There is no compiler on the C64 itself: the
+toolchain is host-side, like KickAssembler, and needs cc65 V2.19 on the build machine.
+
 The full tour is in [docs/features.md](docs/features.md).
 
 ### Screenshots
@@ -101,6 +112,7 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
 - **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them, [`dungeon`](docs/dungeon.md). See **[docs/prolog.md](docs/prolog.md)**
+- **C task development (experimental)** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap and a hand-written 6502 `printf`. Seventeen C demos ship (`hello`, `cgets`, `ctsk`, and one per library). The feature is in active development; see **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
@@ -251,7 +263,7 @@ persist across sessions.
 2. **Create your settings file** (once per machine — it is gitignored):
    `cp .vscode/settings.json.sample .vscode/settings.json` (Linux/macOS) or
    `Copy-Item .vscode\settings.json.sample .vscode\settings.json` (Windows),
-   then edit the four `vs64.*` paths in it (KickAssembler dir, Java, Ninja, VICE).
+   then edit the five `vs64.*` paths in it (KickAssembler dir, Java, Ninja, VICE, cc65).
    Without it the build stops with `KickAss.jar not found at:`.
 3. Build:
 
@@ -351,6 +363,7 @@ boot.
 | [Git](https://git-scm.com/) | any | cloning the repository |
 | [Java JDK](https://adoptium.net) | 8+ (tested with 26) | Required by KickAssembler |
 | [KickAssembler](http://www.theweb.dk/KickAssembler/) | v5.25 | 6502 assembler |
+| [cc65](https://cc65.github.io) | V2.19 | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`) |
 | [VICE](https://vice-emu.sourceforge.io) | 3.9+ (GTK3) | C64 emulator with REU support |
 | [Python](https://www.python.org/) | 3.9+ | The generator and publish tools: `gen-corpus.py`, `gen-mus.py`, `gen-sprites.py`, `gen-ui.py`, `img2bnr.py`, `img2pic.py`, `gen-anim.py`, `scan-history.py`, `publish.py` |
 | Pillow | any current | Python imaging, for `img2pic.py` / `img2bnr.py` / `gen-anim.py` |
@@ -384,7 +397,7 @@ first time you open the folder (Extensions view → *Recommended*): `rosc.vs64`
 > locations are machine-specific, so a fresh clone does not have one and the
 > first build stops with `KickAss.jar not found at:` (an *empty* path — that
 > means the settings file is missing, not the assembler). Create it from the
-> bundled sample and edit the four paths:
+> bundled sample and edit the five paths (including `vs64.cc65InstallDir` for the C tasks):
 >
 > ```bash
 > cp .vscode/settings.json.sample .vscode/settings.json           # Linux/macOS
@@ -395,8 +408,8 @@ first time you open the folder (Extensions view → *Recommended*): `rosc.vs64`
 >
 > `.vscode/settings.json` is the single source of truth for the build and
 > launch scripts (`tools/toolpaths.ps1` reads it, and the VS64 extension reads
-> the same keys). `VICE_EXE` / `KICKASS_JAR` / `JAVA_EXE` / `NINJA_EXE` env vars
-> override it for ad-hoc runs. Full setup: [docs/quick-start.md](docs/quick-start.md) →
+> the same keys). `VICE_EXE` / `KICKASS_JAR` / `JAVA_EXE` / `NINJA_EXE` / `CC65_DIR`
+> env vars override it for ad-hoc runs. Full setup: [docs/quick-start.md](docs/quick-start.md) →
 > *Option 2: Build from source*.
 
 ### VICE REU Setup (required)
@@ -710,6 +723,8 @@ describes the source files one by one.
 | [docs/syscall.md](docs/syscall.md) | Syscall reference with calling conventions |
 | [docs/gordonbasic.md](docs/gordonbasic.md) | Use Gordon Basic — language reference, filesystem + graphics commands |
 | [docs/prolog.md](docs/prolog.md) | Use GordonProlog — the language, every built-in, grammar rules, the keyboard and font, the memory limits, and how standard it is |
+| [docs/c.md](docs/c.md) | Write a C task — the supported C subset, building with cc65, the runtime, full examples, the demos and the do/don't rules |
+| [docs/c-reference.md](docs/c-reference.md) | Look up a C keyword, operator, struct, constant or binding — the complete language and GordonOS API reference for C |
 | [docs/edit.md](docs/edit.md) | Use the text editor — every key, the document model, and what a save does about failure |
 | [docs/gordonpaint.md](docs/gordonpaint.md) | Use GordonPaint — the 1351 paint program: the band, the tiles, the undo ring, and how it works |
 | [docs/gortris.md](docs/gortris.md) | Play Tetris — the screens and controls, the scoring and level tables, the hi-score editor, and the port's provenance |
@@ -797,7 +812,7 @@ For help, suggestions, or code contributions, contact **Besim Atalay** at [besim
 
 | Area | Status | Description |
 |---|---|---|
-| **High-Level Language Integration** | 🔵 Ongoing | EhBASIC works today; a native C compiler is under consideration (see **12. A C compiler**). |
+| **High-Level Language Integration** | 🔵 Ongoing | Gordon Basic (EhBASIC) and GordonProlog ship; **C task development is experimental and in active development** — host cc65 compiles C tasks into ordinary relocatable tasks with every kernel entry and library bound ([docs/c.md](docs/c.md), [docs/c-reference.md](docs/c-reference.md)). |
 | **SEND/RECEIVE IPC** | 🟡 Designed | `ipc.lib`'s four byte channels and four REU block channels ship. What is missing is a mutex, channel ownership and a **consumer that blocks** instead of polling. |
 | **Signals** | 🟡 Designed | A pending-signal byte, a handler per task, `SIG_INT` (make a blocking call interruptible) and `SIG_CHLD` (tell a parent its child exited). Nothing is built. |
 | **Blocking I/O and device drivers** | 🟡 Designed | An interrupt that wakes a blocked task rather than a task polling. `TA_SLEEPING` is already the state a blocked task needs. |

@@ -511,7 +511,8 @@ and the order they are worth doing in.
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
 
 A C compiler (§11) is not on that list either: C tasks ship (host cc65, `src/clib/`, every
-kernel entry and library bound — [c.md](c.md)), with their own limits: no `float`/`double`
+kernel entry and library bound — [c.md](c.md) and [c-reference.md](c-reference.md)), with
+their own limits: no `float`/`double`
 keyword (`gos_fp_*` over `fp.lib` instead), no deep recursion (247 bytes of hardware stack),
 single-instance globals, and `.c` files stay on the host.
 
