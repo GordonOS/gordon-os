@@ -68,8 +68,11 @@ class CTask:
     """One run of a C task: `args` is the command line after the task's name."""
 
     def __init__(self, root, name, page=0x60, slot=1, args="", lines=(),
-                 keys=(), is_com=False):
+                 keys=(), is_com=False, frame_clock=False):
         self.root, self.name, self.slot, self.page = root, name, slot, page
+        self.frame_clock = frame_clock
+        self.rand_state = 0x42
+        self.sprite_calls = []
         with open(os.path.join(root, "tasks-out", name + ".bin"), "rb") as fh:
             binary = fh.read()
 
@@ -158,6 +161,13 @@ class CTask:
             jt["kEnableCursor"]: self.kEnableCursor,
             jt["kGetCursor"]: self.kGetCursor,
             jt["kSetCursor"]: self.kSetCursor,
+            jt["kDisableCursor"]: self.kDisableCursor,
+            jt["kBlinkReset"]: self.kBlinkReset,
+            jt["kRandom"]: self.kRandom,
+            jt["kSpriteSheet"]: self.kSpriteSheet,
+            jt["kSpriteFrame"]: self.kSpriteFrame,
+            jt["kSpritePos"]: self.kSpritePos,
+            jt["kSpriteReg"]: self.kSpriteReg,
         }
 
     # --- overlays -------------------------------------------------------------
@@ -391,6 +401,62 @@ class CTask:
         self.mpu.a = 0x99
         self._rts()
 
+    # --- sprites and cursor ---------------------------------------------------
+    def kDisableCursor(self):
+        self.calls.append(("kDisableCursor",))
+        self._clobber(kptr=True)
+        self.mem[KARG + 6] = 0x99
+        self._rts()
+
+    def kBlinkReset(self):
+        self.calls.append(("kBlinkReset",))
+        self._clobber(kptr=True)
+        self.mem[KARG + 7] = 0x99
+        self._rts()
+
+    def kRandom(self):
+        v = self.rand_state
+        carry = v & 0x80
+        v = (v << 1) & 0xFF
+        if carry:
+            v ^= 0x1D
+        self.rand_state = v
+        self.mpu.a = v
+        self.mpu.y = 0x99
+        self._rts()
+
+    def kSpriteSheet(self):
+        slot = self.mpu.a
+        name = self._cstr(self._rd(KPTR))
+        self.sprite_calls.append(("kSpriteSheet", slot, name))
+        self._cflag(0)
+        self._clobber(srcptr=True)
+        self.mpu.y = 0x99
+        self._rts()
+
+    def kSpriteFrame(self):
+        slot, frame = self.mpu.a, self.mpu.x
+        self.sprite_calls.append(("kSpriteFrame", slot, frame))
+        self._cflag(0)
+        self._clobber(kptr=True, srcptr=True)
+        self._rts()
+
+    def kSpritePos(self):
+        slot = self.mpu.x
+        x = self.mpu.a | ((self.mpu.p & 1) << 8)
+        y = self.mpu.y
+        self.sprite_calls.append(("kSpritePos", slot, x, y))
+        self._cflag(0)
+        self._clobber(kptr=True)
+        self._rts()
+
+    def kSpriteReg(self):
+        offset, value = self.mpu.x, self.mpu.a
+        self.sprite_calls.append(("kSpriteReg", offset, value))
+        self._cflag(0)
+        self._clobber(a=False, x=False, y=True)
+        self._rts()
+
     # --- input ----------------------------------------------------------------
     def kReadString(self):
         buf = self._rd(KPTR)
@@ -539,6 +605,8 @@ class CTask:
             self.mpu.a, self.mpu.y = self.slot, 0x99   # X is preserved
         elif n == SYS_YIELD:
             self.mpu.a, self.mpu.y = 0, 6              # Y = syscall# * 2
+            if self.frame_clock:
+                self.mem[0xCFFF] = (self.mem[0xCFFF] + 1) & 0xFF
             nxt = self._next_alive() if self.ctx is not None else None
             self._rts()
             if nxt is not None:

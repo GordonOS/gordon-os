@@ -79,6 +79,7 @@ Linux/macOS `export CC65_DIR=/path/to/cc65`) or `vs64.cc65InstallDir` in
 | `python tests/py65/c_task_load.py` | py65 runtime checks: relocation, `.tsk`, `cgets` input hook, `printf` stack depth |
 | `python tests/py65/c_charset.py` | charset table and keyboard/seed mapping |
 | `python tests/py65/c_libmask.py` | derived `libMask` of every C demo, and every library has a demo |
+| `python tests/py65/c_sprdem.py` | `csprdem` vs `sprdemo`: identical sprite calls over 120 frames |
 | `python tests/py65/c_fp.py` | `cfp` against the real `fp.lib` through the `gos_fp_*` wrappers |
 | `python tests/py65/c_thread.py` | `cthread` spawns, joins and kills C thread children at two pool pages |
 | `python tests/py65/gfx_string.py` | `kGfxString` preserves `dataPtr` |
@@ -370,6 +371,9 @@ normally:
 - **Libraries are selected by the linker.** Calling any binding from a library puts that
   library's bit in the task header's derived `libMask`; the loader loads the library on
   demand (lazy) or at spawn (eager). Do not edit `libMask` by hand.
+- **Re-runnable tasks**: `"rerunnable": true` in a C manifest entry sets `KF_RE_RUNNABLE`,
+  so a second `run` loads a fresh pool copy instead of being refused; use it only when two
+  copies fit the pool and the task owns no shared state (`csprdem` is one).
 - **Zero-page window**: a C task declares `zpBase`/`zpLen` in `tools/tasks.json`; the
   window must cover every linked library's `zpReserved` fixed ZP range, and `cc-build.py`
   places cc65's `ZEROPAGE` segment in the lowest free run that avoids those ranges. The
@@ -963,8 +967,10 @@ surface, so two sprite tasks coexist; a hand-over also drops the collision latch
   multiplexer off; it is never refused, so it is safe in a cleanup path. The library is
   eager so its hook address remains valid; never release it while it is multiplexing.
 
-`cspr` and `csprm` are the complete C demos (`tests/py65/c_libmask.py` checks their derived
-library bits); see `lib-sprite.md` and `lib-sprmult.md` for the raster-split contract.
+`cspr`, `csprm` and `csprdem` are the complete C demos (`tests/py65/c_libmask.py` checks
+their derived library bits, and `tests/py65/c_sprdem.py` compares `csprdem` against
+`sprdemo` frame by frame); see `lib-sprite.md` and `lib-sprmult.md` for the raster-split
+contract.
 
 ### Mouse, joystick, SID, IPC and overlays
 

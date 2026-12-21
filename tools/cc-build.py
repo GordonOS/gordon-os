@@ -844,6 +844,8 @@ def build_one(t, cc65, keep, verbose):
     flags = consts["KF_RELOCATABLE"]
     if not is_com and consts.get("KF_TAKES_ARGS"):
         flags |= consts["KF_TAKES_ARGS"]
+    if t.get("rerunnable"):
+        flags |= consts["KF_RE_RUNNABLE"]
 
     task_body = base
     built_overlays = []

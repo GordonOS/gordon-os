@@ -1707,6 +1707,9 @@ What this asks of the header:
   the program calls, and cc-build ORs their library bits into the header. Lazy libraries
   still load on first use through their call entry; `check-pool-budget.ps1` reads the mask
   from the header plus the task's `$LiveLazy` row.
+- **`"rerunnable": true` adds `KF_RE_RUNNABLE`** to a C task's header, so a second `run`
+  loads a fresh pool copy instead of being refused; use it only when two copies fit the pool
+  and the task owns no shared state (`csprdem` is one).
 - **A `.com` gets `-DGOS_COM=1`** and uses the shell's screen and `cmdArgsBuf`; a `.tsk`
   allocates its own surface, switches the view and takes its arguments from the instance
   buffer (`KF_TAKES_ARGS`).

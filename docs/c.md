@@ -181,7 +181,8 @@ tests to call a runtime routine by name.
 ## From source to task binary
 
 1. Read the `tools/tasks.json` entry: `name`, `source` (a `.c` file), `origin`, `fsName`,
-   `kind` (`com` or `tsk`), `dataSize`, `zpBase`/`zpLen`, and optional `libraries`.
+   `kind` (`com` or `tsk`), `dataSize`, `zpBase`/`zpLen`, and optional `libraries` and
+   `rerunnable`.
 2. `cl65 -t none -c` each source (`.com` gets `-DGOS_COM=1`); assemble every runtime module
    and each shim as its own object.
 3. Link with `ld65` three times using a generated config, at `origin + 256`, `+$100` and
@@ -199,7 +200,9 @@ tests to call a runtime routine by name.
    body, the fixup table and the `$FFFF` sentinel.
 
 The flags are `KF_RELOCATABLE`, plus `KF_TAKES_ARGS` for every non-`.com` C task (the loader
-then copies the command line into the instance buffer).
+then copies the command line into the instance buffer). A manifest entry with
+`"rerunnable": true` also sets `KF_RE_RUNNABLE`, so a second `run` loads a fresh pool copy;
+use it only when the pool can hold two copies, as `csprdem` does.
 
 ### `.com` or `.tsk`: how the task starts
 
@@ -215,7 +218,7 @@ to one of the two task kinds:
 | Command line | the shell's `cmdArgsBuf` is split into `argv` | the loader copies the command line into the instance buffer (`KF_TAKES_ARGS`) and the runtime splits it |
 | `GOS_COM` | defined at compile time (`-DGOS_COM=1`) | not defined |
 | Returning from `main` | `gos_finish` unlocks the shared screen and exits; the shell prompt returns | the task exits and its surface is released; wait with `kWaitKey()` first if the user needs to see the result |
-| Typical use | shell commands and small tools (`hello`, `cgets`, `cfs`, `cfp`) | full-screen programs, graphics and sprites (`ctsk`, `cgfx`, `cspr`, `csprm`) |
+| Typical use | shell commands and small tools (`hello`, `cgets`, `cfs`, `cfp`) | full-screen programs, graphics and sprites (`ctsk`, `cgfx`, `cspr`, `csprm`, `csprdem`) |
 
 Both kinds are relocatable task binaries loaded into the pool; both appear in the REU
 filesystem under `fsName`; both are built by `tools/cc-build.py` and seeded by
@@ -816,6 +819,7 @@ commented program under `src/c/`; the reference also shows full examples for eac
 | `cjoy` | `.com` | 10 | screen, joy | `joy.lib` via `kJoyCall` |
 | `cspr` | `.tsk` | 15 | sprite | `sprite.lib`: sheet, frame, position, register and collision |
 | `csprm` | `.tsk` | 17 | sprite, sprmult | `sprmult.lib`: virtual-sprite position, look, hide, update and off |
+| `csprdem` | `.tsk` | 23 | sprite | the C clone of `sprdemo`: eight coloured balls, fixed-point motion, wall bounces, ellipse ball-ball collisions, `q` exit and re-runnable |
 | `covl` | `.com` | 17 | screen, overlay | `overlay.lib`: two C overlays in `covl.ovl` and `covl.ov1`, the generated `gos_ov_*` glue, busy and range refusals |
 | `cthread` | `.com` | 14 | screen | thread children: `gos_thread_spawn`, `gos_thread_join`, `gos_thread_kill` and shared globals |
 
@@ -833,6 +837,7 @@ tightest C task is `cfs` at 34 of 115 pages.
 | `tests/py65/c_task_load.py` | `hello` runs relocated at pages `$60` and `$70` with the same output, `argc`/`argv`, a 2-page `malloc`/`free`; `ctsk` runs the `.tsk` path; `cgets` drives `_read` with echo, DEL and an empty line; `cstring` prints its `puts` line, string calls and every `printf` format; the deepest `printf` SP is recorded |
 | `tests/py65/c_charset.py` | the table matches the keyboard and the seed script, the substitute for `~`/backtick/DEL, round trips, and the keyboard tables |
 | `tests/py65/c_libmask.py` | every C demo's derived `libMask` is its expected set, and every library has a demo |
+| `tests/py65/c_sprdem.py` | `csprdem` and `sprdemo` make identical sprite calls over 120 frames: same RNG launch, colours, wall bounces and ball-ball collisions |
 | `tests/py65/c_fp.py` | `cfp` runs against the real `fp.lib` and prints the signed arithmetic and decimal values from `gos_fp_to_str` |
 | `tests/py65/c_runtime.py` | a self-checking probe covers `puts`, all four buffer formatters (`%n`, truncation, NULL/size validation and `errno`), `atoi`/`atol`, every `gos_fp_*` wrapper and `gos_fp_to_str` against the real `fp.lib` |
 | `tests/py65/c_overlay.py` | `covl` runs its compiled C overlays at two pool pages through `overlay.lib`, checks the stamps, fixups, busy/range refusals and the wrong-stamp init failure |

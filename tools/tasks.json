@@ -34,6 +34,7 @@
     { "name": "cjoy",     "source": "src/c/cjoy.c", "origin": "$5000", "fsName": "cjoy.com", "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40", "note": "joy.lib from C" },
     { "name": "cspr",     "source": "src/c/cspr.c", "origin": "$5000", "fsName": "cspr.tsk", "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40", "note": "sprite.lib from C" },
     { "name": "csprm",    "source": "src/c/csprm.c", "origin": "$5000", "fsName": "csprm.tsk", "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40", "note": "sprmult.lib from C" },
+    { "name": "csprdem",  "source": "src/c/csprdem.c", "origin": "$5000", "fsName": "csprdem.tsk", "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40", "rerunnable": true, "note": "C clone of sprdemo: eight fixed-point balls, wall and ellipse collisions, one update per displayed frame" },
     { "name": "covl",     "source": "src/c/covl.c", "origin": "$5000", "fsName": "covl.com", "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40",
       "note": "overlay.lib from C: two C overlays compiled into covl.ovl and covl.ov1, switched through the generated window glue",
       "overlays": { "size": 128, "files": [

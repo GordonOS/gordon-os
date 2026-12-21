@@ -90,8 +90,8 @@ task — every kernel entry, every library call row and every syscall is bound i
 runtime converts ASCII to the screen's character set at the I/O edge, and a printing
 `hello` is 11 code pages with a hand-written 6502 `printf`. It supports every library and
 kernel call GordonOS offers, is subject to fixes, improvements and optimisations in the
-near future, and has not been tested exhaustively. Eighteen C demos ship, one per library
-plus the `cthread` thread demo; the guide is [c.md](c.md) and the complete language and API reference is
+near future, and has not been tested exhaustively. Nineteen C demos ship, one per library
+plus the `cthread` thread demo and the `csprdem` clone of `sprdemo`; the guide is [c.md](c.md) and the complete language and API reference is
 [c-reference.md](c-reference.md). There is no compiler on the C64 itself: the toolchain is
 host-side, like KickAssembler.
 
@@ -368,7 +368,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 |---|---|
 | **The system** | `shell` (reentrant), `edit`, `basic` — EhBASIC with bitmap-graphics commands and a persistent 64 KB REU working file |
 | **Languages** | `prolog` — **GordonProlog**, a full Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector, keyboard input and files of data; six sample programs (`family`, `hanoi`, `lists`, `maths`, `queens`, and `dungeon`, a text adventure — [dungeon.md](dungeon.md)). Full reference: [prolog.md](prolog.md) |
-| **C** | host-compiled cc65 tasks (experimental): `hello`, `cgets`, `ctsk` (a `.tsk`), `cthread` (C thread children), and one demo per library (`cfs`, `cgfx`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`, `covl`, `cstring`, `ctime`, `cscreen`, `cvol`) — [c.md](c.md), [c-reference.md](c-reference.md) |
+| **C** | host-compiled cc65 tasks (experimental): `hello`, `cgets`, `ctsk` (a `.tsk`), `cthread` (C thread children), `csprdem` (the C clone of `sprdemo`), and one demo per library (`cfs`, `cgfx`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`, `covl`, `cstring`, `ctime`, `cscreen`, `cvol`) — [c.md](c.md), [c-reference.md](c-reference.md) |
 | **Games** | `gortris` (Tetris, with attract loop, level select and REU-file hi scores), `grknoid` (Arkanoid: paddle, ball, brick wall, five levels), `godzi` (the two-mode sprite demo). Full reference: [gortris.md](gortris.md) and [grknoid.md](grknoid.md) |
 | **Graphics** | `spirog` (integer spirograph, presets, single shapes or a montage), `gfxdemo`, `fpdemo` (a graphics demo for `fp.lib`: a sine and cosine wave drawn pixel by pixel across the full bitmap), `sprdemo` (eight sprite balls with real collision), `sprmult` (sixteen virtual sprites on the eight hardware slots, drawn through raster splits), and `ticker`/`pan`/`bars` (the smooth-scroll demos) |
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
