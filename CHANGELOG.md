@@ -9,7 +9,75 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twelfth preview.
+Latest release: `v1.2pr` — the thirteenth preview.
+
+---
+
+## v1.2pr — 2026-12-21 (preview release 13)
+
+Everything since `v1.2-preview-10`: **C task development**, an experimental host-compiled
+toolchain for the C64 — cc65 V2.19 on the PC compiles C into the same relocatable task
+binary an assembly task uses, and every kernel entry, syscall and library is callable from
+C. The release also carries the day's housekeeping: the VICE smoke golden's `dir` figures
+are checked against the tracked image in `gates`, the golden is re-recorded for the two
+Bach tunes, and VICE sessions delete their copied image when they close. `ver` still
+prints `v1.2pr`, `TASK_ABI` is still **9**, the kernel's free runs are 307 B across 34
+pockets, and both REU images are re-seeded (202 files, 4,079,642 bytes).
+
+**C task development** ([docs/c.md](docs/c.md), [docs/c-reference.md](docs/c-reference.md))
+
+- `tools/cc-build.py` compiles `src/c/*.c` with cc65 V2.19 and packages the output as a task
+  header, a position-independent body at +256, the derived high-byte fixup table and the
+  derived `libMask` — the same ABI, loader, syscall layer, pool budget and eviction as
+  assembly tasks; there is no compiler on the C64
+- a `.com` is run by its bare name and shares the shell's screen; a `.tsk` takes its own
+  surface and is run with `run <name>`; `tools/tasks.json` entries carry `"lang": "c"`, and
+  `tools/build-tasks.ps1` / `tools/build-reu.ps1` build and seed them
+- `src/clib/` runtime: `crt0.s`, `args.s` (argv splitter), `start.c`, `write.s`, `read.s`
+  (the keyboard/line-editor `_read` hook), `charset.s` (ASCII/screen-code tables, 96 B),
+  `conv.s`, `heap.s`, `printf.s`, `fp.s`/`fp.c`/`fpstr.c`; cc65's `none.lib` supplies the
+  rest of the C library, with `_write`/`_read`/`malloc`/`free`/`initmainargs`/`printf`
+  replaced only because a task cannot inherit the C64 KERNAL's
+- `src/clib/gos.spec` binds every one of the **114 kernel entries and 12 syscalls** — 26
+  absolute `alias` rows and 88 `shim` rows, 0 unbound — plus all **56 library call rows**;
+  `tools/gen-clib.py` generates `gos.s`, `shims.s` and `include/gordonos.h`, and `-Check`
+  runs in `gates` and `build-kernel.ps1`
+- the hand-written 6502 `printf` is 1,255 B (against about 1.7 KB for cc65's chain) and
+  keeps `hello` at **2,807 B = 11 code pages** (12 with lazy `screen.lib`); `read.s` is
+  236 B and `cgets` is 12 code pages; the software stack is 128 B in the instance buffer
+  and the ZP window `$02/$40` (64 B; `cfp` uses `$02/$C4`, 196 B), with both switch-cost
+  ceilings pinned in `tools/cycle-ceilings.json`
+- cc65 has no `float`: `gos_float` (a five-byte value) and `gos_fp_*` wrap `fp.lib`'s
+  `kFpCall`, and `gos_fp_to_str` formats a value to decimal (`cfp` proves it)
+- **17 C demos ship**: `hello`, `cgets`, `ctsk`, `cstring`, `ctime`, `cscreen`, `cfs`,
+  `cvol`, `cgfx`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`, `covl` — one per
+  library, plus the `.tsk` and two-overlay paths; the tightest is `cfs` at 34 of 115 pages
+- F5 builds C tasks through the VS64 task with cc65 found from `vs64.cc65InstallDir` or
+  `CC65_DIR` (Windows/Linux/macOS); CI builds pinned cc65 V2.19 and runs the C selftest,
+  py65 tests and gates; `publish-binaries.ps1` ships `c.md` and `c-reference.md` as guides
+- **Bug #258**: `gfx.lib`'s `gxString` saves and restores `dataPtr`, so printing a string
+  no longer leaves the task's instance-buffer record pointing into its own code
+  ([docs/bugs-archive.md](docs/bugs-archive.md))
+- the shell re-enables the shared cursor after a `.com` command (`pcFgDone`), because a
+  keyboard-taking child can switch out with cursor-on 0
+- tests: `tests/py65/c_task_load.py`, `c_charset.py`, `c_libmask.py`, `c_fp.py`,
+  `gfx_string.py`; `tools/py65c.py` serves the jump table and records the deepest SP
+- docs: new [docs/c.md](docs/c.md) guide and [docs/c-reference.md](docs/c-reference.md)
+  reference; README, binaries README, `features.md`, `quick-start.md`, `development.md`,
+  `limitations.md`, `tutorial.md`, `writing-relocatable-tasks.md` and `CONTRIBUTING.md`
+  point at them; `docs/future-improvements.md` retires the C-compiler item and renumbers
+  the sections after it
+
+**Tests, CI and housekeeping**
+
+- `tools/check-smoke-golden.py` derives the smoke golden's `dir` counts and free-space
+  figure from the tracked REU image and runs in `gates`, so a seeded or dropped file is
+  caught on the push instead of in the nightly `vice` run
+- `tests/vice/golden/smoke.txt` re-recorded for the two Bach tunes (`dir *.mus` now 18
+  files)
+- VICE sessions delete their copied `temp/vicetest/run-<port>.bin` on close (and keep it,
+  printing the path, when the smoke screens differ from the golden); 97 stale copies had
+  accumulated in the clone
 
 ---
 
@@ -772,5 +840,6 @@ so the tag and the banner agree.
 | `v1.2-preview-8` | 2026-12-19 | `musedit` in five overlays sharing a 2,304-byte window (64 code pages, 107 pool pages), the command picker as a popup list worked by keyboard or pointer, signed operands, `TPS`/`RTP` as semitone counts; `REL` decoded as `REL` (Bug #256); three new py65 tests; the REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-9` | 2026-12-19 | two more two-chip Bach transcriptions (`cpcts12` Contrapunctus XII rectus, 56 bars; `cpcts04` Contrapunctus IV from *The Art of Fugue*, 138 bars, 21 `FLG` landmarks) and **`bchdemo`** (58 pool pages): the tune drawn from the player's own published clock as a four-lane, 40-line roll, with a caption line the tune drives through `FLG`; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-10` | 2026-12-20 | a surface that is not displayed scrolls its own REU slot, so a background task (a shell running `dir`) keeps its scrollback; the opt-in char mirror armed by `maze` and `basic`; a sharer no longer overwrites the surface's cursor ON byte (Bug #257); the screenshot table's two columns balanced; the REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-11` | 2026-12-21 | **C task development** (experimental): host cc65 V2.19 compiles C into relocatable `.com`/`.tsk` tasks with all 114 kernel entries, 12 syscalls and 56 library call rows bound; the `src/clib/` runtime, hand-written 6502 `printf`, `gos_float`/`gos_fp_*` over `fp.lib`, 17 demos, `c.md`/`c-reference.md`, F5/cross-platform cc65 setup and Bug #258 (`gxString` preserves `dataPtr`); the smoke golden's dir figures checked in gates and re-recorded for the two Bach tunes; VICE session image copies cleaned up; both REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
