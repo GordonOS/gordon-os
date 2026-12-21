@@ -510,7 +510,7 @@ and the order they are worth doing in.
 | **Editor undo history** (§9) | `edit`'s undo history is 32 KB: a bigger step (a paste of more than about 650 lines) starts it again, and clear cannot be undone ([edit.md](edit.md) → *Limits*) |
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
 
-A C compiler (§11) is not on that list either: C tasks ship (host cc65, `src/clib/`, every
+C task development is not on that list either: C tasks ship (host cc65, `src/clib/`, every
 kernel entry and library bound — [c.md](c.md) and [c-reference.md](c-reference.md)), with
 their own limits: no `float`/`double`
 keyword (`gos_fp_*` over `fp.lib` instead), no deep recursion (247 bytes of hardware stack),
