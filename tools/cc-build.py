@@ -704,6 +704,30 @@ def select_zp_region(name, zp_base, zp_len, reserved, needed):
         "enlarge zpLen in tools/tasks.json" % (name, needed, zp_base, zp_len, text))
 
 
+def task_flags(name, t, consts):
+    """The header flags for a C task from its manifest entry."""
+    if t.get("reentrant"):
+        raise SystemExit(
+            "cc-build: %s: a C task cannot be KF_REENTRANT: C globals, statics, "
+            "BSS and the runtime's argv/stdio buffers live in the code image, "
+            "which a reentrant task shares between instances. Use "
+            "\"rerunnable\": true for a fresh copy per run, or write the "
+            "shared-code task in assembly" % name)
+    is_com = t.get("kind", "") == "com"
+    # A .tsk gets its arguments from the loader, which copies them into the
+    # instance buffer when the header asks for them (KF_TAKES_ARGS). A .com
+    # reads the shell's cmdArgsBuf instead -- the shell passes it an empty args
+    # field to kDynLoad, so the flag would buy nothing.
+    flags = consts["KF_RELOCATABLE"]
+    if not is_com and consts.get("KF_TAKES_ARGS"):
+        flags |= consts["KF_TAKES_ARGS"]
+    if t.get("rerunnable"):
+        flags |= consts["KF_RE_RUNNABLE"]
+    if t.get("notEvictable"):
+        flags |= consts["KF_NOT_EVICTABLE"]
+    return flags
+
+
 def build_one(t, cc65, keep, verbose):
     name = t["name"]
     origin = int(str(t["origin"]).replace("$", ""), 16)
@@ -879,15 +903,7 @@ def build_one(t, cc65, keep, verbose):
     libmask = 0
     for lib in libs:
         libmask |= 1 << consts[lib]
-    # A .tsk gets its arguments from the loader, which copies them into the
-    # instance buffer when the header asks for them (KF_TAKES_ARGS). A .com
-    # reads the shell's cmdArgsBuf instead -- the shell passes it an empty args
-    # field to kDynLoad, so the flag would buy nothing.
-    flags = consts["KF_RELOCATABLE"]
-    if not is_com and consts.get("KF_TAKES_ARGS"):
-        flags |= consts["KF_TAKES_ARGS"]
-    if t.get("rerunnable"):
-        flags |= consts["KF_RE_RUNNABLE"]
+    flags = task_flags(name, t, consts)
 
     task_body = base
     built_overlays = []
@@ -1001,6 +1017,20 @@ def selftest():
     check("a middle reservation picks the next free run",
           select_zp_region("t", 0x02, 0x40, [(0x10, 8, "LIB_X")], 20)
           == (0x18, 0x2A))
+
+    consts = parse_consts(HDR_INC)
+    rel, args = consts["KF_RELOCATABLE"], consts["KF_TAKES_ARGS"]
+    rr, pin = consts["KF_RE_RUNNABLE"], consts["KF_NOT_EVICTABLE"]
+    check("a .com gets KF_RELOCATABLE only",
+          task_flags("t", {"kind": "com"}, consts) == rel)
+    check("a .tsk adds KF_TAKES_ARGS and the manifest flags",
+          task_flags("t", {"kind": "tsk", "rerunnable": True,
+                           "notEvictable": True}, consts) == rel | args | rr | pin)
+    try:
+        task_flags("t", {"kind": "tsk", "reentrant": True}, consts)
+        check("a C task cannot be KF_REENTRANT", False, "not refused")
+    except SystemExit as exc:
+        check("a C task cannot be KF_REENTRANT", "KF_REENTRANT" in str(exc), str(exc))
 
     def zp_refuses(name, zp_base, zp_len, reserved, needed, want):
         try:

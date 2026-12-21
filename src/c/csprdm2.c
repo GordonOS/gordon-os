@@ -35,7 +35,7 @@ static const unsigned char hitT[HITN] = {
 
 static const unsigned char pal[BALLS] = { 7, 3, 10, 13, 1, 5, 8, 15 };
 
-static void __fastcall__ neg_vx (unsigned char i)
+static void neg_vx (unsigned char i)
 {
     unsigned int t = (unsigned char)~vxf[i] + 1;
 
@@ -45,7 +45,7 @@ static void __fastcall__ neg_vx (unsigned char i)
     vxh[i] = (unsigned char)((unsigned char)~vxh[i] + (t >> 8));
 }
 
-static void __fastcall__ neg_vy (unsigned char i)
+static void neg_vy (unsigned char i)
 {
     unsigned int t = (unsigned char)~vyf[i] + 1;
 
@@ -53,7 +53,7 @@ static void __fastcall__ neg_vy (unsigned char i)
     vyi[i] = (unsigned char)((unsigned char)~vyi[i] + (t >> 8));
 }
 
-static void __fastcall__ put (unsigned char i)
+static void put (unsigned char i)
 {
     (void)kSpritePos (i, ((unsigned)xh[i] << 8) | xl[i], yi[i]);
 }

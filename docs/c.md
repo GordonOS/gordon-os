@@ -191,8 +191,8 @@ tests to call a runtime routine by name.
 ## From source to task binary
 
 1. Read the `tools/tasks.json` entry: `name`, `source` (a `.c` file), `origin`, `fsName`,
-   `kind` (`com` or `tsk`), `dataSize`, `zpBase`/`zpLen`, and optional `libraries` and
-   `rerunnable`.
+   `kind` (`com` or `tsk`), `dataSize`, `zpBase`/`zpLen`, and optional `libraries`,
+   `rerunnable` and `notEvictable`.
 2. `cl65 -t none -c` each source (`.com` gets `-DGOS_COM=1`); assemble every runtime module
    and each shim as its own object.
 3. Link with `ld65` three times using a generated config, at `origin + 256`, `+$100` and
@@ -209,10 +209,23 @@ tests to call a runtime routine by name.
    length, data size, `zpBase`/`zpLen`, `libMask`, name, fixup count/offset, `TASK_ABI`), the
    body, the fixup table and the `$FFFF` sentinel.
 
-The flags are `KF_RELOCATABLE`, plus `KF_TAKES_ARGS` for every non-`.com` C task (the loader
-then copies the command line into the instance buffer). A manifest entry with
-`"rerunnable": true` also sets `KF_RE_RUNNABLE`, so a second `run` loads a fresh pool copy;
-use it only when the pool can hold two copies, as `csprdm1` and `csprdm2` do.
+### Task modes and header flags in C
+
+Every C task is `KF_RELOCATABLE`. A `.tsk` also gets `KF_TAKES_ARGS` automatically (the
+loader copies the command line into the instance buffer); a `.com` does not, because it
+reads the shell's `cmdArgsBuf`. The manifest's task-mode fields map to the remaining header
+flags:
+
+| Mode | `tools/tasks.json` | Header flag | How it works | Notes |
+|---|---|---|---|---|
+| single-instance | *(default)* | none | A second `run` of the same name is refused with `? already running` | the safe default for a task that owns a resource or has one job |
+| re-runnable | `"rerunnable": true` | `KF_RE_RUNNABLE` | each `run` loads a **fresh** copy of the code image, so globals, statics, BSS, the instance stack and the ZP window are private to that instance | use only when the pool can hold two copies and the task owns no shared hardware resource (`csprdm1` and `csprdm2` are re-runnable) |
+| pinned | `"notEvictable": true` | `KF_NOT_EVICTABLE` | pool eviction never swaps this task out; it permanently costs its pages | use only when a cold restart would lose state the user cares about |
+| reentrant | **not supported for C** | `KF_REENTRANT` | — | C globals, statics and the runtime's `argv`/stdio/error buffers live in the code **image**, which a reentrant task shares between instances; `crt0`'s `zerobss` and the shared buffers would corrupt every instance. `cc-build.py` refuses `"reentrant": true`, and `check-task-headers.py` refuses a C binary carrying `KF_REENTRANT`. Write a reentrant (shared-code) task in assembly, where all mutable state lives in the instance buffer or declared ZP. |
+
+`KF_NEEDS_SCREEN` and `KF_MALLOC_RAM` are defined in the header ABI but are not exposed by
+the C build: the C `.tsk` startup allocates its own screen, and a C task takes pool memory
+when it wants it with `kMalloc`/`malloc`.
 
 ### `.com` or `.tsk`: how the task starts
 

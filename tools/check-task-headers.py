@@ -29,6 +29,8 @@ Checks (any failure exits 1):
     body and $FFFF-terminated, and each file ends where its last table does
   * an overlay set is refused on a KF_REENTRANT task (its instances share one code
     copy and so one window) and on a library (shared by every task that loads it)
+  * KF_REENTRANT is refused on a C task (its mutable globals and runtime buffers
+    live in the shared code image; use KF_RE_RUNNABLE or assembly)
 
 Usage:
   python tools/check-task-headers.py            # validate + report
@@ -67,6 +69,17 @@ def task_kinds(path):
     return kinds
 
 
+def task_langs(path):
+    """The manifest's `lang` per output binary (asm unless `lang` says c)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    items = data["tasks"] if isinstance(data, dict) and "tasks" in data else data
+    return {t.get("out") or (t["name"] + ".bin"): t.get("lang", "asm")
+            for t in items}
+
+
 def parse_consts(path):
     """Pull the numeric .consts out of task-header.inc, so the tool has no
     second copy of the layout: the header file stays the single source."""
@@ -90,16 +103,16 @@ def screen_code(c):
 
 
 def selftest():
-    """Prove the overlay refusals fire, on copies of the built binaries: an unmodified
-    ovltest passes, the same binary with KF_REENTRANT fails, and a library beside an
-    overlay set fails."""
+    """Prove the refusals fire, on copies of the built binaries: an unmodified
+    ovltest passes, the same binary with KF_REENTRANT fails, a library beside an
+    overlay set fails, and a KF_REENTRANT C task is refused."""
     import shutil
     import subprocess
     import tempfile
 
     c = parse_consts(HDR_INC)
     off_flags, reent = c["HDR_FLAGS"], c["KF_REENTRANT"]
-    need = ("ovltest.bin", "ovltest.ovl", "ovltest.ov1", "overlaylib.bin")
+    need = ("ovltest.bin", "ovltest.ovl", "ovltest.ov1", "overlaylib.bin", "hello.bin")
     missing = [n for n in need if not (OUT_DIR / n).exists()]
     if missing:
         print("selftest: %s missing from %s -- build the tasks first"
@@ -140,6 +153,13 @@ def selftest():
         (b / "ovltest.bin").write_bytes(data)
         check("a KF_REENTRANT task with overlays is refused", run(b), True,
               "KF_REENTRANT")
+
+        cdir = tmp / "c_reentrant"
+        copy(cdir, ("hello.bin",))
+        data = bytearray((cdir / "hello.bin").read_bytes())
+        data[off_flags] |= reent
+        (cdir / "hello.bin").write_bytes(data)
+        check("a KF_REENTRANT C task is refused", run(cdir), True, "C task")
 
         d = tmp / "library"
         copy(d, ("overlaylib.bin",))
@@ -182,6 +202,7 @@ def main():
         print(f"no binaries in {args.dir} -- build the tasks first", file=sys.stderr)
         return 1
     kinds = task_kinds(TASKS_JSON)
+    langs = task_langs(TASKS_JSON)
 
     problems = []
     rows = []
@@ -232,6 +253,10 @@ def main():
             bad(f"size {len(b)} != 256 + code({code}) + 2*{fixcount} + 2 ({base_size})")
             continue
         overlays = 0
+        if flags & c["KF_REENTRANT"] and langs.get(path.name) == "c":
+            bad("KF_REENTRANT on a C task: C globals, statics, BSS and the "
+                "runtime's argv/stdio buffers live in the code image, which a "
+                "reentrant task shares between instances; use rerunnable or assembly")
         ovl = path.with_suffix(".ovl")
         if ovl.exists():
             overlays, why = check_overlay_files(ovl)

@@ -375,9 +375,17 @@ normally:
 - **Libraries are selected by the linker.** Calling any binding from a library puts that
   library's bit in the task header's derived `libMask`; the loader loads the library on
   demand (lazy) or at spawn (eager). Do not edit `libMask` by hand.
-- **Re-runnable tasks**: `"rerunnable": true` in a C manifest entry sets `KF_RE_RUNNABLE`,
-  so a second `run` loads a fresh pool copy instead of being refused; use it only when two
-  copies fit the pool and the task owns no shared state (`csprdm1` and `csprdm2` are two).
+- **Task modes**: a C task is single-instance by default. `"rerunnable": true` sets
+  `KF_RE_RUNNABLE`: a second `run` loads a fresh code copy, so globals, statics, BSS, the
+  instance stack and the ZP window are private to each instance (use it only when copies fit
+  the pool and the task owns no shared hardware resource; `csprdm1` and `csprdm2` are two).
+  `"notEvictable": true` sets `KF_NOT_EVICTABLE`, pinning the task in the pool. `KF_REENTRANT`
+  (shared code between instances) is **not supported for C**: C globals, statics and the
+  runtime's `argv`/stdio/error buffers live in the code image and would be shared;
+  `cc-build.py` refuses `"reentrant": true`, and `check-task-headers.py` refuses a C binary
+  carrying `KF_REENTRANT` (write a reentrant task in assembly). `.tsk` gets `KF_TAKES_ARGS`
+  automatically; `.com` does not. `KF_NEEDS_SCREEN` and `KF_MALLOC_RAM` are not exposed by
+  the C build.
 - **Zero-page window**: a C task declares `zpBase`/`zpLen` in `tools/tasks.json`; the
   window must cover every linked library's `zpReserved` fixed ZP range, and `cc-build.py`
   places cc65's `ZEROPAGE` segment in the lowest free run that avoids those ranges. The

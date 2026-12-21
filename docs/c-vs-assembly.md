@@ -107,7 +107,7 @@ Some common C constructs and what they cost on this model:
 | `a * b`, `a / b`, `%` | runtime helpers or library calls; 16-bit division is especially expensive | use shifts, masks and additions where possible; keep division out of per-frame work |
 | `printf`, `sprintf`, string functions | calls into the hand-written `printf.s`/`sprintf.s` or cc65's library; `-Os` can inline some small standard functions | batch output; avoid formatting inside a per-pixel or per-element loop; `%f` does not exist (`fp.lib` prints through `gos_fp_to_str`) |
 | `float`/`double` | not available in cc65 | use 8.8/16.8 fixed point, or `gos_float`/`fp.lib` when real floating point is needed |
-| `switch`, chains of `if` | compare/branch chains; large `switch`es can become jump tables | a `const` lookup table is cheaper than long chains when it fits the code/rodata budget |
+| `switch`, chains of `if` | compare/branch chains; the optimizer can simplify branches but the chain stays code | a `const` lookup table is usually cheaper than a long condition chain when it fits the code/rodata budget |
 | `volatile` or inline `asm` | `volatile` has little effect on cc65; `asm` disables optimizer work on the containing function | use inline `asm` only for a short hardware sequence, not as a substitute for a readable routine |
 
 ## What kinds of code benefit from what

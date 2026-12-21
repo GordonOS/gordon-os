@@ -13,6 +13,9 @@
     "  lang   - optional: c for a C task (tools/cc-build.py, cc65). Default is assembly.",
     "  dataSize - C tasks: the instance buffer, which is also the C software stack (<= 255)",
     "  zpBase/zpLen - C tasks: the ZP window cc65's runtime lives in",
+    "  rerunnable - C tasks: set KF_RE_RUNNABLE (fresh copy per run; multi-instance)",
+    "  notEvictable - C tasks: set KF_NOT_EVICTABLE (pinned; pool eviction never swaps it)",
+    "  extraSources - C tasks: optional list of extra .c/.s sources linked into the task",
     "  zpReserved - library entries: fixed ZP ranges the C build must keep clear of cc65's ZEROPAGE ({base,len})",
     "  note   - optional; emitted as the block comment in both generated files",
     "  overlays - optional, tasks only: { size: <the window's bytes>, manager: <label of its OvManager call>, files: [[<one .inc per overlay>], ...] (one list per overlay file: <stem>.ovl, <stem>.ov1 ..) or sources: [...] (one file) } (docs/writing-relocatable-tasks.md, Overlays)"

@@ -1711,6 +1711,16 @@ What this asks of the header:
 - **`"rerunnable": true` adds `KF_RE_RUNNABLE`** to a C task's header, so a second `run`
   loads a fresh pool copy instead of being refused; use it only when two copies fit the pool
   and the task owns no shared state (`csprdm1` and `csprdm2` are two).
+- **`"notEvictable": true` adds `KF_NOT_EVICTABLE`** (pinned): pool eviction never swaps the
+  task out; use it only when a cold restart would lose state the user cares about.
+- **`KF_REENTRANT` is not supported for C tasks.** C globals, statics, BSS and the runtime's
+  `argv`/stdio/error buffers live in the code image, which a reentrant task shares between
+  its instances; `crt0`'s `zerobss` and those buffers would corrupt each other. `cc-build.py`
+  refuses `"reentrant": true` in a C manifest entry and `check-task-headers.py` refuses a C
+  binary carrying `KF_REENTRANT`. Use `"rerunnable": true` for multiple instances, or write
+  the shared-code task in assembly (§5.1).
+- **`.tsk` adds `KF_TAKES_ARGS`** automatically; a `.com` reads the shell's `cmdArgsBuf`
+  instead. `KF_NEEDS_SCREEN` and `KF_MALLOC_RAM` are not exposed by the C build.
 - **A `.com` gets `-DGOS_COM=1`** and uses the shell's screen and `cmdArgsBuf`; a `.tsk`
   allocates its own surface, switches the view and takes its arguments from the instance
   buffer (`KF_TAKES_ARGS`).
