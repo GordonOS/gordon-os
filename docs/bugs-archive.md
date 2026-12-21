@@ -20,6 +20,35 @@
 
 # FIXED BUGS
 
+## Bug #259 — a C task using sid.lib without printf put cc65's stack pointer inside the library's fixed zero-page scratch 🟡 ✅ FIXED (2026-12-21)
+
+**Symptom.** A C task that called `sid.lib` (`csid` without `printf`, for example) had its
+cc65 `ZEROPAGE` segment start at `$02` — the address `sid.lib` uses for its own scratch
+(`$02-$0A`). The library's writes could overwrite cc65's `sp`, corrupting the C software
+stack pointer on the next call. `csid` itself escaped only because linking `printf` pulled
+in `fmtvars.o`, whose 31-byte block occupied `$02` and pushed the runtime symbols to
+`$21`. The same class existed for `fp.lib`, whose fixed `$90-$C5` window needed the task ZP
+window to cover it.
+
+**Root cause.** `sid.lib` and `fp.lib` use hard-coded zero-page addresses, but the C build
+placed cc65's `ZEROPAGE` segment blindly at the task window base without knowing those
+reserved addresses. The task's own `zpBase`/`zpLen` covered the addresses, but the C
+linker layout did not know to stay out of them.
+
+**Fix.** Library manifest entries now declare their fixed ranges as `zpReserved` (sid.lib
+`$02/$09`, fp.lib `$90/$36`). `tools/cc-build.py` computes the ranges of the libraries a
+trial link derives, requires the task's `zpBase`/`zpLen` window to cover them, places
+cc65's `ZEROPAGE` in the lowest free run avoiding them, and relinks with the relocated
+addresses if the first link put it inside a reservation. `csid` now declares `zpLen: "$50"`
+and its C ZP starts at `$0B`; `cfp` remains at `$02` clear of `$90-$C5`.
+
+**Rule.** When a C task shares fixed addresses with a library or kernel block, the build
+must know the occupied range and place its own segments around it; never rely on accidental
+segment ordering or another object occupying the dangerous address first.
+
+**Verified.** `tests/py65/c_zp.py` checks `csid`, `cfp` and a no-printf sid probe; all
+other C py65 tests pass.
+
 ## Bug #258 — a task that printed a gfx string and exited poisoned its slot's instance-buffer record, so the next spawn zeroed the new task's code 🔴 ✅ FIXED (2026-12-21)
 
 **Symptom.** `run cgfx` drew its bitmap surface and quit; `run cspr` then bounced two sprites

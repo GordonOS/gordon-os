@@ -249,6 +249,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Wi
    the link map's imports, and writes `tasks-out/<name>.bin` plus its `.lbl`. The
    runtime and run steps are in [c.md](c.md); the `gen-clib.py -Check` binding gate
    runs just after it.
+   **A new kernel jump-table entry or library call row is not complete without C
+   support:** add its `gos.spec` binding (plus a `shims.s` wrapper if its arguments
+   or result need one), regenerate `gos.s`/`gordonos.h`, document the prototype and
+   behavior in [c-reference.md](c-reference.md), and keep `gen-clib.py -Check` green.
 7. **`check-task-headers.py --quiet`** re-derives every header field of every binary
    just written and checks the ABI invariants, and **`check-mus-pitch.py`** runs the
    assembled `muPitchSplit` under py65 over all 224 note options against

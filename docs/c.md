@@ -11,7 +11,8 @@ is a host tool. There is no compiler on the C64, and no `.c` file is seeded into
 filesystem — the compiled task is.
 
 This guide covers the supported C subset, building, the runtime, the demos and the rules.
-The complete language, keyword, operator, struct and API reference is
+The complete language, keyword, operator, struct and API reference — with full appendices
+for every C keyword, the standard C library and every GordonOS library — is
 [c-reference.md](c-reference.md).
 
 ## What C is supported
@@ -47,22 +48,92 @@ See [c-reference.md](c-reference.md) for the complete language and API reference
 Put your C source under **`src/c/`** in the repository — the same folder for `.com` and
 `.tsk` tasks. For example, a new shell command is `src/c/mycom.c`, and a new full-screen
 task is `src/c/mytsk.c`. The folder is a convention; the manifest's `source` is a
-repository-relative path, so it always points at the file you created. If a task is split
-across several C files, list the extras in the same manifest entry with
-`"extraSources": ["src/c/mytsk_ui.c", "src/c/mytsk_data.c"]`; they are compiled and linked
-into that one task.
+repository-relative path, so it always points at the file you created.
 
-- **`src/c/`** — your program's `.c` files (and `src/clib/` is the shared runtime and
-  bindings; do not put application code there, and do not edit the generated files in it).
-- **`src/tasks/`** — assembly tasks; a C task never goes there.
+**Extra sources.** If a task is split across several translation units or needs a
+hand-written assembly routine (for example an NMI-safe frame hook), add them to the same
+manifest entry with `extraSources`. Each entry is a repository-relative `.c` or `.s` path;
+every `.c` is compiled with cc65 and every `.s` is assembled with ca65, and all of them are
+linked into the one task binary:
+
+```json
+{ "name": "mytsk", "source": "src/c/mytsk.c",
+  "extraSources": ["src/c/mytsk_ui.c", "src/c/my_hook.s"],
+  "origin": "$5000", "fsName": "mytsk.tsk", "kind": "tsk", "lang": "c",
+  "dataSize": 128, "zpBase": "$02", "zpLen": "$40" }
+```
+
+Use a unique file stem for every source in the task: `cc-build.py` names objects after the
+stem, and a `.c` and a `.s` with the same stem collide (cl65 also writes a `.s` intermediate
+beside the C source). Keep global labels unique across the linked `.c`/`.s` files; C sees an
+assembly label with a leading underscore (`_my_hook` is C's `my_hook`). Assembly sources
+take part in the same three-link relocation pass as the task, so their absolute high bytes
+are recorded in the task's fixup table automatically.
+
+**Headers (`.h`).** A header is included by the C preprocessor, not compiled on its own, so
+it is **not** listed in `extraSources` and does not get a manifest entry. Put the header in
+the same directory as the `.c` file (`src/c/mytsk.h`) and include it with quotes:
+
+```c
+#include <stdio.h>
+#include <gos.h>
+#include "mytsk.h"
+```
+
+Quoted includes search the including file's directory first, so a header beside `mytsk.c`
+is found without any extra include flag. Use an include guard (`#ifndef MYTSK_H` /
+`#define MYTSK_H` / `#endif`) and put only declarations, macros and `extern` prototypes in
+it; define the functions and variables in one `.c` file. For example, with
+`src/c/mytsk_ui.c` in `extraSources`:
+
+```c
+/* src/c/mytsk.h -- included by mytsk.c and mytsk_ui.c; NOT in extraSources */
+#ifndef MYTSK_H
+#define MYTSK_H
+extern unsigned char score;          /* defined in mytsk_ui.c */
+void draw_ui (void);                 /* defined in mytsk_ui.c */
+#endif
+
+/* src/c/mytsk_ui.c -- listed in extraSources */
+#include "mytsk.h"
+unsigned char score;
+void draw_ui (void)
+{
+    /* ... */
+}
+
+/* src/c/mytsk.c -- the manifest's source */
+#include "mytsk.h"
+int main (void)
+{
+    draw_ui ();
+    return score;
+}
+```
+
+Shared runtime headers already live in `src/clib/include/` (on the compiler's include
+path); do not put application headers there. There is no per-task `includeDirs` setting —
+keep a task's headers beside its sources, or include a shared header by its relative path.
+Headers under `src/` are part of the build-stamp hash, so editing one marks the tasks stale
+for the next build.
+
+- **`src/c/`** — your program's `.c` and task-local `.h` files (and `src/clib/` is the
+  shared runtime and bindings; do not put application code there, and do not edit the
+  generated files in it).
+- **`src/tasks/`** — assembly tasks; a C task's own `.s` extra source stays under `src/c/`
+  with its task, not in `src/tasks/`.
 - **`tasks-out/`** — generated `.bin` files; never edit or place sources there.
-- **The REU image** receives the compiled `.com`/`.tsk` binary only, never the `.c` source.
+- **The REU image** receives the compiled `.com`/`.tsk` binary only, never the `.c`, `.h` or
+  `.s` source.
 
 So adding a C task is:
 
 1. Create `src/c/mycom.c` (or `src/c/mytsk.c`) with an ordinary `int main (int argc, char **argv)`.
 2. Add its entry to `tools/tasks.json` with `"lang": "c"`, `"source": "src/c/mycom.c"`, and
    either `"kind": "com", "fsName": "mycom.com"` or `"kind": "tsk", "fsName": "mytsk.tsk"`.
+   If the task has more `.c` files or a hand-written `.s` routine, list only those
+   compiled/assembled files in `"extraSources": ["src/c/mycom_ui.c", "src/c/my_hook.s"]`;
+   headers are created beside the sources and `#include`d, never listed in the manifest.
 3. Build it with `tools/cc-build.py --only mycom` for a quick check, then
    `tools/build-tasks.ps1` and `tools/build-reu.ps1` (or F5 **Build & Launch with fresh
    REU**) to compile it and seed it into the image.
@@ -364,6 +435,71 @@ depth bracket. See [c-reference.md](c-reference.md) for the API and
 [lib-overlay.md](lib-overlay.md) / [writing-relocatable-tasks.md](writing-relocatable-tasks.md)
 section 16 for the file format and rules.
 
+## Threads in C
+
+GordonOS runs a thread child as a separate task with its own slot, hardware stack, ZP window
+and saved context, but it executes the parent's code pages. `src/clib/thread.s` adds a small
+C runtime over `SYS_THREADSPAWN`:
+
+```c
+#include <stdio.h>
+#include <gos.h>
+
+static volatile unsigned char ticks;
+
+static void worker (void)
+{
+    for (;;) {
+        ++ticks;
+        gos_sys (SYS_YIELD);
+    }
+}
+
+int main (void)
+{
+    int h = gos_thread_spawn (worker);
+
+    if (h >= 0) {
+        gos_sys (SYS_YIELD);
+        gos_thread_kill ((unsigned char)h);
+        printf ("ticks after kill: %u\n", (unsigned)ticks);
+    }
+    printf ("done\n");
+    return 0;
+}
+```
+
+- `int gos_thread_spawn (void (*fn)(void))` registers a `void fn(void)` child and returns its
+  handle `0..3`, or `-1` when all four thread-table entries are in use or the kernel refuses
+  the slot. `GOS_THREAD_MAX` is 4.
+- `void gos_thread_join (unsigned char handle)` yields until the child's function returns,
+  kills and reaps the child slot, and releases the handle. `gos_thread_kill (handle)` kills
+  the child early and releases the handle.
+- Each child gets its own 128-byte C software stack in the task's BSS (one per thread-table
+  entry). The runtime sets cc65's `sp` to that stack before calling `fn`; a function that
+  returns normally reaches a trampoline that marks it finished and exits the child through
+  `SYS_EXIT`.
+- The child registers the parent's compiled zero-page window (`GOS_ZP_BASE` / `GOS_ZP_LEN`)
+  so the scheduler saves and restores its ZP copy.
+- **All C globals, statics and BSS are shared** with the parent — there is no per-thread
+  image, data segment or TLS. Child and parent see the same variables, and the child's
+  `dataPtr` is not a private instance buffer, so do not call `gos_data()` in a child.
+- The child does not run `crt0`, `zerobss` or `main`; it starts at the trampoline with the
+  parent's compiled code and globals. Do not call `exit`/`_exit` or return from `main` in a
+  child, do not call `kFreeScreen`/`kUnlockScreen` on the parent's surface, and **do not
+  enter an overlay from a thread child** — overlay windows belong to the main thread only.
+- **Join or kill every child before the parent returns from `main`.** A normal parent exit
+  does not cascade to thread children: the kernel holds an orphaned child whose parent is
+  dead, but its task slot is not reclaimed and its code pages are gone. Killing the parent
+  with `SYS_KILL` (or pool eviction) does cascade to its thread subtree.
+- Synchronise by yielding (`gos_sys (SYS_YIELD)`), using IPC, or by waiting in
+  `gos_thread_join`. Shared variables are ordinary memory with no implicit lock; keep each
+  variable owned by one thread or protect a multi-byte update with a protocol of your own.
+
+`cthread` (`src/c/cthread.c`) is the worked demo: two C workers each yield while summing
+`1..10` and `1..5`, the parent joins both and prints `55` and `15`, then spawns a spinning
+worker and kills it. The `gos_thread_*` declarations live in `<gos.h>`.
+
 ## The runtime: `src/clib/`
 
 | File | Holds | Size in `hello` |
@@ -386,9 +522,10 @@ section 16 for the file format and rules.
 | `errno.c` | portable bridge to cc65's `_directerrno` for the buffer formatter error paths | 19 B code; linked with `sprintf.s` |
 | `gos.s` | **generated** from `gos.spec`: the absolute aliases | 0 B for the aliases |
 | `shims.s` | every shim (split into one object per row, so the archive pulls only what is called) | 7-46 B each |
+| `thread.s` | `gos_thread_spawn` / `gos_thread_join` / `gos_thread_kill`, four entry trampolines and four 128-byte C thread stacks | — (not linked in `hello`; linked when a thread helper is called) |
 | `gos.spec` | the binding table — one row per kernel entry | — |
 | `include/gordonos.h` | **generated**: every binding's prototype, `SYS_*`, `LIB_*`, header flags | — |
-| `include/gos.h` | hand-written runtime declarations: `gos_sys`, `gos_to_screen`/`gos_to_ascii`, `gos_data`, `gos_args` | - |
+| `include/gos.h` | hand-written runtime declarations: `gos_sys`, `gos_to_screen`/`gos_to_ascii`, `gos_data`, `gos_args`, `gos_thread_*` | - |
 | `include/gordonos_extra.h` | hand-written structs, constants and prototypes the generated header needs, including the `gos_ov_*` overlay helpers | — |
 
 cc65's `none.lib` is the libc: `string.h`, `ctype.h`, `stdlib.h` (`strtol`, `rand`, `qsort`,
@@ -680,6 +817,7 @@ commented program under `src/c/`; the reference also shows full examples for eac
 | `cspr` | `.tsk` | 15 | sprite | `sprite.lib`: sheet, frame, position, register and collision |
 | `csprm` | `.tsk` | 17 | sprite, sprmult | `sprmult.lib`: virtual-sprite position, look, hide, update and off |
 | `covl` | `.com` | 17 | screen, overlay | `overlay.lib`: two C overlays in `covl.ovl` and `covl.ov1`, the generated `gos_ov_*` glue, busy and range refusals |
+| `cthread` | `.com` | 14 | screen | thread children: `gos_thread_spawn`, `gos_thread_join`, `gos_thread_kill` and shared globals |
 
 Pool budget rows (with lazy libraries added) are all in `tools/check-pool-budget.ps1`; the
 tightest C task is `cfs` at 34 of 115 pages.
@@ -699,6 +837,7 @@ tightest C task is `cfs` at 34 of 115 pages.
 | `tests/py65/c_runtime.py` | a self-checking probe covers `puts`, all four buffer formatters (`%n`, truncation, NULL/size validation and `errno`), `atoi`/`atol`, every `gos_fp_*` wrapper and `gos_fp_to_str` against the real `fp.lib` |
 | `tests/py65/c_overlay.py` | `covl` runs its compiled C overlays at two pool pages through `overlay.lib`, checks the stamps, fixups, busy/range refusals and the wrong-stamp init failure |
 | `tests/py65/c_zp.py` | `csid` (sid.lib), `cfp` (fp.lib) and a no-printf sid task keep cc65's `ZEROPAGE` clear of each linked library's `zpReserved` range |
+| `tests/py65/c_thread.py` | `cthread` spawns, joins and kills its C thread children at two pool pages, with a separate slot and stack per child |
 | `tests/py65/gfx_string.py` | `kGfxString` leaves `dataPtr` unchanged, so the task's instance-buffer record keeps its base |
 | `tools/measure-cycles.py --max tools/cycle-ceilings.json` | the 64-byte and 196-byte zero-page window switch costs are within their ceilings |
 
@@ -719,6 +858,8 @@ string calls, `kMalloc`, screen allocation), and reports the deepest SP reached.
 - Animate on `GOS_FRAME_COUNT` changes (or `kWaitKey`/`SYS_YIELD`), not on scheduler ticks.
 - Let the linker derive `libMask`; set only `kind`, `dataSize` and `zpBase`/`zpLen` in
   `tools/tasks.json`.
+- Join or kill every C thread child before `main` returns, and do not enter overlays or
+  call `gos_data()` from a thread child.
 
 **Do not**
 
@@ -730,6 +871,8 @@ string calls, `kMalloc`, screen allocation), and reports the deepest SP reached.
 - Edit generated `gos.s`/`gordonos.h` or `libMask` by hand; edit `gos.spec` and regenerate.
 - Put `~`, backtick or DEL in printed strings (they display as `?`); use `!=` for not.
 - Keep `kArg`/`kPtr` state across calls; the bindings manage them.
+- Expect thread-local C data: C thread children share the task's code pages and globals.
+- Let a thread child outlive `main` or enter an overlay window.
 
 The complete do/don't list, with the reasons, is in [c-reference.md](c-reference.md).
 
@@ -747,6 +890,9 @@ The complete do/don't list, with the reasons, is in [c-reference.md](c-reference
   it. No deep recursion.
 - **A C task is single-instance.** Its globals and statics live in the image, so pool eviction
   restores it cold (the documented eviction behaviour).
+- **C threads are single-image.** Up to four thread children share the parent's code and
+  globals and each has a 128-byte C stack; there is no TLS, private `dataPtr` or overlay
+  access, and the parent must join or kill every child before returning from `main`.
 - **Formatter widths and precisions are 8-bit** and saturate at 255 in both `printf` and the
   buffer formatters (`sprintf`, `snprintf`, `vsprintf`, `vsnprintf`).
 - **A `.c` file stays on the host.** There is no C font and no source editing on the C64.

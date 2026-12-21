@@ -1711,8 +1711,59 @@ What this asks of the header:
   allocates its own surface, switches the view and takes its arguments from the instance
   buffer (`KF_TAKES_ARGS`).
 
+### Extra sources and headers
+
+A C task's manifest entry may carry `extraSources`, a list of repository-relative `.c` or
+`.s` files that are compiled/assembled and linked into the same task. This is how a task is
+split across C files and how it gets a hand-written assembly routine (for example the
+NMI-safe frame hook in [c-reference.md](c-reference.md)):
+
+```json
+{ "name": "mytsk", "source": "src/c/mytsk.c",
+  "extraSources": ["src/c/mytsk_ui.c", "src/c/my_hook.s"],
+  "origin": "$5000", "fsName": "mytsk.tsk", "kind": "tsk", "lang": "c",
+  "dataSize": 128, "zpBase": "$02", "zpLen": "$40" }
+```
+
+- **`.c` extras** are compiled with `cl65 -t none -c`, like the main source. They see the
+  same include paths (`src/clib` and `src/clib/include`) and the same `GOS_COM`/`GOS_ZP_*`
+  defines.
+- **`.s` extras** are assembled by ca65 through `cl65 -c`; put `.export _name` in the
+  assembly file to expose `name` to C, and use `.segment "CODE"`/`.segment "BSS"` for its
+  code and data. The three-link relocation pass covers the object too, so absolute high
+  bytes in the assembly are emitted as task fixups.
+- **Unique stems and labels:** every source in one task needs a distinct file stem (the
+  build names objects after it, and a `.c` with the same stem as a `.s` is rejected because
+  cl65 would overwrite the hand-written file with its intermediate). Global labels must be
+  unique across all linked objects.
+- **Headers (`.h`) are not `extraSources`:** a header is included by the preprocessor, not
+  compiled on its own. Put a task-local header beside its `.c` (`src/c/mytsk.h`) and use
+  `#include "mytsk.h"`; quoted includes search the including file's directory first, so no
+  extra include flag is needed. Put an include guard around it and keep only declarations,
+  macros and `extern` prototypes there; define the functions and variables in one `.c`
+  file. A typical split task has `src/c/mytsk.c` (the manifest `source`),
+  `src/c/mytsk_ui.c` (in `extraSources`) and `src/c/mytsk.h` (included by both, not in the
+  manifest); [c.md](c.md) shows the three files. Runtime headers live in
+  `src/clib/include/`; there is no per-task `includeDirs` manifest field, so use a
+  relative path for a shared header outside the task folder. The build stamp hashes every
+  `.h` under `src/`, so a header edit marks the tasks stale; the header itself is never
+  seeded into the REU image.
+
+For a frame hook, create `src/c/my_hook.s` (and optionally a `src/c/my_hook.h` declaring
+`extern void my_hook (void);` for the C files), list the `.s` in `extraSources`, include
+the `.h` in the C source, and install the address with the frame-state tables in
+`c-reference.md`. Build with `python tools/cc-build.py --only mytsk` first, then
+`tools/build-tasks.ps1` and `tools/build-reu.ps1`.
+
 The runtime, the bindings, the charset and the commands are in **[c.md](c.md)**; the
 complete language and API reference is **[c-reference.md](c-reference.md)**. The one
 thing the task rules add for C: the hardware stack is 247 bytes from SP = `$F7`, and a
 recursive C call chain deep enough to cross it dies; the deepest a `printf` reaches is
 recorded by `tests/py65/c_task_load.py`.
+
+A C task can also spawn thread children with `gos_thread_spawn` (`src/clib/thread.s`):
+each child is a `SYS_THREADSPAWN` task sharing the parent's code pages and globals, with
+its own slot, hardware stack, ZP window and a 128-byte C software stack from the runtime
+table (`GOS_THREAD_MAX = 4`). The parent must `gos_thread_join` or `gos_thread_kill` every
+child before returning from `main`; a child must not enter an overlay or call `gos_data()`.
+`cthread` (`src/c/cthread.c`) is the worked example and `tests/py65/c_thread.py` the gate.
