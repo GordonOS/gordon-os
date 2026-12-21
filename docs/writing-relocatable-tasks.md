@@ -38,6 +38,7 @@
 14. [Reference tables](#14-reference-tables)
 15. [The per-task REU workspace](#15-the-per-task-reu-workspace)
 16. [Overlays](#16-overlays)
+17. [C tasks](#17-c-tasks)
 
 ---
 
@@ -1641,3 +1642,45 @@ bytes it was not built with.
 tables, every refusal, files across a bank boundary and a 512 KB step, an overlay 40 KB
 into a file and a read past 64 KB, and a change interrupted by another task's change.
 `ovltest` at the shell runs nine checks in the real system and prints how many passed.
+
+
+---
+
+## 17. C tasks
+
+The C guide is [c.md](c.md) and the complete language and API reference is
+[c-reference.md](c-reference.md). This section is the task-author's build-side view.
+
+A C source (`src/c/*.c`) builds into the same relocatable task binary as an assembly task:
+the same header, the same code body at file offset 256, the same fixup table and the same
+`libMask` rules. What differs is the producer: `tools/cc-build.py` compiles with cc65 and
+derives the fixups by linking the program three times at `origin + 256`, `+$100` and `+$200`,
+then writes `tasks-out/<name>.bin` exactly as the assembler pipeline does. The manifest entry
+carries `"lang": "c"`, and `tools/build-tasks.ps1` sends it to that script instead of
+KickAssembler.
+
+What this asks of the header:
+
+- **The origin is the header page**, so the body runs at `origin + 256` ? the same rule as an
+  assembly task. cc-build's three links start there, and the loader's fixup delta is
+  `load_page - (origin_page + 1)`.
+- **The code size is the trimmed body** (the map's highest segment end, including the
+  zero-filled BSS), and the fixup table follows it exactly as `check-task-headers.py` expects.
+- **`dataSize` is the C software stack's home**: `crt0` sets `c_sp` to `dataPtr + dataSize`,
+  and the instance buffer is the stack, so a task that needs more than 255 bytes of stack or
+  locals `kMalloc`s a buffer.
+- **`zpBase`/`zpLen` is cc65's zero-page window**: `$02/$40` holds cc65's 26 bytes plus
+  `printf`'s state; a task using `fp.lib` declares `$02/$C4` for the `$90-$C5` float window.
+- **`libMask` is derived from the link**, not declared: the map's imports name the bindings
+  the program calls, and cc-build ORs their library bits into the header. Lazy libraries
+  still load on first use through their call entry; `check-pool-budget.ps1` reads the mask
+  from the header plus the task's `$LiveLazy` row.
+- **A `.com` gets `-DGOS_COM=1`** and uses the shell's screen and `cmdArgsBuf`; a `.tsk`
+  allocates its own surface, switches the view and takes its arguments from the instance
+  buffer (`KF_TAKES_ARGS`).
+
+The runtime, the bindings, the charset and the commands are in **[c.md](c.md)**; the
+complete language and API reference is **[c-reference.md](c-reference.md)**. The one
+thing the task rules add for C: the hardware stack is 247 bytes from SP = `$F7`, and a
+recursive C call chain deep enough to cross it dies; the deepest a `printf` reaches is
+recorded by `tests/py65/c_task_load.py`.

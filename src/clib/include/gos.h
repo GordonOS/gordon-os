@@ -1,0 +1,29 @@
+/* gos.h -- the C runtime's own declarations (not generated).
+ *
+ * gordonos.h holds the kernel bindings the generator writes from
+ * src/clib/gos.spec. This header holds what the runtime adds on top of them:
+ * the syscall dispatcher, the charset converters, and the instance buffer.
+ */
+
+#ifndef GOS_H
+#define GOS_H
+
+#include <gordonos.h>
+
+/* A = the syscall number (SYS_*), X = the syscall's own argument.
+ * Returns A (and X where the call has a 16-bit result). */
+unsigned char __fastcall__ gos_sys (unsigned char n);
+
+/* ASCII <-> screen code, the C64 keyboard's own table (hook.c). The
+ * characters with no screen code (space..'?' and the rest of the 96) map to
+ * '?'; gos_to_ascii returns 0 for a code it cannot name. */
+unsigned char __fastcall__ gos_to_screen (unsigned char c);
+unsigned char __fastcall__ gos_to_ascii (unsigned char sc);
+
+/* The task's instance buffer (the kernel's dataPtr). */
+unsigned char *gos_data (void);
+
+/* Split the command line into __argc/__argv (start.c). */
+void gos_args (void);
+
+#endif /* GOS_H */

@@ -14,7 +14,7 @@
 #   tools/build-reu.ps1       refuses to seed when the stamp does not match
 #   tools/check-reu-current.ps1  reports the same thing without seeding
 function Get-TaskInputHash {
-    $files = @(Get-ChildItem -Path 'src' -Recurse -File -Include '*.asm', '*.inc')
+    $files = @(Get-ChildItem -Path 'src' -Recurse -File -Include '*.asm', '*.inc', '*.s', '*.c', '*.h', '*.spec')
     $files += Get-Item 'tools/tasks.json'
     $lines = $files | Sort-Object FullName | ForEach-Object {
         '{0} {1}' -f $_.FullName, (Get-FileHash $_.FullName -Algorithm SHA256).Hash

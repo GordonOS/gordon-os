@@ -32,6 +32,11 @@ $manifest = (Get-Content -Raw $manifestPath) | ConvertFrom-Json
 $tasks = @($manifest.tasks)
 if ($tasks.Count -eq 0) { throw "$manifestPath lists no tasks" }
 
+# A C task (lang = c) is built by tools/cc-build.py, not by KickAssembler: it has
+# no .asm wrapper and no fixup derivation here, so it is skipped by both
+# generated files. Everything else in the manifest is an assembly task.
+$asmTasks = @($tasks | Where-Object { -not ($_.PSObject.Properties.Name -contains 'lang') -or $_.lang -ne 'c' })
+
 # Normalise line endings so a CRLF/LF difference never counts as "stale".
 function Get-Normalised([string]$text) { return ($text -replace "`r`n", "`n") }
 
@@ -173,7 +178,7 @@ function New-AssembleTasksText {
     foreach ($line in $preamble) { $L.Add($line) }
 
     $libsSeen = $false
-    foreach ($t in $tasks) {
+    foreach ($t in $asmTasks) {
         if ($t.kind -eq 'lib' -and -not $libsSeen) {
             $L.Add('// --- dynamic libraries ---')
             $libsSeen = $true
@@ -352,7 +357,7 @@ function New-GenFixupsText {
     )
     foreach ($line in $preamble) { $L.Add($line) }
 
-    foreach ($t in $tasks) {
+    foreach ($t in $asmTasks) {
         $n = $t.name
         $out = "$n.bin"
         if ($t.PSObject.Properties.Name -contains 'out' -and $t.out) { $out = $t.out }

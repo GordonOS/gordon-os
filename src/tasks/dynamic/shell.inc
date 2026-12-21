@@ -406,6 +406,12 @@ pcFgWait:
     jsr syscall                  // yield -- never tight-loop (Rule 1)
     jmp pcFgWait
 pcFgDone:
+    //  A .com that took the keyboard for input (format, a C task's _read) can
+    //  have left the shared surface's cursor ON byte off: it became kbFocus
+    //  with its own cursorOn, which is 0 for a task that never enabled one, and
+    //  the switch-out persists that. The .tsk path restores the shell's cursor at
+    //  pcRunOk; this is the same restore for a command.
+    jsr kEnableCursor
     rts
 
 pcHelp:

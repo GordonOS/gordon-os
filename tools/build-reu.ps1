@@ -238,6 +238,9 @@ function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $fal
         if ($i -lt $nameChars.Length) {
             $c = [int]$nameChars[$i]
             if ($c -ge 97 -and $c -le 122) { $c -= 96 }
+            elseif ($c -eq 91) { $c = 0x1B }    # [ ] ^ use the C64 glyph codes
+            elseif ($c -eq 93) { $c = 0x1D }
+            elseif ($c -eq 94) { $c = 0x1E }
             $img[$e + 1 + $i] = $c
         }
     }

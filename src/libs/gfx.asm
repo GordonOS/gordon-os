@@ -1989,11 +1989,16 @@ gxEll4Y4:
 //         kPtr = null-terminated screen-coded string.
 //  Prints each char at 8-pixel horizontal pitch; clipping via gxChar.
 //  Preserves the caller's I flag (atomic for the whole string).
-//  Clobbers: A, X, Y, kPtr, kArg block.
+//  Clobbers: A, X, Y, kPtr, kArg block. Preserves dataPtr -- the scheduler
+//  saves the live dataPtr into the task's instance-buffer record on every
+//  switch, so a routine that leaves it pointing into a string would corrupt
+//  the record (a later spawn into the slot would zero the code there).
 gxString:
     php
     sei
     sta gfxColor
+    lda dataPtr;   pha
+    lda dataPtr+1; pha
     lda kPtr;   sta dataPtr      // string lo (ZP -- (zp),y needs a ZP pointer)
     lda kPtr+1; sta dataPtr+1    // string hi
     lda kArg;   sta kLineY1      // x lo
@@ -2022,6 +2027,8 @@ gxStringAdv:
     sta kLineDx
     jmp gxStringLoop
 gxStringDone:
+    pla; sta dataPtr+1
+    pla; sta dataPtr
     plp
     rts
 

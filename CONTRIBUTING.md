@@ -63,12 +63,13 @@ The short version — `git clone https://github.com/GordonOS/gordon-os.git`, ope
 folder in VS Code once (VS64 generates `build/build.ninja`), then:
 
 1. VS Code + the **VS64** extension (it generates `build/build.ninja`, which every
-   kernel build needs), a JDK (8+; tested with 26), **KickAssembler 5.25**,
-   **VICE 3.9+**, Ninja, and PowerShell 7 — or Windows PowerShell 5.1 on
-   Windows.
-2. `cp .vscode/settings.json.sample .vscode/settings.json` and edit the four
-   `vs64.*` paths. Without it the first build stops with `KickAss.jar not found at:`
-   (an empty path — the settings file is missing, not the assembler).
+   kernel build needs), a JDK (8+; tested with 26), **KickAssembler 5.25**, **cc65
+   V2.19** (for the C tasks), **VICE 3.9+**, Ninja, and PowerShell 7 — or Windows
+   PowerShell 5.1 on Windows.
+2. `cp .vscode/settings.json.sample .vscode/settings.json` and edit the five
+   `vs64.*` paths (including `vs64.cc65InstallDir` for cc65). Without it the first
+   build stops with `KickAss.jar not found at:` (an empty path — the settings file
+   is missing, not the assembler).
 3. `pwsh tools/build-kernel.ps1` → `build/gordon-os.prg`.
    `pwsh tools/build-tasks.ps1` → `tasks-out/*.bin`, then `pwsh tools/build-reu.ps1`
    seeds them into `reu/REU.bin`.

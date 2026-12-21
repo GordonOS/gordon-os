@@ -55,6 +55,7 @@ through `.vscode/settings.json` (Step 1). Install:
 | VS Code + **VS64** (`rosc.vs64`) | the build task, the F5 flows, and the bundled Ninja | Extensions view, or `code --install-extension rosc.vs64` | same |
 | **Java** (8+; any recent runtime, tested with 26) | running KickAssembler | Adoptium Temurin, <https://adoptium.net> | Debian/Ubuntu: `sudo apt install default-jre-headless`; macOS: `brew install --cask temurin` |
 | **KickAssembler** v5.25+ | the 6502 assembler | download the zip from <http://theweb.dk/KickAssembler/>, extract to e.g. `C:\Tools\KickAssembler` | download the zip, extract to e.g. `~/tools/KickAssembler` |
+| **cc65** V2.19 | the C tasks (`tools/cc-build.py`, `src/clib/`) | snapshot from <https://cc65.github.io> or the source tarball, e.g. `C:\tools\c64\cc65`; set `vs64.cc65InstallDir` in `.vscode/settings.json` or `CC65_DIR` | the same (build from the source tarball or your package manager); set `vs64.cc65InstallDir` or `CC65_DIR=/path/to/cc65` (the directory containing `cl65`/`bin`) |
 | **VICE** 3.9+ (GTK3) | running the result | GTK3 VICE zip from <https://vice-emu.sourceforge.io> | Debian/Ubuntu: `sudo apt install vice` (see the ROM note below); macOS: `brew install vice` or the release from <https://vice-emu.sourceforge.io> |
 | **PowerShell 7** (`pwsh`) | the build scripts | built in (Windows PowerShell 5.1) | Debian/Ubuntu: `sudo apt install powershell` (Microsoft repo — see below) or the release `.deb`; macOS: `brew install --cask powershell` |
 | **Python 3** | `gen-*.py`, `check-task-headers.py`, publish | <https://www.python.org> (command `python`) | usually already present (command `python3`) |
@@ -124,7 +125,7 @@ with `Missing build/build.ninja`).
 **gitignored** (the tool locations are machine-specific), so a fresh clone has
 none, and the first build stops with `KickAss.jar not found at:` — an *empty*
 path, which means the settings file is missing, not that KickAssembler is.
-Copy the bundled sample and edit the four paths:
+Copy the bundled sample and edit the five paths:
 
 ```bash
 cp .vscode/settings.json.sample .vscode/settings.json           # Linux/macOS
@@ -139,12 +140,14 @@ Copy-Item .vscode\settings.json.sample .vscode\settings.json    # Windows
 | `vs64.javaExecutable` | the Java executable that runs it (`.../bin/java.exe`, or `/usr/bin/java`; JDK 8+) |
 | `vs64.ninjaExecutable` | leave blank to use the Ninja bundled in the VS64 extension (`.../resources/ninja/<platform>/ninja`); otherwise a `ninja`/`ninja.exe` path |
 | `vs64.viceExecutable` | `x64sc.exe`/`x64sc` from your VICE 3.9+ GTK3 install |
+| `vs64.cc65InstallDir` | the cc65 **folder** holding `bin/cl65` (or `cl65` itself), e.g. `C:/Tools/c64/cc65` or `/opt/cc65` — needed for the C tasks |
 
 The file is the single source of truth: `tools/toolpaths.ps1` reads it for the
-build/launch scripts, and the VS64 extension reads the same keys to assemble
-and launch. `VICE_EXE` / `KICKASS_JAR` / `JAVA_EXE` / `NINJA_EXE` env vars
-override it for ad-hoc runs. If a path is wrong you get the same message naming
-the setting (e.g. `VICE not found at: ... - edit .vscode/settings.json (vs64.viceExecutable)`).
+build/launch scripts, `tools/cc-build.py` reads `vs64.cc65InstallDir`, and the VS64
+extension reads the same keys to assemble and launch. `VICE_EXE` / `KICKASS_JAR` /
+`JAVA_EXE` / `NINJA_EXE` / `CC65_DIR` env vars override it for ad-hoc runs. If a path
+is wrong you get the same message naming the setting (e.g. `VICE not found at: ... -
+edit .vscode/settings.json (vs64.viceExecutable)`).
 
 **Step 2 — build.** Press **F5** (pick a launch flow in the Run and Debug view) or run:
 
@@ -232,6 +235,26 @@ the source: `sidrst` carries **8** fixups, the `.com` commands a
 handful, and the large tasks (`basic`, `edit`) many hundreds.
 `tasks-out/` lives outside `build/` so a VS64 clean build doesn't delete it.
 
+**C tasks** (`lang: "c"` in the manifest) are built by the same script step, with
+`tools/cc-build.py`: cc65 compiles the `.c` source and the runtime in `src/clib/`, the
+program is linked three times at `origin + 256`, `+$100` and `+$200` to derive the fixup
+table, and the header's `libMask` comes from the link map's imports. `tools/build-tasks.ps1`
+finds cc65 from `CC65_DIR` or `vs64.cc65InstallDir` in `.vscode/settings.json`. To build
+them on their own:
+
+```bash
+export CC65_DIR=/path/to/cc65          # Windows: $env:CC65_DIR='C:\tools\c64\cc65'
+python tools/cc-build.py                   # every C task in tools/tasks.json
+python tools/cc-build.py --only hello      # one task
+python tools/gen-clib.py -Check            # the binding table and generated header are current
+```
+
+The C task is seeded into the REU image by `tools/build-reu.ps1` just like every assembly
+task; **F5 → "Build & Launch with fresh REU"** runs the whole chain (`VS64: Build` →
+`Build dynamic tasks` including `cc-build.py` → `Build REU`). The runtime, the bindings, the
+charset and the demo list are in [c.md](c.md); the complete language and API reference is in
+[c-reference.md](c-reference.md).
+
 #### Building the REU filesystem (host-side)
 
 The REU filesystem is built **on the host** by `tools/build-reu.ps1`, which
@@ -277,9 +300,9 @@ The **play button** (Run and Debug view) offers four launch flows (press
   `VS64: Build`), then launches VICE with the existing `reu/REU.bin`.
   Nothing else is rebuilt: the dynamic tasks are **not** re-assembled, the
   filesystem is not re-seeded, and `reu/REU-C64U.bin` is not rewritten.
-- **Build & Launch with fresh REU** — rebuilds the dynamic tasks, the
-  kernel, and a fresh filesystem (`Prepare fresh REU`), then launches VICE
-  with the new `reu/REU.bin`. The asset generators run as part of it
+- **Build & Launch with fresh REU** — rebuilds the dynamic tasks (including the C tasks
+  compiled by `tools/cc-build.py`), the kernel, and a fresh filesystem (`Prepare fresh
+  REU`), then launches VICE with the new `reu/REU.bin`. The asset generators run as part of it
   (`tools/build-assets.ps1`), so this is the flow to use after editing
   anything under `assets/` or `charsets/` or the BASIC corpus; the
   "existing REU" flow above leaves the image, and so the art in it, alone.
@@ -743,6 +766,11 @@ its own surface and you F-key back to the shell.
 run basic              ← open/create the BASIC working file (basicwrk)
 run prolog family      ← GordonProlog, with the family sample loaded
 ```
+
+The C demos are ordinary commands/tasks too: `hello` and `cgets` (and the library demos
+`cstring`, `ctime`, `cscreen`, `cfs`, `cvol`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`,
+`covl` as `.com`s) and `ctsk`, `cgfx`, `cspr`, `csprm` as `.tsk`s — `run cgfx` opens its
+own bitmap screen. See [c.md](c.md) and [c-reference.md](c-reference.md).
 
 - **`basic`** — EhBASIC v2.22p5 interpreter (`run basic` opens or creates
   the persistent REU working file `basicwrk`, a hidden file deleted on `EXIT`; C64

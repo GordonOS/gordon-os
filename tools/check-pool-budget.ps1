@@ -92,6 +92,20 @@ $LiveLazy = @{
     'speed'   = @('screen.lib')                      # kShareScreen at start-up
     'ws'      = @('screen.lib')                      # kShareScreen at start-up
     'ovltest' = @('screen.lib', 'overlay.lib')       # kShareScreen, then kOvInit at start-up
+    # --- C tasks: the lazy libraries their own calls load ---
+    'hello'   = @('screen.lib')
+    'cgets'   = @('screen.lib')
+    'cstring' = @('screen.lib', 'string.lib')
+    'ctime'   = @('screen.lib', 'time.lib')
+    'cscreen' = @('screen.lib')
+    'cfs'     = @('screen.lib', 'fsread.lib', 'fswrite.lib')
+    'cvol'    = @('screen.lib')                      # kLibHold releases it before exit
+    'cfp'     = @('screen.lib')
+    'csid'    = @('screen.lib', 'sid.lib')
+    'cipc'    = @('screen.lib', 'ipc.lib')
+    'cmouse'  = @('screen.lib')
+    'cjoy'    = @('screen.lib', 'joy.lib')
+    'covl'    = @('screen.lib', 'fswrite.lib', 'overlay.lib')
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

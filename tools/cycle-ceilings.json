@@ -7,6 +7,8 @@
     "  priority 2, slice left (svSameTask) (next: task 1)": 38,
     "two tasks, focused -> background (next: task 2)": 1115,
     "  same, 64-byte ZP window (next: task 2)": 1403,
+    "  same, 196-byte ZP window (cfp) (next: task 1)": 174,
+    "  same, 196-byte ZP window (next: task 2)": 1667,
 
     "irqHandler up to jsr switchTask, totalTasks=2": 214,
     "irqHandler up to jsr switchTask, totalTasks=5": 274,

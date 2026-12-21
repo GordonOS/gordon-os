@@ -509,7 +509,12 @@ and the order they are worth doing in.
 | **Char cache for text surfaces** (§8) | a hidden surface keeps its scrollback now — it scrolls its own slot — but that scroll is 46 202 cycles (~46 ms) with interrupts off, bulk output still pays a font DMA per glyph (~2 s per 100 lines), and the char shadow is opt-in: a task that wants exact read-back arms it with `kSetCharShadow` and pays 101 cycles a character |
 | **Editor undo history** (§9) | `edit`'s undo history is 32 KB: a bigger step (a paste of more than about 650 lines) starts it again, and clear cannot be undone ([edit.md](edit.md) → *Limits*) |
 | **REU FS directories** (§10) | one flat namespace of 512 entries |
-| **A C compiler** (§11) | the two high-level languages in the image are interpreters — EhBASIC and GordonProlog — and everything else is assembly; the task ABI, the fixup pass and `fp.lib` exist so that a retarget is possible, not that one is done |
+
+C task development is not on that list either: C tasks ship (host cc65, `src/clib/`, every
+kernel entry and library bound — [c.md](c.md) and [c-reference.md](c-reference.md)), with
+their own limits: no `float`/`double`
+keyword (`gos_fp_*` over `fp.lib` instead), no deep recursion (247 bytes of hardware stack),
+single-instance globals, and `.c` files stay on the host.
 
 Crash protection is not on that list: the reachable half — a task that executes `BRK`
 dies, is reported and is torn down — shipped, and the rest cannot exist without an MMU

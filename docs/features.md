@@ -84,6 +84,17 @@ where the C64's own memory would hold a few hundred. Its own font, installed whi
 runs, and five shifted keys supply the characters the C64 never had: `_`, `\`, `{`, `}`
 and `@`.
 
+**And there is C (experimental, in active development).** A task can be written in
+ordinary cc65 C and compiled on the host into the same relocatable binary as any assembly
+task — every kernel entry, every library call row and every syscall is bound in C, the
+runtime converts ASCII to the screen's character set at the I/O edge, and a printing
+`hello` is 11 code pages with a hand-written 6502 `printf`. It supports every library and
+kernel call GordonOS offers, is subject to fixes, improvements and optimisations in the
+near future, and has not been tested exhaustively. Seventeen C demos ship, one per library;
+the guide is [c.md](c.md) and the complete language and API reference is
+[c-reference.md](c-reference.md). There is no compiler on the C64 itself: the toolchain is
+host-side, like KickAssembler.
+
 ---
 
 ## 1. The machine it makes of a C64
@@ -357,6 +368,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 |---|---|
 | **The system** | `shell` (reentrant), `edit`, `basic` — EhBASIC with bitmap-graphics commands and a persistent 64 KB REU working file |
 | **Languages** | `prolog` — **GordonProlog**, a full Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector, keyboard input and files of data; six sample programs (`family`, `hanoi`, `lists`, `maths`, `queens`, and `dungeon`, a text adventure — [dungeon.md](dungeon.md)). Full reference: [prolog.md](prolog.md) |
+| **C** | host-compiled cc65 tasks (experimental): `hello`, `cgets`, `ctsk` (a `.tsk`), and one demo per library (`cfs`, `cgfx`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`, `covl`, `cstring`, `ctime`, `cscreen`, `cvol`) — [c.md](c.md), [c-reference.md](c-reference.md) |
 | **Games** | `gortris` (Tetris, with attract loop, level select and REU-file hi scores), `grknoid` (Arkanoid: paddle, ball, brick wall, five levels), `godzi` (the two-mode sprite demo). Full reference: [gortris.md](gortris.md) and [grknoid.md](grknoid.md) |
 | **Graphics** | `spirog` (integer spirograph, presets, single shapes or a montage), `gfxdemo`, `fpdemo` (a graphics demo for `fp.lib`: a sine and cosine wave drawn pixel by pixel across the full bitmap), `sprdemo` (eight sprite balls with real collision), `sprmult` (sixteen virtual sprites on the eight hardware slots, drawn through raster splits), and `ticker`/`pan`/`bars` (the smooth-scroll demos) |
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
@@ -380,9 +392,13 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 
 ## 14. Building and running
 
-- **Toolchain**: VS64 in VS Code driving KickAssembler and Ninja. `tools/build-kernel.ps1`
-  builds the kernel, `tools/build-tasks.ps1` the tasks and libraries, `tools/build-reu.ps1`
-  the REU images.
+- **Toolchain**: VS64 in VS Code driving KickAssembler and Ninja, plus cc65 (V2.19) for the
+  C tasks. `tools/build-kernel.ps1` builds the kernel, `tools/build-tasks.ps1` the tasks and
+  libraries (its `tools/cc-build.py` step compiles the `lang: "c"` entries),
+  `tools/build-reu.ps1` the REU images. The C runtime, bindings and commands are in
+  [c.md](c.md) and the complete language and API reference is in [c-reference.md](c-reference.md).
+  cc65 is found from `vs64.cc65InstallDir` in `.vscode/settings.json` or `CC65_DIR`; F5's
+  *Build & Launch with fresh REU* flow compiles the C tasks and seeds them into the image.
 - **The build fails loudly.** Failed `.assert`s fail the build (a wrapper catches
   KickAssembler's exit code), the memory map's pockets and totals are pinned, the REU
   image's contents are checked against the binaries just built, and tripwires check the
@@ -407,6 +423,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | Running it, command by command | [quick-start.md](quick-start.md) |
 | Writing your first task, step by step | [tutorial.md](tutorial.md) |
 | Writing a task or a command | [writing-relocatable-tasks.md](writing-relocatable-tasks.md) |
+| Writing a C task | [c.md](c.md), [c-reference.md](c-reference.md) |
 | The whole programming guide | [programmers-guide.md](programmers-guide.md) |
 | Kernel calls and their clobbers | [kernel.md](kernel.md), [kernel-call-inventory.md](kernel-call-inventory.md) |
 | The system calls | [syscall.md](syscall.md) |
