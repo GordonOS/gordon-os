@@ -79,7 +79,7 @@ Linux/macOS `export CC65_DIR=/path/to/cc65`) or `vs64.cc65InstallDir` in
 | `python tests/py65/c_task_load.py` | py65 runtime checks: relocation, `.tsk`, `cgets` input hook, `printf` stack depth |
 | `python tests/py65/c_charset.py` | charset table and keyboard/seed mapping |
 | `python tests/py65/c_libmask.py` | derived `libMask` of every C demo, and every library has a demo |
-| `python tests/py65/c_sprdem.py` | `csprdem` vs `sprdemo`: identical sprite calls over 120 frames |
+| `python tests/py65/c_sprdem.py` | `csprdm1`/`csprdm2` vs `sprdemo`: identical sprite calls over 120 frames |
 | `python tests/py65/c_fp.py` | `cfp` against the real `fp.lib` through the `gos_fp_*` wrappers |
 | `python tests/py65/c_thread.py` | `cthread` spawns, joins and kills C thread children at two pool pages |
 | `python tests/py65/gfx_string.py` | `kGfxString` preserves `dataPtr` |
@@ -137,7 +137,7 @@ alias of `unsigned char` (`true`/`false`); it is a typedef, not a compiler keywo
 | `if` | yes | conditional statement |
 | `int` | yes | 16-bit signed integer (the default integer type) |
 | `long` | yes | 32-bit signed integer; `long int` is the same |
-| `register` | accepted | `register` variables are auto variables unless register variables are enabled (they are not enabled in the task build) |
+| `register` | accepted | puts the variable in the zero-page register bank (16 bytes; the task build compiles with `-Or --register-space 16`). Use it on the few hot locals; the bank is saved/restored by any called C function that itself uses register variables |
 | `return` | yes | return from a function; `main` returns an `int` |
 | `short` | yes | 16-bit signed integer (same size as `int`) |
 | `signed` | yes | modifier; `signed char` is -128..127 |
@@ -373,14 +373,15 @@ normally:
   demand (lazy) or at spawn (eager). Do not edit `libMask` by hand.
 - **Re-runnable tasks**: `"rerunnable": true` in a C manifest entry sets `KF_RE_RUNNABLE`,
   so a second `run` loads a fresh pool copy instead of being refused; use it only when two
-  copies fit the pool and the task owns no shared state (`csprdem` is one).
+  copies fit the pool and the task owns no shared state (`csprdm1` and `csprdm2` are two).
 - **Zero-page window**: a C task declares `zpBase`/`zpLen` in `tools/tasks.json`; the
   window must cover every linked library's `zpReserved` fixed ZP range, and `cc-build.py`
   places cc65's `ZEROPAGE` segment in the lowest free run that avoids those ranges. The
-  usual window is `$02/$40` (64 bytes), which holds cc65's runtime and `printf` state;
-  `csid` uses `$02/$50` because `sid.lib` reserves `$02-$0A`, and `cfp` uses `$02/$C4`
-  because `fp.lib` reserves `$90-$C5`. The kernel preserves the declared window across
-  task switches.
+  usual window is `$02/$50` (80 bytes), which holds cc65's fixed runtime ZP, the 16-byte
+  register bank and `printf` state; `csid` uses `$02/$50` because `sid.lib` reserves
+  `$02-$0A`, and `cfp` uses `$02/$C4` because `fp.lib` reserves `$90-$C5`. The build
+  checks the full ZEROPAGE footprint (register bank included) against the window. The
+  kernel preserves the declared window across task switches.
 - **Two stacks**: the hardware stack is page 1 (247 bytes usable from `$F7`), shared with
   the kernel's IRQ/syscall frames; the C software stack is the task's instance buffer
   (`dataSize`, normally 128 bytes, declining from `dataPtr + dataSize`). The instance heap
@@ -967,10 +968,10 @@ surface, so two sprite tasks coexist; a hand-over also drops the collision latch
   multiplexer off; it is never refused, so it is safe in a cleanup path. The library is
   eager so its hook address remains valid; never release it while it is multiplexing.
 
-`cspr`, `csprm` and `csprdem` are the complete C demos (`tests/py65/c_libmask.py` checks
-their derived library bits, and `tests/py65/c_sprdem.py` compares `csprdem` against
-`sprdemo` frame by frame); see `lib-sprite.md` and `lib-sprmult.md` for the raster-split
-contract.
+`cspr`, `csprm`, `csprdm1` and `csprdm2` are the complete C demos (`tests/py65/c_libmask.py`
+checks their derived library bits, and `tests/py65/c_sprdem.py` compares `csprdm1` and
+`csprdm2` against `sprdemo` frame by frame); see `lib-sprite.md` and `lib-sprmult.md` for
+the raster-split contract.
 
 ### Mouse, joystick, SID, IPC and overlays
 
@@ -1230,7 +1231,7 @@ with `run`), and returns to the shell when `main` returns. Place its source at
 
 ```json
 { "name": "mycom", "source": "src/c/mycom.c", "origin": "$5000", "fsName": "mycom.com",
-  "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40" }
+  "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
 ```
 
 ```c
@@ -1278,7 +1279,7 @@ user has read it. Place its source at `src/c/mytsk.c` and add this manifest entr
 
 ```json
 { "name": "mytsk", "source": "src/c/mytsk.c", "origin": "$5000", "fsName": "mytsk.tsk",
-  "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40" }
+  "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
 ```
 
 ```c
@@ -1576,7 +1577,7 @@ summary table under [The language subset](#keywords) for a one-line index.
 | binary constants `0b...` | Binary integer literals (C++14/GCC extension). | `unsigned char mask = 0b10101010;` | Accepted in the default cc65 mode; disabled by `--standard`. |
 | `\e` escape | ASCII escape character (0x1B) in a character/string literal. | `char esc = '\e';` | Accepted as a GCC extension; 0x1B has no C64 glyph and maps to `?` on screen. |
 | initialized `void` variables | Raw assembler-compatible data block: `void name = { ... };`. | `void table = { (char)1, (unsigned)0x2000 };` then `(const void *)&table` and `sizeof table`. | cc65 extension; useful for interfacing with assembly/data tables. It cannot be used as a value; take its address. |
-| `__attribute__` / pragmas | cc65 supports `#pragma` directives (optimization, charmap, section names, register variables, warnings, wrapped calls). | `#pragma optimize(push, on);` ... `#pragma optimize(pop);` | The task build does not enable register variables; do not use `#pragma register-vars` in task code. See the cc65 manual for the full pragma list. |
+| `__attribute__` / pragmas | cc65 supports `#pragma` directives (optimization, charmap, section names, register variables, warnings, wrapped calls). | `#pragma optimize(push, on);` ... `#pragma optimize(pop);` | Every task source is compiled with `-O -Oi -Os -Or --register-space 16`: `register` variables are enabled and the register bank is 16 bytes, so a `#pragma register-vars` is not needed. See the cc65 manual for the full pragma list. |
 
 ### A.6 Keyword usage quick examples
 
@@ -1862,6 +1863,6 @@ bit. `gfx.lib`, `sprite.lib`, `sprmult.lib`, `fp.lib` and `mouse.lib` are eager;
 are lazy and load on the first call to one of their entries. A task using `sid.lib` must
 declare `zpBase: "$02", zpLen: "$50"` (C ZP starts at `$0B`); a task using `fp.lib` must
 declare `$02/$C4`; every other library needs no `zpReserved` window beyond the usual
-`$02/$40`. The per-library details, including error codes, constants, examples and the
+`$02/$50`. The per-library details, including error codes, constants, examples and the
 assembly call rows, are in the sections linked above and in the individual `lib-*.md`
 guides.

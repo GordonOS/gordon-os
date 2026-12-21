@@ -1,5 +1,9 @@
-/* csprdem.c -- the C clone of sprdemo: eight coloured balls bouncing off the
+/* csprdm1.c -- the C clone of sprdemo: eight coloured balls bouncing off the
  * walls and each other, one update per displayed frame.  q exits.
+ *
+ * This is the straight C layout, with a separate tick() calling the arrays
+ * directly and no register variables; csprdm2.c is the optimised version
+ * kept beside it for speed and size comparison.
  *
  * The physics is the same fixed-point model as sprdemo.inc: x is
  * (fraction, integer low, integer high), y is (fraction, integer), and the

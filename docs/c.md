@@ -60,7 +60,7 @@ linked into the one task binary:
 { "name": "mytsk", "source": "src/c/mytsk.c",
   "extraSources": ["src/c/mytsk_ui.c", "src/c/my_hook.s"],
   "origin": "$5000", "fsName": "mytsk.tsk", "kind": "tsk", "lang": "c",
-  "dataSize": 128, "zpBase": "$02", "zpLen": "$40" }
+  "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
 ```
 
 Use a unique file stem for every source in the task: `cc-build.py` names objects after the
@@ -175,6 +175,15 @@ REU*), so a C change is compiled and seeded into the REU image by that flow. The
 and macOS the same PowerShell scripts run under `pwsh`; CI (`build.yml`) builds the pinned
 cc65 source tarball into `.tools/cc65`.
 
+Every C source — task sources, the runtime in `src/clib/` and C overlay sources — is
+compiled with the same optimisation flags, held in `CC_OPT` in `tools/cc-build.py`:
+`-O -Oi -Os -Or --register-space 16`. `-O -Oi` runs the optimizer and inlines the helpers
+it can, `-Os` inlines the standard functions, `-Or` honours the `register` storage class
+and `--register-space 16` gives the zero-page register bank 16 bytes (the task's declared
+ZP window must cover cc65's fixed ZP plus that bank; the build checks the footprint). The
+default build, `tools/build-tasks.ps1` and the F5 *fresh REU* flow all go through
+`tools/cc-build.py`, so they all use the same flags.
+
 Each build also writes `tasks-out/<name>.lbl` — the base link's label list, used by the py65
 tests to call a runtime routine by name.
 
@@ -202,7 +211,7 @@ tests to call a runtime routine by name.
 The flags are `KF_RELOCATABLE`, plus `KF_TAKES_ARGS` for every non-`.com` C task (the loader
 then copies the command line into the instance buffer). A manifest entry with
 `"rerunnable": true` also sets `KF_RE_RUNNABLE`, so a second `run` loads a fresh pool copy;
-use it only when the pool can hold two copies, as `csprdem` does.
+use it only when the pool can hold two copies, as `csprdm1` and `csprdm2` do.
 
 ### `.com` or `.tsk`: how the task starts
 
@@ -218,7 +227,7 @@ to one of the two task kinds:
 | Command line | the shell's `cmdArgsBuf` is split into `argv` | the loader copies the command line into the instance buffer (`KF_TAKES_ARGS`) and the runtime splits it |
 | `GOS_COM` | defined at compile time (`-DGOS_COM=1`) | not defined |
 | Returning from `main` | `gos_finish` unlocks the shared screen and exits; the shell prompt returns | the task exits and its surface is released; wait with `kWaitKey()` first if the user needs to see the result |
-| Typical use | shell commands and small tools (`hello`, `cgets`, `cfs`, `cfp`) | full-screen programs, graphics and sprites (`ctsk`, `cgfx`, `cspr`, `csprm`, `csprdem`) |
+| Typical use | shell commands and small tools (`hello`, `cgets`, `cfs`, `cfp`) | full-screen programs, graphics and sprites (`ctsk`, `cgfx`, `cspr`, `csprm`, `csprdm1`, `csprdm2`) |
 
 Both kinds are relocatable task binaries loaded into the pool; both appear in the REU
 filesystem under `fsName`; both are built by `tools/cc-build.py` and seeded by
@@ -230,10 +239,10 @@ needs to bring its screen back after another task took the display.
 
 ```json
 { "name": "hello", "source": "src/c/hello.c", "origin": "$5000", "fsName": "hello.com",
-  "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40" },
+  "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$50" },
 
 { "name": "ctsk", "source": "src/c/ctsk.c", "origin": "$5000", "fsName": "ctsk.tsk",
-  "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$40" }
+  "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
 ```
 
 Build one, both or the whole tree, then seed the REU image:
@@ -508,8 +517,9 @@ worker and kills it. The `gos_thread_*` declarations live in `<gos.h>`.
 | File | Holds | Size in `hello` |
 |---|---|---|
 | `crt0.s` | `STARTUP`: `sp = dataPtr + dataSize`, `jsr zerobss`, `jsr _gos_start`, `jsr callmain`, exit through `SYS_EXIT` | 33 B |
+| `zeropage.s` | the fixed C zero page layout: `c_sp`, `sreg`, `regsave`, `ptr1..4`, `tmp1..4` and the 16-byte `regbank` | 36 B ZP |
 | `args.s` | `initmainargs` (a 1-byte `rts`), `gos_args` (the argv splitter), `argbuf` + `argvtab` BSS | 224 B code + 112 B BSS |
-| `start.c` | `gos_data`, `gos_start` (the `.com`/`.tsk` split), `gos_finish` | 84 B code + 1 B BSS |
+| `start.c` | `gos_data`, `gos_start` (the `.com`/`.tsk` split), `gos_finish` | 66 B code + 1 B BSS |
 | `write.s` | `_write`: ASCII → screen code → `kPrintChar`, newline through `kNewline` | linked when stdio output is used |
 | `read.s` | `_read`: keyboard → buffered line editor → ASCII for cc65's stdio input | 236 B code + 68 B BSS; linked on `fgets`/`getchar` |
 | `charset.s` | `gos_to_screen` / `gos_to_ascii` and the 96-byte table | 39 B code + 96 B table |
@@ -522,7 +532,7 @@ worker and kills it. The `gos_thread_*` declarations live in `<gos.h>`.
 | `atoi.s` | `atoi` and `atol`: one 32-bit wrapping decimal parser | 203 B code |
 | `fp.s` | `gos_fp_*` over `kFpCall` (five-byte `gos_float`) | 783 B code; linked by `cfp` |
 | `fpstr.s` | `gos_fp_to_str` decimal formatter | 415 B code + 8 B table + 24 B BSS + 2 B ZP |
-| `errno.c` | portable bridge to cc65's `_directerrno` for the buffer formatter error paths | 19 B code; linked with `sprintf.s` |
+| `errno.c` | portable bridge to cc65's `_directerrno` for the buffer formatter error paths | 13 B code; linked with `sprintf.s` |
 | `gos.s` | **generated** from `gos.spec`: the absolute aliases | 0 B for the aliases |
 | `shims.s` | every shim (split into one object per row, so the archive pulls only what is called) | 7-46 B each |
 | `thread.s` | `gos_thread_spawn` / `gos_thread_join` / `gos_thread_kill`, four entry trampolines and four 128-byte C thread stacks | — (not linked in `hello`; linked when a thread helper is called) |
@@ -568,11 +578,11 @@ is full — state that in the task).
 ## The zero page window
 
 cc65's `ZEROPAGE` segment lives in the task's own window (`zpBase`/`zpLen`, DMA'd per switch):
-`$02/$40` (64 bytes) is the usual window, which holds cc65's 26 bytes (`sp`, `sreg`,
-`regsave`, `ptr1..4`, `tmp1..4`, `regbank`) plus the formatters' shared 31 bytes of state
-and 5 more for `sprintf.s` when it is linked. A switch with a 64-byte window costs 1,403
-cycles (vs 1,115 with none) and the 196-byte window 1,667; both are pinned in
-`tools/cycle-ceilings.json`.
+`$02/$50` (80 bytes) is the usual window, which holds cc65's runtime (`c_sp`, `sreg`,
+`regsave`, `ptr1..4`, `tmp1..4`, and the 16-byte `regbank`: 36 bytes) plus the formatters'
+shared 31 bytes of state and 5 more for `sprintf.s` when it is linked. The cycle measurements
+pin the 64-byte and 196-byte window arms: a switch with a 64-byte window costs 1,403
+cycles (vs 1,115 with none) and the 196-byte window 1,667 (`tools/cycle-ceilings.json`).
 
 A library that uses fixed ZP addresses declares those ranges in its `tools/tasks.json`
 entry as `zpReserved` (for example `sid.lib` reserves `$02-$0A` and `fp.lib` reserves
@@ -650,7 +660,7 @@ share their 31-byte zero-page state through `fmtvars.s`; each keeps its own form
 
 Why `printf` is ours: cc65's `printf` chain (`_printf` + `vfprintf` + `ltoa` + `ctype` +
 `fwrite` + `puts`) is about 1.7 KB, and a C version was larger still. The 6502 formatter is
-1,257 B, and `hello` with it is **2,809 B = 11 code pages** (12 pages with the lazy
+1,257 B, and `hello` with it is **2,596 B = 11 code pages** (12 pages with the lazy
 `screen.lib`). `puts` writes its string and final newline directly through the screen path,
 with no `strlen` pass or `_write` call; `putchar`/`fwrite` still go through `_write`.
 `atoi` and `atol` share one hand-written 32-bit decimal parser. `%f` is not implemented:
@@ -804,27 +814,28 @@ commented program under `src/c/`; the reference also shows full examples for eac
 | Task | Kind | Code pages | Libraries | What it proves |
 |---|---|---|---|---|
 | `hello` | `.com` | 11 | screen | the end-to-end proof: `printf`, `fib`, `argv`, `malloc`/`free` |
-| `cgets` | `.com` | 12 | screen | cc65's stdio input (`fgets` → `_read`) and the line editor |
+| `cgets` | `.com` | 11 | screen | cc65's stdio input (`fgets` → `_read`) and the line editor |
 | `ctsk` | `.tsk` | 10 | none | the `.tsk` path: own surface, own view, loader argv |
 | `cstring` | `.com` | 15 | screen, string | `string.lib` calls, `kReadString` ASCII conversion, hand-written `puts`, and every `printf` format/flag/width/precision |
-| `ctime` | `.com` | 10 | screen, time | `time.lib`: `kGetTime` printed as a clock |
+| `ctime` | `.com` | 9 | screen, time | `time.lib`: `kGetTime` printed as a clock |
 | `cscreen` | `.com` | 10 | screen | `screen.lib` (`kViewScreen`, `kSetCursorColor`) and the scroll-region calls |
-| `cfs` | `.com` | 23 | screen, fsread, fswrite | the REU filesystem: REU DMA, save/load/rename/create/open, read/write, dir page |
+| `cfs` | `.com` | 22 | screen, fsread, fswrite | the REU filesystem: REU DMA, save/load/rename/create/open, read/write, dir page |
 | `cvol` | `.com` | 11 | screen | `kDynLoad`, `kSyscall`, `kLibHold` |
-| `cgfx` | `.tsk` | 9 | gfx | `gfx.lib`: plot/line/box/circle/fill/string on a bitmap surface |
+| `cgfx` | `.tsk` | 8 | gfx | `gfx.lib`: plot/line/box/circle/fill/string on a bitmap surface |
 | `cfp` | `.com` | 18 | screen, fp | `fp.lib` through `gos_fp_*` over the `$90-$C5` window, printed decimal via `gos_fp_to_str` |
 | `csid` | `.com` | 13 | screen, sid | `sid.lib`: find and load a tune from the REU FS, then `kSidPlay` |
-| `cipc` | `.com` | 12 | screen, ipc | `ipc.lib`: post/pick across a channel |
-| `cmouse` | `.com` | 11 | screen, mouse | `mouse.lib` via `kMouseCall` |
-| `cjoy` | `.com` | 10 | screen, joy | `joy.lib` via `kJoyCall` |
-| `cspr` | `.tsk` | 15 | sprite | `sprite.lib`: sheet, frame, position, register and collision |
-| `csprm` | `.tsk` | 17 | sprite, sprmult | `sprmult.lib`: virtual-sprite position, look, hide, update and off |
-| `csprdem` | `.tsk` | 23 | sprite | the C clone of `sprdemo`: eight coloured balls, fixed-point motion, wall bounces, ellipse ball-ball collisions, `q` exit and re-runnable |
-| `covl` | `.com` | 17 | screen, overlay | `overlay.lib`: two C overlays in `covl.ovl` and `covl.ov1`, the generated `gos_ov_*` glue, busy and range refusals |
+| `cipc` | `.com` | 11 | screen, ipc | `ipc.lib`: post/pick across a channel |
+| `cmouse` | `.com` | 10 | screen, mouse | `mouse.lib` via `kMouseCall` |
+| `cjoy` | `.com` | 9 | screen, joy | `joy.lib` via `kJoyCall` |
+| `cspr` | `.tsk` | 14 | sprite | `sprite.lib`: sheet, frame, position, register and collision |
+| `csprm` | `.tsk` | 16 | sprite, sprmult | `sprmult.lib`: virtual-sprite position, look, hide, update and off |
+| `csprdm1` | `.tsk` | 16 | sprite | the straight C clone of `sprdemo`: eight coloured balls, fixed-point motion, wall bounces, ellipse ball-ball collisions, `q` exit and re-runnable |
+| `csprdm2` | `.tsk` | 13 | sprite | the optimised C clone of `sprdemo`: the same sprite calls, with the update in `main`, register variables and the compact collision prefilter |
+| `covl` | `.com` | 15 | screen, overlay | `overlay.lib`: two C overlays in `covl.ovl` and `covl.ov1`, the generated `gos_ov_*` glue, busy and range refusals |
 | `cthread` | `.com` | 14 | screen | thread children: `gos_thread_spawn`, `gos_thread_join`, `gos_thread_kill` and shared globals |
 
 Pool budget rows (with lazy libraries added) are all in `tools/check-pool-budget.ps1`; the
-tightest C task is `cfs` at 34 of 115 pages.
+tightest C tasks are `cgfx` and `cfs` at 33 of 115 pages.
 
 ## Tests and gates
 
@@ -837,11 +848,11 @@ tightest C task is `cfs` at 34 of 115 pages.
 | `tests/py65/c_task_load.py` | `hello` runs relocated at pages `$60` and `$70` with the same output, `argc`/`argv`, a 2-page `malloc`/`free`; `ctsk` runs the `.tsk` path; `cgets` drives `_read` with echo, DEL and an empty line; `cstring` prints its `puts` line, string calls and every `printf` format; the deepest `printf` SP is recorded |
 | `tests/py65/c_charset.py` | the table matches the keyboard and the seed script, the substitute for `~`/backtick/DEL, round trips, and the keyboard tables |
 | `tests/py65/c_libmask.py` | every C demo's derived `libMask` is its expected set, and every library has a demo |
-| `tests/py65/c_sprdem.py` | `csprdem` and `sprdemo` make identical sprite calls over 120 frames: same RNG launch, colours, wall bounces and ball-ball collisions |
+| `tests/py65/c_sprdem.py` | `csprdm1`, `csprdm2` and `sprdemo` make identical sprite calls over 120 frames: same RNG launch, colours, wall bounces and ball-ball collisions |
 | `tests/py65/c_fp.py` | `cfp` runs against the real `fp.lib` and prints the signed arithmetic and decimal values from `gos_fp_to_str` |
 | `tests/py65/c_runtime.py` | a self-checking probe covers `puts`, all four buffer formatters (`%n`, truncation, NULL/size validation and `errno`), `atoi`/`atol`, every `gos_fp_*` wrapper and `gos_fp_to_str` against the real `fp.lib` |
 | `tests/py65/c_overlay.py` | `covl` runs its compiled C overlays at two pool pages through `overlay.lib`, checks the stamps, fixups, busy/range refusals and the wrong-stamp init failure |
-| `tests/py65/c_zp.py` | `csid` (sid.lib), `cfp` (fp.lib) and a no-printf sid task keep cc65's `ZEROPAGE` clear of each linked library's `zpReserved` range |
+| `tests/py65/c_zp.py` | `csid` (sid.lib), `cfp` (fp.lib) and a no-printf sid task keep cc65's `ZEROPAGE` clear of each linked library's `zpReserved` range; `hello`'s 16-byte register bank ends before the formatter state and inside its window |
 | `tests/py65/c_thread.py` | `cthread` spawns, joins and kills its C thread children at two pool pages, with a separate slot and stack per child |
 | `tests/py65/gfx_string.py` | `kGfxString` leaves `dataPtr` unchanged, so the task's instance-buffer record keeps its base |
 | `tools/measure-cycles.py --max tools/cycle-ceilings.json` | the 64-byte and 196-byte zero-page window switch costs are within their ceilings |

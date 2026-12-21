@@ -1698,7 +1698,8 @@ What this asks of the header:
 - **`dataSize` is the C software stack's home**: `crt0` sets `sp` to `dataPtr + dataSize`,
   and the instance buffer is the stack, so a task that needs more than 255 bytes of stack or
   locals `kMalloc`s a buffer.
-- **`zpBase`/`zpLen` is cc65's zero-page window**: `$02/$40` holds cc65's 26 bytes plus
+- **`zpBase`/`zpLen` is cc65's zero-page window**: `$02/$50` holds cc65's 36 bytes
+  (`c_sp`, `sreg`, `regsave`, `ptr1..4`, `tmp1..4` and the 16-byte `regbank`) plus
   `printf`'s state; a task using `fp.lib` declares `$02/$C4` for the `$90-$C5` float
   window. A linked library's fixed ZP range is declared as `zpReserved` on its manifest
   entry; `cc-build.py` requires the task window to cover every such range and places
@@ -1709,7 +1710,7 @@ What this asks of the header:
   from the header plus the task's `$LiveLazy` row.
 - **`"rerunnable": true` adds `KF_RE_RUNNABLE`** to a C task's header, so a second `run`
   loads a fresh pool copy instead of being refused; use it only when two copies fit the pool
-  and the task owns no shared state (`csprdem` is one).
+  and the task owns no shared state (`csprdm1` and `csprdm2` are two).
 - **A `.com` gets `-DGOS_COM=1`** and uses the shell's screen and `cmdArgsBuf`; a `.tsk`
   allocates its own surface, switches the view and takes its arguments from the instance
   buffer (`KF_TAKES_ARGS`).
@@ -1725,7 +1726,7 @@ NMI-safe frame hook in [c-reference.md](c-reference.md)):
 { "name": "mytsk", "source": "src/c/mytsk.c",
   "extraSources": ["src/c/mytsk_ui.c", "src/c/my_hook.s"],
   "origin": "$5000", "fsName": "mytsk.tsk", "kind": "tsk", "lang": "c",
-  "dataSize": 128, "zpBase": "$02", "zpLen": "$40" }
+  "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
 ```
 
 - **`.c` extras** are compiled with `cl65 -t none -c`, like the main source. They see the

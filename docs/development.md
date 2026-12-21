@@ -243,7 +243,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Wi
    only `fplib` sets (it emits `fp.bin`). A task that is not genuinely
    position-independent fails the build here instead of misbehaving on the machine.
 6. **`tools/cc-build.py` builds every `lang: "c"` manifest entry** with cc65: it
-   compiles the `.c` source and the runtime in `src/clib/`, links three times at
+   compiles the `.c` source and the runtime in `src/clib/` with the shared `CC_OPT`
+   flags (`-O -Oi -Os -Or --register-space 16`), links three times at
    `origin + 256`, `+$100` and `+$200`, derives the high-byte fixup table (and
    refuses any byte that is not position-independent), derives the `libMask` from
    the link map's imports, and writes `tasks-out/<name>.bin` plus its `.lbl`. The
@@ -1029,11 +1030,11 @@ gordon-os/
 │   ├── banners/           Custom-glyph banner sources (*.bnr, seeded into the REU FS)
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
 │   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
-│   ├── clib/              The C runtime and bindings: crt0.s, args.s, start.c, write.s, read.s,
-│   │                      charset.s, conv.s, heap.s, fmtvars.s, printf.s, sprintf.s,
-│   │                      puts.s, atoi.s, fp.s, fpstr.s, errno.c, gos.spec (the binding
-│   │                      table), generated gos.s, shims.s, include/gordonos.h (generated) and
-│   │                      include/gordonos_extra.h
+│   ├── clib/              The C runtime and bindings: crt0.s, zeropage.s, args.s, start.c,
+│   │                      write.s, read.s, charset.s, conv.s, heap.s, fmtvars.s, printf.s,
+│   │                      sprintf.s, puts.s, atoi.s, fp.s, fpstr.s, errno.c, gos.spec (the
+│   │                      binding table), generated gos.s, shims.s, include/gordonos.h
+│   │                      (generated) and include/gordonos_extra.h
 │   ├── libs/              Shared-library sources -- the fourteen .lib binaries
 │   │   ├── time.asm         clock library
 │   │   ├── fsread.asm       filesystem, read half (find/load/open/readAt/dirEntry)

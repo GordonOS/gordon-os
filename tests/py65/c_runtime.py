@@ -43,8 +43,8 @@ def load_fp(t):
     nlen = blob[12]
     nfix = struct.unpack_from("<H", blob, 13 + nlen)[0]
     fixoff = struct.unpack_from("<H", blob, 15 + nlen)[0]
-    base = 0x9000
-    delta = (0x90 - ((origin >> 8) + 1)) & 0xFF
+    base = (t.base + t.code_size + 0xFF) & ~0xFF
+    delta = ((base >> 8) - ((origin >> 8) + 1)) & 0xFF
     body = bytearray(blob[256:256 + code_size])
     for i in range(nfix):
         off = struct.unpack_from("<H", blob, fixoff + 2 * i)[0]

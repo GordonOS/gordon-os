@@ -79,6 +79,15 @@ check("cfp: cc65's ZEROPAGE stays at $02, clear of the fp window",
 # --- a task with neither library keeps the plain $02 start ---------------------
 check("hello: no reserved library leaves the C ZEROPAGE at $02",
       labels("hello").get("__ZP_START__") == 0x02)
+syms = labels("hello")
+check("hello: the 16-byte register bank ends before the formatter ZP",
+      syms.get("regbank") == 0x16 and
+      syms.get("regbank", 0) + 16 <= syms.get("pfBase", 0),
+      "regbank=%s pfBase=%s" % (syms.get("regbank"), syms.get("pfBase")))
+zb, zl = header_zp("hello")
+check("hello: the declared ZP window covers the formatter state",
+      syms.get("pfTotal", 0) < zb + zl,
+      "pfTotal=%s end=%s" % (syms.get("pfTotal"), zb + zl))
 
 # --- a no-printf C task linking sid.lib must still be protected ----------------
 spec = importlib.util.spec_from_file_location("ccbuild", os.path.join(ROOT, "tools", "cc-build.py"))

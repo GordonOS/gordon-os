@@ -9,7 +9,7 @@ The fixups are derived the way the assembly pipeline derives them, by diffing
 links -- which is why the compiler needs no relocatable format of its own:
 
   1. compile the task's .c files and the runtime (src/clib/) with cl65's
-     `none` target,
+     `none` target and the shared CC_OPT flags,
   2. link three times with ld65 and the generated config, at origin + 256
      (where the body runs), + $100 and + $200,
   3. trim each image to the map's highest segment end (ld65's `fill = yes`
@@ -50,8 +50,16 @@ JUMPS = ROOT / "src/kernel/jumptable.inc"
 MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
-CLIB_SRCS = ["crt0.s", "args.s", "start.c", "errno.c", "write.s", "read.s", "charset.s",
-             "conv.s", "heap.s", "fp.s", "fpstr.s", "fmtvars.s",
+# The cc65 optimisation flags every C source is compiled with -- task sources,
+# the runtime and C overlays alike.  -O -Oi runs the optimizer and inlines the
+# small helpers it can, -Os inlines the standard functions, and -Or enables
+# register variables in the zero-page register bank.  The register bank has
+# 16 bytes, which is what lets csprdm2 keep its update loop in zero page.
+CC_OPT = ["-O", "-Oi", "-Os", "-Or", "--register-space", "16"]
+REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
+
+CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.c", "errno.c", "write.s", "read.s",
+             "charset.s", "conv.s", "heap.s", "fp.s", "fpstr.s", "fmtvars.s",
              "printf.s", "sprintf.s", "puts.s", "atoi.s", "gos.s", "thread.s"]
 
 # the library the kernel's library call rows belong to, in id order
@@ -206,6 +214,31 @@ def segment_sizes(map_text):
         if len(parts) >= 4:
             out[parts[0]] = int(parts[3], 16)
     return out
+
+
+def zp_footprint(map_text):
+    """Bytes the task's ZEROPAGE segment really uses, including the register bank.
+
+    zeropage.s reserves the 16-byte bank, so the segment size normally includes
+    it; the regbank symbol check catches a runtime that reserved only cc65's
+    six-byte default.
+    """
+    seg = re.search(r"Segment list:\n-+\nName\s+Start\s+End\s+Size.*?\n-+\n(.*?)\n\n",
+                    map_text, re.S).group(1)
+    info = {}
+    for line in seg.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[0] == "ZEROPAGE":
+            info[parts[0]] = (int(parts[1], 16), int(parts[3], 16))
+    if "ZEROPAGE" not in info:
+        return 0
+    start, size = info["ZEROPAGE"]
+    m = re.search(r"\bregbank\s+([0-9A-Fa-f]+)\s+RLZ", map_text)
+    if m:
+        used = int(m.group(1), 16) - start + REGISTER_SPACE
+        if used > size:
+            size = used
+    return size
 
 
 def label_symbols(path):
@@ -406,7 +439,8 @@ def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, 
         if not src.exists():
             raise SystemExit("cc-build: %s: overlay %d source %s is missing" % (name, k, src))
         obj = ov_work / ("ov%d.o" % k)
-        run([exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(obj)] + inc + defs + [str(src)])
+        run([exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(obj)]
+            + inc + defs + [str(src)])
         bodies, maps, lbls = {}, {}, {}
         for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
             cfg = ov_work / ("ov%d_%s.cfg" % (k, tag))
@@ -720,7 +754,8 @@ def build_one(t, cc65, keep, verbose):
     for src in srcs:
         check_c_source(src)
         obj = work / (src.stem + ".o")
-        run([exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(obj)] + inc + defs + [str(src)])
+        run([exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(obj)]
+            + inc + defs + [str(src)])
         objs.append(obj)
         task_objs.append(obj.name)
 
@@ -729,8 +764,8 @@ def build_one(t, cc65, keep, verbose):
         glue_c = work / "ov_glue.c"
         glue_c.write_text(overlay_glue_source(ov), encoding="ascii", newline="\n")
         glue_obj = work / "ov_glue.o"
-        run([exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(glue_obj)] + inc + defs
-            + [str(glue_c)])
+        run([exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(glue_obj)]
+            + inc + defs + [str(glue_c)])
         objs.append(glue_obj)
         task_objs.append(glue_obj.name)
 
@@ -744,7 +779,7 @@ def build_one(t, cc65, keep, verbose):
             cmd = [exe(cc65, "ca65"), "-t", "none", "-o", str(obj)] + defs
         else:
             check_c_source(p)
-            cmd = [exe(cc65, "cl65"), "-t", "none", "-c", "-o", str(obj)] + inc + defs
+            cmd = [exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(obj)] + inc + defs
         cmd += ["-I", str(CLIB)]
         run(cmd + [str(p)])
         objs.append(obj)
@@ -811,16 +846,23 @@ def build_one(t, cc65, keep, verbose):
     for lib in sorted(libs):
         for rb, rl in lib_zp.get(lib, []):
             reserved.append((rb, rl, lib))
+    zp_area_len = zp_len
     if reserved:
-        needed = segment_sizes(maps["base"]).get("ZEROPAGE", 0)
+        needed = zp_footprint(maps["base"])
         zstart, zsize = select_zp_region(name, zp_base, zp_len, reserved, needed)
         if (zstart, zsize) != (zp_base, zp_len):
+            zp_area_len = zsize
             bodies, maps = link_three(zstart, zsize)
             libs_after = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps)
             if libs_after != libs:
                 raise SystemExit("cc-build: %s: the linked libraries changed after the "
                                  "ZP relocation (%s -> %s)"
                                  % (name, sorted(libs), sorted(libs_after)))
+    used_zp = zp_footprint(maps["base"])
+    if used_zp > zp_area_len:
+        raise SystemExit("cc-build: %s: C ZEROPAGE plus the %d-byte register bank uses %d "
+                         "bytes, but the window is only %d" % (name, REGISTER_SPACE,
+                                                              used_zp, zp_area_len))
 
     base, shift, check = bodies["base"], bodies["shift"], bodies["check"]
     try:
