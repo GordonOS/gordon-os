@@ -41,6 +41,35 @@ binary as an assembly task.
 
 See [c-reference.md](c-reference.md) for the complete language and API reference.
 
+## Where the C source goes
+
+Put your C source under **`src/c/`** in the repository — the same folder for `.com` and
+`.tsk` tasks. For example, a new shell command is `src/c/mycom.c`, and a new full-screen
+task is `src/c/mytsk.c`. The folder is a convention; the manifest's `source` is a
+repository-relative path, so it always points at the file you created. If a task is split
+across several C files, list the extras in the same manifest entry with
+`"extraSources": ["src/c/mytsk_ui.c", "src/c/mytsk_data.c"]`; they are compiled and linked
+into that one task.
+
+- **`src/c/`** — your program's `.c` files (and `src/clib/` is the shared runtime and
+  bindings; do not put application code there, and do not edit the generated files in it).
+- **`src/tasks/`** — assembly tasks; a C task never goes there.
+- **`tasks-out/`** — generated `.bin` files; never edit or place sources there.
+- **The REU image** receives the compiled `.com`/`.tsk` binary only, never the `.c` source.
+
+So adding a C task is:
+
+1. Create `src/c/mycom.c` (or `src/c/mytsk.c`) with an ordinary `int main (int argc, char **argv)`.
+2. Add its entry to `tools/tasks.json` with `"lang": "c"`, `"source": "src/c/mycom.c"`, and
+   either `"kind": "com", "fsName": "mycom.com"` or `"kind": "tsk", "fsName": "mytsk.tsk"`.
+3. Build it with `tools/cc-build.py --only mycom` for a quick check, then
+   `tools/build-tasks.ps1` and `tools/build-reu.ps1` (or F5 **Build & Launch with fresh
+   REU**) to compile it and seed it into the image.
+
+The manifest examples and complete programs below use exactly this layout: `hello` and
+`cgets` are `src/c/hello.c` and `src/c/cgets.c` built as `.com`s; `ctsk` and `cgfx` are
+`src/c/ctsk.c` and `src/c/cgfx.c` built as `.tsk`s.
+
 ## Commands
 
 The toolchain lives in `tools/cc-build.py` and the runtime in `src/clib/`. A manifest entry

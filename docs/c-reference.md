@@ -21,6 +21,12 @@ Every kernel entry, library call and syscall that GordonOS offers is reachable f
 `<gordonos.h>` includes `<gordonos_extra.h>` itself. `tools/cc-build.py` puts
 `src/clib` and `src/clib/include` on the include path, so no other include path is needed.
 
+**Where your source goes:** put application `.c` files in `src/c/` — for both `.com` and
+`.tsk` tasks (`src/c/mycom.c`, `src/c/mytsk.c`). The `source` field in `tools/tasks.json`
+is repository-relative; additional files for the same task go in `extraSources`. The
+runtime is in `src/clib/`, assembly tasks are in `src/tasks/`, and `tasks-out/` is
+generated; a `.c` file is never seeded into the REU image.
+
 A C task enters through:
 
 ```c
@@ -719,7 +725,8 @@ the library's five-byte values live at `$90-$C5`.
 ### A `.com` program
 
 A `.com` is a shell command: it shares the shell's screen, is started by its bare name (not
-with `run`), and returns to the shell when `main` returns. Its manifest entry:
+with `run`), and returns to the shell when `main` returns. Place its source at
+`src/c/mycom.c` and add this manifest entry:
 
 ```json
 { "name": "mycom", "source": "src/c/mycom.c", "origin": "$5000", "fsName": "mycom.com",
@@ -767,7 +774,7 @@ call `kFreeScreen()` from a `.com`: it does not own that screen.
 
 A `.tsk` is a full task with its own screen: it is started with `run <name>`, allocates its
 own surface in `start.c`, and `kWaitKey()` at the end keeps that screen visible until the
-user has read it. Its manifest entry:
+user has read it. Place its source at `src/c/mytsk.c` and add this manifest entry:
 
 ```json
 { "name": "mytsk", "source": "src/c/mytsk.c", "origin": "$5000", "fsName": "mytsk.tsk",
