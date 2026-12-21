@@ -37,6 +37,10 @@ c.run(limit=30000000)
 
 check("csprdem is relocatable, takes args and is re-runnable",
       (c.flags & 0x29) == 0x29, "flags=%02X" % c.flags)
+check("csprdem disables the cursor before taking the display, like sprdemo",
+      c.calls.index(("kDisableCursor",)) < c.calls.index(("kSwitchView", 1)) and
+      asm.calls.index(("kDisableCursor",)) < asm.calls.index(("kSwitchView", 1)),
+      c.calls[:8])
 check("csprdem makes the same sprite calls as sprdemo over 120 frames",
       c.sprite_calls == asm.sprite_calls,
       "sprdemo=%d csprdem=%d first=%r" % (

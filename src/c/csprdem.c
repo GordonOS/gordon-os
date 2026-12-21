@@ -260,7 +260,6 @@ int main (void)
     unsigned char last = 0;
     unsigned char quit = gos_to_screen ('q');
 
-    kDisableCursor ();
     seed ();
     launch ();
     for (;;) {

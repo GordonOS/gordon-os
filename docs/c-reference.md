@@ -1308,7 +1308,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-reu.ps1
 ```
 
-The runtime's `.tsk` startup calls `kAllocScreen(0, $0B, 0, 0, 0)` and `kSwitchView(slot)`,
+The runtime's `.tsk` startup calls `kAllocScreen(0, $0B, 0, 0, 0)`, `kDisableCursor()` and
+`kSwitchView(slot)`,
 and `KF_TAKES_ARGS` makes the loader copy the command line into the instance buffer before
 `main` runs. `GOS_COM` is not defined for a `.tsk`; the same source can therefore branch
 with `#ifdef GOS_COM` if it needs different behaviour for the two kinds.

@@ -214,7 +214,7 @@ to one of the two task kinds:
 |---|---|---|
 | `tools/tasks.json` | `"kind": "com"`, `"fsName": "name.com"` | `"kind": "tsk"`, `"fsName": "name.tsk"` |
 | Start it from the shell | bare name: `hello a b` (never `run hello`) | `run ctsk one two` |
-| Screen | shares the calling shell's screen (`kShareScreen(taskParent[slot])`, then `kLockScreen`); it does not own a surface | allocates its own 10 KB screen (`kAllocScreen(0, $0B, 0, 0, 0)`) and switches the display to it (`kSwitchView(slot)`) |
+| Screen | shares the calling shell's screen (`kShareScreen(taskParent[slot])`, then `kLockScreen`); it does not own a surface | allocates its own 10 KB screen (`kAllocScreen(0, $0B, 0, 0, 0)`), disables the cursor and switches the display to it (`kSwitchView(slot)`) |
 | Command line | the shell's `cmdArgsBuf` is split into `argv` | the loader copies the command line into the instance buffer (`KF_TAKES_ARGS`) and the runtime splits it |
 | `GOS_COM` | defined at compile time (`-DGOS_COM=1`) | not defined |
 | Returning from `main` | `gos_finish` unlocks the shared screen and exits; the shell prompt returns | the task exits and its surface is released; wait with `kWaitKey()` first if the user needs to see the result |

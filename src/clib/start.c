@@ -30,6 +30,7 @@ void gos_start (void)
     }
 #else
     if (kAllocScreen (0, 0x0b, 0, 0, 0) == 0) {
+        kDisableCursor ();
         kSwitchView (slot);
     }
 #endif
