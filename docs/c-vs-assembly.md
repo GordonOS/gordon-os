@@ -1,13 +1,195 @@
-# C versus assembly: the sprite-demo case study
+# C versus assembly on GordonOS: optimising cc65 C for speed and size
 
-This note compares hand-written 6502 assembly with cc65 C on GordonOS, using three
-programs that do the same job: the assembly demo `sprdemo`, the straight C clone
-`csprdm1` and the tuned C clone `csprdm2`. It explains how to measure them, what the
-measurements show, how to optimise cc65 C for speed and space, and when assembly is
-still the right tool. The guides are [c.md](c.md) and [c-reference.md](c-reference.md);
-the compiler's own documentation is the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html).
+This is a general guide to choosing between cc65 C and hand-written 6502 assembly on
+GordonOS, and to writing C that fits a task's speed and memory budget. It opens with the
+general rules, how cc65 generates and optimises code, and what kinds of programs benefit
+from what; it ends with a measured case study of three programs that do the same job:
+the assembly demo `sprdemo`, the straight C clone `csprdm1` and the tuned C clone
+`csprdm2`. The guides are [c.md](c.md) and [c-reference.md](c-reference.md); the
+compiler's own documentation is the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html).
 
-## Summary
+## The optimisation tradeoff
+
+Optimising is a budget exercise, not a goal in itself. A task has four budgets:
+
+- **Displayed frame time.** A PAL frame is 312 raster lines × 63 cycles = **19,656
+  cycles**. A task that updates once per frame has to fit its work, the kernel calls it
+  makes and the scheduler's share inside that budget. If it does not fit, it misses
+  frames and the program visibly slows down; the frame rate drops in steps, it does not
+  degrade smoothly.
+- **Code size.** A code page is 256 bytes and comes out of the 115-page shared pool
+  together with every library the task holds.
+- **Zero page and the C software stack.** A C task declares a ZP window (`zpBase`/`zpLen`,
+  usually `$02/$50` = 80 bytes) and an instance buffer (`dataSize`, usually 128 bytes)
+  that is both its globals and its C stack.
+- **Development time and clarity.** Code that is easy to read and change is easier to get
+  right, and most of a task's life is spent being read and modified.
+
+The default should be the clearest code that fits the budgets. Every optimisation is a
+tradeoff: the source usually gets longer or less obvious, or the compiler is allowed to
+grow the code. Some useful facts soften that tradeoff:
+
+- **Speed and size often move together.** The optimizer (`-O`) usually makes cc65 code
+  both smaller and faster. Replacing 16-bit arithmetic with byte arithmetic, removing a
+  call from an inner loop, and avoiding library helper calls usually win on both axes.
+- **Some changes trade one for the other.** `-Oi` allows the compiler to inline more and
+  can grow the code (it is `-O --codesize 200`); unrolling a loop saves a few cycles and
+  costs many bytes; a function that uses register variables pays a fixed prologue and
+  epilogue; a `struct` pointer can read better but may generate more code than parallel
+  arrays.
+- **The largest wins are structural.** Data layout, function granularity, avoiding slow
+  library calls and knowing the frame budget matter more than instruction-level tricks.
+- **Measure before and after.** A change that looks faster can be slower in the generated
+  code; a change that looks smaller can add a library page. Use the py65 harness (below)
+  for cycles and `tools/cc-build.py`/`tools/check-pool-budget.ps1` for size and pool
+  cost.
+
+## Choosing between C and assembly
+
+| Use C when... | Use assembly when... | Use a mixture when... |
+|---|---|---|
+| the task is an ordinary application, command, editor, file tool or full-screen demo that fits its frame and pool budgets | the code is the kernel, an interrupt handler, a raster hook or anything that must meet exact cycle timing | a C task has one inner loop that still misses its budget after structural tuning |
+| the code is arithmetic, text, filesystem logic, a state machine or a library client — areas where cc65's optimizer and the C runtime already do the heavy lifting | the binary must be tiny: assembly has no C runtime, no 50+ byte ZP layout and no instance buffer | you need a small assembly routine called through the kernel call table or the C binding table |
+| the code must be maintained or moved between tasks; C is far easier to read, extend and test | you need direct control of ZP, registers, DMA or the exact instruction sequence (e.g. a sprite, audio or RASTER effect) | a C task wants a hand-written routine for the hot path and C for setup, I/O and state |
+| a C library binding already exists for the operation | the task must be a few hundred bytes or use a ZP window smaller than the C runtime's `$02/$50` | the C runtime's `printf` and I/O hooks are themselves hand-written assembly for this reason |
+
+The C runtime has a fixed floor that pure assembly does not pay: the 36-byte fixed ZP
+layout (including the 16-byte register bank), an 80-byte ZP window, a 128-byte instance
+buffer and the linked library pages. On the other side, C gives arrays, structs, `for`
+and `if`, the standard C library and the whole kernel/library binding surface, and the
+cc65 optimizer can usually cut a naive C draft substantially. In the case study,
+optimised C is 1.84x slower and 3.2x the code size of assembly for the same physics —
+useful numbers for deciding when the gap matters. Often it does not: a task using 35% of
+a frame is just as fast on screen as one using 19%.
+
+## How cc65 compiles C for the 6502
+
+cc65 is a static compiler with an optimizer, targeting the 6502 through a software-stack
+and zero-page model. Understanding that model explains most of the performance rules in
+this guide.
+
+- **The 6502 has three 8-bit registers, a stack page and little else.** cc65 does not
+  keep ordinary C locals in A/X/Y; it keeps them on a **software stack** (`sp`, 16-bit,
+  in ZP) addressed by `(sp),y`, uses four ZP pointer pairs (`ptr1..4`) for indirect
+  access and four ZP scratch bytes (`tmp1..4`) plus `sreg` for 16-bit/long arithmetic.
+  Globals and `static` data live in the task's DATA/BSS segment (the instance buffer).
+- **Functions use cc65's fastcall convention by default.** The rightmost argument is
+  passed in `A` (8-bit) or `A/X` (16-bit); earlier arguments go on the software stack.
+  Variadic functions are `__cdecl__` and put everything on the stack. A call sets up a
+  stack frame and tears it down, which is why removing a call from a per-frame loop
+  matters.
+- **The optimizer is per translation unit.** `-O` runs the optimizer (constant folding,
+  dead-code and branch simplification, local rewriting, and so on). `-Oi` is the same as
+  `-O --codesize 200`: it allows the compiler to inline more small functions and helper
+  snippets, accepting code growth. `-Os` inlines some standard library functions. There
+  is no whole-program optimization and no cross-function inlining: calls to other `.c`
+  files and to libraries remain calls.
+- **`-Or` enables the `register` storage class.** cc65 allocates `register` locals in
+  the zero-page **register bank** on a first-come, first-served basis. Only function
+  top-level declarations are candidates; declarations in interior blocks are silently
+  treated as `auto`. The bank is saved and restored by any function that uses it, about
+  20 bytes of overhead per variable per function, so a few hot variables in a loop
+  owner win and a scattering of register declarations loses. The bank size is chosen
+  with `--register-space` and must match the space the linker actually reserves.
+- **cc65 does not unroll loops, vectorise, or optimise across function boundaries.**
+  The C code's own shape — loop structure, array layout, byte vs 16-bit arithmetic,
+  function granularity — is the main lever after the compiler flags.
+
+Some common C constructs and what they cost on this model:
+
+| C construct | What cc65 generates | Rule of thumb |
+|---|---|---|
+| `a[i]` on a global `unsigned char` array | `ldy index` / `lda a,y` (or `sta`), often reloading the index for each array access | keep the index in a register variable; cache values in locals across repeated accesses |
+| `unsigned int t = a + b;` | a 16-bit value in `A/X` or on the software stack, often through `pushax`/`stax0sp` helpers; expressions with arrays can add `ptr1` work | for byte-sized data use byte arithmetic with an explicit carry byte (`if (dx < t) carry = 1`) |
+| `unsigned char c = (a < b);` | a call to the `boolult` helper | use `if (a < b) ...` and a byte flag; avoid storing comparisons in variables in hot code |
+| `p->field` through a struct pointer | the pointer is copied into a ZP pointer (`ptr1`) before the indirect access on each use | a register struct pointer helps when a field is used three or more times (per the cc65 manual), but parallel byte arrays were faster and smaller in the sprite benchmark; measure |
+| a small helper function called in a loop | full call/return and software-stack frame, plus register-bank save/restore if the helper uses registers | hoist or inline it, or keep it `__fastcall__` and call it once per element, not per field |
+| `a * b`, `a / b`, `%` | runtime helpers or library calls; 16-bit division is especially expensive | use shifts, masks and additions where possible; keep division out of per-frame work |
+| `printf`, `sprintf`, string functions | calls into the hand-written `printf.s`/`sprintf.s` or cc65's library; `-Os` can inline some small standard functions | batch output; avoid formatting inside a per-pixel or per-element loop; `%f` does not exist (`fp.lib` prints through `gos_fp_to_str`) |
+| `float`/`double` | not available in cc65 | use 8.8/16.8 fixed point, or `gos_float`/`fp.lib` when real floating point is needed |
+| `switch`, chains of `if` | compare/branch chains; large `switch`es can become jump tables | a `const` lookup table is cheaper than long chains when it fits the code/rodata budget |
+| `volatile` or inline `asm` | `volatile` has little effect on cc65; `asm` disables optimizer work on the containing function | use inline `asm` only for a short hardware sequence, not as a substitute for a readable routine |
+
+## What kinds of code benefit from what
+
+Different tasks have different bottlenecks. Match the tuning to the budget that is
+actually tight:
+
+| Kind of code | What usually limits it | Best first moves | When to use assembly |
+|---|---|---|---|
+| One-shot commands and small tools (`hello`, `cgets`, `cfs`, `time`) | code pages, pool pages, startup cost; clarity | build with the standard flags; use the runtime; do not pull in libraries you do not call | almost never — C is smaller in development time and the runtime already exists |
+| Text and `printf`-heavy programs (`cstring`) | kernel screen output and the formatter, not C logic | batch writes; avoid formatting per cell; use `puts`/buffer formatters where possible | the formatter itself is already hand-written assembly |
+| Per-frame animation and games (`csprdm2`, `cgfx`, `cspr`, `gortris`) | the 19,656-cycle frame budget | keep the update in one function; register hot locals; 8-bit fixed-point math; compact loops; one kernel call per object | extract the hottest inner loop if it still misses the frame after structural tuning |
+| Tight numeric or collision loops | cycles per element, helper calls, array reloads | parallel `unsigned char` arrays; byte carry arithmetic; cached locals; table lookups; no function calls inside the element loop | usually the first candidate for a hand-written 6502 routine |
+| Filesystem, REU DMA and loader work (`cfs`, `cvol`) | syscalls, DMA and pool placement | choose the read-only or write half of the FS; keep buffers small; count pool pages; correctness first | not needed; the overhead is in the kernel/DMA, not C |
+| Interrupts, raster hooks and exact hardware timing | exact cycles, ISR constraints, no C runtime in an interrupt | do not put C there; use the kernel's hook/raster interface from an assembly task | yes — this is assembly territory |
+| Overlays and size-critical tasks (`covl`, `musedit`, `prolog`) | overlay window size and resident code/pool pages | put cold code in overlays; keep writable state resident; watch the window bytes and relocation fixups | only if the overlay window is too tight for C |
+| Thread children (`cthread`) | shared code pages, separate stacks, shared globals | remember C thread children share the parent's globals; synchronize with the kernel; C threads are fine | not usually; threads have their own stack slot but the C runtime is shared |
+| Memory-tight tasks | the 115-page pool, ZP windows, library pages | split FS libraries (`fsread.lib` vs `fswrite.lib`); release one with `kLibHold` last; size `dataSize` to the stack you need | if the C runtime floor itself is the problem |
+
+## The GordonOS cc65 build
+
+The build options live in `CC_OPT` in [`tools/cc-build.py`](../tools/cc-build.py) and are
+applied to **every** C source: task sources, the `src/clib/` runtime and C overlays. The
+default build, `tools/build-tasks.ps1` and the F5 *Build & Launch with fresh REU* flow
+all go through `tools/cc-build.py`, so they all use the same flags:
+
+`-O -Oi -Os -Or --register-space 16`
+
+- `-O -Oi -Os` runs the optimizer, allows more inlining and inlines some standard
+  functions. `-Oi` can grow code; check the code pages after a change.
+- `-Or --register-space 16` enables `register` and tells the compiler 16 ZP bytes are
+  available for its register bank.
+- [`src/clib/zeropage.s`](../src/clib/zeropage.s) supplies the fixed ZP layout with a
+  16-byte `regbank`. cc65's own `none.lib` reserves only six bytes, so without this
+  module the compiler would use addresses the linker had not reserved. `zeropage.s`
+  exports both `sp` (cc65 V2.19) and `c_sp` (newer cc65) so the same module works with
+  both toolchain layouts.
+- The build checks the whole `ZEROPAGE` footprint (register bank included) against the
+  task's `zpBase`/`zpLen`. The usual C window is `$02/$50` (80 bytes: 36 runtime bytes,
+  31 `printf` state and room for `sprintf.s`). A library's fixed ZP range is declared
+  with `zpReserved`; `cc-build.py` places the C `ZEROPAGE` segment in a free run clear
+  of it. Do not raise `--register-space` without allocating the space and updating the
+  window.
+
+## A practical optimisation checklist
+
+1. **Write the clearest correct version first.** Get the same observable behaviour as
+   the task you are porting or the specification you are implementing. For a clone of an
+   assembly task, assert exact kernel/sprite call trace equality (see
+   [`tests/py65/c_sprdem.py`](../tests/py65/c_sprdem.py)).
+2. **Measure the baseline.** Record the code body size/pages, live pool footprint,
+   ZP window and cycles for a fixed number of frames with fixed keys; `tools/py65c.py`
+   and a small harness do this without VICE. Check which budget is actually tight: frame
+   cycles, pool pages, code size, ZP or stack.
+3. **Use the standard flags and check the runtime footprint.** The flags are in
+   `tools/cc-build.py`; `python tools/cc-build.py --only <task>` and
+   `tools/check-pool-budget.ps1` report code pages and live pool pages. `--keep` leaves
+   the linker maps so you can see where code and ZP went.
+4. **Profile the loops, not the whole program.** Disable one loop at a time (or instrument
+   a counter) to find the dominant pass; a frame update is usually one or two loops, not
+   the whole task.
+5. **Restructure hot code before micro-optimising.** Keep the hot frame update in one
+   function; move invariant loads out of loops; cache array elements in locals; use one
+   kernel call per object rather than one per field.
+6. **Use the right machine types and idioms.** `unsigned char`/`signed char` and 8-bit
+   arithmetic beat 16-bit expressions; avoid assigning comparisons to variables; use
+   `const` tables instead of long condition chains; do not compute division or call
+   `printf` in an inner loop.
+7. **Spend the register bank on the hottest locals.** At most 16 bytes, top-level
+   function declarations only, and remember the prologue/epilogue cost. Measure with and
+   without `register`; the compiler silently drops extras to `auto`.
+8. **Keep loops compact instead of unrolling.** In the case study, unrolling the move
+   loop or the collision loop gave a modest cycle gain and a large code-size cost; the
+   same lesson applies to any 6502 code: one extra page costs 256 pool bytes.
+9. **Only then drop into assembly.** Extract the single hottest routine, give it a clean
+   interface through the call table or a binding, and keep the rest in C. The existing
+   `printf.s` and I/O hooks are the model: C where it helps, hand-written 6502 where the
+   cycle or byte budget demands it.
+10. **Re-verify after every optimisation.** Run the trace/semantic tests and rebuild the
+    REU images; a valid optimisation does not change what the task draws or returns.
+
+## Case study: sprdemo, csprdm1 and csprdm2
 
 All three programs draw eight fixed-point balls on the eight VIC-II sprite slots, bounce
 them off the walls and each other with the same ellipse contact table, and update once per
