@@ -202,8 +202,8 @@ over 120 frames (checked by `tests/py65/c_sprdem.py`).
 | Task | Source | Code bytes | Code pages | Live pool pages | Cycles / 120 frames | Cycles / frame | Relative to `sprdemo` |
 |---|---|---|---|---|---|---|---|
 | `sprdemo` | assembly (`sprdemo.inc`) | 985 | 4 | 5 (4 + `sprite.lib`) | 442,538 | 3,688 | 1.00x |
-| `csprdm1` | C, straight layout (`csprdm1.c`) | 3,236 | 13 | 14 (13 + `sprite.lib`) | 4,997,175 | 41,643 | 11.29x |
-| `csprdm2` | C, tuned (`csprdm2.c`) | 2,747 | 11 | 12 (11 + `sprite.lib`) | 906,201 | 7,552 | 2.05x |
+| `csprdm1` | C, straight layout (`csprdm1.c`) | 3,003 | 12 | 19 (12 + `sprite.lib` + `stdio.lib`) | 4,997,175 | 41,643 | 11.29x |
+| `csprdm2` | C, tuned (`csprdm2.c`) | 2,514 | 10 | 17 (10 + `sprite.lib` + `stdio.lib`) | 906,201 | 7,552 | 2.05x |
 
 On the PAL machine a displayed frame is 312 raster lines × 63 cycles = **19,656 cycles**.
 That makes the speed result a frame-budget question, not just a ratio:
@@ -217,7 +217,7 @@ That makes the speed result a frame-budget question, not just a ratio:
   frames' worth).
 
 `csprdm2` is **5.51x faster** than `csprdm1` and **489 B / 2 code pages smaller**, at
-2.05x the assembly demo's cycle count and 2.8x its code size. The tuned C version is
+2.05x the assembly demo's cycle count and 2.6x its code size. The tuned C version is
 large enough to see the assembly cost of the language, but small and fast enough to hit
 the frame rate comfortably.
 
@@ -262,9 +262,9 @@ header and fixup table are not included); live pool pages are from
 
 | Measure | `sprdemo` (asm) | `csprdm1` (C straight) | `csprdm2` (C tuned) |
 |---|---|---|---|
-| Code body | 985 B | 3,236 B | 2,747 B |
-| Code pages | 4 | 13 | 11 |
-| Live pool footprint | 5 pages | 14 pages | 12 pages |
+| Code body | 985 B | 3,003 B | 2,514 B |
+| Code pages | 4 | 12 | 10 |
+| Live pool footprint | 5 pages | 19 pages | 17 pages |
 | Instance data (`dataSize`) | 0 B | 128 B | 128 B |
 | ZP window | `$02/$07` | `$02/$50` | `$02/$50` |
 | Cycles / frame | 3,688 | 41,643 | 7,552 |
@@ -285,15 +285,15 @@ source, built with different flags:
 
 | Flags | Cycles / 120 frames | Cycles / frame | Code bytes | Code pages |
 |---|---|---|---|---|
-| none | 8,306,918 | 69,224 | 4,806 | 19 |
-| `-O` | 5,097,540 | 42,480 | 3,231 | 13 |
-| `-O -Oi -Os` | 4,997,175 | 41,643 | 3,236 | 13 |
-| `-O -Oi -Os -Or --register-space 16` | 4,997,175 | 41,643 | 3,236 | 13 |
+| none | 8,306,918 | 69,224 | 4,571 | 18 |
+| `-O` | 5,097,540 | 42,480 | 3,015 | 12 |
+| `-O -Oi -Os` | 4,997,175 | 41,643 | 3,003 | 12 |
+| `-O -Oi -Os -Or --register-space 16` | 4,997,175 | 41,643 | 3,003 | 12 |
 
-- `-O` alone cuts cycles by about 39% and shrinks the body by 1.6 KB.
+- `-O` alone cuts cycles by about 39% and shrinks the body by about 1.5 KB.
 - `-Oi` (same as `-O --codesize 200`) allows more inlining; `-Os` inlines some standard
   functions. Together they save a little more on speed (5,097,540 to 4,997,175 cycles
-  over 120 frames) at a few bytes of code on this source.
+  over 120 frames) at 12 bytes of code on this source.
 - `-Or` has no effect on `csprdm1` because it declares no `register` variables; it is
   crucial for `csprdm2`, whose hot locals use the register bank.
 
@@ -365,7 +365,7 @@ accesses per ball, or a hand-written 6502 inner loop.
 ### 3. What this says about C versus assembly
 
 - Assembly wins on peak speed and size: `sprdemo` is 2.05x faster in task-side cycles
-  than `csprdm2` and about 2.8x smaller in code size. It has no C runtime, a 7-byte
+  than `csprdm2` and about 2.6x smaller in code size. It has no C runtime, a 7-byte
   ZP window and no instance data buffer.
 - Optimised C is fast enough for ordinary full-screen tasks: `csprdm2` fits in well under
   half a PAL frame, so the displayed frame rate is the same as the assembly demo's.

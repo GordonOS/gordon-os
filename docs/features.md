@@ -195,7 +195,7 @@ rest are lazy (loaded by their first call):
 | `joy.lib` | lazy | the joystick in either control port: `JOY_READ` returns the held directions and fire, active-high, for the task that owns the display, behind one dispatching call entry |
 | `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
 | `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)); GordonProlog runs ten pieces through it |
-| `stdio.lib` | lazy | **the shared C runtime**: `printf`, `puts` and `malloc`/`free` in one 1,489-byte library for every C task ([lib-stdio.md](lib-stdio.md)) |
+| `stdio.lib` | lazy | **the shared C runtime**: `printf`, `puts`, `malloc`/`free`, the charset converters and the syscall/name helpers in one 1,530-byte library for every C task ([lib-stdio.md](lib-stdio.md)) |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
 kernel call's own, so `kStrlen` reads the same however the library came to be there.
@@ -381,8 +381,8 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 
 ## 13. The kernel interface
 
-- **A jump table of documented entry points** (116 published entries: 56 resident calls and
-  the 60 library calls behind them) — `kPrintChar`,
+- **A jump table of documented entry points** (120 published entries: 56 resident calls and
+  the 64 library calls behind them) — `kPrintChar`,
   `kMalloc`, `kSpritePos`, `kReuToC64` and the rest — plus the `syscall` dispatcher for
   the operations that need a task-slot argument or a block.
 - **Every entry documents its clobbers.** On a 6502 that is the difference between

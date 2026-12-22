@@ -397,10 +397,9 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. The current plan is
-[c-runtime-size.md](plans/c-runtime-size.md); the shipped C toolchain is documented in
-[c.md](c.md) and [c-reference.md](c-reference.md), and what remains open is in
-[future-improvements.md](future-improvements.md).
+repo carries only plans that still describe work to be done. The shipped C toolchain is
+documented in [c.md](c.md) and [c-reference.md](c-reference.md), and what remains open
+is in [future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -467,7 +466,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
-| `gen-clib.py -Check` | the C binding table covers all 118 kernel entries, the 12 syscalls and every library call row (26 alias, 88 shim, 4 unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
+| `gen-clib.py -Check` | the C binding table covers all 122 kernel entries, the 12 syscalls and every library call row (26 alias, 88 shim, 8 unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
 | `cc-build.py --selftest` | the C fixup derivation accepts a valid three-link difference and refuses any byte that is not position-independent | CI (`gates.yml`) |
 | `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
@@ -485,7 +484,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 
 | Gate | Checks |
 |---|---|
-| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (285 bytes across 34 pockets). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
+| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (273 bytes across 34 pockets). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
 | `verify-jumptable-docs.ps1` | two things: every address in `kernel.md`'s section headings against `jumptable.inc`, and that every entry is headable in **some** doc — `kernel.md`, its owning `lib-*.md`, or an inventory. An entry no document heads is a gap and fails the gate; an entry documented outside `kernel.md` is reported, not failed |
 | `verify-inventory-docs.ps1` | every address quoted in `kernel-call-inventory.md` and `library-call-inventory.md` against `jumptable.inc`, and — through `gen-call-inventory.ps1 -Check` — every call count in them against the tree |
 | `gen-call-inventory.ps1` | the **numbers** in those two documents: totals, per-file breakdowns and the summary figures. `-Check` reports drift and writes nothing; a rewrite touches no prose and no address, and refuses to write if the result is a different shape |
@@ -1047,9 +1046,10 @@ gordon-os/
 │   ├── banners/           Custom-glyph banner sources (*.bnr, seeded into the REU FS)
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
 │   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
-│   ├── clib/              The C runtime and bindings: crt0.s, zeropage.s, args.s, start.c,
-│   │                      write.s, read.s, fsres.s, charset.s, conv.s, heap.s, fmtvars.s,
-│   │                      printf.s, sprintf.s, puts.s, atoi.s, fp.s, fpstr.s, errno.c,
+│   ├── clib/              The C runtime and bindings: crt0.s, zeropage.s, args.s,
+│   │                      write.s, read.s, fsres.s, charset.s, conv.s, conv_common.s, heap.s,
+│   │                      fmtvars.s, printf.s, sprintf.s, puts.s, atoi.s, fp.s, fpstr.s,
+│   │                      start.s, gosdata.s, gossys.s, errno.c,
 │   │                      gos.spec and libc.spec (the binding tables), generated gos.s
 │   │                      and libc.s, shims.s, include/gordonos.h (generated) and
 │   │                      include/gordonos_extra.h

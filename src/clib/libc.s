@@ -9,3 +9,7 @@
 .export _puts := $0A79
 .export _malloc := $0A7C
 .export _free := $0A7F
+.export _gos_to_screen := $0A8C
+.export _gos_to_ascii := $0A8F
+.export _gos_sys := $0A92
+.export _gos_scr_common := $0A95

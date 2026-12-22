@@ -129,6 +129,10 @@
 .export _gos_kCrtPuts := $0A79
 .export _gos_kCrtMalloc := $0A7C
 .export _gos_kCrtFree := $0A7F
+.export _gos_kCrtToScreen := $0A8C
+.export _gos_kCrtToAscii := $0A8F
+.export _gos_kCrtSys := $0A92
+.export _gos_kCrtScrCommon := $0A95
 
 .export _kClearScreen := $E000
 .export _kPrintChar := $E003

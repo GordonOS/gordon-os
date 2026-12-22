@@ -19,7 +19,7 @@
 ;      void __fastcall__ gos_thread_kill(unsigned char handle);
 
 .import _gos_kSyscall
-.importzp sp
+.importzp sp, tmp1
 
 .export _gos_thread_spawn
 .export _gos_thread_join
@@ -39,9 +39,7 @@ kArg = $4000
 .segment "BSS"
 thState:    .res GOS_THREAD_MAX
 thSlot:     .res GOS_THREAD_MAX
-thFnLo:     .res GOS_THREAD_MAX
-thFnHi:     .res GOS_THREAD_MAX
-thJump:     .res GOS_THREAD_MAX * 2
+thFn:       .res GOS_THREAD_MAX * 2
 thStack0:   .res GOS_THREAD_STACK
 thStack1:   .res GOS_THREAD_STACK
 thStack2:   .res GOS_THREAD_STACK
@@ -71,12 +69,17 @@ gtsFind:
     rts
 
 gtsFound:
-    pla
-    sta thFnHi,y
-    pla
-    sta thFnLo,y
     lda #1
     sta thState,y
+    tya
+    sta tmp1                    ; handle across the pointer store
+    asl a
+    tay                         ; 2*handle into thFn
+    pla
+    sta thFn+1,y
+    pla
+    sta thFn,y
+    ldy tmp1
     lda thEntryLo,y
     sta spawnPtr
     lda thEntryHi,y
@@ -179,11 +182,7 @@ thread_entry0:
     pha
     lda #<(thread_finish0 - 1)
     pha
-    lda thFnLo+0
-    sta thJump+0
-    lda thFnHi+0
-    sta thJump+1
-    jmp (thJump+0)
+    jmp (thFn+0)
 thread_finish0:
     lda #2
     sta thState+0
@@ -200,11 +199,7 @@ thread_entry1:
     pha
     lda #<(thread_finish1 - 1)
     pha
-    lda thFnLo+1
-    sta thJump+2
-    lda thFnHi+1
-    sta thJump+3
-    jmp (thJump+2)
+    jmp (thFn+2)
 thread_finish1:
     lda #2
     sta thState+1
@@ -221,11 +216,7 @@ thread_entry2:
     pha
     lda #<(thread_finish2 - 1)
     pha
-    lda thFnLo+2
-    sta thJump+4
-    lda thFnHi+2
-    sta thJump+5
-    jmp (thJump+4)
+    jmp (thFn+4)
 thread_finish2:
     lda #2
     sta thState+2
@@ -242,11 +233,7 @@ thread_entry3:
     pha
     lda #<(thread_finish3 - 1)
     pha
-    lda thFnLo+3
-    sta thJump+6
-    lda thFnHi+3
-    sta thJump+7
-    jmp (thJump+6)
+    jmp (thFn+6)
 thread_finish3:
     lda #2
     sta thState+3

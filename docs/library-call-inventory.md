@@ -12,7 +12,7 @@
 **Scope: library calls only, not the resident kernel.** GordonOS's 15
 lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
 `gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult`,
-`overlay`; plus `stdio.lib` built from `src/clib/printf.s`, `puts.s`, `heap.s` and a private `charset.s`) expose their calls through the **same**
+`overlay`; plus `stdio.lib` built from `src/clib/printf.s`, `puts.s`, `heap.s`, `charset.s`, `gossys.s` and `conv_common.s`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -41,11 +41,11 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 - `overlay.lib`'s two entries (`kOvInit`/`kOvChange`) are `jsr libLazy` stubs in
   the pocket below the library descriptors at `$CCFA`, with the library's name
   string after them.
-- `stdio.lib`'s four entries (`kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`)
-  are `jsr libLazy` stubs at `$0A76-$0A81`, with the library's name string after
-  them.
+- `stdio.lib`'s eight entries (`kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`,
+  `kCrtToScreen`, `kCrtToAscii`, `kCrtSys`, `kCrtScrCommon`) are `jsr libLazy` stubs
+  at `$0A76-$0A81` and `$0A8C-$0A97`, with the library's name string between them.
 
-This gives **60 library call entry points** across the 15 libraries.
+This gives **64 library call entry points** across the 15 libraries.
 
 **Finding call sites.** Same recipe as the kernel doc: for each of those
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
@@ -69,13 +69,13 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
 
 ## Summary
 
-- 15 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 60 call entry points
+- 15 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 64 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full —
-  and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's four at `$0A76-$0A81`.
-- 47 of them have at least one call site in the current source tree; 13 have
+  and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's eight at `$0A76-$0A81`/`$0A8C-$0A97`.
+- 47 of them have at least one call site in the current source tree; 17 have
   none.
 - **348 total call sites** found across `src/`.
 
@@ -97,7 +97,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 25 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 | [`overlay.lib`](#overlaylib) | lib 13, lazy | 2 | 3 |
-| [`stdio.lib`](#stdiolib) | lib 14, lazy | 4 | 0 |
+| [`stdio.lib`](#stdiolib) | lib 14, lazy | 8 | 0 |
 
 ## time.lib
 
@@ -940,8 +940,12 @@ No current call sites.
 |---|---|---:|---:|---|
 | [`kCrtFree`](#kcrtfree) | `$0A7F` | 0 | 0 | Shared C runtime `free`: release a non-NULL block through the resident `kFree`. |
 | [`kCrtMalloc`](#kcrtmalloc) | `$0A7C` | 0 | 0 | Shared C runtime `malloc`: page-round the request and allocate through the resident `kMalloc`. |
-| [`kCrtPrintf`](#kcrtprintf) | `$0A76` | 0 | 0 | Shared C runtime `printf` formatter, over the resident `kPrintChar`/`kNewline` with a private screen converter and the fixed `CRT_ZP` state. |
-| [`kCrtPuts`](#kcrtputs) | `$0A79` | 0 | 0 | Shared C runtime `puts`, printing an ASCII string and newline through the resident `kPrintChar`/`kNewline` with the library's private screen converter. |
+| [`kCrtPrintf`](#kcrtprintf) | `$0A76` | 0 | 0 | Shared C runtime `printf` formatter, over the resident `kPrintChar`/`kNewline` and the shared `kCrtToScreen` converter, with the fixed `CRT_ZP` state. |
+| [`kCrtPuts`](#kcrtputs) | `$0A79` | 0 | 0 | Shared C runtime `puts`, printing an ASCII string and newline through the resident `kPrintChar`/`kNewline` and the shared `kCrtToScreen` converter. |
+| [`kCrtScrCommon`](#kcrtscrcommon) | `$0A95` | 0 | 0 | Shared C runtime screen-code name converter behind `_gos_scr1`/`_gos_scr2`. |
+| [`kCrtSys`](#kcrtsys) | `$0A92` | 0 | 0 | Shared C runtime `gos_sys`: call the kernel syscall dispatcher with `A` = the number. |
+| [`kCrtToAscii`](#kcrttoascii) | `$0A8F` | 0 | 0 | Shared C runtime `gos_to_ascii`: map a screen code back to ASCII, or `0`. |
+| [`kCrtToScreen`](#kcrttoscreen) | `$0A8C` | 0 | 0 | Shared C runtime `gos_to_screen`: map an ASCII byte to its C64 screen code. |
 
 ### kCrtFree
 
@@ -957,12 +961,36 @@ No call sites in the current source tree.
 
 ### kCrtPrintf
 
-`$0A76` — Shared C runtime `printf` formatter, over the resident `kPrintChar`/`kNewline` with a private screen converter and the fixed `CRT_ZP` state.
+`$0A76` — Shared C runtime `printf` formatter, over the resident `kPrintChar`/`kNewline` and the shared `kCrtToScreen` converter, with the fixed `CRT_ZP` state.
 
 No call sites in the current source tree.
 
 ### kCrtPuts
 
-`$0A79` — Shared C runtime `puts`, printing an ASCII string and newline through the resident `kPrintChar`/`kNewline` with the library's private screen converter.
+`$0A79` — Shared C runtime `puts`, printing an ASCII string and newline through the resident `kPrintChar`/`kNewline` and the shared `kCrtToScreen` converter.
+
+No call sites in the current source tree.
+
+### kCrtScrCommon
+
+`$0A95` — Shared C runtime screen-code name converter behind `_gos_scr1`/`_gos_scr2`.
+
+No call sites in the current source tree.
+
+### kCrtSys
+
+`$0A92` — Shared C runtime `gos_sys`: call the kernel syscall dispatcher with `A` = the number.
+
+No call sites in the current source tree.
+
+### kCrtToAscii
+
+`$0A8F` — Shared C runtime `gos_to_ascii`: map a screen code back to ASCII, or `0`.
+
+No call sites in the current source tree.
+
+### kCrtToScreen
+
+`$0A8C` — Shared C runtime `gos_to_screen`: map an ASCII byte to its C64 screen code.
 
 No call sites in the current source tree.

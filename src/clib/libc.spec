@@ -10,3 +10,7 @@ _printf        kCrtPrintf
 _puts          kCrtPuts
 _malloc        kCrtMalloc
 _free          kCrtFree
+_gos_to_screen kCrtToScreen
+_gos_to_ascii  kCrtToAscii
+_gos_sys       kCrtSys
+_gos_scr_common kCrtScrCommon

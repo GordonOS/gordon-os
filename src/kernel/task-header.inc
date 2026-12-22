@@ -124,5 +124,5 @@
                           //   different pool address, which would strand the hook
 .const LIB_OVERLAY  = 13  // 2 entries, lazy -- kOvInit, kOvChange: a task's overlays
                           //   (src/tasks/overlay.inc is the task side)
-.const LIB_STDIO    = 14  // 4 entries, lazy -- the shared C runtime: kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree
+.const LIB_STDIO    = 14  // 8 entries, lazy -- the shared C runtime: kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree/kCrtToScreen/kCrtToAscii/kCrtSys/kCrtScrCommon
 .const LIB_COUNT    = 15  // libraries the kernel descriptor tables define

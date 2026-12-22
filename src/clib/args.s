@@ -5,7 +5,7 @@
 ;  (kGetTaskName, screen codes converted), a space, then the source text
 ;  (cmdArgsBuf for a .com, the instance buffer dataPtr for a .tsk). It then
 ;  splits it on spaces into argv_table and publishes gos_argc/gos_argv, which
-;  start.c passes to main. Linked only when the manifest marks "args": true.
+;  start.s passes to main. Linked only when the manifest marks "args": true.
 
 .import _gos_kSyscall, _gos_kGetTaskName, _gos_to_ascii
 .importzp ptr1, tmp1, tmp2
@@ -99,23 +99,17 @@ gscDone:
     sta ptr1+1
     lda #15
     sta tmp2                     ; iterations left
-gssNext:
     ldy #0
+gssNext:
     lda (ptr1),y
     beq gssDone
-gssSkip:
-    ldy #0
-    lda (ptr1),y
     cmp #$20
     bne gssSkipDone
     inc ptr1
-    bne gssSkip
+    bne gssNext
     inc ptr1+1
-    jmp gssSkip
+    jmp gssNext
 gssSkipDone:
-    ldy #0
-    lda (ptr1),y
-    beq gssDone
     lda tmp1
     asl a
     tay

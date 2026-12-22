@@ -110,6 +110,9 @@ $LiveLazy = @{
     'ctsk'    = @('stdio.lib')
     'cspr'    = @('stdio.lib')
     'csprm'   = @('stdio.lib')
+    'cgfx'    = @('stdio.lib')
+    'csprdm1' = @('stdio.lib')
+    'csprdm2' = @('stdio.lib')
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

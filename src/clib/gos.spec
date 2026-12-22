@@ -173,3 +173,7 @@ kCrtPrintf          unbound LIB_STDIO  C runtime C-ABI entry; bound to printf by
 kCrtPuts            unbound LIB_STDIO  C runtime C-ABI entry; bound to puts by src/clib/libc.spec
 kCrtMalloc          unbound LIB_STDIO  C runtime C-ABI entry; bound to malloc by src/clib/libc.spec
 kCrtFree            unbound LIB_STDIO  C runtime C-ABI entry; bound to free by src/clib/libc.spec
+kCrtToScreen        unbound LIB_STDIO  C runtime C-ABI entry; bound to gos_to_screen by src/clib/libc.spec
+kCrtToAscii         unbound LIB_STDIO  C runtime C-ABI entry; bound to gos_to_ascii by src/clib/libc.spec
+kCrtSys             unbound LIB_STDIO  C runtime C-ABI entry; bound to gos_sys by src/clib/libc.spec
+kCrtScrCommon       unbound LIB_STDIO  C runtime C-ABI entry; bound to _gos_scr_common by src/clib/libc.spec
