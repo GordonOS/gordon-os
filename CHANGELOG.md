@@ -9,7 +9,45 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the fifteenth preview.
+Latest release: `v1.2pr` — the sixteenth preview.
+
+---
+
+## v1.2pr — 2026-12-22 (preview release 16)
+
+Everything since `v1.2-preview-13`: the build scripts and the setup documentation now
+work on Linux and macOS as well as Windows, and a GordonOS-specific 6502 assembly
+skill ships for Copilot. The kernel is unchanged: `ver` still prints `v1.2pr`,
+`TASK_ABI` is still **9**, and both REU images are re-seeded.
+
+**Linux/macOS build portability**
+
+- `tools/build-kernel.ps1` and `tools/build-tasks.ps1` call the `$PythonExe` resolved by
+  `tools/host.ps1` instead of a bare `python` (which does not exist on Linux), and fail
+  early with a clear message when no Python 3 is found
+- the setup docs cover the Linux traps: cc65's `none.lib` must sit beside the tools
+  (`lib/none.lib` or `../lib/none.lib`), so a Debian/Ubuntu `cc65` package needs a
+  source build or a `bin/`+`lib/` shim folder; recent Debian/Ubuntu Python ships no
+  `pip` outside a venv (the `python3-venv` package is needed for `python3 -m venv`);
+  `.venv` creation and py65's role (the py65 test suite, `measure-cycles.py` and the
+  disassembler cross-check) are spelled out
+- `docs/quick-start.md`, `docs/development.md`, `docs/c.md`, `README.md`,
+  `CONTRIBUTING.md` and `tests/README.md` gain the per-OS commands and Linux fixes:
+  the `VICE_ARGS` / `CC65_DIR` / `NINJA_EXE` overrides, the corrected `.venv/bin` test
+  paths and the nightly headless VICE smoke session's `xvfb-run` run
+- `.vscode/settings.json.sample` describes the cc65 `none.lib` layout and corrects the
+  VICE requirement to 3.9+ (which accepts `-reusize`)
+- `docs/development.md` troubleshooting gains rows for the `cc-build` (cc65 not found /
+  `none.lib` not beside it) and Python (`No module named pip` / `No module named py65`)
+  failures
+- both REU images are re-seeded
+
+**Copilot skill**
+
+- new `.github/skills/gordonos-6502-assembly/SKILL.md`: a GordonOS-specific 6502/6510
+  skill indexing the repository's authoritative rules (ZP ownership, kernel clobbers,
+  IRQ/display, decimal mode, task ABI, loader and build gates), the NMOS 6502/6510
+  limits, and an optimisation and verification checklist
 
 ---
 
@@ -982,5 +1020,6 @@ so the tag and the banner agree.
 | `v1.2-preview-11` | 2026-12-21 | **C task development** (experimental): host cc65 V2.19 compiles C into relocatable `.com`/`.tsk` tasks with all 114 kernel entries, 12 syscalls and 56 library call rows bound; the `src/clib/` runtime, hand-written 6502 `printf`, `gos_float`/`gos_fp_*` over `fp.lib`, 17 demos, `c.md`/`c-reference.md`, F5/cross-platform cc65 setup and Bug #258 (`gxString` preserves `dataPtr`); the smoke golden's dir figures checked in gates and re-recorded for the two Bach tunes; VICE session image copies cleaned up; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-12` | 2026-12-21 | the rest of the C toolchain (experimental): hand-written 6502 `printf`/`sprintf`/`puts`/`atoi`/`fp.lib` wrappers, C overlays through `overlay.lib`, generic `zpReserved` layout (Bug #259), C threads and `cthread`, the complete C reference with keyword/stdlib/library appendices, raster hooks and `extraSources`, and font files aligned to real REU bank boundaries (Bug #260); 18 C demos; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-13` | 2026-12-21 | the C sprite clone pair `csprdm1`/`csprdm2` and the C-versus-assembly optimisation guide; cc65 `CC_OPT` flags (`-O -Oi -Os -Or --register-space 16`) for every C source, the 16-byte `zeropage.s` register bank with `sp`/`c_sp` compatibility and `$02/$50` C windows, C task-mode flags and validation (`rerunnable`, `notEvictable`, `KF_REENTRANT` refused), the cursor-order fix for C `.tsk`s; 20 C demos; both REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-14` | 2026-12-22 | Linux/macOS build portability (`$PythonExe` in the build scripts, cc65's `none.lib` layout, the Python venv/pip path and py65's role in the docs); the GordonOS 6502 assembly Copilot skill; both REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
