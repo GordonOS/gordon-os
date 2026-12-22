@@ -9,7 +9,46 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the sixteenth preview.
+Latest release: `v1.2pr` — the seventeenth preview.
+
+---
+
+## v1.2pr — 2026-12-22 (preview release 17)
+
+Everything since `v1.2-preview-14`: Tier 1 of the C runtime size work — every C task
+binary is smaller, with no change to C program behaviour. The kernel is unchanged:
+`ver` still prints `v1.2pr`, `TASK_ABI` is still **9**, and both REU images are re-seeded.
+
+**C runtime size (Tier 1)**
+
+- the 20 C task binaries shrink from **78,701 B to 66,726 B (-11,975 B, 15.2%)**;
+  code bodies fall from 63,599 B to 53,152 B and fixup tables from 9,982 B to 8,454 B
+- argument setup is opt-in per task: `"args": true` in `tools/tasks.json` links `args.s`
+  for `hello` and `ctsk` (the only two with a parameterised `main`), while `main (void)`
+  tasks no longer carry the argv splitter. `cc-build.py` checks the preprocessed source
+  and refuses a `main` with parameters without the flag; the runtime calls `main`
+  directly and exposes `gos_argc`/`gos_argv` in `<gos.h>` (with `__argc`/`__argv`
+  aliases kept for compatibility)
+- `conv.s`, `charset.s` and `fp.s` are split into per-`.export` archive members, so a
+  task pulls only the converters, helpers and wrappers it calls; `fp.s`'s five shared
+  helpers stay in one member
+- the `zerobss` pass is gone: the linker writes the BSS zeros into the body and the
+  loader DMAs the whole body
+- the filesystem shims' repeated success/failure tails move into `src/clib/fsres.s`;
+  the `kReuDirEntry` shim no longer clobbers the entry-index low byte before the kernel call
+- `cc-build.py` parses the comments in `.vscode/settings.json` when finding cc65
+
+**Tests and documentation**
+
+- new `tests/py65/c_fsres.py` covers the filesystem shim result tails on success and
+  failure, and `tests/py65/c_demos.py` executes the remaining C demos (`ctime`, `cscreen`,
+  `cfs`, `cvol`, `cgfx`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`), so all 20
+  C demos now have execution tests
+- the C guides carry the `args` flag and `GOS_ARGS` define; the stack-budget figures and
+  `fp.s` split description are current, and [docs/c-vs-assembly.md](docs/c-vs-assembly.md)
+  has refreshed measurements
+- new [docs/plans/c-runtime-size.md](docs/plans/c-runtime-size.md) records the Tier 1
+  work and the Tier 2/3 roadmap; both REU images are re-seeded
 
 ---
 
@@ -1021,5 +1060,6 @@ so the tag and the banner agree.
 | `v1.2-preview-12` | 2026-12-21 | the rest of the C toolchain (experimental): hand-written 6502 `printf`/`sprintf`/`puts`/`atoi`/`fp.lib` wrappers, C overlays through `overlay.lib`, generic `zpReserved` layout (Bug #259), C threads and `cthread`, the complete C reference with keyword/stdlib/library appendices, raster hooks and `extraSources`, and font files aligned to real REU bank boundaries (Bug #260); 18 C demos; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-13` | 2026-12-21 | the C sprite clone pair `csprdm1`/`csprdm2` and the C-versus-assembly optimisation guide; cc65 `CC_OPT` flags (`-O -Oi -Os -Or --register-space 16`) for every C source, the 16-byte `zeropage.s` register bank with `sp`/`c_sp` compatibility and `$02/$50` C windows, C task-mode flags and validation (`rerunnable`, `notEvictable`, `KF_REENTRANT` refused), the cursor-order fix for C `.tsk`s; 20 C demos; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-14` | 2026-12-22 | Linux/macOS build portability (`$PythonExe` in the build scripts, cc65's `none.lib` layout, the Python venv/pip path and py65's role in the docs); the GordonOS 6502 assembly Copilot skill; both REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-15` | 2026-12-22 | Tier 1 C runtime size reduction: every C task binary smaller (78,701 -> 66,726 B, 15.2%); args opt-in and direct `main`, `conv`/`charset`/`fp` archive splits, `zerobss` removal, FS shim tail helper and `kReuDirEntry` fix; all 20 C demos execution-tested (`c_demos.py`/`c_fsres.py`); refreshed benchmark docs; both REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
