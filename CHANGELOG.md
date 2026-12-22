@@ -9,7 +9,50 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the eighteenth preview.
+Latest release: `v1.2pr` — the nineteenth preview.
+
+---
+
+## v1.2pr — 2026-12-22 (preview release 19)
+
+Everything since `v1.2-preview-16`: Tier 3 of the C runtime size work — more runtime
+helpers shared through `stdio.lib`, a compact assembly task startup, and smaller
+single-task runtime state. C syntax and program behaviour are unchanged; `ver` still
+prints `v1.2pr`, `TASK_ABI` is still **9**, and both REU images are re-seeded.
+
+**C runtime size (Tier 3)**
+
+- the 20 C task binaries shrink from **40,485 B to 37,128 B (-3,357 B, 8.3%)**; from
+  the original baseline **78,701 B -> 37,128 B (-41,573 B, 52.8%)**. Code bodies fall
+  from 30,707 B to 27,808 B and fixup tables with sentinels from 4,658 B to 4,200 B
+  (2,309 -> 2,080 fixups)
+- `stdio.lib` grows to **1,530 B / 6 pool pages / 118 fixups / 8 entries**: the charset
+  converters (`kCrtToScreen`, `kCrtToAscii`), the syscall wrapper (`kCrtSys`) and the
+  shared screen-name converter (`kCrtScrCommon`) join `printf`, `puts`, `malloc` and
+  `free`; all 20 C tasks declare `LIB_STDIO`, and `libc.spec`/`libc.s` route their C
+  names to the library stubs at `$0A76-$0A97`
+- `gos_data` moves to its own archive member (`gosdata.s`), `start.c` becomes
+  hand-written `start.s` with direct resident screen setup for `.tsk` tasks and a
+  tail-called exit path in `crt0.s`; `args.s` drops its duplicate argv separator test,
+  and `thread.s` stores each child's function pointer in a contiguous `thFn` table
+  instead of copying through `thJump`/`thFnLo`/`thFnHi`
+- the kernel gains two `stdio.lib` call rows (`kCrtSys` at `$0A92` and `kCrtScrCommon`
+  at `$0A95`, indices 62-63); `LIB_CALLS_USED` is 64, `gos.spec` covers 122 kernel
+  entries (8 unbound), and kernel free runs are 273 B across 34 pockets
+- `src/clib/conv_common.s` and `src/clib/gossys.s` are new library sources; the
+  charset/name conversion helpers and `gos_sys` are no longer linked into individual C
+  task bodies
+
+**Tests, tools and documentation**
+
+- all 11 C py65 tests passed after each step; `tests/py65/c_libmask.py`,
+  `c_charset.py`, `c_task_load.py`, `c_thread.py` and `c_demos.py` exercise the shared
+  helpers and startup changes; the complete three-shard py65 suite passed
+- `tools/cc-build.py --selftest` now runs 30 checks (including all shared libc bindings
+  and runtime-member imports); `gen-clib.py -Check` reports 122 kernel entries and 8
+  libc bindings
+- C guides, references, library docs/inventory, memory map, limits, pool-budget rows
+  and kernel tables updated; both REU images re-seeded
 
 ---
 
@@ -1112,5 +1155,6 @@ so the tag and the banner agree.
 | `v1.2-preview-14` | 2026-12-22 | Linux/macOS build portability (`$PythonExe` in the build scripts, cc65's `none.lib` layout, the Python venv/pip path and py65's role in the docs); the GordonOS 6502 assembly Copilot skill; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-15` | 2026-12-22 | Tier 1 C runtime size reduction: every C task binary smaller (78,701 -> 66,726 B, 15.2%); args opt-in and direct `main`, `conv`/`charset`/`fp` archive splits, `zerobss` removal, FS shim tail helper and `kReuDirEntry` fix; all 20 C demos execution-tested (`c_demos.py`/`c_fsres.py`); refreshed benchmark docs; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-16` | 2026-12-22 | Tier 2 C runtime size reduction: lazy shared `stdio.lib` (`printf`/`puts`/`malloc`/`free`, lib 14), generic fixed-ZP allocator, C-source library build path, `libc.spec` aliases and derived `LIB_STDIO` masks, py65 stdio loading, updated docs/tests/inventories and both REU images re-seeded; 20 C task binaries 66,726 -> 40,485 B (-39.3%, -48.6% from baseline); `ver` prints `v1.2pr` |
+| `v1.2-preview-17` | 2026-12-22 | Tier 3 C runtime size reduction: shared charset/syscall/name helpers in `stdio.lib` (1,530 B, 8 entries), compact assembly startup, thread/argv/exit compaction, updated docs/tests/inventories and both REU images re-seeded; 20 C task binaries 40,485 -> 37,128 B (-8.3%, -52.8% from baseline); `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
