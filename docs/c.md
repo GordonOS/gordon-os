@@ -154,10 +154,18 @@ cc65 V2.19 is found from `CC65_DIR` (or `CC65_BIN`) or `vs64.cc65InstallDir` in
 `.vscode/settings.json`. Set it once:
 
 - **VS Code**: put `"vs64.cc65InstallDir": "C:/tools/c64/cc65"` (Windows) or the path on
-  your machine (for example `/opt/cc65` or `/usr/local/bin`) in `.vscode/settings.json`.
+  your machine (for example `/opt/cc65`) in `.vscode/settings.json`.
   `tools/toolpaths.ps1` and `tools/cc-build.py` read the same key.
 - **Shell, Windows**: `$env:CC65_DIR='C:\tools\c64\cc65'`
-- **Shell, Linux/macOS**: `export CC65_DIR=/path/to/cc65` (the directory holding `cl65`/`bin`)
+- **Shell, Linux/macOS**: `export CC65_DIR=/path/to/cc65` (the directory holding `cl65` or
+  `bin/cl65`)
+
+The folder must also carry `none.lib` where `tools/cc-build.py` looks for it:
+`<dir>/lib/none.lib` or `<dir>/../lib/none.lib`. Debian/Ubuntu's `cc65` package keeps it
+in `/usr/share/cc65/lib`, so a path of `/usr/bin` fails with `none.lib not found beside
+/usr/bin` — build cc65 V2.19 from source into e.g. `~/tools/cc65` (the CI route) or make a
+shim folder with `bin/` symlinks and `lib/none.lib` pointing at the package's copy
+(quick-start.md → *cc65 on Linux*).
 
 ```
 python tools/cc-build.py                 # every C task in tools/tasks.json
@@ -263,13 +271,16 @@ Build one, both or the whole tree, then seed the REU image:
 
 ```bash
 # Windows: $env:CC65_DIR='C:\tools\c64\cc65'   (or set vs64.cc65InstallDir once)
+# Linux/macOS: export CC65_DIR=/path/to/cc65   (or set vs64.cc65InstallDir once)
 python tools/cc-build.py --only hello        # compile the .com only
 python tools/cc-build.py --only ctsk         # compile the .tsk only
 python tools/cc-build.py                     # every C task
 # seed both REU images (close VICE first; build-tasks.ps1 also records the
 # build stamp build-reu.ps1 requires and compiles every C task):
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-reu.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Windows
+pwsh -NoProfile -File tools/build-tasks.ps1                                  # Linux/macOS
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-reu.ps1     # Windows
+pwsh -NoProfile -File tools/build-reu.ps1                                    # Linux/macOS
 ```
 
 In VS Code, **F5 → Build & Launch with fresh REU** runs the same chain (kernel → *Build

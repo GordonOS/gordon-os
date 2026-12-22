@@ -43,16 +43,19 @@
     //   Linux/macOS: /usr/bin/ninja
     "vs64.ninjaExecutable": "",
 
-    // x64sc — VICE 3.10 or later (GTK3 build); older versions only have the
-    // removed -reuimagesize flag.
+    // x64sc — VICE 3.9 or later (GTK3 build); it must accept -reusize.
     //   Windows:     C:/Program Files/GTK3VICE-x.y-win64/bin/x64sc.exe
     //   Linux/macOS: /usr/bin/x64sc  (or the bundled gtk3vice/bin/x64sc)
     "vs64.viceExecutable": "C:/path/to/VICE/bin/x64sc",
 
     // cc65 INSTALL DIRECTORY — the folder holding bin/cl65 and bin/ca65 (the
     // C toolchain for the `lang: "c"` tasks, V2.19). Windows:
-    // C:/Tools/c64/cc65; Linux/macOS: /opt/cc65 or /usr/local/bin if cl65 is
-    // directly there. The env var CC65_DIR overrides it for ad-hoc runs.
+    // C:/Tools/c64/cc65; Linux/macOS: /opt/cc65 (a V2.19 source build).
+    // tools/cc-build.py also needs none.lib: it looks for <dir>/lib/none.lib
+    // and <dir>/../lib/none.lib. A Debian/Ubuntu `cc65` package keeps it in
+    // /usr/share/cc65/lib, so point at a source build or a shim folder that
+    // puts bin/ and lib/ together. The env var CC65_DIR overrides it for
+    // ad-hoc runs.
     "vs64.cc65InstallDir": "C:/Tools/c64/cc65",
 
     // Optional: extra VICE flags (vs64.viceArgs), appended to every VICE launch

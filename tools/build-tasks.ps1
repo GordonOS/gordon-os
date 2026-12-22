@@ -19,6 +19,11 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 
 . "$PSScriptRoot/host.ps1"                        # $PowerShellExe, $PythonExe
 
+if ($PythonExe -eq '') {
+    Write-Error "no Python 3 interpreter found - install one (python3 on Linux/macOS, python on Windows) or create the repo .venv"
+    exit 1
+}
+
 # Tripwire for the 24-bit REU FS offset (reuFsPtr): a copy/stash that drops the
 # bank byte cannot be caught by any .assert. See the script header.
 & "$PSScriptRoot/check-fs-offsets.ps1"
@@ -41,28 +46,28 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # duplicate is invisible until the day the two owners interleave -- then it reads
 # as a logic bug in whichever one is overwritten. The span comes from each label's
 # `// N bytes` comment.
-& python "$PSScriptRoot/check-zp-map.py"
+& $PythonExe "$PSScriptRoot/check-zp-map.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # The command encoder tables against the format's own generator: musedit builds a
 # pair from a mnemonic id and the operand, and gen-mus.py builds the same pair from
 # the format's definition. Nothing kept the two in step, so a table row could drift
 # and the only symptom would be a tune playing something the grid does not say.
-& python "$PSScriptRoot/check-mus-commands.py"
+& $PythonExe "$PSScriptRoot/check-mus-commands.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # The host walk model against what the editor actually drew. mus-sim.py's walk is
 # what the tunes and the docs are reasoned about with, and it is compared by hand
 # against a captured screen -- so a change to the walk, or to a tune, could drift
 # with nothing to say so. tools/fixtures holds the editor's own grid lines.
-& python "$PSScriptRoot/check-musedit-walk.py"
+& $PythonExe "$PSScriptRoot/check-musedit-walk.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Y is the index for every instance-buffer access, so setting it is half of the
 # access. A field half-converted to zero page -- the read moved, the store left
 # behind -- writes whatever Y happens to hold: the editor's text cursor stopped
 # advancing and the cursor's row byte was overwritten, and every other gate passed.
-& python "$PSScriptRoot/check-musedit-index.py"
+& $PythonExe "$PSScriptRoot/check-musedit-index.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Every kArg-block argument of an entry, at every call site. The block is shared
@@ -70,7 +75,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # kernel call's bytes as the rest -- which is how kSidPlay's start-jiffy pair was
 # left unset at four call sites and every tune began part-way in (bugs-archive.md #211).
 # The assembler cannot see it: the inputs are prose in the entry's header.
-& python "$PSScriptRoot/check-lib-call-args.py"
+& $PythonExe "$PSScriptRoot/check-lib-call-args.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Every library entry a task calls must be in that task's libMask. An undeclared
@@ -79,7 +84,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # filesys, and once the shell was evicted string.lib came back at refcount 0 and was
 # stranded for the session. The entry is only an address, so nothing but a source
 # scan can see the mismatch.
-& python "$PSScriptRoot/check-lib-declares.py"
+& $PythonExe "$PSScriptRoot/check-lib-declares.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # KickAssembler jar location - see tools/toolpaths.ps1
@@ -122,16 +127,6 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($CC65Dir -ne "") { $env:CC65_DIR = $CC65Dir }
 & $PythonExe (Join-Path $PSScriptRoot 'cc-build.py')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-# Build-time header gate: re-derive every field of every binary just written and
-# check the ABI invariants the loader would otherwise only discover at load time
-# -- trailer position, size identity, fixup bounds and ordering, the sentinel,
-# and zero padding. A header-layout change is a whole-tree event and fails
-# silently, so it is caught here rather than on the C64. See the script header.
-if ($PythonExe -eq '') {
-    Write-Error "no Python 3 interpreter found - install one, or create the repo .venv, to run tools/check-task-headers.py"
-    exit 1
-}
 
 # Generated-table gate: the C bindings. src/clib/gos.spec is the one table of what a C task
 # can call, and gen-clib.py writes gos.s and include/gordonos.h from it. A spec row that
@@ -183,6 +178,11 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $PythonExe (Join-Path $PSScriptRoot 'check-mus-timing.py')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# Build-time header gate: re-derive every field of every binary just written and
+# check the ABI invariants the loader would otherwise only discover at load time
+# -- trailer position, size identity, fixup bounds and ordering, the sentinel,
+# and zero padding. A header-layout change is a whole-tree event and fails
+# silently, so it is caught here rather than on the C64. See the script header.
 & $PythonExe (Join-Path $PSScriptRoot 'check-task-headers.py') --quiet
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

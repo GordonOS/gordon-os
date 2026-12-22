@@ -12,8 +12,13 @@ $ErrorActionPreference = "Stop"
 
 Set-Location (Split-Path -Parent $PSScriptRoot)   # project root (tools/..)
 
-. "$PSScriptRoot/host.ps1"                        # $PowerShellExe, $PathSep
+. "$PSScriptRoot/host.ps1"                        # $PowerShellExe, $PythonExe, $PathSep
 . "$PSScriptRoot/toolpaths.ps1"                   # machine paths: $NinjaExe
+
+if ($PythonExe -eq "") {
+    Write-Error "no Python 3 interpreter found - install one (python3 on Linux/macOS, python on Windows) or create the repo .venv"
+    exit 1
+}
 
 # Tripwire for the 24-bit REU FS offset (reuFsPtr): a copy/stash that drops the
 # bank byte cannot be caught by any .assert. See the script header.
@@ -51,12 +56,12 @@ if ($LASTEXITCODE -ne 0) {
     & "$PSScriptRoot/verify-inventory-docs.ps1"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
-& python "$PSScriptRoot/check-version.py"
+& $PythonExe "$PSScriptRoot/check-version.py"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # The C bindings cover every kernel entry, library call row and syscall; a new
 # jump-table entry without a binding (or a stale generated gos.s/gordonos.h) is a
 # kernel-change mistake, so it fails here rather than at the task build or in CI.
-& python "$PSScriptRoot/gen-clib.py" -Check
+& $PythonExe "$PSScriptRoot/gen-clib.py" -Check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $ninjaFile = Join-Path (Get-Location) "build/build.ninja"
@@ -85,7 +90,7 @@ if (-not (Test-Path $ninjaFile)) {
         throw "KickAssembler wrote no build/main.sym - the flags in tools/build-kernel.ps1 no longer match the generated rule"
     }
     # The kernel's labels for the VICE monitor (build-labels/gordon-os.vs, -moncommands).
-    & python "$PSScriptRoot/gen-vice-labels.py"
+    & $PythonExe "$PSScriptRoot/gen-vice-labels.py"
     exit $LASTEXITCODE
 }
 
@@ -121,5 +126,5 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # monitor shows names and takes `break .switchTask`. Derived from build/main.sym,
 # which both routes write, so neither the generated rule nor the flags change. Not
 # in build/: VS64 cleans that folder when it rebuilds with its own rules.
-& python "$PSScriptRoot/gen-vice-labels.py"
+& $PythonExe "$PSScriptRoot/gen-vice-labels.py"
 exit $LASTEXITCODE

@@ -15,11 +15,11 @@
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
 | **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
-| **cc65** | V2.19 | the host C toolchain (`cl65`/`ca65`/`ld65`), used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`; CI builds the pinned source tarball's binaries and `none.lib` libraries into `.tools/cc65`); see the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
+| **cc65** | V2.19 | the host C toolchain (`cl65`/`ca65`/`ld65`), used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`; CI builds the pinned source tarball's binaries and `none.lib` libraries into `.tools/cc65`). `cc-build.py` needs `none.lib` at `<dir>/lib/none.lib` or `<dir>/../lib/none.lib` — a Debian/Ubuntu `cc65` package puts it in `/usr/share/cc65/lib`, so build from source or make a shim folder (quick-start.md → *cc65 on Linux*); see the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
-| **Python** | 3.12+ in `.venv` | the generator, gate and publish tools (CI builds and tests on 3.12, so a stdlib call newer than that fails the pull request) |
+| **Python** | 3.12+ in `.venv` | the generator, gate, C-build and publish tools (CI builds and tests on 3.12, so a stdlib call newer than that fails the pull request); Debian/Ubuntu needs the `python3-venv` package for `python3 -m venv` |
 | **PowerShell** | 5.1 | every script under `tools/` |
 
 Two facts shape everything else:
@@ -34,7 +34,7 @@ Two facts shape everything else:
   `tools/kick.ps1`, so a failed `.assert` fails the build whichever one ran.
 - **Nothing is bundled.** Every tool location is read at build time from
   `.vscode/settings.json`, which is gitignored, or from the `KICKASS_JAR` /
-  `JAVA_EXE` / `NINJA_EXE` / `VICE_EXE` / `CC65_DIR` environment variables that stand in for it —
+  `JAVA_EXE` / `NINJA_EXE` / `VICE_EXE` / `VICE_ARGS` / `CC65_DIR` environment variables that stand in for it —
   which is how CI builds without a settings file.
 
 ```mermaid
@@ -57,10 +57,11 @@ not tied to a window manager -- and it is the ONLY supported way to drive VICE: 
 its header for why a keystroke sent to the window cannot reach GordonOS.
 
 Per-OS install commands for every prerequisite — VS Code + VS64, Java,
-KickAssembler, VICE and PowerShell 7 — are in
+KickAssembler, cc65, VICE, Python and PowerShell 7 — are in
 [quick-start.md](quick-start.md) → *Option 2: Build from source* → *Prerequisites*.
-VICE on Debian/Ubuntu has one extra trap (the distro package ships no C64 ROMs);
-the same section covers it.
+VICE on Debian/Ubuntu has one extra trap (the distro package ships no C64 ROMs), and
+cc65 has another (the distro package's `none.lib` is not beside `cl65`); the same
+section covers both.
 
 ---
 
@@ -89,10 +90,12 @@ Copy-Item .vscode\settings.json.sample .vscode\settings.json    # Windows
 | `vs64.javaExecutable` | the Java executable that runs it (`.../bin/java.exe`, or `/usr/bin/java`) |
 | `vs64.ninjaExecutable` | leave blank to use the Ninja bundled in the VS64 extension; otherwise a `ninja`/`ninja.exe` path |
 | `vs64.viceExecutable` | `x64sc.exe`/`x64sc` from a VICE 3.9+ GTK3 install |
+| `vs64.cc65InstallDir` | the cc65 folder holding `bin/cl65` (or `cl65`), with `none.lib` at `lib/none.lib` or `../lib/none.lib` — for the C tasks |
+| `vs64.viceArgs` | optional extra VICE flags, e.g. `-directory` for the C64 ROMs |
 
 `tools/toolpaths.ps1` is the one reader of that file; the VS64 extension reads the
-same keys to assemble and launch. `VICE_EXE` / `KICKASS_JAR` / `JAVA_EXE` / `NINJA_EXE`
-environment variables override it for ad-hoc runs.
+same keys to assemble and launch. `VICE_EXE` / `VICE_ARGS` / `KICKASS_JAR` / `JAVA_EXE` /
+`NINJA_EXE` / `CC65_DIR` environment variables override it for ad-hoc runs.
 
 > **The trap:** a missing settings file makes every path come out **empty**, so the
 > first build stops with `KickAss.jar not found at:` and no path after it. That message
@@ -119,13 +122,19 @@ python -m venv .venv      # Windows
 
 `.venv` is gitignored. Three things are needed beyond the standard library — **Pillow**
 (`img2bnr.py`, `img2pic.py`, `gen-anim.py`), the **FFmpeg** that `gen-anim.py` extracts a
-film's frames with, and **py65** for `dis6502-linear.py` (the disassembler cross-check —
+film's frames with, and **py65** for the py65 test suite (`tests/run_py65.py`), the cycle
+measurements (`measure-cycles.py`) and `dis6502-linear.py` (the disassembler cross-check —
 `dis6502.py` and `scan-prg.py` use the standard library only) — so install them into the
 venv once:
 
 ```bash
 python -m pip install Pillow imageio-ffmpeg py65
 ```
+
+On Debian/Ubuntu the interpreter package ships no `pip` and no `ensurepip` (PEP 668 also
+refuses system-wide installs): install `python3-venv` first, then create `.venv` as above
+and use its `pip`/`python` — or call `.venv/bin/python` / `.venv/bin/pip` directly,
+without activating.
 
 `imageio-ffmpeg` is the recommended FFmpeg because it **vendors a static binary**: there
 is no system package to install and nothing to add to `PATH`. A machine that already has
@@ -935,6 +944,9 @@ repo, commits and pushes. `-SkipPush` commits without pushing.
 | Symptom | Cause |
 |---|---|
 | `KickAss.jar not found at:` with an **empty** path | `.vscode/settings.json` is missing — copy the sample (section 2) |
+| `cc-build: cc65 not found ...` | cc65 is not installed, or neither `CC65_DIR` nor `vs64.cc65InstallDir` points at it (the path may name the cc65 root or its `bin`, and must hold `cl65`) |
+| `cc-build: none.lib not found beside ...` | the cc65 folder has no `lib/none.lib` and no `../lib/none.lib` — a Debian/Ubuntu `cc65` package keeps it in `/usr/share/cc65/lib`; build V2.19 from source or make a `bin/`+`lib/` shim folder (quick-start.md → *cc65 on Linux*) |
+| `python3: No module named pip`, or `No module named py65` | Debian/Ubuntu ships no `pip` outside a venv: install `python3-venv`, create `.venv` and install Pillow / imageio-ffmpeg / py65 into it (section 2) |
 | `VICE not found at: ... (vs64.viceExecutable)` | the same file, with a path set but wrong |
 | VICE starts and vanishes in a moment (F5 looks like it does nothing) | VICE cannot load its C64 ROMs — it exits with `Couldn't load kernal ROM`. Debian/Ubuntu's `vice` is `+dfsg` and ships none: install them where VICE looks (`~/.local/share/vice/C64/`) or pass `-directory` via `vs64.viceArgs` (quick-start.md → *Prerequisites*). VS Code running as a **snap** also hides `~/.local/share/vice` because its `XDG_DATA_HOME` is redirected, so the same failure is likely there |
 | `Missing build/build.ninja` | the project has not been generated by VS64 yet (`build/` is gitignored) |

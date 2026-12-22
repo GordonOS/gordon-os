@@ -367,9 +367,11 @@ boot.
 | [KickAssembler](http://www.theweb.dk/KickAssembler/) | v5.25 | 6502 assembler |
 | [cc65](https://cc65.github.io) | V2.19 | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`) |
 | [VICE](https://vice-emu.sourceforge.io) | 3.9+ (GTK3) | C64 emulator with REU support |
-| [Python](https://www.python.org/) | 3.9+ | The generator and publish tools: `gen-corpus.py`, `gen-mus.py`, `gen-sprites.py`, `gen-ui.py`, `img2bnr.py`, `img2pic.py`, `gen-anim.py`, `scan-history.py`, `publish.py` |
+| [Python](https://www.python.org/) | 3.12+ | The generator, gate, C-build and publish tools: `gen-corpus.py`, `gen-mus.py`, `gen-sprites.py`, `gen-ui.py`, `img2bnr.py`, `img2pic.py`, `gen-anim.py`, `scan-history.py`, `cc-build.py`, `publish.py` |
 | Pillow | any current | Python imaging, for `img2pic.py` / `img2bnr.py` / `gen-anim.py` |
+| py65 | any current | The py65 test suite, `measure-cycles.py` and `dis6502-linear.py` |
 | An FFmpeg | any current | Extracting an animation's frames — **only** for the film workflow, never for the build. Easiest is `pip install imageio-ffmpeg`, which vendors one |
+| [PowerShell](https://github.com/PowerShell/PowerShell) | 7 (`pwsh`) on Linux/macOS; 5.1 built in on Windows | Every script under `tools/` |
 | Ninja | Included with VS64 | Build system |
 
 The Python tools run from a virtualenv in the repo root (`.venv`, gitignored):
@@ -380,8 +382,14 @@ then activate it and install their packages:
 python -m pip install Pillow imageio-ffmpeg py65
 ```
 
+On Debian/Ubuntu install `python3-venv` first (`python3 -m venv` needs it, and the
+system interpreter has no `pip`); once activated, `python`/`pip` are the venv's own.
+Keep cc65 to the V2.19 source tree (or a `bin/`+`lib/` shim folder): `tools/cc-build.py`
+looks for `none.lib` beside it, while the Debian/Ubuntu `cc65` package puts it in
+`/usr/share/cc65/lib`.
+
 Per-OS install commands for every tool above — including **PowerShell 7**, which
-the build scripts need on Linux/macOS — are in
+the build scripts need on Linux/macOS, and the cc65 layout note — are in
 **[docs/quick-start.md](docs/quick-start.md)** → *Option 2: Build from source* →
 *Prerequisites*.
 

@@ -64,8 +64,11 @@ folder in VS Code once (VS64 generates `build/build.ninja`), then:
 
 1. VS Code + the **VS64** extension (it generates `build/build.ninja`, which every
    kernel build needs), a JDK (8+; tested with 26), **KickAssembler 5.25**, **cc65
-   V2.19** (for the C tasks), **VICE 3.9+**, Ninja, and PowerShell 7 — or Windows
-   PowerShell 5.1 on Windows.
+   V2.19** (for the C tasks), **VICE 3.9+**, Ninja, Python 3.12+ in a `.venv`
+   (Pillow, py65) and PowerShell 7 — or Windows PowerShell 5.1 on Windows.
+   On Linux/macOS, Debian/Ubuntu need `python3-venv` for the venv, and cc65 must be
+   a V2.19 source build or a `bin/`+`lib/` shim folder — see docs/quick-start.md →
+   *Option 2: Build from source*.
 2. `cp .vscode/settings.json.sample .vscode/settings.json` and edit the five
    `vs64.*` paths (including `vs64.cc65InstallDir` for cc65). Without it the first
    build stops with `KickAss.jar not found at:` (an empty path — the settings file

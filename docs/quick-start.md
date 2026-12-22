@@ -55,24 +55,33 @@ through `.vscode/settings.json` (Step 1). Install:
 | VS Code + **VS64** (`rosc.vs64`) | the build task, the F5 flows, and the bundled Ninja | Extensions view, or `code --install-extension rosc.vs64` | same |
 | **Java** (8+; any recent runtime, tested with 26) | running KickAssembler | Adoptium Temurin, <https://adoptium.net> | Debian/Ubuntu: `sudo apt install default-jre-headless`; macOS: `brew install --cask temurin` |
 | **KickAssembler** v5.25+ | the 6502 assembler | download the zip from <http://theweb.dk/KickAssembler/>, extract to e.g. `C:\Tools\KickAssembler` | download the zip, extract to e.g. `~/tools/KickAssembler` |
-| **cc65** V2.19 | the C tasks (`tools/cc-build.py`, `src/clib/`) | snapshot from <https://cc65.github.io> or the source tarball, e.g. `C:\tools\c64\cc65`; set `vs64.cc65InstallDir` in `.vscode/settings.json` or `CC65_DIR` | the same (build from the source tarball or your package manager); set `vs64.cc65InstallDir` or `CC65_DIR=/path/to/cc65` (the directory containing `cl65`/`bin`) |
+| **cc65** V2.19 | the C tasks (`tools/cc-build.py`, `src/clib/`) | snapshot from <https://cc65.github.io> or the source tarball, e.g. `C:\tools\c64\cc65`; set `vs64.cc65InstallDir` in `.vscode/settings.json` or `CC65_DIR` | build the V2.19 source tarball (see the cc65 note below) or use a shim folder over a distro package; set `vs64.cc65InstallDir` or `CC65_DIR=/path/to/cc65` (the folder holding `cl65` or `bin/cl65`, with `none.lib` at `lib/none.lib` or `../lib/none.lib`) |
 | **VICE** 3.9+ (GTK3) | running the result | GTK3 VICE zip from <https://vice-emu.sourceforge.io> | Debian/Ubuntu: `sudo apt install vice` (see the ROM note below); macOS: `brew install vice` or the release from <https://vice-emu.sourceforge.io> |
 | **PowerShell 7** (`pwsh`) | the build scripts | built in (Windows PowerShell 5.1) | Debian/Ubuntu: `sudo apt install powershell` (Microsoft repo — see below) or the release `.deb`; macOS: `brew install --cask powershell` |
-| **Python 3** | `gen-*.py`, `check-task-headers.py`, publish | <https://www.python.org> (command `python`) | usually already present (command `python3`) |
+| **Python 3** (3.12+) | `gen-*.py`, `check-task-headers.py`, `tools/cc-build.py`, the gates, publish | <https://www.python.org> (command `python`) | usually already present (command `python3`); Debian/Ubuntu also needs `sudo apt install python3-venv` for `.venv` |
 | **FFmpeg** | extracting an animation's frames for `tools/gen-anim.py` — **not needed for the build** | `python -m pip install imageio-ffmpeg` in the venv (**no separate install** — the package vendors a static FFmpeg), or `winget install Gyan.FFmpeg` | `python -m pip install imageio-ffmpeg` in the venv (same), or `brew install ffmpeg` / `sudo apt install ffmpeg` |
 
 Ninja needs no install: it ships inside the VS64 extension, and
 `tools/toolpaths.ps1` picks up the bundled copy automatically (or set
-`vs64.ninjaExecutable` for a custom one). Python is only needed for the task
-build's header check and the asset generators; the kernel build alone does not
-use it.
+`vs64.ninjaExecutable` for a custom one). Python is needed for the task build's
+header check, the C-task builder (`tools/cc-build.py`), the gates and the asset
+generators; the kernel build alone does not use it.
 
-The Python generators need **Pillow**, frame extraction needs an **FFmpeg**, and the
-disassembler cross-check needs **py65**:
+The Python generators need **Pillow**, frame extraction needs an **FFmpeg**, and **py65**
+runs the cycle measurements (`tools/measure-cycles.py`), the py65 test suite and the
+disassembler cross-check. Create the virtualenv first (the build scripts prefer it), then
+install into it:
 
 ```bash
-python -m pip install Pillow imageio-ffmpeg py65   # once, in the activated venv
+python3 -m venv .venv                             # Linux/macOS (python -m venv .venv on Windows)
+source .venv/bin/activate                         # Windows: .venv\Scripts\Activate.ps1
+python -m pip install Pillow imageio-ffmpeg py65  # once, in the activated venv
 ```
+
+Recent Debian/Ubuntu Python installations ship **no `pip`** (`python3 -m pip` fails with
+`No module named pip`, and PEP 668 refuses system-wide installs), so install
+`python3-venv`, create `.venv` as above and use its `pip` (or `.venv/bin/pip` /
+`.venv/bin/python` directly, without activating).
 
 `imageio-ffmpeg` is the recommended route because it **vendors a static FFmpeg** — there is
 nothing to install system-wide, no `PATH` to edit, and no administrator prompt. `Pillow` is
@@ -115,6 +124,24 @@ If the repository has no `powershell` package for your release, install the
 > **Symptom to know:** with no ROMs VICE starts and dies in milliseconds, so the
 > F5 session looks like it does nothing. development.md → section 10
 > (*Troubleshooting*) lists it.
+
+> **cc65 on Linux.** `tools/cc-build.py` needs `none.lib` beside the compiler: it looks
+> for `<cc65Dir>/lib/none.lib` and `<cc65Dir>/../lib/none.lib` (a `vs64.cc65InstallDir`
+> may name the cc65 root or its `bin`). Debian/Ubuntu's `cc65` package (2.19) puts
+> `cl65` in `/usr/bin` and `none.lib` in `/usr/share/cc65/lib`, so pointing
+> `vs64.cc65InstallDir` at `/usr/bin` fails with
+> `cc-build: none.lib not found beside /usr/bin`. Either build the pinned V2.19 source
+> tarball like CI (`sudo apt install build-essential`, unpack
+> <https://github.com/cc65/cc65/archive/refs/tags/V2.19.tar.gz> and `make bin lib` into
+> e.g. `~/tools/cc65`), or keep the distro package and make a shim folder:
+>
+> ```bash
+> mkdir -p ~/tools/cc65/bin ~/tools/cc65/lib
+> ln -s /usr/bin/{cc65,ca65,cl65,ld65,ar65} ~/tools/cc65/bin/
+> ln -s /usr/share/cc65/lib/none.lib ~/tools/cc65/lib/none.lib
+> ```
+>
+> then set `vs64.cc65InstallDir` (or `CC65_DIR`) to `~/tools/cc65`.
 
 **Step 0 — clone and open the folder.** `git clone https://github.com/GordonOS/gordon-os.git`,
 then open the folder in VS Code once so the **VS64** extension generates
@@ -196,8 +223,8 @@ On Windows, run those two with `powershell -NoProfile -ExecutionPolicy Bypass -F
 > **Tool paths live in `.vscode/settings.json`** (which is gitignored — copy
 > `.vscode/settings.json.sample` if you have not, see Step 1 above).
 > `tools/toolpaths.ps1` reads that file and nothing else; the VS64 extension
-> reads the same keys to assemble and launch. Env vars `VICE_EXE` /
-> `KICKASS_JAR` / `JAVA_EXE` override it for ad-hoc runs.
+> reads the same keys to assemble and launch. Env vars `VICE_EXE` / `VICE_ARGS` /
+> `KICKASS_JAR` / `JAVA_EXE` / `NINJA_EXE` / `CC65_DIR` override it for ad-hoc runs.
 
 ### Building dynamic task binaries (fixup generation)
 

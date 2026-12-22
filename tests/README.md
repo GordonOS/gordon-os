@@ -15,20 +15,24 @@ check the build itself; these tests check behaviour.
 
 **The py65 tests run in CI** (`.github/workflows/build.yml`, a three-job matrix, one
 share of the tests per job), against the build each job has just made, so a broken
-routine cannot reach a pull request as a green one. The VICE drivers do not: they
-need an emulator binary, its ROMs and a window.
+routine cannot reach a pull request as a green one. The headless VICE smoke session
+runs nightly under `xvfb-run` (`.github/workflows/vice.yml`); the interactive VICE
+drivers need an emulator binary, its ROMs and a window, so they are local only.
 
 ## Before you run them
 
-1. `.venv` on `PATH` (it has py65), as for the build:
-   `$env:PATH = "$PWD\.venv\Scripts;$env:PATH"` (PowerShell) or
-   `export PATH="$PWD/.venv/Scripts:$PATH"` (Git Bash).
+1. A `.venv` with py65 (see [docs/development.md](../docs/development.md) → *One-time
+   setup*), on `PATH` or invoked directly:
+   `$env:PATH = "$PWD\.venv\Scripts;$env:PATH"` (Windows PowerShell),
+   `export PATH="$PWD/.venv/bin:$PATH"` (Linux/macOS; Git Bash on Windows uses
+   `Scripts`), or just run `.venv/bin/python tests/run_py65.py`.
 2. A current build: `tools/build-kernel.ps1`, then `tools/build-tasks.ps1`.
 3. For VICE, a scratch REU image built from that build. **Never boot the tracked
    `reu/REU.bin` or `reu/REU-C64U.bin`.** Build an image under `temp/`:
 
-   ```powershell
-   powershell -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin
+   ```bash
+   pwsh -NoProfile -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin                       # Linux/macOS
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin   # Windows
    ```
 
    The VICE scripts boot a copy of the image you name (in `temp/vicetest/`), so the
