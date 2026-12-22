@@ -16,15 +16,15 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **307 bytes across 34 pockets** |
+| Free space in the kernel's address space | **285 bytes across 34 pockets** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
-| Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 42 (`$0A76-$0A9F`, the tail of `init`) and 31 (`$527F-$529D`, the loader's growth run); the kernel core's own growth room is 24 bytes (`$0F72-$0F89`) |
+| Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 31 (`$527F-$529D`, the loader's growth run) and 20 (`$0A8C-$0A9F`, the tail of `init` after the `stdio.lib` stubs); the kernel core's own growth room is 24 bytes (`$0F72-$0F89`) |
 | The `$ECDC-$FC3E` code chain's growth room | **3 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
 
-The space is spent on features, not on waste: **110 jump-table entries**, **213
-documented call addresses**, fourteen libraries, 14 syscalls, a dynamic loader,
+The space is spent on features, not on waste: **116 jump-table entries**, **229
+documented call addresses**, fifteen libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
 
@@ -222,15 +222,15 @@ paid once per sprite, not once per frame.
 
 | | |
 |---|---|
-| Library **ids** available | **16** (`MAX_LIBS`), ids 0-12 in use |
-| Library **call indices** available | **84** (`LIB_CALLS`), **56 in use** (0-55) — the tables end flush against the first pinned address below them, and indices 56-83 are the `.fill` inside them |
-| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 28 free |
+| Library **ids** available | **16** (`MAX_LIBS`), ids 0-14 in use |
+| Library **call indices** available | **84** (`LIB_CALLS`), **60 in use** (0-59) — the tables end flush against the first pinned address below them, and indices 60-83 are the `.fill` inside them |
+| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are 24 free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
 | `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BC2`, with `libStubsEnd` asserted `<= $1C58` (`screen.lib`'s name takes `$1C58-$1C62`, `kJoyCall`'s entry and name `$1C63-$1C6D`) — the tail `$1BC3-$1C57` is **149 bytes**, a large free run a new kernel helper can live in |
 
 The cap counts **calls**, not libraries, and it is independent of eager vs lazy:
 `libEager` only decides *when* a library loads, while an index is consumed per
-call either way. The **ids** are not the constraint — 16 exist and 13 are in use,
+call either way. The **ids** are not the constraint — 16 exist and 14 are in use,
 so a library can be declared long before its calls fit.
 
 Related limits that follow from the same squeeze:
@@ -539,13 +539,13 @@ Performance and Space plan closed without starting that are still open.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (307B / 34 pockets) | put new capability in a library; reuse the calls that exist (110 published entries, 54 of them library calls); a resident addition is a planned relocation |
+| Kernel address space tight (285B / 34 pockets) | put new capability in a library; reuse the calls that exist (116 published entries, 60 of them library calls); a resident addition is a planned relocation |
 | Pool is 28.75 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
 | 8 sprite slots, one 512-byte art run, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |
 | Sprite/bitmap work only while displayed | `kSwitchView` first; the kernel swaps per-task state for you |
-| Call-index space 54 of 84 used | a new call costs one byte in each table; a multi-call library can still use a dispatcher entry (`kFpCall` pattern) |
+| Call-index space 60 of 84 used | a new call costs one byte in each table; a multi-call library can still use a dispatcher entry (`kFpCall` pattern) |
 | Library load can fail on a starved pool | keep the libraries you need held (`kLibHold` mask); keep hot paths on resident calls |
 | No memory protection; `BRK` is the one fault caught | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
 | 4 semaphores, no signals, blocking calls stick | sleep instead of spinning; semaphores for mutexes; a thread child for a second activity |

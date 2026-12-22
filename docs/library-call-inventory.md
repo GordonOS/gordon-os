@@ -9,10 +9,10 @@
 
 ## Methodology
 
-**Scope: library calls only, not the resident kernel.** GordonOS's 14
+**Scope: library calls only, not the resident kernel.** GordonOS's 15
 lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
 `gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult`,
-`overlay`) expose their calls through the **same**
+`overlay`; plus `stdio.lib` built from `src/clib/printf.s`, `puts.s`, `heap.s` and a private `charset.s`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -41,8 +41,11 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
 - `overlay.lib`'s two entries (`kOvInit`/`kOvChange`) are `jsr libLazy` stubs in
   the pocket below the library descriptors at `$CCFA`, with the library's name
   string after them.
+- `stdio.lib`'s four entries (`kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`)
+  are `jsr libLazy` stubs at `$0A76-$0A81`, with the library's name string after
+  them.
 
-This gives **56 library call entry points** across the 14 libraries.
+This gives **60 library call entry points** across the 15 libraries.
 
 **Finding call sites.** Same recipe as the kernel doc: for each of those
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
@@ -58,19 +61,21 @@ call entry (`kName: jsr libLazy`) does not match a call to `kName`, so every
 `libTrap` fail-safe is a shared "you forgot to declare this library" trap,
 not a per-call trampoline.
 
-No library-call aliases exist (checked the same `.const <name> = k[A-Z]...`
-sweep as the kernel doc — the two aliases it found, `syscall` and
-`csrBoth`, are both resident-kernel names, not library ones).
+No assembly-task library-call aliases exist (checked the same `.const <name> =
+k[A-Z]...` sweep as the kernel doc — the two aliases it found, `syscall` and
+`csrBoth`, are both resident-kernel names, not library ones). The C binding
+table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
+`_malloc` and `_free` to the four `stdio.lib` entries for C tasks.
 
 ## Summary
 
-- 14 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 56 call entry points
+- 15 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 60 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full —
-  and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`.
-- 47 of them have at least one call site in the current source tree; 9 have
+  and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's four at `$0A76-$0A81`.
+- 47 of them have at least one call site in the current source tree; 13 have
   none.
 - **348 total call sites** found across `src/`.
 
@@ -92,6 +97,7 @@ sweep as the kernel doc — the two aliases it found, `syscall` and
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 25 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 | [`overlay.lib`](#overlaylib) | lib 13, lazy | 2 | 3 |
+| [`stdio.lib`](#stdiolib) | lib 14, lazy | 4 | 0 |
 
 ## time.lib
 
@@ -925,3 +931,38 @@ No current call sites.
 | File | Calls |
 |---|---:|
 | `src/tasks/overlay.inc` | 1 |
+
+## stdio.lib
+
+*lib 14, lazy — source: `src/clib/printf.s`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kCrtFree`](#kcrtfree) | `$0A7F` | 0 | 0 | Shared C runtime `free`: release a non-NULL block through the resident `kFree`. |
+| [`kCrtMalloc`](#kcrtmalloc) | `$0A7C` | 0 | 0 | Shared C runtime `malloc`: page-round the request and allocate through the resident `kMalloc`. |
+| [`kCrtPrintf`](#kcrtprintf) | `$0A76` | 0 | 0 | Shared C runtime `printf` formatter, over the resident `kPrintChar`/`kNewline` with a private screen converter and the fixed `CRT_ZP` state. |
+| [`kCrtPuts`](#kcrtputs) | `$0A79` | 0 | 0 | Shared C runtime `puts`, printing an ASCII string and newline through the resident `kPrintChar`/`kNewline` with the library's private screen converter. |
+
+### kCrtFree
+
+`$0A7F` — Shared C runtime `free`: release a non-NULL block through the resident `kFree`.
+
+No call sites in the current source tree.
+
+### kCrtMalloc
+
+`$0A7C` — Shared C runtime `malloc`: page-round the request and allocate through the resident `kMalloc`.
+
+No call sites in the current source tree.
+
+### kCrtPrintf
+
+`$0A76` — Shared C runtime `printf` formatter, over the resident `kPrintChar`/`kNewline` with a private screen converter and the fixed `CRT_ZP` state.
+
+No call sites in the current source tree.
+
+### kCrtPuts
+
+`$0A79` — Shared C runtime `puts`, printing an ASCII string and newline through the resident `kPrintChar`/`kNewline` with the library's private screen converter.
+
+No call sites in the current source tree.

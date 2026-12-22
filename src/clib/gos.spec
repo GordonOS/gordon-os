@@ -167,3 +167,9 @@ kIpcPick            shim   LIB_IPC  int __fastcall__ kIpcPick(unsigned char chan
 kOvInit             shim   LIB_OVERLAY  unsigned char kOvInit(void *block);
 kOvChange           shim   LIB_OVERLAY  unsigned char __fastcall__ kOvChange(unsigned char overlay, void *block);
 kFpCall             shim   LIB_FP  unsigned __fastcall__ kFpCall(unsigned char opcode); /* A = result/error, X = status (0 ok, 1 error) */
+
+# --- stdio.lib (lib 14, lazy; shared C runtime C-ABI entries) ---
+kCrtPrintf          unbound LIB_STDIO  C runtime C-ABI entry; bound to printf by src/clib/libc.spec
+kCrtPuts            unbound LIB_STDIO  C runtime C-ABI entry; bound to puts by src/clib/libc.spec
+kCrtMalloc          unbound LIB_STDIO  C runtime C-ABI entry; bound to malloc by src/clib/libc.spec
+kCrtFree            unbound LIB_STDIO  C runtime C-ABI entry; bound to free by src/clib/libc.spec

@@ -180,6 +180,17 @@
 .const kSidPlay         = $FF7E
 .const kSidHush         = $FF81
 
+//  stdio.lib (lib 14, lazy) -- the shared C runtime's call entries. They sit in
+//  the free tail of init's area at $0A76 (src/main.asm), below the fine-scroll
+//  tables ($0AA0). The entries are C-ABI: cc65 tasks call them through the
+//  generated libc aliases (`_printf := kCrtPrintf`, `_puts := kCrtPuts`,
+//  `_malloc := kCrtMalloc`, `_free := kCrtFree`), and their stack arguments
+//  are untouched by libLazy.
+.const kCrtPrintf       = $0A76
+.const kCrtPuts         = $0A79
+.const kCrtMalloc       = $0A7C
+.const kCrtFree         = $0A7F
+
 //  ipc.lib (lib 6, lazy) -- the inter-process byte channels. Same story as
 //  sid.lib's pair: the $E000 table is full, so these two 3-byte entries live in
 //  the $FF7E pocket, after the sid pair. See

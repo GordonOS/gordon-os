@@ -105,7 +105,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$0200-$03FF` | 512B | sprite slots 0-7 | 8 × 64B VIC sprite data blocks (`$0200 $0240 $0280 $02C0 $0300 $0340 $0380 $03C0`), slot N at `$0200` + 64 × N. All eight are ordinary task sprites — fixed, not allocated. EhBASIC's page-2 variables (`ccflag`..`vec_sv`, the input buffer `ibuffs`) are labels in `basic`'s own image (`eb2Block`) |
 | `$0400-$07FF` | 1KB | | Bitmap video matrix (VIC-II reads this during bitmap mode) |
 | `$0801-$080C` | 12B | | BASIC loader `"10 SYS 2064"` |
-| `$0810-$0EAA` | ~1.7KB | | **Kernel core part 1**: init (`$0810-$0A75`, including `dlFindMaster`, then 42B free to `$0A9F`), the fine-scroll tables (`$0AA0-$0AC7`) and `osName`/`osVersion` (`$0AD0-$0AE4`), then the scheduler + irq + the syscall dispatcher and its jump table (`$0AE5-$0EAA`), of which `kbAnyKey` is `$0E5B` and `reuDma8` `$0E69`; `reuDma8` splits an 8-byte glyph read that crosses a bank top into two transfers, with the bank passed in A |
+| `$0810-$0EAA` | ~1.7KB | | **Kernel core part 1**: init (`$0810-$0A75`, including `dlFindMaster`), `stdio.lib`'s stubs/name (`$0A76-$0A8B`), then 20B free to `$0A9F`, the fine-scroll tables (`$0AA0-$0AC7`) and `osName`/`osVersion` (`$0AD0-$0AE4`), then the scheduler + irq + the syscall dispatcher and its jump table (`$0AE5-$0EAA`), of which `kbAnyKey` is `$0E5B` and `reuDma8` `$0E69`; `reuDma8` splits an 8-byte glyph read that crosses a bank top into two transfers, with the bank passed in A |
 | `$0E3F-$0E5A` | 28B | `syscall.inc` | `syscallTbl` — 14 handler addresses at 2 bytes each, indexed by syscall number. The size pad in `init.inc` is what holds the table's address |
 | `$0EAB-$0F19` | 111B | `frame-timer.inc` | `frmTimerInit` (boot): measures the last raster line (PAL 311, NTSC 262 or 261), loads CIA #2 timer A with the frame's length less one, starts it continuous on the fire line (PAL 300, NTSC 13) and enables its NMI; the per-standard tables and `frmStandard` (0 PAL, 1 NTSC, 2 the first NTSC VIC); and the raster splits' per-standard tables (`ftCycles`, `ftT0Lo/Hi`) |
 | `$0F1A-$0F6C` | 83B | `reu-run.inc` | `reuRun` — the REU primitives' trigger for a transfer of 1 KB or more (`REU_CHUNK`): it goes as pieces of at most 1 KB, so the NMI frame timer is never held off longer than one piece; `reuToC64`/`reuFromC64` trigger anything shorter directly; each piece waits at `splitGate` while a raster split is near |
@@ -124,7 +124,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$529E-$52CC` | 47B | `sprite.inc` | `warmSpriteReset` 34B (`$529E-$52BF`) + 1B free (`$52C0`) + `kbScreenGate` 11B (`$52C1-$52CB`) + 1B free (`$52CC`). `kbScreenGate` is the switch path's first stop: it applies a display change the key scan recorded, or jumps straight back. It lives here because every band it is reached from is pinned. `warmSpriteReset` is the reboot half. A reboot must forget every task's sprite state — the live copy in kernel RAM, `sprLiveOwner`, and the whole per-task REU block region — or the boot task (slot 0, which never goes through the spawn path) would inherit the last session's sprites. Called by `warmBootReset` and by `init.inc`'s cold boot (the REU image persists) |
 | `$186F-$1896` | 40B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
 | `$1897-$189E` | 8B | | ✓ Free — between the task lookup tables and the static data block at `$189F` |
-| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 56 rows used, 28 free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
+| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 60 rows used, 24 free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` (with its `lzUnknown` exit for a jump to no known entry) + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` + the two messages. `libStubsEnd` is asserted at `$1C6E`, where `syscall.inc`'s `sysExit` block begins |
 | `$1BC3-$1C57` | 149B | `nmi.inc` | **`nmiHandler`** — the NMI, from two sources: CIA #2's timers (acknowledged by the one `$DD0D` read) go to `timerNmi` (frame-split.inc): timer A, the frame timer, runs `frameService`, and timer B a raster split; which counts `frameCount` every frame and, when the timer says the NMI is on time (`frmOnTimeHi`), writes the display owner's colours if `gfxColorPending` is set, runs the sprite commit (`spriteCommit`), then jumps to `frameScroll` (the displayed task's fine scroll and hook); RESTORE with RUN/STOP held records the display owner in `breakReq` unless it is a shell, and clears I in the saved status of a task interrupted in the pool. A pushed status with B set (an NMI that took a BRK's vector) goes to `irqBrk`. It builds `irqHandler`'s stack frame (A, X, Y) and never touches the REU |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` (`"screen.lib"`), pinned just below `kJoyCall`'s block |
@@ -655,7 +655,8 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 312
 |---|---|---|
 | `$080D-$080F` | 3B | Free — the tail of the BASIC loader block |
 | `$0A5E-$0A75` | 24B | `cursor-find.inc` — `dlFindMaster`, the loader's file find, at the end of `init` (its `fs-offset.inc` macro expansions are inside it) |
-| `$0A76-$0A9F` | 42B | Free — the tail of `init`, below the fine-scroll tables (`$0AA0`); the second-largest run in the kernel |
+| `$0A76-$0A8B` | 22B | `main.asm` — `stdio.lib`'s four call entries (`kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`, `jsr libLazy`) + its name |
+| `$0A8C-$0A9F` | 20B | Free — the tail of `init`, below the fine-scroll tables (`$0AA0`) |
 | `$0AA0-$0AC7` | 40B | `frame-state.inc` — `taskFineD011` `$0AA0` and `taskFineD016` `$0AB4`, every task's fine-scroll bits (20B each, published, pinned below `osName`/`osVersion` at `$0AD0`/`$0AD9`, which the shell reads there) |
 | `$0AC8-$0ACF` | 8B | ✓ Free — between the fine-scroll tables and `osName` (`$0AD0`) |
 | `$0F72-$0F89` | 24B | Free — the kernel core's growth room (`frmTimerInit` takes `$0EAB-$0F19`, `reuRun` `$0F1A-$0F6C`, then the scheduler's save half to `$0F71`) |
@@ -724,6 +725,7 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 | `screen.lib` | 247 B | 1 |
 | `sprmult.lib` | 1474 B | 6 |
 | `overlay.lib` | 1048 B | 5 |
+| `stdio.lib` | 1489 B | 6 |
 
 A task's live footprint is its own code plus whichever of these it holds while it runs — the
 eager ones its `libMask` names at spawn, and any lazy one its startup touches. The pool is 115

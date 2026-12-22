@@ -752,6 +752,7 @@ describes the source files one by one.
 | [docs/lib-sprite.md](docs/lib-sprite.md) | `sprite.lib` call reference — `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`, the per-task sprite state, and what happens when the display changes hands |
 | [docs/lib-sprmult.md](docs/lib-sprmult.md) | `sprmult.lib` (lib 12) — hardware sprite multiplexing: sixteen virtual sprites on the VIC's eight slots, the sort, the split of overlapping sprites into parts, the per-frame schedule and the frame hook that re-parks the slots at each split; the demo task `run sprmult` |
 | [docs/lib-overlay.md](docs/lib-overlay.md) | `overlay.lib` (lib 13) — task overlays: `kOvInit` / `kOvChange`, the overlay files beside a task, and the window in its image an overlay is copied into |
+| [docs/lib-stdio.md](docs/lib-stdio.md) | `stdio.lib` (lib 14) — the shared C runtime: `kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`, its fixed `CRT_ZP` state, and the private screen converter |
 | [docs/lib-screen.md](docs/lib-screen.md) | `screen.lib` (lib 11) — `kShareScreen` and the other surface calls, out of the resident kernel |
 | [docs/lib-joy.md](docs/lib-joy.md) | `joy.lib` (lib 10) — the joystick in either control port, read around the keyboard scan, for the task that owns the display |
 | [docs/lib-mouse.md](docs/lib-mouse.md) | `mouse.lib` (lib 8) and the Commodore **1351** — the POT registers, the `$DC00` multiplexer select, the hold sequence, the `mtest` readout that settles them, and `mouseKind` |

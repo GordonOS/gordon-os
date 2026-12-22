@@ -2,9 +2,11 @@
 ;  fmtvars.s -- zero page shared by the formatters
 ; ==========================================
 ;  printf.s and sprintf.s each carry their own formatter loop; they share
-;  this zero page state so a task linking both pays for one copy.
+;  this zero page state so a task linking both pays for one copy.  It is part
+;  of the fixed CRT_ZP block, so a shared formatter library uses the same
+;  addresses in every task.
 
-.segment "ZEROPAGE"
+.segment "CRT_ZP"
 
 .exportzp pfY, pfCount, pfPadZ, pfWPad, pfSign, pfPfxLen, pfPfx
 .exportzp pfVal, pfBuf, pfBase, pfRem, pfLower, pfIdx, pfLen2, pfTotal

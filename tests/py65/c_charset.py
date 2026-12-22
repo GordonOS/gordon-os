@@ -1,6 +1,6 @@
 """py65: the C runtime's ASCII <-> screen-code table (src/clib/charset.s).
 
-The two converters are executed from the built hello binary at a relocated page:
+The two converters are executed from the relocated stdio.lib image:
 
 * ASCII $20-$7F maps to the screen code the keyboard and the seed script use, and
   the characters with no glyph on the machine (`~`, backtick, DEL) map to the
@@ -16,13 +16,14 @@ Usage: python tests/py65/c_charset.py [root]
 """
 import os
 import re
+import struct
 import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-from py65c import CTask  # noqa: E402
+from py65c import CTask, STDIO_PAGE  # noqa: E402
 import reufs  # noqa: E402
 
 fails = 0
@@ -59,8 +60,10 @@ def ref_screen(c):
 
 
 t = CTask(ROOT, "hello", page=0x60, slot=1, is_com=True)
-lbl = labels(os.path.join(ROOT, "tasks-out", "hello.lbl"))
-delta = t.base -(((t.origin >> 8) + 1) << 8)           # the body links at origin + 256
+sbin = open(os.path.join(ROOT, "tasks-out", "stdio.bin"), "rb").read()
+sorigin = struct.unpack_from("<H", sbin, 3)[0]
+lbl = labels(os.path.join(ROOT, "tasks-out", "stdio.lbl"))
+delta = (STDIO_PAGE << 8) - (((sorigin >> 8) + 1) << 8)  # the body links at origin + 256
 to_screen = delta + lbl["_gos_to_screen"]
 to_ascii = delta + lbl["_gos_to_ascii"]
 

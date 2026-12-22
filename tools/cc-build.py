@@ -17,12 +17,17 @@ links -- which is why the compiler needs no relocatable format of its own:
   4. every byte that moved by +1 between the first two is a fixup; the third
      link must be +2 at exactly those and equal everywhere else,
   5. the libraries the program calls come from the map's imports -- the
-     bindings are absolute symbols, so a referenced one is a call -- and
-     become the header's libMask,
-  6. the fixed ZP ranges a linked library declares in its manifest
-     `zpReserved` entry must lie inside the task's window; cc65's ZEROPAGE
-     segment is moved to the lowest free run that avoids them when needed,
+     bindings are absolute symbols, so a referenced one is a call, and the
+     C-name bindings in libc.spec resolve through their kernel entries --
+     and become the header's libMask,
+  6. the fixed C runtime ZP block and the ranges linked libraries declare in
+     their manifest `zpReserved` entries must lie inside the task's window;
+     cc65's ZEROPAGE segment is moved to the lowest free run that avoids them
+     when needed,
   7. write the header, the body, the table and the $FFFF sentinel.
+  8. a `kind: "lib"` C library entry links its sources with the fixed CRT_ZP
+     objects and a generated entry table to the library header format, with
+     no writable DATA/BSS.
 
   usage: cc-build.py [--only NAME] [--out DIR] [--verbose] [--keep]
                      [--cc65 DIR] [--selftest]
@@ -59,13 +64,18 @@ CC_OPT = ["-O", "-Oi", "-Os", "-Or", "--register-space", "16"]
 REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
 
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.c", "errno.c", "write.s", "read.s",
-             "fsres.s", "heap.s", "fpstr.s", "fmtvars.s",
-             "printf.s", "sprintf.s", "puts.s", "atoi.s", "gos.s", "thread.s"]
+             "fsres.s", "fpstr.s", "fmtvars.s",
+             "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s"]
+FIXED_ZP_SRCS = ("zeropage.s", "fmtvars.s")
+
+# Fixed ZP claims live in $02-$EF (the per-task window's addressable range).
+ZP_LO = 0x02
+ZP_HI = 0xF0
 
 # the library the kernel's library call rows belong to, in id order
 LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
             "LIB_IPC", "LIB_SPRITE", "LIB_MOUSE", "LIB_FSREAD", "LIB_JOY",
-            "LIB_SCREEN", "LIB_SPRMULT", "LIB_OVERLAY"]
+            "LIB_SCREEN", "LIB_SPRMULT", "LIB_OVERLAY", "LIB_STDIO"]
 
 
 def read(path):
@@ -150,6 +160,27 @@ def parse_lib_rows():
     return out
 
 
+def parse_libc_bindings():
+    """{C symbol: kernel entry} from src/clib/libc.spec."""
+    out = {}
+    spec = CLIB / "libc.spec"
+    if not spec.exists():
+        return out
+    for lineno, line in enumerate(read(spec).splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if len(parts) != 2:
+            raise SystemExit("cc-build: libc.spec:%d: needs <C symbol> <kernel entry>"
+                             % lineno)
+        if parts[0] in out:
+            raise SystemExit("cc-build: libc.spec:%d: two bindings for %s"
+                             % (lineno, parts[0]))
+        out[parts[0]] = parts[1]
+    return out
+
+
 def screen_code(ch):
     """The header's name is screencode_mixed: $01-$1A are a-z."""
     if "a" <= ch <= "z":
@@ -197,15 +228,19 @@ def run(cmd, cwd=None):
     return r
 
 
-def linker_config(start, main_size, zp_base, zp_len):
+def linker_config(start, main_size, crt_base, crt_len, zp_base, zp_len):
     return "\n".join([
         "MEMORY {",
-        "    ZP:   file = \"\", define = yes, start = $%04X, size = $%04X;" % (zp_base, zp_len),
-        "    MAIN: file = %%O, start = $%04X, size = $%04X, fill = yes, fillval = $00;"
+        "    CRTZP: file = \"\", define = yes, start = $%04X, size = $%04X;"
+        % (crt_base, crt_len),
+        "    ZP:    file = \"\", define = yes, start = $%04X, size = $%04X;"
+        % (zp_base, zp_len),
+        "    MAIN:  file = %%O, start = $%04X, size = $%04X, fill = yes, fillval = $00;"
         % (start, main_size),
         "}",
         "SEGMENTS {",
-        "    ZEROPAGE: load = ZP,   type = zp;",
+        "    CRT_ZP:   load = CRTZP, type = zp;",
+        "    ZEROPAGE: load = ZP,    type = zp;",
         "    STARTUP:  load = MAIN, type = ro, optional = yes;",
         "    LOWCODE:  load = MAIN, type = ro, optional = yes;",
         "    ONCE:     load = MAIN, type = ro, optional = yes;",
@@ -251,29 +286,21 @@ def segment_sizes(map_text):
     return out
 
 
-def zp_footprint(map_text):
-    """Bytes the task's ZEROPAGE segment really uses, including the register bank.
-
-    zeropage.s reserves the 16-byte bank, so the segment size normally includes
-    it; the regbank symbol check catches a runtime that reserved only cc65's
-    six-byte default.
-    """
+def segment_spans(map_text):
+    """{segment: (start, end, size)} from ld65's map."""
     seg = re.search(r"Segment list:\n-+\nName\s+Start\s+End\s+Size.*?\n-+\n(.*?)\n\n",
                     map_text, re.S).group(1)
-    info = {}
+    out = {}
     for line in seg.splitlines():
         parts = line.split()
-        if len(parts) >= 4 and parts[0] == "ZEROPAGE":
-            info[parts[0]] = (int(parts[1], 16), int(parts[3], 16))
-    if "ZEROPAGE" not in info:
-        return 0
-    start, size = info["ZEROPAGE"]
-    m = re.search(r"\bregbank\s+([0-9A-Fa-f]+)\s+RLZ", map_text)
-    if m:
-        used = int(m.group(1), 16) - start + REGISTER_SPACE
-        if used > size:
-            size = used
-    return size
+        if len(parts) >= 4:
+            out[parts[0]] = (int(parts[1], 16), int(parts[2], 16), int(parts[3], 16))
+    return out
+
+
+def zp_footprint(map_text):
+    """Bytes the task-private ZEROPAGE segment really uses (0 if absent)."""
+    return segment_spans(map_text).get("ZEROPAGE", (0, 0, 0))[2]
 
 
 def label_symbols(path):
@@ -582,7 +609,7 @@ def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, 
 LIB_ADAPTER_PREFIXES = ("fp_",)
 
 
-def referenced_libs(map_text, task_objs, addr_libs, jumps):
+def referenced_libs(map_text, task_objs, addr_libs, jumps, libc_aliases=None):
     """The libraries whose call rows the task's own code refers to.
 
     The map's imports list names each symbol and the modules that import it,
@@ -590,21 +617,26 @@ def referenced_libs(map_text, task_objs, addr_libs, jumps):
     program makes. Other runtime modules are excluded: they are linked whole,
     and a shim's reference is not a call by this program. A library adapter
     module is the exception: it is only linked when its wrapper is called.
+    A C library name bound in libc.spec resolves through its kernel entry.
     """
     m = re.search(r"^Imports list:\n-+\n(.*?)(?:\n\n|\Z)", map_text, re.S | re.M)
     if not m:
         return set()
     libs = set()
     cur = None
+    aliases = libc_aliases or {}
     for line in m.group(1).splitlines():
         if line and not line[0].isspace():
             cur = line.split(" (")[0].strip()
         elif cur:
             imp = os.path.basename(line.split()[0].replace("\\", "/"))
             if imp in task_objs or imp.startswith(("shim_",) + LIB_ADAPTER_PREFIXES):
-                name = cur[1:] if cur.startswith("_") else cur
-                if name.startswith("gos_"):        # the shim's own reference
-                    name = name[4:]
+                if cur in aliases:
+                    name = aliases[cur]
+                else:
+                    name = cur[1:] if cur.startswith("_") else cur
+                    if name.startswith("gos_"):    # the shim's own reference
+                        name = name[4:]
                 addr = jumps.get(name)
                 if addr is not None and addr in addr_libs:
                     libs.add(addr_libs[addr])
@@ -674,50 +706,127 @@ def parse_number(v, what):
         raise SystemExit("cc-build: %s is not a number: %r" % (what, v))
 
 
-def library_zp_ranges():
-    """{LIB_*: [(base, length), ...]} from the manifest's library entries."""
-    manifest = json.loads(read(MANIFEST))
-    out = {}
+def parse_zp_claim(owner, item):
+    """(base or None, length) from one zpReserved item."""
+    if isinstance(item, dict):
+        base, length = item.get("base"), item.get("len")
+    elif isinstance(item, list) and len(item) == 2:
+        base, length = item
+    else:
+        raise SystemExit("tasks.json: %s: each zpReserved entry needs base and len"
+                         % owner)
+    if length is None:
+        raise SystemExit("tasks.json: %s: each zpReserved entry needs a len" % owner)
+    length = parse_number(length, "%s zpReserved len" % owner)
+    if length < 1 or length > ZP_HI - ZP_LO:
+        raise SystemExit("tasks.json: %s: zpReserved length %d is outside $02-$EF"
+                         % (owner, length))
+    if base is None:
+        return None, length
+    base = parse_number(base, "%s zpReserved base" % owner)
+    if base < ZP_LO or base + length > ZP_HI:
+        raise SystemExit("tasks.json: %s: zpReserved $%02X/%d is outside $02-$EF"
+                         % (owner, base, length))
+    return base, length
+
+
+def free_zp_runs(lo, hi, occupied):
+    """Free (start, length) runs in [lo, hi) not covered by occupied (base, len)."""
+    runs = []
+    cur = lo
+    for base, length in sorted(occupied):
+        if base > cur:
+            runs.append((cur, base - cur))
+        if base + length > cur:
+            cur = base + length
+    if hi > cur:
+        runs.append((cur, hi - cur))
+    return runs
+
+
+def lib_symbol_for(t):
+    name = t["name"]
+    raw = str(t.get("fsName") or name).split(".")[0]
+    if not t.get("fsName") and raw.endswith("lib"):
+        raw = raw[:-3]
+    return "LIB_" + raw.upper()
+
+
+def fixed_zp_layout(manifest=None):
+    """{owner: [(base, len), ...]} -- deterministic global fixed-ZP layout.
+
+    Owners are "CRT" (the `crtZpReserved` claims every C task carries) and
+    `LIB_*` (each library's `zpReserved` claims). An item with a base is fixed;
+    one without is allocated the lowest free run in $02-$EF after all fixed
+    claims. The layout is computed once from the whole manifest, so the C
+    runtime and every C-built library agree on addresses regardless of which
+    task is being built.
+    """
+    if manifest is None:
+        manifest = json.loads(read(MANIFEST))
+    claims = []
+    crt = manifest.get("crtZpReserved", [])
+    if not isinstance(crt, list):
+        raise SystemExit("tasks.json: crtZpReserved must be a list")
+    for i, r in enumerate(crt):
+        base, length = parse_zp_claim("crtZpReserved[%d]" % i, r)
+        claims.append(("CRT", i, base, length))
     for t in manifest.get("tasks", []):
         if "zpReserved" not in t:
             continue
         if t.get("kind") != "lib":
             raise SystemExit("tasks.json: %s: zpReserved is only valid on a library entry"
                              % t.get("name"))
-        name = t["name"]
-        raw = str(t.get("fsName") or name).split(".")[0]
-        if not t.get("fsName") and raw.endswith("lib"):
-            raw = raw[:-3]
-        lib = "LIB_" + raw.upper()
-        ranges = []
-        for r in t["zpReserved"]:
-            if isinstance(r, dict):
-                base, length = r.get("base"), r.get("len")
-            elif isinstance(r, list) and len(r) == 2:
-                base, length = r
-            else:
-                raise SystemExit("tasks.json: %s: each zpReserved entry needs base and len"
-                                 % name)
-            if base is None or length is None:
-                raise SystemExit("tasks.json: %s: each zpReserved entry needs base and len"
-                                 % name)
-            base = parse_number(base, "%s zpReserved base" % name)
-            length = parse_number(length, "%s zpReserved len" % name)
-            if base < 2 or length < 1 or base + length > 0xF0:
-                raise SystemExit("tasks.json: %s: zpReserved $%02X/%d is outside $02-$EF"
-                                 % (name, base, length))
-            ranges.append((base, length))
-        out.setdefault(lib, []).extend(ranges)
+        owner = lib_symbol_for(t)
+        if not isinstance(t["zpReserved"], list):
+            raise SystemExit("tasks.json: %s: zpReserved must be a list" % t.get("name"))
+        for i, r in enumerate(t["zpReserved"]):
+            base, length = parse_zp_claim("%s zpReserved[%d]" % (t.get("name"), i), r)
+            claims.append((owner, i, base, length))
+
+    occupied = []
+    assigned = []
+    for owner, idx, base, length in claims:
+        if base is None:
+            continue
+        for ob, ol, ow in occupied:
+            if base < ob + ol and ob < base + length:
+                raise SystemExit(
+                    "tasks.json: %s's fixed ZP $%02X-$%02X overlaps %s's $%02X-$%02X"
+                    % (owner, base, base + length - 1, ow, ob, ob + ol - 1))
+        occupied.append((base, length, owner))
+        assigned.append((owner, idx, base, length))
+
+    for owner, idx, base, length in claims:
+        if base is not None:
+            continue
+        runs = free_zp_runs(ZP_LO, ZP_HI, [(b, l) for b, l, _ in occupied])
+        fit = next(((s, l) for s, l in runs if l >= length), None)
+        if fit is None:
+            raise SystemExit("tasks.json: no free %d-byte ZP run in $02-$EF for %s"
+                             % (length, owner))
+        base = fit[0]
+        occupied.append((base, length, owner))
+        assigned.append((owner, idx, base, length))
+
+    out = {}
+    for owner, idx, base, length in assigned:
+        out.setdefault(owner, []).append((base, length))
     return out
 
 
-def select_zp_region(name, zp_base, zp_len, reserved, needed):
-    """The C ZEROPAGE segment's home: the lowest free run in the task window.
+def library_zp_ranges(layout=None):
+    """{LIB_*: [(base, length), ...]} from the computed fixed-ZP layout."""
+    layout = layout if layout is not None else fixed_zp_layout()
+    return {k: v for k, v in layout.items() if k.startswith("LIB_")}
 
-    reserved is [(base, length, lib)] for the linked libraries' fixed ZP
-    ranges; the task window must cover every one of them. If the C segment as
-    placed at zp_base already clears them, the layout is left untouched;
-    otherwise it moves to the first free run that holds `needed` bytes.
+
+def select_zp_region(name, zp_base, zp_len, reserved, needed):
+    """The task-private ZEROPAGE segment's home: the lowest free run in the window.
+
+    reserved is [(base, length, owner)] for fixed claims (the C runtime and the
+    linked libraries); the task window must cover every one of them. The run
+    must hold `needed` bytes.
     """
     end = zp_base + zp_len
     for rb, rl, lib in reserved:
@@ -725,18 +834,10 @@ def select_zp_region(name, zp_base, zp_len, reserved, needed):
             raise SystemExit(
                 "cc-build: %s: the ZP window $%02X/%d must cover %s's fixed ZP $%02X-$%02X"
                 % (name, zp_base, zp_len, lib, rb, rb + rl - 1))
-    seg_end = zp_base + needed
-    if not any(zp_base < rb + rl and rb < seg_end for rb, rl, lib in reserved):
-        return zp_base, zp_len
-    spans = sorted((rb, rl) for rb, rl, lib in reserved)
-    cur = zp_base
-    for rb, rl in spans:
-        if rb > cur and rb - cur >= needed:
-            return cur, rb - cur
-        if rb + rl > cur:
-            cur = rb + rl
-    if end - cur >= needed:
-        return cur, end - cur
+    runs = free_zp_runs(zp_base, end, [(rb, rl) for rb, rl, _ in reserved])
+    for start, length in runs:
+        if length >= needed:
+            return start, length
     text = ", ".join("%s $%02X-$%02X" % (lib, rb, rb + rl - 1)
                      for rb, rl, lib in reserved)
     raise SystemExit(
@@ -795,7 +896,209 @@ def task_flags(name, t, consts):
     return flags
 
 
+def build_lib(t, cc65, keep, verbose):
+    """Build a C-source dynamic library (.lib) with the library header format."""
+    name = t["name"]
+    origin = int(str(t.get("origin", "$5000")).replace("$", ""), 16)
+    start = origin + 256
+    out_name = t.get("out") or (name + ".bin")
+    entries = t.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise SystemExit("cc-build: %s: a C library needs an entries list" % name)
+    if any(not isinstance(e, str) or not e for e in entries):
+        raise SystemExit("cc-build: %s: each library entry must be a symbol name" % name)
+
+    work = WORK / name
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+
+    consts = parse_consts(HDR_INC)
+    layout = fixed_zp_layout()
+    crt_claims = layout.get("CRT", [])
+    if len(crt_claims) != 1:
+        raise SystemExit("tasks.json: crtZpReserved must declare exactly one fixed range")
+    crt_base, crt_len = crt_claims[0]
+    owner = lib_symbol_for(t)
+    lib_zp = layout.get(owner, [])
+    if len(lib_zp) > 1:
+        raise SystemExit("cc-build: %s: a C library's zpReserved must be one range" % name)
+    lz_base, lz_len = lib_zp[0] if lib_zp else (ZP_LO, 1)
+
+    cc65_lib = pathlib.Path(cc65).parent / "lib" / "none.lib"
+    if not cc65_lib.exists():
+        cc65_lib = pathlib.Path(cc65) / "lib" / "none.lib"
+    if not cc65_lib.exists():
+        raise SystemExit("cc-build: none.lib not found beside %s" % cc65)
+
+    inc = ["-I", str(CLIB), "-I", str(CLIB / "include")]
+    defs = []
+
+    def compile_obj(src, obj):
+        if src.suffix == ".c":
+            run([exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(obj)]
+                + inc + defs + [str(src)])
+        elif src.suffix == ".s":
+            run([exe(cc65, "ca65"), "-t", "none", "-o", str(obj),
+                 "-I", str(CLIB)] + defs + [str(src)])
+        else:
+            raise SystemExit("cc-build: %s: unsupported library source %s" % (name, src))
+
+    def check_c_source(src):
+        sibling = src.with_suffix(".s")
+        if sibling != src and sibling.exists():
+            raise SystemExit("cc-build: %s shares its stem with %s; cl65 would overwrite "
+                             "the hand-written file with its intermediate .s" % (src, sibling))
+
+    srcs = [pathlib.Path(t["source"])]
+    if isinstance(t.get("extraSources"), list):
+        srcs += [pathlib.Path(s) for s in t["extraSources"]]
+
+    src_objs = []
+    for src in srcs:
+        check_c_source(src)
+        # clib sources such as charset.s/conv.s/fp.s split their .export chunks
+        # into independent objects for task archives; compile the chunks the same
+        # way here (they reference each other, so all chunks are linked).
+        if (src.suffix == ".s" and src.resolve().parent == CLIB.resolve()
+                and any(line.startswith(".export ") for line in read(src).splitlines())):
+            for chunk in split_exports(src, work, "libsrc_%s_" % src.stem):
+                obj = work / (chunk.stem + ".o")
+                compile_obj(chunk, obj)
+                src_objs.append(obj)
+        else:
+            obj = work / (src.stem + ".o")
+            compile_obj(src, obj)
+            src_objs.append(obj)
+
+    fixed_objs = []
+    for src_name in FIXED_ZP_SRCS + ("gos.s",):
+        obj = work / (src_name.replace(".", "_") + ".o")
+        compile_obj(CLIB / src_name, obj)
+        fixed_objs.append(obj)
+
+    entries_s = work / "entries.s"
+    entries_s.write_text(
+        "".join(".import %s\n" % e for e in entries)
+        + ".segment \"STARTUP\"\n"
+        + "".join(".word %s\n" % e for e in entries),
+        encoding="ascii", newline="\n")
+    entries_obj = work / "entries.o"
+    compile_obj(entries_s, entries_obj)
+
+    main_size = 0xC600 - start
+
+    def link_lib(cb, cl, zb, zl):
+        bodies_, maps_ = {}, {}
+        for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
+            c = work / ("lib_%s.cfg" % tag)
+            c.write_text(linker_config(start + delta, main_size, cb, cl, zb, zl),
+                         encoding="ascii")
+            out = work / ("lib_%s.bin" % tag)
+            mp = work / ("lib_%s.map" % tag)
+            cmd = [exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)]
+            if tag == "base":
+                cmd += ["-Ln", str(work / "base.lbl")]
+            run(cmd + [str(o) for o in fixed_objs + [entries_obj] + src_objs]
+                + [str(cc65_lib), str(cc65_lib)])
+            maps_[tag] = read(mp).replace("\r\n", "\n")
+            raw = out.read_bytes()
+            n = body_length(maps_[tag], start + delta)
+            bodies_[tag] = raw[:n]
+            out.unlink()
+        return bodies_, maps_
+
+    bodies, maps = link_lib(crt_base, crt_len, lz_base, lz_len)
+    base, shift, check_ = bodies["base"], bodies["shift"], bodies["check"]
+    try:
+        fixups = derive_fixups(base, shift, check_)
+    except NotRelocatable as exc:
+        raise SystemExit("cc-build: %s: %s" % (name, exc))
+
+    sizes = segment_sizes(maps["base"])
+    spans = segment_spans(maps["base"])
+    crt_span = spans.get("CRT_ZP")
+    if crt_span is None or crt_span[0] != crt_base or crt_span[2] != crt_len:
+        raise SystemExit("cc-build: %s: fixed CRT_ZP is %r, expected $%02X/$%d"
+                         % (name, crt_span, crt_base, crt_len))
+    if sizes.get("DATA", 0) or sizes.get("BSS", 0):
+        raise SystemExit("cc-build: %s: a C library must hold no writable DATA/BSS "
+                         "(keep state in ZP, the task or the stack)" % name)
+    zp_size = sizes.get("ZEROPAGE", 0)
+    if zp_size:
+        if not lib_zp:
+            raise SystemExit("cc-build: %s: its ZEROPAGE needs a zpReserved entry on the "
+                             "library's tasks.json entry" % name)
+        zp_span = spans["ZEROPAGE"]
+        if zp_span[0] != lz_base or zp_size > lz_len:
+            raise SystemExit("cc-build: %s: library ZEROPAGE is %r, expected within "
+                             "$%02X/$%d" % (name, zp_span, lz_base, lz_len))
+    if sizes.get("STARTUP", 0) != 2 * len(entries):
+        raise SystemExit("cc-build: %s: entry table is %d bytes, expected %d"
+                         % (name, sizes.get("STARTUP", 0), 2 * len(entries)))
+    labels = label_symbols(work / "base.lbl")
+    for i, e in enumerate(entries):
+        if e not in labels:
+            raise SystemExit("cc-build: %s: entry symbol %s was not linked" % (name, e))
+        if len(base) < 2 * (i + 1):
+            raise SystemExit("cc-build: %s: body is shorter than the entry table" % name)
+        got = struct.unpack_from("<H", base, 2 * i)[0]
+        if got != labels[e]:
+            raise SystemExit("cc-build: %s: entry %d word $%04X != %s ($%04X)"
+                             % (name, i, got, e, labels[e]))
+
+    code_size = len(base)
+    if code_size > 0xFFFF:
+        raise SystemExit("cc-build: %s: %d bytes of code is over the 64 KB a library "
+                         "header can describe" % (name, code_size))
+    lib_name = str(t.get("fsName") or name).split(".")[0]
+    hdr = bytearray(256)
+    struct.pack_into("<H", hdr, 0, consts["HDR_MAGIC"])
+    hdr[consts["HDR_FLAGS"]] = consts["KF_RELOCATABLE"]
+    struct.pack_into("<H", hdr, consts["HDR_ORIGIN"], origin)
+    struct.pack_into("<H", hdr, consts["HDR_CODE_SIZE"], code_size)
+    hdr[consts["HDR_DATA_SIZE"]] = 0
+    hdr[consts["HDR_ZP_BASE"]] = 0
+    hdr[consts["HDR_ZP_LEN"]] = 0
+    struct.pack_into("<H", hdr, consts["HDR_LIBMASK"], 0)
+    nlen = consts["HDR_NAME_LEN"]
+    hdr[nlen] = len(lib_name)
+    for i, ch in enumerate(lib_name):
+        hdr[nlen + 1 + i] = screen_code(ch)
+    trailer = nlen + 1 + len(lib_name)
+    struct.pack_into("<H", hdr, trailer, len(fixups))
+    struct.pack_into("<H", hdr, trailer + 2, 256 + code_size)
+    if trailer + 4 > 255:
+        raise SystemExit("cc-build: %s: the header does not fit the page" % lib_name)
+    hdr[consts["HDR_ABI"]] = consts["TASK_ABI"]
+
+    blob = bytearray(hdr) + task_bytes(base, fixups)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUT_DIR / out_name).write_bytes(bytes(blob))
+    lbl = work / "base.lbl"
+    if lbl.exists():
+        shutil.copyfile(str(lbl), str(OUT_DIR / (name + ".lbl")))
+
+    if verbose or True:
+        print("%-10s %5d B = %2d pages, %3d fixups, lib %s, entries %s"
+              % (name, code_size, -(-code_size // 256), len(fixups), lib_name,
+                 ",".join(entries)))
+    if not keep:
+        shutil.rmtree(work, ignore_errors=True)
+    return 0
+
+
+def task_bytes(body, fixups):
+    blob = bytearray(body)
+    for o in fixups:
+        blob += struct.pack("<H", o)
+    blob += struct.pack("<H", 0xFFFF)
+    return blob
+
+
 def build_one(t, cc65, keep, verbose):
+    if t.get("kind") == "lib":
+        return build_lib(t, cc65, keep, verbose)
     name = t["name"]
     origin = int(str(t["origin"]).replace("$", ""), 16)
     start = origin + 256
@@ -814,6 +1117,16 @@ def build_one(t, cc65, keep, verbose):
     consts = parse_consts(HDR_INC)
     jumps = parse_jumptable()
     addr_libs = parse_lib_rows()
+    libc_aliases = parse_libc_bindings()
+    layout = fixed_zp_layout()
+    lib_zp = library_zp_ranges(layout)
+    for lib in lib_zp:
+        if lib not in consts:
+            raise SystemExit("tasks.json: zpReserved names unknown library %s" % lib)
+    crt_claims = layout.get("CRT", [])
+    if len(crt_claims) != 1:
+        raise SystemExit("tasks.json: crtZpReserved must declare exactly one fixed range")
+    crt_base, crt_len = crt_claims[0]
 
     # --- compile -----------------------------------------------------------
     cc65_lib = pathlib.Path(cc65).parent / "lib" / "none.lib"
@@ -829,6 +1142,7 @@ def build_one(t, cc65, keep, verbose):
     defs += ["-D", "GOS_ZP_BASE=%d" % zp_base, "-D", "GOS_ZP_LEN=%d" % zp_len]
     objs = []
     clib_objs = []
+    fixed_zp_objs = []
     task_objs = []
 
     srcs = [pathlib.Path(t["source"])]
@@ -880,7 +1194,10 @@ def build_one(t, cc65, keep, verbose):
         cmd += ["-I", str(CLIB)]
         run(cmd + [str(p)])
         objs.append(obj)
-        clib_objs.append(obj)
+        if src in FIXED_ZP_SRCS:
+            fixed_zp_objs.append(obj)
+        else:
+            clib_objs.append(obj)
 
     # Every runtime module goes into one archive, so a program pays only for what it
     # reaches (a hello that reads no input should not carry read.s). ld65 scans a
@@ -905,7 +1222,8 @@ def build_one(t, cc65, keep, verbose):
     for o in clib_objs:
         if o.name != "crt0_s.o":
             run([exe(cc65, "ar65"), "a", str(clib_lib), str(o)])
-    link_objs = [work / "crt0_s.o"] + [work / (pathlib.Path(s).stem + ".o") for s in srcs]
+    link_objs = (fixed_zp_objs + [work / "crt0_s.o"]
+                 + [work / (pathlib.Path(s).stem + ".o") for s in srcs])
     if glue_obj is not None:
         link_objs.append(glue_obj)
     libs_tail = [str(clib_lib), str(cc65_lib), str(clib_lib), str(cc65_lib)]
@@ -913,11 +1231,11 @@ def build_one(t, cc65, keep, verbose):
     # --- link three times ---------------------------------------------------
     main_size = 0xC600 - start
 
-    def link_three(zb, zl):
+    def link_three(cb, cl, zb, zl):
         bodies_, maps_ = {}, {}
         for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
             c = work / ("task_%s.cfg" % tag)
-            c.write_text(linker_config(start + delta, main_size, zb, zl),
+            c.write_text(linker_config(start + delta, main_size, cb, cl, zb, zl),
                          encoding="ascii")
             out = work / ("body_%s.bin" % tag)
             mp = work / ("link_%s.map" % tag)
@@ -932,37 +1250,47 @@ def build_one(t, cc65, keep, verbose):
             out.unlink()
         return bodies_, maps_
 
-    bodies, maps = link_three(zp_base, zp_len)
-    libs = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps)
+    # Provisional task-private ZEROPAGE placement, avoiding only the fixed C
+    # runtime block: the linked libraries are derived from this link, and the
+    # final placement then avoids their fixed ZP ranges as well.
+    runs = free_zp_runs(zp_base, zp_base + zp_len, [(crt_base, crt_len)])
+    if not runs:
+        raise SystemExit("cc-build: %s: the ZP window $%02X/%d has no free run outside "
+                         "the C runtime block $%02X-$%02X"
+                         % (name, zp_base, zp_len, crt_base, crt_base + crt_len - 1))
+    prov_start, prov_len = max(runs, key=lambda r: r[1])
+    bodies, maps = link_three(crt_base, crt_len, prov_start, prov_len)
+    libs = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps,
+                           libc_aliases)
 
-    # Fixed ZP ranges a linked library requires are declared by its manifest
-    # entry (`zpReserved`). The task window must cover them, and cc65's own
-    # ZEROPAGE segment must not be placed inside one.
-    lib_zp = library_zp_ranges()
-    for lib in lib_zp:
-        if lib not in consts:
-            raise SystemExit("tasks.json: zpReserved names unknown library %s" % lib)
-    reserved = []
+    # Fixed ZP claims: the C runtime block plus the linked libraries' declared
+    # ranges. The task window must cover all of them; task-private ZEROPAGE
+    # sits in the lowest free run that holds it.
+    reserved = [(crt_base, crt_len, "C runtime")]
     for lib in sorted(libs):
         for rb, rl in lib_zp.get(lib, []):
             reserved.append((rb, rl, lib))
-    zp_area_len = zp_len
-    if reserved:
-        needed = zp_footprint(maps["base"])
-        zstart, zsize = select_zp_region(name, zp_base, zp_len, reserved, needed)
-        if (zstart, zsize) != (zp_base, zp_len):
-            zp_area_len = zsize
-            bodies, maps = link_three(zstart, zsize)
-            libs_after = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps)
-            if libs_after != libs:
-                raise SystemExit("cc-build: %s: the linked libraries changed after the "
-                                 "ZP relocation (%s -> %s)"
-                                 % (name, sorted(libs), sorted(libs_after)))
+    needed = zp_footprint(maps["base"])
+    zstart, zsize = select_zp_region(name, zp_base, zp_len, reserved, needed)
+    zp_area_len = zsize
+    if (zstart, zsize) != (prov_start, prov_len):
+        bodies, maps = link_three(crt_base, crt_len, zstart, zsize)
+        libs_after = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps,
+                                        libc_aliases)
+        if libs_after != libs:
+            raise SystemExit("cc-build: %s: the linked libraries changed after the "
+                             "ZP relocation (%s -> %s)"
+                             % (name, sorted(libs), sorted(libs_after)))
     used_zp = zp_footprint(maps["base"])
     if used_zp > zp_area_len:
-        raise SystemExit("cc-build: %s: C ZEROPAGE plus the %d-byte register bank uses %d "
-                         "bytes, but the window is only %d" % (name, REGISTER_SPACE,
-                                                              used_zp, zp_area_len))
+        raise SystemExit("cc-build: %s: task ZEROPAGE uses %d bytes, but the free run "
+                         "is only %d (enlarge zpLen in tools/tasks.json)"
+                         % (name, used_zp, zp_area_len))
+    crt_span = segment_spans(maps["base"]).get("CRT_ZP")
+    if (crt_span is None or crt_span[0] != crt_base
+            or crt_span[2] != crt_len):
+        raise SystemExit("cc-build: %s: fixed CRT_ZP is %r, expected $%02X/$%d"
+                         % (name, crt_span, crt_base, crt_len))
 
     base, shift, check = bodies["base"], bodies["shift"], bodies["check"]
     try:
@@ -1087,12 +1415,44 @@ def selftest():
     check("a low library reservation moves the C ZP above it",
           select_zp_region("t", 0x02, 0x50, [(0x02, 9, "LIB_SID")], 57)
           == (0x0B, 0x47))
-    check("a library reservation above the C segment leaves the window alone",
+    check("a library reservation to the right caps the free run",
           select_zp_region("t", 0x02, 0xC4, [(0x90, 0x36, "LIB_FP")], 57)
-          == (0x02, 0xC4))
+          == (0x02, 0x8E))
     check("a middle reservation picks the next free run",
           select_zp_region("t", 0x02, 0x40, [(0x10, 8, "LIB_X")], 20)
           == (0x18, 0x2A))
+
+    layout = fixed_zp_layout()
+    check("the manifest's fixed ZP layout places the C runtime at $0B/$43",
+          layout.get("CRT") == [(0x0B, 0x43)] and
+          layout.get("LIB_SID") == [(0x02, 9)] and
+          layout.get("LIB_FP") == [(0x90, 54)], repr(layout))
+    synthetic = {
+        "crtZpReserved": [{"len": 67}],
+        "tasks": [
+            {"name": "sidlib", "fsName": "sid.lib", "kind": "lib",
+             "zpReserved": [{"base": "$02", "len": 9}]},
+            {"name": "newlib", "fsName": "new.lib", "kind": "lib",
+             "zpReserved": [{"base": "$0B", "len": 4}]},
+        ],
+    }
+    check("a conflicting fixed reservation moves the C runtime block",
+          fixed_zp_layout(synthetic).get("CRT") == [(0x0F, 67)],
+          repr(fixed_zp_layout(synthetic)))
+    synthetic["tasks"].append(
+        {"name": "autolib", "fsName": "auto.lib", "kind": "lib",
+         "zpReserved": [{"len": 9}]})
+    check("a length-only library reservation is allocated a free run",
+          fixed_zp_layout(synthetic).get("LIB_AUTO") == [(0x52, 9)],
+          repr(fixed_zp_layout(synthetic)))
+    synthetic["tasks"].append(
+        {"name": "badlib", "fsName": "bad.lib", "kind": "lib",
+         "zpReserved": [{"base": "$05", "len": 2}]})
+    try:
+        fixed_zp_layout(synthetic)
+        check("overlapping fixed ZP claims are refused", False, "not refused")
+    except SystemExit as exc:
+        check("overlapping fixed ZP claims are refused", "overlaps" in str(exc), str(exc))
 
     consts = parse_consts(HDR_INC)
     rel, args = consts["KF_RELOCATABLE"], consts["KF_TAKES_ARGS"]
@@ -1120,6 +1480,19 @@ def selftest():
                0x10, 0x20, [(0x02, 9, "LIB_SID")], 20, "must cover")
     zp_refuses("a window with no free run for the C ZP is refused",
                0x02, 0x10, [(0x02, 9, "LIB_SID")], 20, "no free")
+
+    libc_aliases = parse_libc_bindings()
+    check("the libc binding table maps printf/puts/malloc/free",
+          libc_aliases == {"_printf": "kCrtPrintf", "_puts": "kCrtPuts",
+                           "_malloc": "kCrtMalloc", "_free": "kCrtFree"},
+          repr(libc_aliases))
+    for sym in ("_printf", "_puts", "_malloc", "_free"):
+        synth_map = ("Imports list:\n-------------\n"
+                     "%s (libc_s.o):\n"
+                     "    hello.o                   src/c/hello.s(1)\n\n" % sym)
+        check("a libc-bound %s import belongs to LIB_STDIO" % sym[1:],
+              referenced_libs(synth_map, {"hello.o"}, parse_lib_rows(),
+                              parse_jumptable(), libc_aliases) == {"LIB_STDIO"})
 
     check("a preprocessed main with parameters needs args",
           preprocessed_takes_args("int main (int argc, char **argv) { return 0; }"))

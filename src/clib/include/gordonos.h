@@ -38,6 +38,7 @@
 #define LIB_SCREEN         11
 #define LIB_SPRMULT        12
 #define LIB_OVERLAY        13
+#define LIB_STDIO          14
 #define KF_MALLOC_RAM      0x10
 #define KF_NEEDS_SCREEN    0x02
 #define KF_NOT_EVICTABLE   0x40

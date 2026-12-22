@@ -227,26 +227,27 @@ libNameLo:
     //  compares this list against task-header.inc and fails the build on drift.
     //  ids: LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP LIB_STRING LIB_SID LIB_IPC
     //       LIB_SPRITE LIB_MOUSE LIB_FSREAD LIB_JOY LIB_SCREEN LIB_SPRMULT LIB_OVERLAY
+    //       LIB_STDIO
     .byte <libNameTime, <libNameFswrite, <libNameGfx, <libNameFp, <libNameString
     .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse, <libNameFsread
-    .byte <libNameJoy, <libNameScreen, <libNameSprmult, <libNameOverlay
+    .byte <libNameJoy, <libNameScreen, <libNameSprmult, <libNameOverlay, <libNameStdio
     .fill MAX_LIBS - LIB_COUNT, 0
 libNameHi:
     .byte >libNameTime, >libNameFswrite, >libNameGfx, >libNameFp, >libNameString
     .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse, >libNameFsread
-    .byte >libNameJoy, >libNameScreen, >libNameSprmult, >libNameOverlay
+    .byte >libNameJoy, >libNameScreen, >libNameSprmult, >libNameOverlay, >libNameStdio
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2, 4  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
                                                //   LIB_STRING LIB_SID LIB_IPC
                                                //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
                                                //   LIB_JOY LIB_SCREEN LIB_SPRMULT
-                                               //   LIB_OVERLAY (call-index bases)
+                                               //   LIB_OVERLAY LIB_STDIO (call-index bases)
     .fill MAX_LIBS - LIB_COUNT, 0
 libEager:
-    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0  // LIB_GFX + LIB_FP + LIB_SPRITE +
+    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0  // LIB_GFX + LIB_FP + LIB_SPRITE +
                                            //   LIB_MOUSE + LIB_SPRMULT eager, the
-                                           //   rest lazy
+                                           //   rest lazy (LIB_STDIO lazy)
     .fill MAX_LIBS - LIB_COUNT, 0
 
 // --- Per-dyn-slot library mask -- the 16-bit libMask each
@@ -304,11 +305,13 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
                                 //   + sprite4 (kSpriteSheet/Frame/Pos/Reg)
                                 //   + mouse1 (kMouseCall) + fsread3
                                 //   + joy1 (kJoyCall) + screen5 + sprmult5
-                                //   + overlay2 (kOvInit/kOvChange) = 56 in use
+                                //   + overlay2 (kOvInit/kOvChange)
+                                //   + stdio4 (kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree)
+                                //   = 60 in use
                                 //  WARNING: a new call index costs one byte in each
                                 //  table and nothing else; LIB_CALLS is what keeps
                                 //  the pinned tail still.
-.const LIB_CALLS_USED = 56      // call rows actually listed below
+.const LIB_CALLS_USED = 60      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
@@ -334,7 +337,8 @@ libJumpLo:
     .byte <kSpriteVPos, <kSpriteVLook, <kSpriteVHide        // 49-53: sprmult.lib
     .byte <kSpriteVUpdate, <kSpriteVOff
     .byte <kOvInit, <kOvChange                              // 54-55: overlay.lib
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 56-83: unused, see below
+    .byte <kCrtPrintf, <kCrtPuts, <kCrtMalloc, <kCrtFree  // 56-59: stdio.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 60-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
@@ -359,7 +363,8 @@ libJumpHi:
     .byte >kSpriteVPos, >kSpriteVLook, >kSpriteVHide        // 49-53: sprmult.lib
     .byte >kSpriteVUpdate, >kSpriteVOff
     .byte >kOvInit, >kOvChange                              // 54-55: overlay.lib
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 56-83: unused
+    .byte >kCrtPrintf, >kCrtPuts, >kCrtMalloc, >kCrtFree  // 56-59: stdio.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 60-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
 //  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the
@@ -1228,6 +1233,27 @@ libNameJoy:     .text "joy.lib"; .byte 0
 
 .assert "kJoyCall pinned", kJoyCall, $1C63
 .assert "joy.lib entry + name end at sysExit's block", joyStubEnd, $1C6E
+
+// ==========================================
+//  stdio.lib's call entries and name -- the init tail at $0A76
+// ==========================================
+//  The $FF7E block stays full (four existing entries and three name strings),
+//  and the init tail has room below the fine-scroll tables ($0AA0):
+//  dlFindMaster ends at $0A76 and the free run runs to $0A9F. stdio.lib is
+//  LAZY, so each entry starts as `jsr libLazy`.
+.pc = $0A76
+kCrtPrintf:     jsr libLazy
+kCrtPuts:       jsr libLazy
+kCrtMalloc:     jsr libLazy
+kCrtFree:       jsr libLazy
+libNameStdio:   .text "stdio.lib"; .byte 0
+.label stdioStubEnd = *
+.assert "kCrtPrintf pinned", kCrtPrintf, $0A76
+.assert "kCrtPuts pinned", kCrtPuts, $0A79
+.assert "kCrtMalloc pinned", kCrtMalloc, $0A7C
+.assert "kCrtFree pinned", kCrtFree, $0A7F
+.assert "stdio.lib stubs + name start after dlFindMaster", (cursorFindEnd <= $0A76) ? 1 : 0, 1
+.assert "stdio.lib stubs + name fit below fine-scroll tables", (stdioStubEnd <= $0AA0) ? 1 : 0, 1
 
 // ==========================================
 //  sid.lib's and ipc.lib's call entries -- the $FF7E pocket

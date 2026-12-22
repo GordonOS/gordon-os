@@ -53,9 +53,10 @@ grow the code. Some useful facts soften that tradeoff:
 | the code must be maintained or moved between tasks; C is far easier to read, extend and test | you need direct control of ZP, registers, DMA or the exact instruction sequence (e.g. a sprite, audio or RASTER effect) | a C task wants a hand-written routine for the hot path and C for setup, I/O and state |
 | a C library binding already exists for the operation | the task must be a few hundred bytes or use a ZP window smaller than the C runtime's `$02/$50` | the C runtime's `printf` and I/O hooks are themselves hand-written assembly for this reason |
 
-The C runtime has a fixed floor that pure assembly does not pay: the 36-byte fixed ZP
-layout (including the 16-byte register bank), an 80-byte ZP window, a 128-byte instance
-buffer and the linked library pages. On the other side, C gives arrays, structs, `for`
+The C runtime has a fixed floor that pure assembly does not pay: the 67-byte fixed ZP
+block (36-byte cc65 layout including the 16-byte register bank, plus 31 bytes of
+formatter state), an 80-byte ZP window, a 128-byte instance buffer and the linked
+library pages. On the other side, C gives arrays, structs, `for`
 and `if`, the standard C library and the whole kernel/library binding surface, and the
 cc65 optimizer can usually cut a naive C draft substantially. In the case study,
 optimised C is 2.05x slower and 2.8x the code size of assembly for the same physics —
@@ -106,7 +107,7 @@ Some common C constructs and what they cost on this model:
 | `p->field` through a struct pointer | the pointer is copied into a ZP pointer (`ptr1`) before the indirect access on each use | a register struct pointer helps when a field is used three or more times (per the cc65 manual), but parallel byte arrays were faster and smaller in the sprite benchmark; measure |
 | a small helper function called in a loop | full call/return and software-stack frame, plus register-bank save/restore if the helper uses registers | hoist or inline it, or keep it `__fastcall__` and call it once per element, not per field |
 | `a * b`, `a / b`, `%` | runtime helpers or library calls; 16-bit division is especially expensive | use shifts, masks and additions where possible; keep division out of per-frame work |
-| `printf`, `sprintf`, string functions | calls into the hand-written `printf.s`/`sprintf.s` or cc65's library; `-Os` can inline some small standard functions | batch output; avoid formatting inside a per-pixel or per-element loop; `%f` does not exist (`fp.lib` prints through `gos_fp_to_str`) |
+| `printf`, `puts`, `sprintf`, string functions | calls into the hand-written shared `stdio.lib` entries, task-local `sprintf.s` or cc65's library; `-Os` can inline some small standard functions | batch output; avoid formatting inside a per-pixel or per-element loop; `%f` does not exist (`fp.lib` prints through `gos_fp_to_str`) |
 | `float`/`double` | not available in cc65 | use 8.8/16.8 fixed point, or `gos_float`/`fp.lib` when real floating point is needed |
 | `switch`, chains of `if` | compare/branch chains; the optimizer can simplify branches but the chain stays code | a `const` lookup table is usually cheaper than a long condition chain when it fits the code/rodata budget |
 | `volatile` or inline `asm` | `volatile` has little effect on cc65; `asm` disables optimizer work on the containing function | use inline `asm` only for a short hardware sequence, not as a substitute for a readable routine |
@@ -119,7 +120,7 @@ actually tight:
 | Kind of code | What usually limits it | Best first moves | When to use assembly |
 |---|---|---|---|
 | One-shot commands and small tools (`hello`, `cgets`, `cfs`, `time`) | code pages, pool pages, startup cost; clarity | build with the standard flags; use the runtime; do not pull in libraries you do not call | almost never — C is smaller in development time and the runtime already exists |
-| Text and `printf`-heavy programs (`cstring`) | kernel screen output and the formatter, not C logic | batch writes; avoid formatting per cell; use `puts`/buffer formatters where possible | the formatter itself is already hand-written assembly |
+| Text and `printf`-heavy programs (`cstring`) | kernel screen output and the shared formatter, not C logic | batch writes; avoid formatting per cell; use `puts`/buffer formatters where possible | the shared formatter itself is already hand-written assembly |
 | Per-frame animation and games (`csprdm2`, `cgfx`, `cspr`, `gortris`) | the 19,656-cycle frame budget | keep the update in one function; register hot locals; 8-bit fixed-point math; compact loops; one kernel call per object | extract the hottest inner loop if it still misses the frame after structural tuning |
 | Tight numeric or collision loops | cycles per element, helper calls, array reloads | parallel `unsigned char` arrays; byte carry arithmetic; cached locals; table lookups; no function calls inside the element loop | usually the first candidate for a hand-written 6502 routine |
 | Filesystem, REU DMA and loader work (`cfs`, `cvol`) | syscalls, DMA and pool placement | choose the read-only or write half of the FS; keep buffers small; count pool pages; correctness first | not needed; the overhead is in the kernel/DMA, not C |
@@ -146,12 +147,13 @@ all go through `tools/cc-build.py`, so they all use the same flags:
   module the compiler would use addresses the linker had not reserved. `zeropage.s`
   exports both `sp` (cc65 V2.19) and `c_sp` (newer cc65) so the same module works with
   both toolchain layouts.
-- The build checks the whole `ZEROPAGE` footprint (register bank included) against the
-  task's `zpBase`/`zpLen`. The usual C window is `$02/$50` (80 bytes: 36 runtime bytes,
-  31 `printf` state and room for `sprintf.s`). A library's fixed ZP range is declared
-  with `zpReserved`; `cc-build.py` places the C `ZEROPAGE` segment in a free run clear
-  of it. Do not raise `--register-space` without allocating the space and updating the
-  window.
+- The fixed C runtime ZP block (`CRT_ZP` in `zeropage.s` + `fmtvars.s`, 36 + 31 = 67
+  bytes) is allocated once from the manifest's fixed claims (`crtZpReserved` plus each
+  library's `zpReserved`) and is at the same address in every task and shared runtime
+  library. The task window (`zpBase`/`zpLen`, usually `$02/$50`, 80 bytes) must cover
+  that block and the linked libraries' fixed ranges; task-private `ZEROPAGE` sits in a
+  free run inside the window. Do not raise `--register-space` without updating the fixed
+  layout and the window.
 
 ## A practical optimisation checklist
 
@@ -268,8 +270,8 @@ header and fixup table are not included); live pool pages are from
 | Cycles / frame | 3,688 | 41,643 | 7,552 |
 
 The C runtime costs a fixed floor before any user code: the `zeropage.s` runtime layout
-uses 36 bytes (including the 16-byte register bank), and the 128-byte instance buffer is
-the C software stack. The code-size gap is mostly cc65's code generation — byte arrays
+uses 36 bytes (including the 16-byte register bank), the formatter state adds 31 bytes in
+the fixed `CRT_ZP` block, and the 128-byte instance buffer is the C software stack. The code-size gap is mostly cc65's code generation — byte arrays
 are indexed with `ldy index / lda array,y` reloads, 16-bit operations go through runtime
 helpers, and every call has a software-stack frame. The tuned C source closes part of
 that gap (489 B, 2 pages) without changing the algorithm.
@@ -303,10 +305,10 @@ the F5 *Build & Launch with fresh REU* flow all use them.
 
 `--register-space 16` needs matching zero-page storage. cc65's own `none.lib` reserves
 only six bytes for `regbank`; [`src/clib/zeropage.s`](../src/clib/zeropage.s) replaces
-that layout with a 16-byte `regbank`, and `cc-build.py` checks the full `ZEROPAGE`
-footprint (register bank included) against the task's window. The usual C window is
-therefore `$02/$50` (80 bytes: 36 runtime + 31 `printf` state + room for `sprintf.s`).
-Do not raise `--register-space` without allocating the space and checking the window.
+that layout with a 16-byte `regbank` in the fixed 67-byte `CRT_ZP` block, and
+`cc-build.py` checks the layout (including the 31-byte formatter state) against the
+task window. The usual C window is therefore `$02/$50` (80 bytes). Do not raise
+`--register-space` without updating the fixed block and checking the window.
 
 ### 2. Source-level wins in `csprdm2`
 
@@ -398,8 +400,9 @@ accesses per ball, or a hand-written 6502 inner loop.
    per field access; an unrolled loop trades a large size increase for a small cycle
    gain. Keep the prefilter early-exit form and accept a slight cycle cost for a large
    code-size saving.
-7. **Watch the fixed costs.** A C task pays for the 36-byte runtime ZP layout, the
-   80-byte ZP window, the 128-byte instance stack and the linked library pages. Count
+7. **Watch the fixed costs.** A C task pays for the 67-byte fixed `CRT_ZP` block, the
+   80-byte ZP window, the 128-byte instance stack and the linked library pages (including
+   `stdio.lib`'s 6 pages for output or heap). Count
    them in the pool budget (`tools/check-pool-budget.ps1`), not just the code pages.
 8. **Move the inner loop to assembly if the numbers demand it.** The kernel boundary is
    already open: an assembly routine can be called from C through the binding table, and
