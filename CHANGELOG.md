@@ -9,7 +9,62 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the seventeenth preview.
+Latest release: `v1.2pr` — the eighteenth preview.
+
+---
+
+## v1.2pr — 2026-12-22 (preview release 18)
+
+Everything since `v1.2-preview-15`: Tier 2 of the C runtime size work — the output and
+heap runtime is shared through a lazy dynamic library, with a generic fixed-ZP layout
+and a C-source library build path. C program syntax and behaviour are unchanged; `ver`
+still prints `v1.2pr`, `TASK_ABI` is still **9**, and both REU images are re-seeded.
+
+**C runtime size (Tier 2)**
+
+- the 20 C task binaries shrink from **66,726 B to 40,485 B (-26,241 B, 39.3%)**;
+  code bodies fall from 53,152 B to 30,707 B and fixup tables with sentinels from
+  8,454 B to 4,658 B (4,207 -> 2,309 fixups). From the original baseline: **78,701 B
+  to 40,485 B (-48.6%)**
+- new lazy shared library **`stdio.lib`** (lib 14/`LIB_STDIO`, 1,489 B = 6 pool pages,
+  113 fixups) carries four C-ABI entries: `kCrtPrintf` (`$0A76`, call index 56),
+  `kCrtPuts` (`$0A79`, 57), `kCrtMalloc` (`$0A7C`, 58) and `kCrtFree` (`$0A7F`, 59),
+  with `jsr libLazy` stubs in the init tail at `$0A76-$0A8B`. It holds `printf.s`,
+  `puts.s`, `heap.s`, a private `charset.s` and the fixed `CRT_ZP` runtime, and makes
+  no library-to-library calls; `printf`/`puts` use the task's active `CRT_ZP` window,
+  and `malloc`/`free` call the resident `kMalloc`/`kFree`
+- the manifest gains a generic fixed-ZP allocator: `crtZpReserved` claims the C runtime
+  block (`$0B-$4D` with today's reservations) and each library's `zpReserved` declares
+  fixed or build-allocated ranges; overlaps and out-of-range claims are refused. C tasks
+  and C-built libraries consume the same layout, and task-private `ZEROPAGE` stays in
+  the lowest free run of the declared window
+- `cc-build.py` builds C-source dynamic libraries (`kind: "lib"`, `lang: "c"`): selected
+  `src/clib` modules plus fixed `CRT_ZP` objects, a generated entry table, the same
+  three-link fixup derivation, DATA/BSS refused, and the normal library header
+- new `src/clib/libc.spec` binds `_printf`, `_puts`, `_malloc` and `_free` to the
+  `stdio.lib` entries; `gen-clib.py` generates the absolute aliases in `src/clib/libc.s`,
+  and `cc-build.py` derives `LIB_STDIO` in task headers from the linked imports. `atoi`,
+  `sprintf` and the charset converters stay task-local; the printf lite/full variant was
+  assessed and not built
+- the kernel gains `LIB_STDIO` (id 14, 4 call rows, lazy) and the `kCrt*` jump-table
+  constants; `gos.spec` covers 118 kernel entries (4 unbound) and the library inventory
+  15 libraries/60 call entries; kernel free runs are 285 B across 34 pockets
+
+**Tests, tools and documentation**
+
+- `tools/py65c.py` loads `tasks-out/stdio.bin` at `$C000` when a task's `libMask`
+  declares `LIB_STDIO`, applies its fixups and routes each `kCrt*` call row to its
+  relocated entry-table address
+- updated `c_libmask.py` (expected `STDIO` bits), `c_charset.py` (converters from the
+  relocated `stdio.bin`), `check-pool-budget.ps1` (`stdio.lib` in the `$LiveLazy` rows)
+  and `cc-build.py --selftest` (25 checks, including the binding table and mask
+  derivation)
+- new [docs/lib-stdio.md](docs/lib-stdio.md); C guides, reference, library inventories,
+  memory map, limits, call-index counts and REU instructions updated; both REU images
+  re-seeded
+- [docs/plans/c-runtime-size.md](docs/plans/c-runtime-size.md) records Tier 2 and expands
+  the Tier 3 task-local runtime roadmap (shared charset converters, startup compaction,
+  shim/BSS tightening and single-user helper compaction)
 
 ---
 
@@ -1061,5 +1116,6 @@ so the tag and the banner agree.
 | `v1.2-preview-13` | 2026-12-21 | the C sprite clone pair `csprdm1`/`csprdm2` and the C-versus-assembly optimisation guide; cc65 `CC_OPT` flags (`-O -Oi -Os -Or --register-space 16`) for every C source, the 16-byte `zeropage.s` register bank with `sp`/`c_sp` compatibility and `$02/$50` C windows, C task-mode flags and validation (`rerunnable`, `notEvictable`, `KF_REENTRANT` refused), the cursor-order fix for C `.tsk`s; 20 C demos; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-14` | 2026-12-22 | Linux/macOS build portability (`$PythonExe` in the build scripts, cc65's `none.lib` layout, the Python venv/pip path and py65's role in the docs); the GordonOS 6502 assembly Copilot skill; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-15` | 2026-12-22 | Tier 1 C runtime size reduction: every C task binary smaller (78,701 -> 66,726 B, 15.2%); args opt-in and direct `main`, `conv`/`charset`/`fp` archive splits, `zerobss` removal, FS shim tail helper and `kReuDirEntry` fix; all 20 C demos execution-tested (`c_demos.py`/`c_fsres.py`); refreshed benchmark docs; both REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-16` | 2026-12-22 | Tier 2 C runtime size reduction: lazy shared `stdio.lib` (`printf`/`puts`/`malloc`/`free`, lib 14), generic fixed-ZP allocator, C-source library build path, `libc.spec` aliases and derived `LIB_STDIO` masks, py65 stdio loading, updated docs/tests/inventories and both REU images re-seeded; 20 C task binaries 66,726 -> 40,485 B (-39.3%, -48.6% from baseline); `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
