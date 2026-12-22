@@ -189,7 +189,8 @@ Work is ordered so each step is independently testable before the next one depen
 Tier 2 total (20 C task binaries, not counting the shared `stdio.bin`):
 **66,726 B -> 40,485 B (-26,241 B, 39.3%)**; from the original baseline
 **78,701 B -> 40,485 B (-38,216 B, 48.6%)**. Code bodies 53,152 -> 30,707 B;
-fixup tables 8,454 -> 2,309. The shared `stdio.lib` is 1,489 B / 6 pages and
+fixup tables and sentinels 8,454 -> 4,658 B (4,207 -> 2,309 fixups). The shared
+`stdio.lib` is 1,489 B / 6 pages and
 `hello` is 1,263 code bytes (5 code pages, 12 live pool pages including screen
 and stdio).
 
