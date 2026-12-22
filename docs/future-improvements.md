@@ -436,7 +436,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 307 B across 34 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 285 B across 34 pockets, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
