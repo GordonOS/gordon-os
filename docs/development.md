@@ -394,9 +394,10 @@ Each of these is the one place a fact is written down; everything else reads it.
 
 **Plans are working documents, not documentation.** An active plan lives in
 `docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. There is no active plan; the
-shipped C toolchain is documented in [c.md](c.md) and [c-reference.md](c-reference.md), and
-what remains open is in [future-improvements.md](future-improvements.md).
+repo carries only plans that still describe work to be done. The current plan is
+[c-runtime-size.md](plans/c-runtime-size.md); the shipped C toolchain is documented in
+[c.md](c.md) and [c-reference.md](c-reference.md), and what remains open is in
+[future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -1044,10 +1045,10 @@ gordon-os/
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
 │   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
 │   ├── clib/              The C runtime and bindings: crt0.s, zeropage.s, args.s, start.c,
-│   │                      write.s, read.s, charset.s, conv.s, heap.s, fmtvars.s, printf.s,
-│   │                      sprintf.s, puts.s, atoi.s, fp.s, fpstr.s, errno.c, gos.spec (the
-│   │                      binding table), generated gos.s, shims.s, include/gordonos.h
-│   │                      (generated) and include/gordonos_extra.h
+│   │                      write.s, read.s, fsres.s, charset.s, conv.s, heap.s, fmtvars.s,
+│   │                      printf.s, sprintf.s, puts.s, atoi.s, fp.s, fpstr.s, errno.c,
+│   │                      gos.spec (the binding table), generated gos.s, shims.s,
+│   │                      include/gordonos.h (generated) and include/gordonos_extra.h
 │   ├── libs/              Shared-library sources -- the fourteen .lib binaries
 │   │   ├── time.asm         clock library
 │   │   ├── fsread.asm       filesystem, read half (find/load/open/readAt/dirEntry)
@@ -1242,7 +1243,7 @@ gordon-os/
 │   ├── py65/              One file per behaviour: scheduler, DMA, pool, headers, the
 │   │                      frame service, the sprite multiplexer, break request, and
 │   │                      c_task_load.py / c_charset.py / c_libmask.py / c_fp.py /
-│   │                      c_runtime.py (+ c_runtime_probe.c) for C tasks...
+│   │                      c_fsres.py / c_runtime.py (+ c_runtime_probe.c) for C tasks...
 │   └── vice/              VICE integration tests over the binary monitor: vicetest.py
 │   │                      is the harness (launch, type, framebuffer, compare) and each
 │   │                      test is a scenario -- shell, basic, musedit, edit, the four

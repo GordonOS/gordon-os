@@ -7,24 +7,21 @@
 ;  converts a screen-code buffer to ASCII in place. _gos_dynbuf builds the
 ;  kDynLoad "name\0args\0" screen-code buffer from an ASCII command line.
 ;
+;  cc-build.py splits this file at every .export into one archive member, so a
+;  task pulls only the helper (and the buffers) it uses. _gos_err lives in its
+;  own tiny member because many shims and fp.s touch that one byte.
+;
 ;  _gos_to_screen / _gos_to_ascii preserve Y, so the loops use Y as index.
 
 .import _gos_to_screen, _gos_to_ascii
 .importzp ptr1, ptr2
 
-.export _gos_scr1, _gos_scr2, _gos_asc_inplace, _gos_dynbuf
-.export _gos_err
-
+; A/X = ASCII string -> A/X = screen-code buffer 1
+.export _gos_scr1
+.import _gos_scr_common
 .segment "BSS"
 _gos_name1:     .res 16
-_gos_name2:     .res 16
-gosDynBuf:      .res 80
-gosDynIdx:      .res 1
-_gos_err:       .res 1
-
 .segment "CODE"
-
-; A/X = ASCII string -> A/X = screen-code buffer 1
 _gos_scr1:
     sta ptr1
     stx ptr1+1
@@ -32,9 +29,14 @@ _gos_scr1:
     sta ptr2
     lda #>_gos_name1
     sta ptr2+1
-    jmp gsCommon
+    jmp _gos_scr_common
 
 ; A/X = ASCII string -> A/X = screen-code buffer 2
+.export _gos_scr2
+.import _gos_scr_common
+.segment "BSS"
+_gos_name2:     .res 16
+.segment "CODE"
 _gos_scr2:
     sta ptr1
     stx ptr1+1
@@ -42,7 +44,12 @@ _gos_scr2:
     sta ptr2
     lda #>_gos_name2
     sta ptr2+1
-gsCommon:
+    jmp _gos_scr_common
+
+; ptr1 = ASCII source, ptr2 = screen-code destination, Y = 0
+.export _gos_scr_common
+.segment "CODE"
+_gos_scr_common:
     ldy #0
 gsLoop:
     lda (ptr1),y
@@ -61,6 +68,8 @@ gsDone:
     rts
 
 ; A/X = screen-code buffer -> ASCII, in place
+.export _gos_asc_inplace
+.segment "CODE"
 _gos_asc_inplace:
     sta ptr1
     stx ptr1+1
@@ -79,6 +88,11 @@ gaDone:
     rts
 
 ; A/X = ASCII command line -> A/X = screen-coded "name\0args\0"
+.export _gos_dynbuf
+.segment "BSS"
+gosDynBuf:      .res 80
+gosDynIdx:      .res 1
+.segment "CODE"
 _gos_dynbuf:
     sta ptr1
     stx ptr1+1
@@ -131,3 +145,7 @@ gdArgsEnd:
     ldx #>gosDynBuf
     rts
 
+; Detail code of the last failing filesystem / library call.
+.export _gos_err
+.segment "BSS"
+_gos_err:       .res 1

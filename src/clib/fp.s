@@ -9,16 +9,13 @@
 ;  Exported functions use cc65's near calling convention: the last argument
 ;  arrives in A/X, earlier arguments sit on the C stack, and the callee
 ;  removes them before returning.
+;
+;  cc-build.py splits this file at every .export: the shared helpers are one
+;  archive member and each wrapper its own, so a program pulls only the
+;  wrappers it calls.
 
 .import _gos_kFpCall, _gos_err
 .importzp sp, ptr1, ptr2, ptr3, tmp1, tmp2, tmp3
-
-.export _gos_fp_add, _gos_fp_sub, _gos_fp_mul, _gos_fp_div, _gos_fp_pow
-.export _gos_fp_neg, _gos_fp_abs, _gos_fp_int, _gos_fp_sgn, _gos_fp_sqr
-.export _gos_fp_exp, _gos_fp_log, _gos_fp_sin, _gos_fp_cos, _gos_fp_tan
-.export _gos_fp_atn, _gos_fp_rnd, _gos_fp_mul10, _gos_fp_div10
-.export _gos_fp_pi, _gos_fp_cmp, _gos_fp_from_int, _gos_fp_from_byte
-.export _gos_fp_to_int
 
 FAC1    = $AC
 FAC2    = $B3
@@ -27,8 +24,9 @@ F2FX    = $90
 
 .segment "CODE"
 
+.export _gos_fp_load1, _gos_fp_load2, _gos_fp_save1, _gos_fp_bin, _gos_fp_un
 ; --- FAC1 <- *(ptr3), FAC2 <- *(ptr2), FAC1 -> *(ptr1) -----------------------
-fpLoad1:
+_gos_fp_load1:
     ldy #0
     lda (ptr3),y
     sta FAC1
@@ -46,7 +44,7 @@ fpLoad1:
     sta FAC1+4
     rts
 
-fpLoad2:
+_gos_fp_load2:
     ldy #0
     lda (ptr2),y
     sta FAC2
@@ -64,7 +62,7 @@ fpLoad2:
     sta FAC2+4
     rts
 
-fpSave1:
+_gos_fp_save1:
     ldy #0
     lda FAC1
     sta (ptr1),y
@@ -83,7 +81,7 @@ fpSave1:
     rts
 
 ; --- binary ops: A = opcode, ptr3 = b, stack: a then r ------------------------
-fpBin:
+_gos_fp_bin:
     pha
     ldy #3
     lda (sp),y
@@ -97,8 +95,8 @@ fpBin:
     ldy #0
     lda (sp),y
     sta ptr2
-    jsr fpLoad2
-    jsr fpLoad1
+    jsr _gos_fp_load2
+    jsr _gos_fp_load1
     lda FAC2+4
     eor FAC1+4
     sta FAC_SC
@@ -107,7 +105,7 @@ fpBin:
     bcs fpBinFail
     lda #0
     sta _gos_err
-    jsr fpSave1
+    jsr _gos_fp_save1
     lda sp
     clc
     adc #4
@@ -132,7 +130,7 @@ fpBinFailDone:
     rts
 
 ; --- unary ops: A = opcode, ptr3 = a, stack: r -------------------------------
-fpUn:
+_gos_fp_un:
     pha
     ldy #1
     lda (sp),y
@@ -140,13 +138,13 @@ fpUn:
     ldy #0
     lda (sp),y
     sta ptr1
-    jsr fpLoad1
+    jsr _gos_fp_load1
     pla
     jsr _gos_kFpCall
     bcs fpUnFail
     lda #0
     sta _gos_err
-    jsr fpSave1
+    jsr _gos_fp_save1
     lda sp
     clc
     adc #2
@@ -171,122 +169,165 @@ fpUnFailDone:
     rts
 
 ; --- binary entry points ------------------------------------------------------
+
+.export _gos_fp_add
+.import _gos_fp_bin
 _gos_fp_add:
     sta ptr3
     stx ptr3+1
     lda #$00
-    jmp fpBin
+    jmp _gos_fp_bin
 
+.export _gos_fp_sub
+.import _gos_fp_bin
 _gos_fp_sub:
     sta ptr3
     stx ptr3+1
     lda #$01
-    jmp fpBin
+    jmp _gos_fp_bin
 
+.export _gos_fp_mul
+.import _gos_fp_bin
 _gos_fp_mul:
     sta ptr3
     stx ptr3+1
     lda #$02
-    jmp fpBin
+    jmp _gos_fp_bin
 
+.export _gos_fp_div
+.import _gos_fp_bin
 _gos_fp_div:
     sta ptr3
     stx ptr3+1
     lda #$03
-    jmp fpBin
+    jmp _gos_fp_bin
 
+.export _gos_fp_pow
+.import _gos_fp_bin
 _gos_fp_pow:
     sta ptr3
     stx ptr3+1
     lda #$04
-    jmp fpBin
+    jmp _gos_fp_bin
 
 ; --- unary entry points -------------------------------------------------------
+
+.export _gos_fp_neg
+.import _gos_fp_un
 _gos_fp_neg:
     sta ptr3
     stx ptr3+1
     lda #$05
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_abs
+.import _gos_fp_un
 _gos_fp_abs:
     sta ptr3
     stx ptr3+1
     lda #$06
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_int
+.import _gos_fp_un
 _gos_fp_int:
     sta ptr3
     stx ptr3+1
     lda #$07
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_sgn
+.import _gos_fp_un
 _gos_fp_sgn:
     sta ptr3
     stx ptr3+1
     lda #$08
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_sqr
+.import _gos_fp_un
 _gos_fp_sqr:
     sta ptr3
     stx ptr3+1
     lda #$09
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_exp
+.import _gos_fp_un
 _gos_fp_exp:
     sta ptr3
     stx ptr3+1
     lda #$0A
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_log
+.import _gos_fp_un
 _gos_fp_log:
     sta ptr3
     stx ptr3+1
     lda #$0B
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_sin
+.import _gos_fp_un
 _gos_fp_sin:
     sta ptr3
     stx ptr3+1
     lda #$0C
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_cos
+.import _gos_fp_un
 _gos_fp_cos:
     sta ptr3
     stx ptr3+1
     lda #$0D
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_tan
+.import _gos_fp_un
 _gos_fp_tan:
     sta ptr3
     stx ptr3+1
     lda #$0E
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_atn
+.import _gos_fp_un
 _gos_fp_atn:
     sta ptr3
     stx ptr3+1
     lda #$0F
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_rnd
+.import _gos_fp_un
 _gos_fp_rnd:
     sta ptr3
     stx ptr3+1
     lda #$10
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_mul10
+.import _gos_fp_un
 _gos_fp_mul10:
     sta ptr3
     stx ptr3+1
     lda #$14
-    jmp fpUn
+    jmp _gos_fp_un
 
+.export _gos_fp_div10
+.import _gos_fp_un
 _gos_fp_div10:
     sta ptr3
     stx ptr3+1
     lda #$15
-    jmp fpUn
+    jmp _gos_fp_un
 
 ; --- pi ----------------------------------------------------------------------
+
+.export _gos_fp_pi
+.import _gos_fp_save1
 _gos_fp_pi:
     sta ptr1
     stx ptr1+1
@@ -295,7 +336,7 @@ _gos_fp_pi:
     bcs fpPiFail
     lda #0
     sta _gos_err
-    jsr fpSave1
+    jsr _gos_fp_save1
     lda #0
     ldx #0
     rts
@@ -306,6 +347,10 @@ fpPiFail:
     rts
 
 ; --- compare -----------------------------------------------------------------
+
+.export _gos_fp_cmp
+.import _gos_fp_load1
+.import _gos_fp_load2
 _gos_fp_cmp:
     sta ptr2
     stx ptr2+1
@@ -315,8 +360,8 @@ _gos_fp_cmp:
     ldy #0
     lda (sp),y
     sta ptr3
-    jsr fpLoad2
-    jsr fpLoad1
+    jsr _gos_fp_load2
+    jsr _gos_fp_load1
     lda #$11
     jsr _gos_kFpCall
     bcs fpCmpFail
@@ -355,6 +400,9 @@ fpCmpFailDone:
     rts
 
 ; --- unsigned -> gos_float ---------------------------------------------------
+
+.export _gos_fp_from_int
+.import _gos_fp_save1
 _gos_fp_from_int:
     sta tmp1
     stx tmp2
@@ -371,7 +419,7 @@ _gos_fp_from_int:
     bcs fpFromIntFail
     lda #0
     sta _gos_err
-    jsr fpSave1
+    jsr _gos_fp_save1
     lda sp
     clc
     adc #2
@@ -396,6 +444,9 @@ fpFromIntFailDone:
     rts
 
 ; --- byte -> gos_float -------------------------------------------------------
+
+.export _gos_fp_from_byte
+.import _gos_fp_save1
 _gos_fp_from_byte:
     sta tmp1
     ldy #1
@@ -411,7 +462,7 @@ _gos_fp_from_byte:
     bcs fpFromByteFail
     lda #0
     sta _gos_err
-    jsr fpSave1
+    jsr _gos_fp_save1
     lda sp
     clc
     adc #2
@@ -436,6 +487,9 @@ fpFromByteFailDone:
     rts
 
 ; --- gos_float -> signed int (truncates toward zero) -------------------------
+
+.export _gos_fp_to_int
+.import _gos_fp_load1
 _gos_fp_to_int:
     sta ptr3
     stx ptr3+1
@@ -449,7 +503,7 @@ _gos_fp_to_int:
     lda (ptr3),y
     and #$80
     sta tmp1
-    jsr fpLoad1
+    jsr _gos_fp_load1
     lda tmp1
     beq fpToFx
     lda #$06

@@ -23,7 +23,11 @@ unsigned char __fastcall__ gos_to_ascii (unsigned char sc);
 /* The task's instance buffer (the kernel's dataPtr). */
 unsigned char *gos_data (void);
 
-/* Split the command line into __argc/__argv (start.c). */
+/* Split the command line into argv: gos_argc is the word count and gos_argv
+ * points at the array (argv[0] is the task's own name). The same words are
+ * also published as __argc/__argv for cc65's runtime symbols. */
+extern unsigned int gos_argc;
+extern char **gos_argv;
 void gos_args (void);
 
 /* Thread children: up to GOS_THREAD_MAX live at once, each with its own

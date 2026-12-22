@@ -595,8 +595,9 @@ _kReuFillReu:                       ; void __fastcall__ kReuFillReu(reuAddr, reu
 
 ; --- REU filesystem -----------------------------------------------------------
 .export _kReuDirEntry
+.import _gos_fs_ok
+.import _gos_fs_fail
 .import _gos_asc_inplace
-.import _gos_err
 _kReuDirEntry:                      ; unsigned char __fastcall__ kReuDirEntry(index, name, ent)
     sta ptr3
     stx ptr3+1                      ; gos_dir_entry *ent
@@ -609,11 +610,11 @@ _kReuDirEntry:                      ; unsigned char __fastcall__ kReuDirEntry(in
     pha
     lda ptr3+1
     pha
+    lda #$FF
+    sta kArg+6
     ldy #$01
     jsr ldaxysp                     ; entry index (A=lo, X=hi)
     jsr incsp2
-    lda #$FF
-    sta kArg+6
     jsr _gos_kReuDirEntry
     bcs krdeFail
     pla
@@ -629,22 +630,15 @@ krdeCopy:
     lda kPtr
     ldx kPtr+1
     jsr _gos_asc_inplace
-    lda #0
-    sta _gos_err
-    ldx #0
-    rts
+    jmp _gos_fs_ok
 krdeFail:
     pla
     pla
-    lda kArg+6
-    sta _gos_err
-    lda #1
-    ldx #0
-    rts
+    jmp _gos_fs_fail
 
 .export _kReuSave
+.import _gos_fs_done
 .import _gos_scr1
-.import _gos_err
 _kReuSave:                          ; unsigned char __fastcall__ kReuSave(name, start, end)
     sta kArg+2
     stx kArg+3                      ; end (exclusive)
@@ -662,17 +656,7 @@ _kReuSave:                          ; unsigned char __fastcall__ kReuSave(name, 
     lda #$FF
     sta kArg+6
     jsr _gos_kReuSave
-    bcs krsFail
-    lda #0
-    sta _gos_err
-    ldx #0
-    rts
-krsFail:
-    lda kArg+6
-    sta _gos_err
-    lda #1
-    ldx #0
-    rts
+    jmp _gos_fs_done
 
 .export _kReuLoad
 .import _gos_scr1
@@ -720,8 +704,8 @@ krlFail:
     rts
 
 .export _kReuDelete
+.import _gos_fs_done
 .import _gos_scr1
-.import _gos_err
 _kReuDelete:                        ; unsigned char kReuDelete(const char *name)
     jsr _gos_scr1
     sta kArg
@@ -729,22 +713,12 @@ _kReuDelete:                        ; unsigned char kReuDelete(const char *name)
     lda #$FF
     sta kArg+6
     jsr _gos_kReuDelete
-    bcs krdFail
-    lda #0
-    sta _gos_err
-    ldx #0
-    rts
-krdFail:
-    lda kArg+6
-    sta _gos_err
-    lda #1
-    ldx #0
-    rts
+    jmp _gos_fs_done
 
 .export _kReuRename
+.import _gos_fs_done
 .import _gos_scr1
 .import _gos_scr2
-.import _gos_err
 _kReuRename:                        ; unsigned char __fastcall__ kReuRename(oldName, newName)
     jsr _gos_scr2
     sta kArg+2
@@ -758,21 +732,11 @@ _kReuRename:                        ; unsigned char __fastcall__ kReuRename(oldN
     lda #$FF
     sta kArg+6
     jsr _gos_kReuRename
-    bcs krnFail
-    lda #0
-    sta _gos_err
-    ldx #0
-    rts
-krnFail:
-    lda kArg+6
-    sta _gos_err
-    lda #1
-    ldx #0
-    rts
+    jmp _gos_fs_done
 
 .export _kReuCreate
+.import _gos_fs_done
 .import _gos_scr1
-.import _gos_err
 _kReuCreate:                        ; unsigned char __fastcall__ kReuCreate(name, size)
     sta kArg+2
     stx kArg+3                      ; size
@@ -785,21 +749,11 @@ _kReuCreate:                        ; unsigned char __fastcall__ kReuCreate(name
     lda #$FF
     sta kArg+6
     jsr _gos_kReuCreate
-    bcs krcFail
-    lda #0
-    sta _gos_err
-    ldx #0
-    rts
-krcFail:
-    lda kArg+6
-    sta _gos_err
-    lda #1
-    ldx #0
-    rts
+    jmp _gos_fs_done
 
 .export _kReuOpen
+.import _gos_fs_done
 .import _gos_scr1
-.import _gos_err
 _kReuOpen:                          ; unsigned char __fastcall__ kReuOpen(name, rec)
     sta kPtr
     stx kPtr+1                      ; the 5-byte record buffer
@@ -812,20 +766,11 @@ _kReuOpen:                          ; unsigned char __fastcall__ kReuOpen(name, 
     lda #$FF
     sta kArg+6
     jsr _gos_kReuOpen
-    bcs kroFail
-    lda #0
-    sta _gos_err
-    ldx #0
-    rts
-kroFail:
-    lda kArg+6
-    sta _gos_err
-    lda #1
-    ldx #0
-    rts
+    jmp _gos_fs_done
 
 .export _kReuReadAt
-.import _gos_err
+.import _gos_fs_ok
+.import _gos_fs_fail
 _kReuReadAt:                        ; unsigned char __fastcall__ kReuReadAt(rec, pos, len, dest, actual)
     pha
     txa
@@ -862,21 +807,14 @@ _kReuReadAt:                        ; unsigned char __fastcall__ kReuReadAt(rec,
     iny
     lda kArg+7
     sta (ptr3),y
-    lda #0
-    sta _gos_err
-    ldx #0
-    rts
+    jmp _gos_fs_ok
 krraFail:
     pla
     pla
-    lda kArg+6
-    sta _gos_err
-    lda #1
-    ldx #0
-    rts
+    jmp _gos_fs_fail
 
 .export _kReuWriteAt
-.import _gos_err
+.import _gos_fs_done
 _kReuWriteAt:                       ; unsigned char __fastcall__ kReuWriteAt(rec, pos, len, src)
     sta kPtr
     stx kPtr+1                      ; src
@@ -896,17 +834,7 @@ _kReuWriteAt:                       ; unsigned char __fastcall__ kReuWriteAt(rec
     stx kArg+1
     jsr incsp2
     jsr _gos_kReuWriteAt
-    bcs krwaFail
-    lda #0
-    sta _gos_err
-    ldx #0
-    rts
-krwaFail:
-    lda kArg+6
-    sta _gos_err
-    lda #1
-    ldx #0
-    rts
+    jmp _gos_fs_done
 
 .export _kReuDirPageDma
 _kReuDirPageDma:                    ; void __fastcall__ kReuDirPageDma(unsigned char page, unsigned char write)

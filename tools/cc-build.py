@@ -59,7 +59,7 @@ CC_OPT = ["-O", "-Oi", "-Os", "-Or", "--register-space", "16"]
 REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
 
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.c", "errno.c", "write.s", "read.s",
-             "charset.s", "conv.s", "heap.s", "fp.s", "fpstr.s", "fmtvars.s",
+             "fsres.s", "heap.s", "fpstr.s", "fmtvars.s",
              "printf.s", "sprintf.s", "puts.s", "atoi.s", "gos.s", "thread.s"]
 
 # the library the kernel's library call rows belong to, in id order
@@ -71,6 +71,41 @@ LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_S
 def read(path):
     with path.open(encoding="utf-8", newline="") as fh:
         return fh.read()
+
+
+def strip_json_comments(text):
+    """Remove // and /* */ comments outside strings (VS Code settings are JSONC)."""
+    out = []
+    i = 0
+    in_string = False
+    escape = False
+    while i < len(text):
+        c = text[i]
+        if in_string:
+            out.append(c)
+            if escape:
+                escape = False
+            elif c == "\\":
+                escape = True
+            elif c == '"':
+                in_string = False
+            i += 1
+        elif c == '"':
+            in_string = True
+            out.append(c)
+            i += 1
+        elif c == "/" and i + 1 < len(text) and text[i + 1] == "/":
+            while i < len(text) and text[i] not in "\r\n":
+                i += 1
+        elif c == "/" and i + 1 < len(text) and text[i + 1] == "*":
+            i += 2
+            while i + 1 < len(text) and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 def parse_consts(path):
@@ -135,7 +170,7 @@ def find_cc65(explicit):
                 return p / "bin"
     # .vscode/settings.json (gitignored; the sample names the key)
     try:
-        s = json.loads(read(ROOT / ".vscode/settings.json"))
+        s = json.loads(strip_json_comments(read(ROOT / ".vscode/settings.json")))
         d = s.get("vs64.cc65InstallDir")
         if d:
             p = pathlib.Path(d)
@@ -542,8 +577,9 @@ def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, 
 
 #  Runtime modules that are assembly adapters for a library call. They are
 #  pulled from the archive only when the program calls their C wrapper, so
-#  their direct library import belongs to the program's libMask.
-LIB_ADAPTER_OBJS = {"fp_s.o"}
+#  their direct library import belongs to the program's libMask. fp.s is split
+#  into fp_*.o members, so the prefix covers every wrapper.
+LIB_ADAPTER_PREFIXES = ("fp_",)
 
 
 def referenced_libs(map_text, task_objs, addr_libs, jumps):
@@ -565,7 +601,7 @@ def referenced_libs(map_text, task_objs, addr_libs, jumps):
             cur = line.split(" (")[0].strip()
         elif cur:
             imp = os.path.basename(line.split()[0].replace("\\", "/"))
-            if imp in task_objs or imp.startswith("shim_") or imp in LIB_ADAPTER_OBJS:
+            if imp in task_objs or imp.startswith(("shim_",) + LIB_ADAPTER_PREFIXES):
                 name = cur[1:] if cur.startswith("_") else cur
                 if name.startswith("gos_"):        # the shim's own reference
                     name = name[4:]
@@ -575,11 +611,11 @@ def referenced_libs(map_text, task_objs, addr_libs, jumps):
     return libs
 
 
-def split_shims(path, work):
-    """One assembly file per shim: the archive then pulls only the shims the
-    program calls, and the linker map names each one, which is how the libraries
-    a C task needs are derived. Every chunk starts with the file's prologue (the
-    imports and the ZP constants) above its first .export."""
+def split_exports(path, work, prefix):
+    """One assembly file per .export chunk: the archive then pulls only the
+    chunks the program calls, and the linker map names each one. Every chunk
+    starts with the file's prologue (the imports and constants) above its first
+    .export."""
     text = read(path).replace("\r\n", "\n")
     lines = text.splitlines(True)
     idx = [i for i, l in enumerate(lines) if l.startswith(".export ")]
@@ -587,11 +623,15 @@ def split_shims(path, work):
     out = []
     for k, i in enumerate(idx):
         end = idx[k + 1] if k + 1 < len(idx) else len(lines)
-        name = lines[i].split()[1].lstrip("_")
-        p = work / ("shim_%s.s" % name)
+        name = lines[i].split(",")[0].split()[1].lstrip("_")
+        p = work / ("%s%s.s" % (prefix, name))
         p.write_text(prologue + "".join(lines[i:end]), encoding="utf-8", newline="\n")
         out.append(p)
     return out
+
+
+def split_shims(path, work):
+    return split_exports(path, work, "shim_")
 
 
 class NotRelocatable(Exception):
@@ -704,6 +744,33 @@ def select_zp_region(name, zp_base, zp_len, reserved, needed):
         "enlarge zpLen in tools/tasks.json" % (name, needed, zp_base, zp_len, text))
 
 
+def preprocessed_takes_args(text):
+    """True when preprocessed C declares main with parameters."""
+    text = re.sub(r'"(?:\\.|[^"\\])*"', " ", text)
+    text = re.sub(r"'(?:\\.|[^'\\])*'", " ", text)
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    text = re.sub(r"//[^\n]*", " ", text)
+    for m in re.finditer(r"\bmain\s*\(([^)]*)\)", text):
+        params = m.group(1).strip()
+        if params and params != "void":
+            return True
+    return False
+
+
+def main_takes_args(t, cc65, inc, defs, work):
+    """True when a preprocessed C source declares main with parameters."""
+    srcs = [t.get("source")] + (t.get("extraSources") if isinstance(t.get("extraSources"), list) else [])
+    for s in srcs:
+        p = pathlib.Path(str(s))
+        if p.suffix != ".c" or not p.exists():
+            continue
+        pp = work / (p.stem + ".i")
+        run([exe(cc65, "cc65"), "-t", "none", "-E", "-o", str(pp)] + inc + defs + [str(p)])
+        if preprocessed_takes_args(read(pp)):
+            return True
+    return False
+
+
 def task_flags(name, t, consts):
     """The header flags for a C task from its manifest entry."""
     if t.get("reentrant"):
@@ -757,6 +824,8 @@ def build_one(t, cc65, keep, verbose):
 
     inc = ["-I", str(CLIB), "-I", str(CLIB / "include")]
     defs = ["-D", "GOS_COM=1"] if is_com else []
+    if t.get("args"):
+        defs += ["-D", "GOS_ARGS=1"]
     defs += ["-D", "GOS_ZP_BASE=%d" % zp_base, "-D", "GOS_ZP_LEN=%d" % zp_len]
     objs = []
     clib_objs = []
@@ -765,6 +834,10 @@ def build_one(t, cc65, keep, verbose):
     srcs = [pathlib.Path(t["source"])]
     if isinstance(t.get("extraSources"), list):
         srcs += [pathlib.Path(s) for s in t["extraSources"]]
+
+    if main_takes_args(t, cc65, inc, defs, work) and not t.get("args"):
+        raise SystemExit('cc-build: %s: main takes arguments; add "args": true to its '
+                         'tools/tasks.json entry' % name)
 
     def check_c_source(src):
         #  cl65 names its intermediate assembler file <stem>.s beside the C source
@@ -814,12 +887,15 @@ def build_one(t, cc65, keep, verbose):
     # library once, in the order given, and the runtime and none.lib import from each
     # other -- cc65's fwrite.o imports our _write, our modules import pushax and
     # subeqysp -- so the two libraries are listed twice: the second round resolves
-    # what the first round's pulls imported.
-    shim_objs = []
-    for s in split_shims(CLIB / "shims.s", work):
-        obj = work / (s.stem + ".o")
-        run([exe(cc65, "ca65"), "-t", "none", "-o", str(obj), str(s)])
-        shim_objs.append(obj)
+    # what the first round's pulls imported. shims.s, conv.s, charset.s and fp.s are
+    # split into one member per .export for the same reason.
+    split_sources = (split_shims(CLIB / "shims.s", work)
+                     + split_exports(CLIB / "conv.s", work, "conv_")
+                     + split_exports(CLIB / "charset.s", work, "charset_")
+                     + split_exports(CLIB / "fp.s", work, "fp_"))
+    for src in split_sources:
+        obj = work / (src.stem + ".o")
+        run([exe(cc65, "ca65"), "-t", "none", "-o", str(obj), str(src)])
         objs.append(obj)
         clib_objs.append(obj)
 
@@ -1044,6 +1120,15 @@ def selftest():
                0x10, 0x20, [(0x02, 9, "LIB_SID")], 20, "must cover")
     zp_refuses("a window with no free run for the C ZP is refused",
                0x02, 0x10, [(0x02, 9, "LIB_SID")], 20, "no free")
+
+    check("a preprocessed main with parameters needs args",
+          preprocessed_takes_args("int main (int argc, char **argv) { return 0; }"))
+    check("main(void), strings and comments do not need args",
+          not preprocessed_takes_args(
+              'int main (void) { printf ("main (x)"); } /* int main (int a) {} */'))
+    check("JSONC settings comments are stripped",
+          json.loads(strip_json_comments('// note\n{"k": "C:\\\\x // y"}\n'))
+          == {"k": "C:\\x // y"})
 
     print("cc-build selftest: %d checks, %d failed" % (checks, fails))
     return 1 if fails else 0

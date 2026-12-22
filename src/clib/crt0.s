@@ -10,16 +10,17 @@
 ;
 ;  ca65 -D GOS_DATA_SIZE=<n> is the manifest's dataSize; the build passes it.
 ;
-;  Order: stack, BSS, the C startup (display and arguments), main, exit.
+;  Order: stack, the C startup (display, arguments and main), exit. The linker
+;  writes the BSS zeros into the body and the loader DMAs the whole body, so
+;  there is no zerobss pass.
 
 .export __STARTUP__ : absolute = 1
 .export _exit
+.export initmainargs
 
-.import callmain
 .import _gos_start
 .import _gos_finish
 .import _gos_sys
-.import zerobss
 ;  sp is cc65 V2.19's C stack pointer; newer builds keep sp as the compatibility alias of c_sp.
 .importzp sp
 
@@ -36,14 +37,13 @@ start:
     adc #0
     sta sp+1
 
-    jsr zerobss                 ; cc65's: zero the BSS segment
-
-    jsr _gos_start              ; the display, and the command line
-
-    jsr callmain                ; main (argc, argv) -- args.s
+    jsr _gos_start              ; the display, the command line and main
 
 _exit:                          ; also the entry of cc65's exit()
     jsr _gos_finish
     lda #0                      ; SYS_EXIT
     jsr _gos_sys
     jmp *-1                     ; the syscall never returns
+
+initmainargs:                   ; cc65's .forceimport symbol; args are built by gos_args
+    rts

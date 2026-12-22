@@ -55,10 +55,12 @@ int main (int argc, char **argv)
 ```
 
 `argv[0]` is the task's own name (already converted to ASCII); `argv[1..]` are the
-space-separated command-line arguments. A `.com` shares the shell's screen and reads its
-arguments from `cmdArgsBuf`; a `.tsk` allocates its own surface and gets its arguments in
-the instance buffer. Returning from `main` exits through `SYS_EXIT` and unlocks a shared
-screen automatically.
+space-separated command-line arguments. A task whose `main` takes arguments needs
+`"args": true` in its `tools/tasks.json` entry (which links `args.s`); a `main (void)`
+task omits it. `cc-build.py` refuses a source whose `main` takes parameters without the
+flag. A `.com` shares the shell's screen and reads its arguments from `cmdArgsBuf`; a
+`.tsk` allocates its own surface and gets its arguments in the instance buffer. Returning
+from `main` exits through `SYS_EXIT` and unlocks a shared screen automatically.
 
 ## Build and tool commands
 
@@ -228,7 +230,7 @@ Functions:
 - `main` is not recursive in cc65's default mode; ordinary functions are not restricted
   by the compiler, but the **hardware stack is only 247 bytes** from SP = `$F7` (the kernel
   IRQ/syscall frames share it). Keep call chains shallow and never recurse over a large
-  tree. A `printf` reached from `main` was measured at SP = `$E1` (22 bytes down).
+  tree. A `printf` reached from `main` was measured at SP = `$DF` (24 bytes down).
 - Returning a `struct` or `union` by value is allowed only for 1, 2 or 4-byte sizes; pass
   larger structures by pointer.
 
@@ -289,7 +291,9 @@ static enum mode state = MODE_IDLE;
 `#include`, `#define` (object-like and function-like macros), `#undef`, `#ifdef`, `#ifndef`,
 `#if`, `#elif`, `#else`, `#endif`, `#pragma`, `#error` and `#line` are supported. The
 build automatically defines `GOS_COM` for a `.com` task and leaves it undefined for a
-`.tsk`; use it when you need different startup behaviour:
+`.tsk`; it also defines `GOS_ARGS` when the manifest has `"args": true`, and
+`GOS_ZP_BASE`/`GOS_ZP_LEN` from the task's ZP window. Use `GOS_COM` when you need
+different startup behaviour:
 
 ```c
 #ifdef GOS_COM
@@ -387,8 +391,9 @@ normally:
   runtime's `argv`/stdio/error buffers live in the code image and would be shared;
   `cc-build.py` refuses `"reentrant": true`, and `check-task-headers.py` refuses a C binary
   carrying `KF_REENTRANT` (write a reentrant task in assembly). `.tsk` gets `KF_TAKES_ARGS`
-  automatically; `.com` does not. `KF_NEEDS_SCREEN` and `KF_MALLOC_RAM` are not exposed by
-  the C build.
+  automatically; `.com` does not. `"args": true` links the `argv` splitter for a `main`
+  that takes `argc`/`argv`; a `main (void)` task omits it. `KF_NEEDS_SCREEN` and
+  `KF_MALLOC_RAM` are not exposed by the C build.
 - **Zero-page window**: a C task declares `zpBase`/`zpLen` in `tools/tasks.json`; the
   window must cover every linked library's `zpReserved` fixed ZP range, and `cc-build.py`
   places cc65's `ZEROPAGE` segment in the lowest free run that avoids those ranges. The
@@ -461,7 +466,7 @@ gos_sys (SYS_SLEEP);
 | `unsigned char __fastcall__ gos_to_screen (unsigned char c);` | ASCII to C64 screen code; unsupported characters become `?` (`$3F`) |
 | `unsigned char __fastcall__ gos_to_ascii (unsigned char sc);` | screen code to ASCII; returns `0` when the code has no ASCII equivalent |
 | `unsigned char *gos_data (void);` | the task's instance buffer (`dataPtr`); not available in a thread child |
-| `void gos_args (void);` | rebuild `__argc`/`__argv` from the current command line |
+| `void gos_args (void);` | rebuild `gos_argc`/`gos_argv` from the current command line (linked with `"args": true`) |
 | `extern unsigned char gos_err;` | detail code of the last failing FS/loader/library call (`0` after success) |
 | `int __fastcall__ gos_thread_spawn (void (*fn)(void));` | spawn a C thread child; returns handle `0..3` or `-1`; `GOS_THREAD_MAX` is 4 |
 | `void __fastcall__ gos_thread_join (unsigned char handle);` | wait for the child to return, then kill/reap its slot and free the handle |
@@ -1246,7 +1251,8 @@ with `run`), and returns to the shell when `main` returns. Place its source at
 
 ```json
 { "name": "mycom", "source": "src/c/mycom.c", "origin": "$5000", "fsName": "mycom.com",
-  "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
+  "kind": "com", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$50",
+  "args": true }
 ```
 
 ```c
@@ -1294,7 +1300,8 @@ user has read it. Place its source at `src/c/mytsk.c` and add this manifest entr
 
 ```json
 { "name": "mytsk", "source": "src/c/mytsk.c", "origin": "$5000", "fsName": "mytsk.tsk",
-  "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
+  "kind": "tsk", "lang": "c", "dataSize": 128, "zpBase": "$02", "zpLen": "$50",
+  "args": true }
 ```
 
 ```c
@@ -1360,8 +1367,9 @@ int main (void)
 ### A `.tsk` program with `GOS_COM` conditional code
 
 The same C file can be built as either kind; only the manifest entry changes between
-`"kind": "com", "fsName": "name.com"` and `"kind": "tsk", "fsName": "name.tsk"`. The build
-defines `GOS_COM` for the `.com` build only:
+`"kind": "com", "fsName": "name.com"` and `"kind": "tsk", "fsName": "name.tsk"`. Add
+`"args": true` to that entry because this `main` takes `argc`/`argv`. The build defines
+`GOS_COM` for the `.com` build only:
 
 ```c
 #include <stdio.h>
@@ -1472,8 +1480,8 @@ bodies carry real high-byte fixups.
   and globals with the parent.
 - Use `gos_fp_*` and `gos_float` for floating-point work; use `printf`/`gos_fp_to_str`
   for decimal output.
-- Let the linker derive `libMask`; declare the right `kind` (`.com`/`.tsk`), `dataSize`
-  and `zpBase`/`zpLen` in `tools/tasks.json`.
+- Let the linker derive `libMask`; declare the right `kind` (`.com`/`.tsk`), `dataSize`,
+  `zpBase`/`zpLen` and `"args": true` (only when `main` takes arguments) in `tools/tasks.json`.
 - Remember the `.com`/`.tsk` difference: `.com` shares the shell screen and is run by its
   bare name; `.tsk` owns a surface and is started with `run <name>`. Do not call
   `kFreeScreen()` from a `.com`, and end a `.tsk` with `kWaitKey()` if the user needs to see
