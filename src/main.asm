@@ -238,7 +238,7 @@ libNameHi:
     .byte >libNameJoy, >libNameScreen, >libNameSprmult, >libNameOverlay, >libNameStdio
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2, 4  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2, 8  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
                                                //   LIB_STRING LIB_SID LIB_IPC
                                                //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
                                                //   LIB_JOY LIB_SCREEN LIB_SPRMULT
@@ -306,12 +306,14 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
                                 //   + mouse1 (kMouseCall) + fsread3
                                 //   + joy1 (kJoyCall) + screen5 + sprmult5
                                 //   + overlay2 (kOvInit/kOvChange)
-                                //   + stdio4 (kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree)
-                                //   = 60 in use
+                                //   + stdio8 (kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree/
+                                //             kCrtToScreen/kCrtToAscii/kCrtSys/
+                                //             kCrtScrCommon)
+                                //   = 64 in use
                                 //  WARNING: a new call index costs one byte in each
                                 //  table and nothing else; LIB_CALLS is what keeps
                                 //  the pinned tail still.
-.const LIB_CALLS_USED = 60      // call rows actually listed below
+.const LIB_CALLS_USED = 64      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
@@ -338,7 +340,9 @@ libJumpLo:
     .byte <kSpriteVUpdate, <kSpriteVOff
     .byte <kOvInit, <kOvChange                              // 54-55: overlay.lib
     .byte <kCrtPrintf, <kCrtPuts, <kCrtMalloc, <kCrtFree  // 56-59: stdio.lib
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 60-83: unused, see below
+    .byte <kCrtToScreen, <kCrtToAscii                     // 60-61: stdio.lib
+    .byte <kCrtSys, <kCrtScrCommon                        // 62-63: stdio.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 64-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
@@ -364,7 +368,9 @@ libJumpHi:
     .byte >kSpriteVUpdate, >kSpriteVOff
     .byte >kOvInit, >kOvChange                              // 54-55: overlay.lib
     .byte >kCrtPrintf, >kCrtPuts, >kCrtMalloc, >kCrtFree  // 56-59: stdio.lib
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 60-83: unused
+    .byte >kCrtToScreen, >kCrtToAscii                     // 60-61: stdio.lib
+    .byte >kCrtSys, >kCrtScrCommon                        // 62-63: stdio.lib
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 64-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
 //  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the
@@ -1247,11 +1253,19 @@ kCrtPuts:       jsr libLazy
 kCrtMalloc:     jsr libLazy
 kCrtFree:       jsr libLazy
 libNameStdio:   .text "stdio.lib"; .byte 0
+kCrtToScreen:   jsr libLazy
+kCrtToAscii:    jsr libLazy
+kCrtSys:        jsr libLazy
+kCrtScrCommon:  jsr libLazy
 .label stdioStubEnd = *
 .assert "kCrtPrintf pinned", kCrtPrintf, $0A76
 .assert "kCrtPuts pinned", kCrtPuts, $0A79
 .assert "kCrtMalloc pinned", kCrtMalloc, $0A7C
 .assert "kCrtFree pinned", kCrtFree, $0A7F
+.assert "kCrtToScreen pinned", kCrtToScreen, $0A8C
+.assert "kCrtToAscii pinned", kCrtToAscii, $0A8F
+.assert "kCrtSys pinned", kCrtSys, $0A92
+.assert "kCrtScrCommon pinned", kCrtScrCommon, $0A95
 .assert "stdio.lib stubs + name start after dlFindMaster", (cursorFindEnd <= $0A76) ? 1 : 0, 1
 .assert "stdio.lib stubs + name fit below fine-scroll tables", (stdioStubEnd <= $0AA0) ? 1 : 0, 1
 

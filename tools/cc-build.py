@@ -63,8 +63,8 @@ CLIB = ROOT / "src/clib"
 CC_OPT = ["-O", "-Oi", "-Os", "-Or", "--register-space", "16"]
 REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
 
-CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.c", "errno.c", "write.s", "read.s",
-             "fsres.s", "fpstr.s", "fmtvars.s",
+CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.s", "gosdata.s", "errno.c", "write.s",
+             "read.s", "fsres.s", "fpstr.s", "fmtvars.s",
              "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s"]
 FIXED_ZP_SRCS = ("zeropage.s", "fmtvars.s")
 
@@ -625,21 +625,23 @@ def referenced_libs(map_text, task_objs, addr_libs, jumps, libc_aliases=None):
     libs = set()
     cur = None
     aliases = libc_aliases or {}
+    def add_lib(name):
+        addr = jumps.get(name)
+        if addr is not None and addr in addr_libs:
+            libs.add(addr_libs[addr])
+
     for line in m.group(1).splitlines():
         if line and not line[0].isspace():
             cur = line.split(" (")[0].strip()
+            if cur in aliases:
+                add_lib(aliases[cur])
         elif cur:
             imp = os.path.basename(line.split()[0].replace("\\", "/"))
             if imp in task_objs or imp.startswith(("shim_",) + LIB_ADAPTER_PREFIXES):
-                if cur in aliases:
-                    name = aliases[cur]
-                else:
-                    name = cur[1:] if cur.startswith("_") else cur
-                    if name.startswith("gos_"):    # the shim's own reference
-                        name = name[4:]
-                addr = jumps.get(name)
-                if addr is not None and addr in addr_libs:
-                    libs.add(addr_libs[addr])
+                name = cur[1:] if cur.startswith("_") else cur
+                if name.startswith("gos_"):    # the shim's own reference
+                    name = name[4:]
+                add_lib(name)
     return libs
 
 
@@ -1208,7 +1210,6 @@ def build_one(t, cc65, keep, verbose):
     # split into one member per .export for the same reason.
     split_sources = (split_shims(CLIB / "shims.s", work)
                      + split_exports(CLIB / "conv.s", work, "conv_")
-                     + split_exports(CLIB / "charset.s", work, "charset_")
                      + split_exports(CLIB / "fp.s", work, "fp_"))
     for src in split_sources:
         obj = work / (src.stem + ".o")
@@ -1482,17 +1483,28 @@ def selftest():
                0x02, 0x10, [(0x02, 9, "LIB_SID")], 20, "no free")
 
     libc_aliases = parse_libc_bindings()
-    check("the libc binding table maps printf/puts/malloc/free",
+    check("the libc binding table maps the shared runtime entries",
           libc_aliases == {"_printf": "kCrtPrintf", "_puts": "kCrtPuts",
-                           "_malloc": "kCrtMalloc", "_free": "kCrtFree"},
+                           "_malloc": "kCrtMalloc", "_free": "kCrtFree",
+                           "_gos_to_screen": "kCrtToScreen",
+                           "_gos_to_ascii": "kCrtToAscii",
+                           "_gos_sys": "kCrtSys",
+                           "_gos_scr_common": "kCrtScrCommon"},
           repr(libc_aliases))
-    for sym in ("_printf", "_puts", "_malloc", "_free"):
+    for sym in ("_printf", "_puts", "_malloc", "_free",
+                "_gos_to_screen", "_gos_to_ascii", "_gos_sys", "_gos_scr_common"):
         synth_map = ("Imports list:\n-------------\n"
                      "%s (libc_s.o):\n"
                      "    hello.o                   src/c/hello.s(1)\n\n" % sym)
         check("a libc-bound %s import belongs to LIB_STDIO" % sym[1:],
               referenced_libs(synth_map, {"hello.o"}, parse_lib_rows(),
                               parse_jumptable(), libc_aliases) == {"LIB_STDIO"})
+    runtime_map = ("Imports list:\n-------------\n"
+                   "_gos_to_screen (libc_s.o):\n"
+                   "    conv_gos_scr_common.o     /tmp/conv_gos_scr_common.s(1)\n\n")
+    check("a libc binding imported by a runtime archive member belongs to LIB_STDIO",
+          referenced_libs(runtime_map, {"hello.o"}, parse_lib_rows(),
+                          parse_jumptable(), libc_aliases) == {"LIB_STDIO"})
 
     check("a preprocessed main with parameters needs args",
           preprocessed_takes_args("int main (int argc, char **argv) { return 0; }"))

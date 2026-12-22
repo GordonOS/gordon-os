@@ -225,36 +225,53 @@ loader expects. The remaining task-binary bytes are the 30,707 B of code bodies 
 still include their declared BSS zeros) plus 4,618 B of fixups. The useful work is
 therefore moving or shrinking the runtime pieces still linked into individual tasks.
 
-- [ ] **3.1 Share the charset converters in `stdio.lib`.** `stdio.lib` already carries a
-  private `charset.s`; expose `kCrtToScreen` and `kCrtToAscii` as two more C-ABI entries in that
-  same library and bind `_gos_to_screen`/`_gos_to_ascii` in
-  `libc.spec`. Twelve C tasks currently link `charset.s` (3 only `to_ascii`, 7 only
-  `to_screen`, 2 both), costing 115-135 B each — about **1.4 KB** total plus their
-  fixups. The library stays 6 pages (adding two entry words and two kernel stubs);
-  `cgfx`, `csprdm1` and `csprdm2` start declaring `LIB_STDIO` (+6 live pages each, still
-  far under the pool). Run the charset, mask, pool-budget and demo tests. If those three
-  tasks' pool footprint must stay small, the alternative is a separate 1-page
-  `charset.lib` (lib id 15) with 6 kernel stubs.
-- [ ] **3.2 Compact the always-linked startup.** Split `gos_data` out of `start.c` into
-  its own archive member so a task that never calls it does not carry it, and tighten
-  `crt0.s` + `gos_start`/`gos_finish` (hand-written assembly/merged entry path where it
-  saves bytes without changing the ABI). Every task pays this path; a 20-50 B/task gain
-  is **0.4-1 KB** across the 20 C tasks.
-- [ ] **3.3 Shims and helper BSS tightening.** Audit `shims.s` for repeated result and
-  argument-packing tails that can call one shared helper when a task links several shims
-  (each shim must stay independently linkable). Separately, shrink declared task-local
-  buffers where behaviour stays identical (for example `_gos_dynbuf`'s 81 B and the two
-  16 B name buffers in `conv.s`, `args.s`'s 116 B and `read.s`'s 68 B): these are not
-  stripped BSS, so the bytes really leave the body. Measure each; avoid changing the
-  thread-stack contract.
-- [ ] **3.4 Single-user runtime helpers.** Compact `thread.s` (four duplicated entry/
-  finish stubs can share a table-driven trampoline while keeping the four 128-byte
-  stacks), `fpstr.s` (415 B + tables in `cfp`) and `read.s` (236 B + 68 B in `cgets`),
-  and `args.s` (223 B + 116 B in `hello`/`ctsk`) without changing their APIs. Expected
-  gains are smaller and task-local; do them only after measuring the untouched binary.
-- [ ] **3.5 Optional shared runtime modules.** `sprintf` (1,581 B), `atoi` (203 B) and the
-  stream hooks have no shipped C task using them today (only the runtime probe), so a
-  second shared library would add pool pages and REU files for no shipped gain. Revisit
-  when several tasks use one of them; keep the library's 6-page budget in mind.
-- [ ] **3.6 Tier 3 verification.** Full rebuild, image/golden checks, C and full py65
-  suites and all source/doc gates after each measured step.
+- [x] **3.1 Share the charset converters in `stdio.lib`.** `stdio.lib` now exports
+  `kCrtToScreen` (`$0A8C`, call index 60) and `kCrtToAscii` (`$0A8F`, 61) as C-ABI
+  entries (`_gos_to_screen`/`_gos_to_ascii` in `libc.spec`), with the library size at
+  **1,493 B / 6 pages / 115 fixups / 6 entries**. Twelve C tasks stopped carrying
+  `charset.s`: the 20 task binaries fall from **40,485 B to 38,992 B (-1,493 B)**;
+  code bodies 30,707 -> 29,284 B and fixups 2,309 -> 2,274. `cgfx`, `csprdm1` and
+  `csprdm2` join the other C tasks in declaring `LIB_STDIO` (+6 live pages each; 37,
+  20 and 18 pages, all well under 115). Verified with `c_charset.py`, `c_libmask.py`,
+  `c_zp.py`, all C demo/runtime tests, pool budget, kernel/map and doc gates.
+- [x] **3.2 Compact the always-linked startup.** `gos_data` moved to its own archive
+  member (`gosdata.s`, 5 B, linked only when called); `start.c` became hand-written
+  `start.s` (40 B `.com` without arguments, 72-73 B with arguments, 41 B `.tsk`),
+  calling the resident screen entries directly for `.tsk` and omitting the unlock path
+  there, while `crt0.s` tail-jumps `gos_sys` on exit (25 B). Measured:
+  **38,992 B -> 37,766 B (-1,226 B)**; code bodies 29,284 -> 28,246 B, fixups
+  2,274 -> 2,180. Verified with all C tests, pool budget and the full gate set.
+- [x] **3.3 Share the always-used helper shims and audit helper BSS.** The shim audit
+  found no net win from factoring repeated tails under the per-call fixup cost, so the
+  two stateless helpers every task or name path reaches moved into `stdio.lib` instead:
+  `gos_sys` (`kCrtSys`, `$0A92`, 6 B) and the shared screen-code name loop
+  (`kCrtScrCommon`, `$0A95`, 27 B, `conv_common.s`). The library is 1,530 B / 6 pages /
+  118 fixups / 8 entries; measured **37,766 B -> 37,329 B (-437 B)**, code bodies
+  28,246 -> 27,937 B and fixups 2,180 -> 2,116. The remaining BSS buffers
+  (`_gos_dynbuf` 81 B, the 16 B name buffers, `args.s` 116 B, `read.s` 68 B) were left
+  untouched because shrinking any changes a documented input limit; thread state was
+  tightened in 3.4.
+- [x] **3.4 Single-user runtime helpers.** `thread.s` now stores each child's function
+  pointer directly in the contiguous `thFn` table, removing `thJump`, `thFnLo/Hi` and
+  the four copy-and-indirect sequences (298 B code + 528 B BSS, -41 B code / -8 B BSS);
+  `args.s`'s argv splitter drops its duplicate skip test (213 B code, -10 B in each of
+  `hello`/`ctsk`); `crt0.s` tail-jumps `gos_sys` on exit (-3 B per task). Measured:
+  **37,329 B -> 37,128 B (-201 B)**; code bodies 27,937 -> 27,808 B and fixups
+  2,116 -> 2,080. `fpstr.s` and `read.s` were reviewed and left unchanged: their loops
+  are already tight, and the only remaining moves change memory or input limits for one
+  task each.
+- [x] **3.5 Optional shared runtime modules — assessed, not built.** `sprintf` (1,581 B),
+  `atoi` (203 B) and the stream hooks still have no shipped C task using them (only the
+  runtime probe), and `stdio.lib` is at 1,530 B with only 6 bytes of its 6th page left;
+  a second library would add pool pages and REU files for no shipped gain. Revisit if
+  several tasks start using one of them.
+- [x] **3.6 Tier 3 verification.** C tests and the relevant kernel/doc gates after
+  each measured step; final full rebuild, REU/golden checks, all source/doc gates and
+  the complete three-shard py65 suite.
+
+Tier 3 total (20 C task binaries, excluding the shared `stdio.bin`): **40,485 B ->
+37,128 B (-3,357 B, 8.3%)**; from the original baseline **78,701 B -> 37,128 B
+(-41,573 B, 52.8%)**. Code bodies 30,707 -> 27,808 B; fixup tables and sentinels
+4,658 -> 4,200 B (2,309 -> 2,080 fixups). `stdio.lib` is 1,530 B / 6 pages / 8 entries;
+the 20-task live footprints stay far below the 115-page pool (tightest: `cfs` 31,
+`cgfx` 36).

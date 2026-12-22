@@ -28,8 +28,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$080D-$080F` | 3B | — | free — the tail of the BASIC loader block |
 | `$0810-$0A5D` | 590B | `init.inc` | boot, vectors, `initTCB` |
 | `$0A5E-$0A75` | 24B | `cursor-find.inc` | `dlFindMaster`, the loader's file find (its `fs-offset.inc` macro expansions live inside it) |
-| `$0A76-$0A8B` | 22B | `main.asm` | `stdio.lib`'s four call entries (`kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`, `jsr libLazy`) + its name |
-| `$0A8C-$0A9F` | 20B | — | free — the tail of `init`, below the fine-scroll tables |
+| `$0A76-$0A97` | 34B | `main.asm` | `stdio.lib`'s eight call entries (`kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`, `kCrtToScreen`, `kCrtToAscii`, `kCrtSys`, `kCrtScrCommon`, `jsr libLazy`) + its name |
+| `$0A98-$0A9F` | 8B | — | free — the tail of `init`, below the fine-scroll tables |
 | `$0AA0-$0AC7` | 40B | `frame-state.inc` | `taskFineD011`/`taskFineD016` (published, pinned) |
 | `$0AC8-$0ACF` | 8B | — | free |
 | `$0AD0-$0AE4` | 21B | `init.inc` | `osName`/`osVersion` (published) |
@@ -201,13 +201,13 @@ splits a block further where it is useful (the per-file split comes from
 - `.inc` files must stay listed in `project-config.json` `sources`.
 - Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
   `$1758-$1795` (62B, after `fontGlyph`, below `spawnCore`), `$527F-$529D` (31B, the
-  loader band's growth run), `$0A8C-$0A9F` (20B, the tail of `init`), `$0F72-$0F89` (24B, the
-  kernel core's growth room), `$52EF-$52FF` (17B, the loader's
-  headroom below the pool), `$FFD6-$FFE5` (16B, below `kLibHold`), `$ECCF-$ECDB` (13B,
-  below `gfx.inc`), `$CA62-$CA6A` (9B), the five 8B pockets (`$CD65-$CD6C`, `$CD97-$CD9E`,
-  `$0AC8-$0ACF`, `$1897-$189E`, `$1A13-$1A1A`), the two 7B pockets (`$CF9C-$CFA2` and the
-  core's growth headroom `$13CD-$13D3`); after those a tail of 4B-or-less pockets, for
-  **285B free in total** across **34 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  loader band's growth run), `$0F72-$0F89` (24B, the kernel core's growth room),
+  `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B, below
+  `kLibHold`), `$ECCF-$ECDB` (13B, below `gfx.inc`), `$CA62-$CA6A` (9B), the six 8B pockets
+  (`$0A98-$0A9F`, `$CD65-$CD6C`, `$CD97-$CD9E`, `$0AC8-$0ACF`, `$1897-$189E`,
+  `$1A13-$1A1A`), the two 7B pockets (`$CF9C-$CFA2` and the core's growth headroom
+  `$13CD-$13D3`); after those a tail of 4B-or-less pockets, for
+  **273B free in total** across **34 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

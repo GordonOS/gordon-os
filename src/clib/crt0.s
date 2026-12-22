@@ -41,9 +41,8 @@ start:
 
 _exit:                          ; also the entry of cc65's exit()
     jsr _gos_finish
-    lda #0                      ; SYS_EXIT
-    jsr _gos_sys
-    jmp *-1                     ; the syscall never returns
+    lda #0                      ; SYS_EXIT -- the syscall never returns
+    jmp _gos_sys
 
 initmainargs:                   ; cc65's .forceimport symbol; args are built by gos_args
     rts

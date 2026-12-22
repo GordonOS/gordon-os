@@ -46,27 +46,6 @@ _gos_scr2:
     sta ptr2+1
     jmp _gos_scr_common
 
-; ptr1 = ASCII source, ptr2 = screen-code destination, Y = 0
-.export _gos_scr_common
-.segment "CODE"
-_gos_scr_common:
-    ldy #0
-gsLoop:
-    lda (ptr1),y
-    beq gsDone
-    cpy #15
-    bcs gsDone
-    jsr _gos_to_screen
-    sta (ptr2),y
-    iny
-    bne gsLoop
-gsDone:
-    lda #0
-    sta (ptr2),y
-    lda ptr2
-    ldx ptr2+1
-    rts
-
 ; A/X = screen-code buffer -> ASCII, in place
 .export _gos_asc_inplace
 .segment "CODE"

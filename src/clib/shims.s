@@ -219,13 +219,6 @@ _kAllocScreen:                      ; unsigned char kAllocScreen(mode, border, b
     ldx #0
     rts
 
-; --- the syscall dispatcher ---------------------------------------------------
-.export _gos_sys
-_gos_sys:                           ; unsigned char __fastcall__ gos_sys(unsigned char n)
-    jsr _gos_kSyscall                ; the dispatcher: A = the number; X preserved
-    ldx #0
-    rts
-
 ; --- a result that comes back in kPtr ----------------------------------------
 .export _kCursorAddr
 _kCursorAddr:                       ; const void *kCursorAddr(void)

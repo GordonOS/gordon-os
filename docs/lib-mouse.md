@@ -21,7 +21,7 @@ Two halves are deliberately separate, and the split is the whole design:
 
 The library is **one dispatching call** — `kMouseCall` (call index 39), eager,
 opcode in `A`, the `kFpCall` pattern, so the whole device costs one index of the
-84 the call table has (60 are in use, 60–83 free). The opcodes and the `kArg` field
+84 the call table has (64 are in use, 64–83 free). The opcodes and the `kArg` field
 offsets are in `src/libs/mouse.inc`.
 
 | opcode | out |

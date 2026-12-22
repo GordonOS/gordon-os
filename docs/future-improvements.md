@@ -31,11 +31,11 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **285 B across 34 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are **62 B** at `$1758-$1795`, 31 B at `$527F-$529D`, 24 B at `$0F72-$0F89` and 20 B at `$0A8C-$0A9F` — there is no long run |
+| Kernel free runs | **273 B across 34 pockets** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are **62 B** at `$1758-$1795`, 31 B at `$527F-$529D`, 24 B at `$0F72-$0F89` and 16 B at `$FFD6-$FFE5` — there is no long run |
 | Kernel core part 1 growth | **24 B** at `$0F72-$0F89` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
-| `LIB_CALLS` | **60 of 84 used** | a new call is one entry plus one byte in each table — indices 60-83 are free, so nothing has to be relocated first |
+| `LIB_CALLS` | **64 of 84 used** | a new call is one entry plus one byte in each table — indices 64-83 are free, so nothing has to be relocated first |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **105** (margin 10) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 15,860 B (**12 B** before a 63rd page), `musedit` 16,308 B (**76 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -80,7 +80,7 @@ a pair to *own* a channel.
   `ipcBlkLen` array, not in a frame header, and a zero-length post is rejected.
 - **Kernel semaphores**: four (`MAX_SEMAPHORES`), `semCount` at `$E120` and `semOwner` at
   `$E124`, with the death release in `sysExit`'s `seClean` and `sysKill`'s `skDeadSem` scan.
-- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is 84 wide with 24 free.
+- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is 84 wide with 20 free.
 
 **What is missing.**
 
@@ -103,7 +103,7 @@ which is what §3 needs to build on.
   scheduling round. A consumer that is not scheduled until a post would need a `SYS_RECV`
   with a wait list, and that needs a **death sweep of the list** — the same "a missing
   parent is not proof of safety" problem `childGate` already solves for thread children.
-- `LIB_CALLS` has 24 free indices, so a library semaphore can have its own call entry rather
+- `LIB_CALLS` has 20 free indices, so a library semaphore can have its own call entry rather
   than hide behind a *dispatching* one (the `kFpCall` shape): one row per table, nothing moves.
 - Only `ipctest` uses block channels. Two consumers worth wiring before any design change —
   `grview` taking a picture straight from the task that made it, and `musedit`'s player
@@ -198,7 +198,7 @@ go" is decided — which is the precondition for any redirection, including to a
 - **A global handle is a trap the FS already demonstrates**: one `kReadString` buffer, one
   directory buffer, and two tasks that want them at once have to take turns. A stream layer
   that repeats that pattern is not worth building.
-- `LIB_CALLS` has 24 free indices, so a stream API can take one of them; a *single*
+- `LIB_CALLS` has 20 free indices, so a stream API can take one of them; a *single*
   dispatching entry (`kStreamCall`) is only needed if the whole API must be one call. Syscall
   slots 8/9 are also contested by §1 and §2.
 
@@ -436,7 +436,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds 285 B across 34 pockets, and the `$ECDC` code
+  commit. Outside the band the tree holds 273 B across 34 pockets, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -529,7 +529,7 @@ also how a caller currently gets out of step with a concurrent delete), and then
 - **The blast radius is the cost**: every consumer plus both host tools, in one commit, and
   `del`/`compact` must learn about directory entries or they leak them.
 - **No spare jump-table slot**: the `$E000` table's 91 slots are full (`kMouseCall` at `$E0F6`
-  is the last slack one). Library calls are not a problem — 24 of `LIB_CALLS`'s 84 indices are
+  is the last slack one). Library calls are not a problem — 20 of `LIB_CALLS`'s 84 indices are
   free — so the three calls are three entries in `fsread.lib`; only the walker needs kernel
   space, and a single `kReuDirCall`-style dispatcher is the cheaper shape for that.
 - Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
@@ -1002,7 +1002,7 @@ task down ([limitations.md](limitations.md)) — has shipped, and what remains n
 Boot also refuses an REU smaller than 16 MB.
 
 Two sequencing facts worth keeping in mind. **Library calls no longer need the scan-table
-relocation** — 24 of `LIB_CALLS`'s 84 indices are free, so a new call is one entry plus one
+relocation** — 20 of `LIB_CALLS`'s 84 indices are free, so a new call is one entry plus one
 byte in each table. And **anything that grows the core band in two places** (`irq.inc` for
 §2, `switchTask` for §4) is competing for the same 29 B run, so those changes
 are best done one at a time, each verified with `tools/verify-map.ps1` before the next.
