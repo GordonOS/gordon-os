@@ -1715,15 +1715,18 @@ What this asks of the header:
   task out; use it only when a cold restart would lose state the user cares about.
 - **`KF_REENTRANT` is not supported for C tasks.** C globals, statics, BSS and the runtime's
   `argv`/stdio/error buffers live in the code image, which a reentrant task shares between
-  its instances; `crt0`'s `zerobss` and those buffers would corrupt each other. `cc-build.py`
+  its instances; the shared BSS image and buffers would corrupt each other. `cc-build.py`
   refuses `"reentrant": true` in a C manifest entry and `check-task-headers.py` refuses a C
   binary carrying `KF_REENTRANT`. Use `"rerunnable": true` for multiple instances, or write
   the shared-code task in assembly (§5.1).
+- **`"args": true` links the argv splitter** for a C task whose `main` takes
+  `argc`/`argv`; a `main (void)` task omits it and does not carry `args.s`. `cc-build.py`
+  refuses a C source whose `main` takes parameters without the flag.
 - **`.tsk` adds `KF_TAKES_ARGS`** automatically; a `.com` reads the shell's `cmdArgsBuf`
   instead. `KF_NEEDS_SCREEN` and `KF_MALLOC_RAM` are not exposed by the C build.
 - **A `.com` gets `-DGOS_COM=1`** and uses the shell's screen and `cmdArgsBuf`; a `.tsk`
   allocates its own surface, switches the view and takes its arguments from the instance
-  buffer (`KF_TAKES_ARGS`).
+  buffer (`KF_TAKES_ARGS`). A task with `"args": true` also gets `-DGOS_ARGS=1`.
 
 ### Extra sources and headers
 
@@ -1740,8 +1743,8 @@ NMI-safe frame hook in [c-reference.md](c-reference.md)):
 ```
 
 - **`.c` extras** are compiled with `cl65 -t none -c`, like the main source. They see the
-  same include paths (`src/clib` and `src/clib/include`) and the same `GOS_COM`/`GOS_ZP_*`
-  defines.
+  same include paths (`src/clib` and `src/clib/include`) and the same
+  `GOS_COM`/`GOS_ARGS`/`GOS_ZP_*` defines.
 - **`.s` extras** are assembled by ca65 through `cl65 -c`; put `.export _name` in the
   assembly file to expose `name` to C, and use `.segment "CODE"`/`.segment "BSS"` for its
   code and data. The three-link relocation pass covers the object too, so absolute high

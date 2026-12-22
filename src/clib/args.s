@@ -1,29 +1,32 @@
 ; ==========================================
-;  args.s -- initmainargs and the argv splitter
+;  args.s -- the argv splitter
 ; ==========================================
 ;  gos_args builds the ASCII command line in argbuf: the task's own name
 ;  (kGetTaskName, screen codes converted), a space, then the source text
 ;  (cmdArgsBuf for a .com, the instance buffer dataPtr for a .tsk). It then
-;  splits it on spaces into argv_table and publishes __argc/__argv, which is
-;  what none.lib's callmain pushes for main.
+;  splits it on spaces into argv_table and publishes gos_argc/gos_argv, which
+;  start.c passes to main. Linked only when the manifest marks "args": true.
 
 .import _gos_kSyscall, _gos_kGetTaskName, _gos_to_ascii
 .importzp ptr1, tmp1, tmp2
-.import __argc, __argv
 
 kPtr = $F5
 
-.export initmainargs
 .export _gos_args
+.export _gos_argc
+.export _gos_argv
+.export __argc, __argv
 
 .segment "BSS"
+_gos_argc:  .res 2
+_gos_argv:  .res 2
 argbuf:     .res 80
 argvtab:    .res 32              ; 16 pointers
 
-.segment "CODE"
+__argc = _gos_argc
+__argv = _gos_argv
 
-initmainargs:
-    rts
+.segment "CODE"
 
 ; void gos_args (void)
 _gos_args:
@@ -151,11 +154,11 @@ gssDone:
     iny
     sta argvtab,y
     lda tmp1
-    sta __argc
+    sta _gos_argc
     lda #0
-    sta __argc+1
+    sta _gos_argc+1
     lda #<argvtab
-    sta __argv
+    sta _gos_argv
     lda #>argvtab
-    sta __argv+1
+    sta _gos_argv+1
     rts

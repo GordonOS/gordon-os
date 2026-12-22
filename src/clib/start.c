@@ -4,13 +4,23 @@
  * does) and locks it for the run; a .tsk allocates its own surface and
  * displays it. GOS_COM is the build's choice from the manifest's `kind`.
  *
- * The command line becomes argv (none.lib's callmain pushes _argc/_argv for
- * main): argv[0] is the task's own name, argv[1..] the arguments.
+ * The runtime calls main itself. Without GOS_ARGS main is called as
+ * main(void) and the argv splitter is not linked. With GOS_ARGS (the
+ * manifest's "args": true) gos_args builds argv: argv[0] is the task's own
+ * name, argv[1..] the space-split arguments.
  */
 
 #include <gos.h>
 
 #define taskParent  ((volatile unsigned char *)0x4119)  /* src/tasks/kernel-data.inc */
+
+#ifdef GOS_ARGS
+extern unsigned int gos_argc;
+extern char **gos_argv;
+extern int __cdecl__ main (int argc, char **argv);
+#else
+extern int main (void);
+#endif
 
 static unsigned char locked;
 
@@ -34,7 +44,12 @@ void gos_start (void)
         kSwitchView (slot);
     }
 #endif
+#ifdef GOS_ARGS
     gos_args ();
+    main ((int)gos_argc, gos_argv);
+#else
+    main ();
+#endif
 }
 
 void gos_finish (void)

@@ -58,8 +58,8 @@ layout (including the 16-byte register bank), an 80-byte ZP window, a 128-byte i
 buffer and the linked library pages. On the other side, C gives arrays, structs, `for`
 and `if`, the standard C library and the whole kernel/library binding surface, and the
 cc65 optimizer can usually cut a naive C draft substantially. In the case study,
-optimised C is 1.84x slower and 3.2x the code size of assembly for the same physics —
-useful numbers for deciding when the gap matters. Often it does not: a task using 35% of
+optimised C is 2.05x slower and 2.8x the code size of assembly for the same physics —
+useful numbers for deciding when the gap matters. Often it does not: a task using 38% of
 a frame is just as fast on screen as one using 19%.
 
 ## How cc65 compiles C for the 6502
@@ -200,22 +200,22 @@ over 120 frames (checked by `tests/py65/c_sprdem.py`).
 | Task | Source | Code bytes | Code pages | Live pool pages | Cycles / 120 frames | Cycles / frame | Relative to `sprdemo` |
 |---|---|---|---|---|---|---|---|
 | `sprdemo` | assembly (`sprdemo.inc`) | 985 | 4 | 5 (4 + `sprite.lib`) | 442,538 | 3,688 | 1.00x |
-| `csprdm1` | C, straight layout (`csprdm1.c`) | 3,856 | 16 | 17 (16 + `sprite.lib`) | 4,155,316 | 34,628 | 9.39x |
-| `csprdm2` | C, tuned (`csprdm2.c`) | 3,175 | 13 | 14 (13 + `sprite.lib`) | 814,747 | 6,790 | 1.84x |
+| `csprdm1` | C, straight layout (`csprdm1.c`) | 3,236 | 13 | 14 (13 + `sprite.lib`) | 4,997,175 | 41,643 | 11.29x |
+| `csprdm2` | C, tuned (`csprdm2.c`) | 2,747 | 11 | 12 (11 + `sprite.lib`) | 906,201 | 7,552 | 2.05x |
 
 On the PAL machine a displayed frame is 312 raster lines × 63 cycles = **19,656 cycles**.
 That makes the speed result a frame-budget question, not just a ratio:
 
 - `sprdemo` uses about **19%** of a frame in task-side cycles.
-- `csprdm2` uses about **35%** of a frame and fits with room for the kernel's sprite
+- `csprdm2` uses about **38%** of a frame and fits with room for the kernel's sprite
   writes and the scheduler.
-- `csprdm1` uses about **176%** of a frame, so its update cannot finish inside one
+- `csprdm1` uses about **212%** of a frame, so its update cannot finish inside one
   displayed frame and it advances on alternate frames — the "half speed" effect seen at
-  the keyboard. Compiled with no optimiser at all, it is 69,320 cycles per update (3.5
+  the keyboard. Compiled with no optimiser at all, it is 69,224 cycles per update (3.5
   frames' worth).
 
-`csprdm2` is **5.10x faster** than `csprdm1` and **681 B / 3 code pages smaller**, at
-1.84x the assembly demo's cycle count and 3.2x its code size. The tuned C version is
+`csprdm2` is **5.51x faster** than `csprdm1` and **489 B / 2 code pages smaller**, at
+2.05x the assembly demo's cycle count and 2.8x its code size. The tuned C version is
 large enough to see the assembly cost of the language, but small and fast enough to hit
 the frame rate comfortably.
 
@@ -260,19 +260,19 @@ header and fixup table are not included); live pool pages are from
 
 | Measure | `sprdemo` (asm) | `csprdm1` (C straight) | `csprdm2` (C tuned) |
 |---|---|---|---|
-| Code body | 985 B | 3,856 B | 3,175 B |
-| Code pages | 4 | 16 | 13 |
-| Live pool footprint | 5 pages | 17 pages | 14 pages |
+| Code body | 985 B | 3,236 B | 2,747 B |
+| Code pages | 4 | 13 | 11 |
+| Live pool footprint | 5 pages | 14 pages | 12 pages |
 | Instance data (`dataSize`) | 0 B | 128 B | 128 B |
 | ZP window | `$02/$07` | `$02/$50` | `$02/$50` |
-| Cycles / frame | 3,688 | 34,628 | 6,790 |
+| Cycles / frame | 3,688 | 41,643 | 7,552 |
 
 The C runtime costs a fixed floor before any user code: the `zeropage.s` runtime layout
 uses 36 bytes (including the 16-byte register bank), and the 128-byte instance buffer is
 the C software stack. The code-size gap is mostly cc65's code generation — byte arrays
 are indexed with `ldy index / lda array,y` reloads, 16-bit operations go through runtime
 helpers, and every call has a software-stack frame. The tuned C source closes part of
-that gap (681 B, 3 pages) without changing the algorithm.
+that gap (489 B, 2 pages) without changing the algorithm.
 
 ## How the straight C version was optimised
 
@@ -283,14 +283,15 @@ source, built with different flags:
 
 | Flags | Cycles / 120 frames | Cycles / frame | Code bytes | Code pages |
 |---|---|---|---|---|
-| none | 8,318,441 | 69,320 | 5,637 | 23 |
-| `-O` | 4,252,174 | 35,435 | 3,901 | 16 |
-| `-O -Oi -Os` | 4,153,592 | 34,613 | 3,856 | 16 |
-| `-O -Oi -Os -Or --register-space 16` | 4,153,592 | 34,613 | 3,856 | 16 |
+| none | 8,306,918 | 69,224 | 4,806 | 19 |
+| `-O` | 5,097,540 | 42,480 | 3,231 | 13 |
+| `-O -Oi -Os` | 4,997,175 | 41,643 | 3,236 | 13 |
+| `-O -Oi -Os -Or --register-space 16` | 4,997,175 | 41,643 | 3,236 | 13 |
 
-- `-O` alone cuts cycles in half and shrinks the body by 1.7 KB.
+- `-O` alone cuts cycles by about 39% and shrinks the body by 1.6 KB.
 - `-Oi` (same as `-O --codesize 200`) allows more inlining; `-Os` inlines some standard
-  functions. Together they save a little more on this source.
+  functions. Together they save a little more on speed (5,097,540 to 4,997,175 cycles
+  over 120 frames) at a few bytes of code on this source.
 - `-Or` has no effect on `csprdm1` because it declares no `register` variables; it is
   crucial for `csprdm2`, whose hot locals use the register bank.
 
@@ -309,8 +310,8 @@ Do not raise `--register-space` without allocating the space and checking the wi
 
 ### 2. Source-level wins in `csprdm2`
 
-Going from `csprdm1` to `csprdm2` at the same compiler flags saved **3.34 million cycles
-(80% of the straight version's cycles)** and 3 pages:
+Going from `csprdm1` to `csprdm2` at the same compiler flags saved **4.09 million cycles
+(82% of the straight version's cycles)** and 2 pages:
 
 - **Put the per-frame update in `main`.** cc65 saves and restores the register bank at
   the entry and exit of every function that uses register variables. In an earlier
@@ -330,9 +331,9 @@ Going from `csprdm1` to `csprdm2` at the same compiler flags saved **3.34 millio
 - **Keep the collision prefilter compact and un-unrolled.** The 28 pair tests per frame
   reject most pairs on the first `dx >= 24` test; keeping that as a normal `for` loop
   gives the best size/speed compromise. Tuning experiments with unrolled loops were
-  rejected: unrolling the move loop reached about 0.80M cycles but grew a 13-page
-  version to 21 pages, and unrolling the collision loop reached about 0.71M cycles but
-  grew it to 58 pages.
+  rejected: unrolling the move loop reached about 0.80M cycles but grew an 11-page
+  version to 19 pages, and unrolling the collision loop reached about 0.71M cycles but
+  grew it to 56 pages.
 - **Do not replace the parallel byte arrays with a struct pointer.** cc65 copies a
   pointer variable into its zero-page indirect pointer on every field access; an
   earlier struct-pointer rewrite of this benchmark measured about 1.6M cycles against
@@ -347,22 +348,22 @@ remaining cycles go:
 
 | Configuration (one loop removed at a time) | Cycles / 120 frames | Cycles / frame |
 |---|---|---|
-| Full `csprdm2` | 812,952 | 6,775 |
-| Frame update removed (main/seed/launch/yield only) | 50,597 | 422 |
-| Collision loop removed (move pass + `kSpritePos`) | 504,849 | 4,207 |
-| Move loop removed (collision pass only) | 327,219 | 2,727 |
+| Full `csprdm2` | 906,201 | 7,552 |
+| Frame update removed (main/seed/launch/yield only) | 41,516 | 346 |
+| Collision loop removed (move pass + `kSpritePos`) | 513,636 | 4,280 |
+| Move loop removed (collision pass only) | 316,925 | 2,641 |
 
-Subtracting the 50.6k baseline, the move/position pass costs about 455k cycles (~56% of
-the full run) and the collision pass about 277k (~34%); the remaining ~4% is the
-interaction between the two passes and code layout. The collision-only figure uses the
+Subtracting the 41.5k baseline, the move/position pass costs about 472k cycles (~52% of
+the full run) and the collision pass about 275k (~30%); the remaining ~117k (~13%) is
+the interaction between the two passes and code layout. The collision-only figure uses the
 launch positions for every frame, so it is an estimate. The useful result is that the
 **move pass dominates**. The next speed work, if any, belongs there: fewer array
 accesses per ball, or a hand-written 6502 inner loop.
 
 ### 3. What this says about C versus assembly
 
-- Assembly wins on peak speed and size: `sprdemo` is 1.84x faster in task-side cycles
-  than `csprdm2` and less than a third of its code size. It has no C runtime, a 7-byte
+- Assembly wins on peak speed and size: `sprdemo` is 2.05x faster in task-side cycles
+  than `csprdm2` and about 2.8x smaller in code size. It has no C runtime, a 7-byte
   ZP window and no instance data buffer.
 - Optimised C is fast enough for ordinary full-screen tasks: `csprdm2` fits in well under
   half a PAL frame, so the displayed frame rate is the same as the assembly demo's.
