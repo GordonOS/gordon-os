@@ -62,9 +62,6 @@ still prints `v1.2pr`, `TASK_ABI` is still **9**, and both REU images are re-see
 - new [docs/lib-stdio.md](docs/lib-stdio.md); C guides, reference, library inventories,
   memory map, limits, call-index counts and REU instructions updated; both REU images
   re-seeded
-- [docs/plans/c-runtime-size.md](docs/plans/c-runtime-size.md) records Tier 2 and expands
-  the Tier 3 task-local runtime roadmap (shared charset converters, startup compaction,
-  shim/BSS tightening and single-user helper compaction)
 
 ---
 
@@ -102,8 +99,6 @@ binary is smaller, with no change to C program behaviour. The kernel is unchange
 - the C guides carry the `args` flag and `GOS_ARGS` define; the stack-budget figures and
   `fp.s` split description are current, and [docs/c-vs-assembly.md](docs/c-vs-assembly.md)
   has refreshed measurements
-- new [docs/plans/c-runtime-size.md](docs/plans/c-runtime-size.md) records the Tier 1
-  work and the Tier 2/3 roadmap; both REU images are re-seeded
 
 ---
 
