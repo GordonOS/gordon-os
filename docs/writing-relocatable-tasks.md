@@ -534,6 +534,7 @@ use in the 16-bit `libMask` at `+10`:
 | 11 | `screen.lib` | `$0800` | lazy — `kShareScreen` is in it, so **every command that shares the shell's screen declares this bit** |
 | 12 | `sprmult.lib` | `$1000` | eager |
 | 13 | `overlay.lib` | `$2000` | lazy — a task's overlays (§16) |
+| 14 | `stdio.lib` | `$4000` | lazy — the shared C runtime `printf` formatter |
 
 `gfx.lib`, `fp.lib`, `sprite.lib`, `mouse.lib` and `sprmult.lib` load at spawn; the rest are
 pulled in on the first call to one of their entries. The authority is the
@@ -1698,12 +1699,15 @@ What this asks of the header:
 - **`dataSize` is the C software stack's home**: `crt0` sets `sp` to `dataPtr + dataSize`,
   and the instance buffer is the stack, so a task that needs more than 255 bytes of stack or
   locals `kMalloc`s a buffer.
-- **`zpBase`/`zpLen` is cc65's zero-page window**: `$02/$50` holds cc65's 36 bytes
-  (`c_sp`, `sreg`, `regsave`, `ptr1..4`, `tmp1..4` and the 16-byte `regbank`) plus
-  `printf`'s state; a task using `fp.lib` declares `$02/$C4` for the `$90-$C5` float
-  window. A linked library's fixed ZP range is declared as `zpReserved` on its manifest
-  entry; `cc-build.py` requires the task window to cover every such range and places
-  cc65's `ZEROPAGE` segment in the lowest free run that avoids them.
+- **`zpBase`/`zpLen` is the task's zero-page window**: `$02/$50` holds the fixed C
+  runtime block (`CRT_ZP`: 36 B `zeropage.s` + 31 B `fmtvars.s`, allocated once from the
+  manifest's fixed claims and `$0B-$4D` with today's libraries) plus room for task-private
+  `ZEROPAGE`; a task using `fp.lib` declares `$02/$C4` for the `$90-$C5` float window.
+  Every fixed-ZP owner declares its range as `zpReserved` (libraries) or in
+  `crtZpReserved` (the C runtime); a `zpReserved` item may omit `base` to have the build
+  allocate one. `cc-build.py` requires the task window to cover the runtime block and
+  every linked library's range and places task-private `ZEROPAGE` in the lowest free run
+  that avoids them.
 - **`libMask` is derived from the link**, not declared: the map's imports name the bindings
   the program calls, and cc-build ORs their library bits into the header. Lazy libraries
   still load on first use through their call entry; `check-pool-budget.ps1` reads the mask

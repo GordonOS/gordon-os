@@ -93,20 +93,23 @@ $LiveLazy = @{
     'ws'      = @('screen.lib')                      # kShareScreen at start-up
     'ovltest' = @('screen.lib', 'overlay.lib')       # kShareScreen, then kOvInit at start-up
     # --- C tasks: the lazy libraries their own calls load ---
-    'hello'   = @('screen.lib')
-    'cgets'   = @('screen.lib')
-    'cstring' = @('screen.lib', 'string.lib')
-    'ctime'   = @('screen.lib', 'time.lib')
-    'cscreen' = @('screen.lib')
-    'cfs'     = @('screen.lib', 'fsread.lib', 'fswrite.lib')
-    'cvol'    = @('screen.lib')                      # kLibHold releases it before exit
-    'cfp'     = @('screen.lib')
-    'csid'    = @('screen.lib', 'sid.lib')
-    'cipc'    = @('screen.lib', 'ipc.lib')
-    'cmouse'  = @('screen.lib')
-    'cjoy'    = @('screen.lib', 'joy.lib')
-    'covl'    = @('screen.lib', 'overlay.lib')
-    'cthread' = @('screen.lib')
+    'hello'   = @('screen.lib', 'stdio.lib')
+    'cgets'   = @('screen.lib', 'stdio.lib')
+    'cstring' = @('screen.lib', 'string.lib', 'stdio.lib')
+    'ctime'   = @('screen.lib', 'time.lib', 'stdio.lib')
+    'cscreen' = @('screen.lib', 'stdio.lib')
+    'cfs'     = @('screen.lib', 'fsread.lib', 'fswrite.lib', 'stdio.lib')
+    'cvol'    = @('screen.lib', 'stdio.lib')         # kLibHold releases screen before exit
+    'cfp'     = @('screen.lib', 'stdio.lib')
+    'csid'    = @('screen.lib', 'sid.lib', 'stdio.lib')
+    'cipc'    = @('screen.lib', 'ipc.lib', 'stdio.lib')
+    'cmouse'  = @('screen.lib', 'stdio.lib')
+    'cjoy'    = @('screen.lib', 'joy.lib', 'stdio.lib')
+    'covl'    = @('screen.lib', 'overlay.lib', 'stdio.lib')
+    'cthread' = @('screen.lib', 'stdio.lib')
+    'ctsk'    = @('stdio.lib')
+    'cspr'    = @('stdio.lib')
+    'csprm'   = @('stdio.lib')
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

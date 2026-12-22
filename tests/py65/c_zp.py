@@ -1,13 +1,12 @@
-"""py65: the C ZP layout respects linked libraries' fixed ZP ranges.
+"""py65: the C ZP layout follows the generic fixed-ZP map.
 
-* csid (sid.lib) reserves $02-$0A; C's ZEROPAGE segment starts at $0B, and the
-  task window ($02/$50) covers both the reservation and the C runtime.
-* cfp (fp.lib) reserves $90-$C5; the C segment stays at $02, clear of it, and
-  the task window ($02/$C4) covers the fp range.
-* A C task that uses sid.lib without printf still gets its C ZP moved above
-  $02-$0A (the original bug: without fmtvars occupying that range, sp was at
-  $02 and sid.lib's scratch would clobber it).
-* Tasks that link neither library keep the plain $02 start.
+* the runtime's fixed block (zeropage.s + fmtvars.s) is allocated from the
+  manifest's fixed-ZP claims (crtZpReserved plus every library's zpReserved)
+  and sits at the same addresses in every C task and shared runtime library;
+* csid (sid.lib reserves $02-$0A) and cfp (fp.lib reserves $90-$C5) keep clear
+  of the fixed runtime block and of the linked library's range;
+* task-private ZEROPAGE is placed in a free run of the task window that avoids
+  every fixed claim.
 
 Usage: python tests/py65/c_zp.py [root]
 """
@@ -56,44 +55,62 @@ def in_range(syms, base, length):
             if not n.startswith("__") and base <= a < base + length]
 
 
-# --- csid: sid.lib reserves $02-$0A -------------------------------------------
-zb, zl = header_zp("csid")
-syms = labels("csid")
-check("csid: the task window covers sid.lib's $02-$0A",
-      zb == 0x02 and zb + zl >= 0x0B, "%02X/%02X" % (zb, zl))
-check("csid: cc65's ZEROPAGE starts at $0B, clear of the sid reservation",
-      syms.get("__ZP_START__") == 0x0B and not in_range(syms, 0x02, 9),
-      "start=%s in-range=%s" % (syms.get("__ZP_START__"), in_range(syms, 0x02, 9)))
-check("csid: the C stack pointer is outside the sid reservation",
-      syms.get("sp", 0) >= 0x0B, hex(syms.get("sp", 0)))
-
-# --- cfp: fp.lib reserves $90-$C5, C ZP stays at $02 ---------------------------
-zb, zl = header_zp("cfp")
-syms = labels("cfp")
-check("cfp: the task window covers fp.lib's $90-$C5",
-      zb == 0x02 and zb + zl >= 0x90 + 54, "%02X/%02X" % (zb, zl))
-check("cfp: cc65's ZEROPAGE stays at $02, clear of the fp window",
-      syms.get("__ZP_START__") == 0x02 and not in_range(syms, 0x90, 54),
-      "start=%s in-range=%s" % (syms.get("__ZP_START__"), in_range(syms, 0x90, 54)))
-
-# --- a task with neither library keeps the plain $02 start ---------------------
-check("hello: no reserved library leaves the C ZEROPAGE at $02",
-      labels("hello").get("__ZP_START__") == 0x02)
-syms = labels("hello")
-check("hello: the 16-byte register bank ends before the formatter ZP",
-      syms.get("regbank") == 0x16 and
-      syms.get("regbank", 0) + 16 <= syms.get("pfBase", 0),
-      "regbank=%s pfBase=%s" % (syms.get("regbank"), syms.get("pfBase")))
-zb, zl = header_zp("hello")
-check("hello: the declared ZP window covers the formatter state",
-      syms.get("pfTotal", 0) < zb + zl,
-      "pfTotal=%s end=%s" % (syms.get("pfTotal"), zb + zl))
-
-# --- a no-printf C task linking sid.lib must still be protected ----------------
 spec = importlib.util.spec_from_file_location("ccbuild", os.path.join(ROOT, "tools", "cc-build.py"))
 ccbuild = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ccbuild)
 
+layout = ccbuild.fixed_zp_layout()
+crt_base, crt_len = layout["CRT"][0]
+check("the manifest's fixed-ZP layout allocates the C runtime block once",
+      len(layout.get("CRT", [])) == 1 and crt_len == 67,
+      repr(layout.get("CRT")))
+check("the current fixed claims put the runtime at $0B-$4D",
+      (crt_base, crt_len) == (0x0B, 0x43) and
+      layout.get("LIB_SID") == [(0x02, 9)] and layout.get("LIB_FP") == [(0x90, 54)],
+      "%s CRT=%r SID=%r FP=%r" % (hex(crt_base), layout.get("CRT"),
+                                  layout.get("LIB_SID"), layout.get("LIB_FP")))
+
+
+def fixed_layout_checks(name, sid=False, fp=False):
+    syms = labels(name)
+    zb, zl = header_zp(name)
+    check("%s: CRT_ZP is the globally allocated fixed block" % name,
+          syms.get("__CRTZP_START__") == crt_base and
+          syms.get("__CRTZP_SIZE__") == crt_len,
+          "start=%s size=%s" % (syms.get("__CRTZP_START__"), syms.get("__CRTZP_SIZE__")))
+    check("%s: sp and regbank are at their fixed CRT_ZP addresses" % name,
+          syms.get("sp") == crt_base and
+          syms.get("regbank") == crt_base + 20 and
+          syms.get("regbank", 0) + 16 == crt_base + 36,
+          "sp=%s regbank=%s" % (syms.get("sp"), syms.get("regbank")))
+    check("%s: the formatter state is fixed after the runtime layout" % name,
+          syms.get("pfY") == crt_base + 36 and
+          syms.get("pfTotal") == crt_base + crt_len - 1,
+          "pfY=%s pfTotal=%s" % (syms.get("pfY"), syms.get("pfTotal")))
+    check("%s: the task window covers the fixed runtime block" % name,
+          zb <= crt_base and crt_base + crt_len <= zb + zl and
+          syms.get("pfTotal", 0) < zb + zl,
+          "window=%02X/%02X CRT=%02X-%02X" % (zb, zl, crt_base, crt_base + crt_len - 1))
+    if sid:
+        check("%s: no C symbol lies in sid.lib's $02-$0A" % name,
+              in_range(syms, 0x02, 9) == [],
+              repr(in_range(syms, 0x02, 9)))
+    if fp:
+        check("%s: no C symbol lies in fp.lib's $90-$C5" % name,
+              in_range(syms, 0x90, 54) == [],
+              repr(in_range(syms, 0x90, 54)))
+
+
+# --- csid links sid.lib ($02-$0A) --------------------------------------------
+fixed_layout_checks("csid", sid=True)
+
+# --- cfp links fp.lib ($90-$C5) and has 2 bytes of private fpstr ZP ----------
+fixed_layout_checks("cfp", fp=True)
+
+# --- hello links no ZP-reserving library -------------------------------------
+fixed_layout_checks("hello")
+
+# --- a no-printf C task linking sid.lib uses the same fixed runtime block -----
 probe_name = "zp_noprintf"
 probe_c = """#include <gordonos.h>
 int main (void)
@@ -123,18 +140,18 @@ try:
             "kind": "com",
             "dataSize": 128,
             "zpBase": "$02",
-            "zpLen": "$40",
+            "zpLen": "$50",
         }
         with contextlib.redirect_stdout(io.StringIO()):
             ccbuild.build_one(task, ccbuild.find_cc65(None), keep=False, verbose=False)
     syms = labels(probe_name)
     zb, zl = header_zp(probe_name)
-    check("no-printf sid task: the C ZEROPAGE is moved above sid's $02-$0A",
-          syms.get("__ZP_START__") == 0x0B and
-          not in_range(syms, 0x02, 9) and syms.get("sp", 0) >= 0x0B and
-          zb == 0x02 and zb + zl >= 0x0B,
-          "start=%s sp=%s in-range=%s" % (syms.get("__ZP_START__"),
-                                          syms.get("sp"), in_range(syms, 0x02, 9)))
+    check("no-printf sid task: fixed runtime ZP is clear of sid's $02-$0A",
+          syms.get("sp") == crt_base and syms.get("__CRTZP_START__") == crt_base and
+          in_range(syms, 0x02, 9) == [] and
+          zb == 0x02 and zb + zl >= crt_base + crt_len,
+          "sp=%s window=%02X/%02X in-range=%s"
+          % (syms.get("sp"), zb, zl, in_range(syms, 0x02, 9)))
 finally:
     for p in (probe_bin, probe_lbl):
         if p.exists():

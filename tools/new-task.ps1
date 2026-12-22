@@ -94,7 +94,7 @@ $libIds = [ordered]@{
     time = 'LIB_TIME'; fswrite = 'LIB_FSWRITE'; gfx = 'LIB_GFX'; fp = 'LIB_FP'
     string = 'LIB_STRING'; sid = 'LIB_SID'; ipc = 'LIB_IPC'; sprite = 'LIB_SPRITE'
     mouse = 'LIB_MOUSE'; fsread = 'LIB_FSREAD'; joy = 'LIB_JOY'; screen = 'LIB_SCREEN'
-    sprmult = 'LIB_SPRMULT'; overlay = 'LIB_OVERLAY'
+    sprmult = 'LIB_SPRMULT'; overlay = 'LIB_OVERLAY'; stdio = 'LIB_STDIO'
 }
 $eager = @('gfx', 'fp', 'sprite', 'mouse', 'sprmult')
 $want = @()

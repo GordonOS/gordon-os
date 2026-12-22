@@ -9,6 +9,8 @@ A test drives a built C binary -- tasks-out/<name>.bin -- the way the loader doe
 * every jump table entry the C runtime calls is a Python trap: screen output and
   the cursor into a 40x25 screen, the string calls, kMalloc/kFree, the screen
   calls, the syscalls the task makes;
+* a task declaring LIB_STDIO gets tasks-out/stdio.bin relocated into the top of
+  the emulated pool and each kCrt* call row routed to its library entry table;
 * a trap clobbers the registers the real routine is documented to clobber
   (docs/kernel.md), so a program that keeps a live value across a call that eats
   it fails here as it would on the machine. A jump table entry with no trap
@@ -22,6 +24,7 @@ Usage:
     print(text, t.min_sp, t.calls)
 """
 import os
+import re
 import struct
 import sys
 
@@ -45,6 +48,31 @@ MALLOC_PAGES = 64
 SYS_EXIT, SYS_YIELD, SYS_GETTID = 0, 3, 7
 SYS_KILL, SYS_THREADSPAWN = 2, 12
 KEY_RETURN = 0x81
+STDIO_PAGE = 0xC0
+
+
+def library_tables(root):
+    """({LIB_*: id}, {LIB_*: [k call row names]}) from the kernel sources."""
+    text = open(os.path.join(root, "src", "kernel", "task-header.inc"),
+                encoding="utf-8").read()
+    ids = {m.group(1): int(m.group(2)) for m in
+           re.finditer(r"^\.const\s+(LIB_\w+)\s*=\s*(\d+)", text, re.M)
+           if m.group(1) != "LIB_COUNT"}
+    main = open(os.path.join(root, "src", "main.asm"), encoding="utf-8").read()
+    counts = [int(x) for x in
+              re.search(r"libEntryCount:\s*\n\s*\.byte ([0-9,\s]+)", main)
+              .group(1).split("//")[0].replace(",", " ").split()]
+    lo = re.search(r"^libJumpLo:\n(.*?)^libJumpHi:", main, re.S | re.M).group(1)
+    names = re.findall(r"<(k\w+)", lo)
+    calls, i = {}, 0
+    for lib, lib_id in sorted(ids.items(), key=lambda kv: kv[1]):
+        n = counts[lib_id]
+        calls[lib] = names[i:i + n]
+        i += n
+    if i != len(names):
+        raise RuntimeError("py65c: libEntryCount sums to %d, libJumpLo has %d rows"
+                           % (i, len(names)))
+    return ids, calls
 
 
 class _ThreadCtx:
@@ -169,6 +197,45 @@ class CTask:
             jt["kSpritePos"]: self.kSpritePos,
             jt["kSpriteReg"]: self.kSpriteReg,
         }
+        self.lib_ids, self.lib_calls = library_tables(root)
+        stdio_id = self.lib_ids.get("LIB_STDIO")
+        if stdio_id is not None and self.libmask & (1 << stdio_id):
+            self.load_library("stdio.bin", "LIB_STDIO", STDIO_PAGE)
+
+    # --- libraries ------------------------------------------------------------
+    def load_library(self, filename, lib_name, page):
+        """Place a built .lib at `page`, apply its fixups, and route its call rows."""
+        path = os.path.join(self.root, "tasks-out", filename)
+        blob = open(path, "rb").read()
+        origin = struct.unpack_from("<H", blob, 3)[0]
+        code_size = struct.unpack_from("<H", blob, 5)[0]
+        nlen = blob[12]
+        nfix = struct.unpack_from("<H", blob, 13 + nlen)[0]
+        fixoff = struct.unpack_from("<H", blob, 15 + nlen)[0]
+        base = page << 8
+        if base + code_size > 0xC600:
+            raise RuntimeError("py65c: %s does not fit the pool from page $%02X"
+                               % (filename, page))
+        if base < self.base + self.code_size:
+            raise RuntimeError("py65c: %s at page $%02X overlaps the task code"
+                               % (filename, page))
+        delta = (page - ((origin >> 8) + 1)) & 0xFF
+        body = bytearray(blob[256:256 + code_size])
+        for i in range(nfix):
+            off = struct.unpack_from("<H", blob, fixoff + 2 * i)[0]
+            if off >= len(body):
+                raise RuntimeError("py65c: %s: fixup %d is past the body"
+                                   % (filename, off))
+            body[off] = (body[off] + delta) & 0xFF
+        for i, b in enumerate(body):
+            self.mem[base + i] = b
+        rows = self.lib_calls.get(lib_name, [])
+        if len(body) < 2 * len(rows):
+            raise RuntimeError("py65c: %s: body has no entry table" % filename)
+        for i, name in enumerate(rows):
+            entry = struct.unpack_from("<H", body, 2 * i)[0]
+            trap = self.jt[name]
+            self.traps[trap] = lambda pc=entry: setattr(self.mpu, "pc", pc)
 
     # --- overlays -------------------------------------------------------------
     def enable_overlays(self, stem):

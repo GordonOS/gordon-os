@@ -262,8 +262,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Wi
    optimisation guidance are in [c-vs-assembly.md](c-vs-assembly.md).
    **A new kernel jump-table entry or library call row is not complete without C
    support:** add its `gos.spec` binding (plus a `shims.s` wrapper if its arguments
-   or result need one), regenerate `gos.s`/`gordonos.h`, document the prototype and
-   behavior in [c-reference.md](c-reference.md), and keep `gen-clib.py -Check` green.
+   or result need one, or a `libc.spec` row when it is a C-ABI shared-library
+   entry bound to a libc name), regenerate `gos.s`/`libc.s`/`gordonos.h`, document
+   the prototype and behavior in [c-reference.md](c-reference.md), and keep
+   `gen-clib.py -Check` green.
 7. **`check-task-headers.py --quiet`** re-derives every header field of every binary
    just written and checks the ABI invariants, and **`check-mus-pitch.py`** runs the
    assembled `muPitchSplit` under py65 over all 224 note options against
@@ -375,7 +377,8 @@ Each of these is the one place a fact is written down; everything else reads it.
 | File | The single source for | Read by |
 |---|---|---|
 | `tools/tasks.json` | the task and library list: `name`, `source`, `origin`, `out`, `fsName`, `kind`, `note` (and `lang: "c"` for a C task) | `gen-task-asm.ps1` (both generated files), `cc-build.py` (C tasks) and `build-reu.ps1` (what to seed) |
-| `src/clib/gos.spec` | the C binding table: one row per kernel entry and syscall with its shape and prototype | `tools/gen-clib.py` (emits `gos.s` and `include/gordonos.h`) and the `-Check` gate |
+| `src/clib/gos.spec` | the C binding table: one row per kernel entry and syscall with its shape and prototype | `tools/gen-clib.py` (emits `gos.s`, `libc.s` and `include/gordonos.h`) and the `-Check` gate |
+| `src/clib/libc.spec` | the C-name binding table for shared runtime entries (`printf`, `puts`, `malloc`, `free`) | `tools/gen-clib.py` (emits `src/clib/libc.s`) and `cc-build.py` (derives `LIB_STDIO` from the linked imports) |
 | `project-config.json` | which files the kernel build is made of | VS64 → `build/build.ninja` |
 | `src/kernel/pool.inc` | the pool geometry — `POOL_BASE`, `POOL_END`, `POOL_PAGE_SIZE` and everything derived from it, plus the `poolAsl`/`poolLsr` macros | the kernel build *and* the task build — both import it |
 | `src/kernel/task-header.inc` | the task/library header ABI: magic, version, flags, `libMask` bits, the `HDR_*` offsets | the kernel, the task build, `check-task-headers.py` (it parses the constants), `check-header-offsets.ps1`, `check-lib-ids.ps1` |
@@ -464,7 +467,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
-| `gen-clib.py -Check` | the C binding table covers all 114 kernel entries, the 12 syscalls and every library call row (26 alias, 88 shim, 0 unbound), and the generated `src/clib/gos.s` / `include/gordonos.h` are what `gos.spec` produces | kernel + task builds, and CI |
+| `gen-clib.py -Check` | the C binding table covers all 118 kernel entries, the 12 syscalls and every library call row (26 alias, 88 shim, 4 unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
 | `cc-build.py --selftest` | the C fixup derivation accepts a valid three-link difference and refuses any byte that is not position-independent | CI (`gates.yml`) |
 | `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
@@ -1047,9 +1050,10 @@ gordon-os/
 │   ├── clib/              The C runtime and bindings: crt0.s, zeropage.s, args.s, start.c,
 │   │                      write.s, read.s, fsres.s, charset.s, conv.s, heap.s, fmtvars.s,
 │   │                      printf.s, sprintf.s, puts.s, atoi.s, fp.s, fpstr.s, errno.c,
-│   │                      gos.spec (the binding table), generated gos.s, shims.s,
-│   │                      include/gordonos.h (generated) and include/gordonos_extra.h
-│   ├── libs/              Shared-library sources -- the fourteen .lib binaries
+│   │                      gos.spec and libc.spec (the binding tables), generated gos.s
+│   │                      and libc.s, shims.s, include/gordonos.h (generated) and
+│   │                      include/gordonos_extra.h
+│   ├── libs/              Shared-library sources -- the assembly .lib binaries (the C-built stdio.lib is under clib/)
 │   │   ├── time.asm         clock library
 │   │   ├── fsread.asm       filesystem, read half (find/load/open/readAt/dirEntry)
 │   │   ├── fswrite.asm      filesystem, write half (format/save/delete/rename/create/writeAt)
@@ -1257,7 +1261,7 @@ gordon-os/
 │   ├── tasks.json         Task/lib manifest — single source for the pipeline + seeder
 │   ├── gen-task-asm.ps1   Generates assemble-tasks.asm + gen-fixups.asm from tasks.json
 │   ├── cc-build.py        C task builder: cc65 compile, three links, fixups, derived libMask, header
-│   ├── gen-clib.py        Generates src/clib/gos.s + include/gordonos.h from gos.spec (-Check gate)
+│   ├── gen-clib.py        Generates src/clib/gos.s, libc.s + include/gordonos.h from the specs (-Check gate)
 │   ├── assemble-tasks.asm 3-pass task binary assembler (generated)
 │   ├── gen-fixups.asm     Fixup table generator (generated)
 │   ├── check-fs-offsets.ps1 Lint — 24-bit REU FS offset arithmetic

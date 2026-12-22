@@ -125,6 +125,10 @@
 .export _gos_kOvInit := $CCFA
 .export _gos_kOvChange := $CCFD
 .export _gos_kFpCall := $E113
+.export _gos_kCrtPrintf := $0A76
+.export _gos_kCrtPuts := $0A79
+.export _gos_kCrtMalloc := $0A7C
+.export _gos_kCrtFree := $0A7F
 
 .export _kClearScreen := $E000
 .export _kPrintChar := $E003

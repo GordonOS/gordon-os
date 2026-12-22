@@ -12,7 +12,7 @@ in the jump table.
 
 ---
 
-## 1. Already in dynamic libraries (54 calls)
+## 1. Already in dynamic libraries (60 calls)
 
 Resident cost is a single 3-byte jump stub per call; a lazy entry is `jsr libLazy` until
 its library first loads.
@@ -33,9 +33,10 @@ its library first loads.
 | `screen.lib` | 11 | lazy | shareScreen, takeScreenOwnership, viewScreen, getScrollRegion, setCursorColor (5) |
 | `sprmult.lib` | 12 | eager | vPos, vLook, vHide, vUpdate, vOff (5) — eager because its hook routine is an address the task registers |
 | `overlay.lib` | 13 | lazy | ovInit, ovChange (2) — a task's overlays |
+| `stdio.lib` | 14 | lazy | crtPrintf, crtPuts, crtMalloc, crtFree (4) — the shared C runtime output and heap entries |
 
 `LIB_CALLS` = 84 is the width of both scan tables (`libJumpLo`/`libJumpHi`), and
-`LIB_CALLS_USED` = 56: indices 0-55 are in use and 56-83 are free, so a further lazy entry
+`LIB_CALLS_USED` = 60: indices 0-59 are in use and 60-83 are free, so a further lazy entry
 costs one row and one byte per table and no stub of its own. The two tables end flush
 against the pinned `gfxRowLutLo`, so `LIB_CALLS` is what keeps the tail still.
 
