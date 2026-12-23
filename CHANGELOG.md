@@ -9,7 +9,50 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-first preview.
+Latest release: `v1.2pr` — the twenty-second preview.
+
+---
+
+## v1.2pr — 2026-12-23 (preview release 22)
+
+Everything since `v1.2-preview-19`: roadmap phases 0-3 merged, including
+diagnostics tasks, C text utilities and shell improvements. `ver` still prints
+`v1.2pr`, `TASK_ABI` is still **9**, kernel free space remains 273 B across 34
+pockets, and `stdio.lib` remains 1,530 B / 6 pages.
+
+**Diagnostics and text utilities**
+
+- `crash.com` shows and consumes the pending BRK crash record; `poolchk.com`
+  audits `poolBitmap` against task, program-RAM, malloc and library tables and
+  reports mismatches and free-run fragmentation.
+- `more.com`, `manual.com`, `hex.com`, `grep.com`, `wc.com` and `sum.com` are
+  C `.com` utilities; `manual.txt` is seeded in the REU image.
+- C task count is now 27, total 57,125 B; budgets, generated facts and docs
+  track the new tasks.
+
+**Shell and roadmap**
+
+- `pool`, `fsinfo` and `alias` are `.com` command tasks; the shell stays at
+  17 code pages so Prolog's 39-page contiguous allocation fits.
+- `shell.cfg` is writable ASCII in the REU filesystem; the shell scans it
+  directly from its 64-byte config buffer with no fixed alias-count limit.
+  Defaults are `ls=dir`, `lsh=dir -h` and `ll=dir /w`; `dir` accepts `-h`
+  as well as `/h`.
+- `alias.com` lists, adds and updates aliases on the fly; changes apply at the
+  next prompt.
+- `runbatch` supports two arguments via `$1` and `$2`; `args.bat` is seeded
+  as an example.
+- [`docs/shell.md`](docs/shell.md) documents the shell in detail.
+- Prolog init-overlay allocation failures print `? no memory - press a key`
+  instead of exiting silently.
+- The roadmap plan now contains only remaining work, renumbered Phases 1-4.
+
+**Verification**
+
+- `verify-all.ps1 -SkipPy65 -SkipVice`, budget ratchet, generated facts/tree,
+  call inventories, cycle ceilings and the focused py65 tests pass.
+- Quick and full VICE smoke goldens were refreshed; Prolog starts, answers
+  `X is 2 + 3 * 4.` with `X = 14.`, and halts in the full smoke.
 
 ---
 
@@ -1240,5 +1283,6 @@ so the tag and the banner agree.
 | `v1.2-preview-17` | 2026-12-22 | Tier 3 C runtime size reduction: shared charset/syscall/name helpers in `stdio.lib` (1,530 B, 8 entries), compact assembly startup, thread/argv/exit compaction, updated docs/tests/inventories and both REU images re-seeded; 20 C task binaries 40,485 -> 37,128 B (-8.3%, -52.8% from baseline); `ver` prints `v1.2pr` |
 | `v1.2-preview-18` | 2026-12-23 | maintainability and hardening: size/budget ratchet, shared `gordon_facts` parser and JSON view, layout consistency checks, generated doc facts and README file tree, pinned-toolchain validation/bootstrap, loader/ABI/fuzz/eviction/restore/interrupt tests, quick VICE smoke and F5-aligned VICE sessions, hardware checklist, Windows CI gates, VS Code Testing/IntelliSense integration, `kLibHold` high-mask cleanup and documentation sweep; `ver` prints `v1.2pr` |
 | `v1.2-preview-19` | 2026-12-23 | EhBASIC `fillBlock` REU bank-start fix and `basic_fill_block.py` regression; future-features roadmap plan; corrected roadmap history note; generated README source-layout/file tree; both REU images re-seeded; `ver` prints `v1.2pr` |
+| `v1.2-preview-20` | 2026-12-23 | Roadmap phases 0-3: `crash`/`poolchk` diagnostics; `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities; shell `pool`/`fsinfo`/`alias` moved to `.com`, `shell.cfg` alias scanning with no four-entry limit, `ls`/`lsh`/`ll` defaults, `alias.com`, `runbatch` `$1`/`$2`, `docs/shell.md`, Prolog out-of-memory message, refreshed VICE goldens; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
