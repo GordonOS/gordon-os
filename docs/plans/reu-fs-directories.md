@@ -131,6 +131,46 @@ single shared mechanism; per-task path parsing would be the wrong layer.
 - There is no current-directory or search-path state in the kernel today; it
   must be added or derived.
 
+## 2.4 Constraint mitigations
+
+The constraints above shape a staged approach rather than a single central
+kernel rewrite:
+
+1. **Kernel code space (273 B / 34 pockets).** Do not put a path walker in the
+   resident kernel in v1. The existing resident `kReuFindFile` already scans
+   all 512 entries and skips size-0 entries, so with directory entries using
+   `size = 0` it continues to find files inside directories by bare basename.
+   Keep that flat compatibility lookup and put explicit-path parsing,
+   `mkdir`, `rmdir`, `cd`/`pwd` helpers in an on-demand library (id 15) or
+   directory commands. This adds no resident kernel bytes. If strict PATH
+   precedence or duplicate basenames in different folders become mandatory,
+   that is a separate kernel/ABI relocation project.
+2. **Global unique basenames for v1.** Because existing tasks/libraries call
+   resident `kReuFindFile` flat, v1 should enforce unique basenames across the
+   tree (the existing `fswrite` duplicate check already does this). Paths still
+   organise files into folders and directory commands resolve explicit paths;
+   per-directory duplicate names wait for a path-aware resident resolver.
+3. **`fsread`/`fswrite` headroom.** Keep `fsread.lib` at 2 pages: only the
+   small `kReuDirEntry` change (returning `DIR` and parent) belongs there; it
+   must fit the 99-byte headroom. In `fswrite.lib`, guard empty-slot/duplicate
+   scans against `DIR` entries; measure the resulting page count against
+   Prolog's margin and move directory creation/path code into the on-demand
+   directory library rather than growing `fswrite` beyond its margin.
+4. **Prolog's exact 39-page window.** Do not grow `fsread`, `string`, or
+   `overlay` or shell code pages. The directory library id 15 is lazy and held
+   only by commands that use it, never by the shell or Prolog; verify Prolog
+   start in full smoke after every library/code change. Any necessary growth
+   in a top library is a stop-and-redesign signal.
+5. **38-byte `cmdArgsBuf`.** Keep v1 single-path limit at 31 characters and
+   enforce the 36-character combined limit for two-path commands (`copy`,
+   `rename`). Typical paths (`music/commodo.mus`, `docs/manual.txt`) fit. A
+   longer argument transport is a separate shell/ABI project.
+6. **511 directory slots.** Folders share the existing slot budget; `compact`
+   already purges tombstones and releases their slots, keeping capacity
+   reusable. With ~212 seeded files and a handful of path folders there are
+   roughly 290 slots left for user files. A larger directory (directory blocks
+   or moved data base) is a separate capacity project, not part of this work.
+
 ## 3. Format v2: directories in existing entries
 
 Extend the existing 32-byte entries in place using their unused bytes; do not
