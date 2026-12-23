@@ -1,9 +1,5 @@
 # Writing C for GordonOS
 
-> **Experimental feature.** The C toolchain is still in active development. It is subject to
-> fixes, improvements and optimisations in the near future and has not been tested
-> exhaustively. It does support every library and kernel call that GordonOS offers.
-
 A C task is an ordinary GordonOS task: the same 256-byte header, the same code body at file
 offset 256, the same high-byte fixup table, the same loader, ABI and syscalls. What is new is
 where the code is compiled: **cc65 on the PC** (`cl65`/`ca65`/`ld65`), exactly as KickAssembler

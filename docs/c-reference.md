@@ -17,9 +17,7 @@ GordonOS API, complete programs and rules. The appendices are part of the refere
 - [Appendix C](#appendix-c--gordonos-library-summary) — every GordonOS library, its
   id/bit, load mode, C entry points and fixed ZP requirements.
 
-The C toolchain is experimental and in active development; it is subject to fixes,
-improvements and optimisations in the near future and has not been tested exhaustively.
-Every kernel entry and library call has a C binding; every syscall dispatches through
+The C toolchain has a binding for every kernel entry and library call; every syscall dispatches through
 `gos_sys`/`kSyscall` (with the helpers in `<gos.h>` wrapping the thread and line-editor
 paths).
 
