@@ -128,5 +128,79 @@ check("missing restore file: task stays SWAPPED, no pages allocated, refcount un
       used(m, S) == [] and m.mem[S["libRefCount"] + 14] == 0 and
       m.mem[S["libStartPage"] + 14] == 0xFF)
 
+# --- eager-library restore: csprdm1 loads sprite.lib on restore, frees it on evict ---
+def eager_machine():
+    name = "csprdm1"
+    b = open(os.path.join(ROOT, "tasks-out", name + ".bin"), "rb").read()
+    hdr = b[:256]
+    code = struct.unpack_from("<H", hdr, 5)[0]
+    data = hdr[7]
+    flags = hdr[2]
+    mask = struct.unpack_from("<H", hdr, 10)[0]
+    m = mc.Machine(prg, bytearray(reu), sym)
+    S = m.sym
+    m.run(S["reuFsInitBoot"])
+    mc.task_state(m, alive=2)
+    for i in range(15):
+        m.poke(S["poolBitmap"] + i, 0)
+        m.poke(S["libStartPage"] + i, 0xFF)
+        m.poke(S["libPages"] + i, 0)
+        m.poke(S["libRefCount"] + i, 0)
+    for slot in range(8):
+        m.poke(S["dynTaskId"] + slot, 0xFF)
+        m.poke(S["dynTaskFlags"] + slot, 0)
+        m.poke(S["dynTaskResidency"] + slot, 0xFF)
+    name_addr = 0x6000
+    for i, c in enumerate(list(to_screen(name)) + [0]):
+        m.mem[name_addr + i] = c
+    m.poke(S["dynTaskNameLo"], name_addr & 0xFF)
+    m.poke(S["dynTaskNameHi"], name_addr >> 8)
+    m.poke(S["dynTaskId"], 2)
+    m.poke(S["dynTaskFlags"], flags | DYN_SWAPPED)
+    m.poke(S["dynTaskResidency"], 0xFF)
+    m.poke(S["dynTaskLibMaskLo"], mask & 0xFF)
+    m.poke(S["dynTaskLibMaskHi"], (mask >> 8) & 0xFF)
+    m.poke(S["dynTaskSizeLo"], code & 0xFF)
+    m.poke(S["dynTaskSizeHi"], code >> 8)
+    m.poke(S["dynTaskStartPage"], 0)
+    m.poke(S["dynTaskPageCount"], 0)
+    m.poke(S["taskState"] + 2, TA_SWAPPED)
+    m.poke(S["taskDataSize"] + 2, data)
+    m.poke(S["taskDataPtrLo"] + 2, 0x00)
+    m.poke(S["taskDataPtrHi"] + 2, 0x70)
+    for i in range(data):
+        m.mem[0x7000 + i] = 0xAA
+    return m, S, code, data
+
+
+m, S, code2, data2 = eager_machine()
+pages2 = -(-code2 // 256)
+for cycle in range(2):
+    for i in range(data2):
+        m.mem[0x7000 + i] = 0xAA
+    m.run(S["dlRestore"], cap=500000)
+    check("csprdm1 cycle %d restore: code + eager sprite.lib loaded, stdio ref 1, buffer zeroed"
+          % cycle,
+          (m.mpu.p & 1) == 0 and m.mem[S["taskState"] + 2] == TA_ALIVE and
+          m.mem[S["dynTaskPageCount"]] == pages2 and
+          m.mem[S["libRefCount"] + 7] == 1 and
+          m.mem[S["libStartPage"] + 7] != 0xFF and
+          m.mem[S["libRefCount"] + 14] == 1 and
+          len(used(m, S)) == pages2 + m.mem[S["libPages"] + 7] and
+          all(m.mem[0x7000 + i] == 0 for i in range(data2)),
+          "C=%d state=%d pages=%d sprite=%02X/%d ref7=%d ref14=%d used=%d"
+          % (m.mpu.p & 1, m.mem[S["taskState"] + 2], m.mem[S["dynTaskPageCount"]],
+             m.mem[S["libStartPage"] + 7], m.mem[S["libPages"] + 7],
+             m.mem[S["libRefCount"] + 7], m.mem[S["libRefCount"] + 14],
+             len(used(m, S))))
+    m.run(S["dlEvict"], cap=500000)
+    check("csprdm1 cycle %d evict: pages and eager sprite.lib freed" % cycle,
+          (m.mpu.p & 1) == 0 and m.mem[S["taskState"] + 2] == TA_SWAPPED and
+          m.mem[S["libRefCount"] + 7] == 0 and m.mem[S["libStartPage"] + 7] == 0xFF and
+          m.mem[S["libRefCount"] + 14] == 0 and used(m, S) == [],
+          "C=%d state=%d ref7=%d start7=%02X used=%d"
+          % (m.mpu.p & 1, m.mem[S["taskState"] + 2], m.mem[S["libRefCount"] + 7],
+             m.mem[S["libStartPage"] + 7], len(used(m, S))))
+
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)
