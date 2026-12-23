@@ -33,7 +33,10 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 import gordon_facts as gf  # noqa: E402
 import reufs  # noqa: E402
-from py65prolog import to_screen  # noqa: E402
+
+
+def to_screen(text):
+    return bytes(ord(c) - 0x60 if "a" <= c <= "z" else ord(c) for c in text)
 
 
 def load_tool(name, file):

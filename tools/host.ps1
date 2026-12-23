@@ -34,7 +34,7 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
 # A Python 3 interpreter, most specific first: the repo venv (either layout),
 # then the platform's usual installation names.
 $HostProjectRoot = Split-Path -Parent $PSScriptRoot
-$HostPythonNames = if ($IsWin) { @('python', 'python3') } else { @('python3', 'python') }
+$HostPythonNames = @('python', 'python3')
 $PythonExe = ''
 foreach ($HostCandidate in @(
         (Join-Path $HostProjectRoot '.venv/bin/python'),
