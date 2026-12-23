@@ -17,8 +17,8 @@ delBinStart:
     .byte KF_RELOCATABLE        // +2:  flags
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word delEnd - del           // +5:  code size
-    .byte 28, 0, 0               // +7:  data size (28B scratch), ZP base, ZP len
-    .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask
+    .byte 63, 0, 0               // +7:  data size (63B scratch), ZP base, ZP len
+    .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_STRING) | (1 << LIB_SCREEN) | (1 << LIB_DIR)  // +10: libMask
     .byte delNameEnd - delName   // +12: name len
 delName:
     .text "del"

@@ -25,13 +25,16 @@
 .const AT_RO     = 3    // 1 byte:  the entry's read-only and hidden bits
 .const AT_CNT    = 4    // 1 byte:  files matched
 .const AT_NAM    = 5    // 12 bytes: entry name buffer (kReuDirEntry)
-.const AT_PAT    = 17   // 12 bytes: wildcard pattern + null
-.const AT_PAGE   = 29   // 1 byte:  directory page of the matched entry
-.const AT_EOFF   = 30   // 1 byte:  entry offset within that page
-.const AT_PAD    = 31   // 1 byte:  spaces still to print after the name
-.const AT_BIT    = 32   // 1 byte:  the bit +/- sets or clears (REU_FS_F_READONLY or _HIDDEN)
+.const AT_PATH   = 17   // 32 bytes: path/pattern token
+.const AT_PAT    = 49   // 12 bytes: leaf wildcard pattern + null
+.const AT_PAR    = 61   // 2 bytes: resolved parent directory slot
+.const AT_PAGE   = 63   // 1 byte:  directory page of the matched entry
+.const AT_EOFF   = 64   // 1 byte:  entry offset within that page
+.const AT_PAD    = 65   // 1 byte:  spaces still to print after the name
+.const AT_BIT    = 66   // 1 byte:  the bit +/- sets or clears (REU_FS_F_READONLY or _HIDDEN)
 
 .const AT_SHOWN  = REU_FS_F_READONLY | REU_FS_F_HIDDEN
+.const AT_MASK   = REU_FS_F_READONLY | REU_FS_F_HIDDEN | REU_FS_F_DIR
 
 attrib:
     // owner = taskParent[own slot] (the shell)
@@ -113,14 +116,14 @@ atNoName:
     jmp atUsage
 atAllFiles:
     lda #'*'
-    ldy #AT_PAT
+    ldy #AT_PATH
     sta (dataPtr),y
     iny
     lda #0
     sta (dataPtr),y
-    jmp atScan
+    jmp atPathSplit
 atPatCopy:
-    lda dataPtr; clc; adc #AT_PAT; sta kPtr
+    lda dataPtr; clc; adc #AT_PATH; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
     ldy #0
 atPatLp:
@@ -128,15 +131,64 @@ atPatLp:
     beq atPatEnd
     cmp #$20
     beq atPatEnd
-    cpy #11
+    cpy #31
     bcc atPatStore
-    jmp atUsage                 // a pattern longer than the FS name limit
+    jmp atUsage                 // path longer than the 31-char limit
 atPatStore:
     sta (kPtr),y
     inx
     iny
     bne atPatLp
 atPatEnd:
+    lda #0
+    sta (kPtr),y
+atPathSplit:
+    // split the token into parent slot + leaf, then copy the leaf to AT_PAT
+    lda dataPtr; clc; adc #AT_PATH; sta kArg
+    lda dataPtr+1; adc #0; sta kArg+1
+    jsr kDirSplit
+    bcc atPathOk
+    lda kArg+6
+    beq atPathBad
+    cmp #6
+    beq atPathNoFs
+    lda #<atNf; sta kPtr
+    lda #>atNf; sta kPtr+1
+    jsr kPrintString
+    jmp atEnd2
+atPathNoFs:
+    lda #<atNoFs; sta kPtr
+    lda #>atNoFs; sta kPtr+1
+    jsr kPrintString
+    jmp atEnd2
+atPathBad:
+    lda #<atBadStr; sta kPtr
+    lda #>atBadStr; sta kPtr+1
+    jsr kPrintString
+    jmp atEnd2
+atPathOk:
+    ldy #AT_PAR
+    lda kArg+2
+    sta (dataPtr),y
+    iny
+    lda kArg+3
+    sta (dataPtr),y
+    lda kArg+4
+    sta srcPtr
+    lda kArg+5
+    sta srcPtr+1
+    lda dataPtr; clc; adc #AT_PAT; sta kPtr
+    lda dataPtr+1; adc #0; sta kPtr+1
+    ldy #0
+atLeafCopy:
+    lda (srcPtr),y
+    beq atLeafDone
+    cpy #11
+    bcs atLeafDone
+    sta (kPtr),y
+    iny
+    bne atLeafCopy
+atLeafDone:
     lda #0
     sta (kPtr),y
     // --- scan entries 1..511 (slot 0 is the allocator) ---
@@ -167,10 +219,18 @@ atEntry:
     bcc atMatch
     jmp atNext                  // empty/deleted -> skip
 atMatch:
-    // keep the read-only and hidden bits first: kStrcmp clobbers kArg (they
-    // are in kArg+2)
+    // keep only children of the resolved parent
+    ldy #AT_PAR
+    lda (dataPtr),y
+    cmp kArg+6
+    bne atNextJ
+    ldy #AT_PAR+1
+    lda (dataPtr),y
+    cmp kArg+7
+    bne atNextJ
+    // keep the read-only, hidden and DIR bits first: kStrcmp clobbers kArg
     lda kArg+2
-    and #AT_SHOWN
+    and #AT_MASK
     ldy #AT_RO
     sta (dataPtr),y
     // wildcard match: kPtr = name, srcPtr = pattern
@@ -193,6 +253,8 @@ atMatch:
     jmp atApply                  // (far -> jmp)
 atShow:
     jsr atPrintLine
+    jmp atNext
+atNextJ:
     jmp atNext
 atNext:
     ldy #AT_IDX
@@ -254,7 +316,7 @@ atSetBit:
     ora reuDirBuf,x             // set the bit
 atPutBit:
     sta reuDirBuf,x
-    and #AT_SHOWN               // what the entry now says, for the line below
+    and #AT_MASK                // what the entry now says, for the line below
     ldy #AT_RO
     sta (dataPtr),y
     ldy #AT_PAGE
@@ -298,6 +360,26 @@ atPlPad:
 atPlWord:
     ldy #AT_RO
     lda (dataPtr),y
+    and #REU_FS_F_DIR
+    beq atPlFile
+    lda #<atDirStr
+    sta kPtr
+    lda #>atDirStr
+    sta kPtr+1
+    jsr kPrintString
+    ldy #AT_RO
+    lda (dataPtr),y
+    and #REU_FS_F_READONLY
+    beq atPlHid
+    lda #<atRoComma
+    sta kPtr
+    lda #>atRoComma
+    sta kPtr+1
+    jsr kPrintString
+    jmp atPlHid
+atPlFile:
+    ldy #AT_RO
+    lda (dataPtr),y
     and #REU_FS_F_READONLY
     beq atPlRw
     lda #<atRoStr
@@ -312,6 +394,7 @@ atPlRw:
     sta kPtr+1
 atPlPrint:
     jsr kPrintString
+atPlHid:
     ldy #AT_RO
     lda (dataPtr),y
     and #REU_FS_F_HIDDEN
@@ -355,6 +438,9 @@ atUnlock:
 atUsageStr: .text "? attrib +r/-r/+h/-h <name>"; .byte 0
 atNoFs:     .text "no fs";                 .byte 0
 atNf:       .text "? not found";           .byte 0
+atBadStr:   .text "? bad path";            .byte 0
+atDirStr:   .text "  dir";                 .byte 0
+atRoComma:  .text ", read-only";           .byte 0
 atRoStr:    .text "  read-only";           .byte 0
 atRwStr:    .text "  writable";            .byte 0
 atHidStr:   .text ", hidden";              .byte 0

@@ -19,6 +19,7 @@
 .const CPY_SCR     = 16    // 2 bytes: scratch block pointer
 .const CPY_SRCNAME = 18    // 2 bytes: src name pointer
 .const CPY_DSTNAME = 20    // 2 bytes: dst name pointer
+.const CPY_CREATED = 22    // 1 byte: destination entry exists (clean up on fail)
 .const CPY_CHUNK   = 1024  // scratch block size (4 pages)
 
 copy:
@@ -123,29 +124,18 @@ cpN2Got:
     iny
     lda kArg+3
     sta (dataPtr),y
-    // validate src name length (1..11)
+    // clear the destination-created flag
+    ldy #CPY_CREATED
+    lda #0
+    sta (dataPtr),y
+    // --- open src (explicit path, or bare read lookup through cwd/flat) ---
+cpOpenSrc:
     ldy #CPY_SRCNAME
     lda (dataPtr),y
-    sta kPtr
+    sta kArg
     iny
     lda (dataPtr),y
-    sta kPtr+1
-    jsr cpChkLen
-    bcc cpValDst
-    jmp cpBad
-cpValDst:
-    ldy #CPY_DSTNAME
-    lda (dataPtr),y
-    sta kPtr
-    iny
-    lda (dataPtr),y
-    sta kPtr+1
-    jsr cpChkLen
-    bcc cpOpenSrc
-    jmp cpBad
-
-    // --- open src (existence + record) ---
-cpOpenSrc:
+    sta kArg+1
     lda dataPtr
     clc
     adc #CPY_SRC
@@ -153,16 +143,30 @@ cpOpenSrc:
     lda dataPtr+1
     adc #0
     sta kPtr+1
-    ldy #CPY_SRCNAME
-    lda (dataPtr),y
-    sta kArg
-    iny
-    lda (dataPtr),y
-    sta kArg+1
-    jsr kReuOpen
+    jsr kDirOpenPath
     bcc cpHaveSrc
+    lda kArg+6
+    cmp #1
+    beq cpNotFoundJ
+    cmp #8
+    beq cpIsDirJ
+    cmp #6
+    beq cpNoFsJ
+    jmp cpBad
+cpNotFoundJ:
     jmp cpNotFound
-
+cpIsDirJ:
+    lda #<cpIsDirStr
+    sta kPtr
+    lda #>cpIsDirStr
+    sta kPtr+1
+    jmp cpExit
+cpNoFsJ:
+    lda #<cpNoFs
+    sta kPtr
+    lda #>cpNoFs
+    sta kPtr+1
+    jmp cpExit
 cpHaveSrc:
     // size = record[0..1] -> CPY_REM
     ldy #CPY_SRC
@@ -187,7 +191,7 @@ cpHaveScr:
     lda kPtr+1
     sta (dataPtr),y
 
-    // --- create dst at src size (code 0 = duplicate -> "exists") ---
+    // --- create dst at src size (record filled in CPY_DST) ---
     ldy #CPY_DSTNAME
     lda (dataPtr),y
     sta kArg
@@ -200,24 +204,6 @@ cpHaveScr:
     ldy #CPY_REM+1
     lda (dataPtr),y
     sta kArg+3
-    jsr kReuCreate
-    bcc cpCreated
-    lda kArg+6                  // 0 dup, 1 no space, 2 dir full
-    beq cpDupJ
-    cmp #1
-    beq cpSpaceJ
-    cmp #2
-    beq cpFullJ
-    jmp cpBad
-cpDupJ:
-    jmp cpExists
-cpSpaceJ:
-    jmp cpNoSpace
-cpFullJ:
-    jmp cpDirFull
-
-cpCreated:
-    // --- open dst for its record (base offset unknown until now) ---
     lda dataPtr
     clc
     adc #CPY_DST
@@ -225,16 +211,30 @@ cpCreated:
     lda dataPtr+1
     adc #0
     sta kPtr+1
-    ldy #CPY_DSTNAME
-    lda (dataPtr),y
-    sta kArg
-    iny
-    lda (dataPtr),y
-    sta kArg+1
-    jsr kReuOpen
-    bcc cpOpenOk
-    jmp cpFail
-cpOpenOk:
+    jsr kDirCreatePath
+    bcc cpCreated
+    lda kArg+6
+    cmp #1
+    beq cpNotFoundJ
+    cmp #2
+    beq cpDupJ
+    cmp #9
+    beq cpSpaceJ
+    cmp #5
+    beq cpFullJ
+    cmp #6
+    beq cpNoFsJ
+    jmp cpBad
+cpDupJ:
+    jmp cpExists
+cpSpaceJ:
+    jmp cpNoSpace
+cpFullJ:
+    jmp cpDirFull
+cpCreated:
+    ldy #CPY_CREATED
+    lda #1
+    sta (dataPtr),y
     // pos = 0
     ldy #CPY_POS
     lda #0
@@ -365,26 +365,6 @@ cpAdvance:
     sta (dataPtr),y
     jmp cpLoop
 
-// --- name length check (kPtr = name): C=0 ok (1..11), C=1 bad ---
-cpChkLen:
-    ldy #0
-cpChkLp:
-    lda (kPtr),y
-    beq cpChkEnd
-    iny
-    cpy #12
-    bcc cpChkLp
-    sec                         // >= 12 chars
-    rts
-cpChkEnd:
-    tya
-    bne cpChkOk
-    sec                         // empty
-    rts
-cpChkOk:
-    clc
-    rts
-
 // --- exits ---
 cpSuccess:
     lda #<cpOk
@@ -393,6 +373,24 @@ cpSuccess:
     sta kPtr+1
     jmp cpExit
 cpFail:
+    // remove a partially written destination entry
+    ldy #CPY_CREATED
+    lda (dataPtr),y
+    beq cpFailPrint
+    ldy #CPY_DSTNAME
+    lda (dataPtr),y
+    sta kArg
+    iny
+    lda (dataPtr),y
+    sta kArg+1
+    jsr kDirSplit
+    bcs cpFailPrint
+    lda kArg+4
+    sta kArg
+    lda kArg+5
+    sta kArg+1
+    jsr kReuDelete
+cpFailPrint:
     lda #<cpFailStr
     sta kPtr
     lda #>cpFailStr
@@ -449,6 +447,7 @@ cpOk:      .text "copied";          .byte 0
 cpNf:      .text "? not found";     .byte 0
 cpEx:      .text "? exists";        .byte 0
 cpBadStr:  .text "? bad name";      .byte 0
+cpIsDirStr: .text "? is a directory"; .byte 0
 cpNoFs:    .text "no fs";           .byte 0
 cpMem:     .text "? out of memory"; .byte 0
 cpNoSpaceStr: .text "? no space";   .byte 0

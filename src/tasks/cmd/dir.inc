@@ -70,6 +70,14 @@ dirScr:
     jsr kNewline
     jmp dirUnlock
 dirGo:
+    // Default target directory is the cwd; a path token below overrides it.
+    jsr kDirGetCwd
+    ldy #DIR_SLOTLO
+    lda kArg+2
+    sta (dataPtr),y
+    ldy #DIR_SLOTHI
+    lda kArg+3
+    sta (dataPtr),y
     // Args: options /w and /p plus an optional wildcard pattern, in
     // any order (e.g. "dir *.com /p" or "dir /w *.com"). Repeated
     // options are fine (last one wins); the first non-option token is

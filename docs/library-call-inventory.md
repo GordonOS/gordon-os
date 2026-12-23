@@ -77,14 +77,14 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's eight at `$0A76-$0A81`/`$0A8C-$0A97`.
 - 47 of them have at least one call site in the current source tree; 17 have
   none.
-- **363 total call sites** found across `src/`.
+- **360 total call sites** found across `src/`.
 
 ## By library
 
 | Library | Note | Calls | Total call sites |
 |---|---|---|---:|
 | [`time.lib`](#timelib) | lib 0, lazy | 3 | 3 |
-| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 62 |
+| [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 61 |
 | [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 44 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
 | [`string.lib`](#stringlib) | lib 4, lazy | 8 | 34 |
@@ -92,7 +92,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 15 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 78 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 76 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 33 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
@@ -142,10 +142,10 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kReuDelete`](#kreudelete) | `$E08A` | 21 | 11 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
+| [`kReuDelete`](#kreudelete) | `$E08A` | 22 | 12 | Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away. |
 | [`kReuWriteAt`](#kreuwriteat) | `$E102` | 19 | 10 | Write `len` bytes at a 16-bit position into an open fixed-size file; writes past the file end are rejected. |
-| [`kReuCreate`](#kreucreate) | `$E0F9` | 13 | 9 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
-| [`kReuRename`](#kreurename) | `$E0AB` | 6 | 5 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
+| [`kReuCreate`](#kreucreate) | `$E0F9` | 12 | 8 | Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below). |
+| [`kReuRename`](#kreurename) | `$E0AB` | 5 | 4 | Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused). |
 | [`kReuSave`](#kreusave) | `$E084` | 2 | 2 | Save a C64 memory block to the REU filesystem under a unique 1-11 char name; data is appended to the end of the data area. |
 | [`kReuFormat`](#kreuformat) | `$E07E` | 1 | 1 | Format the REU filesystem — zeroes the directory and initialises the allocator state. Does not prompt for confirmation. |
 
@@ -153,7 +153,7 @@ No call sites in the current source tree.
 
 `$E08A` — Mark a REU-FS file deleted (name cleared, deleted flag set); its data blocks stay orphaned until `compact.com` packs them away.
 
-**21 calls** across 11 file(s):
+**22 calls** across 12 file(s):
 
 | File | Calls |
 |---|---:|
@@ -162,6 +162,7 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/prolog-ovf.inc` | 3 |
 | `src/tasks/dynamic/edit-store.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 2 |
+| `src/tasks/cmd/copy.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
 | `src/tasks/dynamic/gortris.inc` | 1 |
@@ -192,7 +193,7 @@ No call sites in the current source tree.
 
 `$E0F9` — Create a fixed-size REU-FS file and zero-fill it (used by the in-place file I/O group below).
 
-**13 calls** across 9 file(s):
+**12 calls** across 8 file(s):
 
 | File | Calls |
 |---|---:|
@@ -200,7 +201,6 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/tasks/dynamic/prolog-ovc.inc` | 2 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 2 |
-| `src/tasks/cmd/copy.inc` | 1 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |
 | `src/tasks/dynamic/grpaint.inc` | 1 |
 | `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
@@ -210,12 +210,11 @@ No call sites in the current source tree.
 
 `$E0AB` — Rename a REU-FS directory entry in place; the old name must exist, the new name must not (deleted names can be reused).
 
-**6 calls** across 5 file(s):
+**5 calls** across 4 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/edit.inc` | 2 |
-| `src/tasks/cmd/rename.inc` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovc.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 1 |
@@ -695,7 +694,7 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kReuOpen`](#kreuopen) | `$E0FC` | 33 | 13 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
+| [`kReuOpen`](#kreuopen) | `$E0FC` | 31 | 12 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuReadAt`](#kreureadat) | `$E0FF` | 31 | 11 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
 | [`kReuDirEntry`](#kreudirentry) | `$E081` | 14 | 10 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 
@@ -703,7 +702,7 @@ No call sites in the current source tree.
 
 `$E0FC` — Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`.
 
-**33 calls** across 13 file(s):
+**31 calls** across 12 file(s):
 
 | File | Calls |
 |---|---:|
@@ -713,7 +712,6 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/musedit.inc` | 4 |
 | `src/tasks/dynamic/musedit-ovfile.inc` | 3 |
 | `src/tasks/dynamic/shell.inc` | 3 |
-| `src/tasks/cmd/copy.inc` | 2 |
 | `src/tasks/dynamic/granim.inc` | 2 |
 | `src/tasks/cmd/fstest.inc` | 1 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |

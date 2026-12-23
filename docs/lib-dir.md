@@ -1,7 +1,8 @@
 # dir.lib — directory and path helpers (lib 15)
 
 `dir.lib` is a lazy shared library (id 15) providing explicit path
-resolution, directory creation/removal and global current-directory helpers.
+resolution, directory creation/removal, file-path splitting, parent-aware
+open/create/rename and per-task current-directory helpers.
 It reads and writes directory pages through the resident `kReuDirPageDma`
 entry and never calls another library. Commands that use it hold its pages
 only while they run.
@@ -27,6 +28,10 @@ Error results return `C = 1` with a code in `kArg+6`:
 | 4 | directory in use (current directory) |
 | 5 | directory full |
 | 6 | filesystem disabled |
+| 7 | read-only entry (rename) |
+| 8 | is a directory (not a file) |
+| 9 | no space |
+| 10 | move into itself or a descendant |
 
 ## `kDirResolve` — resolve a directory path
 
@@ -61,7 +66,49 @@ Error results return `C = 1` with a code in `kArg+6`:
 - **Input:** `kArg`/`kArg+1` = path to a live directory.
 - **Output:** `C = 0`, `kArg+2`/`kArg+3` = new current directory slot;
   `C = 1` error.
-- **Notes:** persists the slot in header bytes `+24/+25`.
+- **Notes:** stores the slot in the calling task's `taskCwdLo/Hi` entry.
+
+
+## `kDirSplit` — split a file path
+
+- **Input:** `kArg`/`kArg+1` = writable screen-coded path token (max 31
+  characters).
+- **Output:** `C = 0`, `kArg+2`/`kArg+3` = parent directory slot, `kArg+4`/
+  `kArg+5` = pointer to the leaf component inside the token; `C = 1` error.
+- **Notes:** parent components must be live directories without wildcards;
+  the leaf may contain `*`/`?`. The last `/` is temporarily replaced by NUL
+  while the parent prefix is resolved and restored before returning.
+
+## `kDirOpenPath` — resolve a read/source path
+
+- **Input:** `kArg`/`kArg+1` = path pointer, `kPtr`/`kPtr+1` = 5-byte record
+  buffer.
+- **Output:** `C = 0`, record `[size lo, size hi, base lo, base mid, base hi]`;
+  `C = 1` with error code (`8` if the name is a directory).
+- **Notes:** an explicit path must name a live file under its resolved parent.
+  A bare name checks the cwd child first, then falls back to the resident flat
+  lookup (v1 globally unique basenames make this equivalent to cwd-then-PATH).
+
+## `kDirCreatePath` — create a file entry at a destination path
+
+- **Input:** `kArg`/`kArg+1` = path pointer, `kArg+2`/`kArg+3` = size (16-bit),
+  `kPtr`/`kPtr+1` = 5-byte record buffer.
+- **Output:** `C = 0`, record `[size lo, size hi, base lo, base mid, base hi]`;
+  `C = 1` with error code (`2` exists, `5` directory full, `9` no space).
+- **Notes:** parent must exist; destination is cwd-relative or rooted (no PATH
+  search); duplicate basenames are refused globally. Space is reserved from
+  `nextFreeOffset`, and the entry's `parent` and reserved bytes are written
+  explicitly; the data region is left for the caller to fill.
+
+## `kDirRenamePath` — rename or move an entry
+
+- **Input:** `kArg`/`kArg+1` = old path, `kArg+2`/`kArg+3` = new path.
+- **Output:** `C = 0`; `C = 1` with error code (`7` read-only, `10` move into
+  itself/descendant).
+- **Notes:** both paths are cwd-relative or rooted (no PATH search, no
+  wildcards). Duplicate basenames are checked globally excluding the moved
+  entry. A directory cannot move into itself or any descendant. The entry
+  keeps its slot; its name and parent bytes are rewritten.
 
 ## Commands using dir.lib
 
@@ -70,6 +117,10 @@ Error results return `C = 1` with a code in `kArg+6`:
 - `cd <path>` calls `kDirSetCwd`.
 - `pwd` calls `kDirGetCwd`, walks each directory's parent slot with
   `kReuDirEntry` and prints the path from `/`.
+- `attrib` and `del` call `kDirSplit` to resolve their path/pattern, then
+  scan only children of the resolved parent.
+- `copy` calls `kDirOpenPath` for the source and `kDirCreatePath` for the
+  destination; `rename` calls `kDirRenamePath`.
 
 The shell's own command dispatch and runbatch lookup use the resident flat
 kReuFindFile scan, so globally unique bare names in folders remain runnable

@@ -125,5 +125,5 @@
 .const LIB_OVERLAY  = 13  // 2 entries, lazy -- kOvInit, kOvChange: a task's overlays
                           //   (src/tasks/overlay.inc is the task side)
 .const LIB_STDIO    = 14  // 8 entries, lazy -- the shared C runtime: kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree/kCrtToScreen/kCrtToAscii/kCrtSys/kCrtScrCommon
-.const LIB_DIR      = 15  // 5 entries, lazy -- kDirResolve/kDirMkdir/kDirRmdir/kDirGetCwd/kDirSetCwd
+.const LIB_DIR      = 15  // 9 entries, lazy -- kDirResolve/kDirMkdir/kDirRmdir/kDirGetCwd/kDirSetCwd/kDirSplit/kDirOpenPath/kDirCreatePath/kDirRenamePath
 .const LIB_COUNT    = 16  // libraries the kernel descriptor tables define

@@ -184,3 +184,7 @@ kDirMkdir           unbound LIB_DIR  directory/path helper: create a directory a
 kDirRmdir           unbound LIB_DIR  directory/path helper: remove an empty directory
 kDirGetCwd          unbound LIB_DIR  directory/path helper: current directory slot -> kArg+2/+3
 kDirSetCwd          unbound LIB_DIR  directory/path helper: set current directory from path
+kDirSplit           unbound LIB_DIR  directory/path helper: split file path into parent slot + leaf pointer
+kDirOpenPath        unbound LIB_DIR  directory/path helper: resolve a read path to a 5-byte file record
+kDirCreatePath      unbound LIB_DIR  directory/path helper: create a destination file entry at a path
+kDirRenamePath      unbound LIB_DIR  directory/path helper: rename or move an entry between directories

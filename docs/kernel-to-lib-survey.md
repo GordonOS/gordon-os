@@ -12,7 +12,7 @@ in the jump table.
 
 ---
 
-## 1. Already in dynamic libraries (<!-- BEGIN GENERATED:lib.call_entries -->69<!-- END GENERATED:lib.call_entries --> calls)
+## 1. Already in dynamic libraries (<!-- BEGIN GENERATED:lib.call_entries -->73<!-- END GENERATED:lib.call_entries --> calls)
 
 Resident cost is a single 3-byte jump stub per call; a lazy entry is `jsr libLazy` until
 its library first loads.
@@ -36,7 +36,7 @@ its library first loads.
 | `stdio.lib` | 14 | lazy | crtPrintf, crtPuts, crtMalloc, crtFree, crtToScreen, crtToAscii, crtSys, crtScrCommon (8) — the shared C runtime output, heap, charset and helper entries |
 
 `LIB_CALLS` = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> is the width of both scan tables (`libJumpLo`/`libJumpHi`), and
-`LIB_CALLS_USED` = <!-- BEGIN GENERATED:lib.calls_used -->69<!-- END GENERATED:lib.calls_used -->: indices <!-- BEGIN GENERATED:lib.calls_used_range -->0-68<!-- END GENERATED:lib.calls_used_range --> are in use and <!-- BEGIN GENERATED:lib.calls_free_range -->69-83<!-- END GENERATED:lib.calls_free_range --> are free, so a further lazy entry
+`LIB_CALLS_USED` = <!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used -->: indices <!-- BEGIN GENERATED:lib.calls_used_range -->0-72<!-- END GENERATED:lib.calls_used_range --> are in use and <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so a further lazy entry
 costs one row and one byte per table and no stub of its own. The two tables end flush
 against the pinned `gfxRowLutLo`, so `LIB_CALLS` is what keeps the tail still.
 

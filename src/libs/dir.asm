@@ -1,18 +1,20 @@
 // ==========================================
-//  dir.asm -- dynamic library "dir.lib" (lib 15, 5 entries)
+//  dir.asm -- dynamic library "dir.lib" (lib 15, 9 entries)
 // ==========================================
 //  Directory and path helpers: resolve an explicit/cwd-relative directory
-//  path, create and remove empty directories, and read/write the global
-//  current directory stored in header slot 0 bytes +24/+25.
+//  path, create and remove empty directories, split a file path into parent
+//  slot + leaf, open/create/rename by path, and read/write the per-task
+//  current directory in taskCwdLo/Hi.
 //  The library reads/writes directory pages directly through the resident
 //  kReuDirPageDma entry; it never calls another library.
 //  Entry order = call-index order: resolve(0), mkdir(1), rmdir(2),
-//  getCwd(3), setCwd(4).
+//  getCwd(3), setCwd(4), split(5), openPath(6), createPath(7), renamePath(8).
 //  Path inputs are screen-coded, '/' separated, NUL-terminated (screen-coded
 //  like every filesystem name). Errors return C=1 with kArg+6:
 //    0 bad path/name, 1 parent/entry not found, 2 already exists,
 //    3 directory not empty, 4 directory in use (cwd), 5 directory full,
-//    6 FS disabled.
+//    6 FS disabled, 7 read-only, 8 is a directory (not a file),
+//    9 no space, 10 move into itself/descendant.
 
 .encoding "screencode_mixed"
 
@@ -34,6 +36,7 @@ dlibNameEnd:
 dirCode:
     .word dirResolveEntry, dirMkdirEntry, dirRmdirEntry
     .word dirGetCwdEntry, dirSetCwdEntry
+    .word dirSplitEntry, dirOpenPathEntry, dirCreatePathEntry, dirRenamePathEntry
 
 // ==========================================
 //  Public entries (preserve the caller's I flag)
@@ -87,6 +90,38 @@ dirSetCwdEntry:
     sta taskCwdLo,x
     lda kArg+3
     sta taskCwdHi,x
+    plp
+    clc
+    rts
+dirSplitEntry:
+    php
+    sei
+    jsr dirSplitInt
+    bcs dirFailRestore
+    plp
+    clc
+    rts
+dirOpenPathEntry:
+    php
+    sei
+    jsr dirOpenPathInt
+    bcs dirFailRestore
+    plp
+    clc
+    rts
+dirCreatePathEntry:
+    php
+    sei
+    jsr dirCreatePathInt
+    bcs dirFailRestore
+    plp
+    clc
+    rts
+dirRenamePathEntry:
+    php
+    sei
+    jsr dirRenamePathInt
+    bcs dirFailRestore
     plp
     clc
     rts
@@ -684,6 +719,854 @@ drmNotEmpty:
 drmRet:
     rts
 
+
+// ==========================================
+//  dirNoWild -- reject '*' and '?' in the name at srcPtr
+//  Input: srcPtr = NUL-terminated name. Output C=1 if a wildcard is present.
+//  Clobbers A, Y.
+// ==========================================
+dirNoWild:
+    ldy #0
+dnwLoop:
+    lda (srcPtr),y
+    beq dnwOk
+    cmp #'*'
+    beq dnwBad
+    cmp #'?'
+    beq dnwBad
+    iny
+    bne dnwLoop
+dnwBad:
+    sec
+    rts
+dnwOk:
+    clc
+    rts
+
+// ==========================================
+//  dirSplitInt -- split a file path into parent directory slot + leaf
+//  Input:  kArg/kArg+1 = pointer to a writable, NUL-terminated screen-coded
+//          path token (max 31 chars).
+//  Output: C=0, kArg+2/+3 = parent directory slot (0 = root),
+//          kArg+4/+5 = pointer to the leaf component (inside the token).
+//          C=1, kArg+6 = error code (0 bad path/name, 1 parent not found).
+//  Parent components must be live directories and cannot contain wildcards;
+//  the leaf may contain '*'/'?' for commands that match patterns. Relative
+//  paths start at the task's cwd; a leading '/' starts at root. The last '/'
+//  is temporarily replaced by a NUL while dirResolve resolves the parent
+//  prefix, then restored before returning.
+// ==========================================
+dirSplitInt:
+    lda kArg
+    sta srcPtr
+    lda kArg+1
+    sta srcPtr+1
+    lda #$ff
+    sta kArg+7                  // last slash index ($FF = none)
+    ldx #0                      // X = previous char was '/'
+    ldy #0
+dsxScan:
+    lda (srcPtr),y
+    beq dsxScanEnd
+    cmp #'/'
+    bne dsxNotSlash
+    cpx #0
+    bne dsxBadA                 // "//" (empty component)
+    ldx #1
+    tya
+    sta kArg+7
+    jmp dsxNext
+dsxNotSlash:
+    ldx #0
+dsxNext:
+    iny
+    cpy #32
+    bcc dsxScan
+    jmp dsxBad                  // over the 31-char limit
+dsxScanEnd:
+    cpy #0
+    beq dsxBadA                 // empty path
+    tya
+    sta kArg+6                  // total length
+    lda kArg+7
+    cmp #$ff
+    bne dsxHadSlash
+    lda #0
+    sta kArg+7                  // leaf offset = 0 (bare name)
+    lda kArg+6
+    jmp dsxLeafChk
+dsxBadA:
+    jmp dsxBad
+dsxHadSlash:
+    inc kArg+7                  // leaf offset = slash + 1
+    lda kArg+6
+    sec
+    sbc kArg+7
+dsxLeafChk:
+    sta kArg+6                  // leaf length
+    beq dsxBadA                 // trailing or leading empty leaf
+    cmp #12
+    bcs dsxBadA                 // leaf longer than 11
+    // reject "." and ".." as the leaf
+    ldy kArg+7
+    lda (srcPtr),y
+    cmp #'.'
+    bne dsxParentChk
+    lda kArg+6
+    cmp #1
+    beq dsxBadA
+    cmp #2
+    bne dsxParentChk
+    iny
+    lda (srcPtr),y
+    cmp #'.'
+    beq dsxBadA
+dsxParentChk:
+    // parent components may not contain wildcards
+    lda kArg+7
+    beq dsxParentOk             // bare name: no parent prefix
+    ldx kArg+7
+    dex                         // prefix length before the separator
+    beq dsxParentOk             // leading '/' on a root child
+    ldy #0
+dsxParentScan:
+    lda (srcPtr),y
+    cmp #'*'
+    beq dsxBadB
+    cmp #'?'
+    beq dsxBadB
+    iny
+    dex
+    bne dsxParentScan
+dsxParentOk:
+    lda kArg+7
+    beq dsxCwdParent
+    cmp #1
+    beq dsxRootParent
+    // deeper prefix: resolve the text before the last '/' with dirResolve
+    lda kArg+7
+    sta kArg+6                  // save leaf offset across dirResolve
+    dec kArg+7                  // slash index
+    lda kArg                     // srcPtr = slash address
+    clc
+    adc kArg+7
+    sta srcPtr
+    lda kArg+1
+    adc #0
+    sta srcPtr+1
+    ldy #0
+    lda #0
+    sta (srcPtr),y              // temporary NUL separator
+    jsr dirResolve              // kArg/kArg+1 still the path start
+    php                         // preserve dirResolve's carry
+    lda kArg
+    clc
+    adc kArg+7
+    sta srcPtr
+    lda kArg+1
+    adc #0
+    sta srcPtr+1
+    ldy #0
+    lda #'/'
+    sta (srcPtr),y              // restore the separator
+    plp
+    bcs dsxResolveErr
+    jmp dsxLeafPtr
+dsxBadB:
+    jmp dsxBad
+dsxRootParent:
+    lda #0
+    sta kArg+2
+    sta kArg+3
+    lda kArg+7
+    sta kArg+6                  // leaf offset = 1
+    jmp dsxLeafPtr
+dsxCwdParent:
+    ldx curTask
+    lda taskCwdLo,x
+    sta kArg+2
+    lda taskCwdHi,x
+    sta kArg+3
+    lda #0
+    sta kArg+6                  // leaf offset = 0
+dsxLeafPtr:
+    lda kArg
+    clc
+    adc kArg+6
+    sta kArg+4
+    lda kArg+1
+    adc #0
+    sta kArg+5
+    clc
+    rts
+dsxBad:
+    lda #0
+    sta kArg+6
+    sec
+    rts
+dsxResolveErr:
+    sec
+    rts
+
+// ==========================================
+//  dirFindChildAny -- find a live child entry under a parent directory
+//  Input:  kArg+2/+3 = parent directory slot; srcPtr = exact leaf name
+//          (NUL-terminated, no wildcards).
+//  Output: C=0, kArg+4/+5 = entry slot, kArg+7 = flags,
+//          reuFsRemain/+1 = size, reuFsPtr..+2 = data offset.
+//          C=1 not found.
+//  Clobbers A, X, Y, reuFsFile, reuFsLen, reuFsFlags.
+// ==========================================
+dirFindChildAny:
+    lda #0
+    sta reuFsFlags
+dfxPage:
+    lda reuFsFlags
+    cmp #64
+    bcc dfxDoPage
+    jmp dfxNotFound
+dfxDoPage:
+    clc
+    jsr kReuDirPageDma
+    lda #0
+    sta reuFsLen
+dfxEntry:
+    lda reuFsLen
+    cmp #8
+    bcc dfxEntryOk
+    jmp dfxPageNext
+dfxEntryOk:
+    jmp dfxBody
+dfxEntryNext:
+    inc reuFsLen
+    jmp dfxEntry
+dfxBody:
+    lda reuFsFlags
+    ora reuFsLen
+    beq dfxEntryNext            // slot 0 (header)
+    lda reuFsLen
+
+    asl; asl; asl; asl; asl
+    tay
+    sty reuFsFile
+    lda reuDirBuf,y
+    bmi dfxEntryNext            // deleted
+    ora reuDirBuf+20,y
+    ora reuDirBuf+21,y
+    beq dfxEntryNext            // empty
+    lda reuDirBuf+22,y
+    cmp kArg+2
+    bne dfxEntryNext
+    lda reuDirBuf+23,y
+    cmp kArg+3
+    bne dfxEntryNext
+    ldx reuFsFile
+    ldy #0
+dfxCmp:
+    lda (srcPtr),y
+    beq dfxPad
+    cpy #11
+    bcs dfxEntryNext
+    cmp reuDirBuf+1,x
+    bne dfxEntryNext
+    inx
+    iny
+    bne dfxCmp
+dfxPad:
+    cpy #11
+    bcs dfxFound
+    lda reuDirBuf+1,x
+    cmp #$20
+    bne dfxEntryNext
+    inx
+    iny
+    jmp dfxPad
+dfxFound:
+    lda reuFsLen
+
+    asl; asl; asl; asl; asl
+    tay
+    lda reuDirBuf,y
+    sta kArg+7
+    lda reuDirBuf+20,y
+    sta reuFsRemain
+    lda reuDirBuf+21,y
+    sta reuFsRemain+1
+    lda reuDirBuf+17,y
+    sta reuFsPtr
+    lda reuDirBuf+18,y
+    sta reuFsPtr+1
+    lda reuDirBuf+19,y
+    sta reuFsPtr+2
+    jsr dirSlotStore
+    clc
+    rts
+dfxPageNext:
+    inc reuFsFlags
+    jmp dfxPage
+dfxNotFound:
+    sec
+    rts
+
+// ==========================================
+//  dirOpenPathInt -- resolve a read/source path to a 5-byte file record
+//  Input:  kArg/kArg+1 = path pointer; kPtr/kPtr+1 = 5-byte record buffer.
+//  Output: C=0 record [size lo,size hi,base lo,base mid,base hi].
+//          C=1, kArg+6 = 0 bad path, 1 not found, 6 FS disabled,
+//          8 is a directory.
+//  An explicit path (contains '/') must name a live file under its resolved
+//  parent. A bare name checks the cwd child first, then falls back to the
+//  resident flat lookup (v1 globally unique basenames make that equivalent to
+//  cwd-then-PATH ordering).
+// ==========================================
+dirOpenPathInt:
+    lda reuFsEnabled
+    cmp #REU_FS_SIGNATURE
+    beq dopFsOk
+    lda #6
+    sta kArg+6
+    sec
+    rts
+dopFsOk:
+    jsr dirSplitInt
+    bcs dopRetErr
+    lda kArg+4
+    sta srcPtr
+    lda kArg+5
+    sta srcPtr+1
+    jsr dirNoWild
+    bcc dopFind
+    lda #0
+    sta kArg+6
+    sec
+    rts
+dopFind:
+    jsr dirFindChildAny
+    bcc dopFound
+    // not found under the parent: only a bare name may use the flat fallback
+    lda kArg+4
+    cmp kArg
+    bne dopNotFound
+    lda kArg+5
+    cmp kArg+1
+    bne dopNotFound
+    jsr kReuFindFile
+    bcs dopNotFound
+    jmp dopFill
+dopNotFound:
+    lda #1
+    sta kArg+6
+    sec
+    rts
+dopRetErr:
+    sec
+    rts
+dopFound:
+    lda kArg+7
+    and #REU_FS_F_DIR
+    beq dopFill
+    lda #8
+    sta kArg+6
+    sec
+    rts
+dopFill:
+    ldy #0
+    lda reuFsRemain
+    sta (kPtr),y
+    iny
+    lda reuFsRemain+1
+    sta (kPtr),y
+    iny
+    lda reuFsPtr
+    sta (kPtr),y
+    iny
+    lda reuFsPtr+1
+    sta (kPtr),y
+    iny
+    lda reuFsPtr+2
+    sta (kPtr),y
+    clc
+    rts
+
+// ==========================================
+//  dirCreatePathInt -- create a destination file entry under a path
+//  Input:  kArg/kArg+1 = path pointer; kArg+2/+3 = size (16-bit);
+//          kPtr/kPtr+1 = 5-byte record buffer.
+//  Output: C=0 record [size lo,size hi,base lo,base mid,base hi];
+//          C=1, kArg+6 = 0 bad path/name, 2 exists, 5 dir full,
+//          6 FS disabled, 9 no space.
+//  The parent must be an existing directory; the destination is cwd-relative
+//  or rooted (never a PATH search). Duplicate basenames are refused globally
+//  (v1 unique-basename rule). Space is reserved from nextFreeOffset and the
+//  entry's parent/reserved fields are written explicitly; the data region is
+//  left for the caller to fill.
+// ==========================================
+dirCreatePathInt:
+    lda reuFsEnabled
+    cmp #REU_FS_SIGNATURE
+    beq dcrFsOk
+    lda #6
+    sta kArg+6
+    sec
+    rts
+dcrFsOk:
+    lda kArg+2
+    ora kArg+3
+    bne dcrSzOk
+    lda #0
+    sta kArg+6
+    sec
+    rts
+dcrSzOk:
+    lda kArg+2
+    sta reuFsRemain
+    lda kArg+3
+    sta reuFsRemain+1
+    jsr dirSplitInt
+    bcc dcrSplitOk
+    jmp dcrRetErr
+dcrSplitOk:
+    lda kArg+4
+    sta reuFsName
+    lda kArg+5
+    sta reuFsName+1
+    sta srcPtr+1
+    lda kArg+4
+    sta srcPtr
+    jsr dirNoWild
+    bcc dcrDup
+    lda #0
+    sta kArg+6
+    sec
+    rts
+dcrDup:
+    jsr dirCheckDupFree
+    bcc dcrFreeOk
+    lda #2
+    sta kArg+6
+    sec
+    rts
+dcrFreeOk:
+    lda kArg+4
+    ora kArg+5
+    bne dcrSlotOk
+    lda #5
+    sta kArg+6
+    sec
+    rts
+dcrSlotOk:
+    // read slot 0's nextFreeOffset
+    lda #0
+    clc
+    jsr kReuDirPageDma
+    lda reuDirBuf+17
+    sta reuFsPtr
+    lda reuDirBuf+18
+    sta reuFsPtr+1
+    lda reuDirBuf+19
+    sta reuFsPtr+2
+    // end = nextFreeOffset + size
+    clc
+    lda reuFsPtr
+    adc reuFsRemain
+    sta reuFsFile
+    lda reuFsPtr+1
+    adc reuFsRemain+1
+    sta reuFsFile+1
+    lda reuFsPtr+2
+    adc #0
+    sta reuFsFlags
+    // end <= capacity?
+    lda reuFsFlags
+    cmp reuFsCapacity2
+    bcc dcrSpaceOk
+    bne dcrNoSpace
+    lda reuFsFile+1
+    cmp reuFsCapacityHi
+    bcc dcrSpaceOk
+    bne dcrNoSpace
+    lda reuFsFile
+    cmp reuFsCapacityLo
+    bcc dcrSpaceOk
+    beq dcrSpaceOk
+dcrNoSpace:
+    lda #9
+    sta kArg+6
+    sec
+    rts
+dcrSpaceOk:
+    lda reuFsFile
+    sta reuDirBuf+17
+    lda reuFsFile+1
+    sta reuDirBuf+18
+    lda reuFsFlags
+    sta reuDirBuf+19
+    lda #0
+    sec
+    jsr kReuDirPageDma          // write slot 0 back
+    // write the entry in the free slot's page
+    jsr dirSlotPage
+    clc
+    jsr kReuDirPageDma
+    lda kArg+4
+
+    asl; asl; asl; asl; asl
+    tax
+    lda #0
+    sta reuDirBuf,x             // flags = 0
+    inx
+    lda reuFsName
+    sta srcPtr
+    lda reuFsName+1
+    sta srcPtr+1
+    ldy #0
+dcrName:
+    cpy #16
+    bcs dcrNameDone
+    lda (srcPtr),y
+    beq dcrPad
+    sta reuDirBuf,x
+    inx
+    iny
+    bne dcrName
+dcrPad:
+    lda #$20
+dcrPadLp:
+    cpy #16
+    bcs dcrNameDone
+    sta reuDirBuf,x
+    inx
+    iny
+    bne dcrPadLp
+dcrNameDone:
+    lda #0
+    ldy #15
+dcrZero:
+    sta reuDirBuf,x
+    inx
+    dey
+    bne dcrZero
+    lda kArg+4
+
+    asl; asl; asl; asl; asl
+    tay
+    lda reuFsPtr
+    sta reuDirBuf+17,y
+    lda reuFsPtr+1
+    sta reuDirBuf+18,y
+    lda reuFsPtr+2
+    sta reuDirBuf+19,y
+    lda reuFsRemain
+    sta reuDirBuf+20,y
+    lda reuFsRemain+1
+    sta reuDirBuf+21,y
+    lda kArg+2
+    sta reuDirBuf+22,y
+    lda kArg+3
+    sta reuDirBuf+23,y
+    jsr dirSlotPage
+    sec
+    jsr kReuDirPageDma          // write the entry page back
+    ldy #0
+    lda reuFsRemain
+    sta (kPtr),y
+    iny
+    lda reuFsRemain+1
+    sta (kPtr),y
+    iny
+    lda reuFsPtr
+    sta (kPtr),y
+    iny
+    lda reuFsPtr+1
+    sta (kPtr),y
+    iny
+    lda reuFsPtr+2
+    sta (kPtr),y
+    clc
+    rts
+dcrRetErr:
+    sec
+    rts
+
+// ==========================================
+//  dirDupExcl -- global duplicate-name scan excluding the entry slot in
+//  reuFsPtr/+1. Input: srcPtr = leaf name (NUL-terminated). C=1 duplicate.
+//  Clobbers A, X, Y, reuFsFile, reuFsLen, reuFsFlags.
+// ==========================================
+dirDupExcl:
+    lda #0
+    sta reuFsFlags
+ddePage:
+    lda reuFsFlags
+    cmp #64
+    bcc ddeDoPage
+    jmp ddeNone
+ddeDoPage:
+    clc
+    jsr kReuDirPageDma
+    lda #0
+    sta reuFsLen
+ddeEntry:
+    lda reuFsLen
+    cmp #8
+    bcc ddeEntryOk
+    jmp ddePageNext
+ddeEntryOk:
+    lda reuFsFlags
+    ora reuFsLen
+    beq ddeNext
+    lda reuFsLen
+
+    asl; asl; asl; asl; asl
+    tay
+    sty reuFsFile
+    lda reuDirBuf,y
+    bmi ddeNext
+    ora reuDirBuf+20,y
+    ora reuDirBuf+21,y
+    beq ddeNext
+    jsr dirSlotStore
+    lda kArg+4
+    cmp reuFsPtr
+    bne ddeChkName
+    lda kArg+5
+    cmp reuFsPtr+1
+    beq ddeNext                 // the entry being renamed itself
+ddeChkName:
+    ldx reuFsFile
+    ldy #0
+ddeCmp:
+    lda (srcPtr),y
+    beq ddePad
+    cpy #11
+    bcs ddeNext
+    cmp reuDirBuf+1,x
+    bne ddeNext
+    inx
+    iny
+    bne ddeCmp
+ddePad:
+    cpy #11
+    bcs ddeDup
+    lda reuDirBuf+1,x
+    cmp #$20
+    bne ddeNext
+    inx
+    iny
+    jmp ddePad
+ddeDup:
+    sec
+    rts
+ddeNext:
+    inc reuFsLen
+    jmp ddeEntry
+ddePageNext:
+    inc reuFsFlags
+    jmp ddePage
+ddeNone:
+    clc
+    rts
+
+// ==========================================
+//  dirRenamePathInt -- rename or move an entry between directories
+//  Input:  kArg/kArg+1 = old path; kArg+2/+3 = new path.
+//  Output: C=0 renamed; C=1, kArg+6 = 0 bad path/name, 1 not found,
+//          2 exists, 6 FS disabled, 7 read-only, 10 move into self/descendant.
+//  Both paths are cwd-relative or rooted (no PATH search, no wildcards).
+//  The basename is checked globally (except the moved entry itself), the old
+//  entry's read-only flag refuses the move, and a directory cannot be moved
+//  into itself or a descendant. The entry keeps its slot; its name and parent
+//  bytes are rewritten.
+// ==========================================
+dirRenamePathInt:
+    lda reuFsEnabled
+    cmp #REU_FS_SIGNATURE
+    beq drpFsOk
+    lda #6
+    sta kArg+6
+    sec
+    rts
+drpFsOk:
+    // save the new path pointer across the old-path split/lookup
+    lda kArg+3
+    pha
+    lda kArg+2
+    pha
+    jsr dirSplitInt            // old path (kArg/kArg+1)
+    bcc drpOldSplitOk
+    jmp drpPopErr
+drpOldSplitOk:
+    lda kArg+4
+    sta srcPtr
+    lda kArg+5
+    sta srcPtr+1
+    jsr dirNoWild
+    bcc drpFindOld
+    lda #0
+    sta kArg+6
+    jmp drpPopErr
+drpFindOld:
+    jsr dirFindChildAny
+    bcc drpHaveOld
+    lda #1
+    sta kArg+6
+    jmp drpPopErr
+drpHaveOld:
+    lda kArg+4
+    sta reuFsPtr
+    lda kArg+5
+    sta reuFsPtr+1
+    lda kArg+7
+    sta reuFsPtr+2             // old flags (RO / DIR)
+    and #REU_FS_F_READONLY
+    beq drpNotRo
+    lda #7
+    sta kArg+6
+    jmp drpPopErr
+drpNotRo:
+    pla
+    sta kArg
+    pla
+    sta kArg+1
+    jsr dirSplitInt            // new path -> parent kArg+2/+3, leaf kArg+4/+5
+    bcc drpNewSplitOk
+    jmp drpRetErr
+drpNewSplitOk:
+    lda kArg+4
+    sta srcPtr
+    lda kArg+5
+    sta srcPtr+1
+    jsr dirNoWild
+    bcc drpSaveNew
+    lda #0
+    sta kArg+6
+    sec
+    rts
+drpSaveNew:
+    lda kArg+2
+    sta reuFsRemain
+    lda kArg+3
+    sta reuFsRemain+1
+    lda kArg+4
+    sta reuFsName
+    lda kArg+5
+    sta reuFsName+1
+    jsr dirDupExcl
+    bcc drpNoDup
+    lda #2
+    sta kArg+6
+    sec
+    rts
+drpNoDup:
+    lda reuFsPtr+2
+    and #REU_FS_F_DIR
+    beq drpUpdate
+    // cycle check: walk from new parent up to root; old slot must not appear
+    lda reuFsRemain
+    sta kArg+4
+    lda reuFsRemain+1
+    sta kArg+5
+    lda #0
+    sta kArg+6                  // 16-bit guard counter
+    sta kArg+7
+drpCycleLoop:
+    lda kArg+4
+    ora kArg+5
+    beq drpCycleOk
+    lda kArg+4
+    cmp reuFsPtr
+    bne drpCycleNotSelf
+    lda kArg+5
+    cmp reuFsPtr+1
+    beq drpCycleBad
+drpCycleNotSelf:
+    inc kArg+6
+    bne drpCycleCntOk
+    inc kArg+7
+    lda kArg+7
+    cmp #2
+    bcs drpCycleBad
+drpCycleCntOk:
+    jsr dirSlotPage
+    clc
+    jsr kReuDirPageDma
+    lda kArg+4
+
+    asl; asl; asl; asl; asl
+    tay
+    lda reuDirBuf+22,y
+    sta kArg+4
+    lda reuDirBuf+23,y
+    sta kArg+5
+    jmp drpCycleLoop
+drpCycleOk:
+    jmp drpUpdate
+drpCycleBad:
+    lda #10
+    sta kArg+6
+    sec
+    rts
+drpUpdate:
+    // reuFsPtr/+1 holds the old entry's directory slot here (the 3-byte
+    // FS-offset scratch is reused as slot lo/hi/flags, not copied as an offset).
+    lda reuFsPtr    // fs-lint: allow
+    sta kArg+4
+    lda reuFsPtr+1
+    sta kArg+5
+    jsr dirSlotPage
+    clc
+    jsr kReuDirPageDma          // read old entry's page
+    lda reuFsPtr
+
+    asl; asl; asl; asl; asl
+    tax
+    inx
+    lda reuFsName
+    sta srcPtr
+    lda reuFsName+1
+    sta srcPtr+1
+    ldy #0
+drpNameCopy:
+    cpy #16
+    bcs drpNameDone
+    lda (srcPtr),y
+    beq drpPad
+    sta reuDirBuf,x
+    inx
+    iny
+    bne drpNameCopy
+drpPad:
+    lda #$20
+drpPadLp:
+    cpy #16
+    bcs drpNameDone
+    sta reuDirBuf,x
+    inx
+    iny
+    bne drpPadLp
+drpNameDone:
+    lda reuFsPtr
+
+    asl; asl; asl; asl; asl
+    tay
+    lda reuFsRemain
+    sta reuDirBuf+22,y
+    lda reuFsRemain+1
+    sta reuDirBuf+23,y
+    jsr dirSlotPage
+    sec
+    jsr kReuDirPageDma          // write the updated page back
+    clc
+    rts
+drpPopErr:
+    pla
+    pla
+    sec
+    rts
+drpRetErr:
+    sec
+    rts
+
 .label dlibEnd = *
 
-.assert "dir.lib fits 5 pages", (dlibEnd - dirCode) <= 1280 ? 1 : 0, 1
+.assert "dir.lib fits 11 pages", (dlibEnd - dirCode) <= 2816 ? 1 : 0, 1

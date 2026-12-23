@@ -20,7 +20,7 @@ ps              list tasks
 fsinfo          filesystem summary
 pool            pool allocations, usage and free pages
 alias [n=v]     list aliases or edit shell.cfg (name=value)
-dir [pattern]   list files (/w wide, /h hidden, /p paged)
+dir [path|pat]  list files (/w wide, /h hidden, /p paged)
 mkdir <path>    create a directory
 rmdir <path>    remove an empty directory
 cd <path>       change the current directory
@@ -32,10 +32,10 @@ grep <pat> <file>         search text lines
 wc <file>       count lines, words and bytes
 sum <file>      CRC-16/CCITT checksum
 format          format the filesystem
-del <pattern>   delete files
-copy <src> <dst> copy a file
-rename <old> <new> rename a file
-attrib <pattern> show or set read-only/hidden flags
+del <path|pat>  delete files (directories refused)
+copy <src> <dst> copy a file (paths allowed)
+rename <old> <new> rename or move a file or directory
+attrib [opt] <path|pat> show or set read-only/hidden flags
 compact [check] compact the filesystem
 crash           show and clear the pending BRK record
 poolchk         audit the pool bitmap against kernel tables

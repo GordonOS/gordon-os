@@ -5,7 +5,7 @@ mkdirBinStart:
     .byte KF_RELOCATABLE
     .word $5000
     .word mkdirEnd - mkdir
-    .byte 0, 0, 0
+    .byte 1, 0, 0
     .word (1 << LIB_DIR) | (1 << LIB_SCREEN)
     .byte mkdirNameEnd - mkdirName
 mkdirName:

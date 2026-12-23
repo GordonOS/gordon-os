@@ -1,6 +1,6 @@
 {
   "abi": {
-    "jumptable_entries": 127,
+    "jumptable_entries": 131,
     "lib_count": 16,
     "lib_eager": [
       0,
@@ -36,7 +36,7 @@
       5,
       2,
       8,
-      5
+      9
     ],
     "lib_ids": {
       "LIB_DIR": 15,
@@ -470,6 +470,30 @@
         "entry": "kDirSetCwd",
         "index": 68,
         "library": "LIB_DIR"
+      },
+      {
+        "address": "$1783",
+        "entry": "kDirSplit",
+        "index": 69,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1786",
+        "entry": "kDirOpenPath",
+        "index": 70,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1789",
+        "entry": "kDirCreatePath",
+        "index": 71,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$178C",
+        "entry": "kDirRenamePath",
+        "index": 72,
+        "library": "LIB_DIR"
       }
     ],
     "lib_names": [
@@ -692,24 +716,28 @@
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
   "kernel": {
-    "free_bytes": 197,
-    "largest_pocket_bytes": 19,
+    "free_bytes": 185,
+    "largest_pocket_bytes": 18,
     "pockets": 34
   },
   "libraries": {
     "dir": {
-      "code_bytes": 1086,
-      "code_headroom_bytes": 194,
-      "code_pages": 5,
+      "code_bytes": 2668,
+      "code_headroom_bytes": 148,
+      "code_pages": 11,
       "entries": [
         "kDirResolve",
         "kDirMkdir",
         "kDirRmdir",
         "kDirGetCwd",
-        "kDirSetCwd"
+        "kDirSetCwd",
+        "kDirSplit",
+        "kDirOpenPath",
+        "kDirCreatePath",
+        "kDirRenamePath"
       ],
-      "entry_count": 5,
-      "fixups": 42
+      "entry_count": 9,
+      "fixups": 97
     },
     "fp": {
       "code_bytes": 1969,

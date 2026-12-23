@@ -97,21 +97,21 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1551 total call sites** found across `src/`.
+- **1572 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kSyscall`](#ksyscall) | `$E090` | 286 | 72 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kNewline`](#knewline) | `$E00C` | 184 | 41 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
-| [`kPrintString`](#kprintstring) | `$E006` | 175 | 46 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
+| [`kNewline`](#knewline) | `$E00C` | 185 | 41 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
+| [`kPrintString`](#kprintstring) | `$E006` | 185 | 46 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 109 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
-| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 39 | 10 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
+| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 48 | 10 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kReadKey`](#kreadkey) | `$E018` | 36 | 24 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 35 | 19 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 36 | 20 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 33 | 31 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 32 | 32 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 31 | 20 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
@@ -244,7 +244,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 
 ### kNewline
 
-``$E00C`` — **184 calls** across 41 file(s)
+``$E00C`` — **185 calls** across 41 file(s)
 
 Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row.
 
@@ -259,10 +259,10 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/cmd/ipctest.inc` | 6 |
 | `src/tasks/cmd/time.inc` | 6 |
 | `src/tasks/cmd/attrib.inc` | 5 |
+| `src/tasks/cmd/del.inc` | 5 |
 | `src/tasks/cmd/format.inc` | 5 |
 | `src/tasks/cmd/setfont.inc` | 5 |
 | `src/tasks/dynamic/prolog-ovs.inc` | 5 |
-| `src/tasks/cmd/del.inc` | 4 |
 | `src/tasks/cmd/fsinfo.inc` | 4 |
 | `src/tasks/cmd/kill.inc` | 4 |
 | `src/tasks/cmd/ovltest.inc` | 4 |
@@ -294,22 +294,22 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 
 ### kPrintString
 
-``$E006`` — **175 calls** across 46 file(s)
+``$E006`` — **185 calls** across 46 file(s)
 
 Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator.
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/shell.inc` | 14 |
+| `src/tasks/cmd/attrib.inc` | 11 |
 | `src/tasks/cmd/fstest.inc` | 11 |
 | `src/tasks/cmd/ps.inc` | 10 |
 | `src/tasks/cmd/dir.inc` | 9 |
+| `src/tasks/cmd/del.inc` | 8 |
+| `src/tasks/cmd/rename.inc` | 8 |
 | `src/tasks/cmd/crash.inc` | 7 |
 | `src/tasks/cmd/poolaudit.inc` | 7 |
 | `src/tasks/dynamic/gortris.inc` | 7 |
-| `src/tasks/cmd/attrib.inc` | 6 |
-| `src/tasks/cmd/rename.inc` | 6 |
-| `src/tasks/cmd/del.inc` | 5 |
 | `src/tasks/cmd/setfont.inc` | 5 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 5 |
 | `src/tasks/cmd/compact.inc` | 4 |
@@ -425,15 +425,15 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 
 ### kReuDirPageDma
 
-``$E0B4`` — **39 calls** across 10 file(s)
+``$E0B4`` — **48 calls** across 10 file(s)
 
 DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
 
 | File | Calls |
 |---|---:|
+| `src/libs/dir.asm` | 16 |
 | `src/libs/fswrite.asm` | 15 |
 | `src/tasks/cmd/compact.inc` | 8 |
-| `src/libs/dir.asm` | 7 |
 | `src/libs/fsread.asm` | 2 |
 | `src/tasks/cmd/attrib.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 1 |
@@ -477,7 +477,7 @@ Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (us
 
 ### kReuFindFile
 
-``$E0BA`` — **35 calls** across 19 file(s)
+``$E0BA`` — **36 calls** across 20 file(s)
 
 Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
 
@@ -493,6 +493,7 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/tasks/dynamic/prolog-ovs.inc` | 2 |
 | `src/tasks/dynamic/sidplay.asm` | 2 |
 | `src/kernel/font-help.inc` | 1 |
+| `src/libs/dir.asm` | 1 |
 | `src/libs/fsread.asm` | 1 |
 | `src/libs/overlay.asm` | 1 |
 | `src/libs/sprite.asm` | 1 |

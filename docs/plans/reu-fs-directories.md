@@ -489,10 +489,10 @@ Each item is ticked only after its listed validation passes on the
   - VICE suite `tests/vice/directory-commands.py` passes: `f7e0157`
   - Shell message move to `shell.msg`: `bb24fe3`; shell code 4183 B, 17 pages, 169 B headroom
   - Shell prompt cwd prefix (`/>`, `/music>`) with ZP-windowed history/completion state (shell ZP $02-$12, 17 bytes) and string.lib line-editor start-column support (readStrMode low bits); shell code 4325 B / 17 pages / 27 B headroom; string.lib 1189 B / 5 pages / 91 B headroom; prompt checks added to `tests/vice/directory-commands.py`, shell-history updated, smoke goldens refreshed; Prolog smoke/query verified.
+- Step 2.3 done: `dir.lib` gained `kDirSplit`/`kDirOpenPath`/`kDirCreatePath`/`kDirRenamePath` (rows 69-72, new stubs in the `$1783` pocket; 2668 B / 11 pages), with parent-aware create/rename, cycle/read-only/duplicate checks; `attrib`/`del` filter children of the split parent (directories refused by `del`, listed/settable by `attrib`), `copy` uses open/create path and cleans up partial destinations, `rename` maps the new error codes; `dir` defaults to the cwd. `tests/py65/fs_dirs_ops.py` and the extended VICE directory suite pass; quick/full smoke and Prolog smoke match. `mkdir`/`rmdir`/`cd` now declare a 1-byte instance buffer so spawning them after a data-bearing command keeps the slot's buffer capacity instead of leaking it (the directory suite had reached `? instance heap full`).
 - Still pending:
-  - Step 2.3 path operands for `attrib`, `del`, `copy`, `rename` (needs shared path splitter/parent-aware FS; cross-directory copy/rename not yet possible via fswrite)
   - Step 2.4 path operands for text utilities; Step 2.5 compact/format/fsinfo/fstest directory handling; Step 2.6 remaining docs; Step 3 apps/folders/host tools
-- Kernel free space is 197 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 1105 B/5 pages; `string.lib` 1189 B/5 pages. Do not break Prolog 39-page window.
+- Kernel free space is 185 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 2668 B/11 pages; `string.lib` 1189 B/5 pages. Do not break Prolog 39-page window.
 
 ### Step 2 - Shell and directory/file commands
 
@@ -503,7 +503,7 @@ Each item is ticked only after its listed validation passes on the
 - [x] 2.2 Add cwd state and `cd`/`pwd`; update shell dispatch/`run`/`runbatch`/
   completion shadow to use unique-name/PATH lookup.
   - Validation: shell-config/shell-history VICE tests; `cd`/`pwd` scenarios.
-- [ ] 2.3 Update `dir`, `attrib`, `del`, `copy`, `rename` for explicit/cwd
+- [x] 2.3 Update `dir`, `attrib`, `del`, `copy`, `rename` for explicit/cwd
   paths, directory rows/type, directory rules and no PATH search on mutations.
   - Validation: tests for cross-directory copy/rename, move/cycle, empty/non-empty
   rmdir, wildcards, duplicate refusal; VICE goldens updated deliberately.
@@ -604,12 +604,9 @@ Each item is ticked only after its listed validation passes on the
    - **Do not use blind regex conversion**: many routines use `Y` as offset for one instance field while loading/storing another field through `(dataPtr),y`. Convert each routine as a unit, then build/run shell VICE tests and smoke goldens. A previous automated attempt corrupted `shPrev`/`shNext`/completion mixed-field accesses and was reverted.
    - ZP direct labels save 2 bytes per converted `ldy #FIELD; lda/sta (dataPtr),y` pair; ~29 simple access sites identified (potential ~58 B) but mixed-field routines need manual work.
 
-3. **Remaining Step 2.3 commands (`attrib`, `del`, `copy`, `rename`)**
-   - Recommended shared helper in `dir.lib`: path splitter returning parent directory slot + leaf component pointer/name (new call row 69+; `LIB_CALLS_USED` currently 69; free rows 69-83). Adding an entry/stub consumes free kernel pocket and requires updating `main.asm`, `jumptable.inc`, `gos.spec`, `gen-clib`, docs and baseline.
-   - `attrib` and `del`: scan entries should filter parent slot to resolved parent; parse optional path token, distinguish path vs wildcard pattern, apply cwd-relative rules; mutations must not implicitly search `path.cfg` (only cwd/explicit/rooted paths).
-   - `copy`/`rename`: `fswrite.lib` currently creates/saves only root (`parent=0`) and `kReuRename` only changes name; cross-directory destination/move needs parent-aware entry creation/rename logic (new dir.lib low-level API or deliberate fswrite growth). `fswrite.lib` has only 2 B headroom and must stay 8 pages to protect Prolog.
-   - `del` of directory entries must be refused (directory rules); `rename` name/move must reject cycles/invalid parents; `copy` destination parent must exist and duplicate basename refusal remains global unique.
-   - Do not add directory path parsing to existing apps; flat unique-basename lookup remains v1 compatibility.
+3. **Step 2.3 commands (`attrib`, `del`, `copy`, `rename`) -- implemented**
+   - `dir.lib` now has rows 69-72 (`kDirSplit`/`kDirOpenPath`/`kDirCreatePath`/`kDirRenamePath`), with stubs in the `$1783` pocket; `fswrite.lib` stayed 8 pages. Commands resolve paths through `dir.lib`, mutations are cwd/explicit only, `del` refuses directories, `rename` checks cycles/read-only/duplicates, and `copy` creates parent-aware destinations and removes partial entries on failure.
+   - `tests/py65/fs_dirs_ops.py` covers the new library entries; `tests/vice/directory-commands.py` covers the command rules end to end. Kernel free space is now 185 B / 34 pockets.
 
 4. **New shell commands/tasks**
    - Every new command must be added to `assets/manual.txt` as well as manifest/docs/tests; keep `tools/check-smoke-golden.py` figures current when REU entries change.
@@ -618,8 +615,7 @@ Each item is ticked only after its listed validation passes on the
 ### Next-session order
 
 1. Read this plan section and `git log --oneline -8`; check `git status`.
-2. Add shared path-split helper and implement `attrib`/`del`, then `rename`/`copy` (parent-aware FS as needed), with VICE directory suite coverage.
-3. Continue Steps 2.4, 2.5, 2.6, Step 3; tick checkboxes only after each validation.
+2. Continue Steps 2.4, 2.5, 2.6, Step 3; tick checkboxes only after each validation.
 
 ### Standard validation commands
 

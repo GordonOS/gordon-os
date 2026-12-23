@@ -1004,7 +1004,7 @@
       "out": "dirlib.bin",
       "fsName": "dir.lib",
       "kind": "lib",
-      "note": "lib 15 (lazy), relocatable; directory/path helpers behind five entries (resolve/mkdir/rmdir/getCwd/setCwd, calls 64-68); global cwd stored in header slot 0 bytes +24/+25"
+      "note": "lib 15 (lazy), relocatable; directory/path helpers behind nine entries (resolve/mkdir/rmdir/getCwd/setCwd/split/openPath/createPath/renamePath, calls 64-72); per-task cwd stored in taskCwdLo/Hi"
     },
     {
       "name": "mkdir",

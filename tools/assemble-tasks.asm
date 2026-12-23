@@ -665,7 +665,7 @@
 .word plOvm.delta - ($5000 + SHIFT + 256)
 .word plOvm.winEnd - ($5000 + SHIFT + 256)
 
-// --- dirlib - lib 15 (lazy), relocatable; directory/path helpers behind five entries (resolve/mkdir/rmdir/getCwd/setCwd, calls 64-68); global cwd stored in header slot 0 bytes +24/+25 ---
+// --- dirlib - lib 15 (lazy), relocatable; directory/path helpers behind nine entries (resolve/mkdir/rmdir/getCwd/setCwd/split/openPath/createPath/renamePath, calls 64-72); per-task cwd stored in taskCwdLo/Hi ---
 .segmentdef dirlibOut [outBin="../tasks-out/temp/dirlib." + variant + ".bin"]
 .segment dirlibOut
 .pc = $5000 + SHIFT

@@ -39,8 +39,15 @@ commands `mkdir`, `rmdir`, `cd` and `pwd`, and the moved shell commands `pool`,
 `mkdir <path>` creates a directory, `rmdir <path>` removes an empty one,
 `cd <path>` changes the current directory and `pwd` prints its path from the
 root. Directory paths use `/` between 1–11 character components and may be
-rooted with a leading `/` or relative to the current directory. See
-[lib-dir.md](lib-dir.md) for the directory library and path rules.
+rooted with a leading `/` or relative to the current directory. `dir` lists the
+current directory by default or the named directory. `del`, `copy`, `rename`
+and `attrib` accept path operands; mutations resolve relative to the current
+directory or an explicit `/` path and never search other directories for a
+bare name. `del` refuses directories (`rmdir` removes empty ones), `copy`
+refuses a directory source, and `rename` can move files and directories between
+existing parents (refusing duplicate names, read-only entries and moving a
+directory into itself or a descendant). See [lib-dir.md](lib-dir.md) for the
+directory library and path rules.
 
 Commands display their output on the shell's shared screen. Missing external
 commands report `? no fs or not found` and return to the prompt.

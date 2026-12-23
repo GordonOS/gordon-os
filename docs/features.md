@@ -194,7 +194,7 @@ rest are lazy (loaded by their first call):
 | `joy.lib` | lazy | the joystick in either control port: `JOY_READ` returns the held directions and fire, active-high, for the task that owns the display, behind one dispatching call entry |
 | `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
 | `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)); GordonProlog runs ten pieces through it |
-| `dir.lib` | lazy | **directory and path helpers**: `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd`, and the global current-directory slot ([lib-dir.md](lib-dir.md)) |
+| `dir.lib` | lazy | **directory and path helpers**: `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd`, `kDirSplit`, `kDirOpenPath`, `kDirCreatePath`, `kDirRenamePath`, and the per-task current-directory slot ([lib-dir.md](lib-dir.md)) |
 | `stdio.lib` | lazy | **the shared C runtime**: `printf`, `puts`, `malloc`/`free`, the charset converters and the syscall/name helpers in one <!-- BEGIN GENERATED:stdio.code_bytes -->1,530<!-- END GENERATED:stdio.code_bytes -->-byte library for every C task ([lib-stdio.md](lib-stdio.md)) |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
@@ -382,8 +382,8 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 
 ## 13. The kernel interface
 
-- **A jump table of documented entry points** (<!-- BEGIN GENERATED:published.entries -->125<!-- END GENERATED:published.entries --> published entries: <!-- BEGIN GENERATED:published.resident -->56<!-- END GENERATED:published.resident --> resident calls and
-  the <!-- BEGIN GENERATED:published.library -->69<!-- END GENERATED:published.library --> library calls behind them) — `kPrintChar`,
+- **A jump table of documented entry points** (<!-- BEGIN GENERATED:published.entries -->129<!-- END GENERATED:published.entries --> published entries: <!-- BEGIN GENERATED:published.resident -->56<!-- END GENERATED:published.resident --> resident calls and
+  the <!-- BEGIN GENERATED:published.library -->73<!-- END GENERATED:published.library --> library calls behind them) — `kPrintChar`,
   `kMalloc`, `kSpritePos`, `kReuToC64` and the rest — plus the `syscall` dispatcher for
   the operations that need a task-slot argument or a block.
 - **Every entry documents its clobbers.** On a 6502 that is the difference between

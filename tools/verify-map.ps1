@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '197',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '185',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '34',
     # Optional machine-readable facts output for tools/report-sizes.py and
     # tools/check-budgets.py; the checks and exit status are unchanged.
@@ -220,8 +220,8 @@ Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} byt
 #  spawnCore's relocated front half at $1796, so $1758-$1795 is free -- the
 #  largest run in the kernel, left by reuFsInitBoot's capacity constants.
 Check 'reu-fs code       :' (Occupied 0x1737 0x1757) 'fontGlyph (33B, font-glyph.inc) after clearSlotWorkspace'
-$hit = @($runs | Where-Object { $_.Range -eq '1783-1795' })
-Check 'reu-fs tail 1783  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 19) ('{0} bytes free after taskCwdHi, below spawnCore ($1796)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '178F-1795' })
+Check 'reu-fs tail 178F  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after dir.lib''s path-command stubs, below spawnCore ($1796)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '52EF-52FF' })
 Check 'loader headroom   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 17) ('{0} bytes free after dlProbeFit and dlInstallCursor ($52CD-$52EE), below the pool ($5300)' -f ($hit | ForEach-Object { $_.Size }))
 #  Runs held in place by published addresses. The kernel data area keeps its size up to

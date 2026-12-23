@@ -35,7 +35,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `joy.lib` | 10 | 1 | lazy | `kJoyCall` (`JOY_READ`, `X` = port 1 or 2) — the held directions and fire, active-high, and 0 for a task that does not own the display | `gortris`, `grknoid` (port 2) |
 | `sprmult.lib` | 12 | 5 | eager | `kSpriteVPos` / `kSpriteVLook` / `kSpriteVHide` / `kSpriteVUpdate` / `kSpriteVOff` — more virtual sprites than the VIC's eight slots, drawn by moving the slots down the screen at raster splits | `sprmult` (the 16-ball demo). **Eager on purpose**: its own hook routine is an address the task registers, and a lazy library can be reloaded at a different address |
 | `overlay.lib` | 13 | 2 | lazy | `kOvInit` / `kOvChange` — a task's overlays: code it keeps in its overlay files and brings into a window in its image ([lib-overlay.md](lib-overlay.md)) | `ovltest` (the self-test), `prolog` (ten pieces in `prolog.ovl`), `musedit` (five pieces in `musedit.ovl`). Shared and reentrant: what a change carries lives in the task |
-| `dir.lib` | 15 | 5 | lazy | `kDirResolve` / `kDirMkdir` / `kDirRmdir` / `kDirGetCwd` / `kDirSetCwd` — directory/path helpers and the global cwd slot ([lib-dir.md](lib-dir.md)) | directory-aware commands |
+| `dir.lib` | 15 | 9 | lazy | `kDirResolve` / `kDirMkdir` / `kDirRmdir` / `kDirGetCwd` / `kDirSetCwd` / `kDirSplit` / `kDirOpenPath` / `kDirCreatePath` / `kDirRenamePath` — directory/path helpers and the per-task cwd slot ([lib-dir.md](lib-dir.md)) | directory-aware commands |
 | `stdio.lib` | <!-- BEGIN GENERATED:stdio.lib_id -->14<!-- END GENERATED:stdio.lib_id --> | <!-- BEGIN GENERATED:stdio.entries -->8<!-- END GENERATED:stdio.entries --> | lazy | `kCrtPrintf` / `kCrtPuts` / `kCrtMalloc` / `kCrtFree` / `kCrtToScreen` / `kCrtToAscii` / `kCrtSys` / `kCrtScrCommon` — the shared C runtime's output, heap, charset and helper entries, over the resident kernel calls with the fixed `CRT_ZP` state ([lib-stdio.md](lib-stdio.md)) | C tasks using `printf`, `puts`, `malloc`, `free`, `gos_to_screen`, `gos_to_ascii`, `gos_sys` or the screen-name helpers; lazy, with the output state in each task's own `CRT_ZP` window |
 
 > **`ipc.lib` is the first library that is mostly *state* rather than code.**
@@ -231,10 +231,10 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 | `libRefCount` | 16 | lib id | resident tasks depending on it |
 | `libJumpLo/Hi` | `LIB_CALLS` = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> (×2 arrays = 168 B) | call index | address of the call's jump entry (read-only) |
 | `libColdOp/Lo/Hi` | 3 B | — | what `libFree` writes into a freed entry, chosen by `libPickCold`: `jsr libLazy` (lazy) or `jmp libTrap` (eager) |
-| free call indices | <!-- BEGIN GENERATED:lib.calls_free -->15<!-- END GENERATED:lib.calls_free --> (<!-- BEGIN GENERATED:lib.calls_free_range -->69-83<!-- END GENERATED:lib.calls_free_range -->) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
+| free call indices | <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> (<!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range -->) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
 
 **Call-index rule:** a lib's calls start at `sum(libEntryCount[0..id-1])`.
-`LIB_CALLS = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity -->` (`main.asm`), with <!-- BEGIN GENERATED:lib.calls_used -->69<!-- END GENERATED:lib.calls_used --> in use, and the indices are allocated
+`LIB_CALLS = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity -->` (`main.asm`), with <!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> in use, and the indices are allocated
 `time`=0–2, `fswrite`=3–8, `gfx`=9–21, `fp`=22 (one entry, reached at the
 fixed `kFpCall` jump entry `$E113`), `string`=23–30 (`kReadString` is 30), `sid`=31–32
 (`kSidPlay`/`kSidHush`), `ipc`=33–34 (`kIpcPost`/`kIpcPick`),
@@ -242,7 +242,7 @@ fixed `kFpCall` jump entry `$E113`), `string`=23–30 (`kReadString` is 30), `si
 `mouse`=39 (`kMouseCall`), `fsread`=40–42 (`kReuOpen`/`kReuReadAt`/`kReuDirEntry`),
 `joy`=43 (`kJoyCall`), `screen`=44–48 (`kShareScreen`/`kTakeScreenOwnership`/`kViewScreen`/`kGetScrollRegion`/`kSetCursorColor`),
 `sprmult`=49–53, `overlay`=54–55 (`kOvInit`/`kOvChange`), `stdio`=56–63 (`kCrtPrintf`/`kCrtPuts`/`kCrtMalloc`/`kCrtFree`/`kCrtToScreen`/`kCrtToAscii`/`kCrtSys`/`kCrtScrCommon`) —
-**indices <!-- BEGIN GENERATED:lib.calls_free_range -->69-83<!-- END GENERATED:lib.calls_free_range --> are free, and a further call costs one byte in each table and
+**indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, and a further call costs one byte in each table and
 nothing else** — `LIB_CALLS` = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> is the width that keeps `gfxRowLutLo`
 and every pinned address behind it from moving. `libJumpLo/Hi` hold the
 jump-entry address for each call index, so the jump entries stay **scattered**
@@ -284,7 +284,7 @@ the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 >
 > **Each index costs 2 bytes** (one in each table) and they come out of the
 > **growth reservoir** — the `.fill` directly after the tables in `main.asm`,
-> which holds <!-- BEGIN GENERATED:lib.calls_free -->15<!-- END GENERATED:lib.calls_free --> free indices. Growing `LIB_CALLS` past <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> shifts
+> which holds <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> free indices. Growing `LIB_CALLS` past <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> shifts
 > `gfxRowLut*` and the whole `FONT_*` block, whose addresses are hard-coded in
 > `gfx.asm`, `kernel.inc` **and** `kernel-data.inc` (the task-facing copy is not
 > covered by any assert — only the kernel build checks it), so a missed copy is
@@ -440,7 +440,7 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | `LIB_SPRMULT` | 12 | `sprmult` — **eager**: its own hook routine is an address the task registers, so the library must never be reloaded somewhere else |
 | `LIB_OVERLAY` | 13 | `ovltest`, `prolog`, `musedit`, and any task with overlays — lazy (its first `kOvInit` loads it) |
 | `LIB_STDIO` | 14 | C tasks using `printf`, `puts`, `malloc`, `free`, `gos_to_screen`, `gos_to_ascii`, `gos_sys` or the screen-name helpers — lazy (its first call loads it) |
-| `LIB_DIR` | 15 | directory-aware commands using `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd` — lazy |
+| `LIB_DIR` | 15 | directory-aware commands using `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd`, `kDirSplit`, `kDirOpenPath`, `kDirCreatePath`, `kDirRenamePath` — lazy |
 
 `fpdemo` additionally declares ZP `$02`–`$C5` — its per-task state plus the fp
 window (`$90`–`$C5`) — so FP state survives preemption via the scheduler's ZP DMA.

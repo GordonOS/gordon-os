@@ -51,7 +51,7 @@ class RealSources(unittest.TestCase):
         self.assertEqual(view["lib_names"][0], "LIB_TIME")
         self.assertEqual(len(view["call_rows"]), sum(view["entry_counts"]))
         self.assertEqual(view["header_consts"]["TASK_ABI"], 9)
-        self.assertEqual(view["main_consts"]["LIB_CALLS_USED"], 69)
+        self.assertEqual(view["main_consts"]["LIB_CALLS_USED"], 73)
         self.assertEqual(view["jumptable"]["kPrintChar"]["address"], "E003")
         self.assertIsNone(view["jumptable"]["kPrintChar"]["alias"])
         self.assertIsNotNone(view["jumptable"]["kAllocBitmap"]["alias"])

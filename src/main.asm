@@ -240,7 +240,7 @@ libNameHi:
     .byte >libNameDir
     .fill MAX_LIBS - LIB_COUNT, 0
 libEntryCount:
-    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2, 8, 5  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
+    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2, 8, 9  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
                                                //   LIB_STRING LIB_SID LIB_IPC
                                                //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
                                                //   LIB_JOY LIB_SCREEN LIB_SPRMULT
@@ -311,13 +311,15 @@ libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
                                 //   + stdio8 (kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree/
                                 //             kCrtToScreen/kCrtToAscii/kCrtSys/
                                 //             kCrtScrCommon)
-                                //   + dir5 (kDirResolve/kDirMkdir/kDirRmdir/
-                                //           kDirGetCwd/kDirSetCwd)
-                                //   = 69 in use
+                                //   + dir9 (kDirResolve/kDirMkdir/kDirRmdir/
+                                //           kDirGetCwd/kDirSetCwd/kDirSplit/
+                                //           kDirOpenPath/kDirCreatePath/
+                                //           kDirRenamePath)
+                                //   = 73 in use
                                 //  WARNING: a new call index costs one byte in each
                                 //  table and nothing else; LIB_CALLS is what keeps
                                 //  the pinned tail still.
-.const LIB_CALLS_USED = 69      // call rows actually listed below
+.const LIB_CALLS_USED = 73      // call rows actually listed below
 
 libJumpLo:
     .byte <kGetTime, <kSetTime, <kPrintTime                 // time 0-2
@@ -346,9 +348,10 @@ libJumpLo:
     .byte <kCrtPrintf, <kCrtPuts, <kCrtMalloc, <kCrtFree  // 56-59: stdio.lib
     .byte <kCrtToScreen, <kCrtToAscii                     // 60-61: stdio.lib
     .byte <kCrtSys, <kCrtScrCommon                        // 62-63: stdio.lib
-    .byte <kDirResolve, <kDirMkdir, <kDirRmdir            // 64-68: dir.lib
-    .byte <kDirGetCwd, <kDirSetCwd
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 69-83: unused, see below
+    .byte <kDirResolve, <kDirMkdir, <kDirRmdir            // 64-72: dir.lib
+    .byte <kDirGetCwd, <kDirSetCwd, <kDirSplit
+    .byte <kDirOpenPath, <kDirCreatePath, <kDirRenamePath
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 73-83: unused, see below
 libJumpHi:
     .byte >kGetTime, >kSetTime, >kPrintTime
     .byte >kReuFormat, >kReuSave, >kReuDelete, >kReuRename
@@ -376,9 +379,10 @@ libJumpHi:
     .byte >kCrtPrintf, >kCrtPuts, >kCrtMalloc, >kCrtFree  // 56-59: stdio.lib
     .byte >kCrtToScreen, >kCrtToAscii                     // 60-61: stdio.lib
     .byte >kCrtSys, >kCrtScrCommon                        // 62-63: stdio.lib
-    .byte >kDirResolve, >kDirMkdir, >kDirRmdir            // 64-68: dir.lib
-    .byte >kDirGetCwd, >kDirSetCwd
-    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 69-83: unused
+    .byte >kDirResolve, >kDirMkdir, >kDirRmdir            // 64-72: dir.lib
+    .byte >kDirGetCwd, >kDirSetCwd, >kDirSplit
+    .byte >kDirOpenPath, >kDirCreatePath, >kDirRenamePath
+    .fill LIB_CALLS - LIB_CALLS_USED, 0                     // 73-83: unused
 
 //  THE GROWTH RESERVOIR. Both tables are exactly LIB_CALLS bytes, so a new call
 //  index costs one byte in each -- and that is what keeps `gfxRowLutLo`, and the
@@ -1368,6 +1372,20 @@ taskCwdHi:      .fill MAX_TASKS, 0
 .label taskCwdHiEnd = *
 .assert "kernel-data.inc alias: taskCwdHi moved", taskCwdHi, $176F
 .assert "taskCwdHi fits the $176F pocket", (taskCwdHiEnd <= $1796) ? 1 : 0, 1
+
+//  dir.lib's path-command entries (rows 69-72) -- the pocket after taskCwdHi,
+//  below spawnCore's relocated front half ($1796).
+.pc = $1783
+kDirSplit:      jsr libLazy
+kDirOpenPath:   jsr libLazy
+kDirCreatePath: jsr libLazy
+kDirRenamePath: jsr libLazy
+.label dirPathStubEnd = *
+.assert "kDirSplit pinned", kDirSplit, $1783
+.assert "kDirOpenPath pinned", kDirOpenPath, $1786
+.assert "kDirCreatePath pinned", kDirCreatePath, $1789
+.assert "kDirRenamePath pinned", kDirRenamePath, $178C
+.assert "dir.lib path stubs fit the $1783 pocket", (dirPathStubEnd <= $1796) ? 1 : 0, 1
 
 .pc = $0F72
 taskCwdLo:      .fill MAX_TASKS, 0

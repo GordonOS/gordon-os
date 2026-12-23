@@ -4782,7 +4782,7 @@
         }
     }
 
-// --- dirlib - lib 15 (lazy), relocatable; directory/path helpers behind five entries (resolve/mkdir/rmdir/getCwd/setCwd, calls 64-68); global cwd stored in header slot 0 bytes +24/+25 ---
+// --- dirlib - lib 15 (lazy), relocatable; directory/path helpers behind nine entries (resolve/mkdir/rmdir/getCwd/setCwd/split/openPath/createPath/renamePath, calls 64-72); per-task cwd stored in taskCwdLo/Hi ---
 .var dirlibBase     = LoadBinary("../tasks-out/temp/dirlib.base.bin")
 .var dirlibShift    = LoadBinary("../tasks-out/temp/dirlib.shift.bin")
 .var dirlibCheck    = LoadBinary("../tasks-out/temp/dirlib.check.bin")
