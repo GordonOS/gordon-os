@@ -175,6 +175,7 @@ def facts_from(rep):
         "stdio.headroom": str(stdio["code_headroom_bytes"]),
         "stdio.fixups": str(stdio["fixups"]),
         "stdio.entries": str(stdio["entry_count"]),
+        "stdio.entries_word": number_word(int(stdio["entry_count"])),
         "stdio.summary_shared": "%s B shared (%d pool pages)"
                                 % (comma(stdio["code_bytes"]), stdio["code_pages"]),
         "stdio.size_line": "%s bytes of code \u2014 %d pool pages, %d fixups"
@@ -184,6 +185,8 @@ def facts_from(rep):
         "stdio.id_mask": "%d / `$%04X`" % (stdio_id, stdio_mask),
         "stdio.entry_names": stdio_entry_names,
         "c.task_count": str(ct["task_count"]),
+        "c.task_count_word": number_word(int(ct["task_count"])),
+        "c.task_count_title": number_word(int(ct["task_count"])).capitalize(),
         "c.total_bytes": comma(ct["binary_bytes"]),
         "c.total_bytes_plain": str(ct["binary_bytes"]),
         "c.code_bytes": comma(ct["code_bytes"]),
@@ -192,6 +195,22 @@ def facts_from(rep):
         "c.fixups_plain": str(ct["fixups"]),
         "library.pool_table": "\n" + "\n".join(pool_rows) + "\n",
     }
+    tasks = gf.manifest_tasks(root=ROOT)
+    tsk_count = sum(1 for t in tasks if str(t.get("fsName", "")).endswith(".tsk"))
+    com_count = sum(1 for t in tasks if str(t.get("fsName", "")).endswith(".com"))
+    manifest_libs = sum(1 for t in tasks if t.get("kind") == "lib")
+    music_mus = len(list((ROOT / "music").glob("*.mus")))
+    music_str = len(list((ROOT / "music").glob("*.str")))
+    anim_chunks = len(list((ROOT / "assets" / "anim").rglob("*.anm")))
+    facts["manifest.task_count"] = str(tsk_count)
+    facts["manifest.command_count"] = str(com_count)
+    facts["manifest.library_count"] = str(manifest_libs)
+    facts["music.mus_count"] = str(music_mus)
+    facts["music.mus_count_word"] = number_word(music_mus)
+    facts["music.pair_count"] = str(music_str)
+    facts["music.pair_count_word"] = number_word(music_str)
+    facts["music.other_count_word"] = number_word(music_mus - 3)
+    facts["anim.chunk_count"] = str(anim_chunks)
     for i in range(4):
         if i < len(free_runs):
             size = str(free_runs[i]["size"])

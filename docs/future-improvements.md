@@ -103,7 +103,7 @@ which is what §3 needs to build on.
   scheduling round. A consumer that is not scheduled until a post would need a `SYS_RECV`
   with a wait list, and that needs a **death sweep of the list** — the same "a missing
   parent is not proof of safety" problem `childGate` already solves for thread children.
-- `LIB_CALLS` has 20 free indices, so a library semaphore can have its own call entry rather
+- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free indices, so a library semaphore can have its own call entry rather
   than hide behind a *dispatching* one (the `kFpCall` shape): one row per table, nothing moves.
 - Only `ipctest` uses block channels. Two consumers worth wiring before any design change —
   `grview` taking a picture straight from the task that made it, and `musedit`'s player
@@ -198,7 +198,7 @@ go" is decided — which is the precondition for any redirection, including to a
 - **A global handle is a trap the FS already demonstrates**: one `kReadString` buffer, one
   directory buffer, and two tasks that want them at once have to take turns. A stream layer
   that repeats that pattern is not worth building.
-- `LIB_CALLS` has 20 free indices, so a stream API can take one of them; a *single*
+- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free indices, so a stream API can take one of them; a *single*
   dispatching entry (`kStreamCall`) is only needed if the whole API must be one call. Syscall
   slots 8/9 are also contested by §1 and §2.
 

@@ -579,7 +579,7 @@ worker and kills it. The `gos_thread_*` declarations live in `<gos.h>`.
 | `fpstr.s` | `gos_fp_to_str` decimal formatter | 415 B code + 8 B table + 24 B BSS + 2 B ZP |
 | `errno.c` | portable bridge to cc65's `_directerrno` for the buffer formatter error paths | 13 B code; linked with `sprintf.s` |
 | `gos.s` | **generated** from `gos.spec`: the absolute aliases | 0 B for the aliases |
-| `libc.s` | **generated** from `libc.spec`: absolute C-name aliases for the shared runtime entries (`_printf`, `_puts`, `_malloc`, `_free`) | 0 B for the aliases |
+| `libc.s` | **generated** from `libc.spec`: absolute C-name aliases for all shared runtime entries (`_printf`, `_puts`, `_malloc`, `_free`, `_gos_to_screen`, `_gos_to_ascii`, `_gos_sys`, `_gos_scr_common`) | 0 B for the aliases |
 | `libc.spec` | the C-name binding table (`_printf` -> `kCrtPrintf` and the other shared runtime entries) | — |
 | `shims.s` | every shim (split into one object per row, so the archive pulls only what is called) | 4-101 B each |
 | `thread.s` | `gos_thread_spawn` / `gos_thread_join` / `gos_thread_kill`, four entry trampolines and four 128-byte C thread stacks | — (not linked in `hello`; linked when a thread helper is called) |
