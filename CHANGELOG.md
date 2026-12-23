@@ -9,7 +9,56 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the nineteenth preview.
+Latest release: `v1.2pr` — the twentieth preview.
+
+---
+
+## v1.2pr — 2026-12-23 (preview release 20)
+
+Everything since `v1.2-preview-17`: maintainability and hardening work across the build,
+documentation, tests and developer tooling, plus a `kLibHold` mask correction. The OS
+remains feature-complete and backwards compatible: `ver` still prints `v1.2pr`,
+`TASK_ABI` is still **9**, `stdio.lib` remains 1,530 B, kernel free runs remain 273 B
+across 34 pockets, and the 20 C task binaries remain 37,128 B total.
+
+**Maintainability and hardening**
+
+- **Measurement and guardrails:** `tools/report-sizes.py` emits a deterministic
+  size/layout/ABI/toolchain report; `tools/hardening-baseline.json` and
+  `tools/check-budgets.py` ratchet kernel free space, pool geometry, library sizes,
+  C-task totals and ABI facts. `tools/verify-all.ps1` is the local verification wrapper.
+- **Shared facts and fixed-address checks:** `tools/gordon_facts.py` is the single
+  parser for `jumptable.inc`, `task-header.inc`, `main.asm` library tables,
+  `gos.spec`, `libc.spec` and `tasks.json`, with a JSON view consumed by the PowerShell
+  gates. `tools/check-layout-consistency.py` checks task-facing constants, jump entries,
+  C runtime addresses, generated headers and libc exports against `build/main.sym`.
+- **Generated documentation:** `tools/gen-doc-facts.py` maintains generated facts and
+  blocks (library pool table, free-run table, manifest/asset counts and other measured
+  figures); `tools/gen-file-tree.py` maintains README's Source Layout table and tracked
+  file tree. Stale copies were removed and the manuals no longer label C support as
+  experimental.
+- **Reproducible toolchain:** `tools/check-toolchain.py` validates the pinned cc65
+  V2.19 and KickAssembler 5.25 jar (with canonical/non-canonical reporting) and
+  `tools/bootstrap-toolchain.ps1` fetches the hash-verified tools. CI checks task-build
+  reproducibility and includes a manual-dispatch fresh-toolchain smoke job.
+- **Failure and invariant tests:** added `tests/py65/loader_failure.py`,
+  `abi_invariants.py`, `loader_fuzz.py`, `libhold_masks.py`, `eviction_stress.py`,
+  `restore_stress.py` and `interrupt_edges.py`; `tools/fuzz_host.py` adds host-side
+  parser fuzzing. The 50 non-Prolog py65 tests pass.
+- **`kLibHold` mask correction:** high-half library bits (ids 8-15 cannot be expressed
+  in the 8-bit keep mask) are released and cleared from the stored slot mask; the
+  existing inert `$ea` sled absorbs the code change with no free-space movement.
+- **VICE and hardware confidence:** added the quick VICE smoke session and golden
+  (`tests/vice/smoke-quick.py`, `.github/workflows/vice-quick.yml`), aligned scripted
+  VICE sessions with the F5 launch settings (including the scratch `ConfigVersion`),
+  and added `docs/hardware-smoke.md` with a results-record template.
+- **VS Code integration:** the Testing sidebar discovers `tests/test_project.py`
+  through Python unittest discovery (build, source gates, C/py65 tests and optional
+  VICE quick smoke); `tests/__init__.py` makes the test package importable.
+  `.vscode/c_cpp_properties.json` adds the cc65 and `src/clib/include` paths.
+- **CI and tooling fixes:** added `gates-windows` (Windows PowerShell 5.1) and the
+  manual `bootstrap-toolchain` job; shared JSON facts and the pinned cc65 V2.19 source
+  version (`V2.18 - Git <rev>`) are recognized in toolchain checks.
 
 ---
 
@@ -1156,5 +1205,6 @@ so the tag and the banner agree.
 | `v1.2-preview-15` | 2026-12-22 | Tier 1 C runtime size reduction: every C task binary smaller (78,701 -> 66,726 B, 15.2%); args opt-in and direct `main`, `conv`/`charset`/`fp` archive splits, `zerobss` removal, FS shim tail helper and `kReuDirEntry` fix; all 20 C demos execution-tested (`c_demos.py`/`c_fsres.py`); refreshed benchmark docs; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-16` | 2026-12-22 | Tier 2 C runtime size reduction: lazy shared `stdio.lib` (`printf`/`puts`/`malloc`/`free`, lib 14), generic fixed-ZP allocator, C-source library build path, `libc.spec` aliases and derived `LIB_STDIO` masks, py65 stdio loading, updated docs/tests/inventories and both REU images re-seeded; 20 C task binaries 66,726 -> 40,485 B (-39.3%, -48.6% from baseline); `ver` prints `v1.2pr` |
 | `v1.2-preview-17` | 2026-12-22 | Tier 3 C runtime size reduction: shared charset/syscall/name helpers in `stdio.lib` (1,530 B, 8 entries), compact assembly startup, thread/argv/exit compaction, updated docs/tests/inventories and both REU images re-seeded; 20 C task binaries 40,485 -> 37,128 B (-8.3%, -52.8% from baseline); `ver` prints `v1.2pr` |
+| `v1.2-preview-18` | 2026-12-23 | maintainability and hardening: size/budget ratchet, shared `gordon_facts` parser and JSON view, layout consistency checks, generated doc facts and README file tree, pinned-toolchain validation/bootstrap, loader/ABI/fuzz/eviction/restore/interrupt tests, quick VICE smoke and F5-aligned VICE sessions, hardware checklist, Windows CI gates, VS Code Testing/IntelliSense integration, `kLibHold` high-mask cleanup and documentation sweep; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
