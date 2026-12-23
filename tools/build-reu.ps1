@@ -165,7 +165,8 @@ $assets = @(
     # assets/ui/basic-msgs.txt: one 32-byte record per message -- the error
     # messages, the prompts, the sign-on and its SAVE/LOAD replies -- read only when
     # one is printed, so they cost basic's code image nothing.
-    @{ name = "basic.msg";   file = "assets/ui/basic-msgs.bin" }
+    @{ name = "basic.msg";   file = "assets/ui/basic-msgs.bin" },
+    @{ name = "manual.txt"; file = "assets/manual.txt" }
 )
 
 # --- regenerate the generated artefacts from the sources on disk ---

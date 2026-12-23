@@ -57,6 +57,12 @@ EXPECT = {
     "csprdm2": ["SPRITE", "STDIO"],
     "covl":    ["SCREEN", "OVERLAY", "STDIO"],
     "cthread": ["SCREEN", "STDIO"],
+    "more":    ["SCREEN", "FSREAD", "STDIO"],
+    "hex":     ["SCREEN", "FSREAD", "STDIO"],
+    "grep":    ["SCREEN", "FSREAD", "STDIO"],
+    "wc":      ["SCREEN", "FSREAD", "STDIO"],
+    "sum":     ["SCREEN", "FSREAD", "STDIO"],
+    "manual":  ["SCREEN", "FSREAD", "STDIO"],
 }
 
 seen = 0

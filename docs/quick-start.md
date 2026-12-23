@@ -966,6 +966,13 @@ The C demos are ordinary commands/tasks too: `hello` and `cgets` (and the librar
   compares it with `poolBitmap`, and prints either `POOLAUDIT OK` or
   `POOLAUDIT MISMATCH n`, followed by `USED n FREE n RUNS n MAX n`. This is the
   consistency check counterpart to the normal `pool` listing.
+- **`more`**, **`hex`**, **`grep`**, **`wc`**, **`sum`**, **`manual`** (`.com` C text
+  utilities) - `more <file>` pages a text file (`-- more --`, `q` quits);
+  `hex <file> [start [len]]` dumps address/bytes/ASCII; `grep <pattern> <file>`
+  prints `file:line: text` or `? no match`; `wc <file>` prints `lines words bytes
+  name`; `sum <file>` prints the deterministic CRC-16/CCITT (`0x1021`, init
+  `0xFFFF`) as `crc bytes name`; `manual` pages `manual.txt`. Missing files report
+  `? not found <name>`.
 - **`ipctest`** (`.com`, typed as `ipctest`) - **ipc.lib self-test** (keep it -
   the counterpart of `fstest`). Exercises the four inter-process byte channels:
   it proves the out-of-range guard refuses `X >= 4` and stores nothing, that all
@@ -1032,7 +1039,8 @@ shadow it writes is the display owner's, handed over with the display.
 and returns to the prompt immediately. The other utility words (`ps`,
 `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`,
 `setfont`, `banner`, `rename`, `copy`, `del`, `compact`, `sidrst`, `speed`,
-`blink`, `keyrpt`, `fstest`, `crash`, `poolchk`) are **commands** (`.com`) — the shell loads each
+`blink`, `keyrpt`, `fstest`, `crash`, `poolchk`, `more`, `hex`, `grep`, `wc`,
+`sum`, `manual`) are **commands** (`.com`) — the shell loads each
 one, waits for it to finish, then re-enters the prompt. `pool` (built
 into the shell) prints the task-pool map. Commands share the shell's screen and read
 their arguments from `cmdArgsBuf`. `help`, `cls`, `view`, `run`,

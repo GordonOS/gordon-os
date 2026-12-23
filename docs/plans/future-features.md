@@ -38,7 +38,7 @@ Non-negotiable for every phase:
   `$1758-$1795`.
 - Libraries: **15 ids in use of 16** (`MAX_LIBS`), **64 of 84** library call
   indices used (20 free), total library budget checked by `check-pool-budget`.
-- C runtime: `stdio.lib` is **1,530 B / 6 pages**, 20 C tasks total **37,128 B**.
+- C runtime: `stdio.lib` is **1,530 B / 6 pages**, 26 C tasks total **51,760 B** (including the six text utilities).
 - Task pool: 115 pages; `basic` is the tightest shipped task at 105 pages
   (margin 10), `musedit` 107 pages (margin 8).
 - Existing reusable infrastructure: `string.lib` (wildcard compare, hex, line
@@ -88,10 +88,6 @@ normal user-facing reports. No resident kernel changes.
   library tables and compare with `poolBitmap`; report mismatches and fragmented
   runs. This is an invariant/audit tool, not a replacement for `pool`'s normal
   listing.
-- [ ] If a single `sysinfo` overview is still useful, implement it as a shell
-  command that calls the existing reports/commands rather than re-reading the
-  kernel tables; do not add another pool/task/FS reporter beside `pool`/`ps`/
-  `fsinfo`.
 - [x] Cover the new command(s) in `tests/py65/` with deterministic kernel state
   (empty, loaded libraries, swapped task, malloc block and mismatched bitmap
   fixture) and add manifest/REU entries.
@@ -112,22 +108,21 @@ can be omitted from constrained builds if needed.
 Existing `type` streams a text file to the screen without pausing, and `dir`
 already matches wildcard filenames; add only the missing capabilities below.
 
-- [ ] Add paging to text viewing: either a paged mode/flag for `type` or
-  `more.com` over the same streaming path, with a clear continue/quit prompt.
-- [ ] `hex.com`: hex dump with address, bytes and ASCII columns; support a file
-  name and optional range.
-- [ ] `grep.com`: search text-file contents using the existing string routines;
-  report name, match line or "not found" clearly. Do not add a filename-only
-  `find` command beside `dir`.
-- [ ] `wc.com` and/or `sum.com`: count lines/bytes and compute a simple checksum
-  for a file. Keep the checksum algorithm documented and deterministic.
-- [ ] Add paged `help` topics or a `manual.com` viewer backed by text files in
-  the REU filesystem; add the text files through `build-reu.ps1`.
+- [x] Add paging to text viewing: `more.com` pages a text file with a
+  `-- more --` prompt; `q` stops.
+- [x] `hex.com`: hex dump with address, bytes and ASCII columns; supports a file
+  name and optional start/length.
+- [x] `grep.com`: searches text-file contents and reports `file:line: text` or
+  `? no match`; no filename-only `find` command beside `dir`.
+- [x] `wc.com` and `sum.com`: count lines/words/bytes and compute a documented
+  deterministic CRC-16/CCITT checksum.
+- [x] Add `manual.com`, a paged viewer backed by `manual.txt` in the REU
+  filesystem, seeded through `build-reu.ps1`.
 - [ ] Optional: `calc.tsk` - a full-screen calculator task with its own surface
   and keyboard UI over `fp.lib` (a `.tsk`, not a `.com`; BASIC already
   evaluates expressions, so this is convenience rather than a capability gap).
-- [ ] For every utility: add manifest entry, REU seeding, output/edge-case
-  tests, pool-budget check and a VICE quick-smoke step where deterministic.
+- [x] For every utility: manifest entry, REU seeding, output/edge-case
+  tests and pool-budget check; `tests/py65/textutils.py` covers all six.
 
 **Acceptance:** each utility adds a capability not already provided by `type`,
 `dir` or BASIC, reports missing files and bad arguments cleanly, survives a

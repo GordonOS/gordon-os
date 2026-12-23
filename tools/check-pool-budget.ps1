@@ -99,6 +99,12 @@ $LiveLazy = @{
     'ws'      = @('screen.lib')                      # kShareScreen at start-up
     'poolchk' = @('screen.lib')                     # kShareScreen at start-up
     'crash'   = @('string.lib', 'screen.lib')         # hex fields, kShareScreen
+    'more'    = @('screen.lib', 'fsread.lib', 'stdio.lib')
+    'hex'     = @('screen.lib', 'fsread.lib', 'stdio.lib')
+    'grep'    = @('screen.lib', 'fsread.lib', 'stdio.lib')
+    'wc'      = @('screen.lib', 'fsread.lib', 'stdio.lib')
+    'sum'     = @('screen.lib', 'fsread.lib', 'stdio.lib')
+    'manual'  = @('screen.lib', 'fsread.lib', 'stdio.lib')
     'ovltest' = @('screen.lib', 'overlay.lib')       # kShareScreen, then kOvInit at start-up
     # --- C tasks: the lazy libraries their own calls load ---
     'hello'   = @('screen.lib', 'stdio.lib')

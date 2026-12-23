@@ -593,19 +593,61 @@
       "fixups": 51,
       "live_pages": 10
     },
+    "grep": {
+      "binary_bytes": 2810,
+      "code_bytes": 2272,
+      "code_pages": 9,
+      "fixups": 140,
+      "live_pages": 18
+    },
     "hello": {
       "binary_bytes": 1510,
       "code_bytes": 1102,
       "code_pages": 5,
       "fixups": 75,
       "live_pages": 12
+    },
+    "hex": {
+      "binary_bytes": 3427,
+      "code_bytes": 2829,
+      "code_pages": 12,
+      "fixups": 170,
+      "live_pages": 21
+    },
+    "manual": {
+      "binary_bytes": 2037,
+      "code_bytes": 1567,
+      "code_pages": 7,
+      "fixups": 106,
+      "live_pages": 16
+    },
+    "more": {
+      "binary_bytes": 2102,
+      "code_bytes": 1628,
+      "code_pages": 7,
+      "fixups": 108,
+      "live_pages": 16
+    },
+    "sum": {
+      "binary_bytes": 2138,
+      "code_bytes": 1666,
+      "code_pages": 7,
+      "fixups": 107,
+      "live_pages": 16
+    },
+    "wc": {
+      "binary_bytes": 2118,
+      "code_bytes": 1642,
+      "code_pages": 7,
+      "fixups": 109,
+      "live_pages": 16
     }
   },
   "c_totals": {
-    "binary_bytes": 37128,
-    "code_bytes": 27808,
-    "fixups": 2080,
-    "task_count": 20
+    "binary_bytes": 51760,
+    "code_bytes": 39412,
+    "fixups": 2820,
+    "task_count": 26
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
   "kernel": {
