@@ -10,7 +10,10 @@
 
 param(
     [Parameter(Mandatory = $false)][string]$ExpectTotal = '273',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34'
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34',
+    # Optional machine-readable facts output for tools/report-sizes.py and
+    # tools/check-budgets.py; the checks and exit status are unchanged.
+    [Parameter(Mandatory = $false)][string]$Json = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -274,6 +277,24 @@ Check 'pocket CD65      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} byte
 
 if ($ExpectTotal -ne '') { Check 'free total         :' ($total -eq [int]$ExpectTotal) ("{0} (expected {1})" -f $total, $ExpectTotal) }
 if ($ExpectPockets -ne '') { Check 'pocket count       :' ($runs.Count -eq [int]$ExpectPockets) ("{0} (expected {1})" -f $runs.Count, $ExpectPockets) }
+
+if ($Json -ne '') {
+    $facts = [ordered]@{
+        asserts_made   = $assertsMade
+        asserts_failed = $assertsFailed
+        free_bytes     = $total
+        pockets        = $runs.Count
+        free_runs      = @($runs | Sort-Object Size -Descending | ForEach-Object {
+            [ordered]@{ range = $_.Range; size = $_.Size }
+        })
+        expected_free_bytes = $ExpectTotal
+        expected_pockets    = $ExpectPockets
+        ok                  = (-not $bad)
+    }
+    $jsonPath = if ([IO.Path]::IsPathRooted($Json)) { $Json } else { Join-Path (Get-Location) $Json }
+    [IO.File]::WriteAllText($jsonPath, ($facts | ConvertTo-Json -Depth 5),
+        (New-Object System.Text.UTF8Encoding($false)))
+}
 
 Pop-Location
 if ($bad) { exit 1 }

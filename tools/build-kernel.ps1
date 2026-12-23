@@ -20,6 +20,13 @@ if ($PythonExe -eq "") {
     exit 1
 }
 
+# Report the host toolchain; fail on a mismatch only under CI (strict), where
+# the pinned KickAssembler 5.25 / cc65 V2.19 are installed by the workflow.
+$tcArgs = @()
+if ($env:CI) { $tcArgs += '--strict' }
+& $PythonExe "$PSScriptRoot/check-toolchain.py" @tcArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # Tripwire for the 24-bit REU FS offset (reuFsPtr): a copy/stash that drops the
 # bank byte cannot be caught by any .assert. See the script header.
 & "$PSScriptRoot/check-fs-offsets.ps1"

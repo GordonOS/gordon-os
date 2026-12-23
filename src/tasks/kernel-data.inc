@@ -4,7 +4,9 @@
 //  Resolved addresses from the kernel build (kernel.inc / kernel-vars.inc
 //  / main.asm) -- NOT stable jump-table entries. Keep in sync with the
 //  kernel; src/main.asm .asserts the critical ones, so a kernel move
-//  fails the kernel build instead of breaking tasks silently.
+//  fails the kernel build instead of breaking tasks silently. The build-time
+//  gate tools/check-layout-consistency.py also compares every `$` constant
+//  in this file (and the C runtime's fixed kernel addresses) with build/main.sym.
 //
 //  Imported ONCE from tools/assemble-tasks.asm. KickAssembler symbols are
 //  global across all segments, so task sources must NOT re-define these.

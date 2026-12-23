@@ -109,10 +109,28 @@ jobs:
       # verify-map rebuilds the kernel itself, so this step is the build and the
       # layout gate in one.
       - name: Kernel, asserts and the memory map
-        run: pwsh -NoProfile -File tools/verify-map.ps1
+        run: pwsh -NoProfile -File tools/verify-map.ps1 -Json build/layout-facts.json
+
+      - name: Fixed-address layout consistency
+        run: python tools/check-layout-consistency.py --sym build/main.sym
 
       - name: Tasks and libraries (their own gates run inside)
         run: pwsh -NoProfile -File tools/build-tasks.ps1
+
+      - name: Task build is reproducible
+        run: |
+          sha256sum tasks-out/*.bin > /tmp/tasks-first.sha
+          pwsh -NoProfile -File tools/build-tasks.ps1
+          sha256sum tasks-out/*.bin > /tmp/tasks-second.sha
+          diff -u /tmp/tasks-first.sha /tmp/tasks-second.sha
+
+      - name: Size report and budget ratchet
+        run: |
+          python tools/report-sizes.py --kernel-json build/layout-facts.json --json build/size-report.json
+          python tools/check-budgets.py --report build/size-report.json
+
+      - name: Generated doc facts are current
+        run: python tools/gen-doc-facts.py -Check --report build/size-report.json
 
       - name: REU image from the freshly built binaries
         run: pwsh -NoProfile -File tools/build-reu.ps1

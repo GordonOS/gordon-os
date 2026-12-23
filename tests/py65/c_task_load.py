@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 from py65c import CTask  # noqa: E402
 from py65prolog import to_screen  # noqa: E402
+import gordon_facts as gf  # noqa: E402
 
 fails = 0
 
@@ -38,18 +39,7 @@ def check(name, cond, detail=""):
         fails += 1
 
 
-def consts(path):
-    out = {}
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            m = re.match(r"\.const\s+([A-Z0-9_]+)\s*=\s*(\$[0-9A-Fa-f]+|\d+)", line.strip())
-            if m:
-                raw = m.group(2)
-                out[m.group(1)] = int(raw[1:], 16) if raw.startswith("$") else int(raw)
-    return out
-
-
-HDR = consts(os.path.join(ROOT, "src", "kernel", "task-header.inc"))
+HDR = gf.numeric_consts_file(os.path.join(ROOT, "src", "kernel", "task-header.inc"))
 
 # --- the header and trailer of every C task are a well-formed task binary ---------
 for name, is_com in (("hello", True), ("ctsk", False), ("cgfx", False)):

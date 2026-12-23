@@ -47,6 +47,9 @@ import struct
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+import gordon_facts as gf
 HDR_INC = ROOT / "src/kernel/task-header.inc"
 TASKS_JSON = ROOT / "tools/tasks.json"
 OUT_DIR = ROOT / "tasks-out"
@@ -59,36 +62,29 @@ def task_kinds(path):
     """The manifest's `kind` per output binary, so a library's overlay files can be
     refused: the header cannot tell a library from a task (both are `$01`)."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        items = gf.manifest_tasks(root=ROOT)
+    except gf.FactsError:
         return {}
-    items = data["tasks"] if isinstance(data, dict) and "tasks" in data else data
-    kinds = {}
-    for t in items:
-        kinds[t.get("out") or (t["name"] + ".bin")] = t.get("kind", "")
-    return kinds
+    return {t.get("out") or (t["name"] + ".bin"): t.get("kind", "")
+            for t in items}
 
 
 def task_langs(path):
     """The manifest's `lang` per output binary (asm unless `lang` says c)."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        items = gf.manifest_tasks(root=ROOT)
+    except gf.FactsError:
         return {}
-    items = data["tasks"] if isinstance(data, dict) and "tasks" in data else data
     return {t.get("out") or (t["name"] + ".bin"): t.get("lang", "asm")
             for t in items}
 
 
 def parse_consts(path):
-    """Pull the numeric .consts out of task-header.inc, so the tool has no
-    second copy of the layout: the header file stays the single source."""
-    text = path.read_text(encoding="ascii")
-    consts = {}
-    for m in re.finditer(r"\.const\s+([A-Z0-9_]+)\s*=\s*(\$[0-9A-Fa-f]+|\d+)", text):
-        raw = m.group(2)
-        consts[m.group(1)] = int(raw[1:], 16) if raw.startswith("$") else int(raw)
-    return consts
+    """Pull the numeric .consts out of task-header.inc via gordon_facts."""
+    try:
+        return gf.numeric_consts_file(path)
+    except gf.FactsError as exc:
+        raise SystemExit("check-task-headers: %s" % exc)
 
 
 def screen_code(c):

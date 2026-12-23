@@ -33,20 +33,18 @@ Exit 1 on a violation, 0 when every task declares what it calls and no library c
 a library.
 """
 
-import json
 import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gordon_facts as gf
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAIN = os.path.join(ROOT, "src", "main.asm")
-HEADER = os.path.join(ROOT, "src", "kernel", "task-header.inc")
-MANIFEST = os.path.join(ROOT, "tools", "tasks.json")
 TASKS = os.path.join(ROOT, "src", "tasks")
 
 COMMENT_RE = re.compile(r"//.*$")
 IMPORT_RE = re.compile(r'\.import\s+source\s+"([^"]+)"', re.IGNORECASE)
-CONST_RE = re.compile(r"^\.const\s+LIB_([A-Z0-9_]+)\s*=\s*(\d+)", re.MULTILINE)
 MASK_RE = re.compile(r"^\s*\.word\s+.*\bLIB_", re.MULTILINE)
 
 
@@ -60,42 +58,22 @@ def strip_comments(text):
 
 
 def lib_ids():
-    """id -> LIB_* name, and LIB_COUNT, from task-header.inc."""
-    names = {}
-    count = None
-    for m in CONST_RE.finditer(read(HEADER)):
-        name, value = m.group(1), int(m.group(2))
-        if name == "COUNT":
-            count = value
-        else:
-            names[value] = name
-    if not names or count != len(names):
-        sys.exit("check-lib-declares: task-header.inc LIB_* ids are not 0..%s" % (count,))
-    return names
+    """id -> LIB_* name (without the LIB_ prefix), from task-header.inc."""
+    try:
+        ids = gf.lib_ids(root=ROOT)
+    except gf.FactsError as exc:
+        sys.exit("check-lib-declares: %s" % exc)
+    return {value: name[4:] for name, value in ids.items()}
 
 
 def entry_to_lib():
     """entry symbol -> library id, from libJumpLo and libEntryCount."""
-    main = strip_comments(read(MAIN))
     try:
-        lo = main[main.index("libJumpLo:"):main.index("libJumpHi:")]
-    except ValueError:
-        sys.exit("check-lib-declares: libJumpLo/libJumpHi not found in main.asm")
-    entries = re.findall(r"<([A-Za-z_][A-Za-z0-9_]*)", lo)
-    m = re.search(r"^libEntryCount:[ \t]*\n((?:[ \t]*\.byte[^\n]*\n)+)", main, re.MULTILINE)
-    if not m:
-        sys.exit("check-lib-declares: libEntryCount table not found in main.asm")
-    counts = [int(v) for v in re.findall(r"\d+", m.group(1))]
-    if sum(counts) != len(entries):
-        sys.exit("check-lib-declares: libEntryCount sums to %d but libJumpLo has %d entries"
-                 % (sum(counts), len(entries)))
-    out = {}
-    i = 0
-    for lib in range(len(counts)):
-        for _ in range(counts[lib]):
-            out[entries[i]] = lib
-            i += 1
-    return out
+        ids = gf.lib_ids(root=ROOT)
+        tables = gf.lib_tables(root=ROOT)
+    except gf.FactsError as exc:
+        sys.exit("check-lib-declares: %s" % exc)
+    return {row.entry: ids[row.library] for row in tables.call_rows}
 
 
 def sources(path, seen=None):
@@ -157,8 +135,10 @@ def main():
                        % (os.path.relpath(task, ROOT).replace(os.sep, "/"),
                           ", ".join(sorted(required[lib])), names[lib]))
 
-    with open(MANIFEST, encoding="utf-8") as fh:
-        manifest = json.load(fh)["tasks"]
+    try:
+        manifest = gf.manifest_tasks(root=ROOT)
+    except gf.FactsError as exc:
+        sys.exit("check-lib-declares: %s" % exc)
     libs = sorted(e["source"] for e in manifest if e.get("kind") == "lib")
     for lib_src in libs:
         calls = set()

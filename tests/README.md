@@ -13,6 +13,13 @@ Two kinds of test, both run against what the build produced (`build/` and `tasks
 `tools/verify-map.ps1` and the gates in [docs/development.md](../docs/development.md)
 check the build itself; these tests check behaviour.
 
+**In VS Code:** install the Python extension (recommended by
+`.vscode/extensions.json`); the Testing sidebar discovers `tests/test_project.py` and
+exposes **TestBuild**, **TestSourceGates**, **TestCPy65**, **TestPy65** and
+**TestViceSmoke** as individually runnable tests. The equivalent CLI is
+`python -m unittest discover -s tests -p "test_*.py"`, while `tests/run_py65.py`
+remains the sharded runner used locally and in CI.
+
 **The py65 tests run in CI** (`.github/workflows/build.yml`, a three-job matrix, one
 share of the tests per job), against the build each job has just made, so a broken
 routine cannot reach a pull request as a green one. The headless VICE smoke session

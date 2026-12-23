@@ -5,11 +5,12 @@ import os
 import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import gordon_facts as gf  # noqa: E402
 spec = importlib.util.spec_from_file_location("mc", os.path.join(ROOT, "tools", "measure-cycles.py"))
 mc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mc)
-import re as _re
-TASK_ABI = int(_re.search(r"\.const TASK_ABI\s*=\s*(\d+)", open(os.path.join(ROOT, "src", "kernel", "task-header.inc")).read()).group(1))
+TASK_ABI = gf.header_consts(root=ROOT)["TASK_ABI"]
 prg = open(os.path.join(ROOT, "build", "gordon-os.prg"), "rb").read()
 sym = mc.load_symbols(os.path.join(ROOT, "build", "main.sym"))
 fails = 0

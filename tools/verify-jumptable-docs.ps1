@@ -27,14 +27,16 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
+# The jump-table facts come from the shared JSON view (gordon_facts.py);
+# aliases resolve to their target and are not direct headings to check here.
+. "$PSScriptRoot/host.ps1"
+if ($PythonExe -eq '') { Write-Host 'ERROR: no Python 3 interpreter found'; exit 1 }
+$json = & $PythonExe "$PSScriptRoot/gordon_facts.py" --stdout-json
+if ($LASTEXITCODE -ne 0) { exit 1 }
+$facts = $json | ConvertFrom-Json
 $jt = @{}
-foreach ($line in Get-Content src/kernel/jumptable.inc -Encoding UTF8) {
-    #  \b, not \s*$: most .const lines carry a trailing comment ("= $E0B4     //
-    #  filesys.lib helper"), and an end-of-line anchor silently skips every one
-    #  of them -- which leaves their headings unchecked.
-    if ($line -match '^\s*\.const\s+(k[A-Za-z0-9_]+)\s*=\s*\$([0-9A-Fa-f]{4})\b') {
-        $jt[$Matches[1]] = $Matches[2].ToUpper()
-    }
+foreach ($prop in $facts.jumptable.PSObject.Properties) {
+    if ($null -eq $prop.Value.alias) { $jt[$prop.Name] = [string]$prop.Value.address }
 }
 
 # Walk each heading line as a token stream: `kName` tokens name the entry that

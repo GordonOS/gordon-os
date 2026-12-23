@@ -1,0 +1,30 @@
+{
+    "configurations": [
+        {
+            "name": "GordonOS cc65",
+            "includePath": [
+                "${workspaceFolder}/src/clib/include",
+                "${workspaceFolder}/src/clib",
+                "${config:vs64.cc65InstallDir}/include",
+                "${workspaceFolder}/.tools/cc65/include",
+                "/usr/share/cc65/include"
+            ],
+            "defines": [],
+            "compilerPath": "",
+            "cStandard": "c89",
+            "cppStandard": "c89",
+            "intelliSenseMode": "linux-gcc-x64",
+            "browse": {
+                "path": [
+                    "${workspaceFolder}/src/clib/include",
+                    "${workspaceFolder}/src/clib",
+                    "${config:vs64.cc65InstallDir}/include",
+                    "${workspaceFolder}/.tools/cc65/include",
+                    "/usr/share/cc65/include"
+                ],
+                "limitSymbolsToIncludedHeaders": true
+            }
+        }
+    ],
+    "version": 4
+}

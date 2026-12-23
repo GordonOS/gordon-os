@@ -47,12 +47,13 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+import gordon_facts as gf
 MANIFEST = ROOT / "tools/tasks.json"
 OUT_DIR = ROOT / "tasks-out"
 WORK = ROOT / "temp/cc"
 HDR_INC = ROOT / "src/kernel/task-header.inc"
-JUMPS = ROOT / "src/kernel/jumptable.inc"
-MAIN_ASM = ROOT / "src/main.asm"
 CLIB = ROOT / "src/clib"
 
 # The cc65 optimisation flags every C source is compiled with -- task sources,
@@ -71,12 +72,6 @@ FIXED_ZP_SRCS = ("zeropage.s", "fmtvars.s")
 # Fixed ZP claims live in $02-$EF (the per-task window's addressable range).
 ZP_LO = 0x02
 ZP_HI = 0xF0
-
-# the library the kernel's library call rows belong to, in id order
-LIBNAMES = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
-            "LIB_IPC", "LIB_SPRITE", "LIB_MOUSE", "LIB_FSREAD", "LIB_JOY",
-            "LIB_SCREEN", "LIB_SPRMULT", "LIB_OVERLAY", "LIB_STDIO"]
-
 
 def read(path):
     with path.open(encoding="utf-8", newline="") as fh:
@@ -118,67 +113,37 @@ def strip_json_comments(text):
     return "".join(out)
 
 
+def _facts(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except gf.FactsError as exc:
+        raise SystemExit("cc-build: %s" % exc)
+
+
 def parse_consts(path):
-    out = {}
-    for m in re.finditer(r"^\.const\s+([A-Z0-9_]+)\s*=\s*(\$[0-9A-Fa-f]+|\d+)", read(path), re.M):
-        raw = m.group(2)
-        out[m.group(1)] = int(raw[1:], 16) if raw.startswith("$") else int(raw)
-    return out
+    return _facts(gf.numeric_consts_file, path)
 
 
 def parse_jumptable():
-    raw = {}
-    for m in re.finditer(r"^\.const\s+(k\w+)\s*=\s*(\$[0-9A-Fa-f]+|k\w+)", read(JUMPS), re.M):
-        raw[m.group(1)] = m.group(2)
-    resolved = {}
-    for name in raw:
-        v, seen = raw[name], {name}
-        while not v.startswith("$") and v in raw and v not in seen:
-            seen.add(v)
-            v = raw[v]
-        if v.startswith("$"):
-            resolved[name] = int(v[1:], 16)
-    return resolved
+    return _facts(gf.jumptable_addresses, root=ROOT)
 
 
 def parse_lib_rows():
     """{address: LIB_* name} for the library call rows (libJumpLo order)."""
-    text = read(MAIN_ASM)
-    counts = [int(x) for x in
-              re.search(r"libEntryCount:\s*\n\s*\.byte ([0-9,\s]+)", text).group(1)
-              .split("//")[0].replace(",", " ").split()]
-    names = re.findall(r"<(k\w+)", re.search(r"^libJumpLo:\n(.*?)^libJumpHi:", text,
-                                             re.S | re.M).group(1))
     jumps = parse_jumptable()
+    tables = _facts(gf.lib_tables, root=ROOT)
     out = {}
-    i = 0
-    for lib, cnt in zip(LIBNAMES, counts):
-        for _ in range(cnt):
-            if names[i] in jumps:
-                out[jumps[names[i]]] = lib
-            i += 1
+    for row in tables.call_rows:
+        if row.entry in jumps:
+            out[jumps[row.entry]] = row.library
     return out
 
 
 def parse_libc_bindings():
     """{C symbol: kernel entry} from src/clib/libc.spec."""
-    out = {}
-    spec = CLIB / "libc.spec"
-    if not spec.exists():
-        return out
-    for lineno, line in enumerate(read(spec).splitlines(), 1):
-        s = line.strip()
-        if not s or s.startswith("#"):
-            continue
-        parts = s.split()
-        if len(parts) != 2:
-            raise SystemExit("cc-build: libc.spec:%d: needs <C symbol> <kernel entry>"
-                             % lineno)
-        if parts[0] in out:
-            raise SystemExit("cc-build: libc.spec:%d: two bindings for %s"
-                             % (lineno, parts[0]))
-        out[parts[0]] = parts[1]
-    return out
+    if not (CLIB / "libc.spec").exists():
+        return {}
+    return _facts(gf.libc_bindings, root=ROOT)
 
 
 def screen_code(ch):

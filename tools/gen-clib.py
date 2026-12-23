@@ -41,23 +41,21 @@ A spec row is
 """
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-JUMPS = ROOT / "src/kernel/jumptable.inc"
-SYSCALLS = ROOT / "src/kernel/syscalls.inc"
-HEADER_INC = ROOT / "src/kernel/task-header.inc"
-MAIN_ASM = ROOT / "src/main.asm"
-SPEC = ROOT / "src/clib/gos.spec"
-SHIMS = ROOT / "src/clib/shims.s"
-LIBC_SPEC = ROOT / "src/clib/libc.spec"
 OUT_H = ROOT / "src/clib/include/gordonos.h"
 OUT_S = ROOT / "src/clib/gos.s"
 OUT_C = ROOT / "src/clib/libc.s"
 
-SHAPES = ("alias", "shim", "unbound")
+
+# The shared parser is in tools/; importing it by path keeps gen-clib.py
+# runnable from any working directory.
+import sys as _sys
+if str(Path(__file__).resolve().parent) not in _sys.path:
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gordon_facts as _gf
 
 
 def read(path):
@@ -66,123 +64,45 @@ def read(path):
         return fh.read()
 
 
+def _facts(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except _gf.FactsError as exc:
+        raise SystemExit("gen-clib: %s" % exc)
+
+
 def parse_jumptable():
-    """{kName: address}. An alias row (`kAllocBitmap = kAllocScreen`) follows
-    its target, so both names resolve to one address."""
-    text = read(JUMPS)
-    raw = {}
-    for m in re.finditer(r"^\.const\s+(k\w+)\s*=\s*(\$[0-9A-Fa-f]+|k\w+)", text, re.M):
-        raw[m.group(1)] = m.group(2)
-    out = {}
-
-    def resolve(name, seen=()):
-        if name in out:
-            return out[name]
-        if name not in raw or name in seen:
-            return None
-        v = raw[name]
-        if v.startswith("$"):
-            out[name] = int(v[1:], 16)
-        else:
-            t = resolve(v, seen + (name,))
-            if t is None:
-                return None
-            out[name] = t
-        return out[name]
-
-    for n in raw:
-        resolve(n)
-    return out
+    """{kName: address}. Alias rows resolve through gordon_facts."""
+    return _facts(_gf.jumptable_addresses, root=ROOT)
 
 
 def parse_syscalls():
-    out = {}
-    for m in re.finditer(r"^\.const\s+(SYS_\w+)\s*=\s*(\d+)", read(SYSCALLS), re.M):
-        out[m.group(1)] = int(m.group(2))
-    return out
+    return _facts(_gf.parse_syscalls, root=ROOT)
 
 
 def parse_header_inc():
     """The LIB_* ids and the KF_* flag bits, from the ABI's own file."""
-    text = read(HEADER_INC)
-    lib, kf = {}, {}
-    for m in re.finditer(r"^\.const\s+(\w+)\s*=\s*(\$[0-9A-Fa-f]+|\d+)", text, re.M):
-        name, val = m.group(1), m.group(2)
-        v = int(val[1:], 16) if val.startswith("$") else int(val)
-        if name.startswith("LIB_") and name != "LIB_COUNT":
-            lib[name] = v
-        elif name.startswith("KF_"):
-            kf[name] = v
-    return lib, kf
+    return _facts(_gf.header_lib_and_kf, root=ROOT)
 
 
 def parse_lib_rows():
-    """{kName: LIB_*} for the call rows of every library: libEntryCount gives
-    the row counts in library-id order, libJumpLo the names in that order."""
-    text = read(MAIN_ASM)
-    counts = re.search(r"libEntryCount:\s*\n\s*\.byte ([0-9,\s]+)", text)
-    lo = re.search(r"^libJumpLo:\n(.*?)^libJumpHi:", text, re.S | re.M)
-    if not counts or not lo:
-        raise SystemExit("gen-clib: libEntryCount/libJumpLo not found in src/main.asm")
-    n = [int(x) for x in counts.group(1).split("//")[0].replace(",", " ").split()]
-    names = re.findall(r"<(k\w+)", lo.group(1))
-    if sum(n) != len(names):
-        raise SystemExit("gen-clib: libEntryCount sums to %d but libJumpLo lists %d rows"
-                         % (sum(n), len(names)))
-    libnames = ["LIB_TIME", "LIB_FSWRITE", "LIB_GFX", "LIB_FP", "LIB_STRING", "LIB_SID",
-                "LIB_IPC", "LIB_SPRITE", "LIB_MOUSE", "LIB_FSREAD", "LIB_JOY",
-                "LIB_SCREEN", "LIB_SPRMULT", "LIB_OVERLAY", "LIB_STDIO"]
-    out = {}
-    i = 0
-    for lib, cnt in zip(libnames, n):
-        for _ in range(cnt):
-            out[names[i]] = lib
-            i += 1
-    return out
+    """{kName: LIB_*} for the call rows of every library."""
+    return _facts(_gf.entry_to_library, root=ROOT)
 
 
 def parse_spec():
-    rows = []
-    for lineno, line in enumerate(read(SPEC).splitlines(), 1):
-        s = line.strip()
-        if not s or s.startswith("#"):
-            continue
-        parts = s.split(None, 3)
-        if len(parts) < 3:
-            raise SystemExit("gen-clib: %s:%d: needs <name> <shape> <lib> [decl|reason]"
-                             % (SPEC.name, lineno))
-        name, shape, lib = parts[0], parts[1], parts[2]
-        rest = parts[3].strip() if len(parts) > 3 else ""
-        if shape not in SHAPES:
-            raise SystemExit("gen-clib: %s:%d: shape '%s' is not one of %s"
-                             % (SPEC.name, lineno, shape, "/".join(SHAPES)))
-        if shape != "unbound" and not rest:
-            raise SystemExit("gen-clib: %s:%d: %s needs a C declaration"
-                             % (SPEC.name, lineno, name))
-        rows.append(dict(name=name, shape=shape, lib=lib, rest=rest, lineno=lineno))
-    return rows
+    return _facts(_gf.gos_spec_rows, root=ROOT)
 
 
 def parse_shims():
     """The `_name` symbols src/clib/shims.s exports."""
-    if not SHIMS.exists():
-        return set()
-    return set(re.findall(r"^\.export\s+(_k\w+)", read(SHIMS), re.M))
+    return _facts(_gf.shim_exports, root=ROOT)
 
 
 def parse_libc():
     """[(C symbol, kernel entry, lineno)] from src/clib/libc.spec."""
-    rows = []
-    for lineno, line in enumerate(read(LIBC_SPEC).splitlines(), 1):
-        s = line.strip()
-        if not s or s.startswith("#"):
-            continue
-        parts = s.split()
-        if len(parts) != 2:
-            raise SystemExit("gen-clib: %s:%d: needs <C symbol> <kernel entry>"
-                             % (LIBC_SPEC.name, lineno))
-        rows.append((parts[0], parts[1], lineno))
-    return rows
+    rows = _facts(_gf.libc_spec_rows, root=ROOT)
+    return [(r["symbol"], r["target"], r["lineno"]) for r in rows]
 
 
 def validate(rows, jumps, librows, shims):

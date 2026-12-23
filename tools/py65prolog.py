@@ -30,6 +30,11 @@ import re
 import struct
 import sys
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import gordon_facts as gf
+
 try:
     from py65.devices.mpu6502 import MPU
     from py65.memory import ObservableMemory
@@ -148,13 +153,10 @@ class Screen:
 # --- the two sources of kernel addresses ---------------------------------------
 def jumptable(root):
     """name -> address, from the one authority for the jump table (jumptable.inc)."""
-    names = {}
-    with open(os.path.join(root, "src", "kernel", "jumptable.inc"), encoding="utf-8") as fh:
-        for line in fh:
-            m = re.match(r"\.const\s+(\w+)\s*=\s*\$([0-9A-Fa-f]+)", line.strip())
-            if m:
-                names[m.group(1)] = int(m.group(2), 16)
-    return names
+    try:
+        return gf.jumptable_addresses(root=root)
+    except gf.FactsError as exc:
+        sys.exit("py65prolog: %s" % exc)
 
 
 def kernel_vars(root, *wanted):

@@ -9,6 +9,8 @@
         // KickAssembler syntax highlighting for .asm/.inc.
         "captainjinx.kickass-c64",
         // Optional: for editing the tools/*.ps1 build scripts.
-        "ms-vscode.powershell"
+        "ms-vscode.powershell",
+        // Provides the Testing sidebar: unittest discovery of tests/test_project.py
+        "ms-python.python"
     ]
 }

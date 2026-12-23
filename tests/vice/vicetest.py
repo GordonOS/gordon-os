@@ -51,16 +51,34 @@ def arg_parser(description, default_out):
 def config_version():
     """The ConfigVersion this VICE expects.
 
-    A scratch config that names any other version makes VICE raise a "settings
-    are wrong" dialog before it boots, so take the version from the emulator in
-    front of us: the user's own vice.ini (the version it saved itself), else the
-    "3.10" in the install directory's name, else no version block at all.
+    A scratch config that omits or mismatches ConfigVersion makes VICE raise a
+    "no version tag" / "settings are wrong" dialog before it boots, so take the
+    version from the emulator in front of us: the user's own config where VICE
+    saves it, else the version from `x64sc -version`, else digits in the
+    executable path, else no version block at all.
     """
-    own = Path(os.environ.get("APPDATA", "")) / "vice" / "vice.ini"
-    if own.is_file():
-        m = re.search(r"^ConfigVersion=(.+)$", own.read_text(errors="replace"), re.M)
+    candidates = []
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        candidates.append(Path(appdata) / "vice" / "vice.ini")
+    candidates += [
+        Path.home() / ".config" / "vice" / "vicerc",
+        Path.home() / ".vice" / "vicerc",
+        Path.home() / ".vice" / "vice.ini",
+    ]
+    for cfg in candidates:
+        if cfg.is_file():
+            m = re.search(r"^ConfigVersion=(.+)$", cfg.read_text(errors="replace"), re.M)
+            if m:
+                return m.group(1).strip()
+    try:
+        r = subprocess.run([str(vd.resolve_vice()), "-version"],
+                           text=True, capture_output=True, timeout=10)
+        m = re.search(r"VICE\s+(\d+\.\d+)", (r.stdout or "") + (r.stderr or ""))
         if m:
-            return m.group(1).strip()
+            return m.group(1)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
     m = re.search(r"(\d+\.\d+)", str(vd.resolve_vice()))
     return m.group(1) if m else ""
 
@@ -86,10 +104,21 @@ def vice_cmd(config, image, port, prg, extra_vice_args=(), second_sid=True):
     autostart image as a program argument and aborts.
     """
     sid = list(SECOND_SID) if second_sid else ["-sidextra", "0"]
+    mon = []
+    labels = ROOT / "build-labels" / "gordon-os.vs"
+    if labels.is_file():
+        mon = ["-moncommands", str(labels)]
+    # Base settings mirror the F5 launch flows (.vscode/launch.json):
+    # -speed 200, 16MB REU, two SIDs, -moncommands labels when present, and
+    # vs64.viceArgs (the ROM search path). Do not add -sounddev dx here: the F5
+    # launch does not pass it and VICE 3.9 on Linux rejects it (only the
+    # launch-vice.ps1/shots.py paths pin that flag for their own exits).
+    # The scratch config, image copy and binary monitor are session scaffolding
+    # so a run never touches the user's image or vice.ini and can be driven by
+    # tests/vice scripts.
     return [vd.resolve_vice(), "-config", str(config), "-speed", "200",
             "-reu", "-reusize", "16384", "-reuimage", str(image), "-reuimagerw",
-            "-VICIIborders", "3", *shots.rom_args(),
-            *sid,
+            *shots.rom_args(), *sid, *mon,
             "-binarymonitor", "-binarymonitoraddress", "ip4://127.0.0.1:%d" % port,
             *extra_vice_args, "-autostartprgmode", "1", str(prg)]
 

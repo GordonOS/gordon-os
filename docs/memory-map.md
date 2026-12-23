@@ -3,8 +3,8 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**273B across 34 pockets**) and asserts the pinned pockets.
-> A green build makes **321 asserts**.
+> and their total (**<!-- BEGIN GENERATED:kernel.free_b_summary -->273B across 34 pockets<!-- END GENERATED:kernel.free_b_summary -->**) and asserts the pinned pockets.
+> A green build makes **<!-- BEGIN GENERATED:kernel.asserts -->331<!-- END GENERATED:kernel.asserts --> asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
 > injection and the system never boots.
@@ -124,7 +124,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$529E-$52CC` | 47B | `sprite.inc` | `warmSpriteReset` 34B (`$529E-$52BF`) + 1B free (`$52C0`) + `kbScreenGate` 11B (`$52C1-$52CB`) + 1B free (`$52CC`). `kbScreenGate` is the switch path's first stop: it applies a display change the key scan recorded, or jumps straight back. It lives here because every band it is reached from is pinned. `warmSpriteReset` is the reboot half. A reboot must forget every task's sprite state — the live copy in kernel RAM, `sprLiveOwner`, and the whole per-task REU block region — or the boot task (slot 0, which never goes through the spawn path) would inherit the last session's sprites. Called by `warmBootReset` and by `init.inc`'s cold boot (the REU image persists) |
 | `$186F-$1896` | 40B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
 | `$1897-$189E` | 8B | | ✓ Free — between the task lookup tables and the static data block at `$189F` |
-| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = 84 wide, 64 rows used, 20 free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
+| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide, <!-- BEGIN GENERATED:lib.jump_rows_used -->64<!-- END GENERATED:lib.jump_rows_used --> rows used, <!-- BEGIN GENERATED:lib.jump_rows_free -->20<!-- END GENERATED:lib.jump_rows_free --> free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` (with its `lzUnknown` exit for a jump to no known entry) + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` + the two messages. `libStubsEnd` is asserted at `$1C6E`, where `syscall.inc`'s `sysExit` block begins |
 | `$1BC3-$1C57` | 149B | `nmi.inc` | **`nmiHandler`** — the NMI, from two sources: CIA #2's timers (acknowledged by the one `$DD0D` read) go to `timerNmi` (frame-split.inc): timer A, the frame timer, runs `frameService`, and timer B a raster split; which counts `frameCount` every frame and, when the timer says the NMI is on time (`frmOnTimeHi`), writes the display owner's colours if `gfxColorPending` is set, runs the sprite commit (`spriteCommit`), then jumps to `frameScroll` (the displayed task's fine scroll and hook); RESTORE with RUN/STOP held records the display owner in `breakReq` unless it is a shell, and clears I in the saved status of a task interrupted in the pool. A pushed status with B set (an NMI that took a BRK's vector) goes to `irqBrk`. It builds `irqHandler`'s stack frame (A, X, Y) and never touches the REU |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` (`"screen.lib"`), pinned just below `kJoyCall`'s block |
@@ -644,7 +644,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 312
 > `tools/verify-inventory-docs.ps1` is the companion gate for
 > [`kernel-call-inventory.md`](kernel-call-inventory.md) and
 > [`library-call-inventory.md`](library-call-inventory.md): it checks every
-> address those two quote (table rows and detail sections alike, 237 of them)
+> address those two quote (table rows and detail sections alike, <!-- BEGIN GENERATED:documented.addresses -->237<!-- END GENERATED:documented.addresses --> of them)
 > against `jumptable.inc`, plus the alias rows
 > (`kFreeBitmap` must resolve to the same address as `kFreeScreen`). Both gates
 > read the whole `.const` list, trailing comments included — an end-of-line
@@ -690,7 +690,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 312
 | `$FAB3-$FC3E` | 396B | The chain tail: `spriteCommit` (`sprite-commit.inc`, `$FAB3-$FB1B`), the REU font helpers (`font-help.inc`, `$FB1C-$FB89`), the raster splits (`frame-split.inc`, `$FB8A-$FC3B`), then **3B free at `$FC3C-$FC3E`**, the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
 | `$FFD6-$FFE5` | 16B | Free — after the frame state (`$FFA5-$FFD5`), below `kLibHold` (`$FFE6`) |
-| **Total (fixed headroom)** | **273B across 34 pockets**, plus 69B of band spares in the `$E11A` band (reusable in place, not counted) | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 94 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 51 + `sprFrameDma` 84 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| **Total (fixed headroom)** | **<!-- BEGIN GENERATED:kernel.free_b_summary -->273B across 34 pockets<!-- END GENERATED:kernel.free_b_summary -->**, plus 69B of band spares in the `$E11A` band (reusable in place, not counted) | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 94 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 51 + `sprFrameDma` 84 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -709,23 +709,25 @@ released when its last holder lets go, so a library's footprint is its code roun
 while alive — the eager ones its `libMask` names plus the lazy ones it loads — and the
 `kMalloc` blocks it holds into the `? no space in pool` test:
 
-| Library | Code | Pool pages |
-|---|---|---|
-| `time.lib` | 234 B | 1 |
-| `fsread.lib` | 413 B | 2 |
-| `fswrite.lib` | 2046 B | 8 |
-| `gfx.lib` | 6314 B | 25 |
-| `fp.lib` | 1969 B | 8 |
-| `string.lib` | 1172 B | 5 |
-| `sid.lib` | 4350 B | 17 |
-| `ipc.lib` | 1132 B | 5 |
-| `sprite.lib` | 230 B | 1 |
-| `mouse.lib` | 251 B | 1 |
-| `joy.lib` | 99 B | 1 |
-| `screen.lib` | 247 B | 1 |
-| `sprmult.lib` | 1474 B | 6 |
-| `overlay.lib` | 1048 B | 5 |
-| `stdio.lib` | 1530 B | 6 |
+<!-- BEGIN GENERATED:library.pool_table -->
+| Library | Code | Pool pages | Headroom |
+|---|---:|---:|---:|
+| `time.lib` | 234 B | 1 | 22 B |
+| `fswrite.lib` | 2,046 B | 8 | 2 B |
+| `gfx.lib` | 6,314 B | 25 | 86 B |
+| `fp.lib` | 1,969 B | 8 | 79 B |
+| `string.lib` | 1,172 B | 5 | 108 B |
+| `sid.lib` | 4,350 B | 17 | 2 B |
+| `ipc.lib` | 1,132 B | 5 | 148 B |
+| `sprite.lib` | 230 B | 1 | 26 B |
+| `mouse.lib` | 251 B | 1 | 5 B |
+| `fsread.lib` | 413 B | 2 | 99 B |
+| `joy.lib` | 99 B | 1 | 157 B |
+| `screen.lib` | 247 B | 1 | 9 B |
+| `sprmult.lib` | 1,474 B | 6 | 62 B |
+| `overlay.lib` | 1,048 B | 5 | 232 B |
+| `stdio.lib` | 1,530 B | 6 | 6 B |
+<!-- END GENERATED:library.pool_table -->
 
 A task's live footprint is its own code plus whichever of these it holds while it runs — the
 eager ones its `libMask` names at spawn, and any lazy one its startup touches. The pool is 115
