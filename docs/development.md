@@ -408,9 +408,10 @@ Each of these is the one place a fact is written down; everything else reads it.
 (from `tools/gen-call-inventory.ps1`), `build/build.ninja` (from `project-config.json`, and patched by
 `build-kernel.ps1` on every kernel build), and everything under `tasks-out/`.
 
-**Working plans are not kept in the repository once implemented.** The shipped C
-toolchain is documented in [c.md](c.md) and [c-reference.md](c-reference.md), and what
-remains open is in [future-improvements.md](future-improvements.md).
+**Working plans are not kept in the repository once implemented.** The active feature
+roadmap is [future-features.md](plans/future-features.md); the shipped C toolchain is
+documented in [c.md](c.md) and [c-reference.md](c-reference.md), and the larger
+architectural ideas remain in [future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
