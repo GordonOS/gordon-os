@@ -114,7 +114,7 @@ c, slot, err = call("dirResolveEntry")
 check("resolve non-directory component reports not found", c and err == 1, "C=%d err=%d" % (c, err))
 put_path(".")
 c, slot, err = call("dirResolveEntry")
-check("resolve '.' is rejected as bad path", c and err == 0, "C=%d err=%d" % (c, err))
+check("resolve '.' stays at the root", not c and slot == 0, "C=%d slot=%d" % (c, slot))
 
 # --- get/set cwd -----------------------------------------------------------
 c, slot, _ = call("dirGetCwdEntry")
@@ -131,6 +131,19 @@ check("getCwd returns the stored slot", not c and slot == MUSIC, "C=%d slot=%d" 
 put_path("sub")
 c, slot, _ = call("dirResolveEntry")
 check("relative resolve uses the cwd", not c and slot == SUB, "C=%d slot=%d" % (c, slot))
+put_path(".")
+c, slot, _ = call("dirResolveEntry")
+check("resolve '.' stays in the cwd", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
+put_path("..")
+c, slot, _ = call("dirResolveEntry")
+check("resolve '..' steps to the parent (root from /music)",
+      not c and slot == 0, "C=%d slot=%d" % (c, slot))
+put_path("./sub")
+c, slot, _ = call("dirResolveEntry")
+check("resolve './sub' from the cwd", not c and slot == SUB, "C=%d slot=%d" % (c, slot))
+put_path("sub/..")
+c, slot, _ = call("dirResolveEntry")
+check("resolve 'sub/..' returns to the cwd", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
 
 # --- rmdir rules while cwd is /music --------------------------------------
 put_path("/music")

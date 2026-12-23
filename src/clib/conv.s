@@ -46,6 +46,35 @@ _gos_scr2:
     sta ptr2+1
     jmp _gos_scr_common
 
+; A/X = ASCII path (up to 31 chars) -> A/X = 32-byte screen-code buffer
+.export _gos_scrpath
+.segment "BSS"
+_gos_pathbuf:   .res 32
+.segment "CODE"
+_gos_scrpath:
+    sta ptr1
+    stx ptr1+1
+    lda #<_gos_pathbuf
+    sta ptr2
+    lda #>_gos_pathbuf
+    sta ptr2+1
+    ldy #0
+gspLoop:
+    lda (ptr1),y
+    beq gspDone
+    cpy #31
+    bcs gspDone
+    jsr _gos_to_screen
+    sta (ptr2),y
+    iny
+    bne gspLoop
+gspDone:
+    lda #0
+    sta (ptr2),y
+    lda ptr2
+    ldx ptr2+1
+    rts
+
 ; A/X = screen-code buffer -> ASCII, in place
 .export _gos_asc_inplace
 .segment "CODE"

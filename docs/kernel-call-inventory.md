@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1572 total call sites** found across `src/`.
+- **1573 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -109,7 +109,7 @@ API surface this document is inventorying.
 | [`kPrintChar`](#kprintchar) | `$E003` | 109 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
-| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 48 | 10 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
+| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 49 | 10 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kReadKey`](#kreadkey) | `$E018` | 36 | 24 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFindFile`](#kreufindfile) | `$E0BA` | 36 | 20 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 33 | 31 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
@@ -425,13 +425,13 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 
 ### kReuDirPageDma
 
-``$E0B4`` — **48 calls** across 10 file(s)
+``$E0B4`` — **49 calls** across 10 file(s)
 
 DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
 
 | File | Calls |
 |---|---:|
-| `src/libs/dir.asm` | 16 |
+| `src/libs/dir.asm` | 17 |
 | `src/libs/fswrite.asm` | 15 |
 | `src/tasks/cmd/compact.inc` | 8 |
 | `src/libs/fsread.asm` | 2 |

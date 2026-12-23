@@ -25,12 +25,12 @@ mkdir <path>    create a directory
 rmdir <path>    remove an empty directory
 cd <path>       change the current directory
 pwd             print the current directory path
-type <file>     stream a text file
-more <file>     page a text file (q quits)
-hex <file> [start [len]]  hex dump
-grep <pat> <file>         search text lines
-wc <file>       count lines, words and bytes
-sum <file>      CRC-16/CCITT checksum
+type <path>     stream a text file
+more <path>     page a text file (q quits)
+hex <path> [start [len]]  hex dump
+grep <pat> <path>         search text lines
+wc <path>       count lines, words and bytes
+sum <path>      CRC-16/CCITT checksum
 format          format the filesystem
 del <path|pat>  delete files (directories refused)
 copy <src> <dst> copy a file (paths allowed)
@@ -67,4 +67,6 @@ run godzi / gortris / grknoid  games
 Notes
 -----
 Text files use ASCII; lines end in LF. Ctrl-C stops the current command.
+. and .. name the current and parent directories in paths; dir lists them
+in a subdirectory (and . and .. are not counted as files).
 More manual topics are shipped in this file and can be searched with grep.

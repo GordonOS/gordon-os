@@ -44,6 +44,7 @@
 .const DIR_DIR     = 42         // 1 byte:  entry flags & REU_FS_F_DIR
 .const DIR_PATH    = 43         // 32 bytes: parsed path token
 .const DIR_SAVX    = 75         // 1 byte:  cmdArgsBuf index across dir.lib
+.const DIR_DOT     = 76         // 1 byte:  virtual "."/".." rows left (2,1,0)
 
 dir:
     // owner = taskParent[own slot] (the shell)
@@ -214,6 +215,19 @@ dirPatBad:
     jsr kNewline
     jmp dirUnlock
 dirInit:
+    // non-root listings offer virtual "." and ".." entries first
+    ldy #DIR_DOT
+    lda #2
+    sta (dataPtr),y
+    ldy #DIR_SLOTLO
+    lda (dataPtr),y
+    ldy #DIR_SLOTHI
+    ora (dataPtr),y
+    bne dirInitIdx
+    ldy #DIR_DOT
+    lda #0
+    sta (dataPtr),y             // root has no . or ..
+dirInitIdx:
     ldy #DIR_IDX
     lda #1
     sta (dataPtr),y             // start at 1 (skip slot 0)
@@ -348,6 +362,48 @@ dirWideEol:
 //  C=1: exhausted (index reached 512).
 //  Clobbers: A, X, Y, kPtr, kArg, srcPtr
 dirFindNext:
+    ldy #DIR_DOT
+    lda (dataPtr),y
+    beq dirFnScan
+    sec
+    sbc #1
+    sta (dataPtr),y
+    cmp #1
+    bne dirFnDotDot
+    // "." row
+    ldy #DIR_LINEBUF
+    lda #'.'
+    sta (dataPtr),y
+    iny
+    lda #0
+    sta (dataPtr),y
+    jmp dirFnDotFields
+dirFnDotDot:
+    // ".." row
+    ldy #DIR_LINEBUF
+    lda #'.'
+    sta (dataPtr),y
+    iny
+    sta (dataPtr),y
+    iny
+    lda #0
+    sta (dataPtr),y
+dirFnDotFields:
+    ldy #DIR_SZLO
+    lda #0
+    sta (dataPtr),y
+    ldy #DIR_SZHI
+    sta (dataPtr),y
+    ldy #DIR_RO
+    sta (dataPtr),y
+    ldy #DIR_HB
+    sta (dataPtr),y
+    ldy #DIR_DIR
+    lda #REU_FS_F_DIR
+    sta (dataPtr),y
+    clc
+    rts
+dirFnScan:
     ldy #DIR_IDXHI
     lda (dataPtr),y
     cmp #2
@@ -409,6 +465,8 @@ dirFnCheck:
     lda kArg+2
     and #REU_FS_F_DIR
     sta (dataPtr),y
+    ldy #DIR_HB
+    lda (dataPtr),y
     beq dirFnShown              // not hidden
     ldy #DIR_HID
     lda (dataPtr),y
@@ -446,6 +504,20 @@ dirFnFound:
 //  No newline. Name at DIR_LINEBUF, size at DIR_SZLO/HI. count++.
 //  Clobbers: A, Y, kPtr, kArg
 dirPrintEntry:
+    // virtual "." and ".." rows are not counted in the footer
+    ldy #DIR_LINEBUF
+    lda (dataPtr),y
+    cmp #'.'
+    bne dirPeCount
+    ldy #DIR_LINEBUF+1
+    lda (dataPtr),y
+    beq dirPeNoCount            // "."
+    cmp #'.'
+    bne dirPeCount
+    ldy #DIR_LINEBUF+2
+    lda (dataPtr),y
+    beq dirPeNoCount            // ".."
+dirPeCount:
     // count++ -- the count lives on the stack UNDER this routine's own
     // return address (pushed by the caller's jsr), so address it via SP.
     tsx
@@ -453,6 +525,7 @@ dirPrintEntry:
     clc
     adc #1
     sta $0103,x                 // file count++
+dirPeNoCount:
     lda dataPtr; clc; adc #DIR_LINEBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
     ldy #0

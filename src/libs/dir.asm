@@ -162,6 +162,32 @@ dirSlotStore:
     rts
 
 // ==========================================
+//  dirStepUp -- move kArg+2/+3 from a directory slot to its parent slot
+//  Root (slot 0) stays root. Reads the entry's parent field (+22/+23) from
+//  its directory page. Clobbers A, X, Y, kArg+4/+5, reuDirBuf/reuDirPage.
+// ==========================================
+dirStepUp:
+    lda kArg+2
+    ora kArg+3
+    beq dsuRts                  // root: its parent is root
+    lda kArg+2
+    sta kArg+4
+    lda kArg+3
+    sta kArg+5
+    jsr dirSlotPage             // A = page
+    clc
+    jsr kReuDirPageDma
+    lda kArg+4
+    asl; asl; asl; asl; asl
+    tay
+    lda reuDirBuf+22,y
+    sta kArg+2
+    lda reuDirBuf+23,y
+    sta kArg+3
+dsuRts:
+    rts
+
+// ==========================================
 //  dirScanChild -- find live child directory under kArg+2/+3 whose name
 //  matches the component at srcPtr (up to '/' or NUL, padded with spaces).
 //  Returns C=0, slot in kArg+4/+5; C=1 not found.
@@ -284,23 +310,23 @@ drLen:
 drLenDone:
     cpy #0
     beq drBad
-    // reject "." and ".."
+    // "." stays in the current directory; ".." steps up to its parent
     ldy #0
     lda (srcPtr),y
     cmp #'.'
     bne drCallScan
     ldy #1
     lda (srcPtr),y
-    beq drBad
+    beq drStay                  // "."
     cmp #'/'
-    beq drBad
+    beq drStay                  // "./..."
     cmp #'.'
     bne drCallScan
     ldy #2
     lda (srcPtr),y
-    beq drBad
+    beq drStepUp                // ".."
     cmp #'/'
-    beq drBad
+    beq drStepUp                // "../..."
 drCallScan:
     jsr dirScanChild
     bcs drNotFound
@@ -308,7 +334,13 @@ drCallScan:
     sta kArg+2
     lda kArg+5
     sta kArg+3
+    jmp drAdvGo
+drStay:
+    jmp drAdvGo                 // "." leaves the slot unchanged
+drStepUp:
+    jsr dirStepUp
     // advance srcPtr past this component and its separator
+drAdvGo:
     ldy #0
 drAdv:
     lda (srcPtr),y
@@ -471,13 +503,50 @@ dmkLenNext:
     bcc dmkLen
     jmp dmkBad
 dmkLenSlash:
+    cpy #0
+    beq dmkLenBad
+    // "." stays at the current parent; ".." steps to its parent
+    ldy #0
+    lda (srcPtr),y
+    cmp #'.'
+    bne dmkTravJ
+    ldy #1
+    lda (srcPtr),y
+    cmp #'/'
+    beq dmkStay
+    cmp #'.'
+    bne dmkTravJ
+    ldy #2
+    lda (srcPtr),y
+    cmp #'/'
+    bne dmkTravJ
+    jsr dirStepUp
+    jmp dmkSkipGo
+dmkTravJ:
     jmp dmkTraverse
+dmkLenBad:
+    jmp dmkBad
+dmkStay:
+    jmp dmkSkipGo
 dmkBadN:    jmp dmkBad
 dmkDupN:    jmp dmkDup
 dmkFullN:   jmp dmkFull
 dmkLeaf:
     cpy #0
     beq dmkBadN
+    ldy #0
+    lda (srcPtr),y
+    cmp #'.'
+    bne dmkLeafOk
+    ldy #1
+    lda (srcPtr),y
+    beq dmkBadN                 // "."
+    cmp #'.'
+    bne dmkLeafOk
+    ldy #2
+    lda (srcPtr),y
+    beq dmkBadN                 // ".."
+dmkLeafOk:
     jsr dirCheckDupFree
     bcs dmkDupN
     lda kArg+4
@@ -546,14 +615,13 @@ dmkZero:
 dmkBadT:    jmp dmkBad
 dmkNotFoundT: jmp dmkNotFound
 dmkTraverse:
-    cpy #0
-    beq dmkBadT
     jsr dirScanChild
     bcs dmkNotFoundT
     lda kArg+4
     sta kArg+2
     lda kArg+5
     sta kArg+3
+dmkSkipGo:
     ldy #0
 dmkSkip:
     lda (srcPtr),y

@@ -77,7 +77,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's eight at `$0A76-$0A81`/`$0A8C-$0A97`.
 - 47 of them have at least one call site in the current source tree; 17 have
   none.
-- **360 total call sites** found across `src/`.
+- **359 total call sites** found across `src/`.
 
 ## By library
 
@@ -92,7 +92,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 15 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 76 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 75 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 33 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
@@ -696,7 +696,7 @@ No call sites in the current source tree.
 |---|---|---:|---:|---|
 | [`kReuOpen`](#kreuopen) | `$E0FC` | 31 | 12 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuReadAt`](#kreureadat) | `$E0FF` | 31 | 11 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
-| [`kReuDirEntry`](#kreudirentry) | `$E081` | 14 | 10 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+| [`kReuDirEntry`](#kreudirentry) | `$E081` | 13 | 9 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 
 ### kReuOpen
 
@@ -743,7 +743,7 @@ No call sites in the current source tree.
 
 `$E081` — Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset).
 
-**14 calls** across 10 file(s):
+**13 calls** across 9 file(s):
 
 | File | Calls |
 |---|---:|
@@ -754,7 +754,6 @@ No call sites in the current source tree.
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/fsinfo.inc` | 1 |
 | `src/tasks/cmd/pwd.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
 

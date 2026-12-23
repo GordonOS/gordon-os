@@ -186,6 +186,20 @@ put_path("missing/song")
 c = call("dirSplitEntry")
 check("split missing parent reports code 1", c and rd_arg(6) == 1,
       "C=%d err=%d" % (c, rd_arg(6)))
+put_path("../song")
+c = call("dirSplitEntry")
+check("split ../song resolves the parent one level up",
+      not c and rd16(KARG + 2) == 0 and cstr(rd16(KARG + 4)) == enc("song"),
+      "C=%d parent=%d leaf=%r" % (c, rd16(KARG + 2), cstr(rd16(KARG + 4))))
+put_path("./song")
+c = call("dirSplitEntry")
+check("split ./song keeps the cwd as parent",
+      not c and rd16(KARG + 2) == MUSIC and cstr(rd16(KARG + 4)) == enc("song"),
+      "C=%d parent=%d leaf=%r" % (c, rd16(KARG + 2), cstr(rd16(KARG + 4))))
+put_path("..")
+c = call("dirSplitEntry")
+check("split rejects '..' as a file leaf (code 0)", c and rd_arg(6) == 0,
+      "C=%d err=%d" % (c, rd_arg(6)))
 
 # --- open path -------------------------------------------------------------
 m.poke(KPTR, REC & 0xFF, REC >> 8)
@@ -203,6 +217,12 @@ put_path("rootf")
 m.poke(KPTR, REC & 0xFF, REC >> 8)
 c = call("dirOpenPathEntry")
 check("open bare name falls back to the flat unique lookup",
+      not c and bytes(m.mem[REC:REC + 5]) == bytes([16, 0, 0x11, 0x01, 0]),
+      "C=%d rec=%r" % (c, bytes(m.mem[REC:REC + 5])))
+put_path("../rootf")
+m.poke(KPTR, REC & 0xFF, REC >> 8)
+c = call("dirOpenPathEntry")
+check("open ../rootf resolves through the parent",
       not c and bytes(m.mem[REC:REC + 5]) == bytes([16, 0, 0x11, 0x01, 0]),
       "C=%d rec=%r" % (c, bytes(m.mem[REC:REC + 5])))
 put_path("/music")

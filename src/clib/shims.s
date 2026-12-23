@@ -33,6 +33,7 @@
 .import _gos_kReuDirEntry, _gos_kReuSave, _gos_kReuLoad, _gos_kReuDelete, _gos_kReuRename, _gos_kReuCreate
 .import _gos_kReuOpen, _gos_kReuReadAt, _gos_kReuWriteAt, _gos_kReuDirPageDma, _gos_kReuCmpName, _gos_kReuFindFile, _gos_kReuDmaRange
 .import _gos_kDynLoad, _gos_kFpCall
+.import _gos_kDirOpenPath
 .import _gos_kPlot, _gos_kLine, _gos_kBox, _gos_kFillBox, _gos_kCircle, _gos_kEllipse, _gos_kFloodFill, _gos_kGetPixel
 .import _gos_kSetGfxColor, _gos_kGfxChar, _gos_kGfxString
 .import _gos_kSpriteSheet, _gos_kSpriteFrame, _gos_kSpritePos, _gos_kSpriteCollide, _gos_kSpriteReg
@@ -759,6 +760,23 @@ _kReuOpen:                          ; unsigned char __fastcall__ kReuOpen(name, 
     lda #$FF
     sta kArg+6
     jsr _gos_kReuOpen
+    jmp _gos_fs_done
+
+.export _kDirOpenPath
+.import _gos_fs_done
+.import _gos_scrpath
+_kDirOpenPath:                      ; unsigned char __fastcall__ kDirOpenPath(path, rec)
+    sta kPtr
+    stx kPtr+1                      ; the 5-byte record buffer
+    ldy #$01
+    jsr ldaxysp                     ; path
+    jsr incsp2
+    jsr _gos_scrpath
+    sta kArg
+    stx kArg+1
+    lda #$FF
+    sta kArg+6
+    jsr _gos_kDirOpenPath
     jmp _gos_fs_done
 
 .export _kReuReadAt

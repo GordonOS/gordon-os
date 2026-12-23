@@ -15,7 +15,10 @@ calling shell's parent slot, and `rmdir` refuses a directory referenced as any
 task's cwd.
 Paths are screen-coded, `/`-separated and NUL-terminated; relative paths
 start at the current directory and a leading `/` starts at root. Component
-names are 1–11 characters; `.` and `..` are reserved.
+names are 1–11 characters. A `.` component stays in the current directory and
+`..` steps to the parent directory (root stays root); they are not stored as
+entries. The `dir` command shows virtual `.` and `..` rows when listing a
+non-root directory.
 
 Error results return `C = 1` with a code in `kArg+6`:
 

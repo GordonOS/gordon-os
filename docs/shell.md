@@ -43,7 +43,11 @@ rooted with a leading `/` or relative to the current directory. `dir` lists the
 current directory by default or the named directory. `del`, `copy`, `rename`
 and `attrib` accept path operands; mutations resolve relative to the current
 directory or an explicit `/` path and never search other directories for a
-bare name. `del` refuses directories (`rmdir` removes empty ones), `copy`
+bare name. Path components `.` and `..` mean the current and parent
+directories; `dir` lists virtual `.` and `..` rows when listing a
+subdirectory. Reading commands (`type`, `more`, `hex`, `grep`, `wc`, `sum`) accept
+paths too and resolve bare names through the cwd and unique-basename fallback.
+`del` refuses directories (`rmdir` removes empty ones), `copy`
 refuses a directory source, and `rename` can move files and directories between
 existing parents (refusing duplicate names, read-only entries and moving a
 directory into itself or a descendant). See [lib-dir.md](lib-dir.md) for the

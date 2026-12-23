@@ -17,7 +17,7 @@ dirBinStart:
     .byte KF_RELOCATABLE        // +2:  flags
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word dirEnd - dir           // +5:  code size
-    .byte 76, 0, 0               // +7:  data size (76B scratch), ZP base, ZP len
+    .byte 77, 0, 0               // +7:  data size (77B scratch), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN) | (1 << LIB_DIR)  // +10: libMask
     .byte dirNameEnd - dirName   // +12: name len
 dirName:
