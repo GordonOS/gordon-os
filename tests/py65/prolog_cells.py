@@ -14,8 +14,8 @@ plAllocCells, plDeref ...) with the kernel API served from Python. What is check
   cell holding a REF to itself) is left alone;
 * the heap fills to its last cell -- the bitmap's bytes x 8 -- and the next allocation
   reports the heap full;
-* the task leaves at once, having printed nothing, when kMalloc cannot give it the
-  block.
+* the task prints the out-of-memory message and leaves when kMalloc cannot give
+  it the block.
 
 Usage: python tests/py65/prolog_cells.py [root]
 """
@@ -125,8 +125,9 @@ check("the next allocation reports the heap full (C=1)", h.call("plAllocCells", 
 # --- no block ---------------------------------------------------------------
 s3 = Session(["halt."], no_malloc=True)
 text = s3.run()
-check("no kMalloc block: nothing is printed and the task leaves (the surface it took "
-      "first goes with it)", text == "" and s3.exited and s3.calls[-1] == ("syscall", 0),
+check("no kMalloc block: prints the out-of-memory message and the task leaves",
+      text.strip() == "? no memory - press a key" and s3.exited
+      and s3.calls[-1] == ("syscall", 0),
       repr(text) + " " + str(s3.calls))
 
 print("FAILS: %d" % fails)
