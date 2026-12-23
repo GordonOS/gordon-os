@@ -703,13 +703,13 @@ describes the source files one by one.
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `build/` | 1 | committed runnable kernel PRG and build metadata |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 92 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 94 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
 | `reu/` | 2 | the shipped REU images |
-| `src/` | 286 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
-| `tests/` | 137 | py65 tests, VICE sessions, fixtures and test documentation |
+| `src/` | 287 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `tests/` | 139 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 95 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
 <!-- END GENERATED:readme.source_layout -->
@@ -733,9 +733,9 @@ gordon-os/
 │   └── ui/ (10 files)
 ├── build/ (1 file)
 ├── charsets/ (7 files)
-├── docs/ (92 files)
+├── docs/ (94 files)
 │   ├── img/ (39 files)
-│   └── plans/ (1 file)
+│   └── plans/ (2 files)
 ├── music/ (23 files)
 ├── reference/ (99 files)
 │   ├── stereo-sid/ (90 files)
@@ -746,7 +746,7 @@ gordon-os/
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
 ├── reu/ (2 files)
-├── src/ (286 files)
+├── src/ (287 files)
 │   ├── banners/ (1 file)
 │   ├── batch/ (2 files)
 │   ├── c/ (30 files)
@@ -754,15 +754,15 @@ gordon-os/
 │   │   └── include/ (3 files)
 │   ├── corpus/ (1 file)
 │   ├── kernel/ (52 files)
-│   ├── libs/ (18 files)
+│   ├── libs/ (19 files)
 │   ├── prolog/ (6 files)
 │   └── tasks/ (145 files)
 │       ├── cmd/ (63 files)
 │       └── dynamic/ (77 files)
-├── tests/ (137 files)
+├── tests/ (139 files)
 │   ├── prolog/ (29 files)
 │   │   └── bench/ (13 files)
-│   ├── py65/ (78 files)
+│   ├── py65/ (80 files)
 │   └── vice/ (26 files)
 │       └── golden/ (2 files)
 ├── tools/ (95 files)
@@ -825,6 +825,7 @@ gordon-os/
 | [docs/lib-sprite.md](docs/lib-sprite.md) | `sprite.lib` call reference — `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`, the per-task sprite state, and what happens when the display changes hands |
 | [docs/lib-sprmult.md](docs/lib-sprmult.md) | `sprmult.lib` (lib 12) — hardware sprite multiplexing: sixteen virtual sprites on the VIC's eight slots, the sort, the split of overlapping sprites into parts, the per-frame schedule and the frame hook that re-parks the slots at each split; the demo task `run sprmult` |
 | [docs/lib-overlay.md](docs/lib-overlay.md) | `overlay.lib` (lib 13) — task overlays: `kOvInit` / `kOvChange`, the overlay files beside a task, and the window in its image an overlay is copied into |
+| [docs/lib-dir.md](docs/lib-dir.md) | `dir.lib` (lib 15) — directory and path helpers: `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd`, paths and the global current directory |
 | [docs/lib-stdio.md](docs/lib-stdio.md) | `stdio.lib` (lib 14) — the shared C runtime: `kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`, `kCrtToScreen`, `kCrtToAscii`, `kCrtSys`, `kCrtScrCommon`, and its fixed `CRT_ZP` state |
 | [docs/lib-screen.md](docs/lib-screen.md) | `screen.lib` (lib 11) — `kShareScreen` and the other surface calls, out of the resident kernel |
 | [docs/lib-joy.md](docs/lib-joy.md) | `joy.lib` (lib 10) — the joystick in either control port, read around the keyboard scan, for the task that owns the display |

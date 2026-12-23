@@ -216,6 +216,21 @@
 //      kLibHold: A = MASK of lib ids to KEEP (bit n = lib n) -> C=0 done.
 //                Call it LAST: everything else the task declared is released,
 //                so every library the task still calls must be in the mask.
+//  dir.lib (lib 15, lazy) -- directory/path helpers. Five lazy entries in
+//  the $1758 pocket below spawnCore ($1796), pinned by src/main.asm.
+//  kDirResolve: kArg/kArg+1 = screen-coded path -> C=0, kArg+2/+3 = dir slot
+//  kDirMkdir:   kArg/kArg+1 = path -> C=0, kArg+2/+3 = new slot
+//  kDirRmdir:   kArg/kArg+1 = path -> C=0 removed empty directory
+//  kDirGetCwd:  -> C=0, kArg+2/+3 = current directory slot
+//  kDirSetCwd:  kArg/kArg+1 = path -> C=0, kArg+2/+3 = new cwd slot
+//  Errors: C=1, kArg+6 = 0 bad path, 1 not found, 2 exists, 3 not empty,
+//  4 in use, 5 dir full, 6 FS disabled.
+.const kDirResolve      = $1758
+.const kDirMkdir        = $175B
+.const kDirRmdir        = $175E
+.const kDirGetCwd       = $1761
+.const kDirSetCwd       = $1764
+
 .const kLibHold         = $FFE6
 .const SPRITE_TASK_SLOTS = 8      // all eight slots -- the VIC's maximum, and every
                                   // one is an ordinary task sprite. (There is no

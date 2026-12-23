@@ -177,3 +177,10 @@ kCrtToScreen        unbound LIB_STDIO  C runtime C-ABI entry; bound to gos_to_sc
 kCrtToAscii         unbound LIB_STDIO  C runtime C-ABI entry; bound to gos_to_ascii by src/clib/libc.spec
 kCrtSys             unbound LIB_STDIO  C runtime C-ABI entry; bound to gos_sys by src/clib/libc.spec
 kCrtScrCommon       unbound LIB_STDIO  C runtime C-ABI entry; bound to _gos_scr_common by src/clib/libc.spec
+
+# --- dir.lib (lib 15, lazy; directory/path helpers) ---
+kDirResolve         unbound LIB_DIR  directory/path helper: resolve path to a directory slot (kArg/kArg+1 in, kArg+2/+3 slot out)
+kDirMkdir           unbound LIB_DIR  directory/path helper: create a directory at path
+kDirRmdir           unbound LIB_DIR  directory/path helper: remove an empty directory
+kDirGetCwd          unbound LIB_DIR  directory/path helper: current directory slot -> kArg+2/+3
+kDirSetCwd          unbound LIB_DIR  directory/path helper: set current directory from path

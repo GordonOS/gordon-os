@@ -194,6 +194,7 @@ rest are lazy (loaded by their first call):
 | `joy.lib` | lazy | the joystick in either control port: `JOY_READ` returns the held directions and fire, active-high, for the task that owns the display, behind one dispatching call entry |
 | `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
 | `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)); GordonProlog runs ten pieces through it |
+| `dir.lib` | lazy | **directory and path helpers**: `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd`, and the global current-directory slot ([lib-dir.md](lib-dir.md)) |
 | `stdio.lib` | lazy | **the shared C runtime**: `printf`, `puts`, `malloc`/`free`, the charset converters and the syscall/name helpers in one <!-- BEGIN GENERATED:stdio.code_bytes -->1,530<!-- END GENERATED:stdio.code_bytes -->-byte library for every C task ([lib-stdio.md](lib-stdio.md)) |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
@@ -376,13 +377,13 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
 | **Other** | `maze` (re-runnable), `clock`, `sidplay`, `musedit` (the tune editor) |
 | **Animation** | `granim` — a full-screen animation played from the REU filesystem (`.anm` chunks plus a manifest). The bundled film is 360 multicolour frames at 24 fps, 15 seconds, a greyscale conversion of *Caminandes 1: "Llama Drama"* (credit in [../NOTICE](../NOTICE)). `+`/`-` change the rate, SPACE pauses, `q` exits |
-| **Libraries** | the <!-- BEGIN GENERATED:lib.count_word -->fifteen<!-- END GENERATED:lib.count_word --> in section 5 |
+| **Libraries** | the <!-- BEGIN GENERATED:lib.count_word -->sixteen<!-- END GENERATED:lib.count_word --> in section 5 |
 | **Data** | charsets, sprite sheets, banners, <!-- BEGIN GENERATED:music.mus_count_word -->eighteen<!-- END GENERATED:music.mus_count_word --> tunes in `music/`, and the animation chunks under `assets/anim/` |
 
 ## 13. The kernel interface
 
-- **A jump table of documented entry points** (<!-- BEGIN GENERATED:published.entries -->120<!-- END GENERATED:published.entries --> published entries: <!-- BEGIN GENERATED:published.resident -->56<!-- END GENERATED:published.resident --> resident calls and
-  the <!-- BEGIN GENERATED:published.library -->64<!-- END GENERATED:published.library --> library calls behind them) — `kPrintChar`,
+- **A jump table of documented entry points** (<!-- BEGIN GENERATED:published.entries -->125<!-- END GENERATED:published.entries --> published entries: <!-- BEGIN GENERATED:published.resident -->56<!-- END GENERATED:published.resident --> resident calls and
+  the <!-- BEGIN GENERATED:published.library -->69<!-- END GENERATED:published.library --> library calls behind them) — `kPrintChar`,
   `kMalloc`, `kSpritePos`, `kReuToC64` and the rest — plus the `syscall` dispatcher for
   the operations that need a task-slot argument or a block.
 - **Every entry documents its clobbers.** On a 6502 that is the difference between
@@ -430,7 +431,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | Kernel calls and their clobbers | [kernel.md](kernel.md), [kernel-call-inventory.md](kernel-call-inventory.md) |
 | The system calls | [syscall.md](syscall.md) |
 | How it is put together | [architecture.md](architecture.md), [memory-map.md](memory-map.md) |
-| Libraries | [lib-gfx.md](lib-gfx.md), [lib-sid.md](lib-sid.md), [lib-sprite.md](lib-sprite.md), [lib-sprmult.md](lib-sprmult.md), [lib-overlay.md](lib-overlay.md), [lib-ipc.md](lib-ipc.md), [lib-filesys.md](lib-filesys.md), [lib-string.md](lib-string.md), [lib-time.md](lib-time.md), [lib-fp.md](lib-fp.md), [lib-mouse.md](lib-mouse.md), [lib-joy.md](lib-joy.md), [lib-screen.md](lib-screen.md) |
+| Libraries | [lib-gfx.md](lib-gfx.md), [lib-sid.md](lib-sid.md), [lib-sprite.md](lib-sprite.md), [lib-sprmult.md](lib-sprmult.md), [lib-overlay.md](lib-overlay.md), [lib-ipc.md](lib-ipc.md), [lib-filesys.md](lib-filesys.md), [lib-string.md](lib-string.md), [lib-time.md](lib-time.md), [lib-fp.md](lib-fp.md), [lib-mouse.md](lib-mouse.md), [lib-joy.md](lib-joy.md), [lib-screen.md](lib-screen.md), [lib-dir.md](lib-dir.md) |
 | Dynamic libraries and the loader | [dynamic-libraries.md](dynamic-libraries.md) |
 | The `.pic` picture format | [pic-format.md](pic-format.md) |
 | Gordon Basic | [gordonbasic.md](gordonbasic.md) |

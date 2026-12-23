@@ -133,6 +133,11 @@
 .export _gos_kCrtToAscii := $0A8F
 .export _gos_kCrtSys := $0A92
 .export _gos_kCrtScrCommon := $0A95
+.export _gos_kDirResolve := $1758
+.export _gos_kDirMkdir := $175B
+.export _gos_kDirRmdir := $175E
+.export _gos_kDirGetCwd := $1761
+.export _gos_kDirSetCwd := $1764
 
 .export _kClearScreen := $E000
 .export _kPrintChar := $E003

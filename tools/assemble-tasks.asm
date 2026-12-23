@@ -664,3 +664,9 @@
 .word plOvm.ok - ($5000 + SHIFT + 256)
 .word plOvm.delta - ($5000 + SHIFT + 256)
 .word plOvm.winEnd - ($5000 + SHIFT + 256)
+
+// --- dirlib - lib 15 (lazy), relocatable; directory/path helpers behind five entries (resolve/mkdir/rmdir/getCwd/setCwd, calls 64-68); global cwd stored in header slot 0 bytes +24/+25 ---
+.segmentdef dirlibOut [outBin="../tasks-out/temp/dirlib." + variant + ".bin"]
+.segment dirlibOut
+.pc = $5000 + SHIFT
+.import source "src/libs/dir.asm"

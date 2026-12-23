@@ -102,9 +102,11 @@ returns through the now-patched jump entry.
   explicitly (error 0) and at the same time latches the first free slot.
 - **Notes:** the block is copied to the REU via DMA; sizes are byte-exact.
   Saving over an existing name never overwrites it — a read-only one included —
-  because the duplicate test (code 0) is the same for every live entry: the
-  overwrite a task does by hand is a `kReuDelete` then a save, and the delete is
-  where the read-only bit refuses.
+  because the duplicate test (code 0) is the same for every live entry,
+  including directory entries and files nested in directories (v1 requires
+  globally unique basenames). The overwrite a task does by hand is a
+  `kReuDelete` then a save, and the delete is where the read-only bit refuses.
+  Saving or creating never treats a directory slot as a free slot.
 
 ```asm
 lda #<filename          // "myfile" in screen codes
@@ -181,10 +183,13 @@ bcs saveFailed          // kArg+6 = reason
   - `kPtr`/`kPtr+1` = C64 buffer for the name (12 bytes: 11 chars + NUL)
 - **Output:** C = 0 success — buffer filled, `kArg`/`kArg+1` = size,
   `kArg+2` = flags, `kArg+3`/`kArg+4`/`kArg+5` = data offset lo/mid/hi
-  (24-bit, file entries). C = 1 entry ≥ 512, empty slot (size 0), or FS
-  disabled. A live entry's flags byte holds **`$40` = read-only** and
-  **`$20` = hidden** (bit 7 is the tombstone, and a tombstone is never
-  returned). Hidden is for listings only: `dir` and BASIC's `DIR` leave such an
+  (24-bit, file entries; zero for directories), `kArg+6`/`kArg+7` = parent
+  directory slot (`0` = root). C = 1 entry ≥ 512, empty slot, or FS
+  disabled. Directory entries are returned too: `kArg+2` has
+  `REU_FS_F_DIR` (`$10`) set, size and offset are zero, and the entry is not
+  empty. A live entry's flags byte holds **`$40` = read-only**,
+  **`$20` = hidden** and **`$10` = directory** (bit 7 is the tombstone, and a
+  tombstone is never returned). Hidden is for listings only: `dir` and BASIC's `DIR` leave such an
   entry out, and every other call treats it like any file. The programs' work
   files carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`, and
   `edit`'s `ed<slot>` files -- `i`, `0`-`3`, `c`, `u`, `r`, deleted when it exits):

@@ -83,9 +83,11 @@ for name, want in sorted(EXPECT.items()):
     seen |= mask
 
 all_libs = 0
-for bit in LIB.values():
+for name, bit in LIB.items():
+    if name == "DIR":
+        continue                    # assembly-facing directory/path helpers, no C demo
     all_libs |= bit
-check("every library GordonOS offers has a C demo that carries its bit",
+check("every C-bindable library GordonOS offers has a C demo that carries its bit",
       seen == all_libs, "seen %04X all %04X" % (seen, all_libs))
 
 check("the manifest declares no `libraries` list for a C task, so the masks are derived",

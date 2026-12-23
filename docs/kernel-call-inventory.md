@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1495 total call sites** found across `src/`.
+- **1508 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -109,9 +109,9 @@ API surface this document is inventorying.
 | [`kPrintChar`](#kprintchar) | `$E003` | 107 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
+| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 45 | 10 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kReadKey`](#kreadkey) | `$E018` | 36 | 24 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFindFile`](#kreufindfile) | `$E0BA` | 35 | 19 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
-| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 32 | 9 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 31 | 20 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
 | [`kSwitchView`](#kswitchview) | `$E054` | 31 | 25 | Switch the VIC-II display to another task's screen -- changes only what's shown, not where the caller writes. |
 | [`kReuFromC64`](#kreufromc64) | `$E06C` | 30 | 18 | DMA-copy a block from C64 memory to the REU (both addresses increment). |
@@ -411,6 +411,25 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 | `src/tasks/dynamic/grview.inc` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
 
+### kReuDirPageDma
+
+``$E0B4`` — **45 calls** across 10 file(s)
+
+DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
+
+| File | Calls |
+|---|---:|
+| `src/libs/fswrite.asm` | 15 |
+| `src/libs/dir.asm` | 13 |
+| `src/tasks/cmd/compact.inc` | 8 |
+| `src/libs/fsread.asm` | 2 |
+| `src/tasks/cmd/attrib.inc` | 2 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit-store.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovc.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
+
 ### kReadKey
 
 ``$E018`` — **36 calls** across 24 file(s)
@@ -471,24 +490,6 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
 | `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
-
-### kReuDirPageDma
-
-``$E0B4`` — **32 calls** across 9 file(s)
-
-DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
-
-| File | Calls |
-|---|---:|
-| `src/libs/fswrite.asm` | 15 |
-| `src/tasks/cmd/compact.inc` | 8 |
-| `src/libs/fsread.asm` | 2 |
-| `src/tasks/cmd/attrib.inc` | 2 |
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/edit-store.inc` | 1 |
-| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovc.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 
 ### kBlinkReset
 

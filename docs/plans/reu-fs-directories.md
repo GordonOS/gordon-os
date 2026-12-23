@@ -146,7 +146,8 @@ kernel rewrite:
    `size = 0` it continues to find files inside directories by bare basename.
    Keep that flat compatibility lookup and put explicit-path parsing,
    `mkdir`, `rmdir`, `cd`/`pwd` helpers in an on-demand library (id 15) or
-   directory commands. This adds no resident kernel bytes. If strict PATH
+   directory commands. Only the small kernel call stubs/name for the new
+   library consume the existing free pocket (23 B; see Step 1.3). If strict PATH
    precedence or duplicate basenames in different folders become mandatory,
    that is a separate kernel/ABI relocation project.
 2. **Global unique basenames for v1.** Because existing tasks/libraries call
@@ -457,24 +458,25 @@ Each item is ticked only after its listed validation passes on the
 
 ### Step 1 - On-machine FS support and directory library
 
-- [ ] 1.1 Update `fsread.lib` `kReuDirEntry` to return directory entries
+- [x] 1.1 Update `fsread.lib` `kReuDirEntry` to return directory entries
   (`DIR` flag and parent slot) while staying within 2 pages / 99-byte headroom.
   - Validation: assembly build; fsread size/page assertion; unit test
     directories and files returned correctly.
-- [ ] 1.2 Update `fswrite.lib` empty-slot and duplicate scans not to treat DIR
+- [x] 1.2 Update `fswrite.lib` empty-slot and duplicate scans not to treat DIR
   entries as free/ordinary files; keep directory entries safe on save/create.
   - Validation: build; `check-pool-budget.ps1`; Prolog margin/full-smoke gate.
-- [ ] 1.3 Implement the on-demand directory library (last free id 15,
+- [x] 1.3 Implement the on-demand directory library (last free id 15,
   appended call rows) for explicit path resolution, `mkdir`, `rmdir` and
   cwd/PATH helpers; add generated bindings/tests if C needs it.
   - Validation: library build; ABI/row tests (`abi_invariants.py`,
     `check-lib-declares.py`), budget baseline update, Prolog smoke.
-- [ ] 1.4 Add v1 flat compatibility: existing `kReuFindFile`/`kReuOpen`/save
+- [x] 1.4 Add v1 flat compatibility: existing `kReuFindFile`/`kReuOpen`/save
   paths keep working for globally unique bare names in folders; document the
   unique-basename constraint.
   - Validation: py65 test opening/saving nested file by bare name; legacy tests.
-- [ ] 1.5 Verify no kernel growth, fsread stays 2 pages, Prolog still starts
-  after all Step 1 changes.
+- [x] 1.5 Verify existing kernel code is unchanged (only the new dir.lib call
+  stubs + name use 23 B of the existing free pocket), fsread stays 2 pages,
+  and Prolog still starts after all Step 1 changes.
   - Validation: `verify-map.ps1`, `check-budgets.py`, full VICE smoke.
 
 ### Step 2 - Shell and directory/file commands

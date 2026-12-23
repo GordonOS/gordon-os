@@ -31,17 +31,17 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->273 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**62 B** at `$1758-$1795`, **31 B** at `$527F-$529D`, **24 B** at `$0F72-$0F89`, **17 B** at `$52EF-$52FF` and **16 B** at `$FFD6-$FFE5`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
+| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->250 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**39 B** at `$176F-$1795`, **31 B** at `$527F-$529D`, **24 B** at `$0F72-$0F89`, **17 B** at `$52EF-$52FF` and **16 B** at `$FFD6-$FFE5`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
 | Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->24<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$0F72-$0F89<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
-| `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->64<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->64-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
+| `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->69<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->69-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **105** (margin 10) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 15,868 B (**4 B** before a 63rd page), `musedit` 16,308 B (**76 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
-pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B or less**, reached by `jmp`.
+pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_size -->39<!-- END GENERATED:kernel.largest_size --> B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
@@ -80,7 +80,7 @@ a pair to *own* a channel.
   `ipcBlkLen` array, not in a frame header, and a zero-length post is rejected.
 - **Kernel semaphores**: four (`MAX_SEMAPHORES`), `semCount` at `$E120` and `semOwner` at
   `$E124`, with the death release in `sysExit`'s `seClean` and `sysKill`'s `skDeadSem` scan.
-- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide with <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free.
+- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide with <!-- BEGIN GENERATED:lib.calls_free -->15<!-- END GENERATED:lib.calls_free --> free.
 
 **What is missing.**
 
@@ -103,7 +103,7 @@ which is what §3 needs to build on.
   scheduling round. A consumer that is not scheduled until a post would need a `SYS_RECV`
   with a wait list, and that needs a **death sweep of the list** — the same "a missing
   parent is not proof of safety" problem `childGate` already solves for thread children.
-- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free indices, so a library semaphore can have its own call entry rather
+- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->15<!-- END GENERATED:lib.calls_free --> free indices, so a library semaphore can have its own call entry rather
   than hide behind a *dispatching* one (the `kFpCall` shape): one row per table, nothing moves.
 - Only `ipctest` uses block channels. Two consumers worth wiring before any design change —
   `grview` taking a picture straight from the task that made it, and `musedit`'s player
@@ -112,7 +112,7 @@ which is what §3 needs to build on.
 
 **Room today.** A library semaphore and channel ownership live in `ipc.lib`'s own pool
 pages (zero kernel bytes) apart from the death hook; a `SYS_RECV` is 2 B of table on slot 8
-or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B in the
+or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->39<!-- END GENERATED:kernel.largest_size --> B in the
 largest) and would need a relocation to place.
 
 ---
@@ -198,7 +198,7 @@ go" is decided — which is the precondition for any redirection, including to a
 - **A global handle is a trap the FS already demonstrates**: one `kReadString` buffer, one
   directory buffer, and two tasks that want them at once have to take turns. A stream layer
   that repeats that pattern is not worth building.
-- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free indices, so a stream API can take one of them; a *single*
+- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->15<!-- END GENERATED:lib.calls_free --> free indices, so a stream API can take one of them; a *single*
   dispatching entry (`kStreamCall`) is only needed if the whole API must be one call. Syscall
   slots 8/9 are also contested by §1 and §2.
 
@@ -436,7 +436,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->273 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
+  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->250 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -529,13 +529,13 @@ also how a caller currently gets out of step with a concurrent delete), and then
 - **The blast radius is the cost**: every consumer plus both host tools, in one commit, and
   `del`/`compact` must learn about directory entries or they leak them.
 - **No spare jump-table slot**: the `$E000` table's 91 slots are full (`kMouseCall` at `$E0F6`
-  is the last slack one). Library calls are not a problem — <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are
+  is the last slack one). Library calls are not a problem — <!-- BEGIN GENERATED:lib.calls_free -->15<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are
   free — so the three calls are three entries in `fsread.lib`; only the walker needs kernel
   space, and a single `kReuDirCall`-style dispatcher is the cheaper shape for that.
 - Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
   and a flat namespace is what the image format documents.
 
-**Room today.** The path walker (~120 B) does not fit one run (<!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B is the largest), so it
+**Room today.** The path walker (~120 B) does not fit one run (<!-- BEGIN GENERATED:kernel.largest_size -->39<!-- END GENERATED:kernel.largest_size --> B is the largest), so it
 needs a relocation or a chain of `jmp`s; the three calls are free indices in `fsread.lib`; the
 host tools are part of the change.
 
@@ -651,7 +651,7 @@ found only when something later misbehaves.
    layout gating.
 
 **Room today.** The checks wrap existing routines, so they need contiguous room in the chains
-they sit in, not a pocket — and the largest run in the kernel is <!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B. The ~150-200 B has to
+they sit in, not a pocket — and the largest run in the kernel is <!-- BEGIN GENERATED:kernel.largest_size -->39<!-- END GENERATED:kernel.largest_size --> B. The ~150-200 B has to
 be found: a `.if`-guarded block in a free run reached by `jmp`, a checks build whose layout is
 allowed to differ (its own outputs and its own symbol file, since nothing gates it), or both.
 
@@ -882,7 +882,7 @@ enabled char shadow. The estimate is **15-20 % off bulk text** — `dir`, `type`
 messages and help text. This is not §8: there is no char mirror and no deferred
 rasterising; semantics stay identical.
 
-**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is <!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B
+**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is <!-- BEGIN GENERATED:kernel.largest_size -->39<!-- END GENERATED:kernel.largest_size --> B
 (`nmi.inc` fills `$1BC3-$1C57`), so it waits for room: a relocation. Repoint the `kPrintString` entry at it. On any
 slow condition, restore `cursorOn` and `jmp printString` so the existing routine finishes
 the string. No bytes leave the ABI-pinned `$E11A` band.
@@ -1002,7 +1002,7 @@ task down ([limitations.md](limitations.md)) — has shipped, and what remains n
 Boot also refuses an REU smaller than 16 MB.
 
 Two sequencing facts worth keeping in mind. **Library calls no longer need the scan-table
-relocation** — <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are free, so a new call is one entry plus one
+relocation** — <!-- BEGIN GENERATED:lib.calls_free -->15<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are free, so a new call is one entry plus one
 byte in each table. And **anything that grows the core band in two places** (`irq.inc` for
 §2, `switchTask` for §4) is competing for the same 29 B run, so those changes
 are best done one at a time, each verified with `tools/verify-map.ps1` before the next.

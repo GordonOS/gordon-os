@@ -174,7 +174,7 @@ splits a block further where it is useful (the per-file split comes from
 <!-- BEGIN GENERATED:kernel.free_runs_table -->
 | Size | Range |
 |---:|---|
-| 62 B | `$1758-$1795` |
+| 39 B | `$176F-$1795` |
 | 31 B | `$527F-$529D` |
 | 24 B | `$0F72-$0F89` |
 | 17 B | `$52EF-$52FF` |
@@ -210,7 +210,7 @@ splits a block further where it is useful (the per-file split comes from
 | 1 B | `$FFF9-$FFF9` |
 <!-- END GENERATED:kernel.free_runs_table -->
 
-Total: <!-- BEGIN GENERATED:kernel.free_total_phrase -->**273B free in total** across **34 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`), excluding the 512B of fixed sprite slots. Nothing may occupy the core's growth headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16` exactly, which is why it was written to size.
+Total: <!-- BEGIN GENERATED:kernel.free_total_phrase -->**250B free in total** across **34 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`), excluding the 512B of fixed sprite slots. Nothing may occupy the core's growth headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16` exactly, which is why it was written to size.
 
 ---
 

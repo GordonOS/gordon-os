@@ -1,7 +1,7 @@
 {
   "abi": {
-    "jumptable_entries": 122,
-    "lib_count": 15,
+    "jumptable_entries": 127,
+    "lib_count": 16,
     "lib_eager": [
       0,
       0,
@@ -16,6 +16,7 @@
       0,
       0,
       1,
+      0,
       0,
       0
     ],
@@ -34,9 +35,11 @@
       5,
       5,
       2,
-      8
+      8,
+      5
     ],
     "lib_ids": {
+      "LIB_DIR": 15,
       "LIB_FP": 3,
       "LIB_FSREAD": 9,
       "LIB_FSWRITE": 1,
@@ -437,6 +440,36 @@
         "entry": "kCrtScrCommon",
         "index": 63,
         "library": "LIB_STDIO"
+      },
+      {
+        "address": "$1758",
+        "entry": "kDirResolve",
+        "index": 64,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$175B",
+        "entry": "kDirMkdir",
+        "index": 65,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$175E",
+        "entry": "kDirRmdir",
+        "index": 66,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1761",
+        "entry": "kDirGetCwd",
+        "index": 67,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1764",
+        "entry": "kDirSetCwd",
+        "index": 68,
+        "library": "LIB_DIR"
       }
     ],
     "lib_names": [
@@ -454,7 +487,8 @@
       "LIB_SCREEN",
       "LIB_SPRMULT",
       "LIB_OVERLAY",
-      "LIB_STDIO"
+      "LIB_STDIO",
+      "LIB_DIR"
     ],
     "max_libs": 16,
     "task_abi": 9
@@ -658,11 +692,25 @@
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
   "kernel": {
-    "free_bytes": 273,
-    "largest_pocket_bytes": 62,
+    "free_bytes": 250,
+    "largest_pocket_bytes": 39,
     "pockets": 34
   },
   "libraries": {
+    "dir": {
+      "code_bytes": 1105,
+      "code_headroom_bytes": 175,
+      "code_pages": 5,
+      "entries": [
+        "kDirResolve",
+        "kDirMkdir",
+        "kDirRmdir",
+        "kDirGetCwd",
+        "kDirSetCwd"
+      ],
+      "entry_count": 5,
+      "fixups": 42
+    },
     "fp": {
       "code_bytes": 1969,
       "code_headroom_bytes": 79,
@@ -674,8 +722,8 @@
       "fixups": 169
     },
     "fsread": {
-      "code_bytes": 413,
-      "code_headroom_bytes": 99,
+      "code_bytes": 436,
+      "code_headroom_bytes": 76,
       "code_pages": 2,
       "entries": [
         "kReuOpen",
@@ -698,7 +746,7 @@
         "kReuWriteAt"
       ],
       "entry_count": 6,
-      "fixups": 49
+      "fixups": 52
     },
     "gfx": {
       "code_bytes": 6314,

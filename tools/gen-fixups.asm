@@ -4781,3 +4781,65 @@
             .word $FFFF
         }
     }
+
+// --- dirlib - lib 15 (lazy), relocatable; directory/path helpers behind five entries (resolve/mkdir/rmdir/getCwd/setCwd, calls 64-68); global cwd stored in header slot 0 bytes +24/+25 ---
+.var dirlibBase     = LoadBinary("../tasks-out/temp/dirlib.base.bin")
+.var dirlibShift    = LoadBinary("../tasks-out/temp/dirlib.shift.bin")
+.var dirlibCheck    = LoadBinary("../tasks-out/temp/dirlib.check.bin")
+.var dirlibNameLen  = dirlibBase.get(12)
+.var dirlibCodeSize = dirlibBase.getSize() - 256
+.var dirlibFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < dirlibBase.getSize(); i++) {
+    .if (((dirlibShift.get(i) & $FF) - (dirlibBase.get(i) & $FF)) == 1) {
+        .eval dirlibFixups.add(i - 256)
+    }
+}
+.print "dirlib: " + dirlibCodeSize + " bytes of code, " + dirlibFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < dirlibFixups.size(); f++) {
+    .var idx = 256 + dirlibFixups.get(f)
+    .if ((((dirlibBase.get(idx) & $FF) + 2) & $FF) != (dirlibCheck.get(idx) & $FF)) {
+        .error "dirlib: fixup verify failed at code offset " + dirlibFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var dirlibFi = 0
+.for (var i = 256; i < dirlibBase.getSize(); i++) {
+    .if ((dirlibFi < dirlibFixups.size()) && (i - 256 == dirlibFixups.get(dirlibFi))) {
+        .eval dirlibFi++
+    } else {
+        .if ((dirlibBase.get(i) & $FF) != (dirlibCheck.get(i) & $FF)) {
+            .error "dirlib: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "dirlib: relocation verification OK"
+
+.segmentdef dirlibFinal [outBin="../tasks-out/dirlib.bin"]
+.segment dirlibFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, dirlibBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + dirlibNameLen, dirlibBase.get(2 + i)      // flags..name
+    .word dirlibFixups.size()                          // fixup count (16-bit)
+    .word 256 + dirlibCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + dirlibNameLen > 255) {
+        .error "dirlib: header overflow"
+    }
+    .fill 255 - (17 + dirlibNameLen), 0                // pad up to the version byte
+    .byte dirlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill dirlibCodeSize, dirlibBase.get(256 + i)         // code body
+    .for (var f = 0; f < dirlibFixups.size(); f++) {
+        .word dirlibFixups.get(f)
+    }
+    .word $FFFF

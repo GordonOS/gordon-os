@@ -1235,7 +1235,7 @@ the library's five-byte values live at `$90-$C5`.
   `$20`, `KF_NOT_EVICTABLE` `$40`.
 - **Library bits**: `LIB_TIME`, `LIB_FSWRITE`, `LIB_GFX`, `LIB_FP`, `LIB_STRING`,
   `LIB_SID`, `LIB_IPC`, `LIB_SPRITE`, `LIB_MOUSE`, `LIB_FSREAD`, `LIB_JOY`,
-  `LIB_SCREEN`, `LIB_SPRMULT`, `LIB_OVERLAY`, `LIB_STDIO` (ids <!-- BEGIN GENERATED:lib.ids_range -->0-14<!-- END GENERATED:lib.ids_range -->; derived into `libMask`, including the C names bound in `libc.spec`).
+  `LIB_SCREEN`, `LIB_SPRMULT`, `LIB_OVERLAY`, `LIB_STDIO` (ids <!-- BEGIN GENERATED:lib.ids_range -->0-15<!-- END GENERATED:lib.ids_range -->; derived into `libMask`, including the C names bound in `libc.spec`).
 - **Runtime data**: `GOS_FRAME_COUNT` (`*(volatile unsigned char *)0xCFFF`) is the
   display frame counter; animate on a change of it, never on the scheduler tick. The
   `GOS_REU_*` pointers expose the kernel's filesystem buffer and scratch variables for
