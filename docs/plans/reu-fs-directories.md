@@ -106,9 +106,13 @@ Consumers:
   those look up fixed system assets by bare name. Others call `kReuOpen`/
   `kReuCreate`/`kReuDelete` through the FS libraries.
 
-Because a central resolver must serve both resident `kReuFindFile` callers and
-library-based `kReuOpen`/write callers, path/search resolution should be a
-single shared mechanism; per-task path parsing would be the wrong layer.
+Existing resident `kReuFindFile` callers keep working in v1 because that lookup
+scans all entries and skips size-0 directory entries: files inside directories
+are still found by globally unique bare basename. Explicit path resolution for
+file-management commands lives in an on-demand directory library/commands, not
+in the resident kernel. A full central cwd/PATH resolver for every caller is
+deferred until kernel/ABI space is deliberately reworked; per-task path parsing
+is not the right layer.
 
 ### 2.3 Hard constraints found
 
@@ -312,21 +316,14 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
 - If a new library is needed, library id 15 is the only free id; appended call
   rows avoid moving existing rows. This consumes the last library id and pages
   from the top while a command using it is alive; update budgets/ABI tests.
-- **Resolver placement is Phase 1's main gate.** Options:
-  1. Put path/current-dir/search-path resolution in resident kernel
-     `kReuFindFile` (and helpers) so every direct caller and library gets it
-     automatically. Best reach, but 273 B fragmented free code is tight; may
-     require relocating kernel code and an explicit budget/ABI decision.
-  2. Put it in `fsread.lib`/`fswrite.lib` shared source: impossible for direct
-     `kReuFindFile` callers without rewriting them, and `fsread.lib` growth
-     breaks Prolog's exact 39-page window.
-  3. New id-15 path library used by tasks: requires every task/resource
-     lookup to call it and does not cover libraries that cannot call libraries
-     unless their callers resolve first; less transparent than a resident
-     resolver.
-  Measure a resident resolver first; if it cannot fit, the plan must explicitly
-  allocate/relocate kernel bytes and re-baseline rather than silently grow a
-  library.
+- **Resolver placement decision (v1).** Do not add a resident path walker in
+  v1: keep existing resident flat lookup for globally unique bare names and put
+  explicit path parsing/`mkdir`/`rmdir`/`cd` helpers in an on-demand directory
+  library (last free library id 15) used by directory-aware commands. This
+  leaves kernel bytes and `fsread`/`fswrite` page counts unchanged. A strict
+  resident cwd/PATH resolver (if per-directory duplicates or exact PATH
+  precedence become mandatory) is a later explicit kernel/ABI relocation
+  project, not a silent library growth.
 
 ## 5. Consumer matrix
 
@@ -337,7 +334,7 @@ they only need their bare-name lookups to go through the shared resolver.
 |---|---|
 | Shell dispatch/`run`/`runbatch`/completion | Use path search for `.com`/`.tsk`/`.bat`; path-aware completion; display cwd/path |
 | Kernel loader/`kDynLoad`/overlay/library loaders | Resolve bare `.tsk`, `.lib`, `.ovl` and system message lookups through path; preserve task directory/companion lookup rules |
-| `dir`, `attrib`, `del`, `copy`, `rename` | Accept explicit paths and cwd-relative operands; directory rows/type; duplicate per parent; source read lookup may use PATH; mutations never search PATH; optional directory move/copy rules |
+| `dir`, `attrib`, `del`, `copy`, `rename` | Accept explicit paths and cwd-relative operands; directory rows/type; duplicate check per parent (v1 globally unique); source read lookup may use PATH; mutations never search PATH; optional directory move/copy rules |
 | `mkdir`, `rmdir` (new) | Directory create/remove commands; manifest, REU, pool budget, tests |
 | `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum` | Existing bare names keep working via resolver; path operands optional if shell/file commands need them |
 | `compact`, `format`, `fsinfo`, `fstest` | Preserve/validate directory entries, parent fields, PATH flags, DIR tombstones; count directories; update goldens |
@@ -367,23 +364,20 @@ they only need their bare-name lookups to go through the shared resolver.
 - [ ] Acceptance: legacy image still reads/writes as root; host tools create/
   list/delete nested paths atomically; malformed parent graphs rejected.
 
-### Phase 1 - Central resolver, cwd and search path placement gate
+### Phase 1 - Directory API, cwd and search-path compatibility
 
-- [ ] Prototype the shared resolver (bare-name search: cwd then PATH-flagged
-  directories; explicit paths optional) and measure resident kernel size,
-  libraries and Prolog's 39-page window.
-- [ ] Choose and document placement (preferred resident kernel resolver if it
-  fits after measured relocation; otherwise explicit kernel/ABI plan; never
-  silently grow `fsread.lib` into Prolog's window).
-- [ ] Add global cwd state and `cd`/`pwd`; define lookup rules for read/open/
-  execute/create/delete/rename and task companion files.
-- [ ] Update `kReuFindFile`/`kReuDirEntry`/`fsread`/`fswrite` internals to
-  handle parent links and directory entries while preserving flat callers;
-  add directory creation/removal/list helpers (new id-15 library only if the
-  decision requires it).
-- [ ] Acceptance: path/resolver unit tests cover cwd, PATH precedence, duplicate
-  names in different directories, missing dirs, reserved characters, read-only/
-  hidden dirs, legacy images; budget and Prolog gates pass.
+- [ ] Implement explicit path resolution and directory operations in the
+  on-demand directory library (id 15, appended call rows) and command tasks;
+  keep resident flat `kReuFindFile` compatibility for globally unique bare
+  names.
+- [ ] Add `kReuDirEntry` DIR/parent return and minimal `fswrite` directory
+  guards without exceeding `fsread` headroom or Prolog's 39-page margin.
+- [ ] Add global cwd state (FS header slot bytes or a small kernel-data word)
+  and `cd`/`pwd`; define lookup rules for read/open/execute/create/delete/
+  rename and task companion files; v1 prefers unique basenames globally.
+- [ ] Acceptance: path/resolver unit tests cover cwd, PATH ordering for
+  directory commands, missing dirs, reserved characters, read-only/hidden
+  dirs, legacy images; budget, Prolog full-smoke and no kernel growth gates pass.
 
 ### Phase 2 - Shell and directory-aware commands
 
@@ -441,10 +435,10 @@ they only need their bare-name lookups to go through the shared resolver.
 
 1. Keep signature `$A5` with version byte at slot 0 (recommended for smooth
    existing-image compatibility) or bump to `$A6` with an explicit host
-   migration command?
-2. Resolver placement after measurement: resident kernel path walker with
-   relocation vs a kernel/ABI project vs a new id-15 path library with task
-   integration.
+   migration command? The v1 recommendation is `$A5` + version byte.
+2. Confirm v1 defers a resident path walker to an on-demand id-15 directory
+   library and keeps globally unique basenames; per-directory duplicates and
+   strict PATH precedence would be a later kernel/ABI project.
 3. Global current directory vs per-shell/per-task cwd; exact `cd`/`pwd`
    commands and persistence across reboot.
 4. Whether PATH membership is a directory flag (`REU_FS_F_PATH`, recommended)
