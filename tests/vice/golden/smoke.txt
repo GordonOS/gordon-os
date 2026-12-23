@@ -23,9 +23,9 @@
    01 001 $5300 shell
    02 001 $6400 ps
 == dir *.com
-   compact.com r $0dce
-   attrib.com  r $03dc
    ws.com      r $02fc
+   poolchk.com r $0434
+   crash.com   r $0217
    banner.com  r $06b0
    sidrst.com  r $014c
    blink.com   r $0162
@@ -36,7 +36,7 @@
    mtest.com   r $077d
    mouse.com   r $01e7
    ovltest.com r $06d3
-   40 file(s) $b3efe6 free
+   42 file(s) $b3efe6 free
 == dir *.mus
    seffsng.mus w $02d9
    syncmod.mus w $009e

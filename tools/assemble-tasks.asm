@@ -247,6 +247,18 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/ws.asm"
 
+// --- poolchk - recomputes the pool bitmap from task/RAM/malloc/library tables and compares it with poolBitmap; reports mismatches and free-run fragmentation ---
+.segmentdef poolchkOut [outBin="../tasks-out/temp/poolchk." + variant + ".bin"]
+.segment poolchkOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/poolaudit.asm"
+
+// --- crash - shows and clears the pending BRK crash record: slot, PC and task name ---
+.segmentdef crashOut [outBin="../tasks-out/temp/crash." + variant + ".bin"]
+.segment crashOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/crash.asm"
+
 // --- banner - 2-page runtime kMalloc row buffer, freed on exit ---
 .segmentdef bannerOut [outBin="../tasks-out/temp/banner." + variant + ".bin"]
 .segment bannerOut

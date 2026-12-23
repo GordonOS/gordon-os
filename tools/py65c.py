@@ -158,6 +158,8 @@ class CTask:
         self.names = {a: n for n, a in jt.items()}
         self.traps = {
             jt["kPrintChar"]: self.kPrintChar,
+            jt["kPrintString"]: self.kPrintString,
+            jt["kByteToDec"]: self.kByteToDec,
             jt["kNewline"]: self.kNewline,
             jt["kSyscall"]: self.kSyscall,
             jt["kGetTaskName"]: self.kGetTaskName,
@@ -413,6 +415,26 @@ class CTask:
         self.out.append(ch)
         self.mem[KARG] = code
         self._clobber(kptr=True, srcptr=True)
+        self._rts()
+
+    def kPrintString(self):
+        ptr = self._rd(KPTR)
+        while self.mem[ptr]:
+            ch = from_screen(self.mem[ptr])
+            self.screen.put(ch)
+            self.out.append(ch)
+            ptr += 1
+        self._wr(KPTR, ptr + 1)
+        self._clobber(a=True, x=True, y=True)
+        self._rts()
+
+    def kByteToDec(self):
+        digits = str(self.mpu.a & 0xFF).encode("ascii")
+        dest = self._rd(KPTR)
+        for i, b in enumerate(digits):
+            self.mem[dest + i] = b
+        self.mpu.y = len(digits)
+        self._clobber(a=True, x=True, y=False)
         self._rts()
 
     def kNewline(self):

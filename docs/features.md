@@ -352,7 +352,7 @@ Shell built-ins (12): `help`, `cls`, `run`, `view`, `exit`, `fsinfo`, `print`,
 Command tasks (each a `.com` that runs on the shell's screen and exits):
 `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`,
 `rename`, `copy`, `del`, `attrib`, `compact`, `banner`, `sidrst`, `blink`, `keyrpt`, `speed`,
-`mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest` — 26 in the image.
+`mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest`, `crash`, `poolchk` — 28 in the image.
 
 `edit` is the full-screen text editor: 25×40, insert/overwrite, two-way scrolling with
 content-aware cursor movement, mark/copy/cut/paste, undo and redo (STOP+U / STOP+R), and

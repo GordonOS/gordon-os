@@ -11,7 +11,7 @@
 > `jsr kSyscall` finds 1 call: `tools/assemble-tasks.asm` defines
 > `.const syscall = kSyscall`, and essentially every task calls it as
 > `jsr syscall`, not `jsr kSyscall`. Folding those in puts `kSyscall` in
-> **first place (258 calls)**. See the aliasing note in Methodology.
+> **first place (265 calls)**. See the aliasing note in Methodology.
 
 ## Methodology
 
@@ -97,16 +97,16 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1444 total call sites** found across `src/`.
+- **1478 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 258 | 63 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kNewline`](#knewline) | `$E00C` | 169 | 33 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
-| [`kPrintString`](#kprintstring) | `$E006` | 143 | 38 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
-| [`kPrintChar`](#kprintchar) | `$E003` | 106 | 23 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
+| [`kSyscall`](#ksyscall) | `$E090` | 265 | 65 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kNewline`](#knewline) | `$E00C` | 173 | 35 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
+| [`kPrintString`](#kprintstring) | `$E006` | 157 | 40 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
+| [`kPrintChar`](#kprintchar) | `$E003` | 107 | 24 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReadKey`](#kreadkey) | `$E018` | 35 | 23 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
@@ -118,22 +118,22 @@ API surface this document is inventorying.
 | [`kReuToC64`](#kreutoc64) | `$E069` | 29 | 16 | DMA-copy a block from the REU to C64 memory (both addresses increment). |
 | [`kReuFillReu`](#kreufillreu) | `$E072` | 28 | 12 | Fill a REU memory region with a constant byte (fixed C64 source address, incrementing REU address). |
 | [`kAllocScreen`](#kallocscreen) | `$E04E` | 27 | 24 | Allocate a 10KB REU surface slot for the current task, cleared to pixels=0/bg0; colours come from `kArg`. |
+| [`kLockScreen`](#klockscreen) | `$E045` | 26 | 26 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
+| [`kUnlockScreen`](#kunlockscreen) | `$E048` | 26 | 25 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kDisableCursor`](#kdisablecursor) | `$E015` | 25 | 22 | Disable the blinking block cursor for the running task; persisted to the surface's matrix tail. |
-| [`kLockScreen`](#klockscreen) | `$E045` | 24 | 24 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
 | [`kPrintCharAt`](#kprintcharat) | `$E0A5` | 24 | 7 | Write one glyph at an explicit cell without moving the cursor, wrapping, or scrolling -- used for fixed-position UI like a line editor's bottom row. |
 | [`kEnableCursor`](#kenablecursor) | `$E012` | 23 | 9 | Enable the blinking block cursor for the running task; persisted to the surface's matrix tail so it survives context switches. |
-| [`kUnlockScreen`](#kunlockscreen) | `$E048` | 23 | 23 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kRandom`](#krandom) | `$E033` | 18 | 5 | Generate a pseudo-random byte from a Galois LFSR (`randomSeed`). |
+| [`kByteToDec`](#kbytetodec) | `$E02A` | 17 | 14 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
 | [`kGetCursor`](#kgetcursor) | `$E03F` | 17 | 11 | Read the current kernel cursor position into X (col) and Y (row). |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
-| [`kByteToDec`](#kbytetodec) | `$E02A` | 15 | 12 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
 | [`kMalloc`](#kmalloc) | `$E0AE` | 15 | 11 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
 | [`kReuDmaRange`](#kreudmarange) | `$E116` | 15 | 13 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 15 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
 | [`kClearScreen`](#kclearscreen) | `$E000` | 14 | 6 | Fill the screen with spaces and home the cursor to (0,0). |
 | [`kBlitCharRev`](#kblitcharrev) | `$E0F0` | 12 | 2 | Like `kBlitChar` but reverse video -- a solid bar in the text colour with the glyph in bg0. |
 | [`kMul16`](#kmul16) | `$E02D` | 12 | 5 | 16-bit x 16-bit unsigned multiply, producing a 32-bit result. |
-| [`kGetTaskName`](#kgettaskname) | `$E04B` | 10 | 8 | Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy). |
+| [`kGetTaskName`](#kgettaskname) | `$E04B` | 11 | 9 | Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy). |
 | [`kCsrBoth`](#kcsrboth) | `$E096` | 8 | 3 | Set cursor visibility and sync the surface matrix tail in one call -- the low-level primitive behind `kEnableCursor`/`kDisableCursor`. |
 | [`kDiv16`](#kdiv16) | `$E030` | 8 | 6 | 16-bit / 16-bit unsigned divide, producing a 16-bit quotient and remainder. |
 | [`kWaitKey`](#kwaitkey) | `$E01B` | 7 | 6 | Block until a key is pressed, spinning on `kScanKeyboard`. |
@@ -163,7 +163,7 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **258 calls** across 63 file(s)
+``$E090`` — **265 calls** across 65 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
@@ -186,6 +186,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/dynamic/grview.inc` | 5 |
 | `src/tasks/dynamic/pan.inc` | 5 |
 | `src/tasks/dynamic/ticker.inc` | 5 |
+| `src/tasks/cmd/crash.inc` | 4 |
 | `src/tasks/cmd/dir.inc` | 4 |
 | `src/tasks/cmd/kill.inc` | 4 |
 | `src/tasks/cmd/pause.inc` | 4 |
@@ -206,6 +207,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/cmd/format.inc` | 3 |
 | `src/tasks/cmd/fstest.inc` | 3 |
 | `src/tasks/cmd/mouse.inc` | 3 |
+| `src/tasks/cmd/poolaudit.inc` | 3 |
 | `src/tasks/cmd/ps.inc` | 3 |
 | `src/tasks/cmd/rename.inc` | 3 |
 | `src/tasks/cmd/setfont.inc` | 3 |
@@ -235,7 +237,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 
 ### kNewline
 
-``$E00C`` — **169 calls** across 33 file(s)
+``$E00C`` — **173 calls** across 35 file(s)
 
 Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row.
 
@@ -263,7 +265,9 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/dynamic/edit.inc` | 3 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 3 |
 | `src/tasks/cmd/copy.inc` | 2 |
+| `src/tasks/cmd/crash.inc` | 2 |
 | `src/tasks/cmd/mouse.inc` | 2 |
+| `src/tasks/cmd/poolaudit.inc` | 2 |
 | `src/tasks/cmd/rename.inc` | 2 |
 | `src/tasks/cmd/speed.inc` | 2 |
 | `src/tasks/cmd/ws.inc` | 2 |
@@ -277,7 +281,7 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 
 ### kPrintString
 
-``$E006`` — **143 calls** across 38 file(s)
+``$E006`` — **157 calls** across 40 file(s)
 
 Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator.
 
@@ -287,6 +291,8 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/cmd/fstest.inc` | 11 |
 | `src/tasks/cmd/ps.inc` | 10 |
 | `src/tasks/cmd/dir.inc` | 8 |
+| `src/tasks/cmd/crash.inc` | 7 |
+| `src/tasks/cmd/poolaudit.inc` | 7 |
 | `src/tasks/dynamic/gortris.inc` | 7 |
 | `src/tasks/cmd/attrib.inc` | 6 |
 | `src/tasks/cmd/rename.inc` | 6 |
@@ -324,7 +330,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 
 ### kPrintChar
 
-``$E003`` — **106 calls** across 23 file(s)
+``$E003`` — **107 calls** across 24 file(s)
 
 Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom.
 
@@ -347,6 +353,7 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/dynamic/prolog-ovf.inc` | 2 |
 | `src/libs/string.asm` | 1 |
 | `src/tasks/cmd/attrib.inc` | 1 |
+| `src/tasks/cmd/crash.inc` | 1 |
 | `src/tasks/cmd/format.inc` | 1 |
 | `src/tasks/cmd/ovltest.inc` | 1 |
 | `src/tasks/dynamic/prolog-builtins.inc` | 1 |
@@ -642,6 +649,75 @@ Allocate a 10KB REU surface slot for the current task, cleared to pixels=0/bg0; 
 | `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
 
+### kLockScreen
+
+``$E045`` — **26 calls** across 26 file(s)
+
+Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/attrib.inc` | 1 |
+| `src/tasks/cmd/banner.inc` | 1 |
+| `src/tasks/cmd/compact.inc` | 1 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/crash.inc` | 1 |
+| `src/tasks/cmd/del.inc` | 1 |
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/cmd/ipctest.inc` | 1 |
+| `src/tasks/cmd/kill.inc` | 1 |
+| `src/tasks/cmd/mouse.inc` | 1 |
+| `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/cmd/pause.inc` | 1 |
+| `src/tasks/cmd/poolaudit.inc` | 1 |
+| `src/tasks/cmd/prio.inc` | 1 |
+| `src/tasks/cmd/ps.inc` | 1 |
+| `src/tasks/cmd/rename.inc` | 1 |
+| `src/tasks/cmd/resume.inc` | 1 |
+| `src/tasks/cmd/setfont.inc` | 1 |
+| `src/tasks/cmd/speed.inc` | 1 |
+| `src/tasks/cmd/time.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/cmd/ws.inc` | 1 |
+| `src/tasks/dynamic/clock.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+
+### kUnlockScreen
+
+``$E048`` — **26 calls** across 25 file(s)
+
+Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/crash.inc` | 2 |
+| `src/tasks/cmd/attrib.inc` | 1 |
+| `src/tasks/cmd/banner.inc` | 1 |
+| `src/tasks/cmd/compact.inc` | 1 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/del.inc` | 1 |
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/cmd/format.inc` | 1 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+| `src/tasks/cmd/kill.inc` | 1 |
+| `src/tasks/cmd/mouse.inc` | 1 |
+| `src/tasks/cmd/mousetest.inc` | 1 |
+| `src/tasks/cmd/pause.inc` | 1 |
+| `src/tasks/cmd/poolaudit.inc` | 1 |
+| `src/tasks/cmd/prio.inc` | 1 |
+| `src/tasks/cmd/ps.inc` | 1 |
+| `src/tasks/cmd/rename.inc` | 1 |
+| `src/tasks/cmd/resume.inc` | 1 |
+| `src/tasks/cmd/setfont.inc` | 1 |
+| `src/tasks/cmd/speed.inc` | 1 |
+| `src/tasks/cmd/time.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/cmd/ws.inc` | 1 |
+| `src/tasks/dynamic/clock.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+
 ### kDisableCursor
 
 ``$E015`` — **25 calls** across 22 file(s)
@@ -672,39 +748,6 @@ Disable the blinking block cursor for the running task; persisted to the surface
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
 | `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
-
-### kLockScreen
-
-``$E045`` — **24 calls** across 24 file(s)
-
-Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/attrib.inc` | 1 |
-| `src/tasks/cmd/banner.inc` | 1 |
-| `src/tasks/cmd/compact.inc` | 1 |
-| `src/tasks/cmd/copy.inc` | 1 |
-| `src/tasks/cmd/del.inc` | 1 |
-| `src/tasks/cmd/dir.inc` | 1 |
-| `src/tasks/cmd/format.inc` | 1 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/cmd/ipctest.inc` | 1 |
-| `src/tasks/cmd/kill.inc` | 1 |
-| `src/tasks/cmd/mouse.inc` | 1 |
-| `src/tasks/cmd/mousetest.inc` | 1 |
-| `src/tasks/cmd/pause.inc` | 1 |
-| `src/tasks/cmd/prio.inc` | 1 |
-| `src/tasks/cmd/ps.inc` | 1 |
-| `src/tasks/cmd/rename.inc` | 1 |
-| `src/tasks/cmd/resume.inc` | 1 |
-| `src/tasks/cmd/setfont.inc` | 1 |
-| `src/tasks/cmd/speed.inc` | 1 |
-| `src/tasks/cmd/time.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
-| `src/tasks/cmd/ws.inc` | 1 |
-| `src/tasks/dynamic/clock.inc` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
 
 ### kPrintCharAt
 
@@ -740,38 +783,6 @@ Enable the blinking block cursor for the running task; persisted to the surface'
 | `src/tasks/dynamic/musedit.inc` | 1 |
 | `src/tasks/dynamic/prolog.inc` | 1 |
 
-### kUnlockScreen
-
-``$E048`` — **23 calls** across 23 file(s)
-
-Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/attrib.inc` | 1 |
-| `src/tasks/cmd/banner.inc` | 1 |
-| `src/tasks/cmd/compact.inc` | 1 |
-| `src/tasks/cmd/copy.inc` | 1 |
-| `src/tasks/cmd/del.inc` | 1 |
-| `src/tasks/cmd/dir.inc` | 1 |
-| `src/tasks/cmd/format.inc` | 1 |
-| `src/tasks/cmd/fstest.inc` | 1 |
-| `src/tasks/cmd/kill.inc` | 1 |
-| `src/tasks/cmd/mouse.inc` | 1 |
-| `src/tasks/cmd/mousetest.inc` | 1 |
-| `src/tasks/cmd/pause.inc` | 1 |
-| `src/tasks/cmd/prio.inc` | 1 |
-| `src/tasks/cmd/ps.inc` | 1 |
-| `src/tasks/cmd/rename.inc` | 1 |
-| `src/tasks/cmd/resume.inc` | 1 |
-| `src/tasks/cmd/setfont.inc` | 1 |
-| `src/tasks/cmd/speed.inc` | 1 |
-| `src/tasks/cmd/time.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
-| `src/tasks/cmd/ws.inc` | 1 |
-| `src/tasks/dynamic/clock.inc` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-
 ### kRandom
 
 ``$E033`` — **18 calls** across 5 file(s)
@@ -785,6 +796,29 @@ Generate a pseudo-random byte from a Galois LFSR (`randomSeed`).
 | `src/tasks/dynamic/spirog.inc` | 3 |
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/maze.inc` | 1 |
+
+### kByteToDec
+
+``$E02A`` — **17 calls** across 14 file(s)
+
+Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/shell.inc` | 3 |
+| `src/tasks/cmd/ps.inc` | 2 |
+| `src/kernel/syscall.inc` | 1 |
+| `src/tasks/cmd/crash.inc` | 1 |
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/cmd/kill.inc` | 1 |
+| `src/tasks/cmd/pause.inc` | 1 |
+| `src/tasks/cmd/poolaudit.inc` | 1 |
+| `src/tasks/cmd/prio.inc` | 1 |
+| `src/tasks/cmd/resume.inc` | 1 |
+| `src/tasks/cmd/ws.inc` | 1 |
+| `src/tasks/dynamic/bchdemo.asm` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kGetCursor
 
@@ -821,27 +855,6 @@ Fill a C64 memory region with a constant byte (fixed REU source address, increme
 | `src/kernel/scroll-region.inc` | 2 |
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/kernel/screen-mgmt.inc` | 1 |
-
-### kByteToDec
-
-``$E02A`` — **15 calls** across 12 file(s)
-
-Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/shell.inc` | 3 |
-| `src/tasks/cmd/ps.inc` | 2 |
-| `src/kernel/syscall.inc` | 1 |
-| `src/tasks/cmd/dir.inc` | 1 |
-| `src/tasks/cmd/kill.inc` | 1 |
-| `src/tasks/cmd/pause.inc` | 1 |
-| `src/tasks/cmd/prio.inc` | 1 |
-| `src/tasks/cmd/resume.inc` | 1 |
-| `src/tasks/cmd/ws.inc` | 1 |
-| `src/tasks/dynamic/bchdemo.asm` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kMalloc
 
@@ -940,7 +953,7 @@ Like `kBlitChar` but reverse video -- a solid bar in the text colour with the gl
 
 ### kGetTaskName
 
-``$E04B`` — **10 calls** across 8 file(s)
+``$E04B`` — **11 calls** across 9 file(s)
 
 Look up a task's name by index; returns a pointer directly into the kernel's name table (no copy).
 
@@ -949,6 +962,7 @@ Look up a task's name by index; returns a pointer directly into the kernel's nam
 | `src/tasks/dynamic/shell.inc` | 3 |
 | `src/kernel/syscall.inc` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
+| `src/tasks/cmd/crash.inc` | 1 |
 | `src/tasks/cmd/kill.inc` | 1 |
 | `src/tasks/cmd/pause.inc` | 1 |
 | `src/tasks/cmd/prio.inc` | 1 |

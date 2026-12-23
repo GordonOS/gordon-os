@@ -97,6 +97,8 @@ $LiveLazy = @{
     'setfont' = @('screen.lib')                      # kShareScreen at start-up
     'speed'   = @('screen.lib')                      # kShareScreen at start-up
     'ws'      = @('screen.lib')                      # kShareScreen at start-up
+    'poolchk' = @('screen.lib')                     # kShareScreen at start-up
+    'crash'   = @('string.lib', 'screen.lib')         # hex fields, kShareScreen
     'ovltest' = @('screen.lib', 'overlay.lib')       # kShareScreen, then kOvInit at start-up
     # --- C tasks: the lazy libraries their own calls load ---
     'hello'   = @('screen.lib', 'stdio.lib')

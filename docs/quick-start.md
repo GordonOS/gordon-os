@@ -956,6 +956,16 @@ The C demos are ordinary commands/tasks too: `hello` and `cgets` (and the librar
   the coverage is gone - the first `compact` after a seed is what removes it,
   because closing the alignment gap moves the asset, so the run to trust is the
   one taken before it
+- **`crash`** (`.com`, typed as `crash`) - shows and clears the kernel's pending BRK
+  record: `CRASH SLOT n PC $XXXX NAME <task>` or `CRASH NONE` when nothing is pending.
+  The shell also reports a pending crash automatically after each command; running
+  `crash` first shows the detailed task-name view once and consumes the record.
+- **`poolchk`** (`.com`, typed as `poolchk`) - audits the pool allocator: it rebuilds
+  the expected page bitmap from the dynamic task, program-RAM, malloc and library
+  tables (deduplicating shared residency records and skipping swapped blocks),
+  compares it with `poolBitmap`, and prints either `POOLAUDIT OK` or
+  `POOLAUDIT MISMATCH n`, followed by `USED n FREE n RUNS n MAX n`. This is the
+  consistency check counterpart to the normal `pool` listing.
 - **`ipctest`** (`.com`, typed as `ipctest`) - **ipc.lib self-test** (keep it -
   the counterpart of `fstest`). Exercises the four inter-process byte channels:
   it proves the out-of-range guard refuses `X >= 4` and stores nothing, that all
@@ -1022,7 +1032,7 @@ shadow it writes is the display owner's, handed over with the display.
 and returns to the prompt immediately. The other utility words (`ps`,
 `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`,
 `setfont`, `banner`, `rename`, `copy`, `del`, `compact`, `sidrst`, `speed`,
-`blink`, `keyrpt`, `fstest`) are **commands** (`.com`) — the shell loads each
+`blink`, `keyrpt`, `fstest`, `crash`, `poolchk`) are **commands** (`.com`) — the shell loads each
 one, waits for it to finish, then re-enters the prompt. `pool` (built
 into the shell) prints the task-pool map. Commands share the shell's screen and read
 their arguments from `cmdArgsBuf`. `help`, `cls`, `view`, `run`,

@@ -48,13 +48,13 @@ Non-negotiable for every phase:
 
 ## Phase 0 - Baseline and order of work
 
-- [ ] Confirm `main` release CI (`gates`, `gates-windows`, `build`,
+- [x] Confirm `main` release CI (`gates`, `gates-windows`, `build`,
   `vice-quick`) is green and regenerate `build/size-report.json` against
   `tools/hardening-baseline.json`.
-- [ ] Record the current REU image and task manifest as the starting point for
+- [x] Record the current REU image and task manifest as the starting point for
   each phase; run `check-reu-current.ps1` and `check-smoke-golden.py` after
   merging.
-- [ ] Keep `docs/plans/future-features.md` updated as steps land, and retire the
+- [x] Keep `docs/plans/future-features.md` updated as steps land, and retire the
   plan only after all chosen phases are complete.
 
 ## Already covered by existing commands
@@ -79,26 +79,27 @@ Add small `.com` diagnostics using the existing kernel-data aliases and
 jump-table calls. Do not duplicate `pool`, `ps` or `fsinfo`; those remain the
 normal user-facing reports. No resident kernel changes.
 
-- [ ] Add a `crash` command/view over the kernel crash record (`crashSlot`,
+- [x] Add a `crash` command/view over the kernel crash record (`crashSlot`,
   `crashPcLo`, `crashPcHi`, task name when available) so a BRK leaves a readable
-  report rather than unexplained bytes.
-- [ ] Add `poolaudit.com`: recompute used pages from the task, program-RAM,
-  malloc and library tables and compare with `poolBitmap`; report mismatches,
-  stray bits and fragmented runs. This is an invariant/audit tool, not a
-  replacement for `pool`'s normal listing; it mirrors `tools/vsf-pool-audit.py`
-  at run time.
+  report rather than unexplained bytes; it consumes the record so the shell's
+  automatic report does not repeat it.
+- [x] Add `poolchk.com` (the command was named `poolchk` to fit the 11-character
+  REU filename cap): recompute used pages from the task, program-RAM, malloc and
+  library tables and compare with `poolBitmap`; report mismatches and fragmented
+  runs. This is an invariant/audit tool, not a replacement for `pool`'s normal
+  listing.
 - [ ] If a single `sysinfo` overview is still useful, implement it as a shell
   command that calls the existing reports/commands rather than re-reading the
   kernel tables; do not add another pool/task/FS reporter beside `pool`/`ps`/
   `fsinfo`.
-- [ ] Cover the new command(s) in `tests/py65/` with deterministic kernel state
+- [x] Cover the new command(s) in `tests/py65/` with deterministic kernel state
   (empty, loaded libraries, swapped task, malloc block and mismatched bitmap
-  fixture) and add manifest/REU entries if shipped.
-- [ ] Check each command stays inside its pool budget and does not push any
-  existing task's margin below `check-pool-budget` thresholds; add a short VICE
-  quick-smoke step if its output is deterministic.
+  fixture) and add manifest/REU entries.
+- [x] Check each command stays inside its pool budget and does not push any
+  existing task's margin below `check-pool-budget` thresholds; `poolchk` is
+  4 pages (margin 111), `crash` 7 pages (margin 108).
 
-**Acceptance:** `crash` and `poolaudit` work from the shell, are covered by
+**Acceptance:** `crash` and `poolchk` work from the shell, are covered by
 py65 tests, report no false mismatches on a fresh boot, do not duplicate
 `pool`/`ps`/`fsinfo`, and add zero resident kernel bytes.
 
@@ -122,8 +123,9 @@ already matches wildcard filenames; add only the missing capabilities below.
   for a file. Keep the checksum algorithm documented and deterministic.
 - [ ] Add paged `help` topics or a `manual.com` viewer backed by text files in
   the REU filesystem; add the text files through `build-reu.ps1`.
-- [ ] Optional convenience only: a small `calc.com` over `fp.lib` may be added,
-  but BASIC already evaluates expressions, so it is not a capability gap.
+- [ ] Optional: `calc.tsk` - a full-screen calculator task with its own surface
+  and keyboard UI over `fp.lib` (a `.tsk`, not a `.com`; BASIC already
+  evaluates expressions, so this is convenience rather than a capability gap).
 - [ ] For every utility: add manifest entry, REU seeding, output/edge-case
   tests, pool-budget check and a VICE quick-smoke step where deterministic.
 

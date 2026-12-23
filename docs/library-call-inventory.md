@@ -77,7 +77,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's eight at `$0A76-$0A81`/`$0A8C-$0A97`.
 - 47 of them have at least one call site in the current source tree; 17 have
   none.
-- **348 total call sites** found across `src/`.
+- **352 total call sites** found across `src/`.
 
 ## By library
 
@@ -87,14 +87,14 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
 | [`fswrite.lib`](#fswritelib) | lib 1, lazy | 6 | 62 |
 | [`gfx.lib`](#gfxlib) | lib 2, eager | 13 | 44 |
 | [`fp.lib`](#fplib) | lib 3, eager | 1 | 2 |
-| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 31 |
+| [`string.lib`](#stringlib) | lib 4, lazy | 8 | 33 |
 | [`sid.lib`](#sidlib) | lib 5, lazy | 2 | 17 |
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 15 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
 | [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 74 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
-| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 25 |
+| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 27 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 | [`overlay.lib`](#overlaylib) | lib 13, lazy | 2 | 3 |
 | [`stdio.lib`](#stdiolib) | lib 14, lazy | 8 | 0 |
@@ -438,7 +438,7 @@ rejected.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kByteToHex`](#kbytetohex) | `$E027` | 17 | 5 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
+| [`kByteToHex`](#kbytetohex) | `$E027` | 19 | 6 | Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced). |
 | [`kStrcmp`](#kstrcmp) | `$E107` | 7 | 6 | Compare two null-terminated strings at `(kPtr)`/`(srcPtr)`; Z=1 when equal. Dual-mode via `kArg` (0=exact, 1=wildcard match with `*`/`?`) — must be set before every call. |
 | [`kReadString`](#kreadstring) | `$E060` | 3 | 3 | Read a line of keyboard input into a buffer with echo, cursor-key editing, backspace, and a blinking reverse-video cursor; always null-terminated. A task that loses the keyboard mid-line gets an empty line and the next call with the same buffer resumes it. |
 | [`kStrcpy`](#kstrcpy) | `$E024` | 2 | 2 | Copy a null-terminated string from `(kPtr)` to `(srcPtr)`, including the terminator. |
@@ -451,12 +451,13 @@ rejected.
 
 `$E027` — Convert a byte to 2 hex digit characters written at `(kPtr)` (pointer not advanced).
 
-**17 calls** across 5 file(s):
+**19 calls** across 6 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/dynamic/shell.inc` | 8 |
 | `src/tasks/cmd/dir.inc` | 5 |
+| `src/tasks/cmd/crash.inc` | 2 |
 | `src/tasks/cmd/ps.inc` | 2 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
@@ -780,7 +781,7 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kShareScreen`](#ksharescreen) | `$E05A` | 25 | 25 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
+| [`kShareScreen`](#ksharescreen) | `$E05A` | 27 | 27 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
 | [`kGetScrollRegion`](#kgetscrollregion) | `$E0EA` | 0 | 0 | Read the current surface's scroll region. |
 | [`kSetCursorColor`](#ksetcursorcolor) | `$E066` | 0 | 0 | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
 | [`kTakeScreenOwnership`](#ktakescreenownership) | `$E05D` | 0 | 0 | Transfer full ownership of a shared screen from a source task to the current task. |
@@ -790,7 +791,7 @@ No call sites in the current source tree.
 
 `$E05A` — Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell).
 
-**25 calls** across 25 file(s):
+**27 calls** across 27 file(s):
 
 | File | Calls |
 |---|---:|
@@ -798,6 +799,7 @@ No call sites in the current source tree.
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/crash.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/dir.inc` | 1 |
 | `src/tasks/cmd/format.inc` | 1 |
@@ -808,6 +810,7 @@ No call sites in the current source tree.
 | `src/tasks/cmd/mousetest.inc` | 1 |
 | `src/tasks/cmd/ovltest.inc` | 1 |
 | `src/tasks/cmd/pause.inc` | 1 |
+| `src/tasks/cmd/poolaudit.inc` | 1 |
 | `src/tasks/cmd/prio.inc` | 1 |
 | `src/tasks/cmd/ps.inc` | 1 |
 | `src/tasks/cmd/rename.inc` | 1 |
