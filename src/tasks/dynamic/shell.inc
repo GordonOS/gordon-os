@@ -63,7 +63,7 @@
 //  or the bitmask silently wraps and two records alias the same bit.
 .assert "shell: MAX_RESIDENTS fits POOLRS's 1-byte bitmask", (MAX_RESIDENTS <= 8) ? 1 : 0, 1
 
-.const CMD_COUNT     = 9     // internal command-table entries -- any
+.const CMD_COUNT     = 10     // internal command-table entries -- any
                               // other word falls through to the ".com"
                               // loader path (pcFgPs) via pcUnknown
 // MAX_MALLOC_BLOCKS, MAX_LIBS, dyn flags: src/kernel/kernel-shared.inc /

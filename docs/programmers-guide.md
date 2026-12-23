@@ -96,11 +96,11 @@ kill 3              → shell loads kill.com, waits, prints, returns
 
 | Kind | Words | Implemented in |
 |---|---|---|
-| Built-in (no file loaded) | `help` `cls` `view` `run` `exit` `print` `fsinfo` `runbatch` `pool` `ver` `me` `wait` | `src/tasks/dynamic/shell.inc` (`pcHelp`…`pcWait`) |
-| External (`.com` files) | `ps` `dir` `time` `kill` `pause` `resume` `prio` `format` `type` `setfont` `banner` `rename` `copy` `del` `compact` | `src/tasks/cmd/*.asm`, loaded by `pcFgPs` |
+| Built-in (no file loaded) | `help` `cls` `view` `run` `exit` `print` `runbatch` `ver` `me` `wait` | `src/tasks/dynamic/shell.inc` (`pcHelp`…`pcWait`) |
+| External (`.com` files) | `ps` `dir` `time` `kill` `pause` `resume` `prio` `format` `type` `setfont` `banner` `rename` `copy` `del` `compact`, `pool`, `fsinfo`, `alias`, and the rest | `src/tasks/cmd/*.asm` or `src/c/*.c`, loaded by `pcFgPs` |
 
 The shell keeps one command string table (`cmdsBlock`) and one
-14-entry handler table (`handlerOffTab`). Any other word falls through
+10-entry handler table (`handlerOffTab`). Any other word falls through
 to `pcFgPs`, which appends `.com` to the typed word and `kDynLoad`s it.
 
 ### Batch files — `runbatch <name>`

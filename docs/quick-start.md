@@ -473,7 +473,7 @@ argument/wildcard rules, see [shell.md](shell.md).
 ### `help`
 
 Print the command list: `help`, `cls`, `view`, `run`, `exit`, `print`,
-`runbatch`, `fsinfo`, `pool`, `ver`, `me`, `wait`.
+`runbatch`, `ver`, `me`, `wait`.
 
 ```
 help
@@ -1044,12 +1044,11 @@ and returns to the prompt immediately. The other utility words (`ps`,
 `setfont`, `banner`, `rename`, `copy`, `del`, `compact`, `sidrst`, `speed`,
 `blink`, `keyrpt`, `fstest`, `crash`, `poolchk`, `more`, `hex`, `grep`, `wc`,
 `sum`, `manual`, `pool`, `fsinfo`, `alias`) are **commands** (`.com`) — the shell loads each
-one, waits for it to finish, then re-enters the prompt. `pool` (built
-into the shell) prints the task-pool map. Commands share the shell's screen and read
-their arguments from `cmdArgsBuf`. `help`, `cls`, `view`, `run`,
-`runbatch`, `exit`, `print`, `fsinfo`, `pool`,
-`ver`, `me`, `wait` and `alias` are
-built into the shell itself (no file is loaded). See
+one, waits for it to finish, then re-enters the prompt. `pool` prints the
+task-pool map. Commands share the shell's screen and read their arguments from
+`cmdArgsBuf`. `help`, `cls`, `view`, `run`, `runbatch`, `exit`, `print`,
+`ver`, `me` and `wait` are built into the shell itself (no file is loaded);
+`pool`, `fsinfo` and `alias` are `.com` command tasks. See
 [`programmers-guide.md`](programmers-guide.md) for how to write each
 kind.
 - **`grview`** — the picture viewer for the `.pic` format (`run grview hires` opens `hires.pic`: the suffix is appended, as `sidplay` appends `.mus`, so the base name is ≤ 7 characters). It allocates a bitmap surface, takes the display, and DMAs the file's three regions straight to `$2000` / `$0400` / `$D800`; the mode and all four VIC colours come from the file's own header, never from the shell. `m` reinterprets the same bytes in the other mode — nothing is converted — and any other key exits. The header's label is metadata and is not printed, because a 1-bit glyph blit is unreadable on a multicolour surface. A name that is not there, or a `<name>.pic` that is not a picture, takes a screen of its own, prints `? not found <name>.pic` / `? not a picture <name>.pic` and waits for a key, so the shell's screen is never left holding a message. `hires.pic`, `mc.pic`, `alf.pic` and `alfgs.pic` are bundled as samples. Format and host tool: [pic-format.md](pic-format.md)

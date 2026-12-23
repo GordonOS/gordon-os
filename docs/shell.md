@@ -54,7 +54,7 @@ would exceed the line limit.
 
 A small editable file named `shell.cfg` lives in the REU filesystem and is
 seeded by `build-reu.ps1` (writable, unlike the read-only assets). The shell
-reads it once when the first prompt starts. Each line defines one alias:
+reloads it at each prompt. Each line defines one alias:
 
 ```text
 ls=dir
@@ -71,8 +71,8 @@ and in memory use the same syntax.
 - The leading word of a typed line or a `runbatch` line is replaced by its
   expansion before command dispatch, once per line.
 - Lines beginning with `#`, blank lines, and malformed lines are ignored.
-- The whole file is read once into the 80-byte line buffer, so `shell.cfg` is
-  limited to 79 bytes. If an expansion would make a command line longer than
+- The whole file is read into the 80-byte line buffer on each reload, so
+  `shell.cfg` is limited to 79 bytes. If an expansion would make a command line longer than
   the line buffer, the original line is left unchanged.
 - `dir` accepts both `/x` and `-x` option spellings, so `dir -h` is the
   hidden-file listing.

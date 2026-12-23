@@ -73,85 +73,6 @@ These capabilities ship today and the roadmap must not duplicate them:
 
 New work below fills concrete gaps rather than re-reporting these views.
 
-## Phase 1 - Crash and consistency diagnostics (highest priority, low risk)
-
-Add small `.com` diagnostics using the existing kernel-data aliases and
-jump-table calls. Do not duplicate `pool`, `ps` or `fsinfo`; those remain the
-normal user-facing reports. No resident kernel changes.
-
-- [x] Add a `crash` command/view over the kernel crash record (`crashSlot`,
-  `crashPcLo`, `crashPcHi`, task name when available) so a BRK leaves a readable
-  report rather than unexplained bytes; it consumes the record so the shell's
-  automatic report does not repeat it.
-- [x] Add `poolchk.com` (the command was named `poolchk` to fit the 11-character
-  REU filename cap): recompute used pages from the task, program-RAM, malloc and
-  library tables and compare with `poolBitmap`; report mismatches and fragmented
-  runs. This is an invariant/audit tool, not a replacement for `pool`'s normal
-  listing.
-- [x] Cover the new command(s) in `tests/py65/` with deterministic kernel state
-  (empty, loaded libraries, swapped task, malloc block and mismatched bitmap
-  fixture) and add manifest/REU entries.
-- [x] Check each command stays inside its pool budget and does not push any
-  existing task's margin below `check-pool-budget` thresholds; `poolchk` is
-  4 pages (margin 111), `crash` 7 pages (margin 108).
-
-**Acceptance:** `crash` and `poolchk` work from the shell, are covered by
-py65 tests, report no false mismatches on a fresh boot, do not duplicate
-`pool`/`ps`/`fsinfo`, and add zero resident kernel bytes.
-
-## Phase 2 - Filesystem and text utilities
-
-Add `.com` commands over `fsread.lib`/`fswrite.lib`, `string.lib` and the screen
-calls. Prefer one small `.com` per tool so each has its own pool footprint and
-can be omitted from constrained builds if needed.
-
-Existing `type` streams a text file to the screen without pausing, and `dir`
-already matches wildcard filenames; add only the missing capabilities below.
-
-- [x] Add paging to text viewing: `more.com` pages a text file with a
-  `-- more --` prompt; `q` stops.
-- [x] `hex.com`: hex dump with address, bytes and ASCII columns; supports a file
-  name and optional start/length.
-- [x] `grep.com`: searches text-file contents and reports `file:line: text` or
-  `? no match`; no filename-only `find` command beside `dir`.
-- [x] `wc.com` and `sum.com`: count lines/words/bytes and compute a documented
-  deterministic CRC-16/CCITT checksum.
-- [x] Add `manual.com`, a paged viewer backed by `manual.txt` in the REU
-  filesystem, seeded through `build-reu.ps1`.
-- [x] For every utility: manifest entry, REU seeding, output/edge-case
-  tests and pool-budget check; `tests/py65/textutils.py` covers all six.
-
-**Acceptance:** each utility adds a capability not already provided by `type`,
-`dir` or BASIC, reports missing files and bad arguments cleanly, survives a
-pool with other tasks loaded, and has no resident kernel changes.
-
-## Phase 3 - Shell quality-of-life improvements
-
-Keep work inside the shell task and its message/data files; do not add kernel
-calls unless a specific gap cannot be solved in the shell. Up/down command
-history (16 lines in this slot's REU workspace) and left-arrow completion
-already ship and are covered by `tests/vice/shell-history.py`; extend them only
-where a concrete gap remains.
-
-- [x] Add shell aliases from a small editable `shell.cfg` in the REU filesystem
-  (up to four aliases, leading-word expansion), with default `ls`, `lsh` and
-  `ll` aliases and an on-the-fly `alias.com name=value` command; keeping
-  `boot.bat` compatible; detailed usage in [shell.md](../shell.md). `pool`,
-  `fsinfo` and `alias` are `.com` tasks so the shell stays at its original 17
-  code pages and Prolog's 39-page contiguous allocation continues to fit.
-- [x] Extend `runbatch` with up to two arguments exposed as `$1` and `$2`,
-  preserving existing batch files and `boot.bat`. Conditionals, waits and
-  subroutines are deliberately not added, to keep the shell small.
-- [x] Document the raw-argument and command-side wildcard contract in
-  [shell.md](../shell.md); existing command behavior is preserved.
-- [x] Cover aliases and batch arguments in `tests/vice/shell-config.py`.
-
-**Acceptance:** existing shell scripts and `boot.bat` behave unchanged; shell
-details are documented in `docs/shell.md` (linked from `docs/quick-start.md`)
-and covered by `tests/vice/shell-config.py`. The shell grew from 4,324 B / 17
-code pages to 5,520 B / 22 pages (live footprint 29/115 pages, margin 86),
-with no resident kernel change.
-
 ## Phase 4 - IPC and synchronization services
 
 Build on existing `ipc.lib`, its blocking post / `X+$40` waiting pick, the
@@ -225,17 +146,11 @@ Low-risk additions that do not touch the OS kernel:
 
 ## Recommended order and effort
 
-1. **Phase 1 diagnostics** - small, high user value, no kernel risk.
-2. **Phase 2 filesystem/text utilities** - practical additions on existing
-   libraries; each tool is independently testable.
-3. **Phase 3 shell quality of life** - add the remaining gaps (aliases/variables,
-   runbatch constructs, argument/wildcard handling); history and completion
-   already ship. Moderate test work in VICE.
-4. **Phase 4 IPC/synchronization services** - useful for multi-task programs;
+1. **Phase 4 IPC/synchronization services** - useful for multi-task programs;
    requires careful cleanup tests.
-5. **Phase 5 last library id** - only after a concrete reuse case exists.
-6. **Phase 7 content/demos** - safe parallel work when capacity allows.
-7. **Phase 6 architectural projects** - deliberate future decisions, never
+2. **Phase 5 last library id** - only after a concrete reuse case exists.
+3. **Phase 7 content/demos** - safe parallel work when capacity allows.
+4. **Phase 6 architectural projects** - deliberate future decisions, never
    opportunistic additions.
 
 ## Verification checklist for every phase

@@ -16,10 +16,9 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 - 16 MB REU required — boot halts with "needs a 16mb reu" if there is none or it is smaller
 - IRQ-driven keyboard ring buffer with key repeat
 - Kernel-managed blinking cursor (`kEnableCursor`/`kDisableCursor`)
-- Interactive shell console with 12 built-in words (`help`, `cls`, `run`, `view`,
-  `exit`, `fsinfo`, `print`, `runbatch`, `pool`, `ver`, `me`, `wait`); anything else is
-  loaded from the REU FS as `<word>.com` — 26 command binaries, listed in the layout table
-  below
+- Interactive shell console with 10 built-in words (`help`, `cls`, `run`, `view`,
+  `exit`, `print`, `runbatch`, `ver`, `me`, `wait`); anything else is loaded from the
+  REU FS as `<word>.com` — 51 command binaries, listed in the layout table below
 - EhBASIC v2.22p5 interpreter loaded on demand via `run basic` (nominal origin `$5000`, relocatable; floating point; persistent 64 KB REU working-file program RAM `basicwrk` — reused if present, created if absent, deleted on `EXIT`; `run basic` twice → `? already running`; full-screen bitmap line editor in `src/tasks/dynamic/basicedit.inc` with C64 screen-editor navigation and multi-row wrapped-line RETURN). See [gordonbasic.md](gordonbasic.md) for the Gordon Basic language reference.
 - GordonProlog loaded on demand via `run prolog` — an Edinburgh Prolog interpreter, the largest task in the image and the main user of `overlay.lib`: a resident core of 47 pages (the solver, unification, the heap and the built-in dispatch) and ten overlay pieces (17 KB) in `prolog.ovl` sharing one 2 KB window; three `kMalloc` blocks (47 pages: the heap and its collector's bitmap, the atom table, the trail and the choice stack in one; the predicate table; the environment stack); its clause database is `prolog.db`, a 64 KB REU file of compiled records, and an output file's text collects in `prolog.out` until `told` writes it. See [prolog.md](prolog.md).
 - **Frame service and raster splits from the NMI** — CIA #2 timer A (one NMI per frame, in
