@@ -670,3 +670,27 @@
 .segment dirlibOut
 .pc = $5000 + SHIFT
 .import source "src/libs/dir.asm"
+
+// --- mkdir - create a directory path (dir.lib) ---
+.segmentdef mkdirOut [outBin="../tasks-out/temp/mkdir." + variant + ".bin"]
+.segment mkdirOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/mkdir.asm"
+
+// --- rmdir - remove an empty directory path (dir.lib) ---
+.segmentdef rmdirOut [outBin="../tasks-out/temp/rmdir." + variant + ".bin"]
+.segment rmdirOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/rmdir.asm"
+
+// --- cd - change current directory (dir.lib) ---
+.segmentdef cdOut [outBin="../tasks-out/temp/cd." + variant + ".bin"]
+.segment cdOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/cd.asm"
+
+// --- pwd - print current directory path (dir.lib) ---
+.segmentdef pwdOut [outBin="../tasks-out/temp/pwd." + variant + ".bin"]
+.segment pwdOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/pwd.asm"

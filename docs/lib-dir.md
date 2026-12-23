@@ -58,3 +58,23 @@ Error results return `C = 1` with a code in `kArg+6`:
 - **Output:** `C = 0`, `kArg+2`/`kArg+3` = new current directory slot;
   `C = 1` error.
 - **Notes:** persists the slot in header bytes `+24/+25`.
+
+## Commands using dir.lib
+
+- `mkdir <path>` calls `kDirMkdir`.
+- `rmdir <path>` calls `kDirRmdir`.
+- `cd <path>` calls `kDirSetCwd`.
+- `pwd` calls `kDirGetCwd`, walks each directory's parent slot with
+  `kReuDirEntry` and prints the path from `/`.
+
+The shell's own command dispatch and runbatch lookup use the resident flat
+kReuFindFile scan, so globally unique bare names in folders remain runnable
+from any current directory. Shell completion ignores directory entries.
+
+## v1 limits
+
+- Component names are 1-11 characters; the combined path buffer limit is the
+  38-byte `cmdArgsBuf` (v1 target single-path maximum 31 characters).
+- Basenames are globally unique across the tree until a path-aware resident
+  resolver replaces the flat lookup.
+- Root is slot 0 and cannot be removed or used as a mkdir target.

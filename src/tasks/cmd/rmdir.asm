@@ -1,0 +1,18 @@
+// rmdir.asm -- "rmdir <path>" command task (relocatable)
+.encoding "screencode_mixed"
+rmdirBinStart:
+    .word HDR_MAGIC
+    .byte KF_RELOCATABLE
+    .word $5000
+    .word rmdirEnd - rmdir
+    .byte 0, 0, 0
+    .word (1 << LIB_DIR) | (1 << LIB_SCREEN)
+    .byte rmdirNameEnd - rmdirName
+rmdirName:
+    .text "rmdir"
+rmdirNameEnd:
+    .word 0
+    .word 0
+    HeaderTail(rmdirBinStart)
+.import source "rmdir.inc"
+.label rmdirEnd = *

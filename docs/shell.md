@@ -33,9 +33,14 @@ shared screen and return to the prompt like any other command task.
 Other commands are `.com` tasks on the REU FS; the shell loads the first word,
 waits for it to finish, then prompts again. Examples: `ps`, `dir`, `time`,
 `kill`, `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum`, `attrib`,
-`compact`, `crash`, `poolchk`, `fstest`, `ipctest`, `ws`, and the moved shell
-commands `pool`, `fsinfo` and `alias`. `pool` shows pool pages, allocation rows
-and totals.
+`compact`, `crash`, `poolchk`, `fstest`, `ipctest`, `ws`, the directory
+commands `mkdir`, `rmdir`, `cd` and `pwd`, and the moved shell commands `pool`,
+`fsinfo` and `alias`. `pool` shows pool pages, allocation rows and totals.
+`mkdir <path>` creates a directory, `rmdir <path>` removes an empty one,
+`cd <path>` changes the current directory and `pwd` prints its path from the
+root. Directory paths use `/` between 1–11 character components and may be
+rooted with a leading `/` or relative to the current directory. See
+[lib-dir.md](lib-dir.md) for the directory library and path rules.
 
 Commands display their output on the shell's shared screen. Missing external
 commands report `? no fs or not found` and return to the prompt.

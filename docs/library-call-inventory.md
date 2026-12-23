@@ -77,7 +77,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's eight at `$0A76-$0A81`/`$0A8C-$0A97`.
 - 47 of them have at least one call site in the current source tree; 17 have
   none.
-- **357 total call sites** found across `src/`.
+- **362 total call sites** found across `src/`.
 
 ## By library
 
@@ -92,9 +92,9 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 15 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 76 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 77 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
-| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 29 |
+| [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 33 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 | [`overlay.lib`](#overlaylib) | lib 13, lazy | 2 | 3 |
 | [`stdio.lib`](#stdiolib) | lib 14, lazy | 8 | 0 |
@@ -697,7 +697,7 @@ No call sites in the current source tree.
 |---|---|---:|---:|---|
 | [`kReuOpen`](#kreuopen) | `$E0FC` | 33 | 13 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
 | [`kReuReadAt`](#kreureadat) | `$E0FF` | 31 | 11 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
-| [`kReuDirEntry`](#kreudirentry) | `$E081` | 12 | 9 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+| [`kReuDirEntry`](#kreudirentry) | `$E081` | 13 | 10 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
 
 ### kReuOpen
 
@@ -745,7 +745,7 @@ No call sites in the current source tree.
 
 `$E081` — Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset).
 
-**12 calls** across 9 file(s):
+**13 calls** across 10 file(s):
 
 | File | Calls |
 |---|---:|
@@ -755,6 +755,7 @@ No call sites in the current source tree.
 | `src/tasks/cmd/banner.inc` | 1 |
 | `src/tasks/cmd/del.inc` | 1 |
 | `src/tasks/cmd/fsinfo.inc` | 1 |
+| `src/tasks/cmd/pwd.inc` | 1 |
 | `src/tasks/cmd/type.inc` | 1 |
 | `src/tasks/dynamic/ehbasic.asm` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
@@ -784,7 +785,7 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kShareScreen`](#ksharescreen) | `$E05A` | 29 | 29 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
+| [`kShareScreen`](#ksharescreen) | `$E05A` | 33 | 33 | Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell). |
 | [`kGetScrollRegion`](#kgetscrollregion) | `$E0EA` | 0 | 0 | Read the current surface's scroll region. |
 | [`kSetCursorColor`](#ksetcursorcolor) | `$E066` | 0 | 0 | Set the cursor colour for the current task's surface; picked up by the blink handler on the next toggle. |
 | [`kTakeScreenOwnership`](#ktakescreenownership) | `$E05D` | 0 | 0 | Transfer full ownership of a shared screen from a source task to the current task. |
@@ -794,12 +795,13 @@ No call sites in the current source tree.
 
 `$E05A` — Attach the current task to another task's surface so both write to the same memory (e.g. an overlay like a clock on the shell).
 
-**29 calls** across 29 file(s):
+**33 calls** across 33 file(s):
 
 | File | Calls |
 |---|---:|
 | `src/tasks/cmd/attrib.inc` | 1 |
 | `src/tasks/cmd/banner.inc` | 1 |
+| `src/tasks/cmd/cd.inc` | 1 |
 | `src/tasks/cmd/compact.inc` | 1 |
 | `src/tasks/cmd/copy.inc` | 1 |
 | `src/tasks/cmd/crash.inc` | 1 |
@@ -810,6 +812,7 @@ No call sites in the current source tree.
 | `src/tasks/cmd/fstest.inc` | 1 |
 | `src/tasks/cmd/ipctest.inc` | 1 |
 | `src/tasks/cmd/kill.inc` | 1 |
+| `src/tasks/cmd/mkdir.inc` | 1 |
 | `src/tasks/cmd/mouse.inc` | 1 |
 | `src/tasks/cmd/mousetest.inc` | 1 |
 | `src/tasks/cmd/ovltest.inc` | 1 |
@@ -818,8 +821,10 @@ No call sites in the current source tree.
 | `src/tasks/cmd/poolaudit.inc` | 1 |
 | `src/tasks/cmd/prio.inc` | 1 |
 | `src/tasks/cmd/ps.inc` | 1 |
+| `src/tasks/cmd/pwd.inc` | 1 |
 | `src/tasks/cmd/rename.inc` | 1 |
 | `src/tasks/cmd/resume.inc` | 1 |
+| `src/tasks/cmd/rmdir.inc` | 1 |
 | `src/tasks/cmd/setfont.inc` | 1 |
 | `src/tasks/cmd/speed.inc` | 1 |
 | `src/tasks/cmd/time.inc` | 1 |

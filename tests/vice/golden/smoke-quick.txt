@@ -8,16 +8,16 @@
    ver
    gordonOS v1.2pr
 == dir *.com
-   keyrpt.com  r $0192
-   speed.com   r $0212
-   fstest.com  r $0486
-   ipctest.com r $075c
    mtest.com   r $077d
    mouse.com   r $01e7
    ovltest.com r $06d3
-   51 file(s) $b3efe6 free
+   mkdir.com   r $0229
+   rmdir.com   r $022a
+   cd.com      r $01d5
+   pwd.com     r $020c
+   55 file(s) $b3efe6 free
 == fsinfo
-   51 file(s) $b3efe6 free
+   55 file(s) $b3efe6 free
    fsinfo
    FS active  banks:$0100 size:$b3efe6
 == hello a b

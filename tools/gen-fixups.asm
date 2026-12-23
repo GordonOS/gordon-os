@@ -4843,3 +4843,251 @@
         .word dirlibFixups.get(f)
     }
     .word $FFFF
+
+// --- mkdir - create a directory path (dir.lib) ---
+.var mkdirBase     = LoadBinary("../tasks-out/temp/mkdir.base.bin")
+.var mkdirShift    = LoadBinary("../tasks-out/temp/mkdir.shift.bin")
+.var mkdirCheck    = LoadBinary("../tasks-out/temp/mkdir.check.bin")
+.var mkdirNameLen  = mkdirBase.get(12)
+.var mkdirCodeSize = mkdirBase.getSize() - 256
+.var mkdirFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < mkdirBase.getSize(); i++) {
+    .if (((mkdirShift.get(i) & $FF) - (mkdirBase.get(i) & $FF)) == 1) {
+        .eval mkdirFixups.add(i - 256)
+    }
+}
+.print "mkdir: " + mkdirCodeSize + " bytes of code, " + mkdirFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < mkdirFixups.size(); f++) {
+    .var idx = 256 + mkdirFixups.get(f)
+    .if ((((mkdirBase.get(idx) & $FF) + 2) & $FF) != (mkdirCheck.get(idx) & $FF)) {
+        .error "mkdir: fixup verify failed at code offset " + mkdirFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var mkdirFi = 0
+.for (var i = 256; i < mkdirBase.getSize(); i++) {
+    .if ((mkdirFi < mkdirFixups.size()) && (i - 256 == mkdirFixups.get(mkdirFi))) {
+        .eval mkdirFi++
+    } else {
+        .if ((mkdirBase.get(i) & $FF) != (mkdirCheck.get(i) & $FF)) {
+            .error "mkdir: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "mkdir: relocation verification OK"
+
+.segmentdef mkdirFinal [outBin="../tasks-out/mkdir.bin"]
+.segment mkdirFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, mkdirBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + mkdirNameLen, mkdirBase.get(2 + i)      // flags..name
+    .word mkdirFixups.size()                          // fixup count (16-bit)
+    .word 256 + mkdirCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + mkdirNameLen > 255) {
+        .error "mkdir: header overflow"
+    }
+    .fill 255 - (17 + mkdirNameLen), 0                // pad up to the version byte
+    .byte mkdirBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill mkdirCodeSize, mkdirBase.get(256 + i)         // code body
+    .for (var f = 0; f < mkdirFixups.size(); f++) {
+        .word mkdirFixups.get(f)
+    }
+    .word $FFFF
+
+// --- rmdir - remove an empty directory path (dir.lib) ---
+.var rmdirBase     = LoadBinary("../tasks-out/temp/rmdir.base.bin")
+.var rmdirShift    = LoadBinary("../tasks-out/temp/rmdir.shift.bin")
+.var rmdirCheck    = LoadBinary("../tasks-out/temp/rmdir.check.bin")
+.var rmdirNameLen  = rmdirBase.get(12)
+.var rmdirCodeSize = rmdirBase.getSize() - 256
+.var rmdirFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < rmdirBase.getSize(); i++) {
+    .if (((rmdirShift.get(i) & $FF) - (rmdirBase.get(i) & $FF)) == 1) {
+        .eval rmdirFixups.add(i - 256)
+    }
+}
+.print "rmdir: " + rmdirCodeSize + " bytes of code, " + rmdirFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < rmdirFixups.size(); f++) {
+    .var idx = 256 + rmdirFixups.get(f)
+    .if ((((rmdirBase.get(idx) & $FF) + 2) & $FF) != (rmdirCheck.get(idx) & $FF)) {
+        .error "rmdir: fixup verify failed at code offset " + rmdirFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var rmdirFi = 0
+.for (var i = 256; i < rmdirBase.getSize(); i++) {
+    .if ((rmdirFi < rmdirFixups.size()) && (i - 256 == rmdirFixups.get(rmdirFi))) {
+        .eval rmdirFi++
+    } else {
+        .if ((rmdirBase.get(i) & $FF) != (rmdirCheck.get(i) & $FF)) {
+            .error "rmdir: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "rmdir: relocation verification OK"
+
+.segmentdef rmdirFinal [outBin="../tasks-out/rmdir.bin"]
+.segment rmdirFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, rmdirBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + rmdirNameLen, rmdirBase.get(2 + i)      // flags..name
+    .word rmdirFixups.size()                          // fixup count (16-bit)
+    .word 256 + rmdirCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + rmdirNameLen > 255) {
+        .error "rmdir: header overflow"
+    }
+    .fill 255 - (17 + rmdirNameLen), 0                // pad up to the version byte
+    .byte rmdirBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill rmdirCodeSize, rmdirBase.get(256 + i)         // code body
+    .for (var f = 0; f < rmdirFixups.size(); f++) {
+        .word rmdirFixups.get(f)
+    }
+    .word $FFFF
+
+// --- cd - change current directory (dir.lib) ---
+.var cdBase     = LoadBinary("../tasks-out/temp/cd.base.bin")
+.var cdShift    = LoadBinary("../tasks-out/temp/cd.shift.bin")
+.var cdCheck    = LoadBinary("../tasks-out/temp/cd.check.bin")
+.var cdNameLen  = cdBase.get(12)
+.var cdCodeSize = cdBase.getSize() - 256
+.var cdFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < cdBase.getSize(); i++) {
+    .if (((cdShift.get(i) & $FF) - (cdBase.get(i) & $FF)) == 1) {
+        .eval cdFixups.add(i - 256)
+    }
+}
+.print "cd: " + cdCodeSize + " bytes of code, " + cdFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < cdFixups.size(); f++) {
+    .var idx = 256 + cdFixups.get(f)
+    .if ((((cdBase.get(idx) & $FF) + 2) & $FF) != (cdCheck.get(idx) & $FF)) {
+        .error "cd: fixup verify failed at code offset " + cdFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var cdFi = 0
+.for (var i = 256; i < cdBase.getSize(); i++) {
+    .if ((cdFi < cdFixups.size()) && (i - 256 == cdFixups.get(cdFi))) {
+        .eval cdFi++
+    } else {
+        .if ((cdBase.get(i) & $FF) != (cdCheck.get(i) & $FF)) {
+            .error "cd: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "cd: relocation verification OK"
+
+.segmentdef cdFinal [outBin="../tasks-out/cd.bin"]
+.segment cdFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, cdBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + cdNameLen, cdBase.get(2 + i)      // flags..name
+    .word cdFixups.size()                          // fixup count (16-bit)
+    .word 256 + cdCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + cdNameLen > 255) {
+        .error "cd: header overflow"
+    }
+    .fill 255 - (17 + cdNameLen), 0                // pad up to the version byte
+    .byte cdBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill cdCodeSize, cdBase.get(256 + i)         // code body
+    .for (var f = 0; f < cdFixups.size(); f++) {
+        .word cdFixups.get(f)
+    }
+    .word $FFFF
+
+// --- pwd - print current directory path (dir.lib) ---
+.var pwdBase     = LoadBinary("../tasks-out/temp/pwd.base.bin")
+.var pwdShift    = LoadBinary("../tasks-out/temp/pwd.shift.bin")
+.var pwdCheck    = LoadBinary("../tasks-out/temp/pwd.check.bin")
+.var pwdNameLen  = pwdBase.get(12)
+.var pwdCodeSize = pwdBase.getSize() - 256
+.var pwdFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < pwdBase.getSize(); i++) {
+    .if (((pwdShift.get(i) & $FF) - (pwdBase.get(i) & $FF)) == 1) {
+        .eval pwdFixups.add(i - 256)
+    }
+}
+.print "pwd: " + pwdCodeSize + " bytes of code, " + pwdFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < pwdFixups.size(); f++) {
+    .var idx = 256 + pwdFixups.get(f)
+    .if ((((pwdBase.get(idx) & $FF) + 2) & $FF) != (pwdCheck.get(idx) & $FF)) {
+        .error "pwd: fixup verify failed at code offset " + pwdFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var pwdFi = 0
+.for (var i = 256; i < pwdBase.getSize(); i++) {
+    .if ((pwdFi < pwdFixups.size()) && (i - 256 == pwdFixups.get(pwdFi))) {
+        .eval pwdFi++
+    } else {
+        .if ((pwdBase.get(i) & $FF) != (pwdCheck.get(i) & $FF)) {
+            .error "pwd: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "pwd: relocation verification OK"
+
+.segmentdef pwdFinal [outBin="../tasks-out/pwd.bin"]
+.segment pwdFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, pwdBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + pwdNameLen, pwdBase.get(2 + i)      // flags..name
+    .word pwdFixups.size()                          // fixup count (16-bit)
+    .word 256 + pwdCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + pwdNameLen > 255) {
+        .error "pwd: header overflow"
+    }
+    .fill 255 - (17 + pwdNameLen), 0                // pad up to the version byte
+    .byte pwdBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill pwdCodeSize, pwdBase.get(256 + i)         // code body
+    .for (var f = 0; f < pwdFixups.size(); f++) {
+        .word pwdFixups.get(f)
+    }
+    .word $FFFF

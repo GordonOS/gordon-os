@@ -481,11 +481,11 @@ Each item is ticked only after its listed validation passes on the
 
 ### Step 2 - Shell and directory/file commands
 
-- [ ] 2.1 Add `mkdir.com` and `rmdir.com` using the directory library; manifest,
+- [x] 2.1 Add `mkdir.com` and `rmdir.com` using the directory library; manifest,
   REU seeding, pool budget and tests.
   - Validation: py65/VICE commands create/remove/list nested dirs; errors for
   existing/non-empty/missing.
-- [ ] 2.2 Add cwd state and `cd`/`pwd`; update shell dispatch/`run`/`runbatch`/
+- [x] 2.2 Add cwd state and `cd`/`pwd`; update shell dispatch/`run`/`runbatch`/
   completion shadow to use unique-name/PATH lookup.
   - Validation: shell-config/shell-history VICE tests; `cd`/`pwd` scenarios.
 - [ ] 2.3 Update `dir`, `attrib`, `del`, `copy`, `rename` for explicit/cwd

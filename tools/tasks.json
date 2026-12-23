@@ -1005,6 +1005,38 @@
       "fsName": "dir.lib",
       "kind": "lib",
       "note": "lib 15 (lazy), relocatable; directory/path helpers behind five entries (resolve/mkdir/rmdir/getCwd/setCwd, calls 64-68); global cwd stored in header slot 0 bytes +24/+25"
+    },
+    {
+      "name": "mkdir",
+      "source": "src/tasks/cmd/mkdir.asm",
+      "origin": "$5000",
+      "fsName": "mkdir.com",
+      "kind": "com",
+      "note": "create a directory path (dir.lib)"
+    },
+    {
+      "name": "rmdir",
+      "source": "src/tasks/cmd/rmdir.asm",
+      "origin": "$5000",
+      "fsName": "rmdir.com",
+      "kind": "com",
+      "note": "remove an empty directory path (dir.lib)"
+    },
+    {
+      "name": "cd",
+      "source": "src/tasks/cmd/cd.asm",
+      "origin": "$5000",
+      "fsName": "cd.com",
+      "kind": "com",
+      "note": "change current directory (dir.lib)"
+    },
+    {
+      "name": "pwd",
+      "source": "src/tasks/cmd/pwd.asm",
+      "origin": "$5000",
+      "fsName": "pwd.com",
+      "kind": "com",
+      "note": "print current directory path (dir.lib)"
     }
   ]
 }

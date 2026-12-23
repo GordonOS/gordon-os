@@ -1147,6 +1147,9 @@ rbScanGo:
     lda (dataPtr),y             // A = slot lo
     jsr kReuDirEntry
     bcs rbScanNext              // empty/deleted slot
+    lda kArg+2
+    and #REU_FS_F_DIR
+    bne rbScanNext              // directories are not batch files
     // compare names: (kPtr) = entry name, (srcPtr) = name in lineBuf
     lda dataPtr
     clc
@@ -2204,6 +2207,9 @@ shComScan:
     lda (dataPtr),y             // A = index lo
     jsr kReuDirEntry            // C=1: past the end, or an empty slot
     bcs shComNext
+    lda kArg+2
+    and #REU_FS_F_DIR
+    bne shComNext               // directories are not command files
     lda #1
     sta kArg                    // wildcard compare
     lda #MSGBUF
