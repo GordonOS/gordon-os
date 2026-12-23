@@ -46,17 +46,16 @@
 .const HMATCHL  = 169    // 2 bytes: the one matching entry (lo, hi)
 .const HDIRI    = 171    // 2 bytes: the directory entry being read (lo, hi)
 .const POOLCUR  = 173    // 1 byte:  pool listing -- the page whose rows print this pass
-//  Shell config: aliases loaded from shell.cfg and runbatch arguments.
-.const ALIAS_TAB = 174   // 4 entries x 16 bytes: name (4), expansion (12)
-.const ALIAS_SZ  = 16
-.const ALIAS_MAX = 4
-.const ARG_TAB   = 238   // 2 entries x 8 bytes: batch args ($1, $2)
+//  Shell config: raw shell.cfg snapshot and runbatch arguments.
+.const ARG_TAB   = 174   // 2 entries x 8 bytes: batch args ($1, $2)
 .const ARG_SZ    = 8
+.const CFG_BUF   = 190   // 64 bytes: shell.cfg text + NUL (no alias table)
+.const CFG_MAX   = 64
 
 //  The instance buffer must cover the whole offset block above. This is the
 //  check that keeps SHELL_DATA_SIZE (shell.asm, emitted in the header) honest:
 //  add an offset without enlarging the buffer and the build stops here.
-.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, ARG_TAB + 2 * ARG_SZ
+.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, CFG_BUF + CFG_MAX + 1
 
 //  pcPool's shared-record dedup packs one bit per residency record into the
 //  single-byte POOLRS bitmask (pcPoolDynBit) -- MAX_RESIDENTS must stay <= 8
@@ -1428,14 +1427,9 @@ dyHex:
 //  which moves the line tail in place and skips a result longer than 79 chars.
 
 shAliasLoad:
-    ldy #ALIAS_TAB
-    ldx #ALIAS_MAX * ALIAS_SZ
+    ldy #CFG_BUF
     lda #0
-alZero:
-    sta (dataPtr),y
-    iny
-    dex
-    bne alZero
+    sta (dataPtr),y             // empty config if the file is missing
     lda #<cfgName
     sta kArg
     lda #>cfgName
@@ -1443,7 +1437,7 @@ alZero:
     lda #TSKREC
     jsr scrPtr
     jsr kReuOpen
-    JBCS(alDone)
+    bcs alDone
     ldy #TSKREC
     lda (dataPtr),y
     sta kArg+6
@@ -1453,15 +1447,15 @@ alZero:
     lda kArg+7
     bne alCap
     lda kArg+6
-    cmp #79
+    cmp #CFG_MAX + 1
     bcc alLenOk
 alCap:
-    lda #79
+    lda #CFG_MAX
     sta kArg+6
 alLenOk:
     lda kArg+6
     ora kArg+7
-    JBEQ(alDone)
+    beq alDone
     lda #TSKREC
     jsr scrPtr
     lda kPtr
@@ -1471,165 +1465,17 @@ alLenOk:
     lda #0
     sta kArg+2
     sta kArg+3
-    lda #LINEBUF
+    lda #CFG_BUF
     jsr scrPtr
     jsr kReuReadAt
-    JBCS(alDone)
+    bcs alDone
     lda kArg+6
     clc
-    adc dataPtr
-    sta kPtr
-    lda kArg+7
-    adc dataPtr+1
-    sta kPtr+1
+    adc #CFG_BUF
+    jsr scrPtr
     ldy #0
     lda #0
     sta (kPtr),y
-    lda #LINEBUF
-    jsr scrPtr
-    lda #ALIAS_TAB
-    sta kArg+5
-alLine:
-    ldy #0
-    lda (kPtr),y
-    JBEQ(alDone)
-    cmp #$0a
-    JBEQ(alSkipNoSlot)
-    cmp #$20
-    JBEQ(alSkipNoSlot)
-    cmp #'#'
-    JBEQ(alSkipAll)
-    lda kArg+5
-    cmp #ALIAS_TAB + ALIAS_MAX * ALIAS_SZ
-    JBCS(alDone)
-    lda kArg+5
-    jsr srcPtrAt
-    ldy #0
-alName:
-    lda (kPtr),y
-    cmp #'='
-    beq alNameEnd
-    cmp #$0a
-    beq alBadLine
-    cpy #3
-    bcs alBadLine
-    cmp #$61
-    bcc alNameSt
-    cmp #$7b
-    bcs alNameSt
-    and #$1f
-alNameSt:
-    sta (srcPtr),y
-    iny
-    bne alName
-alNameEnd:
-    cpy #0
-    beq alBadLine
-    lda #0
-    sta (srcPtr),y
-    tya
-    clc
-    adc #1
-    sta kArg+4
-    lda kPtr
-    clc
-    adc kArg+4
-    sta kPtr
-    lda kPtr+1
-    adc #0
-    sta kPtr+1
-alValSkip:
-    ldy #0
-    lda (kPtr),y
-    cmp #$20
-    bne alValPrep
-    inc kPtr
-    bne alValSkip
-    inc kPtr+1
-    jmp alValSkip
-alValPrep:
-    lda srcPtr
-    clc
-    adc #4
-    sta srcPtr
-    lda srcPtr+1
-    adc #0
-    sta srcPtr+1
-    ldy #0
-alVal:
-    lda (kPtr),y
-    beq alValEnd
-    cmp #$0a
-    beq alValEnd
-    cpy #11
-    bcs alValNext
-    cmp #$61
-    bcc alValSt
-    cmp #$7b
-    bcs alValSt
-    and #$1f
-alValSt:
-    sta (srcPtr),y
-alValNext:
-    iny
-    bne alVal
-alValEnd:
-    lda #0
-    cpy #12
-    bcc alValTerm
-    ldy #11
-alValTerm:
-    sta (srcPtr),y
-    ldy #0
-    lda (srcPtr),y
-    beq alBadLine
-    jmp alAdvEnd
-alBadLine:
-    ldy #0
-    lda (kPtr),y
-    beq alDone
-    cmp #$0a
-    beq alSkipNoSlot
-    inc kPtr
-    bne alBadLine
-    inc kPtr+1
-    jmp alBadLine
-alSkipAll:
-    ldy #0
-    lda (kPtr),y
-    beq alDone
-    cmp #$0a
-    beq alSkipNoSlot
-    inc kPtr
-    bne alSkipAll
-    inc kPtr+1
-    jmp alSkipAll
-alAdvEnd:
-    ldy #0
-    lda (kPtr),y
-    beq alDone
-    cmp #$0a
-    beq alSkipAdv
-    inc kPtr
-    bne alAdvEnd
-    inc kPtr+1
-    jmp alAdvEnd
-alSkipNoSlot:
-    inc kPtr
-    bne alSkipNsL
-    inc kPtr+1
-alSkipNsL:
-    jmp alLine
-alSkipAdv:
-    inc kPtr
-    bne alSkipL
-    inc kPtr+1
-alSkipL:
-    lda kArg+5
-    clc
-    adc #ALIAS_SZ
-    sta kArg+5
-    jmp alLine
 alDone:
     rts
 
@@ -1637,75 +1483,129 @@ alDone:
 shAliasExpand:
     ldy #0
     lda (dataPtr),y
-    beq axDone
+    JBEQ(axDone)
     cmp #$20
-    beq axDone
+    JBEQ(axDone)
     ldy #0
 axWl:
     lda (dataPtr),y
-    beq axWEnd
+    JBEQ(axWEnd)
     cmp #$20
-    beq axWEnd
+    JBEQ(axWEnd)
     iny
-    bne axWl
+    JBNE(axWl)
 axWEnd:
-    tya
-    sta kArg+5
-    lda #0
-    sta kArg+4
-    sta kArg+7
-axLp:
-    lda kArg+7
-    asl
-    asl
-    asl
-    asl
-    clc
-    adc #ALIAS_TAB
+    sty kArg+5
+    lda #CFG_BUF
     jsr srcPtrAt
+axLine:
+    ldy #0
+    lda (srcPtr),y
+    JBEQ(axDone)
+    cmp #$0a
+    JBEQ(axNextLine)
+    cmp #$0d
+    JBEQ(axNextLine)
+    cmp #'#'
+    JBEQ(axSkipLine)
     ldy #0
 axNl:
     lda (srcPtr),y
-    beq axNEnd
+    JBEQ(axDone)
+    cmp #$0a
+    JBEQ(axSkipLine)
+    cmp #'='
+    JBEQ(axNameEq)
     iny
-    bne axNl
-axNEnd:
+    JBNE(axNl)
+axNameEq:
     tya
     cmp kArg+5
-    bne axNext
+    JBNE(axSkipLine)
     ldy #0
 axCmp:
     lda (srcPtr),y
+    cmp #$61
+    JBCC(axCmpC)
+    cmp #$7b
+    JBCS(axCmpC)
+    and #$1f
+axCmpC:
     cmp (dataPtr),y
-    bne axNext
+    JBNE(axSkipLine)
     iny
     tya
     cmp kArg+5
-    bcc axCmp
-    lda srcPtr
+    JBCC(axCmp)
+    lda kArg+5
     clc
-    adc #4
+    adc #1
+    clc
+    adc srcPtr
     sta srcPtr
     lda srcPtr+1
     adc #0
     sta srcPtr+1
+axValSkip:
+    ldy #0
+    lda (srcPtr),y
+    cmp #$20
+    JBNE(axValStart)
+    inc srcPtr
+    JBNE(axValSkip)
+    inc srcPtr+1
+    jmp axValSkip
+axValStart:
     ldy #0
 axVl:
     lda (srcPtr),y
-    beq axVEnd
+    JBEQ(axVEnd)
+    cmp #$0a
+    JBEQ(axVEnd)
+    cmp #$0d
+    JBEQ(axVEnd)
     iny
-    bne axVl
+    JBNE(axVl)
 axVEnd:
-    sty kArg+6
     tya
-    beq axDone
+    sta kArg+6
+    JBEQ(axDone)
+    ldy #0
+axConv:
+    lda (srcPtr),y
+    cmp #$61
+    JBCC(axConvS)
+    cmp #$7b
+    JBCS(axConvS)
+    and #$1f
+axConvS:
+    sta (srcPtr),y
+    iny
+    tya
+    cmp kArg+6
+    JBCC(axConv)
+    ldy kArg+6
+    lda #0
+    sta (srcPtr),y
+    lda #0
+    sta kArg+4
     jsr shSplice
     jmp axDone
-axNext:
-    inc kArg+7
-    lda kArg+7
-    cmp #ALIAS_MAX
-    bcc axLp
+axSkipLine:
+    ldy #0
+    lda (srcPtr),y
+    JBEQ(axDone)
+    cmp #$0a
+    JBEQ(axNextLine)
+    inc srcPtr
+    JBNE(axSkipLine)
+    inc srcPtr+1
+    jmp axSkipLine
+axNextLine:
+    inc srcPtr
+    JBNE(axLine)
+    inc srcPtr+1
+    jmp axLine
 axDone:
     rts
 

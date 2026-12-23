@@ -193,7 +193,7 @@ go" is decided — which is the precondition for any redirection, including to a
 - **The pipe buffer has to live in REU.** A 256-byte pipe per end is pool *data*, and
   `basic` has ten pool pages spare. The slot's 4 KB workspace (or a bank like the IPC frames) is the only
   affordable home, which means a pipe is a DMA per refill, not a ring in RAM.
-- **The shell cannot hold it.** Its instance buffer is 254 B and fully used (line buffer plus
+- **The shell cannot hold it.** Its instance buffer is 255 B and fully used (line buffer plus
   the task header fields), so stream handles are kernel state or nothing.
 - **A global handle is a trap the FS already demonstrates**: one `kReadString` buffer, one
   directory buffer, and two tasks that want them at once have to take turns. A stream layer
@@ -241,7 +241,7 @@ nothing to do.
 - Every blocked state needs a timeout story, or one dead device wedges a task forever — and
   the only existing timeout mechanism is the sleep countdown, which a device wait cannot use
   without losing the wake.
-- A per-task device table has nowhere to live: the shell's instance is 254 B and full, and
+- A per-task device table has nowhere to live: the shell's instance is 255 B and full, and
   `basic` has ten pool pages spare.
 - §2 (interruptible waits) wants the same bytes as this item's
   `switchTask` change — the 29 B run after core part 1 — so the two have to be sequenced, not

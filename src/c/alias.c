@@ -3,10 +3,9 @@
 #include <gordonos.h>
 #include <gos.h>
 
-#define FLEN 79
+#define FLEN 64
 static char buf[FLEN + 1];
 static char out[FLEN + 1];
-static char lines[4][16];
 static char argbuf[48];
 
 static int sp (char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
@@ -25,72 +24,68 @@ static int read_cfg (gos_file_record *rec)
     return 1;
 }
 
-static int collect (void)
-{
-    unsigned i = 0;
-    int n = 0;
-    while (i < FLEN && n < 4) {
-        unsigned start, len, j;
-        while (i < FLEN && (buf[i] == '\n' || buf[i] == '\r'))
-            ++i;
-        start = i;
-        while (i < FLEN && buf[i] != '\n' && buf[i] != '\r')
-            ++i;
-        len = i - start;
-        while (len && sp (buf[start + len - 1]))
-            --len;
-        while (len && sp (buf[start]))
-            ++start, --len;
-        if (len && buf[start] != '#' && len < 16) {
-            for (j = 0; j < len; ++j)
-                lines[n][j] = buf[start + j];
-            lines[n][len] = 0;
-            ++n;
-        }
-    }
-    return n;
-}
-
-static int match (const char *line, const char *name, unsigned nlen)
+static int same_name (const char *line, unsigned len, const char *name, unsigned nlen)
 {
     unsigned i;
+    if (len <= nlen || line[nlen] != '=')
+        return 0;
     for (i = 0; i < nlen; ++i)
         if (line[i] != name[i])
             return 0;
-    return line[nlen] == '=';
+    return 1;
 }
 
-static void print_line (const char *s)
+static int append_line (int olen, const char *s, unsigned len)
 {
-    printf ("%s\n", s);
+    unsigned j;
+    if (olen + (int)len + 1 > FLEN - 1)
+        return -1;
+    for (j = 0; j < len; ++j)
+        out[olen++] = s[j];
+    out[olen++] = '\n';
+    return olen;
 }
 
 int main (int argc, char **argv)
 {
     gos_file_record rec;
-    int n, i, k;
+    unsigned i, j, k;
 
     if (!read_cfg (&rec)) {
         printf ("? no shell.cfg\n");
         return 1;
     }
-    n = collect ();
     if (argc < 2) {
-        for (i = 0; i < n; ++i)
-            print_line (lines[i]);
+        i = 0;
+        while (i < FLEN) {
+            unsigned start, len;
+            while (i < FLEN && (buf[i] == '\n' || buf[i] == '\r'))
+                ++i;
+            start = i;
+            while (i < FLEN && buf[i] != '\n' && buf[i] != '\r')
+                ++i;
+            len = i - start;
+            while (len && sp (buf[start + len - 1])) --len;
+            while (len && sp (buf[start])) ++start, --len;
+            if (!len || buf[start] == '#')
+                continue;
+            for (j = 0; j < len; ++j)
+                printf ("%c", buf[start + j]);
+            printf ("\n");
+        }
         return 0;
     }
     k = 0;
-    for (i = 1; i < argc; ++i) {
-        if (i > 1 && k < (int)sizeof (argbuf) - 1)
+    for (i = 1; i < (unsigned)argc; ++i) {
+        if (i > 1 && k < sizeof (argbuf) - 1)
             argbuf[k++] = ' ';
-        for (; argv[i][0] && k < (int)sizeof (argbuf) - 1; ++argv[i])
-            argbuf[k++] = argv[i][0];
+        for (j = 0; argv[i][j] && k < sizeof (argbuf) - 1; ++j)
+            argbuf[k++] = argv[i][j];
     }
     argbuf[k] = 0;
     {
         char *s = argbuf;
-        unsigned nlen = 0, vlen, j;
+        unsigned nlen = 0, vlen;
         char name[4], value[12], newline[16];
         while (sp (*s)) ++s;
         while (s[nlen] && s[nlen] != '=' && !sp (s[nlen])) ++nlen;
@@ -117,30 +112,48 @@ int main (int argc, char **argv)
         newline[k++] = '=';
         for (j = 0; j < vlen; ++j) newline[k++] = value[j];
         newline[k] = 0;
-        for (i = 0; i < n && !match (lines[i], name, nlen); ++i)
-            ;
-        if (i < n) {
-            for (j = 0; j <= (unsigned)k; ++j) lines[i][j] = newline[j];
-        } else if (n < 4) {
-            for (j = 0; j <= (unsigned)k; ++j) lines[n][j] = newline[j];
-            ++n;
-        } else {
-            printf ("? alias full\n");
-            return 1;
-        }
-        k = 0;
-        for (i = 0; i < n; ++i) {
-            for (j = 0; lines[i][j]; ++j) {
-                if (k >= FLEN - 1) { printf ("? alias full\n"); return 1; }
-                out[k++] = lines[i][j];
+
+        {
+            int olen = 0, found = 0;
+            i = 0;
+            while (i < FLEN) {
+                unsigned start, len;
+                while (i < FLEN && (buf[i] == '\n' || buf[i] == '\r'))
+                    ++i;
+                if (i >= FLEN) break;
+                start = i;
+                while (i < FLEN && buf[i] != '\n' && buf[i] != '\r')
+                    ++i;
+                len = i - start;
+                while (len && sp (buf[start + len - 1])) --len;
+                while (len && sp (buf[start])) ++start, --len;
+                if (!len || buf[start] == '#')
+                    continue;
+                if (same_name (buf + start, len, name, nlen)) {
+                    if (found)
+                        continue;
+                    olen = append_line (olen, newline, (unsigned)k);
+                    found = 1;
+                } else {
+                    olen = append_line (olen, buf + start, len);
+                }
+                if (olen < 0) {
+                    printf ("? alias full\n");
+                    return 1;
+                }
             }
-            if (k >= FLEN) { printf ("? alias full\n"); return 1; }
-            out[k++] = '\n';
-        }
-        while (k < FLEN) out[k++] = '\n';
-        if (kReuWriteAt (&rec, 0, FLEN, out)) {
-            printf ("? alias write\n");
-            return 1;
+            if (!found) {
+                olen = append_line (olen, newline, (unsigned)k);
+                if (olen < 0) {
+                    printf ("? alias full\n");
+                    return 1;
+                }
+            }
+            while (olen < FLEN) out[olen++] = '\n';
+            if (kReuWriteAt (&rec, 0, FLEN, out)) {
+                printf ("? alias write\n");
+                return 1;
+            }
         }
     }
     return 0;

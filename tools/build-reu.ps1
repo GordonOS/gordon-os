@@ -273,8 +273,8 @@ foreach ($t in @($tasks) + @($assets)) {
 # It is plain ASCII text; the shell converts lowercase letters to screen codes when loading.
 $cfgBytes = New-Object System.Collections.Generic.List[byte]
 $cfgBytes.AddRange([IO.File]::ReadAllBytes((Join-Path (Get-Location) 'assets/shell.cfg')))
-while ($cfgBytes.Count -lt 79) { $cfgBytes.Add(0x0A) }
-if ($cfgBytes.Count -gt 79) { Write-Error 'assets/shell.cfg is longer than 79 bytes'; exit 1 }
+while ($cfgBytes.Count -lt 64) { $cfgBytes.Add(0x0A) }
+if ($cfgBytes.Count -gt 64) { Write-Error 'assets/shell.cfg is longer than 64 bytes'; exit 1 }
 Seed-File 'shell.cfg' $cfgBytes.ToArray()
 
 # --- seed every *.bat file from src/batch/ ---

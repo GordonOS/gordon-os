@@ -38,24 +38,13 @@ Non-negotiable for every phase:
   `$1758-$1795`.
 - Libraries: **15 ids in use of 16** (`MAX_LIBS`), **64 of 84** library call
   indices used (20 free), total library budget checked by `check-pool-budget`.
-- C runtime: `stdio.lib` is **1,530 B / 6 pages**, 27 C tasks total **57,182 B** (including the six text utilities and `alias`).
+- C runtime: `stdio.lib` is **1,530 B / 6 pages**, 27 C tasks total **57,125 B** (including the six text utilities and `alias`).
 - Task pool: 115 pages; `basic` is the tightest shipped task at 105 pages
   (margin 10), `musedit` 107 pages (margin 8).
 - Existing reusable infrastructure: `string.lib` (wildcard compare, hex, line
   editor), `fsread.lib`/`fswrite.lib`, `gfx.lib`, `screen.lib`, `sprite.lib`,
   `sprmult.lib`, `fp.lib`, `sid.lib`, `ipc.lib`, `joy.lib`, `mouse.lib`,
   `time.lib`, `overlay.lib`, kernel semaphores and threads.
-
-## Phase 0 - Baseline and order of work
-
-- [x] Confirm `main` release CI (`gates`, `gates-windows`, `build`,
-  `vice-quick`) is green and regenerate `build/size-report.json` against
-  `tools/hardening-baseline.json`.
-- [x] Record the current REU image and task manifest as the starting point for
-  each phase; run `check-reu-current.ps1` and `check-smoke-golden.py` after
-  merging.
-- [x] Keep `docs/plans/future-features.md` updated as steps land, and retire the
-  plan only after all chosen phases are complete.
 
 ## Already covered by existing commands
 
@@ -73,7 +62,7 @@ These capabilities ship today and the roadmap must not duplicate them:
 
 New work below fills concrete gaps rather than re-reporting these views.
 
-## Phase 4 - IPC and synchronization services
+## Phase 1 - IPC and synchronization services
 
 Build on existing `ipc.lib`, its blocking post / `X+$40` waiting pick, the
 kernel semaphores (`SYS_SEMWAIT`/`SYS_SEMSIGNAL`) and threads rather than adding
@@ -97,7 +86,7 @@ duplicate primitives.
 counts, channel ownership conventions are documented, pool usage stays inside
 budget and library call-index capacity remains within 84.
 
-## Phase 5 - Last shared-library id (only if reuse is demonstrated)
+## Phase 2 - Last shared-library id (only if reuse is demonstrated)
 
 Library id 15 is the only free id in the 16-bit `libMask` model. Add a library
 only when at least two shipped tasks need the same non-trivial code and a
@@ -115,7 +104,7 @@ resident/task-local copy would be worse.
 **Acceptance:** two or more real consumers use it, `check-budgets.py` and
 `abi_invariants.py` pass, and no existing task loses required pool margin.
 
-## Phase 6 - Larger architectural projects (separate ABI/format work)
+## Phase 3 - Larger architectural projects (separate ABI/format work)
 
 Treat these as standalone projects with explicit design notes and budgets; do
 not mix them into the incremental phases above.
@@ -132,7 +121,7 @@ not mix them into the incremental phases above.
   `kLibHold`, loader loops and table layout; full task/REU rebuild and budget
   re-baseline. Only pursue when >16 distinct libraries are genuinely needed.
 
-## Phase 7 - Content, demos, BASIC/Prolog and assets
+## Phase 4 - Content, demos, BASIC/Prolog and assets
 
 Low-risk additions that do not touch the OS kernel:
 
@@ -146,11 +135,11 @@ Low-risk additions that do not touch the OS kernel:
 
 ## Recommended order and effort
 
-1. **Phase 4 IPC/synchronization services** - useful for multi-task programs;
+1. **Phase 1 IPC/synchronization services** - useful for multi-task programs;
    requires careful cleanup tests.
-2. **Phase 5 last library id** - only after a concrete reuse case exists.
-3. **Phase 7 content/demos** - safe parallel work when capacity allows.
-4. **Phase 6 architectural projects** - deliberate future decisions, never
+2. **Phase 2 last library id** - only after a concrete reuse case exists.
+3. **Phase 4 content/demos** - safe parallel work when capacity allows.
+4. **Phase 3 architectural projects** - deliberate future decisions, never
    opportunistic additions.
 
 ## Verification checklist for every phase

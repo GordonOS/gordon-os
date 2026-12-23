@@ -46,6 +46,12 @@ def main():
     check("alias command updates an existing alias and lists name=value",
           "ls=dir -h", out)
 
+    sess.cmd("alias w=wait", 3)
+    sess.cmd("alias", 3)
+    out = "\n".join(sess.screen())
+    sess.snap("alias command adds a fifth alias")
+    check("alias command is not limited to four aliases", "w=wait", out)
+
     sess.cmd("runbatch args one two", 3)
     out = "\n".join(sess.screen())
     sess.snap("runbatch args $1 $2")

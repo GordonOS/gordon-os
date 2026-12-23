@@ -63,21 +63,21 @@ ll=dir /w
 ```
 
 Defaults shipped in `shell.cfg` are `ls=dir`, `lsh=dir -h` and `ll=dir /w`;
-one of the four alias slots remains free for a new alias. Aliases in the file
+more aliases fit as long as the file stays within 64 bytes. Aliases in the file
 and in memory use the same syntax.
 
 - Names are 1-3 characters; expansions are up to 11 characters.
-- Up to four aliases are held in the shell instance.
+- There is no fixed entry count; aliases are parsed from the 64-byte `shell.cfg` buffer each command.
 - The leading word of a typed line or a `runbatch` line is replaced by its
   expansion before command dispatch, once per line.
 - Lines beginning with `#`, blank lines, and malformed lines are ignored.
 - The whole file is read into the 80-byte line buffer on each reload, so
-  `shell.cfg` is limited to 79 bytes. If an expansion would make a command line longer than
+  `shell.cfg` is limited to 64 bytes. If an expansion would make a command line longer than
   the line buffer, the original line is left unchanged.
 - `dir` accepts both `/x` and `-x` option spellings, so `dir -h` is the
   hidden-file listing.
 
-The file is plain ASCII text, seeded writable and padded to 79 bytes; edit it
+The file is plain ASCII text, seeded writable and padded to 64 bytes; edit it
 with `edit shell.cfg` on the machine. The shell reloads it at each prompt, so
 changes are visible on the next command. The shell converts lower-case letters
 to screen codes while loading.
@@ -91,11 +91,11 @@ to screen codes while loading.
   existing one. The shell reloads `shell.cfg` at the next prompt, so the change
   is active on the next command.
 - `alias ls=dir -h` shows the update in the following `alias` listing.
-- If all four slots are occupied and the name is new, it prints `? alias full`
+- If the file would exceed 64 bytes, it prints `? alias full`
   and leaves `shell.cfg` unchanged. Malformed input prints
   `? alias name=value`.
 - Comment lines are skipped when loading; `alias.com` rewrites the file with
-  only active `name=value` lines inside the 79-byte limit.
+  only active `name=value` lines inside the 64-byte limit.
 
 ## Batch files and arguments
 
