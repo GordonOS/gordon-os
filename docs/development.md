@@ -528,6 +528,21 @@ in the build: a change to `musedit`'s command tables, its duration model or one 
 generated includes has to fail a pull request, not wait for someone to run the task
 build.
 
+**Hardening and measurement tools** (run by `tools/verify-all.ps1` and the workflows):
+
+| Tool | What it does |
+|---|---|
+| `tools/report-sizes.py` | deterministic kernel/library/C-task size, layout, ABI and toolchain report; writes `build/size-report.json` and compares a baseline |
+| `tools/hardening-baseline.json` | reviewed size/layout ratchet baseline for `check-budgets.py` |
+| `tools/check-budgets.py` | fails on kernel free-space, pool, library, C-task or ABI regression |
+| `tools/gordon_facts.py` | shared parser for kernel headers, jump/library tables, specs and manifest; `--stdout-json` gives PowerShell gates the same facts |
+| `tools/check-layout-consistency.py` | cross-checks task-facing constants, jump entries, C runtime addresses, generated header and libc exports against `build/main.sym` |
+| `tools/gen-doc-facts.py` | fills generated documentation markers, library pool tables and free-run tables |
+| `tools/check-toolchain.py` / `tools/bootstrap-toolchain.ps1` | validates or fetches the pinned KickAssembler/cc65 toolchain; the manual `bootstrap-toolchain` CI job exercises a fresh download/build |
+| `tools/fuzz_host.py` | fixed-seed host parser fuzzing |
+| `tools/verify-all.ps1` | local verification wrapper for gates, builds, report, REU, tests, cycles and optional VICE quick smoke |
+| `tests/test_project.py` | VS Code Testing-sidebar adapter for the same suites |
+
 **Run nightly, and on request.** `.github/workflows/vice.yml` is the end-to-end half:
 it builds the tree, boots the fresh image in VICE under `xvfb-run` and compares the
 screen after each step of `tests/vice/smoke.py` with

@@ -173,3 +173,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./tools/gen-call-inventory.ps1 -Check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  bootstrap-toolchain:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Bootstrap and verify pinned tools from a fresh directory
+        run: |
+          set -eu
+          python -m pip install --disable-pip-version-check py65
+          pwsh -NoProfile -File tools/bootstrap-toolchain.ps1 -ToolsDir temp/bootstrap-tools -Force
+          test -f temp/bootstrap-tools/KickAssembler/KickAss.jar
+          test -x temp/bootstrap-tools/cc65/bin/cl65
+          test -f temp/bootstrap-tools/cc65/lib/none.lib
+          KICKASS_JAR="$PWD/temp/bootstrap-tools/KickAssembler/KickAss.jar"           CC65_DIR="$PWD/temp/bootstrap-tools/cc65/bin"           python tools/check-toolchain.py --strict

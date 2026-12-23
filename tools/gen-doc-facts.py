@@ -208,6 +208,11 @@ def facts_from(rep):
     facts["kernel.top_pockets_sentence"] = ", ".join(
         top_parts[:-1]) + " and " + top_parts[-1] if len(top_parts) > 1 else (
             top_parts[0] if top_parts else "none")
+    free_rows = ["| Size | Range |", "|---:|---|"]
+    for r in sorted(free_runs, key=lambda x: (-int(x["size"]), x["range"])):
+        free_rows.append("| %s B | `$%s` |" % (
+            r["size"], r["range"].replace("-", "-$")))
+    facts["kernel.free_runs_table"] = "\n" + "\n".join(free_rows) + "\n"
     for lib_name in abi["lib_names"]:
         key = lib_name[4:].lower()
         x = lib[key]
