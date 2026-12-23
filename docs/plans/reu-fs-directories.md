@@ -234,7 +234,7 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
   removes only an empty directory. `cd` and `pwd` use the same explicit path
   syntax.
 
-### 4.2 Current directory and path state
+### 4.3 Current directory and path state
 
 - Current directory: a global directory slot (2 bytes, `0 = root`) is the
   simplest fit because existing tasks have no cwd field and most paths are
@@ -259,7 +259,7 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
   (`/gordonos`). Do not let first run in `/music` silently scatter system work
   files across user directories.
 
-### 4.3 Entry-return/API implications
+### 4.4 Entry-return/API implications
 
 - Keep existing flat APIs accepting bare names. Extend `kReuDirEntry` output
   with parent slot and `DIR` flag (using available result bytes) so `dir`,
