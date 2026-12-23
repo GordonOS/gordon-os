@@ -111,8 +111,7 @@ not mix them into the incremental phases above.
 
 - [ ] **REU filesystem directories**: nested paths, path walker and consumer
   updates across shell tasks, host tools and tests. Requires filesystem format
-  and tooling work. Detailed research and phased plan:
-  [reu-fs-directories.md](reu-fs-directories.md).
+  and tooling work.
 - [ ] **IEC/disk filesystem and devices**: real 1541 compatibility and
   blocking-I/O semantics; may require pausing multitasking around serial-bus
   operations.
