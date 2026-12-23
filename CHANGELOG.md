@@ -9,7 +9,40 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twentieth preview.
+Latest release: `v1.2pr` — the twenty-first preview.
+
+---
+
+## v1.2pr — 2026-12-23 (preview release 21)
+
+Everything since `v1.2-preview-18`: the EhBASIC REU bank-start fix, the future
+feature roadmap plan, and the generated README source layout and file tree.
+`ver` still prints `v1.2pr`, `TASK_ABI` is still **9**, kernel free space remains
+273 B across 34 pockets, and `stdio.lib` remains 1,530 B.
+
+**EhBASIC REU fix**
+
+- `fillBlock` now handles a fill beginning at an exact REU bank start (`$0000`):
+  the 16-bit bank-remain calculation previously produced zero, causing
+  `kReuFillReu` to treat the length as 64 KB and `fillBlock` to loop forever.
+  The zero-room case now means a full 64 KB bank and the fill completes across
+  normal bank ends and the >512 KB bank 7-to-8 step.
+- `tests/py65/basic_fill_block.py` covers bank starts, 64 KB crossings, the
+  >512 KB step and multi-chunk fills; the REU programming guide and build
+  documentation were updated; both REU images were re-seeded. `basic` code is
+  now 15,868 B (4 B before a 63rd page), still 62 code pages.
+- task build, REU checks, source/doc gates, cycle ceilings and the local
+  verification wrapper pass.
+
+**Roadmap and documentation**
+
+- `docs/plans/future-features.md` records the phased, kernel-safe feature
+  roadmap, linked from `docs/development.md`.
+- `tools/gen-file-tree.py` maintains README's generated Source Layout table and
+  tracked directory tree; its `-Check` gate runs in `gates.yml` (Ubuntu and
+  Windows), `tools/verify-all.ps1` and the VS Code test adapter.
+- Roadmap correction: shell up/down history and left-arrow completion already
+  ship and are documented as existing behavior.
 
 ---
 
@@ -1206,5 +1239,6 @@ so the tag and the banner agree.
 | `v1.2-preview-16` | 2026-12-22 | Tier 2 C runtime size reduction: lazy shared `stdio.lib` (`printf`/`puts`/`malloc`/`free`, lib 14), generic fixed-ZP allocator, C-source library build path, `libc.spec` aliases and derived `LIB_STDIO` masks, py65 stdio loading, updated docs/tests/inventories and both REU images re-seeded; 20 C task binaries 66,726 -> 40,485 B (-39.3%, -48.6% from baseline); `ver` prints `v1.2pr` |
 | `v1.2-preview-17` | 2026-12-22 | Tier 3 C runtime size reduction: shared charset/syscall/name helpers in `stdio.lib` (1,530 B, 8 entries), compact assembly startup, thread/argv/exit compaction, updated docs/tests/inventories and both REU images re-seeded; 20 C task binaries 40,485 -> 37,128 B (-8.3%, -52.8% from baseline); `ver` prints `v1.2pr` |
 | `v1.2-preview-18` | 2026-12-23 | maintainability and hardening: size/budget ratchet, shared `gordon_facts` parser and JSON view, layout consistency checks, generated doc facts and README file tree, pinned-toolchain validation/bootstrap, loader/ABI/fuzz/eviction/restore/interrupt tests, quick VICE smoke and F5-aligned VICE sessions, hardware checklist, Windows CI gates, VS Code Testing/IntelliSense integration, `kLibHold` high-mask cleanup and documentation sweep; `ver` prints `v1.2pr` |
+| `v1.2-preview-19` | 2026-12-23 | EhBASIC `fillBlock` REU bank-start fix and `basic_fill_block.py` regression; future-features roadmap plan; corrected roadmap history note; generated README source-layout/file tree; both REU images re-seeded; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
