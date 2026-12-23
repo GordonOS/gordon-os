@@ -476,7 +476,9 @@ This corresponds to physical REU address `$51234`.
 > and one at `$80000` lands at `$00000`, which makes the fault look like it depends on the
 > data. Clamp every transfer to the end of its bank and start the next one with its bank
 > written whole. GordonOS clamps at the primitive (`reuDmaRange`, `fsxWriteRange`,
-> `fsxCreateZero`, `reuDma8`) and in `compact`'s move (`cmvBank`); `docs/bugs-archive.md` #244 is
+> `fsxCreateZero`, `reuDma8`) and in `compact`'s move (`cmvBank`); raw
+> `kReuToC64`/`kReuFromC64`/`kReuFillReu` callers must clamp themselves (for example
+> EhBASIC's `fillBlock` clamps `kReuFillReu` at each bank end); `docs/bugs-archive.md` #244 is
 > what one missed clamp did to every file sitting across a 512 KB step.
 
 ---

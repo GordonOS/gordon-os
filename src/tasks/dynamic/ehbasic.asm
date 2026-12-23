@@ -8078,6 +8078,9 @@ fillClamp:
     lda   #0
     sbc   kArg+1
     sta   fioScr+1                     // bank remain hi
+    ora   fioScr                       // room == 0 means addr $0000: a full bank
+    beq   fillDo
+    lda   fioScr+1
     cmp   fioChunk+1
     bcc   fillSetClamp
     bne   fillDo
