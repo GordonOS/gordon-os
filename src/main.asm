@@ -579,8 +579,8 @@ readStrLost:
     .byte 0                     // 1 = the line was left unfinished on losing focus
                                 //   (readstr-resume.inc resumes it)
 readStrMode:
-    .byte 0                     // bit 7 of the max length: the caller wants the
-                                //   line-editor keys (see string.asm)
+    .byte 0                     // bit 7: the caller wants the line-editor keys;
+                                //   bits 0-5: the line's start column (prompt prefix)
 .label kArgBlockEnd = *
 .assert "the switch block starts at kArg ($4000)", kArg, $4000
 .assert "kReadString's state follows kResult", readStrBuf, $4008

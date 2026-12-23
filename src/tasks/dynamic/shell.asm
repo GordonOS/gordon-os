@@ -32,6 +32,10 @@
 //  written: shell.inc asserts it against its highest offset (HDIRI + 2),
 //  so adding an offset without enlarging the buffer fails the build.
 .const SHELL_DATA_SIZE = 255
+// ZP window for the prompt's history/completion state (see shell.inc):
+// $02..$0E -- the scheduler saves/restores it per task instance.
+.const SHELL_ZP_BASE = $02
+.const SHELL_ZP_LEN  = $11
 // Pool geometry (POOL_*) comes from src/kernel/pool.inc, imported by
 // tools/assemble-tasks.asm before this file -- do not redefine here.
 
@@ -46,8 +50,9 @@ shellBinStart:
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word shellEnd - shell              // +5:  code size (code body only)
     .byte SHELL_DATA_SIZE         // +7:  data size (per-instance heap)
-    .byte 0, 0                   // +8:  ZP base, +9: ZP len (dataPtr is
-                                 //      scheduler-saved -- nothing here)
+    .byte SHELL_ZP_BASE, SHELL_ZP_LEN // +8:  ZP base, +9: ZP len
+                                 //      (prompt history/completion state lives there,
+                                 //      scheduler-saved per instance)
     .word (1 << LIB_FSREAD) | (1 << LIB_STRING)  // +10: libMask
     .byte shellNameEnd - shellName // +12: name len
 shellName:

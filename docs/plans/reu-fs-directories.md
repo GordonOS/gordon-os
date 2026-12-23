@@ -488,11 +488,11 @@ Each item is ticked only after its listed validation passes on the
   - `dir [path]` path resolution, parent filtering, `d` marker: `b3cb678`
   - VICE suite `tests/vice/directory-commands.py` passes: `f7e0157`
   - Shell message move to `shell.msg`: `bb24fe3`; shell code 4183 B, 17 pages, 169 B headroom
+  - Shell prompt cwd prefix (`/>`, `/music>`) with ZP-windowed history/completion state (shell ZP $02-$12, 17 bytes) and string.lib line-editor start-column support (readStrMode low bits); shell code 4325 B / 17 pages / 27 B headroom; string.lib 1189 B / 5 pages / 91 B headroom; prompt checks added to `tests/vice/directory-commands.py`, shell-history updated, smoke goldens refreshed; Prolog smoke/query verified.
 - Still pending:
   - Step 2.3 path operands for `attrib`, `del`, `copy`, `rename` (needs shared path splitter/parent-aware FS; cross-directory copy/rename not yet possible via fswrite)
-  - Shell prompt cwd prefix (`/>`, `/music>`) needs extra shell space; next: ZP conversion of shell history/completion fields or move more resident shell strings/commands to REU
   - Step 2.4 path operands for text utilities; Step 2.5 compact/format/fsinfo/fstest directory handling; Step 2.6 remaining docs; Step 3 apps/folders/host tools
-- Kernel free space is 197 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 1105 B/5 pages. Do not break Prolog 39-page window.
+- Kernel free space is 197 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 1105 B/5 pages; `string.lib` 1189 B/5 pages. Do not break Prolog 39-page window.
 
 ### Step 2 - Shell and directory/file commands
 
@@ -594,12 +594,9 @@ Each item is ticked only after its listed validation passes on the
 
 ### Findings: why remaining work is pending
 
-1. **Shell prompt cwd prefix (`/>`, `/music>`)**
-   - Shell has only 169 B code headroom at 17 pages.
-   - Prompt path builder needs: read own `taskCwdLo/Hi`, walk parents with `kReuDirEntry`, reverse/prepend path components into a buffer, print prefix, clear LINEBUF before `kReadString`, and update `shLineOut` redraw so history/completion/wildcard redraw prints the prefix and sets cursor after it (currently `shLineOut` sets cursor column 0 and wipes from column 0).
-   - Do **not** let shell grow to 18 code pages (breaks Prolog). Free space first via ZP conversion and/or relocating resident shell strings/code.
-   - Candidate buffers for prompt: `MSGBUF` (32 B, free at prompt; messages only print during commands), `LINEBUF` (80 B temporary at prompt before reading input), unused pool-listing instance bytes `POOLID`/`POOLPG`/`POOLLEN`/`POOLM`/`POOLRS`/`POOLCUR` (pool command moved to `.com`). Need remeasure sizes after prompt.
-   - Prompt display must handle root as `/` and nested paths without trailing slash, and cap at 30 chars to fit `MSGBUF` including NUL.
+1. **Shell prompt cwd prefix (`/>`, `/music>`) -- implemented**
+   - Shell ZP window now holds history/completion state and prompt scratch; the prompt walks `taskCwdLo/Hi` parents with `kReuDirEntry`, builds into `MSGBUF` (cap 30 chars, `/` fallback), and `shLineOut`/`shRowFix` redraw prefix + line across wraps. `string.lib` saves the entry cursor column in `readStrMode` bits 0-5 so HOME/DEL/mid-line redraw start after the prompt prefix.
+   - Shell remains 17 pages (4325 B code, 27 B headroom); do **not** grow to 18 pages (breaks Prolog). Further shell changes need more ZP conversion or moving resident text/code to the REU.
 
 2. **ZP conversion for shell**
    - Shell header currently `.byte 0, 0` for ZP base/len (`shell.asm`). To use scheduler-saved ZP, declare a window (e.g. base `$02`, length enough for chosen fields) and update header; verify scheduler saves/restores shell ZP like C task windows.
@@ -621,10 +618,8 @@ Each item is ticked only after its listed validation passes on the
 ### Next-session order
 
 1. Read this plan section and `git log --oneline -8`; check `git status`.
-2. Implement safe shell ZP conversion if needed for prompt headroom, one routine group at a time, verifying shell builds at 17 pages.
-3. Implement prompt cwd prefix in shell (initial prompt + `shLineOut` redraw), update VICE smoke goldens; verify quick/full smoke and shell-config.
-4. Add shared path-split helper and implement `attrib`/`del`, then `rename`/`copy` (parent-aware FS as needed), with VICE directory suite coverage.
-5. Continue Steps 2.4, 2.5, 2.6, Step 3; tick checkboxes only after each validation.
+2. Add shared path-split helper and implement `attrib`/`del`, then `rename`/`copy` (parent-aware FS as needed), with VICE directory suite coverage.
+3. Continue Steps 2.4, 2.5, 2.6, Step 3; tick checkboxes only after each validation.
 
 ### Standard validation commands
 

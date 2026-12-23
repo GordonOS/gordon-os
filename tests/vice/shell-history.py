@@ -33,9 +33,12 @@ def main():
     sess = vicetest.Session(args)
     fails = []
 
-    def line():
+    def raw_line():
         lines = [l for l in sess.screen() if l.strip()]
-        return lines[-1].strip() if lines else ""
+        return lines[-1].rstrip() if lines else ""
+
+    def line():
+        return raw_line().strip()
 
     def check(tag, want, got=None):
         got = line() if got is None else got
@@ -64,6 +67,7 @@ def main():
     sess.keys([UP])
     sess.snap("up 1")
     check("up recalls the last line", "me")
+    check("recall keeps the cwd prompt prefix", "/>me", got=raw_line())
 
     sess.keys([UP])
     sess.snap("up 2")
@@ -96,6 +100,7 @@ def main():
     sess.keys(list("run gort") + [ARROW_LEFT])
     sess.snap("complete unique")
     check("the left arrow completes to the file name", "run gortris")
+    check("completion redraws the cwd prompt prefix", "/>run gortris", got=raw_line())
 
     sess.keys([DEL] * 14)
     sess.snap("erased")
@@ -126,8 +131,9 @@ def main():
     sess.keys([UP])
     sess.snap("recall a 45-character line on the bottom row")
     rows = sess.screen()
-    check("recall: the line's first 40 cells are on row 23", "z" * 40, got=rows[23])
-    check("recall: its last 5 cells are on row 24", "zzzzz", got=rows[24])
+    check("recall: the prompt sits at row 23 column 0", "/>", got=rows[23][:2])
+    check("recall: the line's first 38 cells follow the prompt on row 23", "z" * 38, got=rows[23])
+    check("recall: its last 7 cells are on row 24", "zzzzzzz", got=rows[24])
     sess.keys([DOWN])
     sess.snap("back to the empty line from a wrapped recall")
     rows = sess.screen()
@@ -141,7 +147,8 @@ def main():
     sess.keys(list("q" * 45) + [HOME] + ["k"])
     sess.snap("HOME after typing past the bottom row")
     rows = sess.screen()
-    check("HOME goes to the line's real start (row 23)", "kqqq", got=rows[23][:4])
+    check("HOME goes to the line's real start after the prompt (row 23)",
+          "kqqq", got=rows[23][2:6])
     sess.keys([RETURN])
 
     sess.cmd("ver")

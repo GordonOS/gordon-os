@@ -25,6 +25,7 @@ def main():
     out = run("pwd")
     sess.snap("pwd at root")
     check("pwd at root prints /", "/", out)
+    check("root prompt shows the cwd prefix", "/>", out)
 
     out = run("mkdir testdir")
     sess.snap("mkdir testdir")
@@ -42,6 +43,7 @@ def main():
     out = run("pwd")
     sess.snap("pwd in /testdir")
     check("cd changes cwd and pwd prints /testdir", "/testdir", out)
+    check("prompt prefix follows cd into /testdir", "/testdir>", out)
 
     out = run("mkdir sub")
     check("mkdir creates a nested directory", "created", out)
@@ -49,12 +51,15 @@ def main():
     out = run("pwd")
     sess.snap("pwd in /testdir/sub")
     check("pwd prints /testdir/sub", "/testdir/sub", out)
+    check("prompt prefix shows the nested cwd", "/testdir/sub>", out)
 
     out = run("rmdir /testdir/sub")
     sess.snap("rmdir current dir refused")
     check("rmdir refuses the current directory", "? in use", out)
 
-    run("cd /")
+    out = run("cd /")
+    sess.snap("cd back to root")
+    check("prompt prefix returns to / after cd /", "/>", out)
     out = run("rmdir /testdir")
     sess.snap("rmdir non-empty refused")
     check("rmdir refuses a non-empty directory", "? not empty", out)

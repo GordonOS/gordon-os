@@ -34,18 +34,27 @@
 .const MSGREC   = 124    // 5 bytes: kReuOpen's record for `shell.msg` (shellMsgOpen)
 .const MSGBUF   = 129    // 32 bytes: one message slot, read out of the file and
                          //   printed before the next one is read (printMsg)
-//  The prompt line's history and completion (shWsInit &c. at the end of this file).
-.const HISTSCAN = 161    // 1 byte:  which older line the prompt shows (0 = none)
-.const HISTNEXT = 162    // 1 byte:  the ring's next entry to write (0-15)
-.const HISTCNT  = 163    // 1 byte:  entries the ring holds (0-16)
-.const HWSLOT   = 164    // 1 byte:  slot x 16 -- this slot's workspace mid byte
-.const HWSBANK  = 165    // 1 byte:  ...and its bank
-.const HSTART   = 166    // 1 byte:  the completed word's offset in LINEBUF
-.const HTMPV    = 167    // 1 byte:  a count being worked off (cells left to blank)
-.const HMATCHC  = 168    // 1 byte:  directory entries matching the word
-.const HMATCHL  = 169    // 2 bytes: the one matching entry (lo, hi)
-.const HDIRI    = 171    // 2 bytes: the directory entry being read (lo, hi)
-.const POOLCUR  = 173    // 1 byte:  pool listing -- the page whose rows print this pass
+//  The prompt line's history and completion (shWsInit &c. at the end of this
+//  file) live in the task's ZP window ($02-$0D, declared in shell.asm): the
+//  scheduler saves/restores it per instance, so they are direct ZP accesses.
+.const HISTSCAN = SHELL_ZP_BASE + 0   // 1 byte:  which older line the prompt shows (0 = none)
+.const HISTNEXT = SHELL_ZP_BASE + 1   // 1 byte:  the ring's next entry to write (0-15)
+.const HISTCNT  = SHELL_ZP_BASE + 2   // 1 byte:  entries the ring holds (0-16)
+.const HWSLOT   = SHELL_ZP_BASE + 3   // 1 byte:  slot x 16 -- this slot's workspace mid byte
+.const HWSBANK  = SHELL_ZP_BASE + 4   // 1 byte:  ...and its bank
+.const HSTART   = SHELL_ZP_BASE + 5   // 1 byte:  the completed word's offset in LINEBUF
+.const HTMPV    = SHELL_ZP_BASE + 6   // 1 byte:  a count being worked off (cells left to blank)
+.const HMATCHC  = SHELL_ZP_BASE + 7   // 1 byte:  directory entries matching the word
+.const HMATCHL  = SHELL_ZP_BASE + 8   // 2 bytes: the one matching entry (lo, hi)
+.const HDIRI    = SHELL_ZP_BASE + 10  // 2 bytes: the directory entry being read (lo, hi)
+// Prompt cwd prefix builder scratch (shPromptBuild): the ZP window now also
+// covers them.
+.const PSLOT    = SHELL_ZP_BASE + 12  // 2 bytes: directory slot being walked
+.const PTR      = SHELL_ZP_BASE + 14  // 2 bytes: prefix write pointer in MSGBUF
+.const PCOUNT   = SHELL_ZP_BASE + 16  // 1 byte:  prefix path length (no '>')
+// The freed instance-buffer gap 161-173 holds the 12-byte name scratch for the
+// directory-entry read the prefix builder walks (161..172).
+.const PNAME    = 161                 // 12 bytes: one entry name
 //  Shell config: raw shell.cfg snapshot and runbatch arguments.
 .const ARG_TAB   = 174   // 2 entries x 8 bytes: batch args ($1, $2)
 .const ARG_SZ    = 8
@@ -160,9 +169,9 @@ shellKeepScreen:
 shellMain:
     jsr shAliasLoad             // load shell.cfg aliases once
     jsr shWsInit                // this slot's REU workspace, for the history ring
-    ldy #HISTSCAN
     lda #0
-    sta (dataPtr),y             // no remembered line
+    sta HISTSCAN                // no remembered line
+    jsr shPrompt                // show the cwd prompt prefix
 shRead:
     // kPtr = dataPtr + LINEBUF (pointer to line buffer)
     lda #LINEBUF
@@ -1893,12 +1902,10 @@ shWsInit:
     asl
     asl
     asl                         // slot x 16 IS the mid byte of slot x REU_WS_SIZE
-    ldy #HWSLOT
-    sta (dataPtr),y
+    sta HWSLOT
     lda #REU_WS_BANK
     adc #0                      // the shift's carry: slots past 15 are in the next bank
-    ldy #HWSBANK
-    sta (dataPtr),y
+    sta HWSBANK
     rts
 
 // --- shHistAddr -- A = a ring entry (0-15) -> kArg..kArg+2 = its REU address ---
@@ -1908,13 +1915,11 @@ shWsInit:
 //  Clobbers A, Y. X preserved.
 shHistAddr:
     sta kArg
-    ldy #HWSLOT
-    lda (dataPtr),y
+    lda HWSLOT
     clc
     adc kArg
     sta kArg+1
-    ldy #HWSBANK
-    lda (dataPtr),y
+    lda HWSBANK
     adc #0
     sta kArg+2
     rts
@@ -1924,8 +1929,7 @@ shHistAddr:
 //  free at the prompt) and compared up to the NUL the two share.
 //  Clobbers A, X, Y, kPtr, kArg..kArg+4, kArg+6, kArg+7.
 shHistSame:
-    ldy #HISTNEXT
-    lda (dataPtr),y
+    lda HISTNEXT
     sec
     sbc #1
     and #15
@@ -1980,15 +1984,13 @@ shHsRts:
 //  bytes behind it are stale and every reader stops at the null.
 //  Clobbers A, X, Y, kPtr, kArg..kArg+4.
 shHistPush:
-    ldy #HISTCNT
-    lda (dataPtr),y
+    lda HISTCNT
     beq shHpStore               // an empty ring repeats nothing
     jsr shHistSame              // Z=1: the line is the newest entry already
     bne shHpStore
     rts                         // keep one copy: nothing to store
 shHpStore:
-    ldy #HISTNEXT
-    lda (dataPtr),y
+    lda HISTNEXT
     jsr shHistAddr              // kArg = that entry
     lda #LINEBUF
     jsr scrPtr                  // kPtr = dataPtr + LINEBUF
@@ -2001,15 +2003,13 @@ shHpStore:
     clc
     adc #1
     and #15
-    ldy #HISTNEXT
-    sta (dataPtr),y             // the ring's next entry
-    ldy #HISTCNT
-    lda (dataPtr),y
+    sta HISTNEXT                // the ring's next entry
+    lda HISTCNT
     cmp #16
     bcs shHpDone                // full: it holds 16
     clc
     adc #1
-    sta (dataPtr),y
+    sta HISTCNT
 shHpDone:
     rts
 
@@ -2035,30 +2035,157 @@ shHsEmpty:
     sta (dataPtr),y             // the prompt with nothing on it
     jmp shLineOut
 
+// --- shPrompt -- show the cwd prompt prefix ("/music>") at the cursor ---
+//  The path walks up from this task's cwd slot (taskCwdLo/Hi) through each
+//  entry's parent (kReuDirEntry) and is written backwards into MSGBUF so the
+//  forward order comes out right. A path past 30 characters falls back to "/".
+//  Clobbers A, X, Y, kPtr, kArg..kArg+7.
+shPrompt:
+    jsr shPromptBuild
+// --- shPromptPrint -- print the built prefix in MSGBUF, cursor after '>' ---
+shPromptPrint:
+    lda PTR
+    sta kPtr
+    lda PTR+1
+    sta kPtr+1
+    jsr kPrintString
+    lda #'>'
+    jmp kPrintChar
+
+// --- shPromptBuild -- build the cwd prefix into MSGBUF; PCOUNT = path length ---
+shPromptBuild:
+    lda #0
+    sta PCOUNT
+    lda #MSGBUF+31
+    jsr scrPtr                  // kPtr = MSGBUF's last cell for the NUL
+    ldy #0
+    lda #0
+    sta (kPtr),y
+    lda kPtr
+    sta PTR
+    lda kPtr+1
+    sta PTR+1                   // PTR walks backwards from the NUL
+    ldx curTask
+    lda taskCwdLo,x
+    sta PSLOT
+    lda taskCwdHi,x
+    sta PSLOT+1
+spbWalk:
+    lda PSLOT
+    ora PSLOT+1
+    beq spbRoot                 // slot 0: root reached
+    lda #PNAME
+    jsr scrPtr                  // kPtr = the name scratch
+    ldx PSLOT+1
+    lda PSLOT
+    jsr kReuDirEntry
+    bcs spbFail                 // broken chain: fall back to "/"
+    lda kArg+6
+    sta PSLOT
+    lda kArg+7
+    sta PSLOT+1                 // continue with the parent
+    ldy #0
+spbLen:
+    lda (kPtr),y
+    beq spbLenDone
+    iny
+    bne spbLen
+spbLenDone:
+spbCopy:
+    dey
+    lda (kPtr),y
+    jsr shPromptPut
+    bcs spbFail
+    tya
+    bne spbCopy
+    lda #'/'
+    jsr shPromptPut
+    bcs spbFail
+    jmp spbWalk
+spbRoot:
+    lda PCOUNT
+    bne spbDone
+    lda #'/'
+    jsr shPromptPut
+    bcc spbDone
+spbFail:
+    // too long or a broken chain: reset and show root
+    lda #MSGBUF+31
+    jsr scrPtr
+    ldy #0
+    lda #0
+    sta (kPtr),y
+    lda kPtr
+    sta PTR
+    lda kPtr+1
+    sta PTR+1
+    lda #0
+    sta PCOUNT
+    lda #'/'
+    jsr shPromptPut
+spbDone:
+    rts
+
+// --- shPromptPut -- prepend one character to the prefix being built ---
+//  In: A = character. PTR moves one cell left and the character is stored
+//  there. Fails (C=1) past 30 characters. Preserves Y; clobbers A, X.
+shPromptPut:
+    pha
+    tya
+    pha
+    lda PCOUNT
+    cmp #30
+    bcs spbPutBad
+    inc PCOUNT
+    lda PTR
+    bne spbPutDec
+    dec PTR+1
+spbPutDec:
+    dec PTR
+    ldy #0
+    pla
+    tax
+    pla
+    sta (PTR),y
+    txa
+    tay
+    clc
+    rts
+spbPutBad:
+    pla
+    pla
+    sec
+    rts
+
 // --- shLineOut -- draw LINEBUF on the prompt line, then resume the prompt ---
-//  Wipes the cells the line occupies now (readStrLen: the editor keeps it equal
-//  to what is on screen), so recalling a shorter line does not leave a tail.
-//  readStrLen and readStrPos then become the new line's length.
+//  Wipes the prefix and the cells the line occupies now (readStrLen: the editor
+//  keeps it equal to what is on screen), so recalling a shorter line does not
+//  leave a tail, then redraws the prefix and the new line with the cursor after
+//  it. readStrLen and readStrPos then become the new line's length.
 //  Entered by jmp and leaves through shRead, never an rts: the prompt's own frame
 //  was popped when kReadString returned.
 //  Clobbers A, X, Y, kPtr, kArg.
 shLineOut:
     lda readStrLen              // the cells the line on screen took
-    pha                         // ...kept for shRowFix after the wipe
-    ldy #HTMPV
-    sta (dataPtr),y
+    pha                         // ...kept across the prefix build
+    jsr shPromptBuild           // PCOUNT = prefix path length, MSGBUF = path
+    pla
+    clc
+    adc PCOUNT
+    adc #1                      // plus the '>' cell
+    pha                         // old total cells from column 0, for shRowFix
+    sta HTMPV
     ldx #0
     ldy readStrStartRow
     jsr kSetCursor              // the line's first cell
 shLoWipe:
-    ldy #HTMPV
-    lda (dataPtr),y
+    lda HTMPV
     beq shLoDraw
     sec
     sbc #1
-    sta (dataPtr),y             // one cell left to blank
+    sta HTMPV                   // one cell left to blank
     lda #$20
-    jsr kPrintChar              // blank one cell of the old line
+    jsr kPrintChar              // blank one cell of the old prompt/line
     jmp shLoWipe
 shLoDraw:
     pla
@@ -2066,6 +2193,7 @@ shLoDraw:
     ldx #0
     ldy readStrStartRow
     jsr kSetCursor              // back to the first cell
+    jsr shPromptPrint           // the prefix, cursor after '>'
     lda #LINEBUF
     jsr scrPtr                  // kPtr = the line
     jsr kStrlen                 // A = the new line's length
@@ -2073,62 +2201,65 @@ shLoDraw:
     sta readStrPos              // the cursor is after it
     jsr kPrintString            // the line, the cursor left after it
     lda readStrLen
+    clc
+    adc PCOUNT
+    adc #1
     jsr shRowFix                // ...and so may the line
     jmp shRead                  // on screen: resume the prompt
 
 // --- shRowFix -- follow the prompt line up when a print scrolled the screen ---
-//  In: A = the cells just printed from column 0 of readStrStartRow (0-79). They
-//  end on that row, or on the next one from 40 on; a wrap off the scroll region's
-//  last row scrolls the region up and leaves the cursor on that row (wrapClamp),
-//  so a cursor one row short of where the print ends means the line's first row
-//  moved up with the screen. string.lib's editor does the same (slrPutChar).
-//  Clobbers A, X.
+//  In: A = the cells just printed from column 0 of readStrStartRow. The print
+//  crosses floor(A/40) rows; a wrap off the scroll region's last row scrolls the
+//  region up and leaves the cursor on that row (wrapClamp), so the line's first
+//  row is always cursorRow minus the rows crossed. string.lib's editor does the
+//  same (slrPutChar).
+//  Clobbers A, X, PSLOT.
 shRowFix:
-    ldx readStrStartRow
+    ldx #0
+shRfLoop:
     cmp #40
-    bcc shRfRow                 // under 40 cells: no row crossed
-    inx                         // the print crossed onto the next row
-shRfRow:
-    cpx cursorRow
-    beq shRfRts                 // it ends where it should: nothing scrolled
-    dec readStrStartRow         // the region scrolled under the line
-shRfRts:
+    bcc shRfSet                 // under 40 cells: no row crossed
+    sec
+    sbc #40
+    inx
+    bne shRfLoop
+shRfSet:
+    stx PSLOT
+    lda cursorRow
+    sec
+    sbc PSLOT
+    bcs shRfStore
+    lda #0
+shRfStore:
+    sta readStrStartRow
     rts
 
 // --- shPrev -- up-arrow: the next older line ---
 shPrev:
-    ldy #HISTSCAN
-    lda (dataPtr),y
-    ldy #HISTCNT
-    cmp (dataPtr),y             // shown vs stored
+    lda HISTSCAN
+    cmp HISTCNT                 // shown vs stored
     bcs shNoChange              // the oldest is already showing
-    ldy #HISTSCAN
-    lda (dataPtr),y
+    lda HISTSCAN
     clc
     adc #1
-    sta (dataPtr),y             // one line further back
-    ldy #HISTNEXT
-    lda (dataPtr),y
-    ldy #HISTSCAN
+    sta HISTSCAN                // one line further back
+    lda HISTNEXT
     sec
-    sbc (dataPtr),y             // next - shown = the entry to show
+    sbc HISTSCAN                // next - shown = the entry to show
     and #15
     jsr shHistShow
     jmp shRead
 // --- shNext -- down-arrow: the next newer line, then the empty line again ---
 shNext:
-    ldy #HISTSCAN
-    lda (dataPtr),y
+    lda HISTSCAN
     beq shNoChange              // a fresh line is already showing
     sec
     sbc #1
-    sta (dataPtr),y
+    sta HISTSCAN
     beq shHsEmptyLine
-    ldy #HISTNEXT
-    lda (dataPtr),y
-    ldy #HISTSCAN
+    lda HISTNEXT
     sec
-    sbc (dataPtr),y
+    sbc HISTSCAN
     and #15
     jsr shHistShow
     jmp shRead
@@ -2165,8 +2296,7 @@ shComStart:
     ldy #0
 shComHaveWord:
     tya
-    ldy #HSTART
-    sta (dataPtr),y             // where the word starts, for the splice
+    sta HSTART                  // where the word starts, for the splice
     clc
     adc kPtr
     sta kPtr
@@ -2191,21 +2321,15 @@ shComStar:
     lda #0
     sta (srcPtr),y
     lda #0
-    ldy #HMATCHC
-    sta (dataPtr),y             // matches so far
-    ldy #HDIRI+1
-    sta (dataPtr),y             // index hi
+    sta HMATCHC                 // matches so far
+    sta HDIRI+1                 // index hi
     lda #1
-    ldy #HDIRI
-    sta (dataPtr),y             // index lo -- entry 0 is the allocator's
+    sta HDIRI                   // index lo -- entry 0 is the allocator's
 shComScan:
     lda #MSGBUF+16
     jsr scrPtr                  // kPtr = dataPtr + MSGBUF+16
-    ldy #HDIRI+1
-    lda (dataPtr),y
-    tax                         // X = index hi
-    ldy #HDIRI
-    lda (dataPtr),y             // A = index lo
+    ldx HDIRI+1                 // X = index hi
+    lda HDIRI                   // A = index lo
     jsr kReuDirEntry            // C=1: past the end, or an empty slot
     bcs shComNext
     lda kArg+2
@@ -2217,52 +2341,41 @@ shComScan:
     jsr srcPtrAt                // srcPtr = dataPtr + MSGBUF
     jsr kStrcmp                 // Z=1: the name matches
     bne shComNext
-    ldy #HMATCHC
-    lda (dataPtr),y
+    lda HMATCHC
     clc
     adc #1
-    sta (dataPtr),y
+    sta HMATCHC
     cmp #2
     bne shComOne                // still the only match
     jmp shComBail
 shComOne:
     // remember it: the count stays 1, so the entry is the answer
-    ldy #HDIRI
-    lda (dataPtr),y
-    ldy #HMATCHL
-    sta (dataPtr),y
-    ldy #HDIRI+1
-    lda (dataPtr),y
-    ldy #HMATCHL+1
-    sta (dataPtr),y
+    lda HDIRI
+    sta HMATCHL
+    lda HDIRI+1
+    sta HMATCHL+1
 shComNext:
-    ldy #HDIRI
-    lda (dataPtr),y
+    lda HDIRI
     clc
     adc #1
-    sta (dataPtr),y
+    sta HDIRI
     bcc shComScan
-    ldy #HDIRI+1
-    lda (dataPtr),y
+    lda HDIRI+1
     clc
     adc #1
-    sta (dataPtr),y
+    sta HDIRI+1
     cmp #2
     beq shComFound              // the whole directory has been read
     jmp shComScan
 shComFound:
-    ldy #HMATCHC
-    lda (dataPtr),y
+    lda HMATCHC
     cmp #1
     bne shComBail              // none, or several: the line stays as it is
     // the one match is the entry HMATCHL holds: read its name and splice it in
     lda #MSGBUF+16
     jsr scrPtr                  // kPtr = dataPtr + MSGBUF+16
-    ldy #HMATCHL+1
-    lda (dataPtr),y
-    tax
-    ldy #HMATCHL
-    lda (dataPtr),y
+    ldx HMATCHL+1
+    lda HMATCHL
     jsr kReuDirEntry
     bcs shComBail              // cannot happen: it was just read
     lda #MSGBUF+16
@@ -2283,13 +2396,11 @@ shComNameLen:
     bne shComNameLen
 shComFit:
     tya                         // the name's length after the strip
-    ldy #HSTART
     clc
-    adc (dataPtr),y             // where the completed line would end
+    adc HSTART                  // where the completed line would end
     cmp #80
     bcs shComBail               // past the 79-character line: leave it as it is
-    ldy #HSTART
-    lda (dataPtr),y
+    lda HSTART
     clc
     adc #LINEBUF                // the word's offset in the instance buffer
     clc

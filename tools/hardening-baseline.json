@@ -882,8 +882,8 @@
       "fixups": 118
     },
     "string": {
-      "code_bytes": 1172,
-      "code_headroom_bytes": 108,
+      "code_bytes": 1189,
+      "code_headroom_bytes": 91,
       "code_pages": 5,
       "entries": [
         "kStrlen",

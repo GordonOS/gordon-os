@@ -235,7 +235,7 @@
 .const readStrPos        = $400C
 .const readStrStartRow   = $400D
 .const readStrLost       = $400E   // 1 = the line was left unfinished on losing focus
-.const readStrMode       = $400F   // bit 7 of maxLen = the editor keys are wanted
+.const readStrMode       = $400F   // bit 7 = the editor keys are wanted; bits 0-5 = line start column
 
 // --- screen.lib's view of the kernel (kShareScreen and the other screen calls) ---
 //  Asserted in main.asm like the line editor's list above.

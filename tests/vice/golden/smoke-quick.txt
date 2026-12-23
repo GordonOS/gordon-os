@@ -2,13 +2,13 @@
                                     ?
    gordonOS v1.2pr
    shell ?1?
+   />
 == ver
-   gordonOS v1.2pr
    shell ?1?
-   ver
+   />ver
    gordonOS v1.2pr
+   />
 == dir *.com
-   mtest.com   r $077d
    mouse.com   r $01e7
    ovltest.com r $06d3
    mkdir.com   r $0229
@@ -16,12 +16,12 @@
    cd.com      r $01f7
    pwd.com     r $020c
    55 file(s) $b3efe6 free
+   />
 == fsinfo
-   55 file(s) $b3efe6 free
-   fsinfo
+   />fsinfo
    FS active  banks:$0100 size:$b3efe6
+   />
 == hello a b
-   fib(2) = 1
    fib(3) = 2
    fib(4) = 3
    fib(5) = 5
@@ -31,8 +31,8 @@
    fib(9) = 34
    argc=3 ?hello? ?a? ?b?
    malloc'd 300 bytes
+   />
 == covl
-   covl: C overlays from overlay.lib
    covl: init ok
    covl: busy returns 2 (want 2)
    covl: overlay 0 = 42 (want 42)
@@ -40,8 +40,8 @@
    covl: overlay 0 again = 42 (want 42)
    covl: enter(2) refused err=3 (want 3)
    covl: done
+   />
 == cfp
-   2*3=6.00
    3/2=1.50
    2-3=-1.00
    pi=3.14159
@@ -49,29 +49,30 @@
    -pi trunc=-3
    cmp(3,2) > 0
    cfp: done
+   />
 == ps after C demos
-   cfp: done
-   ps
+   />ps
    id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
+   />
 == run sprdemo
 == shell after the F-key
-   id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
-   run sprdemo
+   />run sprdemo
+   />
 == kill 2
-   02 001 $6400 ps
-   run sprdemo
-   kill 2
+   />run sprdemo
+   />kill 2
    killed 2 (sprdemo)
+   />
 == ps after the kill
-   killed 2 (sprdemo)
-   ps
+   />ps
    id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
+   />
