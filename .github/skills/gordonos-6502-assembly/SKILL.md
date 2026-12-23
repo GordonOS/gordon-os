@@ -28,7 +28,9 @@ authoritative here; the repository's own rules and source are.
    - `docs/c-vs-assembly.md` -- choosing C vs assembly, cc65 optimisation and the
      measured sprite-demo case study.
    - `docs/library-call-inventory.md` / `docs/lib-*.md` -- library contracts.
-   - `docs/development.md` -- build scripts, verification gates and VICE workflow.
+   - `docs/development.md` -- build scripts, verification gates, generated facts and
+     VICE workflow; `docs/lib-overlay.md` for overlay contracts.
+   - `tests/README.md` -- py65/VICE test layout and the VS Code Testing view.
 3. If hardware or VICE behaviour matters, check the documentation or the relevant
    source/disassembly (Rule 9). Do not guess.
 
@@ -167,7 +169,11 @@ authoritative here; the repository's own rules and source are.
 
 - Build the kernel with `tools/build-kernel.ps1`, tasks with `tools/build-tasks.ps1`,
   and test with the relevant `tests/py65/*.py` or `tools/verify-map.ps1`. Use
-  `tools/kick.ps1` so failed `.assert`s fail the build.
+  `tools/kick.ps1` so failed `.assert`s fail the build. `tools/verify-all.ps1` runs
+  the local gate sequence; the VS Code Testing sidebar discovers
+  `tests/test_project.py` (build, source gates, C/py65 tests and optional VICE quick
+  smoke). Use `tools/report-sizes.py`/`check-budgets.py` for size/ABI changes and
+  `gen-doc-facts.py -Check` after documentation changes.
 - Do not pipe a build or gate through `Select-Object -First N`: it can kill the build
   half-way and hide the exit code. Run gates unpiped when checking status.
 - Rebuild affected task binaries and REU images (`tools/build-reu.ps1`) after changes;
