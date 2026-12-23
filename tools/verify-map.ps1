@@ -28,7 +28,12 @@ $out = & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSS
 # --- asserts ---
 $madeLine = ($out -split "`n" | Where-Object { $_ -match 'Made\s+(\d+)\s+asserts\s*,\s*(\d+)\s+failed' } | Select-Object -First 1)
 if ($madeLine) { Write-Host ("build: {0}" -f $madeLine.Trim()) }
-else { Write-Host 'build: ASSERTS LINE NOT FOUND'; }
+else {
+    Write-Host 'build: ASSERTS LINE NOT FOUND'
+    Write-Host '--- build-kernel output ---'
+    Write-Host $out
+    Write-Host '--- end build-kernel output ---'
+}
 $assertsMade = 0; $assertsFailed = -1
 if ($madeLine -match 'Made\s+(\d+)\s+asserts\s*,\s*(\d+)\s+failed') {
     $assertsMade = [int]$Matches[1]; $assertsFailed = [int]$Matches[2]
