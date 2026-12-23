@@ -15,9 +15,9 @@
    mtest.com   r $077d
    mouse.com   r $01e7
    ovltest.com r $06d3
-   48 file(s) $b3efe6 free
+   51 file(s) $b3efe6 free
 == fsinfo
-   48 file(s) $b3efe6 free
+   51 file(s) $b3efe6 free
    fsinfo
    FS active  banks:$0100 size:$b3efe6
 == hello a b

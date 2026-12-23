@@ -89,7 +89,7 @@ ordinary cc65 C and compiled on the host into the same relocatable binary as any
 task — every kernel entry, every library call row and every syscall is bound in C, the
 runtime converts ASCII to the screen's character set at the I/O edge, and a printing
 `hello` is 11 code pages with a hand-written 6502 `printf`. It supports every library and
-kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->26<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
+kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
 plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair of `sprdemo` clones; the guide is [c.md](c.md) and the complete language and API reference is
 [c-reference.md](c-reference.md); the C-versus-assembly speed/size case study and cc65
 optimisation notes are in [c-vs-assembly.md](c-vs-assembly.md). There is no compiler on the
@@ -346,14 +346,14 @@ See [lib-gfx.md](lib-gfx.md).
 The shell boots as a task and gives you line editing, cursor keys, mid-line editing
 and a blinking block cursor.
 
-Shell built-ins (12): `help`, `cls`, `run`, `view`, `exit`, `fsinfo`, `print`,
-`runbatch`, `pool`, `ver`, `me`, `wait`.
+Shell built-ins (10): `help`, `cls`, `run`, `view`, `exit`, `print`,
+`runbatch`, `ver`, `me`, `wait`.
 
 Command tasks (each a `.com` that runs on the shell's screen and exits):
 `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`,
 `rename`, `copy`, `del`, `attrib`, `compact`, `banner`, `sidrst`, `blink`, `keyrpt`, `speed`,
 `mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest`, `crash`, `poolchk`,
-`more`, `hex`, `grep`, `wc`, `sum`, `manual` — 34 in the image.
+`more`, `hex`, `grep`, `wc`, `sum`, `manual`, `pool`, `fsinfo`, `alias` — 37 in the image.
 
 `edit` is the full-screen text editor: 25×40, insert/overwrite, two-way scrolling with
 content-aware cursor movement, mark/copy/cut/paste, undo and redo (STOP+U / STOP+R), and

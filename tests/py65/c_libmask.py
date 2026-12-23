@@ -63,6 +63,7 @@ EXPECT = {
     "wc":      ["SCREEN", "FSREAD", "STDIO"],
     "sum":     ["SCREEN", "FSREAD", "STDIO"],
     "manual":  ["SCREEN", "FSREAD", "STDIO"],
+    "alias":   ["SCREEN", "FSREAD", "FSWRITE", "STDIO"],
 }
 
 seen = 0

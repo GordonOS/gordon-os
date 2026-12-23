@@ -88,8 +88,11 @@ dirArgSk:
     bne dirArgSk
 dirArgTok:                      // A = first char of token
     cmp #'/'
+    beq dirArgOpt
+    cmp #'-'
     bne dirArgPat
-    inx                         // char after '/'
+dirArgOpt:
+    inx                         // char after '/' or '-'
     lda cmdArgsBuf,x
     cmp #'w'
     beq dirArgOptW

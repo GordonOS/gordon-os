@@ -269,6 +269,13 @@ foreach ($t in @($tasks) + @($assets)) {
     }
     Seed-File $t.name ([IO.File]::ReadAllBytes($path)) ($t.name -like '*.fnt') -ReadOnly
 }
+# Shell aliases are user-editable on the machine, so shell.cfg is seeded writable.
+# It is plain ASCII text; the shell converts lowercase letters to screen codes when loading.
+$cfgBytes = New-Object System.Collections.Generic.List[byte]
+$cfgBytes.AddRange([IO.File]::ReadAllBytes((Join-Path (Get-Location) 'assets/shell.cfg')))
+while ($cfgBytes.Count -lt 79) { $cfgBytes.Add(0x0A) }
+if ($cfgBytes.Count -gt 79) { Write-Error 'assets/shell.cfg is longer than 79 bytes'; exit 1 }
+Seed-File 'shell.cfg' $cfgBytes.ToArray()
 
 # --- seed every *.bat file from src/batch/ ---
 # Each file is seeded under its own filename, so you can add as many batch

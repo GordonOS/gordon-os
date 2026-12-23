@@ -465,6 +465,9 @@ Type commands and press RETURN. The shell supports cursor keys (← → HOME), m
 
 ---
 
+For a full shell reference, including `shell.cfg` aliases, batch arguments and
+argument/wildcard rules, see [shell.md](shell.md).
+
 ## Commands
 
 ### `help`
@@ -1040,12 +1043,12 @@ and returns to the prompt immediately. The other utility words (`ps`,
 `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`,
 `setfont`, `banner`, `rename`, `copy`, `del`, `compact`, `sidrst`, `speed`,
 `blink`, `keyrpt`, `fstest`, `crash`, `poolchk`, `more`, `hex`, `grep`, `wc`,
-`sum`, `manual`) are **commands** (`.com`) — the shell loads each
+`sum`, `manual`, `pool`, `fsinfo`, `alias`) are **commands** (`.com`) — the shell loads each
 one, waits for it to finish, then re-enters the prompt. `pool` (built
 into the shell) prints the task-pool map. Commands share the shell's screen and read
 their arguments from `cmdArgsBuf`. `help`, `cls`, `view`, `run`,
 `runbatch`, `exit`, `print`, `fsinfo`, `pool`,
-`ver`, `me` and `wait` are
+`ver`, `me`, `wait` and `alias` are
 built into the shell itself (no file is loaded). See
 [`programmers-guide.md`](programmers-guide.md) for how to write each
 kind.

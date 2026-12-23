@@ -157,6 +157,18 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/ps.asm"
 
+// --- fsinfo - filesystem summary (moved out of the shell) ---
+.segmentdef fsinfoOut [outBin="../tasks-out/temp/fsinfo." + variant + ".bin"]
+.segment fsinfoOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/fsinfo.asm"
+
+// --- pool - pool map listing (moved out of the shell) ---
+.segmentdef poolOut [outBin="../tasks-out/temp/pool." + variant + ".bin"]
+.segment poolOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/pool.asm"
+
 // --- dir ---
 .segmentdef dirOut [outBin="../tasks-out/temp/dir." + variant + ".bin"]
 .segment dirOut

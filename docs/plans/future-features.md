@@ -38,7 +38,7 @@ Non-negotiable for every phase:
   `$1758-$1795`.
 - Libraries: **15 ids in use of 16** (`MAX_LIBS`), **64 of 84** library call
   indices used (20 free), total library budget checked by `check-pool-budget`.
-- C runtime: `stdio.lib` is **1,530 B / 6 pages**, 26 C tasks total **51,760 B** (including the six text utilities).
+- C runtime: `stdio.lib` is **1,530 B / 6 pages**, 27 C tasks total **57,182 B** (including the six text utilities and `alias`).
 - Task pool: 115 pages; `basic` is the tightest shipped task at 105 pages
   (margin 10), `musedit` 107 pages (margin 8).
 - Existing reusable infrastructure: `string.lib` (wildcard compare, hex, line
@@ -133,19 +133,24 @@ history (16 lines in this slot's REU workspace) and left-arrow completion
 already ship and are covered by `tests/vice/shell-history.py`; extend them only
 where a concrete gap remains.
 
-- [ ] Add shell aliases or variables with a small on-machine configuration file
-  in the REU filesystem; keep `boot.bat` compatible.
-- [ ] Extend `runbatch` scripting with useful deterministic constructs
-  (arguments, conditions, waits or subroutines) while preserving existing batch
-  files and `boot.bat`.
-- [ ] Improve argument/wildcard handling for commands where the shell currently
-  leaves ambiguity; keep quoting and screen-code semantics documented.
-- [ ] Test every shell change through the scripted VICE shell sessions and add
-  py65 shell-path tests where the shell exposes deterministic routines.
+- [x] Add shell aliases from a small editable `shell.cfg` in the REU filesystem
+  (up to four aliases, leading-word expansion), with default `ls`, `lsh` and
+  `ll` aliases and an on-the-fly `alias.com name=value` command; keeping
+  `boot.bat` compatible; detailed usage in [shell.md](../shell.md). `pool`,
+  `fsinfo` and `alias` are `.com` tasks so the shell stays at its original 17
+  code pages and Prolog's 39-page contiguous allocation continues to fit.
+- [x] Extend `runbatch` with up to two arguments exposed as `$1` and `$2`,
+  preserving existing batch files and `boot.bat`. Conditionals, waits and
+  subroutines are deliberately not added, to keep the shell small.
+- [x] Document the raw-argument and command-side wildcard contract in
+  [shell.md](../shell.md); existing command behavior is preserved.
+- [x] Cover aliases and batch arguments in `tests/vice/shell-config.py`.
 
-**Acceptance:** existing shell scripts and `boot.bat` behave unchanged; new
-features are documented in `docs/quick-start.md`/`docs/features.md` and covered
-by VICE goldens or focused tests.
+**Acceptance:** existing shell scripts and `boot.bat` behave unchanged; shell
+details are documented in `docs/shell.md` (linked from `docs/quick-start.md`)
+and covered by `tests/vice/shell-config.py`. The shell grew from 4,324 B / 17
+code pages to 5,520 B / 22 pages (live footprint 29/115 pages, margin 86),
+with no resident kernel change.
 
 ## Phase 4 - IPC and synchronization services
 

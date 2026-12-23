@@ -54,7 +54,7 @@ like any other task, swapping out what does not fit and restoring it when Prolog
 the same relocatable binary as an assembly task: every kernel entry, every library call and
 every syscall is bound, the runtime converts ASCII to the screen's character set at the I/O
 edge, and a hand-written 6502 `printf` keeps `hello` at 11 code pages. It supports every library
-and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->26<!-- END GENERATED:c.task_count_title --> C tasks ship: one per library, the `cthread` thread demo, the `csprdm1`/`csprdm2` pair, and the `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities — the straight and optimised C clones of `sprdemo`. See
+and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship: one per library, the `cthread` thread demo, the `csprdm1`/`csprdm2` pair, the `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities and `alias` — the straight and optimised C clones of `sprdemo`. See
 **[docs/c.md](docs/c.md)** for the guide and **[docs/c-reference.md](docs/c-reference.md)**
 for the complete language and API reference; **[docs/c-vs-assembly.md](docs/c-vs-assembly.md)**
 has the measured C-versus-assembly comparison and cc65 optimisation notes. There is no
@@ -112,7 +112,7 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
 - **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them, [`dungeon`](docs/dungeon.md). See **[docs/prolog.md](docs/prolog.md)**
-- **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf` and C thread children (`gos_thread_spawn`/`join`/`kill`). <!-- BEGIN GENERATED:c.task_count_title -->26<!-- END GENERATED:c.task_count_title --> C tasks ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, one per library, and the six text utilities). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
+- **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf` and C thread children (`gos_thread_spawn`/`join`/`kill`). <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, one per library, the six text utilities and `alias`). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
@@ -700,16 +700,16 @@ describes the source files one by one.
 |---|---:|---|
 | `.github/` | 11 | CI workflows, issue/PR templates and contributor instructions |
 | `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
-| `assets/` | 95 | sprite, UI, picture, animation and graphics source assets |
+| `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `build/` | 1 | committed runnable kernel PRG and build metadata |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 91 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 92 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
 | `reu/` | 2 | the shipped REU images |
-| `src/` | 280 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
-| `tests/` | 136 | py65 tests, VICE sessions, fixtures and test documentation |
+| `src/` | 286 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `tests/` | 137 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 95 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
 <!-- END GENERATED:readme.source_layout -->
@@ -724,7 +724,7 @@ gordon-os/
 │   │   └── gordonos-6502-assembly/ (1 file)
 │   └── workflows/ (4 files)
 ├── .vscode/ (6 files)
-├── assets/ (95 files)
+├── assets/ (96 files)
 │   ├── anim/ (61 files)
 │   │   └── llama/ (61 files)
 │   ├── gfx/ (1 file)
@@ -733,7 +733,7 @@ gordon-os/
 │   └── ui/ (10 files)
 ├── build/ (1 file)
 ├── charsets/ (7 files)
-├── docs/ (91 files)
+├── docs/ (92 files)
 │   ├── img/ (39 files)
 │   └── plans/ (1 file)
 ├── music/ (23 files)
@@ -746,24 +746,24 @@ gordon-os/
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
 ├── reu/ (2 files)
-├── src/ (280 files)
+├── src/ (286 files)
 │   ├── banners/ (1 file)
-│   ├── batch/ (1 file)
-│   ├── c/ (29 files)
+│   ├── batch/ (2 files)
+│   ├── c/ (30 files)
 │   ├── clib/ (30 files)
 │   │   └── include/ (3 files)
 │   ├── corpus/ (1 file)
 │   ├── kernel/ (52 files)
 │   ├── libs/ (18 files)
 │   ├── prolog/ (6 files)
-│   └── tasks/ (141 files)
-│       ├── cmd/ (59 files)
+│   └── tasks/ (145 files)
+│       ├── cmd/ (63 files)
 │       └── dynamic/ (77 files)
-├── tests/ (136 files)
+├── tests/ (137 files)
 │   ├── prolog/ (29 files)
 │   │   └── bench/ (13 files)
 │   ├── py65/ (78 files)
-│   └── vice/ (25 files)
+│   └── vice/ (26 files)
 │       └── golden/ (2 files)
 ├── tools/ (95 files)
 │   ├── fixtures/ (2 files)
@@ -788,6 +788,7 @@ gordon-os/
 |---|---|
 | [docs/features.md](docs/features.md) | See everything the OS offers, subsystem by subsystem |
 | [docs/quick-start.md](docs/quick-start.md) | See commands and example sessions |
+| [docs/shell.md](docs/shell.md) | Full shell guide: built-ins, command tasks, history, aliases, batch arguments |
 | [docs/tutorial.md](docs/tutorial.md) | Learn to write a task or a command, step by step — it opens with a five-minute build-loop check, and closes with a debugging chapter and a complete reference solution |
 | [docs/games.md](docs/games.md) | Write a game — the screen, the eight sprites and the multiplexer, raster splits, scrolling, input, sound effects, the frame and pool budgets, and the traps |
 | [docs/development.md](docs/development.md) | Set up the toolchain, and build the kernel, the tasks and the REU image |

@@ -8,10 +8,8 @@ cls             clear the shared screen
 run <name>      start a .tsk task in the background
 view <id>       show a task's screen
 exit            leave this shell (or BASIC)
-fsinfo          filesystem summary
 print <text>    print text
 runbatch <file> run a batch file
-pool            pool allocations, usage and free pages
 ver             kernel version and build
 me              current shell slot
 wait            wait for a keypress
@@ -19,6 +17,9 @@ wait            wait for a keypress
 Commands
 --------
 ps              list tasks
+fsinfo          filesystem summary
+pool            pool allocations, usage and free pages
+alias [n=v]     list aliases or edit shell.cfg (name=value)
 dir [pattern]   list files (/w wide, /h hidden, /p paged)
 type <file>     stream a text file
 more <file>     page a text file (q quits)
