@@ -54,7 +54,7 @@ like any other task, swapping out what does not fit and restoring it when Prolog
 the same relocatable binary as an assembly task: every kernel entry, every library call and
 every syscall is bound, the runtime converts ASCII to the screen's character set at the I/O
 edge, and a hand-written 6502 `printf` keeps `hello` at 11 code pages. It supports every library
-and kernel call GordonOS offers. Twenty C demos ship, one per library plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair — the straight and optimised C clones of `sprdemo`. See
+and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->Twenty<!-- END GENERATED:c.task_count_title --> C demos ship, one per library plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair — the straight and optimised C clones of `sprdemo`. See
 **[docs/c.md](docs/c.md)** for the guide and **[docs/c-reference.md](docs/c-reference.md)**
 for the complete language and API reference; **[docs/c-vs-assembly.md](docs/c-vs-assembly.md)**
 has the measured C-versus-assembly comparison and cc65 optimisation notes. There is no
@@ -112,7 +112,7 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
 - **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them, [`dungeon`](docs/dungeon.md). See **[docs/prolog.md](docs/prolog.md)**
-- **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf` and C thread children (`gos_thread_spawn`/`join`/`kill`). Twenty C demos ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, and one per library). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
+- **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf` and C thread children (`gos_thread_spawn`/`join`/`kill`). <!-- BEGIN GENERATED:c.task_count_title -->Twenty<!-- END GENERATED:c.task_count_title --> C demos ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, and one per library). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
@@ -544,7 +544,7 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
 | bchdemo | `run bchdemo` | **The tune drawn from its own clock** — Bach's Contrapunctus IV from The Art of Fugue (`cpcts04`) as a four-lane piano roll (soprano, alto, tenor, bass; 40 one-pixel pitch lines each, drawn as custom glyphs): one column an eighth, swept from the player's published `SID_POS_TICK` over a 40-column five-bar ring, with the bar counter read from `sidMeasure`, a 138-bar progress ruler and a caption line drawn from the tune's own `FLG` flags (the subject, the answer, each entry, the stretti, the cadence -- the landmarks of the analysis published by teoria.com). The music is the `cpcts04` pair on both SID chips, played once: the last screen is held a few seconds after the end and the demo then exits by itself; `q` exits at once (relocatable, single instance) |
 | fpdemo | `run fpdemo` | `fp.lib` showcase — sine wave edge-to-edge with a cosine superimposed, plotted pixel-by-pixel (relocatable, bundled) |
 | spirog | `run spirog [R r d col \| 1-9 \| 10]` | Integer spirograph — a hypotrochoid traced as a `kLine` polyline from a 256-entry sine table (no floating point), so it closes exactly. `R` ring radius, `r` rolling radius (`R` > `r`), `d` pen offset, `col` 1–15; values over 127 are clamped and the figure is scaled to fit. No arguments draws an 80/35/45 rosette, `1`–`9` picks a preset sized to the full screen height, and `10` uses **multicolour** to draw 25 random presets. `q` exits; **re-runnable** (relocatable, bundled) |
-| sidplay | `run sidplay <name> [delay] [repeats] [transpose] [mode]` | Plays a COMPUTE!'s Enhanced Sidplayer `.mus` song (`commodo`, `fsonata`, `tetris` and fifteen more bundled — five of them the six-voice pairs `axelf`, `jmsbnd`, `fuguegm`, `cpcts12` and `cpcts04` — see [docs/musedit.md](docs/musedit.md) and `NOTICE`) through **sid.lib** — single-instance, no screen; `delay` = ticks per jiffy (default 1, raise it to slow down), `repeats` = `0` forever / `1` once (default) / N plays, and `mode` = `0` auto (a `.str` beside the tune means a two-chip pair) / `1` stream / `2` RAM buffer / `3` pair, fail without a `.str` / `4` left channel only / `5` mirror one tune to both chips. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` / `? no .str` / `? no sid2` on a temporary screen and waits for a key, instead of exiting silently |
+| sidplay | `run sidplay <name> [delay] [repeats] [transpose] [mode]` | Plays a COMPUTE!'s Enhanced Sidplayer `.mus` song (`commodo`, `fsonata`, `tetris` and <!-- BEGIN GENERATED:music.other_count_word -->fifteen<!-- END GENERATED:music.other_count_word --> more bundled — <!-- BEGIN GENERATED:music.pair_count_word -->five<!-- END GENERATED:music.pair_count_word --> of them the six-voice pairs `axelf`, `jmsbnd`, `fuguegm`, `cpcts12` and `cpcts04` — see [docs/musedit.md](docs/musedit.md) and `NOTICE`) through **sid.lib** — single-instance, no screen; `delay` = ticks per jiffy (default 1, raise it to slow down), `repeats` = `0` forever / `1` once (default) / N plays, and `mode` = `0` auto (a `.str` beside the tune means a two-chip pair) / `1` stream / `2` RAM buffer / `3` pair, fail without a `.str` / `4` left channel only / `5` mirror one tune to both chips. A failure prints `? tune <name>` / `? load <name>` / `? no memory` / `? no player` / `? no .str` / `? no sid2` on a temporary screen and waits for a key, instead of exiting silently |
 | sprdemo | `run sprdemo` | The sprite subsystem's demo: eight coloured balls bouncing off the walls and off each other, one update per displayed frame. `q` exits. Its only asset is the sprite sheet `ball.spr` (relocatable, bundled). **Re-runnable**, and it may run alongside any other sprite task: the kernel keeps one task's sprite state live and swaps it with the display |
 | csprdm1 | `run csprdm1` | The straight C clone of `sprdemo` in `src/c/csprdm1.c`: the same eight coloured balls, fixed-point motion, ellipse ball-ball collisions, wall bounces, one update per displayed frame and `q` exit. Relocatable and **re-runnable**; kept beside `csprdm2` for speed and size comparison |
 | csprdm2 | `run csprdm2` | The optimised C clone of `sprdemo` in `src/c/csprdm2.c`: the same motion and sprite calls as `sprdemo`, with the per-frame update in `main`, register variables and the compact collision prefilter. Relocatable and **re-runnable**; `csprdm1` is the straight version |
@@ -695,16 +695,89 @@ The top of the tree; [docs/development.md](docs/development.md) § *Source layou
 walks every folder and the files in it, and [docs/architecture.md](docs/architecture.md)
 describes the source files one by one.
 
-| Folder | What it holds |
-|---|---|
-| `src/` | the kernel (`src/kernel/`), the tasks and commands (`src/tasks/`) and the libraries (`src/libs/`) |
-| `tools/` | the build, gate, generator and publish scripts |
-| `tests/` | the py65 tests and the scripted VICE sessions ([tests/README.md](tests/README.md)) |
-| `docs/` | the guides and references in the table below, and `img/`, the screenshots |
-| `assets/`, `charsets/`, `music/` | the sprites, UI bands, pictures, animations, fonts and tunes the REU image ships |
-| `reu/` | the two shipped REU images, `REU.bin` (VICE) and `REU-C64U.bin` (C64 Ultimate) |
-| `build/`, `tasks-out/` | build output: the kernel PRG and symbols, and the task and library binaries |
-| `reference/`, `removed/` | third-party sources ported from or measured against, and source kept for reference |
+<!-- BEGIN GENERATED:readme.source_layout -->
+| Folder | Files | What it holds |
+|---|---:|---|
+| `.github/` | 11 | CI workflows, issue/PR templates and contributor instructions |
+| `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
+| `assets/` | 94 | sprite, UI, picture, animation and graphics source assets |
+| `build/` | 1 | committed runnable kernel PRG and build metadata |
+| `charsets/` | 7 | PET/C64 font sources and fonts.map |
+| `docs/` | 90 | guides, references, screenshots and hardware/tool documentation |
+| `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
+| `reference/` | 99 | third-party sources ported from or measured against |
+| `removed/` | 3 | source kept for reference |
+| `reu/` | 2 | the shipped REU images |
+| `src/` | 269 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `tests/` | 132 | py65 tests, VICE sessions, fixtures and test documentation |
+| `tools/` | 95 | build, gate, generator, test and publish scripts |
+| (root files) | 10 | README, licence, changelog, build config |
+<!-- END GENERATED:readme.source_layout -->
+
+A generated map of the tracked directories and top-level files:
+
+<!-- BEGIN GENERATED:readme.file_tree -->
+gordon-os/
+├── .github/ (11 files)
+│   ├── ISSUE_TEMPLATE/ (3 files)
+│   ├── skills/ (1 file)
+│   │   └── gordonos-6502-assembly/ (1 file)
+│   └── workflows/ (4 files)
+├── .vscode/ (6 files)
+├── assets/ (94 files)
+│   ├── anim/ (61 files)
+│   │   └── llama/ (61 files)
+│   ├── gfx/ (1 file)
+│   ├── pics/ (9 files)
+│   ├── sprites/ (13 files)
+│   └── ui/ (10 files)
+├── build/ (1 file)
+├── charsets/ (7 files)
+├── docs/ (90 files)
+│   └── img/ (39 files)
+├── music/ (23 files)
+├── reference/ (99 files)
+│   ├── stereo-sid/ (90 files)
+│   │   ├── disasm/ (8 files)
+│   │   ├── disk/ (10 files)
+│   │   ├── docs/ (54 files)
+│   │   └── src/ (17 files)
+│   └── tetris/ (1 file)
+├── removed/ (3 files)
+├── reu/ (2 files)
+├── src/ (269 files)
+│   ├── banners/ (1 file)
+│   ├── batch/ (1 file)
+│   ├── c/ (22 files)
+│   ├── clib/ (30 files)
+│   │   └── include/ (3 files)
+│   ├── corpus/ (1 file)
+│   ├── kernel/ (52 files)
+│   ├── libs/ (18 files)
+│   ├── prolog/ (6 files)
+│   └── tasks/ (137 files)
+│       ├── cmd/ (55 files)
+│       └── dynamic/ (77 files)
+├── tests/ (132 files)
+│   ├── prolog/ (29 files)
+│   │   └── bench/ (13 files)
+│   ├── py65/ (74 files)
+│   └── vice/ (25 files)
+│       └── golden/ (2 files)
+├── tools/ (95 files)
+│   ├── fixtures/ (2 files)
+│   └── probes/ (1 file)
+├── .gitattributes
+├── .gitignore
+├── CHANGELOG.md
+├── CODE_OF_CONDUCT.md
+├── CONTRIBUTING.md
+├── LICENSE
+├── NOTICE
+├── README.md
+├── SECURITY.md
+└── project-config.json
+<!-- END GENERATED:readme.file_tree -->
 
 ---
 

@@ -1,7 +1,7 @@
 # `stdio.lib` — the shared C runtime
 
 The C runtime's output, heap and charset entries as a **lazy shared library**. It is
-lib id 14 (`LIB_STDIO`, `libMask` bit 14 `$4000`) with six C-ABI entries, reached
+lib id 14 (`LIB_STDIO`, `libMask` bit 14 `$4000`) with <!-- BEGIN GENERATED:stdio.entries_word -->eight<!-- END GENERATED:stdio.entries_word --> C-ABI entries, reached
 through `jsr libLazy` stubs in the free tail of `init`: `kCrtPrintf` at `$0A76` (call
 index 56), `kCrtPuts` at `$0A79` (57), `kCrtMalloc` at `$0A7C` (58), `kCrtFree` at
 `$0A7F` (59), `kCrtToScreen` at `$0A8C` (60), `kCrtToAscii` at `$0A8F` (61), `kCrtSys`

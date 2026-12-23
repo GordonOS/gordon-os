@@ -283,7 +283,7 @@ the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 >
 > **Each index costs 2 bytes** (one in each table) and they come out of the
 > **growth reservoir** — the `.fill` directly after the tables in `main.asm`,
-> which holds <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free indices. Growing `LIB_CALLS` past 84 shifts
+> which holds <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free indices. Growing `LIB_CALLS` past <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> shifts
 > `gfxRowLut*` and the whole `FONT_*` block, whose addresses are hard-coded in
 > `gfx.asm`, `kernel.inc` **and** `kernel-data.inc` (the task-facing copy is not
 > covered by any assert — only the kernel build checks it), so a missed copy is

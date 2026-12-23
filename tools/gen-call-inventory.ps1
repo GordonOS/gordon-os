@@ -47,12 +47,21 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 $KERNEL_DOC  = 'docs/kernel-call-inventory.md'
 $LIBRARY_DOC = 'docs/library-call-inventory.md'
 
-# .const alias -> the k* name it stands for (the methodology's four).
+# Kernel routine labels that sit behind a jump-table entry (not .const aliases
+# in jumptable.inc); jumptable aliases are added from the shared facts view.
 $script:Alias = @{
     'syscall'       = 'kSyscall'
     'csrBoth'       = 'kCsrBoth'
-    'kAllocBitmap'  = 'kAllocScreen'
-    'kFreeBitmap'   = 'kFreeScreen'
+}
+. "$PSScriptRoot/host.ps1"
+if ($PythonExe -eq '') { Write-Host 'ERROR: no Python 3 interpreter found'; exit 1 }
+$factsJson = & $PythonExe "$PSScriptRoot/gordon_facts.py" --stdout-json
+if ($LASTEXITCODE -ne 0) { exit 1 }
+$facts = $factsJson | ConvertFrom-Json
+foreach ($prop in $facts.jumptable.PSObject.Properties) {
+    if ($null -ne $prop.Value.alias) {
+        $script:Alias[$prop.Name] = [string]$prop.Value.alias
+    }
 }
 
 # The documents are stored with the repository's own line ending (LF), and a

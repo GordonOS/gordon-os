@@ -169,6 +169,51 @@ splits a block further where it is useful (the per-file split comes from
 
 ---
 
+## Free runs (generated)
+
+<!-- BEGIN GENERATED:kernel.free_runs_table -->
+| Size | Range |
+|---:|---|
+| 62 B | `$1758-$1795` |
+| 31 B | `$527F-$529D` |
+| 24 B | `$0F72-$0F89` |
+| 17 B | `$52EF-$52FF` |
+| 16 B | `$FFD6-$FFE5` |
+| 13 B | `$ECCF-$ECDB` |
+| 9 B | `$CA62-$CA6A` |
+| 8 B | `$0A98-$0A9F` |
+| 8 B | `$0AC8-$0ACF` |
+| 8 B | `$1897-$189E` |
+| 8 B | `$1A13-$1A1A` |
+| 8 B | `$CD65-$CD6C` |
+| 8 B | `$CD97-$CD9E` |
+| 7 B | `$13CD-$13D3` |
+| 7 B | `$CF9C-$CFA2` |
+| 4 B | `$186B-$186E` |
+| 4 B | `$4300-$4303` |
+| 4 B | `$EFF4-$EFF7` |
+| 3 B | `$080D-$080F` |
+| 3 B | `$CA2C-$CA2E` |
+| 3 B | `$FC3C-$FC3E` |
+| 2 B | `$1837-$1838` |
+| 2 B | `$1D14-$1D15` |
+| 2 B | `$CDFE-$CDFF` |
+| 2 B | `$E105-$E106` |
+| 2 B | `$EDDF-$EDE0` |
+| 1 B | `$0FCB-$0FCB` |
+| 1 B | `$1CBF-$1CBF` |
+| 1 B | `$52C0-$52C0` |
+| 1 B | `$52CC-$52CC` |
+| 1 B | `$CA8B-$CA8B` |
+| 1 B | `$CFFE-$CFFE` |
+| 1 B | `$E119-$E119` |
+| 1 B | `$FFF9-$FFF9` |
+<!-- END GENERATED:kernel.free_runs_table -->
+
+Total: <!-- BEGIN GENERATED:kernel.free_total_phrase -->**273B free in total** across **34 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`), excluding the 512B of fixed sprite slots. Nothing may occupy the core's growth headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16` exactly, which is why it was written to size.
+
+---
+
 ## Fragmented files
 
 | File | Fragments |
@@ -199,19 +244,8 @@ splits a block further where it is useful (the per-file split comes from
   gfx.lib scratch band at `$FC3F-$FF7D`, not this routine; moving the scratch
   breaks `gfx.lib`.
 - `.inc` files must stay listed in `project-config.json` `sources`.
-- Largest free pockets (largest first, as `tools/verify-map.ps1` reports them):
-  `$1758-$1795` (62B, after `fontGlyph`, below `spawnCore`), `$527F-$529D` (31B, the
-  loader band's growth run), `$0F72-$0F89` (24B, the kernel core's growth room),
-  `$52EF-$52FF` (17B, the loader's headroom below the pool), `$FFD6-$FFE5` (16B, below
-  `kLibHold`), `$ECCF-$ECDB` (13B, below `gfx.inc`), `$CA62-$CA6A` (9B), the six 8B pockets
-  (`$0A98-$0A9F`, `$CD65-$CD6C`, `$CD97-$CD9E`, `$0AC8-$0ACF`, `$1897-$189E`,
-  `$1A13-$1A1A`), the two 7B pockets (`$CF9C-$CFA2` and the core's growth headroom
-  `$13CD-$13D3`); after those a tail of 4B-or-less pockets, for
-  <!-- BEGIN GENERATED:kernel.free_total_phrase -->**273B free in total** across **34 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
-  fixed sprite slots
-  (`memory-map.md` has the full list). Nothing may occupy the core's growth
-  headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`
-  exactly, which is why it was written to size.
+- Current free pockets and totals are generated from `tools/verify-map.ps1` in
+  *Free runs (generated)* above and also listed in [memory-map.md](memory-map.md).
   ⚠️ Sprite data can only live in pages 2 and 3 (`$0200-$03FF`): `$1000-$1FFF` is
   char ROM *to the VIC* (sprite fetches included), and the rest of bank 0 is the
   matrix, the kernel core and the framebuffer. `memory-map.md`'s *NOT free* table

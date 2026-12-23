@@ -477,7 +477,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
-| `gen-clib.py -Check` | the C binding table covers all 122 kernel entries, the 12 syscalls and every library call row (26 alias, 88 shim, 8 unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
+| `gen-clib.py -Check` | the C binding table covers all <!-- BEGIN GENERATED:gos.entries -->122<!-- END GENERATED:gos.entries --> kernel entries, the 12 syscalls and every library call row (<!-- BEGIN GENERATED:gos.alias -->26<!-- END GENERATED:gos.alias --> alias, <!-- BEGIN GENERATED:gos.shim -->88<!-- END GENERATED:gos.shim --> shim, <!-- BEGIN GENERATED:gos.unbound -->8<!-- END GENERATED:gos.unbound --> unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
 | `cc-build.py --selftest` | the C fixup derivation accepts a valid three-link difference and refuses any byte that is not position-independent | CI (`gates.yml`) |
 | `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
@@ -518,7 +518,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 `check-lib-declares.py`, `check-lib-call-args.py`, `gen-clib.py -Check`,
 `cc-build.py --selftest`, the three `gen-musedit-* -Check` steps,
 `gen-shell-msgs.py -Check`,
-`check-version.py`, and `scan-history.py` as a read-out. `.github/workflows/build.yml` assembles the tree,
+`check-version.py`, and `scan-history.py` as a read-out. A second `gates-windows` job runs the fast Python source gates and the PowerShell gates under Windows PowerShell 5.1, so the shared JSON facts view and Windows script paths stay covered. `.github/workflows/build.yml` assembles the tree,
 then checks what came out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1`
 (with every gate above that it runs), `build-reu.ps1` on the fresh binaries,
 `check-reu-fs.ps1`, `measure-cycles.py --max tools/cycle-ceilings.json` and
@@ -527,6 +527,22 @@ of the py65 tests (`--shard I/3`), because the tests take far longer than the bu
 in the build: a change to `musedit`'s command tables, its duration model or one of its
 generated includes has to fail a pull request, not wait for someone to run the task
 build.
+
+**Hardening and measurement tools** (run by `tools/verify-all.ps1` and the workflows):
+
+| Tool | What it does |
+|---|---|
+| `tools/report-sizes.py` | deterministic kernel/library/C-task size, layout, ABI and toolchain report; writes `build/size-report.json` and compares a baseline |
+| `tools/hardening-baseline.json` | reviewed size/layout ratchet baseline for `check-budgets.py` |
+| `tools/check-budgets.py` | fails on kernel free-space, pool, library, C-task or ABI regression |
+| `tools/gordon_facts.py` | shared parser for kernel headers, jump/library tables, specs and manifest; `--stdout-json` gives PowerShell gates the same facts |
+| `tools/check-layout-consistency.py` | cross-checks task-facing constants, jump entries, C runtime addresses, generated header and libc exports against `build/main.sym` |
+| `tools/gen-doc-facts.py` | fills generated documentation markers, library pool tables and free-run tables |
+| `tools/gen-file-tree.py` | maintains README's generated folder table and directory tree from the tracked file list |
+| `tools/check-toolchain.py` / `tools/bootstrap-toolchain.ps1` | validates or fetches the pinned KickAssembler/cc65 toolchain; the manual `bootstrap-toolchain` CI job exercises a fresh download/build |
+| `tools/fuzz_host.py` | fixed-seed host parser fuzzing |
+| `tools/verify-all.ps1` | local verification wrapper for gates, builds, report, REU, tests, cycles and optional VICE quick smoke |
+| `tests/test_project.py` | VS Code Testing-sidebar adapter for the same suites |
 
 **Run nightly, and on request.** `.github/workflows/vice.yml` is the end-to-end half:
 it builds the tree, boots the fresh image in VICE under `xvfb-run` and compares the
@@ -1400,6 +1416,7 @@ gordon-os/
 │   ├── copilot-instructions.md The rules the code follows (ZP, clobbers, pool, ASCII)
 │   ├── workflows/gates.yml CI — the source-only gates, on every push and PR
 │   ├── workflows/build.yml CI — the build and the py65 tests, three parallel shares
+│   ├── workflows/vice-quick.yml CI — the quick VICE smoke on main pushes, tags and dispatch
 │   ├── workflows/vice.yml CI — the end-to-end VICE smoke session, nightly and on request
 │   ├── ISSUE_TEMPLATE/    Bug and feature-request templates
 │   ├── pull_request_template.md What a PR body has to say
