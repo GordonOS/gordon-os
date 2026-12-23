@@ -62,7 +62,8 @@ MAIN_ASM = ROOT / "src" / "main.asm"
 
 
 def read(path):
-    return path.read_text(encoding="utf-8", newline="")
+    with open(path, encoding="utf-8", newline="") as fh:
+        return fh.read()
 
 
 def parse_consts(*paths):
