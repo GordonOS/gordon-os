@@ -478,6 +478,22 @@ Each item is ticked only after its listed validation passes on the
   and Prolog still starts after all Step 1 changes.
   - Validation: `verify-map.ps1`, `check-budgets.py`, full VICE smoke.
 
+### Implementation progress notes (keep current)
+
+- Done and committed on `reu-fs-directories`:
+  - Step 0 host v2 format/tools: `03a46d4`
+  - Step 1 fsread/fswrite dir entries + lazy `dir.lib` (id 15, 5 calls 64-68): `e55ab99`
+  - Step 2.1/2.2 `mkdir`/`rmdir`/`cd`/`pwd`, REU smoke goldens updated: `7e4c5d3`
+  - Per-shell cwd + per-task launch snapshots (`taskCwdLo` 0x0F72, `taskCwdHi` 0x176F), `cd` updates parent shell, `rmdir` refuses any task cwd, `manual.txt` updated: `456cd92`
+  - `dir [path]` path resolution, parent filtering, `d` marker: `b3cb678`
+  - VICE suite `tests/vice/directory-commands.py` passes: `f7e0157`
+  - Shell message move to `shell.msg`: `bb24fe3`; shell code 4183 B, 17 pages, 169 B headroom
+- Still pending:
+  - Step 2.3 path operands for `attrib`, `del`, `copy`, `rename` (needs shared path splitter/parent-aware FS; cross-directory copy/rename not yet possible via fswrite)
+  - Shell prompt cwd prefix (`/>`, `/music>`) needs extra shell space; next: ZP conversion of shell history/completion fields or move more resident shell strings/commands to REU
+  - Step 2.4 path operands for text utilities; Step 2.5 compact/format/fsinfo/fstest directory handling; Step 2.6 remaining docs; Step 3 apps/folders/host tools
+- Kernel free space is 197 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 1105 B/5 pages. Do not break Prolog 39-page window.
+
 ### Step 2 - Shell and directory/file commands
 
 - [x] 2.1 Add `mkdir.com` and `rmdir.com` using the directory library; manifest,
