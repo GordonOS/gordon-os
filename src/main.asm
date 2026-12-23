@@ -1358,3 +1358,20 @@ kLibHold:       jmp libHold
 .label libEntryStubBlockEnd = *
 
 .assert "lib entries + stubs fit the $FF7E pocket", (libEntryStubBlockEnd <= $FFF9) ? 1 : 0, 1
+
+
+// ==========================================
+//  Per-task cwd snapshot arrays (MAX_TASKS x 2 bytes)
+// ==========================================
+.pc = $176F
+taskCwdHi:      .fill MAX_TASKS, 0
+.label taskCwdHiEnd = *
+.assert "kernel-data.inc alias: taskCwdHi moved", taskCwdHi, $176F
+.assert "taskCwdHi fits the $176F pocket", (taskCwdHiEnd <= $1796) ? 1 : 0, 1
+
+.pc = $0F72
+taskCwdLo:      .fill MAX_TASKS, 0
+.label taskCwdLoEnd = *
+.assert "kernel-data.inc alias: taskCwdLo moved", taskCwdLo, $0F72
+.assert "taskCwdLo fits the $0F72 pocket", (taskCwdLoEnd <= $0F8A) ? 1 : 0, 1
+

@@ -69,12 +69,10 @@ dirFailRestore:
 dirGetCwdEntry:
     php
     sei
-    lda #0
-    clc
-    jsr kReuDirPageDma
-    lda reuDirBuf+24
+    ldx curTask
+    lda taskCwdLo,x
     sta kArg+2
-    lda reuDirBuf+25
+    lda taskCwdHi,x
     sta kArg+3
     plp
     clc
@@ -84,16 +82,11 @@ dirSetCwdEntry:
     sei
     jsr dirResolve
     bcs dirFailRestore
-    lda #0
-    clc
-    jsr kReuDirPageDma
+    ldx curTask
     lda kArg+2
-    sta reuDirBuf+24
+    sta taskCwdLo,x
     lda kArg+3
-    sta reuDirBuf+25
-    lda #0
-    sec
-    jsr kReuDirPageDma
+    sta taskCwdHi,x
     plp
     clc
     rts
@@ -223,12 +216,10 @@ dirResolve:
     sta srcPtr
     lda kArg+1
     sta srcPtr+1
-    lda #0
-    clc
-    jsr kReuDirPageDma
-    lda reuDirBuf+24
+    ldx curTask
+    lda taskCwdLo,x
     sta kArg+2
-    lda reuDirBuf+25
+    lda taskCwdHi,x
     sta kArg+3
     ldy #0
     lda (srcPtr),y
@@ -411,12 +402,10 @@ dirMkdirInt:
     sta srcPtr
     lda kArg+1
     sta srcPtr+1
-    lda #0
-    clc
-    jsr kReuDirPageDma
-    lda reuDirBuf+24
+    ldx curTask
+    lda taskCwdLo,x
     sta kArg+2
-    lda reuDirBuf+25
+    lda taskCwdHi,x
     sta kArg+3
     ldy #0
     lda (srcPtr),y
@@ -588,16 +577,20 @@ drmResOk:
     lda kArg+2
     ora kArg+3
     beq drmBadN
-    // refuse the current directory
-    lda #0
-    clc
-    jsr kReuDirPageDma
-    lda reuDirBuf+24
+    // refuse a directory that is any task/shell's current directory
+    ldy #0
+drmCwdLoop:
+    cpy #MAX_TASKS
+    bcs drmChkCwdHi
+    lda taskCwdLo,y
     cmp kArg+2
-    bne drmChkCwdHi
-    lda reuDirBuf+25
+    bne drmCwdNext
+    lda taskCwdHi,y
     cmp kArg+3
     beq drmInUseN
+drmCwdNext:
+    iny
+    bne drmCwdLoop
 drmChkCwdHi:
     // non-empty scan
     lda #0

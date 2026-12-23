@@ -73,6 +73,8 @@
 .const keybRepeatPatch  = $E54A    // operand byte of lda #KEYB_REPEAT (keyboard.inc)
 .const keybInitialPatch = $E55F    // operand byte of lda #KEYB_INITIAL (keyboard.inc)
 .const taskParent        = $4119
+.const taskCwdLo         = $0F72    // per-task cwd directory slot low bytes (20)
+.const taskCwdHi         = $176F    // per-task cwd directory slot high bytes (20)
 //  Counting semaphores (kernel.inc MAX_SEMAPHORES = 4). Index 0 is the SCREEN
 //  lock -- never touch it from a task; 1-3 are yours, via syscall 10 (acquire,
 //  X = index, blocks by yielding while the count is 0) and syscall 11 (release,

@@ -11,7 +11,7 @@
 > `jsr kSyscall` finds 1 call: `tools/assemble-tasks.asm` defines
 > `.const syscall = kSyscall`, and essentially every task calls it as
 > `jsr syscall`, not `jsr kSyscall`. Folding those in puts `kSyscall` in
-> **first place (285 calls)**. See the aliasing note in Methodology.
+> **first place (286 calls)**. See the aliasing note in Methodology.
 
 ## Methodology
 
@@ -97,19 +97,19 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1550 total call sites** found across `src/`.
+- **1545 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kSyscall`](#ksyscall) | `$E090` | 285 | 72 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
+| [`kSyscall`](#ksyscall) | `$E090` | 286 | 72 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
 | [`kNewline`](#knewline) | `$E00C` | 182 | 41 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintString`](#kprintstring) | `$E006` | 173 | 46 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 107 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
-| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 45 | 10 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
+| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 39 | 10 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kReadKey`](#kreadkey) | `$E018` | 36 | 24 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kReuFindFile`](#kreufindfile) | `$E0BA` | 35 | 19 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 33 | 31 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
@@ -163,7 +163,7 @@ many calls come from that file.
 
 ### kSyscall
 
-``$E090`` — **285 calls** across 72 file(s)
+``$E090`` — **286 calls** across 72 file(s)
 
 Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address.
 
@@ -183,10 +183,10 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 | `src/tasks/dynamic/gfxdemo.inc` | 6 |
 | `src/tasks/dynamic/granim.inc` | 6 |
 | `src/tasks/dynamic/grpaint.inc` | 6 |
+| `src/tasks/cmd/cd.inc` | 5 |
 | `src/tasks/dynamic/grview.inc` | 5 |
 | `src/tasks/dynamic/pan.inc` | 5 |
 | `src/tasks/dynamic/ticker.inc` | 5 |
-| `src/tasks/cmd/cd.inc` | 4 |
 | `src/tasks/cmd/crash.inc` | 4 |
 | `src/tasks/cmd/dir.inc` | 4 |
 | `src/tasks/cmd/kill.inc` | 4 |
@@ -425,15 +425,15 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 
 ### kReuDirPageDma
 
-``$E0B4`` — **45 calls** across 10 file(s)
+``$E0B4`` — **39 calls** across 10 file(s)
 
 DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
 
 | File | Calls |
 |---|---:|
 | `src/libs/fswrite.asm` | 15 |
-| `src/libs/dir.asm` | 13 |
 | `src/tasks/cmd/compact.inc` | 8 |
+| `src/libs/dir.asm` | 7 |
 | `src/libs/fsread.asm` | 2 |
 | `src/tasks/cmd/attrib.inc` | 2 |
 | `src/tasks/dynamic/basic.asm` | 1 |

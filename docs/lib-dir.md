@@ -6,8 +6,12 @@ It reads and writes directory pages through the resident `kReuDirPageDma`
 entry and never calls another library. Commands that use it hold its pages
 only while they run.
 
-The global current directory is stored in filesystem header slot 0 bytes
-`+24..+25` (16-bit directory slot, `0` = root). `kReuFormat` zeroes it.
+The current directory is a per-task 16-bit directory slot (`0` = root),
+stored in the kernel's `taskCwdLo`/`taskCwdHi` arrays. Each shell has its own
+cwd; a newly spawned task inherits a snapshot of its parent's cwd at launch so
+changing directory in a shell never retargets a running task. `cd` updates the
+calling shell's parent slot, and `rmdir` refuses a directory referenced as any
+task's cwd.
 Paths are screen-coded, `/`-separated and NUL-terminated; relative paths
 start at the current directory and a leading `/` starts at root. Component
 names are 1–11 characters; `.` and `..` are reserved.

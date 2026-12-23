@@ -285,11 +285,10 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
 
 ### 4.3 Current directory and path state
 
-- Current directory: a global directory slot (2 bytes, `0 = root`) is the
-  simplest fit because existing tasks have no cwd field and most paths are
-  resolved by a resident/shared helper; all tasks spawned by a shell inherit
-  the global cwd. If independent per-shell cwd is required later, move it to
-  per-task state with an explicit shell/task API.
+- Current directory: per-task directory slot (2 bytes, `0 = root`) in
+  `taskCwdLo`/`taskCwdHi`; each shell has its own cwd, and spawned tasks
+  inherit a snapshot of the parent's cwd at launch. Changing directory in one
+  shell never retargets another shell, an open file, or a running task.
 - Search path: stored in the root ASCII file `path.cfg` (one directory path
   per line), so changing PATH needs no directory metadata changes and supports
   ordering, nested directories and user editing. Directory-aware commands

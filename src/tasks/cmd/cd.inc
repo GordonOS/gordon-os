@@ -51,6 +51,19 @@ cdTerm:
     sta cmdArgsBuf,y
     jsr kDirSetCwd
     bcs cdErr
+    lda kArg+2
+    sta kArg+4
+    lda kArg+3
+    sta kArg+5
+    lda #SYS_GETTID
+    jsr syscall
+    tax
+    lda taskParent,x
+    tax
+    lda kArg+4
+    sta taskCwdLo,x
+    lda kArg+5
+    sta taskCwdHi,x
     jmp cdQuiet
 cdErr:
     lda kArg+6

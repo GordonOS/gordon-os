@@ -71,6 +71,9 @@ log = []
 t, log = run("cd", "/music", slot=3, log=log)
 check("cd calls kDirSetCwd with the path", log == [("cd", "/music")], log)
 check("cd is quiet on success", t.text().strip() == "", repr(t.text()))
+check("cd stores the new cwd in the parent shell slot",
+      t.mem[0x0F72] == (3 & 0xFF) and t.mem[0x176F] == (3 >> 8),
+      "lo=%02X hi=%02X" % (t.mem[0x0F72], t.mem[0x176F]))
 t, _ = run("cd", "missing", code=1)
 check("cd not found prints ? not found", "? not found" in t.text(), t.text())
 

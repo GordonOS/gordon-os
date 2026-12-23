@@ -121,10 +121,11 @@ c, slot, _ = call("dirGetCwdEntry")
 check("initial cwd is root", not c and slot == 0, "C=%d slot=%d" % (c, slot))
 put_path("/music")
 c, slot, _ = call("dirSetCwdEntry")
+cur = m.mem[0xFD]
 check("setCwd('/music') stores and returns the slot",
-      not c and slot == MUSIC and m.reu[DIR + 24] == (MUSIC & 0xFF)
-      and m.reu[DIR + 25] == (MUSIC >> 8),
-      "C=%d slot=%d hdr=%02X/%02X" % (c, slot, m.reu[DIR + 24], m.reu[DIR + 25]))
+      not c and slot == MUSIC and m.mem[ksym["taskCwdLo"] + cur] == (MUSIC & 0xFF)
+      and m.mem[ksym["taskCwdHi"] + cur] == (MUSIC >> 8),
+      "C=%d slot=%d task=%d" % (c, slot, cur))
 c, slot, _ = call("dirGetCwdEntry")
 check("getCwd returns the stored slot", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
 put_path("sub")
