@@ -345,9 +345,18 @@ its editing buttons; the command line has `--force`.
 ### Where the format is defined
 
 The directory is 512 × 32-byte entries at REU bank 5 + `$9000`; slot 0 is the
-header (`$A5` signature at +1, `nextFreeOffset` at +17, capacity at +20). File
-data starts at bank 5 + `$D000`, and an entry's 24-bit offset is **relative to
-that base**, so an image byte is `offset + $5D000` and a bank wraps at offsets
-ending `$3000`, not `$0000`. `tools/check-reu-fs.ps1` decodes the same
-directory and checks the image is internally consistent — `nextFreeOffset` equal
-to the highest extent of any entry, tombstones included.
+header (`$A5` signature at +1, format version at +0: absent/0 = legacy flat,
+2 = directory format; `nextFreeOffset` at +17, capacity at +20). File data
+starts at bank 5 + `$D000`, and an entry's 24-bit offset is **relative to that
+base**, so an image byte is `offset + $5D000` and a bank wraps at offsets ending
+`$3000`, not `$0000`.
+
+Directory entries use flags bit 4 (`REU_FS_F_DIR = $10`): they have no data
+extent (`offset = 0`, `size = 0`), store their parent directory slot in bytes
+`+22..+23` (`0` = root), and leave `+24..+31` reserved zero. Component names
+remain 1-11 characters; `/` is the path separator and `.`/`..` are reserved.
+The search path is the root ASCII environment file `path.cfg` (one directory
+path per line; blank lines and `#` comments ignored), not a directory flag.
+The v1 explicit path limit is 31 characters. `tools/check-reu-fs.ps1` decodes
+the same directory and checks the image is internally consistent —
+`nextFreeOffset` equal to the highest extent of any entry, tombstones included.

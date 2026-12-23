@@ -85,8 +85,9 @@
 .const REU_IPC_BASE = $FA0000 // bank 250
 .const REU_IPC_FRAME = 256    // one frame per page: lo 0, hi = the frame index
 
-// --- REU filesystem format signature (slot 0, byte 1) ---
+// --- REU filesystem format signature/version (slot 0) ---
 .const REU_FS_SIGNATURE = $A5
+.const REU_FS_VERSION   = 2      // slot 0 +0; 0/absent = legacy flat image
 
 // --- REU filesystem directory entry flags (byte 0 of a 32-byte entry) ---
 //  The only flags there are: a tombstone keeps its extent for compact, a hidden
@@ -98,6 +99,12 @@
 .const REU_FS_F_DELETED  = $80
 .const REU_FS_F_HIDDEN   = $20   // dir and BASIC's DIR leave it out; dir /h shows it
 .const REU_FS_F_READONLY = $40
+.const REU_FS_F_DIR      = $10   // directory entry: no data; parent at +22..+23
+// Directory entry extra bytes: +22..+23 parent slot (0 = root), +24..+31
+// reserved zero. Names/components are 1..11 chars; explicit paths are at most
+// 31 characters in v1. The search path is the root ASCII file path.cfg, one
+// directory path per line; it is not stored in directory flags.
+.const REU_FS_PATH_MAX   = 31
 
 // --- Dynamic task loader ---
 .const MAX_DYN_TASKS     = 8

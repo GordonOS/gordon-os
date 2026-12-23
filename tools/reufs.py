@@ -125,8 +125,8 @@ F_DELETED = 0x80                 # flags bit 7: tombstone
 F_READONLY = 0x40                # flags bit 6: no delete/rename (the build's files; attrib +r)
 F_HIDDEN = 0x20                  # flags bit 5: dir and BASIC's DIR leave it out (attrib +h)
 F_DIR = 0x10                     # flags bit 4: directory entry
-F_PATH = 0x08                    # flags bit 3: directory is on the search path
 FS_VERSION = 2
+FS_PATH_MAX = 31
 
 MAX_FILE = 0xFFFF
 
@@ -310,10 +310,10 @@ def default_image():
 # --- the image --------------------------------------------------------------
 class Entry:
     __slots__ = ("slot", "name", "offset", "size", "deleted", "readonly",
-                 "hidden", "parent", "is_dir", "is_path")
+                 "hidden", "parent", "is_dir")
 
     def __init__(self, slot, name, offset, size, deleted, readonly=False,
-                 hidden=False, parent=0, is_dir=False, is_path=False):
+                 hidden=False, parent=0, is_dir=False):
         self.slot = slot
         self.name = name
         self.offset = offset
@@ -323,7 +323,6 @@ class Entry:
         self.hidden = hidden
         self.parent = parent
         self.is_dir = is_dir
-        self.is_path = is_path
 
     def __repr__(self):
         return "Entry(%d, %r, %d, %d%s%s%s%s)" % (
@@ -410,7 +409,7 @@ class ReuImage:
         return Entry(slot, decode_name(raw), self._read24(base + E_OFFSET),
                      self.data[base + E_SIZE] | (self.data[base + E_SIZE + 1] << 8),
                      deleted, bool(flags & F_READONLY), bool(flags & F_HIDDEN),
-                     parent, is_dir, bool(flags & F_PATH))
+                     parent, is_dir)
 
     def entries(self, include_deleted=False, parent=None):
         """Every entry, in slot order (optionally children of `parent`)."""
@@ -463,6 +462,36 @@ class ReuImage:
             if e.name == name:
                 return e
         return None
+
+    def _find_any_name(self, name):
+        for e in self.entries():
+            if e.name == name:
+                return e
+        return None
+
+    # -- PATH environment file --------------------------------------------
+    def path_dirs(self):
+        """Directories listed in the root path.cfg environment file."""
+        e = self._find_child(0, "path.cfg")
+        if e is None or e.is_dir:
+            return []
+        text = self.get("path.cfg").decode("ascii", "replace")
+        out = []
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line not in out:
+                out.append(line)
+        return out
+
+    def set_path_dirs(self, dirs):
+        """Write the root path.cfg, one directory per line."""
+        for d in dirs:
+            self._resolve_dir(d)
+        body = ("\n".join(dirs) + "\n") if dirs else "# path.cfg\n"
+        self.put("path.cfg", body.encode("ascii"), overwrite=True)
+        return body
 
     def _resolve_dir(self, path, cwd=0):
         if path in ("", "/"):
@@ -547,6 +576,10 @@ class ReuImage:
         if len(blob) > MAX_FILE:
             raise FsError("%d bytes is over the 16-bit size field's %d"
                           % (len(blob), MAX_FILE))
+        existing = self._find_any_name(name)
+        if existing is not None and existing.parent != parent and not existing.is_dir:
+            raise FsError("'%s' already exists elsewhere in the image (slot %d); v1 requires unique basenames"
+                          % (name, existing.slot), 0)
         existing = self._find_child(parent, name)
         if existing is not None and not overwrite:
             raise FsError("'%s' is already in the image (slot %d); delete "
@@ -637,8 +670,12 @@ class ReuImage:
         parent = self._resolve_dir("/".join(parts[:-1])) if len(parts) > 1 else 0
         return parent, parts[-1]
 
-    def mkdir (self, path, path_entry=False, readonly=False, force=False):
+    def mkdir (self, path, readonly=False, force=False):
         parent, name = self._split_new(path)
+        other = self._find_any_name(name)
+        if other is not None and other.parent != parent:
+            raise FsError("'%s' already exists elsewhere in the image (slot %d); v1 requires unique basenames"
+                          % (name, other.slot), 0)
         existing = self._find_child(parent, name)
         if existing is not None:
             if not existing.is_dir:
@@ -657,10 +694,10 @@ class ReuImage:
             raise FsError("the directory is full", 2)
         if existing is not None and existing.is_dir:
             slot = existing.slot
-            self.data[base if False else self._slot_base(slot) + E_FLAGS] = F_DIR
+            self.data[self._slot_base(slot) + E_FLAGS] = F_DIR
         else:
             base = self._slot_base(slot)
-            flags = F_DIR | (F_PATH if path_entry else 0) | (F_READONLY if readonly else 0)
+            flags = F_DIR | (F_READONLY if readonly else 0)
             self.data[base + E_FLAGS] = flags
             self.data[base + E_NAME:base + E_NAME + NAME_FIELD] = (
                 encode_name(name).ljust(NAME_FIELD, b"\x20"))
@@ -671,8 +708,6 @@ class ReuImage:
             self.data[base + E_PARENT + 1] = parent >> 8
             self.data[base + E_RESERVED:base + ENTRY_SIZE] = b"\x00" * (
                 ENTRY_SIZE - E_RESERVED)
-        if path_entry:
-            self.set_path(path, True)
         self._set_version()
         self.dirty = True
         return slot
@@ -699,21 +734,6 @@ class ReuImage:
         self.dirty = True
         return e
 
-    def set_path(self, path, enabled=True):
-        e = self.find(path)
-        if e is None:
-            raise FsError("no such path in the image: %s" % path)
-        if not e.is_dir:
-            raise FsError("only a directory can be on the path: %s" % path)
-        base = self._slot_base(e.slot)
-        if enabled:
-            self.data[base + E_FLAGS] |= F_PATH
-        else:
-            self.data[base + E_FLAGS] &= ~F_PATH
-        self._set_version()
-        self.dirty = True
-        return e
-
     def validate(self):
         """Return a list of format problems; empty when the tree is valid."""
         bad = []
@@ -724,15 +744,12 @@ class ReuImage:
         for e in self.entries(include_deleted=False):
             base = self._slot_base(e.slot)
             flags = self.data[base + E_FLAGS]
-            if flags & ~(F_DELETED | F_READONLY | F_HIDDEN | F_DIR | F_PATH):
+            if flags & ~(F_DELETED | F_READONLY | F_HIDDEN | F_DIR):
                 bad.append("slot %d: unknown flag bits %02X" % (e.slot, flags))
             if any(self.data[base + E_RESERVED:base + ENTRY_SIZE]):
                 bad.append("slot %d: reserved bytes are not zero" % e.slot)
-            if e.is_dir:
-                if e.offset or e.size:
-                    bad.append("slot %d: directory has a data extent" % e.slot)
-            elif e.is_path:
-                bad.append("slot %d: file is marked PATH" % e.slot)
+            if e.is_dir and (e.offset or e.size):
+                bad.append("slot %d: directory has a data extent" % e.slot)
             if e.name == "":
                 bad.append("slot %d: empty live name" % e.slot)
             if e.parent != 0 and e.parent not in by_slot and e.parent >= e.slot:
@@ -1025,6 +1042,44 @@ def _selftest():
     refuses("a name that is only dropped characters",
             lambda: scratch.put("~|`", b"x"), 4)
     os.unlink(under_path)
+
+    # directories, parent fields and the path.cfg environment file
+    dir_path = os.path.join(tempfile.gettempdir(), "reufs-selftest-dir.bin")
+    db = bytearray(DATA_BASE + 4096)
+    db[DIR_BASE + 1] = SIGNATURE
+    db[DIR_BASE + H_CAPACITY + 1] = 0x10
+    with open(dir_path, "wb") as fh:
+        fh.write(db)
+    dfs = ReuImage(dir_path)
+    mslot = dfs.mkdir("music")
+    ok("mkdir creates a DIR entry with parent 0",
+       dfs.raw_entry(mslot).is_dir and dfs.raw_entry(mslot).parent == 0)
+    ok("put accepts a path",
+       dfs.put("music/song.mus", b"SONG") == 2)
+    ok("path resolution finds the nested file",
+       dfs.resolve("/music/song.mus").name == "song.mus")
+    ok("file lookup returns its bytes",
+       dfs.get("music/song.mus") == b"SONG")
+    ok("legacy flat lookup still works by basename",
+       dfs._find_any_name("song.mus").name == "song.mus")
+    dfs.mkdir("pics")
+    ok("path.cfg stores and returns ordered directories",
+       dfs.set_path_dirs(["/music", "/pics"]) and dfs.path_dirs() == ["/music", "/pics"])
+    ok("path.cfg entries resolve to directories",
+       [dfs.resolve(d).is_dir for d in dfs.path_dirs()] == [True, True])
+    refuses("rmdir refuses a non-empty directory", lambda: dfs.rmdir("music"), 0)
+    dfs.mkdir("empty")
+    ok("rmdir removes an empty directory", dfs.rmdir("empty").name == "empty")
+    refuses("v1 refuses duplicate basenames in other folders",
+            lambda: dfs.mkdir("pics/music"), 0)
+    ok("validate accepts the directory tree", dfs.validate() == [])
+    refuses("delete refuses a directory", lambda: dfs.delete("music"), 8)
+    dfs.save()
+    reloaded = ReuImage(dir_path)
+    ok("directory tree survives save/reload",
+       reloaded.resolve("/music/song.mus").name == "song.mus"
+       and reloaded.path_dirs() == ["/music", "/pics"])
+    os.unlink(dir_path)
 
     # read-only entries: flags bit 6. `put(readonly=True)` sets it, delete and
     # replace refuse with the kernel's code and leave the entry alone, and
