@@ -25,9 +25,11 @@ Target user-visible model:
   same, because bare-name lookup checks the current directory first and then
   the path directories. Existing tasks keep passing `commodo` to
   `kReuOpen`/`kReuFindFile`; they do not implement path parsing.
-- Only directory-aware shell/file commands (`cd`, `pwd`, `mkdir`, `rmdir`,
-  `dir`, `attrib`, `del`, `copy`, `rename`, and optionally a future `mv`) need
-  path operands; ordinary apps continue to use single names.
+- Shell file-management commands explicitly accept path operands (`cd`, `pwd`,
+  `mkdir`, `rmdir`, `dir`, `attrib`, `del`, `copy`, `rename`, `type`, `more`,
+  `hex`, `grep`, `wc`, `sum`, and optionally a future `mv`); ordinary apps and
+  editors continue to use single names. The exact mutation contract is in
+  section 4.2.
 
 Why this shape:
 
@@ -187,8 +189,11 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
 - **Creating a new file** with a bare name goes to the current directory (so a
   user saving from `/music` does not accidentally write into a system path
   directory). Saving into an already-open record keeps its existing location.
-- **Delete/rename** resolve the existing name through the same lookup order;
-  read-only/system entries remain protected by their read-only flag.
+- **Mutation commands (`del`, `rename`, `copy` destination)** resolve operands
+  relative to the current directory or from an explicit `/` path only; they do
+  not search `PATH` directories implicitly, so a bare pattern cannot delete or
+  overwrite a system file in `/gordonos`. Read-only/system entries remain
+  protected by their read-only flag.
 - **Task/command lookup**: shell and loader use the same bare-name path search
   for `<word>.com`, `<word>.tsk`, `<word>.bat`, and task companion files
   (`.ovl`, `.lib`). A task loaded from `/gordonos` resolves its overlays and
@@ -197,13 +202,37 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
 - `RUN`/`.TSK` task lookup and `sidplay commodo` / `grview hires` / `edit
   notes` all keep taking bare names; the resolver finds `/music/commodo.mus`,
   `/pics/hires.pic`, etc. without task-side path parsing.
-- Explicit path arguments are needed only by directory/file management
-  commands (`cd`, `pwd`, `mkdir`, `rmdir`, `dir`, `attrib`, `del`, `copy`,
-  `rename`), not by existing apps.
+- Explicit path arguments are needed by shell file-management commands
+  (`cd`, `pwd`, `mkdir`, `rmdir`, `dir`, `attrib`, `del`, `copy`, `rename`,
+  `type`, `more`, `hex`, `grep`, `wc`, `sum`), not by existing apps.
 - Proposed single-path limit: **31 characters** (fits existing command buffers
   for one operand); two-path commands must fit the existing 38-byte
   `cmdArgsBuf` or be rejected with a clear error. Long-term extension of
   command argument transport is a separate shell project.
+
+### 4.2 File-management command path contract
+
+- `dir [path] [-w|-h|-p]`: lists the named directory, cwd by default; wildcards
+  match only the final component; directory entries print as `DIR` rather than
+  a byte size.
+- `type`, `more`, `hex`, `grep`, `wc`, `sum`: accept an explicit path or a bare
+  name resolved through cwd then PATH for reading.
+- `del <path-or-pattern>`: explicit path or cwd-relative name; wildcards allowed
+  only in the last component; directories are refused (`rmdir` removes empty
+  ones); no PATH search.
+- `copy <src-path> <dst-path>`: source may be an explicit path or a bare name
+  resolved for reading through cwd/PATH; destination is an explicit path or
+  cwd-relative name, whose parent directory must already exist. No implicit
+  recursive create and no overwrite without a delete/force rule.
+- `rename <old-path> <new-path>`: both operands are explicit or cwd-relative.
+  A different destination parent moves a file (duplicate checked per parent,
+  cycle check for a moved directory, read-only refused). Same-directory rename
+  is the common case.
+- `attrib`: accepts paths and wildcards in the final component, and applies the
+  read-only/hidden/PATH flags to files and directories.
+- `mkdir <path>` creates one directory under an existing parent; `rmdir <path>`
+  removes only an empty directory. `cd` and `pwd` use the same explicit path
+  syntax.
 
 ### 4.2 Current directory and path state
 
@@ -268,7 +297,7 @@ they only need their bare-name lookups to go through the shared resolver.
 |---|---|
 | Shell dispatch/`run`/`runbatch`/completion | Use path search for `.com`/`.tsk`/`.bat`; path-aware completion; display cwd/path |
 | Kernel loader/`kDynLoad`/overlay/library loaders | Resolve bare `.tsk`, `.lib`, `.ovl` and system message lookups through path; preserve task directory/companion lookup rules |
-| `dir`, `attrib`, `del`, `copy`, `rename` | Accept path operands (or bare names via resolver); directory rows/type; duplicate per parent; optional directory move/copy rules |
+| `dir`, `attrib`, `del`, `copy`, `rename` | Accept explicit paths and cwd-relative operands; directory rows/type; duplicate per parent; source read lookup may use PATH; mutations never search PATH; optional directory move/copy rules |
 | `mkdir`, `rmdir` (new) | Directory create/remove commands; manifest, REU, pool budget, tests |
 | `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum` | Existing bare names keep working via resolver; path operands optional if shell/file commands need them |
 | `compact`, `format`, `fsinfo`, `fstest` | Preserve/validate directory entries, parent fields, PATH flags, DIR tombstones; count directories; update goldens |
@@ -323,7 +352,8 @@ they only need their bare-name lookups to go through the shared resolver.
   root-based on PATH.
 - [ ] Add `mkdir.com`/`rmdir.com`; update `dir`, `attrib`, `del`, `copy`,
   `rename`, `type`, `more`, `hex`, `grep`, `wc`, `sum`, `compact`, `format`,
-  `fsinfo`, `fstest` for directories, path operands and `DIR`/`PATH` flags.
+  `fsinfo`, `fstest` for directories, path operands and `DIR`/`PATH` flags,
+  including cross-directory copy/rename and the no-PATH-search mutation rule.
 - [ ] Update `compact`/`dir`/`fsinfo` counts, output and smoke goldens.
 - [ ] Acceptance: commands work from root and nested cwd; root-flat scripts and
   `boot.bat` unchanged; all core tests pass.
