@@ -358,18 +358,18 @@ they only need their bare-name lookups to go through the shared resolver.
 
 ### Phase 0 - Format contract and host tooling
 
-- [ ] Finalize format v2: version byte, `REU_FS_F_DIR`, parent bytes
+- [x] Finalize format v2: version byte, `REU_FS_F_DIR`, parent bytes
   `+22..+23`, reserved bytes, root rules, path grammar, single-path limit and
   root `path.cfg` search-path format in `src/kernel/kernel-shared.inc` and docs.
-- [ ] Update `tools/reufs.py`: `Entry.parent`, `is_dir`, `is_path`, version
+- [x] Update `tools/reufs.py`: `Entry.parent`, `is_dir`, version
   handling, path resolution, mkdir/rmdir, path-aware ls/get/put/rm/export/
   import; legacy flat image acceptance and selftests.
-- [ ] Update `tools/build-reu.ps1` seeding for path names, automatic parent
+- [x] Update `tools/build-reu.ps1` seeding for path names, automatic parent
   directories and the default root `path.cfg`; update `check-reu-fs.ps1` and
   `check-reu-current.ps1` validators and extract by path.
-- [ ] Keep all existing root-flat names working; add a test image with nested
+- [x] Keep all existing root-flat names working; add a test image with nested
   directories and a root `path.cfg`; update golden image/tests.
-- [ ] Acceptance: legacy image still reads/writes as root; host tools create/
+- [x] Acceptance: legacy image still reads/writes as root; host tools create/
   list/delete nested paths atomically; malformed parent graphs rejected.
 
 ### Phase 1 - Directory API, cwd and search-path compatibility
@@ -431,27 +431,27 @@ Each item is ticked only after its listed validation passes on the
 
 ### Step 0 - Format contract and host tools
 
-- [ ] 0.1 Add `REU_FS_VERSION`, `REU_FS_F_DIR`, parent/reserved offsets, path
+- [x] 0.1 Add `REU_FS_VERSION`, `REU_FS_F_DIR`, parent/reserved offsets, path
   limits and the root `path.cfg` search-path format to
   `src/kernel/kernel-shared.inc`; document in `docs/lib-filesys.md`.
   - Validation: source/doc gates; format constants checked by tests.
-- [ ] 0.2 Extend `tools/reufs.py` with directory flags, parent fields, explicit
+- [x] 0.2 Extend `tools/reufs.py` with directory flags, parent fields, explicit
   path resolution, `mkdir`, `rmdir`, `path.cfg` read/write helpers, validation,
   recursive export/import and path-aware `ls/get/put/rm`.
   - Validation: `python tools/reufs.py selftest`; new directory selftests;
   `tools/fuzz_host.py --quick`.
-- [ ] 0.3 Extend `tools/build-reu.ps1` seeding for path names, automatic parent
+- [x] 0.3 Extend `tools/build-reu.ps1` seeding for path names, automatic parent
   directories, root `path.cfg` and version 2 while keeping all seeded root names
   unchanged.
   - Validation: `pwsh tools/build-reu.ps1`; `check-reu-fs.ps1` (including
   `-Strict` if applicable); rebuild images are byte-valid and existing tests
   pass.
-- [ ] 0.4 Update `tools/check-reu-fs.ps1` and `tools/check-reu-current.ps1` for
+- [x] 0.4 Update `tools/check-reu-fs.ps1` and `tools/check-reu-current.ps1` for
   version, parent graph/cycles, DIR flags, reserved bytes, `path.cfg` and path
   extraction.
   - Validation: valid image passes; synthetic malformed parent/cycle/flags
   fixtures fail with clear errors; `-Extract` path test passes.
-- [ ] 0.5 Add a nested-directory fixture/selftest and prove legacy flat images
+- [x] 0.5 Add a nested-directory fixture/selftest and prove legacy flat images
   still read/write as root; update docs and generated facts/goldens.
   - Validation: host selftests + `verify-all.ps1` source/doc gates.
 

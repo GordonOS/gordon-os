@@ -75,33 +75,48 @@ function Decode-Name([int]$e) {
 if ($Extract) {
     if (-not $Out) { throw "-Extract needs -Out <path>" }
     $dest = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
-    for ($slot = 1; $slot -lt 512; $slot++) {
-        $e = $DirBase + $slot * $entrySize
-        if ($img[$e] -band 0x80) { continue }              # deleted
-        if ((Decode-Name $e) -ne $Extract) { continue }
-        $off = [int]$img[$e + 17] + ([int]$img[$e + 18] -shl 8) + ([int]$img[$e + 19] -shl 16)
-        $size = [int]$img[$e + 20] + ([int]$img[$e + 21] -shl 8)
-        if ($DataBase + $off + $size -gt $img.Length) {
-            throw "$Extract says $size bytes at $off, which runs past the end of $image"
+    $parts = @($Extract.Trim('/') -split '/' | Where-Object { $_ -ne '' })
+    $parent = 0
+    $found = -1
+    foreach ($part in $parts) {
+        $match = -1
+        for ($slot = 1; $slot -lt 512; $slot++) {
+            $e = $DirBase + $slot * $entrySize
+            if ($img[$e] -band 0x80) { continue }
+            $p = [int]$img[$e + 22] + ([int]$img[$e + 23] -shl 8)
+            if ($p -ne $parent) { continue }
+            if ((Decode-Name $e) -eq $part) { $match = $slot; break }
         }
-        $bytes = New-Object byte[] $size
-        [Array]::Copy($img, $DataBase + $off, $bytes, 0, $size)
-        $dir = Split-Path -Parent $dest
-        if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-        [IO.File]::WriteAllBytes($dest, $bytes)
-        "extracted $Extract ($size bytes) to $dest"
-        exit 0
+        if ($match -lt 0) { Write-Error "no such path in the image: $Extract"; exit 1 }
+        $found = $match
+        $parent = $found
     }
-    Write-Error "no such file in the image: $Extract"
-    exit 1
+    if ($found -lt 0) { Write-Error "no such path in the image: $Extract"; exit 1 }
+    $e = $DirBase + $found * $entrySize
+    if ($img[$e] -band 0x10) { Write-Error "$Extract is a directory"; exit 1 }
+    $off = [int]$img[$e + 17] + ([int]$img[$e + 18] -shl 8) + ([int]$img[$e + 19] -shl 16)
+    $size = [int]$img[$e + 20] + ([int]$img[$e + 21] -shl 8)
+    if ($DataBase + $off + $size -gt $img.Length) {
+        throw "$Extract says $size bytes at $off, which runs past the end of $image"
+    }
+    $bytes = New-Object byte[] $size
+    [Array]::Copy($img, $DataBase + $off, $bytes, 0, $size)
+    $dir = Split-Path -Parent $dest
+    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+    [IO.File]::WriteAllBytes($dest, $bytes)
+    "extracted $Extract ($size bytes) to $dest"
+    exit 0
 }
 
 $sig = $img[$DirBase + 1]
+$version = [int]$img[$DirBase + 0]
+if ($version -ne 0 -and $version -ne 2) { Write-Error "unknown filesystem version $version at slot 0 +0"; exit 1 }
 $next = [int]$img[$DirBase + 17] + ([int]$img[$DirBase + 18] -shl 8) + ([int]$img[$DirBase + 19] -shl 16)
 $cap = [int]$img[$DirBase + 20] + ([int]$img[$DirBase + 21] -shl 8) + ([int]$img[$DirBase + 22] -shl 16)
-"slot0: signature=$('{0:x2}' -f $sig) nextFreeOffset=$next capacity=$cap"
+"slot0: version=$version signature=$('{0:x2}' -f $sig) nextFreeOffset=$next capacity=$cap"
 
 $count = 0
+$dirCount = 0
 $lastEnd = 0
 $extentEnd = 0
 $bad = 0
@@ -110,6 +125,8 @@ $gaps = 0
 $gapBytes = 0
 $ro = 0
 $hid = 0
+$live = @{}
+$dirSlots = @{}
 for ($slot = 1; $slot -lt 512; $slot++) {
     $e = $DirBase + $slot * $entrySize
     # A tombstone still owns its extent until `compact` repacks it, and delete
@@ -119,19 +136,37 @@ for ($slot = 1; $slot -lt 512; $slot++) {
     # the file deleted was the newest.
     $off = [int]$img[$e + 17] + ([int]$img[$e + 18] -shl 8) + ([int]$img[$e + 19] -shl 16)
     $size = [int]$img[$e + 20] + ([int]$img[$e + 21] -shl 8)
-    if ($size -ne 0 -and ($off + $size) -gt $extentEnd) { $extentEnd = $off + $size }
     $flags = [int]$img[$e]
     if ($flags -band 0x80) { continue }              # deleted
+    $isDir = ($flags -band 0x10) -ne 0
+    if (-not $isDir -and $size -ne 0 -and ($off + $size) -gt $extentEnd) { $extentEnd = $off + $size }
     $name = Decode-Name $e
     if ($name.Length -eq 0) { continue }
     # A live entry's flags hold only the read-only (0x40) and hidden (0x20) bits:
     # anything else is a corrupt byte, and the kernel's kReuDirEntry would hand it
     # to a task.
-    if ($flags -band 0x1F) {
+    if ($flags -band 0x0F) {
         $bad++
         "  ! FLAGS: $name carries unknown flag bits ($('{0:x2}' -f $flags))"
     }
-    if ($name -like '*.fnt') {
+    $parent = [int]$img[$e + 22] + ([int]$img[$e + 23] -shl 8)
+    if ($version -eq 0 -and $parent -ne 0) {
+        $bad++
+        "  ! PARENT: $name has parent $parent in a version 0 image"
+    }
+    if ($isDir) {
+        $dirCount++
+        $dirSlots[$slot] = $true
+        if ($off -ne 0 -or $size -ne 0) {
+            $bad++
+            "  ! DIR: $name is a directory with data offset/size $off/$size"
+        }
+    }
+    for ($ri = 24; $ri -lt 32; $ri++) {
+        if ($img[$e + $ri] -ne 0) { $bad++; "  ! RESERVED: $name has nonzero byte $ri"; break }
+    }
+    $live[$slot] = @{ name = $name; parent = $parent; isDir = $isDir }
+    if (-not $isDir -and $name -like '*.fnt') {
         $bankPos = ($DataBase + $off) % 65536
         if ($bankPos + $size -gt 65536) {
             $badBanks++
@@ -142,19 +177,44 @@ for ($slot = 1; $slot -lt 512; $slot++) {
     if ($isRo) { $ro++ }
     if ($flags -band 0x20) { $hid++ }
     $count++
-    if ($off -lt $lastEnd) {
-        $bad++
-        "  ! OVERLAP: $name starts at $off, previous entry ended at $lastEnd"
-    } elseif ($off -gt $lastEnd) {
-        $gaps++
-        $gapBytes += ($off - $lastEnd)
-        "  . gap of $($off - $lastEnd) bytes before $name ($lastEnd -> $off)"
+    if (-not $isDir) {
+        if ($off -lt $lastEnd) {
+            $bad++
+            "  ! OVERLAP: $name starts at $off, previous entry ended at $lastEnd"
+        } elseif ($off -gt $lastEnd) {
+            $gaps++
+            $gapBytes += ($off - $lastEnd)
+            "  . gap of $($off - $lastEnd) bytes before $name ($lastEnd -> $off)"
+        }
+        $lastEnd = $off + $size
     }
-    $lastEnd = $off + $size
-    "{0,-14} size={1,-7} end={2}{3}" -f $name, $size, $lastEnd, $(if ($isRo) { "  ro" } else { "" })
+    "{0,-14} {1,-7} end={2}{3}{4}" -f $name, $(if ($isDir) { "<DIR>" } else { "size=$size" }), $lastEnd, $(if ($isRo) { "  ro" } else { "" }), $(if ($isDir) { "  dir" } else { "" })
 }
 
-"total entries: $count ($ro read-only, $hid hidden)"
+# parent links: every parent must be root or a live directory; no cycles; names unique per parent
+$nameKeys = @{}
+foreach ($slot in $live.Keys) {
+    $item = $live[$slot]
+    $p = $item.parent
+    if ($p -ne 0) {
+        if (-not $live.ContainsKey($p)) { $bad++; "  ! PARENT: $($item.name) points at missing slot $p" }
+        elseif (-not $live[$p].isDir) { $bad++; "  ! PARENT: $($item.name) parent slot $p is not a directory" }
+        else {
+            $seen = @{}
+            $cur = $slot
+            while ($cur -ne 0 -and $live.ContainsKey($cur)) {
+                if ($seen.ContainsKey($cur)) { $bad++; "  ! CYCLE: parent loop at slot $slot ($($item.name))"; break }
+                $seen[$cur] = $true
+                $cur = $live[$cur].parent
+            }
+        }
+    }
+    $key = "$($item.parent)/$($item.name)"
+    if ($nameKeys.ContainsKey($key)) { $bad++; "  ! DUPLICATE: $($item.name) under parent $($item.parent)" }
+    $nameKeys[$key] = $slot
+}
+
+"total entries: $count ($dirCount directories, $ro read-only, $hid hidden)"
 if ($gaps -gt 0) {
     # A gap is not proof of a bug: fscross.bin is placed at the next $10000 bank
     # boundary + $1FF8 on purpose (tools/build-reu.ps1, "bank-crossing test
