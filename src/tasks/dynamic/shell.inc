@@ -123,7 +123,7 @@ shellAllocScreen:
     // no screens available -- print error and halt this instance
     lda #$00; sta screenBase
     lda #$20; sta screenBase+1       // safe fallback for error print
-    :printRes(msgNoScreen - cmdsBlock)
+    :printMsg(S_NO_SCREEN)
 shellHalt:
     lda #SYS_YIELD; jsr syscall               // yield forever
     jmp shellHalt
@@ -1378,7 +1378,8 @@ rbNoFs:
     lda #(msgNoFs - cmdsBlock)
     jmp rbPrintRes
 rbNotFound:
-    lda #(msgNotFound - cmdsBlock)
+    lda #S_NOT_FOUND
+    jmp rbPrintErr
 rbPrintRes:
     jsr shellRes                // resident text: these describe the filesystem
     jmp rbErrTail
@@ -2505,9 +2506,7 @@ cmdRunbatch: .text "runbatch"; .byte 0
 cmdVer:     .text "ver";     .byte 0
 cmdMe:      .text "me";      .byte 0
 cmdWait:     .text "wait";    .byte 0
-msgNoScreen:  .text "? no screens available"; .byte 0
 msgDynNoFs:   .text "? no fs or not found"; .byte 0
-msgNotFound:  .text "? not found"; .byte 0
 msgNoFs:      .text "no fs"; .byte 0
 msgNoMsgs:    .text "? no msgs"; .byte 0
 msgBlockEnd:
