@@ -572,3 +572,76 @@ Each item is ticked only after its listed validation passes on the
 7. Whether directory-management commands accept explicit paths in v1 while all
    existing apps remain bare-name only; `run`/`runbatch` path support is
    optional once PATH search works.
+
+
+## 9. Working-session findings and next-session checklist
+
+### Branch and verified state
+
+- Work branch: `reu-fs-directories` (plan exists only on this branch; `main` has no `docs/plans` directory).
+- Commits already on branch:
+  - `03a46d4` Step 0 host format/tools and REU seed `path.cfg`.
+  - `e55ab99` Step 1: `fsread`/`fswrite` directory support + lazy `dir.lib` (id 15; calls 64-68); `docs/lib-dir.md`.
+  - `7e4c5d3` Step 2.1/2.2: `mkdir.com`, `rmdir.com`, `cd.com`, `pwd.com`, REU images and VICE smoke goldens.
+  - `456cd92` per-shell cwd/task snapshots: `taskCwdLo=$0F72`, `taskCwdHi=$176F`; `cd` updates parent shell; `rmdir` refuses any task cwd; `manual.txt` updated.
+  - `b3cb678` `dir [path]` with parent filter and `d` directory marker.
+  - `f7e0157` VICE suite `tests/vice/directory-commands.py` (passes).
+  - `bb24fe3` moved shell `? no screens available` / `? not found` to `shell.msg`; shell code 4183 B / 17 pages / 169 B headroom.
+  - `5dd0380` progress notes in this plan.
+- Current budgets: kernel **197 B free / 34 pockets**; `fsread.lib` 436 B / 2 pages; `fswrite.lib` 2046 B / 8 pages; `dir.lib` 1105 B / 5 pages; `stdio.lib` remains 1530 B / 6 pages.
+- C task baseline totals unchanged: 57,125 B, 3,079 fixups.
+- Prolog needs its contiguous 39-page window; shell code must stay 17 pages (4,352 B max). Never grow `fsread`/`string`/`overlay` or shell code pages casually.
+
+### Findings: why remaining work is pending
+
+1. **Shell prompt cwd prefix (`/>`, `/music>`)**
+   - Shell has only 169 B code headroom at 17 pages.
+   - Prompt path builder needs: read own `taskCwdLo/Hi`, walk parents with `kReuDirEntry`, reverse/prepend path components into a buffer, print prefix, clear LINEBUF before `kReadString`, and update `shLineOut` redraw so history/completion/wildcard redraw prints the prefix and sets cursor after it (currently `shLineOut` sets cursor column 0 and wipes from column 0).
+   - Do **not** let shell grow to 18 code pages (breaks Prolog). Free space first via ZP conversion and/or relocating resident shell strings/code.
+   - Candidate buffers for prompt: `MSGBUF` (32 B, free at prompt; messages only print during commands), `LINEBUF` (80 B temporary at prompt before reading input), unused pool-listing instance bytes `POOLID`/`POOLPG`/`POOLLEN`/`POOLM`/`POOLRS`/`POOLCUR` (pool command moved to `.com`). Need remeasure sizes after prompt.
+   - Prompt display must handle root as `/` and nested paths without trailing slash, and cap at 30 chars to fit `MSGBUF` including NUL.
+
+2. **ZP conversion for shell**
+   - Shell header currently `.byte 0, 0` for ZP base/len (`shell.asm`). To use scheduler-saved ZP, declare a window (e.g. base `$02`, length enough for chosen fields) and update header; verify scheduler saves/restores shell ZP like C task windows.
+   - Safe candidates: history/completion fields `HISTSCAN`, `HISTNEXT`, `HISTCNT`, `HWSLOT`, `HWSBANK`, `HSTART`, `HTMPV`, `HMATCHC`, `HMATCHL` (2), `HDIRI` (2), `POOLCUR`, and possibly `CFG_BUF` (64 bytes) if window fits.
+   - **Do not use blind regex conversion**: many routines use `Y` as offset for one instance field while loading/storing another field through `(dataPtr),y`. Convert each routine as a unit, then build/run shell VICE tests and smoke goldens. A previous automated attempt corrupted `shPrev`/`shNext`/completion mixed-field accesses and was reverted.
+   - ZP direct labels save 2 bytes per converted `ldy #FIELD; lda/sta (dataPtr),y` pair; ~29 simple access sites identified (potential ~58 B) but mixed-field routines need manual work.
+
+3. **Remaining Step 2.3 commands (`attrib`, `del`, `copy`, `rename`)**
+   - Recommended shared helper in `dir.lib`: path splitter returning parent directory slot + leaf component pointer/name (new call row 69+; `LIB_CALLS_USED` currently 69; free rows 69-83). Adding an entry/stub consumes free kernel pocket and requires updating `main.asm`, `jumptable.inc`, `gos.spec`, `gen-clib`, docs and baseline.
+   - `attrib` and `del`: scan entries should filter parent slot to resolved parent; parse optional path token, distinguish path vs wildcard pattern, apply cwd-relative rules; mutations must not implicitly search `path.cfg` (only cwd/explicit/rooted paths).
+   - `copy`/`rename`: `fswrite.lib` currently creates/saves only root (`parent=0`) and `kReuRename` only changes name; cross-directory destination/move needs parent-aware entry creation/rename logic (new dir.lib low-level API or deliberate fswrite growth). `fswrite.lib` has only 2 B headroom and must stay 8 pages to protect Prolog.
+   - `del` of directory entries must be refused (directory rules); `rename` name/move must reject cycles/invalid parents; `copy` destination parent must exist and duplicate basename refusal remains global unique.
+   - Do not add directory path parsing to existing apps; flat unique-basename lookup remains v1 compatibility.
+
+4. **New shell commands/tasks**
+   - Every new command must be added to `assets/manual.txt` as well as manifest/docs/tests; keep `tools/check-smoke-golden.py` figures current when REU entries change.
+   - Separate VICE directory suite lives at `tests/vice/directory-commands.py`; extend it for every new directory command/path rule.
+
+### Next-session order
+
+1. Read this plan section and `git log --oneline -8`; check `git status`.
+2. Implement safe shell ZP conversion if needed for prompt headroom, one routine group at a time, verifying shell builds at 17 pages.
+3. Implement prompt cwd prefix in shell (initial prompt + `shLineOut` redraw), update VICE smoke goldens; verify quick/full smoke and shell-config.
+4. Add shared path-split helper and implement `attrib`/`del`, then `rename`/`copy` (parent-aware FS as needed), with VICE directory suite coverage.
+5. Continue Steps 2.4, 2.5, 2.6, Step 3; tick checkboxes only after each validation.
+
+### Standard validation commands
+
+```bash
+pwsh -NoProfile -File tools/build-tasks.ps1
+pwsh -NoProfile -File tools/build-kernel.ps1
+pwsh -NoProfile -File tools/build-reu.ps1
+pwsh -NoProfile -File tools/verify-map.ps1
+.venv/bin/python tools/report-sizes.py --baseline tools/hardening-baseline.json
+python3 tools/check-budgets.py
+python3 tools/gen-doc-facts.py
+pwsh -NoProfile -File tools/verify-all.ps1 -SkipPy65 -SkipVice
+.venv/bin/python tests/py65/fs_dirs_lib.py
+.venv/bin/python tests/py65/fs_dirs_path.py
+.venv/bin/python tests/py65/dir_commands.py
+.venv/bin/python tests/vice/directory-commands.py --image reu/REU.bin
+.venv/bin/python tests/vice/smoke-quick.py --image reu/REU.bin
+```
+
+If VICE tests fail with address-in-use or hang, kill lingering `x64sc -config .../temp/vicetest/vice.ini` processes before rerunning.
