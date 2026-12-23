@@ -13,7 +13,7 @@
    ovltest.com r $06d3
    mkdir.com   r $0229
    rmdir.com   r $022a
-   cd.com      r $01d5
+   cd.com      r $01f7
    pwd.com     r $020c
    55 file(s) $b3efe6 free
 == fsinfo

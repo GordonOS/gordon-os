@@ -97,16 +97,16 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1545 total call sites** found across `src/`.
+- **1549 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kSyscall`](#ksyscall) | `$E090` | 286 | 72 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kNewline`](#knewline) | `$E00C` | 182 | 41 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
-| [`kPrintString`](#kprintstring) | `$E006` | 173 | 46 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
-| [`kPrintChar`](#kprintchar) | `$E003` | 107 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
+| [`kNewline`](#knewline) | `$E00C` | 184 | 41 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
+| [`kPrintString`](#kprintstring) | `$E006` | 174 | 46 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
+| [`kPrintChar`](#kprintchar) | `$E003` | 108 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 39 | 10 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
@@ -244,7 +244,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 
 ### kNewline
 
-``$E00C`` — **182 calls** across 41 file(s)
+``$E00C`` — **184 calls** across 41 file(s)
 
 Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row.
 
@@ -253,8 +253,8 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 | `src/tasks/dynamic/shell.inc` | 29 |
 | `src/tasks/cmd/compact.inc` | 15 |
 | `src/tasks/cmd/pool.inc` | 11 |
+| `src/tasks/cmd/dir.inc` | 10 |
 | `src/tasks/cmd/type.inc` | 9 |
-| `src/tasks/cmd/dir.inc` | 8 |
 | `src/tasks/cmd/fstest.inc` | 6 |
 | `src/tasks/cmd/ipctest.inc` | 6 |
 | `src/tasks/cmd/time.inc` | 6 |
@@ -294,7 +294,7 @@ Move the cursor to column 0 on the next row; scrolls the surface's scroll region
 
 ### kPrintString
 
-``$E006`` — **173 calls** across 46 file(s)
+``$E006`` — **174 calls** across 46 file(s)
 
 Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator.
 
@@ -303,7 +303,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/dynamic/shell.inc` | 13 |
 | `src/tasks/cmd/fstest.inc` | 11 |
 | `src/tasks/cmd/ps.inc` | 10 |
-| `src/tasks/cmd/dir.inc` | 8 |
+| `src/tasks/cmd/dir.inc` | 9 |
 | `src/tasks/cmd/crash.inc` | 7 |
 | `src/tasks/cmd/poolaudit.inc` | 7 |
 | `src/tasks/dynamic/gortris.inc` | 7 |
@@ -349,7 +349,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 
 ### kPrintChar
 
-``$E003`` — **107 calls** across 26 file(s)
+``$E003`` — **108 calls** across 26 file(s)
 
 Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom.
 
@@ -358,7 +358,7 @@ Print one screen-code character at the cursor and advance it, auto-scrolling the
 | `src/tasks/cmd/pool.inc` | 24 |
 | `src/tasks/dynamic/grknoid.inc` | 11 |
 | `src/tasks/dynamic/gortris.inc` | 10 |
-| `src/tasks/cmd/dir.inc` | 7 |
+| `src/tasks/cmd/dir.inc` | 8 |
 | `src/tasks/cmd/ps.inc` | 7 |
 | `src/tasks/dynamic/shell.inc` | 6 |
 | `src/tasks/cmd/kill.inc` | 4 |

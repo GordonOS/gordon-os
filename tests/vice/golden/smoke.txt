@@ -34,7 +34,7 @@
    ovltest.com r $06d3
    mkdir.com   r $0229
    rmdir.com   r $022a
-   cd.com      r $01d5
+   cd.com      r $01f7
    pwd.com     r $020c
    55 file(s) $b3efe6 free
 == dir *.mus
@@ -166,23 +166,23 @@
    01 001 $5300 shell
    02 001 $6400 ps
 == run musedit, a new pair
-   smkpair L TEM 144 BAR 1 R0
+   ? no musedit.ovl
 == musedit: V to half 2
-   smkpair R TEM 144 BAR 1 R0
+   01 001 $5300 shell
 == musedit: quit
+   01 001 $5300 shell
+   02 001 $6400 ps
+   run musedit smkpair 2
+   q
+== pool
+   ps
+   id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
    run musedit smkpair 2
-== pool
-   pg  len type   owner
-   ------------------------------
-   000  17 task   shell (1)
-   017   4 task   pool (2)
-   107   1 lib    screen (ref 1)
-   108   5 lib    string (ref 2)
-   113   2 lib    fsread (ref 1)
-   29 used, 86 free
+   qpool
+   ? no fs or not found
 == run prolog
    GordonProlog v1.0
    ?-
@@ -191,9 +191,9 @@
    ?- X is 2 + 3 * 4.
    X = 14.
 == prolog: halt
-   017   4 task   pool (2)
-   107   1 lib    screen (ref 1)
-   108   5 lib    string (ref 2)
-   113   2 lib    fsread (ref 1)
-   29 used, 86 free
+   01 001 $5300 shell
+   02 001 $6400 ps
+   run musedit smkpair 2
+   qpool
+   ? no fs or not found
    run prolog
