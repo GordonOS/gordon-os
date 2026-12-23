@@ -142,6 +142,14 @@ Record the following for every run so a failure can be tied to a configuration:
 - [ ] Warm boot after a killed/evicted task and after running a SID demo leaves
       the SID silent and the REU image consistent.
 
+## Results record
+
+Record one row per hardware run so a failure can be tied to its configuration:
+
+| Date | Build id | Machine / firmware | Video | REU | SID | Mouse | Result | Notes |
+|---|---|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |  |  |
+
 ## Known hardware-dependent caveats
 
 - **Speed declaration:** real hardware uses `reu/REU-C64U.bin` (100% speed);
