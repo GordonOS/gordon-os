@@ -119,10 +119,11 @@ resident kernel changes.
 ## Phase 3 - Shell quality-of-life improvements
 
 Keep work inside the shell task and its message/data files; do not add kernel
-calls unless a specific gap cannot be solved in the shell.
+calls unless a specific gap cannot be solved in the shell. Up/down command
+history (16 lines in this slot's REU workspace) and left-arrow completion
+already ship and are covered by `tests/vice/shell-history.py`; extend them only
+where a concrete gap remains.
 
-- [ ] Add command history navigation (up/down/search) with a bounded buffer and
-  a clear reset/clear behaviour.
 - [ ] Add shell aliases or variables with a small on-machine configuration file
   in the REU filesystem; keep `boot.bat` compatible.
 - [ ] Extend `runbatch` scripting with useful deterministic constructs
