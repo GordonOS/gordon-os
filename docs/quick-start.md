@@ -465,12 +465,15 @@ Type commands and press RETURN. The shell supports cursor keys (← → HOME), m
 
 ---
 
+For a full shell reference, including `shell.cfg` aliases, batch arguments and
+argument/wildcard rules, see [shell.md](shell.md).
+
 ## Commands
 
 ### `help`
 
 Print the command list: `help`, `cls`, `view`, `run`, `exit`, `print`,
-`runbatch`, `fsinfo`, `pool`, `ver`, `me`, `wait`.
+`runbatch`, `ver`, `me`, `wait`.
 
 ```
 help
@@ -956,6 +959,23 @@ The C demos are ordinary commands/tasks too: `hello` and `cgets` (and the librar
   the coverage is gone - the first `compact` after a seed is what removes it,
   because closing the alignment gap moves the asset, so the run to trust is the
   one taken before it
+- **`crash`** (`.com`, typed as `crash`) - shows and clears the kernel's pending BRK
+  record: `CRASH SLOT n PC $XXXX NAME <task>` or `CRASH NONE` when nothing is pending.
+  The shell also reports a pending crash automatically after each command; running
+  `crash` first shows the detailed task-name view once and consumes the record.
+- **`poolchk`** (`.com`, typed as `poolchk`) - audits the pool allocator: it rebuilds
+  the expected page bitmap from the dynamic task, program-RAM, malloc and library
+  tables (deduplicating shared residency records and skipping swapped blocks),
+  compares it with `poolBitmap`, and prints either `POOLAUDIT OK` or
+  `POOLAUDIT MISMATCH n`, followed by `USED n FREE n RUNS n MAX n`. This is the
+  consistency check counterpart to the normal `pool` listing.
+- **`more`**, **`hex`**, **`grep`**, **`wc`**, **`sum`**, **`manual`** (`.com` C text
+  utilities) - `more <file>` pages a text file (`-- more --`, `q` quits);
+  `hex <file> [start [len]]` dumps address/bytes/ASCII; `grep <pattern> <file>`
+  prints `file:line: text` or `? no match`; `wc <file>` prints `lines words bytes
+  name`; `sum <file>` prints the deterministic CRC-16/CCITT (`0x1021`, init
+  `0xFFFF`) as `crc bytes name`; `manual` pages `manual.txt`. Missing files report
+  `? not found <name>`.
 - **`ipctest`** (`.com`, typed as `ipctest`) - **ipc.lib self-test** (keep it -
   the counterpart of `fstest`). Exercises the four inter-process byte channels:
   it proves the out-of-range guard refuses `X >= 4` and stores nothing, that all
@@ -1022,13 +1042,13 @@ shadow it writes is the display owner's, handed over with the display.
 and returns to the prompt immediately. The other utility words (`ps`,
 `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`,
 `setfont`, `banner`, `rename`, `copy`, `del`, `compact`, `sidrst`, `speed`,
-`blink`, `keyrpt`, `fstest`) are **commands** (`.com`) — the shell loads each
-one, waits for it to finish, then re-enters the prompt. `pool` (built
-into the shell) prints the task-pool map. Commands share the shell's screen and read
-their arguments from `cmdArgsBuf`. `help`, `cls`, `view`, `run`,
-`runbatch`, `exit`, `print`, `fsinfo`, `pool`,
-`ver`, `me` and `wait` are
-built into the shell itself (no file is loaded). See
+`blink`, `keyrpt`, `fstest`, `crash`, `poolchk`, `more`, `hex`, `grep`, `wc`,
+`sum`, `manual`, `pool`, `fsinfo`, `alias`) are **commands** (`.com`) — the shell loads each
+one, waits for it to finish, then re-enters the prompt. `pool` prints the
+task-pool map. Commands share the shell's screen and read their arguments from
+`cmdArgsBuf`. `help`, `cls`, `view`, `run`, `runbatch`, `exit`, `print`,
+`ver`, `me` and `wait` are built into the shell itself (no file is loaded);
+`pool`, `fsinfo` and `alias` are `.com` command tasks. See
 [`programmers-guide.md`](programmers-guide.md) for how to write each
 kind.
 - **`grview`** — the picture viewer for the `.pic` format (`run grview hires` opens `hires.pic`: the suffix is appended, as `sidplay` appends `.mus`, so the base name is ≤ 7 characters). It allocates a bitmap surface, takes the display, and DMAs the file's three regions straight to `$2000` / `$0400` / `$D800`; the mode and all four VIC colours come from the file's own header, never from the shell. `m` reinterprets the same bytes in the other mode — nothing is converted — and any other key exits. The header's label is metadata and is not printed, because a 1-bit glyph blit is unreadable on a multicolour surface. A name that is not there, or a `<name>.pic` that is not a picture, takes a screen of its own, prints `? not found <name>.pic` / `? not a picture <name>.pic` and waits for a key, so the shell's screen is never left holding a message. `hires.pic`, `mc.pic`, `alf.pic` and `alfgs.pic` are bundled as samples. Format and host tool: [pic-format.md](pic-format.md)

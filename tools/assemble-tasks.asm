@@ -157,6 +157,18 @@
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/ps.asm"
 
+// --- fsinfo - filesystem summary (moved out of the shell) ---
+.segmentdef fsinfoOut [outBin="../tasks-out/temp/fsinfo." + variant + ".bin"]
+.segment fsinfoOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/fsinfo.asm"
+
+// --- pool - pool map listing (moved out of the shell) ---
+.segmentdef poolOut [outBin="../tasks-out/temp/pool." + variant + ".bin"]
+.segment poolOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/pool.asm"
+
 // --- dir ---
 .segmentdef dirOut [outBin="../tasks-out/temp/dir." + variant + ".bin"]
 .segment dirOut
@@ -246,6 +258,18 @@
 .segment wsOut
 .pc = $5000 + SHIFT
 .import source "src/tasks/cmd/ws.asm"
+
+// --- poolchk - recomputes the pool bitmap from task/RAM/malloc/library tables and compares it with poolBitmap; reports mismatches and free-run fragmentation ---
+.segmentdef poolchkOut [outBin="../tasks-out/temp/poolchk." + variant + ".bin"]
+.segment poolchkOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/poolaudit.asm"
+
+// --- crash - shows and clears the pending BRK crash record: slot, PC and task name ---
+.segmentdef crashOut [outBin="../tasks-out/temp/crash." + variant + ".bin"]
+.segment crashOut
+.pc = $5000 + SHIFT
+.import source "src/tasks/cmd/crash.asm"
 
 // --- banner - 2-page runtime kMalloc row buffer, freed on exit ---
 .segmentdef bannerOut [outBin="../tasks-out/temp/banner." + variant + ".bin"]

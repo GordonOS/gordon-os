@@ -12,20 +12,20 @@
    gordonOS v1.2pr
    help
    help cls view run exit print runbatch
-   fsinfo pool ver me wait
+   ver me wait
 == ps
    help
    help cls view run exit print runbatch
-   fsinfo pool ver me wait
+   ver me wait
    ps
    id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
 == dir *.com
-   compact.com r $0dce
-   attrib.com  r $03dc
-   ws.com      r $02fc
+   wc.com      r $0846
+   sum.com     r $085a
+   manual.com  r $07f5
    banner.com  r $06b0
    sidrst.com  r $014c
    blink.com   r $0162
@@ -36,7 +36,7 @@
    mtest.com   r $077d
    mouse.com   r $01e7
    ovltest.com r $06d3
-   40 file(s) $b3efe6 free
+   51 file(s) $b3efe6 free
 == dir *.mus
    seffsng.mus w $02d9
    syncmod.mus w $009e
@@ -175,14 +175,14 @@
    02 001 $6400 ps
    run musedit smkpair 2
 == pool
-   pool
-   $5300-$c5ff, 115 pages
    pg  len type   owner
    ------------------------------
    000  17 task   shell (1)
-   108   5 lib    string (ref 1)
+   017   4 task   pool (2)
+   107   1 lib    screen (ref 1)
+   108   5 lib    string (ref 2)
    113   2 lib    fsread (ref 1)
-   24 used, 91 free
+   29 used, 86 free
 == run prolog
    GordonProlog v1.0
    ?-
@@ -191,9 +191,9 @@
    ?- X is 2 + 3 * 4.
    X = 14.
 == prolog: halt
-   ------------------------------
-   000  17 task   shell (1)
-   108   5 lib    string (ref 1)
+   017   4 task   pool (2)
+   107   1 lib    screen (ref 1)
+   108   5 lib    string (ref 2)
    113   2 lib    fsread (ref 1)
-   24 used, 91 free
+   29 used, 86 free
    run prolog

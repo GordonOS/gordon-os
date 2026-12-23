@@ -31,8 +31,7 @@ plInitOv:
     lda #PL_BLOCK_PAGES
     jsr kMalloc
     bcc plInGo                  // C=1: no room for the block
-    sec
-    rts
+    jmp plInFail
 plInGo:
     lda kPtr                    // the block, page-aligned
     sta plzBlock
@@ -104,8 +103,23 @@ plInPtr:
     clc
     rts
 plInEnd:
+plInFail:
+    :PLPTR(kPtr, psNoMem)
+    jsr kPrintString
+    jsr kNewline
+plInWait:
+    jsr kReadKey
+    bne plInFailDone
+    lda #SYS_YIELD
+    jsr syscall
+    jmp plInWait
+plInFailDone:
     sec
     rts
+
+psNoMem:
+    .text "? no memory - press a key"
+    .byte 0
 
 psBanner:
     .text "GordonProlog v1.0"

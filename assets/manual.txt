@@ -1,0 +1,66 @@
+GordonOS manual
+===============
+
+Shell built-ins
+---------------
+help            list built-in commands
+cls             clear the shared screen
+run <name>      start a .tsk task in the background
+view <id>       show a task's screen
+exit            leave this shell (or BASIC)
+print <text>    print text
+runbatch <file> run a batch file
+ver             kernel version and build
+me              current shell slot
+wait            wait for a keypress
+
+Commands
+--------
+ps              list tasks
+fsinfo          filesystem summary
+pool            pool allocations, usage and free pages
+alias [n=v]     list aliases or edit shell.cfg (name=value)
+dir [pattern]   list files (/w wide, /h hidden, /p paged)
+type <file>     stream a text file
+more <file>     page a text file (q quits)
+hex <file> [start [len]]  hex dump
+grep <pat> <file>         search text lines
+wc <file>       count lines, words and bytes
+sum <file>      CRC-16/CCITT checksum
+format          format the filesystem
+del <pattern>   delete files
+copy <src> <dst> copy a file
+rename <old> <new> rename a file
+attrib <pattern> show or set read-only/hidden flags
+compact [check] compact the filesystem
+crash           show and clear the pending BRK record
+poolchk         audit the pool bitmap against kernel tables
+fstest          filesystem bank-boundary self-test
+ipctest         IPC self-test
+ws              per-task REU workspace self-test
+mouse [1351|off] select the pointer device
+speed <percent> set machine speed compensation
+blink <n>       cursor blink interval
+keyrpt <d> <r>  keyboard repeat timing
+sidrst          silence the SID chips
+banner <file> <row> <col>  draw a banner
+
+Tasks
+-----
+run basic       EhBASIC interpreter
+run edit [file] full-screen text editor
+run prolog      Prolog interpreter
+run clock       clock task
+run maze        maze demo
+run sprdemo     sprite demo
+run grview <name> view a .pic picture
+run grpaint [name] 1351 paint program
+run granim <name> animation player
+run musedit [tune] music editor
+run sidplay <tune> music player
+run godzi / gortris / grknoid  games
+
+Notes
+-----
+Text files use ASCII; lines end in LF. Ctrl-C stops the current command.
+More manual topics are shipped in this file and can be searched with grep.

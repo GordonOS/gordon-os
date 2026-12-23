@@ -46,18 +46,23 @@
 .const HMATCHL  = 169    // 2 bytes: the one matching entry (lo, hi)
 .const HDIRI    = 171    // 2 bytes: the directory entry being read (lo, hi)
 .const POOLCUR  = 173    // 1 byte:  pool listing -- the page whose rows print this pass
+//  Shell config: raw shell.cfg snapshot and runbatch arguments.
+.const ARG_TAB   = 174   // 2 entries x 8 bytes: batch args ($1, $2)
+.const ARG_SZ    = 8
+.const CFG_BUF   = 190   // 64 bytes: shell.cfg text + NUL (no alias table)
+.const CFG_MAX   = 64
 
 //  The instance buffer must cover the whole offset block above. This is the
 //  check that keeps SHELL_DATA_SIZE (shell.asm, emitted in the header) honest:
 //  add an offset without enlarging the buffer and the build stops here.
-.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, POOLCUR + 1
+.assert "shell: data size covers the offset block", SHELL_DATA_SIZE, CFG_BUF + CFG_MAX + 1
 
 //  pcPool's shared-record dedup packs one bit per residency record into the
 //  single-byte POOLRS bitmask (pcPoolDynBit) -- MAX_RESIDENTS must stay <= 8
 //  or the bitmask silently wraps and two records alias the same bit.
 .assert "shell: MAX_RESIDENTS fits POOLRS's 1-byte bitmask", (MAX_RESIDENTS <= 8) ? 1 : 0, 1
 
-.const CMD_COUNT     = 14     // internal command-table entries -- any
+.const CMD_COUNT     = 10     // internal command-table entries -- any
                               // other word falls through to the ".com"
                               // loader path (pcFgPs) via pcUnknown
 // MAX_MALLOC_BLOCKS, MAX_LIBS, dyn flags: src/kernel/kernel-shared.inc /
@@ -153,6 +158,7 @@ shellKeepScreen:
     jsr kNewline
     jsr kEnableCursor
 shellMain:
+    jsr shAliasLoad             // load shell.cfg aliases once
     jsr shWsInit                // this slot's REU workspace, for the history ring
     ldy #HISTSCAN
     lda #0
@@ -266,6 +272,7 @@ processCommand:
     //  The record at MSGREC is a copy of `shell.msg`'s location, and `compact`
     //  moves file data: resolve it before anything this command prints.
     jsr shellMsgOpen
+    jsr shAliasExpand
     ldy #LINEBUF
     lda (dataPtr),y
     bne pcNotEmpty
@@ -647,10 +654,8 @@ handlerOffTab:
     .word pcRun - shell       // "run"
     .word pcView - shell      // "view"
     .word pcExit - shell      // "exit"
-    .word pcFsinfo - shell    // "fsinfo"
     .word pcPrint - shell     // "print"
     .word pcRunbatch - shell  // "runbatch"
-    .word pcPool - shell      // "pool"
     .word pcVer - shell       // "ver"
     .word pcMe - shell        // "me"
     .word pcWait - shell      // "wait"
@@ -660,10 +665,8 @@ cmdOffTab:
     .byte cmdRun - cmdsBlock
     .byte cmdView - cmdsBlock
     .byte cmdExit - cmdsBlock
-    .byte cmdFsinfo - cmdsBlock
     .byte cmdPrint - cmdsBlock
     .byte cmdRunbatch - cmdsBlock
-    .byte cmdPool - cmdsBlock
     .byte cmdVer - cmdsBlock
     .byte cmdMe - cmdsBlock
     .byte cmdWait - cmdsBlock
@@ -684,469 +687,6 @@ pcWaitKey:
     jsr kNewline
     jsr kNewline
     rts
-
-// --- pcFsinfo -- filesystem info ---
-pcFsinfo:
-    lda reuFsEnabled
-    cmp #$A5
-    beq pcfActive
-    jmp pcfNoFs
-pcfActive:
-    // FS active -- print info
-    :printMsg(S_FS_ACTIVE)
-    // Print bank count (16-bit) as 4 hex digits
-    lda #'$'; jsr kPrintChar
-    lda #DECBUF
-    jsr scrPtr                  // kPtr = dataPtr + DECBUF
-    lda reuTotalBanks+1; jsr kByteToHex
-    lda #DECBUF+2
-    jsr scrPtr                  // kPtr = dataPtr + DECBUF+2
-    lda reuTotalBanks; jsr kByteToHex
-    lda #DECBUF
-    jsr scrPtr                  // kPtr = dataPtr + DECBUF
-    ldy #4
-    lda #0; sta (kPtr),y
-    jsr kPrintString
-    // Print size
-    :printMsg(S_SIZE)
-    // Get size from slot 0: capacity - nextFreeOffset
-    lda #LINEBUF
-    jsr scrPtr                  // kPtr = dataPtr + LINEBUF
-    lda #0; ldx #0; jsr kReuDirEntry   // slot 0 -> kArg+3/+4/+5 = nextFreeOffset
-    bcs pcfDone                 // slot 0 unreadable (or filesys.lib failed --
-                                //   that message is out already): report no size
-                                //   rather than a figure built from leftovers
-    // free = reuFsCapacity(3) - nextFreeOffset(3); build the 6 hex chars
-    // (MSB first) in LINEBUF, then print once -- kPrintString clobbers kArg.
-    sec
-    lda reuFsCapacityLo; sbc kArg+3; sta kArg+3
-    lda reuFsCapacityHi; sbc kArg+4; sta kArg+4
-    lda reuFsCapacity2;  sbc kArg+5; sta kArg+5
-    lda dataPtr; sta kPtr
-    lda dataPtr+1; sta kPtr+1
-    lda kArg+5; jsr kByteToHex           // +0,+1
-    lda #2
-    jsr scrPtr                  // kPtr = dataPtr + 2
-    lda kArg+4; jsr kByteToHex           // +2,+3
-    lda #4
-    jsr scrPtr                  // kPtr = dataPtr + 4
-    lda kArg+3; jsr kByteToHex           // +4,+5
-    lda dataPtr; sta kPtr
-    lda dataPtr+1; sta kPtr+1
-    lda #0; ldy #6; sta (kPtr),y         // null at +6
-    jsr kPrintString
-pcfDone:
-    jsr kNewline; jsr kNewline
-    rts
-pcfNoFs:
-    :printRes(msgNoFs - cmdsBlock)
-    jsr kNewline; jsr kNewline
-    rts
-
-// --- pcPool -- dynamic-loader memory pool status ---
-pcPool:
-    // Used/free are accumulated from the rows below (tasks, program-RAM,
-    // malloc, libraries) into PCSLOT and printed at the BOTTOM, so the
-    // totals always match the listing above them.
-    // The rows print in page order: one pass per pool page (POOLCUR), each
-    // running the four scans and printing only the rows that START on that
-    // page. A row starts on exactly one page, so it prints -- and is counted
-    // -- once; 115 passes over a few dozen table entries is nothing for a
-    // command a person types.
-    ldy #PCSLOT
-    lda #0
-    sta (dataPtr),y
-    ldy #POOLRS
-    sta (dataPtr),y
-    // Header: "$base-$last, N pages" computed from POOL_BASE/POOL_LAST/POOL_PAGES
-    lda #'$'; jsr kPrintChar
-    lda #>POOL_BASE; jsr dyHex
-    lda #<POOL_BASE; jsr dyHex
-    lda #'-'; jsr kPrintChar
-    lda #'$'; jsr kPrintChar
-    lda #>POOL_LAST; jsr dyHex
-    lda #<POOL_LAST; jsr dyHex
-    lda #','; jsr kPrintChar
-    lda #$20; jsr kPrintChar
-    lda #POOL_PAGES
-    jsr pcDecA
-    :printMsg(S_POOL_PAGES)
-    jsr kNewline
-    jsr kNewline
-    :printMsg(S_POOL_HDR2)
-    jsr kNewline
-    :printMsg(S_LIST_SEP)
-    jsr kNewline
-    jsr kNewline
-    ldy #POOLCUR
-    lda #0
-    sta (dataPtr),y
-pcPoolPage:
-    // code regions (dyn tasks)
-    ldx #0
-pcPoolDynLp:
-    cpx #MAX_DYN_TASKS
-    bcs pcPoolDynDone
-    lda dynTaskId,x
-    cmp #$ff
-    beq pcPoolDynNext
-    lda dynTaskFlags,x
-    and #DYN_FLAG_SWAPPED
-    bne pcPoolDynNext           // swapped out -- no pool pages
-    lda dynTaskId,x
-    ldy #POOLID; sta (dataPtr),y
-    txa
-    pha                          // save dyn slot (pcRegLine clobbers X)
-    lda dynTaskResidency,x
-    cmp #$ff
-    beq pcPoolDynSingle
-    tax                          // X = residency index
-    lda resStartPage,x
-    ldy #POOLPG; sta (dataPtr),y
-    jsr pcPoolIsCur
-    bne pcPoolDynSkip            // starts on another page: a later pass
-    lda resPageCount,x
-    ldy #POOLLEN; sta (dataPtr),y
-    // Shared reentrant code: count the pages once per residency record.
-    // Bit = 1 << resIdx marks the record in POOLRS; extra instances add 0.
-    ldy #1
-pcPoolDynBit:
-    dex
-    bmi pcPoolDynBitOk
-    tya
-    asl
-    tay
-    jmp pcPoolDynBit
-pcPoolDynBitOk:
-    tya                          // A = bit mask
-    pha                          // save it across the test
-    ldy #POOLRS
-    and (dataPtr),y
-    bne pcPoolDynSeen            // already counted -> 0 pages
-    pla                          // A = bit mask
-    ldy #POOLRS
-    ora (dataPtr),y
-    sta (dataPtr),y              // mark this residency counted
-    jmp pcPoolDynRow
-pcPoolDynSeen:
-    pla                          // discard bit mask
-    ldy #POOLLEN
-    lda #0
-    sta (dataPtr),y              // shared pages already counted -- show 0
-    jmp pcPoolDynRow
-pcPoolDynSingle:
-    lda dynTaskStartPage,x       // X still = dyn slot
-    ldy #POOLPG; sta (dataPtr),y
-    jsr pcPoolIsCur
-    bne pcPoolDynSkip            // starts on another page: a later pass
-    lda dynTaskPageCount,x
-    ldy #POOLLEN; sta (dataPtr),y
-pcPoolDynRow:
-    ldy #POOLM; lda #0; sta (dataPtr),y
-    jsr pcPoolAdd
-    jsr pcRegLine
-pcPoolDynSkip:
-    pla
-    tax                          // restore dyn slot
-pcPoolDynNext:
-    inx
-    jmp pcPoolDynLp              // the cpx at the top ends the loop
-pcPoolDynDone:
-    // program-RAM blocks (KF_MALLOC_RAM) -- one per dyn slot
-    ldx #0
-pcPoolRamLp:
-    cpx #MAX_DYN_TASKS
-    bcs pcPoolRamDone
-    lda dynTaskId,x
-    cmp #$ff
-    beq pcPoolRamNext
-    lda dynTaskRamPages,x
-    beq pcPoolRamNext
-    lda dynTaskRamStartPage,x
-    cmp #$ff
-    beq pcPoolRamNext           // swapped out -- no pool pages
-    lda dynTaskId,x
-    ldy #POOLID; sta (dataPtr),y
-    lda dynTaskRamStartPage,x
-    ldy #POOLPG; sta (dataPtr),y
-    jsr pcPoolIsCur
-    bne pcPoolRamNext
-    lda dynTaskRamPages,x
-    ldy #POOLLEN; sta (dataPtr),y
-    ldy #POOLM; lda #1; sta (dataPtr),y
-    jsr pcPoolAdd
-    txa
-    pha                          // save dyn slot (pcRegLine clobbers X)
-    jsr pcRegLine
-    pla
-    tax
-pcPoolRamNext:
-    inx
-    bne pcPoolRamLp
-pcPoolRamDone:
-    // malloc regions
-    ldx #0
-pcPoolMallocLp:
-    cpx #MAX_MALLOC_BLOCKS
-    bcs pcPoolLibLp
-    lda mallocOwner,x
-    cmp #$ff
-    beq pcPoolMallocNext
-    lda mallocSwapped,x
-    bne pcPoolMallocNext        // swapped out -- no pool pages
-    lda mallocOwner,x
-    ldy #POOLID; sta (dataPtr),y
-    lda mallocStartPage,x
-    ldy #POOLPG; sta (dataPtr),y
-    jsr pcPoolIsCur
-    bne pcPoolMallocNext
-    lda mallocPages,x
-    ldy #POOLLEN; sta (dataPtr),y
-    ldy #POOLM; lda #1; sta (dataPtr),y
-    jsr pcPoolAdd
-    txa
-    pha                          // save malloc slot (pcRegLine clobbers X)
-    jsr pcRegLine
-    pla
-    tax
-pcPoolMallocNext:
-    inx
-    bne pcPoolMallocLp
-    // libraries (dynamic kernel libraries)
-pcPoolLibLp:
-    ldx #0
-pcPoolLibScan:
-    cpx #MAX_LIBS
-    bcs pcPoolPageNext
-    lda libStartPage,x
-    cmp #$ff
-    beq pcPoolLibNext           // not loaded
-    txa
-    ldy #POOLID; sta (dataPtr),y   // POOLID = lib id
-    lda libStartPage,x
-    ldy #POOLPG; sta (dataPtr),y
-    jsr pcPoolIsCur
-    bne pcPoolLibNext
-    lda libPages,x
-    ldy #POOLLEN; sta (dataPtr),y
-    ldy #POOLM; lda #2; sta (dataPtr),y   // type 2 = lib
-    jsr pcPoolAdd
-    txa
-    pha                          // save lib id (pcRegLib clobbers X)
-    jsr pcRegLib
-    pla
-    tax
-pcPoolLibNext:
-    inx
-    bne pcPoolLibScan
-pcPoolPageNext:
-    ldy #POOLCUR
-    lda (dataPtr),y
-    clc
-    adc #1
-    sta (dataPtr),y
-    cmp #POOL_PAGES
-    bcs pcPoolDone
-    jmp pcPoolPage
-pcPoolDone:
-    // bottom totals -- accumulated from the rows above
-    jsr kNewline
-    jsr kNewline
-    ldy #PCSLOT
-    lda (dataPtr),y
-    jsr pcDecA
-    :printMsg(S_POOL_USED)
-    ldy #PCSLOT
-    lda (dataPtr),y
-    sta kArg+6
-    lda #POOL_PAGES
-    sec
-    sbc kArg+6
-    jsr pcDecA
-    :printMsg(S_POOL_FREE)
-    jsr kNewline
-    jsr kNewline
-    rts
-
-// --- pcPoolIsCur -- Z=1 when the row's start page (POOLPG) is this pass's ---
-//  POOLCUR: the row prints in this pass. Clobbers A, Y; X is kept.
-pcPoolIsCur:
-    ldy #POOLPG
-    lda (dataPtr),y
-    ldy #POOLCUR
-    cmp (dataPtr),y
-    rts
-
-// --- pcPoolAdd -- accumulate the row's page count (POOLLEN) into PCSLOT ---
-//  Clobbers A, Y.
-pcPoolAdd:
-    ldy #POOLLEN
-    lda (dataPtr),y
-    ldy #PCSLOT
-    clc
-    adc (dataPtr),y
-    sta (dataPtr),y
-    rts
-
-// --- pcRegLine -- print one pool region row: "pg len type   owner (id)" ---
-//  POOLPG = start page, POOLLEN = page count, POOLID = owner task id,
-//  POOLM = 0 (task) / 1 (malloc). Clobbers A, X, Y, kPtr.
-pcRegLine:
-    ldy #POOLPG
-    lda (dataPtr),y
-    jsr pcDec3Z                 // pg (zero-padded 3 -- see pcDec3Z)
-    lda #$20; jsr kPrintChar
-    ldy #POOLLEN
-    lda (dataPtr),y
-    jsr pcDec3                  // len (right-aligned 3)
-    lda #$20; jsr kPrintChar
-    ldy #POOLM
-    lda (dataPtr),y
-    bne pcRegMalloc
-    :printMsg(S_POOL_TASK)             // "task   "
-    jmp pcRegName
-pcRegMalloc:
-    :printMsg(S_POOL_MALLOC)           // "malloc "
-pcRegName:
-    ldy #POOLID
-    lda (dataPtr),y
-    tax
-    jsr kGetTaskName            // kPtr = name ptr (X preserved)
-    lda kPtr
-    ora kPtr+1
-    beq pcRegParen              // null name -- just "(id)"
-    jsr kPrintString
-pcRegParen:
-    lda #$20; jsr kPrintChar
-    lda #'('; jsr kPrintChar
-    ldy #POOLID
-    lda (dataPtr),y
-    jsr pcDecA                  // id (no padding)
-    lda #')'; jsr kPrintChar
-    jsr kNewline
-    rts
-
-// --- pcRegLib -- print one library row: "pg len lib   <name> (ref N)" ---
-//  POOLPG/POOLLEN/POOLID as usual; POOLID = lib id (NOT a task slot).
-//  Clobbers A, X, Y, kPtr.
-pcRegLib:
-    ldy #POOLPG
-    lda (dataPtr),y
-    jsr pcDec3Z                 // pg (zero-padded 3 -- see pcDec3Z)
-    lda #$20; jsr kPrintChar
-    ldy #POOLLEN
-    lda (dataPtr),y
-    jsr pcDec3                  // len (right-aligned 3)
-    lda #$20; jsr kPrintChar
-    :printMsg(S_POOL_LIB)              // "lib    "
-    ldy #POOLID
-    lda (dataPtr),y
-    tax                         // X = lib id
-    lda libNameLo,x; sta kPtr
-    lda libNameHi,x; sta kPtr+1
-    ldy #POOLPG
-    lda #0
-    sta (dataPtr),y             // POOLPG = name index (pg display done)
-pcRegLibName:
-    ldy #POOLPG
-    lda (dataPtr),y             // index
-    tay
-    lda (kPtr),y                // name char
-    beq pcRegLibNameDone        // null -> done
-    cmp #'.'                    // '.' -> strip the ".lib" extension
-    beq pcRegLibNameDone
-    jsr kPrintChar              // clobbers A/X/Y/kPtr
-    ldy #POOLID
-    lda (dataPtr),y             // lib id
-    tax
-    lda libNameLo,x; sta kPtr   // re-point kPtr
-    lda libNameHi,x; sta kPtr+1
-    ldy #POOLPG
-    lda (dataPtr),y             // index
-    clc; adc #1
-    sta (dataPtr),y             // index++
-    jmp pcRegLibName
-pcRegLibNameDone:
-    lda #$20; jsr kPrintChar
-    lda #'('; jsr kPrintChar
-    lda #'r'; jsr kPrintChar
-    lda #'e'; jsr kPrintChar
-    lda #'f'; jsr kPrintChar
-    lda #$20; jsr kPrintChar
-    ldy #POOLID
-    lda (dataPtr),y
-    tax
-    lda libRefCount,x
-    jsr pcDecA                  // refcount (no padding)
-    lda #')'; jsr kPrintChar
-    jsr kNewline
-    rts
-
-// --- pcDecA -- print A as decimal (no padding) ---
-//  Clobbers A, X, Y, kPtr.
-pcDecA:
-    pha
-    lda #DECBUF
-    jsr scrPtr                  // kPtr = dataPtr + DECBUF
-    pla
-    jsr kByteToDec              // Y = length
-    lda #0; sta (kPtr),y
-    jsr kPrintString
-    rts
-
-// --- pcDec3Z -- print A as decimal, ZERO-padded to 3 chars (pool `pg`) ---
-//  A page number is 0-108, so a space-padded 2-char field would print three
-//  digits from 100 up and push the rest of the row -- and the `owner` header
-//  above it -- one column to the right. A fixed-width zero-padded field keeps
-//  every row and the header aligned whatever the pages are.
-//  Clobbers A, X, Y, kPtr (via pcDecA).
-pcDec3Z:
-    cmp #100
-    bcs pcDecA                  // 3 digits -- nothing to pad
-    pha
-    lda #'0'; jsr kPrintChar
-    pla
-    cmp #10
-    bcs pcDecA                  // 2 digits -- one pad
-    pha
-    lda #'0'; jsr kPrintChar
-    pla
-    jmp pcDecA
-
-// --- pcDec3 -- print A as decimal, space-padded to 3 chars ---
-pcDec3:
-    cmp #100
-    bcs pcDec3Go
-    pha
-    lda #$20; jsr kPrintChar
-    pla
-    cmp #10
-    bcs pcDec3Go
-    pha
-    lda #$20; jsr kPrintChar
-    pla
-pcDec3Go:
-    jmp pcDecA
-
-// --- pcSkipSpaces helper ---
-pcSkipSpaces:
-    lda (dataPtr),y; beq pcSkSpEnd
-    cmp #$20; bne pcSkSpDone
-    iny; bne pcSkipSpaces
-pcSkSpDone:
-    clc; rts
-pcSkSpEnd:
-    sec; rts
-
-// --- pcSkipSpaces2: like pcSkipSpaces but reuses the same logic ---
-pcSkipSpaces2:
-    lda (dataPtr),y; beq pcSkSp2End
-    cmp #$20; bne pcSkSp2Done
-    iny; bne pcSkipSpaces2
-pcSkSp2Done:
-    clc; rts
-pcSkSp2End:
-    sec; rts
 
 // --- pcRun -- run <name> [args]: load + spawn task from REU FS ---
 //  The name gets ".tsk" appended; args (if any) are moved to sit right
@@ -1523,6 +1063,7 @@ pcRunBad:
 //  normal message and the batch stops silently (BATERR). Outer batch
 //  state is saved on the stack so nested runbatch works.
 pcRunbatch:
+    jsr shArgsClear
     // stash outer batch state (BATPOS/BATSIZE/BATOFF) on the stack
     ldy #BATOFF2;  lda (dataPtr),y; pha
     ldy #BATOFF+1; lda (dataPtr),y; pha
@@ -1562,10 +1103,12 @@ rbEndScan:
     jmp rbBadExt                // explicit extension -> refuse
 rbExtOk:
     cmp #$20
-    beq rbAppend                // trailing spaces
+    beq rbSpaceArgs             // trailing spaces, or arguments follow
     iny
     cpy #7                      // name <= 7 chars (".bat" fills the rest)
     bcc rbEndScan
+rbSpaceArgs:
+    jsr shArgsSave
 rbAppend:                       // append ".bat\0"
     lda #'.'; sta (kPtr),y
     iny
@@ -1811,6 +1354,7 @@ rbSkipChk:
     iny
     bne rbSkipSp
 rbExecLine:
+    jsr shArgExpand
     jsr processCommand
     ldy #BATERR
     lda (dataPtr),y
@@ -1853,6 +1397,474 @@ dyHex:
     lda #0; ldy #2; sta (kPtr),y
     jsr kPrintString
     rts
+
+// Long-branch helpers for the compact shell helpers below (each expands to an
+// inverted short branch over a JMP, so only the branch condition is short).
+.macro JBEQ(t) {
+    bne *+5
+    jmp t
+}
+.macro JBNE(t) {
+    beq *+5
+    jmp t
+}
+.macro JBCS(t) {
+    bcc *+5
+    jmp t
+}
+.macro JBCC(t) {
+    bcs *+5
+    jmp t
+}
+
+// ==========================================
+//  Shell config aliases and runbatch arguments
+// ==========================================
+//  shell.cfg lines are "name=value" (name 1-3 chars, value <=11). Up to four
+//  aliases are kept in the instance buffer; expansion replaces the first word
+//  of a line before dispatch. runbatch accepts up to two arguments after the
+//  batch name, expanded as $1 and $2 on each batch line. Both use shSplice,
+//  which moves the line tail in place and skips a result longer than 79 chars.
+
+shAliasLoad:
+    ldy #CFG_BUF
+    lda #0
+    sta (dataPtr),y             // empty config if the file is missing
+    lda #<cfgName
+    sta kArg
+    lda #>cfgName
+    sta kArg+1
+    lda #TSKREC
+    jsr scrPtr
+    jsr kReuOpen
+    bcs alDone
+    ldy #TSKREC
+    lda (dataPtr),y
+    sta kArg+6
+    iny
+    lda (dataPtr),y
+    sta kArg+7
+    lda kArg+7
+    bne alCap
+    lda kArg+6
+    cmp #CFG_MAX + 1
+    bcc alLenOk
+alCap:
+    lda #CFG_MAX
+    sta kArg+6
+alLenOk:
+    lda kArg+6
+    ora kArg+7
+    beq alDone
+    lda #TSKREC
+    jsr scrPtr
+    lda kPtr
+    sta kArg
+    lda kPtr+1
+    sta kArg+1
+    lda #0
+    sta kArg+2
+    sta kArg+3
+    lda #CFG_BUF
+    jsr scrPtr
+    jsr kReuReadAt
+    bcs alDone
+    lda kArg+6
+    clc
+    adc #CFG_BUF
+    jsr scrPtr
+    ldy #0
+    lda #0
+    sta (kPtr),y
+alDone:
+    rts
+
+// --- shAliasExpand -- replace a leading alias with its expansion ---
+shAliasExpand:
+    ldy #0
+    lda (dataPtr),y
+    JBEQ(axDone)
+    cmp #$20
+    JBEQ(axDone)
+    ldy #0
+axWl:
+    lda (dataPtr),y
+    JBEQ(axWEnd)
+    cmp #$20
+    JBEQ(axWEnd)
+    iny
+    JBNE(axWl)
+axWEnd:
+    sty kArg+5
+    lda #CFG_BUF
+    jsr srcPtrAt
+axLine:
+    ldy #0
+    lda (srcPtr),y
+    JBEQ(axDone)
+    cmp #$0a
+    JBEQ(axNextLine)
+    cmp #$0d
+    JBEQ(axNextLine)
+    cmp #'#'
+    JBEQ(axSkipLine)
+    ldy #0
+axNl:
+    lda (srcPtr),y
+    JBEQ(axDone)
+    cmp #$0a
+    JBEQ(axSkipLine)
+    cmp #'='
+    JBEQ(axNameEq)
+    iny
+    JBNE(axNl)
+axNameEq:
+    tya
+    cmp kArg+5
+    JBNE(axSkipLine)
+    ldy #0
+axCmp:
+    lda (srcPtr),y
+    cmp #$61
+    JBCC(axCmpC)
+    cmp #$7b
+    JBCS(axCmpC)
+    and #$1f
+axCmpC:
+    cmp (dataPtr),y
+    JBNE(axSkipLine)
+    iny
+    tya
+    cmp kArg+5
+    JBCC(axCmp)
+    lda kArg+5
+    clc
+    adc #1
+    clc
+    adc srcPtr
+    sta srcPtr
+    lda srcPtr+1
+    adc #0
+    sta srcPtr+1
+axValSkip:
+    ldy #0
+    lda (srcPtr),y
+    cmp #$20
+    JBNE(axValStart)
+    inc srcPtr
+    JBNE(axValSkip)
+    inc srcPtr+1
+    jmp axValSkip
+axValStart:
+    ldy #0
+axVl:
+    lda (srcPtr),y
+    JBEQ(axVEnd)
+    cmp #$0a
+    JBEQ(axVEnd)
+    cmp #$0d
+    JBEQ(axVEnd)
+    iny
+    JBNE(axVl)
+axVEnd:
+    tya
+    sta kArg+6
+    JBEQ(axDone)
+    ldy #0
+axConv:
+    lda (srcPtr),y
+    cmp #$61
+    JBCC(axConvS)
+    cmp #$7b
+    JBCS(axConvS)
+    and #$1f
+axConvS:
+    sta (srcPtr),y
+    iny
+    tya
+    cmp kArg+6
+    JBCC(axConv)
+    ldy kArg+6
+    lda #0
+    sta (srcPtr),y
+    lda #0
+    sta kArg+4
+    jsr shSplice
+    jmp axDone
+axSkipLine:
+    ldy #0
+    lda (srcPtr),y
+    JBEQ(axDone)
+    cmp #$0a
+    JBEQ(axNextLine)
+    inc srcPtr
+    JBNE(axSkipLine)
+    inc srcPtr+1
+    jmp axSkipLine
+axNextLine:
+    inc srcPtr
+    JBNE(axLine)
+    inc srcPtr+1
+    jmp axLine
+axDone:
+    rts
+
+// --- shArgsClear -- clear the two runbatch argument slots ---
+shArgsClear:
+    ldy #ARG_TAB
+    ldx #2 * ARG_SZ
+    lda #0
+sacLp:
+    sta (dataPtr),y
+    iny
+    dex
+    bne sacLp
+    rts
+
+// --- shArgsSave -- copy up to two args after a runbatch name ---
+//  Input: kPtr points at the name, Y at the first space. Preserves kPtr/Y.
+shArgsSave:
+    sty kArg+5
+    lda kPtr
+    pha
+    lda kPtr+1
+    pha
+    lda kPtr
+    sta srcPtr
+    lda kPtr+1
+    sta srcPtr+1
+    lda srcPtr
+    clc
+    adc kArg+5
+    sta srcPtr
+    lda srcPtr+1
+    adc #0
+    sta srcPtr+1
+    inc srcPtr
+    bne sasP1
+    inc srcPtr+1
+sasP1:
+    lda #ARG_TAB
+    jsr scrPtr
+    lda #2
+    sta kArg+6
+sasTok:
+    ldy #0
+    lda (srcPtr),y
+    beq sasDone
+    cmp #$20
+    bne sasTokStart
+    jsr srcInc
+    jmp sasTok
+sasTokStart:
+    ldy #0
+sasChar:
+    lda (srcPtr),y
+    beq sasTokEnd
+    cmp #$20
+    beq sasTokEnd
+    cpy #7
+    bcs sasSkip
+    sta (kPtr),y
+sasSkip:
+    iny
+    bne sasChar
+sasTokEnd:
+    cpy #8
+    bcc sasTerm
+    ldy #7
+sasTerm:
+    lda #0
+    sta (kPtr),y
+sasAdv:
+    ldy #0
+    lda (srcPtr),y
+    beq sasDone
+    cmp #$20
+    beq sasAdvSp
+    jsr srcInc
+    jmp sasAdv
+sasAdvSp:
+    jsr srcInc
+    lda kPtr
+    clc
+    adc #ARG_SZ
+    sta kPtr
+    lda kPtr+1
+    adc #0
+    sta kPtr+1
+    dec kArg+6
+    bne sasTok
+sasDone:
+    pla
+    sta kPtr+1
+    pla
+    sta kPtr
+    ldy kArg+5
+    rts
+
+// --- shArgExpand -- replace $1/$2 in LINEBUF with the batch arguments ---
+shArgExpand:
+    lda #0
+    sta kArg+7
+axpLoop:
+    ldy kArg+7
+    lda (dataPtr),y
+    beq axpDone
+    cmp #'$'
+    bne axpInc
+    iny
+    lda (dataPtr),y
+    cmp #'1'
+    beq axpArg1
+    cmp #'2'
+    beq axpArg2
+    jmp axpInc
+axpArg1:
+    lda #ARG_TAB
+    jmp axpRep
+axpArg2:
+    lda #ARG_TAB + ARG_SZ
+axpRep:
+    jsr srcPtrAt
+    ldy #0
+axpVl:
+    lda (srcPtr),y
+    beq axpVEnd
+    iny
+    bne axpVl
+axpVEnd:
+    sty kArg+6
+    lda kArg+7
+    sta kArg+4
+    lda #2
+    sta kArg+5
+    lda kArg+7
+    pha
+    jsr shSplice
+    bcs axpFail
+    pla
+    clc
+    adc kArg+6
+    sta kArg+7
+    jmp axpLoop
+axpFail:
+    pla
+    inc kArg+7
+    inc kArg+7
+    jmp axpLoop
+axpInc:
+    inc kArg+7
+    jmp axpLoop
+axpDone:
+    rts
+
+// --- shSplice -- replace W bytes at I in LINEBUF with V bytes at srcPtr ---
+//  Input: kArg+4 = I, kArg+5 = W, kArg+6 = V, srcPtr = replacement.
+//  Carry set when the result would exceed 79 characters. Clobbers kArg+2,+3,+7.
+shSplice:
+    ldy #0
+spLen:
+    lda (dataPtr),y
+    beq spLenEnd
+    iny
+    bne spLen
+spLenEnd:
+    tya
+    sta kArg+3
+    lda kArg+3
+    clc
+    adc kArg+6
+    sec
+    sbc kArg+5
+    JBCC(spFail)
+    cmp #80
+    JBCS(spFail)
+    lda kArg+4
+    clc
+    adc kArg+5
+    sta kArg+2
+    lda srcPtr
+    sta kArg
+    lda srcPtr+1
+    sta kArg+1
+    lda kArg+6
+    cmp kArg+5
+    beq spCopy
+    bcc spShrink
+    lda kArg+6
+    sec
+    sbc kArg+5
+    clc
+    adc dataPtr
+    sta srcPtr
+    lda dataPtr+1
+    adc #0
+    sta srcPtr+1
+    ldy kArg+3
+spGrowLp:
+    lda (dataPtr),y
+    sta (srcPtr),y
+    tya
+    cmp kArg+2
+    beq spCopy
+    dey
+    jmp spGrowLp
+spShrink:
+    lda kArg+5
+    sec
+    sbc kArg+6
+    sta kArg+7
+    lda dataPtr
+    sec
+    sbc kArg+7
+    sta srcPtr
+    lda dataPtr+1
+    sbc #0
+    sta srcPtr+1
+    ldy kArg+2
+spShrinkLp:
+    lda (dataPtr),y
+    sta (srcPtr),y
+    tya
+    cmp kArg+3
+    beq spCopy
+    iny
+    jmp spShrinkLp
+spCopy:
+    lda kArg
+    sta srcPtr
+    lda kArg+1
+    sta srcPtr+1
+    lda kArg+4
+    jsr scrPtr
+    ldy #0
+    lda kArg+6
+    beq spOk
+spCopyLp:
+    lda (srcPtr),y
+    sta (kPtr),y
+    iny
+    tya
+    cmp kArg+6
+    bcc spCopyLp
+spOk:
+    clc
+    rts
+spFail:
+    sec
+    rts
+
+srcInc:
+    inc srcPtr
+    bne srcIncRts
+    inc srcPtr+1
+srcIncRts:
+    rts
+
+cfgName:
+    .text "shell.cfg"
+    .byte 0
 
 // ==========================================
 //  The prompt line: history and completion
@@ -2482,13 +2494,11 @@ cmdCls:    .text "cls";   .byte 0
 cmdRun:      .text "run";      .byte 0
 cmdView:     .text "view";     .byte 0
 cmdExit:     .text "exit";     .byte 0
-cmdFsinfo:   .text "fsinfo";   .byte 0
 cmdPrint:   .text "print"; .byte 0
 cmdRunbatch: .text "runbatch"; .byte 0
-cmdPool:    .text "pool";    .byte 0
 cmdVer:     .text "ver";     .byte 0
 cmdMe:      .text "me";      .byte 0
-cmdWait:    .text "wait";    .byte 0
+cmdWait:     .text "wait";    .byte 0
 msgNoScreen:  .text "? no screens available"; .byte 0
 msgDynNoFs:   .text "? no fs or not found"; .byte 0
 msgNotFound:  .text "? not found"; .byte 0

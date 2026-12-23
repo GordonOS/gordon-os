@@ -13,7 +13,7 @@
 
 S_HELP1        "help cls view run exit print "
 S_HELP2        "runbatch   "
-S_HELP3        "fsinfo pool ver me wait"
+S_HELP3        "ver me wait"
 S_VIEWING      "viewing"
 S_VIEW_BAD     "? view: id"
 S_VIEW_NO_SCR  "? no screen"

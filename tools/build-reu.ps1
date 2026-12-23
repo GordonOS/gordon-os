@@ -165,7 +165,8 @@ $assets = @(
     # assets/ui/basic-msgs.txt: one 32-byte record per message -- the error
     # messages, the prompts, the sign-on and its SAVE/LOAD replies -- read only when
     # one is printed, so they cost basic's code image nothing.
-    @{ name = "basic.msg";   file = "assets/ui/basic-msgs.bin" }
+    @{ name = "basic.msg";   file = "assets/ui/basic-msgs.bin" },
+    @{ name = "manual.txt"; file = "assets/manual.txt" }
 )
 
 # --- regenerate the generated artefacts from the sources on disk ---
@@ -268,6 +269,13 @@ foreach ($t in @($tasks) + @($assets)) {
     }
     Seed-File $t.name ([IO.File]::ReadAllBytes($path)) ($t.name -like '*.fnt') -ReadOnly
 }
+# Shell aliases are user-editable on the machine, so shell.cfg is seeded writable.
+# It is plain ASCII text; the shell converts lowercase letters to screen codes when loading.
+$cfgBytes = New-Object System.Collections.Generic.List[byte]
+$cfgBytes.AddRange([IO.File]::ReadAllBytes((Join-Path (Get-Location) 'assets/shell.cfg')))
+while ($cfgBytes.Count -lt 64) { $cfgBytes.Add(0x0A) }
+if ($cfgBytes.Count -gt 64) { Write-Error 'assets/shell.cfg is longer than 64 bytes'; exit 1 }
+Seed-File 'shell.cfg' $cfgBytes.ToArray()
 
 # --- seed every *.bat file from src/batch/ ---
 # Each file is seeded under its own filename, so you can add as many batch

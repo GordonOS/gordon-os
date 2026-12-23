@@ -825,6 +825,130 @@
     }
     .word $FFFF
 
+// --- fsinfo - filesystem summary (moved out of the shell) ---
+.var fsinfoBase     = LoadBinary("../tasks-out/temp/fsinfo.base.bin")
+.var fsinfoShift    = LoadBinary("../tasks-out/temp/fsinfo.shift.bin")
+.var fsinfoCheck    = LoadBinary("../tasks-out/temp/fsinfo.check.bin")
+.var fsinfoNameLen  = fsinfoBase.get(12)
+.var fsinfoCodeSize = fsinfoBase.getSize() - 256
+.var fsinfoFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < fsinfoBase.getSize(); i++) {
+    .if (((fsinfoShift.get(i) & $FF) - (fsinfoBase.get(i) & $FF)) == 1) {
+        .eval fsinfoFixups.add(i - 256)
+    }
+}
+.print "fsinfo: " + fsinfoCodeSize + " bytes of code, " + fsinfoFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < fsinfoFixups.size(); f++) {
+    .var idx = 256 + fsinfoFixups.get(f)
+    .if ((((fsinfoBase.get(idx) & $FF) + 2) & $FF) != (fsinfoCheck.get(idx) & $FF)) {
+        .error "fsinfo: fixup verify failed at code offset " + fsinfoFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var fsinfoFi = 0
+.for (var i = 256; i < fsinfoBase.getSize(); i++) {
+    .if ((fsinfoFi < fsinfoFixups.size()) && (i - 256 == fsinfoFixups.get(fsinfoFi))) {
+        .eval fsinfoFi++
+    } else {
+        .if ((fsinfoBase.get(i) & $FF) != (fsinfoCheck.get(i) & $FF)) {
+            .error "fsinfo: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "fsinfo: relocation verification OK"
+
+.segmentdef fsinfoFinal [outBin="../tasks-out/fsinfo.bin"]
+.segment fsinfoFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, fsinfoBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + fsinfoNameLen, fsinfoBase.get(2 + i)      // flags..name
+    .word fsinfoFixups.size()                          // fixup count (16-bit)
+    .word 256 + fsinfoCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + fsinfoNameLen > 255) {
+        .error "fsinfo: header overflow"
+    }
+    .fill 255 - (17 + fsinfoNameLen), 0                // pad up to the version byte
+    .byte fsinfoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill fsinfoCodeSize, fsinfoBase.get(256 + i)         // code body
+    .for (var f = 0; f < fsinfoFixups.size(); f++) {
+        .word fsinfoFixups.get(f)
+    }
+    .word $FFFF
+
+// --- pool - pool map listing (moved out of the shell) ---
+.var poolBase     = LoadBinary("../tasks-out/temp/pool.base.bin")
+.var poolShift    = LoadBinary("../tasks-out/temp/pool.shift.bin")
+.var poolCheck    = LoadBinary("../tasks-out/temp/pool.check.bin")
+.var poolNameLen  = poolBase.get(12)
+.var poolCodeSize = poolBase.getSize() - 256
+.var poolFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < poolBase.getSize(); i++) {
+    .if (((poolShift.get(i) & $FF) - (poolBase.get(i) & $FF)) == 1) {
+        .eval poolFixups.add(i - 256)
+    }
+}
+.print "pool: " + poolCodeSize + " bytes of code, " + poolFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < poolFixups.size(); f++) {
+    .var idx = 256 + poolFixups.get(f)
+    .if ((((poolBase.get(idx) & $FF) + 2) & $FF) != (poolCheck.get(idx) & $FF)) {
+        .error "pool: fixup verify failed at code offset " + poolFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var poolFi = 0
+.for (var i = 256; i < poolBase.getSize(); i++) {
+    .if ((poolFi < poolFixups.size()) && (i - 256 == poolFixups.get(poolFi))) {
+        .eval poolFi++
+    } else {
+        .if ((poolBase.get(i) & $FF) != (poolCheck.get(i) & $FF)) {
+            .error "pool: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "pool: relocation verification OK"
+
+.segmentdef poolFinal [outBin="../tasks-out/pool.bin"]
+.segment poolFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, poolBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + poolNameLen, poolBase.get(2 + i)      // flags..name
+    .word poolFixups.size()                          // fixup count (16-bit)
+    .word 256 + poolCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + poolNameLen > 255) {
+        .error "pool: header overflow"
+    }
+    .fill 255 - (17 + poolNameLen), 0                // pad up to the version byte
+    .byte poolBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill poolCodeSize, poolBase.get(256 + i)         // code body
+    .for (var f = 0; f < poolFixups.size(); f++) {
+        .word poolFixups.get(f)
+    }
+    .word $FFFF
+
 // --- dir ---
 .var dirBase     = LoadBinary("../tasks-out/temp/dir.base.bin")
 .var dirShift    = LoadBinary("../tasks-out/temp/dir.shift.bin")
@@ -1752,6 +1876,130 @@
     .fill wsCodeSize, wsBase.get(256 + i)         // code body
     .for (var f = 0; f < wsFixups.size(); f++) {
         .word wsFixups.get(f)
+    }
+    .word $FFFF
+
+// --- poolchk - recomputes the pool bitmap from task/RAM/malloc/library tables and compares it with poolBitmap; reports mismatches and free-run fragmentation ---
+.var poolchkBase     = LoadBinary("../tasks-out/temp/poolchk.base.bin")
+.var poolchkShift    = LoadBinary("../tasks-out/temp/poolchk.shift.bin")
+.var poolchkCheck    = LoadBinary("../tasks-out/temp/poolchk.check.bin")
+.var poolchkNameLen  = poolchkBase.get(12)
+.var poolchkCodeSize = poolchkBase.getSize() - 256
+.var poolchkFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < poolchkBase.getSize(); i++) {
+    .if (((poolchkShift.get(i) & $FF) - (poolchkBase.get(i) & $FF)) == 1) {
+        .eval poolchkFixups.add(i - 256)
+    }
+}
+.print "poolchk: " + poolchkCodeSize + " bytes of code, " + poolchkFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < poolchkFixups.size(); f++) {
+    .var idx = 256 + poolchkFixups.get(f)
+    .if ((((poolchkBase.get(idx) & $FF) + 2) & $FF) != (poolchkCheck.get(idx) & $FF)) {
+        .error "poolchk: fixup verify failed at code offset " + poolchkFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var poolchkFi = 0
+.for (var i = 256; i < poolchkBase.getSize(); i++) {
+    .if ((poolchkFi < poolchkFixups.size()) && (i - 256 == poolchkFixups.get(poolchkFi))) {
+        .eval poolchkFi++
+    } else {
+        .if ((poolchkBase.get(i) & $FF) != (poolchkCheck.get(i) & $FF)) {
+            .error "poolchk: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "poolchk: relocation verification OK"
+
+.segmentdef poolchkFinal [outBin="../tasks-out/poolchk.bin"]
+.segment poolchkFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, poolchkBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + poolchkNameLen, poolchkBase.get(2 + i)      // flags..name
+    .word poolchkFixups.size()                          // fixup count (16-bit)
+    .word 256 + poolchkCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + poolchkNameLen > 255) {
+        .error "poolchk: header overflow"
+    }
+    .fill 255 - (17 + poolchkNameLen), 0                // pad up to the version byte
+    .byte poolchkBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill poolchkCodeSize, poolchkBase.get(256 + i)         // code body
+    .for (var f = 0; f < poolchkFixups.size(); f++) {
+        .word poolchkFixups.get(f)
+    }
+    .word $FFFF
+
+// --- crash - shows and clears the pending BRK crash record: slot, PC and task name ---
+.var crashBase     = LoadBinary("../tasks-out/temp/crash.base.bin")
+.var crashShift    = LoadBinary("../tasks-out/temp/crash.shift.bin")
+.var crashCheck    = LoadBinary("../tasks-out/temp/crash.check.bin")
+.var crashNameLen  = crashBase.get(12)
+.var crashCodeSize = crashBase.getSize() - 256
+.var crashFixups   = List()
+
+// scan: a code byte that advanced by exactly one page is a high byte.
+// Mask both operands to 0..255 - LoadBinary returns signed bytes, and
+// an unmasked difference is only correct while no byte crosses $80.
+.for (var i = 256; i < crashBase.getSize(); i++) {
+    .if (((crashShift.get(i) & $FF) - (crashBase.get(i) & $FF)) == 1) {
+        .eval crashFixups.add(i - 256)
+    }
+}
+.print "crash: " + crashCodeSize + " bytes of code, " + crashFixups.size() + " fixups"
+
+// verify fixups: base + 2 pages must equal check.
+.for (var f = 0; f < crashFixups.size(); f++) {
+    .var idx = 256 + crashFixups.get(f)
+    .if ((((crashBase.get(idx) & $FF) + 2) & $FF) != (crashCheck.get(idx) & $FF)) {
+        .error "crash: fixup verify failed at code offset " + crashFixups.get(f)
+    }
+}
+
+// verify position independence: every NON-fixup byte must be equal.
+.var crashFi = 0
+.for (var i = 256; i < crashBase.getSize(); i++) {
+    .if ((crashFi < crashFixups.size()) && (i - 256 == crashFixups.get(crashFi))) {
+        .eval crashFi++
+    } else {
+        .if ((crashBase.get(i) & $FF) != (crashCheck.get(i) & $FF)) {
+            .error "crash: non-fixup byte changed at code offset " + (i - 256)
+        }
+    }
+}
+.print "crash: relocation verification OK"
+
+.segmentdef crashFinal [outBin="../tasks-out/crash.bin"]
+.segment crashFinal
+
+// magic byte 1 (+0) is shared.
+.fill 2, crashBase.get(i)
+
+// Header: flags..name, then the fixup trailer (16-bit count + the
+// table offset), then zero padding up to byte 255, which carries the
+// interface version (TASK_ABI) exactly as the source header wrote it.
+    .fill 11 + crashNameLen, crashBase.get(2 + i)      // flags..name
+    .word crashFixups.size()                          // fixup count (16-bit)
+    .word 256 + crashCodeSize                         // fixup_offset (file offset of the table)
+    .if (17 + crashNameLen > 255) {
+        .error "crash: header overflow"
+    }
+    .fill 255 - (17 + crashNameLen), 0                // pad up to the version byte
+    .byte crashBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
+    .fill crashCodeSize, crashBase.get(256 + i)         // code body
+    .for (var f = 0; f < crashFixups.size(); f++) {
+        .word crashFixups.get(f)
     }
     .word $FFFF
 
