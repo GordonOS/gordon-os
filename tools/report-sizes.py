@@ -49,6 +49,10 @@ OUT_DIR = ROOT / "tasks-out"
 MANIFEST = TOOLS / "tasks.json"
 HEADER_INC = ROOT / "src" / "kernel" / "task-header.inc"
 PINNED_CC65_VERSION = "V2.19"
+# The pinned cc65 V2.19 source tag still defines VER_MINOR = 18 in
+# src/common/version.c, so its binaries report "V2.18 - Git <rev>"; the
+# Ubuntu package reports "V2.18 - Ubuntu 2.19-2build1" and is not canonical.
+PINNED_CC65_REPORTS = ("V2.19", "V2.18 - Git")
 PINNED_KICKASS_VERSION = "5.25"
 PINNED_KICKASS_SHA256 = "9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f"
 KERNEL_INC = ROOT / "src" / "kernel" / "kernel.inc"
@@ -235,7 +239,7 @@ def toolchain_facts():
         git_head = git_head.stdout.strip() if git_head.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):
         git_head = None
-    cc65_ok = all(PINNED_CC65_VERSION in (cc65.get(k) or "")
+    cc65_ok = all(any(tag in (cc65.get(k) or "") for tag in PINNED_CC65_REPORTS)
                   for k in ("version", "ca65", "ld65"))
     kick_ok = (kick.get("present") and
                kick.get("sha256") == PINNED_KICKASS_SHA256)

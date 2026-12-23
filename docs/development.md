@@ -25,7 +25,9 @@
 The pinned host versions are validated by `tools/check-toolchain.py`: ordinary local
 builds warn on a mismatch, while CI passes `--strict` (cc65 V2.19 and the pinned
 KickAssembler 5.25 jar, sha256
-`9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). To populate a fresh
+`9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). The pinned cc65
+V2.19 source tag reports its binaries as `V2.18 - Git <rev>`; the toolchain check accepts
+that pinned build and labels a distro `- Ubuntu` build non-canonical. To populate a fresh
 checkout's `.tools/` from the same pinned downloads (verified by archive hash):
 
 ```powershell

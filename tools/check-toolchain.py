@@ -43,7 +43,11 @@ def main():
     report_tool = load_report_tool()
     KICKASS_SHA256 = report_tool.PINNED_KICKASS_SHA256
     CC65_VERSION = report_tool.PINNED_CC65_VERSION
+    CC65_REPORTS = report_tool.PINNED_CC65_REPORTS
     facts = report_tool.toolchain_facts()
+
+    def cc65_pinned(ver):
+        return bool(ver) and any(tag in ver for tag in CC65_REPORTS)
     warnings = []
     errors = []
 
@@ -69,12 +73,12 @@ def main():
     print("              dir=%s cl65=%s ca65=%s ld65=%s"
           % (cc.get("dir"), cc.get("cl65"), cc.get("ca65"), cc.get("ld65")))
     cl_ver = cc.get("version") or ""
-    if CC65_VERSION not in cl_ver:
+    if not cc65_pinned(cl_ver):
         note(False, "cc65 is not the pinned %s (found %r)"
              % (CC65_VERSION, cl_ver or "not found"))
     for tool in ("ca65", "ld65"):
         ver = cc.get(tool) or ""
-        if ver and CC65_VERSION not in ver:
+        if ver and not cc65_pinned(ver):
             note(False, "%s is not the pinned %s (found %r)"
                  % (tool, CC65_VERSION, ver))
     if not cc.get("cl65"):
