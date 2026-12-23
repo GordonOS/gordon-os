@@ -97,6 +97,16 @@ jobs:
       - name: the C binding table and its generated header/source are current
         run: python3 tools/gen-clib.py -Check
 
+      - name: Shared kernel-facts parser tests
+        run: python3 tools/test_gordon_facts.py
+
+      - name: Host parser fuzzing (fixed seed)
+        run: python3 tools/fuzz_host.py --quick
+
+      - name: Larger deterministic fuzz batch (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 tools/fuzz_host.py --iterations 500 --seed 1729
+
       - name: the C task fixup derivation refuses non-relocatable bytes
         run: python3 tools/cc-build.py --selftest
       - name: the VICE smoke golden's dir figures match the seeded image

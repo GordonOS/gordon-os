@@ -23,13 +23,20 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
 # --- jumptable.inc: the direct entries, and the names that alias them ---
+# Consume the shared JSON facts view (gordon_facts.py) instead of re-parsing
+# jumptable.inc with another regex here.
+. "$PSScriptRoot/host.ps1"
+if ($PythonExe -eq '') { Write-Host 'ERROR: no Python 3 interpreter found'; exit 1 }
+$json = & $PythonExe "$PSScriptRoot/gordon_facts.py" --stdout-json
+if ($LASTEXITCODE -ne 0) { exit 1 }
+$facts = $json | ConvertFrom-Json
 $addr  = @{}   # kName -> $XXXX
 $alias = @{}   # kName -> the kName it stands for
-foreach ($line in Get-Content src/kernel/jumptable.inc -Encoding UTF8) {
-    if ($line -match '^\s*\.const\s+(k[A-Za-z0-9_]+)\s*=\s*\$([0-9A-Fa-f]{4})\b') {
-        $addr[$Matches[1]] = $Matches[2].ToUpper()
-    } elseif ($line -match '^\s*\.const\s+(k[A-Za-z0-9_]+)\s*=\s*(k[A-Za-z0-9_]+)\b') {
-        $alias[$Matches[1]] = $Matches[2]
+foreach ($prop in $facts.jumptable.PSObject.Properties) {
+    if ($null -ne $prop.Value.alias) {
+        $alias[$prop.Name] = [string]$prop.Value.alias
+    } else {
+        $addr[$prop.Name] = [string]$prop.Value.address
     }
 }
 

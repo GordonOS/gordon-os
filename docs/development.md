@@ -22,6 +22,16 @@
 | **Python** | 3.12+ in `.venv` | the generator, gate, C-build and publish tools (CI builds and tests on 3.12, so a stdlib call newer than that fails the pull request); Debian/Ubuntu needs the `python3-venv` package for `python3 -m venv` |
 | **PowerShell** | 5.1 | every script under `tools/` |
 
+The pinned host versions are validated by `tools/check-toolchain.py`: ordinary local
+builds warn on a mismatch, while CI passes `--strict` (cc65 V2.19 and the pinned
+KickAssembler 5.25 jar, sha256
+`9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). To populate a fresh
+checkout's `.tools/` from the same pinned downloads (verified by archive hash):
+
+```powershell
+pwsh -NoProfile -File tools/bootstrap-toolchain.ps1
+```
+
 Two facts shape everything else:
 
 - **There are two build systems, and the kernel has two routes through one of them.**
@@ -162,6 +172,7 @@ optionally the PowerShell extension for editing the build scripts.
 | `.vscode/tasks.json` | the build tasks (Terminal → Run Task, and the F5 pre-launch tasks) |
 | `.vscode/launch.json` | the F5 launch flows |
 | `.vscode/settings.json` | the machine's tool paths — gitignored, created from `.vscode/settings.json.sample` |
+| `.vscode/c_cpp_properties.json` | C/C++ IntelliSense include paths for the cc65 C sources: `src/clib/include` (`<gordonos.h>`, `<gos.h>`) and the cc65 headers (`<stdio.h>`, `<string.h>`, ...) from `vs64.cc65InstallDir/include`, `.tools/cc65/include` or `/usr/share/cc65/include` |
 | `.vscode/extensions.json` | recommended extensions |
 | `.vscode/mcp.json` | empty; the hook for workspace MCP servers |
 | `tools/tasks.json` | the task/library manifest (section 5) |
@@ -395,11 +406,9 @@ Each of these is the one place a fact is written down; everything else reads it.
 (from `tools/gen-call-inventory.ps1`), `build/build.ninja` (from `project-config.json`, and patched by
 `build-kernel.ps1` on every kernel build), and everything under `tasks-out/`.
 
-**Plans are working documents, not documentation.** An active plan lives in
-`docs/plans/` and is retired to `Documents/GordonOSPlans/` once it is implemented, so the
-repo carries only plans that still describe work to be done. The shipped C toolchain is
-documented in [c.md](c.md) and [c-reference.md](c-reference.md), and what remains open
-is in [future-improvements.md](future-improvements.md).
+**Working plans are not kept in the repository once implemented.** The shipped C
+toolchain is documented in [c.md](c.md) and [c-reference.md](c-reference.md), and what
+remains open is in [future-improvements.md](future-improvements.md).
 
 **Two build outputs are tracked on purpose, and both change on every build:**
 `build/gordon-os.prg` (the runnable kernel, so a visitor needs no toolchain) and
@@ -476,7 +485,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-musedit-index.py` | that every `(dataPtr),y` access in `musedit.inc` and its five overlay sources uses a Y set for it: a plain `ldy` within five statements, a computed index (`tay`/`iny`), or a caller-supplied Y in the three routines that take one. The instance buffer is addressed as `(dataPtr),y`, so Y is the index and setting it is half of the access — a half-converted field is a store into the wrong byte, which compiles, passes every other gate, and only shows as a broken screen | task build, and CI |
 | `check-lib-call-args.py` | that every call site of an entry with a **`kArg`-block input writes all of it**. `kArg` is shared scratch that any call can clobber, and the assembler cannot see which bytes a routine reads, so a caller that sets only some inputs passes another task's bytes as the rest — a sixth `kSidPlay` input once arrived as garbage and every tune started part-way in |
 | `check-lib-declares.py` | that every library **entry a task calls is declared in its `libMask`**. A library entry is only an address: it starts as `jmp libTrap`/`jsr libLazy` and is patched when the library loads, so nothing in the build ties a call site to the library. An undeclared call still works — `libLazy` loads the library — but with no owner, so `libFree` can never be asked for it and its pages are stranded for the session (`edit` called `kByteToHex` and declared only `filesys`). The entry→library map comes from `libJumpLo` + `libEntryCount` and the ids from `task-header.inc`, and the sources are each task's `.import source` closure. Unused declarations are not flagged (they cost nothing at run time). Libraries get a stricter rule: **a library may call no library entry at all**, because it has no `libMask` and the callee would load with no owner (`fswrite.lib`'s rename once called `kStrlen` and `time.lib` called `kByteToHex`); the libraries come from `tools/tasks.json` | task build, and CI |
-| `check-smoke-golden.py` | the VICE smoke golden's `dir` figures against the tracked REU image: every `dir <pattern>` step's `N file(s)` count is the number of visible entries the pattern matches (`*` any run, `?` any character, hidden left out as `dir` leaves it out), its `$xxxxxx free` is the image's own free space, and a footer the next step still shows is the one the `dir` printed. The session itself needs an emulator and runs nightly, so a seeded or dropped file (a new tune, a new command) would otherwise move a golden line unnoticed until then | CI |
+| `check-smoke-golden.py` | the VICE smoke goldens' (`smoke.txt` and `smoke-quick.txt`) `dir` figures against the tracked REU image: every `dir <pattern>` step's `N file(s)` count is the number of visible entries the pattern matches (`*` any run, `?` any character, hidden left out as `dir` leaves it out), its `$xxxxxx free` is the image's own free space, and a footer the next step still shows is the one the `dir` printed. The sessions themselves need an emulator (quick on main/tags, full nightly), so a seeded or dropped file (a new tune, a new command) would otherwise move a golden line unnoticed until then | CI |
 | `gen-musedit-glyphs.py -Check`, `gen-musedit-tables.py -Check`, `gen-musedit-msgs.py -Check`, `gen-shell-msgs.py -Check`, `gen-basic-msgs.py -Check` | the generated includes (`musedit-glyphs.inc`, `musedit-tables.inc`, `musedit-msgs.inc`, `shell-msgs.inc`, `basic-msgs.inc`), the REU files they describe (`assets/ui/musedit-msgs.bin` as `msgs`, `assets/ui/shell-msgs.bin` as `shell.msg`, `assets/ui/basic-msgs.bin` as `basic.msg`) — so a hand edit is a failure rather than a silent divergence | task build, and CI |
 | `gen-prolog-prelude.py -Check` | that `prolog-prelude.inc` is the screen codes of `prolog-prelude.pl` -- the built-ins the interpreter writes in Prolog and asserts at start. A stale include would assert last build's built-ins | task build |
 
@@ -484,7 +493,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 
 | Gate | Checks |
 |---|---|
-| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (273 bytes across 34 pockets). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
+| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (<!-- BEGIN GENERATED:kernel.free_summary -->273 bytes across 34 pockets<!-- END GENERATED:kernel.free_summary -->). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
 | `verify-jumptable-docs.ps1` | two things: every address in `kernel.md`'s section headings against `jumptable.inc`, and that every entry is headable in **some** doc — `kernel.md`, its owning `lib-*.md`, or an inventory. An entry no document heads is a gap and fails the gate; an entry documented outside `kernel.md` is reported, not failed |
 | `verify-inventory-docs.ps1` | every address quoted in `kernel-call-inventory.md` and `library-call-inventory.md` against `jumptable.inc`, and — through `gen-call-inventory.ps1 -Check` — every call count in them against the tree |
 | `gen-call-inventory.ps1` | the **numbers** in those two documents: totals, per-file breakdowns and the summary figures. `-Check` reports drift and writes nothing; a rewrite touches no prose and no address, and refuses to write if the result is a different shape |
@@ -598,8 +607,13 @@ holding the machine stopped at start-up. `tools/launch-vice.ps1 -NoSecondSid` an
 verified on, and `tools/vice-drive.py` / `tools/shots.py` pin `-sounddev dx` because VICE
 writes its settings back on exit — a run that used the `dump` device or a recorder would
 otherwise leave the next launch with no sound card. The scripted VICE sessions
-(`tests/vice/vicetest.py`) boot two SIDs for the same reason: `Session(second_sid=False)`
-is the one-chip case.
+(`tests/vice/vicetest.py`) use the same base settings as the F5 launch (speed 200,
+16 MB REU, two SIDs, monitor labels when present; no `-sounddev dx`, which F5 does not
+pass and Linux VICE 3.9 rejects) and add only a scratch config, image copy and binary
+monitor for automation. `Session(second_sid=False)` is the one-chip case.
+
+For the manual checks that cover real hardware and cannot be represented by a
+golden file, see [hardware-smoke.md](hardware-smoke.md).
 
 `-reuimage` needs an **absolute** path. `-speed 200` is the speed `REU.bin` declares,
 and on a real C64 Ultimate neither the setting nor that image applies — use
@@ -720,6 +734,25 @@ and `tests/prolog/bench/` (the same format, timed: `prolog_bench.py`). A task th
 is an overlay set, so those tests also cover `overlay.lib` and the window. In VICE the
 interpreter has the tail of `tests/vice/smoke.py` (`run prolog`, one query, `halt.`)
 and the session in `tests/vice/prolog-paths.py`.
+
+**Testing in VS Code.** With the Python extension installed (recommended in
+`.vscode/extensions.json`), the Testing sidebar (flask icon) discovers
+[`tests/test_project.py`](../tests/test_project.py) through unittest settings in
+`.vscode/settings.json`:
+
+- **TestBuild** builds the kernel/tasks, writes the size report and runs the layout and
+  budget gates;
+- **TestSourceGates** exposes the fast source, documentation, host-fuzz and
+  documentation-fact checks;
+- **TestCPy65** and **TestPy65** expose every `tests/py65/*.py` script as a runnable
+  test (build outputs are created on demand if missing; `diff_relocated.py` is shown as
+  skipped because it needs `--base`);
+- **TestViceSmoke** runs the quick VICE session when `x64sc` and a display (or
+  `xvfb-run`) are available.
+
+The same tests run headless with `python -m unittest discover -s tests -p "test_*.py"`
+(or select one class/method with `tests.test_project.Test...`); the sharded
+`tests/run_py65.py` runner remains available for CLI/CI use.
 
 ### Driving the emulator from a script
 

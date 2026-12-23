@@ -1,0 +1,823 @@
+{
+  "abi": {
+    "jumptable_entries": 122,
+    "lib_count": 15,
+    "lib_eager": [
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0
+    ],
+    "lib_entry_counts": [
+      3,
+      6,
+      13,
+      1,
+      8,
+      2,
+      2,
+      4,
+      1,
+      3,
+      1,
+      5,
+      5,
+      2,
+      8
+    ],
+    "lib_ids": {
+      "LIB_FP": 3,
+      "LIB_FSREAD": 9,
+      "LIB_FSWRITE": 1,
+      "LIB_GFX": 2,
+      "LIB_IPC": 6,
+      "LIB_JOY": 10,
+      "LIB_MOUSE": 8,
+      "LIB_OVERLAY": 13,
+      "LIB_SCREEN": 11,
+      "LIB_SID": 5,
+      "LIB_SPRITE": 7,
+      "LIB_SPRMULT": 12,
+      "LIB_STDIO": 14,
+      "LIB_STRING": 4,
+      "LIB_TIME": 0
+    },
+    "lib_jump_rows": [
+      {
+        "address": "$E036",
+        "entry": "kGetTime",
+        "index": 0,
+        "library": "LIB_TIME"
+      },
+      {
+        "address": "$E039",
+        "entry": "kSetTime",
+        "index": 1,
+        "library": "LIB_TIME"
+      },
+      {
+        "address": "$E03C",
+        "entry": "kPrintTime",
+        "index": 2,
+        "library": "LIB_TIME"
+      },
+      {
+        "address": "$E07E",
+        "entry": "kReuFormat",
+        "index": 3,
+        "library": "LIB_FSWRITE"
+      },
+      {
+        "address": "$E084",
+        "entry": "kReuSave",
+        "index": 4,
+        "library": "LIB_FSWRITE"
+      },
+      {
+        "address": "$E08A",
+        "entry": "kReuDelete",
+        "index": 5,
+        "library": "LIB_FSWRITE"
+      },
+      {
+        "address": "$E0AB",
+        "entry": "kReuRename",
+        "index": 6,
+        "library": "LIB_FSWRITE"
+      },
+      {
+        "address": "$E0F9",
+        "entry": "kReuCreate",
+        "index": 7,
+        "library": "LIB_FSWRITE"
+      },
+      {
+        "address": "$E102",
+        "entry": "kReuWriteAt",
+        "index": 8,
+        "library": "LIB_FSWRITE"
+      },
+      {
+        "address": "$E0C3",
+        "entry": "kPlot",
+        "index": 9,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0C6",
+        "entry": "kLine",
+        "index": 10,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0C9",
+        "entry": "kBox",
+        "index": 11,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0CC",
+        "entry": "kFillBox",
+        "index": 12,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0CF",
+        "entry": "kCircle",
+        "index": 13,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0D2",
+        "entry": "kEllipse",
+        "index": 14,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0D5",
+        "entry": "kFloodFill",
+        "index": 15,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0D8",
+        "entry": "kGetPixel",
+        "index": 16,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0DB",
+        "entry": "kClearBitmap",
+        "index": 17,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0DE",
+        "entry": "kSetGfxColor",
+        "index": 18,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0E1",
+        "entry": "kGfxChar",
+        "index": 19,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E0E4",
+        "entry": "kGfxString",
+        "index": 20,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E10A",
+        "entry": "kFillMatrix",
+        "index": 21,
+        "library": "LIB_GFX"
+      },
+      {
+        "address": "$E113",
+        "entry": "kFpCall",
+        "index": 22,
+        "library": "LIB_FP"
+      },
+      {
+        "address": "$E021",
+        "entry": "kStrlen",
+        "index": 23,
+        "library": "LIB_STRING"
+      },
+      {
+        "address": "$E024",
+        "entry": "kStrcpy",
+        "index": 24,
+        "library": "LIB_STRING"
+      },
+      {
+        "address": "$E107",
+        "entry": "kStrcmp",
+        "index": 25,
+        "library": "LIB_STRING"
+      },
+      {
+        "address": "$E075",
+        "entry": "kSkipSpaces",
+        "index": 26,
+        "library": "LIB_STRING"
+      },
+      {
+        "address": "$E027",
+        "entry": "kByteToHex",
+        "index": 27,
+        "library": "LIB_STRING"
+      },
+      {
+        "address": "$E078",
+        "entry": "kHexDigit",
+        "index": 28,
+        "library": "LIB_STRING"
+      },
+      {
+        "address": "$E07B",
+        "entry": "kNibbleToHex",
+        "index": 29,
+        "library": "LIB_STRING"
+      },
+      {
+        "address": "$E060",
+        "entry": "kReadString",
+        "index": 30,
+        "library": "LIB_STRING"
+      },
+      {
+        "address": "$FF7E",
+        "entry": "kSidPlay",
+        "index": 31,
+        "library": "LIB_SID"
+      },
+      {
+        "address": "$FF81",
+        "entry": "kSidHush",
+        "index": 32,
+        "library": "LIB_SID"
+      },
+      {
+        "address": "$FF84",
+        "entry": "kIpcPost",
+        "index": 33,
+        "library": "LIB_IPC"
+      },
+      {
+        "address": "$FF87",
+        "entry": "kIpcPick",
+        "index": 34,
+        "library": "LIB_IPC"
+      },
+      {
+        "address": "$CDDE",
+        "entry": "kSpriteSheet",
+        "index": 35,
+        "library": "LIB_SPRITE"
+      },
+      {
+        "address": "$CDE1",
+        "entry": "kSpriteFrame",
+        "index": 36,
+        "library": "LIB_SPRITE"
+      },
+      {
+        "address": "$CDE4",
+        "entry": "kSpritePos",
+        "index": 37,
+        "library": "LIB_SPRITE"
+      },
+      {
+        "address": "$CDEA",
+        "entry": "kSpriteReg",
+        "index": 38,
+        "library": "LIB_SPRITE"
+      },
+      {
+        "address": "$E0F6",
+        "entry": "kMouseCall",
+        "index": 39,
+        "library": "LIB_MOUSE"
+      },
+      {
+        "address": "$E0FC",
+        "entry": "kReuOpen",
+        "index": 40,
+        "library": "LIB_FSREAD"
+      },
+      {
+        "address": "$E0FF",
+        "entry": "kReuReadAt",
+        "index": 41,
+        "library": "LIB_FSREAD"
+      },
+      {
+        "address": "$E081",
+        "entry": "kReuDirEntry",
+        "index": 42,
+        "library": "LIB_FSREAD"
+      },
+      {
+        "address": "$1C63",
+        "entry": "kJoyCall",
+        "index": 43,
+        "library": "LIB_JOY"
+      },
+      {
+        "address": "$E05A",
+        "entry": "kShareScreen",
+        "index": 44,
+        "library": "LIB_SCREEN"
+      },
+      {
+        "address": "$E05D",
+        "entry": "kTakeScreenOwnership",
+        "index": 45,
+        "library": "LIB_SCREEN"
+      },
+      {
+        "address": "$E057",
+        "entry": "kViewScreen",
+        "index": 46,
+        "library": "LIB_SCREEN"
+      },
+      {
+        "address": "$E0EA",
+        "entry": "kGetScrollRegion",
+        "index": 47,
+        "library": "LIB_SCREEN"
+      },
+      {
+        "address": "$E066",
+        "entry": "kSetCursorColor",
+        "index": 48,
+        "library": "LIB_SCREEN"
+      },
+      {
+        "address": "$429C",
+        "entry": "kSpriteVPos",
+        "index": 49,
+        "library": "LIB_SPRMULT"
+      },
+      {
+        "address": "$429F",
+        "entry": "kSpriteVLook",
+        "index": 50,
+        "library": "LIB_SPRMULT"
+      },
+      {
+        "address": "$42A2",
+        "entry": "kSpriteVHide",
+        "index": 51,
+        "library": "LIB_SPRMULT"
+      },
+      {
+        "address": "$42A5",
+        "entry": "kSpriteVUpdate",
+        "index": 52,
+        "library": "LIB_SPRMULT"
+      },
+      {
+        "address": "$42A8",
+        "entry": "kSpriteVOff",
+        "index": 53,
+        "library": "LIB_SPRMULT"
+      },
+      {
+        "address": "$CCFA",
+        "entry": "kOvInit",
+        "index": 54,
+        "library": "LIB_OVERLAY"
+      },
+      {
+        "address": "$CCFD",
+        "entry": "kOvChange",
+        "index": 55,
+        "library": "LIB_OVERLAY"
+      },
+      {
+        "address": "$0A76",
+        "entry": "kCrtPrintf",
+        "index": 56,
+        "library": "LIB_STDIO"
+      },
+      {
+        "address": "$0A79",
+        "entry": "kCrtPuts",
+        "index": 57,
+        "library": "LIB_STDIO"
+      },
+      {
+        "address": "$0A7C",
+        "entry": "kCrtMalloc",
+        "index": 58,
+        "library": "LIB_STDIO"
+      },
+      {
+        "address": "$0A7F",
+        "entry": "kCrtFree",
+        "index": 59,
+        "library": "LIB_STDIO"
+      },
+      {
+        "address": "$0A8C",
+        "entry": "kCrtToScreen",
+        "index": 60,
+        "library": "LIB_STDIO"
+      },
+      {
+        "address": "$0A8F",
+        "entry": "kCrtToAscii",
+        "index": 61,
+        "library": "LIB_STDIO"
+      },
+      {
+        "address": "$0A92",
+        "entry": "kCrtSys",
+        "index": 62,
+        "library": "LIB_STDIO"
+      },
+      {
+        "address": "$0A95",
+        "entry": "kCrtScrCommon",
+        "index": 63,
+        "library": "LIB_STDIO"
+      }
+    ],
+    "lib_names": [
+      "LIB_TIME",
+      "LIB_FSWRITE",
+      "LIB_GFX",
+      "LIB_FP",
+      "LIB_STRING",
+      "LIB_SID",
+      "LIB_IPC",
+      "LIB_SPRITE",
+      "LIB_MOUSE",
+      "LIB_FSREAD",
+      "LIB_JOY",
+      "LIB_SCREEN",
+      "LIB_SPRMULT",
+      "LIB_OVERLAY",
+      "LIB_STDIO"
+    ],
+    "max_libs": 16,
+    "task_abi": 9
+  },
+  "c_tasks": {
+    "cfp": {
+      "binary_bytes": 2901,
+      "code_bytes": 2247,
+      "code_pages": 9,
+      "fixups": 198,
+      "live_pages": 24
+    },
+    "cfs": {
+      "binary_bytes": 4175,
+      "code_bytes": 3347,
+      "code_pages": 14,
+      "fixups": 285,
+      "live_pages": 31
+    },
+    "cgets": {
+      "binary_bytes": 1564,
+      "code_bytes": 1124,
+      "code_pages": 5,
+      "fixups": 91,
+      "live_pages": 12
+    },
+    "cgfx": {
+      "binary_bytes": 1615,
+      "code_bytes": 1185,
+      "code_pages": 5,
+      "fixups": 86,
+      "live_pages": 36
+    },
+    "cipc": {
+      "binary_bytes": 1301,
+      "code_bytes": 919,
+      "code_pages": 4,
+      "fixups": 62,
+      "live_pages": 16
+    },
+    "cjoy": {
+      "binary_bytes": 776,
+      "code_bytes": 456,
+      "code_pages": 2,
+      "fixups": 31,
+      "live_pages": 10
+    },
+    "cmouse": {
+      "binary_bytes": 1019,
+      "code_bytes": 669,
+      "code_pages": 3,
+      "fixups": 46,
+      "live_pages": 11
+    },
+    "covl": {
+      "binary_bytes": 1987,
+      "code_bytes": 1529,
+      "code_pages": 6,
+      "fixups": 100,
+      "live_pages": 18
+    },
+    "cscreen": {
+      "binary_bytes": 814,
+      "code_bytes": 492,
+      "code_pages": 2,
+      "fixups": 32,
+      "live_pages": 9
+    },
+    "csid": {
+      "binary_bytes": 1521,
+      "code_bytes": 1161,
+      "code_pages": 5,
+      "fixups": 51,
+      "live_pages": 29
+    },
+    "cspr": {
+      "binary_bytes": 1606,
+      "code_bytes": 1224,
+      "code_pages": 5,
+      "fixups": 62,
+      "live_pages": 12
+    },
+    "csprdm1": {
+      "binary_bytes": 3859,
+      "code_bytes": 3003,
+      "code_pages": 12,
+      "fixups": 299,
+      "live_pages": 19
+    },
+    "csprdm2": {
+      "binary_bytes": 3232,
+      "code_bytes": 2514,
+      "code_pages": 10,
+      "fixups": 230,
+      "live_pages": 17
+    },
+    "csprm": {
+      "binary_bytes": 2321,
+      "code_bytes": 1869,
+      "code_pages": 8,
+      "fixups": 97,
+      "live_pages": 21
+    },
+    "cstring": {
+      "binary_bytes": 1991,
+      "code_bytes": 1517,
+      "code_pages": 6,
+      "fixups": 108,
+      "live_pages": 18
+    },
+    "cthread": {
+      "binary_bytes": 1926,
+      "code_bytes": 1480,
+      "code_pages": 6,
+      "fixups": 94,
+      "live_pages": 13
+    },
+    "ctime": {
+      "binary_bytes": 742,
+      "code_bytes": 410,
+      "code_pages": 2,
+      "fixups": 37,
+      "live_pages": 10
+    },
+    "ctsk": {
+      "binary_bytes": 1154,
+      "code_bytes": 806,
+      "code_pages": 4,
+      "fixups": 45,
+      "live_pages": 10
+    },
+    "cvol": {
+      "binary_bytes": 1114,
+      "code_bytes": 754,
+      "code_pages": 3,
+      "fixups": 51,
+      "live_pages": 10
+    },
+    "hello": {
+      "binary_bytes": 1510,
+      "code_bytes": 1102,
+      "code_pages": 5,
+      "fixups": 75,
+      "live_pages": 12
+    }
+  },
+  "c_totals": {
+    "binary_bytes": 37128,
+    "code_bytes": 27808,
+    "fixups": 2080,
+    "task_count": 20
+  },
+  "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
+  "kernel": {
+    "free_bytes": 273,
+    "largest_pocket_bytes": 62,
+    "pockets": 34
+  },
+  "libraries": {
+    "fp": {
+      "code_bytes": 1969,
+      "code_headroom_bytes": 79,
+      "code_pages": 8,
+      "entries": [
+        "kFpCall"
+      ],
+      "entry_count": 1,
+      "fixups": 169
+    },
+    "fsread": {
+      "code_bytes": 413,
+      "code_headroom_bytes": 99,
+      "code_pages": 2,
+      "entries": [
+        "kReuOpen",
+        "kReuReadAt",
+        "kReuDirEntry"
+      ],
+      "entry_count": 3,
+      "fixups": 7
+    },
+    "fswrite": {
+      "code_bytes": 2046,
+      "code_headroom_bytes": 2,
+      "code_pages": 8,
+      "entries": [
+        "kReuFormat",
+        "kReuSave",
+        "kReuDelete",
+        "kReuRename",
+        "kReuCreate",
+        "kReuWriteAt"
+      ],
+      "entry_count": 6,
+      "fixups": 49
+    },
+    "gfx": {
+      "code_bytes": 6314,
+      "code_headroom_bytes": 86,
+      "code_pages": 25,
+      "entries": [
+        "kPlot",
+        "kLine",
+        "kBox",
+        "kFillBox",
+        "kCircle",
+        "kEllipse",
+        "kFloodFill",
+        "kGetPixel",
+        "kClearBitmap",
+        "kSetGfxColor",
+        "kGfxChar",
+        "kGfxString",
+        "kFillMatrix"
+      ],
+      "entry_count": 13,
+      "fixups": 213
+    },
+    "ipc": {
+      "code_bytes": 1132,
+      "code_headroom_bytes": 148,
+      "code_pages": 5,
+      "entries": [
+        "kIpcPost",
+        "kIpcPick"
+      ],
+      "entry_count": 2,
+      "fixups": 31
+    },
+    "joy": {
+      "code_bytes": 99,
+      "code_headroom_bytes": 157,
+      "code_pages": 1,
+      "entries": [
+        "kJoyCall"
+      ],
+      "entry_count": 1,
+      "fixups": 5
+    },
+    "mouse": {
+      "code_bytes": 251,
+      "code_headroom_bytes": 5,
+      "code_pages": 1,
+      "entries": [
+        "kMouseCall"
+      ],
+      "entry_count": 1,
+      "fixups": 10
+    },
+    "overlay": {
+      "code_bytes": 1048,
+      "code_headroom_bytes": 232,
+      "code_pages": 5,
+      "entries": [
+        "kOvInit",
+        "kOvChange"
+      ],
+      "entry_count": 2,
+      "fixups": 111
+    },
+    "screen": {
+      "code_bytes": 247,
+      "code_headroom_bytes": 9,
+      "code_pages": 1,
+      "entries": [
+        "kShareScreen",
+        "kTakeScreenOwnership",
+        "kViewScreen",
+        "kGetScrollRegion",
+        "kSetCursorColor"
+      ],
+      "entry_count": 5,
+      "fixups": 9
+    },
+    "sid": {
+      "code_bytes": 4350,
+      "code_headroom_bytes": 2,
+      "code_pages": 17,
+      "entries": [
+        "kSidPlay",
+        "kSidHush"
+      ],
+      "entry_count": 2,
+      "fixups": 683
+    },
+    "sprite": {
+      "code_bytes": 230,
+      "code_headroom_bytes": 26,
+      "code_pages": 1,
+      "entries": [
+        "kSpriteSheet",
+        "kSpriteFrame",
+        "kSpritePos",
+        "kSpriteReg"
+      ],
+      "entry_count": 4,
+      "fixups": 4
+    },
+    "sprmult": {
+      "code_bytes": 1474,
+      "code_headroom_bytes": 62,
+      "code_pages": 6,
+      "entries": [
+        "kSpriteVPos",
+        "kSpriteVLook",
+        "kSpriteVHide",
+        "kSpriteVUpdate",
+        "kSpriteVOff"
+      ],
+      "entry_count": 5,
+      "fixups": 223
+    },
+    "stdio": {
+      "code_bytes": 1530,
+      "code_headroom_bytes": 6,
+      "code_pages": 6,
+      "entries": [
+        "_printf",
+        "_puts",
+        "_malloc",
+        "_free",
+        "_gos_to_screen",
+        "_gos_to_ascii",
+        "_gos_sys",
+        "_gos_scr_common"
+      ],
+      "entry_count": 8,
+      "fixups": 118
+    },
+    "string": {
+      "code_bytes": 1172,
+      "code_headroom_bytes": 108,
+      "code_pages": 5,
+      "entries": [
+        "kStrlen",
+        "kStrcpy",
+        "kStrcmp",
+        "kSkipSpaces",
+        "kByteToHex",
+        "kHexDigit",
+        "kNibbleToHex",
+        "kReadString"
+      ],
+      "entry_count": 8,
+      "fixups": 55
+    },
+    "time": {
+      "code_bytes": 234,
+      "code_headroom_bytes": 22,
+      "code_pages": 1,
+      "entries": [
+        "kGetTime",
+        "kSetTime",
+        "kPrintTime"
+      ],
+      "entry_count": 3,
+      "fixups": 20
+    }
+  },
+  "pool": {
+    "page_bytes": 256,
+    "pool_bytes": 29440,
+    "pool_pages": 115
+  },
+  "schema": 1
+}

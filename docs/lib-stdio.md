@@ -14,7 +14,7 @@ the task's header `libMask` takes `LIB_STDIO` from the linker map's imports.
 |---|---|
 | Library | `stdio.lib` — lib id 14 (`LIB_STDIO`), `libMask` bit 14 (`$4000`), lazy |
 | Source | `src/clib/printf.s`, `src/clib/puts.s`, `src/clib/heap.s`, `src/clib/charset.s`, `src/clib/gossys.s` and `src/clib/conv_common.s` |
-| Size | 1,530 bytes of code — 6 pool pages, 118 fixups |
+| Size | <!-- BEGIN GENERATED:stdio.size_line -->1,530 bytes of code — 6 pool pages, 118 fixups<!-- END GENERATED:stdio.size_line --> |
 | Entries | `kCrtPrintf` `$0A76`, `kCrtPuts` `$0A79`, `kCrtMalloc` `$0A7C`, `kCrtFree` `$0A7F`, `kCrtToScreen` `$0A8C`, `kCrtToAscii` `$0A8F`, `kCrtSys` `$0A92`, `kCrtScrCommon` `$0A95` |
 | State | the fixed `CRT_ZP` block (`zeropage.s` and `fmtvars.s`), shared at fixed addresses with the calling task's own zero page |
 

@@ -8,12 +8,13 @@ the derived ones. Every library GordonOS offers is covered by at least one demo.
 Usage: python tests/py65/c_libmask.py [root]
 """
 import os
-import re
 import struct
 import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import gordon_facts as gf  # noqa: E402
 
 fails = 0
 
@@ -26,13 +27,8 @@ def check(name, cond, detail=""):
 
 
 def libs():
-    out = {}
-    text = open(os.path.join(ROOT, "src", "kernel", "task-header.inc"), encoding="utf-8").read()
-    count = int(re.search(r"^\.const\s+LIB_COUNT\s*=\s*(\d+)", text, re.M).group(1))
-    for m in re.finditer(r"^\.const\s+LIB_([A-Z0-9_]+)\s*=\s*(\d+)", text, re.M):
-        if int(m.group(2)) < count:
-            out[m.group(1)] = 1 << int(m.group(2))
-    return out
+    return {name[4:]: 1 << value
+            for name, value in gf.lib_ids(root=ROOT).items()}
 
 
 LIB = libs()

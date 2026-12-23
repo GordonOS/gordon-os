@@ -65,5 +65,14 @@
     "vs64.viceArgs": "",
 
     // Not a path — keeps VS Code from reformatting the .asm sources on save.
-    "editor.formatOnSave": false
+    "editor.formatOnSave": false,
+
+    // VS Code Testing sidebar: the Python extension discovers tests/test_*.py
+    // (tests/test_project.py) and exposes the source gates, build, C tests,
+    // py65 tests and the optional VICE quick smoke as runnable tests.
+    "python.testing.pytestEnabled": false,
+    "python.testing.unittestEnabled": true,
+    "python.testing.unittestArgs": ["-v", "-s", "./tests", "-p", "test_*.py"],
+    "python.testing.autoTestDiscoverOnSaveEnabled": true,
+    "python.testing.cwd": "${workspaceFolder}"
 }

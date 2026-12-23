@@ -1,10 +1,12 @@
-"""check-smoke-golden.py -- the smoke golden's `dir` figures against the seeded image.
+"""check-smoke-golden.py -- the smoke goldens' `dir` figures against the seeded image.
 
-`tests/vice/smoke.py` records the screen after each step and compares the whole log
-with `tests/vice/golden/smoke.txt`, and that comparison needs an emulator: it runs
-in the nightly `vice` workflow and nowhere else. So a change that adds or removes a
-seeded file -- a new tune, a new command -- moves the `N file(s) $xxxx free` footer
-of a `dir` step, and nothing says so until 03:41 the next night.
+`tests/vice/smoke.py` and `tests/vice/smoke-quick.py` record the screen after each
+step and compare the whole log with `tests/vice/golden/smoke.txt` and
+`tests/vice/golden/smoke-quick.txt`; that comparison needs an emulator. So a change
+that adds or removes a seeded file -- a new tune, a new command -- moves the
+`N file(s) $xxxx free` footer of a `dir` step in either golden, and nothing says so
+until the nightly or main-branch VICE run. Without --golden this checks both the
+nightly golden and the quick golden (when present) against the image.
 
 This gate checks the same two facts without an emulator, from the tracked image and
 the golden alone:
@@ -114,15 +116,28 @@ def check(image_path, golden_path):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--image", default=str(ROOT / "reu" / "REU.bin"))
-    ap.add_argument("--golden", default=str(ROOT / "tests" / "vice" / "golden" / "smoke.txt"))
+    ap.add_argument("--golden", default=None,
+                    help="check one golden (default: smoke.txt and smoke-quick.txt)")
     a = ap.parse_args(argv)
-    problems, n, free = check(Path(a.image), Path(a.golden))
-    if problems:
-        for p in problems:
+    if a.golden:
+        targets = [Path(a.golden)]
+    else:
+        targets = [ROOT / "tests" / "vice" / "golden" / "smoke.txt"]
+        quick = ROOT / "tests" / "vice" / "golden" / "smoke-quick.txt"
+        if quick.is_file():
+            targets.append(quick)
+    all_problems = []
+    for golden in targets:
+        problems, n, free = check(Path(a.image), golden)
+        if problems:
+            all_problems.extend("%s: %s" % (golden.name, p) for p in problems)
+        else:
+            print("smoke golden %s: the dir figures match the image (%d visible "
+                  "entries, $%06x free)" % (golden.name, n, free))
+    if all_problems:
+        for p in all_problems:
             print("FAIL  " + p)
         return 1
-    print("smoke golden: the dir figures match the image (%d visible entries, "
-          "$%06x free)" % (n, free))
     return 0
 
 

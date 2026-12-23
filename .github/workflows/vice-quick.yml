@@ -1,0 +1,132 @@
+name: vice-quick
+
+# The fast VICE smoke profile: build the kernel, tasks and a scratch REU image,
+# boot it in VICE under xvfb and compare the short session with
+# tests/vice/golden/smoke-quick.txt. It runs on main pushes, release tags and
+# manual dispatch; the longer full smoke remains in `.github/workflows/vice.yml`
+# (nightly and manual).
+#
+# It uses the same pinned KickAssembler 5.25 / cc65 V2.19 toolchain and build
+# scripts as build.yml. A failed run uploads the screen log and size report.
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vice-quick-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KICKASS_JAR: ${{ github.workspace }}/.tools/KickAssembler/KickAss.jar
+  CC65_DIR: ${{ github.workspace }}/.tools/cc65/bin
+
+jobs:
+  smoke-quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        id: kickass
+        with:
+          path: .tools
+          key: kickassembler-5.25-9ef752c12b25f64b55bafecfabf23dfc90a8216b1a293548b2147ed7c15f55a6
+
+      - name: Fetch KickAssembler 5.25
+        if: steps.kickass.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          curl -sSLo /tmp/KickAssembler.zip https://theweb.dk/KickAssembler/KickAssembler.zip
+          echo "9ef752c12b25f64b55bafecfabf23dfc90a8216b1a293548b2147ed7c15f55a6  /tmp/KickAssembler.zip" | sha256sum -c -
+          mkdir -p .tools/KickAssembler
+          unzip -q /tmp/KickAssembler.zip -d .tools/KickAssembler
+          test -f "$KICKASS_JAR"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        id: cc65
+        with:
+          path: .tools/cc65
+          key: cc65-2.19-binlib-157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77
+
+      - name: Build cc65 V2.19
+        if: steps.cc65.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          curl -sSLo /tmp/cc65-V2.19.tar.gz https://github.com/cc65/cc65/archive/refs/tags/V2.19.tar.gz
+          echo "157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77  /tmp/cc65-V2.19.tar.gz" | sha256sum -c -
+          mkdir -p .tools/cc65
+          tar -xzf /tmp/cc65-V2.19.tar.gz --strip-components=1 -C .tools/cc65
+          make -C .tools/cc65 bin lib
+          test -x "$CC65_DIR/cl65"
+          test -f .tools/cc65/lib/none.lib
+
+      - name: VICE and a virtual display
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends vice xvfb
+          command -v x64sc
+          ls /usr/share/vice
+
+      - name: C64 ROMs for VICE
+        env:
+          C64_ROMS_B64: ${{ secrets.C64_ROMS_B64 }}
+        run: |
+          set -eu
+          if [ -z "$C64_ROMS_B64" ]; then
+            echo "::error::no C64 ROMs -- add the repository secret C64_ROMS_B64"
+            echo "base64 of a tar.gz holding kernal-901227-03.bin,"
+            echo "basic-901226-01.bin and chargen-901225-01.bin; see tests/README.md"
+            exit 1
+          fi
+          mkdir -p "$HOME/.local/share/vice/C64"
+          printf '%s' "$C64_ROMS_B64" | base64 -d | tar -xzf - -C "$HOME/.local/share/vice/C64"
+          ls -l "$HOME/.local/share/vice/C64"
+
+      - name: py65 and Pillow
+        run: python -m pip install --disable-pip-version-check py65 pillow
+
+      - name: Kernel, tasks, report and a scratch REU image
+        run: |
+          mkdir -p temp
+          pwsh -NoProfile -File tools/verify-map.ps1 -Json build/layout-facts.json
+          pwsh -NoProfile -File tools/build-tasks.ps1
+          python tools/report-sizes.py --kernel-json build/layout-facts.json --json build/size-report.json
+          pwsh -NoProfile -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin
+
+      - name: The quick smoke session against the golden
+        run: xvfb-run -a python tests/vice/smoke-quick.py --image temp/REU-test.bin
+
+      - name: The comparison itself catches a changed line
+        run: python tests/vice/smoke-quick.py --selfcheck
+
+      - name: The session's own log
+        if: failure()
+        run: cat temp/vice-smoke-quick.log || true
+
+      - name: Upload quick smoke failure log and report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: vice-quick-failure
+          path: |
+            temp/vice-smoke-quick.log
+            build/size-report.json
+          if-no-files-found: ignore

@@ -1237,7 +1237,7 @@ the library's five-byte values live at `$90-$C5`.
   `$20`, `KF_NOT_EVICTABLE` `$40`.
 - **Library bits**: `LIB_TIME`, `LIB_FSWRITE`, `LIB_GFX`, `LIB_FP`, `LIB_STRING`,
   `LIB_SID`, `LIB_IPC`, `LIB_SPRITE`, `LIB_MOUSE`, `LIB_FSREAD`, `LIB_JOY`,
-  `LIB_SCREEN`, `LIB_SPRMULT`, `LIB_OVERLAY`, `LIB_STDIO` (ids 0-14; derived into `libMask`, including the C names bound in `libc.spec`).
+  `LIB_SCREEN`, `LIB_SPRMULT`, `LIB_OVERLAY`, `LIB_STDIO` (ids <!-- BEGIN GENERATED:lib.ids_range -->0-14<!-- END GENERATED:lib.ids_range -->; derived into `libMask`, including the C names bound in `libc.spec`).
 - **Runtime data**: `GOS_FRAME_COUNT` (`*(volatile unsigned char *)0xCFFF`) is the
   display frame counter; animate on a change of it, never on the scheduler tick. The
   `GOS_REU_*` pointers expose the kernel's filesystem buffer and scratch variables for
@@ -1885,7 +1885,7 @@ and do not manipulate its `libMask` or `kArg` block by hand.
 | `screen.lib` | 11 / `$0800` | lazy | `kSetCursorColor`, `kGetScrollRegion`, `kViewScreen`, `kShareScreen`, `kTakeScreenOwnership` | — | [Screen and text](#screen-and-text) |
 | `sprmult.lib` | 12 / `$1000` | eager | `kSpriteVPos`, `kSpriteVLook`, `kSpriteVHide`, `kSpriteVUpdate`, `kSpriteVOff` | — | [Sprites](#sprites-spritelib-and-sprmultlib-both-eager) |
 | `overlay.lib` | 13 / `$2000` | lazy | `kOvInit`, `kOvChange` (and the generated `gos_ov_*` glue) | — | [Overlays](#mouse-joystick-sid-ipc-and-overlays) |
-| `stdio.lib` | 14 / `$4000` | lazy | `kCrtPrintf` (`printf`), `kCrtPuts` (`puts`), `kCrtMalloc` (`malloc`), `kCrtFree` (`free`), `kCrtToScreen` (`gos_to_screen`), `kCrtToAscii` (`gos_to_ascii`), `kCrtSys` (`gos_sys`), `kCrtScrCommon` (screen-name helper) | the fixed `CRT_ZP` block | [lib-stdio.md](lib-stdio.md) |
+| `stdio.lib` | <!-- BEGIN GENERATED:stdio.id_mask -->14 / `$4000`<!-- END GENERATED:stdio.id_mask --> | lazy | `kCrtPrintf` (`printf`), `kCrtPuts` (`puts`), `kCrtMalloc` (`malloc`), `kCrtFree` (`free`), `kCrtToScreen` (`gos_to_screen`), `kCrtToAscii` (`gos_to_ascii`), `kCrtSys` (`gos_sys`), `kCrtScrCommon` (screen-name helper) | the fixed `CRT_ZP` block | [lib-stdio.md](lib-stdio.md) |
 
 **Libraries and the C build:** all of a library's entries are reachable through the names
 above; `kStrcpy`, `kStrcmp`, `kByteToHex`, `kByteToDec`, `kGetTime`, `kSetTime`,

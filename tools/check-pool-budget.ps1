@@ -42,6 +42,12 @@
 #
 # Run from anywhere; it changes to the project root first.
 
+param(
+    # Optional machine-readable output for tools/report-sizes.py; the checks
+    # and exit status are unchanged.
+    [string]$Json = ''
+)
+
 $ErrorActionPreference = "Stop"
 
 # Project root = one level up from this script's directory (tools/)
@@ -325,5 +331,20 @@ if ($tight -gt 0) {
     $names = ($rows | Where-Object { $_.Margin -eq 0 } | ForEach-Object { $_.Task }) -join ', '
     Write-Host ""
     Write-Warning "check-pool-budget: $names fit(s) the pool exactly, with no page to spare -- the next byte of its code, or of any library it holds, breaks it"
+}
+if ($Json -ne '') {
+    $facts = [ordered]@{
+        pool_pages = $poolPages
+        pool_bytes = $poolBytes
+        page_bytes = $pageBytes
+        rows       = @($rows | ForEach-Object {
+            [ordered]@{ task = $_.Task; pages = $_.Pages; margin = $_.Margin; parts = $_.Parts }
+        })
+        tight      = @($rows | Where-Object { $_.Margin -eq 0 } | ForEach-Object { $_.Task })
+        ok         = ($fail -eq 0)
+    }
+    $jsonPath = if ([IO.Path]::IsPathRooted($Json)) { $Json } else { Join-Path (Get-Location) $Json }
+    [IO.File]::WriteAllText($jsonPath, ($facts | ConvertTo-Json -Depth 5),
+        (New-Object System.Text.UTF8Encoding($false)))
 }
 exit 0

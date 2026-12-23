@@ -207,7 +207,7 @@ splits a block further where it is useful (the per-file split comes from
   (`$0A98-$0A9F`, `$CD65-$CD6C`, `$CD97-$CD9E`, `$0AC8-$0ACF`, `$1897-$189E`,
   `$1A13-$1A1A`), the two 7B pockets (`$CF9C-$CFA2` and the core's growth headroom
   `$13CD-$13D3`); after those a tail of 4B-or-less pockets, for
-  **273B free in total** across **34 pockets** (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
+  <!-- BEGIN GENERATED:kernel.free_total_phrase -->**273B free in total** across **34 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`) - excluding the 512B of
   fixed sprite slots
   (`memory-map.md` has the full list). Nothing may occupy the core's growth
   headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16`

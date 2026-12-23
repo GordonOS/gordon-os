@@ -31,12 +31,19 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)   # project root (tools/..)
 
-$hdrFile = 'src/kernel/task-header.inc'
-
 # --- the field names, so a violation can name the constant to use -------------
+# Consume the shared facts JSON view instead of re-parsing task-header.inc here.
+. "$PSScriptRoot/host.ps1"
+if ($PythonExe -eq '') {
+    Write-Host 'FAIL: no Python 3 interpreter found'
+    exit 1
+}
+$json = & $PythonExe "$PSScriptRoot/gordon_facts.py" --stdout-json
+if ($LASTEXITCODE -ne 0) { exit 1 }
+$facts = $json | ConvertFrom-Json
 $fields = @{}
-foreach ($m in [regex]::Matches([IO.File]::ReadAllText($hdrFile), '\.const\s+(HDR_[A-Z0-9_]+)\s*=\s*(\d+)')) {
-    $fields[[int]$m.Groups[2].Value] = $m.Groups[1].Value
+foreach ($prop in $facts.header_consts.PSObject.Properties) {
+    if ($prop.Name -like 'HDR_*' -and [int]$prop.Value -lt 256) { $fields[[int]$prop.Value] = $prop.Name }
 }
 if ($fields.Count -eq 0) {
     Write-Host 'FAIL: could not parse any HDR_* constant from task-header.inc'

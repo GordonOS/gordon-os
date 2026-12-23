@@ -24,6 +24,7 @@ import sys
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import py65kernel as pk  # noqa: E402
+import gordon_facts as gf  # noqa: E402
 
 IMAGE = os.path.join(ROOT, "reu", "REU.bin")
 prg = open(os.path.join(ROOT, "build", "gordon-os.prg"), "rb").read()
@@ -35,7 +36,7 @@ DIR_BASE = 0x059000                   # reuFsDirBase: 512 entries x 32 B
 DATA_BASE = 0x05D000                  # reuFsDataBase: FS offset 0
 LIB_ORIGIN = 0x5000                   # libraries are assembled here; the entry table is at +256
 NAMEBUF = 0x6000
-LIB_FSREAD = 9
+LIB_FSREAD = gf.lib_ids(root=ROOT)["LIB_FSREAD"]
 NO_PAGE = 0xD4                        # what dlPeekLibPages leaves (#<reuDirBuf)
 fails = 0
 

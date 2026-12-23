@@ -33,6 +33,7 @@ sys.path.insert(0, HERE)
 
 from py65prolog import Screen, from_screen, to_screen, wildcard_match  # noqa: E402
 from py65prolog import jumptable  # noqa: E402
+import gordon_facts as gf  # noqa: E402
 from py65.devices.mpu6502 import MPU  # noqa: E402
 from py65.memory import ObservableMemory  # noqa: E402
 
@@ -53,25 +54,17 @@ STDIO_PAGE = 0xC0
 
 def library_tables(root):
     """({LIB_*: id}, {LIB_*: [k call row names]}) from the kernel sources."""
-    text = open(os.path.join(root, "src", "kernel", "task-header.inc"),
-                encoding="utf-8").read()
-    ids = {m.group(1): int(m.group(2)) for m in
-           re.finditer(r"^\.const\s+(LIB_\w+)\s*=\s*(\d+)", text, re.M)
-           if m.group(1) != "LIB_COUNT"}
-    main = open(os.path.join(root, "src", "main.asm"), encoding="utf-8").read()
-    counts = [int(x) for x in
-              re.search(r"libEntryCount:\s*\n\s*\.byte ([0-9,\s]+)", main)
-              .group(1).split("//")[0].replace(",", " ").split()]
-    lo = re.search(r"^libJumpLo:\n(.*?)^libJumpHi:", main, re.S | re.M).group(1)
-    names = re.findall(r"<(k\w+)", lo)
-    calls, i = {}, 0
-    for lib, lib_id in sorted(ids.items(), key=lambda kv: kv[1]):
-        n = counts[lib_id]
-        calls[lib] = names[i:i + n]
-        i += n
-    if i != len(names):
-        raise RuntimeError("py65c: libEntryCount sums to %d, libJumpLo has %d rows"
-                           % (i, len(names)))
+    try:
+        ids = gf.lib_ids(root=root)
+        tables = gf.lib_tables(root=root)
+    except gf.FactsError as exc:
+        raise RuntimeError("py65c: %s" % exc)
+    calls = {name: [] for name in sorted(ids, key=lambda k: ids[k])}
+    for row in tables.call_rows:
+        if row.library not in calls:
+            raise RuntimeError("py65c: call row %s names unknown library %s"
+                               % (row.entry, row.library))
+        calls[row.library].append(row.entry)
     return ids, calls
 
 

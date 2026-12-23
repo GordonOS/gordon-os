@@ -22,37 +22,24 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 $headerPath = "src/kernel/task-header.inc"
 $mainPath   = "src/main.asm"
 
-foreach ($p in @($headerPath, $mainPath)) {
-    if (-not (Test-Path $p)) { throw "missing $p - run from the project root" }
-}
+# The table/header facts come from the shared Python parser as a JSON view, so
+# this PowerShell gate does not carry its own regexes.
+. "$PSScriptRoot/host.ps1"
+if ($PythonExe -eq '') { throw "check-lib-ids: no Python 3 interpreter found" }
+$json = & $PythonExe "$PSScriptRoot/gordon_facts.py" --stdout-json
+if ($LASTEXITCODE -ne 0) { exit 1 }
+$facts = $json | ConvertFrom-Json
 
-$header = Get-Content $headerPath -Raw
-$main   = Get-Content $mainPath   -Raw
-
-# --- the ids, from the single source of truth ------------------------------
-# Only plain decimal assignments; LIB_COUNT is a count, not an id.
 $ids = @{}
-foreach ($m in [regex]::Matches($header, '(?m)^\s*\.const\s+(LIB_[A-Z0-9_]+)\s*=\s*(\d+)\s*(//.*)?$')) {
-    $name = $m.Groups[1].Value
-    if ($name -eq 'LIB_COUNT') { continue }
-    $ids[$name] = [int]$m.Groups[2].Value
+foreach ($prop in $facts.lib_ids.PSObject.Properties) {
+    $ids[$prop.Name] = [int]$prop.Value
 }
 if ($ids.Count -eq 0) { throw "no LIB_* ids found in $headerPath" }
-
-$countMatch = [regex]::Match($header, '(?m)^\s*\.const\s+LIB_COUNT\s*=\s*(\d+)')
-if (-not $countMatch.Success) { throw "LIB_COUNT is not declared in $headerPath" }
-$declaredCount = [int]$countMatch.Groups[1].Value
-
-# --- the table order, from main.asm ---------------------------------------
-# The libNameLo block: `libNameLo:` ... `.fill`. Its `<libNameXxx` tokens, in
-# order, ARE the ids.
-$block = [regex]::Match($main, '(?s)libNameLo:\s*(.*?)\.fill')
-if (-not $block.Success) { throw "cannot find the libNameLo table in $mainPath" }
-
-$order = @()
-foreach ($m in [regex]::Matches($block.Groups[1].Value, '<libName([A-Za-z0-9]+)')) {
-    $order += 'LIB_' + $m.Groups[1].Value.ToUpperInvariant()
-}
+$declaredCount = [int]$facts.lib_count
+$order = @($facts.lib_names)
+$callsUsed = [int]$facts.main_consts.LIB_CALLS_USED
+$countList = @($facts.entry_counts | ForEach-Object { [int]$_ })
+$rows = @($facts.call_rows)
 
 # --- compare ---------------------------------------------------------------
 $problems = @()
@@ -85,16 +72,6 @@ foreach ($name in $ids.Keys) {
 # must cover exactly the listed call indices, in the library order. Add a call
 # row without bumping its library's count and the walk lands on the NEXT
 # library: the wrong code runs, silently.
-$usedMatch = [regex]::Match($main, '(?m)^\s*\.const\s+LIB_CALLS_USED\s*=\s*(\d+)')
-if (-not $usedMatch.Success) { throw "LIB_CALLS_USED is not declared in $mainPath" }
-$callsUsed = [int]$usedMatch.Groups[1].Value
-
-$countsBlock = [regex]::Match($main, '(?s)libEntryCount:\s*(.*?)\.fill')
-if (-not $countsBlock.Success) { throw "cannot find the libEntryCount table in $mainPath" }
-$countList = @()
-foreach ($m in [regex]::Matches(($countsBlock.Groups[1].Value -replace '//[^\r\n]*', ''), '\d+')) {
-    $countList += [int]$m.Value
-}
 if ($countList.Count -ne $declaredCount) {
     $problems += "libEntryCount lists $($countList.Count) counts but LIB_COUNT is $declaredCount"
 }
@@ -104,9 +81,6 @@ if ($countSum -ne $callsUsed) {
     $problems += "libEntryCount sums to $countSum but LIB_CALLS_USED is $callsUsed -- libLazy would derive the wrong library id"
 }
 
-$jumpBlock = [regex]::Match($main, '(?s)libJumpLo:\s*(.*?)\.fill')
-if (-not $jumpBlock.Success) { throw "cannot find the libJumpLo table in $mainPath" }
-$rows = @([regex]::Matches(($jumpBlock.Groups[1].Value -replace '//[^\r\n]*', ''), '<k[A-Za-z0-9]+'))
 if ($rows.Count -ne $callsUsed) {
     $problems += "libJumpLo lists $($rows.Count) call entries but LIB_CALLS_USED is $callsUsed"
 }
