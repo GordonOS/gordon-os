@@ -118,9 +118,6 @@ already matches wildcard filenames; add only the missing capabilities below.
   deterministic CRC-16/CCITT checksum.
 - [x] Add `manual.com`, a paged viewer backed by `manual.txt` in the REU
   filesystem, seeded through `build-reu.ps1`.
-- [ ] Optional: `calc.tsk` - a full-screen calculator task with its own surface
-  and keyboard UI over `fp.lib` (a `.tsk`, not a `.com`; BASIC already
-  evaluates expressions, so this is convenience rather than a capability gap).
 - [x] For every utility: manifest entry, REU seeding, output/edge-case
   tests and pool-budget check; `tests/py65/textutils.py` covers all six.
 
