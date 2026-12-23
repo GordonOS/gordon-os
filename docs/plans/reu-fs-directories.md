@@ -338,7 +338,7 @@ they only need their bare-name lookups to go through the shared resolver.
 | `mkdir`, `rmdir` (new) | Directory create/remove commands; manifest, REU, pool budget, tests |
 | `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum` | Existing bare names keep working via resolver; path operands optional if shell/file commands need them |
 | `compact`, `format`, `fsinfo`, `fstest` | Preserve/validate directory entries, parent fields, PATH flags, DIR tombstones; count directories; update goldens |
-| `edit`, `basic`, `prolog`, `musedit` | Keep bare-name arguments; use shared resolver for open/save; settle internal work-file location rule; update hidden companion placement if moved |
+| `edit`, `basic`, `prolog`, `musedit` | Keep bare-name arguments; use shared resolver for open/save; settle internal work-file location rule; update hidden companion placement if moved. **BASIC decision for v1:** `LOAD`/`SAVE` assume a `/basic` subfolder and read/write there (creating it if needed); BASIC's `DIR` statement keeps its existing listing behaviour for now, to be expanded later. |
 | `grview`, `granim`, `grpaint`, `sidplay`, games, `pan`, `ticker` | Keep bare names and suffix appending (`hires`→`hires.pic`, `commodo`→`commodo.mus`); resolver finds `/pics`, `/music`, etc.; only path-aware argument commands need changes |
 | `sprite.lib`, `gfx.lib`, `overlay.lib`, `sid.lib`, `banner`, `setfont`, `musedit` resources | Bare resource names resolved through PATH; task-adjacent overlay files resolved from task's directory/PATH |
 | `tools/build-reu.ps1` | Seed path names/directories, set DIR/PATH flags, auto-create parent dirs, validate 11-char components and path length |
@@ -415,6 +415,103 @@ they only need their bare-name lookups to go through the shared resolver.
 - [ ] Larger directory capacity than 511 slots (directory blocks or moved data
   base) as a separate filesystem-layout/ABI project.
 - [ ] Long names beyond 11 chars per component, timestamps/permissions.
+
+## 6.1 Step-by-step execution checkboxes
+
+Each item is ticked only after its listed validation passes on the
+`reu-fs-directories` branch. Keep the working tree green between steps.
+
+### Step 0 - Format contract and host tools
+
+- [ ] 0.1 Add `REU_FS_VERSION`, `REU_FS_F_DIR`, `REU_FS_F_PATH`, parent/reserved
+  offsets and path limits to `src/kernel/kernel-shared.inc`; document in
+  `docs/lib-filesys.md`.
+  - Validation: source/doc gates; format constants checked by tests.
+- [ ] 0.2 Extend `tools/reufs.py` with directory flags, parent fields, explicit
+  path resolution, `mkdir`, `rmdir`, `set_path`, validation, recursive
+  export/import and path-aware `ls/get/put/rm`.
+  - Validation: `python tools/reufs.py selftest`; new directory selftests;
+  `tools/fuzz_host.py --quick`.
+- [ ] 0.3 Extend `tools/build-reu.ps1` seeding for path names, automatic parent
+  directories, DIR/PATH flags and version 2 while keeping all seeded root names
+  unchanged.
+  - Validation: `pwsh tools/build-reu.ps1`; `check-reu-fs.ps1` (including
+  `-Strict` if applicable); rebuild images are byte-valid and existing tests
+  pass.
+- [ ] 0.4 Update `tools/check-reu-fs.ps1` and `tools/check-reu-current.ps1` for
+  version, parent graph/cycles, DIR/PATH flags, reserved bytes and path
+  extraction.
+  - Validation: valid image passes; synthetic malformed parent/cycle/flags
+  fixtures fail with clear errors; `-Extract` path test passes.
+- [ ] 0.5 Add a nested-directory fixture/selftest and prove legacy flat images
+  still read/write as root; update docs and generated facts/goldens.
+  - Validation: host selftests + `verify-all.ps1` source/doc gates.
+
+### Step 1 - On-machine FS support and directory library
+
+- [ ] 1.1 Update `fsread.lib` `kReuDirEntry` to return directory entries
+  (`DIR` flag and parent slot) while staying within 2 pages / 99-byte headroom.
+  - Validation: assembly build; fsread size/page assertion; unit test
+    directories and files returned correctly.
+- [ ] 1.2 Update `fswrite.lib` empty-slot and duplicate scans not to treat DIR
+  entries as free/ordinary files; keep directory entries safe on save/create.
+  - Validation: build; `check-pool-budget.ps1`; Prolog margin/full-smoke gate.
+- [ ] 1.3 Implement the on-demand directory library (last free id 15,
+  appended call rows) for explicit path resolution, `mkdir`, `rmdir` and
+  cwd/PATH helpers; add generated bindings/tests if C needs it.
+  - Validation: library build; ABI/row tests (`abi_invariants.py`,
+    `check-lib-declares.py`), budget baseline update, Prolog smoke.
+- [ ] 1.4 Add v1 flat compatibility: existing `kReuFindFile`/`kReuOpen`/save
+  paths keep working for globally unique bare names in folders; document the
+  unique-basename constraint.
+  - Validation: py65 test opening/saving nested file by bare name; legacy tests.
+- [ ] 1.5 Verify no kernel growth, fsread stays 2 pages, Prolog still starts
+  after all Step 1 changes.
+  - Validation: `verify-map.ps1`, `check-budgets.py`, full VICE smoke.
+
+### Step 2 - Shell and directory/file commands
+
+- [ ] 2.1 Add `mkdir.com` and `rmdir.com` using the directory library; manifest,
+  REU seeding, pool budget and tests.
+  - Validation: py65/VICE commands create/remove/list nested dirs; errors for
+  existing/non-empty/missing.
+- [ ] 2.2 Add cwd state and `cd`/`pwd`; update shell dispatch/`run`/`runbatch`/
+  completion shadow to use unique-name/PATH lookup.
+  - Validation: shell-config/shell-history VICE tests; `cd`/`pwd` scenarios.
+- [ ] 2.3 Update `dir`, `attrib`, `del`, `copy`, `rename` for explicit/cwd
+  paths, directory rows/type, directory rules and no PATH search on mutations.
+  - Validation: tests for cross-directory copy/rename, move/cycle, empty/non-empty
+  rmdir, wildcards, duplicate refusal; VICE goldens updated deliberately.
+- [ ] 2.4 Update `type`, `more`, `hex`, `grep`, `wc`, `sum` for path operands
+  and reading through cwd/PATH; keep existing bare names working.
+  - Validation: textutils/VICE tests from root and nested cwd.
+- [ ] 2.5 Update `compact`, `format`, `fsinfo`, `fstest` for directory entries,
+  parent/PATH flags, tombstones and counts.
+  - Validation: compact/fscheck VICE tests, golden rebuild, host validators.
+- [ ] 2.6 Update documentation (`shell.md`, quick-start, lib-filesys) for paths,
+  cwd, mkdir/rmdir and command path rules.
+  - Validation: source/doc gates, `verify-all.ps1` excluding optional VICE.
+
+### Step 3 - Applications and resource folders
+
+- [ ] 3.1 BASIC: `LOAD`/`SAVE` use `/basic` folder (create/read/write there),
+  while `DIR` keeps existing behaviour for now; add tests/docs.
+  - Validation: BASIC VICE/py65 file tests; existing BASIC corpus/error tests.
+- [ ] 3.2 Keep `edit`, `prolog`, `musedit`, `grview`, `granim`, `grpaint`,
+  `sidplay`, games and resource libraries working with bare names through the
+  resolver; settle hidden work-file/companion placement rule.
+  - Validation: full non-Prolog py65, VICE smoke sessions for each consumer.
+- [ ] 3.3 Move seeded asset groups into target folders one at a time
+  (`/gordonos`, `/music`, `/pics`, `/fonts`, `/anim`, `/prolog`, `/basic`,
+  `/docs`), updating `build-reu.ps1` and each affected lookup/golden.
+  - Validation: after each group, `check-reu-fs.ps1`, `check-reu-current.ps1`,
+    smoke-quick/full, and budget gates pass.
+- [ ] 3.4 Update `reufs-gui.py` and host tool docs for folders, navigation,
+  recursive import/export and path display.
+  - Validation: GUI syntax/import smoke; `reufs.py selftest`; host path tests.
+- [ ] 3.5 Final full validation: `verify-all.ps1`, C tests, full non-Prolog
+  py65, VICE quick/full goldens, budgets and Prolog smoke.
+  - Validation: all green; only then tick final acceptance boxes.
 
 ## 7. Verification checklist for every phase
 
