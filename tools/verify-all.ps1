@@ -98,6 +98,9 @@ Invoke-Step 'Size report and budget ratchet' {
         Run-Py 'tools/check-budgets.py' @('--report', 'build/size-report.json')
     }
 }
+Invoke-Step 'README source layout and file tree are current' {
+    Run-Py 'tools/gen-file-tree.py' @('-Check')
+}
 Invoke-Step 'Generated documentation facts' {
     Run-Py 'tools/gen-doc-facts.py' @('-Check', '--report', 'build/size-report.json')
 }

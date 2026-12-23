@@ -70,6 +70,9 @@ jobs:
       - name: No non-ASCII bytes in code files (Rule 19)
         run: python3 tools/check-ascii.py
 
+      - name: README source layout and file tree are current
+        run: python3 tools/gen-file-tree.py -Check
+
       - name: Relative links in the documentation resolve
         run: python3 tools/check-links.py
 
@@ -139,6 +142,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           python tools/check-ascii.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/gen-file-tree.py -Check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check-links.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -695,16 +695,89 @@ The top of the tree; [docs/development.md](docs/development.md) § *Source layou
 walks every folder and the files in it, and [docs/architecture.md](docs/architecture.md)
 describes the source files one by one.
 
-| Folder | What it holds |
-|---|---|
-| `src/` | the kernel (`src/kernel/`), the tasks and commands (`src/tasks/`) and the libraries (`src/libs/`) |
-| `tools/` | the build, gate, generator and publish scripts |
-| `tests/` | the py65 tests and the scripted VICE sessions ([tests/README.md](tests/README.md)) |
-| `docs/` | the guides and references in the table below, and `img/`, the screenshots |
-| `assets/`, `charsets/`, `music/` | the sprites, UI bands, pictures, animations, fonts and tunes the REU image ships |
-| `reu/` | the two shipped REU images, `REU.bin` (VICE) and `REU-C64U.bin` (C64 Ultimate) |
-| `build/`, `tasks-out/` | build output: the kernel PRG and symbols, and the task and library binaries |
-| `reference/`, `removed/` | third-party sources ported from or measured against, and source kept for reference |
+<!-- BEGIN GENERATED:readme.source_layout -->
+| Folder | Files | What it holds |
+|---|---:|---|
+| `.github/` | 11 | CI workflows, issue/PR templates and contributor instructions |
+| `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
+| `assets/` | 94 | sprite, UI, picture, animation and graphics source assets |
+| `build/` | 1 | committed runnable kernel PRG and build metadata |
+| `charsets/` | 7 | PET/C64 font sources and fonts.map |
+| `docs/` | 90 | guides, references, screenshots and hardware/tool documentation |
+| `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
+| `reference/` | 99 | third-party sources ported from or measured against |
+| `removed/` | 3 | source kept for reference |
+| `reu/` | 2 | the shipped REU images |
+| `src/` | 269 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `tests/` | 132 | py65 tests, VICE sessions, fixtures and test documentation |
+| `tools/` | 95 | build, gate, generator, test and publish scripts |
+| (root files) | 10 | README, licence, changelog, build config |
+<!-- END GENERATED:readme.source_layout -->
+
+A generated map of the tracked directories and top-level files:
+
+<!-- BEGIN GENERATED:readme.file_tree -->
+gordon-os/
+├── .github/ (11 files)
+│   ├── ISSUE_TEMPLATE/ (3 files)
+│   ├── skills/ (1 file)
+│   │   └── gordonos-6502-assembly/ (1 file)
+│   └── workflows/ (4 files)
+├── .vscode/ (6 files)
+├── assets/ (94 files)
+│   ├── anim/ (61 files)
+│   │   └── llama/ (61 files)
+│   ├── gfx/ (1 file)
+│   ├── pics/ (9 files)
+│   ├── sprites/ (13 files)
+│   └── ui/ (10 files)
+├── build/ (1 file)
+├── charsets/ (7 files)
+├── docs/ (90 files)
+│   └── img/ (39 files)
+├── music/ (23 files)
+├── reference/ (99 files)
+│   ├── stereo-sid/ (90 files)
+│   │   ├── disasm/ (8 files)
+│   │   ├── disk/ (10 files)
+│   │   ├── docs/ (54 files)
+│   │   └── src/ (17 files)
+│   └── tetris/ (1 file)
+├── removed/ (3 files)
+├── reu/ (2 files)
+├── src/ (269 files)
+│   ├── banners/ (1 file)
+│   ├── batch/ (1 file)
+│   ├── c/ (22 files)
+│   ├── clib/ (30 files)
+│   │   └── include/ (3 files)
+│   ├── corpus/ (1 file)
+│   ├── kernel/ (52 files)
+│   ├── libs/ (18 files)
+│   ├── prolog/ (6 files)
+│   └── tasks/ (137 files)
+│       ├── cmd/ (55 files)
+│       └── dynamic/ (77 files)
+├── tests/ (132 files)
+│   ├── prolog/ (29 files)
+│   │   └── bench/ (13 files)
+│   ├── py65/ (74 files)
+│   └── vice/ (25 files)
+│       └── golden/ (2 files)
+├── tools/ (95 files)
+│   ├── fixtures/ (2 files)
+│   └── probes/ (1 file)
+├── .gitattributes
+├── .gitignore
+├── CHANGELOG.md
+├── CODE_OF_CONDUCT.md
+├── CONTRIBUTING.md
+├── LICENSE
+├── NOTICE
+├── README.md
+├── SECURITY.md
+└── project-config.json
+<!-- END GENERATED:readme.file_tree -->
 
 ---
 

@@ -118,6 +118,9 @@ class TestSourceGates(unittest.TestCase):
     def test_layout_consistency(self):
         _run_ok([_python(), str(ROOT / "tools" / "check-layout-consistency.py")])
 
+    def test_file_tree_current(self):
+        _run_ok([_python(), str(ROOT / "tools" / "gen-file-tree.py"), "-Check"])
+
     def test_document_links(self):
         _run_ok([_python(), str(ROOT / "tools" / "check-links.py")])
 

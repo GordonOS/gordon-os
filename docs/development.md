@@ -538,6 +538,7 @@ build.
 | `tools/gordon_facts.py` | shared parser for kernel headers, jump/library tables, specs and manifest; `--stdout-json` gives PowerShell gates the same facts |
 | `tools/check-layout-consistency.py` | cross-checks task-facing constants, jump entries, C runtime addresses, generated header and libc exports against `build/main.sym` |
 | `tools/gen-doc-facts.py` | fills generated documentation markers, library pool tables and free-run tables |
+| `tools/gen-file-tree.py` | maintains README's generated folder table and directory tree from the tracked file list |
 | `tools/check-toolchain.py` / `tools/bootstrap-toolchain.ps1` | validates or fetches the pinned KickAssembler/cc65 toolchain; the manual `bootstrap-toolchain` CI job exercises a fresh download/build |
 | `tools/fuzz_host.py` | fixed-seed host parser fuzzing |
 | `tools/verify-all.ps1` | local verification wrapper for gates, builds, report, REU, tests, cycles and optional VICE quick smoke |
