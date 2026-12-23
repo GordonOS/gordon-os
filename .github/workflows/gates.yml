@@ -123,3 +123,53 @@ jobs:
 
       - name: History-flavoured comments (Rule 14) -- advisory read-out
         run: python3 tools/scan-history.py
+
+  gates-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Python source gates (Windows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python tools/check-ascii.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check-links.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check-version.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/test_gordon_facts.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/fuzz_host.py --quick
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/gen-clib.py -Check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check-lib-declares.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check-smoke-golden.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Windows PowerShell source gates
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tools/check-fs-offsets.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/check-lib-ids.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/check-zp-indirect.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/check-header-offsets.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/verify-jumptable-docs.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/verify-inventory-docs.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/gen-call-inventory.ps1 -Check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

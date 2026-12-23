@@ -56,7 +56,7 @@
 //  Lives in the $1D16-$1D3F pocket (42B, just below the data heap at $1D40):
 //  the kernel's main code band ends flush against the $FF7E library-entry block
 //  with ZERO slack, so a routine this size has nowhere else to go. Bounded by
-//  an assert in src/main.asm. The code is 33B; the 9B left over are held as an
+//  an assert in src/main.asm. The code is 38B; the 4B left over are held as an
 //  inert NOP sled so the pocket's end address -- and the free-space totals that
 //  tools/verify-map.ps1 pins -- do not move. The sled is where a future change
 //  buys its bytes here.
@@ -87,11 +87,13 @@ libHold:
     tay
     pla                         // the keep mask
     sta dynTaskLibMaskLo,y      // mask = exactly the libraries we keep now
+    lda #0                      // only the low 8 keep bits are expressible in A;
+    sta dynTaskLibMaskHi,y      //   high-half libraries were released above
     plp
     clc
     rts
 
-    .fill 9, $ea                // the pocket's leftover bytes: inert NOPs, so the
+    .fill 4, $ea                // the pocket's leftover bytes: inert NOPs, so the
                                 //   pocket end stays put (never $00 -- that is a BRK)
 
 .label libHoldEnd = *

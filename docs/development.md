@@ -518,7 +518,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 `check-lib-declares.py`, `check-lib-call-args.py`, `gen-clib.py -Check`,
 `cc-build.py --selftest`, the three `gen-musedit-* -Check` steps,
 `gen-shell-msgs.py -Check`,
-`check-version.py`, and `scan-history.py` as a read-out. `.github/workflows/build.yml` assembles the tree,
+`check-version.py`, and `scan-history.py` as a read-out. A second `gates-windows` job runs the fast Python source gates and the PowerShell gates under Windows PowerShell 5.1, so the shared JSON facts view and Windows script paths stay covered. `.github/workflows/build.yml` assembles the tree,
 then checks what came out: `verify-map.ps1` (which builds the kernel), `build-tasks.ps1`
 (with every gate above that it runs), `build-reu.ps1` on the fresh binaries,
 `check-reu-fs.ps1`, `measure-cycles.py --max tools/cycle-ceilings.json` and
@@ -1400,6 +1400,7 @@ gordon-os/
 │   ├── copilot-instructions.md The rules the code follows (ZP, clobbers, pool, ASCII)
 │   ├── workflows/gates.yml CI — the source-only gates, on every push and PR
 │   ├── workflows/build.yml CI — the build and the py65 tests, three parallel shares
+│   ├── workflows/vice-quick.yml CI — the quick VICE smoke on main pushes, tags and dispatch
 │   ├── workflows/vice.yml CI — the end-to-end VICE smoke session, nightly and on request
 │   ├── ISSUE_TEMPLATE/    Bug and feature-request templates
 │   ├── pull_request_template.md What a PR body has to say
