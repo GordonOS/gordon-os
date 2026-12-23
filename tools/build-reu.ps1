@@ -185,6 +185,7 @@ $imageSize = $ReuSizeKb * 1024
 $img = New-Object byte[] $imageSize
 
 # --- format: directory is already zero; write slot 0 ---
+$img[$DirBase + 0]  = 2                       # format version 2 (directories)
 $img[$DirBase + 1]  = $Signature
 $img[$DirBase + 17] = 0                       # nextFreeOffset lo
 $img[$DirBase + 18] = 0                       # nextFreeOffset mid
@@ -207,7 +208,65 @@ $img[$DirBase + 22] = ($cap -shr 16) -band 0xFF
 # boot script, the banners, the film chunks -- cannot be deleted by accident.
 # The tunes (*.mus/*.str) stay writable: musedit saves over them. `attrib`
 # on the machine is how a user sets or clears the bit afterwards.
+function Write-EntryName([int]$e, [string]$name) {
+    $chars = $name.ToCharArray()
+    for ($i = 0; $i -lt 16; $i++) {
+        $img[$e + 1 + $i] = 0x20
+        if ($i -lt $chars.Length) {
+            $c = [int]$chars[$i]
+            if ($c -ge 97 -and $c -le 122) { $c -= 96 }
+            elseif ($c -eq 91) { $c = 0x1B }
+            elseif ($c -eq 93) { $c = 0x1D }
+            elseif ($c -eq 94) { $c = 0x1E }
+            $img[$e + 1 + $i] = $c
+        }
+    }
+}
+
+# Ensure-Dir creates missing path components before a seeded file; directories
+# are entries with flag bit 4 and parent slot at +22..+23.
+function Ensure-Dir([string]$dirPath, [int]$parentSlot = 0) {
+    if (-not $dirPath) { return 0 }
+    if ($script:dirs.ContainsKey($dirPath)) { return $script:dirs[$dirPath] }
+    $slash = $dirPath.LastIndexOf('/')
+    if ($slash -ge 0) {
+        $parentPath = $dirPath.Substring(0, $slash)
+        $leaf = $dirPath.Substring($slash + 1)
+        $parentSlot = Ensure-Dir $parentPath 0
+    } else {
+        $leaf = $dirPath
+    }
+    if ($leaf.Length -lt 1 -or $leaf.Length -gt 11) {
+        Write-Error "dirname '$leaf' must be 1-11 characters"
+        exit 1
+    }
+    if ($script:slot -ge $DirEntries) {
+        Write-Error "seed directories exceed the FS directory"
+        exit 1
+    }
+    $slot = $script:slot
+    $e = $DirBase + $slot * $DirEntrySz
+    $img[$e] = 0x10
+    Write-EntryName $e $leaf
+    $img[$e + 17] = 0; $img[$e + 18] = 0; $img[$e + 19] = 0
+    $img[$e + 20] = 0; $img[$e + 21] = 0
+    $img[$e + 22] = $parentSlot -band 0xFF
+    $img[$e + 23] = ($parentSlot -shr 8) -band 0xFF
+    $script:slot++
+    $script:dirs[$dirPath] = $slot
+    return $slot
+}
+
 function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $false, [switch]$ReadOnly, [switch]$Hidden) {
+    $parts = $entryName -split '/'
+    foreach ($part in $parts) {
+        if ($part.Length -lt 1 -or $part.Length -gt 11) {
+            Write-Error "FS path component '$part' must be 1-11 characters"
+            exit 1
+        }
+    }
+    $leafName = $parts[-1]
+    $parentSlot = if ($parts.Count -gt 1) { Ensure-Dir (($parts[0..($parts.Count - 2)]) -join '/') 0 } else { 0 }
     $size = $dataBytes.Length
     if ($noSplit) {
         # REU banks are at absolute addresses; file offsets are relative to the
@@ -233,31 +292,22 @@ function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $fal
     # directory entry
     $e = $DirBase + $script:slot * $DirEntrySz
     $img[$e] = (& { if ($ReadOnly) { 0x40 } else { 0 } }) -bor (& { if ($Hidden) { 0x20 } else { 0 } })  # flags: bit 6 = read-only, bit 5 = hidden
-    # screen-code encode the name, space-padded to 16 (lowercase a-z ->
-    # $01-$1A; uppercase A-Z -> $41-$5A; digits and '.' stay as-is)
-    $nameChars = $entryName.ToCharArray()
-    for ($i = 0; $i -lt 16; $i++) {
-        $img[$e + 1 + $i] = 0x20               # space pad
-        if ($i -lt $nameChars.Length) {
-            $c = [int]$nameChars[$i]
-            if ($c -ge 97 -and $c -le 122) { $c -= 96 }
-            elseif ($c -eq 91) { $c = 0x1B }    # [ ] ^ use the C64 glyph codes
-            elseif ($c -eq 93) { $c = 0x1D }
-            elseif ($c -eq 94) { $c = 0x1E }
-            $img[$e + 1 + $i] = $c
-        }
-    }
+    Write-EntryName $e $leafName
     $img[$e + 17] = $script:offset -band 0xFF
     $img[$e + 18] = ($script:offset -shr 8) -band 0xFF
     $img[$e + 19] = ($script:offset -shr 16) -band 0xFF
     $img[$e + 20] = $size -band 0xFF
     $img[$e + 21] = ($size -shr 8) -band 0xFF
+    $img[$e + 22] = $parentSlot -band 0xFF
+    $img[$e + 23] = ($parentSlot -shr 8) -band 0xFF
+    for ($i = 24; $i -lt 32; $i++) { $img[$e + $i] = 0 }
     $script:offset += $size
     $script:slot++
 }
 
 $offset = 0
 $slot = 1
+$dirs = @{}
 # Where each batch's `speed` declaration lands in the image, so the real-time
 # image can be written from the same buffer at the end (see there).
 $speedSpots = @()

@@ -1156,7 +1156,8 @@ def main(argv=None):
                          "replacement/deletion of a read-only entry")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("ls", help="list the filesystem")
+    p = sub.add_parser("ls", help="list the filesystem or a directory")
+    p.add_argument("path", nargs="?", default="/")
     p = sub.add_parser("get", help="write one file out of the image")
     p.add_argument("name")
     p.add_argument("out")
@@ -1171,6 +1172,13 @@ def main(argv=None):
                         "image is built with)")
     p = sub.add_parser("rm", help="delete one file")
     p.add_argument("name")
+    p = sub.add_parser("mkdir", help="create a directory")
+    p.add_argument("path")
+    p.add_argument("--readonly", action="store_true")
+    p = sub.add_parser("rmdir", help="remove an empty directory")
+    p.add_argument("path")
+    p = sub.add_parser("path", help="show or replace path.cfg directory list")
+    p.add_argument("dirs", nargs="*")
     p = sub.add_parser("export", help="write every file into a directory")
     p.add_argument("dir")
     p = sub.add_parser("import", help="add every file in a directory")
@@ -1184,10 +1192,12 @@ def main(argv=None):
     fs = ReuImage(args.image)
     try:
         if args.cmd == "ls":
-            entries = fs.entries()
+            slot = fs._resolve_dir(args.path)
+            entries = fs.entries(parent=slot)
             for e in sorted(entries, key=lambda x: x.name.lower()):
+                kind = "<DIR>" if e.is_dir else _fmt(e.size)
                 print("%-14s %8s  offset %d%s%s"
-                      % (e.name, _fmt(e.size), e.offset,
+                      % (e.name, kind, e.offset,
                          "  read-only" if e.readonly else "",
                          "  hidden" if e.hidden else ""))
             print("%d file(s), %s used of %s, %s free"
@@ -1217,6 +1227,20 @@ def main(argv=None):
             fs.save(force=args.force)
             print("deleted %s (slot %d; the space returns with `compact`)"
                   % (e.name, e.slot))
+        elif args.cmd == "mkdir":
+            slot = fs.mkdir(args.path, readonly=args.readonly)
+            fs.save(force=args.force)
+            print("made directory %s (slot %d)" % (args.path, slot))
+        elif args.cmd == "rmdir":
+            e = fs.rmdir(args.path)
+            fs.save(force=args.force)
+            print("removed directory %s (slot %d)" % (args.path, e.slot))
+        elif args.cmd == "path":
+            if args.dirs:
+                fs.set_path_dirs(args.dirs)
+                fs.save(force=args.force)
+            for d in fs.path_dirs():
+                print(d)
         elif args.cmd == "export":
             done = fs.export_to(args.dir, overwrite=True)
             print("exported %d file(s) to %s" % (len(done), args.dir))
