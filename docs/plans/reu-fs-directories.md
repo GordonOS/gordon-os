@@ -184,7 +184,7 @@ introduce directory blocks or change the data-area layout in this project.
 
 | Byte | Meaning |
 |---|---|
-| `+0` | flags: bit 7 deleted, bit 6 read-only, bit 5 hidden, bit 4 `DIR`, bit 3 `PATH` (directory is on the search path) |
+| `+0` | flags: bit 7 deleted, bit 6 read-only, bit 5 hidden, bit 4 `DIR`; bits 0-3 reserved (zero) |
 | `+1..+16` | component name, screen codes, space padded, 1-11 chars |
 | `+17..+19` | file data offset (24-bit); directory entry uses 0 |
 | `+20..+21` | file size; directory entry uses 0 |
@@ -198,9 +198,12 @@ introduce directory blocks or change the data-area layout in this project.
   `not deleted && (DIR set || size != 0)`. All current `size == 0` checks in
   kernel `reuFindFile`, `fsread`, `fswrite`, `compact`, host tools and
   `check-reu-fs.ps1` must be audited and updated.
-- `REU_FS_F_PATH` on a directory entry means "search here for bare names";
-  only valid on directories, ignored/rejected on files. Root itself is always
-  checked first via the current directory.
+- The search path is not stored on directory entries. It is a plain ASCII
+  environment file `path.cfg` in the root directory, one directory path per
+  line (blank lines and `#` comments ignored, leading `/` accepted, paths
+  relative to root otherwise). The root directory is always checked first via
+  the current directory. A missing or empty `path.cfg` means only the current
+  directory/root is searched; `build-reu.ps1` seeds the default list.
 - A name component remains 1-11 chars; `/`, `$00`, `.` and `..` are reserved
   path syntax and cannot be stored as component names in new entries.
 - No change to file data offsets, capacity, `nextFreeOffset`, 65,535-byte cap,
@@ -227,9 +230,10 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
   relative to the current directory or rooted with a leading `/` for root.
 - **Bare name (no `/`)** for an existing read/open/execute lookup:
   1. current directory;
-  2. each directory entry carrying `REU_FS_F_PATH`, in directory-slot order
-     (for example `/gordonos`, `/music`, `/pics`, `/fonts`, `/anim`, `/prolog`,
-     `/basic`, `/docs`).
+  2. directories listed in the root `path.cfg` environment file, in file
+     order (for example `/gordonos`, `/music`, `/pics`, `/fonts`, `/anim`,
+     `/prolog`, `/basic`, `/docs`). Entries that are missing, not directories
+     or duplicated are ignored safely.
 - **Creating a new file** with a bare name goes to the current directory (so a
   user saving from `/music` does not accidentally write into a system path
   directory). Saving into an already-open record keeps its existing location.
@@ -273,7 +277,7 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
   cycle check for a moved directory, read-only refused). Same-directory rename
   is the common case.
 - `attrib`: accepts paths and wildcards in the final component, and applies the
-  read-only/hidden/PATH flags to files and directories.
+  read-only/hidden flags to files and directories.
 - `mkdir <path>` creates one directory under an existing parent; `rmdir <path>`
   removes only an empty directory. `cd` and `pwd` use the same explicit path
   syntax.
@@ -285,15 +289,19 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
   resolved by a resident/shared helper; all tasks spawned by a shell inherit
   the global cwd. If independent per-shell cwd is required later, move it to
   per-task state with an explicit shell/task API.
-- Search path: marked by `REU_FS_F_PATH` on root directories; no separate
-  config parser is needed in the resolver. Example layout:
+- Search path: stored in the root ASCII file `path.cfg` (one directory path
+  per line), so changing PATH needs no directory metadata changes and supports
+  ordering, nested directories and user editing. Directory-aware commands
+  read/cache it per command; the resolver library may cache it in its own
+  scratch, not in kernel data. Example default layout seeded by build-reu:
   - `/gordonos/` — tasks `.com`/`.tsk`, `.lib`, overlays, system messages
-    (`shell.msg`, `basic.msg`, fonts map), marked PATH.
-  - `/music/` — `.mus`/`.str`, PATH.
-  - `/pics/` — `.pic`, PATH.
-  - `/fonts/` — `.fnt` and map, PATH.
-  - `/anim/` — `.anm`/`.inf`, PATH.
-  - `/prolog/`, `/basic/`, `/docs/` — samples/manual, PATH.
+    (`shell.msg`, `basic.msg`, fonts map).
+  - `/music/` — `.mus`/`.str`.
+  - `/pics/` — `.pic`.
+  - `/fonts/` — `.fnt` and map.
+  - `/anim/` — `.anm`/`.inf`.
+  - `/prolog/`, `/basic/`, `/docs/` — samples/manual.
+  `path.cfg` default lists the relevant folders in this order.
 - `cd`/`pwd` commands (or shell built-ins) update/show the global cwd; `cd`
   without a path returns root; `cd /music` sets the directory slot; `pwd`
   prints the path.
@@ -337,27 +345,27 @@ they only need their bare-name lookups to go through the shared resolver.
 | `dir`, `attrib`, `del`, `copy`, `rename` | Accept explicit paths and cwd-relative operands; directory rows/type; duplicate check per parent (v1 globally unique); source read lookup may use PATH; mutations never search PATH; optional directory move/copy rules |
 | `mkdir`, `rmdir` (new) | Directory create/remove commands; manifest, REU, pool budget, tests |
 | `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum` | Existing bare names keep working via resolver; path operands optional if shell/file commands need them |
-| `compact`, `format`, `fsinfo`, `fstest` | Preserve/validate directory entries, parent fields, PATH flags, DIR tombstones; count directories; update goldens |
+| `compact`, `format`, `fsinfo`, `fstest` | Preserve/validate directory entries, parent fields, DIR tombstones; count directories; update goldens |
 | `edit`, `basic`, `prolog`, `musedit` | Keep bare-name arguments; use shared resolver for open/save; settle internal work-file location rule; update hidden companion placement if moved. **BASIC decision for v1:** `LOAD`/`SAVE` assume a `/basic` subfolder and read/write there (creating it if needed); BASIC's `DIR` statement keeps its existing listing behaviour for now, to be expanded later. |
 | `grview`, `granim`, `grpaint`, `sidplay`, games, `pan`, `ticker` | Keep bare names and suffix appending (`hires`→`hires.pic`, `commodo`→`commodo.mus`); resolver finds `/pics`, `/music`, etc.; only path-aware argument commands need changes |
 | `sprite.lib`, `gfx.lib`, `overlay.lib`, `sid.lib`, `banner`, `setfont`, `musedit` resources | Bare resource names resolved through PATH; task-adjacent overlay files resolved from task's directory/PATH |
-| `tools/build-reu.ps1` | Seed path names/directories, set DIR/PATH flags, auto-create parent dirs, validate 11-char components and path length |
+| `tools/build-reu.ps1` | Seed path names/directories, auto-create parent dirs, seed root `path.cfg`, validate 11-char components and path length |
 | `tools/reufs.py`, `reufs-gui.py` | Parent/is_dir/PATH model, path resolution, mkdir/rmdir, path-aware ls/get/put/rm/import/export, recursive host-tree import/export, selftests |
-| `tools/check-reu-fs.ps1`, `check-reu-current.ps1` | Validate version, parent graph/cycles, DIR/PATH flags, reserved bytes, path extraction |
+| `tools/check-reu-fs.ps1`, `check-reu-current.ps1` | Validate version, parent graph/cycles, DIR flags, reserved bytes, path extraction and `path.cfg` entries |
 | Tests | Format/image tests, path/search/cwd tests, command/app regression, host tool selftests, VICE goldens |
 
 ## 6. Phased implementation plan
 
 ### Phase 0 - Format contract and host tooling
 
-- [ ] Finalize format v2: version byte, `REU_FS_F_DIR`, `REU_FS_F_PATH`,
-  parent bytes `+22..+23`, reserved bytes, root rules, path grammar and
-  single-path limit in `src/kernel/kernel-shared.inc` and docs.
+- [ ] Finalize format v2: version byte, `REU_FS_F_DIR`, parent bytes
+  `+22..+23`, reserved bytes, root rules, path grammar, single-path limit and
+  root `path.cfg` search-path format in `src/kernel/kernel-shared.inc` and docs.
 - [ ] Update `tools/reufs.py`: `Entry.parent`, `is_dir`, `is_path`, version
   handling, path resolution, mkdir/rmdir, path-aware ls/get/put/rm/export/
   import; legacy flat image acceptance and selftests.
 - [ ] Update `tools/build-reu.ps1` seeding for path names, automatic parent
-  directories and DIR/PATH flags; update `check-reu-fs.ps1` and
+  directories and the default root `path.cfg`; update `check-reu-fs.ps1` and
   `check-reu-current.ps1` validators and extract by path.
 - [ ] Keep all existing root-flat names working; add a test image with nested
   directories and PATH flags; update golden image/tests.
@@ -423,9 +431,9 @@ Each item is ticked only after its listed validation passes on the
 
 ### Step 0 - Format contract and host tools
 
-- [ ] 0.1 Add `REU_FS_VERSION`, `REU_FS_F_DIR`, `REU_FS_F_PATH`, parent/reserved
-  offsets and path limits to `src/kernel/kernel-shared.inc`; document in
-  `docs/lib-filesys.md`.
+- [ ] 0.1 Add `REU_FS_VERSION`, `REU_FS_F_DIR`, parent/reserved offsets, path
+  limits and the root `path.cfg` search-path format to
+  `src/kernel/kernel-shared.inc`; document in `docs/lib-filesys.md`.
   - Validation: source/doc gates; format constants checked by tests.
 - [ ] 0.2 Extend `tools/reufs.py` with directory flags, parent fields, explicit
   path resolution, `mkdir`, `rmdir`, `set_path`, validation, recursive
@@ -439,7 +447,7 @@ Each item is ticked only after its listed validation passes on the
   `-Strict` if applicable); rebuild images are byte-valid and existing tests
   pass.
 - [ ] 0.4 Update `tools/check-reu-fs.ps1` and `tools/check-reu-current.ps1` for
-  version, parent graph/cycles, DIR/PATH flags, reserved bytes and path
+  version, parent graph/cycles, DIR flags, reserved bytes, `path.cfg` and path
   extraction.
   - Validation: valid image passes; synthetic malformed parent/cycle/flags
   fixtures fail with clear errors; `-Extract` path test passes.
@@ -486,7 +494,7 @@ Each item is ticked only after its listed validation passes on the
   and reading through cwd/PATH; keep existing bare names working.
   - Validation: textutils/VICE tests from root and nested cwd.
 - [ ] 2.5 Update `compact`, `format`, `fsinfo`, `fstest` for directory entries,
-  parent/PATH flags, tombstones and counts.
+  parent fields, tombstones and `path.cfg` counts.
   - Validation: compact/fscheck VICE tests, golden rebuild, host validators.
 - [ ] 2.6 Update documentation (`shell.md`, quick-start, lib-filesys) for paths,
   cwd, mkdir/rmdir and command path rules.
@@ -524,7 +532,7 @@ Each item is ticked only after its listed validation passes on the
 - [ ] Host tools round-trip flat and nested images, including legacy v0 images,
   read-only/hidden entries, PATH directories, tombstones and compaction.
 - [ ] `check-reu-fs.ps1`/`check-reu-current.ps1` reject malformed parents,
-  cycles, invalid DIR/PATH flags and reserved bytes.
+  cycles, invalid DIR flags, reserved bytes and `path.cfg`.
 - [ ] Documentation describes final format, path/search rules and limits; no
   historical narration in code comments or docs.
 
@@ -538,8 +546,9 @@ Each item is ticked only after its listed validation passes on the
    strict PATH precedence would be a later kernel/ABI project.
 3. Global current directory vs per-shell/per-task cwd; exact `cd`/`pwd`
    commands and persistence across reboot.
-4. Whether PATH membership is a directory flag (`REU_FS_F_PATH`, recommended)
-   or a root path configuration file.
+4. Confirm the search path lives in the root ASCII environment file
+   `path.cfg` (one directory path per line), not in directory flag bits; this is
+   the chosen v1 design for ordering, nested directories and user editing.
 5. Internal hidden work-file location rule (cwd vs pinned system directory).
 6. Exact single-path maximum (proposed 31 chars) and whether two-path commands
    reject over the existing 38-byte `cmdArgsBuf`.
