@@ -57,37 +57,50 @@ Non-negotiable for every phase:
 - [ ] Keep `docs/plans/future-features.md` updated as steps land, and retire the
   plan only after all chosen phases are complete.
 
-## Phase 1 - System diagnostics and inspection task (highest priority, low risk)
+## Already covered by existing commands
 
-Add a normal `.com` diagnostic command/task using the existing kernel-data
-aliases and jump-table calls. No resident kernel changes.
+These capabilities ship today and the roadmap must not duplicate them:
 
-- [ ] Create a small shell command, for example `sysinfo.com`, that prints:
-  kernel free runs and total free bytes; pool pages used/free; loaded libraries
-  with page counts; dynamic task rows and states; display owner and current
-  screen owner. Use `kernel-data.inc` constants and the existing pool/library/
-  task tables; do not add new jump-table calls.
-- [ ] Add `mem`/`memmap` output for selected kernel regions (fixed headroom,
-  library tables, task/instance heap, pool, REU FS bases) using the generated
-  facts from `docs/memory-map.md` and `docs/kernel-fragmentation.md` as the
-  documented layout.
-- [ ] Add a `crash` view over the kernel crash record (`crashSlot`, `crashPcLo`,
-  `crashPcHi`, task name when available) so a BRK leaves a readable report
-  rather than unexplained bytes.
+- `pool` — pool pages used/free, task/library/malloc rows and totals;
+- `ps` — task slots, priorities and states; `ver`, `help`, `me`;
+- `fsinfo`, `dir` (including wildcard filenames), `type` (streams a file to the
+  screen), `attrib`, `copy`, `rename`, `del`, `format`, `compact`;
+- `run`, `runbatch`, `kill`, `pause`, `resume`, `prio`, `view`, `exit`, `wait`;
+- shell up/down history (`16` lines in the slot's REU workspace) and left-arrow
+  completion, covered by `tests/vice/shell-history.py`;
+- `ipc.lib` byte/block channels, `kIpcPost` blocking on a full ring and
+  `kIpcPick` with `X+$40` waiting for a message; kernel semaphores and threads.
+
+New work below fills concrete gaps rather than re-reporting these views.
+
+## Phase 1 - Crash and consistency diagnostics (highest priority, low risk)
+
+Add small `.com` diagnostics using the existing kernel-data aliases and
+jump-table calls. Do not duplicate `pool`, `ps` or `fsinfo`; those remain the
+normal user-facing reports. No resident kernel changes.
+
+- [ ] Add a `crash` command/view over the kernel crash record (`crashSlot`,
+  `crashPcLo`, `crashPcHi`, task name when available) so a BRK leaves a readable
+  report rather than unexplained bytes.
 - [ ] Add `poolaudit.com`: recompute used pages from the task, program-RAM,
   malloc and library tables and compare with `poolBitmap`; report mismatches,
-  stray bits and fragmented runs. This mirrors `tools/vsf-pool-audit.py` at run
-  time.
-- [ ] Cover the command in `tests/py65/` with deterministic kernel state (empty,
-  loaded libraries, swapped task, malloc block and mismatched bitmap fixture)
-  and add the command to the manifest and REU image if it ships.
-- [ ] Check the command stays inside its pool budget and does not push any
+  stray bits and fragmented runs. This is an invariant/audit tool, not a
+  replacement for `pool`'s normal listing; it mirrors `tools/vsf-pool-audit.py`
+  at run time.
+- [ ] If a single `sysinfo` overview is still useful, implement it as a shell
+  command that calls the existing reports/commands rather than re-reading the
+  kernel tables; do not add another pool/task/FS reporter beside `pool`/`ps`/
+  `fsinfo`.
+- [ ] Cover the new command(s) in `tests/py65/` with deterministic kernel state
+  (empty, loaded libraries, swapped task, malloc block and mismatched bitmap
+  fixture) and add manifest/REU entries if shipped.
+- [ ] Check each command stays inside its pool budget and does not push any
   existing task's margin below `check-pool-budget` thresholds; add a short VICE
   quick-smoke step if its output is deterministic.
 
-**Acceptance:** `sysinfo`, `mem`, `crash` and `poolaudit` work from the shell,
-are covered by py65 tests, report no false mismatches on a fresh boot, and add
-zero resident kernel bytes.
+**Acceptance:** `crash` and `poolaudit` work from the shell, are covered by
+py65 tests, report no false mismatches on a fresh boot, do not duplicate
+`pool`/`ps`/`fsinfo`, and add zero resident kernel bytes.
 
 ## Phase 2 - Filesystem and text utilities
 
@@ -95,26 +108,28 @@ Add `.com` commands over `fsread.lib`/`fswrite.lib`, `string.lib` and the screen
 calls. Prefer one small `.com` per tool so each has its own pool footprint and
 can be omitted from constrained builds if needed.
 
-- [ ] `more.com`: paged viewer for long text files with a clear prompt and
-  scrolling; reuse the shell's screen-sharing contract and existing line input.
+Existing `type` streams a text file to the screen without pausing, and `dir`
+already matches wildcard filenames; add only the missing capabilities below.
+
+- [ ] Add paging to text viewing: either a paged mode/flag for `type` or
+  `more.com` over the same streaming path, with a clear continue/quit prompt.
 - [ ] `hex.com`: hex dump with address, bytes and ASCII columns; support a file
   name and optional range.
-- [ ] `find.com` / `grep.com`: search directory entries or text contents using
-  the existing wildcard/string routines; report name, match line or "not found"
-  clearly.
+- [ ] `grep.com`: search text-file contents using the existing string routines;
+  report name, match line or "not found" clearly. Do not add a filename-only
+  `find` command beside `dir`.
 - [ ] `wc.com` and/or `sum.com`: count lines/bytes and compute a simple checksum
   for a file. Keep the checksum algorithm documented and deterministic.
-- [ ] `calc.com`: integer/floating expression calculator over `fp.lib` or a
-  small expression parser; C and assembly variants can share the existing
-  `fp.lib` wrappers.
 - [ ] Add paged `help` topics or a `manual.com` viewer backed by text files in
   the REU filesystem; add the text files through `build-reu.ps1`.
+- [ ] Optional convenience only: a small `calc.com` over `fp.lib` may be added,
+  but BASIC already evaluates expressions, so it is not a capability gap.
 - [ ] For every utility: add manifest entry, REU seeding, output/edge-case
   tests, pool-budget check and a VICE quick-smoke step where deterministic.
 
-**Acceptance:** each utility is usable from the shell, reports missing files and
-bad arguments cleanly, survives a pool with other tasks loaded, and has no
-resident kernel changes.
+**Acceptance:** each utility adds a capability not already provided by `type`,
+`dir` or BASIC, reports missing files and bad arguments cleanly, survives a
+pool with other tasks loaded, and has no resident kernel changes.
 
 ## Phase 3 - Shell quality-of-life improvements
 
@@ -140,22 +155,27 @@ by VICE goldens or focused tests.
 
 ## Phase 4 - IPC and synchronization services
 
-Build on existing `ipc.lib`, kernel semaphores (`SYS_SEMWAIT`/`SYS_SEMSIGNAL`)
-and threads rather than adding new resident primitives.
+Build on existing `ipc.lib`, its blocking post / `X+$40` waiting pick, the
+kernel semaphores (`SYS_SEMWAIT`/`SYS_SEMSIGNAL`) and threads rather than adding
+duplicate primitives.
 
-- [ ] Provide a small mailbox/message-service task or library wrapper around
-  the four byte and four block channels with request/reply conventions.
-- [ ] Add blocking receive or wait helpers at task/library level using kernel
-  semaphores; document ownership and cleanup on task exit.
-- [ ] Add mutex/event usage examples and tests for producer-consumer pairs,
-  including killed consumer/owner cleanup and channel full/empty paths.
+- [ ] Provide a small mailbox/message-service task or protocol around the four
+  byte and four block channels with request/reply conventions and documented
+  channel ownership.
+- [ ] Add task-side ownership and cleanup conventions for a pair that claims a
+  channel, including what happens when the producer or consumer dies. Leave a
+  library-resident semaphore or scheduler-visible `SYS_RECV` as a separate
+  future-improvements decision because it needs kernel bytes.
+- [ ] Add mutex/event usage examples and tests for producer-consumer pairs using
+  the existing blocking post and wait-pick paths, including killed
+  consumer/owner cleanup and channel full/empty paths.
 - [ ] If a helper needs a new library call, use the 20 free call indices or a
   dispatcher entry such as `kFpCall`; do not grow existing libraries beyond
   their pool-page margins and do not change the 16-bit `libMask` contract.
 
 **Acceptance:** examples and tests show no lost wakeups or leaked semaphore
-counts, pool usage stays inside budget and library call-index capacity remains
-within 84.
+counts, channel ownership conventions are documented, pool usage stays inside
+budget and library call-index capacity remains within 84.
 
 ## Phase 5 - Last shared-library id (only if reuse is demonstrated)
 
@@ -209,8 +229,9 @@ Low-risk additions that do not touch the OS kernel:
 1. **Phase 1 diagnostics** - small, high user value, no kernel risk.
 2. **Phase 2 filesystem/text utilities** - practical additions on existing
    libraries; each tool is independently testable.
-3. **Phase 3 shell quality of life** - high daily usability; moderate test work
-   in VICE.
+3. **Phase 3 shell quality of life** - add the remaining gaps (aliases/variables,
+   runbatch constructs, argument/wildcard handling); history and completion
+   already ship. Moderate test work in VICE.
 4. **Phase 4 IPC/synchronization services** - useful for multi-task programs;
    requires careful cleanup tests.
 5. **Phase 5 last library id** - only after a concrete reuse case exists.
