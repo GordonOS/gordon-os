@@ -1,8 +1,10 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
-Status: first-target base complete and Step 10 (direct GOS output format)
-implemented, verified, and published in prebuilt toolchain release
-`v2.19-gos2`. Setup, strip (Section 4), `gos` target config
+Status: first-target base, Step 10 (direct GOS output format, overlays and
+legacy removal) and Step 11 (owned `gos.lib` and runtime pruning/tuning) are
+complete and published in prebuilt toolchain release `v2.19-gos4` (Linux x64
+and Windows x64; macOS archives left for now). Setup, strip (Section 4),
+`gos` target config
 (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
 (Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
 (Section 8) are done, with focused C py65 tests and verify-all (non-py65/VICE)
@@ -709,33 +711,40 @@ comparison oracle while this lands.
 - [x] Test `covl` and C overlay output; migrate overlays or document the retained exception
 - [x] Run all C py65 tests and compare generated binaries with `--keep` oracle builds
 - [x] Update fork NOTICE/README and GordonOS docs for the direct format
-- [ ] Remove obsolete three-link/map-packing code once equivalence is proven
+- [x] Remove obsolete three-link/map-packing code once equivalence is proven
 
 **Results (Step 10):** ld65 gained `BINFMT_GOS` (`src/common/target.h`,
 `target.c`, `src/ld65/binfmt.c`, `config.c`, `scanner.h`) and the GOS writer
-(`src/ld65/gos.c`/`gos.h`); `cfg/gos.cfg` selects `FILES { %O: format = gos; }`
-and the fork `VERSION` file pins the reported build id `Git d8260a3a6`.
-`tools/cc-build.py` links tasks and C libraries directly with `ld65 -t gos`,
-passes header metadata as `__GOS_HDR_*` symbol definitions, derives `libMask`
-from the map, and keeps the legacy path behind `--three-link`. All 29 C
-manifest entries (including `stdio.lib` and `covl` overlays) are byte-identical
-to the oracle; `cc-build.py --selftest` is 30/30; the 12 focused C py65 tests
-pass. Fork `test/gos/run.py` adds 8 contract/negative checks (fixed absolute
-symbols produce no fixup, movable words fix up only the high byte, non-PI
-expressions and "moves by 1 but not 2" are refused, missing metadata is
-refused). C overlays still use the generated overlay config with
-`derive_fixups`, so the last transition cleanup item (removing the three-link
-code) is intentionally left open until overlays are migrated or that
-exception is made permanent.
+(`src/ld65/gos.c`/`gos.h`); `cfg/gos.cfg` (tasks/libraries) and `cfg/gos-ovl.cfg`
+(C overlays) select `FILES { %O: format = gos; }`, and the fork `VERSION` file
+pins the reported build id `Git d8260a3a6`. `tools/cc-build.py` now has no
+three-link/map-packing path: tasks and C libraries link once with `ld65 -t gos`
+and header metadata `__GOS_HDR_*` symbols, deriving `libMask` from the map.
+C overlays link with `cfg/gos-ovl.cfg` through the same GOS writer; resident
+task symbols in the body range are exported relative to the OVL memory area's
+`__OVL_START__` so the writer shifts them while fixed addresses stay absolute,
+and `cc-build.py` extracts the body/fixup table from the GOS container. All 29
+C manifest entries (including `stdio.lib` and `covl.ovl`/`covl.ov1`) are
+byte-identical to the previous direct/oracle outputs; `cc-build.py --selftest`
+is 27/27; the 12 focused C py65 tests pass. Fork `test/gos/run.py` adds 8
+contract/negative checks (fixed absolute symbols produce no fixup, movable
+words fix up only the high byte, non-PI expressions and "moves by 1 but not 2"
+are refused, missing metadata is refused). `--three-link`, `derive_fixups`,
+`NotRelocatable`, `linker_config`, `overlay_config`, `body_length` and
+`task_bytes` are removed.
 
-**Release/CI pin:** fork `strip-toolchain` was pushed through `1c3559a31`
-(workflow commit; GOS writer commit `b1b262d29`) and release `v2.19-gos2` was
-published with Linux x64 and Windows x64 archives (macOS jobs queued, no
-assets yet). `tools/cc65-binaries.json` now pins tag `v2.19-gos2`, source
-commit `1c3559a31f400cab15cb64551e74cde4acc0ae15` and the published asset
-hashes; the prebuilt bootstrap and source fallback were both exercised
-successfully and report `V2.19 - Git d8260a3a6` (the source `VERSION` file).
-The three CI workflows now fetch the `1c3559a31` source archive with its new
+**Release/CI pin:** fork `strip-toolchain` was pushed through `3cfa37653`
+(Step 11 commit; earlier `7a2c2dcfe` added `cfg/gos-ovl.cfg`, `1c3559a31` is
+the release-workflow commit and `b1b262d29` the GOS writer commit). Releases
+`v2.19-gos2`, `v2.19-gos3` (direct overlay config) and `v2.19-gos4` (owned
+`gos.lib` + helper tuning) were published with Linux x64 and Windows x64
+archives; macOS archives were left queued/cancelled for now, so the manifest
+keeps their hashes empty. `tools/cc65-binaries.json` pins tag `v2.19-gos4`,
+source commit `3cfa376535ab8231999fac04aaa4ac22445d5d81`, source archive
+SHA-256 `7668aa...` and the Linux/Windows asset hashes; the released Linux
+toolchain was verified to build `hello`/`cgets`/`covl` identically to the
+local build and reports `V2.19 - Git d8260a3a6` (the source `VERSION` file).
+The three CI workflows fetch the `3cfa37653` source archive with its new
 SHA-256 and cache key.
 
 **Done when:** one `ld65 -t gos` link produces the same task and library binaries
@@ -777,20 +786,57 @@ helper routines that every C task pays for.
 
 **Milestones:**
 
-- [ ] Inventory `gos.lib` members and map each to manifest/runtime usage
-- [ ] Cross-check retained modules against the GordonOS library list (mouse, joystick, screen, gfx, sprite, sid, ipc, files, time, overlay, ...), including C bindings in `gos.spec`
-- [ ] Decide which cc65 target-driver modules stay for existing/future GordonOS libraries and which generic/shared C modules remain extensible
-- [ ] List the retained standard-library routines and headers; delete only proven-unreachable modules
-- [ ] Create `libsrc/gos` with the retained sources and a clean `make lib` output
-- [ ] Add a `gos.lib` size/member check to the fork build or GordonOS validation notes
-- [ ] Add/refresh bindings and docs for any library capability that needs C support now or in planned libraries
-- [ ] Replace/tune `pushax`/`popax` and stack/argument helpers; measure size and cycles
-- [ ] Replace/tune 16/32-bit arithmetic, shift and long helpers used by C tasks
-- [ ] Review and replace the most-used standard-library functions (string/ctype/stdlib hooks)
-- [ ] Keep `stdio.lib` entries and libc aliases stable (or regenerate them with `gen-clib.py`)
-- [ ] Verify all C tasks and C libraries build, pass py65 C tests and keep pool budgets
-- [ ] Document the owned `gos.lib` contents and helper ABI in the fork README/NOTICE
-- [ ] Record before/after total C bytes, fixups, pages and cycles in the plan notes
+- [x] Inventory `gos.lib` members and map each to manifest/runtime usage
+- [x] Cross-check retained modules against the GordonOS library list (mouse, joystick, screen, gfx, sprite, sid, ipc, files, time, overlay, ...), including C bindings in `gos.spec`
+- [x] Decide which cc65 target-driver modules stay for existing/future GordonOS libraries and which generic/shared C modules remain extensible
+- [x] List the retained standard-library routines and headers; delete only proven-unreachable modules
+- [x] Create `libsrc/gos` with the retained sources and a clean `make lib` output
+- [x] Add a `gos.lib` size/member check to the fork build or GordonOS validation notes
+- [x] Add/refresh bindings and docs for any library capability that needs C support now or in planned libraries
+- [x] Replace/tune `pushax`/`popax` and stack/argument helpers; measure size and cycles
+- [x] Replace/tune 16/32-bit arithmetic, shift and long helpers used by C tasks
+- [x] Review and replace the most-used standard-library functions (string/ctype/stdlib hooks)
+- [x] Keep `stdio.lib` entries and libc aliases stable (or regenerate them with `gen-clib.py`)
+- [x] Verify all C tasks and C libraries build, pass py65 C tests and keep pool budgets
+- [x] Document the owned `gos.lib` contents and helper ABI in the fork README/NOTICE
+- [x] Record before/after total C bytes, fixups, pages and cycles in the plan notes
+
+**Results (Step 11):**
+
+- Inventory: the old `gos.lib` had 506 archive members (1,380,516 bytes).
+  The C manifest's 28 tasks, `stdio.lib` and C overlays actually pulled 54
+  `gos.lib` members; the rest is retained C standard-library/compiler surface
+  for future C code and libraries. All 16 `LIB_*` ids in `task-header.inc` are
+  bound in `src/clib/gos.spec` (`gen-clib.py -Check` passes: 131 kernel
+  entries, 12 syscalls, 25 alias, 98 shim, 8 unbound, 8 libc bindings).
+- Pruning: `libsrc/gos/` now holds the target `crt0.s`/`ctype.s` (copied from
+  `libsrc/none` and marked as fork files); `libsrc/Makefile` builds `gos.lib`
+  from `gos`, `common`, `runtime` and `zlib` only, while test-only libraries
+  keep `conio` and `none`/`sim6502` sources. Removed `libsrc/{dbg,em,joystick,
+  mouse,serial,tgi}`, `libsrc/common/tgi_colors.s`, their headers and asminc
+  files; `conio` is excluded from `gos.lib` (kept only for the test suite).
+  `gos.lib` is now 400 members / 859,303 bytes (-106 members, -521,213 B;
+  about -38%). `test/gos/check-lib.py` enforces required compiler/stdlib
+  members, the absence of target-driver members, and prints the count/size;
+  `make -C test/gos` runs it with the link-format tests.
+- Helper/ABI work: reviewed the hot cc65 contracts against
+  `src/cc65/codeinfo.c`; `sub.s` now drops TOS with `incsp2` instead of
+  `addysp1` (A/X result and clobbers unchanged), and `fgets.s` lost one unused
+  BSS byte. `pushax`/`popax`/stack/argument helpers and the other arithmetic,
+  shift and 32-bit helpers were reviewed and retained: the upstream 6502
+  sequences are already tight for their documented clobber contracts; no safe
+  shortening was found in this pass. The fixed `CRT_ZP` block, `sp`/`c_sp`
+  aliases and ZP layout are unchanged; `stdio.lib` entries and libc aliases
+  are unchanged.
+- Measurements: total C binaries 70,079 -> 70,078 B (code 55,761 -> 55,760,
+  fixups 3,547 unchanged); `cgets` 1,409 -> 1,408 B (code 957 -> 956 B;
+  fixups 97 unchanged); `csprdm1` py65 CTask cycles 4,145,787 -> 4,087,955
+  (-57,832, -1.39%) over the same 120-frame trace; `hello`, `cstring` and
+  `csprdm2` cycles unchanged; all 28 C tasks/libraries and `stdio.lib` build,
+  the 12 focused C py65 tests pass, `check-budgets.py` passes (updated
+  `hardening-baseline.json` for `cgets` and totals), `cc-build.py --selftest`
+  is 27/27, and `test/gos` is 8/8 plus `check-lib: OK`. Fork `libtest` still
+  builds the three test libraries.
 
 **Done when:** `gos.lib` contains only GordonOS-relevant members, has a
 documented retained API/helper set, and measured helper changes reduce size or
@@ -991,3 +1037,69 @@ integration and prepare the fork for regular use.
 **Done when:** the optimized fork is reproducible, documented, passes the full
 validation matrix, and its size/cycle gains are recorded against the V2.19 and
 master-fork baselines.
+
+## 17. Native C `float`/`double` support using `fp.lib` (deferred feature)
+
+**When to implement:** after Section 11 (own `gos.lib` and helper ABI),
+Section 12 (optimizer baseline/harness) and Section 14 (calling convention,
+zero-page allocation and codegen) are established. Native float needs a stable
+runtime-helper ABI and working expression-temp/call convention, and measuring
+it benefits from the optimizer/cycle infrastructure; it is not part of the
+current optimizer steps. Keep the explicit `gos_float` / `gos_fp_*` API as the
+supported C float interface until this step lands.
+
+**Goal:** make C `float` a first-class compiler type whose runtime is backed by
+`fp.lib` (`kFpCall`) instead of requiring explicit `gos_float`/`gos_fp_*`
+calls, for a documented C subset using the EhBASIC floating-point format.
+
+**Findings and design direction:**
+
+- cc65 already has dormant floating-point scaffolding: the scanner recognizes
+  `float`/`double` and floating literals, `T_FLOAT`/`T_DOUBLE` type nodes exist,
+  `src/common/fp.c` implements constants with the host's IEEE `float`/`double`
+  (and warns that it must match the target), and `sizeofarg(CF_FLOAT)` exists.
+  Runtime support is deliberately disabled: `codegen.c` raises
+  `Fatal("Floating point type is currently unsupported")`, `ArithmeticConvert`
+  reports `"Floating point arithmetic not supported."`, and assignment,
+  conversion, calls, comparisons and codegen assume integer/pointer types.
+- `fp.lib` contract: 5-byte internal floats in ZP (`fac1` at `$AC-$B0`,
+  `fac2` at `$B3-$B7`), 4-byte external format via `FLOAD`/`FSTORE`; one entry
+  `kFpCall` with opcode in A; binary ops use `fac2 = left`, `fac1 = right`,
+  result in `fac1`; `FP_CMP` mutates `fac2`; `FP_F2FX` returns only a 16-bit
+  floor; errors return `C=1` with code in A; the library is eager (8 pages)
+  and requires the task to declare `LIB_FP` and cover ZP `$90-$C5` (for example
+  `cfp` uses `zpBase "$02"`, `zpLen "$C4"`). Its precision is EhBASIC's
+  ~24-bit mantissa / about 7 decimal digits, not IEEE-754.
+- Choose the C representation before writing codegen: 5-byte internal matches
+  `fac1` and `gos_float` directly (recommended for compatibility, with
+  `sizeof(float) = 5`), while 4-byte external saves a byte per value but needs
+  pack/unpack and rounding/sign handling on every load/store. Decide the
+  `double` policy (alias to float with the same precision, or reject with a
+  diagnostic) and document that NaN/Inf/rounding-mode semantics are not
+  available from `fp.lib`.
+- Constant folding must use target-format software arithmetic in
+  `src/common/fp.c` (or avoid folding where it cannot match), otherwise
+  compile-time and runtime expressions can disagree.
+- `fp.lib` has no 32-bit float-to-long conversion and `stdio.lib`/`sprintf`
+  have no `%f`; `gos_fp_to_str` remains the formatting path initially. Varargs
+  and printf `%f` are separate, later work.
+
+**Milestones:**
+
+- [ ] Decide and document the C float representation and ABI: 5-byte internal vs 4-byte external, `sizeof(float)`, `double` alias or rejection, argument/return/stack layout, and error semantics (`gos_err`, ignore, or abort)
+- [ ] Implement target-format arithmetic/conversion in `src/common/fp.c`/`fp.h` matching EhBASIC (size, encode/decode, add/sub/mul/div, compare, integer conversions) and use it for scanner literals/constant folding
+- [ ] Update front-end type rules (`datatype.c`, `assignment.c`, `expr.c`, `typeconv.c`): usual arithmetic conversions, mixed int/float promotions, casts, comparisons returning int, unary ops, compound assignment and `++`/`--`, and diagnostics for invalid `%`, bitwise, shifts, `switch` on float, etc.
+- [ ] Implement codegen for float constants, locals, static/global variables, arrays/struct fields, indirect pointers and static initialization (`initdata.c`)
+- [ ] Implement float expression generation: stack/temp spills because `fac1`/`fac2` are single shared scratch, helper calls for arithmetic, comparisons, conversions and boolean tests, and branch/conditional handling
+- [ ] Define and implement float function arguments and return values, nested/recursive calls, the calling-convention changes in `function.c`/calls and `sizeofarg`/stack pop
+- [ ] Add the compiler-callable runtime helper layer over `kFpCall`/FAC1/FAC2 (in `src/clib` and/or `gos.lib`, split into archive members) while keeping `gos_float` working; ensure helpers pull `LIB_FP` into `libMask` and validate the `$90-$C5` ZP window plus eager 8-page pool budget in `tools/cc-build.py`
+- [ ] Handle fp.lib limitations explicitly: divide-by-zero/overflow/domain error policy, floor-only `FP_F2FX` and long/unsigned conversion helpers, no IEEE NaN/Inf, `double` policy, no varargs initially, and `%f`/`gos_fp_to_str` formatting decision
+- [ ] Add tests for literals, rounding/edge/error cases, mixed conversions, nested expressions, locals/globals/arrays/structs/pointers, function args/returns/recursion, and static init against `fp.lib`/`gos_fp_*` reference results; include py65 runs and size/cycle/pool-budget measurements
+- [ ] Update `c.md`, `c-reference.md`, `c-vs-assembly.md`, `limitations.md`, `lib-fp.md` and fork `README.md`/`NOTICE`; refresh release pins/binaries if the fork commit advances
+- [ ] Measure code size/cycle cost, evaluate optimizer/helper inlining opportunities, and decide whether native float becomes default or opt-in while retaining `gos_float`
+
+**Done when:** the documented C subset using `float` compiles and runs on the
+`gos` target through `fp.lib` (arithmetic, comparisons, conversions,
+variables, functions) with passing tests, documented limitations and measured
+size/cycle/ZP/pool costs; `double`, varargs and `printf("%f")` have explicit
+status; and `gos_float` continues to work for existing tasks.

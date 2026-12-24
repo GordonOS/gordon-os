@@ -5,8 +5,9 @@ A C task calls the kernel exactly as an assembly task does: a `jsr` to the
 entry's address. Because the address is a constant, ca65 can give it a plain
 symbol -- `.export _kPrintChar := $E003` -- and cc65 then compiles
 `kPrintChar(c)` into that same `jsr`, with no wrapper in between (measured:
-three bytes, and the absolute address is not picked up as a fixup by the
-three-link derivation, because it does not move between the links).
+three bytes, and the absolute address is not picked up as a fixup by the GOS
+output writer's relocation check, because the fixed address does not move with
+the task page).
 
 The inputs, and only these:
 

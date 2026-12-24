@@ -83,21 +83,21 @@ jobs:
 
       # cc65 is what tools/build-tasks.ps1 runs for a C task (tools/cc-build.py).
       # It is built from the pinned GordonOS cc65 fork archive (strip-toolchain
-      # commit 1c3559a31, v2.19-gos2, which includes the direct GOS output
+      # commit 3cfa37653, v2.19-gos4, which includes the direct GOS output
       # format; binaries report V2.19 - Git d8260a3a6 via VERSION). The result
       # is cached, so the build does not recompile cc65 on every push.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         id: cc65
         with:
           path: .tools/cc65
-          key: cc65-gordonos-1c3559a31-binlib-8dd20b10ccd4
+          key: cc65-gordonos-3cfa37653-binlib-7668aa02a011
 
       - name: Build GordonOS cc65 fork
         if: steps.cc65.outputs.cache-hit != 'true'
         run: |
           set -eu
-          curl -sSLo /tmp/cc65GordonOS.tar.gz https://github.com/GordonOS/cc65GordonOS/archive/1c3559a31f400cab15cb64551e74cde4acc0ae15.tar.gz
-          echo "8dd20b10ccd45ccd8bd32f523606229f93f74f98c2d0b7ade128f41e96909aeb  /tmp/cc65GordonOS.tar.gz" | sha256sum -c -
+          curl -sSLo /tmp/cc65GordonOS.tar.gz https://github.com/GordonOS/cc65GordonOS/archive/3cfa376535ab8231999fac04aaa4ac22445d5d81.tar.gz
+          echo "7668aa02a0110b11a69db566d79abd1383a3d8990545b42ef3fd4da50e29eb3f  /tmp/cc65GordonOS.tar.gz" | sha256sum -c -
           mkdir -p .tools/cc65
           tar -xzf /tmp/cc65GordonOS.tar.gz --strip-components=1 -C .tools/cc65
           BUILD_ID="Git d8260a3a6" make -C .tools/cc65 bin lib

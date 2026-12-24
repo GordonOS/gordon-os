@@ -14,7 +14,7 @@ sprite-demo case study and cc65 optimisation guidance, see [c-vs-assembly.md](c-
 
 ## What C is supported
 
-The compiler is the **GordonOS cc65 fork** ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS), pinned at release `v2.19-gos2`, binaries report `V2.19 - Git d8260a3a6`, based on **cc65 V2.19**; [cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode with the `gos` target (`cl65 -t gos`): C89 plus selected
+The compiler is the **GordonOS cc65 fork** ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS), pinned at release `v2.19-gos4`, binaries report `V2.19 - Git d8260a3a6`, based on **cc65 V2.19**; [cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode with the `gos` target (`cl65 -t gos`): C89 plus selected
 C99 features and cc65 extensions. Ordinary cc65 C compiles into the same relocatable task
 binary as an assembly task.
 
@@ -150,7 +150,7 @@ of the KickAssembler pipeline, and goes through the same header check, pool budg
 REU seeding as every other task.
 
 The GordonOS cc65 fork (https://github.com/GordonOS/cc65GordonOS, pinned at release
-`v2.19-gos2`, binaries report `V2.19 - Git d8260a3a6`) is supplied as prebuilt Linux x64 and Windows x64 archives in its GitHub
+`v2.19-gos4`, binaries report `V2.19 - Git d8260a3a6`) is supplied as prebuilt Linux x64 and Windows x64 archives in its GitHub
 Releases (the release workflow also builds macOS x64/arm64 archives); run `pwsh -NoProfile
 -File tools/bootstrap-toolchain.ps1` to download and extract the pinned archive for the
 host platform into `.tools/cc65` (no fork clone or host compiler needed), or extract a
@@ -223,8 +223,7 @@ tests to call a runtime routine by name.
    its library through the spec, including the C-name aliases in `libc.spec`, and the bits
    are ORed in; a manifest `libraries` list, where present, is checked against it). If the
    final ZP free run or `libMask` differs from the provisional values, link once more with
-   the final layout and mask. `--three-link` keeps the old three-link diff derivation as a
-   comparison oracle.
+   the final layout and mask.
 5. Copy the direct ld65 output to `tasks-out/<name>.bin` and its label list to
    `tasks-out/<name>.lbl`.
 6. A `kind: "lib"`, `lang: "c"` entry builds a shared library instead: its `source` and
@@ -233,9 +232,14 @@ tests to call a runtime routine by name.
    `origin + 256`; the same GOS output format writes its header and fixups, `DATA`/`BSS`
    are refused, and the normal library header (`libMask` 0, `dataSize` 0, name) is
    written. A C library with `zpReserved` receives its allocated range from the same
-   fixed-ZP layout. C overlays still use the generated per-overlay config and three-link
-   diff derivation (`overlay_config`/`derive_fixups`), and are documented as the one
-   remaining three-link exception.
+   fixed-ZP layout.
+7. C overlays use `cfg/gos-ovl.cfg` and the same GOS output writer: each overlay is
+   linked at its window address (`__GOS_OVL_START__`/`__GOS_OVL_SIZE__`), with resident
+   task symbols in the body range exported relative to the memory area's
+   `__OVL_START__` so the GOS writer shifts them while fixed kernel/ZP/library symbols
+   stay absolute. `tools/cc-build.py` extracts the body and fixup table from the GOS
+   container, refuses writable DATA/BSS, checks the entry at the window start, and packs
+   the overlay files and build stamp.
 
 ### Task modes and header flags in C
 
@@ -622,8 +626,8 @@ whole body, so `crt0` has no `zerobss` pass.
 The C text utilities (`more`, `manual`, `hex`, `grep`, `wc`, `sum`) live under `src/c/` and are built as `.com` commands through the same C toolchain.
 
 Across the <!-- BEGIN GENERATED:c.task_count -->28<!-- END GENERATED:c.task_count --> C tasks, the task binaries total
-<!-- BEGIN GENERATED:c.total_bytes -->70,079<!-- END GENERATED:c.total_bytes --> B
-(<!-- BEGIN GENERATED:c.code_bytes -->55,761<!-- END GENERATED:c.code_bytes --> B of code and
+<!-- BEGIN GENERATED:c.total_bytes -->70,078<!-- END GENERATED:c.total_bytes --> B
+(<!-- BEGIN GENERATED:c.code_bytes -->55,760<!-- END GENERATED:c.code_bytes --> B of code and
 <!-- BEGIN GENERATED:c.fixups -->3,547<!-- END GENERATED:c.fixups --> fixups).
 
 ## The two stacks

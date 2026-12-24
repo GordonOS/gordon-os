@@ -1592,7 +1592,8 @@ names its `source` and `entry`:
 ```
 
 `tools/cc-build.py` compiles each source, links it at the window address against the
-resident task's symbols, derives its fixups with the same three-link diff and writes the
+resident task's symbols with `cfg/gos-ovl.cfg` and the GOS output writer (which supplies
+the body and fixup table directly), checks the entry is at the window start and writes the
 files and the task's build stamp. It also generates `gos_ov_window`, the control block and
 the `gos_ov_init` / `gos_ov_change` / `gos_ov_enter` / `gos_ov_leave` helpers in the task
 (`<gordonos.h>` declares them). `gos_ov_enter` marks the overlay active in `OVB_DEPTH`;
@@ -1686,8 +1687,7 @@ the same header, the same code body at file offset 256, the same fixup table and
 links with `ld65 -t gos` and `cfg/gos.cfg`; ld65's GOS output format evaluates each
 expression at the base layout and at `+$100`/`+$200` page shifts and writes the header,
 body, fixup table and sentinel directly, then `tools/cc-build.py` copies it to
-`tasks-out/<name>.bin`. (`--three-link` keeps the legacy three-link derivation as a
-comparison oracle.) The manifest entry
+`tasks-out/<name>.bin`. C overlays use the same writer through `cfg/gos-ovl.cfg`. The manifest entry
 carries `"lang": "c"`, and `tools/build-tasks.ps1` sends it to that script instead of
 KickAssembler. A C task may also have overlays: `tools/cc-build.py` compiles and packs the
 C overlay sources into `<stem>.ovl` / `<stem>.ov1` and generates the task-side glue (§16).

@@ -15,7 +15,7 @@
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
 | **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
-| **GordonOS cc65 fork** | release `v2.19-gos2` (commit `1c3559a31`, binaries report `Git d8260a3a6`; cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt Linux x64 and Windows x64 archives are published via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases (the release workflow also builds macOS x64/arm64 archives); `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; if no archive is published for the host, `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
+| **GordonOS cc65 fork** | release `v2.19-gos4` (commit `3cfa37653`, binaries report `Git d8260a3a6`; cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt Linux x64 and Windows x64 archives are published via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases (the release workflow also builds macOS x64/arm64 archives); `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; if no archive is published for the host, `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
@@ -24,7 +24,7 @@
 
 The pinned host versions are validated by `tools/check-toolchain.py`: ordinary local
 builds warn on a mismatch, while CI passes `--strict` (the GordonOS cc65 fork release
-`v2.19-gos2`, commit `1c3559a31`, whose binaries report `V2.19 - Git d8260a3a6`, and the
+`v2.19-gos4`, commit `3cfa37653`, whose binaries report `V2.19 - Git d8260a3a6`, and the
 pinned KickAssembler
 5.25 jar, sha256
 `9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). Other cc65 builds
@@ -272,8 +272,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Wi
    `cfg/gos.cfg` so the GOS output format writes the header, body, high-byte fixup
    table and sentinel directly from the relocation expressions (refusing any byte
    that is not position-independent), derives the `libMask` from the link map's
-   imports, and writes `tasks-out/<name>.bin` plus its `.lbl`. `--three-link` keeps
-   the legacy three-link derivation as a comparison oracle. The
+   imports, and writes `tasks-out/<name>.bin` plus its `.lbl`. C overlays use the
+   same GOS output writer through `cfg/gos-ovl.cfg`. The
    runtime and run steps are in [c.md](c.md); the `gen-clib.py -Check` binding gate
    runs just after it. Measured C-versus-assembly speed and size and the cc65
    optimisation guidance are in [c-vs-assembly.md](c-vs-assembly.md).
@@ -483,7 +483,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
 | `gen-clib.py -Check` | the C binding table covers all <!-- BEGIN GENERATED:gos.entries -->131<!-- END GENERATED:gos.entries --> kernel entries, the 12 syscalls and every library call row (<!-- BEGIN GENERATED:gos.alias -->25<!-- END GENERATED:gos.alias --> alias, <!-- BEGIN GENERATED:gos.shim -->98<!-- END GENERATED:gos.shim --> shim, <!-- BEGIN GENERATED:gos.unbound -->8<!-- END GENERATED:gos.unbound --> unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
-| `cc-build.py --selftest` | the legacy three-link fixup derivation accepts a valid difference and refuses any byte that is not position-independent | CI (`gates.yml`) |
+| `cc-build.py --selftest` | GOS container parsing accepts a valid body/fixup table and refuses a truncated container; ZP/library gates hold | CI (`gates.yml`) |
 | `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
 | `check-mus-commands.py` | `musedit`'s command encoder tables against `gen-mus.py`'s decoder over every pair the format can hold — 30,695 of them, 49 mnemonics — so the editor and the tool that writes test tunes cannot disagree about which bits carry a value, or about the wide phrase encodings | task build, and CI |

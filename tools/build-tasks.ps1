@@ -25,7 +25,7 @@ if ($PythonExe -eq '') {
 }
 
 # Report the host toolchain; fail on a mismatch only under CI (strict), where
-# the pinned KickAssembler 5.25 / GordonOS cc65 fork (v2.19-gos2) are installed by the workflow.
+# the pinned KickAssembler 5.25 / GordonOS cc65 fork (v2.19-gos4) are installed by the workflow.
 $tcArgs = @()
 if ($env:CI) { $tcArgs += '--strict' }
 & $PythonExe "$PSScriptRoot/check-toolchain.py" @tcArgs
@@ -125,10 +125,11 @@ Remove-Item 'tasks-out/temp/*.bin' -Force -ErrorAction SilentlyContinue
 & "$PSScriptRoot/kick.ps1" -Xmx2g -cp $kick kickass.KickAssembler -afo tools/gen-fixups.asm
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-# C tasks (lang = c in the manifest): tools/cc-build.py compiles them with cc65,
-# links three times at origin+256 / +$100 / +$200, derives the fixup table from
-# that diff and writes the same header and table the asm pipeline writes. It is
-# the one place the tree needs cc65; with no C task in the manifest it does nothing.
+# C tasks (lang = c in the manifest): tools/cc-build.py compiles them with cc65
+# and links with ld65 -t gos, whose GOS output format writes the header, body
+# and fixup table directly (C overlays use cfg/gos-ovl.cfg and the same writer).
+# It is the one place the tree needs cc65; with no C task in the manifest it
+# does nothing.
 # The toolpaths file already resolved CC65_DIR or vs64.cc65InstallDir; pass it
 # through so the F5 flow and a plain shell behave the same on every platform.
 if ($CC65Dir -ne "") { $env:CC65_DIR = $CC65Dir }

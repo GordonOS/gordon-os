@@ -58,7 +58,7 @@ through `.vscode/settings.json` (Step 1). Install:
 | VS Code + **VS64** (`rosc.vs64`) | the build task, the F5 flows, and the bundled Ninja | Extensions view, or `code --install-extension rosc.vs64` | same |
 | **Java** (8+; any recent runtime, tested with 26) | running KickAssembler | Adoptium Temurin, <https://adoptium.net> | Debian/Ubuntu: `sudo apt install default-jre-headless`; macOS: `brew install --cask temurin` |
 | **KickAssembler** v5.25+ | the 6502 assembler | download the zip from <http://theweb.dk/KickAssembler/>, extract to e.g. `C:\Tools\KickAssembler` | download the zip, extract to e.g. `~/tools/KickAssembler` |
-| **GordonOS cc65 fork** (release `v2.19-gos2`; prebuilt binaries supplied — no clone needed) | the C tasks (`tools/cc-build.py`, `src/clib/`) | run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to download the prebuilt Windows archive, or extract the release `windows-x64.zip`; set `vs64.cc65InstallDir` or `CC65_DIR` to the folder holding `bin/cl65.exe` (e.g. `C:\tools\c64\cc65`) | run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to download the prebuilt Linux archive (macOS: use a published macOS archive or `-FromSource`), or extract the release archive; set `vs64.cc65InstallDir` or `CC65_DIR=/path/to/cc65/bin` (the folder holding `bin/cl65`, with `lib/gos.lib` and `cfg/gos.cfg`) |
+| **GordonOS cc65 fork** (release `v2.19-gos4`; prebuilt binaries supplied — no clone needed) | the C tasks (`tools/cc-build.py`, `src/clib/`) | run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to download the prebuilt Windows archive, or extract the release `windows-x64.zip`; set `vs64.cc65InstallDir` or `CC65_DIR` to the folder holding `bin/cl65.exe` (e.g. `C:\tools\c64\cc65`) | run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to download the prebuilt Linux archive (macOS: use a published macOS archive or `-FromSource`), or extract the release archive; set `vs64.cc65InstallDir` or `CC65_DIR=/path/to/cc65/bin` (the folder holding `bin/cl65`, with `lib/gos.lib` and `cfg/gos.cfg`) |
 | **VICE** 3.9+ (GTK3) | running the result | GTK3 VICE zip from <https://vice-emu.sourceforge.io> | Debian/Ubuntu: `sudo apt install vice` (see the ROM note below); macOS: `brew install vice` or the release from <https://vice-emu.sourceforge.io> |
 | **PowerShell 7** (`pwsh`) | the build scripts | built in (Windows PowerShell 5.1) | Debian/Ubuntu: `sudo apt install powershell` (Microsoft repo — see below) or the release `.deb`; macOS: `brew install --cask powershell` |
 | **Python 3** (3.12+) | `gen-*.py`, `check-task-headers.py`, `tools/cc-build.py`, the gates, publish | <https://www.python.org> (command `python`) | usually already present (command `python3`); Debian/Ubuntu also needs `sudo apt install python3-venv` for `.venv` |
@@ -145,8 +145,8 @@ If the repository has no `powershell` package for your release, install the
 > `.tools/cc65`. If no archive is published for the host, `-FromSource` builds the
 > pinned source archive with `make`/`gcc`. You can also download a release archive
 > manually and extract it anywhere. Then set `vs64.cc65InstallDir` (or `CC65_DIR`) to
-> that folder. Cloning `https://github.com/GordonOS/cc65GordonOS` at release `v2.19-gos2`
-> (commit `1c3559a31`) and running `make bin lib` (or `bootstrap-toolchain.ps1 -FromSource`) is only for toolchain
+> that folder. Cloning `https://github.com/GordonOS/cc65GordonOS` at release `v2.19-gos4`
+> (commit `3cfa37653`) and running `make bin lib` (or `bootstrap-toolchain.ps1 -FromSource`) is only for toolchain
 > development.
 
 **Step 0 — clone and open the folder.** `git clone https://github.com/GordonOS/gordon-os.git`,
@@ -271,8 +271,8 @@ handful, and the large tasks (`basic`, `edit`) many hundreds.
 **C tasks** (`lang: "c"` in the manifest) are built by the same script step, with
 `tools/cc-build.py`: the fork's cc65 (`-t gos`) compiles the `.c` source and the runtime
 in `src/clib/`, `ld65 -t gos` with `cfg/gos.cfg` writes the GOS header, body and fixup
-table directly in one link format, and the header's `libMask` comes from the link map's
-imports (the legacy three-link derivation remains available as `--three-link`). `tools/build-tasks.ps1` finds cc65 from `CC65_DIR` or
+table directly in one link format, C overlays use `cfg/gos-ovl.cfg` with the same writer,
+and the header's `libMask` comes from the link map's imports. `tools/build-tasks.ps1` finds cc65 from `CC65_DIR` or
 `vs64.cc65InstallDir` in `.vscode/settings.json`. To build them on their own:
 
 ```bash
