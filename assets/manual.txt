@@ -25,7 +25,7 @@ prio <id> <0-5> set task priority (0 = paused)
 pool            pool allocations, usage and free pages
 fsinfo          filesystem summary (files, dirs, deleted)
 alias [n=v]     list aliases or edit shell.cfg (name=value)
-dir [/w|/p|/h] [path] [pat]  list a directory; subdirectories show . and ..
+dir [/w|/p|/h] [path] [pat]  list a directory (RUN/STOP stops); subdirectories show . and ..
 mkdir <path>    create a directory (parent must exist)
 rmdir <path>    remove an empty directory (refuses cwd/non-empty)
 cd <path>       change the current directory
@@ -34,13 +34,13 @@ setpath         show path.cfg search path
 setpath <dir>... replace the search path
 setpath + <dir> add a directory; setpath - <dir> removes one
 setpath clear   empty the search path
-type <path>     stream a text file
-more <path>     page a text file (q quits)
-hex <path> [start [len]]  hex dump
-grep <pat> <path>         search text lines
-wc <path>       count lines, words and bytes
+type <path>     stream a text file (screen-code or ASCII; RUN/STOP stops)
+more <path>     page text (screen-code/ASCII; space next, q quits)
+hex <path> [start [len]]  hex dump (8 bytes/line, paged; q quits)
+grep <pat> <path>         search text lines (screen-code or ASCII)
+wc <path>       count lines, words and raw bytes
 sum <path>      CRC-16/CCITT checksum
-manual          page this manual (q quits)
+manual          page this manual (space next, q quits)
 format          format the filesystem (erases everything)
 del <path|pat>  delete files (directories refused)
 copy <src> <dst> copy a file (paths allowed)
@@ -66,7 +66,7 @@ Tasks and demos
 ---------------
 run shell       open another shell
 run basic       EhBASIC interpreter (saves .bas in /basic)
-run edit [file] full-screen text editor
+run edit [file] [ascii] full-screen text editor
 run prolog [prog] Prolog interpreter (samples in /prolog)
 run clock       clock task
 run maze        maze demo

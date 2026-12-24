@@ -68,6 +68,7 @@
                                    // It tracks the keyboard whatever the focus is, so a
                                    // task must gate on its own `kbFocus` before acting.
 .const keybCount        = $E216    // keyboard ring buffer (IRQ-owned -- SEI before use)
+.const keybHead         = $E217
 .const keybTail         = $E218
 .const keybBuffer       = $E219
 .const keybRepeatPatch  = $E54A    // operand byte of lda #KEYB_REPEAT (keyboard.inc)

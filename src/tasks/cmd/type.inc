@@ -25,7 +25,7 @@
 .const TYPE_CUR  = 90          // 2 bytes: print byte cursor
 .const TYPE_PEND = 92          // 1 byte:  CR deferred across a window edge
 .const TYPE_OFF2 = 93          // 1 byte:  file FS data offset hi
-.const TYPE_SLOTHI = 94        // 1 byte:  directory scan slot hi (unused)
+.const TYPE_ASCII = 94         // 1 byte:  detected format: 0=screen CR+NUL, 1=ASCII
 .const TYPE_REC    = 95        // 5 bytes: kDirOpenPath record
 
 type:
@@ -141,6 +141,83 @@ tyOpened:
     lda (kPtr),y
     ldy #TYPE_OFF2
     sta (dataPtr),y
+    jsr tyDetect
+    jmp tyRun
+// --- tyDetect -- detect ASCII vs screen-code text from the first window ---
+//  A NUL or screen-code control byte means the CR+NUL screen-code format;
+//  otherwise the file is plain ASCII (LF lines, printable bytes).
+tyDetect:
+    lda #0
+    ldy #TYPE_ASCII
+    sta (dataPtr),y
+    // window len = min(80, size)
+    ldy #TYPE_SIZE+1
+    lda (dataPtr),y
+    bne tyD80
+    ldy #TYPE_SIZE
+    lda (dataPtr),y
+    beq tyDRts
+    cmp #80
+    bcc tyDlen
+tyD80:
+    lda #80
+tyDlen:
+    ldy #TYPE_LEN
+    sta (dataPtr),y
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    ldy #TYPE_OFF
+    lda (dataPtr),y
+    sta reuFsPtr
+    ldy #TYPE_OFF+1
+    lda (dataPtr),y
+    sta reuFsPtr+1
+    ldy #TYPE_OFF2
+    lda (dataPtr),y
+    sta reuFsPtr+2
+    lda dataPtr
+    sta kPtr
+    lda dataPtr+1
+    sta kPtr+1
+    sei
+    jsr kReuDmaRange
+    cli
+    ldy #TYPE_LEN
+    lda (dataPtr),y
+    tax
+    ldy #0
+tyDLp:
+    txa
+    beq tyDAscii
+    dex
+    lda (dataPtr),y
+    beq tyDRts                  // NUL -> screen-code
+    cmp #$01
+    bcc tyDNext
+    cmp #$1B
+    bcs tyDHigh
+    cmp #$0A
+    beq tyDNext                 // screen j or ASCII LF
+    cmp #$0D
+    beq tyDNext                 // screen m or ASCII CR
+    jmp tyDRts                  // screen control byte
+tyDHigh:
+    cmp #$61
+    bcc tyDNext
+    cmp #$7B
+    bcs tyDNext
+    jmp tyDAscii                // ASCII lowercase
+tyDNext:
+    iny
+    jmp tyDLp
+tyDAscii:
+    lda #1
+    ldy #TYPE_ASCII
+    sta (dataPtr),y
+tyDRts:
+    rts
+
 tyRun:
     ldy #TYPE_POS
     lda #0
@@ -230,6 +307,8 @@ tyLenSet:
     iny
     sta (dataPtr),y             // end hi
 tyPrLp:
+    jsr tyBreakCheck
+    bcs tyDone
     ldy #TYPE_CUR+1
     lda (dataPtr),y             // cursor hi
     ldy #TYPE_END+1
@@ -255,6 +334,27 @@ tyPrGo:
     ldy #0
     lda (kPtr),y                // byte
     pha
+    ldy #TYPE_ASCII
+    lda (dataPtr),y
+    beq tyPrScrGo
+    pla                         // ASCII byte
+    beq tyAdvance               // NUL -> skip
+    cmp #$0A
+    beq tyNewline               // LF -> newline
+    cmp #$0D
+    beq tyAdvance               // CR -> skip
+    cmp #$09
+    bne tyAscNotTab
+    lda #$20                    // tab -> one space
+tyAscNotTab:
+    cmp #$61
+    bcc tyPrintIt
+    cmp #$7B
+    bcs tyPrintIt
+    sec
+    sbc #$60                    // ASCII lowercase -> screen code
+    jmp tyPrintIt
+tyPrScrGo:
     ldy #TYPE_PEND
     lda (dataPtr),y             // CR deferred from the previous window?
     beq tyPrGoByte
@@ -333,6 +433,37 @@ tyNextWin:
     adc #0
     sta (dataPtr),y
     jmp tyLine
+// --- tyBreakCheck -- C=1 when RUN/STOP ($83) is in the keyboard ring ---
+//  Scans without consuming other keys; on break it drains the ring under SEI.
+tyBreakCheck:
+    sei
+    ldx keybCount
+    beq tyBrkNo
+    ldy keybTail
+tyBrkLp:
+    lda keybBuffer,y
+    cmp #$83
+    beq tyBrkYes
+    iny
+    cpy #16
+    bcc tyBrkNext
+    ldy #0
+tyBrkNext:
+    dex
+    bne tyBrkLp
+tyBrkNo:
+    cli
+    clc
+    rts
+tyBrkYes:
+    lda #0
+    sta keybCount
+    lda keybHead
+    sta keybTail
+    cli
+    sec
+    rts
+
 tyBad:
     lda #<tyUse
     sta kPtr

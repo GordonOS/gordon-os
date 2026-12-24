@@ -113,9 +113,10 @@ and in memory use the same syntax.
   hidden-file listing.
 
 The file is plain ASCII text, seeded writable and padded to 64 bytes; edit it
-with `edit shell.cfg` on the machine. The shell reloads it at each prompt, so
-changes are visible on the next command. The shell converts lower-case letters
-to screen codes while loading.
+with `edit shell.cfg` on the machine (`edit` detects ASCII files and saves them
+back as ASCII, so the config format is preserved). The shell reloads it at each
+prompt, so changes are visible on the next command. The shell converts
+lower-case letters to screen codes while loading.
 
 ### Updating aliases on the fly: `alias.com`
 

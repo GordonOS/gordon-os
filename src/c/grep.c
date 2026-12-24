@@ -15,12 +15,13 @@ static int contains (const char *line, const char *pat)
 
 int main (int argc, char **argv)
 {
-    gos_file_record rec;
-    unsigned pos = 0, actual, i, lineno = 1;
+    tu_text ts;
+    unsigned lineno = 1;
     unsigned char line[128];
     unsigned len = 0;
     unsigned matches = 0;
     unsigned char c;
+    int ci;
     const char *pat, *name;
 
     if (argc != 3) {
@@ -33,30 +34,27 @@ int main (int argc, char **argv)
         printf ("? empty pattern\n");
         return 1;
     }
-    if (!tu_open (name, &rec)) {
+    if (!tu_text_open (name, &ts)) {
         printf ("? not found %s\n", name);
         return 1;
     }
-    while ((actual = tu_read (&rec, pos, tu_buf, TU_CHUNK)) != 0) {
-        for (i = 0; i < actual; ++i) {
-            c = tu_buf[i];
-            ++pos;
-            if (c == '\r' || c == 0)
-                continue;
-            if (c == '\n' || len == sizeof (line) - 1) {
-                line[len] = 0;
-                if (len > 0 && contains ((char *)line, pat)) {
-                    printf ("%s:%u: %s\n", name, lineno, (char *)line);
-                    ++matches;
-                }
-                len = 0;
-                if (c == '\n')
-                    ++lineno;
-            } else if (c >= 32 && c < 127) {
-                line[len++] = c;
-            } else if (c == '\t') {
-                line[len++] = ' ';
+    while ((ci = tu_text_getc (&ts)) >= 0) {
+        c = (unsigned char)ci;
+        if (c == '\r' || c == 0)
+            continue;
+        if (c == '\n' || len == sizeof (line) - 1) {
+            line[len] = 0;
+            if (len > 0 && contains ((char *)line, pat)) {
+                printf ("%s:%u: %s\n", name, lineno, (char *)line);
+                ++matches;
             }
+            len = 0;
+            if (c == '\n')
+                ++lineno;
+        } else if (c >= 32 && c < 127) {
+            line[len++] = c;
+        } else if (c == '\t') {
+            line[len++] = ' ';
         }
     }
     if (len) {

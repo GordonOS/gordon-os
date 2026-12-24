@@ -524,12 +524,15 @@ and the one after it takes slot 3.
 Markers: `(swp)` = evicted (code swapped out), `(pau)` = paused,
 `(slp)` = sleeping, `(shr)` = this instance shares its code with **another** instance of the same name (a lone instance that merely remains attached to a shared record is not flagged).
 
-### `run edit [<filename>]`
+### `run edit [<filename> [ascii]]`
 
 Open an editor screen: a fresh hires-text surface (shell colors) with
-its own keyboard focus. `run edit <filename>` opens that file (CR+NUL
-line endings; up to 4,096 lines of 40 columns and 65,535 bytes — a larger
-file loads truncated and the status line says `truncated`) or starts blank for a new file. `run edit` with no argumentprints a usage error on the shell's screen and exits. The document is
+its own keyboard focus. `run edit <filename>` opens that file (both screen-code
+CR+NUL and plain ASCII LF text are detected and saved back in the same format;
+up to 4,096 lines of 40 columns and 65,535 bytes — a larger
+file loads truncated and the status line says `truncated`) or starts blank for a new file.
+`run edit <filename> ascii` makes a new file start in ASCII mode; an existing
+file keeps its detected format. `run edit` with no argumentprints a usage error on the shell's screen and exits. The document is
 kept in hidden REU working files, read and written through a small
 record cache, so a large file costs the pool nothing extra; the files go
 when the editor exits. The window scrolls both ways, with content-aware
@@ -565,11 +568,15 @@ Print a file's contents from the REU filesystem on the shell's screen.
 The **full filename/path** is required — nothing is appended. A bare name
 resolves through the cwd, then `path.cfg` directories, then the flat unique
 basename. The file is streamed in 80-byte REU DMA windows, so any size works.
-Rendering:
-CR followed by NUL (the batch line terminator) breaks the line, NUL is
-skipped, and every other byte prints as its screen-code glyph — CRs
-not followed by NUL are the letter `m`. So `.bat` files show one
-command per line, exactly as authored.
+The command detects both text formats from the contents. A screen-coded file
+(CR+NUL line endings, lowercase letters as screen codes, as `boot.bat` and
+Prolog `.pl` files use) is printed as its screen-code glyphs: CR+NUL breaks
+the line, NUL is skipped, and a CR not followed by NUL is the letter `m`. A
+plain ASCII file (LF lines, printable bytes, as `shell.cfg`, `path.cfg` and
+`manual.txt` use) is converted to screen codes as it prints: LF breaks the
+line, CR and NUL are skipped, and lowercase letters become their screen-code
+glyphs. So both `.bat` files and ASCII config/manual text show as authored.
+Press RUN/STOP to stop a long output early.
 
 ```
 type boot.bat
@@ -975,12 +982,14 @@ The C demos are ordinary commands/tasks too: `hello` and `cgets` (and the librar
   `POOLAUDIT MISMATCH n`, followed by `USED n FREE n RUNS n MAX n`. This is the
   consistency check counterpart to the normal `pool` listing.
 - **`more`**, **`hex`**, **`grep`**, **`wc`**, **`sum`**, **`manual`** (`.com` C text
-  utilities) - `more <file>` pages a text file (`-- more --`, `q` quits);
-  `hex <file> [start [len]]` dumps address/bytes/ASCII; `grep <pattern> <file>`
+  utilities) - `more <file>` pages a text file (`-- more --`; space continues, `q`/RUN/STOP exits);
+  `hex <file> [start [len]]` dumps address/bytes/ASCII, 8 bytes per 39-column line, pausing every 22 lines with `-- more --` (space continues, `q`/RUN/STOP exits); `grep <pattern> <file>`
   prints `file:line: text` or `? no match`; `wc <file>` prints `lines words bytes
-  name`; `sum <file>` prints the deterministic CRC-16/CCITT (`0x1021`, init
-  `0xFFFF`) as `crc bytes name`; `manual` pages `manual.txt`. Missing files report
-  `? not found <name>`.
+  name` (bytes is the raw file size); `sum <file>` prints the deterministic
+  CRC-16/CCITT (`0x1021`, init `0xFFFF`) as `crc bytes name`; `manual` pages
+  `manual.txt`. `more`, `manual`, `grep` and `wc` detect both plain ASCII LF text
+  and screen-coded CR+NUL text and read either; `hex` and `sum` work on the raw
+  file bytes. Missing files report `? not found <name>`.
 - **`ipctest`** (`.com`, typed as `ipctest`) - **ipc.lib self-test** (keep it -
   the counterpart of `fstest`). Exercises the four inter-process byte channels:
   it proves the out-of-range guard refuses `X >= 4` and stores nothing, that all
@@ -1216,7 +1225,8 @@ rmdir notes
 List the current directory (or the directory named by `path`) in the REU
 filesystem. A non-directory token is a wildcard pattern in the cwd.
 Subdirectory listings include virtual `.` and `..` rows, and directory rows
-carry a `d` access letter.
+carry a `d` access letter. Press RUN/STOP to stop a listing early (including
+while `/p` waits for a key).
 
 ```
 dir

@@ -65,7 +65,7 @@ CC_OPT = ["-O", "-Oi", "-Os", "-Or", "--register-space", "16"]
 REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
 
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.s", "gosdata.s", "errno.c", "write.s",
-             "read.s", "fsres.s", "fpstr.s", "fmtvars.s",
+             "read.s", "waitkey.s", "fsres.s", "fpstr.s", "fmtvars.s",
              "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s"]
 FIXED_ZP_SRCS = ("zeropage.s", "fmtvars.s")
 

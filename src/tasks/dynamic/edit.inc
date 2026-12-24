@@ -75,7 +75,8 @@
 .const ED_MARK   = 200           // 1: mark mode (0=off, 1=on)
 .const ED_ANCL   = 201           // 1: anchor line
 .const ED_ANCC   = 202           // 1: anchor col
-.const ED_SPARE3 = 203           // 4: unused (the clipboard is in the store)
+.const ED_ASCII  = 203           // 1: loaded format: 0=screen CR+NUL, 1=ASCII LF
+.const ED_SPARE4 = 204           // 3: unused (the clipboard is in the store)
 .const ED_PAD    = 207           // 1: status-field pad end col (edBlitPad)
 .const ED_DATA_SIZE = 208
 
@@ -2623,11 +2624,21 @@ esSizeC1:
     lda (dataPtr),y
     ldy #ED_LN2+1
     sta (dataPtr),y
-esCrNul:                         // size += 2 (CR+NUL) for every line
+esCrNul:                         // size += line terminator (2 CR+NUL, 1 ASCII LF)
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    bne esCrAscii
     ldy #ED_POS
     lda (dataPtr),y
     clc
     adc #2
+    jmp esCrStore
+esCrAscii:
+    ldy #ED_POS
+    lda (dataPtr),y
+    clc
+    adc #1
+esCrStore:
     sta (dataPtr),y
     bcc esSizeNext
     iny
@@ -2677,7 +2688,10 @@ esNotEmpty:
     sbc (dataPtr),y
     ldy #ED_SCR+1
     sta (dataPtr),y              // ED_SCR = trailing
-    ldy #ED_SCR                  // x 2
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    bne esNoTrailMult
+    ldy #ED_SCR                  // x 2 for CR+NUL
     lda (dataPtr),y
     asl
     sta (dataPtr),y
@@ -2685,7 +2699,8 @@ esNotEmpty:
     lda (dataPtr),y
     rol
     sta (dataPtr),y
-    ldy #ED_POS                  // size -= 2 x trailing
+esNoTrailMult:
+    ldy #ED_POS                  // size -= terminator x trailing
     lda (dataPtr),y
     sec
     ldy #ED_SCR
@@ -2867,10 +2882,22 @@ esWTrimDone:
     tya                          // tlen -> ED_TCHAR
     ldy #ED_TCHAR
     sta (dataPtr),y
-    ldy #ED_DCNT                 // room for tlen + CR + NUL? else write the buffer out
+    ldy #ED_DCNT                 // room for tlen + terminator? else write the buffer out
     clc
     adc (dataPtr),y
     bcs esWFlushFirst
+    pha
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    beq esWTerm2
+    pla
+    clc
+    adc #1
+    bcc esWRoom
+    bcs esWFlushFirst
+esWTerm2:
+    pla
+    clc
     adc #2
     bcc esWRoom
 esWFlushFirst:
@@ -2882,6 +2909,9 @@ esWFlushed:
     jsr edRecRead
 esWRoom:
     jsr esBufPtr                 // srcPtr = the buffer
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    bne esCopyAscii
     ldx #0                       // copy record[1..tlen] -> buffer[DCNT..]
 esCopyLp:
     txa
@@ -2918,6 +2948,47 @@ esCopyDone:
     sta (dataPtr),y              // DCNT += tlen + 2
     jsr edLnInc
     jmp esWriteLp
+esCopyAscii:
+    ldx #0                       // ASCII: screen codes -> ASCII, LF terminator
+esCopyALp:
+    txa
+    ldy #ED_TCHAR
+    cmp (dataPtr),y
+    bcs esCopyADone
+    tay
+    iny
+    lda (kPtr),y
+    cmp #$01
+    bcc esCopyANoConv
+    cmp #$1B
+    bcs esCopyANoConv
+    clc
+    adc #$60
+esCopyANoConv:
+    pha
+    txa
+    clc
+    ldy #ED_DCNT
+    adc (dataPtr),y
+    tay
+    pla
+    sta (srcPtr),y
+    inx
+    jmp esCopyALp
+esCopyADone:
+    txa
+    clc
+    ldy #ED_DCNT
+    adc (dataPtr),y
+    tay
+    lda #$0A
+    sta (srcPtr),y
+    iny
+    tya
+    ldy #ED_DCNT
+    sta (dataPtr),y              // DCNT += tlen + 1
+    jsr edLnInc
+    jmp esWriteLp
 esWriteDone:
     jsr esFlush
     bcc esTail
@@ -2944,9 +3015,16 @@ esTail:
     clc
     rts
 esFillInit:
-    jsr esBufPtr                 // a zeroed buffer
+    jsr esBufPtr                 // NUL tail for screen text, spaces for ASCII
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    beq esFillZero
+    lda #$20
+    bne esFillVal
+esFillZero:
+    lda #0
+esFillVal:
     ldy #0
-    tya
 esZeroLp:
     sta (srcPtr),y
     iny
@@ -3406,7 +3484,100 @@ elTrunc:
     sta kPtr+1
     jmp edShowMsg
 
+// --- edDetectAscii -- ED_ASCII = 1 when the opened file is plain ASCII ---
+//  Reads the first window at position 0 and scans it: a NUL or a screen-code
+//  control byte means the CR+NUL screen-code format; otherwise the file is
+//  ASCII (LF lines, printable bytes). Leaves the screen-code default on a
+//  read failure or empty file. Clobbers A, X, Y, kPtr, kArg.
+edDetectAscii:
+    lda #0
+    ldy #ED_ASCII
+    sta (dataPtr),y
+    lda dataPtr
+    clc
+    adc #ED_FREC
+    sta kArg
+    lda dataPtr+1
+    adc #0
+    sta kArg+1
+    lda #0
+    sta kArg+2
+    sta kArg+3
+    lda #128
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    lda dataPtr
+    clc
+    adc #ED_WINBUF
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    jsr kReuReadAt
+    bcs edDaRts
+    lda kArg+6
+    beq edDaRts                  // empty file: keep the screen-code default
+    lda dataPtr
+    clc
+    adc #ED_WINBUF
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    ldy #0
+edDaLp:
+    cpy kArg+6
+    bcs edDaAscii
+    lda (kPtr),y
+    beq edDaRts                  // NUL -> screen-code CR+NUL
+    cmp #$01
+    bcc edDaNext
+    cmp #$1B
+    bcs edDaHigh
+    cmp #$0A
+    beq edDaNext                // screen 'j' or ASCII LF: neutral here
+    cmp #$0D
+    beq edDaNext                // screen 'm' or ASCII CR: neutral here
+    jmp edDaRts                 // screen-code lowercase/control byte
+edDaHigh:
+    cmp #$61
+    bcc edDaNext
+    cmp #$7B
+    bcs edDaNext
+    jmp edDaAscii               // ASCII lowercase byte
+edDaNext:
+    iny
+    bne edDaLp
+edDaAscii:
+    lda #1
+    ldy #ED_ASCII
+    sta (dataPtr),y
+edDaRts:
+    rts
+
 editLoad:
+    // Optional second argument: a new file starts in ASCII mode. An existing
+    // file's format is detected from its contents below.
+    ldy #0
+    lda (dataPtr),y
+    beq elArgDone
+elArgScan:
+    iny
+    lda (dataPtr),y
+    beq elArgDone
+    cmp #$20
+    bne elArgScan
+elArgSpace:
+    iny
+    lda (dataPtr),y
+    beq elArgDone
+    cmp #$20
+    beq elArgSpace
+    lda #1
+    ldy #ED_ASCII
+    sta (dataPtr),y
+elArgDone:
     lda dataPtr                  // srcPtr = filename
     sta srcPtr
     lda dataPtr+1
@@ -3424,8 +3595,14 @@ elTrim:                          // null at first space / after 11 chars
     cpy #11
     bcc elTrim
 elTrimDone:
-    lda #0
-    sta (srcPtr),y               // trim trailing spaces, cap 11 chars
+    lda #0                       // NUL-terminate and clear the rest of the name field
+elTrimClr:
+    cpy #11
+    bcs elTrimClearDone
+    sta (srcPtr),y
+    iny
+    bne elTrimClr
+elTrimClearDone:
     lda dataPtr                  // kReuOpen: existence + 5-byte record
     sta kArg
     lda dataPtr+1
@@ -3444,6 +3621,7 @@ elOpened:
     lda #1
     ldy #ED_HASFILE
     sta (dataPtr),y
+    jsr edDetectAscii            // ASCII or screen-code file?
     lda #0
     ldy #ED_POS
     sta (dataPtr),y
@@ -3540,6 +3718,31 @@ elCarryByte:
     sta (dataPtr),y              // clear carry
     pla
 elHaveByte:
+    pha
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    beq elScreenByte
+    pla
+    beq elByteLp                 // NUL -> skip
+    cmp #$0A
+    bne elAsciiNotLf
+    jmp elNewline                // LF -> line ending
+elAsciiNotLf:
+    cmp #$0D
+    beq elByteLp                 // CR (CRLF) -> skip
+    cmp #$09
+    bne elAsciiNotTab
+    lda #$20                     // tab -> one space glyph
+elAsciiNotTab:
+    cmp #$61
+    bcc elChar
+    cmp #$7B
+    bcs elChar
+    sec
+    sbc #$60                     // ASCII lowercase -> screen code
+    jmp elChar
+elScreenByte:
+    pla
     beq elByteLp                 // NUL -> skip
     cmp #$0D
     bne elChar
@@ -3778,8 +3981,9 @@ edModeOvr:
     rts
 
 // --- edDrawSize -- draw the document size (col 26 blank, cols 27..31) ---
-//  The size the file will be: ED_SIZE + 2 x ED_LINES (a CR+NUL per line),
-//  less 2 per trailing blank line (the save stops at the last non-blank one).
+//  The size the file will be: ED_SIZE + terminator per line (CR+NUL or ASCII
+//  LF), less one terminator per trailing blank line (the save stops at the last
+//  non-blank one).
 //  At most 65,535, so the five-cell field always holds it; it is space-padded
 //  to col 32 and needs no clear pass.
 edDrawSize:
@@ -3799,15 +4003,25 @@ edSizeGo:
     sta kArg+1                   // value hi
     lda kArg                     // empty document (no chars) -> show 0
     ora kArg+1
-    beq edSizeShow
-    ldy #ED_LINES                // + 2 x ED_LINES
+    bne edSizeNonEmpty
+    jmp edSizeShow
+edSizeNonEmpty:
+    ldy #ED_LINES                // + terminator per line (2 CR+NUL, 1 ASCII LF)
     lda (dataPtr),y
-    asl
     sta kArg+2
     iny
     lda (dataPtr),y
+    sta kArg+3
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    bne edSizeAddLines
+    lda kArg+2
+    asl
+    sta kArg+2
+    lda kArg+3
     rol
     sta kArg+3
+edSizeAddLines:
     lda kArg
     clc
     adc kArg+2
@@ -3845,9 +4059,20 @@ edSizeTrTrim:
     dey
     bne edSizeTrTrim             // more chars -> keep checking
 edSizeTrBlank:
-    lda kArg                     // value -= 2
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    bne edSizeTrAscii
+    lda kArg                     // value -= 2 (CR+NUL)
     sec
     sbc #2
+    sta kArg
+    bcs edSizeTrNext
+    dec kArg+1
+    jmp edSizeTrNext
+edSizeTrAscii:
+    lda kArg                     // value -= 1 (ASCII LF)
+    sec
+    sbc #1
     sta kArg
     bcs edSizeTrNext
     dec kArg+1
@@ -5158,14 +5383,22 @@ edPaste:
     bne edPasteGo
     jmp edCmdCancel             // empty clipboard -> no-op
 edPasteGo:
-    ldy #ED_LINES               // the saved file after the paste: ED_SIZE + 2 x lines
+    ldy #ED_LINES               // the saved file after the paste: ED_SIZE + term x lines
     lda (dataPtr),y             //   + the clipboard (its text as a save writes it)
-    asl
     sta kArg
     iny
     lda (dataPtr),y
+    sta kArg+1
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    bne edPasteTermDone
+    lda kArg
+    asl
+    sta kArg
+    lda kArg+1
     rol
     sta kArg+1                  // (lines < 8,192: no carry)
+edPasteTermDone:
     ldy #ED_SIZE
     lda (dataPtr),y
     clc

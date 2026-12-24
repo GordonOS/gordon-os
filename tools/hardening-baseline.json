@@ -659,11 +659,11 @@
       "live_pages": 10
     },
     "grep": {
-      "binary_bytes": 2869,
-      "code_bytes": 2329,
-      "code_pages": 10,
-      "fixups": 141,
-      "live_pages": 32
+      "binary_bytes": 3907,
+      "code_bytes": 3281,
+      "code_pages": 13,
+      "fixups": 184,
+      "live_pages": 35
     },
     "hello": {
       "binary_bytes": 1510,
@@ -673,25 +673,25 @@
       "live_pages": 12
     },
     "hex": {
-      "binary_bytes": 3486,
-      "code_bytes": 2886,
-      "code_pages": 12,
-      "fixups": 171,
-      "live_pages": 34
+      "binary_bytes": 4759,
+      "code_bytes": 4033,
+      "code_pages": 16,
+      "fixups": 234,
+      "live_pages": 38
     },
     "manual": {
-      "binary_bytes": 2096,
-      "code_bytes": 1624,
-      "code_pages": 7,
-      "fixups": 107,
-      "live_pages": 29
+      "binary_bytes": 3212,
+      "code_bytes": 2648,
+      "code_pages": 11,
+      "fixups": 153,
+      "live_pages": 33
     },
     "more": {
-      "binary_bytes": 2161,
-      "code_bytes": 1685,
-      "code_pages": 7,
-      "fixups": 109,
-      "live_pages": 29
+      "binary_bytes": 3277,
+      "code_bytes": 2709,
+      "code_pages": 11,
+      "fixups": 155,
+      "live_pages": 33
     },
     "setpath": {
       "binary_bytes": 7583,
@@ -701,24 +701,24 @@
       "live_pages": 56
     },
     "sum": {
-      "binary_bytes": 2197,
-      "code_bytes": 1723,
-      "code_pages": 7,
-      "fixups": 108,
-      "live_pages": 29
+      "binary_bytes": 3433,
+      "code_bytes": 2851,
+      "code_pages": 12,
+      "fixups": 162,
+      "live_pages": 34
     },
     "wc": {
-      "binary_bytes": 2177,
-      "code_bytes": 1699,
-      "code_pages": 7,
-      "fixups": 110,
-      "live_pages": 29
+      "binary_bytes": 3301,
+      "code_bytes": 2735,
+      "code_pages": 11,
+      "fixups": 154,
+      "live_pages": 33
     }
   },
   "c_totals": {
-    "binary_bytes": 65062,
-    "code_bytes": 50768,
-    "fixups": 3535,
+    "binary_bytes": 71965,
+    "code_bytes": 57079,
+    "fixups": 3831,
     "task_count": 28
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",

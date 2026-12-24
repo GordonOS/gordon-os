@@ -103,6 +103,13 @@ check("grep reports no match", out == "? no match", repr(out))
 out = run("hex", "test.bin 0 4", files)
 check("hex dumps an explicit range with hex and ASCII columns",
       out.startswith("0000: 20 21 22 23") and out.endswith('!"#'), repr(out))
+out = run("hex", "test.bin 0 40", files)
+hex_lines = out.splitlines()
+check("hex rows are 8 bytes and fit 40 columns",
+      all(len(l) <= 40 for l in hex_lines)
+      and hex_lines[0].startswith("0000: 20 21 22 23 24 25 26 27")
+      and hex_lines[1].startswith("0008: 28 29 2a 2b 2c 2d 2e 2f"),
+      repr(out))
 
 out = run("sum", "test.txt", files)
 want = "%04x %d test.txt" % (crc16(text), len(text))
@@ -137,6 +144,27 @@ out = run("more", "sub/nested.txt", nested)
 check("more accepts an explicit path", out == "one two\nthree alpha\nfour", repr(out))
 out = run("hex", "sub/nested.txt 0 4", nested)
 check("hex accepts an explicit path", out.startswith("0000: 6f 6e 65 20"), repr(out))
+
+def screencode_text(data):
+    out = bytearray()
+    for line in data.decode("ascii").splitlines():
+        for ch in line.encode("ascii"):
+            out.append(ch - 0x60 if 0x61 <= ch <= 0x7A else ch)
+        out += b"\r\x00"
+    return bytes(out)
+
+
+sctext = screencode_text(text)
+scfiles = dict(files)
+scfiles["screen.txt"] = sctext
+out = run("more", "screen.txt", scfiles)
+check("more decodes screen-coded text", out == "one two\nthree alpha\nfour", repr(out))
+out = run("grep", "alpha screen.txt", scfiles)
+check("grep decodes screen-coded text",
+      out == "screen.txt:2: three alpha", repr(out))
+out = run("wc", "screen.txt", scfiles)
+check("wc counts decoded screen-coded text and raw file bytes",
+      out == "3 5 %d screen.txt" % len(sctext), repr(out))
 
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

@@ -1170,8 +1170,15 @@ edInsLine:
     ldy #SB_UREPL
     lda (ED_ZB),y
     bne stEilRoom
-    lda #2
-    jsr edRoom                       // a CR+NUL more
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    beq stEilLine2
+    lda #1                           // ASCII LF
+    bne stEilRoomChk
+stEilLine2:
+    lda #2                           // screen-code CR+NUL
+stEilRoomChk:
+    jsr edRoom
     bcs stEilFail
 stEilRoom:
     jsr stSaveArg
@@ -1316,14 +1323,22 @@ edRoom:
     adc ED_ZT+1
     sta ED_ZT+1
     bcs edRoomFull
-    ldy #ED_LINES                    // + 2 x lines (< 8,192: no carry from rol)
+    ldy #ED_LINES                    // + terminator x lines (2 screen, 1 ASCII)
     lda (dataPtr),y
-    asl
     pha
     iny
     lda (dataPtr),y
+    tax
+    ldy #ED_ASCII
+    lda (dataPtr),y
+    bne edRoomAscii
+    pla
+    asl
+    pha
+    txa
     rol
     tax
+edRoomAscii:
     pla
     clc
     adc ED_ZT

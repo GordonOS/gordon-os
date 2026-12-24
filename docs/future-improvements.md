@@ -62,7 +62,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Libraries | **16 ids in use of 16** (`MAX_LIBS`) | all ids are taken: a new library needs an ABI v10 / 24-bit-mask project (§12) or reuse of an existing library |
-| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 28 C tasks total **65,062 B** (3,535 fixups) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 28 C tasks total **71,965 B** (3,831 fixups) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -72,7 +72,7 @@ pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_si
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
-| **§9 deeper `edit` history** | more stack files in the REU filesystem, or a compaction pass that evicts the oldest step; **0 kernel bytes** | yes — `edit` has margin 39 pool pages | a history that survives a step bigger than 32 KB |
+| **§9 deeper `edit` history** | more stack files in the REU filesystem, or a compaction pass that evicts the oldest step; **0 kernel bytes** | yes — `edit` has margin 37 pool pages | a history that survives a step bigger than 32 KB |
 | **§8 char cache** | the hidden-surface scrollback is built (46 202 cycles a screenful); what is left is the rasteriser, dirty mask and rotation, ~200 B — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts | bytes yes, but not contiguously | a hidden scroll becomes a row-offset bump, read-back stops being opt-in, and stage 2 stops bulk output paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
@@ -911,7 +911,7 @@ frees a page for the two largest tasks (`prolog` 112 → 111, `musedit` 107 → 
 `mouse.lib` and `gfx.lib` have already had their page shave; `gfx.lib`'s 86 B is the
 remaining headroom in its 25th page, and another gfx page would need 170 B shed.
 `basic` and `musedit` call nothing in `string.lib`, so its page would not help them; it
-would give `prolog` 112 → 111, `edit` 76 → 75, `shell` 24 → 23, `del` 32 → 31, `dir`
+would give `prolog` 112 → 111, `edit` 78 → 77, `shell` 24 → 23, `del` 32 → 31, `dir`
 27 → 26, `attrib` 25 → 24, `cstring` 18 → 17, `format` 15 → 14, `fsinfo` 11 → 10,
 `pool` 10 → 9, `ps` 8 → 7 and `crash` 7 → 6.
 
@@ -926,7 +926,7 @@ holds them:
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `cmouse` 11, `mousetest` 8 |
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 107, `grpaint` 68, `bchdemo` 58, `hnydemo` 50, `cgfx` 36, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
 | `overlay.lib` | 1,048 B | 5 | **24 B** | `prolog` 112 → 111, `musedit` 107 → 106, `covl` 18 → 17, `ovltest` 11 → 10 |
-| `string.lib` | 1,189 B | 5 | **165 B** | `prolog` 112 → 111, `edit` 76 → 75, `shell` 24 → 23, `del` 32 → 31, `dir` 27 → 26, `attrib` 25 → 24, `cstring` 18 → 17, `format` 15 → 14, `fsinfo` 11 → 10, `pool` 10 → 9, `ps` 8 → 7, `crash` 7 → 6 |
+| `string.lib` | 1,189 B | 5 | **165 B** | `prolog` 112 → 111, `edit` 78 → 77, `shell` 24 → 23, `del` 32 → 31, `dir` 27 → 26, `attrib` 25 → 24, `cstring` 18 → 17, `format` 15 → 14, `fsinfo` 11 → 10, `pool` 10 → 9, `ps` 8 → 7, `crash` 7 → 6 |
 | `ipc.lib` | 1,132 B | 5 | **108 B** | `cipc` 16 → 15, `ipctest` 12 → 11 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` 107 → 106, `bchdemo` 58 → 57, `gortris` 53 → 52, `hnydemo` 50 → 49, `grknoid` 49 → 48, `sidplay` 28 → 27, `csid` 29 → 28, `godzi` 26 → 25 |
 
@@ -1009,7 +1009,7 @@ exact `code − (pages−1)×256` figures today:
 | `hnydemo` | 1,054 B | 5 | 30 B |
 | `ticker` | 1,568 B | 7 | 32 B |
 | `grpaint` | 7,747 B | 31 | 67 B |
-| `edit` | 12,931 B | 51 | 131 B |
+| `edit` | 13,339 B | 53 | 27 B |
 | `grview` | 577 B | 3 | 65 B |
 
 None of these clears a placement that fails today; they lower a task's own

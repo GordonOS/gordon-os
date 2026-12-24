@@ -77,7 +77,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
   and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's eight at `$0A76-$0A81`/`$0A8C-$0A97`.
 - 47 of them have at least one call site in the current source tree; 17 have
   none.
-- **363 total call sites** found across `src/`.
+- **364 total call sites** found across `src/`.
 
 ## By library
 
@@ -92,7 +92,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
 | [`ipc.lib`](#ipclib) | lib 6, lazy | 2 | 15 |
 | [`sprite.lib`](#spritelib) | lib 7, eager | 4 | 59 |
 | [`mouse.lib`](#mouselib) | lib 8, eager | 1 | 7 |
-| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 79 |
+| [`fsread.lib`](#fsreadlib) | lib 9, lazy | 3 | 80 |
 | [`joy.lib`](#joylib) | lib 10, lazy | 1 | 2 |
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 33 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
@@ -694,9 +694,29 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
+| [`kReuReadAt`](#kreureadat) | `$E0FF` | 33 | 11 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
 | [`kReuOpen`](#kreuopen) | `$E0FC` | 32 | 12 | Resolve a filename to a 5-byte file record (doubles as the existence check) for `kReuReadAt`/`kReuWriteAt`. |
-| [`kReuReadAt`](#kreureadat) | `$E0FF` | 32 | 11 | Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF. |
 | [`kReuDirEntry`](#kreudirentry) | `$E081` | 15 | 10 | Read a single REU-FS directory entry by index (0-511) — name, size, flags, data offset (slot 0 is the allocator's free-offset). |
+
+### kReuReadAt
+
+`$E0FF` — Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
+
+**33 calls** across 11 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/ehbasic.asm` | 8 |
+| `src/tasks/dynamic/musedit.inc` | 5 |
+| `src/tasks/dynamic/grpaint.inc` | 4 |
+| `src/tasks/dynamic/edit.inc` | 3 |
+| `src/tasks/dynamic/shell.inc` | 3 |
+| `src/tasks/cmd/fstest.inc` | 2 |
+| `src/tasks/dynamic/basic.asm` | 2 |
+| `src/tasks/dynamic/granim.inc` | 2 |
+| `src/tasks/dynamic/grview.inc` | 2 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 
 ### kReuOpen
 
@@ -718,26 +738,6 @@ No call sites in the current source tree.
 | `src/tasks/dynamic/grview.inc` | 1 |
 | `src/tasks/dynamic/pan.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
-
-### kReuReadAt
-
-`$E0FF` — Read `len` bytes at a 16-bit position from an open fixed-size file, clamped at EOF.
-
-**32 calls** across 11 file(s):
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/ehbasic.asm` | 8 |
-| `src/tasks/dynamic/musedit.inc` | 5 |
-| `src/tasks/dynamic/grpaint.inc` | 4 |
-| `src/tasks/dynamic/shell.inc` | 3 |
-| `src/tasks/cmd/fstest.inc` | 2 |
-| `src/tasks/dynamic/basic.asm` | 2 |
-| `src/tasks/dynamic/edit.inc` | 2 |
-| `src/tasks/dynamic/granim.inc` | 2 |
-| `src/tasks/dynamic/grview.inc` | 2 |
-| `src/tasks/cmd/copy.inc` | 1 |
-| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 
 ### kReuDirEntry
 

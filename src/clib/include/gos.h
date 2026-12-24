@@ -20,6 +20,13 @@ unsigned char __fastcall__ gos_sys (unsigned char n);
 unsigned char __fastcall__ gos_to_screen (unsigned char c);
 unsigned char __fastcall__ gos_to_ascii (unsigned char sc);
 
+/* Pop the keyboard ring for any key, whether or not this task owns kbFocus
+ * (command tasks do not). Yields when empty; returns a screen code. */
+unsigned char __fastcall__ gos_wait_any_key (void);
+
+/* Non-blocking RUN/STOP check: 1 and drain the ring on $83, else 0. */
+unsigned char __fastcall__ gos_poll_break (void);
+
 /* The task's instance buffer (the kernel's dataPtr). */
 unsigned char *gos_data (void);
 

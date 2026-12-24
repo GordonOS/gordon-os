@@ -28,6 +28,86 @@ static unsigned tu_read (gos_file_record *rec, unsigned pos,
     return actual;
 }
 
+/* --- text-format stream: ASCII (LF) or screen-coded (CR+NUL) ---
+ *  The first chunk decides the format: a NUL or a screen-code control byte
+ *  (lowercase $01-$1A other than 'j'/'m') means screen-coded; otherwise
+ *  ASCII. tu_text_getc() returns decoded ASCII bytes, or -1 at EOF. */
+typedef struct {
+    gos_file_record rec;
+    unsigned file_pos;
+    unsigned char raw[TU_CHUNK];
+    unsigned raw_len;
+    unsigned raw_idx;
+    unsigned char screen;
+    unsigned char pend_cr;
+} tu_text;
+
+static int tu_text_open (const char *name, tu_text *s)
+{
+    unsigned i, n;
+    if (!tu_open (name, &s->rec))
+        return 0;
+    s->file_pos = 0;
+    s->raw_len = 0;
+    s->raw_idx = 0;
+    s->screen = 0;
+    s->pend_cr = 0;
+    n = tu_read (&s->rec, 0, s->raw, TU_CHUNK);
+    s->file_pos = n;
+    s->raw_len = n;
+    for (i = 0; i < n; ++i) {
+        unsigned char c = s->raw[i];
+        if (c == 0 || (c >= 1 && c <= 26 && c != 0x0A && c != 0x0D)) {
+            s->screen = 1;
+            break;
+        }
+    }
+    return 1;
+}
+
+static int tu_text_getc (tu_text *s)
+{
+    for (;;) {
+        unsigned char b;
+        if (s->raw_idx >= s->raw_len) {
+            unsigned n = tu_read (&s->rec, s->file_pos, s->raw, TU_CHUNK);
+            s->raw_idx = 0;
+            s->raw_len = n;
+            s->file_pos += n;
+            if (!n) {
+                if (s->pend_cr) {
+                    s->pend_cr = 0;
+                    return 'm';
+                }
+                return -1;
+            }
+        }
+        b = s->raw[s->raw_idx++];
+        if (!s->screen)
+            return b;
+        if (s->pend_cr) {
+            s->pend_cr = 0;
+            if (b == 0)
+                return '\n';
+            s->raw_idx--;
+            return 'm';
+        }
+        if (b == 0x0D) {
+            s->pend_cr = 1;
+            continue;
+        }
+        if (b == 0) {
+            continue;
+        }
+        if (b >= 1 && b <= 26)
+            return b + 0x60;
+        {
+            unsigned char a = gos_to_ascii (b);
+            return a ? a : '?';
+        }
+    }
+}
+
 static int tu_parse_u16 (const char *s, unsigned *out)
 {
     unsigned v = 0;
@@ -68,56 +148,48 @@ static int tu_parse_u16 (const char *s, unsigned *out)
 
 static int tu_wait_key (void)
 {
-    unsigned char k;
-    for (;;) {
-        k = kScanKeyboard ();
-        if (k != 0xFF) {
-            unsigned char a = gos_to_ascii (k);
-            return a == 'q' || a == 'Q' || k == 27 || k == 0x03;
-        }
-        gos_sys (SYS_YIELD);
-    }
+    unsigned char k = gos_wait_any_key ();
+    unsigned char a = gos_to_ascii (k);
+    return a == 'q' || a == 'Q' || k == 0x83 || k == 27 || k == 0x03;
 }
 
 static int tu_page_file (const char *name)
 {
-    gos_file_record rec;
-    unsigned pos = 0;
+    tu_text ts;
     unsigned lines = 0;
-    unsigned actual, i;
     unsigned char c;
+    int ci;
 
-    if (!tu_open (name, &rec)) {
+    if (!tu_text_open (name, &ts)) {
         printf ("? not found %s\n", name);
         return 1;
     }
-    while ((actual = tu_read (&rec, pos, tu_buf, TU_CHUNK)) != 0) {
-        for (i = 0; i < actual; ++i) {
-            c = tu_buf[i];
-            ++pos;
-            if (c == '\r' || c == 0)
-                continue;
-            if (c == '\n') {
-                kNewline ();
-                ++lines;
-                if (lines >= 22) {
-                    printf ("-- more --");
-                    if (tu_wait_key ()) {
-                        kNewline ();
-                        return 0;
-                    }
+    while ((ci = tu_text_getc (&ts)) >= 0) {
+        c = (unsigned char)ci;
+        if (c == '\r' || c == 0)
+            continue;
+        if (c == '\n') {
+            kNewline ();
+            if (gos_poll_break ())
+                return 0;
+            ++lines;
+            if (lines >= 22) {
+                printf ("-- more --");
+                if (tu_wait_key ()) {
                     kNewline ();
-                    lines = 0;
+                    return 0;
                 }
-            } else if (c == '\t') {
-                unsigned char j;
-                for (j = 0; j < 8; ++j)
-                    kPrintChar (' ');
-            } else if (c >= 32 && c < 127) {
-                kPrintChar (gos_to_screen (c));
-            } else {
-                kPrintChar (gos_to_screen ('.'));
+                kNewline ();
+                lines = 0;
             }
+        } else if (c == '\t') {
+            unsigned char j;
+            for (j = 0; j < 8; ++j)
+                kPrintChar (' ');
+        } else if (c >= 32 && c < 127) {
+            kPrintChar (gos_to_screen (c));
+        } else {
+            kPrintChar (gos_to_screen ('.'));
         }
     }
     kNewline ();

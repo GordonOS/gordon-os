@@ -1,11 +1,13 @@
 /* hex.c -- hexadecimal dump: hex <file> [start [length]]. */
 #include "textutil.h"
 
+#define HEX_ROW 8
+
 static void row (const unsigned char *buf, unsigned n, unsigned base)
 {
     unsigned i;
     printf ("%04x: ", base);
-    for (i = 0; i < 16; ++i) {
+    for (i = 0; i < HEX_ROW; ++i) {
         if (i < n)
             printf ("%02x ", (unsigned)buf[i]);
         else
@@ -25,8 +27,8 @@ static void row (const unsigned char *buf, unsigned n, unsigned base)
 int main (int argc, char **argv)
 {
     gos_file_record rec;
-    unsigned start = 0, length = 0, pos, actual;
-    unsigned char buf[16];
+    unsigned start = 0, length = 0, pos, actual, lines = 0;
+    unsigned char buf[HEX_ROW];
 
     if (argc < 2 || argc > 4) {
         printf ("usage: hex <file> [start [len]]\n");
@@ -50,13 +52,24 @@ int main (int argc, char **argv)
         length = rec.size - start;
     pos = start;
     while (length) {
-        unsigned n = length > 16 ? 16 : length;
+        unsigned n = length > HEX_ROW ? HEX_ROW : length;
+        if (gos_poll_break ())
+            break;
         actual = tu_read (&rec, pos, buf, n);
         if (!actual)
             break;
         row (buf, actual, pos);
         pos += actual;
         length -= actual;
+        if (++lines >= 22) {
+            lines = 0;
+            printf ("-- more --");
+            if (tu_wait_key ()) {
+                kNewline ();
+                break;
+            }
+            kNewline ();
+        }
     }
     return 0;
 }

@@ -15,7 +15,7 @@
    rmdir.com   r $022a
    cd.com      r $01f7
    pwd.com     r $0235
-   56 file(s) $b3efe6 free
+   56 file(s) $b2efe6 free
    />
 == fsinfo
    FS active  banks:$0100 size:$b3efe6

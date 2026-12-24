@@ -36,14 +36,14 @@
    rmdir.com   r $022a
    cd.com      r $01f7
    pwd.com     r $0235
-   56 file(s) $b3efe6 free
+   56 file(s) $b2efe6 free
    />
 == dir /music *.mus
    syncmod.mus w $009e
    tambrn.mus  w $06b2
    tetris.mus  w $0366
    thetune.mus w $0200
-   18 file(s) $b3efe6 free
+   18 file(s) $b2efe6 free
    />
 == attrib /gordonos/basic.msg
    />attrib /gordonos/basic.msg

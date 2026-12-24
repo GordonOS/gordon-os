@@ -320,10 +320,10 @@ foreach ($t in @($tasks) + @($assets)) {
     Seed-File $t.name ([IO.File]::ReadAllBytes($path)) ($t.name -like '*.fnt') -ReadOnly
 }
 # Shell aliases are user-editable on the machine, so shell.cfg is seeded writable.
-# It is plain ASCII text; the shell converts lowercase letters to screen codes when loading.
+# It is plain ASCII text, space-padded to 64 bytes; the shell converts lowercase letters to screen codes when loading.
 $cfgBytes = New-Object System.Collections.Generic.List[byte]
 $cfgBytes.AddRange([IO.File]::ReadAllBytes((Join-Path (Get-Location) 'assets/shell.cfg')))
-while ($cfgBytes.Count -lt 64) { $cfgBytes.Add(0x0A) }
+while ($cfgBytes.Count -lt 64) { $cfgBytes.Add(0x20) }
 if ($cfgBytes.Count -gt 64) { Write-Error 'assets/shell.cfg is longer than 64 bytes'; exit 1 }
 Seed-File 'shell.cfg' $cfgBytes.ToArray()
 

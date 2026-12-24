@@ -139,6 +139,15 @@ class CTask:
         self.screen = Screen()
         self.lines = list(lines)
         self.keys = list(keys)
+        # The C waitkey helper (more/manual) reads the keyboard ring directly,
+        # as dir does on the machine; mirror the scripted keys there.
+        if self.keys:
+            for _i, _k in enumerate(self.keys[:16]):
+                self.mem[0xE219 + _i] = _k
+            self.mem[0xE218] = 0
+            self.mem[0xE216] = len(self.keys[:16])
+        else:
+            self.mem[0xE216] = 0
         self.out = []                  # every character printed, as text
         self.calls = []
         self.mallocs = []              # the page count of every kMalloc that succeeded

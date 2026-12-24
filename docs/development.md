@@ -1099,7 +1099,7 @@ gordon-os/
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
 │   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
 │   ├── clib/              The C runtime and bindings: crt0.s, zeropage.s, args.s,
-│   │                      write.s, read.s, fsres.s, charset.s, conv.s, conv_common.s, heap.s,
+│   │                      write.s, read.s, waitkey.s, fsres.s, charset.s, conv.s, conv_common.s, heap.s,
 │   │                      fmtvars.s, printf.s, sprintf.s, puts.s, atoi.s, fp.s, fpstr.s,
 │   │                      start.s, gosdata.s, gossys.s, errno.c,
 │   │                      gos.spec and libc.spec (the binding tables), generated gos.s

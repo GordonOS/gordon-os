@@ -238,12 +238,20 @@ dirInitIdx:
     pha                         // file count on stack
     jmp dirLoop
 dirLoop:
+    jsr dirBreakCheck
+    bcc dirLoopGo
+    jmp dirDone
+dirLoopGo:
     ldy #DIR_MODE
     lda (dataPtr),y
     cmp #1
     bne dirSingle
     jmp dirWide                 // wide listing
 dirSingle:
+    jsr dirBreakCheck
+    bcc dirSingleGo
+    jmp dirDone
+dirSingleGo:
     jsr dirFindNext
     bcc dirShow
     jmp dirDone
@@ -270,6 +278,10 @@ dirShow:
     sta kPtr+1
     jsr kPrintString
     jsr dirWaitKey              // wait for (and consume) a keypress
+    cmp #$83                    // RUN/STOP breaks the listing
+    bne dirPageGo
+    jmp dirDone
+dirPageGo:
     jsr kNewline
     jmp dirSingle
 
@@ -337,6 +349,10 @@ dirPrint24:
 // --- dirWide (/w): two 19-char columns, one space between; with /h two
 //  20-char columns and no space ---
 dirWide:
+    jsr dirBreakCheck
+    bcc dirWideGo
+    jmp dirDone
+dirWideGo:
     jsr dirFindNext
     bcc dirWideCol1
     jmp dirDone
@@ -599,6 +615,37 @@ dirPeSize:
     lda dataPtr; clc; adc #DIR_DECBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
     jmp kPrintString            // the size (tail call)
+
+// --- dirBreakCheck -- C=1 when RUN/STOP ($83) is in the keyboard ring ---
+//  Scans without consuming other keys; on break it drains the ring under SEI.
+dirBreakCheck:
+    sei
+    ldx keybCount
+    beq dirBrkNo
+    ldy keybTail
+dirBrkLp:
+    lda keybBuffer,y
+    cmp #$83
+    beq dirBrkYes
+    iny
+    cpy #16
+    bcc dirBrkNext
+    ldy #0
+dirBrkNext:
+    dex
+    bne dirBrkLp
+dirBrkNo:
+    cli
+    clc
+    rts
+dirBrkYes:
+    lda #0
+    sta keybCount
+    lda keybHead
+    sta keybTail
+    cli
+    sec
+    rts
 
 // --- dirWaitKey -- wait for any keypress, consuming it ---
 //  A command task never owns kbFocus, so the kernel's kWaitKey would
