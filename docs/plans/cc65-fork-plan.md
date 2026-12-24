@@ -1,7 +1,8 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
 Status: first-target base complete and Step 10 (direct GOS output format)
-implemented and verified. Setup, strip (Section 4), `gos` target config
+implemented, verified, and published in prebuilt toolchain release
+`v2.19-gos2`. Setup, strip (Section 4), `gos` target config
 (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
 (Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
 (Section 8) are done, with focused C py65 tests and verify-all (non-py65/VICE)
@@ -727,12 +728,15 @@ refused). C overlays still use the generated overlay config with
 code) is intentionally left open until overlays are migrated or that
 exception is made permanent.
 
-**Pending integration after fork push:** the published `v2.19-gos1` binaries
-and the GordonOS CI/bootstrap source-archive pin (`d8260a3a6`) predate the GOS
-output format. Before pushing `cc65-fork` with this step, push the fork
-`strip-toolchain` branch, publish a new prebuilt release (or repin the source
-archive SHA), and update `tools/cc65-binaries.json` and the workflow pins so
-CI and prebuilt-binary developers use an ld65 that supports `format = gos`.
+**Release/CI pin:** fork `strip-toolchain` was pushed through `1c3559a31`
+(workflow commit; GOS writer commit `b1b262d29`) and release `v2.19-gos2` was
+published with Linux x64 and Windows x64 archives (macOS jobs queued, no
+assets yet). `tools/cc65-binaries.json` now pins tag `v2.19-gos2`, source
+commit `1c3559a31f400cab15cb64551e74cde4acc0ae15` and the published asset
+hashes; the prebuilt bootstrap and source fallback were both exercised
+successfully and report `V2.19 - Git d8260a3a6` (the source `VERSION` file).
+The three CI workflows now fetch the `1c3559a31` source archive with its new
+SHA-256 and cache key.
 
 **Done when:** one `ld65 -t gos` link produces the same task and library binaries
 as the current pipeline for every C manifest entry, with no reliance on three

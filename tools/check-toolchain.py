@@ -2,7 +2,8 @@
 """check-toolchain.py -- report and validate the host toolchain.
 
 The build is pinned to KickAssembler 5.25 and the GordonOS cc65 fork
-(GordonOS/cc65GordonOS at strip-toolchain commit d8260a3a6).  A developer's
+(GordonOS/cc65GordonOS release v2.19-gos2, source commit 1c3559a31; binaries
+report V2.19 - Git d8260a3a6).  A developer's
 machine may have another cc65 build, so an ordinary local build only warns;
 `--strict` turns a mismatch or missing required tool into a failure for
 CI/release/measurement runs.  KickAssembler.jar is checked by the sha256 of the

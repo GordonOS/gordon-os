@@ -48,10 +48,11 @@ TOOLS = ROOT / "tools"
 OUT_DIR = ROOT / "tasks-out"
 MANIFEST = TOOLS / "tasks.json"
 HEADER_INC = ROOT / "src" / "kernel" / "task-header.inc"
-PINNED_CC65_VERSION = "GordonOS cc65 fork d8260a3a6"
-# The pinned GordonOS cc65 fork (GordonOS/cc65GordonOS, strip-toolchain commit
-# d8260a3a6d13fd72a3c197f302aca590ed52deba) keeps cc65's V2.19 version string
-# and appends its git short hash, so the binaries report "V2.19 - Git d8260a3a6".
+PINNED_CC65_VERSION = "GordonOS cc65 fork v2.19-gos2 (Git d8260a3a6)"
+# The pinned GordonOS cc65 fork (GordonOS/cc65GordonOS release v2.19-gos2,
+# source commit 1c3559a31f400cab15cb64551e74cde4acc0ae15) keeps cc65's V2.19
+# version string and pins its VERSION file to d8260a3a6, so binaries report
+# "V2.19 - Git d8260a3a6".
 PINNED_CC65_REPORTS = ("V2.19 - Git d8260a3a6",)
 PINNED_KICKASS_VERSION = "5.25"
 PINNED_KICKASS_SHA256 = "9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f"

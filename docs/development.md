@@ -15,7 +15,7 @@
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
 | **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
-| **GordonOS cc65 fork** | commit `d8260a3a6` (cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt Linux x64 and Windows x64 archives are published via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases (the release workflow also builds macOS x64/arm64 archives); `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; if no archive is published for the host, `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
+| **GordonOS cc65 fork** | release `v2.19-gos2` (commit `1c3559a31`, binaries report `Git d8260a3a6`; cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt Linux x64 and Windows x64 archives are published via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases (the release workflow also builds macOS x64/arm64 archives); `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; if no archive is published for the host, `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
@@ -23,8 +23,9 @@
 | **PowerShell** | 5.1 | every script under `tools/` |
 
 The pinned host versions are validated by `tools/check-toolchain.py`: ordinary local
-builds warn on a mismatch, while CI passes `--strict` (the GordonOS cc65 fork at commit
-`d8260a3a6`, whose binaries report `V2.19 - Git d8260a3a6`, and the pinned KickAssembler
+builds warn on a mismatch, while CI passes `--strict` (the GordonOS cc65 fork release
+`v2.19-gos2`, commit `1c3559a31`, whose binaries report `V2.19 - Git d8260a3a6`, and the
+pinned KickAssembler
 5.25 jar, sha256
 `9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). Other cc65 builds
 and distro packages are labelled non-canonical. To populate a fresh checkout's `.tools/`

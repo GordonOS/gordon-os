@@ -147,15 +147,9 @@ if (-not (Test-Cc65Install)) {
         if (-not (Get-Command make -ErrorAction SilentlyContinue)) {
             throw "No prebuilt cc65 archive was installed for $(Get-Cc65Platform), and 'make' is not on PATH to build the pinned source archive. Use a platform with a published release archive or install make/gcc (see docs/quick-start.md)."
         }
-        $prevBuildId = $env:BUILD_ID
-        try {
-            $env:BUILD_ID = "Git $($manifest.short_commit)"
-            & make -C $Cc65Dir bin lib
-            if ($LASTEXITCODE -ne 0) { throw "make -C $Cc65Dir bin lib failed" }
-        } finally {
-            if ($null -eq $prevBuildId) { Remove-Item Env:BUILD_ID -ErrorAction SilentlyContinue }
-            else { $env:BUILD_ID = $prevBuildId }
-        }
+        # The source VERSION file pins the reported build id (Git d8260a3a6).
+        & make -C $Cc65Dir bin lib
+        if ($LASTEXITCODE -ne 0) { throw "make -C $Cc65Dir bin lib failed" }
     }
 }
 if (-not (Test-Cc65Install)) {
