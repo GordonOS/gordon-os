@@ -1,9 +1,27 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
-Status: planning. Branch `cc65-fork` (off `main`). Fork repo created as
-`GordonOS/cc65GordonOS`, cloned beside this repo at `/home/gordon/gordonOS/cc65GordonOS`.
+Status: first target in progress. Setup complete; next step is the
+unmodified-fork compatibility probe (Section 6.1). Branch `cc65-fork` (off
+`main`, local only until a releasable step is ready for a PR). Fork repo is
+`GordonOS/cc65GordonOS`, cloned at `/home/gordon/gordonOS/cc65GordonOS`, branch
+`main`.
 
 Checklist convention: tick an item only after it is implemented and tested.
+
+## 0. Suggested execution order
+
+1. **Compatibility probe (Section 6.1):** build the unmodified fork and run
+   `cc-build.py` against representative C tasks; record every failure.
+2. **Strip the fork (Sections 4.1-4.3):** prune tools, targets, configs,
+   headers and docs; build only `gos.lib`; re-run the probe to separate
+   strip-induced changes from master-induced ones.
+3. **Custom `gos` target base (Sections 5.1-5.3):** register `TGT_GOS`,
+   `__GOS__`, `cfg/gos.cfg` and `lib/gos.lib`.
+4. **Integrate and fix compatibility (Sections 6.2-6.3):** runtime/ABI fixes
+   and `cc-build.py` target/library switch.
+5. **GordonOS wiring, pins, CI and docs (Section 7).**
+6. **Regenerate derived outputs and run full validation (Section 8).**
+7. **Check acceptance criteria (Section 9).**
 
 ## 1. Goal and decisions
 
@@ -67,8 +85,11 @@ Checklist:
 - [x] Fork cloned at `/home/gordon/gordonOS/cc65GordonOS` with `origin` and `upstream` remotes
 - [x] GordonOS branch `cc65-fork` created off `main`
 - [x] Fork branch renamed to `main` and set as the fork's default branch
+- [x] Fork GitHub branches pruned to `main` only
+- [x] Fork `README.md` fork notice and `NOTICE` committed and pushed (`7f4ff9c6c`)
 - [x] Both repos added to the VS Code workspace
-- [x] Plan file created at `docs/plans/cc65-fork-plan.md`
+- [x] Plan file created at `docs/plans/cc65-fork-plan.md` and committed (`b19f028`)
+- [x] `cc65-fork` based on current `main` (`18a461c`) at plan commit time
 - [ ] Confirm the working tree stays clean and changes stay scoped on `cc65-fork` through the first target
 - [ ] Keep `cc65-fork` rebased on the latest `main` while local; regenerate derived outputs after rebasing
 - [ ] Do not push `cc65-fork` until a releasable step is ready to open a PR
@@ -353,7 +374,8 @@ strip-induced changes and master-induced changes stay distinguishable.
 
 ### 6.1 Build and probe the unmodified fork
 
-- Build upstream master fork (`make bin lib`, or a minimal build for probing).
+- Build upstream master fork (`make bin` then `make -C libsrc none` for a
+  fast probe, or `make bin lib` for a full build).
 - Run `python tools/cc-build.py --cc65 /home/gordon/gordonOS/cc65GordonOS/bin --only
   <task>` for representative tasks (`hello`, `cgets`, `ctsk`, `cstring`,
   `cfs`, `cfp`, `csprdm2`, `covl`, `cthread`, and the C text utilities) to
