@@ -41,3 +41,6 @@ tools/hist_*.txt
 # KickAssembler/JVM crash dumps: a failed build leaves hs_err_pidNNNN.log beside
 # the source being assembled. They are diagnostics for that run, not source.
 hs_err_pid*.log
+
+# raw VICE screenshot frames (only post-processed docs/img/*.png/gif are kept)
+*-raw.png
