@@ -33,7 +33,7 @@ The fork's ld65 `gos` output format emits the whole binary in one link:
      GOS container and packs the overlay files with the stamp.
 
   usage: cc-build.py [--only NAME] [--out DIR] [--verbose] [--keep]
-                     [--cc65 DIR] [--selftest]
+                     [--cc65 DIR] [--selftest] [--whole-program]
 
 Exit 0 on success, 1 on a build failure (a message names the offset or the
 missing tool).
@@ -66,6 +66,13 @@ CLIB = ROOT / "src/clib"
 # 16 bytes, which is what lets csprdm2 keep its update loop in zero page.
 CC_OPT = ["-O", "-Oi", "-Os", "-Or", "--register-space", "16"]
 REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
+# Opt-in whole-program mode (Step 13): pass --whole-program to cc65 through
+# cl65's compiler-argument escape. The default flag list above stays unchanged.
+WHOLE_PROGRAM = False
+
+
+def c_compile_flags():
+    return CC_OPT + (["-Wc", "--whole-program"] if WHOLE_PROGRAM else [])
 
 # The stripped GordonOS cc65 fork's target and its runtime library.
 CC65_TARGET = "gos"
@@ -517,7 +524,7 @@ def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, 
         if not src.exists():
             raise SystemExit("cc-build: %s: overlay %d source %s is missing" % (name, k, src))
         obj = ov_work / ("ov%d.o" % k)
-        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(obj)]
             + inc + defs + [str(src)])
         out = ov_work / ("ov%d.gos" % k)
         mp = ov_work / ("ov%d.map" % k)
@@ -910,7 +917,7 @@ def build_lib(t, cc65, keep, verbose):
 
     def compile_obj(src, obj):
         if src.suffix == ".c":
-            run([exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(obj)]
+            run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(obj)]
                 + inc + defs + [str(src)])
         elif src.suffix == ".s":
             run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj),
@@ -1092,7 +1099,7 @@ def build_one(t, cc65, keep, verbose):
     for src in srcs:
         check_c_source(src)
         obj = work / (src.stem + ".o")
-        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(obj)]
             + inc + defs + [str(src)])
         objs.append(obj)
         task_objs.append(obj.name)
@@ -1102,7 +1109,7 @@ def build_one(t, cc65, keep, verbose):
         glue_c = work / "ov_glue.c"
         glue_c.write_text(overlay_glue_source(ov), encoding="ascii", newline="\n")
         glue_obj = work / "ov_glue.o"
-        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(glue_obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(glue_obj)]
             + inc + defs + [str(glue_c)])
         objs.append(glue_obj)
         task_objs.append(glue_obj.name)
@@ -1117,7 +1124,7 @@ def build_one(t, cc65, keep, verbose):
             cmd = [exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj)] + defs
         else:
             check_c_source(p)
-            cmd = [exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(obj)] + inc + defs
+            cmd = [exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(obj)] + inc + defs
         cmd += ["-I", str(CLIB)]
         run(cmd + [str(p)])
         objs.append(obj)
@@ -1419,8 +1426,12 @@ def main():
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--whole-program", action="store_true",
+                    help="compile C with cc65 --whole-program (dead static data elimination)")
     args = ap.parse_args()
 
+    global WHOLE_PROGRAM
+    WHOLE_PROGRAM = args.whole_program
     if args.selftest:
         return selftest()
 

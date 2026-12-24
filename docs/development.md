@@ -562,7 +562,11 @@ size baseline. `tools/codegen-baseline.json` is the reviewed baseline:
 `--sizes-only`, `--cycles-only --no-build`, `--baseline FILE` are the fast
 modes for bisecting a change, and `--update-baseline` is only run deliberately
 after behaviour is confirmed equal. New or removed C tasks, any per-task or
-total size growth, and any cycle growth make a compare run fail. The
+total size growth, and any cycle growth make a compare run fail. The fork's
+opt-in whole-program mode (`cc65 --whole-program`, `cl65 -Wc --whole-program`,
+exposed as `cc-build.py --whole-program` or `measure-codegen.py
+--whole-program`) removes unreferenced static data from a task translation
+unit; it is off by default and its limitations are in the fork README. The
 validation ladder for a compiler change is: fork `make libtest` and regression
 tests -> `cc-build.py --selftest` and all C builds -> focused C py65 tests ->
 `verify-all.ps1 -SkipPy65 -SkipVice` (gates, budgets, REU, cycles) -> VICE

@@ -1,10 +1,12 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
 Status: first-target base, Step 10 (direct GOS output format, overlays and
-legacy removal), Step 11 (owned `gos.lib` and runtime pruning/tuning) and
-Step 12 (broad codegen measurement foundation) are complete; the base and
-Step 11 are published in prebuilt toolchain release `v2.19-gos4` (Linux x64
-and Windows x64; macOS archives left for now). Setup, strip (Section 4),
+legacy removal), Step 11 (owned `gos.lib` and runtime pruning/tuning), Step 12
+(broad codegen measurement foundation) and Step 13's opt-in whole-program
+dead-static-data mode are complete; cross-unit inlining/LTO IR/interprocedural
+constant propagation in Step 13 are deferred until needed. The base and Step 11
+are published in prebuilt toolchain release `v2.19-gos4` (Linux x64 and Windows
+x64; macOS archives left for now). Setup, strip (Section 4),
 `gos` target config
 (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
 (Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
@@ -947,15 +949,50 @@ across translation-unit boundaries.
 
 **Milestones:**
 
-- [ ] Write the whole-program/LTO design spike and choose the implementation route
-- [ ] Add a fork flag/mode for whole-program compilation without changing default output
+- [x] Write the whole-program/LTO design spike and choose the implementation route
+- [x] Add a fork flag/mode for whole-program compilation without changing default output
 - [ ] Implement cross-unit inlining and dead function/data elimination
 - [ ] Implement interprocedural constant propagation and string/constant pooling
-- [ ] Wire the mode into `tools/cc-build.py` for task builds (opt-in first)
-- [ ] Handle runtime and `gos.lib` helper sources/interfaces safely
-- [ ] Verify deterministic output, map/label files and fixup derivation
-- [ ] Build and test all C tasks; compare against the Section 12 baseline
-- [ ] Document the mode, flags and limitations in fork README / GordonOS docs
+- [x] Wire the mode into `tools/cc-build.py` for task builds (opt-in first)
+- [x] Handle runtime and `gos.lib` helper sources/interfaces safely
+- [x] Verify deterministic output, map/label files and fixup derivation
+- [x] Build and test all C tasks; compare against the Section 12 baseline
+- [x] Document the mode, flags and limitations in fork README / GordonOS docs
+
+**Design spike (chosen route):** Route (a) source amalgamation gives no win for
+the current task corpus: each C task is a single C source (the only multi-file
+C entry is the `stdio.lib` assembly runtime), and concatenating future units
+would need static-name collision handling. Route (b) a real LTO IR/object path
+is much larger than this step's payoff. Chosen: a conservative whole-program
+mode inside `cc65` that uses the complete translation-unit parse (the whole
+task C program) to eliminate dead static data after reference marking, with the
+existing literal pool for duplicate read-only literals. The shared `stdio.lib`,
+`gos.lib` and kernel bindings remain library/kernel calls; only task C sources
+(and C runtime sources compiled from C) see the flag. True cross-unit inlining,
+an LTO IR and interprocedural constant propagation remain deferred until there
+are multi-unit C programs or measured need.
+
+**Results (Step 13):** fork `cc65 --whole-program` (and
+`cl65 -Wc --whole-program`, `tools/cc-build.py --whole-program`,
+`tools/measure-codegen.py --whole-program`) drops unreferenced static
+tentative BSS definitions and unreferenced initialized static DATA/RODATA blocks
+after parsing. Default output is unchanged when the flag is off. On the C
+corpus, the opt-in mode reduces the five text utilities by 64 B each (`grep`
+3790->3726 B, `hex` 4685->4621, `manual` 3117->3053, `more` 3185->3121, `wc`
+3219->3155): total C binaries 70,078 -> 69,758 B (-320 B), fixups unchanged,
+`manual` code pages 11 -> 10 and live pool pages 33 -> 32. The 12 focused C
+py65 tests, `cc-build.py --selftest` (27/27), `check-task-headers`
+(102 binaries, 828 code pages), `check-budgets.py` (after allowing
+live-pages decreases to ratchet), and the fork `test/gos` suite including
+`check-whole-program.py` pass; two consecutive whole-program builds are
+byte-identical, and `measure-codegen.py` reports no regressions in either
+default or whole-program mode. String/constant pooling is already done by
+cc65's literal pool within a translation unit; cross-unit inlining and
+interprocedural constant propagation are tracked as remaining milestones for a
+later optimization pass. Limitations: static-object reachability is per
+translation unit, a literal referenced only by a removed initialized pointer
+may stay emitted, and references from unreachable static functions
+conservatively keep static data alive.
 
 **Done when:** a whole-program-enabled build measurably reduces code size or
 cycles on representative tasks with identical behaviour and green validation.

@@ -139,8 +139,8 @@ def compare(base, rep, args):
         if (r.get("fixups") or 0) > (b.get("fixups") or 0) + fix_tol:
             bad("task", "%s fixups rose %s -> %s (tolerance %d)"
                 % (name, b.get("fixups"), r.get("fixups"), fix_tol))
-        if r.get("live_pages") != b.get("live_pages"):
-            bad("task", "%s live pool pages changed %s -> %s"
+        if (r.get("live_pages") or 0) > (b.get("live_pages") or 0):
+            bad("task", "%s live pool pages rose %s -> %s"
                 % (name, b.get("live_pages"), r.get("live_pages")))
 
     bt_total = base.get("c_totals", {})

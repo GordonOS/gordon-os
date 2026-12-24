@@ -121,9 +121,10 @@ def quiet():
         yield
 
 
-def run_cycles(cc65_dir=None):
+def run_cycles(cc65_dir=None, whole_program=False):
     """Cycles for existing C tasks (auto-discovered) plus synthetic benchmarks."""
     cb = load_cc_build()
+    cb.WHOLE_PROGRAM = whole_program
     cc65 = cb.find_cc65(cc65_dir)
     manifest = c_manifest()
     tasks = {}
@@ -298,12 +299,16 @@ def main():
     ap.add_argument("--cc65", help="cc65 bin directory (normally CC65_DIR/settings)")
     ap.add_argument("--no-build", action="store_true",
                     help="do not rebuild all C manifest entries with cc-build.py first")
+    ap.add_argument("--whole-program", action="store_true",
+                    help="build C with the fork's opt-in --whole-program mode")
     args = ap.parse_args()
     if args.sizes_only and args.cycles_only:
         ap.error("--sizes-only and --cycles-only are mutually exclusive")
 
     if not args.no_build:
         cmd = [sys.executable, str(TOOLS / "cc-build.py")]
+        if args.whole_program:
+            cmd += ["--whole-program"]
         if args.cc65:
             cmd += ["--cc65", args.cc65]
         r = subprocess.run(cmd, cwd=str(ROOT), text=True, capture_output=True)
@@ -324,7 +329,7 @@ def main():
     if not args.cycles_only:
         sizes, version = run_sizes()
     if not args.sizes_only:
-        cycles = run_cycles(args.cc65)
+        cycles = run_cycles(args.cc65, args.whole_program)
 
     if args.update_baseline:
         if sizes is None:
