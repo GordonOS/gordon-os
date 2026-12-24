@@ -717,7 +717,7 @@ describes the source files one by one.
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `build/` | 1 | committed runnable kernel PRG and build metadata |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 94 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 93 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
@@ -748,8 +748,8 @@ gordon-os/
 │   └── ui/ (10 files)
 ├── build/ (1 file)
 ├── charsets/ (7 files)
-├── docs/ (94 files)
-│   ├── img/ (39 files)
+├── docs/ (93 files)
+│   ├── img/ (38 files)
 │   └── plans/ (2 files)
 ├── music/ (23 files)
 ├── reference/ (99 files)
