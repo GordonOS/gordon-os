@@ -55,6 +55,11 @@ GordonOS cc65 fork ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65Gord
 pinned at release v2.19-gos4) on the build machine; see the
 [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) for the compiler language.
 
+Compiler changes can be measured broadly with `python tools/measure-codegen.py`
+(rebuilds all C tasks and compares per-task sizes and a wide C task/synthetic
+benchmark cycle basket against `tools/codegen-baseline.json`; update the
+baseline only deliberately).
+
 The full tour is in [docs/features.md](docs/features.md).
 
 ### Screenshots

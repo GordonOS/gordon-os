@@ -1,8 +1,9 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
 Status: first-target base, Step 10 (direct GOS output format, overlays and
-legacy removal) and Step 11 (owned `gos.lib` and runtime pruning/tuning) are
-complete and published in prebuilt toolchain release `v2.19-gos4` (Linux x64
+legacy removal), Step 11 (owned `gos.lib` and runtime pruning/tuning) and
+Step 12 (broad codegen measurement foundation) are complete; the base and
+Step 11 are published in prebuilt toolchain release `v2.19-gos4` (Linux x64
 and Windows x64; macOS archives left for now). Setup, strip (Section 4),
 `gos` target config
 (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
@@ -850,14 +851,29 @@ code size without breaking the C runtime or ABI.
 
 **Design direction:**
 
-- Record a formal baseline for the 28 C tasks and the shared `stdio.lib`:
-  binary/code/fixup bytes, code pages, live pool pages, and cycle counts for
-  the cases that matter (`csprdm1`, `csprdm2`, `c_sprdem`, plus any per-task
-  hot loop identified by existing `measure-cycles.py`).
-- Containerise the measurement commands in a small script/procedure (or extend
-  `tools/report-sizes.py`/`measure-cycles.py` usage notes) so a compiler change
-  can be compared in one run; keep generated reports out of commits unless a
-  deliberate baseline update is needed.
+- Record a formal baseline for **every** `lang: "c"` entry in `tools/tasks.json`
+  (tasks and C libraries, auto-discovered) and the shared `stdio.lib`:
+  binary/code/fixup bytes, code pages, live pool pages and aggregate totals.
+  Future C tasks are picked up automatically; a new or removed task is flagged
+  until the baseline is deliberately updated. Do not judge codegen changes only
+  on `csprdm1`/`csprdm2`: sizes and page/fixup/live-pool costs cover all C
+  tasks, and cycle measurement is a broad basket spanning task categories and
+  compiler constructs (`csprdm1`/`csprdm2` are one pair inside it, not the
+  suite). The cycle basket includes the real C tasks runnable under py65c's
+  default traps plus deterministic synthetic benchmarks in `tests/bench/`
+  (int/long arithmetic, calls/recursion/locals, switch/branches, arrays/
+  structs/pointers/strings/stdlib). Tasks whose kernel traps are not present
+  in py65c are reported as skipped with a reason and stay covered by the
+  all-task size baseline; new tasks default-attempt the cycle runner and a new
+  benchmark or scenario is added when a category needs stronger coverage.
+- Containerise the measurement commands in `tools/measure-codegen.py`
+  (`tools/codegen-baseline.json`): by default it rebuilds all C tasks with
+  `cc-build.py`, measures all sizes through `report-sizes.py --json`, runs the
+  broad cycle basket, and compares against the baseline; `--sizes-only`,
+  `--cycles-only --no-build`, `--baseline FILE` and `--update-baseline` give
+  the fast baseline-vs-candidate modes for bisecting regressions. Keep
+  generated reports out of commits unless a deliberate baseline update is
+  needed.
 - Define the correctness ladder for every optimizer change:
   1. fork's `make libtest` and compiler regression tests;
   2. `python tools/cc-build.py --selftest` and all C task/library builds;
@@ -872,13 +888,34 @@ code size without breaking the C runtime or ABI.
 
 **Milestones:**
 
-- [ ] Capture the per-task and `csprdm`/`sprdemo` baseline numbers in a reviewed notes/JSON file
-- [ ] Add/record a single command that builds all C tasks and prints size/page/fixup deltas
-- [ ] Add/record a fast cycle measurement path for representative C tasks
-- [ ] Verify the stripped fork's upstream compiler regression suite can be run on demand
-- [ ] Document the full validation ladder and baseline-update policy in the plan/README
-- [ ] Add a baseline-vs-candidate switch (or document `--keep` diff procedure) for compiler changes
-- [ ] Confirm baseline numbers reproduce twice in a row
+- [x] Capture the per-task and `csprdm`/`sprdemo` baseline numbers in a reviewed notes/JSON file
+- [x] Add/record a single command that builds all C tasks and prints size/page/fixup deltas
+- [x] Add/record a fast cycle measurement path for representative C tasks
+- [x] Verify the stripped fork's upstream compiler regression suite can be run on demand
+- [x] Document the full validation ladder and baseline-update policy in the plan/README
+- [x] Add a baseline-vs-candidate switch (or document `--keep` diff procedure) for compiler changes
+- [x] Confirm baseline numbers reproduce twice in a row
+
+**Results (Step 12):** `tools/measure-codegen.py` rebuilds all 28 C manifest
+tasks + `stdio.lib` via `cc-build.py`, takes size metrics from
+`report-sizes.py --json` (all C entries, code/fixup bytes, code pages, live pool
+pages, totals) and writes/compares `tools/codegen-baseline.json`. The baseline
+covers 28 C tasks + `stdio.lib` sizes (70,078 B total, 55,760 code, 3,547
+fixups), 13 real C tasks under py65c (`hello`, `cgets`, `ctsk`, `cstring`,
+`csprdm1`, `csprdm2`, `cthread`, `setpath`, `more`, `hex`, `grep`, `wc`, `sum`)
+and five synthetic benchmarks (`bench_int`, `bench_long`, `bench_calls`,
+`bench_ctrl`, `bench_mem`); 15 tasks are reported skipped only for missing
+py65c kernel traps/scenarios and remain covered by the all-task size baseline.
+New/removed C tasks require a deliberate `--update-baseline`; any per-task or
+total size growth or cycle growth makes the comparison exit 1. A second
+`--update-baseline` to a temp file and a compare run reproduced the same
+numbers with no regressions. The fork test suite can be run on demand after
+removing `test/dasm` (da65 was stripped): the complete `make -C test` suite
+passes (including `test/gos`'s 8 format checks and `check-lib: OK`). The validation ladder and baseline-update policy are
+recorded in `docs/development.md` and this plan: only update
+`hardening-baseline.json`, `codegen-baseline.json`, generated docs, smoke
+goldens and REU images after behaviour is confirmed equal; VICE suites remain
+opt-in.
 
 **Done when:** any compiler/codegen change can be evaluated with a repeatable
 size + cycle + correctness report, with a clear rule for deliberate re-baselining.

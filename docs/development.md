@@ -549,6 +549,27 @@ build.
 | `tools/verify-all.ps1` | local verification wrapper for gates, builds, report, REU, tests, cycles and optional VICE quick smoke |
 | `tests/test_project.py` | VS Code Testing-sidebar adapter for the same suites |
 
+**Compiler/codegen measurement (Step 12):** `python tools/measure-codegen.py`
+is the broad pre/post check for any cc65 codegen change. By default it
+rebuilds every `lang: "c"` manifest entry with `cc-build.py`, measures all C
+task and `stdio.lib` sizes (binary/code/fixup bytes, code pages, live pool
+pages, totals) through `report-sizes.py --json`, and runs the cycle basket:
+real C tasks that run under py65c's default traps plus the deterministic
+`tests/bench/` compiler benchmarks (`bench_int`, `bench_long`, `bench_calls`,
+`bench_ctrl`, `bench_mem`). Tasks whose kernel traps are not implemented by
+py65c are listed as skipped with a reason and remain covered by the all-task
+size baseline. `tools/codegen-baseline.json` is the reviewed baseline:
+`--sizes-only`, `--cycles-only --no-build`, `--baseline FILE` are the fast
+modes for bisecting a change, and `--update-baseline` is only run deliberately
+after behaviour is confirmed equal. New or removed C tasks, any per-task or
+total size growth, and any cycle growth make a compare run fail. The
+validation ladder for a compiler change is: fork `make libtest` and regression
+tests -> `cc-build.py --selftest` and all C builds -> focused C py65 tests ->
+`verify-all.ps1 -SkipPy65 -SkipVice` (gates, budgets, REU, cycles) -> VICE
+suites only with explicit approval. Update `hardening-baseline.json`,
+`codegen-baseline.json`, generated docs, smoke goldens and REU images only
+after the behaviour is confirmed equal.
+
 **Run nightly, and on request.** `.github/workflows/vice.yml` is the end-to-end half:
 it builds the tree, boots the fresh image in VICE under `xvfb-run` and compares the
 screen after each step of `tests/vice/smoke.py` with
