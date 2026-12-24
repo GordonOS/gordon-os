@@ -382,12 +382,13 @@ python -m pip install Pillow imageio-ffmpeg py65
 
 On Debian/Ubuntu install `python3-venv` first (`python3 -m venv` needs it, and the
 system interpreter has no `pip`); once activated, `python`/`pip` are the venv's own.
-No clone or host C compiler is needed on Linux x64 and Windows x64: run `pwsh -NoProfile -File
+No clone or host C compiler is needed on Linux x64, Windows x64 and macOS x64: run `pwsh -NoProfile -File
 tools/bootstrap-toolchain.ps1` to download the pinned prebuilt GordonOS cc65 toolchain
 archive for the host platform into `.tools/cc65`, or extract a cc65GordonOS GitHub Release
 archive anywhere and point `vs64.cc65InstallDir` (or `CC65_DIR`) at it. The release
-workflow also builds macOS x64/arm64 archives; if no archive is published for the host,
-`bootstrap-toolchain.ps1 -FromSource` builds the pinned source archive with make/gcc. `tools/cc-build.py` looks for `lib/gos.lib` and `cfg/gos.cfg`
+workflow also builds a macOS arm64 archive; if no archive is published for the host
+(for example macOS arm64), `bootstrap-toolchain.ps1 -FromSource` builds the pinned
+source archive with make/gcc. `tools/cc-build.py` looks for `lib/gos.lib` and `cfg/gos.cfg`
 beside the tools; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not
 have the `gos` target. Building the fork from source (`bootstrap-toolchain.ps1
 -FromSource` or `make bin lib` in a clone at release `v2.19-gos5`, commit `f1ad5dc6a`) is optional and only

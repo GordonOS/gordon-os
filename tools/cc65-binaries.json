@@ -19,7 +19,7 @@
     },
     "macos-x64": {
       "file": "cc65GordonOS-v2.19-gos5-macos-x64.tar.gz",
-      "sha256": ""
+      "sha256": "cca25f7f00224531f9fb694695b45e1d62a3c47844507ea59af6737d16401316"
     },
     "macos-arm64": {
       "file": "cc65GordonOS-v2.19-gos5-macos-arm64.tar.gz",

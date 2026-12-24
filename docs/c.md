@@ -150,8 +150,8 @@ of the KickAssembler pipeline, and goes through the same header check, pool budg
 REU seeding as every other task.
 
 The GordonOS cc65 fork (https://github.com/GordonOS/cc65GordonOS, pinned at release
-`v2.19-gos5`, binaries report `V2.19 - Git d8260a3a6`) is supplied as prebuilt Linux x64 and Windows x64 archives in its GitHub
-Releases (the release workflow also builds macOS x64/arm64 archives); run `pwsh -NoProfile
+`v2.19-gos5`, binaries report `V2.19 - Git d8260a3a6`) is supplied as prebuilt Linux x64, Windows x64 and macOS x64 archives in its GitHub
+Releases (the release workflow also builds the macOS arm64 archive); run `pwsh -NoProfile
 -File tools/bootstrap-toolchain.ps1` to download and extract the pinned archive for the
 host platform into `.tools/cc65` (no fork clone or host compiler needed), or extract a
 release archive manually. On a host with no published archive, `-FromSource` builds the

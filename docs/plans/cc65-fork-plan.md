@@ -8,7 +8,7 @@ passes are now selected per task through `tools/tasks.json` `ccOpt` (all 29 C
 entries use `whole-program`, `gos-stack-opt`). Cross-unit inlining/LTO IR/
 interprocedural constant propagation and full stackless/tail-call ABI work are
 deferred until needed. The latest prebuilt toolchain release is `v2.19-gos5`
-(Linux x64 and Windows x64; macOS archives left for now). Setup, strip (Section 4),
+(Linux x64, Windows x64 and macOS x64; macOS arm64 left for now). Setup, strip (Section 4),
 `gos` target config
 (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
 (Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
@@ -580,8 +580,8 @@ filling the manifest SHA-256 values awaits approval.
 
 - [x] Push the fork release workflow, tag `v2.19-gos1`, publish the prebuilt Linux x64 and Windows x64 archives and fill `tools/cc65-binaries.json` hashes
 - [x] Windows x64 and Linux x64 release archives verified/extracted; bootstrap prebuilt download tested locally
-- [ ] Publish the macOS x64/arm64 release archives (workflow uses current `macos-15-intel`/`macos-15` labels; left for a later run)
-- [x] Bootstrap supports prebuilt archives per OS/arch, local archive and `-FromSource` fallback (verified locally; macOS path falls back to source until its archive is published)
+- [ ] Publish the macOS arm64 release archive (macOS x64 `v2.19-gos5` is published from `macos-15-intel`; `macos-15` arm64 remains left for a later run)
+- [x] Bootstrap supports prebuilt archives per OS/arch, local archive and `-FromSource` fallback (verified locally; macOS arm64 falls back to source until its archive is published)
 
 ## 8. Regenerate checks, budgets and goldens
 
@@ -743,13 +743,13 @@ are refused, missing metadata is refused). `--three-link`, `derive_fixups`,
 dasm cleanup, `3cfa37653` Step 11, `7a2c2dcfe` overlays, `1c3559a31` release
 workflow and `b1b262d29` GOS writer). Releases `v2.19-gos2` through
 `v2.19-gos4` covered the base, overlays and owned `gos.lib`; `v2.19-gos5`
-adds the whole-program and `gos-stack-opt` compiler modes. Linux x64 and
-Windows x64 archives are published for `v2.19-gos5`; macOS archives were left
-queued/cancelled for now, so the manifest keeps their hashes empty.
+adds the whole-program and `gos-stack-opt` compiler modes. Linux x64, Windows x64 and macOS x64
+archives are published for `v2.19-gos5`; the macOS arm64 job is still queued, so
+the manifest keeps its hash empty.
 `tools/cc65-binaries.json` pins tag `v2.19-gos5`, source commit
 `f1ad5dc6a624195aabd004b06039df637ff76665`, source archive SHA-256
-`fa8ba380db96...` and the Linux/Windows asset hashes (`34cdc6...` /
-`bd4100...`); the released Linux toolchain reports `V2.19 - Git d8260a3a6`
+`fa8ba380db96...` and the Linux/Windows/macOS x64 asset hashes (`34cdc6...` /
+`bd4100...` / `cca25f...`); the released Linux toolchain reports `V2.19 - Git d8260a3a6`
 (the source `VERSION` file) and supports both new options. The three CI
 workflows fetch the `f1ad5dc6a` source archive with its new SHA-256 and cache
 key. Per-task `ccOpt` in `tools/tasks.json` drives the default C build; all 29
