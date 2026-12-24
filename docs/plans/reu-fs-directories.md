@@ -291,9 +291,13 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
   shell never retargets another shell, an open file, or a running task.
 - Search path: stored in the root ASCII file `path.cfg` (one directory path
   per line), so changing PATH needs no directory metadata changes and supports
-  ordering, nested directories and user editing. Directory-aware commands
-  read/cache it per command; the resolver library may cache it in its own
-  scratch, not in kernel data. Example default layout seeded by build-reu:
+  ordering, nested directories and user editing. The `setpath` command (Step
+  2.7) is the on-machine editor for this file; bare-name read/execute lookup
+  must then honor the entries in file order (Step 2.8). Directory-aware
+  commands read/cache it per command; the resolver library may cache it in its
+  own scratch, not in kernel data. Resolved entries are canonical rooted paths
+  (`/music`), one per line; a missing or empty file means root/cwd only. Example
+  default layout seeded by build-reu:
   - `/gordonos/` — tasks `.com`/`.tsk`, `.lib`, overlays, system messages
     (`shell.msg`, `basic.msg`, fonts map).
   - `/music/` — `.mus`/`.str`.
@@ -344,6 +348,7 @@ they only need their bare-name lookups to go through the shared resolver.
 | Kernel loader/`kDynLoad`/overlay/library loaders | Resolve bare `.tsk`, `.lib`, `.ovl` and system message lookups through path; preserve task directory/companion lookup rules |
 | `dir`, `attrib`, `del`, `copy`, `rename` | Accept explicit paths and cwd-relative operands; directory rows/type; duplicate check per parent (v1 globally unique); source read lookup may use PATH; mutations never search PATH; optional directory move/copy rules |
 | `mkdir`, `rmdir` (new) | Directory create/remove commands; manifest, REU, pool budget, tests |
+| `setpath` (new) | List/replace/add/remove/clear entries in the root `path.cfg` search path; canonicalize and validate existing directories; manifest, REU, pool budget, tests |
 | `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum` | Existing bare names keep working via resolver; path operands optional if shell/file commands need them |
 | `compact`, `format`, `fsinfo`, `fstest` | Preserve/validate directory entries, parent fields, DIR tombstones; count directories; update goldens |
 | `edit`, `basic`, `prolog`, `musedit` | Keep bare-name arguments; use shared resolver for open/save; settle internal work-file location rule; update hidden companion placement if moved. **BASIC decision for v1:** `LOAD`/`SAVE` assume a `/basic` subfolder and read/write there (creating it if needed); BASIC's `DIR` statement keeps its existing listing behaviour for now, to be expanded later. |
@@ -397,6 +402,8 @@ they only need their bare-name lookups to go through the shared resolver.
   `fsinfo`, `fstest` for directories, path operands and `DIR`/`PATH` flags,
   including cross-directory copy/rename and the no-PATH-search mutation rule.
 - [ ] Update `compact`/`dir`/`fsinfo` counts, output and smoke goldens.
+- [ ] Add `setpath.com` to inspect and modify the root `path.cfg` search path,
+  and make bare-name read/execute lookup honor `path.cfg` in order (cwd first).
 - [ ] Acceptance: commands work from root and nested cwd; root-flat scripts and
   `boot.bat` unchanged; all core tests pass.
 
@@ -493,7 +500,7 @@ Each item is ticked only after its listed validation passes on the
 - Step 2.4 done: `type` uses `kDirOpenPath` (with a 31-char path token) and drops `fsread.lib`; `more`/`hex`/`grep`/`wc`/`sum`/`manual` use a new C `kDirOpenPath` shim (`_gos_scrpath` 31-char screen-code buffer) through `textutil.h`, so explicit paths and bare cwd/flat fallback work. Added `.`/`..` path semantics in `dirResolve`, `dirSplitInt` (parent components) and `dirMkdirInt`, plus virtual `.`/`..` rows in `dir` listings for non-root directories (not counted as files); fixed `dir` directory rows being hidden by the old hidden-flag test. `tests/py65/fs_dirs_ops.py`, `tests/py65/fs_dirs_path.py`, `tests/py65/textutils.py`, and the extended VICE directory suite pass; quick/full smoke and Prolog smoke match.
 - Step 2.5 done: `compact` counts live directories in the file count, validates directory extents are zero, counts directory tombstones as dead and purges them in Pass 2, and skips data movement for live directory entries while preserving their parent fields. `format` resets every task cwd to root after `kReuFormat` (the old slots are gone). `fsinfo` now prints a `files:N dirs:N deleted:N` line from a direct directory scan. `fstest` adds `dirs` parent/extent validation and a `paths` check that resolves path.cfg lines (missing directories allowed) via dir.lib; fstest adds LIB_DIR. `tests/vice/shell-fscheck.py`, `tests/vice/shell-compact.py` and the extended VICE directory suite cover directories, directory tombstones, fsinfo counts, fstest, and format resetting the cwd (the VICE session uses an image copy). Smoke goldens updated for the fsinfo line.
 - Still pending:
-  - Step 2.6 remaining docs; Step 3 apps/folders/host tools
+  - Step 2.6 remaining docs; Step 2.7 `setpath.com` for `path.cfg`; Step 2.8 PATH-aware bare-name read/execute lookup; Step 3 apps/folders/host tools
 - Kernel free space is 185 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 2790 B/11 pages (26 B headroom); `string.lib` 1189 B/5 pages. Do not break Prolog 39-page window.
 
 ### Step 2 - Shell and directory/file commands
@@ -518,6 +525,43 @@ Each item is ticked only after its listed validation passes on the
 - [ ] 2.6 Update documentation (`shell.md`, quick-start, lib-filesys) for paths,
   cwd, mkdir/rmdir and command path rules.
   - Validation: source/doc gates, `verify-all.ps1` excluding optional VICE.
+- [ ] 2.7 Add `setpath.com` to inspect and modify the root `path.cfg` search path.
+  - Commands: `setpath` lists the current entries (one per line; empty when the
+    file is absent or clear); `setpath <dir> [<dir> ...]` replaces the list;
+    `setpath + <dir>` appends one entry; `setpath - <dir>` removes one;
+    `setpath clear` empties the list. Because `cmdArgsBuf` is 38 bytes, a replace
+    call with several entries is limited by the existing shell argument buffer;
+    use `+` to build longer lists.
+  - Entry rules: resolve each `<dir>` with the directory path rules (cwd-relative
+    or rooted, `.`/`..` allowed) and canonicalize it to a rooted path (`/music`)
+    by walking parents; require the target to exist (`? not found` otherwise);
+    ignore duplicate entries on add/replace; reject wildcards and over-long
+    paths with `? bad path`. Missing entries already present in a hand-edited
+    `path.cfg` are left alone by `+`/`-` and ignored by lookup.
+  - Storage: root ASCII `path.cfg`, one rooted path per line, LF-terminated,
+    writable; rewrite via `fswrite.lib` without disturbing other root files;
+    enforce a documented size limit (128 bytes, enough for the 57-byte seeded
+    default) and report `? path full`; `? no fs` when FS is disabled; `clear`
+    writes an empty (or comment-only) file. Convert command screen-code arguments
+    and directory names to ASCII on write, and display ASCII back to screen codes.
+  - Wiring/docs/tests: add the command to `tools/tasks.json`, `assets/manual.txt`,
+    REU seeding/build, `tools/check-pool-budget.ps1` (`$LiveLazy`: `dir.lib` plus
+    the file/string/screen libraries it uses), docs, and
+    `tests/vice/directory-commands.py` (list/replace/add/remove/clear,
+    canonicalization, missing dir, duplicate, path-full, format clears the file).
+  - Validation: VICE directory suite, py65 command tests, `verify-all.ps1
+    -SkipPy65 -SkipVice`, host `check-reu-fs.ps1` path.cfg checks, smoke goldens
+    if any output changes.
+- [ ] 2.8 Make bare-name read/execute lookup honor `path.cfg` in order.
+  - Resolution: check the cwd child first, then each `path.cfg` directory in
+    file order; skip missing, non-directory or duplicate entries; a missing or
+    empty `path.cfg` falls back to root/cwd only. `kDirOpenPath`/shell
+    dispatch/task-and-resource loaders use this read resolver while keeping
+    flat unique-basename compatibility for legacy images; mutations (`del`,
+    `rename`, `copy` destination, `attrib`) remain cwd/explicit-only and never
+    search PATH.
+  - Validation: py65/VICE tests with PATH-only files, ordering and duplicate
+    basenames, plus legacy-root image regression and Prolog smoke.
 
 ### Step 3 - Applications and resource folders
 
