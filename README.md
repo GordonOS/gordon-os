@@ -3,9 +3,9 @@
 > Preemptive multitasking kernel for the Commodore 64 with REU — **v1.2pr** (preview)
 
 [![gates](https://github.com/GordonOS/gordon-os/actions/workflows/gates.yml/badge.svg)](https://github.com/GordonOS/gordon-os/actions/workflows/gates.yml)
-[![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE)
+[![License: GPL-2.0 (original code) + component terms](https://img.shields.io/badge/License-GPL--2.0%20%2B%20component%20terms-blue.svg)](docs/LICENSE.md)
 
-GordonOS is a very ambitious from-scratch operating system for C64 hardware with a Commodore REU (RAM Expansion Unit), and it is **a true preemptive multitasking OS**: up to 20 tasks run at once, preempted by a ~60 Hz timer interrupt, each with its own 256-byte stack and a preserved zero page, switched with REU DMA. Both KERNAL and BASIC ROMs are banked out ($01=$35), so the whole 64 KB address space is RAM — shared between the kernel, the display (matrix and framebuffer) and the task pool that task binaries are loaded into — and the hardware vectors at $FFFA-$FFFF are the kernel's own.
+GordonOS is a from-scratch operating system for C64 hardware with a Commodore REU (RAM Expansion Unit), built around **preemptive multitasking**: up to 20 tasks run at once, preempted by a ~60 Hz timer interrupt, each with its own 256-byte stack and a preserved zero page, switched with REU DMA. Both KERNAL and BASIC ROMs are banked out ($01=$35), so the whole 64 KB address space is RAM — shared between the kernel, the display (matrix and framebuffer) and the task pool that task binaries are loaded into — and the hardware vectors at $FFFA-$FFFF are the kernel's own.
 
 ![GordonOS booting: the banner, the version line and the shell prompt](docs/img/boot.png)
 
@@ -13,42 +13,34 @@ GordonOS is a very ambitious from-scratch operating system for C64 hardware with
 
 ### What this is for
 
-GordonOS **began as a hobby project and is now a fully featured OS that stands comparison
-with almost any preemptive multitasking OS ever written for the C64.** Preemptive
-scheduling with REU-swapped contexts, a relocatable loader with eviction and residency,
-refcounted shared libraries, a persistent filesystem, 28 bitmap surfaces, sprites whose
-state travels with the display, raster splits and hardware sprite multiplexing — all of
-it documented, and all of it reachable from an ordinary task by calling it.
+The kernel owns the machine, and tasks are expected — and in several places enforced — to
+use its interfaces: raster effects go through a frame hook and the kernel's raster splits;
+sprite multiplexing is [`sprmult.lib`](docs/lib-sprmult.md); sprites are a shadow that the
+per-frame commit publishes, so a task never pokes `$D000-$D02E`; graphics and text are
+[`gfx.lib`](docs/lib-gfx.md) and the kernel's glyph layer; scrolling is kernel state too —
+a scroll band per surface for text output, and the fine-scroll bits it applies below the
+picture once a frame for a whole screen.
 
-Its **ethos is the complete antithesis of what the C64 is used for today.** The modern C64
-program is usually one hand-rolled effect: a bespoke raster trick, the timing derived from
-scratch, and an "OS" that is a loading screen. Here the kernel owns the machine, and the
-programmer is **expected — and in several places enforced — to use it.** Raster effects go
-through a frame hook and the kernel's raster splits. Sprite multiplexing is
-[`sprmult.lib`](docs/lib-sprmult.md). Sprites are a shadow that the per-frame commit
-publishes, so a task never pokes `$D000-$D02E`. Graphics and text are
-[`gfx.lib`](docs/lib-gfx.md) and the kernel's glyph layer, and scrolling is the kernel's
-too: a scroll band per surface for text output, and the fine-scroll bits it applies
-below the picture once a frame for a whole screen. Reinventing any of it is not clever
-— it is a task fighting the kernel for a register the kernel will overwrite next frame.
+The OS's subsystems — preemptive scheduling with REU-swapped contexts, a relocatable
+loader with eviction and residency, refcounted shared libraries, a persistent filesystem,
+28 bitmap surfaces, sprites whose state travels with the display, raster splits and
+hardware sprite multiplexing — are documented and reachable from an ordinary task through
+kernel calls.
 
-What that buys is an OS with **enough in it to carry a serious application**, not just a
-demo that proves it boots. [`musedit`](docs/musedit.md) is a tracker and editor for
-Sidplayer tunes with a 64 KB score in the REU, **GordonPaint**
-([`grpaint`](docs/gordonpaint.md)) is a 1351 paint program with thirteen tools and an undo
-ring, and the **editor** ([`edit`](docs/edit.md)) holds a 4,096-line document in the REU
-with undo, redo and a clipboard — all ordinary tasks, using the same documented calls
-any new program would use.
+Applications run as ordinary tasks using the same documented calls any new program would
+use: [`musedit`](docs/musedit.md) is a tracker and editor for Sidplayer tunes with a 64 KB
+score in the REU, **GordonPaint** ([`grpaint`](docs/gordonpaint.md)) is a 1351 paint
+program with thirteen tools and an undo ring, and the **editor** ([`edit`](docs/edit.md))
+holds a 4,096-line document in the REU with undo, redo and a clipboard.
 
-Its crowning achievement is **GordonProlog** ([`prolog`](docs/prolog.md)): a real
-Edinburgh Prolog, with unification, backtracking and cut, a garbage collector, grammar
-rules, `findall`/`bagof`/`setof`, 32-bit arithmetic, keyboard input, files of data and programs saved
-as text — the language of the AI textbooks, on a 1 MHz machine with 64 KB. It is a
-serious programming language the OS now offers, and it is only possible because of what
-the OS is: the interpreter is 17 KB of cold code in ten overlay pieces taking turns in
-one 2 KB window through [`overlay.lib`](docs/lib-overlay.md), its clause database is a
-64 KB file in the REU that holds thousands of clauses, and the loader makes room for it
-like any other task, swapping out what does not fit and restoring it when Prolog leaves.
+**GordonProlog** ([`prolog`](docs/prolog.md)) is a full Edinburgh Prolog implementation:
+unification, backtracking and cut, a garbage collector, grammar rules,
+`findall`/`bagof`/`setof`, 32-bit arithmetic, keyboard input, files of data and programs
+saved as text, running on a 1 MHz machine with 64 KB of RAM. The interpreter is 17 KB of
+cold code in ten overlay pieces taking turns in one 2 KB window through
+[`overlay.lib`](docs/lib-overlay.md), its clause database is a 64 KB file in the REU that
+holds thousands of clauses, and the loader makes room for it like any other task, swapping
+out what does not fit and restoring it when Prolog leaves.
 
 **And there is C.** A task can be written in ordinary cc65 C and compiled on the host into
 the same relocatable binary as an assembly task: every kernel entry, every library call and
@@ -111,7 +103,7 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 - **Inter-process communication** — `ipc.lib`, two halves behind the same two calls. Four lock-free single-producer / single-consumer **byte channels** (X = `0`-`3`), each with a 128-byte ring in the library's own data, so two tasks exchange bytes with no kernel buffer, no new syscall and no caller zero page (`kIpcPost` blocks by yielding while the ring is full, `kIpcPick` returns `C=1` when it is empty, or with `X` + `$40` waits for the message and has it on the consumer's next turn). Four **block channels** (X = `$80`-`$83`) carry whole **256-byte frames** through REU bank 250 — 64 frames each, one DMA per message where a byte costs ~86 cycles — for payloads a byte ring is the wrong shape for. See **[docs/lib-ipc.md](docs/lib-ipc.md)**
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
-- **GordonProlog, a full Prolog system** — the OS's crowning achievement: an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **A showcase of overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them, [`dungeon`](docs/dungeon.md). See **[docs/prolog.md](docs/prolog.md)**
+- **GordonProlog, a full Prolog system** — an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **Built on overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them, [`dungeon`](docs/dungeon.md). See **[docs/prolog.md](docs/prolog.md)**
 - **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf` and C thread children (`gos_thread_spawn`/`join`/`kill`). <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, one per library, the six text utilities and `alias`). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
@@ -180,8 +172,9 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 
 In a hurry? Ready-to-run binaries — the PRG and both REU images — are published in the
 [binaries repository](https://github.com/besimatalay/gordon-os-binaries), together with the
-guides to the shell and its applications. From this repository, grab the pre-built
-`build/gordon-os.prg` and load it in VICE (**3.9 or later**, with REU support):
+guides to the shell and its applications. This source repository does not track build
+outputs (the PRG and the 16 MB REU images are generated); download them from the binaries
+repository and load the PRG in VICE (**3.9 or later**, with REU support):
 
 ```bash
 x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage /absolute/path/to/reu/REU.bin -reuimagerw build/gordon-os.prg
@@ -607,8 +600,8 @@ run prolog              start with an empty database
 run prolog family       start, and load family.pl
 ```
 
-A complete Prolog system on its own screen — the most ambitious program GordonOS runs,
-and the best demonstration of what its overlays make possible:
+A complete Prolog system on its own screen — the largest application that ships with
+GordonOS, and the one that uses its overlays most heavily:
 
 - **The language** — Edinburgh syntax: facts, rules, lists, operators, quoted atoms,
   `%` comments; unification, backtracking, `!`, `->`, `;`, `\+`
@@ -715,13 +708,11 @@ describes the source files one by one.
 | `.github/` | 11 | CI workflows, issue/PR templates and contributor instructions |
 | `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
-| `build/` | 1 | committed runnable kernel PRG and build metadata |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
 | `docs/` | 91 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
-| `reu/` | 2 | the shipped REU images |
 | `src/` | 296 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
 | `tests/` | 144 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 95 | build, gate, generator, test and publish scripts |
@@ -746,7 +737,6 @@ gordon-os/
 │   ├── pics/ (9 files)
 │   ├── sprites/ (13 files)
 │   └── ui/ (10 files)
-├── build/ (1 file)
 ├── charsets/ (7 files)
 ├── docs/ (91 files)
 │   └── img/ (38 files)
@@ -759,7 +749,6 @@ gordon-os/
 │   │   └── src/ (17 files)
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
-├── reu/ (2 files)
 ├── src/ (296 files)
 │   ├── banners/ (1 file)
 │   ├── batch/ (2 files)
@@ -864,8 +853,13 @@ are more restrictive — and because they are compiled into the shipped binaries
 binaries inherit them:
 
 - **EhBASIC v2.22p5** — (C) 2001-2016 Lee Davison, **free for non-commercial use only**,
-  and any binary distribution must contain the string `Derived from EhBASIC`
-  (`src/tasks/dynamic/ehbasic.asm`).
+  and any binary distribution must contain the string `Derived from EhBASIC`. It is in
+  `src/tasks/dynamic/ehbasic.asm` (the interpreter), `basic.asm` and `basicedit.inc`
+  (the BASIC task wrapper and editor), and `src/libs/fp.asm` (the floating-point core
+  built as `fp.lib`); both `basic.tsk` and `fp.lib` embed the required string.
+- **Lee Davison 6502 ROM filesystem** — parts of `src/kernel/reu-fs.inc` are adapted from
+  `reference/filesys.asm`; derivative works may be distributed for **non-commercial use
+  only**.
 - **Enhanced SID Player** — the `sidplay` task (`src/libs/sidplay.inc`): the 1986 original
   and the 2025 disassembly carry **no explicit licence**, so it is included at the user's
   own discretion with respect to that component.
@@ -876,8 +870,10 @@ Compiled C task binaries also link the **cc65** `none.lib` runtime (zlib licence
 permissive and GPL-2.0-compatible). The cc65 toolchain is a host build prerequisite, not
 part of the GordonOS source tree; see `NOTICE` for the licence text.
 
-So **the shipped binaries are for non-commercial use.** See [NOTICE](NOTICE) for the
-full component-by-component terms.
+Because the original code and the restricted components are linked into the same
+binaries, [docs/LICENSE.md](docs/LICENSE.md) states a GPL-2.0 **linking exception** for
+those combinations; the combined binaries are **for non-commercial use only**. See
+[NOTICE](NOTICE) for the full component-by-component terms.
 
 ---
 

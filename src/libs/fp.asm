@@ -1,7 +1,10 @@
 // ==========================================
 //  fp.asm -- dynamic library "fp.lib" (lib 3, 1 entry)
 // ==========================================
-//  Floating-point core extracted from EhBASIC.
+//  Floating-point core extracted from EhBASIC (C) 2001-2016 Lee Davison.
+//  EhBASIC is free for non-commercial use only; this library is a derivative
+//  work and carries the required "Derived from EhBASIC" notice below.
+//  See NOTICE and docs/LICENSE.md.
 //  Single entry `fpExec` -- opcode in A (see fp.inc). All mutable state
 //  lives in the task ZP window $90-$C0 (FP_ZP_BASE/FP_ZP_LEN); every
 //  consumer declares it.
@@ -1599,5 +1602,13 @@ fpQuarter:
       .byte $7F,$00,$00,$00   // 0.25
 
 }
+
+// EhBASIC's licence requires the string "Derived from EhBASIC" in any
+// binary image distributed. It lives in the code body (as ASCII bytes,
+// never executed) rather than in the zero-checked header padding.
+.encoding "ascii"
+fpEhbasicNotice:
+    .text "Derived from EhBASIC"
+.encoding "screencode_mixed"
 
 .label fpEnd = *

@@ -571,6 +571,20 @@ if ($C64UOut -ne "" -and $C64UOut -ne $Out) {
 }
 
 # --- write the images ---------------------------------------------------
+# The images are build outputs not committed to the repository, so on a fresh
+# clone their folders do not exist yet. Create each output's parent directory
+# before writing.
+$outParent = Split-Path -Parent (Join-Path (Get-Location) $Out)
+if ($outParent -ne "" -and -not (Test-Path $outParent)) {
+    [void](New-Item -ItemType Directory -Path $outParent -Force)
+}
+if ($c64uPath -ne "") {
+    $c64uParent = Split-Path -Parent (Join-Path (Get-Location) $c64uPath)
+    if ($c64uParent -ne "" -and -not (Test-Path $c64uParent)) {
+        [void](New-Item -ItemType Directory -Path $c64uParent -Force)
+    }
+}
+
 # The C64 Ultimate image is written FIRST. A running VICE maps the image it was
 # launched with (-reuimagerw), and a mapped file refuses a write, so the primary
 # file can fail while this artefact -- which no emulator holds -- succeeds. The

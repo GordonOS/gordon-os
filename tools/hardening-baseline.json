@@ -747,8 +747,8 @@
       "fixups": 151
     },
     "fp": {
-      "code_bytes": 1969,
-      "code_headroom_bytes": 79,
+      "code_bytes": 1989,
+      "code_headroom_bytes": 59,
       "code_pages": 8,
       "entries": [
         "kFpCall"

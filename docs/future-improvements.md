@@ -603,7 +603,7 @@ order across both kinds, and `sqrt`, `sin`, `cos`, `tan`, `atan`, `log`, `exp`, 
 
 | | Value | What it rules out |
 |---|---|---|
-| `fp.lib` | <!-- BEGIN GENERATED:library.fp.code_pages -->1,969 B = 8 pool pages<!-- END GENERATED:library.fp.code_pages -->, **eager** (loaded at spawn when declared) | Prolog holds 112 of the 115 pages, margin 3: with the library it would need 120 |
+| `fp.lib` | <!-- BEGIN GENERATED:library.fp.code_pages -->1,989 B = 8 pool pages<!-- END GENERATED:library.fp.code_pages -->, **eager** (loaded at spawn when declared) | Prolog holds 112 of the 115 pages, margin 3: with the library it would need 120 |
 | its state | zero page `$90`-`$C5` (54 bytes) | Prolog's window `$02`-`$EF` is fully used: those bytes are live interpreter state |
 | overlays | no nesting: `kOvChange` refuses while a piece is on the stack | the reader (R) and the writer (W) cannot call a float piece while they run |
 

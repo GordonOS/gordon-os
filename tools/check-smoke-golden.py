@@ -8,7 +8,7 @@ that adds or removes a seeded file -- a new tune, a new command -- moves the
 until the nightly or main-branch VICE run. Without --golden this checks both the
 nightly golden and the quick golden (when present) against the image.
 
-This gate checks the same two facts without an emulator, from the tracked image and
+This gate checks the same two facts without an emulator, from the seeded image and
 the golden alone:
 
   * every `dir <pattern>` step's count is the number of visible entries in the REU

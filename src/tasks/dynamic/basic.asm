@@ -16,6 +16,14 @@
 //  Assembled by tools/assemble-tasks.asm; no .pc here.
 //  EhBASIC program RAM: the REU working file. The instance
 //  buffer holds the 5-byte file record + line-buffer control bytes.
+//
+//  Licensing: the GordonOS wrapper and line editor are GPL-2.0 original
+//  code; the interpreter (ehbasic.asm) is derived from EhBASIC
+//  (C) 2001-2016 Lee Davison and is free for non-commercial use only.
+//  This binary therefore combines both and is distributed under both sets
+//  of terms; it embeds the "Derived from EhBASIC" notice at
+//  ehbasicNotice below as EhBASIC's terms require. See NOTICE and
+//  docs/LICENSE.md.
 
 .encoding "screencode_mixed"
 .import source "basic-msgs.inc"     // B_* / BS_* indices into the REU file basic.msg
@@ -1591,6 +1599,14 @@ besPg2:
 
 // End of code body -- ram_base is pinned in ehbasic.asm.
 ehbasic_end:
+
+// EhBASIC's licence requires the string "Derived from EhBASIC" in any
+// binary image distributed. It lives in the code body (as ASCII bytes,
+// never executed) rather than in the zero-checked header padding.
+.encoding "ascii"
+ehbasicNotice:
+    .text "Derived from EhBASIC"
+.encoding "screencode_mixed"
 code_end:
 
 // ==========================================

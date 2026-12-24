@@ -7,9 +7,9 @@ name: vice
 # This is not part of `gates` or `build`: it needs an emulator, its ROMs and a
 # display, and it takes minutes. It runs nightly and on request, which is what
 # makes it the regression net for the whole machine rather than for one routine.
-# The one part of the golden a source-only gate can see -- the `dir` counts, which
+# The one part of the golden that needs no emulator -- the `dir` counts, which
 # a seeded or dropped file moves -- is checked on every pull request by
-# tools/check-smoke-golden.py, against the tracked image and with no emulator.
+# tools/check-smoke-golden.py in build.yml, against the freshly seeded image.
 #
 # `vice` comes from Ubuntu's multiverse (the ROMs are what put it there) and the
 # package also drops `x64sc` on PATH and its ROMs in /usr/share/vice, which is

@@ -1,7 +1,10 @@
 // ==========================================
 //  basicedit.inc -- EhBASIC full-screen line editor (bitmap port)
 // ==========================================
-//  Port of reference/ehbasic-editline.asm.
+//  Port of reference/ehbasic-editline.asm, which was extracted from the
+//  EhBASIC-derived interpreter (ehbasic.asm), so this file is a derivative
+//  work of EhBASIC (C) 2001-2016 Lee Davison and is free for non-commercial
+//  use only. See NOTICE and docs/LICENSE.md.
 //  Keeps the reference's shadow-buffer logic (dispatch chain,
 //  insert/delete/wrap rules); replaces the text-mode screen primitives
 //  with bitmap kernel calls:

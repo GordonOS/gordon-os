@@ -131,7 +131,17 @@ class TestSourceGates(unittest.TestCase):
         _run_ok([_python(), str(ROOT / "tools" / "check-ascii.py")])
 
     def test_smoke_golden_figures(self):
-        _run_ok([_python(), str(ROOT / "tools" / "check-smoke-golden.py")])
+        # The REU images are untracked build outputs: build a scratch image
+        # (never overwrite a working reu/REU.bin that may hold session files)
+        # and check the goldens against it.
+        _ensure_build()
+        img = ROOT / "temp" / "REU-test.bin"
+        _run_ok([_powershell(), "-NoProfile", "-File",
+                 str(ROOT / "tools" / "build-reu.ps1"),
+                 "-Out", "temp/REU-test.bin",
+                 "-C64UOut", "temp/REU-test-c64u.bin"])
+        _run_ok([_python(), str(ROOT / "tools" / "check-smoke-golden.py"),
+                 "--image", str(img)])
 
     def test_smoke_quick_selfcheck(self):
         _run_ok([_python(), str(ROOT / "tests" / "vice" / "smoke-quick.py"),

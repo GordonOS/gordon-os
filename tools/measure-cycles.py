@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Count CPU cycles of the kernel's hot paths by running the built kernel under py65.
 
-What it runs: the committed or freshly built `build/gordon-os.prg`, with labels from
+What it runs: the freshly built `build/gordon-os.prg`, with labels from
 `build/main.sym`, on py65's 6502 core. Around it:
 
   REU      every transfer really happens, against a copy of the REU image in memory

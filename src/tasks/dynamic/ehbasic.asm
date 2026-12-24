@@ -6,6 +6,10 @@
 //  Contact: leeedavison@googlemail.com
 //
 //  GordonOS port modifications (C) 2026 Besim Atalay
+//  EhBASIC terms: free but not copyright free; non-commercial use only, and
+//  any distributed binary image derived from it must contain the string
+//  "Derived from EhBASIC". The built basic.tsk does (see basic.asm).
+//  See NOTICE and docs/LICENSE.md.
 //  Relocated to $5000 with .encoding "ascii"
 //  I/O vectors patched via src/tasks/dynamic/basic.asm
 //  Memory layout: ram_base=$8000 (pinned), ram_top=$A7FF

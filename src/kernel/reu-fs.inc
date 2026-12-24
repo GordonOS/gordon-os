@@ -4,6 +4,10 @@
 // ==========================================
 //  Implements kReuSave, kReuLoad, kReuDelete, kReuRename,
 //  kReuDirEntry, kReuFormat, and internal helpers.
+//
+//  Parts of the file/directory lookup and the entry format are adapted from
+//  Lee Davison's 6502 ROM filesystem (reference/filesys.asm), which is free
+//  for non-commercial use only. See NOTICE and docs/LICENSE.md.
 
 // --- reuDetectSize -- refuse an REU smaller than 16 MB, then set up the FS ---
 //  Called once, from init. On a 16 MB REU it falls into reuFsInitBoot below (so it

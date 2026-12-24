@@ -138,6 +138,9 @@ jobs:
       - name: The seeded filesystem decodes and is packed exactly
         run: pwsh -NoProfile -File tools/check-reu-fs.ps1
 
+      - name: The VICE smoke golden's dir figures match the seeded image
+        run: python tools/check-smoke-golden.py
+
       - name: Hot paths are within their cycle ceilings
         run: python tools/measure-cycles.py --max tools/cycle-ceilings.json
 

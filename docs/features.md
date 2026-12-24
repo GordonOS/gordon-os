@@ -20,21 +20,15 @@ part. Nothing here is a substitute for the deep documents, which are linked thro
 
 ## What this is, and what it is for
 
-GordonOS began as a hobby project. It has grown into a **fully featured preemptive
-multitasking OS that stands comparison with almost any other written for the C64** —
-and the claim is not about size. It is that every hard part is here and documented, and
-that each one is reachable from an ordinary task through a call rather than by writing
-the tricky part again: preemptive scheduling with REU-swapped contexts, a relocatable
-loader with eviction and residency records, refcounted shared libraries, a persistent
-filesystem, 28 bitmap surfaces with per-surface state, sprites whose state travels with
-the display, raster splits timed by the kernel's own timer, and hardware sprite
-multiplexing.
+GordonOS began as a hobby project. Every subsystem it offers is documented and reachable
+from an ordinary task through a call rather than by reimplementing the hard part:
+preemptive scheduling with REU-swapped contexts, a relocatable loader with eviction and
+residency records, refcounted shared libraries, a persistent filesystem, 28 bitmap
+surfaces with per-surface state, sprites whose state travels with the display, raster
+splits timed by the kernel's own timer, and hardware sprite multiplexing.
 
-**Its ethos is the complete antithesis of what the C64 is used for today.** The modern
-C64 program is usually a single-purpose piece of work: a hand-rolled raster effect or a
-game-jam toy, the timing re-derived from scratch, and an "operating system" that is a
-loading screen. GordonOS inverts that. The kernel owns the machine, and **the programmer
-is expected — and in several places enforced — to use it:**
+The kernel owns the machine, and **programs are expected — and in several places
+enforced — to use its interfaces:**
 
 - **Raster effects** go through a frame hook and its raster splits. You ask for a line
   and the kernel converts it to a timer B count against the beam's own position — you
@@ -53,36 +47,34 @@ is expected — and in several places enforced — to use it:**
   picture every frame for a whole screen, so the coarse step is the only part that
   waits for the beam.
 
-Reinventing any of that is not clever here. It is a task that fights the kernel for a
-register the kernel is going to rewrite next frame, and it is the code most likely to
-break on a different machine speed or a display switch. What a programmer writes instead
-is the part that is actually theirs: the game, the tool, the application.
+A task that writes the VIC directly competes with the kernel for registers it rewrites
+every frame, and with the per-frame commit and display switches. Using the kernel
+interfaces avoids that and keeps behaviour consistent across machine speeds and display
+changes. What a programmer writes instead is the application itself.
 
-**And that is the point of the exercise: it is enough to build something serious with.**
-Not "a demo proving the OS runs" — two full applications that could not exist without
-it. [`musedit`](musedit.md) is a tracker and editor for Sidplayer tunes: three voices on
-one grid, a playhead driven by the player's own clock, every effect the format has, and a
-64 KB score held in the REU. **GordonPaint** ([`grpaint`](gordonpaint.md)) is a 1351 paint
-program: a hires or multicolour canvas, thirteen tools, an undo ring, and `.pic` files
-that `grview` can show. Both are ordinary tasks, built from the same documented calls any
-new program would use.
+Two full applications ship as ordinary tasks built from the same documented calls any new
+program would use: [`musedit`](musedit.md) is a tracker and editor for Sidplayer tunes —
+three voices on one grid, a playhead driven by the player's own clock, every effect the
+format has, and a 64 KB score held in the REU. **GordonPaint** ([`grpaint`](gordonpaint.md))
+is a 1351 paint program: a hires or multicolour canvas, thirteen tools, an undo ring, and
+`.pic` files that `grview` can show.
 
-**The crowning achievement is a programming language.** [GordonProlog](prolog.md)
-(`run prolog`) is a real Edinburgh Prolog written from scratch for the 6502: unification
-and backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar
-rules, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms, 32-bit arithmetic,
-`read/1` and `get_char/1` for interactive programs, the Edinburgh file streams for files
-of data, and `.pl` programs consulted, saved and listed as text. It exists because the OS
-does. The interpreter is far bigger than any task the pool could hold whole: 17 KB of its
-code is ten overlay pieces (the reader, the writer, the database's record compiler and
-its compaction, the sorting, term and character built-ins, the collector, the program
-files, the file streams, the start-up and the grammar translator) taking
-turns in one 2 KB window through [`overlay.lib`](lib-overlay.md), so the whole system runs
-in 112 of the pool's 115 pages. Its clauses are compiled into records in a 64 KB REU file
-and fetched only when a call could match them, so a program holds thousands of clauses
-where the C64's own memory would hold a few hundred. Its own font, installed while it
-runs, and five shifted keys supply the characters the C64 never had: `_`, `\`, `{`, `}`
-and `@`.
+**GordonProlog** ([prolog.md](prolog.md); `run prolog`) is a full Edinburgh Prolog
+implementation written from scratch for the 6502: unification and backtracking, cut,
+if-then-else and negation, a sliding garbage collector, grammar rules,
+`findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms, 32-bit
+arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file
+streams for files of data, and `.pl` programs consulted, saved and listed as text. Its
+design relies on the OS's overlays and REU filesystem: the interpreter is far bigger than
+any task the pool could hold whole, so 17 KB of its code is ten overlay pieces (the
+reader, the writer, the database's record compiler and its compaction, the sorting, term
+and character built-ins, the collector, the program files, the file streams, the start-up
+and the grammar translator) taking turns in one 2 KB window through
+[`overlay.lib`](lib-overlay.md), and the whole system runs in 112 of the pool's 115 pages.
+Its clauses are compiled into records in a 64 KB REU file and fetched only when a call
+could match them, so a program holds thousands of clauses where the C64's own memory
+would hold a few hundred. Its own font, installed while it runs, and five shifted keys
+supply the characters the C64 never had: `_`, `\`, `{`, `}` and `@`.
 
 **And there is C.** A task can be written in
 ordinary cc65 C and compiled on the host into the same relocatable binary as any assembly
