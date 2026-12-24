@@ -129,7 +129,10 @@ fsxraFail:
 //          kPtr/kPtr+1 = C64 buffer for name (12 bytes: 11 chars + null)
 //  Output: C=0 success (buffer filled, kArg/kArg+1 = size, kArg+2 = flags,
 //                      kArg+3/kArg+4/kArg+5 = data offset lo/mid/hi --
-//                      file entries; slot 0 returns nextFreeOffset there)
+//                      file entries; slot 0 returns nextFreeOffset there,
+//                      kArg+6/kArg+7 = parent directory slot)
+//                      Directory entries have REU_FS_F_DIR set, size 0 and
+//                      offset 0; their parent is returned in kArg+6/+7.
 //          C=1 empty/deleted slot, entry >= 512, or FS disabled
 //  Clobbers: A, X, Y, kArg+2..kArg+7
 //  Eight entries share a page: when reuDirPage (kernel, $404F) already names the
@@ -167,6 +170,7 @@ fsxdeFreeLp:
     bne fsxdeFreeLp
 fsxdeFreeDone:
     lda #0; sta kArg+2          // flags = 0
+    sta kArg+6; sta kArg+7      // parent = root
     clc; cli; rts
 
 fsxdeNormal:
@@ -186,19 +190,22 @@ fsxdeHavePage:
     asl; asl; asl; asl; asl
     tay                         // Y = offset in reuDirBuf, for every read below
 
-    // Check size != 0
-    lda reuDirBuf+20,y; bne fsxdeNotFree
-    lda reuDirBuf+21,y; bne fsxdeNotFree
-    // Empty slot
-fsxdeSkip:
-    sec; cli; rts
-fsxdeNotFree:
+    // Live entries: files have size != 0; directories have DIR set and size 0
     lda reuDirBuf,y             // flags; b7 = deleted
     bmi fsxdeSkip               // deleted -> treat as empty
-
+    and #REU_FS_F_DIR
+    bne fsxdeDirEntry
+    lda reuDirBuf+20,y; ora reuDirBuf+21,y
+    bne fsxdeDirEntry
+fsxdeSkip:
+    sec; cli; rts
+fsxdeDirEntry:
+    lda reuDirBuf,y             // recover flags
 fsxdeHasEntry:
-    // Flags, size and 24-bit data offset, while Y is the offset
+    // Flags, parent, size and 24-bit data offset, while Y is the offset
     sta kArg+2                  // flags
+    lda reuDirBuf+22,y; sta kArg+6 // parent slot lo
+    lda reuDirBuf+23,y; sta kArg+7 // parent slot hi
     lda reuDirBuf+20,y; sta kArg   // size lo
     lda reuDirBuf+21,y; sta kArg+1 // size hi
     lda reuDirBuf+17,y; sta kArg+3 // data offset lo

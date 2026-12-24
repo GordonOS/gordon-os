@@ -18,20 +18,20 @@ def main():
         if not ok:
             fails.append(tag)
 
-    sess.cmd("ls *.com", 4)
+    sess.cmd("ls /gordonos *.com", 4)
     out = "\n".join(sess.screen())
     sess.snap("alias ls=dir with argument")
-    check("alias ls runs dir and keeps the argument", "51 file(s)", out)
+    check("alias ls runs dir and keeps the argument", "56 file(s)", out)
 
-    sess.cmd("lsh *.com", 4)
+    sess.cmd("lsh /gordonos *.com", 4)
     out = "\n".join(sess.screen())
     sess.snap("alias lsh=dir -h with argument")
-    check("alias lsh runs dir -h with the argument", "51 file(s)", out)
+    check("alias lsh runs dir -h with the argument", "56 file(s)", out)
 
-    sess.cmd("ll *.com", 4)
+    sess.cmd("ll /gordonos *.com", 4)
     out = "\n".join(sess.screen())
     sess.snap("alias ll=dir /w with argument")
-    check("alias ll runs dir /w with the argument", "51 file(s)", out)
+    check("alias ll runs dir /w with the argument", "56 file(s)", out)
 
     sess.cmd("alias q=ver", 3)
     sess.cmd("q", 3)

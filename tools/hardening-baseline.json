@@ -1,7 +1,7 @@
 {
   "abi": {
-    "jumptable_entries": 122,
-    "lib_count": 15,
+    "jumptable_entries": 131,
+    "lib_count": 16,
     "lib_eager": [
       0,
       0,
@@ -16,6 +16,7 @@
       0,
       0,
       1,
+      0,
       0,
       0
     ],
@@ -34,9 +35,11 @@
       5,
       5,
       2,
-      8
+      8,
+      9
     ],
     "lib_ids": {
+      "LIB_DIR": 15,
       "LIB_FP": 3,
       "LIB_FSREAD": 9,
       "LIB_FSWRITE": 1,
@@ -437,6 +440,60 @@
         "entry": "kCrtScrCommon",
         "index": 63,
         "library": "LIB_STDIO"
+      },
+      {
+        "address": "$1758",
+        "entry": "kDirResolve",
+        "index": 64,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$175B",
+        "entry": "kDirMkdir",
+        "index": 65,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$175E",
+        "entry": "kDirRmdir",
+        "index": 66,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1761",
+        "entry": "kDirGetCwd",
+        "index": 67,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1764",
+        "entry": "kDirSetCwd",
+        "index": 68,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1783",
+        "entry": "kDirSplit",
+        "index": 69,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1786",
+        "entry": "kDirOpenPath",
+        "index": 70,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$1789",
+        "entry": "kDirCreatePath",
+        "index": 71,
+        "library": "LIB_DIR"
+      },
+      {
+        "address": "$178C",
+        "entry": "kDirRenamePath",
+        "index": 72,
+        "library": "LIB_DIR"
       }
     ],
     "lib_names": [
@@ -454,7 +511,8 @@
       "LIB_SCREEN",
       "LIB_SPRMULT",
       "LIB_OVERLAY",
-      "LIB_STDIO"
+      "LIB_STDIO",
+      "LIB_DIR"
     ],
     "max_libs": 16,
     "task_abi": 9
@@ -601,11 +659,11 @@
       "live_pages": 10
     },
     "grep": {
-      "binary_bytes": 2810,
-      "code_bytes": 2272,
-      "code_pages": 9,
-      "fixups": 140,
-      "live_pages": 18
+      "binary_bytes": 2869,
+      "code_bytes": 2329,
+      "code_pages": 10,
+      "fixups": 141,
+      "live_pages": 32
     },
     "hello": {
       "binary_bytes": 1510,
@@ -615,54 +673,79 @@
       "live_pages": 12
     },
     "hex": {
-      "binary_bytes": 3427,
-      "code_bytes": 2829,
+      "binary_bytes": 3486,
+      "code_bytes": 2886,
       "code_pages": 12,
-      "fixups": 170,
-      "live_pages": 21
+      "fixups": 171,
+      "live_pages": 34
     },
     "manual": {
-      "binary_bytes": 2037,
-      "code_bytes": 1567,
-      "code_pages": 7,
-      "fixups": 106,
-      "live_pages": 16
-    },
-    "more": {
-      "binary_bytes": 2102,
-      "code_bytes": 1628,
-      "code_pages": 7,
-      "fixups": 108,
-      "live_pages": 16
-    },
-    "sum": {
-      "binary_bytes": 2138,
-      "code_bytes": 1666,
+      "binary_bytes": 2096,
+      "code_bytes": 1624,
       "code_pages": 7,
       "fixups": 107,
-      "live_pages": 16
+      "live_pages": 29
     },
-    "wc": {
-      "binary_bytes": 2118,
-      "code_bytes": 1642,
+    "more": {
+      "binary_bytes": 2161,
+      "code_bytes": 1685,
       "code_pages": 7,
       "fixups": 109,
-      "live_pages": 16
+      "live_pages": 29
+    },
+    "setpath": {
+      "binary_bytes": 7583,
+      "code_bytes": 6425,
+      "code_pages": 26,
+      "fixups": 450,
+      "live_pages": 56
+    },
+    "sum": {
+      "binary_bytes": 2197,
+      "code_bytes": 1723,
+      "code_pages": 7,
+      "fixups": 108,
+      "live_pages": 29
+    },
+    "wc": {
+      "binary_bytes": 2177,
+      "code_bytes": 1699,
+      "code_pages": 7,
+      "fixups": 110,
+      "live_pages": 29
     }
   },
   "c_totals": {
-    "binary_bytes": 57125,
-    "code_bytes": 44001,
-    "fixups": 3079,
-    "task_count": 27
+    "binary_bytes": 65062,
+    "code_bytes": 50768,
+    "fixups": 3535,
+    "task_count": 28
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
   "kernel": {
-    "free_bytes": 273,
-    "largest_pocket_bytes": 62,
+    "free_bytes": 167,
+    "largest_pocket_bytes": 18,
     "pockets": 34
   },
   "libraries": {
+    "dir": {
+      "code_bytes": 3292,
+      "code_headroom_bytes": 36,
+      "code_pages": 13,
+      "entries": [
+        "kDirResolve",
+        "kDirMkdir",
+        "kDirRmdir",
+        "kDirGetCwd",
+        "kDirSetCwd",
+        "kDirSplit",
+        "kDirOpenPath",
+        "kDirCreatePath",
+        "kDirRenamePath"
+      ],
+      "entry_count": 9,
+      "fixups": 151
+    },
     "fp": {
       "code_bytes": 1969,
       "code_headroom_bytes": 79,
@@ -674,8 +757,8 @@
       "fixups": 169
     },
     "fsread": {
-      "code_bytes": 413,
-      "code_headroom_bytes": 99,
+      "code_bytes": 436,
+      "code_headroom_bytes": 76,
       "code_pages": 2,
       "entries": [
         "kReuOpen",
@@ -698,7 +781,7 @@
         "kReuWriteAt"
       ],
       "entry_count": 6,
-      "fixups": 49
+      "fixups": 52
     },
     "gfx": {
       "code_bytes": 6314,
@@ -834,8 +917,8 @@
       "fixups": 118
     },
     "string": {
-      "code_bytes": 1172,
-      "code_headroom_bytes": 108,
+      "code_bytes": 1189,
+      "code_headroom_bytes": 91,
       "code_pages": 5,
       "entries": [
         "kStrlen",

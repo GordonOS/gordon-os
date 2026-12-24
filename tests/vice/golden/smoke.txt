@@ -2,60 +2,61 @@
                                     ?
    gordonOS v1.2pr
    shell ?1?
+   />
 == ver
-   gordonOS v1.2pr
    shell ?1?
-   ver
+   />ver
    gordonOS v1.2pr
+   />
 == help
-   ver
    gordonOS v1.2pr
-   help
+   />help
    help cls view run exit print runbatch
    ver me wait
+   />
 == ps
-   help
    help cls view run exit print runbatch
    ver me wait
-   ps
+   />ps
    id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
-== dir *.com
-   wc.com      r $0846
-   sum.com     r $085a
-   manual.com  r $07f5
-   banner.com  r $06b0
-   sidrst.com  r $014c
+   />
+== dir /gordonos *.com
    blink.com   r $0162
    keyrpt.com  r $0192
    speed.com   r $0212
-   fstest.com  r $0486
+   fstest.com  r $07ec
    ipctest.com r $075c
    mtest.com   r $077d
    mouse.com   r $01e7
    ovltest.com r $06d3
-   51 file(s) $b3efe6 free
-== dir *.mus
-   seffsng.mus w $02d9
+   mkdir.com   r $0229
+   rmdir.com   r $022a
+   cd.com      r $01f7
+   pwd.com     r $0235
+   56 file(s) $b3efe6 free
+   />
+== dir /music *.mus
    syncmod.mus w $009e
    tambrn.mus  w $06b2
    tetris.mus  w $0366
    thetune.mus w $0200
    18 file(s) $b3efe6 free
-== attrib basic.msg
-   18 file(s) $b3efe6 free
-   attrib basic.msg
+   />
+== attrib /gordonos/basic.msg
+   />attrib /gordonos/basic.msg
    basic.msg    read-only
-== del basic.msg (refused)
-   basic.msg    read-only
-   del basic.msg
+   />
+== del /gordonos/basic.msg (refused)
+   />del /gordonos/basic.msg
    ? basic.msg is read-only
+   />
 == fsinfo
-   ? basic.msg is read-only
-   fsinfo
    FS active  banks:$0100 size:$b3efe6
+   files:229 dirs:8 deleted:0
+   />
 == run basic
    gordon basic (ehbasic) v1.5
    65534 bytes free
@@ -95,87 +96,86 @@
     extra ignored
    ready
 == exit basic
-   basic.msg    read-only
-   del basic.msg
    ? basic.msg is read-only
-   fsinfo
+   />fsinfo
    FS active  banks:$0100 size:$b3efe6
-   run basic
+   files:229 dirs:8 deleted:0
+   />run basic
+   />
 == run sprdemo
 == shell after the F-key
-   ? basic.msg is read-only
-   fsinfo
    FS active  banks:$0100 size:$b3efe6
-   run basic
-   run sprdemo
+   files:229 dirs:8 deleted:0
+   />run basic
+   />run sprdemo
+   />
 == ps with a task
-   run basic
-   run sprdemo
-   ps
+   />run sprdemo
+   />ps
    id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 sprdemo
    03 001 $6800 ps
+   />
 == view 2
 -- kbFocus while viewing task 2: 02
 == shell after the round trip
-   ------------------
    01 001 $5300 shell
    02 001 $6400 sprdemo
    03 001 $6800 ps
-   view 2
+   />view 2
    viewing sprdemo
+   />
 == kill 2
-   view 2
    viewing sprdemo
-   kill 2
+   />kill 2
    killed 2 (sprdemo)
+   />
 == ps after the kill
-   viewing sprdemo
-   kill 2
+   />kill 2
    killed 2 (sprdemo)
-   ps
+   />ps
    id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
+   />
 == run gortris
    ?                                      ?
    ?                                      ?
    ????????????????????????????????????????
 == shell beside gortris
-   01 001 $5300 shell
    02 001 $6400 ps
-   run gortris
+   />run gortris
+   />
 == run grpaint (no room)
-   run gortris
-   run grpaint smoke
+   />run grpaint smoke
    ? no space in pool
+   />
 == kill gortris
-   ? no space in pool
-   kill 2
+   />kill 2
    killed 2 (gortris)
+   />
 == ps after gortris
-   ? no space in pool
-   kill 2
+   />kill 2
    killed 2 (gortris)
-   ps
+   />ps
    id pri addr name
    ------------------
    01 001 $5300 shell
    02 001 $6400 ps
+   />
 == run musedit, a new pair
    smkpair L TEM 144 BAR 1 R0
 == musedit: V to half 2
    smkpair R TEM 144 BAR 1 R0
 == musedit: quit
-   ------------------
    01 001 $5300 shell
    02 001 $6400 ps
-   run musedit smkpair 2
+   />run musedit smkpair 2
+   />
 == pool
-   pg  len type   owner
    ------------------------------
    000  17 task   shell (1)
    017   4 task   pool (2)
@@ -183,6 +183,7 @@
    108   5 lib    string (ref 2)
    113   2 lib    fsread (ref 1)
    29 used, 86 free
+   />
 == run prolog
    GordonProlog v1.0
    ?-
@@ -191,9 +192,9 @@
    ?- X is 2 + 3 * 4.
    X = 14.
 == prolog: halt
-   017   4 task   pool (2)
-   107   1 lib    screen (ref 1)
    108   5 lib    string (ref 2)
    113   2 lib    fsread (ref 1)
    29 used, 86 free
-   run prolog
+   />run prolog
+   />
+   />

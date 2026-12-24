@@ -31,26 +31,26 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->273 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**62 B** at `$1758-$1795`, **31 B** at `$527F-$529D`, **24 B** at `$0F72-$0F89`, **17 B** at `$52EF-$52FF` and **16 B** at `$FFD6-$FFE5`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
-| Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->24<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$0F72-$0F89<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
+| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->167 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**18 B** at `$528C-$529D`, **17 B** at `$52EF-$52FF`, **13 B** at `$ECCF-$ECDB`, **9 B** at `$CA62-$CA6A` and **8 B** at `$0A98-$0A9F`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
+| Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->13<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$ECCF-$ECDB<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
-| `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->64<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->64-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
+| `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **105** (margin 10) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 15,868 B (**4 B** before a 63rd page), `musedit` 16,308 B (**76 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Task code | `basic` 15,868 B (**4 B** before a 63rd page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
-pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B or less**, reached by `jmp`.
+pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_size -->18<!-- END GENERATED:kernel.largest_size --> B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
-| **§9 deeper `edit` history** | more stack files in the REU filesystem, or a compaction pass that evicts the oldest step; **0 kernel bytes** | yes — `edit` has margin 40 pool pages | a history that survives a step bigger than 32 KB |
+| **§9 deeper `edit` history** | more stack files in the REU filesystem, or a compaction pass that evicts the oldest step; **0 kernel bytes** | yes — `edit` has margin 39 pool pages | a history that survives a step bigger than 32 KB |
 | **§8 char cache** | the hidden-surface scrollback is built (46 202 cycles a screenful); what is left is the rasteriser, dirty mask and rotation, ~200 B — `printChar`/`wrapClamp` sit in the `$E11A` band pinned by 25 ABI asserts | bytes yes, but not contiguously | a hidden scroll becomes a row-offset bump, read-back stops being opt-in, and stage 2 stops bulk output paying a pixel blit per character |
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
-| **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
+| **§10 FS directory enhancements** | v1 directories, paths, cwd and `path.cfg` lookup ship in `dir.lib`; remaining work is a traversal handle and duplicate basenames across directories | directory table is fixed at 512 shared slots | a traversal handle and per-path basenames — not more files |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **F2 Ultimate** | a UCI helper and two command options (`sync`, `time ult`); **0 kernel bytes** | yes — command tasks only; untestable without a C64 Ultimate beyond a mock | persistence and a real-time clock |
@@ -80,7 +80,7 @@ a pair to *own* a channel.
   `ipcBlkLen` array, not in a frame header, and a zero-length post is rejected.
 - **Kernel semaphores**: four (`MAX_SEMAPHORES`), `semCount` at `$E120` and `semOwner` at
   `$E124`, with the death release in `sysExit`'s `seClean` and `sysKill`'s `skDeadSem` scan.
-- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide with <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free.
+- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide with <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> free.
 
 **What is missing.**
 
@@ -103,7 +103,7 @@ which is what §3 needs to build on.
   scheduling round. A consumer that is not scheduled until a post would need a `SYS_RECV`
   with a wait list, and that needs a **death sweep of the list** — the same "a missing
   parent is not proof of safety" problem `childGate` already solves for thread children.
-- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free indices, so a library semaphore can have its own call entry rather
+- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> free indices, so a library semaphore can have its own call entry rather
   than hide behind a *dispatching* one (the `kFpCall` shape): one row per table, nothing moves.
 - Only `ipctest` uses block channels. Two consumers worth wiring before any design change —
   `grview` taking a picture straight from the task that made it, and `musedit`'s player
@@ -112,7 +112,7 @@ which is what §3 needs to build on.
 
 **Room today.** A library semaphore and channel ownership live in `ipc.lib`'s own pool
 pages (zero kernel bytes) apart from the death hook; a `SYS_RECV` is 2 B of table on slot 8
-or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B in the
+or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->18<!-- END GENERATED:kernel.largest_size --> B in the
 largest) and would need a relocation to place.
 
 ---
@@ -198,7 +198,7 @@ go" is decided — which is the precondition for any redirection, including to a
 - **A global handle is a trap the FS already demonstrates**: one `kReadString` buffer, one
   directory buffer, and two tasks that want them at once have to take turns. A stream layer
   that repeats that pattern is not worth building.
-- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free indices, so a stream API can take one of them; a *single*
+- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> free indices, so a stream API can take one of them; a *single*
   dispatching entry (`kStreamCall`) is only needed if the whole API must be one call. Syscall
   slots 8/9 are also contested by §1 and §2.
 
@@ -436,7 +436,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->273 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
+  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->167 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -494,27 +494,26 @@ Emacs undo (<https://www.gnu.org/software/emacs/manual/html_node/elisp/Undo.html
 
 ### 10. REU FS Directories
 
-**Effort:** Medium (traversal API) / Hard (subdirectories) — designed, not built
+**Status:** v1 directories and paths are implemented.
 
-**What already ships.** A flat namespace: 512 slots of 32 bytes at bank 5 `$9000-$CFFF`
-(slot 0 is the FS header and allocator offset, so **511 file entries**), data from `$05D000`,
-15 872 000 bytes of capacity. `kReuDirEntry` reads entry *n* by index. The consumers are
-`del` (loops), BASIC's `DIR` (loops from index 1 until an empty slot), `banner`, `type` and
-`dir` (entry calls), `musedit` and the shell (slot 0 only, for the allocator). The host tool
-`reufs.py` decodes the same table, and `reufs-gui.py` imports it rather than re-implementing
-it. `/` is already reserved as a path separator *in names* by the host tool.
+**What ships.** Directories are entries with flag bit 4 (`DIR`), zero offset/size and parent
+links in bytes +22/+23; the lazy `dir.lib` provides path resolution, `mkdir`/`rmdir`,
+per-task cwd, split/open/create/rename-path helpers and `path.cfg` lookup (`docs/lib-dir.md`).
+The shell has `mkdir`, `rmdir`, `cd`, `pwd` and `setpath`; path operands work across
+`dir`, `del`, `attrib`, `copy`, `rename`, `type`, `more`, `hex`, `grep`, `wc`, `sum` and
+`manual`. `compact`, `format`, `fsinfo` and `fstest` understand directories, `basic` saves
+into `/basic`, and `tools/build-reu.ps1` seeds `/gordonos`, `/music`, `/pics`, `/fonts`,
+`/anim`, `/prolog`, `/basic` and `/docs`. `reufs.py` and `reufs-gui.py` navigate folders;
+`/` is a path separator.
 
-**What is missing.**
+**What is still missing.**
 
 1. **A traversal API** — `kReuOpenDir`/`kReuReadDir`/`kReuCloseDir` do **not** exist; there is
-   no handle, no cursor and no `closedir`. The scan itself exists inside `kReuDirEntry`, so
-   this is saved cursor state plus three entry points.
-2. **Subdirectories** — a directory is an entry with a directory bit whose payload is a
-   pointer list into the data area rather than a slot in the fixed table; a path walker
-   (`/`-separated) sits in front of it, ported from the same Lee Davison ROM FS model that
-   supplied the entry format and `kReuCmpName`. Names then identify paths, so `run`,
-   `del`, `dir`, `rename`, `copy`, BASIC's `DIR`, both loaders and both host tools all
-   become path consumers.
+   no handle, no cursor and no `closedir`. Callers loop `kReuDirEntry` and filter parent
+   slots themselves.
+2. **Duplicate basenames across directories** — v1 keeps the flat unique-name lookup for
+   existing loaders and enforces unique basenames across the image; removing that needs a
+   resident path-aware loader for shell/task/library lookup.
 
 **What it buys.** A traversal cursor instead of every consumer walking the table (which is
 also how a caller currently gets out of step with a concurrent delete), and then nesting.
@@ -529,13 +528,13 @@ also how a caller currently gets out of step with a concurrent delete), and then
 - **The blast radius is the cost**: every consumer plus both host tools, in one commit, and
   `del`/`compact` must learn about directory entries or they leak them.
 - **No spare jump-table slot**: the `$E000` table's 91 slots are full (`kMouseCall` at `$E0F6`
-  is the last slack one). Library calls are not a problem — <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are
+  is the last slack one). Library calls are not a problem — <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are
   free — so the three calls are three entries in `fsread.lib`; only the walker needs kernel
   space, and a single `kReuDirCall`-style dispatcher is the cheaper shape for that.
-- Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
-  and a flat namespace is what the image format documents.
+- The 512-slot table is still fixed; directories organise it rather than enlarging it, and
+  deeper nesting still shares the same directory capacity.
 
-**Room today.** The path walker (~120 B) does not fit one run (<!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B is the largest), so it
+**Room today.** The path walker (~120 B) does not fit one run (<!-- BEGIN GENERATED:kernel.largest_size -->18<!-- END GENERATED:kernel.largest_size --> B is the largest), so it
 needs a relocation or a chain of `jmp`s; the three calls are free indices in `fsread.lib`; the
 host tools are part of the change.
 
@@ -651,7 +650,7 @@ found only when something later misbehaves.
    layout gating.
 
 **Room today.** The checks wrap existing routines, so they need contiguous room in the chains
-they sit in, not a pocket — and the largest run in the kernel is <!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B. The ~150-200 B has to
+they sit in, not a pocket — and the largest run in the kernel is <!-- BEGIN GENERATED:kernel.largest_size -->18<!-- END GENERATED:kernel.largest_size --> B. The ~150-200 B has to
 be found: a `.if`-guarded block in a free run reached by `jmp`, a checks build whose layout is
 allowed to differ (its own outputs and its own symbol file, since nothing gates it), or both.
 
@@ -811,7 +810,7 @@ speed (the wildcard walk now costs a third of what it did) and then shaved back,
 is **148 B** away — see *What string.lib would still need* below.
 
 **Where the value is.** `basic` and `musedit` — the two tasks that gate the pool — call
-nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 75 → 74, `dir`,
+nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 76 → 75, `dir`,
 `ps`, `del`, `format` and `ws`, which all have 30 pages of margin or more. `gfx.lib`'s 86 B
 lowers **`basic`** and every gfx task, so that is the row worth doing first.
 
@@ -825,7 +824,7 @@ holds them:
 |---|---:|---:|---:|---|
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
-| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 75 → 74, `dir`, `ps`, `del`, `format`, `ws` |
+| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 76 → 75, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 52 → 51, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
@@ -851,7 +850,7 @@ has one terminate tail shared by RETURN and the mode's request keys. What is lef
 
 Even all three leave it a few bytes short, and item 3 is the risky one. The bigger lever is
 the **suffix fast path** (`*.tsk`/`*.com` answered as a suffix compare): it is 84 B and it
-is what took `dir *.tsk` from 1,083 to 388 cycles, so the page and that fast path are
+is what took `dir /gordonos *.tsk` from 1,083 to 388 cycles, so the page and that fast path are
 alternatives, not additions. Given what the page is worth (see *Where the value is*), the
 fast path is the better half of the trade.
 
@@ -882,7 +881,7 @@ enabled char shadow. The estimate is **15-20 % off bulk text** — `dir`, `type`
 messages and help text. This is not §8: there is no char mirror and no deferred
 rasterising; semantics stay identical.
 
-**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is <!-- BEGIN GENERATED:kernel.largest_size -->62<!-- END GENERATED:kernel.largest_size --> B
+**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is <!-- BEGIN GENERATED:kernel.largest_size -->18<!-- END GENERATED:kernel.largest_size --> B
 (`nmi.inc` fills `$1BC3-$1C57`), so it waits for room: a relocation. Repoint the `kPrintString` entry at it. On any
 slow condition, restore `cursorOn` and `jmp printString` so the existing routine finishes
 the string. No bytes leave the ABI-pinned `$E11A` band.
@@ -895,7 +894,7 @@ is byte-identical for the existing test sessions, and the lowered ceilings are i
 
 - [ ] Implemented and tested. The two rows that gate the pool (`musedit`, `basic`) and `gortris` are done; the rest are optional.
 
-**Status:** `musedit` (64 code pages; its five overlays and `overlay.lib` keep the footprint at 107 pages), `basic` (62 pages) and `gortris` (23 pages, 5,875 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
+**Status:** `musedit` (64 code pages; its five overlays and `overlay.lib` keep the footprint at 107 pages), `basic` (62 pages) and `gortris` (24 pages, 5,920 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
 
 **Effort:** Small per task.
 
@@ -907,8 +906,8 @@ exact `code − (pages−1)×256` figures today:
 | `godzi` | 1,039 B | 5 | 15 B |
 | `hnydemo` | 1,054 B | 5 | 30 B |
 | `ticker` | 1,568 B | 7 | 32 B |
-| `grpaint` | 7,712 B | 31 | 32 B |
-| `edit` | 12,720 B | 50 | 176 B |
+| `grpaint` | 7,747 B | 31 | 67 B |
+| `edit` | 12,931 B | 51 | 131 B |
 | `grview` | 577 B | 3 | 65 B |
 
 None of these clears a placement that fails today; they lower a task's own
@@ -986,7 +985,7 @@ the ids do not sort.
 | **3** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **4** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **5** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **6** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
+| **6** | REU FS directory enhancements (§10) | v1 directories/paths shipped; remaining: traversal handle and duplicate basenames | A traversal cursor and per-directory names — the entry table stays at 512 slots |
 | **7** | Ultimate persistence and clock (F2) | 0 kernel bytes; command tasks and a mock-tested UCI helper | Two long-standing gaps; the Command Interface documents both, and only a run on a C64 Ultimate confirms them |
 | **8** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **9** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
@@ -1002,7 +1001,7 @@ task down ([limitations.md](limitations.md)) — has shipped, and what remains n
 Boot also refuses an REU smaller than 16 MB.
 
 Two sequencing facts worth keeping in mind. **Library calls no longer need the scan-table
-relocation** — <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are free, so a new call is one entry plus one
+relocation** — <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are free, so a new call is one entry plus one
 byte in each table. And **anything that grows the core band in two places** (`irq.inc` for
 §2, `switchTask` for §4) is competing for the same 29 B run, so those changes
 are best done one at a time, each verified with `tools/verify-map.ps1` before the next.

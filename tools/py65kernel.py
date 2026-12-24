@@ -61,7 +61,9 @@ def font_offset(image_path):
         img = ReuImage(image_path)
     except FsError as exc:
         sys.exit("py65kernel: %s" % exc)
-    entry = img.find("gordon.fnt")
+    entry = img.find("fonts/gordon.fnt")
+    if entry is None:
+        entry = img.find("gordon.fnt")
     if entry is None:
         sys.exit("py65kernel: gordon.fnt is not in %s" % image_path)
     return entry.offset

@@ -79,8 +79,8 @@ Every screenshot is a real capture from VICE at the project's own profile.
 | **gortris**: three pieces landed, one falling | **gorkanoid**: a damaged wall, ball in play |
 | ![gfxdemo](docs/img/gfxdemo.png) | ![spirog](docs/img/spirog.png) |
 | **gfxdemo**: a spider-web weave drawn with `kLine` | **spirog**: a hypotrochoid from an integer sine table |
-| ![sprdemo](docs/img/sprdemo.png) | ![dir *.com](docs/img/dir-com.png) |
-| **sprdemo**: eight sprite balls, per-pixel collision | `dir *.com`: the commands in the image |
+| ![sprdemo](docs/img/sprdemo.png) | ![dir /gordonos *.com](docs/img/dir-com.png) |
+| **sprdemo**: eight sprite balls, per-pixel collision | `dir /gordonos *.com`: the commands in the image |
 | ![sprmult](docs/img/sprmult.png) | ![ticker](docs/img/ticker.png) |
 | **sprmult**: sixteen balls on the eight hardware slots | **ticker**: the fine scroll moving a message a pixel a frame |
 | ![pan](docs/img/pan.png) | ![bars](docs/img/bars.png) |
@@ -168,9 +168,9 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 - **Per-task ZP preservation** — tasks declare a ZP region; scheduler DMAs it to/from REU on every switch (zero overhead for non-declaring tasks)
 - **Counting semaphores** — 4 semaphores with yield-based blocking (tasks yield instead of spinning)
 - **Thread support** — `threadSpawn` creates child tasks that share the parent's memory space; child names are auto-generated as `parent.N`
-- **REU filesystem** — flat named-block storage on the REU: `format`, `dir`, `type`, `copy`, `rename`, `del`, `compact` and `attrib` commands; a **512-entry** directory (`$9000`, 32 bytes an entry) and a multi-bank data region (`$3000` in bank 5 plus `$10000` per bank above it — 15.1 MB on a 16 MB REU, and one file is at most 65,535 bytes); an entry can be read-only and can be hidden (a program's work file is); data persists across reboots; task and command binaries are pre-seeded by `tools/build-reu.ps1` (`basic.tsk`, `maze.tsk`, `clock.tsk`, `gfxdemo.tsk`, `fpdemo.tsk`, `spirog.tsk`, `sprdemo.tsk`, `godzi.tsk`, `gortris.tsk`, `grknoid.tsk`, `grpaint.tsk`, `grview.tsk`, `granim.tsk`, `musedit.tsk`, `shell.tsk`, `edit.tsk`, `sidplay.tsk`, `prolog.tsk`, plus the `.com` commands, the REU fonts, the banner, the sprite sheets, bundled `.mus` songs, the `.pic` samples, the Prolog samples, and the animation chunks under `assets/anim/`). **Files cross to the host**: `tools/reufs-gui.py` (a two-pane window) and `tools/reufs.py` (a command line) list, copy out and copy in from Windows, Linux or macOS, so a tune written on the machine can reach another computer that does not run GordonOS — see [lib-filesys.md](docs/lib-filesys.md)
+- **REU filesystem** — named-block storage with directories on the REU: `format`, `dir`, `mkdir`, `rmdir`, `cd`, `pwd`, `setpath`, `type`, `copy`, `rename`, `del`, `compact` and `attrib` commands; a **512-entry** directory (`$9000`, 32 bytes an entry, shared by files and directories) and a multi-bank data region (`$3000` in bank 5 plus `$10000` per bank above it — 15.1 MB on a 16 MB REU, and one file is at most 65,535 bytes); entries carry parent links and read-only/hidden/`DIR` flags, paths use `/` with `.`/`..`, each task has a cwd and `path.cfg` lists the search folders; seeded groups live in `/gordonos`, `/music`, `/pics`, `/fonts`, `/anim`, `/prolog`, `/basic` and `/docs` (tasks, commands, libraries, fonts, pictures, sprites, music, Prolog/BASIC samples, manual, animation). Data persists across reboots; programs' hidden work files stay at the root. **Files cross to the host**: `tools/reufs-gui.py` (a two-pane window with folder navigation) and `tools/reufs.py` (a command line) list, copy out and copy in from Windows, Linux or macOS, so a tune written on the machine can reach another computer that does not run GordonOS — see [lib-filesys.md](docs/lib-filesys.md)
 - **Generic kernel heap (`kMalloc`/`kFree`)** — page-granular task-owned blocks allocated from the task pool, preserved across pool eviction via per-slot REU shadows (32 KB/slot), freed automatically on `exit`/`kill`; `pool` prints the live pool map, its rows in page order
-- **Interactive shell** — command dispatch (`help`, `ver`, `me`, `wait`, `print`, `ps`, `run`, `runbatch`, `pool`, `kill`, `pause`, `resume`, `prio`, `time`, `cls`, `view`, `exit`, `format`, `fsinfo`, `dir`, `type`, `del`, `rename`, `copy`, `attrib`, `setfont`, `banner`, `compact` and `compact check`, `speed`, `blink`, `keyrpt`, `sidrst`, `mouse`, `mtest`, `fstest`, `ipctest`, `ovltest`, `ws`, `alias`), line-buffered with cursor keys, mid-line editing, backspace, and blinking cursor
+- **Interactive shell** — command dispatch (`help`, `ver`, `me`, `wait`, `print`, `ps`, `run`, `runbatch`, `pool`, `kill`, `pause`, `resume`, `prio`, `time`, `cls`, `view`, `exit`, `format`, `fsinfo`, `dir`, `mkdir`, `rmdir`, `cd`, `pwd`, `setpath`, `type`, `more`, `hex`, `grep`, `wc`, `sum`, `manual`, `del`, `rename`, `copy`, `attrib`, `setfont`, `banner`, `compact` and `compact check`, `speed`, `blink`, `keyrpt`, `sidrst`, `mouse`, `mtest`, `fstest`, `ipctest`, `ovltest`, `ws`, `crash`, `poolchk`, `alias`), line-buffered with cursor keys, mid-line editing, backspace, and blinking cursor
 - **IRQ-driven keyboard** — 16-byte ring buffer with configurable key repeat, F-key screen switching, blinking cursor
 - **14 syscalls** — exit, spawn, kill, yield, pause, resume, setprio, gettid, allocscreen*, freescreen*, semWait, semSignal, threadSpawn, sleep (*inert no-ops — use the `kAllocScreen`/`kFreeScreen` calls)
 
@@ -461,23 +461,37 @@ view <id>                  Switch display to a task's screen
 exit                       Exit the shell
 
 --- REU Filesystem ---
-format                     Format the REU filesystem (y/n confirm)
-fsinfo                     Show FS status (banks, free space)
-del <pattern>              Delete files matching a wildcard pattern from REU
-                           (* = any run, ? = any single char)
+Paths are /-separated 1-11 character components, rooted or cwd-relative, with
+. and .. meaning the current and parent directory. Prompt shows the cwd (/>, /music>).
+format                     Format the REU filesystem (y/n confirm; erases everything)
+fsinfo                     Show FS status (banks, free space, files/dirs/deleted)
+mkdir <path>               Create a directory (parent must exist)
+rmdir <path>               Remove an empty directory (refuses cwd and non-empty)
+cd <path>                  Change the current directory
+pwd                        Print the current directory path
+setpath [+|-] <dir> ...    Show or edit path.cfg search path; `setpath clear` empties it
+del <path|pattern>         Delete files matching a path or wildcard pattern
+                           (* = any run, ? = any single char; directories refused)
 compact                    Pack the FS and reclaim tombstoned slots
-compact check              Verify the FS directory without changing it: file
-                           and deleted counts, plus the reclaimable bytes
+compact check              Verify the FS directory without changing it: file,
+                           directory and deleted counts, plus reclaimable bytes
                            (`? fs corrupt at slot N` names a bad entry)
-rename <old> <new>         Rename a file in REU
-copy <src> <dst>           Copy a file to a new name in REU
-dir [/w|/p|/h] [pattern]   List files: name, r (read-only) or w (writable), size,
-                           and free space; /w = two columns, /p = pause every 24
-                           lines, /h = hidden files too (marked h), pattern =
-                           wildcard filter (* = any run, ? = any single char)
-attrib [+r|-r|+h|-h] [pattern]
-                           Show or set read-only (r) and hidden (h)
-type <file>                Print a file's contents to the shell
+rename <old> <new>         Rename or move a file or directory in REU
+copy <src> <dst>           Copy a file to a new path in REU
+dir [/w|/p|/h] [path] [pattern]
+                           List the cwd (or path): name, access (r/w, d for a
+                           directory, h hidden), size and free space; /w = two
+                           columns, /p = pause every 24 lines, /h = hidden too;
+                           pattern = wildcard filter, subdirectories show . and ..
+attrib [+r|-r|+h|-h] [path|pattern]
+                           Show or set read-only (r), hidden (h) and directory state
+type <path>                Print a file's contents to the shell
+more <path>                Page a text file (q quits)
+hex <path> [start [len]]   Hex dump a file
+grep <pat> <path>          Search text lines
+wc <path>                  Count lines, words and bytes
+sum <path>                 CRC-16/CCITT checksum
+manual                     Page the shipped manual (manual.txt)
 setfont <name>             Load <name>.fnt from REU into the font buffer
 banner <file> <row> <col>  Draw a .bnr custom-glyph banner (c×r glyphs)
 sidrst                     Reset the SID (zero all 25 registers of every chip in
@@ -627,7 +641,7 @@ is: **[docs/prolog.md](docs/prolog.md)**.
 
 ### REU Filesystem
 
-`format` initializes a flat filesystem on the REU. Files are named blocks of C64 memory saved to/persisted from REU.
+`format` initializes a fresh directory filesystem on the REU (all files and directories are gone). Files are named blocks of C64 memory saved to/persisted from REU.
 
 ```
 format                     → format? y/n → y → formatted
@@ -703,19 +717,20 @@ describes the source files one by one.
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `build/` | 1 | committed runnable kernel PRG and build metadata |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 92 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 93 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
 | `reu/` | 2 | the shipped REU images |
-| `src/` | 286 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
-| `tests/` | 137 | py65 tests, VICE sessions, fixtures and test documentation |
+| `src/` | 296 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `tests/` | 144 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 95 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
 <!-- END GENERATED:readme.source_layout -->
 
 A generated map of the tracked directories and top-level files:
 
+```text
 <!-- BEGIN GENERATED:readme.file_tree -->
 gordon-os/
 ├── .github/ (11 files)
@@ -733,9 +748,9 @@ gordon-os/
 │   └── ui/ (10 files)
 ├── build/ (1 file)
 ├── charsets/ (7 files)
-├── docs/ (92 files)
-│   ├── img/ (39 files)
-│   └── plans/ (1 file)
+├── docs/ (93 files)
+│   ├── img/ (38 files)
+│   └── plans/ (2 files)
 ├── music/ (23 files)
 ├── reference/ (99 files)
 │   ├── stereo-sid/ (90 files)
@@ -746,24 +761,24 @@ gordon-os/
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
 ├── reu/ (2 files)
-├── src/ (286 files)
+├── src/ (296 files)
 │   ├── banners/ (1 file)
 │   ├── batch/ (2 files)
-│   ├── c/ (30 files)
+│   ├── c/ (31 files)
 │   ├── clib/ (30 files)
 │   │   └── include/ (3 files)
 │   ├── corpus/ (1 file)
 │   ├── kernel/ (52 files)
-│   ├── libs/ (18 files)
+│   ├── libs/ (19 files)
 │   ├── prolog/ (6 files)
-│   └── tasks/ (145 files)
-│       ├── cmd/ (63 files)
+│   └── tasks/ (153 files)
+│       ├── cmd/ (71 files)
 │       └── dynamic/ (77 files)
-├── tests/ (137 files)
+├── tests/ (144 files)
 │   ├── prolog/ (29 files)
 │   │   └── bench/ (13 files)
-│   ├── py65/ (78 files)
-│   └── vice/ (26 files)
+│   ├── py65/ (82 files)
+│   └── vice/ (29 files)
 │       └── golden/ (2 files)
 ├── tools/ (95 files)
 │   ├── fixtures/ (2 files)
@@ -779,6 +794,7 @@ gordon-os/
 ├── SECURITY.md
 └── project-config.json
 <!-- END GENERATED:readme.file_tree -->
+```
 
 ---
 
@@ -825,6 +841,7 @@ gordon-os/
 | [docs/lib-sprite.md](docs/lib-sprite.md) | `sprite.lib` call reference — `kSpriteSheet`/`kSpriteFrame`/`kSpritePos`/`kSpriteReg`/`kSpriteCollide`, the per-task sprite state, and what happens when the display changes hands |
 | [docs/lib-sprmult.md](docs/lib-sprmult.md) | `sprmult.lib` (lib 12) — hardware sprite multiplexing: sixteen virtual sprites on the VIC's eight slots, the sort, the split of overlapping sprites into parts, the per-frame schedule and the frame hook that re-parks the slots at each split; the demo task `run sprmult` |
 | [docs/lib-overlay.md](docs/lib-overlay.md) | `overlay.lib` (lib 13) — task overlays: `kOvInit` / `kOvChange`, the overlay files beside a task, and the window in its image an overlay is copied into |
+| [docs/lib-dir.md](docs/lib-dir.md) | `dir.lib` (lib 15) — directory and path helpers: `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd`, paths and the global current directory |
 | [docs/lib-stdio.md](docs/lib-stdio.md) | `stdio.lib` (lib 14) — the shared C runtime: `kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`, `kCrtToScreen`, `kCrtToAscii`, `kCrtSys`, `kCrtScrCommon`, and its fixed `CRT_ZP` state |
 | [docs/lib-screen.md](docs/lib-screen.md) | `screen.lib` (lib 11) — `kShareScreen` and the other surface calls, out of the resident kernel |
 | [docs/lib-joy.md](docs/lib-joy.md) | `joy.lib` (lib 10) — the joystick in either control port, read around the keyboard scan, for the task that owns the display |

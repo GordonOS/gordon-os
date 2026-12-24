@@ -111,10 +111,10 @@ def run_session(sess):
     step(sess, "help", cmd="help", n=5)
     step(sess, "ps", cmd="ps", n=8)
 
-    step(sess, "dir *.com", cmd="dir *.com", n=14)
-    step(sess, "dir *.mus", cmd="dir *.mus", n=6)
-    step(sess, "attrib basic.msg", cmd="attrib basic.msg", n=3)
-    step(sess, "del basic.msg (refused)", cmd="del basic.msg", n=3)
+    step(sess, "dir /gordonos *.com", cmd="dir /gordonos *.com", n=14)
+    step(sess, "dir /music *.mus", cmd="dir /music *.mus", n=6)
+    step(sess, "attrib /gordonos/basic.msg", cmd="attrib /gordonos/basic.msg", n=3)
+    step(sess, "del /gordonos/basic.msg (refused)", cmd="del /gordonos/basic.msg", n=3)
     step(sess, "fsinfo", cmd="fsinfo", n=3)
 
     # BASIC: its own screen, the DIR statement, and back to the shell.

@@ -152,6 +152,8 @@ pfsSize:
     jsr kReuCreate
     bcs pfsDisk
     jsr pfTmpArg
+    jsr pfPatchCwd              // the rebuilt program goes in the task's cwd
+    jsr pfTmpArg
     jsr kReuFindFile
     bcs pfsDisk
     jsr pfRecord
@@ -1004,5 +1006,23 @@ pfRlGot:
     jsr kPrintString
     jmp pfRlMore
 pfRlDone:
+    rts
+
+pfPatchCwd:
+    php
+    sei
+    jsr kReuFindFile              // A = page, Y = this entry's offset in it
+    bcs pfPcRts                     // (cannot fail just after a create)
+    pha
+    ldx curTask
+    lda taskCwdLo,x
+    sta reuDirBuf+22,y
+    lda taskCwdHi,x
+    sta reuDirBuf+23,y
+    pla
+    sec
+    jsr kReuDirPageDma            // write the parent back
+pfPcRts:
+    plp
     rts
 

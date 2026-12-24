@@ -3,8 +3,8 @@
 > Complete memory layout for the Commodore 64 under GordonOS (`$01=$35`).
 > Every figure below is checked against the KickAssembler build map by
 > `tools/verify-map.ps1`, which rebuilds the kernel, recomputes the free runs
-> and their total (**<!-- BEGIN GENERATED:kernel.free_b_summary -->273B across 34 pockets<!-- END GENERATED:kernel.free_b_summary -->**) and asserts the pinned pockets.
-> A green build makes **<!-- BEGIN GENERATED:kernel.asserts -->331<!-- END GENERATED:kernel.asserts --> asserts**.
+> and their total (**<!-- BEGIN GENERATED:kernel.free_b_summary -->167B across 34 pockets<!-- END GENERATED:kernel.free_b_summary -->**) and asserts the pinned pockets.
+> A green build makes **<!-- BEGIN GENERATED:kernel.asserts -->347<!-- END GENERATED:kernel.asserts --> asserts**.
 > The FS block must stay above `$0801` — the PRG's first block has to be
 > the BASIC stub, or VICE autostart flattens the PRG into one linear
 > injection and the system never boots.
@@ -124,7 +124,7 @@ main.asm  .pc=$0801  →  BASIC loader
 | `$529E-$52CC` | 47B | `sprite.inc` | `warmSpriteReset` 34B (`$529E-$52BF`) + 1B free (`$52C0`) + `kbScreenGate` 11B (`$52C1-$52CB`) + 1B free (`$52CC`). `kbScreenGate` is the switch path's first stop: it applies a display change the key scan recorded, or jumps straight back. It lives here because every band it is reached from is pinned. `warmSpriteReset` is the reboot half. A reboot must forget every task's sprite state — the live copy in kernel RAM, `sprLiveOwner`, and the whole per-task REU block region — or the boot task (slot 0, which never goes through the spawn path) would inherit the last session's sprites. Called by `warmBootReset` and by `init.inc`'s cold boot (the REU image persists) |
 | `$186F-$1896` | 40B | | `tasks.inc` — task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
 | `$1897-$189E` | 8B | | ✓ Free — between the task lookup tables and the static data block at `$189F` |
-| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide, <!-- BEGIN GENERATED:lib.jump_rows_used -->64<!-- END GENERATED:lib.jump_rows_used --> rows used, <!-- BEGIN GENERATED:lib.jump_rows_free -->20<!-- END GENERATED:lib.jump_rows_free --> free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
+| `$189F-$1A12` | 372B | | Static data — lib runtime (`libStartPage/Pages/RefCount`) + `libJumpLo/Hi` (both `LIB_CALLS` = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide, <!-- BEGIN GENERATED:lib.jump_rows_used -->73<!-- END GENERATED:lib.jump_rows_used --> rows used, <!-- BEGIN GENERATED:lib.jump_rows_free -->11<!-- END GENERATED:lib.jump_rows_free --> free) + `libColdOp/Lo/Hi` + gfx LUTs (`gfxRowLut/gfxCellRowLut`) + font record/glyph scratch + `taskShadowFlag/Hi` |
 | `$1A1B-$1BC2` | 424B | `libstubs.inc` | the ONE lazy cold stub `libLazy` (with its `lzUnknown` exit for a jump to no known entry) + `libPickCold` + `libColdSave`/`libColdRestore` + `libLoadFail` + `libFailExit` + the two messages. `libStubsEnd` is asserted at `$1C6E`, where `syscall.inc`'s `sysExit` block begins |
 | `$1BC3-$1C57` | 149B | `nmi.inc` | **`nmiHandler`** — the NMI, from two sources: CIA #2's timers (acknowledged by the one `$DD0D` read) go to `timerNmi` (frame-split.inc): timer A, the frame timer, runs `frameService`, and timer B a raster split; which counts `frameCount` every frame and, when the timer says the NMI is on time (`frmOnTimeHi`), writes the display owner's colours if `gfxColorPending` is set, runs the sprite commit (`spriteCommit`), then jumps to `frameScroll` (the displayed task's fine scroll and hook); RESTORE with RUN/STOP held records the display owner in `breakReq` unless it is a shell, and clears I in the saved status of a task interrupted in the pool. A pushed status with B set (an NMI that took a BRK's vector) goes to `irqBrk`. It builds `irqHandler`'s stack frame (A, X, Y) and never touches the REU |
 | `$1C58-$1C62` | 11B | `main.asm` | `libNameScreen` (`"screen.lib"`), pinned just below `kJoyCall`'s block |
@@ -258,7 +258,7 @@ but doesn't blank. ~1ms of freeze is tolerable for burst operations.
 | `$FC3F-$FF7D` | 831B | gfx.lib scratch | **One contiguous block** (no `.pc` pin): flood-fill span-seed stacks + working vars + `kEll*` ellipse scratch (`ffStkXLo`..`kEllTemp`, `$FC3F-$FF6F`) **+ `kCircle*` circle scratch (`$FF70-$FF7D`)** |
 | `$FF7E-$FFA4` | 39B | `main.asm` | **`sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings**: `kSidPlay` `$FF7E` / `kSidHush` `$FF81` / `kIpcPost` `$FF84` / `kIpcPick` `$FF87` (four 3-byte `jsr libLazy` entries — they cannot go in the `$E000` table, which is full) + `"sid.lib"` + `"ipc.lib"` + `"fsread.lib"`, all under one `.pc = $FF7E`. The four entries come first, so each address is fixed arithmetic ($FF7E + 3n) and can be pinned by an assert |
 | `$FFA5-$FFD5` | 49B | `frame-state.inc` | The per-task hook tables, published and pinned — `taskHookLo` `$FFA5`, `taskHookHi` `$FFB9` (20B each; aliased in `kernel-data.inc`, asserted in `main.asm`) — then `fscVec`, `hookRun`'s jump vector, the published split request `splitLineLo`/`splitLineHi` (`$FFCF`/`$FFD0`) and the splits' own bytes |
-| `$FFD6-$FFE5` | 16B | — | ✓ Free — between the frame state and `kLibHold` |
+| `$FFD6-$FFE4` | 15B | `main.asm` | `copyParentCwd` — gives a new child slot (X) the spawner's cwd snapshot (`taskCwdLo/Hi`), called from `spawnCore` for dynamic and thread children; `$FFE5` is 1B free |
 | `$FFE6-$FFE8` | 3B | `main.asm` | **`kLibHold`** — *not* a library entry, it is library-system machinery, so it keeps its own `.pc = $FFE6` anchor at the far end of the pocket. ⚠️ The `$FF7E` block and this stub must stay the **last thing assembled**: a `.pc` moves the location counter, and anything emitted after it continues past `$FFFF` |
 | `$FFE9-$FFF5` | 13B | `kernel.asm` | `gfxSurfPrep`'s tail — the cursorRow/cursorOn stores, reached by `jmp` from `$CD5C` |
 | `$FFF6-$FFF8` | 3B | `kernel.asm` | `kScrollRegionDown` entry stub (`jmp scrollRegionDown`) — the `$E000` table and the `$E107` vector headroom are both full, so a new entry takes the last free bytes of the band. **1B free at `$FFF9`** |
@@ -689,8 +689,9 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 312
 | `$EFF4-$EFF7` | 4B | Free — the end of `gfx.inc`, below the pinned `blitChar` (`$EFF8`) |
 | `$FAB3-$FC3E` | 396B | The chain tail: `spriteCommit` (`sprite-commit.inc`, `$FAB3-$FB1B`), the REU font helpers (`font-help.inc`, `$FB1C-$FB89`), the raster splits (`frame-split.inc`, `$FB8A-$FC3B`), then **3B free at `$FC3C-$FC3E`**, the code chain's growth room below the `$FC3F` gfx scratch pin |
 | `$FFE9-$FFF8` | 16B | `gfxSurfPrep`'s tail (the cursorRow/cursorOn stores, `jmp`ed to from `$CD5C`) then the `kScrollRegionDown` entry stub (`$FFF6-$FFF8`); 1B free at `$FFF9`, below the vectors |
-| `$FFD6-$FFE5` | 16B | Free — after the frame state (`$FFA5-$FFD5`), below `kLibHold` (`$FFE6`) |
-| **Total (fixed headroom)** | **<!-- BEGIN GENERATED:kernel.free_b_summary -->273B across 34 pockets<!-- END GENERATED:kernel.free_b_summary -->**, plus 69B of band spares in the `$E11A` band (reusable in place, not counted) | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 94 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 51 + `sprFrameDma` 84 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
+| `$FFD6-$FFE4` | 15B | `main.asm` | `copyParentCwd` — child cwd inheritance helper used by `spawnCore` |
+| `$FFE5` | 1B | Free — between `copyParentCwd` and `kLibHold` (`$FFE6`) |
+| **Total (fixed headroom)** | **<!-- BEGIN GENERATED:kernel.free_b_summary -->167B across 34 pockets<!-- END GENERATED:kernel.free_b_summary -->**, plus 69B of band spares in the `$E11A` band (reusable in place, not counted) | ⚠️ This EXCLUDES the **512B of sprite slots (8 × 64B)**, which `verify-map.ps1` carves out because the map cannot show them. The sprite feature occupies **~1.1KB** in total: those 512B of fixed slots plus the code (`sprInstall` 94 + `warmSpriteReset` 34 + the helpers 48 + `kSpriteCollide`/`clearSlotSprite` 51 + `sprFrameDma` 84 + `spriteCommit` 105), the five entry stubs, the 71-byte per-task state block and the per-task REU blocks. `tools/verify-map.ps1` pins this total and the pocket count (its `-ExpectTotal` / `-ExpectPockets` defaults) and recomputes the runs from the build map, so the map stays the authority. Keep the free runs as long, clean runs rather than splitting them: every reader of this table budgets from the total |
 
 Usable beyond the fixed headroom:
 
@@ -716,17 +717,18 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 | `fswrite.lib` | 2,046 B | 8 | 2 B |
 | `gfx.lib` | 6,314 B | 25 | 86 B |
 | `fp.lib` | 1,969 B | 8 | 79 B |
-| `string.lib` | 1,172 B | 5 | 108 B |
+| `string.lib` | 1,189 B | 5 | 91 B |
 | `sid.lib` | 4,350 B | 17 | 2 B |
 | `ipc.lib` | 1,132 B | 5 | 148 B |
 | `sprite.lib` | 230 B | 1 | 26 B |
 | `mouse.lib` | 251 B | 1 | 5 B |
-| `fsread.lib` | 413 B | 2 | 99 B |
+| `fsread.lib` | 436 B | 2 | 76 B |
 | `joy.lib` | 99 B | 1 | 157 B |
 | `screen.lib` | 247 B | 1 | 9 B |
 | `sprmult.lib` | 1,474 B | 6 | 62 B |
 | `overlay.lib` | 1,048 B | 5 | 232 B |
 | `stdio.lib` | 1,530 B | 6 | 6 B |
+| `dir.lib` | 3,292 B | 13 | 36 B |
 <!-- END GENERATED:library.pool_table -->
 
 A task's live footprint is its own code plus whichever of these it holds while it runs — the

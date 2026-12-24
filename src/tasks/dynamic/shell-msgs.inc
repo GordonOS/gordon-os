@@ -6,7 +6,7 @@
 //  image holds it as `shell.msg`, one S_MSG_SLOT-byte record per index, in
 //  this order, each NUL terminated. shellMsg DMAs one record into its
 //  buffer and prints that, so a message costs no code page at all.
-.const S_MSG_COUNT = 37
+.const S_MSG_COUNT = 39
 .const S_MSG_SLOT = 32
 .const S_HELP1          = 0
 .const S_HELP2          = 1
@@ -45,6 +45,8 @@
 .const S_POOL_MALLOC    = 34
 .const S_POOL_LIB       = 35
 .const S_PRESS_KEY      = 36
+.const S_NO_SCREEN      = 37
+.const S_NOT_FOUND      = 38
 
 // The longest message, for the buffer beside it in shell.inc: a slot is
 // read whole, so this only has to be checked against S_MSG_SLOT.

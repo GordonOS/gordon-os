@@ -312,7 +312,8 @@ slibNtDigit:
 //  kReadString -- the line editor (call 30, string.lib's 8th entry)
 // ==========================================
 //  Input:  kPtr = the caller's buffer (maxLen + 1 bytes), X = maxLen, and
-//          bit 7 of X asks for the LINE-EDITOR KEYS: CRSR-up ($85, the caller's
+//          the cursor's column at entry is the line's start column (a prompt
+//          prefix, if the caller printed one); bit 7 of X asks for the LINE-EDITOR KEYS: CRSR-up ($85, the caller's
 //          older line), CRSR-down ($84, its newer line), the left-arrow key ($1F,
 //          complete) and RUN/STOP ($83, break) leave the routine at once with C=1 and
 //          A = 1, 2, 3 or 4 instead of editing, so the caller can walk its own
@@ -348,6 +349,10 @@ slrGo:
     sta readStrPos              // position = 0
     jsr kGetCursor              // X=col, Y=row
     sty readStrStartRow         // save start row for HOME
+    txa
+    and #$3f                    // start column: the prompt prefix ends here
+    ora readStrMode             // keep bit 7 (the line-editor keys flag)
+    sta readStrMode
 slrLoop:
     ldy curTask
     cpy kbFocus
@@ -417,12 +422,12 @@ slrEraseStore:
 slrNotHome:
     cmp #$84; bne slrNotDown
     ldx readStrMode
-    bne slrReqNewer             // CRSR-down in the mode: the caller's newer line
+    bmi slrReqNewer             // CRSR-down in the mode: the caller's newer line
     jmp slrNoop                 // CRSR-down -- no-op
 slrNotDown:
     cmp #$85; bne slrNotUp
     ldx readStrMode
-    bne slrReqOlder             // CRSR-up in the mode: the caller's older line
+    bmi slrReqOlder             // CRSR-up in the mode: the caller's older line
     jmp slrNoop                 // CRSR-up -- no-op
 slrNotUp:
     cmp #$86; bne slrNotRight; jmp slrRight // ->
@@ -431,11 +436,11 @@ slrNotRight:
 slrNotLeft:
     cmp #$1f; bne slrNotComp    // <- (the left-arrow key): complete
     ldx readStrMode
-    bne slrReqComp
+    bmi slrReqComp
 slrNotComp:
     cmp #$83; bne slrNotStop    // RUN/STOP: break
     ldx readStrMode
-    bne slrReqStop
+    bmi slrReqStop
 slrNotStop:
     // existing dispatch
     cmp #$81; bne slrNotRet; jmp slrReturn  // RETURN
@@ -495,7 +500,9 @@ slrRequest:
 // --- slrHome -- move cursor to start of input ---
 slrHome:
     lda #0; sta readStrPos
-    ldx #0
+    lda readStrMode
+    and #$3f
+    tax
     ldy readStrStartRow
     jsr kSetCursor
     jmp slrNoop                 // blink reset, next key
@@ -635,10 +642,13 @@ slrPcRts:
     rts
 
 // --- slrCurToPos -- put the cursor on the cell of readStrPos ---
-//  The line starts at column 0 of readStrStartRow (HOME's assumption too).
+//  The line starts at the entry column (saved in readStrMode's low bits:
+//  the shell's prompt prefix ends there; 0 for an unprefixed prompt).
 //  Clobbers A, X, Y.
 slrCurToPos:
-    ldx #0
+    lda readStrMode
+    and #$3f
+    tax
     ldy readStrStartRow
     jsr kSetCursor              // cursor to start of input
     ldy readStrPos; beq slrCtpDone
@@ -679,8 +689,8 @@ slrTermDone:
 // --- slrEnter -- the line's start: a fresh line, or the one left unfinished ---
 //  In:  X = maxLen (bit 7 = the line-editor keys are wanted), kPtr = the caller's
 //       buffer (kReadString's contract)
-//  Out: fresh line -> readStrMax = X without bit 7, readStrMode = bit 7, readStrLost
-//       = 0, returns into slrGo
+//  Out: fresh line -> readStrMax = X without bit 7, readStrMode = bit 7
+//       | start column (set by slrGo), readStrLost = 0, returns into slrGo
 //       resumed    -> readStrLost = 0, continues at slrLoop with the line as it was
 //       (the mode is the one the fresh call stored: same caller, same buffer)
 //  Clobbers A

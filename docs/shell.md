@@ -20,8 +20,7 @@ commands. Type a command and press RETURN.
 
 `help`, `cls`, `run`, `view`, `exit`, `print`, `runbatch`, `ver`, `me`, `wait`.
 
-`pool`, `fsinfo` and `alias` are `.com` command tasks; they run on the shell's
-shared screen and return to the prompt like any other command task.
+Command tasks such as `pool`, `fsinfo`, `alias` and the directory commands are `.com` tasks; they run on the shell's shared screen and return to the prompt like any other command task.
 
 - `run <name>` loads a `.tsk` task from the REU FS and returns to the prompt.
 - `runbatch <name>` runs a `.bat` file line by line.
@@ -33,17 +32,53 @@ shared screen and return to the prompt like any other command task.
 Other commands are `.com` tasks on the REU FS; the shell loads the first word,
 waits for it to finish, then prompts again. Examples: `ps`, `dir`, `time`,
 `kill`, `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum`, `attrib`,
-`compact`, `crash`, `poolchk`, `fstest`, `ipctest`, `ws`, and the moved shell
-commands `pool`, `fsinfo` and `alias`. `pool` shows pool pages, allocation rows
-and totals.
+`compact`, `crash`, `poolchk`, `fstest`, `ipctest`, `ws`, the directory
+commands `mkdir`, `rmdir`, `cd`, `pwd` and `setpath`, and the shell support commands
+`pool`, `fsinfo` and `alias`. `pool` shows pool pages, allocation rows and totals.
+`mkdir <path>` creates a directory, `rmdir <path>` removes an empty one,
+`cd <path>` changes the current directory and `pwd` prints its path from the
+root. Directory paths use `/` between 1–11 character components and may be
+rooted with a leading `/` or relative to the current directory. `dir` lists the
+current directory by default or the named directory. `del`, `copy`, `rename`
+and `attrib` accept path operands; mutations resolve relative to the current
+directory or an explicit `/` path and never search other directories for a
+bare name. Path components `.` and `..` mean the current and parent
+directories; `dir` lists virtual `.` and `..` rows when listing a
+subdirectory. Reading commands (`type`, `more`, `hex`, `grep`, `wc`, `sum`) accept
+paths too and resolve bare names through the cwd and unique-basename fallback.
+`del` refuses directories (`rmdir` removes empty ones), `copy`
+refuses a directory source, and `rename` can move files and directories between
+existing parents (refusing duplicate names, read-only entries and moving a
+directory into itself or a descendant).
+
+Task/resource loaders and applications (`run`, `runbatch`, `edit`, `basic`,
+`prolog`, `musedit`, games, `setfont`, `banner`, libraries) still take bare
+names and use the resident flat lookup (first live match in directory slot
+order; cwd and `path.cfg` are not consulted). V1 refuses duplicate basenames
+globally, so there is normally one match. When saving a document, an in-place
+save keeps the file's folder, while a growing save or write-as creates the new
+file in the task cwd — the shell's cwd when the app started — so `cd` to the
+file's folder before running the app to keep it there (started from root it
+lands at root). BASIC saves `.bas` files under `/basic`. Hidden program work
+files stay at the root. `setpath` shows the search path, or
+replaces it with directories (`setpath <dir> ...`), adds (`setpath + <dir>`),
+removes (`setpath - <dir>`) or clears it (`setpath clear`); entries are
+canonicalized rooted paths stored in root `path.cfg`, and bare read lookups
+check the cwd, then those directories in order, then the unique-basename
+fallback. See [lib-dir.md](lib-dir.md) for the directory library and path rules.
 
 Commands display their output on the shell's shared screen. Missing external
 commands report `? no fs or not found` and return to the prompt.
 
 ## Editing, history and completion
 
-The prompt uses the kernel line editor: cursor keys move, DEL deletes, HOME and
-RUN/STOP work as described in [quick-start.md](quick-start.md). Up-arrow and
+The prompt shows the current directory before `>`, for example `/>` at the root
+or `/music>` after `cd music`; each shell instance has its own current
+directory, so its prompt and commands follow that directory while other shells
+keep theirs. The prompt uses the kernel line editor: cursor keys move, DEL
+deletes, HOME and RUN/STOP work as described in
+[quick-start.md](quick-start.md), with the line starting after the prompt
+prefix. The prefix is capped at 30 path characters (longer paths show `/>`). Up-arrow and
 down-arrow walk the last 16 non-empty command lines (kept in this shell slot's
 REU workspace); a repeated consecutive line is stored once. The left arrow
 completes the word under the cursor from the REU directory when exactly one
@@ -122,8 +157,8 @@ print $1 $2
 and prints `one two`.
 
 Conditionals, subroutines and variable assignment are not part of the shipped
-batch language; the interpreter is deliberately kept small. Existing
-`boot.bat` and batch files are unchanged and work as before.
+batch language; the interpreter is deliberately kept small. The shipped
+`boot.bat` and other batch files use this same syntax.
 
 ## Argument and wildcard rules
 

@@ -106,7 +106,7 @@ foreach ($t in @($manifest.tasks)) {
         Write-Error "tasks.json: '$($t.name)' has fsName '$($t.fsName)' ($($t.fsName.Length) chars) - the REU FS caps a filename at 11 characters"
         exit 1
     }
-    $tasks += @{ name = $t.fsName; file = "tasks-out/$bin" }
+    $tasks += @{ name = "gordonos/$($t.fsName)"; file = "tasks-out/$bin" }
     #  A task with overlays has its overlay files beside it: <stem>.ovl, then
     #  <stem>.ov1 .. for each further file (tools/gen-task-asm.ps1 writes them).
     if ($t.PSObject.Properties.Name -contains 'overlays' -and $t.overlays) {
@@ -115,7 +115,7 @@ foreach ($t in @($manifest.tasks)) {
         if ($t.overlays.PSObject.Properties.Name -contains 'files') { $nf = @($t.overlays.files).Count }
         for ($f = 0; $f -lt $nf; $f++) {
             $ext = if ($f -eq 0) { 'ovl' } else { "ov$f" }
-            $tasks += @{ name = "$stem.$ext"; file = "tasks-out/$($t.name).$ext" }
+            $tasks += @{ name = "gordonos/$stem.$ext"; file = "tasks-out/$($t.name).$ext" }
         }
     }
 }
@@ -124,49 +124,49 @@ foreach ($t in @($manifest.tasks)) {
 # next REU bank boundary by Seed-File when they would straddle one, so a glyph
 # never crosses a bank (and always takes reuDma8's single-transfer path).
 $assets = @(
-    @{ name = "gordon.fnt";  file = "charsets/gordon.fnt" },
-    @{ name = "prolog.fnt";  file = "charsets/prolog.fnt" },
-    @{ name = "c64uppr.fnt"; file = "charsets/c64uppr.fnt" },
-    @{ name = "c64low.fnt";  file = "charsets/c64low.fnt" },
-    @{ name = "ball.spr";    file = "assets/sprites/ball.spr" },
-    @{ name = "boat.spr";    file = "assets/sprites/boat.spr" },
-    @{ name = "gkball.spr";  file = "assets/sprites/gkball.spr" },
-    @{ name = "gkpad.spr";   file = "assets/sprites/gkpad.spr" },
-    @{ name = "godzi.spr";   file = "assets/sprites/godzi.spr" },
-    @{ name = "pointer.spr"; file = "assets/sprites/pointer.spr" },
-  @{ name = "dot.spr";     file = "assets/sprites/dot.spr" },
+    @{ name = "fonts/gordon.fnt";  file = "charsets/gordon.fnt" },
+    @{ name = "fonts/prolog.fnt";  file = "charsets/prolog.fnt" },
+    @{ name = "fonts/c64uppr.fnt"; file = "charsets/c64uppr.fnt" },
+    @{ name = "fonts/c64low.fnt";  file = "charsets/c64low.fnt" },
+    @{ name = "pics/ball.spr";    file = "assets/sprites/ball.spr" },
+    @{ name = "pics/boat.spr";    file = "assets/sprites/boat.spr" },
+    @{ name = "pics/gkball.spr";  file = "assets/sprites/gkball.spr" },
+    @{ name = "pics/gkpad.spr";   file = "assets/sprites/gkpad.spr" },
+    @{ name = "pics/godzi.spr";   file = "assets/sprites/godzi.spr" },
+    @{ name = "pics/pointer.spr"; file = "assets/sprites/pointer.spr" },
+  @{ name = "pics/dot.spr";     file = "assets/sprites/dot.spr" },
     # .pic pictures, written by tools/img2pic.py from the matching -src.png.
-    @{ name = "hires.pic";   file = "assets/pics/hires.pic" },
-    @{ name = "mc.pic";      file = "assets/pics/mc.pic" },
-    @{ name = "alf.pic";     file = "assets/pics/alf.pic" },
-    @{ name = "alfgs.pic";   file = "assets/pics/alfgs.pic" },
+    @{ name = "pics/hires.pic";   file = "assets/pics/hires.pic" },
+    @{ name = "pics/mc.pic";      file = "assets/pics/mc.pic" },
+    @{ name = "pics/alf.pic";     file = "assets/pics/alf.pic" },
+    @{ name = "pics/alfgs.pic";   file = "assets/pics/alfgs.pic" },
     # the pan demo's 640 x 200 test pattern, written by tools/gen-pan-pattern.py
-    @{ name = "pan.wid";     file = "assets/gfx/pan.wid" },
+    @{ name = "pics/pan.wid";     file = "assets/gfx/pan.wid" },
     # grpaint's UI band, written by tools/gen-ui.py from assets/ui/gpui.txt: the
     # palette and the tools as the band's own 640 pixel bytes + 80 matrix bytes, so
     # the task reads the UI instead of holding a picture of it. ONE FILE PER MODE --
     # the MODE tile's face differs between them, and only the MC band carries the
     # four palette-slot chips.
-    @{ name = "gpui.bin";    file = "assets/ui/gpui.bin" },
-    @{ name = "gpuimc.bin"; file = "assets/ui/gpuimc.bin" },
+    @{ name = "pics/gpui.bin";    file = "assets/ui/gpui.bin" },
+    @{ name = "pics/gpuimc.bin"; file = "assets/ui/gpuimc.bin" },
     # musedit's printed text, written by tools/gen-musedit-msgs.py from
     # assets/ui/musedit-msgs.txt: one 64-byte record per message, so the task reads
     # a string instead of holding it, and its messages cost it no code page. The
     # command mnemonics follow the slots in a four-byte-field block of their own
     # (assets/ui/musedit-mnems.txt), with the same effect on the grid.
-    @{ name = "msgs";        file = "assets/ui/musedit-msgs.bin" },
+    @{ name = "gordonos/msgs";        file = "assets/ui/musedit-msgs.bin" },
     # The shell's printed text, written by tools/gen-shell-msgs.py from
     # assets/ui/shell-msgs.txt: one 32-byte record per message. The shell is
     # resident almost all the time, so its text is four pool pages it does not pay
     # for -- and the messages that describe a broken filesystem stay in the task,
     # because this file would be the thing that failed.
-    @{ name = "shell.msg";   file = "assets/ui/shell-msgs.bin" },
+    @{ name = "gordonos/shell.msg";   file = "assets/ui/shell-msgs.bin" },
     # BASIC's printed text, written by tools/gen-basic-msgs.py from
     # assets/ui/basic-msgs.txt: one 32-byte record per message -- the error
     # messages, the prompts, the sign-on and its SAVE/LOAD replies -- read only when
     # one is printed, so they cost basic's code image nothing.
-    @{ name = "basic.msg";   file = "assets/ui/basic-msgs.bin" },
-    @{ name = "manual.txt"; file = "assets/manual.txt" }
+    @{ name = "gordonos/basic.msg";   file = "assets/ui/basic-msgs.bin" },
+    @{ name = "docs/manual.txt"; file = "assets/manual.txt" }
 )
 
 # --- regenerate the generated artefacts from the sources on disk ---
@@ -185,6 +185,7 @@ $imageSize = $ReuSizeKb * 1024
 $img = New-Object byte[] $imageSize
 
 # --- format: directory is already zero; write slot 0 ---
+$img[$DirBase + 0]  = 2                       # format version 2 (directories)
 $img[$DirBase + 1]  = $Signature
 $img[$DirBase + 17] = 0                       # nextFreeOffset lo
 $img[$DirBase + 18] = 0                       # nextFreeOffset mid
@@ -207,7 +208,65 @@ $img[$DirBase + 22] = ($cap -shr 16) -band 0xFF
 # boot script, the banners, the film chunks -- cannot be deleted by accident.
 # The tunes (*.mus/*.str) stay writable: musedit saves over them. `attrib`
 # on the machine is how a user sets or clears the bit afterwards.
+function Write-EntryName([int]$e, [string]$name) {
+    $chars = $name.ToCharArray()
+    for ($i = 0; $i -lt 16; $i++) {
+        $img[$e + 1 + $i] = 0x20
+        if ($i -lt $chars.Length) {
+            $c = [int]$chars[$i]
+            if ($c -ge 97 -and $c -le 122) { $c -= 96 }
+            elseif ($c -eq 91) { $c = 0x1B }
+            elseif ($c -eq 93) { $c = 0x1D }
+            elseif ($c -eq 94) { $c = 0x1E }
+            $img[$e + 1 + $i] = $c
+        }
+    }
+}
+
+# Ensure-Dir creates missing path components before a seeded file; directories
+# are entries with flag bit 4 and parent slot at +22..+23.
+function Ensure-Dir([string]$dirPath, [int]$parentSlot = 0) {
+    if (-not $dirPath) { return 0 }
+    if ($script:dirs.ContainsKey($dirPath)) { return $script:dirs[$dirPath] }
+    $slash = $dirPath.LastIndexOf('/')
+    if ($slash -ge 0) {
+        $parentPath = $dirPath.Substring(0, $slash)
+        $leaf = $dirPath.Substring($slash + 1)
+        $parentSlot = Ensure-Dir $parentPath 0
+    } else {
+        $leaf = $dirPath
+    }
+    if ($leaf.Length -lt 1 -or $leaf.Length -gt 11) {
+        Write-Error "dirname '$leaf' must be 1-11 characters"
+        exit 1
+    }
+    if ($script:slot -ge $DirEntries) {
+        Write-Error "seed directories exceed the FS directory"
+        exit 1
+    }
+    $slot = $script:slot
+    $e = $DirBase + $slot * $DirEntrySz
+    $img[$e] = 0x10
+    Write-EntryName $e $leaf
+    $img[$e + 17] = 0; $img[$e + 18] = 0; $img[$e + 19] = 0
+    $img[$e + 20] = 0; $img[$e + 21] = 0
+    $img[$e + 22] = $parentSlot -band 0xFF
+    $img[$e + 23] = ($parentSlot -shr 8) -band 0xFF
+    $script:slot++
+    $script:dirs[$dirPath] = $slot
+    return $slot
+}
+
 function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $false, [switch]$ReadOnly, [switch]$Hidden) {
+    $parts = $entryName -split '/'
+    foreach ($part in $parts) {
+        if ($part.Length -lt 1 -or $part.Length -gt 11) {
+            Write-Error "FS path component '$part' must be 1-11 characters"
+            exit 1
+        }
+    }
+    $leafName = $parts[-1]
+    $parentSlot = if ($parts.Count -gt 1) { Ensure-Dir (($parts[0..($parts.Count - 2)]) -join '/') 0 } else { 0 }
     $size = $dataBytes.Length
     if ($noSplit) {
         # REU banks are at absolute addresses; file offsets are relative to the
@@ -233,31 +292,22 @@ function Seed-File([string]$entryName, [byte[]]$dataBytes, [bool]$noSplit = $fal
     # directory entry
     $e = $DirBase + $script:slot * $DirEntrySz
     $img[$e] = (& { if ($ReadOnly) { 0x40 } else { 0 } }) -bor (& { if ($Hidden) { 0x20 } else { 0 } })  # flags: bit 6 = read-only, bit 5 = hidden
-    # screen-code encode the name, space-padded to 16 (lowercase a-z ->
-    # $01-$1A; uppercase A-Z -> $41-$5A; digits and '.' stay as-is)
-    $nameChars = $entryName.ToCharArray()
-    for ($i = 0; $i -lt 16; $i++) {
-        $img[$e + 1 + $i] = 0x20               # space pad
-        if ($i -lt $nameChars.Length) {
-            $c = [int]$nameChars[$i]
-            if ($c -ge 97 -and $c -le 122) { $c -= 96 }
-            elseif ($c -eq 91) { $c = 0x1B }    # [ ] ^ use the C64 glyph codes
-            elseif ($c -eq 93) { $c = 0x1D }
-            elseif ($c -eq 94) { $c = 0x1E }
-            $img[$e + 1 + $i] = $c
-        }
-    }
+    Write-EntryName $e $leafName
     $img[$e + 17] = $script:offset -band 0xFF
     $img[$e + 18] = ($script:offset -shr 8) -band 0xFF
     $img[$e + 19] = ($script:offset -shr 16) -band 0xFF
     $img[$e + 20] = $size -band 0xFF
     $img[$e + 21] = ($size -shr 8) -band 0xFF
+    $img[$e + 22] = $parentSlot -band 0xFF
+    $img[$e + 23] = ($parentSlot -shr 8) -band 0xFF
+    for ($i = 24; $i -lt 32; $i++) { $img[$e + $i] = 0 }
     $script:offset += $size
     $script:slot++
 }
 
 $offset = 0
 $slot = 1
+$dirs = @{}
 # Where each batch's `speed` declaration lands in the image, so the real-time
 # image can be written from the same buffer at the end (see there).
 $speedSpots = @()
@@ -316,7 +366,7 @@ foreach ($bat in $batFiles) {
         $batBytes.Add(0x0D)      # CR - display separator
         $batBytes.Add(0x00)      # NUL - runbatch line terminator
     }
-    Seed-File $bat.Name $batBytes.ToArray() -ReadOnly
+    Seed-File "gordonos/$($bat.Name)" $batBytes.ToArray() -ReadOnly
 }
 
 # --- seed every *.pl file from src/prolog/ ---
@@ -355,7 +405,7 @@ foreach ($pl in $plFiles) {
         $plBytes.Add(0x0D)
         $plBytes.Add(0x00)
     }
-    Seed-File $pl.Name $plBytes.ToArray() -ReadOnly
+    Seed-File "prolog/$($pl.Name)" $plBytes.ToArray() -ReadOnly
 }
 
 # --- seed every *.bnr file from src/banners/ ---
@@ -368,8 +418,15 @@ if (Test-Path $bannerDir) {
     $bnrFiles = @(Get-ChildItem -Path $bannerDir -Filter *.bnr | Sort-Object Name)
 }
 foreach ($bnr in $bnrFiles) {
-    Seed-File $bnr.Name ([IO.File]::ReadAllBytes($bnr.FullName)) -ReadOnly
+    Seed-File "pics/$($bnr.Name)" ([IO.File]::ReadAllBytes($bnr.FullName)) -ReadOnly
 }
+
+# --- root PATH environment file ---
+# The search path is plain ASCII, one directory path per line; missing
+# directories are ignored until the asset folders exist.
+$pathCfg = "/gordonos`n/music`n/pics`n/fonts`n/anim`n/prolog`n/basic`n/docs`n"
+$pathCfg = $pathCfg.PadRight(128, ' ')
+Seed-File "path.cfg" ([Text.Encoding]::ASCII.GetBytes($pathCfg))
 
 # --- seed every *.bas file from src/corpus/ ---
 # Tokenized Gordon Basic programs for the REU-backed-BASIC corpus.
@@ -381,7 +438,7 @@ if (Test-Path $corpusDir) {
     $basFiles = @(Get-ChildItem -Path $corpusDir -Filter *.bas | Sort-Object Name)
 }
 foreach ($bas in $basFiles) {
-    Seed-File $bas.Name ([IO.File]::ReadAllBytes($bas.FullName)) -ReadOnly
+    Seed-File "basic/$($bas.Name)" ([IO.File]::ReadAllBytes($bas.FullName)) -ReadOnly
 }
 
 # --- seed every *.mus and *.str file from music/ ---
@@ -399,7 +456,7 @@ if (Test-Path $musDir) {
                   Sort-Object Name)
 }
 foreach ($mus in $musFiles) {
-    Seed-File $mus.Name ([IO.File]::ReadAllBytes($mus.FullName))
+    Seed-File "music/$($mus.Name)" ([IO.File]::ReadAllBytes($mus.FullName))
 }
 
 # --- seed the animation films from assets/anim/ ---
@@ -423,7 +480,7 @@ foreach ($a in $animFiles) {
         Write-Error "assets/anim: '$($a.Name)' is $($a.Name.Length) characters - the REU FS caps a filename at 11"
         exit 1
     }
-    Seed-File $a.Name ([IO.File]::ReadAllBytes($a.FullName)) -ReadOnly
+    Seed-File "anim/$($a.Name)" ([IO.File]::ReadAllBytes($a.FullName)) -ReadOnly
 }
 
 # --- bank-crossing test asset for the `fstest` task ---------------------
@@ -446,7 +503,7 @@ for ($i = 0; $i -lt $crossSize; $i++) { $crossBytes[$i] = [byte]($i -band 0xFF) 
 $crossBank = ([math]::Floor($offset / 65536) + 1) * 65536
 $crossAt   = $crossBank + 0x1FF8
 if ($crossAt -gt $offset) { $offset = $crossAt }
-Seed-File "fscross.bin" $crossBytes -ReadOnly
+Seed-File "gordonos/fscross.bin" $crossBytes -ReadOnly
 Write-Host ("Seeded fscross.bin at " + $crossAt + " (its test window starts " + (0x1000).ToString() + " bytes in and spans the bank wrap at " + ($crossBank + 0x3000) + ") for the fstest self-test")
 
 # --- build stamp --------------------------------------------------------
@@ -480,7 +537,7 @@ if ($mapBytes.Count -gt 96) {
     Write-Error "charsets/fonts.map: $($mapBytes.Count) bytes of lines; edit reads the first 96"
     exit 1
 }
-Seed-File "fonts.map" $mapBytes.ToArray() -ReadOnly -Hidden
+Seed-File "fonts/fonts.map" $mapBytes.ToArray() -ReadOnly -Hidden
 
 $buildStamp = [DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss.fff")
 Seed-File "buildid" ([Text.Encoding]::ASCII.GetBytes($buildStamp)) -ReadOnly

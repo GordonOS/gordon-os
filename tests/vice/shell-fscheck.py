@@ -68,15 +68,24 @@ def run(image, tag):
 healthy = work / "healthy.bin"
 shutil.copyfile(a.image, healthy)
 img = reufs.ReuImage(healthy)
-victim = img.find("basic.tsk") or img.entries()[0]
-img.delete(victim.name)
+victim = img.find("/gordonos/basic.tsk") or img.entries()[0]
+victim_path = img._entry_name(victim)
+img.delete(victim_path, force=True)
+try:
+    img.mkdir("music")
+except reufs.FsError:
+    pass
+img.put("music/song", b"1234567", overwrite=True)
+img.mkdir("gone")
+img.rmdir("gone")
 img.save()
-want_files = len(img.entries())
-want_dead = sum(1 for e in img.entries(include_deleted=True) if e.deleted and e.size)
+want_files = len(img.entries())               # live files + live directories
+want_dead = sum(1 for slot in range(1, reufs.SLOT_COUNT)
+                if img.data[reufs.DIR_BASE + slot * reufs.ENTRY_SIZE] & 0x80)
 want_reclaim = img.next_free - sum(e.size for e in img.entries())
 before = fs_region(healthy)
 print("healthy image: deleted %s, expecting %d files, %d deleted, $%06x reclaimable"
-      % (victim.name, want_files, want_dead, want_reclaim), flush=True)
+      % (victim_path, want_files, want_dead, want_reclaim), flush=True)
 
 lines, left = run(healthy, "healthy")
 text = " | ".join(lines[-4:])
@@ -90,7 +99,7 @@ check("left the filesystem byte-identical", left == before)
 corrupt = work / "corrupt.bin"
 shutil.copyfile(healthy, corrupt)
 img = reufs.ReuImage(corrupt)
-bad = img.corrupt_offset(img.entries()[-1].name, 0)
+bad = img.corrupt_offset("music/song", 0)
 img.save()
 before = fs_region(corrupt)
 print("corrupt image: %s moved to offset 0 (slot %d)" % (bad.name, bad.slot), flush=True)

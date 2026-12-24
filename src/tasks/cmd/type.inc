@@ -25,7 +25,8 @@
 .const TYPE_CUR  = 90          // 2 bytes: print byte cursor
 .const TYPE_PEND = 92          // 1 byte:  CR deferred across a window edge
 .const TYPE_OFF2 = 93          // 1 byte:  file FS data offset hi
-.const TYPE_SLOTHI = 94        // 1 byte:  directory scan slot hi
+.const TYPE_SLOTHI = 94        // 1 byte:  directory scan slot hi (unused)
+.const TYPE_REC    = 95        // 5 bytes: kDirOpenPath record
 
 type:
     // owner = taskParent[own slot] (the shell)
@@ -51,7 +52,7 @@ tyScr:
     jsr kNewline; jsr kNewline
     jmp tyExit
 tyFs:
-    // srcPtr = filename in cmdArgsBuf (skip spaces, cap 11 chars)
+    // copy the first argument token into TYPE_WIN (path up to 31 chars)
     ldy #0
 tySkSp:
     lda cmdArgsBuf,y
@@ -69,81 +70,77 @@ tyName:
     sta srcPtr
     lda #>cmdArgsBuf
     adc #0
-    sta srcPtr+1                // srcPtr = name start
-    ldy #0
-tyLenLp:
-    lda (srcPtr),y
-    beq tyHave
-    cmp #$20
-    beq tyHave                  // trailing spaces
-    iny
-    cpy #11
-    bcc tyLenLp
-tyHave:
-    lda #0
-    sta (srcPtr),y              // null-terminate (trims trailing spaces)
-    // directory scan -- kPtr = entry-name buffer (reuse the window)
-    ldy #TYPE_SLOT
-    lda #1
-    sta (dataPtr),y
-    ldy #TYPE_SLOTHI
-    lda #0
-    sta (dataPtr),y
-tyScan:
-    ldy #TYPE_SLOTHI
-    lda (dataPtr),y
-    cmp #2
-    bne tyScanGo
-    jmp tyNotFound              // exhausted (idx == 512): not found
-tyScanGo:
-    lda dataPtr; clc; adc #TYPE_WIN; sta kPtr
-    lda dataPtr+1; adc #0; sta kPtr+1
-    ldy #TYPE_SLOTHI
-    lda (dataPtr),y
-    tax                         // X = slot hi
-    ldy #TYPE_SLOT
-    lda (dataPtr),y             // A = slot lo
-    jsr kReuDirEntry
-    bcs tyNext                  // empty/deleted slot
-    ldy #0
-tyCmpLp:
-    lda (kPtr),y
-    cmp (srcPtr),y
-    bne tyNext
-    cmp #0
-    beq tyFound                 // both terminated -- match
-    iny
-    cpy #12
-    bcc tyCmpLp
-tyFound:
-    // stash size + offset (kReuDirEntry outputs; prints clobber kArg)
-    ldy #TYPE_SIZE
-    lda kArg
-    sta (dataPtr),y
-    iny
-    lda kArg+1
-    sta (dataPtr),y
-    ldy #TYPE_OFF
-    lda kArg+3
-    sta (dataPtr),y
-    iny
-    lda kArg+4
-    sta (dataPtr),y
-    ldy #TYPE_OFF2
-    lda kArg+5
-    sta (dataPtr),y
-    jmp tyRun
-tyNext:
-    ldy #TYPE_SLOT
-    lda (dataPtr),y
+    sta srcPtr+1                // srcPtr = token start
+    lda dataPtr
     clc
-    adc #1
-    sta (dataPtr),y
-    ldy #TYPE_SLOTHI
-    lda (dataPtr),y
+    adc #TYPE_WIN
+    sta kPtr
+    lda dataPtr+1
     adc #0
+    sta kPtr+1
+    ldy #0
+tyCopy:
+    lda (srcPtr),y
+    beq tyCopyDone
+    cmp #$20
+    beq tyCopyDone              // trailing spaces
+    cpy #31
+    bcc tyCopyStore
+    jmp tyBad                   // path longer than 31 chars
+tyCopyStore:
+    sta (kPtr),y
+    iny
+    bne tyCopy
+tyCopyDone:
+    lda #0
+    sta (kPtr),y
+    // resolve the explicit/cwd path through dir.lib -> record at TYPE_REC
+    lda dataPtr
+    clc
+    adc #TYPE_WIN
+    sta kArg
+    lda dataPtr+1
+    adc #0
+    sta kArg+1
+    lda dataPtr
+    clc
+    adc #TYPE_REC
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    jsr kDirOpenPath
+    bcc tyOpened
+    jmp tyNotFound
+tyOpened:
+    // copy the record into the streaming fields
+    lda dataPtr
+    clc
+    adc #TYPE_REC
+    sta kPtr
+    lda dataPtr+1
+    adc #0
+    sta kPtr+1
+    ldy #0
+    lda (kPtr),y
+    ldy #TYPE_SIZE
     sta (dataPtr),y
-    jmp tyScan
+    ldy #1
+    lda (kPtr),y
+    ldy #TYPE_SIZE+1
+    sta (dataPtr),y
+    ldy #2
+    lda (kPtr),y
+    ldy #TYPE_OFF
+    sta (dataPtr),y
+    ldy #3
+    lda (kPtr),y
+    ldy #TYPE_OFF+1
+    sta (dataPtr),y
+    ldy #4
+    lda (kPtr),y
+    ldy #TYPE_OFF2
+    sta (dataPtr),y
 tyRun:
     ldy #TYPE_POS
     lda #0

@@ -57,13 +57,14 @@ EXPECT = {
     "csprdm2": ["SPRITE", "STDIO"],
     "covl":    ["SCREEN", "OVERLAY", "STDIO"],
     "cthread": ["SCREEN", "STDIO"],
-    "more":    ["SCREEN", "FSREAD", "STDIO"],
-    "hex":     ["SCREEN", "FSREAD", "STDIO"],
-    "grep":    ["SCREEN", "FSREAD", "STDIO"],
-    "wc":      ["SCREEN", "FSREAD", "STDIO"],
-    "sum":     ["SCREEN", "FSREAD", "STDIO"],
-    "manual":  ["SCREEN", "FSREAD", "STDIO"],
+    "more":    ["SCREEN", "FSREAD", "DIR", "STDIO"],
+    "hex":     ["SCREEN", "FSREAD", "DIR", "STDIO"],
+    "grep":    ["SCREEN", "FSREAD", "DIR", "STDIO"],
+    "wc":      ["SCREEN", "FSREAD", "DIR", "STDIO"],
+    "sum":     ["SCREEN", "FSREAD", "DIR", "STDIO"],
+    "manual":  ["SCREEN", "FSREAD", "DIR", "STDIO"],
     "alias":   ["SCREEN", "FSREAD", "FSWRITE", "STDIO"],
+    "setpath": ["SCREEN", "FSREAD", "FSWRITE", "DIR", "STDIO"],
 }
 
 seen = 0
@@ -83,9 +84,9 @@ for name, want in sorted(EXPECT.items()):
     seen |= mask
 
 all_libs = 0
-for bit in LIB.values():
+for name, bit in LIB.items():
     all_libs |= bit
-check("every library GordonOS offers has a C demo that carries its bit",
+check("every C-bindable library GordonOS offers has a C demo that carries its bit",
       seen == all_libs, "seen %04X all %04X" % (seen, all_libs))
 
 check("the manifest declares no `libraries` list for a C task, so the masks are derived",

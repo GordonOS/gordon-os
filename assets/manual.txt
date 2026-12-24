@@ -17,50 +17,100 @@ wait            wait for a keypress
 Commands
 --------
 ps              list tasks
-fsinfo          filesystem summary
+time [hhmmss [am|pm]]  show or set the CIA TOD clock
+kill <id>       terminate a task (cascades to thread children)
+pause <id>      suspend a task
+resume <id>     resume a paused task
+prio <id> <0-5> set task priority (0 = paused)
 pool            pool allocations, usage and free pages
+fsinfo          filesystem summary (files, dirs, deleted)
 alias [n=v]     list aliases or edit shell.cfg (name=value)
-dir [pattern]   list files (/w wide, /h hidden, /p paged)
-type <file>     stream a text file
-more <file>     page a text file (q quits)
-hex <file> [start [len]]  hex dump
-grep <pat> <file>         search text lines
-wc <file>       count lines, words and bytes
-sum <file>      CRC-16/CCITT checksum
-format          format the filesystem
-del <pattern>   delete files
-copy <src> <dst> copy a file
-rename <old> <new> rename a file
-attrib <pattern> show or set read-only/hidden flags
-compact [check] compact the filesystem
-crash           show and clear the pending BRK record
-poolchk         audit the pool bitmap against kernel tables
-fstest          filesystem bank-boundary self-test
-ipctest         IPC self-test
-ws              per-task REU workspace self-test
-mouse [1351|off] select the pointer device
-speed <percent> set machine speed compensation
+dir [/w|/p|/h] [path] [pat]  list a directory; subdirectories show . and ..
+mkdir <path>    create a directory (parent must exist)
+rmdir <path>    remove an empty directory (refuses cwd/non-empty)
+cd <path>       change the current directory
+pwd             print the current directory path
+setpath         show path.cfg search path
+setpath <dir>... replace the search path
+setpath + <dir> add a directory; setpath - <dir> removes one
+setpath clear   empty the search path
+type <path>     stream a text file
+more <path>     page a text file (q quits)
+hex <path> [start [len]]  hex dump
+grep <pat> <path>         search text lines
+wc <path>       count lines, words and bytes
+sum <path>      CRC-16/CCITT checksum
+manual          page this manual (q quits)
+format          format the filesystem (erases everything)
+del <path|pat>  delete files (directories refused)
+copy <src> <dst> copy a file (paths allowed)
+rename <old> <new> rename or move a file or directory
+attrib [+r|-r|+h|-h] <path|pat>  list or set read-only/hidden flags
+compact [check] compact the filesystem / verify without writing
+setfont <name>  load <name>.fnt into the font buffer
+banner <file> <row> <col>  draw a .bnr custom-glyph banner
+sidrst          silence the SID chips
+speed <percent> set machine speed compensation (25..800)
 blink <n>       cursor blink interval
 keyrpt <d> <r>  keyboard repeat timing
-sidrst          silence the SID chips
-banner <file> <row> <col>  draw a banner
+mouse [1351|off] select the pointer device
+mtest           the 1351 readout (mouse protocol test)
+crash           show and clear the pending BRK record
+poolchk         audit the pool bitmap against kernel tables
+fstest          filesystem self-test (directory tree, path.cfg, bank wrap)
+ipctest         IPC self-test
+ovltest         overlay.lib self-test
+ws              per-task REU workspace self-test
 
-Tasks
------
-run basic       EhBASIC interpreter
+Tasks and demos
+---------------
+run shell       open another shell
+run basic       EhBASIC interpreter (saves .bas in /basic)
 run edit [file] full-screen text editor
-run prolog      Prolog interpreter
+run prolog [prog] Prolog interpreter (samples in /prolog)
 run clock       clock task
 run maze        maze demo
 run sprdemo     sprite demo
-run grview <name> view a .pic picture
+run sprmult     sixteen virtual sprites
+run ticker      fine-scroll demo
+run pan         wide-picture pan demo
+run bars        raster-split colour bars
+run gfxdemo     line-weave demo
+run spirog      spirograph demo
+run fpdemo      floating-point sine demo
+run grview <name> view a .pic picture (pictures in /pics)
 run grpaint [name] 1351 paint program
-run granim <name> animation player
-run musedit [tune] music editor
+run granim <name> animation player (clips in /anim)
+run musedit [tune] music editor (tunes in /music)
 run sidplay <tune> music player
-run godzi / gortris / grknoid  games
+run godzi, gortris, grknoid  games
+run hnydemo, bchdemo  music demos
 
-Notes
------
+C library demos are .com/.tsk programs too: hello, cgets, cstring,
+ctime, cscreen, cfs, cvol, cfp, csid, cipc, cmouse, cjoy, covl,
+cthread, cspr, csprm, csprdm1, csprdm2, ctsk, cgfx. See docs/c.md.
+
+Paths and filesystem
+--------------------
+Paths use / between 1-11 character components, rooted (/music/song) or
+relative to the cwd; . and .. mean the current and parent directory.
+The prompt shows the cwd (/> at root, /music> after cd music). Each task
+starts in its shell's cwd. Read lookups check the cwd, then the root
+path.cfg directories in order, then the unique basename; mutations
+(del, rename, copy destination, attrib) search only cwd/explicit paths.
+
+Seeded folders: /gordonos (tasks, libraries, overlays, messages, batch
+files), /music, /pics, /fonts, /anim, /prolog, /basic, /docs. The root
+holds path.cfg, shell.cfg and buildid; hidden program work files
+(basicwrk, prolog.db, prolog.out, musedit .wrk/.wrs, edit ed<slot>*)
+stay at the root whatever the cwd. dir lists virtual . and .. rows in
+a subdirectory (not counted as files); directory rows carry 'd'.
+
+Saving and folders: apps take bare names, not paths. Saving in place
+keeps a file's folder; a growing save or write-as (edit), a recreated
+tune/picture, Prolog output or save, and hi-score saves create the new
+file in the task's cwd -- the shell's cwd when the app was started. cd
+to the folder holding the file before running the app to keep it there;
+started from root, it lands at root. BASIC always saves .bas in /basic.
+
 Text files use ASCII; lines end in LF. Ctrl-C stops the current command.
-More manual topics are shipped in this file and can be searched with grep.

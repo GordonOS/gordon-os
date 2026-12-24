@@ -16,15 +16,15 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **<!-- BEGIN GENERATED:kernel.free_summary -->273 bytes across 34 pockets<!-- END GENERATED:kernel.free_summary -->** |
+| Free space in the kernel's address space | **<!-- BEGIN GENERATED:kernel.free_summary -->167 bytes across 34 pockets<!-- END GENERATED:kernel.free_summary -->** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 31 (`$527F-$529D`, the loader's growth run) and 24 (`$0F72-$0F89`, the kernel core's growth room); the largest pocket below 24 bytes is 17 (`$52EF-$52FF`, the loader's growth budget) |
 | The `$ECDC-$FC3E` code chain's growth room | **3 bytes** |
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
 
-The space is spent on features, not on waste: **<!-- BEGIN GENERATED:jump.entries -->120<!-- END GENERATED:jump.entries --> jump-table entries**, **<!-- BEGIN GENERATED:documented.addresses -->237<!-- END GENERATED:documented.addresses -->
-documented call addresses**, <!-- BEGIN GENERATED:lib.count_word -->fifteen<!-- END GENERATED:lib.count_word --> libraries, 14 syscalls, a dynamic loader,
+The space is spent on features, not on waste: **<!-- BEGIN GENERATED:jump.entries -->129<!-- END GENERATED:jump.entries --> jump-table entries**, **<!-- BEGIN GENERATED:documented.addresses -->237<!-- END GENERATED:documented.addresses -->
+documented call addresses**, <!-- BEGIN GENERATED:lib.count_word -->sixteen<!-- END GENERATED:lib.count_word --> libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
 
@@ -72,7 +72,7 @@ the kernel, which has 312 free. What that means in practice:
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
 - **The big tasks dominate.** `basic` needs roughly 105 pages of the 115 and only
-  loads after the shell is evicted; `edit` needs **75 of the 115** — 50 pages of code, its
+  loads after the shell is evicted; `edit` needs **76 of the 115** — 51 pages of code, its
   9-page record cache and 16 of the libraries it declares — and is pinned, so those pages
   stay held for its whole life; `musedit` needs **107 of the 115** — 64 pages of code
   (five overlays share a 2,304-byte window in the image), the libraries it declares
@@ -218,19 +218,19 @@ paid once per sprite, not once per frame.
 
 ---
 
-## 5. Libraries: the call-index space is the ceiling (<!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> free)
+## 5. Libraries: the call-index space is the ceiling (<!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> free)
 
 | | |
 |---|---|
-| Library **ids** available | **<!-- BEGIN GENERATED:lib.max_ids -->16<!-- END GENERATED:lib.max_ids -->** (`MAX_LIBS`), ids <!-- BEGIN GENERATED:lib.ids_range -->0-14<!-- END GENERATED:lib.ids_range --> in use |
-| Library **call indices** available | **<!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity -->** (`LIB_CALLS`), **<!-- BEGIN GENERATED:lib.calls_used -->64<!-- END GENERATED:lib.calls_used --> in use** (<!-- BEGIN GENERATED:lib.calls_used_range -->0-63<!-- END GENERATED:lib.calls_used_range -->) — the tables end flush against the first pinned address below them, and indices <!-- BEGIN GENERATED:lib.calls_free_range -->64-83<!-- END GENERATED:lib.calls_free_range --> are the `.fill` inside them |
-| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are <!-- BEGIN GENERATED:lib.calls_free -->20<!-- END GENERATED:lib.calls_free --> free |
+| Library **ids** available | **<!-- BEGIN GENERATED:lib.max_ids -->16<!-- END GENERATED:lib.max_ids -->** (`MAX_LIBS`), ids <!-- BEGIN GENERATED:lib.ids_range -->0-15<!-- END GENERATED:lib.ids_range --> in use |
+| Library **call indices** available | **<!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity -->** (`LIB_CALLS`), **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> in use** (<!-- BEGIN GENERATED:lib.calls_used_range -->0-72<!-- END GENERATED:lib.calls_used_range -->) — the tables end flush against the first pinned address below them, and indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are the `.fill` inside them |
+| Cost of one more index | **2 bytes** (one byte in each of the two scan tables) and nothing moves — there are <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> free |
 | The `$E000` jump table | **full** — the last entry-sized run went to `kMouseCall`; only the single byte `$E119` remains |
 | `libstubs.inc` (the lazy cold path) | occupies `$1A1B-$1BC2`, with `libStubsEnd` asserted `<= $1C58` (`screen.lib`'s name takes `$1C58-$1C62`, `kJoyCall`'s entry and name `$1C63-$1C6D`) — the tail `$1BC3-$1C57` is **149 bytes**, a large free run a new kernel helper can live in |
 
 The cap counts **calls**, not libraries, and it is independent of eager vs lazy:
 `libEager` only decides *when* a library loads, while an index is consumed per
-call either way. The **ids** are not the constraint — <!-- BEGIN GENERATED:lib.max_ids -->16<!-- END GENERATED:lib.max_ids --> exist and ids <!-- BEGIN GENERATED:lib.ids_range -->0-14<!-- END GENERATED:lib.ids_range --> are in use,
+call either way. The **ids** are not the constraint — <!-- BEGIN GENERATED:lib.max_ids -->16<!-- END GENERATED:lib.max_ids --> exist and ids <!-- BEGIN GENERATED:lib.ids_range -->0-15<!-- END GENERATED:lib.ids_range --> are in use,
 so a library can be declared long before its calls fit.
 
 Related limits that follow from the same squeeze:
@@ -317,11 +317,13 @@ you look at any task's surface without changing its code.
 
 ---
 
-## 7. The filesystem: flat, bounded, and on the REU only
+## 7. The filesystem: directories, bounded, and on the REU only
 
-- **512 entries × 32 bytes, flat.** Names are 1-11 characters, held as screen
-  codes. **There are no subdirectories** — they are designed, not built
-  ([future-improvements.md](future-improvements.md) §10).
+- **512 entries × 32 bytes, shared by files and directories.** Names are 1-11
+  characters, held as screen codes, and basenames are globally unique in v1.
+  Directories carry a parent slot and flag bit 4; paths are `/`-separated up to
+  31 characters with `.`/`..`, a per-task cwd and a `path.cfg` search path.
+  Directories organise the fixed table; they do not enlarge it.
 - **A file's size is a 16-bit field**, so a single file is at most **65,535
   bytes**, and the data region is fixed at `$3000 + 242 × $10000` (bank 5 `$D000`
   to the end of bank 247). **The REU must be 16 MB**: boot stops with "needs a 16mb
@@ -330,7 +332,7 @@ you look at any task's surface without changing its code.
 - **Deletion tombstones an entry**; the space is reclaimed by `compact`.
 - **There is no directory handle.** `kReuDirEntry` reads entry *n* by index and
   every consumer loops `n = 1, 2, …` until it returns `C=1`, which makes every
-  caller a directory scanner.
+  caller a directory scanner; parent filtering happens in the caller.
 - **It is an REU image.** Files live in the image, so moving one to another
   machine means moving bytes in or out of it. `tools/reufs.py` does that from the
   host (`ls`/`get`/`put`/`rm`/`export`/`import`, exact-name, atomic) and
@@ -343,6 +345,15 @@ you look at any task's surface without changing its code.
 - **The FS is the only filesystem.** There is no IEC/disk support; the KERNAL ROM
   is banked out, so a 1541 or 1581 implementation would be from scratch
   ([future-improvements.md](future-improvements.md) §5).
+- **App saves and folders.** Applications keep taking bare names through the
+  flat unique-name lookup (no cwd or `path.cfg` search). `kReuCreate`/`kReuSave`
+  create at the root and `kReuRename` preserves an existing parent; the saving
+  apps patch a newly created/recreated entry's parent to their task cwd (the
+  shell's cwd at launch), so a file written in place stays in its folder and a
+  growing save, write-as or recreate lands in the folder the shell was in when
+  the app started (`edit`, `musedit`, `grpaint`, Prolog output, hi-score saves;
+  `basic` patches `.bas` saves into `/basic`). Start the app from the file's
+  folder to keep the file there.
 
 **Working with it.** Use the **in-place I/O set** (`kReuCreate`/`kReuOpen`/
 `kReuReadAt`/`kReuWriteAt`) for fixed-size records instead of reloading whole
@@ -508,7 +519,7 @@ and the order they are worth doing in.
 | **RAM disk / sector cache** (§7) | depends on the disk filesystem |
 | **Char cache for text surfaces** (§8) | a hidden surface keeps its scrollback now — it scrolls its own slot — but that scroll is 46 202 cycles (~46 ms) with interrupts off, bulk output still pays a font DMA per glyph (~2 s per 100 lines), and the char shadow is opt-in: a task that wants exact read-back arms it with `kSetCharShadow` and pays 101 cycles a character |
 | **Editor undo history** (§9) | `edit`'s undo history is 32 KB: a bigger step (a paste of more than about 650 lines) starts it again, and clear cannot be undone ([edit.md](edit.md) → *Limits*) |
-| **REU FS directories** (§10) | one flat namespace of 512 entries |
+| **REU FS directory enhancements** (§10) | v1 has directories and paths; the entry table stays 512 shared slots, names are unique across the image, and there is no open/read/close directory handle |
 
 C task development is not on that list either: C tasks ship (host cc65, `src/clib/`, every
 kernel entry and library bound — [c.md](c.md) and [c-reference.md](c-reference.md)), with
@@ -539,13 +550,13 @@ Performance and Space plan closed without starting that are still open.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (<!-- BEGIN GENERATED:kernel.free_bytes -->273<!-- END GENERATED:kernel.free_bytes -->B / <!-- BEGIN GENERATED:kernel.pockets -->34<!-- END GENERATED:kernel.pockets --> pockets) | put new capability in a library; reuse the calls that exist (<!-- BEGIN GENERATED:published.entries -->120<!-- END GENERATED:published.entries --> published entries, <!-- BEGIN GENERATED:published.library -->64<!-- END GENERATED:published.library --> of them library calls); a resident addition is a planned relocation |
+| Kernel address space tight (<!-- BEGIN GENERATED:kernel.free_bytes -->167<!-- END GENERATED:kernel.free_bytes -->B / <!-- BEGIN GENERATED:kernel.pockets -->34<!-- END GENERATED:kernel.pockets --> pockets) | put new capability in a library; reuse the calls that exist (<!-- BEGIN GENERATED:published.entries -->129<!-- END GENERATED:published.entries --> published entries, <!-- BEGIN GENERATED:published.library -->73<!-- END GENERATED:published.library --> of them library calls); a resident addition is a planned relocation |
 | Pool is 28.75 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |
 | 8 sprite slots, one 512-byte art run, one colour each | draw in the bitmap when you need more; one display owner at a time; resolve sheets once |
 | Sprite/bitmap work only while displayed | `kSwitchView` first; the kernel swaps per-task state for you |
-| Call-index space <!-- BEGIN GENERATED:lib.calls_used -->64<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used | a new call costs one byte in each table; a multi-call library can still use a dispatcher entry (`kFpCall` pattern) |
+| Call-index space <!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used | a new call costs one byte in each table; a multi-call library can still use a dispatcher entry (`kFpCall` pattern) |
 | Library load can fail on a starved pool | keep the libraries you need held (`kLibHold` mask); keep hot paths on resident calls |
 | No memory protection; `BRK` is the one fault caught | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
 | 4 semaphores, no signals, blocking calls stick | sleep instead of spinning; semaphores for mutexes; a thread child for a second activity |

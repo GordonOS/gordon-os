@@ -658,10 +658,10 @@ SHOTS = {
     "musedit-play":    ("a pass playing: the playhead and dots on the keys", shot_musedit_play),
     "musedit-error":   ("a tempo the tune cannot play, refused and taken back", shot_musedit_error),
     "mtest":           ("the 1351 readout", shot_mtest),
-    "dir-p":           ("dir /p: a listing paused at the page prompt", partial(shot_dir, command="dir /p")),
-    "dir-w":           ("dir /w: two columns, with a wildcard", partial(shot_dir, command="dir /w *.tsk")),
-    "dir-tsk":         ("dir *.tsk: the tasks in the image", partial(shot_dir, command="dir *.tsk")),
-    "dir-com":         ("dir *.com: the commands in the image", partial(shot_dir, command="dir *.com")),
+    "dir-p":           ("dir /p /gordonos: a listing paused at the page prompt", partial(shot_dir, command="dir /p /gordonos")),
+    "dir-w":           ("dir /w /gordonos *.tsk: two columns, with a wildcard", partial(shot_dir, command="dir /w /gordonos *.tsk")),
+    "dir-tsk":         ("dir /gordonos *.tsk: the tasks in the image", partial(shot_dir, command="dir /gordonos *.tsk")),
+    "dir-com":         ("dir /gordonos *.com: the commands in the image", partial(shot_dir, command="dir /gordonos *.com")),
 }
 
 

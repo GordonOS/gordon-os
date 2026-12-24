@@ -1790,6 +1790,11 @@ dlRegNoRes:
                                 //   to decide whether to DMA the old thread's name
     lda curTask
     sta taskParent,x            // parent = caller (SEI'd -- child can't read it early)
+    tay
+    lda taskCwdLo,y
+    sta taskCwdLo,x             // inherit the parent's cwd snapshot
+    lda taskCwdHi,y
+    sta taskCwdHi,x
     jsr dlCopyArgs              // deliver args (no-op unless KF_TAKES_ARGS)
     // --- load EAGER libs (transactional; after dlLoadCore -- scratchBuf free) ---
     ldy dlRegSlot

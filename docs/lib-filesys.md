@@ -102,9 +102,11 @@ returns through the now-patched jump entry.
   explicitly (error 0) and at the same time latches the first free slot.
 - **Notes:** the block is copied to the REU via DMA; sizes are byte-exact.
   Saving over an existing name never overwrites it — a read-only one included —
-  because the duplicate test (code 0) is the same for every live entry: the
-  overwrite a task does by hand is a `kReuDelete` then a save, and the delete is
-  where the read-only bit refuses.
+  because the duplicate test (code 0) is the same for every live entry,
+  including directory entries and files nested in directories (v1 requires
+  globally unique basenames). The overwrite a task does by hand is a
+  `kReuDelete` then a save, and the delete is where the read-only bit refuses.
+  Saving or creating never treats a directory slot as a free slot.
 
 ```asm
 lda #<filename          // "myfile" in screen codes
@@ -181,15 +183,19 @@ bcs saveFailed          // kArg+6 = reason
   - `kPtr`/`kPtr+1` = C64 buffer for the name (12 bytes: 11 chars + NUL)
 - **Output:** C = 0 success — buffer filled, `kArg`/`kArg+1` = size,
   `kArg+2` = flags, `kArg+3`/`kArg+4`/`kArg+5` = data offset lo/mid/hi
-  (24-bit, file entries). C = 1 entry ≥ 512, empty slot (size 0), or FS
-  disabled. A live entry's flags byte holds **`$40` = read-only** and
-  **`$20` = hidden** (bit 7 is the tombstone, and a tombstone is never
-  returned). Hidden is for listings only: `dir` and BASIC's `DIR` leave such an
+  (24-bit, file entries; zero for directories), `kArg+6`/`kArg+7` = parent
+  directory slot (`0` = root). C = 1 entry ≥ 512, empty slot, or FS
+  disabled. Directory entries are returned too: `kArg+2` has
+  `REU_FS_F_DIR` (`$10`) set, size and offset are zero, and the entry is not
+  empty. A live entry's flags byte holds **`$40` = read-only**,
+  **`$20` = hidden** and **`$10` = directory** (bit 7 is the tombstone, and a
+  tombstone is never returned). Hidden is for listings only: `dir` and BASIC's `DIR` leave such an
   entry out, and every other call treats it like any file. The programs' work
   files carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`, and
   `edit`'s `ed<slot>` files -- `i`, `0`-`3`, `c`, `u`, `r`, deleted when it exits):
   each program marks its own after `kReuFindFile` gives the entry's page and index
-  (see the programmer's guide, *A fixed-size working file*).
+  (see the programmer's guide, *A fixed-size working file*). These hidden work
+  files stay at the filesystem root (`parent` 0) whatever the cwd.
 - **Clobbers:** A, X, Y, `kArg`+2…+7.
 - **Notes:** entry 0 is the allocator info slot — it returns the
   allocator's `nextFreeOffset` (24-bit) in `kArg+3`/`+4`/`+5` and writes
@@ -282,8 +288,8 @@ they are the only part of the filesystem that is not 6502 code:
 
 | Program | What it is |
 |---|---|
-| `tools/reufs.py` | the library, plus a command line: `ls`, `get`, `put`, `rm`, `export`, `import`, `selftest` |
-| `tools/reufs-gui.py` | a two-pane file manager over that library — host on the left, image on the right, Put / Get / Delete / Export all / Import all |
+| `tools/reufs.py` | the library, plus a command line: `ls`, `get`, `put`, `rm`, `mkdir`, `rmdir`, `path`, `export`, `import`, `selftest` |
+| `tools/reufs-gui.py` | a two-pane file manager over that library — host on the left, image on the right, folder navigation, Put / Get / Delete / New folder / Export all / Import all |
 
 Both are plain Python 3 with no packages (`tkinter` for the window), so they run
 on Windows, Linux and macOS. Either takes any image: the VICE one, the C64
@@ -291,8 +297,8 @@ Ultimate one, or a copy somebody sent you.
 
 ```
 python tools/reufs.py ls
-python tools/reufs.py get immig.wrk ./immig.wrk
-python tools/reufs.py put ./mytune.mus --name mytune.mus
+python tools/reufs.py get /music/immig.mus ./immig.mus
+python tools/reufs.py put ./mytune.mus --name /music/mytune.mus
 python tools/reufs-gui.py                 # the window, on reu/REU.bin
 ```
 
@@ -345,9 +351,29 @@ its editing buttons; the command line has `--force`.
 ### Where the format is defined
 
 The directory is 512 × 32-byte entries at REU bank 5 + `$9000`; slot 0 is the
-header (`$A5` signature at +1, `nextFreeOffset` at +17, capacity at +20). File
-data starts at bank 5 + `$D000`, and an entry's 24-bit offset is **relative to
-that base**, so an image byte is `offset + $5D000` and a bank wraps at offsets
-ending `$3000`, not `$0000`. `tools/check-reu-fs.ps1` decodes the same
-directory and checks the image is internally consistent — `nextFreeOffset` equal
-to the highest extent of any entry, tombstones included.
+header (`$A5` signature at +1, format version at +0: absent/0 = legacy flat,
+2 = directory format; `nextFreeOffset` at +17, capacity at +20). File data
+starts at bank 5 + `$D000`, and an entry's 24-bit offset is **relative to that
+base**, so an image byte is `offset + $5D000` and a bank wraps at offsets ending
+`$3000`, not `$0000`.
+
+Directory entries use flags bit 4 (`REU_FS_F_DIR = $10`): they have no data
+extent (`offset = 0`, `size = 0`), store their parent directory slot in bytes
+`+22..+23` (`0` = root), and leave `+24..+31` reserved zero. Component names
+are 1-11 characters and cannot be stored as `.` or `..`; `/` is the path
+separator, and path resolution treats `.` as the current directory and `..` as
+its parent (root stays root) without storing virtual entries. `dir` lists
+virtual `.` and `..` rows for non-root directories.
+
+The search path is the root ASCII environment file `path.cfg` (one directory
+path per line; blank lines, `#` comments and padding spaces ignored),
+padded to 128 bytes with spaces so `setpath` can update it in place.
+`setpath` lists, replaces, adds, removes or clears entries (canonical rooted
+paths for existing directories). Bare-name reads in `dir.lib`'s
+`kDirOpenPath` check the cwd child first, then `path.cfg` directories in file
+order, then the flat unique-basename fallback; explicit paths bypass PATH.
+Mutations (`del`, `rename`, `copy` destination, `attrib`) resolve only cwd or
+explicit/rooted paths. The v1 explicit path limit is 31 characters.
+`tools/check-reu-fs.ps1` decodes the same directory and checks the image is
+internally consistent — `nextFreeOffset` equal to the highest extent of any
+entry, tombstones included — and validates `path.cfg` entries.

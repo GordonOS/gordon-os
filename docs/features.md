@@ -89,7 +89,7 @@ ordinary cc65 C and compiled on the host into the same relocatable binary as any
 task — every kernel entry, every library call row and every syscall is bound in C, the
 runtime converts ASCII to the screen's character set at the I/O edge, and a printing
 `hello` is 11 code pages with a hand-written 6502 `printf`. It supports every library and
-kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
+kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->28<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
 plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair of `sprdemo` clones; the guide is [c.md](c.md) and the complete language and API reference is
 [c-reference.md](c-reference.md); the C-versus-assembly speed/size case study and cc65
 optimisation notes are in [c-vs-assembly.md](c-vs-assembly.md). There is no compiler on the
@@ -194,6 +194,7 @@ rest are lazy (loaded by their first call):
 | `joy.lib` | lazy | the joystick in either control port: `JOY_READ` returns the held directions and fire, active-high, for the task that owns the display, behind one dispatching call entry |
 | `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
 | `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)); GordonProlog runs ten pieces through it |
+| `dir.lib` | lazy | **directory and path helpers**: `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd`, `kDirSplit`, `kDirOpenPath`, `kDirCreatePath`, `kDirRenamePath`, and the per-task current-directory slot ([lib-dir.md](lib-dir.md)) |
 | `stdio.lib` | lazy | **the shared C runtime**: `printf`, `puts`, `malloc`/`free`, the charset converters and the syscall/name helpers in one <!-- BEGIN GENERATED:stdio.code_bytes -->1,530<!-- END GENERATED:stdio.code_bytes -->-byte library for every C task ([lib-stdio.md](lib-stdio.md)) |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
@@ -303,7 +304,7 @@ See [lib-gfx.md](lib-gfx.md).
 
 ## 10. Storage: the REU filesystem
 
-- **A flat filesystem in REU bank 5**: 512 fixed 32-byte directory entries and a data
+- **A directory filesystem in REU bank 5**: 512 fixed 32-byte directory entries (including directories with parent links) and a data
   area, with `format`, `save`, `delete`, `rename`, `dirEntry`, `create`, `open`,
   `readAt` and `writeAt`. The shell's `copy` and `compact` commands are built on those
   primitives rather than being calls of their own.
@@ -314,7 +315,9 @@ See [lib-gfx.md](lib-gfx.md).
   same API serves the shell's `dir`/`type`/`fsinfo`, the editor's
   documents, the games' hi-score tables and BASIC's working file. A file can be
   read-only (`del` and `rename` refuse it) and hidden (`dir` leaves it out); the
-  programs' work files are hidden.
+  programs' work files are hidden. Hidden work files stay at the filesystem root
+  whatever the cwd; seeded groups live in `/gordonos`, `/music`, `/pics`,
+  `/fonts`, `/anim`, `/prolog`, `/basic` and `/docs`.
 - **`format` gives you an empty one, `compact` reclaims the holes, `fstest` proves the
   bank boundary.** `compact check` is the same verify-and-measure shortened to a
   report -- it runs `compact`'s own Pass 1 and stops before any write, so a damaged
@@ -353,7 +356,7 @@ Command tasks (each a `.com` that runs on the shell's screen and exits):
 `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`,
 `rename`, `copy`, `del`, `attrib`, `compact`, `banner`, `sidrst`, `blink`, `keyrpt`, `speed`,
 `mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest`, `crash`, `poolchk`,
-`more`, `hex`, `grep`, `wc`, `sum`, `manual`, `pool`, `fsinfo`, `alias` — 37 in the image.
+`mkdir`, `rmdir`, `cd`, `pwd`, `setpath`, `more`, `hex`, `grep`, `wc`, `sum`, `manual`, `pool`, `fsinfo`, `alias` — 42 in the image.
 
 `edit` is the full-screen text editor: 25×40, insert/overwrite, two-way scrolling with
 content-aware cursor movement, mark/copy/cut/paste, undo and redo (STOP+U / STOP+R), and
@@ -376,13 +379,13 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
 | **Other** | `maze` (re-runnable), `clock`, `sidplay`, `musedit` (the tune editor) |
 | **Animation** | `granim` — a full-screen animation played from the REU filesystem (`.anm` chunks plus a manifest). The bundled film is 360 multicolour frames at 24 fps, 15 seconds, a greyscale conversion of *Caminandes 1: "Llama Drama"* (credit in [../NOTICE](../NOTICE)). `+`/`-` change the rate, SPACE pauses, `q` exits |
-| **Libraries** | the <!-- BEGIN GENERATED:lib.count_word -->fifteen<!-- END GENERATED:lib.count_word --> in section 5 |
+| **Libraries** | the <!-- BEGIN GENERATED:lib.count_word -->sixteen<!-- END GENERATED:lib.count_word --> in section 5 |
 | **Data** | charsets, sprite sheets, banners, <!-- BEGIN GENERATED:music.mus_count_word -->eighteen<!-- END GENERATED:music.mus_count_word --> tunes in `music/`, and the animation chunks under `assets/anim/` |
 
 ## 13. The kernel interface
 
-- **A jump table of documented entry points** (<!-- BEGIN GENERATED:published.entries -->120<!-- END GENERATED:published.entries --> published entries: <!-- BEGIN GENERATED:published.resident -->56<!-- END GENERATED:published.resident --> resident calls and
-  the <!-- BEGIN GENERATED:published.library -->64<!-- END GENERATED:published.library --> library calls behind them) — `kPrintChar`,
+- **A jump table of documented entry points** (<!-- BEGIN GENERATED:published.entries -->129<!-- END GENERATED:published.entries --> published entries: <!-- BEGIN GENERATED:published.resident -->56<!-- END GENERATED:published.resident --> resident calls and
+  the <!-- BEGIN GENERATED:published.library -->73<!-- END GENERATED:published.library --> library calls behind them) — `kPrintChar`,
   `kMalloc`, `kSpritePos`, `kReuToC64` and the rest — plus the `syscall` dispatcher for
   the operations that need a task-slot argument or a block.
 - **Every entry documents its clobbers.** On a 6502 that is the difference between
@@ -430,7 +433,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | Kernel calls and their clobbers | [kernel.md](kernel.md), [kernel-call-inventory.md](kernel-call-inventory.md) |
 | The system calls | [syscall.md](syscall.md) |
 | How it is put together | [architecture.md](architecture.md), [memory-map.md](memory-map.md) |
-| Libraries | [lib-gfx.md](lib-gfx.md), [lib-sid.md](lib-sid.md), [lib-sprite.md](lib-sprite.md), [lib-sprmult.md](lib-sprmult.md), [lib-overlay.md](lib-overlay.md), [lib-ipc.md](lib-ipc.md), [lib-filesys.md](lib-filesys.md), [lib-string.md](lib-string.md), [lib-time.md](lib-time.md), [lib-fp.md](lib-fp.md), [lib-mouse.md](lib-mouse.md), [lib-joy.md](lib-joy.md), [lib-screen.md](lib-screen.md) |
+| Libraries | [lib-gfx.md](lib-gfx.md), [lib-sid.md](lib-sid.md), [lib-sprite.md](lib-sprite.md), [lib-sprmult.md](lib-sprmult.md), [lib-overlay.md](lib-overlay.md), [lib-ipc.md](lib-ipc.md), [lib-filesys.md](lib-filesys.md), [lib-string.md](lib-string.md), [lib-time.md](lib-time.md), [lib-fp.md](lib-fp.md), [lib-mouse.md](lib-mouse.md), [lib-joy.md](lib-joy.md), [lib-screen.md](lib-screen.md), [lib-dir.md](lib-dir.md) |
 | Dynamic libraries and the loader | [dynamic-libraries.md](dynamic-libraries.md) |
 | The `.pic` picture format | [pic-format.md](pic-format.md) |
 | Gordon Basic | [gordonbasic.md](gordonbasic.md) |

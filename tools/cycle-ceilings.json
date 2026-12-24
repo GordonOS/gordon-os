@@ -31,9 +31,9 @@
 
     "reuWait on a finished transfer": 21,
 
-    "kReuDirEntry, a slot on a page the buffer does not hold": 774,
-    "kReuDirEntry, a slot on the page the buffer holds": 432,
-    "kReuDirEntry, all 512 slots": 240357,
+    "kReuDirEntry, a slot on a page the buffer does not hold": 806,
+    "kReuDirEntry, a slot on the page the buffer holds": 465,
+    "kReuDirEntry, all 512 slots": 255000,
 
     "frame NMI, nothing to do (no colour, no sprites, no hook)": 262,
     "frame NMI, a colour change pending": 305,

@@ -37,7 +37,7 @@ class RealSources(unittest.TestCase):
     def test_library_tables(self):
         tables = gf.lib_tables()
         self.assertEqual(tables.names[0], "LIB_TIME")
-        self.assertEqual(tables.names[-1], "LIB_STDIO")
+        self.assertEqual(tables.names[-1], "LIB_DIR")
         self.assertEqual(len(tables.names), len(tables.entry_counts))
         self.assertEqual(len(tables.names), len(tables.eager))
         self.assertEqual(sum(tables.entry_counts), len(tables.call_rows))
@@ -47,11 +47,11 @@ class RealSources(unittest.TestCase):
     def test_facts_view(self):
         view = gf.facts_view()
         self.assertEqual(view["lib_ids"]["LIB_STDIO"], 14)
-        self.assertEqual(view["lib_count"], 15)
+        self.assertEqual(view["lib_count"], 16)
         self.assertEqual(view["lib_names"][0], "LIB_TIME")
         self.assertEqual(len(view["call_rows"]), sum(view["entry_counts"]))
         self.assertEqual(view["header_consts"]["TASK_ABI"], 9)
-        self.assertEqual(view["main_consts"]["LIB_CALLS_USED"], 64)
+        self.assertEqual(view["main_consts"]["LIB_CALLS_USED"], 73)
         self.assertEqual(view["jumptable"]["kPrintChar"]["address"], "E003")
         self.assertIsNone(view["jumptable"]["kPrintChar"]["alias"])
         self.assertIsNotNone(view["jumptable"]["kAllocBitmap"]["alias"])

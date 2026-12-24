@@ -556,11 +556,13 @@ shell (the editor keeps running); `kill <id>` terminates it (take the ID from `p
 The document model, the save machinery and the limits are in
 [edit.md](edit.md).
 
-### `type <filename>`
+### `type <path>`
 
 Print a file's contents from the REU filesystem on the shell's screen.
-The **full filename** is required — nothing is appended. The file is
-streamed in 80-byte REU DMA windows, so any size works. Rendering:
+The **full filename/path** is required — nothing is appended. A bare name
+resolves through the cwd, then `path.cfg` directories, then the flat unique
+basename. The file is streamed in 80-byte REU DMA windows, so any size works.
+Rendering:
 CR followed by NUL (the batch line terminator) breaks the line, NUL is
 skipped, and every other byte prints as its screen-code glyph — CRs
 not followed by NUL are the letter `m`. So `.bat` files show one
@@ -1043,12 +1045,61 @@ and returns to the prompt immediately. The other utility words (`ps`,
 `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`,
 `setfont`, `banner`, `rename`, `copy`, `del`, `compact`, `sidrst`, `speed`,
 `blink`, `keyrpt`, `fstest`, `crash`, `poolchk`, `more`, `hex`, `grep`, `wc`,
-`sum`, `manual`, `pool`, `fsinfo`, `alias`) are **commands** (`.com`) — the shell loads each
+`sum`, `manual`, `mkdir`, `rmdir`, `cd`, `pwd`, `setpath`, `pool`, `fsinfo`, `alias`) are **commands** (`.com`) — the shell loads each
 one, waits for it to finish, then re-enters the prompt. `pool` prints the
 task-pool map. Commands share the shell's screen and read their arguments from
 `cmdArgsBuf`. `help`, `cls`, `view`, `run`, `runbatch`, `exit`, `print`,
 `ver`, `me` and `wait` are built into the shell itself (no file is loaded);
-`pool`, `fsinfo` and `alias` are `.com` command tasks. See
+`pool`, `fsinfo`, `alias`, `mkdir`, `rmdir`, `cd`, `pwd` and `setpath` are `.com`
+command tasks. `mkdir <path>` and `rmdir <path>` manage directories,
+`cd <path>` changes the current directory and `pwd` prints its path;
+`setpath` edits the `path.cfg` search path. Paths are `/`-separated with
+1–11-character components, may be rooted (`/music/song`) or relative to the
+cwd, and `.` / `..` mean the current and parent directory. The image seeds
+`/gordonos` (tasks, libraries, overlays, messages and batch files), `/music`,
+`/pics`, `/fonts`, `/anim`, `/prolog`, `/basic` and `/docs`; root holds
+`path.cfg`, `shell.cfg` and `buildid`. Programs' hidden work files
+(`basicwrk`, `prolog.db`, `prolog.out`, musedit's `.wrk`/`.wrs`, and edit's
+`ed<slot>*`) stay at the filesystem root, hidden, whatever the cwd. `dir`
+lists the current directory by default or the named directory; mutations
+(`del`, `rename`, `copy` destination, `attrib`) resolve cwd-relative or
+explicit paths only and never search `path.cfg`.
+
+Apps and task/resource loaders (`run`, `runbatch`, `edit`, `basic`, `prolog`,
+`musedit`, games, `setfont`, `banner`, libraries) take bare names and use the
+resident flat lookup: the first live match in directory slot order, without
+consulting the cwd or `path.cfg`. The filesystem enforces globally unique
+basenames in v1, so normal images have one match; a hand-built image with
+duplicate names resolves to the first slot match.
+
+Saving a document depends on the app and whether it writes in place or creates
+a replacement:
+
+- `edit`: an in-place save (new size no larger than the old) keeps the file's
+  folder; a growing save creates a temporary in the task cwd and swaps it in,
+  and write-as creates the new name in the task cwd. The original stays in its
+  folder only for write-as.
+- `musedit`: a save that fits in place stays in place; a recreated save builds
+  `<base>.tmp` in the task cwd and renames it to the tune name. Hidden
+  `.wrk`/`.wrs` copies stay at the root.
+- `grpaint`: an existing right-size `<name>.pic` is written in place; a new
+  picture, or one deleted and recreated because its size is wrong, is created
+  in the task cwd.
+- `prolog`: `tell`/`append` outputs and `save/1` build `prolog.tmp` in the task
+  cwd and rename it into place; `prolog.db`/`prolog.out` stay hidden at root.
+- `gortris`/`grknoid` hi-score saves are delete-plus-save in the task cwd.
+- `basic`: `save` writes `name.bas` in `/basic` (the folder is created if
+  needed); `load` finds the bare name by the flat lookup.
+
+**Tip: `cd` to the folder holding the file before starting the app.** A task
+inherits the shell's cwd at launch, and these apps create their replacement/new
+file in that task cwd (`kReuCreate`/`kReuSave` themselves create at root, then
+the app patches the entry's parent to the task cwd). So `cd /music` then
+`run edit song` keeps a growing save in `/music`, while starting from root puts
+it at the root. In-place writes keep the file's folder regardless. BASIC is
+the exception: it always saves under `/basic`. Hidden program work files stay
+at the root. See [edit.md](edit.md), [lib-dir.md](lib-dir.md) and the
+individual app guides for the full rules and the `setpath` section below. See
 [`programmers-guide.md`](programmers-guide.md) for how to write each
 kind.
 - **`grview`** — the picture viewer for the `.pic` format (`run grview hires` opens `hires.pic`: the suffix is appended, as `sidplay` appends `.mus`, so the base name is ≤ 7 characters). It allocates a bitmap surface, takes the display, and DMAs the file's three regions straight to `$2000` / `$0400` / `$D800`; the mode and all four VIC colours come from the file's own header, never from the shell. `m` reinterprets the same bytes in the other mode — nothing is converted — and any other key exits. The header's label is metadata and is not printed, because a 1-bit glyph blit is unreadable on a multicolour surface. A name that is not there, or a `<name>.pic` that is not a picture, takes a screen of its own, prints `? not found <name>.pic` / `? not a picture <name>.pic` and waits for a key, so the shell's screen is never left holding a message. `hires.pic`, `mc.pic`, `alf.pic` and `alfgs.pic` are bundled as samples. Format and host tool: [pic-format.md](pic-format.md)
@@ -1134,16 +1185,45 @@ resume 2              ← must explicitly resume
 
 Use `ps` to see current priorities.
 
-### `dir`
+### `mkdir <path>`, `rmdir <path>`, `cd <path>`, `pwd`
 
-List files in the REU filesystem.
+`mkdir <path>` creates a directory (the parent must exist), `rmdir <path>`
+removes an empty directory, `cd <path>` changes the current directory and
+`pwd` prints its rooted path. Paths are `/`-separated 1-11 character
+components, rooted or cwd-relative; `.` and `..` mean the current and parent
+directory. The prompt shows the cwd (`/>`, `/music>`). `cd` changes only the
+calling shell, and each task starts in the shell's current directory.
+`rmdir` refuses a directory that is a task's cwd (`? in use`) and a non-empty
+directory (`? not empty`). `pwd` walks up to 15 levels; a deeper cwd reports
+`? path too long` rather than printing a false absolute path.
+
+```
+mkdir notes
+cd notes
+pwd                 -> /notes
+mkdir sub
+cd ..
+rmdir notes         -> ? not empty
+rmdir notes/sub
+rmdir notes
+```
+
+### `dir [path|pattern]`
+
+List the current directory (or the directory named by `path`) in the REU
+filesystem. A non-directory token is a wildcard pattern in the cwd.
+Subdirectory listings include virtual `.` and `..` rows, and directory rows
+carry a `d` access letter.
 
 ```
 dir
+dir /music
+dir /gordonos *.com
+dir /w /gordonos *.com
 ```
 
 Options and a wildcard pattern can be combined in any order, e.g.
-`dir /w *.com` or `dir *.com /p`:
+`dir /w /gordonos *.com` or `dir /gordonos *.com /p`:
 
 - `/w` — wide: two columns per line
 - `/p` — paged: pauses every 24 lines
@@ -1151,15 +1231,15 @@ Options and a wildcard pattern can be combined in any order, e.g.
   access letter (`llama01.anm rh $eb20`); every line then has a two-letter field,
   and `/h /w` fills all 40 columns
 
-![dir /w *.tsk: two columns, with a wildcard](img/dir-w.png)
+![dir /gordonos *.tsk: two columns, with a wildcard](img/dir-w.png)
 
-![dir /p: the page prompt at the bottom of the screen](img/dir-p.png)
+![dir /p /gordonos: the page prompt at the bottom of the screen](img/dir-p.png)
 
-![dir *.tsk: the tasks in the image](img/dir-tsk.png)
+![dir /gordonos *.tsk: the tasks in the image](img/dir-tsk.png)
 
-![dir *.com: the commands in the image](img/dir-com.png)
+![dir /gordonos *.com: the commands in the image](img/dir-com.png)
 - `<pattern>` — wildcard filter (`*` matches any run, `?` any single
-  character), e.g. `dir *.com` or `dir ?ir.*`
+  character), e.g. `dir /gordonos *.com` or `dir ?ir.*`
 
 Each line is the name, a letter for its access, and its size:
 `basic.msg   r $0440`. `r` marks a read-only file — the image's own files are, and
@@ -1167,46 +1247,49 @@ Each line is the name, a letter for its access, and its size:
 A hidden file (`attrib +h`) is left out unless `/h` is given, and the count says
 how many files were listed. The programs' work files are hidden this way: BASIC's
 `basicwrk`, musedit's `<tune>.wrk` and `<tune>.wrs`, Prolog's `prolog.db` and
-`prolog.out`, and `edit`'s `ed<slot>*` files while it runs; the image's `fonts.map`
-comes hidden from the build.
+`prolog.out`, and `edit`'s `ed<slot>*` files while it runs; `fonts.map` comes
+hidden from the build in `/fonts`. The work files stay at the filesystem root,
+hidden, whatever the cwd.
 
-### `del <pattern>`
+### `del <path|pattern>`
 
-Delete files from the REU filesystem. `<pattern>` is a wildcard: `*`
-matches any run (including empty), `?` matches any single character. A
-plain name (no wildcards) deletes exactly that file. Names are 1–11
-chars; use the full name including any extension.
+Delete files from the REU filesystem. The operand resolves relative to the cwd
+or as an explicit/rooted path — mutations never search `path.cfg`. The final
+component is a wildcard pattern (`*` any run, `?` any single character) or a
+plain name; wildcards are rejected in parent components. Directories are
+refused (`rmdir` removes empty ones).
 
 ```
 del mydata
-del *.tmp
+del /music/*.tmp
 ```
 
-Errors: `? not found` (nothing matched), `? bad name` (empty or >11
-chars, or missing argument), and `? <name> is read-only` for a file that
-carries the read-only bit — one line per file, and the file is left alone.
-`attrib -r <name>` clears the bit first.
+Errors: `? not found`, `? bad name` (bad path/wildcard), `? <name> is a
+directory` for matching directories, and `? <name> is read-only` for a file
+that carries the read-only bit — one line per file, and the file is left
+alone. `attrib -r <name>` clears the bit first.
 
-### `attrib [+r|-r|+h|-h] <pattern>`
+### `attrib [+r|-r|+h|-h] <path|pattern>`
 
-Show or set the filesystem's attributes. Without an option it lists the matching
-files with whether each one is read-only and whether it is hidden. `+r` makes them
-read-only (`del` and `rename` then refuse them — the protection an image's own
-files carry) and `-r` makes them writable again. `+h` hides them: `dir` and
-BASIC's `DIR` leave them out (`dir /h` still lists them), and they open, run and
-load as before; `-h` shows them again.
+Show or set the filesystem's attributes on files and directories. The operand
+is cwd-relative or an explicit/rooted path; its final component may be a
+wildcard pattern. Without an option it lists matching children (directories
+show `dir`). `+r` makes them read-only (`del` and `rename` then refuse them —
+the protection an image's own files carry) and `-r` makes them writable again.
+`+h` hides them: `dir` and BASIC's `DIR` leave them out (`dir /h` lists
+them); open, run and load lookups find them by name, and `-h` shows them again.
 
 ```
 attrib                 list every file
 attrib *.spr           just the matching ones
 attrib +r notes.txt    protect it
 attrib -r notes.txt    and unprotected again
-attrib +h llama*       hide the animation chunks from dir
-attrib -h llama*       and show them again
+attrib +h /anim/llama* hide the animation chunks from dir
+attrib -h /anim/llama* and show them again
 ```
 
-`<pattern>` is a wildcard like `dir`'s and `del`'s. Each matching file is
-printed with its state:
+The final component is a wildcard like `dir`'s and `del`'s. Each matching
+entry is printed with its state:
 
 ```
 basic.msg    read-only
@@ -1259,8 +1342,10 @@ fs ok: 59 files, 12 deleted
 reclaimable: $1A8000
 ```
 
-`files` and `deleted` are what the directory holds and `reclaimable` is the
-space a `compact` would hand back to `dir`'s free figure. On a damaged
+`files` counts live files and directories; `deleted` counts file and directory
+tombstones; `reclaimable` is the space a `compact` would hand back to `dir`'s
+free figure. `compact` preserves directory entries and parent links and purges
+directory tombstones too. On a damaged
 directory it prints the same `? fs corrupt at slot N` report a compaction
 would stop at instead. Either way nothing in the filesystem is written, so
 it is safe after a crash, and a way to see what a `compact` would do before
@@ -1287,42 +1372,46 @@ written), `? stopped - rerun to finish`.
 
 ### `rename <old> <new>`
 
-Rename a file in the REU filesystem. Only the name changes — contents,
-size, and directory position stay as they are. Names are 1–11 chars;
-use the full name including any extension.
+Rename or move a file or directory on the REU filesystem. Both operands are
+cwd-relative or explicit/rooted paths; the destination parent must exist and
+names are globally unique. A file's contents and size do not change, and a
+moved directory keeps its slot so its subtree follows it.
 
 ```
 rename file1.xxx file2.xxx
+rename /notes/a.txt /docs/a.txt
 ```
 
-Errors: `? not found` (old name missing), `? exists` (new name taken),
-`? bad name` (empty or >11 chars, or missing argument). A name freed
-by `del` can be reused immediately.
+Errors: `? not found`, `? exists` (destination name taken), `? bad name`
+(empty/bad path/wildcard), `? read-only`, `? bad path` (moving a directory
+into itself or a descendant). A name freed by `del` can be reused immediately.
 
 ### `copy <src> <dst>`
 
-Copy a file in the REU filesystem under a new name. The source is
-unchanged; the destination is created at the same size and its contents
-copied byte-for-byte. Names are 1–11 chars; use the full name including
-any extension. Works with any file size the FS can store (≤ 65535
-bytes) — the file is streamed through a 4-page (1024-byte) C64 scratch
-buffer in chunks, because REU→REU DMA is not possible.
+Copy a file in the REU filesystem to a new path. The source may be an explicit
+path or a bare name resolved for reading (cwd, `path.cfg`, unique basename);
+the destination is cwd-relative or explicit/rooted and its parent directory
+must exist. The source is unchanged; the destination is created at the same
+size and copied byte-for-byte. Copying a directory is refused. Works with any
+file size the FS can store (≤ 65535 bytes), streamed through a 4-page
+(1024-byte) C64 scratch buffer.
 
 ```
 copy file1.xxx file2.xxx
+copy /music/tune.mus backup.mus
 ```
 
-Errors: `? not found` (source missing), `? exists` (destination already
-taken), `? bad name` (empty or >11 chars, or missing argument),
-`? no space` / `? dir full` (FS full), `? out of memory` (no 4-page
-scratch block free).
+Errors: `? not found` (source or destination parent missing), `? exists`
+(destination already taken), `? is a directory` (directory source),
+`? bad name` (bad path/wildcard), `? no space` / `? dir full` (FS full),
+`? out of memory` (no 4-page scratch block free).
 
 ### `format`
 
 Format the REU filesystem (prompts `format? y/n`). This wipes the FS
-including the bundled binaries — rebuild `reu/REU.bin` via
-`tools/build-reu.ps1` before the next boot (the boot task only loads
-`shell`).
+including the bundled binaries and `path.cfg` — every shell/task cwd is reset
+to root, and rebuild `reu/REU.bin` via `tools/build-reu.ps1` before the next
+boot (the boot task only loads `shell`).
 
 ```
 format
@@ -1330,11 +1419,36 @@ format
 
 ### `fsinfo`
 
-Show REU filesystem information (capacity, free space, bank count).
+Show REU filesystem information (capacity, free space, bank count) and the
+live file/directory/deleted counts.
 
 ```
 fsinfo
 ```
+
+```
+FS active  banks:$0100 size:$b3efe6
+files:229 dirs:8 deleted:0
+```
+
+### `setpath [+|-] [<dir>]` / `setpath clear`
+
+Show or edit the root `path.cfg` search path. Bare-name read lookups check the
+cwd first, then the listed directories in order, then the unique-basename
+fallback. Entries are canonical rooted paths for existing directories;
+duplicates are ignored.
+
+```
+setpath                   list current entries
+setpath /music /docs      replace the list
+setpath + /pics           add one entry
+setpath - /pics           remove one entry
+setpath clear             empty the list (cwd/root only)
+```
+
+Errors: `? not found <path>`, `? bad path <path>` (missing argument, wildcard,
+bad/long path), `? path full` (128-byte `path.cfg` limit), `? path write`,
+`no fs`.
 
 ### `time`
 
@@ -1414,13 +1528,17 @@ packages):
 ```
 python tools/reufs-gui.py            ← a two-pane window: host left, image right
 python tools/reufs.py ls             ← the same thing as a command line
-python tools/reufs.py get immig.wrk ./immig.wrk
-python tools/reufs.py put ./mytune.mus --name mytune.mus
+python tools/reufs.py get /music/immig.mus ./immig.mus
+python tools/reufs.py put ./mytune.mus --name /music/mytune.mus
+python tools/reufs.py get /prolog/lists.pl ./lists.pl    ← .pl converts automatically
 ```
 
 In the window: click a host file on the left and press **Put into image →**,
-or select rows on the right and press **← Get from image**. `Delete` tombstones
-an entry; `Export all` / `Import all` move a whole directory.
+or select rows on the right and press **← Get from image**. Double-click a
+folder on the right to enter it; **Up** returns to its parent, and the path is
+shown in the pane header. **New folder** makes a directory, **Delete** removes
+a file or empty folder, and `Export all` / `Import all` copy the whole
+directory tree.
 
 **Close VICE first** for anything that changes the image. The emulator holds the
 image mapped, and on Linux and macOS a write would succeed and leave the

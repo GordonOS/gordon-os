@@ -1169,11 +1169,22 @@ edInsChar:
     bcc edInsRoom
     rts
 edInsRoom:
-    jsr edClampCurCol
+    jsr edCurLn
+    jsr edRecRead                // read-only: decide before opening for writing
     ldy #0
     lda (kPtr),y                 // len
     cmp #40
-    bcc edInsNotFull             // len < 40 -> normal insert / append
+    bcs edInsFullLine            // full -> room check before any write-intent open
+    jsr edClampCurCol
+    ldy #ED_CURC
+    lda (dataPtr),y
+    cmp #39
+    bne edInsShift               // mid-line -> normal insert
+    jmp edInsAppend              // last column, was empty -> append + wrap
+edInsFullLine:
+    jsr edCascRoom               // nowhere to go -> refuse with no side effect
+    bcs edInsRts
+    jsr edClampCurCol            // kPtr = current record, write-intent
     ldy #ED_CURC
     lda (dataPtr),y
     cmp #39
@@ -1182,12 +1193,8 @@ edInsRoom:
     sta (dataPtr),y              // col 39+ -> clamp to the last column
 edInsOverflowGo:
     jmp edInsOverflow            // far target -- branch out of range
-edInsNotFull:
-    ldy #ED_CURC
-    lda (dataPtr),y
-    cmp #39
-    bne edInsShift               // mid-line -> normal insert
-    jmp edInsAppend              // last column, was empty -> append + wrap
+edInsRts:
+    rts
 edInsShift:
     ldy #0                       // i = min(len, 39)
     lda (kPtr),y
@@ -1300,7 +1307,7 @@ edInsCascLp:
     bcc edInsCascHave
     jsr edLnGet                  // create a new line at L
     jsr edInsLine
-    bcs edInsCascDone            // refused -> drop overflow
+    bcs edInsCascRef             // refused -> drop overflow, cursor stays
     jsr edLnGet
     jsr edRecAddr                // kPtr = record L
     ldy #0
@@ -1359,6 +1366,10 @@ edInsCascFullShift:              // rec[j+1] = rec[j], j = 39..1
     sta (dataPtr),y              // ED_TMPH = new overflow
     jsr edLnInc                  // L++
     jmp edInsCascLp
+edInsCascRef:
+    pla                          // original col: unused, the cursor stays
+    jsr edSizeDec                // the dropped char leaves the count
+    jmp edInsCascStay
 edInsCascDone:
     pla                          // original col
     cmp #39
@@ -1374,6 +1385,75 @@ edInsCascStay:
     ldy #ED_FLAG
     sta (dataPtr),y              // full redraw
     rts
+
+// edCascRoom -- C=0 when a cascade from the cursor line has somewhere to go.
+//  Scans the lines below the cursor for one with room. If none has room, a
+//  new line is needed: refuses at MAX_LINES or the 65,535-byte limit, otherwise
+//  inserts the blank line at the end BEFORE any existing line is touched, so
+//  an allocator refusal leaves the document whole. C=1 sets SB_REFUSED (for a
+//  paste to take back); C=0 restores the flag. Out: kPtr = the cursor line's
+//  record (read-only). Clobbers A, X, Y, ED_LN, ED_ZT.
+edCascRoom:
+    ldy #SB_REFUSED
+    lda (ED_ZB),y
+    pha                          // the flag as it was
+    jsr edCurLnNext              // L = the line below the cursor
+    jsr edLnSet
+ecrLp:
+    ldy #ED_LN
+    lda (dataPtr),y
+    ldy #ED_LINES
+    cmp (dataPtr),y
+    ldy #ED_LN+1
+    lda (dataPtr),y
+    ldy #ED_LINES+1
+    sbc (dataPtr),y
+    bcs ecrAppend                // no line below has room -> need a new one
+    jsr edLnGet
+    jsr edRecRead
+    ldy #0
+    lda (kPtr),y
+    cmp #40
+    bcc ecrRoom                  // a line with room
+    jsr edLnInc
+    jmp ecrLp
+ecrAppend:
+    ldy #ED_LINES+1
+    lda (dataPtr),y
+    cmp #>MAX_LINES
+    bcs ecrFull
+    lda #3
+    jsr edRoom
+    bcs ecrFull
+    ldy #ED_LINES+1              // append the blank line at the document end
+    lda (dataPtr),y
+    tax
+    ldy #ED_LINES
+    lda (dataPtr),y
+    jsr edInsLine
+    bcs ecrFull                  // refused before anything was changed
+    jsr ecrKptr
+    pla                          // C=0, flag as it was
+    clc
+    rts
+ecrFull:
+    pla
+    lda #1
+    ldy #SB_REFUSED
+    sta (ED_ZB),y
+    jsr ecrKptr
+    sec
+    rts
+ecrRoom:
+    pla
+    ldy #SB_REFUSED
+    sta (ED_ZB),y
+    jsr ecrKptr
+    clc
+    rts
+ecrKptr:
+    jsr edCurLn
+    jmp edRecRead
 
 // edOvChar -- A = char; overwrite at (ED_CURL, ED_CURC).
 edOvChar:
@@ -3049,6 +3129,11 @@ esDoCreate:
     sta kArg+3                   // size
     jsr kReuCreate
     bcs esCreateErr
+    lda dataPtr                  // kReuCreate clobbers kArg: name again
+    sta kArg
+    lda dataPtr+1
+    sta kArg+1
+    jsr esPatchCwd
     clc
     rts
 esCreateErr:
@@ -3218,6 +3303,10 @@ esOpenRec:
     rts
 
 esCreateWithArg:
+    lda kArg                     // keep the name across kReuCreate
+    pha
+    lda kArg+1
+    pha
     ldy #ED_POS
     lda (dataPtr),y
     sta kArg+2
@@ -3225,11 +3314,18 @@ esCreateWithArg:
     lda (dataPtr),y
     sta kArg+3                   // size
     jsr kReuCreate
-    bcc esCreateArgOk
-    jmp esCreateErr
-esCreateArgOk:
+    bcs esCwaFail
+    pla
+    sta kArg+1
+    pla
+    sta kArg
+    jsr esPatchCwd
     clc
     rts
+esCwaFail:
+    pla
+    pla
+    jmp esCreateErr
 
 // ==========================================
 //  Load -- kReuOpen + windowed kReuReadAt streaming
@@ -5372,6 +5468,24 @@ edPasteRefMsg:
     tax
     pla
     jmp edUNone
+
+esPatchCwd:
+    php
+    sei
+    jsr kReuFindFile              // A = page, Y = this entry's offset in it
+    bcs esPcRts                     // (cannot fail just after a create)
+    pha
+    ldx curTask
+    lda taskCwdLo,x
+    sta reuDirBuf+22,y
+    lda taskCwdHi,x
+    sta reuDirBuf+23,y
+    pla
+    sec
+    jsr kReuDirPageDma            // write the parent back
+esPcRts:
+    plp
+    rts
 
 .import source "edit-store.inc"
 

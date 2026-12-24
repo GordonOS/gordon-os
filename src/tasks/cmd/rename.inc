@@ -96,14 +96,20 @@ renN2Scan:
 renN2Got:
     lda #0
     sta cmdArgsBuf,y            // null-terminate new name
-    jsr kReuRename
+    jsr kDirRenamePath
     bcc renOk
     lda kArg+6                  // error code survives in kArg+6
-    beq renNotFound
+    beq renBadName              // bad path/name
     cmp #1
+    beq renNotFound
+    cmp #2
     beq renExists
-    cmp #8
+    cmp #6
+    beq renNoFs
+    cmp #7
     beq renReadOnly
+    cmp #10
+    beq renBadPath
     jmp renBadName
 renOk:
     lda #<renOkStr; sta kPtr
@@ -123,6 +129,16 @@ renExists:
 renReadOnly:
     lda #<renRoStr; sta kPtr
     lda #>renRoStr; sta kPtr+1
+    jsr kPrintString
+    jmp renDone
+renBadPath:
+    lda #<renPathStr; sta kPtr
+    lda #>renPathStr; sta kPtr+1
+    jsr kPrintString
+    jmp renDone
+renNoFs:
+    lda #<renNoFsStr; sta kPtr
+    lda #>renNoFsStr; sta kPtr+1
     jsr kPrintString
     jmp renDone
 renBadName:
@@ -155,4 +171,7 @@ renRoStr:
     .byte 0
 renNoFsStr:
     .text "no fs"
+    .byte 0
+renPathStr:
+    .text "? bad path"
     .byte 0

@@ -61,6 +61,7 @@ fsxFormat:
     clc
     jsr kReuDirPageDma
     lda #REU_FS_SIGNATURE; sta reuDirBuf+1
+    lda #REU_FS_VERSION; sta reuDirBuf+0
     lda #0; sta reuDirBuf+17
     sta reuDirBuf+18
     sta reuDirBuf+19
@@ -143,8 +144,9 @@ fsxEntryLoop:
     bcs fsxPageNextJmp
     lda kArg+6; asl; asl; asl; asl; asl; tay
 
-    lda reuDirBuf+20,y; bne fsxSlotUsed
-    lda reuDirBuf+21,y; beq fsxSlotEmpty
+    lda reuDirBuf+20,y; ora reuDirBuf+21,y
+    ora reuDirBuf,y
+    beq fsxSlotEmpty            // size and flags zero: free slot
 fsxSlotUsed:
     lda reuDirBuf,y; and #$80; bne fsxEntryNext
     tya; clc; adc #1; tay
@@ -234,6 +236,9 @@ fsxSpaceOk:
     clc; cli; rts
 
 fsxFailCli:
+    sec; cli; rts
+fsxErr6:
+    lda #6; sta kArg+6          // error: FS disabled
     sec; cli; rts
 
 fsxBadSize:
@@ -424,8 +429,9 @@ fsxcEntryLoop:
     lda kArg+6; cmp #8
     bcs fsxcPageNextJmp
     lda kArg+6; asl; asl; asl; asl; asl; tay
-    lda reuDirBuf+20,y; bne fsxcSlotUsed
-    lda reuDirBuf+21,y; beq fsxcSlotEmpty
+    lda reuDirBuf+20,y; ora reuDirBuf+21,y
+    ora reuDirBuf,y
+    beq fsxcSlotEmpty
 fsxcSlotUsed:
     lda reuDirBuf,y; and #$80; bne fsxcEntryNext
     tya; clc; adc #1; tay
@@ -499,8 +505,7 @@ fsxcDirFull:
     lda #2; sta kArg+6
     sec; cli; rts
 fsxcFail:
-    lda #6; sta kArg+6
-    sec; cli; rts
+    jmp fsxErr6
 
 // ==========================================
 //  fsxCreateZero -- zero-fill the new file's region (multi-bank)
@@ -618,8 +623,7 @@ fsxwaOk:
     jsr fsxWriteRange
     clc; cli; rts
 fsxwaFail:
-    lda #6; sta kArg+6
-    sec; cli; rts
+    jmp fsxErr6
 
 // ==========================================
 //  fsxDelete -- kReuDelete (mark named entry deleted)
@@ -681,8 +685,7 @@ fsxdNotFound:
     lda #0; sta kArg+6          // error: not found
     sec; cli; rts
 fsxdFail:
-    lda #6; sta kArg+6          // error: FS disabled
-    sec; cli; rts
+    jmp fsxErr6
 
 // ==========================================
 //  fsxStrlen -- A = Y = length of the NUL-terminated string at (kPtr), Z set

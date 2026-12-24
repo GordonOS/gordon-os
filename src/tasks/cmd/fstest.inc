@@ -46,6 +46,22 @@ fstest:
 ftScr:
     jsr kLockScreen
 
+    // --- directory tree and path.cfg ---
+    lda #<ftSDirs
+    sta kPtr
+    lda #>ftSDirs
+    sta kPtr+1
+    jsr kPrintString
+    jsr ftCheckDirs
+    jsr ftStatus
+    lda #<ftSPaths
+    sta kPtr
+    lda #>ftSPaths
+    sta kPtr+1
+    jsr kPrintString
+    jsr ftCheckPaths
+    jsr ftStatus
+
     // --- open the straddling asset ---
     lda #<ftFsName
     sta kArg
@@ -362,6 +378,289 @@ ftStFail:
     sec
     rts
 
+// ==========================================
+//  Directory tree check -- live directory extents and parent links
+// ==========================================
+//  Pass 1 marks every live directory slot in ftDirMap and checks that a
+//  directory entry carries no data extent (offset 0, size 0). Pass 2 checks
+//  every live entry's parent slot: 0 or a marked live directory, never the
+//  entry itself. Returns C=0 ok, C=1 bad.
+ftCheckDirs:
+    ldx #0
+    lda #0
+ftClearMap:
+    sta ftDirMap,x
+    inx
+    cpx #64
+    bcc ftClearMap
+    lda #1
+    sta ftSlotLo
+    lda #0
+    sta ftSlotHi
+ftDirP1Loop:
+    lda ftSlotHi
+    cmp #2
+    bcs ftDirP1Done
+    lda #<ftNameBuf
+    sta kPtr
+    lda #>ftNameBuf
+    sta kPtr+1
+    ldx ftSlotHi
+    lda ftSlotLo
+    jsr kReuDirEntry
+    bcs ftDirP1Next
+    lda kArg+2
+    and #REU_FS_F_DIR
+    beq ftDirP1Next
+    lda kArg
+    ora kArg+1
+    ora kArg+3
+    ora kArg+4
+    ora kArg+5
+    bne ftDirBadJ
+    // mark this live directory's slot bit
+    lda ftSlotLo
+    lsr; lsr; lsr
+    ldy ftSlotHi
+    beq ftD1Pk
+    ora #32
+ftD1Pk:
+    tax
+    lda ftSlotLo
+    and #7
+    tay
+    lda ftBitTab,y
+    ora ftDirMap,x
+    sta ftDirMap,x
+ftDirP1Next:
+    jsr ftSlotInc
+    jmp ftDirP1Loop
+ftDirBadJ:
+    jmp ftDirBad
+ftDirP1Done:
+    // pass 2: parent links
+    lda #1
+    sta ftSlotLo
+    lda #0
+    sta ftSlotHi
+ftDirP2Loop:
+    lda ftSlotHi
+    cmp #2
+    bcs ftDirDone
+    lda #<ftNameBuf
+    sta kPtr
+    lda #>ftNameBuf
+    sta kPtr+1
+    ldx ftSlotHi
+    lda ftSlotLo
+    jsr kReuDirEntry
+    bcs ftDirP2Next
+    lda kArg+6
+    ora kArg+7
+    beq ftDirP2Next
+    lda kArg+7
+    cmp #2
+    bcs ftDirBad
+    lda kArg+6
+    cmp ftSlotLo
+    bne ftDirP2NotSelf
+    lda kArg+7
+    cmp ftSlotHi
+    beq ftDirBad
+ftDirP2NotSelf:
+    lda kArg+6
+    lsr; lsr; lsr
+    ldy kArg+7
+    beq ftD2Pk
+    ora #32
+ftD2Pk:
+    tax
+    lda kArg+6
+    and #7
+    tay
+    lda ftBitTab,y
+    and ftDirMap,x
+    beq ftDirBad
+ftDirP2Next:
+    jsr ftSlotInc
+    jmp ftDirP2Loop
+ftDirDone:
+    clc
+    rts
+ftDirBad:
+    sec
+    rts
+
+// --- ftSlotInc -- ftSlotLo/Hi++ ---
+ftSlotInc:
+    lda ftSlotLo
+    clc
+    adc #1
+    sta ftSlotLo
+    bcc ftSlotIncRts
+    inc ftSlotHi
+ftSlotIncRts:
+    rts
+
+// ==========================================
+//  path.cfg check -- every entry must be a syntactically valid path
+// ==========================================
+//  Reads the root path.cfg (if present), line by line. '#' comments and
+//  blank lines are ignored; paths without a leading '/' are rooted; each
+//  line is converted to screen codes and resolved with kDirResolve. A
+//  missing directory is allowed (path.cfg entries that do not exist are
+//  ignored by PATH lookup); a bad path fails. Returns C=0 ok/skip, C=1 bad.
+ftCheckPaths:
+    lda #0
+    sta ftLineLen
+    sta ftLineSkip
+    sta ftReadPos
+    sta ftReadPos+1
+    lda #<ftPathCfg
+    sta kArg
+    lda #>ftPathCfg
+    sta kArg+1
+    lda #<ftPathRec
+    sta kPtr
+    lda #>ftPathRec
+    sta kPtr+1
+    jsr kReuOpen
+    bcc ftPthOpen
+    clc                         // missing path.cfg is valid (root only)
+    rts
+ftPthFailA:
+    jmp ftPthFail
+ftPthOpen:
+ftPthRead:
+    lda #<ftPathRec
+    sta kArg
+    lda #>ftPathRec
+    sta kArg+1
+    lda ftReadPos
+    sta kArg+2
+    lda ftReadPos+1
+    sta kArg+3
+    lda #1
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    lda #<ftByte
+    sta kPtr
+    lda #>ftByte
+    sta kPtr+1
+    jsr kReuReadAt
+    bcs ftPthFailA
+    lda kArg+6
+    bne ftPthByte
+    jmp ftPthEof
+ftPthByte:
+    inc ftReadPos
+    bne ftPthAdv
+    inc ftReadPos+1
+ftPthAdv:
+    lda ftByte
+    ldy ftLineSkip
+    beq ftPthNormal
+    cmp #$0A
+    beq ftPthSkipEnd
+    cmp #$0D
+    beq ftPthSkipEnd
+    jmp ftPthRead
+ftPthSkipEnd:
+    ldy #0
+    sty ftLineSkip
+    jmp ftPthRead
+ftPthNormal:
+    cmp #$0A
+    beq ftPthEol
+    cmp #$0D
+    beq ftPthEol
+    ldy ftLineLen
+    bne ftPthAppend
+    cmp #' '
+    beq ftPthRead
+    cmp #$09
+    beq ftPthRead
+    cmp #'#'
+    beq ftPthComment
+    cmp #'/'
+    beq ftPthSlash
+    pha
+    lda #'/'
+    sta ftLineBuf
+    lda #1
+    sta ftLineLen
+    pla
+ftPthSlash:
+    ldy ftLineLen
+    cpy #31
+    bcs ftPthFailB
+    jsr ftConvAscii
+    ldy ftLineLen
+    sta ftLineBuf,y
+    inc ftLineLen
+    jmp ftPthRead
+ftPthComment:
+    lda #1
+    sta ftLineSkip
+    jmp ftPthRead
+ftPthFailB:
+    jmp ftPthFail
+ftPthAppend:
+    cpy #31
+    bcs ftPthFailB
+    jsr ftConvAscii
+    ldy ftLineLen
+    sta ftLineBuf,y
+    inc ftLineLen
+    jmp ftPthRead
+ftPthEol:
+    jsr ftPthLine
+    bcs ftPthFailB
+    jmp ftPthRead
+ftPthEof:
+    jsr ftPthLine
+    bcs ftPthFailB
+    clc
+    rts
+ftPthFail:
+    sec
+    rts
+
+// --- ftPthLine -- resolve the path in ftLineBuf; C=1 only on bad syntax ---
+ftPthLine:
+    ldy ftLineLen
+    beq ftPthLineOk
+    lda #0
+    sta ftLineBuf,y
+    lda #<ftLineBuf
+    sta kArg
+    lda #>ftLineBuf
+    sta kArg+1
+    jsr kDirResolve
+    bcc ftPthLineOk
+    lda kArg+6
+    cmp #1
+    beq ftPthLineOk             // missing directory: ignored by PATH
+    sec
+    rts
+ftPthLineOk:
+    lda #0
+    sta ftLineLen
+    clc
+    rts
+
+// --- ftConvAscii -- A = ASCII path char -> screen code ---
+ftConvAscii:
+    cmp #$61
+    bcc ftConvRts
+    cmp #$7B
+    bcs ftConvRts
+    sec
+    sbc #$60
+ftConvRts:
+    rts
+
 // --- strings ---
 ftFsName:
     .text "fscross.bin"
@@ -390,6 +689,12 @@ ftSSkip:
 ftSOk:
     .text "ok"
     .byte 0
+ftSDirs:
+    .text "dirs   "
+    .byte 0
+ftSPaths:
+    .text "paths  "
+    .byte 0
 ftSFail:
     .text "FAIL"
     .byte 0
@@ -403,3 +708,18 @@ ftBad:   .byte 0                // any check failed
 ftBuf0:  .fill FT_WIN, 0        // original window bytes
 ftBuf:   .fill FT_WIN, 0        // complement (write source)
 ftBuf1:  .fill FT_WIN, 0        // read-back buffer
+
+// --- directory/path check scratch ---
+ftDirMap:   .fill 64, 0         // bit per slot: 1 = live directory
+ftBitTab:   .byte 1, 2, 4, 8, 16, 32, 64, 128
+ftSlotLo:   .byte 0
+ftSlotHi:   .byte 0
+ftNameBuf:  .fill 12, 0         // kReuDirEntry name buffer
+ftPathRec:  .fill 5, 0          // path.cfg record
+ftLineBuf:  .fill 32, 0         // one screen-coded path.cfg line
+ftLineLen:  .byte 0
+ftLineSkip: .byte 0
+ftReadPos:  .word 0
+ftByte:     .byte 0
+ftPathCfg:  .text "path.cfg"
+            .byte 0

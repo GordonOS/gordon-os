@@ -639,7 +639,14 @@ The REU filesystem is the disk. Two shapes, and picking the right one matters:
 Rules that save you a debugging session:
 
 - **Names are 1–11 characters including the extension**, stored as screen codes and case
-  sensitive. A game's own files want a short base name (`gt.hi`, `lev1.dat`).
+  sensitive. A game's own files want a short base name (`gt.hi`, `lev1.dat`). v1 basenames
+  are globally unique and task file calls take **bare names** using the flat unique-name
+  lookup (first live match in directory slot order; cwd and `path.cfg` are not consulted).
+  `kReuCreate`/`kReuSave` create at the filesystem **root** and `kReuRename` preserves an
+  existing entry's parent. Apps that save files patch the created entry's parent to their
+  task cwd (the shell's cwd at launch), so a new/recreated file lands in the folder the
+  shell was in when the app was started; writing a fixed-size file in place keeps it in
+  whatever folder it already occupies.
 - **A zero-length file cannot exist**, and **`del` only tombstones** — the space comes
   back when `compact` runs. A game that saves repeatedly should write **in place**
   (`kReuWriteAt`) rather than delete-and-save, or it will grind the filesystem into

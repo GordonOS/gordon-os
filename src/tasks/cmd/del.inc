@@ -18,8 +18,11 @@
 .const DEL_IDX   = 12   // 1 byte:  directory scan index lo
 .const DEL_IDXHI = 13   // 1 byte:  directory scan index hi
 .const DEL_CNT   = 14   // 1 byte:  deleted count
-.const DEL_PAT   = 15   // 12 bytes: wildcard pattern + null
-.const DEL_RO    = 27   // 1 byte:  read-only refusals (so the footer stays quiet)
+.const DEL_PAT   = 15   // 12 bytes: leaf wildcard pattern + null
+.const DEL_RO    = 27   // 1 byte:  refusals happened (so the footer stays quiet)
+.const DEL_PATH  = 28   // 32 bytes: path/pattern token
+.const DEL_PAR   = 60   // 2 bytes: resolved parent directory slot
+.const DEL_ISDIR = 62   // 1 byte:  current match is a directory
 
 del:
     // owner = taskParent[own slot] (the shell)
@@ -56,7 +59,7 @@ delSkChk:
     inx
     bne delSk
 delCopy:
-    lda dataPtr; clc; adc #DEL_PAT; sta kPtr
+    lda dataPtr; clc; adc #DEL_PATH; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
     ldy #0
 delCopyLp:
@@ -64,9 +67,9 @@ delCopyLp:
     beq delCopyDone
     cmp #$20
     beq delCopyDone
-    cpy #11
-    bcc delCopyStore             // Y < 11 -> copy it
-    jmp delBad                   // 12th char -> pattern > 11 chars
+    cpy #31
+    bcc delCopyStore             // up to 31 chars
+    jmp delBad                   // path > 31 chars
 delCopyStore:
     sta (kPtr),y
     inx
@@ -74,7 +77,59 @@ delCopyStore:
     bne delCopyLp
 delCopyDone:
     lda #0
-    sta (kPtr),y                 // null-terminate pattern
+    sta (kPtr),y                 // null-terminate path token
+    lda dataPtr; clc; adc #DEL_PATH; sta kArg
+    lda dataPtr+1; adc #0; sta kArg+1
+    jsr kDirSplit
+    bcc delSplitOk
+    lda kArg+6
+    beq delBadHere
+    cmp #6
+    beq delNoFsJ
+    jmp delNotFoundExit
+delNoFsJ:
+    lda #<delNoFs
+    sta kPtr
+    lda #>delNoFs
+    sta kPtr+1
+    jmp delExit
+delNotFoundExit:
+    lda #<delNf
+    sta kPtr
+    lda #>delNf
+    sta kPtr+1
+    jmp delExit
+delBadHere:
+    lda #<delBadStr
+    sta kPtr
+    lda #>delBadStr
+    sta kPtr+1
+    jmp delExit
+delSplitOk:
+    ldy #DEL_PAR
+    lda kArg+2
+    sta (dataPtr),y
+    iny
+    lda kArg+3
+    sta (dataPtr),y
+    lda kArg+4
+    sta srcPtr
+    lda kArg+5
+    sta srcPtr+1
+    lda dataPtr; clc; adc #DEL_PAT; sta kPtr
+    lda dataPtr+1; adc #0; sta kPtr+1
+    ldy #0
+delLeafCopy:
+    lda (srcPtr),y
+    beq delLeafDone
+    cpy #11
+    bcs delLeafDone
+    sta (kPtr),y
+    iny
+    bne delLeafCopy
+delLeafDone:
+    lda #0
+    sta (kPtr),y
     // --- init scan (entry 1..511; slot 0 is the allocator) ---
     ldy #DEL_IDX
     lda #1
@@ -104,7 +159,22 @@ delEntry:
     jsr kReuDirEntry
     bcc delMatch
     jmp delNext                  // empty/deleted -> skip
+delNextJ:
+    jmp delNext
 delMatch:
+    // keep only children of the resolved parent; remember DIR for the refusal
+    ldy #DEL_PAR
+    lda (dataPtr),y
+    cmp kArg+6
+    bne delNextJ
+    ldy #DEL_PAR+1
+    lda (dataPtr),y
+    cmp kArg+7
+    bne delNextJ
+    lda kArg+2
+    and #REU_FS_F_DIR
+    ldy #DEL_ISDIR
+    sta (dataPtr),y
     // wildcard match: kPtr = name, srcPtr = pattern
     lda dataPtr; clc; adc #DEL_NAM; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
@@ -113,7 +183,30 @@ delMatch:
     lda #1
     sta kArg                     // wildcard mode
     jsr kStrcmp
-    bne delNext                  // Z=0 no match
+    bne delNextJ                 // Z=0 no match
+    ldy #DEL_ISDIR
+    lda (dataPtr),y
+    beq delIsFile
+    // directories are not deleted by del -- rmdir removes empty ones
+    lda #<delRo1
+    sta kPtr
+    lda #>delRo1
+    sta kPtr+1
+    jsr kPrintString
+    lda dataPtr; clc; adc #DEL_NAM; sta kPtr
+    lda dataPtr+1; adc #0; sta kPtr+1
+    jsr kPrintString
+    lda #<delDir2
+    sta kPtr
+    lda #>delDir2
+    sta kPtr+1
+    jsr kPrintString
+    jsr kNewline
+    ldy #DEL_RO
+    lda #1
+    sta (dataPtr),y
+    jmp delNext
+delIsFile:
     // delete the matching entry
     lda dataPtr; clc; adc #DEL_NAM; sta kArg
     lda dataPtr+1; adc #0; sta kArg+1
@@ -203,3 +296,4 @@ delBadStr: .text "? bad name";  .byte 0
 delNoFs:   .text "no fs";       .byte 0
 delRo1:    .text "? ";          .byte 0
 delRo2:    .text " is read-only"; .byte 0
+delDir2:   .text " is a directory"; .byte 0

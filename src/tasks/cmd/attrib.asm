@@ -20,8 +20,8 @@ attribBinStart:
     .byte KF_RELOCATABLE        // +2:  flags
     .word $5000                  // +3:  origin (page-aligned, nominal)
     .word attribEnd - attrib     // +5:  code size
-    .byte 33, 0, 0               // +7:  data size (33B scratch), ZP base, ZP len
-    .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask
+    .byte 67, 0, 0               // +7:  data size (67B scratch), ZP base, ZP len
+    .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN) | (1 << LIB_DIR)  // +10: libMask
     .byte attribNameEnd - attribName // +12: name len
 attribName:
     .text "attrib"

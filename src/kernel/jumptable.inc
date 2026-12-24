@@ -216,6 +216,32 @@
 //      kLibHold: A = MASK of lib ids to KEEP (bit n = lib n) -> C=0 done.
 //                Call it LAST: everything else the task declared is released,
 //                so every library the task still calls must be in the mask.
+//  dir.lib (lib 15, lazy) -- directory/path helpers. Nine lazy entries in
+//  the $1758 pocket below spawnCore ($1796), pinned by src/main.asm.
+//  kDirResolve:    kArg/kArg+1 = screen-coded path -> C=0, kArg+2/+3 = dir slot
+//  kDirMkdir:      kArg/kArg+1 = path -> C=0, kArg+2/+3 = new slot
+//  kDirRmdir:      kArg/kArg+1 = path -> C=0 removed empty directory
+//  kDirGetCwd:     -> C=0, kArg+2/+3 = current directory slot
+//  kDirSetCwd:     kArg/kArg+1 = path -> C=0, kArg+2/+3 = new cwd slot
+//  kDirSplit:      kArg/kArg+1 = path -> C=0, kArg+2/+3 = parent slot,
+//                  kArg+4/+5 = leaf pointer (wildcards only in the leaf)
+//  kDirOpenPath:   kArg/kArg+1 = path, kPtr = 5-byte record -> C=0 record
+//  kDirCreatePath: kArg/kArg+1 = path, kArg+2/+3 = size, kPtr = record ->
+//                  C=0 record created
+//  kDirRenamePath: kArg/kArg+1 = old path, kArg+2/+3 = new path -> C=0 moved
+//  Errors: C=1, kArg+6 = 0 bad path, 1 not found, 2 exists, 3 not empty,
+//  4 in use, 5 dir full, 6 FS disabled, 7 read-only, 8 is a directory,
+//  9 no space, 10 move into itself/descendant.
+.const kDirResolve      = $1758
+.const kDirMkdir        = $175B
+.const kDirRmdir        = $175E
+.const kDirGetCwd       = $1761
+.const kDirSetCwd       = $1764
+.const kDirSplit        = $1783
+.const kDirOpenPath     = $1786
+.const kDirCreatePath   = $1789
+.const kDirRenamePath   = $178C
+
 .const kLibHold         = $FFE6
 .const SPRITE_TASK_SLOTS = 8      // all eight slots -- the VIC's maximum, and every
                                   // one is an ordinary task sprite. (There is no

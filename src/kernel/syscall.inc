@@ -501,6 +501,7 @@ scOrphanNext:
     iny
     bne scOrphan
 scOrphanDone:
+    jsr copyParentCwd           // every child (sysSpawn/dynload/thread) inherits cwd
     lda #$ff
     sta taskParent,x            // default: no parent (caller may override)
     lda #0

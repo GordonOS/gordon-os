@@ -39,6 +39,12 @@
 .const DIR_RO      = 37         // 1 byte:  entry flags & REU_FS_F_READONLY
 .const DIR_HID     = 38         // 1 byte:  1 = /h, hidden entries listed
 .const DIR_HB      = 39         // 1 byte:  entry flags & REU_FS_F_HIDDEN
+.const DIR_SLOTLO  = 40         // 2 bytes: target directory slot
+.const DIR_SLOTHI  = 41
+.const DIR_DIR     = 42         // 1 byte:  entry flags & REU_FS_F_DIR
+.const DIR_PATH    = 43         // 32 bytes: parsed path token
+.const DIR_SAVX    = 75         // 1 byte:  cmdArgsBuf index across dir.lib
+.const DIR_DOT     = 76         // 1 byte:  virtual "."/".." rows left (2,1,0)
 
 dir:
     // owner = taskParent[own slot] (the shell)
@@ -65,6 +71,14 @@ dirScr:
     jsr kNewline
     jmp dirUnlock
 dirGo:
+    // Default target directory is the cwd; a path token below overrides it.
+    jsr kDirGetCwd
+    ldy #DIR_SLOTLO
+    lda kArg+2
+    sta (dataPtr),y
+    ldy #DIR_SLOTHI
+    lda kArg+3
+    sta (dataPtr),y
     // Args: options /w and /p plus an optional wildcard pattern, in
     // any order (e.g. "dir *.com /p" or "dir /w *.com"). Repeated
     // options are fine (last one wins); the first non-option token is
@@ -81,7 +95,9 @@ dirGo:
     ldx #0                      // X = cmdArgsBuf index
 dirArgSk:
     lda cmdArgsBuf,x
-    beq dirInit                 // nothing left
+    bne dirArgSkNonEmpty
+    jmp dirInit
+dirArgSkNonEmpty:
     cmp #$20
     bne dirArgTok
     inx
@@ -119,35 +135,99 @@ dirArgOptH:
 dirArgSkipTok:                  // consume the rest of the token
     inx
     lda cmdArgsBuf,x
-    beq dirInit
+    bne dirArgSkipTokChk
+    jmp dirInit
+dirArgSkipTokChk:
     cmp #$20
     bne dirArgSkipTok
     jmp dirArgSk
-dirArgPat:                      // non-option token -- pattern (first one wins)
-    ldy #DIR_PATTERN
-    lda (dataPtr),y
-    bne dirArgSkipTok           // already have a pattern -- skip
-dirArgCopy:
-    // copy the pattern (<=11 chars) from cmdArgsBuf+X to DIR_PATTERN
-    lda dataPtr; clc; adc #DIR_PATTERN; sta kPtr
+dirArgPat:                      // non-option token: directory path or pattern
+    lda dataPtr; clc; adc #DIR_PATH; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
     ldy #0
-dirArgCpLp:
+dirPatCp:
+    cpy #31
+    bcs dirPatTerm
     lda cmdArgsBuf,x
-    beq dirArgCpDone
+    beq dirPatTerm
     cmp #$20
-    beq dirArgCpDone
-    cpy #11
-    bcs dirArgCpDone
+    beq dirPatTerm
     sta (kPtr),y
     inx
     iny
-    bne dirArgCpLp
-dirArgCpDone:
+    bne dirPatCp
+dirPatTerm:
     lda #0
     sta (kPtr),y
-    jmp dirArgSk               // scan for more tokens (options)
+    txa
+    ldy #DIR_SAVX
+    sta (dataPtr),y
+    lda dataPtr; clc; adc #DIR_PATH; sta kArg
+    lda dataPtr+1; adc #0; sta kArg+1
+    jsr kDirResolve
+    bcs dirPatNotDir
+    ldy #DIR_SLOTLO; lda kArg+2; sta (dataPtr),y
+    ldy #DIR_SLOTHI; lda kArg+3; sta (dataPtr),y
+    jmp dirArgRestore
+dirPatNotDir:
+    lda dataPtr; clc; adc #DIR_PATH; sta kPtr
+    lda dataPtr+1; adc #0; sta kPtr+1
+    ldy #0
+dirPatSlash:
+    lda (kPtr),y
+    beq dirPatPattern
+    cmp #'/'
+    beq dirPatBad
+    iny
+    bne dirPatSlash
+dirPatPattern:
+    ldy #DIR_PATTERN
+    lda (dataPtr),y
+    bne dirArgRestore
+    lda dataPtr; clc; adc #DIR_PATH; sta kPtr
+    lda dataPtr+1; adc #0; sta kPtr+1
+    lda dataPtr; clc; adc #DIR_PATTERN; sta srcPtr
+    lda dataPtr+1; adc #0; sta srcPtr+1
+    ldy #0
+dirPatCopy:
+    lda (kPtr),y
+    beq dirPatCopyEnd
+    cpy #11
+    bcs dirPatCopyEnd
+    sta (srcPtr),y
+    iny
+    bne dirPatCopy
+dirPatCopyEnd:
+    lda #0
+    sta (srcPtr),y
+dirArgRestore:
+    ldy #DIR_SAVX
+    lda (dataPtr),y
+    tax
+    jmp dirArgSk
+dirPatBad:
+    lda #<dirBadPath
+    sta kPtr
+    lda #>dirBadPath
+    sta kPtr+1
+    jsr kPrintString
+    jsr kNewline
+    jsr kNewline
+    jmp dirUnlock
 dirInit:
+    // non-root listings offer virtual "." and ".." entries first
+    ldy #DIR_DOT
+    lda #2
+    sta (dataPtr),y
+    ldy #DIR_SLOTLO
+    lda (dataPtr),y
+    ldy #DIR_SLOTHI
+    ora (dataPtr),y
+    bne dirInitIdx
+    ldy #DIR_DOT
+    lda #0
+    sta (dataPtr),y             // root has no . or ..
+dirInitIdx:
     ldy #DIR_IDX
     lda #1
     sta (dataPtr),y             // start at 1 (skip slot 0)
@@ -282,6 +362,48 @@ dirWideEol:
 //  C=1: exhausted (index reached 512).
 //  Clobbers: A, X, Y, kPtr, kArg, srcPtr
 dirFindNext:
+    ldy #DIR_DOT
+    lda (dataPtr),y
+    beq dirFnScan
+    sec
+    sbc #1
+    sta (dataPtr),y
+    cmp #1
+    bne dirFnDotDot
+    // "." row
+    ldy #DIR_LINEBUF
+    lda #'.'
+    sta (dataPtr),y
+    iny
+    lda #0
+    sta (dataPtr),y
+    jmp dirFnDotFields
+dirFnDotDot:
+    // ".." row
+    ldy #DIR_LINEBUF
+    lda #'.'
+    sta (dataPtr),y
+    iny
+    sta (dataPtr),y
+    iny
+    lda #0
+    sta (dataPtr),y
+dirFnDotFields:
+    ldy #DIR_SZLO
+    lda #0
+    sta (dataPtr),y
+    ldy #DIR_SZHI
+    sta (dataPtr),y
+    ldy #DIR_RO
+    sta (dataPtr),y
+    ldy #DIR_HB
+    sta (dataPtr),y
+    ldy #DIR_DIR
+    lda #REU_FS_F_DIR
+    sta (dataPtr),y
+    clc
+    rts
+dirFnScan:
     ldy #DIR_IDXHI
     lda (dataPtr),y
     cmp #2
@@ -297,6 +419,8 @@ dirFnGo:
     lda (dataPtr),y             // A = idx lo
     jsr kReuDirEntry
     bcc dirFnCheck
+dirFnSkipDir:
+    jmp dirFnSkip
 dirFnSkip:                      // empty slot -- advance and retry
     ldy #DIR_IDX
     lda (dataPtr),y
@@ -312,6 +436,14 @@ dirFnExh:
     sec
     rts
 dirFnCheck:
+    ldy #DIR_SLOTLO
+    lda kArg+6
+    cmp (dataPtr),y
+    bne dirFnSkipDir
+    ldy #DIR_SLOTHI
+    lda kArg+7
+    cmp (dataPtr),y
+    bne dirFnSkipDir
     // stash the entry size (kReuDirEntry left it in kArg/kArg+1) --
     // kStrcmp (wildcard mode) clobbers kArg.
     ldy #DIR_SZLO
@@ -329,6 +461,12 @@ dirFnCheck:
     lda kArg+2
     and #REU_FS_F_HIDDEN
     sta (dataPtr),y
+    ldy #DIR_DIR
+    lda kArg+2
+    and #REU_FS_F_DIR
+    sta (dataPtr),y
+    ldy #DIR_HB
+    lda (dataPtr),y
     beq dirFnShown              // not hidden
     ldy #DIR_HID
     lda (dataPtr),y
@@ -366,6 +504,20 @@ dirFnFound:
 //  No newline. Name at DIR_LINEBUF, size at DIR_SZLO/HI. count++.
 //  Clobbers: A, Y, kPtr, kArg
 dirPrintEntry:
+    // virtual "." and ".." rows are not counted in the footer
+    ldy #DIR_LINEBUF
+    lda (dataPtr),y
+    cmp #'.'
+    bne dirPeCount
+    ldy #DIR_LINEBUF+1
+    lda (dataPtr),y
+    beq dirPeNoCount            // "."
+    cmp #'.'
+    bne dirPeCount
+    ldy #DIR_LINEBUF+2
+    lda (dataPtr),y
+    beq dirPeNoCount            // ".."
+dirPeCount:
     // count++ -- the count lives on the stack UNDER this routine's own
     // return address (pushed by the caller's jsr), so address it via SP.
     tsx
@@ -373,6 +525,7 @@ dirPrintEntry:
     clc
     adc #1
     sta $0103,x                 // file count++
+dirPeNoCount:
     lda dataPtr; clc; adc #DIR_LINEBUF; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
     ldy #0
@@ -403,6 +556,13 @@ dirPePad:
     jmp dirPePad
 dirPePadDone:
     lda #$20; jsr kPrintChar    // a space, the access letter, a space
+    ldy #DIR_DIR
+    lda (dataPtr),y
+    beq dirPeRW
+    lda #$04                    // 'd': directory
+    jsr kPrintChar
+    jmp dirPeSize
+dirPeRW:
     ldy #DIR_RO
     lda (dataPtr),y
     beq dirPeW
@@ -480,4 +640,7 @@ dirFileS:
     .byte 0
 dirFree:
     .text " free"
+    .byte 0
+
+dirBadPath: .text "? bad path"
     .byte 0

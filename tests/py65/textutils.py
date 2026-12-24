@@ -49,6 +49,13 @@ def run(name, args, files, keys=()):
         name, rec = name_at(t._rd(KARG)), t._rd(KPTR)
         data = filemap.get(name)
         if data is None:
+            key = name[1:] if name.startswith("/") else name
+            data = filemap.get(key)
+        if data is None and "/" not in name:
+            hits = [v for k, v in filemap.items() if k.rsplit("/", 1)[-1] == name]
+            if len(hits) == 1:
+                data = hits[0]
+        if data is None:
             return fail_fs(6)
         t.mem[rec] = len(data) & 0xFF
         t.mem[rec + 1] = len(data) >> 8
@@ -75,7 +82,7 @@ def run(name, args, files, keys=()):
         t.mem[KARG + 7] = n >> 8
         fs_ok()
 
-    t.traps[t.jt["kReuOpen"]] = fs_open
+    t.traps[t.jt["kDirOpenPath"]] = fs_open
     t.traps[t.jt["kReuReadAt"]] = fs_read_at
     return t.run()
 
@@ -111,6 +118,25 @@ check("manual pages manual.txt and q stops at the pause",
 
 out = run("more", "missing.txt", files)
 check("more reports a missing file", out == "? not found missing.txt", repr(out))
+
+nested = dict(files)
+nested["sub/nested.txt"] = text
+out = run("wc", "sub/nested.txt", nested)
+check("wc accepts an explicit path", out == "3 5 25 sub/nested.txt", repr(out))
+out = run("grep", "alpha sub/nested.txt", nested)
+check("grep accepts an explicit path",
+      out == "sub/nested.txt:2: three alpha", repr(out))
+out = run("wc", "/sub/nested.txt", nested)
+check("wc accepts a rooted path", out == "3 5 25 /sub/nested.txt", repr(out))
+out = run("wc", "nested.txt", nested)
+check("bare name falls back to the unique basename", out == "3 5 25 nested.txt", repr(out))
+out = run("sum", "sub/nested.txt", nested)
+want = "%04x %d sub/nested.txt" % (crc16(text), len(text))
+check("sum accepts an explicit path", out == want, "%r want %r" % (out, want))
+out = run("more", "sub/nested.txt", nested)
+check("more accepts an explicit path", out == "one two\nthree alpha\nfour", repr(out))
+out = run("hex", "sub/nested.txt 0 4", nested)
+check("hex accepts an explicit path", out.startswith("0000: 6f 6e 65 20"), repr(out))
 
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

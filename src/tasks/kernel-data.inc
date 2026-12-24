@@ -73,6 +73,8 @@
 .const keybRepeatPatch  = $E54A    // operand byte of lda #KEYB_REPEAT (keyboard.inc)
 .const keybInitialPatch = $E55F    // operand byte of lda #KEYB_INITIAL (keyboard.inc)
 .const taskParent        = $4119
+.const taskCwdLo         = $0F72    // per-task cwd directory slot low bytes (20)
+.const taskCwdHi         = $176F    // per-task cwd directory slot high bytes (20)
 //  Counting semaphores (kernel.inc MAX_SEMAPHORES = 4). Index 0 is the SCREEN
 //  lock -- never touch it from a task; 1-3 are yours, via syscall 10 (acquire,
 //  X = index, blocks by yielding while the count is 0) and syscall 11 (release,
@@ -233,7 +235,7 @@
 .const readStrPos        = $400C
 .const readStrStartRow   = $400D
 .const readStrLost       = $400E   // 1 = the line was left unfinished on losing focus
-.const readStrMode       = $400F   // bit 7 of maxLen = the editor keys are wanted
+.const readStrMode       = $400F   // bit 7 = the editor keys are wanted; bits 0-5 = line start column
 
 // --- screen.lib's view of the kernel (kShareScreen and the other screen calls) ---
 //  Asserted in main.asm like the line editor's list above.

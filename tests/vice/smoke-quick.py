@@ -30,7 +30,7 @@ TA_ALIVE = 1
 def run_session(sess):
     smoke.step(sess, "boot", pause=0.5, n=6)
     smoke.step(sess, "ver", cmd="ver", n=4)
-    smoke.step(sess, "dir *.com", cmd="dir *.com", n=8)
+    smoke.step(sess, "dir /gordonos *.com", cmd="dir /gordonos *.com", n=8)
     smoke.step(sess, "fsinfo", cmd="fsinfo", n=3)
 
     smoke.step(sess, "hello a b", cmd="hello a b", n=10, pause=3.0)

@@ -80,6 +80,7 @@ def steps(text):
 def check(image_path, golden_path):
     image = reufs.ReuImage(image_path)
     visible = [e.name for e in image.entries() if not e.hidden]
+    root_visible = [e.name for e in image.entries(parent=0) if not e.hidden]
     free = image.free
     problems = []
     last = None                      # the footer the previous dir step printed
@@ -87,8 +88,30 @@ def check(image_path, golden_path):
         counts = [COUNT.match(l) for l in lines]
         counts = [m for m in counts if m]
         if tag.startswith("dir "):
-            pattern = tag[4:].strip()
-            want = sum(1 for n in visible if wildcard(n, pattern))
+            words = [w for w in tag[4:].split() if w not in ("/w", "/p", "/h")]
+            pattern = "*"
+            names = root_visible
+            path = None
+            if len(words) >= 2:
+                path, pattern = words[0], words[1]
+            elif len(words) == 1:
+                w = words[0]
+                if "/" in w or w == ".":
+                    path = w
+                else:
+                    pattern = w
+            if path is not None:
+                try:
+                    slot = image._resolve_dir(path)
+                except reufs.FsError:
+                    slot = None
+                if slot is None:
+                    problems.append("step '%s': path '%s' is not a directory "
+                                    "in the image" % (tag, path))
+                    continue
+                names = [e.name for e in image.entries(parent=slot)
+                         if not e.hidden]
+            want = sum(1 for n in names if wildcard(n, pattern))
             for m in counts:
                 got, shown_free = int(m.group(1)), int(m.group(2), 16)
                 if got != want:

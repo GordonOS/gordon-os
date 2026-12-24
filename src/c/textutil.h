@@ -1,7 +1,8 @@
 /* textutil.h -- shared helpers for the small C text utilities.
  *
- * These are static per task: kReuOpen/kReuReadAt stream bytes from the REU
- * filesystem; stdout formatting comes from stdio.lib. */
+ * These are static per task: kDirOpenPath resolves the path (explicit or bare
+ * cwd/PATH lookup) and kReuReadAt streams bytes from the REU filesystem;
+ * stdout formatting comes from stdio.lib. */
 #ifndef TEXTUTIL_H
 #define TEXTUTIL_H
 
@@ -15,7 +16,7 @@ static unsigned char tu_buf[TU_CHUNK];
 
 static int tu_open (const char *name, gos_file_record *rec)
 {
-    return kReuOpen (name, rec) == 0;
+    return kDirOpenPath (name, rec) == 0;
 }
 
 static unsigned tu_read (gos_file_record *rec, unsigned pos,
