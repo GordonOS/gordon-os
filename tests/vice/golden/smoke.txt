@@ -54,7 +54,7 @@
    ? basic.msg is read-only
    />
 == fsinfo
-   FS active  banks:$0100 size:$b3efe6
+   FS active  banks:$0100 size:$b2efe6
    files:229 dirs:8 deleted:0
    />
 == run basic
@@ -98,13 +98,13 @@
 == exit basic
    ? basic.msg is read-only
    />fsinfo
-   FS active  banks:$0100 size:$b3efe6
+   FS active  banks:$0100 size:$b2efe6
    files:229 dirs:8 deleted:0
    />run basic
    />
 == run sprdemo
 == shell after the F-key
-   FS active  banks:$0100 size:$b3efe6
+   FS active  banks:$0100 size:$b2efe6
    files:229 dirs:8 deleted:0
    />run basic
    />run sprdemo

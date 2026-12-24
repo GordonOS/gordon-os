@@ -722,8 +722,8 @@ describes the source files one by one.
 
 A generated map of the tracked directories and top-level files:
 
-```text
 <!-- BEGIN GENERATED:readme.file_tree -->
+```text
 gordon-os/
 ├── .github/ (11 files)
 │   ├── ISSUE_TEMPLATE/ (3 files)
@@ -783,8 +783,8 @@ gordon-os/
 ├── README.md
 ├── SECURITY.md
 └── project-config.json
-<!-- END GENERATED:readme.file_tree -->
 ```
+<!-- END GENERATED:readme.file_tree -->
 
 ---
 

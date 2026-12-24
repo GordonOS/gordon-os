@@ -139,7 +139,7 @@ def main():
     table, tree = render(files)
     text = README.read_text(encoding="utf-8")
     new = replace_block(text, BEGIN_LAYOUT, END_LAYOUT, table)
-    new = replace_block(new, BEGIN_TREE, END_TREE, tree)
+    new = replace_block(new, BEGIN_TREE, END_TREE, "```text\n" + tree + "\n```")
     if args.update:
         README.write_text(new, encoding="utf-8")
         print("gen-file-tree: updated README (%d tracked files)" % len(files))
