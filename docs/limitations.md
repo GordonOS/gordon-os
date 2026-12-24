@@ -72,7 +72,7 @@ the kernel, which has 312 free. What that means in practice:
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
 - **The big tasks dominate.** `basic` needs roughly 105 pages of the 115 and only
-  loads after the shell is evicted; `edit` needs **75 of the 115** — 50 pages of code, its
+  loads after the shell is evicted; `edit` needs **76 of the 115** — 51 pages of code, its
   9-page record cache and 16 of the libraries it declares — and is pinned, so those pages
   stay held for its whole life; `musedit` needs **107 of the 115** — 64 pages of code
   (five overlays share a 2,304-byte window in the image), the libraries it declares

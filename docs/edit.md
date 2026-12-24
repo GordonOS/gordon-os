@@ -12,7 +12,7 @@
 | **Libraries** | `fsread.lib` + `fswrite.lib` (the REU FS holds the files and the editor's working files) |
 | **Document** | up to **4,096 lines × 40 columns** and a **65,535-byte** saved file, CR+NUL line endings, filenames of 1-11 characters |
 | **Undo** | STOP+U / STOP+R: every change can be undone and redone, a run of typing or a paste as one step |
-| **Footprint** | 50 code + `fsread.lib` 2 + `fswrite.lib` 8 + `string.lib` 5 + `screen.lib` 1 (all four lazy) + a 9-page store block = **75 of the pool's 115 pages**, margin 40 |
+| **Footprint** | 51 code + `fsread.lib` 2 + `fswrite.lib` 8 + `string.lib` 5 + `screen.lib` 1 (all four lazy) + a 9-page store block = **76 of the pool's 115 pages**, margin 39 |
 | **Source** | `src/tasks/dynamic/edit.inc`, wrapped by `edit.asm`, with `edit-store.inc` |
 
 ![the editor with a document open](img/edit.png)
@@ -214,8 +214,10 @@ with direct REU transfers, each split at the 64 KB bank boundary.
 
 **Limits.** A document stops growing at **4,096 lines** or when the file it would save to
 passes **65,535 bytes** (the filesystem's largest file); a key, a RETURN or a paste that
-would go past either is refused, as a full document was before. When the filesystem has no
-room for the next record file, the line is refused the same way. At *startup* the editor
+would go past either is refused, as a full document was before. A character typed into a
+full line pushes the line's last character down to the next line with room; when every
+line below is full and no new line fits, the key is refused and the cursor stays. When the
+filesystem has no room for the next record file, the line is refused the same way. At *startup* the editor
 needs its block and the index file; if either is refused it reports `no space`, waits for
 a key and exits — which hands the display over and releases the surface. The two history
 files are made at startup too, but a filesystem with no room for them only costs the undo:
@@ -332,7 +334,7 @@ there to prevent you doing by accident).
   later load report `? no space in pool`.
 - **A copy can be refused only by the filesystem.** The clipboard is a working file sized
   to the largest copy so far, so a copy reports `no space` only when the filesystem cannot
-  give it room — the copy fails, the document is untouched. A selection cannot grow past
+  give it room — the copy fails, the document is untouched and the clipboard is empty. A selection cannot grow past
   65,535 bytes, the clipboard's limit: the cursor stops.
 - **A paste that does not fit is refused whole** with `too big`. Only when the undo history
   cannot take back a paste that failed partway does part of it stay (`truncated`).

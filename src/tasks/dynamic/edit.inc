@@ -1278,6 +1278,10 @@ edInsAppendGo:
 //  last column the cursor follows the displaced char down to the line below.
 //  Clobbers A, X, Y, kPtr, srcPtr.
 edInsOverflow:
+    jsr edCascRoom               // the cascade has nowhere to go -> key refused
+    bcc edInsOvGo
+    rts
+edInsOvGo:
     ldy #ED_CURC
     lda (dataPtr),y              // original col (0..39)
     pha                          // save across the cascade
@@ -1300,7 +1304,7 @@ edInsCascLp:
     bcc edInsCascHave
     jsr edLnGet                  // create a new line at L
     jsr edInsLine
-    bcs edInsCascDone            // refused -> drop overflow
+    bcs edInsCascRef             // refused -> drop overflow, cursor stays
     jsr edLnGet
     jsr edRecAddr                // kPtr = record L
     ldy #0
@@ -1359,6 +1363,10 @@ edInsCascFullShift:              // rec[j+1] = rec[j], j = 39..1
     sta (dataPtr),y              // ED_TMPH = new overflow
     jsr edLnInc                  // L++
     jmp edInsCascLp
+edInsCascRef:
+    pla                          // original col: unused, the cursor stays
+    jsr edSizeDec                // the dropped char leaves the count
+    jmp edInsCascStay
 edInsCascDone:
     pla                          // original col
     cmp #39
@@ -1373,6 +1381,63 @@ edInsCascStay:
     lda #1
     ldy #ED_FLAG
     sta (dataPtr),y              // full redraw
+    rts
+
+// edCascRoom -- C=0 when a cascade from the cursor line has somewhere to go.
+//  A new line fits (under MAX_LINES and the 65,535-byte limit with a char
+//  and a CR+NUL more): yes at once. At a limit, only a line below the cursor
+//  with fewer than 40 chars can take the overflow; the scan reads them
+//  without marking them changed. C=1 sets SB_REFUSED, so a paste that meets
+//  it is taken back; C=0 leaves SB_REFUSED as it was. Out: kPtr = the cursor
+//  line's record. Clobbers A, X, Y.
+edCascRoom:
+    ldy #SB_REFUSED
+    lda (ED_ZB),y
+    pha                          // the flag as it was
+    ldy #ED_LINES+1
+    lda (dataPtr),y
+    cmp #>MAX_LINES
+    bcs ecrScan
+    lda #3
+    jsr edRoom
+    bcs ecrScan
+    pla                          // C=0, kPtr and the flag untouched
+    rts
+ecrScan:
+    jsr edCurLnNext              // L = the line below the cursor
+    jsr edLnSet
+ecrLp:
+    ldy #ED_LN                   // L >= ED_LINES -> every line below is full
+    lda (dataPtr),y
+    ldy #ED_LINES
+    cmp (dataPtr),y
+    ldy #ED_LN+1
+    lda (dataPtr),y
+    ldy #ED_LINES+1
+    sbc (dataPtr),y
+    bcs ecrFull
+    jsr edLnGet
+    jsr edRecRead
+    ldy #0
+    lda (kPtr),y
+    cmp #40
+    bcc ecrRoom                  // a line with room
+    jsr edLnInc
+    jmp ecrLp
+ecrFull:
+    pla
+    lda #1                       // refused
+    ldy #SB_REFUSED
+    sta (ED_ZB),y
+    jsr edRecCur
+    sec
+    rts
+ecrRoom:
+    pla
+    ldy #SB_REFUSED              // the flag as it was
+    sta (ED_ZB),y
+    jsr edRecCur
+    clc
     rts
 
 // edOvChar -- A = char; overwrite at (ED_CURL, ED_CURC).

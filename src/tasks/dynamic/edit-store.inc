@@ -1404,7 +1404,14 @@ stScrOpen:
     jsr stLoadArg
     clc
     rts
-stScrFail:
+stScrFail:                           // the old file may be gone: no clipboard file now
+    lda #0
+    ldy #SB_CLPCAP
+    sta (ED_ZB),y
+    iny
+    sta (ED_ZB),y
+    lda #'c'                         // nor a half-made one left behind
+    jsr stDropOne
     jsr stLoadArg
     sec
     rts

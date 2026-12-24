@@ -15,6 +15,11 @@
      line (2 bytes more): it is taken back whole when the limit refuses it partway;
    * in mark mode, a cursor move that would make the selection bigger than the
      clipboard holds is refused: the cursor stays.
+3. Typing into a full line at the limit (`ufull`, 2 bytes short of it, its one short
+   line just above the last): a character typed into the last column of the full
+   last line would push a character onto a new line, which the limit refuses, so
+   the key is refused and nothing moves; typed into the full line above the short
+   one, it pushes that line's last character into the short line.
 
 The log ends in PASS or FAIL lines; the script exits 1 on any FAIL.
 """
@@ -71,6 +76,11 @@ seed("uorig", ["undo line %02d " % i + "abcdefghij" * (i % 3) if i % 7 else "F%0
 big = ["%04d" % i + "x" * 36 for i in range(1560)]
 big.insert(1, "")
 big_size = seed("ubig", big, last_eol=False)
+# The same, with the short line just above the last and holding 11 characters:
+# 65,533 bytes, 2 short of the limit
+full = ["%04d" % i + "x" * 36 for i in range(1560)]
+full.insert(1559, "short line.")
+seed("ufull", full, last_eol=False)
 
 a.image = str(seeded)
 s = Session(a)
@@ -211,6 +221,38 @@ try:
     keys([LEFT]); time.sleep(0.5)
     check(field(ib, ED_CURC, 1) == 1, "a move back shrinks it")
     keys([STOP, "m"]); keys([STOP, "q"]); keys(["q"]); time.sleep(1.5)
+
+    # --- 3. typing into a full line at the limit ---
+    s.cmd("run edit ufull", 25)
+    for _ in range(20):
+        ib = inst("ufull", len(full))
+        if ib is not None:
+            break
+        time.sleep(3.0)
+    check(ib is not None, "ufull loaded: %d lines" % len(full))
+    if ib is None:
+        raise SystemExit(1)
+    size0, lines0 = field(ib, ED_SIZE), field(ib, ED_LINES)
+    last = len(full) - 1
+    for _ in range(40):
+        cur = field(ib, ED_CURL)
+        if cur >= last:
+            break
+        keys([DOWN] * min(100, last - cur), 0.03)
+        time.sleep(1.0)
+    keys([HOME]); keys([RIGHT] * 39, 0.1); time.sleep(0.5)
+    check((field(ib, ED_CURL), field(ib, ED_CURC, 1)) == (last, 39), "at the last column of the last line")
+    typ("z"); time.sleep(0.8)
+    check((field(ib, ED_CURL), field(ib, ED_CURC, 1)) == (last, 39)
+          and (field(ib, ED_SIZE), field(ib, ED_LINES)) == (size0, lines0),
+          "a key there is refused: the cursor stays and nothing changes")
+    keys([UP, UP], 0.4); time.sleep(0.5)
+    check((field(ib, ED_CURL), field(ib, ED_CURC, 1)) == (last - 2, 39), "two lines up, at the last column")
+    typ("z"); time.sleep(0.8)
+    check((field(ib, ED_CURL), field(ib, ED_CURC, 1)) == (last - 1, 0)
+          and (field(ib, ED_SIZE), field(ib, ED_LINES)) == (size0 + 1, lines0),
+          "a key there pushes a character into the short line below")
+    keys([STOP, "q"]); keys(["q"]); time.sleep(1.5)
 finally:
     s.close()
 

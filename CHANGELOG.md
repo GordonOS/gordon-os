@@ -13,6 +13,19 @@ Latest release: `v1.2pr` — the twenty-second preview.
 
 ---
 
+## v1.2pr — unreleased (since preview release 22)
+
+**Editor** (`run edit <file>`, [docs/edit.md](docs/edit.md))
+
+- a character typed into a full line at the 65,535-byte limit, where every line below is
+  full, is refused and the cursor stays; before, the cursor moved past the last line
+- a copy the filesystem refuses room for leaves no clipboard file behind, so a later copy
+  makes a new one rather than writing where the old one was
+- `edit` is 12,835 bytes of code: 76 pool pages (51 of code), margin 39
+- `tests/vice/edit-undo.py` checks both cases of typing into a full line at the limit
+
+---
+
 ## v1.2pr — 2026-12-23 (preview release 22)
 
 Everything since `v1.2-preview-19`: roadmap phases 0-3 merged, including
