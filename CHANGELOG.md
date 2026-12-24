@@ -35,6 +35,9 @@ Latest release: `v1.2pr` — the twenty-second preview.
   pages, 68 pages, margin 47)
 - `tests/vice/edit-undo.py` checks both cases of typing into a full line at the limit
   and that a refused key adds no undo step
+- `reufs.py` and `reufs-gui.py` convert `.pl` files between host ASCII and the
+  Prolog screen-code text (including the mapped font glyphs and CR+NUL lines)
+  on put/get/import/export; the CLI `put --name` keeps a directory path
 
 ---
 

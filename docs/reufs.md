@@ -140,6 +140,34 @@ overwrites host files of the same name.
 
 Exit codes: `0` done, `1` refused (with the reason on stderr).
 
+### Prolog `.pl` files
+
+The Prolog interpreter reads `.pl` programs from text stored in screen codes
+(one CR + NUL per line, `a`-`z` as `$01`-`$1A`, and the shifted glyphs `_ \ | [
+] ^ { } @` in the codes the `prolog.fnt` font maps them to), as
+`src/prolog/*.pl` are seeded. `reufs.py` and the GUI convert `.pl` files
+automatically on every transfer, so host files stay ordinary ASCII with LF
+line endings:
+
+- **On the way in** (`put`, `import`, **Put into image**): an ASCII `.pl` file
+  is converted to the screen-code form, each host line ending in CR + NUL.
+  Lowercase `m` is screen code `$0D`, distinguished from the CR of a CR + NUL
+  line ending by the NUL that follows the CR.
+- **On the way out** (`get`, `export`, **Get from image**): the screen-code text
+  is converted back to ASCII with LF line endings. The bundled samples
+  round-trip byte-for-byte against `src/prolog/*.pl`.
+- **Refused content:** a `.pl` transfer that is not 7-bit ASCII, or contains a
+  character with no Prolog screen code (such as a tab), is refused with a clear
+  error rather than stored differently. For raw access to the image bytes from
+  Python, use `fs.get(path, raw=True)`.
+
+```
+python3 reufs.py get /prolog/lists.pl lists.pl
+python3 reufs.py put myprog.pl --name /prolog/myprog.pl
+```
+
+Other extensions are transferred byte-for-byte.
+
 ### Names the filesystem cannot hold
 
 Two things happen to a host name on the way in, and both are reported — never

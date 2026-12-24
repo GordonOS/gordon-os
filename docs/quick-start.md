@@ -1529,6 +1529,7 @@ python tools/reufs-gui.py            ← a two-pane window: host left, image rig
 python tools/reufs.py ls             ← the same thing as a command line
 python tools/reufs.py get /music/immig.mus ./immig.mus
 python tools/reufs.py put ./mytune.mus --name /music/mytune.mus
+python tools/reufs.py get /prolog/lists.pl ./lists.pl    ← .pl converts automatically
 ```
 
 In the window: click a host file on the left and press **Put into image →**,

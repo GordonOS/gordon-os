@@ -564,6 +564,11 @@ A program can be written and changed in the editor: `run edit <name>.pl` opens i
 ([edit.md](edit.md#fonts)). To read one with `type`, run `setfont prolog` first (see
 [the keyboard and the font](#the-keyboard-and-the-font)). Files are
 stored in screen codes, each line ended by CR and NUL, as `edit` writes them.
+The host tools convert `.pl` files automatically: `reufs.py get`/`export` and
+the GUI's **Get** decode the screen codes (including the shifted glyphs
+`_ \ | [ ] ^ { } @` and line endings) back to ordinary ASCII, and
+`reufs.py put`/`import`/**Put** encode ASCII `.pl` files to the interpreter's
+form — see [reufs.md](reufs.md#prolog-pl-files).
 
 ### The sample programs
 
