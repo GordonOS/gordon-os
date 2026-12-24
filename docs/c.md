@@ -150,10 +150,12 @@ of the KickAssembler pipeline, and goes through the same header check, pool budg
 REU seeding as every other task.
 
 The GordonOS cc65 fork (https://github.com/GordonOS/cc65GordonOS, pinned at commit
-`d8260a3a6`) is supplied as prebuilt Linux/Windows/macOS archives in its GitHub Releases;
-run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to download and extract the
-pinned archive for the host platform into `.tools/cc65` (no fork clone or host compiler
-needed), or extract a release archive manually. The toolchain is found from `CC65_DIR`
+`d8260a3a6`) is supplied as prebuilt Linux x64 and Windows x64 archives in its GitHub
+Releases (the release workflow also builds macOS x64/arm64 archives); run `pwsh -NoProfile
+-File tools/bootstrap-toolchain.ps1` to download and extract the pinned archive for the
+host platform into `.tools/cc65` (no fork clone or host compiler needed), or extract a
+release archive manually. On a host with no published archive, `-FromSource` builds the
+pinned source archive with `make`/`gcc`. The toolchain is found from `CC65_DIR`
 (or `CC65_BIN`) or `vs64.cc65InstallDir` in `.vscode/settings.json`. Set it once:
 
 - **VS Code**: put `"vs64.cc65InstallDir": "C:/tools/c64/cc65"` (Windows) or the path to

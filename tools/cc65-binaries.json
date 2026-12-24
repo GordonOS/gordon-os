@@ -11,11 +11,11 @@
   "assets": {
     "linux-x64": {
       "file": "cc65GordonOS-d8260a3a6-linux-x64.tar.gz",
-      "sha256": ""
+      "sha256": "3e7cb39c637774129edc7744f40c5ce9bd354ab095108d86d5b9804fcd67a6f9"
     },
     "windows-x64": {
       "file": "cc65GordonOS-d8260a3a6-windows-x64.zip",
-      "sha256": ""
+      "sha256": "11c1143ccad3ac4908d3ba966d917e1c89629578b7cd25d87cf737f9d9d0ead2"
     },
     "macos-x64": {
       "file": "cc65GordonOS-d8260a3a6-macos-x64.tar.gz",

@@ -567,8 +567,10 @@ workflow was added to the fork (local commit `0af746824`) to build and attach
 those archives from the pinned base commit. Publishing the workflow/tag and
 filling the manifest SHA-256 values awaits approval.
 
-- [ ] Push the fork release workflow, tag `v2.19-gos1`, publish the prebuilt Linux/Windows/macOS archives and fill `tools/cc65-binaries.json` hashes
-- [x] Bootstrap supports prebuilt archives per OS/arch, local archive and `-FromSource` fallback (verified locally; Windows/macOS path logic in place)
+- [x] Push the fork release workflow, tag `v2.19-gos1`, publish the prebuilt Linux x64 and Windows x64 archives and fill `tools/cc65-binaries.json` hashes
+- [x] Windows x64 and Linux x64 release archives verified/extracted; bootstrap prebuilt download tested locally
+- [ ] Publish the macOS x64/arm64 release archives (workflow uses current `macos-15-intel`/`macos-15` labels; left for a later run)
+- [x] Bootstrap supports prebuilt archives per OS/arch, local archive and `-FromSource` fallback (verified locally; macOS path falls back to source until its archive is published)
 
 ## 8. Regenerate checks, budgets and goldens
 
