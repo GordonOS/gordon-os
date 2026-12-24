@@ -97,6 +97,12 @@ _kShareScreen:                      ; unsigned char kShareScreen(unsigned char s
     ldx #0
     rts
 
+.export _kSyscall
+_kSyscall:                          ; unsigned char kSyscall(unsigned char n)
+    jsr _gos_kSyscall              ; the dispatcher returns A; X is preserved
+    ldx #0                         ; promoted high byte of the unsigned char result
+    rts
+
 ; --- one char argument, answer in a pointer or a pair ------------------------
 .export _kMalloc
 _kMalloc:                           ; void *kMalloc(unsigned char pages)

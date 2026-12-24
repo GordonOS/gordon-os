@@ -163,7 +163,6 @@
 .export _kFillColorRam := $E110
 .export _kReuFormat := $E07E
 .export _kDynFree := $E093
-.export _kSyscall := $E090
 .export _kLibHold := $FFE6
 .export _kClearBitmap := $E0DB
 .export _kFillMatrix := $E10A

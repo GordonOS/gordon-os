@@ -1,12 +1,13 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
 Status: first target in progress. Setup, the fork strip (Section 4), the
-`gos` target config (Section 5.2) and the `cc-build.py` switch to `gos`
-(Section 6.3) are done. Next is the runtime/ABI compatibility checklist and C
-test validation (Sections 6.2, 7 and 8). GordonOS branch `cc65-fork` stays
-local until a releasable step is ready for a PR; fork work is on branch
-`strip-toolchain` (local, not pushed). Fork repo is `GordonOS/cc65GordonOS`,
-cloned at `/home/gordon/gordonOS/cc65GordonOS`, branch `main`.
+`gos` target config (Section 5.2), the `cc-build.py` switch to `gos`
+(Section 6.3) and the runtime/ABI compatibility checks (Section 6.2) are done,
+with all C py65 tests passing. Next is GordonOS wiring/pins/CI/docs (Section 7)
+and derived-output regeneration/full validation (Section 8). GordonOS branch
+`cc65-fork` stays local until a releasable step is ready for a PR; fork work is
+on branch `strip-toolchain`. Fork repo is `GordonOS/cc65GordonOS`, cloned at
+`/home/gordon/gordonOS/cc65GordonOS`, branch `main`.
 
 Checklist convention: tick an item only after it is implemented and tested.
 
@@ -441,18 +442,39 @@ Checklist:
   use generated configs, entry tables, symbols and stamps; test `covl`,
   `stdio.lib` and any other `lang: c` `lib` entries.
 
+Result: `c_sp` and `sp` both resolve at `$0B` in link maps (master compiler
+emits `c_sp`; GordonOS `zeropage.s` still exports `sp` for its own runtime
+assembly), with no deprecation warning because the archive's `sp-compat.o` is
+not pulled. Master `none.cfg`'s interruptor CONDES/`__CALLIRQ__` is not needed
+by the GordonOS runtime; `gos.cfg` keeps the required segments/FEATURES.
+`CC_OPT` (`-O -Oi -Os -Or --register-space 16`) and the 16-byte `regbank` work
+unchanged.
+
+One compatibility fix was required in GordonOS: master compiler now assumes
+an `unsigned char` return value has its promoted high byte valid in X when
+passed/pushed (`pushax` instead of V2.19's `pusha0`). The `kSyscall` binding
+was an absolute alias to the kernel dispatcher (which preserves X), so it was
+changed to a shim that does `ldx #0` after the call; `gos.spec`/generated
+files were regenerated. All other unsigned-char-returning shims already zero X
+or return through `fsres.s`.
+
+Validation: all 29 C manifest entries rebuild cleanly with `cc-build.py`
+(overlays and `stdio.lib` included); all C py65 tests pass:
+`c_task_load`, `c_charset`, `c_libmask`, `c_sprdem`, `c_fp`, `c_runtime`,
+`c_overlay`, `c_fsres`, `c_zp`, `c_thread`, `textutils`, `c_demos`.
+
 Checklist:
 
-- [ ] Verify `sp`/`c_sp` symbol resolution and any compatibility warnings
-- [ ] Update clib references to `c_sp` only if required by master toolchain
-- [ ] Audit new runtime helper/CONDES/`initmainargs` symbol expectations against `src/clib`
-- [ ] Confirm GordonOS `zeropage.o`/`crt0.o`/formatters/heap override library copies
-- [ ] Compare master `cfg/none.cfg` and add only required segments/FEATURES
-- [ ] Verify `CC_OPT` flags and 16-byte `regbank` layout with master
-- [ ] Verify three-link relocation/fixup derivation on every C task, overlay and C library
-- [ ] Test C library build path (`stdio.lib` and other `lang: c` `lib` entries)
-- [ ] Test C overlay path (`covl` and overlay stamp/fixup checks)
-- [ ] Run C runtime tests after compatibility fixes
+- [x] Verify `sp`/`c_sp` symbol resolution and any compatibility warnings
+- [x] Update clib references to `c_sp` only if required by master toolchain (not required; `sp` retained in `zeropage.s`)
+- [x] Audit new runtime helper/CONDES/`initmainargs` symbol expectations against `src/clib`
+- [x] Confirm GordonOS `zeropage.o`/`crt0.o`/formatters/heap override library copies
+- [x] Compare master `cfg/none.cfg` and add only required segments/FEATURES (interruptor not needed)
+- [x] Verify `CC_OPT` flags and 16-byte `regbank` layout with master
+- [x] Verify three-link relocation/fixup derivation on every C task, overlay and C library
+- [x] Test C library build path (`stdio.lib` and other `lang: c` `lib` entries)
+- [x] Test C overlay path (`covl` and overlay stamp/fixup checks)
+- [x] Run C runtime tests after compatibility fixes (all C py65 tests pass; `kSyscall` shim zero-extends X)
 
 ### 6.3 Change cc-build.py to target `gos`
 

@@ -69,7 +69,6 @@ unsigned int __fastcall__ kGetScrollRegion(void);
 void __fastcall__ kFillColorRam(unsigned char colour);
 void __fastcall__ kReuFormat(void);
 void __fastcall__ kDynFree(unsigned char id);
-unsigned char __fastcall__ kSyscall(unsigned char n);
 void __fastcall__ kLibHold(unsigned char keepMask);
 void __fastcall__ kClearBitmap(unsigned char fill);
 void __fastcall__ kFillMatrix(unsigned char value);
@@ -137,6 +136,7 @@ unsigned char __fastcall__ kReuCmpName(unsigned char offset, const char *name); 
 unsigned char __fastcall__ kReuFindFile(const char *name, gos_file_info *info);
 void __fastcall__ kReuDmaRange(void *dest, unsigned long offset, unsigned len);
 int __fastcall__ kDynLoad(const char *command, unsigned char ramPages); /* slot >= 0, or -(error code) - 1 */
+unsigned char __fastcall__ kSyscall(unsigned char n);
 void __fastcall__ kPlot(unsigned x, unsigned char y, unsigned char colour);
 void __fastcall__ kLine(unsigned x1, unsigned char y1, unsigned x2, unsigned char y2, unsigned char colour);
 void __fastcall__ kBox(unsigned x, unsigned char y, unsigned width, unsigned char height, unsigned char colour);
