@@ -63,6 +63,14 @@ fmtCancel:
     jmp formatUnlock
 fmtDoFormat:
     jsr kReuFormat
+    // Format clears every directory entry: each task's saved cwd slot is gone.
+    ldy #MAX_TASKS-1
+fmtClearCwd:
+    lda #0
+    sta taskCwdLo,y
+    sta taskCwdHi,y
+    dey
+    bpl fmtClearCwd
     lda #<fmtDoneStr
     sta kPtr
     lda #>fmtDoneStr

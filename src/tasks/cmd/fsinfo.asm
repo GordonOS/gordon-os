@@ -5,7 +5,7 @@ fsinfoBinStart:
     .byte KF_RELOCATABLE
     .word $5000
     .word fsinfoEnd - fsinfoTaskStart
-    .byte 22, 0, 0
+    .byte 23, 0, 0
     .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN)
     .byte fsinfoNameEnd - fsinfoName
 fsinfoName:

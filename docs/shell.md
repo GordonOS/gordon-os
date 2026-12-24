@@ -143,8 +143,8 @@ print $1 $2
 and prints `one two`.
 
 Conditionals, subroutines and variable assignment are not part of the shipped
-batch language; the interpreter is deliberately kept small. Existing
-`boot.bat` and batch files are unchanged and work as before.
+batch language; the interpreter is deliberately kept small. The shipped
+`boot.bat` and other batch files use this same syntax.
 
 ## Argument and wildcard rules
 

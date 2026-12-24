@@ -27,7 +27,7 @@
    blink.com   r $0162
    keyrpt.com  r $0192
    speed.com   r $0212
-   fstest.com  r $0486
+   fstest.com  r $07e4
    ipctest.com r $075c
    mtest.com   r $077d
    mouse.com   r $01e7
@@ -54,8 +54,8 @@
    ? basic.msg is read-only
    />
 == fsinfo
-   />fsinfo
    FS active  banks:$0100 size:$b3efe6
+   files:228 dirs:0 deleted:0
    />
 == run basic
    gordon basic (ehbasic) v1.5
@@ -96,16 +96,16 @@
     extra ignored
    ready
 == exit basic
-   />del basic.msg
    ? basic.msg is read-only
    />fsinfo
    FS active  banks:$0100 size:$b3efe6
+   files:228 dirs:0 deleted:0
    />run basic
    />
 == run sprdemo
 == shell after the F-key
-   />fsinfo
    FS active  banks:$0100 size:$b3efe6
+   files:228 dirs:0 deleted:0
    />run basic
    />run sprdemo
    />

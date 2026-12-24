@@ -1,6 +1,11 @@
 // fsinfo.inc -- "fsinfo" command task body (moved out of the shell so the shell stays 17 pages)
 .const PLF_DEC = 0
 .const PLF_LINE = 8
+.const PLF_FILES = 15
+.const PLF_DIRS  = 17
+.const PLF_DEAD  = 19
+.const PLF_PG    = 21
+.const PLF_IDX   = 22
 
 .macro fsMsg(label) {
     lda #<label
@@ -86,6 +91,7 @@ pcfActive:
     lda dataPtr+1; sta kPtr+1
     lda #0; ldy #6; sta (kPtr),y         // null at +6
     jsr kPrintString
+    jsr fsCounts
 pcfDone:
     jsr kNewline; jsr kNewline
     rts
@@ -95,7 +101,207 @@ pcfNoFs:
     rts
 
 
+// --- fsInc -- increment the 16-bit counter at instance offset Y ---
+fsInc:
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    bcc fsIncRts
+    iny
+    lda (dataPtr),y
+    adc #0
+    sta (dataPtr),y
+fsIncRts:
+    rts
+
+// --- fsCounts -- print "files:N dirs:N deleted:N" on a new line ---
+//  Scans all 511 directory slots: live files (size != 0), live directories
+//  (DIR flag, size 0), and tombstones (deleted bit).
+fsCounts:
+    ldy #PLF_FILES
+    ldx #6
+fcZero:
+    lda #0
+    sta (dataPtr),y
+    iny
+    dex
+    bne fcZero
+    ldy #PLF_PG
+    lda #0
+    sta (dataPtr),y
+fcPage:
+    ldy #PLF_PG
+    lda (dataPtr),y
+    cmp #64
+    bcc fcPageGo
+    jmp fcDone
+fcPageGo:
+    php
+    sei
+    clc
+    jsr kReuDirPageDma
+    ldy #PLF_IDX
+    lda #0
+    sta (dataPtr),y
+fcEntry:
+    ldy #PLF_IDX
+    lda (dataPtr),y
+    cmp #8
+    bcc fcEntryGo
+    jmp fcPageEnd
+fcEntryGo:
+    // skip slot 0 (page 0, entry 0 = filesystem header)
+    cmp #0
+    bne fcNotSlot0
+    ldy #PLF_PG
+    lda (dataPtr),y
+    beq fcNext
+fcNotSlot0:
+    ldy #PLF_IDX
+    lda (dataPtr),y
+    asl; asl; asl; asl; asl
+    tay
+    lda reuDirBuf,y
+    and #$80
+    beq fcNotDead
+    ldy #PLF_DEAD
+    jsr fsInc
+    jmp fcNext
+fcNotDead:
+    lda reuDirBuf,y
+    and #REU_FS_F_DIR
+    beq fcFile
+    ldy #PLF_DIRS
+    jsr fsInc
+    jmp fcNext
+fcFile:
+    lda reuDirBuf+20,y
+    bne fcFileLive
+    lda reuDirBuf+21,y
+    beq fcNext                 // size 0 non-directory: empty/stray
+fcFileLive:
+    ldy #PLF_FILES
+    jsr fsInc
+fcNext:
+    ldy #PLF_IDX
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    jmp fcEntry
+fcPageEnd:
+    plp
+    ldy #PLF_PG
+    lda (dataPtr),y
+    clc
+    adc #1
+    sta (dataPtr),y
+    jmp fcPage
+fcDone:
+    jsr kNewline
+    :fsMsg(fsS_FILES)
+    ldy #PLF_FILES
+    lda (dataPtr),y
+    pha
+    iny
+    lda (dataPtr),y
+    tax
+    pla
+    jsr fsPrintDec
+    :fsMsg(fsS_DIRS)
+    ldy #PLF_DIRS
+    lda (dataPtr),y
+    pha
+    iny
+    lda (dataPtr),y
+    tax
+    pla
+    jsr fsPrintDec
+    :fsMsg(fsS_DEAD)
+    ldy #PLF_DEAD
+    lda (dataPtr),y
+    pha
+    iny
+    lda (dataPtr),y
+    tax
+    pla
+    jsr fsPrintDec
+    jsr kNewline
+    rts
+
+// --- fsPrintDec -- print the 16-bit value in A(lo)/X(hi) as decimal ---
+//  Values are 0..511 (directory slot counts). Builds up to 3 digits in
+//  PLF_DEC (instance offset 0) and prints the string.
+fsPrintDec:
+    sta kArg
+    stx kArg+1
+    ldy #0
+    ldx #0                      // hundreds digit
+fpDH:
+    lda kArg+1
+    bne fpDHSub
+    lda kArg
+    cmp #100
+    bcc fpDHDone
+fpDHSub:
+    lda kArg
+    sec
+    sbc #100
+    sta kArg
+    lda kArg+1
+    sbc #0
+    sta kArg+1
+    inx
+    jmp fpDH
+fpDHDone:
+    cpx #0
+    beq fpDNoH
+    txa
+    clc
+    adc #$30
+    sta (dataPtr),y
+    iny
+fpDNoH:
+    ldx #0                      // tens digit
+fpDT:
+    lda kArg
+    cmp #10
+    bcc fpDTDone
+    sec
+    sbc #10
+    sta kArg
+    inx
+    jmp fpDT
+fpDTDone:
+    cpy #0
+    bne fpDTShow
+    cpx #0
+    beq fpDNoT
+fpDTShow:
+    txa
+    clc
+    adc #$30
+    sta (dataPtr),y
+    iny
+fpDNoT:
+    lda kArg
+    clc
+    adc #$30
+    sta (dataPtr),y
+    iny
+    lda #0
+    sta (dataPtr),y
+    lda dataPtr
+    sta kPtr
+    lda dataPtr+1
+    sta kPtr+1
+    jmp kPrintString
+
 .encoding "screencode_mixed"
 fsS_ACTIVE: .text "FS active  banks:"; .byte 0
 fsS_SIZE:   .text " size:$"; .byte 0
 fsS_NOFS:   .text "no fs"; .byte 0
+fsS_FILES:  .text "files:"; .byte 0
+fsS_DIRS:   .text " dirs:"; .byte 0
+fsS_DEAD:   .text " deleted:"; .byte 0

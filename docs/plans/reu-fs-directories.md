@@ -491,8 +491,9 @@ Each item is ticked only after its listed validation passes on the
   - Shell prompt cwd prefix (`/>`, `/music>`) with ZP-windowed history/completion state (shell ZP $02-$12, 17 bytes) and string.lib line-editor start-column support (readStrMode low bits); shell code 4325 B / 17 pages / 27 B headroom; string.lib 1189 B / 5 pages / 91 B headroom; prompt checks added to `tests/vice/directory-commands.py`, shell-history updated, smoke goldens refreshed; Prolog smoke/query verified.
 - Step 2.3 done: `dir.lib` gained `kDirSplit`/`kDirOpenPath`/`kDirCreatePath`/`kDirRenamePath` (rows 69-72, new stubs in the `$1783` pocket; 2668 B / 11 pages), with parent-aware create/rename, cycle/read-only/duplicate checks; `attrib`/`del` filter children of the split parent (directories refused by `del`, listed/settable by `attrib`), `copy` uses open/create path and cleans up partial destinations, `rename` maps the new error codes; `dir` defaults to the cwd. `tests/py65/fs_dirs_ops.py` and the extended VICE directory suite pass; quick/full smoke and Prolog smoke match. `mkdir`/`rmdir`/`cd` now declare a 1-byte instance buffer so spawning them after a data-bearing command keeps the slot's buffer capacity instead of leaking it (the directory suite had reached `? instance heap full`).
 - Step 2.4 done: `type` uses `kDirOpenPath` (with a 31-char path token) and drops `fsread.lib`; `more`/`hex`/`grep`/`wc`/`sum`/`manual` use a new C `kDirOpenPath` shim (`_gos_scrpath` 31-char screen-code buffer) through `textutil.h`, so explicit paths and bare cwd/flat fallback work. Added `.`/`..` path semantics in `dirResolve`, `dirSplitInt` (parent components) and `dirMkdirInt`, plus virtual `.`/`..` rows in `dir` listings for non-root directories (not counted as files); fixed `dir` directory rows being hidden by the old hidden-flag test. `tests/py65/fs_dirs_ops.py`, `tests/py65/fs_dirs_path.py`, `tests/py65/textutils.py`, and the extended VICE directory suite pass; quick/full smoke and Prolog smoke match.
+- Step 2.5 done: `compact` counts live directories in the file count, validates directory extents are zero, counts directory tombstones as dead and purges them in Pass 2, and skips data movement for live directory entries while preserving their parent fields. `format` resets every task cwd to root after `kReuFormat` (the old slots are gone). `fsinfo` now prints a `files:N dirs:N deleted:N` line from a direct directory scan. `fstest` adds `dirs` parent/extent validation and a `paths` check that resolves path.cfg lines (missing directories allowed) via dir.lib; fstest adds LIB_DIR. `tests/vice/shell-fscheck.py`, `tests/vice/shell-compact.py` and the extended VICE directory suite cover directories, directory tombstones, fsinfo counts, fstest, and format resetting the cwd (the VICE session uses an image copy). Smoke goldens updated for the fsinfo line.
 - Still pending:
-  - Step 2.5 compact/format/fsinfo/fstest directory handling; Step 2.6 remaining docs; Step 3 apps/folders/host tools
+  - Step 2.6 remaining docs; Step 3 apps/folders/host tools
 - Kernel free space is 185 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 2790 B/11 pages (26 B headroom); `string.lib` 1189 B/5 pages. Do not break Prolog 39-page window.
 
 ### Step 2 - Shell and directory/file commands
@@ -511,7 +512,7 @@ Each item is ticked only after its listed validation passes on the
 - [x] 2.4 Update `type`, `more`, `hex`, `grep`, `wc`, `sum` for path operands
   and reading through cwd/PATH; keep existing bare names working.
   - Validation: textutils/VICE tests from root and nested cwd.
-- [ ] 2.5 Update `compact`, `format`, `fsinfo`, `fstest` for directory entries,
+- [x] 2.5 Update `compact`, `format`, `fsinfo`, `fstest` for directory entries,
   parent fields, tombstones and `path.cfg` counts.
   - Validation: compact/fscheck VICE tests, golden rebuild, host validators.
 - [ ] 2.6 Update documentation (`shell.md`, quick-start, lib-filesys) for paths,
@@ -616,7 +617,7 @@ Each item is ticked only after its listed validation passes on the
 ### Next-session order
 
 1. Read this plan section and `git log --oneline -8`; check `git status`.
-2. Continue Steps 2.5, 2.6, Step 3; tick checkboxes only after each validation.
+2. Continue Step 2.6, Step 3; tick checkboxes only after each validation.
 
 ### Standard validation commands
 

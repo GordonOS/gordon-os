@@ -506,27 +506,51 @@ cmpM1Lp:
     cmp #2
     bcc cmpM1Go
     jmp cmpM1Done
+cmpM1CorruptJ:
+    jmp cmpM1Corrupt
 cmpM1Go:
     jsr cmpLoadEntry
 
+    // Deleted entries are tombstones: files keep their extent, directory
+    // tombstones have size 0. Both count as dead and are purged in Pass 2.
+    :ldC(CMP_FLAGS)
+    and #$80
+    beq cmpM1NotDeleted
+    ldy #CMP_DEAD
+    jsr cmInc16
+    jmp cmpM1Next
+cmpM1NotDeleted:
+    // Live directory? It carries no data extent; count it and move on.
+    :ldC(CMP_FLAGS)
+    and #REU_FS_F_DIR
+    bne cmpM1Dir
+    // Non-directory: size 0 is an empty slot (or a stray non-DIR flag).
     :ldC(CMP_SIZE)
     :stC(CMP_T0)
     :ldC(CMP_SIZE+1)
     :orC(CMP_T0)
-    beq cmpM1Next               // never used
-
-    :ldC(CMP_FLAGS)
-    and #$80
-    beq cmpM1Live
-    ldy #CMP_DEAD
+    beq cmpM1Next
+    jsr cmpOffGeDest
+    bcc cmpM1CorruptJ           // off < dest -- layout breaks the invariant
+    jsr cmpBounds               // C=1 iff off + size > capacity
+    bcs cmpM1CorruptJ
+    jsr cmpDestAddSize
+    ldy #CMP_FILES
     jsr cmInc16
     jmp cmpM1Next
-cmpM1Live:
-    jsr cmpOffGeDest
-    bcc cmpM1Corrupt            // off < dest -- layout breaks the invariant
-    jsr cmpBounds               // C=1 iff off + size > capacity
-    bcs cmpM1Corrupt
-    jsr cmpDestAddSize
+cmpM1Dir:
+    :ldC(CMP_SIZE)
+    :stC(CMP_T0)
+    :ldC(CMP_SIZE+1)
+    :orC(CMP_T0)
+    bne cmpM1CorruptJ           // a directory carries no data extent
+    :ldC(CMP_OFF)
+    :stC(CMP_T0)
+    :ldC(CMP_OFF+1)
+    :orC(CMP_T0)
+    bne cmpM1CorruptJ
+    :ldC(CMP_OFF+2)
+    bne cmpM1CorruptJ
     ldy #CMP_FILES
     jsr cmInc16
 cmpM1Next:
@@ -852,18 +876,25 @@ cmpP2Lp:
 cmpP2Go:
     jsr cmpLoadEntry
 
+    // Deleted entries (file or directory tombstones) are purged.
+    :ldC(CMP_FLAGS)
+    and #$80
+    beq cmpP2Live
+    jmp cmpP2Tomb
+cmpP2Live:
+    // Live directory: no data to move; count it done at the current dest.
+    :ldC(CMP_FLAGS)
+    and #REU_FS_F_DIR
+    beq cmpP2File
+    jmp cmpP2Commit
+cmpP2File:
     :ldC(CMP_SIZE)
     :stC(CMP_T0)
     :ldC(CMP_SIZE+1)
     :orC(CMP_T0)
-    bne cmpP2Used               // size == 0 -> never used
+    bne cmpP2Used               // size == 0 -> empty slot
     jmp cmpP2Next
 cmpP2Used:
-    :ldC(CMP_FLAGS)
-    and #$80
-    beq cmpP2Live
-    jmp cmpP2Tomb               // tombstone (far -> jmp)
-cmpP2Live:
     jsr cmpOffGeDest
     bcs cmpP2Ge
     jmp cmpP2Stop               // defensive: pass 1 already verified this

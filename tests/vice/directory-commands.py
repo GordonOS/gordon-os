@@ -1,9 +1,11 @@
 """VICE directory command suite: mkdir, rmdir, cd, pwd, dir paths and path operands for copy/rename/del/attrib."""
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vicetest  # noqa: E402
+RETURN = vicetest.RETURN
 
 
 def main():
@@ -253,6 +255,30 @@ def main():
     check("dir . lists the root without virtual rows",
           not any(r.startswith(". ") or r.startswith(".. ") for r in rows),
           "\n".join(rows[-8:]))
+
+    out = run("fsinfo", 6)
+    check("fsinfo reports files, directories and deleted counts",
+          "files:" in out and "dirs:" in out and "deleted:" in out, out)
+    rows = [l.strip() for l in sess.screen() if l.strip()]
+    fsline = next((r for r in rows if r.startswith("files:")), "")
+    check("fsinfo counts the created directories", "dirs:0" not in fsline, fsline)
+
+    out = run("fstest", 10)
+    check("fstest validates the directory tree", "dirs   ok" in out, out)
+    check("fstest validates path.cfg", "paths  ok" in out, out)
+    check("fstest still passes its bank-boundary test", "fstest: ok" in out, out)
+
+    # format resets a nested cwd back to root and wipes directories
+    out = run("cd /txtdir/tiny")
+    check("cd into tiny before format", "/txtdir/tiny>", out)
+    sess.cmd("format", 2)
+    sess.keys(["y"])
+    time.sleep(0.3)
+    sess.keys([RETURN])
+    time.sleep(4)
+    out = "\n".join(sess.screen()[-4:])
+    check("format returns the prompt to root", "/>", out)
+    check("...leaving the old directory prompt behind", "/txtdir" not in out, out)
 
     sess.close()
     print("directory commands: %s" % ("all correct" if not fails else "%d FAILURE(S)" % len(fails)))

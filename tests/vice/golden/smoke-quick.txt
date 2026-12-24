@@ -18,8 +18,8 @@
    55 file(s) $b3efe6 free
    />
 == fsinfo
-   />fsinfo
    FS active  banks:$0100 size:$b3efe6
+   files:228 dirs:0 deleted:0
    />
 == hello a b
    fib(3) = 2
