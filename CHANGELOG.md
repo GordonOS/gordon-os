@@ -9,7 +9,43 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-third preview.
+Latest release: `v1.2pr` — the twenty-fourth preview.
+
+---
+
+## v1.2pr — 2026-12-24 (preview release 24)
+
+Text handling across the shell, editor and C utilities. `ver` still prints
+`v1.2pr`, `TASK_ABI` is still **9**, kernel free space is **167 B across 34
+pockets**, and the C runtime totals **71,965 B** across 28 tasks.
+
+**Editor and text commands**
+
+- `edit` detects plain ASCII LF text and screen-coded CR+NUL text from the
+  contents, edits both as screen codes, and saves back in the detected format.
+  An optional second argument (`edit notes ascii`) starts a new file in ASCII
+  mode; existing files keep their detected format. The status size accounts for
+  the active terminator, ASCII in-place saves space-fill the tail, the filename
+  field is cleared after the first argument, and paste-size checks use the
+  format's line terminator. The editor is 13,339 B / 53 code pages (78 pool
+  pages, margin 37).
+- `type` detects both text formats and prints ASCII lower-case and LF correctly;
+  RUN/STOP stops a long output.
+- `more`, `manual`, `grep` and `wc` use the shared C text decoder for ASCII and
+  screen-coded text (`wc` reports decoded lines/words and raw file bytes).
+  `sum` and `hex` operate on raw bytes. `hex` dumps 8 bytes per 39-column line,
+  pauses every 22 lines with `-- more --`, advances on space and exits on
+  `q`/RUN/STOP.
+- `dir` stops single, wide and paged listings on RUN/STOP; `type` checks
+  RUN/STOP during output.
+- New C runtime helpers in `src/clib/waitkey.s` (`gos_wait_any_key` and
+  `gos_poll_break`) read the keyboard ring for command tasks that do not own
+  keyboard focus; `more`/`manual` paging keys work as a result.
+- `shell.cfg` is seeded space-padded to its fixed 64 bytes so `type shell.cfg`
+  shows the aliases without trailing blank lines.
+- Tests `tests/vice/edit-ascii.py` and `tests/vice/type-ascii.py`, updated py65
+  text-utility tests, refreshed documentation, generated facts and baseline,
+  and re-seeded REU images.
 
 ---
 
@@ -1352,5 +1388,6 @@ so the tag and the banner agree.
 | `v1.2-preview-19` | 2026-12-23 | EhBASIC `fillBlock` REU bank-start fix and `basic_fill_block.py` regression; future-features roadmap plan; corrected roadmap history note; generated README source-layout/file tree; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-20` | 2026-12-23 | Roadmap phases 0-3: `crash`/`poolchk` diagnostics; `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities; shell `pool`/`fsinfo`/`alias` moved to `.com`, `shell.cfg` alias scanning with no four-entry limit, `ls`/`lsh`/`ll` defaults, `alias.com`, `runbatch` `$1`/`$2`, `docs/shell.md`, Prolog out-of-memory message, refreshed VICE goldens; `ver` prints `v1.2pr` |
 | `v1.2-preview-21` | 2026-12-24 | REU filesystem directories: format v2 (`DIR`, parents, version 2), `dir.lib`, `mkdir`/`rmdir`/`cd`/`pwd`/`setpath`, `.`/`..`, `path.cfg`; path operands for shell commands; seeded folders `/gordonos`-`/docs`; BASIC `/basic` and task-cwd saves; Prolog `.pl` transfer conversion; folder-aware `reufs.py`/`reufs-gui.py`; C directory bindings; `edit` limit/cascade fixes; `ver` prints `v1.2pr` |
+| `v1.2-preview-22` | 2026-12-24 | Dual-format ASCII/screen-code text in `edit` (second-arg ASCII mode), `type`, `more`, `manual`, `grep` and `wc`; `hex` 8-byte/39-column paged output; RUN/STOP stopping `dir`, `type` and `hex`; C runtime `waitkey.s` ring helpers; `shell.cfg` space-padded; updated docs/tests/baseline and REU images; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
