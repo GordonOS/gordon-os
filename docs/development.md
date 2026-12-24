@@ -267,10 +267,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Wi
    position-independent fails the build here instead of misbehaving on the machine.
 6. **`tools/cc-build.py` builds every `lang: "c"` manifest entry** with cc65: it
    compiles the `.c` source and the runtime in `src/clib/` with the shared `CC_OPT`
-   flags (`-O -Oi -Os -Or --register-space 16`), links three times at
-   `origin + 256`, `+$100` and `+$200`, derives the high-byte fixup table (and
-   refuses any byte that is not position-independent), derives the `libMask` from
-   the link map's imports, and writes `tasks-out/<name>.bin` plus its `.lbl`. The
+   flags (`-O -Oi -Os -Or --register-space 16`), links with `ld65 -t gos` and
+   `cfg/gos.cfg` so the GOS output format writes the header, body, high-byte fixup
+   table and sentinel directly from the relocation expressions (refusing any byte
+   that is not position-independent), derives the `libMask` from the link map's
+   imports, and writes `tasks-out/<name>.bin` plus its `.lbl`. `--three-link` keeps
+   the legacy three-link derivation as a comparison oracle. The
    runtime and run steps are in [c.md](c.md); the `gen-clib.py -Check` binding gate
    runs just after it. Measured C-versus-assembly speed and size and the cc65
    optimisation guidance are in [c-vs-assembly.md](c-vs-assembly.md).
@@ -480,7 +482,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
 | `gen-clib.py -Check` | the C binding table covers all <!-- BEGIN GENERATED:gos.entries -->131<!-- END GENERATED:gos.entries --> kernel entries, the 12 syscalls and every library call row (<!-- BEGIN GENERATED:gos.alias -->25<!-- END GENERATED:gos.alias --> alias, <!-- BEGIN GENERATED:gos.shim -->98<!-- END GENERATED:gos.shim --> shim, <!-- BEGIN GENERATED:gos.unbound -->8<!-- END GENERATED:gos.unbound --> unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
-| `cc-build.py --selftest` | the C fixup derivation accepts a valid three-link difference and refuses any byte that is not position-independent | CI (`gates.yml`) |
+| `cc-build.py --selftest` | the legacy three-link fixup derivation accepts a valid difference and refuses any byte that is not position-independent | CI (`gates.yml`) |
 | `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
 | `check-mus-commands.py` | `musedit`'s command encoder tables against `gen-mus.py`'s decoder over every pair the format can hold — 30,695 of them, 49 mnemonics — so the editor and the tool that writes test tunes cannot disagree about which bits carry a value, or about the wide phrase encodings | task build, and CI |
@@ -1313,7 +1315,7 @@ gordon-os/
 │   ├── new-task.ps1       Scaffold a new task or command (-Name, -Kind tsk|com) from the templates
 │   ├── tasks.json         Task/lib manifest — single source for the pipeline + seeder
 │   ├── gen-task-asm.ps1   Generates assemble-tasks.asm + gen-fixups.asm from tasks.json
-│   ├── cc-build.py        C task builder: cc65 compile, three links, fixups, derived libMask, header
+│   ├── cc-build.py        C task builder: cc65 compile, ld65 GOS output, derived libMask, header
 │   ├── gen-clib.py        Generates src/clib/gos.s, libc.s + include/gordonos.h from the specs (-Check gate)
 │   ├── assemble-tasks.asm 3-pass task binary assembler (generated)
 │   ├── gen-fixups.asm     Fixup table generator (generated)

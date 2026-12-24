@@ -1683,16 +1683,19 @@ The C guide is [c.md](c.md) and the complete language and API reference is
 A C source (`src/c/*.c`) builds into the same relocatable task binary as an assembly task:
 the same header, the same code body at file offset 256, the same fixup table and the same
 `libMask` rules. What differs is the producer: `tools/cc-build.py` compiles with cc65 and
-derives the fixups by linking the program three times at `origin + 256`, `+$100` and `+$200`,
-then writes `tasks-out/<name>.bin` exactly as the assembler pipeline does. The manifest entry
+links with `ld65 -t gos` and `cfg/gos.cfg`; ld65's GOS output format evaluates each
+expression at the base layout and at `+$100`/`+$200` page shifts and writes the header,
+body, fixup table and sentinel directly, then `tools/cc-build.py` copies it to
+`tasks-out/<name>.bin`. (`--three-link` keeps the legacy three-link derivation as a
+comparison oracle.) The manifest entry
 carries `"lang": "c"`, and `tools/build-tasks.ps1` sends it to that script instead of
 KickAssembler. A C task may also have overlays: `tools/cc-build.py` compiles and packs the
 C overlay sources into `<stem>.ovl` / `<stem>.ov1` and generates the task-side glue (§16).
 
 What this asks of the header:
 
-- **The origin is the header page**, so the body runs at `origin + 256` ? the same rule as an
-  assembly task. cc-build's three links start there, and the loader's fixup delta is
+- **The origin is the header page**, so the body runs at `origin + 256` — the same rule as
+  an assembly task. The GOS link starts there, and the loader's fixup delta is
   `load_page - (origin_page + 1)`.
 - **The code size is the trimmed body** (the map's highest segment end, including the
   zero-filled BSS), and the fixup table follows it exactly as `check-task-headers.py` expects.
@@ -1751,8 +1754,8 @@ NMI-safe frame hook in [c-reference.md](c-reference.md)):
   `GOS_COM`/`GOS_ARGS`/`GOS_ZP_*` defines.
 - **`.s` extras** are assembled by ca65 through `cl65 -c`; put `.export _name` in the
   assembly file to expose `name` to C, and use `.segment "CODE"`/`.segment "BSS"` for its
-  code and data. The three-link relocation pass covers the object too, so absolute high
-  bytes in the assembly are emitted as task fixups.
+  code and data. The GOS relocation pass covers the object too, so absolute high bytes in
+  the assembly are emitted as task fixups.
 - **Unique stems and labels:** every source in one task needs a distinct file stem (the
   build names objects after it, and a `.c` with the same stem as a `.s` is rejected because
   cl65 would overwrite the hand-written file with its intermediate). Global labels must be

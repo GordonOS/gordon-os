@@ -160,9 +160,11 @@ C64 itself: the toolchain is host-side, like KickAssembler.
 - **Flags that change how a task is treated**: relocatable, reentrant (one code copy,
   many instances), re-runnable (a fresh copy per `run`), not-evictable (pinned),
   takes-args, needs-screen, program-RAM.
-- **Relocation is verified at build time.** Every task is assembled three times at
-  three origins and the fixup results are compared, so a botched fixup fails the build
-  rather than the machine. See [writing-relocatable-tasks.md](writing-relocatable-tasks.md).
+- **Relocation is verified at build time.** Assembly tasks are assembled three times at
+  three origins and the fixup results are compared; C tasks get their fixup table from
+  ld65's GOS output format as it checks every expression under the same page shifts. A
+  botched fixup fails the build rather than the machine. See
+  [writing-relocatable-tasks.md](writing-relocatable-tasks.md).
 
 ## 5. Libraries
 

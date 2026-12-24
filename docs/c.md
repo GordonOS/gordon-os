@@ -64,8 +64,8 @@ Use a unique file stem for every source in the task: `cc-build.py` names objects
 stem, and a `.c` and a `.s` with the same stem collide (cl65 also writes a `.s` intermediate
 beside the C source). Keep global labels unique across the linked `.c`/`.s` files; C sees an
 assembly label with a leading underscore (`_my_hook` is C's `my_hook`). Assembly sources
-take part in the same three-link relocation pass as the task, so their absolute high bytes
-are recorded in the task's fixup table automatically.
+take part in the same GOS relocation pass as the task, so their absolute high bytes are
+recorded in the task's fixup table automatically.
 
 **Headers (`.h`).** A header is included by the C preprocessor, not compiled on its own, so
 it is **not** listed in `extraSources` and does not get a manifest entry. Put the header in
@@ -198,7 +198,7 @@ ZP window must cover cc65's fixed ZP plus that bank; the build checks the footpr
 default build, `tools/build-tasks.ps1` and the F5 *fresh REU* flow all go through
 `tools/cc-build.py`, so they all use the same flags.
 
-Each build also writes `tasks-out/<name>.lbl` — the base link's label list, used by the py65
+Each build also writes `tasks-out/<name>.lbl` — the link's label list, used by the py65
 tests to call a runtime routine by name.
 
 ## From source to task binary
@@ -210,28 +210,32 @@ tests to call a runtime routine by name.
 2. `cl65 -t gos -c` each source (`.com` gets `-DGOS_COM=1`; `"args": true` gets
    `-DGOS_ARGS=1`); assemble every runtime module and each shim as its own object. The
    generated `libc.s` supplies the absolute C-name aliases for the shared runtime entries.
-3. Link with `ld65` three times using a generated config, at `origin + 256`, `+$100` and
-   `+$200`, each producing the raw body. The config places the fixed `CRT_ZP` block at the
-   layout address from `crtZpReserved` and keeps task-private `ZEROPAGE` in a free run of
-   the task window; it puts `ZEROPAGE/STARTUP/LOWCODE/ONCE/CODE/RODATA/DATA/BSS` in the
-   order `none.cfg` uses, with `fill = yes`, and the body is trimmed to the map's highest
-   segment end.
-4. Diff the base and shift images: every byte that moved by `+1` is a fixup. The check link
-   must be `+2` at exactly those bytes and equal everywhere else — `derive_fixups` refuses
-   anything else (`--selftest` exercises the refusals).
-5. Derive the header's `libMask` from the map's *Imports list*: a binding the program
-   references names its library through the spec (including the C-name aliases in
-   `libc.spec`), and the bits are ORed in. A manifest `libraries` list, where present, is
-   checked against it.
-6. Write `tasks-out/<name>.bin`: the 256-byte header (magic, flags, origin, code size = body
-   length, data size, `zpBase`/`zpLen`, `libMask`, name, fixup count/offset, `TASK_ABI`), the
-   body, the fixup table and the `$FFFF` sentinel.
-7. A `kind: "lib"`, `lang: "c"` entry builds a shared library instead: its `source` and
+3. Link with `ld65 -t gos` and the fork's static `cfg/gos.cfg` (the config places the
+   fixed `CRT_ZP` block at the layout address from `crtZpReserved` and keeps task-private
+   `ZEROPAGE` in a free run of the task window; `FILES { %O: format = gos; }` selects the
+   GOS output format). The header metadata is passed as `-D` symbols (`__GOS_HDR_*`) and
+   ld65 evaluates every expression at the base layout and at `+$100`/`+$200` page shifts,
+   writing the 256-byte header (magic, flags, origin, code size, data size,
+   `zpBase`/`zpLen`, `libMask`, name, fixup count/offset, `TASK_ABI`), the body trimmed to
+   the highest segment end, the high-byte fixup table and the `$FFFF` sentinel directly.
+4. A first provisional link settles the linked libraries and the ZP footprint; derive the
+   header's `libMask` from the map's *Imports list* (a binding the program references names
+   its library through the spec, including the C-name aliases in `libc.spec`, and the bits
+   are ORed in; a manifest `libraries` list, where present, is checked against it). If the
+   final ZP free run or `libMask` differs from the provisional values, link once more with
+   the final layout and mask. `--three-link` keeps the old three-link diff derivation as a
+   comparison oracle.
+5. Copy the direct ld65 output to `tasks-out/<name>.bin` and its label list to
+   `tasks-out/<name>.lbl`.
+6. A `kind: "lib"`, `lang: "c"` entry builds a shared library instead: its `source` and
    `extraSources` plus `zeropage.s`, `fmtvars.s` and `gos.s` are linked with a generated
    `.word` entry table (`entries`, in kernel call-row order) prepended to the body at
-   `origin + 256`; the same three-link pass derives its fixups, `DATA`/`BSS` are refused,
-   and the normal library header (`libMask` 0, `dataSize` 0, name) is written. A C library
-   with `zpReserved` receives its allocated range from the same fixed-ZP layout.
+   `origin + 256`; the same GOS output format writes its header and fixups, `DATA`/`BSS`
+   are refused, and the normal library header (`libMask` 0, `dataSize` 0, name) is
+   written. A C library with `zpReserved` receives its allocated range from the same
+   fixed-ZP layout. C overlays still use the generated per-overlay config and three-link
+   diff derivation (`overlay_config`/`derive_fixups`), and are documented as the one
+   remaining three-link exception.
 
 ### Task modes and header flags in C
 

@@ -270,9 +270,9 @@ handful, and the large tasks (`basic`, `edit`) many hundreds.
 
 **C tasks** (`lang: "c"` in the manifest) are built by the same script step, with
 `tools/cc-build.py`: the fork's cc65 (`-t gos`) compiles the `.c` source and the runtime
-in `src/clib/`, the program is linked three times at `origin + 256`, `+$100` and `+$200`
-with `cfg/gos.cfg` to derive the fixup table, and the header's `libMask` comes from the
-link map's imports. `tools/build-tasks.ps1` finds cc65 from `CC65_DIR` or
+in `src/clib/`, `ld65 -t gos` with `cfg/gos.cfg` writes the GOS header, body and fixup
+table directly in one link format, and the header's `libMask` comes from the link map's
+imports (the legacy three-link derivation remains available as `--three-link`). `tools/build-tasks.ps1` finds cc65 from `CC65_DIR` or
 `vs64.cc65InstallDir` in `.vscode/settings.json`. To build them on their own:
 
 ```bash

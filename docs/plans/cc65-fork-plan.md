@@ -1,14 +1,17 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
-Status: first-target base complete. Setup, strip (Section 4), `gos` target
-config (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
+Status: first-target base complete and Step 10 (direct GOS output format)
+implemented and verified. Setup, strip (Section 4), `gos` target config
+(Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
 (Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
 (Section 8) are done, with focused C py65 tests and verify-all (non-py65/VICE)
-passing; VICE and the full non-C py65 suite were not run. The post-base roadmap
-is detailed in Sections 10-16. GordonOS branch `cc65-fork` stays local until a
-releasable step is ready for a PR; fork work is on pushed branch
-`strip-toolchain` (fork `main` still has only the notices). Fork repo is
-`GordonOS/cc65GordonOS`, cloned at `/home/gordon/gordonOS/cc65GordonOS`.
+passing; VICE and the full non-C py65 suite were not run. Step 10 now emits
+tasks, C libraries and their headers directly from `ld65 -t gos`; all 29 C
+manifest entries are byte-identical to the three-link oracle and all focused
+C py65 tests pass. GordonOS branch `cc65-fork` stays local until a releasable
+step is ready for a PR; fork work is on pushed branch `strip-toolchain` (fork
+`main` still has only the notices). Fork repo is `GordonOS/cc65GordonOS`,
+cloned at `/home/gordon/gordonOS/cc65GordonOS`.
 
 Checklist convention: tick an item only after it is implemented and tested.
 
@@ -695,17 +698,41 @@ comparison oracle while this lands.
 
 **Milestones:**
 
-- [ ] Decide the output-module API and metadata symbol naming; document it in the fork
-- [ ] Add `BINFMT_GOS` and wire `cfg/gos.cfg` / `ld65 -t gos` to the writer
-- [ ] Implement header/body/trim/fixup/sentinel emission for tasks
-- [ ] Match the three-link output byte-for-byte for every C task (body, header, fixups, sentinel)
-- [ ] Add negative tests for non-relocatable/non-high-byte expressions and fixed absolute symbols
-- [ ] Support C libraries (`stdio.lib` and any future `lang: "c"` lib) with the library header
-- [ ] Switch `tools/cc-build.py` task/library paths to one direct link (keep three-link oracle behind a flag during transition)
-- [ ] Test `covl` and C overlay output; migrate overlays or document the retained exception
-- [ ] Run all C py65 tests and compare generated binaries with `--keep` oracle builds
-- [ ] Update fork NOTICE/README and GordonOS docs for the direct format
+- [x] Decide the output-module API and metadata symbol naming; document it in the fork
+- [x] Add `BINFMT_GOS` and wire `cfg/gos.cfg` / `ld65 -t gos` to the writer
+- [x] Implement header/body/trim/fixup/sentinel emission for tasks
+- [x] Match the three-link output byte-for-byte for every C task (body, header, fixups, sentinel)
+- [x] Add negative tests for non-relocatable/non-high-byte expressions and fixed absolute symbols
+- [x] Support C libraries (`stdio.lib` and any future `lang: "c"` lib) with the library header
+- [x] Switch `tools/cc-build.py` task/library paths to one direct link (keep three-link oracle behind a flag during transition)
+- [x] Test `covl` and C overlay output; migrate overlays or document the retained exception
+- [x] Run all C py65 tests and compare generated binaries with `--keep` oracle builds
+- [x] Update fork NOTICE/README and GordonOS docs for the direct format
 - [ ] Remove obsolete three-link/map-packing code once equivalence is proven
+
+**Results (Step 10):** ld65 gained `BINFMT_GOS` (`src/common/target.h`,
+`target.c`, `src/ld65/binfmt.c`, `config.c`, `scanner.h`) and the GOS writer
+(`src/ld65/gos.c`/`gos.h`); `cfg/gos.cfg` selects `FILES { %O: format = gos; }`
+and the fork `VERSION` file pins the reported build id `Git d8260a3a6`.
+`tools/cc-build.py` links tasks and C libraries directly with `ld65 -t gos`,
+passes header metadata as `__GOS_HDR_*` symbol definitions, derives `libMask`
+from the map, and keeps the legacy path behind `--three-link`. All 29 C
+manifest entries (including `stdio.lib` and `covl` overlays) are byte-identical
+to the oracle; `cc-build.py --selftest` is 30/30; the 12 focused C py65 tests
+pass. Fork `test/gos/run.py` adds 8 contract/negative checks (fixed absolute
+symbols produce no fixup, movable words fix up only the high byte, non-PI
+expressions and "moves by 1 but not 2" are refused, missing metadata is
+refused). C overlays still use the generated overlay config with
+`derive_fixups`, so the last transition cleanup item (removing the three-link
+code) is intentionally left open until overlays are migrated or that
+exception is made permanent.
+
+**Pending integration after fork push:** the published `v2.19-gos1` binaries
+and the GordonOS CI/bootstrap source-archive pin (`d8260a3a6`) predate the GOS
+output format. Before pushing `cc65-fork` with this step, push the fork
+`strip-toolchain` branch, publish a new prebuilt release (or repin the source
+archive SHA), and update `tools/cc65-binaries.json` and the workflow pins so
+CI and prebuilt-binary developers use an ld65 that supports `format = gos`.
 
 **Done when:** one `ld65 -t gos` link produces the same task and library binaries
 as the current pipeline for every C manifest entry, with no reliance on three
@@ -720,10 +747,16 @@ helper routines that every C task pays for.
 **Design direction:**
 
 - Audit the 506 archive members against the C manifest's actual imports and the
-  shared `stdio.lib` entries. Separate the C standard library surface GordonOS
+  shared `stdio.lib` entries. Keep the C standard library surface GordonOS
   tasks use (`string.h`, `ctype.h`, `stdlib.h`, `stdio.h` hooks, `stdarg.h`,
-  limits/types) from target drivers that are never reachable from C
-  (`conio`, `em`, `joystick`, `mouse`, `serial`, `tgi`, zip/driver stubs, etc.).
+  limits/types) and the cc65 pieces needed by GordonOS's own libraries. GordonOS
+  already has libraries for mouse, joystick, screen, graphics, sprites, SID, IPC,
+  filesystem, time, overlays and more: those capabilities stay reachable from C
+  through the `src/clib/gos.spec` bindings (`kMouseCall`/`kJoyCall`, etc.), and
+  `gos.lib` pruning must not drop support for them. Features without a GordonOS
+  library today may gain one later, so prefer pruning only members proven
+  unreachable and unrelated to the library roadmap; keep the generic/shared C
+  library and header surface extensible for future libraries and their bindings.
 - Give `gos` its own `libsrc/gos` source set instead of the `SRCDIR = none`
   mapping; keep the upstream test-only `none`/`sim6502`/`sim65c02` targets
   separate and unshipped.
@@ -741,9 +774,12 @@ helper routines that every C task pays for.
 **Milestones:**
 
 - [ ] Inventory `gos.lib` members and map each to manifest/runtime usage
-- [ ] List the retained standard-library routines and headers; delete unreachable target modules
+- [ ] Cross-check retained modules against the GordonOS library list (mouse, joystick, screen, gfx, sprite, sid, ipc, files, time, overlay, ...), including C bindings in `gos.spec`
+- [ ] Decide which cc65 target-driver modules stay for existing/future GordonOS libraries and which generic/shared C modules remain extensible
+- [ ] List the retained standard-library routines and headers; delete only proven-unreachable modules
 - [ ] Create `libsrc/gos` with the retained sources and a clean `make lib` output
 - [ ] Add a `gos.lib` size/member check to the fork build or GordonOS validation notes
+- [ ] Add/refresh bindings and docs for any library capability that needs C support now or in planned libraries
 - [ ] Replace/tune `pushax`/`popax` and stack/argument helpers; measure size and cycles
 - [ ] Replace/tune 16/32-bit arithmetic, shift and long helpers used by C tasks
 - [ ] Review and replace the most-used standard-library functions (string/ctype/stdlib hooks)

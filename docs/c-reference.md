@@ -71,7 +71,7 @@ Linux/macOS `export CC65_DIR=/path/to/cc65`) or `vs64.cc65InstallDir` in
 | `python tools/cc-build.py` | compile every `lang: "c"` entry in `tools/tasks.json` into `tasks-out/` |
 | `python tools/cc-build.py --only NAME` | build one C task (`NAME` is the manifest `name`) |
 | `python tools/cc-build.py --only NAME --keep` | keep the objects, maps and generated assembler in `temp/cc/NAME` |
-| `python tools/cc-build.py --selftest` | exercise the three-link fixup-derivation gate |
+| `python tools/cc-build.py --selftest` | exercise the legacy three-link fixup-derivation gate |
 | `python tools/gen-clib.py` | regenerate `src/clib/gos.s` and `src/clib/include/gordonos.h` from `gos.spec` |
 | `python tools/gen-clib.py -Check` | fail if the generated bindings are stale or an entry is unbound |
 | `tools/build-tasks.ps1` | build every assembly and C task, run the header/pool/binding gates, write `tasks-out/build.stamp` |

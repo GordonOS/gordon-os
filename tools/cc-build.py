@@ -5,33 +5,33 @@ A C task is an ordinary task binary: the same 256-byte header, the same code
 body at file offset 256, the same high-byte fixup table after it. Nothing of
 the loader, the ABI or the syscalls changes.
 
-The fixups are derived the way the assembly pipeline derives them, by diffing
-links -- which is why the compiler needs no relocatable format of its own:
+The fork's ld65 `gos` output format emits the whole binary in one link:
 
   1. compile the task's .c files and the runtime (src/clib/) with cl65's
      `gos` target and the shared CC_OPT flags,
-  2. link three times with ld65 and the fork's gos target config
-     (cfg/gos.cfg, parameterised with -D), at origin + 256
-     (where the body runs), + $100 and + $200,
-  3. trim each image to the map's highest segment end (ld65's `fill = yes`
-     writes the whole MEMORY area, 40,960 B for a $A000 area),
-  4. every byte that moved by +1 between the first two is a fixup; the third
-     link must be +2 at exactly those and equal everywhere else,
-  5. the libraries the program calls come from the map's imports -- the
+  2. link with ld65 `-t gos` and the fork's cfg/gos.cfg (header metadata
+     passed as -D symbols); the GOS output writer evaluates every expression
+     at the base layout and at +$100/+$200 page shifts and writes the
+     256-byte header, the body trimmed to the highest segment end, the
+     high-byte fixup table and the $FFFF sentinel directly from the linker's
+     relocation expressions,
+  3. the libraries the program calls come from the map's imports -- the
      bindings are absolute symbols, so a referenced one is a call, and the
      C-name bindings in libc.spec resolve through their kernel entries --
-     and become the header's libMask,
-  6. the fixed C runtime ZP block and the ranges linked libraries declare in
+     and become the header's libMask; a first provisional link settles the
+     linked libraries and ZP footprint, then the final link uses the final
+     ZP free run and libMask,
+  4. the fixed C runtime ZP block and the ranges linked libraries declare in
      their manifest `zpReserved` entries must lie inside the task's window;
      cc65's ZEROPAGE segment is moved to the lowest free run that avoids them
      when needed,
-  7. write the header, the body, the table and the $FFFF sentinel.
-  8. a `kind: "lib"` C library entry links its sources with the fixed CRT_ZP
+  5. a `kind: "lib"` C library entry links its sources with the fixed CRT_ZP
      objects and a generated entry table to the library header format, with
      no writable DATA/BSS.
+  `--three-link` keeps the old three-link derivation as a comparison oracle.
 
   usage: cc-build.py [--only NAME] [--out DIR] [--verbose] [--keep]
-                     [--cc65 DIR] [--selftest]
+                     [--cc65 DIR] [--selftest] [--three-link]
 
 Exit 0 on success, 1 on a build failure (a message names the offset or the
 missing tool).
@@ -101,6 +101,81 @@ def gos_link_args(start, crt_base, crt_len, zp_base, zp_len):
             "-D", "__GOS_ZP_BASE__=$%04X" % zp_base,
             "-D", "__GOS_ZP_LEN__=$%04X" % zp_len,
             "-D", "__GOS_MAIN_LIMIT__=$C600"]
+
+
+def linker_config(start, main_size, crt_base, crt_len, zp_base, zp_len):
+    """Legacy ld65 config for the three-link comparison oracle."""
+    return "\n".join([
+        "MEMORY {",
+        "    CRTZP: file = \"\", define = yes, start = $%04X, size = $%04X;"
+        % (crt_base, crt_len),
+        "    ZP:    file = \"\", define = yes, start = $%04X, size = $%04X;"
+        % (zp_base, zp_len),
+        "    MAIN:  file = %%O, start = $%04X, size = $%04X, fill = yes, fillval = $00;"
+        % (start, main_size),
+        "}",
+        "SEGMENTS {",
+        "    CRT_ZP:   load = CRTZP, type = zp;",
+        "    ZEROPAGE: load = ZP,    type = zp;",
+        "    STARTUP:  load = MAIN, type = ro, optional = yes;",
+        "    LOWCODE:  load = MAIN, type = ro, optional = yes;",
+        "    ONCE:     load = MAIN, type = ro, optional = yes;",
+        "    CODE:     load = MAIN, type = rw;",
+        "    RODATA:   load = MAIN, type = rw;",
+        "    DATA:     load = MAIN, type = rw;",
+        "    BSS:      load = MAIN, type = bss, define = yes;",
+        "}",
+        "FEATURES {",
+        "    CONDES: type    = constructor,",
+        "            label   = __CONSTRUCTOR_TABLE__,",
+        "            count   = __CONSTRUCTOR_COUNT__,",
+        "            segment = ONCE;",
+        "    CONDES: type    = destructor,",
+        "            label   = __DESTRUCTOR_TABLE__,",
+        "            count   = __DESTRUCTOR_COUNT__,",
+        "            segment = RODATA;",
+        "}",
+        "",
+    ])
+
+
+def gos_meta_args(name, flags, data_size, zp_base, zp_len, lib_mask, consts):
+    """-D header metadata values for the ld65 GOS output format."""
+    if len(name) > 32:
+        raise SystemExit("cc-build: %s: task/library name is over 32 bytes" % name)
+    args = [
+        "-D", "__GOS_HDR_FLAGS__=$%02X" % (flags & 0xFF),
+        "-D", "__GOS_HDR_DATA_SIZE__=%d" % data_size,
+        "-D", "__GOS_HDR_ZP_BASE__=%d" % zp_base,
+        "-D", "__GOS_HDR_ZP_LEN__=%d" % zp_len,
+        "-D", "__GOS_HDR_LIBMASK__=$%04X" % (lib_mask & 0xFFFF),
+        "-D", "__GOS_HDR_ABI__=%d" % consts["TASK_ABI"],
+        "-D", "__GOS_HDR_NAME_LEN__=%d" % len(name),
+    ]
+    for i, ch in enumerate(name):
+        args += ["-D", "__GOS_HDR_NAME%d__=$%02X" % (i, screen_code(ch))]
+    return args
+
+
+def gos_binary_info(blob, consts):
+    """(code_size, fixup_count) from a ld65 GOS binary; validates its layout."""
+    if len(blob) < 256 or blob[:2] != b"GO":
+        raise SystemExit("cc-build: GordonOS output has no GO header")
+    code_size = struct.unpack_from("<H", blob, consts["HDR_CODE_SIZE"])[0]
+    name_len = blob[consts["HDR_NAME_LEN"]]
+    trailer = consts["HDR_NAME_LEN"] + 1 + name_len
+    fixup_count = struct.unpack_from("<H", blob, trailer)[0]
+    fixup_offset = struct.unpack_from("<H", blob, trailer + 2)[0]
+    if fixup_offset != 256 + code_size:
+        raise SystemExit("cc-build: fixup offset %d != 256 + code_size %d"
+                         % (fixup_offset, 256 + code_size))
+    expected = fixup_offset + 2 * fixup_count + 2
+    if len(blob) != expected:
+        raise SystemExit("cc-build: binary length %d != expected %d"
+                         % (len(blob), expected))
+    if blob[-2:] != b"\xff\xff":
+        raise SystemExit("cc-build: fixup table has no $FFFF sentinel")
+    return code_size, fixup_count
 
 
 def strip_json_comments(text):
@@ -854,12 +929,13 @@ def task_flags(name, t, consts):
     return flags
 
 
-def build_lib(t, cc65, keep, verbose):
+def build_lib(t, cc65, keep, verbose, three_link=False):
     """Build a C-source dynamic library (.lib) with the library header format."""
     name = t["name"]
     origin = int(str(t.get("origin", "$5000")).replace("$", ""), 16)
     start = origin + 256
     out_name = t.get("out") or (name + ".bin")
+    lib_name = str(t.get("fsName") or name).split(".")[0]
     entries = t.get("entries")
     if not isinstance(entries, list) or not entries:
         raise SystemExit("cc-build: %s: a C library needs an entries list" % name)
@@ -940,31 +1016,53 @@ def build_lib(t, cc65, keep, verbose):
     entries_obj = work / "entries.o"
     compile_obj(entries_s, entries_obj)
 
-    def link_lib(cb, cl, zb, zl):
-        bodies_, maps_ = {}, {}
-        for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
-            out = work / ("lib_%s.bin" % tag)
-            mp = work / ("lib_%s.map" % tag)
-            cmd = ([exe(cc65, "ld65")]
-                   + gos_link_args(start + delta, cb, cl, zb, zl)
-                   + ["-m", str(mp), "-o", str(out)])
-            if tag == "base":
-                cmd += ["-Ln", str(work / "base.lbl")]
-            run(cmd + [str(o) for o in fixed_objs + [entries_obj] + src_objs]
-                + [str(cc65_lib), str(cc65_lib)])
-            maps_[tag] = read(mp).replace("\r\n", "\n")
-            raw = out.read_bytes()
-            n = body_length(maps_[tag], start + delta)
-            bodies_[tag] = raw[:n]
-            out.unlink()
-        return bodies_, maps_
+    link_inputs = [str(o) for o in fixed_objs + [entries_obj] + src_objs]
+    link_inputs += [str(cc65_lib), str(cc65_lib)]
+    labels = {}
 
-    bodies, maps = link_lib(crt_base, crt_len, lz_base, lz_len)
-    base, shift, check_ = bodies["base"], bodies["shift"], bodies["check"]
-    try:
-        fixups = derive_fixups(base, shift, check_)
-    except NotRelocatable as exc:
-        raise SystemExit("cc-build: %s: %s" % (name, exc))
+    if three_link:
+        def link_three(cb, cl, zb, zl):
+            bodies_, maps_ = {}, {}
+            main_size = 0xC600 - start
+            for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
+                c = work / ("lib_%s.cfg" % tag)
+                c.write_text(linker_config(start + delta, main_size, cb, cl, zb, zl),
+                             encoding="ascii")
+                out = work / ("lib_%s.bin" % tag)
+                mp = work / ("lib_%s.map" % tag)
+                cmd = [exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)]
+                if tag == "base":
+                    cmd += ["-Ln", str(work / "base.lbl")]
+                run(cmd + link_inputs)
+                maps_[tag] = read(mp).replace("\r\n", "\n")
+                raw = out.read_bytes()
+                n = body_length(maps_[tag], start + delta)
+                bodies_[tag] = raw[:n]
+                out.unlink()
+            return bodies_, maps_
+        bodies, maps = link_three(crt_base, crt_len, lz_base, lz_len)
+        base, shift, check_ = bodies["base"], bodies["shift"], bodies["check"]
+        try:
+            fixups = derive_fixups(base, shift, check_)
+        except NotRelocatable as exc:
+            raise SystemExit("cc-build: %s: %s" % (name, exc))
+        fixup_count = len(fixups)
+        maps = {"base": maps["base"]}
+        blob = None
+    else:
+        out = work / "lib.bin"
+        mp = work / "lib.map"
+        lbl = work / "base.lbl"
+        meta = gos_meta_args(lib_name, consts["KF_RELOCATABLE"], 0, 0, 0, 0, consts)
+        cmd = ([exe(cc65, "ld65")] + gos_link_args(start, crt_base, crt_len, lz_base, lz_len)
+               + meta + ["-m", str(mp), "-o", str(out), "-Ln", str(lbl)])
+        run(cmd + link_inputs)
+        maps = {"base": read(mp).replace("\r\n", "\n")}
+        blob = out.read_bytes()
+        out.unlink()
+        code_size, fixup_count = gos_binary_info(blob, consts)
+        base = blob[256:256 + code_size]
+        fixups = None
 
     sizes = segment_sizes(maps["base"])
     spans = segment_spans(maps["base"])
@@ -1002,28 +1100,28 @@ def build_lib(t, cc65, keep, verbose):
     if code_size > 0xFFFF:
         raise SystemExit("cc-build: %s: %d bytes of code is over the 64 KB a library "
                          "header can describe" % (name, code_size))
-    lib_name = str(t.get("fsName") or name).split(".")[0]
-    hdr = bytearray(256)
-    struct.pack_into("<H", hdr, 0, consts["HDR_MAGIC"])
-    hdr[consts["HDR_FLAGS"]] = consts["KF_RELOCATABLE"]
-    struct.pack_into("<H", hdr, consts["HDR_ORIGIN"], origin)
-    struct.pack_into("<H", hdr, consts["HDR_CODE_SIZE"], code_size)
-    hdr[consts["HDR_DATA_SIZE"]] = 0
-    hdr[consts["HDR_ZP_BASE"]] = 0
-    hdr[consts["HDR_ZP_LEN"]] = 0
-    struct.pack_into("<H", hdr, consts["HDR_LIBMASK"], 0)
-    nlen = consts["HDR_NAME_LEN"]
-    hdr[nlen] = len(lib_name)
-    for i, ch in enumerate(lib_name):
-        hdr[nlen + 1 + i] = screen_code(ch)
-    trailer = nlen + 1 + len(lib_name)
-    struct.pack_into("<H", hdr, trailer, len(fixups))
-    struct.pack_into("<H", hdr, trailer + 2, 256 + code_size)
-    if trailer + 4 > 255:
-        raise SystemExit("cc-build: %s: the header does not fit the page" % lib_name)
-    hdr[consts["HDR_ABI"]] = consts["TASK_ABI"]
+    if blob is None:
+        hdr = bytearray(256)
+        struct.pack_into("<H", hdr, 0, consts["HDR_MAGIC"])
+        hdr[consts["HDR_FLAGS"]] = consts["KF_RELOCATABLE"]
+        struct.pack_into("<H", hdr, consts["HDR_ORIGIN"], origin)
+        struct.pack_into("<H", hdr, consts["HDR_CODE_SIZE"], code_size)
+        hdr[consts["HDR_DATA_SIZE"]] = 0
+        hdr[consts["HDR_ZP_BASE"]] = 0
+        hdr[consts["HDR_ZP_LEN"]] = 0
+        struct.pack_into("<H", hdr, consts["HDR_LIBMASK"], 0)
+        nlen = consts["HDR_NAME_LEN"]
+        hdr[nlen] = len(lib_name)
+        for i, ch in enumerate(lib_name):
+            hdr[nlen + 1 + i] = screen_code(ch)
+        trailer = nlen + 1 + len(lib_name)
+        struct.pack_into("<H", hdr, trailer, fixup_count)
+        struct.pack_into("<H", hdr, trailer + 2, 256 + code_size)
+        if trailer + 4 > 255:
+            raise SystemExit("cc-build: %s: the header does not fit the page" % lib_name)
+        hdr[consts["HDR_ABI"]] = consts["TASK_ABI"]
+        blob = bytes(bytearray(hdr) + task_bytes(base, fixups))
 
-    blob = bytearray(hdr) + task_bytes(base, fixups)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / out_name).write_bytes(bytes(blob))
     lbl = work / "base.lbl"
@@ -1032,7 +1130,7 @@ def build_lib(t, cc65, keep, verbose):
 
     if verbose or True:
         print("%-10s %5d B = %2d pages, %3d fixups, lib %s, entries %s"
-              % (name, code_size, -(-code_size // 256), len(fixups), lib_name,
+              % (name, code_size, -(-code_size // 256), fixup_count, lib_name,
                  ",".join(entries)))
     if not keep:
         shutil.rmtree(work, ignore_errors=True)
@@ -1047,9 +1145,9 @@ def task_bytes(body, fixups):
     return blob
 
 
-def build_one(t, cc65, keep, verbose):
+def build_one(t, cc65, keep, verbose, three_link=False):
     if t.get("kind") == "lib":
-        return build_lib(t, cc65, keep, verbose)
+        return build_lib(t, cc65, keep, verbose, three_link)
     name = t["name"]
     origin = int(str(t["origin"]).replace("$", ""), 16)
     start = origin + 256
@@ -1078,6 +1176,7 @@ def build_one(t, cc65, keep, verbose):
     if len(crt_claims) != 1:
         raise SystemExit("tasks.json: crtZpReserved must declare exactly one fixed range")
     crt_base, crt_len = crt_claims[0]
+    flags = task_flags(name, t, consts)
 
     # --- compile -----------------------------------------------------------
     cc65_lib = find_target_lib(cc65)
@@ -1174,24 +1273,38 @@ def build_one(t, cc65, keep, verbose):
         link_objs.append(glue_obj)
     libs_tail = [str(clib_lib), str(cc65_lib), str(clib_lib), str(cc65_lib)]
 
-    # --- link three times ---------------------------------------------------
-    def link_three(cb, cl, zb, zl):
-        bodies_, maps_ = {}, {}
-        for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
-            out = work / ("body_%s.bin" % tag)
-            mp = work / ("link_%s.map" % tag)
+    # --- link (direct GOS output, or legacy three-link comparison oracle) ---
+    if three_link:
+        def link_three(cb, cl, zb, zl):
+            bodies_, maps_ = {}, {}
+            main_size = 0xC600 - start
+            for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
+                c = work / ("task_%s.cfg" % tag)
+                c.write_text(linker_config(start + delta, main_size, cb, cl, zb, zl),
+                             encoding="ascii")
+                out = work / ("body_%s.bin" % tag)
+                mp = work / ("link_%s.map" % tag)
+                cmd = [exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)]
+                if tag == "base":
+                    cmd += ["-Ln", str(work / "base.lbl")]
+                run(cmd + [str(o) for o in link_objs] + libs_tail)
+                maps_[tag] = read(mp).replace("\r\n", "\n")
+                raw = out.read_bytes()
+                n = body_length(maps_[tag], start + delta)
+                bodies_[tag] = raw[:n]
+                out.unlink()
+            return bodies_, maps_
+    else:
+        def link_direct(cb, cl, zb, zl, libmask_, out, mp, lbl=None):
+            meta = gos_meta_args(name, flags, data_size, zp_base, zp_len,
+                                 libmask_, consts)
             cmd = ([exe(cc65, "ld65")]
-                   + gos_link_args(start + delta, cb, cl, zb, zl)
-                   + ["-m", str(mp), "-o", str(out)])
-            if tag == "base":
-                cmd += ["-Ln", str(work / "base.lbl")]
+                   + gos_link_args(start, cb, cl, zb, zl)
+                   + meta + ["-m", str(mp), "-o", str(out)])
+            if lbl is not None:
+                cmd += ["-Ln", str(lbl)]
             run(cmd + [str(o) for o in link_objs] + libs_tail)
-            maps_[tag] = read(mp).replace("\r\n", "\n")
-            raw = out.read_bytes()
-            n = body_length(maps_[tag], start + delta)
-            bodies_[tag] = raw[:n]
-            out.unlink()
-        return bodies_, maps_
+            return read(mp).replace("\r\n", "\n")
 
     # Provisional task-private ZEROPAGE placement, avoiding only the fixed C
     # runtime block: the linked libraries are derived from this link, and the
@@ -1202,9 +1315,21 @@ def build_one(t, cc65, keep, verbose):
                          "the C runtime block $%02X-$%02X"
                          % (name, zp_base, zp_len, crt_base, crt_base + crt_len - 1))
     prov_start, prov_len = max(runs, key=lambda r: r[1])
-    bodies, maps = link_three(crt_base, crt_len, prov_start, prov_len)
+    if three_link:
+        bodies, maps = link_three(crt_base, crt_len, prov_start, prov_len)
+    else:
+        prov_out = work / "prov.bin"
+        prov_mp = work / "prov.map"
+        prov_lbl = work / "base.lbl"
+        prov_map = link_direct(crt_base, crt_len, prov_start, prov_len, 0,
+                               prov_out, prov_mp, prov_lbl)
+        maps = {"base": prov_map}
+        bodies = None
     libs = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps,
                            libc_aliases)
+    libmask = 0
+    for lib in libs:
+        libmask |= 1 << consts[lib]
 
     # Fixed ZP claims: the C runtime block plus the linked libraries' declared
     # ranges. The task window must cover all of them; task-private ZEROPAGE
@@ -1216,14 +1341,32 @@ def build_one(t, cc65, keep, verbose):
     needed = zp_footprint(maps["base"])
     zstart, zsize = select_zp_region(name, zp_base, zp_len, reserved, needed)
     zp_area_len = zsize
-    if (zstart, zsize) != (prov_start, prov_len):
-        bodies, maps = link_three(crt_base, crt_len, zstart, zsize)
-        libs_after = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps,
-                                        libc_aliases)
-        if libs_after != libs:
-            raise SystemExit("cc-build: %s: the linked libraries changed after the "
-                             "ZP relocation (%s -> %s)"
-                             % (name, sorted(libs), sorted(libs_after)))
+    if three_link:
+        if (zstart, zsize) != (prov_start, prov_len):
+            bodies, maps = link_three(crt_base, crt_len, zstart, zsize)
+            libs_after = referenced_libs(maps["base"], set(task_objs), addr_libs, jumps,
+                                            libc_aliases)
+            if libs_after != libs:
+                raise SystemExit("cc-build: %s: the linked libraries changed after the "
+                                 "ZP relocation (%s -> %s)"
+                                 % (name, sorted(libs), sorted(libs_after)))
+    else:
+        if (zstart, zsize) != (prov_start, prov_len) or libmask != 0:
+            final_out = work / "direct.bin"
+            final_mp = work / "final.map"
+            final_lbl = work / "base.lbl"
+            final_map = link_direct(crt_base, crt_len, zstart, zsize, libmask,
+                                    final_out, final_mp, final_lbl)
+            maps = {"base": final_map}
+            libs_after = referenced_libs(final_map, set(task_objs), addr_libs, jumps,
+                                         libc_aliases)
+            if libs_after != libs:
+                raise SystemExit("cc-build: %s: the linked libraries changed after the "
+                                 "ZP relocation (%s -> %s)"
+                                 % (name, sorted(libs), sorted(libs_after)))
+        else:
+            final_out = prov_out
+            final_lbl = prov_lbl
     used_zp = zp_footprint(maps["base"])
     if used_zp > zp_area_len:
         raise SystemExit("cc-build: %s: task ZEROPAGE uses %d bytes, but the free run "
@@ -1235,11 +1378,20 @@ def build_one(t, cc65, keep, verbose):
         raise SystemExit("cc-build: %s: fixed CRT_ZP is %r, expected $%02X/$%d"
                          % (name, crt_span, crt_base, crt_len))
 
-    base, shift, check = bodies["base"], bodies["shift"], bodies["check"]
-    try:
-        fixups = derive_fixups(base, shift, check)
-    except NotRelocatable as exc:
-        raise SystemExit("cc-build: %s: %s" % (name, exc))
+    if three_link:
+        base, shift, check = bodies["base"], bodies["shift"], bodies["check"]
+        try:
+            fixups = derive_fixups(base, shift, check)
+        except NotRelocatable as exc:
+            raise SystemExit("cc-build: %s: %s" % (name, exc))
+        fixup_count = len(fixups)
+        blob = None
+        code_size = len(base)
+    else:
+        blob = final_out.read_bytes()
+        code_size, fixup_count = gos_binary_info(blob, consts)
+        base = blob[256:256 + code_size]
+        fixups = None
 
     declared = t.get("libraries")
     if isinstance(declared, list):
@@ -1247,11 +1399,6 @@ def build_one(t, cc65, keep, verbose):
         if want != libs:
             raise SystemExit("cc-build: %s: the manifest declares %s, the link calls %s"
                              % (name, sorted(want), sorted(libs)))
-    libmask = 0
-    for lib in libs:
-        libmask |= 1 << consts[lib]
-    flags = task_flags(name, t, consts)
-
     task_body = base
     built_overlays = []
     stamp = 0
@@ -1260,36 +1407,36 @@ def build_one(t, cc65, keep, verbose):
             name, ov, work, cc65, cc65_lib, inc, defs, base, work / "base.lbl", start, OUT_DIR)
 
     # --- the binary ---------------------------------------------------------
-    code_size = len(base)
     if code_size > 0xFFFF:
         raise SystemExit("cc-build: %s: %d bytes of code is over the 64 KB a task "
                          "header can describe" % (name, code_size))
-    hdr = bytearray(256)
-    struct.pack_into("<H", hdr, 0, consts["HDR_MAGIC"])
-    hdr[consts["HDR_FLAGS"]] = flags
-    struct.pack_into("<H", hdr, consts["HDR_ORIGIN"], origin)
-    struct.pack_into("<H", hdr, consts["HDR_CODE_SIZE"], code_size)
-    hdr[consts["HDR_DATA_SIZE"]] = data_size
-    hdr[consts["HDR_ZP_BASE"]] = zp_base
-    hdr[consts["HDR_ZP_LEN"]] = zp_len
-    struct.pack_into("<H", hdr, consts["HDR_LIBMASK"], libmask)
-    nlen = consts["HDR_NAME_LEN"]
-    hdr[nlen] = len(name)
-    for i, ch in enumerate(name):
-        hdr[nlen + 1 + i] = screen_code(ch)
-    trailer = nlen + 1 + len(name)
-    struct.pack_into("<H", hdr, trailer, len(fixups))
-    struct.pack_into("<H", hdr, trailer + 2, 256 + code_size)
-    if trailer + 4 > 255:
-        raise SystemExit("cc-build: %s: the header does not fit the page" % name)
-    hdr[consts["HDR_ABI"]] = consts["TASK_ABI"]
-
-    blob = bytearray()
-    blob += hdr
-    blob += task_body
-    for o in fixups:
-        blob += struct.pack("<H", o)
-    blob += struct.pack("<H", 0xFFFF)
+    if blob is None:
+        hdr = bytearray(256)
+        struct.pack_into("<H", hdr, 0, consts["HDR_MAGIC"])
+        hdr[consts["HDR_FLAGS"]] = flags
+        struct.pack_into("<H", hdr, consts["HDR_ORIGIN"], origin)
+        struct.pack_into("<H", hdr, consts["HDR_CODE_SIZE"], code_size)
+        hdr[consts["HDR_DATA_SIZE"]] = data_size
+        hdr[consts["HDR_ZP_BASE"]] = zp_base
+        hdr[consts["HDR_ZP_LEN"]] = zp_len
+        struct.pack_into("<H", hdr, consts["HDR_LIBMASK"], libmask)
+        nlen = consts["HDR_NAME_LEN"]
+        hdr[nlen] = len(name)
+        for i, ch in enumerate(name):
+            hdr[nlen + 1 + i] = screen_code(ch)
+        trailer = nlen + 1 + len(name)
+        struct.pack_into("<H", hdr, trailer, fixup_count)
+        struct.pack_into("<H", hdr, trailer + 2, 256 + code_size)
+        if trailer + 4 > 255:
+            raise SystemExit("cc-build: %s: the header does not fit the page" % name)
+        hdr[consts["HDR_ABI"]] = consts["TASK_ABI"]
+        blob = bytes(bytearray(hdr) + task_body + task_bytes(b"", fixups))
+    elif ov is not None:
+        # Keep the ld65-written header and fixup table; replace the body with
+        # the overlay-stamped version.
+        fixup_offset = 256 + code_size
+        table_tail = blob[fixup_offset:fixup_offset + 2 * fixup_count + 2]
+        blob = blob[:256] + task_body + table_tail
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / out_name).write_bytes(bytes(blob))
@@ -1305,7 +1452,7 @@ def build_one(t, cc65, keep, verbose):
                 ", ".join("%d B/%d fix" % (len(e["body"]), len(e["fix"]))
                           for e in built_overlays), stamp)
         print("%-10s %5d B = %2d pages, %3d fixups, zp $%02X/%d, data %3d, libs %s%s"
-              % (name, code_size, -(-code_size // 256), len(fixups), zp_base, zp_len,
+              % (name, code_size, -(-code_size // 256), fixup_count, zp_base, zp_len,
                  data_size, ",".join(sorted(libs)) or "-", extra))
     if not keep:
         shutil.rmtree(work, ignore_errors=True)
@@ -1468,6 +1615,8 @@ def main():
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--three-link", action="store_true",
+                    help="derive fixups with three links (comparison oracle)")
     args = ap.parse_args()
 
     if args.selftest:
@@ -1485,7 +1634,7 @@ def main():
 
     rc = 0
     for t in tasks:
-        rc |= build_one(t, cc65, args.keep, args.verbose)
+        rc |= build_one(t, cc65, args.keep, args.verbose, args.three_link)
     return rc
 
 
