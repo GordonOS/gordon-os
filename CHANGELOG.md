@@ -9,35 +9,74 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-second preview.
+Latest release: `v1.2pr` — the twenty-third preview.
 
 ---
 
-## v1.2pr — unreleased (since preview release 22)
+## v1.2pr — 2026-12-24 (preview release 23)
 
-**Editor** (`run edit <file>`, [docs/edit.md](docs/edit.md))
+Everything since `v1.2-preview-20`: a directory filesystem with paths, per-task
+working directories, a `path.cfg` search path, folder-aware shell commands and
+applications, and folder tools on the host. `ver` still prints `v1.2pr`,
+`TASK_ABI` is still **9**, kernel free space is **167 B across 34 pockets**,
+and `dir.lib` (15) is 3,292 B / 13 pages.
 
-- a character typed into a full line at the 65,535-byte limit, where every line below is
-  full, is refused with the cursor, undo history and document unchanged; before, the
-  cursor moved past the last line and the line was edited
-- a wrapping cascade appends its new blank line before touching existing lines, so a
-  refused allocation leaves the document whole
-- a copy the filesystem refuses room for leaves no clipboard file behind and clears the
-  clipboard's capacity, so a later copy makes a new one rather than writing where the
-  old one was
-- saving apps (`edit`, `musedit`, `grpaint`, Prolog output, `save/1`, and the games'
-  hi-score files) create their replacement/new file in the task cwd (the shell's cwd at
-  launch), so `cd` to the file's folder before starting the app and a growing save,
-  write-as or recreated file stays there; hidden work files stay at the root
-- `edit` is 12,931 bytes of code: 76 pool pages (51 of code), margin 39; `gortris` 24
-  code pages (53 pages, margin 62), `grknoid` 19 code pages (49 pages, margin 66),
-  `musedit` 16,343 B (64 code pages, 107 pages, margin 8), `grpaint` 7,747 B (31 code
-  pages, 68 pages, margin 47)
-- `tests/vice/edit-undo.py` checks both cases of typing into a full line at the limit
-  and that a refused key adds no undo step
-- `reufs.py` and `reufs-gui.py` convert `.pl` files between host ASCII and the
-  Prolog screen-code text (including the mapped font glyphs and CR+NUL lines)
-  on put/get/import/export; the CLI `put --name` keeps a directory path
+**REU filesystem v2 and directory library**
+
+- Directory entries use flags bit 4 (`DIR`), parent slots at bytes `+22/+23`,
+  and version byte 2 at slot 0; root stays slot 0 and the v1 unique-basename rule
+  remains.
+- Lazy `dir.lib` (id 15, 13 pages) provides path resolving, `mkdir`/`rmdir`,
+  per-task cwd, path split/open/create/rename and ordered `path.cfg` lookup;
+  the kernel keeps all nine directory entries bound for C tasks.
+- Root `path.cfg` lists the search folders (`/gordonos`, `/music`, `/pics`,
+  `/fonts`, `/anim`, `/prolog`, `/basic`, `/docs`); `setpath` lists, replaces,
+  adds, removes or clears entries. Read lookups check cwd, `path.cfg` in order,
+  then the flat unique-name fallback; mutations never search PATH.
+- `compact`, `format`, `fsinfo` and `fstest` understand directory entries,
+  parent links, directory tombstones and `path.cfg`; `format` resets every task
+  cwd to root.
+
+**Shell and commands**
+
+- New `.com` commands: `mkdir`, `rmdir`, `cd`, `pwd` and `setpath`; the prompt
+  shows the cwd (`/>`, `/music>`), and each shell has its own cwd while spawned
+  tasks inherit a snapshot (thread children included through `spawnCore`).
+- `dir` defaults to the cwd, shows virtual `.`/`..` rows and `d` directory rows;
+  `.` and `..` resolve in all path operands. `attrib`, `del`, `copy`, `rename`,
+  `type`, `more`, `hex`, `grep`, `wc`, `sum` and `manual` accept paths; `del`
+  refuses directories and `rename` moves files/directories with cycle checks.
+- Seeded assets move into folders: tasks, libraries, overlays, messages and
+  batches in `/gordonos`; music in `/music`; pictures/sprites/banners/UI in
+  `/pics`; fonts and `fonts.map` in `/fonts`; animation in `/anim`; samples in
+  `/prolog` and `/basic`; the manual in `/docs`. Root keeps `path.cfg`,
+  `shell.cfg`, `buildid` and hidden program work files.
+- BASIC saves `.bas` programs under `/basic` (created if missing); hidden work
+  files stay at the root. Saving apps (`edit`, `musedit`, `grpaint`, Prolog
+  output/`save`, `gortris`/`grknoid` hi scores) create new/recreated files in
+  the task cwd, so starting from the file's folder keeps a growing save there.
+
+**Editor and host tools**
+
+- `edit`: a full line at the 65,535-byte limit now refuses the key with cursor,
+  undo history and document unchanged; cascades pre-append new lines; failed
+  clipboard growth clears its capacity and deletes half-made files. `edit` is
+  12,931 B / 51 code pages (76 pool pages, margin 39).
+- `reufs.py` and `reufs-gui.py`: folder navigation, path display, new folder,
+  recursive import/export, all nine directory C bindings documented, and
+  automatic `.pl` conversion between host ASCII and Prolog screen-code text
+  (mapped font glyphs and CR+NUL lines) on transfer; CLI `put --name` keeps
+  directory paths.
+- Documentation, manual, README file tree and shell-visible screenshots
+  refreshed for folders, paths and saving; shell-visible screenshots use CRT
+  emulation off.
+
+**Verification**
+
+- `verify-all.ps1 -SkipPy65 -SkipVice`, budget ratchet, generated facts/tree,
+  call inventories, cycle ceilings, `reufs.py selftest` (89 checks), the
+  non-Prolog py65 suite, VICE directory/basic-folder/edit-folder/shell-config
+  suites and the quick/full VICE smoke goldens pass.
 
 ---
 
@@ -1312,5 +1351,6 @@ so the tag and the banner agree.
 | `v1.2-preview-18` | 2026-12-23 | maintainability and hardening: size/budget ratchet, shared `gordon_facts` parser and JSON view, layout consistency checks, generated doc facts and README file tree, pinned-toolchain validation/bootstrap, loader/ABI/fuzz/eviction/restore/interrupt tests, quick VICE smoke and F5-aligned VICE sessions, hardware checklist, Windows CI gates, VS Code Testing/IntelliSense integration, `kLibHold` high-mask cleanup and documentation sweep; `ver` prints `v1.2pr` |
 | `v1.2-preview-19` | 2026-12-23 | EhBASIC `fillBlock` REU bank-start fix and `basic_fill_block.py` regression; future-features roadmap plan; corrected roadmap history note; generated README source-layout/file tree; both REU images re-seeded; `ver` prints `v1.2pr` |
 | `v1.2-preview-20` | 2026-12-23 | Roadmap phases 0-3: `crash`/`poolchk` diagnostics; `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities; shell `pool`/`fsinfo`/`alias` moved to `.com`, `shell.cfg` alias scanning with no four-entry limit, `ls`/`lsh`/`ll` defaults, `alias.com`, `runbatch` `$1`/`$2`, `docs/shell.md`, Prolog out-of-memory message, refreshed VICE goldens; `ver` prints `v1.2pr` |
+| `v1.2-preview-21` | 2026-12-24 | REU filesystem directories: format v2 (`DIR`, parents, version 2), `dir.lib`, `mkdir`/`rmdir`/`cd`/`pwd`/`setpath`, `.`/`..`, `path.cfg`; path operands for shell commands; seeded folders `/gordonos`-`/docs`; BASIC `/basic` and task-cwd saves; Prolog `.pl` transfer conversion; folder-aware `reufs.py`/`reufs-gui.py`; C directory bindings; `edit` limit/cascade fixes; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
