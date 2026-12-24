@@ -729,8 +729,8 @@ describes the source files one by one.
 | `removed/` | 3 | source kept for reference |
 | `reu/` | 2 | the shipped REU images |
 | `src/` | 297 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
-| `tests/` | 146 | py65 tests, VICE sessions, fixtures and test documentation |
-| `tools/` | 96 | build, gate, generator, test and publish scripts |
+| `tests/` | 151 | py65 tests, VICE sessions, fixtures and test documentation |
+| `tools/` | 98 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
 <!-- END GENERATED:readme.source_layout -->
 
@@ -779,13 +779,14 @@ gordon-os/
 │   └── tasks/ (153 files)
 │       ├── cmd/ (71 files)
 │       └── dynamic/ (77 files)
-├── tests/ (146 files)
+├── tests/ (151 files)
+│   ├── bench/ (5 files)
 │   ├── prolog/ (29 files)
 │   │   └── bench/ (13 files)
 │   ├── py65/ (82 files)
 │   └── vice/ (31 files)
 │       └── golden/ (2 files)
-├── tools/ (96 files)
+├── tools/ (98 files)
 │   ├── fixtures/ (2 files)
 │   └── probes/ (1 file)
 ├── .gitattributes

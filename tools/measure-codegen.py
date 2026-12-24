@@ -121,10 +121,11 @@ def quiet():
         yield
 
 
-def run_cycles(cc65_dir=None, whole_program=False):
+def run_cycles(cc65_dir=None, whole_program=False, gos_stack_opt=False):
     """Cycles for existing C tasks (auto-discovered) plus synthetic benchmarks."""
     cb = load_cc_build()
     cb.WHOLE_PROGRAM = whole_program
+    cb.GOS_STACK_OPT = gos_stack_opt
     cc65 = cb.find_cc65(cc65_dir)
     manifest = c_manifest()
     tasks = {}
@@ -301,6 +302,8 @@ def main():
                     help="do not rebuild all C manifest entries with cc-build.py first")
     ap.add_argument("--whole-program", action="store_true",
                     help="build C with the fork's opt-in --whole-program mode")
+    ap.add_argument("--gos-stack-opt", action="store_true",
+                    help="build C with the fork's opt-in --gos-stack-opt mode")
     args = ap.parse_args()
     if args.sizes_only and args.cycles_only:
         ap.error("--sizes-only and --cycles-only are mutually exclusive")
@@ -309,6 +312,8 @@ def main():
         cmd = [sys.executable, str(TOOLS / "cc-build.py")]
         if args.whole_program:
             cmd += ["--whole-program"]
+        if args.gos_stack_opt:
+            cmd += ["--gos-stack-opt"]
         if args.cc65:
             cmd += ["--cc65", args.cc65]
         r = subprocess.run(cmd, cwd=str(ROOT), text=True, capture_output=True)
@@ -329,7 +334,7 @@ def main():
     if not args.cycles_only:
         sizes, version = run_sizes()
     if not args.sizes_only:
-        cycles = run_cycles(args.cc65, args.whole_program)
+        cycles = run_cycles(args.cc65, args.whole_program, args.gos_stack_opt)
 
     if args.update_baseline:
         if sizes is None:

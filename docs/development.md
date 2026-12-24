@@ -566,8 +566,10 @@ total size growth, and any cycle growth make a compare run fail. The fork's
 opt-in whole-program mode (`cc65 --whole-program`, `cl65 -Wc --whole-program`,
 exposed as `cc-build.py --whole-program` or `measure-codegen.py
 --whole-program`) removes unreferenced static data from a task translation
-unit; it is off by default and its limitations are in the fork README. The
-validation ladder for a compiler change is: fork `make libtest` and regression
+unit; it is off by default and its limitations are in the fork README.
+`--gos-stack-opt` (also opt-in) replaces redundant fastcall-parameter stack
+reloads after `pusha`/`pushax` with `ora #$00`, preserving A/X/Y and flags;
+both flags can be combined. The validation ladder for a compiler change is: fork `make libtest` and regression
 tests -> `cc-build.py --selftest` and all C builds -> focused C py65 tests ->
 `verify-all.ps1 -SkipPy65 -SkipVice` (gates, budgets, REU, cycles) -> VICE
 suites only with explicit approval. Update `hardening-baseline.json`,

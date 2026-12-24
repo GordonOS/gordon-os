@@ -33,7 +33,7 @@ The fork's ld65 `gos` output format emits the whole binary in one link:
      GOS container and packs the overlay files with the stamp.
 
   usage: cc-build.py [--only NAME] [--out DIR] [--verbose] [--keep]
-                     [--cc65 DIR] [--selftest] [--whole-program]
+                     [--cc65 DIR] [--selftest] [--whole-program] [--gos-stack-opt]
 
 Exit 0 on success, 1 on a build failure (a message names the offset or the
 missing tool).
@@ -69,10 +69,16 @@ REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
 # Opt-in whole-program mode (Step 13): pass --whole-program to cc65 through
 # cl65's compiler-argument escape. The default flag list above stays unchanged.
 WHOLE_PROGRAM = False
+GOS_STACK_OPT = False
 
 
 def c_compile_flags():
-    return CC_OPT + (["-Wc", "--whole-program"] if WHOLE_PROGRAM else [])
+    flags = list(CC_OPT)
+    if WHOLE_PROGRAM:
+        flags += ["-Wc", "--whole-program"]
+    if GOS_STACK_OPT:
+        flags += ["-Wc", "--gos-stack-opt"]
+    return flags
 
 # The stripped GordonOS cc65 fork's target and its runtime library.
 CC65_TARGET = "gos"
@@ -1428,10 +1434,13 @@ def main():
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--whole-program", action="store_true",
                     help="compile C with cc65 --whole-program (dead static data elimination)")
+    ap.add_argument("--gos-stack-opt", action="store_true",
+                    help="compile C with cc65 --gos-stack-opt (reduced fastcall stack reloads)")
     args = ap.parse_args()
 
-    global WHOLE_PROGRAM
+    global WHOLE_PROGRAM, GOS_STACK_OPT
     WHOLE_PROGRAM = args.whole_program
+    GOS_STACK_OPT = args.gos_stack_opt
     if args.selftest:
         return selftest()
 

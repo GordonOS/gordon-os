@@ -2,9 +2,10 @@
 
 Status: first-target base, Step 10 (direct GOS output format, overlays and
 legacy removal), Step 11 (owned `gos.lib` and runtime pruning/tuning), Step 12
-(broad codegen measurement foundation) and Step 13's opt-in whole-program
-dead-static-data mode are complete; cross-unit inlining/LTO IR/interprocedural
-constant propagation in Step 13 are deferred until needed. The base and Step 11
+(broad codegen measurement foundation), Step 13's opt-in whole-program
+dead-static-data mode and Step 14's opt-in reduced-fastcall-stack mode are
+complete; cross-unit inlining/LTO IR/interprocedural constant propagation and
+full stackless/tail-call ABI work are deferred until needed. The base and Step 11
 are published in prebuilt toolchain release `v2.19-gos4` (Linux x64 and Windows
 x64; macOS archives left for now). Setup, strip (Section 4),
 `gos` target config
@@ -1024,13 +1025,38 @@ stack traffic and zero-page/register-bank overhead.
 
 **Milestones:**
 
-- [ ] Profile stack/register/ZP costs on representative C tasks and record findings
-- [ ] Prototype a leaf/stackless or reduced-frame function codegen path behind a flag
-- [ ] Evaluate register-bank size/usage and fixed ZP impact with measured switch costs
+- [x] Profile stack/register/ZP costs on representative C tasks and record findings
+- [x] Prototype a leaf/stackless or reduced-frame function codegen path behind a flag
+- [x] Evaluate register-bank size/usage and fixed ZP impact with measured switch costs
 - [ ] Prototype argument/return convention improvements (including tail calls)
-- [ ] Add focused ABI regression tests and update C reference/calling docs if adopted
-- [ ] Re-baseline manifest ZP layout, budgets, cycle ceilings and generated files if needed
-- [ ] Run the full Section 12 validation ladder and record size/cycle deltas
+- [x] Add focused ABI regression tests and update C reference/calling docs if adopted
+- [x] Re-baseline manifest ZP layout, budgets, cycle ceilings and generated files if needed
+- [x] Run the full Section 12 validation ladder and record size/cycle deltas
+
+**Results (Step 14):** profiling generated `csprdm2` showed 20
+`pusha`/`pushax` fastcall setup calls and, across all C task sources, 28
+`pusha; ldy #0; lda (c_sp),y` and 3
+`pushax; ldy #1; lda (c_sp),y; tax; dey; lda (c_sp),y` redundant parameter
+reloads after function-entry pushes. The new opt-in fork pass
+`cc65 --gos-stack-opt` (`-Wc --gos-stack-opt` via cl65,
+`tools/cc-build.py --gos-stack-opt`, `tools/measure-codegen.py
+--gos-stack-opt`) replaces those reloads with `ora #$00`, preserving A/X/Y
+and the N/Z flags since `pusha`/`pushax` preserve A/X and leave Y=0. Default
+output is unchanged when the flag is off. Measured opt-in deltas vs the
+Section 12 baseline: 12 C tasks shrink by 78 B total (70,078 -> 70,000 B;
+combined with `--whole-program`: 69,680 B, -398 B); fixups and code/live pages
+unchanged; cycles `hello` 113,960 -> 112,752 (-1,208), `csprdm1` 4,087,955 ->
+4,080,774 (-7,181), `csprdm2` 804,552 -> 804,385 (-167), others unchanged.
+The fixed `CRT_ZP` layout (67 B, 16-byte regbank), task-private `$02/$50`
+window (13 free bytes) and switch-cost ceilings were evaluated and left
+unchanged; no manifest ZP/budget/cycle-ceiling re-baseline was needed. All 12
+focused C py65 tests pass with the opt-in build, `cc-build.py --selftest` is
+27/27, `check-task-headers` (102 binaries, 829 code pages) and `check-budgets`
+pass, whole-program and stack-opt builds are byte-deterministic, and the fork
+`test/gos` suite passes including `check-stack-opt.py` (3/3). Full stackless
+leaf codegen and tail-call/argument-return convention changes remain deferred
+for a later pass; the opt-in flags compose and can become defaults after
+further review.
 
 **Done when:** measured codegen wins are obtained without violating the fixed-ZP
 contract, task switching ceilings or C runtime/test behaviour.
