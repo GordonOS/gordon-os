@@ -172,9 +172,9 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 
 In a hurry? Ready-to-run binaries — the PRG and both REU images — are published in the
 [binaries repository](https://github.com/besimatalay/gordon-os-binaries), together with the
-guides to the shell and its applications. This source repository does not track build
-outputs (the PRG and the 16 MB REU images are generated); download them from the binaries
-repository and load the PRG in VICE (**3.9 or later**, with REU support):
+guides to the shell and its applications. The two REU images are also tracked in this
+repository; the kernel PRG is a build output (not tracked), so download it from the binaries
+repository or build it from source, then load it in VICE (**3.9 or later**, with REU support):
 
 ```bash
 x64sc -autostartprgmode 1 -speed 200 -reu -reusize 16384 -reuimage /absolute/path/to/reu/REU.bin -reuimagerw build/gordon-os.prg
@@ -713,6 +713,7 @@ describes the source files one by one.
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
+| `reu/` | 2 | the shipped REU images |
 | `src/` | 296 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
 | `tests/` | 144 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 95 | build, gate, generator, test and publish scripts |
@@ -749,6 +750,7 @@ gordon-os/
 │   │   └── src/ (17 files)
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
+├── reu/ (2 files)
 ├── src/ (296 files)
 │   ├── banners/ (1 file)
 │   ├── batch/ (2 files)

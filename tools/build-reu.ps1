@@ -571,9 +571,8 @@ if ($C64UOut -ne "" -and $C64UOut -ne $Out) {
 }
 
 # --- write the images ---------------------------------------------------
-# The images are build outputs not committed to the repository, so on a fresh
-# clone their folders do not exist yet. Create each output's parent directory
-# before writing.
+# Create each output's parent directory before writing (e.g. a scratch image
+# under temp/, or a fresh clone where the folder was not created yet).
 $outParent = Split-Path -Parent (Join-Path (Get-Location) $Out)
 if ($outParent -ne "" -and -not (Test-Path $outParent)) {
     [void](New-Item -ItemType Directory -Path $outParent -Force)

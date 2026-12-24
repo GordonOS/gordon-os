@@ -10,11 +10,11 @@
 
 ### Option 1: Download the pre-built `.prg` (no build tools needed)
 
-1. Download `gordon-os.prg` **and** the pre-formatted REU image `REU.bin` from the
-   [binaries repository](https://github.com/besimatalay/gordon-os-binaries) (the
-   source repository does not track build outputs), or build them from source
-   (Option 2 below). The commands below assume they are at `build/gordon-os.prg`
-   and `reu/REU.bin`.
+1. Download `gordon-os.prg` from the
+   [binaries repository](https://github.com/besimatalay/gordon-os-binaries) or build it
+   from source (Option 2); the pre-formatted REU image `reu/REU.bin` is tracked in this
+   repository (and also published there). The commands below assume the PRG is at
+   `build/gordon-os.prg`.
 2. Launch VICE **3.9 or later** with REU support and the bundled image
    (**absolute path** required for `-reuimage`):
    ```bash
@@ -371,7 +371,7 @@ Full walkthrough: **[writing-relocatable-tasks.md](writing-relocatable-tasks.md)
 
 ## VICE with REU Image
 
-The runtime REU image (`reu/REU.bin`, produced by `tools/build-reu.ps1`, or downloaded from the binaries repository) contains stack images, ZP shadows, char shadows (seeded at boot), and the REU filesystem with all task binaries already seeded. Files you `save` persist there across reboots.
+GordonOS ships a pre-built REU image (`reu/REU.bin`, produced by `tools/build-reu.ps1`) containing stack images, ZP shadows, char shadows (seeded at boot), and the REU filesystem with all task binaries already seeded. Files you `save` persist there across reboots.
 
 **Important:** VICE requires an **absolute path** for `-reuimage` — relative paths will cause VICE to fail silently or not start.
 

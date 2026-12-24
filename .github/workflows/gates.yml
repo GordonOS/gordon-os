@@ -15,9 +15,8 @@ name: gates
 #
 # What is NOT here, deliberately:
 #   * the kernel and task builds, `verify-map.ps1`, `check-reu-*.ps1`,
-#     `check-smoke-golden.py`, `check-pool-budget.ps1` and `measure-cycles.py` -- they
-#     need an assembler and built binaries (the REU images are generated build
-#     outputs, not tracked). They run in `build.yml`, which assembles the tree first.
+#     `check-pool-budget.ps1` and `measure-cycles.py` -- they need an assembler and
+#     built binaries. They run in `build.yml`, which assembles the tree first.
 # Run those locally after a build.
 
 on:
@@ -113,6 +112,8 @@ jobs:
 
       - name: the C task fixup derivation refuses non-relocatable bytes
         run: python3 tools/cc-build.py --selftest
+      - name: the VICE smoke golden's dir figures match the seeded image
+        run: python3 tools/check-smoke-golden.py
 
       - name: musedit's generated includes are current
         run: |
@@ -155,6 +156,8 @@ jobs:
           python tools/gen-clib.py -Check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check-lib-declares.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check-smoke-golden.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Windows PowerShell source gates

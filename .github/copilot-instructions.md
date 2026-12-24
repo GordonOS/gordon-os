@@ -304,7 +304,7 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
 - **`MON_CMD_QUIT` CLOSES THE EMULATOR.** A driver that calls `m.quit()` ends every run by closing the user's window -- which also writes `-exitscreenshot`. Finish with `m.resume()` and leave VICE running; quit it only when the user says so.
 - **Report what you saw, not what you expected.** Read the framebuffer over the monitor (`mem_get(0x2000, 8000)` -- note it returns `(length, bytes)`) and compare it across steps, so "the note came back" is byte evidence. A screenshot is evidence too, but a driver that reports success without reading anything is not.
 - **LOOK BEFORE YOU PRESS, and prove the machine is RUNNING.** Every monitor `mem_get` leaves the CPU halted, so a "nothing changed" frame can mean the machine hung -- reported as an unchanged screen, i.e. as success. Two failures this cost, both real: an unchanged frame was read as "the edit was undone" when the editor had hung, and a `q` meant for the editor arrived at the shell prompt instead (`qrun musedit tetris`), because nothing checked which screen was up. `tools/vice-drive.py text` decodes the screen with `charsets/gordon.fnt` **and** reports whether `frameCount` (`$CFFF`) is advancing: decode the screen, confirm it is the one you meant, and only then send a key. Reading `frameCount` twice with a `resume()` between is the liveness test.
-- **Clean up after a run:** no `vice-snapshot-*.vsf` left behind, and rebuild `reu/*.bin` with `tools/build-reu.ps1` (deleting the images first for a clean pair) if a running emulator rewrote the image (`-reuimagerw` maps it read-write); they are untracked build outputs (deliberately not gitignored), so `git checkout` cannot restore them.
+- **Clean up after a run:** no `vice-snapshot-*.vsf` left behind, and `git checkout -- reu/*.bin` if a running emulator rewrote the tracked image (`-reuimagerw` maps it read-write).
 
 ## Rule 21: After a push, check CI and attend to it
 
@@ -396,10 +396,9 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
 - **The REU filesystem persists binaries, and a RUNNING VICE holds `reu/REU.bin` open**
   (`-reuimagerw` maps it). So after rebuilding a `.tsk`/`.com`/`.lib`, re-seed the REU (or
   `del <name>` plus a reset) or boot loads the stale copy — and close VICE first, or
-  `tools/build-reu.ps1` fails on that file with a user-mapped-section error. The images are
-  untracked build outputs (deliberately not gitignored), so `git status` shows them as
-  untracked; use `tools/check-reu-current.ps1` to ask whether the image holds the built
-  tasks — run the task and read its output.
+  `tools/build-reu.ps1` fails on that file with a user-mapped-section error. A correct rebuild of
+  identical bytes shows **no diff at all**, so never judge whether it ran from timestamps or
+  `git status` — run the task and read its output.
 - **One pool.** `POOL_BASE = $5300`, `POOL_END = $5300 + 115 × $100 = $C600` (`POOL_LAST = $C5FF`) — **115** pages, page-granular. Tasks, program RAM
   and `kMalloc` allocate upward from the bottom; libraries come down from the top, so a
   library can never split the task region.
@@ -414,9 +413,9 @@ Strings with `.text` use `.encoding "screencode_mixed"`. Character literals like
   requires `nextFreeOffset` to equal the highest extent of *any* entry, tombstones
   included. Two consequences that catch people out: a change is refused while a VICE
   process runs (on Linux and macOS the write would otherwise succeed and leave the
-  emulator on the old copy), and rebuilding with `tools/build-reu.ps1` (after deleting
-  the image for a clean pair) is how a session played with through the GUI is discarded
-  — an image left dirty ships verbatim, because `publish-binaries.ps1` copies it as-is.
+  emulator on the old copy), and `git checkout -- reu/REU.bin` is how a session played
+  with through the GUI is discarded — an image left dirty ships verbatim, because
+  `publish-binaries.ps1` copies it as-is.
 - **A directory entry's flags byte has three bits, not one: bit 7 is the tombstone, bit 6
   is read-only (`REU_FS_F_READONLY`) and bit 5 is hidden (`REU_FS_F_HIDDEN`), both in
   `src/kernel/kernel-shared.inc`.** `kReuDelete` and

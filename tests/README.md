@@ -34,8 +34,8 @@ drivers need an emulator binary, its ROMs and a window, so they are local only.
    `export PATH="$PWD/.venv/bin:$PATH"` (Linux/macOS; Git Bash on Windows uses
    `Scripts`), or just run `.venv/bin/python tests/run_py65.py`.
 2. A current build: `tools/build-kernel.ps1`, then `tools/build-tasks.ps1`.
-3. For VICE, a scratch REU image built from that build. **Never boot the working
-   `reu/REU.bin` or `reu/REU-C64U.bin`** (they may hold session state). Build an image under `temp/`:
+3. For VICE, a scratch REU image built from that build. **Never boot the tracked
+   `reu/REU.bin` or `reu/REU-C64U.bin`.** Build an image under `temp/`:
 
    ```bash
    pwsh -NoProfile -File tools/build-reu.ps1 -Out temp/REU-test.bin -C64UOut temp/REU-test-c64u.bin                       # Linux/macOS
@@ -224,9 +224,8 @@ check. `.github/workflows/vice.yml` runs the session nightly and on request, hea
 under `xvfb-run` — it needs an emulator and its ROMs, which is why it is a workflow of
 its own and not a step in `build.yml`. The figures a seeded file moves — each
 `dir <pattern>` step's `N file(s)` and `$xxxxxx free` — are checked on every pull
-request by `tools/check-smoke-golden.py`, which reads the freshly seeded REU image
-(in the build workflow) instead of booting it; a new tune or command that makes the
-golden stale fails there in seconds.
+request by `tools/check-smoke-golden.py`, which reads the tracked REU image instead of
+booting it; a new tune or command that makes the golden stale fails there in seconds.
 
 The emulator comes from Ubuntu's `vice` package, which ships **no C64 ROMs**, so the
 workflow unpacks the three it needs — `kernal-901227-03.bin`, `basic-901226-01.bin`
