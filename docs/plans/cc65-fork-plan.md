@@ -4,11 +4,11 @@ Status: first-target base complete. Setup, strip (Section 4), `gos` target
 config (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
 (Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
 (Section 8) are done, with focused C py65 tests and verify-all (non-py65/VICE)
-passing; VICE and the full non-C py65 suite were not run. GordonOS branch
-`cc65-fork` stays local until a releasable step is ready for a PR; fork work is
-on pushed branch `strip-toolchain` (fork `main` still has only the notices).
-Fork repo is `GordonOS/cc65GordonOS`, cloned at
-`/home/gordon/gordonOS/cc65GordonOS`.
+passing; VICE and the full non-C py65 suite were not run. The post-base roadmap
+is detailed in Sections 10-16. GordonOS branch `cc65-fork` stays local until a
+releasable step is ready for a PR; fork work is on pushed branch
+`strip-toolchain` (fork `main` still has only the notices). Fork repo is
+`GordonOS/cc65GordonOS`, cloned at `/home/gordon/gordonOS/cc65GordonOS`.
 
 Checklist convention: tick an item only after it is implemented and tested.
 
@@ -662,17 +662,292 @@ Checklist:
       V2.19 in the branch/plan notes for the next optimisation target
       (C tasks 70,079 B / 55,761 code / 3,547 fixups; cycles unchanged).
 
-## 10. After the base (next targets, not in scope here)
+## 10. Direct GordonOS output format in ld65
 
-- [ ] **Direct GordonOS output format in ld65:** add `BINFMT_GOS` (`%O: format =
-      gos`), emit the 256-byte task header, body, fixup table and sentinel from
-      ld65's relocation data; remove three-link diff and image parsing; carry
-      manifest metadata via config/defines or a small post-link packer.
-- [ ] **Own the target runtime library:** prune `gos.lib` to what GordonOS uses
-      and replace hot helpers/standard-library routines with GordonOS-optimised
-      versions; align fixed ZP/runtime ABI with compiler work.
-- [ ] **Optimiser target (speed + code size):** whole-program optimisation
-      (cross-unit inlining, dead code/data elimination, constant propagation,
-      string pooling), targeted 6502 passes/peepholes, calling-convention and
-      zero-page usage improvements; measure each change on the C task suite and
-      the `csprdm1`/`csprdm2` benchmarks.
+**Goal:** emit the complete GordonOS task/library binary from one ld65 link,
+using the linker's own relocation records instead of the three-link body diff
+and map-driven header/fixup packer. Keep the existing three-link path as a
+comparison oracle while this lands.
+
+**Design direction:**
+
+- Add `BINFMT_GOS` to the output-format enum/config parser (`src/common/target.h`,
+  `src/common/target.c`, `src/ld65/binfmt.c`, `src/ld65/config.c`) and a
+  `src/ld65/gos.c`/`gos.h` writer, modelled on the `o65.c`/`xex.c` output modules.
+  `cfg/gos.cfg` selects it with `%O: format = gos;` (and/or the `gos` target
+  default), so `ld65 -t gos` emits the task format directly.
+- Pass the manifest metadata (`origin`, `dataSize`, `zpBase`, `zpLen`, flags,
+  `libMask`, task ABI, screen-code name bytes) into the link with numeric
+  linker symbols (`-D __GOS_NAME0__..__`, `__GOS_FLAGS__`, ...), with the output
+  module computing `codeSize`, `fixupCount`, `fixupOffset` and the trailer.
+- Derive the fixup table from ld65's relocation data: emit one 2-byte offset for
+  every high byte of an absolute address that belongs to a movable segment
+  (`STARTUP`/`CODE`/`RODATA`/`DATA`/`BSS`), while fixed addresses (kernel jump
+  entries, CRT_ZP, absolute constants) emit none. Deduplicate, sort and end with
+  `$FFFF`, matching the current fixup contract exactly.
+- Keep the map/import parsing for `libMask` in the first pass (the map still has
+  the import list); consider an ld65 sidecar metadata file later if it removes
+  the last map dependency.
+- Support `kind: "lib"` through the same output module (library header, generated
+  entry table, no writable DATA/BSS). C overlays may keep the generated overlay
+  config until the task/library path is proven, then move to a direct overlay
+  format or leave them documented as the one three-link exception.
+
+**Milestones:**
+
+- [ ] Decide the output-module API and metadata symbol naming; document it in the fork
+- [ ] Add `BINFMT_GOS` and wire `cfg/gos.cfg` / `ld65 -t gos` to the writer
+- [ ] Implement header/body/trim/fixup/sentinel emission for tasks
+- [ ] Match the three-link output byte-for-byte for every C task (body, header, fixups, sentinel)
+- [ ] Add negative tests for non-relocatable/non-high-byte expressions and fixed absolute symbols
+- [ ] Support C libraries (`stdio.lib` and any future `lang: "c"` lib) with the library header
+- [ ] Switch `tools/cc-build.py` task/library paths to one direct link (keep three-link oracle behind a flag during transition)
+- [ ] Test `covl` and C overlay output; migrate overlays or document the retained exception
+- [ ] Run all C py65 tests and compare generated binaries with `--keep` oracle builds
+- [ ] Update fork NOTICE/README and GordonOS docs for the direct format
+- [ ] Remove obsolete three-link/map-packing code once equivalence is proven
+
+**Done when:** one `ld65 -t gos` link produces the same task and library binaries
+as the current pipeline for every C manifest entry, with no reliance on three
+temporary links for fixups, and all gates/tests pass.
+
+## 11. Own the target runtime library (`gos.lib`) and helper ABI
+
+**Goal:** turn `gos.lib` from a renamed copy of cc65's generic `none.lib` into
+the GordonOS target runtime: prune unused members and optimize the compiler
+helper routines that every C task pays for.
+
+**Design direction:**
+
+- Audit the 506 archive members against the C manifest's actual imports and the
+  shared `stdio.lib` entries. Separate the C standard library surface GordonOS
+  tasks use (`string.h`, `ctype.h`, `stdlib.h`, `stdio.h` hooks, `stdarg.h`,
+  limits/types) from target drivers that are never reachable from C
+  (`conio`, `em`, `joystick`, `mouse`, `serial`, `tgi`, zip/driver stubs, etc.).
+- Give `gos` its own `libsrc/gos` source set instead of the `SRCDIR = none`
+  mapping; keep the upstream test-only `none`/`sim6502`/`sim65c02` targets
+  separate and unshipped.
+- Replace or tune the hot compiler runtime helpers first (`pushax`, `popax`,
+  `tosaddax`/`tossubax`, multiply/divide/long/shift runtime, `ldaxysp`,
+  `staxsp`, `incsp*`/`decsp*`). They keep the exact cc65 symbol contracts and
+  calling convention so the compiler and `none.lib` ABI stay valid, but their
+  6502 instruction sequences can be measured and shortened.
+- Keep the fixed CRT_ZP block (36 B cc65 + 31 B formatter state) and the
+  exported `sp`/`c_sp` aliases intact during this step; any change to the fixed
+  ZP layout belongs in Section 14, with a full manifest/ABI re-baseline.
+- Measure each replacement on code bytes, pool pages, fixups and per-task
+  cycles; keep only changes proven by the C tests and `c_sprdem` trace.
+
+**Milestones:**
+
+- [ ] Inventory `gos.lib` members and map each to manifest/runtime usage
+- [ ] List the retained standard-library routines and headers; delete unreachable target modules
+- [ ] Create `libsrc/gos` with the retained sources and a clean `make lib` output
+- [ ] Add a `gos.lib` size/member check to the fork build or GordonOS validation notes
+- [ ] Replace/tune `pushax`/`popax` and stack/argument helpers; measure size and cycles
+- [ ] Replace/tune 16/32-bit arithmetic, shift and long helpers used by C tasks
+- [ ] Review and replace the most-used standard-library functions (string/ctype/stdlib hooks)
+- [ ] Keep `stdio.lib` entries and libc aliases stable (or regenerate them with `gen-clib.py`)
+- [ ] Verify all C tasks and C libraries build, pass py65 C tests and keep pool budgets
+- [ ] Document the owned `gos.lib` contents and helper ABI in the fork README/NOTICE
+- [ ] Record before/after total C bytes, fixups, pages and cycles in the plan notes
+
+**Done when:** `gos.lib` contains only GordonOS-relevant members, has a
+documented retained API/helper set, and measured helper changes reduce size or
+cycles without behavioural regressions.
+
+## 12. Optimizer foundation: baseline, harness and regression workflow
+
+**Goal:** make optimisation work measurable and safe before changing code
+generation. Every later compiler change must be judged on per-task speed and
+code size without breaking the C runtime or ABI.
+
+**Design direction:**
+
+- Record a formal baseline for the 28 C tasks and the shared `stdio.lib`:
+  binary/code/fixup bytes, code pages, live pool pages, and cycle counts for
+  the cases that matter (`csprdm1`, `csprdm2`, `c_sprdem`, plus any per-task
+  hot loop identified by existing `measure-cycles.py`).
+- Containerise the measurement commands in a small script/procedure (or extend
+  `tools/report-sizes.py`/`measure-cycles.py` usage notes) so a compiler change
+  can be compared in one run; keep generated reports out of commits unless a
+  deliberate baseline update is needed.
+- Define the correctness ladder for every optimizer change:
+  1. fork's `make libtest` and compiler regression tests;
+  2. `python tools/cc-build.py --selftest` and all C task/library builds;
+  3. focused C py65 tests;
+  4. `verify-all.ps1 -SkipPy65 -SkipVice` (gates, size/budget, REU, cycles);
+  5. optional VICE suites when explicitly approved.
+- Decide how optimizer flags/passes are toggled (`-O` variants, fork-specific
+  flags) and how `tools/cc-build.py` exposes them; keep a fast "baseline vs
+  candidate" build mode for bisecting regressions.
+- Establish the golden/re-baseline rule: only update `tools/hardening-baseline.json`,
+  generated docs, smoke goldens and REU images after behaviour is confirmed equal.
+
+**Milestones:**
+
+- [ ] Capture the per-task and `csprdm`/`sprdemo` baseline numbers in a reviewed notes/JSON file
+- [ ] Add/record a single command that builds all C tasks and prints size/page/fixup deltas
+- [ ] Add/record a fast cycle measurement path for representative C tasks
+- [ ] Verify the stripped fork's upstream compiler regression suite can be run on demand
+- [ ] Document the full validation ladder and baseline-update policy in the plan/README
+- [ ] Add a baseline-vs-candidate switch (or document `--keep` diff procedure) for compiler changes
+- [ ] Confirm baseline numbers reproduce twice in a row
+
+**Done when:** any compiler/codegen change can be evaluated with a repeatable
+size + cycle + correctness report, with a clear rule for deliberate re-baselining.
+
+## 13. Whole-program / interprocedural optimisation
+
+**Goal:** exploit the fact that each GordonOS C task is a whole program (task
+sources + runtime + selected `gos.lib` helpers) to eliminate code and calls
+across translation-unit boundaries.
+
+**Design direction:**
+
+- Start with a design spike comparing two routes: (a) an amalgamated
+  whole-program C compilation for the task's own units (with safe static-name
+  renaming/visibility handling), and (b) a real LTO IR/object path in the fork
+  so separate compilation and library sources can participate. Choose based on
+  expected wins, implementation cost and testability.
+- Whole-program passes to prioritise: cross-unit inlining of small functions,
+  dead function/data elimination (including unused runtime helpers and string
+  tables), interprocedural constant propagation, string-literal pooling and
+  duplicate-constant merging.
+- Decide the boundary with shared `stdio.lib`: kernel-bound/shared entries stay
+  library calls; task-local operations and compiler helpers are candidates for
+  whole-program optimisation.
+- Keep a deterministic build and reproducible output; preserve map/label files
+  used by py65 tests (`tasks-out/<name>.lbl`).
+- Validate each pass against the Section 12 ladder; record size and cycle deltas
+  per task.
+
+**Milestones:**
+
+- [ ] Write the whole-program/LTO design spike and choose the implementation route
+- [ ] Add a fork flag/mode for whole-program compilation without changing default output
+- [ ] Implement cross-unit inlining and dead function/data elimination
+- [ ] Implement interprocedural constant propagation and string/constant pooling
+- [ ] Wire the mode into `tools/cc-build.py` for task builds (opt-in first)
+- [ ] Handle runtime and `gos.lib` helper sources/interfaces safely
+- [ ] Verify deterministic output, map/label files and fixup derivation
+- [ ] Build and test all C tasks; compare against the Section 12 baseline
+- [ ] Document the mode, flags and limitations in fork README / GordonOS docs
+
+**Done when:** a whole-program-enabled build measurably reduces code size or
+cycles on representative tasks with identical behaviour and green validation.
+
+## 14. Calling convention, zero-page allocation and stackless codegen
+
+**Goal:** reduce the largest structural cost in cc65 code on GordonOS: software
+stack traffic and zero-page/register-bank overhead.
+
+**Design direction:**
+
+- Measure where cycles and bytes go in `csprdm2`/`csprdm1`/other hot C tasks:
+  argument moves, prologue/epilogue, register-bank save/restore, software-stack
+  spills, helper call density.
+- Evaluate an ABI/codegen change to keep more values in A/X/Y and the register
+  bank: wider/more effective register variables, leaf/stackless functions,
+  callee-saved conventions, tail-call elimination, fewer pushes around calls.
+- Tie any ZP change to GordonOS's real constraints: the 67-byte fixed `CRT_ZP`
+  (36 B base incl. 16 B regbank + 31 B formatter state), the `$02/$50` window
+  (only 13 bytes task-private today), shared `stdio.lib` fixed addresses, and
+  the 64 B / 196 B switch-cost cycle ceilings. If the fixed layout changes,
+  update the manifest (`crtZpReserved`/`zpReserved`), ABI baseline, docs,
+  tests and `cycle-ceilings.json` in one deliberate change.
+- Keep the fork's generated-code contract compatible with runtime assembly
+  (`sp`/`c_sp`, `regbank`, helpers) and regenerate `libc.s`/`gos.s` bindings
+  only where the C ABI boundary changes.
+- Add/gate tests for the new convention (especially char/pointer/struct-return
+  cases, variadic calls and shims) before making it the default.
+
+**Milestones:**
+
+- [ ] Profile stack/register/ZP costs on representative C tasks and record findings
+- [ ] Prototype a leaf/stackless or reduced-frame function codegen path behind a flag
+- [ ] Evaluate register-bank size/usage and fixed ZP impact with measured switch costs
+- [ ] Prototype argument/return convention improvements (including tail calls)
+- [ ] Add focused ABI regression tests and update C reference/calling docs if adopted
+- [ ] Re-baseline manifest ZP layout, budgets, cycle ceilings and generated files if needed
+- [ ] Run the full Section 12 validation ladder and record size/cycle deltas
+
+**Done when:** measured codegen wins are obtained without violating the fixed-ZP
+contract, task switching ceilings or C runtime/test behaviour.
+
+## 15. 6502 peephole, strength-reduction and code-size passes
+
+**Goal:** add the targeted optimizer passes that produce the biggest byte/cycle
+wins after the structural work, keeping them individually measurable and
+reversible.
+
+**Design direction:**
+
+- Audit the existing cc65 optimizer/codegen for GordonOS-relevant misses and
+  prioritize by frequency in the C task suite: redundant loads/stores,
+  dead moves, unnecessary register saves, inefficient byte-vs-word arithmetic,
+  compare/branch patterns, shift/multiply/divide by constants, pointer/index
+  addressing, function-call setup for small helpers.
+- Candidate passes: constant folding/strength reduction, redundant
+  load/store and push/pop elimination, compare/branch simplification, inline
+  small library helpers (`memcpy`/`memset`/`strcpy` for constant sizes),
+  tail-call/return-sequence simplification, small-function inlining, byte
+  carry-chain improvements, better `~`/promotion codegen.
+- Keep each pass as a separate, toggleable change with a focused test and a
+  measured delta; avoid pass interactions that hide regressions. Prefer
+  conservative peepholes that preserve every relocation/fixup.
+- Use upstream cc65's regression suite plus GordonOS py65 tests to catch
+  semantic errors; add focused compiler test cases for every new pattern.
+
+**Milestones:**
+
+- [ ] Build a frequency-weighted list of missed optimizations from the C task code
+- [ ] Implement and measure the first high-frequency peephole pass
+- [ ] Implement strength reduction/constant folding improvements
+- [ ] Implement redundant load/store/push/pop and return-sequence passes
+- [ ] Inline selected small runtime/standard helpers in whole-program mode
+- [ ] Add regression tests for each pass and compare cycle/size deltas
+- [ ] Run the full validation ladder; keep passes behind flags until proven
+- [ ] Document accepted passes and flags in c-vs-assembly / plan notes
+
+**Done when:** each enabled pass has a measured win, a dedicated regression
+check and no semantics or relocation regressions.
+
+## 16. Page-aware code/data layout and final optimisation validation
+
+**Goal:** turn byte-level wins into pool-page wins, finish the optimizer
+integration and prepare the fork for regular use.
+
+**Design direction:**
+
+- Because GordonOS charges 256-byte code/data pages from the shared pool,
+  optimize layout against page count: function/segment ordering, hot/cold
+  splitting, page-boundary padding avoidance, RODATA/string placement and
+  duplicate data merging. Evaluate whether ld65 needs per-function segment
+  granularity or a compiler-generated layout hint.
+- Measure per-task binary size, code pages, live pool pages, fixups, live lazy
+  libraries and cycle counts; compare against both the V2.19 baseline
+  (71,965 B total C binaries) and the master-fork base (70,079 B).
+- Decide which optimizer features become default in the fork and which stay
+  opt-in; update `tools/cc-build.py` flags, cl65 defaults and docs.
+- Refresh the release workflow artifacts and `tools/cc65-binaries.json`
+  hashes/version pins if the fork commit advances, and update docs,
+  generated facts, budgets, goldens and REU images deliberately.
+- Run the complete validation matrix before presenting the optimizer branch:
+  fork compiler tests, all C builds, focused C py65 + full non-Prolog py65
+  suites, `verify-all`, cycle ceilings, REU checks, reproducibility, and VICE
+  suites only with explicit approval.
+
+**Milestones:**
+
+- [ ] Measure page waste and evaluate layout/ordering improvements
+- [ ] Implement/validate page-aware layout changes in cc65/ld65 if worthwhile
+- [ ] Decide default vs opt-in optimizer flags and update cc65 build options
+- [ ] Update docs, generated facts, baselines, goldens, REU images and release metadata
+- [ ] Rebuild prebuilt Linux/Windows (and macOS when published) archives if the fork commit advances
+- [ ] Run full validation matrix and record final baseline deltas and limitations
+- [ ] Review/commit the fork and GordonOS integration as a releasable step
+
+**Done when:** the optimized fork is reproducible, documented, passes the full
+validation matrix, and its size/cycle gains are recorded against the V2.19 and
+master-fork baselines.
