@@ -9,8 +9,9 @@ The fixups are derived the way the assembly pipeline derives them, by diffing
 links -- which is why the compiler needs no relocatable format of its own:
 
   1. compile the task's .c files and the runtime (src/clib/) with cl65's
-     `none` target and the shared CC_OPT flags,
-  2. link three times with ld65 and the generated config, at origin + 256
+     `gos` target and the shared CC_OPT flags,
+  2. link three times with ld65 and the fork's gos target config
+     (cfg/gos.cfg, parameterised with -D), at origin + 256
      (where the body runs), + $100 and + $200,
   3. trim each image to the map's highest segment end (ld65's `fill = yes`
      writes the whole MEMORY area, 40,960 B for a $A000 area),
@@ -64,6 +65,10 @@ CLIB = ROOT / "src/clib"
 CC_OPT = ["-O", "-Oi", "-Os", "-Or", "--register-space", "16"]
 REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
 
+# The stripped GordonOS cc65 fork's target and its runtime library.
+CC65_TARGET = "gos"
+CC65_TARGET_LIB = "gos.lib"
+
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.s", "gosdata.s", "errno.c", "write.s",
              "read.s", "waitkey.s", "fsres.s", "fpstr.s", "fmtvars.s",
              "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s"]
@@ -76,6 +81,26 @@ ZP_HI = 0xF0
 def read(path):
     with path.open(encoding="utf-8", newline="") as fh:
         return fh.read()
+
+
+def find_target_lib(cc65):
+    """Locate the fork's target runtime library beside the cc65 tools."""
+    for cand in (pathlib.Path(cc65).parent / "lib" / CC65_TARGET_LIB,
+                 pathlib.Path(cc65) / "lib" / CC65_TARGET_LIB):
+        if cand.exists():
+            return cand
+    raise SystemExit("cc-build: %s not found beside %s" % (CC65_TARGET_LIB, cc65))
+
+
+def gos_link_args(start, crt_base, crt_len, zp_base, zp_len):
+    """ld65 target-selector and -D values for cfg/gos.cfg."""
+    return ["-t", CC65_TARGET,
+            "-D", "__GOS_START__=$%04X" % start,
+            "-D", "__GOS_CRT_ZP_BASE__=$%04X" % crt_base,
+            "-D", "__GOS_CRT_ZP_LEN__=$%04X" % crt_len,
+            "-D", "__GOS_ZP_BASE__=$%04X" % zp_base,
+            "-D", "__GOS_ZP_LEN__=$%04X" % zp_len,
+            "-D", "__GOS_MAIN_LIMIT__=$C600"]
 
 
 def strip_json_comments(text):
@@ -192,40 +217,6 @@ def run(cmd, cwd=None):
         raise SystemExit("cc-build: failed: %s" % " ".join(str(c) for c in cmd))
     return r
 
-
-def linker_config(start, main_size, crt_base, crt_len, zp_base, zp_len):
-    return "\n".join([
-        "MEMORY {",
-        "    CRTZP: file = \"\", define = yes, start = $%04X, size = $%04X;"
-        % (crt_base, crt_len),
-        "    ZP:    file = \"\", define = yes, start = $%04X, size = $%04X;"
-        % (zp_base, zp_len),
-        "    MAIN:  file = %%O, start = $%04X, size = $%04X, fill = yes, fillval = $00;"
-        % (start, main_size),
-        "}",
-        "SEGMENTS {",
-        "    CRT_ZP:   load = CRTZP, type = zp;",
-        "    ZEROPAGE: load = ZP,    type = zp;",
-        "    STARTUP:  load = MAIN, type = ro, optional = yes;",
-        "    LOWCODE:  load = MAIN, type = ro, optional = yes;",
-        "    ONCE:     load = MAIN, type = ro, optional = yes;",
-        "    CODE:     load = MAIN, type = rw;",
-        "    RODATA:   load = MAIN, type = rw;",
-        "    DATA:     load = MAIN, type = rw;",
-        "    BSS:      load = MAIN, type = bss, define = yes;",
-        "}",
-        "FEATURES {",
-        "    CONDES: type    = constructor,",
-        "            label   = __CONSTRUCTOR_TABLE__,",
-        "            count   = __CONSTRUCTOR_COUNT__,",
-        "            segment = ONCE;",
-        "    CONDES: type    = destructor,",
-        "            label   = __DESTRUCTOR_TABLE__,",
-        "            count   = __DESTRUCTOR_COUNT__,",
-        "            segment = RODATA;",
-        "}",
-        "",
-    ])
 
 
 def body_length(map_text, start):
@@ -457,7 +448,7 @@ def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, 
         stub_s = ov_work / ("syms_%s.s" % tag)
         stub_s.write_text("\n".join(lines) + "\n", encoding="ascii", newline="\n")
         stub_o = ov_work / ("syms_%s.o" % tag)
-        run([exe(cc65, "ca65"), "-t", "none", "-o", str(stub_o), str(stub_s)])
+        run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(stub_o), str(stub_s)])
         stub_objs[tag] = stub_o
 
     built = []
@@ -466,7 +457,7 @@ def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, 
         if not src.exists():
             raise SystemExit("cc-build: %s: overlay %d source %s is missing" % (name, k, src))
         obj = ov_work / ("ov%d.o" % k)
-        run([exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(obj)]
             + inc + defs + [str(src)])
         bodies, maps, lbls = {}, {}, {}
         for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
@@ -833,7 +824,7 @@ def main_takes_args(t, cc65, inc, defs, work):
         if p.suffix != ".c" or not p.exists():
             continue
         pp = work / (p.stem + ".i")
-        run([exe(cc65, "cc65"), "-t", "none", "-E", "-o", str(pp)] + inc + defs + [str(p)])
+        run([exe(cc65, "cc65"), "-t", CC65_TARGET, "-E", "-o", str(pp)] + inc + defs + [str(p)])
         if preprocessed_takes_args(read(pp)):
             return True
     return False
@@ -892,21 +883,17 @@ def build_lib(t, cc65, keep, verbose):
         raise SystemExit("cc-build: %s: a C library's zpReserved must be one range" % name)
     lz_base, lz_len = lib_zp[0] if lib_zp else (ZP_LO, 1)
 
-    cc65_lib = pathlib.Path(cc65).parent / "lib" / "none.lib"
-    if not cc65_lib.exists():
-        cc65_lib = pathlib.Path(cc65) / "lib" / "none.lib"
-    if not cc65_lib.exists():
-        raise SystemExit("cc-build: none.lib not found beside %s" % cc65)
+    cc65_lib = find_target_lib(cc65)
 
     inc = ["-I", str(CLIB), "-I", str(CLIB / "include")]
     defs = []
 
     def compile_obj(src, obj):
         if src.suffix == ".c":
-            run([exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(obj)]
+            run([exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(obj)]
                 + inc + defs + [str(src)])
         elif src.suffix == ".s":
-            run([exe(cc65, "ca65"), "-t", "none", "-o", str(obj),
+            run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj),
                  "-I", str(CLIB)] + defs + [str(src)])
         else:
             raise SystemExit("cc-build: %s: unsupported library source %s" % (name, src))
@@ -953,17 +940,14 @@ def build_lib(t, cc65, keep, verbose):
     entries_obj = work / "entries.o"
     compile_obj(entries_s, entries_obj)
 
-    main_size = 0xC600 - start
-
     def link_lib(cb, cl, zb, zl):
         bodies_, maps_ = {}, {}
         for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
-            c = work / ("lib_%s.cfg" % tag)
-            c.write_text(linker_config(start + delta, main_size, cb, cl, zb, zl),
-                         encoding="ascii")
             out = work / ("lib_%s.bin" % tag)
             mp = work / ("lib_%s.map" % tag)
-            cmd = [exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)]
+            cmd = ([exe(cc65, "ld65")]
+                   + gos_link_args(start + delta, cb, cl, zb, zl)
+                   + ["-m", str(mp), "-o", str(out)])
             if tag == "base":
                 cmd += ["-Ln", str(work / "base.lbl")]
             run(cmd + [str(o) for o in fixed_objs + [entries_obj] + src_objs]
@@ -1096,11 +1080,7 @@ def build_one(t, cc65, keep, verbose):
     crt_base, crt_len = crt_claims[0]
 
     # --- compile -----------------------------------------------------------
-    cc65_lib = pathlib.Path(cc65).parent / "lib" / "none.lib"
-    if not cc65_lib.exists():
-        cc65_lib = pathlib.Path(cc65) / "lib" / "none.lib"
-    if not cc65_lib.exists():
-        raise SystemExit("cc-build: none.lib not found beside %s" % cc65)
+    cc65_lib = find_target_lib(cc65)
 
     inc = ["-I", str(CLIB), "-I", str(CLIB / "include")]
     defs = ["-D", "GOS_COM=1"] if is_com else []
@@ -1132,7 +1112,7 @@ def build_one(t, cc65, keep, verbose):
     for src in srcs:
         check_c_source(src)
         obj = work / (src.stem + ".o")
-        run([exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(obj)]
             + inc + defs + [str(src)])
         objs.append(obj)
         task_objs.append(obj.name)
@@ -1142,7 +1122,7 @@ def build_one(t, cc65, keep, verbose):
         glue_c = work / "ov_glue.c"
         glue_c.write_text(overlay_glue_source(ov), encoding="ascii", newline="\n")
         glue_obj = work / "ov_glue.o"
-        run([exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(glue_obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(glue_obj)]
             + inc + defs + [str(glue_c)])
         objs.append(glue_obj)
         task_objs.append(glue_obj.name)
@@ -1151,13 +1131,13 @@ def build_one(t, cc65, keep, verbose):
         p = CLIB / src
         obj = work / (src.replace(".", "_") + ".o")
         if src == "crt0.s":
-            cmd = [exe(cc65, "ca65"), "-t", "none", "-o", str(obj),
+            cmd = [exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj),
                    "-D", "GOS_DATA_SIZE=%d" % data_size]
         elif p.suffix == ".s":
-            cmd = [exe(cc65, "ca65"), "-t", "none", "-o", str(obj)] + defs
+            cmd = [exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj)] + defs
         else:
             check_c_source(p)
-            cmd = [exe(cc65, "cl65"), "-t", "none"] + CC_OPT + ["-c", "-o", str(obj)] + inc + defs
+            cmd = [exe(cc65, "cl65"), "-t", CC65_TARGET] + CC_OPT + ["-c", "-o", str(obj)] + inc + defs
         cmd += ["-I", str(CLIB)]
         run(cmd + [str(p)])
         objs.append(obj)
@@ -1168,7 +1148,7 @@ def build_one(t, cc65, keep, verbose):
 
     # Every runtime module goes into one archive, so a program pays only for what it
     # reaches (a hello that reads no input should not carry read.s). ld65 scans a
-    # library once, in the order given, and the runtime and none.lib import from each
+    # library once, in the order given, and the runtime and gos.lib import from each
     # other -- cc65's fwrite.o imports our _write, our modules import pushax and
     # subeqysp -- so the two libraries are listed twice: the second round resolves
     # what the first round's pulls imported. shims.s, conv.s, charset.s and fp.s are
@@ -1178,7 +1158,7 @@ def build_one(t, cc65, keep, verbose):
                      + split_exports(CLIB / "fp.s", work, "fp_"))
     for src in split_sources:
         obj = work / (src.stem + ".o")
-        run([exe(cc65, "ca65"), "-t", "none", "-o", str(obj), str(src)])
+        run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj), str(src)])
         objs.append(obj)
         clib_objs.append(obj)
 
@@ -1195,17 +1175,14 @@ def build_one(t, cc65, keep, verbose):
     libs_tail = [str(clib_lib), str(cc65_lib), str(clib_lib), str(cc65_lib)]
 
     # --- link three times ---------------------------------------------------
-    main_size = 0xC600 - start
-
     def link_three(cb, cl, zb, zl):
         bodies_, maps_ = {}, {}
         for tag, delta in (("base", 0), ("shift", 0x100), ("check", 0x200)):
-            c = work / ("task_%s.cfg" % tag)
-            c.write_text(linker_config(start + delta, main_size, cb, cl, zb, zl),
-                         encoding="ascii")
             out = work / ("body_%s.bin" % tag)
             mp = work / ("link_%s.map" % tag)
-            cmd = [exe(cc65, "ld65"), "-C", str(c), "-m", str(mp), "-o", str(out)]
+            cmd = ([exe(cc65, "ld65")]
+                   + gos_link_args(start + delta, cb, cl, zb, zl)
+                   + ["-m", str(mp), "-o", str(out)])
             if tag == "base":
                 cmd += ["-Ln", str(work / "base.lbl")]
             run(cmd + [str(o) for o in link_objs] + libs_tail)

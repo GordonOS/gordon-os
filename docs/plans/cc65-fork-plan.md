@@ -1,12 +1,12 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
-Status: first target in progress. Setup and the fork strip (Section 4) are
-done on fork branch `strip-toolchain` (local, not pushed); the unmodified-fork
-probe passed and the stripped tree builds and links. Next step is the `gos`
-target config and base checks (Sections 5.2 and 5.3). GordonOS branch
-`cc65-fork` stays local until a releasable step is ready for a PR. Fork repo is
-`GordonOS/cc65GordonOS`, cloned at `/home/gordon/gordonOS/cc65GordonOS`, branch
-`main`.
+Status: first target in progress. Setup, the fork strip (Section 4), the
+`gos` target config (Section 5.2) and the `cc-build.py` switch to `gos`
+(Section 6.3) are done. Next is the runtime/ABI compatibility checklist and C
+test validation (Sections 6.2, 7 and 8). GordonOS branch `cc65-fork` stays
+local until a releasable step is ready for a PR; fork work is on branch
+`strip-toolchain` (local, not pushed). Fork repo is `GordonOS/cc65GordonOS`,
+cloned at `/home/gordon/gordonOS/cc65GordonOS`, branch `main`.
 
 Checklist convention: tick an item only after it is implemented and tested.
 
@@ -344,15 +344,23 @@ Model on the current generated `linker_config()` in `tools/cc-build.py`:
   explicit `ld65` invocations, so pass `-t gos` and the library path
   explicitly.
 
+Result: `cfg/gos.cfg` uses weak linker symbols (`__GOS_START__`,
+`__GOS_CRT_ZP_BASE__`/`__GOS_CRT_ZP_LEN__`, `__GOS_ZP_BASE__`/`__GOS_ZP_LEN__`,
+`__GOS_MAIN_LIMIT__`) overridden with `ld65 -D`. A `hello` link using the
+static config is byte-identical to the same link with the old generated config.
+Task and library links use `-t gos` + the static config; overlay links still
+use the generated `overlay_config()` because they place the same segments in
+one OVL window.
+
 Checklist:
 
-- [ ] Create `cfg/gos.cfg` with `CRTZP`, `ZP`, `MAIN` memory areas
-- [ ] Configure `CRT_ZP`, `ZEROPAGE`, `STARTUP`, `LOWCODE`, `ONCE`, `CODE`, `RODATA`, `DATA`, `BSS` segments
-- [ ] Add constructor/destructor CONDES features; confirm interruptor is unnecessary
-- [ ] Test `-D` symbol parameterisation of origin/ZP/CRT sizes with ld65
-- [ ] Decide static `cfg/gos.cfg` vs generated config fallback and document the result
-- [ ] Test `ld65 -t gos` loads `cfg/gos.cfg` and `cl65 -t gos` adds `lib/gos.lib`
-- [ ] Verify a link using `gos.cfg` produces the expected segment addresses/sizes
+- [x] Create `cfg/gos.cfg` with `CRTZP`, `ZP`, `MAIN` memory areas
+- [x] Configure `CRT_ZP`, `ZEROPAGE`, `STARTUP`, `LOWCODE`, `ONCE`, `CODE`, `RODATA`, `DATA`, `BSS` segments
+- [x] Add constructor/destructor CONDES features; confirm interruptor is unnecessary
+- [x] Test `-D` symbol parameterisation of origin/ZP/CRT sizes with ld65
+- [x] Decide static `cfg/gos.cfg` vs generated config fallback and document the result (static for tasks/libraries; generated config retained for overlays)
+- [x] Test `ld65 -t gos` loads `cfg/gos.cfg` and `cl65 -t gos` adds `lib/gos.lib` (standalone generic link needs a stack symbol; GordonOS supplies its own crt0)
+- [x] Verify a link using `gos.cfg` produces the expected segment addresses/sizes (byte-identical to generated-config link)
 
 ### 5.3 `gos.lib`
 
@@ -457,14 +465,19 @@ Checklist:
 - Keep the three-link fixup derivation, `libMask` derivation and all existing
   validation messages/exit behaviour intact.
 
+Result: `cc-build.py` now compiles with `-t gos`, finds `gos.lib`, and links
+tasks/libraries through `ld65 -t gos` with `cfg/gos.cfg` and `-D` values; C
+library/overlay paths are covered. All 29 C manifest entries build with the
+same sizes/fixups as before (including `covl` overlays and `stdio.lib`).
+
 Checklist:
 
-- [ ] Switch `cl65`/`ca65`/`ld65` invocations in `cc-build.py` from `-t none` to `-t gos`
-- [ ] Replace `none.lib` path lookup with `gos.lib` in task, library and overlay builds
-- [ ] Wire static `cfg/gos.cfg` (or document generated-config fallback) and `-D` parameters
-- [ ] Preserve three-link fixup derivation, `libMask` derivation and validation behavior
-- [ ] Run `python tools/cc-build.py --selftest`
-- [ ] Build all C tasks with `python tools/cc-build.py`
+- [x] Switch `cl65`/`ca65`/`ld65` invocations in `cc-build.py` from `-t none` to `-t gos` (overlay ld65 keeps its generated `-C` config)
+- [x] Replace `none.lib` path lookup with `gos.lib` in task, library and overlay builds
+- [x] Wire static `cfg/gos.cfg` and `-D` parameters (generated overlay config documented above)
+- [x] Preserve three-link fixup derivation, `libMask` derivation and validation behavior
+- [x] Run `python tools/cc-build.py --selftest`
+- [x] Build all C tasks with `python tools/cc-build.py`
 
 ## 7. GordonOS repo wiring, pins, CI and docs
 
