@@ -13,7 +13,7 @@ GordonOS API, complete programs and rules. The appendices are part of the refere
 - [Appendix A](#appendix-a--c-keyword-reference) — every C keyword and cc65 keyword
   extension, with its exact meaning, usage and task constraint.
 - [Appendix B](#appendix-b--c-standard-library-reference) — every standard C library
-  function/type available through cc65's `none.lib` and the GordonOS runtime.
+  function/type available through the fork's `gos.lib` and the GordonOS runtime.
 - [Appendix C](#appendix-c--gordonos-library-summary) — every GordonOS library, its
   id/bit, load mode, C entry points and fixed ZP requirements.
 
@@ -64,7 +64,7 @@ from `main` exits through `SYS_EXIT` and unlocks a shared screen automatically.
 
 Run these from the repository root. `CC65_DIR` (Windows `$env:CC65_DIR='C:\tools\c64\cc65'`,
 Linux/macOS `export CC65_DIR=/path/to/cc65`) or `vs64.cc65InstallDir` in
-`.vscode/settings.json` must point at cc65 V2.19.
+`.vscode/settings.json` must point at the GordonOS cc65 fork build tree (commit `d8260a3a6`).
 
 | Command | Does |
 |---|---|
@@ -94,9 +94,9 @@ build stamp `build-reu.ps1` requires.
 
 ## The language subset
 
-The compiler is **cc65 V2.19** ([cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode on the `none` target. That is
+The compiler is the **GordonOS cc65 fork** (cc65 V2.19 base, commit `d8260a3a6`; [cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode on the `gos` target. That is
 C89 plus selected C99 features and cc65 extensions, with no floating-point types. The
-build uses `cl65 -t none -c` and links with `ld65`; source files are compiled on the host
+build uses `cl65 -t gos -c` and links with `ld65`; source files are compiled on the host
 and only the finished task binary is seeded into the REU filesystem.
 
 ### Data types and sizes
@@ -205,7 +205,7 @@ Notes that matter on a 6502:
 - **Logical not is `!`**; `~` is bitwise complement. C source may contain `~`, but the C64
   screen font has no glyph for it, so do not put it in a printed string.
 - **Use `x ^ 0xFF`, not `(unsigned char)~x`, when complementing a byte in a 16-bit
-  expression** such as a fixed-point carry chain: cc65 V2.19's `~` lowers to `complax`
+  expression** such as a fixed-point carry chain: cc65's `~` lowers to `complax`
   and leaves the promoted high byte set. `x ^ 0xFF` produces the byte-sized complement.
 - There is no `**` power operator; use `kMul16` / `kDiv16` or repeated multiplication.
 - `//` starts a comment in cc65's default mode; it is not integer division.
@@ -303,7 +303,7 @@ different startup behaviour:
 
 ### Standard C library availability
 
-cc65's `none.lib` supplies the portable C library; the GordonOS runtime replaces the hooks
+the fork's `gos.lib` supplies the portable C library; the GordonOS runtime replaces the hooks
 a task cannot inherit plus the hand-written formatting and hot-path functions listed here.
 Every supported declaration, its exact argument order, return value and GordonOS note is
 in [Appendix B](#appendix-b--c-standard-library-reference); this table is the quick
@@ -1551,7 +1551,7 @@ bodies carry real high-byte fixups.
 
 This appendix is the complete list of the C keywords and cc65 keyword-like extensions
 available to a GordonOS C task: what each one means, how to write it, and the cc65 or
-GordonOS constraint that applies. The compiler is cc65 V2.19 in its default `cc65` mode;
+GordonOS constraint that applies. The compiler is the GordonOS cc65 fork (cc65 V2.19 base, commit `d8260a3a6`) in its default `cc65` mode;
 ordinary C89/C99 code compiles in that mode, with the differences noted below. See the
 summary table under [The language subset](#keywords) for a one-line index.
 
@@ -1560,7 +1560,7 @@ summary table under [The language subset](#keywords) for a one-line index.
 | Keyword | What it does | How to use it | GordonOS / cc65 notes |
 |---|---|---|---|
 | `auto` | Declares a variable with automatic storage duration. It is the default storage class for a local variable, so `auto` is never required. | `auto int n;` inside a block is the same as `int n;`. | Locals live on the C **software stack** (the instance buffer, or the child's own 128-byte stack in a thread). They are recreated on every call and are not visible to other tasks. |
-| `extern` | Declares an object or function defined elsewhere; it allocates no storage and emits no definition. | `extern unsigned char gos_err;` or `extern int helper (int);` | Used for symbols from another `.c` file of the same task, or for runtime symbols such as `gos_err`. The definition must exist in one linked file or in the runtime/none.lib. |
+| `extern` | Declares an object or function defined elsewhere; it allocates no storage and emits no definition. | `extern unsigned char gos_err;` or `extern int helper (int);` | Used for symbols from another `.c` file of the same task, or for runtime symbols such as `gos_err`. The definition must exist in one linked file or in the runtime/gos.lib. |
 | `register` | Requests that a local be kept in a CPU register. | `register unsigned char i;` | **Enabled in the task build**: every C source is compiled with `-Or --register-space 16`, so up to 16 bytes of the function's hottest top-level locals live in the zero-page register bank (`src/clib/zeropage.s`). Declarations in interior blocks silently stay `auto`; a function using registers pays a save/restore prologue and epilogue. See [c-vs-assembly.md](c-vs-assembly.md). |
 | `static` | At file scope: gives the symbol internal linkage (not visible to other translation units). At block scope: gives the local static storage duration — it keeps its value between calls and is zeroed once at task startup. | `static unsigned char count;` at file scope; `static unsigned char calls;` inside a function. Also `static inline` for a local header helper. | Static storage is in the task image's BSS/DATA and is **shared by all thread children** of the task. It is not reentrant and is not per-instance; the task itself is single-instance. |
 | `typedef` | Creates an alias for an existing type; it declares no object and adds no runtime code. | `typedef unsigned char byte;` then `byte b;`; `typedef struct { unsigned x; unsigned char y; } point;` | Use `typedef` for the structures declared in `<gordonos_extra.h>` rather than re-declaring their layouts. |
@@ -1681,7 +1681,7 @@ unsigned char checksum (const char *s)
 
 ## Appendix B — C standard library reference
 
-The task links `src/clib/clib.lib` followed by cc65's `none.lib` (and both again so the
+The task links `src/clib/clib.lib` followed by the fork's `gos.lib` (and both again so the
 two libraries can resolve each other). Everything below is available in the default
 `cc65`/`none` build unless marked otherwise. The GordonOS runtime replaces the functions
 marked **GordonOS**; all other functions are cc65's portable implementations. Remember
@@ -1801,7 +1801,7 @@ The **small output family is GordonOS's hand-written 6502 formatter**:
 `printf` and `puts` are the shared `stdio.lib` entries; `sprintf`, `snprintf`, `vsprintf`
 and `vsnprintf` are task-local archive members. The size of the format
 support is in [printf and formatting](#printf-and-formatting). The other stream functions
-come from cc65's `none.lib`; `stdin`, `stdout` and `stderr` are the runtime hooks, not C64
+come from the fork's `gos.lib`; `stdin`, `stdout` and `stderr` are the runtime hooks, not C64
 KERNAL file streams.
 
 | Declaration | What it does and how to call it |
@@ -1819,8 +1819,8 @@ KERNAL file streams.
 | `char *fgets (char *buf, size_t size, FILE *f);` | Read at most `size - 1` characters into `buf`, stopping after a newline; appends NUL; returns `buf` or `NULL` at end of input. `fgets` is the tested keyboard input path (`cgets`). |
 | `int ungetc (int c, FILE *f);` | Push one character back onto a stream so the next read returns it. |
 | `char *gets (char *s);` | Read a line without a size bound. **Avoid**; use `fgets` with a buffer size. |
-| `int fprintf (FILE *f, const char *fmt, ...);` / `int vfprintf (FILE *f, const char *fmt, va_list ap);` / `int vprintf (const char *fmt, va_list ap);` | cc65's stream formatter functions from `none.lib`; they are not the small GordonOS formatter. Prefer `printf`/`sprintf` in a task. |
-| `int scanf (const char *fmt, ...);` / `int fscanf (...)`; / `int sscanf (const char *s, const char *fmt, ...);` / `vscanf` / `vfscanf` / `vsscanf` | cc65's scanner family from `none.lib`; `sscanf` scans memory, the others scan streams/`stdin` (`_read`). They are not needed for the line-editor model; `fgets` plus `strtol`/`sscanf` on the buffer is easier to control. |
+| `int fprintf (FILE *f, const char *fmt, ...);` / `int vfprintf (FILE *f, const char *fmt, va_list ap);` / `int vprintf (const char *fmt, va_list ap);` | cc65's stream formatter functions in `gos.lib`; they are not the small GordonOS formatter. Prefer `printf`/`sprintf` in a task. |
+| `int scanf (const char *fmt, ...);` / `int fscanf (...)`; / `int sscanf (const char *s, const char *fmt, ...);` / `vscanf` / `vfscanf` / `vsscanf` | cc65's scanner family in `gos.lib`; `sscanf` scans memory, the others scan streams/`stdin` (`_read`). They are not needed for the line-editor model; `fgets` plus `strtol`/`sscanf` on the buffer is easier to control. |
 | `FILE *fopen (const char *name, const char *mode);` / `FILE *freopen (...)`; / `FILE *fdopen (int fd, const char *mode);` / `int fileno (FILE *f);` / `int fclose (FILE *f);` | C file streams (`fdopen`/`fileno` are cc65/Unix extensions). **Not connected to the REU filesystem**; use `kReuOpen`/`kReuReadAt`/`kReuWriteAt`/`kReuSave`/`kReuLoad`. |
 | `size_t fread (void *buf, size_t size, size_t count, FILE *f);` / `int fseek (...)`; / `long ftell (FILE *f);` / `void rewind (FILE *f);` / `int fgetpos (...)`; / `int fsetpos (...)`; | File-stream operations; not connected to the REU FS. (`kReuReadAt`/`kReuWriteAt` take an explicit position.) |
 | `void clearerr (FILE *f);` / `int feof (FILE *f);` / `int ferror (FILE *f);` / `int fflush (FILE *f);` | Stream status functions; only meaningful for a `FILE` from the cc65 stream layer. |
@@ -1875,7 +1875,7 @@ int sum (int count, ...)
 | `<errno.h>` | `errno` is a macro for the 16-bit `extern int __errno`; `__oserror` is the 8-bit OS code. Codes: `ENOENT` 1, `ENOMEM` 2, `EACCES` 3, `ENODEV` 4, `EMFILE` 5, `EBUSY` 6, `EINVAL` 7, `ENOSPC` 8, `EEXIST` 9, `EAGAIN` 10, `EIO` 11, `EINTR` 12, `ENOSYS` 13, `ESPIPE` 14, `ERANGE` 15, `EBADF` 16, `ENOEXEC` 17, `EUNKNOWN` 18. `__osmaperrno`, `__seterrno`, `__directerrno` and `__mappederrno` are cc65's helpers; the GordonOS bindings report failures in `gos_err` instead. |
 | `<inttypes.h>` | Includes `<stdint.h>`; `imaxabs`, `strtoimax`, `strtoumax`; `PRI*` printf macros (`PRId16` `"d"`, `PRId32` `"ld"`, `PRIu32` `"lu"`, `PRIxPTR` `"x"`, ...) and `SCN*` scanf macros. `intmax_t` is 32-bit `long`. |
 | `<iso646.h>` | Alternative operator spellings: `and` `&&`, `and_eq` `&=`, `bitand` `&`, `bitor` `|`, `compl` `~`, `not` `!`, `not_eq` `!=`, `or` `||`, `or_eq` `|=`, `xor` `^`, `xor_eq` `^=`. |
-| `<setjmp.h>` | `jmp_buf` is `char[5]`; `setjmp(buf)` (macro for `__setjmp`) saves the call site and returns 0; `longjmp(buf, value)` restores it and returns non-zero `value` from `setjmp`. Available from `none.lib`, but use it only within the same task and only while the saved stack frame is still alive — never across a task switch, a thread boundary, or a kernel blocking call that may resume in another context. |
+| `<setjmp.h>` | `jmp_buf` is `char[5]`; `setjmp(buf)` (macro for `__setjmp`) saves the call site and returns 0; `longjmp(buf, value)` restores it and returns non-zero `value` from `setjmp`. Available from `gos.lib`, but use it only within the same task and only while the saved stack frame is still alive — never across a task switch, a thread boundary, or a kernel blocking call that may resume in another context. |
 | `<signal.h>` | `signal(sig, handler)` installs a `void __fastcall__ handler(int)` for `SIGABRT` 0, `SIGFPE` 1, `SIGILL` 2, `SIGINT` 3, `SIGSEGV` 4 or `SIGTERM` 5; returns the previous handler or `SIG_ERR`; `raise(sig)` calls the handler in software. `SIG_DFL` and `SIG_IGN` are the predefined `__sig_dfl` and `__sig_ign` handlers (also declared in the header). There are no asynchronous C64 hardware signals here; `abort` uses `SIGABRT`. |
 | `<locale.h>` | `setlocale(category, locale)` and `localeconv()`; the C locale is the only one in a task (`LC_ALL`/`LC_COLLATE`/`LC_CTYPE`/`LC_MONETARY`/`LC_NUMERIC`/`LC_TIME` constants and `struct lconv`). |
 | `<time.h>` | The header declares `time_t`/`clock_t` (32-bit), `struct tm`, `asctime`, `clock`, `ctime`, `gmtime`, `localtime`, `mktime`, `strftime`, `time`, `tzset`, and the POSIX `clock_getres`/`clock_gettime`/`clock_settime`/`timespec` extensions. cc65's `none`-target time/clock hooks are **not wired** to the C64 TOD clock or the GordonOS scheduler, so `time()`/`clock()`/`clock_gettime()` do not give the machine time. Use `kGetTime`, `kSetTime` and `kPrintTime` for the real clock; `asctime`/`ctime`/`gmtime`/`localtime`/`mktime`/`strftime`/`tzset` can format a `time_t`/`struct tm` value you supply if it links, but the system time does not come from them. |

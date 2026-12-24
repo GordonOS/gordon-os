@@ -6,8 +6,7 @@
                 "${workspaceFolder}/src/clib/include",
                 "${workspaceFolder}/src/clib",
                 "${config:vs64.cc65InstallDir}/include",
-                "${workspaceFolder}/.tools/cc65/include",
-                "/usr/share/cc65/include"
+                "${workspaceFolder}/.tools/cc65/include"
             ],
             "defines": [],
             "compilerPath": "",
@@ -19,8 +18,7 @@
                     "${workspaceFolder}/src/clib/include",
                     "${workspaceFolder}/src/clib",
                     "${config:vs64.cc65InstallDir}/include",
-                    "${workspaceFolder}/.tools/cc65/include",
-                    "/usr/share/cc65/include"
+                    "${workspaceFolder}/.tools/cc65/include"
                 ],
                 "limitSymbolsToIncludedHeaders": true
             }

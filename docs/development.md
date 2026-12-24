@@ -15,7 +15,7 @@
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
 | **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
-| **cc65** | V2.19 | the host C toolchain (`cl65`/`ca65`/`ld65`), used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`; CI builds the pinned source tarball's binaries and `none.lib` libraries into `.tools/cc65`). `cc-build.py` needs `none.lib` at `<dir>/lib/none.lib` or `<dir>/../lib/none.lib` — a Debian/Ubuntu `cc65` package puts it in `/usr/share/cc65/lib`, so build from source or make a shim folder (quick-start.md → *cc65 on Linux*); see the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
+| **GordonOS cc65 fork** | commit `d8260a3a6` (cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`; CI builds the pinned [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) archive into `.tools/cc65`). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target, so build the fork with `make bin lib` or run `tools/bootstrap-toolchain.ps1` (quick-start.md → *cc65 on Linux*); see the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
@@ -23,12 +23,12 @@
 | **PowerShell** | 5.1 | every script under `tools/` |
 
 The pinned host versions are validated by `tools/check-toolchain.py`: ordinary local
-builds warn on a mismatch, while CI passes `--strict` (cc65 V2.19 and the pinned
-KickAssembler 5.25 jar, sha256
-`9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). The pinned cc65
-V2.19 source tag reports its binaries as `V2.18 - Git <rev>`; the toolchain check accepts
-that pinned build and labels a distro `- Ubuntu` build non-canonical. To populate a fresh
-checkout's `.tools/` from the same pinned downloads (verified by archive hash):
+builds warn on a mismatch, while CI passes `--strict` (the GordonOS cc65 fork at commit
+`d8260a3a6`, whose binaries report `V2.19 - Git d8260a3a6`, and the pinned KickAssembler
+5.25 jar, sha256
+`9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). Other cc65 builds
+and distro packages are labelled non-canonical. To populate a fresh checkout's `.tools/`
+from the same pinned downloads (verified by archive hash):
 
 ```powershell
 pwsh -NoProfile -File tools/bootstrap-toolchain.ps1
@@ -72,8 +72,8 @@ Per-OS install commands for every prerequisite — VS Code + VS64, Java,
 KickAssembler, cc65, VICE, Python and PowerShell 7 — are in
 [quick-start.md](quick-start.md) → *Option 2: Build from source* → *Prerequisites*.
 VICE on Debian/Ubuntu has one extra trap (the distro package ships no C64 ROMs), and
-cc65 has another (the distro package's `none.lib` is not beside `cl65`); the same
-section covers both.
+cc65 has another (the fork's `gos.lib` and `cfg/gos.cfg` must be in the build tree; the
+upstream tag and distro package lack the `gos` target); the same section covers both.
 
 ---
 
@@ -102,7 +102,7 @@ Copy-Item .vscode\settings.json.sample .vscode\settings.json    # Windows
 | `vs64.javaExecutable` | the Java executable that runs it (`.../bin/java.exe`, or `/usr/bin/java`) |
 | `vs64.ninjaExecutable` | leave blank to use the Ninja bundled in the VS64 extension; otherwise a `ninja`/`ninja.exe` path |
 | `vs64.viceExecutable` | `x64sc.exe`/`x64sc` from a VICE 3.9+ GTK3 install |
-| `vs64.cc65InstallDir` | the cc65 folder holding `bin/cl65` (or `cl65`), with `none.lib` at `lib/none.lib` or `../lib/none.lib` — for the C tasks |
+| `vs64.cc65InstallDir` | the GordonOS cc65 fork folder holding `bin/cl65` (or `cl65`), with `gos.lib` at `lib/gos.lib` or `../lib/gos.lib` and `cfg/gos.cfg` — for the C tasks |
 | `vs64.viceArgs` | optional extra VICE flags, e.g. `-directory` for the C64 ROMs |
 
 `tools/toolpaths.ps1` is the one reader of that file; the VS64 extension reads the
@@ -174,7 +174,7 @@ optionally the PowerShell extension for editing the build scripts.
 | `.vscode/tasks.json` | the build tasks (Terminal → Run Task, and the F5 pre-launch tasks) |
 | `.vscode/launch.json` | the F5 launch flows |
 | `.vscode/settings.json` | the machine's tool paths — gitignored, created from `.vscode/settings.json.sample` |
-| `.vscode/c_cpp_properties.json` | C/C++ IntelliSense include paths for the cc65 C sources: `src/clib/include` (`<gordonos.h>`, `<gos.h>`) and the cc65 headers (`<stdio.h>`, `<string.h>`, ...) from `vs64.cc65InstallDir/include`, `.tools/cc65/include` or `/usr/share/cc65/include` |
+| `.vscode/c_cpp_properties.json` | C/C++ IntelliSense include paths for the cc65 C sources: `src/clib/include` (`<gordonos.h>`, `<gos.h>`) and the fork headers (`<stdio.h>`, `<string.h>`, ...) from `vs64.cc65InstallDir/include` or `.tools/cc65/include` |
 | `.vscode/extensions.json` | recommended extensions |
 | `.vscode/mcp.json` | empty; the hook for workspace MCP servers |
 | `tools/tasks.json` | the task/library manifest (section 5) |
@@ -478,7 +478,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 | `check-header-offsets.ps1` | a header field read as a bare `+N` on `scratchBuf`/`reuDirBuf` instead of an `HDR_*` constant. No `.assert` can see this (it is an index into a DMA'd page, not a label) | kernel build |
 | `check-zp-map.py` | **two labels on one zero-page byte**. The assembler gives them the same address silently and the task's asserts pin only the top of the window (`MU_ZP_END`), so a duplicate is invisible until the two owners interleave — and then it reads as a logic bug in whichever one is overwritten. The span of each name comes from its `// N bytes` comment; the end marker (`*_END`) is not storage | task build, and CI |
 | `check-pool-budget.ps1` | a task's **live footprint** — its code, the libraries it holds while alive (the eager ones its `libMask` names *and* the lazy ones its own code loads: a `$LiveLazy` table, since no header can state that) and the `kMalloc` blocks it holds (`$LiveMallocMusic`, recomputed from each tune file, and `$LiveMallocFixed`, in pages). The loader's pre-need sum counts the eager libraries only, so an over-budget task loads and then dies at the first lazy call | task build |
-| `gen-clib.py -Check` | the C binding table covers all <!-- BEGIN GENERATED:gos.entries -->131<!-- END GENERATED:gos.entries --> kernel entries, the 12 syscalls and every library call row (<!-- BEGIN GENERATED:gos.alias -->26<!-- END GENERATED:gos.alias --> alias, <!-- BEGIN GENERATED:gos.shim -->97<!-- END GENERATED:gos.shim --> shim, <!-- BEGIN GENERATED:gos.unbound -->8<!-- END GENERATED:gos.unbound --> unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
+| `gen-clib.py -Check` | the C binding table covers all <!-- BEGIN GENERATED:gos.entries -->131<!-- END GENERATED:gos.entries --> kernel entries, the 12 syscalls and every library call row (<!-- BEGIN GENERATED:gos.alias -->25<!-- END GENERATED:gos.alias --> alias, <!-- BEGIN GENERATED:gos.shim -->98<!-- END GENERATED:gos.shim --> shim, <!-- BEGIN GENERATED:gos.unbound -->8<!-- END GENERATED:gos.unbound --> unbound), and the generated `src/clib/gos.s`, `src/clib/libc.s` and `include/gordonos.h` are what the specs produce | kernel + task builds, and CI |
 | `cc-build.py --selftest` | the C fixup derivation accepts a valid three-link difference and refuses any byte that is not position-independent | CI (`gates.yml`) |
 | `check-task-headers.py` | every built binary's header, re-derived from its bytes: magic, size identity, trailer, fixup bounds and order, the `$FFFF` sentinel, zero padding, `TASK_ABI` in byte 255, page-aligned origin; and every overlay file set (`writing-relocatable-tasks.md` §16) well-formed — refused beside a library binary and beside a `KF_REENTRANT` task | end of the task build |
 | `check-mus-pitch.py` | `muPitchSplit` **run under py65 on the assembled task** over all 224 note options, against `mus-sim.py`'s `pitch_name` — the semitone, the octave and the roll flag. The editor and the host model are two statements of the player's own rolling rule (a sharp on B is the next octave's C), and they were once wrong in the same way at the same time, so each is what checks the other | task build (it reads `tasks-out/musedit.bin`) |
@@ -540,7 +540,7 @@ build.
 | `tools/check-layout-consistency.py` | cross-checks task-facing constants, jump entries, C runtime addresses, generated header and libc exports against `build/main.sym` |
 | `tools/gen-doc-facts.py` | fills generated documentation markers, library pool tables and free-run tables |
 | `tools/gen-file-tree.py` | maintains README's generated folder table and directory tree from the tracked file list |
-| `tools/check-toolchain.py` / `tools/bootstrap-toolchain.ps1` | validates or fetches the pinned KickAssembler/cc65 toolchain; the manual `bootstrap-toolchain` CI job exercises a fresh download/build |
+| `tools/check-toolchain.py` / `tools/bootstrap-toolchain.ps1` | validates or fetches the pinned KickAssembler and GordonOS cc65 fork toolchain; the manual `bootstrap-toolchain` CI job exercises a fresh download/build |
 | `tools/fuzz_host.py` | fixed-seed host parser fuzzing |
 | `tools/verify-all.ps1` | local verification wrapper for gates, builds, report, REU, tests, cycles and optional VICE quick smoke |
 | `tests/test_project.py` | VS Code Testing-sidebar adapter for the same suites |
@@ -1000,7 +1000,7 @@ repo, commits and pushes. `-SkipPush` commits without pushing.
 |---|---|
 | `KickAss.jar not found at:` with an **empty** path | `.vscode/settings.json` is missing — copy the sample (section 2) |
 | `cc-build: cc65 not found ...` | cc65 is not installed, or neither `CC65_DIR` nor `vs64.cc65InstallDir` points at it (the path may name the cc65 root or its `bin`, and must hold `cl65`) |
-| `cc-build: none.lib not found beside ...` | the cc65 folder has no `lib/none.lib` and no `../lib/none.lib` — a Debian/Ubuntu `cc65` package keeps it in `/usr/share/cc65/lib`; build V2.19 from source or make a `bin/`+`lib/` shim folder (quick-start.md → *cc65 on Linux*) |
+| `cc-build: gos.lib not found beside ...` | the cc65 folder has no `lib/gos.lib` and no `../lib/gos.lib` — the upstream cc65 tag and distro packages lack the `gos` target; build the GordonOS cc65 fork (`make bin lib`) or run `tools/bootstrap-toolchain.ps1` (quick-start.md → *cc65 on Linux*) |
 | `python3: No module named pip`, or `No module named py65` | Debian/Ubuntu ships no `pip` outside a venv: install `python3-venv`, create `.venv` and install Pillow / imageio-ffmpeg / py65 into it (section 2) |
 | `VICE not found at: ... (vs64.viceExecutable)` | the same file, with a path set but wrong |
 | VICE starts and vanishes in a moment (F5 looks like it does nothing) | VICE cannot load its C64 ROMs — it exits with `Couldn't load kernal ROM`. Debian/Ubuntu's `vice` is `+dfsg` and ships none: install them where VICE looks (`~/.local/share/vice/C64/`) or pass `-directory` via `vs64.viceArgs` (quick-start.md → *Prerequisites*). VS Code running as a **snap** also hides `~/.local/share/vice` because its `XDG_DATA_HOME` is redirected, so the same failure is likely there |

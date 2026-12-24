@@ -50,8 +50,10 @@ and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->27<!
 **[docs/c.md](docs/c.md)** for the guide and **[docs/c-reference.md](docs/c-reference.md)**
 for the complete language and API reference; **[docs/c-vs-assembly.md](docs/c-vs-assembly.md)**
 has the measured C-versus-assembly comparison and cc65 optimisation notes. There is no
-compiler on the C64 itself: the toolchain is host-side, like KickAssembler, and needs cc65
-V2.19 ([cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) on the build machine.
+compiler on the C64 itself: the toolchain is host-side, like KickAssembler, and needs the
+GordonOS cc65 fork ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS),
+pinned at commit d8260a3a6) on the build machine; see the
+[cc65 Users Guide](https://cc65.github.io/doc/cc65.html) for the compiler language.
 
 The full tour is in [docs/features.md](docs/features.md).
 
@@ -356,7 +358,7 @@ boot.
 | [Git](https://git-scm.com/) | any | cloning the repository |
 | [Java JDK](https://adoptium.net) | 8+ (tested with 26) | Required by KickAssembler |
 | [KickAssembler](http://www.theweb.dk/KickAssembler/) | v5.25 | 6502 assembler |
-| [cc65](https://cc65.github.io) | V2.19 | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`) |
+| [GordonOS cc65 fork](https://github.com/GordonOS/cc65GordonOS) | commit `d8260a3a6` (cc65 V2.19 base) | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`) |
 | [VICE](https://vice-emu.sourceforge.io) | 3.9+ (GTK3) | C64 emulator with REU support |
 | [Python](https://www.python.org/) | 3.12+ | The generator, gate, C-build and publish tools: `gen-corpus.py`, `gen-mus.py`, `gen-sprites.py`, `gen-ui.py`, `img2bnr.py`, `img2pic.py`, `gen-anim.py`, `scan-history.py`, `cc-build.py`, `publish.py` |
 | Pillow | any current | Python imaging, for `img2pic.py` / `img2bnr.py` / `gen-anim.py` |
@@ -375,9 +377,11 @@ python -m pip install Pillow imageio-ffmpeg py65
 
 On Debian/Ubuntu install `python3-venv` first (`python3 -m venv` needs it, and the
 system interpreter has no `pip`); once activated, `python`/`pip` are the venv's own.
-Keep cc65 to the V2.19 source tree (or a `bin/`+`lib/` shim folder): `tools/cc-build.py`
-looks for `none.lib` beside it, while the Debian/Ubuntu `cc65` package puts it in
-`/usr/share/cc65/lib`.
+Build the GordonOS cc65 fork (`https://github.com/GordonOS/cc65GordonOS`, pinned at
+commit `d8260a3a6`) with `make bin lib`, or run `pwsh -NoProfile -File
+tools/bootstrap-toolchain.ps1` to fetch and build the pinned archive into `.tools/cc65`.
+`tools/cc-build.py` looks for `lib/gos.lib` and `cfg/gos.cfg` beside the tools; the
+upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not have the `gos` target.
 
 Per-OS install commands for every tool above — including **PowerShell 7**, which
 the build scripts need on Linux/macOS, and the cc65 layout note — are in
@@ -709,7 +713,7 @@ describes the source files one by one.
 | `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 91 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 92 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
@@ -739,8 +743,9 @@ gordon-os/
 │   ├── sprites/ (13 files)
 │   └── ui/ (10 files)
 ├── charsets/ (7 files)
-├── docs/ (91 files)
-│   └── img/ (38 files)
+├── docs/ (92 files)
+│   ├── img/ (38 files)
+│   └── plans/ (1 file)
 ├── music/ (23 files)
 ├── reference/ (99 files)
 │   ├── stereo-sid/ (90 files)
@@ -868,9 +873,10 @@ binaries inherit them:
 - The boot banner `logo320` and the sample pictures `alf.pic`/`alfgs.pic` are images of
   **ALF**, included **non-commercially** and claimed as fair use.
 
-Compiled C task binaries also link the **cc65** `none.lib` runtime (zlib licence,
-permissive and GPL-2.0-compatible). The cc65 toolchain is a host build prerequisite, not
-part of the GordonOS source tree; see `NOTICE` for the licence text.
+Compiled C task binaries also link the **GordonOS cc65 fork's** `gos.lib` runtime
+(derived from cc65's `none` runtime sources; zlib licence, permissive and
+GPL-2.0-compatible). The cc65 toolchain is a host build prerequisite, not part of the
+GordonOS source tree; see `NOTICE` for the licence text.
 
 Because the original code and the restricted components are linked into the same
 binaries, [docs/LICENSE.md](docs/LICENSE.md) states a GPL-2.0 **linking exception** for

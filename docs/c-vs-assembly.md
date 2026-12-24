@@ -103,7 +103,7 @@ Some common C constructs and what they cost on this model:
 | `a[i]` on a global `unsigned char` array | `ldy index` / `lda a,y` (or `sta`), often reloading the index for each array access | keep the index in a register variable; cache values in locals across repeated accesses |
 | `unsigned int t = a + b;` | a 16-bit value in `A/X` or on the software stack, often through `pushax`/`stax0sp` helpers; expressions with arrays can add `ptr1` work | for byte-sized data use byte arithmetic with an explicit carry byte (`if (dx < t) carry = 1`) |
 | `unsigned char c = (a < b);` | a call to the `boolult` helper | use `if (a < b) ...` and a byte flag; avoid storing comparisons in variables in hot code |
-| `(unsigned char)~x` in a 16-bit expression | cc65 V2.19 lowers `~` to `complax` and can leave the promoted high byte set | write `x ^ 0xFF` (or `255 - x`) when complementing a byte; this matters in a carry chain such as `neg_vx` |
+| `(unsigned char)~x` in a 16-bit expression | cc65 lowers `~` to `complax` and can leave the promoted high byte set | write `x ^ 0xFF` (or `255 - x`) when complementing a byte; this matters in a carry chain such as `neg_vx` |
 | `p->field` through a struct pointer | the pointer is copied into a ZP pointer (`ptr1`) before the indirect access on each use | a register struct pointer helps when a field is used three or more times (per the cc65 manual), but parallel byte arrays were faster and smaller in the sprite benchmark; measure |
 | a small helper function called in a loop | full call/return and software-stack frame, plus register-bank save/restore if the helper uses registers | hoist or inline it, or keep it `__fastcall__` and call it once per element, not per field |
 | `a * b`, `a / b`, `%` | runtime helpers or library calls; 16-bit division is especially expensive | use shifts, masks and additions where possible; keep division out of per-frame work |
@@ -143,9 +143,10 @@ all go through `tools/cc-build.py`, so they all use the same flags:
 - `-Or --register-space 16` enables `register` and tells the compiler 16 ZP bytes are
   available for its register bank.
 - [`src/clib/zeropage.s`](../src/clib/zeropage.s) supplies the fixed ZP layout with a
-  16-byte `regbank`. cc65's own `none.lib` reserves only six bytes, so without this
+  16-byte `regbank`. cc65's runtime sources reserve only six bytes, so without this
   module the compiler would use addresses the linker had not reserved. `zeropage.s`
-  exports both `sp` (cc65 V2.19) and `c_sp` (newer cc65) so the same module works with
+  exports both `sp` and `c_sp` (master emits `c_sp`; the fork's assembler keeps the
+  compatibility alias) so the same module works with
   both toolchain layouts.
 - The fixed C runtime ZP block (`CRT_ZP` in `zeropage.s` + `fmtvars.s`, 36 + 31 = 67
   bytes) is allocated once from the manifest's fixed claims (`crtZpReserved` plus each
@@ -303,7 +304,7 @@ These flags are not optional extras in the tree: `CC_OPT` in
 the `src/clib/` runtime and C overlays — so the default build, `build-tasks.ps1` and
 the F5 *Build & Launch with fresh REU* flow all use them.
 
-`--register-space 16` needs matching zero-page storage. cc65's own `none.lib` reserves
+`--register-space 16` needs matching zero-page storage. cc65's runtime sources reserve
 only six bytes for `regbank`; [`src/clib/zeropage.s`](../src/clib/zeropage.s) replaces
 that layout with a 16-byte `regbank` in the fixed 67-byte `CRT_ZP` block, and
 `cc-build.py` checks the layout (including the 31-byte formatter state) against the

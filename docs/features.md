@@ -389,7 +389,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 
 ## 14. Building and running
 
-- **Toolchain**: VS64 in VS Code driving KickAssembler and Ninja, plus cc65 (V2.19) for the
+- **Toolchain**: VS64 in VS Code driving KickAssembler and Ninja, plus the GordonOS cc65 fork (V2.19 base) for the
   C tasks. `tools/build-kernel.ps1` builds the kernel, `tools/build-tasks.ps1` the tasks and
   libraries (its `tools/cc-build.py` step compiles the `lang: "c"` entries),
   `tools/build-reu.ps1` the REU images. The C runtime, bindings and commands are in

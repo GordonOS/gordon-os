@@ -1,13 +1,14 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
-Status: first target in progress. Setup, the fork strip (Section 4), the
-`gos` target config (Section 5.2), the `cc-build.py` switch to `gos`
-(Section 6.3) and the runtime/ABI compatibility checks (Section 6.2) are done,
-with all C py65 tests passing. Next is GordonOS wiring/pins/CI/docs (Section 7)
-and derived-output regeneration/full validation (Section 8). GordonOS branch
+Status: first-target base complete. Setup, strip (Section 4), `gos` target
+config (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
+(Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
+(Section 8) are done, with focused C py65 tests and verify-all (non-py65/VICE)
+passing; VICE and the full non-C py65 suite were not run. GordonOS branch
 `cc65-fork` stays local until a releasable step is ready for a PR; fork work is
-on branch `strip-toolchain`. Fork repo is `GordonOS/cc65GordonOS`, cloned at
-`/home/gordon/gordonOS/cc65GordonOS`, branch `main`.
+on pushed branch `strip-toolchain` (fork `main` still has only the notices).
+Fork repo is `GordonOS/cc65GordonOS`, cloned at
+`/home/gordon/gordonOS/cc65GordonOS`.
 
 Checklist convention: tick an item only after it is implemented and tested.
 
@@ -532,21 +533,30 @@ Checklist:
     state, except this `docs/plans/cc65-fork-plan.md` plan document.
 - **Do not** add fork source to the GordonOS repo.
 
+Result: pin is `GordonOS cc65 fork d8260a3a6` (`PINNED_CC65_REPORTS =
+("V2.19 - Git d8260a3a6",)`); bootstrap and all three CI build workflows fetch
+the pinned fork archive (`d407ed8b...40c139`, SHA-256 verified) and build
+`bin` + `lib/gos.lib` into `.tools/cc65`; `gates.yml` checks
+`lib/gos.lib`. `check-toolchain.py --strict` passes locally against the fork;
+`bootstrap-toolchain.ps1 -Force` was exercised into `temp/bootstrap-test`,
+built `gos.lib` and was removed. Docs and attribution updated; no cc65 source
+is vendored.
+
 Checklist:
 
-- [ ] Decide fork version string and update `tools/report-sizes.py` pins
-- [ ] Update `tools/check-toolchain.py` expectations for the fork
-- [ ] Update `tools/bootstrap-toolchain.ps1` to fetch/build pinned fork at `.tools/cc65`
-- [ ] Update `build.yml`, `vice.yml`, `vice-quick.yml` fork fetch/cache steps
-- [ ] Update `gates.yml` strict toolchain check against fork pin
-- [ ] Update `README.md`, `CONTRIBUTING.md`, `docs/quick-start.md`, `docs/development.md`
-- [ ] Update `docs/c.md`, `docs/c-reference.md`, `docs/c-vs-assembly.md`, `docs/limitations.md`
-- [ ] Update `NOTICE` / `docs/LICENSE.md` fork attribution
-- [ ] Update `.vscode/settings.json.sample` / `c_cpp_properties.json` path notes
-- [ ] Update `tools/README.binaries.md` / `tools/quickstart.binaries.md` if needed
-- [ ] Verify `python tools/check-links.py` and `python3 tools/check-ascii.py`
-- [ ] Run `python tools/check-toolchain.py --strict` against the fork
-- [ ] Confirm no cc65 source is added to the GordonOS repo
+- [x] Decide fork version string and update `tools/report-sizes.py` pins
+- [x] Update `tools/check-toolchain.py` expectations for the fork
+- [x] Update `tools/bootstrap-toolchain.ps1` to fetch/build pinned fork at `.tools/cc65`
+- [x] Update `build.yml`, `vice.yml`, `vice-quick.yml` fork fetch/cache steps
+- [x] Update `gates.yml` strict toolchain check against fork pin
+- [x] Update `README.md`, `CONTRIBUTING.md`, `docs/quick-start.md`, `docs/development.md`
+- [x] Update `docs/c.md`, `docs/c-reference.md`, `docs/c-vs-assembly.md` (and `docs/limitations.md` had no stale cc65 references)
+- [x] Update `NOTICE` / `docs/LICENSE.md` fork attribution
+- [x] Update `.vscode/settings.json.sample` / `c_cpp_properties.json` path notes (local `.vscode/settings.json` points at the fork build tree)
+- [x] Update `tools/README.binaries.md` / `tools/quickstart.binaries.md` if needed (quickstart binaries had no cc65 version reference)
+- [x] Verify `python tools/check-links.py` and `python3 tools/check-ascii.py`
+- [x] Run `python tools/check-toolchain.py --strict` against the fork
+- [x] Confirm no cc65 source is added to the GordonOS repo
 
 ## 8. Regenerate checks, budgets and goldens
 
@@ -582,47 +592,61 @@ update expected values after confirming behavioural equivalence.
   - `python tests/run_py65.py` / focused C py65 tests
   - optional VICE suites when the user asks/approves launching VICE.
 
+Result: kernel `verify-map` OK (167 B / 34 pockets); all tasks/REU build;
+C totals fell from 71,965 B (57,079 code, 3,831 fixups) to **70,079 B**
+(55,761 code, 3,547 fixups), with `stdio.lib` unchanged at 1,530 B / 6 pages /
+118 fixups; `tools/hardening-baseline.json` updated for the new C task
+footprints (`cfs` +1 B code, `cgets` +6 fixups, several tasks one live page
+smaller). `gen-doc-facts.py` updated `docs/c.md` and `docs/development.md`;
+`gen-file-tree.py --update` refreshed README. REU images rebuilt and verified
+(218 files, 4,145,178 B); both smoke goldens match the image; 42 cycle
+ceilings all pass; all 12 focused C py65 tests pass; two consecutive
+`build-tasks.ps1` runs produce identical `tasks-out/*.bin` hashes;
+`verify-all.ps1 -SkipPy65 -SkipVice` passes. VICE and the full non-C py65
+suite were not run (VICE needs explicit approval).
+
 Checklist:
 
-- [ ] Rebuild kernel with `pwsh tools/build-kernel.ps1`
-- [ ] Rebuild tasks with `pwsh tools/build-tasks.ps1`
-- [ ] Rebuild REU images with `pwsh tools/build-reu.ps1`
-- [ ] Run `pwsh tools/verify-map.ps1`
-- [ ] Run `python tools/report-sizes.py` and `python tools/check-budgets.py`
-- [ ] Run `tools/check-pool-budget.ps1`
-- [ ] Run `python tools/gen-clib.py -Check`
-- [ ] Run `python tools/gen-doc-facts.py -Check --report build/size-report.json`
-- [ ] Update/verify generated doc facts and README counts
-- [ ] Update/verify py65 test expectations and C tests (`c_task_load`, `c_charset`, `c_libmask`, `c_sprdem`, `c_fp`, `c_runtime`, `c_overlay`, `c_fsres`, `c_zp`, `c_thread`, `textutils`, `c_demos`)
-- [ ] Update/verify smoke goldens
-- [ ] Run `python tools/measure-cycles.py --max tools/cycle-ceilings.json` and re-baseline with evidence if needed
-- [ ] Run `pwsh tools/check-reu-fs.ps1` and commit updated tracked `reu/*.bin` when ready
-- [ ] Verify two consecutive `build-tasks.ps1` runs produce identical `tasks-out/*.bin` hashes
-- [ ] Run `pwsh tools/verify-all.ps1 -SkipPy65 -SkipVice`
-- [ ] Run `python tests/run_py65.py` / focused C py65 tests
-- [ ] Run optional VICE suites only when user asks/approves
+- [x] Rebuild kernel with `pwsh tools/build-kernel.ps1`
+- [x] Rebuild tasks with `pwsh tools/build-tasks.ps1`
+- [x] Rebuild REU images with `pwsh tools/build-reu.ps1`
+- [x] Run `pwsh tools/verify-map.ps1`
+- [x] Run `python tools/report-sizes.py` and `python tools/check-budgets.py`
+- [x] Run `tools/check-pool-budget.ps1`
+- [x] Run `python tools/gen-clib.py -Check`
+- [x] Run `python tools/gen-doc-facts.py -Check --report build/size-report.json`
+- [x] Update/verify generated doc facts and README counts
+- [x] Update/verify py65 test expectations and C tests (`c_task_load`, `c_charset`, `c_libmask`, `c_sprdem`, `c_fp`, `c_runtime`, `c_overlay`, `c_fsres`, `c_zp`, `c_thread`, `textutils`, `c_demos`)
+- [x] Update/verify smoke goldens (both still match; no golden edits needed)
+- [x] Run `python tools/measure-cycles.py --max tools/cycle-ceilings.json` and re-baseline with evidence if needed (42 checked, 0 over)
+- [x] Run `pwsh tools/check-reu-fs.ps1` and commit updated tracked `reu/*.bin` when ready
+- [x] Verify two consecutive `build-tasks.ps1` runs produce identical `tasks-out/*.bin` hashes
+- [x] Run `pwsh tools/verify-all.ps1 -SkipPy65 -SkipVice`
+- [x] Run `python tests/run_py65.py` / focused C py65 tests (focused C tests; full non-C suite not run)
+- [ ] Run optional VICE suites only when user asks/approves (not run)
 
 ## 9. First-target acceptance criteria
 
-- [ ] `GordonOS/cc65GordonOS` exists and is cloned at `/home/gordon/gordonOS/cc65GordonOS`;
+- [x] `GordonOS/cc65GordonOS` exists and is cloned at `/home/gordon/gordonOS/cc65GordonOS`;
       fork README/licence/modification notices are in place.
-- [ ] Fork `main` branch stripped; clean clone + `make bin lib` builds
-      `bin/{cc65,ca65,ld65,ar65,cl65}`, `lib/gos.lib`, `cfg/gos.cfg`,
-      `include/`, `asminc/` without building other targets.
-- [ ] `-t gos` is listed by `cl65 --list-targets`, selects `gos.cfg` and
+- [x] Fork `strip-toolchain` branch stripped; clean bootstrap/archive build + `make bin lib` builds
+      `bin/{cc65,ca65,ld65,ar65,cl65,sim65}`, `lib/gos.lib`, `cfg/gos.cfg`,
+      `include/`, `asminc/` without building other targets (not yet merged to fork `main`).
+- [x] `-t gos` is listed by `cl65 --list-targets`, selects `gos.cfg` and
       `gos.lib`, and defines `__GOS__` in both C and assembly.
-- [ ] Latest forked cc65 compiles and links every GordonOS C task, C library
+- [x] Latest forked cc65 compiles and links every GordonOS C task, C library
       and C overlay with `tools/cc-build.py`; fixup derivation succeeds
       everywhere.
-- [ ] GordonOS runtime compatibility fixes (if any) are minimal and covered by
+- [x] GordonOS runtime compatibility fixes (if any) are minimal and covered by
       existing C tests; no kernel/ABI/task behaviour changes.
-- [ ] GordonOS tooling/CI/bootstrap/pins/docs are updated to the fork; no cc65
+- [x] GordonOS tooling/CI/bootstrap/pins/docs are updated to the fork; no cc65
       source is vendored in `gordon-os`.
-- [ ] All source/doc gates, builds, C runtime tests, py65 C tests, budgets,
+- [x] All source/doc gates, builds, C runtime tests, py65 C tests, budgets,
       doc facts, REU checks, cycle ceilings and reproducibility checks pass;
       tracked goldens/REU images are regenerated cleanly.
-- [ ] Baseline size/cycle numbers for fork-based build are recorded against
-      V2.19 in the branch/plan notes for the next optimisation target.
+- [x] Baseline size/cycle numbers for fork-based build are recorded against
+      V2.19 in the branch/plan notes for the next optimisation target
+      (C tasks 70,079 B / 55,761 code / 3,547 fixups; cycles unchanged).
 
 ## 10. After the base (next targets, not in scope here)
 

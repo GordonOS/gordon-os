@@ -14,7 +14,7 @@ sprite-demo case study and cc65 optimisation guidance, see [c-vs-assembly.md](c-
 
 ## What C is supported
 
-The compiler is **cc65 V2.19** ([cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode (`cl65 -t none`): C89 plus selected
+The compiler is the **GordonOS cc65 fork** ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS), pinned at commit `d8260a3a6`, based on **cc65 V2.19**; [cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode with the `gos` target (`cl65 -t gos`): C89 plus selected
 C99 features and cc65 extensions. Ordinary cc65 C compiles into the same relocatable task
 binary as an assembly task.
 
@@ -29,13 +29,13 @@ binary as an assembly task.
   `break`, `continue`, `goto`, function pointers, `static`, `const`, `typedef`,
   `#define`, variadic functions and inline `asm` are available. `inline` and
   `_Static_assert` are accepted; `_Bool` is a typedef via `<stdbool.h>`, not a keyword.
-- **Standard library**: cc65's `none.lib` supplies `<string.h>`, `<ctype.h>`, `<stdlib.h>`,
+- **Standard library**: the fork's `gos.lib` (built from cc65's `none` runtime sources) supplies `<string.h>`, `<ctype.h>`, `<stdlib.h>`,
   `<stdarg.h>`, `<stdio.h>` and the rest of the portable C library. GordonOS supplies the
   hand-written 6502 `printf` and buffer formatters (`sprintf`, `snprintf`, `vsprintf`,
   `vsnprintf`), `puts`, `atoi`/`atol`, the `_write`/`_read` hooks, and `malloc`/`free` over
   `kMalloc`/`kFree`.
 - **Not available**: `float`, `double`, `long long`, `%f`, C file streams on the REU
-  filesystem (use `kReu*`), and cc65's C64-target headers (`c64.h`, `conio.h`, `cbm.h`, ...);
+  filesystem (use `kReu*`), and the C64-target headers (removed from the fork; `conio.h`, `cbm.h`, ...);
   use the GordonOS bindings instead.
 
 See [c-reference.md](c-reference.md) for the complete language and API reference.
@@ -149,22 +149,22 @@ with `"lang": "c"` is built by `tools/cc-build.py` (inside `tools/build-tasks.ps
 of the KickAssembler pipeline, and goes through the same header check, pool budget check and
 REU seeding as every other task.
 
-cc65 V2.19 is found from `CC65_DIR` (or `CC65_BIN`) or `vs64.cc65InstallDir` in
+The GordonOS cc65 fork (https://github.com/GordonOS/cc65GordonOS, pinned at commit
+`d8260a3a6`) is found from `CC65_DIR` (or `CC65_BIN`) or `vs64.cc65InstallDir` in
 `.vscode/settings.json`. Set it once:
 
-- **VS Code**: put `"vs64.cc65InstallDir": "C:/tools/c64/cc65"` (Windows) or the path on
-  your machine (for example `/opt/cc65`) in `.vscode/settings.json`.
-  `tools/toolpaths.ps1` and `tools/cc-build.py` read the same key.
-- **Shell, Windows**: `$env:CC65_DIR='C:\tools\c64\cc65'`
-- **Shell, Linux/macOS**: `export CC65_DIR=/path/to/cc65` (the directory holding `cl65` or
-  `bin/cl65`)
+- **VS Code**: put `"vs64.cc65InstallDir": "C:/tools/c64/cc65"` (Windows) or the path to
+  your fork build tree on your machine (for example `~/tools/cc65GordonOS`) in
+  `.vscode/settings.json`. `tools/toolpaths.ps1` and `tools/cc-build.py` read the same key.
+- **Shell, Windows**: `$env:CC65_DIR='C:\tools\c64\cc65\bin'`
+- **Shell, Linux/macOS**: `export CC65_DIR=/path/to/cc65GordonOS/bin` (the directory
+  holding `cl65` or `bin/cl65`)
 
-The folder must also carry `none.lib` where `tools/cc-build.py` looks for it:
-`<dir>/lib/none.lib` or `<dir>/../lib/none.lib`. Debian/Ubuntu's `cc65` package keeps it
-in `/usr/share/cc65/lib`, so a path of `/usr/bin` fails with `none.lib not found beside
-/usr/bin` — build cc65 V2.19 from source into e.g. `~/tools/cc65` (the CI route) or make a
-shim folder with `bin/` symlinks and `lib/none.lib` pointing at the package's copy
-(quick-start.md → *cc65 on Linux*).
+The folder must carry `lib/gos.lib` and `cfg/gos.cfg` where `tools/cc-build.py` and
+`ld65 -t gos` look for them (`<dir>/lib/gos.lib` or `<dir>/../lib/gos.lib`, and
+`cfg/gos.cfg` beside `bin/`). The upstream cc65 V2.19 tag and Debian/Ubuntu's `cc65`
+package have neither the `gos` target nor `gos.lib`: build the fork with `make bin lib`
+or run `tools/bootstrap-toolchain.ps1` (quick-start.md → *cc65 on Linux*).
 
 ```
 python tools/cc-build.py                 # every C task in tools/tasks.json
@@ -181,7 +181,7 @@ REU"** runs the same chain (kernel → *Build dynamic tasks* including the C tas
 REU*), so a C change is compiled and seeded into the REU image by that flow. The plain
 *Build & Launch with REU* flow uses the existing image and does not rebuild tasks. On Linux
 and macOS the same PowerShell scripts run under `pwsh`; CI (`build.yml`) builds the pinned
-cc65 source tarball into `.tools/cc65`.
+GordonOS cc65 fork archive into `.tools/cc65`.
 
 Every C source — task sources, the runtime in `src/clib/` and C overlay sources — is
 compiled with the same optimisation flags, held in `CC_OPT` in `tools/cc-build.py`:
@@ -201,7 +201,7 @@ tests to call a runtime routine by name.
    source), `extraSources`, `origin`, `fsName`, `kind` (`com`, `tsk`, or `lib` for a
    C-built library), `dataSize`, `zpBase`/`zpLen`, `args` (only when `main` takes
    arguments), and optional `libraries`, `rerunnable` and `notEvictable`.
-2. `cl65 -t none -c` each source (`.com` gets `-DGOS_COM=1`; `"args": true` gets
+2. `cl65 -t gos -c` each source (`.com` gets `-DGOS_COM=1`; `"args": true` gets
    `-DGOS_ARGS=1`); assemble every runtime module and each shim as its own object. The
    generated `libc.s` supplies the absolute C-name aliases for the shared runtime entries.
 3. Link with `ld65` three times using a generated config, at `origin + 256`, `+$100` and
@@ -284,8 +284,8 @@ needs to bring its screen back after another task took the display.
 Build one, both or the whole tree, then seed the REU image:
 
 ```bash
-# Windows: $env:CC65_DIR='C:\tools\c64\cc65'   (or set vs64.cc65InstallDir once)
-# Linux/macOS: export CC65_DIR=/path/to/cc65   (or set vs64.cc65InstallDir once)
+# Windows: $env:CC65_DIR='C:\tools\c64\cc65\bin'   (or set vs64.cc65InstallDir once)
+# Linux/macOS: export CC65_DIR=/path/to/cc65GordonOS/bin   (or set vs64.cc65InstallDir once)
 python tools/cc-build.py --only hello        # compile the .com only
 python tools/cc-build.py --only ctsk         # compile the .tsk only
 python tools/cc-build.py                     # every C task
@@ -589,7 +589,7 @@ worker and kills it. The `gos_thread_*` declarations live in `<gos.h>`.
 | `include/gos.h` | hand-written runtime declarations: `gos_sys`, `gos_to_screen`/`gos_to_ascii`, `gos_data`, `gos_args`, `gos_argc`/`gos_argv`, `gos_thread_*` | - |
 | `include/gordonos_extra.h` | hand-written structs, constants and prototypes the generated header needs, including the `gos_ov_*` overlay helpers | — |
 
-cc65's `none.lib` is the libc: `string.h`, `ctype.h`, `stdlib.h` (`strtol`, `rand`, `qsort`,
+The fork's `gos.lib` (built from cc65's `none` runtime sources) is the libc: `string.h`, `ctype.h`, `stdlib.h` (`strtol`, `rand`, `qsort`,
 ...), `putchar`, `fgets`, `getchar` and the rest work unchanged. The runtime replaces the
 `_write`/`_read` hooks, `malloc`/`free` (cc65's heap needs a linker `HEAP` area a task has no
 room for), `crt0`/`initmainargs`, `printf`, `puts`, `malloc`/`free`, the buffer formatter
@@ -612,9 +612,9 @@ whole body, so `crt0` has no `zerobss` pass.
 The C text utilities (`more`, `manual`, `hex`, `grep`, `wc`, `sum`) live under `src/c/` and are built as `.com` commands through the same C toolchain.
 
 Across the <!-- BEGIN GENERATED:c.task_count -->28<!-- END GENERATED:c.task_count --> C tasks, the task binaries total
-<!-- BEGIN GENERATED:c.total_bytes -->71,965<!-- END GENERATED:c.total_bytes --> B
-(<!-- BEGIN GENERATED:c.code_bytes -->57,079<!-- END GENERATED:c.code_bytes --> B of code and
-<!-- BEGIN GENERATED:c.fixups -->3,831<!-- END GENERATED:c.fixups --> fixups).
+<!-- BEGIN GENERATED:c.total_bytes -->70,079<!-- END GENERATED:c.total_bytes --> B
+(<!-- BEGIN GENERATED:c.code_bytes -->55,761<!-- END GENERATED:c.code_bytes --> B of code and
+<!-- BEGIN GENERATED:c.fixups -->3,547<!-- END GENERATED:c.fixups --> fixups).
 
 ## The two stacks
 
@@ -671,7 +671,7 @@ stubs that are not table entries (`kSprite*`, `kSpriteV*`, `kOv*`, `kSid*`, `kIp
 `kLibHold`, `kJoyCall`, `kMouseCall`), the <!-- BEGIN GENERATED:lib.call_entries -->73<!-- END GENERATED:lib.call_entries --> library call rows and the 12 syscalls.
 
 **`src/clib/gos.spec` has a row for every one of the <!-- BEGIN GENERATED:gos.entries -->131<!-- END GENERATED:gos.entries --> kernel entries and 12 syscalls:
-<!-- BEGIN GENERATED:gos.alias -->26<!-- END GENERATED:gos.alias --> `alias`, <!-- BEGIN GENERATED:gos.shim -->97<!-- END GENERATED:gos.shim --> `shim`, <!-- BEGIN GENERATED:gos.unbound -->8<!-- END GENERATED:gos.unbound --> `unbound` (`kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`,
+<!-- BEGIN GENERATED:gos.alias -->25<!-- END GENERATED:gos.alias --> `alias`, <!-- BEGIN GENERATED:gos.shim -->98<!-- END GENERATED:gos.shim --> `shim`, <!-- BEGIN GENERATED:gos.unbound -->8<!-- END GENERATED:gos.unbound --> `unbound` (`kCrtPrintf`, `kCrtPuts`, `kCrtMalloc`, `kCrtFree`,
 `kCrtToScreen`, `kCrtToAscii`, `kCrtSys`, `kCrtScrCommon`, bound to `printf`, `puts`,
 `malloc`, `free`, `gos_to_screen`, `gos_to_ascii`, `gos_sys` and `_gos_scr_common` by
 `src/clib/libc.spec`).** An `alias` is an absolute symbol (`.export _kPrintChar :=

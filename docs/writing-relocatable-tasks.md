@@ -1746,7 +1746,7 @@ NMI-safe frame hook in [c-reference.md](c-reference.md)):
   "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
 ```
 
-- **`.c` extras** are compiled with `cl65 -t none -c`, like the main source. They see the
+- **`.c` extras** are compiled with `cl65 -t gos -c`, like the main source. They see the
   same include paths (`src/clib` and `src/clib/include`) and the same
   `GOS_COM`/`GOS_ARGS`/`GOS_ZP_*` defines.
 - **`.s` extras** are assembled by ca65 through `cl65 -c`; put `.export _name` in the
