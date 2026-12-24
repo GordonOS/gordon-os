@@ -1,8 +1,9 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
-Status: first target in progress. Setup complete; next step is the
-unmodified-fork compatibility probe (Section 6.1). Branch `cc65-fork` (off
-`main`, local only until a releasable step is ready for a PR). Fork repo is
+Status: first target in progress. Setup complete and the unmodified-fork
+compatibility probe (Section 6.1) passed for all C manifest entries; next
+step is stripping the fork (Section 4). Branch `cc65-fork` (off `main`, local
+only until a releasable step is ready for a PR). Fork repo is
 `GordonOS/cc65GordonOS`, cloned at `/home/gordon/gordonOS/cc65GordonOS`, branch
 `main`.
 
@@ -383,14 +384,23 @@ strip-induced changes and master-induced changes stay distinguishable.
 - Check map/label outputs still parse (`Segment list`, `Imports list`,
   `-Ln` label format) and `derive_fixups()` still accepts generated bodies.
 
+Probe result (unmodified fork at `7f4ff9c6c`): `make bin` and
+`make -C libsrc none` succeed; `cc-build.py --selftest` passes 30/30; `hello`
+and all 29 C manifest entries (tasks, `stdio` library, overlays) build with
+`--cc65 <fork>/bin`, including map/label parsing and `derive_fixups()`. No
+compile, link, map-format or fixup failures were found. Task binaries were
+written to `tasks-out/` for probing (untracked); runtime behaviour tests have
+not been run against the master-built binaries yet.
+
 Checklist:
 
-- [ ] Build the unmodified fork with `make bin lib`
-- [ ] Run `cc-build.py` probe on `hello`, `cgets`, `ctsk`, `cstring`
-- [ ] Run `cc-build.py` probe on `cfs`, `cfp`, `csprdm2`, `covl`, `cthread`
-- [ ] Run `cc-build.py` probe on the C text utilities
-- [ ] Record all compile/link/linker-map incompatibilities found
-- [ ] Verify map/label parsing and `derive_fixups()` on every probed task
+- [x] Build the unmodified fork with `make bin` and `make -C libsrc none`
+- [x] Run `cc-build.py` probe on `hello`, `cgets`, `ctsk`, `cstring`
+- [x] Run `cc-build.py` probe on `cfs`, `cfp`, `csprdm2`, `covl`, `cthread`
+- [x] Run `cc-build.py` probe on the C text utilities
+- [x] Run `cc-build.py` probe on all remaining C manifest entries (tasks, `stdio` lib)
+- [x] Record all compile/link/linker-map incompatibilities found (none)
+- [x] Verify map/label parsing and `derive_fixups()` on every probed task
 
 ### 6.2 Runtime / ABI compatibility
 
