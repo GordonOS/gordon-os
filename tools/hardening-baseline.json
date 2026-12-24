@@ -663,7 +663,7 @@
       "code_bytes": 2312,
       "code_pages": 10,
       "fixups": 140,
-      "live_pages": 30
+      "live_pages": 32
     },
     "hello": {
       "binary_bytes": 1510,
@@ -677,42 +677,49 @@
       "code_bytes": 2869,
       "code_pages": 12,
       "fixups": 170,
-      "live_pages": 32
+      "live_pages": 34
     },
     "manual": {
       "binary_bytes": 2077,
       "code_bytes": 1607,
       "code_pages": 7,
       "fixups": 106,
-      "live_pages": 27
+      "live_pages": 29
     },
     "more": {
       "binary_bytes": 2142,
       "code_bytes": 1668,
       "code_pages": 7,
       "fixups": 108,
-      "live_pages": 27
+      "live_pages": 29
+    },
+    "setpath": {
+      "binary_bytes": 7559,
+      "code_bytes": 6403,
+      "code_pages": 26,
+      "fixups": 449,
+      "live_pages": 56
     },
     "sum": {
       "binary_bytes": 2178,
       "code_bytes": 1706,
       "code_pages": 7,
       "fixups": 107,
-      "live_pages": 27
+      "live_pages": 29
     },
     "wc": {
       "binary_bytes": 2158,
       "code_bytes": 1682,
       "code_pages": 7,
       "fixups": 109,
-      "live_pages": 27
+      "live_pages": 29
     }
   },
   "c_totals": {
-    "binary_bytes": 57365,
-    "code_bytes": 44241,
-    "fixups": 3079,
-    "task_count": 27
+    "binary_bytes": 64924,
+    "code_bytes": 50644,
+    "fixups": 3528,
+    "task_count": 28
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
   "kernel": {
@@ -722,9 +729,9 @@
   },
   "libraries": {
     "dir": {
-      "code_bytes": 2790,
-      "code_headroom_bytes": 26,
-      "code_pages": 11,
+      "code_bytes": 3292,
+      "code_headroom_bytes": 36,
+      "code_pages": 13,
       "entries": [
         "kDirResolve",
         "kDirMkdir",
@@ -737,7 +744,7 @@
         "kDirRenamePath"
       ],
       "entry_count": 9,
-      "fixups": 105
+      "fixups": 151
     },
     "fp": {
       "code_bytes": 1969,

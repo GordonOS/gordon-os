@@ -15,11 +15,11 @@
    rmdir.com   r $022a
    cd.com      r $01f7
    pwd.com     r $020c
-   55 file(s) $b3efe6 free
+   56 file(s) $b3efe6 free
    />
 == fsinfo
    FS active  banks:$0100 size:$b3efe6
-   files:228 dirs:0 deleted:0
+   files:229 dirs:0 deleted:0
    />
 == hello a b
    fib(3) = 2

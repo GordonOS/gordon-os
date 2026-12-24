@@ -577,6 +577,10 @@ ftPthNormal:
     beq ftPthEol
     ldy ftLineLen
     bne ftPthAppend
+    cmp #' '
+    beq ftPthRead
+    cmp #$09
+    beq ftPthRead
     cmp #'#'
     beq ftPthComment
     cmp #'/'

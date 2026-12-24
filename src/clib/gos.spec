@@ -179,7 +179,7 @@ kCrtSys             unbound LIB_STDIO  C runtime C-ABI entry; bound to gos_sys b
 kCrtScrCommon       unbound LIB_STDIO  C runtime C-ABI entry; bound to _gos_scr_common by src/clib/libc.spec
 
 # --- dir.lib (lib 15, lazy; directory/path helpers) ---
-kDirResolve         unbound LIB_DIR  directory/path helper: resolve path to a directory slot (kArg/kArg+1 in, kArg+2/+3 slot out)
+kDirResolve         shim   LIB_DIR  unsigned char __fastcall__ kDirResolve(const char *path, unsigned *slot); /* 0 ok; slot = directory slot */
 kDirMkdir           unbound LIB_DIR  directory/path helper: create a directory at path
 kDirRmdir           unbound LIB_DIR  directory/path helper: remove an empty directory
 kDirGetCwd          unbound LIB_DIR  directory/path helper: current directory slot -> kArg+2/+3

@@ -214,6 +214,57 @@ foreach ($slot in $live.Keys) {
     $nameKeys[$key] = $slot
 }
 
+# path.cfg search-path file: validate syntax and count entries that resolve
+$pcSlot = -1
+foreach ($slot in $live.Keys) {
+    $it = $live[$slot]
+    if ($it.parent -eq 0 -and -not $it.isDir -and $it.name -eq 'path.cfg') { $pcSlot = $slot }
+}
+if ($pcSlot -lt 0) {
+    "path.cfg: absent"
+} else {
+    $pe = $DirBase + $pcSlot * $entrySize
+    $pOff = [int]$img[$pe + 17] + ([int]$img[$pe + 18] -shl 8) + ([int]$img[$pe + 19] -shl 16)
+    $pSize = [int]$img[$pe + 20] + ([int]$img[$pe + 21] -shl 8)
+    $pText = [Text.Encoding]::ASCII.GetString($img, $DataBase + $pOff, $pSize)
+    $pcEntries = 0
+    $pcResolved = 0
+    foreach ($raw in ($pText -split "`r?`n")) {
+        $line = $raw.Trim()
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        $badLine = ($line.Length -gt 31 -or $line.Contains(' ') -or $line.Contains('*') -or $line.Contains('?'))
+        $compList = @()
+        if (-not $badLine) {
+            $body = $line.TrimStart('/')
+            if ($body.Length -gt 0) {
+                $compList = @($body.Split('/'))
+                foreach ($c in $compList) {
+                    if ($c.Length -eq 0 -or $c.Length -gt 11 -or $c -eq '.' -or $c -eq '..') { $badLine = $true }
+                }
+            }
+        }
+        if ($badLine) {
+            $bad++
+            "  ! PATHCFG: bad entry '$line'"
+            continue
+        }
+        $pcEntries++
+        $parent = 0
+        $okRes = $true
+        foreach ($c in $compList) {
+            $hit = -1
+            foreach ($slot in $live.Keys) {
+                $it = $live[$slot]
+                if ($it.isDir -and $it.parent -eq $parent -and $it.name -eq $c) { $hit = $slot; break }
+            }
+            if ($hit -lt 0) { $okRes = $false; break }
+            $parent = $hit
+        }
+        if ($okRes) { $pcResolved++ }
+    }
+    "path.cfg: $pcEntries entries ($pcResolved resolve)"
+}
+
 "total entries: $count ($dirCount directories, $ro read-only, $hid hidden)"
 if ($gaps -gt 0) {
     # A gap is not proof of a bug: fscross.bin is placed at the next $10000 bank

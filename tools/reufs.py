@@ -127,6 +127,7 @@ F_HIDDEN = 0x20                  # flags bit 5: dir and BASIC's DIR leave it out
 F_DIR = 0x10                     # flags bit 4: directory entry
 FS_VERSION = 2
 FS_PATH_MAX = 31
+PATH_CFG_MAX = 128
 
 MAX_FILE = 0xFFFF
 
@@ -486,10 +487,13 @@ class ReuImage:
         return out
 
     def set_path_dirs(self, dirs):
-        """Write the root path.cfg, one directory per line."""
+        """Write the root path.cfg, one directory per line, padded to 128 bytes."""
         for d in dirs:
             self._resolve_dir(d)
         body = ("\n".join(dirs) + "\n") if dirs else "# path.cfg\n"
+        if len(body) > PATH_CFG_MAX:
+            raise FsError("path.cfg would exceed %d bytes" % PATH_CFG_MAX, 1)
+        body = body.ljust(PATH_CFG_MAX, " ")
         self.put("path.cfg", body.encode("ascii"), overwrite=True)
         return body
 

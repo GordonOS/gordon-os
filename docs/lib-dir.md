@@ -89,8 +89,9 @@ Error results return `C = 1` with a code in `kArg+6`:
 - **Output:** `C = 0`, record `[size lo, size hi, base lo, base mid, base hi]`;
   `C = 1` with error code (`8` if the name is a directory).
 - **Notes:** an explicit path must name a live file under its resolved parent.
-  A bare name checks the cwd child first, then falls back to the resident flat
-  lookup (v1 globally unique basenames make this equivalent to cwd-then-PATH).
+  A bare name checks the cwd child first, then searches the directories listed
+  in root `path.cfg` in order (missing/invalid entries ignored), then falls
+  back to the resident flat lookup for globally unique basenames.
 
 ## `kDirCreatePath` — create a file entry at a destination path
 
@@ -124,6 +125,8 @@ Error results return `C = 1` with a code in `kArg+6`:
   scan only children of the resolved parent.
 - `copy` calls `kDirOpenPath` for the source and `kDirCreatePath` for the
   destination; `rename` calls `kDirRenamePath`.
+- `setpath` uses `kDirResolve` and `kReuDirEntry` parent links to canonicalize
+  entries while editing root `path.cfg`.
 
 The shell's own command dispatch and runbatch lookup use the resident flat
 kReuFindFile scan, so globally unique bare names in folders remain runnable
@@ -133,6 +136,8 @@ from any current directory. Shell completion ignores directory entries.
 
 - Component names are 1-11 characters; the combined path buffer limit is the
   38-byte `cmdArgsBuf` (v1 target single-path maximum 31 characters).
+- Root `path.cfg` is padded to 128 bytes with spaces; entries beyond 128 bytes
+  are rejected by `setpath` (`? path full`).
 - Basenames are globally unique across the tree until a path-aware resident
   resolver replaces the flat lookup.
 - Root is slot 0 and cannot be removed or used as a mkdir target.

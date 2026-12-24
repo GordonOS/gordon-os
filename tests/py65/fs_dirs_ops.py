@@ -22,6 +22,9 @@ for line in open(os.path.join(ROOT, "tools", "assemble-tasks.sym"), encoding="ut
         TS.setdefault(m.group(1), int(m.group(2), 16))
 
 DIR = 5 * 65536 + 0x9000
+DATA_BASE = 5 * 65536 + 0xD000
+PATH_OFF = 0
+PATH_SIZE = 0
 ORIGIN = 0x5200
 PATHBUF = 0x7100
 PATHBUF2 = 0x7140
@@ -72,14 +75,30 @@ def make_entry(img, slot, name, flags=0, size=0, offset=0, parent=0):
 
 base_img = bytearray(open(os.path.join(ROOT, "reu", "REU.bin"), "rb").read())
 free = free_slots(base_img)
-assert len(free) >= 8, "need free directory slots"
+assert len(free) >= 11, "need free directory slots"
 MUSIC, SUB, SONG, ROOTF, RO, DEST = free[:6]
+P1, P2, DUP1, DUP2 = free[6:10]
 make_entry(base_img, MUSIC, "music", flags=0x10, parent=0)
 make_entry(base_img, SUB, "sub", flags=0x10, parent=MUSIC)
 make_entry(base_img, SONG, "song", size=8, offset=0x222, parent=MUSIC)
 make_entry(base_img, ROOTF, "rootf", size=16, offset=0x111, parent=0)
 make_entry(base_img, RO, "ro", flags=0x40, size=4, offset=0x333, parent=MUSIC)
 make_entry(base_img, DEST, "dest", flags=0x10, parent=0)
+make_entry(base_img, P1, "p1", flags=0x10, parent=0)
+make_entry(base_img, P2, "p2", flags=0x10, parent=0)
+make_entry(base_img, DUP1, "dup", size=4, offset=0x1111, parent=P1)
+make_entry(base_img, DUP2, "dup", size=4, offset=0x2222, parent=P2)
+# point the existing root path.cfg at our own data window
+for _slot in range(1, 512):
+    _b = slot_base(_slot)
+    if base_img[_b] & 0x80:
+        continue
+    if bytes(base_img[_b + 1:_b + 17]).rstrip(b" ") == enc("path.cfg"):
+        PATH_OFF = (base_img[_b + 17] | (base_img[_b + 18] << 8)
+                    | (base_img[_b + 19] << 16))
+        PATH_SIZE = base_img[_b + 20] | (base_img[_b + 21] << 8)
+        break
+assert PATH_SIZE > 0, "test image needs path.cfg" 
 
 lib = open(os.path.join(ROOT, "tasks-out", "temp", "dirlib.check.bin"), "rb").read()
 m = pk.Machine(prg, bytearray(base_img), ksym)
@@ -146,6 +165,45 @@ def find_slot(name, parent):
                 return s
     return None
 
+
+# --- path.cfg search in kDirOpenPath (cwd is still root) ---------------
+def set_pcfg(text):
+    data = text.encode("ascii")
+    data = (data + b" " * PATH_SIZE)[:PATH_SIZE]
+    for i, b in enumerate(data):
+        m.reu[DATA_BASE + PATH_OFF + i] = b
+
+def open_bare(name):
+    put_path(name)
+    m.poke(KPTR, REC & 0xFF, REC >> 8)
+    c = call("dirOpenPathEntry")
+    return c, bytes(m.mem[REC:REC + 5])
+
+set_pcfg("/p2\n/p1\n")
+c, rec = open_bare("dup")
+check("path.cfg order chooses the first listed directory",
+      not c and rec == bytes([4, 0, 0x22, 0x22, 0]),
+      "C=%d rec=%r" % (c, rec))
+set_pcfg("/p1\n/p2\n")
+c, rec = open_bare("dup")
+check("path.cfg order changes with the file order",
+      not c and rec == bytes([4, 0, 0x11, 0x11, 0]),
+      "C=%d rec=%r" % (c, rec))
+set_pcfg("p2\n")
+c, rec = open_bare("dup")
+check("relative path.cfg entries resolve from root",
+      not c and rec == bytes([4, 0, 0x22, 0x22, 0]),
+      "C=%d rec=%r" % (c, rec))
+set_pcfg("/missing\n/p2\n")
+c, rec = open_bare("dup")
+check("missing path.cfg directories are skipped",
+      not c and rec == bytes([4, 0, 0x22, 0x22, 0]),
+      "C=%d rec=%r" % (c, rec))
+set_pcfg("# comment\n")
+c, rec = open_bare("dup")
+check("empty/comment path.cfg falls back to the flat lookup",
+      not c and rec == bytes([4, 0, 0x11, 0x11, 0]),
+      "C=%d rec=%r" % (c, rec))
 
 # cwd = /music for the split tests (and the remaining tests below)
 put_path("/music")

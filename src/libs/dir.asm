@@ -1111,14 +1111,28 @@ dopFsOk:
 dopFind:
     jsr dirFindChildAny
     bcc dopFound
-    // not found under the parent: only a bare name may use the flat fallback
+    // not found under the parent: only a bare name may search PATH/fallback
     lda kArg+4
     cmp kArg
     bne dopNotFound
     lda kArg+5
     cmp kArg+1
     bne dopNotFound
-    jsr kReuFindFile
+    lda kArg+4
+    sta dirSaveLeaf
+    lda kArg+5
+    sta dirSaveLeaf+1
+    lda kArg
+    sta dirSavePath
+    lda kArg+1
+    sta dirSavePath+1
+    jsr dirSearchPath
+    bcc dopFill                 // found in a path.cfg directory
+    lda dirSavePath
+    sta kArg
+    lda dirSavePath+1
+    sta kArg+1
+    jsr kReuFindFile            // v1 unique-basename fallback
     bcs dopNotFound
     jmp dopFill
 dopNotFound:
@@ -1153,6 +1167,168 @@ dopFill:
     iny
     lda reuFsPtr+2
     sta (kPtr),y
+    clc
+    rts
+
+// ==========================================
+//  dirSearchPath -- search the root path.cfg directories for a bare leaf
+//  Input:  dirSaveLeaf = leaf name pointer; dirSavePath = original path ptr
+//          (restored by the caller); FS enabled; SEI held by the public entry.
+//  Output: C=0 found a file: reuFsRemain/+1 = size, reuFsPtr..+2 = offset;
+//          C=1 not found, path.cfg absent/empty, or all lines invalid.
+//  Reads path.cfg into the library's static buffer, then for each line:
+//  blank/# lines are skipped, a leading '/' is added when absent, ASCII
+//  lowercase letters become screen codes, and kDirResolve resolves the
+//  directory from root; a malformed or missing directory is ignored. The
+//  leaf is then searched as an exact child of that directory; directories
+//  with the same name are ignored (OpenPath only returns files).
+//  Clobbers A, X, Y, srcPtr, kArg, reuFs*, reuDirBuf/reuDirPage.
+// ==========================================
+dirSearchPath:
+    lda #<dirPathName
+    sta kArg
+    lda #>dirPathName
+    sta kArg+1
+    jsr kReuFindFile
+    bcs dspNotFound
+    lda reuFsRemain+1
+    beq dspSizeLo
+    lda #128
+    jmp dspSizeGot
+dspSizeLo:
+    lda reuFsRemain
+    beq dspNotFound             // empty path.cfg: root/cwd only
+    cmp #129
+    bcc dspSizeGot
+    lda #128
+dspSizeGot:
+    sta dirPathLen
+    lda kPtr
+    sta dirSaveKPtr
+    lda kPtr+1
+    sta dirSaveKPtr+1
+    lda #<dirPathBuf
+    sta kPtr
+    lda #>dirPathBuf
+    sta kPtr+1
+    lda dirPathLen
+    sta kArg+6
+    lda #0
+    sta kArg+7
+    jsr kReuDmaRange
+    lda dirSaveKPtr
+    sta kPtr
+    lda dirSaveKPtr+1
+    sta kPtr+1
+    lda #0
+    sta dirLinePos
+dspLoop:
+    lda dirLinePos
+    cmp dirPathLen
+    bcs dspNotFound
+    jsr dirSearchLine
+    bcs dspFound
+    jmp dspLoop
+dspFound:
+    clc
+    rts
+dspNotFound:
+    sec
+    rts
+
+// --- dirSearchLine -- parse and search one path.cfg line ---
+//  Output: C=1 found (reuFs* set), C=0 continue/end. Updates dirLinePos.
+dirSearchLine:
+    ldx dirLinePos
+dslLead:
+    cpx dirPathLen
+    bcs dslEndNo
+    lda dirPathBuf,x
+    cmp #' '
+    bne dslStart
+    inx
+    jmp dslLead
+dslEndNo:
+    stx dirLinePos
+    clc
+    rts
+dslStart:
+    cmp #$0A
+    beq dslSkipLine
+    cmp #$0D
+    beq dslSkipLine
+    cmp #'#'
+    beq dslSkipLine
+    ldy #0
+    cmp #'/'
+    beq dslCopy
+    lda #'/'                    // relative entries are rooted
+    sta dirLineBuf,y
+    iny
+dslCopy:
+    cpx dirPathLen
+    bcs dslCopyDone
+    lda dirPathBuf,x
+    beq dslCopyDone
+    cmp #$0A
+    beq dslCopyDone
+    cmp #$0D
+    beq dslCopyDone
+    cmp #$61
+    bcc dslConv
+    cmp #$7B
+    bcs dslConv
+    sec
+    sbc #$60                    // ASCII lower -> screen code
+dslConv:
+    cpy #31
+    bcs dslTooLong
+    sta dirLineBuf,y
+    iny
+    inx
+    jmp dslCopy
+dslTooLong:
+    stx dirLinePos
+    jmp dslAdvanceRest
+dslCopyDone:
+    cpy #1
+    beq dslSkipLine             // just the slash: no component
+    lda #0
+    sta dirLineBuf,y
+    stx dirLinePos
+    lda #<dirLineBuf
+    sta kArg
+    lda #>dirLineBuf
+    sta kArg+1
+    jsr dirResolve
+    bcs dslAdvanceRest
+    lda dirSaveLeaf
+    sta srcPtr
+    lda dirSaveLeaf+1
+    sta srcPtr+1
+    jsr dirFindChildAny
+    bcs dslAdvanceRest
+    lda kArg+7
+    and #REU_FS_F_DIR
+    bne dslAdvanceRest          // a directory is not an openable file
+    sec
+    rts
+dslSkipLine:
+    stx dirLinePos
+dslAdvanceRest:
+    ldy dirLinePos
+dslAdvLoop:
+    cpy dirPathLen
+    bcs dslAdvDone
+    lda dirPathBuf,y
+    iny
+    cmp #$0A
+    beq dslAdvDone
+    cmp #$0D
+    beq dslAdvDone
+    jmp dslAdvLoop
+dslAdvDone:
+    sty dirLinePos
     clc
     rts
 
@@ -1635,6 +1811,17 @@ drpRetErr:
     sec
     rts
 
+// --- path.cfg search scratch (shared; public entries hold SEI) ---
+dirPathBuf:   .fill 129, 0      // path.cfg content read from the root file
+dirPathLen:   .byte 0
+dirLinePos:   .byte 0
+dirLineBuf:   .fill 32, 0       // one screen-coded path line
+dirSaveLeaf:  .word 0
+dirSavePath:  .word 0
+dirSaveKPtr:  .word 0
+dirPathName:  .text "path.cfg"
+              .byte 0
+
 .label dlibEnd = *
 
-.assert "dir.lib fits 11 pages", (dlibEnd - dirCode) <= 2816 ? 1 : 0, 1
+.assert "dir.lib fits 13 pages", (dlibEnd - dirCode) <= 3328 ? 1 : 0, 1

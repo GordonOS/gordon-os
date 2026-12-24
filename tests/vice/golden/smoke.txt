@@ -27,7 +27,7 @@
    blink.com   r $0162
    keyrpt.com  r $0192
    speed.com   r $0212
-   fstest.com  r $07e4
+   fstest.com  r $07ec
    ipctest.com r $075c
    mtest.com   r $077d
    mouse.com   r $01e7
@@ -36,7 +36,7 @@
    rmdir.com   r $022a
    cd.com      r $01f7
    pwd.com     r $020c
-   55 file(s) $b3efe6 free
+   56 file(s) $b3efe6 free
    />
 == dir *.mus
    syncmod.mus w $009e
@@ -55,7 +55,7 @@
    />
 == fsinfo
    FS active  banks:$0100 size:$b3efe6
-   files:228 dirs:0 deleted:0
+   files:229 dirs:0 deleted:0
    />
 == run basic
    gordon basic (ehbasic) v1.5
@@ -99,13 +99,13 @@
    ? basic.msg is read-only
    />fsinfo
    FS active  banks:$0100 size:$b3efe6
-   files:228 dirs:0 deleted:0
+   files:229 dirs:0 deleted:0
    />run basic
    />
 == run sprdemo
 == shell after the F-key
    FS active  banks:$0100 size:$b3efe6
-   files:228 dirs:0 deleted:0
+   files:229 dirs:0 deleted:0
    />run basic
    />run sprdemo
    />

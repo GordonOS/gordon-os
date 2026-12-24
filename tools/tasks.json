@@ -423,6 +423,19 @@
       "args": true
     },
     {
+      "name": "setpath",
+      "source": "src/c/setpath.c",
+      "origin": "$5000",
+      "fsName": "setpath.com",
+      "kind": "com",
+      "lang": "c",
+      "dataSize": 128,
+      "zpBase": "$02",
+      "zpLen": "$50",
+      "args": true,
+      "note": "list, replace, add (+), remove (-) or clear the root path.cfg search path; entries canonicalized to existing rooted directories"
+    },
+    {
       "name": "dir",
       "source": "src/tasks/cmd/dir.asm",
       "origin": "$5000",

@@ -727,7 +727,7 @@ while alive — the eager ones its `libMask` names plus the lazy ones it loads �
 | `sprmult.lib` | 1,474 B | 6 | 62 B |
 | `overlay.lib` | 1,048 B | 5 | 232 B |
 | `stdio.lib` | 1,530 B | 6 | 6 B |
-| `dir.lib` | 2,790 B | 11 | 26 B |
+| `dir.lib` | 3,292 B | 13 | 36 B |
 <!-- END GENERATED:library.pool_table -->
 
 A task's live footprint is its own code plus whichever of these it holds while it runs — the

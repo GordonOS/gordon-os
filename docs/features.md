@@ -89,7 +89,7 @@ ordinary cc65 C and compiled on the host into the same relocatable binary as any
 task — every kernel entry, every library call row and every syscall is bound in C, the
 runtime converts ASCII to the screen's character set at the I/O edge, and a printing
 `hello` is 11 code pages with a hand-written 6502 `printf`. It supports every library and
-kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
+kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->28<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
 plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair of `sprdemo` clones; the guide is [c.md](c.md) and the complete language and API reference is
 [c-reference.md](c-reference.md); the C-versus-assembly speed/size case study and cc65
 optimisation notes are in [c-vs-assembly.md](c-vs-assembly.md). There is no compiler on the

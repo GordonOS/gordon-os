@@ -359,9 +359,20 @@ base**, so an image byte is `offset + $5D000` and a bank wraps at offsets ending
 Directory entries use flags bit 4 (`REU_FS_F_DIR = $10`): they have no data
 extent (`offset = 0`, `size = 0`), store their parent directory slot in bytes
 `+22..+23` (`0` = root), and leave `+24..+31` reserved zero. Component names
-remain 1-11 characters; `/` is the path separator and `.`/`..` are reserved.
+are 1-11 characters and cannot be stored as `.` or `..`; `/` is the path
+separator, and path resolution treats `.` as the current directory and `..` as
+its parent (root stays root) without storing virtual entries. `dir` lists
+virtual `.` and `..` rows for non-root directories.
+
 The search path is the root ASCII environment file `path.cfg` (one directory
-path per line; blank lines and `#` comments ignored), not a directory flag.
-The v1 explicit path limit is 31 characters. `tools/check-reu-fs.ps1` decodes
-the same directory and checks the image is internally consistent —
-`nextFreeOffset` equal to the highest extent of any entry, tombstones included.
+path per line; blank lines, `#` comments and padding spaces ignored),
+padded to 128 bytes with spaces so `setpath` can update it in place.
+`setpath` lists, replaces, adds, removes or clears entries (canonical rooted
+paths for existing directories). Bare-name reads in `dir.lib`'s
+`kDirOpenPath` check the cwd child first, then `path.cfg` directories in file
+order, then the flat unique-basename fallback; explicit paths bypass PATH.
+Mutations (`del`, `rename`, `copy` destination, `attrib`) resolve only cwd or
+explicit/rooted paths. The v1 explicit path limit is 31 characters.
+`tools/check-reu-fs.ps1` decodes the same directory and checks the image is
+internally consistent — `nextFreeOffset` equal to the highest extent of any
+entry, tombstones included — and validates `path.cfg` entries.

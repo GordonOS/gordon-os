@@ -25,6 +25,7 @@ mkdir <path>    create a directory
 rmdir <path>    remove an empty directory
 cd <path>       change the current directory
 pwd             print the current directory path
+setpath         show or edit path.cfg search path
 type <path>     stream a text file
 more <path>     page a text file (q quits)
 hex <path> [start [len]]  hex dump

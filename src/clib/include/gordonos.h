@@ -165,6 +165,7 @@ int __fastcall__ kIpcPick(unsigned char channel, void *dest); /* byte/length, or
 unsigned char kOvInit(void *block);
 unsigned char __fastcall__ kOvChange(unsigned char overlay, void *block);
 unsigned __fastcall__ kFpCall(unsigned char opcode); /* A = result/error, X = status (0 ok, 1 error) */
+unsigned char __fastcall__ kDirResolve(const char *path, unsigned *slot); /* 0 ok; slot = directory slot */
 unsigned char __fastcall__ kDirOpenPath(const char *path, gos_file_record *rec);
 
 #endif /* GORDONOS_H */

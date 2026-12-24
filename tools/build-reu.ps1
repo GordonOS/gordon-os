@@ -425,6 +425,7 @@ foreach ($bnr in $bnrFiles) {
 # The search path is plain ASCII, one directory path per line; missing
 # directories are ignored until the asset folders exist.
 $pathCfg = "/gordonos`n/music`n/pics`n/fonts`n/anim`n/prolog`n/basic`n/docs`n"
+$pathCfg = $pathCfg.PadRight(128, ' ')
 Seed-File "path.cfg" ([Text.Encoding]::ASCII.GetBytes($pathCfg))
 
 # --- seed every *.bas file from src/corpus/ ---

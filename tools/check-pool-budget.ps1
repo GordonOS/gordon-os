@@ -108,6 +108,7 @@ $LiveLazy = @{
     'pool'    = @('screen.lib', 'string.lib')
     'fsinfo'  = @('screen.lib', 'fsread.lib', 'string.lib')
     'alias'   = @('screen.lib', 'fsread.lib', 'fswrite.lib', 'stdio.lib')
+    'setpath' = @('screen.lib', 'fsread.lib', 'fswrite.lib', 'stdio.lib', 'dir.lib')  # path.cfg editor
     'ovltest' = @('screen.lib', 'overlay.lib')       # kShareScreen, then kOvInit at start-up
     # --- C tasks: the lazy libraries their own calls load ---
     'hello'   = @('screen.lib', 'stdio.lib')

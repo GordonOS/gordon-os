@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1579 total call sites** found across `src/`.
+- **1581 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -110,8 +110,8 @@ API surface this document is inventorying.
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
 | [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 50 | 11 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 37 | 20 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kReadKey`](#kreadkey) | `$E018` | 36 | 24 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 36 | 20 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 33 | 31 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 32 | 32 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
 | [`kBlinkReset`](#kblinkreset) | `$E0C0` | 31 | 20 | Erase the live blink cursor block at its saved position and force the next blink to redraw at the current cursor -- call after moving the cursor. |
@@ -127,8 +127,8 @@ API surface this document is inventorying.
 | [`kByteToDec`](#kbytetodec) | `$E02A` | 17 | 15 | Convert a byte (0-255) to 1-3 decimal digit characters at `(kPtr)`, not null-terminated; returns the digit count in Y. |
 | [`kGetCursor`](#kgetcursor) | `$E03F` | 17 | 11 | Read the current kernel cursor position into X (col) and Y (row). |
 | [`kReuFillC64`](#kreufillc64) | `$E06F` | 17 | 7 | Fill a C64 memory region with a constant byte (fixed REU source address, incrementing C64 address). |
+| [`kReuDmaRange`](#kreudmarange) | `$E116` | 16 | 14 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kMalloc`](#kmalloc) | `$E0AE` | 15 | 11 | Reserve A contiguous pool pages and return the page-aligned block address in `kPtr`; evicts a resident task and retries on a full pool rather than failing outright. |
-| [`kReuDmaRange`](#kreudmarange) | `$E116` | 15 | 13 | Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses. |
 | [`kSurfDisplayed`](#ksurfdisplayed) | `$E0BD` | 15 | 4 | Report whether a task's surface is the one currently shown on the VIC framebuffer, vs sitting in its REU slot in the background. |
 | [`kClearScreen`](#kclearscreen) | `$E000` | 14 | 6 | Fill the screen with spaces and home the cursor to (0,0). |
 | [`kBlitCharRev`](#kblitcharrev) | `$E0F0` | 12 | 2 | Like `kBlitChar` but reverse video -- a solid bar in the text colour with the glyph in bg0. |
@@ -443,6 +443,35 @@ DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer 
 | `src/tasks/dynamic/prolog-ovc.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 1 |
 
+### kReuFindFile
+
+``$E0BA`` — **37 calls** across 20 file(s)
+
+Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/dynamic/prolog-ovc.inc` | 6 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 5 |
+| `src/libs/dir.asm` | 2 |
+| `src/libs/fswrite.asm` | 2 |
+| `src/tasks/dynamic/bchdemo.asm` | 2 |
+| `src/tasks/dynamic/gortris.inc` | 2 |
+| `src/tasks/dynamic/grknoid.inc` | 2 |
+| `src/tasks/dynamic/hnydemo.asm` | 2 |
+| `src/tasks/dynamic/prolog-ovs.inc` | 2 |
+| `src/tasks/dynamic/sidplay.asm` | 2 |
+| `src/kernel/font-help.inc` | 1 |
+| `src/libs/fsread.asm` | 1 |
+| `src/libs/overlay.asm` | 1 |
+| `src/libs/sprite.asm` | 1 |
+| `src/tasks/cmd/setfont.inc` | 1 |
+| `src/tasks/dynamic/basic.asm` | 1 |
+| `src/tasks/dynamic/edit-store.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
+
 ### kReadKey
 
 ``$E018`` — **36 calls** across 24 file(s)
@@ -475,35 +504,6 @@ Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (us
 | `src/tasks/dynamic/sprdemo.inc` | 1 |
 | `src/tasks/dynamic/sprmult.inc` | 1 |
 | `src/tasks/dynamic/ticker.inc` | 1 |
-
-### kReuFindFile
-
-``$E0BA`` — **36 calls** across 20 file(s)
-
-Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/dynamic/prolog-ovc.inc` | 6 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 5 |
-| `src/libs/fswrite.asm` | 2 |
-| `src/tasks/dynamic/bchdemo.asm` | 2 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/grknoid.inc` | 2 |
-| `src/tasks/dynamic/hnydemo.asm` | 2 |
-| `src/tasks/dynamic/prolog-ovs.inc` | 2 |
-| `src/tasks/dynamic/sidplay.asm` | 2 |
-| `src/kernel/font-help.inc` | 1 |
-| `src/libs/dir.asm` | 1 |
-| `src/libs/fsread.asm` | 1 |
-| `src/libs/overlay.asm` | 1 |
-| `src/libs/sprite.asm` | 1 |
-| `src/tasks/cmd/setfont.inc` | 1 |
-| `src/tasks/dynamic/basic.asm` | 1 |
-| `src/tasks/dynamic/edit-store.inc` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
-| `src/tasks/dynamic/godzi.inc` | 1 |
-| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 
 ### kUnlockScreen
 
@@ -894,6 +894,29 @@ Fill a C64 memory region with a constant byte (fixed REU source address, increme
 | `src/tasks/dynamic/edit.inc` | 2 |
 | `src/kernel/screen-mgmt.inc` | 1 |
 
+### kReuDmaRange
+
+``$E116`` — **16 calls** across 14 file(s)
+
+Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses.
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/banner.inc` | 2 |
+| `src/tasks/dynamic/prolog-ovc.inc` | 2 |
+| `src/libs/dir.asm` | 1 |
+| `src/libs/fsread.asm` | 1 |
+| `src/libs/gfx.asm` | 1 |
+| `src/libs/sidplay.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+| `src/tasks/dynamic/bchdemo.asm` | 1 |
+| `src/tasks/dynamic/pan.inc` | 1 |
+| `src/tasks/dynamic/prolog-db.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovb2.inc` | 1 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
+| `src/tasks/dynamic/shell.inc` | 1 |
+| `src/tasks/dynamic/ticker.inc` | 1 |
+
 ### kMalloc
 
 ``$E0AE`` — **15 calls** across 11 file(s)
@@ -913,28 +936,6 @@ Reserve A contiguous pool pages and return the page-aligned block address in `kP
 | `src/tasks/dynamic/grknoid.inc` | 1 |
 | `src/tasks/dynamic/hnydemo.asm` | 1 |
 | `src/tasks/dynamic/musedit.inc` | 1 |
-
-### kReuDmaRange
-
-``$E116`` — **15 calls** across 13 file(s)
-
-Stream a file range from the REU to C64 memory given a 24-bit FS data offset, without hand-computing multi-bank addresses.
-
-| File | Calls |
-|---|---:|
-| `src/tasks/cmd/banner.inc` | 2 |
-| `src/tasks/dynamic/prolog-ovc.inc` | 2 |
-| `src/libs/fsread.asm` | 1 |
-| `src/libs/gfx.asm` | 1 |
-| `src/libs/sidplay.inc` | 1 |
-| `src/tasks/cmd/type.inc` | 1 |
-| `src/tasks/dynamic/bchdemo.asm` | 1 |
-| `src/tasks/dynamic/pan.inc` | 1 |
-| `src/tasks/dynamic/prolog-db.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovb2.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
-| `src/tasks/dynamic/shell.inc` | 1 |
-| `src/tasks/dynamic/ticker.inc` | 1 |
 
 ### kSurfDisplayed
 

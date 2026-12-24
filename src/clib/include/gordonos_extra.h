@@ -24,6 +24,7 @@ typedef struct {
     unsigned size;
     unsigned char flags;
     unsigned char base[3];
+    unsigned parent;
 } gos_dir_entry;
 
 /* What kReuFindFile returns. */
@@ -43,6 +44,7 @@ typedef struct {
 #define GOS_REU_FSPTR     ((unsigned char *)0x426A)
 #define GOS_REU_FSREMAIN  ((unsigned char *)0x426D)
 #define GOS_REU_FSNAME    ((unsigned char *)0x4274)
+#define GOS_REU_FS_ENABLED ((unsigned char *)0x4268)
 
 /* The frame counter the NMI publishes (src/tasks/kernel-data.inc). */
 #define GOS_FRAME_COUNT   ((volatile unsigned char *)0xCFFF)

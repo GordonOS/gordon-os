@@ -34,7 +34,7 @@ Other commands are `.com` tasks on the REU FS; the shell loads the first word,
 waits for it to finish, then prompts again. Examples: `ps`, `dir`, `time`,
 `kill`, `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum`, `attrib`,
 `compact`, `crash`, `poolchk`, `fstest`, `ipctest`, `ws`, the directory
-commands `mkdir`, `rmdir`, `cd` and `pwd`, and the moved shell commands `pool`,
+commands `mkdir`, `rmdir`, `cd`, `pwd` and `setpath`, and the moved shell commands `pool`,
 `fsinfo` and `alias`. `pool` shows pool pages, allocation rows and totals.
 `mkdir <path>` creates a directory, `rmdir <path>` removes an empty one,
 `cd <path>` changes the current directory and `pwd` prints its path from the
@@ -50,8 +50,12 @@ paths too and resolve bare names through the cwd and unique-basename fallback.
 `del` refuses directories (`rmdir` removes empty ones), `copy`
 refuses a directory source, and `rename` can move files and directories between
 existing parents (refusing duplicate names, read-only entries and moving a
-directory into itself or a descendant). See [lib-dir.md](lib-dir.md) for the
-directory library and path rules.
+directory into itself or a descendant). `setpath` shows the search path, or
+replaces it with directories (`setpath <dir> ...`), adds (`setpath + <dir>`),
+removes (`setpath - <dir>`) or clears it (`setpath clear`); entries are
+canonicalized rooted paths stored in root `path.cfg`, and bare read lookups
+check the cwd, then those directories in order, then the unique-basename
+fallback. See [lib-dir.md](lib-dir.md) for the directory library and path rules.
 
 Commands display their output on the shell's shared screen. Missing external
 commands report `? no fs or not found` and return to the prompt.
