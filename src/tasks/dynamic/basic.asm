@@ -164,6 +164,7 @@ basicWorkOk:
     sec
     jsr kReuDirPageDma           // write
     cli
+    jsr bsEnsureDir              // find/create the /basic folder for .bas files
     //  BASIC is single-instance, so reuse fioBuf as the executing-line
     //  cache instead of spending a pool page that filesys.lib needs.
     ldy #5
@@ -589,6 +590,28 @@ bsSvName:
     beq   bsDirFull           // 2 = dir full
     jmp   bsBadName           // 3/4/5/other
 bsSvCreated:
+    // Put the new entry under /basic: kReuFindFile leaves its page in
+    // reuDirBuf and its offset in Y, so patch the parent bytes there.
+    lda   #<bsNameBuf
+    sta   kArg
+    lda   #>bsNameBuf
+    sta   kArg+1
+    sei
+    jsr   kReuFindFile
+    bcs   bsSvNoParent
+    pha
+    lda   bsBasicSlot
+    sta   reuDirBuf+22,y
+    lda   bsBasicSlot+1
+    sta   reuDirBuf+23,y
+    pla
+    sec
+    jsr   kReuDirPageDma
+    cli
+    jmp   bsSvSetRec
+bsSvNoParent:
+    cli
+bsSvSetRec:
     lda   #<bsNameBuf
     sta   kArg
     lda   #>bsNameBuf
@@ -701,6 +724,17 @@ bsLen:
     .byte 0
 bsBas:
     .text ".bas"
+bsBasicSlot:
+    .word 0
+bsFreeSlot:
+    .word 0
+bsScanPage:
+    .byte 0
+bsScanIdx:
+    .byte 0
+bsBasicName:
+    .text "basic"
+    .byte 0
 
 // ==========================================
 //  LOAD "name" -- import program from REU FS ("name.bas")
@@ -1372,6 +1406,188 @@ gxDoPen3:
     jsr gxNum                 // colour
     tya
     jmp kFillColorRam         // fill all 1000 colour-RAM slots with c
+
+// --- bsEnsureDir -- find the root directory "basic", creating it if absent ---
+//  Outcome: bsBasicSlot = its slot (0 when it could not be found/created).
+//  Scans the directory pages directly so BASIC needs no dir.lib.
+bsEnsureDir:
+    lda   #0
+    sta   bsScanPage
+    sta   bsBasicSlot
+    sta   bsBasicSlot+1
+    sta   bsFreeSlot
+    sta   bsFreeSlot+1
+besPage:
+    lda   bsScanPage
+    cmp   #64
+    bcc   besPageGo
+    jmp   besMissing
+besPageGo:
+    sei
+    clc
+    jsr   kReuDirPageDma
+    lda   #0
+    sta   bsScanIdx
+besEntry:
+    lda   bsScanIdx
+    cmp   #8
+    bcc   besEntryOk
+    jmp   besPageNext
+besEntryOk:
+    cmp   #0
+    bne   besChkSlot
+    lda   bsScanPage
+    beq   besNextJ
+besChkSlot:
+    lda   bsScanIdx
+    asl
+    asl
+    asl
+    asl
+    asl
+    tax
+    lda   reuDirBuf,x
+    bmi   besNextJ
+    bne   besLive
+    lda   reuDirBuf+20,x
+    ora   reuDirBuf+21,x
+    bne   besLive
+    lda   bsFreeSlot
+    ora   bsFreeSlot+1
+    bne   besNextJ
+    lda   bsScanPage
+    asl
+    asl
+    asl
+    ora   bsScanIdx
+    sta   bsFreeSlot
+    lda   bsScanPage
+    lsr
+    lsr
+    lsr
+    lsr
+    lsr
+    sta   bsFreeSlot+1
+    jmp   besEntryNext
+besNextJ:
+    jmp   besEntryNext
+besLive:
+    lda   reuDirBuf,x
+    and   #REU_FS_F_DIR
+    beq   besNextJ
+    lda   reuDirBuf+22,x
+    ora   reuDirBuf+23,x
+    bne   besNextJ
+    ldy   #0
+besCmpName:
+    lda   bsBasicName,y
+    beq   besPadInit
+    cmp   reuDirBuf+1,x
+    bne   besNextJ
+    inx
+    iny
+    jmp   besCmpName
+besPadInit:
+    ldy   #11
+besPad:
+    lda   reuDirBuf+1,x
+    cmp   #$20
+    bne   besNextJ
+    inx
+    dey
+    bne   besPad
+    lda   bsScanPage
+    asl
+    asl
+    asl
+    ora   bsScanIdx
+    sta   bsBasicSlot
+    lda   bsScanPage
+    lsr
+    lsr
+    lsr
+    lsr
+    lsr
+    sta   bsBasicSlot+1
+    cli
+    rts
+besEntryNext:
+    inc   bsScanIdx
+    jmp   besEntry
+besPageNext:
+    cli
+    inc   bsScanPage
+    jmp   besPage
+besMissing:
+    lda   bsFreeSlot
+    ora   bsFreeSlot+1
+    bne   besCreate
+    rts
+besCreate:
+    lda   bsFreeSlot
+    lsr
+    lsr
+    lsr
+    ldx   bsFreeSlot+1
+    beq   besPgOk
+    ora   #32
+besPgOk:
+    sei
+    clc
+    jsr   kReuDirPageDma
+    lda   bsFreeSlot
+    and   #7
+    asl
+    asl
+    asl
+    asl
+    asl
+    tax
+    lda   #REU_FS_F_DIR
+    sta   reuDirBuf,x
+    inx
+    ldy   #0
+besNameCp:
+    lda   bsBasicName,y
+    beq   besNamePad
+    sta   reuDirBuf,x
+    inx
+    iny
+    jmp   besNameCp
+besNamePad:
+    lda   #$20
+besPadLp:
+    cpy   #16
+    bcs   besZero
+    sta   reuDirBuf,x
+    inx
+    iny
+    jmp   besPadLp
+besZero:
+    lda   #0
+    ldy   #15
+besZeroLp:
+    sta   reuDirBuf,x
+    inx
+    dey
+    bne   besZeroLp
+    lda   bsFreeSlot
+    lsr
+    lsr
+    lsr
+    ldx   bsFreeSlot+1
+    beq   besPg2
+    ora   #32
+besPg2:
+    sec
+    jsr   kReuDirPageDma
+    cli
+    lda   bsFreeSlot
+    sta   bsBasicSlot
+    lda   bsFreeSlot+1
+    sta   bsBasicSlot+1
+    rts
+
 
 // End of code body -- ram_base is pinned in ehbasic.asm.
 ehbasic_end:

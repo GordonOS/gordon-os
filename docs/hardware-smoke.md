@@ -34,15 +34,15 @@ Record the following for every run so a failure can be tied to a configuration:
 - [ ] Boot reaches the `gordonOS v1.2pr` banner and `shell ?1?` prompt.
 - [ ] `ver`, `help`, `me`, `fsinfo`, `ps` and `pool` print their expected
       output; `ps` shows the shell as task 01 and no stale task rows.
-- [ ] `dir` and `dir *.com` list the seeded files and end with
+- [ ] `dir` lists the root folders and `dir /gordonos *.com` lists the seeded commands and ends with
       `40 file(s) $b3efe6 free` (the VICE golden figures).
 - [ ] Cursor blink and key repeat feel stable; `blink` / `keyrpt` still change
       them at runtime. (`speed` changes the kernel's timing derivation.)
 
 ## 2. Filesystem and persistence
 
-- [ ] `dir`, `dir *.mus`, `attrib basic.msg`, `type buildid` work from the shell.
-- [ ] Read-only protection holds: `del basic.msg` refuses with
+- [ ] `dir`, `dir /music *.mus`, `attrib /gordonos/basic.msg`, `type buildid` work from the shell.
+- [ ] Read-only protection holds: `del /gordonos/basic.msg` refuses with
       `? basic.msg is read-only`.
 - [ ] Save/load round trip: create or edit a file (for example `run musedit`,
       or save a picture from `grpaint`), reboot/reset, and confirm the file is

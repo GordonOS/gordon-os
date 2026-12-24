@@ -8,7 +8,7 @@
    />ver
    gordonOS v1.2pr
    />
-== dir *.com
+== dir /gordonos *.com
    mouse.com   r $01e7
    ovltest.com r $06d3
    mkdir.com   r $0229
@@ -19,7 +19,7 @@
    />
 == fsinfo
    FS active  banks:$0100 size:$b3efe6
-   files:229 dirs:0 deleted:0
+   files:229 dirs:8 deleted:0
    />
 == hello a b
    fib(3) = 2

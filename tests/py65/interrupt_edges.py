@@ -60,10 +60,10 @@ for want_i in (False, True):
             ("corrupt library", None, "corrupt", True)):
         m = machine()
         if prepared == "tombstone":
-            slot = ReuImage(os.path.join(ROOT, "reu", "REU.bin")).find("time.lib").slot
+            slot = ReuImage(os.path.join(ROOT, "reu", "REU.bin")).find("/gordonos/time.lib").slot
             m.reu[DIR_BASE + slot * 32] |= 0x80
         elif prepared == "corrupt":
-            e = ReuImage(os.path.join(ROOT, "reu", "REU.bin")).find("time.lib")
+            e = ReuImage(os.path.join(ROOT, "reu", "REU.bin")).find("/gordonos/time.lib")
             m.reu[0x05D000 + e.offset] ^= 0xFF
         p_out = call(m, sym["libLoad"], a=0, p=p_in)
         check("libLoad %s keeps caller I=%d (C=%d)"

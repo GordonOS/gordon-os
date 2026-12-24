@@ -1829,7 +1829,7 @@ Fill a REU memory region with a constant byte. Uses the REU's fixed-C64-address 
 
 ## REU Filesystem (Storage)
 
-> Flat filesystem on the REU. Files are named blocks of C64 memory saved to/persisted from REU. Root directory only (no subdirectories). **24-bit offsets:** directory = 512 × 32-byte entries at bank 5 `$9000-$CFFF` (16 KB); the data region starts at bank 5 `$D000` and spans banks 5+ with automatic bank-crossing DMA. Capacity is 24-bit — `$3000 + (totalBanks − 14) × $10000` = `$F23000` at 256 banks (≈ 15.1 MB). File *size* stays 16-bit (≤ `$FFFF`).
+> Filesystem with directories on the REU. Files are named blocks of C64 memory saved to/persisted from REU; entries carry flags (deleted/read-only/hidden/`DIR`) and a parent slot, with path/cwd/PATH helpers in the lazy `dir.lib` (`docs/lib-dir.md`). **24-bit offsets:** directory = 512 × 32-byte entries at bank 5 `$9000-$CFFF` (16 KB, shared by files and directories); the data region starts at bank 5 `$D000` and spans banks 5+ with automatic bank-crossing DMA. Capacity is 24-bit — `$3000 + (totalBanks − 14) × $10000` = `$F23000` at 256 banks (≈ 15.1 MB). File *size* stays 16-bit (≤ `$FFFF`).
 >
 > ⚠️ **Lazy lib calls** — `kReuFormat`/`kReuSave`/`kReuDelete`/`kReuRename`/
 > `kReuCreate`/`kReuWriteAt` are jump entries that cold-load `fswrite.lib`

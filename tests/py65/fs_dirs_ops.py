@@ -1,7 +1,7 @@
 """py65: dir.lib path split/open/create/rename helpers.
 
 Loads the check-variant dir.lib on the built kernel with a synthetic v2 image
-containing /music, /music/sub and files, then exercises kDirSplit,
+containing /tmus, /tmus/tsub and files, then exercises kDirSplit,
 kDirOpenPath, kDirCreatePath and kDirRenamePath (parent-aware create, cross
 directory moves, cycle/read-only/duplicate refusals).
 """
@@ -78,8 +78,8 @@ free = free_slots(base_img)
 assert len(free) >= 11, "need free directory slots"
 MUSIC, SUB, SONG, ROOTF, RO, DEST = free[:6]
 P1, P2, DUP1, DUP2 = free[6:10]
-make_entry(base_img, MUSIC, "music", flags=0x10, parent=0)
-make_entry(base_img, SUB, "sub", flags=0x10, parent=MUSIC)
+make_entry(base_img, MUSIC, "tmus", flags=0x10, parent=0)
+make_entry(base_img, SUB, "tsub", flags=0x10, parent=MUSIC)
 make_entry(base_img, SONG, "song", size=8, offset=0x222, parent=MUSIC)
 make_entry(base_img, ROOTF, "rootf", size=16, offset=0x111, parent=0)
 make_entry(base_img, RO, "ro", flags=0x40, size=4, offset=0x333, parent=MUSIC)
@@ -205,29 +205,29 @@ check("empty/comment path.cfg falls back to the flat lookup",
       not c and rec == bytes([4, 0, 0x11, 0x11, 0]),
       "C=%d rec=%r" % (c, rec))
 
-# cwd = /music for the split tests (and the remaining tests below)
-put_path("/music")
+# cwd = /tmus for the split tests (and the remaining tests below)
+put_path("/tmus")
 call("dirSetCwdEntry")
 
 # --- split -----------------------------------------------------------------
 put_path("song")
 c = call("dirSplitEntry")
-check("split bare name from /music uses cwd as parent",
+check("split bare name from /tmus uses cwd as parent",
       not c and rd16(KARG + 2) == MUSIC and cstr(rd16(KARG + 4)) == enc("song"),
       "C=%d parent=%d leaf=%r" % (c, rd16(KARG + 2), cstr(rd16(KARG + 4))))
-put_path("/music/song")
+put_path("/tmus/song")
 c = call("dirSplitEntry")
-check("split rooted /music/song",
+check("split rooted /tmus/song",
       not c and rd16(KARG + 2) == MUSIC and cstr(rd16(KARG + 4)) == enc("song"),
       "C=%d parent=%d leaf=%r" % (c, rd16(KARG + 2), cstr(rd16(KARG + 4))))
 check("...and the separator is restored in the caller's token",
-      cstr(PATHBUF) == enc("/music/song"))
+      cstr(PATHBUF) == enc("/tmus/song"))
 put_path("/song")
 c = call("dirSplitEntry")
 check("split /song resolves root as parent",
       not c and rd16(KARG + 2) == 0 and cstr(rd16(KARG + 4)) == enc("song"),
       "C=%d parent=%d leaf=%r" % (c, rd16(KARG + 2), cstr(rd16(KARG + 4))))
-put_path("sub/*")
+put_path("tsub/*")
 c = call("dirSplitEntry")
 check("split allows a wildcard in the leaf",
       not c and rd16(KARG + 2) == SUB and cstr(rd16(KARG + 4)) == enc("*"),
@@ -261,9 +261,9 @@ check("split rejects '..' as a file leaf (code 0)", c and rd_arg(6) == 0,
 
 # --- open path -------------------------------------------------------------
 m.poke(KPTR, REC & 0xFF, REC >> 8)
-put_path("/music/song")
+put_path("/tmus/song")
 c = call("dirOpenPathEntry")
-check("open explicit /music/song returns its record",
+check("open explicit /tmus/song returns its record",
       not c and bytes(m.mem[REC:REC + 5]) == bytes([8, 0, 0x22, 0x02, 0]),
       "C=%d rec=%r err=%d" % (c, bytes(m.mem[REC:REC + 5]), rd_arg(6)))
 put_path("song")
@@ -283,11 +283,11 @@ c = call("dirOpenPathEntry")
 check("open ../rootf resolves through the parent",
       not c and bytes(m.mem[REC:REC + 5]) == bytes([16, 0, 0x11, 0x01, 0]),
       "C=%d rec=%r" % (c, bytes(m.mem[REC:REC + 5])))
-put_path("/music")
+put_path("/tmus")
 m.poke(KPTR, REC & 0xFF, REC >> 8)
 c = call("dirOpenPathEntry")
 check("open directory reports code 8", c and rd_arg(6) == 8, "C=%d err=%d" % (c, rd_arg(6)))
-put_path("/music/missing")
+put_path("/tmus/missing")
 c = call("dirOpenPathEntry")
 check("open missing reports code 1", c and rd_arg(6) == 1, "C=%d err=%d" % (c, rd_arg(6)))
 put_path("so*")
@@ -323,11 +323,11 @@ wr_arg(2, 4)
 m.poke(KPTR, REC & 0xFF, REC >> 8)
 c = call("dirCreatePathEntry")
 check("create-path duplicate reports code 2", c and rd_arg(6) == 2, "C=%d err=%d" % (c, rd_arg(6)))
-put_path("sub")
+put_path("tsub")
 m.poke(KPTR, REC & 0xFF, REC >> 8)
 c = call("dirCreatePathEntry")
 check("create-path refuses a directory's name (code 2)", c and rd_arg(6) == 2, "C=%d err=%d" % (c, rd_arg(6)))
-put_path("sub/child")
+put_path("tsub/child")
 wr_arg(2, 6)
 m.poke(KPTR, REC & 0xFF, REC >> 8)
 c = call("dirCreatePathEntry")
@@ -362,7 +362,7 @@ check("rename same directory", not c, "C=%d err=%d" % (c, rd_arg(6)))
 check("...the same slot now has the new name",
       find_slot("renamed", MUSIC) == newslot and find_slot("newf", MUSIC) is None)
 put_path("renamed")
-put_buf("/music/sub/moved", PATHBUF2)
+put_buf("/tmus/tsub/moved", PATHBUF2)
 wr_arg(2, PATHBUF2 & 0xFF)
 wr_arg(3, PATHBUF2 >> 8)
 c = call("dirRenamePathEntry")
@@ -370,16 +370,16 @@ check("rename moves a file to another directory", not c, "C=%d err=%d" % (c, rd_
 check("...with its slot kept and parent updated",
       find_slot("moved", SUB) == newslot and m.reu[slot_base(newslot) + 22] == (SUB & 0xFF)
       and m.reu[slot_base(newslot) + 23] == (SUB >> 8))
-put_path("sub")
-put_buf("/music/sub/inner", PATHBUF2)
+put_path("tsub")
+put_buf("/tmus/tsub/inner", PATHBUF2)
 wr_arg(2, PATHBUF2 & 0xFF)
 wr_arg(3, PATHBUF2 >> 8)
 c = call("dirRenamePathEntry")
 check("moving a directory into its descendant reports code 10",
       c and rd_arg(6) == 10, "C=%d err=%d" % (c, rd_arg(6)))
 check("...and the directory is unchanged", find_slot("inner", SUB) is None and entry(SUB)[0] == 0x10)
-put_path("sub")
-put_buf("/music/sub/sub", PATHBUF2)
+put_path("tsub")
+put_buf("/tmus/tsub/tsub", PATHBUF2)
 wr_arg(2, PATHBUF2 & 0xFF)
 wr_arg(3, PATHBUF2 >> 8)
 c = call("dirRenamePathEntry")
@@ -409,16 +409,16 @@ wr_arg(2, PATHBUF2 & 0xFF)
 wr_arg(3, PATHBUF2 >> 8)
 c = call("dirRenamePathEntry")
 check("rename rejects wildcards (code 0)", c and rd_arg(6) == 0, "C=%d err=%d" % (c, rd_arg(6)))
-put_path("sub")
-put_buf("/dest/sub", PATHBUF2)
+put_path("tsub")
+put_buf("/dest/tsub", PATHBUF2)
 wr_arg(2, PATHBUF2 & 0xFF)
 wr_arg(3, PATHBUF2 >> 8)
 c = call("dirRenamePathEntry")
 check("moving a directory to another parent works", not c, "C=%d err=%d" % (c, rd_arg(6)))
 check("...and its children still point at the same slot",
-      find_slot("sub", DEST) == SUB and find_slot("moved", SUB) == newslot)
-# same-path rename via the full path (sub now lives at /dest/sub)
-put_path("/dest/sub/moved")
+      find_slot("tsub", DEST) == SUB and find_slot("moved", SUB) == newslot)
+# same-path rename via the full path (tsub now lives at /dest/tsub)
+put_path("/dest/tsub/moved")
 wr_arg(2, PATHBUF & 0xFF)
 wr_arg(3, PATHBUF >> 8)
 c = call("dirRenamePathEntry")

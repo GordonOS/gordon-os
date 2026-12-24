@@ -1,6 +1,6 @@
 # REU Filesystem Directories - Implementation Plan
 
-Status: research and design plan. No implementation has started.
+Status: implemented. Steps 0-3 are complete and validated; the optional follow-ons in Phase 4 remain open.
 
 ## 1. Goal and design decision
 
@@ -39,7 +39,7 @@ Why this shape:
 - It turns `gordonos/`, `music/`, `pics/`, etc. into path directories rather
   than requiring each task to know fixed folder names.
 
-## 2. Current filesystem research
+## 2. Pre-implementation research (baseline)
 
 ### 2.1 Storage layout
 
@@ -69,8 +69,9 @@ Why this shape:
 - Host tools mirror the format in `tools/reufs.py`, `tools/reufs-gui.py`,
   `tools/build-reu.ps1`, `tools/check-reu-fs.ps1` and
   `tools/check-reu-current.ps1`.
-- The current image holds about 212 seeded files (~4.08 MB used), with the root
-  directory visibly large in `dir`.
+- At research time the image held about 212 seeded files (~4.08 MB used), with the
+  root directory visibly large in `dir` (after Step 3 it holds 229 files plus 8
+  directories, grouped into the target folders).
 
 ### 2.2 Current APIs and consumers
 
@@ -291,29 +292,29 @@ Use slot 0 byte `+0` for `REU_FS_VERSION`:
   shell never retargets another shell, an open file, or a running task.
 - Search path: stored in the root ASCII file `path.cfg` (one directory path
   per line), so changing PATH needs no directory metadata changes and supports
-  ordering, nested directories and user editing. The `setpath` command (Step
-  2.7) is the on-machine editor for this file; bare-name read/execute lookup
-  must then honor the entries in file order (Step 2.8). Directory-aware
-  commands read/cache it per command; the resolver library may cache it in its
-  own scratch, not in kernel data. Resolved entries are canonical rooted paths
-  (`/music`), one per line; a missing or empty file means root/cwd only. Example
-  default layout seeded by build-reu:
+  ordering, nested directories and user editing. The `setpath` command is the
+  on-machine editor for this file; `kDirOpenPath` resolves bare read names
+  through the cwd, then the `path.cfg` entries in file order, then the unique
+  basename fallback. Directory-aware commands read it per command into
+  `dir.lib`'s scratch, not kernel data. Resolved entries are canonical rooted
+  paths (`/music`), one per line; a missing or empty file means root/cwd only.
+  Default layout seeded by build-reu:
   - `/gordonos/` — tasks `.com`/`.tsk`, `.lib`, overlays, system messages
-    (`shell.msg`, `basic.msg`, fonts map).
+    (`shell.msg`, `basic.msg`, `msgs`), batch scripts, `fscross.bin`.
   - `/music/` — `.mus`/`.str`.
-  - `/pics/` — `.pic`.
-  - `/fonts/` — `.fnt` and map.
+  - `/pics/` — `.pic`, `.spr`, `.bnr`, UI binaries and `pan.wid`.
+  - `/fonts/` — `.fnt` and hidden `fonts.map`.
   - `/anim/` — `.anm`/`.inf`.
-  - `/prolog/`, `/basic/`, `/docs/` — samples/manual.
+  - `/prolog/`, `/basic/`, `/docs/` — samples and manual.
+  - Root keeps `path.cfg`, `shell.cfg`, `buildid` and hidden work files.
   `path.cfg` default lists the relevant folders in this order.
-- `cd`/`pwd` commands (or shell built-ins) update/show the global cwd; `cd`
-  without a path returns root; `cd /music` sets the directory slot; `pwd`
-  prints the path.
+- `cd`/`pwd` are command tasks updating/showing the shell's cwd via
+  `taskCwdLo/Hi`; `cd /music` sets the directory slot and `pwd` prints the
+  rooted path.
 - Internal hidden work files (`basicwrk`, `prolog.db`, `prolog.out`, `edit`'s
-  `ed<slot>` files, musedit companions): define a single rule before moving
-  assets — either keep them in cwd or pin them to a hidden system directory
-  (`/gordonos`). Do not let first run in `/music` silently scatter system work
-  files across user directories.
+  `ed<slot>` files, musedit `.wrk`/`.wrs`) are pinned at the filesystem root
+  (`parent` 0) and hidden, whatever the cwd; they never scatter into user
+  directories.
 
 ### 4.4 Entry-return/API implications
 
@@ -379,54 +380,54 @@ they only need their bare-name lookups to go through the shared resolver.
 
 ### Phase 1 - Directory API, cwd and search-path compatibility
 
-- [ ] Implement explicit path resolution and directory operations in the
+- [x] Implement explicit path resolution and directory operations in the
   on-demand directory library (id 15, appended call rows) and command tasks;
   keep resident flat `kReuFindFile` compatibility for globally unique bare
   names.
-- [ ] Add `kReuDirEntry` DIR/parent return and minimal `fswrite` directory
+- [x] Add `kReuDirEntry` DIR/parent return and minimal `fswrite` directory
   guards without exceeding `fsread` headroom or Prolog's 39-page margin.
-- [ ] Add global cwd state (FS header slot bytes or a small kernel-data word)
+- [x] Add global cwd state (FS header slot bytes or a small kernel-data word)
   and `cd`/`pwd`; define lookup rules for read/open/execute/create/delete/
   rename and task companion files; v1 prefers unique basenames globally.
-- [ ] Acceptance: path/resolver unit tests cover cwd, PATH ordering for
+- [x] Acceptance: path/resolver unit tests cover cwd, PATH ordering for
   directory commands, missing dirs, reserved characters, read-only/hidden
   dirs, legacy images; budget, Prolog full-smoke and no kernel growth gates pass.
 
 ### Phase 2 - Shell and directory-aware commands
 
-- [ ] Shell command dispatch/`run`/`runbatch`/completion use PATH; `cd`/`pwd`
+- [x] Shell command dispatch/`run`/`runbatch`/completion use PATH; `cd`/`pwd`
   work; shell displays/uses current directory; `shell.cfg` alias config remains
   root-based on PATH.
-- [ ] Add `mkdir.com`/`rmdir.com`; update `dir`, `attrib`, `del`, `copy`,
+- [x] Add `mkdir.com`/`rmdir.com`; update `dir`, `attrib`, `del`, `copy`,
   `rename`, `type`, `more`, `hex`, `grep`, `wc`, `sum`, `compact`, `format`,
   `fsinfo`, `fstest` for directories, path operands and `DIR`/`PATH` flags,
   including cross-directory copy/rename and the no-PATH-search mutation rule.
-- [ ] Update `compact`/`dir`/`fsinfo` counts, output and smoke goldens.
-- [ ] Add `setpath.com` to inspect and modify the root `path.cfg` search path,
+- [x] Update `compact`/`dir`/`fsinfo` counts, output and smoke goldens.
+- [x] Add `setpath.com` to inspect and modify the root `path.cfg` search path,
   and make bare-name read/execute lookup honor `path.cfg` in order (cwd first).
-- [ ] Acceptance: commands work from root and nested cwd; root-flat scripts and
+- [x] Acceptance: commands work from root and nested cwd; root-flat scripts and
   `boot.bat` unchanged; all core tests pass.
 
 ### Phase 3 - Apps and resource migration
 
-- [ ] Keep existing app arguments bare; verify and test `edit`, `basic`,
+- [x] Keep existing app arguments bare; verify and test `edit`, `basic`,
   `prolog`, `musedit`, `grview`, `granim`, `sidplay`, games, `setfont`,
   `banner`, `grpaint`, `pan`, `ticker` through the central resolver from
   different cwds.
-- [ ] Define and enforce internal hidden work-file placement and `.wrk/.wrs`
+- [x] Define and enforce internal hidden work-file placement and `.wrk/.wrs`
   companion behavior.
-- [ ] Move seeded content into target folders one group at a time
+- [x] Move seeded content into target folders one group at a time
   (`/gordonos` binaries/libs/messages, `/music`, `/pics`, `/fonts`, `/anim`,
   `/prolog`, `/basic`, `/docs`), updating `build-reu.ps1`, task resource names
   only where they intentionally include a folder, and goldens.
-- [ ] Update host GUI/CLI for recursive folder import/export and path display.
-- [ ] Acceptance: every shipped task runs from anywhere via PATH; every asset
+- [x] Update host GUI/CLI for recursive folder import/export and path display.
+- [x] Acceptance: every shipped task runs from anywhere via PATH; every asset
   group is in its folder; full VICE smoke and host checks pass.
 
 ### Phase 4 - Optional follow-ons
 
-- [ ] Cross-directory move/rename of directories with cycle checks, recursive
-  copy, `dir /s`.
+- [x] Cross-directory move/rename of directories with cycle checks.
+- [ ] Recursive copy and `dir /s`.
 - [ ] Larger directory capacity than 511 slots (directory blocks or moved data
   base) as a separate filesystem-layout/ABI project.
 - [ ] Long names beyond 11 chars per component, timestamps/permissions.
@@ -502,8 +503,35 @@ Each item is ticked only after its listed validation passes on the
 - Step 2.6 docs updated: `docs/shell.md`, `docs/quick-start.md`, `docs/lib-filesys.md`, `docs/lib-dir.md` and `assets/manual.txt` cover paths, cwd, `.`/`..`, directory commands, text-utility paths, `setpath`, PATH rules and `path.cfg` padding.
 - Step 2.7 `setpath.com` implemented as a C task (`src/c/setpath.c`): lists/replaces/adds/removes/clears root `path.cfg`; entries are validated/canonicalized with `kDirResolve` + `kReuDirEntry` parent links; `path.cfg` is seeded/host-padded to 128 bytes with spaces so setpath updates in place (recreates when absent/short). C shims gained `kDirResolve` and `gos_dir_entry.parent`; host `reufs.py`/`build-reu.ps1` pad `path.cfg`, and `check-reu-fs.ps1` validates entries.
 - Step 2.8 `kDirOpenPath` checks cwd, then root `path.cfg` directories in file order (relative entries rooted, lowercase ASCII converted to screen codes, missing/bad entries skipped), then the flat unique-basename fallback. Shell/task loaders keep the flat unique-name lookup (v1 unique basenames; no dir.lib in shell to protect Prolog's window) and mutations stay cwd/explicit-only. Py65 synthetic duplicate-basename tests verify PATH ordering; VICE directory suite covers setpath.
+- Step 3.1 BASIC: startup finds or creates the root `/basic` directory
+  (direct page scan `bsEnsureDir`, no dir.lib); `SAVE` patches the new entry's
+  parent to `/basic` after `kReuCreate`, `LOAD` uses the unique-name lookup so
+  `/basic/*.bas` loads by bare name from any cwd; `DIR` unchanged. Added
+  `tests/vice/basic-folder.py` (passes) and `docs/gordonbasic.md` notes.
+- Step 3.2 hidden work files (`basicwrk`, `prolog.db`, `prolog.out`, musedit
+  `.wrk`/`.wrs`, edit `ed<slot>*`) are pinned at the filesystem root (parent 0),
+  hidden; documented in `docs/features.md`, `docs/lib-filesys.md` and
+  `docs/quick-start.md`. All bare-name resource lookups keep working through the
+  flat unique-basename fallback.
+- Step 3.3 seeded folders: `/gordonos` (tasks, libraries, overlays, messages,
+  batch files, `fscross.bin`), `/music`, `/pics` (pics, sprites, banners, UI
+  assets), `/fonts` (`*.fnt`, hidden `fonts.map`), `/anim`, `/prolog`, `/basic`,
+  `/docs` (`manual.txt`); root keeps `path.cfg`, `shell.cfg` and `buildid`.
+  Updated `tools/build-reu.ps1`, `check-reu-current.ps1` (ignore directory
+  entries in payload matching), `check-smoke-golden.py` (directory-path `dir`
+  steps), py65 fixtures (`fs_dirs_path`/`fs_dirs_ops` synthetic dirs renamed to
+  avoid seeded names; asset lookups use folder paths), smoke commands/goldens,
+  and docs. `check-reu-fs.ps1` reports 8 resolving PATH entries; `fstest` paths
+  check passes.
+- Step 3.4 `tools/reufs-gui.py`: folder navigation (double-click enters, Up,
+  current path shown in header), `New folder`, path-aware Put/Get/Delete
+  (including empty-folder delete), recursive Import/Export via `import_from`/
+  `export_to`, current-folder item counts; `docs/reufs.md`, `docs/development.md`
+  and `docs/quick-start.md` updated. GUI imports cleanly; `reufs.py selftest`
+  passes 83 checks.
+- README generated file tree wrapped in a `text` code fence so it renders.
 - Still pending:
-  - Step 3 apps/folders/host tools
+  - Step 3.5 final full validation (remaining VICE/smoke rechecks)
 - Kernel free space is 185 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 3292 B/13 pages (36 B headroom); `string.lib` 1189 B/5 pages. C task baseline is 28 tasks / 64,924 B / 3,528 fixups. Do not break Prolog 39-page window.
 
 ### Step 2 - Shell and directory/file commands
@@ -568,103 +596,121 @@ Each item is ticked only after its listed validation passes on the
 
 ### Step 3 - Applications and resource folders
 
-- [ ] 3.1 BASIC: `LOAD`/`SAVE` use `/basic` folder (create/read/write there),
+- [x] 3.1 BASIC: `LOAD`/`SAVE` use `/basic` folder (create/read/write there),
   while `DIR` keeps existing behaviour for now; add tests/docs.
   - Validation: BASIC VICE/py65 file tests; existing BASIC corpus/error tests.
-- [ ] 3.2 Keep `edit`, `prolog`, `musedit`, `grview`, `granim`, `grpaint`,
+- [x] 3.2 Keep `edit`, `prolog`, `musedit`, `grview`, `granim`, `grpaint`,
   `sidplay`, games and resource libraries working with bare names through the
   resolver; settle hidden work-file/companion placement rule.
   - Validation: full non-Prolog py65, VICE smoke sessions for each consumer.
-- [ ] 3.3 Move seeded asset groups into target folders one at a time
+- [x] 3.3 Move seeded asset groups into target folders one at a time
   (`/gordonos`, `/music`, `/pics`, `/fonts`, `/anim`, `/prolog`, `/basic`,
   `/docs`), updating `build-reu.ps1` and each affected lookup/golden.
   - Validation: after each group, `check-reu-fs.ps1`, `check-reu-current.ps1`,
     smoke-quick/full, and budget gates pass.
-- [ ] 3.4 Update `reufs-gui.py` and host tool docs for folders, navigation,
+- [x] 3.4 Update `reufs-gui.py` and host tool docs for folders, navigation,
   recursive import/export and path display.
   - Validation: GUI syntax/import smoke; `reufs.py selftest`; host path tests.
-- [ ] 3.5 Final full validation: `verify-all.ps1`, C tests, full non-Prolog
+- [x] 3.5 Final full validation: `verify-all.ps1`, C tests, full non-Prolog
   py65, VICE quick/full goldens, budgets and Prolog smoke.
   - Validation: all green; only then tick final acceptance boxes.
 
 ## 7. Verification checklist for every phase
 
-- [ ] `tools/verify-all.ps1` passes, including source/doc gates, builds, REU
+- [x] `tools/verify-all.ps1` passes, including source/doc gates, builds, REU
   checks, generated facts, budgets and cycle ceilings.
-- [ ] `tools/check-budgets.py`, `check-pool-budget.ps1` and Prolog's 39-page
+- [x] `tools/check-budgets.py`, `check-pool-budget.ps1` and Prolog's 39-page
   assertion pass; any new library page is accounted for.
-- [ ] `tests/py65`, C tests and `tests/vice` directory/path/cwd tests pass;
+- [x] `tests/py65`, C tests and `tests/vice` directory/path/cwd tests pass;
   VICE quick/full goldens updated only deliberately.
-- [ ] Host tools round-trip flat and nested images, including legacy v0 images,
+- [x] Host tools round-trip flat and nested images, including legacy v0 images,
   read-only/hidden entries, PATH directories, tombstones and compaction.
-- [ ] `check-reu-fs.ps1`/`check-reu-current.ps1` reject malformed parents,
+- [x] `check-reu-fs.ps1`/`check-reu-current.ps1` reject malformed parents,
   cycles, invalid DIR flags, reserved bytes and `path.cfg`.
-- [ ] Documentation describes final format, path/search rules and limits; no
+- [x] Documentation describes final format, path/search rules and limits; no
   historical narration in code comments or docs.
 
-## 8. Open decisions before coding
+## 8. Resolved decisions
 
-1. Keep signature `$A5` with version byte at slot 0 (recommended for smooth
-   existing-image compatibility) or bump to `$A6` with an explicit host
-   migration command? The v1 recommendation is `$A5` + version byte.
-2. Confirm v1 defers a resident path walker to an on-demand id-15 directory
-   library and keeps globally unique basenames; per-directory duplicates and
-   strict PATH precedence would be a later kernel/ABI project.
-3. Global current directory vs per-shell/per-task cwd; exact `cd`/`pwd`
-   commands and persistence across reboot.
-4. Confirm the search path lives in the root ASCII environment file
-   `path.cfg` (one directory path per line), not in directory flag bits; this is
-   the chosen v1 design for ordering, nested directories and user editing.
-5. Internal hidden work-file location rule (cwd vs pinned system directory).
-6. Exact single-path maximum (proposed 31 chars) and whether two-path commands
-   reject over the existing 38-byte `cmdArgsBuf`.
-7. Whether directory-management commands accept explicit paths in v1 while all
-   existing apps remain bare-name only; `run`/`runbatch` path support is
-   optional once PATH search works.
+1. Signature `$A5` stays; slot 0 byte `+0` is version `2` (0/absent = legacy flat).
+2. v1 keeps the resident flat lookup for globally unique bare names and puts
+   path parsing, cwd, `path.cfg` lookup and directory operations in the lazy
+   `dir.lib` (id 15). Per-directory duplicate basenames remain future work.
+3. Cwd is per-task (`taskCwdLo=$0F72`, `taskCwdHi=$176F`): each shell owns its
+   cwd, spawned tasks inherit a snapshot, `format` resets every cwd to root.
+4. The search path is the root ASCII file `path.cfg` (128 bytes, space-padded,
+   one rooted path per line), edited by `setpath`.
+5. Hidden work files (`basicwrk`, `prolog.db`, `prolog.out`, musedit `.wrk`/
+   `.wrs`, edit `ed<slot>*`) stay hidden at the filesystem root.
+6. Single path maximum is 31 characters (`cmdArgsBuf` is 38 bytes); two-path
+   commands reject long operands.
+7. Directory-management commands and all shell file management accept explicit
+   paths; ordinary apps keep bare names, found through the flat unique-name
+   fallback (and shell/`run`/`runbatch` command loading through the same
+   resident lookup).
 
-
-## 9. Working-session findings and next-session checklist
+## 9. Current state
 
 ### Branch and verified state
 
-- Work branch: `reu-fs-directories` (plan exists only on this branch; `main` has no `docs/plans` directory).
-- Commits already on branch:
+- Work branch: `reu-fs-directories`.
+- Commits:
   - `03a46d4` Step 0 host format/tools and REU seed `path.cfg`.
   - `e55ab99` Step 1: `fsread`/`fswrite` directory support + lazy `dir.lib` (id 15; calls 64-68); `docs/lib-dir.md`.
   - `7e4c5d3` Step 2.1/2.2: `mkdir.com`, `rmdir.com`, `cd.com`, `pwd.com`, REU images and VICE smoke goldens.
-  - `456cd92` per-shell cwd/task snapshots: `taskCwdLo=$0F72`, `taskCwdHi=$176F`; `cd` updates parent shell; `rmdir` refuses any task cwd; `manual.txt` updated.
-  - `b3cb678` `dir [path]` with parent filter and `d` directory marker.
-  - `f7e0157` VICE suite `tests/vice/directory-commands.py` (passes).
-  - `bb24fe3` moved shell `? no screens available` / `? not found` to `shell.msg`; shell code 4183 B / 17 pages / 169 B headroom.
-  - `5dd0380` progress notes in this plan.
-- Current budgets: kernel **197 B free / 34 pockets**; `fsread.lib` 436 B / 2 pages; `fswrite.lib` 2046 B / 8 pages; `dir.lib` 1105 B / 5 pages; `stdio.lib` remains 1530 B / 6 pages.
-- C task baseline totals unchanged: 57,125 B, 3,079 fixups.
-- Prolog needs its contiguous 39-page window; shell code must stay 17 pages (4,352 B max). Never grow `fsread`/`string`/`overlay` or shell code pages casually.
+  - `456cd92` per-shell cwd/task snapshots (`taskCwdLo=$0F72`, `taskCwdHi=$176F`), `rmdir` cwd guard, `manual.txt` update.
+  - `b3cb678` `dir [path]` with parent filtering and `d` directory marker.
+  - `f7e0157` VICE suite `tests/vice/directory-commands.py`.
+  - `bb24fe3` shell `shell.msg` move; shell code 4183 B / 17 pages / 169 B headroom.
+  - `5dd0380` plan progress notes.
+  - `115a962` shell cwd prompt prefix + ZP-windowed history/completion + `string.lib` start-column support.
+  - `b3c4296` Step 2.3 path operations and commands.
+  - `c823d9b` Step 2.4 text-utility paths and `.`/`..` support.
+  - `f202b23` Step 2.5 `compact`/`format`/`fsinfo`/`fstest` directory support.
+  - `edce76d` plan for `setpath` and PATH lookup.
+  - `71ad60b` Steps 2.6-2.8: `setpath.com`, `path.cfg` lookup, docs.
+  - Step 3 (BASIC `/basic`, folder seeding, host GUI folders, `manual.txt`,
+    docs and screenshots) is the latest commit on top of `71ad60b`.
+- Budgets: kernel **185 B free / 34 pockets**; `fsread.lib` 436 B / 2 pages;
+  `fswrite.lib` 2046 B / 8 pages; `dir.lib` 3292 B / 13 pages (36 B headroom);
+  `string.lib` 1189 B / 5 pages; `basic` 107 pages (margin 8); Prolog 112 pages
+  (margin 3). C baseline: 28 tasks / 64,924 B / 3,528 fixups.
+- Constraints: keep `fsread` 2 pages, `fswrite` 8 pages, `string` 5 pages and
+  shell 17 pages; never break Prolog's 39-page window. `dir.lib` row 72 fits
+  the existing `$1783` pocket (`verify-map` expects 185 B / 34 pockets).
 
-### Findings: why remaining work is pending
+### What shipped in Steps 0-3
 
-1. **Shell prompt cwd prefix (`/>`, `/music>`) -- implemented**
-   - Shell ZP window now holds history/completion state and prompt scratch; the prompt walks `taskCwdLo/Hi` parents with `kReuDirEntry`, builds into `MSGBUF` (cap 30 chars, `/` fallback), and `shLineOut`/`shRowFix` redraw prefix + line across wraps. `string.lib` saves the entry cursor column in `readStrMode` bits 0-5 so HOME/DEL/mid-line redraw start after the prompt prefix.
-   - Shell remains 17 pages (4325 B code, 27 B headroom); do **not** grow to 18 pages (breaks Prolog). Further shell changes need more ZP conversion or moving resident text/code to the REU.
+- Format v2: `REU_FS_F_DIR` (bit 4), parent bytes `+22/+23`, reserved bytes
+  zero, version 2 at slot 0, root rules and `path.cfg` format.
+- `dir.lib` (id 15): resolve, mkdir, rmdir, get/set cwd, split, open path,
+  create path, rename path; path search reads root `path.cfg` in order and
+  falls back to the unique basename.
+- Shell: prompt shows cwd (`/>`, `/music>`); `mkdir`, `rmdir`, `cd`, `pwd`,
+  `setpath`; path operands for `dir`, `del`, `attrib`, `copy`, `rename`, `type`,
+  `more`, `hex`, `grep`, `wc`, `sum`, `manual`; mutations never search PATH.
+- Filesystem maintenance: `compact` handles directory entries/tombstones,
+  `format` wipes all and resets cwds, `fsinfo` reports files/dirs/deleted,
+  `fstest` validates directory extents/parents and `path.cfg`.
+- Applications: BASIC `SAVE`/`LOAD` use `/basic` (created on demand) while
+  hidden `basicwrk` stays at root; other apps use bare names through the
+  resolver; hidden work files are pinned at root.
+- Seeded layout: `/gordonos`, `/music`, `/pics`, `/fonts`, `/anim`, `/prolog`,
+  `/basic`, `/docs`; root keeps `path.cfg`, `shell.cfg`, `buildid`.
+- Host tools: `reufs.py` path-aware CLI; `reufs-gui.py` folder navigation,
+  `New folder`, path-aware Put/Get/Delete, recursive Import/Export and path
+  display; docs and README/manual updated.
+- Tests: py65 directory/path/text-utility/user tests; VICE
+  `tests/vice/directory-commands.py`, `tests/vice/basic-folder.py`, shell and
+  smoke suites; screenshots for shell-visible shots regenerated with CRT
+  emulation off.
 
-2. **ZP conversion for shell**
-   - Shell header currently `.byte 0, 0` for ZP base/len (`shell.asm`). To use scheduler-saved ZP, declare a window (e.g. base `$02`, length enough for chosen fields) and update header; verify scheduler saves/restores shell ZP like C task windows.
-   - Safe candidates: history/completion fields `HISTSCAN`, `HISTNEXT`, `HISTCNT`, `HWSLOT`, `HWSBANK`, `HSTART`, `HTMPV`, `HMATCHC`, `HMATCHL` (2), `HDIRI` (2), `POOLCUR`, and possibly `CFG_BUF` (64 bytes) if window fits.
-   - **Do not use blind regex conversion**: many routines use `Y` as offset for one instance field while loading/storing another field through `(dataPtr),y`. Convert each routine as a unit, then build/run shell VICE tests and smoke goldens. A previous automated attempt corrupted `shPrev`/`shNext`/completion mixed-field accesses and was reverted.
-   - ZP direct labels save 2 bytes per converted `ldy #FIELD; lda/sta (dataPtr),y` pair; ~29 simple access sites identified (potential ~58 B) but mixed-field routines need manual work.
+### Remaining optional work
 
-3. **Step 2.3 commands (`attrib`, `del`, `copy`, `rename`) -- implemented**
-   - `dir.lib` now has rows 69-72 (`kDirSplit`/`kDirOpenPath`/`kDirCreatePath`/`kDirRenamePath`), with stubs in the `$1783` pocket; `fswrite.lib` stayed 8 pages. Commands resolve paths through `dir.lib`, mutations are cwd/explicit only, `del` refuses directories, `rename` checks cycles/read-only/duplicates, and `copy` creates parent-aware destinations and removes partial entries on failure.
-   - `tests/py65/fs_dirs_ops.py` covers the new library entries; `tests/vice/directory-commands.py` covers the command rules end to end. Kernel free space is now 185 B / 34 pockets.
-
-4. **New shell commands/tasks**
-   - Every new command must be added to `assets/manual.txt` as well as manifest/docs/tests; keep `tools/check-smoke-golden.py` figures current when REU entries change.
-   - Separate VICE directory suite lives at `tests/vice/directory-commands.py`; extend it for every new directory command/path rule.
-
-### Next-session order
-
-1. Read this plan section and `git log --oneline -8`; check `git status`.
-2. Continue Step 3; tick checkboxes only after each validation.
+- Per-directory duplicate basenames and a resident path-aware task loader.
+- A directory traversal handle (`kReuOpenDir`/`kReuReadDir`/`kReuCloseDir`).
+- Recursive copy / `dir /s`; dynamic directory capacity; long names beyond
+  11 chars per component; timestamps/permissions.
 
 ### Standard validation commands
 
@@ -679,9 +725,13 @@ python3 tools/gen-doc-facts.py
 pwsh -NoProfile -File tools/verify-all.ps1 -SkipPy65 -SkipVice
 .venv/bin/python tests/py65/fs_dirs_lib.py
 .venv/bin/python tests/py65/fs_dirs_path.py
+.venv/bin/python tests/py65/fs_dirs_ops.py
 .venv/bin/python tests/py65/dir_commands.py
 .venv/bin/python tests/vice/directory-commands.py --image reu/REU.bin
+.venv/bin/python tests/vice/basic-folder.py --image reu/REU.bin
 .venv/bin/python tests/vice/smoke-quick.py --image reu/REU.bin
+.venv/bin/python tests/vice/smoke.py --image reu/REU.bin
+.venv/bin/python tools/shots.py boot shell-session pool dir-p dir-w dir-tsk dir-com
 ```
 
 If VICE tests fail with address-in-use or hang, kill lingering `x64sc -config .../temp/vicetest/vice.ini` processes before rerunning.

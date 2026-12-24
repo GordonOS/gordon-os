@@ -1055,11 +1055,17 @@ command tasks. `mkdir <path>` and `rmdir <path>` manage directories,
 `cd <path>` changes the current directory and `pwd` prints its path;
 `setpath` edits the `path.cfg` search path. Paths are `/`-separated with
 1–11-character components, may be rooted (`/music/song`) or relative to the
-cwd, and `.` / `..` mean the current and parent directory. `dir` lists the
-current directory by default or the named directory; mutations (`del`,
-`rename`, `copy` destination, `attrib`) resolve cwd-relative or explicit paths
-only and never search `path.cfg`. See [lib-dir.md](lib-dir.md) for the
-directory/path rules and the `setpath` section below. See
+cwd, and `.` / `..` mean the current and parent directory. The image seeds
+`/gordonos` (tasks, libraries, overlays, messages and batch files), `/music`,
+`/pics`, `/fonts`, `/anim`, `/prolog`, `/basic` and `/docs`; root holds
+`path.cfg`, `shell.cfg` and `buildid`. Programs' hidden work files
+(`basicwrk`, `prolog.db`, `prolog.out`, musedit's `.wrk`/`.wrs`, and edit's
+`ed<slot>*`) stay at the filesystem root, hidden, whatever the cwd. `dir`
+lists the current directory by default or the named directory; mutations
+(`del`, `rename`, `copy` destination, `attrib`) resolve cwd-relative or
+explicit paths only and never search `path.cfg`. See
+[lib-dir.md](lib-dir.md) for the directory/path rules and the `setpath`
+section below. See
 [`programmers-guide.md`](programmers-guide.md) for how to write each
 kind.
 - **`grview`** — the picture viewer for the `.pic` format (`run grview hires` opens `hires.pic`: the suffix is appended, as `sidplay` appends `.mus`, so the base name is ≤ 7 characters). It allocates a bitmap surface, takes the display, and DMAs the file's three regions straight to `$2000` / `$0400` / `$D800`; the mode and all four VIC colours come from the file's own header, never from the shell. `m` reinterprets the same bytes in the other mode — nothing is converted — and any other key exits. The header's label is metadata and is not printed, because a 1-bit glyph blit is unreadable on a multicolour surface. A name that is not there, or a `<name>.pic` that is not a picture, takes a screen of its own, prints `? not found <name>.pic` / `? not a picture <name>.pic` and waits for a key, so the shell's screen is never left holding a message. `hires.pic`, `mc.pic`, `alf.pic` and `alfgs.pic` are bundled as samples. Format and host tool: [pic-format.md](pic-format.md)
@@ -1145,6 +1151,28 @@ resume 2              ← must explicitly resume
 
 Use `ps` to see current priorities.
 
+### `mkdir <path>`, `rmdir <path>`, `cd <path>`, `pwd`
+
+`mkdir <path>` creates a directory (the parent must exist), `rmdir <path>`
+removes an empty directory, `cd <path>` changes the current directory and
+`pwd` prints its rooted path. Paths are `/`-separated 1-11 character
+components, rooted or cwd-relative; `.` and `..` mean the current and parent
+directory. The prompt shows the cwd (`/>`, `/music>`). `cd` changes only the
+calling shell, and each task starts in the shell's current directory.
+`rmdir` refuses a directory that is a task's cwd (`? in use`) and a non-empty
+directory (`? not empty`).
+
+```
+mkdir notes
+cd notes
+pwd                 -> /notes
+mkdir sub
+cd ..
+rmdir notes         -> ? not empty
+rmdir notes/sub
+rmdir notes
+```
+
 ### `dir [path|pattern]`
 
 List the current directory (or the directory named by `path`) in the REU
@@ -1155,11 +1183,12 @@ carry a `d` access letter.
 ```
 dir
 dir /music
-dir /w *.com
+dir /gordonos *.com
+dir /w /gordonos *.com
 ```
 
 Options and a wildcard pattern can be combined in any order, e.g.
-`dir /w *.com` or `dir *.com /p`:
+`dir /w /gordonos *.com` or `dir /gordonos *.com /p`:
 
 - `/w` — wide: two columns per line
 - `/p` — paged: pauses every 24 lines
@@ -1167,15 +1196,15 @@ Options and a wildcard pattern can be combined in any order, e.g.
   access letter (`llama01.anm rh $eb20`); every line then has a two-letter field,
   and `/h /w` fills all 40 columns
 
-![dir /w *.tsk: two columns, with a wildcard](img/dir-w.png)
+![dir /gordonos *.tsk: two columns, with a wildcard](img/dir-w.png)
 
-![dir /p: the page prompt at the bottom of the screen](img/dir-p.png)
+![dir /p /gordonos: the page prompt at the bottom of the screen](img/dir-p.png)
 
-![dir *.tsk: the tasks in the image](img/dir-tsk.png)
+![dir /gordonos *.tsk: the tasks in the image](img/dir-tsk.png)
 
-![dir *.com: the commands in the image](img/dir-com.png)
+![dir /gordonos *.com: the commands in the image](img/dir-com.png)
 - `<pattern>` — wildcard filter (`*` matches any run, `?` any single
-  character), e.g. `dir *.com` or `dir ?ir.*`
+  character), e.g. `dir /gordonos *.com` or `dir ?ir.*`
 
 Each line is the name, a letter for its access, and its size:
 `basic.msg   r $0440`. `r` marks a read-only file — the image's own files are, and
@@ -1183,8 +1212,9 @@ Each line is the name, a letter for its access, and its size:
 A hidden file (`attrib +h`) is left out unless `/h` is given, and the count says
 how many files were listed. The programs' work files are hidden this way: BASIC's
 `basicwrk`, musedit's `<tune>.wrk` and `<tune>.wrs`, Prolog's `prolog.db` and
-`prolog.out`, and `edit`'s `ed<slot>*` files while it runs; the image's `fonts.map`
-comes hidden from the build.
+`prolog.out`, and `edit`'s `ed<slot>*` files while it runs; `fonts.map` comes
+hidden from the build in `/fonts`. The work files stay at the filesystem root,
+hidden, whatever the cwd.
 
 ### `del <path|pattern>`
 
@@ -1219,8 +1249,8 @@ attrib                 list every file
 attrib *.spr           just the matching ones
 attrib +r notes.txt    protect it
 attrib -r notes.txt    and unprotected again
-attrib +h llama*       hide the animation chunks from dir
-attrib -h llama*       and show them again
+attrib +h /anim/llama* hide the animation chunks from dir
+attrib -h /anim/llama* and show them again
 ```
 
 The final component is a wildcard like `dir`'s and `del`'s. Each matching
@@ -1363,7 +1393,7 @@ fsinfo
 
 ```
 FS active  banks:$0100 size:$b3efe6
-files:228 dirs:0 deleted:0
+files:229 dirs:8 deleted:0
 ```
 
 ### `setpath [+|-] [<dir>]` / `setpath clear`
@@ -1463,13 +1493,16 @@ packages):
 ```
 python tools/reufs-gui.py            ← a two-pane window: host left, image right
 python tools/reufs.py ls             ← the same thing as a command line
-python tools/reufs.py get immig.wrk ./immig.wrk
-python tools/reufs.py put ./mytune.mus --name mytune.mus
+python tools/reufs.py get /music/immig.mus ./immig.mus
+python tools/reufs.py put ./mytune.mus --name /music/mytune.mus
 ```
 
 In the window: click a host file on the left and press **Put into image →**,
-or select rows on the right and press **← Get from image**. `Delete` tombstones
-an entry; `Export all` / `Import all` move a whole directory.
+or select rows on the right and press **← Get from image**. Double-click a
+folder on the right to enter it; **Up** returns to its parent, and the path is
+shown in the pane header. **New folder** makes a directory, **Delete** removes
+a file or empty folder, and `Export all` / `Import all` copy the whole
+directory tree.
 
 **Close VICE first** for anything that changes the image. The emulator holds the
 image mapped, and on Linux and macOS a write would succeed and leave the

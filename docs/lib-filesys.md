@@ -194,7 +194,8 @@ bcs saveFailed          // kArg+6 = reason
   files carry it (`basicwrk`, musedit's `.wrk`/`.wrs`, `prolog.db`, `prolog.out`, and
   `edit`'s `ed<slot>` files -- `i`, `0`-`3`, `c`, `u`, `r`, deleted when it exits):
   each program marks its own after `kReuFindFile` gives the entry's page and index
-  (see the programmer's guide, *A fixed-size working file*).
+  (see the programmer's guide, *A fixed-size working file*). These hidden work
+  files stay at the filesystem root (`parent` 0) whatever the cwd.
 - **Clobbers:** A, X, Y, `kArg`+2…+7.
 - **Notes:** entry 0 is the allocator info slot — it returns the
   allocator's `nextFreeOffset` (24-bit) in `kArg+3`/`+4`/`+5` and writes
@@ -287,8 +288,8 @@ they are the only part of the filesystem that is not 6502 code:
 
 | Program | What it is |
 |---|---|
-| `tools/reufs.py` | the library, plus a command line: `ls`, `get`, `put`, `rm`, `export`, `import`, `selftest` |
-| `tools/reufs-gui.py` | a two-pane file manager over that library — host on the left, image on the right, Put / Get / Delete / Export all / Import all |
+| `tools/reufs.py` | the library, plus a command line: `ls`, `get`, `put`, `rm`, `mkdir`, `rmdir`, `path`, `export`, `import`, `selftest` |
+| `tools/reufs-gui.py` | a two-pane file manager over that library — host on the left, image on the right, folder navigation, Put / Get / Delete / New folder / Export all / Import all |
 
 Both are plain Python 3 with no packages (`tkinter` for the window), so they run
 on Windows, Linux and macOS. Either takes any image: the VICE one, the C64
@@ -296,8 +297,8 @@ Ultimate one, or a copy somebody sent you.
 
 ```
 python tools/reufs.py ls
-python tools/reufs.py get immig.wrk ./immig.wrk
-python tools/reufs.py put ./mytune.mus --name mytune.mus
+python tools/reufs.py get /music/immig.mus ./immig.mus
+python tools/reufs.py put ./mytune.mus --name /music/mytune.mus
 python tools/reufs-gui.py                 # the window, on reu/REU.bin
 ```
 

@@ -20,8 +20,7 @@ commands. Type a command and press RETURN.
 
 `help`, `cls`, `run`, `view`, `exit`, `print`, `runbatch`, `ver`, `me`, `wait`.
 
-`pool`, `fsinfo` and `alias` are `.com` command tasks; they run on the shell's
-shared screen and return to the prompt like any other command task.
+Command tasks such as `pool`, `fsinfo`, `alias` and the directory commands are `.com` tasks; they run on the shell's shared screen and return to the prompt like any other command task.
 
 - `run <name>` loads a `.tsk` task from the REU FS and returns to the prompt.
 - `runbatch <name>` runs a `.bat` file line by line.
@@ -34,8 +33,8 @@ Other commands are `.com` tasks on the REU FS; the shell loads the first word,
 waits for it to finish, then prompts again. Examples: `ps`, `dir`, `time`,
 `kill`, `type`, `more`, `manual`, `hex`, `grep`, `wc`, `sum`, `attrib`,
 `compact`, `crash`, `poolchk`, `fstest`, `ipctest`, `ws`, the directory
-commands `mkdir`, `rmdir`, `cd`, `pwd` and `setpath`, and the moved shell commands `pool`,
-`fsinfo` and `alias`. `pool` shows pool pages, allocation rows and totals.
+commands `mkdir`, `rmdir`, `cd`, `pwd` and `setpath`, and the shell support commands
+`pool`, `fsinfo` and `alias`. `pool` shows pool pages, allocation rows and totals.
 `mkdir <path>` creates a directory, `rmdir <path>` removes an empty one,
 `cd <path>` changes the current directory and `pwd` prints its path from the
 root. Directory paths use `/` between 1–11 character components and may be

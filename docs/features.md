@@ -304,7 +304,7 @@ See [lib-gfx.md](lib-gfx.md).
 
 ## 10. Storage: the REU filesystem
 
-- **A flat filesystem in REU bank 5**: 512 fixed 32-byte directory entries and a data
+- **A directory filesystem in REU bank 5**: 512 fixed 32-byte directory entries (including directories with parent links) and a data
   area, with `format`, `save`, `delete`, `rename`, `dirEntry`, `create`, `open`,
   `readAt` and `writeAt`. The shell's `copy` and `compact` commands are built on those
   primitives rather than being calls of their own.
@@ -315,7 +315,9 @@ See [lib-gfx.md](lib-gfx.md).
   same API serves the shell's `dir`/`type`/`fsinfo`, the editor's
   documents, the games' hi-score tables and BASIC's working file. A file can be
   read-only (`del` and `rename` refuse it) and hidden (`dir` leaves it out); the
-  programs' work files are hidden.
+  programs' work files are hidden. Hidden work files stay at the filesystem root
+  whatever the cwd; seeded groups live in `/gordonos`, `/music`, `/pics`,
+  `/fonts`, `/anim`, `/prolog`, `/basic` and `/docs`.
 - **`format` gives you an empty one, `compact` reclaims the holes, `fstest` proves the
   bank boundary.** `compact check` is the same verify-and-measure shortened to a
   report -- it runs `compact`'s own Pass 1 and stops before any write, so a damaged
@@ -354,7 +356,7 @@ Command tasks (each a `.com` that runs on the shell's screen and exits):
 `ps`, `dir`, `time`, `kill`, `pause`, `resume`, `prio`, `format`, `type`, `setfont`,
 `rename`, `copy`, `del`, `attrib`, `compact`, `banner`, `sidrst`, `blink`, `keyrpt`, `speed`,
 `mouse`, `mtest`, `ws`, `fstest`, `ipctest`, `ovltest`, `crash`, `poolchk`,
-`more`, `hex`, `grep`, `wc`, `sum`, `manual`, `pool`, `fsinfo`, `alias` — 37 in the image.
+`mkdir`, `rmdir`, `cd`, `pwd`, `setpath`, `more`, `hex`, `grep`, `wc`, `sum`, `manual`, `pool`, `fsinfo`, `alias` — 42 in the image.
 
 `edit` is the full-screen text editor: 25×40, insert/overwrite, two-way scrolling with
 content-aware cursor movement, mark/copy/cut/paste, undo and redo (STOP+U / STOP+R), and

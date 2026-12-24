@@ -141,7 +141,7 @@ for row in tables.call_rows:
         addr_lib[jumps[row.entry]] = row.library
 all_lib_bits = (1 << len(lib_ids)) - 1
 c_tasks = [t for t in manifest if t.get("lang") == "c" and t.get("kind") != "lib"]
-check("manifest has the expected C tasks", len(c_tasks) == 27, len(c_tasks))
+check("manifest has the expected C tasks", len(c_tasks) == 28, len(c_tasks))
 for t in c_tasks:
     out = t.get("out") or (t["name"] + ".bin")
     blob = open(os.path.join(OUT, out), "rb").read()

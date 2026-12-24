@@ -93,7 +93,8 @@ $order | ForEach-Object { '{0,3}  {1,-13} flags=${2:X2} size={3,-6} off24=${4:X6
 # name: a library's build name is not its FS name (gfxlib.bin seeds gfx.lib,
 # fp.bin seeds fp.lib, ...), so name matching reports six phantom "missing"
 # binaries. The offset is exact and needs no name mapping at all.
-$entries = @($order | Where-Object { $_.Slot -ne 0 })
+# Directory entries have offset 0 and size 0; they are not payload matches.
+$entries = @($order | Where-Object { $_.Slot -ne 0 -and -not ($_.Flags -band 0x10) })
 
 # The manifest decides what a build produces, so a leftover from a removed
 # entry is skipped (and named) instead of being reported as a mismatch.

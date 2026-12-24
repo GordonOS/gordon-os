@@ -60,7 +60,9 @@ def model(slot):
     if slot == 0:                     # fsread.lib's own .text "(free)"
         return (True, sc("(free)"), None, 0, off)
     size = e[20] | e[21] << 8
-    if size == 0 or e[0] & 0x80:
+    if e[0] & 0x80:
+        return (False,)
+    if size == 0 and not (e[0] & 0x10):
         return (False,)
     name = bytes(e[1:12]).split(b" ")[0].decode("latin-1")
     return (True, name, size, e[0], off)

@@ -50,7 +50,7 @@ pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_si
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
-| **§10 FS directories** | a path parser (~120 B) behind a new call index in `fsread.lib` and a change to **every** consumer, host tool included; one global traversal handle | the call index is free; the 120 B walker is not one run | a traversal cursor, then nesting — not more files (the table is fixed at 512 slots) |
+| **§10 FS directory enhancements** | v1 directories, paths, cwd and `path.cfg` lookup ship in `dir.lib`; remaining work is a traversal handle and duplicate basenames across directories | directory table is fixed at 512 shared slots | a traversal handle and per-path basenames — not more files |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **F2 Ultimate** | a UCI helper and two command options (`sync`, `time ult`); **0 kernel bytes** | yes — command tasks only; untestable without a C64 Ultimate beyond a mock | persistence and a real-time clock |
@@ -494,27 +494,26 @@ Emacs undo (<https://www.gnu.org/software/emacs/manual/html_node/elisp/Undo.html
 
 ### 10. REU FS Directories
 
-**Effort:** Medium (traversal API) / Hard (subdirectories) — designed, not built
+**Status:** v1 directories and paths are implemented.
 
-**What already ships.** A flat namespace: 512 slots of 32 bytes at bank 5 `$9000-$CFFF`
-(slot 0 is the FS header and allocator offset, so **511 file entries**), data from `$05D000`,
-15 872 000 bytes of capacity. `kReuDirEntry` reads entry *n* by index. The consumers are
-`del` (loops), BASIC's `DIR` (loops from index 1 until an empty slot), `banner`, `type` and
-`dir` (entry calls), `musedit` and the shell (slot 0 only, for the allocator). The host tool
-`reufs.py` decodes the same table, and `reufs-gui.py` imports it rather than re-implementing
-it. `/` is already reserved as a path separator *in names* by the host tool.
+**What ships.** Directories are entries with flag bit 4 (`DIR`), zero offset/size and parent
+links in bytes +22/+23; the lazy `dir.lib` provides path resolution, `mkdir`/`rmdir`,
+per-task cwd, split/open/create/rename-path helpers and `path.cfg` lookup (`docs/lib-dir.md`).
+The shell has `mkdir`, `rmdir`, `cd`, `pwd` and `setpath`; path operands work across
+`dir`, `del`, `attrib`, `copy`, `rename`, `type`, `more`, `hex`, `grep`, `wc`, `sum` and
+`manual`. `compact`, `format`, `fsinfo` and `fstest` understand directories, `basic` saves
+into `/basic`, and `tools/build-reu.ps1` seeds `/gordonos`, `/music`, `/pics`, `/fonts`,
+`/anim`, `/prolog`, `/basic` and `/docs`. `reufs.py` and `reufs-gui.py` navigate folders;
+`/` is a path separator.
 
-**What is missing.**
+**What is still missing.**
 
 1. **A traversal API** — `kReuOpenDir`/`kReuReadDir`/`kReuCloseDir` do **not** exist; there is
-   no handle, no cursor and no `closedir`. The scan itself exists inside `kReuDirEntry`, so
-   this is saved cursor state plus three entry points.
-2. **Subdirectories** — a directory is an entry with a directory bit whose payload is a
-   pointer list into the data area rather than a slot in the fixed table; a path walker
-   (`/`-separated) sits in front of it, ported from the same Lee Davison ROM FS model that
-   supplied the entry format and `kReuCmpName`. Names then identify paths, so `run`,
-   `del`, `dir`, `rename`, `copy`, BASIC's `DIR`, both loaders and both host tools all
-   become path consumers.
+   no handle, no cursor and no `closedir`. Callers loop `kReuDirEntry` and filter parent
+   slots themselves.
+2. **Duplicate basenames across directories** — v1 keeps the flat unique-name lookup for
+   existing loaders and enforces unique basenames across the image; removing that needs a
+   resident path-aware loader for shell/task/library lookup.
 
 **What it buys.** A traversal cursor instead of every consumer walking the table (which is
 also how a caller currently gets out of step with a concurrent delete), and then nesting.
@@ -532,8 +531,8 @@ also how a caller currently gets out of step with a concurrent delete), and then
   is the last slack one). Library calls are not a problem — <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are
   free — so the three calls are three entries in `fsread.lib`; only the walker needs kernel
   space, and a single `kReuDirCall`-style dispatcher is the cheaper shape for that.
-- Worth it only alongside a reason to nest — `reufs-gui.py` already gives a host-side tree,
-  and a flat namespace is what the image format documents.
+- The 512-slot table is still fixed; directories organise it rather than enlarging it, and
+  deeper nesting still shares the same directory capacity.
 
 **Room today.** The path walker (~120 B) does not fit one run (<!-- BEGIN GENERATED:kernel.largest_size -->18<!-- END GENERATED:kernel.largest_size --> B is the largest), so it
 needs a relocation or a chain of `jmp`s; the three calls are free indices in `fsread.lib`; the
@@ -851,7 +850,7 @@ has one terminate tail shared by RETURN and the mode's request keys. What is lef
 
 Even all three leave it a few bytes short, and item 3 is the risky one. The bigger lever is
 the **suffix fast path** (`*.tsk`/`*.com` answered as a suffix compare): it is 84 B and it
-is what took `dir *.tsk` from 1,083 to 388 cycles, so the page and that fast path are
+is what took `dir /gordonos *.tsk` from 1,083 to 388 cycles, so the page and that fast path are
 alternatives, not additions. Given what the page is worth (see *Where the value is*), the
 fast path is the better half of the trade.
 
@@ -986,7 +985,7 @@ the ids do not sort.
 | **3** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **4** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **5** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **6** | REU FS directories (§10) | a ~120 B path walker and one global handle; every consumer plus both host tools change | A traversal cursor, then nesting — the entry table stays at 512 slots |
+| **6** | REU FS directory enhancements (§10) | v1 directories/paths shipped; remaining: traversal handle and duplicate basenames | A traversal cursor and per-directory names — the entry table stays at 512 slots |
 | **7** | Ultimate persistence and clock (F2) | 0 kernel bytes; command tasks and a mock-tested UCI helper | Two long-standing gaps; the Command Interface documents both, and only a run on a C64 Ultimate confirms them |
 | **8** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **9** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |

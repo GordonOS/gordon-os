@@ -317,11 +317,13 @@ you look at any task's surface without changing its code.
 
 ---
 
-## 7. The filesystem: flat, bounded, and on the REU only
+## 7. The filesystem: directories, bounded, and on the REU only
 
-- **512 entries × 32 bytes, flat.** Names are 1-11 characters, held as screen
-  codes. **There are no subdirectories** — they are designed, not built
-  ([future-improvements.md](future-improvements.md) §10).
+- **512 entries × 32 bytes, shared by files and directories.** Names are 1-11
+  characters, held as screen codes, and basenames are globally unique in v1.
+  Directories carry a parent slot and flag bit 4; paths are `/`-separated up to
+  31 characters with `.`/`..`, a per-task cwd and a `path.cfg` search path.
+  Directories organise the fixed table; they do not enlarge it.
 - **A file's size is a 16-bit field**, so a single file is at most **65,535
   bytes**, and the data region is fixed at `$3000 + 242 × $10000` (bank 5 `$D000`
   to the end of bank 247). **The REU must be 16 MB**: boot stops with "needs a 16mb
@@ -330,7 +332,7 @@ you look at any task's surface without changing its code.
 - **Deletion tombstones an entry**; the space is reclaimed by `compact`.
 - **There is no directory handle.** `kReuDirEntry` reads entry *n* by index and
   every consumer loops `n = 1, 2, …` until it returns `C=1`, which makes every
-  caller a directory scanner.
+  caller a directory scanner; parent filtering happens in the caller.
 - **It is an REU image.** Files live in the image, so moving one to another
   machine means moving bytes in or out of it. `tools/reufs.py` does that from the
   host (`ls`/`get`/`put`/`rm`/`export`/`import`, exact-name, atomic) and
@@ -508,7 +510,7 @@ and the order they are worth doing in.
 | **RAM disk / sector cache** (§7) | depends on the disk filesystem |
 | **Char cache for text surfaces** (§8) | a hidden surface keeps its scrollback now — it scrolls its own slot — but that scroll is 46 202 cycles (~46 ms) with interrupts off, bulk output still pays a font DMA per glyph (~2 s per 100 lines), and the char shadow is opt-in: a task that wants exact read-back arms it with `kSetCharShadow` and pays 101 cycles a character |
 | **Editor undo history** (§9) | `edit`'s undo history is 32 KB: a bigger step (a paste of more than about 650 lines) starts it again, and clear cannot be undone ([edit.md](edit.md) → *Limits*) |
-| **REU FS directories** (§10) | one flat namespace of 512 entries |
+| **REU FS directory enhancements** (§10) | v1 has directories and paths; the entry table stays 512 shared slots, names are unique across the image, and there is no open/read/close directory handle |
 
 C task development is not on that list either: C tasks ship (host cc65, `src/clib/`, every
 kernel entry and library bound — [c.md](c.md) and [c-reference.md](c-reference.md)), with

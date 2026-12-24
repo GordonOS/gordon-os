@@ -843,7 +843,7 @@ contract (which registers, how much stack, how many cycles) is in [kernel.md](ke
 | **Dynamic library** | Shared `.lib` binary | A relocatable kernel-code library (`time`/`fswrite`/`fsread`/`gfx`/`fp`/`string`/`sid`/`ipc`/`sprite`/`mouse`/`joy`/`screen`/`sprmult`/`overlay`/`stdio`/`dir`) loaded into the pool on demand, refcounted, and freed at refcount 0 — see [dynamic-libraries.md](dynamic-libraries.md). |
 | **REPL** | Read-Eval-Print Loop | Interactive command loop — read input, evaluate/execute, print result, repeat. Used by the shell console and EhBASIC |
 | **REU** | RAM Expansion Unit | Commodore 1700/1750/1764 cartridge — adds 128KB-512KB+ RAM with DMA engine |
-| **REU FS** | REU filesystem | Flat named-block storage on the REU (directory at bank 5 `$9000-$CFFF` — 512 × 32-byte entries, 16-byte name field; data base at bank 5 `$D000`, spilling into bank 6+ with bank-crossing DMA; 24-bit offsets, 24-bit capacity ≈ 15.8 MB); 11-char names (16-char field reserved); `save`/`load`/`del`/`dir`/`format`. |
+| **REU FS** | REU filesystem | Named-block storage on the REU with directories (`flags` bit 4, parent slots) and unique basenames (directory at bank 5 `$9000-$CFFF` — 512 × 32-byte entries, 16-byte name field; data base at bank 5 `$D000`, spilling into bank 6+ with bank-crossing DMA; 24-bit offsets, 24-bit capacity ≈ 15.8 MB); 11-char names (16-char field reserved); `save`/`load`/`del`/`dir`/`format`. |
 | **ROM** | Read-Only Memory | KERNAL and BASIC ROMs ($A000-$BFFF, $E000-$FFFF) banked out via $01 port |
 | **RTS** | Return from Subroutine | 6502 instruction — pops 2 bytes from stack, adds 1, jumps there |
 | **RTI** | Return from Interrupt | 6502 instruction — pops SR then PC from stack, resumes interrupted code |

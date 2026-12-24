@@ -23,7 +23,7 @@
    01 001 $5300 shell
    02 001 $6400 ps
    />
-== dir *.com
+== dir /gordonos *.com
    blink.com   r $0162
    keyrpt.com  r $0192
    speed.com   r $0212
@@ -38,24 +38,24 @@
    pwd.com     r $020c
    56 file(s) $b3efe6 free
    />
-== dir *.mus
+== dir /music *.mus
    syncmod.mus w $009e
    tambrn.mus  w $06b2
    tetris.mus  w $0366
    thetune.mus w $0200
    18 file(s) $b3efe6 free
    />
-== attrib basic.msg
-   />attrib basic.msg
+== attrib /gordonos/basic.msg
+   />attrib /gordonos/basic.msg
    basic.msg    read-only
    />
-== del basic.msg (refused)
-   />del basic.msg
+== del /gordonos/basic.msg (refused)
+   />del /gordonos/basic.msg
    ? basic.msg is read-only
    />
 == fsinfo
    FS active  banks:$0100 size:$b3efe6
-   files:229 dirs:0 deleted:0
+   files:229 dirs:8 deleted:0
    />
 == run basic
    gordon basic (ehbasic) v1.5
@@ -99,13 +99,13 @@
    ? basic.msg is read-only
    />fsinfo
    FS active  banks:$0100 size:$b3efe6
-   files:229 dirs:0 deleted:0
+   files:229 dirs:8 deleted:0
    />run basic
    />
 == run sprdemo
 == shell after the F-key
    FS active  banks:$0100 size:$b3efe6
-   files:229 dirs:0 deleted:0
+   files:229 dirs:8 deleted:0
    />run basic
    />run sprdemo
    />

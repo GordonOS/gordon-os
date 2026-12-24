@@ -1,7 +1,7 @@
 """py65: dir.lib path resolution, mkdir/rmdir and global cwd helpers.
 
 Loads the check-variant dir.lib on the built kernel with a synthetic v2 image
-containing /music and /music/sub, then exercises resolve, mkdir, rmdir,
+containing /tmus and /tmus/tsub, then exercises resolve, mkdir, rmdir,
 getCwd and setCwd, including error codes and the header slot 0 cwd bytes.
 """
 import os
@@ -70,8 +70,8 @@ base_img = bytearray(open(os.path.join(ROOT, "reu", "REU.bin"), "rb").read())
 free = free_slots(base_img)
 assert len(free) >= 8, "need free directory slots"
 MUSIC, SUB = free[0], free[1]
-make_entry(base_img, MUSIC, "music", flags=0x10, parent=0)
-make_entry(base_img, SUB, "sub", flags=0x10, parent=MUSIC)
+make_entry(base_img, MUSIC, "tmus", flags=0x10, parent=0)
+make_entry(base_img, SUB, "tsub", flags=0x10, parent=MUSIC)
 
 lib = open(os.path.join(ROOT, "tasks-out", "temp", "dirlib.check.bin"), "rb").read()
 m = pk.Machine(prg, bytearray(base_img), ksym)
@@ -97,19 +97,19 @@ def entry(slot):
 
 
 # --- resolve ---------------------------------------------------------------
-put_path("music")
+put_path("tmus")
 c, slot, _ = call("dirResolveEntry")
-check("resolve relative 'music' from root cwd", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
-put_path("/music/sub")
+check("resolve relative 'tmus' from root cwd", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
+put_path("/tmus/tsub")
 c, slot, _ = call("dirResolveEntry")
-check("resolve rooted '/music/sub'", not c and slot == SUB, "C=%d slot=%d" % (c, slot))
+check("resolve rooted '/tmus/tsub'", not c and slot == SUB, "C=%d slot=%d" % (c, slot))
 put_path("/")
 c, slot, _ = call("dirResolveEntry")
 check("resolve '/' returns root", not c and slot == 0, "C=%d slot=%d" % (c, slot))
 put_path("nope")
 c, slot, err = call("dirResolveEntry")
 check("resolve missing reports code 1", c and err == 1, "C=%d err=%d" % (c, err))
-put_path("music/song")
+put_path("tmus/song")
 c, slot, err = call("dirResolveEntry")
 check("resolve non-directory component reports not found", c and err == 1, "C=%d err=%d" % (c, err))
 put_path(".")
@@ -119,16 +119,16 @@ check("resolve '.' stays at the root", not c and slot == 0, "C=%d slot=%d" % (c,
 # --- get/set cwd -----------------------------------------------------------
 c, slot, _ = call("dirGetCwdEntry")
 check("initial cwd is root", not c and slot == 0, "C=%d slot=%d" % (c, slot))
-put_path("/music")
+put_path("/tmus")
 c, slot, _ = call("dirSetCwdEntry")
 cur = m.mem[0xFD]
-check("setCwd('/music') stores and returns the slot",
+check("setCwd('/tmus') stores and returns the slot",
       not c and slot == MUSIC and m.mem[ksym["taskCwdLo"] + cur] == (MUSIC & 0xFF)
       and m.mem[ksym["taskCwdHi"] + cur] == (MUSIC >> 8),
       "C=%d slot=%d task=%d" % (c, slot, cur))
 c, slot, _ = call("dirGetCwdEntry")
 check("getCwd returns the stored slot", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
-put_path("sub")
+put_path("tsub")
 c, slot, _ = call("dirResolveEntry")
 check("relative resolve uses the cwd", not c and slot == SUB, "C=%d slot=%d" % (c, slot))
 put_path(".")
@@ -136,27 +136,27 @@ c, slot, _ = call("dirResolveEntry")
 check("resolve '.' stays in the cwd", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
 put_path("..")
 c, slot, _ = call("dirResolveEntry")
-check("resolve '..' steps to the parent (root from /music)",
+check("resolve '..' steps to the parent (root from /tmus)",
       not c and slot == 0, "C=%d slot=%d" % (c, slot))
-put_path("./sub")
+put_path("./tsub")
 c, slot, _ = call("dirResolveEntry")
-check("resolve './sub' from the cwd", not c and slot == SUB, "C=%d slot=%d" % (c, slot))
-put_path("sub/..")
+check("resolve './tsub' from the cwd", not c and slot == SUB, "C=%d slot=%d" % (c, slot))
+put_path("tsub/..")
 c, slot, _ = call("dirResolveEntry")
-check("resolve 'sub/..' returns to the cwd", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
+check("resolve 'tsub/..' returns to the cwd", not c and slot == MUSIC, "C=%d slot=%d" % (c, slot))
 
-# --- rmdir rules while cwd is /music --------------------------------------
-put_path("/music")
+# --- rmdir rules while cwd is /tmus --------------------------------------
+put_path("/tmus")
 c, _, err = call("dirRmdirEntry")
 check("rmdir refuses the current directory (code 4)", c and err == 4, "C=%d err=%d" % (c, err))
-put_path("/music")
+put_path("/tmus")
 c, _, err = call("dirRmdirEntry")
-# /music has sub child, but cwd check wins; clear cwd and test non-empty
+# /tmus has tsub child, but cwd check wins; clear cwd and test non-empty
 put_path("/")
 call("dirSetCwdEntry")
 c, _, err = call("dirRmdirEntry")
 check("rmdir refuses '/' (code 0)", c and err == 0, "C=%d err=%d" % (c, err))
-put_path("/music")
+put_path("/tmus")
 c, _, err = call("dirRmdirEntry")
 check("rmdir refuses a non-empty directory (code 3)", c and err == 3, "C=%d err=%d" % (c, err))
 
@@ -176,14 +176,14 @@ check("mkdir duplicate reports code 2", c and err == 2, "C=%d err=%d" % (c, err)
 put_path("missing/x")
 c, _, err = call("dirMkdirEntry")
 check("mkdir under missing parent reports code 1", c and err == 1, "C=%d err=%d" % (c, err))
-put_path("/music/newsub")
+put_path("/tmus/newtsub")
 c, slot2, err = call("dirMkdirEntry")
-check("mkdir nested under /music",
+check("mkdir nested under /tmus",
       not c and slot2 >= 1 and m.reu[slot_base(slot2) + 22:slot_base(slot2) + 24] == bytes([MUSIC & 0xFF, MUSIC >> 8]),
       "C=%d slot=%d err=%d" % (c, slot2, err))
 
 # --- rmdir empty -----------------------------------------------------------
-put_path("/music/newsub")
+put_path("/tmus/newtsub")
 c, _, err = call("dirRmdirEntry")
 check("rmdir removes an empty directory", not c, "C=%d err=%d" % (c, err))
 check("...leaving a tombstoned DIR entry with a blank name",

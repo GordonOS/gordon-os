@@ -199,7 +199,7 @@ time_id = lib_ids["LIB_TIME"]
 
 def lib_images():
     img = bytearray(reu_image)
-    e = ReuImage(os.path.join(ROOT, "reu", "REU.bin")).find("time.lib")
+    e = ReuImage(os.path.join(ROOT, "reu", "REU.bin")).find("/gordonos/time.lib")
     if e is None:
         raise SystemExit("loader_failure: time.lib is not in reu/REU.bin")
     return img, e
@@ -315,7 +315,7 @@ check("libLazy success left the old cold stub bytes replaced by jmp", cold[0] ==
 # --- C runtime entry lazy-load failures terminate cleanly through libFailExit -----
 stdio_entry = jumps["kCrtPrintf"]
 stdio_id = lib_ids["LIB_STDIO"]
-stdio_slot = ReuImage(os.path.join(ROOT, "reu", "REU.bin")).find("stdio.lib")
+stdio_slot = ReuImage(os.path.join(ROOT, "reu", "REU.bin")).find("/gordonos/stdio.lib")
 if stdio_slot is None:
     raise SystemExit("loader_failure: stdio.lib is not in reu/REU.bin")
 MESSAGE = "could not load stdio.lib"

@@ -68,9 +68,13 @@ def run(image, tag):
 healthy = work / "healthy.bin"
 shutil.copyfile(a.image, healthy)
 img = reufs.ReuImage(healthy)
-victim = img.find("basic.tsk") or img.entries()[0]
-img.delete(victim.name, force=True)
-img.mkdir("music")
+victim = img.find("/gordonos/basic.tsk") or img.entries()[0]
+victim_path = img._entry_name(victim)
+img.delete(victim_path, force=True)
+try:
+    img.mkdir("music")
+except reufs.FsError:
+    pass
 img.put("music/song", b"1234567", overwrite=True)
 img.mkdir("gone")
 img.rmdir("gone")
@@ -81,7 +85,7 @@ want_dead = sum(1 for slot in range(1, reufs.SLOT_COUNT)
 want_reclaim = img.next_free - sum(e.size for e in img.entries())
 before = fs_region(healthy)
 print("healthy image: deleted %s, expecting %d files, %d deleted, $%06x reclaimable"
-      % (victim.name, want_files, want_dead, want_reclaim), flush=True)
+      % (victim_path, want_files, want_dead, want_reclaim), flush=True)
 
 lines, left = run(healthy, "healthy")
 text = " | ".join(lines[-4:])

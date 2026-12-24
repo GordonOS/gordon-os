@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1581 total call sites** found across `src/`.
+- **1586 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -109,8 +109,8 @@ API surface this document is inventorying.
 | [`kPrintChar`](#kprintchar) | `$E003` | 109 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
-| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 50 | 11 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 37 | 20 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
+| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 54 | 11 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 38 | 20 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kReadKey`](#kreadkey) | `$E018` | 36 | 24 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 33 | 31 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 32 | 32 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
@@ -425,7 +425,7 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 
 ### kReuDirPageDma
 
-``$E0B4`` — **50 calls** across 11 file(s)
+``$E0B4`` — **54 calls** across 11 file(s)
 
 DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
 
@@ -434,10 +434,10 @@ DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer 
 | `src/libs/dir.asm` | 17 |
 | `src/libs/fswrite.asm` | 15 |
 | `src/tasks/cmd/compact.inc` | 8 |
+| `src/tasks/dynamic/basic.asm` | 5 |
 | `src/libs/fsread.asm` | 2 |
 | `src/tasks/cmd/attrib.inc` | 2 |
 | `src/tasks/cmd/fsinfo.inc` | 1 |
-| `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |
 | `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
 | `src/tasks/dynamic/prolog-ovc.inc` | 1 |
@@ -445,7 +445,7 @@ DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer 
 
 ### kReuFindFile
 
-``$E0BA`` — **37 calls** across 20 file(s)
+``$E0BA`` — **38 calls** across 20 file(s)
 
 Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
 
@@ -455,6 +455,7 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/tasks/dynamic/prolog-ovf.inc` | 5 |
 | `src/libs/dir.asm` | 2 |
 | `src/libs/fswrite.asm` | 2 |
+| `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/bchdemo.asm` | 2 |
 | `src/tasks/dynamic/gortris.inc` | 2 |
 | `src/tasks/dynamic/grknoid.inc` | 2 |
@@ -466,7 +467,6 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/libs/overlay.asm` | 1 |
 | `src/libs/sprite.asm` | 1 |
 | `src/tasks/cmd/setfont.inc` | 1 |
-| `src/tasks/dynamic/basic.asm` | 1 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |
 | `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
