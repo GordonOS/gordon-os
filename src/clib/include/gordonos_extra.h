@@ -12,6 +12,20 @@
 
 #define REU_FS_F_READONLY  0x40
 #define REU_FS_F_HIDDEN    0x20
+#define REU_FS_F_DIR       0x10
+
+/* Detail codes from the kDir* directory bindings in gos_err. */
+#define GOS_DIR_ERR_BAD_PATH   0
+#define GOS_DIR_ERR_NOT_FOUND  1
+#define GOS_DIR_ERR_EXISTS     2
+#define GOS_DIR_ERR_NOT_EMPTY  3
+#define GOS_DIR_ERR_IN_USE     4
+#define GOS_DIR_ERR_FULL       5
+#define GOS_DIR_ERR_NO_FS      6
+#define GOS_DIR_ERR_READ_ONLY  7
+#define GOS_DIR_ERR_IS_DIR     8
+#define GOS_DIR_ERR_NO_SPACE   9
+#define GOS_DIR_ERR_CYCLE     10
 
 /* The 5-byte file record kReuOpen writes; kReuReadAt / kReuWriteAt take it. */
 typedef struct {

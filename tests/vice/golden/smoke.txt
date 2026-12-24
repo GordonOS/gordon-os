@@ -35,7 +35,7 @@
    mkdir.com   r $0229
    rmdir.com   r $022a
    cd.com      r $01f7
-   pwd.com     r $020c
+   pwd.com     r $0235
    56 file(s) $b3efe6 free
    />
 == dir /music *.mus

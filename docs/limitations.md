@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| Free space in the kernel's address space | **<!-- BEGIN GENERATED:kernel.free_summary -->185 bytes across 34 pockets<!-- END GENERATED:kernel.free_summary -->** |
+| Free space in the kernel's address space | **<!-- BEGIN GENERATED:kernel.free_summary -->167 bytes across 34 pockets<!-- END GENERATED:kernel.free_summary -->** |
 | The kernel core's growth headroom | **7 bytes** (`$13CD-$13D3`, `kernelCoreEnd` to `reuDirBuf`) |
 | Largest free pocket that can hold kernel code | **62 bytes** (`$1758-$1795`, after `fontGlyph`); then 31 (`$527F-$529D`, the loader's growth run) and 24 (`$0F72-$0F89`, the kernel core's growth room); the largest pocket below 24 bytes is 17 (`$52EF-$52FF`, the loader's growth budget) |
 | The `$ECDC-$FC3E` code chain's growth room | **3 bytes** |
@@ -550,7 +550,7 @@ Performance and Space plan closed without starting that are still open.
 
 | Limitation | The way around it |
 |---|---|
-| Kernel address space tight (<!-- BEGIN GENERATED:kernel.free_bytes -->185<!-- END GENERATED:kernel.free_bytes -->B / <!-- BEGIN GENERATED:kernel.pockets -->34<!-- END GENERATED:kernel.pockets --> pockets) | put new capability in a library; reuse the calls that exist (<!-- BEGIN GENERATED:published.entries -->129<!-- END GENERATED:published.entries --> published entries, <!-- BEGIN GENERATED:published.library -->73<!-- END GENERATED:published.library --> of them library calls); a resident addition is a planned relocation |
+| Kernel address space tight (<!-- BEGIN GENERATED:kernel.free_bytes -->167<!-- END GENERATED:kernel.free_bytes -->B / <!-- BEGIN GENERATED:kernel.pockets -->34<!-- END GENERATED:kernel.pockets --> pockets) | put new capability in a library; reuse the calls that exist (<!-- BEGIN GENERATED:published.entries -->129<!-- END GENERATED:published.entries --> published entries, <!-- BEGIN GENERATED:published.library -->73<!-- END GENERATED:published.library --> of them library calls); a resident addition is a planned relocation |
 | Pool is 28.75 KB, page-granular | reentrant tasks share code; data goes to the REU; single-shot tasks that exit; pin only what must not move |
 | Pool needs *adjacent* pages | treat `? no space in pool` as placement — kill what you do not need, or reboot; prefer small re-runnable tasks |
 | `pool` cannot show fragmentation | read the `pg` column against a fresh boot |

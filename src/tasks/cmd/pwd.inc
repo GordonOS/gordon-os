@@ -1,9 +1,11 @@
 // pwd.inc -- print the current directory path (dir.lib + fsread.lib)
+.const PWD_MAX    = 15
 .const PWD_DEPTH  = 60
 .const PWD_COUNT  = 61
 .const PWD_SLOTLO = 62
 .const PWD_SLOTHI = 63
 .const PWD_OFF    = 64
+.const PWD_FIRST  = 65
 pwd:
     lda #SYS_GETTID
     jsr syscall
@@ -24,7 +26,7 @@ pwScr:
     jmp pwDone
 pwGot:
     ldy #PWD_DEPTH; lda #0; sta (dataPtr),y
-    ldy #PWD_OFF; sta (dataPtr),y
+    ldy #PWD_OFF; lda #PWD_FIRST; sta (dataPtr),y
     ldy #PWD_SLOTLO; lda kArg+2; sta (dataPtr),y
     ldy #PWD_SLOTHI; lda kArg+3; sta (dataPtr),y
 pwLoop:
@@ -33,7 +35,9 @@ pwLoop:
     cpx #0; bne pwWalk
     cmp #0; beq pwPrint
 pwWalk:
-    ldy #PWD_DEPTH; lda (dataPtr),y; cmp #5; bcs pwPrint
+    ldy #PWD_DEPTH; lda (dataPtr),y; cmp #PWD_MAX; bcc pwDepthOk
+    jmp pwTooDeep
+pwDepthOk:
     ldy #PWD_OFF; lda (dataPtr),y
     clc; adc dataPtr; sta kPtr
     lda dataPtr+1; adc #0; sta kPtr+1
@@ -70,5 +74,11 @@ pwDone:
     jsr kUnlockScreen
     lda #SYS_EXIT
     jsr syscall
+pwTooDeep:
+    lda #<pwDeepStr; sta kPtr
+    lda #>pwDeepStr; sta kPtr+1
+    jsr kPrintString
+    jmp pwDone
 pwSlash:  .text "/"; .byte 0
 pwBadStr: .text "? bad cwd"; .byte 0
+pwDeepStr: .text "? path too long"; .byte 0

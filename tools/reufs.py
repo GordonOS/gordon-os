@@ -563,7 +563,7 @@ class ReuImage:
         return body
 
     def _resolve_dir(self, path, cwd=0):
-        if path in ("", "/"):
+        if path in ("", "/") or (cwd == 0 and path in (".", "..")):
             return 0
         e = self.resolve(path, cwd)
         if e is None:

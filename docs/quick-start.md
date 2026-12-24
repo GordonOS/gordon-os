@@ -1194,7 +1194,8 @@ components, rooted or cwd-relative; `.` and `..` mean the current and parent
 directory. The prompt shows the cwd (`/>`, `/music>`). `cd` changes only the
 calling shell, and each task starts in the shell's current directory.
 `rmdir` refuses a directory that is a task's cwd (`? in use`) and a non-empty
-directory (`? not empty`).
+directory (`? not empty`). `pwd` walks up to 15 levels; a deeper cwd reports
+`? path too long` rather than printing a false absolute path.
 
 ```
 mkdir notes

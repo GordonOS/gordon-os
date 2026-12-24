@@ -31,8 +31,8 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->185 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**18 B** at `$528C-$529D`, **17 B** at `$52EF-$52FF`, **16 B** at `$FFD6-$FFE5`, **13 B** at `$ECCF-$ECDB` and **9 B** at `$CA62-$CA6A`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
-| Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->16<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$FFD6-$FFE5<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
+| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->167 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**18 B** at `$528C-$529D`, **17 B** at `$52EF-$52FF`, **13 B** at `$ECCF-$ECDB`, **9 B** at `$CA62-$CA6A` and **8 B** at `$0A98-$0A9F`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
+| Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->13<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$ECCF-$ECDB<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
@@ -436,7 +436,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->185 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
+  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->167 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20

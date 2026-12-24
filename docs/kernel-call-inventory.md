@@ -97,14 +97,14 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1600 total call sites** found across `src/`.
+- **1601 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
 | Kernel call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
 | [`kSyscall`](#ksyscall) | `$E090` | 286 | 72 | Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, exit, etc.) -- tasks call it via the `syscall` alias so they never hardcode the kernel-internal dispatcher address. |
-| [`kPrintString`](#kprintstring) | `$E006` | 188 | 46 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
+| [`kPrintString`](#kprintstring) | `$E006` | 189 | 46 | Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator. |
 | [`kNewline`](#knewline) | `$E00C` | 187 | 41 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 109 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
@@ -244,7 +244,7 @@ Stable dispatcher entry for the syscall ABI (yield, spawn, kill, pause, resume, 
 
 ### kPrintString
 
-``$E006`` — **188 calls** across 46 file(s)
+``$E006`` — **189 calls** across 46 file(s)
 
 Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor through each character; `kPtr` ends up past the terminator.
 
@@ -260,6 +260,7 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/cmd/crash.inc` | 7 |
 | `src/tasks/cmd/poolaudit.inc` | 7 |
 | `src/tasks/dynamic/gortris.inc` | 7 |
+| `src/tasks/cmd/pwd.inc` | 5 |
 | `src/tasks/cmd/setfont.inc` | 5 |
 | `src/tasks/dynamic/prolog-ovf.inc` | 5 |
 | `src/tasks/cmd/compact.inc` | 4 |
@@ -268,7 +269,6 @@ Print a null-terminated screen-code string at `(kPtr)`, advancing the cursor thr
 | `src/tasks/cmd/pause.inc` | 4 |
 | `src/tasks/cmd/pool.inc` | 4 |
 | `src/tasks/cmd/prio.inc` | 4 |
-| `src/tasks/cmd/pwd.inc` | 4 |
 | `src/tasks/cmd/resume.inc` | 4 |
 | `src/tasks/dynamic/prolog.inc` | 4 |
 | `src/kernel/libstubs.inc` | 3 |

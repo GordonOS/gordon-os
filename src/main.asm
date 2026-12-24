@@ -1352,6 +1352,20 @@ libNameFsread:  .text "fsread.lib"; .byte 0
 //  address). It therefore keeps its own `.pc` anchor: the entries above are
 //  `$FF7E + 3n` by contract, the names sit right after them, and the gap between
 //  the names and this entry is the pocket's free space.
+//  copyParentCwd -- X = new child slot: give it the spawner's cwd snapshot.
+//  Called from spawnCore for every child, so thread children (which bypass
+//  dynload's own inherit) start in their parent's directory too.
+.pc = $FFD6
+copyParentCwd:
+    ldy curTask
+    lda taskCwdLo,y
+    sta taskCwdLo,x
+    lda taskCwdHi,y
+    sta taskCwdHi,x
+    rts
+.label copyParentCwdEnd = *
+.assert "copyParentCwd fits the $FFD6 pocket", (copyParentCwdEnd <= $FFE6) ? 1 : 0, 1
+
 .pc = $FFE6
 kLibHold:       jmp libHold
 

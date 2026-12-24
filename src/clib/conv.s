@@ -63,7 +63,7 @@ gspLoop:
     lda (ptr1),y
     beq gspDone
     cpy #31
-    bcs gspDone
+    bcs gspTooLong
     jsr _gos_to_screen
     sta (ptr2),y
     iny
@@ -73,6 +73,47 @@ gspDone:
     sta (ptr2),y
     lda ptr2
     ldx ptr2+1
+    clc
+    rts
+gspTooLong:
+    lda #0
+    sta (ptr2),y
+    sec
+    rts
+
+; A/X = ASCII path (up to 31 chars) -> A/X = second 32-byte screen-code buffer
+.export _gos_scrpath2
+.segment "BSS"
+_gos_pathbuf2:  .res 32
+.segment "CODE"
+_gos_scrpath2:
+    sta ptr1
+    stx ptr1+1
+    lda #<_gos_pathbuf2
+    sta ptr2
+    lda #>_gos_pathbuf2
+    sta ptr2+1
+    ldy #0
+gsp2Loop:
+    lda (ptr1),y
+    beq gsp2Done
+    cpy #31
+    bcs gsp2TooLong
+    jsr _gos_to_screen
+    sta (ptr2),y
+    iny
+    bne gsp2Loop
+gsp2Done:
+    lda #0
+    sta (ptr2),y
+    lda ptr2
+    ldx ptr2+1
+    clc
+    rts
+gsp2TooLong:
+    lda #0
+    sta (ptr2),y
+    sec
     rts
 
 ; A/X = screen-code buffer -> ASCII, in place

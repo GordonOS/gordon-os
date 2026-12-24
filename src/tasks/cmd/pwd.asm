@@ -5,7 +5,7 @@ pwdBinStart:
     .byte KF_RELOCATABLE
     .word $5000
     .word pwdEnd - pwd
-    .byte 80, 0, 0
+    .byte 246, 0, 0
     .word (1 << LIB_DIR) | (1 << LIB_FSREAD) | (1 << LIB_SCREEN)
     .byte pwdNameEnd - pwdName
 pwdName:

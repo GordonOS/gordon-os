@@ -49,6 +49,9 @@ int main (void)
     unsigned actual;
     unsigned size;
     unsigned char i;
+    unsigned dslot, dp;
+    char leaf[12];
+    gos_file_record drec;
 
     for (i = 0; i < 16; ++i) {
         buf[i] = (unsigned char)(0x10 + i);
@@ -114,6 +117,55 @@ int main (void)
             (unsigned)info.index, (unsigned)info.eoffset);
     rc = kReuFindFile ("ff", &info);
     printf ("find fail %u %u\n", (unsigned)rc, (unsigned)gos_err);
+
+    dslot = 0;
+    rc = kDirResolve ("a/b", &dslot);
+    printf ("dres ok %u %u %u\n", (unsigned)rc, (unsigned)gos_err, dslot);
+    dslot = 0;
+    rc = kDirResolve ("a/b", &dslot);
+    printf ("dres fail %u %u %u\n", (unsigned)rc, (unsigned)gos_err, dslot);
+    dslot = 0;
+    rc = kDirResolve ("12345678901234567890123456789012", &dslot);
+    printf ("dres long %u %u %u\n", (unsigned)rc, (unsigned)gos_err, dslot);
+    rc = kDirMkdir ("newdir", &dslot);
+    printf ("d mk ok %u %u %u\n", (unsigned)rc, (unsigned)gos_err, dslot);
+    dslot = 0;
+    rc = kDirMkdir ("newdir", &dslot);
+    printf ("d mk fail %u %u %u\n", (unsigned)rc, (unsigned)gos_err, dslot);
+    rc = kDirRmdir ("newdir");
+    printf ("d rm ok %u %u\n", (unsigned)rc, (unsigned)gos_err);
+    rc = kDirRmdir ("newdir");
+    printf ("d rm fail %u %u\n", (unsigned)rc, (unsigned)gos_err);
+    rc = kDirGetCwd (&dslot);
+    printf ("d gw ok %u %u %u\n", (unsigned)rc, (unsigned)gos_err, dslot);
+    dslot = 0;
+    rc = kDirGetCwd (&dslot);
+    printf ("d gw fail %u %u %u\n", (unsigned)rc, (unsigned)gos_err, dslot);
+    rc = kDirSetCwd ("/x");
+    printf ("d cd ok %u %u\n", (unsigned)rc, (unsigned)gos_err);
+    rc = kDirSetCwd ("/x");
+    printf ("d cd fail %u %u\n", (unsigned)rc, (unsigned)gos_err);
+    dp = 0;
+    leaf[0] = 0;
+    rc = kDirSplit ("/a/leaf", &dp, leaf);
+    printf ("d sp ok %u %u %u [%s]\n", (unsigned)rc, (unsigned)gos_err, dp, leaf);
+    dp = 0;
+    rc = kDirSplit ("/a/leaf", &dp, leaf);
+    printf ("d sp fail %u %u %u\n", (unsigned)rc, (unsigned)gos_err, dp);
+    rc = kDirOpenPath ("/a/leaf", &drec);
+    printf ("d op ok %u %u %u %u\n", (unsigned)rc, (unsigned)gos_err,
+            drec.size, (unsigned)drec.base[2]);
+    rc = kDirOpenPath ("/a/leaf", &drec);
+    printf ("d op fail %u %u\n", (unsigned)rc, (unsigned)gos_err);
+    rc = kDirCreatePath ("/a/n", 16, &drec);
+    printf ("d cr ok %u %u %u %u\n", (unsigned)rc, (unsigned)gos_err,
+            drec.size, (unsigned)drec.base[2]);
+    rc = kDirCreatePath ("/a/n", 16, &drec);
+    printf ("d cr fail %u %u\n", (unsigned)rc, (unsigned)gos_err);
+    rc = kDirRenamePath ("/a/old", "/a/new");
+    printf ("d rn ok %u %u\n", (unsigned)rc, (unsigned)gos_err);
+    rc = kDirRenamePath ("/a/old", "/a/new");
+    printf ("d rn fail %u %u\n", (unsigned)rc, (unsigned)gos_err);
     return 0;
 }
 """
@@ -238,7 +290,93 @@ try:
             t.mpu.a, t.mpu.x, t.mpu.y = 7, 5, 12
         t._rts()
 
+    def dir_slot_trap(op, slotval, err):
+        def trap():
+            n = bump(op)
+            names[op + str(n)] = cstr(t._rd(KARG))
+            if n % 2 == 0:
+                t.mem[KARG + 6] = err
+                t._cflag(1)
+            else:
+                t.mem[KARG + 2] = slotval & 0xFF
+                t.mem[KARG + 3] = slotval >> 8
+                t._cflag(0)
+            t._clobber(a=True, x=True, y=True)
+            t._rts()
+        return trap
+
+    def dir_plain_trap(op, err, out=False):
+        def trap():
+            n = bump(op)
+            names[op + str(n)] = cstr(t._rd(KARG))
+            if n % 2 == 0:
+                t.mem[KARG + 6] = err
+                t._cflag(1)
+            elif out:
+                t.mem[KARG + 2] = 0x56
+                t.mem[KARG + 3] = 0x04
+                t._cflag(0)
+            else:
+                t._cflag(0)
+            t._clobber(a=True, x=True, y=True)
+            t._rts()
+        return trap
+
+    def dir_getcwd():
+        n = bump("d_gw")
+        if n % 2 == 0:
+            t.mem[KARG + 6] = 0x5D
+            t._cflag(1)
+        else:
+            t.mem[KARG + 2] = 0x56
+            t.mem[KARG + 3] = 0x04
+            t._cflag(0)
+        t._clobber(a=True, x=True, y=True)
+        t._rts()
+
+    def dir_split():
+        n = bump("d_sp")
+        names["d_sp" + str(n)] = cstr(t._rd(KARG))
+        if n % 2 == 0:
+            t.mem[KARG + 6] = 0x5E
+            t._cflag(1)
+        else:
+            t.mem[KARG + 2], t.mem[KARG + 3] = 0x89, 0x07
+            t._put_bytes(0x6100, to_screen("leaf") + b"\0")
+            t.mem[KARG + 4], t.mem[KARG + 5] = 0x00, 0x61
+            t._cflag(0)
+        t._clobber(a=True, x=True, y=True)
+        t._rts()
+
+    def dir_rec_trap(op, err, rec_off):
+        def trap():
+            n = bump(op)
+            names[op + str(n)] = (cstr(t._rd(KARG)), t._rd(KARG + 2))
+            if n % 2 == 0:
+                t.mem[KARG + 6] = err
+                t._cflag(1)
+            else:
+                ptr = t._rd(KPTR)
+                t.mem[ptr] = 0x11
+                t.mem[ptr + 1] = 0x22
+                t.mem[ptr + 2] = 1
+                t.mem[ptr + 3] = 2
+                t.mem[ptr + 4] = 3
+                t._cflag(0)
+            t._clobber(a=True, x=True, y=True)
+            t._rts()
+        return trap
+
     jt = t.jt
+    t.traps[jt["kDirResolve"]] = dir_slot_trap("d_res", 0x1234, 0x51)
+    t.traps[jt["kDirMkdir"]] = dir_slot_trap("d_mk", 0x0234, 0x52)
+    t.traps[jt["kDirRmdir"]] = dir_plain_trap("d_rm", 0x53)
+    t.traps[jt["kDirGetCwd"]] = dir_getcwd
+    t.traps[jt["kDirSetCwd"]] = dir_plain_trap("d_cd", 0x54)
+    t.traps[jt["kDirSplit"]] = dir_split
+    t.traps[jt["kDirOpenPath"]] = dir_rec_trap("d_op", 0x55, 0)
+    t.traps[jt["kDirCreatePath"]] = dir_rec_trap("d_cr", 0x56, 0)
+    t.traps[jt["kDirRenamePath"]] = dir_plain_trap("d_rn", 0x57)
     t.traps[jt["kReuSave"]] = simple("save", 0x21)
     t.traps[jt["kReuDelete"]] = simple("delete", 0x22)
     t.traps[jt["kReuRename"]] = simple("rename", 0x23)
@@ -250,6 +388,7 @@ try:
     t.traps[jt["kReuLoad"]] = load
     t.traps[jt["kReuFindFile"]] = findfile
     out = t.run()
+    out = "".join(t.out)
 finally:
     tmpdir.cleanup()
     for path in (probe_bin, probe_lbl):
@@ -268,6 +407,15 @@ want = [
     "dir ok 0 0 [ent] 4660 64 3", "dir fail 1 43",
     "load ok 0 0 1110", "load fail 1 44 1110",
     "find ok 0 0 1193046 9029 7 5 12", "find fail 1 255",
+    "dres ok 0 0 4660", "dres fail 1 81 0", "dres long 1 0 0",
+    "d mk ok 0 0 564", "d mk fail 1 82 0",
+    "d rm ok 0 0", "d rm fail 1 83",
+    "d gw ok 0 0 1110", "d gw fail 1 93 0",
+    "d cd ok 0 0", "d cd fail 1 84",
+    "d sp ok 0 0 1929 [leaf]", "d sp fail 1 94 0",
+    "d op ok 0 0 8721 3", "d op fail 1 85",
+    "d cr ok 0 0 8721 3", "d cr fail 1 86",
+    "d rn ok 0 0", "d rn fail 1 87",
 ]
 check("every filesystem shim returns 0/1 and sets gos_err on success and failure",
       lines == want, "\n".join(lines))
@@ -279,6 +427,14 @@ check("names reach the kernel as screen codes: save/delete/rename/create/open/lo
       names.get("open1", (None, None))[0] == scr("op") and
       names.get("load1", (None, None))[1] == scr("lo") and
       names.get("find1", (None, None))[0] == scr("ff"),
+      repr(names))
+check("directory names reach the kernel as screen codes and kDirSplit returns ASCII leaf",
+      names.get("d_res1") == scr("a/b") and names.get("d_mk1") == scr("newdir") and
+      names.get("d_rm1") == scr("newdir") and names.get("d_cd1") == scr("/x") and
+      names.get("d_sp1") == scr("/a/leaf") and names.get("d_op1", (None,))[0] == scr("/a/leaf") and
+      names.get("d_cr1") == (scr("/a/n"), 16) and
+      names.get("d_rn1") == scr("/a/old") and
+      "leaf" in out,
       repr(names))
 check("kReuReadAt copies its actual count and kReuDirEntry copies the entry and ASCII name back",
       names.get("read1", (None, None, None, None))[:3] == (names.get("open1", (None,))[1], 4, 8)

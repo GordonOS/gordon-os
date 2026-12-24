@@ -106,5 +106,46 @@ t.traps[t.jt["kReuDirEntry"]] = direntry
 t.run()
 check("pwd prints /music/sub", "/music/sub" in t.text(), repr(t.text()))
 
+def run_pwd(tree, start):
+    tp = CTask(ROOT, "pwd", page=0x60, slot=1, is_com=True)
+    def gc():
+        tp.mem[KARG + 2] = start & 0xFF
+        tp.mem[KARG + 3] = start >> 8
+        tp._cflag(0)
+        tp._clobber(a=True, x=True, y=True)
+        tp._rts()
+    def de():
+        sn = (tp.mpu.x << 8) | tp.mpu.a
+        name, parent = tree[sn]
+        tp._put_bytes(tp._rd(KPTR), to_screen(name) + b"\0")
+        tp.mem[KARG] = 0; tp.mem[KARG + 1] = 0; tp.mem[KARG + 2] = 0x10
+        tp.mem[KARG + 6] = parent & 0xFF; tp.mem[KARG + 7] = parent >> 8
+        tp._cflag(0)
+        tp._clobber(a=True, x=True, y=True, kptr=True)
+        tp._rts()
+    tp.traps[tp.jt["kDirGetCwd"]] = gc
+    tp.traps[tp.jt["kReuDirEntry"]] = de
+    tp.run()
+    return tp.text()
+
+deep = {}
+parent = 0
+for i, name in enumerate("abcdef", 1):
+    slot = 20 + i
+    deep[slot] = (name, parent)
+    parent = slot
+text = run_pwd(deep, parent)
+check("pwd walks more than five components from root", "/a/b/c/d/e/f" in text, repr(text))
+
+too_deep = {}
+parent = 0
+for i in range(1, 17):
+    slot = 100 + i
+    too_deep[slot] = ("d", parent)
+    parent = slot
+text = run_pwd(too_deep, parent)
+check("pwd reports overflow instead of a false path",
+      "? path too long" in text and "/d/d/d" not in text, repr(text))
+
 print("FAILS: %d" % fails)
 sys.exit(1 if fails else 0)

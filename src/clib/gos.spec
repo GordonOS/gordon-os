@@ -179,12 +179,12 @@ kCrtSys             unbound LIB_STDIO  C runtime C-ABI entry; bound to gos_sys b
 kCrtScrCommon       unbound LIB_STDIO  C runtime C-ABI entry; bound to _gos_scr_common by src/clib/libc.spec
 
 # --- dir.lib (lib 15, lazy; directory/path helpers) ---
-kDirResolve         shim   LIB_DIR  unsigned char __fastcall__ kDirResolve(const char *path, unsigned *slot); /* 0 ok; slot = directory slot */
-kDirMkdir           unbound LIB_DIR  directory/path helper: create a directory at path
-kDirRmdir           unbound LIB_DIR  directory/path helper: remove an empty directory
-kDirGetCwd          unbound LIB_DIR  directory/path helper: current directory slot -> kArg+2/+3
-kDirSetCwd          unbound LIB_DIR  directory/path helper: set current directory from path
-kDirSplit           unbound LIB_DIR  directory/path helper: split file path into parent slot + leaf pointer
-kDirOpenPath        shim   LIB_DIR  unsigned char __fastcall__ kDirOpenPath(const char *path, gos_file_record *rec);
-kDirCreatePath      unbound LIB_DIR  directory/path helper: create a destination file entry at a path
-kDirRenamePath      unbound LIB_DIR  directory/path helper: rename or move an entry between directories
+kDirResolve         shim   LIB_DIR  unsigned char __fastcall__ kDirResolve(const char *path, unsigned *slot); /* 0 ok; slot = directory slot; path <= 31 chars */
+kDirMkdir           shim   LIB_DIR  unsigned char __fastcall__ kDirMkdir(const char *path, unsigned *slot); /* 0 ok; slot = new directory slot */
+kDirRmdir           shim   LIB_DIR  unsigned char __fastcall__ kDirRmdir(const char *path); /* 0 ok; empty, non-cwd directory removed */
+kDirGetCwd          shim   LIB_DIR  unsigned char __fastcall__ kDirGetCwd(unsigned *slot); /* 0 ok; slot = current directory slot */
+kDirSetCwd          shim   LIB_DIR  unsigned char __fastcall__ kDirSetCwd(const char *path); /* 0 ok; sets this task's cwd */
+kDirSplit           shim   LIB_DIR  unsigned char __fastcall__ kDirSplit(const char *path, unsigned *parent, char *leaf); /* leaf buffer >= 12 bytes; ASCII leaf copied */
+kDirOpenPath        shim   LIB_DIR  unsigned char __fastcall__ kDirOpenPath(const char *path, gos_file_record *rec); /* 0 ok; cwd/path.cfg/flat read lookup */
+kDirCreatePath      shim   LIB_DIR  unsigned char __fastcall__ kDirCreatePath(const char *path, unsigned size, gos_file_record *rec); /* 0 ok; creates at path */
+kDirRenamePath      shim   LIB_DIR  unsigned char __fastcall__ kDirRenamePath(const char *oldPath, const char *newPath); /* 0 ok; rename or move */

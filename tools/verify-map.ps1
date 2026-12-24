@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '185',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '167',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '34',
     # Optional machine-readable facts output for tools/report-sizes.py and
     # tools/check-budgets.py; the checks and exit status are unchanged.
@@ -126,8 +126,9 @@ Check 'lib entries FF7E  :' (Occupied 0xff7e 0xffa4) 'sid.lib + ipc.lib call ent
 #  free from there up to this entry.
 Check 'kLibHold FFE6    :' (Occupied 0xffe6 0xffe8) 'kLibHold entry stub (3B, jmp libHold) at its pinned address'
 Check 'frame state FFA5 :' (Occupied 0xffa5 0xffd5) 'frame-state.inc (49B): taskHookLo/taskHookHi (published, 20B each), fscVec, the split bytes (splitLineLo/Hi published)'
-$hit = @($runs | Where-Object { $_.Range -eq 'FFD6-FFE5' })
-Check 'pocket FFD6      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 16) ('{0} bytes between the frame state and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
+Check 'copyParentCwd FFD6:' (Occupied 0xffd6 0xffe4) 'copyParentCwd (15B): child cwd inheritance helper called from spawnCore'
+$hit = @($runs | Where-Object { $_.Range -eq 'FFE5-FFE5' })
+Check 'pocket FFE5      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte between copyParentCwd and kLibHold' -f ($hit | ForEach-Object { $_.Size }))
 #  sprite.lib has no entry here and no cold stub: it is eager, and its four
 #  call entries are the first four stubs in the $CDDE block (sprite.inc).
 #  kScrollRegionDown's 3-byte stub takes $FFF6-$FFF8 -- the $E000 table and the
@@ -214,8 +215,8 @@ Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) 
 #  run below warmSpriteReset's pinned $529E.
 $hit = @($runs | Where-Object { $_.Range -eq '528C-529D' })
 Check 'loader tail 528C  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
-$hit = @($runs | Where-Object { $_.Range -eq '13CD-13D3' })
-Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 7) ('{0} bytes free after kernelCoreEnd ($13CD), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '13D0-13D3' })
+Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free after kernelCoreEnd ($13D0), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  reu-fs.inc's tail: the FS code and fontGlyph end at $1757, and syscall.inc places
 #  spawnCore's relocated front half at $1796, so $1758-$1795 is free -- the
 #  largest run in the kernel, left by reuFsInitBoot's capacity constants.

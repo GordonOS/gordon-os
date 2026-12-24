@@ -34,6 +34,8 @@
 .import _gos_kReuOpen, _gos_kReuReadAt, _gos_kReuWriteAt, _gos_kReuDirPageDma, _gos_kReuCmpName, _gos_kReuFindFile, _gos_kReuDmaRange
 .import _gos_kDynLoad, _gos_kFpCall
 .import _gos_kDirOpenPath, _gos_kDirResolve
+.import _gos_kDirMkdir, _gos_kDirRmdir, _gos_kDirGetCwd, _gos_kDirSetCwd
+.import _gos_kDirSplit, _gos_kDirCreatePath, _gos_kDirRenamePath
 .import _gos_kPlot, _gos_kLine, _gos_kBox, _gos_kFillBox, _gos_kCircle, _gos_kEllipse, _gos_kFloodFill, _gos_kGetPixel
 .import _gos_kSetGfxColor, _gos_kGfxChar, _gos_kGfxString
 .import _gos_kSpriteSheet, _gos_kSpriteFrame, _gos_kSpritePos, _gos_kSpriteCollide, _gos_kSpriteReg
@@ -764,6 +766,7 @@ _kReuOpen:                          ; unsigned char __fastcall__ kReuOpen(name, 
 
 .export _kDirOpenPath
 .import _gos_fs_done
+.import _gos_fs_fail
 .import _gos_scrpath
 _kDirOpenPath:                      ; unsigned char __fastcall__ kDirOpenPath(path, rec)
     sta kPtr
@@ -772,12 +775,17 @@ _kDirOpenPath:                      ; unsigned char __fastcall__ kDirOpenPath(pa
     jsr ldaxysp                     ; path
     jsr incsp2
     jsr _gos_scrpath
+    bcs kdopBadPath
     sta kArg
     stx kArg+1
     lda #$FF
     sta kArg+6
     jsr _gos_kDirOpenPath
     jmp _gos_fs_done
+kdopBadPath:
+    lda #0
+    sta kArg+6
+    jmp _gos_fs_fail
 
 .export _kDirResolve
 .import _gos_fs_ok
@@ -790,8 +798,11 @@ _kDirResolve:                       ; unsigned char __fastcall__ kDirResolve(pat
     jsr ldaxysp                     ; path
     jsr incsp2
     jsr _gos_scrpath
+    bcs kdrBadPath
     sta kArg
     stx kArg+1
+    lda #$FF
+    sta kArg+6
     jsr _gos_kDirResolve            ; C=0 ok, kArg+2/+3 slot
     bcs kdrFail
     ldy #0
@@ -802,6 +813,206 @@ _kDirResolve:                       ; unsigned char __fastcall__ kDirResolve(pat
     sta (ptr3),y
     jmp _gos_fs_ok
 kdrFail:
+    jmp _gos_fs_fail
+kdrBadPath:
+    lda #0
+    sta kArg+6
+    jmp _gos_fs_fail
+
+.export _kDirMkdir
+.import _gos_fs_ok
+.import _gos_fs_fail
+.import _gos_scrpath
+_kDirMkdir:                         ; unsigned char __fastcall__ kDirMkdir(path, slot*)
+    sta ptr3
+    stx ptr3+1
+    ldy #$01
+    jsr ldaxysp
+    jsr incsp2
+    jsr _gos_scrpath
+    bcs kmkBadPath
+    sta kArg
+    stx kArg+1
+    lda #$FF
+    sta kArg+6
+    jsr _gos_kDirMkdir
+    bcs kmkFail
+    ldy #0
+    lda kArg+2
+    sta (ptr3),y
+    iny
+    lda kArg+3
+    sta (ptr3),y
+    jmp _gos_fs_ok
+kmkFail:
+    jmp _gos_fs_fail
+kmkBadPath:
+    lda #0
+    sta kArg+6
+    jmp _gos_fs_fail
+
+.export _kDirRmdir
+.import _gos_fs_done
+.import _gos_fs_fail
+.import _gos_scrpath
+_kDirRmdir:                         ; unsigned char __fastcall__ kDirRmdir(path)
+    jsr _gos_scrpath
+    bcs krbBadPath
+    sta kArg
+    stx kArg+1
+    lda #$FF
+    sta kArg+6
+    jsr _gos_kDirRmdir
+    jmp _gos_fs_done
+krbBadPath:
+    lda #0
+    sta kArg+6
+    jmp _gos_fs_fail
+
+.export _kDirGetCwd
+.import _gos_fs_ok
+.import _gos_fs_fail
+_kDirGetCwd:                        ; unsigned char __fastcall__ kDirGetCwd(slot*)
+    sta ptr3
+    stx ptr3+1
+    lda #0
+    sta kArg+6
+    jsr _gos_kDirGetCwd
+    bcs kgcFail
+    ldy #0
+    lda kArg+2
+    sta (ptr3),y
+    iny
+    lda kArg+3
+    sta (ptr3),y
+    jmp _gos_fs_ok
+kgcFail:
+    jmp _gos_fs_fail
+
+.export _kDirSetCwd
+.import _gos_fs_done
+.import _gos_fs_fail
+.import _gos_scrpath
+_kDirSetCwd:                        ; unsigned char __fastcall__ kDirSetCwd(path)
+    jsr _gos_scrpath
+    bcs kscBadPath
+    sta kArg
+    stx kArg+1
+    lda #$FF
+    sta kArg+6
+    jsr _gos_kDirSetCwd
+    jmp _gos_fs_done
+kscBadPath:
+    lda #0
+    sta kArg+6
+    jmp _gos_fs_fail
+
+.export _kDirSplit
+.import _gos_fs_ok
+.import _gos_fs_fail
+.import _gos_scrpath
+.import _gos_asc_inplace
+_kDirSplit:                         ; unsigned char __fastcall__ kDirSplit(path, parent*, leaf)
+    sta ptr3
+    stx ptr3+1                      ; leaf output buffer (>= 12 bytes)
+    ldy #$01
+    jsr ldaxysp                     ; parent* (second argument)
+    sta tmp1
+    stx tmp2
+    jsr incsp2
+    ldy #$01
+    jsr ldaxysp                     ; path (first argument)
+    jsr incsp2
+    jsr _gos_scrpath
+    bcs kdsBadPath
+    sta kArg
+    stx kArg+1
+    lda #$FF
+    sta kArg+6
+    jsr _gos_kDirSplit
+    bcs kdsFail
+    ldy #0
+    lda kArg+2
+    sta (tmp1),y
+    iny
+    lda kArg+3
+    sta (tmp1),y
+    lda kArg+4
+    ldx kArg+5
+    jsr _gos_asc_inplace
+    lda kArg+4
+    sta srcPtr
+    lda kArg+5
+    sta srcPtr+1
+    ldy #$00
+kdsCopy:
+    lda (srcPtr),y
+    sta (ptr3),y
+    beq kdsOk
+    iny
+    cpy #12
+    bcc kdsCopy
+kdsOk:
+    jmp _gos_fs_ok
+kdsFail:
+    jmp _gos_fs_fail
+kdsBadPath:
+    lda #0
+    sta kArg+6
+    jmp _gos_fs_fail
+
+.export _kDirCreatePath
+.import _gos_fs_done
+.import _gos_fs_fail
+.import _gos_scrpath
+_kDirCreatePath:                    ; unsigned char __fastcall__ kDirCreatePath(path, size, rec)
+    sta kPtr
+    stx kPtr+1                      ; record output buffer
+    ldy #$01
+    jsr ldaxysp                     ; size (second argument)
+    sta kArg+2
+    stx kArg+3
+    jsr incsp2
+    ldy #$01
+    jsr ldaxysp                     ; path (first argument)
+    jsr incsp2
+    jsr _gos_scrpath
+    bcs kcpBadPath
+    sta kArg
+    stx kArg+1
+    lda #$FF
+    sta kArg+6
+    jsr _gos_kDirCreatePath
+    jmp _gos_fs_done
+kcpBadPath:
+    lda #0
+    sta kArg+6
+    jmp _gos_fs_fail
+
+.export _kDirRenamePath
+.import _gos_fs_done
+.import _gos_fs_fail
+.import _gos_scrpath
+.import _gos_scrpath2
+_kDirRenamePath:                    ; unsigned char __fastcall__ kDirRenamePath(oldPath, newPath)
+    jsr _gos_scrpath                ; newPath (last argument) -> buffer 1
+    bcs krpBadPath
+    sta kArg+2
+    stx kArg+3
+    ldy #$01
+    jsr ldaxysp                     ; oldPath (first argument)
+    jsr incsp2
+    jsr _gos_scrpath2               ; oldPath -> buffer 2
+    bcs krpBadPath
+    sta kArg
+    stx kArg+1
+    lda #$FF
+    sta kArg+6
+    jsr _gos_kDirRenamePath
+    jmp _gos_fs_done
+krpBadPath:
+    lda #0
+    sta kArg+6
     jmp _gos_fs_fail
 
 .export _kReuReadAt

@@ -540,7 +540,7 @@ Each item is ticked only after its listed validation passes on the
 - README generated file tree wrapped in a `text` code fence so it renders.
 - Still pending:
   - Step 3.5 final full validation (remaining VICE/smoke rechecks)
-- Kernel free space is 185 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 3292 B/13 pages (36 B headroom); `string.lib` 1189 B/5 pages. C task baseline is 28 tasks / 64,924 B / 3,528 fixups. Do not break Prolog 39-page window.
+- Kernel free space is 167 B / 34 pockets; `fsread.lib` 436 B/2 pages; `fswrite.lib` 2046 B/8 pages; `dir.lib` 3292 B/13 pages (36 B headroom); `string.lib` 1189 B/5 pages. C task baseline is 28 tasks / 65,062 B / 3,535 fixups. Do not break Prolog 39-page window.
 
 ### Step 2 - Shell and directory/file commands
 
@@ -679,13 +679,13 @@ Each item is ticked only after its listed validation passes on the
   - `71ad60b` Steps 2.6-2.8: `setpath.com`, `path.cfg` lookup, docs.
   - Step 3 (BASIC `/basic`, folder seeding, host GUI folders, `manual.txt`,
     docs and screenshots) is the latest commit on top of `71ad60b`.
-- Budgets: kernel **185 B free / 34 pockets**; `fsread.lib` 436 B / 2 pages;
+- Budgets: kernel **167 B free / 34 pockets**; `fsread.lib` 436 B / 2 pages;
   `fswrite.lib` 2046 B / 8 pages; `dir.lib` 3292 B / 13 pages (36 B headroom);
   `string.lib` 1189 B / 5 pages; `basic` 107 pages (margin 8); Prolog 112 pages
   (margin 3). C baseline: 28 tasks / 64,924 B / 3,528 fixups.
 - Constraints: keep `fsread` 2 pages, `fswrite` 8 pages, `string` 5 pages and
   shell 17 pages; never break Prolog's 39-page window. `dir.lib` row 72 fits
-  the existing `$1783` pocket (`verify-map` expects 185 B / 34 pockets).
+  the existing `$1783` pocket (`verify-map` expects 167 B / 34 pockets).
 
 ### What shipped in Steps 0-3
 

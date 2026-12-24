@@ -165,7 +165,14 @@ int __fastcall__ kIpcPick(unsigned char channel, void *dest); /* byte/length, or
 unsigned char kOvInit(void *block);
 unsigned char __fastcall__ kOvChange(unsigned char overlay, void *block);
 unsigned __fastcall__ kFpCall(unsigned char opcode); /* A = result/error, X = status (0 ok, 1 error) */
-unsigned char __fastcall__ kDirResolve(const char *path, unsigned *slot); /* 0 ok; slot = directory slot */
-unsigned char __fastcall__ kDirOpenPath(const char *path, gos_file_record *rec);
+unsigned char __fastcall__ kDirResolve(const char *path, unsigned *slot); /* 0 ok; slot = directory slot; path <= 31 chars */
+unsigned char __fastcall__ kDirMkdir(const char *path, unsigned *slot); /* 0 ok; slot = new directory slot */
+unsigned char __fastcall__ kDirRmdir(const char *path); /* 0 ok; empty, non-cwd directory removed */
+unsigned char __fastcall__ kDirGetCwd(unsigned *slot); /* 0 ok; slot = current directory slot */
+unsigned char __fastcall__ kDirSetCwd(const char *path); /* 0 ok; sets this task's cwd */
+unsigned char __fastcall__ kDirSplit(const char *path, unsigned *parent, char *leaf); /* leaf buffer >= 12 bytes; ASCII leaf copied */
+unsigned char __fastcall__ kDirOpenPath(const char *path, gos_file_record *rec); /* 0 ok; cwd/path.cfg/flat read lookup */
+unsigned char __fastcall__ kDirCreatePath(const char *path, unsigned size, gos_file_record *rec); /* 0 ok; creates at path */
+unsigned char __fastcall__ kDirRenamePath(const char *oldPath, const char *newPath); /* 0 ok; rename or move */
 
 #endif /* GORDONOS_H */
