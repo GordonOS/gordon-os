@@ -132,6 +132,38 @@ The shell's own command dispatch and runbatch lookup use the resident flat
 kReuFindFile scan, so globally unique bare names in folders remain runnable
 from any current directory. Shell completion ignores directory entries.
 
+## Lookup by consumer
+
+- **Path-aware commands** (`dir`, `del`, `attrib`, `copy`, `rename`, `mkdir`,
+  `rmdir`, `cd`, `pwd`, `setpath`, `type`, `more`, `hex`, `grep`, `wc`, `sum`,
+  `manual`) resolve explicit paths and cwd-relative names. Read/source lookups
+  (`kDirOpenPath`) check the cwd, then root `path.cfg` in order, then the flat
+  unique basename; mutations never search `path.cfg`.
+- **Task and resource loaders and applications** (`run`, `runbatch`, command
+  dispatch, `edit`, `basic`, `prolog`, `musedit`, games, `setfont`, `banner`,
+  libraries) use the resident flat `kReuFindFile`/`kReuOpen` lookup: the first
+  live non-directory entry matching the bare name in directory slot order.
+  They do not consult the cwd or `path.cfg`, and take bare names, not paths.
+- **Unique basenames in v1.** `kReuCreate`/`kReuSave`, `dir.lib` path creation
+  and rename, `build-reu.ps1` and the host tools refuse a duplicate basename
+  anywhere in the image, so normal images have exactly one match for a bare
+  name. If a hand-built or legacy image somehow contains two entries with the
+  same basename, the flat lookup returns the first live match in directory slot
+  order — not the first in `path.cfg`. `kDirOpenPath` still tries the cwd and
+  `path.cfg` directories before that flat fallback.
+- **Saving an open document.** `fswrite.lib` create/save calls take only a
+  name and create at the root (parent 0); `kReuRename` changes the name of an
+  existing entry and preserves its parent. Saving apps that create a temporary
+  or a new document (`edit`, `musedit`, `grpaint`, Prolog output/`save`, the
+  games' hi-score files) patch the new entry's parent to the calling task's
+  cwd (`taskCwdLo/Hi`, inherited from the shell when the task started). So an
+  in-place save (new file size not larger than the old) stays in the file's
+  folder, and a grow-save or write-as lands in the **task cwd** — `cd` to the
+  file's folder before running the app to keep it there; launched from root it
+  lands at the root. BASIC instead patches saved `.bas` entries to `/basic`.
+  Hidden program work files stay at the root regardless. See
+  [edit.md](edit.md) and the individual app guides.
+
 ## v1 limits
 
 - Component names are 1-11 characters; the combined path buffer limit is the

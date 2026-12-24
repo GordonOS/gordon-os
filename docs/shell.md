@@ -49,7 +49,18 @@ paths too and resolve bare names through the cwd and unique-basename fallback.
 `del` refuses directories (`rmdir` removes empty ones), `copy`
 refuses a directory source, and `rename` can move files and directories between
 existing parents (refusing duplicate names, read-only entries and moving a
-directory into itself or a descendant). `setpath` shows the search path, or
+directory into itself or a descendant).
+
+Task/resource loaders and applications (`run`, `runbatch`, `edit`, `basic`,
+`prolog`, `musedit`, games, `setfont`, `banner`, libraries) still take bare
+names and use the resident flat lookup (first live match in directory slot
+order; cwd and `path.cfg` are not consulted). V1 refuses duplicate basenames
+globally, so there is normally one match. When saving a document, an in-place
+save keeps the file's folder, while a growing save or write-as creates the new
+file in the task cwd — the shell's cwd when the app started — so `cd` to the
+file's folder before running the app to keep it there (started from root it
+lands at root). BASIC saves `.bas` files under `/basic`. Hidden program work
+files stay at the root. `setpath` shows the search path, or
 replaces it with directories (`setpath <dir> ...`), adds (`setpath + <dir>`),
 removes (`setpath - <dir>`) or clears it (`setpath clear`); entries are
 canonicalized rooted paths stored in root `path.cfg`, and bare read lookups

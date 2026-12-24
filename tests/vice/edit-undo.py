@@ -15,11 +15,12 @@
      line (2 bytes more): it is taken back whole when the limit refuses it partway;
    * in mark mode, a cursor move that would make the selection bigger than the
      clipboard holds is refused: the cursor stays.
-3. Typing into a full line at the limit (`ufull`, 2 bytes short of it, its one short
-   line just above the last): a character typed into the last column of the full
-   last line would push a character onto a new line, which the limit refuses, so
-   the key is refused and nothing moves; typed into the full line above the short
-   one, it pushes that line's last character into the short line.
+3. Typing into a full line at the limit (`ufull`, logical size 65,533 -- 2 bytes
+   short of it, its one short line just above the last): a character typed into
+   the last column of the full last line would push a character onto a new line,
+   which the limit refuses, so the key is refused and nothing moves (nor adds an
+   undo step); typed into the full line above the short one, it pushes that
+   line's last character into the short line.
 
 The log ends in PASS or FAIL lines; the script exits 1 on any FAIL.
 """
@@ -77,7 +78,8 @@ big = ["%04d" % i + "x" * 36 for i in range(1560)]
 big.insert(1, "")
 big_size = seed("ubig", big, last_eol=False)
 # The same, with the short line just above the last and holding 11 characters:
-# 65,533 bytes, 2 short of the limit
+# logical size ED_SIZE + 2 x ED_LINES = 65,533 (65,531 stored bytes without the
+# last CR+NUL), 2 short of the limit
 full = ["%04d" % i + "x" * 36 for i in range(1560)]
 full.insert(1559, "short line.")
 seed("ufull", full, last_eol=False)
@@ -246,6 +248,8 @@ try:
     check((field(ib, ED_CURL), field(ib, ED_CURC, 1)) == (last, 39)
           and (field(ib, ED_SIZE), field(ib, ED_LINES)) == (size0, lines0),
           "a key there is refused: the cursor stays and nothing changes")
+    keys([STOP, "u"], 0.5); time.sleep(0.8)
+    check("no undo" in status(), "a refused key adds no undo step")
     keys([UP, UP], 0.4); time.sleep(0.5)
     check((field(ib, ED_CURL), field(ib, ED_CURC, 1)) == (last - 2, 39), "two lines up, at the last column")
     typ("z"); time.sleep(0.8)

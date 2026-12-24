@@ -3029,7 +3029,15 @@ gtHiSave:
     sta kArg+2
     lda #>(gtHiTab+GT_HI_LEN)
     sta kArg+3
-    jmp kReuSave
+    jsr kReuSave
+    bcs gtPcRts
+    lda #<gtHiFileName
+    sta kArg
+    lda #>gtHiFileName
+    sta kArg+1
+    jsr gtPatchCwd              // the saved table goes in the task's cwd
+gtPcRts:
+    rts
 
 //  The table on the select screen, which is also the attract loop's last screen --
 //  so the scores are in front of the player before every game. The reference prints
@@ -3450,3 +3458,22 @@ gtOverGlLo: .byte 0             // the glyph that pass paints (block, then blank
 gtOverGlHi: .byte 0
 gtPtsOff:   .byte 0             // gtPts row for gtScoreLines
 gtLvlCnt:   .byte 0             // level+1 adds left in that loop
+
+gtPatchCwd:
+    php
+    sei
+    jsr kReuFindFile              // A = page, Y = this entry's offset in it
+    bcs gtPcFail                     // (cannot fail just after a create)
+    pha
+    ldx curTask
+    lda taskCwdLo,x
+    sta reuDirBuf+22,y
+    lda taskCwdHi,x
+    sta reuDirBuf+23,y
+    pla
+    sec
+    jsr kReuDirPageDma            // write the parent back
+gtPcFail:
+    plp
+    rts
+

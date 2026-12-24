@@ -345,6 +345,15 @@ you look at any task's surface without changing its code.
 - **The FS is the only filesystem.** There is no IEC/disk support; the KERNAL ROM
   is banked out, so a 1541 or 1581 implementation would be from scratch
   ([future-improvements.md](future-improvements.md) §5).
+- **App saves and folders.** Applications keep taking bare names through the
+  flat unique-name lookup (no cwd or `path.cfg` search). `kReuCreate`/`kReuSave`
+  create at the root and `kReuRename` preserves an existing parent; the saving
+  apps patch a newly created/recreated entry's parent to their task cwd (the
+  shell's cwd at launch), so a file written in place stays in its folder and a
+  growing save, write-as or recreate lands in the folder the shell was in when
+  the app started (`edit`, `musedit`, `grpaint`, Prolog output, hi-score saves;
+  `basic` patches `.bas` saves into `/basic`). Start the app from the file's
+  folder to keep the file there.
 
 **Working with it.** Use the **in-place I/O set** (`kReuCreate`/`kReuOpen`/
 `kReuReadAt`/`kReuWriteAt`) for fixed-size records instead of reloading whole

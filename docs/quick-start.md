@@ -1063,9 +1063,43 @@ cwd, and `.` / `..` mean the current and parent directory. The image seeds
 `ed<slot>*`) stay at the filesystem root, hidden, whatever the cwd. `dir`
 lists the current directory by default or the named directory; mutations
 (`del`, `rename`, `copy` destination, `attrib`) resolve cwd-relative or
-explicit paths only and never search `path.cfg`. See
-[lib-dir.md](lib-dir.md) for the directory/path rules and the `setpath`
-section below. See
+explicit paths only and never search `path.cfg`.
+
+Apps and task/resource loaders (`run`, `runbatch`, `edit`, `basic`, `prolog`,
+`musedit`, games, `setfont`, `banner`, libraries) take bare names and use the
+resident flat lookup: the first live match in directory slot order, without
+consulting the cwd or `path.cfg`. The filesystem enforces globally unique
+basenames in v1, so normal images have one match; a hand-built image with
+duplicate names resolves to the first slot match.
+
+Saving a document depends on the app and whether it writes in place or creates
+a replacement:
+
+- `edit`: an in-place save (new size no larger than the old) keeps the file's
+  folder; a growing save creates a temporary in the task cwd and swaps it in,
+  and write-as creates the new name in the task cwd. The original stays in its
+  folder only for write-as.
+- `musedit`: a save that fits in place stays in place; a recreated save builds
+  `<base>.tmp` in the task cwd and renames it to the tune name. Hidden
+  `.wrk`/`.wrs` copies stay at the root.
+- `grpaint`: an existing right-size `<name>.pic` is written in place; a new
+  picture, or one deleted and recreated because its size is wrong, is created
+  in the task cwd.
+- `prolog`: `tell`/`append` outputs and `save/1` build `prolog.tmp` in the task
+  cwd and rename it into place; `prolog.db`/`prolog.out` stay hidden at root.
+- `gortris`/`grknoid` hi-score saves are delete-plus-save in the task cwd.
+- `basic`: `save` writes `name.bas` in `/basic` (the folder is created if
+  needed); `load` finds the bare name by the flat lookup.
+
+**Tip: `cd` to the folder holding the file before starting the app.** A task
+inherits the shell's cwd at launch, and these apps create their replacement/new
+file in that task cwd (`kReuCreate`/`kReuSave` themselves create at root, then
+the app patches the entry's parent to the task cwd). So `cd /music` then
+`run edit song` keeps a growing save in `/music`, while starting from root puts
+it at the root. In-place writes keep the file's folder regardless. BASIC is
+the exception: it always saves under `/basic`. Hidden program work files stay
+at the root. See [edit.md](edit.md), [lib-dir.md](lib-dir.md) and the
+individual app guides for the full rules and the `setpath` section below. See
 [`programmers-guide.md`](programmers-guide.md) for how to write each
 kind.
 - **`grview`** — the picture viewer for the `.pic` format (`run grview hires` opens `hires.pic`: the suffix is appended, as `sidplay` appends `.mus`, so the base name is ≤ 7 characters). It allocates a bitmap surface, takes the display, and DMAs the file's three regions straight to `$2000` / `$0400` / `$D800`; the mode and all four VIC colours come from the file's own header, never from the shell. `m` reinterprets the same bytes in the other mode — nothing is converted — and any other key exits. The header's label is metadata and is not printed, because a 1-bit glyph blit is unreadable on a multicolour surface. A name that is not there, or a `<name>.pic` that is not a picture, takes a screen of its own, prints `? not found <name>.pic` / `? not a picture <name>.pic` and waits for a key, so the shell's screen is never left holding a message. `hires.pic`, `mc.pic`, `alf.pic` and `alfgs.pic` are bundled as samples. Format and host tool: [pic-format.md](pic-format.md)

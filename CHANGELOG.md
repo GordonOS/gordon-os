@@ -18,11 +18,23 @@ Latest release: `v1.2pr` — the twenty-second preview.
 **Editor** (`run edit <file>`, [docs/edit.md](docs/edit.md))
 
 - a character typed into a full line at the 65,535-byte limit, where every line below is
-  full, is refused and the cursor stays; before, the cursor moved past the last line
-- a copy the filesystem refuses room for leaves no clipboard file behind, so a later copy
-  makes a new one rather than writing where the old one was
-- `edit` is 12,835 bytes of code: 76 pool pages (51 of code), margin 39
+  full, is refused with the cursor, undo history and document unchanged; before, the
+  cursor moved past the last line and the line was edited
+- a wrapping cascade appends its new blank line before touching existing lines, so a
+  refused allocation leaves the document whole
+- a copy the filesystem refuses room for leaves no clipboard file behind and clears the
+  clipboard's capacity, so a later copy makes a new one rather than writing where the
+  old one was
+- saving apps (`edit`, `musedit`, `grpaint`, Prolog output, `save/1`, and the games'
+  hi-score files) create their replacement/new file in the task cwd (the shell's cwd at
+  launch), so `cd` to the file's folder before starting the app and a growing save,
+  write-as or recreated file stays there; hidden work files stay at the root
+- `edit` is 12,931 bytes of code: 76 pool pages (51 of code), margin 39; `gortris` 24
+  code pages (53 pages, margin 62), `grknoid` 19 code pages (49 pages, margin 66),
+  `musedit` 16,343 B (64 code pages, 107 pages, margin 8), `grpaint` 7,747 B (31 code
+  pages, 68 pages, margin 47)
 - `tests/vice/edit-undo.py` checks both cases of typing into a full line at the limit
+  and that a refused key adds no undo step
 
 ---
 

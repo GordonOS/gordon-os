@@ -523,6 +523,14 @@ Each item is ticked only after its listed validation passes on the
   avoid seeded names; asset lookups use folder paths), smoke commands/goldens,
   and docs. `check-reu-fs.ps1` reports 8 resolving PATH entries; `fstest` paths
   check passes.
+- Step 3.2 follow-up: `edit`, `musedit`, `grpaint`, Prolog output/`save/1` and
+  the `gortris`/`grknoid` hi-score saves patch a newly created/recreated
+  entry's parent to the task cwd (`taskCwdLo/Hi`, inherited from the shell at
+  launch), so `cd` to the file's folder before starting the app keeps a growing
+  save/write-as/recreate there; hidden work files stay at the root. Added
+  `tests/vice/edit-folder.py`; `edit` is 12,931 B (51 code pages, 76 pages,
+  margin 39), `gortris` 24 code pages (53 pages, margin 62), `grknoid` 19 code
+  pages (49 pages, margin 66); Prolog overlays 7/8 stay within the 2 KB window.
 - Step 3.4 `tools/reufs-gui.py`: folder navigation (double-click enters, Up,
   current path shown in header), `New folder`, path-aware Put/Get/Delete
   (including empty-folder delete), recursive Import/Export via `import_from`/

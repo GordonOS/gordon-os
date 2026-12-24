@@ -37,7 +37,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **105** (margin 10) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 15,868 B (**4 B** before a 63rd page), `musedit` 16,308 B (**76 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Task code | `basic` 15,868 B (**4 B** before a 63rd page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -810,7 +810,7 @@ speed (the wildcard walk now costs a third of what it did) and then shaved back,
 is **148 B** away — see *What string.lib would still need* below.
 
 **Where the value is.** `basic` and `musedit` — the two tasks that gate the pool — call
-nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 75 → 74, `dir`,
+nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 76 → 75, `dir`,
 `ps`, `del`, `format` and `ws`, which all have 30 pages of margin or more. `gfx.lib`'s 86 B
 lowers **`basic`** and every gfx task, so that is the row worth doing first.
 
@@ -824,7 +824,7 @@ holds them:
 |---|---:|---:|---:|---|
 | `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
-| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 75 → 74, `dir`, `ps`, `del`, `format`, `ws` |
+| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 76 → 75, `dir`, `ps`, `del`, `format`, `ws` |
 | `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 52 → 51, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
 
@@ -894,7 +894,7 @@ is byte-identical for the existing test sessions, and the lowered ceilings are i
 
 - [ ] Implemented and tested. The two rows that gate the pool (`musedit`, `basic`) and `gortris` are done; the rest are optional.
 
-**Status:** `musedit` (64 code pages; its five overlays and `overlay.lib` keep the footprint at 107 pages), `basic` (62 pages) and `gortris` (23 pages, 5,875 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
+**Status:** `musedit` (64 code pages; its five overlays and `overlay.lib` keep the footprint at 107 pages), `basic` (62 pages) and `gortris` (24 pages, 5,920 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
 
 **Effort:** Small per task.
 
@@ -906,8 +906,8 @@ exact `code − (pages−1)×256` figures today:
 | `godzi` | 1,039 B | 5 | 15 B |
 | `hnydemo` | 1,054 B | 5 | 30 B |
 | `ticker` | 1,568 B | 7 | 32 B |
-| `grpaint` | 7,712 B | 31 | 32 B |
-| `edit` | 12,720 B | 50 | 176 B |
+| `grpaint` | 7,747 B | 31 | 67 B |
+| `edit` | 12,931 B | 51 | 131 B |
 | `grview` | 577 B | 3 | 65 B |
 
 None of these clears a placement that fails today; they lower a task's own

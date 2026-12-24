@@ -97,7 +97,7 @@ API surface this document is inventorying.
   [Methodology](#methodology)).
 - 52 of them have at least one call site in the current source tree;
   4 have none (listed at the end).
-- **1586 total call sites** found across `src/`.
+- **1600 total call sites** found across `src/`.
 
 ## All calls, by total call count (descending)
 
@@ -108,9 +108,9 @@ API surface this document is inventorying.
 | [`kNewline`](#knewline) | `$E00C` | 187 | 41 | Move the cursor to column 0 on the next row; scrolls the surface's scroll region up if already on the bottom row. |
 | [`kPrintChar`](#kprintchar) | `$E003` | 109 | 26 | Print one screen-code character at the cursor and advance it, auto-scrolling the surface's scroll region if the cursor wraps past the bottom. |
 | [`kSetTextColor`](#ksettextcolor) | `$E063` | 70 | 7 | Set the text colour for the current task's surface; picked up by `kPrintChar` on the next character (not retroactive). |
+| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 61 | 16 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
 | [`kSetCursor`](#ksetcursor) | `$E009` | 58 | 16 | Set the kernel cursor position (X=col, Y=row). The only screen routine that preserves all registers. |
-| [`kReuDirPageDma`](#kreudirpagedma) | `$E0B4` | 54 | 11 | DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans). |
-| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 38 | 20 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
+| [`kReuFindFile`](#kreufindfile) | `$E0BA` | 45 | 22 | Locate a named file in the REU filesystem and return its offset + size, without transferring any data. |
 | [`kReadKey`](#kreadkey) | `$E018` | 36 | 24 | Pop one key from the IRQ-filled ring buffer; returns 0 for empty/key-release (use `kScanKeyboard` to distinguish that from '@'). |
 | [`kUnlockScreen`](#kunlockscreen) | `$E048` | 33 | 31 | Release the screen semaphore, restoring `kPtr`/`kArg` and signalling waiters. |
 | [`kLockScreen`](#klockscreen) | `$E045` | 32 | 32 | Acquire the screen semaphore, saving `kPtr`/`kArg` across the wait; yields and retries if another task holds it. Must be paired with `kUnlockScreen`. |
@@ -398,6 +398,31 @@ Set the text colour for the current task's surface; picked up by `kPrintChar` on
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/pan.inc` | 1 |
 
+### kReuDirPageDma
+
+``$E0B4`` — **61 calls** across 16 file(s)
+
+DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
+
+| File | Calls |
+|---|---:|
+| `src/libs/dir.asm` | 17 |
+| `src/libs/fswrite.asm` | 15 |
+| `src/tasks/cmd/compact.inc` | 8 |
+| `src/tasks/dynamic/basic.asm` | 5 |
+| `src/libs/fsread.asm` | 2 |
+| `src/tasks/cmd/attrib.inc` | 2 |
+| `src/tasks/dynamic/prolog-ovc.inc` | 2 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 2 |
+| `src/tasks/cmd/fsinfo.inc` | 1 |
+| `src/tasks/dynamic/edit-store.inc` | 1 |
+| `src/tasks/dynamic/edit.inc` | 1 |
+| `src/tasks/dynamic/gortris.inc` | 1 |
+| `src/tasks/dynamic/grknoid.inc` | 1 |
+| `src/tasks/dynamic/grpaint.inc` | 1 |
+| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
+
 ### kSetCursor
 
 ``$E009`` — **58 calls** across 16 file(s)
@@ -423,42 +448,23 @@ Set the kernel cursor position (X=col, Y=row). The only screen routine that pres
 | `src/tasks/dynamic/grview.inc` | 1 |
 | `src/tasks/dynamic/sidplay.asm` | 1 |
 
-### kReuDirPageDma
-
-``$E0B4`` — **54 calls** across 11 file(s)
-
-DMA one 256-byte page of the REU-FS directory between REU and the bounce buffer (internal helper behind directory scans).
-
-| File | Calls |
-|---|---:|
-| `src/libs/dir.asm` | 17 |
-| `src/libs/fswrite.asm` | 15 |
-| `src/tasks/cmd/compact.inc` | 8 |
-| `src/tasks/dynamic/basic.asm` | 5 |
-| `src/libs/fsread.asm` | 2 |
-| `src/tasks/cmd/attrib.inc` | 2 |
-| `src/tasks/cmd/fsinfo.inc` | 1 |
-| `src/tasks/dynamic/edit-store.inc` | 1 |
-| `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovc.inc` | 1 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 1 |
-
 ### kReuFindFile
 
-``$E0BA`` — **38 calls** across 20 file(s)
+``$E0BA`` — **45 calls** across 22 file(s)
 
 Locate a named file in the REU filesystem and return its offset + size, without transferring any data.
 
 | File | Calls |
 |---|---:|
-| `src/tasks/dynamic/prolog-ovc.inc` | 6 |
-| `src/tasks/dynamic/prolog-ovf.inc` | 5 |
+| `src/tasks/dynamic/prolog-ovc.inc` | 7 |
+| `src/tasks/dynamic/prolog-ovf.inc` | 6 |
+| `src/tasks/dynamic/gortris.inc` | 3 |
+| `src/tasks/dynamic/grknoid.inc` | 3 |
 | `src/libs/dir.asm` | 2 |
 | `src/libs/fswrite.asm` | 2 |
 | `src/tasks/dynamic/basic.asm` | 2 |
 | `src/tasks/dynamic/bchdemo.asm` | 2 |
-| `src/tasks/dynamic/gortris.inc` | 2 |
-| `src/tasks/dynamic/grknoid.inc` | 2 |
+| `src/tasks/dynamic/edit.inc` | 2 |
 | `src/tasks/dynamic/hnydemo.asm` | 2 |
 | `src/tasks/dynamic/prolog-ovs.inc` | 2 |
 | `src/tasks/dynamic/sidplay.asm` | 2 |
@@ -468,9 +474,10 @@ Locate a named file in the REU filesystem and return its offset + size, without 
 | `src/libs/sprite.asm` | 1 |
 | `src/tasks/cmd/setfont.inc` | 1 |
 | `src/tasks/dynamic/edit-store.inc` | 1 |
-| `src/tasks/dynamic/edit.inc` | 1 |
 | `src/tasks/dynamic/godzi.inc` | 1 |
+| `src/tasks/dynamic/grpaint.inc` | 1 |
 | `src/tasks/dynamic/musedit-ovfile.inc` | 1 |
+| `src/tasks/dynamic/musedit.inc` | 1 |
 
 ### kReadKey
 

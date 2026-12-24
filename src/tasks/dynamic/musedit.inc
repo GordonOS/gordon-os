@@ -943,6 +943,8 @@ muSvRoom:
     jsr kReuCreate
     bcs muSvCreateBad           // nothing has been written and nothing deleted
     jsr muTmpArg
+    jsr muPatchCwd              // the replacement stays in the task's cwd
+    jsr muTmpArg
     jsr muFrecPt
     jsr kReuOpen                // it was just made, so this cannot fail
     bcs muSvScrBad
@@ -8549,6 +8551,21 @@ muUndoBank: .byte 0             // ...and its bank
 //  the overlay manager: its glue, its control block, the files' names and the window
 muOvm:  :OvManager(museditOvWinSize, museditOvCount, museditOvNames, 0)
 
-
-
+muPatchCwd:
+    php
+    sei
+    jsr kReuFindFile              // A = page, Y = this entry's offset in it
+    bcs muPcRts                     // (cannot fail just after a create)
+    pha
+    ldx curTask
+    lda taskCwdLo,x
+    sta reuDirBuf+22,y
+    lda taskCwdHi,x
+    sta reuDirBuf+23,y
+    pla
+    sec
+    jsr kReuDirPageDma            // write the parent back
+muPcRts:
+    plp
+    rts
 

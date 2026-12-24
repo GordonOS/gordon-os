@@ -5286,6 +5286,8 @@ gpSaveNew:
     sta kArg+3                   // 10,032: the format's whole length
     jsr kReuCreate
     bcs gpSaveFail
+    jsr gpPicNames
+    jsr gpPatchCwd              // a new/recreated picture goes in the task's cwd
     //  --- and open it: kReuCreate takes the name and the size and hands back no
     //      record, so the one to write through has to be resolved the way a load
     //      resolves it. It cannot fail -- the file was just made --
@@ -5749,3 +5751,22 @@ gpBoundLo:
     .byte <GP_W, <GP_H
 gpBoundHi:
     .byte >GP_W, >GP_H
+
+gpPatchCwd:
+    php
+    sei
+    jsr kReuFindFile              // A = page, Y = this entry's offset in it
+    bcs gpPcRts                     // (cannot fail just after a create)
+    pha
+    ldx curTask
+    lda taskCwdLo,x
+    sta reuDirBuf+22,y
+    lda taskCwdHi,x
+    sta reuDirBuf+23,y
+    pla
+    sec
+    jsr kReuDirPageDma            // write the parent back
+gpPcRts:
+    plp
+    rts
+

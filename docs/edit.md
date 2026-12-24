@@ -298,6 +298,40 @@ cursor** and restores it when editing resumes — otherwise the kernel would bli
 cursor in the middle of a prompt. Any task that reuses its screen for modal UI should
 follow the same rule.
 
+### Directories and saving
+
+`run edit <file>` takes a bare filename of 1-11 characters (no `/`; the name is
+cut at the first space or 11 characters). Loading uses `kReuOpen`, the resident
+flat unique-name lookup: it returns the first live non-directory entry matching
+the name in directory slot order and does not consult the cwd or `path.cfg`.
+The v1 filesystem refuses duplicate basenames globally, so normally there is
+exactly one match; in a hand-built image with duplicates, the first slot match
+is the one loaded.
+
+Where a save goes depends on the path chosen:
+
+- **In place** (`STOP+S` or `STOP+X` when the new image is no larger than the
+  file's current size) writes through the existing record, so the file stays in
+  the same folder, slot and offset.
+- **Growing save** (the image is larger than the old file) creates a temporary
+  `ed<slot>n` in the **task cwd** (`taskCwdLo/Hi`, the shell's cwd when `edit`
+  was started; it patches the new entry's parent to that directory), renames the
+  old entry to a backup in its own folder, renames the temporary into the
+  document name (keeping the temporary's cwd parent), and deletes the backup. Run
+  `edit` from the same folder as the document and the file stays there; run it
+  from another folder (including root) and the grown file lands in that task cwd
+  instead.
+- **Write-as (`STOP+W`)** checks that the new name is free and creates it in the
+  task cwd; the original file stays where it is, so the two names hold separate
+  copies.
+- **Saving an empty document** deletes the bound file wherever it lives.
+
+**Tip:** `cd` to the folder holding the file before `run edit <file>` so a
+growing save or write-as lands back in the same folder instead of the folder the
+shell was in when `edit` started. (BASIC's `/basic` rule is separate — see
+[gordonbasic.md](gordonbasic.md).) The editor's hidden working files stay at
+the filesystem root whatever the cwd.
+
 ### Loading
 
 `kReuOpen` gives the record, then the file is streamed in through a **128-byte window**
@@ -329,7 +363,11 @@ there to prevent you doing by accident).
   two `run edit` invocations are two independent editors with their own documents,
   cursors and clipboards.
 - **No search, no filename completion, no directory listing** — the name is a filesystem
-  name of 1-11 characters, and `dir` at the shell is how you list them.
+  name of 1-11 characters, and `dir` at the shell is how you list them. Browsing and
+  creating in folders is done from the shell (`cd`, `dir`, `rename`, etc.); `edit`
+  itself takes a bare name. Note the save destination rules under **Directories and
+  saving**: a growing save or write-as lands in the task cwd, so start `edit` from the
+  file's folder to keep it there.
 - Pinned against eviction, which is what keeps unsaved work safe but also what can make a
   later load report `? no space in pool`.
 - **A copy can be refused only by the filesystem.** The clipboard is a working file sized

@@ -2550,7 +2550,15 @@ gkHiSave:
     sta kArg+2
     lda #>(gkHiTab+GK_HI_LEN)
     sta kArg+3
-    jmp kReuSave
+    jsr kReuSave
+    bcs gkPcRts
+    lda #<gkHiFileName
+    sta kArg
+    lda #>gkHiFileName
+    sta kArg+1
+    jsr gkPatchCwd              // the saved table goes in the task's cwd
+gkPcRts:
+    rts
 
 //  gkHnCursor -- put the cursor on the next free cell of the new entry's name field
 //  (the row of gkHiSlot, column GK_HI_NAME_COL + gkHiLen).
@@ -3269,5 +3277,23 @@ gkSPressKey:.text "press key";       .byte 0
 gkSHiTitle: .text "high scores";               .byte 0
 gkSHiNew:   .text "new high score - entr done"; .byte 0
 gkHiFileName: .text "grknoid.hi";              .byte 0
+
+gkPatchCwd:
+    php
+    sei
+    jsr kReuFindFile              // A = page, Y = this entry's offset in it
+    bcs gkPcFail                     // (cannot fail just after a create)
+    pha
+    ldx curTask
+    lda taskCwdLo,x
+    sta reuDirBuf+22,y
+    lda taskCwdHi,x
+    sta reuDirBuf+23,y
+    pla
+    sec
+    jsr kReuDirPageDma            // write the parent back
+gkPcFail:
+    plp
+    rts
 
 grknoidEnd:

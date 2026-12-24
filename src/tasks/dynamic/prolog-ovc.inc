@@ -698,6 +698,8 @@ pccSize:
     jsr kReuCreate
     bcs pccDisk
     :PLPTR(kArg, pcTmpName)
+    jsr pcPatchCwd              // the output file goes in the task's cwd
+    :PLPTR(kArg, pcTmpName)
     jsr kReuFindFile
     bcs pccDisk
     jsr pcTmpRec
@@ -934,3 +936,22 @@ pcOutName:
 pcTmpName:
     .text "prolog.tmp"
     .byte 0
+
+pcPatchCwd:
+    php
+    sei
+    jsr kReuFindFile              // A = page, Y = this entry's offset in it
+    bcs pcPcRts                     // (cannot fail just after a create)
+    pha
+    ldx curTask
+    lda taskCwdLo,x
+    sta reuDirBuf+22,y
+    lda taskCwdHi,x
+    sta reuDirBuf+23,y
+    pla
+    sec
+    jsr kReuDirPageDma            // write the parent back
+pcPcRts:
+    plp
+    rts
+
