@@ -71,13 +71,46 @@ REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
 WHOLE_PROGRAM = False
 GOS_STACK_OPT = False
 
+# Per-task compiler options allowed in tools/tasks.json "ccOpt". Names map to
+# cc65 --long-option flags passed through cl65 -Wc. Unknown names are refused
+# so manifest typos fail the build.
+CC_OPT_NAMES = {
+    "whole-program": "--whole-program",
+    "gos-stack-opt": "--gos-stack-opt",
+}
 
-def c_compile_flags():
+
+def task_cc_opt_names(t):
+    raw = t.get("ccOpt", [])
+    if raw is None:
+        raw = []
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        raise SystemExit("cc-build: %s: ccOpt must be a list of option names"
+                         % t.get("name", "?"))
+    out = []
+    for name in raw:
+        if not isinstance(name, str):
+            raise SystemExit("cc-build: %s: ccOpt entries must be strings"
+                             % t.get("name", "?"))
+        key = name[2:] if name.startswith("--") else name
+        if key not in CC_OPT_NAMES:
+            raise SystemExit("cc-build: %s: unknown ccOpt option %r (allowed: %s)"
+                             % (t.get("name", "?"), name,
+                                ", ".join(sorted(CC_OPT_NAMES))))
+        if key not in out:
+            out.append(key)
+    return out
+
+
+def c_compile_flags(opt_names=()):
     flags = list(CC_OPT)
-    if WHOLE_PROGRAM:
-        flags += ["-Wc", "--whole-program"]
-    if GOS_STACK_OPT:
-        flags += ["-Wc", "--gos-stack-opt"]
+    opts = set(opt_names)
+    if WHOLE_PROGRAM or "whole-program" in opts:
+        flags += ["-Wc", CC_OPT_NAMES["whole-program"]]
+    if GOS_STACK_OPT or "gos-stack-opt" in opts:
+        flags += ["-Wc", CC_OPT_NAMES["gos-stack-opt"]]
     return flags
 
 # The stripped GordonOS cc65 fork's target and its runtime library.
@@ -476,7 +509,7 @@ def overlay_glue_source(ov):
 
 
 def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, start,
-                     out_dir, consts):
+                     out_dir, consts, ccopt=()):
     """Link, relocate and pack a C task's overlay sources; patch its stamp word."""
     syms = label_symbols(lbl_path)
     for sym in ("_gos_ov_window", "_gos_ov_head"):
@@ -530,7 +563,7 @@ def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, 
         if not src.exists():
             raise SystemExit("cc-build: %s: overlay %d source %s is missing" % (name, k, src))
         obj = ov_work / ("ov%d.o" % k)
-        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags(ccopt) + ["-c", "-o", str(obj)]
             + inc + defs + [str(src)])
         out = ov_work / ("ov%d.gos" % k)
         mp = ov_work / ("ov%d.map" % k)
@@ -899,6 +932,7 @@ def build_lib(t, cc65, keep, verbose):
     if any(not isinstance(e, str) or not e for e in entries):
         raise SystemExit("cc-build: %s: each library entry must be a symbol name" % name)
 
+    ccopt = task_cc_opt_names(t)
     work = WORK / name
     if work.exists():
         shutil.rmtree(work)
@@ -923,7 +957,7 @@ def build_lib(t, cc65, keep, verbose):
 
     def compile_obj(src, obj):
         if src.suffix == ".c":
-            run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(obj)]
+            run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags(ccopt) + ["-c", "-o", str(obj)]
                 + inc + defs + [str(src)])
         elif src.suffix == ".s":
             run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj),
@@ -1052,6 +1086,7 @@ def build_one(t, cc65, keep, verbose):
     is_com = t.get("kind", "") == "com"
     ov = parse_c_overlays(t)
 
+    ccopt = task_cc_opt_names(t)
     work = WORK / name
     if work.exists():
         shutil.rmtree(work)
@@ -1105,7 +1140,7 @@ def build_one(t, cc65, keep, verbose):
     for src in srcs:
         check_c_source(src)
         obj = work / (src.stem + ".o")
-        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags(ccopt) + ["-c", "-o", str(obj)]
             + inc + defs + [str(src)])
         objs.append(obj)
         task_objs.append(obj.name)
@@ -1115,7 +1150,7 @@ def build_one(t, cc65, keep, verbose):
         glue_c = work / "ov_glue.c"
         glue_c.write_text(overlay_glue_source(ov), encoding="ascii", newline="\n")
         glue_obj = work / "ov_glue.o"
-        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(glue_obj)]
+        run([exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags(ccopt) + ["-c", "-o", str(glue_obj)]
             + inc + defs + [str(glue_c)])
         objs.append(glue_obj)
         task_objs.append(glue_obj.name)
@@ -1130,7 +1165,7 @@ def build_one(t, cc65, keep, verbose):
             cmd = [exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj)] + defs
         else:
             check_c_source(p)
-            cmd = [exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags() + ["-c", "-o", str(obj)] + inc + defs
+            cmd = [exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags(ccopt) + ["-c", "-o", str(obj)] + inc + defs
         cmd += ["-I", str(CLIB)]
         run(cmd + [str(p)])
         objs.append(obj)
@@ -1253,7 +1288,7 @@ def build_one(t, cc65, keep, verbose):
     if ov is not None:
         task_body, built_overlays, stamp = build_c_overlays(
             name, ov, work, cc65, cc65_lib, inc, defs, base, work / "base.lbl", start,
-            OUT_DIR, consts)
+            OUT_DIR, consts, ccopt)
 
     # --- the binary ---------------------------------------------------------
     if code_size > 0xFFFF:

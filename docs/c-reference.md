@@ -64,7 +64,7 @@ from `main` exits through `SYS_EXIT` and unlocks a shared screen automatically.
 
 Run these from the repository root. `CC65_DIR` (Windows `$env:CC65_DIR='C:\tools\c64\cc65'`,
 Linux/macOS `export CC65_DIR=/path/to/cc65`) or `vs64.cc65InstallDir` in
-`.vscode/settings.json` must point at the GordonOS cc65 toolchain (release `v2.19-gos4`, binaries report `Git d8260a3a6`; prebuilt archives are supplied via `tools/bootstrap-toolchain.ps1` / cc65GordonOS GitHub Releases).
+`.vscode/settings.json` must point at the GordonOS cc65 toolchain (release `v2.19-gos5`, binaries report `Git d8260a3a6`; prebuilt archives are supplied via `tools/bootstrap-toolchain.ps1` / cc65GordonOS GitHub Releases).
 
 | Command | Does |
 |---|---|
@@ -94,7 +94,7 @@ build stamp `build-reu.ps1` requires.
 
 ## The language subset
 
-The compiler is the **GordonOS cc65 fork** (cc65 V2.19 base, release `v2.19-gos4`, binaries report `Git d8260a3a6`; [cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode on the `gos` target. That is
+The compiler is the **GordonOS cc65 fork** (cc65 V2.19 base, release `v2.19-gos5`, binaries report `Git d8260a3a6`; [cc65 Users Guide](https://cc65.github.io/doc/cc65.html)) in its default `cc65` mode on the `gos` target. That is
 C89 plus selected C99 features and cc65 extensions, with no floating-point types. The
 build uses `cl65 -t gos -c` and links with `ld65`; source files are compiled on the host
 and only the finished task binary is seeded into the REU filesystem.
@@ -139,7 +139,7 @@ alias of `unsigned char` (`true`/`false`); it is a typedef, not a compiler keywo
 | `if` | yes | conditional statement |
 | `int` | yes | 16-bit signed integer (the default integer type) |
 | `long` | yes | 32-bit signed integer; `long int` is the same |
-| `register` | accepted | puts the variable in the zero-page register bank (16 bytes; the task build compiles with `-Or --register-space 16`). Use it on the few hot locals; the bank is saved/restored by any called C function that itself uses register variables |
+| `register` | accepted | puts the variable in the zero-page register bank (16 bytes; the task build compiles with `-Or --register-space 16` plus the entry's `ccOpt` passes `whole-program` and `gos-stack-opt`). Use it on the few hot locals; the bank is saved/restored by any called C function that itself uses register variables |
 | `return` | yes | return from a function; `main` returns an `int` |
 | `short` | yes | 16-bit signed integer (same size as `int`) |
 | `signed` | yes | modifier; `signed char` is -128..127 |
@@ -1551,7 +1551,7 @@ bodies carry real high-byte fixups.
 
 This appendix is the complete list of the C keywords and cc65 keyword-like extensions
 available to a GordonOS C task: what each one means, how to write it, and the cc65 or
-GordonOS constraint that applies. The compiler is the GordonOS cc65 fork (cc65 V2.19 base, release `v2.19-gos4`, binaries report `Git d8260a3a6`) in its default `cc65` mode;
+GordonOS constraint that applies. The compiler is the GordonOS cc65 fork (cc65 V2.19 base, release `v2.19-gos5`, binaries report `Git d8260a3a6`) in its default `cc65` mode;
 ordinary C89/C99 code compiles in that mode, with the differences noted below. See the
 summary table under [The language subset](#keywords) for a one-line index.
 
@@ -1634,7 +1634,7 @@ summary table under [The language subset](#keywords) for a one-line index.
 | binary constants `0b...` | Binary integer literals (C++14/GCC extension). | `unsigned char mask = 0b10101010;` | Accepted in the default cc65 mode; disabled by `--standard`. |
 | `\e` escape | ASCII escape character (0x1B) in a character/string literal. | `char esc = '\e';` | Accepted as a GCC extension; 0x1B has no C64 glyph and maps to `?` on screen. |
 | initialized `void` variables | Raw assembler-compatible data block: `void name = { ... };`. | `void table = { (char)1, (unsigned)0x2000 };` then `(const void *)&table` and `sizeof table`. | cc65 extension; useful for interfacing with assembly/data tables. It cannot be used as a value; take its address. |
-| `__attribute__` / pragmas | cc65 supports `#pragma` directives (optimization, charmap, section names, register variables, warnings, wrapped calls). | `#pragma optimize(push, on);` ... `#pragma optimize(pop);` | Every task source is compiled with `-O -Oi -Os -Or --register-space 16`: `register` variables are enabled and the register bank is 16 bytes, so a `#pragma register-vars` is not needed. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) for the full pragma list. |
+| `__attribute__` / pragmas | cc65 supports `#pragma` directives (optimization, charmap, section names, register variables, warnings, wrapped calls). | `#pragma optimize(push, on);` ... `#pragma optimize(pop);` | Every task source is compiled with `-O -Oi -Os -Or --register-space 16` plus its `ccOpt` passes (`whole-program`, `gos-stack-opt` by default): `register` variables are enabled and the register bank is 16 bytes, so a `#pragma register-vars` is not needed. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) for the full pragma list. |
 
 ### A.6 Keyword usage quick examples
 

@@ -2,12 +2,13 @@
 
 Status: first-target base, Step 10 (direct GOS output format, overlays and
 legacy removal), Step 11 (owned `gos.lib` and runtime pruning/tuning), Step 12
-(broad codegen measurement foundation), Step 13's opt-in whole-program
-dead-static-data mode and Step 14's opt-in reduced-fastcall-stack mode are
-complete; cross-unit inlining/LTO IR/interprocedural constant propagation and
-full stackless/tail-call ABI work are deferred until needed. The base and Step 11
-are published in prebuilt toolchain release `v2.19-gos4` (Linux x64 and Windows
-x64; macOS archives left for now). Setup, strip (Section 4),
+(broad codegen measurement foundation), Step 13 whole-program dead-static-data
+mode and Step 14 reduced-fastcall-stack mode are complete; both Step 13/14
+passes are now selected per task through `tools/tasks.json` `ccOpt` (all 29 C
+entries use `whole-program`, `gos-stack-opt`). Cross-unit inlining/LTO IR/
+interprocedural constant propagation and full stackless/tail-call ABI work are
+deferred until needed. The latest prebuilt toolchain release is `v2.19-gos5`
+(Linux x64 and Windows x64; macOS archives left for now). Setup, strip (Section 4),
 `gos` target config
 (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
 (Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
@@ -737,19 +738,26 @@ are refused, missing metadata is refused). `--three-link`, `derive_fixups`,
 `NotRelocatable`, `linker_config`, `overlay_config`, `body_length` and
 `task_bytes` are removed.
 
-**Release/CI pin:** fork `strip-toolchain` was pushed through `3cfa37653`
-(Step 11 commit; earlier `7a2c2dcfe` added `cfg/gos-ovl.cfg`, `1c3559a31` is
-the release-workflow commit and `b1b262d29` the GOS writer commit). Releases
-`v2.19-gos2`, `v2.19-gos3` (direct overlay config) and `v2.19-gos4` (owned
-`gos.lib` + helper tuning) were published with Linux x64 and Windows x64
-archives; macOS archives were left queued/cancelled for now, so the manifest
-keeps their hashes empty. `tools/cc65-binaries.json` pins tag `v2.19-gos4`,
-source commit `3cfa376535ab8231999fac04aaa4ac22445d5d81`, source archive
-SHA-256 `7668aa...` and the Linux/Windows asset hashes; the released Linux
-toolchain was verified to build `hello`/`cgets`/`covl` identically to the
-local build and reports `V2.19 - Git d8260a3a6` (the source `VERSION` file).
-The three CI workflows fetch the `3cfa37653` source archive with its new
-SHA-256 and cache key.
+**Release/CI pin:** fork `strip-toolchain` was pushed through `f1ad5dc6a`
+(Step 14 stack-opt commit; earlier `4a5006bb4` whole-program, `7dffb7d07`
+dasm cleanup, `3cfa37653` Step 11, `7a2c2dcfe` overlays, `1c3559a31` release
+workflow and `b1b262d29` GOS writer). Releases `v2.19-gos2` through
+`v2.19-gos4` covered the base, overlays and owned `gos.lib`; `v2.19-gos5`
+adds the whole-program and `gos-stack-opt` compiler modes. Linux x64 and
+Windows x64 archives are published for `v2.19-gos5`; macOS archives were left
+queued/cancelled for now, so the manifest keeps their hashes empty.
+`tools/cc65-binaries.json` pins tag `v2.19-gos5`, source commit
+`f1ad5dc6a624195aabd004b06039df637ff76665`, source archive SHA-256
+`fa8ba380db96...` and the Linux/Windows asset hashes (`34cdc6...` /
+`bd4100...`); the released Linux toolchain reports `V2.19 - Git d8260a3a6`
+(the source `VERSION` file) and supports both new options. The three CI
+workflows fetch the `f1ad5dc6a` source archive with its new SHA-256 and cache
+key. Per-task `ccOpt` in `tools/tasks.json` drives the default C build; all 29
+C entries use `["whole-program", "gos-stack-opt"]`, reducing total C binaries
+from 70,078 B to 69,680 B (-398 B; code 55,362 B, fixups unchanged) with
+`manual` at 10 code pages / 32 live pool pages and `csprdm2` at 9 code pages /
+16 live pool pages; the hardening and codegen baselines and docs facts were
+refreshed deliberately for the new default.
 
 **Done when:** one `ld65 -t gos` link produces the same task and library binaries
 as the current pipeline for every C manifest entry, with no reliance on three

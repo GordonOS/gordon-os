@@ -25,7 +25,7 @@ if ($PythonExe -eq '') {
 }
 
 # Report the host toolchain; fail on a mismatch only under CI (strict), where
-# the pinned KickAssembler 5.25 / GordonOS cc65 fork (v2.19-gos4) are installed by the workflow.
+# the pinned KickAssembler 5.25 / GordonOS cc65 fork (v2.19-gos5) are installed by the workflow.
 $tcArgs = @()
 if ($env:CI) { $tcArgs += '--strict' }
 & $PythonExe "$PSScriptRoot/check-toolchain.py" @tcArgs

@@ -15,7 +15,7 @@
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
 | **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
-| **GordonOS cc65 fork** | release `v2.19-gos4` (commit `3cfa37653`, binaries report `Git d8260a3a6`; cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt Linux x64 and Windows x64 archives are published via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases (the release workflow also builds macOS x64/arm64 archives); `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; if no archive is published for the host, `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
+| **GordonOS cc65 fork** | release `v2.19-gos5` (commit `f1ad5dc6a`, binaries report `Git d8260a3a6`; cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt Linux x64 and Windows x64 archives are published via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases (the release workflow also builds macOS x64/arm64 archives); `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; if no archive is published for the host, `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
@@ -24,7 +24,7 @@
 
 The pinned host versions are validated by `tools/check-toolchain.py`: ordinary local
 builds warn on a mismatch, while CI passes `--strict` (the GordonOS cc65 fork release
-`v2.19-gos4`, commit `3cfa37653`, whose binaries report `V2.19 - Git d8260a3a6`, and the
+`v2.19-gos5`, commit `f1ad5dc6a`, whose binaries report `V2.19 - Git d8260a3a6`, and the
 pinned KickAssembler
 5.25 jar, sha256
 `9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). Other cc65 builds
@@ -268,7 +268,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-tasks.ps1   # Wi
    position-independent fails the build here instead of misbehaving on the machine.
 6. **`tools/cc-build.py` builds every `lang: "c"` manifest entry** with cc65: it
    compiles the `.c` source and the runtime in `src/clib/` with the shared `CC_OPT`
-   flags (`-O -Oi -Os -Or --register-space 16`), links with `ld65 -t gos` and
+   flags (`-O -Oi -Os -Or --register-space 16`) plus the entry's `ccOpt` options
+   from `tools/tasks.json` (currently `whole-program`, `gos-stack-opt`), links with
+   `ld65 -t gos` and
    `cfg/gos.cfg` so the GOS output format writes the header, body, high-byte fixup
    table and sentinel directly from the relocation expressions (refusing any byte
    that is not position-independent), derives the `libMask` from the link map's
@@ -563,13 +565,15 @@ size baseline. `tools/codegen-baseline.json` is the reviewed baseline:
 modes for bisecting a change, and `--update-baseline` is only run deliberately
 after behaviour is confirmed equal. New or removed C tasks, any per-task or
 total size growth, and any cycle growth make a compare run fail. The fork's
-opt-in whole-program mode (`cc65 --whole-program`, `cl65 -Wc --whole-program`,
-exposed as `cc-build.py --whole-program` or `measure-codegen.py
---whole-program`) removes unreferenced static data from a task translation
-unit; it is off by default and its limitations are in the fork README.
-`--gos-stack-opt` (also opt-in) replaces redundant fastcall-parameter stack
-reloads after `pusha`/`pushax` with `ora #$00`, preserving A/X/Y and flags;
-both flags can be combined. The validation ladder for a compiler change is: fork `make libtest` and regression
+two compiler modes are enabled per entry through `ccOpt` in `tools/tasks.json`
+(all current C entries use `whole-program` and `gos-stack-opt`; CLI
+`cc-build.py --whole-program`/`--gos-stack-opt` force-add an option for
+experiments and `measure-codegen.py` accepts the same switches). `whole-program`
+(`cc65 --whole-program`) removes unreferenced static data from a task
+translation unit; `gos-stack-opt` (`cc65 --gos-stack-opt`) replaces redundant
+fastcall-parameter stack reloads after `pusha`/`pushax` with `ora #$00`,
+preserving A/X/Y and flags. Both are off unless selected in `ccOpt` or on the
+command line; limitations are in the fork README. The validation ladder for a compiler change is: fork `make libtest` and regression
 tests -> `cc-build.py --selftest` and all C builds -> focused C py65 tests ->
 `verify-all.ps1 -SkipPy65 -SkipVice` (gates, budgets, REU, cycles) -> VICE
 suites only with explicit approval. Update `hardening-baseline.json`,

@@ -533,8 +533,8 @@
       "live_pages": 24
     },
     "cfs": {
-      "binary_bytes": 4174,
-      "code_bytes": 3348,
+      "binary_bytes": 4172,
+      "code_bytes": 3346,
       "code_pages": 14,
       "fixups": 284,
       "live_pages": 31
@@ -575,8 +575,8 @@
       "live_pages": 11
     },
     "covl": {
-      "binary_bytes": 1955,
-      "code_bytes": 1513,
+      "binary_bytes": 1951,
+      "code_bytes": 1509,
       "code_pages": 6,
       "fixups": 92,
       "live_pages": 18
@@ -603,15 +603,15 @@
       "live_pages": 12
     },
     "csprdm1": {
-      "binary_bytes": 3765,
-      "code_bytes": 2965,
+      "binary_bytes": 3749,
+      "code_bytes": 2949,
       "code_pages": 12,
       "fixups": 271,
       "live_pages": 19
     },
     "csprdm2": {
-      "binary_bytes": 2922,
-      "code_bytes": 2284,
+      "binary_bytes": 2912,
+      "code_bytes": 2274,
       "code_pages": 9,
       "fixups": 190,
       "live_pages": 16
@@ -659,65 +659,65 @@
       "live_pages": 10
     },
     "grep": {
-      "binary_bytes": 3790,
-      "code_bytes": 3206,
+      "binary_bytes": 3720,
+      "code_bytes": 3136,
       "code_pages": 13,
       "fixups": 163,
       "live_pages": 35
     },
     "hello": {
-      "binary_bytes": 1486,
-      "code_bytes": 1084,
+      "binary_bytes": 1484,
+      "code_bytes": 1082,
       "code_pages": 5,
       "fixups": 72,
       "live_pages": 12
     },
     "hex": {
-      "binary_bytes": 4685,
-      "code_bytes": 4003,
+      "binary_bytes": 4613,
+      "code_bytes": 3931,
       "code_pages": 16,
       "fixups": 212,
       "live_pages": 38
     },
     "manual": {
-      "binary_bytes": 3117,
-      "code_bytes": 2587,
-      "code_pages": 11,
+      "binary_bytes": 3047,
+      "code_bytes": 2517,
+      "code_pages": 10,
       "fixups": 136,
-      "live_pages": 33
+      "live_pages": 32
     },
     "more": {
-      "binary_bytes": 3185,
-      "code_bytes": 2653,
+      "binary_bytes": 3115,
+      "code_bytes": 2583,
       "code_pages": 11,
       "fixups": 137,
       "live_pages": 33
     },
     "setpath": {
-      "binary_bytes": 7527,
-      "code_bytes": 6419,
+      "binary_bytes": 7521,
+      "code_bytes": 6413,
       "code_pages": 26,
       "fixups": 425,
       "live_pages": 56
     },
     "sum": {
-      "binary_bytes": 3327,
-      "code_bytes": 2789,
+      "binary_bytes": 3321,
+      "code_bytes": 2783,
       "code_pages": 11,
       "fixups": 140,
       "live_pages": 33
     },
     "wc": {
-      "binary_bytes": 3219,
-      "code_bytes": 2691,
+      "binary_bytes": 3149,
+      "code_bytes": 2621,
       "code_pages": 11,
       "fixups": 135,
       "live_pages": 33
     }
   },
   "c_totals": {
-    "binary_bytes": 70078,
-    "code_bytes": 55760,
+    "binary_bytes": 69680,
+    "code_bytes": 55362,
     "fixups": 3547,
     "task_count": 28
   },
