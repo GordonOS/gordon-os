@@ -1,9 +1,10 @@
 # cc65 Fork, Strip and GordonOS Custom Target - Implementation Plan
 
-Status: first target in progress. Setup complete and the unmodified-fork
-compatibility probe (Section 6.1) passed for all C manifest entries; next
-step is stripping the fork (Section 4). Branch `cc65-fork` (off `main`, local
-only until a releasable step is ready for a PR). Fork repo is
+Status: first target in progress. Setup and the fork strip (Section 4) are
+done on fork branch `strip-toolchain` (local, not pushed); the unmodified-fork
+probe passed and the stripped tree builds and links. Next step is the `gos`
+target config and base checks (Sections 5.2 and 5.3). GordonOS branch
+`cc65-fork` stays local until a releasable step is ready for a PR. Fork repo is
 `GordonOS/cc65GordonOS`, cloned at `/home/gordon/gordonOS/cc65GordonOS`, branch
 `main`.
 
@@ -225,11 +226,11 @@ notices; do not present the fork as upstream cc65. Update GordonOS
 
 Checklist:
 
-- [ ] Decide whether `test/` + `src/sim65` stay for compiler regression testing
-- [ ] Keep `src/{cc65,ca65,ld65,ar65,cl65,common}` and their Makefiles
-- [ ] Keep only the `none`/`gos`, `common`, `runtime` and shared `libsrc/` sources needed for `gos.lib`
-- [ ] Keep standard `include/` and required `asminc/` headers
-- [ ] Keep core tool docs only (or point fork README at cc65.github.io)
+- [x] Keep `test/` + `src/sim65` and the test-only `none`/`sim6502`/`sim65c02` targets for compiler regression testing
+- [x] Keep `src/{cc65,ca65,ld65,ar65,cl65,sim65,common}` and their Makefiles
+- [x] Keep only the `none`/`gos`, `common`, `runtime` and shared `libsrc/` sources needed for `gos.lib`
+- [x] Keep standard `include/` and required `asminc/` headers after dependency check
+- [x] Keep core tool docs only and point fork README at cc65.github.io for upstream docs
 
 ### 4.2 Drop / prune
 
@@ -253,18 +254,20 @@ Checklist:
 
 Checklist:
 
-- [ ] Remove all non-`gos` target source directories under `libsrc/`
-- [ ] Remove all non-`gos` configs under `cfg/`
-- [ ] Remove target-specific `include/` and `asminc/` headers after dependency check
-- [ ] Remove unneeded tool sources (`da65`, `sp65`, `od65`, `grc65`, `chrcvt65`, `co65`) and their `PROGS` entries
-- [ ] Update `src/Makefile` for the reduced tool set
-- [ ] Update `libsrc/Makefile` to `TARGETS = gos` with the `none` source mapping
-- [ ] Trim top-level and `libsrc` Makefiles so `make bin lib` builds only required binaries and `gos.lib`
-- [ ] Keep `make`/`clean` usable on the stripped tree
-- [ ] Update fork `README.md` (GordonOS fork scope, build command, upstream origin, licence)
-- [ ] Verify `LICENSE` is unchanged and modified-source marker is present
-- [ ] Test a clean fork clone builds with `make bin lib`
-- [ ] Verify stripped build outputs only the required files and `lib/gos.lib`
+- [x] Remove all non-`gos` target source directories under `libsrc/` (test-only `none`/`sim6502` retained)
+- [x] Remove all non-`gos` configs under `cfg/` (test-only `none`/`sim6502`/`sim65c02` retained)
+- [x] Remove target-specific `include/` and `asminc/` headers after dependency check
+- [x] Remove unneeded tool sources (`da65`, `sp65`, `od65`, `grc65`, `chrcvt65`, `co65`) and their `PROGS` entries
+- [x] Update `src/Makefile` for the reduced tool set
+- [x] Update `libsrc/Makefile` to `TARGETS = gos` with the `none` source mapping and test-only `TARGETTEST`
+- [x] Trim top-level and `libsrc` Makefiles so `make bin lib` builds only required binaries and `gos.lib`; fix bin-before-lib ordering
+- [x] Keep `make`/`clean` usable on the stripped tree
+- [x] Update fork `README.md` (GordonOS fork scope, build command, upstream origin, licence)
+- [x] Verify `LICENSE` is unchanged and modified-source markers are present (`README.md`, `NOTICE`, Makefiles, modified C sources)
+- [x] Prune the compiler target table to `gos` + `none`/`module`/`sim6502`/`sim65c02` and make `gos` the `cl65` default target
+- [x] Test a clean fork build with `make bin lib` (`gos.lib` only) and `make libtest` (test libraries)
+- [x] Verify stripped build outputs only the required files and `lib/gos.lib`
+- [x] Test the retained upstream test harness (`make -C test/standard` passes)
 
 ### 4.3 Fork build outputs
 
@@ -282,10 +285,10 @@ folder, `../lib/gos.lib` resolves as before.
 
 Checklist:
 
-- [ ] `bin/{cc65,ca65,ld65,ar65,cl65}` produced by `make bin`
-- [ ] `lib/gos.lib` produced by `make lib`
-- [ ] `cfg/gos.cfg`, `include/` and `asminc/` present in the build tree layout
-- [ ] Test `CC65_DIR=<fork>/bin` resolves `../lib/gos.lib` from `cc-build.py`
+- [x] `bin/{cc65,ca65,ld65,ar65,cl65,sim65}` produced by `make bin`
+- [x] `lib/gos.lib` produced by `make lib` (and test libraries by `make libtest`)
+- [x] `cfg/`, `include/` and `asminc/` present in the build tree layout (`cfg/gos.cfg` is Section 5.2)
+- [x] Test `CC65_DIR=<fork>/bin` resolves `../lib/*.lib` from `cc-build.py` (`none.lib` via `libtest`; `gos.lib` switch is Section 6.3)
 
 ## 5. Custom `gos` target base
 
@@ -304,13 +307,15 @@ Checklist:
 
 Checklist:
 
-- [ ] Add `TGT_GOS` to `target_t` enum in `src/common/target.h`
-- [ ] Add `{ "gos", TGT_GOS }` to `TargetMap[]` in sorted order
-- [ ] Add `PropertyTable` entry (`"gos"`, `CPU_6502`, `BINFMT_BINARY`, `CTNone`)
-- [ ] Add `TGT_GOS` cases to `SetSys()` in `cc65` and `ca65` defining `__GOS__`
-- [ ] Test `cl65 --list-targets` lists `gos`
-- [ ] Test `cc65 -t gos` and `ca65 -t gos` define `__GOS__`
-- [ ] Test target enum/table ordering and `bsearch` behavior
+- [x] Add `TGT_GOS` to `target_t` enum in `src/common/target.h`
+- [x] Add `{ "gos", TGT_GOS }` to `TargetMap[]` in sorted order
+- [x] Add `PropertyTable` entry (`"gos"`, `CPU_6502`, `BINFMT_BINARY`, `CTNone`)
+- [x] Add `TGT_GOS` cases to `SetSys()` in `cc65` and `ca65` defining `__GOS__`
+- [x] Make `gos` the default `cl65` target
+- [x] Prune the other target map/property entries (retain `none`, `module`, `sim6502`, `sim65c02`, `gos`)
+- [x] Test `cl65 --list-targets` lists `gos` (and only the retained targets)
+- [x] Test `cc65 -t gos` and `ca65 -t gos` define `__GOS__`
+- [x] Test target enum/table ordering and `bsearch` behavior
 
 ### 5.2 `cfg/gos.cfg`
 
@@ -363,10 +368,10 @@ Checklist:
 
 Checklist:
 
-- [ ] Add `gos` to `libsrc/Makefile` `TARGETS` and map it to the `none` runtime sources
-- [ ] Build `lib/gos.lib`
-- [ ] Compare `gos.lib` members/symbols against `none.lib`
-- [ ] Verify representative C tasks link with `gos.lib`
+- [x] Add `gos` to `libsrc/Makefile` `TARGETS` and map it to the `none` runtime sources
+- [x] Build `lib/gos.lib`
+- [x] Compare `gos.lib` members against `none.lib` (506 identical member names; object metadata differs by target/debug info)
+- [x] Verify representative C tasks link with `gos.lib` (`hello` and `csprdm2` link with generated configs; `cc-build.py` target switch is Section 6.3)
 
 ## 6. Making latest forked cc65 work with GordonOS
 
