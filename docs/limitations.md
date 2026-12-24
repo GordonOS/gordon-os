@@ -71,7 +71,7 @@ the kernel, which has 312 free. What that means in practice:
   preserved across eviction by a 32 KB REU block per slot in banks 252-255 — four
   banks, **eight slots**. Each of those slots caps at **64 pages (16 KB) of
   `kMalloc`** plus 16 KB of program RAM: half the shadow each.
-- **The big tasks dominate.** `basic` needs roughly 105 pages of the 115 and only
+- **The big tasks dominate.** `basic` needs **107 of the 115** pages and only
   loads after the shell is evicted; `edit` needs **76 of the 115** — 51 pages of code, its
   9-page record cache and 16 of the libraries it declares — and is pinned, so those pages
   stay held for its whole life; `musedit` needs **107 of the 115** — 64 pages of code
@@ -116,7 +116,7 @@ A real field report is the canonical picture:
 71- 72  gfxdemo code                 ( 2)
 73- 98  free                         (26)
 99-108  libraries parked at the top
-        -> a 62-page load (basic's code) has no 62-page run, although 78 pages are free
+        -> a 64-page load (basic's code) has no 64-page run, although 78 pages are free
 ```
 
 **`pool` cannot show you this.** Its rows and its `used`/`free` totals come from

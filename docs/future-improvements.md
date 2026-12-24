@@ -21,6 +21,31 @@
 > (`Documents/GordonOSPlans/performance-and-space.md`). It keeps the plan's rule: one item
 > at a time, and an item is ticked only once it has been tested on the machine.
 
+## Goals and constraints for every item
+
+New work adds capability at the task, library-call or content level first.
+
+- No loss of existing features, commands, libraries, demos, Prolog/BASIC behaviour
+  or REU filesystem behaviour.
+- No `TASK_ABI` bump, no binary/REU filesystem format change and no C API change
+  unless an item explicitly says it is an ABI project and gets a separate budget
+  re-baseline.
+- No resident kernel growth by default: keep the current 167 B / 34-pocket
+  free-space baseline and its largest 18 B run intact. Any unavoidable kernel
+  change must be measured, reviewed and re-baselined.
+- Keep library and task budgets inside `tools/check-budgets.py`; do not grow
+  `stdio.lib` casually (6 B of page headroom). Use the 11 free library call
+  indices or dispatcher entries before adding call rows. All 16 library ids are in
+  use (`MAX_LIBS`); a new library needs an ABI change or reuse of an existing
+  library.
+- Every change keeps `tools/verify-all.ps1`, the source/doc gates, C tests,
+  non-Prolog `py65` tests, generated documentation, budgets, REU checks and
+  cycle ceilings green. Add focused tests for each new capability.
+- Code comments stay pure ASCII and describe the present rule, not its history.
+- Hardware-specific changes are documented against
+  [hardware-smoke.md](hardware-smoke.md); a C64 Ultimate is optional for
+  development and the checklist result is recorded when hardware is available.
+
 ## The room a change has
 
 Every item below is bounded by the same numbers, and they are what separates
@@ -33,11 +58,13 @@ holds the pocket-by-pocket survey these figures come from.
 |---|---|---|
 | Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->167 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**18 B** at `$528C-$529D`, **17 B** at `$52EF-$52FF`, **13 B** at `$ECCF-$ECDB`, **9 B** at `$CA62-$CA6A` and **8 B** at `$0A98-$0A9F`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
 | Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->13<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$ECCF-$ECDB<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
-| Core headroom | **7 B** after `$13CD` | treat as zero: a core change larger than it needs a relocation |
+| Core headroom | **4 B** after `$13D0` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
-| Pool | 115 pages: `musedit` **107** (margin 8), `basic` **105** (margin 10) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
-| Task code | `basic` 15,868 B (**4 B** before a 63rd page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
+| Libraries | **16 ids in use of 16** (`MAX_LIBS`) | all ids are taken: a new library needs an ABI v10 / 24-bit-mask project (§12) or reuse of an existing library |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 28 C tasks total **65,062 B** (3,535 fixups) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
+| Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
@@ -50,7 +77,7 @@ pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_si
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
-| **§10 FS directory enhancements** | v1 directories, paths, cwd and `path.cfg` lookup ship in `dir.lib`; remaining work is a traversal handle and duplicate basenames across directories | directory table is fixed at 512 shared slots | a traversal handle and per-path basenames — not more files |
+| **§10 FS directory follow-ups** | duplicate basenames and a path-aware loader, a traversal handle, recursive copy/`dir /s`, larger capacity and long names/metadata | `dir.lib` has 36 B headroom; the table is fixed at 512 shared slots; kernel has 167 B in pockets | per-folder names, a traversal cursor, tree operations and format growth — not more files |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **F2 Ultimate** | a UCI helper and two command options (`sync`, `time ult`); **0 kernel bytes** | yes — command tasks only; untestable without a C64 Ultimate beyond a mock | persistence and a real-time clock |
@@ -89,10 +116,20 @@ a pair to *own* a channel.
    death story the kernel's scan cannot provide, because that scan only knows its own tables.
 2. **Allocation and ownership.** Four channels of each kind are fixed and anonymous: a pair
    cannot claim one, and the kernel cannot tell when an owner dies — so a consumer waiting
-   on a dead producer waits for good.
+   on a dead producer waits for good. Add task-side ownership and cleanup conventions for
+   a pair that claims a channel, including what happens when the producer or consumer dies.
+3. **A mailbox/message-service convention.** Define a small mailbox/message-service task
+   or protocol around the four byte and four block channels with request/reply conventions
+   and documented channel ownership.
+4. **Examples and tests.** Add mutex/event producer-consumer examples and tests using the
+   existing blocking post and wait-pick paths, including killed consumer/owner cleanup and
+   channel full/empty paths. Leave a library-resident semaphore or scheduler-visible
+   `SYS_RECV` as a separate decision because it needs kernel bytes.
 
 **What it buys.** Channels a pair can claim and the kernel can clean up when an owner dies,
-which is what §3 needs to build on.
+which is what §3 needs to build on. Acceptance: examples and tests show no lost wakeups or
+leaked semaphore counts, channel ownership conventions are documented, pool usage stays
+inside budget and library call-index capacity remains within 84.
 
 **Caveats.**
 
@@ -492,51 +529,63 @@ Emacs undo (<https://www.gnu.org/software/emacs/manual/html_node/elisp/Undo.html
 
 ---
 
-### 10. REU FS Directories
+### 10. REU filesystem directory follow-ups
 
-**Status:** v1 directories and paths are implemented.
+**Effort:** Medium for recursive operations; Medium/Hard for lookup, traversal and
+capacity work; the capacity/format part is a separate ABI project.
 
-**What ships.** Directories are entries with flag bit 4 (`DIR`), zero offset/size and parent
-links in bytes +22/+23; the lazy `dir.lib` provides path resolution, `mkdir`/`rmdir`,
-per-task cwd, split/open/create/rename-path helpers and `path.cfg` lookup (`docs/lib-dir.md`).
-The shell has `mkdir`, `rmdir`, `cd`, `pwd` and `setpath`; path operands work across
-`dir`, `del`, `attrib`, `copy`, `rename`, `type`, `more`, `hex`, `grep`, `wc`, `sum` and
-`manual`. `compact`, `format`, `fsinfo` and `fstest` understand directories, `basic` saves
-into `/basic`, and `tools/build-reu.ps1` seeds `/gordonos`, `/music`, `/pics`, `/fonts`,
-`/anim`, `/prolog`, `/basic` and `/docs`. `reufs.py` and `reufs-gui.py` navigate folders;
-`/` is a path separator.
+V1 directories shipped in preview release 23 (`v1.2-preview-21`): the v2 directory
+format, `dir.lib` (id 15, 3,292 B / 13 pages, 36 B headroom), paths/cwd, `path.cfg`
+and folder-aware commands/apps/host tools. The remaining work is below; v1 keeps
+globally unique basenames across the tree, 512 fixed 32-byte entries shared by files
+and directories, component names of 1-11 characters and a 31-character command path
+token.
 
-**What is still missing.**
+**Remaining work.**
 
-1. **A traversal API** — `kReuOpenDir`/`kReuReadDir`/`kReuCloseDir` do **not** exist; there is
-   no handle, no cursor and no `closedir`. Callers loop `kReuDirEntry` and filter parent
-   slots themselves.
-2. **Duplicate basenames across directories** — v1 keeps the flat unique-name lookup for
-   existing loaders and enforces unique basenames across the image; removing that needs a
-   resident path-aware loader for shell/task/library lookup.
-
-**What it buys.** A traversal cursor instead of every consumer walking the table (which is
-also how a caller currently gets out of step with a concurrent delete), and then nesting.
+1. **Per-directory duplicate basenames.** Allow live entries with the same basename
+   under different parent directories: update `dir.lib` create/rename checks,
+   `fswrite.lib` create/save duplicate scans, `build-reu.ps1`, `reufs.py`/`reufs-gui.py`
+   and validators. Replace the flat unique-name lookup for shell command dispatch,
+   `run`, `runbatch`, task/library/overlay loading and application resource opens with
+   a path-aware resolver checking cwd then `path.cfg` in order; keep it out of the
+   shell/Prolog code-page window or re-budget those windows explicitly. Define legacy
+   image and `kReuOpen`/`kReuFindFile` compatibility, and update C bindings, docs and
+   golden tests.
+2. **Directory traversal API.** Add `kReuOpenDir`/`kReuReadDir`/`kReuCloseDir` (or a
+   cursor handle) so callers no longer loop `kReuDirEntry` and filter parent slots
+   themselves. Define behavior for concurrent directory changes and FS-busy/disabled
+   errors; migrate `dir`, `attrib`, `del`, `compact`, `fstest`, host tools and C
+   bindings where the API reduces scanning. Place it in a library with page headroom
+   or fund a kernel pocket deliberately; tests cover empty, deleted, nested and
+   concurrent-modification cases.
+3. **Recursive operations.** Add recursive copy and `dir /s` with directory-tree,
+   cycle-safety and depth/display rules; keep mutation PATH rules cwd/explicit-only; update
+   shell help, manual, `lib-dir` docs, tests and goldens.
+4. **Capacity and format evolution (separate ABI/format project).** Support larger
+   directory capacity than 511 shared slots (directory blocks or a moved data base,
+   format version migration, legacy-image compatibility, `compact`/`fstest`/host-tool/
+   C-binding updates and full image rebuild), and long names beyond 11 characters per
+   component with timestamps/permissions (versioned schema extension, updated path/name
+   buffers, host tools and docs).
 
 **Caveats.**
 
 - **One handle, by design** — the same single-threaded model as `kReadString` and
   `reuDirBuf`. Two traversals at once (a background `dir` and BASIC's `DIR`) cannot coexist,
   so the API must either refuse a second open or the second caller works.
-- **Nesting is not capacity.** The table is fixed at 512 entries; subdirectories give
-  structure, not room, unless the table itself becomes dynamic — a much bigger change.
-- **The blast radius is the cost**: every consumer plus both host tools, in one commit, and
-  `del`/`compact` must learn about directory entries or they leak them.
-- **No spare jump-table slot**: the `$E000` table's 91 slots are full (`kMouseCall` at `$E0F6`
-  is the last slack one). Library calls are not a problem — <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> of `LIB_CALLS`'s <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> indices are
-  free — so the three calls are three entries in `fsread.lib`; only the walker needs kernel
-  space, and a single `kReuDirCall`-style dispatcher is the cheaper shape for that.
-- The 512-slot table is still fixed; directories organise it rather than enlarging it, and
-  deeper nesting still shares the same directory capacity.
+- **The table is still fixed** at 512 shared slots; directories organise it rather than
+  enlarging it, and deeper nesting still shares the same capacity.
+- **No spare jump-table slot**: the `$E000` table's 91 slots are full (`kMouseCall` at
+  `$E0F6` is the last slack one). Library calls are not a problem — 11 of `LIB_CALLS`'s
+  84 indices are free — but only 11 are left, and all 16 library ids are in use.
 
-**Room today.** The path walker (~120 B) does not fit one run (<!-- BEGIN GENERATED:kernel.largest_size -->18<!-- END GENERATED:kernel.largest_size --> B is the largest), so it
-needs a relocation or a chain of `jmp`s; the three calls are free indices in `fsread.lib`; the
-host tools are part of the change.
+**Room today.** Kernel free space is 167 B across 34 pockets (largest run 18 B): a
+resident path-aware loader or traversal helper needs a relocation or a deliberate
+kernel/ABI budget. `dir.lib` has 36 B headroom; `fsread.lib` is 2 pages, `fswrite.lib`
+8 pages, `string.lib` 5 pages and the shell 17 code pages; Prolog runs in 112 of 115
+pool pages (margin 3), so any library growth touching those windows must be budgeted.
+The host tools are part of the change.
 
 ---
 
@@ -609,6 +658,52 @@ atoms and the name pool keep their sizes.
 **Room today.** Zero kernel bytes; one of Prolog's three pages of pool margin; the window and
 every limit unchanged. The first step is to measure the two estimates and move the trail, and
 to stop if either does not fit.
+
+---
+
+### 12. ABI v10 / 24-bit library masks (24 libraries)
+
+**Effort:** Very Hard — full task/REU rebuild and budget re-baseline.
+
+**Want.** Widen header and slot libMasks, `kLibHold`, loader loops and library tables
+from 16-bit/16 libraries to 24-bit/24 libraries.
+
+**Why now.** All 16 library ids are in use (`MAX_LIBS`; `LIB_DIR` is id 15), so any
+new shared library needs either reuse of an existing library or this ABI project. A
+new library is only justified when at least two shipped tasks need the same
+non-trivial code and a resident/task-local copy would be worse.
+
+**Scope.** Header/slot mask fields, `kLibHold`, loader loops, descriptor/table
+layout, generated C bindings/headers, every task/REU rebuild, `check-budgets.py` and
+ABI invariants re-baseline, docs and tests. Only pursue when more than 16 distinct
+libraries are genuinely needed.
+
+---
+
+### 13. Content, demos, BASIC/Prolog and assets
+
+Low-risk additions that do not touch the OS kernel.
+
+- [ ] Add games/graphics/sprite-multiplexer demos and SID pair samples.
+- [ ] Add BASIC sample programs and Prolog sample programs/libraries; keep existing
+  `tests/prolog` corpora and expected output green.
+- [ ] Add sprite sheets, pictures, fonts, music and animation assets through
+  `build-reu.ps1`; update `check-smoke-golden` and VICE goldens deliberately.
+- [ ] Add C demos only when they exercise a new library or API clearly; keep C runtime
+  size and `stdio.lib` budgets ratcheted.
+
+---
+
+## Verification checklist for every item
+
+- [ ] `tools/verify-all.ps1` passes, including source/doc gates, builds, REU checks,
+  generated doc facts, budget ratchet and cycle ceilings.
+- [ ] New tests pass in `tests/py65` and all C tests stay green.
+- [ ] VICE quick smoke passes; full smoke/goldens are updated only deliberately.
+- [ ] `tools/gen-doc-facts.py -Check` and `tools/gen-file-tree.py -Check` pass.
+- [ ] `tools/check-budgets.py` shows no unreviewed size/layout/ABI regression.
+- [ ] Documentation describes only current state; no historical narration in code
+  comments or docs.
 
 ---
 
@@ -805,35 +900,42 @@ only in the three scratch bytes it read, so the ellipse now writes the circle's 
 the offset within its page they had (an `.assert` pins it), so no taken branch or table read
 crosses a page it did not. A py65 comparison of all 13 entries, hires and multicolour, on screen
 and in the background (86 cases), draws identical bytes; none is a cycle slower, and the ellipse
-is up to 540 cycles faster. `ipc.lib` and `sid.lib` are unchanged. `string.lib` is 1,172 B and still **5 pages**: its `strcmp` was rewritten for
+is up to 540 cycles faster. `ipc.lib`, `overlay.lib` and `sid.lib` are unchanged. `string.lib` is 1,189 B and still **5 pages**: its `strcmp` was rewritten for
 speed (the wildcard walk now costs a third of what it did) and then shaved back, so its page
-is **148 B** away — see *What string.lib would still need* below.
+is **165 B** away — see *What string.lib would still need* below.
 
-**Where the value is.** `basic` and `musedit` — the two tasks that gate the pool — call
-nothing in `string.lib`, so its page would only give `shell` 24 → 23, `edit` 76 → 75, `dir`,
-`ps`, `del`, `format` and `ws`, which all have 30 pages of margin or more. `gfx.lib`'s 86 B
-lowers **`basic`** and every gfx task, so that is the row worth doing first.
+**Where the value is.** `basic` and `musedit` both sit at 107 pages (margin 8) and
+`prolog` at 112 (margin 3). `overlay.lib` is only 24 B above the 4-page boundary and is
+held by `prolog`, `musedit`, `covl` and `ovltest`, so its page is the cheapest one that
+frees a page for the two largest tasks (`prolog` 112 → 111, `musedit` 107 → 106).
+`mouse.lib` and `gfx.lib` have already had their page shave; `gfx.lib`'s 86 B is the
+remaining headroom in its 25th page, and another gfx page would need 170 B shed.
+`basic` and `musedit` call nothing in `string.lib`, so its page would not help them; it
+would give `prolog` 112 → 111, `edit` 76 → 75, `shell` 24 → 23, `del` 32 → 31, `dir`
+27 → 26, `attrib` 25 → 24, `cstring` 18 → 17, `format` 15 → 14, `fsinfo` 11 → 10,
+`pool` 10 → 9, `ps` 8 → 7 and `crash` 7 → 6.
 
 **Effort:** Small per library; finding the bytes is the work.
 
 **Problem and solution.** A library's footprint is its code rounded up to 256-byte pages.
-Five are close enough to a boundary that a small shave frees a page for every task that
+Six are close enough to a boundary that a small shave frees a page for every task that
 holds them:
 
 | Library | Code | Pages | Shed to drop a page | Gains |
 |---|---:|---:|---:|---|
-| `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `mousetest` 8 |
-| `gfx.lib` | 6,314 B | **25** | done | `basic` 105, `grpaint` 68, `hnydemo` 50, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
-| `string.lib` | 1,172 B | 5 | **148 B** | `shell` 24 → 23, `edit` 76 → 75, `dir`, `ps`, `del`, `format`, `ws` |
-| `ipc.lib` | 1,132 B | 5 | **108 B** | `ipctest` 12 → 11 |
-| `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` (one more page), `sidplay` 28 → 27, `gortris` 52 → 51, `grknoid` 48 → 47, `godzi` 26 → 25, `hnydemo` 50 → 49 |
+| `mouse.lib` | 251 B | **1** | done | `musedit` 107, `grpaint` 68, `cmouse` 11, `mousetest` 8 |
+| `gfx.lib` | 6,314 B | **25** | done | `basic` 107, `grpaint` 68, `bchdemo` 58, `hnydemo` 50, `cgfx` 36, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
+| `overlay.lib` | 1,048 B | 5 | **24 B** | `prolog` 112 → 111, `musedit` 107 → 106, `covl` 18 → 17, `ovltest` 11 → 10 |
+| `string.lib` | 1,189 B | 5 | **165 B** | `prolog` 112 → 111, `edit` 76 → 75, `shell` 24 → 23, `del` 32 → 31, `dir` 27 → 26, `attrib` 25 → 24, `cstring` 18 → 17, `format` 15 → 14, `fsinfo` 11 → 10, `pool` 10 → 9, `ps` 8 → 7, `crash` 7 → 6 |
+| `ipc.lib` | 1,132 B | 5 | **108 B** | `cipc` 16 → 15, `ipctest` 12 → 11 |
+| `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` 107 → 106, `bchdemo` 58 → 57, `gortris` 53 → 52, `hnydemo` 50 → 49, `grknoid` 49 → 48, `sidplay` 28 → 27, `csid` 29 → 28, `godzi` 26 → 25 |
 
 `mouse.lib` is done: the per-task record is 3 bytes (flags, x, y), the sample parks the
 button byte on the reader's own stack across the interrupts-on axis loop, and the merged
 enable/disable shares one record-index tail. The code is 251 B and the old build's outputs
 (A, C, `kArg+0..3`, both port registers, stack balance) are unchanged.
 
-**What `string.lib` would still need.** Its 1,172 B sit **148 B** above the 4-page boundary.
+**What `string.lib` would still need.** Its 1,189 B sit **165 B** above the 4-page boundary.
 Three things were already done while measuring: `byteToHex` formats through `nibbleToHex`
 (its own 16-byte `hexChars` table is gone), `skipSpaces` has one exit tail, and `kReadString`
 has one terminate tail shared by RETURN and the mode's request keys. What is left:
@@ -848,7 +950,7 @@ has one terminate tail shared by RETURN and the mode's request keys. What is lef
 3. **A dispatch table for the cursor keys** (~38 B) instead of the eight-way compare chain,
    which needs an indirect `jmp` and so a zero-page pair the library may not own.
 
-Even all three leave it a few bytes short, and item 3 is the risky one. The bigger lever is
+Even all three leave it about 60 B short, and item 3 is the risky one. The bigger lever is
 the **suffix fast path** (`*.tsk`/`*.com` answered as a suffix compare): it is 84 B and it
 is what took `dir /gordonos *.tsk` from 1,083 to 388 cycles, so the page and that fast path are
 alternatives, not additions. Given what the page is worth (see *Where the value is*), the
@@ -894,7 +996,7 @@ is byte-identical for the existing test sessions, and the lowered ceilings are i
 
 - [ ] Implemented and tested. The two rows that gate the pool (`musedit`, `basic`) and `gortris` are done; the rest are optional.
 
-**Status:** `musedit` (64 code pages; its five overlays and `overlay.lib` keep the footprint at 107 pages), `basic` (62 pages) and `gortris` (24 pages, 5,920 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
+**Status:** `musedit` (64 code pages; its five overlays and `overlay.lib` keep the footprint at 107 pages), `basic` (64 code pages, 16,237 B) and `gortris` (24 pages, 5,920 B: its move and turn routines share one tail jump to the piece draw, and its other call-then-return tails are jumps) have shed their page; `tests/vice/gortris-moves.py` plays it. The rows below lower only their own task's footprint and are open.
 
 **Effort:** Small per task.
 
@@ -985,13 +1087,15 @@ the ids do not sort.
 | **3** | Blocking I/O (§4) | a state value and a test fit the 29 B run; the idle task and the drivers do not | The enabler for §3 and for §2's interruptible waits, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **4** | Runtime checks (R5) | ~150-200 B, contiguous | The biggest robustness win, and the one that needs a layout of its own; it waits until the rest of the list has settled the map |
 | **5** | Stream abstraction (§3) | needs §4, a per-task table and a pipe buffer in REU | Pipelines, and a child's output becoming capturable |
-| **6** | REU FS directory enhancements (§10) | v1 directories/paths shipped; remaining: traversal handle and duplicate basenames | A traversal cursor and per-directory names — the entry table stays at 512 slots |
+| **6** | REU filesystem directory follow-ups (§10) | duplicate basenames/path-aware loader, traversal handle, recursive copy/`dir /s`, larger capacity and long names; `dir.lib` has 36 B headroom | Per-folder names, a traversal cursor and tree operations; the entry table stays at 512 slots unless a separate format project enlarges it |
 | **7** | Ultimate persistence and clock (F2) | 0 kernel bytes; command tasks and a mock-tested UCI helper | Two long-standing gaps; the Command Interface documents both, and only a run on a C64 Ultimate confirms them |
 | **8** | RAM disk (§7) | needs §5 | A sector cache for a filesystem that does not exist yet |
 | **9** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
 | **10** | Floating point in GordonProlog (§11) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
 | **11** | A deeper `edit` history (§9) | 0 kernel bytes; more REU stack files or an eviction pass | Undo and redo are built; this keeps history across a step bigger than 32 KB |
-| **12** | Docs housekeeping (D3) | none | Last, so it covers everything the other eleven changed |
+| **12** | Content, demos, BASIC/Prolog and assets (§13) | none — task/data level, low risk | Adds games, samples and assets without touching the kernel |
+| **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other items changed |
+| **14** | ABI v10 / 24-bit library masks (§12) | full header/loader/ABI rebuild and budget re-baseline | Only when more than 16 distinct libraries are genuinely needed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.

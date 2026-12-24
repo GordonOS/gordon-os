@@ -3837,7 +3837,7 @@ A field report of a failing load is the canonical picture of it:
 71- 72  gfxdemo code                 ( 2)
 73- 98  free                         (26)
 99-108  libraries parked at the top
-        → a 62-page load (basic's code) has no 62-page run, although 78 pages are free
+        → a 64-page load (basic's code) has no 64-page run, although 78 pages are free
 ```
 
 **What is already done** — the remaining fragmentation is as small as it can get
