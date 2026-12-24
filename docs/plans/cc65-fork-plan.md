@@ -558,6 +558,18 @@ Checklist:
 - [x] Run `python tools/check-toolchain.py --strict` against the fork
 - [x] Confirm no cc65 source is added to the GordonOS repo
 
+Prebuilt binaries for GordonOS developers (no fork clone, no host compiler):
+`tools/cc65-binaries.json` pins the cc65GordonOS release tag `v2.19-gos1` and the
+per-platform archive names/checksums; `tools/bootstrap-toolchain.ps1` downloads
+the archive for the current OS/arch (Linux x64, Windows x64, macOS
+x64/arm64) or accepts `-Cc65Archive`, falling back to `-FromSource`. A release
+workflow was added to the fork (local commit `0af746824`) to build and attach
+those archives from the pinned base commit. Publishing the workflow/tag and
+filling the manifest SHA-256 values awaits approval.
+
+- [ ] Push the fork release workflow, tag `v2.19-gos1`, publish the prebuilt Linux/Windows/macOS archives and fill `tools/cc65-binaries.json` hashes
+- [x] Bootstrap supports prebuilt archives per OS/arch, local archive and `-FromSource` fallback (verified locally; Windows/macOS path logic in place)
+
 ## 8. Regenerate checks, budgets and goldens
 
 Master codegen changes alter binaries, sizes, fixups and possibly cycles. Only

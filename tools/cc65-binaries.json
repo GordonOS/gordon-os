@@ -1,0 +1,29 @@
+{
+  "repository": "GordonOS/cc65GordonOS",
+  "tag": "v2.19-gos1",
+  "commit": "d8260a3a6d13fd72a3c197f302aca590ed52deba",
+  "short_commit": "d8260a3a6",
+  "version": "V2.19 - Git d8260a3a6",
+  "source": {
+    "url": "https://github.com/GordonOS/cc65GordonOS/archive/d8260a3a6d13fd72a3c197f302aca590ed52deba.tar.gz",
+    "sha256": "d407ed8b8b98f63bf4858fc37518acef330aad2fa40280eac90fc17d1f40c139"
+  },
+  "assets": {
+    "linux-x64": {
+      "file": "cc65GordonOS-d8260a3a6-linux-x64.tar.gz",
+      "sha256": ""
+    },
+    "windows-x64": {
+      "file": "cc65GordonOS-d8260a3a6-windows-x64.zip",
+      "sha256": ""
+    },
+    "macos-x64": {
+      "file": "cc65GordonOS-d8260a3a6-macos-x64.tar.gz",
+      "sha256": ""
+    },
+    "macos-arm64": {
+      "file": "cc65GordonOS-d8260a3a6-macos-arm64.tar.gz",
+      "sha256": ""
+    }
+  }
+}

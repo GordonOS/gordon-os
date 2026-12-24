@@ -58,7 +58,7 @@ through `.vscode/settings.json` (Step 1). Install:
 | VS Code + **VS64** (`rosc.vs64`) | the build task, the F5 flows, and the bundled Ninja | Extensions view, or `code --install-extension rosc.vs64` | same |
 | **Java** (8+; any recent runtime, tested with 26) | running KickAssembler | Adoptium Temurin, <https://adoptium.net> | Debian/Ubuntu: `sudo apt install default-jre-headless`; macOS: `brew install --cask temurin` |
 | **KickAssembler** v5.25+ | the 6502 assembler | download the zip from <http://theweb.dk/KickAssembler/>, extract to e.g. `C:\Tools\KickAssembler` | download the zip, extract to e.g. `~/tools/KickAssembler` |
-| **GordonOS cc65 fork** (commit `d8260a3a6`) | the C tasks (`tools/cc-build.py`, `src/clib/`) | clone <https://github.com/GordonOS/cc65GordonOS> and build it with `make bin lib` (or run `tools/bootstrap-toolchain.ps1`), e.g. `C:\tools\c64\cc65`; set `vs64.cc65InstallDir` in `.vscode/settings.json` or `CC65_DIR` | clone the same fork at commit `d8260a3a6` and run `make bin lib` (or `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1`); set `vs64.cc65InstallDir` or `CC65_DIR=/path/to/cc65/bin` (the folder holding `cl65` or `bin/cl65`, with `gos.lib` and `gos.cfg` beyond it) |
+| **GordonOS cc65 fork** (commit `d8260a3a6`; prebuilt binaries supplied — no clone needed) | the C tasks (`tools/cc-build.py`, `src/clib/`) | run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to download the prebuilt Windows archive, or extract the release `windows-x64.zip`; set `vs64.cc65InstallDir` or `CC65_DIR` to the folder holding `bin/cl65.exe` (e.g. `C:\tools\c64\cc65`) | run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to download the prebuilt Linux/macOS archive, or extract the release archive; set `vs64.cc65InstallDir` or `CC65_DIR=/path/to/cc65/bin` (the folder holding `bin/cl65`, with `lib/gos.lib` and `cfg/gos.cfg`) |
 | **VICE** 3.9+ (GTK3) | running the result | GTK3 VICE zip from <https://vice-emu.sourceforge.io> | Debian/Ubuntu: `sudo apt install vice` (see the ROM note below); macOS: `brew install vice` or the release from <https://vice-emu.sourceforge.io> |
 | **PowerShell 7** (`pwsh`) | the build scripts | built in (Windows PowerShell 5.1) | Debian/Ubuntu: `sudo apt install powershell` (Microsoft repo — see below) or the release `.deb`; macOS: `brew install --cask powershell` |
 | **Python 3** (3.12+) | `gen-*.py`, `check-task-headers.py`, `tools/cc-build.py`, the gates, publish | <https://www.python.org> (command `python`) | usually already present (command `python3`); Debian/Ubuntu also needs `sudo apt install python3-venv` for `.venv` |
@@ -128,22 +128,24 @@ If the repository has no `powershell` package for your release, install the
 > F5 session looks like it does nothing. development.md → section 10
 > (*Troubleshooting*) lists it.
 
-> **cc65 on Linux.** `tools/cc-build.py` needs the GordonOS cc65 fork: it looks for
-> `lib/gos.lib` and `cfg/gos.cfg` beside the compiler (`<cc65Dir>/lib/gos.lib` or
-> `<cc65Dir>/../lib/gos.lib`; a `vs64.cc65InstallDir` may name the fork root or its
-> `bin`). The upstream cc65 V2.19 tag and Debian/Ubuntu's `cc65` package do not provide
-> the `gos` target or `gos.lib`, so point `vs64.cc65InstallDir` at a fork build tree:
+> **cc65 on Linux/macOS/Windows.** `tools/cc-build.py` needs the GordonOS cc65 fork: it
+> looks for `lib/gos.lib` and `cfg/gos.cfg` beside the compiler (`<cc65Dir>/lib/gos.lib`
+> or `<cc65Dir>/../lib/gos.lib`; a `vs64.cc65InstallDir` may name the toolchain root or
+> its `bin`). The upstream cc65 V2.19 tag and Debian/Ubuntu's `cc65` package do not
+> provide the `gos` target or `gos.lib`. Developers do **not** need to clone the fork or
+> have a host C compiler: run
 >
 > ```bash
-> sudo apt install build-essential
-> git clone https://github.com/GordonOS/cc65GordonOS.git ~/tools/cc65GordonOS
-> git -C ~/tools/cc65GordonOS checkout d8260a3a6
-> make -C ~/tools/cc65GordonOS bin lib
+> pwsh -NoProfile -File tools/bootstrap-toolchain.ps1
 > ```
 >
-> or run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to fetch and build the
-> pinned fork archive into `.tools/cc65`. Then set `vs64.cc65InstallDir` (or `CC65_DIR`)
-> to the fork folder (`~/tools/cc65GordonOS` or `.tools/cc65`).
+> which downloads the pinned prebuilt archive for the host OS/architecture
+> (Linux x64, Windows x64, macOS x64/arm64) from the cc65GordonOS GitHub Release and
+> extracts it into `.tools/cc65`. You can also download the release archive manually
+> and extract it anywhere. Then set `vs64.cc65InstallDir` (or `CC65_DIR`) to that
+> folder. Cloning `https://github.com/GordonOS/cc65GordonOS` at commit `d8260a3a6` and
+> running `make bin lib` (or `bootstrap-toolchain.ps1 -FromSource`) is only for toolchain
+> development.
 
 **Step 0 — clone and open the folder.** `git clone https://github.com/GordonOS/gordon-os.git`,
 then open the folder in VS Code once so the **VS64** extension generates
@@ -169,7 +171,7 @@ Copy-Item .vscode\settings.json.sample .vscode\settings.json    # Windows
 | `vs64.javaExecutable` | the Java executable that runs it (`.../bin/java.exe`, or `/usr/bin/java`; JDK 8+) |
 | `vs64.ninjaExecutable` | leave blank to use the Ninja bundled in the VS64 extension (`.../resources/ninja/<platform>/ninja`); otherwise a `ninja`/`ninja.exe` path |
 | `vs64.viceExecutable` | `x64sc.exe`/`x64sc` from your VICE 3.9+ GTK3 install |
-| `vs64.cc65InstallDir` | the GordonOS cc65 fork **folder** holding `bin/cl65` (or `cl65` itself), e.g. `C:/Tools/c64/cc65` or `~/tools/cc65GordonOS` — needed for the C tasks; it carries `lib/gos.lib` and `cfg/gos.cfg` |
+| `vs64.cc65InstallDir` | the GordonOS cc65 toolchain **folder** holding `bin/cl65` (or `cl65.exe`/`cl65` itself), e.g. `.tools/cc65` (from `bootstrap-toolchain.ps1`) or an extracted release archive — needed for the C tasks; it carries `lib/gos.lib` and `cfg/gos.cfg` |
 
 The file is the single source of truth: `tools/toolpaths.ps1` reads it for the
 build/launch scripts, `tools/cc-build.py` reads `vs64.cc65InstallDir`, and the VS64
@@ -272,7 +274,7 @@ link map's imports. `tools/build-tasks.ps1` finds cc65 from `CC65_DIR` or
 `vs64.cc65InstallDir` in `.vscode/settings.json`. To build them on their own:
 
 ```bash
-export CC65_DIR=/path/to/cc65GordonOS/bin  # Windows: $env:CC65_DIR='C:\tools\c64\cc65\bin'
+export CC65_DIR=/path/to/cc65/bin   # Windows: $env:CC65_DIR='C:\tools\c64\cc65\bin'
 python tools/cc-build.py                   # every C task in tools/tasks.json
 python tools/cc-build.py --only hello      # one task
 python tools/gen-clib.py -Check            # the binding table and generated header are current

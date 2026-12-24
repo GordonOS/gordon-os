@@ -358,7 +358,7 @@ boot.
 | [Git](https://git-scm.com/) | any | cloning the repository |
 | [Java JDK](https://adoptium.net) | 8+ (tested with 26) | Required by KickAssembler |
 | [KickAssembler](http://www.theweb.dk/KickAssembler/) | v5.25 | 6502 assembler |
-| [GordonOS cc65 fork](https://github.com/GordonOS/cc65GordonOS) | commit `d8260a3a6` (cc65 V2.19 base) | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`) |
+| [GordonOS cc65 fork](https://github.com/GordonOS/cc65GordonOS) | commit `d8260a3a6` (cc65 V2.19 base; prebuilt binaries supplied) | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`); no clone or host compiler needed |
 | [VICE](https://vice-emu.sourceforge.io) | 3.9+ (GTK3) | C64 emulator with REU support |
 | [Python](https://www.python.org/) | 3.12+ | The generator, gate, C-build and publish tools: `gen-corpus.py`, `gen-mus.py`, `gen-sprites.py`, `gen-ui.py`, `img2bnr.py`, `img2pic.py`, `gen-anim.py`, `scan-history.py`, `cc-build.py`, `publish.py` |
 | Pillow | any current | Python imaging, for `img2pic.py` / `img2bnr.py` / `gen-anim.py` |
@@ -377,11 +377,15 @@ python -m pip install Pillow imageio-ffmpeg py65
 
 On Debian/Ubuntu install `python3-venv` first (`python3 -m venv` needs it, and the
 system interpreter has no `pip`); once activated, `python`/`pip` are the venv's own.
-Build the GordonOS cc65 fork (`https://github.com/GordonOS/cc65GordonOS`, pinned at
-commit `d8260a3a6`) with `make bin lib`, or run `pwsh -NoProfile -File
-tools/bootstrap-toolchain.ps1` to fetch and build the pinned archive into `.tools/cc65`.
-`tools/cc-build.py` looks for `lib/gos.lib` and `cfg/gos.cfg` beside the tools; the
-upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not have the `gos` target.
+No clone or host C compiler is needed: run `pwsh -NoProfile -File
+tools/bootstrap-toolchain.ps1` to download the pinned prebuilt GordonOS cc65 toolchain
+archive for the host platform (Linux x64, Windows x64, macOS x64/arm64) into `.tools/cc65`,
+or extract a cc65GordonOS GitHub Release archive anywhere and point `vs64.cc65InstallDir`
+(or `CC65_DIR`) at it. `tools/cc-build.py` looks for `lib/gos.lib` and `cfg/gos.cfg`
+beside the tools; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not
+have the `gos` target. Building the fork from source (`bootstrap-toolchain.ps1
+-FromSource` or `make bin lib` in a clone at commit `d8260a3a6`) is optional and only
+needed for toolchain development.
 
 Per-OS install commands for every tool above — including **PowerShell 7**, which
 the build scripts need on Linux/macOS, and the cc65 layout note — are in
@@ -720,7 +724,7 @@ describes the source files one by one.
 | `reu/` | 2 | the shipped REU images |
 | `src/` | 297 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
 | `tests/` | 146 | py65 tests, VICE sessions, fixtures and test documentation |
-| `tools/` | 95 | build, gate, generator, test and publish scripts |
+| `tools/` | 96 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
 <!-- END GENERATED:readme.source_layout -->
 
@@ -775,7 +779,7 @@ gordon-os/
 │   ├── py65/ (82 files)
 │   └── vice/ (31 files)
 │       └── golden/ (2 files)
-├── tools/ (95 files)
+├── tools/ (96 files)
 │   ├── fixtures/ (2 files)
 │   └── probes/ (1 file)
 ├── .gitattributes

@@ -150,8 +150,11 @@ of the KickAssembler pipeline, and goes through the same header check, pool budg
 REU seeding as every other task.
 
 The GordonOS cc65 fork (https://github.com/GordonOS/cc65GordonOS, pinned at commit
-`d8260a3a6`) is found from `CC65_DIR` (or `CC65_BIN`) or `vs64.cc65InstallDir` in
-`.vscode/settings.json`. Set it once:
+`d8260a3a6`) is supplied as prebuilt Linux/Windows/macOS archives in its GitHub Releases;
+run `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` to download and extract the
+pinned archive for the host platform into `.tools/cc65` (no fork clone or host compiler
+needed), or extract a release archive manually. The toolchain is found from `CC65_DIR`
+(or `CC65_BIN`) or `vs64.cc65InstallDir` in `.vscode/settings.json`. Set it once:
 
 - **VS Code**: put `"vs64.cc65InstallDir": "C:/tools/c64/cc65"` (Windows) or the path to
   your fork build tree on your machine (for example `~/tools/cc65GordonOS`) in
@@ -163,8 +166,9 @@ The GordonOS cc65 fork (https://github.com/GordonOS/cc65GordonOS, pinned at comm
 The folder must carry `lib/gos.lib` and `cfg/gos.cfg` where `tools/cc-build.py` and
 `ld65 -t gos` look for them (`<dir>/lib/gos.lib` or `<dir>/../lib/gos.lib`, and
 `cfg/gos.cfg` beside `bin/`). The upstream cc65 V2.19 tag and Debian/Ubuntu's `cc65`
-package have neither the `gos` target nor `gos.lib`: build the fork with `make bin lib`
-or run `tools/bootstrap-toolchain.ps1` (quick-start.md → *cc65 on Linux*).
+package have neither the `gos` target nor `gos.lib`: use the prebuilt release archive
+via `tools/bootstrap-toolchain.ps1` or extract one manually; only toolchain development
+needs the fork clone (`make bin lib`, or `bootstrap-toolchain.ps1 -FromSource`).
 
 ```
 python tools/cc-build.py                 # every C task in tools/tasks.json

@@ -66,10 +66,11 @@ folder in VS Code once (VS64 generates `build/build.ninja`), then:
    kernel build needs), a JDK (8+; tested with 26), **KickAssembler 5.25**, the
    **GordonOS cc65 fork** (commit `d8260a3a6`, for the C tasks), **VICE 3.9+**, Ninja,
    Python 3.12+ in a `.venv` (Pillow, py65) and PowerShell 7 — or Windows PowerShell 5.1
-   on Windows. On Linux/macOS, Debian/Ubuntu need `python3-venv` for the venv, and the
-   cc65 fork must be built with `make bin lib` (run `tools/bootstrap-toolchain.ps1` or
-   point `CC65_DIR` at a sibling fork build tree) — see docs/quick-start.md → *Option 2:
-   Build from source*.
+   on Windows. On Linux/macOS, Debian/Ubuntu need `python3-venv` for the venv. The C
+   toolchain is supplied as prebuilt Linux/Windows/macOS archives: run
+   `pwsh -NoProfile -File tools/bootstrap-toolchain.ps1` (no fork clone or host C
+   compiler needed) or point `CC65_DIR` at an extracted release archive — see
+   docs/quick-start.md → *Option 2: Build from source*.
 2. `cp .vscode/settings.json.sample .vscode/settings.json` and edit the five
    `vs64.*` paths (including `vs64.cc65InstallDir` for cc65). Without it the first
    build stops with `KickAss.jar not found at:` (an empty path — the settings file

@@ -15,7 +15,7 @@
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
 | **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
-| **GordonOS cc65 fork** | commit `d8260a3a6` (cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`; CI builds the pinned [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) archive into `.tools/cc65`). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target, so build the fork with `make bin lib` or run `tools/bootstrap-toolchain.ps1` (quick-start.md → *cc65 on Linux*); see the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
+| **GordonOS cc65 fork** | commit `d8260a3a6` (cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt archives for Linux x64, Windows x64 and macOS x64/arm64 are supplied via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases; `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
@@ -28,7 +28,8 @@ builds warn on a mismatch, while CI passes `--strict` (the GordonOS cc65 fork at
 5.25 jar, sha256
 `9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). Other cc65 builds
 and distro packages are labelled non-canonical. To populate a fresh checkout's `.tools/`
-from the same pinned downloads (verified by archive hash):
+from the same pinned downloads (verified by archive hash; when a prebuilt cc65 archive is
+published for the host platform it is used instead of building cc65):
 
 ```powershell
 pwsh -NoProfile -File tools/bootstrap-toolchain.ps1
@@ -540,7 +541,7 @@ build.
 | `tools/check-layout-consistency.py` | cross-checks task-facing constants, jump entries, C runtime addresses, generated header and libc exports against `build/main.sym` |
 | `tools/gen-doc-facts.py` | fills generated documentation markers, library pool tables and free-run tables |
 | `tools/gen-file-tree.py` | maintains README's generated folder table and directory tree from the tracked file list |
-| `tools/check-toolchain.py` / `tools/bootstrap-toolchain.ps1` | validates or fetches the pinned KickAssembler and GordonOS cc65 fork toolchain; the manual `bootstrap-toolchain` CI job exercises a fresh download/build |
+| `tools/check-toolchain.py` / `tools/bootstrap-toolchain.ps1` | validates or fetches the pinned KickAssembler and GordonOS cc65 fork toolchain; `cc65-binaries.json` pins the release assets for prebuilt Linux/Windows/macOS toolchains, and the manual `bootstrap-toolchain` CI job exercises a fresh download/build |
 | `tools/fuzz_host.py` | fixed-seed host parser fuzzing |
 | `tools/verify-all.ps1` | local verification wrapper for gates, builds, report, REU, tests, cycles and optional VICE quick smoke |
 | `tests/test_project.py` | VS Code Testing-sidebar adapter for the same suites |
@@ -1000,7 +1001,7 @@ repo, commits and pushes. `-SkipPush` commits without pushing.
 |---|---|
 | `KickAss.jar not found at:` with an **empty** path | `.vscode/settings.json` is missing — copy the sample (section 2) |
 | `cc-build: cc65 not found ...` | cc65 is not installed, or neither `CC65_DIR` nor `vs64.cc65InstallDir` points at it (the path may name the cc65 root or its `bin`, and must hold `cl65`) |
-| `cc-build: gos.lib not found beside ...` | the cc65 folder has no `lib/gos.lib` and no `../lib/gos.lib` — the upstream cc65 tag and distro packages lack the `gos` target; build the GordonOS cc65 fork (`make bin lib`) or run `tools/bootstrap-toolchain.ps1` (quick-start.md → *cc65 on Linux*) |
+| `cc-build: gos.lib not found beside ...` | the cc65 folder has no `lib/gos.lib` and no `../lib/gos.lib` — the upstream cc65 tag and distro packages lack the `gos` target; run `tools/bootstrap-toolchain.ps1` (downloads the prebuilt release archive for the host OS, or builds it with `-FromSource`) or point `CC65_DIR` at an extracted release archive (quick-start.md → *cc65 on Linux/macOS/Windows*) |
 | `python3: No module named pip`, or `No module named py65` | Debian/Ubuntu ships no `pip` outside a venv: install `python3-venv`, create `.venv` and install Pillow / imageio-ffmpeg / py65 into it (section 2) |
 | `VICE not found at: ... (vs64.viceExecutable)` | the same file, with a path set but wrong |
 | VICE starts and vanishes in a moment (F5 looks like it does nothing) | VICE cannot load its C64 ROMs — it exits with `Couldn't load kernal ROM`. Debian/Ubuntu's `vice` is `+dfsg` and ships none: install them where VICE looks (`~/.local/share/vice/C64/`) or pass `-directory` via `vs64.viceArgs` (quick-start.md → *Prerequisites*). VS Code running as a **snap** also hides `~/.local/share/vice` because its `XDG_DATA_HOME` is redirected, so the same failure is likely there |

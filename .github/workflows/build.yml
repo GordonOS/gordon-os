@@ -99,7 +99,7 @@ jobs:
           echo "d407ed8b8b98f63bf4858fc37518acef330aad2fa40280eac90fc17d1f40c139  /tmp/cc65GordonOS.tar.gz" | sha256sum -c -
           mkdir -p .tools/cc65
           tar -xzf /tmp/cc65GordonOS.tar.gz --strip-components=1 -C .tools/cc65
-          make -C .tools/cc65 bin lib
+          BUILD_ID="Git d8260a3a6" make -C .tools/cc65 bin lib
           test -x "$CC65_DIR/cl65"
           test -f .tools/cc65/lib/gos.lib
 

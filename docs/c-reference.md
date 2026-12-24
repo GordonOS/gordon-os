@@ -64,7 +64,7 @@ from `main` exits through `SYS_EXIT` and unlocks a shared screen automatically.
 
 Run these from the repository root. `CC65_DIR` (Windows `$env:CC65_DIR='C:\tools\c64\cc65'`,
 Linux/macOS `export CC65_DIR=/path/to/cc65`) or `vs64.cc65InstallDir` in
-`.vscode/settings.json` must point at the GordonOS cc65 fork build tree (commit `d8260a3a6`).
+`.vscode/settings.json` must point at the GordonOS cc65 toolchain (commit `d8260a3a6`; prebuilt archives are supplied via `tools/bootstrap-toolchain.ps1` / cc65GordonOS GitHub Releases).
 
 | Command | Does |
 |---|---|
