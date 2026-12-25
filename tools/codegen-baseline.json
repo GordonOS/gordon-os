@@ -38,6 +38,7 @@
       "csprm": "py65c: the kernel call kSpriteVPos ($429C) is not served here",
       "ctime": "py65c: the kernel call kGetTime ($E036) is not served here",
       "cvol": "py65c: the kernel call kDynLoad ($E08D) is not served here",
+      "grchess": "py65c: the kernel call kMouseCall ($E0F6) is not served here",
       "manual": "py65c: the kernel call kDirOpenPath ($1786) is not served here"
     },
     "tasks": {
@@ -319,6 +320,17 @@
         "zp_base": 2,
         "zp_len": 80
       },
+      "grchess": {
+        "binary_bytes": 32778,
+        "code_bytes": 27202,
+        "code_pages": 107,
+        "fixups": 2659,
+        "kind": "tsk",
+        "libmask": 8576,
+        "live_pages": 114,
+        "zp_base": 2,
+        "zp_len": 80
+      },
       "grep": {
         "binary_bytes": 3716,
         "code_bytes": 3130,
@@ -409,13 +421,13 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 71703,
-      "code_bytes": 56947,
-      "fixup_bytes": 7532,
-      "fixups": 3766,
-      "header_bytes": 7168,
+      "binary_bytes": 104481,
+      "code_bytes": 84149,
+      "fixup_bytes": 12850,
+      "fixups": 6425,
+      "header_bytes": 7424,
       "library_count": 16,
-      "task_count": 28
+      "task_count": 29
     },
     "stdio": {
       "binary_bytes": 2024,

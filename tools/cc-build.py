@@ -81,6 +81,7 @@ CC_OPT_NAMES = {
     "whole-program": "--whole-program",
     "gos-stack-opt": "--gos-stack-opt",
     "gos-peephole": "--gos-peephole",
+    "codesize-100": "--codesize,100",
 }
 CC_BUILD_OPT_NAMES = {
     "float-printf": "task-local printf/sprintf with %f (native float)",
@@ -120,6 +121,8 @@ def c_compile_flags(opt_names=()):
         flags += ["-Wc", CC_OPT_NAMES["gos-stack-opt"]]
     if GOS_PEEPHOLE or "gos-peephole" in opts:
         flags += ["-Wc", CC_OPT_NAMES["gos-peephole"]]
+    if "codesize-100" in opts:
+        flags += ["-Wc", CC_OPT_NAMES["codesize-100"]]
     return flags
 
 # The stripped GordonOS cc65 fork's target and its runtime library.
@@ -694,7 +697,8 @@ def referenced_libs(map_text, task_objs, addr_libs, jumps, libc_aliases=None):
     for line in m.group(1).splitlines():
         if line and not line[0].isspace():
             cur = line.split(" (")[0].strip()
-            if cur in aliases:
+            defmod = line[len(cur):].strip().strip("():")
+            if cur in aliases and defmod == "libc_s.o":
                 add_lib(aliases[cur])
         elif cur:
             imp = os.path.basename(line.split()[0].replace("\\", "/"))

@@ -62,7 +62,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Libraries | **16 ids in use of 16** (`MAX_LIBS`) | all ids are taken: a new library needs an ABI v10 / 24-bit-mask project (§12) or reuse of an existing library |
-| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 28 C tasks total **71,703 B** (3,766 fixups) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **105,039 B** (6,486 fixups; includes the `grchess`/GordonChess overlay task with no stdio.lib) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -1052,7 +1052,7 @@ check it.
 - [ ] Proposed, not started. Profile first, then pick a tier; none is in the
   recommended order until chosen.
 
-**Where we are.** All 28 C tasks build with `-O -Oi -Os -Or --register-space 16`
+**Where we are.** All 29 C tasks build with `-O -Oi -Os -Or --register-space 16`
 and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
 **71,703 B** / 56,947 code / 3,766 fixups, and `stdio.lib` is 1,530 B across 6
 pages. The easy linear peepholes are largely harvested (the `v2.19-gos8` pass

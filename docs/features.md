@@ -82,7 +82,7 @@ task — every kernel entry, every library call row and every syscall is bound i
 runtime converts ASCII to the screen's character set at the I/O edge, and a printing
 `hello` is 11 code pages with a hand-written 6502 `printf`. Native C `float`/`double`
 (4-byte `fp.lib` values, `<math.h>`, and task-local opt-in `%f` via `"float-printf"`)
-are available too. It supports every library and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->28<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
+are available too. It supports every library and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->29<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
 plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair of `sprdemo` clones; the guide is [c.md](c.md) and the complete language and API reference is
 [c-reference.md](c-reference.md); the C-versus-assembly speed/size case study and cc65
 optimisation notes are in [c-vs-assembly.md](c-vs-assembly.md). There is no compiler on the
@@ -368,8 +368,8 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 |---|---|
 | **The system** | `shell` (reentrant), `edit`, `basic` — EhBASIC with bitmap-graphics commands and a persistent 64 KB REU working file |
 | **Languages** | `prolog` — **GordonProlog**, a full Edinburgh Prolog with a 64 KB REU clause database, grammar rules, a garbage collector, keyboard input and files of data; six sample programs (`family`, `hanoi`, `lists`, `maths`, `queens`, and `dungeon`, a text adventure — [dungeon.md](dungeon.md)). Full reference: [prolog.md](prolog.md) |
-| **C** | host-compiled cc65 tasks: `hello`, `cgets`, `ctsk` (a `.tsk`), `cthread` (C thread children), `csprdm1`/`csprdm2` (the straight and optimised C clones of `sprdemo`), and one demo per library (`cfs`, `cgfx`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`, `covl`, `cstring`, `ctime`, `cscreen`, `cvol`) — [c.md](c.md), [c-reference.md](c-reference.md) |
-| **Games** | `gortris` (Tetris, with attract loop, level select and REU-file hi scores), `grknoid` (Arkanoid: paddle, ball, brick wall, five levels), `godzi` (the two-mode sprite demo). Full reference: [gortris.md](gortris.md) and [grknoid.md](grknoid.md) |
+| **C** | host-compiled cc65 tasks: `hello`, `cgets`, `ctsk` (a `.tsk`), `cthread` (C thread children), `csprdm1`/`csprdm2` (the straight and optimised C clones of `sprdemo`), `grchess` (GordonChess, three UI overlays with custom-glyph board cells, 1351 mouse pointer and REU undo ring), and one demo per library (`cfs`, `cgfx`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`, `covl`, `cstring`, `ctime`, `cscreen`, `cvol`) — [c.md](c.md), [c-reference.md](c-reference.md) |
+| **Games** | `gortris` (Tetris, with attract loop, level select and REU-file hi scores), `grknoid` (Arkanoid: paddle, ball, brick wall, five levels), `godzi` (the two-mode sprite demo), `grchess` (GordonChess, the C chess port with keyboard/1351 mouse and four AI levels). Full reference: [gortris.md](gortris.md), [grknoid.md](grknoid.md) and [grchess.md](grchess.md) |
 | **Graphics** | `spirog` (integer spirograph, presets, single shapes or a montage), `gfxdemo`, `fpdemo` (a graphics demo for `fp.lib`: a sine and cosine wave drawn pixel by pixel across the full bitmap), `sprdemo` (eight sprite balls with real collision), `sprmult` (sixteen virtual sprites on the eight hardware slots, drawn through raster splits), and `ticker`/`pan`/`bars` (the smooth-scroll demos) |
 | **Pictures** | `grpaint` — the **1351 paint program**: a full-screen canvas in hires or multicolour, with the palette, thirteen tools and an undo/redo ring in a band over the bottom two cell rows, saved as `.pic` files; `grview`, the viewer for those files. Full reference: [gordonpaint.md](gordonpaint.md) |
 | **Other** | `maze` (re-runnable), `clock`, `sidplay`, `musedit` (the tune editor) |
@@ -437,5 +437,5 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 | The tune editor | [musedit.md](musedit.md) |
 | The music player | [sidplay.md](sidplay.md) |
 | GordonPaint | [gordonpaint.md](gordonpaint.md) |
-| The games | [gortris.md](gortris.md), [grknoid.md](grknoid.md), [dungeon.md](dungeon.md) |
+| The games | [gortris.md](gortris.md), [grknoid.md](grknoid.md), [grchess.md](grchess.md), [dungeon.md](dungeon.md) |
 | What could come next | [future-improvements.md](future-improvements.md) |
