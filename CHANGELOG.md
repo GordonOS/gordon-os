@@ -45,8 +45,8 @@ and the 28 C task binaries total **71,703 B** (56,947 code, 3,766 fixups;
   `README.md`; refreshed baselines, generated doc facts, file tree and both
   REU images.
 - Defined `__fastcall__=` in `.vscode/c_cpp_properties.json` for IntelliSense,
-  removing the spurious `expected a ';'` header diagnostics from the cmake or
-  IDE C/C++ parser (cc65 itself accepts the keyword).
+  removing the spurious `expected a ';'` header diagnostics from the IDE
+  C/C++ parser (cc65 itself accepts the keyword).
 - Validation: `verify-all.ps1 -SkipPy65 -SkipVice` and focused C py65 tests
   (`c_thread`, `c_demos`, `c_runtime`, `c_task_load`, `c_libmask`) pass; full
   non-Prolog py65 suite and VICE were not run.
