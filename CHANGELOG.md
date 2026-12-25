@@ -9,7 +9,55 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-seventh preview.
+Latest release: `v1.2pr` — the twenty-eighth preview.
+
+---
+
+## v1.2pr — 2026-12-25 (preview release 28)
+
+**GordonChess** (`grchess`): a port of the public-domain `cc65-Chess` engine
+(Stefan Wessels; Unlicense) to the GordonOS custom-glyph text layer. `ver`
+still prints `v1.2pr`, `TASK_ABI` is still **9**, kernel free space is **167 B
+across 34 pockets**, and the 29 C task binaries total **105,039 B** (84,585
+code, 6,486 fixups; `grchess` is 108 code pages / 115 live pool pages, exactly
+filling the pool with its 7 library pages).
+
+**GordonChess task**
+
+- Added `grchess.tsk`: an 8x8 board drawn as 4x3 blocks of 8-byte cell glyphs
+  through `kPrintGlyphAt` (84 deduplicated piece glyphs in `pieces.c`), menus,
+  labels and move log through `kPrintCharAt`/`kSetTextColor`; no `gfx.lib`
+  and no `stdio.lib` (local `_gos_sys`/`grSpriteSheet` shims in `gosshim.s`).
+- Split the UI/board logic into three REU overlays in `grchess.ovl` through
+  `overlay.lib` (board/log/messages, welcome/menu, board logic) with a
+  2,304-byte window; the 128-entry undo/redo ring lives in the task's 4 KB REU
+  workspace (`kReuToC64`/`kReuFromC64`).
+- Added Commodore 1351 mouse play with a two-sprite `pointer.spr` arrow
+  (`sprite.lib`/`mouse.lib`, VIC window offset 24/50), pixel-based pointer
+  tracking, menu hover selection, left-click select/move and right-click =
+  RUN/STOP; keyboard play remains complete and no joystick is used.
+- Four AI levels (Very Easy 3/400, Easy 4/1,200, Harder 5/18,000, Very Hard
+  6/65,000), iterative-deepening alpha-beta with quiescence and opening book.
+- Search runs on a 1 KB alternate C stack in the idle tail of the overlay
+  window (`_grRunSearchOnAltStack`) because the 255-byte instance stack was
+  measured at 224/255 B at Very Easy; the overwritten overlay bytes are saved
+  to and restored from REU workspace offset 2048. Search polls the UI every
+  node (mouse hardware read stays frame-throttled) for a smooth pointer.
+- Escape/right-click during the AI turn returns to the menu; Resume continues
+  the AI's interrupted search (fixed the terminal-outcome test that clobbered
+  `gUserMode` to both human, and Resume no longer asks for a skill level).
+  Confirmed Quit exits on the first attempt; the menu scroller runs at 20
+  frames per character.
+- Added `docs/grchess.md` and real VICE screenshots `docs/img/grchess-menu.png`
+  and `grchess-play.png`; linked from README, features, games and quick-start;
+  added the NOTICE acknowledgement and upstream provenance/licence files.
+- Added `tests/py65/grchess.py` (12 checks: glyph board, keyboard and mouse
+  games, pointer sprite, menu hover, right-click menu, first-attempt quit, AI
+  resume, REU undo ring, Very Easy reply) and refreshed py65 harness support,
+  baselines, generated doc facts/file tree and both REU images.
+- Validation: focused C py65 tests (`grchess`, `c_libmask`, `c_overlay`,
+  `c_task_load`, `c_runtime`) and `verify-all.ps1 -SkipPy65 -SkipVice` pass;
+  keyboard, mouse, menus, interrupt/resume and quit were playtested in VICE.
 
 ---
 
@@ -1527,6 +1575,7 @@ so the tag and the banner agree.
 | `v1.2-preview-20` | 2026-12-23 | Roadmap phases 0-3: `crash`/`poolchk` diagnostics; `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities; shell `pool`/`fsinfo`/`alias` moved to `.com`, `shell.cfg` alias scanning with no four-entry limit, `ls`/`lsh`/`ll` defaults, `alias.com`, `runbatch` `$1`/`$2`, `docs/shell.md`, Prolog out-of-memory message, refreshed VICE goldens; `ver` prints `v1.2pr` |
 | `v1.2-preview-21` | 2026-12-24 | REU filesystem directories: format v2 (`DIR`, parents, version 2), `dir.lib`, `mkdir`/`rmdir`/`cd`/`pwd`/`setpath`, `.`/`..`, `path.cfg`; path operands for shell commands; seeded folders `/gordonos`-`/docs`; BASIC `/basic` and task-cwd saves; Prolog `.pl` transfer conversion; folder-aware `reufs.py`/`reufs-gui.py`; C directory bindings; `edit` limit/cascade fixes; `ver` prints `v1.2pr` |
 | `v1.2-preview-22` | 2026-12-24 | Dual-format ASCII/screen-code text in `edit` (second-arg ASCII mode), `type`, `more`, `manual`, `grep` and `wc`; `hex` 8-byte/39-column paged output; RUN/STOP stopping `dir`, `type` and `hex`; C runtime `waitkey.s` ring helpers; `shell.cfg` space-padded; updated docs/tests/baseline and REU images; `ver` prints `v1.2pr` |
+| `v1.2-preview-26` | 2026-12-25 | **GordonChess** (`grchess`): custom-glyph cc65-Chess port with three REU overlays, 1351 mouse pointer/hover/right-click STOP, four AI levels, REU undo ring, 1 KB alternate C stack for search saved/restored via REU, smoother search mouse polling and AI interrupt/resume fixes, `docs/grchess.md` + VICE screenshots, `tests/py65/grchess.py`; 29 C tasks 105,039 B / 84,585 code / 6,486 fixups, `grchess` 108 code pages / 115 live; `ver` prints `v1.2pr` |
 | `v1.2-preview-25` | 2026-12-25 | C thread/semaphore helpers: `gos_thread_spawn_arg` + join result, `gos_thread_self`, `gos_sem_init`/`wait`/`signal` over syscalls 10/11 with 1-3 guards, py65c semaphore emulation, expanded `cthread`/`c_thread.py`, thread-safety docs, `__fastcall__=` IntelliSense define, refreshed baselines/doc facts/REU images; `ver` prints `v1.2pr` |
 | `v1.2-preview-24` | 2026-12-25 | cc65GordonOS `v2.19-gos8` and Step 16: `--gos-peephole` enabled for all 29 C entries, helper result tracking, strength reduction/inlining/frame/local-helper/pointer-store passes, 4 code pages and 4 live pool pages saved, C tasks 70,989 B / 56,363 code / 3,701 fixups, macOS x64 toolchain asset added, `docs/cc65-optimizations.md`, refreshed baselines/goldens/REU images; `ver` prints `v1.2pr` |
 | `v1.2-preview-23` | 2026-12-25 | cc65GordonOS `v2.19-gos7` integration: stripped fork `gos` target, direct `ld65` GOS output, per-task `ccOpt` (`whole-program`, `gos-stack-opt`), owned `gos.lib` pruning, native C `float`/`double` + `<math.h>` + task-local `%f`, `cfp` migration and removal of `gos_float`/`gos_fp_*`, broad measurement baseline and REU image refresh; `ver` prints `v1.2pr` |
