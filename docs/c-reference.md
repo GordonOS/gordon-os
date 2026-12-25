@@ -4,8 +4,9 @@ This is the complete GordonOS C reference for the C language subset, the standar
 library available to a task, and every GordonOS kernel call, syscall, library call and
 runtime helper. The guide (building, structure, demos, limits, do/don't rules and complete
 programs) is [c.md](c.md); measured speed/size comparisons and cc65 optimisation guidance
-are in [c-vs-assembly.md](c-vs-assembly.md). The compiler's own documentation is the
-[cc65 Users Guide](https://cc65.github.io/doc/cc65.html).
+are in [c-vs-assembly.md](c-vs-assembly.md); every compiler option and fork optimiser
+pass is covered in [cc65-optimizations.md](cc65-optimizations.md). The compiler's own
+documentation is the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html).
 
 The body covers the language subset and syntax, the build, calling conventions, the
 GordonOS API, complete programs and rules. The appendices are part of the reference:

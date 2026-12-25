@@ -7,6 +7,7 @@ from what; it ends with a measured case study of three programs that do the same
 the assembly demo `sprdemo`, the straight C clone `csprdm1` and the tuned C clone
 `csprdm2`. The guides are [c.md](c.md) and [c-reference.md](c-reference.md); the
 compiler's own documentation is the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html).
+The complete compiler option and fork pass guide is [cc65-optimizations.md](cc65-optimizations.md).
 
 ## The optimisation tradeoff
 
@@ -137,6 +138,9 @@ actually tight:
 
 ## The GordonOS cc65 build
 
+The full option-by-option guide (including the fork's `--gos-peephole` passes and when to
+use or avoid them) is [cc65-optimizations.md](cc65-optimizations.md).
+
 The build options live in `CC_OPT` in [`tools/cc-build.py`](../tools/cc-build.py) and are
 applied to **every** C source: task sources, the `src/clib/` runtime and C overlays.
 Each `lang: "c"` entry in `tools/tasks.json` may add an allowlisted `ccOpt` list; the
@@ -161,6 +165,11 @@ All current C entries use:
 - `gos-stack-opt` (`cc65 --gos-stack-opt`) removes redundant fastcall parameter reloads
   after `pusha`/`pushax`, preserving A/X/Y and flags. It shrinks 12 tasks by 78 B in
   total and saves cycles in `hello` (-1,208), `csprdm1` (-7,181) and `csprdm2` (-167).
+- `gos-peephole` (`cc65 --gos-peephole`) is the fork's opt-in Step 15 optimiser group
+  (helper result tracking, dead/transfer/store-load peepholes, constant multiply
+  strength reduction, whole-program standard-helper inlining and unused-frame return
+  cleanup). It is off by default and needs a fork build that contains it; see
+  [cc65-optimizations.md](cc65-optimizations.md) for details and measurements.
 - Combined, the per-task options reduce the 28 C task binaries from 70,078 B to
   69,680 B (-398 B) with no fixup, page, cycle or behaviour regressions; tasks that do
   not match a pattern produce identical code. CLI switches `--whole-program` and

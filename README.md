@@ -724,7 +724,7 @@ describes the source files one by one.
 | `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 92 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 93 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
@@ -754,7 +754,7 @@ gordon-os/
 │   ├── sprites/ (13 files)
 │   └── ui/ (10 files)
 ├── charsets/ (7 files)
-├── docs/ (92 files)
+├── docs/ (93 files)
 │   ├── img/ (38 files)
 │   └── plans/ (1 file)
 ├── music/ (23 files)
@@ -830,6 +830,7 @@ gordon-os/
 | [docs/prolog.md](docs/prolog.md) | Use GordonProlog — the language, every built-in, grammar rules, the keyboard and font, the memory limits, and how standard it is |
 | [docs/c.md](docs/c.md) | Write a C task — the supported C subset, building with cc65, the runtime, full examples, the demos and the do/don't rules |
 | [docs/c-reference.md](docs/c-reference.md) | Look up a C keyword, operator, struct, standard-library function, constant or binding — the complete C language, standard C library and GordonOS API reference with keyword and library appendices |
+| [docs/cc65-optimizations.md](docs/cc65-optimizations.md) | Choose cc65 compiler options and fork optimiser passes, understand how the optimizer works, and measure size/cycle changes |
 | [docs/edit.md](docs/edit.md) | Use the text editor — every key, the document model, and what a save does about failure |
 | [docs/gordonpaint.md](docs/gordonpaint.md) | Use GordonPaint — the 1351 paint program: the band, the tiles, the undo ring, and how it works |
 | [docs/gortris.md](docs/gortris.md) | Play Tetris — the screens and controls, the scoring and level tables, the hi-score editor, and the port's provenance |

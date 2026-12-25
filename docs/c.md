@@ -10,7 +10,9 @@ This guide covers the supported C subset, building, the runtime, the demos and t
 The complete language, keyword, operator, struct and API reference — with full appendices
 for every C keyword, the standard C library and every GordonOS library — is
 [c-reference.md](c-reference.md). For measured C-versus-assembly speed and size, the
-sprite-demo case study and cc65 optimisation guidance, see [c-vs-assembly.md](c-vs-assembly.md).
+sprite-demo case study and cc65 optimisation guidance, see [c-vs-assembly.md](c-vs-assembly.md);
+for every compiler option and fork optimiser pass, including when to use or avoid it,
+see [cc65-optimizations.md](cc65-optimizations.md).
 
 ## What C is supported
 
@@ -199,12 +201,15 @@ per-entry `ccOpt` list from `tools/tasks.json` (all current C entries use
 it can, `-Os` inlines the standard functions, `-Or` honours the `register` storage class,
 and `--register-space 16` gives the zero-page register bank 16 bytes (the task's declared
 ZP window must cover cc65's fixed ZP plus that bank; the build checks the footprint).
-The fork's two allowlisted per-task options are `whole-program` (drop unreferenced
-static data from the translation unit) and `gos-stack-opt` (shorten redundant fastcall
-parameter stack reloads); `cc-build.py --whole-program`/`--gos-stack-opt` force-add one
-for experiments, and unknown `ccOpt` names fail the build. The default build,
+The fork's allowlisted per-task options are `whole-program` (drop unreferenced
+static data from the translation unit), `gos-stack-opt` (shorten redundant fastcall
+parameter stack reloads), and `gos-peephole` (the opt-in Step 15 optimiser group; it
+needs a fork build containing it and is off by default, see [cc65-optimizations.md](cc65-optimizations.md));
+`cc-build.py --whole-program`/`--gos-stack-opt`/`--gos-peephole` force-add one for
+experiments, and unknown `ccOpt` names fail the build. The default build,
 `tools/build-tasks.ps1` and the F5 *fresh REU* flow all go through
-`tools/cc-build.py`, so they all use the same per-task flags.
+`tools/cc-build.py`, so they all use the same per-task flags. The full option and pass
+reference is in [cc65-optimizations.md](cc65-optimizations.md).
 
 Each build also writes `tasks-out/<name>.lbl` — the link's label list, used by the py65
 tests to call a runtime routine by name.
