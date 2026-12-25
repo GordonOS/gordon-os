@@ -25,6 +25,107 @@ cloned at `/home/gordon/gordonOS/cc65GordonOS`.
 
 Checklist convention: tick an item only after it is implemented and tested.
 
+## Current handoff (brand-new session starting point)
+
+**As of 2026-12-25.** Read this section first, then the detailed steps below.
+
+### Repositories and current branches
+
+- **GordonOS:** `/home/gordon/gordonOS/gordon-os`, GitHub `GordonOS/gordon-os`
+  - `main` is clean at `d01b527` (preview release draft); PR #33 (branch
+    `cc65-fork`) was merged at `4aafc7f` and then the preview release commit
+    `d01b527` was pushed to `main`. The older local/remote `cc65-fork` branch
+    remains at `2afcb28` (pushed; already merged).
+  - Local binaries-repo clone: `/home/gordon/gordonOS/gordon-os-binaries`,
+    published at `d19c85b` (`GordonOS v1.2-preview-23 (preview release 25)`).
+- **cc65 fork:** `/home/gordon/gordonOS/cc65GordonOS`, GitHub
+  `GordonOS/cc65GordonOS`
+  - `main` is clean at `b37fbc2556e3a08dbdd2e9651e5f0137656263f4` (merge of PR #1
+    from `strip-toolchain`); `strip-toolchain` is at `0ec87830d`.
+  - Releases/labels are built from `main` tags `v2.19-gos*` via
+    `.github/workflows/release.yml`.
+
+### Releases and pins
+
+- **cc65 fork release:** `v2.19-gos7` points at merged `main`
+  (`b37fbc255`); binaries report `V2.19 - Git d8260a3a6` from `VERSION`.
+  - Source archive SHA-256 `09539f254d210803ca4b4d40cd2e1a7b7dc1b6f836cf5ffce551a438243a9084`
+  - Linux x64 `cc65GordonOS-v2.19-gos7-linux-x64.tar.gz`:
+    `0d17496f522c8903a07c15dd084db21b7f3666218a867a010358dde070f34fc5`
+  - Windows x64 `cc65GordonOS-v2.19-gos7-windows-x64.zip`:
+    `7a6f27aad72818cbb7d723e13bf60adb54e58a571398b64c32c22c8324a5aa53`
+  - macOS x64/arm64 jobs (`macos-15-intel`, `macos-15`) finished **cancelled**
+    and published no assets; `tools/cc65-binaries.json` keeps their filenames
+    with empty hashes, so macOS bootstrap falls back to `-FromSource`.
+- **GordonOS preview release:** `v1.2-preview-23` (preview release 25) at
+  `d01b527`, pushed along with tag; GitHub release created and marked Latest.
+- **Binaries repo:** `besimatalay/gordon-os-binaries` commit `d19c85b`;
+  `publish-binaries.ps1` was run from `main` and pushes the PRG, both REU
+  images, docs and host tools.
+
+### What is implemented (Steps 10-14 and 17 are complete)
+
+- Fork stripped to the GordonOS toolchain; `gos` target, `cfg/gos.cfg`,
+  owned `libsrc/gos`/`lib/gos.lib` (400 members, 859,303 B).
+- Direct `ld65 -t gos` GOS output (`BINFMT_GOS`) for tasks, C libraries and C
+  overlays; legacy three-link/map-packing derivation removed.
+- Per-task `ccOpt` in `tools/tasks.json` selects `whole-program` and
+  `gos-stack-opt` (all 29 C manifest entries).
+- Native C `float`/`double` over `fp.lib` 4-byte EhBASIC values with
+  `fphelpers.s`, `mathhelpers.s`/`math.c`, `<math.h>`, task-local opt-in `%f`
+  (`"float-printf"` in `ccOpt`, using `fp_ftoa.c`), `cfp` migrated to native
+  float + `%f`, and public `gos_float`/`gos_fp_*` API (`src/clib/fp.s`,
+  `fpstr.s`) removed.
+- Broad measurement foundation: `tools/measure-codegen.py`,
+  `tools/codegen-baseline.json`, `tests/bench/`; hardening baseline and docs
+  facts refreshed. Current totals: **28 C tasks, 71,360 B binary / 56,782 B
+  code / 3,677 fixups**; `stdio.lib` 1,530 B / 6 pages / 118 fixups; `cfp`
+  4,553 B / 15 code pages / 30 live pages. `measure-codegen` does not cycle-
+  benchmark `cfp` because its default py65c traps do not load `fp.lib`.
+- Tests: `tests/py65/c_float.py` + `c_float_probe.c` + `c_float_min_probe.c`,
+  updated `c_fp.py`, `c_runtime.py`/probe, and fixed stale
+  `restore_stress.py` `ctsk` page expectation (now 3 pages, 757 code bytes).
+
+### Useful commands and caveats
+
+- Fork host rebuild: `cd /home/gordon/gordonOS/cc65GordonOS && make -j8 bin lib`
+  (tools in `bin/`; `lib/gos.lib` built from `libsrc/gos`).
+- C task build: `cd /home/gordon/gordonOS/gordon-os && python tools/cc-build.py --cc65 /home/gordon/gordonOS/cc65GordonOS/bin`
+  (or `pwsh tools/build-tasks.ps1`; add `--cc65` only for ad-hoc runs).
+- Fast checks: `python tools/cc-build.py --selftest`,
+  `python tools/measure-codegen.py --sizes-only --no-build`,
+  `python tools/gen-doc-facts.py -Check`, `python tools/check-budgets.py`,
+  `python tools/check-ascii.py`, `python tools/check-links.py`,
+  `python tools/gen-file-tree.py -Check`, `python tools/check-version.py`.
+- Full validation: `pwsh -NoProfile -File tools/verify-all.ps1` is slow because
+  the Prolog py65 suite is heavy (`prolog_dbfile.py` ~9 min,
+  `prolog_dungeon.py` ~7 min, `prolog_bench.py` ~3 min; use
+  `tests/run_py65.py --shard I/N` if needed). `pwsh -NoProfile -File
+  tools/verify-all.ps1 -SkipPy65` runs all source/build/REU/cycle/VICE-quick
+  gates in a few minutes and is green. VICE quick smoke is included unless
+  `-SkipVice`; lingering `x64sc` processes should be killed before reruns.
+- If the fork commit advances: bump/tag `v2.19-gos*` on fork `main`, wait for
+  release assets, update `tools/cc65-binaries.json` hashes/source commit/asset
+  names, CI source/cache pins, docs and `tools/check-toolchain.py` /
+  `report-sizes.py` labels; then re-run checks. Main is protected: land
+  GordonOS changes through a PR branch (e.g. `cc65-fork`).
+
+### Recommended next work
+
+1. **Step 15 (not started):** 6502 peephole/strength-reduction/code-size passes
+   from Section 15 below; measure with `measure-codegen.py` across all tasks
+   and keep passes behind flags until proven.
+2. **Step 16 (not started):** page-aware code/data layout and final optimizer
+   validation (Section 16 below).
+3. **Deferred optimizer work:** cross-unit inlining/LTO IR, interprocedural
+   constant propagation/string pooling (Section 13), tail-call/argument
+   convention improvements (Section 14).
+4. **Native float follow-ups (optional):** `long`/`unsigned long` conversions
+   are currently compile-time diagnostics; `%f` truncates and clamps to 32767
+   (precision capped 20, no `%e`/`%g`); evaluate task-local printf/helper
+   inlining cost (`cfp` pays ~6 extra code pages); publish macOS release assets
+   when GitHub runners are available (currently cancelled/empty hashes).
+
 ## 0. Suggested execution order
 
 1. **Compatibility probe (Section 6.1):** build the unmodified fork and run
@@ -746,7 +847,7 @@ dasm cleanup, `3cfa37653` Step 11, `7a2c2dcfe` overlays, `1c3559a31` release
 workflow and `b1b262d29` GOS writer). Releases `v2.19-gos2` through
 `v2.19-gos4` covered the base, overlays and owned `gos.lib`; `v2.19-gos7`
 adds the whole-program and `gos-stack-opt` compiler modes. Linux x64, Windows x64 and macOS x64
-archives are published for `v2.19-gos7`; both macOS jobs are still queued, so
+archives are published for `v2.19-gos7`; both macOS jobs were cancelled without publishing assets, so
 the manifest keeps its hash empty.
 `tools/cc65-binaries.json` pins tag `v2.19-gos7`, source commit
 `b37fbc2556e3a08dbdd2e9651e5f0137656263f4`, source archive SHA-256
@@ -1247,7 +1348,7 @@ calls, for a documented C subset using the EhBASIC floating-point format.
   (`c.md`, `c-reference.md`, `lib-fp.md`, `limitations.md`, `c-vs-assembly.md`) and fork
   `README.md`/`NOTICE` updated.
 - Release and pins: fork `strip-toolchain` pushed at `b37fbc255` and **`v2.19-gos7`**
-  published (Linux x64, Windows x64; macOS x64/arm64 left queued); source archive
+  published (Linux x64, Windows x64; macOS x64/arm64 jobs cancelled/not published); source archive
   `09539f25...`, assets `0d1749...` / `7a6f27...` / macOS x64 pending pinned in
   `tools/cc65-binaries.json`, CI workflows and docs.
 - Measurements and decisions: `tools/codegen-baseline.json` was deliberately
