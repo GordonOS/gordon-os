@@ -1191,8 +1191,15 @@ calls, for a documented C subset using the EhBASIC floating-point format.
   `src/common/fp.c` (or avoid folding where it cannot match), otherwise
   compile-time and runtime expressions can disagree.
 - `fp.lib` has no 32-bit float-to-long conversion and `stdio.lib`/`sprintf`
-  have no `%f`; `gos_fp_to_str` remains the formatting path initially. Varargs
-  and printf `%f` are separate, later work.
+  have no `%f` today; `gos_fp_to_str` is the initial formatting path. `%f` is
+  included in this step as a task-local/gated formatter milestone (below):
+  shared `stdio.lib`/`printf.s` stays integer-only unless a task opts into the
+  float formatter, so tasks that never print floats do not pay LIB_FP, its
+  `$90-$C5` ZP window or the eager 8-page library cost. The formatter must
+  consume the 5-byte native float argument from the cdecl varargs stack
+  (respecting float->double promotion policy), support flags/width/precision/
+  sign/rounding for `%f`, document fp.lib range/precision/no-NaN-Inf
+  limitations, and may defer `%e`/`%g` to a later extension.
 
 **Milestones:**
 
@@ -1205,6 +1212,8 @@ calls, for a documented C subset using the EhBASIC floating-point format.
 - [ ] Add the compiler-callable runtime helper layer over `kFpCall`/FAC1/FAC2 (in `src/clib` and/or `gos.lib`, split into archive members) while temporarily keeping `gos_float` working as the reference/oracle; ensure helpers pull `LIB_FP` into `libMask` and validate the `$90-$C5` ZP window plus eager 8-page pool budget in `tools/cc-build.py`
 - [ ] Handle fp.lib limitations explicitly: divide-by-zero/overflow/domain error policy, floor-only `FP_F2FX` and long/unsigned conversion helpers, no IEEE NaN/Inf, `double` policy, no varargs initially, and `%f`/`gos_fp_to_str` formatting decision
 - [ ] Add tests for literals, rounding/edge/error cases, mixed conversions, nested expressions, locals/globals/arrays/structs/pointers, function args/returns/recursion, and static init against `fp.lib`/`gos_fp_*` reference results; include py65 runs and size/cycle/pool-budget measurements
+- [ ] Implement task-local, gated `%f` support in the C formatter (`printf`/`sprintf`/`snprintf`): consume a native 5-byte float vararg (with promotion policy), convert via fp.lib helpers, support flags/width/precision/sign/rounding and document range/error limitations; keep shared `stdio.lib` integer-only by default so non-float tasks do not inherit LIB_FP/ZP-window costs, and add a manifest/ccOpt or libraries gate for tasks that use it
+- [ ] Add `%f` tests for zero/negative/rounding/precision/width/overflow and ensure LIB_FP libMask plus `$90-$C5` ZP-window/pool budgets are charged only to float-formatting tasks
 - [ ] Migrate `src/c/cfp.c` (the only C task using `gos_float`) to native `float` with identical output and update `tests/py65/c_fp.py`
 - [ ] Retire the public `gos_float` / `gos_fp_*` API once native `float` is proven: remove the type from `gordonos_extra.h`, delete or internalise the `src/clib/fp.s`/`fpstr.s` wrappers, keep only the compiler runtime helpers (and a decimal formatting helper such as `gos_fp_to_str` adapted for native floats, or `%f` support if added), and check no C source, test or doc still references `gos_float`
 - [ ] Update `c.md`, `c-reference.md`, `c-vs-assembly.md`, `limitations.md`, `lib-fp.md`, `gordonos_extra.h` and fork `README.md`/`NOTICE`; refresh release pins/binaries if the fork commit advances
@@ -1214,5 +1223,7 @@ calls, for a documented C subset using the EhBASIC floating-point format.
 `gos` target through `fp.lib` (arithmetic, comparisons, conversions,
 variables, functions) with passing tests, documented limitations and measured
 size/cycle/ZP/pool costs; `double`, varargs and `printf("%f")` have explicit
-status; `cfp` uses native `float`; and the public `gos_float`/`gos_fp_*` API
-has been removed (or reduced to the internal compiler runtime helper layer).
+status (with `%f` implemented for the documented task-local/gated path and
+`%e`/`%g` either implemented or documented as deferred); `cfp` uses native
+`float`; and the public `gos_float`/`gos_fp_*` API has been removed (or reduced
+to the internal compiler runtime helper layer).
