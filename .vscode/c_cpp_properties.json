@@ -10,7 +10,9 @@
                 "${workspaceFolder}/../cc65GordonOS/include",
                 "${workspaceFolder}/../cc65GordonOS/asminc"
             ],
-            "defines": [],
+            "defines": [
+                "__fastcall__="
+            ],
             "compilerPath": "",
             "cStandard": "c89",
             "cppStandard": "c89",

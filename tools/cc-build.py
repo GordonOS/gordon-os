@@ -128,7 +128,7 @@ CC65_TARGET_LIB = "gos.lib"
 
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.s", "gosdata.s", "errno.c", "write.s",
              "read.s", "waitkey.s", "fsres.s", "fmtvars.s",
-             "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s", "math.c",
+             "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s", "sem.s", "math.c",
              "fp_ftoa.c"]
 FIXED_ZP_SRCS = ("zeropage.s", "fmtvars.s")
 

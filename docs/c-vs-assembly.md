@@ -135,7 +135,7 @@ actually tight:
 | Filesystem, REU DMA and loader work (`cfs`, `cvol`) | syscalls, DMA and pool placement | choose the read-only or write half of the FS; keep buffers small; count pool pages; correctness first | not needed; the overhead is in the kernel/DMA, not C |
 | Interrupts, raster hooks and exact hardware timing | exact cycles, ISR constraints, no C runtime in an interrupt | do not put C there; use the kernel's hook/raster interface from an assembly task | yes — this is assembly territory |
 | Overlays and size-critical tasks (`covl`, `musedit`, `prolog`) | overlay window size and resident code/pool pages | put cold code in overlays; keep writable state resident; watch the window bytes and relocation fixups | only if the overlay window is too tight for C |
-| Thread children (`cthread`) | shared code pages, separate stacks, shared globals | remember C thread children share the parent's globals; synchronize with the kernel; C threads are fine | not usually; threads have their own stack slot but the C runtime is shared |
+| Thread children (`cthread`) | shared code pages, separate stacks, shared globals | children share globals and the C library is not thread-safe; use `gos_thread_spawn_arg`/`gos_thread_self` for args/identity and `gos_sem_*` (indices 1-3) to synchronise; C threads are fine | not usually; threads have their own stack slot but the C runtime is shared; keep stdio/malloc in the parent or locked |
 | Memory-tight tasks | the 115-page pool, ZP windows, library pages | split FS libraries (`fsread.lib` vs `fswrite.lib`); release one with `kLibHold` last; size `dataSize` to the stack you need | if the C runtime floor itself is the problem |
 
 ## The GordonOS cc65 build
