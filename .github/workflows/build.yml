@@ -82,26 +82,27 @@ jobs:
           test -f "$KICKASS_JAR"
 
       # cc65 is what tools/build-tasks.ps1 runs for a C task (tools/cc-build.py).
-      # It is built from the pinned V2.19 source tarball: the GitHub release
-      # carries no binary assets, and the tree is the only thing to pin. The
-      # result is cached, so the build does not recompile cc65 on every push.
+      # It is built from the pinned GordonOS cc65 fork archive (strip-toolchain
+      # commit b37fbc255, v2.19-gos7, which includes the direct GOS output
+      # format; binaries report V2.19 - Git d8260a3a6 via VERSION). The result
+      # is cached, so the build does not recompile cc65 on every push.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         id: cc65
         with:
           path: .tools/cc65
-          key: cc65-2.19-binlib-157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77
+          key: cc65-gordonos-b37fbc255-binlib-09539f254d21
 
-      - name: Build cc65 V2.19
+      - name: Build GordonOS cc65 fork
         if: steps.cc65.outputs.cache-hit != 'true'
         run: |
           set -eu
-          curl -sSLo /tmp/cc65-V2.19.tar.gz https://github.com/cc65/cc65/archive/refs/tags/V2.19.tar.gz
-          echo "157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77  /tmp/cc65-V2.19.tar.gz" | sha256sum -c -
+          curl -sSLo /tmp/cc65GordonOS.tar.gz https://github.com/GordonOS/cc65GordonOS/archive/b37fbc2556e3a08dbdd2e9651e5f0137656263f4.tar.gz
+          echo "09539f254d210803ca4b4d40cd2e1a7b7dc1b6f836cf5ffce551a438243a9084  /tmp/cc65GordonOS.tar.gz" | sha256sum -c -
           mkdir -p .tools/cc65
-          tar -xzf /tmp/cc65-V2.19.tar.gz --strip-components=1 -C .tools/cc65
-          make -C .tools/cc65 bin lib
+          tar -xzf /tmp/cc65GordonOS.tar.gz --strip-components=1 -C .tools/cc65
+          BUILD_ID="Git d8260a3a6" make -C .tools/cc65 bin lib
           test -x "$CC65_DIR/cl65"
-          test -f .tools/cc65/lib/none.lib
+          test -f .tools/cc65/lib/gos.lib
 
       - name: py65 (the cycle measurements and the py65 tests)
         run: python -m pip install --disable-pip-version-check py65

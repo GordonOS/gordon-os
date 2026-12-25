@@ -124,7 +124,7 @@ kReuDmaRange        shim   -  void __fastcall__ kReuDmaRange(void *dest, unsigne
 # --- tasks and the loader ---
 kDynLoad            shim   -  int __fastcall__ kDynLoad(const char *command, unsigned char ramPages); /* slot >= 0, or -(error code) - 1 */
 kDynFree            alias  -  void __fastcall__ kDynFree(unsigned char id);
-kSyscall            alias  -  unsigned char __fastcall__ kSyscall(unsigned char n);
+kSyscall            shim   -  unsigned char __fastcall__ kSyscall(unsigned char n);
 kLibHold            alias  -  void __fastcall__ kLibHold(unsigned char keepMask);
 
 # --- the graphics binding (gfx.lib, eager) ---

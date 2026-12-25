@@ -188,32 +188,4 @@ void gos_ov_leave(void);
 #define FP_ERR_RANGE      2
 #define FP_ERR_CONV       3
 
-typedef struct { unsigned char b[5]; } gos_float;
-
-unsigned char gos_fp_add (gos_float *r, const gos_float *a, const gos_float *b);
-unsigned char gos_fp_sub (gos_float *r, const gos_float *a, const gos_float *b);
-unsigned char gos_fp_mul (gos_float *r, const gos_float *a, const gos_float *b);
-unsigned char gos_fp_div (gos_float *r, const gos_float *a, const gos_float *b);
-unsigned char gos_fp_pow (gos_float *r, const gos_float *a, const gos_float *b);
-unsigned char gos_fp_neg (gos_float *r, const gos_float *a);
-unsigned char gos_fp_abs (gos_float *r, const gos_float *a);
-unsigned char gos_fp_int (gos_float *r, const gos_float *a);
-unsigned char gos_fp_sgn (gos_float *r, const gos_float *a);
-unsigned char gos_fp_sqr (gos_float *r, const gos_float *a);
-unsigned char gos_fp_exp (gos_float *r, const gos_float *a);
-unsigned char gos_fp_log (gos_float *r, const gos_float *a);
-unsigned char gos_fp_sin (gos_float *r, const gos_float *a);
-unsigned char gos_fp_cos (gos_float *r, const gos_float *a);
-unsigned char gos_fp_tan (gos_float *r, const gos_float *a);
-unsigned char gos_fp_atn (gos_float *r, const gos_float *a);
-unsigned char gos_fp_rnd (gos_float *r, const gos_float *a);
-unsigned char gos_fp_mul10 (gos_float *r, const gos_float *a);
-unsigned char gos_fp_div10 (gos_float *r, const gos_float *a);
-unsigned char gos_fp_pi (gos_float *r);
-signed char gos_fp_cmp (const gos_float *a, const gos_float *b);
-unsigned char gos_fp_from_int (gos_float *r, unsigned v);
-unsigned char gos_fp_to_int (int *out, const gos_float *a);  /* truncates toward zero */
-char *gos_fp_to_str (char *buf, const gos_float *a, unsigned char prec);
-unsigned char gos_fp_from_byte (gos_float *r, unsigned char v);
-
 #endif /* GORDONOS_EXTRA_H */

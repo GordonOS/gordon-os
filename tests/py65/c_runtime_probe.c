@@ -75,9 +75,8 @@ static int vfmt2 (char *b, const char *f, ...)
 
 int main (void)
 {
-    int r, n1, n2, iv;
+    int r, n1, n2;
     char small[4];
-    gos_float a, b, r2, zero, pi;
 
     puts ("puts-line");
     puts ("puts-embed\nsecond");
@@ -154,81 +153,6 @@ int main (void)
            atol ("4294967295") == -1L &&
            atol ("4294967296") == 0L &&
            atol ("4294967297") == 1L);
-
-    check ("fp_from_int", gos_fp_from_int (&a, 7) == 0 &&
-           gos_fp_from_int (&b, 3) == 0);
-
-    r = gos_fp_add (&r2, &a, &b);
-    checkop ("fp_add", r, gos_fp_to_str (buf, &r2, 3), "10.000");
-    r = gos_fp_sub (&r2, &a, &b);
-    checkop ("fp_sub", r, gos_fp_to_str (buf, &r2, 3), "4.000");
-    r = gos_fp_mul (&r2, &a, &b);
-    checkop ("fp_mul", r, gos_fp_to_str (buf, &r2, 3), "21.000");
-    r = gos_fp_div (&r2, &a, &b);
-    checkop ("fp_div", r, gos_fp_to_str (buf, &r2, 3), "2.333");
-    r = gos_fp_pow (&r2, &b, &b);
-    checkop ("fp_pow", r, gos_fp_to_str (buf, &r2, 2), "27.00");
-    r = gos_fp_neg (&r2, &a);
-    checkop ("fp_neg", r, gos_fp_to_str (buf, &r2, 2), "-7.00");
-    r = gos_fp_abs (&r2, &r2);
-    checkop ("fp_abs", r, gos_fp_to_str (buf, &r2, 2), "7.00");
-    r = gos_fp_int (&r2, &a);
-    checkop ("fp_int", r, gos_fp_to_str (buf, &r2, 2), "7.00");
-    r = gos_fp_sgn (&r2, &a);
-    checkop ("fp_sgn", r, gos_fp_to_str (buf, &r2, 2), "1.00");
-    r = gos_fp_sqr (&r2, &a);
-    checkop ("fp_sqr", r, gos_fp_to_str (buf, &r2, 3), "2.645");
-    r = gos_fp_exp (&r2, &b);
-    checkop ("fp_exp", r, gos_fp_to_str (buf, &r2, 3), "20.085");
-    r = gos_fp_log (&r2, &a);
-    checkop ("fp_log", r, gos_fp_to_str (buf, &r2, 3), "1.945");
-    r = gos_fp_sin (&r2, &a);
-    checkop ("fp_sin", r, gos_fp_to_str (buf, &r2, 3), "0.656");
-    r = gos_fp_cos (&r2, &a);
-    checkop ("fp_cos", r, gos_fp_to_str (buf, &r2, 3), "0.753");
-    r = gos_fp_tan (&r2, &b);
-    checkop ("fp_tan", r, gos_fp_to_str (buf, &r2, 3), "-0.142");
-    r = gos_fp_atn (&r2, &b);
-    checkop ("fp_atn", r, gos_fp_to_str (buf, &r2, 3), "1.249");
-    r = gos_fp_mul10 (&r2, &b);
-    checkop ("fp_mul10", r, gos_fp_to_str (buf, &r2, 2), "30.00");
-    r = gos_fp_div10 (&r2, &b);
-    checkop ("fp_div10", r, gos_fp_to_str (buf, &r2, 3), "0.299");
-    r = gos_fp_from_byte (&r2, 200);
-    checkop ("fp_from_byte", r, gos_fp_to_str (buf, &r2, 2), "200.00");
-    r = gos_fp_from_int (&r2, 0);
-    checkop ("fp_from_zero", r, gos_fp_to_str (buf, &r2, 2), "0.00");
-
-    r = gos_fp_pi (&pi);
-    checkop ("fp_pi", r, gos_fp_to_str (buf, &pi, 5), "3.14159");
-    check ("fp_rnd", gos_fp_rnd (&r2, &a) == 0);
-
-    r = gos_fp_to_int (&iv, &a);
-    check ("fp_to_int", r == 0 && iv == 7);
-    gos_fp_neg (&r2, &a);
-    check ("fp_to_int_neg",
-           gos_fp_to_int (&iv, &r2) == 0 && iv == -7);
-    gos_fp_div (&r2, &a, &b);
-    check ("fp_to_int_trunc",
-           gos_fp_to_int (&iv, &r2) == 0 && iv == 2);
-    gos_fp_neg (&r2, &r2);
-    check ("fp_to_int_trunc_neg",
-           gos_fp_to_int (&iv, &r2) == 0 && iv == -2);
-
-    check ("fp_cmp",
-           gos_fp_cmp (&b, &a) < 0 && gos_fp_cmp (&a, &a) == 0 &&
-           gos_fp_cmp (&a, &b) > 0);
-
-    gos_fp_from_int (&zero, 0);
-    check ("fp_div0",
-           gos_fp_div (&r2, &a, &zero) == 1 && gos_err == FP_ERR_DIV0);
-
-    gos_fp_neg (&r2, &zero);
-    check ("fp_str_zero",
-           gos_fp_to_str (buf, &zero, 2) == buf && streq (buf, "0.00") &&
-           streq (gos_fp_to_str (buf, &r2, 2), "0.00"));
-    check ("fp_str_prec0",
-           gos_fp_to_str (buf, &a, 0) == buf && streq (buf, "7"));
 
     printf ("FAILS %d\n", fails);
     return fails != 0;

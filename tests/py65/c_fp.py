@@ -1,8 +1,10 @@
-"""py65 test of the C fp.lib wrappers: cfp's arithmetic, signs and gos_fp_to_str.
+"""py65 test of native C float arithmetic and %f formatting in cfp.
 
-The task is run with the real fp.lib loaded and kFpCall redirected to its
-fpExec, so the C wrapper's fac1/fac2 handoff (including the fac_sc sign-compare
-byte the library's binary handlers expect) is exercised for both signs.
+cfp is built with the task-local float-printf option and native float; the task
+is run with the real fp.lib loaded and kFpCall redirected to its fpExec, so the
+compiler runtime helpers' fac1/fac2 handoff (including the fac_sc sign-compare
+byte the library's binary handlers expect) and the gosf_ftoa %f formatter are
+exercised for both signs.
 """
 import os
 import struct

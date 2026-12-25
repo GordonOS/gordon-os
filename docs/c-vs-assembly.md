@@ -79,12 +79,17 @@ this guide.
   Variadic functions are `__cdecl__` and put everything on the stack. A call sets up a
   stack frame and tears it down, which is why removing a call from a per-frame loop
   matters.
-- **The optimizer is per translation unit.** `-O` runs the optimizer (constant folding,
-  dead-code and branch simplification, local rewriting, and so on). `-Oi` is the same as
+- **The optimizer is largely per translation unit.** `-O` runs constant folding,
+  dead-code and branch simplification, local rewriting and so on. `-Oi` is the same as
   `-O --codesize 200`: it allows the compiler to inline more small functions and helper
-  snippets, accepting code growth. `-Os` inlines some standard library functions. There
-  is no whole-program optimization and no cross-function inlining: calls to other `.c`
-  files and to libraries remain calls.
+  snippets, accepting code growth. `-Os` inlines some standard library functions. The
+  GordonOS fork adds two opt-in passes exposed through per-task `ccOpt` in
+  `tools/tasks.json`: `whole-program` removes unreferenced static data (BSS and
+  initialized DATA/RODATA) from the translation unit, and `gos-stack-opt` replaces
+  redundant fastcall-parameter stack reloads after `pusha`/`pushax` with `ora #$00`.
+  There is still no cross-unit inlining, LTO IR, interprocedural constant propagation,
+  or automatic loop unrolling/vectorisation; calls to other `.c` files and shared
+  libraries remain calls.
 - **`-Or` enables the `register` storage class.** cc65 allocates `register` locals in
   the zero-page **register bank** on a first-come, first-served basis. Only function
   top-level declarations are candidates; declarations in interior blocks are silently
@@ -92,9 +97,10 @@ this guide.
   20 bytes of overhead per variable per function, so a few hot variables in a loop
   owner win and a scattering of register declarations loses. The bank size is chosen
   with `--register-space` and must match the space the linker actually reserves.
-- **cc65 does not unroll loops, vectorise, or optimise across function boundaries.**
-  The C code's own shape — loop structure, array layout, byte vs 16-bit arithmetic,
-  function granularity — is the main lever after the compiler flags.
+- **cc65 does not unroll loops or vectorise, and the fork's whole-program pass only
+  eliminates dead static data rather than inlining arbitrary functions.** The C code's
+  own shape — loop structure, array layout, byte vs 16-bit arithmetic, function
+  granularity — remains the main lever after the compiler flags.
 
 Some common C constructs and what they cost on this model:
 
@@ -103,12 +109,12 @@ Some common C constructs and what they cost on this model:
 | `a[i]` on a global `unsigned char` array | `ldy index` / `lda a,y` (or `sta`), often reloading the index for each array access | keep the index in a register variable; cache values in locals across repeated accesses |
 | `unsigned int t = a + b;` | a 16-bit value in `A/X` or on the software stack, often through `pushax`/`stax0sp` helpers; expressions with arrays can add `ptr1` work | for byte-sized data use byte arithmetic with an explicit carry byte (`if (dx < t) carry = 1`) |
 | `unsigned char c = (a < b);` | a call to the `boolult` helper | use `if (a < b) ...` and a byte flag; avoid storing comparisons in variables in hot code |
-| `(unsigned char)~x` in a 16-bit expression | cc65 V2.19 lowers `~` to `complax` and can leave the promoted high byte set | write `x ^ 0xFF` (or `255 - x`) when complementing a byte; this matters in a carry chain such as `neg_vx` |
+| `(unsigned char)~x` in a 16-bit expression | cc65 lowers `~` to `complax` and can leave the promoted high byte set | write `x ^ 0xFF` (or `255 - x`) when complementing a byte; this matters in a carry chain such as `neg_vx` |
 | `p->field` through a struct pointer | the pointer is copied into a ZP pointer (`ptr1`) before the indirect access on each use | a register struct pointer helps when a field is used three or more times (per the cc65 manual), but parallel byte arrays were faster and smaller in the sprite benchmark; measure |
 | a small helper function called in a loop | full call/return and software-stack frame, plus register-bank save/restore if the helper uses registers | hoist or inline it, or keep it `__fastcall__` and call it once per element, not per field |
 | `a * b`, `a / b`, `%` | runtime helpers or library calls; 16-bit division is especially expensive | use shifts, masks and additions where possible; keep division out of per-frame work |
-| `printf`, `puts`, `sprintf`, string functions | calls into the hand-written shared `stdio.lib` entries, task-local `sprintf.s` or cc65's library; `-Os` can inline some small standard functions | batch output; avoid formatting inside a per-pixel or per-element loop; `%f` does not exist (`fp.lib` prints through `gos_fp_to_str`) |
-| `float`/`double` | not available in cc65 | use 8.8/16.8 fixed point, or `gos_float`/`fp.lib` when real floating point is needed |
+| `printf`, `puts`, `sprintf`, string functions | calls into the hand-written shared `stdio.lib` entries, task-local `sprintf.s` or cc65's library; `-Os` can inline some small standard functions | batch output; avoid formatting inside a per-pixel or per-element loop; `%f` is opt-in per task via `ccOpt` `"float-printf"` and costs a task-local formatter |
+| `float`/`double` | native 4-byte `fp.lib` values with runtime helper calls for every operation (8-page eager `LIB_FP`) | use 8.8/16.8 fixed point in hot code unless real floating point is required |
 | `switch`, chains of `if` | compare/branch chains; the optimizer can simplify branches but the chain stays code | a `const` lookup table is usually cheaper than a long condition chain when it fits the code/rodata budget |
 | `volatile` or inline `asm` | `volatile` has little effect on cc65; `asm` disables optimizer work on the containing function | use inline `asm` only for a short hardware sequence, not as a substitute for a readable routine |
 
@@ -119,10 +125,10 @@ actually tight:
 
 | Kind of code | What usually limits it | Best first moves | When to use assembly |
 |---|---|---|---|
-| One-shot commands and small tools (`hello`, `cgets`, `cfs`, `time`) | code pages, pool pages, startup cost; clarity | build with the standard flags; use the runtime; do not pull in libraries you do not call | almost never — C is smaller in development time and the runtime already exists |
+| One-shot commands and small tools (`hello`, `cgets`, `cfs`, `time`) | code pages, pool pages, startup cost; clarity | keep the per-task `ccOpt` defaults (`whole-program`, `gos-stack-opt`); use the runtime; do not pull in libraries you do not call | almost never — C is smaller in development time and the runtime already exists |
 | Text and `printf`-heavy programs (`cstring`) | kernel screen output and the shared formatter, not C logic | batch writes; avoid formatting per cell; use `puts`/buffer formatters where possible | the shared formatter itself is already hand-written assembly |
-| Per-frame animation and games (`csprdm2`, `cgfx`, `cspr`, `gortris`) | the 19,656-cycle frame budget | keep the update in one function; register hot locals; 8-bit fixed-point math; compact loops; one kernel call per object | extract the hottest inner loop if it still misses the frame after structural tuning |
-| Tight numeric or collision loops | cycles per element, helper calls, array reloads | parallel `unsigned char` arrays; byte carry arithmetic; cached locals; table lookups; no function calls inside the element loop | usually the first candidate for a hand-written 6502 routine |
+| Per-frame animation and games (`csprdm2`, `cgfx`, `cspr`, `gortris`) | the 19,656-cycle frame budget | keep the update in one function; register hot locals; 8-bit fixed-point math; compact loops; one kernel call per object; leave `gos-stack-opt` on | extract the hottest inner loop if it still misses the frame after structural tuning |
+| Tight numeric or collision loops | cycles per element, helper calls, array reloads | parallel `unsigned char` arrays; byte carry arithmetic; cached locals; table lookups; no function calls inside the element loop; check `measure-codegen.py` and `gos-stack-opt` | usually the first candidate for a hand-written 6502 routine |
 | Filesystem, REU DMA and loader work (`cfs`, `cvol`) | syscalls, DMA and pool placement | choose the read-only or write half of the FS; keep buffers small; count pool pages; correctness first | not needed; the overhead is in the kernel/DMA, not C |
 | Interrupts, raster hooks and exact hardware timing | exact cycles, ISR constraints, no C runtime in an interrupt | do not put C there; use the kernel's hook/raster interface from an assembly task | yes — this is assembly territory |
 | Overlays and size-critical tasks (`covl`, `musedit`, `prolog`) | overlay window size and resident code/pool pages | put cold code in overlays; keep writable state resident; watch the window bytes and relocation fixups | only if the overlay window is too tight for C |
@@ -132,20 +138,39 @@ actually tight:
 ## The GordonOS cc65 build
 
 The build options live in `CC_OPT` in [`tools/cc-build.py`](../tools/cc-build.py) and are
-applied to **every** C source: task sources, the `src/clib/` runtime and C overlays. The
+applied to **every** C source: task sources, the `src/clib/` runtime and C overlays.
+Each `lang: "c"` entry in `tools/tasks.json` may add an allowlisted `ccOpt` list; the
 default build, `tools/build-tasks.ps1` and the F5 *Build & Launch with fresh REU* flow
 all go through `tools/cc-build.py`, so they all use the same flags:
 
-`-O -Oi -Os -Or --register-space 16`
+`-O -Oi -Os -Or --register-space 16` plus the task's `ccOpt` options.
+
+All current C entries use:
+
+```json
+"ccOpt": ["whole-program", "gos-stack-opt"]
+```
 
 - `-O -Oi -Os` runs the optimizer, allows more inlining and inlines some standard
   functions. `-Oi` can grow code; check the code pages after a change.
 - `-Or --register-space 16` enables `register` and tells the compiler 16 ZP bytes are
   available for its register bank.
+- `whole-program` (`cc65 --whole-program`) removes unreferenced static data from the
+  task translation unit: unused static BSS and initialized static DATA/RODATA blocks.
+  It saves 64 B each in `grep`, `hex`, `manual`, `more` and `wc` on the current corpus.
+- `gos-stack-opt` (`cc65 --gos-stack-opt`) removes redundant fastcall parameter reloads
+  after `pusha`/`pushax`, preserving A/X/Y and flags. It shrinks 12 tasks by 78 B in
+  total and saves cycles in `hello` (-1,208), `csprdm1` (-7,181) and `csprdm2` (-167).
+- Combined, the per-task options reduce the 28 C task binaries from 70,078 B to
+  69,680 B (-398 B) with no fixup, page, cycle or behaviour regressions; tasks that do
+  not match a pattern produce identical code. CLI switches `--whole-program` and
+  `--gos-stack-opt` force-add an option for experiments; unknown `ccOpt` names fail
+  the build.
 - [`src/clib/zeropage.s`](../src/clib/zeropage.s) supplies the fixed ZP layout with a
-  16-byte `regbank`. cc65's own `none.lib` reserves only six bytes, so without this
+  16-byte `regbank`. cc65's runtime sources reserve only six bytes, so without this
   module the compiler would use addresses the linker had not reserved. `zeropage.s`
-  exports both `sp` (cc65 V2.19) and `c_sp` (newer cc65) so the same module works with
+  exports both `sp` and `c_sp` (master emits `c_sp`; the fork's assembler keeps the
+  compatibility alias) so the same module works with
   both toolchain layouts.
 - The fixed C runtime ZP block (`CRT_ZP` in `zeropage.s` + `fmtvars.s`, 36 + 31 = 67
   bytes) is allocated once from the manifest's fixed claims (`crtZpReserved` plus each
@@ -153,7 +178,14 @@ all go through `tools/cc-build.py`, so they all use the same flags:
   library. The task window (`zpBase`/`zpLen`, usually `$02/$50`, 80 bytes) must cover
   that block and the linked libraries' fixed ranges; task-private `ZEROPAGE` sits in a
   free run inside the window. Do not raise `--register-space` without updating the fixed
-  layout and the window.
+  layout and the window. Neither `whole-program` nor `gos-stack-opt` changes the fixed
+  ZP layout, regbank, stack pointer or library ABI.
+
+`python tools/measure-codegen.py` is the broad regression check for compiler changes:
+it rebuilds every C entry with `cc-build.py`, compares all C task/`stdio.lib` sizes and
+pages against `tools/codegen-baseline.json`, and measures cycles across the runnable C
+tasks plus the synthetic `tests/bench/` benchmarks. `--update-baseline` is deliberate
+and only used after behaviour is confirmed equal.
 
 ## A practical optimisation checklist
 
@@ -161,14 +193,17 @@ all go through `tools/cc-build.py`, so they all use the same flags:
    the task you are porting or the specification you are implementing. For a clone of an
    assembly task, assert exact kernel/sprite call trace equality (see
    [`tests/py65/c_sprdem.py`](../tests/py65/c_sprdem.py)).
-2. **Measure the baseline.** Record the code body size/pages, live pool footprint,
-   ZP window and cycles for a fixed number of frames with fixed keys; `tools/py65c.py`
-   and a small harness do this without VICE. Check which budget is actually tight: frame
-   cycles, pool pages, code size, ZP or stack.
-3. **Use the standard flags and check the runtime footprint.** The flags are in
-   `tools/cc-build.py`; `python tools/cc-build.py --only <task>` and
-   `tools/check-pool-budget.ps1` report code pages and live pool pages. `--keep` leaves
-   the linker maps so you can see where code and ZP went.
+2. **Measure the baseline.** Run `python tools/measure-codegen.py` (rebuilds all C
+   tasks and compares size, pages, fixups and broad cycles with
+   `tools/codegen-baseline.json`), or for one task use `tools/cc-build.py --only <task>`
+   and a fixed-key/fixed-frame `tools/py65c.py` harness. Check which budget is actually
+   tight: frame cycles, pool pages, code size, ZP or stack.
+3. **Use the standard flags and per-task options, then check the runtime footprint.**
+   The base flags are in `tools/cc-build.py`; `tools/tasks.json` `ccOpt` selects the
+   fork's per-task passes (currently `whole-program` and `gos-stack-opt`).
+   `tools/check-pool-budget.ps1` reports code pages and live pool pages; `--keep` leaves
+   the linker maps so you can see where code and ZP went. Add a new option name to
+   `cc-build.py`'s allowlist before using it in `ccOpt`.
 4. **Profile the loops, not the whole program.** Disable one loop at a time (or instrument
    a counter) to find the dominant pass; a frame update is usually one or two loops, not
    the whole task.
@@ -202,24 +237,27 @@ over 120 frames (checked by `tests/py65/c_sprdem.py`).
 | Task | Source | Code bytes | Code pages | Live pool pages | Cycles / 120 frames | Cycles / frame | Relative to `sprdemo` |
 |---|---|---|---|---|---|---|---|
 | `sprdemo` | assembly (`sprdemo.inc`) | 985 | 4 | 5 (4 + `sprite.lib`) | 442,538 | 3,688 | 1.00x |
-| `csprdm1` | C, straight layout (`csprdm1.c`) | 3,003 | 12 | 19 (12 + `sprite.lib` + `stdio.lib`) | 4,997,175 | 41,643 | 11.29x |
-| `csprdm2` | C, tuned (`csprdm2.c`) | 2,514 | 10 | 17 (10 + `sprite.lib` + `stdio.lib`) | 906,201 | 7,552 | 2.05x |
+| `csprdm1` | C, straight layout (`csprdm1.c`) | 2,949 | 12 | 19 (12 + `sprite.lib` + `stdio.lib`) | 4,080,774 | 34,006 | 9.22x |
+| `csprdm2` | C, tuned (`csprdm2.c`) | 2,274 | 9 | 16 (9 + `sprite.lib` + `stdio.lib`) | 804,385 | 6,703 | 1.82x |
 
-On the PAL machine a displayed frame is 312 raster lines × 63 cycles = **19,656 cycles**.
-That makes the speed result a frame-budget question, not just a ratio:
+These numbers use the current per-task `ccOpt` (`whole-program`, `gos-stack-opt`) and
+the Section 12 measurement harness. On the PAL machine a displayed frame is 312 raster
+lines × 63 cycles = **19,656 cycles**. That makes the speed result a frame-budget
+question, not just a ratio:
 
 - `sprdemo` uses about **19%** of a frame in task-side cycles.
-- `csprdm2` uses about **38%** of a frame and fits with room for the kernel's sprite
+- `csprdm2` uses about **34%** of a frame and fits with room for the kernel's sprite
   writes and the scheduler.
-- `csprdm1` uses about **212%** of a frame, so its update cannot finish inside one
+- `csprdm1` uses about **173%** of a frame, so its update cannot finish inside one
   displayed frame and it advances on alternate frames — the "half speed" effect seen at
-  the keyboard. Compiled with no optimiser at all, it is 69,224 cycles per update (3.5
-  frames' worth).
+  the keyboard.
 
-`csprdm2` is **5.51x faster** than `csprdm1` and **489 B / 2 code pages smaller**, at
-2.05x the assembly demo's cycle count and 2.6x its code size. The tuned C version is
+`csprdm2` is **5.07x faster** than `csprdm1` and **675 B / 3 code pages smaller**, at
+1.82x the assembly demo's cycle count and 2.31x its code size. The tuned C version is
 large enough to see the assembly cost of the language, but small and fast enough to hit
-the frame rate comfortably.
+the frame rate comfortably. The C figures are with the default per-task flags; without
+them the same code is slightly larger and slower (for example `csprdm1` was 2,965 B /
+12 pages / 4,087,955 cycles before the Step 14 stack option).
 
 ## The three programs
 
@@ -242,7 +280,8 @@ Both C tasks are relocatable `.tsk`s, re-runnable (`KF_RE_RUNNABLE`), use `LIB_S
 ## Measurement method
 
 The numbers come from the py65 harness in [`tools/py65c.py`](../tools/py65c.py), the same
-harness that runs the C and kernel py65 suites:
+harness that runs the C and kernel py65 suites; the broader compiler baseline is
+[`tools/measure-codegen.py`](../tools/measure-codegen.py) / [`tools/codegen-baseline.json`](../tools/codegen-baseline.json), which covers all C manifest entries, runnable C tasks and synthetic benchmarks:
 
 - all three tasks start at the same pool page (`$60`) with the same kernel RNG seed, the
   same frame clock and the same scripted key list: 120 zero keys, then `q`;
@@ -303,7 +342,7 @@ These flags are not optional extras in the tree: `CC_OPT` in
 the `src/clib/` runtime and C overlays — so the default build, `build-tasks.ps1` and
 the F5 *Build & Launch with fresh REU* flow all use them.
 
-`--register-space 16` needs matching zero-page storage. cc65's own `none.lib` reserves
+`--register-space 16` needs matching zero-page storage. cc65's runtime sources reserve
 only six bytes for `regbank`; [`src/clib/zeropage.s`](../src/clib/zeropage.s) replaces
 that layout with a 16-byte `regbank` in the fixed 67-byte `CRT_ZP` block, and
 `cc-build.py` checks the layout (including the 31-byte formatter state) against the

@@ -1,0 +1,428 @@
+{
+  "cc65_version": "cl65 V2.19 - Git d8260a3a6",
+  "cycles": {
+    "benchmarks": {
+      "bench_calls": {
+        "calls": 5,
+        "cycles": 185573
+      },
+      "bench_ctrl": {
+        "calls": 5,
+        "cycles": 384093
+      },
+      "bench_int": {
+        "calls": 5,
+        "cycles": 2390248
+      },
+      "bench_long": {
+        "calls": 5,
+        "cycles": 1446371
+      },
+      "bench_mem": {
+        "calls": 5,
+        "cycles": 69879
+      }
+    },
+    "skipped": {
+      "alias": "py65c: the kernel call kReuOpen ($E0FC) is not served here",
+      "cfp": "py65c: the kernel call kFpCall ($E113) is not served here",
+      "cfs": "py65c: the kernel call kReuFillReu ($E072) is not served here",
+      "cgfx": "py65c: the kernel call kClearBitmap ($E0DB) is not served here",
+      "cipc": "py65c: the kernel call kIpcPost ($FF84) is not served here",
+      "cjoy": "py65c: the kernel call kJoyCall ($1C63) is not served here",
+      "cmouse": "py65c: the kernel call kMouseCall ($E0F6) is not served here",
+      "covl": "py65c: the kernel call kOvInit ($CCFA) is not served here",
+      "cscreen": "py65c: the kernel call kGetScrollRegion ($E0EA) is not served here",
+      "csid": "py65c: the kernel call kReuFindFile ($E0BA) is not served here",
+      "cspr": "py65c: cspr still running after 5000000 instructions at $C57C",
+      "csprm": "py65c: the kernel call kSpriteVPos ($429C) is not served here",
+      "ctime": "py65c: the kernel call kGetTime ($E036) is not served here",
+      "cvol": "py65c: the kernel call kDynLoad ($E08D) is not served here",
+      "manual": "py65c: the kernel call kDirOpenPath ($1786) is not served here"
+    },
+    "tasks": {
+      "cgets": {
+        "calls": 11,
+        "cycles": 12656
+      },
+      "csprdm1": {
+        "calls": 125,
+        "cycles": 4080774
+      },
+      "csprdm2": {
+        "calls": 125,
+        "cycles": 804385
+      },
+      "cstring": {
+        "calls": 7,
+        "cycles": 104041
+      },
+      "cthread": {
+        "calls": 41,
+        "cycles": 20685
+      },
+      "ctsk": {
+        "calls": 7,
+        "cycles": 31672
+      },
+      "grep": {
+        "calls": 7,
+        "cycles": 8024
+      },
+      "hello": {
+        "calls": 7,
+        "cycles": 112752
+      },
+      "hex": {
+        "calls": 7,
+        "cycles": 7297
+      },
+      "more": {
+        "calls": 7,
+        "cycles": 6833
+      },
+      "setpath": {
+        "calls": 7,
+        "cycles": 8721
+      },
+      "sum": {
+        "calls": 7,
+        "cycles": 6090
+      },
+      "wc": {
+        "calls": 7,
+        "cycles": 4720
+      }
+    }
+  },
+  "description": "Step 12 codegen/optimizer baseline: every C manifest entry's size metrics, broad C task cycles and tests/bench compiler benchmarks. Regenerate deliberately with tools/measure-codegen.py --update-baseline.",
+  "schema": 1,
+  "sizes": {
+    "c_tasks": {
+      "alias": {
+        "binary_bytes": 5150,
+        "code_bytes": 4404,
+        "code_pages": 18,
+        "fixups": 244,
+        "kind": "com",
+        "libmask": 18946,
+        "live_pages": 35,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cfp": {
+        "binary_bytes": 4553,
+        "code_bytes": 3645,
+        "code_pages": 15,
+        "fixups": 325,
+        "kind": "com",
+        "libmask": 18440,
+        "live_pages": 30,
+        "zp_base": 2,
+        "zp_len": 196
+      },
+      "cfs": {
+        "binary_bytes": 4172,
+        "code_bytes": 3346,
+        "code_pages": 14,
+        "fixups": 284,
+        "kind": "com",
+        "libmask": 18946,
+        "live_pages": 31,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cgets": {
+        "binary_bytes": 1408,
+        "code_bytes": 956,
+        "code_pages": 4,
+        "fixups": 97,
+        "kind": "com",
+        "libmask": 18432,
+        "live_pages": 11,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cgfx": {
+        "binary_bytes": 1590,
+        "code_bytes": 1164,
+        "code_pages": 5,
+        "fixups": 84,
+        "kind": "tsk",
+        "libmask": 16388,
+        "live_pages": 36,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cipc": {
+        "binary_bytes": 1273,
+        "code_bytes": 903,
+        "code_pages": 4,
+        "fixups": 56,
+        "kind": "com",
+        "libmask": 18496,
+        "live_pages": 16,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cjoy": {
+        "binary_bytes": 750,
+        "code_bytes": 432,
+        "code_pages": 2,
+        "fixups": 30,
+        "kind": "com",
+        "libmask": 19456,
+        "live_pages": 10,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cmouse": {
+        "binary_bytes": 982,
+        "code_bytes": 638,
+        "code_pages": 3,
+        "fixups": 43,
+        "kind": "com",
+        "libmask": 18688,
+        "live_pages": 11,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "covl": {
+        "binary_bytes": 1951,
+        "code_bytes": 1509,
+        "code_pages": 6,
+        "fixups": 92,
+        "kind": "com",
+        "libmask": 26624,
+        "live_pages": 18,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cscreen": {
+        "binary_bytes": 789,
+        "code_bytes": 471,
+        "code_pages": 2,
+        "fixups": 30,
+        "kind": "com",
+        "libmask": 18432,
+        "live_pages": 9,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "csid": {
+        "binary_bytes": 1485,
+        "code_bytes": 1135,
+        "code_pages": 5,
+        "fixups": 46,
+        "kind": "com",
+        "libmask": 18464,
+        "live_pages": 29,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cspr": {
+        "binary_bytes": 1578,
+        "code_bytes": 1202,
+        "code_pages": 5,
+        "fixups": 59,
+        "kind": "tsk",
+        "libmask": 16512,
+        "live_pages": 12,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "csprdm1": {
+        "binary_bytes": 3749,
+        "code_bytes": 2949,
+        "code_pages": 12,
+        "fixups": 271,
+        "kind": "tsk",
+        "libmask": 16512,
+        "live_pages": 19,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "csprdm2": {
+        "binary_bytes": 2912,
+        "code_bytes": 2274,
+        "code_pages": 9,
+        "fixups": 190,
+        "kind": "tsk",
+        "libmask": 16512,
+        "live_pages": 16,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "csprm": {
+        "binary_bytes": 2259,
+        "code_bytes": 1835,
+        "code_pages": 8,
+        "fixups": 83,
+        "kind": "tsk",
+        "libmask": 20608,
+        "live_pages": 21,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cstring": {
+        "binary_bytes": 1971,
+        "code_bytes": 1499,
+        "code_pages": 6,
+        "fixups": 107,
+        "kind": "com",
+        "libmask": 18448,
+        "live_pages": 18,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cthread": {
+        "binary_bytes": 1893,
+        "code_bytes": 1455,
+        "code_pages": 6,
+        "fixups": 90,
+        "kind": "com",
+        "libmask": 18432,
+        "live_pages": 13,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "ctime": {
+        "binary_bytes": 731,
+        "code_bytes": 403,
+        "code_pages": 2,
+        "fixups": 35,
+        "kind": "com",
+        "libmask": 18433,
+        "live_pages": 10,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "ctsk": {
+        "binary_bytes": 1097,
+        "code_bytes": 757,
+        "code_pages": 3,
+        "fixups": 41,
+        "kind": "tsk",
+        "libmask": 16384,
+        "live_pages": 9,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "cvol": {
+        "binary_bytes": 1097,
+        "code_bytes": 739,
+        "code_pages": 3,
+        "fixups": 50,
+        "kind": "com",
+        "libmask": 18432,
+        "live_pages": 10,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "grep": {
+        "binary_bytes": 3720,
+        "code_bytes": 3136,
+        "code_pages": 13,
+        "fixups": 163,
+        "kind": "com",
+        "libmask": 51712,
+        "live_pages": 35,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "hello": {
+        "binary_bytes": 1484,
+        "code_bytes": 1082,
+        "code_pages": 5,
+        "fixups": 72,
+        "kind": "com",
+        "libmask": 18432,
+        "live_pages": 12,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "hex": {
+        "binary_bytes": 4613,
+        "code_bytes": 3931,
+        "code_pages": 16,
+        "fixups": 212,
+        "kind": "com",
+        "libmask": 51712,
+        "live_pages": 38,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "manual": {
+        "binary_bytes": 3047,
+        "code_bytes": 2517,
+        "code_pages": 10,
+        "fixups": 136,
+        "kind": "com",
+        "libmask": 51712,
+        "live_pages": 32,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "more": {
+        "binary_bytes": 3115,
+        "code_bytes": 2583,
+        "code_pages": 11,
+        "fixups": 137,
+        "kind": "com",
+        "libmask": 51712,
+        "live_pages": 33,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "setpath": {
+        "binary_bytes": 7521,
+        "code_bytes": 6413,
+        "code_pages": 26,
+        "fixups": 425,
+        "kind": "com",
+        "libmask": 51714,
+        "live_pages": 56,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "sum": {
+        "binary_bytes": 3321,
+        "code_bytes": 2783,
+        "code_pages": 11,
+        "fixups": 140,
+        "kind": "com",
+        "libmask": 51712,
+        "live_pages": 33,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "wc": {
+        "binary_bytes": 3149,
+        "code_bytes": 2621,
+        "code_pages": 11,
+        "fixups": 135,
+        "kind": "com",
+        "libmask": 51712,
+        "live_pages": 33,
+        "zp_base": 2,
+        "zp_len": 80
+      }
+    },
+    "c_totals": {
+      "binary_bytes": 71360,
+      "code_bytes": 56782,
+      "fixup_bytes": 7354,
+      "fixups": 3677,
+      "header_bytes": 7168,
+      "library_count": 16,
+      "task_count": 28
+    },
+    "stdio": {
+      "binary_bytes": 2024,
+      "code_bytes": 1530,
+      "code_pages": 6,
+      "entry_count": 8,
+      "fixups": 118
+    }
+  }
+}

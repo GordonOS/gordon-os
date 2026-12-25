@@ -80,8 +80,9 @@ supply the characters the C64 never had: `_`, `\`, `{`, `}` and `@`.
 ordinary cc65 C and compiled on the host into the same relocatable binary as any assembly
 task — every kernel entry, every library call row and every syscall is bound in C, the
 runtime converts ASCII to the screen's character set at the I/O edge, and a printing
-`hello` is 11 code pages with a hand-written 6502 `printf`. It supports every library and
-kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->28<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
+`hello` is 11 code pages with a hand-written 6502 `printf`. Native C `float`/`double`
+(4-byte `fp.lib` values, `<math.h>`, and task-local opt-in `%f` via `"float-printf"`)
+are available too. It supports every library and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->28<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
 plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair of `sprdemo` clones; the guide is [c.md](c.md) and the complete language and API reference is
 [c-reference.md](c-reference.md); the C-versus-assembly speed/size case study and cc65
 optimisation notes are in [c-vs-assembly.md](c-vs-assembly.md). There is no compiler on the
@@ -160,9 +161,11 @@ C64 itself: the toolchain is host-side, like KickAssembler.
 - **Flags that change how a task is treated**: relocatable, reentrant (one code copy,
   many instances), re-runnable (a fresh copy per `run`), not-evictable (pinned),
   takes-args, needs-screen, program-RAM.
-- **Relocation is verified at build time.** Every task is assembled three times at
-  three origins and the fixup results are compared, so a botched fixup fails the build
-  rather than the machine. See [writing-relocatable-tasks.md](writing-relocatable-tasks.md).
+- **Relocation is verified at build time.** Assembly tasks are assembled three times at
+  three origins and the fixup results are compared; C tasks get their fixup table from
+  ld65's GOS output format as it checks every expression under the same page shifts. A
+  botched fixup fails the build rather than the machine. See
+  [writing-relocatable-tasks.md](writing-relocatable-tasks.md).
 
 ## 5. Libraries
 
@@ -389,7 +392,7 @@ machine's speed at boot and can start tasks before you touch the keyboard.
 
 ## 14. Building and running
 
-- **Toolchain**: VS64 in VS Code driving KickAssembler and Ninja, plus cc65 (V2.19) for the
+- **Toolchain**: VS64 in VS Code driving KickAssembler and Ninja, plus the GordonOS cc65 fork (V2.19 base) for the
   C tasks. `tools/build-kernel.ps1` builds the kernel, `tools/build-tasks.ps1` the tasks and
   libraries (its `tools/cc-build.py` step compiles the `lang: "c"` entries),
   `tools/build-reu.ps1` the REU images. The C runtime, bindings and commands are in

@@ -197,5 +197,5 @@ jobs:
           pwsh -NoProfile -File tools/bootstrap-toolchain.ps1 -ToolsDir temp/bootstrap-tools -Force
           test -f temp/bootstrap-tools/KickAssembler/KickAss.jar
           test -x temp/bootstrap-tools/cc65/bin/cl65
-          test -f temp/bootstrap-tools/cc65/lib/none.lib
+          test -f temp/bootstrap-tools/cc65/lib/gos.lib
           KICKASS_JAR="$PWD/temp/bootstrap-tools/KickAssembler/KickAss.jar"           CC65_DIR="$PWD/temp/bootstrap-tools/cc65/bin"           python tools/check-toolchain.py --strict

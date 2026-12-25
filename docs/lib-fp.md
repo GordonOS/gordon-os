@@ -129,6 +129,34 @@ internal bytes directly must set that byte before calling `FP_ADD`, `FP_MUL`,
 - **No other kernel state is touched** — no `kArg` use, no SEI/CLI, no
   self-modifying code.
 
+## Native C `float` / `double`
+
+C tasks use native `float` (and `double`, an alias with the same 4-byte precision) over
+`fp.lib`. The C representation is the 4-byte external format above (`exp, signed m1, m2,
+m3`), carried in the compiler's EAX primary register like a `long`. The compiler emits
+calls to task-local runtime helpers (`src/clib/fphelpers.s`, `mathhelpers.s`, `math.c`)
+which wrap `kFpCall`; the helper archive members import `_gos_kFpCall`, so `cc-build.py`
+derives `LIB_FP` into `libMask` automatically. A float-using task must still declare a
+ZP window covering `$90-$C5` (`cfp` uses `zpBase: "$02", zpLen: "$C4"`).
+
+Supported in C: `+ - * /`, comparisons, mixed integer/float arithmetic, casts to/from
+`int` truncating toward zero, compound assignment (`+= -= *= /=`), `++`/`--`, arrays,
+structs, pointers, function arguments/returns, and static/global initializers. `<math.h>`
+provides `fabs`, `floor`, `ceil`, `trunc`, `round`, `fmod`, `sqrt`, `exp`, `log`, `log10`,
+`pow`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh` and
+`M_PI`-family constants. `long` conversions and bitwise/shift/`%` operations on float
+are compile-time errors. Precision is EhBASIC's ~24-bit mantissa (~7 decimal digits);
+there is no NaN/Inf and `fp.lib` error codes are not propagated (results after a divide
+by zero or range error are undefined).
+
+`printf`/`sprintf`/`snprintf` support `%f` only for tasks that opt in with
+`"float-printf"` in `tools/tasks.json` `ccOpt`; the build then compiles a task-local
+formatter copy using `fp_ftoa.c`. Shared `stdio.lib` stays integer-only by default.
+`%f` supports `- + space 0` flags, width and precision (default 6, truncated, capped at
+20), clamps magnitudes to 32767 and uses a static buffer; `%e`/`%g` are not implemented.
+The old pointer-based `gos_float`/`gos_fp_*` C API has been removed; assembly tasks and
+C helpers continue to use `kFpCall` and the opcodes above directly.
+
 ## Examples
 
 Load a constant and compute `y = c − c·sin(θ)` (`fpdemo` style):

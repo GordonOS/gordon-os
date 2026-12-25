@@ -7,7 +7,8 @@
                 "${workspaceFolder}/src/clib",
                 "${config:vs64.cc65InstallDir}/include",
                 "${workspaceFolder}/.tools/cc65/include",
-                "/usr/share/cc65/include"
+                "${workspaceFolder}/../cc65GordonOS/include",
+                "${workspaceFolder}/../cc65GordonOS/asminc"
             ],
             "defines": [],
             "compilerPath": "",
@@ -20,7 +21,8 @@
                     "${workspaceFolder}/src/clib",
                     "${config:vs64.cc65InstallDir}/include",
                     "${workspaceFolder}/.tools/cc65/include",
-                    "/usr/share/cc65/include"
+                    "${workspaceFolder}/../cc65GordonOS/include",
+                    "${workspaceFolder}/../cc65GordonOS/asminc"
                 ],
                 "limitSymbolsToIncludedHeaders": true
             }

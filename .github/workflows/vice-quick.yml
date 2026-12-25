@@ -6,7 +6,7 @@ name: vice-quick
 # manual dispatch; the longer full smoke remains in `.github/workflows/vice.yml`
 # (nightly and manual).
 #
-# It uses the same pinned KickAssembler 5.25 / cc65 V2.19 toolchain and build
+# It uses the same pinned KickAssembler 5.25 / GordonOS cc65 fork toolchain and build
 # scripts as build.yml. A failed run uploads the screen log and size report.
 
 on:
@@ -63,19 +63,19 @@ jobs:
         id: cc65
         with:
           path: .tools/cc65
-          key: cc65-2.19-binlib-157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77
+          key: cc65-gordonos-b37fbc255-binlib-09539f254d21
 
-      - name: Build cc65 V2.19
+      - name: Build GordonOS cc65 fork
         if: steps.cc65.outputs.cache-hit != 'true'
         run: |
           set -eu
-          curl -sSLo /tmp/cc65-V2.19.tar.gz https://github.com/cc65/cc65/archive/refs/tags/V2.19.tar.gz
-          echo "157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77  /tmp/cc65-V2.19.tar.gz" | sha256sum -c -
+          curl -sSLo /tmp/cc65GordonOS.tar.gz https://github.com/GordonOS/cc65GordonOS/archive/b37fbc2556e3a08dbdd2e9651e5f0137656263f4.tar.gz
+          echo "09539f254d210803ca4b4d40cd2e1a7b7dc1b6f836cf5ffce551a438243a9084  /tmp/cc65GordonOS.tar.gz" | sha256sum -c -
           mkdir -p .tools/cc65
-          tar -xzf /tmp/cc65-V2.19.tar.gz --strip-components=1 -C .tools/cc65
-          make -C .tools/cc65 bin lib
+          tar -xzf /tmp/cc65GordonOS.tar.gz --strip-components=1 -C .tools/cc65
+          BUILD_ID="Git d8260a3a6" make -C .tools/cc65 bin lib
           test -x "$CC65_DIR/cl65"
-          test -f .tools/cc65/lib/none.lib
+          test -f .tools/cc65/lib/gos.lib
 
       - name: VICE and a virtual display
         run: |

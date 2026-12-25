@@ -48,14 +48,22 @@
     //   Linux/macOS: /usr/bin/x64sc  (or the bundled gtk3vice/bin/x64sc)
     "vs64.viceExecutable": "C:/path/to/VICE/bin/x64sc",
 
-    // cc65 INSTALL DIRECTORY — the folder holding bin/cl65 and bin/ca65 (the
-    // C toolchain for the `lang: "c"` tasks, V2.19). Windows:
-    // C:/Tools/c64/cc65; Linux/macOS: /opt/cc65 (a V2.19 source build).
-    // tools/cc-build.py also needs none.lib: it looks for <dir>/lib/none.lib
-    // and <dir>/../lib/none.lib. A Debian/Ubuntu `cc65` package keeps it in
-    // /usr/share/cc65/lib, so point at a source build or a shim folder that
-    // puts bin/ and lib/ together. The env var CC65_DIR overrides it for
-    // ad-hoc runs.
+    // GordonOS cc65 toolchain INSTALL DIRECTORY — the folder holding bin/cl65
+    // (or bin/cl65.exe) and bin/ca65 (the C toolchain for the `lang: "c"`
+    // tasks; release v2.19-gos7, binaries report Git d8260a3a6). Prebuilt Linux x64 and Windows x64 archives
+    // are supplied (the release workflow also builds macOS x64/arm64): run
+    // tools/bootstrap-toolchain.ps1 to download the pinned one into .tools/cc65
+    // (no fork clone or host compiler needed; -FromSource builds the source
+    // when no archive matches), or extract a cc65GordonOS GitHub Release
+    // archive anywhere and point this at it.
+    // Windows: C:/Tools/c64/cc65; Linux/macOS: .tools/cc65. tools/cc-build.py
+    // needs lib/gos.lib and cfg/gos.cfg: it looks for <dir>/lib/gos.lib and
+    // <dir>/../lib/gos.lib; `ld65 -t gos` finds cfg/gos.cfg beside bin/. The
+    // upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not have
+    // the gos target. Building from source (`bootstrap-toolchain.ps1
+    // -FromSource` or a fork clone with `make bin lib`) is only needed for
+    // toolchain development. The env var CC65_DIR overrides it for ad-hoc
+    // runs.
     "vs64.cc65InstallDir": "C:/Tools/c64/cc65",
 
     // Optional: extra VICE flags (vs64.viceArgs), appended to every VICE launch

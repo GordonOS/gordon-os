@@ -1,44 +1,29 @@
-/* cfp.c -- fp.lib from C: arithmetic through the gos_fp_* wrappers. */
+/* cfp.c -- native C float arithmetic backed by fp.lib. */
 
 #include <stdio.h>
-#include <gordonos.h>
 
 int main (void)
 {
-    gos_float a, b, r, pi;
-    char buf[24];
-    int iv;
+    float a = 2.0;
+    float b = 3.0;
+    float r;
+    float pi;
 
     printf ("cfp: fp.lib from C\n");
-    if (gos_fp_from_int (&a, 2) || gos_fp_from_int (&b, 3)) {
-        printf ("from_int failed err=%u\n", (unsigned)gos_err);
-        return 1;
-    }
-    if (gos_fp_add (&r, &a, &b)) {
-        printf ("add failed err=%u\n", (unsigned)gos_err);
-        return 1;
-    }
-    printf ("2+3=%s\n", gos_fp_to_str (buf, &r, 2));
-    if (gos_fp_mul (&r, &a, &b) == 0) {
-        printf ("2*3=%s\n", gos_fp_to_str (buf, &r, 2));
-    }
-    if (gos_fp_div (&r, &b, &a) == 0) {
-        printf ("3/2=%s\n", gos_fp_to_str (buf, &r, 2));
-    }
-    if (gos_fp_sub (&r, &a, &b) == 0) {
-        printf ("2-3=%s\n", gos_fp_to_str (buf, &r, 2));
-    }
-    if (gos_fp_pi (&pi) == 0) {
-        printf ("pi=%s\n", gos_fp_to_str (buf, &pi, 5));
-        gos_fp_neg (&r, &pi);
-        printf ("-pi=%s\n", gos_fp_to_str (buf, &r, 5));
-        if (gos_fp_to_int (&iv, &r)) {
-            printf ("-pi trunc failed err=%u\n", (unsigned)gos_err);
-        } else {
-            printf ("-pi trunc=%d\n", iv);
-        }
-    }
-    if (gos_fp_cmp (&b, &a) > 0) {
+    r = a + b;
+    printf ("2+3=%.2f\n", r);
+    r = a * b;
+    printf ("2*3=%.2f\n", r);
+    r = b / a;
+    printf ("3/2=%.2f\n", r);
+    r = a - b;
+    printf ("2-3=%.2f\n", r);
+    pi = 3.14159265;
+    printf ("pi=%.5f\n", pi);
+    r = -pi;
+    printf ("-pi=%.5f\n", r);
+    printf ("-pi trunc=%d\n", (int)r);
+    if (b > a) {
         printf ("cmp(3,2) > 0\n");
     } else {
         printf ("cmp failed\n");

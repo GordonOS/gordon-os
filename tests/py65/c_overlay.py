@@ -1,8 +1,8 @@
 """py65: the C overlay path on the built covl.com.
 
-tools/cc-build.py links the two C overlay sources at the task's window, derives
-their fixups from the same three-link diff as a task body, writes covl.ovl and
-covl.ov1 and patches the task's build stamp. The probe runs the built demo at
+tools/cc-build.py links the two C overlay sources at the task's window with
+cfg/gos-ovl.cfg, takes their bodies and fixups from the ld65 GOS output writer,
+writes covl.ovl and covl.ov1 and patches the task's build stamp. The probe runs the built demo at
 two pool pages (delta 0 and delta $10) and checks:
 
 * the overlay files and the task's stamp word agree;

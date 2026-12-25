@@ -48,11 +48,12 @@ TOOLS = ROOT / "tools"
 OUT_DIR = ROOT / "tasks-out"
 MANIFEST = TOOLS / "tasks.json"
 HEADER_INC = ROOT / "src" / "kernel" / "task-header.inc"
-PINNED_CC65_VERSION = "V2.19"
-# The pinned cc65 V2.19 source tag still defines VER_MINOR = 18 in
-# src/common/version.c, so its binaries report "V2.18 - Git <rev>"; the
-# Ubuntu package reports "V2.18 - Ubuntu 2.19-2build1" and is not canonical.
-PINNED_CC65_REPORTS = ("V2.19", "V2.18 - Git")
+PINNED_CC65_VERSION = "GordonOS cc65 fork v2.19-gos7 (Git d8260a3a6)"
+# The pinned GordonOS cc65 fork (GordonOS/cc65GordonOS release v2.19-gos7,
+# source commit b37fbc2556e3a08dbdd2e9651e5f0137656263f4) keeps cc65's V2.19
+# version string and pins its VERSION file to d8260a3a6, so binaries report
+# "V2.19 - Git d8260a3a6".
+PINNED_CC65_REPORTS = ("V2.19 - Git d8260a3a6",)
 PINNED_KICKASS_VERSION = "5.25"
 PINNED_KICKASS_SHA256 = "9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f"
 KERNEL_INC = ROOT / "src" / "kernel" / "kernel.inc"

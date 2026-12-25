@@ -1592,7 +1592,8 @@ names its `source` and `entry`:
 ```
 
 `tools/cc-build.py` compiles each source, links it at the window address against the
-resident task's symbols, derives its fixups with the same three-link diff and writes the
+resident task's symbols with `cfg/gos-ovl.cfg` and the GOS output writer (which supplies
+the body and fixup table directly), checks the entry is at the window start and writes the
 files and the task's build stamp. It also generates `gos_ov_window`, the control block and
 the `gos_ov_init` / `gos_ov_change` / `gos_ov_enter` / `gos_ov_leave` helpers in the task
 (`<gordonos.h>` declares them). `gos_ov_enter` marks the overlay active in `OVB_DEPTH`;
@@ -1683,16 +1684,18 @@ The C guide is [c.md](c.md) and the complete language and API reference is
 A C source (`src/c/*.c`) builds into the same relocatable task binary as an assembly task:
 the same header, the same code body at file offset 256, the same fixup table and the same
 `libMask` rules. What differs is the producer: `tools/cc-build.py` compiles with cc65 and
-derives the fixups by linking the program three times at `origin + 256`, `+$100` and `+$200`,
-then writes `tasks-out/<name>.bin` exactly as the assembler pipeline does. The manifest entry
+links with `ld65 -t gos` and `cfg/gos.cfg`; ld65's GOS output format evaluates each
+expression at the base layout and at `+$100`/`+$200` page shifts and writes the header,
+body, fixup table and sentinel directly, then `tools/cc-build.py` copies it to
+`tasks-out/<name>.bin`. C overlays use the same writer through `cfg/gos-ovl.cfg`. The manifest entry
 carries `"lang": "c"`, and `tools/build-tasks.ps1` sends it to that script instead of
 KickAssembler. A C task may also have overlays: `tools/cc-build.py` compiles and packs the
 C overlay sources into `<stem>.ovl` / `<stem>.ov1` and generates the task-side glue (§16).
 
 What this asks of the header:
 
-- **The origin is the header page**, so the body runs at `origin + 256` ? the same rule as an
-  assembly task. cc-build's three links start there, and the loader's fixup delta is
+- **The origin is the header page**, so the body runs at `origin + 256` — the same rule as
+  an assembly task. The GOS link starts there, and the loader's fixup delta is
   `load_page - (origin_page + 1)`.
 - **The code size is the trimmed body** (the map's highest segment end, including the
   zero-filled BSS), and the fixup table follows it exactly as `check-task-headers.py` expects.
@@ -1746,13 +1749,13 @@ NMI-safe frame hook in [c-reference.md](c-reference.md)):
   "dataSize": 128, "zpBase": "$02", "zpLen": "$50" }
 ```
 
-- **`.c` extras** are compiled with `cl65 -t none -c`, like the main source. They see the
+- **`.c` extras** are compiled with `cl65 -t gos -c`, like the main source. They see the
   same include paths (`src/clib` and `src/clib/include`) and the same
   `GOS_COM`/`GOS_ARGS`/`GOS_ZP_*` defines.
 - **`.s` extras** are assembled by ca65 through `cl65 -c`; put `.export _name` in the
   assembly file to expose `name` to C, and use `.segment "CODE"`/`.segment "BSS"` for its
-  code and data. The three-link relocation pass covers the object too, so absolute high
-  bytes in the assembly are emitted as task fixups.
+  code and data. The GOS relocation pass covers the object too, so absolute high bytes in
+  the assembly are emitted as task fixups.
 - **Unique stems and labels:** every source in one task needs a distinct file stem (the
   build names objects after it, and a `.c` with the same stem as a `.s` is rejected because
   cl65 would overwrite the hand-written file with its intermediate). Global labels must be
