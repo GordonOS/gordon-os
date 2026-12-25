@@ -62,7 +62,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Libraries | **16 ids in use of 16** (`MAX_LIBS`) | all ids are taken: a new library needs an ABI v10 / 24-bit-mask project (§12) or reuse of an existing library |
-| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 28 C tasks total **71,965 B** (3,831 fixups) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 28 C tasks total **71,703 B** (3,766 fixups) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -1046,6 +1046,75 @@ high-water entry index in slot 0, advanced on save and reclaimed by `compact`, w
 miss stop early. It changes the directory format and both host tools:
 `tools/reufs.py` and `tools/reufs-gui.py` must write the field, and `check-reu-fs.ps1` must
 check it.
+
+### O10. C compiler and runtime optimisation roadmap
+
+- [ ] Proposed, not started. Profile first, then pick a tier; none is in the
+  recommended order until chosen.
+
+**Where we are.** All 28 C tasks build with `-O -Oi -Os -Or --register-space 16`
+and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
+**71,703 B** / 56,947 code / 3,766 fixups, and `stdio.lib` is 1,530 B across 6
+pages. The easy linear peepholes are largely harvested (the `v2.19-gos8` pass
+group saved ~371 B and 4 code pages across 28 tasks), and a task drops a code
+page only when its body crosses a 256 B boundary. Synthetic benchmarks
+(`bench_int`, `bench_ctrl`, `bench_mem`) respond more to compiler work than many
+real tasks, which spend their cycles in kernel, REU, screen and library calls.
+
+**Candidates, most realistic first:**
+
+1. **Basic-block/dataflow peephole optimizer.** Extend the current linear
+   value/flag/register tracking conservatively across branch joins: eliminate
+   dead stores to stack locals and ZP temporaries, duplicate/redundant loads,
+   `sta X; lda X` variants; add constant divide/modulo (powers of two and common
+   constants such as 10/100), shifts/bit tests, compare/branch folding, dead code
+   after unconditional jumps and more tail-return/call cleanup. Effort: medium;
+   risk: moderate around flags and stack page crossings. Expected: roughly
+   3-8% size/cycles on stack-heavy code, less on call-dominated tasks. Done when
+   the benchmark basket and sim65/GOS tests improve without regressions and the
+   changed task sizes are measured with `tools/measure-codegen.py`.
+2. **High-level / interprocedural mid-end inside a task.** A task is essentially
+   one translation unit, so local/global constant and copy propagation (SCCP),
+   simple CSE/GVN, induction-variable strength reduction, loop-invariant
+   hoisting, pointer-walk conversion, selective inlining of tiny static helpers,
+   dead-parameter/return removal, general tail-call conversion and dead static
+   function elimination are feasible without cross-unit LTO. Effort: medium;
+   expected roughly 3-10% on helper/loop-heavy C, small on `printf`/library-heavy
+   tasks. Needs a cost model so code growth is never silent.
+3. **Runtime and shared-library work.** Often the better real-task ROI: move
+   frequently used shims and runtime helpers that currently sit in every task's
+   `clib.lib` into shared `stdio.lib` (all C tasks already carry `LIB_STDIO`),
+   profile and tune the hand-written `printf`/`puts`/conversion/output paths,
+   replace more generic cc65 helpers with GordonOS-specific assembly (16-bit
+   multiply/divide, string helpers, conversions), and batch screen output where
+   kernel call overhead dominates. Text-heavy tasks (`setpath`, `alias`, `hex`,
+   `grep`, `wc`, `sum`, `manual`, `more`) may gain the most speed; size gains are
+   modest and `stdio.lib` is currently near its 6-page boundary, so measure the
+   shared pool cost before moving members. Effort: low to medium per helper.
+4. **Register allocation, calling convention and an optimizing backend.**
+   cc65 is fundamentally stack-machine oriented: values are pushed, loaded from
+   `c_sp` and popped. The largest ceiling comes from allocating locals and
+   parameters to ZP/register storage across functions, a custom GordonOS
+   register/fastcall ABI for leaf functions, more tail-call and return-value
+   handling, and eventually a CFG/SSA-style middle end before 6502 code
+   generation. Effort: high; changes ABI/runtime interactions and risks the
+   tested C/runtime/library ecosystem. Expected in a good implementation:
+   15-30% cycles and 10-20% size on numeric/loop-heavy code. Defer until a
+   compute-heavy C workload justifies the backend work.
+5. **A literal two-pass compiler is not the lever.** cc65 is already
+   multi-stage (parse and constant fold, code-segment generation, optimizer
+   passes, assembly/link); a second syntax pass alone buys little without an
+   optimizing middle/back end. Rewriting the backend or adopting a different
+   6502 compiler would be months-scale and would have to reproduce the `gos`
+   target, `ld65 -t gos` direct output, runtime ABI, fixups, overlays and every
+   C/runtime test.
+
+**Measurement first.** Before choosing a tier, profile the largest C tasks
+(`setpath`, `alias`, `hex`, `cfp`, `cfs`, `grep`, `csprdm1`) under py65 for
+instruction mix and time split between stack traffic, arithmetic, library calls
+and kernel/output calls, and compare that with the synthetic benchmarks. Use
+`tools/measure-codegen.py` for sizes and cycles, and check 256 B page margins
+before claiming size wins.
 
 ### Considered and rejected for these candidates
 
