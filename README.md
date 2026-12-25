@@ -52,7 +52,7 @@ for the complete language and API reference; **[docs/c-vs-assembly.md](docs/c-vs
 has the measured C-versus-assembly comparison and cc65 optimisation notes. There is no
 compiler on the C64 itself: the toolchain is host-side, like KickAssembler, and needs the
 GordonOS cc65 fork ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS),
-pinned at release v2.19-gos5) on the build machine; see the
+pinned at release v2.19-gos6) on the build machine; see the
 [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) for the compiler language.
 
 Compiler changes can be measured broadly with `python tools/measure-codegen.py`
@@ -363,7 +363,7 @@ boot.
 | [Git](https://git-scm.com/) | any | cloning the repository |
 | [Java JDK](https://adoptium.net) | 8+ (tested with 26) | Required by KickAssembler |
 | [KickAssembler](http://www.theweb.dk/KickAssembler/) | v5.25 | 6502 assembler |
-| [GordonOS cc65 fork](https://github.com/GordonOS/cc65GordonOS) | release `v2.19-gos5` (cc65 V2.19 base; binaries report `Git d8260a3a6`; prebuilt binaries supplied) | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`); no clone or host compiler needed |
+| [GordonOS cc65 fork](https://github.com/GordonOS/cc65GordonOS) | release `v2.19-gos6` (cc65 V2.19 base; binaries report `Git d8260a3a6`; prebuilt binaries supplied) | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`); no clone or host compiler needed |
 | [VICE](https://vice-emu.sourceforge.io) | 3.9+ (GTK3) | C64 emulator with REU support |
 | [Python](https://www.python.org/) | 3.12+ | The generator, gate, C-build and publish tools: `gen-corpus.py`, `gen-mus.py`, `gen-sprites.py`, `gen-ui.py`, `img2bnr.py`, `img2pic.py`, `gen-anim.py`, `scan-history.py`, `cc-build.py`, `publish.py` |
 | Pillow | any current | Python imaging, for `img2pic.py` / `img2bnr.py` / `gen-anim.py` |
@@ -391,7 +391,7 @@ workflow also builds a macOS arm64 archive; if no archive is published for the h
 source archive with make/gcc. `tools/cc-build.py` looks for `lib/gos.lib` and `cfg/gos.cfg`
 beside the tools; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not
 have the `gos` target. Building the fork from source (`bootstrap-toolchain.ps1
--FromSource` or `make bin lib` in a clone at release `v2.19-gos5`, commit `f1ad5dc6a`) is optional and only
+-FromSource` or `make bin lib` in a clone at release `v2.19-gos6`, commit `0ec87830d`) is optional and only
 needed for toolchain development.
 
 Per-OS install commands for every tool above — including **PowerShell 7**, which
