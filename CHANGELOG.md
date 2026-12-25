@@ -9,7 +9,47 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-sixth preview.
+Latest release: `v1.2pr` — the twenty-seventh preview.
+
+---
+
+## v1.2pr — 2026-12-25 (preview release 27)
+
+C thread and semaphore helpers (option 1): the lightweight C-level API over the
+kernel's existing thread and semaphore primitives, without claiming POSIX
+`pthread.h`/`semaphore.h` compatibility. `ver` still prints `v1.2pr`,
+`TASK_ABI` is still **9**, kernel free space is **167 B across 34 pockets**,
+and the 28 C task binaries total **71,703 B** (56,947 code, 3,766 fixups;
+`cthread` 6 -> 8 code pages).
+
+**C runtime and documentation**
+
+- Added `gos_thread_spawn_arg(int (*fn)(void *), void *arg)`: one pointer
+  argument in `A/X`, with the child's 16-bit result returned by
+  `gos_thread_join` (`0` for `gos_thread_spawn` or invalid/already-reaped
+  handles). `gos_thread_self()` returns the calling child's handle `0..3`, or
+  `-1` in the parent; each entry stub records its own task slot.
+- Added `src/clib/sem.s` with `gos_sem_init`, `gos_sem_wait` and
+  `gos_sem_signal` over `SYS_SEMWAIT`/`SYS_SEMSIGNAL` (syscalls 10/11),
+  guarding indices `1..3` so index `0` (the screen lock) is never touched;
+  blocking wait has no timeout or try-wait.
+- Refactored `thread.s` entry/finish stubs into shared trampolines and added
+  new tests in `cthread` / `tests/py65/c_thread.py` for argument/return,
+  `gos_thread_self`, semaphore wait/signal and out-of-range guards at pages
+  `$60` and `$70`; `tools/py65c.py` now emulates semaphores with blocking
+  `semWait` retry/yield and `semCount`/`semOwner`.
+- Documented the helpers and the explicit thread-safety rule (stdio,
+  `printf`/`sprintf`, `malloc`/`free` and `errno` are not thread-safe; lock
+  shared state with `gos_sem_*` or keep it in the parent) in `docs/c.md`,
+  `docs/c-reference.md`, `docs/c-vs-assembly.md`, `docs/limitations.md` and
+  `README.md`; refreshed baselines, generated doc facts, file tree and both
+  REU images.
+- Defined `__fastcall__=` in `.vscode/c_cpp_properties.json` for IntelliSense,
+  removing the spurious `expected a ';'` header diagnostics from the cmake or
+  IDE C/C++ parser (cc65 itself accepts the keyword).
+- Validation: `verify-all.ps1 -SkipPy65 -SkipVice` and focused C py65 tests
+  (`c_thread`, `c_demos`, `c_runtime`, `c_task_load`, `c_libmask`) pass; full
+  non-Prolog py65 suite and VICE were not run.
 
 ---
 
@@ -1487,6 +1527,7 @@ so the tag and the banner agree.
 | `v1.2-preview-20` | 2026-12-23 | Roadmap phases 0-3: `crash`/`poolchk` diagnostics; `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities; shell `pool`/`fsinfo`/`alias` moved to `.com`, `shell.cfg` alias scanning with no four-entry limit, `ls`/`lsh`/`ll` defaults, `alias.com`, `runbatch` `$1`/`$2`, `docs/shell.md`, Prolog out-of-memory message, refreshed VICE goldens; `ver` prints `v1.2pr` |
 | `v1.2-preview-21` | 2026-12-24 | REU filesystem directories: format v2 (`DIR`, parents, version 2), `dir.lib`, `mkdir`/`rmdir`/`cd`/`pwd`/`setpath`, `.`/`..`, `path.cfg`; path operands for shell commands; seeded folders `/gordonos`-`/docs`; BASIC `/basic` and task-cwd saves; Prolog `.pl` transfer conversion; folder-aware `reufs.py`/`reufs-gui.py`; C directory bindings; `edit` limit/cascade fixes; `ver` prints `v1.2pr` |
 | `v1.2-preview-22` | 2026-12-24 | Dual-format ASCII/screen-code text in `edit` (second-arg ASCII mode), `type`, `more`, `manual`, `grep` and `wc`; `hex` 8-byte/39-column paged output; RUN/STOP stopping `dir`, `type` and `hex`; C runtime `waitkey.s` ring helpers; `shell.cfg` space-padded; updated docs/tests/baseline and REU images; `ver` prints `v1.2pr` |
+| `v1.2-preview-25` | 2026-12-25 | C thread/semaphore helpers: `gos_thread_spawn_arg` + join result, `gos_thread_self`, `gos_sem_init`/`wait`/`signal` over syscalls 10/11 with 1-3 guards, py65c semaphore emulation, expanded `cthread`/`c_thread.py`, thread-safety docs, `__fastcall__=` IntelliSense define, refreshed baselines/doc facts/REU images; `ver` prints `v1.2pr` |
 | `v1.2-preview-24` | 2026-12-25 | cc65GordonOS `v2.19-gos8` and Step 16: `--gos-peephole` enabled for all 29 C entries, helper result tracking, strength reduction/inlining/frame/local-helper/pointer-store passes, 4 code pages and 4 live pool pages saved, C tasks 70,989 B / 56,363 code / 3,701 fixups, macOS x64 toolchain asset added, `docs/cc65-optimizations.md`, refreshed baselines/goldens/REU images; `ver` prints `v1.2pr` |
 | `v1.2-preview-23` | 2026-12-25 | cc65GordonOS `v2.19-gos7` integration: stripped fork `gos` target, direct `ld65` GOS output, per-task `ccOpt` (`whole-program`, `gos-stack-opt`), owned `gos.lib` pruning, native C `float`/`double` + `<math.h>` + task-local `%f`, `cfp` migration and removal of `gos_float`/`gos_fp_*`, broad measurement baseline and REU image refresh; `ver` prints `v1.2pr` |
 
