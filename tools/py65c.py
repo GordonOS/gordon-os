@@ -157,6 +157,10 @@ class CTask:
         self.frees = []                # the pointer of every kFree
         self.surface = False
         self.viewed = None
+        self.text_color = 0x0F
+        self.cell_glyphs = [[None] * 40 for _ in range(25)]
+        self.cell_chars = [[None] * 40 for _ in range(25)]
+        self.cell_colors = [[0] * 40 for _ in range(25)]
         self.exited = False
         self.min_sp = 0xFF             # the deepest the task's hardware stack has been
         self.malloc_next = MALLOC_BASE
@@ -199,6 +203,10 @@ class CTask:
             jt["kDisableCursor"]: self.kDisableCursor,
             jt["kBlinkReset"]: self.kBlinkReset,
             jt["kRandom"]: self.kRandom,
+            jt["kClearScreen"]: self.kClearScreen,
+            jt["kSetTextColor"]: self.kSetTextColor,
+            jt["kPrintCharAt"]: self.kPrintCharAt,
+            jt["kPrintGlyphAt"]: self.kPrintGlyphAt,
             jt["kSpriteSheet"]: self.kSpriteSheet,
             jt["kSpriteFrame"]: self.kSpriteFrame,
             jt["kSpritePos"]: self.kSpritePos,
@@ -265,12 +273,31 @@ class CTask:
         lib = open(os.path.join(self.root, "tasks-out", "overlaylib.bin"), "rb").read()
         lcode = struct.unpack_from("<H", lib, 5)[0]
         lnfix = struct.unpack_from("<H", lib, 13 + lib[12])[0]
+        lo, hi = self.base, self.base + self.code_size
+        trap_addrs = set(self.traps) | set(self.names)
+        def free_page(page):
+            start = page << 8
+            end = start + lcode
+            if page < 0x0C or end > 0xE000:
+                return False
+            if not (end <= lo or start >= hi):
+                return False
+            return not any(start <= a < end for a in trap_addrs)
+        # prefer the gap just below the task image, then scan upward
+        first = max(0x0C, (self.base >> 8) - ((lcode + 255) >> 8))
+        lib_page = None
+        for cand in [first] + list(range(0x0C, 0xE0)):
+            if free_page(cand):
+                lib_page = cand
+                break
+        if lib_page is None:
+            raise RuntimeError("py65c: no room for overlay.lib")
         body = bytearray(lib[256:256 + lcode])
         for i in range(lnfix):
             o = struct.unpack_from("<H", lib, 256 + lcode + 2 * i)[0]
-            body[o] = (body[o] + po.LIB_PAGE - po.ORIGIN_PAGE) & 0xFF
+            body[o] = (body[o] + lib_page - po.ORIGIN_PAGE) & 0xFF
         for i, b in enumerate(body):
-            self.mem[(po.LIB_PAGE << 8) + i] = b
+            self.mem[(lib_page << 8) + i] = b
         self.lib_init = body[0] | body[1] << 8
         self.lib_change = body[2] | body[3] << 8
         self.traps[self.jt["kOvInit"]] = lambda: setattr(self.mpu, "pc", self.lib_init)
@@ -493,6 +520,44 @@ class CTask:
         self._put_bytes(NAME_TMP, to_screen(self.name) + b"\0")
         self._wr(KPTR, NAME_TMP)
         self.mpu.a = 0x99
+        self._rts()
+
+    # --- text layer / custom glyph cells --------------------------------------
+    def kClearScreen(self):
+        self.calls.append(("kClearScreen",))
+        for r in range(25):
+            self.cell_glyphs[r] = [None] * 40
+            self.cell_chars[r] = [None] * 40
+            self.cell_colors[r] = [0] * 40
+        self._clobber(kptr=True, srcptr=True)
+        self._rts()
+
+    def kSetTextColor(self):
+        self.calls.append(("kSetTextColor", self.mpu.a))
+        self.text_color = self.mpu.a & 0x0F
+        self._clobber()
+        self._rts()
+
+    def kPrintCharAt(self):
+        col, row, code = self.mpu.x, self.mpu.y, self.mpu.a
+        if col < 40 and row < 25:
+            self.cell_chars[row][col] = code
+            self.cell_glyphs[row][col] = None
+            self.cell_colors[row][col] = self.text_color
+        self.calls.append(("kPrintCharAt", col, row, code))
+        self._clobber(kptr=True, srcptr=True)
+        self._rts()
+
+    def kPrintGlyphAt(self):
+        col, row = self.mpu.x, self.mpu.y
+        src = self._rd(SRCPTR)
+        glyph = bytes(self.mem[src:src + 8])
+        if col < 40 and row < 25:
+            self.cell_glyphs[row][col] = glyph
+            self.cell_chars[row][col] = None
+            self.cell_colors[row][col] = self.text_color
+        self.calls.append(("kPrintGlyphAt", col, row, self.text_color))
+        self._clobber(kptr=True)
         self._rts()
 
     # --- sprites and cursor ---------------------------------------------------

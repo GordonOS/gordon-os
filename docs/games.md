@@ -970,5 +970,5 @@ scrolling, `bars` for splits, `grpaint` for pixel work and XOR preview.
   table and what makes a task relocatable
 - [limitations.md](limitations.md) — what the machine cannot do, and why
 - [tutorial.md](tutorial.md) — a step-by-step first task, ending in a small game
-- The bundled games' own guides: [gortris.md](gortris.md), [grknoid.md](grknoid.md),
+- The bundled games' own guides: [gortris.md](gortris.md), [grknoid.md](grknoid.md), [grchess.md](grchess.md),
   [gordonpaint.md](gordonpaint.md), [musedit.md](musedit.md)

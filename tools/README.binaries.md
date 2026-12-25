@@ -45,7 +45,7 @@ cc65 C on the host and compiled into the same relocatable task binary as an asse
 Every kernel entry, library call and syscall is bound, including the REU filesystem,
 graphics, sprites, SID, IPC, mouse, joystick, overlays and `fp.lib`; the runtime supplies the
 I/O hooks, heap and a hand-written 6502 `printf`. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship in the image
-(`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2` and one per library) — see the [C guide](docs/c.md) and the
+(`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, `grchess` and one per library) — see the [C guide](docs/c.md) and the
 [complete C reference](docs/c-reference.md).
 
 ## Screenshots
@@ -208,7 +208,7 @@ Key features:
   host and compile it into the same relocatable task binary as an assembly task;
   every kernel entry, library call and syscall is bound. Host toolchain: the
   GordonOS cc65 fork (V2.19 base, release `v2.19-gos8`, binaries report `Git d8260a3a6`); no compiler on the C64. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship (`hello`, `cgets`,
-  `ctsk`, `cthread`, `csprdm1`, `csprdm2` and one per library). See the [C guide](docs/c.md) and the
+  `ctsk`, `cthread`, `csprdm1`, `csprdm2`, `grchess` and one per library). See the [C guide](docs/c.md) and the
   [complete C reference](docs/c-reference.md)
 - REU-accelerated context switches - each task gets its own full 256-byte
   stack, saved/restored by DMA

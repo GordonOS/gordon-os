@@ -57,6 +57,7 @@ EXPECT = {
     "csprdm2": ["SPRITE", "STDIO"],
     "covl":    ["SCREEN", "OVERLAY", "STDIO"],
     "cthread": ["SCREEN", "STDIO"],
+    "grchess": ["SPRITE", "MOUSE", "OVERLAY"],
     "more":    ["SCREEN", "FSREAD", "DIR", "STDIO"],
     "hex":     ["SCREEN", "FSREAD", "DIR", "STDIO"],
     "grep":    ["SCREEN", "FSREAD", "DIR", "STDIO"],

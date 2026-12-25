@@ -135,6 +135,7 @@ $LiveLazy = @{
     'cgfx'    = @('stdio.lib')
     'csprdm1' = @('stdio.lib')
     'csprdm2' = @('stdio.lib')
+    'grchess' = @('overlay.lib')     # three UI overlays: grchess.ovl
 }
 
 # Task -> the tune FILEs it loads into a kMalloc block. A block is ceil(size /

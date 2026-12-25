@@ -815,7 +815,8 @@ run prolog family      ← GordonProlog, with the family sample loaded
 The C demos are ordinary commands/tasks too: `hello` and `cgets` (and the library demos
 `cstring`, `ctime`, `cscreen`, `cfs`, `cvol`, `cfp`, `csid`, `cipc`, `cmouse`, `cjoy`,
 `covl`, plus the `cthread` thread demo, as `.com`s) and `ctsk`, `cgfx`, `cspr`, `csprm`,
-`csprdm1`/`csprdm2` as `.tsk`s — `run cgfx` opens its own bitmap screen. See [c.md](c.md) and
+`csprdm1`/`csprdm2`, `grchess` as `.tsk`s — `run cgfx` opens its own bitmap screen and
+`run grchess` starts GordonChess (use `run grchess` from the shell; keyboard and 1351 mouse — [grchess.md](grchess.md)). See [c.md](c.md) and
 [c-reference.md](c-reference.md).
 
 - **`basic`** — EhBASIC v2.22p5 interpreter (`run basic` opens or creates

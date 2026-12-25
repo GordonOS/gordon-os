@@ -174,10 +174,11 @@ All current C entries use:
   default in the compiler and enabled for all C entries since release `v2.19-gos8`; see
   [cc65-optimizations.md](cc65-optimizations.md) for details and measurements.
 - Combined, the default options (with `cfp`'s task-local `float-printf` formatter) give
-  28 C task binaries totaling 70,989 B / 56,363 code bytes / 3,701 fixups, 231 code
-  pages (4 fewer than the pre-`gos-peephole` build) and 4 fewer live pool pages; the
-  `gos-peephole` pass alone accounts for 70,989 B from 71,360 B and the four-page drop
-  in `csprm`, `alias`, `cfs` and `setpath`. CLI switches `--whole-program`,
+  29 C task binaries totaling 105,039 B / 84,585 code bytes / 6,486 fixups, 340 code
+  pages (the 29th is `grchess`, the 108-code-page GordonChess port, which raises the
+  totals; the other 28 tasks keep the `gos-peephole` savings, with 231 code pages
+  before `grchess`). The `gos-peephole` pass alone accounted for 70,989 B from 71,360 B
+  and the four-page drop in `csprm`, `alias`, `cfs` and `setpath`. CLI switches `--whole-program`,
   `--gos-stack-opt` and `--gos-peephole` force-add an option for experiments; unknown
   `ccOpt` names fail the build.
 - [`src/clib/zeropage.s`](../src/clib/zeropage.s) supplies the fixed ZP layout with a

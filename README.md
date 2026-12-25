@@ -46,7 +46,7 @@ out what does not fit and restoring it when Prolog leaves.
 the same relocatable binary as an assembly task: every kernel entry, every library call and
 every syscall is bound, the runtime converts ASCII to the screen's character set at the I/O
 edge, and a hand-written 6502 `printf` keeps `hello` at 11 code pages. It supports every library
-and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship: one per library, the `cthread` thread demo, the `csprdm1`/`csprdm2` pair, the `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities and `alias` — the straight and optimised C clones of `sprdemo`. See
+and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship: one per library, the `cthread` thread demo, the `csprdm1`/`csprdm2` pair, the `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities, `alias` and `grchess` — the straight and optimised C clones of `sprdemo` and the GordonChess port. See
 **[docs/c.md](docs/c.md)** for the guide and **[docs/c-reference.md](docs/c-reference.md)**
 for the complete language and API reference; **[docs/c-vs-assembly.md](docs/c-vs-assembly.md)**
 has the measured C-versus-assembly comparison and cc65 optimisation notes. There is no
@@ -76,6 +76,8 @@ Every screenshot is a real capture from VICE at the project's own profile.
 | **musedit**: a tune open, the cursor on its command line | **musedit** playing from bar 1: the head counts rows |
 | ![gortris](docs/img/gortris-play.png) | ![gorkanoid](docs/img/grknoid-play.png) |
 | **gortris**: three pieces landed, one falling | **gorkanoid**: a damaged wall, ball in play |
+| ![GordonChess menu](docs/img/grchess-menu.png) | ![GordonChess in play](docs/img/grchess-play.png) |
+| **GordonChess** (`grchess`): the main menu with the 1351 pointer | **GordonChess**: 1.e4 e5 on the custom-glyph board, with the move log |
 | ![gfxdemo](docs/img/gfxdemo.png) | ![spirog](docs/img/spirog.png) |
 | **gfxdemo**: a spider-web weave drawn with `kLine` | **spirog**: a hypotrochoid from an integer sine table |
 | ![sprdemo](docs/img/sprdemo.png) | ![dir /gordonos *.com](docs/img/dir-com.png) |
@@ -111,7 +113,7 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
 - **GordonProlog, a full Prolog system** — an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **Built on overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them, [`dungeon`](docs/dungeon.md). See **[docs/prolog.md](docs/prolog.md)**
-- **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf`, and C thread children (`gos_thread_spawn`/`spawn_arg`/`join`/`kill`/`self`) with `gos_sem_*` semaphore wrappers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, one per library, the six text utilities and `alias`). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
+- **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf`, and C thread children (`gos_thread_spawn`/`spawn_arg`/`join`/`kill`/`self`) with `gos_sem_*` semaphore wrappers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, `grchess`, one per library, the six text utilities and `alias`). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
@@ -577,6 +579,7 @@ sidrst                     Reset the SID (zero all 25 registers of every chip in
 | godzi | `run godzi [1\|2]` | **Pinned (`KF_NOT_EVICTABLE`)** — pool eviction never swaps it out. A port of the stand-alone demo in `reference/godzi.asm`/`reference/main.asm`: a boat-shaped walker crosses the screen while a "Godzilla" flaps between two poses. Four sprite slots - The walker's two overlapping layers plus the two Godzilla poses — art in `boat.spr`/`godzi.spr`, X-expanded walker (black rigging over a light-blue hull), one update per displayed frame. Its music is its own (`sid.lib` called directly from a thread child, as `gortris` does): it loads `commodo` for mode 1 and `fsonata` for mode 2 at startup and the child plays the selected one, so `1`/`2` switches the song with the look — no re-load, no gap — and `q` hushes the SID, reaps the child and frees both buffers, leaving nothing playing. `1`/`2` switch between the two looks live, `q` exits. Killing it from the shell does not run that path, so `sidrst` is needed to silence the chip. It is relocatable and **single-instance for the SID** — it holds the chip for its whole life, so a second `run godzi` is refused (`? already running`) — while the sprite side needs no guard at all: the per-task sprite state is swapped with the display. It is bundled |
 | gortris | `run gortris` | **Tetris** — the game logic of Wiebo de Wit's `tetris.c64` (MIT license) ported to GordonOS: the piece set, the frame-range rotations, the move-then-test order and the line sweep are its, while the artwork is ours (drawn with the kernel's glyph support, because the original was char-mode and GordonOS is all-bitmap). The 10×20 board lives in the task image, so collision is a board lookup instead of a screen read. Five modes: attract (four screens), level select (levels 0–9 on the original's own grid — `j`/`k` or a digit to choose, ENTER to start, with the hi-score table shown here), play, and the original's game-over animation (the well fills a row a frame, is held full ~3 s, empties, then `game over` / `press key` print inside it). The keys are the original's bar the move pair — `j` `k` move, `a` `s` turn, ENTER soft drop, `p` pause — plus SPACE (hard drop) and `q` (exit); the port-2 joystick works too (UP rotate CCW, DOWN soft drop, LEFT/RIGHT move, FIRE rotate CW, and FIRE starts a game). 10 lines per level, the fall delay drops by 4 per level (floored at 4), a line scores × (level+1), and the level you chose is remembered for the next game. Three hi scores (7-character names) live in the REU FS as `gortris.hi`, typed in on the game-over screen under the kernel's blinking block cursor. The music is `music/tetris.mus`, loaded by the task itself and played through **sid.lib** from a thread child it spawns — not through `sidplay.tsk` — and hushed when the display is lost — the tune is a single pass, so the repetition is the *player's* (`kSidPlay` repeats 0), which is also why `run sidplay tetris` plays it once and stops. `m` mutes it from any screen — the panel says `music off` — and the mute survives losing and regaining the display. **Not re-runnable** (a second `run gortris` gets `? already running`) and pinned in the pool (`KF_NOT_EVICTABLE`), because it owns the display and holds the board (relocatable, bundled). Full reference: **[docs/gortris.md](docs/gortris.md)** |
 | grknoid | `run grknoid` | **Gorkanoid** — an Arkanoid/Breakout game: a paddle sprite (X-expanded 24→48px) under a wall of glyph bricks, with a ball flown in 8.8 fixed point.The wall is a 48-entry byte array in the task image (0 = a gap, 1-3 = the hits to break the brick) and is the **authority** — the drawn cells are presentation, and nothing reads the surface back. The paddle follows the *held* key (`keybHeld` is a level, so `kReadKey`'s event cadence is wrong for it) one step per displayed frame, and that step **accelerates**: it starts at 1 px and gains a gear every 16 frames the *same* direction is held, up to 3 px, dropped straight back by a release or a reversal — so placing the paddle is precise and chasing the ball with it is fast. Keys: `j` `k` move, SPACE serves, `p` pauses, `q` exits; the port-2 joystick drives the same bits (and **has not been played-tested** — the dev setup has no stick). The bounce angle comes from where the ball met the paddle, floored so it can never climb straight up, plus english from the paddle's own movement (a paddle held against a wall contributes nothing); five lives, a per-level launch ramp (level 5 launches at twice level 1), a colour pulse on the ball, and `score`/`bricks`/`lives`/`lev` on the HUD. Four attract screens (title, controls, credits, high scores), and a game-over screen whose tune is its clock: the screen waits for `firstdt` to finish and leaves when it does — or at once on a key. Three hi scores (7-character names) live in the REU FS as `grknoid.hi`, typed in under the kernel's blinking block cursor. Its music is three **Compute's Gazette Sid Collection** tunes (`katmand`, `immig`, `firstdt`) played through **sid.lib** by a thread child it spawns, one per mode, out of **one buffer for the session** — an 18-page `kMalloc` taken at startup (the largest tune's size) and freed on the way out after the child has been reaped, so a mode change makes no pool request at all. A SID another task is holding is retried, and a tune that will not load (missing, or longer than the buffer) falls back to the attract tune instead of blocking the game. **Not re-runnable** (a second `run grknoid` gets `? already running`) and **pinned** in the pool (`KF_NOT_EVICTABLE`), because it owns the display for its whole life and holds the wall and the score table (relocatable, bundled). Full reference: **[docs/grknoid.md](docs/grknoid.md)** |
+| grchess | `run grchess` | **GordonChess** — a port of the public-domain `cc65-Chess` (Stefan Wessels; Unlicense) to the custom-glyph text layer: 8×8 board of 4×3 cell blocks, fixed-cell piece glyphs, three REU overlays (`grchess.ovl`), 1351 mouse pointer from `pointer.spr`, four AI levels, undo/redo in the REU workspace and a 1 KB alternate C stack for search saved/restored via REU. Keyboard and mouse; no `gfx.lib`, no `stdio.lib`. Full reference: **[docs/grchess.md](docs/grchess.md)** |
 | grpaint | `run grpaint <name> [colours…]` | **GordonPaint** — the **1351 paint program**, and the reason `mouse.lib` exists. `run grpaint shot` opens `shot.pic` (a picture that is there is loaded, one that is not is the blank canvas), and the rest of the command line sets the colours a NEW picture starts in — their **count** is the mode: three values for hires (`run grpaint shot 1 1 0` = border 1, paper 1, ink 0), five for multicolour (`1 1 2 7 15` = border, background, c1, c2, c3); an existing picture's own mode and colours win. The canvas is the whole screen and the UI band sits over its bottom two cell rows — **a right press anywhere toggles it**, a left press takes an entry and leaves it up, a left press off the entries closes it. Sixteen palette swatches (in hires the first is the **eraser**: the drawing calls read colour 0 as *clear*), thirteen tiles (pencil, line, box, filled box, circle, flood fill, three brushes, text, clear, save, MODE) plus the four multicolour slot chips. **Undo and redo are five steps each way** — `u`/`r` or the band's two stacked arrows, white while they have a step to take — and the line's first click only anchors, so it is not a step. `q` leaves at once on a clean canvas and otherwise asks first, flashing the SAVE tile. It needs `mouse 1351` (see **GordonPaint and the 1351 mouse**); **single-instance** and pinned, because its live footprint is 68 of the pool's 115 pages. Saves the documented `.pic` format — see **[docs/pic-format.md](docs/pic-format.md)**; full program reference: **[docs/gordonpaint.md](docs/gordonpaint.md)** |
 | grview | `run grview <name>` | Picture viewer for the `.pic` format (`run grview hires` opens `hires.pic`): it allocates a bitmap surface, takes the display and DMAs the file's three regions straight to `$2000`/`$0400`/`$D800`, with the mode and all four VIC colours from the file's own header. `m` reinterprets the same bytes in the other mode (nothing is converted) and any other key exits. `hires.pic`, `mc.pic`, `alf.pic` and `alfgs.pic` ship as samples — the last two the same photograph as a multicolour conversion, in colour and in the three greys |
 | granim | `run granim <film>` | **GordonAnim** — a full-screen animation player for the REU filesystem's `.anm` chunks. `run granim llama` plays the bundled film: 360 multicolour frames at 24 fps, 15 seconds, shipped as 60 chunks of six frames plus a manifest (`assets/anim/llama/`). Each frame is six `kReuReadAt` calls, so no window holds interrupts off for more than ~2,000 bytes; the film clock steps on the machine's **declared speed**, so the film is the same length in real time on a 200% emulator as on a real C64; and the display is checked before every update, so an F-key switch **pauses** the film rather than drawing into the new owner's screen. `+`/`-` change the rate (a quarter speed to double, default is the film's own), SPACE pauses, `q` exits. The bundled film is a greyscale conversion of *Caminandes 1: Llama Drama* — credit in [NOTICE](NOTICE); the container is [docs/pic-format.md](docs/pic-format.md) |
@@ -724,13 +727,13 @@ describes the source files one by one.
 | `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 92 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 95 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
 | `reu/` | 2 | the shipped REU images |
-| `src/` | 301 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
-| `tests/` | 154 | py65 tests, VICE sessions, fixtures and test documentation |
+| `src/` | 332 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `tests/` | 155 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 98 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
 <!-- END GENERATED:readme.source_layout -->
@@ -754,8 +757,8 @@ gordon-os/
 │   ├── sprites/ (13 files)
 │   └── ui/ (10 files)
 ├── charsets/ (7 files)
-├── docs/ (92 files)
-│   └── img/ (38 files)
+├── docs/ (95 files)
+│   └── img/ (40 files)
 ├── music/ (23 files)
 ├── reference/ (99 files)
 │   ├── stereo-sid/ (90 files)
@@ -766,10 +769,11 @@ gordon-os/
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
 ├── reu/ (2 files)
-├── src/ (301 files)
+├── src/ (332 files)
 │   ├── banners/ (1 file)
 │   ├── batch/ (2 files)
-│   ├── c/ (31 files)
+│   ├── c/ (62 files)
+│   │   └── grchess/ (31 files)
 │   ├── clib/ (35 files)
 │   │   └── include/ (4 files)
 │   ├── corpus/ (1 file)
@@ -779,11 +783,11 @@ gordon-os/
 │   └── tasks/ (153 files)
 │       ├── cmd/ (71 files)
 │       └── dynamic/ (77 files)
-├── tests/ (154 files)
+├── tests/ (155 files)
 │   ├── bench/ (5 files)
 │   ├── prolog/ (29 files)
 │   │   └── bench/ (13 files)
-│   ├── py65/ (85 files)
+│   ├── py65/ (86 files)
 │   └── vice/ (31 files)
 │       └── golden/ (2 files)
 ├── tools/ (98 files)
@@ -833,6 +837,7 @@ gordon-os/
 | [docs/edit.md](docs/edit.md) | Use the text editor — every key, the document model, and what a save does about failure |
 | [docs/gordonpaint.md](docs/gordonpaint.md) | Use GordonPaint — the 1351 paint program: the band, the tiles, the undo ring, and how it works |
 | [docs/gortris.md](docs/gortris.md) | Play Tetris — the screens and controls, the scoring and level tables, the hi-score editor, and the port's provenance |
+| [docs/grchess.md](docs/grchess.md) | Play GordonChess — the menus, keyboard and 1351 mouse controls, AI levels, overlays/REU storage and the port's provenance |
 | [docs/grknoid.md](docs/grknoid.md) | Play Gorkanoid — the wall, the paddle, the bounce rule, lives and levels, and the tunes |
 | [docs/dungeon.md](docs/dungeon.md) | Play `dungeon` — the Prolog text adventure: the commands, the world and its map, a walkthrough, and the port's provenance |
 | [docs/musedit.md](docs/musedit.md) | Use the tune editor — every key, every command the format has, playing and saving tunes |

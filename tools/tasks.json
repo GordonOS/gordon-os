@@ -313,6 +313,40 @@
       "note": "C thread children via gos_thread_spawn/join: two workers share the task image and globals"
     },
     {
+      "name": "grchess",
+      "source": "src/c/grchess/main.c",
+      "extraSources": [
+        "src/c/grchess/boarddata.c",
+        "src/c/grchess/cpu.c",
+        "src/c/grchess/engine.c",
+        "src/c/grchess/eval.c",
+        "src/c/grchess/frontend.c",
+        "src/c/grchess/globals.c",
+        "src/c/grchess/gosshim.s",
+        "src/c/grchess/human.c",
+        "src/c/grchess/platGordon.c",
+        "src/c/grchess/search.c",
+        "src/c/grchess/undo.c"
+      ],
+      "origin": "$5000",
+      "fsName": "grchess.tsk",
+      "kind": "tsk",
+      "lang": "c",
+      "ccOpt": ["whole-program", "gos-stack-opt", "gos-peephole", "codesize-100"],
+      "dataSize": 255,
+      "zpBase": "$02",
+      "zpLen": "$50",
+      "overlays": {
+        "size": 2304,
+        "files": [[
+          { "source": "src/c/grchess/ovboard.c", "entry": "ovBoardEntry" },
+          { "source": "src/c/grchess/ovmenu.c", "entry": "ovMenuEntry" },
+          { "source": "src/c/grchess/board.c", "entry": "ovBoardModEntry" }
+        ]]
+      },
+      "note": "GordonChess: cc65 Chess port (public domain, StewBC/cc65-Chess) on the GordonOS custom-glyph text layer; keyboard + 1351 mouse, no gfx.lib"
+    },
+    {
       "name": "basic",
       "source": "src/tasks/dynamic/basic.asm",
       "origin": "$5000",

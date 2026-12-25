@@ -99,6 +99,8 @@ JOY_UP, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_FIRE = 1, 2, 4, 8, 16
 DEFAULT_DEVICE = []
 SHOT_DEVICE = {"grpaint": ["-controlport2device", "3"],   # the 1351
                "grpaint-new": ["-controlport2device", "3"],
+               "grchess-menu": ["-controlport2device", "3"],  # show the pointer
+               "grchess-play": ["-controlport2device", "3"],
                "mtest": ["-controlport2device", "3"]}   # so the readout has a mouse
 
 
@@ -422,6 +424,28 @@ def shot_grknoid_play(m):
         m.press_hold(screen_code("k"), 0.9)
 
 
+def shot_grchess_menu(m):
+    m.resume(); time.sleep(BOOT_SETTLE)
+    m.type("run grchess"); m.enter(); time.sleep(6.0)
+    m.key(0x41); time.sleep(3.0)                   # dismiss welcome -> main menu
+
+
+def shot_grchess_play(m):
+    m.resume(); time.sleep(BOOT_SETTLE)
+    m.type("run grchess"); m.enter(); time.sleep(6.0)
+    m.key(0x41); time.sleep(3.0)                   # dismiss welcome
+    m.key(0x84); time.sleep(0.8)                   # DOWN: 2 Human players
+    m.key(0x81); time.sleep(2.5)                   # RETURN: board
+    # White E2-E4: UP, RETURN selects e2; UP UP to e4; RETURN.
+    for code in (0x85, 0x81, 0x85, 0x85, 0x81):
+        m.key(code); time.sleep(0.60)
+    time.sleep(1.6)
+    # Black E7-E5: DOWN, RETURN selects e7; DOWN DOWN to e5; RETURN.
+    for code in (0x84, 0x81, 0x84, 0x84, 0x81):
+        m.key(code); time.sleep(0.60)
+    time.sleep(1.6)
+
+
 def shot_grview_hires(m):
     m.resume(); time.sleep(BOOT_SETTLE)
     m.type("run grview hires"); m.enter(); time.sleep(4.0)
@@ -640,6 +664,8 @@ SHOTS = {
     "gortris-play":    ("gortris mid-game with a stack", shot_gortris_play),
     "grknoid-attract": ("gorkanoid's title screen", shot_grknoid_attract),
     "grknoid-play":    ("gorkanoid: paddle, ball and a damaged wall", shot_grknoid_play),
+    "grchess-menu":    ("GordonChess main menu with the 1351 pointer", shot_grchess_menu),
+    "grchess-play":    ("GordonChess board after 1.e4 e5", shot_grchess_play),
     "grview-hires":    ("grview showing hires.pic", shot_grview_hires),
     "grview-mc":       ("grview showing mc.pic", shot_grview_mc),
     "basic":           ("Gordon BASIC running a line", shot_basic),

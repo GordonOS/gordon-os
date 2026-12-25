@@ -323,10 +323,12 @@ kbdConv:
 _kPrintGlyphAt:                     ; void __fastcall__ kPrintGlyphAt(col, row, glyph)
     sta srcPtr
     stx srcPtr+1
-    jsr popa                        ; A = row
-    tay                             ; Y = row
+    jsr popa                        ; A = row (popa clobbers Y -- keep it on the stack)
+    pha
     jsr popa                        ; A = col
     tax                             ; X = col
+    pla
+    tay                             ; Y = row
     jmp _gos_kPrintGlyphAt
 
 ; --- the kArg block: a 16-bit argument pair -----------------------------------
