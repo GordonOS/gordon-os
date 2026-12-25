@@ -5,7 +5,9 @@ legacy removal), Step 11 (owned `gos.lib` and runtime pruning/tuning), Step 12
 (broad codegen measurement foundation), Step 13 whole-program dead-static-data
 mode, Step 14 reduced-fastcall-stack mode and Step 17 native C float/double
 (with `<math.h>`, task-local `%f`, `cfp` migration and removal of the old
-`gos_float` API) are complete; both Step 13/14
+`gos_float` API) are complete; Step 15's first peephole pass is implemented
+behind `--gos-peephole` on fork branch `step15-peephole` (see Step 15 results
+below) and is not yet released. Both Step 13/14
 passes are now selected per task through `tools/tasks.json` `ccOpt` (all 29 C
 entries use `whole-program`, `gos-stack-opt`). Cross-unit inlining/LTO IR/
 interprocedural constant propagation and full stackless/tail-call ABI work are
@@ -36,12 +38,21 @@ Checklist convention: tick an item only after it is implemented and tested.
     `cc65-fork`) was merged at `4aafc7f` and then the preview release commit
     `d01b527` was pushed to `main`. The older local/remote `cc65-fork` branch
     remains at `2afcb28` (pushed; already merged).
+  - Step 15 work is on local branch `cc65-step15` (not pushed): `tools/cc-build.py`
+    and `tools/measure-codegen.py` accept `--gos-peephole`; the plan notes are
+    updated here. Default builds with the pinned `v2.19-gos7` toolchain are
+    unchanged because no `tasks.json` entry opts in yet.
   - Local binaries-repo clone: `/home/gordon/gordonOS/gordon-os-binaries`,
     published at `d19c85b` (`GordonOS v1.2-preview-23 (preview release 25)`).
 - **cc65 fork:** `/home/gordon/gordonOS/cc65GordonOS`, GitHub
-  `GordonOS/cc65GordonOS`
+    `GordonOS/cc65GordonOS`
   - `main` is clean at `b37fbc2556e3a08dbdd2e9651e5f0137656263f4` (merge of PR #1
     from `strip-toolchain`); `strip-toolchain` is at `0ec87830d`.
+  - Step 15 first pass is committed on local branch `step15-peephole` at
+    `997200986` (not pushed/merged/released): new `src/cc65/coptgos.c/.h`,
+    helper result tracking in `codeent.c`, late cleanup and option wiring in
+    `codeopt.c`/`global.c`/`main.c`, extended `OptGosStackReload` in
+    `coptmisc.c`, and `test/gos/check-peephole.py`.
   - Releases/labels are built from `main` tags `v2.19-gos*` via
     `.github/workflows/release.yml`.
 
@@ -112,9 +123,16 @@ Checklist convention: tick an item only after it is implemented and tested.
 
 ### Recommended next work
 
-1. **Step 15 (not started):** 6502 peephole/strength-reduction/code-size passes
-   from Section 15 below; measure with `measure-codegen.py` across all tasks
-   and keep passes behind flags until proven.
+1. **Step 15 (first pass done, remaining milestones open):** `--gos-peephole`
+   is implemented on fork `step15-peephole` (`997200986`) and wired into
+   `cc-build.py`/`measure-codegen.py` on GordonOS `cc65-step15`. Measured with
+   `--gos-peephole`: C totals 71,360 -> 71,235 B (code 56,782 -> 56,657,
+   fixups unchanged), `csprdm1` -36 B, `csprdm2` -20 B, `setpath` -11 B,
+   cycles `hello` -727, `csprdm1` -2,522, `csprdm2` -557, `cthread` +4
+   (layout), others unchanged. Default output with the flag off is unchanged.
+   Not yet released: decide on enabling it in `tasks.json` `ccOpt` after the
+   remaining Step 15 passes, and when ready push/tag fork `v2.19-gos8`, update
+   pins/docs and the GordonOS PR.
 2. **Step 16 (not started):** page-aware code/data layout and final optimizer
    validation (Section 16 below).
 3. **Deferred optimizer work:** cross-unit inlining/LTO IR, interprocedural
@@ -1198,17 +1216,74 @@ reversible.
 
 **Milestones:**
 
-- [ ] Build a frequency-weighted list of missed optimizations from the C task code
-- [ ] Implement and measure the first high-frequency peephole pass
+- [x] Build a frequency-weighted list of missed optimizations from the C task code
+- [x] Implement and measure the first high-frequency peephole pass
 - [ ] Implement strength reduction/constant folding improvements
 - [ ] Implement redundant load/store/push/pop and return-sequence passes
 - [ ] Inline selected small runtime/standard helpers in whole-program mode
-- [ ] Add regression tests for each pass and compare cycle/size deltas
-- [ ] Run the full validation ladder; keep passes behind flags until proven
+- [x] Add regression tests for each pass and compare cycle/size deltas (first pass; add tests with later passes)
+- [x] Run the full validation ladder; keep passes behind flags until proven (first pass: fork gos/asm/ref/err/standard/standard_err/misc/todo suites, all C builds, focused C py65 tests, verify-all.ps1 -SkipPy65 -SkipVice; fork test/val has the pre-existing float-const-convert failure; VICE not run)
 - [ ] Document accepted passes and flags in c-vs-assembly / plan notes
 
 **Done when:** each enabled pass has a measured win, a dedicated regression
 check and no semantics or relocation regressions.
+
+**Audit and first-pass results (in progress, 2026-12-25):**
+
+Frequency-weighted findings from emitting assembly for all 28 C task sources
+with the current flags (`-O -Oi -Os -Or --register-space 16 --whole-program
+--gos-stack-opt`, before the new pass):
+
+- 848 `ldy #N; lda (c_sp),y` stack byte loads and 392 word-load tails
+  (`tax; dey; lda (c_sp),y`); 337 of those are complete inline `ldaxysp`
+  expansions (8 B vs 3 B for `jsr ldaxysp`, which costs ~10 cycles per load).
+  This is the largest single size opportunity and belongs to a deliberate
+  size-vs-cycles mode (see `--codesize 100` below).
+- 75 `+= 1` local-integer sites (`ldx #$00; lda #$01; jsr addeqysp/addeq0sp`,
+  55 + 20): a specialized `inceqysp` helper would save 4 B/site, but the new
+  archive member (+~20 B per task) outweighs the win for tasks with one site
+  (and tasks that also use generic `addeqysp`); deferred.
+- 31 `ora #$00` produced by `--gos-stack-opt`: 19 have flags overwritten before
+  use (removed by the new pass), 12 are followed by `beq` that uses the flags
+  (kept).
+- 48 `ldx #$00; txa` pairs: all have live X afterwards (int return 0 or fastcall
+  argument), so the dead-source transfer peephole does not fire on this corpus.
+- 30 `cmp #$00` after a load: the equality checks mostly rely on the carry set
+  by `cmp` on the fallthrough/branch path (16-bit unsigned compares), so they
+  are not safely removable.
+- 155 `_printf` calls, 299 `pushax`, 111 `pusha`, 77 `pusha0`, 62 `pushwysp`
+  (varargs/argument setup is the next large non-stack opportunity).
+- Building with `--codesize 100` (same source/flags) changes instruction
+  selection to out-of-line helpers and estimates about -4,994 B (-16.5%) on
+  the C task assembly, at a cycle cost (`jsr ldaxysp`, `jsr leaaxsp`, etc.);
+  evaluate as a Step 16 size-mode knob.
+
+First pass (`cc65 --gos-peephole`, fork `step15-peephole` `997200986`, off by
+default): `GosKnownCallOutputs` records known register results of the GordonOS
+stack helpers (pusha/pushax/pusha0/push0..7/pushc0..2, staxysp/stax0sp,
+ldaxysp/ldax0sp, ldeaxysp/ldeax0sp, incsp2..8, subysp, staspidx; gated on
+the flag so default output is byte-identical). The existing size/duplicate
+load passes use them (`ldy #$01` -> `iny`, `lda #$00` -> `tya`, `ldx #$FF` ->
+`dex`, dead `ldy #$00` after `staspidx`). Group 7 reruns duplicate-load,
+unused-load and transfer cleanup after the size passes and adds
+`OptGosPeephole`: remove dead `ora #$00` (`!LoadFlagsUsed`), shorten
+`ldx/ldy #imm; txa/tya` to `lda #imm` when X/Y is dead. `OptGosStackReload`
+also matches the shortened `iny` and Y=0 reload forms. `test/gos/check-peephole.py`
+adds 7 checks (all pass); `make -C test/gos`, fork `asm/ref/err/standard/
+standard_err/misc/todo/gos` suites pass; fork `test/val` still fails only
+`float-const-convert.c` (pre-existing Step 17 float issue). GordonOS: all 13
+focused C py65 tests pass on peephole-built tasks; C totals 71,360 -> 71,235 B
+(code 56,782 -> 56,657; fixups 3,677 unchanged; `stdio.lib` unchanged);
+`csprdm1` -36 B, `csprdm2` -20 B, `setpath` -11 B, `sum` -8 B, `hex` -7 B;
+cycles `hello` 112,752 -> 112,025, `csprdm1` 4,080,774 -> 4,078,252,
+`csprdm2` 804,385 -> 803,828, `cstring` -2, `cthread` +4 (layout branch page
+cross), all benchmarks unchanged. `tools/cc-build.py` and
+`tools/measure-codegen.py` accept `--gos-peephole`; no `tasks.json` entry
+opts in yet, pending the remaining Step 15 milestones and a fork release.
+`verify-all.ps1 -SkipPy65 -SkipVice` passed with the default build (budgets,
+hardening baseline, docs facts, REU layout and 42 cycle ceilings all green;
+the rebuilt REU images differed only in their embedded build timestamp and
+were restored); VICE was not run.
 
 ## 16. Page-aware code/data layout and final optimisation validation
 
