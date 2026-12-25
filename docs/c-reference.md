@@ -1200,7 +1200,7 @@ calls must already be linked into the resident task so its library is in the tas
 C `float` and `double` are native types backed by `fp.lib` (4-byte external EhBASIC
 values, about 7 decimal digits; `double` aliases `float`). Supported operators are
 `+ - * /`, comparisons, unary `-`/`+`/`!`, mixed int/float arithmetic, casts to/from
-`int`/`unsigned int` (truncating toward zero), compound assignment, `++`/`--`, `?:`,
+`int`/`unsigned int` (16-bit values, truncating toward zero), compound assignment, `++`/`--`, `?:`,
 `&&`/`||`, arrays, structs, pointers, functions and static initializers.
 `long` conversions and bitwise/modulo/shift operators on float are rejected with a
 compile error. There is no NaN/Inf and `fp.lib` error codes are not exposed to C.

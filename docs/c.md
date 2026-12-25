@@ -778,7 +778,7 @@ The fork implements native C `float` and `double` on top of `fp.lib`. Both types
 bits of mantissa or 7 decimal digits); `double` gives no extra precision. Supported:
 literals (positive and negative), locals/globals/static initializers, arrays, structs
 and pointers, `+ - * /`, comparisons, unary `-`/`+`/`!`, mixed int/float arithmetic,
-casts to/from `int`/`unsigned int` (truncating toward zero), compound assignment
+casts to/from `int`/`unsigned int` (16-bit values, truncating toward zero; `unsigned int` covers 0..65535), compound assignment
 (`+= -= *= /=`), `++`/`--`, `?:`, `&&`/`||`, function arguments and return values, and
 `sizeof(float) == sizeof(double) == 4`.
 

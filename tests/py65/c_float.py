@@ -71,8 +71,37 @@ try:
     load_fp(t)
     t.run()
     out = "".join(t.out)
+
+    # Native float arithmetic without float-printf still pulls LIB_FP (from
+    # compiler helpers) but stays small; a window that misses $90-$C5 is refused.
+    min_bin = os.path.join(ROOT, "tasks-out", "c_float_min_probe.bin")
+    min_task = {
+        "name": "c_float_min_probe",
+        "source": os.path.join(ROOT, "tests", "py65", "c_float_min_probe.c"),
+        "origin": "$5000",
+        "kind": "com",
+        "dataSize": 128,
+        "zpBase": "$02",
+        "zpLen": "$C4",
+        "lang": "c",
+        "ccOpt": ["whole-program", "gos-stack-opt"],
+    }
+    with contextlib.redirect_stdout(io.StringIO()):
+        ccbuild.build_one(min_task, ccbuild.find_cc65(None), keep=False, verbose=False)
+    b = open(min_bin, "rb").read()
+    code_size = struct.unpack_from("<H", b, 5)[0]
+    libmask = struct.unpack_from("<H", b, 10)[0]
+    small_ok = False
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            ccbuild.build_one(dict(min_task, zpLen="$50"), ccbuild.find_cc65(None),
+                              keep=False, verbose=False)
+    except SystemExit:
+        small_ok = True
 finally:
-    for path in (probe_bin, probe_lbl):
+    for path in (probe_bin, probe_lbl,
+                 os.path.join(ROOT, "tasks-out", "c_float_min_probe.bin"),
+                 os.path.join(ROOT, "tasks-out", "c_float_min_probe.lbl")):
         if os.path.exists(path):
             os.remove(path)
 
@@ -86,14 +115,27 @@ expected = [
     "ok logic_ternary",
     "ok math_basic",
     "ok math_trans",
+    "ok unsigned_casts",
     "ok sprintf_f",
     "ok snprintf_f",
+    "ok f_zero",
+    "ok f_prec0",
+    "ok f_trunc",
+    "ok f_clamp",
+    "ok f_space",
+    "ok f_zero_flag",
+    "ok f_prec_cap",
+    "ok f_vararg",
     "f=1.500000 2.25 +0003.50",
     "FAILS 0",
 ]
 lines = out.splitlines()
 check("c_float probe ran every self-check", lines == expected,
       repr([l for l in lines if l not in expected] or lines[-5:]))
+check("float arithmetic without float-printf pulls LIB_FP and stays small",
+      (libmask & (1 << 3)) != 0 and code_size < 1500,
+      "libmask=%#06x code_size=%d" % (libmask, code_size))
+check("a ZP window missing LIB_FP's $90-$C5 is refused", small_ok)
 
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

@@ -86,7 +86,7 @@ def machine():
 
 pages = -(-CODE // 256)
 check("fixture is ctsk with stdio declared and %d code pages" % pages,
-      CODE > 0 and DATA > 0 and LIBS == 1 and pages == 4,
+      CODE > 0 and DATA > 0 and LIBS == 1 and pages == 3,
       "code=%d data=%d mask=%04X" % (CODE, DATA, MASK))
 
 m, S = machine()

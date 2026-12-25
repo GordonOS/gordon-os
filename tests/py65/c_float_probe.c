@@ -93,11 +93,39 @@ int main (void)
            (int)(atan2 (1.0, 1.0) * 100.0) == 78 &&
            (int)exp (0.0) == 1 && (int)log (1.0) == 0 &&
            (int)log10 (100.0) == 2 && (int)pow (2.0, 3.0) == 8);
+    {
+        unsigned int u = 40000;
+        float v = (float)u;
+        check ("unsigned_casts",
+               (unsigned)v == 40000 && (unsigned)(float)65535u == 65535 &&
+               (unsigned)(float)32767u == 32767 &&
+               (unsigned)32768.0 == 32768 && (unsigned)(float)0u == 0);
+    }
     sprintf (buf, "%f|%.2f|%+08.2f|%-8.2f", 1.5, -2.25, 3.14159, 3.14159);
     check ("sprintf_f",
            strcmp (buf, "1.500000|-2.25|+0003.14|3.14    ") == 0);
     snprintf (buf, 8, "%f", 12.75);
     check ("snprintf_f", strcmp (buf, "12.7500") == 0);
+    sprintf (buf, "%f", 0.0);
+    check ("f_zero", strcmp (buf, "0.000000") == 0);
+    sprintf (buf, "%.0f", -2.5);
+    check ("f_prec0", strcmp (buf, "-2") == 0);
+    sprintf (buf, "%.2f", 2.999);
+    check ("f_trunc", strcmp (buf, "2.99") == 0);
+    sprintf (buf, "%.1f", 40000.0);
+    check ("f_clamp", strcmp (buf, "32767.0") == 0);
+    sprintf (buf, "[% 5.1f]", 3.5);
+    check ("f_space", strcmp (buf, "[  3.5]") == 0);
+    sprintf (buf, "%05.1f", -2.5);
+    check ("f_zero_flag", strcmp (buf, "-02.5") == 0);
+    sprintf (buf, "%.25f", 0.5);
+    check ("f_prec_cap", strlen (buf) == 22 && buf[0] == '0' &&
+           buf[1] == '.' && buf[2] == '5' && buf[21] == '0' && buf[22] == 0);
+    {
+        float fv = 2.5;
+        sprintf (buf, "%f", fv);
+        check ("f_vararg", strcmp (buf, "2.500000") == 0);
+    }
     printf ("f=%f %.2f %+08.2f\n", 1.5, 2.25, 3.5);
     printf ("FAILS %d\n", fails);
     return fails != 0;

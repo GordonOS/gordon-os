@@ -3,7 +3,9 @@
 Status: first-target base, Step 10 (direct GOS output format, overlays and
 legacy removal), Step 11 (owned `gos.lib` and runtime pruning/tuning), Step 12
 (broad codegen measurement foundation), Step 13 whole-program dead-static-data
-mode and Step 14 reduced-fastcall-stack mode are complete; both Step 13/14
+mode, Step 14 reduced-fastcall-stack mode and Step 17 native C float/double
+(with `<math.h>`, task-local `%f`, `cfp` migration and removal of the old
+`gos_float` API) are complete; both Step 13/14
 passes are now selected per task through `tools/tasks.json` `ccOpt` (all 29 C
 entries use `whole-program`, `gos-stack-opt`). Cross-unit inlining/LTO IR/
 interprocedural constant propagation and full stackless/tail-call ABI work are
@@ -759,42 +761,6 @@ from 70,078 B to 69,680 B (-398 B; code 55,362 B, fixups unchanged) with
 16 live pool pages; the hardening and codegen baselines and docs facts were
 refreshed deliberately for the new default.
 
-**Implementation results (done in Step 17):**
-
-- Chosen representation: **4-byte external EhBASIC format** `[exp, signed m1, m2, m3]`
-  (carried in EAX like `long`), not 5-byte internal. `float` and `double` are both 4
-  bytes and alias; `sizeof(float) == sizeof(double) == 4`. Compile-time literals are
-  emitted as raw literal-pool bytes; runtime helpers in the GordonOS repo
-  (`src/clib/fphelpers.s`, `mathhelpers.s`, `math.c`, `fp_ftoa.c`) bridge to `fp.lib` via
-  `_gos_kFpCall` and force `LIB_FP` into `libMask`.
-- Implemented: literal/static/global/array/struct/pointer values, negative literals and
-  negative integer constants to float, `+ - * /`, comparisons, mixed int/float arithmetic,
-  `(int)` casts truncating toward zero, int/unsigned-int to float, compound assignment,
-  `++`/`--`, `?:`, `&&`/`||`, function arguments/returns, and `<math.h>` (`fabs`, `floor`,
-  `ceil`, `trunc`, `round`, `fmod`, `sqrt`, `exp`, `log`, `log10`, `pow`, `sin`, `cos`,
-  `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, constants).
-- Explicit limitations documented: no `long`/`unsigned long` float conversions (compile
-  diagnostic), no bitwise/shift/`%` on float (compile diagnostic), no NaN/Inf, `fp.lib`
-  error codes are not propagated, `(int)` is limited to the 16-bit `FP_F2FX` range.
-- `%f` implemented as task-local opt-in (`"float-printf"` in `tasks.json` `ccOpt`):
-  task-local `printf.s`/`sprintf.s` compile with `FLOAT_PRINTF`, the task's `libc.s`
-  omits the shared `_printf` alias, and `fp_ftoa.c` formats the magnitude; flags
-  `- + space 0`, width and precision (default 6, truncated, capped at 20) work;
-  `%e`/`%g` are not implemented and magnitudes clamp to 32767. Shared `stdio.lib` stays
-  integer-only and unchanged.
-- Migrated `cfp` to native `float` + `%f` with identical output (`15 pages` vs 9 before;
-  task-local formatter + helper layer cost), updated `tests/py65/c_fp.py`,
-  `tests/py65/c_runtime.py`/`c_runtime_probe.c`, and added `tests/py65/c_float.py` +
-  `c_float_probe.c` covering arithmetic, signs, comparisons, conversions, arrays,
-  structs, pointers, functions, compound/inc/dec, logic/ternary, `math.h`,
-  `sprintf`/`snprintf` `%f`.
-- Retired the public `gos_float`/`gos_fp_*` API: removed from `gordonos_extra.h`, deleted
-  `src/clib/fp.s` and `src/clib/fpstr.s` and their `cc-build.py` entries; docs
-  (`c.md`, `c-reference.md`, `lib-fp.md`, `limitations.md`, `c-vs-assembly.md`) and fork
-  `README.md`/`NOTICE` updated. Remaining: publish a new fork release and refresh the
-  GordonOS pins (the fork commit advances), and optionally measure/record the full
-  size/cycle cost in the baseline.
-
 **Done when:** one `ld65 -t gos` link produces the same task and library binaries
 as the current pipeline for every C manifest entry, with no reliance on three
 temporary links for fixups, and all gates/tests pass.
@@ -1184,15 +1150,9 @@ master-fork baselines.
 
 ## 17. Native C `float`/`double` support using `fp.lib` (deferred feature)
 
-**When to implement:** after Section 11 (own `gos.lib` and helper ABI),
-Section 12 (optimizer baseline/harness) and Section 14 (calling convention,
-zero-page allocation and codegen) are established. Native float needs a stable
-runtime-helper ABI and working expression-temp/call convention, and measuring
-it benefits from the optimizer/cycle infrastructure; it is not part of the
-current optimizer steps. Keep the explicit `gos_float` / `gos_fp_*` API as the
-supported C float interface and reference/oracle during implementation, then
-migrate the sole C consumer (`cfp`) and remove the public `gos_float` layer once
-native `float` works (see milestones and Done when).
+**Status:** implemented and released in `v2.19-gos6` (see Implementation results
+below). Originally deferred until after sections 11, 12 and 14 established the
+helper ABI and measurement/calling-convention base.
 
 **Goal:** make C `float` a first-class compiler type whose runtime is backed by
 `fp.lib` (`kFpCall`) instead of requiring explicit `gos_float`/`gos_fp_*`
@@ -1216,12 +1176,11 @@ calls, for a documented C subset using the EhBASIC floating-point format.
   and requires the task to declare `LIB_FP` and cover ZP `$90-$C5` (for example
   `cfp` uses `zpBase "$02"`, `zpLen "$C4"`). Its precision is EhBASIC's
   ~24-bit mantissa / about 7 decimal digits, not IEEE-754.
-- Choose the C representation before writing codegen: 5-byte internal matches
-  `fac1` and `gos_float` directly (recommended for compatibility, with
-  `sizeof(float) = 5`), while 4-byte external saves a byte per value but needs
-  pack/unpack and rounding/sign handling on every load/store. Decide the
-  `double` policy (alias to float with the same precision, or reject with a
-  diagnostic) and document that NaN/Inf/rounding-mode semantics are not
+- Representation decision: the implementation chose the 4-byte external EhBASIC
+  format (`[exp, signed m1, m2, m3]`, carried in EAX like `long`) with
+  `sizeof(float) == sizeof(double) == 4`; `double` aliases `float`. The 5-byte
+  internal `fac1` representation was rejected to save a byte per value and keep
+  the `long`-style stack/register ABI; NaN/Inf/rounding-mode semantics are not
   available from `fp.lib`.
 - Constant folding must use target-format software arithmetic in
   `src/common/fp.c` (or avoid folding where it cannot match), otherwise
@@ -1232,10 +1191,9 @@ calls, for a documented C subset using the EhBASIC floating-point format.
   shared `stdio.lib`/`printf.s` stays integer-only unless a task opts into the
   float formatter, so tasks that never print floats do not pay LIB_FP, its
   `$90-$C5` ZP window or the eager 8-page library cost. The formatter must
-  consume the 5-byte native float argument from the cdecl varargs stack
-  (respecting float->double promotion policy), support flags/width/precision/
-  sign/rounding for `%f`, document fp.lib range/precision/no-NaN-Inf
-  limitations, and may defer `%e`/`%g` to a later extension.
+  consume the 4-byte native float argument from the cdecl varargs stack,
+  support flags/width/precision/sign for `%f` (truncated, not rounded),
+  document fp.lib range/precision/no-NaN-Inf limitations, and defer `%e`/`%g`.
 
 **Milestones:**
 
@@ -1252,8 +1210,69 @@ calls, for a documented C subset using the EhBASIC floating-point format.
 - [x] Add `%f` tests for zero/negative/rounding/precision/width/overflow and ensure LIB_FP libMask plus `$90-$C5` ZP-window/pool budgets are charged only to float-formatting tasks
 - [x] Migrate `src/c/cfp.c` (the only C task using `gos_float`) to native `float` with identical output and update `tests/py65/c_fp.py`
 - [x] Retire the public `gos_float` / `gos_fp_*` API once native `float` is proven: remove the type from `gordonos_extra.h`, delete or internalise the `src/clib/fp.s`/`fpstr.s` wrappers, keep only the compiler runtime helpers (and a decimal formatting helper such as `gos_fp_to_str` adapted for native floats, or `%f` support if added), and check no C source, test or doc still references `gos_float`
-- [ ] Update `c.md`, `c-reference.md`, `c-vs-assembly.md`, `limitations.md`, `lib-fp.md`, `gordonos_extra.h` and fork `README.md`/`NOTICE`; refresh release pins/binaries if the fork commit advances
-- [ ] Measure code size/cycle cost, evaluate optimizer/helper inlining opportunities, and decide whether native float becomes default or opt-in
+- [x] Update `c.md`, `c-reference.md`, `c-vs-assembly.md`, `limitations.md`, `lib-fp.md`, `gordonos_extra.h` and fork `README.md`/`NOTICE`; refresh release pins/binaries if the fork commit advances
+- [x] Measure code size/cycle cost, evaluate optimizer/helper inlining opportunities, and decide whether native float becomes default or opt-in
+
+**Implementation results (done in Step 17):**
+
+- Chosen representation: **4-byte external EhBASIC format** `[exp, signed m1, m2, m3]`
+  (carried in EAX like `long`), not 5-byte internal. `float` and `double` are both 4
+  bytes and alias; `sizeof(float) == sizeof(double) == 4`. Compile-time literals are
+  emitted as raw literal-pool bytes; runtime helpers in the GordonOS repo
+  (`src/clib/fphelpers.s`, `mathhelpers.s`, `math.c`, `fp_ftoa.c`) bridge to `fp.lib` via
+  `_gos_kFpCall` and force `LIB_FP` into `libMask`.
+- Implemented: literal/static/global/array/struct/pointer values, negative literals and
+  negative integer constants to float, `+ - * /`, comparisons, mixed int/float arithmetic,
+  `(int)` casts truncating toward zero, int/unsigned-int to float, compound assignment,
+  `++`/`--`, `?:`, `&&`/`||`, function arguments/returns, and `<math.h>` (`fabs`, `floor`,
+  `ceil`, `trunc`, `round`, `fmod`, `sqrt`, `exp`, `log`, `log10`, `pow`, `sin`, `cos`,
+  `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, constants).
+- Explicit limitations documented: no `long`/`unsigned long` float conversions (compile
+  diagnostic), no bitwise/shift/`%` on float (compile diagnostic), no NaN/Inf, `fp.lib`
+  error codes are not propagated, `(int)` is limited to the 16-bit `FP_F2FX` range.
+- `%f` implemented as task-local opt-in (`"float-printf"` in `tasks.json` `ccOpt`):
+  task-local `printf.s`/`sprintf.s` compile with `FLOAT_PRINTF`, the task's `libc.s`
+  omits the shared `_printf` alias, and `fp_ftoa.c` formats the magnitude; flags
+  `- + space 0`, width and precision (default 6, truncated, capped at 20) work;
+  `%e`/`%g` are not implemented and magnitudes clamp to 32767. Shared `stdio.lib` stays
+  integer-only and unchanged.
+- Migrated `cfp` to native `float` + `%f` with identical output (`15 pages` vs 9 before;
+  task-local formatter + helper layer cost), updated `tests/py65/c_fp.py`,
+  `tests/py65/c_runtime.py`/`c_runtime_probe.c`, and added `tests/py65/c_float.py` +
+  `c_float_probe.c` covering arithmetic, signs, comparisons, conversions, arrays,
+  structs, pointers, functions, compound/inc/dec, logic/ternary, `math.h`,
+  `sprintf`/`snprintf` `%f`.
+- Retired the public `gos_float`/`gos_fp_*` API: removed from `gordonos_extra.h`, deleted
+  `src/clib/fp.s` and `src/clib/fpstr.s` and their `cc-build.py` entries; docs
+  (`c.md`, `c-reference.md`, `lib-fp.md`, `limitations.md`, `c-vs-assembly.md`) and fork
+  `README.md`/`NOTICE` updated.
+- Release and pins: fork `strip-toolchain` pushed at `0ec87830d` and **`v2.19-gos6`**
+  published (Linux x64, Windows x64, macOS x64; macOS arm64 left queued); source archive
+  `f04567c4...`, assets `c67dc8...` / `05f7be...` / `df3955...` pinned in
+  `tools/cc65-binaries.json`, CI workflows and docs.
+- Measurements and decisions: `tools/codegen-baseline.json` was deliberately
+  re-baselined for the intended `cfp` growth (2,873 -> 4,553 B, 9 -> 15 code pages,
+  24 -> 30 live pages) and C totals (69,680 -> 71,360 B; 55,362 -> 56,782 code bytes;
+  3,547 -> 3,677 fixups). `measure-codegen.py` also refreshed the 13 task and 5 synthetic
+  benchmark cycle baselines (unchanged); `cfp` cycles are not measured there because the
+  default py65c trap set does not load fp.lib (covered by `tests/py65/c_fp.py`).
+  Decision: native `float`/`double` are always available in the language when used;
+  `%f` remains task-local opt-in via `float-printf`; `%f` formatting intentionally
+  truncates (matching the old `gos_fp_to_str`) rather than rounding; `long`/`unsigned
+  long` float conversions remain rejected with a compile diagnostic while 16-bit
+  `unsigned int` conversions are supported and tested. Task-local `%f` adds about 6
+  code pages for `cfp` (local printf copy + helper); no optimizer/inlining change was
+  attempted in Step 17.
+- Added `%f` edge-case and cost checks in `tests/py65/c_float.py` (zero, precision 0,
+  truncation, clamp, space/zero flags, precision cap, float vararg, unsigned casts,
+  minimal float task keeps LIB_FP without `float-printf` and small, and a ZP window
+  missing `$90-$C5` is refused); refreshed README source tree and `docs/features.md`.
+- Final validation: C py65 tests (including `c_float.py` and `c_fp.py`) pass; full py65
+  suite passes after updating the stale `tests/py65/restore_stress.py` ctsk fixture
+  expectation (ctsk is now 757 code bytes / 3 pages, was 4 pages); all source gates,
+  kernel/task/REU builds, budget ratchet, generated docs facts, smoke golden, cycle
+  ceilings (42 checked, 0 over) and VICE quick smoke pass (`verify-all -SkipPy65` green;
+  full run had only that fixed fixture assertion).
 
 **Done when:** the documented C subset using `float` compiles and runs on the
 `gos` target through `fp.lib` (arithmetic, comparisons, conversions,

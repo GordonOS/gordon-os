@@ -111,13 +111,13 @@
         "zp_len": 80
       },
       "cfp": {
-        "binary_bytes": 2873,
-        "code_bytes": 2225,
-        "code_pages": 9,
-        "fixups": 195,
+        "binary_bytes": 4553,
+        "code_bytes": 3645,
+        "code_pages": 15,
+        "fixups": 325,
         "kind": "com",
         "libmask": 18440,
-        "live_pages": 24,
+        "live_pages": 30,
         "zp_base": 2,
         "zp_len": 196
       },
@@ -409,10 +409,10 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 69680,
-      "code_bytes": 55362,
-      "fixup_bytes": 7094,
-      "fixups": 3547,
+      "binary_bytes": 71360,
+      "code_bytes": 56782,
+      "fixup_bytes": 7354,
+      "fixups": 3677,
       "header_bytes": 7168,
       "library_count": 16,
       "task_count": 28
