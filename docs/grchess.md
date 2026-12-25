@@ -22,9 +22,8 @@ piece-glyph data (`pieces.c`/`pieces.h`) come from the public-domain `cc65-Chess
 originally written by **Stefan Wessels** (2014 C64 work) and reworked upstream in 2026:
 <https://github.com/StewBC/cc65-Chess>, commit `6568d72f73cff8a3f30964bcf173f361705bfb73`.
 Upstream is released under the **Unlicense**; the full text is in
-[`src/c/grchess/LICENSE`](../src/c/grchess/LICENSE), the provenance note is
-[`src/c/grchess/UPSTREAM.md`](../src/c/grchess/UPSTREAM.md), and the acknowledgement is in
-[`NOTICE`](../NOTICE). The GordonOS platform layer (`platGordon.c`, the overlay sources,
+`src/c/grchess/LICENSE`, the provenance note is `src/c/grchess/UPSTREAM.md`, and the
+acknowledgement is in [`NOTICE`](../NOTICE). The GordonOS platform layer (`platGordon.c`, the overlay sources,
 `gosshim.s`, the manifest entry and build wiring) is GordonOS's own.
 
 ![the GordonChess main menu with the 1351 pointer over the board](img/grchess-menu.png)
