@@ -48,6 +48,8 @@ MALLOC_BASE = 0xA000
 MALLOC_PAGES = 64
 SYS_EXIT, SYS_YIELD, SYS_GETTID = 0, 3, 7
 SYS_KILL, SYS_THREADSPAWN = 2, 12
+SYS_SEMWAIT, SYS_SEMSIGNAL = 10, 11
+SEMCOUNT, SEMOWNER = 0xE120, 0xE124
 KEY_RETURN = 0x81
 STDIO_PAGE = 0xC0
 
@@ -72,7 +74,7 @@ class _ThreadCtx:
     """One C task slot/thread context in the py65c cooperative scheduler."""
 
     __slots__ = ("mpu", "slot", "stack", "zp_base", "zp_len", "zp",
-                 "alive", "is_parent")
+                 "alive", "is_parent", "sem_retry")
 
     def __init__(self, mpu, slot, stack, zp_base, zp_len, zp, alive, is_parent):
         self.mpu = mpu
@@ -83,6 +85,7 @@ class _ThreadCtx:
         self.zp = zp
         self.alive = alive
         self.is_parent = is_parent
+        self.sem_retry = False
 
 
 class CTask:
@@ -678,7 +681,10 @@ class CTask:
 
     def kSyscall(self):
         n = self.mpu.a
-        self.calls.append(("syscall", n))
+        if n == SYS_SEMWAIT and self.ctx is not None and self.ctx.sem_retry:
+            self.ctx.sem_retry = False       # the kernel's internal yield/retry path
+        else:
+            self.calls.append(("syscall", n))
         if n == SYS_EXIT:
             if self.ctx is not None and not self.ctx.is_parent:
                 self.ctx.alive = False
@@ -710,6 +716,12 @@ class CTask:
         elif n == SYS_KILL:
             self._sys_kill()
             return
+        elif n == SYS_SEMWAIT:
+            self._sys_semwait()
+            return
+        elif n == SYS_SEMSIGNAL:
+            self._sys_semsignal()
+            return
         else:
             raise RuntimeError("py65c: syscall %d is not served here" % n)
         self._rts()
@@ -732,6 +744,38 @@ class CTask:
         self.ctxs.append(child)
         self.mpu.x, self.mpu.a = slot, 0
         self._cflag(0)
+        self._rts()
+
+    def _sys_semwait(self):
+        x = self.mpu.x
+        count = self.mem[SEMCOUNT + x]
+        if count:
+            if count == 1:
+                self.mem[SEMOWNER + x] = self.slot
+            self.mem[SEMCOUNT + x] = count - 1
+            self.mpu.y = 0x99                    # X is preserved; Y is not the ABI
+            self._rts()
+            return
+        # count == 0: semWait yields inside the kernel and retries the same
+        # syscall on a later slice, without returning to its C caller.
+        if self.ctx is not None:
+            self.ctx.sem_retry = True
+            nxt = self._next_alive()
+            if nxt is not None and nxt is not self.ctx:
+                self._ctx_save()
+                self._ctx_load(nxt)
+        return
+
+    def _sys_semsignal(self):
+        x = self.mpu.x
+        count = self.mem[SEMCOUNT + x]
+        if count == 0:
+            self.mem[SEMCOUNT + x] = 1
+            self.mem[SEMOWNER + x] = 0xFF
+        elif count < 255:
+            self.mem[SEMCOUNT + x] = count + 1
+        self.mpu.a = 0x99                        # X is preserved
+        self.mpu.y = 0x99
         self._rts()
 
     def _sys_kill(self):

@@ -38,12 +38,18 @@ Checklist convention: tick an item only after it is implemented and tested.
     `cc65-fork`) was merged at `4aafc7f` and then the preview release commit
     `d01b527` was pushed to `main`. The older local/remote `cc65-fork` branch
     remains at `2afcb28` (pushed; already merged).
-  - Step 15/16 work is on local branch `cc65-step15` (not pushed): all 29 C
+  - Step 15/16 work was merged through PR #34 at `446cda6`; all 29 C
     `tools/tasks.json` entries use `whole-program`, `gos-stack-opt` and
     `gos-peephole`; pins, workflows, baselines, doc facts, REU images and docs
     are updated for `v2.19-gos8`; `docs/cc65-optimizations.md` was added.
+  - Preview release 26 is published as tag/GitHub release `v1.2-preview-24`
+    on `446cda6`.
+  - Current work: branch `thread-helpers` (off `446cda6`) implements Section
+    18 option 1 thread/semaphore helpers (`src/clib/thread.s`,
+    `src/clib/sem.s`, `<gos.h>`, `tools/py65c.py`, `cthread` +
+    `tests/py65/c_thread.py`); implemented and tested (not yet committed).
   - Local binaries-repo clone: `/home/gordon/gordonOS/gordon-os-binaries`,
-    published at `d19c85b` (`GordonOS v1.2-preview-23 (preview release 25)`).
+    published at `1ad8eac` (`GordonOS v1.2-preview-24 (preview release 26)`).
 - **cc65 fork:** `/home/gordon/gordonOS/cc65GordonOS`, GitHub
     `GordonOS/cc65GordonOS`
   - `main` is clean at `a2e4da4bf4259495a248d488cdeb5e41b5eab593` (merge of
@@ -72,9 +78,9 @@ Checklist convention: tick an item only after it is implemented and tested.
   - macOS arm64 job (`macos-15`) remains pending/cancelled with an empty hash
     in `tools/cc65-binaries.json`, so macOS arm64 bootstrap falls back to
     `-FromSource`.
-- **GordonOS preview release:** `v1.2-preview-23` (preview release 25) at
-  `d01b527`, pushed along with tag; GitHub release created and marked Latest.
-- **Binaries repo:** `besimatalay/gordon-os-binaries` commit `d19c85b`;
+- **GordonOS preview release:** `v1.2-preview-24` (preview release 26) at
+  `446cda6`, pushed along with tag; GitHub release created and marked Latest.
+- **Binaries repo:** `besimatalay/gordon-os-binaries` commit `1ad8eac`;
   `publish-binaries.ps1` was run from `main` and pushes the PRG, both REU
   images, docs and host tools.
 
@@ -1550,3 +1556,68 @@ status (with `%f` implemented for the documented task-local/gated path and
 `%e`/`%g` either implemented or documented as deferred); `cfp` uses native
 `float`; and the public `gos_float`/`gos_fp_*` API has been removed (or reduced
 to the internal compiler runtime helper layer).
+
+
+## 18. C thread and semaphore helpers (option 1)
+
+Status: in progress on branch `thread-helpers` (GordonOS only; no fork
+changes). This is the chosen lightweight option 1 from the threading review,
+not POSIX `pthread.h`/`semaphore.h` compatibility: keep the existing
+`gos_thread_*` runtime and add the missing C-level helpers over the kernel's
+existing thread and semaphore primitives.
+
+### Design
+
+- Keep `gos_thread_spawn(void (*fn)(void))`, `gos_thread_join` and
+  `gos_thread_kill`; children share the parent's code pages and globals, use
+  four fixed 128-byte C stacks and have no TLS.
+- Add `gos_thread_spawn_arg(int (*fn)(void *), void *arg)`: passes one
+  pointer argument in `A/X` (cc65's single fastcall argument), returns a
+  handle; the child's 16-bit return value is captured by the finish
+  trampoline and returned by `gos_thread_join`. `gos_thread_spawn` children
+  have no argument and join returns 0 for them.
+- Add `gos_thread_self(void)`: returns the calling child's thread-table
+  handle (0..3), or `-1` in the parent. Each entry stub records its own task
+  slot (`SYS_GETTID`) before running the child so self is valid even if the
+  child runs before the parent stores the spawned slot.
+- Add C semaphore wrappers in `src/clib/sem.s` over syscalls 10/11:
+  `gos_sem_init(index, count)` (plain atomic store to published `semCount` +
+  clears `semOwner`), `gos_sem_wait(index)` and `gos_sem_signal(index)`. The
+  wrappers reject indices outside 1..3 so index 0 (kernel screen lock) and
+  out-of-range indices are never touched; wait has no timeout/try-wait, and
+  counting/mutex semantics follow the kernel.
+- Document explicitly that libc/stdio/malloc and the C runtime are not
+  thread-safe: children must not call stdio, `malloc`/`free`, `exit`, or run
+  overlays; shared mutable state must be owned by one thread or protected by
+  a `gos_sem_*` semaphore. Keep the parent responsible for join/kill before
+  `main` returns.
+- Test coverage: extend `cthread` and `tests/py65/c_thread.py` (argument +
+  return value, self in child and parent, semaphore wait/signal and guard
+  indices), and teach `tools/py65c.py` syscalls 10/11 plus `semCount`/
+  `semOwner` so the py65 tests exercise real blocking/yield behavior.
+
+### Milestones
+
+- [x] Add `gos_thread_spawn_arg`, `gos_thread_join` return value and
+  `gos_thread_self` to `src/clib/thread.s` and `<gos.h>`; ensure finish stubs
+  capture `A/X` and entry stubs record their task slot.
+- [x] Add `src/clib/sem.s` wrappers and `<gos.h>` declarations; add `sem.s`
+  to `tools/cc-build.py` `CLIB_SRCS`.
+- [x] Emulate syscalls 10/11 in `tools/py65c.py` with blocking `semWait`
+  retry/yield and published `semCount`/`semOwner` storage.
+- [x] Extend `src/c/cthread.c` and `tests/py65/c_thread.py` for the new APIs
+  and guards; verify at pages `$60` and `$70`.
+- [x] Update `docs/c.md`, `docs/c-reference.md`, `docs/c-vs-assembly.md`,
+  `docs/limitations.md`, README, generated doc facts, codegen/hardening
+  baselines and REU images (`cthread` 6 -> 8 code pages, +584 code bytes;
+  totals 70,989 -> 71,703 B; fixups 3,701 -> 3,766).
+- [x] Run focused C py65 tests (`c_thread`, `c_demos`, `c_runtime`,
+  `c_task_load`, `c_libmask`) and `verify-all.ps1 -SkipPy65 -SkipVice`;
+  full non-Prolog suite and VICE not run. Commit on `thread-helpers` and open
+  a PR.
+
+**Done when:** C tasks can spawn a child with one pointer argument and read
+its 16-bit result through `gos_thread_join`, query `gos_thread_self`, and
+synchronise with `gos_sem_init`/`gos_sem_wait`/`gos_sem_signal`; guards keep
+the screen lock untouched; py65 tests exercise the behavior; and the docs
+clearly state the thread-safety and stdio/malloc limits of the runtime.

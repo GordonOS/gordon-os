@@ -443,10 +443,17 @@ well-behaved citizen — the isolation it needs is the isolation it declares.
   every per-task array and the REU layout). Slot 0 is boot-only. The practical
   limit is usually the pool, not the slots.
 - **Four semaphores.** Index 0 is the screen lock every kernel output routine
-  takes; **1-3 are free for tasks**. They are owner-tracked and released when the
-  owner dies, but the pool itself is kernel-owned — a library cannot offer a
-  semaphore, because a task dying while holding a library semaphore would leave
-  it locked and the kernel's death scan only knows its own pool.
+  takes; **1-3 are free for tasks** (C tasks reach them through `gos_sem_init` /
+  `gos_sem_wait` / `gos_sem_signal`; the wrappers ignore index 0 and out-of-range
+  indices). They are owner-tracked and released when the owner dies, but the pool
+  itself is kernel-owned — a library cannot offer a semaphore, because a task
+  dying while holding a library semaphore would leave it locked and the kernel's
+  death scan only knows its own pool.
+- **C threads share the task image and the C library.** A C thread child has its
+  own slot, ZP window and 128-byte software stack, but shares globals/BSS with the
+  parent; stdio, `printf`, `malloc`/`free`, `errno` and the runtime are not
+  thread-safe, so synchronise shared state with `gos_sem_*` or keep library calls
+  in the parent. There is no TLS, timeout or try-wait semaphore operation.
 - **No signals.** There is no asynchronous notification, so a task learns about an
   event by polling; a parent cannot be told its child exited.
 - **Blocking calls cannot be interrupted or timed out.** `kReadString` and

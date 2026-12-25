@@ -39,12 +39,31 @@ void gos_args (void);
 
 /* Thread children: up to GOS_THREAD_MAX live at once, each with its own
  * 128-byte C software stack. Threads share the task's code pages and globals
- * (no private data/TLS); fn returns normally and the runtime exits the child
- * with SYS_EXIT. Returns a 0..3 handle or -1; join waits and reaps the child,
- * kill stops it early. Join or kill every child before main returns. */
+ * (no private data/TLS), and the C library is not thread-safe: lock shared
+ * stdio/malloc state with a semaphore or keep it on the parent. fn returns
+ * normally and the runtime exits the child with SYS_EXIT. Returns a 0..3
+ * handle or -1; join waits and reaps the child, kill stops it early. Join
+ * or kill every child before main returns.
+ *
+ * gos_thread_spawn_arg passes one pointer argument (in A/X) to an int
+ * function; gos_thread_join returns that 16-bit result. gos_thread_spawn
+ * children have no argument and join returns 0 for them. gos_thread_self
+ * returns the calling child's handle (0..3), or -1 in the parent. */
 #define GOS_THREAD_MAX 4
 int __fastcall__ gos_thread_spawn (void (*fn)(void));
-void __fastcall__ gos_thread_join (unsigned char handle);
+int __fastcall__ gos_thread_spawn_arg (int (*fn)(void *), void *arg);
+int __fastcall__ gos_thread_join (unsigned char handle);
 void __fastcall__ gos_thread_kill (unsigned char handle);
+int __fastcall__ gos_thread_self (void);
+
+/* Counting semaphores over syscalls 10/11. Indices 1..3 are for tasks;
+ * index 0 is the kernel's screen lock and gos_sem_* ignores it. Initialise
+ * a semaphore before any child that uses it can run (a plain atomic store
+ * to the published semCount byte). gos_sem_wait yields inside the kernel
+ * until a slot is available; there is no timeout or try-wait. */
+#define GOS_SEM_MAX 4
+void __fastcall__ gos_sem_init (unsigned char index, unsigned char count);
+void __fastcall__ gos_sem_wait (unsigned char index);
+void __fastcall__ gos_sem_signal (unsigned char index);
 
 #endif /* GOS_H */
