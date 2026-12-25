@@ -759,6 +759,42 @@ from 70,078 B to 69,680 B (-398 B; code 55,362 B, fixups unchanged) with
 16 live pool pages; the hardening and codegen baselines and docs facts were
 refreshed deliberately for the new default.
 
+**Implementation results (done in Step 17):**
+
+- Chosen representation: **4-byte external EhBASIC format** `[exp, signed m1, m2, m3]`
+  (carried in EAX like `long`), not 5-byte internal. `float` and `double` are both 4
+  bytes and alias; `sizeof(float) == sizeof(double) == 4`. Compile-time literals are
+  emitted as raw literal-pool bytes; runtime helpers in the GordonOS repo
+  (`src/clib/fphelpers.s`, `mathhelpers.s`, `math.c`, `fp_ftoa.c`) bridge to `fp.lib` via
+  `_gos_kFpCall` and force `LIB_FP` into `libMask`.
+- Implemented: literal/static/global/array/struct/pointer values, negative literals and
+  negative integer constants to float, `+ - * /`, comparisons, mixed int/float arithmetic,
+  `(int)` casts truncating toward zero, int/unsigned-int to float, compound assignment,
+  `++`/`--`, `?:`, `&&`/`||`, function arguments/returns, and `<math.h>` (`fabs`, `floor`,
+  `ceil`, `trunc`, `round`, `fmod`, `sqrt`, `exp`, `log`, `log10`, `pow`, `sin`, `cos`,
+  `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, constants).
+- Explicit limitations documented: no `long`/`unsigned long` float conversions (compile
+  diagnostic), no bitwise/shift/`%` on float (compile diagnostic), no NaN/Inf, `fp.lib`
+  error codes are not propagated, `(int)` is limited to the 16-bit `FP_F2FX` range.
+- `%f` implemented as task-local opt-in (`"float-printf"` in `tasks.json` `ccOpt`):
+  task-local `printf.s`/`sprintf.s` compile with `FLOAT_PRINTF`, the task's `libc.s`
+  omits the shared `_printf` alias, and `fp_ftoa.c` formats the magnitude; flags
+  `- + space 0`, width and precision (default 6, truncated, capped at 20) work;
+  `%e`/`%g` are not implemented and magnitudes clamp to 32767. Shared `stdio.lib` stays
+  integer-only and unchanged.
+- Migrated `cfp` to native `float` + `%f` with identical output (`15 pages` vs 9 before;
+  task-local formatter + helper layer cost), updated `tests/py65/c_fp.py`,
+  `tests/py65/c_runtime.py`/`c_runtime_probe.c`, and added `tests/py65/c_float.py` +
+  `c_float_probe.c` covering arithmetic, signs, comparisons, conversions, arrays,
+  structs, pointers, functions, compound/inc/dec, logic/ternary, `math.h`,
+  `sprintf`/`snprintf` `%f`.
+- Retired the public `gos_float`/`gos_fp_*` API: removed from `gordonos_extra.h`, deleted
+  `src/clib/fp.s` and `src/clib/fpstr.s` and their `cc-build.py` entries; docs
+  (`c.md`, `c-reference.md`, `lib-fp.md`, `limitations.md`, `c-vs-assembly.md`) and fork
+  `README.md`/`NOTICE` updated. Remaining: publish a new fork release and refresh the
+  GordonOS pins (the fork commit advances), and optionally measure/record the full
+  size/cycle cost in the baseline.
+
 **Done when:** one `ld65 -t gos` link produces the same task and library binaries
 as the current pipeline for every C manifest entry, with no reliance on three
 temporary links for fixups, and all gates/tests pass.
@@ -1203,19 +1239,19 @@ calls, for a documented C subset using the EhBASIC floating-point format.
 
 **Milestones:**
 
-- [ ] Decide and document the C float representation and ABI: 5-byte internal vs 4-byte external, `sizeof(float)`, `double` alias or rejection, argument/return/stack layout, and error semantics (`gos_err`, ignore, or abort)
-- [ ] Implement target-format arithmetic/conversion in `src/common/fp.c`/`fp.h` matching EhBASIC (size, encode/decode, add/sub/mul/div, compare, integer conversions) and use it for scanner literals/constant folding
-- [ ] Update front-end type rules (`datatype.c`, `assignment.c`, `expr.c`, `typeconv.c`): usual arithmetic conversions, mixed int/float promotions, casts, comparisons returning int, unary ops, compound assignment and `++`/`--`, and diagnostics for invalid `%`, bitwise, shifts, `switch` on float, etc.
-- [ ] Implement codegen for float constants, locals, static/global variables, arrays/struct fields, indirect pointers and static initialization (`initdata.c`)
-- [ ] Implement float expression generation: stack/temp spills because `fac1`/`fac2` are single shared scratch, helper calls for arithmetic, comparisons, conversions and boolean tests, and branch/conditional handling
-- [ ] Define and implement float function arguments and return values, nested/recursive calls, the calling-convention changes in `function.c`/calls and `sizeofarg`/stack pop
-- [ ] Add the compiler-callable runtime helper layer over `kFpCall`/FAC1/FAC2 (in `src/clib` and/or `gos.lib`, split into archive members) while temporarily keeping `gos_float` working as the reference/oracle; ensure helpers pull `LIB_FP` into `libMask` and validate the `$90-$C5` ZP window plus eager 8-page pool budget in `tools/cc-build.py`
-- [ ] Handle fp.lib limitations explicitly: divide-by-zero/overflow/domain error policy, floor-only `FP_F2FX` and long/unsigned conversion helpers, no IEEE NaN/Inf, `double` policy, no varargs initially, and `%f`/`gos_fp_to_str` formatting decision
-- [ ] Add tests for literals, rounding/edge/error cases, mixed conversions, nested expressions, locals/globals/arrays/structs/pointers, function args/returns/recursion, and static init against `fp.lib`/`gos_fp_*` reference results; include py65 runs and size/cycle/pool-budget measurements
-- [ ] Implement task-local, gated `%f` support in the C formatter (`printf`/`sprintf`/`snprintf`): consume a native 5-byte float vararg (with promotion policy), convert via fp.lib helpers, support flags/width/precision/sign/rounding and document range/error limitations; keep shared `stdio.lib` integer-only by default so non-float tasks do not inherit LIB_FP/ZP-window costs, and add a manifest/ccOpt or libraries gate for tasks that use it
-- [ ] Add `%f` tests for zero/negative/rounding/precision/width/overflow and ensure LIB_FP libMask plus `$90-$C5` ZP-window/pool budgets are charged only to float-formatting tasks
-- [ ] Migrate `src/c/cfp.c` (the only C task using `gos_float`) to native `float` with identical output and update `tests/py65/c_fp.py`
-- [ ] Retire the public `gos_float` / `gos_fp_*` API once native `float` is proven: remove the type from `gordonos_extra.h`, delete or internalise the `src/clib/fp.s`/`fpstr.s` wrappers, keep only the compiler runtime helpers (and a decimal formatting helper such as `gos_fp_to_str` adapted for native floats, or `%f` support if added), and check no C source, test or doc still references `gos_float`
+- [x] Decide and document the C float representation and ABI: 5-byte internal vs 4-byte external, `sizeof(float)`, `double` alias or rejection, argument/return/stack layout, and error semantics (`gos_err`, ignore, or abort)
+- [x] Implement target-format arithmetic/conversion in `src/common/fp.c`/`fp.h` matching EhBASIC (size, encode/decode, add/sub/mul/div, compare, integer conversions) and use it for scanner literals/constant folding
+- [x] Update front-end type rules (`datatype.c`, `assignment.c`, `expr.c`, `typeconv.c`): usual arithmetic conversions, mixed int/float promotions, casts, comparisons returning int, unary ops, compound assignment and `++`/`--`, and diagnostics for invalid `%`, bitwise, shifts, `switch` on float, etc.
+- [x] Implement codegen for float constants, locals, static/global variables, arrays/struct fields, indirect pointers and static initialization (`initdata.c`)
+- [x] Implement float expression generation: stack/temp spills because `fac1`/`fac2` are single shared scratch, helper calls for arithmetic, comparisons, conversions and boolean tests, and branch/conditional handling
+- [x] Define and implement float function arguments and return values, nested/recursive calls, the calling-convention changes in `function.c`/calls and `sizeofarg`/stack pop
+- [x] Add the compiler-callable runtime helper layer over `kFpCall`/FAC1/FAC2 (in `src/clib` and/or `gos.lib`, split into archive members) while temporarily keeping `gos_float` working as the reference/oracle; ensure helpers pull `LIB_FP` into `libMask` and validate the `$90-$C5` ZP window plus eager 8-page pool budget in `tools/cc-build.py`
+- [x] Handle fp.lib limitations explicitly: divide-by-zero/overflow/domain error policy, floor-only `FP_F2FX` and long/unsigned conversion helpers, no IEEE NaN/Inf, `double` policy, no varargs initially, and `%f`/`gos_fp_to_str` formatting decision
+- [x] Add tests for literals, rounding/edge/error cases, mixed conversions, nested expressions, locals/globals/arrays/structs/pointers, function args/returns/recursion, and static init against `fp.lib`/`gos_fp_*` reference results; include py65 runs and size/cycle/pool-budget measurements
+- [x] Implement task-local, gated `%f` support in the C formatter (`printf`/`sprintf`/`snprintf`): consume a native 5-byte float vararg (with promotion policy), convert via fp.lib helpers, support flags/width/precision/sign/rounding and document range/error limitations; keep shared `stdio.lib` integer-only by default so non-float tasks do not inherit LIB_FP/ZP-window costs, and add a manifest/ccOpt or libraries gate for tasks that use it
+- [x] Add `%f` tests for zero/negative/rounding/precision/width/overflow and ensure LIB_FP libMask plus `$90-$C5` ZP-window/pool budgets are charged only to float-formatting tasks
+- [x] Migrate `src/c/cfp.c` (the only C task using `gos_float`) to native `float` with identical output and update `tests/py65/c_fp.py`
+- [x] Retire the public `gos_float` / `gos_fp_*` API once native `float` is proven: remove the type from `gordonos_extra.h`, delete or internalise the `src/clib/fp.s`/`fpstr.s` wrappers, keep only the compiler runtime helpers (and a decimal formatting helper such as `gos_fp_to_str` adapted for native floats, or `%f` support if added), and check no C source, test or doc still references `gos_float`
 - [ ] Update `c.md`, `c-reference.md`, `c-vs-assembly.md`, `limitations.md`, `lib-fp.md`, `gordonos_extra.h` and fork `README.md`/`NOTICE`; refresh release pins/binaries if the fork commit advances
 - [ ] Measure code size/cycle cost, evaluate optimizer/helper inlining opportunities, and decide whether native float becomes default or opt-in
 

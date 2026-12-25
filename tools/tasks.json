@@ -157,7 +157,7 @@
       "fsName": "cfp.com",
       "kind": "com",
       "lang": "c",
-      "ccOpt": ["whole-program", "gos-stack-opt"],
+      "ccOpt": ["whole-program", "gos-stack-opt", "float-printf"],
       "dataSize": 128,
       "zpBase": "$02",
       "zpLen": "$C4",

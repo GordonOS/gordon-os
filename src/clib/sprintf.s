@@ -17,6 +17,9 @@
 ;  (saturating at 255).
 
 .import _gos_directerrno
+.ifdef FLOAT_PRINTF
+.import _gosf_ftoa
+.endif
 .importzp sp, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, tmp3, tmp4
 .importzp pfY, pfCount, pfPadZ, pfWPad, pfSign, pfPfxLen, pfPfx
 .importzp pfVal, pfBuf, pfBase, pfRem, pfLower, pfIdx, pfLen2, pfTotal
@@ -44,6 +47,11 @@ sfLeft:     .res 2
 sfTerm:     .res 1
 
 .segment "CODE"
+.ifdef FLOAT_PRINTF
+.segment "BSS"
+sprintfSv: .res 12
+.segment "CODE"
+.endif
 
 ; --- A = byte: count it and write it while the buffer has room ----------------
 pfPutA:
@@ -958,6 +966,182 @@ pfPHavePrec:
     lda #16
     jmp pfNumGo
 
+.ifdef FLOAT_PRINTF
+; %f: native 4-byte float formatted by the task-local gosf_ftoa helper.
+pfSpecF:
+    jsr pfLoad32
+    lda pfVal
+    beq @pos
+    lda pfVal+1
+    bpl @pos
+    lda #'-'
+    sta pfSign
+    lda pfVal+1
+    and #$7F
+    sta pfVal+1
+    jmp @signDone
+@pos:
+    lda pfFl
+    and #F_PLUS
+    beq @space
+    lda #'+'
+    sta pfSign
+    jmp @signDone
+@space:
+    lda pfFl
+    and #F_SPACE
+    beq @signDone
+    lda #' '
+    sta pfSign
+@signDone:
+    lda pfP
+    cmp #$FF
+    bne @prec
+    lda #6
+@prec:
+    sta pfLower
+    lda sp
+    sec
+    sbc #4
+    sta sp
+    bcs @pushDone
+    dec sp+1
+@pushDone:
+    ldy #0
+    lda pfVal
+    sta (sp),y
+    iny
+    lda pfVal+1
+    sta (sp),y
+    iny
+    lda pfVal+2
+    sta (sp),y
+    iny
+    lda pfVal+3
+    sta (sp),y
+    lda ptr1
+    sta sprintfSv+0
+    lda ptr1+1
+    sta sprintfSv+1
+    lda ptr2
+    sta sprintfSv+2
+    lda ptr2+1
+    sta sprintfSv+3
+    lda ptr3
+    sta sprintfSv+4
+    lda ptr3+1
+    sta sprintfSv+5
+    lda ptr4
+    sta sprintfSv+6
+    lda ptr4+1
+    sta sprintfSv+7
+    lda tmp1
+    sta sprintfSv+8
+    lda tmp2
+    sta sprintfSv+9
+    lda tmp3
+    sta sprintfSv+10
+    lda tmp4
+    sta sprintfSv+11
+    lda pfLower
+    jsr _gosf_ftoa
+    sta pfVal
+    stx pfVal+1
+    lda sprintfSv+0
+    sta ptr1
+    lda sprintfSv+1
+    sta ptr1+1
+    lda sprintfSv+2
+    sta ptr2
+    lda sprintfSv+3
+    sta ptr2+1
+    lda sprintfSv+4
+    sta ptr3
+    lda sprintfSv+5
+    sta ptr3+1
+    lda sprintfSv+6
+    sta ptr4
+    lda sprintfSv+7
+    sta ptr4+1
+    lda sprintfSv+8
+    sta tmp1
+    lda sprintfSv+9
+    sta tmp2
+    lda sprintfSv+10
+    sta tmp3
+    lda sprintfSv+11
+    sta tmp4
+    lda pfVal
+    ldx pfVal+1
+    ldy #0
+@lenLoop:
+    lda (pfVal),y
+    beq @lenDone
+    iny
+    bne @lenLoop
+@lenDone:
+    sty pfLen
+    lda pfLen
+    ldx pfSign
+    beq @noSignCount
+    clc
+    adc #1
+@noSignCount:
+    sta pfTotal
+    lda pfW
+    sec
+    sbc pfTotal
+    bcs @padOk
+    lda #0
+@padOk:
+    sta pfWPad
+    lda pfFl
+    and #F_LEFT
+    bne @printSign
+    lda pfFl
+    and #F_ZERO
+    beq @spaceLead
+    lda pfSign
+    beq @zeroPad
+    jsr pfPutA
+    lda #0
+    sta pfSign
+@zeroPad:
+    lda pfWPad
+    ldx #'0'
+    jsr pfPad
+    jmp @printDigits
+@spaceLead:
+    lda pfWPad
+    ldx #' '
+    jsr pfPad
+@printSign:
+    lda pfSign
+    beq @printDigits
+    jsr pfPutA
+    lda #0
+    sta pfSign
+@printDigits:
+    ldy #0
+    lda (pfVal),y
+    beq @afterDigits
+    jsr pfPutA
+    inc pfVal
+    bne @pdNoCarry
+    inc pfVal+1
+@pdNoCarry:
+    jmp @printDigits
+@afterDigits:
+    lda pfFl
+    and #F_LEFT
+    beq @fDone
+    lda pfWPad
+    ldx #' '
+    jsr pfPad
+@fDone:
+    jmp pfLoop
+.endif
+
 pfFlagTbl:
     .byte '-', F_LEFT
     .byte '+', F_PLUS
@@ -967,6 +1151,9 @@ pfFlagTbl:
     .byte 0
 
 pfSpecTbl:
+.ifdef FLOAT_PRINTF
+    .byte 'f', <pfSpecF, >pfSpecF
+.endif
     .byte 'c', <pfSpecC, >pfSpecC
     .byte 's', <pfSpecS, >pfSpecS
     .byte 'd', <pfSpecD, >pfSpecD

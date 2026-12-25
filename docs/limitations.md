@@ -523,8 +523,8 @@ and the order they are worth doing in.
 
 C task development is not on that list either: C tasks ship (host cc65, `src/clib/`, every
 kernel entry and library bound — [c.md](c.md) and [c-reference.md](c-reference.md)), with
-their own limits: no `float`/`double`
-keyword (`gos_fp_*` over `fp.lib` instead), no deep recursion (247 bytes of hardware stack),
+their own limits: native `float`/`double` are 4-byte `fp.lib` values with about 7
+decimal digits and no `long` conversions, no deep recursion (247 bytes of hardware stack),
 single-instance globals, and `.c` files stay on the host.
 
 Crash protection is not on that list: the reachable half — a task that executes `BRK`

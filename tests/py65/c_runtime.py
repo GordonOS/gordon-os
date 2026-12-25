@@ -7,7 +7,7 @@ and checks:
 * sprintf, snprintf, vsprintf and vsnprintf: flags, width, precision, %n,
   truncation, size zero, NULL buffer, EINVAL and ERANGE;
 * atoi/atol: whitespace, sign, 32-bit wrap and atoi's low-word result;
-* every gos_fp_* wrapper (including the error path) and gos_fp_to_str.
+* the hand-written runtime helpers exercised by the probe.
 
 Usage: python tests/py65/c_runtime.py [root]
 """
@@ -89,7 +89,7 @@ check("puts writes a line and turns an embedded newline into kNewline",
 
 ok_lines = [l for l in lines if l.startswith("ok ")]
 check("the runtime probe ran every self-check",
-      len(ok_lines) == 49 and lines[-1] == "FAILS 0" and
+      len(ok_lines) == 18 and lines[-1] == "FAILS 0" and
       not any(l.startswith("FAIL ") for l in lines),
       repr([l for l in lines if l.startswith("FAIL ") or l == "FAILS 0"]))
 check("printf %n is reached and reports the current count",

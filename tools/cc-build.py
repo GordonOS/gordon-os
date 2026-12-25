@@ -78,6 +78,9 @@ CC_OPT_NAMES = {
     "whole-program": "--whole-program",
     "gos-stack-opt": "--gos-stack-opt",
 }
+CC_BUILD_OPT_NAMES = {
+    "float-printf": "task-local printf/sprintf with %f (native float)",
+}
 
 
 def task_cc_opt_names(t):
@@ -95,10 +98,10 @@ def task_cc_opt_names(t):
             raise SystemExit("cc-build: %s: ccOpt entries must be strings"
                              % t.get("name", "?"))
         key = name[2:] if name.startswith("--") else name
-        if key not in CC_OPT_NAMES:
+        if key not in CC_OPT_NAMES and key not in CC_BUILD_OPT_NAMES:
             raise SystemExit("cc-build: %s: unknown ccOpt option %r (allowed: %s)"
                              % (t.get("name", "?"), name,
-                                ", ".join(sorted(CC_OPT_NAMES))))
+                                ", ".join(sorted(list(CC_OPT_NAMES) + list(CC_BUILD_OPT_NAMES)))))
         if key not in out:
             out.append(key)
     return out
@@ -118,8 +121,9 @@ CC65_TARGET = "gos"
 CC65_TARGET_LIB = "gos.lib"
 
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.s", "gosdata.s", "errno.c", "write.s",
-             "read.s", "waitkey.s", "fsres.s", "fpstr.s", "fmtvars.s",
-             "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s"]
+             "read.s", "waitkey.s", "fsres.s", "fmtvars.s",
+             "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s", "math.c",
+             "fp_ftoa.c"]
 FIXED_ZP_SRCS = ("zeropage.s", "fmtvars.s")
 
 # Fixed ZP claims live in $02-$EF (the per-task window's addressable range).
@@ -1087,6 +1091,7 @@ def build_one(t, cc65, keep, verbose):
     ov = parse_c_overlays(t)
 
     ccopt = task_cc_opt_names(t)
+    float_printf = "float-printf" in ccopt
     work = WORK / name
     if work.exists():
         shutil.rmtree(work)
@@ -1145,6 +1150,14 @@ def build_one(t, cc65, keep, verbose):
         objs.append(obj)
         task_objs.append(obj.name)
 
+    local_printf_obj = None
+    if float_printf:
+        local_printf_obj = work / "fp_printf.o"
+        run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-D", "FLOAT_PRINTF=1",
+             "-I", str(CLIB), "-o", str(local_printf_obj), str(CLIB / "printf.s")])
+        objs.append(local_printf_obj)
+        task_objs.append(local_printf_obj.name)
+
     glue_obj = None
     if ov is not None:
         glue_c = work / "ov_glue.c"
@@ -1163,9 +1176,18 @@ def build_one(t, cc65, keep, verbose):
                    "-D", "GOS_DATA_SIZE=%d" % data_size]
         elif p.suffix == ".s":
             cmd = [exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj)] + defs
+            if float_printf and src == "sprintf.s":
+                cmd += ["-D", "FLOAT_PRINTF=1"]
         else:
             check_c_source(p)
             cmd = [exe(cc65, "cl65"), "-t", CC65_TARGET] + c_compile_flags(ccopt) + ["-c", "-o", str(obj)] + inc + defs
+        if float_printf and src == "libc.s":
+            # The task-local printf provides _printf; drop its shared alias so
+            # the local definition is the one the task links.
+            filtered = "".join(line for line in read(p).splitlines(True)
+                               if not line.startswith(".export _printf "))
+            p = work / "libc_local.s"
+            p.write_text(filtered, encoding="utf-8", newline="\n")
         cmd += ["-I", str(CLIB)]
         run(cmd + [str(p)])
         objs.append(obj)
@@ -1183,7 +1205,8 @@ def build_one(t, cc65, keep, verbose):
     # split into one member per .export for the same reason.
     split_sources = (split_shims(CLIB / "shims.s", work)
                      + split_exports(CLIB / "conv.s", work, "conv_")
-                     + split_exports(CLIB / "fp.s", work, "fp_"))
+                     + split_exports(CLIB / "fphelpers.s", work, "fp_")
+                     + split_exports(CLIB / "mathhelpers.s", work, "fp_"))
     for src in split_sources:
         obj = work / (src.stem + ".o")
         run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj), str(src)])
@@ -1198,6 +1221,8 @@ def build_one(t, cc65, keep, verbose):
             run([exe(cc65, "ar65"), "a", str(clib_lib), str(o)])
     link_objs = (fixed_zp_objs + [work / "crt0_s.o"]
                  + [work / (pathlib.Path(s).stem + ".o") for s in srcs])
+    if local_printf_obj is not None:
+        link_objs.append(local_printf_obj)
     if glue_obj is not None:
         link_objs.append(glue_obj)
     libs_tail = [str(clib_lib), str(cc65_lib), str(clib_lib), str(cc65_lib)]
