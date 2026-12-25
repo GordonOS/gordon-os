@@ -9,7 +9,60 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-fourth preview.
+Latest release: `v1.2pr` — the twenty-fifth preview.
+
+---
+
+## v1.2pr — 2026-12-25 (preview release 25)
+
+cc65 fork integration: the C toolchain now builds on the stripped
+`GordonOS/cc65GordonOS` fork (release `v2.19-gos7`, commit `b37fbc255`;
+binaries report `V2.19 - Git d8260a3a6`), with direct GOS output, optimizer
+options and native C `float`/`double`. `ver` still prints `v1.2pr`,
+`TASK_ABI` is still **9**, kernel free space is **167 B across 34 pockets**,
+and the C runtime totals **71,360 B** across 28 tasks; `stdio.lib` remains
+1,530 B / 6 pages / 118 fixups.
+
+**cc65 fork and build**
+
+- Added the stripped GordonOS cc65 fork target support: `-t gos` with
+  `cfg/gos.cfg`, owned `libsrc/gos` / `lib/gos.lib` (pruned from 506 to 400
+  archive members, 859,303 B), and the `ld65 -t gos` direct 256-byte GOS output
+  format for tasks, C libraries and C overlays. Removed the legacy three-link
+  map-packing derivation; all C manifest entries build directly with identical
+  output to the former oracle.
+- Toolchain bootstrap and pins now use prebuilt `cc65GordonOS` release archives
+  (`v2.19-gos7`, Linux x64 and Windows x64 published; macOS x64/arm64 build in
+  the release workflow when available, with source fallback), including
+  `tools/cc65-binaries.json`, CI source pins and cross-platform docs.
+- Per-task `ccOpt` in `tools/tasks.json` selects `whole-program` dead static
+  data elimination and `gos-stack-opt` fastcall stack-reload elimination for all
+  29 C entries; C binaries were 70,078 B before native float and are 71,360 B
+  after `cfp`'s task-local formatter, with code/fixup totals re-baselined.
+- Native C `float`/`double` now work over `fp.lib`'s 4-byte EhBASIC format
+  (about 7 decimal digits; `double` aliases `float`): literals, static/global
+  initializers, arrays/structs/pointers, `+ - * /`, comparisons, int/unsigned
+  casts, compound assignment, `++`/`--`, `?:`, `&&`/`||`, and function
+  arguments/returns. Added `<math.h>` (`fabs`, `floor`, `ceil`, `trunc`, `round`,
+  `fmod`, `sqrt`, `exp`, `log`, `log10`, `pow`, `sin`, `cos`, `tan`, `asin`,
+  `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`) and compiler runtime helpers
+  (`fphelpers.s`, `mathhelpers.s`, `math.c`, `fp_ftoa.c`); `LIB_FP` and the
+  `$90-$C5` ZP window are derived/checked automatically.
+- Task-local opt-in `%f` formatting (`"float-printf"` in `ccOpt`) for
+  `printf`/`sprintf`/`snprintf`, with `- + space 0` flags, width and precision
+  (default 6, truncated, capped at 20); shared `stdio.lib` stays integer-only.
+  `cfp` migrated to native `float` + `%f` (4,553 B / 15 code pages / 30 live
+  pages) with identical output; the public `gos_float`/`gos_fp_*` API and its
+  `fp.s`/`fpstr.s` wrappers were removed.
+- Added broad codegen size/cycle measurement (`tools/measure-codegen.py`,
+  `tools/codegen-baseline.json`, `tests/bench/`), updated hardening baseline,
+  generated docs facts, README source tree and `docs/features.md`.
+- Tests: added `tests/py65/c_float.py` / `c_float_probe.c` (arithmetic, signs,
+  comparisons, conversions, aggregates, functions, math, unsigned casts, `%f`
+  edge cases and build-cost/ZP gates); updated `c_fp.py`, `c_runtime.py`,
+  `c_libdecls`/docs and the stale `restore_stress.py` `ctsk` 3-page fixture;
+  VS Code IntelliSense include paths include `../cc65GordonOS/include` and
+  `asminc`. Both REU images re-seeded.
 
 ---
 
@@ -1389,5 +1442,6 @@ so the tag and the banner agree.
 | `v1.2-preview-20` | 2026-12-23 | Roadmap phases 0-3: `crash`/`poolchk` diagnostics; `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities; shell `pool`/`fsinfo`/`alias` moved to `.com`, `shell.cfg` alias scanning with no four-entry limit, `ls`/`lsh`/`ll` defaults, `alias.com`, `runbatch` `$1`/`$2`, `docs/shell.md`, Prolog out-of-memory message, refreshed VICE goldens; `ver` prints `v1.2pr` |
 | `v1.2-preview-21` | 2026-12-24 | REU filesystem directories: format v2 (`DIR`, parents, version 2), `dir.lib`, `mkdir`/`rmdir`/`cd`/`pwd`/`setpath`, `.`/`..`, `path.cfg`; path operands for shell commands; seeded folders `/gordonos`-`/docs`; BASIC `/basic` and task-cwd saves; Prolog `.pl` transfer conversion; folder-aware `reufs.py`/`reufs-gui.py`; C directory bindings; `edit` limit/cascade fixes; `ver` prints `v1.2pr` |
 | `v1.2-preview-22` | 2026-12-24 | Dual-format ASCII/screen-code text in `edit` (second-arg ASCII mode), `type`, `more`, `manual`, `grep` and `wc`; `hex` 8-byte/39-column paged output; RUN/STOP stopping `dir`, `type` and `hex`; C runtime `waitkey.s` ring helpers; `shell.cfg` space-padded; updated docs/tests/baseline and REU images; `ver` prints `v1.2pr` |
+| `v1.2-preview-23` | 2026-12-25 | cc65GordonOS `v2.19-gos7` integration: stripped fork `gos` target, direct `ld65` GOS output, per-task `ccOpt` (`whole-program`, `gos-stack-opt`), owned `gos.lib` pruning, native C `float`/`double` + `<math.h>` + task-local `%f`, `cfp` migration and removal of `gos_float`/`gos_fp_*`, broad measurement baseline and REU image refresh; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.
