@@ -1154,7 +1154,9 @@ zero-page allocation and codegen) are established. Native float needs a stable
 runtime-helper ABI and working expression-temp/call convention, and measuring
 it benefits from the optimizer/cycle infrastructure; it is not part of the
 current optimizer steps. Keep the explicit `gos_float` / `gos_fp_*` API as the
-supported C float interface until this step lands.
+supported C float interface and reference/oracle during implementation, then
+migrate the sole C consumer (`cfp`) and remove the public `gos_float` layer once
+native `float` works (see milestones and Done when).
 
 **Goal:** make C `float` a first-class compiler type whose runtime is backed by
 `fp.lib` (`kFpCall`) instead of requiring explicit `gos_float`/`gos_fp_*`
@@ -1200,14 +1202,17 @@ calls, for a documented C subset using the EhBASIC floating-point format.
 - [ ] Implement codegen for float constants, locals, static/global variables, arrays/struct fields, indirect pointers and static initialization (`initdata.c`)
 - [ ] Implement float expression generation: stack/temp spills because `fac1`/`fac2` are single shared scratch, helper calls for arithmetic, comparisons, conversions and boolean tests, and branch/conditional handling
 - [ ] Define and implement float function arguments and return values, nested/recursive calls, the calling-convention changes in `function.c`/calls and `sizeofarg`/stack pop
-- [ ] Add the compiler-callable runtime helper layer over `kFpCall`/FAC1/FAC2 (in `src/clib` and/or `gos.lib`, split into archive members) while keeping `gos_float` working; ensure helpers pull `LIB_FP` into `libMask` and validate the `$90-$C5` ZP window plus eager 8-page pool budget in `tools/cc-build.py`
+- [ ] Add the compiler-callable runtime helper layer over `kFpCall`/FAC1/FAC2 (in `src/clib` and/or `gos.lib`, split into archive members) while temporarily keeping `gos_float` working as the reference/oracle; ensure helpers pull `LIB_FP` into `libMask` and validate the `$90-$C5` ZP window plus eager 8-page pool budget in `tools/cc-build.py`
 - [ ] Handle fp.lib limitations explicitly: divide-by-zero/overflow/domain error policy, floor-only `FP_F2FX` and long/unsigned conversion helpers, no IEEE NaN/Inf, `double` policy, no varargs initially, and `%f`/`gos_fp_to_str` formatting decision
 - [ ] Add tests for literals, rounding/edge/error cases, mixed conversions, nested expressions, locals/globals/arrays/structs/pointers, function args/returns/recursion, and static init against `fp.lib`/`gos_fp_*` reference results; include py65 runs and size/cycle/pool-budget measurements
-- [ ] Update `c.md`, `c-reference.md`, `c-vs-assembly.md`, `limitations.md`, `lib-fp.md` and fork `README.md`/`NOTICE`; refresh release pins/binaries if the fork commit advances
-- [ ] Measure code size/cycle cost, evaluate optimizer/helper inlining opportunities, and decide whether native float becomes default or opt-in while retaining `gos_float`
+- [ ] Migrate `src/c/cfp.c` (the only C task using `gos_float`) to native `float` with identical output and update `tests/py65/c_fp.py`
+- [ ] Retire the public `gos_float` / `gos_fp_*` API once native `float` is proven: remove the type from `gordonos_extra.h`, delete or internalise the `src/clib/fp.s`/`fpstr.s` wrappers, keep only the compiler runtime helpers (and a decimal formatting helper such as `gos_fp_to_str` adapted for native floats, or `%f` support if added), and check no C source, test or doc still references `gos_float`
+- [ ] Update `c.md`, `c-reference.md`, `c-vs-assembly.md`, `limitations.md`, `lib-fp.md`, `gordonos_extra.h` and fork `README.md`/`NOTICE`; refresh release pins/binaries if the fork commit advances
+- [ ] Measure code size/cycle cost, evaluate optimizer/helper inlining opportunities, and decide whether native float becomes default or opt-in
 
 **Done when:** the documented C subset using `float` compiles and runs on the
 `gos` target through `fp.lib` (arithmetic, comparisons, conversions,
 variables, functions) with passing tests, documented limitations and measured
 size/cycle/ZP/pool costs; `double`, varargs and `printf("%f")` have explicit
-status; and `gos_float` continues to work for existing tasks.
+status; `cfp` uses native `float`; and the public `gos_float`/`gos_fp_*` API
+has been removed (or reduced to the internal compiler runtime helper layer).
