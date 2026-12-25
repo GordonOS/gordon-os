@@ -55,7 +55,7 @@
    />
 == fsinfo
    FS active  banks:$0100 size:$b2efe6
-   files:229 dirs:8 deleted:0
+   files:231 dirs:8 deleted:0
    />
 == run basic
    gordon basic (ehbasic) v1.5
@@ -99,13 +99,13 @@
    ? basic.msg is read-only
    />fsinfo
    FS active  banks:$0100 size:$b2efe6
-   files:229 dirs:8 deleted:0
+   files:231 dirs:8 deleted:0
    />run basic
    />
 == run sprdemo
 == shell after the F-key
    FS active  banks:$0100 size:$b2efe6
-   files:229 dirs:8 deleted:0
+   files:231 dirs:8 deleted:0
    />run basic
    />run sprdemo
    />
