@@ -34,6 +34,7 @@ The fork's ld65 `gos` output format emits the whole binary in one link:
 
   usage: cc-build.py [--only NAME] [--out DIR] [--verbose] [--keep]
                      [--cc65 DIR] [--selftest] [--whole-program] [--gos-stack-opt]
+                     [--gos-peephole]
 
 Exit 0 on success, 1 on a build failure (a message names the offset or the
 missing tool).
@@ -70,6 +71,8 @@ REGISTER_SPACE = int(CC_OPT[CC_OPT.index("--register-space") + 1])
 # cl65's compiler-argument escape. The default flag list above stays unchanged.
 WHOLE_PROGRAM = False
 GOS_STACK_OPT = False
+# Opt-in Step 15 peephole/helper-result mode (fork --gos-peephole).
+GOS_PEEPHOLE = False
 
 # Per-task compiler options allowed in tools/tasks.json "ccOpt". Names map to
 # cc65 --long-option flags passed through cl65 -Wc. Unknown names are refused
@@ -77,6 +80,7 @@ GOS_STACK_OPT = False
 CC_OPT_NAMES = {
     "whole-program": "--whole-program",
     "gos-stack-opt": "--gos-stack-opt",
+    "gos-peephole": "--gos-peephole",
 }
 CC_BUILD_OPT_NAMES = {
     "float-printf": "task-local printf/sprintf with %f (native float)",
@@ -114,6 +118,8 @@ def c_compile_flags(opt_names=()):
         flags += ["-Wc", CC_OPT_NAMES["whole-program"]]
     if GOS_STACK_OPT or "gos-stack-opt" in opts:
         flags += ["-Wc", CC_OPT_NAMES["gos-stack-opt"]]
+    if GOS_PEEPHOLE or "gos-peephole" in opts:
+        flags += ["-Wc", CC_OPT_NAMES["gos-peephole"]]
     return flags
 
 # The stripped GordonOS cc65 fork's target and its runtime library.
@@ -1496,11 +1502,14 @@ def main():
                     help="compile C with cc65 --whole-program (dead static data elimination)")
     ap.add_argument("--gos-stack-opt", action="store_true",
                     help="compile C with cc65 --gos-stack-opt (reduced fastcall stack reloads)")
+    ap.add_argument("--gos-peephole", action="store_true",
+                    help="compile C with cc65 --gos-peephole (target-specific peepholes)")
     args = ap.parse_args()
 
-    global WHOLE_PROGRAM, GOS_STACK_OPT
+    global WHOLE_PROGRAM, GOS_STACK_OPT, GOS_PEEPHOLE
     WHOLE_PROGRAM = args.whole_program
     GOS_STACK_OPT = args.gos_stack_opt
+    GOS_PEEPHOLE = args.gos_peephole
     if args.selftest:
         return selftest()
 

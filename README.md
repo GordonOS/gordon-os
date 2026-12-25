@@ -52,7 +52,7 @@ for the complete language and API reference; **[docs/c-vs-assembly.md](docs/c-vs
 has the measured C-versus-assembly comparison and cc65 optimisation notes. There is no
 compiler on the C64 itself: the toolchain is host-side, like KickAssembler, and needs the
 GordonOS cc65 fork ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS),
-pinned at release v2.19-gos7) on the build machine; see the
+pinned at release v2.19-gos8) on the build machine; see the
 [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) for the compiler language.
 
 Compiler changes can be measured broadly with `python tools/measure-codegen.py`
@@ -363,7 +363,7 @@ boot.
 | [Git](https://git-scm.com/) | any | cloning the repository |
 | [Java JDK](https://adoptium.net) | 8+ (tested with 26) | Required by KickAssembler |
 | [KickAssembler](http://www.theweb.dk/KickAssembler/) | v5.25 | 6502 assembler |
-| [GordonOS cc65 fork](https://github.com/GordonOS/cc65GordonOS) | release `v2.19-gos7` (cc65 V2.19 base; binaries report `Git d8260a3a6`; prebuilt binaries supplied) | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`); no clone or host compiler needed |
+| [GordonOS cc65 fork](https://github.com/GordonOS/cc65GordonOS) | release `v2.19-gos8` (cc65 V2.19 base; binaries report `Git d8260a3a6`; prebuilt binaries supplied) | Host C compiler/toolchain for the C tasks (`tools/cc-build.py`); no clone or host compiler needed |
 | [VICE](https://vice-emu.sourceforge.io) | 3.9+ (GTK3) | C64 emulator with REU support |
 | [Python](https://www.python.org/) | 3.12+ | The generator, gate, C-build and publish tools: `gen-corpus.py`, `gen-mus.py`, `gen-sprites.py`, `gen-ui.py`, `img2bnr.py`, `img2pic.py`, `gen-anim.py`, `scan-history.py`, `cc-build.py`, `publish.py` |
 | Pillow | any current | Python imaging, for `img2pic.py` / `img2bnr.py` / `gen-anim.py` |
@@ -391,7 +391,7 @@ workflow also builds a macOS arm64 archive; if no archive is published for the h
 source archive with make/gcc. `tools/cc-build.py` looks for `lib/gos.lib` and `cfg/gos.cfg`
 beside the tools; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not
 have the `gos` target. Building the fork from source (`bootstrap-toolchain.ps1
--FromSource` or `make bin lib` in a clone at release `v2.19-gos7`, commit `b37fbc255`) is optional and only
+-FromSource` or `make bin lib` in a clone at release `v2.19-gos8`, commit `a2e4da4bf`) is optional and only
 needed for toolchain development.
 
 Per-OS install commands for every tool above — including **PowerShell 7**, which
@@ -724,7 +724,7 @@ describes the source files one by one.
 | `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 92 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 93 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
@@ -754,7 +754,7 @@ gordon-os/
 │   ├── sprites/ (13 files)
 │   └── ui/ (10 files)
 ├── charsets/ (7 files)
-├── docs/ (92 files)
+├── docs/ (93 files)
 │   ├── img/ (38 files)
 │   └── plans/ (1 file)
 ├── music/ (23 files)
@@ -830,6 +830,7 @@ gordon-os/
 | [docs/prolog.md](docs/prolog.md) | Use GordonProlog — the language, every built-in, grammar rules, the keyboard and font, the memory limits, and how standard it is |
 | [docs/c.md](docs/c.md) | Write a C task — the supported C subset, building with cc65, the runtime, full examples, the demos and the do/don't rules |
 | [docs/c-reference.md](docs/c-reference.md) | Look up a C keyword, operator, struct, standard-library function, constant or binding — the complete C language, standard C library and GordonOS API reference with keyword and library appendices |
+| [docs/cc65-optimizations.md](docs/cc65-optimizations.md) | Choose cc65 compiler options and fork optimiser passes, understand how the optimizer works, and measure size/cycle changes |
 | [docs/edit.md](docs/edit.md) | Use the text editor — every key, the document model, and what a save does about failure |
 | [docs/gordonpaint.md](docs/gordonpaint.md) | Use GordonPaint — the 1351 paint program: the band, the tiles, the undo ring, and how it works |
 | [docs/gortris.md](docs/gortris.md) | Play Tetris — the screens and controls, the scoring and level tables, the hi-score editor, and the port's provenance |

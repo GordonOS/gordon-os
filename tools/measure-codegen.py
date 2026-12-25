@@ -121,11 +121,12 @@ def quiet():
         yield
 
 
-def run_cycles(cc65_dir=None, whole_program=False, gos_stack_opt=False):
+def run_cycles(cc65_dir=None, whole_program=False, gos_stack_opt=False, gos_peephole=False):
     """Cycles for existing C tasks (auto-discovered) plus synthetic benchmarks."""
     cb = load_cc_build()
     cb.WHOLE_PROGRAM = whole_program
     cb.GOS_STACK_OPT = gos_stack_opt
+    cb.GOS_PEEPHOLE = gos_peephole
     cc65 = cb.find_cc65(cc65_dir)
     manifest = c_manifest()
     tasks = {}
@@ -151,6 +152,14 @@ def run_cycles(cc65_dir=None, whole_program=False, gos_stack_opt=False):
         except Exception as exc:
             skipped[name] = str(exc).split("\n", 1)[0][:160]
 
+    # Benchmarks use the same default per-task compiler options as ordinary C
+    # manifest entries (minus build-only options such as float-printf).
+    bench_opts = []
+    for t in manifest:
+        if t.get("kind") != "lib" and t.get("ccOpt"):
+            bench_opts = [o for o in t["ccOpt"] if o != "float-printf"]
+            break
+
     benchmarks = {}
     created = []
     try:
@@ -167,6 +176,7 @@ def run_cycles(cc65_dir=None, whole_program=False, gos_stack_opt=False):
                 "dataSize": 128,
                 "zpBase": "$02",
                 "zpLen": "$50",
+                "ccOpt": list(bench_opts),
             }
             with quiet():
                 rc = cb.build_one(t, cc65, False, False)
@@ -304,6 +314,8 @@ def main():
                     help="build C with the fork's opt-in --whole-program mode")
     ap.add_argument("--gos-stack-opt", action="store_true",
                     help="build C with the fork's opt-in --gos-stack-opt mode")
+    ap.add_argument("--gos-peephole", action="store_true",
+                    help="build C with the fork's opt-in --gos-peephole mode")
     args = ap.parse_args()
     if args.sizes_only and args.cycles_only:
         ap.error("--sizes-only and --cycles-only are mutually exclusive")
@@ -314,6 +326,8 @@ def main():
             cmd += ["--whole-program"]
         if args.gos_stack_opt:
             cmd += ["--gos-stack-opt"]
+        if args.gos_peephole:
+            cmd += ["--gos-peephole"]
         if args.cc65:
             cmd += ["--cc65", args.cc65]
         r = subprocess.run(cmd, cwd=str(ROOT), text=True, capture_output=True)
@@ -334,7 +348,7 @@ def main():
     if not args.cycles_only:
         sizes, version = run_sizes()
     if not args.sizes_only:
-        cycles = run_cycles(args.cc65, args.whole_program, args.gos_stack_opt)
+        cycles = run_cycles(args.cc65, args.whole_program, args.gos_stack_opt, args.gos_peephole)
 
     if args.update_baseline:
         if sizes is None:

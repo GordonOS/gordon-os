@@ -5,12 +5,14 @@ legacy removal), Step 11 (owned `gos.lib` and runtime pruning/tuning), Step 12
 (broad codegen measurement foundation), Step 13 whole-program dead-static-data
 mode, Step 14 reduced-fastcall-stack mode and Step 17 native C float/double
 (with `<math.h>`, task-local `%f`, `cfp` migration and removal of the old
-`gos_float` API) are complete; both Step 13/14
-passes are now selected per task through `tools/tasks.json` `ccOpt` (all 29 C
-entries use `whole-program`, `gos-stack-opt`). Cross-unit inlining/LTO IR/
-interprocedural constant propagation and full stackless/tail-call ABI work are
-deferred until needed. The latest prebuilt toolchain release is `v2.19-gos7`
-(Linux x64, Windows x64 and macOS x64; macOS arm64 left for now). Setup, strip (Section 4),
+`gos_float` API) are complete, and Step 15 (`--gos-peephole`) and Step 16
+(page-aware measurement, default optimizer integration and release) are
+implemented on fork `main` `a2e4da4bf` / release `v2.19-gos8` and enabled for
+all 29 C `tasks.json` entries (`whole-program`, `gos-stack-opt`,
+`gos-peephole`). Cross-unit inlining/LTO IR/interprocedural constant
+propagation and full stackless/tail-call ABI work are deferred until needed.
+The latest prebuilt toolchain release is `v2.19-gos8` (Linux x64, Windows x64
+and macOS x64; macOS arm64 pending/cancelled fallback). Setup, strip (Section 4),
 `gos` target config
 (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
 (Section 6.2), GordonOS wiring/pins/CI/docs (Section 7) and validation
@@ -36,27 +38,40 @@ Checklist convention: tick an item only after it is implemented and tested.
     `cc65-fork`) was merged at `4aafc7f` and then the preview release commit
     `d01b527` was pushed to `main`. The older local/remote `cc65-fork` branch
     remains at `2afcb28` (pushed; already merged).
+  - Step 15/16 work is on local branch `cc65-step15` (not pushed): all 29 C
+    `tools/tasks.json` entries use `whole-program`, `gos-stack-opt` and
+    `gos-peephole`; pins, workflows, baselines, doc facts, REU images and docs
+    are updated for `v2.19-gos8`; `docs/cc65-optimizations.md` was added.
   - Local binaries-repo clone: `/home/gordon/gordonOS/gordon-os-binaries`,
     published at `d19c85b` (`GordonOS v1.2-preview-23 (preview release 25)`).
 - **cc65 fork:** `/home/gordon/gordonOS/cc65GordonOS`, GitHub
-  `GordonOS/cc65GordonOS`
-  - `main` is clean at `b37fbc2556e3a08dbdd2e9651e5f0137656263f4` (merge of PR #1
-    from `strip-toolchain`); `strip-toolchain` is at `0ec87830d`.
+    `GordonOS/cc65GordonOS`
+  - `main` is clean at `a2e4da4bf4259495a248d488cdeb5e41b5eab593` (merge of
+    PR #2 from `step15-peephole`, tagged `v2.19-gos8`); `lib/gos.lib` has 402
+    members (861,678 B). Steps 15/16 added `src/cc65/coptgos.c/.h`, helper
+    result tracking in `codeent.c`/`codeinfo.c`, late cleanup/local-helper/
+    pointer-store/frame passes and option wiring in `codeopt.c`/`global.c`/
+    `main.c`, extended `OptGosStackReload` in `coptmisc.c`, strength reduction
+    and modulo folding in `codegen.c`, whole-program standard-helper inlining
+    in `stdfunc.c`, `libsrc/runtime/zero2sp.s`/`inceqsp.s`, and the expanded
+    `test/gos/check-peephole.py` (18 checks including sim65 runtime tests).
   - Releases/labels are built from `main` tags `v2.19-gos*` via
     `.github/workflows/release.yml`.
 
 ### Releases and pins
 
-- **cc65 fork release:** `v2.19-gos7` points at merged `main`
-  (`b37fbc255`); binaries report `V2.19 - Git d8260a3a6` from `VERSION`.
-  - Source archive SHA-256 `09539f254d210803ca4b4d40cd2e1a7b7dc1b6f836cf5ffce551a438243a9084`
-  - Linux x64 `cc65GordonOS-v2.19-gos7-linux-x64.tar.gz`:
-    `0d17496f522c8903a07c15dd084db21b7f3666218a867a010358dde070f34fc5`
-  - Windows x64 `cc65GordonOS-v2.19-gos7-windows-x64.zip`:
-    `7a6f27aad72818cbb7d723e13bf60adb54e58a571398b64c32c22c8324a5aa53`
-  - macOS x64/arm64 jobs (`macos-15-intel`, `macos-15`) finished **cancelled**
-    and published no assets; `tools/cc65-binaries.json` keeps their filenames
-    with empty hashes, so macOS bootstrap falls back to `-FromSource`.
+- **cc65 fork release:** `v2.19-gos8` points at merged `main`
+  (`a2e4da4bf`); binaries report `V2.19 - Git d8260a3a6` from `VERSION`.
+  - Source archive SHA-256 `99e491e2069300ae24b46a75e8c842817172c785790826e8dc889d2ef17556a8`
+  - Linux x64 `cc65GordonOS-v2.19-gos8-linux-x64.tar.gz`:
+    `53abf92de5a9beae32319c71d1ec7cc047bc4339ebe8d915f846b0123b7c082a`
+  - Windows x64 `cc65GordonOS-v2.19-gos8-windows-x64.zip`:
+    `733275f339a7d36c7ba8c24f5e22036371a8d68b96ac971dfb1d26e734518d57`
+  - macOS x64 `cc65GordonOS-v2.19-gos8-macos-x64.tar.gz`:
+    `4c9747f3246d15ed08e09b233b4833684f5af831d4f61d1a6c9e135af153493e`
+  - macOS arm64 job (`macos-15`) remains pending/cancelled with an empty hash
+    in `tools/cc65-binaries.json`, so macOS arm64 bootstrap falls back to
+    `-FromSource`.
 - **GordonOS preview release:** `v1.2-preview-23` (preview release 25) at
   `d01b527`, pushed along with tag; GitHub release created and marked Latest.
 - **Binaries repo:** `besimatalay/gordon-os-binaries` commit `d19c85b`;
@@ -69,8 +84,8 @@ Checklist convention: tick an item only after it is implemented and tested.
   owned `libsrc/gos`/`lib/gos.lib` (400 members, 859,303 B).
 - Direct `ld65 -t gos` GOS output (`BINFMT_GOS`) for tasks, C libraries and C
   overlays; legacy three-link/map-packing derivation removed.
-- Per-task `ccOpt` in `tools/tasks.json` selects `whole-program` and
-  `gos-stack-opt` (all 29 C manifest entries).
+- Per-task `ccOpt` in `tools/tasks.json` selects `whole-program`,
+  `gos-stack-opt` and `gos-peephole` (all 29 C manifest entries).
 - Native C `float`/`double` over `fp.lib` 4-byte EhBASIC values with
   `fphelpers.s`, `mathhelpers.s`/`math.c`, `<math.h>`, task-local opt-in `%f`
   (`"float-printf"` in `ccOpt`, using `fp_ftoa.c`), `cfp` migrated to native
@@ -78,10 +93,11 @@ Checklist convention: tick an item only after it is implemented and tested.
   `fpstr.s`) removed.
 - Broad measurement foundation: `tools/measure-codegen.py`,
   `tools/codegen-baseline.json`, `tests/bench/`; hardening baseline and docs
-  facts refreshed. Current totals: **28 C tasks, 71,360 B binary / 56,782 B
-  code / 3,677 fixups**; `stdio.lib` 1,530 B / 6 pages / 118 fixups; `cfp`
-  4,553 B / 15 code pages / 30 live pages. `measure-codegen` does not cycle-
-  benchmark `cfp` because its default py65c traps do not load `fp.lib`.
+  facts refreshed. Current totals: **28 C tasks, 70,989 B binary / 56,363 B
+  code / 3,701 fixups** (231 code pages, 4 fewer live pool pages); `stdio.lib`
+  1,530 B / 6 pages / 118 fixups; `cfp` 4,553 B / 15 code pages / 30 live
+  pages. `measure-codegen` does not cycle-benchmark `cfp` because its default
+  py65c traps do not load `fp.lib`.
 - Tests: `tests/py65/c_float.py` + `c_float_probe.c` + `c_float_min_probe.c`,
   updated `c_fp.py`, `c_runtime.py`/probe, and fixed stale
   `restore_stress.py` `ctsk` page expectation (now 3 pages, 757 code bytes).
@@ -112,19 +128,23 @@ Checklist convention: tick an item only after it is implemented and tested.
 
 ### Recommended next work
 
-1. **Step 15 (not started):** 6502 peephole/strength-reduction/code-size passes
-   from Section 15 below; measure with `measure-codegen.py` across all tasks
-   and keep passes behind flags until proven.
-2. **Step 16 (not started):** page-aware code/data layout and final optimizer
-   validation (Section 16 below).
-3. **Deferred optimizer work:** cross-unit inlining/LTO IR, interprocedural
-   constant propagation/string pooling (Section 13), tail-call/argument
-   convention improvements (Section 14).
-4. **Native float follow-ups (optional):** `long`/`unsigned long` conversions
+1. **Step 16 is implemented** (see Step 16 results below): page-aware layout
+   measurement concluded segment reordering/alignment cannot reduce code pages
+   (all segments align=1 and contiguous, including zero-filled BSS); local
+   helper/pointer-store peepholes and the already-released `--gos-peephole`
+   passes crossed four page boundaries (`csprm` 8->7, `alias` 18->17, `cfs`
+   14->13, `setpath` 26->25; 4 live pool pages saved). `v2.19-gos8` is released
+   and `tasks.json` enables `gos-peephole` for all 29 C entries; baselines,
+   docs facts, REU images and pins are refreshed. Remaining: run the full
+   validation matrix and commit the GordonOS branch (unpushed).
+2. **Deferred optimizer work:** cross-unit inlining/LTO IR, interprocedural
+   constant propagation/cross-unit string pooling (Section 13), tail-call/
+   argument convention improvements (Section 14).
+3. **Native float follow-ups (optional):** `long`/`unsigned long` conversions
    are currently compile-time diagnostics; `%f` truncates and clamps to 32767
    (precision capped 20, no `%e`/`%g`); evaluate task-local printf/helper
-   inlining cost (`cfp` pays ~6 extra code pages); publish macOS release assets
-   when GitHub runners are available (currently cancelled/empty hashes).
+   inlining cost (`cfp` pays ~6 extra code pages); publish a macOS arm64
+   release archive when the GitHub runner completes.
 
 ## 0. Suggested execution order
 
@@ -208,9 +228,9 @@ Checklist:
 - [x] Both repos added to the VS Code workspace
 - [x] Plan file created at `docs/plans/cc65-fork-plan.md` and committed (`b19f028`)
 - [x] `cc65-fork` based on current `main` (`18a461c`) at plan commit time
-- [ ] Confirm the working tree stays clean and changes stay scoped on `cc65-fork` through the first target
-- [ ] Keep `cc65-fork` rebased on the latest `main` while local; regenerate derived outputs after rebasing
-- [ ] Do not push `cc65-fork` until a releasable step is ready to open a PR
+- [x] Confirm the working tree stays clean and changes stay scoped on `cc65-fork` through the first target (historical; merged in PR #33)
+- [x] Keep `cc65-fork` rebased on the latest `main` while local; regenerate derived outputs after rebasing (historical; superseded by PR #33 merge)
+- [x] Do not push `cc65-fork` until a releasable step is ready to open a PR (satisfied when PR #33 was opened)
 
 ## 3. Baseline research
 
@@ -683,7 +703,7 @@ filling the manifest SHA-256 values awaits approval.
 
 - [x] Push the fork release workflow, tag `v2.19-gos1`, publish the prebuilt Linux x64 and Windows x64 archives and fill `tools/cc65-binaries.json` hashes
 - [x] Windows x64 and Linux x64 release archives verified/extracted; bootstrap prebuilt download tested locally
-- [ ] Publish the macOS arm64 release archive (macOS x64 `v2.19-gos7` is published from `macos-15-intel`; `macos-15` arm64 remains left for a later run)
+- [ ] Publish the macOS arm64 release archive (`v2.19-gos8` now publishes Linux x64, Windows x64 and macOS x64 assets; the macOS arm64 job remains pending/cancelled with an empty hash in `tools/cc65-binaries.json`, so arm64 bootstrap falls back to source)
 - [x] Bootstrap supports prebuilt archives per OS/arch, local archive and `-FromSource` fallback (verified locally; macOS arm64 falls back to source until its archive is published)
 
 ## 8. Regenerate checks, budgets and goldens
@@ -751,7 +771,7 @@ Checklist:
 - [x] Verify two consecutive `build-tasks.ps1` runs produce identical `tasks-out/*.bin` hashes
 - [x] Run `pwsh tools/verify-all.ps1 -SkipPy65 -SkipVice`
 - [x] Run `python tests/run_py65.py` / focused C py65 tests (focused C tests; full non-C suite not run)
-- [ ] Run optional VICE suites only when user asks/approves (not run)
+- [ ] Run optional VICE suites only when user asks/approves (not run; VICE quick smoke passed in Step 17 validation, full suites remain opt-in)
 
 ## 9. First-target acceptance criteria
 
@@ -1063,8 +1083,10 @@ across translation-unit boundaries.
 
 - [x] Write the whole-program/LTO design spike and choose the implementation route
 - [x] Add a fork flag/mode for whole-program compilation without changing default output
-- [ ] Implement cross-unit inlining and dead function/data elimination
-- [ ] Implement interprocedural constant propagation and string/constant pooling
+- [x] Implement dead function/data elimination (unreferenced static functions are not emitted by cc65; unreferenced static data is dropped by `--whole-program`)
+- [ ] Implement cross-unit inlining (deferred; no current multi-source C task; needs an LTO/inlining design)
+- [x] Implement string/constant pooling within a translation unit (cc65 literal pool; cross-unit pooling remains deferred)
+- [ ] Implement interprocedural constant propagation and cross-unit string/constant pooling (deferred)
 - [x] Wire the mode into `tools/cc-build.py` for task builds (opt-in first)
 - [x] Handle runtime and `gos.lib` helper sources/interfaces safely
 - [x] Verify deterministic output, map/label files and fixup derivation
@@ -1139,7 +1161,7 @@ stack traffic and zero-page/register-bank overhead.
 - [x] Profile stack/register/ZP costs on representative C tasks and record findings
 - [x] Prototype a leaf/stackless or reduced-frame function codegen path behind a flag
 - [x] Evaluate register-bank size/usage and fixed ZP impact with measured switch costs
-- [ ] Prototype argument/return convention improvements (including tail calls)
+- [ ] Prototype argument/return convention improvements (including tail calls) (Step 15 `--gos-peephole` covers wrapper tail-return and unused-frame removal; general argument/return convention and tail-call ABI work remains deferred)
 - [x] Add focused ABI regression tests and update C reference/calling docs if adopted
 - [x] Re-baseline manifest ZP layout, budgets, cycle ceilings and generated files if needed
 - [x] Run the full Section 12 validation ladder and record size/cycle deltas
@@ -1198,17 +1220,105 @@ reversible.
 
 **Milestones:**
 
-- [ ] Build a frequency-weighted list of missed optimizations from the C task code
-- [ ] Implement and measure the first high-frequency peephole pass
-- [ ] Implement strength reduction/constant folding improvements
-- [ ] Implement redundant load/store/push/pop and return-sequence passes
-- [ ] Inline selected small runtime/standard helpers in whole-program mode
-- [ ] Add regression tests for each pass and compare cycle/size deltas
-- [ ] Run the full validation ladder; keep passes behind flags until proven
-- [ ] Document accepted passes and flags in c-vs-assembly / plan notes
+- [x] Build a frequency-weighted list of missed optimizations from the C task code
+- [x] Implement and measure the first high-frequency peephole pass
+- [x] Implement strength reduction/constant folding improvements
+- [x] Implement redundant load/store/push/pop and return-sequence passes
+- [x] Inline selected small runtime/standard helpers in whole-program mode
+- [x] Add regression tests for each pass and compare cycle/size deltas (first pass; add tests with later passes)
+- [x] Run the full validation ladder; keep passes behind flags until proven (first pass: fork gos/asm/ref/err/standard/standard_err/misc/todo suites, all C builds, focused C py65 tests, verify-all.ps1 -SkipPy65 -SkipVice; fork test/val has the pre-existing float-const-convert failure; VICE not run)
+- [x] Document accepted passes and flags in c-vs-assembly / plan notes (new `docs/cc65-optimizations.md` plus links from the C guides)
 
 **Done when:** each enabled pass has a measured win, a dedicated regression
 check and no semantics or relocation regressions.
+
+**Audit and first-pass results (in progress, 2026-12-25):**
+
+Frequency-weighted findings from emitting assembly for all 28 C task sources
+with the current flags (`-O -Oi -Os -Or --register-space 16 --whole-program
+--gos-stack-opt`, before the new pass):
+
+- 848 `ldy #N; lda (c_sp),y` stack byte loads and 392 word-load tails
+  (`tax; dey; lda (c_sp),y`); 337 of those are complete inline `ldaxysp`
+  expansions (8 B vs 3 B for `jsr ldaxysp`, which costs ~10 cycles per load).
+  This is the largest single size opportunity and belongs to a deliberate
+  size-vs-cycles mode (see `--codesize 100` below).
+- 75 `+= 1` local-integer sites (`ldx #$00; lda #$01; jsr addeqysp/addeq0sp`,
+  55 + 20): a specialized `inceqysp` helper would save 4 B/site, but the new
+  archive member (+~20 B per task) outweighs the win for tasks with one site
+  (and tasks that also use generic `addeqysp`); deferred.
+- 31 `ora #$00` produced by `--gos-stack-opt`: 19 have flags overwritten before
+  use (removed by the new pass), 12 are followed by `beq` that uses the flags
+  (kept).
+- 48 `ldx #$00; txa` pairs: all have live X afterwards (int return 0 or fastcall
+  argument), so the dead-source transfer peephole does not fire on this corpus.
+- 30 `cmp #$00` after a load: the equality checks mostly rely on the carry set
+  by `cmp` on the fallthrough/branch path (16-bit unsigned compares), so they
+  are not safely removable.
+- 155 `_printf` calls, 299 `pushax`, 111 `pusha`, 77 `pusha0`, 62 `pushwysp`
+  (varargs/argument setup is the next large non-stack opportunity).
+- Building with `--codesize 100` (same source/flags) changes instruction
+  selection to out-of-line helpers and estimates about -4,994 B (-16.5%) on
+  the C task assembly, at a cycle cost (`jsr ldaxysp`, `jsr leaaxsp`, etc.);
+  evaluate as a Step 16 size-mode knob.
+
+First pass (`cc65 --gos-peephole`, fork `step15-peephole` `997200986`, off by
+default): `GosKnownCallOutputs` records known register results of the GordonOS
+stack helpers (pusha/pushax/pusha0/push0..7/pushc0..2, staxysp/stax0sp,
+ldaxysp/ldax0sp, ldeaxysp/ldeax0sp, incsp2..8, subysp, staspidx; gated on
+the flag so default output is byte-identical). The existing size/duplicate
+load passes use them (`ldy #$01` -> `iny`, `lda #$00` -> `tya`, `ldx #$FF` ->
+`dex`, dead `ldy #$00` after `staspidx`). Group 7 reruns duplicate-load,
+unused-load and transfer cleanup after the size passes and adds
+`OptGosPeephole`: remove dead `ora #$00` (`!LoadFlagsUsed`), shorten
+`ldx/ldy #imm; txa/tya` to `lda #imm` when X/Y is dead. `OptGosStackReload`
+also matches the shortened `iny` and Y=0 reload forms. `test/gos/check-peephole.py`
+adds 7 checks (all pass); `make -C test/gos`, fork `asm/ref/err/standard/
+standard_err/misc/todo/gos` suites pass; fork `test/val` still fails only
+`float-const-convert.c` (pre-existing Step 17 float issue). GordonOS: all 13
+focused C py65 tests pass on peephole-built tasks; C totals 71,360 -> 71,235 B
+(code 56,782 -> 56,657; fixups 3,677 unchanged; `stdio.lib` unchanged);
+`csprdm1` -36 B, `csprdm2` -20 B, `setpath` -11 B, `sum` -8 B, `hex` -7 B;
+cycles `hello` 112,752 -> 112,025, `csprdm1` 4,080,774 -> 4,078,252,
+`csprdm2` 804,385 -> 803,828, `cstring` -2, `cthread` +4 (layout branch page
+cross), all benchmarks unchanged. `tools/cc-build.py` and
+`tools/measure-codegen.py` accept `--gos-peephole`; no `tasks.json` entry
+opts in yet, pending the remaining Step 15 milestones and a fork release.
+`verify-all.ps1 -SkipPy65 -SkipVice` passed with the default build (budgets,
+hardening baseline, docs facts, REU layout and 42 cycle ceilings all green;
+the rebuilt REU images differed only in their embedded build timestamp and
+were restored); VICE was not run.
+
+Three further passes landed on `step15-peephole` (`435110931`, HEAD `60fb41fcc` after a README cleanup):
+`GosMulConst` emits constant `CF_CHAR`/`CF_INT` multiplies (11..255, at most
+three NAF signed digits) as shift/add/subtract sequences instead of
+`tosmula0`/`tosmulax` (removes the generic multiply helper from `csprm`,
+which shrinks 1835 -> 1785 B, 8 -> 7 code pages and 83 -> 75 fixups);
+`g_mod` folds `x % 1` and signed `x % -1` to zero; `OptGosPeephole` also
+handles `sta X; lda X` (drop load or `ora #$00`) and `OptGosFrameOpt`
+removes unused parameter frames from functions whose body never touches the
+C stack, reducing `jmp incspN` exits and letting `OptRTS`/dead-code turn
+`jsr target; rts` wrappers into `jmp target`. Under `--gos-peephole` +
+`--whole-program` + `-Os`, `stdfunc.c` gives whole-program inline paths for
+`strlen` (any pointer), `strcpy` (computed destination, constant source),
+and `memcpy`/`memset` (any pointer arguments, constant size 1..129), keeping
+argument evaluation and popping pushed arguments into pointer temporaries
+before the counted copy/fill loop. `test/gos/check-peephole.py` now has 16
+checks including sim65 runtime checks for multiply/modulo, memory/string
+inlining and wrapper/ignored-argument frames; all pass (plus existing
+`test/gos`, `asm`, `ref`, `err`, `standard`, `standard_err`, `misc`, `todo`;
+`test/val` still has the pre-existing `float-const-convert.c` failure from
+Step 17). Final measured results with `--gos-peephole --whole-program` on the
+C tasks: totals 71,122 B binary / 56,566 code / 3,666 fixups (`csprm` -50 B,
+`csprdm1` -36, `hello` -33, `csprdm2` -20, `cspr`/`setpath` -11 each);
+cycles `hello` 112,752 -> 111,928, `csprdm1` 4,080,774 -> 4,078,249,
+`csprdm2` 804,385 -> 803,825, `cstring` -2, `cthread` +4 (layout), and
+benchmarks `bench_calls` 185,573 -> 185,091, `bench_ctrl` 384,093 ->
+374,724, `bench_int` 2,390,248 -> 2,373,806, `bench_mem` 69,879 -> 46,435,
+`bench_long` unchanged. All 13 focused C py65 tests pass on peephole-built
+tasks; default output with the flag off was rechecked byte-identical to the
+pre-Step-15 compiler across all 28 task sources. No `tasks.json` entry opts
+in yet, so pinned `v2.19-gos7` builds and gates are unchanged.
 
 ## 16. Page-aware code/data layout and final optimisation validation
 
@@ -1237,13 +1347,70 @@ integration and prepare the fork for regular use.
 
 **Milestones:**
 
-- [ ] Measure page waste and evaluate layout/ordering improvements
-- [ ] Implement/validate page-aware layout changes in cc65/ld65 if worthwhile
-- [ ] Decide default vs opt-in optimizer flags and update cc65 build options
-- [ ] Update docs, generated facts, baselines, goldens, REU images and release metadata
-- [ ] Rebuild prebuilt Linux/Windows (and macOS when published) archives if the fork commit advances
-- [ ] Run full validation matrix and record final baseline deltas and limitations
-- [ ] Review/commit the fork and GordonOS integration as a releasable step
+- [x] Measure page waste and evaluate layout/ordering improvements
+- [x] Implement/validate page-aware layout changes in cc65/ld65 if worthwhile (evaluated: no reordering/alignment gain possible; targeted byte/page peepholes implemented instead)
+- [x] Decide default vs opt-in optimizer flags and update cc65 build options (`gos-peephole` enabled for all 29 C entries)
+- [x] Update docs, generated facts, baselines, goldens, REU images and release metadata
+- [x] Rebuild prebuilt Linux/Windows (and macOS when published) archives if the fork commit advances (`v2.19-gos8`: Linux x64, Windows x64, macOS x64 published; macOS arm64 pending)
+- [x] Run full validation matrix and record final baseline deltas and limitations (verify-all, full non-Prolog py65, focused C py65, reproducibility, smoke/REU/cycles; VICE remains opt-in/unrun)
+- [x] Review/commit the fork and GordonOS integration as a releasable step (fork merged/released as `v2.19-gos8`; GordonOS commit on local unpushed branch `cc65-step15`)
+
+**Results (Step 16):**
+
+- **Page-waste audit:** before Step 16 the 28 C tasks used 235 code pages
+  (code bytes 56,782) with 3,378 B of last-page headroom; to drop a page a task
+  must save `code_bytes mod 256` bytes (for example `setpath` 13 B before
+  `gos-peephole`, `cfs` 18 B, `csprm` 43 B, `alias` 52 B). Every segment in
+  `cfg/gos.cfg` has alignment 1 and the GOS body is contiguous including
+  zero-filled BSS, so function/segment ordering, hot/cold splitting or page
+  padding cannot change `ceil(code_size/256)`; only byte reductions that cross
+  a boundary save pages. This is recorded as the reason no ld65 per-function
+  segment granularity or compiler layout hint was added.
+- **Page-targeted passes:** `OptGosLocalHelpers` replaces repeated zero-int
+  and `+= 1` local idioms with `zero2sp`/`inceqysp`/`inceq0sp` calls when a
+  function has enough sites; `OptGosPointerStore` turns immediate pointer
+  stores into `lda/ldx/ldy + jsr staxysp` when the original A/X/NZ results are
+  dead. `libsrc/runtime/zero2sp.s` and `inceqsp.s` were added to `gos.lib`
+  (now 402 members, 861,678 B) with `codeinfo.c` contracts and sim65 runtime
+  tests.
+- **Combined `--gos-peephole` result (now default):** C tasks 71,360 ->
+  70,989 B (-371), code 56,782 -> 56,363 B (-419), fixups 3,677 -> 3,701
+  (+24); code pages 235 -> 231 (-4: `csprm` 8->7, `alias` 18->17, `cfs`
+  14->13, `setpath` 26->25) and 4 live pool pages saved (`csprm` 21->20,
+  `alias` 35->34, `cfs` 31->30, `setpath` 56->55). Largest task reductions:
+  `alias` -96 B, `setpath` -81 B, `csprm` -53 B, `csprdm1` -36 B, `hello`
+  -33 B, `cfs` -24 B. Cycles: `hello` 112,752 -> 111,928 (-824), `csprdm1`
+  4,080,774 -> 4,078,249 (-2,525), `csprdm2` 804,385 -> 803,825 (-560),
+  `cstring` 104,041 -> 104,039, `cthread` 20,685 -> 20,689 (+4 layout),
+  `grep` 8,024 -> 8,023, `setpath` 8,721 -> 8,722 (+1 layout); benchmarks
+  `bench_calls` 185,573 -> 185,091, `bench_ctrl` 384,093 -> 374,724,
+  `bench_int` 2,390,248 -> 2,373,806, `bench_mem` 69,879 -> 46,435,
+  `bench_long` unchanged.
+- **Release and integration:** fork PR #2 merged into `main` at `a2e4da4bf`,
+  tagged `v2.19-gos8`; Linux x64, Windows x64 and macOS x64 archives
+  published and hashed in `tools/cc65-binaries.json` (macOS arm64 pending);
+  CI source/cache pins, bootstrap/check-toolchain/report-sizes/gen-doc-facts
+  labels, docs, NOTICE/CHANGELOG and `tools/tasks.json` updated;
+  `tools/codegen-baseline.json` (benchmarks now follow default `ccOpt`),
+  `tools/hardening-baseline.json`, generated `docs/c.md` facts, smoke golden
+  check and both tracked REU images refreshed. `docs/cc65-optimizations.md`
+  explains the optimizer and option usage and links from the C guides.
+- **Validation:** fork `test/gos` passes 18/18 (including sim65 runtime
+  checks) and the retained suites pass (`test/val` has the pre-existing
+  `float-const-convert.c` failure); all 13 focused C py65 tests pass;
+  `verify-all.ps1 -SkipPy65 -SkipVice` passes (42 cycle ceilings, smoke
+  goldens, REU layout/identity, budgets, docs facts, generated tree);
+  the full non-Prolog py65 suite (60 tests: 59 run, `diff_relocated` skipped without `--base`) passes; two consecutive
+  `build-tasks.ps1` runs produce identical `tasks-out/*.bin` hashes;
+  `measure-codegen.py` reports no size or cycle regressions against the
+  refreshed baseline; VICE suites remain opt-in and were not run.
+- **Remaining limitations:** page count still rounds each task's contiguous
+  body up to 256 B (3338 B of last-page headroom remains across the 28 tasks;
+  ordering/alignment cannot reduce it); `--codesize 100` remains a
+  size-versus-cycles experiment rather than a default; cross-unit
+  inlining/LTO, interprocedural constant propagation, general tail-call/ABI
+  changes, macOS arm64 release asset and optional float follow-ups remain
+  deferred.
 
 **Done when:** the optimized fork is reproducible, documented, passes the full
 validation matrix, and its size/cycle gains are recorded against the V2.19 and
