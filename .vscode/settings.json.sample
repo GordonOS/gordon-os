@@ -50,7 +50,7 @@
 
     // GordonOS cc65 toolchain INSTALL DIRECTORY — the folder holding bin/cl65
     // (or bin/cl65.exe) and bin/ca65 (the C toolchain for the `lang: "c"`
-    // tasks; release v2.19-gos6, binaries report Git d8260a3a6). Prebuilt Linux x64 and Windows x64 archives
+    // tasks; release v2.19-gos7, binaries report Git d8260a3a6). Prebuilt Linux x64 and Windows x64 archives
     // are supplied (the release workflow also builds macOS x64/arm64): run
     // tools/bootstrap-toolchain.ps1 to download the pinned one into .tools/cc65
     // (no fork clone or host compiler needed; -FromSource builds the source

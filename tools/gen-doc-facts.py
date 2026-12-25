@@ -292,7 +292,7 @@ def main():
     tc = rep.get("toolchain", {})
     if tc and not tc.get("canonical"):
         print("gen-doc-facts: note: this report is labelled non-canonical "
-              "(not the pinned GordonOS cc65 fork v2.19-gos6 / KickAssembler 5.25)")
+              "(not the pinned GordonOS cc65 fork v2.19-gos7 / KickAssembler 5.25)")
     facts = facts_from(rep)
     changed = []
     problems = []

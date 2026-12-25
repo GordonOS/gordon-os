@@ -9,7 +9,7 @@ mode, Step 14 reduced-fastcall-stack mode and Step 17 native C float/double
 passes are now selected per task through `tools/tasks.json` `ccOpt` (all 29 C
 entries use `whole-program`, `gos-stack-opt`). Cross-unit inlining/LTO IR/
 interprocedural constant propagation and full stackless/tail-call ABI work are
-deferred until needed. The latest prebuilt toolchain release is `v2.19-gos6`
+deferred until needed. The latest prebuilt toolchain release is `v2.19-gos7`
 (Linux x64, Windows x64 and macOS x64; macOS arm64 left for now). Setup, strip (Section 4),
 `gos` target config
 (Section 5.2), `cc-build.py` switch (Section 6.3), runtime/ABI checks
@@ -582,7 +582,7 @@ filling the manifest SHA-256 values awaits approval.
 
 - [x] Push the fork release workflow, tag `v2.19-gos1`, publish the prebuilt Linux x64 and Windows x64 archives and fill `tools/cc65-binaries.json` hashes
 - [x] Windows x64 and Linux x64 release archives verified/extracted; bootstrap prebuilt download tested locally
-- [ ] Publish the macOS arm64 release archive (macOS x64 `v2.19-gos6` is published from `macos-15-intel`; `macos-15` arm64 remains left for a later run)
+- [ ] Publish the macOS arm64 release archive (macOS x64 `v2.19-gos7` is published from `macos-15-intel`; `macos-15` arm64 remains left for a later run)
 - [x] Bootstrap supports prebuilt archives per OS/arch, local archive and `-FromSource` fallback (verified locally; macOS arm64 falls back to source until its archive is published)
 
 ## 8. Regenerate checks, budgets and goldens
@@ -740,20 +740,20 @@ are refused, missing metadata is refused). `--three-link`, `derive_fixups`,
 `NotRelocatable`, `linker_config`, `overlay_config`, `body_length` and
 `task_bytes` are removed.
 
-**Release/CI pin:** fork `strip-toolchain` was pushed through `0ec87830d`
+**Release/CI pin:** fork `strip-toolchain` was pushed through `b37fbc255`
 (Step 14 stack-opt commit; earlier `4a5006bb4` whole-program, `7dffb7d07`
 dasm cleanup, `3cfa37653` Step 11, `7a2c2dcfe` overlays, `1c3559a31` release
 workflow and `b1b262d29` GOS writer). Releases `v2.19-gos2` through
-`v2.19-gos4` covered the base, overlays and owned `gos.lib`; `v2.19-gos6`
+`v2.19-gos4` covered the base, overlays and owned `gos.lib`; `v2.19-gos7`
 adds the whole-program and `gos-stack-opt` compiler modes. Linux x64, Windows x64 and macOS x64
-archives are published for `v2.19-gos6`; the macOS arm64 job is still queued, so
+archives are published for `v2.19-gos7`; both macOS jobs are still queued, so
 the manifest keeps its hash empty.
-`tools/cc65-binaries.json` pins tag `v2.19-gos6`, source commit
-`0ec87830d1e6d4293724c3c28888645f12e6abd4`, source archive SHA-256
-`f04567c4fa4e...` and the Linux/Windows/macOS x64 asset hashes (`c67dc8...` /
-`05f7be...` / `df3955...`); the released Linux toolchain reports `V2.19 - Git d8260a3a6`
+`tools/cc65-binaries.json` pins tag `v2.19-gos7`, source commit
+`b37fbc2556e3a08dbdd2e9651e5f0137656263f4`, source archive SHA-256
+`09539f254d21...` and the Linux/Windows/macOS x64 asset hashes (`0d1749...` /
+`7a6f27...` / macOS x64 pending); the released Linux toolchain reports `V2.19 - Git d8260a3a6`
 (the source `VERSION` file) and supports both new options. The three CI
-workflows fetch the `0ec87830d` source archive with its new SHA-256 and cache
+workflows fetch the `b37fbc255` source archive with its new SHA-256 and cache
 key. Per-task `ccOpt` in `tools/tasks.json` drives the default C build; all 29
 C entries use `["whole-program", "gos-stack-opt"]`, reducing total C binaries
 from 70,078 B to 69,680 B (-398 B; code 55,362 B, fixups unchanged) with
@@ -1150,7 +1150,7 @@ master-fork baselines.
 
 ## 17. Native C `float`/`double` support using `fp.lib` (deferred feature)
 
-**Status:** implemented and released in `v2.19-gos6` (see Implementation results
+**Status:** implemented and released in `v2.19-gos7` (see Implementation results
 below). Originally deferred until after sections 11, 12 and 14 established the
 helper ABI and measurement/calling-convention base.
 
@@ -1246,9 +1246,9 @@ calls, for a documented C subset using the EhBASIC floating-point format.
   `src/clib/fp.s` and `src/clib/fpstr.s` and their `cc-build.py` entries; docs
   (`c.md`, `c-reference.md`, `lib-fp.md`, `limitations.md`, `c-vs-assembly.md`) and fork
   `README.md`/`NOTICE` updated.
-- Release and pins: fork `strip-toolchain` pushed at `0ec87830d` and **`v2.19-gos6`**
-  published (Linux x64, Windows x64, macOS x64; macOS arm64 left queued); source archive
-  `f04567c4...`, assets `c67dc8...` / `05f7be...` / `df3955...` pinned in
+- Release and pins: fork `strip-toolchain` pushed at `b37fbc255` and **`v2.19-gos7`**
+  published (Linux x64, Windows x64; macOS x64/arm64 left queued); source archive
+  `09539f25...`, assets `0d1749...` / `7a6f27...` / macOS x64 pending pinned in
   `tools/cc65-binaries.json`, CI workflows and docs.
 - Measurements and decisions: `tools/codegen-baseline.json` was deliberately
   re-baselined for the intended `cfp` growth (2,873 -> 4,553 B, 9 -> 15 code pages,
