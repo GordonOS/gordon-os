@@ -9,7 +9,52 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-fifth preview.
+Latest release: `v1.2pr` — the twenty-sixth preview.
+
+---
+
+## v1.2pr — 2026-12-25 (preview release 26)
+
+cc65GordonOS `v2.19-gos8` and the Step 16 optimizer/layout pass: the fork's
+`--gos-peephole` group is now enabled for all 29 C manifest entries. `ver`
+still prints `v1.2pr`, `TASK_ABI` is still **9**, kernel free space is **167 B
+across 34 pockets**, and the 28 C task binaries total **70,989 B** (56,363 code,
+3,701 fixups; 231 code pages, 4 fewer live pool pages).
+
+**Fork and compiler**
+
+- Released `cc65GordonOS` `v2.19-gos8` (commit `a2e4da4bf`, binaries report
+  `V2.19 - Git d8260a3a6`) with prebuilt Linux x64, Windows x64 and macOS x64
+  archives (macOS arm64 remains unbuilt/fallback); updated
+  `tools/cc65-binaries.json`, CI source pins, bootstrap, toolchain checks and
+  docs. `gos.lib` now has 402 members (861,678 B), adding `zero2sp` and
+  `inceqsp`.
+- Added the `--gos-peephole` optimizer group: helper register-result tracking,
+  late duplicate/unused/transfer/store cleanup, dead `ora #$00`, store-load,
+  dead-transfer, constant multiply NAF strength reduction and `% +/-1`
+  folding, whole-program `strlen`/`strcpy`/`memcpy`/`memset` inlining, unused
+  parameter-frame/wrapper tail-return cleanup, local zero-init/`+= 1` helper
+  calls (`zero2sp`, `inceqysp`, `inceq0sp`) and immediate pointer stack stores
+  via `staxysp`.
+- Page-aware layout measurement showed all segments are alignment-1 and
+  contiguous (including zero-filled BSS), so reordering/alignment cannot lower
+  `ceil(code_size/256)`; targeted byte reduction crossed four page boundaries:
+  `csprm` 8 -> 7 code pages, `alias` 18 -> 17, `cfs` 14 -> 13 and `setpath`
+  26 -> 25 (4 live pool pages saved). Largest task reductions: `alias` -96 B,
+  `setpath` -81 B, `csprm` -53 B, `csprdm1` -36 B, `hello` -33 B, `cfs`
+  -24 B. Cycles improve in `hello` (-824) and `csprdm1` (-2,525); synthetic
+  benchmarks also improve (`bench_calls` -482, `bench_ctrl` -9,369, `bench_int`
+  -16,442, `bench_mem` -23,444; `bench_long` unchanged).
+- Added the `docs/cc65-optimizations.md` guide (linked from `c.md`,
+  `c-reference.md`, `c-vs-assembly.md` and the README docs table); refreshed
+  `tools/codegen-baseline.json`, `tools/hardening-baseline.json`, generated doc
+  facts, `tools/measure-codegen.py` (benchmarks follow default `ccOpt`),
+  the smoke golden and both REU images.
+- Validation: fork `test/gos` passes 18/18 peephole checks (including sim65
+  runtime tests) and the other retained suites pass (`test/val` retains the
+  pre-existing `float-const-convert.c` failure from native float); all 13
+  focused C py65 tests pass on the new default build; verify-all (non-VICE)
+  and the broader non-Prolog py65 suite pass; VICE suites remain opt-in.
 
 ---
 
@@ -1442,6 +1487,7 @@ so the tag and the banner agree.
 | `v1.2-preview-20` | 2026-12-23 | Roadmap phases 0-3: `crash`/`poolchk` diagnostics; `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities; shell `pool`/`fsinfo`/`alias` moved to `.com`, `shell.cfg` alias scanning with no four-entry limit, `ls`/`lsh`/`ll` defaults, `alias.com`, `runbatch` `$1`/`$2`, `docs/shell.md`, Prolog out-of-memory message, refreshed VICE goldens; `ver` prints `v1.2pr` |
 | `v1.2-preview-21` | 2026-12-24 | REU filesystem directories: format v2 (`DIR`, parents, version 2), `dir.lib`, `mkdir`/`rmdir`/`cd`/`pwd`/`setpath`, `.`/`..`, `path.cfg`; path operands for shell commands; seeded folders `/gordonos`-`/docs`; BASIC `/basic` and task-cwd saves; Prolog `.pl` transfer conversion; folder-aware `reufs.py`/`reufs-gui.py`; C directory bindings; `edit` limit/cascade fixes; `ver` prints `v1.2pr` |
 | `v1.2-preview-22` | 2026-12-24 | Dual-format ASCII/screen-code text in `edit` (second-arg ASCII mode), `type`, `more`, `manual`, `grep` and `wc`; `hex` 8-byte/39-column paged output; RUN/STOP stopping `dir`, `type` and `hex`; C runtime `waitkey.s` ring helpers; `shell.cfg` space-padded; updated docs/tests/baseline and REU images; `ver` prints `v1.2pr` |
+| `v1.2-preview-24` | 2026-12-25 | cc65GordonOS `v2.19-gos8` and Step 16: `--gos-peephole` enabled for all 29 C entries, helper result tracking, strength reduction/inlining/frame/local-helper/pointer-store passes, 4 code pages and 4 live pool pages saved, C tasks 70,989 B / 56,363 code / 3,701 fixups, macOS x64 toolchain asset added, `docs/cc65-optimizations.md`, refreshed baselines/goldens/REU images; `ver` prints `v1.2pr` |
 | `v1.2-preview-23` | 2026-12-25 | cc65GordonOS `v2.19-gos7` integration: stripped fork `gos` target, direct `ld65` GOS output, per-task `ccOpt` (`whole-program`, `gos-stack-opt`), owned `gos.lib` pruning, native C `float`/`double` + `<math.h>` + task-local `%f`, `cfp` migration and removal of `gos_float`/`gos_fp_*`, broad measurement baseline and REU image refresh; `ver` prints `v1.2pr` |
 
 Before `v1.0-beta` the project carried no tags.

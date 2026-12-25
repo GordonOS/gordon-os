@@ -519,11 +519,11 @@
   },
   "c_tasks": {
     "alias": {
-      "binary_bytes": 5150,
-      "code_bytes": 4404,
-      "code_pages": 18,
-      "fixups": 244,
-      "live_pages": 35
+      "binary_bytes": 5058,
+      "code_bytes": 4308,
+      "code_pages": 17,
+      "fixups": 246,
+      "live_pages": 34
     },
     "cfp": {
       "binary_bytes": 4553,
@@ -533,11 +533,11 @@
       "live_pages": 30
     },
     "cfs": {
-      "binary_bytes": 4172,
-      "code_bytes": 3346,
-      "code_pages": 14,
-      "fixups": 284,
-      "live_pages": 31
+      "binary_bytes": 4176,
+      "code_bytes": 3322,
+      "code_pages": 13,
+      "fixups": 298,
+      "live_pages": 30
     },
     "cgets": {
       "binary_bytes": 1408,
@@ -547,10 +547,10 @@
       "live_pages": 11
     },
     "cgfx": {
-      "binary_bytes": 1590,
-      "code_bytes": 1164,
+      "binary_bytes": 1587,
+      "code_bytes": 1159,
       "code_pages": 5,
-      "fixups": 84,
+      "fixups": 85,
       "live_pages": 36
     },
     "cipc": {
@@ -568,15 +568,15 @@
       "live_pages": 10
     },
     "cmouse": {
-      "binary_bytes": 982,
-      "code_bytes": 638,
+      "binary_bytes": 981,
+      "code_bytes": 637,
       "code_pages": 3,
       "fixups": 43,
       "live_pages": 11
     },
     "covl": {
-      "binary_bytes": 1951,
-      "code_bytes": 1509,
+      "binary_bytes": 1946,
+      "code_bytes": 1504,
       "code_pages": 6,
       "fixups": 92,
       "live_pages": 18
@@ -589,50 +589,50 @@
       "live_pages": 9
     },
     "csid": {
-      "binary_bytes": 1485,
-      "code_bytes": 1135,
+      "binary_bytes": 1484,
+      "code_bytes": 1130,
       "code_pages": 5,
-      "fixups": 46,
+      "fixups": 48,
       "live_pages": 29
     },
     "cspr": {
-      "binary_bytes": 1578,
-      "code_bytes": 1202,
+      "binary_bytes": 1567,
+      "code_bytes": 1191,
       "code_pages": 5,
       "fixups": 59,
       "live_pages": 12
     },
     "csprdm1": {
-      "binary_bytes": 3749,
-      "code_bytes": 2949,
+      "binary_bytes": 3713,
+      "code_bytes": 2913,
       "code_pages": 12,
       "fixups": 271,
       "live_pages": 19
     },
     "csprdm2": {
-      "binary_bytes": 2912,
-      "code_bytes": 2274,
+      "binary_bytes": 2892,
+      "code_bytes": 2254,
       "code_pages": 9,
       "fixups": 190,
       "live_pages": 16
     },
     "csprm": {
-      "binary_bytes": 2259,
-      "code_bytes": 1835,
-      "code_pages": 8,
-      "fixups": 83,
-      "live_pages": 21
+      "binary_bytes": 2192,
+      "code_bytes": 1782,
+      "code_pages": 7,
+      "fixups": 76,
+      "live_pages": 20
     },
     "cstring": {
-      "binary_bytes": 1971,
-      "code_bytes": 1499,
+      "binary_bytes": 1967,
+      "code_bytes": 1495,
       "code_pages": 6,
       "fixups": 107,
       "live_pages": 18
     },
     "cthread": {
-      "binary_bytes": 1893,
-      "code_bytes": 1455,
+      "binary_bytes": 1892,
+      "code_bytes": 1454,
       "code_pages": 6,
       "fixups": 90,
       "live_pages": 13
@@ -652,73 +652,73 @@
       "live_pages": 9
     },
     "cvol": {
-      "binary_bytes": 1097,
-      "code_bytes": 739,
+      "binary_bytes": 1095,
+      "code_bytes": 737,
       "code_pages": 3,
       "fixups": 50,
       "live_pages": 10
     },
     "grep": {
-      "binary_bytes": 3720,
-      "code_bytes": 3136,
+      "binary_bytes": 3716,
+      "code_bytes": 3130,
       "code_pages": 13,
-      "fixups": 163,
+      "fixups": 164,
       "live_pages": 35
     },
     "hello": {
-      "binary_bytes": 1484,
-      "code_bytes": 1082,
+      "binary_bytes": 1445,
+      "code_bytes": 1049,
       "code_pages": 5,
-      "fixups": 72,
+      "fixups": 69,
       "live_pages": 12
     },
     "hex": {
-      "binary_bytes": 4613,
-      "code_bytes": 3931,
+      "binary_bytes": 4608,
+      "code_bytes": 3920,
       "code_pages": 16,
-      "fixups": 212,
+      "fixups": 215,
       "live_pages": 38
     },
     "manual": {
-      "binary_bytes": 3047,
-      "code_bytes": 2517,
+      "binary_bytes": 3043,
+      "code_bytes": 2513,
       "code_pages": 10,
       "fixups": 136,
       "live_pages": 32
     },
     "more": {
-      "binary_bytes": 3115,
-      "code_bytes": 2583,
+      "binary_bytes": 3111,
+      "code_bytes": 2579,
       "code_pages": 11,
       "fixups": 137,
       "live_pages": 33
     },
     "setpath": {
-      "binary_bytes": 7521,
-      "code_bytes": 6413,
-      "code_pages": 26,
-      "fixups": 425,
-      "live_pages": 56
+      "binary_bytes": 7458,
+      "code_bytes": 6332,
+      "code_pages": 25,
+      "fixups": 434,
+      "live_pages": 55
     },
     "sum": {
-      "binary_bytes": 3321,
-      "code_bytes": 2783,
+      "binary_bytes": 3312,
+      "code_bytes": 2770,
       "code_pages": 11,
-      "fixups": 140,
+      "fixups": 142,
       "live_pages": 33
     },
     "wc": {
-      "binary_bytes": 3149,
-      "code_bytes": 2621,
+      "binary_bytes": 3145,
+      "code_bytes": 2617,
       "code_pages": 11,
       "fixups": 135,
       "live_pages": 33
     }
   },
   "c_totals": {
-    "binary_bytes": 71360,
-    "code_bytes": 56782,
-    "fixups": 3677,
+    "binary_bytes": 70989,
+    "code_bytes": 56363,
+    "fixups": 3701,
     "task_count": 28
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",

@@ -152,6 +152,14 @@ def run_cycles(cc65_dir=None, whole_program=False, gos_stack_opt=False, gos_peep
         except Exception as exc:
             skipped[name] = str(exc).split("\n", 1)[0][:160]
 
+    # Benchmarks use the same default per-task compiler options as ordinary C
+    # manifest entries (minus build-only options such as float-printf).
+    bench_opts = []
+    for t in manifest:
+        if t.get("kind") != "lib" and t.get("ccOpt"):
+            bench_opts = [o for o in t["ccOpt"] if o != "float-printf"]
+            break
+
     benchmarks = {}
     created = []
     try:
@@ -168,6 +176,7 @@ def run_cycles(cc65_dir=None, whole_program=False, gos_stack_opt=False, gos_peep
                 "dataSize": 128,
                 "zpBase": "$02",
                 "zpLen": "$50",
+                "ccOpt": list(bench_opts),
             }
             with quiet():
                 rc = cb.build_one(t, cc65, False, False)

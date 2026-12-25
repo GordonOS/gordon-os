@@ -84,10 +84,12 @@ this guide.
   dead-code and branch simplification, local rewriting and so on. `-Oi` is the same as
   `-O --codesize 200`: it allows the compiler to inline more small functions and helper
   snippets, accepting code growth. `-Os` inlines some standard library functions. The
-  GordonOS fork adds two opt-in passes exposed through per-task `ccOpt` in
-  `tools/tasks.json`: `whole-program` removes unreferenced static data (BSS and
-  initialized DATA/RODATA) from the translation unit, and `gos-stack-opt` replaces
-  redundant fastcall-parameter stack reloads after `pusha`/`pushax` with `ora #$00`.
+  GordonOS fork adds passes exposed through per-task `ccOpt` in `tools/tasks.json`:
+  `whole-program` removes unreferenced static data (BSS and initialized DATA/RODATA)
+  from the translation unit, `gos-stack-opt` replaces redundant fastcall-parameter
+  stack reloads after `pusha`/`pushax` with `ora #$00`, and `gos-peephole` enables the
+  fork's helper result tracking, peepholes, constant-multiply strength reduction,
+  whole-program standard-helper inlining and local/frame cleanup.
   There is still no cross-unit inlining, LTO IR, interprocedural constant propagation,
   or automatic loop unrolling/vectorisation; calls to other `.c` files and shared
   libraries remain calls.
@@ -126,7 +128,7 @@ actually tight:
 
 | Kind of code | What usually limits it | Best first moves | When to use assembly |
 |---|---|---|---|
-| One-shot commands and small tools (`hello`, `cgets`, `cfs`, `time`) | code pages, pool pages, startup cost; clarity | keep the per-task `ccOpt` defaults (`whole-program`, `gos-stack-opt`); use the runtime; do not pull in libraries you do not call | almost never — C is smaller in development time and the runtime already exists |
+| One-shot commands and small tools (`hello`, `cgets`, `cfs`, `time`) | code pages, pool pages, startup cost; clarity | keep the per-task `ccOpt` defaults (`whole-program`, `gos-stack-opt`, `gos-peephole`); use the runtime; do not pull in libraries you do not call | almost never — C is smaller in development time and the runtime already exists |
 | Text and `printf`-heavy programs (`cstring`) | kernel screen output and the shared formatter, not C logic | batch writes; avoid formatting per cell; use `puts`/buffer formatters where possible | the shared formatter itself is already hand-written assembly |
 | Per-frame animation and games (`csprdm2`, `cgfx`, `cspr`, `gortris`) | the 19,656-cycle frame budget | keep the update in one function; register hot locals; 8-bit fixed-point math; compact loops; one kernel call per object; leave `gos-stack-opt` on | extract the hottest inner loop if it still misses the frame after structural tuning |
 | Tight numeric or collision loops | cycles per element, helper calls, array reloads | parallel `unsigned char` arrays; byte carry arithmetic; cached locals; table lookups; no function calls inside the element loop; check `measure-codegen.py` and `gos-stack-opt` | usually the first candidate for a hand-written 6502 routine |
@@ -152,7 +154,7 @@ all go through `tools/cc-build.py`, so they all use the same flags:
 All current C entries use:
 
 ```json
-"ccOpt": ["whole-program", "gos-stack-opt"]
+"ccOpt": ["whole-program", "gos-stack-opt", "gos-peephole"]
 ```
 
 - `-O -Oi -Os` runs the optimizer, allows more inlining and inlines some standard
@@ -165,16 +167,19 @@ All current C entries use:
 - `gos-stack-opt` (`cc65 --gos-stack-opt`) removes redundant fastcall parameter reloads
   after `pusha`/`pushax`, preserving A/X/Y and flags. It shrinks 12 tasks by 78 B in
   total and saves cycles in `hello` (-1,208), `csprdm1` (-7,181) and `csprdm2` (-167).
-- `gos-peephole` (`cc65 --gos-peephole`) is the fork's opt-in Step 15 optimiser group
-  (helper result tracking, dead/transfer/store-load peepholes, constant multiply
-  strength reduction, whole-program standard-helper inlining and unused-frame return
-  cleanup). It is off by default and needs a fork build that contains it; see
+- `gos-peephole` (`cc65 --gos-peephole`) enables the fork's optimiser group (helper
+  result tracking, dead/transfer/store-load peepholes, constant multiply strength
+  reduction and modulo folding, whole-program standard-helper inlining, unused-frame
+  return cleanup, local initialisation helpers and pointer stack stores). It is off by
+  default in the compiler and enabled for all C entries since release `v2.19-gos8`; see
   [cc65-optimizations.md](cc65-optimizations.md) for details and measurements.
-- Combined, the per-task options reduce the 28 C task binaries from 70,078 B to
-  69,680 B (-398 B) with no fixup, page, cycle or behaviour regressions; tasks that do
-  not match a pattern produce identical code. CLI switches `--whole-program` and
-  `--gos-stack-opt` force-add an option for experiments; unknown `ccOpt` names fail
-  the build.
+- Combined, the default options (with `cfp`'s task-local `float-printf` formatter) give
+  28 C task binaries totaling 70,989 B / 56,363 code bytes / 3,701 fixups, 231 code
+  pages (4 fewer than the pre-`gos-peephole` build) and 4 fewer live pool pages; the
+  `gos-peephole` pass alone accounts for 70,989 B from 71,360 B and the four-page drop
+  in `csprm`, `alias`, `cfs` and `setpath`. CLI switches `--whole-program`,
+  `--gos-stack-opt` and `--gos-peephole` force-add an option for experiments; unknown
+  `ccOpt` names fail the build.
 - [`src/clib/zeropage.s`](../src/clib/zeropage.s) supplies the fixed ZP layout with a
   16-byte `regbank`. cc65's runtime sources reserve only six bytes, so without this
   module the compiler would use addresses the linker had not reserved. `zeropage.s`
@@ -187,8 +192,8 @@ All current C entries use:
   library. The task window (`zpBase`/`zpLen`, usually `$02/$50`, 80 bytes) must cover
   that block and the linked libraries' fixed ranges; task-private `ZEROPAGE` sits in a
   free run inside the window. Do not raise `--register-space` without updating the fixed
-  layout and the window. Neither `whole-program` nor `gos-stack-opt` changes the fixed
-  ZP layout, regbank, stack pointer or library ABI.
+  layout and the window. None of `whole-program`, `gos-stack-opt` or `gos-peephole`
+  changes the fixed ZP layout, regbank, stack pointer or library ABI.
 
 `python tools/measure-codegen.py` is the broad regression check for compiler changes:
 it rebuilds every C entry with `cc-build.py`, compares all C task/`stdio.lib` sizes and
@@ -209,7 +214,8 @@ and only used after behaviour is confirmed equal.
    tight: frame cycles, pool pages, code size, ZP or stack.
 3. **Use the standard flags and per-task options, then check the runtime footprint.**
    The base flags are in `tools/cc-build.py`; `tools/tasks.json` `ccOpt` selects the
-   fork's per-task passes (currently `whole-program` and `gos-stack-opt`).
+   fork's per-task passes (currently `whole-program`, `gos-stack-opt` and
+   `gos-peephole`).
    `tools/check-pool-budget.ps1` reports code pages and live pool pages; `--keep` leaves
    the linker maps so you can see where code and ZP went. Add a new option name to
    `cc-build.py`'s allowlist before using it in `ccOpt`.
@@ -246,10 +252,11 @@ over 120 frames (checked by `tests/py65/c_sprdem.py`).
 | Task | Source | Code bytes | Code pages | Live pool pages | Cycles / 120 frames | Cycles / frame | Relative to `sprdemo` |
 |---|---|---|---|---|---|---|---|
 | `sprdemo` | assembly (`sprdemo.inc`) | 985 | 4 | 5 (4 + `sprite.lib`) | 442,538 | 3,688 | 1.00x |
-| `csprdm1` | C, straight layout (`csprdm1.c`) | 2,949 | 12 | 19 (12 + `sprite.lib` + `stdio.lib`) | 4,080,774 | 34,006 | 9.22x |
-| `csprdm2` | C, tuned (`csprdm2.c`) | 2,274 | 9 | 16 (9 + `sprite.lib` + `stdio.lib`) | 804,385 | 6,703 | 1.82x |
+| `csprdm1` | C, straight layout (`csprdm1.c`) | 2,913 | 12 | 19 (12 + `sprite.lib` + `stdio.lib`) | 4,078,249 | 33,985 | 9.22x |
+| `csprdm2` | C, tuned (`csprdm2.c`) | 2,254 | 9 | 16 (9 + `sprite.lib` + `stdio.lib`) | 803,825 | 6,699 | 1.82x |
 
-These numbers use the current per-task `ccOpt` (`whole-program`, `gos-stack-opt`) and
+These numbers use the current per-task `ccOpt` (`whole-program`, `gos-stack-opt`,
+`gos-peephole`) and
 the Section 12 measurement harness. On the PAL machine a displayed frame is 312 raster
 lines × 63 cycles = **19,656 cycles**. That makes the speed result a frame-budget
 question, not just a ratio:
@@ -261,8 +268,8 @@ question, not just a ratio:
   displayed frame and it advances on alternate frames — the "half speed" effect seen at
   the keyboard.
 
-`csprdm2` is **5.07x faster** than `csprdm1` and **675 B / 3 code pages smaller**, at
-1.82x the assembly demo's cycle count and 2.31x its code size. The tuned C version is
+`csprdm2` is **5.07x faster** than `csprdm1` and **659 B / 3 code pages smaller**, at
+1.82x the assembly demo's cycle count and 2.29x its code size. The tuned C version is
 large enough to see the assembly cost of the language, but small and fast enough to hit
 the frame rate comfortably. The C figures are with the default per-task flags; without
 them the same code is slightly larger and slower (for example `csprdm1` was 2,965 B /

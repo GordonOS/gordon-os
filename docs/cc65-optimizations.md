@@ -40,7 +40,7 @@ cycle count by a few cycles without changing the instruction sequence).
 plus the per-entry `ccOpt` list in `tools/tasks.json`. All current C entries use:
 
 ```json
-"ccOpt": ["whole-program", "gos-stack-opt"]
+"ccOpt": ["whole-program", "gos-stack-opt", "gos-peephole"]
 ```
 
 The shared flags are not arbitrary; the GordonOS runtime and ABI assume them:
@@ -131,12 +131,13 @@ or the register bank; a full stackless/leaf calling convention is not implemente
 
 ### `--gos-peephole`
 
-`cc65 --gos-peephole` enables the fork's Step 15 optimizer group. It is off by default
-so the default output stays identical to earlier releases. It requires a fork build
-that contains the pass (at the time of writing, branch `step15-peephole`; the pinned
-`v2.19-gos7` release does not yet recognise it). `cc-build.py --gos-peephole` force-adds
-it for experiments; `measure-codegen.py --gos-peephole` builds the benchmarks with it
-as well.
+`cc65 --gos-peephole` enables the fork's optimizer pass group. It is off by default in
+the compiler itself so output stays identical unless requested, and it is enabled for
+every C entry through `ccOpt` (`whole-program`, `gos-stack-opt`, `gos-peephole`) since
+`v2.19-gos8`. `cc-build.py --gos-peephole` force-adds it for experiments;
+`measure-codegen.py --gos-peephole` builds the benchmarks with it as well (benchmarks
+already follow the manifest's default `ccOpt` list). Earlier releases such as
+`v2.19-gos7` do not recognise the option.
 
 The group combines these independent mechanisms:
 
@@ -180,16 +181,27 @@ The group combines these independent mechanisms:
    `jsr target; rts` into `jmp target`. Caller-pushed arguments are still popped by
    the reduced `incsp`. This is a narrow return-sequence optimization, not a general
    tail-call or calling-convention change.
+8. **Local initialisation helpers.** Repeated `ldy #0; tya; sta (c_sp),y; iny;
+   sta (c_sp),y` zero-int initialisations and `ldx #0; lda #1; jsr addeqysp/addeq0sp`
+   increment idioms become calls to `zero2sp`, `inceqysp` or `inceq0sp` (added to
+   `gos.lib`) only when a function has enough sites to exceed the helper's own code
+   size (at least two zero2 sites or three increment sites).
+9. **Pointer stack stores.** An immediate pointer stored into two stack bytes
+   (`lda #<sym; ldy #off; sta (c_sp),y; iny; lda #>sym; sta (c_sp),y`) becomes
+   `lda #<sym; ldx #>sym; ldy #off; jsr staxysp` when the original final A, X and N/Z
+   flags are dead afterwards.
 
-`--gos-peephole` is optional today: the pinned forks' `tasks.json` entries keep the
-default `whole-program` + `gos-stack-opt` pair. On the current C corpus adding it
-reduces total C binary size from 71,360 B to 71,122 B (code 56,566 B, fixups 3,666),
-with `csprm` -50 B, `csprdm1` -36 B, `hello` -33 B, `csprdm2` -20 B and `cspr`/`setpath`
--11 B, and cuts `hello` cycles by 824 and `csprdm1` cycles by 2,525. The synthetic
-benchmarks also improve (`bench_ctrl` about -9.4k, `bench_int` -16.4k, `bench_mem`
--23.4k cycles). `cthread` gains 4 cycles through branch page placement; all other
-tasks and benchmarks are unchanged or faster. Keep it behind the flag until it is merged
-and released as a pinned toolchain.
+With `gos-peephole` enabled on the current C corpus, total C binary size falls from
+71,360 B to **70,989 B (-371 B)** and code from 56,782 B to **56,363 B** (fixups
+3,677 -> 3,701); task code pages fall from 235 to **231 (-4 pages)** and live pool
+pages by 4 (`csprm` 8->7 code pages, `alias` 18->17, `cfs` 14->13, `setpath` 26->25).
+The largest binary reductions are `alias` (-96 B), `setpath` (-81 B), `csprm` (-53 B),
+`csprdm1` (-36 B), `hello` (-33 B) and `cfs` (-24 B). Cycles fall in `hello` (-824)
+and `csprdm1` (-2,525); the synthetic benchmarks also improve (`bench_ctrl` about
+-9.4k, `bench_int` -16.4k, `bench_mem` -23.4k cycles). `cthread` gains 4 cycles
+through branch page placement; all other tasks and benchmarks are unchanged or faster.
+The fork's `test/gos/check-peephole.py` covers the assembly shapes and sim65 runtime
+results of these passes.
 
 ### `float-printf` (build option, not a cc65 flag)
 
@@ -205,18 +217,17 @@ truncates, and output magnitudes are clamped to 32767.
 ## Choosing options for a task
 
 - **Ordinary shipped C task:** keep the shared flags and
-  `["whole-program", "gos-stack-opt"]`; add `"gos-peephole"` in `tools/tasks.json`
-  only when the task is being tuned on a toolchain that contains the pass. Let
+  `["whole-program", "gos-stack-opt", "gos-peephole"]`. Let
   `tools/build-tasks.ps1` and `tools/build-reu.ps1` do the build so the header, ZP,
   library and pool gates run.
 - **Speed-critical frame/animation task:** start with source structure (8-bit
   arithmetic, arrays, cached locals) and `register`; use `--codesize 100` only as a
   size experiment and check the cycle basket. `--eagerly-inline-funcs` is not a default
-  tuning knob. Keep `gos-stack-opt` and consider `gos-peephole` for its tool-call
-  cleanup.
-- **Size/page-critical task:** run `tools/measure-codegen.py` with and without
-  `--gos-peephole` and compare code pages; measure `--codesize 100` before adopting it,
-  because it is a deliberate size-versus-cycles trade.
+  tuning knob. Keep `gos-stack-opt` and `gos-peephole`; their fastcall and local
+  helper cleanup is already enabled by the default `ccOpt` list.
+- **Size/page-critical task:** run `tools/measure-codegen.py` to compare code pages and
+  live pool pages with the baseline; measure `--codesize 100` before adopting it, because
+  it is a deliberate size-versus-cycles trade.
 - **Task printing floats:** add `"float-printf"` only to that entry and make sure its
   task ZP window covers `LIB_FP` at `$90-$C5` (the build refuses it otherwise).
 - **Code that uses inline `asm`:** inline `asm` disables optimizer work on the
@@ -246,4 +257,4 @@ truncates, and output magnitudes are clamped to 32767.
 
 For the fork's implementation notes and known limitations (cross-unit LTO/user
 inlining, tail calls, signed modulo, 32-bit strength reduction, page-aware layout), see
-the fork's [README](https://github.com/GordonOS/cc65GordonOS/blob/step15-peephole/README.md).
+the fork's [README](https://github.com/GordonOS/cc65GordonOS/blob/main/README.md).
