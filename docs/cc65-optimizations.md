@@ -197,6 +197,8 @@ The group combines these independent mechanisms:
     Powers of two keep the shift/AND paths. For 16-bit modulo/division where
     `256 = Q*d + R` has a simple `R`, the compiler emits the base-256 decomposition
     (`R*H + L`, one 8-bit step, then `Q*H`) instead of two byte divisions.
+    The decomposition now applies to any remainder R with a compact NAF
+    (`R == 0` or `GosMulConstOk(R, 4)`), not only a fixed simple-R set.
 11. **Signed constant division and modulo.** Positive signed constants 2..255 (and
     negative constants by negating a positive division, leaving remainder sign
     correct) use `sdiv16by8c`/`smod16by8c`/`sdiv32by8c`/`smod32by8c` with
@@ -217,11 +219,37 @@ The group combines these independent mechanisms:
     `mul8.s` loops are four-way unrolled, cutting per-bit loop overhead in
     dynamic multiplies; `mul8x16a` entry callers use the matching two-group
     count.
+15. **16/32-bit constant multiply strength reduction.** Under `--gos-peephole`,
+    unsigned/signed-positive `int` constants (not just 11..255) with a compact
+    NAF (<=4 signed digits, top digit +1, no bit-16 carry digit) use the same
+    shift/add/subtract sequence in `GosMulConst`; `mul300`, `mul1000` etc.
+    `long` constants with a compact NAF (<=5 signed digits, top digit +1, no
+    bit-32 carry) use `GosMulConstLong` keeping the operand in `ptr1`/`ptr2`
+    and building the 32-bit result with shift/add/subtract sequences.
+16. **Basic-block stack/ZP dataflow peepholes.** `OptGosPeephole` forwards a
+    stack-local or zero-page store to a later same-location load when A is
+    untouched between and controls/stack accesses/calls do not intervene
+    (replacing the load with `ora #$00` when its flags are needed), and drops
+    a stack store overwritten by another store to the same slot before any
+    read; scans stop at labels, branches and calls to preserve CFG joins.
+17. **32-bit constant division leading-zero skip.** `gos_div32core` skips
+    leading zero bytes of the dividend, so 8/16/24-bit unsigned long values
+    avoid unnecessary byte division steps.
+18. **Branch folding and tail-return cleanup.** Under `--gos-peephole`,
+    conditional branches whose flags are statically known from an immediately
+    preceding comparison/flag instruction (`CLC`/`SEC`/`CLV`,
+    `LDA/LDX/LDY #imm`, `CMP/CPX/CPY #imm` with known register) become `JMP`
+    or are removed; the flag source may be separated from the branch by
+    flag-preserving instructions or come from CFG-merged register/flag
+    tracking at branch joins. Unreachable blocks after branch folding are
+    removed (`OptGosDeadBlocks`). A `jsr target; jmp incspN` function exit
+    with no body stack-push helpers and an exact prologue frame is rewritten
+    to `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
 The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are released in
 `v2.19-gos9`. On the current 29-task C
-corpus the current `gos-peephole` build totals **105,180 B** binaries / **84,962 B**
-code / 6,368 fixups / 343 code pages (the round-2 division and stack work trades some
+corpus the current `gos-peephole` build totals **105,547 B** binaries / **85,325 B**
+code / 6,370 fixups / 344 code pages (the round-2 division and stack work trades some
 code bytes for speed; see the benchmark table in `docs/plans/c-opt-round2-plan.md`).
 The fork's `test/gos/check-peephole.py` covers the assembly shapes and sim65 runtime
 results of these passes (22 checks).

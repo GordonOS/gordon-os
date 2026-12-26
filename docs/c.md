@@ -719,8 +719,8 @@ whole body, so `crt0` has no `zerobss` pass.
 The C text utilities (`more`, `manual`, `hex`, `grep`, `wc`, `sum`) live under `src/c/` and are built as `.com` commands through the same C toolchain.
 
 Across the <!-- BEGIN GENERATED:c.task_count -->29<!-- END GENERATED:c.task_count --> C tasks, the task binaries total
-<!-- BEGIN GENERATED:c.total_bytes -->105,567<!-- END GENERATED:c.total_bytes --> B
-(<!-- BEGIN GENERATED:c.code_bytes -->85,345<!-- END GENERATED:c.code_bytes --> B of code and
+<!-- BEGIN GENERATED:c.total_bytes -->105,547<!-- END GENERATED:c.total_bytes --> B
+(<!-- BEGIN GENERATED:c.code_bytes -->85,325<!-- END GENERATED:c.code_bytes --> B of code and
 <!-- BEGIN GENERATED:c.fixups -->6,370<!-- END GENERATED:c.fixups --> fixups).
 
 ## The two stacks

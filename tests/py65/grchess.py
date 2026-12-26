@@ -197,7 +197,7 @@ check("grchess right mouse button opens the active-game menu",
 
 # --- 6. confirmed Quit exits on the first attempt ------------------------------
 # M opens the active-game menu from the board; DOWN x3 selects "Quit Game",
-# RETURN opens the confirmation and RETURN accepts "Absolutely!".
+# RETURN opens the confirmation and RETURN accepts "Yes".
 quit_keys = keys + [0x4D, 0x84, 0x84, 0x84, 0x81, 0x81]
 t, _ = run_task(keys=quit_keys, limit=3000000)
 check("grchess confirmed Quit exits the task on the first attempt", t.exited, t.exited)

@@ -16,11 +16,15 @@
       },
       "bench_long": {
         "calls": 5,
-        "cycles": 706633
+        "cycles": 606123
       },
       "bench_mem": {
         "calls": 5,
         "cycles": 43841
+      },
+      "bench_text": {
+        "calls": 5,
+        "cycles": 603186
       }
     },
     "skipped": {
@@ -321,8 +325,8 @@
         "zp_len": 80
       },
       "grchess": {
-        "binary_bytes": 33338,
-        "code_bytes": 27646,
+        "binary_bytes": 33318,
+        "code_bytes": 27626,
         "code_pages": 108,
         "fixups": 2717,
         "kind": "tsk",
@@ -421,8 +425,8 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 105567,
-      "code_bytes": 85345,
+      "binary_bytes": 105547,
+      "code_bytes": 85325,
       "fixup_bytes": 12740,
       "fixups": 6370,
       "header_bytes": 7424,
