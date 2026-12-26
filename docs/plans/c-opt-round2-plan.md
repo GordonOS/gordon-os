@@ -117,7 +117,7 @@ Size: 29 C tasks **105,039 -> 105,036 B**, code **84,585 -> 84,584 B**,
 fixups **6,486 -> 6,485**; `grchess` 27,638 -> 27,637 B (108 code / 115 live
 pages, pool exactly full).
 
-- [ ] Refresh `tools/codegen-baseline.json` deliberately when the phase is
+- [x] Refresh `tools/codegen-baseline.json` deliberately when the phase is
   accepted; update `docs/cc65-optimizations.md` and related docs, and record
   final results here.
 
@@ -126,12 +126,46 @@ pages, pool exactly full).
 Targets from the profile: `addeqysp`, `subeqysp`, `staxysp`, `pushax`,
 `pushwysp`, `popptr1`, `incsp*`, `decsp*`, `addysp`, `subysp`, `aslax*`.
 
-- [ ] Catalogue call sites the compiler emits for each helper in the
+- [x] Catalogue call sites the compiler emits for each helper in the
   benchmarks and tasks; classify inlineable/specialisable sequences.
-- [ ] Add peepholes/inline sequences for the highest-value patterns (e.g.
-  `addeqysp` stack-slot arithmetic, `pushax` argument pushes, small frame
-  adjustments), respecting liveness and size trade-offs.
-- [ ] Measure per benchmark/task and verify the whole regression suite.
+- [x] Add peepholes/inline sequences for the highest-value patterns: constant
+  local `+=`/`-=` stack-slot arithmetic, canonical zero-offset helper
+  entries, zero-extended `pushax` constants and helper Y-result tracking.
+- [x] Measure per benchmark/task and verify the whole regression suite.
+
+## Phase 2 results
+
+- [x] **Constant local `+=`/`-=` inlining (Round 2.4).** `g_addeqlocal` and
+  `g_subeqlocal` now emit the 16-bit update directly for constant `int` values
+  under `--gos-peephole` (all non-zero addends; value 1 is included). It
+  preserves the AX/low-byte flags contract and skips the helper call and
+  `pha`/`pla`.
+- [x] **Canonical zero-offset stack helper peephole.** `ldy #0; jsr
+  addeqysp/subeqysp/staxysp`, `ldy #1; jsr ldaxysp` and `ldy #3; jsr
+  pushwysp` now use the fixed-offset runtime entries, removing a 2-byte LDY
+  at the site.
+- [x] **Zero-extended constant push peephole.** `ldx #0; lda #imm; jsr
+  pushax` becomes `lda #imm; jsr pusha0`, saving 2 bytes per site.
+- [x] **Helper result tracking.** `addeqysp`/`subeqysp`/`addeq0sp`/`subeq0sp`
+  now record the known high-byte Y result (`Y+1`/`1`) for the optimizer.
+- Measured result (baseline `e962d43` -> this branch):
+
+| Benchmark | Baseline | Current | Change |
+|---|---:|---:|---:|
+| `bench_long` | 1,446,371 | 706,633 | **-51.1%** |
+| `bench_int` | 2,373,806 | 1,790,655 | **-24.6%** |
+| `bench_ctrl` | 374,724 | 309,026 | **-17.5%** |
+| `bench_calls` | 185,091 | 179,384 | **-3.1%** |
+| `bench_mem` | 46,435 | 43,841 | **-5.6%** |
+
+Size trade-off: 29 C tasks **105,180 B** binaries / **84,962 B** code / 6,368
+fixups / 343 code pages; `alias` and `setpath` each gained one code page and
+`grchess` is 27,646 B (108 code / 115 live pages, exact pool). The scroller
+text was shortened by removing the year to keep `grchess` at 108 pages.
+Tests: `check-peephole.py` 22/22 pass; focused py65 `grchess`, `c_libmask`
+and `c_runtime` pass; `verify-all.ps1 -SkipPy65 -SkipVice` passes.
+`hex`/`setpath` cycle counters moved by +2/+1 cycles from layout and are
+recorded in the deliberately refreshed `tools/codegen-baseline.json`.
 
 ## Phase 3 — remaining arithmetic/codegen opportunities
 

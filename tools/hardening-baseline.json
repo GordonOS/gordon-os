@@ -519,11 +519,11 @@
   },
   "c_tasks": {
     "alias": {
-      "binary_bytes": 5058,
-      "code_bytes": 4308,
-      "code_pages": 17,
-      "fixups": 246,
-      "live_pages": 34
+      "binary_bytes": 5216,
+      "code_bytes": 4536,
+      "code_pages": 18,
+      "fixups": 211,
+      "live_pages": 35
     },
     "cfp": {
       "binary_bytes": 4553,
@@ -533,10 +533,10 @@
       "live_pages": 30
     },
     "cfs": {
-      "binary_bytes": 4176,
+      "binary_bytes": 4160,
       "code_bytes": 3322,
       "code_pages": 13,
-      "fixups": 298,
+      "fixups": 290,
       "live_pages": 30
     },
     "cgets": {
@@ -596,10 +596,10 @@
       "live_pages": 29
     },
     "cspr": {
-      "binary_bytes": 1567,
-      "code_bytes": 1191,
+      "binary_bytes": 1547,
+      "code_bytes": 1173,
       "code_pages": 5,
-      "fixups": 59,
+      "fixups": 58,
       "live_pages": 12
     },
     "csprdm1": {
@@ -617,10 +617,10 @@
       "live_pages": 16
     },
     "csprm": {
-      "binary_bytes": 2192,
-      "code_bytes": 1782,
+      "binary_bytes": 2177,
+      "code_bytes": 1775,
       "code_pages": 7,
-      "fixups": 76,
+      "fixups": 72,
       "live_pages": 20
     },
     "cstring": {
@@ -645,10 +645,10 @@
       "live_pages": 10
     },
     "ctsk": {
-      "binary_bytes": 1097,
-      "code_bytes": 757,
+      "binary_bytes": 1081,
+      "code_bytes": 743,
       "code_pages": 3,
-      "fixups": 41,
+      "fixups": 40,
       "live_pages": 9
     },
     "cvol": {
@@ -659,73 +659,73 @@
       "live_pages": 10
     },
     "grchess": {
-      "binary_bytes": 33336,
-      "code_bytes": 27638,
+      "binary_bytes": 33338,
+      "code_bytes": 27646,
       "code_pages": 108,
-      "fixups": 2720,
+      "fixups": 2717,
       "live_pages": 115
     },
     "grep": {
-      "binary_bytes": 3716,
-      "code_bytes": 3130,
+      "binary_bytes": 3720,
+      "code_bytes": 3148,
       "code_pages": 13,
-      "fixups": 164,
+      "fixups": 157,
       "live_pages": 35
     },
     "hello": {
-      "binary_bytes": 1445,
-      "code_bytes": 1049,
+      "binary_bytes": 1427,
+      "code_bytes": 1033,
       "code_pages": 5,
-      "fixups": 69,
+      "fixups": 68,
       "live_pages": 12
     },
     "hex": {
-      "binary_bytes": 4608,
-      "code_bytes": 3920,
+      "binary_bytes": 4624,
+      "code_bytes": 3960,
       "code_pages": 16,
-      "fixups": 215,
+      "fixups": 203,
       "live_pages": 38
     },
     "manual": {
-      "binary_bytes": 3043,
-      "code_bytes": 2513,
+      "binary_bytes": 3028,
+      "code_bytes": 2502,
       "code_pages": 10,
-      "fixups": 136,
+      "fixups": 134,
       "live_pages": 32
     },
     "more": {
-      "binary_bytes": 3111,
-      "code_bytes": 2579,
+      "binary_bytes": 3096,
+      "code_bytes": 2568,
+      "code_pages": 11,
+      "fixups": 135,
+      "live_pages": 33
+    },
+    "setpath": {
+      "binary_bytes": 7550,
+      "code_bytes": 6492,
+      "code_pages": 26,
+      "fixups": 400,
+      "live_pages": 56
+    },
+    "sum": {
+      "binary_bytes": 3304,
+      "code_bytes": 2772,
       "code_pages": 11,
       "fixups": 137,
       "live_pages": 33
     },
-    "setpath": {
-      "binary_bytes": 7458,
-      "code_bytes": 6332,
-      "code_pages": 25,
-      "fixups": 434,
-      "live_pages": 55
-    },
-    "sum": {
-      "binary_bytes": 3312,
-      "code_bytes": 2770,
-      "code_pages": 11,
-      "fixups": 142,
-      "live_pages": 33
-    },
     "wc": {
-      "binary_bytes": 3145,
-      "code_bytes": 2617,
+      "binary_bytes": 3137,
+      "code_bytes": 2615,
       "code_pages": 11,
-      "fixups": 135,
+      "fixups": 132,
       "live_pages": 33
     }
   },
   "c_totals": {
-    "binary_bytes": 105039,
-    "code_bytes": 84585,
-    "fixups": 6486,
+    "binary_bytes": 105180,
+    "code_bytes": 84962,
+    "fixups": 6368,
     "task_count": 29
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",

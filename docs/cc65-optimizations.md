@@ -190,18 +190,35 @@ The group combines these independent mechanisms:
    (`lda #<sym; ldy #off; sta (c_sp),y; iny; lda #>sym; sta (c_sp),y`) becomes
    `lda #<sym; ldx #>sym; ldy #off; jsr staxysp` when the original final A, X and N/Z
    flags are dead afterwards.
+10. **Unsigned constant division and modulo.** Under `--gos-peephole`, unsigned
+    `int`/`long` division and remainder by constants 2..255 use compact
+    `udiv16by8c`/`umod16by8c`/`udiv32by8c`/`umod32by8c` helpers (divided one byte at
+    a time through the shared `gos_div8` loop, with a remainder-only `gos_mod8`).
+    Powers of two keep the shift/AND paths. For 16-bit modulo/division where
+    `256 = Q*d + R` has a simple `R`, the compiler emits the base-256 decomposition
+    (`R*H + L`, one 8-bit step, then `Q*H`) instead of two byte divisions.
+11. **Signed constant division and modulo.** Positive signed constants 2..255 (and
+    negative constants by negating a positive division, leaving remainder sign
+    correct) use `sdiv16by8c`/`smod16by8c`/`sdiv32by8c`/`smod32by8c` with
+    truncation-towards-zero semantics.
+12. **Constant local stack arithmetic.** `x += C` and `x -= C` on a stack local
+    (`CF_INT`, constant non-zero) are emitted directly as 16-bit in-place updates
+    instead of loading AX and calling `addeqysp`/`subeqysp`; the AX result and N/Z
+    flags follow the helper contract.
+13. **Stack-helper site peepholes.** `ldy #0; jsr addeqysp/subeqysp/staxysp`,
+    `ldy #1; jsr ldaxysp` and `ldy #3; jsr pushwysp` use the fixed-offset runtime
+    entries (`addeq0sp`, `subeq0sp`, `stax0sp`, `ldax0sp`, `pushw0sp`), removing a
+    2-byte LDY. `ldx #0; lda #imm; jsr pushax` becomes `lda #imm; jsr pusha0`
+    (same registers/flags, 2 bytes shorter). `addeqysp`/`subeqysp` also report their
+    known Y result to the optimizer.
 
-With `gos-peephole` enabled on the current C corpus, total C binary size falls from
-71,360 B to **70,989 B (-371 B)** and code from 56,782 B to **56,363 B** (fixups
-3,677 -> 3,701); task code pages fall from 235 to **231 (-4 pages)** and live pool
-pages by 4 (`csprm` 8->7 code pages, `alias` 18->17, `cfs` 14->13, `setpath` 26->25).
-The largest binary reductions are `alias` (-96 B), `setpath` (-81 B), `csprm` (-53 B),
-`csprdm1` (-36 B), `hello` (-33 B) and `cfs` (-24 B). Cycles fall in `hello` (-824)
-and `csprdm1` (-2,525); the synthetic benchmarks also improve (`bench_ctrl` about
--9.4k, `bench_int` -16.4k, `bench_mem` -23.4k cycles). `cthread` gains 4 cycles
-through branch page placement; all other tasks and benchmarks are unchanged or faster.
+The passes 1-9 were released in `v2.19-gos8`; passes 10-13 are in the current fork
+source tree on the `const-div-opt` branch (next fork tag). On the current 29-task C
+corpus the current `gos-peephole` build totals **105,180 B** binaries / **84,962 B**
+code / 6,368 fixups / 343 code pages (the round-2 division and stack work trades some
+code bytes for speed; see the benchmark table in `docs/plans/c-opt-round2-plan.md`).
 The fork's `test/gos/check-peephole.py` covers the assembly shapes and sim65 runtime
-results of these passes.
+results of these passes (22 checks).
 
 ### `float-printf` (build option, not a cc65 flag)
 
