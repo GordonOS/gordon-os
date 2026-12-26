@@ -83,13 +83,40 @@ Steps:
     all four helpers and sim65 runtime checks for quotients/remainders across
     unsigned int/long edge values); `measure-codegen.py` reports no
     regressions.
-- [ ] **Round 2.2: improve the 16-bit path and widen constant coverage.**
-  The byte-wise round 2.1 helper is generic but still ~16 restoring steps for
-  16-bit `/d`; evaluate reciprocal/magic-multiply and base-256 decomposition
-  sequences for 16-bit and 32-bit unsigned constants, plus constants >255,
-  measuring cycles vs code size per task.
-- [ ] **Round 2.3: signed constant division/modulo** if the unsigned design
-  stays sound and beneficial.
+- [x] **Round 2.2: improve the 16-bit path.**
+  - Unrolled `gos_div8` and `gos_mod8` 4x per loop iteration (the per-call
+    loop overhead dropped; code remains compact enough for `grchess`).
+  - Added `gos_mod8`/`umod8r` (remainder-only, no quotient-bit store) and
+    `udiv8r` (initial remainder + low byte entry) helpers.
+  - `GosDivConst` now uses base-256 decomposition for 16-bit unsigned
+    `x % d` when `R = 256 % d` is simple (achieved with one remainder-only
+    8-bit step after `R*H + L`), and for `x / d` when `R` is simple and
+    `Q = 256 / d` has a compact shift-add decomposition.
+  - Further work still open: constants >255 remain on the existing generic
+    path; broader reciprocal/magic sequences and 32-bit quotient/modulus
+    decomposition can be added later.
+- [x] **Round 2.3: signed constant division/modulo.**
+  Added `sdiv16by8c`, `smod16by8c`, `sdiv32by8c` and `smod32by8c` over the
+  unsigned helpers, with sign correction for negative dividends and negative
+  constants (division negates the result for a negative divisor; remainder
+  follows the dividend sign). `GosDivConst` routes signed positive/negative
+  constants `2..255` under `--gos-peephole`; truncation and remainder signs
+  are covered in `check-peephole.py`.
+
+Current measured result (baseline `e962d43` -> this branch):
+
+| Benchmark | Baseline | Current | Change |
+|---|---:|---:|---:|
+| `bench_long` | 1,446,371 | 712,595 | **-50.7%** |
+| `bench_int` | 2,373,806 | 1,821,134 | **-23.3%** |
+| `bench_ctrl` | 374,724 | 354,309 | **-5.5%** |
+| `bench_calls` | 185,091 | 185,091 | unchanged |
+| `bench_mem` | 46,435 | 46,435 | unchanged |
+
+Size: 29 C tasks **105,039 -> 105,036 B**, code **84,585 -> 84,584 B**,
+fixups **6,486 -> 6,485**; `grchess` 27,638 -> 27,637 B (108 code / 115 live
+pages, pool exactly full).
+
 - [ ] Refresh `tools/codegen-baseline.json` deliberately when the phase is
   accepted; update `docs/cc65-optimizations.md` and related docs, and record
   final results here.
