@@ -133,11 +133,11 @@ or the register bank; a full stackless/leaf calling convention is not implemente
 
 `cc65 --gos-peephole` enables the fork's optimizer pass group. It is off by default in
 the compiler itself so output stays identical unless requested, and it is enabled for
-every C entry through `ccOpt` (`whole-program`, `gos-stack-opt`, `gos-peephole`) since
-`v2.19-gos8`. `cc-build.py --gos-peephole` force-adds it for experiments;
-`measure-codegen.py --gos-peephole` builds the benchmarks with it as well (benchmarks
-already follow the manifest's default `ccOpt` list). Earlier releases such as
-`v2.19-gos7` do not recognise the option.
+every C entry through `ccOpt` (`whole-program`, `gos-stack-opt`, `gos-peephole`).
+`cc-build.py --gos-peephole` force-adds it for experiments; `measure-codegen.py
+--gos-peephole` builds the benchmarks with it as well (benchmarks follow the manifest's
+`ccOpt` list). The option belongs to the GordonOS cc65 fork; stock cc65 does not
+recognise it.
 
 The group combines these independent mechanisms:
 
@@ -197,8 +197,8 @@ The group combines these independent mechanisms:
     Powers of two keep the shift/AND paths. For 16-bit modulo/division where
     `256 = Q*d + R` has a simple `R`, the compiler emits the base-256 decomposition
     (`R*H + L`, one 8-bit step, then `Q*H`) instead of two byte divisions.
-    The decomposition now applies to any remainder R with a compact NAF
-    (`R == 0` or `GosMulConstOk(R, 4)`), not only a fixed simple-R set.
+    The decomposition applies to any remainder R with a compact NAF
+    (`R == 0` or `GosMulConstOk(R, 4)`).
 11. **Signed constant division and modulo.** Positive signed constants 2..255 (and
     negative constants by negating a positive division, leaving remainder sign
     correct) use `sdiv16by8c`/`smod16by8c`/`sdiv32by8c`/`smod32by8c` with
@@ -246,19 +246,16 @@ The group combines these independent mechanisms:
     with no body stack-push helpers and an exact prologue frame is rewritten
     to `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
-The passes 1-9 were released in `v2.19-gos8`; passes 10-14 in `v2.19-gos9`;
-the round-3 dataflow, branch-folding, tail-return and constant-arithmetic work
-is released in `v2.19-gos10`. On the current 29-task C
-corpus the current `gos-peephole` build totals **102,721 B** binaries / **82,745 B**
-code / 6,247 fixups / 334 code pages (with per-routine dead stripping). The fork's
-`test/gos/check-peephole.py` covers the assembly shapes and sim65 runtime
-results of these passes (26 checks).
+On the current 29-task C corpus the `gos-peephole` build totals **102,721 B**
+binaries / **82,745 B** code / 6,247 fixups / 334 code pages (with per-routine
+dead stripping). The fork's `test/gos/check-peephole.py` covers the assembly
+shapes and sim65 runtime results of these passes (26 checks).
 
 ### Per-routine dead stripping (`ca65`/`ld65`, `-t gos`)
 
-Round 3 also adds automatic per-routine code granularity for the GordonOS
-target. It is not a `cc65` peephole switch: it is done by the fork's `ca65`
-and `ld65` and needs no per-task option.
+The GordonOS target uses automatic per-routine code granularity from the
+fork's `ca65` and `ld65`. It is not a `cc65` peephole switch and needs no
+per-task option.
 
 - **Per-routine segments in `ca65`.** On `-t gos`, every named `.proc` routine
   is assembled into its own qualified segment, `BASE__routine` (for example
@@ -296,17 +293,15 @@ and `ld65` and needs no per-task option.
   thread spawn core/tables) stay grouped where splitting would change
   behaviour.
 
-Measured effect on the current C corpus: 29 task binaries dropped from
-**105,547 B to 102,721 B** (-2,826 B total including the archive-splitter and
-per-routine gains), code from **85,325 B to 82,745 B**, fixups
-6,370 to 6,247 and code pages 344 to 334. Notable task reductions include
-`sum` (-1,148 B, 11 -> 7 pages), `hex` (-1,020 B, 17 -> 14 pages), `cfp`
-(-175 B, 15 -> 14 pages), `grchess` (-265 B) and `grep`/`wc` (-107 B each,
-one page each). `stdio.lib` is unchanged. `csprdm1`, `bench_int`, `cthread`
-and a few tasks show tiny cycle shifts from segment ordering (recorded in the
-refreshed baseline). Tests: `test/gos` (26 checks + fuzz), all focused C py65
-tests, `verify-all.ps1 -SkipPy65 -SkipVice` and overlay/loader/ABI/restore
-tests pass.
+On the current 29-task C corpus, the task binaries total **102,721 B**
+(82,745 code bytes, 6,247 fixups, 334 code pages). Notable current task sizes
+include `sum` 2,156 B / 7 code pages, `hex` 3,991 B / 14 pages, `cfp`
+4,378 B / 14 pages, `grchess` 33,053 B / 108 pages, `grep` 3,613 B / 12
+pages and `wc` 3,030 B / 10 pages. `stdio.lib` is unchanged. Segment ordering
+can move branch distances and cycle counts by a few cycles; measure with
+`tools/measure-codegen.py` and refresh `tools/codegen-baseline.json`
+deliberately. `test/gos` covers these passes and the differential fuzz checks;
+overlay, loader, ABI and restore tests cover the link/runtime behaviour.
 
 Use `.proc` for new hand-written runtime routines that should be droppable;
 do not rely on unreachable code being retained (for example constructors or
