@@ -680,11 +680,11 @@
       "live_pages": 12
     },
     "hex": {
-      "binary_bytes": 4624,
-      "code_bytes": 3960,
-      "code_pages": 16,
+      "binary_bytes": 4764,
+      "code_bytes": 4100,
+      "code_pages": 17,
       "fixups": 203,
-      "live_pages": 38
+      "live_pages": 39
     },
     "manual": {
       "binary_bytes": 3028,
@@ -723,8 +723,8 @@
     }
   },
   "c_totals": {
-    "binary_bytes": 105180,
-    "code_bytes": 84962,
+    "binary_bytes": 105320,
+    "code_bytes": 85102,
     "fixups": 6368,
     "task_count": 29
   },

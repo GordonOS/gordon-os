@@ -169,12 +169,19 @@ recorded in the deliberately refreshed `tools/codegen-baseline.json`.
 
 ## Phase 3 — remaining arithmetic/codegen opportunities
 
-- [ ] `tosumulax` signed multiply (13.9% of `bench_int`): inspect sign
-  correction and helper paths; optimise where correct.
-- [ ] Other constant folding/peepholes surfaced by profiles (`aslax*`,
-  `mul8x8`, `tosudivax`/`tosumodax`, compare helpers, etc.).
-- [ ] Re-profile real tasks (`csprdm2`, `hello`, `cstring`) with the updated
-  toolchain; decide whether library/output paths need separate work.
+- [x] **Multiply helper loop unrolling.** Unrolled the 16x16 `mul.s` loop and
+  the 8x16/8x8 `mul8.s` loops four ways, removing most per-bit `dey`/`bne`
+  overhead while preserving every entry path (`mul8x16a` callers updated to
+  the 2-group count). `bench_int` improves a further **43,272 cycles**
+  (`1,790,655 -> 1,747,383`, now **-26.4%** vs the original baseline).
+  `check-peephole.py` dynamic multiply tests still pass (22/22).
+  Size trade-off: `hex` links the larger multiply helper and grows 140 bytes
+  (16 -> 17 code pages); totals are 105,320 B binaries / 85,102 B code /
+  6,368 fixups / 344 code pages; refreshed baseline recorded.
+- [ ] Further arithmetic/codegen ideas: unroll the 32-bit `lmul` loop or
+  tighten its 33-iteration count; evaluate shift-helper or compare-helper
+  inlining and constant local/pointer cases as profiles justify; re-profile
+  real tasks (`csprdm2`, `hello`, `cstring`) with the updated toolchain.
 
 ## Phase 4 — release and docs
 
