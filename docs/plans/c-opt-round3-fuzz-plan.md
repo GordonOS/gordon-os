@@ -95,9 +95,35 @@ branch; compiler and harness work live on the fork branch.
   and generated facts.
 - [ ] Update `docs/cc65-optimizations.md`, `docs/c.md`, `docs/c-vs-assembly.md`,
   `docs/future-improvements.md`, release notes/toolchain pins as appropriate.
+
+## Phase 5 — final runtime slimming pass (do this last)
+
+- [ ] Audit the linked member maps of all 29 C tasks and both shared-library
+  images (`clib.lib`, `gos.lib`, `stdio.lib`) to quantify unneeded code:
+  always-linked startup/fixed-ZP objects (`crt0.s`, `zeropage.s`, `fmtvars.s`),
+  pulled multi-symbol archive members (`math.c`, `fp_ftoa.c`, `errno.c`,
+  `args.s`, etc.) whose uncalled siblings are carried along, and the whole
+  `stdio.lib` image loaded whenever any `LIB_STDIO` entry is used.
+- [ ] Split or shrink the remaining multi-symbol runtime modules into
+  per-function/per-export archive members where the linker can then drop
+  uncalled code, without changing public C APIs, ABI addresses or fixed ZP
+  layout. Record which modules are already per-export (`shims.s`, `conv.s`,
+  `fphelpers.s`, `mathhelpers.s`) and which cannot be split safely.
+- [ ] Evaluate the shared `stdio.lib` whole-image cost realistically: measure
+  which entries each task actually uses versus the 6-page image; split into
+  smaller shared libraries/entries or move cold code out only if the kernel
+  library table/ABI and `libmask` mechanism allow it without breaking existing
+  tasks; otherwise shrink its formatting/heap/charset/conv paths and document
+  the remaining whole-image trade-off.
+- [ ] Keep only changes with measured task/shared-library byte or pool-page
+  wins; verify no `grchess` pool-margin regression, preserve fixed-address
+  asserts and update task headers/libmasks, generated `libc.s`/spec data,
+  tests, baselines, REU images and docs. Run the full fork suites, fuzz
+  harness, GordonOS `verify-all`, focused py65 tests and `measure-codegen.py`.
 - [ ] Remove this plan when the round is complete.
 
 **Done when:** the differential harness is part of the fork's regular test
 suite, it passes on all implemented passes, new optimisations are gated and
-measured, default `--gos-peephole`-off output is unchanged and GordonOS
-validation remains green.
+measured, default `--gos-peephole`-off output is unchanged, the final runtime
+slimming audit has recovered all realistic unreferenced runtime code or
+documented why a piece must remain, and GordonOS validation remains green.
