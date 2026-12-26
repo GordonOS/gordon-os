@@ -218,8 +218,8 @@ The group combines these independent mechanisms:
     dynamic multiplies; `mul8x16a` entry callers use the matching two-group
     count.
 
-The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are in the current fork
-source tree on the `const-div-opt` branch (next fork tag). On the current 29-task C
+The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are released in
+`v2.19-gos9`. On the current 29-task C
 corpus the current `gos-peephole` build totals **105,180 B** binaries / **84,962 B**
 code / 6,368 fixups / 343 code pages (the round-2 division and stack work trades some
 code bytes for speed; see the benchmark table in `docs/plans/c-opt-round2-plan.md`).

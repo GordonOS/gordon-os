@@ -1049,30 +1049,40 @@ check it.
 
 ### O10. C compiler and runtime optimisation roadmap
 
-- [ ] Proposed, not started. Profile first, then pick a tier; none is in the
-  recommended order until chosen.
+- [ ] Ongoing roadmap. The first implementation round is shipped in
+  `cc65GordonOS` `v2.19-gos9`; the remaining candidates below are still open.
 
 **Where we are.** All 29 C tasks build with `-O -Oi -Os -Or --register-space 16`
 and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
-**71,703 B** / 56,947 code / 3,766 fixups, and `stdio.lib` is 1,530 B across 6
-pages. The easy linear peepholes are largely harvested (the `v2.19-gos8` pass
-group saved ~371 B and 4 code pages across 28 tasks), and a task drops a code
-page only when its body crosses a 256 B boundary. Synthetic benchmarks
-(`bench_int`, `bench_ctrl`, `bench_mem`) respond more to compiler work than many
-real tasks, which spend their cycles in kernel, REU, screen and library calls.
+**105,567 B** / 85,345 code / 6,370 fixups / 344 code pages, and `stdio.lib` is
+1,530 B across 6 pages. `gos-peephole` gained in round 2 (`v2.19-gos9`):
+unsigned/signed constant division and remainder (2..255) through byte-wise
+unrolled helpers with base-256 16-bit decomposition, inline constant local
+`+=`/`-=`, zero/fixed-offset stack-helper peepholes, zero-extended `pushax`
+to `pusha0`, and fully unrolled 16x16 / four-way unrolled 8x16/8x8 runtime
+multiply loops. Against the pre-round baseline, benchmarks improved:
+`bench_long` 1,446,371 -> **706,633** (-51.1%), `bench_int` 2,373,806 ->
+**1,734,663** (-26.9%), `bench_ctrl` 374,724 -> **309,026** (-17.5%),
+`bench_calls` 185,091 -> **179,384** (-3.1%), `bench_mem` 46,435 -> **43,841**
+(-5.6%). Sprite demos (`csprdm1`/`csprdm2`) are unchanged; real tasks still
+spend most cycles in kernel, REU, screen and library paths. `--gos-peephole`
+stays off by default in the compiler; default output is unchanged. A task
+drops a code page only when its body crosses a 256 B boundary.
 
 **Candidates, most realistic first:**
 
-1. **Basic-block/dataflow peephole optimizer.** Extend the current linear
-   value/flag/register tracking conservatively across branch joins: eliminate
-   dead stores to stack locals and ZP temporaries, duplicate/redundant loads,
-   `sta X; lda X` variants; add constant divide/modulo (powers of two and common
-   constants such as 10/100), shifts/bit tests, compare/branch folding, dead code
-   after unconditional jumps and more tail-return/call cleanup. Effort: medium;
-   risk: moderate around flags and stack page crossings. Expected: roughly
-   3-8% size/cycles on stack-heavy code, less on call-dominated tasks. Done when
-   the benchmark basket and sim65/GOS tests improve without regressions and the
-   changed task sizes are measured with `tools/measure-codegen.py`.
+1. **Basic-block/dataflow peephole optimizer (remaining).** Extend the current
+   linear value/flag/register tracking conservatively across branch joins:
+   eliminate dead stores to stack locals and ZP temporaries, redundant loads,
+   `sta X; lda X` variants; add remaining constant-foldable division/modulo
+   (constants >255 and wider 32-bit decompositions), shifts/bit tests,
+   compare/branch folding, dead code after unconditional jumps and more
+   tail-return/call cleanup. The constant 2..255 division/modulo part has
+   shipped; the rest is open. Effort: medium; risk: moderate around flags and
+   stack page crossings. Expected: roughly 3-8% size/cycles on stack-heavy
+   code, less on call-dominated tasks. Done when the benchmark basket and
+   sim65/GOS tests improve without regressions and the changed task sizes are
+   measured with `tools/measure-codegen.py`.
 2. **High-level / interprocedural mid-end inside a task.** A task is essentially
    one translation unit, so local/global constant and copy propagation (SCCP),
    simple CSE/GVN, induction-variable strength reduction, loop-invariant
@@ -1081,16 +1091,17 @@ real tasks, which spend their cycles in kernel, REU, screen and library calls.
    function elimination are feasible without cross-unit LTO. Effort: medium;
    expected roughly 3-10% on helper/loop-heavy C, small on `printf`/library-heavy
    tasks. Needs a cost model so code growth is never silent.
-3. **Runtime and shared-library work.** Often the better real-task ROI: move
-   frequently used shims and runtime helpers that currently sit in every task's
-   `clib.lib` into shared `stdio.lib` (all C tasks already carry `LIB_STDIO`),
-   profile and tune the hand-written `printf`/`puts`/conversion/output paths,
-   replace more generic cc65 helpers with GordonOS-specific assembly (16-bit
-   multiply/divide, string helpers, conversions), and batch screen output where
-   kernel call overhead dominates. Text-heavy tasks (`setpath`, `alias`, `hex`,
-   `grep`, `wc`, `sum`, `manual`, `more`) may gain the most speed; size gains are
-   modest and `stdio.lib` is currently near its 6-page boundary, so measure the
-   shared pool cost before moving members. Effort: low to medium per helper.
+3. **Runtime and shared-library work (remaining).** The multiply/divide
+   helpers have been tuned; still open: move frequently used shims and runtime
+   helpers that currently sit in every task's `clib.lib` into shared
+   `stdio.lib` (all C tasks already carry `LIB_STDIO`), profile and tune the
+   hand-written `printf`/`puts`/conversion/output paths, replace more generic
+   cc65 helpers with GordonOS-specific assembly (string helpers, conversions),
+   and batch screen output where kernel call overhead dominates. Text-heavy
+   tasks (`setpath`, `alias`, `hex`, `grep`, `wc`, `sum`, `manual`, `more`) may
+   gain the most speed; size gains are modest and `stdio.lib` is currently near
+   its 6-page boundary, so measure the shared pool cost before moving members.
+   Effort: low to medium per helper.
 4. **Register allocation, calling convention and an optimizing backend.**
    cc65 is fundamentally stack-machine oriented: values are pushed, loaded from
    `c_sp` and popped. The largest ceiling comes from allocating locals and
@@ -1109,12 +1120,12 @@ real tasks, which spend their cycles in kernel, REU, screen and library calls.
    target, `ld65 -t gos` direct output, runtime ABI, fixups, overlays and every
    C/runtime test.
 
-**Measurement first.** Before choosing a tier, profile the largest C tasks
-(`setpath`, `alias`, `hex`, `cfp`, `cfs`, `grep`, `csprdm1`) under py65 for
-instruction mix and time split between stack traffic, arithmetic, library calls
-and kernel/output calls, and compare that with the synthetic benchmarks. Use
-`tools/measure-codegen.py` for sizes and cycles, and check 256 B page margins
-before claiming size wins.
+**Measurement first.** Before choosing the next tier, profile the largest C
+tasks (`setpath`, `alias`, `hex`, `cfp`, `cfs`, `grep`, `csprdm1`) under py65
+for instruction mix and time split between stack traffic, arithmetic, library
+calls and kernel/output calls, and compare that with the synthetic benchmarks.
+Use `tools/measure-codegen.py` for sizes and cycles, and check 256 B page
+margins before claiming size wins.
 
 ### Considered and rejected for these candidates
 

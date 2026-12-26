@@ -63,14 +63,14 @@ jobs:
         id: cc65
         with:
           path: .tools/cc65
-          key: cc65-gordonos-a2e4da4bf-binlib-99e491e20693
+          key: cc65-gordonos-c057c1837-binlib-2d8275943856
 
       - name: Build GordonOS cc65 fork
         if: steps.cc65.outputs.cache-hit != 'true'
         run: |
           set -eu
-          curl -sSLo /tmp/cc65GordonOS.tar.gz https://github.com/GordonOS/cc65GordonOS/archive/a2e4da4bf4259495a248d488cdeb5e41b5eab593.tar.gz
-          echo "99e491e2069300ae24b46a75e8c842817172c785790826e8dc889d2ef17556a8  /tmp/cc65GordonOS.tar.gz" | sha256sum -c -
+          curl -sSLo /tmp/cc65GordonOS.tar.gz https://github.com/GordonOS/cc65GordonOS/archive/c057c1837324c895a4367b28bda8137db5550446.tar.gz
+          echo "2d8275943856bc8cd9afa62ca590945b059124aef2f2b15bc9ba9fd9f4969657  /tmp/cc65GordonOS.tar.gz" | sha256sum -c -
           mkdir -p .tools/cc65
           tar -xzf /tmp/cc65GordonOS.tar.gz --strip-components=1 -C .tools/cc65
           BUILD_ID="Git d8260a3a6" make -C .tools/cc65 bin lib
