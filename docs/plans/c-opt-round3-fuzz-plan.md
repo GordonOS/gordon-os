@@ -93,16 +93,20 @@ branch; compiler and harness work live on the fork branch.
   access with a label needs an offset adjustment (previously a branch target
   could skip the inserted load); fuzz seed `3044` added as a fixed regression.
 - [x] 32-bit `long` constant multiply NAF strength reduction (`GosMulConstLong`,
-  <=5 signed digits, no bit-32 carry) with `mul12345l`/`mul10l`/`mul67sl`
-  runtime and assembly checks.
+  <=7 signed digits, no bit-32 carry) with `mul12345l`/`mul54321l`/`mul10l`/
+  `mul67sl` runtime and assembly checks.
+- [x] `AdjustStackOffset` now preserves N/Z flags around its Y reload with
+  PHP/LDY/PLP (always correct even before a conditional branch); fuzz seed
+  `4044` added as a fixed regression.
 - [x] `grchess` quit confirmation uses `Yes`/`No` (user request) and the
   promotion prompt was shortened to keep the task inside its 108-code-page /
   115-live-page exact pool; `grchess` is now 27,630 code bytes / 108 pages.
-- Measurements: `bench_long` 645,365 -> **624,558** (-20,807, -3.2%; total
-  -56.8% vs pre-round baseline); all other tasks/benchmarks unchanged;
-  `measure-codegen.py` no regressions; baselines updated (29 C tasks 105,551 B
-  / 85,329 code / 6,370 fixups / 344 pages). `check-peephole.py` 24/24,
-  fixed-seed fuzz and 150-case fuzz run pass.
+- Measurements: `bench_long` 624,558 -> **606,123** (-18,435, -3.0%; total
+  -58.1% vs pre-round baseline); all other tasks/benchmarks unchanged;
+  `measure-codegen.py` no regressions; baselines updated (29 C tasks 105,547 B
+  / 85,325 code / 6,370 fixups / 344 pages; `grchess` 27,626 B / 108 code /
+  115 live pages, exact pool). `check-peephole.py` 24/24, fixed-seed fuzz
+  (6 seeds) and 105-case fuzz run pass.
 - Remaining Phase 2 work: branch-join value/flag/register dataflow beyond
   straight-line blocks, redundant flag/branch folding, tail-return cleanup,
   further constants >255 division/decomposition and shift/compare folding.
