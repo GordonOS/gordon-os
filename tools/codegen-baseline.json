@@ -321,13 +321,13 @@
         "zp_len": 80
       },
       "grchess": {
-        "binary_bytes": 32778,
-        "code_bytes": 27202,
-        "code_pages": 107,
-        "fixups": 2659,
+        "binary_bytes": 33336,
+        "code_bytes": 27638,
+        "code_pages": 108,
+        "fixups": 2720,
         "kind": "tsk",
         "libmask": 8576,
-        "live_pages": 114,
+        "live_pages": 115,
         "zp_base": 2,
         "zp_len": 80
       },
@@ -421,10 +421,10 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 104481,
-      "code_bytes": 84149,
-      "fixup_bytes": 12850,
-      "fixups": 6425,
+      "binary_bytes": 105039,
+      "code_bytes": 84585,
+      "fixup_bytes": 12972,
+      "fixups": 6486,
       "header_bytes": 7424,
       "library_count": 16,
       "task_count": 29
