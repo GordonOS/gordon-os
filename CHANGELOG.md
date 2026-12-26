@@ -9,7 +9,47 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the thirtieth preview.
+Latest release: `v1.2pr` — the thirty-first preview.
+
+---
+
+## v1.2pr — 2026-12-26 (preview release 31)
+
+C runtime slimming (Phase 5) on `cc65GordonOS` **`v2.19-gos11`**: per-routine
+dead stripping and runtime granularity. `ver` still prints `v1.2pr`, `TASK_ABI`
+is still **9**, kernel free space is **167 B across 34 pockets**, and the 29 C
+task binaries total **102,721 B** (82,745 code, 6,247 fixups; 334 code pages;
+`grchess` is 108 code pages / 115 live pool pages, exactly filling the pool
+with its 7 library pages).
+
+**Toolchain pin**
+
+- Released `cc65GordonOS` `v2.19-gos11` (commit `8f628578f`, binaries report
+  `V2.19 - Git d8260a3a6`) and pinned it in `tools/cc65-binaries.json`, CI
+  source/cache keys, build/bootstrap scripts, `NOTICE`, README and C docs.
+  Linux x64, Windows x64 and macOS x64 release archives are pinned; macOS
+  arm64 falls back to the pinned source archive until its archive is published.
+
+**Runtime slimming**
+
+- `ca65` places each `.proc` routine in a qualified `BASE__routine` segment for
+  the `gos` target with fallthrough-safe switching; `ld65` adds segment
+  reachability GC (`--gc-root SYMBOL` roots, overlay entry/import roots from
+  `cc-build.py`) and drops unreachable routine segments before layout.
+- Rebuilt `gos.lib` with per-routine segments; generic multi-export assembly
+  splitting retained in `tools/cc-build.py`; hand-written `mathhelpers.s`,
+  `fphelpers.s`, `sprintf.s` wrappers and `thread.s` public helpers use `.proc`
+  scopes so unused entries are dropped.
+- Current C task totals: **105,547 -> 102,721 B** binaries, **85,325 -> 82,745 B**
+  code, **6,370 -> 6,247** fixups, **344 -> 334** code pages. Notable tasks:
+  `sum` -1,148 B / 4 pages, `hex` -1,020 B / 3 pages, `cfp` -175 B / 1 page,
+  `grchess` -265 B, `grep`/`wc` -107 B each. `stdio.lib` unchanged.
+- Docs: `docs/cc65-optimizations.md` documents per-routine GC and current state
+  without historical narrative; `docs/c-vs-assembly.md` numbers refreshed;
+  `docs/future-improvements.md` O10 records ABI-gated future granularity work
+  (including `stdio.lib` splitting); completed runtime-slim plan removed.
+- Validation: focused C py65 tests, overlay/loader/ABI/restore tests,
+  `verify-all.ps1 -SkipPy65 -SkipVice`, fork suites and fuzz harness pass.
 
 ---
 
