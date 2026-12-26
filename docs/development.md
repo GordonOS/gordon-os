@@ -661,9 +661,9 @@ holding the machine stopped at start-up. `tools/launch-vice.ps1 -NoSecondSid` an
 verified on, and `tools/vice-drive.py` / `tools/shots.py` pin `-sounddev dx` because VICE
 writes its settings back on exit — a run that used the `dump` device or a recorder would
 otherwise leave the next launch with no sound card. The scripted VICE sessions
-(`tests/vice/vicetest.py`) use the same base settings as the F5 launch (speed 200,
-16 MB REU, two SIDs, monitor labels when present; no `-sounddev dx`, which F5 does not
-pass and Linux VICE 3.9 rejects) and add only a scratch config, image copy and binary
+(`tests/vice/vicetest.py`) use the same base settings as the F5/`launch-vice.ps1` launch
+(speed 200, 16 MB REU, two SIDs, monitor labels when present; no `-sounddev dx`, which
+the launcher does not pass and Linux VICE 3.9 rejects) and add only a scratch config, image copy and binary
 monitor for automation. `Session(second_sid=False)` is the one-chip case.
 
 For the manual checks that cover real hardware and cannot be represented by a

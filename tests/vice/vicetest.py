@@ -112,7 +112,7 @@ def vice_cmd(config, image, port, prg, extra_vice_args=(), second_sid=True):
     # -speed 200, 16MB REU, two SIDs, -moncommands labels when present, and
     # vs64.viceArgs (the ROM search path). Do not add -sounddev dx here: the F5
     # launch does not pass it and VICE 3.9 on Linux rejects it (only the
-    # launch-vice.ps1/shots.py paths pin that flag for their own exits).
+    # shots.py/vice-drive.py paths pin that flag for their own scratch exits).
     # The scratch config, image copy and binary monitor are session scaffolding
     # so a run never touches the user's image or vice.ini and can be driven by
     # tests/vice scripts.

@@ -82,9 +82,6 @@ if (Test-Path "build-labels/gordon-os.vs") { $monArgs = @("-moncommands", "build
 #  what runs.
 $argv = @($vice) + $viceArgList + $monArgs + @(
     "-autostartprgmode", "1", "-speed", "$ViceSpeed",
-    #  Pinned: VICE writes its settings back on exit, so a session that used the
-    #  `dump` or a recorder device would otherwise leave the next launch silent.
-    "-sounddev", "dx",
     "-reu", "-reusize", "16384", "-reuimage", $reuImage, "-reuimagerw") +
     $sidArgs + $mouseArgs + @("build/gordon-os.prg")
 
