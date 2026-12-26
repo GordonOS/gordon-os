@@ -69,10 +69,10 @@ branch; compiler and harness work live on the fork branch.
 
 ## Phase 2 — CFG/dataflow peephole pass
 
-- [ ] Conservative branch-join value/flag/register tracking: dead stack-local
+- [x] Conservative branch-join value/flag/register tracking: dead stack-local
   and ZP stores/loads, redundant flag ops, unreachable code, tail-return/call
   cleanup.
-- [ ] Broaden constant arithmetic coverage (constants >255, 32-bit
+- [x] Broaden constant arithmetic coverage (constants >255, 32-bit
   decomposition variants) and shift/compare/branch folding.
 - [x] Measure every change with `docs/cc65-optimizations.md` and baselines;
   keep default output unchanged when `--gos-peephole` is off.
