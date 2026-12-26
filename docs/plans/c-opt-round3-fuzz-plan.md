@@ -98,6 +98,10 @@ branch; compiler and harness work live on the fork branch.
 - [x] `AdjustStackOffset` now preserves N/Z flags around its Y reload with
   PHP/LDY/PLP (always correct even before a conditional branch); fuzz seed
   `4044` added as a fixed regression.
+- [x] Constant division/modulo 16-bit decomposition broadened from a fixed
+  simple-R set to `R == 0` or any R with a compact NAF (`GosMulConstOk(R,4)`),
+  covering more divisors through `umod8r`/`udiv8r`; tests still pass with no
+  task/benchmark regressions.
 - [x] `grchess` quit confirmation uses `Yes`/`No` (user request) and the
   promotion prompt was shortened to keep the task inside its 108-code-page /
   115-live-page exact pool; `grchess` is now 27,630 code bytes / 108 pages.

@@ -197,6 +197,8 @@ The group combines these independent mechanisms:
     Powers of two keep the shift/AND paths. For 16-bit modulo/division where
     `256 = Q*d + R` has a simple `R`, the compiler emits the base-256 decomposition
     (`R*H + L`, one 8-bit step, then `Q*H`) instead of two byte divisions.
+    The decomposition now applies to any remainder R with a compact NAF
+    (`R == 0` or `GosMulConstOk(R, 4)`), not only a fixed simple-R set.
 11. **Signed constant division and modulo.** Positive signed constants 2..255 (and
     negative constants by negating a positive division, leaving remainder sign
     correct) use `sdiv16by8c`/`smod16by8c`/`sdiv32by8c`/`smod32by8c` with
