@@ -1,0 +1,103 @@
+# C optimisation round 3 — differential fuzzing and next passes
+
+Status: starting. Branch work: `cc65GordonOS` `diff-fuzz-harness` and
+GordonOS `c-opt-round3-fuzz`. Plan/measurement/docs live on the GordonOS
+branch; compiler and harness work live on the fork branch.
+
+## Baseline (after round 2 / `v2.19-gos9`)
+
+- C tasks: 29 entries, 105,567 B binaries / 85,345 code / 6,370 fixups /
+  344 code pages; `grchess` 108 code pages / 115 live pages (exact pool).
+- Benchmarks vs pre-round-2 baseline: `bench_long` 706,633 (-51.1%),
+  `bench_int` 1,734,663 (-26.9%), `bench_ctrl` 309,026 (-17.5%),
+  `bench_calls` 179,384 (-3.1%), `bench_mem` 43,841 (-5.6%).
+- Fork tests: `test/gos` 22/22 checks; `measure-codegen.py` no regressions.
+- Known constraint: the optimiser has accumulated many flag/register/stack
+  transformations; differential testing against the non-peephole build is now
+  the first priority before adding more aggressive passes.
+
+## Phase 1 — differential fuzz/regression harness (start here)
+
+- [x] Add `cc65GordonOS/test/gos/check-fuzz.py`: deterministic seeded random C
+  program generator (unsigned 8/16/32-bit arithmetic, signed templates,
+  constants including divisors 2..255 and negative constants, comparisons,
+  shifts, loops, local arrays, function calls). Compile each generated program
+  twice with the fork (`sim6502` target) with `--gos-stack-opt --whole-program`
+  and compare the baseline output against the same flags plus
+  `--gos-peephole`; run both under `sim65` and compare stdout + exit status.
+- [x] Keep the harness fast and reproducible for CI: default deterministic
+  case count and seed, CLI options for `--cases`, `--seed`, `--keep`, clear
+  failure artifacts (source, both assembly files, outputs) and a nonzero exit
+  on mismatch/compile failure/timeout.
+- [x] Wire it into `test/gos/Makefile` and document the harness in fork README/
+  test notes; run it locally and with the existing `test/gos` suite. Add fixed
+  regression seeds (`20261242`, `20261249`, `20261304`) run on every harness
+  invocation.
+- [x] Record any real mismatches and fix the responsible pass; keep the fixed
+  seeds as permanent fuzz regression cases.
+
+### Phase 1 results
+
+- `check-fuzz.py` generates deterministic C programs with unsigned 8/16/32-bit
+  expression trees (including constant division/modulo by 2..255, shifts,
+  comparisons, ternaries and stack locals), signed 16/32-bit templates, bounded
+  loops and local byte arrays; compiles each three ways under `sim6502`
+  (unoptimized reference, `--gos-stack-opt --whole-program` baseline, and that
+  baseline plus `--gos-peephole`), runs under `sim65` and compares stdout and
+  exit status. Default: 25 cases + 3 fixed seeds, ~3 s; options `--cases`,
+  `--seed`, `--keep`, `--strict-baseline`, `--verbose`. Seeds where the
+  baseline `-O` itself differs from the unoptimized reference are skipped by
+  default and reported (about 19% of generated programs hit pre-existing
+  baseline optimizer bugs; `--strict-baseline` fails on them).
+- The harness immediately found and fixed three real optimiser bugs:
+  1. `AdjustStackOffset` (codeoptutil.c) reloaded the old *input* Y value after
+     relative-Y helpers (`ldaxysp`/`staxysp`/`addeqysp` etc.) when adjusting
+     stack offsets; it now uses the known helper output Y (`Out.RegY`) for
+     relative helpers (constant pushes keep the historical reload).
+  2. `OptCmp3` (coptcmp.c) removed `cmp #$00` after a load/shift even when the
+     fallthrough branch (`jcs`/`bcs`) used the carry flag set by `cmp`; it now
+     checks both the branch target and the fallthrough instruction for carry
+     use.
+  3. The `ldx #0; lda #imm; jsr pushax -> jsr pusha0` peephole in `coptgos.c`
+     must not fire when the `pushax` entry carries a label, because other
+     predecessors can supply a nonzero X; it now requires an unlabelled
+     `pushax`.
+- Validation: `make -C test/gos` passes (including 26 default fuzz cases:
+  22 passed, 4 baseline-divergence skipped; all 3 fixed regression seeds
+  pass); 100-case and 300-case runs also pass after the fixes (81/19 and
+  243/57 passed/skipped).
+
+## Phase 2 — CFG/dataflow peephole pass
+
+- [ ] Conservative branch-join value/flag/register tracking: dead stack-local
+  and ZP stores/loads, redundant flag ops, unreachable code, tail-return/call
+  cleanup.
+- [ ] Broaden constant arithmetic coverage (constants >255, 32-bit
+  decomposition variants) and shift/compare/branch folding.
+- [ ] Measure every change with `docs/cc65-optimizations.md` and baselines;
+  keep default output unchanged when `--gos-peephole` is off.
+
+## Phase 3 — mid-end and runtime opportunities
+
+- [ ] Small static-function inlining/cost model, local copy/constant
+  propagation, dead static function removal, leaf/fastcall experiments only
+  after the fuzz harness gives confidence.
+- [ ] Profile real tasks (`hello`, `cstring`, `csprdm1`, `csprdm2`, text
+  utilities, `grchess`) and tune runtime/library paths (stdio output,
+  multiply/divide helpers, stack helpers) where measurements justify it.
+- [ ] Expand benchmarks with real-task workloads; avoid silent code growth on
+  `grchess` (pool margin 0) and page-boundary tasks.
+
+## Phase 4 — validation, release and docs
+
+- [ ] Run the full fork test suites, fuzz harness, GordonOS `verify-all`,
+  focused py65 tests and `measure-codegen.py`; refresh baselines, REU images
+  and generated facts.
+- [ ] Update `docs/cc65-optimizations.md`, `docs/c.md`, `docs/c-vs-assembly.md`,
+  `docs/future-improvements.md`, release notes/toolchain pins as appropriate.
+- [ ] Remove this plan when the round is complete.
+
+**Done when:** the differential harness is part of the fork's regular test
+suite, it passes on all implemented passes, new optimisations are gated and
+measured, default `--gos-peephole`-off output is unchanged and GordonOS
+validation remains green.
