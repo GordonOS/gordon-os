@@ -112,7 +112,14 @@ branch; compiler and harness work live on the fork branch.
   targets and branch-selected tails.
 - [x] `grchess` quit confirmation uses `Yes`/`No` (user request) and the
   promotion prompt was shortened to keep the task inside its 108-code-page /
-  115-live-page exact pool; `grchess` is now 27,630 code bytes / 108 pages.
+  115-live-page exact pool; `grchess` is now 27,626 code bytes / 108 pages.
+- [x] Branch folding now scans backward across flag-preserving instructions
+  and uses CFG-merged RegInfo flag states for branches after joins;
+  `OptGosDeadBlocks` removes blocks unreachable from the function entry after
+  branch folding. Fixed stack/ZP store-load forwarding replacement that
+  deleted the following branch (found by fuzz seed `10047`; now a fixed
+  regression). Check-peephole 26/26, fixed-seed/156-case fuzz and full
+  measurement pass.
 - Measurements: `bench_long` 624,558 -> **606,123** (-18,435, -3.0%; total
   -58.1% vs pre-round baseline); all other tasks/benchmarks unchanged;
   `measure-codegen.py` no regressions; baselines updated (29 C tasks 105,547 B

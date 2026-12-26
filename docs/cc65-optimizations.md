@@ -240,15 +240,16 @@ The group combines these independent mechanisms:
     preceding comparison/flag instruction (`CLC`/`SEC`/`CLV`,
     `LDA/LDX/LDY #imm`, `CMP/CPX/CPY #imm` with known register) become `JMP`
     or are removed; the flag source may be separated from the branch by
-    flag-preserving instructions. Unreachable blocks after branch folding are
+    flag-preserving instructions or come from CFG-merged register/flag
+    tracking at branch joins. Unreachable blocks after branch folding are
     removed (`OptGosDeadBlocks`). A `jsr target; jmp incspN` function exit
     with no body stack-push helpers and an exact prologue frame is rewritten
     to `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
 The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are released in
 `v2.19-gos9`. On the current 29-task C
-corpus the current `gos-peephole` build totals **105,180 B** binaries / **84,962 B**
-code / 6,368 fixups / 343 code pages (the round-2 division and stack work trades some
+corpus the current `gos-peephole` build totals **105,547 B** binaries / **85,325 B**
+code / 6,370 fixups / 344 code pages (the round-2 division and stack work trades some
 code bytes for speed; see the benchmark table in `docs/plans/c-opt-round2-plan.md`).
 The fork's `test/gos/check-peephole.py` covers the assembly shapes and sim65 runtime
 results of these passes (22 checks).
