@@ -246,13 +246,13 @@ The group combines these independent mechanisms:
     with no body stack-push helpers and an exact prologue frame is rewritten
     to `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
-The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are released in
-`v2.19-gos9`. On the current 29-task C
+The passes 1-9 were released in `v2.19-gos8`; passes 10-14 in `v2.19-gos9`;
+the round-3 dataflow, branch-folding, tail-return and constant-arithmetic work
+is released in `v2.19-gos10`. On the current 29-task C
 corpus the current `gos-peephole` build totals **105,547 B** binaries / **85,325 B**
-code / 6,370 fixups / 344 code pages (the round-2 division and stack work trades some
-code bytes for speed; see the benchmark table in `docs/plans/c-opt-round2-plan.md`).
-The fork's `test/gos/check-peephole.py` covers the assembly shapes and sim65 runtime
-results of these passes (22 checks).
+code / 6,370 fixups / 344 code pages. The fork's
+`test/gos/check-peephole.py` covers the assembly shapes and sim65 runtime
+results of these passes (26 checks).
 
 ### `float-printf` (build option, not a cc65 flag)
 

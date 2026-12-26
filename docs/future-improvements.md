@@ -1049,16 +1049,15 @@ check it.
 
 ### O10. C compiler and runtime optimisation roadmap
 
-- [ ] Ongoing roadmap. The first implementation round is shipped in
-  `cc65GordonOS` `v2.19-gos9`; the remaining candidates below are still open.
+- [ ] Ongoing roadmap. The latest implementation round is shipped in
+  `cc65GordonOS` `v2.19-gos10`; the remaining candidates below are still open.
 
 **Where we are.** All 29 C tasks build with `-O -Oi -Os -Or --register-space 16`
 and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
 **105,547 B** / 85,325 code / 6,370 fixups / 344 code pages, and `stdio.lib` is
-1,530 B across 6 pages. Round 3 adds the differential fuzz harness, CFG-aware
+1,530 B across 6 pages. Round 3 (`v2.19-gos10`) adds the differential fuzz harness, CFG-aware
 branch folding and unreachable-block elimination, tail-return cleanup, broader
-constant arithmetic, and the `bench_text` real-task-like benchmark; it is
-awaiting the next fork release. `gos-peephole` gained in round 2 (`v2.19-gos9`):
+constant arithmetic, and the `bench_text` real-task-like benchmark. `gos-peephole` gained in round 2 (`v2.19-gos9`):
 unsigned/signed constant division and remainder (2..255) through byte-wise
 unrolled helpers with base-256 16-bit decomposition, inline constant local
 `+=`/`-=`, zero/fixed-offset stack-helper peepholes, zero-extended `pushax`

@@ -9,7 +9,51 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-ninth preview.
+Latest release: `v1.2pr` — the thirtieth preview.
+
+---
+
+## v1.2pr — 2026-12-26 (preview release 30)
+
+C compiler/runtime optimisation round 3 on `cc65GordonOS` **`v2.19-gos10`**.
+`ver` still prints `v1.2pr`, `TASK_ABI` is still **9**, kernel free space is
+**167 B across 34 pockets**, and the 29 C task binaries total **105,547 B**
+(85,325 code, 6,370 fixups; 344 code pages; `grchess` is 108 code pages / 115
+live pool pages, exactly filling the pool with its 7 library pages).
+
+**Toolchain pin**
+
+- Released `cc65GordonOS` `v2.19-gos10` (commit `7bd5ca7a9`, binaries report
+  `V2.19 - Git d8260a3a6`) and pinned it in `tools/cc65-binaries.json`, CI
+  source/cache keys, build/bootstrap scripts, `NOTICE`, README and C docs.
+  Linux x64, Windows x64 and macOS x64 release archives are pinned; macOS
+  arm64 falls back to the pinned source archive until its archive is published.
+- `--gos-peephole` remains off by default in the compiler; default code paths
+  are unchanged.
+
+**Optimiser and tests**
+
+- Differential fuzz/regression harness (`test/gos/check-fuzz.py`) wired into
+  `test/gos`, with fixed regression seeds and fixes for stack/ZP store-load
+  forwarding (`10047`), flag-safe `AdjustStackOffset` (`4044`), label moves
+  (`3044`) and frame-opt push side effects (`2009`).
+- Conservative stack/ZP store-load forwarding and dead stack-store
+  elimination; 16-bit and 32-bit constant multiply NAF strength reduction;
+  broadened constant division/modulo decomposition and 32-bit division
+  leading-zero skip; CFG-aware branch folding, unreachable-block elimination
+  (`OptGosDeadBlocks`), and tail-return cleanup (`OptGosTailReturn`).
+- `check-peephole.py` expanded to **26/26** checks; `check-whole-program.py`
+  **6/6**; fixed-seed/random fuzz runs pass; fork suites
+  `asm`/`ref`/`err`/`standard`/`standard_err`/`misc`/`todo`/`gos` pass.
+- Added `tests/bench/bench_text.c` (decimal conversion, string length/compare/
+  hash) to `measure-codegen.py`; refreshed baselines and REU images.
+
+**Documentation**
+
+- Updated `docs/cc65-optimizations.md`, `docs/development.md`,
+  `docs/future-improvements.md`, README, `NOTICE` and generated doc facts;
+  removed the completed round-3 plan and kept the deferred generic
+  runtime/library slimming plan in `docs/plans/c-runtime-slim-plan.md`.
 
 ---
 
