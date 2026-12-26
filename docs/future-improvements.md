@@ -62,7 +62,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Libraries | **16 ids in use of 16** (`MAX_LIBS`) | all ids are taken: a new library needs an ABI v10 / 24-bit-mask project (§12) or reuse of an existing library |
-| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **105,569 B** (6,370 fixups; includes the `grchess`/GordonChess overlay task with no stdio.lib) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **105,551 B** (6,370 fixups; includes the `grchess`/GordonChess overlay task with no stdio.lib) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -1054,14 +1054,14 @@ check it.
 
 **Where we are.** All 29 C tasks build with `-O -Oi -Os -Or --register-space 16`
 and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
-**105,569 B** / 85,347 code / 6,370 fixups / 344 code pages, and `stdio.lib` is
+**105,551 B** / 85,329 code / 6,370 fixups / 344 code pages, and `stdio.lib` is
 1,530 B across 6 pages. `gos-peephole` gained in round 2 (`v2.19-gos9`):
 unsigned/signed constant division and remainder (2..255) through byte-wise
 unrolled helpers with base-256 16-bit decomposition, inline constant local
 `+=`/`-=`, zero/fixed-offset stack-helper peepholes, zero-extended `pushax`
 to `pusha0`, and fully unrolled 16x16 / four-way unrolled 8x16/8x8 runtime
 multiply loops. Against the pre-round baseline, benchmarks improved:
-`bench_long` 1,446,371 -> **645,365** (-55.4%), `bench_int` 2,373,806 ->
+`bench_long` 1,446,371 -> **624,558** (-56.8%), `bench_int` 2,373,806 ->
 **1,734,663** (-26.9%), `bench_ctrl` 374,724 -> **309,026** (-17.5%),
 `bench_calls` 185,091 -> **179,384** (-3.1%), `bench_mem` 46,435 -> **43,841**
 (-5.6%). Sprite demos (`csprdm1`/`csprdm2`) are unchanged; real tasks still

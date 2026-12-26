@@ -217,10 +217,13 @@ The group combines these independent mechanisms:
     `mul8.s` loops are four-way unrolled, cutting per-bit loop overhead in
     dynamic multiplies; `mul8x16a` entry callers use the matching two-group
     count.
-15. **16-bit constant multiply strength reduction.** Under `--gos-peephole`,
+15. **16/32-bit constant multiply strength reduction.** Under `--gos-peephole`,
     unsigned/signed-positive `int` constants (not just 11..255) with a compact
     NAF (<=4 signed digits, top digit +1, no bit-16 carry digit) use the same
     shift/add/subtract sequence in `GosMulConst`; `mul300`, `mul1000` etc.
+    `long` constants with a compact NAF (<=5 signed digits, top digit +1, no
+    bit-32 carry) use `GosMulConstLong` keeping the operand in `ptr1`/`ptr2`
+    and building the 32-bit result with shift/add/subtract sequences.
 16. **Basic-block stack/ZP dataflow peepholes.** `OptGosPeephole` forwards a
     stack-local or zero-page store to a later same-location load when A is
     untouched between and controls/stack accesses/calls do not intervene

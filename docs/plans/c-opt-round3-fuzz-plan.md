@@ -86,15 +86,23 @@ branch; compiler and harness work live on the fork branch.
   strength reduction (`GosMulConst`, constants <=0x7FFF with no bit-16 carry
   digit), with assembly/runtime tests (`mul300`, `mul1000`); 32-bit division
   core now skips leading zero dividend bytes (`gosdiv32.s`).
-- [x] Frame optimization now refuses to remove prologue pushes when the body
-  reads a register value the push produces (e.g. the Y=0 side effect used by
-  a `tya`); fuzz seed `2009` added as a fixed regression. All 23
-  `check-peephole.py` checks, fixed-seed fuzz, and 100-case fuzz runs pass.
-- Measurements: `bench_long` 706,633 -> **645,365** (-61,268, -8.7%); all other
-  tasks/benchmarks unchanged except `grchess` +2 code bytes (27,646 -> 27,648,
-  same 108 code / 115 live pages, exact pool) from keeping the Y=0 prologue
-  side effect explicit; `measure-codegen.py` no regressions; baselines
-  updated (29 C tasks 105,569 B / 85,347 code / 6,370 fixups / 344 pages).
+- [x] Frame optimization now preserves explicit `ldy #0` when the body relies
+  on the push side effect instead of dropping it; fuzz seed `2009` added as a
+  fixed regression.
+- [x] `AdjustStackOffset` now moves labels onto inserted Y loads when a stack
+  access with a label needs an offset adjustment (previously a branch target
+  could skip the inserted load); fuzz seed `3044` added as a fixed regression.
+- [x] 32-bit `long` constant multiply NAF strength reduction (`GosMulConstLong`,
+  <=5 signed digits, no bit-32 carry) with `mul12345l`/`mul10l`/`mul67sl`
+  runtime and assembly checks.
+- [x] `grchess` quit confirmation uses `Yes`/`No` (user request) and the
+  promotion prompt was shortened to keep the task inside its 108-code-page /
+  115-live-page exact pool; `grchess` is now 27,630 code bytes / 108 pages.
+- Measurements: `bench_long` 645,365 -> **624,558** (-20,807, -3.2%; total
+  -56.8% vs pre-round baseline); all other tasks/benchmarks unchanged;
+  `measure-codegen.py` no regressions; baselines updated (29 C tasks 105,551 B
+  / 85,329 code / 6,370 fixups / 344 pages). `check-peephole.py` 24/24,
+  fixed-seed fuzz and 150-case fuzz run pass.
 - Remaining Phase 2 work: branch-join value/flag/register dataflow beyond
   straight-line blocks, redundant flag/branch folding, tail-return cleanup,
   further constants >255 division/decomposition and shift/compare folding.
