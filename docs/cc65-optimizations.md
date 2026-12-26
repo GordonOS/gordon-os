@@ -217,6 +217,19 @@ The group combines these independent mechanisms:
     `mul8.s` loops are four-way unrolled, cutting per-bit loop overhead in
     dynamic multiplies; `mul8x16a` entry callers use the matching two-group
     count.
+15. **16-bit constant multiply strength reduction.** Under `--gos-peephole`,
+    unsigned/signed-positive `int` constants (not just 11..255) with a compact
+    NAF (<=4 signed digits, top digit +1, no bit-16 carry digit) use the same
+    shift/add/subtract sequence in `GosMulConst`; `mul300`, `mul1000` etc.
+16. **Basic-block stack/ZP dataflow peepholes.** `OptGosPeephole` forwards a
+    stack-local or zero-page store to a later same-location load when A is
+    untouched between and controls/stack accesses/calls do not intervene
+    (replacing the load with `ora #$00` when its flags are needed), and drops
+    a stack store overwritten by another store to the same slot before any
+    read; scans stop at labels, branches and calls to preserve CFG joins.
+17. **32-bit constant division leading-zero skip.** `gos_div32core` skips
+    leading zero bytes of the dividend, so 8/16/24-bit unsigned long values
+    avoid unnecessary byte division steps.
 
 The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are released in
 `v2.19-gos9`. On the current 29-task C

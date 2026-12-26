@@ -1,6 +1,6 @@
 # C optimisation round 3 — differential fuzzing and next passes
 
-Status: starting. Branch work: `cc65GordonOS` `diff-fuzz-harness` and
+Status: in progress (Phase 1 complete; Phase 2 started). Branch work: `cc65GordonOS` `diff-fuzz-harness` and
 GordonOS `c-opt-round3-fuzz`. Plan/measurement/docs live on the GordonOS
 branch; compiler and harness work live on the fork branch.
 
@@ -74,8 +74,30 @@ branch; compiler and harness work live on the fork branch.
   cleanup.
 - [ ] Broaden constant arithmetic coverage (constants >255, 32-bit
   decomposition variants) and shift/compare/branch folding.
-- [ ] Measure every change with `docs/cc65-optimizations.md` and baselines;
+- [x] Measure every change with `docs/cc65-optimizations.md` and baselines;
   keep default output unchanged when `--gos-peephole` is off.
+
+### Phase 2 progress (in `c-opt-round3-work` / `copt-round3-cfg`)
+
+- [x] Conservative basic-block stack/ZP store-load forwarding and dead
+  stack-store elimination added to `OptGosPeephole` in `coptgos.c` (scan stops
+  at labels, branches, calls and other stack accesses; A/flags preserved).
+- [x] Constant arithmetic coverage extended: 16-bit `int` constant multiply NAF
+  strength reduction (`GosMulConst`, constants <=0x7FFF with no bit-16 carry
+  digit), with assembly/runtime tests (`mul300`, `mul1000`); 32-bit division
+  core now skips leading zero dividend bytes (`gosdiv32.s`).
+- [x] Frame optimization now refuses to remove prologue pushes when the body
+  reads a register value the push produces (e.g. the Y=0 side effect used by
+  a `tya`); fuzz seed `2009` added as a fixed regression. All 23
+  `check-peephole.py` checks, fixed-seed fuzz, and 100-case fuzz runs pass.
+- Measurements: `bench_long` 706,633 -> **645,365** (-61,268, -8.7%); all other
+  tasks/benchmarks unchanged except `grchess` +2 code bytes (27,646 -> 27,648,
+  same 108 code / 115 live pages, exact pool) from keeping the Y=0 prologue
+  side effect explicit; `measure-codegen.py` no regressions; baselines
+  updated (29 C tasks 105,569 B / 85,347 code / 6,370 fixups / 344 pages).
+- Remaining Phase 2 work: branch-join value/flag/register dataflow beyond
+  straight-line blocks, redundant flag/branch folding, tail-return cleanup,
+  further constants >255 division/decomposition and shift/compare folding.
 
 ## Phase 3 — mid-end and runtime opportunities
 
