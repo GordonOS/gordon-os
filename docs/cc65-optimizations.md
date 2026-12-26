@@ -235,6 +235,13 @@ The group combines these independent mechanisms:
 17. **32-bit constant division leading-zero skip.** `gos_div32core` skips
     leading zero bytes of the dividend, so 8/16/24-bit unsigned long values
     avoid unnecessary byte division steps.
+18. **Branch folding and tail-return cleanup.** Under `--gos-peephole`,
+    conditional branches whose flags are statically known from an immediately
+    preceding comparison/flag instruction (`CLC`/`SEC`/`CLV`,
+    `LDA/LDX/LDY #imm`, `CMP/CPX/CPY #imm` with known register) become `JMP`
+    or are removed. A `jsr target; jmp incspN` function exit with no body
+    stack-push helpers and an exact prologue frame is rewritten to
+    `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
 The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are released in
 `v2.19-gos9`. On the current 29-task C

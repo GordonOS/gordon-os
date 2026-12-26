@@ -102,6 +102,14 @@ branch; compiler and harness work live on the fork branch.
   simple-R set to `R == 0` or any R with a compact NAF (`GosMulConstOk(R,4)`),
   covering more divisors through `umod8r`/`udiv8r`; tests still pass with no
   task/benchmark regressions.
+- [x] Branch folding after known flag-setting instructions: `CLC`/`SEC`/`CLV`,
+  `LDA/LDX/LDY #imm`, and `CMP/CPX/CPY #imm` with known register fold an
+  adjacent unlabelled conditional branch to `JMP` or delete it; fuzz-validated.
+- [x] Tail-return cleanup (`OptGosTailReturn`): `jsr target; jmp incspN` at a
+  function exit becomes `ldy #N; jsr addysp; jmp target` when the body has no
+  stack-push/adjust helpers and the exit frame equals the prologue frame,
+  otherwise skipped. Runtime and assembly tests cover one/two-argument
+  targets and branch-selected tails.
 - [x] `grchess` quit confirmation uses `Yes`/`No` (user request) and the
   promotion prompt was shortened to keep the task inside its 108-code-page /
   115-live-page exact pool; `grchess` is now 27,630 code bytes / 108 pages.
