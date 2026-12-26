@@ -76,7 +76,7 @@ Steps:
   - Measured: `bench_long` **1,446,371 -> 755,795 cycles (-47.8%)**;
     `bench_int` **2,373,806 -> 2,055,086 (-13.4%)**; `bench_ctrl`
     **374,724 -> 364,644 (-2.7%)**; `bench_calls`/`bench_mem` unchanged.
-  - Size: all C butes 105,039 -> 104,997 B (code 84,585 -> 84,545; fixups
+  - Size: all C tasks 105,039 -> 104,997 B (code 84,585 -> 84,545; fixups
     6,486 -> 6,485); `grchess` 27,638 -> 27,598 B, still 108 code / 115 live
     pages (pool margin 0).
   - Tests: `test/gos/check-peephole.py` 20 checks pass (assembly checks for
