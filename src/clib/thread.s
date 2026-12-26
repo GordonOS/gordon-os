@@ -71,7 +71,7 @@ thStack3:   .res GOS_THREAD_STACK
 ;  int __fastcall__ gos_thread_spawn(void (*fn)(void))
 ;  Entry: A/X = fn (low/high).  Returns 0-3 handle or -1.
 ; ------------------------------------------------------------------------------
-_gos_thread_spawn:
+.proc _gos_thread_spawn
     pha
     txa
     pha
@@ -90,13 +90,17 @@ _gos_thread_spawn:
 ;  Returns 0-3 handle or -1.  The child receives arg in A/X and join returns
 ;  the child's 16-bit result (A/X).
 ; ------------------------------------------------------------------------------
-_gos_thread_spawn_arg:
+.endproc
+
+.proc _gos_thread_spawn_arg
     sta tmp1                    ; arg low
     stx tmp2                    ; arg high
     lda #1
     sta tmp3                    ; kind = 1 (arg + return)
     jsr popax                   ; fn low/high
     jmp gosSpawnCommon
+
+.endproc
 
 gosSpawnCommon:
     pha
@@ -164,7 +168,7 @@ gtsFail:
 ;  Returns the child's 16-bit result for gos_thread_spawn_arg, or 0 for a
 ;  gos_thread_spawn child or an invalid/already-reaped handle.
 ; ------------------------------------------------------------------------------
-_gos_thread_join:
+.proc _gos_thread_join
     cmp #GOS_THREAD_MAX
     bcc gtjStart
     lda #0
@@ -208,7 +212,9 @@ gtjGone:
 ; ------------------------------------------------------------------------------
 ;  void __fastcall__ gos_thread_kill(unsigned char handle)
 ; ------------------------------------------------------------------------------
-_gos_thread_kill:
+.endproc
+
+.proc _gos_thread_kill
     cmp #GOS_THREAD_MAX
     bcc gtkStart
     rts
@@ -233,7 +239,9 @@ gtkDone:
 ;  int __fastcall__ gos_thread_self(void)
 ;  Returns the calling child's handle (0..3), or -1 in the parent.
 ; ------------------------------------------------------------------------------
-_gos_thread_self:
+.endproc
+
+.proc _gos_thread_self
     lda #SYS_GETTID
     jsr _gos_kSyscall
     sta tmp1                    ; current task slot
@@ -255,6 +263,7 @@ gthsFound:
     tya
     ldx #0
     rts
+.endproc
 
 ; ------------------------------------------------------------------------------
 ;  Child entry stubs: X = handle (preserved across SYS_GETTID), then shared

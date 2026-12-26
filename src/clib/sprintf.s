@@ -401,7 +401,7 @@ pfPnDone:
 ; ==========================================
 ;  Buffer formatter entries
 ; ==========================================
-_sprintf:
+.proc _sprintf
     sty pfY
     lda sp
     clc
@@ -442,7 +442,9 @@ sfSpBufOk:
     sta sfTerm
     jmp sfGo
 
-_snprintf:
+.endproc
+
+.proc _snprintf
     sty pfY
     lda sp
     clc
@@ -503,7 +505,9 @@ sfSnFmt:
     sta ptr1
     jmp sfGo
 
-_vsprintf:
+.endproc
+
+.proc _vsprintf
     sta ptr2
     stx ptr2+1
     lda #4
@@ -522,7 +526,9 @@ _vsprintf:
     sta sfBuf
     lda sfBuf
     ora sfBuf+1
-    beq sfErrInval
+    bne sfVsOk
+    jmp sfErrInval
+sfVsOk:
     lda #$FE
     sta sfLeft
     lda #$7F
@@ -531,7 +537,9 @@ _vsprintf:
     sta sfTerm
     jmp sfGo
 
-_vsnprintf:
+.endproc
+
+.proc _vsnprintf
     sta ptr2
     stx ptr2+1
     lda #6
@@ -543,7 +551,9 @@ _vsnprintf:
     lda (sp),y
     sta sfLeft
     lda sfLeft+1
-    bmi sfErrRange
+    bpl sfVsnPos
+    jmp sfErrRange
+sfVsnPos:
     lda sfLeft
     ora sfLeft+1
     beq sfVsnZero
@@ -555,7 +565,9 @@ _vsnprintf:
     sta sfBuf+1
     lda sfBuf
     ora sfBuf+1
-    beq sfErrInval
+    bne sfVsnBufOk
+    jmp sfErrInval
+sfVsnBufOk:
     lda sfLeft
     bne sfVsnRoomLow
     dec sfLeft+1
@@ -577,6 +589,7 @@ sfVsnFmt:
     lda (sp),y
     sta ptr1
     jmp sfGo
+.endproc
 
 sfErrRange:
     lda #15

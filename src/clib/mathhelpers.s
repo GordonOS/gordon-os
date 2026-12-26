@@ -37,24 +37,44 @@ FP_FSTORE = $17
 ; One chunk carries all math entry points: a program using any math
 ; function pays for the shared conversion helpers once.
 .export _sqrt, _exp, _log, _sin, _cos, _tan, _atan, _fabs, _floor, _pow
-_sqrt:  ldy #FP_SQR
+; Each entry stub is its own .proc so the gos linker can drop uncalled math
+; entry points; the shared mathun/mathpack core stays with the parent scope.
+.proc _sqrt
+        ldy #FP_SQR
         jmp mathun
-_exp:   ldy #FP_EXP
+.endproc
+.proc _exp
+        ldy #FP_EXP
         jmp mathun
-_log:   ldy #FP_LOG
+.endproc
+.proc _log
+        ldy #FP_LOG
         jmp mathun
-_sin:   ldy #FP_SIN
+.endproc
+.proc _sin
+        ldy #FP_SIN
         jmp mathun
-_cos:   ldy #FP_COS
+.endproc
+.proc _cos
+        ldy #FP_COS
         jmp mathun
-_tan:   ldy #FP_TAN
+.endproc
+.proc _tan
+        ldy #FP_TAN
         jmp mathun
-_atan:  ldy #FP_ATN
+.endproc
+.proc _atan
+        ldy #FP_ATN
         jmp mathun
-_fabs:  ldy #FP_ABS
+.endproc
+.proc _fabs
+        ldy #FP_ABS
         jmp mathun
-_floor: ldy #FP_INT
+.endproc
+.proc _floor
+        ldy #FP_INT
         jmp mathun
+.endproc
 
 ; Y = opcode; EAX float -> EAX float
 mathun:
@@ -99,7 +119,7 @@ mathpack:
     jmp     incsp4
 
 ; pow(x, y): left x on TOS, right y in EAX; FP_POW computes fac2^fac1.
-_pow:
+.proc _pow
     ldy     #FP_POW
     sty     tmp1
     ; right -> FAC1
@@ -160,3 +180,4 @@ _pow:
     dey
     lda     (sp),y
     jmp     incsp4
+.endproc

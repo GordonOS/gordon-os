@@ -62,7 +62,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Libraries | **16 ids in use of 16** (`MAX_LIBS`) | all ids are taken: a new library needs an ABI v10 / 24-bit-mask project (§12) or reuse of an existing library |
-| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **105,547 B** (6,370 fixups; includes the `grchess`/GordonChess overlay task with no stdio.lib) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **102,721 B** (6,247 fixups; per-routine dead stripping) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -1054,7 +1054,7 @@ check it.
 
 **Where we are.** All 29 C tasks build with `-O -Oi -Os -Or --register-space 16`
 and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
-**105,547 B** / 85,325 code / 6,370 fixups / 344 code pages, and `stdio.lib` is
+**102,721 B** / 82,745 code / 6,247 fixups / 334 code pages, and `stdio.lib` is
 1,530 B across 6 pages. Round 3 (`v2.19-gos10`) adds the differential fuzz harness, CFG-aware
 branch folding and unreachable-block elimination, tail-return cleanup, broader
 constant arithmetic, and the `bench_text` real-task-like benchmark. `gos-peephole` gained in round 2 (`v2.19-gos9`):

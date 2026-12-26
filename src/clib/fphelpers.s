@@ -37,14 +37,22 @@ FP_FSTORE = $17
 .segment "CODE"
 
 ; --- binary float arithmetic --------------------------------------------------
-tosfadd: ldy #FP_ADD
+.proc tosfadd
+    ldy #FP_ADD
          jmp tosfbin
-tosfsub: ldy #FP_SUB
+.endproc
+.proc tosfsub
+    ldy #FP_SUB
          jmp tosfbin
-tosfmul: ldy #FP_MUL
+.endproc
+.proc tosfmul
+    ldy #FP_MUL
          jmp tosfbin
-tosfdiv: ldy #FP_DIV
+.endproc
+.proc tosfdiv
+    ldy #FP_DIV
          jmp tosfbin
+.endproc
 
 ; Y = opcode; right in EAX, left on (sp)
 tosfbin:
@@ -112,7 +120,7 @@ tosfbin:
     jmp     incsp4
 
 ; --- unary minus: toggle sign bit in byte 1 of a nonzero float -----------------
-tosfneg:
+.proc tosfneg
     cmp     #$00            ; exponent zero means zero
     beq     @zero
     pha                     ; preserve the exponent in A
@@ -122,20 +130,33 @@ tosfneg:
     pla
 @zero:
     rts
+.endproc
 
 ; --- comparisons: left on TOS, right in EAX; result A=0/1, X=0 ---------------
-tosfeq: ldy #0
+.proc tosfeq
+    ldy #0
         jmp tosfcmp
-tosfne: ldy #1
+.endproc
+.proc tosfne
+    ldy #1
         jmp tosfcmp
-tosflt: ldy #2
+.endproc
+.proc tosflt
+    ldy #2
         jmp tosfcmp
-tosfle: ldy #3
+.endproc
+.proc tosfle
+    ldy #3
         jmp tosfcmp
-tosfgt: ldy #4
+.endproc
+.proc tosfgt
+    ldy #4
         jmp tosfcmp
-tosfge: ldy #5
+.endproc
+.proc tosfge
+    ldy #5
         jmp tosfcmp
+.endproc
 
 tosfcmp:
     sty     tmp1            ; comparison op id
@@ -258,14 +279,15 @@ gosf_pack:
     jmp     incsp4
 
 ; EAX int unsigned 16 -> EAX float
-gosf_u16:
+.proc gosf_u16
     tay                     ; Y = low byte
     lda     #FP_AYFC
     jsr     _gos_kFpCall
     jmp     gosf_pack
+.endproc
 
 ; EAX int signed 16 -> EAX float
-gosf_s16:
+.proc gosf_s16
     sta     tmp2            ; save low byte
     lda     #0
     sta     tmp1
@@ -297,9 +319,10 @@ gosf_s16_pos:
     pla
 @done:
     rts
+.endproc
 
 ; EAX float -> AX signed int (truncate toward zero)
-gosf_to_s16:
+.proc gosf_to_s16
     sta     FAC1
     txa
     and     #$80
@@ -334,12 +357,13 @@ gosf_to_s16:
     pla
 @done:
     rts
+.endproc
 
 gosf_to_u16 = gosf_to_s16
 
 ; Convert TOS int (2 bytes) to TOS float (4 bytes), preserving EAX.
 ; Signed version; unsigned version aliases after loading same setup.
-tosf_u16_left:
+.proc tosf_u16_left
     pha
     txa
     pha
@@ -356,8 +380,9 @@ tosf_u16_left:
     lda     #FP_AYFC
     jsr     _gos_kFpCall
     jmp     tosf_left_finish
+.endproc
 
-tosf_s16_left:
+.proc tosf_s16_left
     pha
     txa
     pha
@@ -395,6 +420,8 @@ tosf_s16_left:
     tay                     ; Y = low
     lda     #FP_AYFC
     jsr     _gos_kFpCall
+    jmp     tosf_left_finish
+.endproc
 
 tosf_left_finish:
     ; grow TOS from 2 bytes to 4 bytes: new sp = sp - 2

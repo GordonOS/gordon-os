@@ -174,7 +174,7 @@ All current C entries use:
   default in the compiler and enabled for all C entries since release `v2.19-gos8`; see
   [cc65-optimizations.md](cc65-optimizations.md) for details and measurements.
 - Combined, the default options (with `cfp`'s task-local `float-printf` formatter) give
-  29 C task binaries totaling 105,547 B / 85,325 code bytes / 6,370 fixups, 344 code
+  29 C task binaries totaling 102,721 B / 82,745 code bytes / 6,247 fixups, 334 code
   pages (the 29th is `grchess`, the 108-code-page GordonChess port, which raises the
   totals; the other 28 tasks keep the `gos-peephole` savings, with 231 code pages
   before `grchess`). The `gos-peephole` pass alone accounted for 70,989 B from 71,360 B
