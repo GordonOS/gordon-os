@@ -9,9 +9,63 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the twenty-eighth preview.
+Latest release: `v1.2pr` — the twenty-ninth preview.
 
 ---
+
+## v1.2pr — 2026-12-26 (preview release 29)
+
+C compiler/runtime optimisation round 2 on `cc65GordonOS` **`v2.19-gos9`**.
+`ver` still prints `v1.2pr`, `TASK_ABI` is still **9**, kernel free space is
+**167 B across 34 pockets**, and the 29 C task binaries total **105,567 B**
+(85,345 code, 6,370 fixups; 344 code pages; `grchess` is 108 code pages / 115
+live pool pages, exactly filling the pool with its 7 library pages).
+
+**Toolchain pin**
+
+- Released `cc65GordonOS` `v2.19-gos9` (commit `c057c1837`, binaries report
+  `V2.19 - Git d8260a3a6`) and pinned it in `tools/cc65-binaries.json`, CI
+  source/cache keys, build/bootstrap scripts, `NOTICE`, README and C docs.
+  Linux x64 and Windows x64 release archives are pinned; macOS x64/arm64 jobs
+  timed out in the release runner queue and fall back to the pinned source
+  archive until their archives are published.
+- `--gos-peephole` remains off by default in the compiler; default code paths
+  are unchanged.
+
+**Optimisations**
+
+- **Constant division and modulo strength reduction** for unsigned and signed
+  constants 2..255: byte-wise unrolled `gos_div8`/`gos_mod8`/`udiv*`/`umod*`
+  and `sdiv*`/`smod*` helpers, remainder-only 16-bit decomposition and compact
+  16-bit `Q*H + floor((R*H+L)/d)` sequences.
+- **Stack/call helper work:** inline constant local `+=`/`-=` updates under
+  `--gos-peephole`, zero/fixed-offset stack-helper peepholes (`addeq0sp`,
+  `subeq0sp`, `stax0sp`, `ldax0sp`, `pushw0sp`), zero-extended `pushax` ->
+  `pusha0`, and known Y results for `addeq`/`subeq` helpers.
+- **Multiply helpers:** fully unrolled 16x16 `mul.s` loop and four-way
+  unrolled 8x16/8x8 `mul8.s` loops; `mul8x16a` callers use the matching
+  two-group count.
+- **Measured benchmark gains** vs baseline: `bench_long` 1,446,371 ->
+  **706,633** (-51.1%), `bench_int` 2,373,806 -> **1,734,663** (-26.9%),
+  `bench_ctrl` 374,724 -> **309,026** (-17.5%), `bench_calls` 185,091 ->
+  **179,384** (-3.1%), `bench_mem` 46,435 -> **43,841** (-5.6%). Sprite demos
+  (`csprdm1`/`csprdm2`) are unchanged.
+- **Tests:** `check-peephole.py` expanded to 22 checks (constant/signed/negative
+  division and modulo, stack arithmetic, dynamic multiply), all pass on sim65;
+  `measure-codegen.py` reports no regressions; `verify-all.ps1 -SkipPy65
+  -SkipVice` and focused py65 C tests pass.
+
+**Documentation and baselines**
+
+- Updated `docs/cc65-optimizations.md`, `docs/c.md`, `docs/c-reference.md`,
+  `docs/c-vs-assembly.md`, `docs/future-improvements.md` (refreshed O10
+  roadmap), README and generated doc facts; removed the completed round-2
+  plan; refreshed codegen/hardening baselines and both REU images. `grchess`
+  scroller credit line shortened to keep its 108-page budget.
+
+---
+
+
 
 ## v1.2pr — 2026-12-25 (preview release 28)
 
@@ -1575,6 +1629,7 @@ so the tag and the banner agree.
 | `v1.2-preview-20` | 2026-12-23 | Roadmap phases 0-3: `crash`/`poolchk` diagnostics; `more`/`manual`/`hex`/`grep`/`wc`/`sum` text utilities; shell `pool`/`fsinfo`/`alias` moved to `.com`, `shell.cfg` alias scanning with no four-entry limit, `ls`/`lsh`/`ll` defaults, `alias.com`, `runbatch` `$1`/`$2`, `docs/shell.md`, Prolog out-of-memory message, refreshed VICE goldens; `ver` prints `v1.2pr` |
 | `v1.2-preview-21` | 2026-12-24 | REU filesystem directories: format v2 (`DIR`, parents, version 2), `dir.lib`, `mkdir`/`rmdir`/`cd`/`pwd`/`setpath`, `.`/`..`, `path.cfg`; path operands for shell commands; seeded folders `/gordonos`-`/docs`; BASIC `/basic` and task-cwd saves; Prolog `.pl` transfer conversion; folder-aware `reufs.py`/`reufs-gui.py`; C directory bindings; `edit` limit/cascade fixes; `ver` prints `v1.2pr` |
 | `v1.2-preview-22` | 2026-12-24 | Dual-format ASCII/screen-code text in `edit` (second-arg ASCII mode), `type`, `more`, `manual`, `grep` and `wc`; `hex` 8-byte/39-column paged output; RUN/STOP stopping `dir`, `type` and `hex`; C runtime `waitkey.s` ring helpers; `shell.cfg` space-padded; updated docs/tests/baseline and REU images; `ver` prints `v1.2pr` |
+| `v1.2-preview-27` | 2026-12-26 | `cc65GordonOS` `v2.19-gos9` and C optimisation round 2: constant unsigned/signed division and modulo strength reduction, inline constant stack add/sub and helper peepholes, fully/4-way unrolled 16x16 and 8x16/8x8 multiply loops, 22 `check-peephole.py` checks, benchmarks -51.1% long / -26.9% int / -17.5% ctrl; 29 C tasks 105,567 B / 85,345 code / 6,370 fixups / 344 pages; toolchain pin/docs/roadmap/baselines/REU refreshed; `ver` prints `v1.2pr` |
 | `v1.2-preview-26` | 2026-12-25 | **GordonChess** (`grchess`): custom-glyph cc65-Chess port with three REU overlays, 1351 mouse pointer/hover/right-click STOP, four AI levels, REU undo ring, 1 KB alternate C stack for search saved/restored via REU, smoother search mouse polling and AI interrupt/resume fixes, `docs/grchess.md` + VICE screenshots, `tests/py65/grchess.py`; 29 C tasks 105,039 B / 84,585 code / 6,486 fixups, `grchess` 108 code pages / 115 live; `ver` prints `v1.2pr` |
 | `v1.2-preview-25` | 2026-12-25 | C thread/semaphore helpers: `gos_thread_spawn_arg` + join result, `gos_thread_self`, `gos_sem_init`/`wait`/`signal` over syscalls 10/11 with 1-3 guards, py65c semaphore emulation, expanded `cthread`/`c_thread.py`, thread-safety docs, `__fastcall__=` IntelliSense define, refreshed baselines/doc facts/REU images; `ver` prints `v1.2pr` |
 | `v1.2-preview-24` | 2026-12-25 | cc65GordonOS `v2.19-gos8` and Step 16: `--gos-peephole` enabled for all 29 C entries, helper result tracking, strength reduction/inlining/frame/local-helper/pointer-store passes, 4 code pages and 4 live pool pages saved, C tasks 70,989 B / 56,363 code / 3,701 fixups, macOS x64 toolchain asset added, `docs/cc65-optimizations.md`, refreshed baselines/goldens/REU images; `ver` prints `v1.2pr` |
