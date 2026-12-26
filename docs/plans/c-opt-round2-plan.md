@@ -61,25 +61,38 @@ equivalent task code).
 
 Steps:
 
-- [ ] Characterise `g_div`/`g_mod` flag values for `CF_CHAR`, `CF_INT`,
+- [x] Characterise `g_div`/`g_mod` flag values for `CF_CHAR`, `CF_INT`,
   `CF_LONG`, signed/unsigned and `CF_FORCECHAR`; keep power-of-two and `/1`,
   `%1`, `%-1` fast paths intact.
-- [ ] Design the constant-division code sequences on the 6502:
-  - 16-bit unsigned `x / d`, `x % d` for small constants (e.g. 3, 5, 7, 9,
-    10, 11, 13, ...) using reciprocal multiply/shift or shift-add sequences;
-  - 32-bit unsigned `x / d`, `x % d` for constants such as 7 and 13, using
-    available 32-bit helpers or generated shift-add reciprocals;
-  - decide between inline code and new small runtime helpers based on measured
-    cycles **and** code bytes; avoid per-site bloat in small tasks.
-- [ ] Implement `GosDivConst` / `GosModConst` (or equivalent) in
-  `src/cc65/codegen.c`, gated by `GosPeephole`; reuse/refactor the
-  `GosMulConst` machinery where useful.
-- [ ] Add `test/gos` checks (assembly + sim65 runtime) covering all supported
-  constants and edge values, including `% d` remainder and unsigned wrap.
-- [ ] Measure benchmarks and all C task sizes; confirm flag-off byte-identical
-  output, update baselines/docs and record results here.
-- [ ] Extend to signed constant division/modulo if the unsigned design is
-  sound and beneficial.
+- [x] **Round 2.1 (first step): compact unsigned 8-bit round helpers.**
+  Added `gos_div8` (shared 8-bit restoring step) and the separate archive
+  members `udiv16by8c`, `umod16by8c`, `udiv32by8c`, `umod32by8c` under
+  `libsrc/runtime/`. `GosDivConst` in `codegen.c` intercepts unsigned
+  `CF_INT`/`CF_LONG` division/modulo by constants `2..255` under
+  `--gos-peephole`, emits `ldy #d; jsr <helper>` with the dividend in AX/EAX
+  (no stack push/pop), and `codeinfo.c` declares the Y/register dependencies.
+  Powers of two, signed division and constants outside 2..255 keep their
+  existing paths.
+  - Measured: `bench_long` **1,446,371 -> 755,795 cycles (-47.8%)**;
+    `bench_int` **2,373,806 -> 2,055,086 (-13.4%)**; `bench_ctrl`
+    **374,724 -> 364,644 (-2.7%)**; `bench_calls`/`bench_mem` unchanged.
+  - Size: all C butes 105,039 -> 104,997 B (code 84,585 -> 84,545; fixups
+    6,486 -> 6,485); `grchess` 27,638 -> 27,598 B, still 108 code / 115 live
+    pages (pool margin 0).
+  - Tests: `test/gos/check-peephole.py` 20 checks pass (assembly checks for
+    all four helpers and sim65 runtime checks for quotients/remainders across
+    unsigned int/long edge values); `measure-codegen.py` reports no
+    regressions.
+- [ ] **Round 2.2: improve the 16-bit path and widen constant coverage.**
+  The byte-wise round 2.1 helper is generic but still ~16 restoring steps for
+  16-bit `/d`; evaluate reciprocal/magic-multiply and base-256 decomposition
+  sequences for 16-bit and 32-bit unsigned constants, plus constants >255,
+  measuring cycles vs code size per task.
+- [ ] **Round 2.3: signed constant division/modulo** if the unsigned design
+  stays sound and beneficial.
+- [ ] Refresh `tools/codegen-baseline.json` deliberately when the phase is
+  accepted; update `docs/cc65-optimizations.md` and related docs, and record
+  final results here.
 
 ## Phase 2 — stack/call helper overhead
 
