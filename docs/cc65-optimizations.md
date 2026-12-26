@@ -133,11 +133,11 @@ or the register bank; a full stackless/leaf calling convention is not implemente
 
 `cc65 --gos-peephole` enables the fork's optimizer pass group. It is off by default in
 the compiler itself so output stays identical unless requested, and it is enabled for
-every C entry through `ccOpt` (`whole-program`, `gos-stack-opt`, `gos-peephole`) since
-`v2.19-gos8`. `cc-build.py --gos-peephole` force-adds it for experiments;
-`measure-codegen.py --gos-peephole` builds the benchmarks with it as well (benchmarks
-already follow the manifest's default `ccOpt` list). Earlier releases such as
-`v2.19-gos7` do not recognise the option.
+every C entry through `ccOpt` (`whole-program`, `gos-stack-opt`, `gos-peephole`).
+`cc-build.py --gos-peephole` force-adds it for experiments; `measure-codegen.py
+--gos-peephole` builds the benchmarks with it as well (benchmarks follow the manifest's
+`ccOpt` list). The option belongs to the GordonOS cc65 fork; stock cc65 does not
+recognise it.
 
 The group combines these independent mechanisms:
 
@@ -197,8 +197,8 @@ The group combines these independent mechanisms:
     Powers of two keep the shift/AND paths. For 16-bit modulo/division where
     `256 = Q*d + R` has a simple `R`, the compiler emits the base-256 decomposition
     (`R*H + L`, one 8-bit step, then `Q*H`) instead of two byte divisions.
-    The decomposition now applies to any remainder R with a compact NAF
-    (`R == 0` or `GosMulConstOk(R, 4)`), not only a fixed simple-R set.
+    The decomposition applies to any remainder R with a compact NAF
+    (`R == 0` or `GosMulConstOk(R, 4)`).
 11. **Signed constant division and modulo.** Positive signed constants 2..255 (and
     negative constants by negating a positive division, leaving remainder sign
     correct) use `sdiv16by8c`/`smod16by8c`/`sdiv32by8c`/`smod32by8c` with
@@ -246,13 +246,69 @@ The group combines these independent mechanisms:
     with no body stack-push helpers and an exact prologue frame is rewritten
     to `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
-The passes 1-9 were released in `v2.19-gos8`; passes 10-14 in `v2.19-gos9`;
-the round-3 dataflow, branch-folding, tail-return and constant-arithmetic work
-is released in `v2.19-gos10`. On the current 29-task C
-corpus the current `gos-peephole` build totals **105,547 B** binaries / **85,325 B**
-code / 6,370 fixups / 344 code pages. The fork's
-`test/gos/check-peephole.py` covers the assembly shapes and sim65 runtime
-results of these passes (26 checks).
+On the current 29-task C corpus the `gos-peephole` build totals **102,721 B**
+binaries / **82,745 B** code / 6,247 fixups / 334 code pages (with per-routine
+dead stripping). The fork's `test/gos/check-peephole.py` covers the assembly
+shapes and sim65 runtime results of these passes (26 checks).
+
+### Per-routine dead stripping (`ca65`/`ld65`, `-t gos`)
+
+The GordonOS target uses automatic per-routine code granularity from the
+fork's `ca65` and `ld65`. It is not a `cc65` peephole switch and needs no
+per-task option.
+
+- **Per-routine segments in `ca65`.** On `-t gos`, every named `.proc` routine
+  is assembled into its own qualified segment, `BASE__routine` (for example
+  `CODE___main`, `BSS___function_static`), and its entry label is defined in
+  that segment. A new segment is started only where control cannot fall
+  through from the previous code: after a `.segment` directive, or after an
+  unconditional control transfer (`RTS`/`RTI`/`JMP`/`BRA`). Fallthrough
+  chains keep their routines in the same segment, and `.ENDPROC` restores the
+  base segment when the preceding instruction terminates.
+- **Segment deduplication in `ld65`.** For `-t gos`, `ld65` runs a
+  reachability pass before layout. Unqualified segments (startup code, fixed
+  `CRT_ZP`/`ZEROPAGE`, global `DATA`/`RODATA`/`BSS` and hand-written runtime
+  code) are roots. References found in section fragments and export
+  expressions (including aliases) mark the segments they point at. Every
+  qualified routine segment that is not reached is deactivated before memory
+  placement and output, so uncalled C functions, unused C runtime library
+  routines and their local data are not linked into the task or library.
+- **Explicit roots.** `ld65 --gc-root SYMBOL` adds an exported symbol as a
+  root. `tools/cc-build.py` passes the overlay entry symbol for each C overlay
+  link and roots resident symbols imported by overlays in the task link (the
+  overlay source's `.import` list is scanned). A link with a custom entry point
+  can use the same option; ordinary tasks and libraries need no extra flag.
+- **Qualified segment placement.** A `BASE__routine` segment inherits the
+  configured `BASE` segment descriptor (memory area, type, fill/alignment) and
+  is placed next to the base segment in the order discovered from the input
+  objects; the base `CODE` descriptor is still used for hand-written
+  unqualified code.
+- **Hand-written runtime modules.** `tools/cc-build.py` continues to split
+  independent multi-export assembly sources into one archive member per
+  export. Runtime sources with shared internals use explicit `.proc` scopes
+  for their public entries (`mathhelpers.s`, `fphelpers.s`, `sprintf.s`'s four
+  formatter wrappers, and `thread.s`'s public helpers), letting the same
+  linker pass drop unused entry points. Fallthrough/ABI-coupled entry groups
+  (`push0`/`pusha0`/`pushax`, `incsp2`/`popax`, `addeqsp`, and the shared
+  thread spawn core/tables) stay grouped where splitting would change
+  behaviour.
+
+On the current 29-task C corpus, the task binaries total **102,721 B**
+(82,745 code bytes, 6,247 fixups, 334 code pages). Notable current task sizes
+include `sum` 2,156 B / 7 code pages, `hex` 3,991 B / 14 pages, `cfp`
+4,378 B / 14 pages, `grchess` 33,053 B / 108 pages, `grep` 3,613 B / 12
+pages and `wc` 3,030 B / 10 pages. `stdio.lib` is unchanged. Segment ordering
+can move branch distances and cycle counts by a few cycles; measure with
+`tools/measure-codegen.py` and refresh `tools/codegen-baseline.json`
+deliberately. `test/gos` covers these passes and the differential fuzz checks;
+overlay, loader, ABI and restore tests cover the link/runtime behaviour.
+
+Use `.proc` for new hand-written runtime routines that should be droppable;
+do not rely on unreachable code being retained (for example constructors or
+address-taken routines must be referenced or explicitly rooted with
+`--gc-root`), and keep fallthrough entry chains in one `.proc` or one source
+module. `--gc-root` is intended for custom-entry links such as overlays, not
+as a per-task list.
 
 ### `float-printf` (build option, not a cc65 flag)
 

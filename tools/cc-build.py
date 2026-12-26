@@ -125,6 +125,24 @@ def c_compile_flags(opt_names=()):
         flags += ["-Wc", CC_OPT_NAMES["codesize-100"]]
     return flags
 
+def c_compile_flags_cc65(opt_names=()):
+    """c_compile_flags() converted for a direct cc65 invocation (no -Wc)."""
+    raw = c_compile_flags(opt_names)
+    out = []
+    i = 0
+    while i < len(raw):
+        if raw[i] == "-Wc" and i + 1 < len(raw):
+            arg = raw[i + 1]; i += 2
+            if "," in arg and arg.startswith("--"):
+                a, b = arg.split(",", 1)
+                out += [a, b]
+            else:
+                out.append(arg)
+        else:
+            out.append(raw[i]); i += 1
+    return out
+
+
 # The stripped GordonOS cc65 fork's target and its runtime library.
 CC65_TARGET = "gos"
 CC65_TARGET_LIB = "gos.lib"
@@ -583,7 +601,8 @@ def build_c_overlays(name, ov, work, cc65, cc65_lib, inc, defs, base, lbl_path, 
         lbl = ov_work / ("ov%d.lbl" % k)
         cmd = ([exe(cc65, "ld65"), "-C", str(cfg)]
                + gos_ovl_link_args(win_addr, ov["size"]) + meta
-               + ["-m", str(mp), "-o", str(out), "-Ln", str(lbl),
+               + ["--gc-root", "_" + ent["entry"],
+                  "-m", str(mp), "-o", str(out), "-Ln", str(lbl),
                   str(obj), str(stub_o), str(cc65_lib), str(cc65_lib)])
         try:
             run(cmd)
@@ -702,7 +721,7 @@ def referenced_libs(map_text, task_objs, addr_libs, jumps, libc_aliases=None):
                 add_lib(aliases[cur])
         elif cur:
             imp = os.path.basename(line.split()[0].replace("\\", "/"))
-            if imp in task_objs or imp.startswith(("shim_",) + LIB_ADAPTER_PREFIXES):
+            if imp in task_objs or imp.startswith(("shim_", "rt_") + LIB_ADAPTER_PREFIXES):
                 name = cur[1:] if cur.startswith("_") else cur
                 if name.startswith("gos_"):    # the shim's own reference
                     name = name[4:]
@@ -725,6 +744,175 @@ def split_exports(path, work, prefix):
         name = lines[i].split(",")[0].split()[1].lstrip("_")
         p = work / ("%s%s.s" % (prefix, name))
         p.write_text(prologue + "".join(lines[i:end]), encoding="utf-8", newline="\n")
+        out.append(p)
+    return out
+
+
+def _asm_export_specs(lines):
+    """Non-absolute .export declarations as (line index, [symbol names])."""
+    specs = []
+    for i, line in enumerate(lines):
+        if not line.startswith(".export "):
+            continue
+        rest = line[len(".export "):].split(";", 1)[0].strip()
+        if ":=" in rest:
+            continue
+        names = [n.strip() for n in rest.split(",") if n.strip()]
+        if names:
+            specs.append((i, names))
+    return specs
+
+
+def _asm_label_defs(lines):
+    """Map non-local assembly labels to their first defining line."""
+    defs = {}
+    for i, line in enumerate(lines):
+        m = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*):", line)
+        if m:
+            defs.setdefault(m.group(1), i)
+        m = re.match(r"^\s*\.proc\s+([A-Za-z_][A-Za-z0-9_]*)", line)
+        if m:
+            defs.setdefault(m.group(1), i)
+    return defs
+
+
+def split_runtime_assembly(path, work, prefix):
+    """Split a multi-export hand-written assembly runtime module generically.
+
+    Handles both interleaved export chunks (prologue imports/constants above
+    each .export) and grouped exports whose labels follow a shared preamble.
+    Returns generated .s paths, or None when the file is coupled/shared and
+    must stay one archive member. This is driven only by the source's exports,
+    labels and references -- no per-file or per-task rules.
+    """
+    text = read(path).replace("\r\n", "\n")
+    lines = text.splitlines(True)
+    specs = _asm_export_specs(lines)
+    if not specs:
+        return None
+    exported = []
+    for _, names in specs:
+        exported.extend(names)
+    exported = list(dict.fromkeys(exported))
+    if len(exported) < 2:
+        return None
+    defs = _asm_label_defs(lines)
+    if any(n not in defs for n in exported):
+        return None
+
+    # Interleaved style: each export declaration owns the lines up to the next
+    # export declaration, and every symbol it exports is defined in that slice.
+    # Needs at least two declaration chunks; one combined .export line is
+    # handled by the grouped-label splitter below when its chunks are separate.
+    interleaved = len(specs) >= 2
+    for k, (i, names) in enumerate(specs if interleaved else []):
+        end = specs[k + 1][0] if k + 1 < len(specs) else len(lines)
+        for n in names:
+            if not (i < defs[n] < end):
+                interleaved = False
+                break
+        if not interleaved:
+            break
+    if interleaved:
+        prologue = "".join(lines[:specs[0][0]])
+        chunks = []
+        for k, (i, names) in enumerate(specs):
+            end = specs[k + 1][0] if k + 1 < len(specs) else len(lines)
+            chunk = prologue + "".join(lines[i:end])
+            out = work / ("%s%s.s" % (prefix, names[0].lstrip("_")))
+            out.write_text(chunk, encoding="utf-8", newline="\n")
+            chunks.append(out)
+        return chunks
+
+    # Grouped style: all .export declarations precede all exported labels.
+    export_lines = [i for i, _ in specs]
+    first_def = min(defs[n] for n in exported)
+    if max(export_lines) >= first_def:
+        return None
+    preamble = lines[:first_def]
+    # Shared preamble data/labels cannot be duplicated into every member.
+    if any(re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*):", l) or
+           re.match(r"^\s*\.res\b", l) or
+           re.match(r'^\s*\.segment\s+"(?:BSS|DATA|RODATA|ZEROPAGE)"', l)
+           for l in preamble):
+        return None
+    ordered = sorted(exported, key=lambda n: defs[n])
+    if len({defs[n] for n in ordered}) != len(ordered):
+        return None
+    export_set = set(exported)
+    # Boundaries: lines after the last instruction that are directives/comments
+    # belong with the next label.
+    bounds = []
+    for idx, n in enumerate(ordered):
+        start = defs[n]
+        if idx + 1 < len(ordered):
+            end = defs[ordered[idx + 1]]
+        else:
+            end = len(lines)
+        while end > start + 1:
+            tail = lines[end - 1].strip()
+            if (tail == "" or tail.startswith(";") or tail.startswith(".")
+                    or tail.startswith("@")):
+                end -= 1
+            else:
+                break
+        bounds.append((n, start, end))
+    # Collect non-exported labels per chunk for cross-chunk dependency rejection.
+    chunks = []
+    labels_by_chunk = []
+    for idx, (name, start, end) in enumerate(bounds):
+        carried = ""
+        if idx > 0:
+            prev_end = bounds[idx - 1][2]
+            # Directive/comment lines between prev_end and start move here.
+            if prev_end < start:
+                carried = "".join(lines[prev_end:start])
+        pre_lines = []
+        for line in preamble:
+            if line.startswith(".export "):
+                rest = line[len(".export "):].split(";", 1)[0]
+                names = [x.strip() for x in rest.split(",") if x.strip()]
+                keep = [x for x in names if x == name]
+                if keep:
+                    pre_lines.append(".export " + ",".join(keep) + "\n")
+            else:
+                pre_lines.append(line)
+        body = "".join(pre_lines) + carried + "".join(lines[start:end])
+        # Ensure the symbol is exported even if the original grouped line had
+        # several names.
+        if not any(l.startswith(".export ") and name in
+                   [x.strip() for x in l[len(".export "):].split(";",1)[0].split(",")]
+                   for l in pre_lines):
+            pre_lines.insert(0, ".export %s\n" % name)
+            body = "".join(pre_lines) + carried + "".join(lines[start:end])
+        chunks.append((name, body))
+        labels_by_chunk.append(set(_asm_label_defs(body.splitlines(True))))
+    imports_by_chunk = []
+    for ci, (name, body) in enumerate(chunks):
+        tokens = set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", body))
+        own_labels = labels_by_chunk[ci]
+        # A short relative branch cannot target an external archive member.
+        for bm in re.finditer(r"(?mi)^\s*(?:bcc|bcs|beq|bne|bmi|bpl|bvc|bvs|bra)\s+([A-Za-z_][A-Za-z0-9_]*)", body):
+            target = bm.group(1)
+            if target not in own_labels:
+                return None
+        need_imports = []
+        for cj, labels in enumerate(labels_by_chunk):
+            if ci == cj:
+                continue
+            shared = labels - export_set
+            if tokens & shared:
+                return None
+            for sym in sorted((labels & export_set) & tokens - own_labels):
+                if not re.search(r"(?m)^\s*\.import\b.*\b%s\b" % re.escape(sym), body):
+                    need_imports.append(sym)
+        imports_by_chunk.append(need_imports)
+    out = []
+    for (name, body), need_imports in zip(chunks, imports_by_chunk):
+        if need_imports:
+            body = "".join(".import %s\n" % sym for sym in need_imports) + body
+        p = work / ("%s%s.s" % (prefix, name.lstrip("_")))
+        p.write_text(body, encoding="utf-8", newline="\n")
         out.append(p)
     return out
 
@@ -1180,6 +1368,17 @@ def build_one(t, cc65, keep, verbose):
 
     for src in CLIB_SRCS:
         p = CLIB / src
+        if (p.suffix == ".s" and src not in FIXED_ZP_SRCS
+                and src not in ("crt0.s", "libc.s", "gos.s")):
+            chunks = split_runtime_assembly(p, work, "rt_%s_" % p.stem)
+            if chunks:
+                for chunk in chunks:
+                    obj = work / (chunk.stem + ".o")
+                    run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj)]
+                        + defs + ["-I", str(CLIB), str(chunk)])
+                    objs.append(obj)
+                    clib_objs.append(obj)
+                continue
         obj = work / (src.replace(".", "_") + ".o")
         if src == "crt0.s":
             cmd = [exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj),
@@ -1213,15 +1412,24 @@ def build_one(t, cc65, keep, verbose):
     # subeqysp -- so the two libraries are listed twice: the second round resolves
     # what the first round's pulls imported. shims.s, conv.s, charset.s and fp.s are
     # split into one member per .export for the same reason.
-    split_sources = (split_shims(CLIB / "shims.s", work)
-                     + split_exports(CLIB / "conv.s", work, "conv_")
-                     + split_exports(CLIB / "fphelpers.s", work, "fp_")
-                     + split_exports(CLIB / "mathhelpers.s", work, "fp_"))
-    for src in split_sources:
-        obj = work / (src.stem + ".o")
-        run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj), str(src)])
-        objs.append(obj)
-        clib_objs.append(obj)
+    extra_asm = (("shims.s", "shim_"), ("conv.s", "conv_"),
+                 ("fphelpers.s", "fp_"), ("mathhelpers.s", "fp_"))
+    for fname, prefix in extra_asm:
+        p = CLIB / fname
+        chunks = split_runtime_assembly(p, work, prefix)
+        if chunks:
+            for src in chunks:
+                obj = work / (src.stem + ".o")
+                run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj),
+                     "-I", str(CLIB), str(src)])
+                objs.append(obj)
+                clib_objs.append(obj)
+        else:
+            obj = work / (prefix + p.stem + ".o")
+            run([exe(cc65, "ca65"), "-t", CC65_TARGET, "-o", str(obj),
+                 "-I", str(CLIB), str(p)])
+            objs.append(obj)
+            clib_objs.append(obj)
 
     clib_lib = work / "clib.lib"
     if clib_lib.exists():
@@ -1237,13 +1445,37 @@ def build_one(t, cc65, keep, verbose):
         link_objs.append(glue_obj)
     libs_tail = [str(clib_lib), str(cc65_lib), str(clib_lib), str(cc65_lib)]
 
+    # C overlays reference resident task functions/globals. Keep every symbol
+    # they import alive in the task GC by passing each as an explicit root.
+    overlay_roots = []
+    if ov is not None:
+        seen_roots = set()
+        for k, ent in enumerate(ov["entries"]):
+            osrc = pathlib.Path(ent["source"])
+            if not osrc.exists():
+                continue
+            asm_file = work / ("ovrefs_%d.s" % k)
+            run([exe(cc65, "cc65"), "-t", CC65_TARGET] + c_compile_flags_cc65(ccopt)
+                + inc + defs + ["-o", str(asm_file), str(osrc)])
+            for line in read(asm_file).splitlines():
+                m = re.match(r"^\s*\.import\s+(.+?)\s*(?:;.*)?$", line)
+                if m:
+                    for sym in m.group(1).split(","):
+                        sym = sym.strip()
+                        if sym and sym not in seen_roots:
+                            seen_roots.add(sym)
+                            overlay_roots.append(sym)
+    gc_root_args = []
+    for sym in overlay_roots:
+        gc_root_args += ["--gc-root", sym]
+
     # --- link (direct GOS output) ------------------------------------------
     def link_direct(cb, cl, zb, zl, libmask_, out, mp, lbl=None):
         meta = gos_meta_args(name, flags, data_size, zp_base, zp_len,
                              libmask_, consts)
         cmd = ([exe(cc65, "ld65")]
                + gos_link_args(start, cb, cl, zb, zl)
-               + meta + ["-m", str(mp), "-o", str(out)])
+               + meta + gc_root_args + ["-m", str(mp), "-o", str(out)])
         if lbl is not None:
             cmd += ["-Ln", str(lbl)]
         run(cmd + [str(o) for o in link_objs] + libs_tail)

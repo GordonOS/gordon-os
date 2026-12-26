@@ -62,7 +62,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Libraries | **16 ids in use of 16** (`MAX_LIBS`) | all ids are taken: a new library needs an ABI v10 / 24-bit-mask project (§12) or reuse of an existing library |
-| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **105,547 B** (6,370 fixups; includes the `grchess`/GordonChess overlay task with no stdio.lib) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **102,721 B** (6,247 fixups; per-routine dead stripping) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -1049,24 +1049,22 @@ check it.
 
 ### O10. C compiler and runtime optimisation roadmap
 
-- [ ] Ongoing roadmap. The latest implementation round is shipped in
-  `cc65GordonOS` `v2.19-gos10`; the remaining candidates below are still open.
+- [ ] Ongoing roadmap; remaining candidates below are open.
 
 **Where we are.** All 29 C tasks build with `-O -Oi -Os -Or --register-space 16`
 and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
-**105,547 B** / 85,325 code / 6,370 fixups / 344 code pages, and `stdio.lib` is
-1,530 B across 6 pages. Round 3 (`v2.19-gos10`) adds the differential fuzz harness, CFG-aware
+**102,721 B** / 82,745 code / 6,247 fixups / 334 code pages, and `stdio.lib` is
+1,530 B across 6 pages. The fork provides the differential fuzz harness, CFG-aware
 branch folding and unreachable-block elimination, tail-return cleanup, broader
-constant arithmetic, and the `bench_text` real-task-like benchmark. `gos-peephole` gained in round 2 (`v2.19-gos9`):
-unsigned/signed constant division and remainder (2..255) through byte-wise
-unrolled helpers with base-256 16-bit decomposition, inline constant local
-`+=`/`-=`, zero/fixed-offset stack-helper peepholes, zero-extended `pushax`
-to `pusha0`, and fully unrolled 16x16 / four-way unrolled 8x16/8x8 runtime
-multiply loops. Against the pre-round baseline, benchmarks improved:
-`bench_long` 1,446,371 -> **606,123** (-58.1%), `bench_int` 2,373,806 ->
-**1,734,663** (-26.9%), `bench_ctrl` 374,724 -> **309,026** (-17.5%),
-`bench_calls` 185,091 -> **179,384** (-3.1%), `bench_mem` 46,435 -> **43,841**
-(-5.6%). Sprite demos (`csprdm1`/`csprdm2`) are unchanged; real tasks still
+constant arithmetic, per-routine `.proc` segments and linker dead stripping, and
+the `bench_text` real-task-like benchmark. `gos-peephole` includes unsigned/signed
+constant division and remainder (2..255) through byte-wise unrolled helpers with
+base-256 16-bit decomposition, inline constant local `+=`/`-=`, zero/fixed-offset
+stack-helper peepholes, zero-extended `pushax` to `pusha0`, and fully unrolled
+16x16 / four-way unrolled 8x16/8x8 runtime multiply loops. Current benchmarks:
+`bench_long` **605,448** cycles, `bench_int` **1,739,775**, `bench_ctrl`
+**309,026**, `bench_calls` **179,384**, `bench_mem` **42,850**, `bench_text`
+**603,186**. Sprite demos (`csprdm1`/`csprdm2`) are unchanged; real tasks still
 spend most cycles in kernel, REU, screen and library paths. `--gos-peephole`
 stays off by default in the compiler; default output is unchanged. A task
 drops a code page only when its body crosses a 256 B boundary.
@@ -1079,8 +1077,7 @@ drops a code page only when its body crosses a 256 B boundary.
    `sta X; lda X` variants; add remaining constant-foldable division/modulo
    (constants >255 and wider 32-bit decompositions), shifts/bit tests,
    compare/branch folding, dead code after unconditional jumps and more
-   tail-return/call cleanup. The constant 2..255 division/modulo part has
-   shipped; the rest is open. Effort: medium; risk: moderate around flags and
+   tail-return/call cleanup. Effort: medium; risk: moderate around flags and
    stack page crossings. Expected: roughly 3-8% size/cycles on stack-heavy
    code, less on call-dominated tasks. Done when the benchmark basket and
    sim65/GOS tests improve without regressions and the changed task sizes are
@@ -1121,6 +1118,40 @@ drops a code page only when its body crosses a 256 B boundary.
    6502 compiler would be months-scale and would have to reproduce the `gos`
    target, `ld65 -t gos` direct output, runtime ABI, fixups, overlays and every
    C/runtime test.
+6. **C runtime/library granularity follow-ups (require ABI/Kernel changes or
+   more source splitting).**
+   - **`stdio.lib` granularity — requires an ABI change.** Lib 14 currently
+     bundles `printf`, `puts`, `malloc`/`free`, charset converters, `gos_sys`
+     and the screen-name helper into a 6-page image; any stdio reference loads
+     all eight entries. Because all 16 library ids are allocated and kernel
+     call rows are fixed, splitting requires an ABI v10 / wider libmask and
+     library-table redesign. Evaluate: a printf-only shared lib with small
+     helpers linked from symbol-granular `clib.lib`, or several C runtime
+     sub-libraries (`printf`, heap, charset/name helpers) with generated
+     library ids/tables. Also reconsider retiring `stdio.lib` only after that
+     ABI work; the local-runtime prototype measured +39.8 KB task binaries and
+     +34.1 KB code for -31 live pool pages, so it was rejected without ABI
+     granularity.
+   - **Finish per-routine granularity for fallthrough/ABI-coupled runtime.**
+     Split `popax`/`incsp2`, the alternate-entry groups
+     (`push0`/`pusha0`/`pushax`, `pushw0sp`/`pushwysp`, `stax0sp`/`staxysp`,
+     `addeq0sp`/`addeqysp`), the unqualified thread spawn core/child-entry
+     tables in `thread.s`, and shared `fphelpers.s` helpers (`tosfbin`,
+     `tosfcmp`, `gosf_pack`, `tosf_left_finish`) into independently droppable
+     objects/segments (for example with jump thunks or separate source files).
+   - **Per-function data/RODATA granularity.** Unused functions' string
+     literals and file-scope `RODATA`/`DATA`/`BSS` blocks in the same
+     translation unit can remain grouped even when the routines that use them
+     are dropped; consider per-function data sections or data-level GC.
+   - **Linker GC custom-root coverage.** Add config-driven roots (constructors/
+     `ONCE`, custom entry segments) so `--gc-root` is only needed for unusual
+     overlays; ignore unresolved imports that occur only in dropped segments;
+     preserve original function ordering where segment ordering changes branch
+     distances/cycles.
+   - **Runtime shared-library (`stdio.lib`) split** also needs regenerated
+     kernel library tables/task headers/tests and measurement of per-task
+     binary/live-pool/REU effects for minimal consumers (`puts`-only,
+     `malloc`-only, `gos_sys`-only) and `printf` users.
 
 **Measurement first.** Before choosing the next tier, profile the largest C
 tasks (`setpath`, `alias`, `hex`, `cfp`, `cfs`, `grep`, `csprdm1`) under py65

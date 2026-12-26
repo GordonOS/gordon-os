@@ -60,8 +60,8 @@ formatter state), an 80-byte ZP window, a 128-byte instance buffer and the linke
 library pages. On the other side, C gives arrays, structs, `for`
 and `if`, the standard C library and the whole kernel/library binding surface, and the
 cc65 optimizer can usually cut a naive C draft substantially. In the case study,
-optimised C is 2.05x slower and 2.8x the code size of assembly for the same physics —
-useful numbers for deciding when the gap matters. Often it does not: a task using 38% of
+optimised C is 1.82x slower and 2.3x the code size of assembly for the same physics —
+useful numbers for deciding when the gap matters. Often it does not: a task using 34% of
 a frame is just as fast on screen as one using 19%.
 
 ## How cc65 compiles C for the 6502
@@ -163,24 +163,26 @@ All current C entries use:
   available for its register bank.
 - `whole-program` (`cc65 --whole-program`) removes unreferenced static data from the
   task translation unit: unused static BSS and initialized static DATA/RODATA blocks.
-  It saves 64 B each in `grep`, `hex`, `manual`, `more` and `wc` on the current corpus.
 - `gos-stack-opt` (`cc65 --gos-stack-opt`) removes redundant fastcall parameter reloads
-  after `pusha`/`pushax`, preserving A/X/Y and flags. It shrinks 12 tasks by 78 B in
-  total and saves cycles in `hello` (-1,208), `csprdm1` (-7,181) and `csprdm2` (-167).
+  after `pusha`/`pushax`, preserving A/X/Y and flags.
 - `gos-peephole` (`cc65 --gos-peephole`) enables the fork's optimiser group (helper
-  result tracking, dead/transfer/store-load peepholes, constant multiply strength
-  reduction and modulo folding, whole-program standard-helper inlining, unused-frame
-  return cleanup, local initialisation helpers and pointer stack stores). It is off by
-  default in the compiler and enabled for all C entries since release `v2.19-gos8`; see
+  result tracking, dead/transfer/store-load peepholes, constant multiply/division
+  strength reduction and modulo folding, branch/tail-return cleanup,
+  whole-program standard-helper inlining, unused-frame return cleanup, local
+  initialisation helpers and pointer stack stores). It is off by default in the
+  compiler and enabled for all C entries through `ccOpt`; see
   [cc65-optimizations.md](cc65-optimizations.md) for details and measurements.
+- The linker also performs per-routine dead stripping for `-t gos`: `ca65` places each
+  `.proc` routine in a qualified segment and `ld65` drops segments not reachable from
+  the startup/fixed roots and explicit `--gc-root` symbols. Uncalled C and `.proc`
+  runtime routines are therefore not linked (see
+  [cc65-optimizations.md](cc65-optimizations.md)).
 - Combined, the default options (with `cfp`'s task-local `float-printf` formatter) give
-  29 C task binaries totaling 105,547 B / 85,325 code bytes / 6,370 fixups, 344 code
-  pages (the 29th is `grchess`, the 108-code-page GordonChess port, which raises the
-  totals; the other 28 tasks keep the `gos-peephole` savings, with 231 code pages
-  before `grchess`). The `gos-peephole` pass alone accounted for 70,989 B from 71,360 B
-  and the four-page drop in `csprm`, `alias`, `cfs` and `setpath`. CLI switches `--whole-program`,
-  `--gos-stack-opt` and `--gos-peephole` force-add an option for experiments; unknown
-  `ccOpt` names fail the build.
+  29 C task binaries totaling 102,721 B / 82,745 code bytes / 6,247 fixups, 334 code
+  pages (the 29th is `grchess`, the 108-code-page GordonChess port; the other 28 tasks
+  use 226 code pages). CLI switches `--whole-program`, `--gos-stack-opt` and
+  `--gos-peephole` force-add an option for experiments; unknown `ccOpt` names fail the
+  build.
 - [`src/clib/zeropage.s`](../src/clib/zeropage.s) supplies the fixed ZP layout with a
   16-byte `regbank`. cc65's runtime sources reserve only six bytes, so without this
   module the compiler would use addresses the linker had not reserved. `zeropage.s`
@@ -253,7 +255,7 @@ over 120 frames (checked by `tests/py65/c_sprdem.py`).
 | Task | Source | Code bytes | Code pages | Live pool pages | Cycles / 120 frames | Cycles / frame | Relative to `sprdemo` |
 |---|---|---|---|---|---|---|---|
 | `sprdemo` | assembly (`sprdemo.inc`) | 985 | 4 | 5 (4 + `sprite.lib`) | 442,538 | 3,688 | 1.00x |
-| `csprdm1` | C, straight layout (`csprdm1.c`) | 2,913 | 12 | 19 (12 + `sprite.lib` + `stdio.lib`) | 4,078,249 | 33,985 | 9.22x |
+| `csprdm1` | C, straight layout (`csprdm1.c`) | 2,909 | 12 | 19 (12 + `sprite.lib` + `stdio.lib`) | 4,078,836 | 33,990 | 9.22x |
 | `csprdm2` | C, tuned (`csprdm2.c`) | 2,254 | 9 | 16 (9 + `sprite.lib` + `stdio.lib`) | 803,825 | 6,699 | 1.82x |
 
 These numbers use the current per-task `ccOpt` (`whole-program`, `gos-stack-opt`,
@@ -269,12 +271,10 @@ question, not just a ratio:
   displayed frame and it advances on alternate frames — the "half speed" effect seen at
   the keyboard.
 
-`csprdm2` is **5.07x faster** than `csprdm1` and **659 B / 3 code pages smaller**, at
+`csprdm2` is **5.07x faster** than `csprdm1` and **655 B / 3 code pages smaller**, at
 1.82x the assembly demo's cycle count and 2.29x its code size. The tuned C version is
 large enough to see the assembly cost of the language, but small and fast enough to hit
-the frame rate comfortably. The C figures are with the default per-task flags; without
-them the same code is slightly larger and slower (for example `csprdm1` was 2,965 B /
-12 pages / 4,087,955 cycles before the Step 14 stack option).
+the frame rate comfortably. The C figures are with the default per-task flags.
 
 ## The three programs
 
@@ -318,26 +318,27 @@ header and fixup table are not included); live pool pages are from
 
 | Measure | `sprdemo` (asm) | `csprdm1` (C straight) | `csprdm2` (C tuned) |
 |---|---|---|---|
-| Code body | 985 B | 3,003 B | 2,514 B |
-| Code pages | 4 | 12 | 10 |
-| Live pool footprint | 5 pages | 19 pages | 17 pages |
+| Code body | 985 B | 2,909 B | 2,254 B |
+| Code pages | 4 | 12 | 9 |
+| Live pool footprint | 5 pages | 19 pages | 16 pages |
 | Instance data (`dataSize`) | 0 B | 128 B | 128 B |
 | ZP window | `$02/$07` | `$02/$50` | `$02/$50` |
-| Cycles / frame | 3,688 | 41,643 | 7,552 |
+| Cycles / frame | 3,688 | 33,990 | 6,699 |
 
 The C runtime costs a fixed floor before any user code: the `zeropage.s` runtime layout
 uses 36 bytes (including the 16-byte register bank), the formatter state adds 31 bytes in
 the fixed `CRT_ZP` block, and the 128-byte instance buffer is the C software stack. The code-size gap is mostly cc65's code generation — byte arrays
 are indexed with `ldy index / lda array,y` reloads, 16-bit operations go through runtime
 helpers, and every call has a software-stack frame. The tuned C source closes part of
-that gap (489 B, 2 pages) without changing the algorithm.
+that gap (655 B, 3 pages) without changing the algorithm.
 
 ## How the straight C version was optimised
 
 ### 1. Compiler flags
 
 The single biggest easy win is to compile with the optimiser. `csprdm1` with the same
-source, built with different flags:
+source, built with the base compiler flags (without the `whole-program`, `gos-stack-opt`
+and `gos-peephole` ccOpt options):
 
 | Flags | Cycles / 120 frames | Cycles / frame | Code bytes | Code pages |
 |---|---|---|---|---|
@@ -368,8 +369,8 @@ task window. The usual C window is therefore `$02/$50` (80 bytes). Do not raise
 
 ### 2. Source-level wins in `csprdm2`
 
-Going from `csprdm1` to `csprdm2` at the same compiler flags saved **4.09 million cycles
-(82% of the straight version's cycles)** and 2 pages:
+Going from `csprdm1` to `csprdm2` at the same compiler flags saves **3.28 million cycles
+(80% of the straight version's cycles)**, 3 code pages and 655 B:
 
 - **Put the per-frame update in `main`.** cc65 saves and restores the register bank at
   the entry and exit of every function that uses register variables. In an earlier
@@ -401,27 +402,14 @@ Going from `csprdm1` to `csprdm2` at the same compiler flags saved **4.09 millio
   once at the end of each ball's update with the new `x`/`y`; it does not position the
   ball before and after a bounce.
 
-The `csprdm2` breakdown (one loop removed at a time, same build) shows where the
-remaining cycles go:
-
-| Configuration (one loop removed at a time) | Cycles / 120 frames | Cycles / frame |
-|---|---|---|
-| Full `csprdm2` | 906,201 | 7,552 |
-| Frame update removed (main/seed/launch/yield only) | 41,516 | 346 |
-| Collision loop removed (move pass + `kSpritePos`) | 513,636 | 4,280 |
-| Move loop removed (collision pass only) | 316,925 | 2,641 |
-
-Subtracting the 41.5k baseline, the move/position pass costs about 472k cycles (~52% of
-the full run) and the collision pass about 275k (~30%); the remaining ~117k (~13%) is
-the interaction between the two passes and code layout. The collision-only figure uses the
-launch positions for every frame, so it is an estimate. The useful result is that the
-**move pass dominates**. The next speed work, if any, belongs there: fewer array
-accesses per ball, or a hand-written 6502 inner loop.
+The move/position pass dominates the frame work; profile loop variants with the same
+py65 harness and check both cycle counts and code pages before changing the compact
+collision loop.
 
 ### 3. What this says about C versus assembly
 
-- Assembly wins on peak speed and size: `sprdemo` is 2.05x faster in task-side cycles
-  than `csprdm2` and about 2.6x smaller in code size. It has no C runtime, a 7-byte
+- Assembly wins on peak speed and size: `sprdemo` is 1.82x faster in task-side cycles
+  than `csprdm2` and about 2.3x smaller in code size. It has no C runtime, a 7-byte
   ZP window and no instance data buffer.
 - Optimised C is fast enough for ordinary full-screen tasks: `csprdm2` fits in well under
   half a PAL frame, so the displayed frame rate is the same as the assembly demo's.

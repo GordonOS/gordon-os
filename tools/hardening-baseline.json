@@ -526,11 +526,11 @@
       "live_pages": 35
     },
     "cfp": {
-      "binary_bytes": 4553,
-      "code_bytes": 3645,
-      "code_pages": 15,
-      "fixups": 325,
-      "live_pages": 30
+      "binary_bytes": 4378,
+      "code_bytes": 3484,
+      "code_pages": 14,
+      "fixups": 318,
+      "live_pages": 29
     },
     "cfs": {
       "binary_bytes": 4160,
@@ -603,8 +603,8 @@
       "live_pages": 12
     },
     "csprdm1": {
-      "binary_bytes": 3713,
-      "code_bytes": 2913,
+      "binary_bytes": 3709,
+      "code_bytes": 2909,
       "code_pages": 12,
       "fixups": 271,
       "live_pages": 19
@@ -659,18 +659,18 @@
       "live_pages": 10
     },
     "grchess": {
-      "binary_bytes": 33318,
-      "code_bytes": 27626,
+      "binary_bytes": 33053,
+      "code_bytes": 27415,
       "code_pages": 108,
-      "fixups": 2717,
+      "fixups": 2690,
       "live_pages": 115
     },
     "grep": {
-      "binary_bytes": 3720,
-      "code_bytes": 3148,
-      "code_pages": 13,
-      "fixups": 157,
-      "live_pages": 35
+      "binary_bytes": 3613,
+      "code_bytes": 3051,
+      "code_pages": 12,
+      "fixups": 152,
+      "live_pages": 34
     },
     "hello": {
       "binary_bytes": 1427,
@@ -680,11 +680,11 @@
       "live_pages": 12
     },
     "hex": {
-      "binary_bytes": 5011,
-      "code_bytes": 4343,
-      "code_pages": 17,
-      "fixups": 205,
-      "live_pages": 39
+      "binary_bytes": 3991,
+      "code_bytes": 3395,
+      "code_pages": 14,
+      "fixups": 169,
+      "live_pages": 36
     },
     "manual": {
       "binary_bytes": 3028,
@@ -708,24 +708,24 @@
       "live_pages": 56
     },
     "sum": {
-      "binary_bytes": 3304,
-      "code_bytes": 2772,
-      "code_pages": 11,
-      "fixups": 137,
-      "live_pages": 33
+      "binary_bytes": 2156,
+      "code_bytes": 1710,
+      "code_pages": 7,
+      "fixups": 94,
+      "live_pages": 29
     },
     "wc": {
-      "binary_bytes": 3137,
-      "code_bytes": 2615,
-      "code_pages": 11,
-      "fixups": 132,
-      "live_pages": 33
+      "binary_bytes": 3030,
+      "code_bytes": 2518,
+      "code_pages": 10,
+      "fixups": 127,
+      "live_pages": 32
     }
   },
   "c_totals": {
-    "binary_bytes": 105547,
-    "code_bytes": 85325,
-    "fixups": 6370,
+    "binary_bytes": 102721,
+    "code_bytes": 82745,
+    "fixups": 6247,
     "task_count": 29
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
