@@ -4,23 +4,23 @@
     "benchmarks": {
       "bench_calls": {
         "calls": 5,
-        "cycles": 185091
+        "cycles": 179384
       },
       "bench_ctrl": {
         "calls": 5,
-        "cycles": 374724
+        "cycles": 309026
       },
       "bench_int": {
         "calls": 5,
-        "cycles": 2373806
+        "cycles": 1734663
       },
       "bench_long": {
         "calls": 5,
-        "cycles": 1446371
+        "cycles": 706633
       },
       "bench_mem": {
         "calls": 5,
-        "cycles": 46435
+        "cycles": 43841
       }
     },
     "skipped": {
@@ -34,7 +34,7 @@
       "covl": "py65c: the kernel call kOvInit ($CCFA) is not served here",
       "cscreen": "py65c: the kernel call kGetScrollRegion ($E0EA) is not served here",
       "csid": "py65c: the kernel call kReuFindFile ($E0BA) is not served here",
-      "cspr": "py65c: cspr still running after 5000000 instructions at $C57C",
+      "cspr": "py65c: cspr still running after 5000000 instructions at $611B",
       "csprm": "py65c: the kernel call kSpriteVPos ($429C) is not served here",
       "ctime": "py65c: the kernel call kGetTime ($E036) is not served here",
       "cvol": "py65c: the kernel call kDynLoad ($E08D) is not served here",
@@ -64,7 +64,7 @@
       },
       "ctsk": {
         "calls": 7,
-        "cycles": 31672
+        "cycles": 31576
       },
       "grep": {
         "calls": 7,
@@ -72,11 +72,11 @@
       },
       "hello": {
         "calls": 7,
-        "cycles": 111928
+        "cycles": 111832
       },
       "hex": {
         "calls": 7,
-        "cycles": 7297
+        "cycles": 7299
       },
       "more": {
         "calls": 7,
@@ -84,7 +84,7 @@
       },
       "setpath": {
         "calls": 7,
-        "cycles": 8722
+        "cycles": 8723
       },
       "sum": {
         "calls": 7,
@@ -101,13 +101,13 @@
   "sizes": {
     "c_tasks": {
       "alias": {
-        "binary_bytes": 5058,
-        "code_bytes": 4308,
-        "code_pages": 17,
-        "fixups": 246,
+        "binary_bytes": 5216,
+        "code_bytes": 4536,
+        "code_pages": 18,
+        "fixups": 211,
         "kind": "com",
         "libmask": 18946,
-        "live_pages": 34,
+        "live_pages": 35,
         "zp_base": 2,
         "zp_len": 80
       },
@@ -123,10 +123,10 @@
         "zp_len": 196
       },
       "cfs": {
-        "binary_bytes": 4176,
+        "binary_bytes": 4160,
         "code_bytes": 3322,
         "code_pages": 13,
-        "fixups": 298,
+        "fixups": 290,
         "kind": "com",
         "libmask": 18946,
         "live_pages": 30,
@@ -222,10 +222,10 @@
         "zp_len": 80
       },
       "cspr": {
-        "binary_bytes": 1567,
-        "code_bytes": 1191,
+        "binary_bytes": 1547,
+        "code_bytes": 1173,
         "code_pages": 5,
-        "fixups": 59,
+        "fixups": 58,
         "kind": "tsk",
         "libmask": 16512,
         "live_pages": 12,
@@ -255,10 +255,10 @@
         "zp_len": 80
       },
       "csprm": {
-        "binary_bytes": 2192,
-        "code_bytes": 1782,
+        "binary_bytes": 2177,
+        "code_bytes": 1775,
         "code_pages": 7,
-        "fixups": 76,
+        "fixups": 72,
         "kind": "tsk",
         "libmask": 20608,
         "live_pages": 20,
@@ -299,10 +299,10 @@
         "zp_len": 80
       },
       "ctsk": {
-        "binary_bytes": 1097,
-        "code_bytes": 757,
+        "binary_bytes": 1081,
+        "code_bytes": 743,
         "code_pages": 3,
-        "fixups": 41,
+        "fixups": 40,
         "kind": "tsk",
         "libmask": 16384,
         "live_pages": 9,
@@ -321,10 +321,10 @@
         "zp_len": 80
       },
       "grchess": {
-        "binary_bytes": 33336,
-        "code_bytes": 27638,
+        "binary_bytes": 33338,
+        "code_bytes": 27646,
         "code_pages": 108,
-        "fixups": 2720,
+        "fixups": 2717,
         "kind": "tsk",
         "libmask": 8576,
         "live_pages": 115,
@@ -332,10 +332,10 @@
         "zp_len": 80
       },
       "grep": {
-        "binary_bytes": 3716,
-        "code_bytes": 3130,
+        "binary_bytes": 3720,
+        "code_bytes": 3148,
         "code_pages": 13,
-        "fixups": 164,
+        "fixups": 157,
         "kind": "com",
         "libmask": 51712,
         "live_pages": 35,
@@ -343,10 +343,10 @@
         "zp_len": 80
       },
       "hello": {
-        "binary_bytes": 1445,
-        "code_bytes": 1049,
+        "binary_bytes": 1427,
+        "code_bytes": 1033,
         "code_pages": 5,
-        "fixups": 69,
+        "fixups": 68,
         "kind": "com",
         "libmask": 18432,
         "live_pages": 12,
@@ -354,21 +354,21 @@
         "zp_len": 80
       },
       "hex": {
-        "binary_bytes": 4608,
-        "code_bytes": 3920,
-        "code_pages": 16,
-        "fixups": 215,
+        "binary_bytes": 5011,
+        "code_bytes": 4343,
+        "code_pages": 17,
+        "fixups": 205,
         "kind": "com",
         "libmask": 51712,
-        "live_pages": 38,
+        "live_pages": 39,
         "zp_base": 2,
         "zp_len": 80
       },
       "manual": {
-        "binary_bytes": 3043,
-        "code_bytes": 2513,
+        "binary_bytes": 3028,
+        "code_bytes": 2502,
         "code_pages": 10,
-        "fixups": 136,
+        "fixups": 134,
         "kind": "com",
         "libmask": 51712,
         "live_pages": 32,
@@ -376,8 +376,30 @@
         "zp_len": 80
       },
       "more": {
-        "binary_bytes": 3111,
-        "code_bytes": 2579,
+        "binary_bytes": 3096,
+        "code_bytes": 2568,
+        "code_pages": 11,
+        "fixups": 135,
+        "kind": "com",
+        "libmask": 51712,
+        "live_pages": 33,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "setpath": {
+        "binary_bytes": 7550,
+        "code_bytes": 6492,
+        "code_pages": 26,
+        "fixups": 400,
+        "kind": "com",
+        "libmask": 51714,
+        "live_pages": 56,
+        "zp_base": 2,
+        "zp_len": 80
+      },
+      "sum": {
+        "binary_bytes": 3304,
+        "code_bytes": 2772,
         "code_pages": 11,
         "fixups": 137,
         "kind": "com",
@@ -386,33 +408,11 @@
         "zp_base": 2,
         "zp_len": 80
       },
-      "setpath": {
-        "binary_bytes": 7458,
-        "code_bytes": 6332,
-        "code_pages": 25,
-        "fixups": 434,
-        "kind": "com",
-        "libmask": 51714,
-        "live_pages": 55,
-        "zp_base": 2,
-        "zp_len": 80
-      },
-      "sum": {
-        "binary_bytes": 3312,
-        "code_bytes": 2770,
-        "code_pages": 11,
-        "fixups": 142,
-        "kind": "com",
-        "libmask": 51712,
-        "live_pages": 33,
-        "zp_base": 2,
-        "zp_len": 80
-      },
       "wc": {
-        "binary_bytes": 3145,
-        "code_bytes": 2617,
+        "binary_bytes": 3137,
+        "code_bytes": 2615,
         "code_pages": 11,
-        "fixups": 135,
+        "fixups": 132,
         "kind": "com",
         "libmask": 51712,
         "live_pages": 33,
@@ -421,10 +421,10 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 105039,
-      "code_bytes": 84585,
-      "fixup_bytes": 12972,
-      "fixups": 6486,
+      "binary_bytes": 105567,
+      "code_bytes": 85345,
+      "fixup_bytes": 12740,
+      "fixups": 6370,
       "header_bytes": 7424,
       "library_count": 16,
       "task_count": 29
