@@ -21,6 +21,10 @@
       "bench_mem": {
         "calls": 5,
         "cycles": 43841
+      },
+      "bench_text": {
+        "calls": 5,
+        "cycles": 603186
       }
     },
     "skipped": {

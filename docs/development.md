@@ -558,7 +558,7 @@ task and `stdio.lib` sizes (binary/code/fixup bytes, code pages, live pool
 pages, totals) through `report-sizes.py --json`, and runs the cycle basket:
 real C tasks that run under py65c's default traps plus the deterministic
 `tests/bench/` compiler benchmarks (`bench_int`, `bench_long`, `bench_calls`,
-`bench_ctrl`, `bench_mem`). Tasks whose kernel traps are not implemented by
+`bench_ctrl`, `bench_mem`, `bench_text`). Tasks whose kernel traps are not implemented by
 py65c are listed as skipped with a reason and remain covered by the all-task
 size baseline. `tools/codegen-baseline.json` is the reviewed baseline:
 `--sizes-only`, `--cycles-only --no-build`, `--baseline FILE` are the fast

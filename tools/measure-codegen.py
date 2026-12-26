@@ -11,7 +11,7 @@ pair:
 * cycles: every C task that can run under the py65c default kernel traps
   with a small scripted input (tasks/specials below), plus deterministic
   synthetic compiler benchmarks in tests/bench/ (int, long, calls, control,
-  memory/strings/stdlib). Tasks whose kernel traps are not implemented by
+  memory/strings/stdlib, text conversion/formatting). Tasks whose kernel traps are not implemented by
   py65c are reported as skipped with the reason; csprdm1/csprdm2 run the same
   120-frame trace as tests/py65/c_sprdem.py.
 
@@ -81,7 +81,8 @@ TASK_SCENARIOS = {
     "csprdm2": {"is_com": False, "keys": SPRDEM_KEYS, "frame_clock": True},
 }
 
-BENCHMARKS = ["bench_int", "bench_long", "bench_calls", "bench_ctrl", "bench_mem"]
+BENCHMARKS = ["bench_int", "bench_long", "bench_calls", "bench_ctrl", "bench_mem",
+              "bench_text"]
 
 
 def c_manifest():
