@@ -727,7 +727,7 @@ describes the source files one by one.
 | `.vscode/` | 6 | editor tasks, launch flows, recommended extensions and IntelliSense config |
 | `assets/` | 96 | sprite, UI, picture, animation and graphics source assets |
 | `charsets/` | 7 | PET/C64 font sources and fonts.map |
-| `docs/` | 96 | guides, references, screenshots and hardware/tool documentation |
+| `docs/` | 97 | guides, references, screenshots and hardware/tool documentation |
 | `music/` | 23 | SID tunes (.mus) and right-channel .str pair files |
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
@@ -757,9 +757,9 @@ gordon-os/
 │   ├── sprites/ (13 files)
 │   └── ui/ (10 files)
 ├── charsets/ (7 files)
-├── docs/ (96 files)
+├── docs/ (97 files)
 │   ├── img/ (40 files)
-│   └── plans/ (1 file)
+│   └── plans/ (2 files)
 ├── music/ (23 files)
 ├── reference/ (99 files)
 │   ├── stereo-sid/ (90 files)
