@@ -12,7 +12,7 @@
       },
       "bench_int": {
         "calls": 5,
-        "cycles": 1747383
+        "cycles": 1734663
       },
       "bench_long": {
         "calls": 5,
@@ -354,10 +354,10 @@
         "zp_len": 80
       },
       "hex": {
-        "binary_bytes": 4764,
-        "code_bytes": 4100,
+        "binary_bytes": 5011,
+        "code_bytes": 4343,
         "code_pages": 17,
-        "fixups": 203,
+        "fixups": 205,
         "kind": "com",
         "libmask": 51712,
         "live_pages": 39,
@@ -421,10 +421,10 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 105320,
-      "code_bytes": 85102,
-      "fixup_bytes": 12736,
-      "fixups": 6368,
+      "binary_bytes": 105567,
+      "code_bytes": 85345,
+      "fixup_bytes": 12740,
+      "fixups": 6370,
       "header_bytes": 7424,
       "library_count": 16,
       "task_count": 29

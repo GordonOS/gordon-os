@@ -169,19 +169,24 @@ recorded in the deliberately refreshed `tools/codegen-baseline.json`.
 
 ## Phase 3 — remaining arithmetic/codegen opportunities
 
-- [x] **Multiply helper loop unrolling.** Unrolled the 16x16 `mul.s` loop and
-  the 8x16/8x8 `mul8.s` loops four ways, removing most per-bit `dey`/`bne`
-  overhead while preserving every entry path (`mul8x16a` callers updated to
-  the 2-group count). `bench_int` improves a further **43,272 cycles**
-  (`1,790,655 -> 1,747,383`, now **-26.4%** vs the original baseline).
-  `check-peephole.py` dynamic multiply tests still pass (22/22).
+- [x] **Multiply helper loop unrolling.** The 16x16 `mul.s` loop is fully
+  unrolled (16 copies, with long entry branches for `@L3`/`@L4`) and the
+  8x16/8x8 `mul8.s` loops are four-way unrolled, removing per-bit
+  `dey`/`bne` overhead while preserving every entry path (`mul8x16a` callers
+  updated to the 2-group count). `bench_int` improves **55,992 cycles** in
+  this pass (`1,790,655 -> 1,734,663`, now **-26.9%** vs the original
+  baseline). `check-peephole.py` dynamic multiply tests still pass (22/22).
   Size trade-off: `hex` links the larger multiply helper and grows 140 bytes
-  (16 -> 17 code pages); totals are 105,320 B binaries / 85,102 B code /
-  6,368 fixups / 344 code pages; refreshed baseline recorded.
-- [ ] Further arithmetic/codegen ideas: unroll the 32-bit `lmul` loop or
-  tighten its 33-iteration count; evaluate shift-helper or compare-helper
-  inlining and constant local/pointer cases as profiles justify; re-profile
-  real tasks (`csprdm2`, `hello`, `cstring`) with the updated toolchain.
+  for the 4x pass (16 -> 17 code pages) and 243 bytes for the full 16x pass
+  (still 17 code pages); totals are 105,567 B binaries / 85,345 B code /
+  6,370 fixups / 344 code pages; refreshed baseline recorded.
+- [ ] Further arithmetic/codegen ideas evaluated but not adopted now: the
+  32-bit `lmul` loop has only 15 multiplies in `bench_long` (unrolling/tightening
+  saves <0.4% at large code cost); shift/compare helper inlining grows every
+  call site by 10-15 bytes and pushes tasks across page budgets; real tasks
+  (`csprdm2`, `hello`, `cstring`) are dominated by library/stdio and kernel
+  trap paths rather than these arithmetic helpers. Re-profile after any new
+  workload justifies them.
 
 ## Phase 4 — release and docs
 

@@ -212,10 +212,11 @@ The group combines these independent mechanisms:
     (same registers/flags, 2 bytes shorter). `addeqysp`/`subeqysp` also report their
     known Y result to the optimizer.
 
-14. **Multiply helper loop unrolling.** The 16x16 `mul.s` loop and the
-    8x16/8x8 `mul8.s` loops are unrolled four ways, cutting per-bit loop
-    overhead in dynamic multiplies (and therefore the multiply-heavy C
-    benchmarks); `mul8x16a` entry callers use the matching two-group count.
+14. **Multiply helper loop unrolling.** The 16x16 `mul.s` loop is fully
+    unrolled (with long branches for the entry paths) and the 8x16/8x8
+    `mul8.s` loops are four-way unrolled, cutting per-bit loop overhead in
+    dynamic multiplies; `mul8x16a` entry callers use the matching two-group
+    count.
 
 The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are in the current fork
 source tree on the `const-div-opt` branch (next fork tag). On the current 29-task C
