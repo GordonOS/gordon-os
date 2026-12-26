@@ -239,9 +239,11 @@ The group combines these independent mechanisms:
     conditional branches whose flags are statically known from an immediately
     preceding comparison/flag instruction (`CLC`/`SEC`/`CLV`,
     `LDA/LDX/LDY #imm`, `CMP/CPX/CPY #imm` with known register) become `JMP`
-    or are removed. A `jsr target; jmp incspN` function exit with no body
-    stack-push helpers and an exact prologue frame is rewritten to
-    `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
+    or are removed; the flag source may be separated from the branch by
+    flag-preserving instructions. Unreachable blocks after branch folding are
+    removed (`OptGosDeadBlocks`). A `jsr target; jmp incspN` function exit
+    with no body stack-push helpers and an exact prologue frame is rewritten
+    to `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
 The passes 1-9 were released in `v2.19-gos8`; passes 10-14 are released in
 `v2.19-gos9`. On the current 29-task C
