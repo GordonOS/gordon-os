@@ -130,24 +130,31 @@ budget is large enough in raw bytes only if the tables are repacked and the
 new code is kept very small. No code growth can be assumed without a
 relocation step.
 
-#### Candidate 24-id layout (to prototype in Phase 1)
+#### Chosen 24-id layout (Option B, prototyped in Phase 1)
 
-1. **Low block (`$1897-$1976`, 224 B):** start the expanded
-   `libStartPage`/`libPages`/`libRefCount` at the free `$1897` pocket instead
-   of `$189F`, making all three 24-byte arrays (72 B total). Together with a
-   shrunk `libJumpLo`/`libJumpHi` this fills the block up to the pinned
-   `gfxRowLutLo` at `$1977`:
+1. **Low block (`$186F-$1976`, 264 B):** move `taskLo`/`taskHi` (40 B) from
+   `$186F-$1896` into the existing 55 B band spare at `$E1C8-$E1FE`, then
+   start the expanded `libStartPage`/`libPages`/`libRefCount` at `$186F`.
+   The 24-byte arrays take 72 B and `libJumpLo`/`libJumpHi` keep the full
+   `LIB_CALLS = 84` (168 B): `72 + 168 = 240 B`, ending at `$195F`. That
+   leaves a fresh **24 B free pocket at `$195F-$1976`** before the pinned
+   `gfxRowLutLo` at `$1977`. `gfxRowLutLo` is anchored at `$1977`, so the
+   entire static/LUT/font/taskShadow block keeps its addresses and
+   `gfx.asm`/`string.lib`/font constants do not move.
 
-   | `LIB_CALLS` | Low arrays | Jump tables | Total | Fits $1897-$1976? | Free call indices |
-   |---:|---:|---:|---:|---|---|
-   | 84 (today) | 72 | 168 | 240 | **no, 16 B over** | 11 |
-   | 76 | 72 | 152 | 224 | yes, exact | 3 (73-75) |
-   | 73 (used only) | 72 | 146 | 218 | yes, 6 B spare at `$1971-$1976` | 0 |
+   The two rejected alternatives for the same block:
 
-   So 24 ids and the current 84-call capacity cannot both keep this block in
-   place without relocating `gfxRowLut` or another pinned block. The first
-   prototype should decide between keeping a small reserve (76 calls) and a
-   separate relocation/call-reclamation project.
+   | Start | `LIB_CALLS` | Arrays + jumps | Fits before `$1977`? | Free call indices |
+   |---|---:|---:|---|---|
+   | `$1897` (current free pocket only) | 84 | 72 + 168 = 240 | no (16 B over 224 B) | 11 |
+   | `$1897` (current free pocket only) | 76 | 72 + 152 = 224 | yes, exact | 3 (73-75) |
+   | **`$186F` (`taskLo/Hi` moved to band spare)** | **84** | **72 + 168 = 240** | **yes, 24 B pocket left** | **11 (73-83)** |
+
+   `taskLo`/`taskHi` are 40 B of the 55 B band spare at `$E1C8-$E1FE`, leaving
+   15 B at `$E1F0-$E1FE` (plus the other 14 B of band spares); band spares fall
+   from 69 B to 29 B. The spare follows `MAX_TASKS` (`taskSleepPad`), so this
+   placement carries the explicit rule that `taskLo`/`taskHi` move before any
+   future `MAX_TASKS` increase.
 2. **Descriptor block (`$CD0C-$CD6C`):** the four 24-byte arrays fit exactly
    from `$CD0C` to `$CD6B`, before pinned `taskScrollTop` at `$CD6D`. This
    consumes the old `dynTaskLibMask` (16 B), `gfxSurfPrep` head (9 B) and the
@@ -160,18 +167,18 @@ relocation step.
    - `gfxSurfPrep` head (9 B) fits the 9-byte pocket at `$CA62-$CA6A` (or the
      13-byte `$ECCF-$ECDB` pocket); its tail stays at `$FFE9` with the existing
      `jmp`.
-3. **Call capacity:** with 24 ids in the packed low block, `LIB_CALLS = 76`
-   leaves only 3 free call indices. If more than 3 new public calls are needed
-   at the same time, either reduce existing entries through dispatcher
-   collapsing or relocate `gfxRowLut`/static data; that is a Phase 1 decision,
-   not something to discover during implementation.
+3. **Call capacity:** Option B keeps **`LIB_CALLS = 84`** with all **11 free
+   call indices (73-83)**; no call-index reclamation or relocation is needed
+   for this ABI project. A future library project still has those 11 slots
+   and can use the usual dispatcher-collapse lever if it needs more.
 
-**Memory verdict for 24 ids:** feasible on paper with the layout above. The
-prototype measured **95 B free across 29 pockets** after the table and
-`LIB_CALLS` changes (the +64 B of tables is offset by 16 B recovered from the
-11 unused jump-table rows when `LIB_CALLS` drops 84 -> 76). Phase 1's
-relocation plan places the estimated 3-byte mask code within that budget and
-leaves a projected 86 B free across 29 pockets plus 51 B of band spares.
+**Memory verdict for 24 ids:** feasible with the Option B layout. The
+prototyped variant measured **119 B free across 30 pockets** (up from 95 B /
+29 pockets for the `LIB_CALLS=76` variant) with band spares at 29 B; the new
+24 B pocket at `$195F-$1976` is the largest free run after the 13 B `$ECCF`
+pocket. Phase 1's relocation plan places the estimated 3-byte mask code
+within that budget and leaves a projected **92 B free across 30 pockets plus
+29 B of band spares**.
 
 ### Rejected: 32 ids / 4-byte masks
 
@@ -222,8 +229,8 @@ bytes and `cpx #8`/`cpx #16` boundaries):
   24-bit keep mask would be a later API extension if ever needed.
 - `libLoad`/`libFree`/`libEntryBase`: table lookups use expanded arrays; id
   values 16-23 remain bytes; `libEntryBase`/`libLazy` loops already count
-  dynamically but must stop at `MAX_LIBS`; `LIB_CALLS` width follows the Phase
-  1 decision.
+  dynamically but must stop at `MAX_LIBS`. `LIB_CALLS` stays 84, so the
+  call-table widths and `libLazy`/library entry loops are unchanged.
 - `kill.inc`: `LIB_MASK_SID` byte access for id 5 stays low, but any generic
   mask printing/checks must walk all mask bytes; `pool`/`poolaudit` list 24
   libraries and any table/LUT index assumptions.
@@ -271,21 +278,25 @@ project; ids 16-23 stay unused after ABI v10 lands.
 
 ## Phase 1 prototype results and decisions
 
-A prototype layout build was made on this branch (temporary local source edits,
-reverted afterwards; no ABI/runtime change committed) with `MAX_LIBS=24`,
-`LIB_CALLS=76`, the 3-byte mask storage layout and the promoted addresses.
-It built with **350 asserts, 0 failed**. The measured result:
+Prototype layout builds were made on this branch (temporary local source edits,
+reverted afterwards; no ABI/runtime change committed) for both the
+`LIB_CALLS=76` variant and the chosen **Option B** (`taskLo`/`taskHi` moved to
+the band spare, `LIB_CALLS=84`). Option B built with all assertions passing
+(349 asserts with the two old band-spare asserts temporarily collapsed into
+one) and the measured result below.
 
-### Addresses after the prototype layout
+### Addresses after the chosen Option B layout
 
 | Symbol | Old | Prototype |
 |---|---:|---:|
-| `libStartPage` | `$189F` | `$1897` |
-| `libPages` | `$18AF` | `$18AF` (24 B: `$18AF-$18C6`) |
-| `libRefCount` | `$18BF` | `$18C7` (24 B: `$18C7-$18DE`) |
-| `libJumpLo` | `$18CF` | `$18DF` (76 B: `$18DF-$192A`) |
-| `libJumpHi` | `$1923` | `$192B` (76 B: `$192B-$1976`) |
-| `libThunkTablesEnd` / `gfxRowLutLo` | `$1977` | `$1977` (unchanged, exact) |
+| `taskLo` / `taskHi` | `$186F` / `$1883` | `$E1C8` / `$E1DC` (40 B of the `$E1C8-$E1FE` spare; `$E1F0-$E1FE` 15 B left) |
+| `libStartPage` | `$189F` | `$186F` |
+| `libPages` | `$18AF` | `$1887` |
+| `libRefCount` | `$18BF` | `$189F` |
+| `libJumpLo` | `$18CF` | `$18B7` (84 B: `$18B7-$190A`) |
+| `libJumpHi` | `$1923` | `$190B` (84 B: `$190B-$195E`) |
+| `libThunkTablesEnd` | `$1977` | `$195F` (24 B free pocket `$195F-$1976`) |
+| `gfxRowLutLo` and the static block | `$1977` | `$1977` (anchored, unchanged) |
 | `libNameLo` / `libNameHi` | `$CD0C` / `$CD1C` | `$CD0C` / `$CD24` |
 | `libEntryCount` / `libEager` | `$CD2C` / `$CD3C` | `$CD3C` / `$CD54` |
 | end of descriptors | `$CD4C` | `$CD6C` (before `$CD6D` `taskScrollTop`) |
@@ -294,20 +305,20 @@ It built with **350 asserts, 0 failed**. The measured result:
 | `dynTaskLibMaskTop` | -- | `$0AC8` (8 B: `$0AC8-$0ACF`) |
 | `gfxSurfPrep` head | `$CD5C` | `$CA62` (9 B: `$CA62-$CA6A`; tail stays `$FFE9`) |
 
-The prototype's free-pocket total was **95 B across 29 pockets** (down from
-143 B across 34): the 48 B loss is the +24 B low tables, +32 B descriptor
-tables and +8 B third dyn mask, minus 16 B recovered by shrinking
-`LIB_CALLS` 84 -> 76. Largest remaining pockets: `$ECCF-$ECDB` 13 B,
-`$0A98-$0A9F` 8 B, `$178F-$1795` 7 B, `$CF9C-$CFA2` 7 B, `$52FA-$52FF`
-6 B, `$5299-$529D` 5 B.
+The prototype's free-pocket total was **119 B across 30 pockets** (down from
+143 B across 34). The new `$195F-$1976` 24 B pocket is free beside the
+`$ECCF-$ECDB` 13 B pocket; band spares are 29 B (was 69 B: 40 B is the
+`taskLo`/`taskHi` relocation). The static block from `$1977` onward — gfx
+row/cell LUTs, font record, task shadows — did **not** move.
 
 ### Decisions
 
-1. **`LIB_CALLS = 76`** (3 free call indices 73-75). Keeping 84 would need
-   16 B more in the `$1897-$1976` low block (no room without moving the pinned
-   `gfxRowLut`/static data); 73 would give zero free call indices. The 3-slot
-   reserve is accepted for the follow-on library work; any need for more calls
-   is a separate call-reclamation/relocation decision.
+1. **Option B adopted:** move `taskLo`/`taskHi` (`$E1C8`/`$E1DC`, 40 B into the
+   55 B band spare), start the library low block at `$186F`, keep
+   **`LIB_CALLS = 84`** and all **11 free call indices 73-83**. The static
+   `gfxRowLutLo` block stays at `$1977`; no gfx/string/font/taskShadow alias
+   changes are needed. The 24 B gap at `$195F-$1976` is a deliberate free
+   pocket (anchor `gfxRowLutLo` at `$1977`).
 2. **`kLibHold` keeps its current 8-bit contract** (`unsigned char keepMask` in
    A; C signature unchanged). Bits 0-7 can be kept; ids 8-23 are always released
    by `kLibHold`, including the new `dynTaskLibMaskTop` byte (clear it where the
@@ -332,23 +343,23 @@ tables and +8 B third dyn mask, minus 16 B recovered by shrinking
    | new variables `dlLibMaskTop` / `dlRollMaskTop` (data) | +2 B |
    | `libHold` clear top byte (uses existing 4 B pad) | +3 B (no block growth) |
 
-   Net block placement:
+   Net block placement (after the Option B layout's 119 B):
    - `dynload` block: +16 B before relocation. Move `dynNameBuf` (12 B) into the
-     `$ECCF-$ECDB` 13 B pocket; the block then needs only +4 B, using 4 of its
-     existing 5 B tail at `$5299-$529D` (1 B remains). `dynLoad` references
-     `dynNameBuf` by label, so no code size change.
+     `$ECCF-$ECDB` 13 B pocket (leaving 1 B there); the block then needs only
+     +4 B, using 4 of its existing 5 B tail at `$5299-$529D` (1 B remains).
+     `dynLoad` references `dynNameBuf` by label, so no code size change.
    - `poolevict`/chain tail: the `dlEagerLibPages` inline select shrinks by
      10 B (3 B `jsr dlPickRollByte` instead of the 13 B select) and
      `dlPreEvict` grows by 3 B => **-7 B**, growing the chained tail's free
-     run from 3 B to 10 B. Put the 18 B `dlPickRollByte` helper in the
-     existing 23 B band spare at `$E1E8-$E1FE` (or the 55 B `$E1C8-$E1FE`
-     run), leaving 5 B of that spare. This avoids touching the pinned chain
-     tail at `$FC3F`.
+     run from 3 B to 10 B. Put the 18 B `dlPickRollByte` helper in the new
+     24 B free pocket at `$195F-$1976` (leaving 6 B there). This avoids
+     touching the pinned chain tail at `$FC3F`.
    - `libHold` consumes 3 of its 4 B NOP pad (block stays 42 B).
-   - Projected post-implementation free space: **86 B across 29 pockets** plus
-     51 B of band spares (was 69 B). No pinned endpoint moves beyond the
-     table/mask addresses listed above; `verify-map.ps1` expectations and
-     `kernel-data.inc` aliases are updated deliberately.
+   - Projected post-implementation free space: **92 B across 30 pockets** plus
+     **29 B of band spares** (the band spare is 40 B smaller because it holds
+     `taskLo`/`taskHi`). No pinned static-block endpoint moves beyond the
+     library table/mask addresses listed above; `verify-map.ps1` expectations,
+     `kernel-data.inc` aliases and `main.asm` asserts are updated deliberately.
 
 ## Phases and checkpoints
 
@@ -362,23 +373,24 @@ tables and +8 B third dyn mask, minus 16 B recovered by shrinking
 
 ### Phase 1 -- Layout and format prototype (no public ABI break yet) -- DONE
 - [x] Prototype a 24-id/3-byte-mask layout in a scratch assembler/layout script:
-  move `libStartPage/Pages/RefCount` to `$1897`; choose `LIB_CALLS` 73/76/84;
-  place `dynTaskLibMask` third byte and relocated `gfxSurfPrep`; verify every
-  pinned endpoint and `verify-map` pocket count/total. Prototype built with
-  350 asserts, 0 failed; measured **95 B free across 29 pockets**; addresses
-  recorded above. Temporary edits were reverted (no ABI change committed).
+  Option B moves `taskLo`/`taskHi` into the band spare, starts the library low
+  block at `$186F`, keeps `LIB_CALLS=84`, and relocates `dynTaskLibMask` third
+  byte and `gfxSurfPrep`; it built with all asserts passing and measured
+  **119 B free across 30 pockets** (24 B pocket `$195F-$1976`, 29 B band
+  spares), with the static block still anchored at `$1977`. Temporary edits
+  were reverted (no ABI change committed).
 - [x] Decide `kLibHold` new call contract and its C signature for 3-byte masks:
   keep the current 8-bit `unsigned char keepMask` C/assembly contract; ids 0-7
   keepable, ids 8-23 always released; clear `dynTaskLibMaskTop` too.
-- [x] Decide whether to accept 3 free call indices (`LIB_CALLS=76`) or
-  relocate/repack to preserve the current 11: **accept `LIB_CALLS=76`** with
-  3 free indices 73-75; preserving 84 needs 16 B and a separate relocation.
+- [x] Decide call-index reserve: **keep `LIB_CALLS=84` and all 11 free call
+  indices (73-83)** via Option B (`taskLo`/`taskHi` move), rather than accept
+  3 free indices with `LIB_CALLS=76`.
 - [x] Estimate code bytes for the widened mask/loader loops and find a
   relocation/shrink plan that keeps `verify-map.ps1` green: estimated net
   placement plan recorded above (dynload +16 B offset by moving `dynNameBuf`
-  12 B to `$ECCF`; poolevict -7 B with an 18 B `dlPickRollByte` helper in the
-  `$E1E8` band spare; `libHold` inside its pad; projected 86 B free across
-  29 pockets plus 51 B band spares).
+  12 B to `$ECCF`; poolevict -7 B and the 18 B `dlPickRollByte` helper in the
+  new `$195F-$1976` pocket; `libHold` inside its pad; projected 92 B free
+  across 30 pockets plus 29 B band spares).
 
 ### Phase 2 -- Header and toolchain plumbing
 - [ ] Change `src/kernel/task-header.inc` (`HDR_LIBMASK`, `HDR_NAME_LEN`,
@@ -393,7 +405,12 @@ tables and +8 B third dyn mask, minus 16 B recovered by shrinking
 - [ ] Rebuild every task/library (all now rejected unless `TASK_ABI=10`) and
   confirm `check-task-headers` / `header_abi` / fuzz gates.
 
-### Phase 3 -- Kernel library manager widening
+### Phase 3 -- Kernel library manager widening and Option B layout
+- [ ] Apply Option B layout: move `taskLo`/`taskHi` to `$E1C8`/`$E1DC` in
+  `kernel-vars.inc`, remove the old `$186F` tasks.inc placement, start the
+  library low block at `$186F`, anchor `gfxRowLutLo` at `$1977`, relocate
+  `dynTaskLibMask`/`gfxSurfPrep` and update `kernel-data.inc`, `main.asm`
+  asserts, `verify-map.ps1` and memory-map docs.
 - [ ] Expand `MAX_LIBS` tables and per-dyn-slot masks to 24 ids / 3 bytes;
   convert every mask loop/bit test and `libHold`; update `kill`/`pool`/
   `poolaudit` and published `kernel-data.inc` constants.
@@ -419,22 +436,23 @@ tables and +8 B third dyn mask, minus 16 B recovered by shrinking
 
 ## Open questions / decision points
 
-Fixed by scope: **24 libraries, 3-byte masks, `TASK_ABI=10`; no new libraries
-or library splits in this project**. Remaining decisions:
+Fixed by scope and Phase 1: **24 libraries, 3-byte masks, `TASK_ABI=10`;
+Option B layout; `LIB_CALLS=84` with 11 free indices; 8-bit `kLibHold`;
+no new libraries or library splits in this project**. Remaining decisions:
 
-1. `LIB_CALLS` capacity: accept 3 free indices (`LIB_CALLS=76`) or relocate a
-   pinned block to preserve the current 11 for future library work; no new
-   calls are added here, so this is about reserve.
-2. `kLibHold` API: A/X/Y register mask vs pointer vs low-only limitation.
-3. Exact relocation of `dynTaskLibMask` and `gfxSurfPrep`, and whether any
-   other code must move to fit 3-byte mask loops in 143 B free space.
-4. Confirm no external header format consumer expects `name_len` at +12 (the
+1. Confirm no external header format consumer expects `name_len` at +12 (the
    only known consumers are in this repo and the cc65 fork).
+2. Keep the `taskLo`/`taskHi` band-spare placement rule documented in
+   `kernel-vars.inc`: they move before any future `MAX_TASKS` increase.
+3. Validate the estimated 3-byte mask code byte deltas and final 92 B free /
+   29 B band-spare figures in Phase 2/3 against the real assembler build.
 
 ## Verification checklist for the eventual implementation
 
-- [ ] `verify-map.ps1` passes with updated expected free total/pockets and
-  all pinned address asserts.
+- [ ] `verify-map.ps1` passes with updated expected free total/pockets (Option B:
+  119 B initial layout, projected 92 B after code placement across 30 pockets,
+  band spares 29 B) and all pinned address asserts; `gfxRowLutLo` stays `$1977`,
+  `taskLo`/`taskHi` are `$E1C8`/`$E1DC`, low block starts `$186F`.
 - [ ] `check-layout-consistency.py`, `check-lib-ids.ps1`, `gen-clib.py
   -Check`, `check-task-headers.py`, `gen-file-tree.py -Check`,
   `gen-doc-facts.py -Check` pass.
