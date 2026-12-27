@@ -403,16 +403,17 @@ dynParseHeader:
     iny; lda (kPtr),y; sta kArg+6
     // ZP len at +9
     iny; lda (kPtr),y; sta kArg+7
-    // +10/+11 -- libMask (16-bit LE)
+    // +10..+12 -- libMask (24-bit LE: bits 0-15 at +10/+11, bits 16-23 at +12)
     iny; lda (kPtr),y; sta dlLibMask
     iny; lda (kPtr),y; sta dlLibMaskHi
-    iny                          // Y = 12
-    // name_len at +12
+    iny; lda (kPtr),y; sta dlLibMaskTop
+    iny                          // Y = 13
+    // name_len at +13
     lda (kPtr),y
     sta dlFixCountLo            // temp store name_len
     tax                         // X = loop counter
-    // srcPtr = kPtr + 13 (name start)
-    lda kPtr; clc; adc #13; sta srcPtr
+    // srcPtr = kPtr + 14 (name start)
+    lda kPtr; clc; adc #14; sta srcPtr
     lda kPtr+1; adc #0; sta srcPtr+1
     // Copy name to (dataPtr)+0, null-terminated.
     // Copies up to 12 chars + null (name_len capped at 12); the caller's
@@ -430,7 +431,7 @@ dphNameCp:
     bne dphNameCp
 dphNameEnd:
     lda #0; sta (dataPtr),y     // null-terminate
-    // the fixup trailer sits at header+13+name_len -- use the REAL name_len
+    // the fixup trailer sits at header+14+name_len -- use the REAL name_len
     // (Y was capped for the copy)
     lda dlFixCountLo            // name_len
     tay
@@ -1894,7 +1895,6 @@ dlRtsReturn:
         rts
 
 // --- Persistent name buffer (copied here from (dataPtr) before spawn) ---
-dynNameBuf:  .fill 12, 0       // max 11 chars + null
 reentFirst:  .byte 0           // 1 = this load is a reentrant FIRST load
 reentResIdx: .byte 0           // residency index for shared-instance spawns
 dlRegSlot:   .byte 0           // dyn slot set by dlRegister (residency tagging)
@@ -2272,6 +2272,7 @@ dlLibRefcount:
 dlReSlot:   .byte 0
 dlRollMask: .byte 0
 dlRollMaskHi: .byte 0
+dlRollMaskTop: .byte 0
 
 // ==========================================
 //  Caller self-eviction policy

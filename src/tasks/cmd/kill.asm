@@ -22,7 +22,8 @@ killBinStart:
     .word killEnd - kill         // +5:  code size
     .byte 9, 0, 0                // +7:  data size (9B scratch), ZP base, ZP len
     .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
-    .byte killNameEnd - killName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte killNameEnd - killName // +13: name len
 killName:
     .text "kill"
 killNameEnd:

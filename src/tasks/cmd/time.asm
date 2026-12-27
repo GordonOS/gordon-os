@@ -18,7 +18,8 @@ timeBinStart:
     .word timeEnd - time         // +5:  code size
     .byte 0, 0, 0                // +7:  data size (0), ZP base, ZP len
     .word (1 << LIB_TIME) | (1 << LIB_SCREEN)        // +10: libMask
-    .byte timeNameEnd - timeName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte timeNameEnd - timeName // +13: name len
 timeName:
     .text "time"
 timeNameEnd:

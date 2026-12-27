@@ -46,7 +46,8 @@ sprmBinStart:
     .word sprmEnd - sprmult              // +5:  code size
     .byte 0, SPRM_ZP_BASE, SPRM_ZP_LEN      // +7:  data size (no args), ZP base, len
     .word (1 << LIB_SPRITE) | (1 << LIB_SPRMULT)  // +10: libMask
-    .byte sprmNameEnd - sprmName      // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte sprmNameEnd - sprmName      // +13: name len
 sprmName:
     .text "sprmult"
 sprmNameEnd:

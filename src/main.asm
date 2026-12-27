@@ -278,6 +278,11 @@ freeListSize: .fill FREE_LIST_ENTRIES, 0
 freeListLo:   .fill FREE_LIST_ENTRIES, 0
 freeListHi:   .fill FREE_LIST_ENTRIES, 0
 
+// --- dynNameBuf: persistent task-name scratch for the loader (12 B) ------
+.pc = $ECCF
+dynNameBuf: .fill 12, 0
+.assert "dynNameBuf fits the ECCF pocket", (dynNameBuf + 12 <= $ECDC) ? 1 : 0, 1
+
 // ==========================================
 //  Dynamic task loader code -- sets its own .pc = $4310 (owns $4310-$529F)
 // ==========================================
@@ -1155,8 +1160,8 @@ libNameDir:     .text "dir.lib"; .byte 0
 //  The loader band ends at warmSpriteReset ($529E); the three pinned blocks
 //  after it (warmSpriteReset, kbScreenGate, dlProbeFit) end below POOL_BASE.
 .assert "dynload fits before warmSpriteReset ($529E)", (dlLibsEnd <= $529E) ? 1 : 0, 1
-.assert "kernel-data.inc alias: dlPendingErr moved", dlPendingErr, $5297
-.assert "kernel-data.inc alias: dlPendingSlot moved", dlPendingSlot, $5298
+.assert "kernel-data.inc alias: dlPendingErr moved", dlPendingErr, $5292
+.assert "kernel-data.inc alias: dlPendingSlot moved", dlPendingSlot, $5293
 .assert "libstubs fit below data heap", (libStubsEnd <= $1D40) ? 1 : 0, 1
 .assert "shell.asm alias: POOL_BASE moved", POOL_BASE, $5300
 .assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 115

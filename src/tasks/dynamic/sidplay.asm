@@ -84,7 +84,8 @@ sidplayBinStart:
     .word sidplayEnd - sidplayMain  // +5: code size
     .byte 59, SID_ZP_BASE, SID_ZP_LEN  // +7: data size, ZP base, ZP len
     .word (1 << LIB_SID)  // +10: libMask
-    .byte sidplayNameEnd - sidplayName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte sidplayNameEnd - sidplayName  // +13: name len
 sidplayName:
     .text "sidplay"
 sidplayNameEnd:

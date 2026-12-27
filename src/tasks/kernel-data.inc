@@ -61,8 +61,8 @@
 //  Loader error parked for a self-evicted caller's cold restart (dynload.inc).
 //  dlPendingErr is 0 for none, else the loader error code; dlPendingSlot names
 //  the caller task. The shell's cold-restart path reports and clears it.
-.const dlPendingErr     = $5297
-.const dlPendingSlot    = $5298
+.const dlPendingErr     = $5292
+.const dlPendingSlot    = $5293
 .const keybHeld         = $E214    // the key currently held, $FF = none. A LEVEL: the IRQ
                                    // scan sets it on a press and leaves it until the key
                                    // is released, so a task can test "is this key down" --

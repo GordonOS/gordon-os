@@ -80,7 +80,7 @@ file offset 0                 header page (256 bytes)
              +7    data_size
              +8    zp_base, zp_len
              +10   libMask (16-bit)
-             +12   name_len, then the name bytes
+             +13   name_len, then the name bytes
              ...   fixup count, fixup table, sentinel (see §4)
 file offset 256               code body  <-- entry point is its first byte
 ```
@@ -318,11 +318,11 @@ are file offsets from the start of the wrapper's `...BinStart` label.
 | +7 | 1 | data_size | bytes of per-instance private buffer. `dataPtr` (`$F1/$F2`) points at it. `0` = none. Use it for scratch you want to survive preemption without declaring ZP. |
 | +8 | 1 | zp_base | first ZP byte this task wants preserved (see §7) |
 | +9 | 1 | zp_len | length of that region; `0` = no ZP save, zero overhead. `base + len ≤ $F0`. The window is **zeroed when your task is spawned**, so you always start on zeros — never on whatever the slot's previous occupant left there. |
-| +10 | 2 | libMask | 16-bit little-endian library bitmask; the bits are the `LIB_*` ids (§6) |
-| +12 | 1 | name length | bytes in the name that follows |
-| +13 | name_len | name | screen codes. Shown by `ps` and used as the shared-code residency key. Keep it ≤ 11 chars. |
-| +13+name_len | 2 | fixup count | 16-bit little-endian; the build writes it |
-| +15+name_len | 2 | fixup offset | the table's own file offset — always `256 + code size`, which the loader asserts |
+| +10 | 3 | libMask | 24-bit little-endian library bitmask; the bits are the `LIB_*` ids (§6) |
+| +13 | 1 | name length | bytes in the name that follows |
+| +14 | name_len | name | screen codes. Shown by `ps` and used as the shared-code residency key. Keep it ≤ 11 chars. |
+| +14+name_len | 2 | fixup count | 16-bit little-endian; the build writes it |
+| +16+name_len | 2 | fixup offset | the table's own file offset — always `256 + code size`, which the loader asserts |
 | … | — | padding | zeroes up to byte 254 |
 | +255 | 1 | interface version | `TASK_ABI` (`HDR_ABI`). **End the header with `HeaderTail(<binStart>)`**, which writes the padding and this byte. The loader refuses a binary whose byte 255 is not this build's `TASK_ABI` (error 14, `? built for another gordonOS`) |
 | +256 | — | code body | |
@@ -516,7 +516,7 @@ task twice while meaning completely different things.
 
 Cold kernel code ships as shared, refcounted `.lib` binaries that are loaded
 on demand and released when the last declaring task exits. Declare what you
-use in the 16-bit `libMask` at `+10`:
+use in the 24-bit `libMask` at `+10..+12` (bits 0-15 are the word at +10; bits 16-23 the byte at +12):
 
 | Bit | Lib | Value | Loading |
 |---|---|---|---|
@@ -550,6 +550,7 @@ at all.
 
 ```asm
     .word $0012                  // +10: filesys (bit 1) | string (bit 4)
+    .byte 0                      // +12: libMask high byte
 ```
 
 Eager libs are loaded before your task is spawned; if one fails to load, the
@@ -782,8 +783,9 @@ helloBinStart:
     .word helloEnd - hello       // +5:  code size = end - ENTRY LABEL
     .byte 0                      // +7:  data_size (0 = no instance buffer)
     .byte 0, 0                   // +8/+9: zp_base, zp_len (0 = no ZP save)
-    .word 0                      // +10: libMask = 0 (declare what you call; see §6)
-    .byte helloNameEnd - helloName     // +12: name length
+    .word 0                      // +10: libMask low 16 bits = 0 (declare what you call; see §6)
+    .byte 0                      // +12: libMask high byte (ids 16-23)
+    .byte helloNameEnd - helloName     // +13: name length
 helloName:
     .text "hello"
 helloNameEnd:
@@ -899,7 +901,8 @@ hiBinStart:
     .byte 0                      // +7:  data_size (0 = no instance buffer)
     .byte 0, 0                   // +8/+9: no ZP region
     .word (1 << LIB_SCREEN)      // +10: libMask -- kShareScreen is a screen.lib call (§6)
-    .byte hiNameEnd - hiName     // +12: name length
+    .byte 0                      // +12: libMask high byte
+    .byte hiNameEnd - hiName     // +13: name length
 hiName:
     .text "hi"
 hiNameEnd:
@@ -1217,7 +1220,7 @@ Build-time failures you may meet:
 
 | Error | Meaning |
 |---|---|
-| `: header overflow` | The header page cannot hold the 13 fixed bytes, the name and the 4-byte fixup trailer. Shorten the task's `name`. |
+| `: header overflow` | The header page cannot hold the 14 fixed bytes, the name and the 4-byte fixup trailer. Shorten the task's `name`. |
 | `: non-fixup byte changed at code offset N` | Your code is not position-independent at that offset — an absolute reference that the diff could not classify (often a 16-bit address written as two separate immediates, or a data table of addresses). |
 | `: fixup verify failed at code offset N` | A byte moved by one page but did not move by two in the `+$200` variant — usually an address into a region that is not page-aligned. |
 | `Invalid directive`, `Import source must be given a string constant` | You hand-edited a generated file. Regenerate it. |
@@ -1269,7 +1272,7 @@ There is no ceiling on the fixup count. The table lives in the file after the
 code body and is streamed in 128-entry chunks at load time, so a task with
 2,000 relocations loads the same way as one with none.
 
-The only size constraint is the header page itself — `13 + name_len + 4 ≤ 256`
+The only size constraint is the header page itself — `14 + name_len + 4 ≤ 256`
 — which the build enforces with `header overflow`, and which no realistic name
 approaches.
 

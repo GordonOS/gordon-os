@@ -80,14 +80,14 @@ for label, off, val, want in (
         ("bad magic low", 0, base_hdr[0] ^ 1, True),
         ("bad magic high", 1, base_hdr[1] ^ 1, True),
         ("bad TASK_ABI", 255, 0, True),
-        ("bad fixup_offset low", 13 + base_hdr[12] + 2, base_hdr[13 + base_hdr[12] + 2] ^ 1, True),
-        ("bad fixup_offset high", 13 + base_hdr[12] + 3, base_hdr[13 + base_hdr[12] + 3] ^ 1, True)):
+        ("bad fixup_offset low", 14 + base_hdr[13] + 2, base_hdr[14 + base_hdr[13] + 2] ^ 1, True),
+        ("bad fixup_offset high", 14 + base_hdr[13] + 3, base_hdr[14 + base_hdr[13] + 3] ^ 1, True)):
     bad = bytearray(base_hdr)
     bad[off] = val
     header_ok(label, bad, want)
 for label, nlen in (("name_len 0", 0), ("name_len 13", 13), ("name_len 255", 255)):
     bad = bytearray(base_hdr)
-    bad[12] = nlen
+    bad[13] = nlen
     header_ok(label, bad, True)
 bad = bytearray(base_hdr)
 bad[5:7] = b"\x00\x00"                   # code_size = 0, trailer now mismatched

@@ -22,7 +22,8 @@ typeBinStart:
     .word typeEnd - type         // +5:  code size
     .byte 100, 0, 0              // +7:  data size (100B scratch), ZP base, ZP len
     .word (1 << LIB_DIR) | (1 << LIB_SCREEN)     // +10: libMask
-    .byte typeNameEnd - typeName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte typeNameEnd - typeName // +13: name len
 typeName:
     .text "type"
 typeNameEnd:

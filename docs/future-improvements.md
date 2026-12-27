@@ -56,7 +56,7 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->143 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**13 B** at `$ECCF-$ECDB`, **9 B** at `$CA62-$CA6A`, **8 B** at `$0A98-$0A9F`, **8 B** at `$0AC8-$0ACF` and **8 B** at `$1897-$189E`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
+| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->135 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**10 B** at `$5294-$529D`, **9 B** at `$CA62-$CA6A`, **8 B** at `$0A98-$0A9F`, **8 B** at `$0AC8-$0ACF` and **8 B** at `$1897-$189E`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
 | Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->8<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$0A98-$0A9F<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **4 B** after `$13D0` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
@@ -68,7 +68,7 @@ holds the pocket-by-pocket survey these figures come from.
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
-pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_size -->13<!-- END GENERATED:kernel.largest_size --> B or less**, reached by `jmp`.
+pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_size -->10<!-- END GENERATED:kernel.largest_size --> B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
@@ -149,7 +149,7 @@ inside budget and library call-index capacity remains within 84.
 
 **Room today.** A library semaphore and channel ownership live in `ipc.lib`'s own pool
 pages (zero kernel bytes) apart from the death hook; a `SYS_RECV` is 2 B of table on slot 8
-or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->13<!-- END GENERATED:kernel.largest_size --> B in the
+or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->10<!-- END GENERATED:kernel.largest_size --> B in the
 largest) and would need a relocation to place.
 
 ---
@@ -473,7 +473,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->143 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
+  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->135 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -745,7 +745,7 @@ found only when something later misbehaves.
    layout gating.
 
 **Room today.** The checks wrap existing routines, so they need contiguous room in the chains
-they sit in, not a pocket — and the largest run in the kernel is <!-- BEGIN GENERATED:kernel.largest_size -->13<!-- END GENERATED:kernel.largest_size --> B. The ~150-200 B has to
+they sit in, not a pocket — and the largest run in the kernel is <!-- BEGIN GENERATED:kernel.largest_size -->10<!-- END GENERATED:kernel.largest_size --> B. The ~150-200 B has to
 be found: a `.if`-guarded block in a free run reached by `jmp`, a checks build whose layout is
 allowed to differ (its own outputs and its own symbol file, since nothing gates it), or both.
 
@@ -983,7 +983,7 @@ enabled char shadow. The estimate is **15-20 % off bulk text** — `dir`, `type`
 messages and help text. This is not §8: there is no char mirror and no deferred
 rasterising; semantics stay identical.
 
-**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is <!-- BEGIN GENERATED:kernel.largest_size -->13<!-- END GENERATED:kernel.largest_size --> B
+**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is <!-- BEGIN GENERATED:kernel.largest_size -->10<!-- END GENERATED:kernel.largest_size --> B
 (`nmi.inc` fills `$1BC3-$1C57`), so it waits for room: a relocation. Repoint the `kPrintString` entry at it. On any
 slow condition, restore `cursorOn` and `jmp printString` so the existing routine finishes
 the string. No bytes leave the ABI-pinned `$E11A` band.

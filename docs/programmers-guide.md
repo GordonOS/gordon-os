@@ -3597,7 +3597,8 @@ ipcsendBinStart:
     .word ipcsendEnd - ipcsendMain  // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len — none needed
     .word (1 << LIB_IPC)         // +10: libMask
-    .byte ipcsendNameEnd - ipcsendName  // +12: name len
+    .byte 0                      // +12: libMask high byte
+    .byte ipcsendNameEnd - ipcsendName  // +13: name len
 ipcsendName:
     .text "ipcsend"
 ipcsendNameEnd:
@@ -3631,7 +3632,8 @@ ipcrecvBinStart:
     .word ipcrecvEnd - ipcrecvMain  // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len — none needed
     .word (1 << LIB_IPC)         // +10: libMask
-    .byte ipcrecvNameEnd - ipcrecvName  // +12: name len
+    .byte 0                      // +12: libMask high byte
+    .byte ipcrecvNameEnd - ipcrecvName  // +13: name len
 ipcrecvName:
     .text "ipcrecv"
 ipcrecvNameEnd:

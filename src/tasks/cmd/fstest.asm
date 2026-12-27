@@ -20,7 +20,8 @@ fstestBinStart:
     .word fstestEnd - fstest     // +5:  code size
     .byte 1, 0, 0                // +7:  data size 1 (unused), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_SCREEN) | (1 << LIB_DIR)     // +10: libMask
-    .byte fstestNameEnd - fstestName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte fstestNameEnd - fstestName  // +13: name len
 fstestName:
     .text "fstest"
 fstestNameEnd:

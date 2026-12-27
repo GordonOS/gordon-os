@@ -23,7 +23,8 @@ mouseCmdBinStart:
     .word mouseCmdEnd - mouse    // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
     .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
-    .byte mouseCmdNameEnd - mouseCmdName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte mouseCmdNameEnd - mouseCmdName  // +13: name len
 mouseCmdName:
     .text "mouse"
 mouseCmdNameEnd:

@@ -75,7 +75,7 @@ for name, want in sorted(EXPECT.items()):
         check("%s is built" % name, False, path)
         continue
     hdr = open(path, "rb").read(256)
-    mask = struct.unpack_from("<H", hdr, 10)[0]
+    mask = int.from_bytes(hdr[10:13], "little")
     want_mask = 0
     for lib in want:
         want_mask |= LIB[lib]

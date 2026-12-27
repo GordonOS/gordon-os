@@ -49,7 +49,8 @@ fpdemoBinStart:
     .byte FP_DEMO_ZP             // +8:  ZP base
     .byte FP_DEMO_ZPLEN          // +9:  ZP len
     .word (1 << LIB_GFX) | (1 << LIB_FP)  // +10: libMask
-    .byte fpdemoNameEnd - fpdemoName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte fpdemoNameEnd - fpdemoName // +13: name len
 fpdemoName:
     .text "fpdemo"
 fpdemoNameEnd:

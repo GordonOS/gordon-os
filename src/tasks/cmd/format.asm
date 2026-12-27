@@ -20,7 +20,8 @@ formatBinStart:
     .byte 3, 0, 0                // +7:  data size (3B scratch), ZP base, ZP len
     .word (1 << LIB_FSWRITE) | (1 << LIB_STRING) | (1 << LIB_SCREEN)  // +10: libMask -- fswrite (the format)
                                  //      + string (kReadString, the confirmation prompt)
-    .byte formatNameEnd - formatName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte formatNameEnd - formatName // +13: name len
 formatName:
     .text "format"
 formatNameEnd:

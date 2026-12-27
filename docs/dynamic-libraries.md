@@ -189,7 +189,7 @@ the `jmp` opcode + target directly into the entry — no writable vector table.
 ## 3. Binary format
 
 A `.lib` is the same paged binary as a `.tsk` — a 256-byte header then the
-code. Field +10/+11 (`HDR_LIBMASK`) is a **16-bit little-endian `libMask`**
+code. Field +10..+12 (`HDR_LIBMASK`) is a **24-bit little-endian `libMask`**
 (bit N = library N — the `LIB_*` ids), and a library's own is structurally 0.
 
 ```
@@ -200,9 +200,9 @@ code. Field +10/+11 (`HDR_LIBMASK`) is a **16-bit little-endian `libMask`**
 +7      data size          .byte 0                       (libs use none)
 +8      zp base            .byte 0
 +9      zp len             .byte 0
-+10/+11 libMask            .word 0                       (libs declare none)
-+12     name len           .byte <len>
-+13..   name               .text "gfx"
++10..+12 libMask           .word 0, .byte 0              (libs declare none)
++13     name len           .byte <len>
++14..   name               .text "gfx"
         fixup count+offset .word 0, .word 0              (written by the build)
         pad + version      HeaderTail(<binStart>)        (zeroes, then TASK_ABI in byte 255)
 ```
@@ -410,7 +410,7 @@ screen.
 
 ## 6. How a task declares libraries
 
-The header's +10/+11 is the task's **16-bit `libMask`** — bit N = library N.
+The header's +10..+12 is the task's **24-bit `libMask`** — bit N = library N.
 The bits are named `LIB_*` in `src/kernel/task-header.inc`, and those ids are
 the index order of the descriptor tables in `src/main.asm`, so
 `tools/check-lib-ids.ps1` fails the build if the two ever disagree. `gfxdemo`

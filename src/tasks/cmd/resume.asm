@@ -18,7 +18,8 @@ resumeBinStart:
     .word resumeEnd - resume     // +5:  code size
     .byte 8, 0, 0                // +7:  data size (8B scratch), ZP base, ZP len
     .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
-    .byte resumeNameEnd - resumeName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte resumeNameEnd - resumeName // +13: name len
 resumeName:
     .text "resume"
 resumeNameEnd:

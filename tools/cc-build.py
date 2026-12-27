@@ -212,7 +212,7 @@ def gos_meta_args(name, flags, data_size, zp_base, zp_len, lib_mask, consts):
         "-D", "__GOS_HDR_DATA_SIZE__=%d" % data_size,
         "-D", "__GOS_HDR_ZP_BASE__=%d" % zp_base,
         "-D", "__GOS_HDR_ZP_LEN__=%d" % zp_len,
-        "-D", "__GOS_HDR_LIBMASK__=$%04X" % (lib_mask & 0xFFFF),
+        "-D", "__GOS_HDR_LIBMASK__=$%06X" % (lib_mask & 0xFFFFFF),
         "-D", "__GOS_HDR_ABI__=%d" % consts["TASK_ABI"],
         "-D", "__GOS_HDR_NAME_LEN__=%d" % len(name),
     ]

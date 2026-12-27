@@ -29,7 +29,7 @@ HDR = b[:256]
 CODE = struct.unpack_from("<H", HDR, 5)[0]
 DATA = HDR[7]
 FLAGS = HDR[2]
-MASK = struct.unpack_from("<H", HDR, 10)[0]
+MASK = int.from_bytes(HDR[10:13], "little")
 LIBS = 1 if (MASK & 0x4000) else 0           # LIB_STDIO
 TA_ALIVE, TA_SWAPPED = 1, 4
 DYN_SWAPPED = 0x80
@@ -136,7 +136,7 @@ def eager_machine():
     code = struct.unpack_from("<H", hdr, 5)[0]
     data = hdr[7]
     flags = hdr[2]
-    mask = struct.unpack_from("<H", hdr, 10)[0]
+    mask = int.from_bytes(hdr[10:13], "little")
     m = mc.Machine(prg, bytearray(reu), sym)
     S = m.sym
     m.run(S["reuFsInitBoot"])

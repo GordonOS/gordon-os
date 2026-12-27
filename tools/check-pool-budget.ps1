@@ -18,7 +18,7 @@
 # Everything it reads is derived, so none of it can drift:
 #   POOL_PAGES       src/kernel/pool.inc (POOL_SIZE / POOL_PAGE_SIZE)
 #   code size        each tasks-out/*.bin header, offset +5/+6
-#   libMask          each tasks-out/*.bin header, offset +10/+11
+#   libMask          each tasks-out/*.bin header, offset +10..+12 (24-bit)
 #   library order    src/main.asm libNameLo -- that order IS the library id
 #   eager flags      src/main.asm libEager
 #   library sizes    tools/tasks.json (kind = lib) -> tasks-out/<out>
@@ -263,7 +263,8 @@ foreach ($entry in $manifest) {
         exit 1
     }
     $codePages = Get-Pages (Get-HeaderField $bin 5)
-    $mask = Get-HeaderField $bin 10
+    $hb = [System.IO.File]::ReadAllBytes($bin)
+    $mask = [int]$hb[10] -bor ([int]$hb[11] -shl 8) -bor ([int]$hb[12] -shl 16)
     $flags = (Get-HeaderField $bin 2) -band 0xFF
 
     $parts = @("code $codePages")

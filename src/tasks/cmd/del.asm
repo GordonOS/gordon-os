@@ -19,7 +19,8 @@ delBinStart:
     .word delEnd - del           // +5:  code size
     .byte 63, 0, 0               // +7:  data size (63B scratch), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_STRING) | (1 << LIB_SCREEN) | (1 << LIB_DIR)  // +10: libMask
-    .byte delNameEnd - delName   // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte delNameEnd - delName   // +13: name len
 delName:
     .text "del"
 delNameEnd:

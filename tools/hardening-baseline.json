@@ -515,7 +515,7 @@
       "LIB_DIR"
     ],
     "max_libs": 16,
-    "task_abi": 9
+    "task_abi": 10
   },
   "c_tasks": {
     "alias": {
@@ -730,8 +730,8 @@
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
   "kernel": {
-    "free_bytes": 143,
-    "largest_pocket_bytes": 13,
+    "free_bytes": 135,
+    "largest_pocket_bytes": 10,
     "pockets": 34
   },
   "libraries": {

@@ -79,7 +79,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$4300-$4303` | 4B | — | free |
 | `$4304-$430F` | 12B | `main.asm` | `freeList` |
 | `$4310-$527E` | 3951B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
-| `$527F-$529D` | 31B | — | free — the loader band's growth run |
+| `$5294-$529D` | 10B | — | free — the loader band's growth run |
 | `$529E-$52BF` | 34B | `sprite.inc` | `warmSpriteReset` |
 | `$52C0` | 1B | — | free |
 | `$52C1-$52CB` | 11B | `sprite.inc` | `kbScreenGate` |
@@ -137,7 +137,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$EA4C-$EC16` | 459B | `scroll-slot.inc` | `scrollScreenSlot` + `scrollRows` + the direction data |
 | `$EC17-$EC74` | 94B | `spr-install.inc` | `sprInstall` + the state mover |
 | `$EC75-$ECCE` | 90B | `pool-top.inc` | library placement + the caller's evictable pages (`dlSeCaller`) |
-| `$ECCF-$ECDB` | 13B | — | free |
+| `$ECDB` | 1B | — | free (after `dynNameBuf` at `$ECCF-$ECDA`) |
 | `$ECDC-$EDCA` | 239B | `gfx.inc` | bitmap mode switch + surface alloc (⚠️ `.pc`-anchored at `$ECDC`: its data addresses are ABI) |
 | `$EDCB-$EDDE` | 20B | `abi-check.inc` | `dphAbiCheck` |
 | `$EDDF-$EDE0` | 2B | — | free |
@@ -151,12 +151,12 @@ splits a block further where it is useful (the per-file split comes from
 | `$F47C-$F4C9` | 78B | `kernel.asm` | `reuCmpName` |
 | `$F4CA-$F7A9` | 736B | `malloc.inc` | `kMalloc`/`kFree` |
 | `$F7AA-$F8F8` | 335B | `poolevict.inc` | `dlPreEvict`..`dlFreePages` |
-| `$F8F9-$FA6B` | 371B | `lib.inc` | library loader + name strings |
+| `$F8F9-$FA6C` | 372B | `lib.inc` | library loader + name strings |
 | `$FA6C-$FAB2` | 71B | `reu-go.inc` | `reuGo` |
 | `$FAB3-$FB1B` | 105B | `sprite-commit.inc` | `spriteCommit` (the per-frame sprite commit from the NMI) |
 | `$FB1C-$FB89` | 110B | `font-help.inc` | `bootFontResolve` + `fontDmaTo` (the `fs-offset.inc` macros it expands are inside the run) |
 | `$FB8A-$FC3B` | 178B | `frame-split.inc` | `timerNmi`, `hookRun`, `splitArm` |
-| `$FC3C-$FC3E` | 3B | — | free — the code chain's growth room, below the `$FC3F` anchor |
+| `$FC3D-$FC3E` | 2B | — | free — the code chain's growth room, below the `$FC3F` anchor |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
 | `$FF7E-$FFA4` | 39B | `main.asm` | `sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings |
 | `$FFA5-$FFD5` | 49B | `frame-state.inc` | the per-task hook tables, `hookRun`'s vector and the split bytes (published, pinned) |
@@ -174,7 +174,7 @@ splits a block further where it is useful (the per-file split comes from
 <!-- BEGIN GENERATED:kernel.free_runs_table -->
 | Size | Range |
 |---:|---|
-| 13 B | `$ECCF-$ECDB` |
+| 10 B | `$5294-$529D` |
 | 9 B | `$CA62-$CA6A` |
 | 8 B | `$0A98-$0A9F` |
 | 8 B | `$0AC8-$0ACF` |
@@ -185,7 +185,6 @@ splits a block further where it is useful (the per-file split comes from
 | 7 B | `$178F-$1795` |
 | 7 B | `$CF9C-$CFA2` |
 | 6 B | `$52FA-$52FF` |
-| 5 B | `$5299-$529D` |
 | 4 B | `$0F86-$0F89` |
 | 4 B | `$13D0-$13D3` |
 | 4 B | `$186B-$186E` |
@@ -193,12 +192,12 @@ splits a block further where it is useful (the per-file split comes from
 | 4 B | `$EFF4-$EFF7` |
 | 3 B | `$080D-$080F` |
 | 3 B | `$CA2C-$CA2E` |
-| 3 B | `$FC3C-$FC3E` |
 | 2 B | `$1837-$1838` |
 | 2 B | `$1D14-$1D15` |
 | 2 B | `$CDFE-$CDFF` |
 | 2 B | `$E105-$E106` |
 | 2 B | `$EDDF-$EDE0` |
+| 2 B | `$FC3D-$FC3E` |
 | 1 B | `$0FCB-$0FCB` |
 | 1 B | `$1CBF-$1CBF` |
 | 1 B | `$52C0-$52C0` |
@@ -206,11 +205,12 @@ splits a block further where it is useful (the per-file split comes from
 | 1 B | `$CA8B-$CA8B` |
 | 1 B | `$CFFE-$CFFE` |
 | 1 B | `$E119-$E119` |
+| 1 B | `$ECDB-$ECDB` |
 | 1 B | `$FFE5-$FFE5` |
 | 1 B | `$FFF9-$FFF9` |
 <!-- END GENERATED:kernel.free_runs_table -->
 
-Total: <!-- BEGIN GENERATED:kernel.free_total_phrase -->**143B free in total** across **34 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`), excluding the 512B of fixed sprite slots. Nothing may occupy the core's growth headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16` exactly, which is why it was written to size.
+Total: <!-- BEGIN GENERATED:kernel.free_total_phrase -->**135B free in total** across **34 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`), excluding the 512B of fixed sprite slots. Nothing may occupy the core's growth headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16` exactly, which is why it was written to size.
 
 ---
 

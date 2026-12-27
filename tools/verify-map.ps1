@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '143',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '135',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '34',
     # Optional machine-readable facts output for tools/report-sizes.py and
     # tools/check-budgets.py; the checks and exit status are unchanged.
@@ -165,17 +165,18 @@ Check 'printGlyphAt tail :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byt
 #  `.pc = $FC3F` anchor; growing past `$FC3E` trips it.
 #  The band under gfx.inc's `$ECDC` anchor: scroll-region.inc, then
 #  scroll-slot.inc, spr-install.inc and pool-top.inc, leaving 5 bytes.
-$hit = @($runs | Where-Object { $_.Range -eq 'ECCF-ECDB' })
-Check 'band tail ECCF   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 13) ('{0} bytes free after pool-top.inc, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq 'ECDB-ECDB' })
+Check 'band tail ECDB   :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} bytes free after dynNameBuf, under gfx.inc ($ECDC)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'band tail code   :' (Occupied 0xEA4C 0xECCE) 'scrollScreenSlot + sprInstall + the pool-top helpers (dlSeCaller) fill the band tail'
+Check 'dynNameBuf ECCF  :' (Occupied 0xECCF 0xECDA) 'dynNameBuf (12B) relocated into the free run below gfx.inc ($ECDC)'
 Check 'glyph blit CDF5 :' (Occupied 0xCDF5 0xCDFD) 'blitGlyphFb is 9B in the $CDF5 pocket'
 $hit = @($runs | Where-Object { $_.Range -like 'FC*' -and $_.Range -notlike 'FC3F*' })
 #  The chain tail runs up to the $FC3F gfx scratch pin: sprite-commit.inc,
 #  font-help.inc and frame-split.inc (the raster splits, one 178-byte block) leave
 #  the code chain's growth room at the top, below the pin.
-$hit = @($runs | Where-Object { $_.Range -eq 'FC3C-FC3E' })
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} bytes free after frame-split.inc, below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
-Check 'chain tail code   :' (Occupied 0xFAB3 0xFC3B) 'spriteCommit + the font helpers + frame-split.inc (the raster splits, 178B at $FB8A)'
+$hit = @($runs | Where-Object { $_.Range -eq 'FC3D-FC3E' })
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after frame-split.inc, below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail code   :' (Occupied 0xFAB3 0xFC3C) 'spriteCommit + the font helpers + frame-split.inc (the raster splits, 178B at $FB8A)'
 #  Two runs the pinned entries leave in the gfx band: dphAbiCheck (20B, the loader's
 #  ABI check) under doGfxSwitch ($EDE1), and the end of gfx.inc under blitChar ($EFF8).
 $hit = @($runs | Where-Object { $_.Range -eq 'EDDF-EDE0' })
@@ -213,8 +214,8 @@ Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 #  The loader block's own tail ends at $527F, so the band carries a 31B growth
 #  run below warmSpriteReset's pinned $529E.
-$hit = @($runs | Where-Object { $_.Range -eq '5299-529D' })
-Check 'loader tail 5299  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 5) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '5294-529D' })
+Check 'loader tail 5294  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 10) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '13D0-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free after kernelCoreEnd ($13D0), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  reu-fs.inc's tail: the FS code and fontGlyph end at $1757, and syscall.inc places

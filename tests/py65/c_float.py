@@ -31,9 +31,9 @@ def load_fp(t):
     blob = open(os.path.join(ROOT, "tasks-out", "fp.bin"), "rb").read()
     origin = struct.unpack_from("<H", blob, 3)[0]
     code_size = struct.unpack_from("<H", blob, 5)[0]
-    nlen = blob[12]
-    nfix = struct.unpack_from("<H", blob, 13 + nlen)[0]
-    fixoff = struct.unpack_from("<H", blob, 15 + nlen)[0]
+    nlen = blob[13]
+    nfix = struct.unpack_from("<H", blob, 14 + nlen)[0]
+    fixoff = struct.unpack_from("<H", blob, 16 + nlen)[0]
     base = (t.base + t.code_size + 0xFF) & ~0xFF
     delta = ((base >> 8) - ((origin >> 8) + 1)) & 0xFF
     body = bytearray(blob[256:256 + code_size])
@@ -90,7 +90,7 @@ try:
         ccbuild.build_one(min_task, ccbuild.find_cc65(None), keep=False, verbose=False)
     b = open(min_bin, "rb").read()
     code_size = struct.unpack_from("<H", b, 5)[0]
-    libmask = struct.unpack_from("<H", b, 10)[0]
+    libmask = int.from_bytes(b[10:13], "little")
     small_ok = False
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

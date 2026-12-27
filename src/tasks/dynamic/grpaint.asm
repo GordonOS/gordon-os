@@ -466,7 +466,8 @@ grpaintBinStart:
                                  // +10: the pointer, its device, kPlot for the
                                  //      stroke itself, and the file the UI band
                                  //      is read out of
-    .byte grpaintNameEnd - grpaintName  // +12: name length
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte grpaintNameEnd - grpaintName  // +13: name length
 grpaintName:
     .text "grpaint"
 grpaintNameEnd:

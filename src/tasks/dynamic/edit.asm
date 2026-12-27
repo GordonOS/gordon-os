@@ -19,7 +19,8 @@ editBinStart:
                                  //   lazy, pulled in by the first kByteToHex, but
                                  //   it must be OWNED: an undeclared call loads it
                                  //   at refcount 0 and strands its pages
-    .byte editNameEnd - editName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte editNameEnd - editName // +13: name len
 editName:
     .text "edit"
 editNameEnd:

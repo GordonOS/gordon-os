@@ -39,6 +39,7 @@ panBinStart:
     .word panEnd - pan           // +5:  code size
     .byte 72, PN_ZP_BASE, PN_ZP_LEN  // +7: data size (args buf), ZP base, ZP len
     .word (1 << LIB_FSREAD)      // +10: libMask -- kReuOpen
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
     .byte panNameEnd - panName
 panName:
     .text "pan"

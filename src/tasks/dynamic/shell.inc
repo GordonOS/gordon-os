@@ -30,9 +30,9 @@
 .const PCFG     = 104    // 1 byte:  foreground .com child slot (pcFgSpawned/pcFgWait)
 .const TSKNAME  = 105    // 2 bytes: target filename pointer, parked across rfSidBusy's FS calls
 .const TSKREC   = 107    // 5 bytes: kReuOpen's file record (size + 24-bit base)
-.const TSKHDR   = 112    // 12 bytes: the target's header, through the libMask hi byte
-.const MSGREC   = 124    // 5 bytes: kReuOpen's record for `shell.msg` (shellMsgOpen)
-.const MSGBUF   = 129    // 32 bytes: one message slot, read out of the file and
+.const TSKHDR   = 112    // 13 bytes: the target's header, through the libMask top byte
+.const MSGREC   = 125    // 5 bytes: kReuOpen's record for `shell.msg` (shellMsgOpen)
+.const MSGBUF   = 130    // 32 bytes: one message slot, read out of the file and
                          //   printed before the next one is read (printMsg)
 //  The prompt line's history and completion (shWsInit &c. at the end of this
 //  file) live in the task's ZP window ($02-$0D, declared in shell.asm): the
@@ -54,7 +54,7 @@
 .const PCOUNT   = SHELL_ZP_BASE + 16  // 1 byte:  prefix path length (no '>')
 // The freed instance-buffer gap 161-173 holds the 12-byte name scratch for the
 // directory-entry read the prefix builder walks (161..172).
-.const PNAME    = 161                 // 12 bytes: one entry name
+.const PNAME    = 162                 // 12 bytes: one entry name
 //  Shell config: raw shell.cfg snapshot and runbatch arguments.
 .const ARG_TAB   = 174   // 2 entries x 8 bytes: batch args ($1, $2)
 .const ARG_SZ    = 8
@@ -1028,7 +1028,7 @@ rfSidBusy:
     lda #0
     sta kArg+2                  // pos 0
     sta kArg+3
-    lda #HDR_LIBMASK+2          // read through the mask's high byte
+    lda #HDR_LIBMASK+3          // read through the mask's top byte
     sta kArg+6
     lda #0
     sta kArg+7

@@ -63,8 +63,9 @@ def valid_task_binary():
     struct.pack_into("<H", header, CONSTS["HDR_ORIGIN"], 0x5000)
     struct.pack_into("<H", header, CONSTS["HDR_CODE_SIZE"], len(code))
     header[CONSTS["HDR_NAME_LEN"]] = len(name)
-    header[13:13 + len(name)] = name
-    trailer = 13 + len(name)
+    ns = CONSTS["HDR_NAME_LEN"] + 1
+    header[ns:ns + len(name)] = name
+    trailer = ns + len(name)
     struct.pack_into("<H", header, trailer, len(fixups))
     struct.pack_into("<H", header, trailer + 2, h + len(code))
     header[CONSTS["HDR_ABI"]] = CONSTS["TASK_ABI"]

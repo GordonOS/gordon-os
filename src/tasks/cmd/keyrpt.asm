@@ -20,7 +20,8 @@ keyrptBinStart:
     .word keyrptEnd - keyrpt     // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
     .word 0                      // +10: libMask = 0 (no libraries)
-    .byte keyrptNameEnd - keyrptName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte keyrptNameEnd - keyrptName  // +13: name len
 keyrptName:
     .text "keyrpt"
 keyrptNameEnd:

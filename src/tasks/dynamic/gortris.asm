@@ -49,7 +49,8 @@ gortrisBinStart:
     .word (1 << LIB_FSWRITE) | (1 << LIB_SID) | (1 << LIB_JOY)  // +10: libMask --
                                  //      filesys (the tune load) + sid (the
                                  //      player + hush) + joy (the stick in port 2)
-    .byte gortrisNameEnd - gortrisName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte gortrisNameEnd - gortrisName  // +13: name len
 gortrisName:
     .text "gortris"
 gortrisNameEnd:

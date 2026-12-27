@@ -85,7 +85,8 @@ ipcBinStart:
     .word ipcEnd - ipcCode       // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len (none)
     .word 0                      // +10: reserved (libs consume no libMask)
-    .byte ipcNameEnd - ipcName   // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte ipcNameEnd - ipcName   // +13: name len
 ipcName:
     .text "ipc"
 ipcNameEnd:

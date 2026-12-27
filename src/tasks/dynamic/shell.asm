@@ -54,7 +54,8 @@ shellBinStart:
                                  //      (prompt history/completion state lives there,
                                  //      scheduler-saved per instance)
     .word (1 << LIB_FSREAD) | (1 << LIB_STRING)  // +10: libMask
-    .byte shellNameEnd - shellName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte shellNameEnd - shellName // +13: name len
 shellName:
     .text "shell"
 shellNameEnd:

@@ -75,7 +75,7 @@ for t in libs:
     flags = hdr[consts["HDR_FLAGS"]]
     data_size = hdr[consts["HDR_DATA_SIZE"]]
     zpb, zpl = hdr[consts["HDR_ZP_BASE"]], hdr[consts["HDR_ZP_LEN"]]
-    libmask = struct.unpack_from("<H", hdr, consts["HDR_LIBMASK"])[0]
+    libmask = int.from_bytes(hdr[consts["HDR_LIBMASK"]:consts["HDR_LIBMASK"] + 3], "little")
     nlen = hdr[consts["HDR_NAME_LEN"]]
     trailer = consts["HDR_NAME_LEN"] + 1 + nlen
     nfix = struct.unpack_from("<H", hdr, trailer)[0]
@@ -84,20 +84,20 @@ for t in libs:
               for i in range(nfix)]
     fixes = set(fixups)
     sentinel = struct.unpack_from("<H", blob, 256 + code + 2 * nfix)[0]
-    name_ok = bytes(hdr[13:13 + nlen]) == to_screen(stem.lower())
+    name_ok = bytes(hdr[14:14 + nlen]) == to_screen(stem.lower())
     base_ok = (magic == consts["HDR_MAGIC"] and hdr[255] == consts["TASK_ABI"] and
                origin % 256 == 0 and code > 0 and len(blob) == 256 + code + 2 * nfix + 2 and
                fixoff == 256 + code and sentinel == 0xFFFF and
                all(fixups[i] < fixups[i + 1] for i in range(nfix - 1)) and
                all(f < code for f in fixups))
     check("%s: header valid, name %r, %d fixups" % (t["name"], stem.lower(), nfix),
-          base_ok and name_ok, "magic=%04X abi=%d name=%r" % (magic, hdr[255],
-                                                              hdr[13:13 + nlen]))
+          base_ok and name_ok, "magic=%06X abi=%d name=%r" % (magic, hdr[255],
+                                                              hdr[14:14 + nlen]))
     check("%s: library has relocatable-only flag, no data/BSS, no ZP window, no libMask"
           % t["name"],
           flags == consts["KF_RELOCATABLE"] and data_size == 0 and
           zpb == 0 and zpl == 0 and libmask == 0,
-          "flags=%02X data=%d zp=%02X/%d mask=%04X" % (flags, data_size, zpb, zpl, libmask))
+          "flags=%02X data=%d zp=%02X/%d mask=%06X" % (flags, data_size, zpb, zpl, libmask))
     count = tables.entry_counts[lib_id]
     if "entries" in t:
         check("%s: manifest entries count matches kernel libEntryCount" % t["name"],
@@ -148,7 +148,7 @@ for t in c_tasks:
     hdr = blob[:256]
     code = struct.unpack_from("<H", hdr, consts["HDR_CODE_SIZE"])[0]
     flags = hdr[consts["HDR_FLAGS"]]
-    mask = struct.unpack_from("<H", hdr, consts["HDR_LIBMASK"])[0]
+    mask = int.from_bytes(hdr[consts["HDR_LIBMASK"]:consts["HDR_LIBMASK"] + 3], "little")
     data_size = hdr[consts["HDR_DATA_SIZE"]]
     zpb, zpl = hdr[consts["HDR_ZP_BASE"]], hdr[consts["HDR_ZP_LEN"]]
     body = blob[256:256 + code]
@@ -167,9 +167,9 @@ for t in c_tasks:
           zpb == parse_num(t.get("zpBase", zpb)) and
           zpl == parse_num(t.get("zpLen", zpl)) and
           mask == want_mask and (mask & ~all_lib_bits) == 0)
-    check("%s: header fields and derived libMask %04X match code references"
+    check("%s: header fields and derived libMask %06X match code references"
           % (t["name"], mask), ok,
-          "mask=%04X want=%04X libs=%r data=%d zp=%02X/%d"
+          "mask=%06X want=%06X libs=%r data=%d zp=%02X/%d"
           % (mask, want_mask, sorted(found), data_size, zpb, zpl))
 
 print("FAILS:", fails)

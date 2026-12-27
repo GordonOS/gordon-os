@@ -40,9 +40,9 @@ def load_fp(t):
     blob = open(os.path.join(ROOT, "tasks-out", "fp.bin"), "rb").read()
     origin = struct.unpack_from("<H", blob, 3)[0]
     code_size = struct.unpack_from("<H", blob, 5)[0]
-    nlen = blob[12]
-    nfix = struct.unpack_from("<H", blob, 13 + nlen)[0]
-    fixoff = struct.unpack_from("<H", blob, 15 + nlen)[0]
+    nlen = blob[13]
+    nfix = struct.unpack_from("<H", blob, 14 + nlen)[0]
+    fixoff = struct.unpack_from("<H", blob, 16 + nlen)[0]
     base = (t.base + t.code_size + 0xFF) & ~0xFF
     delta = ((base >> 8) - ((origin >> 8) + 1)) & 0xFF
     body = bytearray(blob[256:256 + code_size])

@@ -392,18 +392,31 @@ row/cell LUTs, font record, task shadows — did **not** move.
   new `$195F-$1976` pocket; `libHold` inside its pad; projected 92 B free
   across 30 pockets plus 29 B band spares).
 
-### Phase 2 -- Header and toolchain plumbing
-- [ ] Change `src/kernel/task-header.inc` (`HDR_LIBMASK`, `HDR_NAME_LEN`,
-  `TASK_ABI=10`, `LIB_COUNT=24`, new `LIB_*` constants) and update
-  `HeaderTail`/header sources.
-- [ ] Update `tools/gen-task-asm.ps1` and regenerate `tools/gen-fixups.asm`;
-  update `check-task-headers.py`, `check-lib-ids.ps1`, `report-sizes.py`.
-- [ ] Update `cc65GordonOS/src/ld65/gos.c` header writer, build and release a
-  new fork version; pin it in GordonOS.
-- [ ] Update `dynParseHeader`, `dlPeekLibPages`, shell header copy/`rfSidBusy`,
-  C `cc-build.py` mask emission and `gos.spec`/generated C bindings.
-- [ ] Rebuild every task/library (all now rejected unless `TASK_ABI=10`) and
-  confirm `check-task-headers` / `header_abi` / fuzz gates.
+### Phase 2 -- Header and toolchain plumbing -- DONE (local fork; release in Phase 5)
+- [x] Change `src/kernel/task-header.inc` (`HDR_LIBMASK`/`HDR_NAME_LEN`,
+  `TASK_ABI=10`) and update `HeaderTail`/header sources. `LIB_COUNT=24` and
+  the new `LIB_*` constants moved to Phase 3 with the descriptor tables;
+  existing ids 0-15 are unchanged and their mask high byte is 0.
+- [x] Update `tools/gen-task-asm.ps1` and regenerate `tools/gen-fixups.asm`
+  and `tools/assemble-tasks.asm`; update `check-task-headers.py`,
+  `check-pool-budget.ps1`, `report-sizes.py`, `cc-build.py`, `fuzz_host.py`,
+  py65 tools and header tests for the 3-byte mask and moved name offset.
+- [x] Update `cc65GordonOS/src/ld65/gos.c` header writer (3-byte mask at
+  +10..+12, `name_len` at +13, `LibMask <= 0xFFFFFF`), build the local fork
+  bin/lib, and extend `test/gos/run.py` (9 checks pass). The fork commit is
+  on local branch `abi-v10-header`; the formal fork release/pin is Phase 5.
+- [x] Update `dynParseHeader` (`dlLibMaskTop`, name at +14), `dlLibMaskTop`
+  storage, shell `TSKHDR`/`MSGREC`/`MSGBUF`/`PNAME` layout, `rfSidBusy` read
+  count, and C `cc-build.py` mask emission (`$%06X`). No `gos.spec`/generated
+  C binding change is needed for ABI-only plumbing.
+- [x] Rebuild every task/library with the new fork and `TASK_ABI=10`;
+  `check-task-headers.py` validates 103 binaries, and `header_abi.py`,
+  `abi_invariants.py`, `loader_failure.py`, `loader_pending_error.py`,
+  `spawn_buffer_reuse.py`, `loader_fuzz.py`, `c_task_load.py`, focused C
+  tests, `fuzz_host.py --quick`, quick VICE smoke and
+  `verify-all.ps1 -SkipPy65 -SkipVice` pass. Temporary kernel placement
+  adjustment: `dynNameBuf` moved to the `$ECCF-$ECDA` pocket (free total
+  135 B / 34 pockets); Phase 3's Option B layout supersedes the final map.
 
 ### Phase 3 -- Kernel library manager widening and Option B layout
 - [ ] Apply Option B layout: move `taskLo`/`taskHi` to `$E1C8`/`$E1DC` in
@@ -411,9 +424,12 @@ row/cell LUTs, font record, task shadows — did **not** move.
   library low block at `$186F`, anchor `gfxRowLutLo` at `$1977`, relocate
   `dynTaskLibMask`/`gfxSurfPrep` and update `kernel-data.inc`, `main.asm`
   asserts, `verify-map.ps1` and memory-map docs.
-- [ ] Expand `MAX_LIBS` tables and per-dyn-slot masks to 24 ids / 3 bytes;
-  convert every mask loop/bit test and `libHold`; update `kill`/`pool`/
-  `poolaudit` and published `kernel-data.inc` constants.
+- [ ] Expand `MAX_LIBS` to 24 and `LIB_COUNT` to 24 with the reserved
+  `LIB_*` ids 16-23 (no `.lib` files yet, entry count 0, eager 0, names/
+  descriptors filled as placeholders), expand the descriptor arrays and
+  per-dyn-slot masks to 3 bytes; convert every mask loop/bit test and
+  `libHold`; update `kill`/`pool`/`poolaudit` and published
+  `kernel-data.inc` constants.
 - [ ] Verify bits 16-23 with a test-only synthetic fixture (or a dedicated
   test library not shipped in the REU image): header mask parse, load,
   lazy/eager refcount, release, eviction/restore, `kLibHold` high ids under

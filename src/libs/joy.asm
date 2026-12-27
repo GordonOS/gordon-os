@@ -39,7 +39,8 @@ joyBinStart:
     .word joyEnd - joyCode       // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len (libs: none)
     .word 0                      // +10: reserved (libs consume no libMask)
-    .byte joyNameEnd - joyName   // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte joyNameEnd - joyName   // +13: name len
 joyName:
     .text "joy"
 joyNameEnd:

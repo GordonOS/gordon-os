@@ -27,7 +27,8 @@ ipctestBinStart:
     .word ipctestEnd - ipctest   // +5:  code size
     .byte 0, 0, 0                // +7:  data size 0, ZP base, ZP len
     .word (1 << LIB_IPC) | (1 << LIB_SCREEN)         // +10: libMask
-    .byte ipctestNameEnd - ipctestName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte ipctestNameEnd - ipctestName  // +13: name len
 ipctestName:
     .text "ipctest"
 ipctestNameEnd:

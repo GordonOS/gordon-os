@@ -22,7 +22,8 @@ attribBinStart:
     .word attribEnd - attrib     // +5:  code size
     .byte 67, 0, 0               // +7:  data size (67B scratch), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN) | (1 << LIB_DIR)  // +10: libMask
-    .byte attribNameEnd - attribName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte attribNameEnd - attribName // +13: name len
 attribName:
     .text "attrib"
 attribNameEnd:

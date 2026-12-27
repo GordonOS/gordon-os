@@ -130,7 +130,8 @@ gfxBinStart:
     .word gfxEnd - gfxCode       // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
     .word 0                      // +10: reserved (libs consume no libMask)
-    .byte gfxNameEnd - gfxName   // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte gfxNameEnd - gfxName   // +13: name len
 gfxName:
     .text "gfx"
 gfxNameEnd:

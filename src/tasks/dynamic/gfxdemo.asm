@@ -40,7 +40,8 @@ gfxdemoBinStart:
     .word gfxdemoEnd - gfxdemoStart // +5:  code size
     .byte 8, GFX_ZP_BASE, GFX_ZP_LEN  // +7: data size (8 = args buf), ZP base, ZP len
     .word (1 << LIB_GFX)         // +10: libMask
-    .byte gfxdemoNameEnd - gfxdemoName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte gfxdemoNameEnd - gfxdemoName // +13: name len
 gfxdemoName:
     .text "gfxdemo"
 gfxdemoNameEnd:

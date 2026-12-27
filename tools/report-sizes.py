@@ -331,7 +331,7 @@ def binary_facts(path, consts):
         "data_size": raw[consts["HDR_DATA_SIZE"]],
         "zp_base": raw[consts["HDR_ZP_BASE"]],
         "zp_len": raw[consts["HDR_ZP_LEN"]],
-        "libmask": struct.unpack_from("<H", raw, consts["HDR_LIBMASK"])[0],
+        "libmask": int.from_bytes(raw[consts["HDR_LIBMASK"]:consts["HDR_LIBMASK"] + 3], "little"),
         "task_abi": raw[consts["HDR_ABI"]],
         "magic": struct.unpack_from("<H", raw, 0)[0],
         "origin": struct.unpack_from("<H", raw, consts["HDR_ORIGIN"])[0],

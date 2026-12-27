@@ -96,7 +96,8 @@ spirogBinStart:
     .word spirogEnd - spirogStart // +5: code size
     .byte 72, SG_ZP, SG_ZP_LEN   // +7: data size (args buf), ZP base, ZP len
     .word (1 << LIB_GFX)         // +10: libMask
-    .byte spirogNameEnd - spirogName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte spirogNameEnd - spirogName // +13: name len
 spirogName:
     .text "spirog"
 spirogNameEnd:

@@ -19,7 +19,8 @@ copyBinStart:
     .word copyEnd - copy         // +5:  code size
     .byte 23, 0, 0               // +7:  data size (23B scratch), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_SCREEN) | (1 << LIB_DIR)     // +10: libMask
-    .byte copyNameEnd - copyName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte copyNameEnd - copyName // +13: name len
 copyName:
     .text "copy"
 copyNameEnd:

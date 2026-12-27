@@ -35,9 +35,9 @@ def check(name, cond, detail=""):
 bin_path = os.path.join(ROOT, "tasks-out", "gfxlib.bin")
 blob = open(bin_path, "rb").read()
 check("gfxlib.bin has the task/lib magic", blob[:2] == b"GO", repr(blob[:2]))
-nlen = blob[12]
-fixcnt = blob[13 + nlen] | (blob[14 + nlen] << 8)
-fixoff = blob[15 + nlen] | (blob[16 + nlen] << 8)
+nlen = blob[13]
+fixcnt = blob[14 + nlen] | (blob[15 + nlen] << 8)
+fixoff = blob[16 + nlen] | (blob[17 + nlen] << 8)
 check("gfxlib.bin has a fixup table right after the code", fixcnt > 0 and fixoff + 2 + fixcnt * 2 == len(blob),
       "fixcnt=%d fixoff=%d len=%d" % (fixcnt, fixoff, len(blob)))
 

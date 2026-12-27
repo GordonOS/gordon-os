@@ -23,7 +23,7 @@
 .var basicBase     = LoadBinary("../tasks-out/temp/basic.base.bin")
 .var basicShift    = LoadBinary("../tasks-out/temp/basic.shift.bin")
 .var basicCheck    = LoadBinary("../tasks-out/temp/basic.check.bin")
-.var basicNameLen  = basicBase.get(12)
+.var basicNameLen  = basicBase.get(13)
 .var basicCodeSize = basicBase.getSize() - 256
 .var basicFixups   = List()
 
@@ -67,13 +67,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + basicNameLen, basicBase.get(2 + i)      // flags..name
+    .fill 12 + basicNameLen, basicBase.get(2 + i)      // flags..libMask hi..name
     .word basicFixups.size()                          // fixup count (16-bit)
     .word 256 + basicCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + basicNameLen > 255) {
+    .if (18 + basicNameLen > 255) {
         .error "basic: header overflow"
     }
-    .fill 255 - (17 + basicNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + basicNameLen), 0                // pad up to the version byte
     .byte basicBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill basicCodeSize, basicBase.get(256 + i)         // code body
     .for (var f = 0; f < basicFixups.size(); f++) {
@@ -85,7 +85,7 @@
 .var mazeBase     = LoadBinary("../tasks-out/temp/maze.base.bin")
 .var mazeShift    = LoadBinary("../tasks-out/temp/maze.shift.bin")
 .var mazeCheck    = LoadBinary("../tasks-out/temp/maze.check.bin")
-.var mazeNameLen  = mazeBase.get(12)
+.var mazeNameLen  = mazeBase.get(13)
 .var mazeCodeSize = mazeBase.getSize() - 256
 .var mazeFixups   = List()
 
@@ -129,13 +129,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + mazeNameLen, mazeBase.get(2 + i)      // flags..name
+    .fill 12 + mazeNameLen, mazeBase.get(2 + i)      // flags..libMask hi..name
     .word mazeFixups.size()                          // fixup count (16-bit)
     .word 256 + mazeCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + mazeNameLen > 255) {
+    .if (18 + mazeNameLen > 255) {
         .error "maze: header overflow"
     }
-    .fill 255 - (17 + mazeNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + mazeNameLen), 0                // pad up to the version byte
     .byte mazeBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill mazeCodeSize, mazeBase.get(256 + i)         // code body
     .for (var f = 0; f < mazeFixups.size(); f++) {
@@ -147,7 +147,7 @@
 .var clockBase     = LoadBinary("../tasks-out/temp/clock.base.bin")
 .var clockShift    = LoadBinary("../tasks-out/temp/clock.shift.bin")
 .var clockCheck    = LoadBinary("../tasks-out/temp/clock.check.bin")
-.var clockNameLen  = clockBase.get(12)
+.var clockNameLen  = clockBase.get(13)
 .var clockCodeSize = clockBase.getSize() - 256
 .var clockFixups   = List()
 
@@ -191,13 +191,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + clockNameLen, clockBase.get(2 + i)      // flags..name
+    .fill 12 + clockNameLen, clockBase.get(2 + i)      // flags..libMask hi..name
     .word clockFixups.size()                          // fixup count (16-bit)
     .word 256 + clockCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + clockNameLen > 255) {
+    .if (18 + clockNameLen > 255) {
         .error "clock: header overflow"
     }
-    .fill 255 - (17 + clockNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + clockNameLen), 0                // pad up to the version byte
     .byte clockBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill clockCodeSize, clockBase.get(256 + i)         // code body
     .for (var f = 0; f < clockFixups.size(); f++) {
@@ -209,7 +209,7 @@
 .var gfxdemoBase     = LoadBinary("../tasks-out/temp/gfxdemo.base.bin")
 .var gfxdemoShift    = LoadBinary("../tasks-out/temp/gfxdemo.shift.bin")
 .var gfxdemoCheck    = LoadBinary("../tasks-out/temp/gfxdemo.check.bin")
-.var gfxdemoNameLen  = gfxdemoBase.get(12)
+.var gfxdemoNameLen  = gfxdemoBase.get(13)
 .var gfxdemoCodeSize = gfxdemoBase.getSize() - 256
 .var gfxdemoFixups   = List()
 
@@ -253,13 +253,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + gfxdemoNameLen, gfxdemoBase.get(2 + i)      // flags..name
+    .fill 12 + gfxdemoNameLen, gfxdemoBase.get(2 + i)      // flags..libMask hi..name
     .word gfxdemoFixups.size()                          // fixup count (16-bit)
     .word 256 + gfxdemoCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + gfxdemoNameLen > 255) {
+    .if (18 + gfxdemoNameLen > 255) {
         .error "gfxdemo: header overflow"
     }
-    .fill 255 - (17 + gfxdemoNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + gfxdemoNameLen), 0                // pad up to the version byte
     .byte gfxdemoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill gfxdemoCodeSize, gfxdemoBase.get(256 + i)         // code body
     .for (var f = 0; f < gfxdemoFixups.size(); f++) {
@@ -271,7 +271,7 @@
 .var hnydemoBase     = LoadBinary("../tasks-out/temp/hnydemo.base.bin")
 .var hnydemoShift    = LoadBinary("../tasks-out/temp/hnydemo.shift.bin")
 .var hnydemoCheck    = LoadBinary("../tasks-out/temp/hnydemo.check.bin")
-.var hnydemoNameLen  = hnydemoBase.get(12)
+.var hnydemoNameLen  = hnydemoBase.get(13)
 .var hnydemoCodeSize = hnydemoBase.getSize() - 256
 .var hnydemoFixups   = List()
 
@@ -315,13 +315,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + hnydemoNameLen, hnydemoBase.get(2 + i)      // flags..name
+    .fill 12 + hnydemoNameLen, hnydemoBase.get(2 + i)      // flags..libMask hi..name
     .word hnydemoFixups.size()                          // fixup count (16-bit)
     .word 256 + hnydemoCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + hnydemoNameLen > 255) {
+    .if (18 + hnydemoNameLen > 255) {
         .error "hnydemo: header overflow"
     }
-    .fill 255 - (17 + hnydemoNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + hnydemoNameLen), 0                // pad up to the version byte
     .byte hnydemoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill hnydemoCodeSize, hnydemoBase.get(256 + i)         // code body
     .for (var f = 0; f < hnydemoFixups.size(); f++) {
@@ -333,7 +333,7 @@
 .var bchdemoBase     = LoadBinary("../tasks-out/temp/bchdemo.base.bin")
 .var bchdemoShift    = LoadBinary("../tasks-out/temp/bchdemo.shift.bin")
 .var bchdemoCheck    = LoadBinary("../tasks-out/temp/bchdemo.check.bin")
-.var bchdemoNameLen  = bchdemoBase.get(12)
+.var bchdemoNameLen  = bchdemoBase.get(13)
 .var bchdemoCodeSize = bchdemoBase.getSize() - 256
 .var bchdemoFixups   = List()
 
@@ -377,13 +377,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + bchdemoNameLen, bchdemoBase.get(2 + i)      // flags..name
+    .fill 12 + bchdemoNameLen, bchdemoBase.get(2 + i)      // flags..libMask hi..name
     .word bchdemoFixups.size()                          // fixup count (16-bit)
     .word 256 + bchdemoCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + bchdemoNameLen > 255) {
+    .if (18 + bchdemoNameLen > 255) {
         .error "bchdemo: header overflow"
     }
-    .fill 255 - (17 + bchdemoNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + bchdemoNameLen), 0                // pad up to the version byte
     .byte bchdemoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill bchdemoCodeSize, bchdemoBase.get(256 + i)         // code body
     .for (var f = 0; f < bchdemoFixups.size(); f++) {
@@ -395,7 +395,7 @@
 .var fpdemoBase     = LoadBinary("../tasks-out/temp/fpdemo.base.bin")
 .var fpdemoShift    = LoadBinary("../tasks-out/temp/fpdemo.shift.bin")
 .var fpdemoCheck    = LoadBinary("../tasks-out/temp/fpdemo.check.bin")
-.var fpdemoNameLen  = fpdemoBase.get(12)
+.var fpdemoNameLen  = fpdemoBase.get(13)
 .var fpdemoCodeSize = fpdemoBase.getSize() - 256
 .var fpdemoFixups   = List()
 
@@ -439,13 +439,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + fpdemoNameLen, fpdemoBase.get(2 + i)      // flags..name
+    .fill 12 + fpdemoNameLen, fpdemoBase.get(2 + i)      // flags..libMask hi..name
     .word fpdemoFixups.size()                          // fixup count (16-bit)
     .word 256 + fpdemoCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + fpdemoNameLen > 255) {
+    .if (18 + fpdemoNameLen > 255) {
         .error "fpdemo: header overflow"
     }
-    .fill 255 - (17 + fpdemoNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + fpdemoNameLen), 0                // pad up to the version byte
     .byte fpdemoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill fpdemoCodeSize, fpdemoBase.get(256 + i)         // code body
     .for (var f = 0; f < fpdemoFixups.size(); f++) {
@@ -457,7 +457,7 @@
 .var spirogBase     = LoadBinary("../tasks-out/temp/spirog.base.bin")
 .var spirogShift    = LoadBinary("../tasks-out/temp/spirog.shift.bin")
 .var spirogCheck    = LoadBinary("../tasks-out/temp/spirog.check.bin")
-.var spirogNameLen  = spirogBase.get(12)
+.var spirogNameLen  = spirogBase.get(13)
 .var spirogCodeSize = spirogBase.getSize() - 256
 .var spirogFixups   = List()
 
@@ -501,13 +501,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + spirogNameLen, spirogBase.get(2 + i)      // flags..name
+    .fill 12 + spirogNameLen, spirogBase.get(2 + i)      // flags..libMask hi..name
     .word spirogFixups.size()                          // fixup count (16-bit)
     .word 256 + spirogCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + spirogNameLen > 255) {
+    .if (18 + spirogNameLen > 255) {
         .error "spirog: header overflow"
     }
-    .fill 255 - (17 + spirogNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + spirogNameLen), 0                // pad up to the version byte
     .byte spirogBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill spirogCodeSize, spirogBase.get(256 + i)         // code body
     .for (var f = 0; f < spirogFixups.size(); f++) {
@@ -519,7 +519,7 @@
 .var tickerBase     = LoadBinary("../tasks-out/temp/ticker.base.bin")
 .var tickerShift    = LoadBinary("../tasks-out/temp/ticker.shift.bin")
 .var tickerCheck    = LoadBinary("../tasks-out/temp/ticker.check.bin")
-.var tickerNameLen  = tickerBase.get(12)
+.var tickerNameLen  = tickerBase.get(13)
 .var tickerCodeSize = tickerBase.getSize() - 256
 .var tickerFixups   = List()
 
@@ -563,13 +563,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + tickerNameLen, tickerBase.get(2 + i)      // flags..name
+    .fill 12 + tickerNameLen, tickerBase.get(2 + i)      // flags..libMask hi..name
     .word tickerFixups.size()                          // fixup count (16-bit)
     .word 256 + tickerCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + tickerNameLen > 255) {
+    .if (18 + tickerNameLen > 255) {
         .error "ticker: header overflow"
     }
-    .fill 255 - (17 + tickerNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + tickerNameLen), 0                // pad up to the version byte
     .byte tickerBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill tickerCodeSize, tickerBase.get(256 + i)         // code body
     .for (var f = 0; f < tickerFixups.size(); f++) {
@@ -581,7 +581,7 @@
 .var panBase     = LoadBinary("../tasks-out/temp/pan.base.bin")
 .var panShift    = LoadBinary("../tasks-out/temp/pan.shift.bin")
 .var panCheck    = LoadBinary("../tasks-out/temp/pan.check.bin")
-.var panNameLen  = panBase.get(12)
+.var panNameLen  = panBase.get(13)
 .var panCodeSize = panBase.getSize() - 256
 .var panFixups   = List()
 
@@ -625,13 +625,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + panNameLen, panBase.get(2 + i)      // flags..name
+    .fill 12 + panNameLen, panBase.get(2 + i)      // flags..libMask hi..name
     .word panFixups.size()                          // fixup count (16-bit)
     .word 256 + panCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + panNameLen > 255) {
+    .if (18 + panNameLen > 255) {
         .error "pan: header overflow"
     }
-    .fill 255 - (17 + panNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + panNameLen), 0                // pad up to the version byte
     .byte panBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill panCodeSize, panBase.get(256 + i)         // code body
     .for (var f = 0; f < panFixups.size(); f++) {
@@ -643,7 +643,7 @@
 .var barsBase     = LoadBinary("../tasks-out/temp/bars.base.bin")
 .var barsShift    = LoadBinary("../tasks-out/temp/bars.shift.bin")
 .var barsCheck    = LoadBinary("../tasks-out/temp/bars.check.bin")
-.var barsNameLen  = barsBase.get(12)
+.var barsNameLen  = barsBase.get(13)
 .var barsCodeSize = barsBase.getSize() - 256
 .var barsFixups   = List()
 
@@ -687,13 +687,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + barsNameLen, barsBase.get(2 + i)      // flags..name
+    .fill 12 + barsNameLen, barsBase.get(2 + i)      // flags..libMask hi..name
     .word barsFixups.size()                          // fixup count (16-bit)
     .word 256 + barsCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + barsNameLen > 255) {
+    .if (18 + barsNameLen > 255) {
         .error "bars: header overflow"
     }
-    .fill 255 - (17 + barsNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + barsNameLen), 0                // pad up to the version byte
     .byte barsBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill barsCodeSize, barsBase.get(256 + i)         // code body
     .for (var f = 0; f < barsFixups.size(); f++) {
@@ -705,7 +705,7 @@
 .var shellBase     = LoadBinary("../tasks-out/temp/shell.base.bin")
 .var shellShift    = LoadBinary("../tasks-out/temp/shell.shift.bin")
 .var shellCheck    = LoadBinary("../tasks-out/temp/shell.check.bin")
-.var shellNameLen  = shellBase.get(12)
+.var shellNameLen  = shellBase.get(13)
 .var shellCodeSize = shellBase.getSize() - 256
 .var shellFixups   = List()
 
@@ -749,13 +749,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + shellNameLen, shellBase.get(2 + i)      // flags..name
+    .fill 12 + shellNameLen, shellBase.get(2 + i)      // flags..libMask hi..name
     .word shellFixups.size()                          // fixup count (16-bit)
     .word 256 + shellCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + shellNameLen > 255) {
+    .if (18 + shellNameLen > 255) {
         .error "shell: header overflow"
     }
-    .fill 255 - (17 + shellNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + shellNameLen), 0                // pad up to the version byte
     .byte shellBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill shellCodeSize, shellBase.get(256 + i)         // code body
     .for (var f = 0; f < shellFixups.size(); f++) {
@@ -767,7 +767,7 @@
 .var psBase     = LoadBinary("../tasks-out/temp/ps.base.bin")
 .var psShift    = LoadBinary("../tasks-out/temp/ps.shift.bin")
 .var psCheck    = LoadBinary("../tasks-out/temp/ps.check.bin")
-.var psNameLen  = psBase.get(12)
+.var psNameLen  = psBase.get(13)
 .var psCodeSize = psBase.getSize() - 256
 .var psFixups   = List()
 
@@ -811,13 +811,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + psNameLen, psBase.get(2 + i)      // flags..name
+    .fill 12 + psNameLen, psBase.get(2 + i)      // flags..libMask hi..name
     .word psFixups.size()                          // fixup count (16-bit)
     .word 256 + psCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + psNameLen > 255) {
+    .if (18 + psNameLen > 255) {
         .error "ps: header overflow"
     }
-    .fill 255 - (17 + psNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + psNameLen), 0                // pad up to the version byte
     .byte psBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill psCodeSize, psBase.get(256 + i)         // code body
     .for (var f = 0; f < psFixups.size(); f++) {
@@ -829,7 +829,7 @@
 .var fsinfoBase     = LoadBinary("../tasks-out/temp/fsinfo.base.bin")
 .var fsinfoShift    = LoadBinary("../tasks-out/temp/fsinfo.shift.bin")
 .var fsinfoCheck    = LoadBinary("../tasks-out/temp/fsinfo.check.bin")
-.var fsinfoNameLen  = fsinfoBase.get(12)
+.var fsinfoNameLen  = fsinfoBase.get(13)
 .var fsinfoCodeSize = fsinfoBase.getSize() - 256
 .var fsinfoFixups   = List()
 
@@ -873,13 +873,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + fsinfoNameLen, fsinfoBase.get(2 + i)      // flags..name
+    .fill 12 + fsinfoNameLen, fsinfoBase.get(2 + i)      // flags..libMask hi..name
     .word fsinfoFixups.size()                          // fixup count (16-bit)
     .word 256 + fsinfoCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + fsinfoNameLen > 255) {
+    .if (18 + fsinfoNameLen > 255) {
         .error "fsinfo: header overflow"
     }
-    .fill 255 - (17 + fsinfoNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + fsinfoNameLen), 0                // pad up to the version byte
     .byte fsinfoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill fsinfoCodeSize, fsinfoBase.get(256 + i)         // code body
     .for (var f = 0; f < fsinfoFixups.size(); f++) {
@@ -891,7 +891,7 @@
 .var poolBase     = LoadBinary("../tasks-out/temp/pool.base.bin")
 .var poolShift    = LoadBinary("../tasks-out/temp/pool.shift.bin")
 .var poolCheck    = LoadBinary("../tasks-out/temp/pool.check.bin")
-.var poolNameLen  = poolBase.get(12)
+.var poolNameLen  = poolBase.get(13)
 .var poolCodeSize = poolBase.getSize() - 256
 .var poolFixups   = List()
 
@@ -935,13 +935,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + poolNameLen, poolBase.get(2 + i)      // flags..name
+    .fill 12 + poolNameLen, poolBase.get(2 + i)      // flags..libMask hi..name
     .word poolFixups.size()                          // fixup count (16-bit)
     .word 256 + poolCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + poolNameLen > 255) {
+    .if (18 + poolNameLen > 255) {
         .error "pool: header overflow"
     }
-    .fill 255 - (17 + poolNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + poolNameLen), 0                // pad up to the version byte
     .byte poolBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill poolCodeSize, poolBase.get(256 + i)         // code body
     .for (var f = 0; f < poolFixups.size(); f++) {
@@ -953,7 +953,7 @@
 .var dirBase     = LoadBinary("../tasks-out/temp/dir.base.bin")
 .var dirShift    = LoadBinary("../tasks-out/temp/dir.shift.bin")
 .var dirCheck    = LoadBinary("../tasks-out/temp/dir.check.bin")
-.var dirNameLen  = dirBase.get(12)
+.var dirNameLen  = dirBase.get(13)
 .var dirCodeSize = dirBase.getSize() - 256
 .var dirFixups   = List()
 
@@ -997,13 +997,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + dirNameLen, dirBase.get(2 + i)      // flags..name
+    .fill 12 + dirNameLen, dirBase.get(2 + i)      // flags..libMask hi..name
     .word dirFixups.size()                          // fixup count (16-bit)
     .word 256 + dirCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + dirNameLen > 255) {
+    .if (18 + dirNameLen > 255) {
         .error "dir: header overflow"
     }
-    .fill 255 - (17 + dirNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + dirNameLen), 0                // pad up to the version byte
     .byte dirBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill dirCodeSize, dirBase.get(256 + i)         // code body
     .for (var f = 0; f < dirFixups.size(); f++) {
@@ -1015,7 +1015,7 @@
 .var timeBase     = LoadBinary("../tasks-out/temp/time.base.bin")
 .var timeShift    = LoadBinary("../tasks-out/temp/time.shift.bin")
 .var timeCheck    = LoadBinary("../tasks-out/temp/time.check.bin")
-.var timeNameLen  = timeBase.get(12)
+.var timeNameLen  = timeBase.get(13)
 .var timeCodeSize = timeBase.getSize() - 256
 .var timeFixups   = List()
 
@@ -1059,13 +1059,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + timeNameLen, timeBase.get(2 + i)      // flags..name
+    .fill 12 + timeNameLen, timeBase.get(2 + i)      // flags..libMask hi..name
     .word timeFixups.size()                          // fixup count (16-bit)
     .word 256 + timeCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + timeNameLen > 255) {
+    .if (18 + timeNameLen > 255) {
         .error "time: header overflow"
     }
-    .fill 255 - (17 + timeNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + timeNameLen), 0                // pad up to the version byte
     .byte timeBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill timeCodeSize, timeBase.get(256 + i)         // code body
     .for (var f = 0; f < timeFixups.size(); f++) {
@@ -1077,7 +1077,7 @@
 .var killBase     = LoadBinary("../tasks-out/temp/kill.base.bin")
 .var killShift    = LoadBinary("../tasks-out/temp/kill.shift.bin")
 .var killCheck    = LoadBinary("../tasks-out/temp/kill.check.bin")
-.var killNameLen  = killBase.get(12)
+.var killNameLen  = killBase.get(13)
 .var killCodeSize = killBase.getSize() - 256
 .var killFixups   = List()
 
@@ -1121,13 +1121,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + killNameLen, killBase.get(2 + i)      // flags..name
+    .fill 12 + killNameLen, killBase.get(2 + i)      // flags..libMask hi..name
     .word killFixups.size()                          // fixup count (16-bit)
     .word 256 + killCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + killNameLen > 255) {
+    .if (18 + killNameLen > 255) {
         .error "kill: header overflow"
     }
-    .fill 255 - (17 + killNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + killNameLen), 0                // pad up to the version byte
     .byte killBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill killCodeSize, killBase.get(256 + i)         // code body
     .for (var f = 0; f < killFixups.size(); f++) {
@@ -1139,7 +1139,7 @@
 .var pauseBase     = LoadBinary("../tasks-out/temp/pause.base.bin")
 .var pauseShift    = LoadBinary("../tasks-out/temp/pause.shift.bin")
 .var pauseCheck    = LoadBinary("../tasks-out/temp/pause.check.bin")
-.var pauseNameLen  = pauseBase.get(12)
+.var pauseNameLen  = pauseBase.get(13)
 .var pauseCodeSize = pauseBase.getSize() - 256
 .var pauseFixups   = List()
 
@@ -1183,13 +1183,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + pauseNameLen, pauseBase.get(2 + i)      // flags..name
+    .fill 12 + pauseNameLen, pauseBase.get(2 + i)      // flags..libMask hi..name
     .word pauseFixups.size()                          // fixup count (16-bit)
     .word 256 + pauseCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + pauseNameLen > 255) {
+    .if (18 + pauseNameLen > 255) {
         .error "pause: header overflow"
     }
-    .fill 255 - (17 + pauseNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + pauseNameLen), 0                // pad up to the version byte
     .byte pauseBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill pauseCodeSize, pauseBase.get(256 + i)         // code body
     .for (var f = 0; f < pauseFixups.size(); f++) {
@@ -1201,7 +1201,7 @@
 .var resumeBase     = LoadBinary("../tasks-out/temp/resume.base.bin")
 .var resumeShift    = LoadBinary("../tasks-out/temp/resume.shift.bin")
 .var resumeCheck    = LoadBinary("../tasks-out/temp/resume.check.bin")
-.var resumeNameLen  = resumeBase.get(12)
+.var resumeNameLen  = resumeBase.get(13)
 .var resumeCodeSize = resumeBase.getSize() - 256
 .var resumeFixups   = List()
 
@@ -1245,13 +1245,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + resumeNameLen, resumeBase.get(2 + i)      // flags..name
+    .fill 12 + resumeNameLen, resumeBase.get(2 + i)      // flags..libMask hi..name
     .word resumeFixups.size()                          // fixup count (16-bit)
     .word 256 + resumeCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + resumeNameLen > 255) {
+    .if (18 + resumeNameLen > 255) {
         .error "resume: header overflow"
     }
-    .fill 255 - (17 + resumeNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + resumeNameLen), 0                // pad up to the version byte
     .byte resumeBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill resumeCodeSize, resumeBase.get(256 + i)         // code body
     .for (var f = 0; f < resumeFixups.size(); f++) {
@@ -1263,7 +1263,7 @@
 .var prioBase     = LoadBinary("../tasks-out/temp/prio.base.bin")
 .var prioShift    = LoadBinary("../tasks-out/temp/prio.shift.bin")
 .var prioCheck    = LoadBinary("../tasks-out/temp/prio.check.bin")
-.var prioNameLen  = prioBase.get(12)
+.var prioNameLen  = prioBase.get(13)
 .var prioCodeSize = prioBase.getSize() - 256
 .var prioFixups   = List()
 
@@ -1307,13 +1307,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + prioNameLen, prioBase.get(2 + i)      // flags..name
+    .fill 12 + prioNameLen, prioBase.get(2 + i)      // flags..libMask hi..name
     .word prioFixups.size()                          // fixup count (16-bit)
     .word 256 + prioCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + prioNameLen > 255) {
+    .if (18 + prioNameLen > 255) {
         .error "prio: header overflow"
     }
-    .fill 255 - (17 + prioNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + prioNameLen), 0                // pad up to the version byte
     .byte prioBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill prioCodeSize, prioBase.get(256 + i)         // code body
     .for (var f = 0; f < prioFixups.size(); f++) {
@@ -1325,7 +1325,7 @@
 .var formatBase     = LoadBinary("../tasks-out/temp/format.base.bin")
 .var formatShift    = LoadBinary("../tasks-out/temp/format.shift.bin")
 .var formatCheck    = LoadBinary("../tasks-out/temp/format.check.bin")
-.var formatNameLen  = formatBase.get(12)
+.var formatNameLen  = formatBase.get(13)
 .var formatCodeSize = formatBase.getSize() - 256
 .var formatFixups   = List()
 
@@ -1369,13 +1369,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + formatNameLen, formatBase.get(2 + i)      // flags..name
+    .fill 12 + formatNameLen, formatBase.get(2 + i)      // flags..libMask hi..name
     .word formatFixups.size()                          // fixup count (16-bit)
     .word 256 + formatCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + formatNameLen > 255) {
+    .if (18 + formatNameLen > 255) {
         .error "format: header overflow"
     }
-    .fill 255 - (17 + formatNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + formatNameLen), 0                // pad up to the version byte
     .byte formatBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill formatCodeSize, formatBase.get(256 + i)         // code body
     .for (var f = 0; f < formatFixups.size(); f++) {
@@ -1387,7 +1387,7 @@
 .var typeBase     = LoadBinary("../tasks-out/temp/type.base.bin")
 .var typeShift    = LoadBinary("../tasks-out/temp/type.shift.bin")
 .var typeCheck    = LoadBinary("../tasks-out/temp/type.check.bin")
-.var typeNameLen  = typeBase.get(12)
+.var typeNameLen  = typeBase.get(13)
 .var typeCodeSize = typeBase.getSize() - 256
 .var typeFixups   = List()
 
@@ -1431,13 +1431,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + typeNameLen, typeBase.get(2 + i)      // flags..name
+    .fill 12 + typeNameLen, typeBase.get(2 + i)      // flags..libMask hi..name
     .word typeFixups.size()                          // fixup count (16-bit)
     .word 256 + typeCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + typeNameLen > 255) {
+    .if (18 + typeNameLen > 255) {
         .error "type: header overflow"
     }
-    .fill 255 - (17 + typeNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + typeNameLen), 0                // pad up to the version byte
     .byte typeBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill typeCodeSize, typeBase.get(256 + i)         // code body
     .for (var f = 0; f < typeFixups.size(); f++) {
@@ -1449,7 +1449,7 @@
 .var setfontBase     = LoadBinary("../tasks-out/temp/setfont.base.bin")
 .var setfontShift    = LoadBinary("../tasks-out/temp/setfont.shift.bin")
 .var setfontCheck    = LoadBinary("../tasks-out/temp/setfont.check.bin")
-.var setfontNameLen  = setfontBase.get(12)
+.var setfontNameLen  = setfontBase.get(13)
 .var setfontCodeSize = setfontBase.getSize() - 256
 .var setfontFixups   = List()
 
@@ -1493,13 +1493,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + setfontNameLen, setfontBase.get(2 + i)      // flags..name
+    .fill 12 + setfontNameLen, setfontBase.get(2 + i)      // flags..libMask hi..name
     .word setfontFixups.size()                          // fixup count (16-bit)
     .word 256 + setfontCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + setfontNameLen > 255) {
+    .if (18 + setfontNameLen > 255) {
         .error "setfont: header overflow"
     }
-    .fill 255 - (17 + setfontNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + setfontNameLen), 0                // pad up to the version byte
     .byte setfontBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill setfontCodeSize, setfontBase.get(256 + i)         // code body
     .for (var f = 0; f < setfontFixups.size(); f++) {
@@ -1511,7 +1511,7 @@
 .var renameBase     = LoadBinary("../tasks-out/temp/rename.base.bin")
 .var renameShift    = LoadBinary("../tasks-out/temp/rename.shift.bin")
 .var renameCheck    = LoadBinary("../tasks-out/temp/rename.check.bin")
-.var renameNameLen  = renameBase.get(12)
+.var renameNameLen  = renameBase.get(13)
 .var renameCodeSize = renameBase.getSize() - 256
 .var renameFixups   = List()
 
@@ -1555,13 +1555,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + renameNameLen, renameBase.get(2 + i)      // flags..name
+    .fill 12 + renameNameLen, renameBase.get(2 + i)      // flags..libMask hi..name
     .word renameFixups.size()                          // fixup count (16-bit)
     .word 256 + renameCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + renameNameLen > 255) {
+    .if (18 + renameNameLen > 255) {
         .error "rename: header overflow"
     }
-    .fill 255 - (17 + renameNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + renameNameLen), 0                // pad up to the version byte
     .byte renameBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill renameCodeSize, renameBase.get(256 + i)         // code body
     .for (var f = 0; f < renameFixups.size(); f++) {
@@ -1573,7 +1573,7 @@
 .var copyBase     = LoadBinary("../tasks-out/temp/copy.base.bin")
 .var copyShift    = LoadBinary("../tasks-out/temp/copy.shift.bin")
 .var copyCheck    = LoadBinary("../tasks-out/temp/copy.check.bin")
-.var copyNameLen  = copyBase.get(12)
+.var copyNameLen  = copyBase.get(13)
 .var copyCodeSize = copyBase.getSize() - 256
 .var copyFixups   = List()
 
@@ -1617,13 +1617,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + copyNameLen, copyBase.get(2 + i)      // flags..name
+    .fill 12 + copyNameLen, copyBase.get(2 + i)      // flags..libMask hi..name
     .word copyFixups.size()                          // fixup count (16-bit)
     .word 256 + copyCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + copyNameLen > 255) {
+    .if (18 + copyNameLen > 255) {
         .error "copy: header overflow"
     }
-    .fill 255 - (17 + copyNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + copyNameLen), 0                // pad up to the version byte
     .byte copyBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill copyCodeSize, copyBase.get(256 + i)         // code body
     .for (var f = 0; f < copyFixups.size(); f++) {
@@ -1635,7 +1635,7 @@
 .var delBase     = LoadBinary("../tasks-out/temp/del.base.bin")
 .var delShift    = LoadBinary("../tasks-out/temp/del.shift.bin")
 .var delCheck    = LoadBinary("../tasks-out/temp/del.check.bin")
-.var delNameLen  = delBase.get(12)
+.var delNameLen  = delBase.get(13)
 .var delCodeSize = delBase.getSize() - 256
 .var delFixups   = List()
 
@@ -1679,13 +1679,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + delNameLen, delBase.get(2 + i)      // flags..name
+    .fill 12 + delNameLen, delBase.get(2 + i)      // flags..libMask hi..name
     .word delFixups.size()                          // fixup count (16-bit)
     .word 256 + delCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + delNameLen > 255) {
+    .if (18 + delNameLen > 255) {
         .error "del: header overflow"
     }
-    .fill 255 - (17 + delNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + delNameLen), 0                // pad up to the version byte
     .byte delBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill delCodeSize, delBase.get(256 + i)         // code body
     .for (var f = 0; f < delFixups.size(); f++) {
@@ -1697,7 +1697,7 @@
 .var compactBase     = LoadBinary("../tasks-out/temp/compact.base.bin")
 .var compactShift    = LoadBinary("../tasks-out/temp/compact.shift.bin")
 .var compactCheck    = LoadBinary("../tasks-out/temp/compact.check.bin")
-.var compactNameLen  = compactBase.get(12)
+.var compactNameLen  = compactBase.get(13)
 .var compactCodeSize = compactBase.getSize() - 256
 .var compactFixups   = List()
 
@@ -1741,13 +1741,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + compactNameLen, compactBase.get(2 + i)      // flags..name
+    .fill 12 + compactNameLen, compactBase.get(2 + i)      // flags..libMask hi..name
     .word compactFixups.size()                          // fixup count (16-bit)
     .word 256 + compactCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + compactNameLen > 255) {
+    .if (18 + compactNameLen > 255) {
         .error "compact: header overflow"
     }
-    .fill 255 - (17 + compactNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + compactNameLen), 0                // pad up to the version byte
     .byte compactBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill compactCodeSize, compactBase.get(256 + i)         // code body
     .for (var f = 0; f < compactFixups.size(); f++) {
@@ -1759,7 +1759,7 @@
 .var attribBase     = LoadBinary("../tasks-out/temp/attrib.base.bin")
 .var attribShift    = LoadBinary("../tasks-out/temp/attrib.shift.bin")
 .var attribCheck    = LoadBinary("../tasks-out/temp/attrib.check.bin")
-.var attribNameLen  = attribBase.get(12)
+.var attribNameLen  = attribBase.get(13)
 .var attribCodeSize = attribBase.getSize() - 256
 .var attribFixups   = List()
 
@@ -1803,13 +1803,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + attribNameLen, attribBase.get(2 + i)      // flags..name
+    .fill 12 + attribNameLen, attribBase.get(2 + i)      // flags..libMask hi..name
     .word attribFixups.size()                          // fixup count (16-bit)
     .word 256 + attribCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + attribNameLen > 255) {
+    .if (18 + attribNameLen > 255) {
         .error "attrib: header overflow"
     }
-    .fill 255 - (17 + attribNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + attribNameLen), 0                // pad up to the version byte
     .byte attribBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill attribCodeSize, attribBase.get(256 + i)         // code body
     .for (var f = 0; f < attribFixups.size(); f++) {
@@ -1821,7 +1821,7 @@
 .var wsBase     = LoadBinary("../tasks-out/temp/ws.base.bin")
 .var wsShift    = LoadBinary("../tasks-out/temp/ws.shift.bin")
 .var wsCheck    = LoadBinary("../tasks-out/temp/ws.check.bin")
-.var wsNameLen  = wsBase.get(12)
+.var wsNameLen  = wsBase.get(13)
 .var wsCodeSize = wsBase.getSize() - 256
 .var wsFixups   = List()
 
@@ -1865,13 +1865,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + wsNameLen, wsBase.get(2 + i)      // flags..name
+    .fill 12 + wsNameLen, wsBase.get(2 + i)      // flags..libMask hi..name
     .word wsFixups.size()                          // fixup count (16-bit)
     .word 256 + wsCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + wsNameLen > 255) {
+    .if (18 + wsNameLen > 255) {
         .error "ws: header overflow"
     }
-    .fill 255 - (17 + wsNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + wsNameLen), 0                // pad up to the version byte
     .byte wsBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill wsCodeSize, wsBase.get(256 + i)         // code body
     .for (var f = 0; f < wsFixups.size(); f++) {
@@ -1883,7 +1883,7 @@
 .var poolchkBase     = LoadBinary("../tasks-out/temp/poolchk.base.bin")
 .var poolchkShift    = LoadBinary("../tasks-out/temp/poolchk.shift.bin")
 .var poolchkCheck    = LoadBinary("../tasks-out/temp/poolchk.check.bin")
-.var poolchkNameLen  = poolchkBase.get(12)
+.var poolchkNameLen  = poolchkBase.get(13)
 .var poolchkCodeSize = poolchkBase.getSize() - 256
 .var poolchkFixups   = List()
 
@@ -1927,13 +1927,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + poolchkNameLen, poolchkBase.get(2 + i)      // flags..name
+    .fill 12 + poolchkNameLen, poolchkBase.get(2 + i)      // flags..libMask hi..name
     .word poolchkFixups.size()                          // fixup count (16-bit)
     .word 256 + poolchkCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + poolchkNameLen > 255) {
+    .if (18 + poolchkNameLen > 255) {
         .error "poolchk: header overflow"
     }
-    .fill 255 - (17 + poolchkNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + poolchkNameLen), 0                // pad up to the version byte
     .byte poolchkBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill poolchkCodeSize, poolchkBase.get(256 + i)         // code body
     .for (var f = 0; f < poolchkFixups.size(); f++) {
@@ -1945,7 +1945,7 @@
 .var crashBase     = LoadBinary("../tasks-out/temp/crash.base.bin")
 .var crashShift    = LoadBinary("../tasks-out/temp/crash.shift.bin")
 .var crashCheck    = LoadBinary("../tasks-out/temp/crash.check.bin")
-.var crashNameLen  = crashBase.get(12)
+.var crashNameLen  = crashBase.get(13)
 .var crashCodeSize = crashBase.getSize() - 256
 .var crashFixups   = List()
 
@@ -1989,13 +1989,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + crashNameLen, crashBase.get(2 + i)      // flags..name
+    .fill 12 + crashNameLen, crashBase.get(2 + i)      // flags..libMask hi..name
     .word crashFixups.size()                          // fixup count (16-bit)
     .word 256 + crashCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + crashNameLen > 255) {
+    .if (18 + crashNameLen > 255) {
         .error "crash: header overflow"
     }
-    .fill 255 - (17 + crashNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + crashNameLen), 0                // pad up to the version byte
     .byte crashBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill crashCodeSize, crashBase.get(256 + i)         // code body
     .for (var f = 0; f < crashFixups.size(); f++) {
@@ -2007,7 +2007,7 @@
 .var bannerBase     = LoadBinary("../tasks-out/temp/banner.base.bin")
 .var bannerShift    = LoadBinary("../tasks-out/temp/banner.shift.bin")
 .var bannerCheck    = LoadBinary("../tasks-out/temp/banner.check.bin")
-.var bannerNameLen  = bannerBase.get(12)
+.var bannerNameLen  = bannerBase.get(13)
 .var bannerCodeSize = bannerBase.getSize() - 256
 .var bannerFixups   = List()
 
@@ -2051,13 +2051,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + bannerNameLen, bannerBase.get(2 + i)      // flags..name
+    .fill 12 + bannerNameLen, bannerBase.get(2 + i)      // flags..libMask hi..name
     .word bannerFixups.size()                          // fixup count (16-bit)
     .word 256 + bannerCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + bannerNameLen > 255) {
+    .if (18 + bannerNameLen > 255) {
         .error "banner: header overflow"
     }
-    .fill 255 - (17 + bannerNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + bannerNameLen), 0                // pad up to the version byte
     .byte bannerBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill bannerCodeSize, bannerBase.get(256 + i)         // code body
     .for (var f = 0; f < bannerFixups.size(); f++) {
@@ -2069,7 +2069,7 @@
 .var editBase     = LoadBinary("../tasks-out/temp/edit.base.bin")
 .var editShift    = LoadBinary("../tasks-out/temp/edit.shift.bin")
 .var editCheck    = LoadBinary("../tasks-out/temp/edit.check.bin")
-.var editNameLen  = editBase.get(12)
+.var editNameLen  = editBase.get(13)
 .var editCodeSize = editBase.getSize() - 256
 .var editFixups   = List()
 
@@ -2113,13 +2113,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + editNameLen, editBase.get(2 + i)      // flags..name
+    .fill 12 + editNameLen, editBase.get(2 + i)      // flags..libMask hi..name
     .word editFixups.size()                          // fixup count (16-bit)
     .word 256 + editCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + editNameLen > 255) {
+    .if (18 + editNameLen > 255) {
         .error "edit: header overflow"
     }
-    .fill 255 - (17 + editNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + editNameLen), 0                // pad up to the version byte
     .byte editBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill editCodeSize, editBase.get(256 + i)         // code body
     .for (var f = 0; f < editFixups.size(); f++) {
@@ -2131,7 +2131,7 @@
 .var sidplayBase     = LoadBinary("../tasks-out/temp/sidplay.base.bin")
 .var sidplayShift    = LoadBinary("../tasks-out/temp/sidplay.shift.bin")
 .var sidplayCheck    = LoadBinary("../tasks-out/temp/sidplay.check.bin")
-.var sidplayNameLen  = sidplayBase.get(12)
+.var sidplayNameLen  = sidplayBase.get(13)
 .var sidplayCodeSize = sidplayBase.getSize() - 256
 .var sidplayFixups   = List()
 
@@ -2175,13 +2175,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + sidplayNameLen, sidplayBase.get(2 + i)      // flags..name
+    .fill 12 + sidplayNameLen, sidplayBase.get(2 + i)      // flags..libMask hi..name
     .word sidplayFixups.size()                          // fixup count (16-bit)
     .word 256 + sidplayCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + sidplayNameLen > 255) {
+    .if (18 + sidplayNameLen > 255) {
         .error "sidplay: header overflow"
     }
-    .fill 255 - (17 + sidplayNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + sidplayNameLen), 0                // pad up to the version byte
     .byte sidplayBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill sidplayCodeSize, sidplayBase.get(256 + i)         // code body
     .for (var f = 0; f < sidplayFixups.size(); f++) {
@@ -2193,7 +2193,7 @@
 .var sidrstBase     = LoadBinary("../tasks-out/temp/sidrst.base.bin")
 .var sidrstShift    = LoadBinary("../tasks-out/temp/sidrst.shift.bin")
 .var sidrstCheck    = LoadBinary("../tasks-out/temp/sidrst.check.bin")
-.var sidrstNameLen  = sidrstBase.get(12)
+.var sidrstNameLen  = sidrstBase.get(13)
 .var sidrstCodeSize = sidrstBase.getSize() - 256
 .var sidrstFixups   = List()
 
@@ -2237,13 +2237,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + sidrstNameLen, sidrstBase.get(2 + i)      // flags..name
+    .fill 12 + sidrstNameLen, sidrstBase.get(2 + i)      // flags..libMask hi..name
     .word sidrstFixups.size()                          // fixup count (16-bit)
     .word 256 + sidrstCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + sidrstNameLen > 255) {
+    .if (18 + sidrstNameLen > 255) {
         .error "sidrst: header overflow"
     }
-    .fill 255 - (17 + sidrstNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + sidrstNameLen), 0                // pad up to the version byte
     .byte sidrstBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill sidrstCodeSize, sidrstBase.get(256 + i)         // code body
     .for (var f = 0; f < sidrstFixups.size(); f++) {
@@ -2255,7 +2255,7 @@
 .var blinkBase     = LoadBinary("../tasks-out/temp/blink.base.bin")
 .var blinkShift    = LoadBinary("../tasks-out/temp/blink.shift.bin")
 .var blinkCheck    = LoadBinary("../tasks-out/temp/blink.check.bin")
-.var blinkNameLen  = blinkBase.get(12)
+.var blinkNameLen  = blinkBase.get(13)
 .var blinkCodeSize = blinkBase.getSize() - 256
 .var blinkFixups   = List()
 
@@ -2299,13 +2299,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + blinkNameLen, blinkBase.get(2 + i)      // flags..name
+    .fill 12 + blinkNameLen, blinkBase.get(2 + i)      // flags..libMask hi..name
     .word blinkFixups.size()                          // fixup count (16-bit)
     .word 256 + blinkCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + blinkNameLen > 255) {
+    .if (18 + blinkNameLen > 255) {
         .error "blink: header overflow"
     }
-    .fill 255 - (17 + blinkNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + blinkNameLen), 0                // pad up to the version byte
     .byte blinkBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill blinkCodeSize, blinkBase.get(256 + i)         // code body
     .for (var f = 0; f < blinkFixups.size(); f++) {
@@ -2317,7 +2317,7 @@
 .var keyrptBase     = LoadBinary("../tasks-out/temp/keyrpt.base.bin")
 .var keyrptShift    = LoadBinary("../tasks-out/temp/keyrpt.shift.bin")
 .var keyrptCheck    = LoadBinary("../tasks-out/temp/keyrpt.check.bin")
-.var keyrptNameLen  = keyrptBase.get(12)
+.var keyrptNameLen  = keyrptBase.get(13)
 .var keyrptCodeSize = keyrptBase.getSize() - 256
 .var keyrptFixups   = List()
 
@@ -2361,13 +2361,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + keyrptNameLen, keyrptBase.get(2 + i)      // flags..name
+    .fill 12 + keyrptNameLen, keyrptBase.get(2 + i)      // flags..libMask hi..name
     .word keyrptFixups.size()                          // fixup count (16-bit)
     .word 256 + keyrptCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + keyrptNameLen > 255) {
+    .if (18 + keyrptNameLen > 255) {
         .error "keyrpt: header overflow"
     }
-    .fill 255 - (17 + keyrptNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + keyrptNameLen), 0                // pad up to the version byte
     .byte keyrptBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill keyrptCodeSize, keyrptBase.get(256 + i)         // code body
     .for (var f = 0; f < keyrptFixups.size(); f++) {
@@ -2379,7 +2379,7 @@
 .var speedBase     = LoadBinary("../tasks-out/temp/speed.base.bin")
 .var speedShift    = LoadBinary("../tasks-out/temp/speed.shift.bin")
 .var speedCheck    = LoadBinary("../tasks-out/temp/speed.check.bin")
-.var speedNameLen  = speedBase.get(12)
+.var speedNameLen  = speedBase.get(13)
 .var speedCodeSize = speedBase.getSize() - 256
 .var speedFixups   = List()
 
@@ -2423,13 +2423,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + speedNameLen, speedBase.get(2 + i)      // flags..name
+    .fill 12 + speedNameLen, speedBase.get(2 + i)      // flags..libMask hi..name
     .word speedFixups.size()                          // fixup count (16-bit)
     .word 256 + speedCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + speedNameLen > 255) {
+    .if (18 + speedNameLen > 255) {
         .error "speed: header overflow"
     }
-    .fill 255 - (17 + speedNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + speedNameLen), 0                // pad up to the version byte
     .byte speedBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill speedCodeSize, speedBase.get(256 + i)         // code body
     .for (var f = 0; f < speedFixups.size(); f++) {
@@ -2441,7 +2441,7 @@
 .var fstestBase     = LoadBinary("../tasks-out/temp/fstest.base.bin")
 .var fstestShift    = LoadBinary("../tasks-out/temp/fstest.shift.bin")
 .var fstestCheck    = LoadBinary("../tasks-out/temp/fstest.check.bin")
-.var fstestNameLen  = fstestBase.get(12)
+.var fstestNameLen  = fstestBase.get(13)
 .var fstestCodeSize = fstestBase.getSize() - 256
 .var fstestFixups   = List()
 
@@ -2485,13 +2485,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + fstestNameLen, fstestBase.get(2 + i)      // flags..name
+    .fill 12 + fstestNameLen, fstestBase.get(2 + i)      // flags..libMask hi..name
     .word fstestFixups.size()                          // fixup count (16-bit)
     .word 256 + fstestCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + fstestNameLen > 255) {
+    .if (18 + fstestNameLen > 255) {
         .error "fstest: header overflow"
     }
-    .fill 255 - (17 + fstestNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + fstestNameLen), 0                // pad up to the version byte
     .byte fstestBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill fstestCodeSize, fstestBase.get(256 + i)         // code body
     .for (var f = 0; f < fstestFixups.size(); f++) {
@@ -2503,7 +2503,7 @@
 .var ipctestBase     = LoadBinary("../tasks-out/temp/ipctest.base.bin")
 .var ipctestShift    = LoadBinary("../tasks-out/temp/ipctest.shift.bin")
 .var ipctestCheck    = LoadBinary("../tasks-out/temp/ipctest.check.bin")
-.var ipctestNameLen  = ipctestBase.get(12)
+.var ipctestNameLen  = ipctestBase.get(13)
 .var ipctestCodeSize = ipctestBase.getSize() - 256
 .var ipctestFixups   = List()
 
@@ -2547,13 +2547,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + ipctestNameLen, ipctestBase.get(2 + i)      // flags..name
+    .fill 12 + ipctestNameLen, ipctestBase.get(2 + i)      // flags..libMask hi..name
     .word ipctestFixups.size()                          // fixup count (16-bit)
     .word 256 + ipctestCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + ipctestNameLen > 255) {
+    .if (18 + ipctestNameLen > 255) {
         .error "ipctest: header overflow"
     }
-    .fill 255 - (17 + ipctestNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + ipctestNameLen), 0                // pad up to the version byte
     .byte ipctestBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill ipctestCodeSize, ipctestBase.get(256 + i)         // code body
     .for (var f = 0; f < ipctestFixups.size(); f++) {
@@ -2565,7 +2565,7 @@
 .var sprdemoBase     = LoadBinary("../tasks-out/temp/sprdemo.base.bin")
 .var sprdemoShift    = LoadBinary("../tasks-out/temp/sprdemo.shift.bin")
 .var sprdemoCheck    = LoadBinary("../tasks-out/temp/sprdemo.check.bin")
-.var sprdemoNameLen  = sprdemoBase.get(12)
+.var sprdemoNameLen  = sprdemoBase.get(13)
 .var sprdemoCodeSize = sprdemoBase.getSize() - 256
 .var sprdemoFixups   = List()
 
@@ -2609,13 +2609,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + sprdemoNameLen, sprdemoBase.get(2 + i)      // flags..name
+    .fill 12 + sprdemoNameLen, sprdemoBase.get(2 + i)      // flags..libMask hi..name
     .word sprdemoFixups.size()                          // fixup count (16-bit)
     .word 256 + sprdemoCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + sprdemoNameLen > 255) {
+    .if (18 + sprdemoNameLen > 255) {
         .error "sprdemo: header overflow"
     }
-    .fill 255 - (17 + sprdemoNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + sprdemoNameLen), 0                // pad up to the version byte
     .byte sprdemoBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill sprdemoCodeSize, sprdemoBase.get(256 + i)         // code body
     .for (var f = 0; f < sprdemoFixups.size(); f++) {
@@ -2627,7 +2627,7 @@
 .var sprmultBase     = LoadBinary("../tasks-out/temp/sprmult.base.bin")
 .var sprmultShift    = LoadBinary("../tasks-out/temp/sprmult.shift.bin")
 .var sprmultCheck    = LoadBinary("../tasks-out/temp/sprmult.check.bin")
-.var sprmultNameLen  = sprmultBase.get(12)
+.var sprmultNameLen  = sprmultBase.get(13)
 .var sprmultCodeSize = sprmultBase.getSize() - 256
 .var sprmultFixups   = List()
 
@@ -2671,13 +2671,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + sprmultNameLen, sprmultBase.get(2 + i)      // flags..name
+    .fill 12 + sprmultNameLen, sprmultBase.get(2 + i)      // flags..libMask hi..name
     .word sprmultFixups.size()                          // fixup count (16-bit)
     .word 256 + sprmultCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + sprmultNameLen > 255) {
+    .if (18 + sprmultNameLen > 255) {
         .error "sprmult: header overflow"
     }
-    .fill 255 - (17 + sprmultNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + sprmultNameLen), 0                // pad up to the version byte
     .byte sprmultBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill sprmultCodeSize, sprmultBase.get(256 + i)         // code body
     .for (var f = 0; f < sprmultFixups.size(); f++) {
@@ -2689,7 +2689,7 @@
 .var godziBase     = LoadBinary("../tasks-out/temp/godzi.base.bin")
 .var godziShift    = LoadBinary("../tasks-out/temp/godzi.shift.bin")
 .var godziCheck    = LoadBinary("../tasks-out/temp/godzi.check.bin")
-.var godziNameLen  = godziBase.get(12)
+.var godziNameLen  = godziBase.get(13)
 .var godziCodeSize = godziBase.getSize() - 256
 .var godziFixups   = List()
 
@@ -2733,13 +2733,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + godziNameLen, godziBase.get(2 + i)      // flags..name
+    .fill 12 + godziNameLen, godziBase.get(2 + i)      // flags..libMask hi..name
     .word godziFixups.size()                          // fixup count (16-bit)
     .word 256 + godziCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + godziNameLen > 255) {
+    .if (18 + godziNameLen > 255) {
         .error "godzi: header overflow"
     }
-    .fill 255 - (17 + godziNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + godziNameLen), 0                // pad up to the version byte
     .byte godziBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill godziCodeSize, godziBase.get(256 + i)         // code body
     .for (var f = 0; f < godziFixups.size(); f++) {
@@ -2751,7 +2751,7 @@
 .var gortrisBase     = LoadBinary("../tasks-out/temp/gortris.base.bin")
 .var gortrisShift    = LoadBinary("../tasks-out/temp/gortris.shift.bin")
 .var gortrisCheck    = LoadBinary("../tasks-out/temp/gortris.check.bin")
-.var gortrisNameLen  = gortrisBase.get(12)
+.var gortrisNameLen  = gortrisBase.get(13)
 .var gortrisCodeSize = gortrisBase.getSize() - 256
 .var gortrisFixups   = List()
 
@@ -2795,13 +2795,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + gortrisNameLen, gortrisBase.get(2 + i)      // flags..name
+    .fill 12 + gortrisNameLen, gortrisBase.get(2 + i)      // flags..libMask hi..name
     .word gortrisFixups.size()                          // fixup count (16-bit)
     .word 256 + gortrisCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + gortrisNameLen > 255) {
+    .if (18 + gortrisNameLen > 255) {
         .error "gortris: header overflow"
     }
-    .fill 255 - (17 + gortrisNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + gortrisNameLen), 0                // pad up to the version byte
     .byte gortrisBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill gortrisCodeSize, gortrisBase.get(256 + i)         // code body
     .for (var f = 0; f < gortrisFixups.size(); f++) {
@@ -2813,7 +2813,7 @@
 .var grknoidBase     = LoadBinary("../tasks-out/temp/grknoid.base.bin")
 .var grknoidShift    = LoadBinary("../tasks-out/temp/grknoid.shift.bin")
 .var grknoidCheck    = LoadBinary("../tasks-out/temp/grknoid.check.bin")
-.var grknoidNameLen  = grknoidBase.get(12)
+.var grknoidNameLen  = grknoidBase.get(13)
 .var grknoidCodeSize = grknoidBase.getSize() - 256
 .var grknoidFixups   = List()
 
@@ -2857,13 +2857,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + grknoidNameLen, grknoidBase.get(2 + i)      // flags..name
+    .fill 12 + grknoidNameLen, grknoidBase.get(2 + i)      // flags..libMask hi..name
     .word grknoidFixups.size()                          // fixup count (16-bit)
     .word 256 + grknoidCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + grknoidNameLen > 255) {
+    .if (18 + grknoidNameLen > 255) {
         .error "grknoid: header overflow"
     }
-    .fill 255 - (17 + grknoidNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + grknoidNameLen), 0                // pad up to the version byte
     .byte grknoidBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill grknoidCodeSize, grknoidBase.get(256 + i)         // code body
     .for (var f = 0; f < grknoidFixups.size(); f++) {
@@ -2875,7 +2875,7 @@
 .var grviewBase     = LoadBinary("../tasks-out/temp/grview.base.bin")
 .var grviewShift    = LoadBinary("../tasks-out/temp/grview.shift.bin")
 .var grviewCheck    = LoadBinary("../tasks-out/temp/grview.check.bin")
-.var grviewNameLen  = grviewBase.get(12)
+.var grviewNameLen  = grviewBase.get(13)
 .var grviewCodeSize = grviewBase.getSize() - 256
 .var grviewFixups   = List()
 
@@ -2919,13 +2919,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + grviewNameLen, grviewBase.get(2 + i)      // flags..name
+    .fill 12 + grviewNameLen, grviewBase.get(2 + i)      // flags..libMask hi..name
     .word grviewFixups.size()                          // fixup count (16-bit)
     .word 256 + grviewCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + grviewNameLen > 255) {
+    .if (18 + grviewNameLen > 255) {
         .error "grview: header overflow"
     }
-    .fill 255 - (17 + grviewNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + grviewNameLen), 0                // pad up to the version byte
     .byte grviewBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill grviewCodeSize, grviewBase.get(256 + i)         // code body
     .for (var f = 0; f < grviewFixups.size(); f++) {
@@ -2937,7 +2937,7 @@
 .var grpaintBase     = LoadBinary("../tasks-out/temp/grpaint.base.bin")
 .var grpaintShift    = LoadBinary("../tasks-out/temp/grpaint.shift.bin")
 .var grpaintCheck    = LoadBinary("../tasks-out/temp/grpaint.check.bin")
-.var grpaintNameLen  = grpaintBase.get(12)
+.var grpaintNameLen  = grpaintBase.get(13)
 .var grpaintCodeSize = grpaintBase.getSize() - 256
 .var grpaintFixups   = List()
 
@@ -2981,13 +2981,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + grpaintNameLen, grpaintBase.get(2 + i)      // flags..name
+    .fill 12 + grpaintNameLen, grpaintBase.get(2 + i)      // flags..libMask hi..name
     .word grpaintFixups.size()                          // fixup count (16-bit)
     .word 256 + grpaintCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + grpaintNameLen > 255) {
+    .if (18 + grpaintNameLen > 255) {
         .error "grpaint: header overflow"
     }
-    .fill 255 - (17 + grpaintNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + grpaintNameLen), 0                // pad up to the version byte
     .byte grpaintBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill grpaintCodeSize, grpaintBase.get(256 + i)         // code body
     .for (var f = 0; f < grpaintFixups.size(); f++) {
@@ -2999,7 +2999,7 @@
 .var granimBase     = LoadBinary("../tasks-out/temp/granim.base.bin")
 .var granimShift    = LoadBinary("../tasks-out/temp/granim.shift.bin")
 .var granimCheck    = LoadBinary("../tasks-out/temp/granim.check.bin")
-.var granimNameLen  = granimBase.get(12)
+.var granimNameLen  = granimBase.get(13)
 .var granimCodeSize = granimBase.getSize() - 256
 .var granimFixups   = List()
 
@@ -3043,13 +3043,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + granimNameLen, granimBase.get(2 + i)      // flags..name
+    .fill 12 + granimNameLen, granimBase.get(2 + i)      // flags..libMask hi..name
     .word granimFixups.size()                          // fixup count (16-bit)
     .word 256 + granimCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + granimNameLen > 255) {
+    .if (18 + granimNameLen > 255) {
         .error "granim: header overflow"
     }
-    .fill 255 - (17 + granimNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + granimNameLen), 0                // pad up to the version byte
     .byte granimBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill granimCodeSize, granimBase.get(256 + i)         // code body
     .for (var f = 0; f < granimFixups.size(); f++) {
@@ -3061,7 +3061,7 @@
 .var museditBase     = LoadBinary("../tasks-out/temp/musedit.base.bin")
 .var museditShift    = LoadBinary("../tasks-out/temp/musedit.shift.bin")
 .var museditCheck    = LoadBinary("../tasks-out/temp/musedit.check.bin")
-.var museditNameLen  = museditBase.get(12)
+.var museditNameLen  = museditBase.get(13)
 .var museditCodeSize = museditBase.getSize() - 256
 .var museditFixups   = List()
 
@@ -3228,13 +3228,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + museditNameLen, museditBase.get(2 + i)      // flags..name
+    .fill 12 + museditNameLen, museditBase.get(2 + i)      // flags..libMask hi..name
     .word museditFixups.size()                          // fixup count (16-bit)
     .word 256 + museditCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + museditNameLen > 255) {
+    .if (18 + museditNameLen > 255) {
         .error "musedit: header overflow"
     }
-    .fill 255 - (17 + museditNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + museditNameLen), 0                // pad up to the version byte
     .byte museditBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     // code body, with the build stamp in the task's stamp word
     .fill museditCodeSize, (i == museditStampOff) ? <museditStamp : ((i == museditStampOff + 1) ? >museditStamp : museditBase.get(256 + i))
@@ -3281,7 +3281,7 @@
 .var timelibBase     = LoadBinary("../tasks-out/temp/timelib.base.bin")
 .var timelibShift    = LoadBinary("../tasks-out/temp/timelib.shift.bin")
 .var timelibCheck    = LoadBinary("../tasks-out/temp/timelib.check.bin")
-.var timelibNameLen  = timelibBase.get(12)
+.var timelibNameLen  = timelibBase.get(13)
 .var timelibCodeSize = timelibBase.getSize() - 256
 .var timelibFixups   = List()
 
@@ -3325,13 +3325,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + timelibNameLen, timelibBase.get(2 + i)      // flags..name
+    .fill 12 + timelibNameLen, timelibBase.get(2 + i)      // flags..libMask hi..name
     .word timelibFixups.size()                          // fixup count (16-bit)
     .word 256 + timelibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + timelibNameLen > 255) {
+    .if (18 + timelibNameLen > 255) {
         .error "timelib: header overflow"
     }
-    .fill 255 - (17 + timelibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + timelibNameLen), 0                // pad up to the version byte
     .byte timelibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill timelibCodeSize, timelibBase.get(256 + i)         // code body
     .for (var f = 0; f < timelibFixups.size(); f++) {
@@ -3343,7 +3343,7 @@
 .var fswritelibBase     = LoadBinary("../tasks-out/temp/fswritelib.base.bin")
 .var fswritelibShift    = LoadBinary("../tasks-out/temp/fswritelib.shift.bin")
 .var fswritelibCheck    = LoadBinary("../tasks-out/temp/fswritelib.check.bin")
-.var fswritelibNameLen  = fswritelibBase.get(12)
+.var fswritelibNameLen  = fswritelibBase.get(13)
 .var fswritelibCodeSize = fswritelibBase.getSize() - 256
 .var fswritelibFixups   = List()
 
@@ -3387,13 +3387,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + fswritelibNameLen, fswritelibBase.get(2 + i)      // flags..name
+    .fill 12 + fswritelibNameLen, fswritelibBase.get(2 + i)      // flags..libMask hi..name
     .word fswritelibFixups.size()                          // fixup count (16-bit)
     .word 256 + fswritelibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + fswritelibNameLen > 255) {
+    .if (18 + fswritelibNameLen > 255) {
         .error "fswritelib: header overflow"
     }
-    .fill 255 - (17 + fswritelibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + fswritelibNameLen), 0                // pad up to the version byte
     .byte fswritelibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill fswritelibCodeSize, fswritelibBase.get(256 + i)         // code body
     .for (var f = 0; f < fswritelibFixups.size(); f++) {
@@ -3405,7 +3405,7 @@
 .var fsreadlibBase     = LoadBinary("../tasks-out/temp/fsreadlib.base.bin")
 .var fsreadlibShift    = LoadBinary("../tasks-out/temp/fsreadlib.shift.bin")
 .var fsreadlibCheck    = LoadBinary("../tasks-out/temp/fsreadlib.check.bin")
-.var fsreadlibNameLen  = fsreadlibBase.get(12)
+.var fsreadlibNameLen  = fsreadlibBase.get(13)
 .var fsreadlibCodeSize = fsreadlibBase.getSize() - 256
 .var fsreadlibFixups   = List()
 
@@ -3449,13 +3449,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + fsreadlibNameLen, fsreadlibBase.get(2 + i)      // flags..name
+    .fill 12 + fsreadlibNameLen, fsreadlibBase.get(2 + i)      // flags..libMask hi..name
     .word fsreadlibFixups.size()                          // fixup count (16-bit)
     .word 256 + fsreadlibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + fsreadlibNameLen > 255) {
+    .if (18 + fsreadlibNameLen > 255) {
         .error "fsreadlib: header overflow"
     }
-    .fill 255 - (17 + fsreadlibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + fsreadlibNameLen), 0                // pad up to the version byte
     .byte fsreadlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill fsreadlibCodeSize, fsreadlibBase.get(256 + i)         // code body
     .for (var f = 0; f < fsreadlibFixups.size(); f++) {
@@ -3467,7 +3467,7 @@
 .var gfxlibBase     = LoadBinary("../tasks-out/temp/gfxlib.base.bin")
 .var gfxlibShift    = LoadBinary("../tasks-out/temp/gfxlib.shift.bin")
 .var gfxlibCheck    = LoadBinary("../tasks-out/temp/gfxlib.check.bin")
-.var gfxlibNameLen  = gfxlibBase.get(12)
+.var gfxlibNameLen  = gfxlibBase.get(13)
 .var gfxlibCodeSize = gfxlibBase.getSize() - 256
 .var gfxlibFixups   = List()
 
@@ -3511,13 +3511,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + gfxlibNameLen, gfxlibBase.get(2 + i)      // flags..name
+    .fill 12 + gfxlibNameLen, gfxlibBase.get(2 + i)      // flags..libMask hi..name
     .word gfxlibFixups.size()                          // fixup count (16-bit)
     .word 256 + gfxlibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + gfxlibNameLen > 255) {
+    .if (18 + gfxlibNameLen > 255) {
         .error "gfxlib: header overflow"
     }
-    .fill 255 - (17 + gfxlibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + gfxlibNameLen), 0                // pad up to the version byte
     .byte gfxlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill gfxlibCodeSize, gfxlibBase.get(256 + i)         // code body
     .for (var f = 0; f < gfxlibFixups.size(); f++) {
@@ -3529,7 +3529,7 @@
 .var fplibBase     = LoadBinary("../tasks-out/temp/fplib.base.bin")
 .var fplibShift    = LoadBinary("../tasks-out/temp/fplib.shift.bin")
 .var fplibCheck    = LoadBinary("../tasks-out/temp/fplib.check.bin")
-.var fplibNameLen  = fplibBase.get(12)
+.var fplibNameLen  = fplibBase.get(13)
 .var fplibCodeSize = fplibBase.getSize() - 256
 .var fplibFixups   = List()
 
@@ -3573,13 +3573,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + fplibNameLen, fplibBase.get(2 + i)      // flags..name
+    .fill 12 + fplibNameLen, fplibBase.get(2 + i)      // flags..libMask hi..name
     .word fplibFixups.size()                          // fixup count (16-bit)
     .word 256 + fplibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + fplibNameLen > 255) {
+    .if (18 + fplibNameLen > 255) {
         .error "fplib: header overflow"
     }
-    .fill 255 - (17 + fplibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + fplibNameLen), 0                // pad up to the version byte
     .byte fplibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill fplibCodeSize, fplibBase.get(256 + i)         // code body
     .for (var f = 0; f < fplibFixups.size(); f++) {
@@ -3591,7 +3591,7 @@
 .var stringlibBase     = LoadBinary("../tasks-out/temp/stringlib.base.bin")
 .var stringlibShift    = LoadBinary("../tasks-out/temp/stringlib.shift.bin")
 .var stringlibCheck    = LoadBinary("../tasks-out/temp/stringlib.check.bin")
-.var stringlibNameLen  = stringlibBase.get(12)
+.var stringlibNameLen  = stringlibBase.get(13)
 .var stringlibCodeSize = stringlibBase.getSize() - 256
 .var stringlibFixups   = List()
 
@@ -3635,13 +3635,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + stringlibNameLen, stringlibBase.get(2 + i)      // flags..name
+    .fill 12 + stringlibNameLen, stringlibBase.get(2 + i)      // flags..libMask hi..name
     .word stringlibFixups.size()                          // fixup count (16-bit)
     .word 256 + stringlibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + stringlibNameLen > 255) {
+    .if (18 + stringlibNameLen > 255) {
         .error "stringlib: header overflow"
     }
-    .fill 255 - (17 + stringlibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + stringlibNameLen), 0                // pad up to the version byte
     .byte stringlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill stringlibCodeSize, stringlibBase.get(256 + i)         // code body
     .for (var f = 0; f < stringlibFixups.size(); f++) {
@@ -3653,7 +3653,7 @@
 .var sidlibBase     = LoadBinary("../tasks-out/temp/sidlib.base.bin")
 .var sidlibShift    = LoadBinary("../tasks-out/temp/sidlib.shift.bin")
 .var sidlibCheck    = LoadBinary("../tasks-out/temp/sidlib.check.bin")
-.var sidlibNameLen  = sidlibBase.get(12)
+.var sidlibNameLen  = sidlibBase.get(13)
 .var sidlibCodeSize = sidlibBase.getSize() - 256
 .var sidlibFixups   = List()
 
@@ -3697,13 +3697,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + sidlibNameLen, sidlibBase.get(2 + i)      // flags..name
+    .fill 12 + sidlibNameLen, sidlibBase.get(2 + i)      // flags..libMask hi..name
     .word sidlibFixups.size()                          // fixup count (16-bit)
     .word 256 + sidlibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + sidlibNameLen > 255) {
+    .if (18 + sidlibNameLen > 255) {
         .error "sidlib: header overflow"
     }
-    .fill 255 - (17 + sidlibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + sidlibNameLen), 0                // pad up to the version byte
     .byte sidlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill sidlibCodeSize, sidlibBase.get(256 + i)         // code body
     .for (var f = 0; f < sidlibFixups.size(); f++) {
@@ -3715,7 +3715,7 @@
 .var ipclibBase     = LoadBinary("../tasks-out/temp/ipclib.base.bin")
 .var ipclibShift    = LoadBinary("../tasks-out/temp/ipclib.shift.bin")
 .var ipclibCheck    = LoadBinary("../tasks-out/temp/ipclib.check.bin")
-.var ipclibNameLen  = ipclibBase.get(12)
+.var ipclibNameLen  = ipclibBase.get(13)
 .var ipclibCodeSize = ipclibBase.getSize() - 256
 .var ipclibFixups   = List()
 
@@ -3759,13 +3759,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + ipclibNameLen, ipclibBase.get(2 + i)      // flags..name
+    .fill 12 + ipclibNameLen, ipclibBase.get(2 + i)      // flags..libMask hi..name
     .word ipclibFixups.size()                          // fixup count (16-bit)
     .word 256 + ipclibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + ipclibNameLen > 255) {
+    .if (18 + ipclibNameLen > 255) {
         .error "ipclib: header overflow"
     }
-    .fill 255 - (17 + ipclibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + ipclibNameLen), 0                // pad up to the version byte
     .byte ipclibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill ipclibCodeSize, ipclibBase.get(256 + i)         // code body
     .for (var f = 0; f < ipclibFixups.size(); f++) {
@@ -3777,7 +3777,7 @@
 .var spritelibBase     = LoadBinary("../tasks-out/temp/spritelib.base.bin")
 .var spritelibShift    = LoadBinary("../tasks-out/temp/spritelib.shift.bin")
 .var spritelibCheck    = LoadBinary("../tasks-out/temp/spritelib.check.bin")
-.var spritelibNameLen  = spritelibBase.get(12)
+.var spritelibNameLen  = spritelibBase.get(13)
 .var spritelibCodeSize = spritelibBase.getSize() - 256
 .var spritelibFixups   = List()
 
@@ -3821,13 +3821,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + spritelibNameLen, spritelibBase.get(2 + i)      // flags..name
+    .fill 12 + spritelibNameLen, spritelibBase.get(2 + i)      // flags..libMask hi..name
     .word spritelibFixups.size()                          // fixup count (16-bit)
     .word 256 + spritelibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + spritelibNameLen > 255) {
+    .if (18 + spritelibNameLen > 255) {
         .error "spritelib: header overflow"
     }
-    .fill 255 - (17 + spritelibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + spritelibNameLen), 0                // pad up to the version byte
     .byte spritelibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill spritelibCodeSize, spritelibBase.get(256 + i)         // code body
     .for (var f = 0; f < spritelibFixups.size(); f++) {
@@ -3839,7 +3839,7 @@
 .var mouselibBase     = LoadBinary("../tasks-out/temp/mouselib.base.bin")
 .var mouselibShift    = LoadBinary("../tasks-out/temp/mouselib.shift.bin")
 .var mouselibCheck    = LoadBinary("../tasks-out/temp/mouselib.check.bin")
-.var mouselibNameLen  = mouselibBase.get(12)
+.var mouselibNameLen  = mouselibBase.get(13)
 .var mouselibCodeSize = mouselibBase.getSize() - 256
 .var mouselibFixups   = List()
 
@@ -3883,13 +3883,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + mouselibNameLen, mouselibBase.get(2 + i)      // flags..name
+    .fill 12 + mouselibNameLen, mouselibBase.get(2 + i)      // flags..libMask hi..name
     .word mouselibFixups.size()                          // fixup count (16-bit)
     .word 256 + mouselibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + mouselibNameLen > 255) {
+    .if (18 + mouselibNameLen > 255) {
         .error "mouselib: header overflow"
     }
-    .fill 255 - (17 + mouselibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + mouselibNameLen), 0                // pad up to the version byte
     .byte mouselibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill mouselibCodeSize, mouselibBase.get(256 + i)         // code body
     .for (var f = 0; f < mouselibFixups.size(); f++) {
@@ -3901,7 +3901,7 @@
 .var joylibBase     = LoadBinary("../tasks-out/temp/joylib.base.bin")
 .var joylibShift    = LoadBinary("../tasks-out/temp/joylib.shift.bin")
 .var joylibCheck    = LoadBinary("../tasks-out/temp/joylib.check.bin")
-.var joylibNameLen  = joylibBase.get(12)
+.var joylibNameLen  = joylibBase.get(13)
 .var joylibCodeSize = joylibBase.getSize() - 256
 .var joylibFixups   = List()
 
@@ -3945,13 +3945,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + joylibNameLen, joylibBase.get(2 + i)      // flags..name
+    .fill 12 + joylibNameLen, joylibBase.get(2 + i)      // flags..libMask hi..name
     .word joylibFixups.size()                          // fixup count (16-bit)
     .word 256 + joylibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + joylibNameLen > 255) {
+    .if (18 + joylibNameLen > 255) {
         .error "joylib: header overflow"
     }
-    .fill 255 - (17 + joylibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + joylibNameLen), 0                // pad up to the version byte
     .byte joylibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill joylibCodeSize, joylibBase.get(256 + i)         // code body
     .for (var f = 0; f < joylibFixups.size(); f++) {
@@ -3963,7 +3963,7 @@
 .var screenlibBase     = LoadBinary("../tasks-out/temp/screenlib.base.bin")
 .var screenlibShift    = LoadBinary("../tasks-out/temp/screenlib.shift.bin")
 .var screenlibCheck    = LoadBinary("../tasks-out/temp/screenlib.check.bin")
-.var screenlibNameLen  = screenlibBase.get(12)
+.var screenlibNameLen  = screenlibBase.get(13)
 .var screenlibCodeSize = screenlibBase.getSize() - 256
 .var screenlibFixups   = List()
 
@@ -4007,13 +4007,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + screenlibNameLen, screenlibBase.get(2 + i)      // flags..name
+    .fill 12 + screenlibNameLen, screenlibBase.get(2 + i)      // flags..libMask hi..name
     .word screenlibFixups.size()                          // fixup count (16-bit)
     .word 256 + screenlibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + screenlibNameLen > 255) {
+    .if (18 + screenlibNameLen > 255) {
         .error "screenlib: header overflow"
     }
-    .fill 255 - (17 + screenlibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + screenlibNameLen), 0                // pad up to the version byte
     .byte screenlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill screenlibCodeSize, screenlibBase.get(256 + i)         // code body
     .for (var f = 0; f < screenlibFixups.size(); f++) {
@@ -4025,7 +4025,7 @@
 .var sprmultlibBase     = LoadBinary("../tasks-out/temp/sprmultlib.base.bin")
 .var sprmultlibShift    = LoadBinary("../tasks-out/temp/sprmultlib.shift.bin")
 .var sprmultlibCheck    = LoadBinary("../tasks-out/temp/sprmultlib.check.bin")
-.var sprmultlibNameLen  = sprmultlibBase.get(12)
+.var sprmultlibNameLen  = sprmultlibBase.get(13)
 .var sprmultlibCodeSize = sprmultlibBase.getSize() - 256
 .var sprmultlibFixups   = List()
 
@@ -4069,13 +4069,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + sprmultlibNameLen, sprmultlibBase.get(2 + i)      // flags..name
+    .fill 12 + sprmultlibNameLen, sprmultlibBase.get(2 + i)      // flags..libMask hi..name
     .word sprmultlibFixups.size()                          // fixup count (16-bit)
     .word 256 + sprmultlibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + sprmultlibNameLen > 255) {
+    .if (18 + sprmultlibNameLen > 255) {
         .error "sprmultlib: header overflow"
     }
-    .fill 255 - (17 + sprmultlibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + sprmultlibNameLen), 0                // pad up to the version byte
     .byte sprmultlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill sprmultlibCodeSize, sprmultlibBase.get(256 + i)         // code body
     .for (var f = 0; f < sprmultlibFixups.size(); f++) {
@@ -4087,7 +4087,7 @@
 .var mousetestBase     = LoadBinary("../tasks-out/temp/mousetest.base.bin")
 .var mousetestShift    = LoadBinary("../tasks-out/temp/mousetest.shift.bin")
 .var mousetestCheck    = LoadBinary("../tasks-out/temp/mousetest.check.bin")
-.var mousetestNameLen  = mousetestBase.get(12)
+.var mousetestNameLen  = mousetestBase.get(13)
 .var mousetestCodeSize = mousetestBase.getSize() - 256
 .var mousetestFixups   = List()
 
@@ -4131,13 +4131,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + mousetestNameLen, mousetestBase.get(2 + i)      // flags..name
+    .fill 12 + mousetestNameLen, mousetestBase.get(2 + i)      // flags..libMask hi..name
     .word mousetestFixups.size()                          // fixup count (16-bit)
     .word 256 + mousetestCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + mousetestNameLen > 255) {
+    .if (18 + mousetestNameLen > 255) {
         .error "mousetest: header overflow"
     }
-    .fill 255 - (17 + mousetestNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + mousetestNameLen), 0                // pad up to the version byte
     .byte mousetestBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill mousetestCodeSize, mousetestBase.get(256 + i)         // code body
     .for (var f = 0; f < mousetestFixups.size(); f++) {
@@ -4149,7 +4149,7 @@
 .var mouseBase     = LoadBinary("../tasks-out/temp/mouse.base.bin")
 .var mouseShift    = LoadBinary("../tasks-out/temp/mouse.shift.bin")
 .var mouseCheck    = LoadBinary("../tasks-out/temp/mouse.check.bin")
-.var mouseNameLen  = mouseBase.get(12)
+.var mouseNameLen  = mouseBase.get(13)
 .var mouseCodeSize = mouseBase.getSize() - 256
 .var mouseFixups   = List()
 
@@ -4193,13 +4193,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + mouseNameLen, mouseBase.get(2 + i)      // flags..name
+    .fill 12 + mouseNameLen, mouseBase.get(2 + i)      // flags..libMask hi..name
     .word mouseFixups.size()                          // fixup count (16-bit)
     .word 256 + mouseCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + mouseNameLen > 255) {
+    .if (18 + mouseNameLen > 255) {
         .error "mouse: header overflow"
     }
-    .fill 255 - (17 + mouseNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + mouseNameLen), 0                // pad up to the version byte
     .byte mouseBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill mouseCodeSize, mouseBase.get(256 + i)         // code body
     .for (var f = 0; f < mouseFixups.size(); f++) {
@@ -4211,7 +4211,7 @@
 .var ovltestBase     = LoadBinary("../tasks-out/temp/ovltest.base.bin")
 .var ovltestShift    = LoadBinary("../tasks-out/temp/ovltest.shift.bin")
 .var ovltestCheck    = LoadBinary("../tasks-out/temp/ovltest.check.bin")
-.var ovltestNameLen  = ovltestBase.get(12)
+.var ovltestNameLen  = ovltestBase.get(13)
 .var ovltestCodeSize = ovltestBase.getSize() - 256
 .var ovltestFixups   = List()
 
@@ -4338,13 +4338,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + ovltestNameLen, ovltestBase.get(2 + i)      // flags..name
+    .fill 12 + ovltestNameLen, ovltestBase.get(2 + i)      // flags..libMask hi..name
     .word ovltestFixups.size()                          // fixup count (16-bit)
     .word 256 + ovltestCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + ovltestNameLen > 255) {
+    .if (18 + ovltestNameLen > 255) {
         .error "ovltest: header overflow"
     }
-    .fill 255 - (17 + ovltestNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + ovltestNameLen), 0                // pad up to the version byte
     .byte ovltestBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     // code body, with the build stamp in the task's stamp word
     .fill ovltestCodeSize, (i == ovltestStampOff) ? <ovltestStamp : ((i == ovltestStampOff + 1) ? >ovltestStamp : ovltestBase.get(256 + i))
@@ -4404,7 +4404,7 @@
 .var overlaylibBase     = LoadBinary("../tasks-out/temp/overlaylib.base.bin")
 .var overlaylibShift    = LoadBinary("../tasks-out/temp/overlaylib.shift.bin")
 .var overlaylibCheck    = LoadBinary("../tasks-out/temp/overlaylib.check.bin")
-.var overlaylibNameLen  = overlaylibBase.get(12)
+.var overlaylibNameLen  = overlaylibBase.get(13)
 .var overlaylibCodeSize = overlaylibBase.getSize() - 256
 .var overlaylibFixups   = List()
 
@@ -4448,13 +4448,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + overlaylibNameLen, overlaylibBase.get(2 + i)      // flags..name
+    .fill 12 + overlaylibNameLen, overlaylibBase.get(2 + i)      // flags..libMask hi..name
     .word overlaylibFixups.size()                          // fixup count (16-bit)
     .word 256 + overlaylibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + overlaylibNameLen > 255) {
+    .if (18 + overlaylibNameLen > 255) {
         .error "overlaylib: header overflow"
     }
-    .fill 255 - (17 + overlaylibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + overlaylibNameLen), 0                // pad up to the version byte
     .byte overlaylibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill overlaylibCodeSize, overlaylibBase.get(256 + i)         // code body
     .for (var f = 0; f < overlaylibFixups.size(); f++) {
@@ -4466,7 +4466,7 @@
 .var prologBase     = LoadBinary("../tasks-out/temp/prolog.base.bin")
 .var prologShift    = LoadBinary("../tasks-out/temp/prolog.shift.bin")
 .var prologCheck    = LoadBinary("../tasks-out/temp/prolog.check.bin")
-.var prologNameLen  = prologBase.get(12)
+.var prologNameLen  = prologBase.get(13)
 .var prologCodeSize = prologBase.getSize() - 256
 .var prologFixups   = List()
 
@@ -4733,13 +4733,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + prologNameLen, prologBase.get(2 + i)      // flags..name
+    .fill 12 + prologNameLen, prologBase.get(2 + i)      // flags..libMask hi..name
     .word prologFixups.size()                          // fixup count (16-bit)
     .word 256 + prologCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + prologNameLen > 255) {
+    .if (18 + prologNameLen > 255) {
         .error "prolog: header overflow"
     }
-    .fill 255 - (17 + prologNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + prologNameLen), 0                // pad up to the version byte
     .byte prologBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     // code body, with the build stamp in the task's stamp word
     .fill prologCodeSize, (i == prologStampOff) ? <prologStamp : ((i == prologStampOff + 1) ? >prologStamp : prologBase.get(256 + i))
@@ -4786,7 +4786,7 @@
 .var dirlibBase     = LoadBinary("../tasks-out/temp/dirlib.base.bin")
 .var dirlibShift    = LoadBinary("../tasks-out/temp/dirlib.shift.bin")
 .var dirlibCheck    = LoadBinary("../tasks-out/temp/dirlib.check.bin")
-.var dirlibNameLen  = dirlibBase.get(12)
+.var dirlibNameLen  = dirlibBase.get(13)
 .var dirlibCodeSize = dirlibBase.getSize() - 256
 .var dirlibFixups   = List()
 
@@ -4830,13 +4830,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + dirlibNameLen, dirlibBase.get(2 + i)      // flags..name
+    .fill 12 + dirlibNameLen, dirlibBase.get(2 + i)      // flags..libMask hi..name
     .word dirlibFixups.size()                          // fixup count (16-bit)
     .word 256 + dirlibCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + dirlibNameLen > 255) {
+    .if (18 + dirlibNameLen > 255) {
         .error "dirlib: header overflow"
     }
-    .fill 255 - (17 + dirlibNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + dirlibNameLen), 0                // pad up to the version byte
     .byte dirlibBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill dirlibCodeSize, dirlibBase.get(256 + i)         // code body
     .for (var f = 0; f < dirlibFixups.size(); f++) {
@@ -4848,7 +4848,7 @@
 .var mkdirBase     = LoadBinary("../tasks-out/temp/mkdir.base.bin")
 .var mkdirShift    = LoadBinary("../tasks-out/temp/mkdir.shift.bin")
 .var mkdirCheck    = LoadBinary("../tasks-out/temp/mkdir.check.bin")
-.var mkdirNameLen  = mkdirBase.get(12)
+.var mkdirNameLen  = mkdirBase.get(13)
 .var mkdirCodeSize = mkdirBase.getSize() - 256
 .var mkdirFixups   = List()
 
@@ -4892,13 +4892,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + mkdirNameLen, mkdirBase.get(2 + i)      // flags..name
+    .fill 12 + mkdirNameLen, mkdirBase.get(2 + i)      // flags..libMask hi..name
     .word mkdirFixups.size()                          // fixup count (16-bit)
     .word 256 + mkdirCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + mkdirNameLen > 255) {
+    .if (18 + mkdirNameLen > 255) {
         .error "mkdir: header overflow"
     }
-    .fill 255 - (17 + mkdirNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + mkdirNameLen), 0                // pad up to the version byte
     .byte mkdirBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill mkdirCodeSize, mkdirBase.get(256 + i)         // code body
     .for (var f = 0; f < mkdirFixups.size(); f++) {
@@ -4910,7 +4910,7 @@
 .var rmdirBase     = LoadBinary("../tasks-out/temp/rmdir.base.bin")
 .var rmdirShift    = LoadBinary("../tasks-out/temp/rmdir.shift.bin")
 .var rmdirCheck    = LoadBinary("../tasks-out/temp/rmdir.check.bin")
-.var rmdirNameLen  = rmdirBase.get(12)
+.var rmdirNameLen  = rmdirBase.get(13)
 .var rmdirCodeSize = rmdirBase.getSize() - 256
 .var rmdirFixups   = List()
 
@@ -4954,13 +4954,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + rmdirNameLen, rmdirBase.get(2 + i)      // flags..name
+    .fill 12 + rmdirNameLen, rmdirBase.get(2 + i)      // flags..libMask hi..name
     .word rmdirFixups.size()                          // fixup count (16-bit)
     .word 256 + rmdirCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + rmdirNameLen > 255) {
+    .if (18 + rmdirNameLen > 255) {
         .error "rmdir: header overflow"
     }
-    .fill 255 - (17 + rmdirNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + rmdirNameLen), 0                // pad up to the version byte
     .byte rmdirBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill rmdirCodeSize, rmdirBase.get(256 + i)         // code body
     .for (var f = 0; f < rmdirFixups.size(); f++) {
@@ -4972,7 +4972,7 @@
 .var cdBase     = LoadBinary("../tasks-out/temp/cd.base.bin")
 .var cdShift    = LoadBinary("../tasks-out/temp/cd.shift.bin")
 .var cdCheck    = LoadBinary("../tasks-out/temp/cd.check.bin")
-.var cdNameLen  = cdBase.get(12)
+.var cdNameLen  = cdBase.get(13)
 .var cdCodeSize = cdBase.getSize() - 256
 .var cdFixups   = List()
 
@@ -5016,13 +5016,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + cdNameLen, cdBase.get(2 + i)      // flags..name
+    .fill 12 + cdNameLen, cdBase.get(2 + i)      // flags..libMask hi..name
     .word cdFixups.size()                          // fixup count (16-bit)
     .word 256 + cdCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + cdNameLen > 255) {
+    .if (18 + cdNameLen > 255) {
         .error "cd: header overflow"
     }
-    .fill 255 - (17 + cdNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + cdNameLen), 0                // pad up to the version byte
     .byte cdBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill cdCodeSize, cdBase.get(256 + i)         // code body
     .for (var f = 0; f < cdFixups.size(); f++) {
@@ -5034,7 +5034,7 @@
 .var pwdBase     = LoadBinary("../tasks-out/temp/pwd.base.bin")
 .var pwdShift    = LoadBinary("../tasks-out/temp/pwd.shift.bin")
 .var pwdCheck    = LoadBinary("../tasks-out/temp/pwd.check.bin")
-.var pwdNameLen  = pwdBase.get(12)
+.var pwdNameLen  = pwdBase.get(13)
 .var pwdCodeSize = pwdBase.getSize() - 256
 .var pwdFixups   = List()
 
@@ -5078,13 +5078,13 @@
 // Header: flags..name, then the fixup trailer (16-bit count + the
 // table offset), then zero padding up to byte 255, which carries the
 // interface version (TASK_ABI) exactly as the source header wrote it.
-    .fill 11 + pwdNameLen, pwdBase.get(2 + i)      // flags..name
+    .fill 12 + pwdNameLen, pwdBase.get(2 + i)      // flags..libMask hi..name
     .word pwdFixups.size()                          // fixup count (16-bit)
     .word 256 + pwdCodeSize                         // fixup_offset (file offset of the table)
-    .if (17 + pwdNameLen > 255) {
+    .if (18 + pwdNameLen > 255) {
         .error "pwd: header overflow"
     }
-    .fill 255 - (17 + pwdNameLen), 0                // pad up to the version byte
+    .fill 255 - (18 + pwdNameLen), 0                // pad up to the version byte
     .byte pwdBase.get(255) & $ff                     // +255: TASK_ABI (HeaderTail)
     .fill pwdCodeSize, pwdBase.get(256 + i)         // code body
     .for (var f = 0; f < pwdFixups.size(); f++) {

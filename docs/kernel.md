@@ -2197,25 +2197,25 @@ Parse a task binary header. Validates magic `"GO"` (bytes $47 $4F), then extract
 | | |
 |---|---|
 | **Input** | `kPtr`/`kPtr+1` = header address |
-| **Output** | C=0: `kArg`/`kArg+1` = origin, `kArg+2`/`kArg+3` = code size, `kArg+4` = flags, `kArg+5` = data size, `kArg+6` = ZP base, `kArg+7` = ZP len, `dlFixCountLo`/`dlFixCountHi` = fixup count, `dlLibMask`/`dlLibMaskHi` = the task's 16-bit `libMask`, `dlFlags` = flags copy. Name null-terminated at `(dataPtr)`. |
+| **Output** | C=0: `kArg`/`kArg+1` = origin, `kArg+2`/`kArg+3` = code size, `kArg+4` = flags, `kArg+5` = data size, `kArg+6` = ZP base, `kArg+7` = ZP len, `dlFixCountLo`/`dlFixCountHi` = fixup count, `dlLibMask`/`dlLibMaskHi`/`dlLibMaskTop` = the task's 24-bit `libMask`, `dlFlags` = flags copy. Name null-terminated at `(dataPtr)`. |
 | | C=1: `kArg` = 1 (bad magic or bad `fixup_offset`) or 2 (not relocatable) |
 | **Clobbers** | A, X, Y, `srcPtr` |
 
 Header layout (256-byte paged header; offsets from `kPtr`):
 
-| +0/+1 | +2 | +3/+4 | +5/+6 | +7 | +8 | +9 | +10/+11 | +12 | +13.. |
+| +0/+1 | +2 | +3/+4 | +5/+6 | +7 | +8 | +9 | +10..+12 | +13 | +14.. |
 |---|---|---|---|---|---|---|---|---|---|
-| Magic "GO" | Flags | Origin LE | Code size LE | Data size | ZP base | ZP len | libMask LE | Name len N | Name (N bytes), then the fixup trailer, then zero padding |
+| Magic "GO" | Flags | Origin LE | Code size LE | Data size | ZP base | ZP len | libMask 24-bit LE | Name len N | Name (N bytes), then the fixup trailer, then zero padding |
 
 The header page is exactly 256 bytes; the code body starts at file offset 256
 and is loaded to a pool page address (relocatable path).
 
-**Fixup trailer** — at `+13+N`:
+**Fixup trailer** — at `+14+N`:
 
 | Offset | Field |
 |---|---|
-| `+13+N` | fixup_count (16-bit LE) |
-| `+15+N` | fixup_offset (16-bit LE) — the table's own file offset, validated by the parser as `256 + code_size` (error 1 otherwise) |
+| `+14+N` | fixup_count (16-bit LE) |
+| `+16+N` | fixup_offset (16-bit LE) — the table's own file offset, validated by the parser as `256 + code_size` (error 1 otherwise) |
 | … | zero padding up to byte 254 |
 | `+255` | `TASK_ABI` — the interface version the binary was built for (`HDR_ABI`, written by `HeaderTail`). The parser checks it first and refuses any other value with **error 14** |
 
@@ -2227,7 +2227,7 @@ lives at the addresses it was built against. A library is refused the same way (
 then sees `could not load <name>`). **Bump `TASK_ABI` whenever a published address or a
 call's contract changes**, and rebuild every binary.
 
-The +10/+11 field is not a size: it is the 16-bit `libMask` (see
+The +10..+12 field is not a size: it is the 24-bit `libMask` (see
 [dynamic-libraries.md](dynamic-libraries.md)). Program RAM is a runtime-sized
 `kMalloc` block requested with `KF_MALLOC_RAM`, not a fixed header region.
 
@@ -2305,9 +2305,9 @@ Internal helpers (`dynParseHeader`, `allocFromPool`, `freeFromPool`, `resAddReco
 | **Interrupts** | Runs internally with SEI (protects scratchBuf); **returns with interrupts enabled on every path** (CLI before every RTS) |
 
 Binary header format (see `dynParseHeader`):
-| +0/+1 | +2 | +3/+4 | +5/+6 | +7 | +8 | +9 | +10/+11 | +12 | +13.. |
+| +0/+1 | +2 | +3/+4 | +5/+6 | +7 | +8 | +9 | +10..+12 | +13 | +14.. |
 |---|---|---|---|---|---|---|---|---|---|
-| Magic "GO" | Flags | Origin LE | Code size LE | Data sz | ZP base | ZP len | libMask LE | Name len N | Name + fixup trailer, zero-padded to 256 |
+| Magic "GO" | Flags | Origin LE | Code size LE | Data sz | ZP base | ZP len | libMask 24-bit LE | Name len N | Name + fixup trailer, zero-padded to 256 |
 
 Header constants live in **`src/kernel/task-header.inc`**, imported by both
 builds: `HDR_MAGIC` (`$4F47` — the bytes `$47 'G'` then `$4F 'O'`,

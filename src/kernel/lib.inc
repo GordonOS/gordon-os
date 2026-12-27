@@ -24,7 +24,8 @@
 // --- loader-local scratch (dlLibId survives dlLoadCore's clobbers) ---
 dlLibId:    .byte 0          // lib id stash
 dlLibMask:  .byte 0          // libMask lo (spawn refcount loop)
-dlLibMaskHi:.byte 0          // libMask hi
+dlLibMaskHi:.byte 0          // libMask mid
+dlLibMaskTop: .byte 0        // libMask top (ids 16-23)
 dlLibTmp:   .byte 0          // entry count / mask-byte scratch
 
 // --- libTrap -- initial value for eager jump entries (fail-safe) ---

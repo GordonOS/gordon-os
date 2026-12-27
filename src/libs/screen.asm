@@ -28,7 +28,8 @@ screenLibBinStart:
     .word screenLibEnd - screenLibCode // +5: code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len (libs: none)
     .word 0                      // +10: reserved (libs consume no libMask)
-    .byte screenLibNameEnd - screenLibName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte screenLibNameEnd - screenLibName  // +13: name len
 screenLibName:
     .text "screen"
 screenLibNameEnd:
