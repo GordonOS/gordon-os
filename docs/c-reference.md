@@ -316,7 +316,7 @@ availability summary.
 | `<string.h>` | `memcpy`, `memmove`, `memset`, `memcmp`, `strcpy`, `strncpy`, `strcat`, `strncat`, `strcmp`, `strncmp`, `strlen`, `strchr`, `strrchr`, `strstr` and related functions |
 | `<ctype.h>` | `isdigit`, `isalpha`, `isalnum`, `isupper`, `islower`, `isspace`, `toupper`, `tolower` and the rest |
 | `<stdlib.h>` | `atoi` and `atol` (GordonOS hand-written 32-bit parser), `strtol`, `strtoul`, `rand`, `srand`, `qsort`, `bsearch`, `labs`, `abs`; `malloc`/`free` are the GordonOS page allocator (`kMalloc`/`kFree`) through the shared `stdio.lib` |
-| `<stdio.h>` | `printf` and `puts` (the shared `stdio.lib` entries), `sprintf`, `snprintf`, `vsnprintf`, `vsprintf` (GordonOS hand-written 6502 formatters), `putchar`, `fputc`, `fputs`, `fwrite`, `fgets`, `getchar`, `fgetc`; `stdin`/`stdout` use the runtime `_read`/`_write` hooks; `fopen(name, "r"|"r+")` and the read/write stream families are wired to the REU filesystem through `fsread.lib`/`fswrite.lib`, and `<gosstdio.h>` adds `fopen_sized(name, size)` (see [C file streams in c.md](c.md#c-file-streams-over-the-reu-filesystem)) |
+| `<stdio.h>` | `printf` and `puts` (the shared `stdio.lib` entries), `sprintf`, `snprintf`, `vsnprintf`, `vsprintf` (GordonOS hand-written 6502 formatters), `putchar`, `fputc`, `fputs`, `fwrite`, `fgets`, `getchar`, `fgetc`; `stdin`/`stdout` use the runtime `_read`/`_write` hooks; `fopen(name, "r"|"r+")` and the read/write stream families are wired to the REU filesystem through `fsread.lib`/`fswrite.lib`, and `<gosstdio.h>` adds `fopen_sized(name, size)`, `fopen_sized_rw(name, size)`, `fopen_sized_append(name, size, used)` and `fopen_sized_append_rw(name, size, used)` (see [C file streams in c.md](c.md#c-file-streams-over-the-reu-filesystem)) |
 | `<stdarg.h>` | `va_list`, `va_start`, `va_arg`, `va_end` for variadic functions |
 | `<stddef.h>`, `<stdint.h>`, `<limits.h>` | sizes, fixed-width integer typedefs and integer limits |
 | `<stdbool.h>` | `bool`/`true`/`false` as `unsigned char`/`0`/`1` |
@@ -329,9 +329,10 @@ Not provided or not connected:
   and `fopen(name, "r+")`, plus direct `open(..., O_RDONLY|O_WRONLY|O_RDWR)`, are
   connected through `fsread.lib`/`fswrite.lib` for flat 1-11 character names. `"w"`,
   `"w+"`, `"a"` and `"a+"` are rejected (`EINVAL`); the REU FS has fixed-size files with
-  no resize. `<gosstdio.h>` provides `fopen_sized(name, size)` to create a zero-filled
-  fixed-size file for writing (all-or-nothing writes within capacity). Use `kReu*` for
-  paths and mutations. `stdin`/`stdout` are the keyboard and screen hooks.
+  no resize. `<gosstdio.h>` provides `fopen_sized`/`fopen_sized_rw` for a new
+  fixed-size file and `fopen_sized_append`/`fopen_sized_append_rw` for fixed-capacity
+  append with an explicit logical length (all-or-nothing writes within capacity). Use
+  `kReu*` for paths and mutations. `stdin`/`stdout` are the keyboard and screen hooks.
 - cc65's C64-target headers (`c64.h`, `conio.h`, `cbm.h`, `joystick.h`, `mouse.h`, ...)
   belong to cc65's own C64 runtime and are not used by GordonOS tasks; use the
   `k*` bindings instead.
@@ -1529,9 +1530,10 @@ bodies carry real high-byte fixups.
 - Do not recurse deeply or keep large arrays on the stack.
 - Do not rely on `volatile` for hardware ordering or obscure side effects; cc65 mostly
   ignores it.
-- Do not call `fopen` with `"w"`/`"w+"`/`"a"`/`"a+"` or path names; use `fopen_sized` for
-  a new fixed-size file, `fopen(..., "r+")` for in-place updates within its size, and
-  `kReu*`/`kDir*` for paths and mutations.
+- Do not call `fopen` with `"w"`/`"w+"`/`"a"`/`"a+"` or path names; use
+  `fopen_sized`/`fopen_sized_rw` for a new fixed-size file, `fopen(..., "r+")` for
+  in-place updates within its size, `fopen_sized_append`/`_rw` for fixed-capacity append
+  with an explicit logical length, and `kReu*`/`kDir*` for paths and mutations.
 - Do not use `realloc` or cc65's `__heap*` helpers with the GordonOS page allocator; use `malloc`/`free`/`kMalloc`/`kFree` (and copy/free for growth).
 - Do not use cc65 C64-target headers (`c64.h`, `conio.h`, `cbm.h`, ...); use GordonOS
   bindings.
@@ -1823,7 +1825,7 @@ KERNAL file streams.
 | `char *gets (char *s);` | Read a line without a size bound. **Avoid**; use `fgets` with a buffer size. |
 | `int fprintf (FILE *f, const char *fmt, ...);` / `int vfprintf (FILE *f, const char *fmt, va_list ap);` / `int vprintf (const char *fmt, va_list ap);` | cc65's stream formatter functions in `gos.lib`; they are not the small GordonOS formatter. Prefer `printf`/`sprintf` in a task. |
 | `int scanf (const char *fmt, ...);` / `int fscanf (...)`; / `int sscanf (const char *s, const char *fmt, ...);` / `vscanf` / `vfscanf` / `vsscanf` | cc65's scanner family in `gos.lib`; `sscanf` scans memory, the others scan streams/`stdin` (`_read`). They are not needed for the line-editor model; `fgets` plus `strtol`/`sscanf` on the buffer is easier to control. |
-| `FILE *fopen (const char *name, const char *mode);` / `FILE *freopen (...)`; / `FILE *fdopen (int fd, const char *mode);` / `int fileno (FILE *f);` / `int fclose (FILE *f);` | `fopen(name, "r")` and `fopen(name, "r+")` and `fclose` are connected to the REU filesystem for flat 1-11 character names; `"w"`/`"w+"`/`"a"`/`"a+"` return `NULL` with `errno = EINVAL`. At most five files (fds 3..7) are open per task. For a new fixed-size file use `FILE *fopen_sized(const char *name, unsigned size)` from `<gosstdio.h>` (write-only; `EEXIST`/`EINVAL`/`ENOSPC`); `freopen`/`fdopen`/`fileno` are not adapted. |
+| `FILE *fopen (const char *name, const char *mode);` / `FILE *freopen (...)`; / `FILE *fdopen (int fd, const char *mode);` / `int fileno (FILE *f);` / `int fclose (FILE *f);` | `fopen(name, "r")` and `fopen(name, "r+")` and `fclose` are connected to the REU filesystem for flat 1-11 character names; `"w"`/`"w+"`/`"a"`/`"a+"` return `NULL` with `errno = EINVAL`. At most five files (fds 3..7) are open per task. For a new fixed-size file use `<gosstdio.h>`: `fopen_sized(name, size)` (write-only), `fopen_sized_rw(name, size)` (read+write), or `fopen_sized_append(name, size, used)` / `fopen_sized_append_rw(name, size, used)` (fixed-capacity append with explicit logical length; `EEXIST`/`EINVAL`/`ENOSPC`); `freopen`/`fdopen`/`fileno` are not adapted. |
 | `size_t fread (void *buf, size_t size, size_t count, FILE *f);` / `int fseek (...)`; / `long ftell (FILE *f);` / `void rewind (FILE *f);` / `int fgetpos (...)`; / `int fsetpos (...);` | Read/write file-stream operations over `fsread.lib`/`fswrite.lib`; `fseek` tracks a 16-bit position (0..65535), reads are EOF-clamped and writes are bounded by the fixed size (`ENOSPC` all-or-nothing). Writes through a read-only fd fail with `EBADF`. |
 | `void clearerr (FILE *f);` / `int feof (FILE *f);` / `int ferror (FILE *f);` / `int fflush (FILE *f);` | Stream status functions; only meaningful for a `FILE` from the cc65 stream layer. |
 | `int remove (const char *name);` / `int rename (const char *old, const char *new);` | cc65's file-system hooks, not yet connected to the REU FS. Use `kReuDelete`/`kReuRename`. |

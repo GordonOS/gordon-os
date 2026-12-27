@@ -207,8 +207,21 @@ expected = [
     "direct_rdwr_close", "sized_create", "sized_write", "sized_capacity",
     "sized_write_more", "sized_close", "sized_reopen", "sized_content",
     "sized_duplicate", "sized_zero", "sized_long_name", "sized_empty_name",
-    "sized_path", "rplus_missing", "direct_create_rejected",
-    "direct_trunc_rejected",
+    "sized_path",
+    "sized_rw_create", "sized_rw_size8", "sized_rw_seek0",
+    "sized_rw_zero_tail", "sized_rw_seek0b", "sized_rw_write",
+    "sized_rw_seek0c", "sized_rw_reread", "sized_rw_close",
+    "sized_rw_persist", "sized_rw_duplicate",
+    "append_create", "append_write_at_used", "append_write_more",
+    "append_close", "append_content", "append_reopen", "append_continue",
+    "append_capacity", "append_close2", "append_persist",
+    "append_used_too_big", "append_size_mismatch",
+    "append_rw_create", "append_rw_write", "append_rw_seek0",
+    "append_rw_read_zero", "append_rw_seek2", "append_rw_read_a",
+    "append_rw_append_anywhere", "append_rw_seek2b", "append_rw_reread",
+    "append_rw_eof", "append_rw_seek_end", "append_rw_close",
+    "append_rw_persist",
+    "rplus_missing", "direct_create_rejected", "direct_trunc_rejected",
 ]
 fail_lines = [l for l in lines if l.startswith("FAIL ")]
 ok_lines = [l[3:] for l in lines if l.startswith("ok ")]
@@ -226,6 +239,15 @@ check("written contents persisted in the virtual file",
 fresh = files.get("fresh", {}).get("data", b"")
 check("fresh file has the written prefix and zero tail",
       bytes(fresh) == b"abcde\x00\x00\x00", bytes(fresh))
+check("sized_rw persisted abc and zero tail",
+      bytes(files["rwfresh"]["data"]) == b"abc\x00\x00\x00\x00\x00",
+      bytes(files["rwfresh"]["data"]))
+check("append persisted logical content after two opens",
+      bytes(files["app"]["data"]) ==
+      b"\x00\x00\x00defghi\x00\x00\x00", bytes(files["app"]["data"]))
+check("append_rw persisted ABC at the logical offsets",
+      bytes(files["apprw"]["data"]) ==
+      b"\x00\x00ABC\x00\x00\x00\x00\x00", bytes(files["apprw"]["data"]))
 
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

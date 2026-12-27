@@ -43,6 +43,7 @@ int open(const char *name, int flags, ...)
     }
 
     slot->pos = 0;
+    slot->end = slot->rec.size;
     slot->flags = GOS_FD_OPEN;
     if (mode != O_WRONLY) {
         slot->flags |= GOS_FD_READ;

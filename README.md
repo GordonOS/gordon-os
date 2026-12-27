@@ -732,7 +732,7 @@ describes the source files one by one.
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
 | `reu/` | 2 | the shipped REU images |
-| `src/` | 343 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `src/` | 347 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
 | `tests/` | 164 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 98 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
@@ -770,12 +770,12 @@ gordon-os/
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
 ├── reu/ (2 files)
-├── src/ (343 files)
+├── src/ (347 files)
 │   ├── banners/ (1 file)
 │   ├── batch/ (2 files)
 │   ├── c/ (62 files)
 │   │   └── grchess/ (31 files)
-│   ├── clib/ (46 files)
+│   ├── clib/ (50 files)
 │   │   └── include/ (5 files)
 │   ├── corpus/ (1 file)
 │   ├── kernel/ (52 files)

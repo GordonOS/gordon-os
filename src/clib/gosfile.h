@@ -7,6 +7,7 @@
 #ifndef GOSFILE_H
 #define GOSFILE_H
 
+#include <stdio.h>
 #include <gordonos.h>
 
 #define GOS_FILE_SLOTS   5      /* FOPEN_MAX - 3 (fds 3..7) */
@@ -16,10 +17,12 @@
 #define GOS_FD_OPEN      0x01
 #define GOS_FD_READ      0x02
 #define GOS_FD_WRITE     0x04
+#define GOS_FD_APPEND    0x08
 
 struct gos_file_slot {
     gos_file_record rec;       /* 5-byte FS record */
     unsigned pos;              /* current 16-bit file position */
+    unsigned end;              /* logical end for GOS_FD_APPEND files */
     unsigned char flags;       /* GOS_FD_* */
 };
 
@@ -39,5 +42,10 @@ int __fastcall__ gos_file_write(int fd, const void *buf, unsigned count);
 /* Shared helpers (file_util.c). */
 unsigned char gos_file_name_ok(const char *name);
 unsigned char gos_file_fd_alloc(void);
+
+/* Shared sizing core for the fopen_sized* extension wrappers
+ * (file_sized_util.c). allow_existing is set for append modes. */
+FILE *gos_sized_open(const char *name, unsigned size, unsigned used,
+                     unsigned char flags, unsigned char allow_existing);
 
 #endif

@@ -109,11 +109,16 @@ Out of scope:
 6. **Writes deviate from POSIX explicitly.** `"r+"` opens an existing file
    for in-place read/write within its existing size. `"w"`/`"w+"` and `"a"`/
    `"a+"` are not silently emulated by delete/recreate or whole-file buffering.
-   The explicit sized-create entry point is
-   `FILE *fopen_sized(const char *name, unsigned size)` in `<gosstdio.h>`: it
-   creates a zero-filled write-only file with `kReuCreate` and writes within
-   capacity (all-or-nothing `ENOSPC` past capacity); no truncate/append/resize.
-   Replacing a file with a different size remains an `fswrite`/host workflow.
+   The explicit sized extension in `<gosstdio.h>` is:
+   `fopen_sized(name, size)` (write-only create), `fopen_sized_rw(name, size)`
+   (sized `w+` : zero-filled capacity, read/write; physical size is `size`),
+   and `fopen_sized_append(name, size, used)` / `_rw(name, size, used)`
+   (fixed-capacity append; `used` is the explicit logical end, 0..size; the
+   file is created if absent or opened when its physical size matches; writes
+   append at the logical end, reads/`SEEK_END` use it in `_rw`; reopening must
+   supply the logical length again). Writes are all-or-nothing `ENOSPC` past
+   capacity; no truncate or resize. Replacing a file with a different size
+   remains an `fswrite`/host workflow.
 7. **Error mapping.** Return the cc65-expected `-1`/short counts and set
    `errno`/`__oserror` consistently for missing files, read-only entries,
    invalid names, disabled FS, directory-as-file, no space and capacity/range
@@ -176,7 +181,9 @@ Out of scope:
   equivalent); keep it a GordonOS extension, not a POSIX change.
   Chosen: `FILE *fopen_sized(const char *name, unsigned size)` in
   `<gosstdio.h>` (write-only, zero-filled fixed size 1..65535, `kReuCreate`
-  + resident `kReuFindFile` record + `fdopen`; refuses existing names).
+  + resident `kReuFindFile` record + `fdopen`; refuses existing names), plus
+  `fopen_sized_rw` (`w+`), `fopen_sized_append` and `fopen_sized_append_rw`
+  (fixed-capacity append with an explicit logical length `used`).
 - [x] Implement `_open` for existing files with `O_RDWR`/write modes and
   `O_WRONLY` into the fixed-size record; add `kReuWriteAt`-backed `_write`
   for fd >= 3 with all-or-nothing error/short-count mapping and read-only
@@ -194,11 +201,18 @@ Out of scope:
   capacity error, read-only entry refusal, duplicate/missing/no-space errors,
   re-read written bytes and `LIB_FSWRITE` mask derivation
   (`tests/py65/c_stdio_write_probe.c` / `c_stdio_write.py`).
+- [x] Extended the sized extension with `fopen_sized_rw` (sized `w+`) and
+  `fopen_sized_append`/`fopen_sized_append_rw` (fixed-capacity append with an
+  explicit logical length `used`); reads/SEEK_END use the logical end for
+  append files, append writes always go to the logical end and advance it,
+  and `fopen_sized_append` opens an existing file only when its physical size
+  matches `size`.
 - [x] Verify per-function granularity and task/pool budgets for file-using vs
   file-free C tasks; no existing task may grow a library mask or page
-  footprint. (`fopen_sized` + `fwrite` write-only task derives only
-  `LIB_FSWRITE`; `"r+"` + read derives both; write-free read-only task stays
-  `LIB_FSREAD` only; the 29 existing tasks keep their Phase 1 sizes/masks.)
+  footprint. (`fopen_sized`/`fopen_sized_append` + `fwrite` write-only task
+  derives only `LIB_FSWRITE`; `fopen_sized_rw`/`fopen_sized_append_rw` and
+  `"r+"` + read derive both; write-free read-only task stays `LIB_FSREAD`
+  only; the 29 existing tasks keep their Phase 1 sizes/masks.)
 
 ## Phase 3 -- Mutations, directories and paths (optional extension)
 

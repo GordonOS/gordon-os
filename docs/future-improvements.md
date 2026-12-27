@@ -680,9 +680,11 @@ Low-risk additions that do not touch the OS kernel.
 **Status:** Phases 1-2 are implemented in `src/clib` and documented in
 [c.md](c.md): read-only flat stdio over `fsread.lib`, in-place `"r+"` and
 direct `O_WRONLY`/`O_RDWR` writes within an existing size over `fswrite.lib`,
-and the fixed-size create extension `fopen_sized(name, size)` in
-`<gosstdio.h>`. POSIX `"w"`/`"w+"`/`"a"`/`"a+"` remain explicitly rejected;
-the path/mutation/directory phase below remains future work.
+and the fixed-size create extensions in `<gosstdio.h>`: `fopen_sized`,
+`fopen_sized_rw` (sized `w+`) and `fopen_sized_append`/`_rw` (fixed-capacity
+append with an explicit logical length). POSIX `"w"`/`"w+"`/`"a"`/`"a+"`
+through `fopen` remain explicitly rejected; the path/mutation/directory phase
+below remains future work.
 
 **Effort:** Medium for read-only; larger for writable streams. Task-local C runtime
 work only — no kernel, syscall, ABI or REU-filesystem format change.

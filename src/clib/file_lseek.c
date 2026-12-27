@@ -29,7 +29,11 @@ long __fastcall__ lseek(int fd, long offset, int whence)
     } else if (whence == SEEK_CUR) {
         base = (long)slot->pos;
     } else if (whence == SEEK_END) {
-        base = (long)slot->rec.size;
+        if (slot->flags & GOS_FD_APPEND) {
+            base = (long)slot->end;
+        } else {
+            base = (long)slot->rec.size;
+        }
     } else {
         _seterrno(EINVAL);
         return -1L;

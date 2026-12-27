@@ -22,10 +22,17 @@ int __fastcall__ gos_file_read(int fd, void *buf, unsigned count)
     if (count == 0) {
         return 0;
     }
-    if (slot->pos >= slot->rec.size) {
-        return 0;                   /* EOF */
+    if (slot->flags & GOS_FD_APPEND) {
+        if (slot->pos >= slot->end) {
+            return 0;               /* EOF at the logical append end */
+        }
+        remaining = (unsigned)slot->end - slot->pos;
+    } else {
+        if (slot->pos >= slot->rec.size) {
+            return 0;               /* EOF */
+        }
+        remaining = (unsigned)slot->rec.size - slot->pos;
     }
-    remaining = (unsigned)slot->rec.size - slot->pos;
     if (count > remaining) {
         count = remaining;
     }
