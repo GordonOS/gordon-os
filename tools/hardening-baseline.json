@@ -572,10 +572,10 @@
       "live_pages": 30
     },
     "cgets": {
-      "binary_bytes": 1408,
-      "code_bytes": 956,
+      "binary_bytes": 1491,
+      "code_bytes": 1019,
       "code_pages": 4,
-      "fixups": 97,
+      "fixups": 107,
       "live_pages": 11
     },
     "cgfx": {
@@ -755,9 +755,9 @@
     }
   },
   "c_totals": {
-    "binary_bytes": 102721,
-    "code_bytes": 82745,
-    "fixups": 6247,
+    "binary_bytes": 102804,
+    "code_bytes": 82808,
+    "fixups": 6257,
     "task_count": 29
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",

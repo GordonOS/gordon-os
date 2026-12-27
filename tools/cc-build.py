@@ -150,7 +150,16 @@ CC65_TARGET_LIB = "gos.lib"
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.s", "gosdata.s", "errno.c", "write.s",
              "read.s", "waitkey.s", "fsres.s", "fmtvars.s",
              "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s", "sem.s", "math.c",
-             "fp_ftoa.c"]
+             "fp_ftoa.c",
+             "file_dispatch.c", "file_state.c", "file_util.c", "file_open.c",
+             "file_close.c", "file_lseek.c", "file_read.c", "file_write.c",
+             "file_sized_util.c", "file_sized.c", "file_sized_rw.c",
+             "file_sized_append.c", "file_sized_append_rw.c",
+             "file_path_util.c", "file_open_path.c", "file_fopen_path.c",
+             "file_sized_path_util.c", "file_sized_path.c",
+             "file_sized_rw_path.c", "file_sized_append_path.c",
+             "file_sized_append_rw_path.c", "file_remove.c", "file_rename.c",
+             "file_mkdir.c", "file_rmdir.c", "file_chdir.c", "file_getcwd.c"]
 FIXED_ZP_SRCS = ("zeropage.s", "fmtvars.s")
 
 # Fixed ZP claims live in $02-$EF (the per-task window's addressable range).

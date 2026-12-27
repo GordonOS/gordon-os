@@ -12,7 +12,9 @@
 .import _gos_kPrintChar
 .import _gos_to_ascii
 .import ldaxysp, incsp2
-.importzp tmp1, tmp2, tmp3, tmp4, ptr1
+.importzp tmp1, tmp2, tmp3, tmp4, ptr1, c_sp
+.import _gos_file_read_vec
+.import ___directerrno
 
 .export _read
 
@@ -98,7 +100,17 @@ rdReturnFull:
     rts
 
 ; int __fastcall__ read (int fd, void *buf, unsigned count)
+; fd >= 3 is a file fd: tail-jump to the handler vector _open installed.
 _read:
+    pha                         ; preserve count lo while checking fd
+    ldy #$02
+    lda (c_sp),y                ; fd low byte
+    cmp #$03
+    bcs rdFileEntry
+    iny
+    lda (c_sp),y                ; fd high byte must be zero for console fds
+    bne rdFileEntry
+    pla
     sta tmp1                    ; count lo
     stx tmp2                    ; count hi
     ldy #$01
@@ -153,3 +165,18 @@ rdDone:
     lda tmp3
     ldx tmp4
     rts
+
+rdFileEntry:
+    pla                         ; restore count lo; X count hi is untouched
+    pha                         ; keep count lo across the vector check
+    lda _gos_file_read_vec
+    ora _gos_file_read_vec+1
+    beq rdBadEntry
+    pla
+    jmp (_gos_file_read_vec)
+rdBadEntry:
+    pla                         ; discard saved count lo
+    jsr incsp2                  ; drop buf
+    jsr incsp2                  ; drop fd
+    lda #$10                    ; EBADF
+    jmp ___directerrno
