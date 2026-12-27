@@ -40,15 +40,14 @@ taskSleepTicks:
 //  is an ABI change. The per-task arrays above must therefore keep their TOTAL: they are
 //  KVAR_TASK_ARRAYS long, sized for KVAR_SLOT_ALLOWANCE slots, and this pad gives back
 //  whatever a smaller MAX_TASKS leaves over, so the band stands still. It is a BAND
-//  SPARE (32B at MAX_TASKS = 20, $E1C8): code or data may live here in place, and with
-//  bandSpareE1E8 after it the run is 55B in one piece -- but its size follows
+//  SPARE (32B at MAX_TASKS = 20, $E1C8): code or data may live here in place.
+//  With the tail below it the run is 55B in one piece -- but its size follows
 //  MAX_TASKS, so whatever lives here must move before the slot count is raised.
 .const KVAR_TASK_ARRAYS    = 8     // the per-task arrays from screenLockKPtrLo to taskSleepTicks
 .const KVAR_SLOT_ALLOWANCE = 24    // the slot count the band's addresses were laid out for
 .assert "the band's per-task arrays fit its slot allowance", (MAX_TASKS <= KVAR_SLOT_ALLOWANCE) ? 1 : 0, 1
-//  Task lookup tables moved into the band spare for ABI v10 (24 libraries start
-//  their low block at $186F). They fit the 40 bytes the old taskSleepPad and the
-//  first 8 bytes of the spare gave back; 15 bytes remain below kbFocus.
+//  Task lookup tables occupy 40 bytes of the band spare so the 24-library low
+//  block can start at $186F; bandSpareE1F0 is the remaining 15 bytes below kbFocus.
 taskLo:
     .fill MAX_TASKS, 0
 taskHi:

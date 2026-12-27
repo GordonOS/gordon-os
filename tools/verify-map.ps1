@@ -152,7 +152,7 @@ Check 'sprite warm reset   :' (Occupied 0x529e 0x52bf) 'warmSpriteReset is 34B i
 #  an ideal tenant for a free run" trade warmBootReset uses. main.asm asserts
 #  both ends. The tail sits above the sprite API and below dlEvMaybeSelf.
 $hit = @($runs | Where-Object { $_.Range -eq '186B-186E' })
-Check 'pocket 186B-186E :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes (printGlyphAt fills $1844 up to here, below taskLo at $186F)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'pocket 186B-186E :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes (printGlyphAt fills $1844 up to here, below libStartPage at $186F)' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq 'CA8B-CA8B' })
 Check 'printGlyphAt tail :' ($hit.Count -eq 1 -and $hit[0].Size -eq 1) ('{0} byte left after printGlyphAt''s tail ($CA6B-$CA8A), before dlEvMaybeSelf' -f ($hit | ForEach-Object { $_.Size }))
 #  The core headroom run (pinned below) is the kernel core's only spare space: it

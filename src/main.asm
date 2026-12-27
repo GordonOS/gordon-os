@@ -53,7 +53,7 @@
 //                            keyboard.inc, string.inc, semaphore.inc,
 //                            screen-lock.inc, task-util.inc,
 //                            screen-mgmt.inc, gfx.inc ($F063)
-//    tasks/tasks.inc      -- taskLo/Hi tables, known task registry, flags, data sizes
+//    kernel/kernel-vars.inc -- kernel vars; taskLo/taskHi live in its $E1C8 band spare
 //    kernel/reu.inc       -- REU DMA routines ($5CA6)
 //    kernel/math.inc      -- mul16, div16, random
 //
@@ -519,10 +519,10 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: slot count is eight (the hardware maximum)", SPRITE_SLOT_COUNT, 8
 .assert "sprite: enable mask is $FF at eight slots", SPR_ENABLE_MASK, $FF
 //  The relocated routines must fit their reserved runs -- $1CBF is the last byte
-//  before spriteFrame ($1CC0), and the spawnCore piece's ceiling is taskLo
+//  before spriteFrame ($1CC0), and the spawnCore piece's ceiling is libStartPage
 //  ($186F). The sprite gate is in the loader band; see sprite.inc.
 .assert "sprite: moved sysExit fits below spriteFrame ($1CC0)", (sysExitMovedEnd <= $1CC0) ? 1 : 0, 1
-.assert "sprite: moved spawnCore piece fits below taskLo ($186F)", (spawnPieceEnd <= $186F) ? 1 : 0, 1
+.assert "sprite: moved spawnCore piece fits below libStartPage ($186F)", (spawnPieceEnd <= $186F) ? 1 : 0, 1
 // --- sprite: task-facing ABI, mirrored in jumptable.inc ---
 .assert "jumptable.inc alias: kSpriteSheet moved", kSpriteSheet, $CDDE
 .assert "jumptable.inc alias: kSpriteFrame moved", kSpriteFrame, $CDE1
@@ -1205,8 +1205,8 @@ libNameDir:     .text "dir.lib"; .byte 0
 .assert "blitGlyphFb fits its pocket (char-shadow is $CE00)", (blitGlyphFbEnd <= $CE00) ? 1 : 0, 1
 //  printGlyphAt is one routine in two runs: the prologue is too big for the
 //  larger pocket, so its tail is a `jmp` away. Neither half may cross the block
-//  that follows its run (taskLo, then the pinned dyn tables).
-.assert "printGlyphAt fits the $1844 pocket (taskLo is $186F)", (printGlyphAtEnd <= $186F) ? 1 : 0, 1
+//  that follows its run (libStartPage, then the library tables).
+.assert "printGlyphAt fits the $1844 pocket (libStartPage is $186F)", (printGlyphAtEnd <= $186F) ? 1 : 0, 1
 .assert "printGlyphAt's tail fits the $CA6B pocket (pinned dyn tables at $CA8C)", (printGlyphAtTailEnd <= $CA8C) ? 1 : 0, 1
 .assert "gfxSurfPrep fits the $CA62 pocket", (gfxSurfPrepEnd <= $CA6B) ? 1 : 0, 1
 .assert "gfxSurfPrep's tail fits the $FFE9 pocket (17B, above kLibHold)", (gfxSurfPrepTailEnd <= $FFFA) ? 1 : 0, 1
@@ -1227,14 +1227,14 @@ libNameDir:     .text "dir.lib"; .byte 0
 .assert "lib: libHold fits the $1D16 pocket", (libHoldEnd <= $1D40) ? 1 : 0, 1
 .assert "lib: kLibHold entry stub moved", kLibHold, $FFE6
 //  The warm-reboot reset lives at $181D, in the run between spawnCore's
-//  relocated first half and taskLo ($186F) -- the `sprite.lib` name string
+//  relocated first half and libStartPage ($186F) -- the `sprite.lib` name string
 //  follows it at $1839. Same `.pc` caveat as
 //  kLibHold -- lib-hold.inc's `.pc = $1D16` resets the counter again. WARNING: It must
 //  NOT move into the core's growth headroom: that pocket has to stay free for
 //  the core band to grow into.
 .import source "kernel/warm-boot-reset.inc"
 
-.assert "lib: warmBootReset fits below taskLo ($186F)", (warmResetEnd <= $186F) ? 1 : 0, 1
+.assert "lib: warmBootReset fits below libStartPage ($186F)", (warmResetEnd <= $186F) ? 1 : 0, 1
 .assert "lib: warmBootReset leaves the core its headroom", (warmResetEnd <= $181D+$23) ? 1 : 0, 1
 
 // ==========================================
@@ -1252,7 +1252,7 @@ libNameDir:     .text "dir.lib"; .byte 0
 libNameSprite:  .text "sprite.lib"; .byte 0
 .label libNameSpriteEnd = *
 
-.assert "sprite lib name fits below taskLo ($186F)", (libNameSpriteEnd <= $186F) ? 1 : 0, 1
+.assert "sprite lib name fits below libStartPage ($186F)", (libNameSpriteEnd <= $186F) ? 1 : 0, 1
 
 // ==========================================
 //  mouse.lib -- name string

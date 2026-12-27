@@ -37,7 +37,7 @@
 //  clobbers X, hence the stack around the call.
 //
 //  Placed in the run at $181D-$1843, between spawnCore's relocated first half
-//  and taskLo ($186F) -- the reset's 28B plus `sprite.lib`'s name string, which
+//  and libStartPage ($186F) -- the reset's 28B plus `sprite.lib`'s name string, which
 //  fills the run exactly ($1844-$186E stays free). It is reached by a single
 //  re-pointed `jmp`, so it can live anywhere -- which is exactly why it lives
 //  here: the kernel core's own band is left to the changes that have nowhere

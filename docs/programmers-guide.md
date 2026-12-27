@@ -3411,7 +3411,7 @@ which covers a ten-cell field. Reading `$D012` and `frameCount` is free. See
 |---|---|
 | `architecture.md` | Understanding the kernel internals |
 | `src/kernel.inc` | Changing `MAX_TASKS`, timer frequency, ZP layout |
-| `src/tasks.inc` | Adding/removing compile-time tasks |
+| `src/tasks/kernel-data.inc` | Published kernel addresses aliased by assembly tasks |
 | `src/syscall.inc` | Adding new syscalls |
 | `src/scheduler.inc` | Modifying scheduling algorithm |
 | `src/init.inc` | Changing boot sequence, memory config |

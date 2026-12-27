@@ -73,7 +73,7 @@ GordonOS is a round-robin preemptive multitasking kernel running on bare metal (
 | `kernel/reu.inc` | REU DMA transfer routines |
 | `kernel/reu-fs.inc` | REU filesystem (format, dir, save, load, delete, find/dma helpers) |
 | `kernel/math.inc` | mul16, div16, random, byteToHex, byteToDec |
-| `tasks/tasks.inc` | Task lookup tables (`taskLo`/`taskHi`, populated at runtime) |
+| `kernel/kernel-vars.inc` | Kernel band variables and spare pockets, including the task lookup tables (`taskLo`/`taskHi` in the `$E1C8` band spare, populated at runtime) |
 | `tasks/boot.inc` | Boot task — seeds REU char shadows (dead data), `kDynLoad`s `shell.tsk` with startup args `runbatch boot` (the first shell executes `boot.bat` once), exits |
 | `tasks/dynamic/shell.inc` | Interactive shell body — allocates own screen, prints `shell [x]`, REPL; dispatches 12 built-in words (`help`/`cls`/`run`/`view`/`exit`/`fsinfo`/`print`/`runbatch`/`pool`/`ver`/`me`/`wait`); any other word falls through to the REU FS as `<word>.com`; its printed text is the REU file `shell.msg` (`assets/ui/shell-msgs.txt`, `tools/gen-shell-msgs.py`), with the filesystem-failure messages kept in the task; wrapped by `dynamic/shell.asm` |
 | `tasks/cmd/ps.asm` | `ps` command — lists the running tasks (id, priority, name, state, pool size, `shared`/`swp`) |

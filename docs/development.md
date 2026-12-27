@@ -377,7 +377,7 @@ them.
 
 | You changed | Rebuild |
 |---|---|
-| a kernel source (`src/main.asm`, `src/kernel/*.inc`, `src/tasks/boot.inc`, `src/tasks/tasks.inc`) | `VS64: Build` |
+| a kernel source (`src/main.asm`, `src/kernel/*.inc`, `src/tasks/boot.inc`, `src/tasks/kernel-data.inc`) | `VS64: Build` |
 | a **new** `.inc` for the kernel | add it to `project-config.json` → `sources` first, then `VS64: Build` |
 | a task or library source, or **`tools/tasks.json`** | `Build dynamic tasks` then `Build REU` (**`Build dynamic tasks + REU`**) — no kernel rebuild |
 | a C source (`src/c/*.c`) or runtime/binding (`src/clib/*`, `gos.spec`, regenerate with `gen-clib.py`) | `python tools/cc-build.py` (or `Build dynamic tasks`), then `Build REU` — no kernel rebuild |
@@ -1214,7 +1214,7 @@ gordon-os/
 │   │   ├── spr-install.inc Hand a task's sprite state over with the display
 │   │   └── text-blit.inc  Bitmap glyph blitter (blitChar)
 │   └── tasks/
-│       ├── tasks.inc      taskLo/Hi lookup tables
+│       ├── tasks.inc      empty placeholder (taskLo/Hi live in kernel-vars.inc)
 │       ├── kernel-data.inc Shared kernel-data aliases for task binaries
 │       ├── sprite-shadow.inc Shared sprite shadow macros (sprOn/sprColour/...)
 │       ├── boot.inc       Boot task (kDynLoad the shell from the REU FS)

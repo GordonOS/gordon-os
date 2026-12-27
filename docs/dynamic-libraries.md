@@ -38,6 +38,12 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `dir.lib` | 15 | 9 | lazy | `kDirResolve` / `kDirMkdir` / `kDirRmdir` / `kDirGetCwd` / `kDirSetCwd` / `kDirSplit` / `kDirOpenPath` / `kDirCreatePath` / `kDirRenamePath` — directory/path helpers and the per-task cwd slot ([lib-dir.md](lib-dir.md)) | directory-aware commands |
 | `stdio.lib` | <!-- BEGIN GENERATED:stdio.lib_id -->14<!-- END GENERATED:stdio.lib_id --> | <!-- BEGIN GENERATED:stdio.entries -->8<!-- END GENERATED:stdio.entries --> | lazy | `kCrtPrintf` / `kCrtPuts` / `kCrtMalloc` / `kCrtFree` / `kCrtToScreen` / `kCrtToAscii` / `kCrtSys` / `kCrtScrCommon` — the shared C runtime's output, heap, charset and helper entries, over the resident kernel calls with the fixed `CRT_ZP` state ([lib-stdio.md](lib-stdio.md)) | C tasks using `printf`, `puts`, `malloc`, `free`, `gos_to_screen`, `gos_to_ascii`, `gos_sys` or the screen-name helpers; lazy, with the output state in each task's own `CRT_ZP` window |
 
+> **Ids 16-23 are reserved descriptor slots (ABI v10).** The library id space is
+> 24 wide (`MAX_LIBS = 24`); the 16 shipped libraries occupy ids 0-15 and the
+> remaining eight descriptors have zero entries, are lazy, and share the
+> `"r.lib"` placeholder name. A future new library takes one of those ids; the
+> call-index limit below is what constrains adding public calls.
+
 > **`ipc.lib` is the first library that is mostly *state* rather than code.**
 > Its four channel rings live in the library's own data, and a library's data is
 > **one copy shared by every task that declares the lib** — the same property
@@ -59,15 +65,16 @@ declared except these", so the pages go back at once instead of at exit:
     jsr kLibHold            ; and release everything else I declared
 ```
 
-It **clears the kept bits in the task's stored 16-bit declaration mask**
-(`dynTaskLibMaskLo/Hi`), runs the loader's own release path (`dlLibRelease`) — which
+It **clears the kept bits in the task's stored 24-bit declaration mask**
+(`dynTaskLibMaskLo/Hi/Top`), runs the loader's own release path (`dlLibRelease`) — which
 walks the mask *stored in the dyn slot*, decrements each library's refcount and frees
 the pool pages of any that reaches zero — and then stores the kept bit alone as the
-mask ("I hold only these now"). A library another task also declares is safe: the
-refcount simply does not reach zero, so its code and pages stay. There is no
-failure return and no bad value: A is a mask, so every 8-bit value names a set of
-libraries to keep -- bit n is library n, and 0 hands back everything the task
-declared.
+mask ("I hold only these now"). The keep mask in A is still 8 bits: bit n keeps
+library n for ids 0-7, and ids 8-23 are always released (their stored mask bytes are
+cleared too). A library another task also declares is safe: the refcount simply does
+not reach zero, so its code and pages stay. There is no failure return and no bad
+value: A is a mask, so every 8-bit value names a set of libraries to keep -- bit n
+is library n, and 0 hands back everything the task declared.
 
 ⚠️ **A released library stops serving the task.** Keep every library the task
 still calls in the mask -- a task that drives sprites every frame has to keep the
@@ -223,12 +230,12 @@ Three families of arrays (all in `main.asm`, pinned by `.assert`s):
 
 | Array | Size | Index | Meaning |
 |---|---|---|---|
-| `libNameLo/Hi` | 16 | lib id | pointer to the `"<name>.lib\0"` kernel string |
-| `libEntryCount` | 16 | lib id | number of exposed calls (call-index base) |
-| `libEager` | 16 | lib id | non-zero → load at spawn; zero → lazy |
-| `libStartPage` | 16 | lib id | `$FF` = not loaded, else first pool page |
-| `libPages` | 16 | lib id | pool pages held |
-| `libRefCount` | 16 | lib id | resident tasks depending on it |
+| `libNameLo/Hi` | 24 | lib id | pointer to the `"<name>.lib\0"` kernel string (shipped names; ids 16-23 share `libNameReserved`) |
+| `libEntryCount` | 24 | lib id | number of exposed calls (call-index base) |
+| `libEager` | 24 | lib id | non-zero → load at spawn; zero → lazy |
+| `libStartPage` | 24 | lib id | `$FF` = not loaded, else first pool page |
+| `libPages` | 24 | lib id | pool pages held |
+| `libRefCount` | 24 | lib id | resident tasks depending on it |
 | `libJumpLo/Hi` | `LIB_CALLS` = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> (×2 arrays = 168 B) | call index | address of the call's jump entry (read-only) |
 | `libColdOp/Lo/Hi` | 3 B | — | what `libFree` writes into a freed entry, chosen by `libPickCold`: `jsr libLazy` (lazy) or `jmp libTrap` (eager) |
 | free call indices | <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> (<!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range -->) | — | the `.fill` after each table: one index costs one byte in each table and moves nothing |
@@ -257,9 +264,9 @@ the `sid.lib` and `ipc.lib` entries went to the free block at `$FF7E`.
 > calls, not libraries. **The load policy is irrelevant to it:**
 > `libEager` only decides whether a library loads at spawn or on its first call,
 > while an index is consumed per **call**, so an eager and a lazy library need one
-> just the same. The library **IDs** are *not* the constraint — `MAX_LIBS = 16`
-> with ids 0–14 used leaves 1 free, so a library can be declared long before its
-> calls fit.
+> just the same. The library **IDs** are *not* the constraint — `MAX_LIBS = 24`
+> with ids 0-15 shipped leaves ids 16-23 reserved and free for new libraries, so
+> a library can be declared long before its calls fit.
 >
 > #### A lazy call needs an entry and a table row, nothing else
 >
@@ -476,11 +483,10 @@ window and must not keep its own persistent state inside `$90-$C5`.
 
 ## 7. Adding a new library
 
-> ⚠️ **Start with §4.** This section is the mechanical recipe, and its step 4
-> allocates an index (`sum(entryCount[0..id-1]) + entry`). Indices 33/34 are
-> reserved for `sid.lib` and their table rows already exist, so a new library
-> takes one of the free indices (§4) — or reuses indices freed by
-> collapsing an existing library's calls into one dispatcher entry.
+> ⚠️ **Start with §4.** This section is the mechanical recipe. A new library can
+> take one of the reserved ids 16-23 (the descriptor slots already exist) and
+> needs call rows in the 11 free indices (§4) — or indices freed by collapsing
+> an existing library's calls into one dispatcher entry.
 
 1. Create `src/libs/<name>.asm` — wrapper + entry table, `.label <name>End`.
    Prefer unique label prefixes (KickAssembler shares one global namespace

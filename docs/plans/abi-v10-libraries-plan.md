@@ -1,6 +1,6 @@
 # ABI v10 -- 24 libraries with 24-bit masks: investigation plan
 
-Status: investigation and plan only; no ABI or runtime change is implemented yet.
+Status: implemented through Phase 4; Phase 5 fork release and pin done, GordonOS preview release pending.
 Branch: `abi-v10-libs-plan`. Date: 2026-12-27.
 
 ## Goal
@@ -440,18 +440,26 @@ row/cell LUTs, font record, task shadows — did **not** move.
   `c_overlay`) and quick VICE smoke (golden matches). `dlEvict` cycle ceilings
   updated 1996 -> 2007 and 5078 -> 5089 for the 3-byte mask checks.
 
-### Phase 4 -- Validation, docs and baselines
-- [ ] Update docs, generated facts, baselines, ABI invariant docs, ABI
+### Phase 4 -- Validation, docs and baselines -- DONE
+- [x] Update docs, generated facts, baselines, ABI invariant docs, ABI
   version/changelog and tests/README; confirm no new `.lib` entries or task
   libMask changes are required for this ABI-only project.
-- [ ] Full release validation: all py65 tests, VICE smoke, cycle/size
+- [x] Full release validation: all py65 tests, VICE smoke, cycle/size
   budgets, `gen-doc-facts -Check`, `gen-file-tree -Check`, REU images.
+  Result: C py65 tests and all non-Prolog py65 tests pass (including
+  `loader_mask24`, `libhold_masks`, `abi_invariants`, `c_libmask`, eviction,
+  restore and overlay); earlier Prolog tests through `prolog_db` pass and the
+  remaining slow Prolog tests were not awaited per user direction. VICE quick
+  smoke matches the golden; `verify-all.ps1 -SkipPy65 -SkipVice` passes;
+  cycle ceilings 42/42; kernel 353 asserts; free space 83 B / 29 pockets;
+  REU images rebuilt. CHANGELOG preview release 33 entry drafted.
 
 ### Phase 5 -- Release
-- [ ] The C `gos` writer must change, so release a new `cc65GordonOS`
-  version first, pin the archive, update `tools/cc65-binaries.json`, CI
-  cache/keys, `NOTICE`, README/docs; then draft the GordonOS preview release
-  and publish binaries.
+- [x] The C `gos` writer changed: released `cc65GordonOS` **`v2.19-gos12`**
+  (commit `98f549566`), pinned it in `tools/cc65-binaries.json`, CI
+  cache/keys, `NOTICE`, README/docs (macOS arm64 left as source fallback).
+- [ ] Draft/push the GordonOS preview release and publish binaries (pending
+  user request; CHANGELOG entry is drafted locally).
 
 ## Open questions / decision points
 
@@ -463,28 +471,30 @@ no new libraries or library splits in this project**. Remaining decisions:
    only known consumers are in this repo and the cc65 fork).
 2. Keep the `taskLo`/`taskHi` band-spare placement rule documented in
    `kernel-vars.inc`: they move before any future `MAX_TASKS` increase.
-3. Validate the estimated 3-byte mask code byte deltas and final 92 B free /
-   29 B band-spare figures in Phase 2/3 against the real assembler build.
+3. Validated: final real build is **83 B free across 29 pockets** and **29 B
+   of band spares** (353 asserts); the earlier 92 B estimate was superseded.
 
 ## Verification checklist for the eventual implementation
 
-- [ ] `verify-map.ps1` passes with the final Option B figures (83 B free across
+- [x] `verify-map.ps1` passes with the final Option B figures (83 B free across
   29 pockets, band spares 29 B) and all pinned address asserts; `gfxRowLutLo`
   stays `$1977`, `taskLo`/`taskHi` are `$E1C8`/`$E1DC`, low block starts
   `$186F`.
-- [ ] `check-layout-consistency.py`, `check-lib-ids.ps1`, `gen-clib.py
+- [x] `check-layout-consistency.py`, `check-lib-ids.ps1`, `gen-clib.py
   -Check`, `check-task-headers.py`, `gen-file-tree.py -Check`,
   `gen-doc-facts.py -Check` pass.
-- [ ] `check-budgets.py` and `check-pool-budget.ps1` pass for every task and
+- [x] `check-budgets.py` and `check-pool-budget.ps1` pass for every task and
   library; GRCHESS stays inside its exact 115-page pool or its budget is
   deliberately re-baselined.
-- [ ] `tests/run_py65.py` passes (including high-id mask/refcount/`kLibHold`
-  fixture tests); focused VICE smoke passes; all C task builds pass with the
-  new toolchain.
-- [ ] All task and library binaries report `TASK_ABI=10`; an old ABI 9
+- [x] C py65 tests and the full non-Prolog py65 suite pass (including high-id
+  mask/refcount/`kLibHold` fixture tests); Prolog tests run through `prolog_db`
+  pass, and the remaining slow Prolog tests were not awaited per user
+  direction. Focused VICE smoke matches the golden; all C task builds pass
+  with the new toolchain.
+- [x] All task and library binaries report `TASK_ABI=10`; an old ABI 9
   binary is refused with error 14.
-- [ ] No new `.lib` library is shipped and no existing task `libMask` changes
+- [x] No new `.lib` library is shipped and no existing task `libMask` changes
   because of this project; ids 16-23 are defined constants/table capacity
   only, ready for the follow-on plan.
-- [ ] Both REU images rebuilt; docs/size/ABI baselines updated; no stale
+- [x] Both REU images rebuilt; docs/size/ABI baselines updated; no stale
   16-bit mask/`range(16)` assumptions remain in `tools/`, `tests/`, `src/`.

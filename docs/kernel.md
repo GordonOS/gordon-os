@@ -534,9 +534,12 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > than at task exit.
 >
 > ```
-> Input:  A = MASK of lib ids to KEEP -- bit n keeps library n (0 releases all)
+> Input:  A = MASK of lib ids to KEEP -- bit n keeps library n for ids 0-7 (0 releases all)
 > Output: C = 0 always (there is no failure path: every 8-bit value is a mask)
 > ```
+>
+> The stored mask is 24 bits, but A names only ids 0-7: ids 8-23 are always
+> released (and their mask bytes cleared).
 >
 > A `libMask` is a lifetime declaration, so a task that needs a big library for a
 > moment — `gortris` writes its hi-score table with `fswrite.lib` while it plays for
@@ -544,8 +547,8 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > loaded system that is enough to make the loader evict and restore other tasks
 > around it (audible gaps in the music).
 >
-> It works by clearing the kept bits in the task's stored 16-bit declaration
-> mask (`dynTaskLibMaskLo/Hi`), running the loader's own release path,
+> It works by clearing the kept bits in the task's stored 24-bit declaration
+> mask (`dynTaskLibMaskLo/Hi/Top`), running the loader's own release path,
 > `dlLibRelease` (which reads that stored mask), and then storing the keep mask
 > alone as the mask — no second refcount implementation. A library another task
 > also declares is safe: its refcount does not reach zero.

@@ -79,8 +79,8 @@ file offset 0                 header page (256 bytes)
              +5    code size
              +7    data_size
              +8    zp_base, zp_len
-             +10   libMask (16-bit)
-             +13   name_len, then the name bytes
+             +10   libMask (24-bit, little-endian: +10..+12)
+             +13   name_len, then the name bytes (+14...)
              ...   fixup count, fixup table, sentinel (see §4)
 file offset 256               code body  <-- entry point is its first byte
 ```
