@@ -9,8 +9,7 @@
 .import popa
 .import ldaxysp, incsp2
 .importzp ptr1, tmp1, tmp2, tmp3, tmp4, c_sp
-.import _gos_file_write_vec
-.import ___directerrno
+.import _gos_file_write
 
 .export _write
 
@@ -66,15 +65,4 @@ wDone:
 
 wrFileEntry:
     pla                         ; restore count lo; X count hi is untouched
-    pha                         ; keep count lo across the vector check
-    lda _gos_file_write_vec
-    ora _gos_file_write_vec+1
-    beq wrBadEntry
-    pla
-    jmp (_gos_file_write_vec)
-wrBadEntry:
-    pla                         ; discard saved count lo
-    jsr incsp2                  ; drop buf
-    jsr incsp2                  ; drop fd
-    lda #$10                    ; EBADF
-    jmp ___directerrno
+    jmp _gos_file_write

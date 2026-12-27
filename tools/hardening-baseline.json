@@ -572,8 +572,8 @@
       "live_pages": 30
     },
     "cgets": {
-      "binary_bytes": 1493,
-      "code_bytes": 1021,
+      "binary_bytes": 1491,
+      "code_bytes": 1019,
       "code_pages": 4,
       "fixups": 107,
       "live_pages": 11
@@ -755,8 +755,8 @@
     }
   },
   "c_totals": {
-    "binary_bytes": 102806,
-    "code_bytes": 82810,
+    "binary_bytes": 102804,
+    "code_bytes": 82808,
     "fixups": 6257,
     "task_count": 29
   },

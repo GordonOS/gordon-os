@@ -1,6 +1,6 @@
 # Standard C stdio file I/O over the REU filesystem -- implementation plan
 
-Status: Phase 0 and Phase 1 implemented; Phase 2+ planned.
+Status: Phases 0-2 implemented; Phase 3+ planned.
 Branch: `c-stdio-file-io-plan`. Roadmap item: [future-improvements.md](../future-improvements.md) §13.
 
 ## Goal
@@ -101,18 +101,19 @@ Out of scope:
    the FS calls (1-11 character component names). Phase 1 supports flat bare
    names through `kReuOpen`. Path support is a later phase using `dir.lib`
    and its 31-character limit; do not emit partial path support.
-5. **Read-only first.** Phase 1 implements only `O_RDONLY`; write/create flags
-   return a documented error until Phase 2. `_lseek` tracks positions in the
-   fd table (`SEEK_SET`/`SEEK_CUR`/`SEEK_END`, clamped to the fixed record
-   size), so no kernel seek is needed.
+5. **Read-only first.** Phase 1 implemented `O_RDONLY`; Phase 2 extends the
+   same hooks to `O_WRONLY`/`O_RDWR` existing files and the sized-create
+   extension. `_lseek` tracks positions in the fd table
+   (`SEEK_SET`/`SEEK_CUR`/`SEEK_END`, clamped to the fixed record size), so no
+   kernel seek is needed.
 6. **Writes deviate from POSIX explicitly.** `"r+"` opens an existing file
    for in-place read/write within its existing size. `"w"`/`"w+"` and `"a"`/
    `"a+"` are not silently emulated by delete/recreate or whole-file buffering.
-   Provide an explicit sized-create entry point (working name
-   `fopen_sized(name, mode, size)`; final name/header decided in Phase 2) that
-   maps to `kReuCreate(name, size)` and writes within capacity. A write past
-   capacity reports an error; no truncate/append/resize. Replacing a file with
-   a different size remains an `fswrite`/host workflow.
+   The explicit sized-create entry point is
+   `FILE *fopen_sized(const char *name, unsigned size)` in `<gosstdio.h>`: it
+   creates a zero-filled write-only file with `kReuCreate` and writes within
+   capacity (all-or-nothing `ENOSPC` past capacity); no truncate/append/resize.
+   Replacing a file with a different size remains an `fswrite`/host workflow.
 7. **Error mapping.** Return the cc65-expected `-1`/short counts and set
    `errno`/`__oserror` consistently for missing files, read-only entries,
    invalid names, disabled FS, directory-as-file, no space and capacity/range
@@ -125,7 +126,7 @@ Out of scope:
    `LIB_FSREAD`/`LIB_FSWRITE` (and `LIB_DIR` when path-aware) in its header
    mask automatically. Tasks that link no file hook keep their mask, code and
    pool pages; the one console-input task (`cgets`, which uses `fgets(stdin)`)
-   carries the small `_read` fd-dispatch branch: measured +65 code B / +10
+   carries the small `_read` fd-dispatch branch: measured +63 code B / +10
    fixups, same mask and pages. Other 28 C tasks are byte-for-byte unchanged.
 
 ## Phase 0 -- Inventory and baseline (this plan)
@@ -141,7 +142,7 @@ Out of scope:
   integration points.
 - [x] Capture baseline C task sizes, masks, pool pages and cycle ceilings
   before any source changes (hardening and codegen baselines refreshed for the
-  deliberate `cgets` dispatch growth: +65 code B, +10 fixups, same pages/mask;
+  deliberate `cgets` dispatch growth: +63 code B, +10 fixups, same pages/mask;
   the other 28 C tasks are byte-for-byte unchanged).
 
 ## Phase 1 -- Read-only flat stdio over `fsread.lib`
@@ -170,27 +171,34 @@ Out of scope:
 
 ## Phase 2 -- Fixed-size writes with explicit deviations
 
-- [ ] Decide and document the sized-create API name, header location
+- [x] Decide and document the sized-create API name, header location
   (`src/clib/include`), prototype and mode semantics (`fopen_sized` or
   equivalent); keep it a GordonOS extension, not a POSIX change.
-- [ ] Implement `_open` for existing files with `O_RDWR`/write modes and
+  Chosen: `FILE *fopen_sized(const char *name, unsigned size)` in
+  `<gosstdio.h>` (write-only, zero-filled fixed size 1..65535, `kReuCreate`
+  + resident `kReuFindFile` record + `fdopen`; refuses existing names).
+- [x] Implement `_open` for existing files with `O_RDWR`/write modes and
   `O_WRONLY` into the fixed-size record; add `kReuWriteAt`-backed `_write`
   for fd >= 3 with all-or-nothing error/short-count mapping and read-only
   handling.
-- [ ] Implement sized create: create a new file with `kReuCreate(name, size)`,
-  obtain its record with `kReuOpen`, zero-filled size, position 0; reject zero
-  size, duplicates, no space, directory full, long names using mapped errors.
-- [ ] Keep standard `"w"`/`"w+"`/`"a"` explicitly unsupported (documented
-  error) or map only when the size is supplied through the extension; never
-  delete/recreate or buffer whole files as a hidden fallback.
-- [ ] Implement `_lseek` bounds for write records, capacity checks, `fflush`
-  (if provided by cc65) and close behavior; no truncate/resize.
-- [ ] Add write tests: in-place update, create-new/sized capacity, write past
+- [x] Implement sized create: create a new file with `kReuCreate(name, size)`,
+  obtain its record with resident `kReuFindFile` (so a write-only task needs
+  no `LIB_FSREAD`), zero-filled size, position 0; reject zero size, duplicates,
+  no space, directory full, long names using mapped errors.
+- [x] Keep standard `"w"`/`"w+"`/`"a"` explicitly unsupported (documented
+  `EINVAL`); never delete/recreate or buffer whole files as a hidden fallback.
+  `"r+"` supports in-place read/write within an existing size.
+- [x] Implement `_lseek` bounds for write records, capacity checks
+  (all-or-nothing `ENOSPC`), clear/close behavior; no truncate/resize.
+- [x] Add write tests: in-place update, create-new/sized capacity, write past
   capacity error, read-only entry refusal, duplicate/missing/no-space errors,
-  re-read written bytes and `LIB_FSWRITE` mask derivation.
-- [ ] Verify per-function granularity and task/pool budgets for file-using vs
+  re-read written bytes and `LIB_FSWRITE` mask derivation
+  (`tests/py65/c_stdio_write_probe.c` / `c_stdio_write.py`).
+- [x] Verify per-function granularity and task/pool budgets for file-using vs
   file-free C tasks; no existing task may grow a library mask or page
-  footprint.
+  footprint. (`fopen_sized` + `fwrite` write-only task derives only
+  `LIB_FSWRITE`; `"r+"` + read derives both; write-free read-only task stays
+  `LIB_FSREAD` only; the 29 existing tasks keep their Phase 1 sizes/masks.)
 
 ## Phase 3 -- Mutations, directories and paths (optional extension)
 
@@ -222,8 +230,8 @@ Out of scope:
 
 ## Open questions / decisions for implementation
 
-1. Final name and prototype of the sized-create extension (`fopen_sized`
-   vs. another name, and which header under `src/clib/include` exposes it).
+1. Chosen: `fopen_sized(name, size)` in `<gosstdio.h>`; write-only fixed-size
+   creation, no POSIX mode string. (Revisit if a mode argument is needed.)
 2. Whether Phase 1 should support only flat bare names or go straight to
    `dir.lib` paths (recommend flat first to keep `LIB_DIR` out of read-only
    tasks).
@@ -243,16 +251,19 @@ Out of scope:
 - [x] Read-only file C task declares only `LIB_FSREAD` and loads its 2 pages
   lazily on first call; a write task declares `LIB_FSWRITE` (8 pages) and a
   path task declares `LIB_DIR`; `check-lib-declares.py` and header masks agree
-  (the read-only probe has `SCREEN|STDIO|FSREAD`, no `FSWRITE`).
+  (the read-only probe has `SCREEN|STDIO|FSREAD`; the write probe has
+  `SCREEN|STDIO|FSREAD|FSWRITE`; a write-only `fopen_sized` task has
+  `SCREEN|STDIO|FSWRITE` only).
 - [x] `fopen("r")`/`fread`/`fgets`/`fgetc`/`fseek`/`ftell`/`rewind`/`fclose`
   work through the fsread traps; EOF and error returns follow cc65 contracts
   (`tests/py65/c_stdio.py`).
-- [ ] `fopen("r+")` and sized-create writes work in place/within capacity;
+- [x] `fopen("r+")` and sized-create writes work in place/within capacity;
   past-capacity, read-only, missing, duplicate, long-name, no-space and
   directory-as-file cases return documented errors; POSIX `"w"`/`"a"` are
-  explicitly rejected or documented as deviations.
+  explicitly rejected (`EINVAL`).
 - [x] Per-routine `.proc`/archive member splitting, linker GC and maps confirm
   unused hooks/libraries are not linked (hello/cgets have no file hook or FS
-  library; the probe has no write hook); existing budgets are re-baselined
-  only for the deliberate cgets dispatch growth.
+  library; the read probe has no write hook; a write-only sized task has no
+  read hook); budgets are re-baselined only for the deliberate cgets dispatch
+  growth.
 - [ ] Full validation and docs gates pass; no `cc65GordonOS` change is needed.

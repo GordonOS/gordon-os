@@ -124,16 +124,16 @@ finally:
 
 lines = [l for l in out.splitlines() if l.strip()]
 expected = [
-    "read_before_open_fails", "write_before_open_fails",
+    "read_before_open_fails",
     "fopen_r", "fread_hello", "ftell_5", "fgetc_nl", "fgets_line",
     "fgetc_eof", "fseek_set", "fseek_end", "rewind", "fseek_6",
     "fread_eof", "fread_at_eof", "fclose", "two_open", "two_read_f",
     "two_read_g", "two_pos_f", "two_pos_g", "long_clamp", "five_open",
     "sixth_emfile", "missing_enoent", "empty_einval", "long_name_einval",
     "path_einval", "write_mode_einval", "append_mode_einval",
-    "rplus_mode_einval", "direct_open", "direct_lseek", "direct_read",
-    "direct_write_fails", "direct_close", "close_bad", "fwrite_ro_fails",
-    "reopen_pair",
+    "rplus_open_read", "wplus_mode_einval",
+    "direct_open", "direct_lseek", "direct_read",
+    "direct_close", "close_bad", "reopen_pair",
 ]
 fail_lines = [l for l in lines if l.startswith("FAIL ")]
 ok_lines = [l[3:] for l in lines if l.startswith("ok ")]

@@ -732,8 +732,8 @@ describes the source files one by one.
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
 | `reu/` | 2 | the shipped REU images |
-| `src/` | 339 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
-| `tests/` | 162 | py65 tests, VICE sessions, fixtures and test documentation |
+| `src/` | 343 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `tests/` | 164 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 98 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
 <!-- END GENERATED:readme.source_layout -->
@@ -770,13 +770,13 @@ gordon-os/
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
 ├── reu/ (2 files)
-├── src/ (339 files)
+├── src/ (343 files)
 │   ├── banners/ (1 file)
 │   ├── batch/ (2 files)
 │   ├── c/ (62 files)
 │   │   └── grchess/ (31 files)
-│   ├── clib/ (42 files)
-│   │   └── include/ (4 files)
+│   ├── clib/ (46 files)
+│   │   └── include/ (5 files)
 │   ├── corpus/ (1 file)
 │   ├── kernel/ (52 files)
 │   ├── libs/ (19 files)
@@ -784,11 +784,11 @@ gordon-os/
 │   └── tasks/ (153 files)
 │       ├── cmd/ (71 files)
 │       └── dynamic/ (77 files)
-├── tests/ (162 files)
+├── tests/ (164 files)
 │   ├── bench/ (6 files)
 │   ├── prolog/ (29 files)
 │   │   └── bench/ (13 files)
-│   ├── py65/ (91 files)
+│   ├── py65/ (93 files)
 │   └── vice/ (32 files)
 │       └── golden/ (2 files)
 ├── tools/ (98 files)

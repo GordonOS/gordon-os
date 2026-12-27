@@ -138,8 +138,8 @@
         "zp_len": 80
       },
       "cgets": {
-        "binary_bytes": 1493,
-        "code_bytes": 1021,
+        "binary_bytes": 1491,
+        "code_bytes": 1019,
         "code_pages": 4,
         "fixups": 107,
         "kind": "com",
@@ -425,8 +425,8 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 102806,
-      "code_bytes": 82810,
+      "binary_bytes": 102804,
+      "code_bytes": 82808,
       "fixup_bytes": 12514,
       "fixups": 6257,
       "header_bytes": 7424,

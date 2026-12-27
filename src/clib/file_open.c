@@ -1,58 +1,35 @@
 /* file_open.c -- int open(const char *name, int flags, ...)
  *
- * Phase 1: read-only flat names over fsread.lib. Write/create flags are
- * rejected until the fixed-size write API exists.
+ * Flat bare names over the REU filesystem. O_RDONLY, O_WRONLY and O_RDWR
+ * operate on an existing fixed-size file (the record from kReuOpen); create/
+ * truncate/append flags are rejected because the fixed-size FS has no resize.
  */
 #include <fcntl.h>
 #include <errno.h>
 #include <gordonos.h>
 #include "gosfile.h"
 
-static unsigned char gos_name_ok(const char *name)
-{
-    unsigned char n = 0;
-    if (name == 0) {
-        return 0;
-    }
-    while (*name) {
-        if (*name == '/') {
-            return 0;               /* path support is a later phase */
-        }
-        ++n;
-        if (n > 11) {
-            return 0;
-        }
-        ++name;
-    }
-    return n != 0;
-}
-
-static unsigned char gos_fd_alloc(void)
-{
-    unsigned char i;
-    for (i = 0; i < GOS_FILE_SLOTS; ++i) {
-        if ((gos_file_slots[i].flags & GOS_FD_OPEN) == 0) {
-            return (unsigned char)(GOS_FILE_FD_MIN + i);
-        }
-    }
-    return 0;
-}
-
 int open(const char *name, int flags, ...)
 {
     unsigned char fd;
+    unsigned char mode;
     struct gos_file_slot *slot;
 
-    if (flags != O_RDONLY) {
-        _seterrno(EINVAL);          /* writable modes are Phase 2 */
+    if (flags & (O_CREAT | O_TRUNC | O_APPEND | O_EXCL)) {
+        _seterrno(EINVAL);          /* use fopen_sized for a new file */
         return -1;
     }
-    if (!gos_name_ok(name)) {
+    mode = (unsigned char)(flags & 3);
+    if (mode != O_RDONLY && mode != O_WRONLY && mode != O_RDWR) {
+        _seterrno(EINVAL);
+        return -1;
+    }
+    if (!gos_file_name_ok(name)) {
         _seterrno(EINVAL);
         return -1;
     }
 
-    fd = gos_fd_alloc();
+    fd = gos_file_fd_alloc();
     if (fd == 0) {
         _seterrno(EMFILE);
         return -1;
@@ -66,7 +43,13 @@ int open(const char *name, int flags, ...)
     }
 
     slot->pos = 0;
-    slot->flags = GOS_FD_OPEN | GOS_FD_READ;
-    gos_file_read_vec = gos_file_read;
+    slot->flags = GOS_FD_OPEN;
+    if (mode != O_WRONLY) {
+        slot->flags |= GOS_FD_READ;
+        gos_file_read_vec = gos_file_read;
+    }
+    if (mode != O_RDONLY) {
+        slot->flags |= GOS_FD_WRITE;
+    }
     return (int)fd;
 }

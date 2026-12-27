@@ -25,13 +25,19 @@ struct gos_file_slot {
 
 extern struct gos_file_slot gos_file_slots[GOS_FILE_SLOTS];
 
-/* The console read/write hooks dispatch fds >= 3 through these vectors.
- * They stay zero until _open installs the file handlers, so a task that only
- * uses the console (or only printf/puts) does not link the file code. */
+/* The console read hook dispatches fds >= 3 through this vector. It stays
+ * zero until _open installs the file read handler, so a task that only uses
+ * the console (or only printf/puts) does not link the file code. */
 extern void (*gos_file_read_vec)(void);
-extern void (*gos_file_write_vec)(void);
 
-/* File read handler installed into gos_file_read_vec by _open. */
+/* File handlers: gos_file_read is tail-jumped from _read through the vector;
+ * gos_file_write is tail-jumped directly from _write (only a task using the
+ * write family links it). */
 int __fastcall__ gos_file_read(int fd, void *buf, unsigned count);
+int __fastcall__ gos_file_write(int fd, const void *buf, unsigned count);
+
+/* Shared helpers (file_util.c). */
+unsigned char gos_file_name_ok(const char *name);
+unsigned char gos_file_fd_alloc(void);
 
 #endif

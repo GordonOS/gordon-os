@@ -37,12 +37,14 @@ binary as an assembly task.
   `<stdarg.h>`, `<stdio.h>` and the rest of the portable C library. GordonOS supplies the
   hand-written 6502 `printf` and buffer formatters (`sprintf`, `snprintf`, `vsprintf`,
   `vsnprintf`), `puts`, `atoi`/`atol`, the `_write`/`_read` hooks, and `malloc`/`free` over
-  `kMalloc`/`kFree`. Read-only C file streams over the REU filesystem are wired through
-  `fsread.lib` (see [Read-only file streams](#read-only-file-streams-over-the-reu-filesystem)).
-- **Not available**: `long long`, `%e`/`%g`, floating-point `long` conversions, writable
-  C file streams (`fopen` modes `"w"`, `"a"`, `"r+"` and POSIX create/append/truncate
-  semantics; use `kReu*`/`fswrite.lib`), and the C64-target headers (removed from the
-  fork; `conio.h`, `cbm.h`, ...); use the GordonOS bindings instead.
+  `kMalloc`/`kFree`. C file streams over the REU filesystem are wired through
+  `fsread.lib`/`fswrite.lib` for flat names: read-only streams, in-place `"r+"`
+  updates within an existing fixed size, and the explicit `fopen_sized` create
+  extension (see [C file streams](#c-file-streams-over-the-reu-filesystem)).
+- **Not available**: `long long`, `%e`/`%g`, floating-point `long` conversions, POSIX
+  `fopen` create/append/truncate modes (`"w"`, `"w+"`, `"a"`, `"a+"`; the REU FS has
+  fixed-size files and no resize), and the C64-target headers (removed from the fork;
+  `conio.h`, `cbm.h`, ...); use the GordonOS bindings instead.
 
 See [c-reference.md](c-reference.md) for the complete language and API reference.
 
@@ -668,14 +670,18 @@ test; the player guide is [grchess.md](grchess.md).
 | `args.s` | `gos_args` (the argv splitter) and `gos_argc`/`gos_argv` (aliased as `__argc`/`__argv`); linked when the manifest says `"args": true` or a source uses those symbols | 213 B code + 116 B BSS |
 | `gosdata.s` | `gos_data`: return the scheduler-managed instance pointer (`dataPtr`); its own archive member so tasks that never call it do not link it | 5 B code |
 | `start.s` | `gos_start` (the `.com`/`.tsk` split, arguments and `main`) and `gos_finish` | 40 B code + 1 B BSS (`.com` without arguments), 72-73 B with arguments; 41 B for `.tsk` |
-| `write.s` | `_write`: ASCII → screen code → `kPrintChar`, newline through `kNewline`; fds 3..7 dispatch through `_gos_file_write_vec` (the file handler is not yet installed, so they return `EBADF`) | linked when cc65 stream output (`putchar`/`fwrite`) is used |
+| `write.s` | `_write`: ASCII → screen code → `kPrintChar`, newline through `kNewline`; fds 3..7 tail-jump directly to `_gos_file_write` | linked when cc65 stream output (`putchar`/`fwrite`/`write`) is used; pulls the file write handler and `LIB_FSWRITE` |
 | `read.s` | `_read`: keyboard → buffered line editor → ASCII for cc65's stdio input; fds 3..7 tail-jump through `_gos_file_read_vec` | 236 B code + 68 B BSS plus the fd-dispatch branch; linked on `fgets`/`getchar` |
-| `file_dispatch.c` | zero-initialised `_gos_file_read_vec`/`_gos_file_write_vec` function-pointer vectors; linked only when `_read`/`_write` or a file hook is linked | 4 B BSS |
+| `file_dispatch.c` | zero-initialised `_gos_file_read_vec` function-pointer vector; linked only when `_read` or a file hook is linked | 2 B BSS |
 | `file_state.c` | task-local fd table (five `gos_file_record`/position/flags slots for fds 3..7) | 40 B BSS, linked only with a file hook |
-| `file_open.c` | `open`: ASCII name checks, `O_RDONLY` → `kReuOpen`, fd allocation, installs the read vector; writable flags return `EINVAL` | task-local member, linked when `fopen`/`open` is used (brings `LIB_FSREAD`) |
+| `file_util.c` | shared ASCII name validation and fd allocation helpers | task-local member, linked with `open`/`fopen_sized` |
+| `file_open.c` | `open`: ASCII name checks, existing-file `O_RDONLY`/`O_WRONLY`/`O_RDWR` via `kReuOpen`, fd allocation, installs the read vector for readable modes; create/truncate/append flags return `EINVAL` | task-local member, linked when `fopen`/`open` is used (brings `LIB_FSREAD`) |
 | `file_close.c` | `close`: release an fd slot, `EBADF` for a bad fd | task-local member, linked when `fclose`/`close` is used |
 | `file_lseek.c` | `lseek`: 16-bit position tracking with `SEEK_SET`/`SEEK_CUR`/`SEEK_END` | task-local member, linked when `fseek`/`ftell`/`lseek` is used |
 | `file_read.c` | `gos_file_read`: `kReuReadAt` for fds >= 3, EOF-clamped actual count, position update | task-local member, linked when the read vector is installed |
+| `file_write.c` | `gos_file_write`: `kReuWriteAt` for fds >= 3, all-or-nothing capacity check (`ENOSPC`), read-only `EBADF`, position update | task-local member, tail-jumped from `_write` (brings `LIB_FSWRITE`) |
+| `file_sized.c` | `fopen_sized(name, size)`: `kReuCreate` + resident `kReuFindFile` record + `fdopen`, write-only | task-local member, linked when `fopen_sized` is called (brings `LIB_FSWRITE` only) |
+| `include/gosstdio.h` | public header for the `fopen_sized` extension | — |
 | `waitkey.s` | `gos_wait_any_key` (blocking ring read for command tasks without kbFocus) and `gos_poll_break` (non-blocking RUN/STOP check) | linked when a task uses the helpers |
 | `charset.s` | `gos_to_screen` / `gos_to_ascii` and the 96-byte table; built into `stdio.lib` as the shared `kCrtToScreen`/`kCrtToAscii` entries | in `stdio.lib` (lib 14) |
 | `conv.s` | `_gos_scr1`/`_gos_scr2` (fixed 16-byte screen-code name buffers), `_gos_asc_inplace`, `_gos_dynbuf`, `_gos_err`, one archive member each; the shared conversion loop is `conv_common.s` in `stdio.lib` | linked by the shims that need each helper |
@@ -727,8 +733,8 @@ whole body, so `crt0` has no `zerobss` pass.
 The C text utilities (`more`, `manual`, `hex`, `grep`, `wc`, `sum`) live under `src/c/` and are built as `.com` commands through the same C toolchain.
 
 Across the <!-- BEGIN GENERATED:c.task_count -->29<!-- END GENERATED:c.task_count --> C tasks, the task binaries total
-<!-- BEGIN GENERATED:c.total_bytes -->102,806<!-- END GENERATED:c.total_bytes --> B
-(<!-- BEGIN GENERATED:c.code_bytes -->82,810<!-- END GENERATED:c.code_bytes --> B of code and
+<!-- BEGIN GENERATED:c.total_bytes -->102,804<!-- END GENERATED:c.total_bytes --> B
+(<!-- BEGIN GENERATED:c.code_bytes -->82,808<!-- END GENERATED:c.code_bytes --> B of code and
 <!-- BEGIN GENERATED:c.fixups -->6,257<!-- END GENERATED:c.fixups --> fixups).
 
 ## The two stacks
@@ -863,37 +869,50 @@ calls the resident `kMalloc`; `free` ignores `NULL` and calls `kFree`, whose poi
 its own page count. `atoi` and `atol` remain one hand-written 32-bit decimal parser in
 `atoi.s`.
 
-## Read-only file streams over the REU filesystem
+## C file streams over the REU filesystem
 
-C tasks have cc65's read-only stdio connected to the REU filesystem through
-`fsread.lib`:
+C tasks have cc65's file streams connected to the REU filesystem for flat bare
+names through `fsread.lib`/`fswrite.lib`:
 
-- Standard streams: `fopen(name, "r")`, `fread`, `fgets`, `fgetc`, `fseek`, `ftell`,
-  `rewind` and `fclose`.
-- Direct hooks: `open(name, O_RDONLY)`, `read`, `lseek` and `close`.
+- Read-only streams: `fopen(name, "r")`, `fread`, `fgets`, `fgetc`, `fseek`, `ftell`,
+  `rewind`, `fclose`; direct `open(name, O_RDONLY)`, `read`, `lseek`, `close`.
+- Existing-file updates: `fopen(name, "r+")` and direct `open(name, O_RDWR)` /
+  `open(name, O_WRONLY)` write in place within the file's existing fixed size; `write`,
+  `fwrite` and `fputc` go through `fswrite.lib`.
+- New fixed-size files: the GordonOS extension `fopen_sized(name, size)` from
+  `<gosstdio.h>` creates a zero-filled file of exactly `size` bytes (1..65535, via
+  `kReuCreate`) and returns a write-only `FILE*`; writes are limited to that capacity.
 
-The task-local hooks live in `src/clib/file_open.c`, `file_close.c`, `file_lseek.c`
-and `file_read.c`; the console `_read`/`_write` hooks dispatch file descriptors at 3..7
-through a small vector, so a task that only uses the console does not load the file code.
-The standard `FILE` table has `FOPEN_MAX = 8` entries: stdin/stdout/stderr plus at most
-five open files (fds 3..7); the fd table is task-local and needs no kernel state.
+The task-local hooks live in `src/clib/file_open.c`, `file_close.c`, `file_lseek.c`,
+`file_read.c`, `file_write.c`, `file_sized.c` and `file_util.c`; the console `_read`
+hook dispatches file descriptors at 3..7 through a small vector installed by `_open`,
+and `_write` tail-jumps file descriptors to the write handler. A task that only uses
+`printf`/`puts` or console reads does not load the file code. The standard `FILE` table
+has `FOPEN_MAX = 8` entries: stdin/stdout/stderr plus at most five open files (fds 3..7);
+the fd table is task-local and needs no kernel state.
 
 **Limits and deviations.**
 
 - Names are flat bare names of 1-11 characters (ASCII converted to screen codes at the
   shim boundary). Paths (`/`), empty names and names over 11 characters fail with
   `errno = EINVAL`; a missing file fails with `ENOENT`; no free fd gives `EMFILE`.
-- `"r+"`, `"w"`, `"w+"`, `"a"` and `"a+"` are rejected with `NULL` and `errno = EINVAL`.
-  The REU filesystem's files are fixed-size: there is no truncate, append or resize, so
-  writable streams need an explicit sized-create API (a separate phase; see
-  [future-improvements.md](future-improvements.md) §13).
-- Writing through a read-only file fd returns `-1` with `EBADF` (`fwrite` returns 0 and
-  sets the stream error flag).
+- `"w"`, `"w+"`, `"a"` and `"a+"` are rejected by `fopen` with `NULL` and
+  `errno = EINVAL`. The REU filesystem's files are fixed-size: there is no truncate,
+  append or resize. Use `fopen_sized(name, size)` to create a new file (it refuses an
+  existing name with `EEXIST`; zero size or an invalid name is `EINVAL`; no space is
+  `ENOSPC`), or `fopen(name, "r+")` to update bytes of an existing file within its size.
+  `fopen_sized` is write-only; close it and reopen with `"r"`/`"r+"` to read it.
+- Writes are all-or-nothing: a write beyond the fixed size (at EOF or past capacity)
+  returns `-1` with `ENOSPC` (`fwrite` returns 0 and sets `_FERROR`; `clearerr` clears
+  it); the file and position are unchanged. Writing through a read-only file fd returns
+  `-1` with `EBADF`. There is no append or truncate.
 - `lseek` tracks a 16-bit position (0..65535) in the fd table; reads are EOF-clamped by
-  `kReuReadAt`; there is no buffering.
-- A file-using task derives `LIB_FSREAD` in its `libMask` (2 pool pages, lazy: loaded on
-  the first file call). `remove`/`rename`/directory functions are not connected yet; use
-  the `kReu*` and `kDir*` bindings.
+  `kReuReadAt`; writes are bounded by the record size; there is no buffering.
+- Library masks: a read-only stream task derives `LIB_FSREAD` (2 pool pages, lazy); a
+  write-only `fopen_sized` task derives `LIB_FSWRITE` (8 pages, lazy; the record comes
+  from resident `kReuFindFile`, so it needs no `FSREAD`); `"r+"`/read+write tasks derive
+  both. `remove`/`rename`/directory functions are not connected yet; use the `kReu*` and
+  `kDir*` bindings.
 
 ## Floating point: native `float` and `double`
 
@@ -1019,7 +1038,8 @@ speed and size, is in [c-vs-assembly.md](c-vs-assembly.md).
 | `tests/py65/c_float.py` | native float literals, arithmetic, comparisons, conversions, aggregates, functions, `<math.h>` and task-local `%f` (`printf`/`sprintf`/`snprintf`) against the real `fp.lib` |
 | `tests/py65/c_overlay.py` | `covl` runs its compiled C overlays at two pool pages through `overlay.lib`, checks the stamps, fixups, busy/range refusals and the wrong-stamp init failure |
 | `tests/py65/c_fsres.py` | the filesystem shims whose result tail changed (plus `kReuLoad`/`kReuFindFile`) return 0/1 with `gos_err`, convert names to screen codes and copy read/dir/find outputs back, on both success and failure |
-| `tests/py65/c_stdio.py` | the read-only C stdio hooks over `fsread.lib`: `fopen("r")`/`fread`/`fgets`/`fgetc`/`fseek`/`ftell`/`rewind`/`fclose` and direct `open`/`read`/`lseek`/`close`, EOF/error cases, screen-coded names and the derived `LIB_FSREAD` mask |
+| `tests/py65/c_stdio.py` | the read-only C stdio hooks over `fsread.lib`: `fopen("r")`/`fread`/`fgets`/`fgetc`/`fseek`/`ftell`/`rewind`/`fclose`, `"r+"` open/read, direct `open`/`read`/`lseek`/`close`, EOF/error cases, screen-coded names and the derived `LIB_FSREAD` mask |
+| `tests/py65/c_stdio_write.py` | fixed-size C stdio writes over `fswrite.lib` and `fopen_sized`: `fopen("r+")`, direct `O_WRONLY`/`O_RDWR`, capacity/read-only errors, `fopen_sized` create/duplicate/zero/invalid-name cases, persisted bytes and the derived `LIB_FSREAD`+`LIB_FSWRITE` mask |
 | `tests/py65/textutils.py` | executes the C text utilities over a virtual REU filesystem and checks their output and paging |
 | `tests/py65/c_demos.py` | executes the remaining C demos (`ctime`, `cscreen`, `cfs`, `cvol`, `cgfx`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`) against Python kernel traps, checking their output and kernel-call arguments |
 | `tests/py65/c_zp.py` | the fixed `CRT_ZP` block matches the manifest's allocated layout in `csid`, `cfp` and `hello`; every task's window covers the fixed claims; `sid.lib`'s and `fp.lib`'s ranges stay clear of C symbols; a no-printf sid task uses the same fixed block |
@@ -1057,7 +1077,7 @@ relocated entry table, and reports the deepest SP reached.
 - Use `long long`; it is not in cc65. `%f` needs `"float-printf"` in `ccOpt` and has no `%e`/`%g`.
 - Pass or return structs/unions larger than 4 bytes by value; pass pointers.
 - Recurse deeply: the hardware stack is 247 bytes from SP = `$F7`.
-- Expect writable `fopen` modes (`"w"`, `"a"`, `"r+"`) or path names to work; only flat read-only streams are connected (use `kReu*`/`fswrite.lib` for writes and paths).
+- Expect POSIX `fopen` create/append/truncate modes (`"w"`, `"w+"`, `"a"`, `"a+"`) or path names to work; use `fopen_sized(name, size)` to create a fixed-size file or `fopen(name, "r+")` to update within its size. Paths/mutations use `kReu*`/`kDir*`.
 - Use cc65 C64-target headers (`c64.h`, `conio.h`, `cbm.h`, ...); use GordonOS bindings.
 - Edit generated `gos.s`/`gordonos.h` or `libMask` by hand; edit `gos.spec` and regenerate.
 - Put `~`, backtick or DEL in printed strings (they display as `?`); use `!=` for not.

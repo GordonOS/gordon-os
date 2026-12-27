@@ -2,4 +2,3 @@
 #include "gosfile.h"
 
 void (*gos_file_read_vec)(void);
-void (*gos_file_write_vec)(void);
