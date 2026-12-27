@@ -5,7 +5,6 @@
  */
 #include <stdio.h>
 #include <errno.h>
-#include <gordonos.h>
 #include "gosfile.h"
 
 long __fastcall__ lseek(int fd, long offset, int whence)

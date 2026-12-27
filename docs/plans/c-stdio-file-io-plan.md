@@ -1,6 +1,6 @@
 # Standard C stdio file I/O over the REU filesystem -- implementation plan
 
-Status: Phases 0-2 implemented; Phase 3+ planned.
+Status: all phases implemented and validated.
 Branch: `c-stdio-file-io-plan`. Roadmap item: [future-improvements.md](../future-improvements.md) §13.
 
 ## Goal
@@ -214,33 +214,44 @@ Out of scope:
   `"r+"` + read derive both; write-free read-only task stays `LIB_FSREAD`
   only; the 29 existing tasks keep their Phase 1 sizes/masks.)
 
-## Phase 3 -- Mutations, directories and paths (optional extension)
+## Phase 3 -- Mutations, directories and paths -- DONE
 
-- [ ] Map `remove`/`rename` to `fswrite.lib` (`kReuDelete`/`kReuRename`) for
-  flat names; map path forms through `dir.lib` only when path support is
-  enabled.
-- [ ] Map `mkdir`/`rmdir`/`chdir`/`getcwd` to `dir.lib`; convert ASCII paths
-  to screen codes; enforce component/31-character limits and per-task cwd
-  semantics.
-- [ ] Add `LIB_FSWRITE` and `LIB_DIR` mask derivation and lazy-load/budget
-  verification; document that these libraries load on first call.
-- [ ] Add tests for rename/delete/read-only/directory collisions and path
-  errors; leave `uname`/`strerror` unsupported unless separately decided.
+- [x] Map `remove`/`rename` to `fswrite.lib` (`kReuDelete`/`kReuRename`) for
+  flat names; map path forms through `dir.lib` (`kDirRenamePath`, `kDirSplit`/
+  `kDirRmdir` for directories) when path support is enabled. `remove` deletes a
+  file by leaf basename or an empty directory; `rename` switches to dir.lib
+  whenever either name contains `/`.
+- [x] Map `mkdir`/`rmdir`/`chdir`/`getcwd` to `dir.lib`; paths are ASCII
+  converted by the dir shims (components 1-11, total 31 characters), `getcwd`
+  walks parent slots with `kReuDirEntry`, root is `/`, and per-task cwd comes
+  from `kDirSetCwd`/`kDirGetCwd`.
+- [x] Add `LIB_FSWRITE` and `LIB_DIR` mask derivation and lazy-load/budget
+  verification; document that these libraries load on first call
+  (`c_stdio_path.py` checks SCREEN|STDIO|FSREAD|FSWRITE|DIR for the full probe;
+  path read-only/write-only variants pull only their own libraries).
+- [x] Add tests for rename/delete/read-only/directory collisions and path
+  errors (`tests/py65/c_stdio_path_probe.c` / `c_stdio_path.py`); leave
+  `uname`/`strerror` unsupported.
+- [x] Path-aware file streams added as separate `<gosstdio.h>` extensions
+  (`fopen_path`, `open_path`, `fopen_sized_path`, `fopen_sized_rw_path`,
+  `fopen_sized_append_path`, `fopen_sized_append_rw_path`) so flat tasks keep
+  their lean masks and routines.
 
-## Phase 4 -- Documentation, ABI/API notes and validation
+## Phase 4 -- Documentation, ABI/API notes and validation -- DONE
 
-- [ ] Document the hooks, the sized-create extension, deviation table vs
-  POSIX (`r`, `r+`, `w`, `w+`, `a`, `a+`), error mapping, naming rules, fd
-  limits and library declarations in `docs/c.md` and the appropriate
-  programmer/library docs.
-- [ ] Record the per-function/dead-stripping check in the C optimisation
-  documentation if new wrappers or library members are added.
-- [ ] Run full validation: `verify-all.ps1 -SkipVice`, C/py65 tests, VICE
+- [x] Document the hooks, the sized-create/append/path extensions, deviation
+  table vs POSIX (`r`, `r+`, `w`, `w+`, `a`, `a+`), error mapping, naming
+  rules, fd limits and library declarations in `docs/c.md`, `docs/c-reference.md`
+  and the relevant docs.
+- [x] Record the per-function/dead-stripping check in the C optimisation
+  documentation (`docs/cc65-optimizations.md`: separate archive members for
+  flat/path/write/read hooks and sized wrappers; masks stay least-privilege).
+- [x] Run full validation: `verify-all.ps1 -SkipVice`, C/py65 tests, VICE
   quick smoke, cycle ceilings, size/pool budget ratchet, task header checks,
   `check-lib-declares.py`, `gen-doc-facts.py -Check`, `gen-file-tree.py
   -Check`, links/ASCII/version gates; rebuild both REU images.
-- [ ] Confirm no `cc65GordonOS` diff is required (record any fork change as a
-  separate decision if implementation uncovers one).
+- [x] Confirm no `cc65GordonOS` diff is required (all hooks/extensions live in
+  `gordon-os/src/clib`).
 
 ## Open questions / decisions for implementation
 

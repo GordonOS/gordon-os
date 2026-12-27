@@ -62,7 +62,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Libraries | **16 shipped of 24** (`MAX_LIBS`) | ids 16-23 are reserved and free for new libraries; call indices are the constraint (11 free) |
-| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **102,721 B** (6,247 fixups; per-routine dead stripping) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **102,804 B** (6,257 fixups; per-routine dead stripping) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -675,103 +675,6 @@ Low-risk additions that do not touch the OS kernel.
 
 ---
 
-### 13. Standard C stdio file I/O over the REU filesystem
-
-**Status:** Phases 1-2 are implemented in `src/clib` and documented in
-[c.md](c.md): read-only flat stdio over `fsread.lib`, in-place `"r+"` and
-direct `O_WRONLY`/`O_RDWR` writes within an existing size over `fswrite.lib`,
-and the fixed-size create extensions in `<gosstdio.h>`: `fopen_sized`,
-`fopen_sized_rw` (sized `w+`) and `fopen_sized_append`/`_rw` (fixed-capacity
-append with an explicit logical length). POSIX `"w"`/`"w+"`/`"a"`/`"a+"`
-through `fopen` remain explicitly rejected; the path/mutation/directory phase
-below remains future work.
-
-**Effort:** Medium for read-only; larger for writable streams. Task-local C runtime
-work only — no kernel, syscall, ABI or REU-filesystem format change.
-
-**Want.** Make the cc65 standard file functions usable from GordonOS C tasks by
-providing the missing target hooks over `fsread.lib`/`fswrite.lib` (and `dir.lib`
-when paths are wanted). The API should map onto the fixed-size REU filesystem
-honestly, with deviations from POSIX where the filesystem cannot express the POSIX
-operation.
-
-**What exists today.** `lib/gos.lib` already contains cc65's `fopen`, `fread`,
-`fwrite`, `fgets`, `fgetc`, `fseek`, `ftell`, `fclose`, `remove`, `rename`, etc.
-They need target hooks `_open`, `_close` and `_lseek`; the existing
-`src/clib/read.s` and `write.s` provide `_read`/`_write` only for the console
-(fds 0/1/2) and ignore the fd argument. `fsread.lib` exposes record-based
-`kReuOpen`/`kReuReadAt` (2 pool pages, lazy); `fswrite.lib` exposes
-`kReuCreate`/`kReuWriteAt`/`kReuDelete`/`kReuRename` (8 pages, lazy); `dir.lib`
-adds path-aware `kDirOpenPath`/`kDirCreatePath`/`kDirRenamePath`, `mkdir`/`rmdir`/
-`cd`/`pwd` helpers. No cc65GordonOS source change is needed for the stdio layer
-itself.
-
-**Design and scope.**
-
-- **Where the adapter lives.** Put the target hooks in the task-local C runtime
-  (`src/clib`, or a task-linked archive), not in shared `stdio.lib`: a dynamic
-  library cannot call another library, and a task that only uses `printf`/`puts`
-  must not pull filesystem wrappers or declare FS libraries. Keep file hooks in
-  separate archive members so existing C tasks keep their code size, `libMask` and
-  pool footprint. Console behaviour for fds 0/1/2 must stay byte-for-byte as it is.
-- **fd table.** Keep a small task-local table for fds 3..N, each entry holding the
-  5-byte `gos_file_record` (16-bit size + 24-bit base), current 16-bit position,
-  mode flags and optionally a converted filename. `FILE.f_fd` is a byte and
-  `FOPEN_MAX` is fixed; no kernel fd table is needed. Convert C ASCII names to the
-  screen codes the FS calls require (1-11 character components); path support uses
-  `dir.lib` with its 31-character limit, otherwise bare names use the flat
-  `kReuOpen` lookup.
-- **Read-only layer (first phase).** Map `fopen(name, "r")` to `kReuOpen`, then
-  implement `_read` for fds >=3 with `kReuReadAt`, `_lseek` from the table
-  (`SEEK_SET`/`SEEK_CUR`/`SEEK_END`, clamped to the fixed record size), and
-  `_close` by releasing the slot. This makes `fread`, `fgets`, `fgetc`, `fseek`,
-  `ftell`, `rewind` and `fclose` work with `LIB_FSREAD` only. Reads and EOF
-  clamping are already provided by `kReuReadAt`; `errno`/`__oserror` map missing
-  files and disabled FS errors.
-- **Writable layer with deviations (second phase).** An existing file can be
-  opened for in-place update within its current size (`"r+"`): use `kReuWriteAt`,
-  whose past-EOF writes are rejected all-or-nothing (report a short/error result).
-  POSIX `"w"`/`"w+"` create-and-truncate and `"a"` append are **not** directly
-  expressible: `kReuCreate(name, size)` requires the final size up front and
-  zero-fills it, there is no truncate/resize/append, delete is a tombstone and no
-  space is reclaimed. Expose an explicit fixed-size create API instead (for
-  example `fopen_sized(name, mode, size)`, or a documented capacity argument /
-  mode extension) that creates a file of that size, writes within capacity and
-  reports capacity errors. Do **not** emulate `"w"` by delete-then-create or by
-  buffering the whole file in task memory; replacing a file with a different size
-  remains an `fswrite`/host workflow. A true append or truncate would require a
-  future `fswrite`/REU-FS change and is out of scope here.
-- **Mutations and directories (optional follow-up).** `remove`/`rename` map to
-  `fswrite.lib` (`kReuDelete`/`kReuRename`) for bare names, or `dir.lib`
-  `kDirRenamePath` for paths. `mkdir`/`rmdir`/`chdir`/`getcwd` map to `dir.lib`
-  and its per-task cwd. These require declaring `LIB_FSWRITE` and/or `LIB_DIR`;
-  path handling needs ASCII-to-screen-code conversion. `uname` and `strerror` are
-  not REU-FS operations; leave them unsupported unless separately provided.
-- **Keep per-function optimisation for libraries.** The new hooks, wrappers and
-  any library routines added for this must preserve the fork's per-routine dead
-  stripping and linker reachability GC: each wrapper goes in its own `.proc` /
-  qualified segment or archive member for the `gos` target, only the required
-  exports are rooted, and `gos.lib`, task-local `clib.lib` and any dynamic
-  library sources keep linking only the functions a task calls. Do not bundle
-  the file hooks into a monolithic object or disable segment GC; verify the
-  linker maps/GC output and existing library/task size budgets so per-function
-  optimisation does not regress.
-- **Runtime contracts.** `fsread`/`fswrite` calls clobber `kArg`, `kPtr` and
-  `srcPtr`, and lazy loads clobber scratch ZP: the wrappers must respect the C
-  runtime's ZP/temp contracts. Map filesystem failures to `errno`/`__oserror`;
-  `fread` returns actual bytes and sets EOF naturally; `fwrite` is all-or-nothing
-  per `kReuWriteAt` unless a later buffered design is measured. Check library
-  declarations (`check-lib-declares.py`/`cc-build.py`) derive `LIB_FSREAD`,
-  `LIB_FSWRITE` and `LIB_DIR` bits correctly, and include the lazy libraries in
-  pool-budget checks only for tasks that actually use them.
-- **Tests.** Add focused C/py65 coverage on a built REU image: read existing
-  files, `fseek`/`ftell`/EOF; fixed-size create/write/reread; errors for missing
-  files, read-only entries, writes past capacity, long names, no space and
-  directory-as-file; and a regression check that a non-file C task gains no
-  `libMask` bits, code bytes or pool pages.
-
----
-
 ## Verification checklist for every item
 
 - [ ] `tools/verify-all.ps1` passes, including source/doc gates, builds, REU checks,
@@ -1131,7 +1034,7 @@ check it.
 
 **Where we are.** All 29 C tasks build with `-O -Oi -Os -Or --register-space 16`
 and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
-**102,721 B** / 82,745 code / 6,247 fixups / 334 code pages, and `stdio.lib` is
+**102,804 B** / 82,808 code / 6,257 fixups / 334 code pages, and `stdio.lib` is
 1,530 B across 6 pages. The fork provides the differential fuzz harness, CFG-aware
 branch folding and unreachable-block elimination, tail-return cleanup, broader
 constant arithmetic, per-routine `.proc` segments and linker dead stripping, and
@@ -1283,9 +1186,8 @@ the ids do not sort.
 | **9** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
 | **10** | Floating point in GordonProlog (§11) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
 | **11** | A deeper `edit` history (§9) | 0 kernel bytes; more REU stack files or an eviction pass | Undo and redo are built; this keeps history across a step bigger than 32 KB |
-| **12** | Standard C stdio file I/O over the REU filesystem (§13) | task-local adapter; read-only is small, writes need an explicit fixed-size create API and deviations; no kernel/ABI change | Gives C tasks the standard file API; read-only first, then fixed-size writes mapped honestly to the REU FS |
-| **13** | Content, demos, BASIC/Prolog and assets (§12) | none — task/data level, low risk | Adds games, samples and assets without touching the kernel |
-| **14** | Docs housekeeping (D3) | none | Last, so it covers everything the other items changed |
+| **12** | Content, demos, BASIC/Prolog and assets (§12) | none — task/data level, low risk | Adds games, samples and assets without touching the kernel |
+| **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other items changed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.

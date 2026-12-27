@@ -1,6 +1,5 @@
 /* file_close.c -- int __fastcall__ close(int fd). */
 #include <errno.h>
-#include <gordonos.h>
 #include "gosfile.h"
 
 int __fastcall__ close(int fd)

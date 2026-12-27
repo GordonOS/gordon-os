@@ -685,6 +685,15 @@ test; the player guide is [grchess.md](grchess.md).
 | `file_sized_rw.c` | `fopen_sized_rw(name, size)`: sized create with read+write (`"w+"` deviation), installs read vector | task-local member, linked when called (brings `LIB_FSREAD`+`LIB_FSWRITE`) |
 | `file_sized_append.c` | `fopen_sized_append(name, size, used)`: fixed-capacity append write-only with explicit logical end; creates or opens matching size | task-local member, linked when called (brings `LIB_FSWRITE` only) |
 | `file_sized_append_rw.c` | `fopen_sized_append_rw(name, size, used)`: fixed-capacity append read+write, reads/SEEK_END at logical end | task-local member, linked when called (brings `LIB_FSREAD`+`LIB_FSWRITE`) |
+| `file_path_util.c` | ASCII path validation (1-31 chars), slash test, dir.lib/fswrite errno mapping | task-local member, linked by path/mutation functions |
+| `file_open_path.c` | `open_path(path, flags)`: existing file through `kDirOpenPath` | task-local member, linked when called (DIR + FSREAD, plus FSWRITE via `_write`) |
+| `file_fopen_path.c` | `fopen_path(path, "r"|"r+")`: existing file stream through `kDirOpenPath` | task-local member, linked when called (DIR + FSREAD) |
+| `file_sized_path_util.c` | path-aware sized create/open core (`kDirOpenPath`/`kDirCreatePath`) | task-local member, linked with `fopen_sized*_path` |
+| `file_sized_path.c`, `file_sized_rw_path.c`, `file_sized_append_path.c`, `file_sized_append_rw_path.c` | path-aware sized wrappers | one archive member each; `_rw` variants bring FSREAD |
+| `file_remove.c` | `remove(name)`: file delete through `kReuDelete` (leaf) or empty-directory `kDirRmdir` | task-local member, linked when `remove` is called (FSWRITE + DIR) |
+| `file_rename.c` | `rename(old,new)`: flat names `kReuRename`, path forms `kDirRenamePath` | task-local member, linked when `rename` is called (FSWRITE + DIR) |
+| `file_mkdir.c`, `file_rmdir.c`, `file_chdir.c` | `mkdir`/`rmdir`/`chdir` through `kDirMkdir`/`kDirRmdir`/`kDirSetCwd` | one member each, DIR only |
+| `file_getcwd.c` | `getcwd(buf, size)`: `kDirGetCwd` + parent walk with `kReuDirEntry`, 31-char path | task-local member, linked when called (DIR + FSREAD) |
 | `include/gosstdio.h` | public header for the `fopen_sized*` extensions | — |
 | `waitkey.s` | `gos_wait_any_key` (blocking ring read for command tasks without kbFocus) and `gos_poll_break` (non-blocking RUN/STOP check) | linked when a task uses the helpers |
 | `charset.s` | `gos_to_screen` / `gos_to_ascii` and the 96-byte table; built into `stdio.lib` as the shared `kCrtToScreen`/`kCrtToAscii` entries | in `stdio.lib` (lib 14) |
@@ -893,6 +902,19 @@ names through `fsread.lib`/`fswrite.lib`:
   `fopen_sized_append_rw(name, size, used)` adds read access: reads stop at the logical
   end and `fseek(..., SEEK_END)` uses it. The FS stores only the fixed capacity, so a
   later reopen must pass the logical length again; no truncate/resize.
+- Path-aware streams (`<gosstdio.h>`): `fopen_path(path, mode)` (`"r"`/`"r+"`),
+  `open_path(path, flags)` (existing file, `O_RDONLY`/`O_WRONLY`/`O_RDWR`) and
+  `fopen_sized_path`/`fopen_sized_rw_path`/`fopen_sized_append_path`/
+  `fopen_sized_append_rw_path` resolve paths through `dir.lib` (`kDirOpenPath`,
+  `kDirCreatePath`, cwd/rooted paths, components 1-11 chars, total path up to 31 chars).
+  The flat `open`/`fopen`/`fopen_sized*` functions reject `/` so flat tasks keep their
+  lean masks; path APIs derive `LIB_DIR` plus the relevant FS libraries.
+- Standard mutation and directory functions: `remove(name)` (file or empty directory),
+  `rename(old, new)` (flat names through `fswrite.lib`; path forms through `dir.lib`),
+  `mkdir(name)`, `rmdir(name)`, `chdir(name)` and `getcwd(buf, size)` (31-character
+  dir.lib paths; root is `/`; `getcwd` walks parent slots with `kReuDirEntry`). Errors
+  map dir.lib/fswrite detail codes to `errno` (`ENOENT`, `EEXIST`, `EBUSY`, `ENOSPC`,
+  `EACCES`, `EINVAL`, `EIO`, `ERANGE` for a short getcwd buffer).
 
 The task-local hooks live in `src/clib/file_open.c`, `file_close.c`, `file_lseek.c`,
 `file_read.c`, `file_write.c`, `file_sized.c` and `file_util.c`; the console `_read`
@@ -927,8 +949,22 @@ the fd table is task-local and needs no kernel state.
   write-only `fopen_sized`/`fopen_sized_append` task derives `LIB_FSWRITE` (8 pages,
   lazy; the record comes from resident `kReuFindFile`, so it needs no `FSREAD`);
   `fopen_sized_rw`/`fopen_sized_append_rw` and `"r+"`/read+write tasks derive both.
-  `remove`/`rename`/directory functions are not connected yet; use the `kReu*` and
-  `kDir*` bindings.
+  Path streams and directory/mutation functions derive `LIB_DIR` (plus `LIB_FSREAD`
+  for reads/getcwd and `LIB_FSWRITE` for writes/delete). All are lazy and load on the
+  first call to one of their entries.
+
+**Mode deviations from POSIX `fopen`.**
+
+| Mode | Behaviour |
+|---|---|
+| `"r"` | Read-only existing flat file; `"r+"` adds in-place writes within its fixed size |
+| `"w"` | Rejected with `EINVAL`; use `fopen_sized(name, size)` (new zero-filled fixed size, write-only) |
+| `"w+"` | Rejected with `EINVAL`; use `fopen_sized_rw(name, size)` (read/write; physical size is `size`, unwritten tail reads zero) |
+| `"a"` | Rejected with `EINVAL`; use `fopen_sized_append(name, size, used)` (fixed-capacity append at explicit logical end) |
+| `"a+"` | Rejected with `EINVAL`; use `fopen_sized_append_rw(name, size, used)` (append writes at logical end; reads stop at it) |
+
+There is no `fopen` create/truncate/append mode and no resize: writes past the fixed
+capacity fail all-or-nothing with `ENOSPC`.
 
 ## Floating point: native `float` and `double`
 
@@ -1056,6 +1092,7 @@ speed and size, is in [c-vs-assembly.md](c-vs-assembly.md).
 | `tests/py65/c_fsres.py` | the filesystem shims whose result tail changed (plus `kReuLoad`/`kReuFindFile`) return 0/1 with `gos_err`, convert names to screen codes and copy read/dir/find outputs back, on both success and failure |
 | `tests/py65/c_stdio.py` | the read-only C stdio hooks over `fsread.lib`: `fopen("r")`/`fread`/`fgets`/`fgetc`/`fseek`/`ftell`/`rewind`/`fclose`, `"r+"` open/read, direct `open`/`read`/`lseek`/`close`, EOF/error cases, screen-coded names and the derived `LIB_FSREAD` mask |
 | `tests/py65/c_stdio_write.py` | fixed-size C stdio writes over `fswrite.lib` and `fopen_sized*`: `fopen("r+")`, direct `O_WRONLY`/`O_RDWR`, capacity/read-only errors, `fopen_sized`, sized `w+` (`fopen_sized_rw`), fixed-capacity append with explicit logical length (`fopen_sized_append`/`_rw`), duplicate/zero/invalid-name/mismatch cases, persisted bytes and the derived `LIB_FSREAD`+`LIB_FSWRITE` mask |
+| `tests/py65/c_stdio_path.py` | path-aware streams (`fopen_path`, `open_path`, `fopen_sized*_path`), flat/path `remove`/`rename`, `mkdir`/`rmdir`/`chdir`/`getcwd`, read-only/directory/capacity errors over a virtual directory tree, and the derived `LIB_DIR`+`LIB_FSREAD`+`LIB_FSWRITE` mask |
 | `tests/py65/textutils.py` | executes the C text utilities over a virtual REU filesystem and checks their output and paging |
 | `tests/py65/c_demos.py` | executes the remaining C demos (`ctime`, `cscreen`, `cfs`, `cvol`, `cgfx`, `csid`, `cipc`, `cmouse`, `cjoy`, `cspr`, `csprm`) against Python kernel traps, checking their output and kernel-call arguments |
 | `tests/py65/c_zp.py` | the fixed `CRT_ZP` block matches the manifest's allocated layout in `csid`, `cfp` and `hello`; every task's window covers the fixed claims; `sid.lib`'s and `fp.lib`'s ranges stay clear of C symbols; a no-printf sid task uses the same fixed block |

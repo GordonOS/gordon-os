@@ -246,8 +246,8 @@ The group combines these independent mechanisms:
     with no body stack-push helpers and an exact prologue frame is rewritten
     to `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
-On the current 29-task C corpus the `gos-peephole` build totals **102,721 B**
-binaries / **82,745 B** code / 6,247 fixups / 334 code pages (with per-routine
+On the current 29-task C corpus the `gos-peephole` build totals **102,804 B**
+binaries / **82,808 B** code / 6,257 fixups / 334 code pages (with per-routine
 dead stripping). The fork's `test/gos/check-peephole.py` covers the assembly
 shapes and sim65 runtime results of these passes (26 checks).
 
@@ -292,9 +292,22 @@ per-task option.
   (`push0`/`pusha0`/`pushax`, `incsp2`/`popax`, `addeqsp`, and the shared
   thread spawn core/tables) stay grouped where splitting would change
   behaviour.
+- **C stdio/path hooks.** The flat and path file hooks (`file_open.c`,
+  `file_read.c`, `file_write.c`, `file_lseek.c`, `file_close.c`,
+  `file_sized*.c`, `file_open_path.c`, `file_fopen_path.c`,
+  `file_path_util.c`, `file_remove.c`, `file_rename.c`, `file_mkdir.c`,
+  `file_rmdir.c`, `file_chdir.c`, `file_getcwd.c`) are separate task-local
+  archive members, and the sized/path wrappers keep distinct members for
+  write-only versus read/write variants. A flat read-only task links only
+  its read hooks and `LIB_FSREAD`; a write-only `fopen_sized*` task links
+  only the write handler and `LIB_FSWRITE`; `LIB_DIR` and the path/mutation
+  members are pulled only when path APIs or directory/mutation functions
+  are used. The console `_read` hook's fd dispatch vector is the one small
+  cost shared with console-only input tasks (see the plan record for the
+  measured `cgets` delta).
 
-On the current 29-task C corpus, the task binaries total **102,721 B**
-(82,745 code bytes, 6,247 fixups, 334 code pages). Notable current task sizes
+On the current 29-task C corpus, the task binaries total **102,804 B**
+(82,808 code bytes, 6,257 fixups, 334 code pages). Notable current task sizes
 include `sum` 2,156 B / 7 code pages, `hex` 3,991 B / 14 pages, `cfp`
 4,378 B / 14 pages, `grchess` 33,053 B / 108 pages, `grep` 3,613 B / 12
 pages and `wc` 3,030 B / 10 pages. `stdio.lib` is unchanged. Segment ordering

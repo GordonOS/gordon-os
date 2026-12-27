@@ -36,7 +36,7 @@ static unsigned char gos_record_from(const gos_file_info *info,
 {
     unsigned char *p;
 
-    if (info->size == 0 || info->size > 0xFFFFU) {
+    if (info->size == 0) {
         return 1;
     }
     rec->size = info->size;

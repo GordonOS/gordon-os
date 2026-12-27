@@ -113,7 +113,7 @@ music player in [sidplay.md](docs/sidplay.md) and the 1351 readout in
 - **Per-task REU workspace** — every task slot owns **4KB of private REU scratch** at `REU_WS_BASE + slot × 4KB`, zeroed when a task is spawned, with no kernel call needed to find it (a task reads its own slot with `SYS_GETTID` and does the arithmetic). It is where a buffer too big for C64 RAM lives: `grpaint` keeps the saved copy of its tool band there and `musedit` its whole 4KB undo stack. `ws` is the self-test. See **[docs/writing-relocatable-tasks.md](docs/writing-relocatable-tasks.md)** §15
 - **Gordon Basic (derived from EhBASIC) interpreter** — full floating-point Microsoft BASIC 2.0 compatible, REU-backed persistent working file that provides 64KB of BASIC RAM (`basicwrk`), case-preserving I/O, RUN/STOP support; loaded on demand via `run basic`
 - **GordonProlog, a full Prolog system** — an Edinburgh Prolog written from scratch for the 6502, with unification, backtracking, cut, if-then-else and negation, a sliding garbage collector, grammar rules (DCG) with `phrase/2,3`, `findall`/`bagof`/`setof`, double-quoted strings, the standard order of terms and its `@` operators, sorting, 32-bit integer arithmetic, `read/1` and `get_char/1` for interactive programs, the Edinburgh file streams (`see`/`tell`/`append` and their kin) for reading and writing files of data, and `consult`/`save`/`listing` of `.pl` text files. **Built on overlays:** 17 KB of cold code in ten pieces (reader, writer, database, built-ins, collector, files, file streams, grammar translator...) take turns in one 2 KB window through `overlay.lib`, so the whole system runs in 112 of the pool's 115 pages. Clauses live in a **64 KB REU database file**, compiled into records and fetched on demand, with compaction when it fills: thousands of clauses where a C64 heap alone would hold a few hundred. Its own font and five shifted keys supply `_`, `\`, `{`, `}` and `@`. `run prolog [program]`; six sample programs ship in the image, a text adventure among them, [`dungeon`](docs/dungeon.md). See **[docs/prolog.md](docs/prolog.md)**
-- **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf`, and C thread children (`gos_thread_spawn`/`spawn_arg`/`join`/`kill`/`self`) with `gos_sem_*` semaphore wrappers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, `grchess`, one per library, the six text utilities and `alias`). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
+- **C task development** — write a task in ordinary cc65 C and compile it on the host into the same relocatable binary as assembly tasks. The GordonOS fork of cc65 adds **native C `float`/`double`** (backed by `fp.lib`, including task-local `%f` formatting) and is **optimised for GordonOS** with whole-program static elimination, reduced fastcall stack traffic, target peepholes, constant strength reduction, CFG branch folding/tail returns and per-routine dead stripping (`--whole-program`, `--gos-stack-opt`, `--gos-peephole`) — all enabled for the shipped C tasks by `tools/cc-build.py`; the toolchain also keeps read-only/in-place fixed-size C file streams over the REU filesystem, with path-aware and sized-create extensions in `<gosstdio.h>`. Every kernel entry, library call row and syscall is bound, including the REU filesystem, graphics, sprites, SID, IPC, mouse, joystick, overlays and the `fp.lib` wrappers; the runtime supplies the input/output hooks, heap, a hand-written 6502 `printf`, and C thread children (`gos_thread_spawn`/`spawn_arg`/`join`/`kill`/`self`) with `gos_sem_*` semaphore wrappers. <!-- BEGIN GENERATED:c.task_count_title -->27<!-- END GENERATED:c.task_count_title --> C tasks ship (`hello`, `cgets`, `ctsk`, `cthread`, `csprdm1`, `csprdm2`, `grchess`, one per library, the six text utilities and `alias`). See **[docs/c.md](docs/c.md)** and the complete **[docs/c-reference.md](docs/c-reference.md)**.
 - **REU-accelerated context switches** — full 256-byte stack save/restore via DMA (~256 cycles vs ~2048 in software)
 - **Per-task virtual screens** — up to 28 independent screen buffers with per-screen cursor, colors, and charset, bitmap-backed text rendering. The VIC-II stays in hires bitmap mode permanently; "text" becomes an 8×8 glyph layer blitted on top of bitmap surfaces. Every screen is a 10KB REU bitmap slot
 - **Bitmap graphics** — REU-backed bitmap surfaces (28 slots) in standard hires (320×200) and multicolor (160×200) modes. `gfx.lib` provides the full primitive set (`kPlot`/`kLine`/`kBox`/`kFillBox`/`kCircle`/`kEllipse`/`kFloodFill`/`kGetPixel`/`kClearBitmap`/`kSetGfxColor`/`kFillMatrix`) plus pixel-positioned text (`kGfxChar`/`kGfxString`), all hires- and MC-aware
@@ -732,8 +732,8 @@ describes the source files one by one.
 | `reference/` | 99 | third-party sources ported from or measured against |
 | `removed/` | 3 | source kept for reference |
 | `reu/` | 2 | the shipped REU images |
-| `src/` | 347 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
-| `tests/` | 164 | py65 tests, VICE sessions, fixtures and test documentation |
+| `src/` | 361 | kernel, tasks, libraries, C runtime, overlays and Prolog sources |
+| `tests/` | 166 | py65 tests, VICE sessions, fixtures and test documentation |
 | `tools/` | 98 | build, gate, generator, test and publish scripts |
 | (root files) | 10 | README, licence, changelog, build config |
 <!-- END GENERATED:readme.source_layout -->
@@ -770,12 +770,12 @@ gordon-os/
 │   └── tetris/ (1 file)
 ├── removed/ (3 files)
 ├── reu/ (2 files)
-├── src/ (347 files)
+├── src/ (361 files)
 │   ├── banners/ (1 file)
 │   ├── batch/ (2 files)
 │   ├── c/ (62 files)
 │   │   └── grchess/ (31 files)
-│   ├── clib/ (50 files)
+│   ├── clib/ (64 files)
 │   │   └── include/ (5 files)
 │   ├── corpus/ (1 file)
 │   ├── kernel/ (52 files)
@@ -784,11 +784,11 @@ gordon-os/
 │   └── tasks/ (153 files)
 │       ├── cmd/ (71 files)
 │       └── dynamic/ (77 files)
-├── tests/ (164 files)
+├── tests/ (166 files)
 │   ├── bench/ (6 files)
 │   ├── prolog/ (29 files)
 │   │   └── bench/ (13 files)
-│   ├── py65/ (93 files)
+│   ├── py65/ (95 files)
 │   └── vice/ (32 files)
 │       └── golden/ (2 files)
 ├── tools/ (98 files)

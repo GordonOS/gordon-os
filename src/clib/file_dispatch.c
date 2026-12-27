@@ -1,4 +1,4 @@
 /* file_dispatch.c -- zero-initialised vectors for the file hooks. */
 #include "gosfile.h"
 
-void (*gos_file_read_vec)(void);
+gos_file_read_fn gos_file_read_vec;
