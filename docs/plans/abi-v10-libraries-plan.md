@@ -166,12 +166,12 @@ relocation step.
    collapsing or relocate `gfxRowLut`/static data; that is a Phase 1 decision,
    not something to discover during implementation.
 
-**Memory verdict for 24 ids:** feasible on paper with the layout above, but
-the new data consumes about 64 B of the 143 B free space, leaving roughly
-79 B for all new kernel code and relocation padding; the current mask loops,
-parsing and `libHold` changes will likely need more than that. A relocation
-of one existing code/data block (or a more compact mask-loop design) must be
-identified in Phase 1 before implementation is committed.
+**Memory verdict for 24 ids:** feasible on paper with the layout above. The
+prototype measured **95 B free across 29 pockets** after the table and
+`LIB_CALLS` changes (the +64 B of tables is offset by 16 B recovered from the
+11 unused jump-table rows when `LIB_CALLS` drops 84 -> 76). Phase 1's
+relocation plan places the estimated 3-byte mask code within that budget and
+leaves a projected 86 B free across 29 pockets plus 51 B of band spares.
 
 ### Rejected: 32 ids / 4-byte masks
 
@@ -215,14 +215,11 @@ bytes and `cpx #8`/`cpx #16` boundaries):
   `dlEagerLibPages`, `dlRegUnwind` and `dlRestore`/`dlReLibs`: select mask
   byte by `id < 16` / `id < 8` rather than only low/high; loop to `MAX_LIBS`
   (24); update `dynTaskLibMask` third byte writes/OR checks and all-zero tests.
-- `libHold`: with 24 ids an 8-bit keep mask cannot keep ids 16-23. Choose a
-  new ABI contract in Phase 1; candidates:
-  - `A` = bits 0-7, `X` = bits 8-15, `Y` = bits 16-23 (all callers set all
-    three; current `kLibHold` only has `lda #mask; jsr`, C `cvol` passes 0),
-  - or `kPtr` pointing at a 3-byte mask; or keep 16-bit low+mid in `A/X`
-    with high libraries always released (not acceptable for new libraries).
-  Update `jumptable.inc`, `lib-hold.inc`, `gos.spec`, `libc.spec`,
-  `gordonos.h`, `docs/kernel.md`, and ABI tests.
+- `libHold`: Phase 1 keeps the current 8-bit `unsigned char keepMask`
+  contract unchanged: bits 0-7 are keepable and ids 8-23 are always released;
+  the routine additionally clears `dynTaskLibMaskTop`. Update its comment
+  (`jumptable.inc`, `lib-hold.inc`, `docs/kernel.md`) and ABI tests; a full
+  24-bit keep mask would be a later API extension if ever needed.
 - `libLoad`/`libFree`/`libEntryBase`: table lookups use expanded arrays; id
   values 16-23 remain bytes; `libEntryBase`/`libLazy` loops already count
   dynamically but must stop at `MAX_LIBS`; `LIB_CALLS` width follows the Phase
@@ -272,6 +269,87 @@ routines; updating `gos.spec`/C masks; and respecting the no-library-to-library
 call rule by duplicating or co-locating helpers. None of that is done in this
 project; ids 16-23 stay unused after ABI v10 lands.
 
+## Phase 1 prototype results and decisions
+
+A prototype layout build was made on this branch (temporary local source edits,
+reverted afterwards; no ABI/runtime change committed) with `MAX_LIBS=24`,
+`LIB_CALLS=76`, the 3-byte mask storage layout and the promoted addresses.
+It built with **350 asserts, 0 failed**. The measured result:
+
+### Addresses after the prototype layout
+
+| Symbol | Old | Prototype |
+|---|---:|---:|
+| `libStartPage` | `$189F` | `$1897` |
+| `libPages` | `$18AF` | `$18AF` (24 B: `$18AF-$18C6`) |
+| `libRefCount` | `$18BF` | `$18C7` (24 B: `$18C7-$18DE`) |
+| `libJumpLo` | `$18CF` | `$18DF` (76 B: `$18DF-$192A`) |
+| `libJumpHi` | `$1923` | `$192B` (76 B: `$192B-$1976`) |
+| `libThunkTablesEnd` / `gfxRowLutLo` | `$1977` | `$1977` (unchanged, exact) |
+| `libNameLo` / `libNameHi` | `$CD0C` / `$CD1C` | `$CD0C` / `$CD24` |
+| `libEntryCount` / `libEager` | `$CD2C` / `$CD3C` | `$CD3C` / `$CD54` |
+| end of descriptors | `$CD4C` | `$CD6C` (before `$CD6D` `taskScrollTop`) |
+| `dynTaskLibMaskLo` | `$CD4C` | `$CD97` (8 B: `$CD97-$CD9E`) |
+| `dynTaskLibMaskHi` | `$CD54` | `$1A13` (8 B: `$1A13-$1A1A`) |
+| `dynTaskLibMaskTop` | -- | `$0AC8` (8 B: `$0AC8-$0ACF`) |
+| `gfxSurfPrep` head | `$CD5C` | `$CA62` (9 B: `$CA62-$CA6A`; tail stays `$FFE9`) |
+
+The prototype's free-pocket total was **95 B across 29 pockets** (down from
+143 B across 34): the 48 B loss is the +24 B low tables, +32 B descriptor
+tables and +8 B third dyn mask, minus 16 B recovered by shrinking
+`LIB_CALLS` 84 -> 76. Largest remaining pockets: `$ECCF-$ECDB` 13 B,
+`$0A98-$0A9F` 8 B, `$178F-$1795` 7 B, `$CF9C-$CFA2` 7 B, `$52FA-$52FF`
+6 B, `$5299-$529D` 5 B.
+
+### Decisions
+
+1. **`LIB_CALLS = 76`** (3 free call indices 73-75). Keeping 84 would need
+   16 B more in the `$1897-$1976` low block (no room without moving the pinned
+   `gfxRowLut`/static data); 73 would give zero free call indices. The 3-slot
+   reserve is accepted for the follow-on library work; any need for more calls
+   is a separate call-reclamation/relocation decision.
+2. **`kLibHold` keeps its current 8-bit contract** (`unsigned char keepMask` in
+   A; C signature unchanged). Bits 0-7 can be kept; ids 8-23 are always released
+   by `kLibHold`, including the new `dynTaskLibMaskTop` byte (clear it where the
+   routine currently clears Hi). This adds 3 B inside the 42 B `$1D16` pocket
+   (38 B code + 3 B clear = 41 B, leaving the existing padding as the slack).
+   A full 24-bit keep mask would need A/X/Y or a pointer contract and more code;
+   it is not needed for this ABI-only project and can be a future extension.
+3. **Relocation/shrink plan for the 3-byte mask code** (estimated byte deltas,
+   to be verified in Phase 2 against real assembly):
+
+   | Site | Delta |
+   |---|---:|
+   | `dynParseHeader` read 3rd mask byte + name offset change | +6 B |
+   | `drFound` store mask byte 2 into dyn slot | +6 B |
+   | `dlSizeOk` stash 3rd mask byte into `dlRollMaskTop` | +6 B |
+   | zero-mask OR checks (`dynFree`, `dlRegister`, `dlRegUnwind`, `dlEvLibs`) | +12 B (4 x 3) |
+   | `dlReLibs` copy 3rd dyn mask byte | +6 B |
+   | `dleBitSet` select the 3rd mask byte | +7 B |
+   | `dlLibRelease` rewritten to call `dleBitSet` (drops duplicate low/high select) | -29 B |
+   | `dlEagerLibPages` 3-byte select via `dlPickRollByte` helper | -10 B inline + 18 B helper elsewhere |
+   | `dlPreEvict` zero-mask check includes top byte | +3 B |
+   | new variables `dlLibMaskTop` / `dlRollMaskTop` (data) | +2 B |
+   | `libHold` clear top byte (uses existing 4 B pad) | +3 B (no block growth) |
+
+   Net block placement:
+   - `dynload` block: +16 B before relocation. Move `dynNameBuf` (12 B) into the
+     `$ECCF-$ECDB` 13 B pocket; the block then needs only +4 B, using 4 of its
+     existing 5 B tail at `$5299-$529D` (1 B remains). `dynLoad` references
+     `dynNameBuf` by label, so no code size change.
+   - `poolevict`/chain tail: the `dlEagerLibPages` inline select shrinks by
+     10 B (3 B `jsr dlPickRollByte` instead of the 13 B select) and
+     `dlPreEvict` grows by 3 B => **-7 B**, growing the chained tail's free
+     run from 3 B to 10 B. Put the 18 B `dlPickRollByte` helper in the
+     existing 23 B band spare at `$E1E8-$E1FE` (or the 55 B `$E1C8-$E1FE`
+     run), leaving 5 B of that spare. This avoids touching the pinned chain
+     tail at `$FC3F`.
+   - `libHold` consumes 3 of its 4 B NOP pad (block stays 42 B).
+   - Projected post-implementation free space: **86 B across 29 pockets** plus
+     51 B of band spares (was 69 B). No pinned endpoint moves beyond the
+     table/mask addresses listed above; `verify-map.ps1` expectations and
+     `kernel-data.inc` aliases are updated deliberately.
+
 ## Phases and checkpoints
 
 ### Phase 0 -- Investigation baseline (this document)
@@ -282,17 +360,25 @@ project; ids 16-23 stay unused after ABI v10 lands.
   with 3-byte masks**. New libraries and split libraries are deferred to a
   follow-on plan.
 
-### Phase 1 -- Layout and format prototype (no public ABI break yet)
-- [ ] Prototype a 24-id/3-byte-mask layout in a scratch assembler/layout script:
+### Phase 1 -- Layout and format prototype (no public ABI break yet) -- DONE
+- [x] Prototype a 24-id/3-byte-mask layout in a scratch assembler/layout script:
   move `libStartPage/Pages/RefCount` to `$1897`; choose `LIB_CALLS` 73/76/84;
   place `dynTaskLibMask` third byte and relocated `gfxSurfPrep`; verify every
-  pinned endpoint and `verify-map` pocket count/total.
-- [ ] Decide `kLibHold` new call contract and its C signature for 3-byte masks.
-- [ ] Decide whether to accept 3 free call indices (`LIB_CALLS=76`) or
-  relocate/repack to preserve the current 11 for future library work; this is
-  the reserve decision only, no new library is added here.
-- [ ] Estimate exact code bytes for the widened mask/loader loops and find a
-  relocation or shrink plan that keeps `verify-map.ps1` green.
+  pinned endpoint and `verify-map` pocket count/total. Prototype built with
+  350 asserts, 0 failed; measured **95 B free across 29 pockets**; addresses
+  recorded above. Temporary edits were reverted (no ABI change committed).
+- [x] Decide `kLibHold` new call contract and its C signature for 3-byte masks:
+  keep the current 8-bit `unsigned char keepMask` C/assembly contract; ids 0-7
+  keepable, ids 8-23 always released; clear `dynTaskLibMaskTop` too.
+- [x] Decide whether to accept 3 free call indices (`LIB_CALLS=76`) or
+  relocate/repack to preserve the current 11: **accept `LIB_CALLS=76`** with
+  3 free indices 73-75; preserving 84 needs 16 B and a separate relocation.
+- [x] Estimate code bytes for the widened mask/loader loops and find a
+  relocation/shrink plan that keeps `verify-map.ps1` green: estimated net
+  placement plan recorded above (dynload +16 B offset by moving `dynNameBuf`
+  12 B to `$ECCF`; poolevict -7 B with an 18 B `dlPickRollByte` helper in the
+  `$E1E8` band spare; `libHold` inside its pad; projected 86 B free across
+  29 pockets plus 51 B band spares).
 
 ### Phase 2 -- Header and toolchain plumbing
 - [ ] Change `src/kernel/task-header.inc` (`HDR_LIBMASK`, `HDR_NAME_LEN`,
