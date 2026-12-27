@@ -9,7 +9,83 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the thirty-third preview.
+Latest release: `v1.2pr` — the thirty-fourth preview.
+
+---
+
+## v1.2pr — 2026-12-27 (preview release 34)
+
+C file I/O over the REU filesystem: task-local stdio hooks in `src/clib`
+(no kernel, ABI, REU-format or `cc65GordonOS` change). `ver` still prints
+`v1.2pr`, `TASK_ABI` is **10**, kernel free space is **83 B across 29
+pockets**, and the 29 C task binaries total **102,804 B** (82,808 code,
+6,257 fixups; 334 code pages; `grchess` 108 code pages / 115 live pool pages).
+
+**Read-only flat stdio (Phase 1)**
+
+- Connected cc65's `fopen(name, "r")`, `fread`, `fgets`, `fgetc`, `fseek`,
+  `ftell`, `rewind`, `fclose`, and direct `open(name, O_RDONLY)`, `read`,
+  `lseek`, `close` to `fsread.lib` for flat ASCII names of 1-11 characters
+  (converted to screen codes at the shim boundary).
+- Task-local fd table for fds 3..7 (`FOPEN_MAX = 8` including stdin/stdout/
+  stderr), 5-byte `gos_file_record`, 16-bit position, mode flags. Missing
+  files map to `ENOENT`, invalid names to `EINVAL`, no free fd to `EMFILE`,
+  bad fd to `EBADF`.
+- Console `_read`/`_write` preserve fds 0..2 and dispatch file fds through
+  task-local handlers; a task that never links a file hook pulls no file code
+  or FS libraries. The console-input task `cgets` carries the small `_read`
+  dispatch branch (+63 code B, +10 fixups, same mask/pages).
+
+**Fixed-size writes and sized extensions (Phase 2)**
+
+- `fopen(name, "r+")` and direct `open(..., O_WRONLY|O_RDWR)` update an
+  existing file in place within its fixed size via `fswrite.lib` `kReuWriteAt`;
+  writes past capacity are all-or-nothing `ENOSPC`; read-only fd writes are
+  `EBADF`.
+- `<gosstdio.h>` extensions: `fopen_sized` (write-only create),
+  `fopen_sized_rw` (sized `w+`), `fopen_sized_append` and
+  `fopen_sized_append_rw` (fixed-capacity append with an explicit logical
+  length `used`; creates or opens a matching physical size; append writes
+  advance the logical end; reads/`SEEK_END` use it in `_rw`; reopen must pass
+  the logical length again). Writes remain bounded by capacity; no truncate
+  or resize.
+- POSIX `"w"`/`"w+"`/`"a"`/`"a+"` through `fopen` are explicitly rejected with
+  `EINVAL`; no delete/recreate or whole-file buffering.
+- Write-only sized/append tasks derive only `LIB_FSWRITE` (record via resident
+  `kReuFindFile`); `_rw` variants derive `LIB_FSREAD`+`LIB_FSWRITE`.
+
+**Paths, mutations and directories (Phase 3)**
+
+- Path-aware `<gosstdio.h>` extensions: `fopen_path`, `open_path` and
+  `fopen_sized_path` / `fopen_sized_rw_path` / `fopen_sized_append_path` /
+  `fopen_sized_append_rw_path` over `dir.lib` (`kDirOpenPath`,
+  `kDirCreatePath`; components 1-11 chars, total path 31 chars). Flat hooks
+  remain slash-rejecting so flat tasks keep lean masks.
+- Standard `remove`, `rename` (flat names through `fswrite.lib`, path forms
+  through `dir.lib`), `mkdir`, `rmdir`, `chdir`, `getcwd` (parent walk via
+  `kReuDirEntry`, root `/`). Errors map dir/fswrite detail codes to `errno`.
+- `LIB_DIR`/`LIB_FSWRITE`/`LIB_FSREAD` masks are derived automatically and
+  loaded lazily.
+
+**Tests, docs and cleanup (Phase 4)**
+
+- Added `tests/py65/c_stdio.py`, `c_stdio_write.py`, `c_stdio_path.py` with
+  C probes covering read-only streams, direct hooks, fixed-size sized/w+/append
+  writes, path streams, mutations/directories, error cases and derived masks.
+- Documented the APIs, mode-deviation table (`r`, `r+`, `w`, `w+`, `a`, `a+`),
+  error mapping, naming/path rules, fd limits and per-function archive-member
+  split in `docs/c.md`, `docs/c-reference.md` and `docs/cc65-optimizations.md`;
+  refreshed C totals in `docs/c-vs-assembly.md`; removed the completed roadmap
+  and plan entries.
+- Updated `README.md` C feature summary to state native C `float`/`double`
+  support and the GordonOS-optimised compiler flags/passes.
+- Fixed all cc65 compile warnings and removed unnecessary prototype-only
+  includes from the new C hook modules.
+
+Validation: `c_stdio`, `c_stdio_write`, `c_stdio_path`, `c_task_load`,
+`c_libmask`, `c_fsres`, `c_runtime` pass; `verify-all.ps1 -SkipPy65
+-SkipVice` passes; VICE quick smoke matches the golden (78 lines); 42/42 cycle
+ceilings; REU images and baselines refreshed.
 
 ---
 
