@@ -418,24 +418,27 @@ row/cell LUTs, font record, task shadows — did **not** move.
   adjustment: `dynNameBuf` moved to the `$ECCF-$ECDA` pocket (free total
   135 B / 34 pockets); Phase 3's Option B layout supersedes the final map.
 
-### Phase 3 -- Kernel library manager widening and Option B layout
-- [ ] Apply Option B layout: move `taskLo`/`taskHi` to `$E1C8`/`$E1DC` in
-  `kernel-vars.inc`, remove the old `$186F` tasks.inc placement, start the
-  library low block at `$186F`, anchor `gfxRowLutLo` at `$1977`, relocate
-  `dynTaskLibMask`/`gfxSurfPrep` and update `kernel-data.inc`, `main.asm`
-  asserts, `verify-map.ps1` and memory-map docs.
-- [ ] Expand `MAX_LIBS` to 24 and `LIB_COUNT` to 24 with the reserved
-  `LIB_*` ids 16-23 (no `.lib` files yet, entry count 0, eager 0, names/
-  descriptors filled as placeholders), expand the descriptor arrays and
+### Phase 3 -- Kernel library manager widening and Option B layout -- DONE
+- [x] Apply Option B layout: move `taskLo`/`taskHi` to `$E1C8`/`$E1DC` in
+  `kernel-vars.inc` (40B of the 55B spare; `$E1F0-$E1FE` 15B remains), remove
+  the old `$186F` tasks.inc placement, start the library low block at `$186F`,
+  anchor `gfxRowLutLo` at `$1977`, relocate `dynTaskLibMaskLo/Hi/Top` to
+  `$CD97`/`$1A13`/`$0AC8`, `gfxSurfPrep` to `$CA62`, and update
+  `kernel-data.inc`, `main.asm` asserts, `verify-map.ps1` and docs.
+- [x] Expand `MAX_LIBS`/`LIB_COUNT` to 24 with the reserved `LIB_RESERVED16`-
+  `LIB_RESERVED23` ids (no `.lib` files, entry count 0, eager 0, placeholder
+  descriptors sharing a 6B `"r.lib"` string), expand descriptor arrays and
   per-dyn-slot masks to 3 bytes; convert every mask loop/bit test and
-  `libHold`; update `kill`/`pool`/`poolaudit` and published
-  `kernel-data.inc` constants.
-- [ ] Verify bits 16-23 with a test-only synthetic fixture (or a dedicated
-  test library not shipped in the REU image): header mask parse, load,
-  lazy/eager refcount, release, eviction/restore, `kLibHold` high ids under
-  py65. No new shipped library is added in this project.
-- [ ] Re-run `verify-map`, `verify-all -SkipPy65 -SkipVice`, focused py65
-  loader/eviction/restore/task tests, and VICE smoke.
+  `libHold` (8-bit keep contract; clears `dynTaskLibMaskTop`); update
+  `kill`/`pool`/`poolaudit`, `check-pool-budget.ps1` and generated C bindings.
+- [x] Verify bits 16-23 with the synthetic fixture `tests/py65/loader_mask24.py`
+  (header parse, eager refcount, release, re-acquire, evict, `kLibHold` top
+  clear); no new shipped library added.
+- [x] Re-run `verify-map` (**83 B free across 29 pockets**, 353 asserts; band
+  spares 29 B), `verify-all.ps1 -SkipPy65 -SkipVice`, focused py65 tests
+  (including `loader_mask24`, `libhold_masks`, `abi_invariants`, `c_libmask`,
+  `c_overlay`) and quick VICE smoke (golden matches). `dlEvict` cycle ceilings
+  updated 1996 -> 2007 and 5078 -> 5089 for the 3-byte mask checks.
 
 ### Phase 4 -- Validation, docs and baselines
 - [ ] Update docs, generated facts, baselines, ABI invariant docs, ABI
@@ -465,10 +468,10 @@ no new libraries or library splits in this project**. Remaining decisions:
 
 ## Verification checklist for the eventual implementation
 
-- [ ] `verify-map.ps1` passes with updated expected free total/pockets (Option B:
-  119 B initial layout, projected 92 B after code placement across 30 pockets,
-  band spares 29 B) and all pinned address asserts; `gfxRowLutLo` stays `$1977`,
-  `taskLo`/`taskHi` are `$E1C8`/`$E1DC`, low block starts `$186F`.
+- [ ] `verify-map.ps1` passes with the final Option B figures (83 B free across
+  29 pockets, band spares 29 B) and all pinned address asserts; `gfxRowLutLo`
+  stays `$1977`, `taskLo`/`taskHi` are `$E1C8`/`$E1DC`, low block starts
+  `$186F`.
 - [ ] `check-layout-consistency.py`, `check-lib-ids.ps1`, `gen-clib.py
   -Check`, `check-task-headers.py`, `gen-file-tree.py -Check`,
   `gen-doc-facts.py -Check` pass.

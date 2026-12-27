@@ -9,8 +9,8 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '135',
-    [Parameter(Mandatory = $false)][string]$ExpectPockets = '34',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '83',
+    [Parameter(Mandatory = $false)][string]$ExpectPockets = '29',
     # Optional machine-readable facts output for tools/report-sizes.py and
     # tools/check-budgets.py; the checks and exit status are unchanged.
     [Parameter(Mandatory = $false)][string]$Json = ''
@@ -82,11 +82,12 @@ Write-Host ('free total: {0} bytes across {1} pockets' -f $total, $runs.Count)
 #  "band spare" asserts pin every one, so this list cannot drift without a build error.
 Write-Host ''
 Write-Host 'Band spares (counted as used; reusable in place, pinned by main.asm):'
-Write-Host '  E1C8-E1FE   55  taskSleepPad (32, exists while MAX_TASKS = 20) + bandSpareE1E8 (23)'
+Write-Host '  E1C8-E1EF   40  taskLo/taskHi (moved into the spare for the ABI v10 low-block start)
+  E1F0-E1FE   15  bandSpareE1F0'
 Write-Host '  E7DA-E7E4   11  bandSpareE7DA, below blinkResetK'
 Write-Host '  E11E-E11F    2  bandSpareE11E'
 Write-Host '  E200         1  bandSpareE200, below kmEvictAlloc'
-Write-Host 'band spares total: 69 bytes'
+Write-Host 'band spares total: 29 bytes'
 
 # --- checks ---
 $bad = $false
@@ -174,9 +175,9 @@ $hit = @($runs | Where-Object { $_.Range -like 'FC*' -and $_.Range -notlike 'FC3
 #  The chain tail runs up to the $FC3F gfx scratch pin: sprite-commit.inc,
 #  font-help.inc and frame-split.inc (the raster splits, one 178-byte block) leave
 #  the code chain's growth room at the top, below the pin.
-$hit = @($runs | Where-Object { $_.Range -eq 'FC3D-FC3E' })
-Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free after frame-split.inc, below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
-Check 'chain tail code   :' (Occupied 0xFAB3 0xFC3C) 'spriteCommit + the font helpers + frame-split.inc (the raster splits, 178B at $FB8A)'
+$hit = @($runs | Where-Object { $_.Range -eq 'FC39-FC3E' })
+Check 'chain tail        :' ($hit.Count -eq 1 -and $hit[0].Size -eq 6) ('{0} bytes free after frame-split.inc, below the $FC3F gfx scratch pin' -f ($hit | ForEach-Object { $_.Size }))
+Check 'chain tail code   :' (Occupied 0xFAB0 0xFC38) 'spriteCommit + the font helpers + frame-split.inc (the raster splits)'
 #  Two runs the pinned entries leave in the gfx band: dphAbiCheck (20B, the loader's
 #  ABI check) under doGfxSwitch ($EDE1), and the end of gfx.inc under blitChar ($EFF8).
 $hit = @($runs | Where-Object { $_.Range -eq 'EDDF-EDE0' })
@@ -214,8 +215,8 @@ Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 #  The loader block's own tail ends at $527F, so the band carries a 31B growth
 #  run below warmSpriteReset's pinned $529E.
-$hit = @($runs | Where-Object { $_.Range -eq '5294-529D' })
-Check 'loader tail 5294  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 10) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '529C-529D' })
+Check 'loader tail 529C  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 2) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '13D0-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free after kernelCoreEnd ($13D0), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  reu-fs.inc's tail: the FS code and fontGlyph end at $1757, and syscall.inc places
@@ -256,8 +257,7 @@ Check 'stdio lib 0A76   :' (Occupied 0x0A76 0x0A97) 'stdio.lib''s eight call ent
 $hit = @($runs | Where-Object { $_.Range -eq '0A98-0A9F' })
 Check 'pocket 0A98      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8 -and (Occupied 0x0A5E 0x0A75)) ('{0} bytes free after stdio.lib''s stub/name, below the fine-scroll tables ($0AA0)' -f ($hit | ForEach-Object { $_.Size }))
 Check 'fine tables 0AA0  :' (Occupied 0x0AA0 0x0AC7) 'taskFineD011/taskFineD016 (published, 20B each), ending 8 bytes below osName ($0AD0)'
-$hit = @($runs | Where-Object { $_.Range -eq '0AC8-0ACF' })
-Check 'pocket 0AC8      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes free between the fine-scroll tables and osName ($0AD0)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'dynTaskLibMaskTop:' (Occupied 0x0AC8 0x0ACF) 'dynTaskLibMaskTop (24 ids: third mask byte, 8B between the fine-scroll tables and osName)'
 Check 'sprite helpers CD9F:' (Occupied 0xcd9f 0xcdce) 'sprBlkAddr + sprRestoreFrames are 48B in the $CD9F pocket'
 Check 'sprite state CFA4 :' (Occupied 0xcfa4 0xcffd) 'the per-task sprite state (24B sheet records + 39B shadow + 8B frame indices) then the kernel-only bytes, to sprBusy -- 90B'
 Check 'frameCount CFFF   :' (Occupied 0xcfff 0xcfff) 'frameCount (sprFrameCount), pinned; $CFFE is free'
@@ -266,8 +266,7 @@ Check 'frameCount CFFF   :' (Occupied 0xcfff 0xcfff) 'frameCount (sprFrameCount)
 Check 'tune flag CFA3   :' (Occupied 0xcfa3 0xcfa3) 'sidFlag -- the FLG command writes it, tasks read it'
 Check 'pocket CF7C      :' (Occupied 0xCF7C 0xCF9B) 'clearSlotShadows (32B, slot-shadow.inc) below the tune flag ($CFA3); $CF9C-$CFA2 is free'
 Check 'sprite API CA2F    :' (Occupied 0xca2f 0xca61) 'kSpriteCollide + clearSlotSprite are 51B above the pinned dyn tables'
-$hit = @($runs | Where-Object { $_.Range -eq 'CA62-CA6A' })
-Check 'pocket CA62       :' ($hit.Count -eq 1 -and $hit[0].Size -eq 9) ('{0} bytes free after clearSlotSprite, below printGlyphAt''s tail ($CA6B)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'gfxSurfPrep CA62  :' (Occupied 0xCA62 0xCA6A) 'gfxSurfPrep head (9B) relocated below printGlyphAt''s tail ($CA6B)'
 Check 'dlEvMaybeSelf     :' (Occupied 0xCA8C 0xCA98) 'dlEvMaybeSelf is 13B at the top of the free run after sprite.inc, not in the core growth headroom'
 #  The REU DMA band's own tail: the routines end at $CA1A and the sprite API
 #  starts at $CA2F, so this run belongs to neither and stays free.
@@ -281,8 +280,7 @@ Check 'pocket CA2C-CA2E :' ($hit.Count -eq 1 -and $hit[0].Size -eq 3) ('{0} byte
 #  The library failure path (`libLoadFail` + `libFailExit`) lives inside
 #  the `$1A1B` stub block instead, whose growth limit `main.asm` asserts at
 #  `$1C6E` -- the start of syscall.inc's sysExit block.
-$hit = @($runs | Where-Object { $_.Range -eq 'CD65-CD6C' })
-Check 'pocket CD65      :' ($hit.Count -eq 1 -and $hit[0].Size -eq 8) ('{0} bytes (gfxSurfPrep 9B at $CD5C, before the scroll-region data)' -f ($hit | ForEach-Object { $_.Size }))
+Check 'lib descriptors   :' (Occupied 0xCD0C 0xCD6B) 'four 24-byte library descriptor arrays (96B) ending below taskScrollTop ($CD6D)'
 
 if ($ExpectTotal -ne '') { Check 'free total         :' ($total -eq [int]$ExpectTotal) ("{0} (expected {1})" -f $total, $ExpectTotal) }
 if ($ExpectPockets -ne '') { Check 'pocket count       :' ($runs.Count -eq [int]$ExpectPockets) ("{0} (expected {1})" -f $runs.Count, $ExpectPockets) }

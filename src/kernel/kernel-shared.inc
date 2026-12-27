@@ -117,7 +117,7 @@
 .const MAX_RESIDENTS = 4
 
 // --- Dynamic kernel libraries ---
-.const MAX_LIBS = 16
+.const MAX_LIBS = 24
 
 // --- Keyboard repeat and cursor blink (in ticks, ~60 Hz) ---
 //  REAL-TIME values: 30 ticks is ~500 ms on a machine running at 100%.

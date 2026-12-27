@@ -130,4 +130,14 @@
                           //   (src/tasks/overlay.inc is the task side)
 .const LIB_STDIO    = 14  // 8 entries, lazy -- the shared C runtime: kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree/kCrtToScreen/kCrtToAscii/kCrtSys/kCrtScrCommon
 .const LIB_DIR      = 15  // 9 entries, lazy -- kDirResolve/kDirMkdir/kDirRmdir/kDirGetCwd/kDirSetCwd/kDirSplit/kDirOpenPath/kDirCreatePath/kDirRenamePath
-.const LIB_COUNT    = 16  // libraries the kernel descriptor tables define
+//  ids 16-23 are reserved for ABI v10 (24 libraries); no .lib files or calls
+//  exist yet. The descriptor tables carry zero entry counts and eager=0.
+.const LIB_RESERVED16 = 16
+.const LIB_RESERVED17 = 17
+.const LIB_RESERVED18 = 18
+.const LIB_RESERVED19 = 19
+.const LIB_RESERVED20 = 20
+.const LIB_RESERVED21 = 21
+.const LIB_RESERVED22 = 22
+.const LIB_RESERVED23 = 23
+.const LIB_COUNT    = 24  // libraries the kernel descriptor tables define (16 defined + 8 reserved)

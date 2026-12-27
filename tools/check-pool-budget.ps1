@@ -220,15 +220,15 @@ $libOrder = @()
 foreach ($m in [regex]::Matches($orderMatch.Groups[1].Value, '<libName([A-Za-z0-9]+)')) {
     $libOrder += $m.Groups[1].Value.ToLower() + '.lib'
 }
-$eagerMatch = [regex]::Match($mainText, 'libEager:\s*(?:\r?\n)?\s*\.byte\s*([0-9,\s]+)')
+$eagerMatch = [regex]::Match($mainText, 'libEager:\s*\r?\n((?:\s*\.byte[^\r\n]*\r?\n)+)')
 if (-not $eagerMatch.Success) {
     Write-Error "check-pool-budget: cannot find libEager in src/main.asm"
     exit 1
 }
 $eagerFlags = @()
-foreach ($v in $eagerMatch.Groups[1].Value.Split(',')) {
-    $v = $v.Trim()
-    if ($v -ne '') { $eagerFlags += [int]$v }
+foreach ($line in ($eagerMatch.Groups[1].Value -split "`r?`n")) {
+    $code = ($line -split '//', 2)[0]
+    foreach ($v in [regex]::Matches($code, '\d+')) { $eagerFlags += [int]$v.Value }
 }
 if ($libOrder.Count -ne $eagerFlags.Count) {
     Write-Error "check-pool-budget: libNameLo names $($libOrder.Count) libraries but libEager lists $($eagerFlags.Count)"

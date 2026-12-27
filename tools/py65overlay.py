@@ -26,7 +26,7 @@ from py65.memory import ObservableMemory
 K_REU_FIND_FILE, K_SYSCALL = 0xE0BA, 0xE090
 K_OV_INIT, K_OV_CHANGE = 0xCCFA, 0xCCFD
 LIB_PAGE = 0x90                         # where overlay.lib is placed
-TASK_HI = 0x1883
+TASK_HI = 0xE1DC
 REU_FS_DATA_BASE_VARS = 0x4260          # reuFsDataBaseLo/Hi/Bank
 REU_FS_PTR, REU_FS_REMAIN = 0x426A, 0x426D
 SLOT = 3

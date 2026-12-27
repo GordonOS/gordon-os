@@ -37,7 +37,7 @@ class RealSources(unittest.TestCase):
     def test_library_tables(self):
         tables = gf.lib_tables()
         self.assertEqual(tables.names[0], "LIB_TIME")
-        self.assertEqual(tables.names[-1], "LIB_DIR")
+        self.assertEqual(tables.names[-1], "LIB_RESERVED23")
         self.assertEqual(len(tables.names), len(tables.entry_counts))
         self.assertEqual(len(tables.names), len(tables.eager))
         self.assertEqual(sum(tables.entry_counts), len(tables.call_rows))
@@ -47,7 +47,7 @@ class RealSources(unittest.TestCase):
     def test_facts_view(self):
         view = gf.facts_view()
         self.assertEqual(view["lib_ids"]["LIB_STDIO"], 14)
-        self.assertEqual(view["lib_count"], 16)
+        self.assertEqual(view["lib_count"], 24)
         self.assertEqual(view["lib_names"][0], "LIB_TIME")
         self.assertEqual(len(view["call_rows"]), sum(view["entry_counts"]))
         self.assertEqual(view["header_consts"]["TASK_ABI"], 10)

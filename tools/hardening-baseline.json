@@ -1,7 +1,7 @@
 {
   "abi": {
     "jumptable_entries": 131,
-    "lib_count": 16,
+    "lib_count": 24,
     "lib_eager": [
       0,
       0,
@@ -16,6 +16,14 @@
       0,
       0,
       1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
       0,
       0,
       0
@@ -36,7 +44,15 @@
       5,
       2,
       8,
-      9
+      9,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
     ],
     "lib_ids": {
       "LIB_DIR": 15,
@@ -48,6 +64,14 @@
       "LIB_JOY": 10,
       "LIB_MOUSE": 8,
       "LIB_OVERLAY": 13,
+      "LIB_RESERVED16": 16,
+      "LIB_RESERVED17": 17,
+      "LIB_RESERVED18": 18,
+      "LIB_RESERVED19": 19,
+      "LIB_RESERVED20": 20,
+      "LIB_RESERVED21": 21,
+      "LIB_RESERVED22": 22,
+      "LIB_RESERVED23": 23,
       "LIB_SCREEN": 11,
       "LIB_SID": 5,
       "LIB_SPRITE": 7,
@@ -512,9 +536,17 @@
       "LIB_SPRMULT",
       "LIB_OVERLAY",
       "LIB_STDIO",
-      "LIB_DIR"
+      "LIB_DIR",
+      "LIB_RESERVED16",
+      "LIB_RESERVED17",
+      "LIB_RESERVED18",
+      "LIB_RESERVED19",
+      "LIB_RESERVED20",
+      "LIB_RESERVED21",
+      "LIB_RESERVED22",
+      "LIB_RESERVED23"
     ],
-    "max_libs": 16,
+    "max_libs": 24,
     "task_abi": 10
   },
   "c_tasks": {
@@ -730,9 +762,9 @@
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
   "kernel": {
-    "free_bytes": 135,
-    "largest_pocket_bytes": 10,
-    "pockets": 34
+    "free_bytes": 83,
+    "largest_pocket_bytes": 8,
+    "pockets": 29
   },
   "libraries": {
     "dir": {

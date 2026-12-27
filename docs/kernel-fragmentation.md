@@ -78,8 +78,8 @@ splits a block further where it is useful (the per-file split comes from
 | `$42DC-$42FF` | 36B | `main.asm` | `dlSeRange` — the self-evict trial's bitmap range (clear or set again) |
 | `$4300-$4303` | 4B | — | free |
 | `$4304-$430F` | 12B | `main.asm` | `freeList` |
-| `$4310-$527E` | 3951B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
-| `$5294-$529D` | 10B | — | free — the loader band's growth run |
+| `$4310-$529B` | 3980B | `dynload.inc` | the loader + library lifecycle (the `fs-offset.inc` macros it expands are inside the run) |
+| `$529C-$529D` | 2B | — | free — the loader band's growth run |
 | `$529E-$52BF` | 34B | `sprite.inc` | `warmSpriteReset` |
 | `$52C0` | 1B | — | free |
 | `$52C1-$52CB` | 11B | `sprite.inc` | `kbScreenGate` |
@@ -156,7 +156,7 @@ splits a block further where it is useful (the per-file split comes from
 | `$FAB3-$FB1B` | 105B | `sprite-commit.inc` | `spriteCommit` (the per-frame sprite commit from the NMI) |
 | `$FB1C-$FB89` | 110B | `font-help.inc` | `bootFontResolve` + `fontDmaTo` (the `fs-offset.inc` macros it expands are inside the run) |
 | `$FB8A-$FC3B` | 178B | `frame-split.inc` | `timerNmi`, `hookRun`, `splitArm` |
-| `$FC3D-$FC3E` | 2B | — | free — the code chain's growth room, below the `$FC3F` anchor |
+| `$FC39-$FC3E` | 6B | — | free — the code chain's growth room, below the `$FC3F` anchor |
 | `$FC3F-$FF7D` | 831B | `kernel.asm` (gfx.lib data) | **one contiguous block**: flood-fill span-seed stacks + `kEll*` ellipse scratch + `kCircle*` circle scratch. ⚠️ **`.pc`-anchored at `$FC3F`**: gfx.lib hardcodes these addresses, so the code ahead of it grows into the gap above the anchor instead of moving them |
 | `$FF7E-$FFA4` | 39B | `main.asm` | `sid.lib` + `ipc.lib` call entries and the `sid`/`ipc`/`fsread` name strings |
 | `$FFA5-$FFD5` | 49B | `frame-state.inc` | the per-task hook tables, `hookRun`'s vector and the split bytes (published, pinned) |
@@ -174,17 +174,11 @@ splits a block further where it is useful (the per-file split comes from
 <!-- BEGIN GENERATED:kernel.free_runs_table -->
 | Size | Range |
 |---:|---|
-| 10 B | `$5294-$529D` |
-| 9 B | `$CA62-$CA6A` |
 | 8 B | `$0A98-$0A9F` |
-| 8 B | `$0AC8-$0ACF` |
-| 8 B | `$1897-$189E` |
-| 8 B | `$1A13-$1A1A` |
-| 8 B | `$CD65-$CD6C` |
-| 8 B | `$CD97-$CD9E` |
 | 7 B | `$178F-$1795` |
 | 7 B | `$CF9C-$CFA2` |
 | 6 B | `$52FA-$52FF` |
+| 6 B | `$FC39-$FC3E` |
 | 4 B | `$0F86-$0F89` |
 | 4 B | `$13D0-$13D3` |
 | 4 B | `$186B-$186E` |
@@ -194,15 +188,16 @@ splits a block further where it is useful (the per-file split comes from
 | 3 B | `$CA2C-$CA2E` |
 | 2 B | `$1837-$1838` |
 | 2 B | `$1D14-$1D15` |
+| 2 B | `$529C-$529D` |
 | 2 B | `$CDFE-$CDFF` |
 | 2 B | `$E105-$E106` |
 | 2 B | `$EDDF-$EDE0` |
-| 2 B | `$FC3D-$FC3E` |
 | 1 B | `$0FCB-$0FCB` |
 | 1 B | `$1CBF-$1CBF` |
 | 1 B | `$52C0-$52C0` |
 | 1 B | `$52CC-$52CC` |
 | 1 B | `$CA8B-$CA8B` |
+| 1 B | `$CD6C-$CD6C` |
 | 1 B | `$CFFE-$CFFE` |
 | 1 B | `$E119-$E119` |
 | 1 B | `$ECDB-$ECDB` |
@@ -210,7 +205,7 @@ splits a block further where it is useful (the per-file split comes from
 | 1 B | `$FFF9-$FFF9` |
 <!-- END GENERATED:kernel.free_runs_table -->
 
-Total: <!-- BEGIN GENERATED:kernel.free_total_phrase -->**135B free in total** across **34 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`), excluding the 512B of fixed sprite slots. Nothing may occupy the core's growth headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16` exactly, which is why it was written to size.
+Total: <!-- BEGIN GENERATED:kernel.free_total_phrase -->**83B free in total** across **29 pockets**<!-- END GENERATED:kernel.free_total_phrase --> (`$1844` and `$CA6B` hold `printGlyphAt`), excluding the 512B of fixed sprite slots. Nothing may occupy the core's growth headroom at `$13CD-$13D3`. `kLibHold` (42B) fills the 42B data-heap pocket at `$1D16` exactly, which is why it was written to size.
 
 ---
 

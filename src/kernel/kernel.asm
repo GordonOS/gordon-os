@@ -530,7 +530,7 @@ pgaFb:
 //  Split across two pockets by SIZE -- one run is 17 B -- so the tail is
 //  jumped to, the same shape as printGlyphAt above.
 // ==========================================
-.pc = $CD5C
+.pc = $CA62
 
 gfxSurfPrep:
     lda cursorCol

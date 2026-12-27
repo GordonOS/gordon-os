@@ -54,9 +54,9 @@ for row in tables.call_rows:
 
 # --- every library: header, body entry table, fixups and no per-instance data ----
 libs = [t for t in manifest if t.get("kind") == "lib"]
-check("manifest has all %d kernel libraries" % len(tables.names),
-      {t["fsName"].split(".")[0].upper() for t in libs} ==
-      {n[4:] for n in tables.names},
+shipped = {n[4:] for n in tables.names if not n.startswith("LIB_RESERVED")}
+check("manifest has all %d shipped kernel libraries" % len(shipped),
+      {t["fsName"].split(".")[0].upper() for t in libs} == shipped,
       sorted(t["fsName"] for t in libs))
 
 for t in libs:

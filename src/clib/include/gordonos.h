@@ -40,6 +40,14 @@
 #define LIB_OVERLAY        13
 #define LIB_STDIO          14
 #define LIB_DIR            15
+#define LIB_RESERVED16     16
+#define LIB_RESERVED17     17
+#define LIB_RESERVED18     18
+#define LIB_RESERVED19     19
+#define LIB_RESERVED20     20
+#define LIB_RESERVED21     21
+#define LIB_RESERVED22     22
+#define LIB_RESERVED23     23
 #define KF_MALLOC_RAM      0x10
 #define KF_NEEDS_SCREEN    0x02
 #define KF_NOT_EVICTABLE   0x40

@@ -61,8 +61,8 @@
 //  Loader error parked for a self-evicted caller's cold restart (dynload.inc).
 //  dlPendingErr is 0 for none, else the loader error code; dlPendingSlot names
 //  the caller task. The shell's cold-restart path reports and clears it.
-.const dlPendingErr     = $5292
-.const dlPendingSlot    = $5293
+.const dlPendingErr     = $529A
+.const dlPendingSlot    = $529B
 .const keybHeld         = $E214    // the key currently held, $FF = none. A LEVEL: the IRQ
                                    // scan sets it on a press and leaves it until the key
                                    // is released, so a task can test "is this key down" --
@@ -159,8 +159,8 @@
 //  overwrite each other's flag.
 .const sidFlag            = $CFA3
 
-.const taskLo            = $186F
-.const taskHi            = $1883
+.const taskLo            = $E1C8
+.const taskHi            = $E1DC
 .const taskShadowFlag    = $19EB
 .const taskShadowHi      = $19FF
 .const taskGfxReuLo      = $41D1   // per-task bitmap REU address (lo)
@@ -183,8 +183,9 @@
 //  sid.lib = bit 5 of the LOW byte (lib id 5); index by dyn slot, mapping to a
 //  task through dynTaskId above. Addresses read from build/main.sym and pinned
 //  in docs/memory-map.md -- a kernel move must update them here too.
-.const dynTaskLibMaskLo  = $CD4C
-.const dynTaskLibMaskHi  = $CD54
+.const dynTaskLibMaskLo  = $CD97
+.const dynTaskLibMaskHi  = $1A13
+.const dynTaskLibMaskTop = $0AC8
 .const dynTaskResidency  = $CAD1
 //  How many instances the residency record has. `ps` reads it through the
 //  instance's `dynTaskResidency` to tell a genuinely shared instance from a lone
@@ -212,13 +213,13 @@
 //  Runtime state (mutated by libLoad/libFree) + read-only descriptors
 //  (name ptrs, entry counts, eager flags). The shell's `pool` command
 //  walks these to list loaded libraries.
-.const libStartPage    = $189F    // $FF = not loaded
-.const libPages        = $18AF
-.const libRefCount     = $18BF
+.const libStartPage    = $186F    // $FF = not loaded
+.const libPages        = $1887
+.const libRefCount     = $189F
 .const libNameLo       = $CD0C
-.const libNameHi       = $CD1C
-.const libEntryCount   = $CD2C
-.const libEager        = $CD3C
+.const libNameHi       = $CD24
+.const libEntryCount   = $CD3C
+.const libEager        = $CD54
 
 // --- The line editor's view of the kernel (kReadString lives in string.lib) ---
 //  The editor runs as library code but drives the kernel's own cursor, blink and

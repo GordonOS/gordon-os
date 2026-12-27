@@ -86,7 +86,8 @@ for name, want in sorted(EXPECT.items()):
 
 all_libs = 0
 for name, bit in LIB.items():
-    all_libs |= bit
+    if not name.startswith("RESERVED"):
+        all_libs |= bit
 check("every C-bindable library GordonOS offers has a C demo that carries its bit",
       seen == all_libs, "seen %04X all %04X" % (seen, all_libs))
 
