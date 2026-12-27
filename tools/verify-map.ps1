@@ -9,7 +9,7 @@
 # meant to move them (then update docs/memory-map.md in the same commit).
 
 param(
-    [Parameter(Mandatory = $false)][string]$ExpectTotal = '167',
+    [Parameter(Mandatory = $false)][string]$ExpectTotal = '154',
     [Parameter(Mandatory = $false)][string]$ExpectPockets = '34',
     # Optional machine-readable facts output for tools/report-sizes.py and
     # tools/check-budgets.py; the checks and exit status are unchanged.
@@ -213,8 +213,8 @@ Check 'screen name 1C58 :' (Occupied 0x1C58 0x1C62) 'libNameScreen (11B), pinned
 Check 'joy entry 1C63   :' (Occupied 0x1C63 0x1C6D) 'kJoyCall (3B, jsr libLazy) + the joy.lib name string (8B), pinned below sysExit'
 #  The loader block's own tail ends at $527F, so the band carries a 31B growth
 #  run below warmSpriteReset's pinned $529E.
-$hit = @($runs | Where-Object { $_.Range -eq '528C-529D' })
-Check 'loader tail 528C  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 18) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
+$hit = @($runs | Where-Object { $_.Range -eq '5299-529D' })
+Check 'loader tail 5299  :' ($hit.Count -eq 1 -and $hit[0].Size -eq 5) ('{0} bytes free below warmSpriteReset ($529E): the loader band''s growth run' -f ($hit | ForEach-Object { $_.Size }))
 $hit = @($runs | Where-Object { $_.Range -eq '13D0-13D3' })
 Check 'core headroom     :' ($hit.Count -eq 1 -and $hit[0].Size -eq 4) ('{0} bytes free after kernelCoreEnd ($13D0), before reuDirBuf' -f ($hit | ForEach-Object { $_.Size }))
 #  reu-fs.inc's tail: the FS code and fontGlyph end at $1757, and syscall.inc places
