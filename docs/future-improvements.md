@@ -738,6 +738,15 @@ itself.
   and its per-task cwd. These require declaring `LIB_FSWRITE` and/or `LIB_DIR`;
   path handling needs ASCII-to-screen-code conversion. `uname` and `strerror` are
   not REU-FS operations; leave them unsupported unless separately provided.
+- **Keep per-function optimisation for libraries.** The new hooks, wrappers and
+  any library routines added for this must preserve the fork's per-routine dead
+  stripping and linker reachability GC: each wrapper goes in its own `.proc` /
+  qualified segment or archive member for the `gos` target, only the required
+  exports are rooted, and `gos.lib`, task-local `clib.lib` and any dynamic
+  library sources keep linking only the functions a task calls. Do not bundle
+  the file hooks into a monolithic object or disable segment GC; verify the
+  linker maps/GC output and existing library/task size budgets so per-function
+  optimisation does not regress.
 - **Runtime contracts.** `fsread`/`fswrite` calls clobber `kArg`, `kPtr` and
   `srcPtr`, and lazy loads clobber scratch ZP: the wrappers must respect the C
   runtime's ZP/temp contracts. Map filesystem failures to `errno`/`__oserror`;
