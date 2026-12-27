@@ -48,7 +48,7 @@
     "tasks": {
       "cgets": {
         "calls": 11,
-        "cycles": 12653
+        "cycles": 12736
       },
       "csprdm1": {
         "calls": 125,
@@ -138,10 +138,10 @@
         "zp_len": 80
       },
       "cgets": {
-        "binary_bytes": 1408,
-        "code_bytes": 956,
+        "binary_bytes": 1493,
+        "code_bytes": 1021,
         "code_pages": 4,
-        "fixups": 97,
+        "fixups": 107,
         "kind": "com",
         "libmask": 18432,
         "live_pages": 11,
@@ -425,10 +425,10 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 102721,
-      "code_bytes": 82745,
-      "fixup_bytes": 12494,
-      "fixups": 6247,
+      "binary_bytes": 102806,
+      "code_bytes": 82810,
+      "fixup_bytes": 12514,
+      "fixups": 6257,
       "header_bytes": 7424,
       "library_count": 16,
       "task_count": 29

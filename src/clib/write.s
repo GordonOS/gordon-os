@@ -8,13 +8,24 @@
 .import _gos_kPrintChar, _gos_kNewline, _gos_to_screen
 .import popa
 .import ldaxysp, incsp2
-.importzp ptr1, tmp1, tmp2, tmp3, tmp4
+.importzp ptr1, tmp1, tmp2, tmp3, tmp4, c_sp
+.import _gos_file_write_vec
+.import ___directerrno
 
 .export _write
 
 .segment "CODE"
 
 _write:
+    pha                         ; preserve count lo while checking fd
+    ldy #$02
+    lda (c_sp),y                ; fd low byte
+    cmp #$03
+    bcs wrFileEntry
+    iny
+    lda (c_sp),y                ; fd high byte must be zero for console fds
+    bne wrFileEntry
+    pla
     sta tmp1                    ; count lo
     stx tmp2                    ; count hi
     sta tmp3                    ; keep the original count for the result
@@ -52,3 +63,18 @@ wDone:
     lda tmp3
     ldx tmp4
     rts
+
+wrFileEntry:
+    pla                         ; restore count lo; X count hi is untouched
+    pha                         ; keep count lo across the vector check
+    lda _gos_file_write_vec
+    ora _gos_file_write_vec+1
+    beq wrBadEntry
+    pla
+    jmp (_gos_file_write_vec)
+wrBadEntry:
+    pla                         ; discard saved count lo
+    jsr incsp2                  ; drop buf
+    jsr incsp2                  ; drop fd
+    lda #$10                    ; EBADF
+    jmp ___directerrno

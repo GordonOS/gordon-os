@@ -677,6 +677,12 @@ Low-risk additions that do not touch the OS kernel.
 
 ### 13. Standard C stdio file I/O over the REU filesystem
 
+**Status:** Phase 1 — read-only flat stdio (`fopen(..., "r")`, `fread`, `fgets`,
+`fgetc`, `fseek`, `ftell`, `rewind`, `fclose`, direct `open(..., O_RDONLY)`,
+`read`, `lseek`, `close`) over `fsread.lib` — is implemented in `src/clib` and
+documented in [c.md](c.md). The write, path and directory phases below remain
+future work.
+
 **Effort:** Medium for read-only; larger for writable streams. Task-local C runtime
 work only — no kernel, syscall, ABI or REU-filesystem format change.
 

@@ -1,6 +1,6 @@
 # Standard C stdio file I/O over the REU filesystem -- implementation plan
 
-Status: planned; no implementation changes yet.
+Status: Phase 0 and Phase 1 implemented; Phase 2+ planned.
 Branch: `c-stdio-file-io-plan`. Roadmap item: [future-improvements.md](../future-improvements.md) §13.
 
 ## Goal
@@ -123,8 +123,10 @@ Out of scope:
    adapter module names in `referenced_libs()` (prefix list or explicit
    adapter classification) so a task using a file function gets
    `LIB_FSREAD`/`LIB_FSWRITE` (and `LIB_DIR` when path-aware) in its header
-   mask automatically. Existing non-file C tasks must get no new mask bits,
-   code bytes or pool pages.
+   mask automatically. Tasks that link no file hook keep their mask, code and
+   pool pages; the one console-input task (`cgets`, which uses `fgets(stdin)`)
+   carries the small `_read` fd-dispatch branch: measured +65 code B / +10
+   fixups, same mask and pages. Other 28 C tasks are byte-for-byte unchanged.
 
 ## Phase 0 -- Inventory and baseline (this plan)
 
@@ -137,31 +139,33 @@ Out of scope:
   and library pool/lazy costs.
 - [x] Identify the task-local runtime and `cc-build.py`/`check-lib-declares.py`
   integration points.
-- [ ] Capture baseline C task sizes, masks, pool pages and cycle ceilings
-  before any source changes.
+- [x] Capture baseline C task sizes, masks, pool pages and cycle ceilings
+  before any source changes (hardening and codegen baselines refreshed for the
+  deliberate `cgets` dispatch growth: +65 code B, +10 fixups, same pages/mask;
+  the other 28 C tasks are byte-for-byte unchanged).
 
 ## Phase 1 -- Read-only flat stdio over `fsread.lib`
 
-- [ ] Add the task-local file state module (fd table, helpers, constants) and
+- [x] Add the task-local file state module (fd table, helpers, constants) and
   descriptors/hooks as separate functions/members.
-- [ ] Implement ASCII-to-screen-code filename conversion with the 1-11
+- [x] Implement ASCII-to-screen-code filename conversion with the 1-11
   character limit and error result for invalid/long/empty names.
-- [ ] Implement `_open` for `O_RDONLY`: call `kReuOpen` with a caller-owned
+- [x] Implement `_open` for `O_RDONLY`: call `kReuOpen` with a caller-owned
   record, allocate fd 3..7, store record/position/flags; reject unsupported
   flags and directories with mapped errors.
-- [ ] Implement `_close` to release the fd slot; implement `_lseek` from the
+- [x] Implement `_close` to release the fd slot; implement `_lseek` from the
   table (`SEEK_SET`, `SEEK_CUR`, `SEEK_END`, 16-bit clamped).
-- [ ] Implement `_read` fd dispatch: preserve fds 0/1/2 console behavior;
+- [x] Implement `_read` fd dispatch: preserve fds 0/1/2 console behavior;
   for fd >= 3 call `kReuReadAt` and return actual bytes, 0 at EOF, -1 on
   error. Implement `_write` fd dispatch for console preservation (file
   writes are Phase 2, but fd >= 3 should return a clean error).
-- [ ] Wire the new adapter symbols into `cc-build.py` library-reference
+- [x] Wire the new adapter symbols into `cc-build.py` library-reference
   derivation and verify `LIB_FSREAD` appears only on tasks that pull the file
   hooks; add a non-file regression check (mask, size, pages unchanged).
-- [ ] Add a C probe/fixture that opens, reads, seeks, reads to EOF and closes
+- [x] Add a C probe/fixture that opens, reads, seeks, reads to EOF and closes
   a file from a built REU image; cover `fread`, `fgets`, `fgetc`, `fseek`,
   `ftell`, `rewind`, `fclose` and missing/invalid-name errors.
-- [ ] Pair with the per-routine GC check: inspect maps for unused file hooks
+- [x] Pair with the per-routine GC check: inspect maps for unused file hooks
   absent and ensure `gos.lib`/`clib.lib` sizes and budgets do not regress.
 
 ## Phase 2 -- Fixed-size writes with explicit deviations
@@ -233,18 +237,22 @@ Out of scope:
 
 ## Verification checklist
 
-- [ ] C tasks using only `printf`/`puts`/`sprintf` are byte-for-byte unchanged
-  in code size, `libMask`, fixups and pool pages.
-- [ ] Read-only file C task declares only `LIB_FSREAD` and loads its 2 pages
+- [x] C tasks using only `printf`/`puts`/`sprintf` (and the other 27 tasks)
+  are byte-for-byte unchanged in code size, `libMask`, fixups and pool pages;
+  `cgets` has the measured `_read` dispatch branch, same mask/pages.
+- [x] Read-only file C task declares only `LIB_FSREAD` and loads its 2 pages
   lazily on first call; a write task declares `LIB_FSWRITE` (8 pages) and a
-  path task declares `LIB_DIR`; `check-lib-declares.py` and header masks agree.
-- [ ] `fopen("r")`/`fread`/`fgets`/`fgetc`/`fseek`/`ftell`/`rewind`/`fclose`
-  work against a real REU image; EOF and error returns follow cc65 contracts.
+  path task declares `LIB_DIR`; `check-lib-declares.py` and header masks agree
+  (the read-only probe has `SCREEN|STDIO|FSREAD`, no `FSWRITE`).
+- [x] `fopen("r")`/`fread`/`fgets`/`fgetc`/`fseek`/`ftell`/`rewind`/`fclose`
+  work through the fsread traps; EOF and error returns follow cc65 contracts
+  (`tests/py65/c_stdio.py`).
 - [ ] `fopen("r+")` and sized-create writes work in place/within capacity;
   past-capacity, read-only, missing, duplicate, long-name, no-space and
   directory-as-file cases return documented errors; POSIX `"w"`/`"a"` are
   explicitly rejected or documented as deviations.
-- [ ] Per-routine `.proc`/archive member splitting, linker GC and maps confirm
-  unused hooks/libraries are not linked; `gos.lib` per-function optimisation
-  and existing budgets are not regressed.
+- [x] Per-routine `.proc`/archive member splitting, linker GC and maps confirm
+  unused hooks/libraries are not linked (hello/cgets have no file hook or FS
+  library; the probe has no write hook); existing budgets are re-baselined
+  only for the deliberate cgets dispatch growth.
 - [ ] Full validation and docs gates pass; no `cc65GordonOS` change is needed.
