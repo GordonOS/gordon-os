@@ -269,8 +269,8 @@ scGo:
     sta taskHi,x
     // --- allocate per-instance data buffer (re-entrant task support) ---
     lda kArg+1                  // dataSize from caller (0 = no buffer)
-    bne scAlloc
-    jmp scNoBuf
+    beq scPush                  // 0: release any old slot buffer first via
+                                //   scAfterPush -> scNoBuf (no buffer)
 scAlloc:
     // Buffer decision for slot X. A buffer's recorded size (taskDataSize)
     // is its CAPACITY, at least the data_size it was allocated for:
@@ -299,11 +299,12 @@ scPushLp:
     sta freeListLo,y
     lda taskDataPtrHi,x
     sta freeListHi,y
-    jmp scScan                  // pushed once -- go scavenge
+    jmp scAfterPush             // pushed once -- dataSize 0 -> no buffer, else scavenge
 scPushNext:
     dey
     bpl scPushLp
-    // list full -> fall into scScan (old buffer orphaned, pre-fix behaviour)
+    // list full -> old buffer orphaned (pre-fix behaviour); still route by request
+    jmp scAfterPush
 scScan:
     // Scavenge: adopt a buffer of at least data_size from ANY dead slot
     // (never touch live/paused/swapped slots). Exhaustion tries the

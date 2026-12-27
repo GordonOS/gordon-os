@@ -730,8 +730,8 @@
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
   "kernel": {
-    "free_bytes": 167,
-    "largest_pocket_bytes": 18,
+    "free_bytes": 143,
+    "largest_pocket_bytes": 13,
     "pockets": 34
   },
   "libraries": {

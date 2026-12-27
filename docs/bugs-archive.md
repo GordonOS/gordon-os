@@ -20,6 +20,30 @@
 
 # FIXED BUGS
 
+## Bug #262 — run grchess, run gortris, run grchess said `? instance heap full` 🟡 ✅ FIXED (2026-12-27)
+
+**Symptom.** With the shell resident, `run grchess` worked, but after quitting it, running `run gortris`, quitting that, and running `run grchess` again printed `? instance heap full`; the pool listing looked identical and the pool itself was not fragmented.
+
+**Root cause.** This was instance-heap fragmentation, not pool fragmentation. The shell holds a 255-byte instance buffer; the first `grchess` (dataSize 255) takes the next 255 bytes from the 704-byte heap, leaving 194. `gortris` has dataSize 0; when `spawnCore` reused that slot it went straight to `scNoBuf`, zeroing `taskDataSize`/`taskDataPtrLo/Hi` without returning the old 255-byte buffer to the orphan free-list. The buffer was orphaned while `dataHeap` stayed at $1F3F, so the next 255-byte request had no donor, no free-list hit and only 194 bytes to bump.
+
+**Fix.** A zero-request spawn now enters the existing `scPush` path, which puts the slot's old buffer on the free-list (a zero-size old record is a harmless no-op), and `scAfterPush` (11 bytes in the loader's spare run at `$52EF`) dispatches: request 0 -> `scNoBuf`, else `scScan`. The old dispatch saved the three bytes needed for the extra push-exit jump, so `spawnCore`'s pinned pieces did not move.
+
+**Rule.** Every buffer ownership record that leaves a slot must go to the free-list; a slot's data fields are its only record of a buffer, and clearing them without pushing strands heap capacity forever.
+
+**Verified.** `tests/py65/spawn_buffer_reuse.py` runs the exact allocator sequence (255 in slot 2, zero-data spawn, another 255 request) and checks the free-list entry and reuse with unchanged heap pointer. `loader_pending_error.py`, `eviction_stress.py`, `restore_stress.py`, `loader_failure.py` and the full build/layout gates pass; kernel free total is now 143 B across 34 pockets.
+
+## Bug #261 — a load that evicted the shell and then ran out of instance heap failed silently 🟡 ✅ FIXED (2026-12-27)
+
+**Symptom.** With the per-instance data heap fragmented (dead slots holding smaller buffers and less than the requested size left above `dataHeap`), `run grchess` or `run prolog` evicted the shell, failed to allocate the new task's instance buffer, and returned to the shell prompt with no error message instead of printing `? instance heap full`.
+
+**Root cause.** The load itself needs the shell's pool pages, so `dlPreEvict`/`dlLoadCore` legitimately self-evicts the shell before `spawnCore` attempts the instance-buffer allocation. When that allocation fails (`scOverflow`, kArg = 12), `dlSelfEvictedExit` restores the shell but `dlRestore` re-zeroes the caller's buffer and destroys `kArg`, so the error code could not reach the shell, which cold-restarted at its entry with nothing on screen.
+
+**Fix.** `dlSelfEvictedExit` now parks the loader error code and the caller's task slot in the published `dlPendingErr`/`dlPendingSlot` (`src/kernel/dynload.inc`) before `dlRestore`. The shell's cold-restart path (`shellKeepScreen`, `src/tasks/dynamic/shell.inc`) checks those bytes against `curTask`, clears `dlPendingErr`, and reports the code through the existing `rfErr` dispatch. Addresses are published in `src/tasks/kernel-data.inc` and asserted in `src/main.asm`; the loader block stays under `warmSpriteReset` (`dlLibsEnd` `$5299 <= $529E`).
+
+**Rule.** A cold restart erases the caller's state, so any failure after self-eviction must be handed off in kernel-published state before `dlRestore`; never assume "the caller will print it" once its pages have been freed.
+
+**Verified.** `tests/py65/loader_pending_error.py` checks the parking of errors 12 and 4 for their caller slots; `tests/vice/loader-error.py` shrinks `dataHeap` and clears recyclable buffers in a real boot, then runs both `run grchess` and `run prolog`: each prints `? instance heap full`, the shell is alive at its prompt, no task is left alive and `dlPendingErr` is consumed. Existing loader/eviction/restore tests still pass.
+
 ## Bug #260 — a .fnt file could straddle a REU bank, so printString's measured cycles depended on the image layout 🟡 ✅ FIXED (2026-12-21)
 
 **Symptom.** CI's `measure-cycles.py --max` failed on every shard with `printString, 30 characters` at 18095 cycles against the 18015 ceiling, while the same commit measured 18015 locally. The `printString, 10 characters` row matched in both.

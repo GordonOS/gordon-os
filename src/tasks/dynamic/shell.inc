@@ -165,6 +165,19 @@ shellKeepScreen:
     // line). Park it on a fresh row: the pre-eviction blank lines are
     // already on screen. Safe in background too (no scroll there).
     jsr kNewline
+    // A load that self-evicted this shell can fail after dlRestore has already
+    // cold-restarted it; the loader parks that error for this task slot. Report
+    // it through the normal error dispatch rather than starting silently.
+    lda curTask
+    cmp dlPendingSlot
+    bne shKeepNoErr
+    lda dlPendingErr
+    beq shKeepNoErr
+    sta kArg
+    lda #0
+    sta dlPendingErr
+    jsr rfErr
+shKeepNoErr:
     jsr kEnableCursor
 shellMain:
     jsr shAliasLoad             // load shell.cfg aliases once

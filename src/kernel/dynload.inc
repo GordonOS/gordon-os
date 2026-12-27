@@ -2354,15 +2354,27 @@ dlSeMode: .byte 0               // dlSeRange: 0 = clear the pages, else set them
 //  #71). Swap the evicted tasks back in -- the caller cold-restarts from
 //  its entry -- and reschedule to them, so a failed load costs a restart
 //  of the affected task instead of the whole OS.
-//  The error code cannot travel with that restart (dlRestore destroys
-//  kArg) and no caller is left to print it, so a load that ends here is
-//  silent: the caller restarts at its entry with nothing on screen to say
-//  why. dlSelfEvictOk keeps that to loads that should have fitted -- it only
-//  lifts the caller's protection when a trial on the bitmap shows the whole
-//  request would then have its run.
+//  kArg cannot travel through that restart (dlRestore destroys it), so the
+//  error code and caller slot are parked in dlPendingErr/dlPendingSlot for
+//  the caller's cold restart to report. dlSelfEvictOk still keeps
+//  self-eviction to loads that should have fitted -- it only lifts the
+//  caller's protection when a trial on the bitmap shows the whole request
+//  would then have its run.
 dlSelfEvictedExit:
     sei                         // atomic: the caller's code is already freed
+    // Park the loader error for the caller's cold restart. dlRestore rebuilds
+    // the caller's TCB and zeroes its instance buffer (and kArg), so the error
+    // has nowhere else to go; the shell checks these two bytes after its cold
+    // restart and prints the normal error message instead of failing silently.
+    lda kArg
+    sta dlPendingErr
+    lda curTask
+    sta dlPendingSlot
     jsr dlRestore               // restores every swapped task that fits
     sei                         // local find/dma paths exit CLI'd
     jmp reschedule
+// Published to tasks (kernel-data.inc) -- the shell's cold-restart path reads
+// and clears dlPendingErr when dlPendingSlot matches its own task slot.
+dlPendingErr:  .byte 0          // 0 = no error, else the loader error code
+dlPendingSlot: .byte $FF        // task slot the pending error belongs to
 .label dlLibsEnd = *
