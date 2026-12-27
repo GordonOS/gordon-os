@@ -350,6 +350,29 @@ dlPfRts:
 .assert "cursor-helpers.inc stays below the pool", (cursorHelpEnd <= POOL_BASE) ? 1 : 0, 1
 
 // ==========================================
+//  scAfterPush -- spawnCore's post-push dispatch, in the loader's spare run
+// ==========================================
+//  spawnCore's scPush path serves BOTH buffer decisions: a nonzero request
+//  whose old buffer is too small (scAlloc -> scPush -> scScan) and a zero-
+//  request task (dataSize 0, e.g. gortris) whose old slot buffer must still
+//  be returned to the orphan free-list before scNoBuf clears the slot. A
+//  zero-dataSize task spawning into a slot that held a buffer used to orphan
+//  that buffer (the heap never got it back), so later large requests failed
+//  with "? instance heap full" after a run grchess -> run gortris -> run
+//  grchess cycle. This tiny dispatcher keeps the shared push code in
+//  piece 1 (which has no slack) by living in the free loader run below
+//  dlInstallCursor.
+.pc = $52EF
+scAfterPush:
+    lda kArg+1
+    beq scApZero
+    jmp scScan
+scApZero:
+    jmp scNoBuf
+.label scAfterPushEnd = *
+.assert "scAfterPush fits below the pool ($5300)", (scAfterPushEnd <= POOL_BASE) ? 1 : 0, 1
+
+// ==========================================
 //  gfx.lib scratch (grouped right after lib.inc):
 //  flood-fill span-seed stacks + ellipse scratch
 //
