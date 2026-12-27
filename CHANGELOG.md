@@ -9,7 +9,46 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the thirty-first preview.
+Latest release: `v1.2pr` — the thirty-second preview.
+
+---
+
+## v1.2pr — 2026-12-27 (preview release 32)
+
+Dynamic-loader and task-spawn fixes for the instance heap. `ver` still prints
+`v1.2pr`, `TASK_ABI` is still **9**, kernel free space is **143 B across 34
+pockets**, and the 29 C task binaries remain **102,721 B** (82,745 code, 6,247
+fixups; 334 code pages; `grchess` is 108 code pages / 115 live pool pages).
+
+**Loader error reporting**
+
+- `dlSelfEvictedExit` now parks the loader error and caller task slot in the
+  published `dlPendingErr`/`dlPendingSlot` before `dlRestore`. A load that
+  evicts the shell and then fails (for example `spawnCore` instance heap full)
+  used to restore the shell silently after `dlRestore` destroyed `kArg`; the
+  shell's cold-restart path now reports and clears the pending error through
+  `rfErr`, so `? instance heap full` and the other loader errors reach the
+  screen. Added `tests/py65/loader_pending_error.py` and the VICE regression
+  `tests/vice/loader-error.py` (fragmented heap with `run grchess` and
+  `run prolog`).
+
+**Instance buffer recycling**
+
+- A zero-dataSize task (`gortris`) spawning into a slot that held a buffer
+  (`grchess`, 255 bytes) used to clear the slot's data record without returning
+  the buffer to the orphan free-list; the next large spawn then reported
+  `? instance heap full` while the pool itself was unchanged. Zero-request
+  spawns now route through `scPush`, with `scAfterPush` dispatching request 0
+  to `scNoBuf` and nonzero requests to `scScan`. Added
+  `tests/py65/spawn_buffer_reuse.py` covering the exact
+  grchess -> gortris -> grchess allocator sequence.
+
+**Other**
+
+- `launch-vice.ps1` no longer forces `-sounddev dx`, so a normal VICE launch
+  keeps the user's sound configuration.
+- Updated the memory map, layout checks, hardening baseline, bug archive
+  (#261, #262), programmer's guide and tests README; refreshed both REU images.
 
 ---
 
